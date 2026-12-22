@@ -1,6 +1,8 @@
 /dun
 /cmd/dun/dun
 .dun/
+# bin/ux-desk fixtures keep a home's .dun as it is (docs/ux-desk.md "Fixtures")
+!/ux/fixtures/*/home/.dun/
 *.sqlite
 dun.local.json
 

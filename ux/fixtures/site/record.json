@@ -1,0 +1,161 @@
+{
+  "name": "record-site",
+  "kind": "record",
+  "about": "bin/ux-desk record: makes the site fixture's two sessions through the real desk (tools/ux/fixtureflows.go).",
+  "steps": [
+    {
+      "id": "desk",
+      "actions": [
+        {
+          "open": "/"
+        },
+        {
+          "wait_for": {
+            "role": "button",
+            "name": "New session"
+          },
+          "timeout_ms": 30000
+        },
+        {
+          "click": {
+            "name": "Skip",
+            "role": "button"
+          },
+          "optional": true
+        }
+      ]
+    },
+    {
+      "id": "session-1",
+      "actions": [
+        {
+          "click": {
+            "name": "New session",
+            "role": "button"
+          }
+        },
+        {
+          "wait_for": {
+            "role": "button",
+            "name": "Start session here"
+          }
+        },
+        {
+          "click": {
+            "name": "~",
+            "role": "button",
+            "exact": true,
+            "in": "Folder"
+          },
+          "say": "went to the home folder"
+        },
+        {
+          "click": {
+            "name": "site",
+            "exact": true
+          }
+        },
+        {
+          "click": {
+            "name": "Start session here",
+            "role": "button"
+          }
+        },
+        {
+          "wait_for": {
+            "role": "textbox",
+            "name": "Message"
+          },
+          "timeout_ms": 30000
+        }
+      ]
+    },
+    {
+      "id": "done-ask",
+      "actions": [
+        {
+          "click": {
+            "role": "textbox",
+            "name": "Message"
+          }
+        },
+        {
+          "type": "Write a launch checklist for the site"
+        },
+        {
+          "key": "Enter"
+        },
+        {
+          "wait_for": "six things to check",
+          "timeout_ms": 90000
+        }
+      ]
+    },
+    {
+      "id": "session-2",
+      "actions": [
+        {
+          "click": {
+            "name": "New session",
+            "role": "button"
+          }
+        },
+        {
+          "wait_for": {
+            "role": "button",
+            "name": "Start session here"
+          }
+        },
+        {
+          "click": {
+            "name": "~",
+            "role": "button",
+            "exact": true,
+            "in": "Folder"
+          },
+          "say": "went to the home folder"
+        },
+        {
+          "click": {
+            "name": "site",
+            "exact": true
+          }
+        },
+        {
+          "click": {
+            "name": "Start session here",
+            "role": "button"
+          }
+        },
+        {
+          "wait_for": {
+            "role": "textbox",
+            "name": "Message"
+          },
+          "timeout_ms": 30000
+        }
+      ]
+    },
+    {
+      "id": "working-ask",
+      "actions": [
+        {
+          "click": {
+            "role": "textbox",
+            "name": "Message"
+          }
+        },
+        {
+          "type": "Get the site ready for the launch"
+        },
+        {
+          "key": "Enter"
+        },
+        {
+          "wait_for": "the launch banner, is next",
+          "timeout_ms": 90000
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,95 @@
+{
+  "name": "record-perf",
+  "kind": "record",
+  "about": "bin/ux-desk record: makes the perf fixture's session through the real desk (the stub's flow: tools/ux/fixtureflows.go).",
+  "steps": [
+    {
+      "id": "desk",
+      "actions": [
+        {
+          "open": "/"
+        },
+        {
+          "wait_for": {
+            "role": "button",
+            "name": "New session"
+          },
+          "timeout_ms": 30000
+        },
+        {
+          "click": {
+            "name": "Skip",
+            "role": "button"
+          },
+          "optional": true
+        }
+      ]
+    },
+    {
+      "id": "session",
+      "actions": [
+        {
+          "click": {
+            "name": "New session",
+            "role": "button"
+          }
+        },
+        {
+          "wait_for": {
+            "role": "button",
+            "name": "Start session here"
+          }
+        },
+        {
+          "click": {
+            "name": "~",
+            "role": "button",
+            "exact": true,
+            "in": "Folder"
+          },
+          "say": "went to the home folder"
+        },
+        {
+          "click": {
+            "name": "work",
+            "exact": true
+          }
+        },
+        {
+          "click": {
+            "name": "Start session here",
+            "role": "button"
+          }
+        },
+        {
+          "wait_for": {
+            "role": "textbox",
+            "name": "Message"
+          },
+          "timeout_ms": 30000
+        }
+      ]
+    },
+    {
+      "id": "ask",
+      "actions": [
+        {
+          "click": {
+            "role": "textbox",
+            "name": "Message"
+          }
+        },
+        {
+          "type": "Can we summarize the work done on friday?"
+        },
+        {
+          "key": "Enter"
+        },
+        {
+          "wait_for": "Nothing goes out until you do",
+          "timeout_ms": 180000
+        }
+      ]
+    }
+  ]
+}

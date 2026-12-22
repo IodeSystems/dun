@@ -177,6 +177,113 @@ the desk: the old view and the Asks view. Ctrl-C removes the container.
   notices get "Noted." The walks' and the fixtures' own flows answer first,
   so a recorded session goes on as recorded.
 
+## Fixtures: sessions with history (ux/fixtures/<name>/)
+
+`bin/ux-desk play perf site` opens the desk on history: the fixtures are
+loaded before the gateway starts. A fixture is the state as dund and the
+gateway really keep it, at its own paths under the home, so nothing reads
+a format of ours:
+
+- `fixture.json`: `repos` (each a folder under the home, its `commits`
+  with author, date, message and files, and `worktree`, what is not
+  committed), `projects` (the folders marked), `sessions` (what export
+  took), `about`.
+- `home/`: per session `.dun/sessions/<slug>/<id>.*` (dund's transcript
+  `<id>.jsonl`, `<id>.plan.json`, sub-agents' `<id>.subN.*`, journal,
+  meta), `.dun/acp/dun-<id>/` (plan.md, its artifacts, `.store`), the
+  gateway's transcripts `.config/dun-acp/logs/<agent>/<id>*.jsonl` (a
+  discussion is `<id>%2E<n>`); and the index files filtered to them:
+  `.dun/dund/sessions.json` (dund's registry), `.dun/dund/plan-asks.json`
+  (proposals and asks, pending and decided), `.dun/projects.json`, the
+  gateway's `projects.json` and `dund-origins.json`. Every text has the
+  home's path as `@HOME@`.
+- Never in one: tokens and keys, `engines/`, `mailboxes/`, rag indexes,
+  stats, `config.json` (the model's address and key: set up at boot) and
+  `desks/` (a desk's layout is the browser's moment; two would not merge).
+
+**Loading** (`ux load`, in `inside.sh up --fixture`): each repository is
+made with its commits (by their authors, at their dates: the same root
+commit every time), then its worktree; the files are written with
+`@HOME@` as the home; an index file two fixtures share is merged (arrays
+joined, objects merged, numbers the larger). dund is started at boot when
+fixtures are loaded, as a returning person's runs already: else the asks
+it keeps (Waiting on you) show only once some session starts it. Two
+fixtures with the same ask id are refused: dund numbers asks per home, so
+fixtures meant to load together are recorded together.
+
+**Recording** (`bin/ux-desk record [FIXTURE…]`): one machine with every
+fixture's repositories, each fixture's `record.json` walked through the
+desk (the stub's flows for it: tools/ux/fixtureflows.go), then each
+exported with `ux export` into `ux/fixtures/<name>/`. The synthetic ones:
+
+- `perf`: in ~/work (ledger, a team's small service, with Friday's
+  commits by Ana, Ben and Sam), "can we summarize the work done on
+  friday?": a plan of two steps, a finished sub-agent (it gathered
+  Friday's commits), a doc (`friday-summary.md`, the step's file) and a
+  pending proposal (the post for #team).
+- `site`: ~/site, a small web page; one done ask (a launch checklist,
+  written at once) and one working (a plan for the launch, step 1 of 3).
+
+**Exporting a real session** is the same tool on a real home, and Carl's
+call to make; the transcripts are whole (prompts, tool output, files
+read), so read a fixture before it is committed:
+
+    go run ./tools/ux export -home ~ -out ux/fixtures/<name> \
+        -session <id> -repo ~/work -rewrite 'Carl=Sam' -rewrite 'nthalk=sam'
+
+`-session` (or `-workspace DIR`, every session in it) chooses; every
+session the chosen ones name (an owner of a step handed off) comes with
+them. The home becomes `@HOME@`; `-rewrite FROM=TO` changes names and
+other paths in every text and file name. `-repo` takes the repository's
+HEAD text files as one commit, and what is not committed.
+
+The sessions' dun version is written `@DUN_VERSION@` (and its short form
+`@DUN_VERSION_SHORT@`), and loading puts the machine's dun there: a
+session pinned to a dun no longer on the host asks "Continue this
+session?" (internal/acpgw pin.go), which a fixture's sessions should not.
+
+## Trials: an agent, or the script, gets a task done (Carl 2026-12-22)
+
+`bin/ux-desk trial ux/goals/<goal>.md FIXTURE [--view asks|old] [--script]`
+boots the machine on the fixture (as play does), opens one headless Chrome
+in it (tools/uxdesk/browse.mjs, the walk's own browser code in
+browser.mjs) and gives the driver a tiny CLI, `RUN/b`, that acts only
+through what is on screen:
+
+    b look                 the screen's text (the accessibility tree, the
+                           viewport only) and a picture's path
+    b click "<text>"       the control with that name (exact, then prefix,
+                           then contains); "<text>" "#2" is the second
+    b type "<text>"        into what has the cursor (refused when nothing does)
+    b key Enter            and Tab, Escape, arrows, PageUp/PageDown (scroll)
+    b back | b scroll down|up
+    b done "<words>"       the driver is finished: the checks run
+
+A goal file says the task (`## Task`, the only text the driver gets, in
+RUN/BRIEF.md), its checks (`## Checks`: `ux check reply|proposal|file …`
+against what dund keeps in the machine, or `screen "<text>"` on the last
+screen) and per view the commands a person would type (`## Script: old`,
+`## Script: asks`; a line that starts with no command is prose). The
+scripts are the harness's own test: `--script` runs them instead of a
+driver, and tools/ux goal_test.go holds every goal to a script for both
+views. Without `--script` the trial waits for `b done` (or
+UX_TRIAL_MAX_STEPS, 80) from whatever drives it (UX_TRIAL_DRIVER names it
+in the report).
+
+Each run is a directory under /mnt/ssd/games/.cache/dun-ux
+(`trial-<goal>-<view>-<stamp>`, UX_TRIAL_OUT for another): every command
+in `commands.jsonl` (its output, ok, time), a picture a step in `steps/`
+(and the screen's text at each look), `checks.tsv`, the machine's logs,
+and `report.md`/`report.json`: the verdict, the task, each check with what
+it found, the commands; `ux goal report -why FILE` adds why it failed.
+The exit code is the verdict.
+
+The four goals: `new-ask` (site: a question in a new ask, and its reply),
+`discuss-artifact` (perf: friday-summary.md discussed in its own
+discussion), `finished-ask` (site: what the done ask did, and its
+checklist on screen), `approve-proposal` (perf: the post for #team
+approved, and written).
+
 ## Not hermetic, or not closed
 
 - The image build reads the network (Docker Hub for the pinned base,

@@ -8,6 +8,9 @@
 //	ux persona AGENT.md              a persona's brief: its text, the frontmatter off (persona.go)
 //	ux forward -listen A -to B       a socket to a port (forward.go): play's way into the container
 //	ux playproxy …                   the host's end of it, with the sign-in link (forward.go)
+//	ux export … / ux load …          a fixture out of a home, into another (fixture.go)
+//	ux check file|proposal|reply …   a trial's check against the home (check.go)
+//	ux goal task|checks|script|report …  a trial's goal file, and its report (goal.go)
 package main
 
 import (
@@ -23,7 +26,7 @@ func main() {
 		return
 	}
 	if len(os.Args) < 2 {
-		fmt.Fprintln(os.Stderr, "usage: ux llm|mcp|assemble|sizes|persona|forward|playproxy [flags]")
+		fmt.Fprintln(os.Stderr, "usage: ux llm|mcp|assemble|sizes|persona|forward|playproxy|export|load|check|goal [flags]")
 		os.Exit(2)
 	}
 	switch os.Args[1] {
@@ -49,6 +52,29 @@ func main() {
 	case "playproxy":
 		if err := runPlayProxy(os.Args[2:]); err != nil {
 			fmt.Fprintln(os.Stderr, "ux playproxy:", err)
+			os.Exit(1)
+		}
+	case "export":
+		if err := runExport(os.Args[2:]); err != nil {
+			fmt.Fprintln(os.Stderr, "ux export:", err)
+			os.Exit(1)
+		}
+	case "load":
+		if err := runLoad(os.Args[2:]); err != nil {
+			fmt.Fprintln(os.Stderr, "ux load:", err)
+			os.Exit(1)
+		}
+	case "check":
+		home, _ := os.UserHomeDir()
+		line, err := runCheck(os.Args[2:], home)
+		if err != nil {
+			fmt.Println("FAIL", err)
+			os.Exit(1)
+		}
+		fmt.Println("PASS", line)
+	case "goal":
+		if err := runGoal(os.Args[2:]); err != nil {
+			fmt.Fprintln(os.Stderr, "ux goal:", err)
 			os.Exit(1)
 		}
 	case "sizes":

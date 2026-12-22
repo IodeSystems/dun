@@ -202,15 +202,37 @@ func quoteShort(s string) string {
 // renameReply is the gateway's naming turn ("call dun_rename"), answered
 // as deskReply does; ok false for any other turn.
 func renameReply(req chatRequest) (reply, call, args string, ok bool) {
-	if !strings.Contains(lastUser(req), "call dun_rename") {
-		return "", "", "", false
+	role, text := lastMessage(req)
+	tool := toolEnding(req.Tools, "dun_rename")
+	switch {
+	case role == "user" && strings.Contains(text, "call dun_rename"):
+		if tool != "" {
+			t, _ := json.Marshal(map[string]string{"title": titleOf(req)})
+			return "", tool, string(t), true
+		}
+		return saidLast(req), "", "", true // a reply may not be empty: what it said before
+	case role == "tool" && tool != "" && lastCallTo(req) == tool:
+		return saidLast(req), "", "", true
 	}
-	role, _ := lastMessage(req)
-	if tool := toolEnding(req.Tools, "dun_rename"); tool != "" && role == "user" {
-		t, _ := json.Marshal(map[string]string{"title": titleOf(req)})
-		return "", tool, string(t), true
+	return "", "", "", false
+}
+
+// lastCallTo is the tool the assistant's last call named.
+func lastCallTo(req chatRequest) string {
+	for i := len(req.Messages) - 1; i >= 0; i-- {
+		var m struct {
+			Role      string `json:"role"`
+			ToolCalls []struct {
+				Function struct {
+					Name string `json:"name"`
+				} `json:"function"`
+			} `json:"tool_calls"`
+		}
+		if json.Unmarshal(req.Messages[i], &m) == nil && m.Role == "assistant" && len(m.ToolCalls) > 0 {
+			return m.ToolCalls[len(m.ToolCalls)-1].Function.Name
+		}
 	}
-	return saidLast(req), "", "", true
+	return ""
 }
 
 // dropMCPNotice is req without a trailing MCP notice that landed in the
@@ -233,11 +255,25 @@ func playCall(req chatRequest) (reply, call, args string) {
 		return "A short answer.", "", ""
 	}
 	req = dropMCPNotice(req)
+	// The naming notice can land right after a tool's result, in the same
+	// turn: with no tool to name the session by, the work goes on as a
+	// model's would, from the result.
+	if role, text := lastMessage(req); role == "user" && strings.Contains(text, "call dun_rename") && toolEnding(req.Tools, "dun_rename") == "" && len(req.Messages) > 1 {
+		prev := chatRequest{Model: req.Model, Stream: req.Stream, Tools: req.Tools, Messages: req.Messages[:len(req.Messages)-1]}
+		if r, _ := lastMessage(prev); r == "tool" {
+			req = prev
+		}
+	}
 	if r, c, a, ok := renameReply(req); ok {
 		return r, c, a
 	}
 	if r, c, a, ok := fixtureFlows(req); ok {
 		return r, c, a
+	}
+	// deskFlows are the scripted walks' (a release note to discuss, …):
+	// a discussion in play is of whatever item the person opened.
+	if strings.HasPrefix(firstUser(req), "discuss one item with the person") {
+		return playReply(req)
 	}
 	if r, c, a, ok := deskFlows(req); ok {
 		return r, c, a
