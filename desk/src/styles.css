@@ -769,6 +769,8 @@ button.danger:hover { background: #a63b43; }
 .edMark { margin-bottom: 8px; }
 .edHead h1 { margin: 0; font-size: var(--fs-2xl); font-weight: 600; letter-spacing: -.01em; }
 .edHead p { margin: 0; color: var(--muted); font-size: var(--fs-md); }
+.edAsks { background: none; border: 0; color: var(--accent); font: inherit; font-size: var(--fs-md); cursor: pointer; padding: 0; }
+.edAsks:hover { text-decoration: underline; }
 .edSec { display: flex; flex-direction: column; gap: var(--sp-2); }
 .edSec h2 { margin: 0 0 0 4px; font-size: var(--fs-xs); font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); display: flex; align-items: center; gap: 8px; }
 .edCount { padding: 0 6px; border-radius: 9px; background: var(--select); color: var(--text-2); font-size: var(--fs-xs); letter-spacing: 0; line-height: 18px; }

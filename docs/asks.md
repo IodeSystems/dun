@@ -956,6 +956,35 @@ Asks view); off, the desk is unchanged.
   holds, as Parent now is); a hosted sub-agent started in another folder
   lists that folder as its workspace.
 
+### The standard chat, not a box (Carl 2026-12-21)
+
+Carl, on phase 1: "the asks UI should not have generic text box, and we
+should use the standard chat interface for starting the discussion."
+
+- **A new ask is a session's chat.** "New ask", quiet, on the right of the
+  context's head (on a phone, its head, then the folder) starts a root
+  session in the folder and opens its chat, the session window's own
+  (SessionTile, its Composer); the first message sent there is the ask. The
+  list shows "New ask · writing…" until then, and the ask after.
+- **A discussion is its sub-agent's chat.** Discuss (the answer bar's, or
+  "Discuss this" under an item) starts or finds the item's lazy discussion
+  and opens that session's chat (ChatPane): on a laptop beside the item in
+  focus, "About <item> · discussion" over it (mockup 7-discuss); on a
+  phone in its place, behind a Preview | Discuss switch (8-phone-discuss),
+  "Discuss ·N" when it has messages, a one-line peek under the preview
+  while it writes, "new version ready · see it ›" when it wrote the file,
+  and ‹ k of n › through the step's items. A step's discussion of a linked
+  item has the item quoted in its composer. The desk's own discussion box
+  (Waiting on you, Your asks) is unchanged, its first message now sent once
+  (it was sent twice, one shown "queued").
+- **Round 1's words** (desk-asks-view, the personas on the local model):
+  the Asks view is the side bar's first row and the empty desk leads to it
+  ("1 needs you · Open the Asks view"); one name, "needs you"; a row's right
+  is its act ("Approve ›") or how long it has worked; a step's runner is "a
+  helper", a linked step "Waits for: …", How it went counts actions and
+  helpers; the plans are read again when a turn ends, so a waiting approval
+  is never filed under Done.
+
 ### Phases (each one ships a working desk; old beside new)
 
 1. **The Asks view** (this one): contexts from Projects; asks from the

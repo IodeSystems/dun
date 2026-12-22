@@ -9,7 +9,7 @@
 // discussion (ItemDiscussion), a session's own chat (ChatPane). A step
 // waiting on the person focuses its ask.
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { ChatPane } from "../artifact/ChatPane";
 import { DocumentPane, type WorkingCopy } from "../artifact/DocumentPane";
 import { readFile } from "../editor/open";
@@ -20,10 +20,10 @@ import { AskCard } from "../plans/AskCard";
 import { askCopy } from "../plans/askcopy";
 import { ItemDiscussion } from "../plans/Discussion";
 import { ProposalDoc } from "../plans/ProposalDoc";
-import { MARK_GLYPH, isProposal, picksImages, type PlanAsk } from "../plans/plans";
+import { MARK_GLYPH, isProposal, picksImages, refreshPlans, type PlanAsk, type PlanSession } from "../plans/plans";
 import * as store from "../store";
 import { AskItemView } from "../yourasks/AskItemView";
-import { go, useRoute } from "./data";
+import { go, noteDiscussion, textOf, useDiscussions, useRoute } from "./data";
 import { focusOf, fromText, howText, shortPath, type Ask, type Item, type StepView } from "./model";
 
 const itemFocus = (it: Item) => (it.kind === "ask" && it.ask ? "ask:" + it.ask.id : "item:" + it.key);
@@ -43,7 +43,7 @@ export function AskPlan({ a, focus, onFocus }: { a: Ask; focus: string; onFocus:
           ↳
         </span>{" "}
         {itemWords(it, a)}
-        {it.status && <span className="asksQuiet"> · {it.status}</span>}
+        {statusWord(it) && <span className="asksQuiet"> · {statusWord(it)}</span>}
         {it.made && <span className="asksQuiet"> · {it.made}</span>}
         {it.folder && <span className="asksQuiet"> · in {tilde(it.folder, home)}</span>}
       </button>
@@ -80,7 +80,7 @@ export function AskPlan({ a, focus, onFocus }: { a: Ask; focus: string; onFocus:
 
 function StepRow({ s, on, onFocus, row, home }: { s: StepView; on: boolean; onFocus: (f: string) => void; row: (it: Item, depth?: number) => React.ReactNode; home: string }) {
   const ask = s.items.find((i) => i.kind === "ask" && i.ask);
-  const label = s.mark === "you" ? "waiting on you" : s.mark === "doing" ? "working" : "";
+  const label = s.mark === "you" ? "needs you" : s.mark === "doing" ? "working" : "";
   return (
     <li className={"asksStep " + s.mark}>
       <button type="button" className={"asksStepHead" + (on ? " on" : "")} onClick={() => onFocus(s.mark === "you" && ask ? itemFocus(ask) : "step:" + s.step.id)}>
@@ -92,7 +92,7 @@ function StepRow({ s, on, onFocus, row, home }: { s: StepView; on: boolean; onFo
           <span className="asksQuiet">
             {label && " · " + label}
             {s.after && " · " + s.after}
-            {s.runner.label !== "root" && " · " + s.runner.label}
+            {s.runner.label !== "root" && " · by a helper"}
             {s.runner.folder && " in " + tilde(s.runner.folder, home)}
           </span>
         </span>
@@ -102,15 +102,23 @@ function StepRow({ s, on, onFocus, row, home }: { s: StepView; on: boolean; onFo
   );
 }
 
+/** An item's state in plain words: a helper's plan progress ("0/1") is working. */
+function statusWord(it: Item): string {
+  const s = it.status;
+  if (!s) return "";
+  if (it.kind === "ask") return "needs you";
+  if (s === "running" || s === "busy" || /^\d+\/\d+$/.test(s)) return "working";
+  return s;
+}
+
 /** An item's words in the plan: what it is, then its title. */
 function itemWords(it: Item, a: Ask): string {
   switch (it.kind) {
     case "agent":
-      return "sub-agent · " + it.title;
     case "owner":
-      return "handed to · " + it.title;
+      return "Done by a helper"; // its folder and state follow (round 1: "handed to · … · 0/1" was jargon)
     case "linked":
-      return "needs · " + it.title;
+      return "Waits for: " + it.title;
     case "ask":
       return it.ask && isProposal(it.ask) ? `${it.ask.artifacts.length} to review` : "a question for you";
     case "report":
@@ -162,7 +170,7 @@ function Overview({ a }: { a: Ask }) {
       <p className="asksLabel">{a.state === "done" ? "Done" : a.state === "planning" ? "Planning" : "Working"}</p>
       <h2 className="asksFocusTitle">{a.title}</h2>
       {a.signal && <p className="asksSignal">{a.signal}</p>}
-      <p className="asksQuiet">Nothing waits on you here. Pick a step or an item to open it.</p>
+      <p className="asksQuiet">Nothing needs you here. Pick a step or an item to open it.</p>
     </div>
   );
 }
@@ -171,15 +179,11 @@ function Overview({ a }: { a: Ask }) {
 function AskFocus({ a, x }: { a: Ask; x: PlanAsk }) {
   const [said, setSaid] = useState("");
   const [pick, setPick] = useState<number | undefined>();
-  const discussRef = useRef<HTMLDivElement>(null);
   const copy = askCopy(x);
   const step = a.steps.find((s) => s.step.id === x.step);
   const n = x.artifacts?.length ?? 0;
   const head = step ? `Step ${x.step}${n > 1 ? ` · ${n} to review` : ""}` : x.step ? "Step " + x.step : "";
-  const discuss = () => discussRef.current?.querySelector("textarea")?.focus();
-  const owner = a.tree.find((t) => t.id === x.session || t.open.sessionId === x.sessionId) ?? a.root;
-  const ownerKey = useHeld(x.review ? undefined : owner);
-  const parent = x.review ? "" : ownerKey;
+  const discuss = () => go({ discuss: true });
   return (
     <div className="asksFocus">
       {head && <p className="asksLabel">{head}</p>}
@@ -210,20 +214,17 @@ function AskFocus({ a, x }: { a: Ask; x: PlanAsk }) {
       ) : (
         <>
           {isProposal(x) ? <ProposalDoc a={x} /> : copy && <DocumentPane doc={copy} host={x.host} cwd={x.cwd} selected={pick} onSelect={picksImages(x) ? setPick : undefined} />}
-          <AskAnswerBar a={x} pick={pick} onSent={setSaid} onDiscuss={x.review ? undefined : discuss} sendBack />
+          <AskAnswerBar
+            a={x}
+            pick={pick}
+            onSent={(w) => {
+              setSaid(w);
+              void refreshPlans(x.host, true); // the rail's counts and the list move now (round 1: they did not on return)
+            }}
+            onDiscuss={discuss}
+            sendBack
+          />
         </>
-      )}
-      {!x.live && (
-        <div className="asksDiscuss" ref={discussRef}>
-          <p className="asksLabel">Discuss this</p>
-          {x.review ? (
-            <ItemDiscussion host={x.host} s={x} parent="" of={{ review: x.id }} placeholder="Ask about it or change it" />
-          ) : x.step ? (
-            <ItemDiscussion host={x.host} s={owner.open} parent={parent} of={{ step: x.step, ask: x.id }} placeholder="Ask about it or change it" />
-          ) : (
-            <ChatPane skey={parent} waiting="Opening its chat…" />
-          )}
-        </div>
       )}
     </div>
   );
@@ -232,9 +233,6 @@ function AskFocus({ a, x }: { a: Ask; x: PlanAsk }) {
 /** A step: its state, what it is done when, its body, who runs it, its items; its discussion when it has items. */
 function StepFocus({ a, s }: { a: Ask; s: StepView }) {
   const home = store.homeOf(a.host);
-  const owner = a.root;
-  const discussable = s.items.length > 0;
-  const parent = useHeld(owner);
   return (
     <div className="asksFocus">
       <p className="asksLabel">
@@ -247,7 +245,7 @@ function StepFocus({ a, s }: { a: Ask; s: StepView }) {
         <dd>{s.step.status === "doing" ? "working" : s.step.status === "todo" ? "not started" : s.step.status}</dd>
         <dt>Who</dt>
         <dd>
-          {s.runner.label === "root" ? "the ask's own agent" : s.runner.label}
+          {s.runner.label === "root" ? "the ask's own agent" : "a helper"}
           {s.runner.folder && " in " + tilde(s.runner.folder, home)}
         </dd>
         {s.step.doneWhen && (
@@ -258,12 +256,7 @@ function StepFocus({ a, s }: { a: Ask; s: StepView }) {
         )}
       </dl>
       {s.step.body && <Markdown text={s.step.body} cwd={a.root.cwd} host={a.host} />}
-      {discussable && (
-        <div className="asksDiscuss">
-          <p className="asksLabel">Discuss this</p>
-          <ItemDiscussion host={a.host} s={owner.open} parent={parent} of={{ step: s.step.id, ask: "" }} placeholder="Ask about this step or what it made" />
-        </div>
-      )}
+      <DiscussLink a={a} f={"step:" + s.step.id} />
     </div>
   );
 }
@@ -288,13 +281,12 @@ function ItemFocus({ a, it }: { a: Ask; it: Item }) {
   const home = store.homeOf(a.host);
   const doc = useFileCopy(a.host, it.kind === "file" || it.kind === "report" ? it.ref : undefined);
   const chatKey = useHeld(it.route === "chat" ? it.node : undefined);
-  const ownerKey = useHeld(it.route === "item" ? it.owner : it.route === "chat" ? undefined : a.root);
   const head = (
     <>
       <p className="asksLabel">{fromText(a, it)}</p>
       <h2 className="asksFocusTitle">{itemWords(it, a)}</h2>
       {(it.made || it.folder || it.status) && (
-        <p className="asksQuiet">{[it.made, it.status, it.folder ? "in " + tilde(it.folder, home) : ""].filter(Boolean).join(" · ")}</p>
+        <p className="asksQuiet">{[it.made, statusWord(it), it.folder ? "in " + tilde(it.folder, home) : ""].filter(Boolean).join(" · ")}</p>
       )}
     </>
   );
@@ -307,7 +299,6 @@ function ItemFocus({ a, it }: { a: Ask; it: Item }) {
     );
   }
   const owner = it.owner;
-  const quote = it.ref ? `About ${it.ref}: ` : `About "${it.title}": `;
   return (
     <div className="asksFocus">
       {head}
@@ -320,16 +311,7 @@ function ItemFocus({ a, it }: { a: Ask; it: Item }) {
       )}
       {doc && <DocumentPane doc={doc} host={a.host} cwd={owner.cwd} />}
       {doc === null && it.kind !== "url" && it.kind !== "linked" && <p className="asksQuiet">This file cannot be read from here.</p>}
-      <div className="asksDiscuss">
-        <p className="asksLabel">Discuss this</p>
-        {it.route === "item" && it.ref ? (
-          <ItemDiscussion host={a.host} s={owner.open} parent={ownerKey} of={{ item: it.ref, made: it.made ?? "refers to", underStep: it.step }} placeholder={it.made === "wrote" ? "Ask about it or change it" : "Ask about it; a change is proposed to you first"} />
-        ) : it.step ? (
-          <ItemDiscussion host={a.host} s={a.root.open} parent={ownerKey} of={{ step: it.step, ask: "" }} prefill={quote} placeholder="Ask about it" />
-        ) : (
-          <ChatPane skey={ownerKey} waiting="Opening its chat…" />
-        )}
-      </div>
+      <DiscussLink a={a} f={"item:" + it.key} />
     </div>
   );
 }
@@ -341,5 +323,176 @@ export function HowItWent({ a }: { a: Ask }) {
     <div className="asksChat">
       <ChatPane skey={k} waiting="Opening its chat…" />
     </div>
+  );
+}
+
+// ---- an item's discussion: a lazy sub-agent session of its owner, opened
+// in the standard chat (Carl 2026-12-21: "we should use the standard chat
+// interface for starting the discussion"): beside the item on a laptop, in
+// its place (Discuss) on a phone.
+
+interface Target {
+  /** What it is of, for the owner's discuss request; none: the owner's own chat is the discussion. */
+  of?: store.DiscussOf;
+  /** The owner: its session (a review's is the gateway's, by the item). */
+  s: PlanSession;
+  node?: Ask["root"];
+  /** The composer's first words, when the discussion is the step's: the item quoted. */
+  prefill?: string;
+  /** What it is about, for the chat's head. */
+  about: string;
+  /** The file it is about, when it is one: a new version of it is said in the chat's head. */
+  ref?: string;
+}
+
+/** The discussion of the item in focus f, or undefined when it has none (a session: its chat is the item). */
+export function discussTarget(a: Ask, f: string): Target | undefined {
+  if (f.startsWith("ask:")) {
+    const ask = a.needs.find((n) => n.kind === "ask" && n.ask.id === f.slice(4));
+    const x = ask?.kind === "ask" ? ask.ask : a.steps.flatMap((s) => s.items).find((i) => i.ask?.id === f.slice(4))?.ask;
+    if (!x || x.live) return undefined;
+    const about = x.artifacts?.length === 1 ? x.artifacts[0].name || x.artifacts[0].label : x.stepTitle || x.question;
+    if (x.review) return { of: { review: x.id }, s: x, about };
+    const owner = a.tree.find((t) => t.id === x.session || t.open.sessionId === x.sessionId) ?? a.root;
+    return { of: x.step ? { step: x.step, ask: x.id } : undefined, s: owner.open, node: owner, about };
+  }
+  if (f.startsWith("step:")) {
+    const s = a.steps.find((x) => x.step.id === f.slice(5));
+    if (!s) return undefined;
+    return { of: s.items.length ? { step: s.step.id, ask: "" } : undefined, s: a.root.open, node: a.root, about: "step " + s.step.id };
+  }
+  if (f.startsWith("item:")) {
+    const it = [...a.items, ...a.steps.flatMap((s) => s.items)].find((i) => i.key === f.slice(5));
+    if (!it || it.route === "chat" || it.route === "own") return undefined;
+    const name = it.ref ? it.ref.slice(it.ref.lastIndexOf("/") + 1) || it.ref : it.title;
+    if (it.route === "item" && it.ref) return { of: { item: it.ref, made: it.made ?? "refers to", underStep: it.step }, s: it.owner.open, node: it.owner, about: name, ref: it.ref };
+    if (it.step) return { of: { step: it.step, ask: "" }, s: a.root.open, node: a.root, prefill: it.ref ? `About ${it.ref}: ` : `About "${it.title}": `, about: name };
+    return { s: a.root.open, node: a.root, about: name };
+  }
+  return undefined;
+}
+
+/** "Discuss this", on the right under the item: opens its discussion. */
+function DiscussLink({ a, f }: { a: Ask; f: string }) {
+  const r = useRoute();
+  const phone = store.useStore((s) => s.phone); // its foot (ItemFoot) has it there
+  if (phone || r.discuss || !discussTarget(a, f)) return null;
+  return (
+    <p className="asksDiscussLink">
+      <button type="button" className="asksLink" onClick={() => go({ discuss: true })}>
+        Discuss this
+      </button>
+    </p>
+  );
+}
+
+/** The item in focus's discussion: its sub-agent's chat (ChatPane, the session window), the item named over it. */
+export function DiscussPane({ a, focus, onClose }: { a: Ask; focus: string; onClose?: () => void }) {
+  const f = focus || focusOf(a) || "";
+  const t = discussTarget(a, f);
+  const parent = useHeld(t?.node);
+  const child = useDiscussions()[f];
+  // Its discussion wrote the file: a new version, one tap from its preview (the phone's; a laptop shows both).
+  const revised = store.useStore((st) => {
+    const x = child && t?.ref ? st.sessions[child] : undefined;
+    return !!x && textOf(x).wrote.some((p) => p === t!.ref || p.endsWith("/" + t!.ref));
+  });
+  if (!t) return null;
+  return (
+    <div className="asksSide" aria-label="Discussion">
+      <p className="asksSideHead">
+        <span className="asksSideTitle">About {t.about}</span>
+        <span className="asksQuiet"> · discussion</span>
+        <span className="grow" />
+        {onClose && (
+          <button type="button" className="asksLink" aria-label="Close the discussion" onClick={onClose}>
+            ✕
+          </button>
+        )}
+      </p>
+      {revised && !onClose && (
+        <button type="button" className="asksLink asksSeeIt" onClick={() => go({ discuss: false })}>
+          new version ready · see it ›
+        </button>
+      )}
+      {t.of ? (
+        <ItemDiscussion key={f} chat host={a.host} s={t.s} parent={"review" in t.of ? "" : parent} of={t.of} prefill={t.prefill} title="" onAgent={(k) => noteDiscussion(f, k)} />
+      ) : (
+        <ChatPane skey={parent} waiting="Opening its chat…" />
+      )}
+    </div>
+  );
+}
+
+/** The phone's switch over an item with a discussion: Preview | Discuss (·N when it has messages). */
+export function ItemSwitch({ a, focus }: { a: Ask; focus: string }) {
+  const r = useRoute();
+  const f = focus || focusOf(a) || "";
+  const child = useDiscussions()[f];
+  const n = store.useStore((s) => (child ? s.sessions[child]?.items.filter((i) => i.kind === "user" && !i.auto).length ?? 0 : 0));
+  if (!discussTarget(a, f)) return null;
+  return (
+    <p className="asksSwitchTabs" role="tablist">
+      <button type="button" role="tab" aria-selected={!r.discuss} className={!r.discuss ? "on" : ""} onClick={() => go({ discuss: false })}>
+        Preview
+      </button>
+      <button type="button" role="tab" aria-selected={!!r.discuss} className={r.discuss ? "on" : ""} onClick={() => go({ discuss: true })}>
+        Discuss{n > 0 && <span className="asksNeeds"> ·{n}</span>}
+      </button>
+    </p>
+  );
+}
+
+/** Under the preview on a phone, while its discussion works: one line of what it is doing, which opens it. */
+export function DiscussPeek({ a, focus }: { a: Ask; focus: string }) {
+  const f = focus || focusOf(a) || "";
+  const child = useDiscussions()[f];
+  const peek = store.useStore((s) => {
+    const x = child ? s.sessions[child] : undefined;
+    if (!x || !x.working) return "";
+    const last = [...x.items].reverse().find((i) => i.kind === "agent" && i.text);
+    return last && "text" in last ? last.text.split("\n").find((l) => l.trim()) ?? "" : "…";
+  });
+  if (!peek) return null;
+  return (
+    <button type="button" className="asksPeek" onClick={() => go({ discuss: true })}>
+      <span className="asksQuiet">discussion · writing… </span>
+      {peek}
+    </button>
+  );
+}
+
+/** The phone's foot under a preview: ‹ k of n › through the items of its step, and Discuss this on the right. */
+export function ItemFoot({ a, focus }: { a: Ask; focus: string }) {
+  const f = focus || focusOf(a) || "";
+  const all = [...a.items, ...a.steps.flatMap((s) => s.items)];
+  const it = f.startsWith("item:") ? all.find((i) => i.key === f.slice(5)) : undefined;
+  const sibs = it ? (it.step ? a.steps.find((s) => s.step.id === it.step)?.items ?? [] : a.items) : [];
+  const k = it ? sibs.indexOf(it) : -1;
+  const can = !!discussTarget(a, f);
+  if (sibs.length < 2 && !can) return null;
+  return (
+    <p className="asksFoot">
+      {sibs.length > 1 && k >= 0 && (
+        <>
+          <button type="button" className="asksLink" aria-label="The item before" disabled={k === 0} onClick={() => go({ focus: itemFocus(sibs[k - 1]) })}>
+            ‹
+          </button>
+          <span className="asksQuiet">
+            {" "}
+            {k + 1} of {sibs.length}{" "}
+          </span>
+          <button type="button" className="asksLink" aria-label="The next item" disabled={k === sibs.length - 1} onClick={() => go({ focus: itemFocus(sibs[k + 1]) })}>
+            ›
+          </button>
+        </>
+      )}
+      <span className="grow" />
+      {can && (
+        <button type="button" className="asksLink" onClick={() => go({ discuss: true })}>
+          Discuss this
+        </button>
+      )}
+    </p>
   );
 }

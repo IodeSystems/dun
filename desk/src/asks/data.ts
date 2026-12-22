@@ -10,7 +10,7 @@ import { refreshLogged, useLogged, type Logged } from "../recent";
 import type { Session } from "../session";
 import * as store from "../store";
 import { useYours } from "../yourasks/yourasks";
-import { asksOf, askKeyOf, type Ask, type Context, type SessionText } from "./model";
+import { asksOf, type Ask, type Context, type SessionText } from "./model";
 
 /** How often the open view reads the sessions and plans again: an answer, a step's end, shows at this pace. */
 export const LIVE_MS = 4_000;
@@ -26,6 +26,10 @@ export interface Route {
   focus: string;
   /** Its chat (How it went) unfolded. */
   chat: boolean;
+  /** The discussion of the item in focus open: beside it on a laptop, in its place (Discuss) on a phone. */
+  discuss?: boolean;
+  /** A new ask being written: its session's key, its chat open (New ask). */
+  fresh?: string;
 }
 
 let route: Route = { context: "", ask: "", focus: "", chat: false };
@@ -50,23 +54,51 @@ export function useRoute(): Route {
 
 export const contextKey = (c: Pick<Context, "host" | "path">) => c.host + "\n" + c.path;
 
-// ---- the asks started from this page, until the host lists them
+// ---- new asks: a session's chat, the standard one, until its first message makes it an ask the host lists
 
-let started: Logged[] = [];
+interface Fresh {
+  host: string;
+  agent: string;
+  sessionId: string;
+  cwd: string;
+}
+let fresh: Fresh[] = [];
 
-/** Starts an ask in context c: a new root session in its folder, with words as its first message. Its key, or undefined when it did not start. */
-export async function startAsk(c: Context, words: string): Promise<string | undefined> {
-  const text = words.trim();
-  if (!text || !c.path) return undefined;
+/** Starts a new ask in context c: a new root session in its folder, its chat open; the first message sent there is the ask (Carl 2026-12-21: no box of the view's own). Its session's key, or undefined when it did not start. */
+export async function startAsk(c: Context): Promise<string | undefined> {
+  if (!c.path) return undefined;
   const agent = defaultAgentOf(store.hostInfo(c.host))?.name ?? "";
   const sid = await store.startSession(c.host, agent, c.path, "new");
   if (!sid) return undefined;
-  const s = store.get().sessions[sessionKey(c.host, agent, sid)];
-  store.send(sessionKey(c.host, agent, sid), text);
-  started = [...started, { host: c.host, agent: s?.agent ?? agent, sessionId: sid, cwd: c.path, prompt: text, updated: new Date().toISOString(), size: 0, live: true, state: "busy" }];
-  for (const f of subs) f();
-  void refreshLogged(c.host, true);
-  return askKeyOf(c.host, sid);
+  const key = Object.keys(store.get().sessions).find((k) => k.startsWith(c.host + "/") && k.endsWith("/" + sid)) ?? sessionKey(c.host, agent, sid);
+  fresh = [...fresh, { host: c.host, agent: store.get().sessions[key]?.agent ?? agent, sessionId: sid, cwd: c.path }];
+  go({ fresh: key, ask: "", focus: "", discuss: false });
+  return key;
+}
+
+/** The first words of session s, "" before any. */
+export function firstWords(s: Session | undefined): string {
+  const u = s?.items.find((i) => i.kind === "user" && !i.auto);
+  return u && "text" in u ? u.text.trim() : "";
+}
+
+// ---- the discussions opened on this page: an item's focus key to its discussion's session key
+
+let discussions: Record<string, string> = {};
+const dsubs = new Set<() => void>();
+export function noteDiscussion(focus: string, key: string | undefined) {
+  if (!key || discussions[focus] === key) return;
+  discussions = { ...discussions, [focus]: key };
+  for (const f of dsubs) f();
+}
+export function useDiscussions(): Record<string, string> {
+  return useSyncExternalStore(
+    (f) => {
+      dsubs.add(f);
+      return () => dsubs.delete(f);
+    },
+    () => discussions,
+  );
 }
 
 // ---- what is read
@@ -97,14 +129,14 @@ export function useAsks(live: boolean): { contexts: Context[]; asks: Ask[] } {
   const { plans, asks } = usePlans({ hosts });
   const yours = useYours({ hosts });
   const sessions = store.useStore((s) => s.sessions);
-  useSyncExternalStore(
-    (f) => {
-      subs.add(f);
-      return () => subs.delete(f);
-    },
-    () => started,
-  );
   const key = reachable.join("\n");
+  // A turn's end can be a new ask or proposal: read the plans now, not at
+  // the next tick, so the list never files a waiting approval under Done
+  // (round 1: "a status lie").
+  const ends = Object.values(sessions).filter((s) => !s.working).length;
+  useEffect(() => {
+    for (const h of key.split("\n")) if (h) void refreshPlans(h, true);
+  }, [ends, key]);
   useEffect(() => {
     if (!live) return;
     const t = setInterval(() => {
@@ -123,8 +155,13 @@ export function useAsks(live: boolean): { contexts: Context[]; asks: Ask[] } {
       for (const n of projects[h]?.projects ?? []) if (!n.missing) contexts.push({ host: h, path: n.path, title: n.title || n.name });
     const rows = Object.values(logged).flat();
     const listed = new Set(rows.map((r) => r.host + "\n" + r.sessionId));
-    const pending = started.filter((r) => !listed.has(r.host + "\n" + r.sessionId));
-    if (pending.length !== started.length) queueMicrotask(() => (started = started.filter((r) => !listed.has(r.host + "\n" + r.sessionId)))); // the host lists them now
+    // A new ask whose first message is sent, until the host lists it.
+    const pending: Logged[] = [];
+    for (const f of fresh) {
+      if (listed.has(f.host + "\n" + f.sessionId)) continue;
+      const words = firstWords(sessions[sessionKey(f.host, f.agent, f.sessionId)]);
+      if (words) pending.push({ host: f.host, agent: f.agent, sessionId: f.sessionId, cwd: f.cwd, prompt: words, updated: new Date().toISOString(), size: 0, live: true, state: "busy" });
+    }
     const texts: Record<string, SessionText> = {};
     for (const [k, s] of Object.entries(sessions)) {
       let t = textCache.get(s);
@@ -132,5 +169,5 @@ export function useAsks(live: boolean): { contexts: Context[]; asks: Ask[] } {
       texts[k] = t;
     }
     return { contexts, asks: asksOf({ contexts, logged: [...rows, ...pending], plans, asks, yours, texts }) };
-  }, [projects, logged, plans, asks, yours, sessions, started, key]);
+  }, [projects, logged, plans, asks, yours, sessions, key]);
 }

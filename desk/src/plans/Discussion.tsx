@@ -13,6 +13,7 @@
 
 import { useEffect, useState } from "react";
 import { ChatPane } from "../artifact/ChatPane";
+import * as drafts from "../drafts";
 import { MessageBox } from "../forms/MessageBox";
 import { sessionKey } from "../hosts";
 import * as store from "../store";
@@ -33,7 +34,30 @@ async function lookUp(host: string, s: PlanSession, parent: string, of: store.Di
   return typeof r === "number" ? { n: r, s } : r;
 }
 
-export function ItemDiscussion({ host, s, parent, of, placeholder = "Ask about this item", onAgent, prefill = "" }: { host: string; s: PlanSession; parent: string; of: store.DiscussOf; placeholder?: string; onAgent?: (key: string | undefined) => void; /** The first message's start: the item quoted, when the discussion is its step's (the Asks view). */ prefill?: string }) {
+export function ItemDiscussion({
+  host,
+  s,
+  parent,
+  of,
+  placeholder = "Ask about this item",
+  onAgent,
+  prefill = "",
+  chat,
+  title,
+}: {
+  host: string;
+  s: PlanSession;
+  parent: string;
+  of: store.DiscussOf;
+  placeholder?: string;
+  onAgent?: (key: string | undefined) => void;
+  /** The composer's first words: the item quoted, when the discussion is its step's (the Asks view). */
+  prefill?: string;
+  /** The Asks view's: no box of its own; the discussion starts at once (the person pressed Discuss) and is its session's own chat, its composer the session window's (Carl 2026-12-21: "we should use the standard chat interface for starting the discussion"). */
+  chat?: boolean;
+  /** The line over its chat: what it is about. */
+  title?: string;
+}) {
   const [n, setN] = useState<number | null | undefined>(undefined); // undefined: looking; null: not offered
   const [owner, setOwner] = useState(s);
   const [err, setErr] = useState("");
@@ -55,6 +79,10 @@ export function ItemDiscussion({ host, s, parent, of, placeholder = "Ask about t
     });
     return () => void (live = false);
   }, [parent, ofKey]);
+  // The Asks view's: opened by Discuss, so it starts (or is found) now.
+  useEffect(() => {
+    if (chat && n === 0) void start();
+  }, [chat, n]);
   const child = n ? discussionKey(host, owner, n) : undefined;
   useEffect(() => onAgent?.(child), [child]);
   const start = async (first?: string) => {
@@ -67,8 +95,17 @@ export function ItemDiscussion({ host, s, parent, of, placeholder = "Ask about t
     if (!r?.n) return setErr("The discussion did not start.");
     take(r);
     const key = discussionKey(host, r.s, r.n);
+    if (prefill && !drafts.hasDraft(key)) drafts.setDraft(key, prefill); // its composer starts with the item quoted
     if (first?.trim()) {
-      const go = () => !!store.get().sessions[key] && (store.send(key, first), true); // not connected yet: it waits in its queue
+      // Once: a send changes the store, which calls this again before the
+      // subscription is let go (the Asks view's walk saw it twice, one "queued").
+      let sent = false;
+      const go = () => {
+        if (sent || !store.get().sessions[key]) return sent;
+        sent = true;
+        store.send(key, first); // not connected yet: it waits in its queue
+        return true;
+      };
       if (!go()) {
         const unsub = store.subscribe(() => go() && unsub());
       }
@@ -80,10 +117,18 @@ export function ItemDiscussion({ host, s, parent, of, placeholder = "Ask about t
       <>
         {/* Plain words over the discussion: who it is is in its tip ("sub-agent" was a word Sam did not have, the first desk round). */}
         <p className="plQDisc" title={`Answered by sub-agent ${n} of the session that asked, for this item alone. Nothing changes until you answer.`}>
-          Your questions about it
+          {title ?? "Your questions about it"}
         </p>
         <ChatPane skey={child} waiting="Opening the discussion…" />
       </>
+    );
+  if (chat)
+    return (
+      <div className="chatPane" aria-label="Discussion">
+        <p className="chatWait muted" role={err ? "status" : undefined}>
+          {err || "Opening its discussion…"}
+        </p>
+      </div>
     );
   return (
     <div className="chatPane" aria-label="Discussion">

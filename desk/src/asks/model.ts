@@ -425,5 +425,5 @@ export function focusOf(a: Ask): string | undefined {
 /** How it went: its tool calls (when its chat is loaded) and its sub-agents. */
 export function howText(tools: number | undefined, a: Pick<Ask, "tree">): string {
   const subs = a.tree.length - 1;
-  return ["How it went", tools ? plural(tools, "tool call") : "", subs ? plural(subs, "sub-agent") : ""].filter(Boolean).join(" · ");
+  return ["How it went", tools ? plural(tools, "action") : "", subs ? plural(subs, "helper") : ""].filter(Boolean).join(" · "); // plain words (round 1: "tool call", "sub-agent" were jargon)
 }
