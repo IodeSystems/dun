@@ -5,7 +5,7 @@ summary: >-
   ux/goals/new-ask.md on the site fixture, in the Asks view: the context, New
   ask, write, read the reply. Passes. The view opens on the first context
   (greet, empty), not on the one with work.
-structure: desk-structure
+structure: desk
 goal: ux/goals/new-ask.md
 view: asks
 trial: /mnt/ssd/games/.cache/dun-ux/graphs/trials/new-ask-asks

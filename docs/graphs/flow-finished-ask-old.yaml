@@ -7,7 +7,7 @@ summary: >-
   computer › Files. Passes. Both of site's sessions read "site · dun.managed
   @ laptop · not running" in the side bar: only Previous sessions' last reply
   tells them apart.
-structure: desk-structure
+structure: desk
 goal: ux/goals/finished-ask.md
 view: old
 trial: /mnt/ssd/games/.cache/dun-ux/graphs/trials/finished-ask-old

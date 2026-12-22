@@ -4,7 +4,7 @@ title: "Approve a proposal — old view"
 summary: >-
   ux/goals/approve-proposal.md on the perf fixture, in the tiled desk: the row
   in Waiting on you, Approve. Passes; the queue says "All dun!".
-structure: desk-structure
+structure: desk
 goal: ux/goals/approve-proposal.md
 view: old
 trial: /mnt/ssd/games/.cache/dun-ux/graphs/trials/approve-proposal-old

@@ -5,7 +5,7 @@ summary: >-
   ux/goals/new-ask.md on the site fixture, in the tiled desk: New session,
   pick the folder, start, write, read the reply. Passes. "New session" is five
   controls on the first screen (the trial took the best of 5).
-structure: desk-structure
+structure: desk
 goal: ux/goals/new-ask.md
 view: old
 trial: /mnt/ssd/games/.cache/dun-ux/graphs/trials/new-ask-old
