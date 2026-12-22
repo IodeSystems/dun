@@ -1,1 +1,0 @@
-{"at":"2026-12-22T17:49:52.5067748Z","kind":"turn","title":"turn 1","tokens":48,"turn":{"n":1,"start":"2026-12-22T17:49:51.992113897Z","end":"2026-12-22T17:49:52.5067748Z","facts":{"files":[{"path":"launch-checklist.md"}],"n_files":1,"rounds":2,"tool_calls":1,"prompt":2400,"completion":21,"wall_ms":513}}}

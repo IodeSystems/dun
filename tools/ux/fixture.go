@@ -26,6 +26,7 @@ package main
 // another home, merging the index files of several fixtures.
 
 import (
+	"bufio"
 	"bytes"
 	"encoding/json"
 	"errors"
@@ -41,6 +42,54 @@ import (
 )
 
 const homeMark = "@HOME@"
+
+// The dun the sessions ran on, by version: the machine a fixture is loaded
+// on has another build, and a session pinned to a dun no longer there asks
+// to be continued on the one that is (internal/acpgw pin.go). A fixture's
+// sessions ran on "this machine's dun", so its version is a mark too.
+const (
+	versionMark      = "@DUN_VERSION@"
+	shortVersionMark = "@DUN_VERSION_SHORT@"
+)
+
+// shortVersion is a version as the desk's labels write it: git describe's
+// count, without the commit and -dirty (v0.26.0-rc.2-358-g6ee564a2-dirty
+// is v0.26.0-rc.2-358).
+func shortVersion(v string) string {
+	return regexp.MustCompile(`-g[0-9a-f]{6,}(-dirty)?$`).ReplaceAllString(strings.TrimSuffix(v, "-dirty"), "")
+}
+
+// sessionVersions are the dun versions the chosen sessions' gateway logs
+// name (their header's agent).
+func (e *exporter) sessionVersions() []string {
+	seen := map[string]bool{}
+	_ = filepath.WalkDir(filepath.Join(e.acpHome(), "logs"), func(p string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() || e.ownedBy(d.Name()) == "" {
+			return nil
+		}
+		f, err := os.Open(p)
+		if err != nil {
+			return nil
+		}
+		defer f.Close()
+		var h struct {
+			Agent struct {
+				Version string `json:"version"`
+			} `json:"agent"`
+		}
+		line, _ := bufioFirstLine(f)
+		if json.Unmarshal(line, &h) == nil && strings.HasPrefix(h.Agent.Version, "v") {
+			seen[h.Agent.Version] = true
+		}
+		return nil
+	})
+	return sortedKeys(seen)
+}
+
+func bufioFirstLine(f *os.File) ([]byte, error) {
+	r := bufio.NewReader(f)
+	return r.ReadBytes('\n')
+}
 
 type fixture struct {
 	About    string        `json:"about,omitempty"`
@@ -83,6 +132,7 @@ type exporter struct {
 	all       map[string]bool // every session id the home knows
 	roots     []string        // the folders kept: workspaces and repos
 	rewrites  [][2]string
+	versions  [][2]string // the sessions' dun versions → their marks
 	out       string
 	files     int
 	skipped   []string
@@ -133,6 +183,10 @@ func runExport(args []string) error {
 	}
 	if err := e.closeOver(); err != nil {
 		return err
+	}
+	// Longest first: a short form is a prefix of its long one.
+	for _, v := range e.sessionVersions() {
+		e.versions = append(e.versions, [2]string{v, versionMark}, [2]string{shortVersion(v), shortVersionMark})
 	}
 	for id := range e.selected {
 		if ws := e.sessionWS[id]; ws != "" {
@@ -438,6 +492,9 @@ func (e *exporter) copyFile(p string) error {
 // rewrite is s with the home as @HOME@, then the rewrites.
 func (e *exporter) rewrite(s string) string {
 	s = strings.ReplaceAll(s, e.home, homeMark)
+	for _, v := range e.versions {
+		s = strings.ReplaceAll(s, v[0], v[1])
+	}
 	for _, r := range e.rewrites {
 		s = strings.ReplaceAll(s, r[0], r[1])
 	}
@@ -522,6 +579,7 @@ func runLoad(args []string) error {
 	fs := flag.NewFlagSet("load", flag.ExitOnError)
 	home := fs.String("home", os.Getenv("HOME"), "the home to load into")
 	postsOut := fs.String("posts-out", "", "write the gateway posts the fixtures need (projects to mark) here, as JSON")
+	version := fs.String("dun-version", "", "the machine's dun version, for the fixtures' "+versionMark)
 	reposOnly := fs.Bool("repos-only", false, "seed the repositories and nothing else (bin/ux-desk record: the sessions are made anew)")
 	_ = fs.Parse(args)
 	var posts []map[string]any
@@ -541,7 +599,7 @@ func runLoad(args []string) error {
 			}
 		}
 		if !*reposOnly {
-			if err := loadHome(filepath.Join(dir, "home"), *home, dir, asks); err != nil {
+			if err := loadHome(filepath.Join(dir, "home"), *home, *version, dir, asks); err != nil {
 				return err
 			}
 		}
@@ -620,7 +678,7 @@ func seedRepo(home string, r fixtureRepo) error {
 // loadHome writes a fixture's home/ into home: a file that is there
 // already is merged when it is JSON (an index two fixtures share), else
 // it must be the same.
-func loadHome(src, home, fixtureDir string, asks map[string]string) error {
+func loadHome(src, home, version, fixtureDir string, asks map[string]string) error {
 	return filepath.WalkDir(src, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			if p == src && errors.Is(err, fs.ErrNotExist) {
@@ -637,6 +695,11 @@ func loadHome(src, home, fixtureDir string, asks map[string]string) error {
 			return err
 		}
 		b = bytes.ReplaceAll(b, []byte(homeMark), []byte(home))
+		if version != "" {
+			b = bytes.ReplaceAll(b, []byte(versionMark), []byte(version))
+			b = bytes.ReplaceAll(b, []byte(shortVersionMark), []byte(shortVersion(version)))
+			rel = strings.ReplaceAll(strings.ReplaceAll(rel, versionMark, version), shortVersionMark, shortVersion(version))
+		}
 		dst := filepath.Join(home, strings.ReplaceAll(rel, homeMark, home))
 		if filepath.Base(rel) == "plan-asks.json" {
 			if err := noAskTwice(b, fixtureDir, asks); err != nil {

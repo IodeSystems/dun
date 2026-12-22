@@ -7,7 +7,7 @@
           "text": "Friday in ledger: monthly totals round correctly (Ana), the import is 3x faster (Ben), the bank fetch retries (Ben), and the 0.4 release notes are written (Sam). Details: friday-summary.md."
         }
       ],
-      "at": "2026-12-22T17:49:38Z",
+      "at": "2026-12-22T18:17:52Z",
       "brief": {
         "risks": "none: it says only what the commits say",
         "tldr": "A four-line post for #team: what landed on Friday, by whom.",
@@ -22,7 +22,7 @@
       "roots": [
         "@HOME@/work"
       ],
-      "session": "20261222-174936",
+      "session": "20261222-181749",
       "step": "3",
       "step_title": "Proposal: the post for #team about Friday's work",
       "use": "the post for #team about Friday's work",

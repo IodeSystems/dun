@@ -1,12 +1,12 @@
 {
   "homes": {
-    "site-8b1508": "@HOME@/site"
+    "site-ae4995": "@HOME@/site"
   },
   "keys": {
-    "git:b279f2a47547abb742e01e6fad34bb39b4346007": "site-8b1508"
+    "git:b279f2a47547abb742e01e6fad34bb39b4346007": "site-ae4995"
   },
   "projects": {
-    "@HOME@/site": "site-8b1508"
+    "@HOME@/site": "site-ae4995"
   },
   "roots": {
     "@HOME@/site": "b279f2a47547abb742e01e6fad34bb39b4346007"

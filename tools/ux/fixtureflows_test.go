@@ -1,0 +1,66 @@
+package main
+
+import (
+	"encoding/json"
+	"strings"
+	"testing"
+)
+
+func assistantWrite(args map[string]any) json.RawMessage {
+	a, _ := json.Marshal(args)
+	b, _ := json.Marshal(map[string]any{"role": "assistant", "content": nil,
+		"tool_calls": []any{map[string]any{"id": "w", "type": "function", "function": map[string]any{"name": "write", "arguments": string(a)}}}})
+	return b
+}
+
+// The perf fixture's main session, turn by turn as dund sends it, the
+// naming notice landing after the summary's write: it ends in the
+// proposal, then its acknowledgement.
+func TestFixtureFlows_Perf(t *testing.T) {
+	tools := bashTools()
+	ms := []json.RawMessage{msg("system", "you may run dunctl propose"), msg("user", "Can we summarize the work done on friday?")}
+	step := func(wantCall, wantIn string, then ...json.RawMessage) {
+		t.Helper()
+		r, c, a := playCall(chatRequest{Tools: tools, Messages: ms})
+		if c != wantCall || !strings.Contains(r+a, wantIn) {
+			t.Fatalf("after %d messages: reply %q call %q args %s; want %q with %q", len(ms), r, c, a, wantCall, wantIn)
+		}
+		var cmd struct{ Command string }
+		_ = json.Unmarshal([]byte(a), &cmd)
+		switch c {
+		case "bash":
+			ms = append(ms, assistantCall(cmd.Command))
+		case "write":
+			var w map[string]any
+			_ = json.Unmarshal([]byte(a), &w)
+			ms = append(ms, assistantWrite(w))
+		default:
+			ms = append(ms, msg("assistant", r))
+		}
+		ms = append(ms, then...)
+	}
+	step("bash", "plan import", msg("tool", "Imported 2 step(s) from the plan as this session's plan ($DUN_PLAN)."))
+	step("bash", "agent run --step 1", msg("tool", "Started child 1 on step 1 at effort default."))
+	step("", "sub-agent is gathering", msg("user", "[notification] step 1: child 1 done after 1s: Friday had four commits"))
+	step("write", "$DUN_PLAN", msg("tool", "Wrote the plan /home/sam/.dun/acp/dun-1/plan.md.\nStep 1 is [x] done."))
+	step("write", perfDoc, msg("tool", "wrote friday-summary.md (21 lines, new)\n\n[session] [plan] step 2 is now yours: Write the summary"),
+		msg("user", "[dun-acp] Not from the person: name this session for the task at hand: call dun_rename with a title"))
+	step("write", `"section":"2"`, msg("tool", "Wrote the plan /home/sam/.dun/acp/dun-1/plan.md.\nStep 2 is [x] done."))
+	step("bash", "dunctl propose", msg("tool", `{"id":"pa1","status":"pending","step":"3"}`+"\nAdded as step 3 of your plan"))
+	step("", "nothing goes out until you do")
+}
+
+// A discussion in play answers about the item it was opened on, each
+// question in turn: not a walk's scripted line about a release note.
+func TestPlayCall_DiscussionAnswersEachQuestion(t *testing.T) {
+	ms := []json.RawMessage{msg("user", "Discuss one item with the person: your parent's proposal, step 3 of its plan (id pa1).")}
+	r, _, _ := playCall(chatRequest{Tools: bashTools(), Messages: ms})
+	if strings.Contains(r, "release note") || r == "" {
+		t.Fatalf("opening: %q", r)
+	}
+	ms = append(ms, msg("assistant", r), msg("user", "who made the import faster?"))
+	r2, _, _ := playCall(chatRequest{Tools: bashTools(), Messages: ms})
+	if r2 == r || !strings.Contains(r2, "who made the import faster?") {
+		t.Fatalf("the question's answer: %q (the opening was %q)", r2, r)
+	}
+}

@@ -6,13 +6,13 @@
       "none",
       "--outbox=off"
     ],
-    "id": "20261222-174936",
+    "id": "20261222-181749",
     "members": [
       "unix:1000"
     ],
     "origin": {
       "kind": "acp",
-      "name": "dun-acp v0.26.0-rc.2-358-g6ee564a2-dirty"
+      "name": "dun-acp @DUN_VERSION@"
     },
     "owner": "unix:1000",
     "workspace": "@HOME@/work"

@@ -1,12 +1,12 @@
 {
   "homes": {
-    "work-fe2c8e": "@HOME@/work"
+    "work-25c4be": "@HOME@/work"
   },
   "keys": {
-    "git:13a8c4c09abf30232ec1d9a88c5eee3f8094a34b": "work-fe2c8e"
+    "git:13a8c4c09abf30232ec1d9a88c5eee3f8094a34b": "work-25c4be"
   },
   "projects": {
-    "@HOME@/work": "work-fe2c8e"
+    "@HOME@/work": "work-25c4be"
   },
   "roots": {
     "@HOME@/work": "13a8c4c09abf30232ec1d9a88c5eee3f8094a34b"

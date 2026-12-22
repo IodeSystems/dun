@@ -88,21 +88,21 @@ up() {
     done
   fi
 
+  local v
+  v="$(/opt/dun/dun-acp version | awk '{print $2}')"
   # The fixtures: their repositories, and their sessions as dund and the
   # gateway keep them, in place before either starts (tools/ux fixture.go).
   echo '[]' >"$W/fixture-posts.json"
   if [ ${#seeds[@]} -gt 0 ]; then
-    /opt/uxdesk/ux load -repos-only -home "$HOME" -posts-out "$W/fixture-posts.json" "${seeds[@]}"  >&2 || die "could not seed the fixtures"
+    /opt/uxdesk/ux load -repos-only -home "$HOME" -posts-out "$W/fixture-posts.json" "${seeds[@]}" >&2 || die "could not seed the fixtures"
   fi
   if [ ${#fixtures[@]} -gt 0 ]; then
-    /opt/uxdesk/ux load -home "$HOME" -posts-out "$W/fixture-posts.json" "${fixtures[@]}"  >&2 || die "could not load the fixtures"
+    /opt/uxdesk/ux load -dun-version "$v" -home "$HOME" -posts-out "$W/fixture-posts.json" "${fixtures[@]}" >&2 || die "could not load the fixtures"
   fi
 
   # dun-acp and the dun it manages, where the installer puts them: dun-acp
   # on PATH in ~/.local/bin, dun in dun-acp's own folder (never on PATH),
   # as `dun-acp agents install dun` leaves it.
-  local v
-  v="$(/opt/dun/dun-acp version | awk '{print $2}')"
   mkdir -p "$HOME/.local/bin" "$HOME/.local/share/dun-acp/agents/dun/$v"
   cp /opt/dun/dun-acp "$HOME/.local/bin/dun-acp"
   cp /opt/dun/dun "$HOME/.local/share/dun-acp/agents/dun/$v/dun"
