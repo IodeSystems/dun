@@ -70,17 +70,18 @@ func TestTrust_PrimaryHostRunsTheAuthorityInProcess(t *testing.T) {
 	}
 	s, hs := newTestServer(t)
 	s.EnableTrust(svc, subject)
-	go func() { _ = svc.Serve(ctx) }()
+	listening := make(chan struct{})
+	svc.Listening = func() { close(listening) }
+	served := make(chan error, 1)
+	go func() { served <- svc.Serve(ctx) }()
 	// The Authority's link is served in-process on trust.sock.
-	deadline := time.Now().Add(5 * time.Second)
-	for {
-		if fi, err := os.Stat(filepath.Join(f.home, hosttrust.Socket)); err == nil && fi.Mode()&os.ModeSocket != 0 {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("trust.sock was not served in %s", f.home)
-		}
-		time.Sleep(10 * time.Millisecond)
+	select {
+	case <-listening:
+	case err := <-served:
+		t.Fatalf("Serve returned before trust.sock was served: %v", err)
+	}
+	if fi, err := os.Stat(filepath.Join(f.home, hosttrust.Socket)); err != nil || fi.Mode()&os.ModeSocket == 0 {
+		t.Fatalf("trust.sock is not a socket in %s: %v", f.home, err)
 	}
 
 	do := func(method, path, body string) (int, string) {
