@@ -4,7 +4,7 @@
 // from the Asks view (its rail's Desk view, the phone's head too).
 
 import { act } from "react";
-import { createRoot } from "react-dom/client";
+import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vitest";
 import { EmptyDesk } from "../EmptyDesk";
 import * as store from "../store";
@@ -13,7 +13,10 @@ import { asksViewOn, reloadAsksViewForTest, setAsksView } from "./toggle";
 
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
 
+let roots: Root[] = [];
 afterEach(() => {
+  act(() => roots.forEach((r) => r.unmount())); // nothing renders after the test's window is gone
+  roots = [];
   document.body.innerHTML = "";
   localStorage.clear();
   reloadAsksViewForTest();
@@ -24,6 +27,7 @@ async function shown(node: React.ReactNode) {
   const el = document.createElement("div");
   document.body.append(el);
   const root = createRoot(el);
+  roots.push(root);
   await act(async () => root.render(node));
   return el;
 }
@@ -51,6 +55,8 @@ describe("the Asks view's switch", () => {
       const view = await shown(<AsksView />);
       await act(async () => button(view, "Desk view")!.click());
       expect(asksViewOn()).toBe(false);
+      act(() => roots.forEach((r) => r.unmount()));
+      roots = [];
       document.body.innerHTML = "";
     }
   });
