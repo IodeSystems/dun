@@ -5,6 +5,13 @@
 #                                     (the walk's setup.folders: more folders
 #                                     Sam has, each a repository, beside greet)
 #   inside.sh walk WALK.json WxH OUT  one walk at one size into OUT
+#   inside.sh up --play [WALK.json]   the same machine, the stub answering
+#                                     anything (bin/ux-desk play, trial)
+#   inside.sh signin                  what setup.json says, done here with
+#                                     the token: the model set up, the
+#                                     walk's folders marked (play, trial)
+#   inside.sh expose DIR              the gateway on DIR/gw.sock, its token
+#                                     in DIR/token: the host's way in (play)
 #
 # up seeds what Sam has (the project, a repository with history), starts the
 # stub AI service and the gateway (dun-acp serve, which starts dun acp and
@@ -33,6 +40,8 @@ wait_port() {
 }
 
 up() {
+  local play=""
+  if [ "${1:-}" = --play ]; then play=-play; shift; fi
   # The project, as its owner has it: a repository with a history.
   local P="$HOME/greet"
   mkdir -p "$P"
@@ -76,7 +85,7 @@ up() {
   cp /opt/dun/dun "$HOME/.local/share/dun-acp/agents/dun/$v/dun"
   printf '{"current": "%s"}\n' "$v" >"$HOME/.local/share/dun-acp/agents/dun/managed.json"
 
-  /opt/uxdesk/ux llm --port-file "$W/llm.addr" --log "$W/llm.log" >"$W/llm.err" 2>&1 &
+  /opt/uxdesk/ux llm $play --port-file "$W/llm.addr" --log "$W/llm.log" >"$W/llm.err" 2>&1 &
   for _ in $(seq 1 50); do [ -s "$W/llm.addr" ] && break; sleep 0.1; done
   [ -s "$W/llm.addr" ] || die "the stub AI service did not start: $(cat "$W/llm.err")"
 
@@ -88,6 +97,30 @@ up() {
   token="$(dun-acp token)"
   printf '{"token": "%s", "posts": [{"path": "/setup-model", "body": {"url": "http://%s/v1", "key": "sk-team-7f3a", "model": "chat-standard"}}]}\n' \
     "$token" "$(cat "$W/llm.addr")" >"$W/setup.json"
+}
+
+# signin: setup.json's posts, and the walk's own, through the gateway's
+# routes with its token (a browser elsewhere signs in on its own).
+signin() {
+  node -e '
+    const fs = require("fs");
+    const s = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+    const w = process.argv[2] && fs.existsSync(process.argv[2]) ? JSON.parse(fs.readFileSync(process.argv[2], "utf8")) : {};
+    const sub = (v) => JSON.parse(JSON.stringify(v).replace(/\$\{HOME\}/g, process.env.HOME));
+    (async () => {
+      for (const p of [...(s.posts || []), ...((w.setup && w.setup.posts) || [])]) {
+        const r = await fetch("http://127.0.0.1:7477" + p.path, { method: "POST", headers: { authorization: "Bearer " + s.token, "content-type": "application/json" }, body: JSON.stringify(sub(p.body)) });
+        if (!r.ok) { console.error(p.path + ": " + r.status + " " + (await r.text())); process.exit(1); }
+      }
+    })();' "$W/setup.json" "${1:-}"
+}
+
+expose() {
+  local d="$1"
+  nohup /opt/uxdesk/ux forward -listen "unix:$d/gw.sock" -to tcp:127.0.0.1:7477 >"$W/forward.log" 2>&1 &
+  for _ in $(seq 1 50); do [ -S "$d/gw.sock" ] && break; sleep 0.1; done # nothing to wait on before the socket exists
+  [ -S "$d/gw.sock" ] || die "the forward did not start: $(cat "$W/forward.log")"
+  dun-acp token >"$d/token.tmp" && chmod 644 "$d/token.tmp" && mv "$d/token.tmp" "$d/token"
 }
 
 walk() {
@@ -111,5 +144,7 @@ walk() {
 case "${1:-}" in
   up) shift; up "$@" ;;
   walk) shift; walk "$@" ;;
-  *) die "usage: inside.sh up | walk WALK.json WxH OUT" ;;
+  signin) shift; signin "$@" ;;
+  expose) shift; expose "$@" ;;
+  *) die "usage: inside.sh up [--play] [WALK.json] | walk WALK.json WxH OUT | signin [WALK.json] | expose DIR" ;;
 esac

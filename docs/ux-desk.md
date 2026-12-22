@@ -137,6 +137,46 @@ naming the model, a clean environment (`env -i`), dun built from the
 checkout, and every process it started killed by path on exit. The three
 run in parallel on one run directory at a time.
 
+## Play: the real desk in the sandbox, by hand (Carl 2026-12-22)
+
+Carl rated the Asks view "0 out of 10 for usability" after persona reviews
+had passed it on screenshots of a scripted walk, while nobody could chat in
+it; and hand-made HTML mockups use the wrong components. So the sandbox is
+also a place to use the real product:
+
+    bin/ux-desk play [FIXTURE…]
+
+boots the walks' container (the same image, `--network none`, the same
+inside.sh `up`), with the stub answering anything (`ux llm -play`,
+tools/ux/playflow.go), and prints a link. Open it in your browser and use
+the desk: the old view and the Asks view. Ctrl-C removes the container.
+
+- **The way in.** The container has no network, so the gateway's port is a
+  unix socket in a directory shared with the host (`ux forward` inside),
+  and on the host `ux playproxy` serves it on 127.0.0.1 only
+  (`UX_PLAY_PORT`, else a free port).
+- **Signed in, but not with the gateway's cookie.** Cookies do not keep to
+  a port: a `dun_acp_token` set on 127.0.0.1 would replace the one of the
+  real gateway on 127.0.0.1:7477. The link (`/_ux/signin?k=<nonce>`) sets
+  the proxy's own cookie, and a request that carries it reaches the
+  sandbox's gateway with its token as a bearer, as setup.json signs a walk
+  in. The browser's cookies are not forwarded and the sandbox's are not
+  sent back. `*.localhost` is no way out of this: it is the systems'
+  origins (docs/relay.md "One origin per system").
+- **The setup** is a walk with no steps (`ux/walks/play.json`): its
+  folders and posts; `inside.sh signin` makes the posts (the model, the
+  projects marked) with the token, from inside.
+- **The play stub** keys each turn off the last message and what the
+  conversation holds, never state of its own, so a session it never saw
+  (a fixture's) is answered the same way. A message that asks for a file
+  change ("add a line 'ship it' to README.md"; no file named: NOTES.md) is
+  proposed with `dunctl propose`, which makes a plan node with the line as
+  its artifact; Approve appends the line with a bash call through dun,
+  Reject leaves the file. Anything else gets a short reply quoting it; a
+  discussion answers each message; a sub-agent's step reports; dund's
+  notices get "Noted." The walks' and the fixtures' own flows answer first,
+  so a recorded session goes on as recorded.
+
 ## Not hermetic, or not closed
 
 - The image build reads the network (Docker Hub for the pinned base,

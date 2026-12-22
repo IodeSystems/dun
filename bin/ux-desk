@@ -9,6 +9,10 @@
 #   bin/ux-desk --keep           keep the scratch directory and the containers' logs
 #   bin/ux-desk --size 390x844   walk at this size only (repeatable, pixels);
 #                                replaces the walk's "sizes" (neither: 1440x900)
+#   bin/ux-desk play [FIXTURE…]  the same sealed machine, to use by hand: prints
+#                                a sign-in link for your browser (the gateway
+#                                reached on the host's 127.0.0.1 only), the stub
+#                                answering anything; Ctrl-C ends it
 #
 # Output: one run directory per size, tmp/ux-run-desk-<walk>-<stamp>-<W>x<H>/
 # (UX_DESK_OUT=<dir> puts them under <dir> in place of tmp/)
@@ -56,6 +60,12 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
+MODE=walk
+case "${1:-}" in
+  play) MODE=play; shift ;;
+esac
+FIXTURES=()
+
 WALK="desk-asks"
 KEEP=0
 SIZES_ARG=()
@@ -74,21 +84,27 @@ while [ $# -gt 0 ]; do
       exit 0 ;;
     -h|--help) sed -n '2,20p' "$0"; exit 0 ;;
     -*) echo "bin/ux-desk: unknown option $arg" >&2; exit 2 ;;
-    *) WALK="$arg" ;;
+    *) if [ "$MODE" = walk ]; then WALK="$arg"; else FIXTURES+=("$arg"); fi ;;
   esac
 done
 
 die() { echo "bin/ux-desk: $*" >&2; exit 1; }
 command -v jq >/dev/null || die "jq is not on PATH"
 command -v docker >/dev/null || die "docker is not on PATH"
+if [ "$MODE" = play ]; then
+  [ ${#FIXTURES[@]} -eq 0 ] || die "fixtures are not loaded yet"
+  WALK=play # the machine's setup: ux/walks/play.json (its folders, marked as projects)
+fi
 WALKFILE="ux/walks/$WALK.json"
 [ -f "$WALKFILE" ] || die "no such walk: $WALKFILE (bin/ux-desk --list)"
-[ "$(jq -r '.kind // ""' "$WALKFILE")" = desk ] || die "$WALKFILE is not a desk walk (\"kind\": \"desk\"); bin/ux walks the terminal"
-SCENARIO="$(jq -r .scenario "$WALKFILE")"
-SCENFILE="ux/scenarios/$SCENARIO.md"
-[ -f "$SCENFILE" ] || die "the walk names scenario $SCENARIO but $SCENFILE does not exist"
-PRODUCT="ux/product-desk.md"
-[ -f "$PRODUCT" ] || die "no product brief: $PRODUCT"
+[ "$(jq -r '.kind // ""' "$WALKFILE")" = desk ] || [ "$MODE" != walk ] || die "$WALKFILE is not a desk walk (\"kind\": \"desk\"); bin/ux walks the terminal"
+if [ "$MODE" = walk ]; then
+  SCENARIO="$(jq -r .scenario "$WALKFILE")"
+  SCENFILE="ux/scenarios/$SCENARIO.md"
+  [ -f "$SCENFILE" ] || die "the walk names scenario $SCENARIO but $SCENFILE does not exist"
+  PRODUCT="ux/product-desk.md"
+  [ -f "$PRODUCT" ] || die "no product brief: $PRODUCT"
+fi
 MEMORY="${UX_DESK_MEMORY:-6g}"
 
 SCRATCH="$(mktemp -d /tmp/dun-uxdesk-XXXXXX)"
@@ -121,6 +137,34 @@ IMAGE="dun-uxdesk:$(sha256sum tools/uxdesk/Dockerfile | cut -c1-12)"
 if ! docker image inspect "$IMAGE" >/dev/null 2>&1; then
   echo "bin/ux-desk: building the image $IMAGE (once)" >&2
   docker build -q -t "$IMAGE" tools/uxdesk >"$SCRATCH/image.log" 2>&1 || die "could not build the image: $(tail -20 "$SCRATCH/image.log")"
+fi
+
+# ---- play: one machine, kept up for a person's browser until Ctrl-C
+if [ "$MODE" = play ]; then
+  SOCK="$SCRATCH/sock" # shared with the container: the gateway's socket, its token
+  mkdir -p "$SOCK" && chmod 777 "$SOCK" # the container's user is another uid on the host (rootless)
+  cid="$(docker run -d --init --network none --memory "$MEMORY" --memory-swap "$MEMORY" --pids-limit 4096 \
+    --shm-size 1g --hostname laptop --security-opt no-new-privileges \
+    -v "$PROD:/opt/dun:ro" -v "$HARNESS:/opt/uxdesk:ro" -v "$SOCK:/tmp/sock" "$IMAGE" sleep infinity)" || die "could not start the container"
+  CIDS="$CIDS $cid"
+  echo "bin/ux-desk: starting the machine (container ${cid:0:12})" >&2
+  docker exec "$cid" /opt/uxdesk/inside.sh up --play "/opt/uxdesk/$WALK.json" || die "the machine did not come up"
+  docker exec "$cid" /opt/uxdesk/inside.sh signin "/opt/uxdesk/$WALK.json" || die "could not set the model up"
+  docker exec "$cid" /opt/uxdesk/inside.sh expose /tmp/sock || die "could not expose the gateway"
+  cat >&2 <<EOF
+
+  The desk is up, in a sealed container (no network; the AI is a stub that
+  answers anything, and makes a file change you ask for once you approve it).
+  Open this link in your browser; it signs you in (a cookie of the sandbox's
+  own: your real desk's sign-in is neither sent here nor replaced). Ctrl-C
+  here stops it and removes the container.
+
+EOF
+  "$HARNESS/ux" playproxy -listen "127.0.0.1:${UX_PLAY_PORT:-0}" -sock "$SOCK/gw.sock" -token-file "$SOCK/token" &
+  PROXY=$!
+  trap 'kill $PROXY 2>/dev/null; echo >&2; echo "bin/ux-desk: stopping" >&2; exit 0' INT TERM
+  wait "$PROXY" || true
+  exit 0
 fi
 
 SIZES="$("$HARNESS/ux" sizes -walk "$WALKFILE" "${SIZES_ARG[@]}")" || die "bad sizes"

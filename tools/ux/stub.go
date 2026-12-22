@@ -37,7 +37,12 @@ func runLLM(args []string) {
 	addr := fs.String("addr", "127.0.0.1:0", "listen address (port 0: ask the kernel)")
 	portFile := fs.String("port-file", "", "write the bound address here once listening")
 	logFile := fs.String("log", "", "append one line per request here")
+	play := fs.Bool("play", false, "answer anything (playflow.go): bin/ux-desk play and trial")
 	_ = fs.Parse(args)
+	answer := cannedCall
+	if *play {
+		answer = playCall
+	}
 
 	ln, err := net.Listen("tcp", *addr)
 	if err != nil {
@@ -59,10 +64,10 @@ func runLLM(args []string) {
 			log.Fatal(err)
 		}
 	}
-	log.Fatal(http.Serve(ln, llmHandler(reqLog)))
+	log.Fatal(http.Serve(ln, llmHandler(reqLog, answer)))
 }
 
-func llmHandler(reqLog io.Writer) http.Handler {
+func llmHandler(reqLog io.Writer, answer func(chatRequest) (string, string, string)) http.Handler {
 	mux := http.NewServeMux()
 	listModels := func(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprintf(reqLog, "%s %s %s\n", time.Now().Format(time.RFC3339), r.Method, r.URL.Path)
@@ -81,7 +86,7 @@ func llmHandler(reqLog io.Writer) http.Handler {
 			http.Error(w, `{"error":{"message":"bad json"}}`, http.StatusBadRequest)
 			return
 		}
-		reply, call, callArgs := cannedCall(req)
+		reply, call, callArgs := answer(req)
 		role, text := lastMessage(req)
 		if len(text) > 160 {
 			text = text[:160] + "…"
