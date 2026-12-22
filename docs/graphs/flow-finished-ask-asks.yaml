@@ -1,0 +1,99 @@
+name: flow-finished-ask-asks
+kind: flow
+title: "Review what a finished ask did — Asks view"
+summary: >-
+  ux/goals/finished-ask.md on the site fixture, in the Asks view: the context,
+  the done ask, How it went (its chat), its file. Passes.
+structure: desk-structure
+goal: ux/goals/finished-ask.md
+view: asks
+trial: /mnt/ssd/games/.cache/dun-ux/graphs/trials/finished-ask-asks
+feature:
+  ref: desk/finished-ask
+  title: "Review what a finished ask did"
+
+specs:
+  - id: finished-ask.asks.1
+    given: contexts
+    then: site
+    text: |
+      Scenario: Open the context
+      Given the contexts, the first one shown
+      When the person clicks "site"
+      Then site's asks
+  - id: finished-ask.asks.2
+    given: site
+    then: ask
+    text: |
+      Scenario: Open the done ask
+      Given site's asks
+      When the person clicks "Write a launch checklist for the site"
+      Then the done ask open
+  - id: finished-ask.asks.3
+    given: ask
+    then: how
+    text: |
+      Scenario: Read how it went
+      Given the done ask open
+      When the person clicks "How it went"
+      Then How it went open
+  - id: finished-ask.asks.4
+    given: how
+    then: doc
+    text: |
+      Scenario: Open the file it wrote
+      Given How it went open
+      When the person clicks "launch-checklist.md"
+      Then launch-checklist.md in focus
+
+nodes:
+  - id: contexts
+    kind: screen-state
+    status: current
+    title: "the contexts, the first one shown"
+    summary: "The rail: greet, \"site 1 working\"."
+    serves: [AsksView, AsksDesk, asksData]
+    artifacts:
+      - {type: "render", path: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/finished-ask-asks/steps/01-look.png", caption: "the first screen"}
+      - {type: "ref", path: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/finished-ask-asks/steps/01-look.txt", caption: "what the screen read at step 1"}
+  - id: site
+    kind: screen-state
+    status: current
+    title: "site's asks"
+    summary: "Working: the launch plan; Done: \"Write a launch checklist for the site · I wrote launch-checklist.md… · done\"."
+    serves: [AsksDesk, AskRow]
+    artifacts:
+      - {type: "render", path: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/finished-ask-asks/steps/02-click.png", caption: "after step 2 of the trial"}
+  - id: ask
+    kind: screen-state
+    status: current
+    title: "the done ask open"
+    summary: "Left: launch-checklist.md · wrote, \"▸ How it went · 1 action\". Right: Done, its last words, \"Nothing needs you here\"."
+    serves: [AskOpen, AskPlan, FocusPane]
+    artifacts:
+      - {type: "render", path: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/finished-ask-asks/steps/03-click.png", caption: "after step 3 of the trial"}
+  - id: how
+    kind: screen-state
+    status: current
+    title: "How it went open"
+    summary: "The ask's own chat in the right pane: its request, its file_write, its reply."
+    serves: [AskPlan, HowItWent, ChatPane, SessionTile]
+    artifacts:
+      - {type: "render", path: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/finished-ask-asks/steps/04-click.png", caption: "after step 4 of the trial"}
+  - id: doc
+    kind: screen-state
+    status: current
+    title: "launch-checklist.md in focus"
+    summary: "\"from Write a launch checklist…\", the checklist rendered. The check passes."
+    serves: [ItemFocus, DocumentPane]
+    artifacts:
+      - {type: "render", path: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/finished-ask-asks/steps/05-click.png", caption: "after step 5 of the trial"}
+      - {type: "render", path: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/finished-ask-asks/steps/06-look.png", caption: "after step 6 of the trial"}
+      - {type: "ref", path: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/finished-ask-asks/steps/06-look.txt", caption: "what the screen read at step 6"}
+      - {type: "ref", path: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/finished-ask-asks/report.md", caption: "the trial's report: PASS"}
+
+edges:
+  - {from: contexts, to: site, kind: click, label: "site", step: 2, status: current, spec: finished-ask.asks.1, serves: [AsksDesk, asksRoute]}
+  - {from: site, to: ask, kind: click, label: "Write a launch checklist for the site", step: 3, status: current, spec: finished-ask.asks.2, serves: [AskRow, asksRoute]}
+  - {from: ask, to: how, kind: click, label: "How it went", step: 4, status: current, spec: finished-ask.asks.3, serves: [AskPlan, asksRoute, HowItWent, sessionsStore, AcpConn, epAcp]}
+  - {from: how, to: doc, kind: click, label: "launch-checklist.md", step: 5, status: current, spec: finished-ask.asks.4, serves: [AskPlan, asksRoute, ItemFocus, epFs]}

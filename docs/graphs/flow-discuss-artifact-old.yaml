@@ -1,0 +1,180 @@
+name: flow-discuss-artifact-old
+kind: flow
+title: "Discuss an artifact — old view"
+summary: >-
+  ux/goals/discuss-artifact.md on the perf fixture, in the tiled desk. FAILS:
+  the file opens only to edit, with no discussion; the nearest is the
+  proposal's discussion, so the question is asked about the proposal, not
+  about friday-summary.md.
+structure: desk-structure
+goal: ux/goals/discuss-artifact.md
+view: old
+trial: /mnt/ssd/games/.cache/dun-ux/graphs/trials/discuss-artifact-old
+feature:
+  ref: desk/discuss-artifact
+  title: "Discuss an artifact in its own discussion"
+
+specs:
+  - id: discuss-artifact.old.1
+    given: desk
+    then: session
+    text: |
+      Scenario: Open the earlier session
+      Given the desk with nothing open
+      When the person clicks "work · dun.managed"
+      Then work's session window
+  - id: discuss-artifact.old.2
+    given: session
+    then: pcmenu
+    text: |
+      Scenario: Open the session's computer menu
+      Given work's session window
+      When the person clicks "This computer"
+      Then the This computer menu
+  - id: discuss-artifact.old.3
+    given: pcmenu
+    then: files
+    text: |
+      Scenario: Open its files
+      Given the This computer menu
+      When the person clicks "Files"
+      Then the Files window of ~/work
+  - id: discuss-artifact.old.4
+    given: files
+    then: editor
+    text: |
+      Scenario: Open the summary
+      Given the Files window of ~/work
+      When the person clicks "friday-summary.md"
+      Then friday-summary.md open in an editor
+  - id: discuss-artifact.old.5
+    given: editor
+    then: queue
+    text: |
+      Scenario: Go to the proposal that names it
+      Given friday-summary.md open in an editor
+      When the person clicks "work proposes"
+      Then the proposal in Waiting on you
+  - id: discuss-artifact.old.6
+    given: queue
+    then: composing
+    text: |
+      Scenario: Focus its discussion box
+      Given the proposal in Waiting on you
+      When the person clicks "Ask about this item"
+      Then the proposal's discussion box with the cursor
+  - id: discuss-artifact.old.7
+    given: composing
+    then: typed
+    text: |
+      Scenario: Write the question
+      Given the proposal's discussion box with the cursor
+      When the person types "who made the import faster?"
+      Then the question in the proposal's discussion box
+  - id: discuss-artifact.old.8
+    given: typed
+    then: reply
+    text: |
+      Scenario: Send it and read the reply
+      Given the question in the proposal's discussion box
+      When the person presses Enter
+      Then the reply in the proposal's discussion
+
+nodes:
+  - id: desk
+    kind: screen-state
+    status: current
+    title: "the desk with nothing open"
+    summary: "The side bar with \"work proposes: the post for #team…\" in Waiting on you, and the empty desk."
+    serves: [Desk, SideNav, QueueRow, EmptyDesk]
+    artifacts:
+      - {type: "render", path: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/discuss-artifact-old/steps/01-look.png", caption: "the first screen"}
+      - {type: "ref", path: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/discuss-artifact-old/steps/01-look.txt", caption: "what the screen read at step 1"}
+  - id: session
+    kind: screen-state
+    status: current
+    title: "work's session window"
+    summary: "The earlier session in ~/work, its chat (the plan, the sub-agent, the proposal) and its composer."
+    serves: [Desk, SessionTile, ComposerBar]
+    artifacts:
+      - {type: "render", path: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/discuss-artifact-old/steps/02-click.png", caption: "after step 2 of the trial"}
+  - id: pcmenu
+    kind: screen-state
+    status: current
+    title: "the This computer menu"
+    summary: "\"This computer: files, terminal in /home/sam/work\": Files, Terminal, Browser."
+    serves: [ComposerBar]
+    artifacts:
+      - {type: "render", path: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/discuss-artifact-old/steps/03-click.png", caption: "after step 3 of the trial"}
+  - id: files
+    kind: screen-state
+    status: current
+    title: "the Files window of ~/work"
+    summary: "The folder's files, friday-summary.md among them."
+    serves: [FilesTile]
+    artifacts:
+      - {type: "render", path: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/discuss-artifact-old/steps/04-click.png", caption: "after step 4 of the trial"}
+  - id: editor
+    kind: screen-state
+    status: current
+    title: "friday-summary.md open in an editor"
+    summary: "The file to edit, its Markdown preview, Save. No Discuss, nothing that asks the agent that wrote it."
+    serves: [EditorTile]
+    stuck: "A file opens only to edit: the editor and the Files window have no Discuss, so a file the agent wrote cannot be asked about from where it is read."
+    stuck_at:
+      - {file: "desk/src/editor/EditorTile.tsx", symbol: "EditorTile"}
+      - {file: "desk/src/tiles/FilesTile.tsx", symbol: "FilesTile"}
+    artifacts:
+      - {type: "render", path: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/discuss-artifact-old/steps/05-click.png", caption: "after step 5 of the trial"}
+      - {type: "render", path: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/discuss-artifact-old/steps/06-look.png", caption: "after step 6 of the trial"}
+      - {type: "ref", path: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/discuss-artifact-old/steps/06-look.txt", caption: "what the screen read at step 6"}
+  - id: queue
+    kind: screen-state
+    status: current
+    title: "the proposal in Waiting on you"
+    summary: "\"work proposes: the post for #team about Friday's work\", its document and Approve, and under it \"Ask about this item\": the proposal's discussion."
+    serves: [PlansWin, QueueItem, AskCard, ProposalDoc, AskAnswerBar, ItemDiscussion]
+    artifacts:
+      - {type: "render", path: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/discuss-artifact-old/steps/07-click.png", caption: "after step 7 of the trial"}
+      - {type: "doc", path: "docs/asks.md", anchor: "one-discussion-per-item-carl-2026-12-18", caption: "one discussion per item"}
+  - id: composing
+    kind: screen-state
+    status: current
+    title: "the proposal's discussion box with the cursor"
+    summary: "\"Ask about this item\" (ItemDiscussion's MessageBox, before its sub-agent exists)."
+    serves: [ItemDiscussion]
+    artifacts:
+      - {type: "render", path: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/discuss-artifact-old/steps/08-click.png", caption: "after step 8 of the trial"}
+  - id: typed
+    kind: screen-state
+    status: current
+    title: "the question in the proposal's discussion box"
+    summary: "The question written."
+    serves: [ItemDiscussion]
+    artifacts:
+      - {type: "render", path: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/discuss-artifact-old/steps/09-type.png", caption: "after step 9 of the trial"}
+  - id: reply
+    kind: screen-state
+    status: current
+    title: "the reply in the proposal's discussion"
+    summary: "A sub-agent discusses \"your parent's proposal, step 3\": the reply is on screen, but it is about the proposal. The check \"asked in the discussion of friday-summary.md\" fails."
+    serves: [ItemDiscussion, ChatPane, SessionTile]
+    stuck: "The discussion is the proposal's (step 3, pa1), not friday-summary.md's: the old view discusses only a queue item that is discussable, never a file."
+    stuck_at:
+      - {file: "desk/src/plans/QueueView.tsx", symbol: "discussable"}
+      - {file: "desk/src/plans/QueueView.tsx", symbol: "Discussion"}
+    artifacts:
+      - {type: "render", path: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/discuss-artifact-old/steps/10-key.png", caption: "after step 10 of the trial"}
+      - {type: "render", path: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/discuss-artifact-old/steps/11-look.png", caption: "after step 11 of the trial"}
+      - {type: "ref", path: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/discuss-artifact-old/steps/11-look.txt", caption: "what the screen read at step 11"}
+      - {type: "ref", path: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/discuss-artifact-old/report.md", caption: "the trial's report: FAIL"}
+
+edges:
+  - {from: desk, to: session, kind: click, label: "work · dun.managed", step: 2, status: current, spec: discuss-artifact.old.1, serves: [SideNav, sessionsStore, AcpConn, epAcp]}
+  - {from: session, to: pcmenu, kind: click, label: "This computer", step: 3, status: current, spec: discuss-artifact.old.2, serves: [ComposerBar]}
+  - {from: pcmenu, to: files, kind: click, label: "Files", step: 4, status: current, spec: discuss-artifact.old.3, serves: [ComposerBar, FilesTile, epFs]}
+  - {from: files, to: editor, kind: click, label: "friday-summary.md", step: 5, status: current, spec: discuss-artifact.old.4, serves: [FilesTile, EditorTile, epFs]}
+  - {from: editor, to: queue, kind: click, label: "work proposes", step: 7, status: current, spec: discuss-artifact.old.5, serves: [QueueRow, plansView, PlansWin, plansStore, epPlans, svcAsks]}
+  - {from: queue, to: composing, kind: click, label: "Ask about this item", step: 8, status: current, spec: discuss-artifact.old.6, serves: [ItemDiscussion]}
+  - {from: composing, to: typed, kind: type, label: "who made the import faster?", step: 9, status: current, spec: discuss-artifact.old.7, serves: [ItemDiscussion]}
+  - {from: typed, to: reply, kind: key, label: "Enter", step: 10, status: current, spec: discuss-artifact.old.8, serves: [ItemDiscussion, discussStore, AcpConn, epAcp, epDiscuss, svcDiscuss, sessionsStore]}
