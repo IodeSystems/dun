@@ -6,6 +6,8 @@
 //	ux assemble …                    write run.json, BRIEF.md, ACTIONS.md (assemble.go)
 //	ux sizes -walk F [-size WxH]…    the sizes a walk runs at, "COLS ROWS" per line (sizes.go)
 //	ux persona AGENT.md              a persona's brief: its text, the frontmatter off (persona.go)
+//	ux forward -listen A -to B       a socket to a port (forward.go): play's way into the container
+//	ux playproxy …                   the host's end of it, with the sign-in link (forward.go)
 package main
 
 import (
@@ -21,7 +23,7 @@ func main() {
 		return
 	}
 	if len(os.Args) < 2 {
-		fmt.Fprintln(os.Stderr, "usage: ux llm|mcp|assemble|sizes|persona [flags]")
+		fmt.Fprintln(os.Stderr, "usage: ux llm|mcp|assemble|sizes|persona|forward|playproxy [flags]")
 		os.Exit(2)
 	}
 	switch os.Args[1] {
@@ -37,6 +39,16 @@ func main() {
 	case "persona":
 		if err := runPersona(os.Args[2:]); err != nil {
 			fmt.Fprintln(os.Stderr, "ux persona:", err)
+			os.Exit(1)
+		}
+	case "forward":
+		if err := runForward(os.Args[2:]); err != nil {
+			fmt.Fprintln(os.Stderr, "ux forward:", err)
+			os.Exit(1)
+		}
+	case "playproxy":
+		if err := runPlayProxy(os.Args[2:]); err != nil {
+			fmt.Fprintln(os.Stderr, "ux playproxy:", err)
 			os.Exit(1)
 		}
 	case "sizes":

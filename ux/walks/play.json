@@ -1,0 +1,16 @@
+{
+  "name": "play",
+  "kind": "play",
+  "about": "bin/ux-desk play's machine: no steps, only its setup (the folders Sam has beside greet, each marked as a project). Fixtures add their own.",
+  "setup": {
+    "posts": [
+      {
+        "path": "/projects/mark",
+        "body": {
+          "path": "${HOME}/greet"
+        }
+      }
+    ]
+  },
+  "steps": []
+}
