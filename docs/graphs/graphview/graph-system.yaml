@@ -1,0 +1,41 @@
+name: graph-system
+kind: area
+title: "The graph system, by area"
+owns: >-
+  The graphs of docs/graphs/ as a tool: reading them, checking them against
+  the repo and the code, drawing them, and rendering their screen states.
+summary: >-
+  The graph system drawn in its own format (Carl 2026-12-22: "Absolute win
+  would be if it could represent itself as a change"): the viewer and
+  checker (tools/graphview, bin/graph-view), the graph files it reads, and
+  the desk sandbox it renders states in.
+
+nodes:
+  - id: graphview
+    kind: area
+    area: graphview
+    status: current
+    title: "graphview: the checker and the viewer"
+    summary: >-
+      tools/graphview and bin/graph-view: load, check (schema, citations,
+      areas, code facts), diff, build the page, render the states.
+  - id: graph-data
+    kind: area
+    area: graph-data
+    status: current
+    title: "graph-data: the graph files and their schema"
+    summary: >-
+      docs/graphs/*.yaml and the schema in docs/graphs/README.md: the
+      contract graphview reads.
+  - id: ux-desk
+    kind: area
+    area: ux-desk
+    status: current
+    title: "ux-desk: the desk in a sandbox"
+    summary: >-
+      bin/ux-desk and tools/uxdesk: the sandbox's build of the desk and the
+      machines that render a fixture's states.
+
+edges:
+  - {from: graphview, to: graph-data, kind: seam, status: current}
+  - {from: graphview, to: ux-desk, kind: seam, status: current}
