@@ -20,6 +20,7 @@ import (
 
 	"github.com/iodesystems/dun/internal/harness"
 	"github.com/iodesystems/dun/internal/mcpserver"
+	"github.com/iodesystems/dun/internal/testwait"
 	"github.com/iodesystems/dun/proto"
 )
 
@@ -419,18 +420,13 @@ func TestChildHost_PlanViewThroughCommandIsChildScoped(t *testing.T) {
 
 	askDone := make(chan error, 1)
 	go func() { _, err := h.Ask(context.Background(), "plan it"); askDone <- err }()
-	deadline := time.Now().Add(15 * time.Second)
-	for {
-		if _, ok := h.ChildPlan(1); ok {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("the child never spawned: agents=%+v plan=%+v tools=%v", h.Agents(), h.Plan(), h.ToolNames())
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	if err := <-askDone; err != nil {
+	// The spawn registers the child before dunctl's call returns, and
+	// the parent's turn ends after it: the turn's end is the child's.
+	if err := testwait.Recv(t, "the parent's turn", 15*time.Second, askDone); err != nil {
 		t.Fatalf("parent turn: %v", err)
+	}
+	if _, ok := h.ChildPlan(1); !ok {
+		t.Fatalf("the child never spawned: agents=%+v plan=%+v tools=%v", h.Agents(), h.Plan(), h.ToolNames())
 	}
 	if got := h.Plan(); len(got.Rows) != 2 {
 		t.Fatalf("parent plan rows = %+v, want both steps", got.Rows)

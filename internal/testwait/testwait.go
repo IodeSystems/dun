@@ -5,6 +5,18 @@
 // keeps them out): a sleep that waits for X waits for X here, or on the
 // channel or clock that says X; a sleep that proves nothing happened is a
 // sync point and then an assertion, or Never below.
+//
+// The order of preference (Carl, 2026-12-21: "pause or delay is a
+// fundamental antipatern, favoring subscription and events to poll looping
+// where possible"; the premise is a shorter test runtime):
+//
+//  1. an event or subscription the code gives: a channel, a hook, a call's
+//     return (Recv here); add a small one where it is cheap;
+//  2. an injected clock or window the test advances;
+//  3. Until, only where the code gives no event and adding one would be
+//     invasive, with the reason beside the call.
+//
+// Never a real delay: no time.Sleep, no time.After as a pause, no ticker.
 package testwait
 
 import (

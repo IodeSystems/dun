@@ -11371,3 +11371,18 @@ in a later phase; plan approval is decided separately. Why: one list of
 what needs the person, across every conversation and folder, built from
 the pieces the desk already has. docs/asks.md "Contexts and asks: the
 Asks view" has the model, Carl's four decisions and the phases.
+
+## Test waits: events first, then a clock, then a poll; never a delay (Carl 2026-12-21)
+
+"we can pause or wait if we can manipulate time - the premise here is to
+reduce test runtime, and pause or delay is a fundamental antipatern,
+favoring subscription and events to poll looping where possible." A test
+waits, in order of preference: (1) on an event or subscription the code
+gives (a channel, a hook such as hosttrust's `Service.Listening`, a
+call's return), adding a small one where it is cheap; (2) on an injected
+clock or window the test advances (fshub's `settleWait`); (3) on
+`testwait.Until`, only where the code gives no event and adding one would
+be invasive, with the reason in the test. Never a real delay: no
+time.Sleep, no `time.After` used as a pause, no ticker, no helper that
+hides one. Why: a delay is runtime spent on a guess; an event is as fast
+as the code. Extends "Tests: no sleeps, no builds" (2026-12-11).

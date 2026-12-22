@@ -54,6 +54,10 @@ type fileHub struct {
 	watcher *fsnotify.Watcher
 	dirs    map[string]int // watched directories, by how many open files are in them
 	closed  bool
+
+	// settleWait is recheck's window between its two reads (a settle);
+	// a test replaces it to run a write inside the window.
+	settleWait func()
 }
 
 type openFile struct {
@@ -73,7 +77,7 @@ type changeBy struct {
 
 func newFileHub(roots func() []string, logf func(string, ...any)) *fileHub {
 	return &fileHub{roots: roots, logf: logf, files: map[string]*openFile{}, desks: map[*conn]bool{},
-		asks: map[string]chan msg{}, dirs: map[string]int{}}
+		asks: map[string]chan msg{}, dirs: map[string]int{}, settleWait: func() { time.Sleep(settle) }}
 }
 
 func (h *fileHub) close() {
@@ -284,7 +288,7 @@ func (h *fileHub) recheck(real string) {
 		if err != nil && !errors.Is(err, os.ErrNotExist) {
 			return // unreadable for now (mid-write, or not text): wait for the next event
 		}
-		time.Sleep(settle)
+		h.settleWait()
 		c2, ver2, err2 := readText(real)
 		if err2 != nil && !errors.Is(err2, os.ErrNotExist) {
 			return

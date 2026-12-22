@@ -5,17 +5,12 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
-	"time"
 )
 
 // A write that truncates before its content lands must not be reported
 // as the file's new (empty) content: recheck waits for the read to be
 // stable across a settle before telling the desks.
 func TestFsHubRecheckWaitsForStableRead(t *testing.T) {
-	old := settle
-	settle = 50 * time.Millisecond
-	t.Cleanup(func() { settle = old })
-
 	real := filepath.Join(t.TempDir(), "a.txt")
 	if err := os.WriteFile(real, []byte("one\n"), 0o644); err != nil {
 		t.Fatal(err)
@@ -24,15 +19,24 @@ func TestFsHubRecheckWaitsForStableRead(t *testing.T) {
 	c := newConn(nil, func(string, ...any) {})
 	h.files[real] = &openFile{real: real, paths: map[*conn]string{c: real}, dirty: map[*conn]int64{}, version: version([]byte("one\n"))}
 
-	// The truncating write lands first; its content follows shortly.
+	// The truncating write lands first; its content lands inside
+	// recheck's first settle, between its two reads.
 	if err := os.WriteFile(real, []byte{}, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	go func() {
-		time.Sleep(20 * time.Millisecond)
-		_ = os.WriteFile(real, []byte("from outside\n"), 0o644)
-	}()
+	waits := 0
+	h.settleWait = func() {
+		waits++
+		if waits == 1 {
+			if err := os.WriteFile(real, []byte("from outside\n"), 0o644); err != nil {
+				t.Error(err)
+			}
+		}
+	}
 	h.recheck(real)
+	if waits < 2 {
+		t.Fatalf("recheck settled %d time(s), want a second settle after the reads disagreed", waits)
+	}
 
 	msgs := c.take()
 	if len(msgs) != 1 {

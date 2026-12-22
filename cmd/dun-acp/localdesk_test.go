@@ -140,22 +140,19 @@ func startLocalDesk(t *testing.T, addr string) (string, string, func()) {
 		t.Fatal(err)
 	}
 	go func() { _ = srv.Serve(ln) }()
+	// startGateway returns with ln bound (net.Listen), so a connection
+	// made now is accepted once Serve runs: no wait for readiness.
 	base := "http://" + ln.Addr().String()
-	deadline := time.Now().Add(10 * time.Second)
-	for {
-		resp, err := http.Get(base + "/")
-		if err == nil {
-			_, _ = io.Copy(io.Discard, resp.Body)
-			resp.Body.Close()
-			if resp.StatusCode == http.StatusOK {
-				break
-			}
-		}
-		if time.Now().After(deadline) {
-			cancel()
-			t.Fatalf("gateway at %s never served /", base)
-		}
-		time.Sleep(25 * time.Millisecond)
+	resp, err := http.Get(base + "/")
+	if err != nil {
+		cancel()
+		t.Fatalf("gateway at %s: GET /: %v", base, err)
+	}
+	_, _ = io.Copy(io.Discard, resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		cancel()
+		t.Fatalf("gateway at %s: GET / = %d", base, resp.StatusCode)
 	}
 	tb, err := os.ReadFile(filepath.Join(home, "token"))
 	if err != nil || strings.TrimSpace(string(tb)) == "" {

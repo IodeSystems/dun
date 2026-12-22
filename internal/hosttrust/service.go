@@ -51,7 +51,10 @@ type Service struct {
 	// the code). The gateway checks its system log (acpgw); nil refuses
 	// every approval.
 	Approved func(id, grantSHA string, device []byte) bool
-	opts     Options
+	// Listening, if set, is called once Serve's Socket is bound and
+	// chmodded, before it serves: a connection made then is accepted.
+	Listening func()
+	opts      Options
 }
 
 // Options are what Open takes from the split key's mount (internal/trustkp).
@@ -152,6 +155,9 @@ func (s *Service) Serve(ctx context.Context) error {
 		return err
 	}
 	_ = os.Chmod(p, 0o600)
+	if s.Listening != nil {
+		s.Listening()
+	}
 	k, _ := linkIdentity(s.home)
 	srv := &trust.Server{Static: k, Authority: func() (*trust.Authority, error) { return s.a, nil }, NoOwners: true}
 	return srv.ServeListener(ctx, ln, nil)
