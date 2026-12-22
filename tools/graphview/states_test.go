@@ -14,7 +14,7 @@ func TestStates_EveryScreenStateHasOneOnAFixtureThatExists(t *testing.T) {
 	n := 0
 	for _, g := range gs {
 		for _, nd := range g.Nodes {
-			if nd.Kind != "screen-state" {
+			if nd.Kind != "screen-state" || !g.desk() {
 				continue
 			}
 			n++
@@ -46,7 +46,7 @@ func TestArtifacts_EverySaysItsRelevanceAndWhatItImplies(t *testing.T) {
 	_, gs := graphsIn(t)
 	for _, g := range gs {
 		for _, nd := range g.Nodes {
-			if len(nd.Artifacts) == 0 {
+			if len(nd.Artifacts) == 0 && nd.Kind != "area" { // an area node's are its graph's
 				t.Errorf("%s/%s: no artifacts", g.Name, nd.ID)
 			}
 			for _, a := range nd.Artifacts {

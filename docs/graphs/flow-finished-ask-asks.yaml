@@ -4,7 +4,7 @@ title: "Review what a finished ask did — Asks view"
 summary: >-
   ux/goals/finished-ask.md on the site fixture, in the Asks view: the context,
   the done ask, How it went (its chat), its file. Passes.
-structure: desk-structure
+structure: desk
 goal: ux/goals/finished-ask.md
 view: asks
 trial: /mnt/ssd/games/.cache/dun-ux/graphs/trials/finished-ask-asks

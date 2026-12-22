@@ -1,0 +1,47 @@
+name: ux-desk
+kind: area
+title: "ux-desk: the desk in a sandbox"
+owns: >-
+  The desk as a person sees it, built and run in a sandbox on a fixture's
+  data, and pictures of it taken in a headless Chrome.
+summary: >-
+  bin/ux-desk builds the sandbox's desk once (render-build) and renders a
+  fixture's states (render), each in a machine of its own.
+
+nodes:
+  - id: uxDesk
+    kind: service
+    status: current
+    group: bin/ux-desk
+    title: "bin/ux-desk render-build and render"
+    summary: >-
+      The sandbox: render-build makes the desk's build with the ux state
+      hook; render boots a fixture and takes each job's pictures.
+    source:
+      - {file: bin/ux-desk, text: "render-build) MODE=render-build"}
+      - {file: bin/ux-desk, text: "render) MODE=render"}
+    artifacts:
+      - type: doc
+        target: docs/graphs/README.md#renders-and-trials
+        title: "docs/graphs/README.md: Renders and trials"
+        relevance: How a state's selection becomes a picture, and the machines that take it.
+        implies: A render runs under the gate lock in a MemoryMax scope, a machine at a time; a change here keeps that.
+  - id: browseRender
+    kind: component
+    status: current
+    group: tools/uxdesk
+    title: "browse.mjs render"
+    summary: >-
+      Inside the machine: the desk opened at each job's #ux= address in a
+      headless Chrome, the replay run, a picture at each state.
+    source:
+      - {file: tools/uxdesk/browse.mjs, symbol: render}
+    artifacts:
+      - type: code
+        target: tools/uxdesk/browse.mjs#render
+        title: "browse.mjs: render"
+        relevance: Takes the pictures the viewer shows as a node's renders.
+        implies: A state it cannot reach is reported, with why, and bin/graph-view --render --check fails on it.
+
+edges:
+  - {from: uxDesk, to: browseRender, kind: calls, status: current, wire: [{file: bin/ux-desk, text: "browse.mjs render --jobs"}, {file: tools/uxdesk/browse.mjs, text: 'mode === "render"'}]}

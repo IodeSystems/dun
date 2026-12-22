@@ -7,7 +7,7 @@ summary: >-
   that is the main chat (the discussion lookup said none), so the question
   goes to the main chat; then the plan is read again, the item is re-keyed,
   the focus falls to the Overview and the reply is not on screen.
-structure: desk-structure
+structure: desk
 goal: ux/goals/discuss-artifact.md
 view: asks
 trial: /mnt/ssd/games/.cache/dun-ux/graphs/trials/discuss-artifact-asks

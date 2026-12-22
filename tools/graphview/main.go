@@ -8,6 +8,11 @@
 //	                                                   the other graphs say which flows it touches
 //	graphview -check GRAPH.yaml...                     the graphs against the repo, the renders
 //	                                                   on disk and the trials that walked the flows
+//	graphview -code GRAPH.yaml...                      the structure inside each area, from
+//	                                                   the code: each drawn edge and what is
+//	                                                   behind it, the edges with nothing behind
+//	                                                   them (it fails on one), and the imports
+//	                                                   no edge draws
 //	graphview -render [-only G[/NODE],…] [-check] GRAPH.yaml...
 //	                                                   each screen state's states drawn by the
 //	                                                   desk in the sandbox, into DIR/renders/
@@ -51,6 +56,7 @@ func run(args []string, stdout io.Writer) error {
 	doRender := fl.Bool("render", false, "draw the screen states' states in the sandbox (bin/ux-desk render), then write the page")
 	only := fl.String("only", "", "with -render: the graphs or graph/node to draw, comma-separated (all when empty)")
 	lock := fl.String("lock", os.Getenv("UX_GATE_LOCK"), "with -render: the gate lock each machine runs under (flock -o, in a MemoryMax scope); none when empty")
+	codeOnly := fl.Bool("code", false, "list each area's edges from the code: what is behind each drawn one, and the imports none draws")
 	if err := fl.Parse(args); err != nil {
 		return err
 	}
@@ -65,6 +71,22 @@ func run(args []string, stdout io.Writer) error {
 	gs, err := loadAll(paths)
 	if err != nil {
 		return err
+	}
+	if *codeOnly {
+		backed, unbacked, undrawn := facts(root, gs)
+		for _, f := range backed {
+			fmt.Fprintln(stdout, "drawn:   ", f)
+		}
+		for _, f := range undrawn {
+			fmt.Fprintln(stdout, "undrawn: ", f)
+		}
+		for _, f := range unbacked {
+			fmt.Fprintln(stdout, "NOTHING BEHIND:", f)
+		}
+		if len(unbacked) > 0 {
+			return fmt.Errorf("%d drawn edges have no import, call or route behind them", len(unbacked))
+		}
+		return nil
 	}
 	if *doRender {
 		if errs := check(root, gs, false); len(errs) > 0 {
@@ -258,8 +280,18 @@ type viewNode struct {
 type viewGraph struct {
 	*Graph
 	VNodes  []viewNode `json:"vnodes"`
+	VSeams  []viewSeam `json:"vseams,omitempty"`
 	File    string     `json:"file"`
 	Touched []Touch    `json:"touched,omitempty"`
+	// what is behind each edge, by "from\x00to" (an area's: code.go)
+	Behind map[string]string `json:"behind,omitempty"`
+}
+
+// viewSeam is a seam with its contract's code and its artifacts.
+type viewSeam struct {
+	Seam
+	Ops  []viewCite     `json:"ops"`
+	Arts []viewArtifact `json:"arts"`
 }
 
 // variantImplies is what a render of each variant means for the node.
@@ -340,47 +372,72 @@ func build(root, out string, gs []*Graph, d *Diff) ([]byte, error) {
 					a.Title = g.Name + " · " + n.ID
 					a.Relevance = "This node draws part of " + g.Name + "'s state \"" + n.Title + "\" (typical, laptop)."
 					a.Implies = "A change to this node shows here: re-render the state and compare before and after."
-					drawnIn[g.Structure+"\x00"+sv] = append(drawnIn[g.Structure+"\x00"+sv], a)
+					drawnIn[sv] = append(drawnIn[sv], a)
 				}
 			}
 		}
 	}
+	viewArt := func(a Artifact) viewArtifact {
+		va := viewArtifact{Artifact: a, Href: a.Target}
+		p, anchor := a.split()
+		switch {
+		case a.Type == "issue":
+			va.Href = ""
+		case isURL(a.Target):
+		default:
+			abs := expand(p)
+			if !outside(p) {
+				abs = filepath.Join(root, p)
+			}
+			va.Href = "file://" + abs
+			if anchor != "" {
+				va.Href += "#" + anchor
+			}
+			switch {
+			case strings.HasSuffix(p, ".png") && (a.Type == "render" || a.Type == "mockup" || a.Type == "trial"):
+				va.Img = img(abs)
+			case anchor != "" && strings.HasSuffix(p, ".md"):
+				src := read(p)
+				if outside(p) {
+					b, _ := os.ReadFile(abs)
+					src = string(b)
+				}
+				va.Text = clip(sections(src)[anchor], 6000)
+			case anchor != "" && a.Type == "code":
+				src := read(p)
+				va.Text = excerpt(src, defLine(src, Cite{File: p, Symbol: anchor}), 30)
+			case a.Type == "sequence" && !outside(p):
+				va.Text = read(p) // mermaid's sequenceDiagram, drawn in the panel
+			}
+		}
+		return va
+	}
+	backed, unbacked, _ := facts(root, gs)
 	view := func(g *Graph) viewGraph {
-		v := viewGraph{Graph: g, File: g.file}
+		v := viewGraph{Graph: g, File: g.file, Behind: map[string]string{}}
+		for _, f := range append(backed, unbacked...) {
+			if f.Area == g.Name {
+				to := f.To
+				if f.Via != "" {
+					to = f.Via
+				}
+				v.Behind[f.From+"\x00"+to] = f.Behind
+			}
+		}
+		for _, sm := range g.Seams {
+			vs := viewSeam{Seam: sm}
+			for _, ct := range sm.Contract {
+				vs.Ops = append(vs.Ops, cites([]Cite{ct.cite()})...)
+			}
+			for _, a := range sm.Artifacts {
+				vs.Arts = append(vs.Arts, viewArt(a))
+			}
+			v.VSeams = append(v.VSeams, vs)
+		}
 		for _, n := range g.Nodes {
 			vn := viewNode{Node: n, Sources: cites(n.Source), StuckCode: cites(n.StuckAt)}
 			for _, a := range n.Artifacts {
-				va := viewArtifact{Artifact: a, Href: a.Target}
-				p, anchor := a.split()
-				switch {
-				case a.Type == "issue":
-					va.Href = ""
-				case isURL(a.Target):
-				default:
-					abs := expand(p)
-					if !outside(p) {
-						abs = filepath.Join(root, p)
-					}
-					va.Href = "file://" + abs
-					if anchor != "" {
-						va.Href += "#" + anchor
-					}
-					switch {
-					case strings.HasSuffix(p, ".png") && (a.Type == "render" || a.Type == "mockup" || a.Type == "trial"):
-						va.Img = img(abs)
-					case anchor != "" && strings.HasSuffix(p, ".md"):
-						src := read(p)
-						if outside(p) {
-							b, _ := os.ReadFile(abs)
-							src = string(b)
-						}
-						va.Text = clip(sections(src)[anchor], 6000)
-					case anchor != "" && a.Type == "code":
-						src := read(p)
-						va.Text = excerpt(src, defLine(src, Cite{File: p, Symbol: anchor}), 30)
-					}
-				}
-				vn.Arts = append(vn.Arts, va)
+				vn.Arts = append(vn.Arts, viewArt(a))
 			}
 			ras := renderArts(g, n)
 			for _, ra := range ras {
@@ -389,8 +446,8 @@ func build(root, out string, gs []*Graph, d *Diff) ([]byte, error) {
 				}
 			}
 			vn.Arts = append(vn.Arts, ras...)
-			if g.Kind == "structure" {
-				vn.Arts = append(vn.Arts, drawnIn[g.Name+"\x00"+n.ID]...)
+			if g.structural() {
+				vn.Arts = append(vn.Arts, drawnIn[n.ID]...)
 			}
 			v.VNodes = append(v.VNodes, vn)
 		}
@@ -401,7 +458,20 @@ func build(root, out string, gs []*Graph, d *Diff) ([]byte, error) {
 		Diff   *Diff       `json:"diff"`
 		DiffG  *viewGraph  `json:"diffGraph"`
 		Root   string      `json:"root"`
-	}{Diff: d, Root: root}
+		// each area graph's parent (the top that opens it), and, for each
+		// flow's structure, where each node it serves lives
+		Parents map[string]string            `json:"parents"`
+		Homes   map[string]map[string]string `json:"homes"`
+	}{Diff: d, Root: root, Parents: parents(gs), Homes: map[string]map[string]string{}}
+	byName := map[string]*Graph{}
+	for _, g := range gs {
+		byName[g.Name] = g
+	}
+	for _, g := range gs {
+		if g.Kind == "flow" && g.Structure != "" && data.Homes[g.Structure] == nil {
+			data.Homes[g.Structure] = homes(g.Structure, byName)
+		}
+	}
 	for _, g := range gs {
 		v := view(g)
 		v.Touched = touches(g, gs)

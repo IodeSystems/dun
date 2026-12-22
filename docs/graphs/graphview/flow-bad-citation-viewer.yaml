@@ -1,0 +1,53 @@
+name: flow-bad-citation-viewer
+kind: flow
+app: graphview
+title: "Add a node: a bad citation is caught"
+summary: >-
+  An author's flow: a node added with a citation to a name that is not
+  there, and the test that says so.
+structure: graph-system
+goal: docs/graphs/graphview/goals/bad-citation.md
+view: viewer
+feature: {ref: graphs/bad-citation, title: "An author adds a node and the checks catch a bad citation"}
+specs:
+  - id: cite.2
+    given: edited
+    then: failed
+    text: |
+      Scenario: The test names the bad citation
+      Given a node that cites desk/src/App.tsx's NoSuchComponent
+      When the author types "go test ./tools/graphview/"
+      Then it fails: desk/src/App.tsx defines no NoSuchComponent
+
+nodes:
+  - id: edited
+    kind: screen-state
+    status: current
+    title: "A node with a bad citation"
+    summary: >-
+      An area file with a node whose source names a symbol its file does
+      not define.
+    serves: [loader, graphFiles]
+    artifacts:
+      - type: code
+        target: tools/graphview/graph_test.go#TestCheck_CatchesARottedCitation
+        title: "graph_test.go: TestCheck_CatchesARottedCitation"
+        relevance: The test makes exactly this state and checks it is caught.
+        implies: A citation is checked against the file, so a rename upstream fails here first.
+  - id: failed
+    kind: screen-state
+    status: current
+    title: "The test fails, naming it"
+    summary: >-
+      go test ./tools/graphview/ fails with the graph, the node, the file
+      and the name.
+    serves: [checks, codeFacts]
+    artifacts:
+      - type: doc
+        target: docs/graphs/README.md#what-is-checked-toolsgraphview-go-test-toolsgraphview
+        title: "docs/graphs/README.md: What is checked"
+        relevance: The list of what fails the test.
+        implies: Nothing is drawn from a graph that does not check out; the page is never built on a claim.
+
+edges:
+  - {from: edited, to: failed, kind: type, label: "go test ./tools/graphview/", step: 2, spec: cite.2, status: current, serves: [checks]}

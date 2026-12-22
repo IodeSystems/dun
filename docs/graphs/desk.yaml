@@ -1,0 +1,60 @@
+name: desk
+kind: area
+title: "The desk, by area"
+owns: >-
+  The desk: what a person sees and does, and the gateway and dund behind it, split into five areas along their responsibility seams.
+summary: >-
+  The desk-structure graph (54 nodes, 94 edges, at 346d1227) split into five areas of at most 20 nodes, each its own graph (open a node). An edge here is a seam: the contract one area crosses to reach another, every operation cited where it is defined.
+
+nodes:
+  - id: desk-layout
+    kind: area
+    area: desk-layout
+    status: current
+    title: "Layout: the Asks view, the old desk, and their lists"
+    summary: >-
+      The page and the two views of it. It owns no data: it reads the stores of the other areas and lays out their components.
+  - id: desk-chat
+    kind: area
+    area: desk-chat
+    status: current
+    title: "Chat surface: the session window, its composer and the connection"
+    summary: >-
+      Every chat on the desk is a SessionTile over sessionsStore, and every request to an agent goes through AcpConn to the gateway's /a/ route.
+  - id: desk-items
+    kind: area
+    area: desk-items
+    status: current
+    title: "Items and artifacts: files, documents and folders"
+    summary: >-
+      What a person opens to read or change. It reaches the chat only to discuss an item, and the layout only to say what is in focus.
+  - id: desk-plans
+    kind: area
+    area: desk-plans
+    status: current
+    title: "Plans, proposals and edits: the desk side and plansvc"
+    summary: >-
+      An ask is a plan step kept by dund; the desk shows it and answers it in place through POST /plans/answer.
+  - id: desk-discuss
+    kind: area
+    area: desk-discuss
+    status: current
+    title: "Discussions and their service"
+    summary: >-
+      A discussion is a sub-agent of the session that asked; the desk finds it with _dun/discuss, which the connection's initialize advertises.
+
+edges:
+  - {from: desk-layout, to: desk-chat, kind: seam, status: current}
+  - {from: desk-layout, to: desk-items, kind: seam, status: current}
+  - {from: desk-layout, to: desk-plans, kind: seam, status: current}
+  - {from: desk-layout, to: desk-discuss, kind: seam, status: current}
+  - {from: desk-chat, to: desk-items, kind: seam, status: current}
+  - {from: desk-chat, to: desk-plans, kind: seam, status: current}
+  - {from: desk-chat, to: desk-discuss, kind: seam, status: current}
+  - {from: desk-items, to: desk-chat, kind: seam, status: current}
+  - {from: desk-items, to: desk-layout, kind: seam, status: current}
+  - {from: desk-plans, to: desk-chat, kind: seam, status: current}
+  - {from: desk-plans, to: desk-discuss, kind: seam, status: current}
+  - {from: desk-plans, to: desk-items, kind: seam, status: current}
+  - {from: desk-discuss, to: desk-chat, kind: seam, status: current}
+  - {from: desk-discuss, to: desk-plans, kind: seam, status: current}

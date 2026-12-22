@@ -1,0 +1,432 @@
+name: desk-layout
+kind: area
+title: "Layout: the Asks view, the old desk, and their lists"
+owns: >-
+  What is on the screen and where: the shell, the old tiled desk with its side bar and lists, and the Asks view with its contexts, asks and panes.
+summary: >-
+  The page and the two views of it. It owns no data: it reads the stores of the other areas and lays out their components.
+
+seams:
+  - to: desk-chat
+    kind: props
+    contract:
+      - {op: 'SessionTile', file: desk/src/tiles/SessionTile.tsx, symbol: SessionTile}
+      - {op: 'FreshChat', file: desk/src/asks/AsksView.tsx, symbol: FreshChat}
+      - {op: 'HowItWent', file: desk/src/asks/AskPane.tsx, symbol: HowItWent}
+      - {op: 'WaitingLink', file: desk/src/plans/ChatAsks.tsx, symbol: WaitingLink}
+      - {op: 'startSession', file: desk/src/store.ts, symbol: startSession}
+      - {op: 'resumeSession', file: desk/src/store.ts, symbol: resumeSession}
+      - {op: 'useLogged', file: desk/src/recent.ts, symbol: useLogged}
+  - to: desk-discuss
+    kind: props
+    contract:
+      - {op: 'DiscussPane', file: desk/src/asks/AskPane.tsx, symbol: DiscussPane}
+  - to: desk-items
+    kind: props
+    contract:
+      - {op: 'FilesTile', file: desk/src/tiles/FilesTile.tsx, symbol: FilesTile}
+      - {op: 'EditorTile (lazy)', file: desk/src/editor/EditorTile.tsx, symbol: EditorTile}
+      - {op: 'FolderPicker', file: desk/src/FolderPicker.tsx, symbol: FolderPicker}
+      - {op: 'pickFolder', file: desk/src/FolderPicker.tsx, symbol: pickFolder}
+      - {op: 'ItemFocus', file: desk/src/asks/AskPane.tsx, symbol: ItemFocus}
+      - {op: 'togglePin', file: desk/src/pinned.ts, symbol: togglePin}
+      - {op: 'useProjects', file: desk/src/projects/api.ts, symbol: useProjects}
+  - to: desk-plans
+    kind: props
+    contract:
+      - {op: 'PlansWin', file: desk/src/plans/PlansWin.tsx, symbol: PlansWin}
+      - {op: 'AskFocus', file: desk/src/asks/AskPane.tsx, symbol: AskFocus}
+      - {op: 'usePlans', file: desk/src/plans/plans.ts, symbol: usePlans}
+      - {op: 'openQueue', file: desk/src/store.ts, symbol: openQueue}
+
+nodes:
+  - id: App
+    kind: component
+    status: current
+    group: Shell
+    title: "App"
+    summary: >-
+      The page: sign-in, then one of pop-out, the Asks view (AsksShell, when
+      the Asks toggle is on), the phone, or the desk.
+    source:
+      - {file: desk/src/App.tsx, symbol: App}
+      - {file: desk/src/App.tsx, symbol: AsksShell}
+    artifacts:
+      - {type: "decision", target: "docs/decisions.md#dun-acp-a-tiled-web-desk-for-acp-agents-on-many-hosts-carl-2026-12-10", title: "dun-acp: a tiled web desk for ACP agents on many hosts (Carl 2026-12-10)", relevance: "The decision that made the desk: a tiled web page over ACP agents on many hosts, served by the gateway.", implies: "Every window is a tile and every agent is reached over ACP through the gateway; the desk computes nothing the gateway should say."}
+      - {type: "decision", target: "docs/decisions.md#the-asks-view-contexts-asks-and-the-agent-chain-carl-2026-12-21", title: "The Asks view: contexts, asks and the agent chain (Carl 2026-12-21)", relevance: "Defines what the Asks view is: contexts are the gateway's projects, an ask is one root session and its agent chain, its state derived with nothing stored.", implies: "The view must stay derived from sessions, /plans and your asks (no new store), and the old desk stays beside it until the phases say otherwise."}
+      - {type: "ref", target: "~/local/src/iodesystems/guidelines/clients.md#standard", title: "guidelines/clients.md: Standard", relevance: "The client standard: a PWA in React and TypeScript, typed data access, subscriptions for live state, the client shows the model.", implies: "If this node merges several feeds to work out what something is, the server is missing a type (the client shows the model; it does not compute it)."}
+      - {type: "doc", target: "docs/design.md#architecture", title: "docs/design.md: Architecture", relevance: "Where this piece sits: the desk over the gateway, the gateway over dund and its engines.", implies: "The desk is a client: what it needs that is not on an endpoint is a gap in the gateway, not desk logic."}
+      - {type: "issue", target: "i_1ma5cym9vfamr83njahskv", title: "Desk first: deprecate dun's TUI; the desk runs locally with no special domain names", relevance: "The desk is to be dun's primary client, run locally.", implies: "Every flow here must work on a local desk with no relay or special domain."}
+      - {type: "doc", target: "docs/asks.md#phases-each-one-ships-a-working-desk-old-beside-new", title: "docs/asks.md: Phases (each one ships a working desk; old beside new)", relevance: "The Asks view arrives in phases, each a working desk with the old view beside it.", implies: "A change belongs to a phase and must not break the old view while the new one grows."}
+      - {type: "code", target: "desk/src/App.tsx#AsksShell", title: "App.tsx: AsksShell", relevance: "Where the page chooses the Asks view over the tiled desk.", implies: "Both views are in one page behind one switch: a change keeps the old desk reachable (\"Desk view\")."}
+      - {type: "trial", target: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/new-ask-asks/report.md", title: "trial: new-ask in the asks view (PASS)", relevance: "The trial of ux/goals/new-ask.md in the asks view went through this node (flow-new-ask-asks).", implies: "A change here is checked by re-running this trial: it passes today and must keep passing."}
+  - id: asksToggle
+    kind: store
+    status: current
+    group: Shell
+    title: "Asks view switch"
+    summary: >-
+      A setting kept in this browser (localStorage dun-acp.asksView): on,
+      the Asks view shows in place of the desk. "Desk view" and "Open the
+      Asks view" / "Asks view" flip it.
+    source:
+      - {file: desk/src/asks/toggle.ts, symbol: setAsksView}
+      - {file: desk/src/asks/toggle.ts, symbol: useAsksView}
+    artifacts:
+      - {type: "decision", target: "docs/decisions.md#the-asks-view-contexts-asks-and-the-agent-chain-carl-2026-12-21", title: "The Asks view: contexts, asks and the agent chain (Carl 2026-12-21)", relevance: "Defines what the Asks view is: contexts are the gateway's projects, an ask is one root session and its agent chain, its state derived with nothing stored.", implies: "The view must stay derived from sessions, /plans and your asks (no new store), and the old desk stays beside it until the phases say otherwise."}
+      - {type: "doc", target: "docs/asks.md#the-asks-view-as-built-phase-1", title: "docs/asks.md: The Asks view (as built, phase 1)", relevance: "How phase 1 of the Asks view is built: the contexts rail, the asks by state, an ask open with its plan and the item in focus.", implies: "Phase 1 is a working desk beside the old one; a change here is a phase step and must leave the old view working."}
+      - {type: "doc", target: "docs/asks.md#phases-each-one-ships-a-working-desk-old-beside-new", title: "docs/asks.md: Phases (each one ships a working desk; old beside new)", relevance: "The Asks view arrives in phases, each a working desk with the old view beside it.", implies: "A change belongs to a phase and must not break the old view while the new one grows."}
+      - {type: "issue", target: "i_1m9yxzwbrbmzgsd9bcyqfy", title: "Seal the rest of a system's localStorage while unlocked (recents, sizes, sections)", relevance: "This setting is kept in localStorage, which is among what the issue says to seal.", implies: "The Asks view switch is a preference in the browser; if localStorage is sealed it must still be readable once unlocked."}
+      - {type: "code", target: "desk/src/asks/toggle.ts#setAsksView", title: "toggle.ts: setAsksView", relevance: "The switch is a browser setting, not an account one.", implies: "Each browser starts in the old desk until it is switched; the trials set it by clicking \"Desk view\" or the Asks view link."}
+  - id: Desk
+    kind: component
+    status: current
+    group: Old view
+    title: "Desk (tiles)"
+    summary: >-
+      The side bar and the tiled main area; each tile (Tile) draws one
+      window by kind: a session, Waiting on you (plans), files, an editor.
+      With no window open it draws the empty desk.
+    source:
+      - {file: desk/src/App.tsx, symbol: Desk}
+      - {file: desk/src/App.tsx, symbol: Tile}
+    artifacts:
+      - {type: "decision", target: "docs/decisions.md#dun-acp-a-tiled-web-desk-for-acp-agents-on-many-hosts-carl-2026-12-10", title: "dun-acp: a tiled web desk for ACP agents on many hosts (Carl 2026-12-10)", relevance: "The decision that made the desk: a tiled web page over ACP agents on many hosts, served by the gateway.", implies: "Every window is a tile and every agent is reached over ACP through the gateway; the desk computes nothing the gateway should say."}
+      - {type: "decision", target: "docs/decisions.md#what-opens-the-signal-of-the-thing-in-focus-carl-2026-12-20", title: "What opens: the signal of the thing in focus (Carl 2026-12-20)", relevance: "Rules what this screen leads with: the thing the person must read or decide on, itemized and open; the process (thinking, tool calls, briefs) folded one click away.", implies: "A change here keeps the focused item open and the process folded behind a summary that hints at churn; no borders, chips or cards to itemize it."}
+      - {type: "doc", target: "docs/dun-acp.md#the-look-as-built", title: "docs/dun-acp.md: The look (as built)", relevance: "The desk's look: type, spacing, colours, and the rule of no boxes.", implies: "A change keeps the type-weight-and-spacing itemization; no new borders or card backgrounds."}
+      - {type: "ref", target: "~/local/src/iodesystems/guidelines/playbook.md#3-rules-every-screen-keeps", title: "guidelines/playbook.md: Rules every screen keeps", relevance: "The rules a screen keeps: you can always talk, chat is the centre, discussing means a chat, show only what is declared, one column on a phone.", implies: "A change here must keep a composer in view and focused, and must not open a bespoke box for a discussion."}
+      - {type: "issue", target: "i_1ma5ejj0g0dmx1ke7n3wpq", title: "Desk tabs need a context menu: rename as an option", relevance: "The tiles' tabs, where sessions named alike sit side by side.", implies: "A tab must be renameable from where it is."}
+      - {type: "code", target: "desk/src/App.tsx#Tile", title: "App.tsx: Tile", relevance: "Each tile draws one window by its kind.", implies: "A new kind of window is a new Tile case; the tiled layout is what the phone flattens to one column."}
+      - {type: "trial", target: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/approve-proposal-old/report.md", title: "trial: approve-proposal in the old view (PASS)", relevance: "The trial of ux/goals/approve-proposal.md in the old view went through this node (flow-approve-proposal-old).", implies: "A change here is checked by re-running this trial: it passes today and must keep passing."}
+      - {type: "trial", target: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/discuss-artifact-old/report.md", title: "trial: discuss-artifact in the old view (FAIL)", relevance: "The trial of ux/goals/discuss-artifact.md in the old view went through this node (flow-discuss-artifact-old).", implies: "This trial fails today; a fix that goes through this node is proven when it passes."}
+      - {type: "trial", target: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/finished-ask-old/report.md", title: "trial: finished-ask in the old view (PASS)", relevance: "The trial of ux/goals/finished-ask.md in the old view went through this node (flow-finished-ask-old).", implies: "A change here is checked by re-running this trial: it passes today and must keep passing."}
+      - {type: "trial", target: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/new-ask-old/report.md", title: "trial: new-ask in the old view (PASS)", relevance: "The trial of ux/goals/new-ask.md in the old view went through this node (flow-new-ask-old).", implies: "A change here is checked by re-running this trial: it passes today and must keep passing."}
+  - id: SideNav
+    kind: component
+    status: current
+    group: Old view
+    title: "Side bar (SideNav)"
+    summary: >-
+      Sections: New session, Asks view, Waiting on you (QueueRow per ask),
+      Your asks, Tasks, Today, Earlier, Hosts. Sessions show as
+      "<folder> · <agent> @ <host> · <state>".
+    source:
+      - {file: desk/src/nav/SideNav.tsx, symbol: SideNav}
+      - {file: desk/src/nav/SideNav.tsx, symbol: newSession}
+    artifacts:
+      - {type: "decision", target: "docs/decisions.md#the-side-bar-shows-only-signals-a-sessions-name-one-status-dot-the-current-one-in-weight-carl-2026-12-12", title: "The side bar shows only signals (Carl 2026-12-12)", relevance: "The side bar shows a session's name, one status dot, the current one in weight, and nothing else.", implies: "A new row field (cost, time, preview) needs to earn its place as a signal; the side bar does not grow badges or second lines by default."}
+      - {type: "decision", target: "docs/decisions.md#the-side-bars-sessions-in-groups-by-state-carl-2026-12-12", title: "The side bar's sessions in groups, by state (Carl 2026-12-12)", relevance: "The sessions in the side bar are grouped by their state (Today, Earlier, Background), which is what a person scans here.", implies: "With many sessions the groups are what keeps the list usable: a change keeps the grouping and the folding."}
+      - {type: "decision", target: "docs/decisions.md#the-folding-side-bar-what-the-mockup-left-open-2026-12-15", title: "The folding side bar: what the mockup left open (2026-12-15)", relevance: "The side bar's sections fold, and stay as the person left them.", implies: "A section never opens by itself for content; chrome keeps its fold state (nav/fold.ts)."}
+      - {type: "decision", target: "docs/decisions.md#the-desks-six-sections-carl-2026-12-17", title: "The desk's six sections (Carl 2026-12-17)", relevance: "Fixes the side bar's sections and their order: this node is one of them or lists them.", implies: "Adding or reordering a section is a decision of its own, not a side effect of a feature."}
+      - {type: "issue", target: "i_1m9yk3dy20sg774g409fdv", title: "Side bar data: per-session cost, last title_for_user, state and next run in the sessions list", relevance: "Asks for more per-session data in the sessions list this node draws.", implies: "Each field must ride /sessions and earn its place as a signal (the side bar shows only signals)."}
+      - {type: "issue", target: "i_1m9yk3j06dpjs5t5pvrxbc", title: "Side bar: folding sections, sessions on top, scheduled/jobs/windows/hosts docked below", relevance: "The layout ask for this side bar: sessions on top, the rest docked below and folding.", implies: "Moving sections is a desk-sections decision; their fold state stays the person's."}
+      - {type: "doc", target: "docs/desk-sections.md#every-item", title: "docs/desk-sections.md: Every item", relevance: "What every item in a side-bar section shows and does.", implies: "An item is a row with its signal; opening it is one click."}
+      - {type: "code", target: "desk/src/nav/SideNav.tsx#newSession", title: "SideNav.tsx: newSession", relevance: "\"New session\" in the side bar opens the folder picker.", implies: "The first screen has five \"New session\" controls (the trial picked one of five); a change should not add a sixth."}
+      - {type: "trial", target: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/approve-proposal-old/report.md", title: "trial: approve-proposal in the old view (PASS)", relevance: "The trial of ux/goals/approve-proposal.md in the old view went through this node (flow-approve-proposal-old).", implies: "A change here is checked by re-running this trial: it passes today and must keep passing."}
+      - {type: "trial", target: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/discuss-artifact-old/report.md", title: "trial: discuss-artifact in the old view (FAIL)", relevance: "The trial of ux/goals/discuss-artifact.md in the old view went through this node (flow-discuss-artifact-old).", implies: "This trial fails today; a fix that goes through this node is proven when it passes."}
+      - {type: "trial", target: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/finished-ask-old/report.md", title: "trial: finished-ask in the old view (PASS)", relevance: "The trial of ux/goals/finished-ask.md in the old view went through this node (flow-finished-ask-old).", implies: "A change here is checked by re-running this trial: it passes today and must keep passing."}
+      - {type: "trial", target: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/new-ask-old/report.md", title: "trial: new-ask in the old view (PASS)", relevance: "The trial of ux/goals/new-ask.md in the old view went through this node (flow-new-ask-old).", implies: "A change here is checked by re-running this trial: it passes today and must keep passing."}
+  - id: QueueRow
+    kind: component
+    status: current
+    group: Old view
+    title: "Waiting on you row (QueueRow)"
+    summary: >-
+      One ask or proposal in the side bar: "<folder> proposes: <what>" or
+      "<folder> asks: <question>", with a pin. Opens the queue at it.
+    source:
+      - {file: desk/src/nav/SideNav.tsx, symbol: QueueRow}
+      - {file: desk/src/plans/waitqueue.ts, symbol: itemLabel}
+    artifacts:
+      - {type: "decision", target: "docs/decisions.md#asks-and-proposals-are-one-list-carl-2026-12-17", title: "Asks and proposals are one list (Carl 2026-12-17)", relevance: "Waiting on you lists questions and proposals together, one row each, oldest first; this node draws or feeds that list.", implies: "A proposal must not get a second list or a separate inbox; a change keeps one row per ask whatever its kind."}
+      - {type: "doc", target: "docs/asks.md#waiting-on-you-a-list-and-a-queue", title: "docs/asks.md: Waiting on you: a list and a queue", relevance: "Waiting on you is a list in the side bar and a queue window that walks it one ask at a time.", implies: "A row opens its card in the queue; the queue moves to the next when one is answered."}
+      - {type: "decision", target: "docs/decisions.md#the-side-bar-shows-only-signals-a-sessions-name-one-status-dot-the-current-one-in-weight-carl-2026-12-12", title: "The side bar shows only signals (Carl 2026-12-12)", relevance: "The side bar shows a session's name, one status dot, the current one in weight, and nothing else.", implies: "A new row field (cost, time, preview) needs to earn its place as a signal; the side bar does not grow badges or second lines by default."}
+      - {type: "issue", target: "i_1ma0ssd3ea1nmnc05gctdc", title: "Asks on plan steps: durable, step-bound confirmations answered from a desk inbox", relevance: "The promise (feature PSA) this node serves: an ask attached to its plan step, answered from the desk.", implies: "Answering here must unblock the step; the ask must stay durable across restarts."}
+      - {type: "code", target: "desk/src/plans/waitqueue.ts#itemLabel", title: "waitqueue.ts: itemLabel", relevance: "The row's words: \"<who> proposes: <what>\" or the question.", implies: "The label is the row's whole signal; a long one must clip, not wrap the side bar."}
+      - {type: "trial", target: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/approve-proposal-old/report.md", title: "trial: approve-proposal in the old view (PASS)", relevance: "The trial of ux/goals/approve-proposal.md in the old view went through this node (flow-approve-proposal-old).", implies: "A change here is checked by re-running this trial: it passes today and must keep passing."}
+      - {type: "trial", target: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/discuss-artifact-old/report.md", title: "trial: discuss-artifact in the old view (FAIL)", relevance: "The trial of ux/goals/discuss-artifact.md in the old view went through this node (flow-discuss-artifact-old).", implies: "This trial fails today; a fix that goes through this node is proven when it passes."}
+  - id: EmptyDesk
+    kind: component
+    status: current
+    group: Old view
+    title: "Empty desk"
+    summary: >-
+      What a desk with no window shows: "Nothing open" (or "N need you"),
+      Open the Asks view, Still running, Previous sessions, New session per
+      agent, Open (Files, Terminal, Browser, Hosts).
+    source:
+      - {file: desk/src/EmptyDesk.tsx, symbol: EmptyDesk}
+    artifacts:
+      - {type: "decision", target: "docs/decisions.md#what-opens-the-signal-of-the-thing-in-focus-carl-2026-12-20", title: "What opens: the signal of the thing in focus (Carl 2026-12-20)", relevance: "Rules what this screen leads with: the thing the person must read or decide on, itemized and open; the process (thinking, tool calls, briefs) folded one click away.", implies: "A change here keeps the focused item open and the process folded behind a summary that hints at churn; no borders, chips or cards to itemize it."}
+      - {type: "decision", target: "docs/decisions.md#dun-acp-closing-a-sessions-window-hides-it-end-ends-it-a-new-session-picks-its-folder-carl-2026-12-10", title: "Closing a window hides it, End ends it, a new session picks its folder (Carl 2026-12-10)", relevance: "A new session starts by picking its folder: the folder picker is that step.", implies: "The folder is the session's scope and its context; a change must keep the pick explicit (no silent default folder: Carl has not ruled one)."}
+      - {type: "ref", target: "~/local/src/iodesystems/guidelines/playbook.md#3-rules-every-screen-keeps", title: "guidelines/playbook.md: Rules every screen keeps", relevance: "The rules a screen keeps: you can always talk, chat is the centre, discussing means a chat, show only what is declared, one column on a phone.", implies: "A change here must keep a composer in view and focused, and must not open a bespoke box for a discussion."}
+      - {type: "trial", target: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/approve-proposal-old/report.md", title: "trial: approve-proposal in the old view (PASS)", relevance: "The trial of ux/goals/approve-proposal.md in the old view went through this node (flow-approve-proposal-old).", implies: "A change here is checked by re-running this trial: it passes today and must keep passing."}
+      - {type: "trial", target: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/discuss-artifact-old/report.md", title: "trial: discuss-artifact in the old view (FAIL)", relevance: "The trial of ux/goals/discuss-artifact.md in the old view went through this node (flow-discuss-artifact-old).", implies: "This trial fails today; a fix that goes through this node is proven when it passes."}
+      - {type: "trial", target: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/finished-ask-old/report.md", title: "trial: finished-ask in the old view (PASS)", relevance: "The trial of ux/goals/finished-ask.md in the old view went through this node (flow-finished-ask-old).", implies: "A change here is checked by re-running this trial: it passes today and must keep passing."}
+      - {type: "trial", target: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/new-ask-old/report.md", title: "trial: new-ask in the old view (PASS)", relevance: "The trial of ux/goals/new-ask.md in the old view went through this node (flow-new-ask-old).", implies: "A change here is checked by re-running this trial: it passes today and must keep passing."}
+  - id: PreviousList
+    kind: component
+    status: current
+    group: Old view
+    title: "Previous sessions (PreviousList)"
+    summary: >-
+      Earlier sessions, newest first, each "Open the earlier session
+      <name>: <its last reply>"; opening one attaches it in a window.
+    source:
+      - {file: desk/src/SessionList.tsx, symbol: PreviousList}
+      - {file: desk/src/SessionList.tsx, symbol: openPrevious}
+    artifacts:
+      - {type: "decision", target: "docs/decisions.md#sessions-name-themselves-loops-are-the-gateways-carl-2026-12-12", title: "Sessions name themselves; loops are the gateway's (Carl 2026-12-12)", relevance: "A session's name comes from the agent (dun_rename), so every new session in a folder starts named after the folder.", implies: "Until a session names itself, rows look alike (\"site\", \"notes\"): a list must tell them apart by their first words, not by the name alone."}
+      - {type: "issue", target: "i_1m9vkrag4fenw01r5f46w2", title: "Find a session by id or name and rename it; message-box and list polish", relevance: "Asks for finding and renaming sessions and for polish of the message box and the lists here.", implies: "Rows that look alike (\"site\", \"notes\") are the problem: finding by first words or renaming fixes what the name alone cannot."}
+      - {type: "decision", target: "docs/decisions.md#the-side-bars-data-rides-sessions-and-a-pushed-note-2026-12-15", title: "The side bar's data rides /sessions and a pushed note (2026-12-15)", relevance: "The sessions list comes from GET /sessions and a pushed note, not from each session.", implies: "A new per-session field goes on /sessions; the desk does not open sessions to list them."}
+      - {type: "code", target: "desk/src/SessionList.tsx#openPrevious", title: "SessionList.tsx: openPrevious", relevance: "Opening a previous session resumes it in a window.", implies: "Rows that share a name are told apart by their first words; a change keeps the words."}
+      - {type: "trial", target: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/finished-ask-old/report.md", title: "trial: finished-ask in the old view (PASS)", relevance: "The trial of ux/goals/finished-ask.md in the old view went through this node (flow-finished-ask-old).", implies: "A change here is checked by re-running this trial: it passes today and must keep passing."}
+      - {type: "trial", target: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/new-ask-old/report.md", title: "trial: new-ask in the old view (PASS)", relevance: "The trial of ux/goals/new-ask.md in the old view went through this node (flow-new-ask-old).", implies: "A change here is checked by re-running this trial: it passes today and must keep passing."}
+  - id: AsksView
+    kind: component
+    status: current
+    group: Asks view
+    title: "Asks view"
+    summary: "The laptop's (AsksDesk) or the phone's (AsksPhone) Asks view over useAsks."
+    source:
+      - {file: desk/src/asks/AsksView.tsx, symbol: AsksView}
+    artifacts:
+      - {type: "decision", target: "docs/decisions.md#the-asks-view-contexts-asks-and-the-agent-chain-carl-2026-12-21", title: "The Asks view: contexts, asks and the agent chain (Carl 2026-12-21)", relevance: "Defines what the Asks view is: contexts are the gateway's projects, an ask is one root session and its agent chain, its state derived with nothing stored.", implies: "The view must stay derived from sessions, /plans and your asks (no new store), and the old desk stays beside it until the phases say otherwise."}
+      - {type: "doc", target: "docs/asks.md#the-asks-view-as-built-phase-1", title: "docs/asks.md: The Asks view (as built, phase 1)", relevance: "How phase 1 of the Asks view is built: the contexts rail, the asks by state, an ask open with its plan and the item in focus.", implies: "Phase 1 is a working desk beside the old one; a change here is a phase step and must leave the old view working."}
+      - {type: "doc", target: "docs/asks.md#phases-each-one-ships-a-working-desk-old-beside-new", title: "docs/asks.md: Phases (each one ships a working desk; old beside new)", relevance: "The Asks view arrives in phases, each a working desk with the old view beside it.", implies: "A change belongs to a phase and must not break the old view while the new one grows."}
+      - {type: "doc", target: "docs/asks.md#carls-decisions-2026-12-21", title: "docs/asks.md: Carl's decisions (2026-12-21)", relevance: "Carl's four decisions for the Asks view: contexts flat, an ask as a root and its chain, items with discussions, your asks later.", implies: "These are settled: a proposal that changes one of them is a new decision for Carl, not a design detail."}
+      - {type: "issue", target: "i_1ma15smpf3dcs4z8ee8smn", title: "Desk: overview by responsibility (yours / someone / checking / scheduled / agent) and a full plan diagram", relevance: "An overview grouped by who holds each thing, which is what the Asks view's states (needs you, working, planning, done) begin.", implies: "The groups must be derived from the same model, not a second one."}
+      - {type: "doc", target: "docs/dun-acp.md#the-phone-view-as-built", title: "docs/dun-acp.md: The phone view as built", relevance: "How the desk lays out on a phone: one column at a time, the list opening the chat.", implies: "The phone render of this state must stay one column, its primary action reachable without scrolling sideways."}
+      - {type: "trial", target: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/approve-proposal-asks/report.md", title: "trial: approve-proposal in the asks view (PASS)", relevance: "The trial of ux/goals/approve-proposal.md in the asks view went through this node (flow-approve-proposal-asks).", implies: "A change here is checked by re-running this trial: it passes today and must keep passing."}
+      - {type: "trial", target: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/discuss-artifact-asks/report.md", title: "trial: discuss-artifact in the asks view (FAIL)", relevance: "The trial of ux/goals/discuss-artifact.md in the asks view went through this node (flow-discuss-artifact-asks).", implies: "This trial fails today; a fix that goes through this node is proven when it passes."}
+      - {type: "trial", target: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/finished-ask-asks/report.md", title: "trial: finished-ask in the asks view (PASS)", relevance: "The trial of ux/goals/finished-ask.md in the asks view went through this node (flow-finished-ask-asks).", implies: "A change here is checked by re-running this trial: it passes today and must keep passing."}
+      - {type: "trial", target: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/new-ask-asks/report.md", title: "trial: new-ask in the asks view (PASS)", relevance: "The trial of ux/goals/new-ask.md in the asks view went through this node (flow-new-ask-asks).", implies: "A change here is checked by re-running this trial: it passes today and must keep passing."}
+  - id: AsksDesk
+    kind: component
+    status: current
+    group: Asks view
+    title: "Contexts and their asks"
+    summary: >-
+      The contexts rail (each "N need you · N working"), + Add a folder,
+      Desk view; the context's asks (Needs you, Working, Done) with New
+      ask; or one ask open (AskOpen).
+    source:
+      - {file: desk/src/asks/AsksView.tsx, symbol: AsksDesk}
+      - {file: desk/src/asks/AsksView.tsx, symbol: AskGroups}
+    artifacts:
+      - {type: "decision", target: "docs/decisions.md#the-asks-view-contexts-asks-and-the-agent-chain-carl-2026-12-21", title: "The Asks view: contexts, asks and the agent chain (Carl 2026-12-21)", relevance: "Defines what the Asks view is: contexts are the gateway's projects, an ask is one root session and its agent chain, its state derived with nothing stored.", implies: "The view must stay derived from sessions, /plans and your asks (no new store), and the old desk stays beside it until the phases say otherwise."}
+      - {type: "doc", target: "docs/asks.md#the-model", title: "docs/asks.md: Contexts and asks: the model", relevance: "The model this node derives: contexts, asks, the agent chain per plan node, items and their discussions.", implies: "State is derived, not stored: a change adds to the derivation (asks/model.ts), not a cache."}
+      - {type: "issue", target: "i_1ma15smpf3dcs4z8ee8smn", title: "Desk: overview by responsibility (yours / someone / checking / scheduled / agent) and a full plan diagram", relevance: "An overview grouped by who holds each thing, which is what the Asks view's states (needs you, working, planning, done) begin.", implies: "The groups must be derived from the same model, not a second one."}
+      - {type: "decision", target: "docs/decisions.md#sessions-name-themselves-loops-are-the-gateways-carl-2026-12-12", title: "Sessions name themselves; loops are the gateway's (Carl 2026-12-12)", relevance: "A session's name comes from the agent (dun_rename), so every new session in a folder starts named after the folder.", implies: "Until a session names itself, rows look alike (\"site\", \"notes\"): a list must tell them apart by their first words, not by the name alone."}
+      - {type: "code", target: "desk/src/asks/AsksView.tsx#AskGroups", title: "AsksView.tsx: AskGroups", relevance: "The asks of a context, grouped by state: needs you, working, planning, done.", implies: "With many asks the groups carry the scan: a change keeps them and their order."}
+      - {type: "trial", target: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/approve-proposal-asks/report.md", title: "trial: approve-proposal in the asks view (PASS)", relevance: "The trial of ux/goals/approve-proposal.md in the asks view went through this node (flow-approve-proposal-asks).", implies: "A change here is checked by re-running this trial: it passes today and must keep passing."}
+      - {type: "trial", target: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/discuss-artifact-asks/report.md", title: "trial: discuss-artifact in the asks view (FAIL)", relevance: "The trial of ux/goals/discuss-artifact.md in the asks view went through this node (flow-discuss-artifact-asks).", implies: "This trial fails today; a fix that goes through this node is proven when it passes."}
+      - {type: "trial", target: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/finished-ask-asks/report.md", title: "trial: finished-ask in the asks view (PASS)", relevance: "The trial of ux/goals/finished-ask.md in the asks view went through this node (flow-finished-ask-asks).", implies: "A change here is checked by re-running this trial: it passes today and must keep passing."}
+      - {type: "trial", target: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/new-ask-asks/report.md", title: "trial: new-ask in the asks view (PASS)", relevance: "The trial of ux/goals/new-ask.md in the asks view went through this node (flow-new-ask-asks).", implies: "A change here is checked by re-running this trial: it passes today and must keep passing."}
+  - id: AskRow
+    kind: component
+    status: current
+    group: Asks view
+    title: "Ask row"
+    summary: "An ask's title and latest signal; on the right what it needs (\"Approve ›\"), its age, or done."
+    source:
+      - {file: desk/src/asks/AsksView.tsx, symbol: AskRow}
+      - {file: desk/src/asks/AsksView.tsx, symbol: rightOf}
+    artifacts:
+      - {type: "decision", target: "docs/decisions.md#what-opens-the-signal-of-the-thing-in-focus-carl-2026-12-20", title: "What opens: the signal of the thing in focus (Carl 2026-12-20)", relevance: "Rules what this screen leads with: the thing the person must read or decide on, itemized and open; the process (thinking, tool calls, briefs) folded one click away.", implies: "A change here keeps the focused item open and the process folded behind a summary that hints at churn; no borders, chips or cards to itemize it."}
+      - {type: "decision", target: "docs/decisions.md#sessions-name-themselves-loops-are-the-gateways-carl-2026-12-12", title: "Sessions name themselves; loops are the gateway's (Carl 2026-12-12)", relevance: "A session's name comes from the agent (dun_rename), so every new session in a folder starts named after the folder.", implies: "Until a session names itself, rows look alike (\"site\", \"notes\"): a list must tell them apart by their first words, not by the name alone."}
+      - {type: "issue", target: "i_1ma3jq5nfekq2mecstaf1f", title: "Cost per ask: which message cost the most", relevance: "Cost per ask would be a field of this row.", implies: "If it lands it must be a signal, folded detail one click away, not a column on every row."}
+      - {type: "decision", target: "docs/decisions.md#the-side-bar-shows-only-signals-a-sessions-name-one-status-dot-the-current-one-in-weight-carl-2026-12-12", title: "The side bar shows only signals (Carl 2026-12-12)", relevance: "The side bar shows a session's name, one status dot, the current one in weight, and nothing else.", implies: "A new row field (cost, time, preview) needs to earn its place as a signal; the side bar does not grow badges or second lines by default."}
+      - {type: "code", target: "desk/src/asks/AsksView.tsx#rightOf", title: "AsksView.tsx: rightOf", relevance: "What a row shows on its right: \"Approve ›\", a state, a time.", implies: "The row's right side is its primary action: long titles must clip before it does."}
+      - {type: "trial", target: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/approve-proposal-asks/report.md", title: "trial: approve-proposal in the asks view (PASS)", relevance: "The trial of ux/goals/approve-proposal.md in the asks view went through this node (flow-approve-proposal-asks).", implies: "A change here is checked by re-running this trial: it passes today and must keep passing."}
+      - {type: "trial", target: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/discuss-artifact-asks/report.md", title: "trial: discuss-artifact in the asks view (FAIL)", relevance: "The trial of ux/goals/discuss-artifact.md in the asks view went through this node (flow-discuss-artifact-asks).", implies: "This trial fails today; a fix that goes through this node is proven when it passes."}
+      - {type: "trial", target: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/finished-ask-asks/report.md", title: "trial: finished-ask in the asks view (PASS)", relevance: "The trial of ux/goals/finished-ask.md in the asks view went through this node (flow-finished-ask-asks).", implies: "A change here is checked by re-running this trial: it passes today and must keep passing."}
+      - {type: "trial", target: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/new-ask-asks/report.md", title: "trial: new-ask in the asks view (PASS)", relevance: "The trial of ux/goals/new-ask.md in the asks view went through this node (flow-new-ask-asks).", implies: "A change here is checked by re-running this trial: it passes today and must keep passing."}
+  - id: NewAsk
+    kind: component
+    status: current
+    group: Asks view
+    title: "New ask"
+    summary: "Starts a root session in the context's folder and opens its chat (FreshChat); the first message is the ask."
+    source:
+      - {file: desk/src/asks/AsksView.tsx, symbol: NewAsk}
+      - {file: desk/src/asks/data.ts, symbol: startAsk}
+    artifacts:
+      - {type: "decision", target: "docs/decisions.md#closing-an-empty-session-deletes-it-decided-by-the-agent-last-carl-2026-12-11", title: "Closing an empty session deletes it (Carl 2026-12-11)", relevance: "A session started and closed with nothing said is deleted, so a fresh chat is cheap to open and abandon.", implies: "A new-ask chat that is never written in must not leave an ask behind."}
+      - {type: "issue", target: "i_1ma5c4cbda187487vhta4b", title: "Starting a new session takes a while: the window should show up at once and report progress", relevance: "Reported against this step: the wait between Start and a usable window.", implies: "The window must paint at once and say what it waits on; its open unknown is whether real progress can reach the desk before session/new answers."}
+      - {type: "doc", target: "docs/notes/session-start-window.md", title: "docs/notes/session-start-window.md", relevance: "Where the seconds go between asking for a session and its window, and what can report the start before session/new answers.", implies: "The window should be painted at once and say what is happening while the session starts; a change here must not add to the wait."}
+      - {type: "code", target: "desk/src/asks/data.ts#startAsk", title: "data.ts: startAsk", relevance: "Starts a session in the context's folder and opens its fresh chat.", implies: "A new ask is a new session at once: an abandoned one must be closed empty and deleted."}
+      - {type: "trial", target: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/new-ask-asks/report.md", title: "trial: new-ask in the asks view (PASS)", relevance: "The trial of ux/goals/new-ask.md in the asks view went through this node (flow-new-ask-asks).", implies: "A change here is checked by re-running this trial: it passes today and must keep passing."}
+  - id: AskOpen
+    kind: component
+    status: current
+    group: Asks view
+    title: "One ask, open"
+    summary: 'Left: ‹ <context>, the ask''s title, its plan (AskPlan). Right: the item in focus or How it went. Beside: its discussion when open.'
+    source:
+      - {file: desk/src/asks/AsksView.tsx, symbol: AskOpen}
+    artifacts:
+      - {type: "decision", target: "docs/decisions.md#the-asks-view-contexts-asks-and-the-agent-chain-carl-2026-12-21", title: "The Asks view: contexts, asks and the agent chain (Carl 2026-12-21)", relevance: "Defines what the Asks view is: contexts are the gateway's projects, an ask is one root session and its agent chain, its state derived with nothing stored.", implies: "The view must stay derived from sessions, /plans and your asks (no new store), and the old desk stays beside it until the phases say otherwise."}
+      - {type: "decision", target: "docs/decisions.md#what-opens-the-signal-of-the-thing-in-focus-carl-2026-12-20", title: "What opens: the signal of the thing in focus (Carl 2026-12-20)", relevance: "Rules what this screen leads with: the thing the person must read or decide on, itemized and open; the process (thinking, tool calls, briefs) folded one click away.", implies: "A change here keeps the focused item open and the process folded behind a summary that hints at churn; no borders, chips or cards to itemize it."}
+      - {type: "doc", target: "docs/asks.md#the-model", title: "docs/asks.md: Contexts and asks: the model", relevance: "The model this node derives: contexts, asks, the agent chain per plan node, items and their discussions.", implies: "State is derived, not stored: a change adds to the derivation (asks/model.ts), not a cache."}
+      - {type: "doc", target: "docs/dun-acp.md#the-phone-view-as-built", title: "docs/dun-acp.md: The phone view as built", relevance: "How the desk lays out on a phone: one column at a time, the list opening the chat.", implies: "The phone render of this state must stay one column, its primary action reachable without scrolling sideways."}
+      - {type: "trial", target: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/approve-proposal-asks/report.md", title: "trial: approve-proposal in the asks view (PASS)", relevance: "The trial of ux/goals/approve-proposal.md in the asks view went through this node (flow-approve-proposal-asks).", implies: "A change here is checked by re-running this trial: it passes today and must keep passing."}
+      - {type: "trial", target: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/discuss-artifact-asks/report.md", title: "trial: discuss-artifact in the asks view (FAIL)", relevance: "The trial of ux/goals/discuss-artifact.md in the asks view went through this node (flow-discuss-artifact-asks).", implies: "This trial fails today; a fix that goes through this node is proven when it passes."}
+      - {type: "trial", target: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/finished-ask-asks/report.md", title: "trial: finished-ask in the asks view (PASS)", relevance: "The trial of ux/goals/finished-ask.md in the asks view went through this node (flow-finished-ask-asks).", implies: "A change here is checked by re-running this trial: it passes today and must keep passing."}
+  - id: AskPlan
+    kind: component
+    status: current
+    group: Asks view
+    title: "The ask's plan and items"
+    summary: >-
+      Its top items (files it wrote), its steps (mark, title, after N, by a
+      helper) with their items, and "▸ How it went · N actions" at the foot.
+    source:
+      - {file: desk/src/asks/AskPane.tsx, symbol: AskPlan}
+      - {file: desk/src/asks/AskPane.tsx, symbol: StepRow}
+      - {file: desk/src/asks/model.ts, symbol: howText}
+    artifacts:
+      - {type: "doc", target: "docs/asks.md#the-agent-chain-per-plan-node", title: "docs/asks.md: The agent chain per plan node", relevance: "Each plan step carries its runner and its items; this is what the plan column lists.", implies: "A step with no items still shows its runner; a step's items stay under it."}
+      - {type: "decision", target: "docs/decisions.md#the-plan-is-a-watched-file-carl-2026-12-17", title: "The plan is a watched file (Carl 2026-12-17)", relevance: "A plan is a file the agent edits and the plan service watches; what this node shows is read back from it.", implies: "Keys built from the plan read back change when the file changes: anything that holds a key across a re-read must survive it."}
+      - {type: "issue", target: "i_1ma631mhze31nk65qx9ahp", title: "One plan: an ask step the store holds never reaches the plan file an agent edits", relevance: "The plan this node reads can disagree with the plan file the agent edits: an ask step lives only in the store.", implies: "Anything derived from the plan (steps, items, an ask's state) must use the one plan; counting steps two ways is the bug."}
+      - {type: "decision", target: "docs/decisions.md#an-ask-is-a-blocker-node-the-blocking-call-is-its-sugar-carl-2026-12-18", title: "An ask is a blocker node; the blocking call is its sugar (Carl 2026-12-18)", relevance: "An ask is a node in the plan that blocks the step after it; the screen shows that node.", implies: "When the plan closes, its ask nodes go with it: a view of a finished ask must keep what came of them some other way."}
+      - {type: "code", target: "desk/src/asks/AskPane.tsx#StepRow", title: "AskPane.tsx: StepRow", relevance: "One step: its runner, its state and its items.", implies: "A step's items come from its messages (\"wrote\", \"refers to\"); a closed plan has no steps to list."}
+      - {type: "trial", target: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/approve-proposal-asks/report.md", title: "trial: approve-proposal in the asks view (PASS)", relevance: "The trial of ux/goals/approve-proposal.md in the asks view went through this node (flow-approve-proposal-asks).", implies: "A change here is checked by re-running this trial: it passes today and must keep passing."}
+      - {type: "trial", target: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/discuss-artifact-asks/report.md", title: "trial: discuss-artifact in the asks view (FAIL)", relevance: "The trial of ux/goals/discuss-artifact.md in the asks view went through this node (flow-discuss-artifact-asks).", implies: "This trial fails today; a fix that goes through this node is proven when it passes."}
+      - {type: "trial", target: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/finished-ask-asks/report.md", title: "trial: finished-ask in the asks view (PASS)", relevance: "The trial of ux/goals/finished-ask.md in the asks view went through this node (flow-finished-ask-asks).", implies: "A change here is checked by re-running this trial: it passes today and must keep passing."}
+  - id: FocusPane
+    kind: component
+    status: current
+    group: Asks view
+    title: "Item in focus"
+    summary: >-
+      By the focus key (ask:, step:, item:, yours:): AskFocus, StepFocus,
+      ItemFocus; an unknown key (an item re-keyed by a plan read) falls to
+      the Overview, "Nothing needs you here".
+    source:
+      - {file: desk/src/asks/AskPane.tsx, symbol: FocusPane}
+      - {file: desk/src/asks/AskPane.tsx, symbol: Overview}
+    artifacts:
+      - {type: "decision", target: "docs/decisions.md#what-opens-the-signal-of-the-thing-in-focus-carl-2026-12-20", title: "What opens: the signal of the thing in focus (Carl 2026-12-20)", relevance: "Rules what this screen leads with: the thing the person must read or decide on, itemized and open; the process (thinking, tool calls, briefs) folded one click away.", implies: "A change here keeps the focused item open and the process folded behind a summary that hints at churn; no borders, chips or cards to itemize it."}
+      - {type: "doc", target: "docs/asks.md#the-asks-view-as-built-phase-1", title: "docs/asks.md: The Asks view (as built, phase 1)", relevance: "How phase 1 of the Asks view is built: the contexts rail, the asks by state, an ask open with its plan and the item in focus.", implies: "Phase 1 is a working desk beside the old one; a change here is a phase step and must leave the old view working."}
+      - {type: "code", target: "desk/src/asks/AskPane.tsx#Overview", title: "AskPane.tsx: Overview", relevance: "\"Nothing needs you here\": what shows when no item is in focus.", implies: "When a focus key stops matching after a re-read, this is what the person sees instead (discuss-artifact Asks view stuck)."}
+      - {type: "trial", target: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/approve-proposal-asks/report.md", title: "trial: approve-proposal in the asks view (PASS)", relevance: "The trial of ux/goals/approve-proposal.md in the asks view went through this node (flow-approve-proposal-asks).", implies: "A change here is checked by re-running this trial: it passes today and must keep passing."}
+      - {type: "trial", target: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/discuss-artifact-asks/report.md", title: "trial: discuss-artifact in the asks view (FAIL)", relevance: "The trial of ux/goals/discuss-artifact.md in the asks view went through this node (flow-discuss-artifact-asks).", implies: "This trial fails today; a fix that goes through this node is proven when it passes."}
+      - {type: "trial", target: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/finished-ask-asks/report.md", title: "trial: finished-ask in the asks view (PASS)", relevance: "The trial of ux/goals/finished-ask.md in the asks view went through this node (flow-finished-ask-asks).", implies: "A change here is checked by re-running this trial: it passes today and must keep passing."}
+  - id: asksRoute
+    kind: route
+    status: current
+    group: Asks view
+    title: "Asks route"
+    summary: 'The view''s in-page route: context, ask, focus, chat (How it went), discuss, fresh (a new ask''s session). Not in the URL.'
+    source:
+      - {file: desk/src/asks/data.ts, symbol: Route}
+      - {file: desk/src/asks/data.ts, symbol: go}
+    artifacts:
+      - {type: "doc", target: "docs/asks.md#the-asks-view-as-built-phase-1", title: "docs/asks.md: The Asks view (as built, phase 1)", relevance: "How phase 1 of the Asks view is built: the contexts rail, the asks by state, an ask open with its plan and the item in focus.", implies: "Phase 1 is a working desk beside the old one; a change here is a phase step and must leave the old view working."}
+      - {type: "decision", target: "docs/decisions.md#the-asks-view-contexts-asks-and-the-agent-chain-carl-2026-12-21", title: "The Asks view: contexts, asks and the agent chain (Carl 2026-12-21)", relevance: "Defines what the Asks view is: contexts are the gateway's projects, an ask is one root session and its agent chain, its state derived with nothing stored.", implies: "The view must stay derived from sessions, /plans and your asks (no new store), and the old desk stays beside it until the phases say otherwise."}
+      - {type: "code", target: "desk/src/asks/data.ts#go", title: "data.ts: go", relevance: "The Asks view's route is in memory: context, ask, focus, chat, discuss, fresh.", implies: "No deep link: a reload loses the place, and the renders apply a state through uxstate.ts, not the address the desk itself keeps."}
+      - {type: "trial", target: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/approve-proposal-asks/report.md", title: "trial: approve-proposal in the asks view (PASS)", relevance: "The trial of ux/goals/approve-proposal.md in the asks view went through this node (flow-approve-proposal-asks).", implies: "A change here is checked by re-running this trial: it passes today and must keep passing."}
+      - {type: "trial", target: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/discuss-artifact-asks/report.md", title: "trial: discuss-artifact in the asks view (FAIL)", relevance: "The trial of ux/goals/discuss-artifact.md in the asks view went through this node (flow-discuss-artifact-asks).", implies: "This trial fails today; a fix that goes through this node is proven when it passes."}
+      - {type: "trial", target: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/finished-ask-asks/report.md", title: "trial: finished-ask in the asks view (PASS)", relevance: "The trial of ux/goals/finished-ask.md in the asks view went through this node (flow-finished-ask-asks).", implies: "A change here is checked by re-running this trial: it passes today and must keep passing."}
+      - {type: "trial", target: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/new-ask-asks/report.md", title: "trial: new-ask in the asks view (PASS)", relevance: "The trial of ux/goals/new-ask.md in the asks view went through this node (flow-new-ask-asks).", implies: "A change here is checked by re-running this trial: it passes today and must keep passing."}
+  - id: asksData
+    kind: store
+    status: current
+    group: Asks view
+    title: "useAsks"
+    summary: "Every context and ask, re-read every 4 s while shown and at each turn's end, put through asksOf (model.ts): contexts, asks, steps and items. An item's key is how it was found: \"file:<path>\" from a step's files, \"ref:<path>\" from a chat's words."
+    source:
+      - {file: desk/src/asks/data.ts, symbol: useAsks}
+      - {file: desk/src/asks/model.ts, symbol: asksOf}
+      - {file: desk/src/asks/model.ts, symbol: refItems}
+      - {file: desk/src/asks/model.ts, symbol: stepsOf}
+      - {file: desk/src/asks/data.ts, symbol: textOf}
+    artifacts:
+      - {type: "doc", target: "docs/asks.md#the-model", title: "docs/asks.md: Contexts and asks: the model", relevance: "The model this node derives: contexts, asks, the agent chain per plan node, items and their discussions.", implies: "State is derived, not stored: a change adds to the derivation (asks/model.ts), not a cache."}
+      - {type: "decision", target: "docs/decisions.md#the-asks-view-contexts-asks-and-the-agent-chain-carl-2026-12-21", title: "The Asks view: contexts, asks and the agent chain (Carl 2026-12-21)", relevance: "Defines what the Asks view is: contexts are the gateway's projects, an ask is one root session and its agent chain, its state derived with nothing stored.", implies: "The view must stay derived from sessions, /plans and your asks (no new store), and the old desk stays beside it until the phases say otherwise."}
+      - {type: "ref", target: "~/local/src/iodesystems/guidelines/clients.md#standard", title: "guidelines/clients.md: Standard", relevance: "The client standard: a PWA in React and TypeScript, typed data access, subscriptions for live state, the client shows the model.", implies: "If this node merges several feeds to work out what something is, the server is missing a type (the client shows the model; it does not compute it)."}
+      - {type: "issue", target: "i_1ma631mhze31nk65qx9ahp", title: "One plan: an ask step the store holds never reaches the plan file an agent edits", relevance: "The plan this node reads can disagree with the plan file the agent edits: an ask step lives only in the store.", implies: "Anything derived from the plan (steps, items, an ask's state) must use the one plan; counting steps two ways is the bug."}
+      - {type: "code", target: "desk/src/asks/model.ts#asksOf", title: "model.ts: asksOf", relevance: "The asks derived from contexts, sessions, plans, asks and your asks.", implies: "The client computes the model here; guidelines/clients.md says that is a missing server type, a risk if two clients derive it differently."}
+      - {type: "trial", target: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/approve-proposal-asks/report.md", title: "trial: approve-proposal in the asks view (PASS)", relevance: "The trial of ux/goals/approve-proposal.md in the asks view went through this node (flow-approve-proposal-asks).", implies: "A change here is checked by re-running this trial: it passes today and must keep passing."}
+      - {type: "trial", target: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/discuss-artifact-asks/report.md", title: "trial: discuss-artifact in the asks view (FAIL)", relevance: "The trial of ux/goals/discuss-artifact.md in the asks view went through this node (flow-discuss-artifact-asks).", implies: "This trial fails today; a fix that goes through this node is proven when it passes."}
+      - {type: "trial", target: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/finished-ask-asks/report.md", title: "trial: finished-ask in the asks view (PASS)", relevance: "The trial of ux/goals/finished-ask.md in the asks view went through this node (flow-finished-ask-asks).", implies: "A change here is checked by re-running this trial: it passes today and must keep passing."}
+      - {type: "trial", target: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/new-ask-asks/report.md", title: "trial: new-ask in the asks view (PASS)", relevance: "The trial of ux/goals/new-ask.md in the asks view went through this node (flow-new-ask-asks).", implies: "A change here is checked by re-running this trial: it passes today and must keep passing."}
+  - id: desk-chat
+    kind: area
+    area: desk-chat
+    status: current
+    title: "Chat surface: the session window, its composer and the connection"
+    summary: >-
+      The neighbouring area at this seam (open it for its own graph).
+  - id: desk-discuss
+    kind: area
+    area: desk-discuss
+    status: current
+    title: "Discussions and their service"
+    summary: >-
+      The neighbouring area at this seam (open it for its own graph).
+  - id: desk-items
+    kind: area
+    area: desk-items
+    status: current
+    title: "Items and artifacts: files, documents and folders"
+    summary: >-
+      The neighbouring area at this seam (open it for its own graph).
+  - id: desk-plans
+    kind: area
+    area: desk-plans
+    status: current
+    title: "Plans, proposals and edits: the desk side and plansvc"
+    summary: >-
+      The neighbouring area at this seam (open it for its own graph).
+
+edges:
+  - {from: App, to: Desk, kind: uses, status: current}
+  - {from: App, to: AsksView, kind: uses, status: current}
+  - {from: App, to: asksToggle, kind: reads, status: current}
+  - {from: Desk, to: SideNav, kind: uses, status: current}
+  - {from: Desk, to: EmptyDesk, kind: uses, status: current}
+  - {from: Desk, to: desk-chat, at: SessionTile, kind: uses, status: current}
+  - {from: Desk, to: desk-plans, at: PlansWin, kind: uses, status: current}
+  - {from: Desk, to: desk-items, at: FilesTile, kind: uses, status: current}
+  - {from: Desk, to: desk-items, at: EditorTile, kind: uses, status: current}
+  - {from: Desk, to: desk-chat, at: WaitingLink, kind: uses, status: current}
+  - {from: Desk, to: desk-items, at: FolderPicker, kind: uses, status: current}
+  - {from: SideNav, to: QueueRow, kind: uses, status: current}
+  - {from: SideNav, to: desk-items, at: FolderPicker, kind: calls, status: current}
+  - {from: SideNav, to: asksToggle, kind: calls, status: current}
+  - {from: SideNav, to: desk-plans, at: plansStore, kind: reads, status: current}
+  - {from: SideNav, to: desk-chat, at: logged, kind: reads, status: current}
+  - {from: QueueRow, to: desk-plans, at: plansView, kind: calls, status: current}
+  - {from: QueueRow, to: desk-items, at: pinned, kind: calls, status: current}
+  - {from: EmptyDesk, to: PreviousList, kind: uses, status: current}
+  - {from: EmptyDesk, to: desk-items, at: FolderPicker, kind: calls, status: current}
+  - {from: EmptyDesk, to: asksToggle, kind: calls, status: current}
+  - {from: EmptyDesk, to: desk-chat, at: logged, kind: reads, status: current}
+  - {from: EmptyDesk, to: desk-plans, at: plansStore, kind: reads, status: current}
+  - {from: PreviousList, to: desk-chat, at: sessionsStore, kind: calls, status: current}
+  - {from: AsksView, to: AsksDesk, kind: uses, status: current}
+  - {from: AsksView, to: asksData, kind: reads, status: current}
+  - {from: AsksDesk, to: AskRow, kind: uses, status: current}
+  - {from: AsksDesk, to: NewAsk, kind: uses, status: current}
+  - {from: AsksDesk, to: desk-chat, at: FreshChat, kind: uses, status: current}
+  - {from: AsksDesk, to: AskOpen, kind: uses, status: current}
+  - {from: AsksDesk, to: desk-items, at: FolderPicker, kind: calls, status: current}
+  - {from: AsksDesk, to: asksToggle, kind: calls, status: current}
+  - {from: AsksDesk, to: asksRoute, kind: reads, status: current}
+  - {from: AskRow, to: asksRoute, kind: calls, status: current}
+  - {from: NewAsk, to: desk-chat, at: sessionsStore, kind: calls, status: current}
+  - {from: NewAsk, to: asksRoute, kind: calls, status: current}
+  - {from: AskOpen, to: AskPlan, kind: uses, status: current}
+  - {from: AskOpen, to: FocusPane, kind: uses, status: current}
+  - {from: AskOpen, to: desk-chat, at: HowItWent, kind: uses, status: current}
+  - {from: AskOpen, to: desk-discuss, at: DiscussPane, kind: uses, status: current}
+  - {from: AskPlan, to: asksRoute, kind: calls, status: current}
+  - {from: FocusPane, to: desk-plans, at: AskFocus, kind: uses, status: current}
+  - {from: FocusPane, to: desk-items, at: ItemFocus, kind: uses, status: current}
+  - {from: FocusPane, to: asksRoute, kind: reads, status: current}
+  - {from: asksData, to: desk-items, at: projects, kind: reads, status: current}
+  - {from: asksData, to: desk-chat, at: logged, kind: reads, status: current}
+  - {from: asksData, to: desk-plans, at: plansStore, kind: reads, status: current}
+  - {from: asksData, to: desk-chat, at: sessionsStore, kind: reads, status: current}

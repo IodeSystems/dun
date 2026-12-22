@@ -5,7 +5,7 @@ summary: >-
   ux/goals/approve-proposal.md on the perf fixture, in the Asks view: the
   context, the ask, Approve. Passes, but after Approve the ask is Done with
   its plan gone and its signal still quoting "Waiting on you: - Proposal…".
-structure: desk-structure
+structure: desk
 goal: ux/goals/approve-proposal.md
 view: asks
 trial: /mnt/ssd/games/.cache/dun-ux/graphs/trials/approve-proposal-asks

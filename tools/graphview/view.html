@@ -7,7 +7,9 @@
 <style>
   :root { --bg:#fbfaf7; --fg:#1d1c1a; --mute:#6b675f; --line:#dedad2; --acc:#2d5fa8; --bad:#b3261e; --add:#1f7a3a; --chg:#a86a00; }
   * { box-sizing: border-box; }
-  body { margin:0; font:14px/1.45 system-ui, sans-serif; color:var(--fg); background:var(--bg); display:grid; grid-template-columns: 240px 1fr 440px; height:100vh; }
+  body { margin:0; font:14px/1.45 system-ui, sans-serif; color:var(--fg); background:var(--bg); display:grid; grid-template-columns: 210px 1fr 400px; height:100vh; }
+  body.nosel { grid-template-columns: 210px 1fr 0; }
+  body.nosel aside { display:none; }
   nav { border-right:1px solid var(--line); overflow:auto; padding:12px; }
   nav h1 { font-size:13px; margin:0 0 10px; color:var(--mute); font-weight:600; }
   nav h2 { font-size:11px; text-transform:uppercase; letter-spacing:.05em; color:var(--mute); margin:16px 0 4px; }
@@ -19,7 +21,15 @@
   main h2 { margin:0 0 4px; font-size:18px; }
   main p.sum { margin:0 0 12px; color:var(--mute); max-width:80ch; }
   #diagram svg { max-width:none !important; }
-  #diagram.fit svg { max-width:100% !important; height:auto; }
+  #crumbs { font-size:12px; color:var(--mute); margin:0 0 4px; }
+  #crumbs button { font:inherit; border:0; background:none; color:var(--acc); padding:0; cursor:pointer; text-decoration:underline; }
+  nav button.sub { padding-left:20px; }
+  #diagram g.edgeLabel, #diagram path.flowchart-link { cursor:pointer; }
+  aside .op { margin:4px 0; }
+  aside .seq svg { max-width:100%; height:auto; }
+  aside .seq { cursor:zoom-in; }
+  aside .seq.big { position:fixed; inset:2vh 2vw; background:#fff; z-index:5; overflow:auto; padding:16px; border:1px solid var(--line); cursor:zoom-out; }
+  aside .seq.big svg { max-width:none; width:100%; }
   .tool { font:inherit; font-size:12px; border:1px solid var(--line); background:#fff; border-radius:4px; padding:2px 8px; cursor:pointer; margin-bottom:8px; }
   #diagram g.node { cursor:pointer; }
   #diagram g.node.sel rect, #diagram g.node.sel polygon, #diagram g.node.sel path { stroke:var(--acc) !important; stroke-width:3px !important; }
@@ -56,9 +66,9 @@
   #zoom img { max-width:96vw; max-height:96vh; }
 </style>
 </head>
-<body>
+<body class="nosel">
 <nav id="nav"></nav>
-<main><h2 id="gtitle"></h2><p class="sum" id="gsum"></p><div id="extra"></div><div id="diagram"></div><div id="specs"></div></main>
+<main><div id="crumbs"></div><h2 id="gtitle"></h2><p class="sum" id="gsum"></p><div id="extra"></div><div id="diagram"></div><div id="specs"></div></main>
 <aside id="panel"><p class="kind">Click a node.</p></aside>
 <div id="zoom" onclick="this.style.display='none'"><img alt=""></div>
 <script src="mermaid.min.js"></script>
@@ -76,6 +86,7 @@ function around(g, id) {
   return { ...g, nodes: g.nodes.filter((n) => keep.has(n.id)), edges: g.edges.filter((e) => keep.has(e.from) && keep.has(e.to)) };
 }
 
+const CLOSE = `<button class="tool" style="float:right" onclick="document.body.classList.add('nosel')">Close</button>`;
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 const mm = (s) => String(s ?? "").replace(/"/g, "#quot;").replace(/[<>]/g, (c) => (c === "<" ? "#lt;" : "#gt;")).replace(/\n/g, " ");
 
@@ -83,8 +94,10 @@ function nav() {
   const el = document.getElementById("nav");
   let h = "<h1>docs/graphs</h1>";
   if (diffG) h += `<h2>Diff</h2><button data-g="__diff">${esc(diffG.title || diffG.name)}<div class="meta">${esc(DATA.diff.base)} → ${esc(DATA.diff.change)}</div></button>`;
-  const st = graphs.filter((g) => g.kind === "structure");
-  if (st.length) h += "<h2>Structure</h2>" + st.map(btn).join("");
+  // structure: each top with the areas it opens under it, then the rest
+  const kids = (name) => graphs.filter((x) => DATA.parents?.[x.name] === name);
+  const st = graphs.filter((g) => (g.kind === "structure" || g.kind === "area") && !DATA.parents?.[g.name]);
+  if (st.length) h += "<h2>Structure</h2>" + st.map((g) => btn(g) + kids(g.name).map((k) => btn(k, "sub")).join("")).join("");
   const goals = [...new Set(graphs.filter((g) => g.kind === "flow").map((g) => g.goal))];
   for (const goal of goals) {
     const fs = graphs.filter((g) => g.kind === "flow" && g.goal === goal);
@@ -93,14 +106,32 @@ function nav() {
   el.innerHTML = h;
   el.querySelectorAll("button[data-g]").forEach((b) => (b.onclick = () => show(b.dataset.g)));
 }
-function btn(g) {
+function btn(g, cls) {
   const stuck = g.nodes.filter((n) => n.stuck).length;
-  const label = g.kind === "flow" ? `${g.view === "asks" ? "Asks view" : "old view"}` : g.title || g.name;
-  return `<button data-g="${esc(g.name)}">${esc(label)}<div class="meta">${g.nodes.length} nodes · ${g.edges.length} edges${stuck ? ` · <span class="bad">${stuck} stuck</span>` : ""}</div></button>`;
+  const label = g.kind === "flow" ? (g.app && g.app !== "desk" ? g.title : `${g.view === "asks" ? "Asks view" : "old view"}`) : g.title || g.name;
+  const own = g.nodes.filter((n) => n.kind !== "area").length, areas = g.nodes.length - own;
+  const size = own ? `${own} nodes${areas && own ? ` · ${areas} neighbours` : ""}` : `${areas} areas`;
+  return `<button class="${cls || ""}" data-g="${esc(g.name)}">${esc(label)}<div class="meta">${size} · ${g.edges.length} edges${stuck ? ` · <span class="bad">${stuck} stuck</span>` : ""}</div></button>`;
 }
 
-const ORDER = ["decision", "doc", "issue", "code", "ref", "link", "mockup", "trial", "render"];
-const PLURAL = { decision: "decisions", doc: "docs", issue: "issues", code: "code", ref: "refs", link: "links", mockup: "mockups", trial: "trials", render: "renders" };
+/** The graph a structure node lives in: the flow's structure graph, or the area under it that holds it. */
+function homeOf(structure, id) {
+  return DATA.homes?.[structure]?.[id] || structure;
+}
+
+/** A seam edge's or an area edge's contract: the from-area's seam to the to-area. */
+function seamOf(fromArea, toArea) {
+  return (byName[fromArea]?.vseams || []).find((s) => s.to === toArea);
+}
+
+/** A seam's contract, short, for an edge label: "ChatPane · AcpConn.request +1". */
+function opsLabel(sm) {
+  const ops = (sm?.contract || []).map((c) => c.op);
+  return ops.slice(0, 3).join(" · ") + (ops.length > 3 ? ` +${ops.length - 3}` : "");
+}
+
+const ORDER = ["decision", "doc", "issue", "code", "sequence", "ref", "link", "mockup", "trial", "render"];
+const PLURAL = { decision: "decisions", doc: "docs", issue: "issues", code: "code", sequence: "sequences", ref: "refs", link: "links", mockup: "mockups", trial: "trials", render: "renders" };
 /** "3 decisions · 2 docs · 4 renders": a node's artifacts counted by type. */
 function counts(vn) {
   const c = {};
@@ -108,39 +139,60 @@ function counts(vn) {
   return ORDER.filter((t) => c[t]).map((t) => `${c[t]} ${c[t] === 1 && t !== "code" ? t : PLURAL[t]}`).join(" · ");
 }
 
-function mermaidOf(g) {
+/** An area's short name: its title up to the colon. */
+const shortTitle = (t) => String(t || "").split(":")[0];
+
+function mermaidOf(g, dir) {
   const ids = new Map(g.nodes.map((n, i) => [n.id, "n" + i]));
-  const L = ["flowchart TD"];
+  const L = ["flowchart " + (dir || "TD")];
+  // in an area with nodes of its own, an edge into a neighbour is not drawn:
+  // the neighbour stands at the seam with its contract, and each node that
+  // crosses says where to (its panel lists the crossings)
+  const inner = g.nodes.some((x) => x.kind !== "area");
+  const byId = (id) => g.nodes.find((x) => x.id === id);
+  const crossing = (e) => inner && byId(e.to)?.kind === "area" && e.kind !== "seam";
+  const drawn = g.edges.filter((e) => !crossing(e));
+  const crosses = (id) => [...new Set(g.edges.filter((e) => e.from === id && crossing(e)).map((e) => String(byId(e.to)?.area || "").replace(/^desk-/, "")))];
   const line = (n) => {
     const vn = vnode(g, n.id);
     const th = g.kind === "flow" && vn?.thumb ? `<img class='th' src='${vn.thumb.replace(/'/g, "%27")}' width='180' height='112'/>` : "";
-    const t = mm((n.stuck ? "⚠ " : "") + n.title) + (g.kind === "structure" ? `<br/><small>${n.kind}</small>` : "") + th + (vn ? `<br/><small class='cnt'>${mm(counts(vn))}</small>` : "");
-    const shape = n.kind === "store" ? [`[("`, `")]`] : n.kind === "endpoint" || n.kind === "route" ? [`[/"`, `"/]`] : g.kind === "flow" ? [`("`, `")`] : [`["`, `"]`];
+    const ag = n.kind === "area" ? byName[n.area] : null;
+    let sub = ag ? `area · ${ag.nodes.filter((x) => x.kind !== "area").length} nodes` : n.kind;
+    if (ag && inner) sub = `seam: ${opsLabel(seamOf(g.name, n.area)) || "(theirs into here)"}`;
+    const cx = !ag && inner ? crosses(n.id) : [];
+    const t = mm((n.stuck ? "⚠ " : "") + (ag && inner ? shortTitle(n.title) : n.title)) + (g.kind !== "flow" ? `<br/><small>${mm(sub)}</small>` : "") + (cx.length ? `<br/><small class='cnt'>→ ${mm(cx.join(", "))}</small>` : "") + th + (vn && !ag && !inner ? `<br/><small class='cnt'>${mm(counts(vn))}</small>` : "");
+    const shape = n.kind === "area" ? [`[["`, `"]]`] : n.kind === "store" ? [`[("`, `")]`] : n.kind === "endpoint" || n.kind === "route" ? [`[/"`, `"/]`] : g.kind === "flow" ? [`("`, `")`] : [`["`, `"]`];
     return `  ${ids.get(n.id)}${shape[0]}${t}${shape[1]}`;
   };
-  const groups = [...new Set(g.nodes.map((n) => n.group || ""))];
+  const groupOf = (n) => (n.kind === "area" && g.nodes.some((x) => x.kind !== "area") ? "Neighbouring areas" : n.group || "");
+  const groups = [...new Set(g.nodes.map(groupOf))];
   for (const gr of groups) {
-    const ns = g.nodes.filter((n) => (n.group || "") === gr);
+    const ns = g.nodes.filter((n) => groupOf(n) === gr);
     if (gr) L.push(`  subgraph g${groups.indexOf(gr)}["${mm(gr)}"]`);
     for (const n of ns) L.push(line(n));
     if (gr) L.push("  end");
   }
-  g.edges.forEach((e) => {
-    const lab = g.kind === "flow" ? `${e.kind} “${e.label}”` : e.kind;
-    const arrow = g.kind === "structure" && e.kind === "reads" ? "-.->" : "-->";
+  const node = (id) => g.nodes.find((x) => x.id === id);
+  drawn.forEach((e) => {
+    let lab = g.kind === "flow" ? `${e.kind} “${e.label}”` : e.kind;
+    if (e.kind === "seam") lab = opsLabel(seamOf(node(e.from)?.area, node(e.to)?.area));
+    else if (e.at) lab = `${e.kind} → ${byName[node(e.to)?.area]?.nodes.find((x) => x.id === e.at)?.title || e.at}`;
+    const arrow = g.kind !== "flow" && e.kind === "reads" ? "-.->" : "-->";
     L.push(`  ${ids.get(e.from)} ${arrow}|"${mm(lab)}"| ${ids.get(e.to)}`);
   });
   L.push("  classDef stuck stroke:#b3261e,stroke-width:3px,fill:#fdf1f0");
   L.push("  classDef added fill:#dff5e3,stroke:#1f7a3a,stroke-width:2px");
   L.push("  classDef removed fill:#fbe3e1,stroke:#b3261e,stroke-width:2px,stroke-dasharray:5 4");
   L.push("  classDef changed fill:#fff1cc,stroke:#a86a00,stroke-width:2px");
+  L.push("  classDef area fill:#eef3fb,stroke:#2d5fa8,stroke-width:2px");
   for (const n of g.nodes) {
     if (n.status && n.status !== "current") L.push(`  class ${ids.get(n.id)} ${n.status}`);
+    else if (n.kind === "area") L.push(`  class ${ids.get(n.id)} area`);
     else if (n.stuck) L.push(`  class ${ids.get(n.id)} stuck`);
   }
   const col = { added: "#1f7a3a", removed: "#b3261e", changed: "#a86a00" };
-  g.edges.forEach((e, i) => col[e.status] && L.push(`  linkStyle ${i} stroke:${col[e.status]},stroke-width:3px${e.status === "removed" ? ",stroke-dasharray:5 4" : ""}`));
-  return { text: L.join("\n"), ids };
+  drawn.forEach((e, i) => col[e.status] && L.push(`  linkStyle ${i} stroke:${col[e.status]},stroke-width:3px${e.status === "removed" ? ",stroke-dasharray:5 4" : ""}`));
+  return { text: L.join("\n"), ids, drawn };
 }
 
 let renders = 0;
@@ -149,8 +201,17 @@ async function show(name, pick) {
   if (!g) return;
   cur = g;
   document.querySelectorAll("nav button").forEach((b) => b.classList.toggle("on", b.dataset.g === name));
+  // breadcrumbs: the tops above this area, each a way back up
+  const up = [];
+  for (let p = DATA.parents?.[g.name]; p && up.length < 8; p = DATA.parents?.[p]) up.unshift(p);
+  const cr = document.getElementById("crumbs");
+  cr.innerHTML = up.length ? up.map((p) => `<button data-g="${esc(p)}">${esc(byName[p]?.title || p)}</button>`).join(" › ") + " › " + esc(g.title || g.name) : "";
+  cr.querySelectorAll("button[data-g]").forEach((b) => (b.onclick = () => show(b.dataset.g)));
   document.getElementById("gtitle").textContent = g.title || g.name;
-  document.getElementById("gsum").textContent = g.summary || "";
+  // an area: what it owns, the summary on hover (one screen is the diagram's)
+  const gs = document.getElementById("gsum");
+  gs.textContent = g.owns ? "Owns: " + g.owns : g.summary || "";
+  gs.title = g.owns ? g.summary || "" : "";
   const extra = document.getElementById("extra");
   extra.innerHTML = "";
   if (name === "__diff") extra.innerHTML = `<p class="sum">${esc(DATA.diff.base)} → ${esc(DATA.diff.change)}</p>`;
@@ -172,39 +233,72 @@ async function show(name, pick) {
   if (hood && !g.nodes.some((n) => n.id === hood)) hood = "";
   if (hood) extra.insertAdjacentHTML("beforeend", `<button class="tool" id="hoodBtn">The whole graph (showing ${esc(g.nodes.find((n) => n.id === hood).title)} and its neighbours)</button> `);
   if (hood) document.getElementById("hoodBtn").onclick = () => { hood = ""; show(name, sel); };
-  const { text, ids } = mermaidOf(hood ? around(g, hood) : g);
-  const back = new Map([...ids].map(([k, v]) => [v, k]));
+  const shown = hood ? around(g, hood) : g;
   const el = document.getElementById("diagram");
-  el.classList.toggle("fit", fit);
-  extra.insertAdjacentHTML("beforeend", `<button class="tool" id="fitBtn">${fit ? "Actual size" : "Fit to width"}</button>`);
+  extra.insertAdjacentHTML("beforeend", `<button class="tool" id="fitBtn">${fit ? "Actual size" : "Fit to the screen"}</button>`);
   document.getElementById("fitBtn").onclick = () => { fit = !fit; show(name, sel); };
-  try {
-    const { svg } = await mermaid.render("m" + renders++, text);
+  // fit: the diagram drawn top-down and left-right, the one that reads larger on this screen kept
+  const aw = () => el.clientWidth || el.parentElement.clientWidth - 40, ah = () => Math.max(300, window.innerHeight - el.getBoundingClientRect().top - 12);
+  let best = null;
+  for (const dir of fit && g.kind !== "flow" ? ["TD", "LR"] : ["TD"]) {
+    const m = mermaidOf(shown, dir);
+    let svg;
+    try {
+      svg = (await mermaid.render("m" + renders++, m.text)).svg;
+    } catch (e) {
+      el.innerHTML = `<pre>${esc(e.message)}\n\n${esc(m.text)}</pre>`;
+      return;
+    }
     el.innerHTML = svg;
-  } catch (e) {
-    el.innerHTML = `<pre>${esc(e.message)}\n\n${esc(text)}</pre>`;
-    return;
+    const vb = el.querySelector("svg").viewBox.baseVal;
+    const scale = Math.min(aw() / vb.width, ah() / vb.height, 1.6);
+    if (!best || scale > best.scale) best = { ...m, svg, scale, w: vb.width, h: vb.height };
   }
+  const { ids, drawn } = best;
+  const back = new Map([...ids].map(([k, v]) => [v, k]));
+  el.innerHTML = best.svg;
+  const svgEl = el.querySelector("svg");
+  if (fit) {
+    svgEl.setAttribute("width", Math.floor(best.w * best.scale));
+    svgEl.setAttribute("height", Math.floor(best.h * best.scale));
+    svgEl.style.maxWidth = "none";
+  }
+  el.dataset.scale = best.scale.toFixed(2);
   el.querySelectorAll("g.node").forEach((gn) => {
     const m = /flowchart-(n\d+)-/.exec(gn.id);
     const id = m && back.get(m[1]);
     if (!id) return;
     gn.dataset.node = id;
-    gn.addEventListener("click", () => select(id));
+    const n = shown.nodes.find((x) => x.id === id);
+    // an area node opens its area: the drill-down; the crumbs lead back up
+    const inner = shown.nodes.some((x) => x.kind !== "area");
+    gn.addEventListener("click", () => {
+      if (n?.kind !== "area" || !byName[n.area]) return select(id);
+      if (!inner) return show(n.area);
+      const e = shown.edges.find((x) => x.to === id) || { from: shown.name, to: id, kind: "seam" };
+      edgePanel(shown, e, true);
+    });
+  });
+  // an edge: what crosses it (a seam's contract) and what in the code is behind it
+  const paths = el.querySelectorAll("path.flowchart-link"), labels = el.querySelectorAll("g.edgeLabel");
+  drawn.forEach((e, i) => {
+    for (const x of [paths[i], labels[i]]) if (x) x.addEventListener("click", (ev) => { ev.stopPropagation(); edgePanel(shown, e); });
   });
   location.hash = encodeURIComponent(name) + (pick ? "/" + encodeURIComponent(pick) : "");
-  if (pick) select(pick);
+  const pn = pick && shown.nodes.find((x) => x.id === pick);
+  // a neighbour picked in an area (#area/neighbour): its seam's panel
+  if (pn?.kind === "area" && shown.nodes.some((x) => x.kind !== "area")) edgePanel(shown, shown.edges.find((x) => x.to === pick) || { from: shown.name, to: pick, kind: "seam" }, true);
+  else if (pick) select(pick);
 }
 
 // A flow's specs, each Given / When / Then, with what serves its step.
 function specList(g) {
   const el = document.getElementById("specs");
   if (g.kind !== "flow" || !g.specs?.length) return (el.innerHTML = "");
-  const sg = byName[g.structure];
-  const t = (id) => sg?.nodes.find((x) => x.id === id)?.title || id;
+  const t = (id) => byName[homeOf(g.structure, id)]?.nodes.find((x) => x.id === id)?.title || id;
   el.innerHTML = `<h3>Specs (${g.specs.length})</h3>` + g.specs.map((sp) => {
     const e = g.edges.find((x) => x.spec === sp.id);
-    return `<div class="spec" data-spec="${esc(sp.id)}"><code>${esc(sp.id)}</code>${e && e.status !== "current" ? ` <span class="st ${esc(e.status)}">${esc(e.status)}</span>` : ""}<pre>${esc(sp.text)}</pre>${e ? `<div class="cap">served by: ${(e.serves || []).map((s) => `<button class="link" data-g="${esc(g.structure)}" data-n="${esc(s)}">${esc(t(s))}</button>`).join(", ")}</div>` : ""}</div>`;
+    return `<div class="spec" data-spec="${esc(sp.id)}"><code>${esc(sp.id)}</code>${e && e.status !== "current" ? ` <span class="st ${esc(e.status)}">${esc(e.status)}</span>` : ""}<pre>${esc(sp.text)}</pre>${e ? `<div class="cap">served by: ${(e.serves || []).map((s) => `<button class="link" data-g="${esc(homeOf(g.structure, s))}" data-n="${esc(s)}">${esc(t(s))}</button>`).join(", ")}</div>` : ""}</div>`;
   }).join("");
   el.querySelectorAll(".spec").forEach((d) => (d.onclick = (ev) => { if (ev.target.dataset?.g) return; const sp = g.specs.find((x) => x.id === d.dataset.spec); if (sp) select(sp.then, sp.id); }));
   el.querySelectorAll("button[data-g]").forEach((b) => (b.onclick = () => show(b.dataset.g, b.dataset.n)));
@@ -225,15 +319,15 @@ function select(id, spec) {
   let h = `<h3>${esc(n.title)}</h3><p class="kind">${esc(n.kind)} · <code>${esc(n.id)}</code>${n.group ? " · " + esc(n.group) : ""}</p>`;
   if (n.status && n.status !== "current") h += `<p class="kind"><span class="st ${esc(n.status)}">${esc(n.status)}</span></p>`;
   h += `<p>${esc(n.summary)}</p>`;
+  if (n.kind === "area" && byName[n.area]) h += `<p><button class="tool" data-g="${esc(n.area)}">Open ${esc(n.title)}</button></p><p class="rel">Owns: ${esc(byName[n.area].owns || "")}</p>`;
   if (hood !== id) h += `<p><button class="tool" id="onlyHood">Only it and its neighbours</button></p>`;
   if (n.stuck) h += `<div class="stuck"><strong>Stuck:</strong> ${esc(n.stuck)}${cites(n.stuckCode)}</div>`;
   if (n.sources?.length) h += `<h4>Source</h4>${cites(n.sources)}`;
   if (n.serves?.length) {
-    const sg = byName[g.structure];
-    h += `<h4>Served by (${esc(g.structure)})</h4><ul>${n.serves.map((s) => `<li><button class="link" data-g="${esc(g.structure)}" data-n="${esc(s)}">${esc(sg?.nodes.find((x) => x.id === s)?.title || s)}</button></li>`).join("")}</ul>`;
+    h += `<h4>Served by (${esc(g.structure)})</h4><ul>${n.serves.map((s) => `<li><button class="link" data-g="${esc(homeOf(g.structure, s))}" data-n="${esc(s)}">${esc(byName[homeOf(g.structure, s)]?.nodes.find((x) => x.id === s)?.title || s)}</button> <span class="cap">${esc(homeOf(g.structure, s))}</span></li>`).join("")}</ul>`;
   }
-  if (g.kind === "structure") {
-    const fl = graphs.filter((f) => f.kind === "flow" && f.structure === g.name);
+  if (g.kind === "structure" || g.kind === "area") {
+    const fl = graphs.filter((f) => f.kind === "flow" && homeOf(f.structure, id) === g.name);
     const uses = fl.flatMap((f) => f.nodes.filter((x) => (x.serves || []).includes(id)).map((x) => ({ f, x })));
     if (uses.length) h += `<h4>Screen states it draws</h4><ul>${uses.map(({ f, x }) => `<li><button class="link" data-g="${esc(f.name)}" data-n="${esc(x.id)}">${esc(f.title)}: ${esc(x.title)}</button>${x.stuck ? ' <span style="color:var(--bad)">⚠ stuck</span>' : ""}</li>`).join("")}</ul>`;
     const steps = fl.flatMap((f) => f.edges.filter((e) => (e.serves || []).includes(id)).map((e) => ({ f, e })));
@@ -266,36 +360,88 @@ function select(id, spec) {
     const v0 = own.find((a) => !a.missing) || own[0];
     h += `<p class="imp">Implies: ${esc(v0.implies)}</p>`;
   }
-  const rest = (n.arts || []).filter((a) => !(a.type === "render" && a.variant));
-  if (rest.length) {
-    h += `<h4>Artifacts (${rest.length})</h4>`;
-    for (const t of ORDER) {
-      const as = rest.filter((a) => a.type === t);
-      if (!as.length) continue;
-      h += `<div class="grp">${esc(t === "trial" ? "trials (evidence, not renders)" : PLURAL[t])} · ${as.length}</div>`;
-      for (const a of as) {
-        const link = a.href ? `<a href="${esc(a.href)}">${esc(a.title)}</a>` : `<strong>${esc(a.title)}</strong> <code>${esc(a.target)}</code>`;
-        h += `<div class="art"><div>${link}</div><div class="rel">${esc(a.relevance)}</div><div class="imp">Implies: ${esc(a.implies)}</div>`;
-        if (a.img && (a.type === "render" || a.type === "mockup")) h += `<img src="${esc(a.img)}" alt="${esc(a.title)}" loading="lazy">`;
-        else if (a.img) h += `<details class="ev"><summary>the picture (trial evidence)</summary><img src="${esc(a.img)}" alt="${esc(a.title)}" loading="lazy"></details>`;
-        if (a.text) h += `<details><summary class="cap">${a.type === "code" ? "the code" : "the section"}</summary><pre style="white-space:pre-wrap">${esc(a.text)}</pre></details>`;
-        h += "</div>";
-      }
-    }
-  }
+  h += artsHTML((n.arts || []).filter((a) => !(a.type === "render" && a.variant)));
   const p = document.getElementById("panel");
-  p.innerHTML = h;
+  p.innerHTML = CLOSE + h;
+  document.body.classList.remove("nosel");
   const oh = document.getElementById("onlyHood");
   if (oh) oh.onclick = () => { hood = id; show(name, id); };
   p.querySelectorAll("button[data-g]").forEach((b) => (b.onclick = () => show(b.dataset.g, b.dataset.n)));
   p.querySelectorAll("img").forEach((im) => (im.onclick = () => { const z = document.getElementById("zoom"); z.querySelector("img").src = im.src; z.style.display = "flex"; }));
+  drawSequences(p);
+}
+
+/** An edge's panel: a seam's contract (the from-area's seam to the to-area), its artifacts, and what is behind it in the code. */
+function edgePanel(g, e, whole) {
+  const node = (id) => g.nodes.find((x) => x.id === id);
+  const f = node(e.from), t = node(e.to);
+  let sm = null, title = `${f?.title || e.from} → ${t?.title || e.to}`;
+  if (e.kind === "seam") sm = seamOf(f?.area, t?.area);
+  else if (t?.kind === "area") {
+    sm = seamOf(g.name, t.area);
+    title = whole ? `Seam: ${g.title} → ${t.title}` : `${f?.title || e.from} → ${byName[t.area]?.nodes.find((x) => x.id === e.at)?.title || e.at} (in ${t.title})`;
+  }
+  let h = `<h3>${esc(title)}</h3><p class="kind">${esc(e.kind)}${e.status && e.status !== "current" ? ` · <span class="st ${esc(e.status)}">${esc(e.status)}</span>` : ""}</p>`;
+  const behind = whole ? undefined : g.behind?.[e.from + "\x00" + e.to];
+  if (whole && t?.kind === "area") {
+    const xs = g.edges.filter((x) => x.to === t.id);
+    if (xs.length) h += `<h4>What crosses it (${xs.length})</h4><ul>${xs.map((x) => `<li>${esc(node(x.from)?.title || x.from)} ${esc(x.kind)} ${esc(byName[t.area]?.nodes.find((y) => y.id === x.at)?.title || x.at)} <span class="cap">${esc(g.behind?.[x.from + "\x00" + x.to] || "")}</span></li>`).join("")}</ul>`;
+  }
+  if (behind !== undefined) h += `<h4>Behind it in the code</h4><p>${behind ? esc(behind) : '<span style="color:var(--bad)">nothing: a claim, not a fact</span>'}</p>`;
+  if (e.wire?.length) h += `<h4>The wire</h4>${(e.wire || []).map((w) => `<div class="op"><code>${esc(w.file)}</code> ${esc(w.text || w.symbol)}</div>`).join("")}`;
+  if (sm) {
+    h += `<h4>Seam contract · ${esc(sm.kind)} · ${(sm.contract || []).length}</h4>`;
+    h += (sm.ops || []).map((c, i) => `<div class="op"><strong>${esc(sm.contract[i].op)}</strong> <a href="${esc(c.href)}">${esc(c.file)}${c.line ? ":" + c.line : ""}</a> <code>${esc(c.symbol || c.text)}</code>${c.excerpt ? `<details><summary class="cap">the code</summary><pre>${esc(c.excerpt)}</pre></details>` : ""}</div>`).join("");
+    h += artsHTML(sm.arts || []);
+  }
+  if (t?.kind === "area" && byName[t.area]) h += `<p><button class="tool" data-g="${esc(t.area)}" data-n="${esc(e.at || "")}">Open ${esc(t.title)}</button></p>`;
+  const p = document.getElementById("panel");
+  p.innerHTML = CLOSE + h;
+  document.body.classList.remove("nosel");
+  p.querySelectorAll("button[data-g]").forEach((b) => (b.onclick = () => show(b.dataset.g, b.dataset.n || undefined)));
+  drawSequences(p);
+}
+
+/** Artifacts grouped by type, each its title, how it bears, and what it implies. */
+function artsHTML(rest) {
+  let h = "";
+  if (!rest.length) return h;
+  h += `<h4>Artifacts (${rest.length})</h4>`;
+  for (const t of ORDER) {
+    const as = rest.filter((a) => a.type === t);
+    if (!as.length) continue;
+    h += `<div class="grp">${esc(t === "trial" ? "trials (evidence, not renders)" : PLURAL[t])} · ${as.length}</div>`;
+    for (const a of as) {
+      const link = a.href ? `<a href="${esc(a.href)}">${esc(a.title)}</a>` : `<strong>${esc(a.title)}</strong> <code>${esc(a.target)}</code>`;
+      h += `<div class="art"><div>${link}</div><div class="rel">${esc(a.relevance)}</div><div class="imp">Implies: ${esc(a.implies)}</div>`;
+      if (a.img && (a.type === "render" || a.type === "mockup")) h += `<img src="${esc(a.img)}" alt="${esc(a.title)}" loading="lazy">`;
+      else if (a.img) h += `<details class="ev"><summary>the picture (trial evidence)</summary><img src="${esc(a.img)}" alt="${esc(a.title)}" loading="lazy"></details>`;
+      if (a.type === "sequence" && a.text) h += `<div class="seq" data-seq="${esc(a.text)}"></div>`;
+      else if (a.text) h += `<details><summary class="cap">${a.type === "code" ? "the code" : "the section"}</summary><pre style="white-space:pre-wrap">${esc(a.text)}</pre></details>`;
+      h += "</div>";
+    }
+  }
+  return h;
+}
+
+/** Draws each sequence diagram in el with mermaid. */
+async function drawSequences(el) {
+  for (const d of el.querySelectorAll("div.seq[data-seq]")) {
+    try {
+      d.innerHTML = (await mermaid.render("s" + renders++, d.dataset.seq)).svg;
+      d.title = "Click to read it full size";
+      d.onclick = () => d.classList.toggle("big");
+    } catch (e) {
+      d.innerHTML = `<pre>${esc(e.message)}</pre>`;
+    }
+  }
 }
 
 function cites(cs) {
   return (cs || []).map((c) => `<div class="art"><a href="${esc(c.href)}">${esc(c.file)}${c.line ? ":" + c.line : ""}</a> <code>${esc(c.symbol || c.text)}</code>${c.excerpt ? `<details><summary class="cap">the code</summary><pre>${esc(c.excerpt)}</pre></details>` : ""}</div>`).join("");
 }
 
-mermaid.initialize({ startOnLoad: false, securityLevel: "loose", theme: "neutral", flowchart: { htmlLabels: true, useMaxWidth: false }, maxTextSize: 200000 });
+mermaid.initialize({ startOnLoad: false, securityLevel: "loose", theme: "neutral", flowchart: { htmlLabels: true, useMaxWidth: false, nodeSpacing: 28, rankSpacing: 36, padding: 6 }, maxTextSize: 200000 });
 nav();
 const [hg, hn] = location.hash.slice(1).split("/").map(decodeURIComponent);
 show(hg && (byName[hg] || (hg === "__diff" && diffG)) ? hg : diffG ? "__diff" : graphs[0]?.name, hn);

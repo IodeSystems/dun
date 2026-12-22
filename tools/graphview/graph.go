@@ -21,9 +21,17 @@ import (
 // Graph is one file of docs/graphs/.
 type Graph struct {
 	Name    string `yaml:"name" json:"name"`
-	Kind    string `yaml:"kind" json:"kind"` // structure | flow
+	Kind    string `yaml:"kind" json:"kind"` // structure | area | flow
 	Title   string `yaml:"title" json:"title"`
 	Summary string `yaml:"summary" json:"summary"`
+	// An area's (guidelines/design-review.md "Scale: fractal areas with
+	// responsibility seams"): its responsibility in one sentence, and its
+	// seams, each the contract it crosses to reach a neighbouring area.
+	Owns  string `yaml:"owns,omitempty" json:"owns,omitempty"`
+	Seams []Seam `yaml:"seams,omitempty" json:"seams,omitempty"`
+	// A flow's app: desk (the default: its states render from ux/fixtures)
+	// or another, whose screen states carry their pictures as artifacts.
+	App string `yaml:"app,omitempty" json:"app,omitempty"`
 	// A flow's: the structure graph its nodes' structure ids are in, the
 	// goal it walks (ux/goals/<name>.md), the view (old | asks), and the
 	// trial run that walked it (its commands.jsonl and steps/).
@@ -41,6 +49,29 @@ type Graph struct {
 
 	file string
 }
+
+// Seam is an area's crossing into a neighbouring area: the area, how it
+// crosses (api: routes or methods; props: a component's props; events:
+// what one emits and the other handles), and the contract, every operation
+// it crosses cited where it is defined. A seam carries artifacts too, a
+// sequence diagram of the crossing among them.
+type Seam struct {
+	To        string     `yaml:"to" json:"to"`
+	Kind      string     `yaml:"kind" json:"kind"` // api | props | events
+	Contract  []Contract `yaml:"contract" json:"contract"`
+	Artifacts []Artifact `yaml:"artifacts,omitempty" json:"artifacts,omitempty"`
+	Status    string     `yaml:"status,omitempty" json:"status,omitempty"`
+}
+
+// Contract is one operation, event or prop a seam crosses, and where it is.
+type Contract struct {
+	Op     string `yaml:"op" json:"op"`
+	File   string `yaml:"file" json:"file"`
+	Symbol string `yaml:"symbol,omitempty" json:"symbol,omitempty"`
+	Text   string `yaml:"text,omitempty" json:"text,omitempty"`
+}
+
+func (c Contract) cite() Cite { return Cite{File: c.File, Symbol: c.Symbol, Text: c.Text} }
 
 // Feature is the aw4 feature a flow's specs belong to (its ref and title).
 type Feature struct {
@@ -66,6 +97,7 @@ type Node struct {
 	Title   string   `yaml:"title" json:"title"`
 	Summary string   `yaml:"summary" json:"summary"`
 	Group   string   `yaml:"group,omitempty" json:"group,omitempty"`
+	Area    string   `yaml:"area,omitempty" json:"area,omitempty"` // kind area: the area graph it opens
 	Source  []Cite   `yaml:"source,omitempty" json:"source,omitempty"`
 	Status  string   `yaml:"status" json:"status"`                     // current | added | removed | changed
 	Serves  []string `yaml:"serves,omitempty" json:"serves,omitempty"` // a flow node's: the structure nodes that draw it
@@ -117,6 +149,12 @@ type Edge struct {
 	To    string `yaml:"to" json:"to"`
 	Kind  string `yaml:"kind" json:"kind"`
 	Label string `yaml:"label,omitempty" json:"label,omitempty"`
+	// An edge into an area node: the node in that area it reaches.
+	At string `yaml:"at,omitempty" json:"at,omitempty"`
+	// A structure edge across a process (a socket, a protocol): no call
+	// or import carries it, so it cites the wire, the sender's place
+	// first (a file of the from node's), then each hop to the handler.
+	Wire []Cite `yaml:"wire,omitempty" json:"wire,omitempty"`
 	// A flow edge's: the command number in the goal's script and the trial
 	// (1 is the first look).
 	Step   int    `yaml:"step,omitempty" json:"step,omitempty"`
@@ -145,7 +183,7 @@ type Cite struct {
 // URL, or an aw4 issue id. A render is drawn from the node's states; one
 // written here is a picture made otherwise.
 type Artifact struct {
-	Type      string `yaml:"type" json:"type"` // render | mockup | doc | decision | ref | link | code | trial | issue
+	Type      string `yaml:"type" json:"type"` // render | mockup | doc | decision | ref | link | code | trial | issue | sequence
 	Target    string `yaml:"target" json:"target"`
 	Title     string `yaml:"title" json:"title"`
 	Relevance string `yaml:"relevance" json:"relevance"`
@@ -176,11 +214,12 @@ func expand(p string) string {
 }
 
 var (
-	structureKinds = map[string]bool{"component": true, "store": true, "route": true, "endpoint": true, "service": true}
+	structureKinds = map[string]bool{"component": true, "store": true, "route": true, "endpoint": true, "service": true, "area": true}
+	seamKinds      = map[string]bool{"api": true, "props": true, "events": true}
 	statuses       = map[string]bool{"current": true, "added": true, "removed": true, "changed": true}
-	structureEdges = map[string]bool{"uses": true, "calls": true, "reads": true}
+	structureEdges = map[string]bool{"uses": true, "calls": true, "reads": true, "seam": true}
 	flowEdges      = map[string]bool{"click": true, "type": true, "key": true}
-	artifactTypes  = map[string]bool{"render": true, "mockup": true, "doc": true, "decision": true, "ref": true, "link": true, "code": true, "trial": true, "issue": true}
+	artifactTypes  = map[string]bool{"render": true, "mockup": true, "doc": true, "decision": true, "ref": true, "link": true, "code": true, "trial": true, "issue": true, "sequence": true}
 )
 
 // load reads a graph file.
@@ -361,9 +400,29 @@ func check(root string, gs []*Graph, renders bool) []string {
 		byName[g.Name] = g
 	}
 	for _, g := range gs {
-		if g.Kind != "structure" && g.Kind != "flow" {
-			c.fail(g, "kind is structure or flow, not %q", g.Kind)
+		if !g.top() {
 			continue
+		}
+		where := map[string]string{}
+		for _, a := range tree(g.Name, byName) {
+			for _, n := range a.Nodes {
+				if n.Kind == "area" {
+					continue
+				}
+				if w := where[n.ID]; w != "" && w != a.Name {
+					c.fail(g, "node %s is in two of its areas: %s and %s", n.ID, w, a.Name)
+				}
+				where[n.ID] = a.Name
+			}
+		}
+	}
+	for _, g := range gs {
+		if !g.structural() && g.Kind != "flow" {
+			c.fail(g, "kind is structure, area or flow, not %q", g.Kind)
+			continue
+		}
+		if g.Kind == "area" {
+			c.area(g, byName)
 		}
 		ids := map[string]bool{}
 		for _, n := range g.Nodes {
@@ -378,11 +437,18 @@ func check(root string, gs []*Graph, renders bool) []string {
 			if !statuses[n.Status] {
 				c.fail(g, "%s: status is current, added, removed or changed, not %q", where, n.Status)
 			}
-			if g.Kind == "structure" {
+			if g.structural() {
 				if !structureKinds[n.Kind] {
-					c.fail(g, "%s: a structure node's kind is component, store, route, endpoint or service, not %q", where, n.Kind)
+					c.fail(g, "%s: a structure node's kind is component, store, route, endpoint, service or area, not %q", where, n.Kind)
 				}
-				if len(n.Source) == 0 && n.Status != "added" {
+				if n.Kind == "area" {
+					if a := byName[n.Area]; a == nil || a.Kind != "area" {
+						c.fail(g, "%s: an area node opens an area graph (area: <its name>), and %q is none", where, n.Area)
+					}
+				} else if n.Area != "" {
+					c.fail(g, "%s: area is an area node's", where)
+				}
+				if len(n.Source) == 0 && n.Status != "added" && n.Kind != "area" {
 					c.fail(g, "%s: a structure node cites its file and symbol", where)
 				}
 				if len(n.Serves) > 0 {
@@ -392,7 +458,7 @@ func check(root string, gs []*Graph, renders bool) []string {
 				if n.Kind != "screen-state" {
 					c.fail(g, "%s: a flow node's kind is screen-state, not %q", where, n.Kind)
 				}
-				if len(n.Serves) == 0 {
+				if len(n.Serves) == 0 && g.desk() {
 					c.fail(g, "%s: a screen state names the structure nodes that draw it (serves)", where)
 				}
 				c.serves(g, byName, where, n.Serves)
@@ -409,10 +475,10 @@ func check(root string, gs []*Graph, renders bool) []string {
 			for _, a := range n.Artifacts {
 				c.artifact(g, where, a, renders)
 			}
-			if g.Kind == "flow" && len(n.States) == 0 {
+			if g.Kind == "flow" && g.desk() && len(n.States) == 0 {
 				c.fail(g, "%s: a screen state names at least one state to render it from (states)", where)
 			}
-			if g.Kind == "structure" && len(n.States) > 0 {
+			if g.structural() && len(n.States) > 0 {
 				c.fail(g, "%s: states are a screen state's", where)
 			}
 			seen := map[string]bool{}
@@ -428,8 +494,11 @@ func check(root string, gs []*Graph, renders bool) []string {
 			if !statuses[e.Status] {
 				c.fail(g, "%s: status is current, added, removed or changed, not %q", where, e.Status)
 			}
-			if g.Kind == "structure" && !structureEdges[e.Kind] {
-				c.fail(g, "%s: a structure edge is uses, calls or reads, not %q", where, e.Kind)
+			if g.structural() {
+				c.structureEdge(g, byName, where, e)
+			}
+			for _, ct := range e.Wire {
+				c.cite(g, where+" wire", ct)
 			}
 			if g.Kind == "flow" {
 				if !flowEdges[e.Kind] {
@@ -438,7 +507,7 @@ func check(root string, gs []*Graph, renders bool) []string {
 				if e.Label == "" || (e.Step == 0 && e.Status == "current") {
 					c.fail(g, "%s: a flow edge has the visible text as its label and its step in the script", where)
 				}
-				if len(e.Serves) == 0 {
+				if len(e.Serves) == 0 && g.desk() {
 					c.fail(g, "%s: a flow edge names the structure nodes that carry it (serves)", where)
 				}
 				c.serves(g, byName, where, e.Serves)
@@ -452,6 +521,181 @@ func check(root string, gs []*Graph, renders bool) []string {
 		}
 	}
 	return c.errs
+}
+
+// structural is whether g is what the code is: a structure graph or an area.
+func (g *Graph) structural() bool { return g.Kind == "structure" || g.Kind == "area" }
+
+// desk is whether a flow is the desk's: its states render from ux/fixtures.
+func (g *Graph) desk() bool { return g.App == "" || g.App == "desk" }
+
+// seam is g's seam to area a, nil when it has none.
+func (g *Graph) seam(a string) *Seam {
+	for i := range g.Seams {
+		if g.Seams[i].To == a {
+			return &g.Seams[i]
+		}
+	}
+	return nil
+}
+
+// area checks an area graph: its responsibility, and each seam's kind and
+// contract, every operation cited where it is defined. In an area whose
+// nodes are areas (the top of a tree), each seam edge between two of them
+// is the from-area's seam, and each such seam is drawn.
+func (c *checker) area(g *Graph, byName map[string]*Graph) {
+	if strings.TrimSpace(g.Owns) == "" {
+		c.fail(g, "an area says what it owns, in one sentence (owns)")
+	}
+	for _, sm := range g.Seams {
+		where := "seam to " + sm.To
+		if a := byName[sm.To]; a == nil || a.Kind != "area" {
+			c.fail(g, "%s: no area graph %q", where, sm.To)
+		}
+		if !seamKinds[sm.Kind] {
+			c.fail(g, "%s: a seam's kind is api, props or events, not %q", where, sm.Kind)
+		}
+		if len(sm.Contract) == 0 {
+			c.fail(g, "%s: a seam lists its contract: the operations, events or props it crosses", where)
+		}
+		for _, ct := range sm.Contract {
+			if ct.Op == "" {
+				c.fail(g, "%s: a contract entry names its operation (op)", where)
+			}
+			c.cite(g, where+" "+ct.Op, ct.cite())
+		}
+		for _, a := range sm.Artifacts {
+			c.artifact(g, where, a, false)
+		}
+	}
+	areaOf := map[string]string{} // node id → the area it opens
+	for _, n := range g.Nodes {
+		if n.Kind == "area" {
+			areaOf[n.ID] = n.Area
+		}
+	}
+	drawn := map[string]bool{}
+	for _, e := range g.Edges {
+		if e.Kind == "seam" {
+			drawn[areaOf[e.From]+"\x00"+areaOf[e.To]] = true
+		}
+	}
+	for _, n := range g.Nodes {
+		a := byName[n.Area]
+		if n.Kind != "area" || a == nil || !g.top() {
+			continue
+		}
+		for _, sm := range a.Seams {
+			for id, to := range areaOf {
+				if to == sm.To && !drawn[n.Area+"\x00"+to] {
+					c.fail(g, "%s's seam to %s is no seam edge here (%s → %s)", n.Area, to, n.ID, id)
+				}
+			}
+		}
+	}
+}
+
+// structureEdge checks a structure or area edge: its kind, and an edge
+// that ends at an area node: a seam edge between two area nodes is the
+// from-area's seam; any other into an area names the node it reaches
+// there (at), across a seam this area has.
+func (c *checker) structureEdge(g *Graph, byName map[string]*Graph, where string, e Edge) {
+	if !structureEdges[e.Kind] {
+		c.fail(g, "%s: a structure edge is uses, calls, reads or seam, not %q", where, e.Kind)
+		return
+	}
+	from, to := g.node(e.From), g.node(e.To)
+	if from == nil || to == nil {
+		return
+	}
+	if e.Kind == "seam" {
+		if from.Kind != "area" || to.Kind != "area" {
+			c.fail(g, "%s: a seam edge is between two area nodes", where)
+		} else if a := byName[from.Area]; a != nil && a.seam(to.Area) == nil {
+			c.fail(g, "%s: %s has no seam to %s", where, from.Area, to.Area)
+		}
+		return
+	}
+	if from.Kind == "area" {
+		c.fail(g, "%s: an edge is drawn in the graph of its from node's area, not from an area node", where)
+		return
+	}
+	if to.Kind != "area" {
+		if e.At != "" {
+			c.fail(g, "%s: at is an edge into an area node's", where)
+		}
+		return
+	}
+	if g.seam(to.Area) == nil {
+		c.fail(g, "%s: it crosses into %s, and %s has no seam to it", where, to.Area, g.Name)
+	}
+	if a := byName[to.Area]; a != nil && (e.At == "" || a.node(e.At) == nil || a.node(e.At).Kind == "area") {
+		c.fail(g, "%s: an edge into area %s names the node it reaches there (at), not %q", where, to.Area, e.At)
+	}
+}
+
+// tree is the graphs under the structure or area graph named root: it,
+// and the area graphs its area nodes open, all the way down.
+func tree(root string, byName map[string]*Graph) []*Graph {
+	var out []*Graph
+	seen := map[string]bool{}
+	var walk func(string)
+	walk = func(name string) {
+		g := byName[name]
+		if g == nil || seen[name] {
+			return
+		}
+		seen[name] = true
+		out = append(out, g)
+		for _, n := range g.Nodes {
+			if n.Kind == "area" {
+				walk(n.Area)
+			}
+		}
+	}
+	walk(root)
+	return out
+}
+
+// homes are the graphs under root by node id: where each node that is not
+// an area node lives.
+func homes(root string, byName map[string]*Graph) map[string]string {
+	out := map[string]string{}
+	for _, g := range tree(root, byName) {
+		for _, n := range g.Nodes {
+			if n.Kind != "area" {
+				out[n.ID] = g.Name
+			}
+		}
+	}
+	return out
+}
+
+// top is whether g is the top of a tree of areas: every node an area.
+func (g *Graph) top() bool {
+	for _, n := range g.Nodes {
+		if n.Kind != "area" {
+			return false
+		}
+	}
+	return len(g.Nodes) > 0
+}
+
+// parents are each area graph's parent: the top whose area node opens it
+// (an area node in another area is a neighbour at a seam, not a parent).
+func parents(gs []*Graph) map[string]string {
+	out := map[string]string{}
+	for _, g := range gs {
+		if !g.top() {
+			continue
+		}
+		for _, n := range g.Nodes {
+			if n.Area != g.Name {
+				out[n.Area] = g.Name
+			}
+		}
+	}
+	return out
 }
 
 // current is whether every node and edge is as the code is today.
@@ -470,14 +714,17 @@ func (g *Graph) current() bool {
 }
 
 func (c *checker) serves(g *Graph, byName map[string]*Graph, where string, ids []string) {
-	s := byName[g.Structure]
-	if s == nil {
+	if len(ids) == 0 && !g.desk() {
+		return
+	}
+	if byName[g.Structure] == nil {
 		c.fail(g, "structure graph %q is not loaded", g.Structure)
 		return
 	}
+	home := homes(g.Structure, byName)
 	for _, r := range ids {
-		if !s.has(r) {
-			c.fail(g, "%s: %s has no node %s", where, g.Structure, r)
+		if home[r] == "" {
+			c.fail(g, "%s: %s (and the areas under it) has no node %s", where, g.Structure, r)
 		}
 	}
 }
@@ -703,8 +950,8 @@ func (e Edge) command() string {
 // script checks that a flow's edges are its goal's script for its view,
 // step for step: every action in the script is an edge.
 func (c *checker) script(g *Graph) {
-	if g.Goal == "" || (g.View != "old" && g.View != "asks") {
-		c.fail(g, "a flow names its goal and its view (old or asks)")
+	if g.Goal == "" || g.View == "" || g.desk() && g.View != "old" && g.View != "asks" {
+		c.fail(g, "a flow names its goal and its view (the desk's: old or asks)")
 		return
 	}
 	cmds, err := scriptOf(filepath.Join(c.root, g.Goal), g.View)
@@ -774,6 +1021,9 @@ func checkTrials(gs []*Graph) (errs, missing []string) {
 		}
 		if !g.current() {
 			continue // a proposal: no trial walked it yet
+		}
+		if !g.desk() && g.Trial == "" {
+			continue // another app's flow: its pictures are its nodes' artifacts
 		}
 		if g.Trial == "" {
 			errs = append(errs, g.Name+": no trial")
@@ -849,8 +1099,13 @@ func touches(g *Graph, context []*Graph) []Touch {
 		return []Touch{{Flow: g.Name, Via: via}}
 	}
 	var out []Touch
+	byName := map[string]*Graph{}
+	for _, x := range context {
+		byName[x.Name] = x
+	}
+	byName[g.Name] = g
 	for _, f := range context {
-		if f.Kind != "flow" || f.Structure != g.Name {
+		if f.Kind != "flow" || !under(g.Name, f.Structure, byName) {
 			continue
 		}
 		var hit []string
@@ -872,6 +1127,16 @@ func touches(g *Graph, context []*Graph) []Touch {
 		}
 	}
 	return out
+}
+
+// under is whether graph name is root or one of the areas under it.
+func under(name, root string, byName map[string]*Graph) bool {
+	for _, a := range tree(root, byName) {
+		if a.Name == name {
+			return true
+		}
+	}
+	return false
 }
 
 // Diff is change against base, as one annotated graph: the union of their

@@ -8,6 +8,8 @@
 #                                                 diff-A-B.html: B against A,
 #                                                 the flows it touches (GRAPHS:
 #                                                 docs/graphs/*.yaml when none)
+#   bin/graph-view --code [GRAPHS…]               each area's edges against the code
+#                                                 (imports, calls, routes, wires)
 #   bin/graph-view --check [GRAPHS…]              the graphs, their renders and
 #                                                 the trials that walked them
 #   bin/graph-view --render [--only G[/NODE],…] [--check] [--lock F] [GRAPHS…]
@@ -25,9 +27,10 @@ while [ $# -gt 0 ]; do
   case "$1" in
     --base|--change|--out|--only|--lock|-base|-change|-out|-only|-lock) args+=("-${1##*-}" "$2"); shift 2 ;;
     --check|-check) args+=(-check); shift ;;
+    --code|-code) args+=(-code); shift ;;
     --render|-render) args+=(-render); shift ;;
     *) files+=("$1"); shift ;;
   esac
 done
-[ ${#files[@]} -gt 0 ] || files=(docs/graphs/*.yaml)
+[ ${#files[@]} -gt 0 ] || files=(docs/graphs/*.yaml docs/graphs/*/*.yaml)
 exec go run ./tools/graphview "${args[@]}" "${files[@]}"

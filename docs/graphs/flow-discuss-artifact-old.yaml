@@ -6,7 +6,7 @@ summary: >-
   the file opens only to edit, with no discussion; the nearest is the
   proposal's discussion, so the question is asked about the proposal, not
   about friday-summary.md.
-structure: desk-structure
+structure: desk
 goal: ux/goals/discuss-artifact.md
 view: old
 trial: /mnt/ssd/games/.cache/dun-ux/graphs/trials/discuss-artifact-old

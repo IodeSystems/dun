@@ -1,0 +1,108 @@
+name: flow-read-node-viewer
+kind: flow
+app: graphview
+title: "Read a node and its seam"
+summary: >-
+  The desk by area, one area, one node's artifacts and renders, then the
+  seam it crosses, its contract and its sequence.
+structure: graph-system
+goal: docs/graphs/graphview/goals/read-node.md
+view: viewer
+feature: {ref: graphs/read-node, title: "A reviewer reads a node's artifacts and renders, and its seam"}
+specs:
+  - id: read.2
+    given: deskTop
+    then: area
+    text: |
+      Scenario: Open an area
+      Given the desk by area
+      When the reviewer clicks "Discussions and their service"
+      Then that area on its own screen, the breadcrumbs back to the desk
+  - id: read.3
+    given: area
+    then: nodePanel
+    text: |
+      Scenario: Read a node
+      Given the discussions area
+      When the reviewer clicks "Item discussion"
+      Then its panel: its code, its artifacts by type, its renders
+  - id: read.4
+    given: nodePanel
+    then: seamOpen
+    text: |
+      Scenario: Read the seam
+      Given a node's panel in the discussions area
+      When the reviewer clicks "Chat surface"
+      Then the seam's contract, what crosses it, and its sequence diagram
+
+nodes:
+  - id: deskTop
+    kind: screen-state
+    status: current
+    title: "The desk by area"
+    summary: >-
+      The five areas and their seams, each labelled with its contract.
+    serves: [viewer, viewerNav]
+    artifacts:
+      - type: render
+        target: /mnt/ssd/games/.cache/dun-ux/graphs/shots/self/before-structure.png
+        title: "before: desk-structure, 54 nodes"
+        relevance: The same code on dev, drawn as one graph.
+        implies: The structure did not read on one screen; the top must.
+      - type: render
+        target: /mnt/ssd/games/.cache/dun-ux/graphs/shots/self/after-desk.png
+        title: "after: the desk by area"
+        relevance: The top of the areas on this branch.
+        implies: Five nodes and fourteen seams; the reader picks an area by its responsibility.
+  - id: area
+    kind: screen-state
+    status: current
+    title: "One area"
+    summary: >-
+      desk-discuss on its own screen: its nodes, the neighbours at its
+      seams, the breadcrumbs back to the desk.
+    serves: [viewer, drillDown]
+    artifacts:
+      - type: render
+        target: /mnt/ssd/games/.cache/dun-ux/graphs/shots/areas/desk-discuss.png
+        title: "after: desk-discuss at fit"
+        relevance: The area a reviewer of the Discuss race opens.
+        implies: Six nodes and two neighbours read at once; the race is at its seam to the chat.
+  - id: nodePanel
+    kind: screen-state
+    status: current
+    title: "A node's panel"
+    summary: >-
+      Item discussion: its sources with the code, its artifacts by type
+      with relevance and implies, the states it draws.
+    serves: [viewer]
+    artifacts:
+      - type: render
+        target: /mnt/ssd/games/.cache/dun-ux/graphs/shots/self/before-node.png
+        title: "before: Item discussion in the one structure graph"
+        relevance: The same panel on dev.
+        implies: The panel is kept; what changes is the way to it.
+      - type: render
+        target: /mnt/ssd/games/.cache/dun-ux/graphs/shots/self/after-node.png
+        title: "after: Item discussion in its area"
+        relevance: The panel on this branch, the area beside it.
+        implies: A node is read with its responsibility on the same screen.
+  - id: seamOpen
+    kind: screen-state
+    status: current
+    title: "The seam's panel"
+    summary: >-
+      The discuss area's seam to the chat: its contract (ChatPane,
+      AcpConn.request, whenConnected), what crosses it, and the sequence.
+    serves: [seamPanel, sequenceView]
+    artifacts:
+      - type: render
+        target: /mnt/ssd/games/.cache/dun-ux/graphs/shots/self/after-seam.png
+        title: "after: the seam's panel with its sequence"
+        relevance: The crossing where the Discuss race lives.
+        implies: A fix to the race changes this seam's order, and is reviewed against this sequence.
+
+edges:
+  - {from: deskTop, to: area, kind: click, label: "Discussions and their service", step: 2, spec: read.2, status: current, serves: [drillDown]}
+  - {from: area, to: nodePanel, kind: click, label: "Item discussion", step: 3, spec: read.3, status: current, serves: [viewer]}
+  - {from: nodePanel, to: seamOpen, kind: click, label: "Chat surface", step: 4, spec: read.4, status: current, serves: [seamPanel]}

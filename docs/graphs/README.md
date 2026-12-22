@@ -8,11 +8,16 @@ structure and break out what that means." The playbook's section 0
 directory holds the data, the graphs of today, in the repo so that a change
 is a diff. `bin/graph-view` draws them.
 
-There are two kinds of graph, in one schema:
+There are three kinds of graph, in one schema:
 
-- **structure** (`desk-structure.yaml`): what the code is. Components,
-  stores, routes, gateway endpoints and dund services, and what uses, calls
-  or reads what.
+- **area** (`desk.yaml` and the five under it, `desk-<area>.yaml`): what
+  the code is, one responsibility at a time. Components, stores, routes,
+  gateway endpoints and dund services, and what uses, calls or reads what.
+  Work too big to read on one screen is split into areas with
+  responsibility seams (guidelines/design-review.md "Scale: fractal areas
+  with responsibility seams"); `desk.yaml` is the five areas and their
+  seams. A **structure** graph is an area with no seams (the kind before
+  areas; none is left).
 - **flow** (`flow-<goal>-<view>.yaml`): one per user value flow and view.
   A flow is a feature's BDD specs composed, as aw4 keeps features
   (aw4 internal/feature, `Spec{id, text}`, bdd.go). Each spec is Given a
@@ -29,7 +34,8 @@ kind: structure | flow
 title: …
 summary: …
 # a flow's:
-structure: desk-structure        # the structure graph its serves name
+structure: desk                  # the structure or area graph its serves name, with the areas under it
+app: desk                        # the app it walks: desk (the default: states from ux/fixtures), or another (graphview)
 goal: ux/goals/new-ask.md        # the goal it walks; its "## Script: <view>" is the edges, step for step
 view: old | asks
 trial: /mnt/ssd/games/.cache/dun-ux/graphs/trials/new-ask-asks   # the trial run that walked it
@@ -44,10 +50,21 @@ specs:
       When the person clicks "New ask"
       Then the new ask's chat
 
+# an area's:
+owns: …                          # its responsibility, one sentence
+seams:                           # each crossing into a neighbouring area
+  - to: desk-chat                # the area
+    kind: api | props | events
+    contract:                    # every operation, event or prop it crosses, cited where it is defined
+      - {op: whenConnected, file: desk/src/store.ts, symbol: whenConnected}
+    artifacts: [{type: sequence, target: docs/graphs/seq/discuss-race.mmd, …}]
+
 nodes:
-  - id: …                        # unique in the graph
+  - id: …                        # unique in the graph, and in the tree of areas under a top
     kind: component | store | route | endpoint | service   # structure
+          area                                             # structure: another area, opened as a drill-down
           screen-state                                     # flow
+    area: desk-chat              # kind area: the area graph it opens
     status: current | added | removed | changed
     title: …
     summary: …
@@ -76,13 +93,65 @@ edges:
   - from: …
     to: …
     kind: uses | calls | reads   # structure
+          seam                   # between two area nodes: the from-area's seam (its contract is the label)
           click | type | key     # flow: the person's action
+    at: ChatPane                 # an edge into an area node: the node it reaches there
+    wire: [{file: …, text: …}]   # an edge across a process (a socket, a protocol): the sender's place, then each hop
     status: current | added | removed | changed
     label: New ask               # flow: the visible text clicked, typed, or the key
     step: 3                      # flow: its command in the goal's script and the trial (1 is the first look)
     spec: new-ask.asks.2         # flow: the spec it is the When of
     serves: [NewAsk, sessionsStore, AcpConn, epAcp]   # flow: what carries the step (components, store calls, routes, dund services)
 ```
+
+## Areas and seams (Carl 2026-12-22)
+
+Carl: "work too big to be read that way should be split into fractal areas
+with responsibility seams." The one structure graph (54 nodes, 94 edges)
+did not read on one screen; it is five areas now, each at most 20 nodes:
+
+- `desk-layout`: the Asks view, the old desk, and their lists;
+- `desk-chat`: the session window, its composer and the connection;
+- `desk-items`: files, documents and folders;
+- `desk-plans`: plans, proposals and edits, the desk side and plansvc;
+- `desk-discuss`: the discussions, `_dun/discuss`, the harness's Discuss
+  and askctl.
+
+`desk.yaml` is the top: the five as area nodes, and their seams as edges,
+each labelled with its contract. Every rule holds at every level: an area
+names what it owns; a neighbouring area stands in it as a single node at
+the seam; an edge into it names the node it reaches (`at`), across a seam
+the area has; and a seam's contract lists the props, routes or methods it
+crosses, each cited where it is defined.
+
+**Edges are facts, not claims** (tools/graphview code.go,
+`bin/graph-view --code`). Inside an area the structure is checked against
+the code, with no build: a TypeScript file's relative imports (by the names
+it imports, lazy imports too), a Go file's imports (go/parser) and the names
+it calls, a name used in its own file or package, and the gateway route a
+desk file names (`hostRoute` in internal/acpgw). An edge across a process,
+which no import carries, cites its `wire`. The test fails on an edge with
+nothing behind it, and logs the imports between nodes that no edge draws.
+A seam's contract is checked the same way: each entry is used by a file of
+the area's own nodes, and each edge into the neighbour reaches a node a
+contract entry is in.
+
+**Sequence diagrams at crossings.** A seam carries artifacts like a node:
+a `sequence` is a mermaid `sequenceDiagram` file (docs/graphs/seq/), drawn
+in the seam's panel. The Discuss race is on `desk-discuss`'s seam to
+`desk-chat`: the desk looks up `_dun/discuss` before initialize lands, and
+does not try again.
+
+**The graph system draws itself** (docs/graphs/graphview/): its areas
+(`graph-system`: graphview, graph-data, ux-desk), three flows of a reviewer
+and an author (`app: graphview`, their goals in goals/), and this change as
+a proposal: `base/graphview.yaml` is the graphview area as it was on dev at
+817670b6, and
+
+    bin/graph-view --base docs/graphs/graphview/base/graphview.yaml --change docs/graphs/graphview/graphview.yaml
+
+draws the diff: the single structure view removed, the area checks, code
+facts, seam panel, drill-down and sequences added, the navigation changed.
 
 An anchor is GitHub's slug of the heading: lower case, spaces to hyphens,
 and every other mark dropped.
@@ -177,7 +246,7 @@ evidence of the edge into the node it reached.
 
 ## The viewer
 
-    bin/graph-view [docs/graphs/*.yaml]                      → …/graphs/index.html
+    bin/graph-view [docs/graphs/*.yaml docs/graphs/*/*.yaml]                      → …/graphs/index.html
     bin/graph-view --base a.yaml --change b.yaml [graphs…]   → …/graphs/diff-a-b.html
     bin/graph-view --check
 
@@ -185,7 +254,15 @@ It writes one static page under /mnt/ssd/games/.cache/dun-ux/graphs/
 (`--out` for another place), with desk/node_modules' mermaid copied beside
 it, so there is no network. The page holds:
 
-- each graph as a diagram;
+- each graph as a diagram, fitted to the screen (drawn top-down and
+  left-right, the one that reads larger kept); every area reads on one
+  1440x900 screen;
+- the areas as a tree in the side bar; an area node opens its area (the
+  drill-down), and breadcrumbs lead back up; in an area, a neighbour stands
+  at its seam with the contract, and each node that crosses says where to;
+- a seam edge's panel, on click: its contract, each operation with its
+  code, the seam's artifacts (a sequence drawn), and, on an area's edge,
+  what in the code is behind it;
 - a flow's specs, each with what serves its step;
 - in a flow diagram, each node with its typical laptop render, and in every
   node a count of its artifacts by type ("3 decisions · 2 docs · 4 renders");
