@@ -73,7 +73,7 @@ func (s *Service) spawnOwner(principal, by string, spawnerArgs []string, req *pr
 		return proto.PeerReply{}, err
 	}
 	ses := &session{svc: s, id: id, workspace: ws, owner: principal, members: []string{principal},
-		args: args, log: proto.NewLog(id, logCapacity), ownWT: plansvc.Worktree(args)}
+		args: args, log: s.newLog(id), ownWT: plansvc.Worktree(args)}
 	ses.spawnedBy, ses.planUntil, ses.spend = by, req.Until, budget
 	ses.queued = plansvc.StartCommands(plansvc.OwnerControl{By: by, ByName: byName, Root: req.Root}, req.Text, req.Until)
 	s.sessions[id] = ses

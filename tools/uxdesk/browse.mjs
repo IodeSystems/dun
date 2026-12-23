@@ -81,6 +81,7 @@ async function serve() {
     else if (a === "--profile") opt.profile = v();
     else if (a === "--cdp") opt.cdp = Number(v());
     else if (a === "--view") opt.view = v();
+    else if (a === "--asks-data") opt.asksData = v(); // model or lists: the Asks view's data path, its list's states traced (desk/src/model/trace.ts)
     else throw new Error("browse.mjs: unknown argument " + a);
   }
   mkdirSync(opt.out, { recursive: true });
@@ -89,6 +90,10 @@ async function serve() {
   await recordBudgets(b, path.join(opt.out, "budget.jsonl"));
   // The desk, as the person left it: open, the tips closed, in the view the trial is of.
   await b.act({ open: "/" });
+  if (opt.asksData) {
+    await b.evaluate(`localStorage.setItem("dun-acp.asksTrace", "1"); localStorage.setItem("dun-acp.asksModel", ${JSON.stringify(opt.asksData === "model" ? "1" : "0")})`);
+    await b.act({ open: "/" });
+  }
   // The switch's two sides: "Asks" (the side bar's first row, with its count
   // when something needs you: "Asks 1 needs you"; the empty screen's
   // "Switch to Asks") and "Sessions" (the Asks view's rail); before the
@@ -161,6 +166,7 @@ async function serve() {
           png = await picture(stem);
         } catch {}
         if (req.cmd === "look") writeFileSync(path.join(opt.out, stem + ".txt"), r.out + "\n");
+        if (opt.asksData) writeFileSync(path.join(opt.out, "asks-trace.json"), String(await b.evaluate("JSON.stringify(globalThis.__dunAsksTrace || [])").catch(() => "[]")));
         appendFileSync(log, JSON.stringify({ n, cmd: req.cmd, arg: req.arg || "", ok: r.ok, out: r.out, png, ms: Date.now() - t0, t0, t1, done: !!r.done }) + "\n");
         c.end(JSON.stringify({ ok: r.ok, out: r.out + (png ? `\n(picture: ${png})` : "") }));
       });

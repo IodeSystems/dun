@@ -1,0 +1,168 @@
+# The host's model
+
+Why the records the desk draws are shaped as they are (proto/model.go),
+where they are made (internal/hostmodel, internal/dund/model.go) and how
+they reach the desk (internal/acpgw/model.go, desk/src/model). The product
+reasons are docs/product.md ("Primitives", "Model", "What waits on the
+person", "Phase 0, step by step", "Known future"); this page is the
+machinery's.
+
+## Records, not lists
+
+Before this, the desk read five lists (`/sessions`, `/plans`,
+`/asks/yours`, the projects, its own loaded chats) on their own clocks and
+derived every ask's state from them in the browser (desk/src/asks/model.ts).
+Two lists read a second apart disagree: a turn that ended and the plan it
+wrote reach the desk at different times, and the ask reads "done", then
+"needs you" (docs/notes/asks-latency.md). The fix is one read: the host
+derives the state once, from everything it holds at one moment, and the
+desk applies what it is sent.
+
+So the model is a set of **records**, each a primitive (docs/product.md
+"Primitives"): a **chat** (a session), a **task** (a plan step), an
+**artifact** (a plan, a question, a file, a document, a brief). The List
+primitive is not a record: a list is a filter and an order over records,
+which is data (an AskView's state; a question's size) the desk and the host
+read the same way. The status light is not a record: it is a chat's
+`light`.
+
+## The envelope
+
+Every record has the same envelope, whatever its body:
+
+- `id`: unique on its host and never reused. Ids are the host's own names
+  where they exist (a chat is its session's id; a task is
+  `<chat>#<step>`; a plan `plan:<chat>`; a question `q:<ask id>`), so a
+  reference from today's data (an ask's session, a step's owner) is
+  already a record id.
+- `host`: "" in dund (which does not name itself); the gateway stamps its
+  name when it serves, and a reader of many hosts keys by `host/id`
+  (`proto.GlobalID`). Many hosts merge by id only; a host out of reach is
+  marked stale, its records kept.
+- `type` and `kind`: chat, task, artifact; an artifact's kind (file,
+  document, plan, brief, question, open to more).
+- `version`, `by`, `at`: a record's version counts its changes from 1. A
+  published version is never changed; a change is the next version, with
+  who made it and when. History is the delta log for now; versions being
+  immutable is what lets a later host keep them (provenance).
+- `owner` and `by` are **principals** (`{kind: person|agent, id}`), never
+  bare strings: another person, or an agent that is not dun, is an owner
+  with no new shape. An agent's id is its chat's record id.
+- `source`: the adapter it came from (`dund`, `gateway`; later `aw4`).
+- `access`: who may see and change it. Empty: the host's person only. The
+  slot exists so sharing is no schema change.
+- `body`: the type's own fields, raw JSON.
+
+## Unknown kinds
+
+A type or kind this build does not know decodes, is kept whole and is sent
+on as it came (`Record.Body` is raw; `Record.Known` says whether this build
+draws it). The desk draws one as a plain artifact (its title, if the body
+has one), never an error. Proof: proto `TestModelUnknownKindRoundTrips`.
+
+## Versions of the schema
+
+`proto.ModelSchema` is the shapes' version, apart from the protocol's
+(`proto.Version`): adding a field, a type or a kind is no bump (readers pass
+through what they do not know); renaming, removing or retyping one is. A
+reader that sees another schema in a reply or a delta reads a snapshot
+again rather than apply a delta it may misread. New beside old: a new shape
+is a new kind first, the old one dropped once nothing reads it.
+
+## The bodies
+
+- **Chat**: title, first words, last words, folder, how the gateway opens
+  it (agent, its session id there), its parent (a hosted sub-agent's
+  parent, or the chat that spawned a plan owner), its plan, its light, and
+  on an ask's chat (a chat with no parent) the **AskView**: state (needs,
+  working, planning, done), the signal line, what it needs in a few words,
+  the records that wait on the person, and the tree of chats under it.
+- **Light**: `run` (working, asking, idle, stopped: the ring), `subs`
+  (working, idle, none: the centre dot), `outcome` (done, failed, blocked on
+  you, blocked on another: the colour).
+- **Task**: its plan, its step, title, status, the mark (done, doing, you,
+  other, todo, dropped), done-when, needs, cross-plan needs, who works it.
+- **Plan** (an artifact): its chat, goal, tasks in order, closed and total,
+  finished, queued, paused.
+- **Question** (an artifact): size (Direction, Review, Input, Details,
+  Quick calls, Decided), state (open, answered, decided, provisional; and
+  withdrawn, taken back with no answer), the asking message (its chat, and
+  the message when known), the task it blocks, its context, the
+  recommendation, and one body: options (each with pros, cons, risks,
+  confidence, impact), fields (proposed value, why, answered, secret), or a
+  group of calls; then every answer in order, each with its principal and
+  time. A reversal is the next answer; none is changed.
+
+Phase 0 carries today's step ask (`StepAsk`) and plan step whole inside
+the question and the task (`ask`, `source`), so the panes that answer and
+draw them today keep working on the store; phase 4 draws questions from
+their own fields and these go.
+
+Today's asks map onto sizes plainly (hostmodel `sizeOf`): a proposal or
+an approval is a Review; a choice with options is a Direction; a clarify
+with readings is a Direction, without them an Input; a budget ask is an
+Input; a live permission request is a Review, a live form Details. The
+agent will set the size itself in phase 4.
+
+## One model per host, in dund
+
+dund owns the sessions and plans and outlives the gateway, so it keeps the
+model (Carl 2026-12-23; docs/product.md open question 5). It is derived,
+not stored: every record is computed from what dund already holds, so the
+cost is bookkeeping, and a dund restart is a new epoch and a snapshot.
+
+- **Sources** are adapters (`proto.ModelInput`): sessions, a plan listing
+  (`PlanListing`), the person's asks. dund's own data is the source `dund`
+  (its sessions, `PlanList`, its your-asks). The gateway registers its own
+  (`model_put`, source `gateway`): the tasks of agents that are not dun
+  (internal/acpgw/tasks.go), the live requests of the sessions it holds,
+  and what it alone knows of a session (its title and words from the log,
+  its close, how the desk opens it). Two sources' rows of one session merge
+  field by field; the run state is the one of the source that runs it
+  (`Runs`), so a lagging source never moves an ask's state.
+- **Derivation** (internal/hostmodel `Derive`) is the desk's asksOf and
+  stateOf moved to the host, with their tests (hostmodel/derive_test.go,
+  ported from desk/src/asks/asks.test.ts).
+- **Sequence** (internal/hostmodel `Store`) is `proto.Log`'s: an epoch made
+  at start, a seq for each change (one record put or gone), the last
+  changes kept; a reader asks after its seq and gets the deltas, or a
+  snapshot on a gap or another epoch (docs/sessions-and-dund.md "seq,
+  snapshot, restart").
+- **When** it is derived again: on the session events that change it (a
+  turn's state, the plan, the agents, the engine), on an ask's put or
+  drop, on a source's put; changes within a few milliseconds are one
+  derivation, so a turn's end and the plan it wrote are seen together.
+  While anyone follows the model, a slow tick derives it again too,
+  catching what no event names (a session file on disk).
+
+## Serving it
+
+The gateway serves `/h/<host>/model` (`?since=&epoch=`: deltas, else a
+snapshot) by asking dund, and follows dund's model (`model_subscribe`)
+while any desk is connected, pushing each delta to every desk that asked
+for the side bar's pushes (`_dun/model`, on the connection that carries
+`_dunacp/sessions`, so through the relay too). A dund restart is a new
+epoch: the gateway pushes a reset and the desks read a snapshot. The desk
+reads `/model` once on connect and on a reset or gap, and slowly (60 s) as
+a fallback only.
+
+## The desk's store
+
+desk/src/model/store.ts keeps records by id, per host, with the host's
+epoch and seq: a snapshot replaces, a delta applies only if it is the next
+seq, a stale one is ignored, a gap, another epoch, a reset or another
+schema reads a snapshot. One push is one change on the host and is applied
+whole before the view is told, so nothing is drawn half-changed (a chat
+whose needs name a question not yet arrived still reads "needs you": the
+state is the chat record's). A host out of reach keeps its records.
+
+The Asks view reads its asks from it behind a switch
+(desk/src/model/switch.ts: `?asks=model`, or localStorage
+`dun-acp.asksModel` = "1"), the old path (five lists, polled) beside it
+until the trials pass. desk/src/model/asks.ts maps records to the shapes
+the view draws today (Ask, Node, Plan, PlanAsk): the state, signal, need,
+needs and tree are the host's; a step's items are still laid out by
+model.ts stepsOf until phase 1 draws tasks and artifacts from their
+records. A new ask not yet in the model (its first message sent, the host
+not yet listing it) shows from the device's own row, with the time it was
+started.

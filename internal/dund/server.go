@@ -450,6 +450,17 @@ func (c *conn) handle(cmd proto.Command) {
 	case *proto.PlanList:
 		l := svc.PlanList(c.who)
 		c.reply(cmd, "", &l)
+	case *proto.ModelGet:
+		go func() { // the first read derives the model
+			r := svc.ModelGet(c.who, *p)
+			c.reply(cmd, "", &r)
+		}()
+	case *proto.ModelSubscribe:
+		go c.followModel(cmd, *p) // model.go
+	case *proto.ModelPut:
+		go func() {
+			c.ack(cmd, "", svc.ModelPut(c.who, *p))
+		}()
 	case *proto.PlanLive:
 		go func() { // a poke or an edit may run a command (live.go)
 			r, err := svc.PlanLive(c.who, *p)
@@ -466,6 +477,9 @@ func (c *conn) handle(cmd proto.Command) {
 				c.ack(cmd, "", err)
 				return
 			}
+			if p.Op != proto.YoursList {
+				svc.modelPoke()
+			}
 			c.reply(cmd, "", &r)
 		}()
 	case *proto.PlanAnswer:
@@ -475,6 +489,7 @@ func (c *conn) handle(cmd proto.Command) {
 				c.ack(cmd, "", err)
 				return
 			}
+			svc.modelPoke()
 			c.reply(cmd, "", &r)
 		}()
 	case *proto.ProposalWithdraw:
@@ -484,6 +499,7 @@ func (c *conn) handle(cmd proto.Command) {
 				c.ack(cmd, "", err)
 				return
 			}
+			svc.modelPoke()
 			c.reply(cmd, "", &r)
 		}()
 	case *proto.MsgWho:

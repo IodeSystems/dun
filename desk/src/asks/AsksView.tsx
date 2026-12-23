@@ -21,6 +21,7 @@ import { Splitter } from "../Splitter";
 import { AskPanel, DiscussMain, FocusPane, NeedsBar, skeyOf } from "./AskPane";
 import { useComposerFocus } from "./focus";
 import { addArtifact, contextKey, firstWords, go, newAskIn, startAsk, useAdded, useAsks, useRoute } from "./data";
+import { useAsksTrace } from "../model/trace";
 import { countsOf, GROUPS, groupOf, needsText, railOf, sameContext, type Ask, type Context } from "./model";
 import { setAsksView } from "./toggle";
 import "./asks.css";
@@ -281,6 +282,7 @@ function useCols(): [Cols, (c: Partial<Cols>) => void] {
 export function AsksView() {
   const phone = store.useStore((s) => s.phone);
   const { contexts, asks } = useAsks(true);
+  useAsksTrace(asks); // a measurement's (model/trace.ts): nothing unless asked
   if (phone) return <AsksPhone contexts={contexts} asks={asks} />;
   return <AsksDesk contexts={contexts} asks={asks} />;
 }

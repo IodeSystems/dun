@@ -24,6 +24,9 @@
 #                                after. --script runs the goal's own commands
 #                                for the view (the harness's test). The run:
 #                                $UX_TRIAL_OUT (/mnt/ssd/games/.cache/dun-ux)
+#                                UX_ASKS_DATA=model|lists: the Asks view on that
+#                                data path, its list's states traced into the
+#                                run's steps/asks-trace.json (desk/src/model/trace.ts)
 #   bin/ux-desk render FIXTURE JOBS.json OUT
 #                                the same machine on FIXTURE, the desk the
 #                                sandbox's build (VITE_UX_STATE=1: it takes a
@@ -275,7 +278,7 @@ if [ "$MODE" = trial ]; then
   start_machine --fixture "/opt/uxdesk/fixtures/$F"
   docker exec -d "$cid" bash -c "node --experimental-websocket --no-warnings /opt/uxdesk/browse.mjs serve --sock /tmp/w/trial.sock \
     --out /tmp/w/trial --base http://127.0.0.1:7477 --size 1440x900 --setup /tmp/w/setup.json --chrome /usr/bin/chromium \
-    --profile /tmp/w/prof-trial --cdp 9222 --view $VIEW >/tmp/w/browse.log 2>&1"
+    --profile /tmp/w/prof-trial --cdp 9222 --view $VIEW ${UX_ASKS_DATA:+--asks-data $UX_ASKS_DATA} >/tmp/w/browse.log 2>&1"
   for _ in $(seq 1 300); do # the browser opens the desk first: nothing to wait on but its socket
     docker exec "$cid" test -S /tmp/w/trial.sock && break
     sleep 0.2

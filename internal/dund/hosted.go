@@ -64,7 +64,7 @@ func (svc *Service) hostedFor(parent *session, n int) *session {
 		return c
 	}
 	c := &session{svc: svc, id: id, workspace: parent.workspace, owner: parent.owner,
-		members: slices.Clone(parent.members), log: proto.NewLog(id, logCapacity), host: parent, num: n}
+		members: slices.Clone(parent.members), log: svc.newLog(id), host: parent, num: n}
 	svc.hosted[id] = c
 	return c
 }

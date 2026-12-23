@@ -119,6 +119,7 @@ type Server struct {
 	tasks     *taskHub       // plans and tasks for ACP agents, the built-in dun MCP server (tasks.go, sysmcp.go)
 	structs   *structHub     // the structure server mounted for each session (sysstructure.go)
 	side      sideHub        // the side bar's rows and loops, pushed (sidebar.go)
+	model     modelHub       // the host's model: served, followed, pushed, and the gateway's source in it (model.go)
 	marks     *markStore     // archived sessions and reviews (archive.go)
 	reviews   *reviewHub     // the session reviews in the background (reviews.go)
 	// reviewConfPath is the config.json the reviews check for a setting
@@ -190,6 +191,7 @@ func NewServer(cfg Config, token string, logf func(string, ...any)) *Server {
 	s.hostRoute("/sessions/cleanup", s.serveSessionsCleanup)
 	s.hostRoute("/sessions/rename", s.serveSessionsRename) // names.go
 	s.hostRoute("/plans", s.servePlans)                    // plans.go
+	s.hostRoute("/model", s.serveModel)                    // model.go
 	s.hostRoute("/plans/answer", s.servePlansAnswer)
 	s.hostRoute("/plans/withdraw", s.servePlansWithdraw)
 	s.hostRoute("/plans/image", s.servePlansImage)

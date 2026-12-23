@@ -23,4 +23,5 @@ func (h *taskHub) tellEdit(e proto.ProposalEdit) {
 		}
 	}
 	h.s.syncProposals()
+	h.s.modelMark() // model.go
 }
