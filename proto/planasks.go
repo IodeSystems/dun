@@ -95,7 +95,47 @@ const (
 	ProposalRejected = "rejected"
 	ProposalChanged  = "changed"
 	ProposalUnknown  = "unknown"
+	// ProposalWithdrawn: its proposer, the proposer's parent or the person
+	// withdrew it, with a reason; kept with its discussion, never erased
+	// (docs/decisions.md "Correcting a proposal", Carl 2026-12-22).
+	ProposalWithdrawn = "withdrawn"
 )
+
+// ProposalEdit is one change to a pending proposal, as the desk shows it
+// in the item's chat (a row: "revised v1 → v2: title old → new") and as
+// the parent is told it: a revision (Kind "revised": Before and After its
+// face at the two versions) or a withdrawal (Kind "withdrawn", Reason).
+// Each is kept on the proposal's ask (StepAsk.Edits), in order, and the
+// host emits it when it happens.
+type ProposalEdit struct {
+	ID      string        `json:"id"` // the proposal's (its ask's) id
+	Session string        `json:"session"`
+	Step    string        `json:"step"`
+	Kind    string        `json:"kind"`    // revised | withdrawn
+	Version int           `json:"version"` // the version after it (a withdrawal: the version withdrawn)
+	By      string        `json:"by"`      // "agent" (the proposer), "parent", "discussion" or "person"
+	At      string        `json:"at"`      // RFC3339, UTC
+	Reason  string        `json:"reason,omitempty"`
+	Before  *ProposalFace `json:"before,omitempty"`
+	After   *ProposalFace `json:"after,omitempty"`
+}
+
+// The kinds of ProposalEdit.
+const (
+	EditRevised   = "revised"
+	EditWithdrawn = "withdrawn"
+)
+
+// ProposalFace is what the person reads of a proposal at one version: its
+// title, use, why, briefing and artifacts.
+type ProposalFace struct {
+	Title     string     `json:"title"`
+	Use       string     `json:"use,omitempty"`
+	Why       string     `json:"why,omitempty"`
+	TLDR      string     `json:"tldr,omitempty"`
+	Risks     string     `json:"risks,omitempty"`
+	Artifacts []Artifact `json:"artifacts,omitempty"`
+}
 
 // ProposalQuery asks the host for proposal ID's status (peer op
 // "proposal_status"), and whether Artifacts, the artifacts as they are
@@ -103,6 +143,10 @@ const (
 type ProposalQuery struct {
 	ID        string     `json:"id"`
 	Artifacts []Artifact `json:"artifacts,omitempty"`
+	// Withdraw (peer op "proposal_withdraw"): the reason, and who withdraws
+	// it (ProposalEdit.By).
+	Withdraw string `json:"withdraw,omitempty"`
+	By       string `json:"by,omitempty"`
 }
 
 // ProposalStatus is the host's record of a proposal: its status, the
@@ -230,6 +274,17 @@ type StepAsk struct {
 	// (docs/asks.md "The main chat never blocks itself"): the person's
 	// answer resolves it, closing the step, and the agent is told.
 	Node bool `json:"node,omitempty"`
+
+	// A proposal's version: 1 as proposed, one more at each revision (0
+	// reads as 1). An approval names the version it was shown
+	// (PlanAnswer.Version); Edits are its revisions, in order. Revises,
+	// sent with plan_ask, is the id of the open proposal this ask revises:
+	// the host keeps that id and bumps the version (Asks.Put).
+	Version int            `json:"version,omitempty"`
+	Edits   []ProposalEdit `json:"edits,omitempty"`
+	Revises string         `json:"revises,omitempty"`
+	// RevisedBy is who made the revision Revises names (ProposalEdit.By).
+	RevisedBy string `json:"revised_by,omitempty"`
 
 	// Brief is the owner's briefing, and Owner who owns the ask (the
 	// step, its session, the parent that delegated it): docs/asks.md.
@@ -414,6 +469,10 @@ type PlanAnswer struct {
 	// Ask: a clarify ask's route to someone: whom to ask (the requester's
 	// name, or another's). The step is then blocked by them.
 	Ask string `json:"ask,omitempty"`
+	// Version is the proposal's version the person was shown
+	// (StepAsk.Version): an approval of another is refused, with what
+	// changed. 0, a surface from before versions, is taken as 1.
+	Version int `json:"version,omitempty"`
 }
 
 // PlanAnswered answers PlanAnswer: the line the session was sent.

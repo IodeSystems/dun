@@ -22,7 +22,13 @@ type proposeLink struct {
 
 func (l *proposeLink) AskPerson(_ context.Context, a proto.StepAsk) (string, error) {
 	a.Session = "s1"
-	return l.asks.Put("alice", a).ID, nil
+	got, err := l.asks.PutAsk("alice", a)
+	return got.ID, err
+}
+
+func (l *proposeLink) WithdrawProposal(_ context.Context, id, by, reason string) (string, error) {
+	e, err := l.asks.Withdraw("s1", id, by, reason)
+	return e.ID, err
 }
 
 func (l *proposeLink) ProposalStatus(_ context.Context, q proto.ProposalQuery) (proto.ProposalStatus, error) {

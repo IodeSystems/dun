@@ -1,0 +1,330 @@
+package plansvc
+
+import (
+	"errors"
+	"fmt"
+	"maps"
+	"slices"
+	"strings"
+	"time"
+	"unicode"
+
+	"github.com/iodesystems/agentkit/taskgraph"
+	"github.com/iodesystems/dun/internal/planfile"
+	"github.com/iodesystems/dun/proto"
+)
+
+// Correcting a proposal (docs/decisions.md "Correcting a proposal: revise,
+// withdraw, versions", Carl 2026-12-22). A pending proposal is edited in
+// place, never re-proposed beside itself:
+//   - revise: its step's title, use, why, briefing and artifacts are
+//     rewritten (ReviseStep) and its ask, kept by the host, takes the new
+//     face under the same id at the next version (Asks.Put with Revises);
+//     the edit is kept on the ask (StepAsk.Edits) and emitted (Asks.Edited);
+//   - withdraw: the step is dropped "withdrawn: <reason>" (WithdrawStep)
+//     and the host keeps the proposal as withdrawn (Asks.Withdraw);
+//   - an approval names the version it was shown: another is refused, with
+//     what changed since (Asks.Answer);
+//   - a proposal matching one pending is refused, naming it (DuplicateOf);
+//   - an import --replace is refused while a step waits on the person
+//     (CheckReplace), and the steps it removes are kept dropped (KeepDropped).
+
+// ErrStale: the approval names a version of the proposal that is not the
+// one pending.
+var ErrStale = errors.New("the proposal changed since it was shown")
+
+// WithdrawnPrefix starts a withdrawn proposal step's why.
+const WithdrawnPrefix = "withdrawn: "
+
+// AskVersion is ask's version (0 reads as 1).
+func AskVersion(a proto.StepAsk) int {
+	if a.Version < 1 {
+		return 1
+	}
+	return a.Version
+}
+
+// Face is what the person reads of proposal ask a.
+func Face(a proto.StepAsk) proto.ProposalFace {
+	f := proto.ProposalFace{Title: a.StepTitle, Use: a.Use, Why: a.Why, Artifacts: a.Artifacts}
+	if a.Brief != nil {
+		f.TLDR, f.Risks = a.Brief.TLDR, a.Brief.Risks
+	}
+	return f
+}
+
+// FaceDiff is what changed from b to a, in words, one clause a field:
+// `title "old" → "new"; artifacts: text 1 changed`. "" when nothing did.
+func FaceDiff(b, a proto.ProposalFace) string {
+	var out []string
+	field := func(name, x, y string) {
+		if strings.TrimSpace(x) != strings.TrimSpace(y) {
+			out = append(out, fmt.Sprintf("%s %q → %q", name, x, y))
+		}
+	}
+	field("title", b.Title, a.Title)
+	field("use", b.Use, a.Use)
+	field("why", b.Why, a.Why)
+	field("tldr", b.TLDR, a.TLDR)
+	field("risks", b.Risks, a.Risks)
+	if un := Uncovered(b.Artifacts, a.Artifacts); len(un) > 0 || len(b.Artifacts) != len(a.Artifacts) {
+		s := fmt.Sprintf("artifacts %d → %d", len(b.Artifacts), len(a.Artifacts))
+		if len(un) > 0 {
+			s += ", new or changed: " + strings.Join(un, ", ")
+		}
+		out = append(out, s)
+	}
+	return strings.Join(out, "; ")
+}
+
+// EditLine is edit e in one line, as the parent is told it and the desk's
+// row reads.
+func EditLine(e proto.ProposalEdit) string {
+	switch e.Kind {
+	case proto.EditWithdrawn:
+		return fmt.Sprintf("proposal %s (step %s) withdrawn by %s at v%d: %s", e.ID, e.Step, e.By, e.Version, e.Reason)
+	}
+	d := ""
+	if e.Before != nil && e.After != nil {
+		d = FaceDiff(*e.Before, *e.After)
+	}
+	if d == "" {
+		d = "no visible change"
+	}
+	return fmt.Sprintf("proposal %s (step %s) revised by %s, v%d → v%d: %s", e.ID, e.Step, e.By, e.Version-1, e.Version, d)
+}
+
+// editsSince is the edits of a after version v, in words.
+func editsSince(a proto.StepAsk, v int) string {
+	var out []string
+	for _, e := range a.Edits {
+		if e.Kind == proto.EditRevised && e.Version > v {
+			out = append(out, EditLine(e))
+		}
+	}
+	if len(out) == 0 {
+		return "it was revised"
+	}
+	return strings.Join(out, "\n")
+}
+
+// staleErr is the refusal of an approval of version v of a.
+func staleErr(a proto.StepAsk, v int) error {
+	return fmt.Errorf("%w: you were shown version %d of proposal %s and it is at version %d now. What changed:\n%s\nRead it again and answer the version you see.",
+		ErrStale, v, a.ID, AskVersion(a), editsSince(a, v))
+}
+
+// PutAsk is Put, for an ask that may revise an open one (ask.Revises, its
+// id or its step's):
+// that one's id is kept, its version bumped and the edit kept and emitted.
+// A Revises that names no open proposal of the same session and step is
+// refused.
+func (a *Asks) PutAsk(owner string, ask proto.StepAsk) (proto.StepAsk, error) {
+	if strings.TrimSpace(ask.Revises) == "" {
+		ask.Version, ask.Edits = 0, nil
+		return a.Put(owner, ask), nil
+	}
+	a.mu.Lock()
+	i := slices.IndexFunc(a.asks, func(r Rec) bool {
+		return (r.ID == ask.Revises || r.Step == ask.Revises) && r.Session == ask.Session && r.Step == ask.Step && len(r.Artifacts) > 0
+	})
+	if i < 0 {
+		a.mu.Unlock()
+		return proto.StepAsk{}, fmt.Errorf("revise: %s is no pending proposal of step %s: it was answered or withdrawn; propose anew if it is still wanted", ask.Revises, ask.Step)
+	}
+	old := a.asks[i]
+	if old.Owner != owner {
+		a.mu.Unlock()
+		return proto.StepAsk{}, fmt.Errorf("revise: proposal %s is not yours to revise", ask.Revises)
+	}
+	before, after := Face(old.StepAsk), Face(ask)
+	ask.ID, ask.Kind = old.ID, proto.AskKind(ask.Kind)
+	ask.Version = AskVersion(old.StepAsk) + 1
+	by := ask.RevisedBy
+	if by == "" {
+		by = "agent"
+	}
+	e := proto.ProposalEdit{ID: ask.ID, Session: ask.Session, Step: ask.Step, Kind: proto.EditRevised, Version: ask.Version,
+		By: by, At: time.Now().UTC().Format(time.RFC3339), Before: &before, After: &after}
+	ask.Edits = append(slices.Clone(old.Edits), e)
+	ask.Revises, ask.RevisedBy = "", ""
+	a.asks[i] = Rec{Owner: owner, StepAsk: ask}
+	a.saveLocked()
+	edited := a.Edited
+	a.mu.Unlock()
+	if edited != nil {
+		edited(e)
+	}
+	return ask, nil
+}
+
+// Withdraw takes back session's pending proposal id (or its step's; by: who, "agent",
+// "parent" or "person"), with a reason: it is kept as withdrawn, with its
+// edits, and the edit emitted. The step is its owner's to drop
+// (WithdrawStep).
+func (a *Asks) Withdraw(session, id, by, reason string) (proto.ProposalEdit, error) {
+	reason = oneLine(reason)
+	if reason == "" {
+		return proto.ProposalEdit{}, errors.New("withdraw needs --reason: one line, for the person and the others told")
+	}
+	a.mu.Lock()
+	i := slices.IndexFunc(a.asks, func(r Rec) bool { return (r.ID == id || r.Step == id) && r.Session == session && len(r.Artifacts) > 0 })
+	if i < 0 {
+		a.mu.Unlock()
+		return proto.ProposalEdit{}, fmt.Errorf("withdraw: %s is no pending proposal of this session (answered, withdrawn already, or not a proposal)", id)
+	}
+	r := a.asks[i]
+	a.asks = slices.Delete(a.asks, i, i+1)
+	e := proto.ProposalEdit{ID: r.ID, Session: r.Session, Step: r.Step, Kind: proto.EditWithdrawn, Version: AskVersion(r.StepAsk),
+		By: by, At: time.Now().UTC().Format(time.RFC3339), Reason: reason}
+	d := ProposalDecision{ID: r.ID, Session: r.Session, Owner: r.Owner, Status: proto.ProposalWithdrawn, Note: reason,
+		Use: r.Use, Artifacts: r.Artifacts, Edits: append(slices.Clone(r.Edits), e), At: e.At}
+	a.decided = slices.DeleteFunc(a.decided, func(x ProposalDecision) bool { return x.ID == d.ID })
+	a.decided = append(a.decided, d)
+	a.saveLocked()
+	edited := a.Edited
+	a.mu.Unlock()
+	if edited != nil {
+		edited(e)
+	}
+	return e, nil
+}
+
+// pendingProposal: n is a proposal still waiting on the person.
+func pendingProposal(n *taskgraph.Node) bool {
+	return n != nil && planfile.IsProposal(n) && n.Status == taskgraph.Blocked
+}
+
+// DuplicateOf is the pending proposal step of g that o matches (the same
+// use, or one near-identical: nil none), skipping step except.
+func DuplicateOf(g *taskgraph.Graph, o ProposeOpts, except string) *taskgraph.Node {
+	want := words(oneLine(o.Use))
+	for i := range g.Nodes {
+		n := g.Nodes[i]
+		if n.ID == except || !pendingProposal(n) {
+			continue
+		}
+		if near(want, words(planfile.Use(n))) {
+			return n
+		}
+	}
+	return nil
+}
+
+// dupErr is the refusal of a proposal matching pending step n.
+func dupErr(n *taskgraph.Node) error {
+	return fmt.Errorf("step %s already proposes this (%q) and waits on the person: revise it instead, "+
+		"dunctl revise %s with the new artifacts, use, why, tldr and risks; or take it back, dunctl withdraw %s --reason \"…\", and propose anew",
+		n.ID, n.Title, n.ID, n.ID)
+}
+
+// words are s's words, lower case, without punctuation.
+func words(s string) []string {
+	return strings.FieldsFunc(strings.ToLower(s), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsNumber(r) })
+}
+
+// near: two titles' words are the same, or nearly (at least 4 in 5 of
+// the words of both shared).
+func near(a, b []string) bool {
+	if len(a) == 0 || len(b) == 0 {
+		return false
+	}
+	sa := map[string]bool{}
+	for _, w := range a {
+		sa[w] = true
+	}
+	sb := map[string]bool{}
+	for _, w := range b {
+		sb[w] = true
+	}
+	both := 0
+	for w := range sa {
+		if sb[w] {
+			both++
+		}
+	}
+	all := len(sa) + len(sb) - both
+	return both*5 >= all*4
+}
+
+// ReviseStep is the edit that rewrites pending proposal step id with o
+// (checked): its title, body and fields, as ProposalStep writes them. A
+// step that is no pending proposal is refused; so is a revision matching
+// another pending one.
+func ReviseStep(id string, o ProposeOpts) func(*taskgraph.Graph) error {
+	return func(g *taskgraph.Graph) error {
+		n := g.Get(id)
+		if n == nil {
+			return fmt.Errorf("revise: the plan has no step %s", id)
+		}
+		if !pendingProposal(n) {
+			return fmt.Errorf("revise: step %s is no pending proposal (%s): only a proposal waiting on the person is revised; propose anew", id, StatusWord(n.Status))
+		}
+		if d := DuplicateOf(g, o, id); d != nil {
+			return dupErr(d)
+		}
+		use := oneLine(o.Use)
+		n.Title = proposalTitle(use)
+		as := planArtifacts(o.Artifacts)
+		n.Details = planfile.ProposeBody(as)
+		planfile.SetMeta(n, planfile.MetaPropose, planfile.ProposeLine(as))
+		planfile.SetMeta(n, planfile.MetaUse, use)
+		planfile.SetMeta(n, planfile.MetaWhy, oneLine(o.Why))
+		planfile.SetMeta(n, planfile.MetaTLDR, oneLine(o.TLDR))
+		planfile.SetMeta(n, planfile.MetaRisks, oneLine(o.Risks))
+		if ps := planfile.MoreAskProblems(n); len(ps) > 0 {
+			return errors.New(ps[0])
+		}
+		return nil
+	}
+}
+
+// WithdrawStep is the edit that drops pending proposal step id as
+// withdrawn, with the reason: kept, not erased.
+func WithdrawStep(id, reason string) func(*taskgraph.Graph) error {
+	return func(g *taskgraph.Graph) error {
+		n := g.Get(id)
+		if n == nil {
+			return fmt.Errorf("withdraw: the plan has no step %s", id)
+		}
+		if !pendingProposal(n) {
+			return fmt.Errorf("withdraw: step %s is no pending proposal (%s)", id, StatusWord(n.Status))
+		}
+		if strings.TrimSpace(reason) == "" {
+			return errors.New("withdraw needs --reason: one line, for the person and the others told")
+		}
+		return planfile.SetStatus(g, id, taskgraph.Dropped, WithdrawnPrefix+oneLine(reason))
+	}
+}
+
+// waitingOnPerson are g's steps waiting on the person: a pending proposal
+// or an ask (blocked by you), each "N (title)".
+func waitingOnPerson(g *taskgraph.Graph) []string {
+	var out []string
+	for i := range g.Nodes {
+		n := g.Nodes[i]
+		if n.Status == taskgraph.Blocked && (planfile.IsProposal(n) || planfile.Meta(n, planfile.MetaBlockedBy) == proto.PlanOwnerOf) {
+			out = append(out, fmt.Sprintf("%s (%q)", n.ID, n.Title))
+		}
+	}
+	return out
+}
+
+// KeepDropped is next with every step of stored that next does not have
+// kept as dropped ("removed by a plan import --replace"), its history
+// with it, so a replace loses no step's chat. A step closed already stays
+// as it was.
+func KeepDropped(stored, next *taskgraph.Graph) {
+	for _, s := range stored.Nodes {
+		if next.Get(s.ID) != nil {
+			continue
+		}
+		c := *s
+		c.Needs, c.Meta = slices.Clone(s.Needs), maps.Clone(s.Meta)
+		n := &c
+		if n.Status != taskgraph.Done && n.Status != taskgraph.Dropped {
+			n.Status, n.Why = taskgraph.Dropped, "removed by a plan import --replace"
+		}
+		next.Nodes = append(next.Nodes, n)
+	}
+}

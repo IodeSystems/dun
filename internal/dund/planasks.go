@@ -43,7 +43,8 @@ func (s *Service) planAsk(from *session, ask *proto.StepAsk) (proto.PeerReply, e
 	if err != nil {
 		return proto.PeerReply{}, err
 	}
-	return proto.PeerReply{ID: s.asks.Put(from.owner, a).ID}, nil
+	got, err := s.asks.PutAsk(from.owner, a)
+	return proto.PeerReply{ID: got.ID}, err
 }
 
 // queuedPlan is the plan waiting in an owner's queue (its plan-import,

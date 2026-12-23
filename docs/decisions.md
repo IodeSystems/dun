@@ -11386,3 +11386,45 @@ be invasive, with the reason in the test. Never a real delay: no
 time.Sleep, no `time.After` used as a pause, no ticker, no helper that
 hides one. Why: a delay is runtime spent on a guess; an event is as fast
 as the code. Extends "Tests: no sleeps, no builds" (2026-12-11).
+
+## Correcting a proposal: revise, withdraw, versions (Carl 2026-12-22)
+
+A proposal could not be changed or taken back. A discussion's revision
+went to the parent, which proposed it as a new item beside the old one,
+so the person saw several identical cards waiting on them. Carl's calls:
+
+1. **An approval binds the version shown.** A proposal has a version, 1
+   as proposed and one more at each revision. An approval names the
+   version on screen; if the proposal changed since, the approval is
+   refused and the caller is told what changed. (A rejection is taken at
+   any version. A surface that sends no version is taken as showing v1,
+   so the desk keeps working until it sends one.)
+2. **A discussion edits its own item.** It does not send the change to the
+   parent to propose again. The edit is a visible event (old → new title
+   and details), and the parent is told the delta.
+3. **Withdraw.** The proposing agent, its parent, or the person may
+   withdraw a proposal, with a one-line reason. It is kept as
+   `withdrawn`, with its discussion, not erased, and the others are told.
+4. **Duplicates are refused.** Proposing something that matches a pending
+   proposal (the same use, or a near-identical one) is refused with
+   "revise <step> instead", naming it.
+5. **`--replace` waits.** A plan import with `--replace` is refused while
+   any step waits on the person (a pending proposal, an ask, so any in
+   discussion too): use revise or withdraw. Otherwise it is allowed, and
+   the steps it removes are kept as `dropped`, with their history.
+6. **The Discuss fallback bug** (the desk's discussion lookup is null
+   before the store initializes and is never tried again) is fixed in
+   this first phase, in the desk step.
+7. **Disagreements.** The node's owner decides within its contract. A
+   change that breaks the contract, or a disagreement still open after
+   one round each, becomes an ask to the person, who is final. (Recorded;
+   built later.)
+8. **A room log per node** in dund: append-only messages, edits, deltas
+   and approvals. (Recorded; phase b.)
+
+Every refusal names the verb that does the thing instead (`dunctl revise`,
+`dunctl withdraw`). Agents went for `--replace` because nothing told them
+the verbs existed. Code: internal/plansvc/revise.go,
+internal/harness/revise.go. Graphs:
+docs/graphs/flow-correct-proposal-asks.yaml (phase a),
+flow-node-room-asks.yaml (later phases).

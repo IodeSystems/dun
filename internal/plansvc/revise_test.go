@@ -1,0 +1,188 @@
+package plansvc
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"testing"
+
+	"github.com/iodesystems/agentkit/taskgraph"
+	"github.com/iodesystems/dun/proto"
+)
+
+func post(text string) ProposeOpts {
+	return ProposeOpts{Artifacts: []proto.Artifact{{Name: "post", Text: text}}, Use: "post to #team about Friday's work", Why: "Carl asked", TLDR: "a post", Risks: "none"}
+}
+
+// revised is the ask of step 1 after the plan's step was revised with o,
+// as the engine hands it to the host (harness revise.go).
+func revised(t *testing.T, s *Service, plan string, o ProposeOpts, by string) proto.StepAsk {
+	t.Helper()
+	p := storePlan{s: s, id: plan, by: plan, verb: "revise"}
+	if err := p.Edit(context.Background(), ReviseStep("1", o)); err != nil {
+		t.Fatal(err)
+	}
+	ask, err := StepAsk(p.Stored().Get("1"), "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ask.Session, ask.Revises, ask.RevisedBy = plan, "1", by
+	return ask
+}
+
+// Rule 1 and 2: a revision is the same proposal at its next version, its
+// edit (old → new) kept and emitted; an approval of the version before is
+// refused with what changed, and the version shown is approved.
+func TestRevise_SameIDNextVersion_StaleApprovalRefused(t *testing.T) {
+	s, asks, sent := proposeHost(t)
+	var events []proto.ProposalEdit
+	asks.Edited = func(e proto.ProposalEdit) { events = append(events, e) }
+	got, err := s.Propose(context.Background(), "p", "p", post("Friday: shipped it."))
+	if err != nil {
+		t.Fatal(err)
+	}
+	o := post("Friday: shipped the login fix.")
+	o.Why = "Carl wants it specific"
+	k, err := asks.PutAsk("alice", revised(t, s, "p", o, "discussion"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if k.ID != got.ID || AskVersion(k) != 2 || len(k.Edits) != 1 || len(asks.All()) != 1 {
+		t.Fatalf("the same item at v2, one card: %+v (%d asks)", k, len(asks.All()))
+	}
+	if len(events) != 1 || events[0].Kind != proto.EditRevised || events[0].By != "discussion" || events[0].Before.Why != "Carl asked" || events[0].After.Why != "Carl wants it specific" {
+		t.Fatalf("the edit event: %+v", events)
+	}
+	if line := EditLine(events[0]); !strings.Contains(line, `why "Carl asked" → "Carl wants it specific"`) || !strings.Contains(line, "v1 → v2") {
+		t.Fatalf("the edit in words: %s", line)
+	}
+	r, _ := asks.Get("alice", got.ID)
+	yes := true
+	_, err = asks.Answer("alice", r, proto.PlanAnswer{ID: got.ID, Approve: &yes, Version: 1}, AnswerTo{Writer: writerFunc(func(string, ...proto.Command) error {
+		t.Fatal("a stale approval reached the session")
+		return nil
+	})})
+	if !errors.Is(err, ErrStale) || !strings.Contains(err.Error(), "version 1") || !strings.Contains(err.Error(), "Carl wants it specific") {
+		t.Fatalf("a stale approval: %v", err)
+	}
+	if _, ok := asks.Get("alice", got.ID); !ok {
+		t.Fatal("the refused approval took the ask")
+	}
+	answer(t, s, asks, sent, proto.PlanAnswer{ID: got.ID, Approve: &yes, Version: 2})
+	if st := asks.Status("p", got.ID, o.Artifacts); st.Status != proto.ProposalApproved {
+		t.Fatalf("v2 approved, its artifacts covered: %+v", st)
+	}
+}
+
+// A revision names an open proposal of its own session and step: another
+// is refused.
+func TestRevise_NoOpenProposalRefused(t *testing.T) {
+	_, asks, _ := proposeHost(t)
+	_, err := asks.PutAsk("alice", proto.StepAsk{Session: "p", Step: "4", Kind: proto.AskApprove, Question: "q", Artifacts: []proto.Artifact{{Text: "x"}}, Revises: "4"})
+	if err == nil || !strings.Contains(err.Error(), "no pending proposal") {
+		t.Fatalf("%v", err)
+	}
+}
+
+// Rule 3: withdrawn, a proposal is kept as withdrawn with its reason and
+// edits, its step dropped (not erased); a withdrawal needs a reason.
+func TestWithdraw_KeptAsWithdrawn(t *testing.T) {
+	s, asks, _ := proposeHost(t)
+	var events []proto.ProposalEdit
+	asks.Edited = func(e proto.ProposalEdit) { events = append(events, e) }
+	ctx := context.Background()
+	got, err := s.Propose(ctx, "p", "p", post("Friday."))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := asks.Withdraw("p", got.ID, "agent", " "); err == nil {
+		t.Fatal("a withdrawal with no reason")
+	}
+	if _, err := asks.Withdraw("other", got.ID, "agent", "x"); err == nil {
+		t.Fatal("another session withdrew it")
+	}
+	p := storePlan{s: s, id: "p", by: "p"}
+	if err := p.Edit(ctx, WithdrawStep("1", "sent by hand")); err != nil {
+		t.Fatal(err)
+	}
+	e, err := asks.Withdraw("p", "1", "person", "sent by hand") // by its step
+	if err != nil || e.ID != got.ID || len(events) != 1 || events[0].Kind != proto.EditWithdrawn {
+		t.Fatalf("%+v %v %+v", e, err, events)
+	}
+	st := asks.Status("p", got.ID, nil)
+	if st.Status != proto.ProposalWithdrawn || st.Note != "sent by hand" || !strings.Contains(StatusText(st), "withdrawn") {
+		t.Fatalf("%+v", st)
+	}
+	if n := p.Stored().Get("1"); n.Status != taskgraph.Dropped || n.Why != WithdrawnPrefix+"sent by hand" {
+		t.Fatalf("the step: %s %q", n.Status, n.Why)
+	}
+	if err := p.Edit(ctx, ReviseStep("1", post("again"))); err == nil || !strings.Contains(err.Error(), "no pending proposal") {
+		t.Fatalf("a withdrawn proposal revised: %v", err)
+	}
+}
+
+// Rule 4: a proposal matching a pending one (the same use, or nearly) is
+// refused, naming it and the verb; another use is a new proposal.
+func TestPropose_DuplicateRefusedNamingRevise(t *testing.T) {
+	s, _, _ := proposeHost(t)
+	ctx := context.Background()
+	if _, err := s.Propose(ctx, "p", "p", post("one")); err != nil {
+		t.Fatal(err)
+	}
+	o := post("two")
+	o.Use = "Post to #team about Friday's work!"
+	_, err := s.Propose(ctx, "p", "p", o)
+	if err == nil || !strings.Contains(err.Error(), "step 1 already proposes this") || !strings.Contains(err.Error(), "dunctl revise 1") {
+		t.Fatalf("a duplicate: %v", err)
+	}
+	o.Use = "post to #team about Friday's work, please"
+	if _, err := s.Propose(ctx, "p", "p", o); err == nil {
+		t.Fatal("a near-identical use")
+	}
+	o.Use = "reply to Dana in #eng"
+	if _, err := s.Propose(ctx, "p", "p", o); err != nil {
+		t.Fatalf("another use: %v", err)
+	}
+	p := storePlan{s: s, id: "p", by: "p"}
+	if err := p.Edit(ctx, ReviseStep("2", post("x"))); err == nil || !strings.Contains(err.Error(), "step 1 already proposes") {
+		t.Fatalf("a revision onto another pending one: %v", err)
+	}
+}
+
+// Rule 5: --replace is refused while a step waits on the person, naming
+// the verbs; with none, the steps it removes are kept dropped.
+func TestImport_ReplaceRefusedWhilePendingThenKeepsDropped(t *testing.T) {
+	s, asks, _ := proposeHost(t)
+	ctx := context.Background()
+	if _, err := s.Import(ctx, "p", "p", "# g\n\n## 1 [ ] write it\ndone when: written\n\n## 2 [ ] send it\ndone when: sent\n", false); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.Propose(ctx, "p", "p", post("one"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	next := "# g\n\n## 1 [ ] write it again\ndone when: written\n"
+	_, err = s.Import(ctx, "p", "p", next, true)
+	if err == nil || !strings.Contains(err.Error(), "waits on the person") || !strings.Contains(err.Error(), "dunctl revise") || !strings.Contains(err.Error(), "dunctl withdraw") {
+		t.Fatalf("a replace over a pending proposal: %v", err)
+	}
+	if _, err := asks.Withdraw("p", got.ID, "agent", "not wanted"); err != nil {
+		t.Fatal(err)
+	}
+	if err := (storePlan{s: s, id: "p", by: "p"}).Edit(ctx, WithdrawStep("3", "not wanted")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Import(ctx, "p", "p", next, true); err != nil {
+		t.Fatal(err)
+	}
+	d, _ := s.Store.Load(ctx, "p")
+	if n := d.Graph.Get("1"); n == nil || n.Title != "write it again" {
+		t.Fatalf("the new step 1: %+v", n)
+	}
+	if n := d.Graph.Get("2"); n == nil || n.Status != taskgraph.Dropped || n.Title != "send it" {
+		t.Fatalf("a removed step is kept dropped: %+v", n)
+	}
+	if n := d.Graph.Get("3"); n == nil || n.Status != taskgraph.Dropped || !strings.HasPrefix(n.Why, WithdrawnPrefix) {
+		t.Fatalf("the withdrawn proposal is kept as it was: %+v", n)
+	}
+}

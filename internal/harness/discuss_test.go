@@ -8,6 +8,7 @@ import (
 
 	"github.com/iodesystems/agentkit/taskgraph"
 
+	"github.com/iodesystems/dun/internal/planfile"
 	"github.com/iodesystems/dun/internal/plansvc"
 	"github.com/iodesystems/dun/internal/testwait"
 	"github.com/iodesystems/dun/proto"
@@ -149,12 +150,15 @@ func TestDiscuss_AnswerEndsIt(t *testing.T) {
 	}
 }
 
-// A discussion cannot approve, nor propose: its propose is the revision,
-// checked as a proposal is and sent to its parent to propose; nothing is
-// kept with the host, and the item stays waiting on the person.
-func TestDiscuss_ReviseGoesToTheParent(t *testing.T) {
+// Carl 2026-12-22: a discussion edits its own item. Its propose is
+// refused, naming revise; its revise is the same item at the next version
+// (one ask, the same id), and the parent is told the delta; it may not
+// touch another step; its withdraw keeps the item withdrawn, the parent
+// told.
+func TestDiscuss_RevisesItsOwnItemInPlace(t *testing.T) {
 	h, link := proposeHarness(t)
 	p := proposeOne(t, h, "mark PR 12 ready for review")
+	proposeOne(t, h, "reply to Dana in #beta")
 	r, err := h.Discuss("1", p.ID, true)
 	if err != nil {
 		t.Fatal(err)
@@ -162,25 +166,64 @@ func TestDiscuss_ReviseGoesToTheParent(t *testing.T) {
 	sa := h.agentByID(r.Agent)
 	testwait.Until(t, "its first run", 0, func() bool { return idleNow(sa) })
 	child := sa.harness()
-	if _, msg := proposeCall(t, child, child.control.token, map[string]any{"text": "hi"}); msg == "" {
-		t.Fatal("an unchecked revision went")
+	rev := map[string]any{"id": "1", "link": "https://github.com/o/r/pull/12", "version": "9b1e004",
+		"use": "mark PR 12 ready for review", "why": "the person asked for the test", "tldr": "PR 12 with its test", "risks": "none"}
+	if _, msg := proposeCall(t, child, child.control.token, rev); !strings.Contains(msg, "dunctl revise 1") {
+		t.Fatalf("a discussion's propose: %q", msg)
 	}
-	out, msg := proposeCall(t, child, child.control.token, map[string]any{"link": "https://github.com/o/r/pull/12", "version": "9b1e004",
-		"use": "mark PR 12 ready for review", "why": "the person asked for the test", "tldr": "PR 12 with its test", "risks": "none"})
-	if msg != "" || !strings.Contains(out, "Sent to your parent") {
+	if _, msg := ctlCall(t, child, child.control.token, "revise", map[string]any{"id": "1", "text": "hi"}); msg == "" {
+		t.Fatal("an unchecked revision was kept")
+	}
+	other := map[string]any{"id": "2", "text": "x", "use": "u", "why": "w", "tldr": "t", "risks": "none"}
+	if _, msg := ctlCall(t, child, child.control.token, "revise", other); !strings.Contains(msg, "you discuss step 1") {
+		t.Fatalf("another step revised: %q", msg)
+	}
+	out, msg := ctlCall(t, child, child.control.token, "revise", rev)
+	if msg != "" || !strings.Contains(out, "revised in place") || !strings.Contains(out, "new or changed: https://github.com/o/r/pull/12") {
 		t.Fatalf("revise: %q %q", out, msg)
 	}
-	if n := notices(h); len(n) != 1 || !strings.Contains(n[0], "revised your proposal, step 1") || !strings.Contains(n[0], "dunctl propose --artifacts") || !strings.Contains(n[0], "9b1e004") {
+	rec, ok := link.asks.Get("alice", p.ID)
+	if all := link.asks.All(); !ok || len(all) != 2 || plansvc.AskVersion(rec.StepAsk) != 2 || rec.Why != "the person asked for the test" || len(rec.Edits) != 1 {
+		t.Fatalf("one item, v2: %+v (%d asks)", rec.StepAsk, len(all))
+	}
+	if n := h.currentPlan().Get("1"); n.Status != taskgraph.Blocked || planfile.Meta(n, planfile.MetaWhy) != "the person asked for the test" {
+		t.Fatalf("the step: %s %+v", n.Status, n.Meta)
+	}
+	if n := notices(h); len(n) != 1 || !strings.Contains(n[0], "revised your proposal, step 1") || !strings.Contains(n[0], `why "the fix is done" → "the person asked for the test"`) {
 		t.Fatalf("the parent's notice: %q", n)
 	}
-	if all := link.asks.All(); len(all) != 1 {
-		t.Fatalf("the child's propose kept an ask: %d", len(all))
+	if _, msg := ctlCall(t, child, child.control.token, "withdraw", map[string]any{"id": "1"}); msg == "" {
+		t.Fatal("a withdrawal with no reason")
 	}
-	if n := h.currentPlan().Get("1"); n.Status != taskgraph.Blocked {
-		t.Fatalf("the item moved: %s", n.Status)
+	if out, msg := ctlCall(t, child, child.control.token, "withdraw", map[string]any{"id": "1", "reason": "the person will do it by hand"}); msg != "" || !strings.Contains(out, "withdrawn") {
+		t.Fatalf("withdraw: %q %q", out, msg)
 	}
-	st, _ := proposeCall(t, child, child.control.token, map[string]any{"status": p.ID})
-	if !strings.Contains(st, `"status":"pending"`) {
-		t.Fatalf("the status: %s", st)
+	if st := link.asks.Status("s1", p.ID, nil); st.Status != proto.ProposalWithdrawn {
+		t.Fatalf("the record: %+v", st)
+	}
+	if n := h.currentPlan().Get("1"); n.Status != taskgraph.Dropped || !strings.HasPrefix(n.Why, plansvc.WithdrawnPrefix) {
+		t.Fatalf("the step: %s %q", n.Status, n.Why)
+	}
+	if n := notices(h); len(n) < 2 || !strings.Contains(n[1], "withdrew your proposal, step 1") {
+		t.Fatalf("the parent's notice: %q", n)
+	}
+}
+
+// The main agent revises its own proposal (the same id, its next version)
+// and its brief to a discussion says to edit the item, not propose anew.
+func TestRevise_MainAgentAndTheBrief(t *testing.T) {
+	h, link := proposeHarness(t)
+	p := proposeOne(t, h, "mark PR 12 ready for review")
+	out, msg := ctlCall(t, h, h.control.token, "revise", map[string]any{"id": "1", "link": "https://github.com/o/r/pull/12", "version": "9b1e004",
+		"use": "mark PR 12 ready", "why": "the fix is done", "tldr": "PR 12 fixes the redirect", "risks": "none"})
+	if msg != "" || !strings.Contains(out, `title "Proposal: mark PR 12 ready for review" → "Proposal: mark PR 12 ready"`) {
+		t.Fatalf("revise: %q %q", out, msg)
+	}
+	if rec, ok := link.asks.Get("alice", p.ID); !ok || plansvc.AskVersion(rec.StepAsk) != 2 || rec.StepTitle != "Proposal: mark PR 12 ready" {
+		t.Fatalf("%+v", rec.StepAsk)
+	}
+	b := discussBrief(h.currentPlan(), h.currentPlan().Get("1"), p.ID)
+	if !strings.Contains(b, "dunctl revise 1") || !strings.Contains(b, "dunctl withdraw 1") || strings.Contains(b, "as a new item;") {
+		t.Fatalf("the brief: %s", b)
 	}
 }

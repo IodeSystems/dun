@@ -450,6 +450,7 @@ func (h *Harness) handlers(srv *ctl.Server) {
 	h.sessionHandlers(srv)  // session.*, sessions (sessionctl.go)
 	h.modeHandler(srv)      // mode (mode.go)
 	h.proposeHandler(srv)   // propose (propose.go)
+	h.reviseHandlers(srv)   // revise, withdraw (revise.go)
 	h.yourAsksHandlers(srv) // asks.* (yourasks.go)
 }
 

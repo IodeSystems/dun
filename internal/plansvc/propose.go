@@ -137,20 +137,12 @@ func oneLine(s string) string {
 // [!] blocked by you with its fields; *id is the step's id.
 func ProposalStep(o ProposeOpts, id *string) func(*taskgraph.Graph) error {
 	return func(g *taskgraph.Graph) error {
+		if d := DuplicateOf(g, o, ""); d != nil {
+			return dupErr(d)
+		}
 		use := oneLine(o.Use)
-		title := "Proposal: " + use
-		if r := []rune(title); len(r) > proposalTitleMax {
-			title = strings.TrimSpace(string(r[:proposalTitleMax-1])) + "…"
-		}
-		var as []planfile.Artifact
-		for _, a := range o.Artifacts {
-			if l := strings.TrimSpace(a.Link); l != "" {
-				as = append(as, planfile.Artifact{Link: l, Version: strings.TrimSpace(a.Version)})
-			} else {
-				as = append(as, planfile.Artifact{Name: oneLine(a.Name), Text: strings.TrimSpace(a.Text)})
-			}
-		}
-		n, err := planfile.Add(g, title, "", nil, ProposalDoneWhen, "", planfile.ProposeBody(as))
+		as := planArtifacts(o.Artifacts)
+		n, err := planfile.Add(g, proposalTitle(use), "", nil, ProposalDoneWhen, "", planfile.ProposeBody(as))
 		if err != nil {
 			return err
 		}
@@ -171,6 +163,28 @@ func ProposalStep(o ProposeOpts, id *string) func(*taskgraph.Graph) error {
 		}
 		return nil
 	}
+}
+
+// proposalTitle is a proposal step's title for its use.
+func proposalTitle(use string) string {
+	title := "Proposal: " + use
+	if r := []rune(title); len(r) > proposalTitleMax {
+		title = strings.TrimSpace(string(r[:proposalTitleMax-1])) + "…"
+	}
+	return title
+}
+
+// planArtifacts are as, as the plan file keeps them.
+func planArtifacts(in []proto.Artifact) []planfile.Artifact {
+	var as []planfile.Artifact
+	for _, a := range in {
+		if l := strings.TrimSpace(a.Link); l != "" {
+			as = append(as, planfile.Artifact{Link: l, Version: strings.TrimSpace(a.Version)})
+		} else {
+			as = append(as, planfile.Artifact{Name: oneLine(a.Name), Text: strings.TrimSpace(a.Text)})
+		}
+	}
+	return as
 }
 
 // ProposalAsk is step n's proposal as its ask: an approve with the

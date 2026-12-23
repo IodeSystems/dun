@@ -68,7 +68,9 @@ type ProposalDecision struct {
 	Note      string           `json:"note,omitempty"`
 	Use       string           `json:"use,omitempty"`
 	Artifacts []proto.Artifact `json:"artifacts"`
-	At        string           `json:"at"`
+	// Edits are its revisions, and its withdrawal (revise.go).
+	Edits []proto.ProposalEdit `json:"edits,omitempty"`
+	At    string               `json:"at"`
 }
 
 // decidedKeep is how long a decision is kept: long enough for its owner to
@@ -85,6 +87,10 @@ type Asks struct {
 	// listed beside another's gives its own, so the ids do not meet
 	// (dun-acp's are "pag1", dund's "pa1").
 	Prefix string
+	// Edited is told each revision and withdrawal of a proposal (nil:
+	// none), after it is kept: the host's event for the desk's rows and
+	// the parent's notice (revise.go).
+	Edited func(proto.ProposalEdit)
 
 	mu      sync.Mutex
 	next    int
@@ -153,6 +159,7 @@ func (a *Asks) Put(owner string, ask proto.StepAsk) proto.StepAsk {
 	}
 	ask.ID = prefix + strconv.Itoa(a.next)
 	ask.Kind = proto.AskKind(ask.Kind)
+	ask.Revises, ask.RevisedBy = "", ""
 	a.asks = slices.DeleteFunc(a.asks, func(r Rec) bool { return r.Session == ask.Session && r.Step == ask.Step })
 	a.asks = append(a.asks, Rec{Owner: owner, StepAsk: ask})
 	a.saveLocked()
@@ -175,7 +182,8 @@ func (a *Asks) KeepAsk(_ context.Context, plan string, ask Ask) (string, error) 
 	if ask.At == "" {
 		ask.At = time.Now().UTC().Format(time.RFC3339)
 	}
-	return a.Put(owner, ask).ID, nil
+	got, err := a.PutAsk(owner, ask)
+	return got.ID, err
 }
 
 // Take removes and returns owner's ask id.
@@ -589,6 +597,12 @@ func (a *Asks) Answer(principal string, r Rec, p proto.PlanAnswer, to AnswerTo) 
 	if !ok {
 		return proto.PlanAnswered{}, ErrNoAsk // another answer took it
 	}
+	// An approval binds the version shown (revise.go): a revision since
+	// is told, and the ask stays for the person to read again.
+	if v := max(p.Version, 1); len(r.Artifacts) > 0 && !Rejected(p) && v != AskVersion(r.StepAsk) {
+		a.Restore(r)
+		return proto.PlanAnswered{}, staleErr(r.StepAsk, v)
+	}
 	given, extra := "", ""
 	if to.PlanDir != nil {
 		given, extra = AnswerCopy(shown, to.PlanDir(r.Session), p)
@@ -678,6 +692,8 @@ func StatusText(st proto.ProposalStatus) string {
 			strings.Join(st.Uncovered, ", ") + ". Use what was approved (" + ArtifactsLine(st.Artifacts) + "), or propose the new version."
 	case proto.ProposalRejected:
 		return "proposal " + st.ID + " was rejected" + withNote(st.Note) + ". Nothing of it is to be used."
+	case proto.ProposalWithdrawn:
+		return "proposal " + st.ID + " was withdrawn (" + st.Note + "). Nothing of it is to be used; propose anew if it is wanted again."
 	}
 	return "no proposal of this session has the id " + st.ID + "."
 }

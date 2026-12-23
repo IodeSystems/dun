@@ -174,9 +174,10 @@ func discussBrief(g *taskgraph.Graph, n *taskgraph.Node, ask string) string {
 		b.WriteString("- The person may ask about what this step made (its files, its report, its artifact) or what it links to (a sub-agent, a plan it handed work to). " +
 			"Asked to change something it made, change it in place and say what changed; anything else, say what you would change; your report takes it to your parent.\n")
 	} else if kind == "proposal" {
-		b.WriteString("- Asked to change it, revise it: make the revised artifact (edit the draft and take its new version, or write the new text), " +
-			"then run dunctl propose with the revised artifacts, use, why, tldr and risks. It goes to your parent, which proposes it as a new item; " +
-			"tell the person so. This item stays as it is until they answer it.\n")
+		b.WriteString("- Asked to change it, you edit this item yourself: make the revised artifact (edit the draft and take its new version, or write the new text), " +
+			"then run dunctl revise " + n.ID + " with the revised artifacts, use, why, tldr and risks. It is the same item at its next version: the person sees the edit (old → new) " +
+			"and your parent is told it. Never propose it again as a new item.\n" +
+			"- Asked to drop it, withdraw it: dunctl withdraw " + n.ID + " --reason \"<one line>\". It is kept as withdrawn with this discussion, and your parent is told.\n")
 	} else {
 		b.WriteString("- Asked to change the question, say what you would ask instead; your report takes it to your parent.\n")
 	}
@@ -249,9 +250,10 @@ func answeredWords(c proto.PlanAnswerCtl) string {
 	return "answered the item on its card: " + c.Line
 }
 
-// reviseToParent is a discussion's `dunctl propose`: the revision, checked
-// as a proposal is, sent to its parent to propose. Nothing is kept with
-// the host: the parent proposes, and the person approves.
+// reviseToParent is a discussion's `dunctl propose`. A change to an item
+// it did not write (a referenced item) is staged with its parent; its own
+// item is refused, naming dunctl revise: it edits that in place
+// (revise.go, Carl 2026-12-22).
 func (h *Harness) reviseToParent(o plansvc.ProposeOpts) (string, error) {
 	sa := h.self
 	if sa == nil || h.parent == nil {
@@ -275,15 +277,11 @@ func (h *Harness) reviseToParent(o plansvc.ProposeOpts) (string, error) {
 	if id := reviewOf(step); id != "" {
 		return "", fmt.Errorf("you discuss the review %s: it has no proposal of yours to revise; say how you would word an item, and the person decides on its card", id)
 	}
-	if err := o.Check(); err != nil {
-		return "", err
-	}
-	as, _ := json.Marshal(o.Artifacts)
-	cmd := fmt.Sprintf("dunctl propose --artifacts %s --use %s --why %s --tldr %s --risks %s",
-		shellQuote(string(as)), shellQuote(o.Use), shellQuote(o.Why), shellQuote(o.TLDR), shellQuote(o.Risks))
-	h.parent.notifyAndWake(fmt.Sprintf("agent #%d: the person and I revised your proposal, step %s. If you agree, propose the revision as a new item: %s\n"+
-		"Your step %s stays until the person answers it.", sa.num, step, cmd, step))
-	return "Sent to your parent: it proposes the revision as a new item. Tell the person; this item stays until they answer it.", nil
+	// The item discussed is revised in place, by the discussion itself
+	// (revise.go): a second proposal beside it is what made the person's
+	// identical cards (Carl 2026-12-22).
+	return "", fmt.Errorf("you discuss step %s: revise it in place, dunctl revise %s with the revised artifacts, use, why, tldr and risks "+
+		"(or withdraw it: dunctl withdraw %s --reason \"…\"); dunctl propose would make a second item beside it", step, step, step)
 }
 
 // discussEnding takes an ended discussion's end (its report and its

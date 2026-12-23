@@ -108,6 +108,16 @@ func (s *Service) peerOp(from *session, eng Engine, req proto.PeerRequest) proto
 		}
 		st := s.asks.Status(from.id, req.Proposal.ID, req.Proposal.Artifacts)
 		rep.Proposal = &st
+	case "proposal_withdraw":
+		if req.Proposal == nil {
+			rep.Error = "proposal_withdraw: no proposal"
+			break
+		}
+		e, err := s.asks.Withdraw(from.id, req.Proposal.ID, req.Proposal.By, req.Proposal.Withdraw)
+		if err != nil {
+			rep.Error = err.Error()
+		}
+		rep.ID = e.ID
 	case "your_asks":
 		r, err := s.yoursRecord(from, req.Yours)
 		if err != nil {
