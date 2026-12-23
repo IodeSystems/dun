@@ -30,7 +30,9 @@
 #                                screen state from its address), each job a
 #                                graph node's state at one size, drawn into
 #                                OUT (bin/graph-view --render runs it; with
-#                                UX_PREBUILT=DIR, the builds of render-build)
+#                                UX_PREBUILT=DIR, the builds of render-build;
+#                                trial and play take it too, so parallel
+#                                runs share one build)
 #   bin/ux-desk render-build DIR the builds render uses, into DIR, once
 #   bin/ux-desk record [FIXTURE…] make the fixtures' sessions anew, through the
 #                                desk (each one's record.json), and export
@@ -166,7 +168,7 @@ MEMORY="${UX_DESK_MEMORY:-6g}"
 SCRATCH="$(mktemp -d /tmp/dun-uxdesk-XXXXXX)"
 BUILT="$SCRATCH"
 [ "$MODE" != render-build ] || BUILT="$PREBUILD"
-[ "$MODE" != render ] || [ -z "${UX_PREBUILT:-}" ] || BUILT="$UX_PREBUILT"
+[ "$MODE" = render-build ] || [ -z "${UX_PREBUILT:-}" ] || BUILT="$UX_PREBUILT" # any mode: one build, many runs side by side
 PROD="$BUILT/prod"       # mounted at /opt/dun: what the person installs
 HARNESS="$SCRATCH/harness" # mounted at /opt/uxdesk: the stub, the driver, the walk
 mkdir -p "$PROD" "$HARNESS"
