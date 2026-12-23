@@ -1,0 +1,139 @@
+graph: desk-items
+judge: a fresh agent, 2026-12-22
+intent:
+  - claim: items.1
+    status: missing
+    node: ItemFocus
+    note: Items are gathered per step or per ask in asks/model.ts (refItems, stepsOf), which this graph does not cite; it shows only the item already in focus.
+  - claim: items.2
+    status: missing
+    reader_omitted: true
+    node: ItemFocus
+    note: ItemFocus's quiet line shows it.made ("wrote" or "refers to"); both readers took it for when the item was made (1:b15, 2:b14).
+  - claim: items.3
+    status: matched
+    node: ItemFocus
+    by: ["1:b18", "2:b15", "2:b18"]
+    note: Discuss this is seen; the item:<ref> key on the owning session is in the code (discussTarget) but not in either reading.
+  - claim: items.4
+    status: missing
+    node: ItemFocus
+    note: Revise-in-place for a written item and propose-only for a referenced one is the harness's (DiscussItem, desk-discuss); this graph only names it in an artifact's implies.
+  - claim: items.5
+    status: missing
+    node: ItemFocus
+    note: Nothing in this graph tells the owning session that an item's discussion changed its file.
+  - claim: items.6
+    status: missing
+    node: ItemFocus
+    note: Only the "from <ask> · step N" line is seen (1:b15, 2:b14); the step's spawned, linked and delivered rows are drawn elsewhere, not here.
+  - claim: items.7
+    status: matched
+    node: ItemFocus
+    by: ["1:b14", "1:b16", "1:b18", "2:b13", "2:b15"]
+  - claim: items.8
+    status: missing
+    node: ItemFocus
+    note: The readers saw only that Discuss this is hidden on a phone; the Preview | Discuss switch and "new version ready · see it ›" are in AskPane.tsx (ItemSwitch, DiscussPane), not cited by this graph, and ‹ k of n › is not seen anywhere.
+  - claim: items.9
+    status: missing
+    node: DocumentPane
+    note: The rule is attached as a decision artifact, but no node shows an asked-for artifact open with its definition, script and runs folded.
+  - claim: items.10
+    status: missing
+    node: DocumentPane
+    note: '"Kept current" is built in desk/src/plans/Living.tsx (PlanArtifacts), which no graph cites.'
+  - claim: items.11
+    status: missing
+    node: DocumentPane
+    note: An opened kept artifact (Living.tsx ItemOpen, Rendered) with Definition, Edit script, Pause/Resume, Pin and Run now is in no graph.
+  - claim: items.12
+    status: missing
+    node: DocumentPane
+    note: Scripted versus raw artifacts and their two-sided edits are not drawn; only the person's editor and its conflict view are.
+  - claim: items.13
+    status: missing
+    node: pinned
+    note: Pins are seen (1:b22, 2:b22) but no Artifacts section of everything produced, with owner, step and the sessions that touched it, is in this graph.
+  - claim: items.14
+    status: missing
+    reader_omitted: true
+    node: FilesTile
+    note: FilesTile.tsx has the folder listing with sizes, Search (/) and New file; the readers kept only git state and opening a file in an editor (1:b6, 2:b6).
+  - claim: items.15
+    status: matched
+    node: EditorTile
+    by: ["1:b8", "1:b10", "2:b7", "2:b9", "2:b11"]
+  - claim: items.16
+    status: missing
+    reader_omitted: true
+    node: epFs
+    note: The person's GET confines to personRoots(), which is "/", and returns readOnly when the file is not writable; run 2 (b12) read the stale package comment and says paths are confined to a session's folder.
+  - claim: items.17
+    status: missing
+    node: ItemFocus
+    note: A URL item in focus shows only a plain link; previews (images, sandboxed HTML) are in desk/src/preview/PreviewTile.tsx, which no graph cites.
+  - claim: items.18
+    status: matched
+    node: projects
+    by: ["1:b20"]
+    note: Projects as the Asks view's contexts is seen; "Other folders" is in asks/model.ts, not this graph.
+  - claim: items.19
+    status: matched
+    node: FolderPicker
+    by: ["1:b1", "1:b2", "2:b1", "2:b2"]
+extra:
+  - by: ["1:b3", "2:b25"]
+    node: FolderPicker
+    text: Starting from the picker hands the folder (and agent and choices) to the chat area's session store, which opens the session.
+  - by: ["1:b4", "2:b3"]
+    node: FolderPicker
+    text: The picker doubles as "Add project", marking the chosen folder as a project instead of starting a session.
+  - by: ["1:b5", "1:b7", "2:b5"]
+    node: FilesTile
+    text: The Files window shows each file's git state, read from the gateway's /fs/ API.
+  - by: ["1:b9", "2:b8"]
+    node: EditorTile
+    text: Save is enabled only while the buffer has unsaved changes (Ctrl or Cmd S too), with an unsaved or saved status.
+  - by: ["1:b11", "2:b10"]
+    node: EditorTile
+    text: The editor offers no way to discuss the file with the agent that wrote it.
+  - by: ["1:b12", "2:b12"]
+    node: epFs
+    text: The file API refuses files that are not text or are over 8 MiB.
+  - by: ["1:b13"]
+    node: epFs
+    text: The file API also answers git blame, diff, find and image requests.
+  - by: ["1:b14", "2:b13"]
+    node: DocumentPane
+    text: Passages in the document pane can be selected.
+  - by: ["1:b16", "2:b16"]
+    node: ItemFocus
+    text: A file item that cannot be read says "This file cannot be read from here."
+  - by: ["1:b17", "2:b17"]
+    node: ItemFocus
+    text: A helper (session) item in focus shows that helper's own chat, with "Opening its chat…" until it is ready.
+  - by: ["1:b19", "2:b24"]
+    node: ItemFocus
+    text: Opening an item's discussion changes the Asks route, which is how the layout learns what is in focus.
+  - by: ["2:b19"]
+    node: projects
+    text: The projects store refreshes every 15 seconds while shown and updates at once on mark or unmark.
+  - by: ["1:b21", "2:b20"]
+    node: epProjects
+    text: The /projects endpoint marks and unmarks folders (a subproject under its project, never the home folder), changing nothing on disk.
+  - by: ["1:b22", "2:b21", "2:b22"]
+    node: pinned
+    text: Pinned rows stay at the top of their section across reloads and devices, the pin saved on the gateway.
+  - by: ["1:b23"]
+    node: pinned
+    text: With an older gateway that has no /pinned, pins read as none and the list stays as it was.
+  - by: ["1:b24", "2:b23"]
+    node: epPinned
+    text: The /pinned endpoint returns the person's pins and replaces them as a whole list.
+  - by: ["2:b4"]
+    node: FolderPicker
+    text: A sandbox, agent or retention choice that needs approval asks the person to confirm before anything starts.
+agreement:
+  run1: {claims: 24, also_in_run2: 22}
+  run2: {claims: 25, also_in_run1: 21}

@@ -1,0 +1,75 @@
+graph: flow-approve-proposal-old
+run: 2
+claims:
+  - id: b1
+    node: desk
+    text: 'With no window open the desk shows the side bar and an empty main area, with a Waiting on you row reading "work proposes: the post for #team about Friday''s work".'
+    evidence: {file: desk/src/App.tsx, symbol: Desk}
+  - id: b2
+    node: desk
+    text: 'The empty desk offers "Nothing open" (or a count of items that need the person), a way into the Asks view, still-running and previous sessions, and New session per agent.'
+    evidence: {file: desk/src/EmptyDesk.tsx, symbol: EmptyDesk}
+  - id: b3
+    node: desk
+    text: 'The side bar lists New session, Asks view, Waiting on you, Your asks, Tasks, Today, Earlier and Hosts sections, with sessions labelled by folder, agent, host and state.'
+    evidence: {file: desk/src/nav/SideNav.tsx, symbol: SideNav}
+  - id: b4
+    node: desk
+    text: 'Each Waiting on you row reads "<folder> proposes: <what>" or "<folder> asks: <question>" and carries a pin.'
+    evidence: {file: desk/src/nav/SideNav.tsx, symbol: QueueRow}
+  - id: b5
+    node: desk
+    text: 'Clicking a Waiting on you row opens the Plans window as the queue positioned at that item.'
+    evidence: {file: desk/src/store.ts, symbol: openQueue}
+  - id: b6
+    node: queue
+    text: 'The Plans window shows one queue item at a time, with Later and Pin controls.'
+    evidence: {file: desk/src/plans/PlansWin.tsx, symbol: PlansWin}
+  - id: b7
+    node: queue
+    text: 'The queue item shows a head such as "work proposes: ...", then the briefing and the card.'
+    evidence: {file: desk/src/plans/QueueView.tsx, symbol: Item}
+  - id: b8
+    node: queue
+    text: 'The proposal card shows What, On approve and Why, plus its artifacts such as the post or a diff.'
+    evidence: {file: desk/src/plans/ProposalDoc.tsx, symbol: ProposalDoc}
+  - id: b9
+    node: queue
+    text: 'Below the card sits the item''s own discussion box, which the person can type into to start a discussion with a sub-agent of the asking session.'
+    evidence: {file: desk/src/plans/Discussion.tsx, symbol: ItemDiscussion}
+  - id: b10
+    node: queue
+    text: 'When the owner reports no discussion support, the discussion area shows the owner session''s own chat instead.'
+    evidence: {file: desk/src/plans/QueueView.tsx, symbol: discussable}
+  - id: b11
+    node: queue
+    text: 'The answer bar puts Approve on the right and Reject plus Discuss on the left.'
+    evidence: {file: desk/src/plans/AskAnswerBar.tsx, symbol: AskAnswerBar}
+  - id: b12
+    node: queue
+    text: 'Clicking Reject swaps the bar for an optional reason box with Back and Reject buttons; a reason makes the owner revise and the ask return.'
+    evidence: {file: desk/src/plans/AskAnswerBar.tsx, symbol: AskAnswerBar}
+  - id: b13
+    node: done
+    text: 'Clicking Approve posts the answer to /plans/answer, and the gateway has the ask store record it and wake the asking agent.'
+    evidence: {file: desk/src/plans/plans.ts, symbol: answerAsk}
+  - id: b14
+    node: done
+    text: 'While the answer is being sent the buttons are disabled, and once sent the bar is replaced by a "Sent: ..." status line.'
+    evidence: {file: desk/src/plans/AskAnswerBar.tsx, symbol: AskAnswerBar}
+  - id: b15
+    node: done
+    text: 'After a successful answer the ask is marked answered so the queue moves on, and a refresh a moment later drops it from the list.'
+    evidence: {file: desk/src/plans/plans.ts, symbol: answerAsk}
+  - id: b16
+    node: done
+    text: 'With no other asks waiting, the queue shows "All dun!".'
+    evidence: {file: desk/src/plans/PlansWin.tsx, symbol: PlansWin}
+  - id: b17
+    node: done
+    text: 'If the ask was already answered or cancelled elsewhere, the person sees "Already answered or cancelled." and the ask is dropped from the list.'
+    evidence: {file: desk/src/plans/AskAnswerBar.tsx, symbol: AskAnswerBar}
+  - id: b18
+    node: desk
+    text: 'The list of asks and plans is read from GET /plans, which asks dund''s plan service for the open plans and the ask store for pending asks.'
+    evidence: {file: internal/acpgw/plans.go, symbol: servePlans}

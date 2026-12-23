@@ -56,6 +56,7 @@ func run(args []string, stdout io.Writer) error {
 	doRender := fl.Bool("render", false, "draw the screen states' states in the sandbox (bin/ux-desk render), then write the page")
 	only := fl.String("only", "", "with -render: the graphs or graph/node to draw, comma-separated (all when empty)")
 	lock := fl.String("lock", os.Getenv("UX_GATE_LOCK"), "with -render: the gate lock each machine runs under (flock -o, in a MemoryMax scope); none when empty")
+	intentOnly := fl.Bool("intent", false, "check the intent files (docs/graphs/intent/): every claim cited, every finding well formed; fail on a missing finding not resolved")
 	codeOnly := fl.Bool("code", false, "list each area's edges from the code: what is behind each drawn one, and the imports none draws")
 	if err := fl.Parse(args); err != nil {
 		return err
@@ -71,6 +72,22 @@ func run(args []string, stdout io.Writer) error {
 	gs, err := loadAll(paths)
 	if err != nil {
 		return err
+	}
+	if *intentOnly {
+		errs := check(root, gs, false)
+		ierrs, open := checkIntent(root, intentDir, gs)
+		errs = append(errs, ierrs...)
+		for _, e := range errs {
+			fmt.Fprintln(stdout, e)
+		}
+		for _, o := range open {
+			fmt.Fprintln(stdout, "missing, not resolved:", o)
+		}
+		if len(errs)+len(open) > 0 {
+			return fmt.Errorf("%d problems, %d missing findings not resolved", len(errs), len(open))
+		}
+		fmt.Fprintf(stdout, "%d graphs, their intent and findings: ok\n", len(gs))
+		return nil
 	}
 	if *codeOnly {
 		backed, unbacked, undrawn := facts(root, gs)

@@ -1,0 +1,101 @@
+name: desk-discuss
+kind: area
+scope: "Discussions: discussing an artifact or item in its own thread apart from the main chat, the _dun/discuss method, the harness's Discuss and the askctl tool, and how a discussion's reply reaches the person."
+written_by: a fresh agent from design docs only, 2026-12-22
+claims:
+  - id: discuss.1
+    text: "Each proposal or ask a main agent made can be discussed on its own, in a new sub-agent under the originating session, so a stack of N proposals has up to N separate micro discussions (Carl: \"I have a STACK of proposals from a main agent, and want to have micro discussions with each proposal individually\")."
+    source:
+      - {file: docs/asks.md, lines: "650-658"}
+      - {file: docs/decisions.md, lines: "10824-10829"}
+  - id: discuss.2
+    text: "With no discussion yet, the item's pane shows a box (\"Ask about this item\") with Discuss on its right, and typing there or pressing Discuss starts the discussion with the typed words as its first message."
+    source: {file: docs/asks.md, lines: "660-663"}
+  - id: discuss.3
+    text: "A discussion is lazy: opening an item only looks its discussion up and starts nothing; only the person's first message or Discuss starts it."
+    source:
+      - {file: docs/asks.md, lines: "384-387"}
+      - {file: docs/asks.md, lines: "722-726"}
+  - id: discuss.4
+    text: "The desk starts or finds a discussion by sending the session's own engine _dun/discuss {sessionId, step | yours | review, start?}, advertised in initialize as agentCapabilities._meta[\"dun/discuss\"], and gets back {agent, started} (agent 0 for a lookup with none yet) or the engine's error."
+    source: {file: docs/acp.md, lines: "807-826"}
+  - id: discuss.5
+    text: "The originating engine, not the gateway, spawns the discussion as an ordinary sub-agent of the session (its model, limits, tree and sandbox), so it shows as that session's sub-agent everywhere: a row in the side bar's tree, Background while it works, and its own window <session>.<n>."
+    source:
+      - {file: docs/asks.md, lines: "663-667"}
+      - {file: docs/decisions.md, lines: "10831-10841"}
+  - id: discuss.6
+    text: "There is one discussion per item, keyed by the item's step (or yours:<id>, review:<hex>, item:<path or url>) and kept in the sub-agent's record, so a second Discuss, reopening the item, reloading the desk or restarting the engine finds the same discussion."
+    source:
+      - {file: docs/asks.md, lines: "668-672"}
+      - {file: docs/asks.md, lines: "374-383"}
+      - {file: docs/asks.md, lines: "887-889"}
+  - id: discuss.7
+    text: "The discussion's brief is the item itself (its artifacts, use, why, tl;dr, risks, id and the plan's goal) and tells it to answer about this item alone, research first, revise on request, and never approve or say it is approved."
+    source: {file: docs/asks.md, lines: "673-677"}
+  - id: discuss.8
+    text: "The discussion's pane shows the sub-agent's own chat, headed \"Discussing with sub-agent N\", not the main chat; the person is its audience."
+    source:
+      - {file: docs/asks.md, lines: "678-680"}
+      - {file: docs/decisions.md, lines: "10847-10848"}
+  - id: discuss.9
+    text: "In the Asks view, Discuss (the answer bar's, or \"Discuss this\" under an item) opens the discussion as the standard chat (ChatPane), beside the item on a laptop under \"About <item> · discussion\", and on a phone in the item's place behind a Preview | Discuss switch showing \"Discuss ·N\" when it has messages (Carl: \"we should use the standard chat interface for starting the discussion\")."
+    source:
+      - {file: docs/asks.md, lines: "961-976"}
+  - id: discuss.10
+    text: "While the discussion talks, its parent hears nothing: a discussion's runs end without a report to the main chat."
+    source:
+      - {file: docs/asks.md, lines: "678-680"}
+      - {file: docs/decisions.md, lines: "10847-10850"}
+  - id: discuss.11
+    text: "Approve, Reject and an ask's answer stay on the item's card and work while the discussion runs; the discussion never resolves the item, and a discussion message approves nothing."
+    source:
+      - {file: docs/asks.md, lines: "689-690"}
+      - {file: docs/asks.md, lines: "126-130"}
+      - {file: docs/asks.md, lines: "166-167"}
+  - id: discuss.12
+    text: "When the person answers the item, the discussion is told what they decided, its reply goes once to the parent as its report (\"agent #N's discussion of your step S with the person ended … report: …\"), and the discussion is dismissed; that report and a revision are all the main chat gets."
+    source:
+      - {file: docs/asks.md, lines: "689-694"}
+      - {file: docs/decisions.md, lines: "10847-10850"}
+  - id: discuss.13
+    text: "A discussion cannot propose; its dunctl propose is checked as a proposal and sent to the parent as a notice with the exact command, and the parent proposes it as a new item beside the old one if it agrees."
+    source:
+      - {file: docs/asks.md, lines: "681-688"}
+      - {file: docs/decisions.md, lines: "10851-10856"}
+  - id: discuss.14
+    text: "A discussion of one of the person's asks suggests changes (dunctl asks suggest), which the item shows as \"suggested in its discussion: <why>\" with Dismiss on the left and Apply on the right; only the person applies, and the discussion cannot accept, drop, reopen or close the ask (Carl: \"to allow the user to discuss, refine, or correct it\")."
+    source:
+      - {file: docs/asks.md, lines: "368-372"}
+      - {file: docs/asks.md, lines: "393-403"}
+  - id: discuss.15
+    text: "A your-ask's discussion reports to nobody; the owner is told once, one hop, only when the person acts (a confirmation or a correction), carrying the words the person typed in the discussion, and nothing is told for a discussion with no act."
+    source: {file: docs/asks.md, lines: "404-416"}
+  - id: discuss.16
+    text: "A session review is discussed through the same machinery, keyed by the review's id, with a parent that can read but run no command and change nothing; the person's answer dismisses it with no report (Carl: \"Since a review is basically a proposal\")."
+    source:
+      - {file: docs/asks.md, lines: "700-738"}
+      - {file: docs/decisions.md, lines: "11242-11265"}
+  - id: discuss.17
+    text: "A file or link an agent wrote or referred to can be discussed in its own discussion (Carl: \"for one of the mockups, I want to adjust it, so I chat with it\"); a produced item's discussion revises it in place as a new version and says what changed, while a referenced item's change is staged as a proposal through the parent."
+    source:
+      - {file: docs/asks.md, lines: "871-900"}
+  - id: discuss.18
+    text: "When a discussion changed an item's file, the owning session is told what changed, by whom and why, waking it if the item is under a step still open (Carl: \"parents get notified when their assets are modified\")."
+    source: {file: docs/asks.md, lines: "904-912"}
+  - id: discuss.19
+    text: "A discussion can ask its parent for more context with dunctl ask, which reaches the parent as a notice it answers by dunctl agent tell --child N, and the answer arrives as the discussion's next message (Carl: \"children can ask parents for more context\")."
+    source:
+      - {file: docs/asks.md, lines: "915-922"}
+      - {file: docs/sessions.md, lines: "1978-1980"}
+  - id: discuss.20
+    text: "With no slot for a sub-agent, Discuss says so and starts nothing rather than queueing; an agent that does not offer dun/discuss shows its own chat instead."
+    source:
+      - {file: docs/decisions.md, lines: "10857-10859"}
+      - {file: docs/asks.md, lines: "695-698"}
+gaps:
+  - "The docs do not say how a file or link discussion (item:<ref>) ends: it ends with its session and the person's answer on a card does not end it; an end is left to a later phase."
+  - "The docs do not say whether or how the person is notified (outside the open pane) that a discussion has replied, e.g. a badge or attention signal when the reply lands while the pane is closed, beyond the phone's \"Discuss ·N\" count and one-line peek."
+  - "The docs do not say what the person sees when _dun/discuss is refused (a step with nothing waiting, a sub-agent's session) beyond \"the engine's words\"."
+  - "The docs do not say whether a discussion can read its parent's transcript; it cannot yet, and read access to the parent's recent messages is a later phase."
+  - "The docs do not say how \"Discuss this part\" (a selection as the first message) behaves; it is listed only as a later phase."

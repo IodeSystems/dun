@@ -1,0 +1,137 @@
+graph: desk-discuss
+judge: a fresh agent, 2026-12-22
+intent:
+  - claim: discuss.1
+    status: matched
+    node: svcDiscuss
+    by: ["1:b5", "1:b11", "2:b2", "2:b12"]
+    note: Both runs say each item gets its own sub-agent of the owner session; neither puts it as N proposals, N discussions.
+  - claim: discuss.2
+    status: matched
+    node: ItemDiscussion
+    by: ["1:b1", "1:b5", "2:b1", "2:b2"]
+    note: Neither run names the "Ask about this item" placeholder; the box stays in ItemDiscussion's non-chat mode, which "The standard chat, not a box" rules out.
+  - claim: discuss.3
+    status: matched
+    node: ItemDiscussion
+    by: ["1:b1", "2:b1"]
+  - claim: discuss.4
+    status: matched
+    node: epDiscuss
+    by: ["1:b11", "1:b14", "1:b15", "1:b16", "2:b12", "2:b13", "2:b15", "2:b16"]
+  - claim: discuss.5
+    status: matched
+    node: svcDiscuss
+    by: ["1:b6", "1:b15", "2:b2", "2:b6", "2:b16"]
+    note: The engine spawns it and its window is <session>.<n>; the side bar row and Background are drawn in no node here and no run says them.
+  - claim: discuss.6
+    status: matched
+    node: svcDiscuss
+    by: ["1:b6", "1:b17", "1:b20", "2:b6", "2:b18", "2:b20"]
+    note: Neither run says the key survives a reload or an engine restart (the sub-agent's record).
+  - claim: discuss.7
+    status: missing
+    reader_omitted: true
+    node: svcDiscuss
+    note: discussBrief and itemBrief (discuss.go, discussitem.go) hold the item, the goal, "this item alone", research first, revise, never approve; 1:b20 names only produced vs referenced.
+  - claim: discuss.8
+    status: matched
+    node: ItemDiscussion
+    by: ["1:b2", "2:b4"]
+    note: The sub-agent's own chat shows, but its line is "Your questions about it" with sub-agent N only in the tooltip, not "Discussing with sub-agent N" (Discussion.tsx's comment still says the old words).
+  - claim: discuss.9
+    status: matched
+    node: DiscussPane
+    by: ["1:b7", "1:b8", "2:b8"]
+    note: The laptop pane matches; the phone's Preview | Discuss switch with "Discuss ·N" (ItemSwitch) is not a node of this graph.
+  - claim: discuss.10
+    status: missing
+    reader_omitted: true
+    node: svcDiscuss
+    note: discuss.go keys the child as a discussion from its first instant so its runs' settles do not report; neither run says the parent hears nothing.
+  - claim: discuss.11
+    status: matched
+    node: ItemDiscussion
+    by: ["1:b2", "2:b4"]
+    note: Only the tooltip's "Nothing changes until you answer" says it; the brief's never-approve is in discuss.go.
+  - claim: discuss.12
+    status: missing
+    reader_omitted: true
+    node: svcDiscuss
+    note: endDiscussions and discussReport in discuss.go tell the child the decision, send its reply once as the report and dismiss it; neither run says so.
+  - claim: discuss.13
+    status: missing
+    reader_omitted: true
+    node: svcDiscuss
+    note: reviseToParent in discuss.go checks the revision and sends the parent the exact dunctl propose; neither run says so.
+  - claim: discuss.14
+    status: missing
+    node: svcDiscuss
+    note: A your-ask's discussion and its suggest (discussyours.go yoursSuggest, AskItemView's "suggested in its discussion") are in no node or source of this graph.
+  - claim: discuss.15
+    status: missing
+    node: svcDiscuss
+    note: Only reportsToParent (a yours key reports to nobody) is cited; the one-hop telling of the owner on the person's act is not in the graph.
+  - claim: discuss.16
+    status: missing
+    node: svcDiscuss
+    note: A review's discussion goes through the gateway (POST /reviews/discuss) and discussreview.go, neither a node or source here; the read-only parent is drawn nowhere.
+  - claim: discuss.17
+    status: matched
+    node: DiscussPane
+    by: ["1:b10", "1:b20", "2:b10", "2:b20"]
+    note: Both runs see the new-version button and produced vs referenced; neither says a referenced item's change goes to the parent as a proposal.
+  - claim: discuss.18
+    status: missing
+    reader_omitted: true
+    node: svcDiscuss
+    note: noteItemChange in discussitem.go tells the owner what changed, by whom and why, waking it under an open step; neither run says so.
+  - claim: discuss.19
+    status: missing
+    reader_omitted: true
+    node: askCtl
+    note: askctl.go's askHandler sends a child's dunctl ask to its parent as a notice answered by dunctl agent tell --child N; 2:b24 reads it the other way (asked in the turn, waiting on the person).
+  - claim: discuss.20
+    status: matched
+    node: svcDiscuss
+    by: ["1:b3", "1:b19", "2:b3", "2:b19"]
+extra:
+  - by: ["1:b4", "2:b5"]
+    node: ItemDiscussion
+    text: Before the lookup returns it shows "Opening its discussion…", and a failed lookup or start shows the error text (or "The discussion did not start.") in its place.
+  - by: ["1:b8", "2:b7"]
+    node: ItemDiscussion
+    text: The discussion's composer starts with the item quoted, unless the person already has a draft for it.
+  - by: ["1:b9", "2:b9", "2:b11"]
+    node: DiscussPane
+    text: An item with a target but no discussion key shows the owner's (root's) chat in the discussion pane, and an item with no target shows nothing.
+  - by: ["1:b12", "2:b13"]
+    node: discussStore
+    text: discussOf is null both when the agent has no discuss method and when its initialize has not landed, so a slow connection looks like no discussions.
+  - by: ["1:b13", "2:b14"]
+    node: discussStore
+    text: The discuss call waits for the owner session's connection before it sends.
+  - by: ["1:b14", "2:b15"]
+    node: epDiscuss
+    text: The endpoint refuses a request with no session id and no step, yours or review, and refuses a same request already in flight ("it is being asked already").
+  - by: ["1:b18", "2:b17"]
+    node: svcDiscuss
+    text: Starting a discussion of a step that holds no proposal, waiting ask or item is refused with an error naming the step.
+  - by: ["1:b21", "2:b21"]
+    node: askCtl
+    text: A main agent's dunctl ask becomes a waiting step of the session's plan, kept by dund, and returns at once with the step id.
+  - by: ["1:b23", "2:b23"]
+    node: askCtl
+    text: An ask in a session with no user, or in a round dun started, is refused with advice to decide itself or ask on a step.
+  - by: ["1:b24", "2:b22"]
+    node: askCtl
+    text: When dund cannot keep the question, the new step is dropped and the agent is told it was not kept.
+  - by: ["1:b22"]
+    node: askCtl
+    text: A main agent's --multi ask is refused, as a step takes one answer.
+  - by: ["2:b24"]
+    node: askCtl
+    text: A sub-agent's question, or one with no dund to keep it, is asked in the turn and waits for the person (a misreading for a sub-agent, whose ask goes to its parent).
+agreement:
+  run1: {claims: 24, also_in_run2: 23}
+  run2: {claims: 24, also_in_run1: 23}

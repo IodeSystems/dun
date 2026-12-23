@@ -1,0 +1,99 @@
+graph: flow-approve-proposal-old
+run: 1
+claims:
+  - id: b1
+    node: desk
+    text: "With nothing open, the desk shows a side bar whose Waiting on you section lists a row such as \"work proposes: the post for #team about Friday's work\"."
+    evidence: {text: "desk node summary in flow-approve-proposal-old.yaml"}
+  - id: b2
+    node: QueueRow
+    text: "Each Waiting on you row reads \"<folder> proposes: <what>\" or \"<folder> asks: <question>\" and carries a pin."
+    evidence: {file: desk/src/plans/waitqueue.ts, symbol: itemLabel}
+  - id: b3
+    node: QueueRow
+    text: "Clicking a Waiting on you row opens the queue at that item."
+    evidence: {file: desk/src/nav/SideNav.tsx, symbol: QueueRow}
+  - id: b4
+    node: SideNav
+    text: "The side bar lists New session, Asks view, Waiting on you, Your asks, Tasks, Today, Earlier and Hosts, and shows each session as folder, agent, host and state."
+    evidence: {file: desk/src/nav/SideNav.tsx, symbol: SideNav}
+  - id: b5
+    node: EmptyDesk
+    text: "When no window is open the desk shows \"Nothing open\" (or \"N need you\") with an Open the Asks view action, running and previous sessions, New session per agent, and Open buttons for Files, Terminal, Browser and Hosts."
+    evidence: {file: desk/src/EmptyDesk.tsx, symbol: EmptyDesk}
+  - id: b6
+    node: Desk
+    text: "The desk draws a side bar and a tiled main area where each tile shows one window kind (a session, Waiting on you, files or an editor)."
+    evidence: {file: desk/src/App.tsx, symbol: Desk}
+  - id: b7
+    node: PlansWin
+    text: "The Plans window shows Waiting on you as a list, the queue one item at a time with Later and Pin, or a single plan, depending on its view."
+    evidence: {file: desk/src/plans/PlansWin.tsx, symbol: PlansWin}
+  - id: b8
+    node: QueueItem
+    text: "The queued item shows its head (\"work proposes: ...\"), the briefing, the ask card, and beneath it a discussion box."
+    evidence: {file: desk/src/plans/QueueView.tsx, symbol: QueueView}
+  - id: b9
+    node: QueueItem
+    text: "When an item is not discussable the area under the card shows the owner session's chat, or \"Opening the owner's chat...\" while it opens, instead of a discussion."
+    evidence: {file: desk/src/plans/QueueView.tsx, symbol: discussable}
+  - id: b10
+    node: ItemDiscussion
+    text: "A proposal's discussion box is a sub-agent of the owning session that is looked up when the item opens and started by the first message or Discuss."
+    evidence: {file: desk/src/plans/Discussion.tsx, symbol: ItemDiscussion}
+  - id: b11
+    node: AskCard
+    text: "The ask card holds the proposal document above the answer bar."
+    evidence: {file: desk/src/plans/AskCard.tsx, symbol: AskCard}
+  - id: b12
+    node: ProposalDoc
+    text: "A proposal shows its What, On approve and Why sections and its artifacts such as the post or a diff."
+    evidence: {file: desk/src/plans/ProposalDoc.tsx, symbol: ProposalDoc}
+  - id: b13
+    node: AskAnswerBar
+    text: "The answer bar puts Approve on the right and Reject and Discuss on the left."
+    evidence: {file: desk/src/plans/AskAnswerBar.tsx, symbol: AskAnswerBar}
+  - id: b14
+    node: AskAnswerBar
+    text: "Choosing Reject swaps the bar for an optional reason box with Back and Reject buttons, and a reason makes the owner revise the proposal while none lets it be dropped."
+    evidence: {file: desk/src/plans/AskAnswerBar.tsx, symbol: AskAnswerBar}
+  - id: b15
+    node: AskAnswerBar
+    text: "After an answer is sent the bar is replaced by \"Sent: <what the gateway said>\", and while it is sending the controls are disabled."
+    evidence: {file: desk/src/plans/AskAnswerBar.tsx, symbol: AskAnswerBar}
+  - id: b16
+    node: AskAnswerBar
+    text: "If the ask was already answered or cancelled, the bar shows \"Already answered or cancelled.\" and the person cannot answer it."
+    evidence: {file: desk/src/plans/AskAnswerBar.tsx, symbol: AskAnswerBar}
+  - id: b17
+    node: plansStore
+    text: "The plans store holds each host's plans and the asks waiting on the person, fetched from GET /plans, and refreshes them shortly after an answer so the answered ask drops out."
+    evidence: {file: desk/src/plans/plans.ts, symbol: answerAsk}
+  - id: b18
+    node: epAnswer
+    text: "POST /plans/answer takes the person's choice, approve, reject or note, records it, and wakes the asking agent."
+    evidence: {file: internal/acpgw/plans.go, symbol: servePlansAnswer}
+  - id: b19
+    node: epPlans
+    text: "GET /plans returns the host's open plans, their steps and the asks waiting on the person, read from dund."
+    evidence: {file: internal/acpgw/plans.go, symbol: servePlans}
+  - id: b20
+    node: svcAsks
+    text: "The ask store keeps pending and decided asks durably in plan-asks.json, and a recorded answer is final for that ask."
+    evidence: {file: internal/plansvc/asks.go, symbol: Answer}
+  - id: b21
+    node: svcPlans
+    text: "The plan service holds each session's plan file with its steps and owners and lists them for the gateway."
+    evidence: {file: internal/plansvc/service.go, symbol: Service}
+  - id: b22
+    node: plansView
+    text: "The Plans window view can be the asks list, the queue at one keyed item, or a plan, and openQueue zooms it full screen."
+    evidence: {file: desk/src/store.ts, symbol: openQueue}
+  - id: b23
+    node: done
+    text: "After Approve the queue is empty and the window says \"All dun!\"."
+    evidence: {text: "done node summary in flow-approve-proposal-old.yaml"}
+  - id: b24
+    node: queue
+    text: "Opening the proposal from the side bar leaves the Waiting on you row and shows the proposal's head, document, Approve and discussion box together."
+    evidence: {text: "queue node summary in flow-approve-proposal-old.yaml"}

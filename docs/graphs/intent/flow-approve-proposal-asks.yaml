@@ -1,0 +1,68 @@
+name: flow-approve-proposal-asks
+kind: flow
+scope: That task done in the Asks view, from opening the desk to the proposal approved, and what each screen on the way should show and offer.
+written_by: a fresh agent from design docs only, 2026-12-22
+claims:
+  - id: approve-proposal.asks.1
+    text: 'The Asks view is reached from a setting kept in this browser, "Asks view" at the side bar''s foot (in the phone''s menu), and is the side bar''s first row; with it off the desk is unchanged.'
+    source:
+      - {file: docs/asks.md, lines: "931-934"}
+      - {file: docs/asks.md, lines: "980-982"}
+  - id: approve-proposal.asks.2
+    text: 'An empty desk leads to the Asks view with a line such as "1 needs you · Open the Asks view", and "needs you" is the one name used for what waits on the person.'
+    source: {file: docs/asks.md, lines: "981-982"}
+  - id: approve-proposal.asks.3
+    text: 'The rail lists the contexts (the gateway''s Projects as a flat list of folders, so "work" is one), each with "N need you" and how many asks are working; an ask in a folder of no project is under "Other folders".'
+    source:
+      - {file: docs/asks.md, lines: "832-835"}
+      - {file: docs/asks.md, lines: "936-937"}
+  - id: approve-proposal.asks.4
+    text: 'An ask whose tree has a pending proposal is in the "needs you" state, derived from the sessions and /plans with nothing stored.'
+    source: {file: docs/asks.md, lines: "819-825"}
+  - id: approve-proposal.asks.5
+    text: 'A context''s list has Needs you, Working and Done groups, and each row shows the ask''s title, its latest signal ("Step 2 of 4 · …", else the last thing said) and on the right its act, such as "Approve ›".'
+    source:
+      - {file: docs/asks.md, lines: "938-942"}
+      - {file: docs/asks.md, lines: "982-983"}
+  - id: approve-proposal.asks.6
+    text: 'An ask with a waiting approval is never filed under Done, because the plans are read again when a turn ends.'
+    source: {file: docs/asks.md, lines: "985-986"}
+  - id: approve-proposal.asks.7
+    text: 'An open ask shows on the left its first words, its plan as itemized steps (mark, title, "after N", runner, folder) with their items nested, and "How it went · N tool calls · K sub-agents" folded.'
+    source: {file: docs/asks.md, lines: "943-945"}
+  - id: approve-proposal.asks.8
+    text: 'An ask opens on its first need, and a step waiting on the person focuses its ask, so opening it puts the proposal in focus on the right without another click.'
+    source: {file: docs/asks.md, lines: "946-950"}
+  - id: approve-proposal.asks.9
+    text: 'The proposal in focus leads, open, with What (each artifact by name or link at its version), On Approve (its use), Why and In reply to, then each text in full; the discussion and the owner''s tool calls stay folded.'
+    source: {file: docs/decisions.md, lines: "11320-11334"}
+  - id: approve-proposal.asks.10
+    text: 'The answer bar under the proposal has Send back and Discuss on the left and Approve on the right.'
+    source:
+      - {file: docs/asks.md, lines: "946-948"}
+      - {file: docs/decisions.md, lines: "7494-7498"}
+  - id: approve-proposal.asks.11
+    text: 'Discuss opens the item''s own discussion sub-agent''s chat beside the proposal ("About <item> · discussion" over it), and Approve keeps working while the discussion runs.'
+    source:
+      - {file: docs/asks.md, lines: "969-972"}
+      - {file: docs/asks.md, lines: "689-690"}
+  - id: approve-proposal.asks.12
+    text: 'The approval is the person''s own act on the desk; no agent, sub-agent or file edit can approve, and the desk sends it on the one answer path, POST /plans/answer with approve.'
+    source:
+      - {file: docs/decisions.md, lines: "10052-10062"}
+      - {file: docs/dun-acp.md, lines: "4512-4514"}
+  - id: approve-proposal.asks.13
+    text: 'On Approve the proposal''s step is done and the owner is told the id and the artifacts, the texts word for word, to use exactly them once (here, the post goes to the team).'
+    source: {file: docs/plan-format.md, lines: "205-206"}
+  - id: approve-proposal.asks.14
+    text: 'Once answered, the item leaves what waits on the person at once, without waiting for a poll.'
+    source: {file: docs/asks.md, lines: "577-580"}
+  - id: approve-proposal.asks.15
+    text: 'On a phone the Asks view is one list across the contexts, needs you first, each row "context · title", and an ask opens with its focus item first and its plan under it.'
+    source: {file: docs/asks.md, lines: "951-953"}
+gaps:
+  - 'The docs do not say what the open ask shows right after Approve, whether focus moves to its next need or the ask''s row moves to Working or Done at once.'
+  - 'The docs do not say how the post''s destination (the team channel) is shown beyond the proposal''s use and In reply to lines.'
+  - 'The docs do not say whether the Asks view is the default when the desk opens; it is a setting off by default until phase 6 makes it the default.'
+  - 'Renaming Reject to "Send back" is not ruled on by Carl, though the as-built Asks view says Send back.'
+  - 'The docs do not say what the Asks view shows when a context has nothing that needs the person after the approval.'

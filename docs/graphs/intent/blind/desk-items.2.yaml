@@ -1,0 +1,153 @@
+graph: desk-items
+run: 2
+claims:
+- id: b1
+  node: FolderPicker
+  text: The folder picker opens as a dialog titled "New session" that lists the host's folders with crumbs, a "/" filter and a typed path, and "Start session here" begins a session in the chosen folder.
+  evidence:
+    file: desk/src/FolderPicker.tsx
+    symbol: Picker
+- id: b2
+  node: FolderPicker
+  text: The folder picker shows recent locations from the host's logged sessions and this browser, so one click starts a session in a place used before.
+  evidence:
+    file: desk/src/FolderPicker.tsx
+    symbol: Picker
+- id: b3
+  node: FolderPicker
+  text: Started from "Add project", the picker is titled "Add project" and marks the chosen folder as a project instead of starting a session, then shows a toast saying where Projects lists it.
+  evidence:
+    file: desk/src/FolderPicker.tsx
+    symbol: pickFolder
+- id: b4
+  node: FolderPicker
+  text: When the chosen sandbox, agent or retention setting needs approval, starting a session first asks the person to confirm and starts nothing until they do.
+  evidence:
+    file: desk/src/FolderPicker.tsx
+    symbol: Picker
+- id: b5
+  node: FilesTile
+  text: The Files window lists a folder's files with their git state, read from the gateway's file API.
+  evidence:
+    file: desk/src/tiles/FilesTile.tsx
+    symbol: FilesTile
+- id: b6
+  node: FilesTile
+  text: Choosing a file in the Files window opens it in an editor tile.
+  evidence:
+    file: desk/src/editor/open.ts
+    symbol: openFile
+- id: b7
+  node: EditorTile
+  text: The editor tile loads a file's text from the gateway and edits it in CodeMirror, showing a rendered preview for Markdown files.
+  evidence:
+    file: desk/src/editor/EditorTile.tsx
+    symbol: EditorTile
+- id: b8
+  node: EditorTile
+  text: The Save button in the editor is enabled only while the file has unsaved changes, and its status reads "unsaved" or "saved".
+  evidence:
+    file: desk/src/editor/EditorTile.tsx
+    symbol: EditorTile
+- id: b9
+  node: EditorTile
+  text: When the file changes on disk while the person has unsaved edits, the editor names the changer and offers "Keep mine" or "Take theirs" for each difference.
+  evidence:
+    file: desk/src/editor/EditorTile.tsx
+    symbol: EditorTile
+- id: b10
+  node: EditorTile
+  text: The editor offers no way to discuss the file with the agent that wrote it.
+  evidence:
+    file: /tmp/claude-1000/s/058664101904/scratchpad/blind-in/desk-items.yaml
+    text: Nothing in it discusses the file with the agent that wrote it.
+- id: b11
+  node: epFs
+  text: A save is refused with the disk's current version and content when the file changed since the editor read it, so an edit cannot silently overwrite a newer file.
+  evidence:
+    file: internal/acpgw/files.go
+    symbol: serveFiles
+- id: b12
+  node: epFs
+  text: The file API only reads and writes paths inside a session's working directory, and refuses files that are not text or are over 8 MiB.
+  evidence:
+    file: internal/acpgw/files.go
+    symbol: resolve
+- id: b13
+  node: DocumentPane
+  text: The document pane shows a file's or an ask's document with Markdown rendered and lets the person select passages.
+  evidence:
+    file: desk/src/artifact/DocumentPane.tsx
+    symbol: DocumentPane
+- id: b14
+  node: ItemFocus
+  text: "An item in focus shows \"from <ask> \xB7 step N\", its title, and a line with when it was made, its status and its folder."
+  evidence:
+    file: desk/src/asks/AskPane.tsx
+    symbol: ItemFocus
+- id: b15
+  node: ItemFocus
+  text: A file or report item shows its text through the document pane, read once from the gateway, with a "Discuss this" link beneath it.
+  evidence:
+    file: desk/src/asks/AskPane.tsx
+    symbol: useFileCopy
+- id: b16
+  node: ItemFocus
+  text: A file that cannot be read, or whose path is not a plain file path, shows "This file cannot be read from here."
+  evidence:
+    file: desk/src/asks/AskPane.tsx
+    symbol: ItemFocus
+- id: b17
+  node: ItemFocus
+  text: "A helper item shows that helper's own chat in the chat pane, with \"Opening its chat\u2026\" while it connects."
+  evidence:
+    file: desk/src/asks/AskPane.tsx
+    symbol: ItemFocus
+- id: b18
+  node: ItemFocus
+  text: Clicking "Discuss this" switches the Asks route to the discussion of the item; it is hidden on a phone or when the discussion is already open.
+  evidence:
+    file: desk/src/asks/AskPane.tsx
+    symbol: DiscussLink
+- id: b19
+  node: projects
+  text: The projects store fetches each host's marked folders, refreshes them every 15 seconds while shown, and updates at once when a folder is marked or unmarked.
+  evidence:
+    file: desk/src/projects/api.ts
+    symbol: useProjects
+- id: b20
+  node: epProjects
+  text: The projects endpoint marks a folder as a project, or as a subproject of the project holding it, and refuses the home folder itself; unmarking changes nothing on disk.
+  evidence:
+    file: internal/acpgw/projects.go
+    symbol: serveProjects
+- id: b21
+  node: pinned
+  text: Pinning an item shows it at once and then saves it to the gateway; if the gateway refuses, the pin is put back as it was.
+  evidence:
+    file: desk/src/pinned.ts
+    symbol: togglePin
+- id: b22
+  node: pinned
+  text: Pinned rows stay at the top of their section in the order they were pinned, across reloads and devices.
+  evidence:
+    file: desk/src/pinned.ts
+    symbol: pinnedFirst
+- id: b23
+  node: epPinned
+  text: The pinned endpoint keeps the person's pins on the gateway, read and replaced as a whole list.
+  evidence:
+    file: internal/acpgw/pinned.go
+    symbol: servePinned
+- id: b24
+  node: desk-layout
+  text: Opening an item in focus changes the Asks route in the layout, which is how the layout learns what is in focus.
+  evidence:
+    file: /tmp/claude-1000/s/058664101904/scratchpad/blind-in/desk-items.yaml
+    text: ItemFocus calls desk-layout at asksRoute
+- id: b25
+  node: desk-chat
+  text: Starting a session from the folder picker hands the folder, agent and choices to the session store in the chat area, which opens the session.
+  evidence:
+    file: desk/src/FolderPicker.tsx
+    symbol: start

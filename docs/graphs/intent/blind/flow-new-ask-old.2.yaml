@@ -1,0 +1,79 @@
+graph: flow-new-ask-old
+run: 2
+claims:
+  - id: b1
+    node: desk
+    text: 'With nothing open the desk shows a side bar with New session, Waiting on you, Tasks, Today and Hosts beside an empty desk reading "Nothing open.'
+    evidence: {text: "desk node summary in flow-new-ask-old.yaml"}
+  - id: b2
+    node: desk
+    text: "The empty desk lists Previous sessions and offers New session and Open buttons."
+    evidence: {text: "desk node summary"}
+  - id: b3
+    node: desk
+    text: 'The Today group of the side bar lists the two existing "site sessions.'
+    evidence: {text: "desk node summary"}
+  - id: b4
+    node: desk
+    text: "Clicking New session offers the same action from five controls on the first screen, so any of them opens the folder picker."
+    evidence: {text: "flow summary: five controls"}
+  - id: b5
+    node: picker
+    text: "Clicking New session replaces the empty desk with a folder picker showing the home's folders and a field to type a path."
+    evidence: {file: flow-new-ask-old.yaml, symbol: new-ask.old.1}
+  - id: b6
+    node: picker
+    text: "The folder list is read from the host's file service, so only folders that exist on the chosen host appear."
+    evidence: {text: "edge picker->picked serves epFs"}
+  - id: b7
+    node: picker
+    text: "With very long folder names the picker still lists them as selectable entries."
+    evidence: {text: "picker state fixture long, variant long-names"}
+  - id: b8
+    node: picked
+    text: 'Clicking the folder "site marks ~/site as the chosen folder and nothing is started yet.'
+    evidence: {file: flow-new-ask-old.yaml, symbol: new-ask.old.2}
+  - id: b9
+    node: picked
+    text: 'After a folder is chosen, "Start session here becomes the primary button of the picker.'
+    evidence: {text: "picked node summary"}
+  - id: b10
+    node: picked
+    text: "A person who does not pick a folder or type a path has no chosen context, so the session cannot be started from the picker."
+    evidence: {text: "picked state select context; edge Start session here requires picked"}
+  - id: b11
+    node: session
+    text: 'Clicking "Start session here opens a new session tile in ~/site with an empty chat.'
+    evidence: {file: flow-new-ask-old.yaml, symbol: new-ask.old.3}
+  - id: b12
+    node: session
+    text: 'The new tile has a composer labelled "Message site with its bar of controls beneath it.'
+    evidence: {text: "session node summary"}
+  - id: b13
+    node: session
+    text: "Starting the session creates it in the sessions store and opens a connection to the agent over the ACP endpoint."
+    evidence: {text: "edge picked->session serves sessionsStore, AcpConn, epAcp"}
+  - id: b14
+    node: composing
+    text: 'Clicking the "Message box focuses the composer and shows a cursor in it, which is needed before typing.'
+    evidence: {file: flow-new-ask-old.yaml, symbol: new-ask.old.4}
+  - id: b15
+    node: composing
+    text: 'The focused composer shows the placeholder "Message site….'
+    evidence: {text: "composing node summary"}
+  - id: b16
+    node: typed
+    text: "Typing the question puts the text in the composer and makes Send available."
+    evidence: {file: flow-new-ask-old.yaml, symbol: new-ask.old.5}
+  - id: b17
+    node: reply
+    text: "Pressing Enter sends the question to the agent and it appears in the session's chat."
+    evidence: {file: flow-new-ask-old.yaml, symbol: new-ask.old.6}
+  - id: b18
+    node: reply
+    text: "The agent's reply, here from a stand-in model, appears below the question in the same session tile."
+    evidence: {text: "reply node summary"}
+  - id: b19
+    node: reply
+    text: "The send goes through the sessions store and the ACP connection, so the reply arrives only while that connection is up."
+    evidence: {text: "edge typed->reply serves sessionsStore, AcpConn, epAcp"}

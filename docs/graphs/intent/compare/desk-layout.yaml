@@ -1,0 +1,143 @@
+graph: desk-layout
+judge: a fresh agent, 2026-12-22
+intent:
+  - claim: layout.1
+    status: matched
+    node: asksToggle
+    by: ["1:b2", "1:b3", "1:b11", "2:b2", "2:b3"]
+    note: Both read the browser-kept switch and Desk view back; neither says where the way in sits on a phone.
+  - claim: layout.2
+    status: matched
+    node: EmptyDesk
+    by: ["1:b6", "1:b8", "2:b6", "2:b10"]
+    note: Both read Asks view in the side bar and the empty desk's "N need you" with Open the Asks view; both list New session before it, which is the head's + button, not a row.
+  - claim: layout.3
+    status: matched
+    node: AsksDesk
+    by: ["1:b11", "2:b13"]
+    note: The rail and its counts are read; that contexts are the gateway's top projects, flat, and "Other folders" (AsksView.tsx AskOpen) are not.
+  - claim: layout.4
+    status: missing
+    reader_omitted: true
+    node: asksData
+    note: model.ts asksOf (cited) builds an ask as a root and its chain and never lists a descendant as its own ask; neither run says what an ask is.
+  - claim: layout.5
+    status: matched
+    node: AskRow
+    by: ["1:b12", "1:b13", "2:b14", "2:b15"]
+  - claim: layout.6
+    status: missing
+    reader_omitted: true
+    node: asksData
+    note: model.ts stateOf (beside asksOf, cited) derives the state and checks needs before done; neither run says the state is derived or that an approval is never Done.
+  - claim: layout.7
+    status: matched
+    node: NewAsk
+    by: ["1:b14", "2:b16"]
+    note: The "New ask · writing…" row (AsksView.tsx FreshRow) and the button's place on the context's head are not read.
+  - claim: layout.8
+    status: matched
+    node: AskOpen
+    by: ["1:b15", "1:b16", "2:b17", "2:b18"]
+  - claim: layout.9
+    status: missing
+    reader_omitted: true
+    node: FocusPane
+    note: The route's focus "" is the first need's (data.ts Route, cited) and AskPane.tsx's answer bar puts Send back and Discuss left, Approve right; neither run says either.
+  - claim: layout.10
+    status: matched
+    node: AskOpen
+    by: ["1:b22", "1:b23", "2:b17", "2:b23"]
+    note: The laptop's discussion beside the item is read; the phone's Preview | Discuss switch (AsksPhone) is not.
+  - claim: layout.11
+    status: missing
+    reader_omitted: true
+    node: AsksView
+    note: AsksPhone in the cited AsksView.tsx is one list across contexts with "context · title" rows; both runs say only that a phone layout exists.
+  - claim: layout.12
+    status: matched
+    node: Desk
+    by: ["1:b4", "2:b4"]
+    note: The tiles are read; keyboard first and the Ctrl+K switcher are not in the graph.
+  - claim: layout.13
+    status: missing
+    node: Desk
+    note: The 400 px tile and where a new window goes live in wm.ts (MIN_W), which the graph neither cites nor describes.
+  - claim: layout.14
+    status: matched
+    node: SideNav
+    by: ["1:b6", "2:b6"]
+    note: Both read Waiting on you, Today and Earlier; Pinned, the cap of 10 with "All sessions · N" and one listing per session are not read, though SideNav.tsx (cited) has them.
+  - claim: layout.15
+    status: matched
+    node: QueueRow
+    by: ["1:b7", "2:b8", "2:b9"]
+    note: Oldest first and the empty heading with no sentence are not read.
+  - claim: layout.16
+    status: missing
+    reader_omitted: true
+    node: SideNav
+    note: SideNav.tsx (cited) docks Scheduled, Background, Windows and Hosts under a line that drags; the node's summary names only Hosts, so both runs left the rest out.
+  - claim: layout.17
+    status: missing
+    reader_omitted: true
+    node: SideNav
+    note: SideNav.tsx Section (cited) shows no count at 0 and fold.ts keeps each section as left; the node's artifacts say it, its summary does not.
+  - claim: layout.18
+    status: missing
+    node: App
+    note: App.tsx routes a phone to Phone (phone/Phone.tsx, one window, recents, the drawer), but the graph has no node for it and names it only as "the phone".
+  - claim: layout.19
+    status: matched
+    node: App
+    by: ["1:b2", "2:b3"]
+    note: Both views beside each other behind one switch is read; the later phase that makes the Asks view the default is a plan, not built.
+extra:
+  - by: ["1:b1", "2:b1"]
+    node: App
+    text: The page asks for sign-in first and has a pop-out mode beside the Asks view, the phone and the desk.
+  - by: ["1:b8", "2:b10"]
+    node: EmptyDesk
+    text: The empty desk offers Still running, Previous sessions, a New session per agent and Open for Files, Terminal, Browser and Hosts.
+  - by: ["1:b6", "2:b6"]
+    node: SideNav
+    text: The side bar has Your asks and Tasks sections, which the intent's side bar never lists.
+  - by: ["2:b7"]
+    node: SideNav
+    text: New session in the side bar asks for a folder through the folder picker first.
+  - by: ["1:b7", "2:b8"]
+    node: QueueRow
+    text: Each Waiting on you row carries a pin.
+  - by: ["1:b9", "2:b11"]
+    node: PreviousList
+    text: Previous sessions are listed newest first with their name and last reply, and one opens attached in a window.
+  - by: ["1:b12"]
+    node: AsksDesk
+    text: A group with no asks is not shown.
+  - by: ["1:b16", "2:b18"]
+    node: AskPlan
+    text: The plan lists the files the ask wrote above its steps and ends with an action count on How it went.
+  - by: ["1:b17", "2:b19"]
+    node: FocusPane
+    text: An unknown focus key, such as an item re-keyed by a plan read, falls back to the Overview saying "Nothing needs you here".
+  - by: ["1:b18", "2:b20"]
+    node: asksRoute
+    text: The Asks view's place (context, ask, focus, chat, discuss, fresh) is kept in the page, not the URL, so a reload or a link loses it.
+  - by: ["1:b19", "2:b21"]
+    node: asksData
+    text: The asks are re-read every 4 seconds while shown and at the end of each turn.
+  - by: ["1:b20"]
+    node: asksData
+    text: An item's key is how it was found, "file:<path>" from a step's files and "ref:<path>" from a chat's words.
+  - by: ["1:b21", "2:b22"]
+    node: desk-chat
+    text: Session windows, the new ask's chat and How it went are drawn by the chat area.
+  - by: ["1:b24", "2:b24"]
+    node: desk-items
+    text: Files, the editor, the folder picker, item focus and pins come from the items area.
+  - by: ["1:b25", "2:b25"]
+    node: desk-plans
+    text: The Waiting on you window and an ask's focus come from the plans area, whose plans the side bar and empty desk count.
+agreement:
+  run1: {claims: 25, also_in_run2: 24}
+  run2: {claims: 25, also_in_run1: 24}

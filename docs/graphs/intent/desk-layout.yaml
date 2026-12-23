@@ -1,0 +1,86 @@
+name: desk-layout
+kind: area
+scope: "The desk's layout: the Asks view (contexts, the asks in a context, what opens when one is chosen) and the old tiled desk with its lists (sessions, the waiting queue, the side lists), and switching between the two views."
+written_by: a fresh agent from design docs only, 2026-12-22
+claims:
+  - id: layout.1
+    text: 'The Asks view is a setting beside the old desk, kept in this browser, switched by "Asks view" at the side bar''s foot (on a phone, in its menu) and back by "Desk view" in the Asks view; with it off, the old desk is unchanged.'
+    source:
+      - {file: docs/asks.md, lines: "931-934"}
+      - {file: docs/decisions.md, lines: "11359-11361"}
+  - id: layout.2
+    text: 'The Asks view is the side bar''s first row, and an empty desk leads to it with a line such as "1 needs you · Open the Asks view".'
+    source: {file: docs/asks.md, lines: "980-982"}
+  - id: layout.3
+    text: 'The Asks view''s rail lists the contexts, which are the gateway''s top Projects shown as a flat list of folders (subprojects not shown), each with "N need you" and how many asks work, plus "+ Add a folder"; an ask whose folder is in no project is under "Other folders".'
+    source:
+      - {file: docs/asks.md, lines: "832-835"}
+      - {file: docs/asks.md, lines: "936-937"}
+  - id: layout.4
+    text: 'An ask is one root session started in a context together with its whole agent chain (hosted sub-agents and plan owners in any folder); a descendant is never listed as an ask of its own, and one in another folder shows that folder on its row.'
+    source: {file: docs/asks.md, lines: "838-846"}
+  - id: layout.5
+    text: 'A context''s list groups its asks under Needs you, Working and Done, each row showing its title, its latest signal ("Step 2 of 4 · …", else the last thing said), and on the right its act ("Approve ›") or how long it has worked.'
+    source:
+      - {file: docs/asks.md, lines: "938-942"}
+      - {file: docs/asks.md, lines: "982-983"}
+  - id: layout.6
+    text: 'An ask''s state (needs you, working, planning, done) is derived from the sessions, /plans and your asks, with nothing new stored, and a waiting approval is never filed under Done.'
+    source:
+      - {file: docs/asks.md, lines: "818-828"}
+      - {file: docs/asks.md, lines: "985-986"}
+  - id: layout.7
+    text: 'A new ask is started by a quiet "New ask" on the right of the context''s head, which starts a root session in the folder and opens that session''s standard chat (not a generic text box); the list shows "New ask · writing…" until the first message is sent.'
+    source: {file: docs/asks.md, lines: "961-968"}
+  - id: layout.8
+    text: 'An ask opened shows on the left its first words, its plan as itemized steps (mark, title, "after N", runner, folder) with their items nested, and "How it went" (its chat) folded; on the right the item in focus, open.'
+    source: {file: docs/asks.md, lines: "943-949"}
+  - id: layout.9
+    text: 'An ask opens on its first need, and a step waiting on the person focuses its ask; an ask in focus shows Send back and Discuss on the left and Approve on the right.'
+    source:
+      - {file: docs/asks.md, lines: "946-951"}
+  - id: layout.10
+    text: 'Discuss on an item opens that item''s discussion chat beside the item in focus on a laptop, and in its place behind a Preview | Discuss switch on a phone.'
+    source: {file: docs/asks.md, lines: "969-975"}
+  - id: layout.11
+    text: 'On a phone the Asks view is one list across all contexts, needs you first, each row "context · title", and an ask opens with its focus item first and its plan under it.'
+    source: {file: docs/asks.md, lines: "951-953"}
+  - id: layout.12
+    text: 'The old desk is tiled, with every window a session (or terminal, browser, editor) in tiles, keyboard first in the manner of i3 and sway, with a Ctrl+K switcher.'
+    source: {file: docs/decisions.md, lines: "4974-4995"}
+  - id: layout.13
+    text: 'A tile is at least 400 px wide; a new window takes a new leftmost column, else becomes the active tab of the leftmost tile, and an explicit split with no room becomes a tab with a toast.'
+    source: {file: docs/decisions.md, lines: "7322-7363"}
+  - id: layout.14
+    text: 'The old desk''s side bar lists sessions in folding sections at the top, Waiting on you (always shown), Pinned, Today and Earlier (capped at 10, ending with "All sessions · N"), each session listed once, and a waiting session shows only under Waiting on you until answered.'
+    source:
+      - {file: docs/dun-acp.md, lines: "3891-3910"}
+      - {file: docs/decisions.md, lines: "7849-7852"}
+  - id: layout.15
+    text: 'Waiting on you is one list of asks and proposals (and waiting sessions no ask accounts for), oldest first, each row naming its kind as a verb ("<session> asks: …", "<session> proposes: …") and opening its own card; empty, it is its heading alone with no sentence.'
+    source: {file: docs/decisions.md, lines: "10165-10182"}
+  - id: layout.16
+    text: 'Below the sessions, behind a draggable line, the side bar docks Scheduled, Background, Windows and Hosts, each drawn only when it has rows except Hosts, which always shows.'
+    source:
+      - {file: docs/dun-acp.md, lines: "3927-3953"}
+      - {file: docs/decisions.md, lines: "7856-7861"}
+  - id: layout.17
+    text: 'The side bar''s sections open and shut only when the person does so and stay as they were left, and no side-bar count shows a 0.'
+    source:
+      - {file: docs/dun-acp.md, lines: "3868-3873"}
+      - {file: docs/decisions.md, lines: "11344-11351"}
+  - id: layout.18
+    text: 'On a phone the old desk shows one window (the focused tile''s active window) with recents, no tiles, and the side bar as a drawer with the same sections.'
+    source:
+      - {file: docs/decisions.md, lines: "5052-5070"}
+      - {file: docs/dun-acp.md, lines: "3963-3965"}
+  - id: layout.19
+    text: 'The Asks view is planned to become the default in a later phase, with your asks merged in and the Plans window''s separate views going; until then both views stay, each phase shipping a working desk.'
+    source: {file: docs/asks.md, lines: "988-1008"}
+gaps:
+  - 'The docs do not say whether switching between the Asks view and the old desk keeps what was open or focused (an open ask, a tile''s windows) on return.'
+  - 'The docs do not say which view a first-time person sees before the Asks view becomes the default, beyond the empty desk leading to it.'
+  - 'The docs do not say how the contexts in the rail are ordered, or which context is selected when the Asks view opens.'
+  - 'The docs do not say whether the Asks view shows the old side bar''s docked lists (Scheduled, Background, Windows, Hosts) or sessions that are not asks.'
+  - 'Carl rated the Asks view "0 out of 10 for usability" (docs/ux-desk.md 142-152), but no decision yet says what in its layout must change.'
+  - 'The Asks view''s Done group has no stated cap or ordering, unlike the old side bar''s Earlier.'

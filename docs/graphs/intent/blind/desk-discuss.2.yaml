@@ -1,0 +1,99 @@
+graph: desk-discuss
+run: 2
+claims:
+  - id: b1
+    node: ItemDiscussion
+    text: Opening an item only looks up its discussion; nothing runs until the person writes to it or presses Discuss.
+    evidence: {file: desk/src/plans/Discussion.tsx, symbol: ItemDiscussion}
+  - id: b2
+    node: ItemDiscussion
+    text: The person's first message to an item is sent as the first message of a newly started sub-agent of the owner session, and is queued if the discussion is not yet connected.
+    evidence: {file: desk/src/plans/Discussion.tsx, symbol: ItemDiscussion}
+  - id: b3
+    node: ItemDiscussion
+    text: When the owner reports no discussions, the person sees the owner's own chat headed "Opening the owner's chat…" instead of a discussion.
+    evidence: {file: desk/src/plans/Discussion.tsx, symbol: ItemDiscussion}
+  - id: b4
+    node: ItemDiscussion
+    text: Once a discussion exists, a line over its chat says what it is about, with a tip that it is answered by a sub-agent for this item alone and that nothing changes until the person answers.
+    evidence: {file: desk/src/plans/Discussion.tsx, symbol: ItemDiscussion}
+  - id: b5
+    node: ItemDiscussion
+    text: If the lookup or start fails, the person sees the error text in a status line, and an empty start shows "The discussion did not start."
+    evidence: {file: desk/src/plans/Discussion.tsx, symbol: ItemDiscussion}
+  - id: b6
+    node: ItemDiscussion
+    text: Reopening the same item finds the same discussion sub-agent and its conversation again, and a discussion's session is keyed by the owner session and the sub-agent number.
+    evidence: {file: desk/src/plans/Discussion.tsx, symbol: discussionKey}
+  - id: b7
+    node: ItemDiscussion
+    text: A composer starts with the item quoted when a prefill is given, unless the person already has a draft for that discussion.
+    evidence: {file: desk/src/plans/Discussion.tsx, symbol: ItemDiscussion}
+  - id: b8
+    node: DiscussPane
+    text: The pane shows "About <item> · discussion" with a close button, above the item's discussion.
+    evidence: {file: desk/src/asks/AskPane.tsx, symbol: DiscussPane}
+  - id: b9
+    node: DiscussPane
+    text: When an item has no discuss target the pane shows the owner's chat with "Opening its chat…" in place of a discussion.
+    evidence: {file: desk/src/asks/AskPane.tsx, symbol: DiscussPane}
+  - id: b10
+    node: DiscussPane
+    text: When the discussion has written the item's file, a "new version ready · see it" button appears on the phone, where there is no close button, to return to the preview.
+    evidence: {file: desk/src/asks/AskPane.tsx, symbol: DiscussPane}
+  - id: b11
+    node: DiscussPane
+    text: The pane renders nothing at all when the item has no discuss target.
+    evidence: {file: desk/src/asks/AskPane.tsx, symbol: discussTarget}
+  - id: b12
+    node: discussStore
+    text: The store asks the owner's agent for an item's sub-agent number, answering 0 when none exists yet and an error message when the request fails.
+    evidence: {file: desk/src/store.ts, symbol: discuss}
+  - id: b13
+    node: discussStore
+    text: The store reports no discuss method, so the discussion is not offered, when the agent's initialize did not advertise one or its connection has not said yet.
+    evidence: {file: desk/src/store.ts, symbol: discussOf}
+  - id: b14
+    node: discussStore
+    text: A lookup waits until the owner session's connection is loaded before sending the request.
+    evidence: {file: desk/src/store.ts, symbol: discuss}
+  - id: b15
+    node: epDiscuss
+    text: The endpoint refuses a request without a session id and a step, yours or review, and refuses an identical request that is still being asked.
+    evidence: {file: internal/acp/discuss.go, symbol: discuss}
+  - id: b16
+    node: epDiscuss
+    text: The endpoint passes the question to dun as a control command and returns the sub-agent number and whether this call started it, or the engine's error, or "dun did not answer discuss" after a minute.
+    evidence: {file: internal/acp/discuss.go, symbol: discuss}
+  - id: b17
+    node: svcDiscuss
+    text: Asking to discuss a step that holds no proposal or waiting ask is refused with an error, unless a discussion already exists for it.
+    evidence: {file: internal/harness/discuss.go, symbol: Discuss}
+  - id: b18
+    node: svcDiscuss
+    text: A second request for the same item returns the same sub-agent, and a lookup without start returns none rather than creating one.
+    evidence: {file: internal/harness/discuss.go, symbol: Discuss}
+  - id: b19
+    node: svcDiscuss
+    text: A discussion cannot start when the session already runs its maximum of sub-agents, and the person is told to Discuss again when one finishes.
+    evidence: {file: internal/harness/discuss.go, symbol: startDiscussion}
+  - id: b20
+    node: svcDiscuss
+    text: A discussion for a file or link a message named is keyed by that path or URL, and is started when the person first writes to it.
+    evidence: {file: internal/harness/discussitem.go, symbol: DiscussItem}
+  - id: b21
+    node: askCtl
+    text: A main agent's question becomes a waiting step in the session's plan, returns to the agent at once with the step id, and waits for no one to answer.
+    evidence: {file: internal/harness/askctl.go, symbol: askNode}
+  - id: b22
+    node: askCtl
+    text: If dund cannot keep the question as an ask, the step is dropped and the agent is told the question was not kept.
+    evidence: {file: internal/harness/askctl.go, symbol: askNode}
+  - id: b23
+    node: askCtl
+    text: A question from a session with no user is refused with advice to decide alone, and in a round dun started it is refused with advice to put the ask on a step.
+    evidence: {file: internal/harness/askctl.go, symbol: askUser}
+  - id: b24
+    node: askCtl
+    text: A sub-agent's question, or one with no dund to keep it, is asked in the turn and the agent waits for the person's answer, optionally up to a timeout.
+    evidence: {file: internal/harness/askctl.go, symbol: askUser}

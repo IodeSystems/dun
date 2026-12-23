@@ -1,0 +1,153 @@
+graph: desk-layout
+run: 1
+claims:
+- id: b1
+  node: App
+  text: The page asks for sign-in first, then shows pop-out, the Asks view, the phone layout or the desk.
+  evidence:
+    file: desk/src/App.tsx
+    symbol: App
+- id: b2
+  node: App
+  text: With the Asks switch on, the page shows the Asks view in place of the tiled desk.
+  evidence:
+    file: desk/src/App.tsx
+    symbol: AsksShell
+- id: b3
+  node: asksToggle
+  text: The Asks switch is kept in this browser's localStorage under dun-acp.asksView and survives a reload.
+  evidence:
+    file: desk/src/asks/toggle.ts
+    symbol: setAsksView
+- id: b4
+  node: Desk
+  text: 'The desk draws each open window as a tile by kind: a session, Waiting on you, files or an editor.'
+  evidence:
+    file: desk/src/App.tsx
+    symbol: Tile
+- id: b5
+  node: Desk
+  text: With no window open the desk shows the empty desk.
+  evidence:
+    file: desk/src/App.tsx
+    symbol: Desk
+- id: b6
+  node: SideNav
+  text: The side bar lists New session, Asks view, Waiting on you, Your asks, Tasks, Today, Earlier and Hosts, with sessions labelled by folder, agent, host and state.
+  evidence:
+    file: desk/src/nav/SideNav.tsx
+    symbol: SideNav
+- id: b7
+  node: QueueRow
+  text: 'Each waiting item in the side bar reads ''<folder> proposes: <what>'' or ''<folder> asks: <question>'', has a pin, and opens the queue at that item when clicked.'
+  evidence:
+    file: desk/src/nav/SideNav.tsx
+    symbol: QueueRow
+- id: b8
+  node: EmptyDesk
+  text: The empty desk says 'Nothing open' or 'N need you' and offers Open the Asks view, Still running, Previous sessions, a New session per agent, and Open for Files, Terminal, Browser and Hosts.
+  evidence:
+    file: desk/src/EmptyDesk.tsx
+    symbol: EmptyDesk
+- id: b9
+  node: PreviousList
+  text: Previous sessions are listed newest first, each labelled with its name and last reply.
+  evidence:
+    file: desk/src/SessionList.tsx
+    symbol: PreviousList
+- id: b10
+  node: AsksView
+  text: The Asks view shows the laptop layout or the phone layout over the same list of asks.
+  evidence:
+    file: desk/src/asks/AsksView.tsx
+    symbol: AsksView
+- id: b11
+  node: AsksDesk
+  text: The contexts rail shows each folder with its 'N need you' and 'N working' counts, plus '+ Add a folder' and 'Desk view'.
+  evidence:
+    file: desk/src/asks/AsksView.tsx
+    symbol: AsksDesk
+- id: b12
+  node: AsksDesk
+  text: A context's asks are grouped Needs you, Working and Done, and a group with no asks is not shown.
+  evidence:
+    file: desk/src/asks/AsksView.tsx
+    symbol: AskGroups
+- id: b13
+  node: AskRow
+  text: "An ask row shows its title and latest signal, with 'Approve \u203A' style text on the right when it needs the person, an age in minutes or hours while working, and 'done' when finished."
+  evidence:
+    file: desk/src/asks/AsksView.tsx
+    symbol: rightOf
+- id: b14
+  node: NewAsk
+  text: New ask starts a root session in the context's folder and opens its chat, and the first message sent there becomes the ask.
+  evidence:
+    file: desk/src/asks/AsksView.tsx
+    symbol: NewAsk
+- id: b15
+  node: AskOpen
+  text: An open ask shows a back link to its context, its title and its plan on the left, with the item in focus or How it went on the right.
+  evidence:
+    file: desk/src/asks/AsksView.tsx
+    symbol: AskOpen
+- id: b16
+  node: AskPlan
+  text: The ask's plan lists the files it wrote, its steps with marks and helpers, and a 'How it went' link with an action count at the foot.
+  evidence:
+    file: desk/src/asks/AskPane.tsx
+    symbol: AskPlan
+- id: b17
+  node: FocusPane
+  text: The pane shows the ask, step or item named by the focus key, and an unknown key shows 'Nothing needs you here'.
+  evidence:
+    file: desk/src/asks/AskPane.tsx
+    symbol: FocusPane
+- id: b18
+  node: asksRoute
+  text: The Asks view's route covers context, ask, focus, chat, discuss and fresh, and none of it appears in the page URL.
+  evidence:
+    file: desk/src/asks/data.ts
+    symbol: Route
+- id: b19
+  node: asksData
+  text: The asks data is re-read every 4 seconds while shown and at the end of each turn.
+  evidence:
+    file: desk/src/asks/data.ts
+    symbol: useAsks
+- id: b20
+  node: asksData
+  text: An item found in a step's files is keyed 'file:<path>' and one found in a chat's words is keyed 'ref:<path>'.
+  evidence:
+    file: desk/src/asks/model.ts
+    symbol: refItems
+- id: b21
+  node: desk-chat
+  text: Chat windows, the new ask's first chat and How it went are drawn by the chat area, and the layout starts and resumes sessions through it.
+  evidence:
+    file: desk-layout.yaml
+    symbol: desk-chat
+- id: b22
+  node: desk-discuss
+  text: An ask's discussion opens beside it through the discuss area's pane.
+  evidence:
+    file: desk-layout.yaml
+    symbol: desk-discuss
+- id: b23
+  node: desk-discuss
+  text: An ask's discussion opens beside it through the discuss area's pane.
+  evidence:
+    file: desk-layout.yaml
+    symbol: desk-discuss
+- id: b24
+  node: desk-items
+  text: Files, the editor, the folder picker, item focus and pinning come from the items area and the layout opens them.
+  evidence:
+    file: desk-layout.yaml
+    symbol: desk-items
+- id: b25
+  node: desk-plans
+  text: The Waiting on you window, ask focus and the queue come from the plans area, and the side bar and empty desk count its asks.
+  evidence:
+    file: desk-layout.yaml
+    symbol: desk-plans

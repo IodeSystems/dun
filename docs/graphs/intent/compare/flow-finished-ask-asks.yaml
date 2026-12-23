@@ -1,0 +1,114 @@
+graph: flow-finished-ask-asks
+judge: a fresh agent, 2026-12-22
+intent:
+  - claim: finished-ask.asks.1
+    status: matched
+    node: site
+    by: ["1:b6", "1:b16", "2:b6", "2:b15"]
+    note: The done ask and getting its file on screen are read; the working launch plan at step 1 of 3 is in the site node's summary but neither run names it.
+  - claim: finished-ask.asks.2
+    status: matched
+    node: contexts
+    by: ["1:b1"]
+    note: Only the Desk view switch back is read; the way in (the side bar's first row, Asks view in toggle.ts) is before the flow's first state.
+  - claim: finished-ask.asks.3
+    status: matched
+    node: contexts
+    by: ["1:b1", "1:b2", "2:b1", "2:b2"]
+  - claim: finished-ask.asks.4
+    status: matched
+    node: site
+    by: ["1:b4", "1:b5", "2:b4", "2:b5"]
+  - claim: finished-ask.asks.5
+    status: matched
+    node: site
+    by: ["1:b6"]
+  - claim: finished-ask.asks.6
+    status: missing
+    reader_omitted: true
+    node: site
+    note: model.ts stateOf puts any ask with a need or a waiting session under Needs you before it can be done; the site fixture has no waiting approval to show it.
+  - claim: finished-ask.asks.7
+    status: matched
+    node: ask
+    by: ["1:b7", "1:b8", "2:b7"]
+    note: The fold reads "How it went · 1 action" (plain words, "action" and "helper") rather than "N tool calls · K sub-agents".
+  - claim: finished-ask.asks.8
+    status: missing
+    node: ask
+    note: The process is folded, but a done ask opens on an overview saying "Nothing needs you here", not on the checklist it was asked for; the artifact leads only after a click.
+  - claim: finished-ask.asks.9
+    status: matched
+    node: ask
+    by: ["1:b8", "2:b7"]
+  - claim: finished-ask.asks.10
+    status: matched
+    node: doc
+    by: ["1:b16", "2:b15"]
+    note: Files named in the chat or plan open in place; neither run reads an item's own status or a step's report as items.
+  - claim: finished-ask.asks.11
+    status: matched
+    node: doc
+    by: ["1:b16", "1:b17", "2:b15", "2:b16", "2:b19"]
+  - claim: finished-ask.asks.12
+    status: matched
+    node: doc
+    by: ["1:b17", "2:b16"]
+    note: The document is shown rendered; DocumentPane's revisions and diff exist but a never-revised checklist does not show them.
+  - claim: finished-ask.asks.13
+    status: matched
+    node: doc
+    by: ["2:b19"]
+  - claim: finished-ask.asks.14
+    status: missing
+    reader_omitted: true
+    node: contexts
+    note: AsksView.tsx AsksPhone is the one list across the contexts, needs you first; the flow has no phone state, so neither run read it.
+  - claim: finished-ask.asks.15
+    status: missing
+    reader_omitted: true
+    node: doc
+    note: AsksPhone puts Preview | Discuss over the open item (ItemSwitch, DiscussPeek); the flow has no phone state.
+extra:
+  - by: ["1:b3", "2:b3"]
+    node: contexts
+    text: The contexts and asks are re-read every 4 seconds while the view shows, not only when a turn ends.
+  - by: ["1:b4"]
+    node: site
+    text: A context's list has a New ask control.
+  - by: ["2:b4"]
+    node: site
+    text: A group with no asks is not shown.
+  - by: ["2:b20"]
+    node: site
+    text: The many fixture's notes context opens a done ask by the same clicks.
+  - by: ["1:b9", "2:b8"]
+    node: ask
+    text: A done ask opens on an overview, Done, its last words and "Nothing needs you here", with no answer bar.
+  - by: ["1:b10", "2:b9"]
+    node: ask
+    text: A focus whose key no longer matches after a plan re-read silently falls back to the overview.
+  - by: ["1:b12", "2:b11"]
+    node: how
+    text: How it went shows "Opening its chat…" until the root session is attached and loaded.
+  - by: ["1:b13", "2:b12"]
+    node: how
+    text: How it went is the full session window with a composer, so the person can message a finished ask's session.
+  - by: ["1:b14", "2:b13"]
+    node: how
+    text: The chat runs over one reconnecting websocket per agent, relayed by the gateway.
+  - by: ["1:b15"]
+    node: how
+    text: The route lives in the page, not the URL, so a reload does not return to the open ask.
+  - by: ["2:b14"]
+    node: how
+    text: An earlier session that is not live is attached from the gateway's session list to be read.
+  - by: ["1:b18", "2:b17"]
+    node: doc
+    text: The file's text is read from the host through the gateway's /fs/ route.
+  - by: ["1:b19", "2:b18"]
+    node: doc
+    text: A file that cannot be read shows "This file cannot be read from here" in place of its text.
+agreement:
+  run1: {claims: 19, also_in_run2: 17}
+  run2: {claims: 20, also_in_run1: 17}

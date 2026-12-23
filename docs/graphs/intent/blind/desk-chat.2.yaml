@@ -1,0 +1,91 @@
+graph: desk-chat
+run: 2
+claims:
+  - id: b1
+    node: SessionTile
+    text: A session window shows the session's log rows (messages, tool calls and asks), a plan line and a composer.
+    evidence: {file: desk/src/tiles/SessionTile.tsx, symbol: SessionTile}
+  - id: b2
+    node: SessionTile
+    text: Inside a chat pane the session window labels its composer "Ask about this item" instead of "Message <name>" and shows no bar.
+    evidence: {file: desk/src/tiles/SessionTile.tsx, symbol: composerName}
+  - id: b3
+    node: SessionTile
+    text: The session window reads its session's state from the desk store, so every chat on the desk draws from the same store.
+    evidence: {file: desk/src/store.ts, symbol: State}
+  - id: b4
+    node: ComposerBar
+    text: Under the message box the composer bar offers This computer, Tool calls, Servers and rules, Done when, Model and thinking, and Send.
+    evidence: {file: desk/src/tiles/SessionTile.tsx, symbol: ComposerBar}
+  - id: b5
+    node: ComposerBar
+    text: The This computer menu opens Files, Terminal or Browser for the session's folder.
+    evidence: {file: desk/src/tiles/Composer.tsx, symbol: PcMenu}
+  - id: b6
+    node: ComposerBar
+    text: Choosing Files from the composer bar hands the folder to the items area's file tile.
+    evidence: {text: "ComposerBar calls desk-items at FilesTile (openFiles)"}
+  - id: b7
+    node: ComposerBar
+    text: Pressing Send passes the typed message to the desk store, which sends it for the session.
+    evidence: {file: desk/src/store.ts, symbol: send}
+  - id: b8
+    node: WaitingLink
+    text: A session tile's tab bar shows an "N waiting on you" link with a dot while that session has asks waiting, and hides it at zero.
+    evidence: {file: desk/src/plans/ChatAsks.tsx, symbol: WaitingLink}
+  - id: b9
+    node: WaitingLink
+    text: Clicking the waiting link opens the Waiting on you view filtered to that chat and its sub-agents.
+    evidence: {file: desk/src/plans/ChatAsks.tsx, symbol: openWaiting}
+  - id: b10
+    node: ChatPane
+    text: A chat pane draws a session's chat inside another view and shows "Opening the session…" until the session has loaded.
+    evidence: {file: desk/src/artifact/ChatPane.tsx, symbol: ChatPane}
+  - id: b11
+    node: FreshChat
+    text: A new ask shows a "New ask" header with its context and path over a session window, beside the list of asks.
+    evidence: {file: desk/src/asks/AsksView.tsx, symbol: FreshChat}
+  - id: b12
+    node: FreshChat
+    text: The first message typed in a new ask's chat is the ask itself, started as a new root session in that folder.
+    evidence: {file: desk/src/asks/AsksView.tsx, symbol: NewAsk}
+  - id: b13
+    node: HowItWent
+    text: How it went shows the ask's own root-session chat in place of the item that was in focus.
+    evidence: {file: desk/src/asks/AskPane.tsx, symbol: HowItWent}
+  - id: b14
+    node: sessionsStore
+    text: The desk store starts a session in a folder, attaches an earlier one, or resumes one, and keeps hosts, sessions, windows and layout.
+    evidence: {file: desk/src/store.ts, symbol: startSession}
+  - id: b15
+    node: sessionsStore
+    text: A message sent while the session is not connected waits in a queue and goes out once the connection is back.
+    evidence: {file: desk/src/store.ts, symbol: send}
+  - id: b16
+    node: sessionsStore
+    text: A session whose connection drops shows as reconnecting and the person can retry it now.
+    evidence: {file: desk/src/store.ts, symbol: resumeSession}
+  - id: b17
+    node: AcpConn
+    text: The desk keeps one websocket per agent on a host and speaks JSON-RPC over it, reconnecting with backoff when it drops.
+    evidence: {file: desk/src/acp.ts, symbol: AcpConn}
+  - id: b18
+    node: epAcp
+    text: The gateway's /a/<agent>/acp route relays the websocket's ACP traffic to the managed dun.
+    evidence: {file: internal/acpgw/server.go, symbol: serveACPRoute}
+  - id: b19
+    node: epAcp
+    text: The connection's initialize advertises discussion support and a discuss request reaches the discussion area through the same route.
+    evidence: {file: internal/acp/discuss.go, symbol: methodDiscuss}
+  - id: b20
+    node: logged
+    text: The desk lists each host's live and earlier sessions for the side bar, Previous sessions and the asks.
+    evidence: {file: desk/src/recent.ts, symbol: useLogged}
+  - id: b21
+    node: epSessions
+    text: GET /sessions returns the host's sessions, the gateway's and dund's, each with its last line and activity.
+    evidence: {file: internal/acpgw/sessions.go, symbol: serveSessions}
+  - id: b22
+    node: desk-plans
+    text: The waiting link hands off to the plans area's view, so answering asks happens there rather than in the chat.
+    evidence: {file: desk/src/store.ts, symbol: openQueue}

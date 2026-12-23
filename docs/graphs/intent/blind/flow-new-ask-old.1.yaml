@@ -1,0 +1,83 @@
+graph: flow-new-ask-old
+run: 1
+claims:
+  - id: b1
+    node: desk
+    text: 'With nothing open the desk shows a side bar with New session, Waiting on you, Tasks, Today and Hosts beside an empty main area reading "Nothing open".'
+    evidence: {file: desk/src/EmptyDesk.tsx, symbol: EmptyDesk}
+  - id: b2
+    node: desk
+    text: 'The empty desk lists Previous sessions, newest first, and opening one attaches it in a window.'
+    evidence: {file: desk/src/SessionList.tsx, symbol: PreviousList}
+  - id: b3
+    node: desk
+    text: 'The empty desk also offers a New session control per agent and Open entries for Files, Terminal, Browser and Hosts, so New session appears in more than one place on the first screen.'
+    evidence: {file: desk/src/EmptyDesk.tsx, symbol: EmptyDesk}
+  - id: b4
+    node: desk
+    text: 'The side bar lists each session as folder, agent, host and state under Today.'
+    evidence: {file: desk/src/nav/SideNav.tsx, symbol: SideNav}
+  - id: b5
+    node: picker
+    text: 'Clicking New session in the side bar opens the folder picker instead of starting a session at once.'
+    evidence: {file: desk/src/nav/SideNav.tsx, symbol: newSession}
+  - id: b6
+    node: picker
+    text: 'The folder picker shows the host''s folders and a path field the person can type or paste into.'
+    evidence: {file: desk/src/FolderPicker.tsx, symbol: FolderPicker}
+  - id: b7
+    node: picker
+    text: 'The picker''s folder list is read from the host''s files endpoint.'
+    evidence: {file: internal/acpgw/files.go, symbol: serveFiles}
+  - id: b8
+    node: picked
+    text: 'Clicking a folder such as site marks it picked and makes Start session here the primary button.'
+    evidence: {file: desk/src/FolderPicker.tsx, symbol: pickFolder}
+  - id: b9
+    node: picked
+    text: 'The picker also offers Add a folder, which marks a project.'
+    evidence: {file: desk/src/FolderPicker.tsx, symbol: FolderPicker}
+  - id: b10
+    node: picked
+    text: 'With a very long folder name the picked state still shows the folder and the start button.'
+    evidence: {file: /tmp/claude-1000/s/058664101904/scratchpad/blind-in/flow-new-ask-old.yaml, text: quarterly-roadmap-and-planning-notes-for-the-platform-team}
+  - id: b11
+    node: session
+    text: 'Start session here opens a new session tile in the chosen folder with an empty chat and a composer labelled "Message site".'
+    evidence: {file: desk/src/store.ts, symbol: startSession}
+  - id: b12
+    node: session
+    text: 'Starting a session opens an agent connection, one websocket per agent on the host, through the gateway''s ACP route.'
+    evidence: {file: desk/src/acp.ts, symbol: AcpConn}
+  - id: b13
+    node: session
+    text: 'The new session''s composer has a bar beneath it with This computer, Tool calls, Servers and rules, Done when, Model and thinking, and Send.'
+    evidence: {file: desk/src/tiles/SessionTile.tsx, symbol: ComposerBar}
+  - id: b14
+    node: composing
+    text: 'Clicking the Message box focuses the composer so the cursor is in it.'
+    evidence: {file: desk/src/tiles/SessionTile.tsx, symbol: ComposerBar}
+  - id: b15
+    node: composing
+    text: 'The composer''s This computer menu opens Files, Terminal and Browser for the session''s folder.'
+    evidence: {file: desk/src/tiles/Composer.tsx, symbol: PcMenu}
+  - id: b16
+    node: typed
+    text: 'Typing the question puts the text in the composer and makes Send available.'
+    evidence: {file: desk/src/tiles/SessionTile.tsx, symbol: ComposerBar}
+  - id: b17
+    node: reply
+    text: 'Pressing Enter on a desktop sends the message to the agent, while on a phone Enter is a new line and only Send sends.'
+    evidence: {file: desk/src/tiles/SessionTile.tsx, symbol: SessionTile}
+  - id: b18
+    node: reply
+    text: 'A message sent before the connection is ready is queued and shown as a pending row until it is delivered.'
+    evidence: {file: desk/src/store.ts, symbol: send}
+  - id: b19
+    node: reply
+    text: 'The question appears in the session''s chat followed by the model''s reply.'
+    evidence: {file: desk/src/tiles/SessionTile.tsx, symbol: SessionTile}
+  - id: b20
+    node: reply
+    text: 'Messages and replies travel over the agent''s websocket to the gateway, which relays them to the managed dun.'
+    evidence: {file: internal/acpgw/server.go, symbol: serveACPRoute}

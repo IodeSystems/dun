@@ -1,0 +1,75 @@
+graph: flow-approve-proposal-asks
+run: 2
+claims:
+  - id: b1
+    node: contexts
+    text: 'The Asks view opens on a rail of contexts with a greeting and the line "work 1 needs you for the first context.'
+    evidence: {text: "contexts summary: The rail: greet, work 1 needs you"}
+  - id: b2
+    node: contexts
+    text: 'Clicking the "work context in the rail opens that context''s list of asks.'
+    evidence: {text: "edge contexts -> work, click work"}
+  - id: b3
+    node: contexts
+    text: 'The rail''s contents come from the asks data that AsksView and AsksDesk read.'
+    evidence: {text: "contexts serves AsksView, AsksDesk, asksData"}
+  - id: b4
+    node: work
+    text: 'Work''s asks list shows a "Needs you" group holding the ask, with an "Approve › cue at its right.'
+    evidence: {text: "work summary: Needs you: the ask, Approve on its right"}
+  - id: b5
+    node: work
+    text: 'Each ask appears as a row, and the row for "Can we summarize the work done on friday? can be clicked to open it.'
+    evidence: {text: "edge work -> ask, click Can we summarize the work done on friday?"}
+  - id: b6
+    node: work
+    text: 'With very long context and ask names, the list still shows the ask rows under the long-named context.'
+    evidence: {text: "work state fixture long, variant long-names"}
+  - id: b7
+    node: ask
+    text: 'Opening the ask loads its plan from the plans endpoint and shows it open with the proposal in focus.'
+    evidence: {text: "edge work -> ask serves plansStore, epPlans, svcAsks"}
+  - id: b8
+    node: ask
+    text: 'The open ask shows "Step 3 and the post for #team as a proposal document in the focus pane.'
+    evidence: {text: "ask summary: Step 3 · the post for #team: ProposalDoc"}
+  - id: b9
+    node: ask
+    text: 'The answer bar puts Approve on the right and Send back and Discuss on the left.'
+    evidence: {text: "ask summary: Approve on the right, Send back and Discuss on the left"}
+  - id: b10
+    node: ask
+    text: 'The ask''s plan, with its steps, is listed beside the focus pane while the ask is open.'
+    evidence: {text: "ask serves AskPlan, FocusPane, AskFocus"}
+  - id: b11
+    node: ask
+    text: 'A step with a "you" mark is where the signal line gets its text, in the form "Step N of M · title.'
+    evidence: {file: desk/src/asks/model.ts, symbol: stateOf}
+  - id: b12
+    node: done
+    text: 'Clicking Approve sends the answer to the answer endpoint, which records it for the ask in the plans store.'
+    evidence: {text: "edge ask -> done serves AskAnswerBar, plansStore, epAnswer, svcAsks"}
+  - id: b13
+    node: done
+    text: 'After Approve the ask shows "DONE" and "Nothing needs you here.'
+    evidence: {text: "done summary: DONE ... Nothing needs you here."}
+  - id: b14
+    node: done
+    text: 'After Approve the left side shows only "How it went · 1 helper, with no steps and no team-post.md item.'
+    evidence: {file: desk/src/asks/model.ts, symbol: stepsOf}
+  - id: b15
+    node: done
+    text: 'Once the plan closes, the ask has no steps to list, so the person cannot see what the approval did.'
+    evidence: {file: desk/src/asks/model.ts, symbol: stepsOf}
+  - id: b16
+    node: done
+    text: 'The ask''s signal line after Approve is the last message, which still reads "Waiting on you: - Proposal: the post for #team.'
+    evidence: {file: desk/src/asks/model.ts, symbol: stateOf}
+  - id: b17
+    node: done
+    text: 'An ask with no plan and nothing waiting is classed done and its signal is its last line.'
+    evidence: {file: desk/src/asks/model.ts, symbol: stateOf}
+  - id: b18
+    node: done
+    text: 'The person has no step or button in the done state to see the result of the approval, so they can stop there with a stale "waiting on you line.'
+    evidence: {text: "done stuck"}

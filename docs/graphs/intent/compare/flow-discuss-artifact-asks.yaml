@@ -1,0 +1,120 @@
+graph: flow-discuss-artifact-asks
+judge: a fresh agent, 2026-12-22
+intent:
+  - claim: discuss-artifact.asks.1
+    status: missing
+    reader_omitted: true
+    node: contexts
+    by: []
+    note: The graph starts inside the Asks view; the switch is in the code it cites (asks/toggle.ts, "Desk view" in AsksView.tsx, "Open the Asks view" in EmptyDesk.tsx), and neither reader went before the rail.
+  - claim: discuss-artifact.asks.2
+    status: matched
+    node: contexts
+    by: ["1:b1", "2:b1"]
+  - claim: discuss-artifact.asks.3
+    status: matched
+    node: work
+    by: ["1:b2", "1:b3", "2:b3", "2:b4"]
+    note: Only Needs you is read; the fixture's work context has nothing under Working or Done.
+  - claim: discuss-artifact.asks.4
+    status: matched
+    node: work
+    by: ["1:b3", "2:b4"]
+  - claim: discuss-artifact.asks.5
+    status: matched
+    node: ask
+    by: ["1:b5", "2:b7"]
+    note: Both read the plan's steps with the file nested; neither read the first words, "after N", "a helper" or How it went, which the code has (AskPane.tsx, model.ts howItWent).
+  - claim: discuss-artifact.asks.6
+    status: matched
+    node: ask
+    by: ["1:b5", "2:b7"]
+    note: The file under "Write the summary" is read; the quiet "wrote" mark is not mentioned (model.ts sets made "wrote").
+  - claim: discuss-artifact.asks.7
+    status: matched
+    node: file
+    by: ["1:b8", "2:b9", "2:b10"]
+  - claim: discuss-artifact.asks.8
+    status: matched
+    node: file
+    by: ["1:b8", "2:b10"]
+  - claim: discuss-artifact.asks.9
+    status: missing
+    node: discuss
+    by: ["1:b11", "2:b13"]
+    note: Both read that Discuss asks the owner for the item's sub-agent, but the pane they saw is the ask's main chat, because discussOf is null and the lookup returns nothing.
+  - claim: discuss-artifact.asks.10
+    status: matched
+    node: discuss
+    by: ["1:b10", "1:b14", "1:b15", "2:b12", "2:b15", "2:b16", "2:b17"]
+    note: Heading and the standard chat's composer match; the chat under them is the wrong one (claim 9).
+  - claim: discuss-artifact.asks.11
+    status: missing
+    reader_omitted: true
+    node: discuss
+    by: []
+    note: The graph draws no phone state; the code has it (AskPane.tsx ItemSwitch "Preview | Discuss ·N", DiscussPeek).
+  - claim: discuss-artifact.asks.12
+    status: missing
+    node: lost
+    by: []
+    note: The question goes to the main chat and the pane closes; no reply is on screen (1:b16, 1:b19, 2:b18, 2:b21 say the opposite).
+  - claim: discuss-artifact.asks.13
+    status: missing
+    node: discuss
+    by: []
+    note: No discussion sub-agent is started in this flow, so it has no side bar row, no Background entry and no <session>.<n> window.
+  - claim: discuss-artifact.asks.14
+    status: missing
+    node: lost
+    by: []
+    note: The main chat is exactly who hears the question here.
+  - claim: discuss-artifact.asks.15
+    status: missing
+    node: discuss
+    by: []
+    note: The lookup is not tried again, so Discuss again or a reopen finds the main chat, not a kept discussion; reload is not drawn.
+  - claim: discuss-artifact.asks.16
+    status: missing
+    node: lost
+    by: []
+    note: No discussion answers, so nothing researches the plan or files or asks the parent.
+  - claim: discuss-artifact.asks.17
+    status: missing
+    node: lost
+    by: []
+    note: After the question the file is re-keyed and moves to the top items (1:b17, 2:b19); "new version ready · see it ›" is in DiscussPane but never reached.
+extra:
+  - by: ["1:b4", "2:b5"]
+    node: work
+    text: A context with a very long folder name lists its asks in the same view (the long-names variant).
+  - by: ["1:b6", "2:b8"]
+    node: ask
+    text: The open ask puts its pending proposal in focus on the right with Approve, Send back and Discuss, Approve on the right.
+  - by: ["1:b7", "2:b6"]
+    node: ask
+    text: Opening an ask reads its plan from the plans service into the plans store.
+  - by: ["1:b9", "2:b9"]
+    node: file
+    text: The file's text is read through the host's file endpoint when it is put in focus.
+  - by: ["1:b12", "1:b13", "2:b14"]
+    node: discuss
+    text: When the owner's connection has not yet answered initialize, the pane shows the owner's main chat under the discussion title and never looks again.
+  - by: ["1:b16", "2:b18"]
+    node: lost
+    text: Enter sends the question to the owner's main chat over ACP, not to a discussion.
+  - by: ["1:b17", "2:b19", "2:b21"]
+    node: lost
+    text: After the send the plan is read again, the file is re-keyed and moves to the ask's top items, and the plan reads Step 1 of 1.
+  - by: ["1:b18", "1:b19", "2:b20"]
+    node: lost
+    text: The focus key then matches nothing, the focus falls to the Overview ("Nothing needs you here."), the discussion pane closes and the reply is not on screen.
+  - by: ["2:b2"]
+    node: contexts
+    text: The Asks view's data is re-read every few seconds and at each turn's end, so counts update without a click.
+  - by: ["2:b11"]
+    node: file
+    text: Passages of the rendered file can be selected.
+agreement:
+  run1: {claims: 19, also_in_run2: 19}
+  run2: {claims: 21, also_in_run1: 19}

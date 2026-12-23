@@ -86,7 +86,7 @@ nodes:
         replay: ["click Message", "type hi"]   # the fallback only: click | type | key | until <text>
         chain: new-ask-asks      # a replay that changes the data: its own machine (below)
     artifacts:                   # as many as apply, every node, each with how it bears and what it implies
-      - type: decision           # render | mockup | doc | decision | ref | link | code | trial | issue
+      - type: decision           # render | mockup | doc | decision | ref | link | code | trial | issue | finding
         target: docs/decisions.md#what-opens-the-signal-of-the-thing-in-focus-carl-2026-12-20
         title: "What opens: the signal of the thing in focus (Carl 2026-12-20)"
         relevance: how it bears on this node, a sentence or two
@@ -224,6 +224,12 @@ and no trial, until its trial exists.
   the trial pressed (`clicked [button] "site 1 working"`). Off this machine
   the test logs it and skips that part. `bin/graph-view --check` requires
   the trial and the renders.
+
+**Intent** (docs/graphs/intent/README.md): each area's and flow's intent,
+written from the design docs apart from the build, two blind readings of
+the built graph, and the comparison; a mismatch is a `finding` artifact on
+its node. `bin/graph-view --intent` fails while a missing finding is not
+resolved.
 
 ## Renders and trials
 

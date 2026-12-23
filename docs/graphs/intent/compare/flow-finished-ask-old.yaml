@@ -1,0 +1,107 @@
+graph: flow-finished-ask-old
+judge: a fresh agent, 2026-12-22
+intent:
+  - claim: finished-ask.old.1
+    status: matched
+    node: doc
+    by: ["1:b6", "1:b16", "2:b6", "2:b16"]
+    note: Both runs read what the done session did from its chat and end with the checklist's contents on screen; the working ask is not named but the second site session is (b3).
+  - claim: finished-ask.old.2
+    status: missing
+    reader_omitted: true
+    node: desk
+    note: Every state selects view old, and AsksView's "Desk view" button turns the Asks view off; run 1 saw the "Asks view" button (b4) but neither run said the old desk is what it leaves.
+  - claim: finished-ask.old.3
+    status: matched
+    node: desk
+    by: ["1:b4", "1:b1", "2:b1"]
+    note: Run 1 lists the side bar's sections (Waiting on you, Today, Earlier); both say nothing is open at first. Pinned shows only with a pin, and the ten-row Earlier is not read.
+  - claim: finished-ask.old.4
+    status: missing
+    reader_omitted: true
+    node: desk
+    note: SessRow draws the status icon, folder then short title, cost, and rowLine (title_for_user else last message); the readers quoted the row's tooltip ("site · dun.managed @ laptop · not running") instead.
+  - claim: finished-ask.old.5
+    status: missing
+    reader_omitted: true
+    node: desk
+    note: StatusIcon draws a check for done and SessRow adds "quiet" to done and your-turn rows; no reader said so.
+  - claim: finished-ask.old.6
+    status: missing
+    reader_omitted: true
+    node: desk
+    note: SideNav ends Earlier with "All sessions · N", which opens the switcher on sessions; the flow does not use it and no reader named it.
+  - claim: finished-ask.old.7
+    status: matched
+    node: session
+    by: ["1:b5", "2:b5"]
+    note: Both runs click the session's entry in Previous sessions, not its side-bar row, and it attaches in a window.
+  - claim: finished-ask.old.8
+    status: missing
+    reader_omitted: true
+    node: session
+    note: SessionTile folds runs of tool calls behind a summary ("32 tool calls · …", tools/groups.ts); the readers said the chat shows the tool calls and last reply, not that they are folded and the answer leads.
+  - claim: finished-ask.old.9
+    status: missing
+    reader_omitted: true
+    node: session
+    note: Agent messages render through markdown/Markdown.tsx, whose Link opens a schemeless or file:// link in an editor relative to the session's folder; no reader said so.
+  - claim: finished-ask.old.10
+    status: missing
+    reader_omitted: true
+    node: session
+    note: refs/scan.ts and RefLink turn a path the host confirms into a link; the chat's "I wrote launch-checklist.md" could be one, but neither run looked.
+  - claim: finished-ask.old.11
+    status: missing
+    reader_omitted: true
+    node: session
+    note: ToolCard lists a tool call's locations as links; the file_write card the readers saw has one, unmentioned.
+  - claim: finished-ask.old.12
+    status: matched
+    node: files
+    by: ["1:b12", "1:b13", "1:b15", "2:b10", "2:b12", "2:b15"]
+    note: The way from the message bar to the files window and on to an editor is there, but through the This computer menu's Files row, one click deeper than the folder button the doc describes.
+  - claim: finished-ask.old.13
+    status: missing
+    node: desk
+    note: SideNav has no Artifacts section; the written checklist is reached only through the session's folder, not as an item of its own with its owner.
+extra:
+  - by: ["1:b2", "2:b2"]
+    node: desk
+    text: 'The empty desk lists Previous sessions, newest first, each "Open the earlier session <name>: <its last reply>", and that is where the flow starts.'
+  - by: ["1:b3", "2:b3", "2:b4"]
+    node: desk
+    text: Both of site's sessions read alike ("site · dun.managed @ laptop · not running"), so only the last reply in Previous sessions tells them apart.
+  - by: ["1:b7", "2:b7"]
+    node: session
+    text: Attaching an earlier session opens an ACP websocket to the agent's /a/<agent>/acp route on the gateway.
+  - by: ["1:b8", "2:b8"]
+    node: session
+    text: The earlier sessions come from the host's GET /sessions, with each one's last line and activity.
+  - by: ["1:b9", "2:b9"]
+    node: session
+    text: The finished session's window keeps a composer, "Message <name>", so the person can write to it.
+  - by: ["1:b10"]
+    node: session
+    text: A message sent before the connection is up waits until it connects.
+  - by: ["1:b11"]
+    node: session
+    text: The websocket to an agent reconnects by itself when it drops.
+  - by: ["2:b11"]
+    node: pcmenu
+    text: The This computer menu holds only the folder's tools, so the files are always one menu away from the chat.
+  - by: ["1:b14", "2:b13"]
+    node: files
+    text: The Files window reads the folder from the host through the gateway's /fs/ endpoint.
+  - by: ["2:b14"]
+    node: files
+    text: The same Files window serves a folder with many files (the many fixture's notes).
+  - by: ["1:b16", "2:b16"]
+    node: doc
+    text: The editor gives a Markdown file a preview and a Save button beside its source.
+  - by: ["1:b17", "2:b17"]
+    node: doc
+    text: Nothing in the editor discusses the file with the agent that wrote it; the person goes back to the chat window.
+agreement:
+  run1: {claims: 17, also_in_run2: 14}
+  run2: {claims: 17, also_in_run1: 16}

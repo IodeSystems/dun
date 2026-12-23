@@ -1,0 +1,84 @@
+name: flow-approve-proposal-old
+kind: flow
+scope: That task done in the old tiled desk view, from opening the desk to the proposal approved, and what each screen on the way should show and offer.
+written_by: a fresh agent from design docs only, 2026-12-22
+claims:
+  - id: approve-proposal.old.1
+    text: 'The old desk stays as it is beside the Asks view; with the "Asks view" setting off the desk is unchanged.'
+    source:
+      - {file: docs/decisions.md, lines: "11359-11361"}
+      - {file: docs/asks.md, lines: "932-934"}
+  - id: approve-proposal.old.2
+    text: 'The side bar has one section, "Waiting on you", with one count for asks and proposals together; empty, it is its heading alone and shows no 0.'
+    source:
+      - {file: docs/decisions.md, lines: "10169-10182"}
+      - {file: docs/decisions.md, lines: "11344-11345"}
+  - id: approve-proposal.old.3
+    text: 'Each Waiting on you row is one item naming its kind as a verb ("<session> proposes: …") and where it sits (the plan and the step), and is pinnable.'
+    source:
+      - {file: docs/decisions.md, lines: "10175-10177"}
+      - {file: docs/asks.md, lines: "630-634"}
+      - {file: docs/asks.md, lines: "493-494"}
+  - id: approve-proposal.old.4
+    text: 'Proposals are not kept in their own section; a quiet filter can show only one kind, off by default.'
+    source: {file: docs/decisions.md, lines: "10177-10183"}
+  - id: approve-proposal.old.5
+    text: 'In the proposing session''s chat there is no proposal card, only one quiet line where it was made ("… proposed: <title> · open"), and "open" opens the queue at the item.'
+    source:
+      - {file: docs/decisions.md, lines: "10728-10734"}
+      - {file: docs/asks.md, lines: "599-608"}
+  - id: approve-proposal.old.6
+    text: 'The session window''s bar has one link, a dot and "N waiting on you" (hidden at 0), which opens Waiting on you filtered to that chat and its sub-agents, with "Show all N" and "Back to the chat".'
+    source:
+      - {file: docs/decisions.md, lines: "10735-10741"}
+      - {file: docs/asks.md, lines: "609-618"}
+  - id: approve-proposal.old.7
+    text: 'A row opens the queue at it, one item at a time, full screen, its line under the head naming the plan''s goal, the step and the kind.'
+    source:
+      - {file: docs/asks.md, lines: "493-495"}
+      - {file: docs/dun-acp.md, lines: "1887-1890"}
+      - {file: docs/asks.md, lines: "631-633"}
+  - id: approve-proposal.old.8
+    text: 'The proposal leads, open, with What (each artifact by name or link at its version), On Approve (its use), Why and In reply to, then each text in full; the process stays folded.'
+    source: {file: docs/decisions.md, lines: "11320-11334"}
+  - id: approve-proposal.old.9
+    text: 'A proposal''s text has "Open in a window" on the desktop, a desk window of its own beside the asks.'
+    source: {file: docs/dun-acp.md, lines: "2045-2049"}
+  - id: approve-proposal.old.10
+    text: 'Reject and Discuss are on the left and Approve is the primary on the right, one answer for the whole proposal.'
+    source:
+      - {file: docs/dun-acp.md, lines: "2044-2045"}
+      - {file: docs/decisions.md, lines: "7496-7498"}
+  - id: approve-proposal.old.11
+    text: 'In the queue a proposal the session made itself is discussed by its own sub-agent ("Discussing with sub-agent N"), started by a box ("Ask about this item") and Discuss, and Approve keeps working while it runs.'
+    source:
+      - {file: docs/asks.md, lines: "660-667"}
+      - {file: docs/asks.md, lines: "678-679"}
+      - {file: docs/asks.md, lines: "689-690"}
+  - id: approve-proposal.old.12
+    text: 'Later moves on without closing the item and Next goes on, with "N of M" between them; Later lasts the page''s life only.'
+    source:
+      - {file: docs/asks.md, lines: "60-62"}
+      - {file: docs/dun-acp.md, lines: "1899-1901"}
+      - {file: docs/asks.md, lines: "495-496"}
+  - id: approve-proposal.old.13
+    text: 'The approval is the person''s own act on the desk; no agent, sub-agent or file edit can approve, and the desk sends it on the one answer path, POST /plans/answer with approve.'
+    source:
+      - {file: docs/decisions.md, lines: "10052-10062"}
+      - {file: docs/dun-acp.md, lines: "4512-4514"}
+  - id: approve-proposal.old.14
+    text: 'On Approve the proposal''s step is done and the owner is told the id and the artifacts, the texts word for word, to use exactly them once.'
+    source: {file: docs/plan-format.md, lines: "205-206"}
+  - id: approve-proposal.old.15
+    text: 'An answer from the card takes the item out of the queue and the side bar''s list at once and the next item opens.'
+    source: {file: docs/asks.md, lines: "577-580"}
+  - id: approve-proposal.old.16
+    text: 'The chat''s line for the proposal stays with how it ended, saying "· answered" once it no longer waits.'
+    source:
+      - {file: docs/asks.md, lines: "605-607"}
+      - {file: docs/decisions.md, lines: "10732-10733"}
+gaps:
+  - 'The docs do not say what the queue shows when the approved proposal was the last item; "All dun!" is in dun-acp.md but a later decision says the empty view has no sentence.'
+  - 'The docs do not say where Waiting on you sits in the side bar on opening the desk (the design puts it first; Background as built moved to the bottom, Waiting on you''s place is not restated).'
+  - 'The docs do not say how the proposal''s destination (the team channel) is shown beyond its use and In reply to lines.'
+  - 'Renaming Reject to "Send back" is not ruled on by Carl.'

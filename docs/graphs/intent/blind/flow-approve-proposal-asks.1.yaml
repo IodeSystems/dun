@@ -1,0 +1,79 @@
+graph: flow-approve-proposal-asks
+run: 1
+claims:
+  - id: b1
+    node: contexts
+    text: 'The Asks view shows a rail of contexts (project folders), each labelled with how many asks need the person and how many are working.'
+    evidence: {file: desk/src/asks/AsksView.tsx, symbol: AsksDesk}
+  - id: b2
+    node: contexts
+    text: 'The first context in the rail, "work", is marked as needing the person ("work 1 needs you") before anything is opened.'
+    evidence: {text: 'The rail: greet, "work 1 needs you".'}
+  - id: b3
+    node: contexts
+    text: 'The contexts and asks come from a store that re-reads every few seconds while the view is shown, so the list updates without a reload.'
+    evidence: {file: desk/src/asks/data.ts, symbol: useAsks}
+  - id: b4
+    node: work
+    text: 'Clicking a context opens its asks, grouped into Needs you, Working and Done, with a New ask control.'
+    evidence: {file: desk/src/asks/AsksView.tsx, symbol: AskGroups}
+  - id: b5
+    node: work
+    text: 'An ask row shows the ask''s title and its latest signal line, with what it needs on the right, such as "Approve ›".'
+    evidence: {file: desk/src/asks/AsksView.tsx, symbol: AskRow}
+  - id: b6
+    node: work
+    text: 'A context whose folder name is very long still lists its asks, selected by the long context name.'
+    evidence: {text: 'fixture long, variant long-names on node work'}
+  - id: b7
+    node: ask
+    text: 'Clicking an ask row opens it with a left side holding the back link, the ask''s title and its plan, and a right side holding the item in focus.'
+    evidence: {file: desk/src/asks/AsksView.tsx, symbol: AskOpen}
+  - id: b8
+    node: ask
+    text: 'Opening an ask that needs approval puts its proposal in focus, labelled with its step number.'
+    evidence: {file: desk/src/asks/AskPane.tsx, symbol: AskFocus}
+  - id: b9
+    node: ask
+    text: 'The proposal is shown as a document with What, On approve and Why, plus its artifacts such as the post to be sent to #team.'
+    evidence: {file: desk/src/plans/ProposalDoc.tsx, symbol: ProposalDoc}
+  - id: b10
+    node: ask
+    text: 'The answer bar has Approve on the right, and Send back and Discuss on the left.'
+    evidence: {file: desk/src/plans/AskAnswerBar.tsx, symbol: AskAnswerBar}
+  - id: b11
+    node: ask
+    text: 'Send back opens a box for an optional reason, with Back and Send back buttons; with a reason the owner revises, with none it may drop the ask.'
+    evidence: {file: desk/src/plans/AskAnswerBar.tsx, symbol: AskAnswerBar}
+  - id: b12
+    node: ask
+    text: 'Clicking Approve posts the answer to the gateway''s /plans/answer, which records it and wakes the agent that asked.'
+    evidence: {file: desk/src/plans/plans.ts, symbol: answerAsk}
+  - id: b13
+    node: ask
+    text: 'After a send, the bar is replaced for a moment by a line starting "Sent" that carries the gateway''s word, until the next plans read no longer has the ask.'
+    evidence: {file: desk/src/plans/AskAnswerBar.tsx, symbol: AskAnswerBar}
+  - id: b14
+    node: ask
+    text: 'If the ask was already answered or cancelled elsewhere, the person sees "Already answered or cancelled." and the ask is dropped from the list.'
+    evidence: {file: desk/src/plans/plans.ts, symbol: answerAsk}
+  - id: b15
+    node: done
+    text: 'After Approve the ask moves to Done and the right side reads "Nothing needs you here".'
+    evidence: {file: desk/src/asks/AskPane.tsx, symbol: Overview}
+  - id: b16
+    node: done
+    text: 'Once the plan closes, the left side shows only "How it went" with its helper count, with no steps and no listed team-post.md.'
+    evidence: {file: desk/src/asks/model.ts, symbol: stepsOf}
+  - id: b17
+    node: done
+    text: 'The ask''s signal line still ends with "Waiting on you: - Proposal: the post for #team", because the signal is the last message.'
+    evidence: {file: desk/src/asks/model.ts, symbol: stateOf}
+  - id: b18
+    node: done
+    text: 'The person cannot see from the done ask what the approval did, such as which post was sent, because nothing records it on screen.'
+    evidence: {file: desk/src/asks/model.ts, text: 'if (!plan) return [];'}
+  - id: b19
+    node: done
+    text: 'When a focus key no longer matches, such as an item re-keyed by a plan read, the right side falls back to the overview instead of the item.'
+    evidence: {file: desk/src/asks/AskPane.tsx, symbol: FocusPane}

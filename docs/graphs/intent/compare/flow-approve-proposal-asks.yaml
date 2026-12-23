@@ -1,0 +1,110 @@
+graph: flow-approve-proposal-asks
+judge: a fresh agent, 2026-12-22
+intent:
+  - claim: approve-proposal.asks.1
+    status: missing
+    reader_omitted: true
+    node: contexts
+    note: The flow starts in the Asks view; the switch is in the code (asks/toggle.ts, SideNav's "Asks view" row) but no node shows it.
+  - claim: approve-proposal.asks.2
+    status: missing
+    reader_omitted: true
+    node: contexts
+    note: EmptyDesk.tsx has the "N needs you" heading and "Open the Asks view"; the flow does not pass the empty desk.
+  - claim: approve-proposal.asks.3
+    status: matched
+    node: contexts
+    by: ["1:b1", "1:b2", "2:b1"]
+    note: Neither run names "Other folders", which model.ts adds for an ask in no project.
+  - claim: approve-proposal.asks.4
+    status: matched
+    node: work
+    by: ["1:b2", "2:b3", "2:b4"]
+  - claim: approve-proposal.asks.5
+    status: matched
+    node: work
+    by: ["1:b4", "1:b5", "2:b2", "2:b4", "2:b11"]
+  - claim: approve-proposal.asks.6
+    status: missing
+    reader_omitted: true
+    node: work
+    note: asks/data.ts reads the plans again at each turn's end so a waiting approval is never under Done; both runs left it out.
+  - claim: approve-proposal.asks.7
+    status: matched
+    node: ask
+    by: ["1:b7", "2:b10"]
+    note: Neither run says what a step row shows (mark, after N, runner, folder) or that "How it went" is folded on the open ask.
+  - claim: approve-proposal.asks.8
+    status: matched
+    node: ask
+    by: ["1:b8", "2:b5", "2:b7"]
+  - claim: approve-proposal.asks.9
+    status: matched
+    node: ask
+    by: ["1:b9", "2:b8"]
+    note: In reply to and the folded discussion and tool calls are not named by either run.
+  - claim: approve-proposal.asks.10
+    status: matched
+    node: ask
+    by: ["1:b10", "2:b9"]
+  - claim: approve-proposal.asks.11
+    status: missing
+    reader_omitted: true
+    node: ask
+    note: AskPane.tsx draws "About <item> · discussion" beside the proposal; no edge of the flow takes Discuss.
+  - claim: approve-proposal.asks.12
+    status: matched
+    node: done
+    by: ["1:b12", "2:b12"]
+  - claim: approve-proposal.asks.13
+    status: missing
+    reader_omitted: true
+    node: done
+    note: internal/plansvc/asks.go tells the owner to use exactly what was approved, word for word; the runs only say the agent is woken.
+  - claim: approve-proposal.asks.14
+    status: missing
+    reader_omitted: true
+    node: done
+    note: AskPane's onSent reads the plans at once so the list and the rail move now; run 1 saw only the "Sent" line.
+  - claim: approve-proposal.asks.15
+    status: missing
+    reader_omitted: true
+    node: contexts
+    note: AsksView.tsx has AsksPhone, one list across the contexts; the flow has no phone render.
+extra:
+  - by: ["1:b6", "2:b6"]
+    node: work
+    text: The list is also drawn with very long context and ask names, a variant the intent never asked for.
+  - by: ["1:b15", "2:b13"]
+    node: done
+    text: After Approve the open ask is Done and the right side says "Nothing needs you here".
+  - by: ["1:b16", "2:b14"]
+    node: done
+    text: Once the plan closes the left side has only "How it went", no steps and no team-post.md.
+  - by: ["1:b17", "2:b16"]
+    node: done
+    text: 'The done ask''s signal is its last message, which still reads "Waiting on you: - Proposal: the post for #team".'
+  - by: ["1:b18", "2:b15", "2:b18"]
+    node: done
+    text: The done ask does not show what the approval did, such as which post was sent.
+  - by: ["1:b3"]
+    node: contexts
+    text: The asks are read again every few seconds while the view is shown.
+  - by: ["1:b11"]
+    node: ask
+    text: Send back opens a box for an optional reason, with Back and Send back.
+  - by: ["1:b13"]
+    node: ask
+    text: After a send the bar is replaced for a moment by "Sent" and the gateway's word.
+  - by: ["1:b14"]
+    node: ask
+    text: An ask answered or cancelled elsewhere says "Already answered or cancelled." and is dropped.
+  - by: ["1:b19"]
+    node: done
+    text: A focus key that no longer matches falls back to the overview.
+  - by: ["2:b17"]
+    node: done
+    text: An ask with no plan and nothing waiting is classed done, its signal its last line.
+agreement:
+  run1: {claims: 19, also_in_run2: 14}
+  run2: {claims: 18, also_in_run1: 15}

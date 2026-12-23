@@ -1,0 +1,47 @@
+You are the judge in an intent check. Repo (a git worktree; edit files only as said here, never commit): <repo> (call it W).
+
+For graph G you have:
+- the intent: W/docs/graphs/intent/G.yaml (claims written from design docs, each with its source lines)
+- two blind readings of the built graph, by agents that never saw the intent: W/docs/graphs/intent/blind/G.1.yaml and G.2.yaml
+- the built graph: W/docs/graphs/G.yaml (and the code it cites, to confirm)
+
+1. Compare claim by claim. For each intent claim: matched (a blind claim says the same observable thing, possibly in other words) or missing (no blind claim says it). For a missing one, look at the graph and the code it cites: if the build does show it and both readers just left it out, mark it reader_omitted: true (not a build gap); otherwise it is a real missing. Then the extras: blind claims no intent claim covers. Group the extras that say the same thing across the two runs.
+2. Measure the two runs against each other: for each claim of run 1, does run 2 have a claim saying the same thing, and vice versa.
+3. Write W/docs/graphs/intent/compare/G.yaml (mkdir -p the dir), exactly:
+
+graph: G
+judge: a fresh agent, 2026-12-22
+intent:
+  - claim: <intent id>
+    status: matched | missing
+    reader_omitted: true        # only on a missing whose build does show it
+    node: <the node of G it is about, or where it would be>
+    by: ["1:b3", "2:b7"]        # the blind claims that match, run:id
+    note: <one sentence, plain, when it helps>
+extra:
+  - by: ["1:b4", "2:b6"]
+    node: <node id>
+    text: <one sentence: what the build does that the intent never asked>
+agreement:
+  run1: {claims: N, also_in_run2: K}
+  run2: {claims: M, also_in_run1: J}
+
+4. Attach findings to nodes in W/docs/graphs/G.yaml, appended to the node's existing `artifacts:` list (keep the file's style; change nothing else):
+   - every missing claim that is NOT reader_omitted;
+   - every extra seen by both runs (an extra only one run saw stays in the compare file only).
+   Shape (a node id must be a node of G; for a flow, if the claim is about a structure node, attach it to the screen state it serves):
+      - type: finding
+        finding: missing            # or extra
+        target: docs/graphs/intent/G.yaml#<intent claim id>      # extra: docs/graphs/intent/blind/G.1.yaml#<bN> (or G.2)
+        title: "<short: what is missing or extra>"
+        relevance: <one or two sentences: how it bears on this node>
+        implies: <what it means: a constraint, a decision it forces, a risk, or what a change must do>
+        evidence:
+          - {file: docs/asks.md, lines: "882-889"}            # the intent's source (missing)
+          - {file: desk/src/X.tsx, symbol: Name}              # what the build has (or lacks); text: instead of symbol for a literal
+   Use the plain language of the docs, no filler. Keep relevance/implies short.
+5. Check: run
+   flock -o <gate.lock> systemd-run --user --scope -q -p MemoryMax=8G env GOCACHE=/home/nthalk/.cache/go-build go test ./tools/graphview/ -run 'TestGraphs_Check|TestIntent|TestArtifacts' 
+   from W, and fix your own errors until it passes (errors that name other graphs are not yours; ignore them). Do not run any other go command and no prettier.
+
+Reply with one line: G matched=<n> missing=<n> (reader_omitted=<n>) extra=<n> (both runs=<n>) agreement run1=<K/N> run2=<J/M>; then the 2 most important mismatches, one line each (node, what, evidence).

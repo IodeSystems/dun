@@ -1,0 +1,79 @@
+graph: flow-discuss-artifact-asks
+run: 1
+claims:
+  - id: b1
+    node: contexts
+    text: The Asks view opens on a rail of contexts that greets the person and says "work 1 needs you".
+    evidence: {text: 'contexts summary: The rail: greet, "work 1 needs you".'}
+  - id: b2
+    node: contexts
+    text: Clicking the context "work" in the rail opens the list of work's asks.
+    evidence: {text: 'edge contexts -> work, click "work"'}
+  - id: b3
+    node: work
+    text: The work context lists the ask "Can we summarize the work done on friday?" under Needs you, with its step count (Step 3 of 3) and an Approve action on the row.
+    evidence: {text: 'work summary'}
+  - id: b4
+    node: work
+    text: Contexts with very long names are shown in the same asks list with the long name as the context key.
+    evidence: {text: 'work state fixture long, variant long-names'}
+  - id: b5
+    node: ask
+    text: Clicking an ask opens it with its plan on the left, listing Gather, Write the summary with friday-summary.md, and Proposal marked as needing the person.
+    evidence: {text: 'ask summary'}
+  - id: b6
+    node: ask
+    text: With the ask open, its proposal is shown in the focus pane on the right with Approve, Send back and Discuss, Approve being on the right.
+    evidence: {file: desk/src/plans/AskAnswerBar.tsx, symbol: AskAnswerBar}
+  - id: b7
+    node: ask
+    text: Opening an ask fetches its plan from the plans service, and the plan is kept in the plans store.
+    evidence: {text: 'edge work -> ask serves plansStore, epPlans, svcPlans, svcAsks'}
+  - id: b8
+    node: file
+    text: Clicking a file the ask wrote, friday-summary.md, puts that file in focus with a line "from Can we summarize... - step 2", its rendered text, and a Discuss this link.
+    evidence: {text: 'file summary'}
+  - id: b9
+    node: file
+    text: The file's text is read through the filesystem endpoint when it is put in focus.
+    evidence: {text: 'edge ask -> file serves epFs, ItemFocus'}
+  - id: b10
+    node: discuss
+    text: Pressing Discuss this opens a pane beside the file titled "About friday-summary.md - discussion" with a close mark.
+    evidence: {file: desk/src/asks/AskPane.tsx, symbol: DiscussPane}
+  - id: b11
+    node: discuss
+    text: Opening the discussion asks the owner agent over the gateway's ACP route for the item's own discussion sub-agent, and the discussion method is known only once the connection has answered initialize.
+    evidence: {file: desk/src/store.ts, symbol: discussOf}
+  - id: b12
+    node: discuss
+    text: When the owner's connection has not yet said initialize, the lookup returns nothing and is not tried again, so the pane shows the owner's main chat under the discussion title instead of a discussion.
+    evidence: {file: desk/src/plans/Discussion.tsx, text: 'if (n === null) return <ChatPane skey={parent}'}
+  - id: b13
+    node: discuss
+    text: The pane shows the ask's own messages from the main chat, so the person can mistake it for a discussion and get stuck without knowing the question will go to the main chat.
+    evidence: {text: 'discuss node stuck'}
+  - id: b14
+    node: composing
+    text: Clicking "Ask about this item" puts the cursor in the chat composer, which in discussion mode has that label and no bar of buttons.
+    evidence: {file: desk/src/tiles/SessionTile.tsx, symbol: composerName}
+  - id: b15
+    node: typed
+    text: Typing a question puts the words in the composer and nothing is sent until Enter or Send.
+    evidence: {text: 'edge composing -> typed, type "who made the import faster?"'}
+  - id: b16
+    node: lost
+    text: Pressing Enter sends the question to the owner's main chat through the ACP connection rather than to a discussion.
+    evidence: {text: 'lost stuck'}
+  - id: b17
+    node: lost
+    text: After sending, the plan is read again and friday-summary.md is re-keyed, moving to the ask's top items, and the plan reads Step 1 of 1.
+    evidence: {file: desk/src/asks/model.ts, symbol: refItems}
+  - id: b18
+    node: lost
+    text: Because the focused item's key no longer matches, the focus pane falls to the Overview saying "Nothing needs you here. Pick a step or an item to open it."
+    evidence: {file: desk/src/asks/AskPane.tsx, symbol: Overview}
+  - id: b19
+    node: lost
+    text: The discussion pane closes with the focus, so the reply to the question is not on screen and the person must find the main chat elsewhere to read it.
+    evidence: {text: 'lost summary: the discussion pane is gone; the reply is not on screen'}

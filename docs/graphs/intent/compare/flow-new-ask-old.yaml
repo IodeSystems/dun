@@ -1,0 +1,116 @@
+graph: flow-new-ask-old
+judge: a fresh agent, 2026-12-22
+intent:
+  - claim: new-ask.old.1
+    status: missing
+    node: desk
+    note: The old view's empty desk is not unchanged by the Asks view; EmptyDesk now carries an "Open the Asks view" button and its heading becomes the asks count when one waits, and no reader said the old desk stands as it was.
+  - claim: new-ask.old.2
+    status: matched
+    node: desk
+    by: ["1:b1", "1:b3", "2:b1", "2:b2"]
+    note: Both runs see the side bar and the empty desk ("Nothing open") offering New session; neither says the hosts window stays shut, which the first state shows.
+  - claim: new-ask.old.3
+    status: matched
+    node: desk
+    by: ["1:b2", "1:b3", "2:b2"]
+    note: Previous sessions, a New session per agent and the Open tiles are read; the centred column, the first Start as primary and the keys are not.
+  - claim: new-ask.old.4
+    status: missing
+    reader_omitted: true
+    node: desk
+    note: EmptyDesk's agent row leads with nameOf(agent) @ host with buildOf as a quiet line, and SideNav's Section shows no count at 0; neither reader said so.
+  - claim: new-ask.old.5
+    status: matched
+    node: desk
+    by: ["1:b5", "2:b4"]
+    note: Both say New session from the side bar (and the other controls) opens the folder picker; the agent row's hover New session is not named.
+  - claim: new-ask.old.6
+    status: missing
+    reader_omitted: true
+    node: picker
+    note: FolderPicker has the Recent locations section (recentLocations) and the folder browser's search button; the readers saw only the folder list and the path field.
+  - claim: new-ask.old.7
+    status: matched
+    node: picked
+    by: ["1:b6", "1:b8", "2:b5", "2:b8", "2:b9"]
+    note: The typed path and Start session here as primary are read; Cancel on its left and the agent choice are not.
+  - claim: new-ask.old.8
+    status: missing
+    reader_omitted: true
+    node: picker
+    note: 'FolderPicker draws "How it runs: …" (pkHow) folding profile, outbox and sandbox, each with a pkWhy line; no reader mentioned it.'
+  - claim: new-ask.old.9
+    status: missing
+    node: session
+    note: FolderPicker closes the picker and awaits store.startSession, which adds the window only after session/new answers; nothing is painted or reported during the wait (docs/notes/session-start-window.md step 1).
+  - claim: new-ask.old.10
+    status: missing
+    reader_omitted: true
+    node: session
+    note: store.placed calls wm.place with "new", a new leftmost column, and wm.MIN_W is 400; the readers did not say where the tile goes.
+  - claim: new-ask.old.11
+    status: matched
+    node: session
+    by: ["1:b11", "2:b11", "2:b15"]
+    note: The new session reads as "site" (the composer's "Message site"); the rename after the first response is not read.
+  - claim: new-ask.old.12
+    status: matched
+    node: reply
+    by: ["1:b16", "1:b19", "2:b16", "2:b17", "2:b18"]
+    note: The question is typed into the session's composer and appears in its chat; that it becomes the first prompt previous lists show is not said.
+  - claim: new-ask.old.13
+    status: missing
+    node: desk
+    note: SessRow draws a status icon, the folder and short title, a cost and a snippet line, more than a name and one dot; run 1 read the row as folder, agent, host and state.
+  - claim: new-ask.old.14
+    status: missing
+    node: desk
+    note: The side bar's sessions are Waiting on you, Pinned, Today and Earlier (the six sections, 2026-12-17), not Favorites, Needs you, Working and Recent by state.
+  - claim: new-ask.old.15
+    status: missing
+    reader_omitted: true
+    node: reply
+    note: SessionTile folds runs of tool calls with a summary (tools/groups.ts); the stand-in reply has no tool calls, so neither reader had cause to say it.
+  - claim: new-ask.old.16
+    status: missing
+    reader_omitted: true
+    node: reply
+    note: The desk's look (no boxes, type weight and spacing) is the build's, cited on the node; no reader described the reply's look.
+extra:
+  - by: ["1:b4", "2:b3"]
+    node: desk
+    text: The side bar's Today section lists the existing sessions (the two "site" ones) on the first screen.
+  - by: ["1:b7", "2:b6"]
+    node: picker
+    text: The picker's folder list is read from the host's file service, so only folders on that host appear.
+  - by: ["1:b10", "2:b7"]
+    node: picker
+    text: Very long folder names are still listed and can be picked, with the start button still shown.
+  - by: ["1:b12", "1:b20", "2:b13", "2:b19"]
+    node: session
+    text: Starting and sending go over one ACP websocket per agent through the gateway, so the reply comes only while it is up.
+  - by: ["1:b13", "2:b12"]
+    node: session
+    text: The new tile's composer has its bar of controls beneath it (This computer, tool calls, servers and rules, Done when, model, Send).
+  - by: ["1:b14", "2:b14"]
+    node: composing
+    text: Clicking the Message box puts the cursor in the composer before typing.
+  - by: ["1:b9"]
+    node: picked
+    text: The picker also offers Add a folder, which marks a project.
+  - by: ["1:b15"]
+    node: composing
+    text: The composer's This computer menu opens Files, Terminal and Browser for the session's folder.
+  - by: ["1:b17"]
+    node: reply
+    text: Enter sends on a desktop; on a phone Enter is a new line and only Send sends.
+  - by: ["1:b18"]
+    node: reply
+    text: A message sent before the connection is ready is queued as a pending row until delivered.
+  - by: ["2:b10"]
+    node: picked
+    text: With no folder picked or path typed, Start session here cannot start a session.
+agreement:
+  run1: {claims: 20, also_in_run2: 17}
+  run2: {claims: 19, also_in_run1: 18}

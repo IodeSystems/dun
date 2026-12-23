@@ -1,0 +1,63 @@
+name: flow-finished-ask-old
+kind: flow
+scope: "That task done in the old tiled desk view."
+written_by: a fresh agent from design docs only, 2026-12-22
+claims:
+  - id: finished-ask.old.1
+    text: "The task is the trial goal finished-ask on the site fixture: ~/site holds one done ask (a launch checklist, written at once) and one working ask, and the person must learn what the done ask did and get its checklist on screen; the goal has a script for the old view too."
+    source:
+      - {file: docs/ux-desk.md, lines: "224-225"}
+      - {file: docs/ux-desk.md, lines: "276-280"}
+      - {file: docs/ux-desk.md, lines: "293-296"}
+  - id: finished-ask.old.2
+    text: "With the Asks view switched off (\"Desk view\"), the desk is the old one, unchanged."
+    source:
+      - {file: docs/asks.md, lines: "932-934"}
+      - {file: docs/decisions.md, lines: "11358-11361"}
+  - id: finished-ask.old.3
+    text: "The side bar lists sessions in folding sections, Waiting on you, Pinned, Today (active since local midnight, newest first) and Earlier (ten, ending with \"All sessions · N\"); nothing opens by itself."
+    source:
+      - {file: docs/dun-acp.md, lines: "3869-3875"}
+      - {file: docs/dun-acp.md, lines: "3890-3908"}
+  - id: finished-ask.old.4
+    text: "A session's row shows its status icon, its name, its folder (faint) then its title in three words at most, and its cost at the right, with a line under it: the last tool call's title_for_user, else its last message."
+    source: {file: docs/dun-acp.md, lines: "3909-3915"}
+  - id: finished-ask.old.5
+    text: "A finished session shows a green check, and done and your-turn names are quieter than active ones."
+    source: {file: docs/dun-acp.md, lines: "3916-3925"}
+  - id: finished-ask.old.6
+    text: "All sessions · N opens the switcher on sessions alone, which searches name, last message and folder, so a session in site can be found by its folder when it is not in Today or Earlier."
+    source:
+      - {file: docs/dun-acp.md, lines: "3660-3665"}
+      - {file: docs/dun-acp.md, lines: "3904-3906"}
+  - id: finished-ask.old.7
+    text: "A click on a session's row shows its window, or opens a new one if it was closed."
+    source: {file: docs/dun-acp.md, lines: "3682-3683"}
+  - id: finished-ask.old.8
+    text: "In the session's window the agent's final answer leads, open, and its thinking and tool calls are folded one click away with a summary that hints at churn (\"32 tool calls · 1 failed\"): that is how the person finds out what it did."
+    source: {file: docs/decisions.md, lines: "11320-11327"}
+  - id: finished-ask.old.9
+    text: "Agent messages render as Markdown (headings, lists, links, code), and a link with no scheme or file:// opens the file in an editor, relative to the session's directory."
+    source:
+      - {file: docs/dun-acp.md, lines: "1322-1327"}
+      - {file: docs/dun-acp.md, lines: "1334-1337"}
+  - id: finished-ask.old.10
+    text: "A path in a message becomes a link (dotted underline) once the host says the file exists; a text file's link opens the editor (at the line when one was given), an HTML file's opens a preview window, a folder's opens the files window."
+    source:
+      - {file: docs/dun-acp.md, lines: "2290-2312"}
+  - id: finished-ask.old.11
+    text: "A tool call's locations are links under its card; one opens the file at its line, in the tile already showing a file, else as a new window."
+    source: {file: docs/dun-acp.md, lines: "786-789"}
+  - id: finished-ask.old.12
+    text: "The folder button at the left of the session's message bar opens the files window on the session's folder, where a tap on a file opens it in an editor; this is a second way to the written document."
+    source: {file: docs/dun-acp.md, lines: "814-823"}
+  - id: finished-ask.old.13
+    text: "In the design, every produced thing (files written, reports) is an item in an Artifacts section of the side bar, and opening an item opens its owner's chat with the item in context."
+    source:
+      - {file: docs/desk-sections.md, lines: "13"}
+      - {file: docs/desk-sections.md, lines: "18-20"}
+gaps:
+  - "The docs do not say whether the side bar's Artifacts section is built; only Background is recorded as built, so the old view's way to the document may be only through the chat's links or the files window."
+  - "The docs do not say that a markdown file opened from the old view is shown rendered: its links open the editor (CodeMirror), so the checklist's contents show as source text."
+  - "The docs do not say how the old view tells a person which session in site is the launch-checklist one beyond its three-word title and its last line."
+  - "The docs do not say whether a finished session's window shows the files it wrote as a list of its own, apart from links in its messages."
