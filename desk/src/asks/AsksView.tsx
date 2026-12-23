@@ -342,13 +342,14 @@ function AsksDesk({ contexts, asks }: { contexts: Context[]; asks: Ask[] }) {
           </div>
         )}
       </main>
-      {open && r.open ? (
-        // an item opened: beside the chat, wider, the chat kept (Carl 2026-12-22: no way to chat with it)
+      {open && (r.open || r.discuss) ? (
+        // an item opened: beside the chat, wider, the chat kept (Carl 2026-12-22: no way to chat with it);
+        // an item discussed: beside its discussion, so its edits show as they land
         <aside className="asksPanel asksBeside" aria-label="Open beside the chat">
-          <button type="button" className="asksBack asksCrumb" onClick={() => go({ open: "" })}>
+          <button type="button" className="asksBack asksCrumb" onClick={() => go({ open: "", discuss: "" })}>
             ‹ Plan & artifacts
           </button>
-          <FocusPane a={open} focus={r.open} />
+          <FocusPane a={open} focus={r.open || r.discuss} />
         </aside>
       ) : (
         open &&
