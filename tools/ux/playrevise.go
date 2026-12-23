@@ -143,10 +143,16 @@ func playCorrection(req chatRequest) (reply, call, args string, ok bool) {
 }
 
 // playNotice: text is dun's notice ("[dun] …", or a notification lifted
-// into the turn, "[background] …"), not the person's words.
+// into the turn, "[notification] …", "[background] …"), not the person's
+// words.
 func playNotice(text string) bool {
 	t := strings.TrimSpace(text)
-	return strings.HasPrefix(t, "[dun]") || strings.HasPrefix(t, "[background]")
+	for _, p := range []string{"[dun]", "[notification]", "[background]"} {
+		if strings.HasPrefix(t, p) {
+			return true
+		}
+	}
+	return false
 }
 
 // playNoticeReply is the main agent's reply to an edit's notice.

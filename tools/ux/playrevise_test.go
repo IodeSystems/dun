@@ -66,6 +66,7 @@ func TestPlayMain_ReviseWithdraw(t *testing.T) {
 		t.Errorf("withdraw: %s", cmd)
 	}
 	for _, n := range []string{
+		"[notification] agent #2 withdrew your proposal, step 3, with the person: drop this, the team does not need the post",
 		"[background] agent #2 withdrew your proposal, step 3, with the person: drop this, the team does not need the post",
 		"[dun] agent #2 withdrew your proposal, step 3, with the person: drop this, the team does not need the post",
 		"[dun] step 3 (\"Approve post?\") withdrawn. The person withdrew the proposal: drop this, the team does not need the post.",
