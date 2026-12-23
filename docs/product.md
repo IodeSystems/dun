@@ -245,6 +245,14 @@ and the composer.
   global favorites. The asks can be shown by activity: **Working** now,
   **Blocked** (each with what it waits on), and **Recent** (worked
   recently and ended done).
+- **The menu holds nothing machine-shaped.** Each machine part lives
+  where its work is: a running job in the composer row of the chat that
+  started it; a scheduled run as a task in the plan of the ask that
+  scheduled it; a host as a place in the context list (its contexts
+  under it, marked stale when out of reach); spend on each ask's line
+  and its chat's cost. Today's docked side-bar sections (Scheduled,
+  Background jobs, Windows, Hosts) and the overview's Checking and Agent
+  work go when phase 1 does, not kept folded until later.
 - **An ask opens to its main chat.** Each task in the plan opens its
   owner's chat; each artifact opens with its owner's chat (Conversations,
   above).
