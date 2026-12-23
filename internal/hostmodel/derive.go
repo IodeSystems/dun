@@ -132,6 +132,7 @@ func mergeSessions(inputs map[string]proto.ModelInput) (map[string]*proto.ModelS
 				m.Archived = r.Archived
 			}
 			m.Listed = m.Listed || r.Listed
+			m.Starting = m.Starting || r.Starting
 		}
 	}
 	return out, runs
@@ -520,6 +521,16 @@ func Derive(inputs map[string]proto.ModelInput, o Options) []proto.Record {
 		person = proto.PersonPrincipal(proto.PersonYou)
 	}
 	rows, runs := mergeSessions(inputs)
+	listedBy := map[string]int{} // how many sources list a session
+	for _, in := range inputs {
+		seen := map[string]bool{}
+		for _, r := range in.Sessions {
+			if r.ID != "" && !seen[r.ID] {
+				seen[r.ID] = true
+				listedBy[r.ID]++
+			}
+		}
+	}
 	var plans []proto.OpenPlan
 	finished := map[string]bool{}
 	var asks, closed []proto.StepAsk
@@ -692,7 +703,8 @@ func Derive(inputs map[string]proto.ModelInput, o Options) []proto.Record {
 			}
 		}
 		owner := person
-		put(proto.Record{ID: id, Type: proto.RecChat, Owner: owner, By: proto.AgentPrincipal(id), Source: srcFor(id), Body: proto.RecordBody(c)})
+		put(proto.Record{ID: id, Type: proto.RecChat, Owner: owner, By: proto.AgentPrincipal(id), Source: srcFor(id), Body: proto.RecordBody(c),
+			State: chatState(n, c, len(inputs) > 1 && listedBy[id] < 2)})
 	}
 	// The plans and their tasks, and the files they name.
 	files := map[string]bool{}
@@ -859,6 +871,28 @@ func uniqAsks(as []proto.StepAsk) []proto.StepAsk {
 // (and, its caller's, no chat under it). It is no ask (the desk's
 // new ask shows its own row until the first message; a model that listed
 // it drew it done, then planning).
+// chatState is a chat record's state (docs/model.md "Pending and
+// loading"): loading while its engine starts (the source that runs it says
+// so), or, an ask's chat, while its words are not in: it has worked (a
+// turn, a plan) but no source has said its words or title yet, and one
+// source alone lists it while another reads logs (unread: the gateway has
+// not read its log yet). Its title meanwhile is titleOf's, as ever; the
+// state says it is not the last word.
+func chatState(n *node, c proto.Chat, unread bool) string {
+	r := n.row
+	if r != nil && r.Starting {
+		return proto.RecLoading
+	}
+	if c.Ask == nil || !unread || r == nil {
+		return ""
+	}
+	titled := r.Title != "" && r.Title != folderName(n.cwd)
+	if !titled && strings.TrimSpace(r.Prompt) == "" && (n.plan != nil || n.busy()) {
+		return proto.RecLoading
+	}
+	return ""
+}
+
 func notAsked(root *node, needs []need) bool {
 	if root.row == nil || root.plan != nil || len(needs) > 0 || root.busy() || root.waiting() {
 		return false

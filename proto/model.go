@@ -117,6 +117,54 @@ type Record struct {
 	// Access is who may see and change it: none yet (the host's person
 	// only); the slot is here so sharing is no new shape (docs/model.md).
 	Access []Principal `json:"access,omitempty"`
+	// State is how far the record holds (docs/model.md "Pending and
+	// loading"): "" confirmed, RecPending (asked for, its owner has not
+	// confirmed it yet: Pending says what and by whom), RecFailed (asked
+	// for and refused: Pending.Error says why; asking again retries it) or
+	// RecLoading (known to exist, its content not in yet: drawn in its
+	// shape, never as empty or done). A reader that meets another word
+	// draws the record as confirmed.
+	State string `json:"state,omitempty"`
+	// Pending is the change asked for while State is pending or failed.
+	Pending *Pending `json:"pending,omitempty"`
+}
+
+// The record states (Record.State); "" is confirmed.
+const (
+	RecPending = "pending"
+	RecFailed  = "failed"
+	RecLoading = "loading"
+)
+
+// Pending is a change asked for and not confirmed yet: what kind
+// (PendAnswer …), in a few words, by whom and when, the command as asked
+// (so any reader can ask again: a retry), and, failed, why.
+type Pending struct {
+	Kind  string          `json:"kind"`
+	What  string          `json:"what,omitempty"`
+	By    Principal       `json:"by"`
+	At    time.Time       `json:"at"`
+	Op    json.RawMessage `json:"op,omitempty"`
+	Error string          `json:"error,omitempty"`
+}
+
+// The kinds of change a record can be pending on (Pending.Kind). Open: a
+// reader that meets another draws "pending" with What.
+const (
+	PendAnswer   = "answer"   // a question answered (PlanAnswer: Op is it)
+	PendWithdraw = "withdraw" // a proposal withdrawn (ProposalWithdraw)
+	PendYours    = "yours"    // one of the person's asks changed (YourAsks)
+	PendRename   = "rename"   // a chat renamed
+)
+
+// Settled is whether r is confirmed: no state, or one this build does not
+// know (drawn as confirmed).
+func (r Record) Settled() bool {
+	switch r.State {
+	case RecPending, RecFailed, RecLoading:
+		return false
+	}
+	return true
 }
 
 // Known is whether this build knows r's type and kind: one it does not is
@@ -493,4 +541,7 @@ type ModelSession struct {
 	Archived   *ChatClosed `json:"archived,omitempty"`
 	// Listed: not one of the host's asks (an agent's own list, a review).
 	Listed bool `json:"listed,omitempty"`
+	// Starting: its engine is starting and has said nothing yet (the
+	// source that runs it says so): its chat is loading.
+	Starting bool `json:"starting,omitempty"`
 }

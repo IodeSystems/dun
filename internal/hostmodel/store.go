@@ -29,9 +29,12 @@ type Store struct {
 
 	mu   sync.Mutex
 	seq  uint64
-	recs map[string]proto.Record
-	ring []proto.ModelDelta // ring[(seq-1)%cap] holds seq
-	subs map[*Sub]struct{}
+	recs map[string]proto.Record // as drawn: derived, marks laid over
+	// derived is the last Set's records; marks the states laid over them.
+	derived map[string]proto.Record
+	marks   map[string]Mark
+	ring    []proto.ModelDelta // ring[(seq-1)%cap] holds seq
+	subs    map[*Sub]struct{}
 }
 
 // NewStore is an empty store that keeps the last capacity changes.
@@ -40,6 +43,7 @@ func NewStore(capacity int) *Store {
 		capacity = 1
 	}
 	return &Store{epoch: newEpoch(), cap: capacity, now: time.Now, recs: map[string]proto.Record{},
+		derived: map[string]proto.Record{}, marks: map[string]Mark{},
 		ring: make([]proto.ModelDelta, capacity), subs: map[*Sub]struct{}{}}
 }
 
@@ -75,41 +79,142 @@ func (s *Store) Get(id string) (proto.Record, bool) {
 }
 
 func same(a, b proto.Record) bool {
-	return a.Type == b.Type && a.Kind == b.Kind && a.Owner == b.Owner && a.Source == b.Source && bytes.Equal(a.Body, b.Body)
+	return a.Type == b.Type && a.Kind == b.Kind && a.Owner == b.Owner && a.Source == b.Source && bytes.Equal(a.Body, b.Body) &&
+		a.State == b.State && samePending(a.Pending, b.Pending)
 }
 
-// Set makes recs the whole model: each record new or changed is put (its
-// next version), each record not in recs is gone. The changes, in id
-// order, are one batch; none when nothing changed.
+func samePending(a, b *proto.Pending) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return a.Kind == b.Kind && a.What == b.What && a.By == b.By && a.At.Equal(b.At) && bytes.Equal(a.Op, b.Op) && a.Error == b.Error
+}
+
+// Mark is a record's state laid over what is derived (docs/model.md
+// "Pending and loading"): State and Pending stamped on the derived record,
+// and Shape, the record drawn while none is derived yet (a chat starting,
+// a record asked for that no source lists yet). A pending or failed mark
+// stays until it is cleared (its change confirmed: MarkSet's clear) or
+// replaced (asked again); a loading mark with a Shape goes once the
+// record is derived.
+type Mark struct {
+	State   string
+	Pending *proto.Pending
+	Shape   *proto.Record
+}
+
+// effectiveLocked is record id as drawn: the derived one, or the mark's
+// shape, with the mark's state. ok false: no such record.
+func (s *Store) effectiveLocked(id string) (proto.Record, bool) {
+	r, ok := s.derived[id]
+	m, marked := s.marks[id]
+	if !ok {
+		if !marked || m.Shape == nil {
+			return proto.Record{}, false
+		}
+		r, ok = *m.Shape, true
+		r.ID = id
+	}
+	if marked {
+		r.State = m.State
+		r.Pending = m.Pending
+	}
+	return r, true
+}
+
+// Set makes recs the whole derived model: each record new or changed is
+// put (its next version), each record not in recs is gone, marks laid over
+// them. The changes, in id order, are one batch; none when nothing changed.
 func (s *Store) Set(recs []proto.Record) []proto.ModelDelta {
+	return s.update(recs, true, nil)
+}
+
+// Update is Set with marks changed in the same batch: each mark in marks
+// set, a nil one cleared. A confirmed change is one Update (the derived
+// record that holds it, its mark cleared), so no reader ever draws the
+// record as it was before the change between its pending and its
+// confirmed version.
+func (s *Store) Update(recs []proto.Record, marks map[string]*Mark) []proto.ModelDelta {
+	return s.update(recs, true, marks)
+}
+
+// SetMarks changes marks only (as Update), over the records as derived.
+func (s *Store) SetMarks(marks map[string]*Mark) []proto.ModelDelta {
+	return s.update(nil, false, marks)
+}
+
+func (s *Store) update(recs []proto.Record, set bool, marks map[string]*Mark) []proto.ModelDelta {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if set {
+		derived := make(map[string]proto.Record, len(recs))
+		for _, r := range recs {
+			if r.ID == "" {
+				continue
+			}
+			if _, dup := derived[r.ID]; dup {
+				continue
+			}
+			derived[r.ID] = r
+		}
+		s.derived = derived
+		for id, m := range s.marks {
+			_, ok := derived[id]
+			switch {
+			case ok && m.State == proto.RecLoading && m.Shape != nil: // its content is in
+				delete(s.marks, id)
+			case !ok && m.Shape == nil: // the record it was laid over is gone
+				delete(s.marks, id)
+			}
+		}
+	}
+	for id, m := range marks {
+		if m == nil {
+			delete(s.marks, id)
+		} else {
+			s.marks[id] = *m
+		}
+	}
+	return s.commitLocked()
+}
+
+// commitLocked puts every record whose drawn version changed and drops
+// every one gone, as one batch.
+func (s *Store) commitLocked() []proto.ModelDelta {
 	now := s.now().UTC()
+	ids := make([]string, 0, len(s.derived)+len(s.marks))
 	in := map[string]bool{}
-	sorted := make([]proto.Record, 0, len(recs))
-	for _, r := range recs {
-		if r.ID == "" || in[r.ID] {
+	for id := range s.derived {
+		in[id] = true
+		ids = append(ids, id)
+	}
+	for id := range s.marks {
+		if !in[id] {
+			in[id] = true
+			ids = append(ids, id)
+		}
+	}
+	sort.Strings(ids)
+	var batch []proto.ModelDelta
+	for _, id := range ids {
+		r, ok := s.effectiveLocked(id)
+		if !ok {
+			in[id] = false
 			continue
 		}
-		in[r.ID] = true
-		sorted = append(sorted, r)
-	}
-	sort.Slice(sorted, func(i, j int) bool { return sorted[i].ID < sorted[j].ID })
-	var batch []proto.ModelDelta
-	for _, r := range sorted {
-		was, ok := s.recs[r.ID]
-		if ok && same(was, r) {
+		was, had := s.recs[id]
+		if had && same(was, r) {
 			continue
 		}
 		r.Version = 1
-		if ok {
+		if had {
 			r.Version = was.Version + 1
 		}
 		r.At = now
 		if r.By.IsZero() {
 			r.By = r.Owner
 		}
-		s.recs[r.ID] = r
+		s.recs[id] = r
 		cp := r
 		batch = append(batch, s.appendLocked(proto.ModelDelta{Put: &cp}))
 	}
@@ -136,6 +241,14 @@ func (s *Store) Set(recs []proto.Record) []proto.ModelDelta {
 		}
 	}
 	return batch
+}
+
+// MarkOf is record id's mark, if it has one.
+func (s *Store) MarkOf(id string) (Mark, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	m, ok := s.marks[id]
+	return m, ok
 }
 
 func (s *Store) appendLocked(d proto.ModelDelta) proto.ModelDelta {
