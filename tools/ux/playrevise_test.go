@@ -24,6 +24,12 @@ func commandOf(t *testing.T, req chatRequest) string {
 // asked; "drop this" withdraws it by its step; the parent runs the
 // revision a discussion's notice names.
 func TestPlayDiscussion_ReviseWithdraw(t *testing.T) {
+	// The brief alone names the verbs ("Asked to drop it, withdraw it"):
+	// the discussion's first turn corrects nothing.
+	brief := reviseBrief + "- Asked to drop it, withdraw it: dunctl withdraw 3 --reason \"<one line>\".\n"
+	if _, _, _, ok := playCorrection(chatRequest{Tools: bashTools(), Messages: []json.RawMessage{msg("user", brief)}}); ok {
+		t.Error("the brief was taken for a correction")
+	}
 	req := chatRequest{Tools: bashTools(), Messages: []json.RawMessage{msg("user", reviseBrief),
 		msg("user", "change '3x faster' to 'three times faster' in the proposal")}}
 	cmd := commandOf(t, req)

@@ -107,6 +107,11 @@ func playDiscussCorrect(req chatRequest, text string) (reply, call, args string,
 func playCorrection(req chatRequest) (reply, call, args string, ok bool) {
 	role, text := lastMessage(req)
 	discussion := strings.HasPrefix(firstUser(req), "discuss one item with the person")
+	// The discussion's brief is its first message, and it names the verbs
+	// ("Asked to drop it, withdraw it"): it is no correction of the person's.
+	if role == "user" && discussion && strings.EqualFold(strings.TrimSpace(text), strings.TrimSpace(rawFirstUser(req))) {
+		return "", "", "", false
+	}
 	switch {
 	case role == "user" && playCorrects(text) && discussion:
 		return playDiscussCorrect(req, text)
