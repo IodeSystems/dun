@@ -13,14 +13,22 @@ package acpgw
 //     keeps it in <home>/titles.json too, since an agent's session/load
 //     replay starts the log over without it (it is sent again after such a
 //     load) and /sessions reads only the start of a log.
-//   - The nudge: after a new session's first turn ends with no title (the
-//     agent's own or dun_rename's), the gateway sends it one prompt asking
-//     it to call dun_rename, marked "dunacp/nudge" so a desk shows a quiet
-//     line. It waits renameNudgeAfter first, and for the end of any turn
-//     that starts meanwhile: a prompt the person sends right after the first
-//     answer goes first (decisions.md "Sessions name themselves").
+//   - The name of a dun session: when a new session's first turn ends with
+//     no title, the gateway asks its agent for one with _dun/session/name
+//     (internal/acp name.go), which dun answers with a side call, not a
+//     turn: the session is not marked working, the person's next message
+//     neither waits behind it nor is steered into it, and its spend is the
+//     session's. The title is given as dun_rename gives one.
+//   - The nudge, for an agent without _dun/session/name: after a new
+//     session's first turn ends with no title (the agent's own or
+//     dun_rename's), the gateway sends it one prompt asking it to call
+//     dun_rename, marked "dunacp/nudge" so a desk shows a quiet line. It
+//     waits renameNudgeAfter first, and for the end of any turn that starts
+//     meanwhile: a prompt the person sends right after the first answer
+//     goes first (decisions.md "Sessions name themselves").
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"os"
@@ -247,7 +255,8 @@ func nudgeBlock() json.RawMessage {
 
 // nudgeAfterTurn arms the nudge when session sid's turn ended: a new
 // session (session/new through this gateway), untitled, not nudged yet,
-// with the dun-acp-msg tools (hasTools).
+// with the dun-acp-msg tools (hasTools). An agent that names a session
+// itself (_dun/session/name) is asked now instead, outside its turns.
 func (a *Agent) nudgeAfterTurn(sid string, hasTools func(agent, sid string) bool) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -256,6 +265,11 @@ func (a *Agent) nudgeAfterTurn(sid string, hasTools func(agent, sid string) bool
 	}
 	s := a.sessions[sid]
 	if s == nil || !s.fresh || s.nudged || s.nudgeArmed || s.title != "" {
+		return
+	}
+	if offersName(a.initRes) {
+		s.nudged = true // asked once
+		go a.nameBySideCall(sid)
 		return
 	}
 	if !hasTools(a.Name, sid) { // a.mu before the browser hub's, as offerMsg
@@ -285,6 +299,64 @@ func (a *Agent) nudge(sid string) {
 	}
 	s.nudged = true
 	a.promptAs(&msgWaiter{id: "nudge-" + newConnID(), wake: make(chan struct{}, 1)}, sid, []json.RawMessage{nudgeBlock()})
+}
+
+// methodDunName is dun's _dun/session/name (internal/acp name.go).
+const methodDunName = "_dun/session/name"
+
+// nameWait bounds the agent's answer to _dun/session/name: one model call.
+var nameWait = 2 * time.Minute
+
+// offersName: initialize's answer res offers _dun/session/name.
+func offersName(res json.RawMessage) bool {
+	var r struct {
+		Caps struct {
+			Meta map[string]json.RawMessage `json:"_meta"`
+		} `json:"agentCapabilities"`
+	}
+	_ = json.Unmarshal(res, &r)
+	_, ok := r.Caps.Meta["dun/name"]
+	return ok
+}
+
+// nameBySideCall asks the agent for session sid's name and gives it, as
+// dun_rename does, unless the session was named meanwhile. It is a
+// request beside the session's turns, never one of them: nothing waits for
+// it, and a failure leaves the session as it was (its first words).
+func (a *Agent) nameBySideCall(sid string) {
+	ctx, cancel := context.WithTimeout(context.Background(), nameWait)
+	defer cancel()
+	m, err := a.callSession(ctx, sid, methodDunName, map[string]any{"sessionId": sid})
+	if err == nil && m["error"] != nil {
+		err = errors.New(string(m["error"]))
+	}
+	var r struct {
+		Title string `json:"title"`
+	}
+	if err == nil {
+		_ = json.Unmarshal(m["result"], &r)
+		if r.Title = titleOfArg(r.Title); r.Title == "" {
+			err = errors.New("no title")
+		}
+	}
+	if err != nil {
+		a.logf("dun-acp: %s: naming session %s: %v", a.Name, sid, err)
+		return
+	}
+	a.mu.Lock()
+	s := a.sessions[sid]
+	named := s == nil || s.info == nil || s.title != ""
+	a.mu.Unlock()
+	if named {
+		return // the agent's own title, the person's or dun_rename's came first
+	}
+	if err := a.rename(sid, r.Title); err != nil {
+		a.logf("dun-acp: %s: naming session %s: %v", a.Name, sid, err)
+		return
+	}
+	if a.named != nil {
+		a.named() // in the host's model as it is made (model.go)
+	}
 }
 
 // hasMsgTools reports whether session (agent, sid) was offered dun-acp-msg:

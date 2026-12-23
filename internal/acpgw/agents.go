@@ -77,6 +77,7 @@ func (s *Server) addAgentLocked(name string, cfg AgentConfig) *Agent {
 	a.sandboxes = s.sandboxes                                            // sandbox.go
 	a.blessed = s.agentBlessed                                           // externalagent.go
 	a.titles = s.titles                                                  // names.go
+	a.named = s.modelPutNow                                              // names.go
 	a.loopNote = func(sid string) msg { return s.loops.note(name, sid) } // loops.go
 	a.loopStop = func(sid string) bool { return s.loops.stopLoop(name, sid) }
 	a.sideKick = func(sid string) { s.sideMark(name, sid) }            // sidebar.go

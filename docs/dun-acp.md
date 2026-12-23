@@ -6506,7 +6506,25 @@ loops are the gateway's".
     `person`, which `/sessions` reads.
   - It also counts as the latest title, sent again after a load. An
     agent's own later title still replaces it.
-- **The nudge.** A new session's first turn may end with no title. Then
+- **A dun session is named beside its turns** (2026-12-23, aw4
+  i_1majer4nm3rk5bvagrk8p1, i_1majka2dvbhwms3we8gg53). When a new
+  session's first turn ends with no title and its agent offers
+  `_dun/session/name` (initialize's `agentCapabilities._meta["dun/name"]`:
+  dun), the gateway asks it for a name at once, instead of the nudge.
+  - dun answers with one side call (harness `NameSession`, kind `name`):
+    the person's first message and the latest answer, quoted, and "3
+    words or fewer". Not a prompt, so not a turn: the session is not
+    marked working, nothing is added to its conversation, and a message
+    the person sends meanwhile neither waits behind it nor is steered into
+    it. Its spend is the session's, as every side call's.
+  - The title is given as dun_rename gives one: in the log, to every desk,
+    in titles.json (so it is sent again after a load) and in the host's
+    model at once. A title the agent, the person or dun_rename gave first
+    wins; a failed call leaves the session as it was (its first words).
+  - It goes once per session, to a session started with `session/new`
+    through this gateway, as the nudge does; it needs no `dun-acp-msg`.
+- **The nudge**, for an agent without `_dun/session/name` (Claude Code,
+  Codex). A new session's first turn may end with no title. Then
   the gateway sends it one prompt: "[dun-acp] Not from the person: name
   this session for the task at hand: call dun_rename with a title of 3
   words or fewer (shorter is better). Reply with nothing else." Its tag

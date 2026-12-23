@@ -279,6 +279,9 @@ func cannedReply(req chatRequest) (string, string) {
 		}
 	}
 	if len(req.Tools) == 0 {
+		if n, ok := sessionName(last); ok {
+			return n, ""
+		}
 		return "A short answer.", ""
 	}
 	// The notes server's one note (runMCP): read with its tool, then
@@ -362,4 +365,25 @@ func runMCP(in io.Reader, out io.Writer) {
 				"error": map[string]any{"code": -32601, "message": "method not found: " + m.Method}})
 		}
 	}
+}
+
+// sessionName answers dun's naming side call (harness name.go): the first
+// three words of what the person asked, as a model names a task.
+func sessionName(q string) (string, bool) {
+	if !strings.HasPrefix(q, "Name this conversation") {
+		return "", false
+	}
+	_, asked, ok := strings.Cut(q, "The person asked:\n")
+	if !ok {
+		return "", false
+	}
+	asked, _, _ = strings.Cut(asked, "\n")
+	w := strings.Fields(strings.TrimRight(asked, "?.! "))
+	if len(w) > 3 {
+		w = w[:3]
+	}
+	if len(w) == 0 {
+		return "", false
+	}
+	return strings.Join(w, " "), true
 }
