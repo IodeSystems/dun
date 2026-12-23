@@ -128,6 +128,8 @@ type Service struct {
 	// cfgw watches the config files engines read at start (configwatch.go);
 	// nil when not watched. Guarded by mu.
 	cfgw *configWatch
+	// models are the principals' models of the host (model.go).
+	models modelHub
 }
 
 // New opens the registry in dir, loading the sessions it lists. Their engines
@@ -177,7 +179,7 @@ func New(dir string, spawner Spawner) (*Service, error) {
 		ses := &session{svc: s, id: r.ID, workspace: r.Workspace, owner: r.Owner,
 			members: r.Members, args: r.Args, persist: r.Persist, resume: r.Resume, restored: r.Ask,
 			resumeQuiet: r.ResumeQuiet, continued: r.Continued, cutAgents: r.Agents, queued: queuedIn(r.Queued, r.Held),
-			fallback: r.Fallback, log: proto.NewLog(r.ID, logCapacity), shown: true}
+			fallback: r.Fallback, log: s.newLog(r.ID), shown: true}
 		if r.Origin != nil {
 			ses.origin = *r.Origin
 		}
@@ -408,7 +410,7 @@ func (s *Service) create(principal, workspace string, args []string, resume stri
 		return "", errors.New("engine exited before naming its session")
 	}
 	ses := &session{svc: s, id: n.id, workspace: workspace, owner: principal,
-		members: []string{principal}, args: slices.Clone(args), log: proto.NewLog(n.id, logCapacity)}
+		members: []string{principal}, args: slices.Clone(args), log: s.newLog(n.id)}
 	ses.mu.Lock()
 	for _, ev := range n.early {
 		ses.log.Append(ev)
@@ -1334,6 +1336,7 @@ func (s *Service) loadRegistry() ([]record, error) {
 }
 
 func (s *Service) saveRegistry() error {
+	defer s.modelPoke() // a session made, forgotten or changed: the model's too
 	s.saveMu.Lock()
 	defer s.saveMu.Unlock()
 	s.mu.Lock()

@@ -45,6 +45,7 @@ func (s *Service) planAsk(from *session, ask *proto.StepAsk) (proto.PeerReply, e
 		return proto.PeerReply{}, err
 	}
 	got, err := s.asks.PutAsk(from.owner, a)
+	s.modelPoke()
 	return proto.PeerReply{ID: got.ID}, err
 }
 

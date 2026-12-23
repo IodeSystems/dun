@@ -36,6 +36,7 @@ type Log struct {
 	subs   map[*Subscription]struct{}
 	latest map[string]Event // stateTypes' last event each
 	now    func() time.Time
+	hook   func(Event) // SetHook's
 }
 
 var (
@@ -69,6 +70,24 @@ func NewLog(session string, capacity int) *Log {
 // returned is the one sent. An editor_fs event's file text goes to the
 // subscribers and not into the kept events (EditorFs).
 func (l *Log) Append(ev Event) Event {
+	ev, hook := l.append(ev)
+	if hook != nil {
+		hook(ev)
+	}
+	return ev
+}
+
+// SetHook calls f with each event appended, after it is numbered and sent,
+// outside the log's lock, on the appender's goroutine: f must not block
+// (dund's model is poked by it: internal/dund/model.go). Set it before the
+// first Append.
+func (l *Log) SetHook(f func(Event)) {
+	l.mu.Lock()
+	l.hook = f
+	l.mu.Unlock()
+}
+
+func (l *Log) append(ev Event) (Event, func(Event)) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	ev.V = Version
@@ -96,7 +115,7 @@ func (l *Log) Append(ev Event) Event {
 			l.dropLocked(s)
 		}
 	}
-	return ev
+	return ev, l.hook
 }
 
 // newEpoch is a random id, so a restarted service's logs never share an
