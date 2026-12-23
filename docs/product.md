@@ -69,7 +69,9 @@ person is, at any moment, of what is moving and what needs them.
   system prompt and its tool (MCP) permissions differ by role:
   - the **root chat** is the conductor: it plans, delegates and
     oversees (the main agent, below);
-  - a **sub-agent's chat** works the task it was given;
+  - a **task's chat** (a sub-agent's) is in charge of resolving its
+    task: it works it, sub-plans it if it needs to, and closes it when
+    its done-when holds;
   - an **artifact's chat** refines its artifact, its tools limited to
     that artifact.
   Spend, status, the title bar's up chain and "every conversation in
