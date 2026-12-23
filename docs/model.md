@@ -190,7 +190,9 @@ cost is bookkeeping, and a dund restart is a new epoch and a snapshot.
     reads its log);
   - a source's put (the gateway's: derived at once). The gateway puts its
     source at once on a change made through it (the person's rename,
-    dun_rename, a close), else a second after what marks it.
+    dun_rename, a close), else a second after what marks it: its own
+    sessions' changes, and a session log made or written in its logs
+    directory (a file event; no timed put).
 
   Events within 25 ms are one derivation, so a turn's end and the plan it
   wrote are seen together. A derivation reads from disk, and from a
