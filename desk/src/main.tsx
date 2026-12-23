@@ -86,6 +86,11 @@ if (!store.popoutId) startShare();
 (globalThis as any).dunDebug = { report: () => buildReport(), commits: () => rec.totalCommits, rec };
 startErrorReports();
 
+// The graphs' renders put the desk into a node's state on load (uxstate.ts):
+// only in the sandbox's build (VITE_UX_STATE=1, bin/ux-desk render); a
+// release build has neither this branch nor the module.
+if (import.meta.env.VITE_UX_STATE === "1") void import("./uxstate").then((m) => m.startUxState());
+
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <Boundary where="desk">

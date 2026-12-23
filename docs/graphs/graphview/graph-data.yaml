@@ -1,0 +1,47 @@
+name: graph-data
+kind: area
+title: "graph-data: the graph files and their schema"
+owns: >-
+  What the graphs say: the YAML files of docs/graphs/ and the schema they
+  keep, written by people, read by graphview.
+summary: >-
+  The data side of the graph system. Its contract is the schema: graphview
+  refuses a key it does not know (KnownFields), so a field is added on both
+  sides at once.
+
+nodes:
+  - id: schemaDoc
+    kind: store
+    status: current
+    group: Schema
+    title: "The schema (README)"
+    summary: >-
+      docs/graphs/README.md's Schema: every key a graph, node, seam, edge,
+      state and artifact has, and what each means.
+    source:
+      - {file: docs/graphs/README.md, text: "## Schema"}
+    artifacts:
+      - type: doc
+        target: docs/graphs/README.md#schema
+        title: "docs/graphs/README.md: Schema"
+        relevance: The schema is the seam's contract; this is where it is written down.
+        implies: A key added to the loader must be added here in the same change, or the graphs and the doc disagree.
+  - id: graphFiles
+    kind: store
+    status: current
+    group: Graphs
+    title: "The graph files"
+    summary: >-
+      docs/graphs/*.yaml: the desk's areas and flows; docs/graphs/graphview/:
+      the graph system's own.
+    source:
+      - {file: docs/graphs/desk.yaml, text: "kind: area"}
+      - {file: docs/graphs/graphview/graph-system.yaml, text: "name: graph-system"}
+    artifacts:
+      - type: doc
+        target: docs/graphs/README.md#areas-and-seams-carl-2026-12-22
+        title: "docs/graphs/README.md: Areas and seams"
+        relevance: The files are split into areas of one screen each; this says how and why.
+        implies: A graph that grows past about 20 nodes is split along its seams, not drawn smaller.
+
+edges: []

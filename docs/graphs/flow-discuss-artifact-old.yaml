@@ -6,7 +6,7 @@ summary: >-
   the file opens only to edit, with no discussion; the nearest is the
   proposal's discussion, so the question is asked about the proposal, not
   about friday-summary.md.
-structure: desk-structure
+structure: desk
 goal: ux/goals/discuss-artifact.md
 view: old
 trial: /mnt/ssd/games/.cache/dun-ux/graphs/trials/discuss-artifact-old
@@ -87,33 +87,83 @@ nodes:
     title: "the desk with nothing open"
     summary: "The side bar with \"work proposes: the post for #team…\" in Waiting on you, and the empty desk."
     serves: [Desk, SideNav, QueueRow, EmptyDesk]
+    states:
+      - fixture: perf
+        variant: typical
+        select: {view: "old"}
+      - fixture: long
+        variant: long-names
+        select: {view: "old"}
     artifacts:
-      - {type: "render", path: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/discuss-artifact-old/steps/01-look.png", caption: "the first screen"}
-      - {type: "ref", path: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/discuss-artifact-old/steps/01-look.txt", caption: "what the screen read at step 1"}
+      - {type: "doc", target: "docs/dun-acp.md#the-phone-view-as-built", title: "docs/dun-acp.md: The phone view as built", relevance: "How the desk lays out on a phone: one column at a time, the list opening the chat.", implies: "The phone render of this state must stay one column, its primary action reachable without scrolling sideways."}
+      - {type: "decision", target: "docs/decisions.md#asks-and-proposals-are-one-list-carl-2026-12-17", title: "Asks and proposals are one list (Carl 2026-12-17)", relevance: "Waiting on you lists questions and proposals together, one row each, oldest first; this node draws or feeds that list.", implies: "A proposal must not get a second list or a separate inbox; a change keeps one row per ask whatever its kind."}
+      - {type: "issue", target: "i_1ma0ssd3ea1nmnc05gctdc", title: "Asks on plan steps: durable, step-bound confirmations answered from a desk inbox", relevance: "The promise (feature PSA) this node serves: an ask attached to its plan step, answered from the desk.", implies: "Answering here must unblock the step; the ask must stay durable across restarts."}
+      - {type: "decision", target: "docs/decisions.md#dun-acp-a-tiled-web-desk-for-acp-agents-on-many-hosts-carl-2026-12-10", title: "dun-acp: a tiled web desk for ACP agents on many hosts (Carl 2026-12-10)", relevance: "Drawn by Desk: the decision that made the desk: a tiled web page over ACP agents on many hosts, served by the gateway.", implies: "Every window is a tile and every agent is reached over ACP through the gateway; the desk computes nothing the gateway should say."}
+      - {type: "doc", target: "docs/dun-acp.md#the-look-as-built", title: "docs/dun-acp.md: The look (as built)", relevance: "Drawn by Desk: the desk's look: type, spacing, colours, and the rule of no boxes.", implies: "A change keeps the type-weight-and-spacing itemization; no new borders or card backgrounds."}
+      - {type: "decision", target: "docs/decisions.md#the-side-bar-shows-only-signals-a-sessions-name-one-status-dot-the-current-one-in-weight-carl-2026-12-12", title: "The side bar shows only signals (Carl 2026-12-12)", relevance: "Drawn by SideNav: the side bar shows a session's name, one status dot, the current one in weight, and nothing else.", implies: "A new row field (cost, time, preview) needs to earn its place as a signal; the side bar does not grow badges or second lines by default."}
+      - {type: "doc", target: "docs/desk-sections.md#every-item", title: "docs/desk-sections.md: Every item", relevance: "Drawn by SideNav: what every item in a side-bar section shows and does.", implies: "An item is a row with its signal; opening it is one click."}
+      - {type: "doc", target: "docs/asks.md#waiting-on-you-a-list-and-a-queue", title: "docs/asks.md: Waiting on you: a list and a queue", relevance: "Drawn by QueueRow: waiting on you is a list in the side bar and a queue window that walks it one ask at a time.", implies: "A row opens its card in the queue; the queue moves to the next when one is answered."}
+      - {type: "decision", target: "docs/decisions.md#what-opens-the-signal-of-the-thing-in-focus-carl-2026-12-20", title: "What opens: the signal of the thing in focus (Carl 2026-12-20)", relevance: "Drawn by EmptyDesk: rules what this screen leads with: the thing the person must read or decide on, itemized and open; the process (thinking, tool calls, briefs) folded one click away.", implies: "A change here keeps the focused item open and the process folded behind a summary that hints at churn; no borders, chips or cards to itemize it."}
+      - {type: "issue", target: "i_1ma5ejj0g0dmx1ke7n3wpq", title: "Desk tabs need a context menu: rename as an option", relevance: "The tiles' tabs, where sessions named alike sit side by side.", implies: "A tab must be renameable from where it is."}
+      - {type: "issue", target: "i_1m9yk3dy20sg774g409fdv", title: "Side bar data: per-session cost, last title_for_user, state and next run in the sessions list", relevance: "Asks for more per-session data in the sessions list this node draws.", implies: "Each field must ride /sessions and earn its place as a signal (the side bar shows only signals)."}
+      - {type: "ref", target: "~/local/src/iodesystems/guidelines/playbook.md#4-trial-not-review", title: "guidelines/playbook.md: Trial, not review", relevance: "A screen passes when an agent gets a real task done through it in the sandbox, checked against state.", implies: "This state is reached in a trial by visible text alone: its labels are what the trial clicks."}
+      - {type: "link", target: "https://cucumber.io/docs/gherkin/reference/", title: "Gherkin reference (Given / When / Then)", relevance: "The flows' specs are written as Gherkin scenarios: Given a screen state, When an action, Then a state.", implies: "Each edge is one scenario's When: a change to this state changes the scenarios that start or end here."}
+      - {type: "doc", target: "docs/ux-desk.md#fixtures-sessions-with-history-uxfixturesname", title: "docs/ux-desk.md: Fixtures: sessions with history", relevance: "The renders of this state load a fixture: real sessions in dun's own format, recorded through the desk.", implies: "A render is only as true as its fixture: a state that needs data no fixture has needs a new fixture, recorded, not hand-made logs."}
+      - {type: "trial", target: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/discuss-artifact-old/steps/01-look.png", title: "trial evidence: step 1 (the first screen)", relevance: "The trial's screen after step 1 of discuss-artifact's old-view script, on the perf fixture: evidence of the edge into this state, not its render.", implies: "If the trial's picture and the render differ, the render is the code today and the trial is when it was walked: re-run the trial to compare."}
   - id: session
     kind: screen-state
     status: current
     title: "work's session window"
     summary: "The earlier session in ~/work, its chat (the plan, the sub-agent, the proposal) and its composer."
     serves: [Desk, SessionTile, ComposerBar]
+    states:
+      - fixture: perf
+        variant: typical
+        select: {ask: "Can we summarize", context: "work", panel: "session", view: "old"}
     artifacts:
-      - {type: "render", path: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/discuss-artifact-old/steps/02-click.png", caption: "after step 2 of the trial"}
+      - {type: "issue", target: "i_1m9vnhgb1carz8dxdqc4nr", title: "Idle check rethought: explicit done/waiting signal, a hidden meta hint, and meta messages as expandable chips", relevance: "The chat here shows dun's meta messages to the person (\"Not from the person: name this session…\").", implies: "Meta text is process, not content: it should fold, and an internal brief should never read as the person's or the agent's words."}
+      - {type: "decision", target: "docs/decisions.md#dun-acp-a-tiled-web-desk-for-acp-agents-on-many-hosts-carl-2026-12-10", title: "dun-acp: a tiled web desk for ACP agents on many hosts (Carl 2026-12-10)", relevance: "Drawn by Desk: the decision that made the desk: a tiled web page over ACP agents on many hosts, served by the gateway.", implies: "Every window is a tile and every agent is reached over ACP through the gateway; the desk computes nothing the gateway should say."}
+      - {type: "doc", target: "docs/dun-acp.md#the-look-as-built", title: "docs/dun-acp.md: The look (as built)", relevance: "Drawn by Desk: the desk's look: type, spacing, colours, and the rule of no boxes.", implies: "A change keeps the type-weight-and-spacing itemization; no new borders or card backgrounds."}
+      - {type: "decision", target: "docs/decisions.md#a-sub-agent-is-a-hosted-session-carl-2026-12-17", title: "A sub-agent is a hosted session (Carl 2026-12-17)", relevance: "Drawn by SessionTile: sub-agents (discussions, step runners) are hosted sessions with their own logs and chats.", implies: "A sub-agent's chat is shown with the standard session window, and its session must be reachable from its parent."}
+      - {type: "doc", target: "docs/asks.md#the-standard-chat-not-a-box-carl-2026-12-21", title: "docs/asks.md: The standard chat, not a box (Carl 2026-12-21)", relevance: "Drawn by SessionTile: discussing anything uses the standard chat surface in the main pane, with a breadcrumb back, never a bespoke box.", implies: "A bespoke message box for a discussion (the old view's \"Ask about this item\") is the pattern this rules out."}
+      - {type: "decision", target: "docs/decisions.md#dun-acp-the-desks-keys-the-palette-key-twice-not-shift-shift-emacs-keys-in-text-boxes-carl-2026-12-11", title: "dun-acp: the desk's keys (Carl 2026-12-11)", relevance: "Drawn by ComposerBar: the desk's keys (Enter sends, the palette key, Emacs keys in text boxes) apply in this box.", implies: "A change to the composer keeps Enter to send and Shift+Enter for a new line."}
+      - {type: "doc", target: "docs/dun-acp.md#the-message-bar", title: "docs/dun-acp.md: The message bar", relevance: "Drawn by ComposerBar: the composer and its bar: the message box, the This computer menu, tools, model, Send.", implies: "The bar's controls are icons with names; the box keeps the cursor when the session opens."}
+      - {type: "issue", target: "i_1ma5ejj0g0dmx1ke7n3wpq", title: "Desk tabs need a context menu: rename as an option", relevance: "The tiles' tabs, where sessions named alike sit side by side.", implies: "A tab must be renameable from where it is."}
+      - {type: "trial", target: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/discuss-artifact-old/steps/02-click.png", title: "trial evidence: step 2", relevance: "The trial's screen after step 2 of discuss-artifact's old-view script, on the perf fixture: evidence of the edge into this state, not its render.", implies: "If the trial's picture and the render differ, the render is the code today and the trial is when it was walked: re-run the trial to compare."}
   - id: pcmenu
     kind: screen-state
     status: current
     title: "the This computer menu"
     summary: "\"This computer: files, terminal in /home/sam/work\": Files, Terminal, Browser."
     serves: [ComposerBar]
+    states:
+      - fixture: perf
+        variant: typical
+        select: {ask: "Can we summarize", context: "work", panel: "session", view: "old"}
+        replay: ["until This computer", "click This computer"]
     artifacts:
-      - {type: "render", path: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/discuss-artifact-old/steps/03-click.png", caption: "after step 3 of the trial"}
+      - {type: "doc", target: "docs/dun-acp.md#the-composers-bar", title: "docs/dun-acp.md: The composer's bar", relevance: "What the composer's bar holds and in what order, including This computer (files, terminal, browser).", implies: "Files are reached from the bar's This computer menu, one click deeper than the chat."}
+      - {type: "decision", target: "docs/decisions.md#dun-acp-the-desks-keys-the-palette-key-twice-not-shift-shift-emacs-keys-in-text-boxes-carl-2026-12-11", title: "dun-acp: the desk's keys (Carl 2026-12-11)", relevance: "Drawn by ComposerBar: the desk's keys (Enter sends, the palette key, Emacs keys in text boxes) apply in this box.", implies: "A change to the composer keeps Enter to send and Shift+Enter for a new line."}
+      - {type: "doc", target: "docs/dun-acp.md#the-message-bar", title: "docs/dun-acp.md: The message bar", relevance: "Drawn by ComposerBar: the composer and its bar: the message box, the This computer menu, tools, model, Send.", implies: "The bar's controls are icons with names; the box keeps the cursor when the session opens."}
+      - {type: "issue", target: "i_1m9vkrag4fenw01r5f46w2", title: "Find a session by id or name and rename it; message-box and list polish", relevance: "Asks for finding and renaming sessions and for polish of the message box and the lists here.", implies: "Rows that look alike (\"site\", \"notes\") are the problem: finding by first words or renaming fixes what the name alone cannot."}
+      - {type: "trial", target: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/discuss-artifact-old/steps/03-click.png", title: "trial evidence: step 3", relevance: "The trial's screen after step 3 of discuss-artifact's old-view script, on the perf fixture: evidence of the edge into this state, not its render.", implies: "If the trial's picture and the render differ, the render is the code today and the trial is when it was walked: re-run the trial to compare."}
   - id: files
     kind: screen-state
     status: current
     title: "the Files window of ~/work"
     summary: "The folder's files, friday-summary.md among them."
     serves: [FilesTile]
+    states:
+      - fixture: perf
+        variant: typical
+        select: {context: "work", panel: "files", view: "old"}
+      - fixture: long
+        variant: long-names
+        select: {context: "quarterly-roadmap-and-planning-notes-for-the-platform-team", panel: "files", view: "old"}
     artifacts:
-      - {type: "render", path: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/discuss-artifact-old/steps/04-click.png", caption: "after step 4 of the trial"}
+      - {type: "doc", target: "docs/dun-acp.md#the-files-window", title: "docs/dun-acp.md: The files window", relevance: "What the files window shows and how a file opens from it (in an editor tile).", implies: "A file opened here is for editing; it has no way to ask the agent about it today."}
+      - {type: "issue", target: "i_1macrcw392nyg0r980q6bf", title: "A file linked from a chat can be chatted with as an artifact, owned through its parent session", relevance: "Asks for exactly what this state lacks: a file reached from a chat (or a plan) that can be discussed as an artifact.", implies: "The fix is a discussion bound to the file through its parent session; it must land where this state is, not as a new screen."}
+      - {type: "trial", target: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/discuss-artifact-old/steps/04-click.png", title: "trial evidence: step 4", relevance: "The trial's screen after step 4 of discuss-artifact's old-view script, on the perf fixture: evidence of the edge into this state, not its render.", implies: "If the trial's picture and the render differ, the render is the code today and the trial is when it was walked: re-run the trial to compare."}
   - id: editor
     kind: screen-state
     status: current
@@ -124,35 +174,88 @@ nodes:
     stuck_at:
       - {file: "desk/src/editor/EditorTile.tsx", symbol: "EditorTile"}
       - {file: "desk/src/tiles/FilesTile.tsx", symbol: "FilesTile"}
+    states:
+      - fixture: perf
+        variant: typical
+        select: {context: "work", item: "friday-summary.md", panel: "editor", view: "old"}
+      - fixture: long
+        variant: long-names
+        select: {context: "quarterly-roadmap-and-planning-notes-for-the-platform-team", item: "onboarding-findings-from-the-autumn-customer-interview-round.md", panel: "editor", view: "old"}
     artifacts:
-      - {type: "render", path: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/discuss-artifact-old/steps/05-click.png", caption: "after step 5 of the trial"}
-      - {type: "render", path: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/discuss-artifact-old/steps/06-look.png", caption: "after step 6 of the trial"}
-      - {type: "ref", path: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/discuss-artifact-old/steps/06-look.txt", caption: "what the screen read at step 6"}
+      - {type: "issue", target: "i_1macrcw392nyg0r980q6bf", title: "A file linked from a chat can be chatted with as an artifact, owned through its parent session", relevance: "Asks for exactly what this state lacks: a file reached from a chat (or a plan) that can be discussed as an artifact.", implies: "The fix is a discussion bound to the file through its parent session; it must land where this state is, not as a new screen."}
+      - {type: "issue", target: "i_1ma0vctk259d12nf4ebf9r", title: "Chat with an artifact: a document bound to a session, kept by the person", relevance: "The promise (feature CA) behind discussing a document: a working copy with a live diff, kept by the person's own action.", implies: "A discussion of a document edits a working copy; keeping a revision is the person's act, never the agent's."}
+      - {type: "doc", target: "docs/notes/artifact-chat-subagent-spawn.md", title: "docs/notes/artifact-chat-subagent-spawn.md", relevance: "The spawn path and ownership record for chatting with a file linked from a chat, owned through its parent session.", implies: "Discussing a file must spawn its artifact chat through the parent: the path exists in the research, not yet in this view."}
+      - {type: "doc", target: "docs/asks.md#the-standard-chat-not-a-box-carl-2026-12-21", title: "docs/asks.md: The standard chat, not a box (Carl 2026-12-21)", relevance: "Discussing anything uses the standard chat surface in the main pane, with a breadcrumb back, never a bespoke box.", implies: "A bespoke message box for a discussion (the old view's \"Ask about this item\") is the pattern this rules out."}
+      - {type: "doc", target: "docs/dun-acp.md#the-editor-as-built-step-3-first-cut", title: "docs/dun-acp.md: The editor as built (step 3, first cut)", relevance: "Drawn by EditorTile: how the editor tile is built: a file to edit, its Markdown preview, Save.", implies: "The editor is the person's tool on the file; discussing the file with its author is not in it."}
+      - {type: "code", target: "desk/src/editor/EditorTile.tsx#EditorTile", title: "EditorTile.tsx: EditorTile", relevance: "Where this state gets stuck, in the code: A file opens only to edit: the editor and the Files window have no Discuss, so a file the agent wrote cannot be asked about from where it is read.", implies: "The fix for this flow changes this code; a change that keeps the flow passing must keep the trial reaching its goal here."}
+      - {type: "code", target: "desk/src/tiles/FilesTile.tsx#FilesTile", title: "FilesTile.tsx: FilesTile", relevance: "Where this state gets stuck, in the code: A file opens only to edit: the editor and the Files window have no Discuss, so a file the agent wrote cannot be asked about from where it is read.", implies: "The fix for this flow changes this code; a change that keeps the flow passing must keep the trial reaching its goal here."}
+      - {type: "ref", target: "~/local/src/iodesystems/guidelines/clients.md#design-the-desk-rule-carl-2026-12-20", title: "guidelines/clients.md: Design (the desk rule, Carl 2026-12-20)", relevance: "The house rule for every client screen: high itemized signal for the thing in focus, low visual complexity, the process folded but reachable.", implies: "No borders, chips or boxes; the primary action on the right; plain words; discussion uses the standard chat."}
+      - {type: "trial", target: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/discuss-artifact-old/steps/05-click.png", title: "trial evidence: step 5", relevance: "The trial's screen after step 5 of discuss-artifact's old-view script, on the perf fixture: evidence of the edge into this state, not its render.", implies: "If the trial's picture and the render differ, the render is the code today and the trial is when it was walked: re-run the trial to compare."}
+      - {type: "trial", target: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/discuss-artifact-old/steps/06-look.png", title: "trial evidence: step 6", relevance: "The trial's screen after step 6 of discuss-artifact's old-view script, on the perf fixture: evidence of the edge into this state, not its render.", implies: "If the trial's picture and the render differ, the render is the code today and the trial is when it was walked: re-run the trial to compare."}
   - id: queue
     kind: screen-state
     status: current
     title: "the proposal in Waiting on you"
     summary: "\"work proposes: the post for #team about Friday's work\", its document and Approve, and under it \"Ask about this item\": the proposal's discussion."
     serves: [PlansWin, QueueItem, AskCard, ProposalDoc, AskAnswerBar, ItemDiscussion]
+    states:
+      - fixture: perf
+        variant: typical
+        select: {ask: "the post", context: "work", panel: "queue", view: "old"}
+      - fixture: long
+        variant: long-names
+        select: {ask: "a line for", context: "quarterly-roadmap-and-planning-notes-for-the-platform-team", panel: "queue", view: "old"}
     artifacts:
-      - {type: "render", path: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/discuss-artifact-old/steps/07-click.png", caption: "after step 7 of the trial"}
-      - {type: "doc", path: "docs/asks.md", anchor: "one-discussion-per-item-carl-2026-12-18", caption: "one discussion per item"}
+      - {type: "doc", target: "docs/asks.md#one-discussion-per-item-carl-2026-12-18", title: "docs/asks.md: One discussion per item (Carl 2026-12-18)", relevance: "Each item has one discussion, reopened when it is asked about again.", implies: "Asking about an item twice must reach the same discussion, not start a second one or land in the parent's chat."}
+      - {type: "decision", target: "docs/decisions.md#a-review-is-a-proposal-one-discussion-one-wake-carl-2026-12-19", title: "A review is a proposal: one discussion, one wake (Carl 2026-12-19)", relevance: "A proposal has exactly one discussion and one wake for its owner; this node draws or routes that discussion.", implies: "Two discussion boxes for one proposal, or a discussion that wakes the owner twice, breaks the rule."}
+      - {type: "decision", target: "docs/decisions.md#the-outbox-what-goes-out-as-the-person-approved-first-carl-2026-12-17", title: "The outbox: what goes out as the person, approved first (Carl 2026-12-17)", relevance: "A proposal for something that goes out as the person (a post, a mail) waits in the outbox until it is approved; this screen is where that approval happens.", implies: "What goes out must be shown in full as it will be sent; the gate is a prompt rule, so the screen is the person's only check before it leaves."}
+      - {type: "doc", target: "docs/asks.md#the-standard-chat-not-a-box-carl-2026-12-21", title: "docs/asks.md: The standard chat, not a box (Carl 2026-12-21)", relevance: "Discussing anything uses the standard chat surface in the main pane, with a breadcrumb back, never a bespoke box.", implies: "A bespoke message box for a discussion (the old view's \"Ask about this item\") is the pattern this rules out."}
+      - {type: "decision", target: "docs/decisions.md#asks-and-proposals-are-one-list-carl-2026-12-17", title: "Asks and proposals are one list (Carl 2026-12-17)", relevance: "Drawn by PlansWin: waiting on you lists questions and proposals together, one row each, oldest first; this node draws or feeds that list.", implies: "A proposal must not get a second list or a separate inbox; a change keeps one row per ask whatever its kind."}
+      - {type: "doc", target: "docs/dun-acp.md#plans-and-asks-in-the-desk", title: "docs/dun-acp.md: Plans and asks in the desk", relevance: "Drawn by PlansWin: how the desk draws plans and their asks: the Plans window, the queue, the ask card and the answer bar.", implies: "The queue and the plan view are one window (PlansWin) with views; a change keeps them one window."}
+      - {type: "doc", target: "docs/asks.md#waiting-on-you-a-list-and-a-queue", title: "docs/asks.md: Waiting on you: a list and a queue", relevance: "Drawn by QueueItem: waiting on you is a list in the side bar and a queue window that walks it one ask at a time.", implies: "A row opens its card in the queue; the queue moves to the next when one is answered."}
+      - {type: "decision", target: "docs/decisions.md#one-ask-four-kinds-one-store-one-answer-path-carl-2026-12-17", title: "One ask: four kinds, one store, one answer path (Carl 2026-12-17)", relevance: "Drawn by AskCard: every ask (question, proposal, review, your ask) lives in one store and is answered by one path; this node reads or answers through it.", implies: "A new kind of ask must fit the one store and the one answer path; no per-kind endpoint or per-kind card."}
+      - {type: "doc", target: "docs/notes/durable-ask.md", title: "docs/notes/durable-ask.md", relevance: "Drawn by AskCard: where a durable ask lives, how it reaches a desk and how an answer gets back.", implies: "An answer from the desk goes back on the path the note names; no new channel."}
+      - {type: "decision", target: "docs/decisions.md#what-opens-the-signal-of-the-thing-in-focus-carl-2026-12-20", title: "What opens: the signal of the thing in focus (Carl 2026-12-20)", relevance: "Drawn by ProposalDoc: rules what this screen leads with: the thing the person must read or decide on, itemized and open; the process (thinking, tool calls, briefs) folded one click away.", implies: "A change here keeps the focused item open and the process folded behind a summary that hints at churn; no borders, chips or cards to itemize it."}
+      - {type: "doc", target: "docs/dun-acp.md#outbox-and-proposals", title: "docs/dun-acp.md: Outbox and proposals", relevance: "Drawn by ProposalDoc: how a proposal is drawn and approved in the desk, and what the outbox holds back.", implies: "The proposal document leads with What and On approve; Approve is on the right."}
+      - {type: "decision", target: "docs/decisions.md#propose-the-approval-is-the-protected-step-carl-2026-12-17", title: "propose: the approval is the protected step (Carl 2026-12-17)", relevance: "Drawn by AskAnswerBar: the approval of a proposal is the step the system protects: nothing the proposal names is done until the person approves it here.", implies: "Approve must stay the person's own act on the proposal itself, never implied by another click; what it will do must be on screen before the click."}
+      - {type: "decision", target: "docs/decisions.md#a-discussion-is-a-sub-agent-per-item-started-by-the-asking-engine-carl-2026-12-18", title: "A discussion is a sub-agent per item, started by the asking engine (Carl 2026-12-18)", relevance: "Drawn by ItemDiscussion: a discussion of an item is its own sub-agent, started by the engine that asked, with the item in its brief.", implies: "Discussing must start (or reopen) that item's sub-agent, never fall back to the main chat; the discussion's answer reaches the owner as a resolution."}
+      - {type: "issue", target: "i_1ma0ssd3ea1nmnc05gctdc", title: "Asks on plan steps: durable, step-bound confirmations answered from a desk inbox", relevance: "The promise (feature PSA) this node serves: an ask attached to its plan step, answered from the desk.", implies: "Answering here must unblock the step; the ask must stay durable across restarts."}
+      - {type: "issue", target: "i_1ma15smpf3dcs4z8ee8smn", title: "Desk: overview by responsibility (yours / someone / checking / scheduled / agent) and a full plan diagram", relevance: "An overview grouped by who holds each thing, which is what the Asks view's states (needs you, working, planning, done) begin.", implies: "The groups must be derived from the same model, not a second one."}
+      - {type: "trial", target: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/discuss-artifact-old/steps/07-click.png", title: "trial evidence: step 7", relevance: "The trial's screen after step 7 of discuss-artifact's old-view script, on the perf fixture: evidence of the edge into this state, not its render.", implies: "If the trial's picture and the render differ, the render is the code today and the trial is when it was walked: re-run the trial to compare."}
   - id: composing
     kind: screen-state
     status: current
     title: "the proposal's discussion box with the cursor"
     summary: "\"Ask about this item\" (ItemDiscussion's MessageBox, before its sub-agent exists)."
     serves: [ItemDiscussion]
+    states:
+      - fixture: perf
+        variant: typical
+        select: {ask: "the post", context: "work", focus: "composer", panel: "queue", view: "old"}
     artifacts:
-      - {type: "render", path: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/discuss-artifact-old/steps/08-click.png", caption: "after step 8 of the trial"}
+      - {type: "doc", target: "docs/asks.md#the-standard-chat-not-a-box-carl-2026-12-21", title: "docs/asks.md: The standard chat, not a box (Carl 2026-12-21)", relevance: "Discussing anything uses the standard chat surface in the main pane, with a breadcrumb back, never a bespoke box.", implies: "A bespoke message box for a discussion (the old view's \"Ask about this item\") is the pattern this rules out."}
+      - {type: "decision", target: "docs/decisions.md#a-discussion-is-a-sub-agent-per-item-started-by-the-asking-engine-carl-2026-12-18", title: "A discussion is a sub-agent per item, started by the asking engine (Carl 2026-12-18)", relevance: "Drawn by ItemDiscussion: a discussion of an item is its own sub-agent, started by the engine that asked, with the item in its brief.", implies: "Discussing must start (or reopen) that item's sub-agent, never fall back to the main chat; the discussion's answer reaches the owner as a resolution."}
+      - {type: "doc", target: "docs/asks.md#one-discussion-per-item-carl-2026-12-18", title: "docs/asks.md: One discussion per item (Carl 2026-12-18)", relevance: "Drawn by ItemDiscussion: each item has one discussion, reopened when it is asked about again.", implies: "Asking about an item twice must reach the same discussion, not start a second one or land in the parent's chat."}
+      - {type: "issue", target: "i_1macrcw392nyg0r980q6bf", title: "A file linked from a chat can be chatted with as an artifact, owned through its parent session", relevance: "Asks for exactly what this state lacks: a file reached from a chat (or a plan) that can be discussed as an artifact.", implies: "The fix is a discussion bound to the file through its parent session; it must land where this state is, not as a new screen."}
+      - {type: "trial", target: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/discuss-artifact-old/steps/08-click.png", title: "trial evidence: step 8", relevance: "The trial's screen after step 8 of discuss-artifact's old-view script, on the perf fixture: evidence of the edge into this state, not its render.", implies: "If the trial's picture and the render differ, the render is the code today and the trial is when it was walked: re-run the trial to compare."}
   - id: typed
     kind: screen-state
     status: current
     title: "the question in the proposal's discussion box"
     summary: "The question written."
     serves: [ItemDiscussion]
+    states:
+      - fixture: perf
+        variant: typical
+        select: {ask: "the post", context: "work", panel: "queue", view: "old"}
+        replay: ["click Ask about this item", "type who made the import faster?"]
+        chain: discuss-old
     artifacts:
-      - {type: "render", path: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/discuss-artifact-old/steps/09-type.png", caption: "after step 9 of the trial"}
+      - {type: "decision", target: "docs/decisions.md#dun-acp-the-desks-keys-the-palette-key-twice-not-shift-shift-emacs-keys-in-text-boxes-carl-2026-12-11", title: "dun-acp: the desk's keys (Carl 2026-12-11)", relevance: "The desk's keys (Enter sends, the palette key, Emacs keys in text boxes) apply in this box.", implies: "A change to the composer keeps Enter to send and Shift+Enter for a new line."}
+      - {type: "decision", target: "docs/decisions.md#a-discussion-is-a-sub-agent-per-item-started-by-the-asking-engine-carl-2026-12-18", title: "A discussion is a sub-agent per item, started by the asking engine (Carl 2026-12-18)", relevance: "Drawn by ItemDiscussion: a discussion of an item is its own sub-agent, started by the engine that asked, with the item in its brief.", implies: "Discussing must start (or reopen) that item's sub-agent, never fall back to the main chat; the discussion's answer reaches the owner as a resolution."}
+      - {type: "doc", target: "docs/asks.md#one-discussion-per-item-carl-2026-12-18", title: "docs/asks.md: One discussion per item (Carl 2026-12-18)", relevance: "Drawn by ItemDiscussion: each item has one discussion, reopened when it is asked about again.", implies: "Asking about an item twice must reach the same discussion, not start a second one or land in the parent's chat."}
+      - {type: "issue", target: "i_1macrcw392nyg0r980q6bf", title: "A file linked from a chat can be chatted with as an artifact, owned through its parent session", relevance: "Asks for exactly what this state lacks: a file reached from a chat (or a plan) that can be discussed as an artifact.", implies: "The fix is a discussion bound to the file through its parent session; it must land where this state is, not as a new screen."}
+      - {type: "trial", target: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/discuss-artifact-old/steps/09-type.png", title: "trial evidence: step 9", relevance: "The trial's screen after step 9 of discuss-artifact's old-view script, on the perf fixture: evidence of the edge into this state, not its render.", implies: "If the trial's picture and the render differ, the render is the code today and the trial is when it was walked: re-run the trial to compare."}
   - id: reply
     kind: screen-state
     status: current
@@ -163,11 +266,26 @@ nodes:
     stuck_at:
       - {file: "desk/src/plans/QueueView.tsx", symbol: "discussable"}
       - {file: "desk/src/plans/QueueView.tsx", symbol: "Discussion"}
+    states:
+      - fixture: perf
+        variant: typical
+        select: {ask: "the post", context: "work", panel: "queue", view: "old"}
+        replay: ["click Ask about this item", "type who made the import faster?", "key Enter", "until About this item"]
+        chain: discuss-old
     artifacts:
-      - {type: "render", path: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/discuss-artifact-old/steps/10-key.png", caption: "after step 10 of the trial"}
-      - {type: "render", path: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/discuss-artifact-old/steps/11-look.png", caption: "after step 11 of the trial"}
-      - {type: "ref", path: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/discuss-artifact-old/steps/11-look.txt", caption: "what the screen read at step 11"}
-      - {type: "ref", path: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/discuss-artifact-old/report.md", caption: "the trial's report: FAIL"}
+      - {type: "decision", target: "docs/decisions.md#a-discussion-is-a-sub-agent-per-item-started-by-the-asking-engine-carl-2026-12-18", title: "A discussion is a sub-agent per item, started by the asking engine (Carl 2026-12-18)", relevance: "A discussion of an item is its own sub-agent, started by the engine that asked, with the item in its brief.", implies: "Discussing must start (or reopen) that item's sub-agent, never fall back to the main chat; the discussion's answer reaches the owner as a resolution."}
+      - {type: "issue", target: "i_1m9vnhgb1carz8dxdqc4nr", title: "Idle check rethought: explicit done/waiting signal, a hidden meta hint, and meta messages as expandable chips", relevance: "The chat here shows dun's meta messages to the person (\"Not from the person: name this session…\").", implies: "Meta text is process, not content: it should fold, and an internal brief should never read as the person's or the agent's words."}
+      - {type: "doc", target: "docs/asks.md#one-discussion-per-item-carl-2026-12-18", title: "docs/asks.md: One discussion per item (Carl 2026-12-18)", relevance: "Drawn by ItemDiscussion: each item has one discussion, reopened when it is asked about again.", implies: "Asking about an item twice must reach the same discussion, not start a second one or land in the parent's chat."}
+      - {type: "decision", target: "docs/decisions.md#a-sub-agent-is-a-hosted-session-carl-2026-12-17", title: "A sub-agent is a hosted session (Carl 2026-12-17)", relevance: "Drawn by ChatPane: sub-agents (discussions, step runners) are hosted sessions with their own logs and chats.", implies: "A sub-agent's chat is shown with the standard session window, and its session must be reachable from its parent."}
+      - {type: "doc", target: "docs/asks.md#the-standard-chat-not-a-box-carl-2026-12-21", title: "docs/asks.md: The standard chat, not a box (Carl 2026-12-21)", relevance: "Drawn by ChatPane: discussing anything uses the standard chat surface in the main pane, with a breadcrumb back, never a bespoke box.", implies: "A bespoke message box for a discussion (the old view's \"Ask about this item\") is the pattern this rules out."}
+      - {type: "issue", target: "i_1macrcw392nyg0r980q6bf", title: "A file linked from a chat can be chatted with as an artifact, owned through its parent session", relevance: "Asks for exactly what this state lacks: a file reached from a chat (or a plan) that can be discussed as an artifact.", implies: "The fix is a discussion bound to the file through its parent session; it must land where this state is, not as a new screen."}
+      - {type: "issue", target: "i_1ma0vctk259d12nf4ebf9r", title: "Chat with an artifact: a document bound to a session, kept by the person", relevance: "The promise (feature CA) behind discussing a document: a working copy with a live diff, kept by the person's own action.", implies: "A discussion of a document edits a working copy; keeping a revision is the person's act, never the agent's."}
+      - {type: "code", target: "desk/src/plans/QueueView.tsx#discussable", title: "QueueView.tsx: discussable", relevance: "Where this state gets stuck, in the code: The discussion is the proposal's (step 3, pa1), not friday-summary.md's: the old view discusses only a queue item that is discussable, never a file.", implies: "The fix for this flow changes this code; a change that keeps the flow passing must keep the trial reaching its goal here."}
+      - {type: "code", target: "desk/src/plans/QueueView.tsx#Discussion", title: "QueueView.tsx: Discussion", relevance: "Where this state gets stuck, in the code: The discussion is the proposal's (step 3, pa1), not friday-summary.md's: the old view discusses only a queue item that is discussable, never a file.", implies: "The fix for this flow changes this code; a change that keeps the flow passing must keep the trial reaching its goal here."}
+      - {type: "ref", target: "~/local/src/iodesystems/guidelines/clients.md#design-the-desk-rule-carl-2026-12-20", title: "guidelines/clients.md: Design (the desk rule, Carl 2026-12-20)", relevance: "The house rule for every client screen: high itemized signal for the thing in focus, low visual complexity, the process folded but reachable.", implies: "No borders, chips or boxes; the primary action on the right; plain words; discussion uses the standard chat."}
+      - {type: "trial", target: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/discuss-artifact-old/steps/10-key.png", title: "trial evidence: step 10", relevance: "The trial's screen after step 10 of discuss-artifact's old-view script, on the perf fixture: evidence of the edge into this state, not its render.", implies: "If the trial's picture and the render differ, the render is the code today and the trial is when it was walked: re-run the trial to compare."}
+      - {type: "trial", target: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/discuss-artifact-old/steps/11-look.png", title: "trial evidence: step 11", relevance: "The trial's screen after step 11 of discuss-artifact's old-view script, on the perf fixture: evidence of the edge into this state, not its render.", implies: "If the trial's picture and the render differ, the render is the code today and the trial is when it was walked: re-run the trial to compare."}
+      - {type: "trial", target: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/discuss-artifact-old/report.md", title: "the trial's report: FAIL", relevance: "The trial of ux/goals/discuss-artifact.md in the old view ended in this state and was checked against state: FAIL.", implies: "The goal is not reached: a fix is proven when this trial passes, not by a picture."}
 
 edges:
   - {from: desk, to: session, kind: click, label: "work · dun.managed", step: 2, status: current, spec: discuss-artifact.old.1, serves: [SideNav, sessionsStore, AcpConn, epAcp]}

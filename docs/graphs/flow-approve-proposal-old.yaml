@@ -4,7 +4,7 @@ title: "Approve a proposal — old view"
 summary: >-
   ux/goals/approve-proposal.md on the perf fixture, in the tiled desk: the row
   in Waiting on you, Approve. Passes; the queue says "All dun!".
-structure: desk-structure
+structure: desk
 goal: ux/goals/approve-proposal.md
 view: old
 trial: /mnt/ssd/games/.cache/dun-ux/graphs/trials/approve-proposal-old
@@ -37,30 +37,78 @@ nodes:
     title: "the desk with nothing open"
     summary: "Waiting on you in the side bar: \"work proposes: the post for #team about Friday's work\"."
     serves: [Desk, SideNav, QueueRow, EmptyDesk]
+    states:
+      - fixture: perf
+        variant: typical
+        select: {view: "old"}
+      - fixture: long
+        variant: long-names
+        select: {view: "old"}
     artifacts:
-      - {type: "render", path: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/approve-proposal-old/steps/01-look.png", caption: "the first screen"}
-      - {type: "ref", path: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/approve-proposal-old/steps/01-look.txt", caption: "what the screen read at step 1"}
-      - {type: "decision", path: "docs/decisions.md", anchor: "asks-and-proposals-are-one-list-carl-2026-12-17", caption: "asks and proposals are one list"}
+      - {type: "decision", target: "docs/decisions.md#asks-and-proposals-are-one-list-carl-2026-12-17", title: "Asks and proposals are one list (Carl 2026-12-17)", relevance: "Waiting on you lists questions and proposals together, one row each, oldest first; this node draws or feeds that list.", implies: "A proposal must not get a second list or a separate inbox; a change keeps one row per ask whatever its kind."}
+      - {type: "doc", target: "docs/dun-acp.md#the-phone-view-as-built", title: "docs/dun-acp.md: The phone view as built", relevance: "How the desk lays out on a phone: one column at a time, the list opening the chat.", implies: "The phone render of this state must stay one column, its primary action reachable without scrolling sideways."}
+      - {type: "decision", target: "docs/decisions.md#dun-acp-a-tiled-web-desk-for-acp-agents-on-many-hosts-carl-2026-12-10", title: "dun-acp: a tiled web desk for ACP agents on many hosts (Carl 2026-12-10)", relevance: "Drawn by Desk: the decision that made the desk: a tiled web page over ACP agents on many hosts, served by the gateway.", implies: "Every window is a tile and every agent is reached over ACP through the gateway; the desk computes nothing the gateway should say."}
+      - {type: "doc", target: "docs/dun-acp.md#the-look-as-built", title: "docs/dun-acp.md: The look (as built)", relevance: "Drawn by Desk: the desk's look: type, spacing, colours, and the rule of no boxes.", implies: "A change keeps the type-weight-and-spacing itemization; no new borders or card backgrounds."}
+      - {type: "decision", target: "docs/decisions.md#the-side-bar-shows-only-signals-a-sessions-name-one-status-dot-the-current-one-in-weight-carl-2026-12-12", title: "The side bar shows only signals (Carl 2026-12-12)", relevance: "Drawn by SideNav: the side bar shows a session's name, one status dot, the current one in weight, and nothing else.", implies: "A new row field (cost, time, preview) needs to earn its place as a signal; the side bar does not grow badges or second lines by default."}
+      - {type: "doc", target: "docs/desk-sections.md#every-item", title: "docs/desk-sections.md: Every item", relevance: "Drawn by SideNav: what every item in a side-bar section shows and does.", implies: "An item is a row with its signal; opening it is one click."}
+      - {type: "doc", target: "docs/asks.md#waiting-on-you-a-list-and-a-queue", title: "docs/asks.md: Waiting on you: a list and a queue", relevance: "Drawn by QueueRow: waiting on you is a list in the side bar and a queue window that walks it one ask at a time.", implies: "A row opens its card in the queue; the queue moves to the next when one is answered."}
+      - {type: "decision", target: "docs/decisions.md#what-opens-the-signal-of-the-thing-in-focus-carl-2026-12-20", title: "What opens: the signal of the thing in focus (Carl 2026-12-20)", relevance: "Drawn by EmptyDesk: rules what this screen leads with: the thing the person must read or decide on, itemized and open; the process (thinking, tool calls, briefs) folded one click away.", implies: "A change here keeps the focused item open and the process folded behind a summary that hints at churn; no borders, chips or cards to itemize it."}
+      - {type: "issue", target: "i_1ma5ejj0g0dmx1ke7n3wpq", title: "Desk tabs need a context menu: rename as an option", relevance: "The tiles' tabs, where sessions named alike sit side by side.", implies: "A tab must be renameable from where it is."}
+      - {type: "issue", target: "i_1m9yk3dy20sg774g409fdv", title: "Side bar data: per-session cost, last title_for_user, state and next run in the sessions list", relevance: "Asks for more per-session data in the sessions list this node draws.", implies: "Each field must ride /sessions and earn its place as a signal (the side bar shows only signals)."}
+      - {type: "ref", target: "~/local/src/iodesystems/guidelines/playbook.md#4-trial-not-review", title: "guidelines/playbook.md: Trial, not review", relevance: "A screen passes when an agent gets a real task done through it in the sandbox, checked against state.", implies: "This state is reached in a trial by visible text alone: its labels are what the trial clicks."}
+      - {type: "link", target: "https://cucumber.io/docs/gherkin/reference/", title: "Gherkin reference (Given / When / Then)", relevance: "The flows' specs are written as Gherkin scenarios: Given a screen state, When an action, Then a state.", implies: "Each edge is one scenario's When: a change to this state changes the scenarios that start or end here."}
+      - {type: "doc", target: "docs/ux-desk.md#fixtures-sessions-with-history-uxfixturesname", title: "docs/ux-desk.md: Fixtures: sessions with history", relevance: "The renders of this state load a fixture: real sessions in dun's own format, recorded through the desk.", implies: "A render is only as true as its fixture: a state that needs data no fixture has needs a new fixture, recorded, not hand-made logs."}
+      - {type: "trial", target: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/approve-proposal-old/steps/01-look.png", title: "trial evidence: step 1 (the first screen)", relevance: "The trial's screen after step 1 of approve-proposal's old-view script, on the perf fixture: evidence of the edge into this state, not its render.", implies: "If the trial's picture and the render differ, the render is the code today and the trial is when it was walked: re-run the trial to compare."}
   - id: queue
     kind: screen-state
     status: current
     title: "the proposal in Waiting on you"
     summary: "Its head, What / On approve / Why, the post, Approve on the right, and the proposal's discussion box."
     serves: [PlansWin, QueueItem, AskCard, ProposalDoc, AskAnswerBar, ItemDiscussion]
+    states:
+      - fixture: perf
+        variant: typical
+        select: {ask: "the post", context: "work", panel: "queue", view: "old"}
+      - fixture: long
+        variant: long-names
+        select: {ask: "a line for", context: "quarterly-roadmap-and-planning-notes-for-the-platform-team", panel: "queue", view: "old"}
     artifacts:
-      - {type: "render", path: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/approve-proposal-old/steps/02-click.png", caption: "after step 2 of the trial"}
-      - {type: "decision", path: "docs/decisions.md", anchor: "propose-the-approval-is-the-protected-step-carl-2026-12-17", caption: "propose: the approval is the protected step"}
+      - {type: "decision", target: "docs/decisions.md#propose-the-approval-is-the-protected-step-carl-2026-12-17", title: "propose: the approval is the protected step (Carl 2026-12-17)", relevance: "The approval of a proposal is the step the system protects: nothing the proposal names is done until the person approves it here.", implies: "Approve must stay the person's own act on the proposal itself, never implied by another click; what it will do must be on screen before the click."}
+      - {type: "decision", target: "docs/decisions.md#the-outbox-what-goes-out-as-the-person-approved-first-carl-2026-12-17", title: "The outbox: what goes out as the person, approved first (Carl 2026-12-17)", relevance: "A proposal for something that goes out as the person (a post, a mail) waits in the outbox until it is approved; this screen is where that approval happens.", implies: "What goes out must be shown in full as it will be sent; the gate is a prompt rule, so the screen is the person's only check before it leaves."}
+      - {type: "doc", target: "docs/dun-acp.md#outbox-and-proposals", title: "docs/dun-acp.md: Outbox and proposals", relevance: "How a proposal is drawn and approved in the desk, and what the outbox holds back.", implies: "The proposal document leads with What and On approve; Approve is on the right."}
+      - {type: "decision", target: "docs/decisions.md#asks-and-proposals-are-one-list-carl-2026-12-17", title: "Asks and proposals are one list (Carl 2026-12-17)", relevance: "Drawn by PlansWin: waiting on you lists questions and proposals together, one row each, oldest first; this node draws or feeds that list.", implies: "A proposal must not get a second list or a separate inbox; a change keeps one row per ask whatever its kind."}
+      - {type: "doc", target: "docs/dun-acp.md#plans-and-asks-in-the-desk", title: "docs/dun-acp.md: Plans and asks in the desk", relevance: "Drawn by PlansWin: how the desk draws plans and their asks: the Plans window, the queue, the ask card and the answer bar.", implies: "The queue and the plan view are one window (PlansWin) with views; a change keeps them one window."}
+      - {type: "doc", target: "docs/asks.md#waiting-on-you-a-list-and-a-queue", title: "docs/asks.md: Waiting on you: a list and a queue", relevance: "Drawn by QueueItem: waiting on you is a list in the side bar and a queue window that walks it one ask at a time.", implies: "A row opens its card in the queue; the queue moves to the next when one is answered."}
+      - {type: "decision", target: "docs/decisions.md#one-ask-four-kinds-one-store-one-answer-path-carl-2026-12-17", title: "One ask: four kinds, one store, one answer path (Carl 2026-12-17)", relevance: "Drawn by AskCard: every ask (question, proposal, review, your ask) lives in one store and is answered by one path; this node reads or answers through it.", implies: "A new kind of ask must fit the one store and the one answer path; no per-kind endpoint or per-kind card."}
+      - {type: "doc", target: "docs/notes/durable-ask.md", title: "docs/notes/durable-ask.md", relevance: "Drawn by AskCard: where a durable ask lives, how it reaches a desk and how an answer gets back.", implies: "An answer from the desk goes back on the path the note names; no new channel."}
+      - {type: "decision", target: "docs/decisions.md#what-opens-the-signal-of-the-thing-in-focus-carl-2026-12-20", title: "What opens: the signal of the thing in focus (Carl 2026-12-20)", relevance: "Drawn by ProposalDoc: rules what this screen leads with: the thing the person must read or decide on, itemized and open; the process (thinking, tool calls, briefs) folded one click away.", implies: "A change here keeps the focused item open and the process folded behind a summary that hints at churn; no borders, chips or cards to itemize it."}
+      - {type: "decision", target: "docs/decisions.md#a-discussion-is-a-sub-agent-per-item-started-by-the-asking-engine-carl-2026-12-18", title: "A discussion is a sub-agent per item, started by the asking engine (Carl 2026-12-18)", relevance: "Drawn by ItemDiscussion: a discussion of an item is its own sub-agent, started by the engine that asked, with the item in its brief.", implies: "Discussing must start (or reopen) that item's sub-agent, never fall back to the main chat; the discussion's answer reaches the owner as a resolution."}
+      - {type: "doc", target: "docs/asks.md#one-discussion-per-item-carl-2026-12-18", title: "docs/asks.md: One discussion per item (Carl 2026-12-18)", relevance: "Drawn by ItemDiscussion: each item has one discussion, reopened when it is asked about again.", implies: "Asking about an item twice must reach the same discussion, not start a second one or land in the parent's chat."}
+      - {type: "issue", target: "i_1ma0ssd3ea1nmnc05gctdc", title: "Asks on plan steps: durable, step-bound confirmations answered from a desk inbox", relevance: "The promise (feature PSA) this node serves: an ask attached to its plan step, answered from the desk.", implies: "Answering here must unblock the step; the ask must stay durable across restarts."}
+      - {type: "issue", target: "i_1ma15smpf3dcs4z8ee8smn", title: "Desk: overview by responsibility (yours / someone / checking / scheduled / agent) and a full plan diagram", relevance: "An overview grouped by who holds each thing, which is what the Asks view's states (needs you, working, planning, done) begin.", implies: "The groups must be derived from the same model, not a second one."}
+      - {type: "trial", target: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/approve-proposal-old/steps/02-click.png", title: "trial evidence: step 2", relevance: "The trial's screen after step 2 of approve-proposal's old-view script, on the perf fixture: evidence of the edge into this state, not its render.", implies: "If the trial's picture and the render differ, the render is the code today and the trial is when it was walked: re-run the trial to compare."}
   - id: done
     kind: screen-state
     status: current
     title: "the queue empty"
     summary: "\"All dun!\": the proposal approved and the post written. The checks pass."
     serves: [PlansWin]
+    states:
+      - fixture: perf
+        variant: typical
+        select: {ask: "the post", context: "work", panel: "queue", view: "old"}
+        replay: ["click Approve", "until All dun"]
+        chain: approve-old
     artifacts:
-      - {type: "render", path: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/approve-proposal-old/steps/03-click.png", caption: "after step 3 of the trial"}
-      - {type: "render", path: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/approve-proposal-old/steps/04-look.png", caption: "after step 4 of the trial"}
-      - {type: "ref", path: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/approve-proposal-old/steps/04-look.txt", caption: "what the screen read at step 4"}
-      - {type: "ref", path: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/approve-proposal-old/report.md", caption: "the trial's report: PASS"}
+      - {type: "decision", target: "docs/decisions.md#plan-owners-close-their-own-plans-carl-2026-12-16", title: "Plan owners close their own plans (Carl 2026-12-16)", relevance: "The owner closes its plan when the last step is done, which is when the plan disappears from /plans.", implies: "Anything the desk derives from the plan (steps, items, the ask's state) goes when the owner closes it."}
+      - {type: "doc", target: "docs/asks.md#waiting-on-you-a-list-and-a-queue", title: "docs/asks.md: Waiting on you: a list and a queue", relevance: "Waiting on you is a list in the side bar and a queue window that walks it one ask at a time.", implies: "A row opens its card in the queue; the queue moves to the next when one is answered."}
+      - {type: "decision", target: "docs/decisions.md#asks-and-proposals-are-one-list-carl-2026-12-17", title: "Asks and proposals are one list (Carl 2026-12-17)", relevance: "Drawn by PlansWin: waiting on you lists questions and proposals together, one row each, oldest first; this node draws or feeds that list.", implies: "A proposal must not get a second list or a separate inbox; a change keeps one row per ask whatever its kind."}
+      - {type: "doc", target: "docs/dun-acp.md#plans-and-asks-in-the-desk", title: "docs/dun-acp.md: Plans and asks in the desk", relevance: "Drawn by PlansWin: how the desk draws plans and their asks: the Plans window, the queue, the ask card and the answer bar.", implies: "The queue and the plan view are one window (PlansWin) with views; a change keeps them one window."}
+      - {type: "issue", target: "i_1ma0ssd3ea1nmnc05gctdc", title: "Asks on plan steps: durable, step-bound confirmations answered from a desk inbox", relevance: "The promise (feature PSA) this node serves: an ask attached to its plan step, answered from the desk.", implies: "Answering here must unblock the step; the ask must stay durable across restarts."}
+      - {type: "issue", target: "i_1ma15smpf3dcs4z8ee8smn", title: "Desk: overview by responsibility (yours / someone / checking / scheduled / agent) and a full plan diagram", relevance: "An overview grouped by who holds each thing, which is what the Asks view's states (needs you, working, planning, done) begin.", implies: "The groups must be derived from the same model, not a second one."}
+      - {type: "trial", target: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/approve-proposal-old/steps/03-click.png", title: "trial evidence: step 3", relevance: "The trial's screen after step 3 of approve-proposal's old-view script, on the perf fixture: evidence of the edge into this state, not its render.", implies: "If the trial's picture and the render differ, the render is the code today and the trial is when it was walked: re-run the trial to compare."}
+      - {type: "trial", target: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/approve-proposal-old/steps/04-look.png", title: "trial evidence: step 4", relevance: "The trial's screen after step 4 of approve-proposal's old-view script, on the perf fixture: evidence of the edge into this state, not its render.", implies: "If the trial's picture and the render differ, the render is the code today and the trial is when it was walked: re-run the trial to compare."}
+      - {type: "trial", target: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/approve-proposal-old/report.md", title: "the trial's report: PASS", relevance: "The trial of ux/goals/approve-proposal.md in the old view ended in this state and was checked against state: PASS.", implies: "The goal is reached here; a change must keep this trial passing."}
 
 edges:
   - {from: desk, to: queue, kind: click, label: "work proposes", step: 2, status: current, spec: approve-proposal.old.1, serves: [QueueRow, plansView, PlansWin, plansStore, epPlans, svcAsks]}

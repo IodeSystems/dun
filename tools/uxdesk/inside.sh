@@ -123,7 +123,8 @@ up() {
 
   # The gateway, as its service runs it: from the home, on its usual port
   # (this container's loopback, not the host's).
-  (cd "$HOME" && DUN_NO_BROWSER=1 nohup dun-acp serve --addr 127.0.0.1:7477 >"$W/gateway.log" 2>&1 &)
+  # UX_DESK_DIR: the sandbox's own desk build (bin/ux-desk render), else the one built in.
+  (cd "$HOME" && DUN_NO_BROWSER=1 nohup dun-acp serve --addr 127.0.0.1:7477 ${UX_DESK_DIR:+--desk "$UX_DESK_DIR"} >"$W/gateway.log" 2>&1 &)
   wait_port 7477 || die "the gateway did not start: $(cat "$W/gateway.log")"
   local token
   token="$(dun-acp token)"

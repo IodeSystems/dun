@@ -5,7 +5,7 @@ summary: >-
   ux/goals/approve-proposal.md on the perf fixture, in the Asks view: the
   context, the ask, Approve. Passes, but after Approve the ask is Done with
   its plan gone and its signal still quoting "Waiting on you: - Proposal…".
-structure: desk-structure
+structure: desk
 goal: ux/goals/approve-proposal.md
 view: asks
 trial: /mnt/ssd/games/.cache/dun-ux/graphs/trials/approve-proposal-asks
@@ -46,26 +46,68 @@ nodes:
     title: "the contexts, the first one shown"
     summary: "The rail: greet, \"work 1 needs you\"."
     serves: [AsksView, AsksDesk, asksData]
+    states:
+      - fixture: perf
+        variant: typical
+        select: {view: "asks"}
     artifacts:
-      - {type: "render", path: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/approve-proposal-asks/steps/01-look.png", caption: "the first screen"}
-      - {type: "ref", path: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/approve-proposal-asks/steps/01-look.txt", caption: "what the screen read at step 1"}
+      - {type: "doc", target: "docs/dun-acp.md#the-phone-view-as-built", title: "docs/dun-acp.md: The phone view as built", relevance: "How the desk lays out on a phone: one column at a time, the list opening the chat.", implies: "The phone render of this state must stay one column, its primary action reachable without scrolling sideways."}
+      - {type: "decision", target: "docs/decisions.md#the-asks-view-contexts-asks-and-the-agent-chain-carl-2026-12-21", title: "The Asks view: contexts, asks and the agent chain (Carl 2026-12-21)", relevance: "Drawn by AsksView: defines what the Asks view is: contexts are the gateway's projects, an ask is one root session and its agent chain, its state derived with nothing stored.", implies: "The view must stay derived from sessions, /plans and your asks (no new store), and the old desk stays beside it until the phases say otherwise."}
+      - {type: "doc", target: "docs/asks.md#the-asks-view-as-built-phase-1", title: "docs/asks.md: The Asks view (as built, phase 1)", relevance: "Drawn by AsksView: how phase 1 of the Asks view is built: the contexts rail, the asks by state, an ask open with its plan and the item in focus.", implies: "Phase 1 is a working desk beside the old one; a change here is a phase step and must leave the old view working."}
+      - {type: "doc", target: "docs/asks.md#the-model", title: "docs/asks.md: Contexts and asks: the model", relevance: "Drawn by AsksDesk: the model this node derives: contexts, asks, the agent chain per plan node, items and their discussions.", implies: "State is derived, not stored: a change adds to the derivation (asks/model.ts), not a cache."}
+      - {type: "issue", target: "i_1ma15smpf3dcs4z8ee8smn", title: "Desk: overview by responsibility (yours / someone / checking / scheduled / agent) and a full plan diagram", relevance: "An overview grouped by who holds each thing, which is what the Asks view's states (needs you, working, planning, done) begin.", implies: "The groups must be derived from the same model, not a second one."}
+      - {type: "ref", target: "~/local/src/iodesystems/guidelines/playbook.md#4-trial-not-review", title: "guidelines/playbook.md: Trial, not review", relevance: "A screen passes when an agent gets a real task done through it in the sandbox, checked against state.", implies: "This state is reached in a trial by visible text alone: its labels are what the trial clicks."}
+      - {type: "link", target: "https://cucumber.io/docs/gherkin/reference/", title: "Gherkin reference (Given / When / Then)", relevance: "The flows' specs are written as Gherkin scenarios: Given a screen state, When an action, Then a state.", implies: "Each edge is one scenario's When: a change to this state changes the scenarios that start or end here."}
+      - {type: "doc", target: "docs/ux-desk.md#fixtures-sessions-with-history-uxfixturesname", title: "docs/ux-desk.md: Fixtures: sessions with history", relevance: "The renders of this state load a fixture: real sessions in dun's own format, recorded through the desk.", implies: "A render is only as true as its fixture: a state that needs data no fixture has needs a new fixture, recorded, not hand-made logs."}
+      - {type: "trial", target: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/approve-proposal-asks/steps/01-look.png", title: "trial evidence: step 1 (the first screen)", relevance: "The trial's screen after step 1 of approve-proposal's asks-view script, on the perf fixture: evidence of the edge into this state, not its render.", implies: "If the trial's picture and the render differ, the render is the code today and the trial is when it was walked: re-run the trial to compare."}
   - id: work
     kind: screen-state
     status: current
     title: "work's asks"
     summary: "Needs you: the ask, \"Approve ›\" on its right."
     serves: [AsksDesk, AskRow]
+    states:
+      - fixture: perf
+        variant: typical
+        select: {context: "work", view: "asks"}
+      - fixture: long
+        variant: long-names
+        select: {context: "quarterly-roadmap-and-planning-notes-for-the-platform-team", view: "asks"}
     artifacts:
-      - {type: "render", path: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/approve-proposal-asks/steps/02-click.png", caption: "after step 2 of the trial"}
+      - {type: "decision", target: "docs/decisions.md#sessions-name-themselves-loops-are-the-gateways-carl-2026-12-12", title: "Sessions name themselves; loops are the gateway's (Carl 2026-12-12)", relevance: "A session's name comes from the agent (dun_rename), so every new session in a folder starts named after the folder.", implies: "Until a session names itself, rows look alike (\"site\", \"notes\"): a list must tell them apart by their first words, not by the name alone."}
+      - {type: "decision", target: "docs/decisions.md#the-asks-view-contexts-asks-and-the-agent-chain-carl-2026-12-21", title: "The Asks view: contexts, asks and the agent chain (Carl 2026-12-21)", relevance: "Drawn by AsksDesk: defines what the Asks view is: contexts are the gateway's projects, an ask is one root session and its agent chain, its state derived with nothing stored.", implies: "The view must stay derived from sessions, /plans and your asks (no new store), and the old desk stays beside it until the phases say otherwise."}
+      - {type: "doc", target: "docs/asks.md#the-model", title: "docs/asks.md: Contexts and asks: the model", relevance: "Drawn by AsksDesk: the model this node derives: contexts, asks, the agent chain per plan node, items and their discussions.", implies: "State is derived, not stored: a change adds to the derivation (asks/model.ts), not a cache."}
+      - {type: "decision", target: "docs/decisions.md#what-opens-the-signal-of-the-thing-in-focus-carl-2026-12-20", title: "What opens: the signal of the thing in focus (Carl 2026-12-20)", relevance: "Drawn by AskRow: rules what this screen leads with: the thing the person must read or decide on, itemized and open; the process (thinking, tool calls, briefs) folded one click away.", implies: "A change here keeps the focused item open and the process folded behind a summary that hints at churn; no borders, chips or cards to itemize it."}
+      - {type: "issue", target: "i_1ma15smpf3dcs4z8ee8smn", title: "Desk: overview by responsibility (yours / someone / checking / scheduled / agent) and a full plan diagram", relevance: "An overview grouped by who holds each thing, which is what the Asks view's states (needs you, working, planning, done) begin.", implies: "The groups must be derived from the same model, not a second one."}
+      - {type: "issue", target: "i_1ma3jq5nfekq2mecstaf1f", title: "Cost per ask: which message cost the most", relevance: "Cost per ask would be a field of this row.", implies: "If it lands it must be a signal, folded detail one click away, not a column on every row."}
+      - {type: "trial", target: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/approve-proposal-asks/steps/02-click.png", title: "trial evidence: step 2", relevance: "The trial's screen after step 2 of approve-proposal's asks-view script, on the perf fixture: evidence of the edge into this state, not its render.", implies: "If the trial's picture and the render differ, the render is the code today and the trial is when it was walked: re-run the trial to compare."}
   - id: ask
     kind: screen-state
     status: current
     title: "the ask open, its proposal in focus"
     summary: "Step 3 · the post for #team: ProposalDoc, Approve on the right, Send back and Discuss on the left."
     serves: [AskOpen, AskPlan, FocusPane, AskFocus, ProposalDoc, AskAnswerBar]
+    states:
+      - fixture: perf
+        variant: typical
+        select: {ask: "Can we summarize", context: "work", view: "asks"}
+      - fixture: long
+        variant: long-names
+        select: {ask: "add a line", context: "quarterly-roadmap-and-planning-notes-for-the-platform-team", view: "asks"}
     artifacts:
-      - {type: "render", path: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/approve-proposal-asks/steps/03-click.png", caption: "after step 3 of the trial"}
-      - {type: "decision", path: "docs/decisions.md", anchor: "propose-the-approval-is-the-protected-step-carl-2026-12-17", caption: "propose: the approval is the protected step"}
+      - {type: "decision", target: "docs/decisions.md#propose-the-approval-is-the-protected-step-carl-2026-12-17", title: "propose: the approval is the protected step (Carl 2026-12-17)", relevance: "The approval of a proposal is the step the system protects: nothing the proposal names is done until the person approves it here.", implies: "Approve must stay the person's own act on the proposal itself, never implied by another click; what it will do must be on screen before the click."}
+      - {type: "decision", target: "docs/decisions.md#the-outbox-what-goes-out-as-the-person-approved-first-carl-2026-12-17", title: "The outbox: what goes out as the person, approved first (Carl 2026-12-17)", relevance: "A proposal for something that goes out as the person (a post, a mail) waits in the outbox until it is approved; this screen is where that approval happens.", implies: "What goes out must be shown in full as it will be sent; the gate is a prompt rule, so the screen is the person's only check before it leaves."}
+      - {type: "decision", target: "docs/decisions.md#the-asks-view-contexts-asks-and-the-agent-chain-carl-2026-12-21", title: "The Asks view: contexts, asks and the agent chain (Carl 2026-12-21)", relevance: "Drawn by AskOpen: defines what the Asks view is: contexts are the gateway's projects, an ask is one root session and its agent chain, its state derived with nothing stored.", implies: "The view must stay derived from sessions, /plans and your asks (no new store), and the old desk stays beside it until the phases say otherwise."}
+      - {type: "doc", target: "docs/asks.md#the-model", title: "docs/asks.md: Contexts and asks: the model", relevance: "Drawn by AskOpen: the model this node derives: contexts, asks, the agent chain per plan node, items and their discussions.", implies: "State is derived, not stored: a change adds to the derivation (asks/model.ts), not a cache."}
+      - {type: "decision", target: "docs/decisions.md#the-plan-is-a-watched-file-carl-2026-12-17", title: "The plan is a watched file (Carl 2026-12-17)", relevance: "Drawn by AskPlan: a plan is a file the agent edits and the plan service watches; what this node shows is read back from it.", implies: "Keys built from the plan read back change when the file changes: anything that holds a key across a re-read must survive it."}
+      - {type: "doc", target: "docs/asks.md#the-agent-chain-per-plan-node", title: "docs/asks.md: The agent chain per plan node", relevance: "Drawn by AskPlan: each plan step carries its runner and its items; this is what the plan column lists.", implies: "A step with no items still shows its runner; a step's items stay under it."}
+      - {type: "decision", target: "docs/decisions.md#what-opens-the-signal-of-the-thing-in-focus-carl-2026-12-20", title: "What opens: the signal of the thing in focus (Carl 2026-12-20)", relevance: "Drawn by FocusPane: rules what this screen leads with: the thing the person must read or decide on, itemized and open; the process (thinking, tool calls, briefs) folded one click away.", implies: "A change here keeps the focused item open and the process folded behind a summary that hints at churn; no borders, chips or cards to itemize it."}
+      - {type: "doc", target: "docs/asks.md#the-asks-view-as-built-phase-1", title: "docs/asks.md: The Asks view (as built, phase 1)", relevance: "Drawn by FocusPane: how phase 1 of the Asks view is built: the contexts rail, the asks by state, an ask open with its plan and the item in focus.", implies: "Phase 1 is a working desk beside the old one; a change here is a phase step and must leave the old view working."}
+      - {type: "doc", target: "docs/dun-acp.md#outbox-and-proposals", title: "docs/dun-acp.md: Outbox and proposals", relevance: "Drawn by ProposalDoc: how a proposal is drawn and approved in the desk, and what the outbox holds back.", implies: "The proposal document leads with What and On approve; Approve is on the right."}
+      - {type: "doc", target: "docs/notes/durable-ask.md", title: "docs/notes/durable-ask.md", relevance: "Drawn by AskAnswerBar: where a durable ask lives, how it reaches a desk and how an answer gets back.", implies: "An answer from the desk goes back on the path the note names; no new channel."}
+      - {type: "issue", target: "i_1ma631mhze31nk65qx9ahp", title: "One plan: an ask step the store holds never reaches the plan file an agent edits", relevance: "The plan this node reads can disagree with the plan file the agent edits: an ask step lives only in the store.", implies: "Anything derived from the plan (steps, items, an ask's state) must use the one plan; counting steps two ways is the bug."}
+      - {type: "issue", target: "i_1ma0ssd3ea1nmnc05gctdc", title: "Asks on plan steps: durable, step-bound confirmations answered from a desk inbox", relevance: "The promise (feature PSA) this node serves: an ask attached to its plan step, answered from the desk.", implies: "Answering here must unblock the step; the ask must stay durable across restarts."}
+      - {type: "trial", target: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/approve-proposal-asks/steps/03-click.png", title: "trial evidence: step 3", relevance: "The trial's screen after step 3 of approve-proposal's asks-view script, on the perf fixture: evidence of the edge into this state, not its render.", implies: "If the trial's picture and the render differ, the render is the code today and the trial is when it was walked: re-run the trial to compare."}
   - id: done
     kind: screen-state
     status: current
@@ -76,11 +118,27 @@ nodes:
     stuck_at:
       - {file: "desk/src/asks/model.ts", text: "if (!plan) return [];"}
       - {file: "desk/src/asks/model.ts", symbol: "stateOf"}
+    states:
+      - fixture: perf
+        variant: typical
+        select: {ask: "Can we summarize", context: "work", view: "asks"}
+        replay: ["click Approve", "until Nothing needs you here"]
+        chain: approve-asks
     artifacts:
-      - {type: "render", path: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/approve-proposal-asks/steps/04-click.png", caption: "after step 4 of the trial"}
-      - {type: "render", path: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/approve-proposal-asks/steps/05-look.png", caption: "after step 5 of the trial"}
-      - {type: "ref", path: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/approve-proposal-asks/steps/05-look.txt", caption: "what the screen read at step 5"}
-      - {type: "ref", path: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/approve-proposal-asks/report.md", caption: "the trial's report: PASS"}
+      - {type: "decision", target: "docs/decisions.md#plan-owners-close-their-own-plans-carl-2026-12-16", title: "Plan owners close their own plans (Carl 2026-12-16)", relevance: "The owner closes its plan when the last step is done, which is when the plan disappears from /plans.", implies: "Anything the desk derives from the plan (steps, items, the ask's state) goes when the owner closes it."}
+      - {type: "decision", target: "docs/decisions.md#an-ask-is-a-blocker-node-the-blocking-call-is-its-sugar-carl-2026-12-18", title: "An ask is a blocker node; the blocking call is its sugar (Carl 2026-12-18)", relevance: "An ask is a node in the plan that blocks the step after it; the screen shows that node.", implies: "When the plan closes, its ask nodes go with it: a view of a finished ask must keep what came of them some other way."}
+      - {type: "issue", target: "i_1ma631mhze31nk65qx9ahp", title: "One plan: an ask step the store holds never reaches the plan file an agent edits", relevance: "The plan this node reads can disagree with the plan file the agent edits: an ask step lives only in the store.", implies: "Anything derived from the plan (steps, items, an ask's state) must use the one plan; counting steps two ways is the bug."}
+      - {type: "decision", target: "docs/decisions.md#the-asks-view-contexts-asks-and-the-agent-chain-carl-2026-12-21", title: "The Asks view: contexts, asks and the agent chain (Carl 2026-12-21)", relevance: "Drawn by AskOpen: defines what the Asks view is: contexts are the gateway's projects, an ask is one root session and its agent chain, its state derived with nothing stored.", implies: "The view must stay derived from sessions, /plans and your asks (no new store), and the old desk stays beside it until the phases say otherwise."}
+      - {type: "doc", target: "docs/asks.md#the-model", title: "docs/asks.md: Contexts and asks: the model", relevance: "Drawn by AskOpen: the model this node derives: contexts, asks, the agent chain per plan node, items and their discussions.", implies: "State is derived, not stored: a change adds to the derivation (asks/model.ts), not a cache."}
+      - {type: "decision", target: "docs/decisions.md#the-plan-is-a-watched-file-carl-2026-12-17", title: "The plan is a watched file (Carl 2026-12-17)", relevance: "Drawn by AskPlan: a plan is a file the agent edits and the plan service watches; what this node shows is read back from it.", implies: "Keys built from the plan read back change when the file changes: anything that holds a key across a re-read must survive it."}
+      - {type: "doc", target: "docs/asks.md#the-agent-chain-per-plan-node", title: "docs/asks.md: The agent chain per plan node", relevance: "Drawn by AskPlan: each plan step carries its runner and its items; this is what the plan column lists.", implies: "A step with no items still shows its runner; a step's items stay under it."}
+      - {type: "decision", target: "docs/decisions.md#what-opens-the-signal-of-the-thing-in-focus-carl-2026-12-20", title: "What opens: the signal of the thing in focus (Carl 2026-12-20)", relevance: "Drawn by FocusPane: rules what this screen leads with: the thing the person must read or decide on, itemized and open; the process (thinking, tool calls, briefs) folded one click away.", implies: "A change here keeps the focused item open and the process folded behind a summary that hints at churn; no borders, chips or cards to itemize it."}
+      - {type: "doc", target: "docs/asks.md#the-asks-view-as-built-phase-1", title: "docs/asks.md: The Asks view (as built, phase 1)", relevance: "Drawn by FocusPane: how phase 1 of the Asks view is built: the contexts rail, the asks by state, an ask open with its plan and the item in focus.", implies: "Phase 1 is a working desk beside the old one; a change here is a phase step and must leave the old view working."}
+      - {type: "code", target: "desk/src/asks/model.ts#stateOf", title: "model.ts: stateOf", relevance: "Where this state gets stuck, in the code: What the approval did is not shown: once the plan closes the ask has no steps or items (stepsOf returns none without root.plan), so team-post.md is not listed, and the signal is the last message, whic…", implies: "The fix for this flow changes this code; a change that keeps the flow passing must keep the trial reaching its goal here."}
+      - {type: "ref", target: "~/local/src/iodesystems/guidelines/clients.md#design-the-desk-rule-carl-2026-12-20", title: "guidelines/clients.md: Design (the desk rule, Carl 2026-12-20)", relevance: "The house rule for every client screen: high itemized signal for the thing in focus, low visual complexity, the process folded but reachable.", implies: "No borders, chips or boxes; the primary action on the right; plain words; discussion uses the standard chat."}
+      - {type: "trial", target: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/approve-proposal-asks/steps/04-click.png", title: "trial evidence: step 4", relevance: "The trial's screen after step 4 of approve-proposal's asks-view script, on the perf fixture: evidence of the edge into this state, not its render.", implies: "If the trial's picture and the render differ, the render is the code today and the trial is when it was walked: re-run the trial to compare."}
+      - {type: "trial", target: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/approve-proposal-asks/steps/05-look.png", title: "trial evidence: step 5", relevance: "The trial's screen after step 5 of approve-proposal's asks-view script, on the perf fixture: evidence of the edge into this state, not its render.", implies: "If the trial's picture and the render differ, the render is the code today and the trial is when it was walked: re-run the trial to compare."}
+      - {type: "trial", target: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/approve-proposal-asks/report.md", title: "the trial's report: PASS", relevance: "The trial of ux/goals/approve-proposal.md in the asks view ended in this state and was checked against state: PASS.", implies: "The goal is reached here; a change must keep this trial passing."}
 
 edges:
   - {from: contexts, to: work, kind: click, label: "work", step: 2, status: current, spec: approve-proposal.asks.1, serves: [AsksDesk, asksRoute]}

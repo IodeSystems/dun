@@ -1,0 +1,38 @@
+{
+  "about": "~/notes, a folder of team notes, with twelve asks in it, each answered once: the Asks view's list when a context has many asks.",
+  "repos": [
+    {
+      "dir": "notes",
+      "commits": [
+        {
+          "author": "Sam",
+          "date": "2026-12-10T09:00:00",
+          "message": "start the notes",
+          "files": {
+            "links.md": "# Links\n\n- https://example.invalid/old-wiki\n",
+            "plans.md": "# Plans\n\n- Open: the offsite date?\n- Open: who owns the budget sheet?\n",
+            "retro.md": "# Retro\n\nWent well: the release. To change: fewer meetings.\n",
+            "todo.md": "# Todo\n\n- [ ] book the room\n- [x] send the agenda\n"
+          }
+        }
+      ]
+    }
+  ],
+  "projects": [
+    "notes"
+  ],
+  "sessions": [
+    "20261222-194815",
+    "20261222-194824",
+    "20261222-194834",
+    "20261222-194844",
+    "20261222-194855",
+    "20261222-194905",
+    "20261222-194916",
+    "20261222-194925",
+    "20261222-194937",
+    "20261222-194949",
+    "20261222-195001",
+    "20261222-195013"
+  ]
+}

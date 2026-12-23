@@ -1,0 +1,308 @@
+name: graphview
+kind: area
+title: "graphview: the checker and the viewer"
+owns: >-
+  Reading the graphs, holding them to the repo and the code, and drawing
+  them as one offline page a reviewer reads.
+summary: >-
+  tools/graphview and bin/graph-view. As on the graph-areas branch: areas, seams with contracts, edges checked against the code, drill-down, and sequences at seams.
+
+seams:
+  - to: graph-data
+    kind: api
+    contract:
+      - {op: nodes, file: docs/graphs/README.md, text: "nodes:"}
+      - {op: edges, file: docs/graphs/README.md, text: "edges:"}
+      - {op: owns, file: docs/graphs/README.md, text: "owns: …"}
+      - {op: seams, file: docs/graphs/README.md, text: "seams:"}
+      - {op: contract, file: docs/graphs/README.md, text: "contract:"}
+      - {op: area, file: docs/graphs/README.md, text: "area: desk-chat"}
+      - {op: at, file: docs/graphs/README.md, text: "at: ChatPane"}
+      - {op: wire, file: docs/graphs/README.md, text: "wire: [{file: …, text: …}]"}
+  - to: ux-desk
+    kind: api
+    contract:
+      - {op: render-build, file: bin/ux-desk, text: "render-build) MODE=render-build"}
+      - {op: render, file: bin/ux-desk, text: "render) MODE=render"}
+
+nodes:
+  - id: cli
+    kind: service
+    status: current
+    group: Command
+    title: "bin/graph-view"
+    summary: >-
+      The command: the page of every graph, a diff of two, --check, --code (each area's edges against the code) and --render.
+    source:
+      - {file: bin/graph-view, text: 'exec go run ./tools/graphview'}
+      - {file: tools/graphview/main.go, symbol: 'run'}
+    artifacts:
+      - type: doc
+        target: docs/graphs/README.md#the-viewer
+        title: "docs/graphs/README.md: The viewer"
+        relevance: >-
+          What the command writes and the modes it has.
+        implies: >-
+          A mode added here is documented there, and runs with no network.
+  - id: loader
+    kind: service
+    status: current
+    group: Read
+    title: "Loader"
+    summary: >-
+      Reads a graph file, refusing a key the schema does not have (KnownFields).
+    source:
+      - {file: tools/graphview/graph.go, symbol: 'load'}
+      - {file: tools/graphview/graph.go, symbol: 'loadAll'}
+    artifacts:
+      - type: doc
+        target: docs/graphs/README.md#schema
+        title: "docs/graphs/README.md: Schema"
+        relevance: >-
+          The loader reads exactly this schema.
+        implies: >-
+          A field the loader learns is a schema change: README and the Go types change together.
+  - id: checks
+    kind: service
+    status: current
+    group: Check
+    title: "Checks"
+    summary: >-
+      Every graph against the repo: its schema, its references, its citations (a file defines the symbol or holds the text), its flows against their goals' scripts, and its areas.
+    source:
+      - {file: tools/graphview/graph.go, symbol: 'check'}
+      - {file: tools/graphview/graph.go, symbol: 'cite'}
+    artifacts:
+      - type: doc
+        target: docs/graphs/README.md#what-is-checked-toolsgraphview-go-test-toolsgraphview
+        title: "docs/graphs/README.md: What is checked"
+        relevance: >-
+          The list of what the test holds the graphs to.
+        implies: >-
+          A graph cannot rot silently: a rename fails the test.
+  - id: areaChecks
+    kind: service
+    status: current
+    group: Check
+    title: "Area and seam checks"
+    summary: >-
+      An area names what it owns; its seams have a kind and a cited contract; an edge into a neighbour names the node it reaches, across a seam the area has; a top draws every seam of its areas.
+    source:
+      - {file: tools/graphview/graph.go, symbol: 'area'}
+      - {file: tools/graphview/graph.go, symbol: 'structureEdge'}
+    artifacts:
+      - type: doc
+        target: docs/graphs/README.md#areas-and-seams-carl-2026-12-22
+        title: "docs/graphs/README.md: Areas and seams"
+        relevance: >-
+          The rules these checks hold.
+        implies: >-
+          Seams are contracts and contracts are checked: an edge across a seam with no seam fails.
+  - id: codeFacts
+    kind: service
+    status: current
+    group: Check
+    title: "Code facts"
+    summary: >-
+      The structure inside an area from the code, with no build: TS imports by name, Go imports and calls, names used in a file or package, gateway routes a desk file names, and cited wires. The test fails on an edge with nothing behind it.
+    source:
+      - {file: tools/graphview/code.go, symbol: 'facts'}
+      - {file: tools/graphview/code.go, symbol: 'behind'}
+    artifacts:
+      - type: code
+        target: tools/graphview/code.go#facts
+        title: "code.go: facts"
+        relevance: >-
+          Turns each drawn edge into a fact or a failure, and lists the imports no edge draws.
+        implies: >-
+          An edge is drawn only where an import, call, route or wire stands behind it.
+  - id: seamFacts
+    kind: service
+    status: current
+    group: Check
+    title: "Contract facts"
+    summary: >-
+      Each contract entry is used by a file of the area's own nodes, and each edge into a neighbour reaches a node a contract entry is in.
+    source:
+      - {file: tools/graphview/code.go, symbol: 'seamFacts'}
+    artifacts:
+      - type: code
+        target: tools/graphview/code.go#seamFacts
+        title: "code.go: seamFacts"
+        relevance: >-
+          Holds the contracts to what the area really crosses.
+        implies: >-
+          A contract entry nothing in the area uses is cut, and a crossing the contract does not name fails.
+  - id: diffing
+    kind: service
+    status: current
+    group: Diff
+    title: "Diff and what it touches"
+    summary: >-
+      Two graphs as one annotated graph (added, removed, changed), and the flows a change reaches through what serves them, in the area and the tree above it.
+    source:
+      - {file: tools/graphview/graph.go, symbol: 'diff'}
+      - {file: tools/graphview/graph.go, symbol: 'touches'}
+    artifacts:
+      - type: doc
+        target: docs/graphs/README.md#schema
+        title: "docs/graphs/README.md: Schema (Status)"
+        relevance: >-
+          A proposal is one file carrying today and the change.
+        implies: >-
+          A structure change names the flows it touches, so a reviewer opens those flows first.
+  - id: pageBuild
+    kind: service
+    status: current
+    group: Draw
+    title: "The page's data"
+    summary: >-
+      Each graph with its nodes' code, artifacts and renders, its seams' contracts and sequences, the facts behind its edges, and the tree of areas, into one static page.
+    source:
+      - {file: tools/graphview/main.go, symbol: 'build'}
+    artifacts:
+      - type: code
+        target: tools/graphview/main.go#build
+        title: "main.go: build"
+        relevance: >-
+          Everything the viewer shows is put in the page here.
+        implies: >-
+          The page is static and offline: mermaid beside it, no network.
+  - id: viewer
+    kind: component
+    status: current
+    group: Viewer
+    title: "The diagram"
+    summary: >-
+      A graph as a mermaid diagram, fitted to the screen, a node's panel on click.
+    source:
+      - {file: tools/graphview/view.html, symbol: 'show'}
+      - {file: tools/graphview/view.html, symbol: 'select'}
+    artifacts:
+      - type: doc
+        target: docs/graphs/README.md#the-viewer
+        title: "docs/graphs/README.md: The viewer"
+        relevance: >-
+          What the page holds.
+        implies: >-
+          Each area reads on one 1440x900 screen at fit; a graph that does not is split, not shrunk.
+  - id: viewerNav
+    kind: component
+    status: current
+    group: Viewer
+    title: "Viewer navigation"
+    summary: >-
+      The side bar: the areas as a tree under their top, then the flows by goal; breadcrumbs above the diagram lead back up.
+    source:
+      - {file: tools/graphview/view.html, symbol: 'nav'}
+      - {file: tools/graphview/view.html, symbol: 'btn'}
+    artifacts:
+      - type: render
+        target: /mnt/ssd/games/.cache/dun-ux/graphs/shots/self/after-desk.png
+        title: "after: the desk by area, its areas under it in the side bar"
+        relevance: >-
+          The branch's viewer opening on the top of the desk's areas.
+        implies: >-
+          The way in is the five areas and their seams, not 54 nodes at once.
+  - id: drillDown
+    kind: component
+    status: current
+    group: Viewer
+    title: "Drill-down and breadcrumbs"
+    summary: >-
+      An area node opens its area; in an area a neighbour opens its seam; breadcrumbs lead back up; a served node opens in the area it lives in.
+    source:
+      - {file: tools/graphview/view.html, symbol: 'homeOf'}
+      - {file: tools/graphview/view.html, text: 'an area node opens its area: the drill-down'}
+    artifacts:
+      - type: render
+        target: /mnt/ssd/games/.cache/dun-ux/graphs/shots/areas/desk-discuss.png
+        title: "after: desk-discuss, opened from the desk"
+        relevance: >-
+          An area on its own screen, its neighbours at the seams.
+        implies: >-
+          One responsibility a screen, at every level.
+  - id: seamPanel
+    kind: component
+    status: current
+    group: Viewer
+    title: "Seam panel"
+    summary: >-
+      A seam edge (or a neighbour) on click: its contract, each operation with its code, what crosses it and what in the code is behind each edge, and the seam's artifacts.
+    source:
+      - {file: tools/graphview/view.html, symbol: 'edgePanel'}
+      - {file: tools/graphview/view.html, symbol: 'artsHTML'}
+    artifacts:
+      - type: render
+        target: /mnt/ssd/games/.cache/dun-ux/graphs/shots/self/after-seam.png
+        title: "after: the discuss seam's panel, its sequence drawn"
+        relevance: >-
+          What a reviewer reads at a crossing.
+        implies: >-
+          A contract change is read here first, and split off as its own proposal.
+  - id: sequenceView
+    kind: component
+    status: current
+    group: Viewer
+    title: "Sequence diagrams"
+    summary: >-
+      A seam's sequence artifact (mermaid sequenceDiagram) drawn in its panel.
+    source:
+      - {file: tools/graphview/view.html, symbol: 'drawSequences'}
+    artifacts:
+      - type: sequence
+        target: docs/graphs/seq/discuss-race.mmd
+        title: "Discuss across the seam: today's race beside the fixed order"
+        relevance: >-
+          The one sequence so far, at the seam where the Discuss race lives.
+        implies: >-
+          Races live at crossings: who asks, who answers, in what order, and what if the answer is late.
+  - id: renderRunner
+    kind: service
+    status: current
+    group: Render
+    title: "Render runner"
+    summary: >-
+      Plans a machine a fixture (and one a chain and size), runs bin/ux-desk render-build once and render a machine at a time, under the gate lock.
+    source:
+      - {file: tools/graphview/render.go, symbol: 'plan'}
+      - {file: tools/graphview/render.go, text: 'func (r *renderer) render('}
+    artifacts:
+      - type: doc
+        target: docs/graphs/README.md#renders-and-trials
+        title: "docs/graphs/README.md: Renders and trials"
+        relevance: >-
+          How states become pictures.
+        implies: >-
+          Renders rerun only for the nodes a change touches (-only).
+  - id: graph-data
+    kind: area
+    area: graph-data
+    status: current
+    title: "graph-data: the graph files and their schema"
+    summary: >-
+      The neighbouring area at this seam (open it for its own graph).
+  - id: ux-desk
+    kind: area
+    area: ux-desk
+    status: current
+    title: "ux-desk: the desk in a sandbox"
+    summary: >-
+      The neighbouring area at this seam (open it for its own graph).
+
+edges:
+  - {from: cli, to: loader, kind: calls, status: current}
+  - {from: cli, to: checks, kind: calls, status: current}
+  - {from: cli, to: diffing, kind: calls, status: current}
+  - {from: cli, to: pageBuild, kind: calls, status: current}
+  - {from: cli, to: codeFacts, kind: calls, status: current}
+  - {from: cli, to: renderRunner, kind: calls, status: current}
+  - {from: checks, to: areaChecks, kind: calls, status: current}
+  - {from: pageBuild, to: codeFacts, kind: calls, status: current}
+  - {from: pageBuild, to: viewer, kind: uses, status: current, wire: [{file: tools/graphview/main.go, text: "//go:embed view.html"}]}
+  - {from: viewer, to: viewerNav, kind: uses, status: current}
+  - {from: viewer, to: drillDown, kind: uses, status: current}
+  - {from: viewer, to: seamPanel, kind: uses, status: current}
+  - {from: seamPanel, to: sequenceView, kind: uses, status: current}
+  - {from: loader, to: graph-data, kind: reads, status: current, at: schemaDoc, wire: [{file: tools/graphview/graph.go, text: 'dec.KnownFields(true)'}]}
+  - {from: renderRunner, to: ux-desk, kind: calls, status: current, at: uxDesk, wire: [{file: tools/graphview/render.go, text: 'r.cmd("bin/ux-desk", "render-build", build)'}, {file: bin/ux-desk, text: 'render-build) MODE=render-build'}]}

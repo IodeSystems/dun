@@ -1,0 +1,94 @@
+name: flow-review-proposal-viewer
+kind: flow
+app: graphview
+title: "Review a proposal: what changes"
+summary: >-
+  bin/graph-view --base base/graphview.yaml --change graphview.yaml: the
+  graph system's own change on this branch, read as a reviewer reads any.
+structure: graph-system
+goal: docs/graphs/graphview/goals/review-proposal.md
+view: viewer
+feature: {ref: graphs/review-proposal, title: "A reviewer sees what a proposal changes"}
+specs:
+  - id: review.2
+    given: diffShown
+    then: changedNode
+    text: |
+      Scenario: Read a changed node
+      Given the diff of graphview, dev against this branch
+      When the reviewer clicks "Viewer navigation"
+      Then its panel says it changed, with the picture before and after
+  - id: review.3
+    given: changedNode
+    then: removedNode
+    text: |
+      Scenario: Read what is removed
+      Given a changed node's panel
+      When the reviewer clicks "The single structure view"
+      Then its panel says it is removed, and why
+
+nodes:
+  - id: diffShown
+    kind: screen-state
+    status: current
+    title: "The diff, annotated"
+    summary: >-
+      The union of the two graphs, each node and edge coloured by status,
+      the counts in a legend, and the flows the change touches.
+    serves: [cli, diffing, pageBuild, viewer]
+    artifacts:
+      - type: render
+        target: /mnt/ssd/games/.cache/dun-ux/graphs/shots/self/before-structure.png
+        title: "before: dev's viewer on its one structure graph"
+        relevance: >-
+          What a reviewer had on dev (817670b6): the 54-node graph at
+          fit-to-width, no diff of the viewer itself.
+        implies: >-
+          A proposal against that graph could not be read on one screen;
+          the diff must open the areas it touches and leave the rest folded.
+      - type: render
+        target: /mnt/ssd/games/.cache/dun-ux/graphs/shots/self/after-diff.png
+        title: "after: this branch's change as a diff, in its own format"
+        relevance: >-
+          The graph system's change on this branch, drawn by the branch's
+          viewer: removed, added and changed in one picture.
+        implies: >-
+          The format holds up on itself; a change to graphview is reviewed
+          this way, and its base file is kept beside it.
+  - id: changedNode
+    kind: screen-state
+    status: current
+    title: "A changed node's panel"
+    summary: >-
+      Viewer navigation, marked changed: its summary now, and the pictures
+      of the side bar before and after.
+    serves: [viewer, viewerNav]
+    artifacts:
+      - type: render
+        target: /mnt/ssd/games/.cache/dun-ux/graphs/shots/self/before-structure.png
+        title: "before: the side bar lists one structure graph"
+        relevance: The navigation on dev, one structure graph then the flows.
+        implies: The way in was the whole graph; a reader had to cut it down with "only its neighbours".
+      - type: render
+        target: /mnt/ssd/games/.cache/dun-ux/graphs/shots/self/after-desk.png
+        title: "after: the areas as a tree, breadcrumbs above"
+        relevance: The navigation on this branch, the top and its five areas.
+        implies: Every level reads on one screen; a reviewer drills down instead of zooming.
+  - id: removedNode
+    kind: screen-state
+    status: current
+    title: "A removed node's panel"
+    summary: >-
+      The single structure view, marked removed: dev's one graph, gone in
+      favour of the areas.
+    serves: [viewer]
+    artifacts:
+      - type: doc
+        target: docs/graphs/README.md#areas-and-seams-carl-2026-12-22
+        title: "docs/graphs/README.md: Areas and seams"
+        relevance: Why the single view went, and what replaced it.
+        implies: A graph that outgrows one screen is split along its seams, never drawn whole again.
+
+edges:
+  - {from: diffShown, to: changedNode, kind: click, label: "Viewer navigation", step: 2, spec: review.2, status: current, serves: [viewer]}
+  - {from: changedNode, to: removedNode, kind: click, label: "The single structure view", step: 3, spec: review.3, status: current, serves: [viewer]}

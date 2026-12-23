@@ -1,0 +1,32 @@
+sequenceDiagram
+  autonumber
+  participant D as desk store (store.ts discuss)
+  participant C as AcpConn (acp.ts)
+  participant G as gateway /a/ (acpgw serveACPRoute)
+  participant A as dund's agent (acp discuss.go)
+  participant H as harness Discuss
+  rect rgb(251, 227, 225)
+  Note over D,H: Today: the lookup runs before initialize, never retried
+  D->>C: session/load (resumeSession, attachSession)
+  C->>G: open the socket
+  D->>D: discussOf(host, agent): conn.init is not there yet
+  Note over D: null, so no discussions: ItemDiscussion shows the owner chat
+  G->>A: initialize
+  A-->>C: agentCapabilities._meta["dun/discuss"] = _dun/discuss
+  Note over D,C: nothing asks again: the Discuss stays the main chat
+  end
+  rect rgb(223, 245, 227)
+  Note over D,H: Fixed: wait for initialize, then look up, then ask
+  D->>C: session/load
+  C->>G: open the socket
+  G->>A: initialize
+  A-->>C: _meta["dun/discuss"] = _dun/discuss
+  D->>C: whenConnected(key) resolves
+  D->>D: discussOf(host, agent) = "_dun/discuss"
+  D->>C: request _dun/discuss {sessionId, step, start}
+  C->>G: over the socket
+  G->>A: _dun/discuss
+  A->>H: ControlCmd{ID: "discuss"} (engine.go)
+  H-->>A: ControlEvent discuss: the sub-agent's number
+  A-->>D: {agent: N}
+  end

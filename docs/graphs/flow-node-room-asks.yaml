@@ -130,7 +130,7 @@ nodes:
     summary: "The ask open (perf-live): Gather ✓, Write the summary [>] sub #2 working, Proposal: the post for #team (needs: 2) · needs you."
     serves: [AskOpen, AskPlan]
     artifacts:
-      - {type: doc, path: docs/sessions.md, anchor: who-is-told, caption: "docs/sessions.md: Who is told",
+      - {type: doc, target: docs/sessions.md#who-is-told, title: "docs/sessions.md: Who is told",
          relevance: "today's one rule for a plan change's notices: whoever works the step, except the writer",
          implies: "phase b extends this rule (discussions, downstream needs), it does not add a second one"}
   - id: editHidden
@@ -187,10 +187,10 @@ nodes:
       - {file: internal/harness/bgjob.go, symbol: notifyAndWake}
       - {file: internal/harness/askctl.go, symbol: askedParent}
     artifacts:
-      - {type: ref, path: /home/nthalk/local/src/iodesystems/aw4/docs/work.md, caption: "aw4 docs/work.md: rooms, a DAG of rooms over plans and subtasks; a session hears a post when a person wrote it or another session @mentions it",
+      - {type: ref, target: /home/nthalk/local/src/iodesystems/aw4/docs/work.md, title: "aw4 docs/work.md: rooms, a DAG of rooms over plans and subtasks; a session hears a post when a person wrote it or another session @mentions it",
          relevance: "aw4 already models a room per node: membership with roles, posts told at turn boundaries, \"two agents cannot feed each other unaddressed\"",
          implies: "dun's room takes the same rules: the person is a member like any other, an agent's post reaches another agent only by mention, an edit is a new version that keeps the old"}
-      - {type: ref, path: /home/nthalk/local/src/iodesystems/aw4/internal/channel/channel.go, caption: "aw4 internal/channel: the person is a participant like any other; unread is the agent's pending queue",
+      - {type: ref, target: /home/nthalk/local/src/iodesystems/aw4/internal/channel/channel.go, title: "aw4 internal/channel: the person is a participant like any other; unread is the agent's pending queue",
          relevance: "one state for the person's unread and an agent's wake", implies: "nodeRoom's read mark per member is both"}
   - id: room
     kind: screen-state
@@ -200,7 +200,7 @@ nodes:
     summary: "You · root · sub #2 · discussion of step 2: each post a bubble; \"Edited step 2 by root\" and \"told sub #2\" as rows; the composer addresses @members (@root, @sub2)."
     serves: [RoomView, nodeRoom, mentions, EditRow]
     artifacts:
-      - {type: ref, path: /home/nthalk/local/src/iodesystems/aw4/plan/plan.md, caption: "aw4 plan.md 2026-09-24: a room is a shared workspace session; an agent's session is its private thinking",
+      - {type: ref, target: /home/nthalk/local/src/iodesystems/aw4/plan/plan.md, title: "aw4 plan.md 2026-09-24: a room is a shared workspace session; an agent's session is its private thinking",
          relevance: "the same split Carl names (\"what do you want to contribute to the conversation\")",
          implies: "phase c's room and phase d's process fold are one design: the room is public, the session private"}
   - id: mentionLost

@@ -144,12 +144,12 @@ nodes:
     summary: "Step 3 · the post for #team: ProposalDoc (team-post.md, \"… the import is 3x faster (Ben) …\"), Approve on the right, Send back and Discuss on the left. Its main chat below the plan."
     serves: [AskOpen, AskPlan, ProposalDoc, AskAnswerBar]
     artifacts:
-      - {type: render, path: /mnt/ssd/games/.cache/dun-ux/graphs/trials/approve-proposal-asks/steps/03-click.png, caption: "the card, from the approve-proposal trial",
+      - {type: render, target: /mnt/ssd/games/.cache/dun-ux/graphs/trials/approve-proposal-asks/steps/03-click.png, title: "the card, from the approve-proposal trial",
          relevance: "the state every correction starts from", implies: "the card is where a revision must show: the same card, not a new row"}
-      - {type: decision, path: docs/decisions.md, anchor: propose-the-approval-is-the-protected-step-carl-2026-12-17, caption: "propose: the approval is the protected step",
+      - {type: decision, target: docs/decisions.md#propose-the-approval-is-the-protected-step-carl-2026-12-17, title: "propose: the approval is the protected step",
          relevance: "a file edit cannot make, change, close or answer a proposal's step; the host keeps the record and binds the artifacts as proposed",
          implies: "a revision is not an approval: it may change what waits, never what was approved; an answer must bind the version shown (AskAnswerBar, epAnswer changed)"}
-      - {type: decision, path: docs/decisions.md, anchor: the-main-agents-ask-and-propose-make-the-node-not-a-refusal-carl-2026-12-18, caption: "ask and propose make the node",
+      - {type: decision, target: docs/decisions.md#the-main-agents-ask-and-propose-make-the-node-not-a-refusal-carl-2026-12-18, title: "ask and propose make the node",
          relevance: "every propose call writes a new [!] step and keeps its ask",
          implies: "nothing today compares a call with what already waits: the duplicate guard goes in propose"}
   - id: discussing
@@ -163,17 +163,17 @@ nodes:
       - {file: desk/src/store.ts, text: "if (!method) return null;"}
       - {file: desk/src/plans/Discussion.tsx, text: "if (n === null) return <ChatPane skey={parent}"}
     artifacts:
-      - {type: render, path: /mnt/ssd/games/.cache/dun-ux/correct-proposal/dev2/trial-revise-proposal-asks-20261222-123701/steps/08-look.png, caption: "trial on dev, Asks view: Discuss on the proposal opens the main chat; the correction went to the main agent",
+      - {type: render, target: /mnt/ssd/games/.cache/dun-ux/correct-proposal/dev2/trial-revise-proposal-asks-20261222-123701/steps/08-look.png, title: "trial on dev, Asks view: Discuss on the proposal opens the main chat; the correction went to the main agent",
          relevance: "evidence for the stuck point: the person's words reach the main agent, not a discussion", implies: "the main agent's rules and verbs matter as much as the discussion's"}
-      - {type: trial, path: /mnt/ssd/games/.cache/dun-ux/correct-proposal/dev2/trial-revise-proposal-asks-20261222-123701, caption: "revise-proposal, Asks view, on dev: FAIL (the stub's dunctl propose --revise pa1: unknown flag --revise)",
+      - {type: trial, target: /mnt/ssd/games/.cache/dun-ux/correct-proposal/dev2/trial-revise-proposal-asks-20261222-123701, title: "revise-proposal, Asks view, on dev: FAIL (the stub's dunctl propose --revise pa1: unknown flag --revise)",
          relevance: "the main-chat path of spec 1, walked", implies: "propose --revise is the verb the main agent needs"}
-      - {type: decision, path: docs/decisions.md, anchor: a-discussion-is-a-sub-agent-per-item-started-by-the-asking-engine-carl-2026-12-18, caption: "a discussion is a sub-agent per item",
+      - {type: decision, target: docs/decisions.md#a-discussion-is-a-sub-agent-per-item-started-by-the-asking-engine-carl-2026-12-18, title: "a discussion is a sub-agent per item",
          relevance: "\"Revise by asking the parent … the parent proposes. No new way to make, change or answer a proposal\"",
          implies: "the decision to amend: a discussion's revision supersedes its own item in place, and the parent is told, not asked"}
-      - {type: doc, path: docs/asks.md, anchor: one-discussion-per-item-carl-2026-12-18, caption: "docs/asks.md: one discussion per item",
+      - {type: doc, target: docs/asks.md#one-discussion-per-item-carl-2026-12-18, title: "docs/asks.md: one discussion per item",
          relevance: "\"an agent cannot withdraw a proposal: proposalGuard, so a revision is a new item beside the old; the person rejects the old one\"",
          implies: "the duplicates are the design, not a bug: this section is rewritten with the change"}
-      - {type: code, path: internal/harness/discuss.go, text: "This item stays as it is until they answer it.", caption: "the discussion's brief",
+      - {type: code, target: internal/harness/discuss.go, title: "the discussion's brief",
          relevance: "what the discussion is told about revising", implies: "the brief names --revise and withdraw instead"}
   - id: dup
     kind: screen-state
@@ -188,13 +188,13 @@ nodes:
       - {file: internal/harness/discuss.go, text: "Your step %s stays until the person answers it."}
       - {file: internal/harness/discuss.go, text: "It goes to your parent, which proposes it as a new item; "}
     artifacts:
-      - {type: render, path: /mnt/ssd/games/.cache/dun-ux/correct-proposal/dev2/trial-revise-proposal-old-20261222-122534/steps/06-look.png, caption: "trial on dev, old view: Waiting on you 2, two identical \"work proposes: the post for #team about Friday's work\"",
+      - {type: render, target: /mnt/ssd/games/.cache/dun-ux/correct-proposal/dev2/trial-revise-proposal-old-20261222-122534/steps/06-look.png, title: "trial on dev, old view: Waiting on you 2, two identical \"work proposes: the post for #team about Friday's work\"",
          relevance: "Carl's \"several waiting on me nodes that look identical\", reproduced", implies: "the revision must replace, not add"}
-      - {type: trial, path: /mnt/ssd/games/.cache/dun-ux/correct-proposal/dev2/trial-revise-proposal-old-20261222-122534, caption: "revise-proposal, old view, on dev: FAIL (pa2, step 4, waits beside pa1, step 3)",
+      - {type: trial, target: /mnt/ssd/games/.cache/dun-ux/correct-proposal/dev2/trial-revise-proposal-old-20261222-122534, title: "revise-proposal, old view, on dev: FAIL (pa2, step 4, waits beside pa1, step 3)",
          relevance: "the discussion path of spec 1 and 4, walked through the real verbs", implies: "the duplicate is made by reviseToParent's notice, followed as written"}
-      - {type: code, path: internal/harness/discuss.go, symbol: reviseToParent, caption: "reviseToParent",
+      - {type: code, target: internal/harness/discuss.go#reviseToParent, title: "reviseToParent",
          relevance: "the discussion's dunctl propose", implies: "changed to apply in place on its own item"}
-      - {type: code, path: internal/plansvc/edit.go, text: "propose again for anything new", caption: "proposalGuard's refusal",
+      - {type: code, target: internal/plansvc/edit.go, title: "proposalGuard's refusal",
          relevance: "the only route offered for a change to a proposal is a new one", implies: "the refusal names --revise and withdraw"}
   - id: revised
     kind: screen-state
@@ -204,10 +204,10 @@ nodes:
     summary: "Step 3, \"v2 · revised in discussion\": \"… the import is three times faster (Ben) …\"; \"Earlier versions (1)\" folded; the discussion still beside it; in the chat \"Revised proposal step 3 to v2: change '3x faster' to 'three times faster'\". The parent is told, not asked."
     serves: [ProposalDoc, DiscussPane, chatRows, EditRow, propose, reviseToParent, askStore, editEntry]
     artifacts:
-      - {type: decision, path: docs/decisions.md, anchor: a-watch-follows-the-outcome-carl-2026-12-17, caption: "a watch follows the outcome",
+      - {type: decision, target: docs/decisions.md#a-watch-follows-the-outcome-carl-2026-12-17, title: "a watch follows the outcome",
          relevance: "the precedent: a tracked step's change is kept as history beside the plan (retargets.json) and shown quietly on its row",
          implies: "versions are history the host keeps, not new items; the card shows the latest and folds the rest"}
-      - {type: doc, path: docs/notes/plan-gate-eval.md, caption: "the plan gate: step 0 proposes the plan's text, every step needs it",
+      - {type: doc, target: docs/notes/plan-gate-eval.md, title: "the plan gate: step 0 proposes the plan's text, every step needs it",
          relevance: "a plan revised in discussion changes step 0's proposal",
          implies: "supersede must keep step 0's id: the steps' needs: 0 hold only then"}
   - id: kept
@@ -223,9 +223,9 @@ nodes:
       - {file: internal/plansvc/asks.go, symbol: Drop}
       - {file: internal/ctl/cli.go, text: '{Name: "propose", Method: "propose"'}
     artifacts:
-      - {type: trial, path: /mnt/ssd/games/.cache/dun-ux/correct-proposal/dev2/trial-withdraw-proposal-asks-20261222-122621, caption: "withdraw-proposal, Asks view, on dev: FAIL (dunctl withdraw pa1: no such command; pa1 still pending)",
+      - {type: trial, target: /mnt/ssd/games/.cache/dun-ux/correct-proposal/dev2/trial-withdraw-proposal-asks-20261222-122621, title: "withdraw-proposal, Asks view, on dev: FAIL (dunctl withdraw pa1: no such command; pa1 still pending)",
          relevance: "spec 2 walked: the verb does not exist", implies: "withdraw is new, on both hosts"}
-      - {type: trial, path: /mnt/ssd/games/.cache/dun-ux/correct-proposal/dev2/trial-withdraw-proposal-old-20261222-122757, caption: "withdraw-proposal, old view (a real discussion), on dev: FAIL (pa1 still pending, no withdrawn record)",
+      - {type: trial, target: /mnt/ssd/games/.cache/dun-ux/correct-proposal/dev2/trial-withdraw-proposal-old-20261222-122757, title: "withdraw-proposal, old view (a real discussion), on dev: FAIL (pa1 still pending, no withdrawn record)",
          relevance: "spec 2 from the discussion", implies: "a discussion needs the verb as much as its owner"}
   - id: withdrawn
     kind: screen-state
@@ -235,7 +235,7 @@ nodes:
     summary: "Step 3 dropped, \"withdrawn: drop this, the team does not need the post\"; dunctl propose --status pa3 says withdrawn; the discussion reports and ends; the chat shows \"Removed step 3: Proposal: the post for #team — drop this, the team does not need the post\"."
     serves: [AskPlan, chatRows, EditRow, withdrawVerb, askStore, editEntry, discussionOf]
     artifacts:
-      - {type: decision, path: docs/decisions.md, anchor: your-asks-are-dunds-record-moved-by-the-agent-closed-by-the-person-carl-2026-12-18, caption: "your asks: moved by the agent, closed by the person",
+      - {type: decision, target: docs/decisions.md#your-asks-are-dunds-record-moved-by-the-agent-closed-by-the-person-carl-2026-12-18, title: "your asks: moved by the agent, closed by the person",
          relevance: "the other direction: the agent may not drop the person's own asks",
          implies: "withdraw is only for the agent's own items (its proposals and asks), never the person's asks"}
   - id: two
@@ -250,9 +250,9 @@ nodes:
       - {file: internal/plansvc/propose.go, symbol: ProposalStep}
       - {file: internal/plansvc/strategies.go, text: "a changed one is a new proposal"}
     artifacts:
-      - {type: trial, path: /mnt/ssd/games/.cache/dun-ux/correct-proposal/dev2/trial-revise-no-duplicate-old-20261222-123101, caption: "revise-no-duplicate, old view, on dev: FAIL (2 waiting with \"post for #team\": pa1 step 3, pa2 step 4)",
+      - {type: trial, target: /mnt/ssd/games/.cache/dun-ux/correct-proposal/dev2/trial-revise-no-duplicate-old-20261222-123101, title: "revise-no-duplicate, old view, on dev: FAIL (2 waiting with \"post for #team\": pa1 step 3, pa2 step 4)",
          relevance: "spec 4 walked", implies: "supersede in place removes the duplicate by construction; the guard catches a plain re-propose"}
-      - {type: trial, path: /mnt/ssd/games/.cache/dun-ux/correct-proposal/dev2/trial-revise-no-duplicate-asks-20261222-122931, caption: "revise-no-duplicate, Asks view, on dev: FAIL at the revision (propose --revise: unknown flag); the count holds only because nothing was revised",
+      - {type: trial, target: /mnt/ssd/games/.cache/dun-ux/correct-proposal/dev2/trial-revise-no-duplicate-asks-20261222-122931, title: "revise-no-duplicate, Asks view, on dev: FAIL at the revision (propose --revise: unknown flag); the count holds only because nothing was revised",
          relevance: "spec 4 through the main chat", implies: "the check order matters: the revision must land before the count"}
   - id: one
     kind: screen-state
@@ -276,9 +276,9 @@ nodes:
       - {file: internal/plansvc/asks.go, text: "return n != nil && n.Status == taskgraph.Blocked"}
       - {file: desk/src/sessions.ts, text: "dun's or dund's notice to the model is not what the session said"}
     artifacts:
-      - {type: code, path: internal/plansvc/strategies.go, text: "Drop with [-] and reason:; never delete a step.", caption: "the strategies' rule",
+      - {type: code, target: internal/plansvc/strategies.go, title: "the strategies' rule",
          relevance: "the file's ratchet refuses a deleted step; import --replace deletes them all", implies: "--replace becomes a rare reset, refused over pending items"}
-      - {type: code, path: internal/plansvc/asks.go, text: "ask.ID = prefix + strconv.Itoa(a.next)", caption: "a re-asked step gets a new ask id",
+      - {type: code, target: internal/plansvc/asks.go, title: "a re-asked step gets a new ask id",
          relevance: "an ask: changed by a file edit is kept again under a new id, so the desk's card for it closes", implies: "a revision keeps the ask's id (Update, version + 1)"}
   - id: stepEdited
     kind: screen-state
@@ -294,7 +294,7 @@ nodes:
     summary: "A step with files is discussable: its discussion, briefed with the step."
     serves: [AskOpen, DiscussPane]
     artifacts:
-      - {type: doc, path: docs/asks.md, anchor: owners-hear-of-changes-children-ask-parents, caption: "owners hear of changes",
+      - {type: doc, target: docs/asks.md#owners-hear-of-changes-children-ask-parents, title: "owners hear of changes",
          relevance: "a discussion that changed an item's file already tells the owner in one Resolution",
          implies: "an edit of the item's title or details is told the same way"}
   - id: stepdiscSaid

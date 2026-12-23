@@ -1,0 +1,26 @@
+{
+  "about": "~/quarterly-roadmap-and-planning-notes-for-the-platform-team: a folder with a long name, one ask asked in a long sentence, and one pending proposal for a line in onboarding-findings-from-the-autumn-customer-interview-round.md: names that do not fit.",
+  "repos": [
+    {
+      "dir": "quarterly-roadmap-and-planning-notes-for-the-platform-team",
+      "commits": [
+        {
+          "author": "Sam",
+          "date": "2026-12-11T10:00:00",
+          "message": "start the roadmap notes",
+          "files": {
+            "README.md": "# Roadmap notes\n",
+            "onboarding-findings-from-the-autumn-customer-interview-round.md": "# Onboarding findings from the autumn customer interview round\n\nSix of nine people stopped at the second screen.\n"
+          }
+        }
+      ]
+    }
+  ],
+  "projects": [
+    "quarterly-roadmap-and-planning-notes-for-the-platform-team"
+  ],
+  "sessions": [
+    "20261222-195025",
+    "20261222-195037"
+  ]
+}

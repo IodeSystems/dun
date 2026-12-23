@@ -1,0 +1,164 @@
+name: desk-discuss
+kind: area
+title: "Discussions and their service"
+owns: >-
+  One discussion per item: the discussion panes, the desk's discuss call, the agent's _dun/discuss, the harness's Discuss, and askctl, where asks begin.
+summary: >-
+  A discussion is a sub-agent of the session that asked; the desk finds it with _dun/discuss, which the connection's initialize advertises.
+
+seams:
+  - to: desk-chat
+    kind: api
+    contract:
+      - {op: 'ChatPane', file: desk/src/artifact/ChatPane.tsx, symbol: ChatPane}
+      - {op: 'AcpConn.request', file: desk/src/acp.ts, symbol: AcpConn}
+      - {op: 'whenConnected', file: desk/src/store.ts, symbol: whenConnected}
+    artifacts:
+      - type: sequence
+        target: docs/graphs/seq/discuss-race.mmd
+        title: "Discuss across the seam: today's race beside the fixed order"
+        relevance: >-
+          The desk's discuss (store.ts) looks up _dun/discuss in the
+          connection's initialize before it waits for initialize to land
+          (whenConnected), and a null is never retried.
+        implies: >-
+          A change at this seam must wait for initialize before the
+          lookup, or retry once it lands; until then a Discuss opened with
+          the session shows no discussion.
+  - to: desk-plans
+    kind: api
+    contract:
+      - {op: 'StepAsk', file: internal/plansvc/ask.go, symbol: StepAsk}
+
+nodes:
+  - id: ItemDiscussion
+    kind: component
+    status: current
+    group: Plans
+    title: "Item discussion"
+    summary: >-
+      One item's discussion: a sub-agent of the owner session, looked up
+      (_dun/discuss) on open, started by the first message or Discuss. When
+      the owner reports no discussions (null), it shows the owner's own
+      chat instead.
+    source:
+      - {file: desk/src/plans/Discussion.tsx, symbol: ItemDiscussion}
+      - {file: desk/src/plans/Discussion.tsx, symbol: discussionKey}
+    artifacts:
+      - {type: "decision", target: "docs/decisions.md#a-discussion-is-a-sub-agent-per-item-started-by-the-asking-engine-carl-2026-12-18", title: "A discussion is a sub-agent per item, started by the asking engine (Carl 2026-12-18)", relevance: "A discussion of an item is its own sub-agent, started by the engine that asked, with the item in its brief.", implies: "Discussing must start (or reopen) that item's sub-agent, never fall back to the main chat; the discussion's answer reaches the owner as a resolution."}
+      - {type: "doc", target: "docs/asks.md#one-discussion-per-item-carl-2026-12-18", title: "docs/asks.md: One discussion per item (Carl 2026-12-18)", relevance: "Each item has one discussion, reopened when it is asked about again.", implies: "Asking about an item twice must reach the same discussion, not start a second one or land in the parent's chat."}
+      - {type: "doc", target: "docs/asks.md#the-standard-chat-not-a-box-carl-2026-12-21", title: "docs/asks.md: The standard chat, not a box (Carl 2026-12-21)", relevance: "Discussing anything uses the standard chat surface in the main pane, with a breadcrumb back, never a bespoke box.", implies: "A bespoke message box for a discussion (the old view's \"Ask about this item\") is the pattern this rules out."}
+      - {type: "decision", target: "docs/decisions.md#a-review-is-a-proposal-one-discussion-one-wake-carl-2026-12-19", title: "A review is a proposal: one discussion, one wake (Carl 2026-12-19)", relevance: "A proposal has exactly one discussion and one wake for its owner; this node draws or routes that discussion.", implies: "Two discussion boxes for one proposal, or a discussion that wakes the owner twice, breaks the rule."}
+      - {type: "issue", target: "i_1macrcw392nyg0r980q6bf", title: "A file linked from a chat can be chatted with as an artifact, owned through its parent session", relevance: "Asks for exactly what this state lacks: a file reached from a chat (or a plan) that can be discussed as an artifact.", implies: "The fix is a discussion bound to the file through its parent session; it must land where this state is, not as a new screen."}
+      - {type: "code", target: "desk/src/plans/Discussion.tsx#ItemDiscussion", title: "Discussion.tsx: ItemDiscussion", relevance: "Picks the item's discussion session, or falls back to the parent's chat when the lookup is null.", implies: "The fallback is the discuss-artifact Asks view stuck point: discussOf is null until initialize and is not tried again, so the main chat shows."}
+      - {type: "trial", target: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/approve-proposal-old/report.md", title: "trial: approve-proposal in the old view (PASS)", relevance: "The trial of ux/goals/approve-proposal.md in the old view went through this node (flow-approve-proposal-old).", implies: "A change here is checked by re-running this trial: it passes today and must keep passing."}
+      - {type: "trial", target: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/discuss-artifact-asks/report.md", title: "trial: discuss-artifact in the asks view (FAIL)", relevance: "The trial of ux/goals/discuss-artifact.md in the asks view went through this node (flow-discuss-artifact-asks).", implies: "This trial fails today; a fix that goes through this node is proven when it passes."}
+      - {type: "trial", target: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/discuss-artifact-old/report.md", title: "trial: discuss-artifact in the old view (FAIL)", relevance: "The trial of ux/goals/discuss-artifact.md in the old view went through this node (flow-discuss-artifact-old).", implies: "This trial fails today; a fix that goes through this node is proven when it passes."}
+  - id: DiscussPane
+    kind: component
+    status: current
+    group: Asks view
+    title: "Discussion beside the item"
+    summary: '"About <item> · discussion" and ✕, over ItemDiscussion in chat mode (the standard composer), or the owner''s chat when the item has no discuss target.'
+    source:
+      - {file: desk/src/asks/AskPane.tsx, symbol: DiscussPane}
+      - {file: desk/src/asks/AskPane.tsx, symbol: discussTarget}
+    artifacts:
+      - {type: "decision", target: "docs/decisions.md#a-discussion-is-a-sub-agent-per-item-started-by-the-asking-engine-carl-2026-12-18", title: "A discussion is a sub-agent per item, started by the asking engine (Carl 2026-12-18)", relevance: "A discussion of an item is its own sub-agent, started by the engine that asked, with the item in its brief.", implies: "Discussing must start (or reopen) that item's sub-agent, never fall back to the main chat; the discussion's answer reaches the owner as a resolution."}
+      - {type: "doc", target: "docs/asks.md#items-and-their-discussions", title: "docs/asks.md: Items and their discussions", relevance: "Each file or link an ask produced or referred to is an item with its own discussion (item:<ref>).", implies: "An item must keep one identity across re-reads of the plan; its discussion edits (produced) or proposes (referenced)."}
+      - {type: "doc", target: "docs/asks.md#one-discussion-per-item-carl-2026-12-18", title: "docs/asks.md: One discussion per item (Carl 2026-12-18)", relevance: "Each item has one discussion, reopened when it is asked about again.", implies: "Asking about an item twice must reach the same discussion, not start a second one or land in the parent's chat."}
+      - {type: "issue", target: "i_1macrcw392nyg0r980q6bf", title: "A file linked from a chat can be chatted with as an artifact, owned through its parent session", relevance: "Asks for exactly what this state lacks: a file reached from a chat (or a plan) that can be discussed as an artifact.", implies: "The fix is a discussion bound to the file through its parent session; it must land where this state is, not as a new screen."}
+      - {type: "doc", target: "docs/notes/artifact-chat-subagent-spawn.md", title: "docs/notes/artifact-chat-subagent-spawn.md", relevance: "The spawn path and ownership record for chatting with a file linked from a chat, owned through its parent session.", implies: "Discussing a file must spawn its artifact chat through the parent: the path exists in the research, not yet in this view."}
+      - {type: "code", target: "desk/src/asks/AskPane.tsx#discussTarget", title: "AskPane.tsx: discussTarget", relevance: "Which session the discussion pane shows for the item in focus.", implies: "It must resolve to the item's discussion; when it resolves to the root the person talks to the wrong agent."}
+      - {type: "trial", target: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/discuss-artifact-asks/report.md", title: "trial: discuss-artifact in the asks view (FAIL)", relevance: "The trial of ux/goals/discuss-artifact.md in the asks view went through this node (flow-discuss-artifact-asks).", implies: "This trial fails today; a fix that goes through this node is proven when it passes."}
+  - id: discussStore
+    kind: store
+    status: current
+    group: Stores
+    title: "Discussions in the store"
+    summary: >-
+      discuss asks the owner's agent for its item's sub-agent; discussOf is
+      the method its initialize named, null when the agent has none OR its
+      connection has not said yet.
+    source:
+      - {file: desk/src/store.ts, symbol: discuss}
+      - {file: desk/src/store.ts, symbol: discussOf}
+    artifacts:
+      - {type: "decision", target: "docs/decisions.md#a-discussion-is-a-sub-agent-per-item-started-by-the-asking-engine-carl-2026-12-18", title: "A discussion is a sub-agent per item, started by the asking engine (Carl 2026-12-18)", relevance: "A discussion of an item is its own sub-agent, started by the engine that asked, with the item in its brief.", implies: "Discussing must start (or reopen) that item's sub-agent, never fall back to the main chat; the discussion's answer reaches the owner as a resolution."}
+      - {type: "doc", target: "docs/asks.md#one-discussion-per-item-carl-2026-12-18", title: "docs/asks.md: One discussion per item (Carl 2026-12-18)", relevance: "Each item has one discussion, reopened when it is asked about again.", implies: "Asking about an item twice must reach the same discussion, not start a second one or land in the parent's chat."}
+      - {type: "code", target: "desk/src/store.ts#discussOf", title: "store.ts: discussOf", relevance: "The discussion session of an item, from the owner's connection.", implies: "Null until the owner's connection has said initialize, and not looked up again: the root of the Asks view discussion fallback."}
+      - {type: "trial", target: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/discuss-artifact-asks/report.md", title: "trial: discuss-artifact in the asks view (FAIL)", relevance: "The trial of ux/goals/discuss-artifact.md in the asks view went through this node (flow-discuss-artifact-asks).", implies: "This trial fails today; a fix that goes through this node is proven when it passes."}
+      - {type: "trial", target: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/discuss-artifact-old/report.md", title: "trial: discuss-artifact in the old view (FAIL)", relevance: "The trial of ux/goals/discuss-artifact.md in the old view went through this node (flow-discuss-artifact-old).", implies: "This trial fails today; a fix that goes through this node is proven when it passes."}
+  - id: epDiscuss
+    kind: endpoint
+    status: current
+    group: Gateway
+    title: "_dun/discuss"
+    summary: 'dun''s ACP extension: the item''s discussion sub-agent, found or started ({sessionId, step | item | yours | review, start}).'
+    source:
+      - {file: internal/acp/discuss.go, symbol: methodDiscuss}
+      - {file: internal/acp/discuss.go, symbol: discuss}
+    artifacts:
+      - {type: "decision", target: "docs/decisions.md#a-discussion-is-a-sub-agent-per-item-started-by-the-asking-engine-carl-2026-12-18", title: "A discussion is a sub-agent per item, started by the asking engine (Carl 2026-12-18)", relevance: "A discussion of an item is its own sub-agent, started by the engine that asked, with the item in its brief.", implies: "Discussing must start (or reopen) that item's sub-agent, never fall back to the main chat; the discussion's answer reaches the owner as a resolution."}
+      - {type: "link", target: "https://agentclientprotocol.com/protocol/overview", title: "Agent Client Protocol: overview", relevance: "The protocol the desk speaks to every agent (session/new, session/prompt, session/update, session/request_permission).", implies: "What the desk can show of a session is what ACP carries; a dun-specific need goes in a _dun extension method, not a side channel."}
+      - {type: "doc", target: "docs/asks.md#one-discussion-per-item-carl-2026-12-18", title: "docs/asks.md: One discussion per item (Carl 2026-12-18)", relevance: "Each item has one discussion, reopened when it is asked about again.", implies: "Asking about an item twice must reach the same discussion, not start a second one or land in the parent's chat."}
+      - {type: "decision", target: "docs/decisions.md#tests-need-no-prebuilt-fixtures-the-test-binary-is-the-binary-carl-2026-12-18", title: "Tests need no prebuilt fixtures: the test binary is the binary (Carl 2026-12-18)", relevance: "Tests that run the gateway or dund run the test binary as them, with no build first.", implies: "A test of this endpoint or service starts it in-process or by re-exec, never from a built tree."}
+      - {type: "trial", target: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/discuss-artifact-asks/report.md", title: "trial: discuss-artifact in the asks view (FAIL)", relevance: "The trial of ux/goals/discuss-artifact.md in the asks view went through this node (flow-discuss-artifact-asks).", implies: "This trial fails today; a fix that goes through this node is proven when it passes."}
+      - {type: "trial", target: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/discuss-artifact-old/report.md", title: "trial: discuss-artifact in the old view (FAIL)", relevance: "The trial of ux/goals/discuss-artifact.md in the old view went through this node (flow-discuss-artifact-old).", implies: "This trial fails today; a fix that goes through this node is proven when it passes."}
+  - id: svcDiscuss
+    kind: service
+    status: current
+    group: dund
+    title: "Discussion sub-agents"
+    summary: "The harness's item discussions, a sub-agent of the owner session per item (a step's ask, a file or link it named), found or started."
+    source:
+      - {file: internal/harness/discuss.go, symbol: Discuss}
+      - {file: internal/harness/discussitem.go, symbol: DiscussItem}
+    artifacts:
+      - {type: "decision", target: "docs/decisions.md#a-discussion-is-a-sub-agent-per-item-started-by-the-asking-engine-carl-2026-12-18", title: "A discussion is a sub-agent per item, started by the asking engine (Carl 2026-12-18)", relevance: "A discussion of an item is its own sub-agent, started by the engine that asked, with the item in its brief.", implies: "Discussing must start (or reopen) that item's sub-agent, never fall back to the main chat; the discussion's answer reaches the owner as a resolution."}
+      - {type: "decision", target: "docs/decisions.md#a-sub-agent-is-a-hosted-session-carl-2026-12-17", title: "A sub-agent is a hosted session (Carl 2026-12-17)", relevance: "Sub-agents (discussions, step runners) are hosted sessions with their own logs and chats.", implies: "A sub-agent's chat is shown with the standard session window, and its session must be reachable from its parent."}
+      - {type: "doc", target: "docs/asks.md#owners-hear-of-changes-children-ask-parents", title: "docs/asks.md: Owners hear of changes; children ask parents", relevance: "A new version of an item reaches its owner as a resolution; a discussion asks its parent by number.", implies: "An answer given here must reach the owner as one resolution, not a message in its chat."}
+      - {type: "decision", target: "docs/decisions.md#one-inbox-a-session-carl-2026-12-17", title: "One inbox a session (Carl 2026-12-17)", relevance: "Each session has one inbox; an answer or a discussion's result reaches its owner there.", implies: "An answer from this node goes to the one inbox; no side channel to the agent."}
+      - {type: "trial", target: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/discuss-artifact-asks/report.md", title: "trial: discuss-artifact in the asks view (FAIL)", relevance: "The trial of ux/goals/discuss-artifact.md in the asks view went through this node (flow-discuss-artifact-asks).", implies: "This trial fails today; a fix that goes through this node is proven when it passes."}
+      - {type: "trial", target: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/discuss-artifact-old/report.md", title: "trial: discuss-artifact in the old view (FAIL)", relevance: "The trial of ux/goals/discuss-artifact.md in the old view went through this node (flow-discuss-artifact-old).", implies: "This trial fails today; a fix that goes through this node is proven when it passes."}
+  - id: askCtl
+    kind: service
+    status: current
+    group: dund
+    title: "askctl (dunctl ask)"
+    summary: >-
+      The harness's `dunctl ask`: the model's question to the person,
+      answered in this process or kept as an ask node of the plan (askNode),
+      which dund lists among the asks and the person discusses (Discuss).
+    source:
+      - {file: internal/harness/askctl.go, symbol: askUser}
+      - {file: internal/harness/askctl.go, symbol: askNode}
+    artifacts:
+      - type: doc
+        target: docs/sessions.md#asking-the-user
+        title: "Asking the user"
+        relevance: Where an ask comes from; the Asks view and the discussion of an ask begin at this call.
+        implies: An ask is a plan step dund keeps; a change to how asks show must keep the step the source of truth.
+  - id: desk-chat
+    kind: area
+    area: desk-chat
+    status: current
+    title: "Chat surface: the session window, its composer and the connection"
+    summary: >-
+      The neighbouring area at this seam (open it for its own graph).
+  - id: desk-plans
+    kind: area
+    area: desk-plans
+    status: current
+    title: "Plans, proposals and edits: the desk side and plansvc"
+    summary: >-
+      The neighbouring area at this seam (open it for its own graph).
+
+edges:
+  - {from: ItemDiscussion, to: discussStore, kind: calls, status: current}
+  - {from: ItemDiscussion, to: desk-chat, at: ChatPane, kind: uses, status: current}
+  - {from: DiscussPane, to: ItemDiscussion, kind: uses, status: current}
+  - {from: DiscussPane, to: desk-chat, at: ChatPane, kind: uses, status: current}
+  - {from: discussStore, to: desk-chat, at: AcpConn, kind: calls, status: current}
+  - {from: epDiscuss, to: svcDiscuss, kind: calls, status: current, wire: [{file: internal/acp/discuss.go, text: 'ControlCmd{ID: "discuss", Action: action}'}, {file: cmd/dun/engine.go, text: 'if id == "discuss" {'}]}
+  - {from: askCtl, to: desk-plans, at: svcAsks, kind: calls, status: current}

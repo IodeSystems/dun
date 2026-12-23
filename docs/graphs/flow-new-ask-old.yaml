@@ -5,7 +5,7 @@ summary: >-
   ux/goals/new-ask.md on the site fixture, in the tiled desk: New session,
   pick the folder, start, write, read the reply. Passes. "New session" is five
   controls on the first screen (the trial took the best of 5).
-structure: desk-structure
+structure: desk
 goal: ux/goals/new-ask.md
 view: old
 trial: /mnt/ssd/games/.cache/dun-ux/graphs/trials/new-ask-old
@@ -70,62 +70,153 @@ nodes:
     title: "the desk with nothing open"
     summary: "The side bar (New session, Waiting on you, Tasks, Today with two \"site\" sessions, Hosts) and the empty desk (Nothing open, Previous sessions, New session, Open)."
     serves: [Desk, SideNav, EmptyDesk, PreviousList]
+    states:
+      - fixture: site
+        variant: typical
+        select: {view: "old"}
+      - fixture: empty
+        variant: empty
+        select: {view: "old"}
+      - fixture: many
+        variant: many
+        select: {view: "old"}
+      - fixture: long
+        variant: long-names
+        select: {view: "old"}
     artifacts:
-      - {type: "render", path: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/new-ask-old/steps/01-look.png", caption: "the first screen"}
-      - {type: "ref", path: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/new-ask-old/steps/01-look.txt", caption: "what the screen read at step 1"}
-      - {type: "decision", path: "docs/decisions.md", anchor: "what-opens-the-signal-of-the-thing-in-focus-carl-2026-12-20", caption: "what opens"}
+      - {type: "decision", target: "docs/decisions.md#what-opens-the-signal-of-the-thing-in-focus-carl-2026-12-20", title: "What opens: the signal of the thing in focus (Carl 2026-12-20)", relevance: "Rules what this screen leads with: the thing the person must read or decide on, itemized and open; the process (thinking, tool calls, briefs) folded one click away.", implies: "A change here keeps the focused item open and the process folded behind a summary that hints at churn; no borders, chips or cards to itemize it."}
+      - {type: "doc", target: "docs/dun-acp.md#the-phone-view-as-built", title: "docs/dun-acp.md: The phone view as built", relevance: "How the desk lays out on a phone: one column at a time, the list opening the chat.", implies: "The phone render of this state must stay one column, its primary action reachable without scrolling sideways."}
+      - {type: "decision", target: "docs/decisions.md#the-desks-six-sections-carl-2026-12-17", title: "The desk's six sections (Carl 2026-12-17)", relevance: "Fixes the side bar's sections and their order: this node is one of them or lists them.", implies: "Adding or reordering a section is a decision of its own, not a side effect of a feature."}
+      - {type: "decision", target: "docs/decisions.md#dun-acp-a-tiled-web-desk-for-acp-agents-on-many-hosts-carl-2026-12-10", title: "dun-acp: a tiled web desk for ACP agents on many hosts (Carl 2026-12-10)", relevance: "Drawn by Desk: the decision that made the desk: a tiled web page over ACP agents on many hosts, served by the gateway.", implies: "Every window is a tile and every agent is reached over ACP through the gateway; the desk computes nothing the gateway should say."}
+      - {type: "doc", target: "docs/dun-acp.md#the-look-as-built", title: "docs/dun-acp.md: The look (as built)", relevance: "Drawn by Desk: the desk's look: type, spacing, colours, and the rule of no boxes.", implies: "A change keeps the type-weight-and-spacing itemization; no new borders or card backgrounds."}
+      - {type: "decision", target: "docs/decisions.md#the-side-bar-shows-only-signals-a-sessions-name-one-status-dot-the-current-one-in-weight-carl-2026-12-12", title: "The side bar shows only signals (Carl 2026-12-12)", relevance: "Drawn by SideNav: the side bar shows a session's name, one status dot, the current one in weight, and nothing else.", implies: "A new row field (cost, time, preview) needs to earn its place as a signal; the side bar does not grow badges or second lines by default."}
+      - {type: "doc", target: "docs/desk-sections.md#every-item", title: "docs/desk-sections.md: Every item", relevance: "Drawn by SideNav: what every item in a side-bar section shows and does.", implies: "An item is a row with its signal; opening it is one click."}
+      - {type: "decision", target: "docs/decisions.md#sessions-name-themselves-loops-are-the-gateways-carl-2026-12-12", title: "Sessions name themselves; loops are the gateway's (Carl 2026-12-12)", relevance: "Drawn by PreviousList: a session's name comes from the agent (dun_rename), so every new session in a folder starts named after the folder.", implies: "Until a session names itself, rows look alike (\"site\", \"notes\"): a list must tell them apart by their first words, not by the name alone."}
+      - {type: "issue", target: "i_1ma5ejj0g0dmx1ke7n3wpq", title: "Desk tabs need a context menu: rename as an option", relevance: "The tiles' tabs, where sessions named alike sit side by side.", implies: "A tab must be renameable from where it is."}
+      - {type: "issue", target: "i_1m9yk3dy20sg774g409fdv", title: "Side bar data: per-session cost, last title_for_user, state and next run in the sessions list", relevance: "Asks for more per-session data in the sessions list this node draws.", implies: "Each field must ride /sessions and earn its place as a signal (the side bar shows only signals)."}
+      - {type: "ref", target: "~/local/src/iodesystems/guidelines/playbook.md#4-trial-not-review", title: "guidelines/playbook.md: Trial, not review", relevance: "A screen passes when an agent gets a real task done through it in the sandbox, checked against state.", implies: "This state is reached in a trial by visible text alone: its labels are what the trial clicks."}
+      - {type: "link", target: "https://cucumber.io/docs/gherkin/reference/", title: "Gherkin reference (Given / When / Then)", relevance: "The flows' specs are written as Gherkin scenarios: Given a screen state, When an action, Then a state.", implies: "Each edge is one scenario's When: a change to this state changes the scenarios that start or end here."}
+      - {type: "doc", target: "docs/ux-desk.md#fixtures-sessions-with-history-uxfixturesname", title: "docs/ux-desk.md: Fixtures: sessions with history", relevance: "The renders of this state load a fixture: real sessions in dun's own format, recorded through the desk.", implies: "A render is only as true as its fixture: a state that needs data no fixture has needs a new fixture, recorded, not hand-made logs."}
+      - {type: "trial", target: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/new-ask-old/steps/01-look.png", title: "trial evidence: step 1 (the first screen)", relevance: "The trial's screen after step 1 of new-ask's old-view script, on the site fixture: evidence of the edge into this state, not its render.", implies: "If the trial's picture and the render differ, the render is the code today and the trial is when it was walked: re-run the trial to compare."}
   - id: picker
     kind: screen-state
     status: current
     title: "the folder picker"
     summary: "Where the new session starts: the home's folders and a path to type."
     serves: [FolderPicker]
+    states:
+      - fixture: site
+        variant: typical
+        select: {panel: "picker", view: "old"}
+      - fixture: long
+        variant: long-names
+        select: {panel: "picker", view: "old"}
     artifacts:
-      - {type: "render", path: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/new-ask-old/steps/02-click.png", caption: "after step 2 of the trial"}
-      - {type: "decision", path: "docs/decisions.md", anchor: "dun-acp-closing-a-sessions-window-hides-it-end-ends-it-a-new-session-picks-its-folder-carl-2026-12-10", caption: "a new session picks its folder"}
+      - {type: "decision", target: "docs/decisions.md#dun-acp-closing-a-sessions-window-hides-it-end-ends-it-a-new-session-picks-its-folder-carl-2026-12-10", title: "Closing a window hides it, End ends it, a new session picks its folder (Carl 2026-12-10)", relevance: "A new session starts by picking its folder: the folder picker is that step.", implies: "The folder is the session's scope and its context; a change must keep the pick explicit (no silent default folder: Carl has not ruled one)."}
+      - {type: "issue", target: "i_1ma5c4cbda187487vhta4b", title: "Starting a new session takes a while: the window should show up at once and report progress", relevance: "Reported against this step: the wait between Start and a usable window.", implies: "The window must paint at once and say what it waits on; its open unknown is whether real progress can reach the desk before session/new answers."}
+      - {type: "doc", target: "docs/notes/session-start-window.md", title: "docs/notes/session-start-window.md", relevance: "Where the seconds go between asking for a session and its window, and what can report the start before session/new answers.", implies: "The window should be painted at once and say what is happening while the session starts; a change here must not add to the wait."}
+      - {type: "trial", target: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/new-ask-old/steps/02-click.png", title: "trial evidence: step 2", relevance: "The trial's screen after step 2 of new-ask's old-view script, on the site fixture: evidence of the edge into this state, not its render.", implies: "If the trial's picture and the render differ, the render is the code today and the trial is when it was walked: re-run the trial to compare."}
   - id: picked
     kind: screen-state
     status: current
     title: "~/site picked in the folder picker"
     summary: "The folder chosen; Start session here is the primary button."
     serves: [FolderPicker]
+    states:
+      - fixture: site
+        variant: typical
+        select: {context: "site", panel: "picker", view: "old"}
+      - fixture: long
+        variant: long-names
+        select: {context: "quarterly-roadmap-and-planning-notes-for-the-platform-team", panel: "picker", view: "old"}
     artifacts:
-      - {type: "render", path: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/new-ask-old/steps/03-click.png", caption: "after step 3 of the trial"}
+      - {type: "decision", target: "docs/decisions.md#dun-acp-closing-a-sessions-window-hides-it-end-ends-it-a-new-session-picks-its-folder-carl-2026-12-10", title: "Closing a window hides it, End ends it, a new session picks its folder (Carl 2026-12-10)", relevance: "A new session starts by picking its folder: the folder picker is that step.", implies: "The folder is the session's scope and its context; a change must keep the pick explicit (no silent default folder: Carl has not ruled one)."}
+      - {type: "doc", target: "docs/notes/modal-escape-inventory.md", title: "docs/notes/modal-escape-inventory.md", relevance: "Which desk modals with a cancel dismiss with Escape.", implies: "A dialog on this screen that offers a cancel must also close with Escape."}
+      - {type: "doc", target: "docs/notes/session-start-window.md", title: "docs/notes/session-start-window.md", relevance: "Drawn by FolderPicker: where the seconds go between asking for a session and its window, and what can report the start before session/new answers.", implies: "The window should be painted at once and say what is happening while the session starts; a change here must not add to the wait."}
+      - {type: "issue", target: "i_1ma5c4cbda187487vhta4b", title: "Starting a new session takes a while: the window should show up at once and report progress", relevance: "Reported against this step: the wait between Start and a usable window.", implies: "The window must paint at once and say what it waits on; its open unknown is whether real progress can reach the desk before session/new answers."}
+      - {type: "trial", target: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/new-ask-old/steps/03-click.png", title: "trial evidence: step 3", relevance: "The trial's screen after step 3 of new-ask's old-view script, on the site fixture: evidence of the edge into this state, not its render.", implies: "If the trial's picture and the render differ, the render is the code today and the trial is when it was walked: re-run the trial to compare."}
   - id: session
     kind: screen-state
     status: current
     title: "a new session window in ~/site"
     summary: "A session tile, its chat empty, the composer \"Message site\" and its bar."
     serves: [Desk, SessionTile, ComposerBar]
+    states:
+      - fixture: site
+        variant: typical
+        select: {context: "site", panel: "picker", view: "old"}
+        replay: ["click Start session here"]
+        chain: new-ask-old
     artifacts:
-      - {type: "render", path: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/new-ask-old/steps/04-click.png", caption: "after step 4 of the trial"}
+      - {type: "issue", target: "i_1ma5c4cbda187487vhta4b", title: "Starting a new session takes a while: the window should show up at once and report progress", relevance: "Reported against this step: the wait between Start and a usable window.", implies: "The window must paint at once and say what it waits on; its open unknown is whether real progress can reach the desk before session/new answers."}
+      - {type: "doc", target: "docs/dun-acp.md#a-click-in-a-session-puts-the-caret-in-the-prompt", title: "docs/dun-acp.md: A click in a session puts the caret in the prompt", relevance: "A click anywhere in a session window puts the cursor in its composer.", implies: "You can always talk: the composer is the session's focus, focused when it opens."}
+      - {type: "decision", target: "docs/decisions.md#dun-acp-a-tiled-web-desk-for-acp-agents-on-many-hosts-carl-2026-12-10", title: "dun-acp: a tiled web desk for ACP agents on many hosts (Carl 2026-12-10)", relevance: "Drawn by Desk: the decision that made the desk: a tiled web page over ACP agents on many hosts, served by the gateway.", implies: "Every window is a tile and every agent is reached over ACP through the gateway; the desk computes nothing the gateway should say."}
+      - {type: "doc", target: "docs/dun-acp.md#the-look-as-built", title: "docs/dun-acp.md: The look (as built)", relevance: "Drawn by Desk: the desk's look: type, spacing, colours, and the rule of no boxes.", implies: "A change keeps the type-weight-and-spacing itemization; no new borders or card backgrounds."}
+      - {type: "decision", target: "docs/decisions.md#a-sub-agent-is-a-hosted-session-carl-2026-12-17", title: "A sub-agent is a hosted session (Carl 2026-12-17)", relevance: "Drawn by SessionTile: sub-agents (discussions, step runners) are hosted sessions with their own logs and chats.", implies: "A sub-agent's chat is shown with the standard session window, and its session must be reachable from its parent."}
+      - {type: "doc", target: "docs/asks.md#the-standard-chat-not-a-box-carl-2026-12-21", title: "docs/asks.md: The standard chat, not a box (Carl 2026-12-21)", relevance: "Drawn by SessionTile: discussing anything uses the standard chat surface in the main pane, with a breadcrumb back, never a bespoke box.", implies: "A bespoke message box for a discussion (the old view's \"Ask about this item\") is the pattern this rules out."}
+      - {type: "decision", target: "docs/decisions.md#dun-acp-the-desks-keys-the-palette-key-twice-not-shift-shift-emacs-keys-in-text-boxes-carl-2026-12-11", title: "dun-acp: the desk's keys (Carl 2026-12-11)", relevance: "Drawn by ComposerBar: the desk's keys (Enter sends, the palette key, Emacs keys in text boxes) apply in this box.", implies: "A change to the composer keeps Enter to send and Shift+Enter for a new line."}
+      - {type: "doc", target: "docs/dun-acp.md#the-message-bar", title: "docs/dun-acp.md: The message bar", relevance: "Drawn by ComposerBar: the composer and its bar: the message box, the This computer menu, tools, model, Send.", implies: "The bar's controls are icons with names; the box keeps the cursor when the session opens."}
+      - {type: "issue", target: "i_1ma5ejj0g0dmx1ke7n3wpq", title: "Desk tabs need a context menu: rename as an option", relevance: "The tiles' tabs, where sessions named alike sit side by side.", implies: "A tab must be renameable from where it is."}
+      - {type: "issue", target: "i_1m9vnhgb1carz8dxdqc4nr", title: "Idle check rethought: explicit done/waiting signal, a hidden meta hint, and meta messages as expandable chips", relevance: "The chat here shows dun's meta messages to the person (\"Not from the person: name this session…\").", implies: "Meta text is process, not content: it should fold, and an internal brief should never read as the person's or the agent's words."}
+      - {type: "trial", target: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/new-ask-old/steps/04-click.png", title: "trial evidence: step 4", relevance: "The trial's screen after step 4 of new-ask's old-view script, on the site fixture: evidence of the edge into this state, not its render.", implies: "If the trial's picture and the render differ, the render is the code today and the trial is when it was walked: re-run the trial to compare."}
   - id: composing
     kind: screen-state
     status: current
     title: "the composer with the cursor"
     summary: "\"Message site…\" focused."
     serves: [ComposerBar]
+    states:
+      - fixture: site
+        variant: typical
+        select: {context: "site", panel: "picker", view: "old"}
+        replay: ["click Start session here", "click Message"]
+        chain: new-ask-old
     artifacts:
-      - {type: "render", path: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/new-ask-old/steps/05-click.png", caption: "after step 5 of the trial"}
+      - {type: "doc", target: "docs/dun-acp.md#a-click-in-a-session-puts-the-caret-in-the-prompt", title: "docs/dun-acp.md: A click in a session puts the caret in the prompt", relevance: "A click anywhere in a session window puts the cursor in its composer.", implies: "You can always talk: the composer is the session's focus, focused when it opens."}
+      - {type: "ref", target: "~/local/src/iodesystems/guidelines/playbook.md#3-rules-every-screen-keeps", title: "guidelines/playbook.md: Rules every screen keeps", relevance: "The rules a screen keeps: you can always talk, chat is the centre, discussing means a chat, show only what is declared, one column on a phone.", implies: "A change here must keep a composer in view and focused, and must not open a bespoke box for a discussion."}
+      - {type: "decision", target: "docs/decisions.md#dun-acp-the-desks-keys-the-palette-key-twice-not-shift-shift-emacs-keys-in-text-boxes-carl-2026-12-11", title: "dun-acp: the desk's keys (Carl 2026-12-11)", relevance: "Drawn by ComposerBar: the desk's keys (Enter sends, the palette key, Emacs keys in text boxes) apply in this box.", implies: "A change to the composer keeps Enter to send and Shift+Enter for a new line."}
+      - {type: "doc", target: "docs/dun-acp.md#the-message-bar", title: "docs/dun-acp.md: The message bar", relevance: "Drawn by ComposerBar: the composer and its bar: the message box, the This computer menu, tools, model, Send.", implies: "The bar's controls are icons with names; the box keeps the cursor when the session opens."}
+      - {type: "issue", target: "i_1m9vkrag4fenw01r5f46w2", title: "Find a session by id or name and rename it; message-box and list polish", relevance: "Asks for finding and renaming sessions and for polish of the message box and the lists here.", implies: "Rows that look alike (\"site\", \"notes\") are the problem: finding by first words or renaming fixes what the name alone cannot."}
+      - {type: "trial", target: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/new-ask-old/steps/05-click.png", title: "trial evidence: step 5", relevance: "The trial's screen after step 5 of new-ask's old-view script, on the site fixture: evidence of the edge into this state, not its render.", implies: "If the trial's picture and the render differ, the render is the code today and the trial is when it was walked: re-run the trial to compare."}
   - id: typed
     kind: screen-state
     status: current
     title: "the question in the composer"
     summary: "The question written, Send available."
     serves: [ComposerBar]
+    states:
+      - fixture: site
+        variant: typical
+        select: {context: "site", panel: "picker", view: "old"}
+        replay: ["click Start session here", "click Message", "type what does the about page say?"]
+        chain: new-ask-old
     artifacts:
-      - {type: "render", path: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/new-ask-old/steps/06-type.png", caption: "after step 6 of the trial"}
+      - {type: "decision", target: "docs/decisions.md#dun-acp-the-desks-keys-the-palette-key-twice-not-shift-shift-emacs-keys-in-text-boxes-carl-2026-12-11", title: "dun-acp: the desk's keys (Carl 2026-12-11)", relevance: "The desk's keys (Enter sends, the palette key, Emacs keys in text boxes) apply in this box.", implies: "A change to the composer keeps Enter to send and Shift+Enter for a new line."}
+      - {type: "doc", target: "docs/dun-acp.md#the-message-bar", title: "docs/dun-acp.md: The message bar", relevance: "Drawn by ComposerBar: the composer and its bar: the message box, the This computer menu, tools, model, Send.", implies: "The bar's controls are icons with names; the box keeps the cursor when the session opens."}
+      - {type: "issue", target: "i_1m9vkrag4fenw01r5f46w2", title: "Find a session by id or name and rename it; message-box and list polish", relevance: "Asks for finding and renaming sessions and for polish of the message box and the lists here.", implies: "Rows that look alike (\"site\", \"notes\") are the problem: finding by first words or renaming fixes what the name alone cannot."}
+      - {type: "trial", target: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/new-ask-old/steps/06-type.png", title: "trial evidence: step 6", relevance: "The trial's screen after step 6 of new-ask's old-view script, on the site fixture: evidence of the edge into this state, not its render.", implies: "If the trial's picture and the render differ, the render is the code today and the trial is when it was walked: re-run the trial to compare."}
   - id: reply
     kind: screen-state
     status: current
     title: "the reply in the session's chat"
     summary: "The question and the stand-in model's reply. The goal's checks pass."
     serves: [SessionTile]
+    states:
+      - fixture: site
+        variant: typical
+        select: {context: "site", panel: "picker", view: "old"}
+        replay: ["click Start session here", "click Message", "type what does the about page say?", "click Send", "until stand-in model"]
+        chain: new-ask-old
     artifacts:
-      - {type: "render", path: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/new-ask-old/steps/07-key.png", caption: "after step 7 of the trial"}
-      - {type: "render", path: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/new-ask-old/steps/08-look.png", caption: "after step 8 of the trial"}
-      - {type: "ref", path: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/new-ask-old/steps/08-look.txt", caption: "what the screen read at step 8"}
-      - {type: "ref", path: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/new-ask-old/report.md", caption: "the trial's report: PASS"}
+      - {type: "issue", target: "i_1m9vnhgb1carz8dxdqc4nr", title: "Idle check rethought: explicit done/waiting signal, a hidden meta hint, and meta messages as expandable chips", relevance: "The chat here shows dun's meta messages to the person (\"Not from the person: name this session…\").", implies: "Meta text is process, not content: it should fold, and an internal brief should never read as the person's or the agent's words."}
+      - {type: "doc", target: "docs/dun-acp.md#tool-call-groups", title: "docs/dun-acp.md: Tool call groups", relevance: "How tool calls fold into groups with a summary line in the chat.", implies: "The process stays folded with a churn hint (\"▸ 32 tool calls · ✕ 1 failed\"); the answer leads."}
+      - {type: "decision", target: "docs/decisions.md#sessions-name-themselves-loops-are-the-gateways-carl-2026-12-12", title: "Sessions name themselves; loops are the gateway's (Carl 2026-12-12)", relevance: "A session's name comes from the agent (dun_rename), so every new session in a folder starts named after the folder.", implies: "Until a session names itself, rows look alike (\"site\", \"notes\"): a list must tell them apart by their first words, not by the name alone."}
+      - {type: "decision", target: "docs/decisions.md#a-sub-agent-is-a-hosted-session-carl-2026-12-17", title: "A sub-agent is a hosted session (Carl 2026-12-17)", relevance: "Drawn by SessionTile: sub-agents (discussions, step runners) are hosted sessions with their own logs and chats.", implies: "A sub-agent's chat is shown with the standard session window, and its session must be reachable from its parent."}
+      - {type: "doc", target: "docs/asks.md#the-standard-chat-not-a-box-carl-2026-12-21", title: "docs/asks.md: The standard chat, not a box (Carl 2026-12-21)", relevance: "Drawn by SessionTile: discussing anything uses the standard chat surface in the main pane, with a breadcrumb back, never a bespoke box.", implies: "A bespoke message box for a discussion (the old view's \"Ask about this item\") is the pattern this rules out."}
+      - {type: "issue", target: "i_1ma0bq0788hb7pfv8ka46z", title: "A message queued while a turn runs renders in the conversation, not below the composer", relevance: "A message sent while the agent works must show in this chat, in order.", implies: "The composer must not hold a queued message out of the conversation."}
+      - {type: "trial", target: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/new-ask-old/steps/07-key.png", title: "trial evidence: step 7", relevance: "The trial's screen after step 7 of new-ask's old-view script, on the site fixture: evidence of the edge into this state, not its render.", implies: "If the trial's picture and the render differ, the render is the code today and the trial is when it was walked: re-run the trial to compare."}
+      - {type: "trial", target: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/new-ask-old/steps/08-look.png", title: "trial evidence: step 8", relevance: "The trial's screen after step 8 of new-ask's old-view script, on the site fixture: evidence of the edge into this state, not its render.", implies: "If the trial's picture and the render differ, the render is the code today and the trial is when it was walked: re-run the trial to compare."}
+      - {type: "trial", target: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/new-ask-old/report.md", title: "the trial's report: PASS", relevance: "The trial of ux/goals/new-ask.md in the old view ended in this state and was checked against state: PASS.", implies: "The goal is reached here; a change must keep this trial passing."}
 
 edges:
   - {from: desk, to: picker, kind: click, label: "New session", step: 2, status: current, spec: new-ask.old.1, serves: [SideNav, FolderPicker]}

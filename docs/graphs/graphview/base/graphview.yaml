@@ -1,0 +1,208 @@
+name: graphview
+kind: area
+title: "graphview: the checker and the viewer"
+owns: >-
+  Reading the graphs, holding them to the repo and the code, and drawing
+  them as one offline page a reviewer reads.
+summary: >-
+  tools/graphview and bin/graph-view. As on dev at 817670b6, drawn in today's format to diff against: one structure graph, no areas. Not loaded with the rest (its citations are dev's); it is the base of bin/graph-view --base.
+
+seams:
+  - to: graph-data
+    kind: api
+    contract:
+      - {op: nodes, file: docs/graphs/README.md, text: "nodes:"}
+      - {op: edges, file: docs/graphs/README.md, text: "edges:"}
+  - to: ux-desk
+    kind: api
+    contract:
+      - {op: render-build, file: bin/ux-desk, text: "render-build) MODE=render-build"}
+      - {op: render, file: bin/ux-desk, text: "render) MODE=render"}
+
+nodes:
+  - id: cli
+    kind: service
+    status: current
+    group: Command
+    title: "bin/graph-view"
+    summary: >-
+      The command: the page of every graph, a diff of two, --check and --render.
+    source:
+      - {file: bin/graph-view, text: 'exec go run ./tools/graphview'}
+      - {file: tools/graphview/main.go, symbol: 'run'}
+    artifacts:
+      - type: doc
+        target: docs/graphs/README.md#the-viewer
+        title: "docs/graphs/README.md: The viewer"
+        relevance: >-
+          What the command writes and the modes it has.
+        implies: >-
+          A mode added here is documented there, and runs with no network.
+  - id: loader
+    kind: service
+    status: current
+    group: Read
+    title: "Loader"
+    summary: >-
+      Reads a graph file, refusing a key the schema does not have (KnownFields).
+    source:
+      - {file: tools/graphview/graph.go, symbol: 'load'}
+      - {file: tools/graphview/graph.go, symbol: 'loadAll'}
+    artifacts:
+      - type: doc
+        target: docs/graphs/README.md#schema
+        title: "docs/graphs/README.md: Schema"
+        relevance: >-
+          The loader reads exactly this schema.
+        implies: >-
+          A field the loader learns is a schema change: README and the Go types change together.
+  - id: checks
+    kind: service
+    status: current
+    group: Check
+    title: "Checks"
+    summary: >-
+      Every graph against the repo: its schema, its references, its citations (a file defines the symbol or holds the text), and its flows against their goals' scripts.
+    source:
+      - {file: tools/graphview/graph.go, symbol: 'check'}
+      - {file: tools/graphview/graph.go, symbol: 'cite'}
+    artifacts:
+      - type: doc
+        target: docs/graphs/README.md#what-is-checked-toolsgraphview-go-test-toolsgraphview
+        title: "docs/graphs/README.md: What is checked"
+        relevance: >-
+          The list of what the test holds the graphs to.
+        implies: >-
+          A graph cannot rot silently: a rename fails the test.
+  - id: diffing
+    kind: service
+    status: current
+    group: Diff
+    title: "Diff and what it touches"
+    summary: >-
+      Two graphs as one annotated graph (added, removed, changed), and the flows a change reaches through what serves them.
+    source:
+      - {file: tools/graphview/graph.go, symbol: 'diff'}
+      - {file: tools/graphview/graph.go, symbol: 'touches'}
+    artifacts:
+      - type: doc
+        target: docs/graphs/README.md#schema
+        title: "docs/graphs/README.md: Schema (Status)"
+        relevance: >-
+          A proposal is one file carrying today and the change.
+        implies: >-
+          A structure change names the flows it touches, so a reviewer opens those flows first.
+  - id: pageBuild
+    kind: service
+    status: current
+    group: Draw
+    title: "The page's data"
+    summary: >-
+      Each graph with its nodes' code, artifacts and renders into one static page.
+    source:
+      - {file: tools/graphview/main.go, symbol: 'build'}
+    artifacts:
+      - type: code
+        target: tools/graphview/main.go#build
+        title: "main.go: build"
+        relevance: >-
+          Everything the viewer shows is put in the page here.
+        implies: >-
+          The page is static and offline: mermaid beside it, no network.
+  - id: viewer
+    kind: component
+    status: current
+    group: Viewer
+    title: "The diagram"
+    summary: >-
+      A graph as a mermaid diagram, fitted to the screen, a node's panel on click.
+    source:
+      - {file: tools/graphview/view.html, symbol: 'show'}
+      - {file: tools/graphview/view.html, symbol: 'select'}
+    artifacts:
+      - type: doc
+        target: docs/graphs/README.md#the-viewer
+        title: "docs/graphs/README.md: The viewer"
+        relevance: >-
+          What the page holds.
+        implies: >-
+          Each area reads on one 1440x900 screen at fit; a graph that does not is split, not shrunk.
+  - id: viewerNav
+    kind: component
+    status: current
+    group: Viewer
+    title: "Viewer navigation"
+    summary: >-
+      The side bar: the one structure graph, then the flows by goal.
+    source:
+      - {file: tools/graphview/view.html, symbol: 'nav'}
+      - {file: tools/graphview/view.html, symbol: 'btn'}
+    artifacts:
+      - type: render
+        target: /mnt/ssd/games/.cache/dun-ux/graphs/shots/self/before-structure.png
+        title: "before: the single structure graph, 54 nodes"
+        relevance: >-
+          Dev's viewer at 817670b6 opening on desk-structure.
+        implies: >-
+          At fit-to-width the 54 nodes and 94 edges do not read; the way in is the whole at once.
+  - id: structureView
+    kind: component
+    status: current
+    group: Viewer
+    title: "The single structure view"
+    summary: >-
+      Dev's one structure graph, desk-structure (54 nodes, 94 edges), drawn whole, with "only it and its neighbours" as the way to read a piece.
+    source:
+      - {file: tools/graphview/view.html, symbol: 'around'}
+    artifacts:
+      - type: render
+        target: /mnt/ssd/games/.cache/dun-ux/graphs/shots/self/before-structure.png
+        title: "before: desk-structure at fit-to-width"
+        relevance: >-
+          What a reader met on dev.
+        implies: >-
+          Unreadable on one screen: the reason for areas.
+  - id: renderRunner
+    kind: service
+    status: current
+    group: Render
+    title: "Render runner"
+    summary: >-
+      Plans a machine a fixture (and one a chain and size), runs bin/ux-desk render-build once and render a machine at a time, under the gate lock.
+    source:
+      - {file: tools/graphview/render.go, symbol: 'plan'}
+      - {file: tools/graphview/render.go, text: 'func (r *renderer) render('}
+    artifacts:
+      - type: doc
+        target: docs/graphs/README.md#renders-and-trials
+        title: "docs/graphs/README.md: Renders and trials"
+        relevance: >-
+          How states become pictures.
+        implies: >-
+          Renders rerun only for the nodes a change touches (-only).
+  - id: graph-data
+    kind: area
+    area: graph-data
+    status: current
+    title: "graph-data: the graph files and their schema"
+    summary: >-
+      The neighbouring area at this seam (open it for its own graph).
+  - id: ux-desk
+    kind: area
+    area: ux-desk
+    status: current
+    title: "ux-desk: the desk in a sandbox"
+    summary: >-
+      The neighbouring area at this seam (open it for its own graph).
+
+edges:
+  - {from: cli, to: loader, kind: calls, status: current}
+  - {from: cli, to: checks, kind: calls, status: current}
+  - {from: cli, to: diffing, kind: calls, status: current}
+  - {from: cli, to: pageBuild, kind: calls, status: current}
+  - {from: cli, to: renderRunner, kind: calls, status: current}
+  - {from: pageBuild, to: viewer, kind: uses, status: current, wire: [{file: tools/graphview/main.go, text: "//go:embed view.html"}]}
+  - {from: viewer, to: viewerNav, kind: uses, status: current}
+  - {from: viewer, to: structureView, kind: uses, status: current}
+  - {from: loader, to: graph-data, kind: reads, status: current, at: schemaDoc, wire: [{file: tools/graphview/graph.go, text: 'dec.KnownFields(true)'}]}
+  - {from: renderRunner, to: ux-desk, kind: calls, status: current, at: uxDesk, wire: [{file: tools/graphview/render.go, text: 'r.cmd("bin/ux-desk", "render-build", build)'}, {file: bin/ux-desk, text: 'render-build) MODE=render-build'}]}
