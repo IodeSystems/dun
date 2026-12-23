@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/iodesystems/dun/internal/harness"
+	"github.com/iodesystems/dun/internal/managedrun"
 	"github.com/iodesystems/dun/proto"
 )
 
@@ -118,6 +119,9 @@ type upgrader struct {
 	// gen counts the hold's changes (proto.UpgradeHold.Gen): up when an
 	// upgrade becomes pending, and when it fails.
 	gen int64
+	// followed is the managed version FollowManaged last asked for: each
+	// one is asked once, so a refused one is not asked again every pass.
+	followed string
 	// passes counts upgradeLoop's passes: a test waits on it to know the
 	// loop has looked again (nothing else says so when nothing changed).
 	passes atomic.Int64
@@ -220,6 +224,31 @@ func (s *Service) RequestUpgrade(exe, version string) error {
 		s.up.poke()
 	}
 	return nil
+}
+
+// FollowManaged moves a dund that runs a managed dun (dun-acp's own, one
+// folder per version: internal/managedrun) onto managed.json's current
+// one when that is another version: an update installed it, or a rollback
+// went back. ask makes it pending (the serve loop's Upgrade: the checks,
+// then RequestUpgrade), so the restart comes once no turn, job or
+// sub-agent runs, and the engines on the link are adopted and move to the
+// new build at their idle (docs/engine-adoption.md). A dund left on an
+// old build spawned its engines from a folder the updater then removed
+// (2026-12-23): every prompt failed. Each target is asked once; it
+// returns the version asked for now, "" for none.
+func (s *Service) FollowManaged(self string, ask func(exe, version string) error) (string, error) {
+	exe, ver, ok := managedrun.Target(self)
+	if !ok {
+		return "", nil
+	}
+	s.up.mu.Lock()
+	if s.up.followed == ver || (s.up.st != nil && s.up.st.Exe == exe) {
+		s.up.mu.Unlock()
+		return "", nil
+	}
+	s.up.followed = ver
+	s.up.mu.Unlock()
+	return ver, ask(exe, ver)
 }
 
 // UpgradeNow restarts into the pending upgrade without waiting: what it waits
