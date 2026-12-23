@@ -5,8 +5,8 @@
 // 2026-12-11: "it should be able to see what ACP enabled agents we have on
 // the host; if none, we propose dun."
 
-import { useState } from "react";
-import { agentLabel, agentsOf, modelSetupAction, progressText, splitLabel, type AgentInfo, type HostInfo } from "../hosts";
+import { useEffect, useState } from "react";
+import { agentLabel, agentsOf, inSetup, modelSetupAction, progressText, splitLabel, type AgentInfo, type HostInfo } from "../hosts";
 import * as store from "../store";
 import { ModelSetup } from "../tiles/ModelSetup";
 import { agentNoZdr, withMark } from "./zdr";
@@ -108,8 +108,51 @@ export function InstallDun({ h, quiet }: { h: HostInfo; quiet?: boolean }) {
   );
 }
 
-/** A host with no ACP agent: say so, offer dun, and link the adapters' guides. */
+const ACTION: Record<string, string> = { setup: "Set up", restart: "Restart dund" };
+const RUNNING: Record<string, string> = { installing: "Installing dun…", starting: "Starting dund…", restarting: "Restarting dund…" };
+
+/**
+ * A host in setup mode (internal/acpgw/setup.go; docs/product.md "Phase 0,
+ * step by step" step 9): one row, what is wrong on the left and its one
+ * action on the right. While the row shows, the host's status is followed
+ * (GET /setup?wait=1), so dund coming up, by the action or by itself,
+ * brings the host's agents and model in with no reload.
+ */
+export function DundSetup({ h }: { h: HostInfo }) {
+  const d = h.dund;
+  useEffect(() => store.followSetup(h.name), [h.name]);
+  if (!d || d.up) return null;
+  const running = d.state ? RUNNING[d.state] ?? "Working…" : "";
+  const i = d.install;
+  return (
+    <div className="dsRow" role="group" aria-label={`Setup on ${h.name}`}>
+      <div className="dsText">
+        <p className="dsSay">{d.say || `dund isn't running on ${h.name}`}</p>
+        {d.detail && <p className="muted small">{d.detail}</p>}
+        {d.error && (
+          <p className="hostErr small mono" role="alert">
+            {d.error}
+          </p>
+        )}
+      </div>
+      {running ? (
+        <span className="muted small dsRunning" aria-live="polite">
+          {d.state === "installing" && i?.total ? `Downloading dun: ${progressText(i)}` : running}
+        </span>
+      ) : (
+        d.action && (
+          <button className="primary dsAct" disabled={!h.reachable} onClick={() => void store.setupDund(h.name)}>
+            {d.problem === "failed" ? "Try again" : ACTION[d.action] ?? "Set up"}
+          </button>
+        )
+      )}
+    </div>
+  );
+}
+
+/** A host with no ACP agent: say so, offer dun, and link the adapters' guides. A host in setup mode is its setup row. */
 export function NoAgents({ h, compact }: { h: HostInfo; compact?: boolean }) {
+  if (inSetup(h)) return <DundSetup h={h} />;
   const docs = h.agentSetup?.docs ?? [];
   const detected = h.agentSetup !== undefined; // an older gateway does not detect
   return (

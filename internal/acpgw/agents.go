@@ -73,6 +73,7 @@ func (s *Server) addAgentLocked(name string, cfg AgentConfig) *Agent {
 	a.store, a.mcpx, a.tools = s.mcpStore, s.mcpx, s.tools
 	a.logs = &logStore{home: func() string { return s.Home }, agent: name, logf: s.Logf}
 	a.reg = s
+	a.setupErr = s.setupErr                                              // setup.go
 	a.sandboxes = s.sandboxes                                            // sandbox.go
 	a.blessed = s.agentBlessed                                           // externalagent.go
 	a.titles = s.titles                                                  // names.go
@@ -408,6 +409,9 @@ type detectAnswer struct {
 	Install  *InstallStatus  `json:"install,omitempty"`
 	Detected *time.Time      `json:"detected,omitempty"`
 	Updates  *UpdatesSummary `json:"updates,omitempty"` // updates.go
+	// Dund is the host's dund (setup.go): not up, the gateway is in setup
+	// mode and lists no agent. Nil from a gateway that does not need dund.
+	Dund *DundStatus `json:"dund,omitempty"`
 }
 
 // installStatus is the managed dun's install, if one was asked for.

@@ -1,0 +1,594 @@
+package acpgw
+
+// Setup mode (docs/product.md "Phase 0, step by step", step 9: a gateway
+// needs dund; docs/dun-acp.md "Setup mode: a gateway needs dund"). A host
+// is useful only with a dund beside its gateway: dund holds the host's
+// model, which every screen reads. A gateway that requires dund (serve:
+// UseDund) and finds none it can use runs in setup mode only: /agents
+// lists no agent and says why (its "dund" field), every other host-scoped
+// route answers 503 with the same words, no session's process is started,
+// and there is one action. "Unusable" is: no dund answers (dun missing, a
+// start that failed, a socket that does not answer, not running), or the
+// dund that answers is too old to keep the model (its model_subscribe is
+// refused). The action is Set up (install the managed dun when the host
+// has none, then start dund) or, for an old dund, Restart (ask it to move
+// onto the host's dun at its next quiet moment).
+//
+// When dund is usable again the gateway leaves setup mode on its own: the
+// model follower subscribes, the desks still connected are pushed the
+// change (_dun/model with "setup"), and a desk drawing the setup screen
+// holds GET /setup?wait=1 open, which answers when the status changes.
+// Nothing polls dund on a timer for an old one: the follower waits for
+// the action or a desk's look.
+//
+// Host-scoped routes:
+//
+//	GET  /setup          the host's dund: {up, host, problem, say, detail, error, action, state, install}
+//	GET  /setup?wait=1   the same, once it differs from ?have=<its last answer's key> (or after ~50 s)
+//	POST /setup          the action: Set up, or Restart; GET /setup follows it
+//
+// A gateway that does not require dund (a test's, unless it asks) never
+// enters setup mode; its /agents carries no "dund" field.
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net"
+	"net/http"
+	"sync"
+	"time"
+
+	"github.com/iodesystems/dun/internal/dundask"
+	"github.com/iodesystems/dun/proto"
+)
+
+// DundStatus is the host's dund as the desk draws it.
+type DundStatus struct {
+	Up   bool   `json:"up"`
+	Host string `json:"host"`
+	// Problem, when it is not up: "missing" (no dun on the host), "failed"
+	// (the action did not work: Error), "old" (it answers, too old to keep
+	// the model), "unreachable" (its socket is there and does not answer),
+	// "stopped" (it is not running).
+	Problem string `json:"problem,omitempty"`
+	Say     string `json:"say,omitempty"`    // the headline: "dund isn't running on hz"
+	Detail  string `json:"detail,omitempty"` // what is wrong, in plain words
+	Error   string `json:"error,omitempty"`  // the failure's own words
+	// Action is "setup" or "restart" (an old dund) when POST /setup can fix
+	// it; "" when the person must act on the host.
+	Action string `json:"action,omitempty"`
+	// State, while the action runs: "installing" (the managed dun),
+	// "starting" (dund), "restarting" (an old dund, onto the host's dun).
+	State   string         `json:"state,omitempty"`
+	Install *InstallStatus `json:"install,omitempty"`
+	// Key names this answer: GET /setup?wait=1&have=<key> waits for another.
+	Key string `json:"key,omitempty"`
+}
+
+// setupHub is the gateway's setup mode.
+type setupHub struct {
+	mu      sync.Mutex
+	require bool   // the gateway needs dund (UseDund; a test sets it)
+	state   string // "", "installing", "starting", "restarting"
+	err     string // the last action's failure, until dund is usable
+	// old: the dund at oldSock refused model_subscribe (oldWhy), its
+	// version oldVer ("" not known).
+	old     bool
+	oldSock string
+	oldWhy  string
+	oldVer  string
+	// The last look at dund, kept for setupCache: every gated request
+	// asks.
+	at   time.Time
+	up   bool
+	sock string // dund's socket path as found ("" none)
+	// noted is the last state pushed to the desks ("up", "down", "" none).
+	noted string
+	// changed is closed (and replaced) at each change a waiting GET
+	// /setup answers; retry wakes the model follower (model.go).
+	changed chan struct{}
+	retry   chan struct{}
+}
+
+var (
+	// setupCache is how long one look that found dund up answers the gate.
+	setupCache = 500 * time.Millisecond
+	// setupStartWait is how long Set up waits for the dund it started to
+	// answer, and Restart for the old one to come back new.
+	setupStartWait = 30 * time.Second
+	restartWait    = 2 * time.Minute
+	// setupLongPoll bounds a waiting GET /setup.
+	setupLongPoll = 50 * time.Second
+)
+
+func (h *setupHub) init() {
+	h.changed = make(chan struct{})
+	h.retry = make(chan struct{}, 1)
+}
+
+// changedLocked wakes the waiting GET /setup's (h.mu held).
+func (h *setupHub) changedLocked() {
+	close(h.changed)
+	h.changed = make(chan struct{})
+}
+
+// kick wakes the model follower to look at dund again.
+func (h *setupHub) kick() {
+	select {
+	case h.retry <- struct{}{}:
+	default:
+	}
+}
+
+// requireDund makes the gateway need dund: with none usable it runs in
+// setup mode.
+func (s *Server) requireDund() {
+	s.setup.mu.Lock()
+	s.setup.require = true
+	s.setup.mu.Unlock()
+}
+
+// dundReach looks at dund (fresh, or the look within setupCache): up when
+// its socket answers; sock is its path when there is one.
+func (s *Server) dundReach(fresh bool) (up bool, sock string) {
+	h := &s.setup
+	h.mu.Lock()
+	// Only an up is kept: a gateway in setup mode looks again each time,
+	// so dund coming up is seen at once.
+	if !fresh && h.up && !h.at.IsZero() && time.Since(h.at) < setupCache {
+		up, sock = h.up, h.sock
+		h.mu.Unlock()
+		return up, sock
+	}
+	h.mu.Unlock()
+	sock = s.msg.dund()
+	if sock != "" {
+		if c, err := net.DialTimeout("unix", sock, time.Second); err == nil {
+			c.Close()
+			up = true
+		}
+	}
+	h.mu.Lock()
+	h.at, h.up, h.sock = time.Now(), up, sock
+	h.mu.Unlock()
+	return up, sock
+}
+
+// markOld records that the dund at sock is too old to keep the model (the
+// follower's model_subscribe was refused with why); logged once per dund.
+func (s *Server) markOld(sock, why string) {
+	ver := ""
+	if r, err := dundHello(sock); err == nil {
+		ver = r.Version
+	}
+	h := &s.setup
+	h.mu.Lock()
+	again := h.old && h.oldSock == sock && h.oldVer == ver
+	h.old, h.oldSock, h.oldWhy, h.oldVer = true, sock, why, ver
+	if !again {
+		h.changedLocked()
+	}
+	h.mu.Unlock()
+	if !again {
+		s.Logf("dun-acp: dund %s at %s is older than this gateway (%s): setup mode until it is restarted onto a newer dun", orUnknown(ver), sock, why)
+	}
+}
+
+// clearOld: the dund that answers keeps the model.
+func (s *Server) clearOld() {
+	h := &s.setup
+	h.mu.Lock()
+	if h.old {
+		h.old = false
+		h.changedLocked()
+	}
+	h.mu.Unlock()
+}
+
+func orUnknown(v string) string {
+	if v == "" {
+		return "(version unknown)"
+	}
+	return v
+}
+
+// dundHello is dund's answer to Hello.
+func dundHello(sock string) (*proto.HelloReply, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	ev, err := dundAsk(ctx, sock, &proto.Hello{Version: "dun-acp"})
+	if err != nil {
+		return nil, err
+	}
+	r, ok := ev.Payload.(*proto.HelloReply)
+	if !ok {
+		return nil, errors.New("no hello")
+	}
+	return r, nil
+}
+
+// inSetup: the gateway needs dund and none it can use answers.
+func (s *Server) inSetup() bool {
+	s.setup.mu.Lock()
+	req, old := s.setup.require, s.setup.old
+	s.setup.mu.Unlock()
+	if !req {
+		return false
+	}
+	if old {
+		return true
+	}
+	up, _ := s.dundReach(false)
+	return !up
+}
+
+// setupErr is the refusal of what setup mode does not do (a session's
+// process, a route), nil when the gateway is not in setup mode.
+func (s *Server) setupErr() error {
+	if !s.inSetup() {
+		return nil
+	}
+	return fmt.Errorf("dund isn't usable on %s: the host is in setup mode, and its action on the desk fixes it", s.Name)
+}
+
+// setupStatus is the host's dund for the desk; nil when the gateway does
+// not require dund.
+func (s *Server) setupStatus(ctx context.Context) *DundStatus {
+	st := s.setupStatusOf(ctx)
+	if st != nil {
+		b, _ := json.Marshal(st)
+		sum := sha256.Sum256(b)
+		st.Key = hex.EncodeToString(sum[:8])
+	}
+	return st
+}
+
+func (s *Server) setupStatusOf(ctx context.Context) *DundStatus {
+	h := &s.setup
+	h.mu.Lock()
+	req, state, lastErr, old, oldVer := h.require, h.state, h.err, h.old, h.oldVer
+	h.mu.Unlock()
+	if !req {
+		return nil
+	}
+	st := &DundStatus{Host: s.Name}
+	up, sock := s.dundReach(false)
+	if up && !old && state == "" {
+		h.mu.Lock()
+		h.err = "" // a failure before it came up is past
+		h.mu.Unlock()
+		st.Up = true
+		return st
+	}
+	st.Say = "dund isn't running on " + s.Name
+	st.Action = "setup"
+	st.State = state
+	if old && up {
+		st.Say = "dund is older than this gateway on " + s.Name
+		st.Action = "restart"
+	}
+	switch {
+	case state == "installing":
+		st.Detail = "Installing dun from its signed release."
+		st.Install = s.installStatus()
+	case state == "starting":
+		st.Detail = "Starting dund."
+	case state == "restarting":
+		st.Detail = "dund moves onto " + s.dunTarget(ctx) + " once nothing is busy."
+	case lastErr != "":
+		st.Problem, st.Error = "failed", lastErr
+		st.Detail = map[string]string{"setup": "dund did not start.", "restart": "dund did not restart."}[st.Action]
+	case old && up:
+		st.Problem = "old"
+		st.Detail = "dund " + orUnknown(oldVer) + " does not keep the host's model: restart it onto " + s.dunTarget(ctx) + "."
+	case s.dunAgent(ctx) == nil:
+		st.Problem = "missing"
+		if s.canInstallDun() {
+			st.Detail = "dun isn't installed here. Set up installs it from its signed release, then starts dund."
+		} else {
+			st.Action = ""
+			st.Detail = "dun isn't installed here, and this gateway has no release to install it from: install dun on " + s.Name + ", then refresh."
+		}
+	case sock != "":
+		st.Problem = "unreachable"
+		st.Detail = "dund's socket is there but does not answer (" + sock + ")."
+	default:
+		st.Problem = "stopped"
+		st.Detail = "dun is installed; dund is not running."
+	}
+	return st
+}
+
+// dunTarget names the host's dun: its version, else "the host's dun".
+func (s *Server) dunTarget(ctx context.Context) string {
+	if a := s.dunAgent(ctx); a != nil {
+		if v := s.dunVersionOf(ctx, a); v != "" {
+			return "dun " + v
+		}
+	}
+	return "the host's dun"
+}
+
+// dunVersionOf is a's version, as the detection found it ("" not known).
+func (s *Server) dunVersionOf(ctx context.Context, a *Agent) string {
+	rows, _, _ := s.detected(ctx)
+	for _, r := range rows {
+		if r.ID == a.Name {
+			return r.Version
+		}
+	}
+	return ""
+}
+
+// canInstallDun: Set up can install the managed dun (detection is on and
+// a signed release is known).
+func (s *Server) canInstallDun() bool {
+	s.dmu.Lock()
+	defer s.dmu.Unlock()
+	m := s.managed
+	return s.det != nil && m != nil && len(m.Keys) > 0 && m.ManifestURL != ""
+}
+
+// serveSetup serves GET and POST /setup.
+func (s *Server) serveSetup(w http.ResponseWriter, r *http.Request) {
+	if _, ok := s.gate(w, r); !ok {
+		return
+	}
+	switch r.Method {
+	case http.MethodGet:
+		s.setup.mu.Lock()
+		old := s.setup.old
+		s.setup.mu.Unlock()
+		if old {
+			s.setup.kick() // a desk looks: is the old dund still there?
+		}
+	case http.MethodPost:
+		if err := s.startSetup(r.Context()); err != nil {
+			http.Error(w, err.Error(), http.StatusConflict)
+			return
+		}
+	default:
+		w.Header().Set("Allow", "GET, POST")
+		http.Error(w, "GET or POST", http.StatusMethodNotAllowed)
+		return
+	}
+	st := s.setupStatus(r.Context())
+	if st == nil {
+		http.Error(w, "this gateway does not run with dund", http.StatusNotFound)
+		return
+	}
+	if r.Method == http.MethodGet && r.URL.Query().Get("wait") == "1" {
+		have := r.URL.Query().Get("have")
+		deadline := time.NewTimer(setupLongPoll)
+		defer deadline.Stop()
+		for st.Key == have {
+			s.setup.mu.Lock()
+			ch, installing := s.setup.changed, s.setup.state == "installing"
+			s.setup.mu.Unlock()
+			var tick <-chan time.Time
+			if installing {
+				// The install's progress is not signalled: its bar moves
+				// each second while the desk waits.
+				tick = time.After(time.Second)
+			}
+			select {
+			case <-r.Context().Done():
+				return
+			case <-deadline.C:
+				writeJSON(w, http.StatusOK, st)
+				return
+			case <-ch:
+			case <-tick:
+			}
+			st = s.setupStatus(r.Context())
+		}
+	}
+	writeJSON(w, http.StatusOK, st)
+}
+
+// startSetup starts the action in the background, unless dund is usable or
+// one runs.
+func (s *Server) startSetup(ctx context.Context) error {
+	h := &s.setup
+	h.mu.Lock()
+	if !h.require {
+		h.mu.Unlock()
+		return errors.New("this gateway does not run with dund")
+	}
+	if h.state != "" {
+		h.mu.Unlock()
+		return nil // under way: GET /setup follows it
+	}
+	old := h.old
+	h.mu.Unlock()
+	up, sock := s.dundReach(true)
+	if up && !old {
+		return nil
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.state != "" {
+		return nil
+	}
+	h.err = ""
+	if up && old {
+		h.state = "restarting"
+		go s.runSetup(func(ctx context.Context) error { return s.restartOld(ctx, sock) })
+	} else {
+		h.state = "starting"
+		go s.runSetup(s.setupOnce)
+	}
+	h.changedLocked()
+	return nil
+}
+
+// runSetup runs the action, then records how it went.
+func (s *Server) runSetup(do func(context.Context) error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
+	defer cancel()
+	err := do(ctx)
+	h := &s.setup
+	h.mu.Lock()
+	h.state = ""
+	if err != nil {
+		h.err = err.Error()
+	}
+	h.at = time.Time{} // look again
+	h.changedLocked()
+	h.mu.Unlock()
+	if err != nil {
+		s.Logf("dun-acp: dund: %v", err)
+		return
+	}
+	s.Logf("dun-acp: dund is running")
+	s.setup.kick()
+}
+
+// setupOnce is Set up: install the managed dun when the host has none,
+// then start dund with it and wait for it to answer.
+func (s *Server) setupOnce(ctx context.Context) error {
+	a := s.dunAgent(ctx)
+	if a == nil {
+		if !s.canInstallDun() {
+			return fmt.Errorf("dun isn't installed on %s, and this gateway has no release to install it from", s.Name)
+		}
+		s.setState("installing")
+		if err := s.installNow(); err != nil {
+			return err
+		}
+		if a = s.dunAgent(ctx); a == nil {
+			return errors.New("dun was installed, and the gateway does not find it")
+		}
+	}
+	s.setState("starting")
+	line, err := s.dunDund(ctx, a, "wake", "--start")
+	if err != nil {
+		return err
+	}
+	return s.waitUsable(ctx, setupStartWait, func(up bool) bool { return up }, "dund did not answer after it was started ("+line+")")
+}
+
+// restartOld is Restart: ask the old dund at sock to move onto the host's
+// dun at its next quiet moment, then wait for the follower to find it new.
+func (s *Server) restartOld(ctx context.Context, sock string) error {
+	a := s.dunAgent(ctx)
+	if a == nil {
+		return fmt.Errorf("no dun on %s to restart dund onto", s.Name)
+	}
+	a.mu.Lock()
+	exe := a.cfg.Command
+	a.mu.Unlock()
+	ver := s.dunVersionOf(ctx, a)
+	if !dundask.Upgrade(sock, exe, ver, "dun-acp "+s.Version) {
+		return fmt.Errorf("dund did not take the restart (a service manager may run it): restart it on %s with `dun dund service restart`", s.Name)
+	}
+	return s.waitUsable(ctx, restartWait, func(bool) bool {
+		s.setup.mu.Lock()
+		defer s.setup.mu.Unlock()
+		return !s.setup.old
+	}, "dund has not restarted yet: it moves once nothing is busy; Restart again to ask again")
+}
+
+// waitUsable waits up to limit for ok (given whether dund answers),
+// waking the follower each time it looks.
+func (s *Server) waitUsable(ctx context.Context, limit time.Duration, ok func(up bool) bool, why string) error {
+	deadline := time.NewTimer(limit)
+	defer deadline.Stop()
+	tick := time.NewTicker(50 * time.Millisecond)
+	defer tick.Stop()
+	for {
+		up, _ := s.dundReach(true)
+		if ok(up) {
+			return nil
+		}
+		s.setup.kick()
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-deadline.C:
+			return errors.New(why)
+		case <-tick.C:
+		}
+	}
+}
+
+func (s *Server) setState(state string) {
+	s.setup.mu.Lock()
+	s.setup.state = state
+	s.setup.changedLocked()
+	s.setup.mu.Unlock()
+}
+
+// installNow installs the managed dun and waits for it: the install /agents
+// shows (agents.go startInstall), run here.
+func (s *Server) installNow() error {
+	s.dmu.Lock()
+	if s.det.install.State == "running" {
+		s.dmu.Unlock()
+		return errors.New("an install of dun is already running: Set up again when it is done")
+	}
+	s.det.install = InstallStatus{Kind: "dun", State: "running"}
+	s.dmu.Unlock()
+	s.runInstall()
+	if in := s.installStatus(); in != nil && in.State == "failed" {
+		return errors.New("could not install dun: " + in.Error)
+	}
+	return nil
+}
+
+// noteSetup pushes the host's setup state to the desks connected, once per
+// change: up false is setup mode (with the status the desk draws), up true
+// is dund usable again (the desk reads the model and the host's agents).
+func (s *Server) noteSetup(up bool) {
+	h := &s.setup
+	h.mu.Lock()
+	if !h.require {
+		h.mu.Unlock()
+		return
+	}
+	n := map[bool]string{true: "up", false: "down"}[up]
+	if h.noted == n || (h.noted == "" && up) {
+		h.noted = n
+		h.mu.Unlock()
+		return // no change (the first look up is no news)
+	}
+	h.noted = n
+	h.at = time.Time{}
+	h.changedLocked()
+	h.mu.Unlock()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	st := s.setupStatus(ctx)
+	if st == nil {
+		return
+	}
+	if up {
+		st = &DundStatus{Up: true, Host: s.Name}
+	}
+	s.pushModel(modelAnswer{Host: s.Name, Setup: st})
+}
+
+// unlessSetup is h, refused in setup mode.
+func (s *Server) unlessSetup(h http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if err := s.setupErr(); err != nil {
+			if _, ok := s.gate(w, r); !ok {
+				return
+			}
+			w.Header().Set("X-Dun-Setup", "1")
+			http.Error(w, err.Error(), http.StatusServiceUnavailable)
+			return
+		}
+		h(w, r)
+	}
+}
+
+// oldDundErr is a dund that refused model_subscribe before its first
+// reply: one older than the model (it takes the command for a session's).
+type oldDundErr struct{ msg string }
+
+func (e *oldDundErr) Error() string { return "an older dund: " + e.msg }

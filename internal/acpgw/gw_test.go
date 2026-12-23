@@ -28,7 +28,14 @@ const (
 	fakeNoSteerEnv = "ACPGW_FAKE_NOSTEER"
 )
 
+// testMainHook, when set (setup_test.go), runs the test binary as
+// something else and reports whether it did.
+var testMainHook func() bool
+
 func TestMain(m *testing.M) {
+	if testMainHook != nil && testMainHook() {
+		return
+	}
 	if os.Getenv(fakeMCPServerEnv) != "" {
 		fakeMCPServer() // mcp_test.go
 		return

@@ -1,8 +1,8 @@
 package acpgw
 
-// The task layer, hosted by the gateway for ACP agents, with no dund
-// (docs/dun-acp.md "System tools: the built-in dun MCP server, tasks
-// without dund"; decisions.md "Tasks: one package, two hosts" and
+// The task layer, hosted by the gateway for ACP agents beside dund (a
+// gateway with no dund is in setup mode, setup.go) (docs/dun-acp.md
+// "System tools: the built-in dun MCP server, plan owners in the gateway"; decisions.md "Tasks: one package, two hosts" and
 // "dun-acp gives every agent dun's system tools"). The rules are
 // internal/plansvc's, the same code dund runs; this
 // file is the gateway's side of their host interfaces:

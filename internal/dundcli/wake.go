@@ -22,11 +22,14 @@ var Start func() (net.Conn, error)
 // running. dun-acp runs it with its dun at its own start (acpgw WakeDund),
 // so what an upgrade, a reboot or the gateway's own restart cut resumes at
 // once, with no one at a desk (Carl 2026-12-18). Nothing to do is not an
-// error.
+// error. With --start it starts dund whatever waits: a gateway in setup
+// mode runs it for its Set up (docs/product.md "Phase 0, step by step"
+// step 9: a gateway needs dund; acpgw setup.go).
 func wakeCmd(l *loader) *cobra.Command {
-	return &cobra.Command{
+	var always bool
+	c := &cobra.Command{
 		Use:   "wake",
-		Short: "start dund when its last stop left work to resume (dun-acp runs it at its start)",
+		Short: "start dund when its last stop left work to resume (dun-acp runs it at its start); --start: start it anyway",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			l.load()
@@ -35,10 +38,10 @@ func wakeCmd(l *loader) *cobra.Command {
 				return nil
 			}
 			ses, engs, err := dund.RecordedWork(filepath.Join(l.home, "dund"))
-			if err != nil {
+			if err != nil && !always {
 				return err
 			}
-			if ses == 0 && engs == 0 {
+			if ses == 0 && engs == 0 && !always {
 				fmt.Fprintln(cmd.OutOrStdout(), "dund is not running, and nothing waits for it")
 				return nil
 			}
@@ -58,4 +61,6 @@ func wakeCmd(l *loader) *cobra.Command {
 			return nil
 		},
 	}
+	c.Flags().BoolVar(&always, "start", false, "start dund even when nothing waits for it")
+	return c
 }

@@ -1,7 +1,7 @@
 package acpgw
 
 // The built-in "dun" MCP server (docs/dun-acp.md "System tools: the
-// built-in dun MCP server, tasks without dund"; decisions.md "The plan is
+// built-in dun MCP server, plan owners in the gateway"; decisions.md "The plan is
 // a watched file"). Every session of an agent that is not dun is offered
 // it in session/new and session/load, beside dun-acp-browser and
 // dun-acp-msg, bound by the same per-session secret: Streamable HTTP at

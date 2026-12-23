@@ -1434,6 +1434,7 @@ async function hostsAnswer(): Promise<Response> {
           install: a.install,
           detected: a.detected,
           updates: a.updates,
+          dund: a.dund, // setup mode (hosts.ts DundStatus)
         };
       } catch (e) {
         return { name: h.label, reachable: false, error: String(e), agents: [] };

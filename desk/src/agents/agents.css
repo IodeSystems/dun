@@ -26,3 +26,9 @@
 .agHostBar label { display: inline-flex; gap: 6px; align-items: center; }
 .pinBanner { display: flex; flex-direction: column; gap: 8px; margin: 8px 0; }
 .pinBanner p { margin: 0; }
+/* A host in setup mode (Agents.tsx DundSetup): one row, the words left, the action right; no border or box. */
+.dsRow { display: flex; gap: 12px; align-items: center; justify-content: space-between; padding: 6px 0; min-width: 0; }
+.dsText { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.dsText p { margin: 0; overflow-wrap: anywhere; }
+.dsSay { font-weight: 600; }
+.dsAct, .dsRunning { flex: none; }

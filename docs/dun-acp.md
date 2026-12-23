@@ -20,15 +20,78 @@ other harnesses with acp."
 A separate binary, `dun-acp`, in this repo (`cmd/dun-acp`). It serves a web
 desktop in which every window is a session with an ACP agent on some host:
 dun (`dun acp`), Claude Code's ACP adapter, Gemini CLI, Codex, Qwen Code, or
-any other. It speaks only ACP. It does not need dund, and dund does not need
-it: with no dund, every agent but dun still has plans and delegated steps:
-the plan is the `plan.md` the gateway watches in the session's directory,
-steps handed off are `delegate: spawn` in that file, and the gateway's
-built-in `dun` MCP server carries the proposals' two tools with
+any other. It speaks only ACP. **It needs dund beside it** (Carl
+2026-12-23; docs/product.md "Phase 0, step by step" step 9): dund holds the
+host's model, which every screen reads, so a gateway with no dund it can
+use runs in setup mode only ("Setup mode: a gateway needs dund" below). A
+host that runs only other agents (Claude Code, Codex) still runs dund for
+them. Every agent but dun has plans and delegated steps the gateway
+hosts: the plan is the `plan.md` the gateway watches in the session's
+directory, steps handed off are `delegate: spawn` in that file, and the
+gateway's built-in `dun` MCP server carries the proposals' two tools with
 instructions naming the file ("System tools: the built-in dun MCP server,
-plan owners without dund"); dund adds dun's own sessions. Views
-particular to dun (the plan, sub-agents, jobs) are shown only for an agent
-that sends them, in ACP's `_meta` extensions.
+plan owners in the gateway"); they reach the host's model as the
+gateway's source in dund's model, and dund adds dun's own sessions. (The
+old promise, "a host with no dund serves every agent but dun", aw4 GST,
+is retired: with no dund the gateway serves no agent.) Views particular
+to dun (the plan, sub-agents, jobs) are shown only for an agent that
+sends them, in ACP's `_meta` extensions.
+
+## Setup mode: a gateway needs dund
+
+Code: `internal/acpgw/setup.go`; tests `internal/acpgw/setup_test.go`,
+`cmd/dun-acp/localdesk_test.go` (`TestLocalDeskWithNoDundIsSetupMode`),
+`desk/src/agents/dundsetup.test.tsx`.
+
+- **When.** `dun-acp serve` requires dund (`UseDund`). The gateway is in
+  setup mode while no dund answers on dund's socket (dun missing, a start
+  that failed, a socket that does not answer, not running), and while the
+  dund that answers is too old to keep the model: its `model_subscribe`
+  is refused before any reply (a dund from before the model takes it for
+  a session's command: "model_subscribe needs a session"). A gateway that
+  does not require dund (the package's tests) never is.
+- **What it serves.** `/agents` lists no agent and carries `dund`:
+  `{up, host, problem, say, detail, error?, action?, state?, install?,
+  key}`; `problem` is `missing`, `failed`, `old`, `unreachable` or
+  `stopped`. Every other host-scoped route answers 503 with the same
+  words and `X-Dun-Setup: 1`, the ACP route included; no session's
+  process is started (a loop's, an owner's or a review's included). The
+  desk-level routes (`/hosts`, sign-in, the desk's files) are served.
+  Connections a desk already holds are not cut, and a session's process
+  already running is not stopped: they are refused new work at the
+  routes.
+- **The one action**, `POST /setup`: **Set up** (`action: "setup"`)
+  installs the managed dun from its signed release when the host has no
+  dun (as `/agents/install`), then runs `dun dund wake --start` with it
+  (`dund wake` that starts dund whatever waits) and waits for dund to
+  answer. **Restart dund** (`action: "restart"`, an old dund) asks it to
+  move onto the host's dun at its next quiet moment (`dundask.Upgrade`,
+  what `dun update` asks); a dund a service manager runs does not take
+  it, and the error says to run `dun dund service restart` on the host.
+  No dun and no release to install from: no action, and the words say
+  what to do on the host.
+- **The gateway does not start dund by itself.** At its start it runs
+  `dun dund wake`, which starts dund only when its last stop left work;
+  otherwise the desk shows setup mode at once and starting dund is its
+  action (step 9: "offers to install and start dund"). A decision for
+  veto: starting dund unasked when dun is installed would remove the
+  click.
+- **Leaving it, with no reload.** The model follower (`model.go`) dials
+  dund again after `modelRetry` while none answers (a local socket's
+  dial, logged once per new error, not per retry); an old dund is not
+  retried on a timer: the follower waits for the action, or for a desk's
+  `GET /setup`. When it subscribes, the gateway is out of setup mode. The
+  desks still connected are pushed `_dun/model` with `setup` (down: the
+  status to draw; up: read the agents and the model again), and a desk
+  showing the setup row holds `GET /setup?wait=1&have=<key>` open, which
+  answers when the status changes (the install's bar, once a second).
+- **In the desk** (`desk/src/agents/Agents.tsx` `DundSetup`, through
+  `NoAgents`, so the empty desk, the side bar and New session all draw
+  it): one row, "dund isn't running on <host>" (or "dund is older than
+  this gateway on <host>") and what is wrong on the left, the action on
+  the right ("Set up", "Restart dund", "Try again" after a failure);
+  while it runs, "Starting dund…" in its place. When dund is usable the
+  host's agents (`/hosts?fresh=1`) and its model are read again.
 
 **Use dun: the desk first.** The desk is the recommended way to use dun.
 `dun-acp serve` runs the gateway on a plain local origin —
@@ -1766,7 +1829,7 @@ to it while its turn runs shows once its transcript is reloaded.
 (aw4 i_1ma0rwrba00jpkcfb2j31h, i_1ma0ssd3ea1nmnc05gctdc; docs/sessions.md
 "Asks on plan steps".) The gateway serves dund's plans per host, with its
 own beside them (its ACP agents' plans and delegated steps' owners:
-"System tools: the built-in dun MCP server, plan owners without dund"), and the desk merges them
+"System tools: the built-in dun MCP server, plan owners in the gateway"), and the desk merges them
 across hosts as it does sessions.
 
 - **One ask** (docs/decisions.md "One ask"): every ask is one object of
@@ -5510,7 +5573,7 @@ it differs:
   the test host, so their routes are read from source only.
 
 
-## System tools: the built-in dun MCP server, plan owners without dund
+## System tools: the built-in dun MCP server, plan owners in the gateway
 
 (aw4 i_1ma11v0ca0qw7j866cyq3x, step 3; decisions.md "dun-acp gives every
 agent dun's system tools, and hosts tasks with no dund", then "One plan
@@ -5616,7 +5679,11 @@ both stores.
   sandboxes are not enforced on checks yet
   (i_1ma0752xe41bskdabrzvcm).
 
-### Plan owners without dund
+### Plan owners in the gateway
+
+(Named "plan owners without dund" before setup mode: the gateway hosts
+these owners still, now always beside a dund, whose model they reach as
+the gateway's source. Routing them through dund itself is not done.)
 
 `delegate: spawn` on a step of a session's plan hands the step to a new
 ACP session: a plan of its own whose root is the step

@@ -120,6 +120,7 @@ type Server struct {
 	structs   *structHub     // the structure server mounted for each session (sysstructure.go)
 	side      sideHub        // the side bar's rows and loops, pushed (sidebar.go)
 	model     modelHub       // the host's model: served, followed, pushed, and the gateway's source in it (model.go)
+	setup     setupHub       // setup mode: the gateway needs dund (setup.go)
 	marks     *markStore     // archived sessions and reviews (archive.go)
 	reviews   *reviewHub     // the session reviews in the background (reviews.go)
 	// reviewConfPath is the config.json the reviews check for a setting
@@ -165,6 +166,7 @@ func NewServer(cfg Config, token string, logf func(string, ...any)) *Server {
 	s.forwards = newForwardHub()
 	s.reports = s.newReports()
 	s.push = newPushHub(s)
+	s.setup.init()
 	s.mcpx.msg = s.msg
 	for _, n := range cfg.Names() {
 		s.addAgentLocked(n, cfg.Agents[n])
@@ -176,7 +178,8 @@ func NewServer(cfg Config, token string, logf func(string, ...any)) *Server {
 	// The host-scoped routes: served here bare and at /h/<s.Name>/…,
 	// relayed to another host at /h/<host>/… (hosts.go). A new one is one
 	// line here (docs/dun-acp.md "Adding a host-scoped route").
-	s.hostRoute("/agents", s.serveAgents)
+	s.setupRoute("/agents", s.serveAgents)       // in setup mode: no agent, and why (setup.go)
+	s.setupRoute("/setup", s.serveSetup)         // setup.go
 	s.hostRoute("/agents/", s.serveAgentsAction) // agents.go
 	s.hostRoute("/updates", s.serveUpdates)
 	s.hostRoute("/updates/", s.serveUpdatesAction) // updates.go
@@ -392,6 +395,10 @@ func (s *Server) serveAgents(w http.ResponseWriter, r *http.Request) {
 func (s *Server) agentsAnswer(ctx context.Context) agentsAnswer {
 	home, _ := os.UserHomeDir()
 	out := agentsAnswer{RFDRevision: RFDRevision, Host: s.Name, Home: home, Agents: []AgentInfo{}, Version: s.Version, Release: s.Release, OS: runtime.GOOS}
+	// Setup mode (setup.go): no agent is offered, only why and Set up.
+	if out.Dund = s.setupStatus(ctx); out.Dund != nil && !out.Dund.Up {
+		return out
+	}
 	// The install's state is read before the agents: an install serves its
 	// agent (a detection) before it says it is done, so "done" then lists
 	// the agent. Read after, a "done" could come with a list taken before

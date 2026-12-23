@@ -121,6 +121,7 @@ func hostURL(s string) (*url.URL, error) {
 type hostRoute struct {
 	pattern string // "/agents" exactly; "/fs/" and anything under it
 	serve   http.HandlerFunc
+	setupOK bool // served in setup mode too (setup.go); the rest answer 503 there
 }
 
 // hostRoute registers a host-scoped route: this gateway serves it at
@@ -130,14 +131,22 @@ type hostRoute struct {
 // /h/x/fs/list) and gates the request itself (s.gate); a relayed one has
 // been gated here and is gated again by the far gateway, against its token.
 func (s *Server) hostRoute(pattern string, serve http.HandlerFunc) {
-	s.routes = append(s.routes, hostRoute{pattern, serve})
+	s.routes = append(s.routes, hostRoute{pattern: pattern, serve: serve})
+}
+
+// setupRoute is a hostRoute served in setup mode too (setup.go).
+func (s *Server) setupRoute(pattern string, serve http.HandlerFunc) {
+	s.routes = append(s.routes, hostRoute{pattern: pattern, serve: serve, setupOK: true})
 }
 
 // route is the host-scoped route serving path, or nil.
 func (s *Server) route(path string) http.HandlerFunc {
 	for _, rt := range s.routes {
 		if path == rt.pattern || (strings.HasSuffix(rt.pattern, "/") && strings.HasPrefix(path, rt.pattern)) {
-			return rt.serve
+			if rt.setupOK {
+				return rt.serve
+			}
+			return s.unlessSetup(rt.serve) // setup.go
 		}
 	}
 	return nil
