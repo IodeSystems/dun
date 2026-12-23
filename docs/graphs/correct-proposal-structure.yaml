@@ -130,14 +130,14 @@ nodes:
     kind: store
     status: current
     group: Desk
-    title: "Contexts and asks, derived"
-    summary: "Re-read every 4 s while shown, and at once on _dun/proposal_edit (store.ts): asksOf over the plans and their open asks; the closed proposals (withdrawn, dropped) come apart, in the listing's closed."
+    title: "Contexts and asks, from the host's model"
+    summary: "The host's records, pushed as they change (_dun/model; model/store.ts): asksFromModels maps its chats, plans and questions; a closed proposal (withdrawn, dropped) is a question record with its status, drawn on its step."
     source:
       - {file: desk/src/asks/data.ts, symbol: useAsks}
-      - {file: desk/src/asks/model.ts, symbol: asksOf}
-      - {file: desk/src/store.ts, text: 'if (method === "_dun/proposal_edit") return void refreshPlans(host, true);'}
+      - {file: desk/src/model/asks.ts, symbol: asksFromModels}
+      - {file: desk/src/store.ts, text: 'if (method === "_dun/model") return onModelNote(host, p);'}
     artifacts:
-      - {type: code, target: desk/src/asks/data.ts#useAsks, title: "desk/src/asks/data.ts#useAsks; desk/src/store.ts:649 the edit's refresh", relevance: "the code that carries it today", implies: "the graph's claim is checked against it: a change here must keep the edges drawn"}
+      - {type: code, target: desk/src/asks/data.ts#useAsks, title: "desk/src/asks/data.ts#useAsks; desk/src/store.ts the model's push", relevance: "the code that carries it today", implies: "the graph's claim is checked against it: a change here must keep the edges drawn"}
   - id: chatRows
     kind: component
     status: current
@@ -602,7 +602,7 @@ edges:
   - {from: AskAnswerBar, to: epWithdraw, kind: calls, status: current, wire: [{file: desk/src/plans/AskAnswerBar.tsx, text: "const s = await withdrawAsk(a.host, a.id, note.trim());"}, {file: desk/src/plans/plans.ts, text: 'hostPath(host, "plans/withdraw")'}, {file: internal/acpgw/server.go, text: 's.hostRoute("/plans/withdraw", s.servePlansWithdraw)'}]}
   - {from: AskRow, to: asksData, kind: reads, status: current}
   - {from: AskMain, to: asksData, kind: reads, status: current}
-  - {from: asksData, to: askStore, kind: reads, status: current, wire: [{file: desk/src/asks/data.ts, text: 'import { refreshPlans, usePlans } from "../plans/plans";'}, {file: internal/acpgw/plans.go, text: 'dundAsk(ctx, sock, &proto.PlanList{})'}]}
+  - {from: asksData, to: askStore, kind: reads, status: current, wire: [{file: desk/src/asks/data.ts, text: 'import { useModels } from "../model/store";'}, {file: internal/acpgw/model.go, text: 'const noteModel = "_dun/model"'}]}
   - {from: DiscussMain, to: ItemDiscussion, kind: uses, status: current}
   - {from: ItemDiscussion, to: chatRows, kind: uses, status: current, wire: [{file: desk/src/plans/Discussion.tsx, text: 'import { ChatPane } from "../artifact/ChatPane";'}, {file: desk/src/sessions.ts, text: "dun's or dund's notice to the model is not what the session said"}]}
   - {from: ProposalDoc, to: EditRow, kind: uses, status: current}

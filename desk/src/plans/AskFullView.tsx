@@ -4,8 +4,9 @@
 // is talking to its session, no fork); the step's context quiet under the
 // document; the answer along the bottom. The session's chat is loaded
 // only when the person asks to discuss (Discuss, the phone's Chat tab or
-// its first message). /plans is read every LIVE_MS while it shows: an
-// answer elsewhere closes it here, and a proposal lists its artifacts.
+// its first message). /plans is read as it opens and again when the host's
+// model changes (plans.ts): an answer elsewhere closes it here, and a
+// proposal lists its artifacts.
 //
 // On a phone (Carl 2026-12-17): the Artifact and Chat tabs
 // (ArtifactView); a tap on a passage quotes it into the one composer; Send
@@ -27,9 +28,6 @@ import { askCopy, askHead } from "./askcopy";
 import { ProposalDoc } from "./ProposalDoc";
 import { ItemDiscussion } from "./Discussion";
 import { filePath, isProposal, MARK_GLYPH, markOf, picksImages, refreshPlans, stateOf, stepOfAsk, usePlans, waitingOn, type Plan, type PlanAsk, type PlanStep } from "./plans";
-
-/** How often the open view reads /plans again: an answer elsewhere, or a revision, shows at this pace. */
-export const LIVE_MS = 3_000;
 
 /** A passage quoted into the asking session's chat: where it was, and its words then. */
 export interface Anchor {
@@ -72,11 +70,7 @@ export function AskFullView({ host, id }: { host: string; id: string }) {
   const forked = useRef(false);
   const [asked, setAsked] = useState(false);
 
-  useEffect(() => {
-    void refreshPlans(host, true);
-    const t = setInterval(() => document.visibilityState === "visible" && void refreshPlans(host, true), LIVE_MS);
-    return () => clearInterval(t);
-  }, [host]);
+  useEffect(() => void refreshPlans(host, true), [host]);
 
   // The discussion: the asking session's chat, loaded only when asked for.
   const discuss = useCallback(() => {

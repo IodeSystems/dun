@@ -9,7 +9,7 @@
 // (the card, or words in the owner's chat while its question is open), it
 // goes at once, and the bar says the owner is closing it until its step
 // closes (docs/asks.md "Answering from the chat"); the owner's chat moving
-// reads the host again (useOwnerEvents).
+// reads the host again (useOwnerEvents), as does its model changing (plans.ts).
 //
 // Stale items (docs/asks.md "Stale asks"): opening an item whose owner
 // stopped loads its chat, which starts its engine again (an open question
@@ -32,7 +32,6 @@ import * as store from "../store";
 import { AllDun } from "./AllDun";
 import { AskCard, openAsker } from "./AskCard";
 import { askHead } from "./askcopy";
-import { LIVE_MS } from "./AskFullView";
 import { filePath, markAnswered, refreshPlans, usePlans, type Brief, type PlanAsk, type PlanSession } from "./plans";
 import { usePinned } from "../pinned";
 import { askKey, closingText, handOverText, inScope, itemLabel, itemState, nextOf, PIN_SECTION, queueOf, scopeOf, type QueueItem, type Scope } from "./waitqueue";
@@ -70,12 +69,6 @@ export function QueueView({ at, of }: { at?: string; /** A session's key: only i
   // the bar, or shown itself when nothing else waits.
   const closing = answered[0];
   if (closing) lastAnswered = closing;
-  const host = it ? (it.kind === "ask" ? it.a.host : it.s.host) : (closing?.host ?? "");
-  useEffect(() => {
-    if (!host) return;
-    const t = setInterval(() => document.visibilityState === "visible" && void refreshPlans(host, true), LIVE_MS);
-    return () => clearInterval(t);
-  }, [host]);
   const shown = it?.key;
   useEffect(() => void (shown && store.queueShows(shown)), [shown]); // the side bar marks it
   const owner = it ? chatOf(it) : undefined;

@@ -81,7 +81,7 @@ async function serve() {
     else if (a === "--profile") opt.profile = v();
     else if (a === "--cdp") opt.cdp = Number(v());
     else if (a === "--view") opt.view = v();
-    else if (a === "--asks-data") opt.asksData = v(); // model or lists: the Asks view's data path, its list's states traced (desk/src/model/trace.ts)
+    else if (a === "--asks-data") opt.asksData = v(); // the Asks view's list's states traced (desk/src/model/trace.ts); the view reads only the hosts' models now, so the value ("model") is kept for older callers only
     else throw new Error("browse.mjs: unknown argument " + a);
   }
   mkdirSync(opt.out, { recursive: true });
@@ -91,7 +91,7 @@ async function serve() {
   // The desk, as the person left it: open, the tips closed, in the view the trial is of.
   await b.act({ open: "/" });
   if (opt.asksData) {
-    await b.evaluate(`localStorage.setItem("dun-acp.asksTrace", "1"); localStorage.setItem("dun-acp.asksModel", ${JSON.stringify(opt.asksData === "model" ? "1" : "0")})`);
+    await b.evaluate(`localStorage.setItem("dun-acp.asksTrace", "1")`);
     await b.act({ open: "/" });
   }
   // The switch's two sides: "Asks" (the side bar's first row, with its count

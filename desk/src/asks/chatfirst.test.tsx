@@ -13,8 +13,6 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { toAsk, toPlan } from "../plans/plans";
-import type { Logged } from "../recent";
 import { AddRef } from "../refs/RefLink";
 import { applyNotes, newSession } from "../session";
 import { dragWidth } from "../Splitter";
@@ -23,7 +21,8 @@ import * as wm from "../wm";
 import { AskPanel } from "./AskPane";
 import { AskMain } from "./AsksView";
 import { addArtifact, addedSection, go, routeNow } from "./data";
-import { asksOf, type Ask, type Context } from "./model";
+import type { Ask, Context } from "./model";
+import { chatRec, planRec, questionRec, asksOfRecs } from "../model/testrecs";
 
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -34,13 +33,12 @@ let host: HTMLDivElement;
 let root: Root;
 let puts: any[];
 
-const row = (sessionId: string, x: Partial<Logged> = {}): Logged => ({ host: H, agent: "dun", sessionId, cwd: greet.path, updated: "2026-12-22T10:00:00Z", size: 1, live: true, ...x });
 
 /** An ask "Ship" on session sid: a step with a file, a proposal waiting on it. */
 function shipOn(sid: string): Ask {
-  const p = toPlan(H, { agent: "dun", sessionId: sid, session: sid, cwd: greet.path, goal: "", closed: 0, total: 1, asks: 1, steps: [{ id: "1", title: "Add the line", status: "doing", files: ["README.md"] }] })!;
-  const prop = toAsk(H, { id: "p1", session: sid, agent: "dun", sessionId: sid, cwd: greet.path, step: "1", kind: "approve", question: "Add 'ship it'?", artifacts: [{ text: "ship it", name: "README.md" }] })!;
-  return asksOf({ contexts: [greet], logged: [row(sid, { title: "Ship" })], plans: [p], asks: [prop], yours: [] })[0];
+  const p = planRec(sid, greet.path, [{ id: "1", title: "Add the line", status: "doing", files: ["README.md"] }], { asks: 1 });
+  const prop = questionRec({ id: "p1", session: sid, step: "1", kind: "approve", question: "Add 'ship it'?", artifacts: [{ text: "ship it", name: "README.md" }] });
+  return asksOfRecs([greet], [chatRec(sid, greet.path, { title: "Ship", plan: "plan:" + sid, ask: { state: "needs", need: "approve", needs: ["q:p1"], tree: [sid] } }), p, prop])[0];
 }
 
 beforeEach(() => {

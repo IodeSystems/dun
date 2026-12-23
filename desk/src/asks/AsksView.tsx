@@ -293,7 +293,7 @@ function useCols(): [Cols, (c: Partial<Cols>) => void] {
 
 export function AsksView() {
   const phone = store.useStore((s) => s.phone);
-  const { contexts, asks } = useAsks(true);
+  const { contexts, asks } = useAsks();
   useAsksTrace(asks); // a measurement's (model/trace.ts): nothing unless asked
   if (phone) return <AsksPhone contexts={contexts} asks={asks} />;
   return <AsksDesk contexts={contexts} asks={asks} />;

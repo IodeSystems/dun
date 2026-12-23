@@ -11,16 +11,15 @@ import { readFileSync } from "node:fs";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { toAsk, toPlan } from "../plans/plans";
 import { ItemDiscussion } from "../plans/Discussion";
-import type { Logged } from "../recent";
 import { applyNotes, newSession } from "../session";
 import * as store from "../store";
 import * as wm from "../wm";
 import { discussTarget, FocusPane } from "./AskPane";
 import { AskGroups, FreshChat, NewAsk, rightOf } from "./AsksView";
 import { lastFolder, newAskIn, routeNow } from "./data";
-import { asksOf, type Context } from "./model";
+import type { Context } from "./model";
+import { chatRec, planRec, questionRec, asksOfRecs } from "../model/testrecs";
 
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -111,24 +110,25 @@ describe("a new ask", () => {
 });
 
 describe("what Discuss opens", () => {
-  const row = (sessionId: string, cwd: string, x: Partial<Logged> = {}): Logged => ({ host: H, agent: "dun", sessionId, cwd, updated: "2026-12-21T10:00:00Z", size: 1, live: true, ...x });
-  const p = toPlan(H, {
-    agent: "dun",
-    sessionId: "r1",
-    session: "r1",
-    cwd: greet.path,
-    goal: "",
-    closed: 0,
-    total: 3,
-    asks: 0,
-    steps: [
+  const p = planRec(
+    "r1",
+    greet.path,
+    [
       { id: "1", title: "Check the readme", status: "doing", owner: "child 2", files: ["README.md"] },
       { id: "2", title: "Write the site notes", status: "todo", needs: ["1"], files: ["/w/site/notes.md"] },
       { id: "3", title: "Wait for the site", status: "todo", needs: ["2"], xneeds: [{ plan: "r2", step: "1", title: "Publish the site", state: "waiting" }] },
     ],
-    tracked: [{ step: "2", title: "Site notes", status: "doing", worker: "o1", workerSession: { agent: "dun", sessionId: "o1", cwd: site.path } }],
-  })!;
-  const ship = asksOf({ contexts: [greet, site], logged: [row("r1", greet.path, { title: "Ship" }), row("r1.2", greet.path, { parent: "r1" }), row("o1", site.path, { spawnedBy: "r1" })], plans: [p], asks: [], yours: [] }).find((a) => a.title === "Ship")!;
+    { tracked: [{ step: "2", title: "Site notes", status: "doing", worker: "o1" }] },
+  );
+  const ship = asksOfRecs(
+    [greet, site],
+    [
+      chatRec("r1", greet.path, { title: "Ship", plan: "plan:r1", ask: { state: "working", tree: ["r1", "r1.2", "o1"] } }),
+      chatRec("r1.2", greet.path, { parent: { id: "r1" } }),
+      chatRec("o1", site.path, { parent: { id: "r1" }, spawned: true }),
+      p,
+    ],
+  ).find((a) => a.title === "Ship")!;
   const item = (step: number, kind: string) => ship.steps[step].items.find((i) => i.kind === kind)!;
 
   it("a file: its own discussion, on the session that wrote it", () => {
@@ -191,12 +191,11 @@ describe("the phone", () => {
   });
 
   it("a finished ask's focus, the plan column not beside it (the phone's), leads with its steps and what each made, each openable; nothing needs you is a quiet line", async () => {
-    const fin = toPlan(H, { agent: "dun", sessionId: "d7", session: "d7", cwd: greet.path, goal: "Post", closed: 2, total: 2, finished: true,
-      steps: [{ id: "1", title: "Draft the post", status: "done", files: ["post.md"] }, { id: "2", title: "Proposal: post for #team", status: "dropped" }] })!;
-    const w = toAsk(H, { id: "pa1", session: "d7", agent: "dun", sessionId: "d7", cwd: greet.path, step: "2", kind: "approve", question: "Post it?", status: "withdrawn",
-      artifacts: [{ text: "Friday.", name: "post" }], edits: [{ id: "pa1", session: "d7", step: "2", kind: "withdrawn", version: 1, by: "discussion", at: "2026-12-22T10:00:00Z", reason: "drop this" }] })!;
-    const rows: Logged[] = [{ host: H, agent: "dun", sessionId: "d7", cwd: greet.path, updated: "2026-12-22T10:00:00Z", size: 1, title: "Post for the team", last: "Dropped it." } as Logged];
-    const [a] = asksOf({ contexts: [greet], logged: rows, plans: [fin], asks: [], closed: [w], yours: [] });
+    const fin = planRec("d7", greet.path, [{ id: "1", title: "Draft the post", status: "done", files: ["post.md"] }, { id: "2", title: "Proposal: post for #team", status: "dropped" }], { goal: "Post", closed: 2 }, true);
+    const w = questionRec({ id: "pa1", session: "d7", step: "2", kind: "approve", question: "Post it?", status: "withdrawn",
+      artifacts: [{ text: "Friday.", name: "post" }], edits: [{ id: "pa1", session: "d7", step: "2", kind: "withdrawn", version: 1, by: "discussion", at: "2026-12-22T10:00:00Z", reason: "drop this" }] });
+    const d7 = chatRec("d7", greet.path, { title: "Post for the team", last: "Dropped it.", plan: "plan:d7", ask: { state: "done", signal: "Dropped it.", tree: ["d7"] } });
+    const [a] = asksOfRecs([greet], [d7, fin, w]);
     expect(a.state).toBe("done");
     await act(async () => root.render(<FocusPane a={a} focus="" />));
     const text = host.textContent ?? "";
@@ -215,10 +214,9 @@ describe("the phone", () => {
   });
 
   it("with the plan column beside it (the laptop's), a finished ask's focus is its result: its last words and its files, each openable, the steps not again", async () => {
-    const fin = toPlan(H, { agent: "dun", sessionId: "d7", session: "d7", cwd: greet.path, goal: "Post", closed: 2, total: 2, finished: true,
-      steps: [{ id: "1", title: "Draft the post", status: "done", files: ["post.md"] }, { id: "2", title: "Proposal: post for #team", status: "dropped" }] })!;
-    const rows: Logged[] = [{ host: H, agent: "dun", sessionId: "d7", cwd: greet.path, updated: "2026-12-22T10:00:00Z", size: 1, title: "Post for the team", last: "Dropped it." } as Logged];
-    const [a] = asksOf({ contexts: [greet], logged: rows, plans: [fin], asks: [], closed: [], yours: [] });
+    const fin = planRec("d7", greet.path, [{ id: "1", title: "Draft the post", status: "done", files: ["post.md"] }, { id: "2", title: "Proposal: post for #team", status: "dropped" }], { goal: "Post", closed: 2 }, true);
+    const d7 = chatRec("d7", greet.path, { title: "Post for the team", last: "Dropped it.", plan: "plan:d7", ask: { state: "done", signal: "Dropped it.", tree: ["d7"] } });
+    const [a] = asksOfRecs([greet], [d7, fin]);
     await act(async () => root.render(<FocusPane a={a} focus="" beside />));
     const text = host.textContent ?? "";
     expect(text).toContain("Dropped it.");

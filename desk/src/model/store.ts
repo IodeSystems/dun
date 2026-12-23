@@ -102,8 +102,27 @@ let models: Record<string, HostModel> = {};
 const subs = new Set<() => void>();
 const reading: Record<string, Promise<void> | undefined> = {};
 
-function emit() {
+const changed = new Set<(host: string) => void>();
+
+function emit(host: string) {
   for (const f of subs) f();
+  for (const f of changed) f(host);
+}
+
+/**
+ * Calls f(host) after every change of host's model (a snapshot read, a
+ * push applied); returns the unsubscribe. The lists the other views still
+ * read (plans.ts, recent.ts, yourasks.ts) are read again on it: an event,
+ * not a clock (docs/product.md phase 0: "nothing polls").
+ */
+export function onModelChange(f: (host: string) => void): () => void {
+  changed.add(f);
+  return () => changed.delete(f);
+}
+
+/** Follows host's model: read once, then kept by its pushes (a host whose lists a view reads, so they are read again when it changes). */
+export function followModel(host: string) {
+  if (!models[host]) void readModel(host);
 }
 
 export const modelOf = (host: string): HostModel | undefined => models[host];
@@ -113,7 +132,7 @@ export function applyTo(host: string, a: Answer) {
   const { model, snapshot } = applyAnswer(models[host], a);
   if (model !== models[host]) {
     models = { ...models, [host]: model! };
-    emit();
+    emit(host);
   }
   if (snapshot) void readModel(host, true);
 }
@@ -134,14 +153,15 @@ export function readModel(host: string, fresh = false): Promise<void> {
   p = (async () => {
     try {
       const r = await gwFetch(hostPath(host, "model") + q, { credentials: "same-origin" });
-      if (!r.ok) return; // an older gateway, or no dund: the old path serves (switch.ts)
+      if (!r.ok) return; // an older gateway, or no dund: setup mode (docs/product.md phase 0 step 9)
       const a = (await r.json()) as Answer;
+      if (typeof a?.epoch !== "string") return; // not a model's answer
       const { model, snapshot } = applyAnswer(models[host], a);
       if (model && model !== models[host]) {
         models = { ...models, [host]: model };
-        emit();
+        emit(host);
       }
-      if (snapshot && !a.snapshot) {
+      if (snapshot && !a.snapshot && !fresh) {
         delete reading[host];
         return readModel(host, true);
       }
@@ -169,7 +189,7 @@ export function modelReconnected(host: string): Promise<void> {
 export function useModels(hosts: string[]): Record<string, HostModel> {
   const key = hosts.join("\n");
   useEffect(() => {
-    for (const h of hosts) if (!models[h]) void readModel(h);
+    for (const h of hosts) followModel(h);
   }, [key]);
   return useSyncExternalStore(
     (f) => {
@@ -183,5 +203,5 @@ export function useModels(hosts: string[]): Record<string, HostModel> {
 /** A test's: forgets every model. */
 export function resetModels() {
   models = {};
-  emit();
+  for (const f of subs) f();
 }

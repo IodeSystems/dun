@@ -1,24 +1,19 @@
-// The Asks view's data: what it reads (the hosts' projects, sessions,
-// plans and the person's asks) put through model.ts, the route (the
-// context, the ask and the item in focus), and starting an ask.
+// The Asks view's data: the hosts' models (model/store.ts, pushed; nothing
+// polled) drawn as asks (model/asks.ts) with the desk's own changes laid
+// over them, the hosts' projects as its contexts, the route (the context,
+// the ask and the item in focus), and starting an ask.
 
 import { useEffect, useMemo, useSyncExternalStore } from "react";
 import { defaultAgentOf, sessionKey } from "../hosts";
-import { refreshPlans, usePlans } from "../plans/plans";
 import { useProjects } from "../projects/api";
-import { refreshLogged, useLogged, type Logged } from "../recent";
+import type { Logged } from "../recent";
 import type { Session } from "../session";
 import * as store from "../store";
-import { useYours } from "../yourasks/yourasks";
 import { loadPinned, pin, unpin, usePinned } from "../pinned";
-import { addedItem, asksOf, type Ask, type Context, type Item, type SessionText } from "./model";
-import { asksFromModels } from "../model/asks";
+import { addedItem, type Ask, type Context, type Item, type SessionText } from "./model";
+import { asksFromModels, freshAskOf } from "../model/asks";
 import { useModels } from "../model/store";
-import { asksOnModel } from "../model/switch";
 import { begin, changesNow, freshNow, update, useChanges, type Change, type Fresh } from "../model/changes";
-
-/** How often the open view reads the sessions and plans again: an answer, a step's end, shows at this pace. */
-export const LIVE_MS = 4_000;
 
 // ---- the route
 
@@ -184,16 +179,8 @@ function contextsOf(reachable: string[], projects: ReturnType<typeof useProjects
   return contexts;
 }
 
-/**
- * Every context and ask, kept current while the view shows: from the hosts'
- * models when the switch is on (model/switch.ts; pushed, nothing polled),
- * else from the lists (live: read every LIVE_MS). The switch is read once,
- * at load: one path for the page's life.
- */
-export const useAsks: (live: boolean) => { contexts: Context[]; asks: Ask[] } = asksOnModel() ? useModelAsks : useListAsks;
-
-/** The Asks view's data from the hosts' models (model/store.ts): what the hosts decided, drawn. */
-function useModelAsks(): { contexts: Context[]; asks: Ask[] } {
+/** Every context and ask, kept current while the view shows: what the hosts decided (their models, pushed), drawn. */
+export function useAsks(): { contexts: Context[]; asks: Ask[] } {
   const hosts = store.useStore((s) => s.hosts);
   const reachable = hosts.filter((h) => h.reachable).map((h) => h.name);
   const projects = useProjects(reachable);
@@ -207,56 +194,9 @@ function useModelAsks(): { contexts: Context[]; asks: Ask[] } {
     // A new ask not listed yet: its row, until its chat is in the model.
     const listed = new Set<string>();
     for (const a of asks) for (const n of a.tree) listed.add(a.host + "\n" + n.open.sessionId).add(a.host + "\n" + n.id);
-    const pending = pendingRows(freshNow(), listed, sessions);
-    return { contexts, asks: overlayChanges(pending.length ? [...asksOf({ contexts, logged: pending, plans: [], asks: [], yours: [] }), ...asks] : asks, changes) };
+    const pending = pendingRows(freshNow(), listed, sessions).map((r) => freshAskOf(contexts, r));
+    return { contexts, asks: overlayChanges(pending.length ? [...pending, ...asks] : asks, changes) };
   }, [projects, models, sessions, changes, key]);
-}
-
-/** The Asks view's data from the lists (the old path, beside the new until the trials pass). */
-function useListAsks(live: boolean): { contexts: Context[]; asks: Ask[] } {
-  const hosts = store.useStore((s) => s.hosts);
-  const reachable = hosts.filter((h) => h.reachable).map((h) => h.name);
-  const projects = useProjects(reachable);
-  const logged = useLogged({ hosts });
-  const { plans, asks, closed, finished } = usePlans({ hosts });
-  const yours = useYours({ hosts });
-  const changes = useChanges();
-  const sessions = store.useStore((s) => s.sessions);
-  const key = reachable.join("\n");
-  // A turn's end can be a new ask or proposal: read the plans now, not at
-  // the next tick, so the list never files a waiting approval under Done
-  // (round 1: "a status lie").
-  const ends = Object.values(sessions).filter((s) => !s.working).length;
-  useEffect(() => {
-    for (const h of key.split("\n")) if (h) void refreshPlans(h, true);
-  }, [ends, key]);
-  useEffect(() => {
-    if (!live) return;
-    const t = setInterval(() => {
-      if (document.visibilityState !== "visible") return;
-      for (const h of key.split("\n"))
-        if (h) {
-          void refreshPlans(h, true);
-          void refreshLogged(h, true);
-        }
-    }, LIVE_MS);
-    return () => clearInterval(t);
-  }, [key, live]);
-  return useMemo(() => {
-    const contexts = contextsOf(reachable, projects);
-    // A row the host lists with no first words yet (a new ask, titled by its folder): its words from its loaded chat.
-    const rows = Object.values(logged)
-      .flat()
-      .map((r) => {
-        if (r.prompt) return r;
-        const w = firstWords(sessions[sessionKey(r.host, r.agent, r.sessionId)]);
-        return w ? { ...r, prompt: w } : r;
-      })
-      .filter((r) => r.prompt || !freshNow().some((f) => f.host === r.host && f.sessionId === r.sessionId)); // a new ask not asked yet: its "New ask · writing…" row, not a Done one
-    // A new ask whose first message is sent, until the host lists it.
-    const pending = pendingRows(freshNow(), new Set(rows.map((r) => r.host + "\n" + r.sessionId)), sessions);
-    return { contexts, asks: overlayChanges(asksOf({ contexts, logged: [...rows, ...pending], plans: [...plans, ...finished], asks, closed, yours }), changes) };
-  }, [projects, logged, plans, finished, asks, closed, yours, sessions, changes, key]);
 }
 
 // ---- what the person added to an ask's artifacts ("+ artifacts" on a file

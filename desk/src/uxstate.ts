@@ -30,9 +30,11 @@ import { refreshPlans, plansNow, onPlans, isProposal } from "./plans/plans";
 import { askKey } from "./plans/waitqueue";
 import { projectsOf, refreshProjects } from "./projects/api";
 import { loggedNow, onLogged, refreshLogged } from "./recent";
-import { refreshYours, yoursNow } from "./yourasks/yourasks";
+import { refreshYours } from "./yourasks/yourasks";
 import { setAsksView } from "./asks/toggle";
-import { asksOf, type Ask, type Context, type Item } from "./asks/model";
+import type { Ask, Context, Item } from "./asks/model";
+import { asksFromModels } from "./model/asks";
+import { modelOf, onModelChange, readModel, type HostModel } from "./model/store";
 import { contextKey, go, startAsk } from "./asks/data";
 
 export interface Selection {
@@ -97,7 +99,7 @@ function until<T>(test: () => T | undefined, why: () => string, ms = WAIT_MS): P
         res(v);
       }
     };
-    offs.push(store.subscribe(look), onPlans(look), onLogged(look));
+    offs.push(store.subscribe(look), onPlans(look), onLogged(look), onModelChange(look));
     const t = setInterval(look, 250); // the projects and Your asks say nothing when they load
     const d = setTimeout(() => (end(), rej(new Error(why()))), ms);
     offs.push(() => clearInterval(t), () => clearTimeout(d));
@@ -120,8 +122,12 @@ function contexts(hosts: string[]): Context[] {
 
 function asksNow(hosts: string[]): Ask[] {
   const cs = contexts(hosts);
-  const p = plansNow();
-  return asksOf({ contexts: cs, logged: Object.values(loggedNow()).flat(), plans: [...p.plans, ...(p.finished ?? [])], asks: p.asks, closed: p.closed, yours: yoursNow() });
+  const ms: Record<string, HostModel> = {};
+  for (const h of hosts) {
+    const m = modelOf(h);
+    if (m) ms[h] = m;
+  }
+  return asksFromModels(cs, ms);
 }
 
 async function apply(sel: Selection) {
@@ -134,6 +140,7 @@ async function apply(sel: Selection) {
     void refreshLogged(h, true);
     void refreshPlans(h, true);
     void refreshYours(h, true);
+    void readModel(h, true);
   }
   const ctx = sel.context
     ? await until(
