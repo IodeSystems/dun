@@ -88,6 +88,42 @@ Five script runs in a row (`--script`, the Asks view, 1440x900), about
   before it shows Working (every run but one); and, at the end, Done →
   Working · planning → Done within a second (three runs of nine).
 
+## Step 8, 2026-12-23 (p0-mutations against its base d23c8f48)
+
+Five script runs each, `empty`, the model path (`UX_ASKS_DATA=model`),
+the checks of 1e4f2155 (a rename kind; flaps through several states).
+Worst change-to-screen per kind, ms, over the five runs (median in
+brackets):
+
+| change | before | after |
+|---|---:|---:|
+| plan of 2 steps | 58 (44) | 84 (39) |
+| step done | 115 (67) | 71 (42) |
+| question asked | 51 (36) | 28 (6) |
+| ask idle | 47 (45) | 47 (43) |
+| the last turn's words | 0 (0) | 674 (538) |
+| opens (worst, New ask first) | 62 | 36 |
+| flaps | 5 of 5 | 0 of 5 |
+
+- **flaps, gone**: every run before drew the title as the person's words,
+  then the folder ("drafts"), then the plan's goal, then the words again,
+  within about 1.2 s; and once drew a just-asked ask Done before Working.
+  dund now has the first words in the model as it passes them on, and a
+  message sent reads as its turn starting until the engine says how the
+  turn stands.
+- **the last turn's words, a tail in 3 of 5**: exactly the runs where the
+  gateway's rename nudge (names.go, 2 s after the first turn) is queued
+  behind the approved turn. The approval now comes sooner (the Approve
+  button shows sooner), inside the nudge's 2 s; the turn's words then
+  come in one frame at its end instead of streamed. This is the tail
+  the baseline above saw (344-3672 ms); it is not the model's path.
+- **rename**: the core flow's dun session has no dun_rename tool, so no
+  run times one; acpgw TestModelRenameIsPutAtOnce has the gateway's put.
+- **idle**: no work when nothing changes (dund TestModelIdleDoesNoWork).
+  Before, every followed model re-read everything each 5 s; on 40
+  sessions, a derive with every read dirty is about 300 ms and 120 reads,
+  against about 10 ms and 2 reads after one event (a one-off measure).
+
 ## What it does not measure yet
 
 - dun's own changes that are not a tool's result in the transcript: a
