@@ -362,8 +362,8 @@ side by side; the rest follow 1.
    "seq, snapshot, restart").
 3. **One endpoint and one push.** The gateway serves the model (snapshot,
    or deltas since a seq) and pushes deltas over the connection the desk
-   already holds, through the relay too. A slow poll stays only as a
-   fallback.
+   already holds, through the relay too. No poll: a desk that
+   reconnects resumes from its seq.
 4. **One store in the desk.** Records by id, per host, applied from
    snapshots and deltas. The desk draws from it and derives nothing; the
    Asks paths move to it first (desk/src/asks/data.ts, model.ts), the rest
