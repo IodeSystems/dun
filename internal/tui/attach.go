@@ -163,22 +163,10 @@ func readSelfCgroup() string {
 }
 
 // serviceCgroup reports whether /proc/self/cgroup's text puts this process
-// in a systemd service's cgroup (cgroup v2's "0::/…/x.service", or v1's
-// name=systemd line): a unit whose stop or restart ends everything in it.
-// INVOCATION_ID is not the test: a terminal's tmux can carry it from the
-// session that started it.
-func serviceCgroup(text string) bool {
-	for _, line := range strings.Split(text, "\n") {
-		parts := strings.SplitN(line, ":", 3)
-		if len(parts) != 3 || (parts[1] != "" && parts[1] != "name=systemd") {
-			continue
-		}
-		if strings.HasSuffix(filepath.Base(strings.TrimSpace(parts[2])), ".service") {
-			return true
-		}
-	}
-	return false
-}
+// in a systemd service's cgroup: a unit whose stop or restart ends
+// everything in it (dundcli.ServiceCgroupUnit). INVOCATION_ID is not the
+// test: a terminal's tmux can carry it from the session that started it.
+func serviceCgroup(text string) bool { return dundcli.ServiceCgroupUnit(text) != "" }
 
 // dundServeEnv is the environment a self-started dund runs in: this process's,
 // with the provider key as DUN_LLM_KEY when it is not already carried: a key

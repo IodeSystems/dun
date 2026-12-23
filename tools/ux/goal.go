@@ -4,6 +4,8 @@ package main
 //
 //	# <the goal, one line>
 //	fixture: <the fixture it is written for>
+//	target: <a phase>          optional: a target, failing until that phase
+//	                           lands (ux/goals/budgets.md); nothing gates on it
 //
 //	## Task
 //	<what the driver is told: the only text it gets>
@@ -17,7 +19,7 @@ package main
 //	click "New ask"            own test (bin/ux-desk trial --script); a line
 //	                           that starts with no command is prose
 //
-//	ux goal task|fixture GOAL.md
+//	ux goal task|fixture|target GOAL.md
 //	ux goal checks GOAL.md            "<what>\t<command>" a line
 //	ux goal script GOAL.md VIEW       the view's commands, a line each
 //	ux goal report -goal G -view V -run DIR [-driver D] [-why F]
@@ -37,11 +39,13 @@ import (
 )
 
 // trialCommands are the trial browser's (tools/uxdesk/browse.mjs).
-var trialCommands = map[string]bool{"look": true, "click": true, "type": true, "key": true, "back": true, "scroll": true, "done": true}
+// wait is a script's (the machine's next change), not in a driver's brief.
+var trialCommands = map[string]bool{"look": true, "click": true, "type": true, "key": true, "back": true, "scroll": true, "done": true, "wait": true}
 
 type goalFile struct {
 	Title   string
 	Fixture string
+	Target  string
 	Task    string
 	Checks  []goalCheck
 	Scripts map[string][]string
@@ -67,6 +71,8 @@ func parseGoal(text string) (goalFile, error) {
 		switch {
 		case section == "" && strings.HasPrefix(l, "fixture:"):
 			g.Fixture = strings.TrimSpace(strings.TrimPrefix(l, "fixture:"))
+		case section == "" && strings.HasPrefix(l, "target:"):
+			g.Target = strings.TrimSpace(strings.TrimPrefix(l, "target:"))
 		case section == "task":
 			task = append(task, l)
 		case section == "checks" && strings.HasPrefix(l, "- "):
@@ -108,7 +114,7 @@ func runGoal(args []string) error {
 		return errors.New("ux goal task|fixture|checks|script|report …")
 	}
 	switch args[0] {
-	case "task", "fixture", "checks", "script", "title":
+	case "task", "fixture", "target", "checks", "script", "title":
 		if len(args) < 2 {
 			return errors.New("ux goal " + args[0] + " GOAL.md")
 		}
@@ -123,6 +129,8 @@ func runGoal(args []string) error {
 			fmt.Println(g.Title)
 		case "fixture":
 			fmt.Println(g.Fixture)
+		case "target":
+			fmt.Println(g.Target)
 		case "checks":
 			for _, c := range g.Checks {
 				fmt.Printf("%s\t%s\n", c.What, c.Command)
@@ -233,6 +241,9 @@ func goalReport(args []string) error {
 	verdict := map[bool]string{true: "PASS", false: "FAIL"}
 	fmt.Fprintf(&md, "# Trial: %s — %s\n\n", g.Title, verdict[r.Pass])
 	fmt.Fprintf(&md, "- goal: %s · fixture: %s · view: %s · driven by: %s\n", r.Goal, r.Fixture, r.View, r.Driver)
+	if g.Target != "" {
+		fmt.Fprintf(&md, "- a target of %s: it fails until that lands, and nothing gates on it\n", g.Target)
+	}
 	fmt.Fprintf(&md, "- steps: %d (%d refused or failed)\n\n## Task\n\n%s\n\n## Checks\n\n", r.Steps, r.Failed, g.Task)
 	for _, c := range r.Checks {
 		fmt.Fprintf(&md, "- %s %s — `%s`: %s\n", verdict[c.Pass], c.What, c.Command, c.Said)

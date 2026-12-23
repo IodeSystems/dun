@@ -14,6 +14,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { pickFolder } from "../FolderPicker";
 import { tilde } from "../hosts";
 import { SessionTile } from "../tiles/SessionTile";
+import { startWords } from "../session";
 import * as store from "../store";
 import { RefAdderContext, type RefAdder } from "../refs/adder";
 import { Splitter } from "../Splitter";
@@ -73,8 +74,9 @@ export function FreshChat({ skey, c, onBack }: { skey: string; c: Context | unde
             · {c.title} · {tilde(c.path, home)}
           </span>
         )}
+        <ChatStatus skey={skey} />
       </p>
-      <FocusedChat skey={skey} />
+      <FocusedChat skey={skey} statusInHead />
     </div>
   );
 }
@@ -140,14 +142,29 @@ export function AskGroups({ asks, tagged, empty = "No asks here yet." }: { asks:
   );
 }
 
+/** The chat's state in its head while its session is not ready: "starting the agent…" (docs/product.md tenet 9 "Instant"); nothing once it is. */
+export function ChatStatus({ skey }: { skey: string }) {
+  const words = store.useStore((st) => {
+    const s = st.sessions[skey];
+    return s ? startWords(s) : undefined;
+  });
+  if (!words) return null;
+  return (
+    <span className="asksQuiet" role="status">
+      {" "}
+      · {words}
+    </span>
+  );
+}
+
 /** A session's chat, the session window's own (SessionTile, its composer), the composer focused once it is there: opening an ask, a new one or a discussion puts the person where they type. */
-export function FocusedChat({ skey, discussion }: { skey: string; discussion?: boolean }) {
+export function FocusedChat({ skey, discussion, statusInHead }: { skey: string; discussion?: boolean; statusInHead?: boolean }) {
   const box = useRef<HTMLDivElement>(null);
   useComposerFocus(box, skey);
   const held = store.useStore((s) => !!s.sessions[skey]);
   return (
     <div className="chatPane" ref={box}>
-      {held ? <SessionTile skey={skey} discussion={discussion} /> : <p className="chatWait muted">Opening its chat…</p>}
+      {held ? <SessionTile skey={skey} discussion={discussion} statusInHead={statusInHead} /> : <p className="chatWait muted">Opening its chat…</p>}
     </div>
   );
 }
@@ -201,6 +218,7 @@ export function AskMain({ a, onPanel, panel, beside }: { a: Ask; onPanel?: () =>
           <h1 className="asksAskTitle" title={a.words}>
             {!phone && a.context && <span className="asksQuiet">{a.context.title} · </span>}
             {a.title}
+            <ChatStatus skey={k} />
           </h1>
         )}
         <span className="grow" />
@@ -219,7 +237,7 @@ export function AskMain({ a, onPanel, panel, beside }: { a: Ask; onPanel?: () =>
       ) : (
         <>
           <NeedsBar a={a} />
-          <FocusedChat skey={k} />
+          <FocusedChat skey={k} statusInHead />
         </>
       )}
     </div>

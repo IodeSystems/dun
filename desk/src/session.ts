@@ -250,6 +250,14 @@ export function startupLive(s: Pick<Session, "startup" | "hadTurn">, now = Date.
   return !!st && !st.done && !s.hadTurn && (st.at === undefined || now - st.at <= STARTUP_STALE_MS);
 }
 
+/** A session's start, for its status line while the host has not answered
+ *  it (store.ts startSession); undefined once it has. */
+export function startWords(s: Pick<Session, "starting" | "host">): string | undefined {
+  if (!s.starting) return undefined;
+  if (s.starting.error) return "did not start";
+  return s.starting.connecting ? `connecting to ${s.host}…` : "starting the agent…";
+}
+
 /** What dun is doing before it can answer, for the session's status line:
  *  "Starting dun: tools… 0.4s", or the turn's "Preparing: prompt build…";
  *  undefined once there is nothing to wait on. A start is shown only while
@@ -373,6 +381,11 @@ export interface Session {
   // load): when. The tile keeps the person's view across it (SessionTile).
   replacedAt?: number;
   retry?: string; // why the last reattach failed, while it is retried
+  // Its start has not answered yet (store.ts startSession: its id made on
+  // this device, its window open at once): connecting, the host's
+  // connection not open yet; error, why it did not start (Retry starts it
+  // again). Undefined: started, or never started here.
+  starting?: { at: number; connecting?: boolean; error?: string };
   detached?: boolean; // not attached since the page loaded or the connection came back: attached when a window shows it (store.ts "Attaching")
   // The install the session started on is gone or changed (the gateway's
   // pin, internal/acpgw/pin.go): not retried; the person picks.

@@ -6637,9 +6637,28 @@ over a dun the person installed:
 - **Updated with dun-acp.** `dun-acp update` (and its timer) updates the
   managed dun first, also in a development build, before it updates
   itself. A new version goes beside the old; the current one becomes the
-  previous, and older ones are removed. `dun-acp agents rollback dun`
-  swaps them back. The gateway notices `managed.json` change on its next
-  `/agents` and serves the new version for new sessions; the running ones move to it.
+  previous, and older ones are removed unless a process runs from them:
+  each dund and engine started from a version folder holds a shared
+  `flock` on its `.inuse` for its life (internal/managedrun), and a held
+  folder stays until a later update finds it free. `dun-acp agents
+  rollback dun` swaps them back. The gateway notices `managed.json`
+  change on its next `/agents` and serves the new version for new
+  sessions; the running ones move to it.
+- **dund follows it.** A dund that runs a managed dun moves onto
+  `managed.json`'s current when that is another version (an update, a
+  rollback): it looks every 2 s, makes the upgrade pending, and re-execs
+  into current once no turn, job or sub-agent runs; the engines on the
+  link are adopted and move at their idle (engine-adoption.md). Before
+  this (2026-12-23) a dund started from build 585 ran on after the
+  updater removed 585's folder, spawned engines from that path, and every
+  prompt failed with systemd-run's "Failed to find executable". A spawn
+  from a removed file now says what is gone and how to restart dund; a
+  bridge talking to an older dund turns that systemd-run error into the
+  same fix. Such a dund (started through `dun acp` in a scope of its
+  own) inherits the gateway's `INVOCATION_ID` and is not a service: dund
+  is a service only as its unit's own process (`SYSTEMD_EXEC_PID`, else
+  a `.service` cgroup not dun-acp's; under launchd, a label not
+  dun-acp's), so it re-execs rather than hand over to no manager.
 - **Running sessions move to it.** A session's process is the file it
   started until the gateway sees the new version; then it is moved, at the
   end of its turn if it is in one ("Bridges follow a dun update"). The

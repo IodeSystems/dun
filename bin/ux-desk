@@ -205,7 +205,7 @@ if [ "$BUILT" = "$SCRATCH" ] || [ "$MODE" = render-build ]; then
 fi
 [ "$MODE" != render-build ] || { echo "bin/ux-desk: built into $PREBUILD" >&2; exit 0; }
 cp "$PROD/ux" "$HARNESS/ux"
-cp tools/uxdesk/walk.mjs tools/uxdesk/browser.mjs tools/uxdesk/browse.mjs tools/uxdesk/inside.sh "$WALKFILE" "$HARNESS/"
+cp tools/uxdesk/walk.mjs tools/uxdesk/browser.mjs tools/uxdesk/browse.mjs tools/uxdesk/budget.mjs tools/uxdesk/inside.sh "$WALKFILE" "$HARNESS/"
 mkdir -p "$HARNESS/fixtures"
 for f in "${FIXTURES[@]}"; do cp -r "ux/fixtures/$f" "$HARNESS/fixtures/"; done
 chmod +x "$HARNESS/inside.sh"

@@ -17,6 +17,8 @@ import { attachFirst, keptOf, reopened, type Kept } from "./sessions";
 import { addNote, applyInfo, applyNotes, applyUpdate, CODE_AGENT_CHANGED, endTurn, newSession, queuedMeta, type Item, type Note, type PinIssue, type Session } from "./session";
 import { blocksOf, held, merged, queuedId, route, steerCaps, steeredNotes, undelivered, withState, without, type Queued, type SteerCaps } from "./queue";
 import * as wm from "./wm";
+import { newSessionId } from "./sessionid";
+import { moveKept, readKept, reconcile, writeKept, type Sent } from "./keptqueue";
 import { gwFetch } from "./net";
 import * as timings from "./debug/timings";
 import * as hostless from "./relay/app";
@@ -41,7 +43,7 @@ export type Win =
   | { id: string; kind: "overview" } // overview/OverviewWin.tsx: the responsibility-first view — what the person owns, across every plan and host
   | { id: string; kind: "usage"; host: string } // usage/UsageWin.tsx: a session's, a run's or a period's tokens and cost, from the host's /usage route (one per host)
   | { id: string; kind: "debug" } // debug/: the debug panel (Ctrl K "Debug panel"; debug.toggle)
-  | { id: string; kind: "session"; host: string; workspace: string; agent: string; sessionId: string; cwd: string }
+  | { id: string; kind: "session"; host: string; workspace: string; agent: string; sessionId: string; cwd: string; /** A start the host has not answered yet (its id made here, sessionid.ts): a reload starts it again (store.ts startSession). */ start?: StartMeta }
   | { id: string; kind: "tool"; host: string; agent: string; sessionId: string; cwd: string; call: string; job?: { id: number; owner: string } } // tools/ToolWin.tsx: one tool call of a session, whole; or one of its background jobs (job: its id and owner, call "job:<owner>:<id>"; tools/JobView.tsx)
   | { id: string; kind: "agent"; host: string; agent: string; sessionId: string; cwd: string; child: number } // agents/ChildTile.tsx: sub-agent child of the owner session sessionId
   | { id: string; kind: "editor"; host: string; path: string; peek?: boolean } // editor/; peek: opened from the conversation, Back closes it (phone/actions.ts goBack)
@@ -120,7 +122,9 @@ export function get(): State {
 
 export function set(patch: Partial<State> | ((s: State) => Partial<State>)) {
   const p = typeof patch === "function" ? patch(state) : patch;
+  const was = state.sessions;
   state = { ...state, ...p };
+  if ("sessions" in p && p.sessions !== was) keepQueues(was, state.sessions);
   // The tab each folded tile shows, kept with the saved layout (wm.remember).
   if ("layout" in p && deskFit && !state.phone) state.layout = wm.remember(state.layout, deskFit);
   if ("layout" in p || "wins" in p) state.mru = syncMru(state.mru, Object.keys(state.wins), focusedOf(state.layout));
@@ -148,6 +152,47 @@ export function useStore<T>(sel: (s: State) => T): T {
 
 function setSession(key: string, f: (s: Session) => Session) {
   set((st) => (st.sessions[key] ? { sessions: { ...st.sessions, [key]: f(st.sessions[key]) } } : {}));
+}
+
+// ---- The composer's queue, kept on this device (keptqueue.ts) until the
+// host has each message: written whenever a session's queue changes, and
+// with the prompts on their way (sent) until their turn answers.
+
+// This page's prompts on their way, by session; and what an earlier page
+// sent that its host had not answered (kept), checked against the log once
+// it loads.
+const sentOf = new Map<string, Sent[]>();
+const sentBefore = new Map<string, Sent[]>();
+
+function keepQueues(was: Record<string, Session>, now: Record<string, Session>) {
+  for (const [k, v] of Object.entries(now)) if (was[k]?.queued !== v.queued) keepQueue(k);
+}
+
+function keepQueue(key: string) {
+  const s = state.sessions[key];
+  if (!s) return;
+  writeKept(key, { queued: held(s.queued), sent: [...(sentBefore.get(key) ?? []), ...(sentOf.get(key) ?? [])] });
+}
+
+/** A session's record made on this page: what this device kept for it,
+ *  the held messages first, the sent ones checked against its log once it
+ *  loads (reconciled). */
+function withKept(v: Session): Session {
+  const k = readKept(v.key);
+  if (k.sent.length) sentBefore.set(v.key, k.sent);
+  return k.queued.length ? { ...v, queued: [...k.queued, ...v.queued.filter((q) => !k.queued.some((x) => x.id === q.id))] } : v;
+}
+
+/** The session's log is in: a message an earlier page sent that the log
+ *  has was delivered and is forgotten; one it does not have is held again,
+ *  to go next. Never this page's own prompts (they are answered). */
+function reconciled(key: string, v: Session): Session {
+  const sent = sentBefore.get(key);
+  if (!sent?.length) return v;
+  sentBefore.delete(key);
+  const q = reconcile({ queued: held(v.queued), sent }, v.items);
+  const rest = v.queued.filter((x) => x.state !== "queued");
+  return { ...v, queued: [...rest, ...q] };
 }
 
 /** A toast's one button: Undo after removing sessions from the list. */
@@ -442,7 +487,7 @@ async function loadDesk() {
       const sessions = { ...st.sessions };
       for (const k of kept) {
         const key = sessionKey(k.host, k.agent, k.sessionId);
-        if (!sessions[key]) sessions[key] = { ...newSession(k.sessionId, k.agent, k.cwd, k.host, k.workspace || k.host), title: k.title, connected: false, detached: !k.busy || undefined };
+        if (!sessions[key]) sessions[key] = withKept({ ...newSession(k.sessionId, k.agent, k.cwd, k.host, k.workspace || k.host), title: k.title, connected: false, detached: !k.busy || undefined });
       }
       return { sessions };
     });
@@ -527,6 +572,11 @@ export function handleNotifyForTest(host: string, agent: string, method: string,
 /** Takes a gateway's request as a connection would (tests): what the desk answers. */
 export function handleRequestForTest(host: string, agent: string, method: string, p: any, rid = ""): Promise<unknown> {
   return onRequest(host, agent, method, p, rid);
+}
+
+/** Brings back a saved session window as a page load does (tests). */
+export function reattachForTest(w: Extract<Win, { kind: "session" }>) {
+  reattach(w);
 }
 
 export function setConnForTest(host: string, agent: string, c: Pick<AcpConn, "state" | "request"> | null) {
@@ -630,7 +680,7 @@ function detach(key: string) {
 /** Attaches session key (session/load) unless it is, or cannot be. */
 function attach(key: string, first = false) {
   const s = state.sessions[key];
-  if (!s || s.ended || s.connected || s.pin || loading.has(key)) return;
+  if (!s || s.ended || s.connected || s.pin || s.starting || loading.has(key)) return; // a starting one is its start's (beginStart)
   void load(s.host, s.agent, s.id, s.cwd, true, s.workspace, undefined, first);
 }
 
@@ -901,7 +951,7 @@ async function load(host: string, agent: string, sessionId: string, cwd: string,
     if (!again) {
       // Shown at once, as disconnected until its host answers (a host
       // that is down may take a while).
-      set((st) => ({ sessions: { ...st.sessions, [key]: { ...newSession(sessionId, agent, cwd, host, workspace), connected: false } } }));
+      set((st) => ({ sessions: { ...st.sessions, [key]: withKept({ ...newSession(sessionId, agent, cwd, host, workspace), connected: false }) } }));
     } else {
       setSession(key, (v) => (v.detached ? { ...v, detached: undefined } : v));
     }
@@ -928,7 +978,7 @@ async function load(host: string, agent: string, sessionId: string, cwd: string,
       // agent took it while the desk was away (or as the load ran).
       setSession(key, (s) => {
         const v = applyNotes(applyInfo(fresh(), info), notes);
-        return { ...v, queued: undelivered(s.queued, v.items), ask: s.ask, connected: true, pin: undefined, replacedAt: Date.now() };
+        return reconciled(key, { ...v, queued: undelivered(s.queued, v.items), ask: s.ask, connected: true, pin: undefined, replacedAt: Date.now() });
       });
       asked.delete(key);
       const r = retries.get(key);
@@ -965,6 +1015,14 @@ async function load(host: string, agent: string, sessionId: string, cwd: string,
 }
 
 function reattach(w: Extract<Win, { kind: "session" }>) {
+  if (w.start) {
+    // Its start had not answered when the page went: started again under
+    // its id (beginStart), or loaded if the host has it by now.
+    const key = sessionKey(w.host, w.agent, w.sessionId);
+    set((st) => ({ sessions: { ...st.sessions, [key]: withKept({ ...newSession(w.sessionId, w.agent, w.cwd, w.host, w.workspace), connected: false, starting: { at: Date.now() } }) } }));
+    void beginStart(key, Object.keys(w.start).length ? w.start : undefined, true);
+    return;
+  }
   void load(w.host, w.agent, w.sessionId, w.cwd, false, w.workspace);
 }
 
@@ -995,7 +1053,19 @@ export function onConfirmStart(f: typeof confirmStart) {
 const CODE_SANDBOX_CONFIRM = -32051;
 const CODE_AGENT_ZDR = -32052;
 
-/** Starts a session; its id, or undefined when it did not start (refused, or handed to the folder picker to confirm). */
+// A session/new whose device-made id the host already has (a reload that
+// started it again as its first start ran): it is loaded instead
+// (internal/acpgw/deviceid.go, internal/acp).
+const CODE_SESSION_TAKEN = -32053;
+
+/**
+ * Starts a session (docs/product.md tenet 9 "Instant"): its id is made
+ * here (sessionid.ts), so its window opens at once, its state in place
+ * ("starting the agent…"), and its composer takes messages meanwhile (they
+ * wait in its queue, kept on this device: keptqueue.ts); the session/new
+ * runs behind it under that id (beginStart). Its id, or undefined when it
+ * did not start (no agent, or handed to the folder picker to confirm).
+ */
 export async function startSession(host: string, agent: string, cwd: string, how: wm.How = "new", dun?: StartMeta): Promise<string | undefined> {
   if (!agent) agent = defaultAgentOf(hostInfo(host))?.name ?? "";
   if (!agent) {
@@ -1009,32 +1079,125 @@ export async function startSession(host: string, agent: string, cwd: string, how
     return;
   }
   if (!dun?.withoutZdr && sessionYes(host, a)) dun = { ...dun, withoutZdr: true }; // the person's Allow for this session
-  const c = conn(host, agent);
-  await whenOpen(c);
-  let res: any;
-  const t0 = timings.newStart();
-  try {
-    res = await c.request("session/new", dun ? { cwd, mcpServers: [], _meta: { dun } } : { cwd, mcpServers: [] });
-  } catch (e) {
-    const code = e instanceof AcpError ? e.rpc.code : 0;
-    if (!asked && confirmStart && (code === CODE_SANDBOX_CONFIRM || code === CODE_AGENT_ZDR)) {
-      confirmStart({ host, agent, cwd, how });
-      return;
-    }
-    toast(`${agent} @ ${host}: ${(e as Error).message}`);
-    return;
-  }
-  const sid: string = res.sessionId;
-  timings.newDone(host, agent, sid, t0);
+  const sid = newSessionId();
   const key = sessionKey(host, agent, sid);
   noteLocation(host, cwd); // recent.ts
-  const win: Win = { id: wm.newId("w"), kind: "session", host, workspace: host, agent, sessionId: sid, cwd };
+  const win: Win = { id: wm.newId("w"), kind: "session", host, workspace: host, agent, sessionId: sid, cwd, start: dun ?? {} };
   set((st) => ({
-    sessions: { ...st.sessions, [key]: applyInfo(newSession(sid, agent, cwd, host), res) },
+    sessions: { ...st.sessions, [key]: { ...newSession(sid, agent, cwd, host), connected: false, starting: { at: Date.now() } } },
     wins: { ...st.wins, [win.id]: win },
     layout: placed(st, win.id, how),
   }));
+  void beginStart(key, dun, asked);
   return sid;
+}
+
+/** Starts a session whose window shows already (startSession, a reload's
+ *  restartStart, Retry): session/new under its id. */
+async function beginStart(key: string, dun: StartMeta | undefined, asked: boolean) {
+  const s0 = state.sessions[key];
+  if (!s0) return;
+  const { host, agent, id: sid, cwd } = s0;
+  const c = conn(host, agent);
+  if (c.state !== "open") setSession(key, (v) => ({ ...v, starting: { at: v.starting?.at ?? Date.now(), connecting: true } }));
+  await whenOpen(c);
+  if (!state.sessions[key]?.starting) return; // closed, or started, meanwhile
+  setSession(key, (v) => ({ ...v, starting: { at: v.starting?.at ?? Date.now() } }));
+  let res: any;
+  const t0 = timings.newStart();
+  try {
+    res = await c.request("session/new", { cwd, mcpServers: [], _meta: { dun: { ...dun, id: sid } } });
+  } catch (e) {
+    const code = e instanceof AcpError ? e.rpc.code : 0;
+    if (code === CODE_SESSION_TAKEN) {
+      // Started already (an earlier page's start): load it.
+      startedAs(key);
+      setSession(key, (v) => ({ ...v, starting: undefined }));
+      void load(host, agent, sid, cwd, true, host, undefined, true);
+      return;
+    }
+    if (!asked && confirmStart && (code === CODE_SANDBOX_CONFIRM || code === CODE_AGENT_ZDR)) {
+      // The person confirms it in the folder picker, which starts it anew.
+      dropStart(key);
+      confirmStart({ host, agent, cwd, how: "new" });
+      return;
+    }
+    setSession(key, (v) => ({ ...v, starting: { at: v.starting?.at ?? Date.now(), error: (e as Error).message } }));
+    return;
+  }
+  // A host from before device-made ids names the session itself: the
+  // window, the record and what is queued move to its id.
+  const named: string = res.sessionId || sid;
+  timings.newDone(host, agent, named, t0);
+  const to = named === sid ? key : sessionKey(host, agent, named);
+  if (to !== key) rekey(key, to, named);
+  startedAs(to);
+  setSession(to, (v) => ({ ...applyInfo(v, res), connected: true, starting: undefined }));
+  void drain(to); // what was typed while it started
+}
+
+/** Its start answered: the window keeps no pending start. */
+function startedAs(key: string) {
+  set((st) => {
+    let changed = false;
+    const wins = { ...st.wins };
+    for (const w of Object.values(wins)) {
+      if (w.kind === "session" && w.start && sessionKey(w.host, w.agent, w.sessionId) === key) {
+        const { start: _, ...rest } = w;
+        wins[w.id] = rest as Win;
+        changed = true;
+      }
+    }
+    return changed ? { wins } : {};
+  });
+}
+
+/** A start handed back (to be confirmed): its window and record go. */
+function dropStart(key: string) {
+  const ids = Object.values(state.wins).filter((w) => w.kind === "session" && sessionKey(w.host, w.agent, w.sessionId) === key).map((w) => w.id);
+  set((st) => {
+    const wins = { ...st.wins };
+    let layout = st.layout;
+    for (const id of ids) {
+      delete wins[id];
+      layout = wm.close(layout, id);
+    }
+    const sessions = { ...st.sessions };
+    delete sessions[key];
+    return { wins, layout, sessions };
+  });
+  writeKept(key, { queued: [], sent: [] });
+}
+
+/** Session from's record and windows are session id's now (key to). */
+function rekey(from: string, to: string, id: string) {
+  moveKept(from, to);
+  set((st) => {
+    const v = st.sessions[from];
+    if (!v) return {};
+    const sessions = { ...st.sessions, [to]: { ...v, id, key: to } };
+    delete sessions[from];
+    const wins = { ...st.wins };
+    for (const w of Object.values(wins)) if (w.kind === "session" && sessionKey(w.host, w.agent, w.sessionId) === from) wins[w.id] = { ...w, sessionId: id };
+    return { sessions, wins };
+  });
+  for (const f of rekeyed) f(from, to);
+}
+
+const rekeyed = new Set<(from: string, to: string) => void>();
+/** Calls f when a starting session's key changes (an older host named it): asks/data.ts follows its new ask. */
+export function onRekey(f: (from: string, to: string) => void): () => void {
+  rekeyed.add(f);
+  return () => rekeyed.delete(f);
+}
+
+/** Starts again a session whose start failed (its window's Retry), or one an earlier page started (reattach). */
+export function retryStart(key: string) {
+  const s = state.sessions[key];
+  if (!s) return;
+  const w = Object.values(state.wins).find((x): x is Extract<Win, { kind: "session" }> => x.kind === "session" && sessionKey(x.host, x.agent, x.sessionId) === key);
+  setSession(key, (v) => ({ ...v, connected: false, starting: { at: Date.now() } }));
+  void beginStart(key, w?.start && Object.keys(w.start).length ? w.start : undefined, true);
 }
 
 /** A session rebuilt from a replay, with what was queued but for what the
@@ -1060,9 +1223,18 @@ async function prompt(key: string, msgs: { text: string; atts: any[]; id?: strin
   const c = conn(s.host, s.agent);
   const chunks = msgs.flatMap((q) => blocksOf(q.text, q.atts).map((content) => ({ sessionUpdate: "user_message_chunk", content, ...(q.id ? { _meta: { [queuedMeta]: q.id } } : {}) })));
   // Out of the queue and into the log at once: one state, so no render between has neither.
+  // Kept on this device as sent until the host answers (keptqueue.ts).
   const ids = new Set(msgs.map((q) => q.id).filter(Boolean));
+  const sent: Sent[] = msgs.map((q) => ({ id: q.id ?? queuedId(), text: q.text, atts: q.atts }));
+  sentOf.set(key, [...(sentOf.get(key) ?? []), ...sent]);
   setSession(key, (v) => ({ ...chunks.reduce((w, u) => applyUpdate(w, u), v), queued: v.queued.filter((x) => !ids.has(x.id)), working: true }));
   const turnDone = timings.promptStart(s.host, s.agent, s.id);
+  const answered = () => {
+    const left = (sentOf.get(key) ?? []).filter((x) => !sent.includes(x));
+    if (left.length) sentOf.set(key, left);
+    else sentOf.delete(key);
+    keepQueue(key);
+  };
   try {
     await c.request("session/prompt", { sessionId: s.id, prompt: blocks });
     turnDone();
@@ -1071,6 +1243,7 @@ async function prompt(key: string, msgs: { text: string; atts: any[]; id?: strin
     if (pin) setSession(key, (v) => ({ ...addNote(v, "The prompt was not sent: the session's agent install changed."), connected: false, pin }));
     else setSession(key, (v) => addNote(v, `The prompt failed: ${(e as Error).message}`));
   } finally {
+    answered();
     setSession(key, endTurn);
     void drain(key);
   }

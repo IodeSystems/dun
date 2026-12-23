@@ -2,3 +2,5 @@
 # default 30s, 90s with -race), one a line:
 #   import/path TestName  # why it cannot be faster yet
 # testbudget says when a listed test kept to the budget, so a line can go.
+github.com/iodesystems/dun/tools/testlist TestTestListDegradesWhenToolchainsMissing  # runs `go test ./... -list` over the whole module (every test binary linked); 12s idle, 31s with builders on the CI box (2026-12-23). Fix: list Go tests from source (go/ast), not by linking binaries
+github.com/iodesystems/dun/tools/testlist TestTestListCoversNonGoCorpus  # makes the shared full-PATH listing (same cost as above); same fix

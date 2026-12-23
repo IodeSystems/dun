@@ -17,10 +17,16 @@
 //   back              the browser's Back
 //   scroll down|up    the page under the middle of the screen, a screen's worth
 //   done "<words>"    the driver's word that it is finished (ends the trial)
+//   wait "<text>"     until the screen shows text (90 s at most): a goal's
+//                     script waits on the machine as a person looks again
 // and, the harness's own, never a step: "text" (the screen's text, for a
 // check), "quit".
 //
 //   node --experimental-websocket browse.mjs render --jobs JOBS.json --out DIR --base URL --setup SETUP.json --chrome C
+//
+// serve also puts the budgets' recorder (budget.mjs) in the page: what
+// the screen shows, frame by frame, into DIR/budget.jsonl, for `ux check
+// open-to-screen|change-to-screen|flaps` (tools/ux/budget.go).
 //
 // render (bin/ux-desk render, for bin/graph-view --render): each job is a
 // graph node's state at one size, {out, hash, size, replay}: the desk opened
@@ -31,6 +37,7 @@ import { createServer, connect } from "node:net";
 import { writeFileSync, appendFileSync, mkdirSync, rmSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { openBrowser } from "./browser.mjs";
+import { recordBudgets } from "./budget.mjs";
 
 const [mode, ...rest] = process.argv.slice(2);
 
@@ -80,6 +87,7 @@ async function serve() {
   mkdirSync(opt.out, { recursive: true });
   const b = await openBrowser(opt);
   await b.setup();
+  await recordBudgets(b, path.join(opt.out, "budget.jsonl"));
   // The desk, as the person left it: open, the tips closed, in the view the trial is of.
   await b.act({ open: "/" });
   if (opt.asksData) {
@@ -151,6 +159,7 @@ async function serve() {
         } catch (e) {
           r = { ok: false, out: "the browser: " + (e.message || e) };
         }
+        const t1 = Date.now();
         const stem = `${String(n).padStart(2, "0")}-${(req.cmd || "x").replace(/[^a-z]/g, "")}`;
         let png = "";
         try {
@@ -158,7 +167,8 @@ async function serve() {
         } catch {}
         if (req.cmd === "look") writeFileSync(path.join(opt.out, stem + ".txt"), r.out + "\n");
         if (opt.asksData) writeFileSync(path.join(opt.out, "asks-trace.json"), String(await b.evaluate("JSON.stringify(globalThis.__dunAsksTrace || [])").catch(() => "[]")));
-        appendFileSync(log, JSON.stringify({ n, cmd: req.cmd, arg: req.arg || "", ok: r.ok, out: r.out, png, ms: Date.now() - t0, done: !!r.done }) + "\n");
+        appendFileSync(log, JSON.stringify({ n, cmd: req.cmd, arg: req.arg || "", ok: r.ok, out: r.out, png, ms: Date.now() - t0, t0, t1, done: !!r.done }) + "
+");
         c.end(JSON.stringify({ ok: r.ok, out: r.out + (png ? `\n(picture: ${png})` : "") }));
       });
     });
@@ -230,6 +240,17 @@ function runner(b) {
       }
       case "done":
         return { ok: true, out: "done: " + (a || "(no words)"), done: true };
+      case "wait": {
+        if (!a) return { ok: false, out: 'wait needs the text to wait for: wait "Approve"' };
+        const want = a.toLowerCase();
+        const until = Date.now() + 90000;
+        while (!(await screenText()).toLowerCase().includes(want)) {
+          if (Date.now() > until) return { ok: false, out: `"${a}" was not on screen in 90 s` };
+          await b.changed(1000); // the page's next change, or a second
+        }
+        await b.quiet();
+        return { ok: true, out: `"${a}" is on screen` };
+      }
     }
     return { ok: false, out: `no command "${cmd}": look, click "<text>", type "<text>", key <Key>, back, scroll down|up, done "<words>"` };
   };

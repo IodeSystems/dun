@@ -17,7 +17,7 @@ import { itemImages, markdownImages, sessionImages } from "../images/set";
 import { RefStrip } from "../refs/RefStrip";
 import { FormHostContext, ItemAt, saidAfter, type FormHost } from "../markdown/formhost";
 import { caretOnClick } from "./clickfocus";
-import { askTitle, cfgReloadStatus, phasesStatus, queuedItem, STARTUP_STALE_MS, startupLive, status, type Phases, type Item, type ToolCall } from "../session";
+import { askTitle, cfgReloadStatus, phasesStatus, queuedItem, startWords, STARTUP_STALE_MS, startupLive, status, type Phases, type Item, type ToolCall } from "../session";
 import { ToolCard } from "../tools/ToolCard";
 import { ToolRun, type Entry } from "../tools/ToolRun";
 import { Think } from "../tools/Think";
@@ -58,7 +58,7 @@ type RowProps = { it: Item; t?: ToolCall; cwd: string; host: string; at: number;
 /** A `dunctl ask` call's line: what it asked, and "open" or how it ended. */
 type CallAsk = { text: string; outcome?: string; onOpen?: () => void };
 /** A queued message's row (queue.ts): its state and what can be done to it. */
-type QRow = { state: Queued["state"]; now?: () => void; remove?: () => void };
+type QRow = { state: Queued["state"]; now?: () => void; remove?: () => void; /** Back into the composer, out of the queue. */ edit?: () => void; /** The session is not ready (starting, reconnecting): it waits on this device. */ waiting?: boolean };
 const Row = memo(function Row(p: RowProps) {
   const { it, t, cwd, host, at } = p;
   // The images a viewer opened here pages through (images/set.ts).
@@ -124,8 +124,13 @@ function RowBody({ it, t, cwd, host, at, skey, live, active, q, asking, askLine,
           )}
 
           {q && (
-            <span className="steerMark qMark" title={queuedLabel[q.state][1]}>
-              <span className="qState">{queuedLabel[q.state][0]}</span>
+            <span className="steerMark qMark" title={(q.waiting && q.state === "queued" ? waitLabel : queuedLabel[q.state])[1]}>
+              <span className="qState">{(q.waiting && q.state === "queued" ? waitLabel : queuedLabel[q.state])[0]}</span>
+              {q.edit && (
+                <button type="button" className="qNow" title="Back into the message box, to change it" onClick={q.edit}>
+                  edit
+                </button>
+              )}
               {q.now && (
                 <button type="button" className="qNow" title={`Stop the turn and send this now (${nowKeys})`} onClick={q.now}>
                   now
@@ -211,6 +216,9 @@ function shownPaths(text: string, cwd: string): string[] {
   return markdownImages(text, cwd).flatMap((r) => (r.kind === "path" ? [r.path] : []));
 }
 
+/** A queued message's mark while the session is not ready: kept on this device (keptqueue.ts) and sent once it is. */
+const waitLabel: [string, string] = ["waits for the agent", "Kept on this device until the agent is ready, then sent"];
+
 const queuedLabel: Record<Queued["state"], [string, string]> = {
   queued: ["next turn", "Held by the desk: sent as the next prompt when this turn ends"],
   sending: ["sending…", "On its way to the agent"],
@@ -241,7 +249,7 @@ const kept = new Map<string, Kept>();
  * ask), no composer's bar but Send. bare: no composer at all (the view's
  * own sends).
  */
-export function SessionTile({ skey, discussion, bare }: { skey: string; discussion?: boolean; bare?: boolean }) {
+export function SessionTile({ skey, discussion, bare, statusInHead }: { skey: string; discussion?: boolean; bare?: boolean; /** The chat's head says its start (asks/AsksView.tsx): the log says only a failed one, with Retry. */ statusInHead?: boolean }) {
   const s = store.useStore((st) => st.sessions[skey]);
   // Its kept asks and proposals, and its sub-agents' items: a line each
   // where it was made; the cards are in Waiting on you (plans/ChatAsks.tsx).
@@ -664,7 +672,21 @@ export function SessionTile({ skey, discussion, bare }: { skey: string; discussi
           {/* column-reverse: the log's children run newest (visual bottom)
               first, so this is the visual order reversed — the status notes
               and plan sit at the bottom, the "earlier" line at the top. */}
-          {!s.ended && !s.connected && !s.pin && (s.stopped || s.retry) && (
+          {!s.ended && s.starting && (s.starting.error || !statusInHead) && (
+            <div className="msg note reconnecting" role="status">
+              {s.starting.error ? (
+                <>
+                  The agent did not start: {s.starting.error}{" "}
+                  <button type="button" className="linkish" onClick={() => store.retryStart(s.key)}>
+                    Retry
+                  </button>
+                </>
+              ) : (
+                (startWords(s) ?? "").replace(/^./, (c) => c.toUpperCase()) + " What you send now waits and goes once it is ready."
+              )}
+            </div>
+          )}
+          {!s.ended && !s.starting && !s.connected && !s.pin && (s.stopped || s.retry) && (
             <div className="msg note reconnecting" role="status">
               {s.retry ? `Reconnecting to ${s.agent} (${s.retry})…` : `${s.agent} stopped; starting it again…`} Messages you send meanwhile wait and go when it is back.{" "}
               <button type="button" className="linkish" onClick={() => store.retryNow(s.key)}>
@@ -754,7 +776,20 @@ export function SessionTile({ skey, discussion, bare }: { skey: string; discussi
             // row a sent one becomes (keyed by its qid) is the same row.
             const qrows = qItems.map(({ q, it }, i) => {
               const removable = q.state === "queued" || (q.state === "steered" && caps.unsteer);
-              const qr: QRow = { state: q.state, now: s.working && !s.stopping ? () => store.sendNow(skey) : undefined, remove: removable ? () => store.unqueue(skey, q.id) : undefined };
+              const qr: QRow = {
+                state: q.state,
+                now: s.working && !s.stopping ? () => store.sendNow(skey) : undefined,
+                remove: removable ? () => store.unqueue(skey, q.id) : undefined,
+                edit:
+                  q.state === "queued" && q.atts.length === 0
+                    ? () => {
+                        store.unqueue(skey, q.id);
+                        setText(text.trim() ? q.text + "\n" + text : q.text);
+                        input.current?.focus();
+                      }
+                    : undefined,
+                waiting: !s.connected,
+              };
               return <Row key={q.id} at={s.items.length + i} it={it} cwd={s.cwd} host={s.workspace} skey={skey} q={qr} />;
             });
             qrows.reverse();
@@ -811,7 +846,7 @@ export function SessionTile({ skey, discussion, bare }: { skey: string; discussi
               )}
             </div>
           )}
-          {s.items.length === 0 && <p className="muted">A new session in {s.cwd}.</p>}
+          {s.items.length === 0 && <p className="muted">{!s.connected && !s.starting && !s.retry && !s.stopped && !s.ended ? "Opening the chat…" : `A new session in ${s.cwd}.`}</p>}
         </div>
         </Prof>
         </SessionImages.Provider>

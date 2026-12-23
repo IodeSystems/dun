@@ -10,6 +10,7 @@
 //	ux playproxy …                   the host's end of it, with the sign-in link (forward.go)
 //	ux export … / ux load …          a fixture out of a home, into another (fixture.go)
 //	ux check file|proposal|reply …   a trial's check against the home (check.go)
+//	ux check open-to-screen|change-to-screen|flaps …  the budgets (budget.go)
 //	ux goal task|checks|script|report …  a trial's goal file, and its report (goal.go)
 package main
 

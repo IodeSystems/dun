@@ -66,6 +66,8 @@ type fakeDund struct {
 	down    bool
 	// refused gets each dial refused while down.
 	refused chan struct{}
+	// createErr, when set, is dund's refusal of every create.
+	createErr string
 }
 
 // reply answers a command the bridge sent (from next) with payload, on
@@ -207,6 +209,13 @@ func (f *fakeDund) serve(c net.Conn) {
 		case *proto.Create:
 			f.creates <- *p
 			f.mu.Lock()
+			if f.createErr != "" { // dund's refusal (a taken id)
+				nack := proto.NewEvent(&proto.Ack{Error: f.createErr})
+				nack.Re = cmd.CID
+				f.write(c, nack)
+				f.mu.Unlock()
+				continue
+			}
 			f.missing = false
 			f.write(c, ack)
 			f.mu.Unlock()

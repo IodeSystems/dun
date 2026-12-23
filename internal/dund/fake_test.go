@@ -41,6 +41,29 @@ type fakeSpawner struct {
 	// <session>.pending.json, which the next engine asks again with the
 	// same ask id (harness replay.go).
 	pending map[string]string
+	ran     map[string]bool // the sessions an engine has run for
+	// gate, when set, holds each engine after it has named its session
+	// and said ready, before it reads its input: an engine still starting
+	// (a message sent meanwhile waits in its stdin).
+	gate chan struct{}
+	// written, with gate, is closed as dund starts writing a user
+	// message to a held engine's input.
+	written chan struct{}
+}
+
+// signalWriter closes ch once a Write carries a user message, then
+// writes through.
+type signalWriter struct {
+	io.WriteCloser
+	once sync.Once
+	ch   chan struct{}
+}
+
+func (w *signalWriter) Write(b []byte) (int, error) {
+	if strings.Contains(string(b), `"type":"user"`) {
+		w.once.Do(func() { close(w.ch) })
+	}
+	return w.WriteCloser.Write(b)
 }
 
 // pendingAsk is session id's open replayable question, "" for none.
@@ -74,9 +97,18 @@ func (f *fakeSpawner) Spawn(workspace string, args []string) (Engine, error) {
 	id := fmt.Sprintf("s%d", f.n.Add(1))
 	resumed := false
 	if i := slices.Index(args, "--resume"); i >= 0 {
-		id, resumed = args[i+1], true
+		// A device-made id with no conversation yet (CreateNamed) is a new
+		// session under that id: nothing to replay.
+		id, resumed = args[i+1], !(proto.ValidDeviceSessionID(args[i+1]) && !f.hasRun(args[i+1]))
 	}
-	e := &fakeEngine{done: make(chan struct{}), sp: f, resumed: resumed, ready: ready, counted: resumed}
+	f.mu.Lock()
+	if f.ran == nil {
+		f.ran = map[string]bool{}
+	}
+	f.ran[id] = true
+	gate, written := f.gate, f.written
+	f.mu.Unlock()
+	e := &fakeEngine{done: make(chan struct{}), sp: f, resumed: resumed, ready: ready, counted: resumed, gate: gate}
 	if resumed {
 		n := f.live.Add(1)
 		for m := f.most.Load(); n > m && !f.most.CompareAndSwap(m, n); m = f.most.Load() {
@@ -85,9 +117,19 @@ func (f *fakeSpawner) Spawn(workspace string, args []string) (Engine, error) {
 	var inW io.WriteCloser
 	e.in, inW = io.Pipe()
 	e.stdin = inW
+	if gate != nil && written != nil {
+		e.stdin = &signalWriter{WriteCloser: inW, ch: written}
+	}
 	e.stdoutR, e.stdoutW = io.Pipe()
 	go e.run(id)
 	return e, nil
+}
+
+// hasRun reports whether an engine of session id has run before.
+func (f *fakeSpawner) hasRun(id string) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.ran[id]
 }
 
 // record notes what an engine received ("user <id>: <text>",
@@ -122,6 +164,7 @@ type fakeEngine struct {
 	echoID  string // set by the toolpair/deliveredmsg cases
 	ready   string // its ready event's Version
 	counted bool   // in sp.live
+	gate    chan struct{}
 }
 
 func (e *fakeEngine) emit(enc *json.Encoder, p any) {
@@ -138,6 +181,9 @@ func (e *fakeEngine) run(id string) {
 		e.emit(enc, &proto.History{Items: []proto.HistoryItem{{Kind: "user", Content: "earlier"}}})
 	}
 	e.emit(enc, &proto.Ready{Tools: []string{"exec"}, Version: e.ready, HostsAgents: true})
+	if e.gate != nil {
+		<-e.gate
+	}
 	sc := bufio.NewScanner(e.in)
 	slow, asking := false, false
 	hang := false // "hang": it ignores the stop command, as a wedged engine
