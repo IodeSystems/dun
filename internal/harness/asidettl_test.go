@@ -59,14 +59,18 @@ func TestAside_EscalatesAndWakes(t *testing.T) {
 func TestAside_DeliveredNeverEscalates(t *testing.T) {
 	parallel(t)
 	h := newNoteHarness(t)
-	h.AsideWith("exec #1 quiet for 5m", AsideOpts{EscalateAfter: 20 * time.Millisecond})
+	// 300ms, not 20: the lift must run before the escalation, and on a
+	// loaded machine 20ms passed first (merge gate, 2026-12-22), as in
+	// TestAside_EscalatesAndWakes. The wait below outlasts the escalation
+	// time, so a wake from it would be seen.
+	h.AsideWith("exec #1 quiet for 5m", AsideOpts{EscalateAfter: 300 * time.Millisecond})
 	if got := h.liftQueued("result"); !strings.Contains(got, "quiet for 5m") {
 		t.Fatalf("not lifted: %q", got)
 	}
 	select {
 	case <-h.wake:
 		t.Error("a delivered aside still woke the driver")
-	case <-time.After(100 * time.Millisecond):
+	case <-time.After(600 * time.Millisecond):
 	}
 }
 
