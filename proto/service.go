@@ -170,7 +170,17 @@ type Create struct {
 	// says which. The pick is dund's, so two clients starting at once never
 	// get the same session.
 	ReuseIdle bool `json:"reuse_idle,omitempty"`
+	// ID (with no Resume) is the new session's id, made by the client
+	// (sessionid.go): the engine starts under it. One not of that shape,
+	// or taken (a session dund has, or one starting, or a transcript in
+	// the workspace), is refused (ErrSessionTaken's text). None: the
+	// engine names the session, as ever.
+	ID string `json:"id,omitempty"`
 }
+
+// ErrSessionTaken is the text dund refuses a Create whose ID is taken
+// with; a client matches it (the bridge's -32053, the desk's "taken").
+const ErrSessionTaken = "session id is taken"
 
 // Restart restarts the envelope's session's engine with new flags (same
 // allowlist as create) on the same conversation: a model switch.

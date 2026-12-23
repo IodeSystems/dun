@@ -165,6 +165,9 @@ type outReq struct {
 	// outbox is a session/new's outbox setting (outboxtoggle.go), the
 	// session's once the agent answers.
 	outbox bool
+	// dev is a session/new's device-made id (deviceid.go): desks know the
+	// session by it whatever id the agent answers with.
+	dev string
 	// done, when set, takes the agent's answer (or the gateway's error
 	// when the process exits first) in place of the usual handling: a
 	// request the gateway makes of its own for a desk's (closeempty.go).
@@ -867,6 +870,9 @@ func (a *Agent) fromClientLocked(c peer, m msg) {
 		return
 	}
 	method, sid := m.method(), m.sessionID()
+	if method == "session/new" && !a.checkDeviceSid(c, m) { // deviceid.go
+		return
+	}
 	if method == "session/load" {
 		if s := a.sessions[sid]; s != nil && s.info != nil {
 			if accept, _ := loadOverride(m); accept && s.proc == nil {
@@ -989,6 +995,7 @@ func (a *Agent) fromClientLocked(c peer, m msg) {
 	if method == "session/new" {
 		o.profile = a.profileFor("", m)
 		o.outbox = a.outboxFor("", m)
+		o.dev = deviceSidOf(m)
 	}
 	if method == methodSteering && sid != "" {
 		o.steer, o.steerID = steeringBlocks(m["params"]), steeringID(m["params"])
@@ -1040,7 +1047,7 @@ func (a *Agent) newSession(c peer, m msg, loosened *sandbox.Confirmed) {
 		nm := a.offerSetup(a.withOutboxMeta(m, ob), st)
 		nm, mcp := a.offerBrowser(nm, "")
 		id := a.gid()
-		a.out[idKey(id)] = &outReq{from: c, id: m["id"], method: "session/new", cwd: cwd, mcp: mcp, proc: p, setup: st, loosened: loosened, profile: prof, outbox: ob}
+		a.out[idKey(id)] = &outReq{from: c, id: m["id"], method: "session/new", cwd: cwd, mcp: mcp, proc: p, setup: st, loosened: loosened, profile: prof, outbox: ob, dev: deviceSidOf(m)}
 		if err := a.send(p, nm.withID(id)); err != nil {
 			delete(a.out, idKey(id))
 			c.send(errorResponse(m["id"], codeInternal, err.Error()))
@@ -1364,7 +1371,7 @@ func (a *Agent) answered(o *outReq, m msg) {
 	}
 	if o.method == "session/new" && !failed {
 		if as := m.sessionID(); as != "" {
-			if d := a.deskSid(o.proc, as); d != as {
+			if d := a.deviceSid(o.proc, as, o.dev); d != as {
 				m = m.withSessionID(d)
 			}
 		}
