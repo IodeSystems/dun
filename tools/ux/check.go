@@ -16,9 +16,13 @@ package main
 //	                                 answer: in an item's discussion (of
 //	                                 WHAT: its brief's first line names it),
 //	                                 in a session in DIR
+//	ux check open-to-screen|change-to-screen|flaps …
+//	                                 the budgets, over what the trial's
+//	                                 browser recorded (budget.go)
 //
 // Each reads what dund keeps (its transcripts, plan-asks.json), never the
-// screen. Exit 0 passes; the line it prints says what it found.
+// screen (the budgets read the screen as the trial's browser recorded
+// it). Exit 0 passes; the line it prints says what it found.
 
 import (
 	"bufio"
@@ -35,9 +39,11 @@ import (
 
 func runCheck(args []string, home string) (string, error) {
 	if len(args) == 0 {
-		return "", errors.New("ux check file|proposal|pending|reply|said …")
+		return "", errors.New("ux check file|proposal|pending|reply|said|open-to-screen|change-to-screen|flaps …")
 	}
 	switch args[0] {
+	case "open-to-screen", "change-to-screen", "flaps":
+		return runBudgetCheck(args[0], args[1:], home)
 	case "file":
 		if len(args) != 3 {
 			return "", errors.New("ux check file PATH TEXT")

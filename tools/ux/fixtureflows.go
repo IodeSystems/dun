@@ -85,6 +85,10 @@ func fixtureFlows(req chatRequest) (reply, call, args string, ok bool) {
 	case strings.HasPrefix(first, "discuss one item with the person"), strings.HasPrefix(first, "work step "):
 		return "", "", "", false
 
+	// ---- the core flow (coreflow.go): main
+	case strings.Contains(all, coreRequest):
+		return coreFlow(req)
+
 	// ---- perf: main
 	case strings.Contains(all, perfRequest):
 		writes := toolResults(req, "wrote the plan")
