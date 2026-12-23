@@ -743,7 +743,8 @@ own address) as before. `main.tsx` decides before the desk loads:
 
 **The landing page** keeps no system: it lists only what the person kept
 on it (`dun.systems` in its localStorage: a name and an origin each, nothing
-else), with Forget here; "I have one" keeps another; **Add a system**
+else), with Forget here; two choices, **Join one I have** (below,
+"Joining a device") and **Make a new one**, which
 asks a name and "List it on this page" (on by default), makes the id here
 (16 random bytes), and navigates to `<label>.<apex>/#create=<id, base64url>&name=…`.
 The system's origin takes the fragment only when the id's label is its
@@ -755,8 +756,10 @@ are made at the system's own origin, never at the apex.
 phone's drawer): this system's name and colour (a hue from its label);
 opened, the other systems this origin was given (its own `dun.systems`:
 "Add a system…" here keeps the new one in this switcher) by name, each a
-plain navigation to its origin's root; then Add a system…, Devices…,
-System settings…, Lock. Ctrl+K lists other systems only as **Switch to
+plain navigation to its origin's root, under any apex (a corp relay's
+system and one on beta.dun.iodesystems.com sit in one switcher); then
+Add a system… (Join one I have, or Make a new one where this apex makes
+its own origins), Devices…, System settings…, Lock. Ctrl+K lists other systems only as **Switch to
 <name>** (the same list; nothing of them is searched), and has Devices and
 "> Lock this system". The canary test allows another system's label in one
 place: that origin's `dun.systems`.
@@ -765,6 +768,32 @@ place: that origin's `dun.systems`.
 shows the address to open and the code; the new device's hello carries its
 page's label, and the issuer refuses a device whose label is not the
 system's (a code typed at another system's address joins nothing).
+
+As built (2026-12-23, Carl: his personal system wanted on the corp desk's
+browser, with only the address, the code and nowhere to put them): Add a
+device offers **one link**, `<the system's origin>/#join=<code>`
+(`shell/systems.ts joinLink`), its QR, and the address and the code apart
+for typing. The code is in the fragment, which a browser never sends to a
+server; it is as before single-use, expires in minutes, and only its
+nameplate (a number) reaches the relay; the words are the CPace secret.
+The system's origin, opened with it, takes the code from the address
+before anything else runs (`main.tsx`, `takeJoin`: `history.replaceState`,
+so no history entry keeps it; a `#join=` is dropped wherever the page
+is), holds it in memory (`app.ts join`), and shows Join this system with
+the code filled and Join focused; joining uses it once. The issuing
+device still approves the newcomer ("Device … wants to join …", Approve
+with the authenticator or a passkey, Refuse on the left), and both sides
+still check the label. **Join one I have** (the switcher's Add a
+system…, the landing page) takes the link, or the address and the code
+apart, and a name for the list; it sends nothing from the page it is on:
+it keeps only the name and the address in that origin's `dun.systems`
+and navigates to `<origin>/#join=<code>`, where the join happens at that
+system's own relay. A code is never in a query string (a `?join=` is
+not read), a log line, a request, or another origin's storage
+(`desk/src/relay/join.test.tsx` checks each, and runs Prove isolation's
+`scanOrigin` after a join from the switcher). The browser's own visited-URL
+history may still list the link as first opened; the code in it is spent
+once used and expires in minutes either way.
 
 **The lock.** States (`app.ts HostlessState.lock.state`): `fresh` (made or
 joined in this tab: open until a reload), `locked`, `unlocking`, `open`,

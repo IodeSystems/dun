@@ -138,3 +138,75 @@ export async function takeCreate(label: string, hash = location.hash): Promise<{
     return null;
   }
 }
+
+/**
+ * A join code as a system's Add a device shows it: a number and three
+ * words (relay/system.ts parseCode checks the words against its list at
+ * the system's own origin). Here only its shape, lower-cased and
+ * hyphenated; null when it is not one.
+ */
+export function joinCode(s: string): string | null {
+  const parts = s.trim().toLowerCase().split(/[\s-]+/).filter(Boolean);
+  if (parts.length !== 4 || !/^[0-9]{1,7}$/.test(parts[0]) || !parts.slice(1).every((w) => /^[a-z]{2,12}$/.test(w))) return null;
+  return parts.join("-");
+}
+
+/**
+ * The link Add a device offers: the system's own origin with the code in
+ * the fragment (#join=), which the browser never sends to a server; the
+ * origin takes it from the address at once (takeJoin).
+ */
+export function joinLink(origin: string, code: string): string {
+  const c = joinCode(code);
+  if (!c || !labelOf(origin)) throw new Error("not a system's address and code");
+  return `${new URL(origin).origin}/#join=${c}`;
+}
+
+/**
+ * What a join code this page was sent (joinLink), taken from the address
+ * at once whatever it is (a code joins only at its system's origin, which
+ * checks the label: relay/flows.ts joinAsDevice); null when none.
+ */
+export function takeJoin(hash = location.hash): string | null {
+  const p = new URLSearchParams(hash.replace(/^#/, ""));
+  const c = p.get("join");
+  if (c === null) return null;
+  if (typeof history !== "undefined") history.replaceState(null, "", location.pathname + location.search);
+  return joinCode(c);
+}
+
+/**
+ * Where to join, from what the person pasted: the link (the address with
+ * #join=), or the address and the code apart (the code given wins). The
+ * address is kept as its origin only; its path, query and fragment are
+ * dropped. An address without a scheme gets this page's.
+ */
+export function parseJoin(link: string, code = "", protocol = typeof location !== "undefined" ? location.protocol : "https:"): { url: string; code: string } | { error: string } {
+  let s = link.trim();
+  if (!s) return { error: "Paste the link, or the system's address." };
+  if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(s)) s = `${protocol}//${s}`;
+  let u: URL;
+  try {
+    u = new URL(s);
+  } catch {
+    return { error: "That is not an address." };
+  }
+  if (!labelOf(u.href)) return { error: "That is not a system's address: it looks like https://<32 hex>.<the app's address>." };
+  const given = code.trim() ? joinCode(code) : null;
+  if (code.trim() && !given) return { error: "A code is a number and three words, e.g. 7-guitar-orbit-velvet." };
+  const inLink = new URLSearchParams(u.hash.replace(/^#/, "")).get("join");
+  const c = given ?? (inLink !== null ? joinCode(inLink) : null);
+  if (!c) return { error: inLink !== null ? "The code in that link is not one: copy the link again, or type the code." : "The code too: Add a device shows it beside the address." };
+  return { url: u.origin, code: c };
+}
+
+/**
+ * Joins a system the person has: keeps its name and address in this
+ * origin's list (nothing else of it), then goes to its own origin with the
+ * code in the fragment, where the join happens. Nothing is sent from here.
+ */
+export function joinAt(name: string, url: string, code: string, go: (href: string) => void = (h) => location.assign(h)) {
+  const link = joinLink(url, code);
+  remember(name, url);
+  go(link);
+}

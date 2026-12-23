@@ -13,6 +13,7 @@ import { Approve } from "./Approve";
 import { passkeysHere, passkeyWords } from "./passkey";
 import { SysError } from "./syscalls";
 import { systemColour } from "../shell/origin";
+import { joinLink, labelOf } from "../shell/systems";
 import { fromB64url } from "./bytes";
 import { claim, issue, WrongCodeError, type Issued } from "./pair";
 import { checkInvite, redeem, type Admission as AdmissionInfo, type RelayUser } from "./admit";
@@ -210,6 +211,7 @@ export function Onboard() {
  * landing page (the apex) makes new ones.
  */
 function JoinHere() {
+  const [sent] = useState(() => !!app.get().join); // as the page came: the link's code, taken from the address
   const apex = location.host.slice(location.hostname.indexOf(".") + 1);
   return (
     <div className="center sysPage">
@@ -218,7 +220,7 @@ function JoinHere() {
           <h3>Join this system</h3>
           <span className="hwM">{location.host}</span>
         </div>
-        <p className="small">This is a system's own address. On a device already in it, choose Add a device: it shows a code to type here.</p>
+        {!sent && <p className="small">This is a system's own address. On a device already in it, choose Add a device: it shows a code to type here.</p>}
         <MakeSystem joinOnly />
         <p className="hwNote">
           A new system instead? Make one at <a href={`${location.protocol}//${apex}/`}>{apex}</a>: each gets its own address.
@@ -242,7 +244,9 @@ function MakeSystem({ joinOnly = false }: { joinOnly?: boolean }) {
   const [sysName, setSysName] = useState(create?.name || "Personal");
   const [devName, setDevName] = useState(guessDeviceName);
   const [made, setMade] = useState<Awaited<ReturnType<typeof createSystem>> | null>(null);
-  const [code, setCode] = useState("");
+  // A code the address brought (#join=, taken at once by main.tsx): filled in, used once.
+  const [sent] = useState(() => app.get().join);
+  const [code, setCode] = useState(joinOnly ? (sent ?? "") : "");
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState("");
   const extractable = app.useHostless((s) => s.extractable);
@@ -296,6 +300,7 @@ function MakeSystem({ joinOnly = false }: { joinOnly?: boolean }) {
     const c = parseCode(code);
     if (!c) return setErr("A code is a number and three words, e.g. 7-guitar-orbit-velvet.");
     setErr(null);
+    app.setJoin(null);
     try {
       setBusy("Connecting…");
       const ch = await claim(relayURL(), c);
@@ -414,9 +419,9 @@ function MakeSystem({ joinOnly = false }: { joinOnly?: boolean }) {
               void join();
             }}
           >
-            <p className="small">On a device already in the system, choose Add a device: it shows a code. Type it here.</p>
+            <p className="small">{joinOnly && sent ? "The code came with the link. The device already in the system asks you to approve this one." : "On a device already in the system, choose Add a device: it shows a code. Type it here."}</p>
             <label htmlFor="joinCode">The code</label>
-            <input id="joinCode" className="mono" placeholder="7-guitar-orbit-velvet" value={code} onChange={(e) => setCode(e.target.value)} autoFocus autoCapitalize="none" spellCheck={false} />
+            <input id="joinCode" className="mono" placeholder="7-guitar-orbit-velvet" value={code} onChange={(e) => setCode(e.target.value)} autoFocus={!(joinOnly && sent)} autoCapitalize="none" autoComplete="off" spellCheck={false} />
             <label htmlFor="devName2">This device's name</label>
             <input id="devName2" value={devName} onChange={(e) => setDevName(e.target.value)} maxLength={64} />
             {busy && <p className="muted small" role="status">{busy}</p>}
@@ -427,7 +432,7 @@ function MakeSystem({ joinOnly = false }: { joinOnly?: boolean }) {
                   Back
                 </button>
               )}
-              <button className="primary" type="submit" disabled={!!busy || !code.trim() || !devName.trim()}>
+              <button className="primary" type="submit" disabled={!!busy || !code.trim() || !devName.trim()} autoFocus={joinOnly && !!sent}>
                 Join
               </button>
             </Buttons>
@@ -435,6 +440,57 @@ function MakeSystem({ joinOnly = false }: { joinOnly?: boolean }) {
         )}
         {extractable && <p className="muted small">This browser's WebCrypto lacks Ed25519 or X25519, so this device's keys are kept in a form the page can read.</p>}
     </div>
+  );
+}
+
+/**
+ * Add a device's way in: one link (this system's own address with the code
+ * in the fragment, which no server sees), its QR, and the address and the
+ * code apart for typing. The code works once, briefly, and the person
+ * approves the device here when it arrives.
+ */
+export function DeviceLink({ code }: { code: string }) {
+  // A gateway's own address (no system's origin) has no link: the address and the code only.
+  const link = labelOf(location.origin) ? joinLink(location.origin, code) : "";
+  const [copied, setCopied] = useState(false);
+  if (!link)
+    return (
+      <>
+        <p className="sysPlain mono" aria-label="The address to open">
+          {location.origin}
+        </p>
+        <p className="small">then choose Join with a code, and type:</p>
+        <p className="sysPlain mono" aria-label="The code">
+          {code}
+        </p>
+      </>
+    );
+  return (
+    <>
+      <p className="sysPlain mono" aria-label="The link to open">
+        {link}
+      </p>
+      <Buttons>
+        <button
+          onClick={() =>
+            void navigator.clipboard?.writeText(link).then(
+              () => setCopied(true),
+              () => store.toast("Copy failed: select the link and copy it"),
+            )
+          }
+        >
+          {copied ? "Copied" : "Copy the link"}
+        </button>
+      </Buttons>
+      <div className="sysQR" aria-label="The link's QR code" dangerouslySetInnerHTML={{ __html: renderSVG(link, { ecc: "M", border: 2 }) }} />
+      <p className="small">Or open the address and type the code:</p>
+      <p className="sysPlain mono" aria-label="The address to open">
+        {location.origin}
+      </p>
+      <p className="sysPlain mono" aria-label="The code">
+        {code}
+      </p>
+    </>
   );
 }
 
@@ -821,7 +877,7 @@ function AddByCode({ kind, close, replaces }: { kind: "host" | "device"; close: 
           {!iss && <p className="muted">Asking the relay for a code…</p>}
           {iss && (
             <>
-              <p className="small">{replaces ? `On ${replaces}, run one of these (it joins the system again as a new host; then remove the old entry):` : kind === "host" ? "On the machine to add, run:" : "On the new device, open this system's own address:"}</p>
+              <p className="small">{replaces ? `On ${replaces}, run one of these (it joins the system again as a new host; then remove the old entry):` : kind === "host" ? "On the machine to add, run:" : labelOf(location.origin) ? "On the new device, open this link, or scan it:" : "On the new device, open this address:"}</p>
               {replaces ? (
                 repairLines(iss.code, origin).map((c) => <CommandBlock key={c.line} c={c} />)
               ) : kind === "host" ? (
@@ -829,15 +885,7 @@ function AddByCode({ kind, close, replaces }: { kind: "host" | "device"; close: 
                   {line}
                 </pre>
               ) : (
-                <>
-                  <p className="sysCode mono" aria-label="The address to open">
-                    {location.origin}
-                  </p>
-                  <p className="small">then choose Join with a code, and type:</p>
-                  <p className="sysCode mono" aria-label="The code">
-                    {iss.code}
-                  </p>
-                </>
+                <DeviceLink code={iss.code} />
               )}
               {kind === "host" && (
                 <details className="small">

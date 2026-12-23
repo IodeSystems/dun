@@ -92,6 +92,8 @@ export interface HostlessState {
   label: string;
   /** A new system this page was sent to make (shell/systems.ts newSystem): its id (base64url) and name. */
   create: { id: string; name: string } | null;
+  /** A join code this page was sent (shell/systems.ts joinLink, the address's #join=), kept in memory only until the join uses it. */
+  join: string | null;
   /**
    * The lock: locked (the record sealed, no tunnel), unlocking, open
    * (unlocked: the wrap in memory), fresh (made or joined here, not
@@ -138,6 +140,7 @@ let st: HostlessState = {
   view: null,
   label: "",
   create: null,
+  join: null,
   lock: { state: "fresh", why: "", until: 0, name: "", passkey: false },
   hosts: [],
   dialog: null,
@@ -180,6 +183,8 @@ export function useHostless<T>(sel: (s: HostlessState) => T): T {
 export const openDialog = (d: Dialog) => set({ dialog: d });
 /** The new system this page was sent to make (main.tsx), or none. */
 export const setCreate = (c: HostlessState["create"]) => set({ create: c });
+/** The join code this page was sent (main.tsx), or none once used. */
+export const setJoin = (code: string | null) => set({ join: code });
 
 /** Whether the desk is hostless (asks the server once). */
 export function active(): boolean {
