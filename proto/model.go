@@ -23,7 +23,6 @@ func init() {
 	command[ModelGet]("model_get")
 	event[ModelReply]("model")
 	command[ModelSubscribe]("model_subscribe")
-	event[ModelDelta]("model_delta")
 	command[ModelPut]("model_put")
 }
 
@@ -51,6 +50,9 @@ const (
 	ArtPlan     = "plan"
 	ArtBrief    = "brief"
 	ArtQuestion = "question"
+	// ArtRequest is one of the person's asks to an agent (Your asks,
+	// proto.YourAsk): what they asked, and how it stands.
+	ArtRequest = "request"
 )
 
 // Principal is who owns a record or made a change: a person or an agent,
@@ -125,7 +127,7 @@ func (r Record) Known() bool {
 		return true
 	case RecArtifact:
 		switch r.Kind {
-		case ArtFile, ArtDocument, ArtPlan, ArtBrief, ArtQuestion:
+		case ArtFile, ArtDocument, ArtPlan, ArtBrief, ArtQuestion, ArtRequest:
 			return true
 		}
 	}
@@ -264,6 +266,18 @@ type ArtifactBody struct {
 	Text  string `json:"text,omitempty"`
 }
 
+// RequestBody is a request artifact's body: one of the person's asks to
+// an agent, its words, the chat it was asked in, how it stands (State:
+// proto.YoursHeard …), and Waiting, what it waits on the person for ("" not
+// waiting).
+type RequestBody struct {
+	Title   string   `json:"title"`
+	Chat    string   `json:"chat"`
+	State   string   `json:"state"`
+	Waiting string   `json:"waiting,omitempty"`
+	Source  *YourAsk `json:"source,omitempty"`
+}
+
 // PlanBody is a plan artifact's body: the chat whose plan it is, its goal,
 // its tasks (ids, in the plan's order) and how far it is.
 type PlanBody struct {
@@ -395,8 +409,11 @@ type ModelReply struct {
 }
 
 // ModelSubscribe follows the model on this connection: a ModelReply (as
-// to ModelGet), then a ModelDelta for every change. A subscriber that
-// falls behind is dropped; it subscribes again after its last seq.
+// to ModelGet, its re the command's cid), then a ModelReply with the
+// Deltas of each change as it is made (no re): one derivation's deltas
+// come in one reply, so a reader applies them together and never draws
+// half a change. A subscriber that falls behind is dropped (an ack with
+// the error, no re); it subscribes again after its last seq.
 type ModelSubscribe struct {
 	Since uint64 `json:"since,omitempty"`
 	Epoch string `json:"model_epoch,omitempty"`
@@ -431,9 +448,22 @@ type ModelInput struct {
 	Sessions []ModelSession `json:"sessions,omitempty"`
 	Listing  PlanListing    `json:"listing"`
 	Yours    []YourAsk      `json:"yours,omitempty"`
+	// Live are the requests a running turn waits on (a permission, a
+	// form): the gateway's, of the sessions it holds.
+	Live []ModelLive `json:"live,omitempty"`
 	// Agent is the agent a session with none is opened with (the
 	// gateway's dun agent).
 	Agent string `json:"agent,omitempty"`
+}
+
+// ModelLive is one request a running turn waits on: its id, its session,
+// the ACP method (session/request_permission, elicitation/create) and its
+// question in a line.
+type ModelLive struct {
+	ID       string `json:"id"`
+	Session  string `json:"session"`
+	Method   string `json:"method"`
+	Question string `json:"question,omitempty"`
 }
 
 // ModelSession is one session as a source knows it. A field "" is not
