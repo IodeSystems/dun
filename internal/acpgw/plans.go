@@ -94,6 +94,8 @@ type planRow struct {
 	// Tracked: its tracked steps (proto.TrackedStep), nested across the
 	// merged plans (plansvc.NestTracked).
 	Tracked []trackedRow `json:"tracked,omitempty"`
+	// Finished: every step closed (the listing's finished, served apart).
+	Finished bool `json:"finished,omitempty"`
 }
 
 // trackedRow is a tracked step as the desk reads it (proto.TrackedStep):
@@ -287,7 +289,7 @@ func (s *Server) servePlans(w http.ResponseWriter, r *http.Request) {
 	for _, p := range all {
 		names[p.Session] = p
 	}
-	for _, p := range all {
+	rowOfPlan := func(p proto.OpenPlan) planRow {
 		row := planRow{Session: p.Session, planSession: open(p.Session, p.Name, p.Workspace), Goal: p.Goal, Closed: p.Closed,
 			Total: p.Total, Asks: p.Asks, SpawnedBy: p.SpawnedBy, At: p.At, Steps: []planStepRow{},
 			Queued: p.Queued, Paused: p.Paused, Spend: p.Spend, Budget: p.Budget, SpendUnknown: p.SpendUnknown, WaitingOn: p.WaitingOn}
@@ -314,10 +316,29 @@ func (s *Server) servePlans(w http.ResponseWriter, r *http.Request) {
 			}
 			row.Tracked = append(row.Tracked, tr)
 		}
-		plans = append(plans, row)
+		return row
+	}
+	for _, p := range all {
+		plans = append(plans, rowOfPlan(p))
+	}
+	// The finished plans (every step closed): apart, so nothing counts
+	// them open; the desk shows a finished ask's steps from them.
+	finished := []planRow{}
+	for _, p := range append(gw.Finished, l.Finished...) {
+		k := open(p.Session, p.Name, p.Workspace)
+		if seen[p.Session] || seen[k.Agent+"\x00"+k.SessionID] {
+			continue
+		}
+		seen[p.Session], seen[k.Agent+"\x00"+k.SessionID] = true, true
+		row := rowOfPlan(p)
+		row.Finished = true
+		finished = append(finished, row)
 	}
 	for i := range plans {
 		bySession[plans[i].Session] = &plans[i]
+	}
+	for i := range finished {
+		bySession[finished[i].Session] = &finished[i]
 	}
 	rowOf := func(a proto.StepAsk) askRow {
 		row := askRow{ID: a.ID, Session: a.Session, Step: a.Step, StepTitle: a.StepTitle, Goal: a.Goal, Kind: a.Kind,
@@ -361,7 +382,7 @@ func (s *Server) servePlans(w http.ResponseWriter, r *http.Request) {
 	if steps == nil {
 		steps = []askStepRow{}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"host": s.Name, "dund": up, "plans": plans, "asks": asks, "closed": closed, "askSteps": steps})
+	writeJSON(w, http.StatusOK, map[string]any{"host": s.Name, "dund": up, "plans": plans, "finished": finished, "asks": asks, "closed": closed, "askSteps": steps})
 }
 
 // servePlansAnswer serves POST /plans/answer: the person's answer to an

@@ -11,13 +11,13 @@ import { readFileSync } from "node:fs";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { toPlan } from "../plans/plans";
+import { toAsk, toPlan } from "../plans/plans";
 import { ItemDiscussion } from "../plans/Discussion";
 import type { Logged } from "../recent";
 import { applyNotes, newSession } from "../session";
 import * as store from "../store";
 import * as wm from "../wm";
-import { discussTarget } from "./AskPane";
+import { discussTarget, FocusPane } from "./AskPane";
 import { AskGroups, FreshChat, NewAsk, rightOf } from "./AsksView";
 import { lastFolder, newAskIn, routeNow } from "./data";
 import { asksOf, type Context } from "./model";
@@ -188,5 +188,29 @@ describe("the phone", () => {
     expect(host.querySelector(".asksRow")!.classList.contains("wrap")).toBe(false); // the laptop's: one line each
     const css = readFileSync("src/asks/asks.css", "utf8"); // vitest runs in desk/
     expect(css).toMatch(/\.asksRow\.wrap \.asksRowTitle, \.asksRow\.wrap \.asksRowSignal \{[^}]*white-space: normal[^}]*-webkit-line-clamp: 2/);
+  });
+
+  it("a finished ask's focus leads with its steps and what each made, each openable; nothing needs you is a quiet line", async () => {
+    const fin = toPlan(H, { agent: "dun", sessionId: "d7", session: "d7", cwd: greet.path, goal: "Post", closed: 2, total: 2, finished: true,
+      steps: [{ id: "1", title: "Draft the post", status: "done", files: ["post.md"] }, { id: "2", title: "Proposal: post for #team", status: "dropped" }] })!;
+    const w = toAsk(H, { id: "pa1", session: "d7", agent: "dun", sessionId: "d7", cwd: greet.path, step: "2", kind: "approve", question: "Post it?", status: "withdrawn",
+      artifacts: [{ text: "Friday.", name: "post" }], edits: [{ id: "pa1", session: "d7", step: "2", kind: "withdrawn", version: 1, by: "discussion", at: "2026-12-22T10:00:00Z", reason: "drop this" }] })!;
+    const rows: Logged[] = [{ host: H, agent: "dun", sessionId: "d7", cwd: greet.path, updated: "2026-12-22T10:00:00Z", size: 1, title: "Post for the team", last: "Dropped it." } as Logged];
+    const [a] = asksOf({ contexts: [greet], logged: rows, plans: [fin], asks: [], closed: [w], yours: [] });
+    expect(a.state).toBe("done");
+    await act(async () => root.render(<FocusPane a={a} focus="" />));
+    const text = host.textContent ?? "";
+    expect(text).toContain("Draft the post · done");
+    expect(text).toContain("Proposal: post for #team · withdrawn");
+    expect(text).toContain("post.md · wrote");
+    expect(text).toContain("Withdrawn by its discussion: drop this");
+    expect(text).toContain("Nothing needs you here.");
+    expect(text).not.toContain("Pick a step");
+    const step = [...host.querySelectorAll("button")].find((b) => b.textContent?.startsWith("✓Draft the post"))!;
+    await act(async () => step.click());
+    expect(routeNow().focus).toBe("step:1");
+    const file = [...host.querySelectorAll("button")].find((b) => b.textContent === "post.md · wrote")!;
+    await act(async () => file.click());
+    expect(routeNow().focus).toBe("item:file:/w/greet/post.md");
   });
 });

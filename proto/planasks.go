@@ -330,7 +330,15 @@ type PlanListing struct {
 	// waits on the person, so a surface can show one on its step with its
 	// edits and discussion (docs/decisions.md "Correcting a proposal").
 	Closed []StepAsk `json:"closed,omitempty"`
+	// Finished are the plans every step of which is closed (done or
+	// dropped), newest first, the most recent MaxFinishedPlans: kept apart
+	// from Plans, since nothing of them is open or waits on the person, so
+	// a surface can show what a finished ask did (its steps, their files).
+	Finished []OpenPlan `json:"finished,omitempty"`
 }
+
+// MaxFinishedPlans is how many finished plans a listing keeps.
+const MaxFinishedPlans = 100
 
 // OpenPlan is one session's open plan: its goal, its steps, how many
 // are closed (done or dropped), the open asks on it, and who spawned the

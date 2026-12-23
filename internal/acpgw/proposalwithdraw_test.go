@@ -18,7 +18,7 @@ import (
 // The person withdraws a pending proposal from the desk (POST
 // /plans/withdraw, docs/decisions.md "Correcting a proposal"): a reason
 // is needed; its step is dropped "withdrawn: <reason>", /plans no longer
-// lists it, proposal_status says withdrawn, and the session's desks are
+// lists it (its plan is listed finished), proposal_status says withdrawn, and the session's desks are
 // told the edit (live, not logged).
 func TestProposals_PersonWithdraws(t *testing.T) {
 	s, hs := tasksServer(t, 3)
@@ -72,6 +72,20 @@ func TestProposals_PersonWithdraws(t *testing.T) {
 	_, l := call(t, hs, "GET", "/plans", nil)
 	if as, _ := l["asks"].([]any); len(as) != 0 {
 		t.Fatalf("/plans still lists it: %v", l["asks"])
+	}
+	// Its plan, every step closed, is listed apart as finished, its step
+	// dropped: the desk keeps the ask's checklist; nothing counts it open.
+	if ps, _ := l["plans"].([]any); len(ps) != 0 {
+		t.Fatalf("a finished plan listed open: %v", ps)
+	}
+	fin, _ := l["finished"].([]any)
+	if len(fin) != 1 {
+		t.Fatalf("finished: %v", l["finished"])
+	}
+	fp := fin[0].(map[string]any)
+	steps, _ := fp["steps"].([]any)
+	if fp["finished"] != true || len(steps) != 1 || steps[0].(map[string]any)["status"] != "dropped" {
+		t.Fatalf("the finished plan: %v", fp)
 	}
 	if out := tool("proposal_status", map[string]any{"id": p.ID}); !strings.Contains(out, "withdrawn") {
 		t.Fatalf("status: %s", out)

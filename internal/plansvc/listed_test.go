@@ -20,7 +20,7 @@ func (f fakeListing) ScheduledIdle(id string) bool { return f.sched[id] }
 
 // One listing for both hosts: the steps as the clients see them, the
 // owner's run, the counts, the tracked steps nested across plans, a closed
-// plan left out, plans with asks first.
+// plan listed apart (Finished), plans with asks first.
 func TestListing(t *testing.T) {
 	parse := func(text string) ListedPlan {
 		g, probs := planfile.Parse(text)
@@ -44,6 +44,9 @@ func TestListing(t *testing.T) {
 		asks: []proto.StepAsk{{ID: "pa1", Session: "s1", Step: "1", Kind: proto.AskChoose, At: "2026-12-17T00:00:00Z"}}})
 	if len(l.Plans) != 2 || l.Plans[0].Session != "s1" || l.Plans[1].Session != "o1" || len(l.Asks) != 1 {
 		t.Fatalf("%+v", l.Plans)
+	}
+	if len(l.Finished) != 1 || l.Finished[0].Session != "s0" || l.Finished[0].Closed != 1 || len(l.Finished[0].Steps) != 1 || l.Finished[0].Steps[0].Status != "done" {
+		t.Fatalf("the finished plan, apart: %+v", l.Finished)
 	}
 	c, o := l.Plans[0], l.Plans[1]
 	if c.Asks != 1 || c.Closed != 1 || c.Total != 3 || c.Steps[0].Ask != proto.AskChoose || c.Steps[0].BlockedBy != "you" ||

@@ -53,7 +53,8 @@ type ListingSource interface {
 
 // Listing is src's open plans (a plan with a step not closed) and asks:
 // plans with asks first, then the most recently changed; asks newest
-// first. A step's owner line is shown only when a child works it (the
+// first. A plan with every step closed is listed apart, in Finished, the
+// newest first (its steps only: nothing of it is tracked or waits). A step's owner line is shown only when a child works it (the
 // parent's own marks are bookkeeping).
 func Listing(src ListingSource) proto.PlanListing {
 	out := proto.PlanListing{Plans: []proto.OpenPlan{}, Asks: []proto.StepAsk{}}
@@ -110,7 +111,8 @@ func Listing(src ListingSource) proto.PlanListing {
 			op.Steps = append(op.Steps, st)
 		}
 		if op.Closed == op.Total {
-			continue // done: not an open plan
+			out.Finished = append(out.Finished, op) // done: not an open plan
+			continue
 		}
 		op.WaitingOn = WaitingOn(&g)
 		op.Tracked = Tracked(&g, TrackOpts{Plan: p.Session, Asks: byStep[p.Session], Scheduled: src.ScheduledIdle})
@@ -130,6 +132,10 @@ func Listing(src ListingSource) proto.PlanListing {
 		return a.At > b.At
 	})
 	sort.SliceStable(out.Asks, func(i, j int) bool { return out.Asks[i].At > out.Asks[j].At })
+	sort.SliceStable(out.Finished, func(i, j int) bool { return out.Finished[i].At > out.Finished[j].At })
+	if len(out.Finished) > proto.MaxFinishedPlans {
+		out.Finished = out.Finished[:proto.MaxFinishedPlans]
+	}
 	return out
 }
 

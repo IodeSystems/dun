@@ -166,14 +166,51 @@ export function FocusPane({ a, focus }: { a: Ask; focus: string }) {
   return <Overview a={a} />;
 }
 
-/** Nothing waits on the person: where it stands. */
+/** A closed step's outcome in a word: done, withdrawn (its proposal taken back), dropped. */
+export function outcomeOf(s: StepView): string {
+  if (s.mark === "done") return "done";
+  if (s.mark !== "dropped") return "";
+  return s.items.some((i) => i.kind === "ask" && i.ask?.status === "withdrawn") ? "withdrawn" : "dropped";
+}
+
+/** Nothing waits on the person: where it stands. A finished ask leads with what it did: its steps, each with its outcome and its files, each openable. */
 function Overview({ a }: { a: Ask }) {
+  const done = a.state === "done";
+  const open = (f: string) => go({ focus: f, chat: false, discuss: false });
+  const made = (its: Item[]) => its.filter((i) => i.kind === "file" || i.kind === "report" || i.kind === "url" || i.kind === "ask"); // what it made and decided; its helpers are How it went's
+  const item = (it: Item) => (
+    <li key={it.key}>
+      <button type="button" className="asksItem" onClick={() => open(itemFocus(it))}>
+        {itemWords(it, a)}
+        {it.made && <span className="asksQuiet"> · {it.made}</span>}
+      </button>
+    </li>
+  );
   return (
     <div className="asksFocus">
-      <p className="asksLabel">{a.state === "done" ? "Done" : a.state === "planning" ? "Planning" : "Working"}</p>
+      <p className="asksLabel">{done ? "Done" : a.state === "planning" ? "Planning" : "Working"}</p>
       <h2 className="asksFocusTitle">{a.title}</h2>
       {a.signal && <p className="asksSignal">{a.signal}</p>}
-      <p className="asksQuiet">Nothing needs you here. Pick a step or an item to open it.</p>
+      {done && made(a.items).length > 0 && <ul className="asksItems asksOutputs">{made(a.items).map(item)}</ul>}
+      {done && a.steps.length > 0 && (
+        <ol className="asksSteps" aria-label="What it did">
+          {a.steps.map((s) => (
+            <li key={s.step.id} className={"asksStep " + s.mark}>
+              <button type="button" className="asksStepHead" onClick={() => open("step:" + s.step.id)}>
+                <span className="asksMark" aria-hidden>
+                  {MARK_GLYPH[s.mark]}
+                </span>
+                <span className="asksStepTitle">
+                  {s.step.title}
+                  {outcomeOf(s) && <span className="asksQuiet"> · {outcomeOf(s)}</span>}
+                </span>
+              </button>
+              {made(s.items).length > 0 && <ul className="asksItems asksOutputs">{made(s.items).map(item)}</ul>}
+            </li>
+          ))}
+        </ol>
+      )}
+      <p className="asksQuiet">{done ? "Nothing needs you here." : "Nothing needs you here. Pick a step or an item to open it."}</p>
     </div>
   );
 }
