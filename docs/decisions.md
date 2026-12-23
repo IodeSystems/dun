@@ -11438,3 +11438,39 @@ discussion a tap away. `dunctl revise` and `withdraw`, and the gateway's
 revise and withdraw tools, take the step or the proposal's id. The parent
 of decision 3 is the session that spawned the proposer (`spawnedBy`): it
 withdraws by id, and dund drops the proposer's step and tells it.
+
+## New chats get ids made on the device (Carl 2026-12-23)
+
+Opening a chat, making an ask or adding a context shows its screen at
+once (docs/product.md tenet 9, F16). The desk waited for session/new to
+answer before it made a chat's window, because the window is keyed by the
+session's id and only the host named sessions. Now the desk names a new
+chat as the person asks for it: `YYYYMMDD-HHMMSS-` and eight of [0-9a-z],
+never all digits (desk/src/sessionid.ts, proto/sessionid.go). The time
+first keeps a listing by id a listing by creation time, as the engine's
+own ids are; the random part keeps two devices asking in the same second
+apart, and its letters keep it apart from an engine id's collision counter
+(`-2`).
+
+- **Where the id goes.** session/new's `_meta.dun.id`. The gateway checks
+  the shape and refuses an id it holds or has a log of (-32053,
+  internal/acpgw/deviceid.go); an agent that names its own sessions is
+  known to desks by the device's id (the session's agentID, the alias
+  deskSid already uses). dun's bridge passes it as `proto.Create.ID`;
+  dund's CreateNamed starts the engine with `--resume <id>` (with no
+  transcript, a resume is a new conversation under that id), refusing a
+  taken id: a session it has, one starting (waited for, then refused, so
+  the asker loads it), or a transcript in the workspace. Without an id,
+  everything is as before; an older host that ignores it answers with its
+  own id, and the desk moves the window and its queue there (rekey).
+- **The window carries its pending start** (`Win.start`): a reload before
+  the host answered starts it again under the same id, and a -32053 means
+  it started, so it is loaded.
+- **The composer's queue is kept on the device** (desk/src/keptqueue.ts)
+  until the host has each message: held ones (editable, removable), and
+  sent ones until their turn answers. After a reload a sent message the
+  replayed log has is dropped, one it lacks is held again: sent once.
+- **A start that fails says so in place**, with Retry (the same id); the
+  composer keeps what was typed.
+
+Measured before and after: docs/notes/instant-open.md.
