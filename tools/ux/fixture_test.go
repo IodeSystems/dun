@@ -173,6 +173,10 @@ func TestCheck_ReplyProposalFile(t *testing.T) {
 	fail("reply", "who wrote", "-in", "work")
 	ok("reply", "who wrote", "-about", "x")
 	fail("reply", "who wrote", "-about", "friday-summary.md")
+	ok("reply", "who wrote", "-with", "Discuss one item") // the same chat
+	fail("reply", "who wrote", "-with", "hello there")    // asked in another chat
+	ok("reply", "hello there", "-with", "!who wrote")     // a chat of its own
+	fail("reply", "who wrote", "-with", "!discuss one")
 	if _, err := runCheck([]string{"reply", "hello there", "-discussion"}, h); err == nil || !strings.Contains(err.Error(), "the main chat") {
 		t.Errorf("asked in the main chat, not a discussion: %v", err)
 	}

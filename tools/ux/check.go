@@ -96,8 +96,9 @@ func runCheck(args []string, home string) (string, error) {
 		disc := fs.Bool("discussion", false, "in an item's discussion")
 		about := fs.String("about", "", "in the discussion of this item (its brief's first line names it)")
 		in := fs.String("in", "", "in a session in this folder (under the home)")
+		with := fs.String("with", "", "in the session where the person also said this (the same chat); \"!TEXT\": where they never said it (another chat)")
 		if len(args) < 2 {
-			return "", errors.New("ux check reply TEXT [-discussion] [-about WHAT] [-in DIR]")
+			return "", errors.New("ux check reply TEXT [-discussion] [-about WHAT] [-in DIR] [-with TEXT]")
 		}
 		if err := fs.Parse(args[2:]); err != nil {
 			return "", err
@@ -106,7 +107,7 @@ func runCheck(args []string, home string) (string, error) {
 		if *in != "" {
 			dir = absUnder(home, *in)
 		}
-		return findReply(home, args[1], *disc || *about != "", *about, dir)
+		return findReply(home, args[1], *disc || *about != "", *about, dir, *with)
 	case "said":
 		fs := flag.NewFlagSet("said", flag.ContinueOnError)
 		count := fs.Int("count", -1, "exactly this many (-1: at least one); 0 holds for -within")
@@ -257,11 +258,13 @@ func checkPending(home, want string, count int, within time.Duration) (string, e
 
 // findReply looks through dund's transcripts for a person's message
 // holding text that an answer came after.
-func findReply(home, text string, discussion bool, about, dir string) (string, error) {
+func findReply(home, text string, discussion bool, about, dir, with string) (string, error) {
 	homes, workspaces := projectHomes(home), sessionWorkspaces(home)
 	root := filepath.Join(home, ".dun", "sessions")
-	want := strings.ToLower(text)
-	var found, heard, heardElse string
+	want, also := strings.ToLower(text), strings.ToLower(with)
+	apart := strings.HasPrefix(also, "!")
+	also = strings.TrimPrefix(also, "!")
+	var found, heard, heardElse, heardApart string
 	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() || !strings.HasSuffix(p, ".jsonl") || found != "" {
 			return err
@@ -272,7 +275,7 @@ func findReply(home, text string, discussion bool, about, dir string) (string, e
 		if dir != "" && homes[filepath.Base(filepath.Dir(p))] != dir && workspaces[strings.SplitN(d.Name(), ".", 2)[0]] != dir {
 			return nil
 		}
-		first, asked, answered := "", false, false
+		first, asked, answered, withIt := "", false, false, with == "" || apart
 		f, err := os.Open(p)
 		if err != nil {
 			return nil
@@ -298,6 +301,9 @@ func findReply(home, text string, discussion bool, about, dir string) (string, e
 					asked = true
 					heard = p
 				}
+				if also != "" && strings.Contains(strings.ToLower(c), also) {
+					withIt = !apart
+				}
 			case "assistant":
 				if asked && strings.TrimSpace(c) != "" {
 					answered = true
@@ -306,7 +312,10 @@ func findReply(home, text string, discussion bool, about, dir string) (string, e
 		}
 		head, _, _ := strings.Cut(first, "\n")
 		inDiscussion := strings.HasPrefix(first, "Discuss one item with the person") && strings.Contains(strings.ToLower(head), strings.ToLower(about))
-		if asked && answered && (!discussion || inDiscussion) {
+		if asked && answered && !withIt && heardApart == "" {
+			heardApart = rel(home, p)
+		}
+		if asked && answered && withIt && (!discussion || inDiscussion) {
 			found = p
 		}
 		if asked && discussion && !inDiscussion && heardElse == "" {
@@ -327,6 +336,9 @@ func findReply(home, text string, discussion bool, about, dir string) (string, e
 		}
 		if about != "" {
 			where += " of " + about
+		}
+		if heardApart != "" {
+			return "", fmt.Errorf("%q got an answer in %s, not the chat wanted (-with %q)", text, heardApart, with)
 		}
 		if heardElse != "" {
 			return "", fmt.Errorf("%q was sent, but not%s: in %s", text, where, heardElse)
