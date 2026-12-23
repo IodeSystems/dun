@@ -90,3 +90,5 @@
 /* the phone's rows: the words needed to decide wrap to two lines (round 2: cut off by an ellipsis) */
 .asksRow.wrap .asksRowTitle, .asksRow.wrap .asksRowSignal { white-space: normal; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
 .asksIn { color: var(--muted); white-space: nowrap; }
+.asksFocus .asksSteps, .asksFocus > .asksOutputs { margin: var(--sp-3) 0; }
+.asksStep .asksOutputs .asksItem { padding-left: calc(1.2em + var(--sp-2) * 2); }

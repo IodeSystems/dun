@@ -119,6 +119,16 @@ describe("the asks", () => {
     expect(solo[0].items.map((i) => i.key)).toEqual(["ask:pa1"]);
   });
 
+  it("a finished plan (the listing's finished) keeps its steps on a done ask", () => {
+    const fin = plan("a", greet.path, [{ id: "1", title: "Draft", status: "done", files: ["draft.md"] }, { id: "2", title: "Proposal: post for #team", status: "dropped" }], { finished: true, closed: 2 });
+    expect(fin.finished).toBe(true);
+    const as = asksOf(input({ logged: [row("a", greet.path, { title: "A", last: "Dropped the post." })], plans: [fin] }));
+    expect(as[0].state).toBe("done");
+    expect(as[0].needs).toHaveLength(0);
+    expect(as[0].steps.map((s) => [s.step.title, s.mark])).toEqual([["Draft", "done"], ["Proposal: post for #team", "dropped"]]);
+    expect(as[0].steps[0].items.map((i) => i.title)).toEqual(["draft.md"]);
+  });
+
   it("a descendant waiting on the person makes its ask need them", () => {
     const q = toAsk(H, { id: "q1", session: "o1", agent: "dun", sessionId: "o1", cwd: site.path, step: "1", kind: "clarify", question: "Which page?" })!;
     const as = asksOf(input({ logged: [row("r1", greet.path, { title: "Ship" }), row("o1", site.path, { spawnedBy: "r1" })], asks: [q] }));
@@ -184,7 +194,7 @@ describe("a plan step's chain", () => {
   });
 
   it("lists a plain ask's files and links under the ask itself", () => {
-    const solo = asksOf(input({ logged: [row("s", greet.path, { title: "Mockups" })], texts: { [`${H}/dun/s`]: { said: ["See mockups/home.html and http://localhost:5173/"], wrote: ["/home/sam/greet/mockups/home.html"] } } }))[0];
+    const solo = asksOf(input({ logged: [row("s", greet.path, { title: "Mockups" })], texts: { [`${H}/dun/s`]: { said: ["See mockups/home.html and http://localhost:5173/"], wrote: ["$DUN_PLAN", "/home/sam/greet/$DUN_PLAN", "/home/sam/greet/mockups/home.html"] } } }))[0]; // $DUN_PLAN: its plan file, by its variable, no item
     expect(solo.items.map((i) => [i.kind, i.made, i.step])).toEqual([
       ["file", "wrote", ""],
       ["url", "refers to", ""],

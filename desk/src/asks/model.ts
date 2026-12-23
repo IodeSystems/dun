@@ -249,6 +249,7 @@ function refItems(owner: Node, step: string, text: SessionText | undefined, cwd:
   const cands: Cand[] = text.said.flatMap((t) => scanProse(t));
   for (const p of text.wrote) cands.unshift({ kind: "path", path: p, raw: p });
   for (const c of cands) {
+    if (c.kind === "path" && isVarPath(c.path)) continue; // a variable, not a path ($DUN_PLAN: its plan file)
     const ref = c.kind === "url" ? c.url : abs(c.path, owner.cwd);
     if (!ref || seen.has(ref) || ref.includes("/.dun/")) continue; // its plan file is no item
     seen.add(ref);
@@ -256,6 +257,9 @@ function refItems(owner: Node, step: string, text: SessionText | undefined, cwd:
   }
   return out;
 }
+
+/** A path that names a variable ("$DUN_PLAN", or one a tool made absolute, "/w/work/$DUN_PLAN"): no file of its own. */
+export const isVarPath = (p: string) => /(^|\/)\$\w/.test(p);
 
 /** A path as an absolute one: a relative one against dir. */
 export function abs(p: string, dir: string): string {
@@ -331,7 +335,7 @@ function stateOf(root: Node, tree: Node[], needs: Need[]): { state: AskState; si
   if (needs.length > 0 || tree.some((n) => n.row?.activity === "waiting")) return { state: "needs", signal: stepLine || last };
   if (root.row?.archived) return { state: "done", signal: last || "closed" };
   const sub = tree.slice(1).some(busy) || tree.slice(1).some((n) => n.plan?.steps.some((s) => s.status === "doing"));
-  if (plan) return { state: "working", signal: stepLine || (plan.queued ? "queued" : last) };
+  if (plan && !plan.finished) return { state: "working", signal: stepLine || (plan.queued ? "queued" : last) };
   if (sub) return { state: "working", signal: last };
   if (busy(root)) return { state: "planning", signal: "Planning" + (last ? " · " + last : "") };
   return { state: "done", signal: last };

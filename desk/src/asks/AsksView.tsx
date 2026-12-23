@@ -213,7 +213,7 @@ function AskOpen({ a }: { a: Ask }) {
         <AskPlan a={a} focus={r.focus} onFocus={(f) => go({ focus: f, chat: false, discuss: false })} />
       </aside>
       <main className="asksRight" aria-label="In focus">
-        {r.chat ? <HowItWent a={a} /> : <FocusPane a={a} focus={r.focus} />}
+        {r.chat ? <HowItWent a={a} /> : <FocusPane a={a} focus={r.focus} beside />}
       </main>
       {r.discuss && !r.chat && <DiscussPane a={a} focus={r.focus} onClose={() => go({ discuss: false })} />}
     </div>

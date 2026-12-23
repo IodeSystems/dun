@@ -144,8 +144,8 @@ function useHeld(n: Ask["root"] | undefined): string {
   return k;
 }
 
-/** The item in focus, open. */
-export function FocusPane({ a, focus }: { a: Ask; focus: string }) {
+/** The item in focus, open. beside: the plan column shows beside it (the laptop's), so a done ask's focus need not list its steps again. */
+export function FocusPane({ a, focus, beside }: { a: Ask; focus: string; beside?: boolean }) {
   const f = focus || focusOf(a) || "";
   if (f.startsWith("ask:")) {
     const ask = a.needs.find((n) => n.kind === "ask" && n.ask.id === f.slice(4));
@@ -163,17 +163,56 @@ export function FocusPane({ a, focus }: { a: Ask; focus: string }) {
     const it = [...a.items, ...a.steps.flatMap((s) => s.items)].find((i) => i.key === k);
     if (it) return <ItemFocus key={it.key} a={a} it={it} />;
   }
-  return <Overview a={a} />;
+  return <Overview a={a} beside={beside} />;
 }
 
-/** Nothing waits on the person: where it stands. */
-function Overview({ a }: { a: Ask }) {
+/** A closed step's outcome in a word: done, withdrawn (its proposal taken back), dropped. */
+export function outcomeOf(s: StepView): string {
+  if (s.mark === "done") return "done";
+  if (s.mark !== "dropped") return "";
+  return s.items.some((i) => i.kind === "ask" && i.ask?.status === "withdrawn") ? "withdrawn" : "dropped";
+}
+
+/** Nothing waits on the person: where it stands. A finished ask leads with what it did: with the plan beside it, its last words and the files it made; without (the phone's), its steps too, each with its outcome and its files. Each openable. */
+function Overview({ a, beside }: { a: Ask; beside?: boolean }) {
+  const done = a.state === "done";
+  const open = (f: string) => go({ focus: f, chat: false, discuss: false });
+  const made = (its: Item[]) => its.filter((i) => i.kind === "file" || i.kind === "report" || i.kind === "url" || i.kind === "ask"); // what it made and decided; its helpers are How it went's
+  const files = [...a.items, ...a.steps.flatMap((s) => s.items)].filter((i, n, all) => (i.kind === "file" || i.kind === "report" || i.kind === "url") && all.findIndex((j) => j.key === i.key) === n);
+  const item = (it: Item) => (
+    <li key={it.key}>
+      <button type="button" className="asksItem" onClick={() => open(itemFocus(it))}>
+        {itemWords(it, a)}
+        {it.made && <span className="asksQuiet"> · {it.made}</span>}
+      </button>
+    </li>
+  );
   return (
     <div className="asksFocus">
-      <p className="asksLabel">{a.state === "done" ? "Done" : a.state === "planning" ? "Planning" : "Working"}</p>
+      <p className="asksLabel">{done ? "Done" : a.state === "planning" ? "Planning" : "Working"}</p>
       <h2 className="asksFocusTitle">{a.title}</h2>
       {a.signal && <p className="asksSignal">{a.signal}</p>}
-      <p className="asksQuiet">Nothing needs you here. Pick a step or an item to open it.</p>
+      {done && beside && files.length > 0 && <ul className="asksItems asksOutputs">{files.map(item)}</ul>}
+      {done && !beside && made(a.items).length > 0 && <ul className="asksItems asksOutputs">{made(a.items).map(item)}</ul>}
+      {done && !beside && a.steps.length > 0 && (
+        <ol className="asksSteps" aria-label="What it did">
+          {a.steps.map((s) => (
+            <li key={s.step.id} className={"asksStep " + s.mark}>
+              <button type="button" className="asksStepHead" onClick={() => open("step:" + s.step.id)}>
+                <span className="asksMark" aria-hidden>
+                  {MARK_GLYPH[s.mark]}
+                </span>
+                <span className="asksStepTitle">
+                  {s.step.title}
+                  {outcomeOf(s) && <span className="asksQuiet"> · {outcomeOf(s)}</span>}
+                </span>
+              </button>
+              {made(s.items).length > 0 && <ul className="asksItems asksOutputs">{made(s.items).map(item)}</ul>}
+            </li>
+          ))}
+        </ol>
+      )}
+      <p className="asksQuiet">{done ? "Nothing needs you here." : "Nothing needs you here. Pick a step or an item to open it."}</p>
     </div>
   );
 }

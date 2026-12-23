@@ -274,7 +274,7 @@ through what is on screen:
 A goal file says the task (`## Task`, the only text the driver gets, in
 RUN/BRIEF.md), its checks (`## Checks`: `ux check reply|proposal|file …`
 against what dund keeps in the machine, or `screen "<text>"` on the last
-screen) and per view the commands a person would type (`## Script: old`,
+screen, `screen -not "<text>"` for text it must not show) and per view the commands a person would type (`## Script: old`,
 `## Script: asks`; a line that starts with no command is prose). The
 scripts are the harness's own test: `--script` runs them instead of a
 driver, and tools/ux goal_test.go holds every goal to a script for both

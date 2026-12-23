@@ -825,7 +825,17 @@ state is derived from what exists; nothing new is stored:
 | needs you | a step of its tree waits on the person: a proposal, an ask node, a live request, a step blocked on them, or one of their asks (Your asks) on a session of the tree |
 | working | a plan of the tree is open (a step `[>]`, or steps to go), or a sub-agent runs |
 | planning | no plan yet, and its engine is busy |
-| done | every step is closed (the plan is no longer listed), the session is archived, or it answered and is idle |
+| done | every step is closed (the plan is listed apart, as finished), the session is archived, or it answered and is idle |
+
+A finished plan (every step done or dropped) is listed apart from the open
+ones (proto.PlanListing.Finished, `/plans`' `finished`, the newest
+proto.MaxFinishedPlans), so nothing counts it open or as needing the
+person, and the done ask keeps its checklist in the plan column. Its
+focus, with nothing in focus, leads with what it did: its last words and
+the files it made, each openable, the steps not listed twice; on the phone,
+where no plan column is beside it, each step too, with how it ended (done,
+withdrawn, dropped) and the files under it. "Nothing needs you here." is a
+quiet line last (docs/decisions.md "What opens").
 
 ### Carl's decisions (2026-12-21)
 

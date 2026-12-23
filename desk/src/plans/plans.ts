@@ -147,6 +147,8 @@ export interface Plan extends PlanSession {
   spendUnknown?: boolean;
   /** The title of the plan it waits on (an open step's need on another plan's step not done). */
   waitingOn?: string;
+  /** Every step closed (the listing's finished): nothing of it is open or waits on the person. */
+  finished?: boolean;
   /** Its tracked steps, in the plan's order. */
   tracked: TrackedStep[];
 }
@@ -437,6 +439,7 @@ export function toPlan(host: string, r: any): Plan | undefined {
   if (num(r.budget) > 0) p.budget = num(r.budget);
   if (r.spendUnknown === true) p.spendUnknown = true;
   if (str(r.waitingOn)) p.waitingOn = r.waitingOn;
+  if (r.finished === true) p.finished = true;
   return p;
 }
 
@@ -718,6 +721,7 @@ let plans: Record<string, Plan[]> = {}; // by host
 let asks: Record<string, PlanAsk[]> = {}; // by host
 let askSteps: Record<string, AskStepItem[]> = {}; // by host: the ask steps whose owner stopped or ended
 let closed: Record<string, PlanAsk[]> = {}; // by host: the proposals withdrawn or dropped, shown on their step
+let finished: Record<string, Plan[]> = {}; // by host: the plans every step of which is closed, apart from plans
 let fetched: Record<string, number> = {};
 // The asks the person answered from this page, by host and id, and when:
 // gone from the queue at once, and kept as "closing" while the step that
@@ -731,7 +735,7 @@ let marks = 0; // answered's count: n orders them, and a read knows the marks ma
 // the one under way is done.
 let reading: Record<string, Promise<void>> = {};
 let again: Record<string, boolean> = {};
-let snap = { plans: [] as Plan[], asks: [] as PlanAsk[], askSteps: [] as AskStepItem[], answered: [] as PlanAsk[], closed: [] as PlanAsk[] };
+let snap = { plans: [] as Plan[], asks: [] as PlanAsk[], askSteps: [] as AskStepItem[], answered: [] as PlanAsk[], closed: [] as PlanAsk[], finished: [] as Plan[] };
 const subs = new Set<() => void>();
 const FRESH_MS = 20_000;
 const POLL_MS = 30_000;
@@ -758,7 +762,7 @@ function emit() {
     if (listed.has(k) || closing(m.a, all, steps)) done.push(m.a);
     else delete answered[k];
   }
-  snap = { plans: all, asks: sortAsks(Object.values(asks).flat()), askSteps: steps, answered: done.sort((x, y) => answered[keyOf(y)].n - answered[keyOf(x)].n), closed: Object.values(closed).flat() };
+  snap = { plans: all, asks: sortAsks(Object.values(asks).flat()), askSteps: steps, answered: done.sort((x, y) => answered[keyOf(y)].n - answered[keyOf(x)].n), closed: Object.values(closed).flat(), finished: Object.values(finished).flat() };
   for (const f of subs) f();
 }
 
@@ -806,6 +810,7 @@ async function readPlans(host: string): Promise<void> {
         delete asks[host];
         delete askSteps[host];
         delete closed[host];
+        delete finished[host];
         emit();
       }
       return;
@@ -813,6 +818,7 @@ async function readPlans(host: string): Promise<void> {
     const j = await r.json();
     plans = { ...plans, [host]: (Array.isArray(j?.plans) ? j.plans : []).map((x: unknown) => toPlan(host, x)).filter((x: Plan | undefined): x is Plan => !!x) };
     asks = { ...asks, [host]: (Array.isArray(j?.asks) ? j.asks : []).map((x: unknown) => toAsk(host, x)).filter((x: PlanAsk | undefined): x is PlanAsk => !!x) };
+    finished = { ...finished, [host]: (Array.isArray(j?.finished) ? j.finished : []).map((x: unknown) => toPlan(host, x)).filter((x: Plan | undefined): x is Plan => !!x).map((x: Plan) => ({ ...x, finished: true })) };
     closed = { ...closed, [host]: (Array.isArray(j?.closed) ? j.closed : []).map((x: unknown) => toAsk(host, x)).filter((x: PlanAsk | undefined): x is PlanAsk => !!x && !!x.status) };
     askSteps = { ...askSteps, [host]: (Array.isArray(j?.askSteps) ? j.askSteps : []).map((x: unknown) => toAskStep(host, x)).filter((x: AskStepItem | undefined): x is AskStepItem => !!x) };
     // Still open in a read made after it was marked: the answer did not take (an engine that queued the message).
@@ -829,7 +835,7 @@ function subscribe(f: () => void) {
 }
 
 /** Every reachable host's plans and asks, read as needed and every POLL_MS while the page shows. */
-export function usePlans(st: Pick<State, "hosts">): { plans: Plan[]; asks: PlanAsk[]; askSteps: AskStepItem[]; answered: PlanAsk[]; closed: PlanAsk[] } {
+export function usePlans(st: Pick<State, "hosts">): { plans: Plan[]; asks: PlanAsk[]; askSteps: AskStepItem[]; answered: PlanAsk[]; closed: PlanAsk[]; finished: Plan[] } {
   const v = useSyncExternalStore(subscribe, () => snap);
   const names = st.hosts.filter((h) => h.reachable).map((h) => h.name).join("\n");
   useEffect(() => {
@@ -853,7 +859,7 @@ export const onPlans = (f: () => void) => subscribe(f);
 export const plansLoaded = (host: string) => host in asks;
 
 /** What is known now, without reading again (a window that only shows it). */
-export function usePlansNow(): { plans: Plan[]; asks: PlanAsk[]; askSteps: AskStepItem[]; answered: PlanAsk[]; closed: PlanAsk[] } {
+export function usePlansNow(): { plans: Plan[]; asks: PlanAsk[]; askSteps: AskStepItem[]; answered: PlanAsk[]; closed: PlanAsk[]; finished: Plan[] } {
   return useSyncExternalStore(subscribe, () => snap);
 }
 

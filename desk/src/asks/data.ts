@@ -148,7 +148,7 @@ export function useAsks(live: boolean): { contexts: Context[]; asks: Ask[] } {
   const reachable = hosts.filter((h) => h.reachable).map((h) => h.name);
   const projects = useProjects(reachable);
   const logged = useLogged({ hosts });
-  const { plans, asks, closed } = usePlans({ hosts });
+  const { plans, asks, closed, finished } = usePlans({ hosts });
   const yours = useYours({ hosts });
   const sessions = store.useStore((s) => s.sessions);
   const key = reachable.join("\n");
@@ -190,6 +190,6 @@ export function useAsks(live: boolean): { contexts: Context[]; asks: Ask[] } {
       if (!t) textCache.set(s, (t = textOf(s)));
       texts[k] = t;
     }
-    return { contexts, asks: asksOf({ contexts, logged: [...rows, ...pending], plans, asks, closed, yours, texts }) };
-  }, [projects, logged, plans, asks, closed, yours, sessions, key]);
+    return { contexts, asks: asksOf({ contexts, logged: [...rows, ...pending], plans: [...plans, ...finished], asks, closed, yours, texts }) };
+  }, [projects, logged, plans, finished, asks, closed, yours, sessions, key]);
 }

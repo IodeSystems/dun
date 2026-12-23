@@ -3,7 +3,12 @@ kind: flow
 title: "Review what a finished ask did — Asks view"
 summary: >-
   ux/goals/finished-ask.md on the site fixture, in the Asks view: the context,
-  the done ask, How it went (its chat), its file. Passes.
+  the done ask, How it went (its chat), its file. Passes. Proposed
+  (changed): a finished ask's focus leads with what it did: its last words
+  and the files it made, each openable (on the phone its steps too, with
+  how each ended); a plan every step
+  of which is closed is listed apart (the listing's finished), so it keeps
+  its checklist (ux/goals/finished-plan.md, on perf: fails before, passes).
 structure: desk
 goal: ux/goals/finished-ask.md
 view: asks
@@ -90,10 +95,10 @@ nodes:
       - {type: "trial", target: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/finished-ask-asks/steps/02-click.png", title: "trial evidence: step 2", relevance: "The trial's screen after step 2 of finished-ask's asks-view script, on the site fixture: evidence of the edge into this state, not its render.", implies: "If the trial's picture and the render differ, the render is the code today and the trial is when it was walked: re-run the trial to compare."}
   - id: ask
     kind: screen-state
-    status: current
+    status: changed
     title: "the done ask open"
-    summary: "Left: launch-checklist.md · wrote, \"▸ How it went · 1 action\". Right: Done, its last words, \"Nothing needs you here\"."
-    serves: [AskOpen, AskPlan, FocusPane]
+    summary: "Left: launch-checklist.md · wrote, \"▸ How it went · 1 action\". Right: Done, its last words, the files it made (\"launch-checklist.md · wrote\", \"friday-summary.md · wrote\"), each openable, \"Nothing needs you here.\" a quiet line last; its steps stay in the plan column, kept once every step closed. On the phone (no plan column beside it) the focus lists each step with how it ended (\"… · done\", \"… · withdrawn\") and its files too. Was: Done, its last words, \"Nothing needs you here. Pick a step or an item to open it.\", the plan gone once every step closed."
+    serves: [AskOpen, AskPlan, FocusPane, asksData, plansStore, epPlans]
     states:
       - fixture: site
         variant: typical
@@ -101,15 +106,21 @@ nodes:
       - fixture: many
         variant: many
         select: {ask: "Collect the action items", context: "notes", view: "asks"}
+      - fixture: perf
+        variant: done
+        select: {ask: "Can we summarize the work done on friday?", context: "work", view: "asks"}
+        replay: ["click Discuss", "click Ask about this item", "type drop this, the team does not need the post", "key Enter", "click work", "click Can we summarize the work done on friday?", "until Withdrawn by its discussion"]
+        chain: finished-plan-asks
     artifacts:
       - {type: "decision", target: "docs/decisions.md#what-opens-the-signal-of-the-thing-in-focus-carl-2026-12-20", title: "What opens: the signal of the thing in focus (Carl 2026-12-20)", relevance: "Rules what this screen leads with: the thing the person must read or decide on, itemized and open; the process (thinking, tool calls, briefs) folded one click away.", implies: "A change here keeps the focused item open and the process folded behind a summary that hints at churn; no borders, chips or cards to itemize it."}
-      - {type: "decision", target: "docs/decisions.md#an-ask-is-a-blocker-node-the-blocking-call-is-its-sugar-carl-2026-12-18", title: "An ask is a blocker node; the blocking call is its sugar (Carl 2026-12-18)", relevance: "An ask is a node in the plan that blocks the step after it; the screen shows that node.", implies: "When the plan closes, its ask nodes go with it: a view of a finished ask must keep what came of them some other way."}
+      - {type: "decision", target: "docs/decisions.md#an-ask-is-a-blocker-node-the-blocking-call-is-its-sugar-carl-2026-12-18", title: "An ask is a blocker node; the blocking call is its sugar (Carl 2026-12-18)", relevance: "An ask is a node in the plan that blocks the step after it; the screen shows that node.", implies: "When the plan closes its ask nodes stay on it: the listing keeps a finished plan apart (finished), and the focus shows each step with how it ended."}
       - {type: "decision", target: "docs/decisions.md#the-asks-view-contexts-asks-and-the-agent-chain-carl-2026-12-21", title: "The Asks view: contexts, asks and the agent chain (Carl 2026-12-21)", relevance: "Drawn by AskOpen: defines what the Asks view is: contexts are the gateway's projects, an ask is one root session and its agent chain, its state derived with nothing stored.", implies: "The view must stay derived from sessions, /plans and your asks (no new store), and the old desk stays beside it until the phases say otherwise."}
       - {type: "doc", target: "docs/asks.md#the-model", title: "docs/asks.md: Contexts and asks: the model", relevance: "Drawn by AskOpen: the model this node derives: contexts, asks, the agent chain per plan node, items and their discussions.", implies: "State is derived, not stored: a change adds to the derivation (asks/model.ts), not a cache."}
       - {type: "decision", target: "docs/decisions.md#the-plan-is-a-watched-file-carl-2026-12-17", title: "The plan is a watched file (Carl 2026-12-17)", relevance: "Drawn by AskPlan: a plan is a file the agent edits and the plan service watches; what this node shows is read back from it.", implies: "Keys built from the plan read back change when the file changes: anything that holds a key across a re-read must survive it."}
       - {type: "doc", target: "docs/asks.md#the-agent-chain-per-plan-node", title: "docs/asks.md: The agent chain per plan node", relevance: "Drawn by AskPlan: each plan step carries its runner and its items; this is what the plan column lists.", implies: "A step with no items still shows its runner; a step's items stay under it."}
       - {type: "doc", target: "docs/asks.md#the-asks-view-as-built-phase-1", title: "docs/asks.md: The Asks view (as built, phase 1)", relevance: "Drawn by FocusPane: how phase 1 of the Asks view is built: the contexts rail, the asks by state, an ask open with its plan and the item in focus.", implies: "Phase 1 is a working desk beside the old one; a change here is a phase step and must leave the old view working."}
       - {type: "issue", target: "i_1ma631mhze31nk65qx9ahp", title: "One plan: an ask step the store holds never reaches the plan file an agent edits", relevance: "The plan this node reads can disagree with the plan file the agent edits: an ask step lives only in the store.", implies: "Anything derived from the plan (steps, items, an ask's state) must use the one plan; counting steps two ways is the bug."}
+      - {type: "trial", target: "/mnt/ssd/games/.cache/dun-ux/trial-finished-plan-asks-20261222-193615/report.md", title: "ux/goals/finished-plan.md: the finished plan kept, PASS (FAIL before: trial-finished-plan-asks-20261222-192734)", relevance: "On perf, the last open step withdrawn: the plan column keeps the three steps, the focus shows the last words and the files they wrote, each once.", implies: "A change here keeps a finished ask's steps and files in focus; its plan must stay listed (finished) once every step closed."}
       - {type: "trial", target: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/finished-ask-asks/steps/03-click.png", title: "trial evidence: step 3", relevance: "The trial's screen after step 3 of finished-ask's asks-view script, on the site fixture: evidence of the edge into this state, not its render.", implies: "If the trial's picture and the render differ, the render is the code today and the trial is when it was walked: re-run the trial to compare."}
   - id: how
     kind: screen-state

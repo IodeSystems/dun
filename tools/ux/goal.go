@@ -9,8 +9,8 @@ package main
 //	<what the driver is told: the only text it gets>
 //
 //	## Checks
-//	- <what is checked>: `ux check …` (run in the machine) or `screen "<text>"`
-//	  (the screen at the end shows it)
+//	- <what is checked>: `ux check …` (run in the machine), `screen "<text>"`
+//	  (the screen at the end shows it) or `screen -not "<text>"` (it does not)
 //
 //	## Script: asks            the commands a person would type, one a line,
 //	look                       for that view ("asks", "old"): the harness's
