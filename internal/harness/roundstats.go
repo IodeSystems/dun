@@ -2,6 +2,7 @@ package harness
 
 import (
 	"encoding/json"
+	"maps"
 	"math"
 	"os"
 	"path/filepath"
@@ -1016,8 +1017,8 @@ func (l *StatsLedger) each(since time.Time, fn func(RoundStat)) {
 type UsageTotals struct {
 	Session    string    `json:"session,omitempty"`
 	Turn       int       `json:"turn,omitempty"`
-	Since      time.Time `json:"since,omitempty"`
-	Until      time.Time `json:"until,omitempty"`
+	Since      time.Time `json:"since,omitzero"`
+	Until      time.Time `json:"until,omitzero"`
 	Rounds     int       `json:"rounds"`
 	Prompt     int       `json:"prompt"`
 	Cached     int       `json:"cached"`
@@ -1027,6 +1028,9 @@ type UsageTotals struct {
 	Currency   string    `json:"currency,omitempty"`
 	Costed     int       `json:"costed,omitempty"` // rounds whose cost was reported
 	Mixed      bool      `json:"mixed,omitempty"`  // costed rounds in more than one currency
+	// Costs is each currency's own sum, set only when Mixed: the figure
+	// names every currency it spent in, and adds none to another.
+	Costs map[string]float64 `json:"costs,omitempty"`
 }
 
 func addUsageTotals(t *UsageTotals, r RoundStat) {
@@ -1039,13 +1043,58 @@ func addUsageTotals(t *UsageTotals, r RoundStat) {
 		return
 	}
 	t.Costed++
-	switch {
-	case t.Currency == "":
+	if t.Costed == 1 {
 		t.Currency, t.Cost = r.Currency, r.Cost
-	case r.Currency == t.Currency:
-		t.Cost += r.Cost
+		return
+	}
+	t.addCost(r.Currency, r.Cost)
+}
+
+// addCost folds amount in currency cur into a cost t already has: summed
+// into Cost in t's first currency, and once a second currency turns up,
+// kept apart in Costs with Mixed set.
+func (t *UsageTotals) addCost(cur string, amount float64) {
+	switch {
+	case cur == t.Currency:
+		t.Cost += amount
+		if t.Costs != nil {
+			t.Costs[cur] += amount
+		}
 	default:
+		if t.Costs == nil {
+			t.Costs = map[string]float64{t.Currency: t.Cost}
+		}
 		t.Mixed = true
+		t.Costs[cur] += amount
+	}
+}
+
+// Add folds o into t: its rounds, tokens and costs, each currency apart.
+func (t *UsageTotals) Add(o UsageTotals) {
+	t.Rounds += o.Rounds
+	t.Prompt += o.Prompt
+	t.Cached += o.Cached
+	t.CacheWrite += o.CacheWrite
+	t.Completion += o.Completion
+	if o.Costed == 0 {
+		return
+	}
+	first := t.Costed == 0
+	t.Costed += o.Costed
+	if first {
+		t.Currency, t.Cost, t.Mixed = o.Currency, o.Cost, o.Mixed
+		if o.Costs != nil {
+			t.Costs = maps.Clone(o.Costs)
+		}
+		return
+	}
+	if o.Costs == nil {
+		t.addCost(o.Currency, o.Cost)
+		return
+	}
+	curs := slices.Sorted(maps.Keys(o.Costs))
+	for _, c := range curs {
+		t.addCost(c, o.Costs[c])
 	}
 }
 
