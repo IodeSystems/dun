@@ -1,0 +1,129 @@
+graph: flow-new-ask-asks
+judge: a fresh agent, 2026-12-22
+intent:
+  - claim: new-ask.asks.1
+    status: matched
+    node: contexts
+    by: ["2:b4"]
+    note: Run 2 reads the toggle showing the Asks view in place of the desk; neither run names "kept in this browser" or the Desk view switch back (toggle.ts, the rail's foot).
+  - claim: new-ask.asks.2
+    status: missing
+    node: contexts
+    note: The flow starts already in the Asks view (select view asks); the side bar's first row (SideNav) and the empty desk's "Open the Asks view" (EmptyDesk) are built but no state or edge draws the way in.
+  - claim: new-ask.asks.3
+    status: matched
+    node: contexts
+    by: ["1:b4", "2:b3", "2:b23"]
+    note: '"Other folders" for an ask in no project (model.ts railOf) is not read by either run.'
+  - claim: new-ask.asks.4
+    status: matched
+    node: contexts
+    by: ["1:b1", "1:b3", "2:b2", "2:b25"]
+  - claim: new-ask.asks.5
+    status: matched
+    node: site
+    by: ["1:b7", "2:b6"]
+  - claim: new-ask.asks.6
+    status: matched
+    node: fresh
+    by: ["1:b9", "1:b14", "1:b18", "2:b9", "2:b11", "2:b24"]
+  - claim: new-ask.asks.7
+    status: matched
+    node: fresh
+    by: ["1:b13", "2:b10"]
+  - claim: new-ask.asks.8
+    status: matched
+    node: reply
+    by: ["1:b19", "2:b19"]
+    note: Both read only the first words; the session's title first (model.ts asksOf, root.row.title) is not read.
+  - claim: new-ask.asks.9
+    status: matched
+    node: site
+    by: ["1:b5", "1:b6", "2:b6", "2:b7"]
+    note: Both read Working and Done only; the site fixture has nothing waiting, so Needs you (model.ts GROUPS) never shows in this flow.
+  - claim: new-ask.asks.10
+    status: missing
+    reader_omitted: true
+    node: site
+    note: model.ts stateOf derives needs, planning, working and done from the sessions and plans, nothing stored; useAsks (asksData) feeds it.
+  - claim: new-ask.asks.11
+    status: missing
+    reader_omitted: true
+    node: site
+    note: AsksDesk's AskOpen shows the title, AskPlan and the folded HowItWent; its words are "N actions · K helpers" (model.ts howText), not tool calls and sub-agents. The flow never opens an ask.
+  - claim: new-ask.asks.12
+    status: missing
+    reader_omitted: true
+    node: reply
+    note: SessionTile folds runs of tool calls (tools/fold, tools/groups.ts with a failed count) and leaves the answer open.
+  - claim: new-ask.asks.13
+    status: missing
+    reader_omitted: true
+    node: site
+    note: asks.css keeps rows, the rail and the panes borderless (border 0, background only), no chips or cards.
+  - claim: new-ask.asks.14
+    status: missing
+    reader_omitted: true
+    node: contexts
+    note: AsksPhone is one list across the contexts, rows tagged "context · title", New ask with "in <context> ▾"; run 2 (b5) only says there is a phone layout.
+  - claim: new-ask.asks.15
+    status: missing
+    node: contexts
+    note: The switch into the Asks view (SideNav's first row; the phone's menu) is before the flow's first state; only the Desk view switch back is in the cited code.
+  - claim: new-ask.asks.16
+    status: missing
+    reader_omitted: true
+    node: reply
+    note: The gateway's rename nudge (internal/acpgw/names.go) is cited on reply by the "Sessions name themselves" decision, and model.ts takes the session's title first; neither run reads it.
+extra:
+  - by: ["1:b2", "2:b1"]
+    node: contexts
+    text: The Asks view opens on the first context (greet, empty, "No asks here yet."), not on the context with work.
+  - by: ["1:b12", "2:b10"]
+    node: fresh
+    text: The new ask's chat is headed "New ask · site · ~/site", naming the context and its folder.
+  - by: ["1:b15", "2:b15"]
+    node: composing
+    text: A click on the message box puts the cursor in the composer labelled "Message site…".
+  - by: ["1:b16", "2:b16"]
+    node: composing
+    text: Under the message box sit This computer, Tool calls, Servers and rules, Done when, Model and thinking, and Send.
+  - by: ["1:b17", "2:b17"]
+    node: typed
+    text: Typing puts the question in the box and sends nothing until Enter.
+  - by: ["1:b20", "2:b18"]
+    node: reply
+    text: The reply is read in the new ask's chat beside the list, which stays open after sending.
+  - by: ["1:b21", "2:b20"]
+    node: reply
+    text: The asks are re-read every 4 seconds while the view shows and at each turn's end.
+  - by: ["1:b8"]
+    node: site
+    text: A context with a very long name is still selectable and shows its asks.
+  - by: ["1:b10"]
+    node: fresh
+    text: A context with no folder path has no New ask.
+  - by: ["1:b11"]
+    node: fresh
+    text: New ask remembers the folder last asked in on that host, in local storage.
+  - by: ["2:b8"]
+    node: asksRoute
+    text: Which context, ask or new chat is open is held in the page and not in the URL.
+  - by: ["2:b12"]
+    node: sessionsStore
+    text: A message sent before the connection is up is queued until it connects.
+  - by: ["2:b13"]
+    node: AcpConn
+    text: The session talks to its agent over one reconnecting websocket per agent at /a/<agent>/acp.
+  - by: ["2:b14"]
+    node: epAcp
+    text: The gateway relays that websocket to the managed dun agent.
+  - by: ["2:b21"]
+    node: logged
+    text: Each host's live and earlier sessions are fetched and feed the asks and the side bar.
+  - by: ["2:b22"]
+    node: epSessions
+    text: GET /sessions returns the host's sessions with their last line and activity.
+agreement:
+  run1: {claims: 21, also_in_run2: 18}
+  run2: {claims: 25, also_in_run1: 16}

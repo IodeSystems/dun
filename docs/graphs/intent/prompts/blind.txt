@@ -1,0 +1,22 @@
+You are describing, from the outside, what one part of a software system does. You have never seen its requirements, and must not look for them.
+
+Read ONLY:
+- the graph file GRAPHIN (YAML: nodes are components, stores, routes, endpoints, services or screen states; edges are uses/calls/reads, seams between areas, or a person's click/type/key; specs are Given/When/Then)
+- EXTRA
+- source code files under <repo> that the graph cites (its `source`, `stuck_at`, `wire`, `contract` entries), to confirm what a node does.
+
+Do NOT read, grep or open: anything under docs/ in that repo (in particular docs/asks.md, docs/decisions.md, docs/design.md, docs/graphs/ and docs/graphs/intent/), ux/goals/, CLAUDE.md, AGENTS.md, README files, git log or commit messages, or any other file in the scratchpad. Code comments are fine to read.
+
+Task: write 12 to 25 claims about what this part of the system DOES: observable behaviour, as a person using the desk or a neighbouring component would see it. One plain sentence each, present tense, no judgement of whether it is good. Cover every node at least once. Prefer what is shown, what an action leads to, what is kept or sent, and where the person can get stuck.
+
+Write the result as YAML to OUTFILE, exactly this shape:
+
+graph: GRAPHNAME
+run: RUN
+claims:
+  - id: bN            # b1, b2, ...
+    node: <a node id from the graph, the one the claim is mostly about>
+    text: <one sentence>
+    evidence: {file: <repo-relative path>, symbol: <name>}   # or text: <literal> ; the graph file itself is fine as evidence
+
+Validate it parses (python3 -c 'import yaml,sys; yaml.safe_load(open(sys.argv[1]))' OUTFILE). Reply only: done <number of claims>.

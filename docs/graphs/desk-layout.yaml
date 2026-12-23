@@ -60,6 +60,8 @@ nodes:
       - {type: "doc", target: "docs/asks.md#phases-each-one-ships-a-working-desk-old-beside-new", title: "docs/asks.md: Phases (each one ships a working desk; old beside new)", relevance: "The Asks view arrives in phases, each a working desk with the old view beside it.", implies: "A change belongs to a phase and must not break the old view while the new one grows."}
       - {type: "code", target: "desk/src/App.tsx#AsksShell", title: "App.tsx: AsksShell", relevance: "Where the page chooses the Asks view over the tiled desk.", implies: "Both views are in one page behind one switch: a change keeps the old desk reachable (\"Desk view\")."}
       - {type: "trial", target: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/new-ask-asks/report.md", title: "trial: new-ask in the asks view (PASS)", relevance: "The trial of ux/goals/new-ask.md in the asks view went through this node (flow-new-ask-asks).", implies: "A change here is checked by re-running this trial: it passes today and must keep passing."}
+      - {type: "finding", finding: "missing", target: "docs/graphs/intent/desk-layout.yaml#layout.18", title: "The old desk on a phone: one window, recents, the drawer", relevance: "App chooses the phone layout, but the graph has no node for it, so what the old desk is on a phone is not drawn.", implies: "A phone node (phone/Phone.tsx) is needed: one window, the open windows as recents, the side bar as a drawer with the same sections; a side-bar change must reach it too.", evidence: [{file: docs/decisions.md, lines: "5052-5070"}, {file: docs/dun-acp.md, lines: "3963-3965"}, {file: desk/src/phone/Phone.tsx, symbol: Phone}, {file: desk/src/App.tsx, symbol: App}]}
+      - {type: "finding", finding: "extra", target: "docs/graphs/intent/blind/desk-layout.1.yaml#b1", title: "Sign-in first, and a pop-out mode", relevance: "The page gates on sign-in and has a pop-out window mode, which the layout intent never names.", implies: "Sign-in and pop-out are part of what the page can be; a layout change must keep both routes working.", evidence: [{file: desk/src/App.tsx, symbol: App}]}
   - id: asksToggle
     kind: store
     status: current
@@ -101,6 +103,7 @@ nodes:
       - {type: "trial", target: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/discuss-artifact-old/report.md", title: "trial: discuss-artifact in the old view (FAIL)", relevance: "The trial of ux/goals/discuss-artifact.md in the old view went through this node (flow-discuss-artifact-old).", implies: "This trial fails today; a fix that goes through this node is proven when it passes."}
       - {type: "trial", target: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/finished-ask-old/report.md", title: "trial: finished-ask in the old view (PASS)", relevance: "The trial of ux/goals/finished-ask.md in the old view went through this node (flow-finished-ask-old).", implies: "A change here is checked by re-running this trial: it passes today and must keep passing."}
       - {type: "trial", target: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/new-ask-old/report.md", title: "trial: new-ask in the old view (PASS)", relevance: "The trial of ux/goals/new-ask.md in the old view went through this node (flow-new-ask-old).", implies: "A change here is checked by re-running this trial: it passes today and must keep passing."}
+      - {type: "finding", finding: "missing", target: "docs/graphs/intent/desk-layout.yaml#layout.13", title: "The tile rules: 400 px least width, where a new window goes", relevance: "The tiled desk's layout rules are the old view's core, and this node shows only that tiles draw windows by kind.", implies: "The graph must draw wm.ts (MIN_W, the leftmost column, a split with no room becoming a tab with a toast) before a change to tiling can be checked against it.", evidence: [{file: docs/decisions.md, lines: "7322-7363"}, {file: desk/src/wm.ts, symbol: MIN_W}, {file: desk/src/App.tsx, symbol: Tile}]}
   - id: SideNav
     kind: component
     status: current
@@ -126,6 +129,7 @@ nodes:
       - {type: "trial", target: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/discuss-artifact-old/report.md", title: "trial: discuss-artifact in the old view (FAIL)", relevance: "The trial of ux/goals/discuss-artifact.md in the old view went through this node (flow-discuss-artifact-old).", implies: "This trial fails today; a fix that goes through this node is proven when it passes."}
       - {type: "trial", target: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/finished-ask-old/report.md", title: "trial: finished-ask in the old view (PASS)", relevance: "The trial of ux/goals/finished-ask.md in the old view went through this node (flow-finished-ask-old).", implies: "A change here is checked by re-running this trial: it passes today and must keep passing."}
       - {type: "trial", target: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/new-ask-old/report.md", title: "trial: new-ask in the old view (PASS)", relevance: "The trial of ux/goals/new-ask.md in the old view went through this node (flow-new-ask-old).", implies: "A change here is checked by re-running this trial: it passes today and must keep passing."}
+      - {type: "finding", finding: "extra", target: "docs/graphs/intent/blind/desk-layout.1.yaml#b6", title: "Your asks and Tasks sections in the side bar", relevance: "The side bar has Your asks and Tasks among its sections; the intent's sections are Waiting on you, Pinned, Today, Earlier and the docked lists.", implies: "The intent from the docs is behind the build here: the sections decision (the desk's six sections) needs to name them, or the intent does.", evidence: [{file: desk/src/nav/SideNav.tsx, symbol: SideNav}]}
   - id: QueueRow
     kind: component
     status: current
@@ -145,6 +149,7 @@ nodes:
       - {type: "code", target: "desk/src/plans/waitqueue.ts#itemLabel", title: "waitqueue.ts: itemLabel", relevance: "The row's words: \"<who> proposes: <what>\" or the question.", implies: "The label is the row's whole signal; a long one must clip, not wrap the side bar."}
       - {type: "trial", target: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/approve-proposal-old/report.md", title: "trial: approve-proposal in the old view (PASS)", relevance: "The trial of ux/goals/approve-proposal.md in the old view went through this node (flow-approve-proposal-old).", implies: "A change here is checked by re-running this trial: it passes today and must keep passing."}
       - {type: "trial", target: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/discuss-artifact-old/report.md", title: "trial: discuss-artifact in the old view (FAIL)", relevance: "The trial of ux/goals/discuss-artifact.md in the old view went through this node (flow-discuss-artifact-old).", implies: "This trial fails today; a fix that goes through this node is proven when it passes."}
+      - {type: "finding", finding: "extra", target: "docs/graphs/intent/blind/desk-layout.1.yaml#b7", title: "A pin on each Waiting on you row", relevance: "Each waiting row carries a pin, which the one-list decision does not mention.", implies: "A pin is a second control on a row whose whole signal is its label; the docs should say what pinning a waiting item does.", evidence: [{file: desk/src/nav/SideNav.tsx, symbol: QueueRow}]}
   - id: EmptyDesk
     kind: component
     status: current
@@ -164,6 +169,7 @@ nodes:
       - {type: "trial", target: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/discuss-artifact-old/report.md", title: "trial: discuss-artifact in the old view (FAIL)", relevance: "The trial of ux/goals/discuss-artifact.md in the old view went through this node (flow-discuss-artifact-old).", implies: "This trial fails today; a fix that goes through this node is proven when it passes."}
       - {type: "trial", target: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/finished-ask-old/report.md", title: "trial: finished-ask in the old view (PASS)", relevance: "The trial of ux/goals/finished-ask.md in the old view went through this node (flow-finished-ask-old).", implies: "A change here is checked by re-running this trial: it passes today and must keep passing."}
       - {type: "trial", target: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/new-ask-old/report.md", title: "trial: new-ask in the old view (PASS)", relevance: "The trial of ux/goals/new-ask.md in the old view went through this node (flow-new-ask-old).", implies: "A change here is checked by re-running this trial: it passes today and must keep passing."}
+      - {type: "finding", finding: "extra", target: "docs/graphs/intent/blind/desk-layout.1.yaml#b8", title: "The empty desk's offers: Still running, Previous, New session per agent, Open", relevance: "The intent asks only that an empty desk lead to the Asks view; the build fills it with four more offers.", implies: "These offers compete with the way to the Asks view; a decision should say what an empty desk shows, or the list keeps growing.", evidence: [{file: desk/src/EmptyDesk.tsx, symbol: EmptyDesk}]}
   - id: PreviousList
     kind: component
     status: current
@@ -182,6 +188,7 @@ nodes:
       - {type: "code", target: "desk/src/SessionList.tsx#openPrevious", title: "SessionList.tsx: openPrevious", relevance: "Opening a previous session resumes it in a window.", implies: "Rows that share a name are told apart by their first words; a change keeps the words."}
       - {type: "trial", target: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/finished-ask-old/report.md", title: "trial: finished-ask in the old view (PASS)", relevance: "The trial of ux/goals/finished-ask.md in the old view went through this node (flow-finished-ask-old).", implies: "A change here is checked by re-running this trial: it passes today and must keep passing."}
       - {type: "trial", target: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/new-ask-old/report.md", title: "trial: new-ask in the old view (PASS)", relevance: "The trial of ux/goals/new-ask.md in the old view went through this node (flow-new-ask-old).", implies: "A change here is checked by re-running this trial: it passes today and must keep passing."}
+      - {type: "finding", finding: "extra", target: "docs/graphs/intent/blind/desk-layout.1.yaml#b9", title: "Previous sessions: newest first, name and last reply", relevance: "The empty desk's previous sessions list is built and read, but the layout intent never asks for it.", implies: "Its order and row words are undocumented; a change to them has no stated rule to keep.", evidence: [{file: desk/src/SessionList.tsx, symbol: PreviousList}]}
   - id: AsksView
     kind: component
     status: current
@@ -294,6 +301,7 @@ nodes:
       - {type: "trial", target: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/approve-proposal-asks/report.md", title: "trial: approve-proposal in the asks view (PASS)", relevance: "The trial of ux/goals/approve-proposal.md in the asks view went through this node (flow-approve-proposal-asks).", implies: "A change here is checked by re-running this trial: it passes today and must keep passing."}
       - {type: "trial", target: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/discuss-artifact-asks/report.md", title: "trial: discuss-artifact in the asks view (FAIL)", relevance: "The trial of ux/goals/discuss-artifact.md in the asks view went through this node (flow-discuss-artifact-asks).", implies: "This trial fails today; a fix that goes through this node is proven when it passes."}
       - {type: "trial", target: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/finished-ask-asks/report.md", title: "trial: finished-ask in the asks view (PASS)", relevance: "The trial of ux/goals/finished-ask.md in the asks view went through this node (flow-finished-ask-asks).", implies: "A change here is checked by re-running this trial: it passes today and must keep passing."}
+      - {type: "finding", finding: "extra", target: "docs/graphs/intent/blind/desk-layout.1.yaml#b16", title: "Files written listed above the steps; an action count on How it went", relevance: "The intent nests items under their steps; the build also lists the ask's own files at the top and counts actions on How it went.", implies: "Top-level files and the action count are design the docs do not hold; docs/asks.md should say them or the plan drops them.", evidence: [{file: desk/src/asks/AskPane.tsx, symbol: AskPlan}, {file: desk/src/asks/model.ts, symbol: howText}]}
   - id: FocusPane
     kind: component
     status: current
@@ -313,6 +321,7 @@ nodes:
       - {type: "trial", target: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/approve-proposal-asks/report.md", title: "trial: approve-proposal in the asks view (PASS)", relevance: "The trial of ux/goals/approve-proposal.md in the asks view went through this node (flow-approve-proposal-asks).", implies: "A change here is checked by re-running this trial: it passes today and must keep passing."}
       - {type: "trial", target: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/discuss-artifact-asks/report.md", title: "trial: discuss-artifact in the asks view (FAIL)", relevance: "The trial of ux/goals/discuss-artifact.md in the asks view went through this node (flow-discuss-artifact-asks).", implies: "This trial fails today; a fix that goes through this node is proven when it passes."}
       - {type: "trial", target: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/finished-ask-asks/report.md", title: "trial: finished-ask in the asks view (PASS)", relevance: "The trial of ux/goals/finished-ask.md in the asks view went through this node (flow-finished-ask-asks).", implies: "A change here is checked by re-running this trial: it passes today and must keep passing."}
+      - {type: "finding", finding: "extra", target: "docs/graphs/intent/blind/desk-layout.1.yaml#b17", title: "An unknown focus key falls back to \"Nothing needs you here\"", relevance: "When a plan re-read re-keys an item, the focus pane loses it and shows the Overview; the intent says an ask opens on its first need.", implies: "This fallback is how the discuss-artifact trial gets stuck: focus keys must survive a plan re-read, or the fallback must go to the first need.", evidence: [{file: desk/src/asks/AskPane.tsx, symbol: Overview}, {file: docs/asks.md, lines: "946-951"}]}
   - id: asksRoute
     kind: route
     status: current
@@ -330,6 +339,7 @@ nodes:
       - {type: "trial", target: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/discuss-artifact-asks/report.md", title: "trial: discuss-artifact in the asks view (FAIL)", relevance: "The trial of ux/goals/discuss-artifact.md in the asks view went through this node (flow-discuss-artifact-asks).", implies: "This trial fails today; a fix that goes through this node is proven when it passes."}
       - {type: "trial", target: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/finished-ask-asks/report.md", title: "trial: finished-ask in the asks view (PASS)", relevance: "The trial of ux/goals/finished-ask.md in the asks view went through this node (flow-finished-ask-asks).", implies: "A change here is checked by re-running this trial: it passes today and must keep passing."}
       - {type: "trial", target: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/new-ask-asks/report.md", title: "trial: new-ask in the asks view (PASS)", relevance: "The trial of ux/goals/new-ask.md in the asks view went through this node (flow-new-ask-asks).", implies: "A change here is checked by re-running this trial: it passes today and must keep passing."}
+      - {type: "finding", finding: "extra", target: "docs/graphs/intent/blind/desk-layout.1.yaml#b18", title: "The Asks view's place is not in the URL", relevance: "The route (context, ask, focus, chat, discuss, fresh) lives in the page only; the intent says nothing either way.", implies: "A reload or a shared link loses the open ask; whether an ask should be linkable is a decision for Carl.", evidence: [{file: desk/src/asks/data.ts, symbol: Route}, {file: desk/src/asks/data.ts, symbol: go}]}
   - id: asksData
     kind: store
     status: current
@@ -352,6 +362,7 @@ nodes:
       - {type: "trial", target: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/discuss-artifact-asks/report.md", title: "trial: discuss-artifact in the asks view (FAIL)", relevance: "The trial of ux/goals/discuss-artifact.md in the asks view went through this node (flow-discuss-artifact-asks).", implies: "This trial fails today; a fix that goes through this node is proven when it passes."}
       - {type: "trial", target: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/finished-ask-asks/report.md", title: "trial: finished-ask in the asks view (PASS)", relevance: "The trial of ux/goals/finished-ask.md in the asks view went through this node (flow-finished-ask-asks).", implies: "A change here is checked by re-running this trial: it passes today and must keep passing."}
       - {type: "trial", target: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/new-ask-asks/report.md", title: "trial: new-ask in the asks view (PASS)", relevance: "The trial of ux/goals/new-ask.md in the asks view went through this node (flow-new-ask-asks).", implies: "A change here is checked by re-running this trial: it passes today and must keep passing."}
+      - {type: "finding", finding: "extra", target: "docs/graphs/intent/blind/desk-layout.1.yaml#b19", title: "The asks are re-read every 4 seconds while shown", relevance: "The Asks view polls its data every 4 s and at each turn's end, where the client standard asks for subscriptions to live state.", implies: "Polling is a stand-in for a pushed feed; a server type for asks would replace it (guidelines/clients.md).", evidence: [{file: desk/src/asks/data.ts, symbol: useAsks}]}
   - id: desk-chat
     kind: area
     area: desk-chat
@@ -359,6 +370,8 @@ nodes:
     title: "Chat surface: the session window, its composer and the connection"
     summary: >-
       The neighbouring area at this seam (open it for its own graph).
+    artifacts:
+      - {type: "finding", finding: "extra", target: "docs/graphs/intent/blind/desk-layout.1.yaml#b21", title: "Chat windows, the new ask's chat and How it went come from the chat area", relevance: "The layout lays out the chat area's components at this seam; the intent names chats but not where they come from.", implies: "The seam is the contract: a change to SessionTile, FreshChat or HowItWent changes what the layout shows.", evidence: [{file: desk/src/asks/AsksView.tsx, symbol: FreshChat}, {file: desk/src/asks/AskPane.tsx, symbol: HowItWent}]}
   - id: desk-discuss
     kind: area
     area: desk-discuss
@@ -373,6 +386,8 @@ nodes:
     title: "Items and artifacts: files, documents and folders"
     summary: >-
       The neighbouring area at this seam (open it for its own graph).
+    artifacts:
+      - {type: "finding", finding: "extra", target: "docs/graphs/intent/blind/desk-layout.1.yaml#b24", title: "Files, the editor, the folder picker, item focus and pins come from the items area", relevance: "The tiles and the focus pane are filled by the items area at this seam.", implies: "The seam is the contract: a change to FilesTile, ItemFocus or the folder picker changes what the layout shows.", evidence: [{file: desk/src/tiles/FilesTile.tsx, symbol: FilesTile}, {file: desk/src/asks/AskPane.tsx, symbol: ItemFocus}]}
   - id: desk-plans
     kind: area
     area: desk-plans
@@ -380,6 +395,8 @@ nodes:
     title: "Plans, proposals and edits: the desk side and plansvc"
     summary: >-
       The neighbouring area at this seam (open it for its own graph).
+    artifacts:
+      - {type: "finding", finding: "extra", target: "docs/graphs/intent/blind/desk-layout.1.yaml#b25", title: "Waiting on you and an ask's focus come from the plans area", relevance: "The Waiting on you window and AskFocus are the plans area's; the side bar and empty desk count its plans.", implies: "The seam is the contract: the counts in the side bar and the empty desk must stay those of the plans store.", evidence: [{file: desk/src/plans/PlansWin.tsx, symbol: PlansWin}, {file: desk/src/asks/AskPane.tsx, symbol: AskFocus}]}
 
 edges:
   - {from: App, to: Desk, kind: uses, status: current}

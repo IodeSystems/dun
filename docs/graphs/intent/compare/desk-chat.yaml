@@ -1,0 +1,154 @@
+graph: desk-chat
+judge: a fresh agent, 2026-12-22
+intent:
+  - claim: chat.1
+    status: matched
+    node: SessionTile
+    by: ["1:b1", "2:b1"]
+    note: Both say the window shows log rows, the plan line and the composer; neither says a permission opens in the window with the primary action on the right (SessionTile does draw the open request in place).
+  - claim: chat.2
+    status: missing
+    node: SessionTile
+    by: []
+    note: No node of the graph draws the window's title, its cut working directory or its state word; the state lives in desk/src/session.ts (Status), which the graph does not cite.
+  - claim: chat.3
+    status: missing
+    reader_omitted: true
+    node: ComposerBar
+    by: []
+    note: SessionTile has Send's long press to attach, drop to attach and attachment chips (cAtt); the blind runs only listed the bar's controls.
+  - claim: chat.4
+    status: missing
+    reader_omitted: true
+    node: SessionTile
+    by: []
+    note: SessionTile's onClick calls caretOnClick (clickfocus.ts), desktop only and not after a selection; the graph also hangs the doc on ComposerBar.
+  - claim: chat.5
+    status: missing
+    reader_omitted: true
+    node: ComposerBar
+    by: []
+    note: SessionTile uses composerKeys (composerkeys.ts), which has Enter, Shift/Alt+Enter, Cmd/Ctrl+Enter, Up through history and the phone's Enter as a new line.
+  - claim: chat.6
+    status: missing
+    reader_omitted: true
+    node: ComposerBar
+    by: []
+    note: SessionTile labels Send "Queue" while working and shows StopAsk; store.ts sendNow stops the turn and sends the queue with this message last.
+  - claim: chat.7
+    status: matched
+    node: SessionTile
+    by: ["1:b3", "1:b4"]
+    note: Only run 1 saw the queued bubble with its word and its now and × actions.
+  - claim: chat.8
+    status: missing
+    reader_omitted: true
+    node: SessionTile
+    by: []
+    note: RowBody's comment and code keep the queued row in place when it is sent and drop only the mark; 1:b3 says "until it is delivered" but not that no row moves.
+  - claim: chat.9
+    status: missing
+    reader_omitted: true
+    node: sessionsStore
+    by: []
+    note: store.ts send prompts with held(s.queued) and the new message as one prompt (queue.ts merged).
+  - claim: chat.10
+    status: missing
+    reader_omitted: true
+    node: SessionTile
+    by: []
+    note: SessionTile renders StopAsk, which offers Stop agent and Stop all · N when something runs under the session and stops at once otherwise.
+  - claim: chat.11
+    status: missing
+    reader_omitted: true
+    node: SessionTile
+    by: []
+    note: RowBody renders agent text through Markdown and the person's text as plain trimmed text.
+  - claim: chat.12
+    status: missing
+    reader_omitted: true
+    node: SessionTile
+    by: []
+    note: SessionTile folds tool calls into ToolRun with a summary line ("32 tool calls · ✕ 1 failed"); the graph's doc artifact on SessionTile says the same.
+  - claim: chat.13
+    status: missing
+    reader_omitted: true
+    node: SessionTile
+    by: []
+    note: ToolRun is one growing line per run with the running call, failed calls and the permission's call (askId) kept open.
+  - claim: chat.14
+    status: missing
+    reader_omitted: true
+    node: SessionTile
+    by: []
+    note: The live thought renders open (Think live), and tool bodies and diffs sit in 40vh boxes that scroll (styles.css .toolBody, .tdiffBody).
+  - claim: chat.15
+    status: matched
+    node: WaitingLink
+    by: ["1:b9", "1:b10", "1:b24", "2:b8", "2:b9", "2:b22"]
+    note: Both runs saw the "N waiting on you" link to the queue scoped to the chat; neither said a permission or form stays in the chat, which SessionTile does draw.
+  - claim: chat.16
+    status: missing
+    node: SessionTile
+    by: []
+    note: Nothing in the graph or in store.ts send makes a message sent while a question is open its answer; send steers or queues it like any other.
+  - claim: chat.17
+    status: matched
+    node: FreshChat
+    by: ["1:b12", "1:b13", "2:b11", "2:b12"]
+  - claim: chat.18
+    status: missing
+    reader_omitted: true
+    node: SessionTile
+    by: []
+    note: The log is column-reverse, opening at its newest with an earlier line, and a reattach replaces the log in place without emptying it.
+  - claim: chat.19
+    status: matched
+    node: sessionsStore
+    by: ["1:b5", "1:b18", "2:b16", "2:b17"]
+    note: Both saw the reconnect and the reconnecting note; neither named session/load, attaching only shown and busy sessions a few at a time (store.ts onConnState), or the red ring.
+  - claim: chat.20
+    status: missing
+    node: epAcp
+    by: []
+    note: The graph has no node for dund or for a gateway restart; nothing it cites shows turns surviving one or the bridges reattaching.
+extra:
+  - by: ["1:b2", "2:b2"]
+    node: SessionTile
+    text: In discussion mode the composer is labelled "Ask about this item" instead of "Message <name>" and has no bar.
+  - by: ["1:b6", "2:b4"]
+    node: ComposerBar
+    text: The composer's bar offers This computer, Tool calls, Servers and rules, Done when, Model and thinking, and Send.
+  - by: ["1:b7", "1:b23", "2:b5", "2:b6"]
+    node: ComposerBar
+    text: This computer opens Files, Terminal or Browser for the session's folder, Files going to the items area's file tile.
+  - by: ["1:b11", "2:b10"]
+    node: ChatPane
+    text: A chat pane embeds a session's chat in another view and shows "Opening…" until it is loaded.
+  - by: ["1:b14", "2:b13"]
+    node: HowItWent
+    text: How it went puts the ask's root-session chat in place of the item in focus.
+  - by: ["1:b15", "2:b14", "2:b3"]
+    node: sessionsStore
+    text: One desk store starts, attaches and resumes sessions and keeps hosts, sessions, windows and layout, and every chat reads it.
+  - by: ["1:b16", "2:b15"]
+    node: sessionsStore
+    text: A message sent while the session is not connected is held and goes once the connection is back.
+  - by: ["1:b17", "2:b17"]
+    node: AcpConn
+    text: The desk keeps one websocket per agent on a host and speaks JSON-RPC over it.
+  - by: ["1:b19", "2:b20"]
+    node: logged
+    text: The side bar, Previous sessions and the asks list each host's live and earlier sessions.
+  - by: ["1:b20", "2:b18"]
+    node: epAcp
+    text: The gateway's /a/<agent>/acp route relays ACP over the websocket to the managed dun.
+  - by: ["1:b21", "1:b25", "2:b19"]
+    node: epAcp
+    text: The same connection carries _dun/discuss, advertised in initialize, which the discussions area answers.
+  - by: ["1:b22", "2:b21"]
+    node: epSessions
+    text: GET /sessions returns the host's sessions from the gateway and dund with their last line and activity.
+agreement:
+  run1: {claims: 25, also_in_run2: 23}
+  run2: {claims: 22, also_in_run1: 22}

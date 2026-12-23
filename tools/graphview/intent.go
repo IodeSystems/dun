@@ -133,7 +133,44 @@ func intentFiles(root, dir string) (map[string]*Intent, map[string]*Blind, []str
 			blinds[rel] = &b
 		}
 	}
+	cs, _ := filepath.Glob(filepath.Join(root, dir, "compare", "*.yaml"))
+	for _, p := range cs {
+		rel, _ := filepath.Rel(root, p)
+		var cmp Compare
+		if read(rel, &cmp) && cmp.Graph+".yaml" != filepath.Base(p) {
+			errs = append(errs, fmt.Sprintf("%s: is named for its graph, %s.yaml", rel, cmp.Graph))
+		}
+	}
 	return intents, blinds, errs
+}
+
+// Compare is docs/graphs/intent/compare/<graph>.yaml, a judge's comparison.
+type Compare struct {
+	Graph  string `yaml:"graph"`
+	Judge  string `yaml:"judge"`
+	Intent []struct {
+		Claim         string   `yaml:"claim"`
+		Status        string   `yaml:"status"` // matched | missing
+		ReaderOmitted bool     `yaml:"reader_omitted"`
+		Node          string   `yaml:"node"`
+		By            []string `yaml:"by"`
+		Note          string   `yaml:"note"`
+	} `yaml:"intent"`
+	Extra []struct {
+		By   []string `yaml:"by"`
+		Node string   `yaml:"node"`
+		Text string   `yaml:"text"`
+	} `yaml:"extra"`
+	Agreement struct {
+		Run1 struct {
+			Claims int `yaml:"claims"`
+			Also   int `yaml:"also_in_run2"`
+		} `yaml:"run1"`
+		Run2 struct {
+			Claims int `yaml:"claims"`
+			Also   int `yaml:"also_in_run1"`
+		} `yaml:"run2"`
+	} `yaml:"agreement"`
 }
 
 // checkIntent checks the intent files under dir against the graphs: each

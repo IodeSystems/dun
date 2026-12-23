@@ -1,0 +1,159 @@
+graph: desk-plans
+judge: a fresh agent, 2026-12-22
+intent:
+  - claim: plans.1
+    status: matched
+    node: PlansWin
+    by: ["1:b3"]
+    note: One mixed list, oldest first, rows "<session> asks/proposes"; the side-bar section and its empty heading are desk-layout's, and the queue's empty state is an "All dun" page (2:b7).
+  - claim: plans.2
+    status: missing
+    node: QueueItem
+    by: []
+    note: The chat's quiet line and its "N waiting on you" link are built (ChatAsks.tsx WaitingLink) but drawn in desk-chat, not here; 2:b8 sees only the filtered queue it opens.
+  - claim: plans.3
+    status: matched
+    node: ProposalDoc
+    by: ["1:b11", "1:b12", "2:b11", "2:b12"]
+    note: Neither reader names In reply to or the folded earlier version, which ProposalDoc has.
+  - claim: plans.4
+    status: matched
+    node: AskAnswerBar
+    by: ["1:b14", "2:b14"]
+  - claim: plans.5
+    status: matched
+    node: AskFocus
+    by: ["1:b13", "1:b17", "2:b13", "2:b16"]
+  - claim: plans.6
+    status: missing
+    node: epAnswer
+    by: []
+    note: dund refuses an answer from inside a session (dund/planasks.go PlanAnswerFrom), but the graph cites only the gateway and the ask store, so the person-only rule is not drawn.
+  - claim: plans.7
+    status: missing
+    reader_omitted: true
+    node: svcAsks
+    by: []
+    note: asks.go (cited) keeps the decision (decide) and reports pending, approved, rejected or changed (Status); the readers said only that decided asks are kept.
+  - claim: plans.8
+    status: missing
+    reader_omitted: true
+    node: svcAsks
+    by: []
+    note: Answer's notice (AnswerCommands, asks.go) tells the owner its record is the proposal's status, not the message.
+  - claim: plans.9
+    status: missing
+    node: svcAsks
+    by: []
+    note: The briefing check is built (plansvc/brief.go CheckProposalBrief) but no node of the graph cites propose or the brief.
+  - claim: plans.10
+    status: missing
+    node: svcPlans
+    by: []
+    note: propose writing its step at once and the "Proposals" plan (plansvc/propose.go, asksteps.go) are not drawn; the graph starts at an ask already kept.
+  - claim: plans.11
+    status: missing
+    node: QueueItem
+    by: []
+    note: The graph only hands off to ItemDiscussion at the desk-discuss seam; both readers say Discuss opens the asking session's chat (1:b15, 2:b13), not a sub-agent per proposal.
+  - claim: plans.12
+    status: missing
+    node: QueueItem
+    by: []
+    note: The card stays above the discussion in QueueItem, but that a discussion never approves and sends its revision to the parent is not in this graph.
+  - claim: plans.13
+    status: matched
+    node: svcAsks
+    by: ["1:b25", "2:b21"]
+    note: The readers have the wake and the "you approved / you rejected" words, not the one-hop shape or the artifacts word for word.
+  - claim: plans.14
+    status: matched
+    node: QueueItem
+    by: ["1:b6", "1:b8", "2:b5", "2:b6"]
+    note: The order (what blocks the most, then the oldest) is waitqueue.ts's and no reader names it.
+  - claim: plans.15
+    status: missing
+    node: PlansWin
+    by: []
+    note: The sheet is the composer's plan panel (tiles/Composer.tsx popRoom), not drawn here; the plan view here links a step the owner works too (stepOpens), unlike "a step no sub-agent owns is not a link".
+  - claim: plans.16
+    status: missing
+    node: PlansWin
+    by: []
+    note: 'The ask node''s "Waiting on you: <question>" entry is the composer sheet''s (Composer.tsx), not this graph''s; the plan view here puts its asks'' cards under "Waiting on you" instead.'
+  - claim: plans.17
+    status: missing
+    reader_omitted: true
+    node: svcPlans
+    by: []
+    note: Service (cited) validates every edit with its one check; the readers said only that it keeps the plan file.
+  - claim: plans.18
+    status: matched
+    node: epAnswer
+    by: ["1:b22", "2:b19"]
+  - claim: plans.19
+    status: missing
+    node: QueueItem
+    by: []
+    note: Revising a produced item in place against staging a referenced one is desk-discuss's and not drawn here.
+extra:
+  - by: ["1:b1", "2:b1"]
+    node: PlansWin
+    text: The Plans window is one window with views, the waiting list, the queue or a single plan.
+  - by: ["1:b2", "2:b3"]
+    node: plansView
+    text: Opening the queue zooms the Plans window full screen and can start at one named item.
+  - by: ["1:b4"]
+    node: PlansWin
+    text: A row opens its card below it on a desktop and full screen in place of the list on a phone, with Back.
+  - by: ["1:b5", "2:b4"]
+    node: QueueItem
+    text: A queue item is its head, its briefing, its card and a conversation beneath.
+  - by: ["1:b7", "2:b9"]
+    node: QueueItem
+    text: Under the card is the item's discussion when it can be discussed, else the owner session's own chat.
+  - by: ["1:b9"]
+    node: QueueItem
+    text: Opening a stale item restarts its owner's engine, and an item whose owner ended goes to the step's parent.
+  - by: ["2:b7"]
+    node: QueueItem
+    text: With nothing left the queue shows an "All dun" page with a way back to the chat last answered.
+  - by: ["2:b2"]
+    node: PlansWin
+    text: A chosen plan that no longer exists reads as done or not yet listed by its host.
+  - by: ["1:b10", "2:b10"]
+    node: AskCard
+    text: The ask card is the ask's document above its answer controls.
+  - by: ["1:b15", "2:b13"]
+    node: AskAnswerBar
+    text: Discuss opens the chat of the session that asked.
+  - by: ["1:b16", "2:b15"]
+    node: AskAnswerBar
+    text: 'Once sent, the bar is replaced by "Sent:" and the gateway''s words, such as "step 8: you approved mail.txt".'
+  - by: ["1:b19", "2:b15"]
+    node: plansStore
+    text: An answer to an ask already answered or cancelled (404) drops it, rereads the host and says so.
+  - by: ["1:b18", "2:b17"]
+    node: plansStore
+    text: Every answer goes through one function that posts to /plans/answer, and the store rereads after it.
+  - by: ["1:b20", "2:b18"]
+    node: epPlans
+    text: GET /plans returns the open plans, their steps and the waiting asks from dund (merged with the gateway's own tasks).
+  - by: ["1:b21"]
+    node: epAnswer
+    text: POST /plans/answer refuses a request with no id as a bad request.
+  - by: ["2:b20"]
+    node: epAnswer
+    text: POST /plans/answer fails 404 for an unknown ask and 503 when dund is not running.
+  - by: ["1:b23", "2:b22"]
+    node: svcPlans
+    text: The plan service keeps each session's plan file with its steps and owners and lists them for GET /plans.
+  - by: ["1:b24", "2:b21"]
+    node: svcAsks
+    text: The ask store keeps pending and decided asks durably in plan-asks.json, across an agent stopping or a host restart.
+  - by: ["1:b25"]
+    node: svcAsks
+    text: An ask whose step is closed or unblocked goes away.
+agreement:
+  run1: {claims: 25, also_in_run2: 20}
+  run2: {claims: 22, also_in_run1: 18}

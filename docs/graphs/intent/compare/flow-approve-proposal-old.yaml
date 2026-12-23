@@ -1,0 +1,123 @@
+graph: flow-approve-proposal-old
+judge: a fresh agent, 2026-12-22
+intent:
+  - claim: approve-proposal.old.1
+    status: missing
+    reader_omitted: true
+    node: desk
+    by: []
+    note: The graph is the old view (view old, its states select view old) and both readers saw the side bar's Asks view entry, but neither said the old desk stays as it is beside it.
+  - claim: approve-proposal.old.2
+    status: missing
+    reader_omitted: true
+    node: desk
+    by: []
+    note: Both readers saw the one Waiting on you section, but neither said it has one count for both kinds and shows no 0 when empty; SideNav's Section draws the count only above 0.
+  - claim: approve-proposal.old.3
+    status: matched
+    node: desk
+    by: ["1:b1", "1:b2", "2:b1", "2:b4"]
+    note: The verb and the pin are said; the plan and the step are only in the row's tooltip (SideNav QueueRow) and no reader named them.
+  - claim: approve-proposal.old.4
+    status: missing
+    reader_omitted: true
+    node: queue
+    by: []
+    note: PlansWin has the quiet "Show only" filter, off by default, in its list view; neither reader mentioned it.
+  - claim: approve-proposal.old.5
+    status: missing
+    node: desk
+    by: []
+    note: The chat's one quiet line (ChatAsks.tsx AskLine) exists in the code and in desk-chat, but this flow never draws the proposing session's chat.
+  - claim: approve-proposal.old.6
+    status: missing
+    node: desk
+    by: []
+    note: The session window's "N waiting on you" link (ChatAsks.tsx WaitingLink) is built but not on this flow's path or its nodes.
+  - claim: approve-proposal.old.7
+    status: matched
+    node: queue
+    by: ["1:b3", "1:b7", "1:b8", "1:b22", "1:b24", "2:b5", "2:b6", "2:b7"]
+    note: The line under the head naming the plan's goal and the step (QueueView plQState) was not named by either reader.
+  - claim: approve-proposal.old.8
+    status: matched
+    node: queue
+    by: ["1:b11", "1:b12", "2:b8"]
+    note: What, On approve and Why are said; In reply to and the folded process are not.
+  - claim: approve-proposal.old.9
+    status: missing
+    reader_omitted: true
+    node: queue
+    by: []
+    note: ProposalDoc draws "Open in a window" under a text on the desktop; neither reader mentioned it.
+  - claim: approve-proposal.old.10
+    status: matched
+    node: queue
+    by: ["1:b13", "2:b11"]
+  - claim: approve-proposal.old.11
+    status: matched
+    node: queue
+    by: ["1:b10", "2:b9"]
+    note: The sub-agent discussion is said; "Discussing with sub-agent N" and Approve working while it runs are not.
+  - claim: approve-proposal.old.12
+    status: matched
+    node: queue
+    by: ["1:b7", "2:b6"]
+    note: Only Later is said; Next, "N of M" and Later lasting the page's life are not (QueueView draws them only with more than one item).
+  - claim: approve-proposal.old.13
+    status: matched
+    node: done
+    by: ["1:b18", "2:b13"]
+    note: The one answer path, POST /plans/answer, is said; that no agent or file edit can approve is not.
+  - claim: approve-proposal.old.14
+    status: missing
+    reader_omitted: true
+    node: done
+    by: []
+    note: Both readers stop at "records it and wakes the asking agent"; plansvc/propose.go marks the step done and holds the owner to the approved artifacts word for word.
+  - claim: approve-proposal.old.15
+    status: matched
+    node: done
+    by: ["1:b17", "2:b15"]
+  - claim: approve-proposal.old.16
+    status: missing
+    node: done
+    by: []
+    note: The chat line's "· answered" (ChatAsks.tsx useChatAsks) is built but the flow does not return to the chat to show it.
+extra:
+  - by: ["1:b4", "2:b3"]
+    node: desk
+    text: The side bar lists New session, Asks view, Waiting on you, Your asks, Tasks, Today, Earlier and Hosts, each session as folder, agent, host and state.
+  - by: ["1:b5", "2:b2"]
+    node: desk
+    text: The empty desk shows "Nothing open" (or "N need you"), a way into the Asks view, running and previous sessions and New session per agent.
+  - by: ["1:b19", "2:b18"]
+    node: desk
+    text: The list is read from GET /plans, which reads dund's open plans and the ask store's pending asks.
+  - by: ["1:b9", "2:b10"]
+    node: queue
+    text: When an item is not discussable the area under the card is the owner session's chat (or "Opening the owner's chat...") instead of a discussion.
+  - by: ["1:b14", "2:b12"]
+    node: queue
+    text: Reject swaps the bar for an optional reason box with Back and Reject; a reason makes the owner revise, none lets it be dropped.
+  - by: ["1:b15", "2:b14"]
+    node: queue
+    text: 'While sending the controls are disabled, and once sent the bar becomes "Sent: <what the gateway said>".'
+  - by: ["1:b16", "2:b17"]
+    node: queue
+    text: An ask already answered or cancelled elsewhere shows "Already answered or cancelled." and cannot be answered.
+  - by: ["1:b23", "2:b16"]
+    node: done
+    text: With nothing else waiting, the queue says "All dun!".
+  - by: ["1:b6"]
+    node: desk
+    text: The desk is a side bar and a tiled main area, each tile one window kind.
+  - by: ["1:b20"]
+    node: queue
+    text: The ask store keeps asks durably in plan-asks.json and a recorded answer is final.
+  - by: ["1:b21"]
+    node: done
+    text: The plan service holds each session's plan file with its steps and owners and lists them for the gateway.
+agreement:
+  run1: {claims: 24, also_in_run2: 21}
+  run2: {claims: 18, also_in_run1: 18}

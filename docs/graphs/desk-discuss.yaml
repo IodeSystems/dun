@@ -54,6 +54,8 @@ nodes:
       - {type: "trial", target: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/approve-proposal-old/report.md", title: "trial: approve-proposal in the old view (PASS)", relevance: "The trial of ux/goals/approve-proposal.md in the old view went through this node (flow-approve-proposal-old).", implies: "A change here is checked by re-running this trial: it passes today and must keep passing."}
       - {type: "trial", target: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/discuss-artifact-asks/report.md", title: "trial: discuss-artifact in the asks view (FAIL)", relevance: "The trial of ux/goals/discuss-artifact.md in the asks view went through this node (flow-discuss-artifact-asks).", implies: "This trial fails today; a fix that goes through this node is proven when it passes."}
       - {type: "trial", target: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/discuss-artifact-old/report.md", title: "trial: discuss-artifact in the old view (FAIL)", relevance: "The trial of ux/goals/discuss-artifact.md in the old view went through this node (flow-discuss-artifact-old).", implies: "This trial fails today; a fix that goes through this node is proven when it passes."}
+      - {type: "finding", finding: "extra", target: "docs/graphs/intent/blind/desk-discuss.1.yaml#b4", title: "Opening… and the error text in place of the discussion", relevance: "Before the lookup answers the person sees \"Opening its discussion…\"; a failed lookup or start shows the engine's words, or \"The discussion did not start.\"", implies: "The docs leave the refused case as a gap: these words are the build's, to be written down or changed.", evidence: [{file: "desk/src/plans/Discussion.tsx", symbol: "ItemDiscussion"}]}
+      - {type: "finding", finding: "extra", target: "docs/graphs/intent/blind/desk-discuss.1.yaml#b8", title: "The composer starts with the item quoted", relevance: "A prefill (the item quoted) becomes the discussion's draft unless the person has one already.", implies: "The docs never ask for a quoted first message: keep it or drop it on purpose, and keep a person's draft over it.", evidence: [{file: "desk/src/plans/Discussion.tsx", symbol: "ItemDiscussion"}]}
   - id: DiscussPane
     kind: component
     status: current
@@ -71,6 +73,7 @@ nodes:
       - {type: "doc", target: "docs/notes/artifact-chat-subagent-spawn.md", title: "docs/notes/artifact-chat-subagent-spawn.md", relevance: "The spawn path and ownership record for chatting with a file linked from a chat, owned through its parent session.", implies: "Discussing a file must spawn its artifact chat through the parent: the path exists in the research, not yet in this view."}
       - {type: "code", target: "desk/src/asks/AskPane.tsx#discussTarget", title: "AskPane.tsx: discussTarget", relevance: "Which session the discussion pane shows for the item in focus.", implies: "It must resolve to the item's discussion; when it resolves to the root the person talks to the wrong agent."}
       - {type: "trial", target: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/discuss-artifact-asks/report.md", title: "trial: discuss-artifact in the asks view (FAIL)", relevance: "The trial of ux/goals/discuss-artifact.md in the asks view went through this node (flow-discuss-artifact-asks).", implies: "This trial fails today; a fix that goes through this node is proven when it passes."}
+      - {type: "finding", finding: "extra", target: "docs/graphs/intent/blind/desk-discuss.1.yaml#b9", title: "An item with no discussion key opens the root's chat in the discussion pane", relevance: "discussTarget gives some items (a named file under no step) a target with no of, and the pane then shows the owner's chat under \"About <item> · discussion\".", implies: "The docs say a discussion is never the main chat: such an item must get its own discussion (item:<ref>) or no Discuss.", evidence: [{file: "desk/src/asks/AskPane.tsx", symbol: "discussTarget"}, {file: "desk/src/asks/AskPane.tsx", symbol: "DiscussPane"}]}
   - id: discussStore
     kind: store
     status: current
@@ -89,6 +92,8 @@ nodes:
       - {type: "code", target: "desk/src/store.ts#discussOf", title: "store.ts: discussOf", relevance: "The discussion session of an item, from the owner's connection.", implies: "Null until the owner's connection has said initialize, and not looked up again: the root of the Asks view discussion fallback."}
       - {type: "trial", target: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/discuss-artifact-asks/report.md", title: "trial: discuss-artifact in the asks view (FAIL)", relevance: "The trial of ux/goals/discuss-artifact.md in the asks view went through this node (flow-discuss-artifact-asks).", implies: "This trial fails today; a fix that goes through this node is proven when it passes."}
       - {type: "trial", target: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/discuss-artifact-old/report.md", title: "trial: discuss-artifact in the old view (FAIL)", relevance: "The trial of ux/goals/discuss-artifact.md in the old view went through this node (flow-discuss-artifact-old).", implies: "This trial fails today; a fix that goes through this node is proven when it passes."}
+      - {type: "finding", finding: "extra", target: "docs/graphs/intent/blind/desk-discuss.1.yaml#b12", title: "No discussions and not yet connected look the same", relevance: "discussOf is null both when the agent offers no dun/discuss and when its initialize has not landed, and the item then shows the owner's chat.", implies: "A slow connection drops the person into the main chat: the two cases must be told apart, or the lookup retried once initialize lands.", evidence: [{file: "desk/src/store.ts", symbol: "discussOf"}]}
+      - {type: "finding", finding: "extra", target: "docs/graphs/intent/blind/desk-discuss.1.yaml#b13", title: "The discuss call waits for the owner's connection", relevance: "discuss waits until the owner session is connected before it sends _dun/discuss.", implies: "The wait is in discuss, not in the discussOf check before it: a change at this seam must order both.", evidence: [{file: "desk/src/store.ts", symbol: "discuss"}]}
   - id: epDiscuss
     kind: endpoint
     status: current
@@ -105,6 +110,7 @@ nodes:
       - {type: "decision", target: "docs/decisions.md#tests-need-no-prebuilt-fixtures-the-test-binary-is-the-binary-carl-2026-12-18", title: "Tests need no prebuilt fixtures: the test binary is the binary (Carl 2026-12-18)", relevance: "Tests that run the gateway or dund run the test binary as them, with no build first.", implies: "A test of this endpoint or service starts it in-process or by re-exec, never from a built tree."}
       - {type: "trial", target: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/discuss-artifact-asks/report.md", title: "trial: discuss-artifact in the asks view (FAIL)", relevance: "The trial of ux/goals/discuss-artifact.md in the asks view went through this node (flow-discuss-artifact-asks).", implies: "This trial fails today; a fix that goes through this node is proven when it passes."}
       - {type: "trial", target: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/discuss-artifact-old/report.md", title: "trial: discuss-artifact in the old view (FAIL)", relevance: "The trial of ux/goals/discuss-artifact.md in the old view went through this node (flow-discuss-artifact-old).", implies: "This trial fails today; a fix that goes through this node is proven when it passes."}
+      - {type: "finding", finding: "extra", target: "docs/graphs/intent/blind/desk-discuss.1.yaml#b14", title: "Bad or repeated requests are refused", relevance: "_dun/discuss refuses a request with no session id and no step, yours or review, and a same request already in flight (\"it is being asked already\").", implies: "A desk that asks twice at once gets an error, not the one answer: callers must not fire the lookup and the start together.", evidence: [{file: "internal/acp/discuss.go", symbol: "discuss"}]}
   - id: svcDiscuss
     kind: service
     status: current
@@ -121,6 +127,10 @@ nodes:
       - {type: "decision", target: "docs/decisions.md#one-inbox-a-session-carl-2026-12-17", title: "One inbox a session (Carl 2026-12-17)", relevance: "Each session has one inbox; an answer or a discussion's result reaches its owner there.", implies: "An answer from this node goes to the one inbox; no side channel to the agent."}
       - {type: "trial", target: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/discuss-artifact-asks/report.md", title: "trial: discuss-artifact in the asks view (FAIL)", relevance: "The trial of ux/goals/discuss-artifact.md in the asks view went through this node (flow-discuss-artifact-asks).", implies: "This trial fails today; a fix that goes through this node is proven when it passes."}
       - {type: "trial", target: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/discuss-artifact-old/report.md", title: "trial: discuss-artifact in the old view (FAIL)", relevance: "The trial of ux/goals/discuss-artifact.md in the old view went through this node (flow-discuss-artifact-old).", implies: "This trial fails today; a fix that goes through this node is proven when it passes."}
+      - {type: "finding", finding: "missing", target: "docs/graphs/intent/desk-discuss.yaml#discuss.14", title: "A your-ask's discussion and its suggestions are not drawn", relevance: "The person's own asks are discussed (yours:<id>) and a discussion suggests changes the person applies; neither path is a node or source here.", implies: "The graph must add the your-ask path (DiscussYours, yoursSuggest and the item's Dismiss | Apply) or say which area owns it.", evidence: [{file: "docs/asks.md", lines: "368-372"}, {file: "docs/asks.md", lines: "393-403"}, {file: "internal/harness/discussyours.go", symbol: "yoursSuggest"}, {file: "desk/src/yourasks/AskItemView.tsx", text: "suggested in its discussion"}]}
+      - {type: "finding", finding: "missing", target: "docs/graphs/intent/desk-discuss.yaml#discuss.15", title: "How the owner hears of a your-ask's discussion is not drawn", relevance: "Only reportsToParent (a yours key reports to nobody) is here; the one-hop telling of the owner when the person acts is not.", implies: "A change to your-ask discussions must show where the owner is told, once, with the person's words, and that no act tells nothing.", evidence: [{file: "docs/asks.md", lines: "404-416"}, {file: "internal/harness/discuss.go", symbol: "reportsToParent"}, {file: "internal/harness/discussyours.go", symbol: "YoursClosed"}]}
+      - {type: "finding", finding: "missing", target: "docs/graphs/intent/desk-discuss.yaml#discuss.16", title: "A review's discussion is not drawn", relevance: "A session review is discussed through the gateway (POST /reviews/discuss) with a read-only parent; ItemDiscussion routes to it, but no node or source here shows it.", implies: "The graph must add the review path (discussReview, DiscussReview) and its parent that changes nothing, or the review case stays unchecked.", evidence: [{file: "docs/asks.md", lines: "700-738"}, {file: "docs/decisions.md", lines: "11242-11265"}, {file: "internal/harness/discussreview.go", symbol: "DiscussReview"}, {file: "desk/src/plans/plans.ts", symbol: "discussReview"}]}
+      - {type: "finding", finding: "extra", target: "docs/graphs/intent/blind/desk-discuss.1.yaml#b18", title: "A step with nothing waiting is refused", relevance: "Starting a discussion of a step that holds no proposal, waiting ask or item fails with an error naming the step.", implies: "The docs leave the refused case as a gap: the desk shows these words as they are, so they are the person's.", evidence: [{file: "internal/harness/discuss.go", symbol: "Discuss"}]}
   - id: askCtl
     kind: service
     status: current
@@ -139,6 +149,30 @@ nodes:
         title: "Asking the user"
         relevance: Where an ask comes from; the Asks view and the discussion of an ask begin at this call.
         implies: An ask is a plan step dund keeps; a change to how asks show must keep the step the source of truth.
+      - type: finding
+        finding: extra
+        target: docs/graphs/intent/blind/desk-discuss.1.yaml#b21
+        title: "A main agent's ask becomes a plan step and returns at once"
+        relevance: "dunctl ask from a main agent is written as a waiting step of the session's plan, kept by dund, and returns with the step id."
+        implies: "This is where an ask and its discussion begin, which the intent never draws: a change to it moves every ask."
+        evidence:
+          - {file: "internal/harness/askctl.go", symbol: "askNode"}
+      - type: finding
+        finding: extra
+        target: docs/graphs/intent/blind/desk-discuss.1.yaml#b23
+        title: "An ask with no one to ask is refused"
+        relevance: "In a session with no user, or a round dun started, dunctl ask is refused with advice to decide or ask on a step."
+        implies: "These refusals are the agent's only word that no one will answer: keep them in step with the asks docs."
+        evidence:
+          - {file: "internal/harness/askctl.go", symbol: "askUser"}
+      - type: finding
+        finding: extra
+        target: docs/graphs/intent/blind/desk-discuss.1.yaml#b24
+        title: "A question dund cannot keep is dropped"
+        relevance: "If dund cannot keep the ask, the new step is removed and the agent is told the question was not kept."
+        implies: "The agent must ask again: nothing waits on the person for a dropped ask."
+        evidence:
+          - {file: "internal/harness/askctl.go", symbol: "askNode"}
   - id: desk-chat
     kind: area
     area: desk-chat

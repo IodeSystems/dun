@@ -1,0 +1,24 @@
+You are writing the INTENT for one part of the dun desk (a React web app over a Go gateway): what the people who asked for it said it should do. Intent is written apart from the build: you must never look at how it was built.
+
+Repo: <repo>
+
+Read ONLY design text: docs/asks.md, docs/decisions.md (11k lines: grep it by topic, then read the sections), docs/design.md, docs/ui-decisions.md, docs/ux-desk.md, docs/desk-sections.md, docs/panes.md, docs/attention.md, docs/notes/, and any other docs/*.md whose topic bears. Do NOT read, grep or open: docs/graphs/ (any file in it, except to write your output), any code (desk/, internal/, cmd/, tools/), ux/ (except what is quoted below), git log or commit messages. When you grep, exclude docs/graphs (e.g. grep -rn --exclude-dir=graphs).
+
+SCOPE
+
+Write 8 to 20 claims. Each claim is one plain sentence, observable (what a person sees or can do, or what a component must keep or send), and cites the line(s) it comes from. Prefer the person's words (Carl's quotes) and decisions still in force; when a later decision replaces an earlier one, use the later and cite it. Do not invent intent: where the docs say nothing about something in the scope, write a gap instead.
+
+Write each output file as YAML, exactly this shape:
+
+name: <graph name given below>
+kind: area | flow
+scope: <one sentence: the scope above>
+written_by: a fresh agent from design docs only, 2026-12-22
+claims:
+  - id: <short-prefix>.N
+    text: <one sentence>
+    source: {file: docs/decisions.md, lines: "1201-1204"}   # lines as in grep -n; a list of these when several
+gaps:
+  - <one sentence: what the docs do not say about this scope>
+
+Validate each file parses: python3 -c 'import yaml,sys; yaml.safe_load(open(sys.argv[1]))' FILE. Reply only with the file names and their claim counts.

@@ -1,0 +1,95 @@
+graph: flow-discuss-artifact-old
+judge: a fresh agent, 2026-12-22
+intent:
+  - claim: discuss-artifact.old.1
+    status: missing
+    reader_omitted: true
+    node: desk
+    note: The build has it (every state selects view old; AsksView.tsx has "Desk view"), but neither reader said how the old desk is reached.
+  - claim: discuss-artifact.old.2
+    status: missing
+    node: desk
+    note: SideNav has Waiting on you, Your asks, Tasks, Pinned, Today, Earlier, Scheduled, Background and Hosts; there is no Artifacts or References section.
+  - claim: discuss-artifact.old.3
+    status: matched
+    node: queue
+    by: ["1:b1", "1:b11", "1:b12", "2:b1", "2:b10", "2:b11"]
+  - claim: discuss-artifact.old.4
+    status: missing
+    reader_omitted: true
+    node: desk
+    note: Built in nav/TreeRows.tsx (the quiet count, trees start shut); the flow never opens a tree.
+  - claim: discuss-artifact.old.5
+    status: missing
+    reader_omitted: true
+    node: desk
+    note: Built in nav/TreeRows.tsx (a click opens the chat of whoever works the step); the flow never opens a tree.
+  - claim: discuss-artifact.old.6
+    status: missing
+    reader_omitted: true
+    node: session
+    note: Built in refs/RefLink.tsx and refs/act.ts (a text file's link opens the editor); the flow reached the file through This computer > Files instead.
+  - claim: discuss-artifact.old.7
+    status: missing
+    reader_omitted: true
+    node: queue
+    note: Built in plans/Living.tsx ("Kept current", Discuss opens the owner's session); the flow never opens the plan view, and that Discuss goes to the main chat, not a discussion of the file.
+  - claim: discuss-artifact.old.8
+    status: matched
+    node: queue
+    by: ["1:b13", "2:b12"]
+    note: Matched for an item that is not discussable (it shows the owner's chat); a discussable one shows its own discussion instead.
+  - claim: discuss-artifact.old.9
+    status: missing
+    node: editor
+    note: The harness has item:<path> discussions (discussitem.go, store.discuss's item form) but nothing in the old desk opens one; the file opens only to edit.
+  - claim: discuss-artifact.old.10
+    status: matched
+    node: reply
+    by: ["1:b16", "2:b16", "2:b19"]
+    note: The readers say it is a sub-agent of the session; its tree row, Background row and own window are not shown in this flow.
+  - claim: discuss-artifact.old.11
+    status: matched
+    node: reply
+    by: ["1:b16", "2:b17"]
+  - claim: discuss-artifact.old.12
+    status: matched
+    node: reply
+    by: ["2:b19"]
+  - claim: discuss-artifact.old.13
+    status: missing
+    reader_omitted: true
+    node: reply
+    note: The harness brief says research first and revise only on request (internal/harness/discuss.go); the readers stopped at the reply being on screen.
+  - claim: discuss-artifact.old.14
+    status: matched
+    node: composing
+    by: ["1:b12", "1:b14", "2:b12", "2:b14"]
+extra:
+  - by: ["1:b2", "1:b3", "2:b2", "2:b3"]
+    node: session
+    text: Clicking the session row "work · dun.managed" opens its window, with its chat (the plan, the sub-agent, the proposal) and a composer.
+  - by: ["1:b4", "1:b5", "1:b6", "2:b5", "2:b6"]
+    node: pcmenu
+    text: The composer's This computer menu offers Files, Terminal and Browser, and Files opens a Files window of ~/work.
+  - by: ["1:b7", "1:b8", "2:b6", "2:b7"]
+    node: files
+    text: The Files window lists the folder's files with git state from the host's /fs/ endpoint, and a click opens a file in an editor.
+  - by: ["1:b9", "2:b8"]
+    node: editor
+    text: The editor shows friday-summary.md as text to edit, with a Markdown preview and Save.
+  - by: ["1:b15", "2:b15"]
+    node: typed
+    text: Typing shows the question in the proposal's discussion box without sending it.
+  - by: ["1:b17", "1:b18", "2:b17", "2:b18"]
+    node: reply
+    text: The question about friday-summary.md goes to the proposal's discussion (step 3) and is answered about the proposal.
+  - by: ["2:b4"]
+    node: session
+    text: Opening the session attaches it through the desk store over one reconnecting websocket to the gateway's /a/ route.
+  - by: ["2:b13"]
+    node: queue
+    text: The queue is built from the host's open plans and waiting asks, read from GET /plans.
+agreement:
+  run1: {claims: 18, also_in_run2: 18}
+  run2: {claims: 19, also_in_run1: 16}
