@@ -238,6 +238,6 @@ func (s *Service) ProposalWithdrawFrom(principal string, pid int, p proto.Propos
 // the asks again: no reload, no wait for the next poll).
 func (s *Service) proposalEdited(e proto.ProposalEdit) {
 	if ses := s.byID(e.Session); ses != nil {
-		ses.log.Append(proto.NewEvent(&e))
+		ses.log.Append(proto.NewEvent(&proto.ProposalEdited{Edit: e}))
 	}
 }

@@ -17,7 +17,7 @@ func init() {
 	command[PlanAnswer]("plan_answer")
 	event[PlanAnswered]("plan_answered")
 	command[ProposalWithdraw]("proposal_withdraw")
-	event[ProposalEdit]("proposal_edit")
+	event[ProposalEdited]("proposal_edit")
 }
 
 // The kinds of an ask (docs/decisions.md "One ask"): three, whatever asks.
@@ -120,6 +120,13 @@ type ProposalEdit struct {
 	Reason  string        `json:"reason,omitempty"`
 	Before  *ProposalFace `json:"before,omitempty"`
 	After   *ProposalFace `json:"after,omitempty"`
+}
+
+// ProposalEdited is the event of edit Edit, on its session's log (its
+// clients say it to the desk). Wrapped: an edit's session is no envelope
+// key.
+type ProposalEdited struct {
+	Edit ProposalEdit `json:"edit"`
 }
 
 // The kinds of ProposalEdit.
