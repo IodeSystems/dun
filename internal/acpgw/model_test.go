@@ -203,7 +203,7 @@ func TestModelRenameIsPutAtOnce(t *testing.T) {
 // and nothing on this one moves.
 func TestModelALogWrittenOutsideIsWatched(t *testing.T) {
 	oldPut := modelPutDelay
-	modelPutDelay = 10*time.Millisecond
+	modelPutDelay = 10 * time.Millisecond
 	t.Cleanup(func() { modelPutDelay = oldPut })
 	dir, err := os.MkdirTemp("", "dund")
 	if err != nil {

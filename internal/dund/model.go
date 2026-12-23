@@ -470,7 +470,7 @@ type modelReads struct {
 	first map[string]string // a session's first words, as dund passed them on
 	// awaiting: a person's message sent, its engine's turn state not in yet.
 	awaiting map[string]bool
-	count func()            // each read from disk or a session's locks
+	count    func() // each read from disk or a session's locks
 }
 
 type kept[T any] struct {
