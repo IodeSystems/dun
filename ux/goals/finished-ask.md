@@ -29,6 +29,5 @@ look
 look
 click "site"
 click "Write a launch checklist for the site"
-click "How it went"
 click "launch-checklist.md"
 look

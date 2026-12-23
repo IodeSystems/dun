@@ -307,9 +307,12 @@ EOF
   if [ "$SCRIPT" = 1 ]; then
     DRIVER=script
     "$HARNESS/ux" goal script "$GOAL" "$VIEW" >"$RUN/script.txt" || die "the goal has no script for $VIEW"
+    : >"$RUN/script-failed.txt"
     while IFS= read -r line; do
       echo "\$ b $line" >&2
-      eval "\"$RUN/b\" $line" >&2 || true
+      # A step the script cannot do fails the trial: the script is the
+      # path a person takes, and a dead click means that path is gone.
+      eval "\"$RUN/b\" $line" >&2 || echo "$line" >>"$RUN/script-failed.txt"
     done <"$RUN/script.txt"
     [ -e "$RUN/.done" ] || "$RUN/b" done "the script ended" >/dev/null
   else
@@ -344,6 +347,10 @@ EOF
     printf '%s\t%s\t%s\t%s\n' "$what" "$cmd" "$res" "$(tr '\n\t' '  ' <<<"$said")" >>"$RUN/checks.tsv"
     echo "bin/ux-desk: $res $what" >&2
   done < <("$HARNESS/ux" goal checks "$GOAL")
+  if [ -s "$RUN/script-failed.txt" ]; then
+    printf '%s\t%s\t%s\t%s\n' "every script step ran" "script" FAIL "failed: $(tr '\n\t' ';;' <"$RUN/script-failed.txt")" >>"$RUN/checks.tsv"
+    echo "bin/ux-desk: FAIL every script step ran" >&2
+  fi
   docker cp -q "$cid:/tmp/w/trial/." "$RUN/steps/" 2>/dev/null || true
   mv "$RUN/steps/commands.jsonl" "$RUN/commands.jsonl" 2>/dev/null || true
   for f in llm.log gateway.log browse.log; do docker cp -q "$cid:/tmp/w/$f" "$RUN/harness/$f" 2>/dev/null || true; done
