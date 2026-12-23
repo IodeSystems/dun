@@ -82,7 +82,7 @@ export function newAskIn(contexts: Context[], host: string): Context | undefined
   return contexts.find((c) => c.host === host && c.path === last) ?? contexts.find((c) => c.host === host) ?? contexts[0];
 }
 
-/** Starts a new ask in context c: a new root session in its folder, its chat open; the first message sent there is the ask (Carl 2026-12-21: no box of the view's own). Its session's key, or undefined when it did not start. */
+/** Starts a new ask in context c: a new root session in its folder, its chat open at once (store.startSession: the session starts behind it); the first message sent there is the ask (Carl 2026-12-21: no box of the view's own). Its session's key, or undefined when it did not start. */
 export async function startAsk(c: Context): Promise<string | undefined> {
   if (!c.path) return undefined;
   try {
@@ -98,6 +98,14 @@ export async function startAsk(c: Context): Promise<string | undefined> {
   go({ context: contextKey(c), fresh: key, ask: "", open: "", discuss: "", sheet: false }); // its context shown: a New ask from another context's line moves there
   return key;
 }
+
+// A new ask's session an older host named itself as it started
+// (store.ts rekey): its chat stays open under the host's id.
+store.onRekey((from, to) => {
+  const s = store.get().sessions[to];
+  if (s) fresh = fresh.map((f) => (sessionKey(f.host, f.agent, f.sessionId) === from ? { ...f, sessionId: s.id } : f));
+  if (route.fresh === from) go({ fresh: to });
+});
 
 /** The first words of session s, "" before any. */
 export function firstWords(s: Session | undefined): string {
