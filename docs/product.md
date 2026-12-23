@@ -253,6 +253,18 @@ and the composer.
   and its chat's cost. Today's docked side-bar sections (Scheduled,
   Background jobs, Windows, Hosts) and the overview's Checking and Agent
   work go when phase 1 does, not kept folded until later.
+- **Spend is partitioned by chat.** Every chat (the main chat, a
+  sub-agent's, an artifact's, a review's) is its own session, so what it
+  spent is its own: the model rounds recorded under it. That is why an
+  artifact's chat is an isolated sub-agent: the cost of its refinements
+  is visible, apart from the work that made it. Anything with a chat
+  shows its spend in its composer: its own, and with its sub-chats rolled
+  up; a tap breaks it down by chat, each line opening that chat. Every
+  figure is for a window the person picks (today, 7 days, 30 days, all
+  time, a range), today by default, one choice for every figure, and each
+  figure names its window. Spend across everything is a report the
+  person keeps in favorites: the window's total, partitioned by context,
+  then ask, then chat.
 - **An ask opens to its main chat.** Each task in the plan opens its
   owner's chat; each artifact opens with its owner's chat (Conversations,
   above).
