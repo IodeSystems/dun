@@ -14,6 +14,7 @@ import (
 // when), not words stuffed into the reason, and a step its editor moves on
 // from blocked without them has none (i_1m9y3x3xp65t1qjcac5hfs).
 func Test_BlockWithBlocker(t *testing.T) {
+	parallel(t)
 	h, _ := harness(t, func(c *Config) { c.NoPlanAdvance = true })
 	tok := h.control.token
 	if _, msg := planDo(t, h, "plan.add", map[string]any{"title": "review", "done_when": "`true`"}); msg != "" {
@@ -46,6 +47,7 @@ func Test_BlockWithBlocker(t *testing.T) {
 // added again (i_1m9y3z8c1dj5yz4p9czg1g). A step the model started itself
 // keeps its dispatch fields for its duration, as before.
 func Test_AddAgentAndHandBack(t *testing.T) {
+	parallel(t)
 	h, _ := harness(t)
 	if _, msg := planDo(t, h, "plan.add", map[string]any{"title": "a", "done_when": "`true`", "agent": "Sub"}); msg != "" {
 		t.Fatal(msg)
@@ -94,6 +96,7 @@ func Test_AddAgentAndHandBack(t *testing.T) {
 // call (i_1m9y3zcy86t1bfjysv1tmp). An invalid edit is put back, and the
 // command says so.
 func Test_PlanCommandsReadTheFileFirst(t *testing.T) {
+	parallel(t)
 	h, _ := harness(t, func(c *Config) { c.NoPlanAdvance = true })
 	tok := h.control.token
 	if _, msg := planDo(t, h, "plan.add", map[string]any{"title": "review", "done_when": "`true`"}); msg != "" {

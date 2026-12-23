@@ -39,6 +39,7 @@ func newServerHarness(t *testing.T, specs ...mcpserver.Server) *Harness {
 // A note that arrives while a tool is running rides back inside that tool's
 // result, so the model reads it without a turn being scheduled for it.
 func TestNotesLiftIntoToolResult(t *testing.T) {
+	parallel(t)
 	h := newNoteHarness(t)
 	inner := func(ctx context.Context, tc llm.ToolCall) (llm.ToolResult, error) {
 		h.Notify("background job #1 finished — `go test`:\nok")
@@ -64,6 +65,7 @@ func TestNotesLiftIntoToolResult(t *testing.T) {
 // A note that arrives with no tool call in flight stays buffered until the
 // turn boundary, then becomes a real inbox arrival.
 func TestNotesFlushWhenNoToolRuns(t *testing.T) {
+	parallel(t)
 	h := newNoteHarness(t)
 	h.Notify("job #1 finished")
 	h.Notify("job #2 finished")
@@ -95,6 +97,7 @@ func TestNotesFlushWhenNoToolRuns(t *testing.T) {
 // and the provider then rejects the NEXT request with "cannot have 2 or more
 // assistant messages at the end of the list".
 func TestContinueIsNoOpWithNothingPending(t *testing.T) {
+	parallel(t)
 	h := newNoteHarness(t)
 	h.Session = &agent.Session{
 		SessionID: "dun",

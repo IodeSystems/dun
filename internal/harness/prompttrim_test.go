@@ -7,6 +7,7 @@ import (
 )
 
 func TestExecToolDef_PersonNote(t *testing.T) {
+	parallel(t)
 	if d := execToolDef(true, nil).Function.Description; !strings.Contains(d, "If the user writes while you wait") {
 		t.Errorf("with a person: %s", d)
 	}
@@ -17,6 +18,7 @@ func TestExecToolDef_PersonNote(t *testing.T) {
 }
 
 func TestSkillDesc_CutsByRuneAtAWord(t *testing.T) {
+	parallel(t)
 	if d := "short one"; skillDesc(d) != d {
 		t.Error("a short description changed")
 	}

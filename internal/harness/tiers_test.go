@@ -23,6 +23,7 @@ func tierSet() []Tier {
 // A spawn on a tier runs on its model and is shown with it: the report, the
 // agents pane and the record a resume reads.
 func TestSubAgent_OnATier(t *testing.T) {
+	parallel(t)
 	var asked []askedFor
 	h := startParentOn(t, &scriptRunner{rounds: []roundFn{textRound("done")}}, &asked)
 	h.cfg.Tiers = tierSet()
@@ -50,6 +51,7 @@ type namedRunner struct {
 // A side call runs on its tier's model; session, a tier with no model, no
 // entry, or a client that cannot be built is the runner it had before.
 func TestSideRunner(t *testing.T) {
+	parallel(t)
 	fallback := &namedRunner{name: "session"}
 	var asked []askedFor
 	h := &Harness{cfg: Config{
@@ -88,6 +90,7 @@ func TestSideRunner(t *testing.T) {
 // fold on its default, session, calls the Shaper's own runner: the one the
 // session's prompt cache is on.
 func TestFoldRunner_DefaultStaysOnTheSessionModel(t *testing.T) {
+	parallel(t)
 	inner := &scriptRunner{rounds: []roundFn{textRound("## Ask\nx\n")}}
 	other := &scriptRunner{}
 	h := &Harness{cfg: Config{
@@ -127,6 +130,7 @@ func (r *errRunner) ChatStream(context.Context, []llm.Message, []llm.ToolDef, *l
 // A side call the tier model refuses is asked once more on the session's
 // runner; a reply that started on the tier stays the tier's.
 func TestSideRunner_RetriesOnTheSession(t *testing.T) {
+	parallel(t)
 	for _, inChunk := range []bool{false, true} {
 		tierR := &errRunner{inChunk: inChunk}
 		session := &scriptRunner{rounds: []roundFn{textRound("from the session")}}
@@ -162,6 +166,7 @@ func TestSideRunner_RetriesOnTheSession(t *testing.T) {
 // The fallback clientFor always had, a model on this session's provider
 // with no client, is said too.
 func TestSubAgent_SilentFallbackIsSaid(t *testing.T) {
+	parallel(t)
 	var asked []askedFor
 	h := startParentOn(t, &scriptRunner{}, &asked)
 	h.cfg.ClientFor = func(string, string) (ChildClient, error) { return ChildClient{}, errors.New("no such model") }

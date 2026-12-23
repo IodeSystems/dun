@@ -129,6 +129,7 @@ func Test_BashKill(t *testing.T) {
 // dunctl agent ls: parent only; a child that asked is waiting-on-ask until
 // told, then done.
 func Test_AgentLs(t *testing.T) {
+	parallel(t)
 	h, _ := harness(t)
 	if out, _ := ctlCall(t, h, h.control.token, "agent.ls", nil); !strings.HasPrefix(out, "No sub-agents.") {
 		t.Errorf("empty: %q", out)

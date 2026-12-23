@@ -126,7 +126,7 @@ func TestChildID_Address(t *testing.T) {
 func TestChildHost_WiredAndTurns(t *testing.T) {
 	testHome(t)
 	ws := t.TempDir()
-	sf := filepath.Join(t.TempDir(), "s.jsonl")
+	sf := testSessionFile(t, t.TempDir())
 	runners := map[string]*scriptRunner{"a": {rounds: []roundFn{textRound("found it")}}}
 	host := &fakeHost{}
 	h := startHosted(t, ws, sf, runners, host)
@@ -162,7 +162,7 @@ func costedRound(text string, amount float64, currency string) roundFn {
 func TestHostedChildTurn_ReportsItsOwnSpendDelta(t *testing.T) {
 	testHome(t)
 	ws := t.TempDir()
-	sf := filepath.Join(t.TempDir(), "s.jsonl")
+	sf := testSessionFile(t, t.TempDir())
 	runners := map[string]*scriptRunner{"a": {rounds: []roundFn{costedRound("found it", 0.25, "USD")}}}
 	host := &fakeHost{}
 	h := startHosted(t, ws, sf, runners, host)
@@ -226,7 +226,7 @@ func TestHostedChildTurn_ReportsItsOwnSpendDelta(t *testing.T) {
 func TestChildHost_PlanIsChildStepNotParentPlan(t *testing.T) {
 	testHome(t)
 	ws := t.TempDir()
-	sf := filepath.Join(t.TempDir(), "s.jsonl")
+	sf := testSessionFile(t, t.TempDir())
 	runners := map[string]*scriptRunner{"a": {rounds: []roundFn{textRound("done"), textRound("brief done")}}}
 	h := startHosted(t, ws, sf, runners, &fakeHost{})
 	defer h.Close()
@@ -283,7 +283,7 @@ func TestChildHost_PlanIsChildStepNotParentPlan(t *testing.T) {
 func TestChildHost_ParentRestart_DoneRunningStopped(t *testing.T) {
 	testHome(t)
 	ws := t.TempDir()
-	sf := filepath.Join(t.TempDir(), "s.jsonl")
+	sf := testSessionFile(t, t.TempDir())
 	runners := map[string]*scriptRunner{
 		"a": {rounds: []roundFn{textRound("done it")}},
 		"b": {rounds: []roundFn{textRound("half")}},
@@ -345,7 +345,7 @@ func TestChildHost_ParentRestart_DoneRunningStopped(t *testing.T) {
 func TestChildHost_NoHostNoRestart(t *testing.T) {
 	testHome(t)
 	ws := t.TempDir()
-	sf := filepath.Join(t.TempDir(), "s.jsonl")
+	sf := testSessionFile(t, t.TempDir())
 	runners := map[string]*scriptRunner{"c": {rounds: []roundFn{cancellableBlock}}}
 	h := startWith(t, ws, sf, runners, false)
 	spawnKidOn(t, h, "read the whole log", "c")
@@ -363,7 +363,7 @@ func TestChildHost_NoHostNoRestart(t *testing.T) {
 func TestChildHost_InterruptParks(t *testing.T) {
 	testHome(t)
 	ws := t.TempDir()
-	sf := filepath.Join(t.TempDir(), "s.jsonl")
+	sf := testSessionFile(t, t.TempDir())
 	runners := map[string]*scriptRunner{"c": {rounds: []roundFn{cancellableBlock}}}
 	h := startHosted(t, ws, sf, runners, &fakeHost{})
 	defer h.Close()
@@ -393,7 +393,7 @@ func TestChildHost_SpawnRefusedSaysSubPlan(t *testing.T) {
 func TestChildHost_QueuedTellEchoesLiveDuringTurn(t *testing.T) {
 	testHome(t)
 	ws := t.TempDir()
-	sf := filepath.Join(t.TempDir(), "s.jsonl")
+	sf := testSessionFile(t, t.TempDir())
 	started, release := make(chan struct{}), make(chan struct{})
 	var mu sync.Mutex
 	var second []llm.Message
@@ -457,7 +457,7 @@ func TestChildHost_QueuedTellEchoesLiveDuringTurn(t *testing.T) {
 func TestChildHost_BudgetStops(t *testing.T) {
 	testHome(t)
 	ws := t.TempDir()
-	sf := filepath.Join(t.TempDir(), "s.jsonl")
+	sf := testSessionFile(t, t.TempDir())
 	costly := func(ctx context.Context, _ []llm.Message, out chan<- llm.StreamChunk) {
 		out <- llm.StreamChunk{Content: "spent"}
 		out <- llm.StreamChunk{Done: true, Usage: &llm.Usage{Cost: llm.Cost{Reported: true, Amount: 0.5, Currency: "USD"}}}

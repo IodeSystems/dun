@@ -12,6 +12,7 @@ import (
 
 // /clear drops the conditions with the conversation (Carl 2026-12-09).
 func TestUntil_ClearDropsConditions(t *testing.T) {
+	parallel(t)
 	testHome(t)
 	dir := t.TempDir()
 	r := &untilRunner{act: func(k int) *llm.ToolCall { return untilExec(k, "true") }}
@@ -40,6 +41,7 @@ func TestUntil_ClearDropsConditions(t *testing.T) {
 // conditions are cleared, once, and said in one line. Not before a run, not
 // while a settle is owed.
 func TestUntil_SettledPlanDoneClears(t *testing.T) {
+	parallel(t)
 	testHome(t)
 	testUserHome(t)
 	ctx := context.Background()
@@ -89,6 +91,7 @@ func TestUntil_SettledPlanDoneClears(t *testing.T) {
 // A run that stopped with no plan keeps its conditions; so does one with a
 // step open.
 func TestUntil_SettledPlanOpenKeeps(t *testing.T) {
+	parallel(t)
 	testHome(t)
 	testUserHome(t)
 	ctx := context.Background()

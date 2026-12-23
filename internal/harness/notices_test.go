@@ -10,6 +10,7 @@ import (
 // A notice that is JSON (a server's state for a program) goes to the server's
 // activity log, not to the conversation; prose still reaches the model.
 func TestServerNotice_JSONToTheLog(t *testing.T) {
+	parallel(t)
 	h := &Harness{}
 	var told []string
 	h.cfg.OnNotify = func(s string) { told = append(told, s) }
@@ -26,6 +27,7 @@ func TestServerNotice_JSONToTheLog(t *testing.T) {
 // /rephrase prompt: dun's until one is saved; saved, it leads the request;
 // default goes back.
 func TestRephrasePrompt(t *testing.T) {
+	parallel(t)
 	testHome(t)
 	if p, own := RephrasePrompt(); own || p != rephraseInstruction {
 		t.Fatal("not dun's by default")
@@ -47,6 +49,7 @@ func TestRephrasePrompt(t *testing.T) {
 // Unqueue gives back the person's queued messages, oldest first, and
 // leaves the rest of the queue (an aside) alone.
 func TestUnqueue(t *testing.T) {
+	parallel(t)
 	h := &Harness{}
 	h.SayAs("m1", "fix the typo")
 	h.SayAs("m2", "in main.go")

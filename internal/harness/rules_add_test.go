@@ -21,7 +21,7 @@ func TestRulesAdd_Scopes(t *testing.T) {
 	writeRule(t, filepath.Join(ws, "docs", "proj.md"), "project rule")
 	writeRule(t, filepath.Join(home, "glob.md"), "global rule")
 	h := rulesHarness(t, ws)
-	h.cfg.SessionFile = filepath.Join(t.TempDir(), "s.jsonl")
+	h.cfg.SessionFile = testSessionFile(t, t.TempDir())
 	for _, c := range []struct{ path, scope string }{{"./PARA.md", mcpserver.ScopeSession}, {"docs/proj.md", mcpserver.ScopeProject}, {"~/glob.md", mcpserver.ScopeGlobal}} {
 		msg, err := h.AddRule(c.path, c.scope)
 		if err != nil || !strings.Contains(msg, "added for") {
@@ -87,7 +87,7 @@ func TestRulesAdd_SessionSurvivesResume(t *testing.T) {
 	ws := t.TempDir()
 	writeRule(t, filepath.Join(ws, "PARA.md"), "para rule")
 	h := rulesHarness(t, ws)
-	sess := filepath.Join(t.TempDir(), "s.jsonl")
+	sess := testSessionFile(t, t.TempDir())
 	h.cfg.SessionFile = sess
 	if _, err := h.AddRule("PARA.md", mcpserver.ScopeSession); err != nil {
 		t.Fatal(err)
@@ -115,7 +115,7 @@ func TestRulesAdd_DedupAndMissing(t *testing.T) {
 	writeRule(t, filepath.Join(ws, "AGENTS.md"), "root @docs/a.md")
 	writeRule(t, filepath.Join(ws, "docs", "a.md"), "a rule")
 	h := rulesHarness(t, ws)
-	h.cfg.SessionFile = filepath.Join(t.TempDir(), "s.jsonl")
+	h.cfg.SessionFile = testSessionFile(t, t.TempDir())
 	for p, want := range map[string]string{"AGENTS.md": "a root file", "docs/a.md": "imported by AGENTS.md"} {
 		msg, err := h.AddRule(p, mcpserver.ScopeSession)
 		if err != nil || !strings.Contains(msg, "already loaded") || !strings.Contains(msg, want) {
@@ -183,7 +183,7 @@ func TestRules_IncludesNoteOnlyWhenLoaded(t *testing.T) {
 	writeRule(t, filepath.Join(home, "AGENTS.md"), "the user's rules @gone.md")
 	writeRule(t, filepath.Join(home, "CLAUDE.md"), "@AGENTS.md @gone.md")
 	h := rulesHarness(t, ws)
-	h.cfg.SessionFile = filepath.Join(t.TempDir(), "s.jsonl")
+	h.cfg.SessionFile = testSessionFile(t, t.TempDir())
 	row := func() string {
 		v, _ := h.SwitchView(rulesKind)
 		for _, it := range v.Items {
@@ -221,7 +221,7 @@ func TestRulesAdd_GlobalUserOffDupBytesRealPath(t *testing.T) {
 	}
 	writeRule(t, filepath.Join(ws, "copy.md"), "root @shared.md")
 	h := rulesHarness(t, ws)
-	h.cfg.SessionFile = filepath.Join(t.TempDir(), "s.jsonl")
+	h.cfg.SessionFile = testSessionFile(t, t.TempDir())
 	if msg, err := h.AddRule("~/shared.md", mcpserver.ScopeGlobal); err != nil || !strings.Contains(msg, "added for") {
 		t.Fatalf("global add of a file the project imports: %q %v", msg, err)
 	}
@@ -255,7 +255,7 @@ func TestRulesAdd_DotSlashNamesEachProjectsFile(t *testing.T) {
 	wsA, wsB := t.TempDir(), t.TempDir()
 	writeRule(t, filepath.Join(wsA, "AGENTS.local.md"), "rule of A")
 	h := rulesHarness(t, wsA)
-	h.cfg.SessionFile = filepath.Join(t.TempDir(), "s.jsonl")
+	h.cfg.SessionFile = testSessionFile(t, t.TempDir())
 	msg, err := h.AddRule("./AGENTS.local.md", mcpserver.ScopeGlobal)
 	if err != nil || !strings.Contains(msg, "each project's") {
 		t.Fatalf("add: %q %v", msg, err)

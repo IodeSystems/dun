@@ -95,6 +95,7 @@ func ok(body string) fakeReply { return fakeReply{200, body} }
 // the replay's for the template (first body holding chat_template, never
 // /v1/props?model=), each from its own first in order.
 func TestWalkProps_DecidesAsTheSequentialWalks(t *testing.T) {
+	parallel(t)
 	for name, tc := range map[string]struct {
 		reply      map[string]fakeReply
 		read       bool
@@ -134,6 +135,7 @@ func TestWalkProps_DecidesAsTheSequentialWalks(t *testing.T) {
 // The candidates are asked at once, not one after another: each answer is
 // held until all four have been asked.
 func TestWalkProps_AsksTheCandidatesAtOnce(t *testing.T) {
+	parallel(t)
 	f := newPropsFake(t, map[string]fakeReply{propsD: ok(propsJSON("t"))})
 	all := make(chan struct{})
 	for _, k := range []string{propsA, propsB, propsC, propsD} {
@@ -151,6 +153,7 @@ func TestWalkProps_AsksTheCandidatesAtOnce(t *testing.T) {
 // A later candidate answering first does not win: the walk waits for the
 // ones before it.
 func TestWalkProps_FirstInOrderWins(t *testing.T) {
+	parallel(t)
 	f := newPropsFake(t, map[string]fakeReply{
 		propsA: ok(`{"chat_template":"first","n_ctx":1000}`),
 		propsD: ok(`{"chat_template":"last","n_ctx":2000}`),
@@ -171,6 +174,7 @@ func TestWalkProps_FirstInOrderWins(t *testing.T) {
 // asked once a process, by callers at once and after, and a child on the same
 // endpoint asks nothing.
 func TestEndpointProps_OneWalkAProcess(t *testing.T) {
+	parallel(t)
 	f := newPropsFake(t, map[string]fakeReply{propsC: ok(`{"chat_template":"{{ m.reasoning_content }}","n_ctx":65536}`)})
 	hold := make(chan struct{})
 	f.gate[propsA] = hold
@@ -210,6 +214,7 @@ func TestEndpointProps_OneWalkAProcess(t *testing.T) {
 
 // A fault is not kept: the next ask walks again, as agentkit's read does.
 func TestEndpointProps_FaultIsNotKept(t *testing.T) {
+	parallel(t)
 	f := newPropsFake(t, map[string]fakeReply{propsA: {503, "warming"}})
 	e := Endpoint{URL: f.srv.URL, Model: "m"}
 	if r := endpointProps(context.Background(), e); r.read || r.definitive {
@@ -229,6 +234,7 @@ func TestEndpointProps_FaultIsNotKept(t *testing.T) {
 // windowRule is agentkit's EndpointProps rule, kept beside it: the same
 // answers at the four candidates give the same window from both.
 func TestWindowRule_AgreesWithAgentkit(t *testing.T) {
+	parallel(t)
 	for name, reply := range map[string]map[string]fakeReply{
 		"none":           {},
 		"html":           {propsA: htmlPage, propsD: htmlPage},
@@ -280,6 +286,7 @@ func TestWindowRule_AgreesWithAgentkit(t *testing.T) {
 // alone under that bound; the window, under its own longer bound, keeps it,
 // and the template comes from the next candidate.
 func TestTake_SlowTemplateIsNone(t *testing.T) {
+	parallel(t)
 	var r propsResult
 	slow := propsOutcome{status: 200, body: []byte(`{"chat_template":"slow","n_ctx":100}`), elapsed: propsTimeout + time.Millisecond}
 	r.take(propsCandidate{"a", true}, slow)

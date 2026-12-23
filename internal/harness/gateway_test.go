@@ -341,6 +341,7 @@ func TestGateway_NotificationFanOut(t *testing.T) {
 // agent adds the session and the agent number to the key: its own
 // upstream.
 func TestShareRequest_Key(t *testing.T) {
+	parallel(t)
 	sp := ShareSpec{ID: "x", Command: "/bin/x", Args: []string{"--root", "/a"}}
 	shared := ShareRequest{Spec: sp, Instance: mcpserver.InstanceShared}
 	if shared.Key("s1") != shared.Key("s2") {

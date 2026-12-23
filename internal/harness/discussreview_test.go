@@ -17,6 +17,7 @@ import (
 // revise a proposal. Decided (the gateway's end), it is dismissed with no
 // report to its parent.
 func TestDiscussReview_LazyBoundedEndsQuietly(t *testing.T) {
+	parallel(t)
 	h, _ := harness(t, func(c *Config) { c.NoExec = true; c.NonInteractive = false })
 	if _, err := h.SetWorkspaceMode(mcpserver.ScopeSession, "read"); err != nil {
 		t.Fatal(err)

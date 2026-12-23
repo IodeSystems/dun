@@ -19,7 +19,7 @@ func TestContextFiles_Switches(t *testing.T) {
 	writeRule(t, filepath.Join(ws, "big.md"), strings.Repeat("a big rule nobody needs every turn. ", 100))
 	writeRule(t, filepath.Join(ws, "small.md"), "keep tests green")
 	h := rulesHarness(t, ws)
-	h.cfg.SessionFile = filepath.Join(t.TempDir(), "s.jsonl")
+	h.cfg.SessionFile = testSessionFile(t, t.TempDir())
 	off := false
 	if _, err := h.setSwitch(h.rulesSwitchKind(), "big.md", mcpserver.ScopeProject, &off); err != nil {
 		t.Fatal(err)

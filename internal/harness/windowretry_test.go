@@ -103,6 +103,7 @@ func TestEnsureWindowBacksOff(t *testing.T) {
 // A session that already knows its window never asks again — the retry is for
 // the miss, not a poll.
 func TestEnsureWindowNoopWhenKnown(t *testing.T) {
+	parallel(t)
 	w := &flakyWindower{answerFrom: 1}
 	h := &Harness{} // Start leaves windowRunner nil once it has an answer
 	h.window.Store(188160)

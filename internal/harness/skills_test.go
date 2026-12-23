@@ -88,6 +88,7 @@ func (f *fakeResources) ReadResource(_ context.Context, _, uri string) ([]mcpmgr
 func filepathBase(u string) string { return u[strings.LastIndex(u, "/")+1:] }
 
 func TestDiscoverMCPSkills_ReadsSkillMDAndListsItsFiles(t *testing.T) {
+	parallel(t)
 	f := &fakeResources{uris: []string{"skill://review/SKILL.md", "skill://review/checklist.md", "docs://guide"},
 		text: map[string]string{"skill://review/SKILL.md": "---\nname: review\ndescription: review a change\n---\nsteps"}}
 	rs, _ := f.ListResources(context.Background(), "corp")
@@ -100,6 +101,7 @@ func TestDiscoverMCPSkills_ReadsSkillMDAndListsItsFiles(t *testing.T) {
 // Text resources become files in the index; skills and binaries do not; a
 // resource the server drops is forgotten; an unchanged one is not re-ingested.
 func TestSyncMCPDocs_IndexesForgetsAndSkips(t *testing.T) {
+	parallel(t)
 	f := &fakeResources{uris: []string{"docs://guide", "docs://api", "skill://x/SKILL.md"},
 		text: map[string]string{"docs://guide": "# Guide\nrun it", "docs://api": "GET /v1"}}
 	var ingested, forgot []string
@@ -135,6 +137,7 @@ func checkIndex(index string) error {
 }
 
 func TestDocGroup_MCPDocsAreTheirOwnGroup(t *testing.T) {
+	parallel(t)
 	testHome(t)
 	g := docGroup(nil, nil, nil)
 	if g(filepath.Join(mcpDocsDir("corp"), "a.md")) != groupMCPDocs || g("/ws/README.md") != "" {

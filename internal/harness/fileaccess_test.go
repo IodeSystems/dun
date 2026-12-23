@@ -74,7 +74,7 @@ func accessHarnessFiles(t *testing.T, a *accessAsker, files *mcpserver.FilesConf
 	if err := os.WriteFile(outside, []byte("alpha\nbeta\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	cfg := Config{Workspace: ws, SessionFile: filepath.Join(t.TempDir(), "s.jsonl"), Client: &scriptRunner{}, Files: files}
+	cfg := Config{Workspace: ws, SessionFile: testSessionFile(t, t.TempDir()), Client: &scriptRunner{}, Files: files}
 	if a != nil {
 		cfg.Ask = a.ask
 	}
@@ -133,6 +133,7 @@ func TestFileAccess_YesAtEachScopeRetries(t *testing.T) {
 
 // A no in the person's own words is the model's error, and nothing opens.
 func TestFileAccess_NoWithReason(t *testing.T) {
+	parallel(t)
 	a := &accessAsker{ans: "no, use the copy in docs/ instead"}
 	h, _, outside := accessHarness(t, a)
 	out := editAlpha(t, h, outside)
@@ -154,6 +155,7 @@ func TestFileAccess_NoWithReason(t *testing.T) {
 // A path that climbs out with `..` is asked about by its real path, and a
 // read opens it read only.
 func TestFileAccess_RelativeEscapeAsks(t *testing.T) {
+	parallel(t)
 	a := &accessAsker{ans: fileperm.AllowSession}
 	h, ws, outside := accessHarness(t, a)
 	rel, err := filepath.Rel(ws, outside)
@@ -225,6 +227,7 @@ func TestFileAccess_ReadOnlyGrantAsksForWrite(t *testing.T) {
 
 // A file open for reading only on its own asks no second question.
 func TestFileAccess_ReadOnlyFileAsksOnce(t *testing.T) {
+	parallel(t)
 	a := &accessAsker{ans: "yes"}
 	h, _, outside := accessHarness(t, a)
 	if _, err := h.AddPath(outside, mcpserver.ScopeSession, PathOptions{}); err != nil {
@@ -241,6 +244,7 @@ func TestFileAccess_ReadOnlyFileAsksOnce(t *testing.T) {
 // In a round dun added (the end-of-turn check's) the person is not asked:
 // the refusal names the command.
 func TestFileAccess_AutomaticRoundRefused(t *testing.T) {
+	parallel(t)
 	a := &accessAsker{ans: fileperm.AllowSession}
 	h, _, outside := accessHarness(t, a)
 	h.idle.mu.Lock()
@@ -267,6 +271,7 @@ func TestFileAccess_AutomaticRoundRefused(t *testing.T) {
 // sub-agent whose root has none refuse as before, with the command; the
 // sub-agent's own Ask is not asked.
 func TestFileAccess_NobodyToAskRefuses(t *testing.T) {
+	parallel(t)
 	a := &accessAsker{ans: fileperm.AllowSession}
 	h, _, outside := accessHarness(t, a)
 	setParent(h, &Harness{})
@@ -286,6 +291,7 @@ func TestFileAccess_NobodyToAskRefuses(t *testing.T) {
 // grant is the sub-agent's and the root's, at the scope chosen; the
 // sub-agent's call runs, and neither asks again.
 func TestFileAccess_SubAgentAsksThroughRoot(t *testing.T) {
+	parallel(t)
 	testUserHome(t)
 	a := &accessAsker{ans: fileperm.AllowSession}
 	root, _, _ := accessHarness(t, a)
@@ -321,6 +327,7 @@ func TestFileAccess_SubAgentAsksThroughRoot(t *testing.T) {
 
 // A read-only workspace keeps write, and it refuses with the command.
 func TestFileTools_ReadOnlyRefuses(t *testing.T) {
+	parallel(t)
 	h, ws, _ := accessHarness(t, nil)
 	p := filepath.Join(ws, "a.txt")
 	os.WriteFile(p, []byte("one\ntwo\nthree\n"), 0o644)
@@ -391,6 +398,7 @@ func TestFileAccess_AnswerWithANote(t *testing.T) {
 // An answer that is neither a yes nor a no asks once more, quoting it, with
 // the same options; a yes then opens. Unclear twice is a no with the words.
 func TestFileAccess_UnclearAsksAgain(t *testing.T) {
+	parallel(t)
 	a := &accessAsker{answers: []string{"hmm, is that the tax folder?", "yes please"}}
 	h, _, outside := accessHarness(t, a)
 	if out := editAlpha(t, h, outside); strings.Contains(out, "ERROR") {
@@ -415,6 +423,7 @@ func TestFileAccess_UnclearAsksAgain(t *testing.T) {
 // The scope the person picks decides, though a nearer one said otherwise:
 // a session's read under a project's yes, and a session's off.
 func TestFileAccess_ChosenScopeOutranksNearer(t *testing.T) {
+	parallel(t)
 	a := &accessAsker{ans: fileperm.AllowProject}
 	h, _, outside := accessHarness(t, a)
 	if _, err := h.AddPath(outside, mcpserver.ScopeSession, PathOptions{}); err != nil {
@@ -439,6 +448,7 @@ func TestFileAccess_ChosenScopeOutranksNearer(t *testing.T) {
 // One file open for writing does not open its read-only neighbour, with
 // nobody to ask.
 func TestFileAccess_WriteIsPerFile(t *testing.T) {
+	parallel(t)
 	h, _, outside := accessHarness(t, nil)
 	ro := filepath.Join(filepath.Dir(outside), "ro.txt")
 	os.WriteFile(ro, []byte("alpha\n"), 0o644)

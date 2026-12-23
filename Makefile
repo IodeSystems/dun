@@ -121,7 +121,7 @@ test-build: ## make test's build: go build ./...
 test-vet: ## make test's vets: Linux, macOS (CLI-14) and the recorder
 	tools/parallel.sh 'go vet ./...' 'GOOS=darwin go vet ./...' 'cd tools/ttyrec && go vet ./...'
 
-test-go: ## make test's tests: go test (sharded), the recorder's, the two-worktree guard, make tag's checks (after make test-build)
+test-go: ## make test's tests: go test (sharded, each test held to a time budget: tools/testbudget), the recorder's, the two-worktree guard, make tag's checks (after make test-build)
 	tools/parallel.sh tools/gotest.sh 'cd tools/ttyrec && go test ./...' tools/two-worktrees.sh tools/tag-release-test.sh tools/sign-release-test.sh tools/publish-unstable-test.sh tools/unstable-version-test.sh tools/check-accepts-test.sh
 
 # make test-pinned: the tests that can reach the tools release/deps.json pins,

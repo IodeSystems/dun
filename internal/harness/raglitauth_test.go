@@ -36,7 +36,7 @@ func fakeRaglit(t *testing.T) (*[]raglitRun, mcpserver.Server) {
 	t.Helper()
 	testHome(t)
 	bin := t.TempDir()
-	if err := os.WriteFile(filepath.Join(bin, "raglit"), []byte("#!/bin/sh\n"), 0o755); err != nil {
+	if err := writeExec(filepath.Join(bin, "raglit"), []byte("#!/bin/sh\n")); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("DUN_RAGLIT", filepath.Join(bin, "raglit")) // dun runs its own raglit, not PATH's

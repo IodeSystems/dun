@@ -186,6 +186,7 @@ func planIDs(h *Harness) map[string]string {
 // A node owned by a child the session has no record of (a crash between the
 // give and the child's first save) goes back to the main agent on resume.
 func TestPlan_OrphanedNodesAreReleased(t *testing.T) {
+	parallel(t)
 	h := startParentOf(t, &scriptRunner{})
 	planCall(t, h, "plan_add", `{"title":"a","done_when":"x"}`)
 	id := planIDs(h)["a"]
@@ -409,6 +410,7 @@ func setParent(h, parent *Harness) {
 // The user's message starts the archive; a notification turn and a child's
 // do not.
 func TestPlan_AutoArchiveWiring(t *testing.T) {
+	parallel(t)
 	r := &scriptRunner{rounds: []roundFn{textRound("ok"), textRound("ok"), textRound("ok")}}
 	h := startScripted(t, r)
 	planFinished(t, h, "")
@@ -448,6 +450,7 @@ func TestPlan_AutoArchiveWiring(t *testing.T) {
 // on restore. A dismissed agent is not offered as the node's resumer because
 // the owner is cleared to "".
 func TestPlanRelease_StoppedAgentOnView(t *testing.T) {
+	parallel(t)
 	h := startParentOf(t, &scriptRunner{})
 	planCall(t, h, "plan_add", `{"title":"a","done_when":"x"}`)
 	id := planIDs(h)["a"]
@@ -532,6 +535,7 @@ func TestPlanRelease_StoppedAgentOnView(t *testing.T) {
 // the agent appearing in h.agents leaves the node owned by a number with no
 // agent. Viewing the plan releases it back to the main agent's ready list.
 func TestPlanRelease_CrashSafeAssign(t *testing.T) {
+	parallel(t)
 	h := startParentOf(t, &scriptRunner{})
 	planCall(t, h, "plan_add", `{"title":"a","done_when":"x"}`)
 	id := planIDs(h)["a"]

@@ -16,6 +16,7 @@ import (
 // turn running, or the crossing round was the turn's last), and no later
 // turn may run past the budget. Raising the budget lets the next turn run.
 func TestBudgetRefusal_TurnOverBudgetSendsNothing(t *testing.T) {
+	parallel(t)
 	dir := t.TempDir()
 	m := spendmeter.NewMeter()
 	r := &scriptRunner{}

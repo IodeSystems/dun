@@ -27,6 +27,7 @@ func mustDef(t *testing.T, name string) NudgeDef {
 
 // The registry's names are unique, and each knob of a cue is named once.
 func TestNudges_RegistryWellFormed(t *testing.T) {
+	parallel(t)
 	seen := map[string]bool{}
 	for _, d := range Nudges {
 		if d.Name == "" || seen[d.Name] {
@@ -56,6 +57,7 @@ func TestNudges_RegistryWellFormed(t *testing.T) {
 
 // With nothing set, every value is the default, as before the registry.
 func TestNudges_Defaults(t *testing.T) {
+	parallel(t)
 	rows, unknown := NudgeTable(NudgeInput{Getenv: noEnv, Cfg: &Config{}})
 	if len(unknown) != 0 {
 		t.Fatal(unknown)
@@ -75,6 +77,7 @@ func TestNudges_Defaults(t *testing.T) {
 
 // flag > env > file > default, for a knob and for on.
 func TestNudges_Precedence(t *testing.T) {
+	parallel(t)
 	d := mustDef(t, nudgeSettle)
 	file := map[string]dunconfig.NudgeSetting{nudgeSettle: {Knobs: map[string]int{"delay_ms": 40000}}}
 	env := envOf(map[string]string{"DUN_SETTLE_DELAY": "50s"})
@@ -109,6 +112,7 @@ func TestNudges_Precedence(t *testing.T) {
 
 // An "on" env var (DUN_MEMORY_TRIGGERS=1) wins over the file both ways.
 func TestNudges_OnEnv(t *testing.T) {
+	parallel(t)
 	d := mustDef(t, NudgeMemoryTrig)
 	on := map[string]dunconfig.NudgeSetting{NudgeMemoryTrig: {On: boolp(true)}}
 	if st := ResolveNudge(d, NudgeInput{Getenv: noEnv}); st.On {
@@ -146,6 +150,7 @@ func TestNudges_PlanAdvance(t *testing.T) {
 
 // What the file says and dun does not use is named, not dropped silently.
 func TestNudges_Warnings(t *testing.T) {
+	parallel(t)
 	file := map[string]dunconfig.NudgeSetting{
 		"overflow-hint": {On: boolp(false)},
 		nudgeRecapLarge: {Knobs: map[string]int{"char": 1}, Bad: []string{"chars"}},
@@ -171,6 +176,7 @@ func TestNudges_Warnings(t *testing.T) {
 
 // docs/nudges.md's table names every nudge in the registry.
 func TestNudges_DocListsEvery(t *testing.T) {
+	parallel(t)
 	b, err := os.ReadFile("../../docs/nudges.md")
 	if err != nil {
 		t.Fatal(err)

@@ -27,6 +27,7 @@ import (
 // ahead, and dun surfaces the on-change prompt and the new output; the
 // same output tells nobody again.
 func TestWatchOnABlockedStepSurfacesChangedOutputAndCheckNowRunsIt(t *testing.T) {
+	parallel(t)
 	h, ws := harness(t, func(c *Config) { c.NoPlanAdvance = true })
 	const text = "# Plan: ship\n\n## 1 [!] review\nblocked by: Dana\nreason: her review\n" +
 		"watch: cat state.txt · every: 10m\non change: when it is green, close this step\ndone when: `true`\n"

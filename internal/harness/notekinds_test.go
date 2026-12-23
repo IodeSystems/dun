@@ -205,6 +205,7 @@ func TestStrategies_NonImportantIsRetrieved(t *testing.T) {
 // read takes memory:, strategy: and constraint: paths; any other path
 // goes to the files server.
 func TestStrategies_FileReadTakesItemPaths(t *testing.T) {
+	parallel(t)
 	f := &fakeRag{}
 	h, ws := itemHarness(t, f)
 	if _, err := h.MemoriesCommand("add strategy bisect-flaky Run the flaky test alone with -count=20."); err != nil {
@@ -249,6 +250,7 @@ func TestStrategies_DundDownDegrades(t *testing.T) {
 // Off (DUN_MEMORY=0 is no RagLink, as under the Harbor adapter): no tool,
 // no store, no standing list even with an important file on disk.
 func TestStrategies_OffWithoutARagLink(t *testing.T) {
+	parallel(t)
 	h, ws := itemHarness(t, nil)
 	dir := filepath.Join(dunhome.Dir(), "strategies", memory.KeyFor(ws))
 	writeRule(t, filepath.Join(dir, "constraint-x.md"), "---\nname: x\nkind: constraint\nimportant: true\n---\nX.\n")

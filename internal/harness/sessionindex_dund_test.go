@@ -291,6 +291,7 @@ func TestSessionIndex_ClosedSessionFoundThenPruned(t *testing.T) {
 }
 
 func TestSessionIndex_ForgetNow(t *testing.T) {
+	parallel(t)
 	testHome(t)
 	ws := t.TempDir()
 	rag := &fakeRag{}

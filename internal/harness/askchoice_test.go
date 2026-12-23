@@ -13,6 +13,7 @@ import (
 // checkAsk: one recommendation at most, for one answer and for several;
 // details no more than the options.
 func TestCheckAsk_OneRecommended(t *testing.T) {
+	parallel(t)
 	opts := []string{"a", "b", "c"}
 	for _, c := range []struct {
 		name    string
@@ -41,6 +42,7 @@ func TestCheckAsk_OneRecommended(t *testing.T) {
 // Details and the skip reach the engine's ask (AskExtra), each detail one
 // line; --closed is noCustom.
 func TestAsk_DetailsAndClosed(t *testing.T) {
+	parallel(t)
 	h, got := askHarness(t, "yes")
 	out := fileCall(t, h, "bash", map[string]any{"command": `dunctl ask "Ship it?" --option yes --detail "tests pass;   tag now" --pros p --cons c --risks none --option no --pros p --cons c --risks none --closed --recommend yes --tldr t --why w --file f.go`})
 	if out != "yes\n" {
@@ -64,6 +66,7 @@ func TestAsk_DetailsAndClosed(t *testing.T) {
 // Words that are none of the options come back marked as the person's own;
 // a pick comes back as written.
 func TestAsk_OwnWordsMarked(t *testing.T) {
+	parallel(t)
 	h, _ := askHarness(t, "MySQL, we run it already")
 	out := fileCall(t, h, "bash", map[string]any{"command": `dunctl ask "Which db?" --option Postgres --pros p --cons c --risks none --option SQLite --pros p --cons c --risks none --recommend SQLite --tldr t --why w --file f.go`})
 	if out != askOwnWords+"MySQL, we run it already\n" {
@@ -74,6 +77,7 @@ func TestAsk_OwnWordsMarked(t *testing.T) {
 // A skip (or an empty answer, as an older client sends) is not an answer:
 // the model is told to decide itself and say so, and the call succeeds.
 func TestAsk_SkipTold(t *testing.T) {
+	parallel(t)
 	for name, ask := range map[string]AskFunc{
 		"skip": func(context.Context, string, []string, bool, bool, []string) (string, error) {
 			return "", ErrAskSkipped
@@ -94,6 +98,7 @@ func TestAsk_SkipTold(t *testing.T) {
 // One question per call: a second question is refused, before anyone is
 // asked, and the help says to ask the next after the answer.
 func TestAsk_OneQuestionPerCall(t *testing.T) {
+	parallel(t)
 	h, got := askHarness(t, "a")
 	out := fileCall(t, h, "bash", map[string]any{"command": `dunctl ask "First?" "Second?" --option a --pros p --cons c --risks none --option b --pros p --cons c --risks none --recommend a --tldr t --why w --file f.go`})
 	if !strings.Contains(out, "too many arguments") || len(*got) != 0 {
@@ -107,6 +112,7 @@ func TestAsk_OneQuestionPerCall(t *testing.T) {
 // A call of the shape before details and --closed is asked as it was: no
 // details, free text offered, a skip allowed.
 func TestAsk_OldShape(t *testing.T) {
+	parallel(t)
 	h, got := askHarness(t, "SQLite")
 	out := fileCall(t, h, "bash", map[string]any{"command": `dunctl ask "Which database?" --option Postgres --pros p --cons c --risks none --option SQLite --pros p --cons c --risks none --recommend SQLite --tldr t --why w --file f.go --timeout 5m`})
 	if out != "SQLite\n" {
@@ -124,6 +130,7 @@ func TestAsk_OldShape(t *testing.T) {
 // History shows a dunctl ask result as the person's row: their words with
 // no marker, a skip as "(skipped)".
 func TestAskAnswerShown(t *testing.T) {
+	parallel(t)
 	for in, want := range map[string]string{
 		"SQLite\n":                                  "SQLite\n",
 		askOwnWords + "MySQL\n":                     "MySQL\n",

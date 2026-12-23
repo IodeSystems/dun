@@ -9,6 +9,7 @@ import (
 )
 
 func TestParseExecArgs(t *testing.T) {
+	parallel(t)
 	ok := []struct {
 		in, cmd string
 		timeout int
@@ -33,6 +34,7 @@ func TestParseExecArgs(t *testing.T) {
 }
 
 func Test_BashDescriptionNoPolling(t *testing.T) {
+	parallel(t)
 	d := bashDef(nil).Function.Description
 	if !strings.Contains(d, "do not sleep, poll or re-run") {
 		t.Errorf("description: %s", d)
@@ -40,6 +42,7 @@ func Test_BashDescriptionNoPolling(t *testing.T) {
 }
 
 func Test_ToolAliases(t *testing.T) {
+	parallel(t)
 	var mu sync.Mutex
 	starts := map[string]ToolStart{}
 	h, ws := harness(t, func(c *Config) {
@@ -76,6 +79,7 @@ func Test_ToolAliases(t *testing.T) {
 }
 
 func TestEditMissHint(t *testing.T) {
+	parallel(t)
 	body := "alpha\nbeta\n  gamma\nbeta\n"
 	if got := editMissHint("f", "beta", body, 2); !strings.Contains(got, "lines 2, 4") {
 		t.Errorf("multi: %s", got)
@@ -95,6 +99,7 @@ func TestEditMissHint(t *testing.T) {
 // words are rejected with the miss hint; two matching locations are
 // rejected.
 func TestPlanEdit_ToleratesWhitespaceDifferences(t *testing.T) {
+	parallel(t)
 	const path = "plan.md"
 
 	// A file line indented with a tab matches an old-string indented with a

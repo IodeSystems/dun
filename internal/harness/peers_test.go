@@ -45,6 +45,7 @@ func TestPeerMessage_BusyLiftsAndFreesAWait(t *testing.T) {
 
 // Idle with wake: the driver is woken and the turn has the message.
 func TestPeerMessage_IdleWakeStartsATurn(t *testing.T) {
+	parallel(t)
 	h := testHarness(t)
 	h.PeerMessage("a", "dun:1", "hello", true)
 	select {
@@ -64,6 +65,7 @@ func TestPeerMessage_IdleWakeStartsATurn(t *testing.T) {
 // that runs anyway. A wait already started is freed (a running turn reads
 // every notice at its next boundary), and a later one is not cut short.
 func TestPeerMessage_NoWakeWaitsForTheNextTurn(t *testing.T) {
+	parallel(t)
 	h := testHarness(t)
 	wait := h.userWaiting()
 	h.PeerMessage("a", "dun:1", "fyi", false)
@@ -93,6 +95,7 @@ func TestPeerMessage_NoWakeWaitsForTheNextTurn(t *testing.T) {
 // dund's word about the service reaches the model labelled as dun's, and
 // is news worth a turn.
 func TestServiceNotice_QueuedAsDunsAndWakes(t *testing.T) {
+	parallel(t)
 	h := testHarness(t)
 	h.ServiceNotice("dun is about to be upgraded")
 	h.noteMu.Lock()
@@ -111,6 +114,7 @@ func TestServiceNotice_QueuedAsDunsAndWakes(t *testing.T) {
 // A quiet service notice is dun's word too, but no news worth a turn: an
 // idle session is not woken for it (a pending upgrade must not start turns).
 func TestServiceNoticeQuiet_QueuedAndWakesNothing(t *testing.T) {
+	parallel(t)
 	h := testHarness(t)
 	h.ServiceNoticeQuiet("dun is about to be upgraded")
 	h.noteMu.Lock()

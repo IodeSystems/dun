@@ -2,7 +2,6 @@ package harness
 
 import (
 	"context"
-	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -10,8 +9,9 @@ import (
 // A command the person ran is kept in the session and replayed to them, and
 // never reaches the model (USER 2026-10-28).
 func TestRecordCommand_KeptForThePersonNotTheModel(t *testing.T) {
+	parallel(t)
 	testHome(t)
-	sf := filepath.Join(t.TempDir(), "s.jsonl")
+	sf := testSessionFile(t, t.TempDir())
 	h, err := Start(context.Background(), Config{Workspace: t.TempDir(), SessionFile: sf, Client: &scriptRunner{}})
 	if err != nil {
 		t.Fatal(err)

@@ -462,6 +462,7 @@ func TestMCP_RedactStartError(t *testing.T) {
 // mcp.scope on the session socket: the session's own switch, which mcp.*
 // then honors and the model is told of; a sub-agent's token is refused.
 func TestMCP_Scope(t *testing.T) {
+	parallel(t)
 	h, _ := mcpxHarness(t)
 	tok := h.control.token
 	if e := mcpxCtl(t, h, tok, protocol.MethodTools, protocol.ToolsParams{Server: "fake"}, nil); e != nil {
@@ -533,6 +534,7 @@ func execEnv(h *Harness) []string {
 
 // Under --docker the person token is in no env and under no mount.
 func TestMCP_PersonTokenNotInDocker(t *testing.T) {
+	parallel(t)
 	h, _ := mcpxHarness(t, func(c *Config) {
 		c.Exec = DockerExec{Dir: c.Workspace, Image: "dun-test-no-such-image", TmpDir: MkIsoTmp(c.SessionFile)}
 	})
@@ -584,6 +586,7 @@ func TestMCP_ChildToken(t *testing.T) {
 // A storm of tools/list_changed is one listing (coalesced), and the cache
 // is pruned to the newest few hashes of a module.
 func TestMCP_ListChangedStorm(t *testing.T) {
+	parallel(t)
 	h, logPath := mcpxHarness(t, func(c *Config) {
 		c.Servers[0].Env = append(c.Servers[0].Env, "FAKE_STORM=50")
 		c.Waits.ListChanged = 200 * time.Millisecond
@@ -820,6 +823,7 @@ send(os.environ["DUN_SESSION_TOKEN"]); send(open("ptok").read().strip())
 }
 
 func TestNodeVersionTakesImport(t *testing.T) {
+	parallel(t)
 	for v, want := range map[string]bool{"v18.18.2": false, "v18.19.0": true, "v19.9.0": false, "v20.5.1": false, "v20.6.0": true, "v22.1.0": true, "v16.20.0": false, "junk": true} {
 		if got := nodeVersionTakesImport(v); got != want {
 			t.Errorf("%s: %v", v, got)

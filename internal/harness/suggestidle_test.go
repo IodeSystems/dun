@@ -78,6 +78,7 @@ func (r *countRunner) count() int {
 // idle makes another; after a turn the person did not start, none until
 // the person is seen.
 func TestIdleSuggestions_OncePerIdleAcrossClients(t *testing.T) {
+	parallel(t)
 	h, _ := idleHarness(t, "", false)
 	r := &countRunner{reply: `{` + sugsOnly + `}`}
 	h.Session.Runner = r

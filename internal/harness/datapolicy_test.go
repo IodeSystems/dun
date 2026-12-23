@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -50,7 +49,7 @@ func startZDRParent(t *testing.T, kid *scriptRunner, asked *[]askedUnder, honour
 			return provider != "free"
 		},
 		Providers:   []string{"local", "free"},
-		SessionFile: filepath.Join(dir, "s.jsonl"),
+		SessionFile: testSessionFile(t, dir),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -60,6 +59,7 @@ func startZDRParent(t *testing.T, kid *scriptRunner, asked *[]askedUnder, honour
 }
 
 func TestZDR_SubAgentBuiltUnderThePolicy(t *testing.T) {
+	parallel(t)
 	var asked []askedUnder
 	h := startZDRParent(t, &scriptRunner{rounds: []roundFn{textRound("done")}}, &asked, true)
 	sa, err := h.spawnAgent(context.Background(), "say done", "local", "m", "", "")
@@ -79,6 +79,7 @@ func TestZDR_SubAgentBuiltUnderThePolicy(t *testing.T) {
 }
 
 func TestZDR_SubAgentOnNoZDRProviderRefused(t *testing.T) {
+	parallel(t)
 	var asked []askedUnder
 	h := startZDRParent(t, &scriptRunner{}, &asked, true)
 	_, err := h.spawnAgent(context.Background(), "x", "free", "f", "", "")
@@ -94,6 +95,7 @@ func TestZDR_SubAgentOnNoZDRProviderRefused(t *testing.T) {
 // the same policy, refused in turn when it cannot either: never the
 // looser client.
 func TestZDR_TierFallbackNeverLoosens(t *testing.T) {
+	parallel(t)
 	var asked []askedUnder
 	h := startZDRParent(t, &scriptRunner{}, &asked, false)
 	h.cfg.Tiers = []Tier{{Name: TierLow, Provider: "free", Model: "f"}}
@@ -115,6 +117,7 @@ func TestZDR_TierFallbackNeverLoosens(t *testing.T) {
 // A child on the session's own model shares its client: the person's
 // pick, whatever they confirmed it under.
 func TestZDR_ChildOnTheSessionsModelSharesItsClient(t *testing.T) {
+	parallel(t)
 	var asked []askedUnder
 	h := startZDRParent(t, &scriptRunner{}, &asked, false)
 	run, err := h.clientFor("", "")
@@ -129,6 +132,7 @@ func TestZDR_ChildOnTheSessionsModelSharesItsClient(t *testing.T) {
 // A side call's tier that cannot honour the policy is the session's model:
 // the client is not built.
 func TestZDR_SideCallTierRefusedIsTheSession(t *testing.T) {
+	parallel(t)
 	var asked []askedUnder
 	fallback := &namedRunner{name: "session"}
 	h := &Harness{cfg: Config{
@@ -154,6 +158,7 @@ func TestZDR_SideCallTierRefusedIsTheSession(t *testing.T) {
 
 // A refusal reads "no ZDR route for <model>", agentkit's or a provider's.
 func TestZDR_RefusalText(t *testing.T) {
+	parallel(t)
 	h := &Harness{cfg: Config{DataPolicy: llm.DataPolicyZDR, Endpoint: Endpoint{Model: "gpt-x"}}}
 	for _, err := range []error{
 		fmt.Errorf("agent: chat: %w: dialect openai has no per-request data policy", llm.ErrDataPolicyUnsupported),

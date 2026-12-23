@@ -55,6 +55,7 @@ func TestExec_SayDuringWaitHandsOverAtOnce(t *testing.T) {
 // A message typed while the model was still writing the call is just as stuck
 // behind the wait, so one already queued releases it too.
 func TestExec_MessageQueuedBeforeTheCallReleasesIt(t *testing.T) {
+	parallel(t)
 	h := testHarness(t)
 	d := withLiftedQueue(execDispatcher(t, h), h)
 
@@ -74,6 +75,7 @@ func TestExec_MessageQueuedBeforeTheCallReleasesIt(t *testing.T) {
 
 // With nothing waiting, Say only queues: no job, no channel, nothing closed.
 func TestSay_NoWaiterChangesNothing(t *testing.T) {
+	parallel(t)
 	h := testHarness(t)
 	h.Say("hello")
 	if got := h.notes(); len(got) != 1 || got[0] != "hello" {
@@ -100,6 +102,7 @@ func TestSay_NoWaiterChangesNothing(t *testing.T) {
 // A command that finishes inside its grace answers inline as always; a message
 // typed after that does nothing to it.
 func TestExec_FinishedBeforeTheWakeAnswersInline(t *testing.T) {
+	parallel(t)
 	h := testHarness(t)
 	d := withLiftedQueue(execDispatcher(t, h), h)
 

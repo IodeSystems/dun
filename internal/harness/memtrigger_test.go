@@ -22,6 +22,7 @@ func triggerHarness(t *testing.T) (*Harness, *memoryForkRunner) {
 func triggerAt(n int) int64 { return time.Now().Add(time.Hour).UnixNano() + int64(n) }
 
 func TestMemoryTriggers_FireOnAnAskNotOnHistoryOrASave(t *testing.T) {
+	parallel(t)
 	h, r := triggerHarness(t)
 	ctx := context.Background()
 	sid := h.Session.SessionID
@@ -55,6 +56,7 @@ func TestMemoryTriggers_FireOnAnAskNotOnHistoryOrASave(t *testing.T) {
 }
 
 func TestMemoryTriggers_OffWithoutTheIndexOrWhenDisabled(t *testing.T) {
+	parallel(t)
 	h, _ := triggerHarness(t)
 	h.cfg.DisableMemoryTriggers = true
 	_ = h.store.Append(context.Background(), h.Session.SessionID, agent.Entry{ID: "u", Kind: agent.KindUser, Content: "Remember x.", CreatedAt: triggerAt(5)})

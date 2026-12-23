@@ -40,6 +40,7 @@ func skillExec(cmd string) llm.ToolCall {
 }
 
 func TestSkillTarget(t *testing.T) {
+	parallel(t)
 	for _, c := range []struct{ tool, args, want string }{
 		{"exec", `{"command":"go test ./internal/x -run Foo"}`, "exec go test"},
 		{"exec", `{"command":"./build.sh --fast"}`, "exec ./build.sh"},
@@ -56,6 +57,7 @@ func TestSkillTarget(t *testing.T) {
 // target, is an episode; a streak ended on another target, or too short, is
 // not. Off: nothing is recorded.
 func TestSkillChurnEpisode(t *testing.T) {
+	parallel(t)
 	h, _ := skillHarness(t, "churn")
 	for range 3 {
 		h.skillNoteCall(skillExec("go test ./..."), "FAIL", true)
@@ -89,6 +91,7 @@ func TestSkillChurnEpisode(t *testing.T) {
 // Task: a step closed done after enough calls is an episode; one with too
 // few is not.
 func TestSkillTaskEpisode(t *testing.T) {
+	parallel(t)
 	h, _ := skillHarness(t, "task")
 	add := func(title string) {
 		_ = h.planEdit(func(p *taskgraph.Graph) error {
@@ -119,6 +122,7 @@ const goodDraft = `{"name": "Bisect Failing Build", "description": "Find which c
 // existing draft is a duplicate; skip is counted. The stats count each,
 // with the calls' tokens and cost, and the cap holds.
 func TestSkillFlush_Outcomes(t *testing.T) {
+	parallel(t)
 	specific := `{"name": "fix-widget", "description": "Fix the build of internal/widget/build.go.", "when": "always", "steps": ["Open internal/widget/build.go.", "Fix it."]}`
 	h, sr := skillHarness(t, "churn", goodDraft, specific, goodDraft, `{"skip": true}`)
 	ep := skillEpisode{Trigger: "churn", Fails: 3, Tried: []skillCall{{Tool: "exec", Args: `{"command":"make"}`, Out: "error", Failed: true}},
@@ -163,6 +167,7 @@ func TestSkillFlush_Outcomes(t *testing.T) {
 
 // The gate: no flush until the plan has a done step and none open.
 func TestSkillAfterTurn_Gate(t *testing.T) {
+	parallel(t)
 	h, sr := skillHarness(t, "churn", goodDraft)
 	h.skillHold(skillEpisode{Trigger: "churn", Fails: 3, Fix: skillCall{Tool: "exec"}})
 	_ = h.planEdit(func(p *taskgraph.Graph) error {
@@ -190,6 +195,7 @@ func TestSkillAfterTurn_Gate(t *testing.T) {
 }
 
 func TestSkillPrompt_NoTaskText(t *testing.T) {
+	parallel(t)
 	p := skillPrompt(skillEpisode{Trigger: "task", Step: "add the parser", DoneWhen: "tests pass", Account: "ran them",
 		Tried: []skillCall{{Tool: "exec", Args: "make", Out: "ok"}}})
 	for _, want := range []string{"finished a step", "The step: add the parser", "Done when: tests pass", "1. exec: make"} {
@@ -202,6 +208,7 @@ func TestSkillPrompt_NoTaskText(t *testing.T) {
 // Each extraction and review is a line in the stats ledger, and the month's
 // report counts them with their tokens and cost.
 func TestSkillLedger(t *testing.T) {
+	parallel(t)
 	dir := t.TempDir()
 	sr := &scriptRunner{}
 	for _, r := range []string{goodDraft, `{"skip": true}`} {

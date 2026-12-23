@@ -1,0 +1,4 @@
+# Top-level tests allowed past tools/gotest.sh's budget (GOTEST_BUDGET,
+# default 30s, 90s with -race), one a line:
+#   import/path TestName  # why it cannot be faster yet
+# testbudget says when a listed test kept to the budget, so a line can go.

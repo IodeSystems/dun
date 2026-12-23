@@ -64,6 +64,7 @@ func stubEntry(es []agent.Entry, id string) agent.Entry {
 // and last lines and the file holding the whole of it, which read can open.
 // The stored entry keeps the whole text.
 func TestBashStub_OldLargeResultIsStubbedWithItsFile(t *testing.T) {
+	parallel(t)
 	h := newNoteHarness(t)
 	big := sqlDump()
 	stubSession(t, h, big, 30)
@@ -126,6 +127,7 @@ func savedPath(stub string) string {
 // A result is left whole until bashStubRounds rounds have followed it, and
 // the boundary moves by the step, so a young session sends it whole.
 func TestBashStub_RecentResultStaysWhole(t *testing.T) {
+	parallel(t)
 	for _, rounds := range []int{2, 7} { // 7: four rounds back is under the 24-entry step
 		h := newNoteHarness(t)
 		stubSession(t, h, sqlDump(), rounds)
@@ -139,6 +141,7 @@ func TestBashStub_RecentResultStaysWhole(t *testing.T) {
 // A result the 20k clip already saved names that file: the clipped text is
 // not saved again as if it were the output.
 func TestBashStub_ClippedResultNamesTheClipsFile(t *testing.T) {
+	parallel(t)
 	h := newNoteHarness(t)
 	whole := strings.Repeat(sqlDump()+"\n", 3)
 	clipped := capExecOutputAs(whole, "snow sql", h.spillExec, toolRead)
@@ -153,6 +156,7 @@ func TestBashStub_ClippedResultNamesTheClipsFile(t *testing.T) {
 
 // The prompt the Shaper builds carries the stub, and so does its measure.
 func TestBashStub_InTheBuiltPrompt(t *testing.T) {
+	parallel(t)
 	h := newNoteHarness(t)
 	stubSession(t, h, sqlDump(), 30)
 	sh := &agent.Shaper{Estimate: &h.meter}
@@ -178,6 +182,7 @@ func TestBashStub_InTheBuiltPrompt(t *testing.T) {
 // The window note measures what the prompt holds: an old bash result already
 // sent as a stub is not the item to recap.
 func TestBashStub_WindowNoteSeesTheStub(t *testing.T) {
+	parallel(t)
 	h := newNoteHarness(t)
 	stubSession(t, h, sqlDump(), 30)
 	sh := &agent.Shaper{}

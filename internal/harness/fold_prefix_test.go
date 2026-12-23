@@ -38,6 +38,7 @@ func (r *reqRecorder) ChatStream(_ context.Context, msgs []llm.Message, tools []
 // out under the worker prompt with no tools and no key. Real agent.Session
 // turns through measuredBuild, the builder dun wires, on both transports.
 func TestFold_SharesTheRoundsPrefix(t *testing.T) {
+	parallel(t)
 	for _, tc := range []struct {
 		name string
 		// lines is the size of tool result i, in lines.

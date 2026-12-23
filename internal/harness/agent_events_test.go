@@ -19,6 +19,7 @@ func callRound(id, name, args string) roundFn {
 }
 
 func TestNoticeAgent(t *testing.T) {
+	parallel(t)
 	for text, want := range map[string]int{
 		"agent #3: found it":                                    3,
 		"agent #12 is idle after 2m (1k tokens)\ntask: x":       12,

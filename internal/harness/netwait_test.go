@@ -7,7 +7,6 @@ import (
 	"net"
 	"net/http"
 	"os"
-	"path/filepath"
 	"sync"
 	"sync/atomic"
 	"syscall"
@@ -76,7 +75,7 @@ func startNet(t *testing.T, r *netRunner, p *fakeProvider, dir string, notes *ne
 	f, m := netWaitFirst, netWaitMax
 	netWaitFirst, netWaitMax = 10*time.Millisecond, 40*time.Millisecond
 	t.Cleanup(func() { netWaitFirst, netWaitMax = f, m })
-	h := startLedger(t, r.nudgeRunner, dir, filepath.Join(dir, "s.jsonl"), func(c *Config) {
+	h := startLedger(t, r.nudgeRunner, dir, testSessionFile(t, dir), func(c *Config) {
 		c.Client = r
 		c.SettleDelay = -1
 		c.Endpoint.URL = p.url()
@@ -119,6 +118,7 @@ func TestNetWait_NoWaitForProviderErrorsOrNoAsk(t *testing.T) {
 }
 
 func TestNetworkDown(t *testing.T) {
+	parallel(t)
 	dns := &net.DNSError{Err: "no such host", Name: "api.example.com"}
 	for _, c := range []struct {
 		err  error

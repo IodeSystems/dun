@@ -52,6 +52,7 @@ func skippedDirs(p IngestPlan) map[string]string {
 }
 
 func TestPlanIngest_JunkNames(t *testing.T) {
+	parallel(t)
 	ws := tree(t, map[string]int{
 		"src/main.go":                  10,
 		"node_modules/left-pad/a.js":   10,
@@ -91,6 +92,7 @@ func TestPlanIngest_JunkNames(t *testing.T) {
 }
 
 func TestPlanIngest_LargeDirSkippedAtHighest(t *testing.T) {
+	parallel(t)
 	files := map[string]int{"src/a.go": 10, "src/b.go": 10}
 	for i := range 6 {
 		files["data/a/"+string(rune('a'+i))+".csv"] = 10
@@ -131,6 +133,7 @@ func TestPlanIngest_LargeDirSkippedAtHighest(t *testing.T) {
 
 // The workspace root is never skipped, however big: below it, per directory.
 func TestPlanIngest_RootNeverSkipped(t *testing.T) {
+	parallel(t)
 	files := map[string]int{}
 	for i := range 20 {
 		files[string(rune('a'+i))+".md"] = 10
@@ -146,6 +149,7 @@ func TestPlanIngest_RootNeverSkipped(t *testing.T) {
 }
 
 func TestPlanIngest_LargeAndBinaryFiles(t *testing.T) {
+	parallel(t)
 	ws := tree(t, map[string]int{"main.go": 10, "dump.json": 2 << 20, "logo.png": 10})
 	write := func(rel, body string) {
 		if err := os.WriteFile(filepath.Join(ws, rel), []byte(body), 0o644); err != nil {
@@ -168,6 +172,7 @@ func TestPlanIngest_LargeAndBinaryFiles(t *testing.T) {
 }
 
 func TestPlanIngest_IncludeAndExclude(t *testing.T) {
+	parallel(t)
 	files := map[string]int{
 		"main.go":                    10,
 		"node_modules/keep/index.js": 10,
@@ -230,6 +235,7 @@ func gitTree(t *testing.T, ws string) string {
 }
 
 func TestPlanIngest_GitAndWalk(t *testing.T) {
+	parallel(t)
 	ws := tree(t, map[string]int{
 		"main.go":               10,
 		"node_modules/x/a.js":   10,
@@ -272,6 +278,7 @@ func TestPlanIngest_GitAndWalk(t *testing.T) {
 }
 
 func TestIngestPlan_Summary(t *testing.T) {
+	parallel(t)
 	p := IngestPlan{
 		Files: make([]string, 1234),
 		Dirs: []SkippedDir{
@@ -304,6 +311,7 @@ func TestIngestPlan_Summary(t *testing.T) {
 }
 
 func TestLoadRag_Layers(t *testing.T) {
+	parallel(t)
 	testHome(t)
 	dir := t.TempDir()
 	write := func(name, body string) {

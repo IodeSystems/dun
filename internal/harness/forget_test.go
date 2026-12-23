@@ -2,7 +2,6 @@ package harness
 
 import (
 	"context"
-	"path/filepath"
 	"testing"
 
 	"github.com/iodesystems/agentkit/agent"
@@ -11,8 +10,9 @@ import (
 // A recap cue can be raised again after a fold and after a recap. A
 // large-result cue stays claimed: its result and aside go or stay together.
 func TestForget_FoldAndRecapForgetRecapCues(t *testing.T) {
+	parallel(t)
 	testTmp(t)
-	path := filepath.Join(t.TempDir(), "s.jsonl")
+	path := testSessionFile(t, t.TempDir())
 	st, err := openSessionStore(path)
 	if err != nil {
 		t.Fatal(err)
@@ -49,6 +49,7 @@ func TestForget_FoldAndRecapForgetRecapCues(t *testing.T) {
 
 // What the person sees once per session stays set.
 func TestForget_KeepsUserFacingOnce(t *testing.T) {
+	parallel(t)
 	h := newNoteHarness(t)
 	h.setupSaid = map[string]bool{"lsp": true}
 	h.indexAsked = map[string]bool{"lsp": true}

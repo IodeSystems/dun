@@ -18,6 +18,7 @@ import (
 // path that only shares the prefix (/x/repo vs /x/repoX) still asks, and
 // so does a `..` that climbs out of the grant.
 func TestFileAccess_ExpandToGitRoot(t *testing.T) {
+	parallel(t)
 	testUserHome(t)
 	a := &accessAsker{ans: fileperm.AllowProject}
 	h, _, outside := accessHarness(t, a)
@@ -73,6 +74,7 @@ func TestFileAccess_ExpandToGitRoot(t *testing.T) {
 // The parent directory, read only for a read. The recommendation is still
 // the narrowest, the file.
 func TestFileAccess_ExpandToParent(t *testing.T) {
+	parallel(t)
 	testUserHome(t)
 	a := &accessAsker{ans: fileperm.AllowSession}
 	h, _, outside := accessHarness(t, a)
@@ -97,6 +99,7 @@ func TestFileAccess_ExpandToParent(t *testing.T) {
 // Another directory typed in: it opens, and the file too when it does not
 // hold it; a glob opens the file only, and the model reads why.
 func TestFileAccess_ExpandOther(t *testing.T) {
+	parallel(t)
 	testUserHome(t)
 	a := &accessAsker{ans: fileperm.AllowSession}
 	h, _, outside := accessHarness(t, a)
@@ -153,6 +156,7 @@ func TestFileAccess_ExpandEverywhereOrUnanswered(t *testing.T) {
 // Words that name no choice and no path ask the expand question once more;
 // unclear twice opens the file, the words its note (Carl 2026-12-09).
 func TestFileAccess_ExpandUnclearAsksAgain(t *testing.T) {
+	parallel(t)
 	testUserHome(t)
 	a := &accessAsker{ans: fileperm.AllowSession}
 	h, _, outside := accessHarness(t, a)

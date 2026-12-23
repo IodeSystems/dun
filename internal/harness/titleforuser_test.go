@@ -39,6 +39,7 @@ func props(t *testing.T, d llm.ToolDef) map[string]any {
 // tool and one with its own title_for_user are left as they are; the input is
 // not changed.
 func TestTitleForUser_Inject(t *testing.T) {
+	parallel(t)
 	strict := true
 	st := def("strict", map[string]any{"type": "object", "properties": map[string]any{"a": map[string]any{"type": "string"}},
 		"required": []any{"a"}, "additionalProperties": false})
@@ -84,6 +85,7 @@ func TestTitleForUser_Inject(t *testing.T) {
 }
 
 func TestTitleForUser_Split(t *testing.T) {
+	parallel(t)
 	for _, c := range []struct{ in, args, show string }{
 		{`{"command":"ls"}`, `{"command":"ls"}`, ""},
 		{`{"command":"ls","title_for_user":"Listing the files"}`, `{"command":"ls"}`, "Listing the files"},
@@ -106,6 +108,7 @@ func watched(c *Config) { c.NonInteractive = false }
 // for it; the switch off, neither; --non-interactive and --worker, neither
 // (nor the thinking-heading sentence).
 func TestTitleForUser_OnOffAndModes(t *testing.T) {
+	parallel(t)
 	has := func(h *Harness) (all, none bool) {
 		all, none = true, true
 		for _, d := range h.Session.Tools {
@@ -146,6 +149,7 @@ func TestTitleForUser_OnOffAndModes(t *testing.T) {
 // (ToolStart's args are what every wrapper sees), not an MCP server (the
 // fake logs the arguments it got). It rides ToolStart.
 func TestTitleForUser_StrippedBeforeExecAndMCP(t *testing.T) {
+	parallel(t)
 	var mu sync.Mutex
 	starts := map[string]ToolStart{}
 	h, logPath := mcpxHarness(t, watched, func(c *Config) {
@@ -200,6 +204,7 @@ func TestTitleForUser_StrippedBeforeExecAndMCP(t *testing.T) {
 // History's tool_call item has it out of the args and on its own field, as
 // the live event; a tool that declares its own keeps it as an argument.
 func TestTitleForUser_History(t *testing.T) {
+	parallel(t)
 	entries := []agent.Entry{
 		{Kind: agent.KindToolCall, ToolName: "bash", ToolCallID: "c1", Content: `{"command":"ls","title_for_user":"Listing the files"}`},
 		{Kind: agent.KindToolCall, ToolName: "own", ToolCallID: "c2", Content: `{"title_for_user":true}`},
@@ -260,6 +265,7 @@ func drain(t *testing.T, ch <-chan llm.StreamChunk, err error) string {
 // the session turns it off (one notice), the next request goes without it
 // unasked, and the rebuilt tools and prompt leave it out.
 func TestTitleForUser_AutoOffOnRefusal(t *testing.T) {
+	parallel(t)
 	{
 		var mu sync.Mutex
 		var notes []string
@@ -305,6 +311,7 @@ func TestTitleForUser_AutoOffOnRefusal(t *testing.T) {
 
 // Other provider errors are not a refusal of the schema.
 func TestTitleForUser_SchemaRefusal(t *testing.T) {
+	parallel(t)
 	for msg, want := range map[string]bool{
 		`llm: status 400: unknown property title_for_user`:                                                               true,
 		`llm: status 400: {"error":{"message":"Invalid schema for function 'read': In context=('properties',), extra"}}`: true,

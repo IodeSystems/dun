@@ -9,6 +9,7 @@ import (
 )
 
 func TestSafeCut(t *testing.T) {
+	parallel(t)
 	// Already valid: unchanged.
 	if got := safeCut("hello"); got != "hello" {
 		t.Errorf("valid string: got %q", got)
@@ -38,6 +39,7 @@ func TestSafeCut(t *testing.T) {
 }
 
 func TestSafeCutFront(t *testing.T) {
+	parallel(t)
 	// Already valid: unchanged.
 	if got := safeCutFront("hello"); got != "hello" {
 		t.Errorf("valid string: got %q", got)

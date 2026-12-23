@@ -11,6 +11,7 @@ import (
 // The start goes out before the tool runs, the end after, both with the
 // call's id; the end carries the shown (reported) text and is_error.
 func TestToolEventsBracketTheCall(t *testing.T) {
+	parallel(t)
 	h := newNoteHarness(t)
 	var log []string
 	var end ToolEnd
@@ -45,6 +46,7 @@ func TestToolEventsBracketTheCall(t *testing.T) {
 }
 
 func TestToolFailed(t *testing.T) {
+	parallel(t)
 	for _, c := range []struct {
 		tool, res string
 		want      bool

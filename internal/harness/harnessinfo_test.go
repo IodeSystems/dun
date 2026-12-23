@@ -122,7 +122,7 @@ func TestHarnessInfo_ChildCommandsNameTheChild(t *testing.T) {
 			return ChildClient{Runner: kid, Endpoint: Endpoint{URL: "http://local.test/v1", Model: model}}, nil
 		},
 		Providers:   []string{"claude", "local"},
-		SessionFile: filepath.Join(dir, "s.jsonl"),
+		SessionFile: testSessionFile(t, dir),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -176,7 +176,7 @@ func TestHarnessInfo_LiveEnvFollowsTheSession(t *testing.T) {
 		ClientFor: func(provider, model string) (ChildClient, error) {
 			return ChildClient{Runner: kid, Endpoint: Endpoint{URL: "http://local.test/v1", Model: model}}, nil
 		},
-		Providers: []string{"claude", "local"}, SessionFile: filepath.Join(dir, "s.jsonl"),
+		Providers: []string{"claude", "local"}, SessionFile: testSessionFile(t, dir),
 	})
 	if err != nil {
 		t.Fatal(err)

@@ -12,6 +12,7 @@ import (
 // step's field, or the plan's own line in its notes; a bad value is
 // refused and nothing changes.
 func TestPlanField_EditsAnInlineCommand(t *testing.T) {
+	parallel(t)
 	h, _ := harness(t, func(c *Config) { c.NoPlanAdvance = true })
 	plan := "# Plan: ship\n\nNotes.\nartifact: status.md · render: echo one\n\n## 1 [ ] wait\nwatch: date · every: 1h\ndone when: `true`\n"
 	if _, err := h.PlanImport(plan, "", false); err != nil {

@@ -61,6 +61,7 @@ func thinkingFields(o llm.ChatOpts) (llm.Effort, int, bool, string) {
 // ahead of the system prompt, so a fold at none shared no cache. Its
 // MaxTokens holds thinking on top of the summary's cap.
 func TestPrefixFold_SessionEffortAndRoom(t *testing.T) {
+	parallel(t)
 	h := prefixHarness(t)
 	rec := &optsFake{reply: foldGoodSummary(repoAsk)}
 	sh := &agent.Shaper{Store: h.store, Runner: rec, Estimate: &h.meter,
@@ -96,6 +97,7 @@ func TestPrefixFold_SessionEffortAndRoom(t *testing.T) {
 // The room: the summary's cap plus the session's thinking budget, held to
 // the output limit.
 func TestPrefixFoldOpts_MaxTokens(t *testing.T) {
+	parallel(t)
 	h := prefixHarness(t)
 	opts := h.foldOpts()
 	opts.MaxTokens = 1500
@@ -115,6 +117,7 @@ func TestPrefixFoldOpts_MaxTokens(t *testing.T) {
 // A staged fold (agentkit's worker system prompt) still thinks nothing,
 // though the session thinks and the Shaper carries a prefix.
 func TestPrefixFold_StagedStaysOff(t *testing.T) {
+	parallel(t)
 	h := prefixHarness(t)
 	h.ask = foldAsk{id: "u", text: repoAsk, at: 1}
 	rec := &optsFake{reply: foldGoodSummary(repoAsk)}
@@ -151,6 +154,7 @@ func TestPrefixFold_StagedStaysOff(t *testing.T) {
 // Before a main round has set its options there is no session cache to
 // match: the prefix fold keeps the fold's own effort.
 func TestPrefixFold_NoMainRoundYet(t *testing.T) {
+	parallel(t)
 	h := newNoteHarness(t)
 	h.Session = &agent.Session{ChatOpts: &llm.ChatOpts{}}
 	opts := h.foldOpts()

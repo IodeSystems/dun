@@ -8,6 +8,7 @@ import (
 )
 
 func TestRoundAge(t *testing.T) {
+	parallel(t)
 	cases := []struct {
 		d    time.Duration
 		want string

@@ -64,7 +64,7 @@ func fileOf(t *testing.T, path string) []byte {
 // goes through the append path (the file is never replaced).
 func TestSessionStore_AppendEqualsRewrite(t *testing.T) {
 	dir := t.TempDir()
-	path := filepath.Join(dir, "s.jsonl")
+	path := testSessionFile(t, dir)
 	ctx := context.Background()
 	s, err := openSessionStore(path)
 	if err != nil {
@@ -102,7 +102,7 @@ func TestSessionStore_AppendEqualsRewrite(t *testing.T) {
 // Changing an earlier entry rewrites the file; the appends after it are
 // cheap again and still match a rewrite.
 func TestSessionStore_MutationRewrites(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "s.jsonl")
+	path := testSessionFile(t, t.TempDir())
 	ctx := context.Background()
 	s, _ := openSessionStore(path)
 	for _, id := range []string{"1", "2", "3"} {
@@ -163,7 +163,7 @@ func TestSessionStore_MutationRewrites(t *testing.T) {
 // and the next write is a rewrite, so the new entry is not glued to the
 // torn bytes (which would hide it, and everything after it, from load).
 func TestSessionStore_TornLastLine(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "s.jsonl")
+	path := testSessionFile(t, t.TempDir())
 	ctx := context.Background()
 	s, _ := openSessionStore(path)
 	s.Append(ctx, "x", agent.Entry{ID: "1", Kind: agent.KindUser, Content: "hello"})
@@ -196,7 +196,7 @@ func TestSessionStore_TornLastLine(t *testing.T) {
 // A file changed by another hand (here truncated) is not appended to: its
 // size is not the one this store wrote, so the write is a rewrite.
 func TestSessionStore_ChangedUnderUs(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "s.jsonl")
+	path := testSessionFile(t, t.TempDir())
 	ctx := context.Background()
 	s, _ := openSessionStore(path)
 	s.Append(ctx, "x", agent.Entry{ID: "1", Kind: agent.KindUser, Content: "hello"})

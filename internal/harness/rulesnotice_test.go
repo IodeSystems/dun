@@ -11,6 +11,7 @@ import (
 // to read them unless its brief says otherwise (Carl 2026-12-10); with its
 // rules on, or none in its workspace, nothing is said.
 func TestRulesNotice(t *testing.T) {
+	parallel(t)
 	testUserHome(t)
 	ws := t.TempDir()
 	child := &Harness{cfg: Config{Workspace: ws, NoWorkspaceRules: true}}

@@ -15,6 +15,7 @@ import (
 // and a state that is not done or waiting_on_other is refused without
 // overwriting the record.
 func TestSignalStateRecordsTheSession(t *testing.T) {
+	parallel(t)
 	h := &Harness{}
 	innerCalled := false
 	inner := func(ctx context.Context, tc llm.ToolCall) (llm.ToolResult, error) {

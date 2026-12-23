@@ -19,6 +19,13 @@
 # sharded only when PKGS has it. go test's caching is kept: each shard is a
 # go test of its own, cached on its flags like any other. Exit status:
 # non-zero if any part failed.
+#
+# The time budget (tools/testbudget, 2026-12-22): each part runs with
+# -json, its log shown as plain go test's; at the end the slowest packages
+# and tests are listed, and the run fails when a top-level test took more
+# than GOTEST_BUDGET (default 30s, 90s with -race) unless
+# tools/testbudget/allow.txt names it with a reason. GOTEST_BUDGET= turns
+# it off; so does a caller's own -json (the caller reads the JSON).
 set -uo pipefail
 
 cd "$(dirname "$0")/.."
@@ -34,8 +41,61 @@ case " $* " in
 *) set -- -timeout "${GOTEST_TIMEOUT:-5m}" "$@" ;;
 esac
 
+# 30s: the slowest test of a whole suite at load 50-75 was 19 s
+# (test-times.md, 2026-12-22); a budget that flakes on a busy runner would
+# be ignored. -race runs the tests 2-3 times slower: its own default.
+budget_default=30s
+case " $* " in
+*" -race "*) budget_default=90s ;;
+esac
+budget=${GOTEST_BUDGET-$budget_default}
+case " $* " in
+*" -json "* | *" -json=true "*) budget= ;;
+esac
+if [ -n "$budget" ]; then
+	tmp=$(mktemp -d) || exit 1
+	trap 'rm -rf "$tmp"' EXIT
+	go build -o "$tmp/testbudget" ./tools/testbudget || exit 1
+fi
+part=0
+pids=()
+
+# gotest ARGS...: one go test in the background, its pid in pids. With the
+# budget it runs with -json: the JSON is kept for the report and shown as
+# go test's usual text, and its exit status kept beside it.
+gotest() {
+	if [ -z "$budget" ]; then
+		go test "$@" &
+		pids+=($!)
+		return
+	fi
+	part=$((part + 1))
+	local j="$tmp/$part.json"
+	{
+		go test -json "$@" 2>&1
+		echo $? >"$j.status"
+	} | tee "$j" | "$tmp/testbudget" text &
+	pids+=($!)
+}
+
+# finish: wait for every part, then the budget's report; the exit status.
+finish() {
+	local status=0 pid f
+	for pid in "${pids[@]}"; do
+		wait "$pid" || status=1
+	done
+	if [ -n "$budget" ]; then
+		for f in "$tmp"/*.json.status; do
+			[ "$(cat "$f")" = 0 ] || status=1
+		done
+		"$tmp/testbudget" report -budget "$budget" -allow tools/testbudget/allow.txt "$tmp"/*.json || status=1
+	fi
+	exit $status
+}
+
 if [ -z "$shards" ]; then
-	exec go test "$@" "${pkgs[@]}"
+	gotest "$@" "${pkgs[@]}"
+	finish
 fi
 
 # Every package to test, as import paths; the ones to shard among them;
@@ -57,10 +117,8 @@ for ip in $listed; do
 	[ -n "${sharded[$ip]:-}" ] || rest+=("$ip")
 done
 
-pids=()
 if [ "${#rest[@]}" -gt 0 ]; then
-	go test "$@" "${rest[@]}" &
-	pids+=($!)
+	gotest "$@" "${rest[@]}"
 fi
 
 for s in "${spec[@]}"; do
@@ -81,13 +139,8 @@ for s in "${spec[@]}"; do
 			IFS='|'
 			echo "${pick[*]}"
 		))\$"
-		go test "$@" -run "$re" "$p" &
-		pids+=($!)
+		gotest "$@" -run "$re" "$p"
 	done
 done
 
-status=0
-for pid in "${pids[@]}"; do
-	wait "$pid" || status=1
-done
-exit $status
+finish

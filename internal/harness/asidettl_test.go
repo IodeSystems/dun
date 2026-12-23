@@ -25,6 +25,7 @@ func kinds(h *Harness) (asides, notes []string) {
 
 // A newer aside with the same key replaces the queued one; others stay.
 func TestAside_KeyReplaces(t *testing.T) {
+	parallel(t)
 	h := newNoteHarness(t)
 	h.AsideWith("exec #1 quiet for 1m", AsideOpts{Key: "job:1:quiet"})
 	h.Aside("tool set changed")
@@ -38,6 +39,7 @@ func TestAside_KeyReplaces(t *testing.T) {
 // Undelivered past its escalation, an aside becomes a notification and wakes
 // the driver: an agent asleep on a silent job is woken to decide.
 func TestAside_EscalatesAndWakes(t *testing.T) {
+	parallel(t)
 	h := newNoteHarness(t)
 	// 500ms, not 20: the check below must run before the escalation, and on
 	// a loaded CI runner 20ms passed first (dev c791ae98, 2026-12-17).
@@ -77,6 +79,7 @@ func TestAside_DeliveredNeverEscalates(t *testing.T) {
 // A replacement keeps the earlier escalation time: a stream of updates cannot
 // postpone the wake forever.
 func TestAside_ReplacementKeepsEarlierEscalation(t *testing.T) {
+	parallel(t)
 	h := newNoteHarness(t)
 	h.AsideWith("quiet 1m", AsideOpts{Key: "k", EscalateAfter: 30 * time.Millisecond})
 	h.AsideWith("quiet 5m", AsideOpts{Key: "k", EscalateAfter: time.Hour})
@@ -92,6 +95,7 @@ func TestAside_ReplacementKeepsEarlierEscalation(t *testing.T) {
 
 // Turn-scoped asides go when the next turn starts; others stay.
 func TestAside_TurnScoped(t *testing.T) {
+	parallel(t)
 	h := newNoteHarness(t)
 	h.AsideWith("this turn only", AsideOpts{TurnScoped: true})
 	h.Aside("keep")
@@ -135,6 +139,7 @@ func TestAsideEscalate_ZeroIsOff(t *testing.T) {
 // One job's (or child's) heartbeats wake the agent at most three times; the
 // fourth stays an aside and wakes nothing.
 func TestHeartbeat_EscalationCappedAtThree(t *testing.T) {
+	parallel(t)
 	h := newNoteHarness(t)
 	h.cfg.AsideEscalate = 5 * time.Millisecond
 	var n atomic.Int32
@@ -165,6 +170,7 @@ func TestHeartbeat_EscalationCappedAtThree(t *testing.T) {
 
 // A delivered heartbeat did not escalate, so it does not count toward the cap.
 func TestHeartbeat_DeliveredDoesNotCount(t *testing.T) {
+	parallel(t)
 	h := newNoteHarness(t)
 	h.cfg.AsideEscalate = 20 * time.Millisecond
 	var n atomic.Int32
@@ -208,6 +214,7 @@ func TestSubAgent_IdleHeartbeatNeverEscalates(t *testing.T) {
 }
 
 func TestSubAgent_RunningHeartbeatEscalates(t *testing.T) {
+	parallel(t)
 	h, sa := testAgent(t, 5, "long job")
 	h.cfg.AsideEscalate = 5 * time.Millisecond
 	sa.mu.Lock()

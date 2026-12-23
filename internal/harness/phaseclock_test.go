@@ -54,6 +54,7 @@ func TestStart_MarksItsPhases(t *testing.T) {
 // A clock adds up a phase marked twice, keeps the order phases ran in,
 // and is nil-safe.
 func TestPhaseClock(t *testing.T) {
+	parallel(t)
 	var nilClock *PhaseClock
 	nilClock.Mark("x")
 	if nilClock.Timing() != nil {
@@ -76,6 +77,7 @@ func TestPhaseClock(t *testing.T) {
 // start and time, a Span runs beside them, and a listener hears each start
 // and end: on an injected clock.
 func TestPhaseClock_BeginSpanListener(t *testing.T) {
+	parallel(t)
 	t0 := time.Unix(1000, 0)
 	now := t0
 	c := NewPhaseClock(t0)

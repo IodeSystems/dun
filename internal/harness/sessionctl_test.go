@@ -9,6 +9,7 @@ import (
 // dunctl session, session parent and sessions: a root's facts and dund's
 // row; a sub-agent's parent and step; the other roots the user owns.
 func TestSession_ShowParentSessions(t *testing.T) {
+	parallel(t)
 	now := time.Now()
 	peers := &fakePeers{list: []PeerSession{
 		{ID: "20261130-101500", Name: "dun:101500", Workspace: "/w/dun", State: "busy", Task: "Fix the parser", You: true, LastActive: now},
@@ -62,6 +63,7 @@ func TestSession_ShowParentSessions(t *testing.T) {
 
 // Without dund: the facts dun has, and no session list.
 func TestSession_NoDund(t *testing.T) {
+	parallel(t)
 	h, _ := harness(t)
 	if out, msg := ctlCall(t, h, h.control.token, "session.show", nil); msg != "" || strings.Contains(out, "name ") || !strings.Contains(out, "profile vanilla") {
 		t.Errorf("show: %q %q", out, msg)

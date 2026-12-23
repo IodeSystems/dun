@@ -75,6 +75,7 @@ func TestUsageIsAttributedToTheConversationThatAsked(t *testing.T) {
 // Without an attributor, a costed line carries no conversation or child:
 // attribution is opt-in, and old lines stay readable as before.
 func TestAttributionAbsentWithoutAttributor(t *testing.T) {
+	parallel(t)
 	dir := t.TempDir()
 	m := spendmeter.NewMeter()
 	m.SetLedger(spendmeter.NewLedger(dir), "fp")

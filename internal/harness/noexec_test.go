@@ -19,6 +19,7 @@ import (
 // the tree read only (/file mode . read), the file tools refuse to write
 // as well, and reading still works.
 func TestNoExecWritesNothing(t *testing.T) {
+	parallel(t)
 	testHome(t)
 	testUserHome(t)
 	run := func(noExec bool) (*Harness, string) {
@@ -27,7 +28,7 @@ func TestNoExecWritesNothing(t *testing.T) {
 			t.Fatal(err)
 		}
 		cfg := Config{Workspace: ws, Servers: []mcpserver.Server{}, Client: &scriptRunner{}, Exec: &HostShell{Dir: ws},
-			SessionFile: filepath.Join(t.TempDir(), "s.jsonl"), SettleDelay: -1, NoExec: noExec}
+			SessionFile: testSessionFile(t, t.TempDir()), SettleDelay: -1, NoExec: noExec}
 		h, err := Start(context.Background(), cfg)
 		if err != nil {
 			t.Fatal(err)

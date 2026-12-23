@@ -2,7 +2,6 @@ package harness
 
 import (
 	"context"
-	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -16,6 +15,7 @@ import (
 // reasoned nor called a tool (2026-12-07: every long reply had no reasoning;
 // a round that thought is answering, not deliberating).
 func TestDeliberationGuard(t *testing.T) {
+	parallel(t)
 	text := llm.StreamChunk{Content: "x"}
 	cases := []struct {
 		name   string
@@ -93,6 +93,7 @@ func (r *endlessRunner) ChatStream(ctx context.Context, msgs []llm.Message, _ []
 // server stops generating), the reader gets the text so far and a length
 // cut marked "deliberation", and the hook hears the count and the cap.
 func TestReasoningTee_StopsReplyDeliberation(t *testing.T) {
+	parallel(t)
 	inner := &endlessRunner{cancelled: make(chan struct{})}
 	var gotTokens, gotCap int
 	r := &reasoningTee{LLMRunner: inner,
@@ -124,6 +125,7 @@ func TestReasoningTee_StopsReplyDeliberation(t *testing.T) {
 
 // With the guard off (limit 0) the tee forwards the round unchanged.
 func TestReasoningTee_DeliberationOff(t *testing.T) {
+	parallel(t)
 	inner := &thinkRunner{chunks: []llm.StreamChunk{{Content: "a"}, {Content: "b"}, {Content: "c"}, {Done: true}}}
 	r := &reasoningTee{LLMRunner: inner, deliberation: func(int) int { return 0 }}
 	ch, _ := r.ChatStream(context.Background(), nil, nil, &llm.ChatOpts{MaxTokens: 2})
@@ -149,7 +151,7 @@ func TestHarness_ReplyDeliberationStoppedAndRetried(t *testing.T) {
 		Workspace:   dir,
 		Servers:     []mcpserver.Server{},
 		Client:      runner,
-		SessionFile: filepath.Join(dir, "s.jsonl"),
+		SessionFile: testSessionFile(t, dir),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -198,6 +200,7 @@ func TestHarness_ReplyDeliberationStoppedAndRetried(t *testing.T) {
 // The hint names the count and the cap, says the text stays and asks for
 // the action, not for more of the same.
 func TestDeliberationHint(t *testing.T) {
+	parallel(t)
 	s := deliberationHint(deliberationCut{tokens: 16384, maxTokens: 32768})
 	for _, want := range []string{"16384", "32768", "stays in context", "do not repeat it", "make the tool call"} {
 		if !strings.Contains(s, want) {

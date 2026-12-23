@@ -10,6 +10,7 @@ import (
 // A node read, changed and written back by its id, round trips; the rest
 // of the file is as it was.
 func Test_WriteNode(t *testing.T) {
+	parallel(t)
 	h, ws := harness(t)
 	src := outlineGoFile(3)
 	_ = os.WriteFile(filepath.Join(ws, "p.go"), []byte(src), 0o644)
@@ -46,6 +47,7 @@ func Test_WriteNode(t *testing.T) {
 
 // A Markdown node: its heading's id, or as section, a slug.
 func Test_WriteNodeMarkdown(t *testing.T) {
+	parallel(t)
 	h, ws := harness(t)
 	md := "# Doc\n\n## Setup steps\n\nold body\n\n## Other\n\nkeep\n"
 	fileCall(t, h, "write", map[string]any{"path": "r.md", "content": md})

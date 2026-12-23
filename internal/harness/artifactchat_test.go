@@ -12,6 +12,7 @@ import (
 // child carries the file and the first message, and no child is
 // spawned without a parent session to own it.
 func TestArtifactChatSpawnsSubagentOwnedByParent(t *testing.T) {
+	parallel(t)
 	g := newGate()
 	h, ws := harness(t, func(c *Config) { c.Client = g; c.NoPlanAdvance = true })
 	doc := filepath.Join(ws, "linked.md")
@@ -108,6 +109,7 @@ func TestArtifactChatSpawnsSubagentOwnedByParent(t *testing.T) {
 // reports Queued with no Session/Agent and no child on record, instead
 // of the misleading "started but no child was recorded".
 func TestArtifactChatQueuedAtAgentsLimit(t *testing.T) {
+	parallel(t)
 	g := newGate()
 	h, ws := harness(t, func(c *Config) { c.Client = g; c.NoPlanAdvance = true })
 	doc := filepath.Join(ws, "linked.md")

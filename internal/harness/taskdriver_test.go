@@ -52,6 +52,7 @@ func TestTaskDriverVanillaNoLine(t *testing.T) {
 }
 
 func TestSkipsQuestions(t *testing.T) {
+	parallel(t)
 	for _, s := range []string{"just do it", "Go.", "go ahead", "stop asking and fix it", "Just start!", "ok go", "don't ask, do"} {
 		if !SkipsQuestions(s) {
 			t.Errorf("%q skips the questions", s)
@@ -93,6 +94,7 @@ func TestTaskDriverAskLine(t *testing.T) {
 
 // The track line's test: more than n steps, none tracked.
 func TestUntrackedPast(t *testing.T) {
+	parallel(t)
 	g := &taskgraph.Graph{}
 	for _, title := range []string{"a", "b", "c"} {
 		if _, err := g.Add(taskgraph.Node{Title: title, DoneWhen: "x"}); err != nil {

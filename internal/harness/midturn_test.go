@@ -24,7 +24,7 @@ func TestEndedMidTurn(t *testing.T) {
 		{"turn error", kindTurnError, false},
 		{"interrupt note", agent.KindNotification, false},
 	} {
-		f := filepath.Join(t.TempDir(), "s.jsonl")
+		f := testSessionFile(t, t.TempDir())
 		st, err := openSessionStore(f)
 		if err != nil {
 			t.Fatal(err)

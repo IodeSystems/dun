@@ -14,6 +14,7 @@ import (
 // dunctl plan; a step a dropped need holds is named, and plan needs
 // re-points it.
 func Test_PlanGuards(t *testing.T) {
+	parallel(t)
 	h, _ := harness(t, func(c *Config) { c.NoPlanAdvance = true })
 	tok := h.control.token
 	call := func(method string, p map[string]any) (string, string) {
@@ -83,6 +84,7 @@ func Test_PlanGuards(t *testing.T) {
 
 // Auto-advance with nothing ready names the stuck steps.
 func Test_NothingReadyNamesStuck(t *testing.T) {
+	parallel(t)
 	h, _ := harness(t)
 	for _, s := range []map[string]any{
 		{"title": "a", "done_when": "ok"},
@@ -107,6 +109,7 @@ func Test_NothingReadyNamesStuck(t *testing.T) {
 // that needs it is then running on a need that is not done; the parent is
 // told.
 func Test_ReopenedNeedNotice(t *testing.T) {
+	parallel(t)
 	h, _ := harness(t, func(c *Config) { c.NoPlanAdvance = true })
 	for _, s := range []map[string]any{
 		{"title": "a", "done_when": "ok"},

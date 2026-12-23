@@ -105,6 +105,7 @@ func sentWhole(msgs []llm.Message, content string) bool {
 // the newest entries verbatim, and says how many it kept. Before FoldKeepPct
 // the same fold kept only the pristine tail and left the window nearly empty.
 func TestFoldKeep_ReportedCaseLandsInTheBand(t *testing.T) {
+	parallel(t)
 	const budget = 200_000
 	r := foldKeepRun(t, 434, budget, foldKeepPct, agent.DefaultMaxToolResultChars, nil)
 	if r.folds != 1 {
@@ -138,6 +139,7 @@ func TestFoldKeep_ReportedCaseLandsInTheBand(t *testing.T) {
 // Little history: the band holds no more than the pristine tail, so the fold
 // is the one dun made before FoldKeepPct.
 func TestFoldKeep_LittleHistoryFoldsAsBefore(t *testing.T) {
+	parallel(t)
 	a := foldKeepRun(t, 40, 30_000, 0, agent.DefaultMaxToolResultChars, nil)
 	b := foldKeepRun(t, 40, 30_000, foldKeepPct, agent.DefaultMaxToolResultChars, nil)
 	if a.folds != 1 || b.folds != 1 {
@@ -151,6 +153,7 @@ func TestFoldKeep_LittleHistoryFoldsAsBefore(t *testing.T) {
 // A newest result bigger than the band by itself: the fold falls back to the
 // pristine tail rather than overshoot.
 func TestFoldKeep_HugeNewestResultFallsBack(t *testing.T) {
+	parallel(t)
 	huge := func(es []agent.Entry) {
 		for i := len(es) - 1; i >= 0; i-- {
 			if es[i].Kind == agent.KindToolResult {
@@ -172,6 +175,7 @@ func TestFoldKeep_HugeNewestResultFallsBack(t *testing.T) {
 // The notice names what was summarized, pinned and kept, with sizes that add
 // up to the after figure; pinned is left out when there is none.
 func TestCompactionNote_SaysWhatItKept(t *testing.T) {
+	parallel(t)
 	n := CompactionNote{Subsumed: 237, SummaryTokens: 6_200, PinnedTokens: 1_855, Kept: 198, KeptTokens: 139_700, TokensBefore: 294971, TokensAfter: 147755, Cause: "shaper"}
 	want := "compacted: oldest 237 entries → summary (6.2k), pinned (1.9k), newest 198 kept (139.7k) · history 295.0k → 147.8k tokens · over budget"
 	if s := n.String(); s != want {

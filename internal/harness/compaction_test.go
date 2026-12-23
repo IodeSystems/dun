@@ -80,6 +80,7 @@ func TestContextBudget_LeavesRoomForTheResponse(t *testing.T) {
 // one. Asking for a reply in 500 tokens reproduces the exact failure this
 // reserve exists to prevent — a tool call cut off mid-arguments.
 func TestGenerationBudget_RefusesBelowTheFloor(t *testing.T) {
+	parallel(t)
 	if _, ok := generationBudget(188160, 188160-outputMargin-minOutputTokens+1); ok {
 		t.Error("below the floor must not report a usable budget")
 	}
@@ -122,6 +123,7 @@ func TestContextBudget_CeilingBoundsTheTarget(t *testing.T) {
 // The ceiling set through /context config is the one shapingBudget reads:
 // configure, shape, and the budget moved to it.
 func TestContextBudget_CeilingFromConfig(t *testing.T) {
+	parallel(t)
 	h := NewTestHarness(Endpoint{URL: "https://litellm.corp/v1", Model: "ceiling-test"})
 	testHome(t)
 	if _, err := h.ConfigureContext(context.Background(), map[string]float64{"ceiling": 64 * 1000}); err != nil {
@@ -199,6 +201,7 @@ func TestContextBudget_BelowTheWindowHardLimit(t *testing.T) {
 // A fold has to be reviewable after the fact: how much was destroyed, what it
 // cost, and whether it is happening more than once a turn.
 func TestCompactionNote_ReportsTheDamage(t *testing.T) {
+	parallel(t)
 	n := CompactionNote{Subsumed: 12, TokensBefore: 30000, TokensAfter: 8000}
 	s := n.String()
 	want := "compacted: oldest 12 entries → summary · history 30.0k → 8.0k tokens"
@@ -218,6 +221,7 @@ func TestCompactionNote_ReportsTheDamage(t *testing.T) {
 
 // The notice gives the cause in words, one row per cause.
 func TestCompactionNote_CauseInWords(t *testing.T) {
+	parallel(t)
 	for _, c := range []struct{ cause, want string }{
 		{"shaper", "compacted: oldest 429 entries → summary (3.1k), newest 131 kept (45.5k) · history 273.3k → 48.6k tokens · over budget · 25m since the last"},
 		{"overflow", "compacted: oldest 429 entries → summary (3.1k), newest 131 kept (45.5k) · history 273.3k → 48.6k tokens · the endpoint cut a reply · 25m since the last"},
@@ -231,6 +235,7 @@ func TestCompactionNote_CauseInWords(t *testing.T) {
 }
 
 func TestCompactionNote_OrdinalAndAge(t *testing.T) {
+	parallel(t)
 	for n, want := range map[int]string{2: "2nd", 3: "3rd", 4: "4th", 11: "11th", 12: "12th", 21: "21st", 112: "112th"} {
 		if got := ordinal(n); got != want {
 			t.Errorf("ordinal(%d)=%s want %s", n, got, want)
@@ -249,6 +254,7 @@ func TestCompactionNote_OrdinalAndAge(t *testing.T) {
 
 // The harness must hand every fold to the UI, with the per-turn count attached.
 func TestNoteCompaction_FiresTheHook(t *testing.T) {
+	parallel(t)
 	var got []CompactionNote
 	h := newNoteHarness(t)
 	h.cfg.OnCompaction = func(n CompactionNote) { got = append(got, n) }
@@ -275,6 +281,7 @@ func agentCompaction(subsumed, before, after int) agent.CompactionInfo {
 // every workspace-wide search came back stale duplicates with the live files
 // nowhere in the results. The agent's own isolation poisoning its own index.
 func TestIngestTargets_ExcludesDunState(t *testing.T) {
+	parallel(t)
 	ws := t.TempDir()
 	for _, f := range []string{".git/HEAD", ".dun/worktrees/s1/README.md", "cmd/main.go", "plan/plan.md", "README.md"} {
 		p := filepath.Join(ws, f)
@@ -305,6 +312,7 @@ func TestIngestTargets_ExcludesDunState(t *testing.T) {
 
 // An unreadable workspace falls back rather than silently indexing nothing.
 func TestIngestTargets_FallsBack(t *testing.T) {
+	parallel(t)
 	if got := ingestTargets(filepath.Join(t.TempDir(), "nope")); len(got) != 1 {
 		t.Errorf("want the workspace itself as a fallback, got %v", got)
 	}

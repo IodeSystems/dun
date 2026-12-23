@@ -57,6 +57,7 @@ func secondText(t *testing.T, h *Harness, mu *sync.Mutex, second *[]llm.Message)
 // M3: a running child hears that its step's done when changed (the main
 // session's write), and not of its own edit of its details.
 func Test_RunningChildToldOfStepChange(t *testing.T) {
+	parallel(t)
 	h, release, second, mu := runningChild(t)
 	path := h.planPath()
 	child := h.agentByID(1).harness()
@@ -111,6 +112,7 @@ func inboxNotice(h *Harness) (queued, bool) {
 // action makes it wake the session, and an informational one alone does
 // not; one identical to the last is left out.
 func Test_InboxCoalesces(t *testing.T) {
+	parallel(t)
 	h, _ := harness(t)
 	h.Tell(plansvc.Notice{Plan: "p", Step: "2", Event: "changed", By: "you"})
 	select {
@@ -146,6 +148,7 @@ func Test_InboxCoalesces(t *testing.T) {
 
 // /plan tell on a plan step reaches the child that works it.
 func Test_PlanTellReachesChild(t *testing.T) {
+	parallel(t)
 	h, release, second, mu := runningChild(t)
 	out, err := h.PlanCmd(context.Background(), "tell 1 use sqlite")
 	if err != nil || !strings.Contains(out, "agent #1") {
@@ -161,6 +164,7 @@ func Test_PlanTellReachesChild(t *testing.T) {
 // A delegated step's contract changed: its task's session hears it,
 // woken, through dund (the peer link); a note dun adds to it does not.
 func Test_DelegatedContractToldToTask(t *testing.T) {
+	parallel(t)
 	link := &fakePeers{}
 	h, _ := harness(t, func(c *Config) { c.Peers = link })
 	if _, msg := planDo(t, h, "plan.add", map[string]any{"title": "hero", "effort": "low", "done_when": "ok"}); msg != "" {

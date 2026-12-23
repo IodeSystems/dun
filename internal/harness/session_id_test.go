@@ -26,6 +26,7 @@ func TestSessionsDir_TestsNeverReachTheRealHome(t *testing.T) {
 
 // Two sessions started in the same second get different files.
 func TestNewSessionFile_NoCollisionInOneSecond(t *testing.T) {
+	parallel(t)
 	testHome(t)
 	ws := t.TempDir()
 	seen := map[string]bool{}
@@ -206,6 +207,7 @@ func TestRootDir_MigratesLegacySessions(t *testing.T) {
 // F7: a linked worktree shares its source repo's project id, so sessions
 // created in the worktree appear in the source repo's session list.
 func TestRootDir_WorktreeSharesSourceRepo(t *testing.T) {
+	parallel(t)
 	testHome(t)
 	repo := t.TempDir()
 	gitrun(t, repo, "init", "-q")
@@ -253,6 +255,7 @@ func TestRootDir_WorktreeSharesSourceRepo(t *testing.T) {
 // F7: a repo whose checked-out path changed (re-pointed) keeps its sessions
 // under its registry id.
 func TestRootDir_MovedRepoKeepsSessions(t *testing.T) {
+	parallel(t)
 	testHome(t)
 	oldPath := t.TempDir()
 	gitrun(t, oldPath, "init", "-q")

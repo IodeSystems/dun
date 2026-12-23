@@ -61,6 +61,7 @@ func TestBuiltin_StartGoesThroughInterface(t *testing.T) {
 // The structure built-in (dun mcp structure) starts with the session's
 // plan file, whose edits it checks (structureServer.StartArgs).
 func TestBuiltin_StructureStartsWithThePlanFile(t *testing.T) {
+	parallel(t)
 	testHome(t)
 	ws := t.TempDir()
 	cmd, log := fakeBin(t, "dun", "poly-lsp", fakeIndexEnv+"=ready") // =ready: it logs its args

@@ -9,6 +9,7 @@ import (
 // A finished foreground exec that printed nothing says so; one that printed
 // something is as it was.
 func TestRenderForeground_NoOutput(t *testing.T) {
+	parallel(t)
 	for _, tc := range []struct {
 		r    ExecResult
 		want string
@@ -32,6 +33,7 @@ func TestRenderForeground_NoOutput(t *testing.T) {
 // Through the tool, on both paths: the bare dispatcher and a session's
 // (the job machinery).
 func TestExec_NoOutputThroughTheTool(t *testing.T) {
+	parallel(t)
 	dir := t.TempDir()
 	bare := withExec(nil, &HostShell{Dir: dir}, nil, nil, nil, nil, nil, 0)
 	testHome(t)

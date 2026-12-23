@@ -10,6 +10,7 @@ import (
 // A session's profile is kept in its meta: a resumed engine without
 // --sandbox runs at it; a sub-agent runs at it or stricter, never looser.
 func TestBoxProfileKeptAndNarrowedOnly(t *testing.T) {
+	parallel(t)
 	root := t.TempDir()
 	sec, _ := sandbox.Lookup("secure")
 	if got, err := SandboxFor(root, "s1", "secure"); err != nil || got != sec {

@@ -28,6 +28,7 @@ func searchHarness(t *testing.T, opts ...func(*Config)) (*Harness, *fakeRag, str
 }
 
 func TestSearch_Compact(t *testing.T) {
+	parallel(t)
 	h, rag, _ := searchHarness(t)
 	out, msg := ctlCall(t, h, h.control.token, "search", map[string]any{"query": "retry backoff"})
 	if msg != "" {
@@ -50,6 +51,7 @@ func TestSearch_Compact(t *testing.T) {
 }
 
 func TestSearch_InPathLimitAndChild(t *testing.T) {
+	parallel(t)
 	h, rag, _ := searchHarness(t)
 	child := ctl.NewToken()
 	h.control.srv.Allow(child, ctl.Caller{Session: "c1", Role: ctl.RoleChild, Ref: h})
@@ -76,6 +78,7 @@ func TestSearch_InPathLimitAndChild(t *testing.T) {
 }
 
 func TestSearch_DundDownAndSwitch(t *testing.T) {
+	parallel(t)
 	h, rag, _ := searchHarness(t)
 	rag.setDown(true)
 	out, _ := ctlCall(t, h, h.control.token, "search", map[string]any{"query": "retry"})
@@ -101,6 +104,7 @@ func TestSearch_DundDownAndSwitch(t *testing.T) {
 }
 
 func TestSearch_NotesAndBound(t *testing.T) {
+	parallel(t)
 	h, rag, ws := searchHarness(t)
 	rag.setDown(true) // notes on disk
 	if out, _ := ctlCall(t, h, h.control.token, "memory.add", map[string]any{"content": "Deploys go through make site-push.", "question": "how do I deploy?"}); !strings.HasPrefix(out, "saved") {
@@ -148,6 +152,7 @@ func TestSearch_TouchedOutranksEqual(t *testing.T) {
 }
 
 func TestRagBoost_DecayAndPool(t *testing.T) {
+	parallel(t)
 	var ts touchSet
 	ts.files = map[string]touch{"/w/a": {read: 1}, "/w/w": {written: 1}}
 	if g := ts.boost("/w/a", 1); g < 1.299 || g > 1.301 {
@@ -174,6 +179,7 @@ func TestRagBoost_DecayAndPool(t *testing.T) {
 }
 
 func TestRagBoost_RootAndChildReadsJoinTheSet(t *testing.T) {
+	parallel(t)
 	h, _, ws := searchHarness(t)
 	ok := func(context.Context, llm.ToolCall) (llm.ToolResult, error) { return llm.ToolResult{Text: "fine"}, nil }
 	call := func(name, path string) llm.ToolCall {

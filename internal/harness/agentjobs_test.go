@@ -11,6 +11,7 @@ import (
 // session's own (docs/acp.md "Background jobs"). Its start and its end
 // each push every child's list.
 func TestAgentJobs_ChildJobsReachTheParent(t *testing.T) {
+	parallel(t)
 	parent := testHarness(t)
 	var mu sync.Mutex
 	var last []JobInfo
@@ -71,6 +72,7 @@ func TestAgentJobs_ChildJobsReachTheParent(t *testing.T) {
 // the child and marked for the parent. The parent's own Jobs never see
 // a child's job.
 func TestChildHost_JobsOnChildSessionAndParentAgentJobs(t *testing.T) {
+	parallel(t)
 	parent := testHarness(t)
 	var mu sync.Mutex
 	var ownParent []JobInfo

@@ -12,6 +12,7 @@ import (
 // M1: a whole-file write made from an older read is refused with the steps
 // changed since; a write of one step goes on while that step is unchanged.
 func Test_StaleWholeWriteRefused(t *testing.T) {
+	parallel(t)
 	h := guardPlan(t)
 	path := h.planPath()
 	one := "## 1 [" + planfile.Box(status(h, "1")) + "] one" // auto-advance may have started it

@@ -5,6 +5,7 @@ import "testing"
 // ClearDoneAgents hides stopped and dismissed children from the list and
 // keeps idle and running ones; every child stays reachable by id.
 func TestClearDoneAgents(t *testing.T) {
+	parallel(t)
 	var pushed []AgentInfo
 	h := &Harness{agents: map[int]*subAgent{}}
 	h.cfg.OnAgents = func(as []AgentInfo) { pushed = as }

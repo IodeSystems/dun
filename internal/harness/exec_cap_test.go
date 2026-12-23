@@ -12,6 +12,7 @@ import (
 // characters — about 64k tokens — into the window to answer a question whose
 // answer was "30", and every later turn paid for it again.
 func TestCapExecOutput_BoundsWhatReachesTheModel(t *testing.T) {
+	parallel(t)
 	var saved string
 	dir := t.TempDir()
 	spill := func(command, output string) string {
@@ -70,6 +71,7 @@ func TestCapExecOutput_BoundsWhatReachesTheModel(t *testing.T) {
 // With nowhere to save it, the result is still clipped — the context cost is
 // the problem being solved, and saying so is better than silently spending it.
 func TestCapExecOutput_ClipsEvenWithNoSpill(t *testing.T) {
+	parallel(t)
 	full := strings.Repeat("noise line\n", 5000)
 	got := capExecOutput(full, "cat x", nil)
 	if len(got) > execInlineMax+400 {

@@ -13,6 +13,7 @@ import (
 // sentinel and hung until its job timed out: Terminal-Bench's
 // configure-git-webserver, 2026-11-06, apt-get at 0% CPU with no output.
 func TestHostShell_CommandStdinIsDevNull(t *testing.T) {
+	parallel(t)
 	hs := &HostShell{Dir: t.TempDir()}
 	defer hs.Close()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)

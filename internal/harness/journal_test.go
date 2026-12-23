@@ -116,6 +116,7 @@ func (b *blockingRunner) ChatStream(ctx context.Context, _ []llm.Message, _ []ll
 // A turn in flight (turnMu held) neither delays a summary nor is
 // interrupted by one; a second press while one runs is refused, not queued.
 func TestPlanSummary_BesideARunningTurn(t *testing.T) {
+	parallel(t)
 	b := &blockingRunner{started: make(chan struct{}), release: make(chan struct{})}
 	h := rephraseHarness(t, b)
 	h.sideCalls = &sideCallStats{}
@@ -155,6 +156,7 @@ func TestPlanSummary_BesideARunningTurn(t *testing.T) {
 }
 
 func TestTailLines(t *testing.T) {
+	parallel(t)
 	var lines []string
 	for i := 0; i < 50; i++ {
 		lines = append(lines, strings.Repeat("a", 99))

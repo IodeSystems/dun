@@ -120,7 +120,7 @@ func TestRemoveServer_ClearsProjectAndSessionEntries(t *testing.T) {
 	h.Session = &agent.Session{}
 	h.cfg.Servers = []mcpserver.Server{}
 	h.cfg.Workspace = repo
-	h.cfg.SessionFile = filepath.Join(t.TempDir(), "s.jsonl")
+	h.cfg.SessionFile = testSessionFile(t, t.TempDir())
 	ctx := context.Background()
 
 	if _, err := h.AddServer(ctx, mcpserver.Spec{ID: "corp", URL: ts.URL, Bearer: "tok"}); err != nil {

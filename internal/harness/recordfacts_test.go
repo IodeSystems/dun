@@ -8,6 +8,7 @@ import (
 // A short commit hash (git's default abbreviation is 7) panicked the engine
 // on every fold: recordFacts cut each hash to 8 bytes blindly.
 func TestRecordFacts_ShortCommitHash(t *testing.T) {
+	parallel(t)
 	h := testHarness(t)
 	h.ledger.mu.Lock()
 	h.ledger.open = true

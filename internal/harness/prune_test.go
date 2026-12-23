@@ -111,6 +111,7 @@ func TestPrune_RemovesOnlyTreesHoldingNothing(t *testing.T) {
 // Work that already landed is not work: if the repo's HEAD can reach the
 // commits, the tree is disposable.
 func TestPrune_MergedWorkIsDisposable(t *testing.T) {
+	parallel(t)
 	repo := pruneRepo(t)
 	path := addWorktree(t, repo, "landed")
 	os.WriteFile(filepath.Join(path, "c.txt"), []byte("done\n"), 0o644)
@@ -130,6 +131,7 @@ func TestPrune_MergedWorkIsDisposable(t *testing.T) {
 
 // The live session's own tree is never a candidate.
 func TestPrune_KeepsTheLiveWorktree(t *testing.T) {
+	parallel(t)
 	repo := pruneRepo(t)
 	live := addWorktree(t, repo, "live")
 
@@ -144,6 +146,7 @@ func TestPrune_KeepsTheLiveWorktree(t *testing.T) {
 // git keeps a registration forever after its directory disappears — one such
 // entry was already present on the machine this was written on.
 func TestPrune_ClearsDeadRegistrations(t *testing.T) {
+	parallel(t)
 	repo := pruneRepo(t)
 	path := addWorktree(t, repo, "vanished")
 	os.RemoveAll(path)
@@ -160,6 +163,7 @@ func TestPrune_ClearsDeadRegistrations(t *testing.T) {
 
 // Trees dun did not create are none of its business.
 func TestPrune_IgnoresWorktreesDunDidNotMake(t *testing.T) {
+	parallel(t)
 	repo := pruneRepo(t)
 	outside := filepath.Join(t.TempDir(), "mine")
 	gitrun(t, repo, "worktree", "add", "-q", "-b", "mine", outside)
@@ -267,6 +271,7 @@ func TestForgetSession_LeavesNothingToResume(t *testing.T) {
 // session's tree holding nothing yet is exactly what would be deleted out from
 // under it. Recency stands in for liveness.
 func TestPrune_SparesARecentlyTouchedTree(t *testing.T) {
+	parallel(t)
 	repo := pruneRepo(t)
 	fresh := addWorktree(t, repo, "someone-elses-live-session")
 

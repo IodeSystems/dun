@@ -41,6 +41,7 @@ func addSubStep(t *testing.T, h *Harness, title, files string) {
 // agents.max; a firing with nothing to start is skipped, and dund counts
 // the skipped run as a gated one.
 func TestPlanLoopFire(t *testing.T) {
+	parallel(t)
 	// --- plan alone: every ready agent: sub step, up to agents.max ---
 	h, _ := loopFireHarness(t)
 	addSubStep(t, h, "one", "a/")
@@ -115,6 +116,7 @@ func TestPlanLoopFire(t *testing.T) {
 // on a running step would break node ownership (AB2) — and the skipped
 // run counts as a gated one at dund (TestSchedPlanLoop).
 func TestPlanLoopRunningStepSkips(t *testing.T) {
+	parallel(t)
 	h, _ := loopFireHarness(t)
 	addSubStep(t, h, "one", "a/")
 	h.notes() // drain plan.add's own notice
@@ -148,6 +150,7 @@ func TestPlanLoopRunningStepSkips(t *testing.T) {
 // end. A bare output (no block of its own) is headed as such. A dispatch
 // no loop fired carries no gate.
 func TestPlanLoopGateOutputInBrief(t *testing.T) {
+	parallel(t)
 	h, _ := loopFireHarness(t)
 	addSubStep(t, h, "one", "a/")
 	addSubStep(t, h, "two", "b/")
@@ -220,6 +223,7 @@ func TestPlanLoopGateOutputInBrief(t *testing.T) {
 // loop: nothing ends it twice. A join whose done-when fails does not end
 // it: the step goes back, its loop goes on.
 func TestPlanLoopEndsWhenStepDone(t *testing.T) {
+	parallel(t)
 	// --- the step's done-when passes at its join: the loop ends ---
 	rec := &stepRec{}
 	var mu sync.Mutex
@@ -289,6 +293,7 @@ func TestPlanLoopEndsWhenStepDone(t *testing.T) {
 // high, "big") is refused and reported skipped; the person is never
 // asked — the ask would wait on nobody, holding the engine's reader.
 func TestPlanLoopFire_MoveRefusedNotAsked(t *testing.T) {
+	parallel(t)
 	var built []askedUnder
 	a := &gateAsker{answer: modelperm.AllowOnce} // a yes, were it asked
 	h := gateParent(t, &built, a)

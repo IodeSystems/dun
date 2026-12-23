@@ -2,7 +2,6 @@ package harness
 
 import (
 	"context"
-	"path/filepath"
 	"reflect"
 	"strings"
 	"sync"
@@ -47,6 +46,7 @@ func thinkingRound() []llm.StreamChunk {
 // The tee reports every reasoning delta, in order, and forwards every chunk
 // exactly as it came — a consumer behind it sees what it saw before.
 func TestReasoningTee_ReportsDeltasForwardsChunks(t *testing.T) {
+	parallel(t)
 	inner := &thinkRunner{chunks: thinkingRound()}
 	var got []string
 	r := &reasoningTee{LLMRunner: inner, on: func(s string) { got = append(got, s) }}
@@ -72,6 +72,7 @@ func TestReasoningTee_ReportsDeltasForwardsChunks(t *testing.T) {
 // A reader that walks away (its context cancelled) does not strand the tee's
 // goroutine or the producer under it: the output channel still closes.
 func TestReasoningTee_CancelledReaderDrains(t *testing.T) {
+	parallel(t)
 	src := make(chan llm.StreamChunk)
 	ctx, cancel := context.WithCancel(context.Background())
 	r := &reasoningTee{LLMRunner: chanRunner(src), on: func(string) {}}
@@ -94,6 +95,7 @@ func (c chanRunner) ChatStream(context.Context, []llm.Message, []llm.ToolDef, *l
 // and comes back in history as a "reasoning" item ahead of the reply it
 // belongs to. A side call on the same session (rephrase) does not report.
 func TestHarness_StreamsAndReplaysReasoning(t *testing.T) {
+	parallel(t)
 	dir := t.TempDir()
 	runner := &thinkRunner{chunks: thinkingRound()}
 	var mu sync.Mutex
@@ -102,7 +104,7 @@ func TestHarness_StreamsAndReplaysReasoning(t *testing.T) {
 		Workspace:   dir,
 		Servers:     []mcpserver.Server{},
 		Client:      runner,
-		SessionFile: filepath.Join(dir, "s.jsonl"),
+		SessionFile: testSessionFile(t, dir),
 		OnReasoning: func(s string) { mu.Lock(); live.WriteString(s); mu.Unlock() },
 	})
 	if err != nil {
@@ -147,6 +149,7 @@ func TestHarness_StreamsAndReplaysReasoning(t *testing.T) {
 // usage hook ran (it runs when the stream ends, after that chunk). A reader
 // that closes the turn at Done must find the round already priced.
 func TestReasoningTee_DoneWaitsForUsageHook(t *testing.T) {
+	parallel(t)
 	src := make(chan llm.StreamChunk)
 	var priced, sawDone atomic.Bool
 	r := &reasoningTee{LLMRunner: chanRunner(src), on: func(string) {}}
@@ -182,6 +185,7 @@ func TestReasoningTee_DoneWaitsForUsageHook(t *testing.T) {
 // — the ordering at fault — fails the test deterministically, and so does
 // a second call to the hook (the pricing must happen once).
 func TestReasoningTee_CostPricedBeforeDone(t *testing.T) {
+	parallel(t)
 	src := make(chan llm.StreamChunk)
 	started := make(chan struct{})
 	release := make(chan struct{})
@@ -238,6 +242,7 @@ func TestReasoningTee_CostPricedBeforeDone(t *testing.T) {
 // reaches the reader whole: holding only the last Done dropped the round's
 // usage, and agentkit's tally read 0 (e2e, 2026-11-14).
 func TestReasoningTee_TwoDonesKeepTheUsage(t *testing.T) {
+	parallel(t)
 	inner := &thinkRunner{chunks: []llm.StreamChunk{
 		{Content: "hi"},
 		{Done: true, Usage: &llm.Usage{PromptTokens: 5, CompletionTokens: 3}},

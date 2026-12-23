@@ -45,6 +45,7 @@ func (r capsRunner) EffortSupport() []llm.EffortChoice       { return r.client.E
 
 // The lists this package keeps beside dunconfig's are the same.
 func TestRoles_SideCallKindsMatchConfig(t *testing.T) {
+	parallel(t)
 	if !slices.Equal(SideCallKinds, dunconfig.SideCallKinds) {
 		t.Errorf("SideCallKinds %v, dunconfig %v", SideCallKinds, dunconfig.SideCallKinds)
 	}
@@ -61,6 +62,7 @@ func TestRoles_SideCallKindsMatchConfig(t *testing.T) {
 // Precedence per role, with where each field came from: call > flag/env >
 // $DUN_HOME config > the built-in default.
 func TestResolve_Precedence(t *testing.T) {
+	parallel(t)
 	cfg := Config{Tiers: []Tier{
 		{Name: TierLow, Provider: "local", Model: "small", Source: "flag"},
 		{Name: TierMedium},
@@ -259,6 +261,7 @@ func TestSubAgent_TierRoleModel(t *testing.T) {
 // fold and rescue none, the other side calls their options untouched, a
 // child the saved level it loads itself.
 func TestRoles_NoConfigSendsAsBefore(t *testing.T) {
+	parallel(t)
 	testHome(t)
 	h := &Harness{client: &scriptRunner{}}
 	h.effort.Store(LoadEffort())
@@ -307,6 +310,7 @@ func TestRoles_NoConfigSendsAsBefore(t *testing.T) {
 // lowest is a level wherever one is taken; a typo from the child default
 // is refused at spawn, not dropped; a resumed child's off is none.
 func TestEffort_LowestTypoAndResume(t *testing.T) {
+	parallel(t)
 	if l, ok := NormalizeEffort(" Lowest "); !ok || l != EffortLowest {
 		t.Errorf("lowest: %q %v", l, ok)
 	}
@@ -336,6 +340,7 @@ func TestEffort_LowestTypoAndResume(t *testing.T) {
 // A configured fast or think tier with no effort now takes the tier's
 // default: the source says so, and one start note per such tier.
 func TestTierDefaultNotes(t *testing.T) {
+	parallel(t)
 	r := RoleResolver{Cfg: Config{Tiers: []Tier{
 		{Name: TierLow, Model: "small"},
 		{Name: TierMedium, Model: "w"},
@@ -357,6 +362,7 @@ func TestTierDefaultNotes(t *testing.T) {
 // (USER 2026-12-01); with no low model they stay on the session's model, at
 // its lowest; a side_calls entry still moves them.
 func TestRoles_FoldAndRescueDefaultToLowAtLowest(t *testing.T) {
+	parallel(t)
 	var c dunconfig.DunConfig
 	sides, _ := c.SideCallTiers()
 	for _, k := range []string{"fold", "rescue"} {

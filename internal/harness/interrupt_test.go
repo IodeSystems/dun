@@ -130,6 +130,7 @@ func waitErr(t *testing.T, ch <-chan error) error {
 // retried, the partial reply and the marker are persisted, the reasoning goes
 // in only as a short note, and the next turn's request carries both.
 func TestInterrupt_SavesPartialAndMarker(t *testing.T) {
+	parallel(t)
 	started := make(chan struct{})
 	long := strings.Repeat("I keep going around in circles on this. ", 200) + "Maybe the cache is stale"
 	r := &scriptRunner{rounds: []roundFn{thinkThenHang(long, "Hello, I will start by", started)}}
@@ -193,6 +194,7 @@ func TestInterrupt_SavesPartialAndMarker(t *testing.T) {
 // marker, not "the user interrupted", and does not tell the model to wait
 // for the user.
 func TestInterrupt_ReasonIsRecorded(t *testing.T) {
+	parallel(t)
 	started := make(chan struct{})
 	r := &scriptRunner{rounds: []roundFn{thinkThenHang("thinking", "Partial", started)}}
 	h := startScripted(t, r)
@@ -212,6 +214,7 @@ func TestInterrupt_ReasonIsRecorded(t *testing.T) {
 // A thought cut before any reply text leaves no empty assistant entry, only
 // the marker with the note.
 func TestInterrupt_ReasoningOnly(t *testing.T) {
+	parallel(t)
 	started := make(chan struct{})
 	r := &scriptRunner{rounds: []roundFn{thinkThenHang("Let me think. This is wrong", "", started)}}
 	h := startScripted(t, r)
@@ -233,6 +236,7 @@ func TestInterrupt_ReasoningOnly(t *testing.T) {
 // of the same round is not run; a message typed during the turn is not lifted
 // into either result — it stays pending and starts the next turn.
 func TestInterrupt_ToolInFlightAndQueued(t *testing.T) {
+	parallel(t)
 	r := &scriptRunner{rounds: []roundFn{
 		func(_ context.Context, _ []llm.Message, out chan<- llm.StreamChunk) {
 			for _, id := range []string{"c1", "c2"} {
@@ -300,6 +304,7 @@ func TestInterrupt_ToolInFlightAndQueued(t *testing.T) {
 // A call left without a result (the turn was cut between persisting it and
 // dispatching it) is healed with the user's wording, silently.
 func TestInterrupt_HealsOrphanSilently(t *testing.T) {
+	parallel(t)
 	h := startScripted(t, &scriptRunner{})
 	h.store.appendSilent(agent.Entry{ID: "x", Kind: agent.KindToolCall, ToolCallID: "c9", ToolName: "exec", Content: "{}"})
 	h.round.reset()
@@ -314,6 +319,7 @@ func TestInterrupt_HealsOrphanSilently(t *testing.T) {
 }
 
 func TestLastSentence(t *testing.T) {
+	parallel(t)
 	for in, want := range map[string]string{
 		"One. Two three.":     "Two three",
 		"no stop at all":      "no stop at all",

@@ -180,6 +180,7 @@ func waitThinkingOnly(t *testing.T, c *llm.Client) {
 // 2026-12-09) on such a model goes out at the lowest effort, and the person
 // is told once.
 func TestReasoningOff_EffortOffRoundNotesOnce(t *testing.T) {
+	parallel(t)
 	for _, dialect := range offDialects {
 		for _, eff := range []string{EffortOff, "2.0"} {
 			t.Run(dialectName(dialect)+"/"+eff, func(t *testing.T) { effortOffRoundNotesOnce(t, dialect, eff) })
@@ -215,6 +216,7 @@ func effortOffRoundNotesOnce(t *testing.T, dialect, eff string) {
 // Any other 400 to a fold's off is the call's: not sent again, not learned
 // as thinking-only.
 func TestReasoningOff_OtherRefusalNotRetried(t *testing.T) {
+	parallel(t)
 	capsHome(t)
 	srv := newMandatoryServer(t, "hi")
 	srv.refuse = `{"error":{"message":"Invalid value for max_tokens","code":400}}`

@@ -89,6 +89,7 @@ func TestCaps_EffortOffPinned(t *testing.T) {
 // With effort_off pinned, off goes on the wire as it: a fold never sends the
 // "none" a thinking-only model refuses.
 func TestCaps_PinTranslatesOff(t *testing.T) {
+	parallel(t)
 	capsHome(t)
 	var sent string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

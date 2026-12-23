@@ -144,6 +144,7 @@ func visionHarness(t *testing.T, vision bool, describer agent.LLMRunner) *Harnes
 // A model recorded without vision gets each image in a tool result as the
 // describer's text; a model with vision, or not yet probed, gets the image.
 func TestPrepareToolResultDescribesForNoVision(t *testing.T) {
+	parallel(t)
 	r := llm.ToolResult{Text: "took a screenshot", Parts: []llm.ContentPart{shotPNG, llm.AudioData("wav", []byte("RIFF"))}}
 	tc := mediaCall("shots__take", `{}`)
 

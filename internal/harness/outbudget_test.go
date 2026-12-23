@@ -58,6 +58,7 @@ func TestGenerationBudget_EnvCap(t *testing.T) {
 
 // reasoningBudget is the 2/3 split for thinking vs. answer.
 func TestReasoningBudget(t *testing.T) {
+	parallel(t)
 	if got, want := reasoningBudget(3000), 2000; got != want {
 		t.Errorf("reasoningBudget(3000) = %d, want %d", got, want)
 	}
@@ -112,6 +113,7 @@ func TestApplyGeneration(t *testing.T) {
 
 // WindowBudget accessors: Free and Known are pure.
 func TestWindowBudget_Accessors(t *testing.T) {
+	parallel(t)
 	// Unknown window.
 	var b WindowBudget
 	if b.Free() != 0 {
@@ -140,6 +142,7 @@ func TestWindowBudget_Accessors(t *testing.T) {
 // A known output limit caps the window-derived budget and is never exceeded;
 // an unknown one (0) changes nothing; a limit above the budget does not raise it.
 func TestApplyGeneration_NeverAboveTheOutputLimit(t *testing.T) {
+	parallel(t)
 	free, _ := generationBudget(220_000, 100_000)
 	opts := &llm.ChatOpts{}
 	gen, ok := applyGeneration(opts, 220_000, 100_000, 8192)

@@ -81,6 +81,7 @@ const xOwnPlan = "# Plan: Summary\n\n## 1 [ ] Gather\nagent: main\ndone when: `t
 // makes it ready, its account a note in its body. Lost: blocked, not on
 // the person.
 func TestXNeeds_EngineWaitsAndWakes(t *testing.T) {
+	parallel(t)
 	link := &refsLink{plans: []plansvc.PlanNow{otherPlan(t, false)}}
 	h, _ := harness(t, func(c *Config) { c.Peers = link; c.NoPlanAdvance = true })
 	tok := h.control.token
@@ -152,6 +153,7 @@ func TestXNeeds_EngineWaitsAndWakes(t *testing.T) {
 
 // Without dund nothing knows the other plans: the need is refused.
 func TestXNeeds_NoDundRefuses(t *testing.T) {
+	parallel(t)
 	h, _ := harness(t, func(c *Config) { c.NoPlanAdvance = true })
 	if _, err := h.PlanImport(xOwnPlan, "", false); err != nil {
 		t.Fatal(err)
@@ -170,6 +172,7 @@ func TestXNeeds_NoDundRefuses(t *testing.T) {
 // done already is met at once, its account a note. A bad one is taken
 // out, with a word.
 func TestXNeeds_FileEditResolvedAfter(t *testing.T) {
+	parallel(t)
 	link := &refsLink{plans: []plansvc.PlanNow{otherPlan(t, true)}}
 	h, _ := harness(t, func(c *Config) { c.Peers = link; c.NoPlanAdvance = true })
 	text := strings.Replace(xOwnPlan, "## 2 [ ] Sum it up\n", "## 2 [ ] Sum it up\nneeds: 1, write-the-parser#2\n", 1)
@@ -216,6 +219,7 @@ func TestXNeeds_FileEditResolvedAfter(t *testing.T) {
 // N needs its root, and the delegate line names the owner. A step not
 // there is refused before anything is spawned.
 func TestXNeeds_DelegateStep(t *testing.T) {
+	parallel(t)
 	link := &refsLink{}
 	h, _ := harness(t, func(c *Config) { c.Peers = link; c.NoPlanAdvance = true })
 	if _, err := h.PlanImport(xOwnPlan, "", false); err != nil {
@@ -246,6 +250,7 @@ func TestXNeeds_DelegateStep(t *testing.T) {
 // Auto-advance passes a step waiting on another plan over, and gives the
 // parent its sibling; once the need is met, the step is the parent's next.
 func TestXNeeds_AdvancePassesItOver(t *testing.T) {
+	parallel(t)
 	link := &refsLink{plans: []plansvc.PlanNow{otherPlan(t, false)}}
 	h, _ := harness(t, func(c *Config) { c.Peers = link })
 	text := "# Plan: Summary\n\n## 1 [ ] Sum it up\nneeds: write-the-parser#2\ndone when: `true`\n\n## 2 [ ] Gather\ndone when: `true`\n"
@@ -275,6 +280,7 @@ func TestXNeeds_AdvancePassesItOver(t *testing.T) {
 // engineRefs, the engine's plansvc.Refs, asks dund's link and takes its
 // answer into the plan: the handle made the id, its state, the note.
 func TestXNeeds_EngineRefsAdopts(t *testing.T) {
+	parallel(t)
 	link := &refsLink{plans: []plansvc.PlanNow{otherPlan(t, true)}}
 	var r plansvc.Refs = engineRefs{link}
 	g := &taskgraph.Graph{Goal: "Summary", Nodes: []*taskgraph.Node{{ID: "1", Title: "Sum", Status: taskgraph.Todo, DoneWhen: "x"}}}

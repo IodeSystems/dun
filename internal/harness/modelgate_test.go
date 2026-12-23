@@ -54,6 +54,7 @@ func gateParent(t *testing.T, asked *[]askedUnder, a *gateAsker) *Harness {
 }
 
 func TestModelGate_CostlierModelAsked(t *testing.T) {
+	parallel(t)
 	for _, c := range []struct {
 		answer  string
 		spawned bool
@@ -106,6 +107,7 @@ func TestModelGate_CostlierModelAsked(t *testing.T) {
 }
 
 func TestModelGate_LateralAndCheaperPassSilently(t *testing.T) {
+	parallel(t)
 	for _, model := range []string{"same", "small", "picked"} {
 		var built []askedUnder
 		a := &gateAsker{answer: modelperm.Deny}
@@ -145,6 +147,7 @@ func TestModelGate_LateralAndCheaperPassSilently(t *testing.T) {
 }
 
 func TestModelGate_UnknownPriceCountsAsHigher(t *testing.T) {
+	parallel(t)
 	var built []askedUnder
 	a := &gateAsker{answer: modelperm.AllowOnce}
 	h := gateParent(t, &built, a)
@@ -166,6 +169,7 @@ func TestModelGate_UnknownPriceCountsAsHigher(t *testing.T) {
 // Nobody to ask: refused, never allowed; nothing is asked or built past
 // the client the check needs.
 func TestModelGate_UnattendedRefused(t *testing.T) {
+	parallel(t)
 	var built []askedUnder
 	h := gateParent(t, &built, nil)
 	_, err := h.spawnAgent(context.Background(), "x", "local", "big", "", "")
@@ -180,6 +184,7 @@ func TestModelGate_UnattendedRefused(t *testing.T) {
 // The other upward paths: --tier high, a step's effort of 3 (the high
 // tier), and the child default a tier that cannot be served falls to.
 func TestModelGate_TierEffortAndFallbackAsked(t *testing.T) {
+	parallel(t)
 	for _, c := range []struct {
 		name, tier, effort, why string
 		tiers                   []Tier
@@ -208,6 +213,7 @@ func TestModelGate_TierEffortAndFallbackAsked(t *testing.T) {
 // is), and its yes builds the client without the policy; the child's own
 // clients still ask for it.
 func TestModelGate_NoZDRSpawnAsked(t *testing.T) {
+	parallel(t)
 	var built []askedUnder
 	a := &gateAsker{answer: modelperm.AllowOnce}
 	h := gateParent(t, &built, a)
@@ -239,6 +245,7 @@ func TestModelGate_NoZDRSpawnAsked(t *testing.T) {
 // A side call's retry on the session's model after its cheap tier failed
 // is a move up: asked; a no fails the call and is not asked again.
 func TestModelGate_TierRetryAsked(t *testing.T) {
+	parallel(t)
 	for _, answer := range []string{modelperm.AllowOnce, modelperm.Deny} {
 		tierR := &errRunner{}
 		session := &scriptRunner{rounds: []roundFn{textRound("from the session"), textRound("again")}}

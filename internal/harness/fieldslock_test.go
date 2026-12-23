@@ -14,6 +14,7 @@ import (
 )
 
 func TestPlanFields_LockedWhileDoing(t *testing.T) {
+	parallel(t)
 	// The model's own start (a [>] it writes) locks the fields; a step dun
 	// gave it (owner: parent) does not, so no auto-advance here.
 	h, _ := harness(t, func(c *Config) { c.NoPlanAdvance = true })

@@ -50,6 +50,7 @@ func idleNow(sa *subAgent) bool {
 // gets its own. Its runs say nothing to its parent while it talks with the
 // person.
 func TestDiscuss_OnePerItem(t *testing.T) {
+	parallel(t)
 	h, _ := proposeHarness(t)
 	p1 := proposeOne(t, h, "mark PR 12 ready for review")
 	p2 := proposeOne(t, h, "reply to Dana in #beta")
@@ -106,6 +107,7 @@ func TestDiscuss_OnePerItem(t *testing.T) {
 // reply is its report to the parent, and it is dismissed; the item has
 // no discussion after.
 func TestDiscuss_AnswerEndsIt(t *testing.T) {
+	parallel(t)
 	h, link := proposeHarness(t)
 	p := proposeOne(t, h, "mark PR 12 ready for review")
 	r, err := h.Discuss("1", p.ID, true)
@@ -156,6 +158,7 @@ func TestDiscuss_AnswerEndsIt(t *testing.T) {
 // touch another step; its withdraw keeps the item withdrawn, the parent
 // told.
 func TestDiscuss_RevisesItsOwnItemInPlace(t *testing.T) {
+	parallel(t)
 	h, link := proposeHarness(t)
 	p := proposeOne(t, h, "mark PR 12 ready for review")
 	proposeOne(t, h, "reply to Dana in #beta")
@@ -212,6 +215,7 @@ func TestDiscuss_RevisesItsOwnItemInPlace(t *testing.T) {
 // The main agent revises its own proposal (the same id, its next version)
 // and its brief to a discussion says to edit the item, not propose anew.
 func TestRevise_MainAgentAndTheBrief(t *testing.T) {
+	parallel(t)
 	h, link := proposeHarness(t)
 	p := proposeOne(t, h, "mark PR 12 ready for review")
 	out, msg := ctlCall(t, h, h.control.token, "revise", map[string]any{"id": "1", "link": "https://github.com/o/r/pull/12", "version": "9b1e004",
@@ -232,6 +236,7 @@ func TestRevise_MainAgentAndTheBrief(t *testing.T) {
 // an id of a proposal of a session this one started is withdrawn as its
 // parent (decision 3).
 func TestRevise_WithdrawByID(t *testing.T) {
+	parallel(t)
 	h, link := proposeHarness(t)
 	p := proposeOne(t, h, "mark PR 12 ready for review")
 	out, msg := ctlCall(t, h, h.control.token, "revise", map[string]any{"id": p.ID, "link": "https://github.com/o/r/pull/12", "version": "9b1e004",

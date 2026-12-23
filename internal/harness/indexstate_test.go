@@ -305,6 +305,7 @@ func TestIndex_OldBinary(t *testing.T) {
 // v0.5.3 lists --index-budget and --index-anyway under `mcp --help-all`
 // only; an older build has no --help-all and its --help lists them.
 func TestIndexProtocol_ReadsHelpAll(t *testing.T) {
+	parallel(t)
 	both := []string{fakeIndexEnv + "=budget", fakeAnywayEnv + "=1"}
 	for name, c := range map[string]struct {
 		env  []string
@@ -324,6 +325,7 @@ func TestIndexProtocol_ReadsHelpAll(t *testing.T) {
 
 // While it builds, a running server says indexing.
 func TestIndex_BuildingState(t *testing.T) {
+	parallel(t)
 	h := &Harness{}
 	h.markIndexBuilding(mcpserver.ServerCode, true)
 	var st ServerState
@@ -342,6 +344,7 @@ func TestIndex_BuildingState(t *testing.T) {
 }
 
 func TestChooseExcludes(t *testing.T) {
+	parallel(t)
 	r := IndexReport{Files: 30000, Heaviest: []IndexDir{
 		{Dir: "node_modules/", Files: 18000, Share: 0.6},
 		{Dir: "src/", Files: 6000, Share: 0.2},

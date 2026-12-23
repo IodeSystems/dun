@@ -55,6 +55,7 @@ func TestServerWake_NotForJSON(t *testing.T) {
 }
 
 func TestServerWake_Limits(t *testing.T) {
+	parallel(t)
 	var w serverWake
 	now := time.Date(2026, 11, 2, 9, 0, 0, 0, time.UTC)
 	if ok, _ := w.allow(now); !ok {

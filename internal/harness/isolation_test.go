@@ -23,6 +23,7 @@ func gitrun(t *testing.T, dir string, args ...string) {
 }
 
 func TestWorktree_IsolatesChanges(t *testing.T) {
+	parallel(t)
 	repo := t.TempDir()
 	gitrun(t, repo, "init", "-q")
 	gitrun(t, repo, "config", "user.email", "t@t")
@@ -56,6 +57,7 @@ func TestWorktree_IsolatesChanges(t *testing.T) {
 // symlink the isolation is real and the first build in it fails on a
 // dependency that resolves fine in the checkout it was made from.
 func TestWorktree_SymlinksItsMounts(t *testing.T) {
+	parallel(t)
 	repo := t.TempDir()
 	gitrun(t, repo, "init", "-q")
 	gitrun(t, repo, "config", "user.email", "t@t")
@@ -88,6 +90,7 @@ func TestWorktree_SymlinksItsMounts(t *testing.T) {
 // It used to pass nil, so a worktree made at runtime got no symlinks at all
 // while one made at startup did.
 func TestHarnessMounts_AreTheSessionsOwn(t *testing.T) {
+	parallel(t)
 	want := []mcpserver.MountSpec{{Source: "/opt/agentkit", Name: "agentkit"}}
 	h := &Harness{cfg: Config{ExtraMounts: want}}
 	got := h.Mounts()
@@ -100,6 +103,7 @@ func TestHarnessMounts_AreTheSessionsOwn(t *testing.T) {
 }
 
 func TestWorktree_NonRepoPassThrough(t *testing.T) {
+	parallel(t)
 	dir := t.TempDir()
 	wt, isRepo, err := NewWorktree(dir, nil)
 	if err != nil {
@@ -115,6 +119,7 @@ func TestWorktree_NonRepoPassThrough(t *testing.T) {
 }
 
 func TestHostExec(t *testing.T) {
+	parallel(t)
 	dir := t.TempDir()
 	os.WriteFile(filepath.Join(dir, "x.txt"), []byte("hi"), 0o644)
 	out := HostExec{Dir: dir}.Run(context.Background(), "ls", nil)
@@ -137,6 +142,7 @@ func TestHostExec(t *testing.T) {
 // The regression that motivated ExecResult: a check whose OUTPUT contains the
 // marker is not a failing check. Pass/fail is the exit code.
 func TestExecResult_OutputCannotFakeAFailure(t *testing.T) {
+	parallel(t)
 	out := HostExec{Dir: t.TempDir()}.Run(context.Background(), `echo "[exit: 1] not really"`, nil)
 	if out.Failed() {
 		t.Errorf("a command that PRINTS the marker exited 0 and passed: %+v", out)
@@ -146,6 +152,7 @@ func TestExecResult_OutputCannotFakeAFailure(t *testing.T) {
 // Streaming is what makes a background job watchable: the tee sees bytes while
 // the command is still running, and the result still carries all of them.
 func TestHostExec_TeesOutputWhileRunning(t *testing.T) {
+	parallel(t)
 	var mu sync.Mutex
 	var seen []string
 	w := writerFunc(func(p []byte) (int, error) {
@@ -171,6 +178,7 @@ type writerFunc func([]byte) (int, error)
 func (f writerFunc) Write(p []byte) (int, error) { return f(p) }
 
 func TestWithExec_RoutesExecLocallyElseMCP(t *testing.T) {
+	parallel(t)
 	inner := agentDispatch(func(name string) string { return "MCP:" + name })
 	d := withExec(inner, HostExec{Dir: t.TempDir()}, nil, nil, nil, nil, nil, 0)
 
@@ -194,6 +202,7 @@ func TestWithExec_RoutesExecLocallyElseMCP(t *testing.T) {
 // dying does not stop what it started, so the run has to be NAMEABLE and the
 // cancel path has to stop it by name.
 func TestDockerExec_ContainerIsStoppableByName(t *testing.T) {
+	parallel(t)
 	d := DockerExec{Dir: "/wt", Image: "golang:1.26"}
 	args := d.runArgs("dun-42-1", "go test ./...")
 
@@ -223,6 +232,7 @@ func TestDockerExec_ContainerIsStoppableByName(t *testing.T) {
 }
 
 func TestExecToolDef(t *testing.T) {
+	parallel(t)
 	td := execToolDef(true, nil)
 	if td.Function.Name != "exec" {
 		t.Fatalf("name = %q", td.Function.Name)

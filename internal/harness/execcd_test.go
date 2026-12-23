@@ -14,6 +14,7 @@ import (
 // The description names the dir each backend starts in, says a cd does not
 // carry over, and claims a lasting export only for the persistent shell.
 func TestExecToolDef_NamesStartDir(t *testing.T) {
+	parallel(t)
 	for _, tc := range []struct {
 		b      ExecBackend
 		dir    string
@@ -87,6 +88,7 @@ func TestRedundantCd(t *testing.T) {
 // The line rides every redundant cd's result; a subdir or an outside path
 // gets none, and the command runs as written.
 func TestWithCdNudge(t *testing.T) {
+	parallel(t)
 	dir := t.TempDir()
 	var ran []string
 	inner := func(_ context.Context, tc llm.ToolCall) (llm.ToolResult, error) {
@@ -129,6 +131,7 @@ func TestWithCdNudge(t *testing.T) {
 // The cd-nudge line is given at most max (3) times a session; a fold or
 // recap that drops them allows more.
 func TestCdNudged_CappedPerSession(t *testing.T) {
+	parallel(t)
 	h := newNoteHarness(t)
 	dir := t.TempDir()
 	inner := func(context.Context, llm.ToolCall) (llm.ToolResult, error) { return llm.TextResult("ok"), nil }

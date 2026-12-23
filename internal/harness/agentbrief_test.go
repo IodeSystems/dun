@@ -8,6 +8,7 @@ import (
 // A brief spawns a sub-agent with no plan step: the child carries the
 // brief, has no step, and is reached by --child for tell and stop.
 func TestAgentRun_BriefWithNoStep(t *testing.T) {
+	parallel(t)
 	g := newGate()
 	h, _ := harness(t, func(c *Config) { c.Client = g; c.NoPlanAdvance = true })
 

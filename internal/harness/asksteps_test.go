@@ -16,6 +16,7 @@ const briefedAsk = `dunctl ask "Which db?" --tldr "the cache needs a store" --op
 // makes the node: asknode_test.go.) Non-interactive, it is told there is
 // no one, as before.
 func TestAsk_RootWithoutDundAsksInTheTurn(t *testing.T) {
+	parallel(t)
 	h, got := askHarness(t, "SQLite", func(c *Config) { c.NoPlanAdvance = true })
 	if out := fileCall(t, h, "bash", map[string]any{"command": briefedAsk}); out != "SQLite\n" || len(*got) != 1 {
 		t.Fatalf("no plan: asked directly: %q", out)
@@ -39,6 +40,7 @@ func TestAsk_RootWithoutDundAsksInTheTurn(t *testing.T) {
 // owns it, the answer is written into its root (dun's paragraph), and the
 // root closes on it, which it could not before.
 func TestAsk_AskOwnerAsksAndCloses(t *testing.T) {
+	parallel(t)
 	h, got := askHarness(t, "SQLite", func(c *Config) { c.NoPlanAdvance = true })
 	text, err := plansvc.DelegatedPlan("Cache store", planfile.AskStepDoneWhen, "The person must decide: SQLite or Postgres?")
 	if err != nil {
@@ -82,6 +84,7 @@ func TestAsk_AskOwnerAsksAndCloses(t *testing.T) {
 
 // An ask owner proposes, as the main agent does (asknode_test.go).
 func TestPropose_AskOwnerProposes(t *testing.T) {
+	parallel(t)
 	h, _ := proposeHarness(t)
 	if _, err := h.PlanImport("# Plan: reply\n\n## 1 [ ] Draft it\ndone when: drafted\n", "", false); err != nil {
 		t.Fatal(err)

@@ -1,0 +1,101 @@
+package main
+
+import (
+	"bytes"
+	"os"
+	"strings"
+	"testing"
+	"time"
+)
+
+const sample = `{"Action":"output","Package":"p","Test":"TestA","Output":"=== RUN   TestA\n"}
+{"Action":"output","Package":"p","Test":"TestA","Output":"    a_test.go:1: quiet\n"}
+not json at all
+{"Action":"output","Package":"q","Test":"TestC","Output":"=== RUN   TestC\n"}
+{"Action":"output","Package":"q","Test":"TestC","Output":"    c_test.go:9: broke\n"}
+{"Action":"output","Package":"q","Test":"TestC","Output":"--- FAIL: TestC (1.00s)\n"}
+{"Action":"output","Package":"q","Test":"TestE","Output":"panic: test timed out\n"}
+{"Action":"pass","Package":"p","Test":"TestA","Elapsed":30.5}
+{"Action":"pass","Package":"p","Test":"TestA/sub","Elapsed":30}
+{"Action":"pass","Package":"p","Test":"TestB","Elapsed":25}
+{"Action":"fail","Package":"q","Test":"TestC","Elapsed":1}
+{"Action":"pass","Package":"q","Test":"TestD","Elapsed":0}
+{"Action":"output","Package":"p","Output":"PASS\n"}
+{"Action":"pass","Package":"p","Elapsed":40}
+{"Action":"pass","Package":"p","Elapsed":42}
+{"Action":"output","Package":"q","Output":"FAIL\tq\t2.0s\n"}
+{"Action":"fail","Package":"q","Elapsed":2}
+`
+
+func TestText(t *testing.T) {
+	t.Parallel()
+	var out bytes.Buffer
+	if err := text(strings.NewReader(sample), &out); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := out.String(), "not json at all\n    c_test.go:9: broke\n--- FAIL: TestC (1.00s)\npanic: test timed out\nFAIL\tq\t2.0s\n"; got != want {
+		t.Fatalf("text = %q, want %q", got, want)
+	}
+}
+
+func TestReport(t *testing.T) {
+	t.Parallel()
+	evs := parse(strings.NewReader(sample))
+	for _, c := range []struct {
+		name   string
+		allow  map[string]string
+		ok     bool
+		want   []string
+		absent []string
+	}{
+		{"none allowed", nil, false, []string{
+			"42.0s  p\n", // a package's time is its slowest run
+			"FAIL p TestA took 30.5s",
+			"FAIL p TestB took 25.0s",
+		}, []string{"TestA/sub", "TestC took"}},
+		{"one allowed", map[string]string{"p TestA": "slow on purpose"}, false, []string{
+			"p TestA took 30.5s, over 20s, allowed: slow on purpose",
+			"FAIL p TestB",
+		}, nil},
+		{"both allowed, one stale", map[string]string{"p TestA": "a", "p TestB": "b", "q TestC": "c", "r TestGone": "d"}, true, []string{
+			"q TestC is allowlisted but kept to the budget",
+		}, []string{"FAIL", "TestGone"}},
+	} {
+		var out bytes.Buffer
+		ok := report(&out, evs, 20*time.Second, c.allow, 10)
+		if ok != c.ok {
+			t.Errorf("%s: ok = %v, want %v\n%s", c.name, ok, c.ok, out.String())
+		}
+		for _, w := range c.want {
+			if !strings.Contains(out.String(), w) {
+				t.Errorf("%s: report lacks %q:\n%s", c.name, w, out.String())
+			}
+		}
+		for _, a := range c.absent {
+			if strings.Contains(out.String(), a) {
+				t.Errorf("%s: report has %q:\n%s", c.name, a, out.String())
+			}
+		}
+	}
+}
+
+func TestReadAllowWantsAReason(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	for body, ok := range map[string]bool{
+		"# a comment\n\np TestA  # why\n": true,
+		"p TestA\n":                       false,
+		"p TestA #  \n":                   false,
+		"TestA # why\n":                   false,
+	} {
+		f := dir + "/allow.txt"
+		if err := writeFile(f, body); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := readAllow(f); (err == nil) != ok {
+			t.Errorf("readAllow(%q) err = %v, want ok %v", body, err, ok)
+		}
+	}
+}
+
+func writeFile(path, body string) error { return os.WriteFile(path, []byte(body), 0o644) }

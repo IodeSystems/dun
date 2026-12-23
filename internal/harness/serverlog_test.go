@@ -12,6 +12,7 @@ import (
 )
 
 func TestServerLog_CommandLineHidesCredentials(t *testing.T) {
+	parallel(t)
 	got := commandLine("srv", []string{"--root", "/w", "--api-key", "sk-1", "--token=abc", "-v"})
 	if want := "srv --root /w --api-key … --token=… -v"; got != want {
 		t.Errorf("got %q, want %q", got, want)
@@ -66,6 +67,7 @@ func TestServerLog_AStartSaysEachStep(t *testing.T) {
 // A start that fails says why, with what the server said on stderr (the
 // manager has no stderr for a process that is gone: the error carries it).
 func TestServerLog_AFailedStartSaysWhy(t *testing.T) {
+	parallel(t)
 	h, err := Start(context.Background(), Config{
 		Workspace: t.TempDir(),
 		Servers: []mcpserver.Server{{ID: mcpserver.ServerDocs, Command: "sh", Timeout: 5, Autostart: true,

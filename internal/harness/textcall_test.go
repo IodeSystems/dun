@@ -3,7 +3,6 @@ package harness
 import (
 	"context"
 	"errors"
-	"path/filepath"
 	"testing"
 
 	"github.com/iodesystems/agentkit/agent"
@@ -26,7 +25,7 @@ func textCallHarness(t *testing.T, text func(int) string) (*Harness, *nudgeRunne
 	testHome(t)
 	h, err := Start(context.Background(), Config{
 		Workspace: dir, Servers: []mcpserver.Server{}, Client: r, Exec: &HostShell{Dir: dir},
-		SessionFile: filepath.Join(dir, "s.jsonl"), // no ask node, so no turn-end check: the requests counted are the corrections
+		SessionFile: testSessionFile(t, dir), // no ask node, so no turn-end check: the requests counted are the corrections
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -39,6 +38,7 @@ func textCallHarness(t *testing.T, text func(int) string) (*Harness, *nudgeRunne
 // doing it gets textCallsMax corrections, then the turn ends. A new turn has
 // its corrections again.
 func TestTextCall_RetriesThenStopsAtCap(t *testing.T) {
+	parallel(t)
 	h, r := textCallHarness(t, func(int) string { return dsmlSample })
 	if _, err := h.Ask(context.Background(), "build it"); err != nil {
 		t.Fatal(err)
@@ -62,6 +62,7 @@ func TestTextCall_RetriesThenStopsAtCap(t *testing.T) {
 // turn's DSML is not corrected again (review 2026-11-18). Its two requests
 // are the empty round and agentkit's one empty-reply repair (v0.38.0).
 func TestTextCall_OldReplyNotReread(t *testing.T) {
+	parallel(t)
 	h, r := textCallHarness(t, func(i int) string {
 		if i <= textCallsMax {
 			return dsmlSample
@@ -81,6 +82,7 @@ func TestTextCall_OldReplyNotReread(t *testing.T) {
 
 // One correction, then a proper reply: the turn ends there.
 func TestTextCall_OnceThenReply(t *testing.T) {
+	parallel(t)
 	h, r := textCallHarness(t, func(i int) string {
 		if i == 0 {
 			return dsmlSample
@@ -98,6 +100,7 @@ func TestTextCall_OnceThenReply(t *testing.T) {
 // Markup in a code fence or inline code is prose about the tags: no
 // correction.
 func TestTextCall_CodeIgnored(t *testing.T) {
+	parallel(t)
 	reply := "DeepSeek writes calls like this:\n\n```\n" + dsmlSample + "\n```\n\n" +
 		"and others use `<invoke name=\"x\">` with `<parameter>` or `<tool_call>`."
 	h, r := textCallHarness(t, func(int) string { return reply })

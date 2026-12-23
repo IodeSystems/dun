@@ -33,6 +33,7 @@ const (
 )
 
 func TestReplayDeclared_Families(t *testing.T) {
+	parallel(t)
 	for _, tc := range []struct {
 		model        string
 		wants, known bool
@@ -71,6 +72,7 @@ func TestReplayDeclared_Families(t *testing.T) {
 }
 
 func TestTemplateRendersReasoning(t *testing.T) {
+	parallel(t)
 	for name, tc := range map[string]struct {
 		tmpl string
 		want bool
@@ -115,6 +117,7 @@ func propsJSON(tmpl string) string {
 }
 
 func TestPropsTemplate_WhereItIs(t *testing.T) {
+	parallel(t)
 	ctx := context.Background()
 	// A direct llama-server: the bare /props.
 	srv := propsServer(t, map[string]string{"/props": propsJSON(qwenTemplate)})
@@ -141,6 +144,7 @@ func TestPropsTemplate_WhereItIs(t *testing.T) {
 // chat_template_caps.supports_preserve_reasoning says it instead, and
 // outranks a template where both are present (corrallm, 2026-12-07).
 func TestPropsTemplate_PreserveCaps(t *testing.T) {
+	parallel(t)
 	ctx := context.Background()
 	caps := func(tmpl string, preserve bool) string {
 		b, _ := json.Marshal(map[string]any{"chat_template": tmpl,
@@ -202,6 +206,7 @@ func TestResolveReplay_TemplateWithoutReasoningRemovesStaleClaim(t *testing.T) {
 }
 
 func TestDecideReplay_Precedence(t *testing.T) {
+	parallel(t)
 	refused := llm.Fact{Value: replayRefused, Source: llm.SourceRefused, Evidence: "400 reasoning_content was unexpected"}
 	wanted := llm.Fact{Value: replayWanted, Source: llm.SourceDeclared, Evidence: "GET /props"}
 	for name, tc := range map[string]struct {

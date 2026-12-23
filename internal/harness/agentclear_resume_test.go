@@ -10,7 +10,7 @@ import (
 // sidecar, which restoreAgents reads. One not cleared comes back as before.
 func TestClearDoneAgents_SurvivesResume(t *testing.T) {
 	dir := t.TempDir()
-	base := filepath.Join(dir, "s.jsonl")
+	base := testSessionFile(t, dir)
 	h := &Harness{agents: map[int]*subAgent{}}
 	h.cfg.SessionFile = base
 	for _, num := range []int{1, 2} {

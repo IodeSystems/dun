@@ -192,6 +192,7 @@ func TestTrace_UnclaimedRoundWritten(t *testing.T) {
 // host or dialect, api.openai.com); X-Session-Id and X-Trace-Id go to every
 // endpoint.
 func TestSessionTag_UserFieldOnlyWhereAccepted(t *testing.T) {
+	parallel(t)
 	for _, tc := range []struct {
 		url, dialect string
 		user         bool

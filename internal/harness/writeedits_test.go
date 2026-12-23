@@ -33,6 +33,7 @@ func dispatchCall(t *testing.T, h *Harness, id, name string, args map[string]any
 // write of the plan file (which dun writes itself, not the file tools).
 // bash and read are exec and file_read.
 func Test_WriteEventsNamesAndEdits(t *testing.T) {
+	parallel(t)
 	var mu sync.Mutex
 	starts := map[string]ToolStart{}
 	ends := map[string]ToolEnd{}
@@ -100,6 +101,7 @@ func Test_WriteEventsNamesAndEdits(t *testing.T) {
 // The history names dun's calls as the live events do, a result by its
 // call's arguments; legacy names are unchanged.
 func Test_HistoryClientNames(t *testing.T) {
+	parallel(t)
 	h, _ := harness(t)
 	ctx := context.Background()
 	at := int64(0)

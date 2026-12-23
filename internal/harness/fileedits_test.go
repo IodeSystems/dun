@@ -230,6 +230,7 @@ func TestEdits_PersistedForHistory(t *testing.T) {
 
 // A replay keeps the newest edits' texts within the history cap.
 func TestEdits_HistoryCap(t *testing.T) {
+	parallel(t)
 	half := strings.Repeat("z", editHistoryMax/2+1)
 	items := []HistoryItem{{Kind: "tool_result", CallID: "old"}, {Kind: "tool_result", CallID: "new"}}
 	out := attachEdits(items, map[string][]FileEdit{
@@ -244,6 +245,7 @@ func TestEdits_HistoryCap(t *testing.T) {
 // The event's JSON: edits omitted when none, snake_case fields, empty ones
 // omitted; the harness's FileEdit converts to the protocol's.
 func TestEdits_EventJSON(t *testing.T) {
+	parallel(t)
 	b, _ := json.Marshal(proto.ToolResult{CallID: "c", Tool: "file_edit", Result: "ok"})
 	if strings.Contains(string(b), "edits") {
 		t.Errorf("empty edits sent: %s", b)

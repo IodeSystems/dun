@@ -80,6 +80,7 @@ func TestScanRoot(t *testing.T) {
 // directory of 20 repositories, and on $DUN_GUARD_COST_ROOTS (a list of
 // directories) when set. Run with -v to read it.
 func TestScanRoot_Cost(t *testing.T) {
+	parallel(t)
 	wd, _ := os.Getwd()
 	cases := []struct{ name, root string }{{"dun", wd}, {"20 repos", manyRepos(t, 20)}}
 	for _, r := range filepath.SplitList(os.Getenv("DUN_GUARD_COST_ROOTS")) {

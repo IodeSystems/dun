@@ -11,6 +11,7 @@ import (
 // The plan check warns (never refuses) at plan add, a plan file write and
 // an import, once per unchanged step.
 func Test_PlanCheckWarns(t *testing.T) {
+	parallel(t)
 	h, _ := harness(t, func(c *Config) { c.NoPlanAdvance = true })
 	out, msg := planDo(t, h, "plan.add", map[string]any{"title": "a", "done_when": "go test ./parser passes"})
 	if msg != "" || !strings.Contains(out, "Plan check") || !strings.Contains(out, "write `go test ./parser` in backticks") {
@@ -33,6 +34,7 @@ func Test_PlanCheckWarns(t *testing.T) {
 }
 
 func Test_PlanCheckImport(t *testing.T) {
+	parallel(t)
 	h, _ := harness(t, func(c *Config) { c.NoPlanAdvance = true })
 	out, err := h.PlanImport("# Plan: g\n\n## 1 [ ] a\ndone when: `test -f out.txt`\n", "", false)
 	if err != nil || !strings.Contains(out, "tests only that something exists") {
@@ -41,6 +43,7 @@ func Test_PlanCheckImport(t *testing.T) {
 }
 
 func Test_PlanAddFilesRisks(t *testing.T) {
+	parallel(t)
 	h, _ := harness(t, func(c *Config) { c.NoPlanAdvance = true })
 	if _, msg := planDo(t, h, "plan.add", map[string]any{"title": "a", "done_when": "`go test`", "files": []string{"a.go", " pkg/"}, "risks": "slow  build"}); msg != "" {
 		t.Fatal(msg)

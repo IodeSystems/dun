@@ -9,6 +9,7 @@ import (
 // The tool_result event carries the plan notice added after the call (an
 // invalid bash edit put back), as the model got it.
 func Test_ToolResultHasPlanNotice(t *testing.T) {
+	parallel(t)
 	var mu sync.Mutex
 	var ends []ToolEnd
 	h, _ := harness(t, func(c *Config) {

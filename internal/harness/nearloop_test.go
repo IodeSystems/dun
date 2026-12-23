@@ -15,6 +15,7 @@ import (
 // pin the measured loop AND the iteration it must leave alone.
 
 func TestNearTokens_DigitsInArgsOnly(t *testing.T) {
+	parallel(t)
 	a := nearTokens("gcc -E d146.c | tail -3", true)
 	b := nearTokens("gcc -E d147.c | tail -3", true)
 	if s := nearSim(a, b); s != 1 {
@@ -93,6 +94,7 @@ func fixtureCalls(t *testing.T, path string) [][3]string {
 // debugging, must come early in each loop, and near-copies must end up not
 // run.
 func TestNearLoop_PolyglotTrial(t *testing.T) {
+	parallel(t)
 	h := newNoteHarness(t)
 	one := fixtureCalls(t, "testdata/foldfix/polyglot-c-py-fold1-nearloop.json.gz")
 	r := replayNear(t, h, one)
@@ -125,6 +127,7 @@ func first(xs []int) any {
 
 // A poll whose output moves is progress, however alike the commands.
 func TestNearLoop_PollWithMovingOutputIsLeftAlone(t *testing.T) {
+	parallel(t)
 	h := newNoteHarness(t)
 	var calls [][3]string
 	for i := 0; i < 40; i++ {
@@ -140,6 +143,7 @@ func TestNearLoop_PollWithMovingOutputIsLeftAlone(t *testing.T) {
 // A sweep whose scores change is a search, not a loop (corewars, the stale
 // build: one warrior against five others, a parameter changed each time).
 func TestNearLoop_SweepWithChangingScoresIsLeftAlone(t *testing.T) {
+	parallel(t)
 	h := newNoteHarness(t)
 	var calls [][3]string
 	for i := 0; i < 30; i++ {
@@ -155,6 +159,7 @@ func TestNearLoop_SweepWithChangingScoresIsLeftAlone(t *testing.T) {
 // Rewriting one file with different code, "done" back each time: a tiny
 // result is compared only when the arguments are nearly byte-alike.
 func TestNearLoop_EditsWithATinyResultAreLeftAlone(t *testing.T) {
+	parallel(t)
 	h := newNoteHarness(t)
 	body := strings.Repeat(";redcode-94\n;name ClassicScout\n;assert CORESIZE==8000\n       org next\n", 3)
 	var calls [][3]string
@@ -171,6 +176,7 @@ func TestNearLoop_EditsWithATinyResultAreLeftAlone(t *testing.T) {
 // The escalation: the note at calls, again at 2×calls, refusals from
 // 3×calls; a call that is not a near-copy runs, and ends the run.
 func TestNearLoop_Escalates(t *testing.T) {
+	parallel(t)
 	h := newNoteHarness(t)
 	var calls [][3]string
 	for i := 0; i < 3*defaultNearLoopCalls+3; i++ {

@@ -18,6 +18,7 @@ type listLoops struct {
 func (l *listLoops) LoopList(context.Context) ([]LoopInfo, error) { return l.loops, nil }
 
 func TestLoop_LsStopNext(t *testing.T) {
+	parallel(t)
 	now := time.Now()
 	f := &listLoops{loops: []LoopInfo{
 		{ID: 4, Every: 10 * time.Minute, Next: now.Add(12 * time.Minute), Runs: 3, Text: "check the deploy\nand more"},
@@ -78,6 +79,7 @@ func (g *gateLoops) LoopGate(_ context.Context, gate, reason string) (LoopState,
 // `dunctl loop gate` sets or removes this loop's own gate through the
 // link; the other verbs still refuse a --gate.
 func TestLoop_Gate(t *testing.T) {
+	parallel(t)
 	f := &gateLoops{}
 	h, _ := harness(t, func(c *Config) { c.Loops = f })
 	tok := h.control.token
@@ -115,6 +117,7 @@ func (s *setLoops) LoopSet(_ context.Context, spec LoopSpec, reason string) (Loo
 // link: one trigger and the prompt (or a plan firing), recorded as the
 // model's. The user's own loops stand against it.
 func TestLoop_Set(t *testing.T) {
+	parallel(t)
 	f := &setLoops{}
 	h, _ := harness(t, func(c *Config) { c.Loops = f })
 	tok := h.control.token
@@ -169,6 +172,7 @@ func TestLoop_Set(t *testing.T) {
 // A firing's bracket (dund scheduledText) names dunctl; the
 // prompt after it is left as it is.
 func TestLoop_FiringWording(t *testing.T) {
+	parallel(t)
 	for in, want := range map[string]string{
 		"[loop 3, run 2, self-paced: loop_ctl sets the next run (else 20m) or stops it] watch; loop_ctl can stop it]":                            "[loop 3, run 2, self-paced: `dunctl loop next <interval>` sets the next run (else 20m), `dunctl loop stop` ends it] watch; loop_ctl can stop it]",
 		"[loop 3, run 2, every 10m: loop_ctl can stop it] poll":                                                                                  "[loop 3, run 2, every 10m: `dunctl loop stop` ends it] poll",

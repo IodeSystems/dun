@@ -85,6 +85,7 @@ func waitGone(t *testing.T, pids []int) {
 // host backends, and the job says it was killed, by whom, in its result, its
 // log and its completion notice.
 func TestKillJob_EndsTheProcessGroup(t *testing.T) {
+	parallel(t)
 	for name, mk := range map[string]func(dir string) ExecBackend{
 		"shell": func(dir string) ExecBackend { return &HostShell{Dir: dir} },
 		"exec":  func(dir string) ExecBackend { return HostExec{Dir: dir} },
@@ -187,6 +188,7 @@ func TestKillJob_Docker(t *testing.T) {
 // finds it, and the exec call that is waiting on it returns the "killed"
 // result inline at once, instead of at the end of its grace.
 func TestKillJob_DuringGrace(t *testing.T) {
+	parallel(t)
 	h := testHarness(t)
 	d := execDispatcher(t, h)
 	pidFile := filepath.Join(t.TempDir(), "pids")
@@ -227,6 +229,7 @@ func TestKillJob_DuringGrace(t *testing.T) {
 // A finished job answers "already finished", every time; a second kill of a
 // killed job does too; an unknown id is the only error.
 func TestKillJob_AlreadyFinished(t *testing.T) {
+	parallel(t)
 	h := testHarness(t)
 	be := &HostShell{Dir: t.TempDir()}
 	t.Cleanup(be.Close)
@@ -315,6 +318,7 @@ func TestInterrupt_ListsRunningJobs(t *testing.T) {
 }
 
 func TestShortAge(t *testing.T) {
+	parallel(t)
 	for d, want := range map[time.Duration]string{
 		42 * time.Second: "42s", 2*time.Minute + 5*time.Second: "2m", 65 * time.Minute: "1h5m",
 	} {

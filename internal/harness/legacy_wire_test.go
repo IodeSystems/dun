@@ -91,6 +91,7 @@ func bodyServer(t *testing.T, messages bool) (*httptest.Server, func() (string, 
 // session whose calls name tools gone since needs no rewrite of its
 // history for any of them.
 func TestLegacyHistory_WireEveryDialect(t *testing.T) {
+	parallel(t)
 	for _, tc := range []struct {
 		name     string
 		dialect  string

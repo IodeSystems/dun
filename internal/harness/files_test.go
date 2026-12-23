@@ -42,6 +42,7 @@ func dispatchFile(t *testing.T, h *Harness, name, args string) string {
 // them off leaves bash and the built-in signal_state alone, and read only
 // keeps write listed (it refuses, TestFileTools_ReadOnlyRefuses).
 func TestFileTools_Config(t *testing.T) {
+	parallel(t)
 	yes, no := true, false
 	cases := []struct {
 		name  string
@@ -67,6 +68,7 @@ func TestFileTools_Config(t *testing.T) {
 // The tools are rooted at the session's working tree and follow it when the
 // session moves (a worktree switch is a Rehoist).
 func TestFileTools_RootFollowsWorkingTree(t *testing.T) {
+	parallel(t)
 	first := t.TempDir()
 	second := t.TempDir()
 	must := func(err error) {
@@ -119,6 +121,7 @@ func mustEval(t *testing.T, p string) string {
 }
 
 func TestFileTools_RootIsTheWorktree(t *testing.T) {
+	parallel(t)
 	testHome(t)
 	repo := t.TempDir()
 	mustRunGit(t, repo, "init", "-q", "-b", "main")
@@ -169,6 +172,7 @@ func TestFileTools_RootIsTheWorktree(t *testing.T) {
 // .claude/worktrees and .dun/worktrees are skipped, at any depth, by grep
 // and list, in both directions.
 func TestFileTools_WorktreeCopiesIgnoredInMainCheckout(t *testing.T) {
+	parallel(t)
 	testHome(t)
 	repo := t.TempDir()
 	mustRunGit(t, repo, "init", "-q", "-b", "main")
@@ -220,6 +224,7 @@ func TestFileTools_WorktreeCopiesIgnoredInMainCheckout(t *testing.T) {
 // The detection itself, all four cases: main checkout, a linked worktree,
 // the repo root named as a worktree (pass-through), and a non-repo.
 func TestWorkspaceIsMainCheckout(t *testing.T) {
+	parallel(t)
 	repo := t.TempDir()
 	mustRunGit(t, repo, "init", "-q", "-b", "main")
 	mustRunGit(t, repo, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "init")
@@ -250,6 +255,7 @@ func TestWorkspaceIsMainCheckout(t *testing.T) {
 }
 
 func TestLoadFiles_Layers(t *testing.T) {
+	parallel(t)
 	testHome(t)
 	dir := t.TempDir()
 	write := func(name, body string) {
@@ -298,6 +304,7 @@ func TestLoadFiles_Layers(t *testing.T) {
 // path there is refused like any path outside the tree, with how to ask
 // for it (/file add, fileadd.go), when nobody can be asked; a write too.
 func TestFileTools_ReadTmp(t *testing.T) {
+	parallel(t)
 	h := startFiles(t, Config{})
 	dir, err := os.MkdirTemp("/tmp", "dun-readtmp-")
 	if err != nil {

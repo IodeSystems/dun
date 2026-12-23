@@ -36,6 +36,7 @@ func TestTurnLimit_FlagEnvDefault(t *testing.T) {
 
 // Warned once, at 80%, with the rounds left; a new turn counts again.
 func TestTurnLimit_WarnsOnceAt80Percent(t *testing.T) {
+	parallel(t)
 	h := newNoteHarness(t)
 	h.cfg.TurnLimit = 10
 	warnings := func() (n int, last string) {
@@ -79,6 +80,7 @@ func TestTurnLimit_WarnsOnceAt80Percent(t *testing.T) {
 
 // A warning queued in the round that ended a turn does not ride the next one.
 func TestTurnLimit_StaleWarningDropped(t *testing.T) {
+	parallel(t)
 	h := newNoteHarness(t)
 	h.cfg.TurnLimit = 10
 	for i := 1; i <= 8; i++ {

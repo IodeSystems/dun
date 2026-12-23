@@ -119,6 +119,7 @@ func TestMemory_StandingList(t *testing.T) {
 
 // A recalled note names dun's commands, not the memory tool or file_read.
 func TestMemory_RecallWording(t *testing.T) {
+	parallel(t)
 	h, rag, ws := memHarness(t)
 	rag.setDown(false)
 	p := filepath.Join(h.memoryStore().Dir(), "zebra.md")

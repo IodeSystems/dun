@@ -3,6 +3,7 @@ package harness
 import "testing"
 
 func TestServerStateWord(t *testing.T) {
+	parallel(t)
 	for _, c := range []struct {
 		st       ServerState
 		run, all string

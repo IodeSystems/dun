@@ -65,6 +65,7 @@ func fixture() (string, []llm.ToolDef, []mcpmgr.MCPTool) {
 // TestBreakdownAttributesEveryToolToItsServer is the feature: one number said
 // the total was large, these rows say which part to go and fix.
 func TestBreakdownAttributesEveryToolToItsServer(t *testing.T) {
+	parallel(t)
 	sys, defs, mcp := fixture()
 	bd := measureSystem(context.Background(), &fakeCounter{}, sys, "", "", defs, mcp)
 
@@ -98,6 +99,7 @@ func TestBreakdownAttributesEveryToolToItsServer(t *testing.T) {
 // is fakePerTool — NOT fakePerTool+fakePreamble, which is what counting each
 // group on its own would report, once per server.
 func TestPerServerCostsExcludeTheSharedPreamble(t *testing.T) {
+	parallel(t)
 	sys, defs, mcp := fixture()
 	bd := measureSystem(context.Background(), &fakeCounter{}, sys, "", "", defs, mcp)
 
@@ -121,6 +123,7 @@ func TestPerServerCostsExcludeTheSharedPreamble(t *testing.T) {
 // single group, turning it off really does save the preamble too, so its row
 // carries it and Shared is zero. Correct, not a rounding artifact.
 func TestOneServerOwnsThePreamble(t *testing.T) {
+	parallel(t)
 	var d llm.ToolDef
 	d.Function.Name = "only"
 	bd := measureSystem(context.Background(), &fakeCounter{}, "sys", "", "",
@@ -142,6 +145,7 @@ func TestOneServerOwnsThePreamble(t *testing.T) {
 // rule. A table whose prompt was measured and whose schemas were estimated has
 // no honest label, and the failure is silent: every number still looks precise.
 func TestOnePartThatCannotBeCountedDowngradesTheWholeTable(t *testing.T) {
+	parallel(t)
 	sys, defs, mcp := fixture()
 	// The tokenizer answers for everything except the chrome server's schemas.
 	c := &fakeCounter{failOn: func(_ string, tools []llm.ToolDef) bool {
@@ -169,6 +173,7 @@ func TestOnePartThatCannotBeCountedDowngradesTheWholeTable(t *testing.T) {
 // TestNoTokenizerIsNotAnError — an endpoint without one estimates and says so,
 // and must not cost a probe per part.
 func TestNoTokenizerIsNotAnError(t *testing.T) {
+	parallel(t)
 	sys, defs, mcp := fixture()
 	bd := measureSystem(context.Background(), nonCounter{}, sys, "", "", defs, mcp)
 
@@ -186,6 +191,7 @@ func TestNoTokenizerIsNotAnError(t *testing.T) {
 // TestTheTokenizerIsAskedOncePerPart guards the cost of doing this at setup:
 // a fixed few calls plus one per GROUP, never one per tool definition.
 func TestTheTokenizerIsAskedOncePerPart(t *testing.T) {
+	parallel(t)
 	sys, defs, mcp := fixture()
 	c := &fakeCounter{}
 	measureSystem(context.Background(), c, sys, "", "", defs, mcp)

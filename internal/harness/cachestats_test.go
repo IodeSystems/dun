@@ -19,6 +19,7 @@ func msgs(contents ...string) []llm.Message {
 // Each round is filed under the build before it: first, back-to-back append,
 // append after a gap, and a rewrite — with the rewrite's cause.
 func TestCacheStats_ClassifiesRounds(t *testing.T) {
+	parallel(t)
 	s := &cacheStats{}
 	tools := []llm.ToolDef{{Type: "function"}}
 	t0 := time.Unix(1000, 0)
@@ -70,6 +71,7 @@ func TestCacheStats_ClassifiesRounds(t *testing.T) {
 // A build with no round after it (a suggest build) does not double-file the
 // next round; a tally reset does not go negative.
 func TestCacheStats_PairingAndReset(t *testing.T) {
+	parallel(t)
 	s := &cacheStats{}
 	now := time.Unix(1, 0)
 	s.noteBuild(msgs("a"), nil, now)
@@ -92,6 +94,7 @@ func TestCacheStats_PairingAndReset(t *testing.T) {
 
 // Re-heading and recap are named causes, so "other" means unexplained.
 func TestCacheStats_ReheadAndRecapCauses(t *testing.T) {
+	parallel(t)
 	s := &cacheStats{}
 	now := time.Unix(1, 0)
 	s.noteBuild(msgs("sys", "read1", "read2"), nil, now)

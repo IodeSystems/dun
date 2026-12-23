@@ -59,6 +59,7 @@ func (h *Harness) notes() []string {
 // would spend the context window narrating a build nobody asked about — the
 // monitor exists so the model can OPT IN per job.
 func TestBgJob_SilentUntilAsked(t *testing.T) {
+	parallel(t)
 	h := testHarness(t)
 	j := testJob(h, 1, "build")
 
@@ -75,6 +76,7 @@ func TestBgJob_SilentUntilAsked(t *testing.T) {
 // every_bytes is the chattiness bound: report once enough has been written,
 // and say how much, not what (USER 2026-11-06: the text is the log's).
 func TestBgJob_ProgressOnlyAfterEveryBytes(t *testing.T) {
+	parallel(t)
 	h := testHarness(t)
 	j := testJob(h, 2, "build")
 	j.mon = bgMonitor{EveryBytes: 20}
@@ -96,6 +98,7 @@ func TestBgJob_ProgressOnlyAfterEveryBytes(t *testing.T) {
 // mute is for a job whose answer stopped mattering: no progress AND no
 // completion, or it is not actually muted.
 func TestBgJob_MuteSilencesCompletionToo(t *testing.T) {
+	parallel(t)
 	h := testHarness(t)
 	j := testJob(h, 5, "build")
 	j.mon = bgMonitor{EveryBytes: 1, Mute: true}
@@ -114,6 +117,7 @@ func TestBgJob_MuteSilencesCompletionToo(t *testing.T) {
 // produces a notice carrying the matching line plus 2 lines of surrounding
 // context. The rate cap is independent of the progress-report floor.
 func TestBGMonitorPatternMatch(t *testing.T) {
+	parallel(t)
 	h := testHarness(t)
 	j := testJob(h, 1, "build")
 	re, err := regexp.Compile(`error|fail|panic`)
@@ -214,6 +218,7 @@ func TestBGMonitorPatternMatch(t *testing.T) {
 // it does not move outAt, is not in a progress report's count and is not
 // the job's last line. The log and the totals still have it.
 func TestBGMonitorIgnore(t *testing.T) {
+	parallel(t)
 	h := testHarness(t)
 	j := testJob(h, 1, "server")
 	j.mon = bgMonitor{Match: regexp.MustCompile(`error`), Ignore: regexp.MustCompile(`^DEBUG`)}
@@ -296,6 +301,7 @@ func TestBGMonitorIgnore(t *testing.T) {
 // tuneJob sets ignore from its regex, says a bad one, and the monitor line
 // names it.
 func TestTuneJobIgnore(t *testing.T) {
+	parallel(t)
 	h := testHarness(t)
 	j := testJob(h, 1, "server")
 	if told := tuneJob(h, j, nil, nil, "fail", "^DEBUG", nil, ""); told != "" {
@@ -318,6 +324,7 @@ func TestTuneJobIgnore(t *testing.T) {
 // End to end against a real command: the log file is written, the exit CODE
 // survives, and the completion notice names both.
 func TestStartBackground_LogsAndReportsTheExitCode(t *testing.T) {
+	parallel(t)
 	h := testHarness(t)
 	j := h.newJobStarted(HostExec{Dir: t.TempDir()}, "echo hello-bg; exit 2")
 
@@ -474,6 +481,7 @@ func waitFor(t *testing.T, limit time.Duration, ok func() bool) {
 // "running" after the process is gone). Nothing in between — a push per output
 // chunk would repaint on every line of a build log.
 func TestJobs_PushedOnStartAndOnFinish(t *testing.T) {
+	parallel(t)
 	h := testHarness(t)
 	var mu sync.Mutex
 	var pushes [][]JobInfo
@@ -525,6 +533,7 @@ func TestJobs_PushedOnStartAndOnFinish(t *testing.T) {
 // `ignore` silences the MODEL, not the human. A muted job that vanished from
 // the pane would be indistinguishable from a lost one.
 func TestJobs_MutedJobIsStillPushed(t *testing.T) {
+	parallel(t)
 	h := testHarness(t)
 	var mu sync.Mutex
 	var finished bool
@@ -557,6 +566,7 @@ func TestJobs_MutedJobIsStillPushed(t *testing.T) {
 // that they are asides until the person writes, then they wake again. Older
 // than an hour does not count.
 func TestBgJob_ReportWakesCappedPerHour(t *testing.T) {
+	parallel(t)
 	h := testHarness(t)
 	j := testJob(h, 4, "build")
 	queuedKinds := func() (notes, asides int) {
@@ -625,6 +635,7 @@ func TestBgJob_ReportWakesCappedPerHour(t *testing.T) {
 // interval and the reminder fired, correctly, at a job that had gone quiet
 // (the v0.4.0 release run).
 func TestBgJob_HeartbeatIsDebouncedByTheJobsOwnOutput(t *testing.T) {
+	parallel(t)
 	h := testHarness(t)
 	j := testJob(h, 10, "chatty")
 	j.mon = bgMonitor{EveryBytes: 1}
@@ -724,6 +735,7 @@ func (c *stepClock) release() { close(c.wake) }
 // on top. A session with one long job and nobody typing therefore billed two
 // requests per reminder, starting one minute in, to say nothing had happened.
 func TestBgJob_HeartbeatDoesNotBuyATurn(t *testing.T) {
+	parallel(t)
 	h := testHarness(t)
 	j := testJob(h, 11, "sleep 300")
 	j.hb = fastHeartbeat()
@@ -764,6 +776,7 @@ func TestBgJob_HeartbeatDoesNotBuyATurn(t *testing.T) {
 // This is j.notify, the path the runner actually takes (finished() only builds
 // the line; the goroutine that owns the job publishes it).
 func TestBgJob_CompletionStillWakesATurn(t *testing.T) {
+	parallel(t)
 	h := testHarness(t)
 	j := testJob(h, 12, "true")
 	j.hb = fastHeartbeat()
@@ -790,6 +803,7 @@ func TestBgJob_CompletionStillWakesATurn(t *testing.T) {
 // (Terminal-Bench: a model slept beside its job). A sub-agent's work loop
 // waits for its jobs too, so it gets the same message as a root.
 func TestHandoffNotice_SaysEndingTheTurnIsSafe(t *testing.T) {
+	parallel(t)
 	h := testHarness(t)
 	j := &bgJob{id: 3, command: "make", h: h}
 	out := j.handoffNotice(15 * time.Minute)
@@ -833,6 +847,7 @@ func busyUsage() procstat.Usage {
 // model hears about the block, for both FIFO and non-FIFO, and that a non-block
 // sample neither notifies nor leaves a stale flag behind.
 func TestBGMonitorInputWait(t *testing.T) {
+	parallel(t)
 	t.Run("FIFO names the input file", func(t *testing.T) {
 		h := testHarness(t)
 		j := testJob(h, 1, "cat")

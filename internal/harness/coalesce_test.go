@@ -12,6 +12,7 @@ import (
 // idle, and a new kick starts it again. On a fake clock: exact, and no
 // real wait (i_1m9ktqh59cpyntnz7b23v9).
 func TestCoalescer(t *testing.T) {
+	parallel(t)
 	clk := vclock.NewFake(time.Date(2026, 12, 11, 0, 0, 0, 0, time.UTC))
 	c := coalescer{clock: clk} // delay 0: listChangedDelay
 	d := listChangedDelay

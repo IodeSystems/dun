@@ -29,6 +29,7 @@ func TestOutbox_PromptRule(t *testing.T) {
 // asked; a resume keeps its own and says so when another was asked; a
 // meta from before the toggle takes it.
 func TestOutboxFor_FixedPerSession(t *testing.T) {
+	parallel(t)
 	testHome(t)
 	root := t.TempDir()
 	file, id := NewSessionFile(root)

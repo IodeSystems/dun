@@ -226,6 +226,7 @@ func TestRegisterProject_PersistsStateFile(t *testing.T) {
 }
 
 func TestOriginHostPath(t *testing.T) {
+	parallel(t)
 	cases := map[string]string{
 		"git@github.com:org/repo.git":     "github.com/org/repo",
 		"https://github.com/org/repo.git": "github.com/org/repo",
@@ -240,6 +241,7 @@ func TestOriginHostPath(t *testing.T) {
 }
 
 func TestOriginLabel_NoOrigin(t *testing.T) {
+	parallel(t)
 	ws := t.TempDir()
 	gitRepoOrigin(t, ws, "")
 	if got := originLabel(ws); got != "" {
@@ -248,6 +250,7 @@ func TestOriginLabel_NoOrigin(t *testing.T) {
 }
 
 func TestOriginLabel_FromRepo(t *testing.T) {
+	parallel(t)
 	ws := t.TempDir()
 	gitRepoOrigin(t, ws, "git@github.com:org/repo.git")
 	if got := originLabel(ws); got != "github-com-org-repo" {
@@ -256,6 +259,7 @@ func TestOriginLabel_FromRepo(t *testing.T) {
 }
 
 func TestRootCommitID_NotARepo(t *testing.T) {
+	parallel(t)
 	ws := t.TempDir()
 	if got := rootCommitID(ws); got != "" {
 		t.Errorf("rootCommitID for non-repo = %q, want empty", got)
@@ -263,6 +267,7 @@ func TestRootCommitID_NotARepo(t *testing.T) {
 }
 
 func TestRootCommitID_MatchesRoot(t *testing.T) {
+	parallel(t)
 	ws := t.TempDir()
 	root := gitRepoOrigin(t, ws, "")
 	if got := rootCommitID(ws); got != root {
@@ -271,6 +276,7 @@ func TestRootCommitID_MatchesRoot(t *testing.T) {
 }
 
 func TestRegisterProject_NotAGitRepo(t *testing.T) {
+	parallel(t)
 	testHome(t)
 	ws := t.TempDir()
 	h := &Harness{cfg: Config{Workspace: ws}}
