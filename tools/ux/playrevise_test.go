@@ -21,19 +21,19 @@ func commandOf(t *testing.T, req chatRequest) string {
 }
 
 // A discussion revises its item with the real verb, the text changed as
-// asked; "drop this" withdraws it by its id; the parent runs the
+// asked; "drop this" withdraws it by its step; the parent runs the
 // revision a discussion's notice names.
 func TestPlayDiscussion_ReviseWithdraw(t *testing.T) {
 	req := chatRequest{Tools: bashTools(), Messages: []json.RawMessage{msg("user", reviseBrief),
 		msg("user", "change '3x faster' to 'three times faster' in the proposal")}}
 	cmd := commandOf(t, req)
 	w := shellWords(cmd)
-	if !strings.HasPrefix(cmd, "dunctl propose ") || !strings.Contains(cmd, shq("the import is three times faster (Ben)")) ||
+	if !strings.HasPrefix(cmd, "dunctl revise 3 ") || !strings.Contains(cmd, shq("the import is three times faster (Ben)")) ||
 		!strings.Contains(cmd, "--name 'team-post.md'") || !strings.Contains(cmd, "--use 'the post for #team'") || len(w) < 10 {
 		t.Errorf("revise: %s", cmd)
 	}
 	req.Messages[1] = msg("user", "drop this, the team does not need the post")
-	if cmd := commandOf(t, req); cmd != "dunctl withdraw pa3 --why 'drop this, the team does not need the post'" {
+	if cmd := commandOf(t, req); cmd != "dunctl withdraw 3 --reason 'drop this, the team does not need the post'" {
 		t.Errorf("withdraw: %s", cmd)
 	}
 	parent := chatRequest{Tools: bashTools(), Messages: []json.RawMessage{msg("user", "hello"),
@@ -55,7 +55,7 @@ func TestPlayMain_ReviseWithdraw(t *testing.T) {
 		t.Errorf("revise: %s", cmd)
 	}
 	req.Messages = append(append([]json.RawMessage{}, base...), msg("user", "drop this, the team does not need the post"))
-	if cmd := commandOf(t, req); cmd != "dunctl withdraw pa1 --why 'drop this, the team does not need the post'" {
+	if cmd := commandOf(t, req); cmd != "dunctl withdraw pa1 --reason 'drop this, the team does not need the post'" {
 		t.Errorf("withdraw: %s", cmd)
 	}
 }

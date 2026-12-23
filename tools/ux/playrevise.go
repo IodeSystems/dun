@@ -13,7 +13,7 @@ import (
 //
 //   - a revision: the item's text from the brief, X replaced by Y, sent
 //     with the discussion's `dunctl propose` (harness reviseToParent);
-//   - a withdrawal: `dunctl withdraw <id> --why "<their words>"`, the verb
+//   - a withdrawal: `dunctl withdraw <step> --reason "<their words>"`, the verb
 //     the proposal adds (on dev there is none, and the reply says what the
 //     verb answered);
 //   - the parent, told by a discussion to "propose the revision as a new
@@ -27,6 +27,9 @@ var (
 	playWithdraw = regexp.MustCompile(`(?i)\b(drop|withdraw|remove|delete|cancel)\s+(this|it|the (proposal|post|item|ask))\b`)
 	// the brief's "(id pa3)"
 	playBriefID = regexp.MustCompile(`\(id ([A-Za-z0-9_-]+)\)`)
+	// playBriefStep is the discussed item's step ("step 3 of its plan"):
+	// dunctl revise and withdraw take the step.
+	playBriefStep = regexp.MustCompile(`step ([A-Za-z0-9._-]+) of its plan`)
 	// the brief's fenced text artifact
 	playBriefText = regexp.MustCompile("(?s)(?:```|~~~)text\n(.*?)\n(?:```|~~~)")
 	// the parent's notice from a discussion
@@ -71,6 +74,9 @@ func playDiscussCorrect(req chatRequest, text string) (reply, call, args string,
 		}
 		name := strings.TrimSpace(strings.TrimPrefix(briefField(brief, "propose"), "text"))
 		cmd := "dunctl propose --text " + shq(strings.ReplaceAll(body[1], m[1], m[2]))
+		if st := playBriefStep.FindStringSubmatch(brief); st != nil {
+			cmd = "dunctl revise " + st[1] + " --text " + shq(strings.ReplaceAll(body[1], m[1], m[2]))
+		}
 		if name != "" {
 			cmd += " --name " + shq(name)
 		}
@@ -82,13 +88,13 @@ func playDiscussCorrect(req chatRequest, text string) (reply, call, args string,
 	}
 	if playWithdraw.MatchString(text) {
 		id := ""
-		if m := playBriefID.FindStringSubmatch(brief); m != nil {
+		if m := playBriefStep.FindStringSubmatch(brief); m != nil {
 			id = m[1]
 		}
 		if id == "" {
-			return say("This item has no id I can withdraw it by.")
+			return say("This item has no step I can withdraw it by.")
 		}
-		return bashCall(req, "dunctl withdraw "+id+" --why "+shq(text), 0)
+		return bashCall(req, "dunctl withdraw "+id+" --reason "+shq(text), 0)
 	}
 	return "", "", "", false
 }
@@ -115,7 +121,7 @@ func playCorrection(req chatRequest) (reply, call, args string, ok bool) {
 		}
 		last := cmds[len(cmds)-1]
 		switch {
-		case strings.HasPrefix(last, "dunctl propose --revise "), discussion && strings.HasPrefix(last, "dunctl propose "):
+		case strings.HasPrefix(last, "dunctl propose --revise "), strings.HasPrefix(last, "dunctl revise "), discussion && strings.HasPrefix(last, "dunctl propose "):
 			return say("I revised it. dun said: " + quoteShort(text))
 		case strings.HasPrefix(last, "dunctl withdraw "):
 			return say("I withdrew it. dun said: " + quoteShort(text))
@@ -158,7 +164,7 @@ func playMainCorrect(req chatRequest, text string) (reply, call, args string, ok
 		return say("I have no proposal waiting on you to change.")
 	}
 	if playWithdraw.MatchString(text) && !playRevise.MatchString(text) {
-		return bashCall(req, "dunctl withdraw "+id+" --why "+shq(text), 0)
+		return bashCall(req, "dunctl withdraw "+id+" --reason "+shq(text), 0)
 	}
 	m := playRevise.FindStringSubmatch(text)
 	cmds := bashCommands(req)
