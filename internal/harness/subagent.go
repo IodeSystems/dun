@@ -923,6 +923,7 @@ func (h *Harness) spawnAgentFor(ctx context.Context, prompt, tier, provider, mod
 		}
 		scaleFrac, effort = frac, ""
 	}
+	spawnPhase(ctx, "choosing its model")
 	rr := h.resolver(ctx)
 	rr.ModelOf = nil // clamped below, to the model the child gets
 	arg := RoleArg{Provider: provider, Model: model, Effort: effort}
@@ -1002,6 +1003,7 @@ func (h *Harness) spawnAgentFor(ctx context.Context, prompt, tier, provider, mod
 		if ls, ok := ctx.Value(spawnKey{}).(stepSpawn); ok && ls.step != "" {
 			what += " for step " + ls.step
 		}
+		spawnPhase(ctx, "waiting for the person to approve its model ("+run.name()+")")
 		if err := h.approveMove(ctx, moveReq{who: "The main agent", what: what, why: note,
 			provider: run.provider, model: run.model, noZDR: noZDR}); err != nil {
 			return nil, err
@@ -1053,6 +1055,7 @@ func (h *Harness) spawnAgentFor(ctx context.Context, prompt, tier, provider, mod
 		return nil, err
 	}
 	run.box = box
+	spawnPhase(ctx, "making its tree")
 	iso, err := h.newIsolation(mode, dir)
 	if err != nil {
 		return nil, err
@@ -1080,6 +1083,13 @@ func (h *Harness) spawnAgentFor(ctx context.Context, prompt, tier, provider, mod
 	// (that is the whole point of an async spawn), so tying it to the caller's
 	// context would kill it the moment the parent's turn ended.
 	runCtx, cancel := context.WithCancel(context.Background())
+	spawnPhase(ctx, fmt.Sprintf("starting its session (child %d)", num))
+	h.startHook(ctx)
+	if err := startGivenUp(ctx); err != nil {
+		cancel()
+		iso.release()
+		return nil, err
+	}
 	ccfg := childConfig(h, num, run, iso)
 	child, err := Start(runCtx, ccfg)
 	if err != nil {
@@ -1115,6 +1125,12 @@ func (h *Harness) spawnAgentFor(ctx context.Context, prompt, tier, provider, mod
 	h.ledgerAgent(num, headLine(prompt, 80), "started", "") // the turn ledger (ledger.go)
 	sa.runs.Go(func() { sa.run(runCtx, prompt+iso.brief()+rulesNotice(child)) })
 	go sa.heartbeat()
+	// Its start may have been given up meanwhile (its deadline, agent
+	// stop): nobody waits for it then, and it is dismissed.
+	if !startAdopt(ctx, sa) {
+		sa.quit()
+		return nil, startGivenUp(ctx)
+	}
 	return sa, nil
 }
 

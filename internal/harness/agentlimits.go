@@ -4,6 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
+	"runtime/debug"
+	"runtime/pprof"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -116,21 +120,290 @@ type queuedSpawn struct {
 	what string // "sub-agent on step 3": how the notices name it
 	step string // the plan step it is for, "" none
 	// start is the whole spawn, its checks included; later: it runs from
-	// the queue, after the call that asked for it returned.
-	start func(later bool) (string, error)
+	// the queue, after the call that asked for it returned. ctx is the
+	// start's (runStart): cancelled at its deadline or by agent stop, so
+	// what it waits on (the person's approval of its model) gives up.
+	start func(ctx context.Context, later bool) (string, error)
 	// onQueue runs once the spawn is to wait, before it is in the queue
 	// (a plan step goes [>], out of the ready lists).
 	onQueue func()
-	at      time.Time
+	// onFail runs once when its start fails, however (an error, its
+	// deadline, a panic, agent stop): a step set [>] for it goes back.
+	onFail func()
+	at     time.Time
 }
 
 // spawnQueue is the root's: spawns starting (counted as live until the
 // child is on record) and those waiting, first in first out.
 type spawnQueue struct {
 	mu       sync.Mutex
-	starting int
+	starting int           // len(inflight): the counts read it
+	inflight []*spawnStart // the starts under way, oldest first
 	waiting  []*queuedSpawn
 	closed   bool
+	// Tests only: a start's bound (0: spawnStartTimeout), and a hook each
+	// start runs where its child's session is about to start (a start
+	// that blocks, or panics, is made with it).
+	testTimeout time.Duration
+	testHook    func(ctx context.Context)
+}
+
+// spawnStartTimeout bounds a start: past it the start is given up, its
+// slot freed and the parent told why (Carl 2026-12-23: a start that never
+// returned held its slot for days, and every later spawn queued behind
+// it). Under ctl.DefaultTimeout, so the call that asked for it answers
+// with the reason, not an i/o timeout.
+const spawnStartTimeout = 90 * time.Second
+
+// startTimeout is the bound in force: spawnStartTimeout, or a test's.
+func (h *Harness) startTimeout() time.Duration {
+	h.spawnQ.mu.Lock()
+	defer h.spawnQ.mu.Unlock()
+	if h.spawnQ.testTimeout > 0 {
+		return h.spawnQ.testTimeout
+	}
+	return spawnStartTimeout
+}
+
+// startHook runs a test's hook in the start under ctx; none in use.
+func (h *Harness) startHook(ctx context.Context) {
+	h.spawnQ.mu.Lock()
+	f := h.spawnQ.testHook
+	h.spawnQ.mu.Unlock()
+	if f != nil {
+		f(ctx)
+	}
+}
+
+// spawnStart is one start under way: it holds a slot (spawnQ.starting)
+// until it ends, its deadline passes or it is stopped, whichever is first
+// (finishStart, once).
+type spawnStart struct {
+	e      *queuedSpawn
+	at     time.Time
+	ctx    context.Context
+	cancel context.CancelCauseFunc
+
+	mu    sync.Mutex
+	phase string    // what it is doing now, for agent ls and its failure
+	child *subAgent // its child once on record (startAdopt)
+	gone  bool      // given up: a child that comes later is dismissed
+	over  bool      // its slot is freed (finishStart ran); under spawnQ.mu
+}
+
+type spawnStartKey struct{}
+
+// startOf is the start ctx belongs to, nil none (a spawn not gated).
+func startOf(ctx context.Context) *spawnStart {
+	st, _ := ctx.Value(spawnStartKey{}).(*spawnStart)
+	return st
+}
+
+// spawnPhase records what the start under ctx is doing now.
+func spawnPhase(ctx context.Context, phase string) {
+	if st := startOf(ctx); st != nil {
+		st.mu.Lock()
+		st.phase = phase
+		st.mu.Unlock()
+	}
+}
+
+// startAdopt hands the start under ctx its child, once it is on record.
+// false: the start was given up meanwhile, and the caller dismisses it.
+func startAdopt(ctx context.Context, sa *subAgent) bool {
+	st := startOf(ctx)
+	if st == nil {
+		return true
+	}
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	if st.gone {
+		return false
+	}
+	st.child = sa
+	return true
+}
+
+// startGivenUp is why the start under ctx was given up, nil when it was
+// not.
+func startGivenUp(ctx context.Context) error {
+	if st := startOf(ctx); st != nil && ctx.Err() != nil {
+		return context.Cause(ctx)
+	}
+	return nil
+}
+
+func (st *spawnStart) phaseNow() string {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	return st.phase
+}
+
+// label is how agent ls names it: its step, or what it is.
+func (st *spawnStart) label() string {
+	if st.e.step != "" {
+		return "step " + st.e.step
+	}
+	return st.e.what
+}
+
+// startFailure is a start given up: its deadline, a panic, a stop. Said to
+// the parent as a notice, as well as to the call that asked for it.
+type startFailure struct{ why string }
+
+func (f *startFailure) Error() string { return f.why }
+
+// beginStartLocked takes a slot for e's start. Caller holds spawnQ.mu.
+func (h *Harness) beginStartLocked(e *queuedSpawn) *spawnStart {
+	st := &spawnStart{e: e, at: time.Now(), phase: "checking it can start"}
+	ctx, cancel := context.WithCancelCause(context.Background())
+	st.ctx, st.cancel = context.WithValue(ctx, spawnStartKey{}, st), cancel
+	h.spawnQ.starting++
+	h.spawnQ.inflight = append(h.spawnQ.inflight, st)
+	return st
+}
+
+// runStart runs st's start, bounded: its answer, or at spawnStartTimeout
+// (or a stop: cancelSpawnStart) the reason it was given up. Either way the slot
+// is freed here, and a panic in the start is its failure, not the
+// process's. A start given up and still running is told by its ctx; a
+// child it puts on record later is dismissed (startAdopt).
+func (h *Harness) runStart(st *spawnStart, later bool) (string, error) {
+	type result struct {
+		out string
+		err error
+	}
+	res := make(chan result, 1)
+	go func() {
+		defer func() {
+			if p := recover(); p != nil {
+				log.Printf("dun: the start of the %s panicked: %v\n%s", st.e.what, p, debug.Stack())
+				res <- result{err: &startFailure{fmt.Sprintf("its start failed (a panic: %v)", p)}}
+			}
+		}()
+		out, err := st.e.start(st.ctx, later)
+		res <- result{out, err}
+	}()
+	bound := h.startTimeout()
+	t := time.NewTimer(bound)
+	defer t.Stop()
+	var r result
+	select {
+	case r = <-res:
+	case <-t.C:
+		r.err = &startFailure{fmt.Sprintf("it did not start within %s (it was %s); it is given up and its slot freed. "+
+			"Run it again; if it hangs again, the engine's log has where it was stuck", roundDur(bound), st.phaseNow())}
+		logGoroutines("the start of the " + st.e.what + " passed its deadline")
+	case <-st.ctx.Done():
+		r.err = &startFailure{context.Cause(st.ctx).Error()}
+	}
+	h.finishStart(st, r.err)
+	return r.out, r.err
+}
+
+// finishStart frees st's slot, once: on its end, or when it is given up
+// (err not nil: its ctx is cancelled, a child it put on record dismissed,
+// and its onFail runs). Then the queue moves.
+func (h *Harness) finishStart(st *spawnStart, err error) bool {
+	q := &h.spawnQ
+	q.mu.Lock()
+	if st.over {
+		q.mu.Unlock()
+		return false
+	}
+	st.over = true
+	q.starting--
+	for i, x := range q.inflight {
+		if x == st {
+			q.inflight = append(q.inflight[:i], q.inflight[i+1:]...)
+			break
+		}
+	}
+	q.mu.Unlock()
+	if err != nil {
+		st.cancel(err)
+		st.mu.Lock()
+		st.gone = true
+		sa := st.child
+		st.mu.Unlock()
+		if sa != nil && !sa.isDismissed() {
+			go func() {
+				defer RecoverSide("spawn_given_up")
+				sa.quit()
+			}()
+		}
+		if st.e.onFail != nil {
+			go func() {
+				defer RecoverSide("spawn_failed")
+				st.e.onFail()
+			}()
+		}
+	} else {
+		st.cancel(nil)
+	}
+	h.agentsChanged()
+	h.spawnDrain()
+	return true
+}
+
+// startingFor is step's start under way, nil none.
+func (h *Harness) startingFor(step string) *spawnStart {
+	if step == "" {
+		return nil
+	}
+	q := &h.spawnQ
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	for _, st := range q.inflight {
+		if st.e.step == step {
+			return st
+		}
+	}
+	return nil
+}
+
+// cancelSpawnStart stops step's start under way and frees its slot; false
+// when none is under way.
+func (h *Harness) cancelSpawnStart(step, why string) bool {
+	st := h.startingFor(step)
+	if st == nil {
+		return false
+	}
+	return h.finishStart(st, &startFailure{why})
+}
+
+// startingSpawns is a line per start under way, for the listings.
+func (h *Harness) startingSpawns() []string {
+	q := &h.spawnQ
+	q.mu.Lock()
+	list := slices.Clone(q.inflight)
+	q.mu.Unlock()
+	var out []string
+	for _, st := range list {
+		out = append(out, fmt.Sprintf("%s: starting since %s (%s; %s) · dunctl agent stop %s cancels it",
+			st.label(), st.at.Format("15:04:05"), roundDur(time.Since(st.at)), st.phaseNow(), stopArg(st.e.step)))
+	}
+	return out
+}
+
+// stopArg is how agent stop names a start: its step; a brief's has none.
+func stopArg(step string) string {
+	if step == "" {
+		return "(a brief's start: it ends at its deadline)"
+	}
+	return step
+}
+
+// logGoroutines writes every goroutine's stack to the engine's log, once
+// per event: a start stuck past its deadline says where it is stuck.
+func logGoroutines(why string) {
+	var b strings.Builder
+	_ = pprof.Lookup("goroutine").WriteTo(&b, 1)
+	s := b.String()
+	if len(s) > 512<<10 {
+		s = s[:512<<10] + "\n… (cut)"
+	}
+	log.Printf("dun: %s; the goroutines:\n%s", why, s)
 }
 
 // runningAgents is how many of h's children are running.
@@ -249,10 +522,13 @@ func (h *Harness) spawnGated(e *queuedSpawn) (string, bool, error) {
 	}
 	live, lim := running+q.starting, h.agentsMax()
 	if len(q.waiting) == 0 && live < lim {
-		q.starting++
+		st := h.beginStartLocked(e)
 		q.mu.Unlock()
-		out, err := e.start(false)
-		h.spawnStarted()
+		h.agentsChanged()
+		out, err := h.runStart(st, false)
+		if f := (*startFailure)(nil); errors.As(err, &f) {
+			h.notifyAndWake(fmt.Sprintf("[agents] the %s did not start: %v", e.what, err))
+		}
 		return out, false, err
 	}
 	q.mu.Unlock()
@@ -270,14 +546,6 @@ func (h *Harness) spawnGated(e *queuedSpawn) (string, bool, error) {
 		"Its start arrives as a notice. Meanwhile do other work, or end your turn.", live, lim, e.what, ordinal(pos)), true, nil
 }
 
-// spawnStarted ends a start's reservation and lets the queue move.
-func (h *Harness) spawnStarted() {
-	h.spawnQ.mu.Lock()
-	h.spawnQ.starting--
-	h.spawnQ.mu.Unlock()
-	h.spawnDrain()
-}
-
 // spawnDrain starts what the queue can, in order. After every child's
 // settle (a slot may be free), a start's end, and a /limits change.
 func (h *Harness) spawnDrain() {
@@ -293,21 +561,23 @@ func (h *Harness) spawnDrain() {
 		}
 		e := q.waiting[0]
 		q.waiting = q.waiting[1:]
-		q.starting++
+		st := h.beginStartLocked(e)
 		q.mu.Unlock()
-		go h.startQueued(e)
+		go h.startQueued(st)
 	}
 }
 
 // startQueued is a queued spawn's start, said to the parent either way.
-func (h *Harness) startQueued(e *queuedSpawn) {
+func (h *Harness) startQueued(st *spawnStart) {
 	defer RecoverSide("spawn_queued")
+	e := st.e
 	var out string
 	err := h.budgetCheck()
 	if err == nil {
-		out, err = e.start(true)
+		out, err = h.runStart(st, true)
+	} else {
+		h.finishStart(st, err)
 	}
-	h.spawnStarted()
 	if err != nil {
 		h.notifyAndWake(fmt.Sprintf("[agents] the queued %s did not start: %v", e.what, err))
 		return
@@ -347,10 +617,15 @@ func (h *Harness) unqueueStep(step string) bool {
 }
 
 // spawnQueueClose drops the queue: the session is ending.
+// Starts under way are given up.
 func (h *Harness) spawnQueueClose() {
 	h.spawnQ.mu.Lock()
 	h.spawnQ.closed, h.spawnQ.waiting = true, nil
+	list := slices.Clone(h.spawnQ.inflight)
 	h.spawnQ.mu.Unlock()
+	for _, st := range list {
+		h.finishStart(st, &startFailure{"the session is ending"})
+	}
 }
 
 // queuedSpawns is a line per queued spawn, for the listings.

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/iodesystems/dun/internal/harness"
+	"github.com/iodesystems/dun/internal/testwait"
 	"github.com/iodesystems/dun/proto"
 )
 
@@ -123,5 +124,49 @@ func TestEngineAsk_Ended(t *testing.T) {
 	}
 	if err := <-errc; err == nil {
 		t.Error("an ended question answered")
+	}
+}
+
+// A question waiting its turn behind an open one gives up with its ctx
+// (a spawn's start past its deadline, agentlimits.go), and asks nothing:
+// it held the engine's one-question lock for as long as the open one
+// stayed open.
+func TestEngineAsk_WaitingQuestionEndsWithItsCtx(t *testing.T) {
+	evR, evW := io.Pipe()
+	em := &emitter{w: evW}
+	em.turn = newTurnTracker(em, func() *harness.Harness { return nil })
+	inR, _ := io.Pipe()
+	ask := engineAsk(em, newInputStreamFrom(inR))
+	asks := make(chan string, 4)
+	go func() {
+		sc := bufio.NewScanner(evR)
+		for sc.Scan() {
+			var ev map[string]any
+			if json.Unmarshal(sc.Bytes(), &ev) == nil && ev["type"] == "ask" {
+				q, _ := ev["question"].(string)
+				asks <- q
+			}
+		}
+	}()
+	open, stop := context.WithCancel(context.Background())
+	defer stop()
+	go func() { _, _ = ask(open, "the open one", nil, false, false, nil) }()
+	if q := testwait.Recv(t, "the open question", 10*time.Second, asks); q != "the open one" {
+		t.Fatalf("asked %q", q)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	errc := make(chan error, 1)
+	go func() {
+		_, err := ask(ctx, "the waiting one", nil, false, false, nil)
+		errc <- err
+	}()
+	cancel()
+	if err := testwait.Recv(t, "the waiting question's end", 10*time.Second, errc); !errors.Is(err, context.Canceled) {
+		t.Fatalf("err %v", err)
+	}
+	select {
+	case q := <-asks:
+		t.Errorf("asked %q while one was open", q)
+	default:
 	}
 }

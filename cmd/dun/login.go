@@ -32,10 +32,23 @@ import (
 // question (the model's ask_user, a mount, /login's form) reads the next
 // line of in.answers; two open at once could each take the other's answer.
 func engineAsk(em *emitter, in *inputStream) func(actx context.Context, q string, opts []string, multi, noCustom bool, rec []string) (string, error) {
-	var askMu sync.Mutex
+	// A channel, not a mutex: a question waiting its turn behind an open
+	// one gives up with its ctx (a spawn's start past its deadline), where
+	// a mutex held it for as long as the open one stayed open.
+	askMu := make(chan struct{}, 1)
 	return func(actx context.Context, q string, opts []string, multi bool, noCustom bool, rec []string) (string, error) {
-		askMu.Lock()
-		defer askMu.Unlock()
+		// Free: it is this one's, whatever its ctx (an ended call's
+		// question is still asked and closed, for every client to see).
+		select {
+		case askMu <- struct{}{}:
+		default:
+			select {
+			case askMu <- struct{}{}:
+			case <-actx.Done():
+				return "", actx.Err()
+			}
+		}
+		defer func() { <-askMu }()
 		// Paused for the whole wait: the person deciding is not the turn
 		// working, and a question left open should never be what kills the
 		// turn that asked it.

@@ -11474,3 +11474,31 @@ apart, and its letters keep it apart from an engine id's collision counter
   composer keeps what was typed.
 
 Measured before and after: docs/notes/instant-open.md.
+
+## A sub-agent's start is bounded (Carl 2026-12-23)
+
+Carl's engine (session 20261221-083349) hung every `dunctl agent run
+--step N` after 12:41 on Dec 22: each start took a slot (spawnQ.starting)
+and never returned, so its child was never on record, `agent ls` showed
+nothing, `agent stop N` found no child, and every later spawn queued
+behind the leaked slots until the engine restarted. Tenets 5 and 6: a
+start that goes wrong says so, and the work it was for stays reachable.
+
+- **A start has a deadline** (agentlimits.go runStart, 90 s: under the
+  CLI's 2 min, so the call answers with the reason, not an i/o timeout).
+  Past it, or on a panic, or on `dunctl agent stop N`, the start is given
+  up: its slot is freed at once (finishStart, once), its ctx cancelled
+  (what it waits on gives up: the person's approval of its model, which
+  now waits for its turn with its ctx), a child it puts on record later
+  is dismissed (startAdopt), and the step is put back as it was
+  (stepUnstart). The parent hears `[agents] the sub-agent on step N did
+  not start: <why>`, the why naming what the start was doing (its phase).
+- **A start in progress is listed**: `agent ls` shows `step N: starting
+  since <time> (<for>; <phase>)`, a second run of the step is refused,
+  and the conductor counts it as the step's child.
+- **Past the deadline, the engine's log gets every goroutine's stack**, so
+  a hang reports where it is stuck the first time.
+- **The engine's one-question lock is a channel** (cmd/dun login.go
+  engineAsk): a question behind an open one gives up with its ctx; a
+  mutex held it, and the start asking it, as long as the open one stayed
+  open.

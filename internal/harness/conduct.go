@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -695,6 +696,10 @@ func (h *Harness) agentRunWith(id string, d stepDispatch) (string, error) {
 	if h.spawnQueuedFor(id) {
 		return "", fmt.Errorf("step %s is queued already: it starts when a running sub-agent finishes (dunctl agent ls; dunctl agent stop %s takes it out)", id, id)
 	}
+	if st := h.startingFor(id); st != nil {
+		return "", fmt.Errorf("step %s's sub-agent is starting already (since %s; %s): dunctl agent ls shows it, dunctl agent stop %s cancels it",
+			id, st.at.Format("15:04:05"), st.phaseNow(), id)
+	}
 	// Shared tree: a step whose files overlap a busy step's may overwrite
 	// its work. The conductor never dispatches such a pair (conductNext);
 	// a manual run is warned, not refused.
@@ -702,9 +707,10 @@ func (h *Harness) agentRunWith(id string, d stepDispatch) (string, error) {
 	if over := h.overlapping(pl, id); len(over) > 0 && orStr(d.iso, h.conductIso()) == ConductShared {
 		warn = fmt.Sprintf(" Note: its files overlap step %s's, worked now in the same tree; the two may overwrite each other's changes.", strings.Join(over, ", "))
 	}
+	prior, priorWhy := s.Status, s.Why
 	e := &queuedSpawn{what: "sub-agent on step " + id, step: id,
-		start: func(later bool) (string, error) {
-			out, err := h.agentStart(id, d)
+		start: func(ctx context.Context, later bool) (string, error) {
+			out, err := h.agentStart(ctx, id, d)
 			if err == nil && later {
 				h.settlePlan() // started from the queue: the plan moves as agent.run's does
 			}
@@ -715,7 +721,9 @@ func (h *Harness) agentRunWith(id string, d stepDispatch) (string, error) {
 			if s.Status != taskgraph.Doing {
 				_ = h.planEdit(func(p *taskgraph.Graph) error { return planfile.SetStatus(p, id, taskgraph.Doing, "") })
 			}
-		}}
+		},
+		// A start that failed leaves no [>] behind it: the step is as it was.
+		onFail: func() { h.stepUnstart(id, prior, priorWhy) }}
 	out, queued, err := h.spawnGated(e)
 	if err != nil {
 		return "", err
@@ -726,8 +734,29 @@ func (h *Harness) agentRunWith(id string, d stepDispatch) (string, error) {
 	return out + warn, nil
 }
 
-// agentStart starts the child on step id (the slot is the caller's).
-func (h *Harness) agentStart(id string, d stepDispatch) (string, error) {
+// stepUnstart puts step id back as it was (prior, with why) once its
+// start failed: the [>] the start or its queueing set goes, unless the
+// step was [>] before, or a child works it now.
+func (h *Harness) stepUnstart(id string, prior taskgraph.Status, why string) {
+	if prior == taskgraph.Doing || h.stepHasChild(id) {
+		return
+	}
+	_ = h.planEdit(func(p *taskgraph.Graph) error {
+		n := p.Get(id)
+		if n == nil || n.Status != taskgraph.Doing || childOwned(n) {
+			return nil
+		}
+		if err := planfile.SetStatus(p, id, taskgraph.Todo, ""); err != nil || prior != taskgraph.Blocked {
+			return err
+		}
+		return planfile.SetStatus(p, id, taskgraph.Blocked, why)
+	})
+	h.settlePlan()
+}
+
+// agentStart starts the child on step id (the slot is the caller's),
+// under ctx: the start's (runStart).
+func (h *Harness) agentStart(ctx context.Context, id string, d stepDispatch) (string, error) {
 	pl := h.currentPlan()
 	s := pl.Get(id)
 	if s == nil {
@@ -755,11 +784,13 @@ func (h *Harness) agentStart(id string, d stepDispatch) (string, error) {
 	}
 	h.control.mu.Unlock()
 	if s.Status != taskgraph.Doing {
+		spawnPhase(ctx, "marking step "+id+" [>]")
 		if err := h.planEdit(func(p *taskgraph.Graph) error { return planfile.SetStatus(p, id, taskgraph.Doing, "") }); err != nil {
 			return "", err
 		}
 		pl = h.currentPlan() // the brief shows it [>]
 	}
+	spawnPhase(ctx, "writing its brief")
 	h.control.mu.Lock()
 	st := h.stat(id)
 	d.attempt = len(st.runs) + 1
@@ -771,7 +802,9 @@ func (h *Harness) agentStart(id string, d stepDispatch) (string, error) {
 	// The child's rounds take spawnEff (the call's, else the step's
 	// decimal) on its own model; "" leaves its tier's default.
 	noted := make(chan struct{})
-	ctx := context.WithValue(context.Background(), spawnKey{}, stepSpawn{step: id, rules: planfile.Rules(s) == "workspace", effort: spawnEff, skills: d.skills, sandbox: d.sandbox, budget: d.budget, wall: d.wall, noted: noted})
+	// However the rest goes, the child's done may proceed once this returns.
+	defer close(noted)
+	ctx = context.WithValue(ctx, spawnKey{}, stepSpawn{step: id, rules: planfile.Rules(s) == "workspace", effort: spawnEff, skills: d.skills, sandbox: d.sandbox, budget: d.budget, wall: d.wall, noted: noted})
 	if d.unattended {
 		ctx = context.WithValue(ctx, unattendedKey{}, true)
 	}
@@ -779,8 +812,10 @@ func (h *Harness) agentStart(id string, d stepDispatch) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	// However the rest goes, the child's done may proceed once this returns.
-	defer close(noted)
+	if err := startGivenUp(ctx); err != nil {
+		return "", err // its child is dismissed (finishStart)
+	}
+	spawnPhase(ctx, "recording child "+strconv.Itoa(sa.num)+" on step "+id)
 	sa.track.mu.Lock()
 	sa.track.told = told
 	sa.track.mu.Unlock()
