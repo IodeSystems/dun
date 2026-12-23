@@ -27,6 +27,18 @@ func (s *Server) WakeDund(ctx context.Context) string {
 	if a == nil {
 		return ""
 	}
+	line, err := s.dunDund(ctx, a, "wake")
+	if err != nil {
+		line = err.Error()
+	}
+	s.Logf("dun-acp: %s: %s", a.Name, line)
+	return line
+}
+
+// dunDund runs `dun dund <args>` with a's command and environment, bound
+// by wakeTimeout: the answer's last line, or an error with the last line
+// of what it said on stderr ("dun dund wake: …").
+func (s *Server) dunDund(ctx context.Context, a *Agent, args ...string) (string, error) {
 	a.mu.Lock()
 	command := a.cfg.Command
 	env := cleanEnv(os.Environ())
@@ -36,7 +48,7 @@ func (s *Server) WakeDund(ctx context.Context) string {
 	a.mu.Unlock()
 	ctx, cancel := context.WithTimeout(ctx, wakeTimeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, command, "dund", "wake")
+	cmd := exec.CommandContext(ctx, command, append([]string{"dund"}, args...)...)
 	cmd.Env, cmd.Dir = env, "/"
 	// Its dund's output goes to dund.log, not here: Output does not wait on it.
 	out, err := cmd.Output()
@@ -46,8 +58,7 @@ func (s *Server) WakeDund(ctx context.Context) string {
 		if errors.As(err, &ee) && len(ee.Stderr) > 0 {
 			err = errors.New(lastLine(strings.TrimSpace(string(ee.Stderr))))
 		}
-		line = "dun dund wake: " + err.Error()
+		return line, errors.New("dun dund " + args[0] + ": " + err.Error())
 	}
-	s.Logf("dun-acp: %s: %s", a.Name, line)
-	return line
+	return line, nil
 }

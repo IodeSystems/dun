@@ -106,6 +106,7 @@ func newMsgHub(s *Server) *msgHub {
 // become listeners there. Not in tests, which must not see the host's dund.
 func (s *Server) UseDund() {
 	s.msg.dund = dundMainSocket
+	s.requireDund() // with no dund, setup mode only (setup.go)
 	go s.msg.loop(s.msg.stop)
 	s.startModel() // model.go
 }

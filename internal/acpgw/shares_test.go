@@ -174,6 +174,12 @@ func TestSharesUseScopeAndMode(t *testing.T) {
 	}
 }
 
+// TestSharesWithoutDund: a dund that is gone while a session runs. The
+// share stays in the session's config as a placeholder that says so, and
+// an offer is refused. A gateway that needs dund (serve) is in setup mode
+// then (setup.go) and refuses /shares itself, which this test shows last;
+// the handler's own no-dund answers are for a dund that goes between the
+// gate and them, and for a gateway that does not require dund.
 func TestSharesWithoutDund(t *testing.T) {
 	s, hs := mcpServer(t, nil)
 	home := t.TempDir()
@@ -193,6 +199,11 @@ func TestSharesWithoutDund(t *testing.T) {
 	}
 	if st, _ := shareReq(t, hs, http.MethodPut, "/shares/offers", map[string]any{}); st != http.StatusServiceUnavailable {
 		t.Fatalf("an offer with no dund: %d", st)
+	}
+	s.msg.dund = func() string { return "" }
+	s.requireDund()
+	if st, body := shareReq(t, hs, http.MethodGet, "/shares", nil); st != http.StatusServiceUnavailable || !strings.Contains(body, "setup mode") {
+		t.Fatalf("GET /shares in setup mode: %d %s", st, body)
 	}
 }
 
