@@ -645,6 +645,8 @@ function attachShown() {
 function onNotify(host: string, agent: string, method: string, p: any) {
   if (method === "$/cancel_request") return withdrawn(host, agent, p?.requestId); // answered on another desk, or the agent withdrew it
   if (method === "_dunacp/sessions") return applySessionsNote(host, p); // the side bar's rows and loops (recent.ts)
+  // A proposal revised or withdrawn (internal/acp/proposaledit.go): the asks are read again now, so the card shows the new version, or goes.
+  if (method === "_dun/proposal_edit") return void refreshPlans(host, true);
   if (!p?.sessionId) return;
   timings.note(host, agent, method, p); // the debug panel's Timings (debug/)
   if (method === "_dunacp/browser") return onBrowserNote(host, agent, p); // the agent used its browser

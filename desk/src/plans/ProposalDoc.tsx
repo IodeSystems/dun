@@ -18,6 +18,7 @@ import { useEffect } from "react";
 import { lineDiff, type DiffLine } from "../artifact/diff";
 import * as store from "../store";
 import type { ArtifactView, PlanAsk } from "./plans";
+import { ProposalEdits } from "./ProposalEdits";
 
 // The texts this page has seen proposed, by host, session and file, oldest
 // first: a later proposal of the same file is a revision of it. For this
@@ -112,6 +113,14 @@ export function ProposalDoc({ a, showWhy = true, picked, onPick }: { a: PlanAsk;
           <>
             <dt>In reply to</dt>
             <dd className="obReply">{a.inReplyTo}</dd>
+          </>
+        )}
+        {(a.edits?.length ?? 0) > 0 && (
+          <>
+            <dt>Revised</dt>
+            <dd>
+              <ProposalEdits edits={a.edits!} />
+            </dd>
           </>
         )}
       </dl>
