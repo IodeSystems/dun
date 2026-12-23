@@ -124,7 +124,29 @@ brackets):
   sessions, a derive with every read dirty is about 300 ms and 120 reads,
   against about 10 ms and 2 reads after one event (a one-off measure).
 
-## What it does not measure yet
+## The model the only path, 2026-12-23 (model-default against d185e115)
+
+Six script runs of budgets.md each, `empty`, alternating in part; d185e115
+on the model path (`UX_ASKS_DATA=model`, then a switch) against
+model-default (the lists, the derivation and their timers deleted; the
+other views' lists read again on a model change). Worst per run, ms:
+
+| | change-to-screen | opens | flaps | all checks |
+|---|---|---|---|---|
+| before | 73, 663, 58, 100, 58, 66 | 61, 53, 49, 38, 28, 38 | 0, 0, 0, 1, 1, 1 | 2 of 6 |
+| after | 437, 590, 894, 56, 107, 53 | 32, 22, 20, 33, 38, 39 | none | 4 of 6 |
+
+- The change-to-screen fails, both sides, are the last turn's words only
+  (the rename nudge's tail above): not the model's path.
+- The flaps before were a row drawn Done, then Working, for 124-216 ms;
+  none in six runs after. Not traced to a cause: six runs a side is few.
+- F16 (instant-open) passed both sides; F1 (fresh-start) failed before:
+  the script's click on the first ask landed on the Done heading because
+  the second ask had just gone Working · planning (the gateway's rename
+  turn, 2 s after its first) and the list moved under the click. It
+  passed after; the move is still there.
+
+
 
 - dun's own changes that are not a tool's result in the transcript: a
   step marked done by dund on an approval, a sub-agent finishing; nor the
