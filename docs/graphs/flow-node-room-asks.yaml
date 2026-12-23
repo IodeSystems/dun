@@ -125,6 +125,10 @@ specs:
 nodes:
   - id: plan
     kind: screen-state
+    states:
+      - fixture: perf
+        variant: typical
+        select: {ask: "Can we summarize", context: "work", view: "asks"}
     status: current
     title: "step 2 at work by sub #2, the post (step 3) needing it"
     summary: "The ask open (perf-live): Gather ✓, Write the summary [>] sub #2 working, Proposal: the post for #team (needs: 2) · needs you."
@@ -135,6 +139,10 @@ nodes:
          implies: "phase b extends this rule (discussions, downstream needs), it does not add a second one"}
   - id: editHidden
     kind: screen-state
+    states:
+      - fixture: perf
+        variant: typical
+        select: {ask: "Can we summarize", context: "work", view: "asks"}
     status: removed
     phase: b
     title: "the root edits step 2; sub #2 told in a hidden notice; step 3 not told"
@@ -145,21 +153,39 @@ nodes:
       - {file: internal/plansvc/notice.go, text: "if child && n.ID != o.Skip && n.Owner != o.By {"}
       - {file: internal/plansvc/notice.go, symbol: reopenedNeeds}
       - {file: desk/src/sessions.ts, text: "dun's or dund's notice to the model is not what the session said"}
+    artifacts:
+      - {type: doc, target: docs/asks.md#one-discussion-per-item-carl-2026-12-18, title: "docs/asks.md: one discussion per item", relevance: "the rule a room per node extends; its states select the perf proposal's discussion, the nearest state a fixture reaches today, until perf-live is recorded", implies: "a room keeps the one-per-item rule: the node's room is that discussion, not a second chat"}
   - id: deltaShown
     kind: screen-state
+    states:
+      - fixture: perf
+        variant: typical
+        select: {ask: "Can we summarize", context: "work", view: "asks"}
     status: added
     phase: b
     title: "the edit shown, and who was told; the post marked upstream changed"
     summary: "Step 2's row: \"Edited step 2 by root: … → … · told sub #2\". The post's card: \"upstream changed: step 2 (Write the summary) · Revise\"; its owner is told \"upstream changed\" too."
     serves: [AskPlan, ProposalDoc, route, downstreamTell, editEntry, EditRow]
+    artifacts:
+      - {type: doc, target: docs/asks.md#one-discussion-per-item-carl-2026-12-18, title: "docs/asks.md: one discussion per item", relevance: "the rule a room per node extends; its states select the perf proposal's discussion, the nearest state a fixture reaches today, until perf-live is recorded", implies: "a room keeps the one-per-item rule: the node's room is that discussion, not a second chat"}
   - id: subchat
     kind: screen-state
+    states:
+      - fixture: perf
+        variant: typical
+        select: {ask: "Can we summarize", context: "work", view: "asks", panel: "discuss"}
     status: current
     title: "sub #2's chat"
     summary: "The sub-agent's own window (<session>.2), its run on step 2."
     serves: [AskOpen, chatRows]
+    artifacts:
+      - {type: doc, target: docs/asks.md#one-discussion-per-item-carl-2026-12-18, title: "docs/asks.md: one discussion per item", relevance: "the rule today's discussion follows: one discussion per item", implies: "a room keeps the one-per-item rule: the node's room is that discussion, not a second chat"}
   - id: childQuiet
     kind: screen-state
+    states:
+      - fixture: perf
+        variant: typical
+        select: {ask: "Can we summarize", context: "work", view: "asks", panel: "discuss"}
     status: removed
     phase: b
     title: "sub #2's edit; the root told in a hidden notice"
@@ -168,15 +194,27 @@ nodes:
     stuck: "The child-to-parent delta exists (Route) but is a model notice only: no row in the chat, no mark on the step."
     stuck_at:
       - {file: internal/plansvc/notice.go, text: "if o.By != \"\" && o.By != o.Self && len(diff) > 0 {"}
+    artifacts:
+      - {type: doc, target: docs/asks.md#one-discussion-per-item-carl-2026-12-18, title: "docs/asks.md: one discussion per item", relevance: "the rule a room per node extends; its states select the perf proposal's discussion, the nearest state a fixture reaches today, until perf-live is recorded", implies: "a room keeps the one-per-item rule: the node's room is that discussion, not a second chat"}
   - id: childDelta
     kind: screen-state
+    states:
+      - fixture: perf
+        variant: typical
+        select: {ask: "Can we summarize", context: "work", view: "asks", panel: "discuss"}
     status: added
     phase: b
     title: "the child's edit shown, the root told"
     summary: "Step 2's row and sub #2's chat: \"Edited step 2 by sub #2: details +Thursday · told root\"."
     serves: [route, editEntry, EditRow]
+    artifacts:
+      - {type: doc, target: docs/asks.md#one-discussion-per-item-carl-2026-12-18, title: "docs/asks.md: one discussion per item", relevance: "the rule a room per node extends; its states select the perf proposal's discussion, the nearest state a fixture reaches today, until perf-live is recorded", implies: "a room keeps the one-per-item rule: the node's room is that discussion, not a second chat"}
   - id: stepFocus
     kind: screen-state
+    states:
+      - fixture: perf
+        variant: typical
+        select: {ask: "Can we summarize", context: "work", view: "asks"}
     status: removed
     phase: c
     title: "the step's focus; its talk spread over three chats"
@@ -194,6 +232,10 @@ nodes:
          relevance: "one state for the person's unread and an agent's wake", implies: "nodeRoom's read mark per member is both"}
   - id: room
     kind: screen-state
+    states:
+      - fixture: perf
+        variant: typical
+        select: {ask: "Can we summarize", context: "work", view: "asks", panel: "discuss"}
     status: added
     phase: c
     title: "step 2's room: bubbles, each named with its role"
@@ -205,6 +247,10 @@ nodes:
          implies: "phase c's room and phase d's process fold are one design: the room is public, the session private"}
   - id: mentionLost
     kind: screen-state
+    states:
+      - fixture: perf
+        variant: typical
+        select: {ask: "Can we summarize", context: "work", view: "asks", panel: "discuss"}
     status: removed
     phase: c
     title: "\"@sub2 …\" is text in the root's chat"
@@ -213,22 +259,40 @@ nodes:
     stuck: "The desk sends to one session; no participant can be addressed, and an agent's word to another is a hidden notice."
     stuck_at:
       - {file: internal/harness/bgjob.go, symbol: notifyAndWake}
+    artifacts:
+      - {type: doc, target: docs/asks.md#one-discussion-per-item-carl-2026-12-18, title: "docs/asks.md: one discussion per item", relevance: "the rule a room per node extends; its states select the perf proposal's discussion, the nearest state a fixture reaches today, until perf-live is recorded", implies: "a room keeps the one-per-item rule: the node's room is that discussion, not a second chat"}
   - id: objection
     kind: screen-state
+    states:
+      - fixture: perf
+        variant: typical
+        select: {ask: "Can we summarize", context: "work", view: "asks", panel: "discuss"}
     status: added
     phase: c
     title: "step 2's room, sub #2 objecting to the root's edit"
     summary: "Sub #2's bubble, marked object: \"@root Thursday's commits are in another repo: widen the scope, or keep to ledger?\". The root has answered once and they still differ: the room asks the person."
     serves: [RoomView, nodeRoom, negotiate]
+    artifacts:
+      - {type: doc, target: docs/asks.md#one-discussion-per-item-carl-2026-12-18, title: "docs/asks.md: one discussion per item", relevance: "the rule a room per node extends; its states select the perf proposal's discussion, the nearest state a fixture reaches today, until perf-live is recorded", implies: "a room keeps the one-per-item rule: the node's room is that discussion, not a second chat"}
   - id: settled
     kind: screen-state
+    states:
+      - fixture: perf
+        variant: typical
+        select: {ask: "Can we summarize", context: "work", view: "asks", panel: "discuss"}
     status: added
     phase: c
     title: "settled by the person's word"
     summary: "\"@sub2 keep to ledger\" wakes sub #2, whose bubble: \"accepted: ledger only\". The objection row closes, \"settled by you\"."
     serves: [RoomView, nodeRoom, mentions, negotiate]
+    artifacts:
+      - {type: doc, target: docs/asks.md#one-discussion-per-item-carl-2026-12-18, title: "docs/asks.md: one discussion per item", relevance: "the rule a room per node extends; its states select the perf proposal's discussion, the nearest state a fixture reaches today, until perf-live is recorded", implies: "a room keeps the one-per-item rule: the node's room is that discussion, not a second chat"}
   - id: chatLeaks
     kind: screen-state
+    states:
+      - fixture: perf
+        variant: typical
+        select: {ask: "Can we summarize", context: "work", view: "asks", panel: "discuss"}
     status: removed
     phase: d
     title: "the chat mixes contributions with dun's words to agents"
@@ -238,13 +302,21 @@ nodes:
     stuck_at:
       - {file: internal/acpgw/names.go, text: "Not from the person: name this session for the task at hand"}
       - {file: internal/harness/discuss.go, text: "Discuss one item with the person: your parent's %s, step %s of its plan"}
+    artifacts:
+      - {type: doc, target: docs/asks.md#one-discussion-per-item-carl-2026-12-18, title: "docs/asks.md: one discussion per item", relevance: "the rule a room per node extends; its states select the perf proposal's discussion, the nearest state a fixture reaches today, until perf-live is recorded", implies: "a room keeps the one-per-item rule: the node's room is that discussion, not a second chat"}
   - id: process
     kind: screen-state
+    states:
+      - fixture: perf
+        variant: typical
+        select: {ask: "Can we summarize", context: "work", view: "asks", panel: "discuss"}
     status: added
     phase: d
     title: "a bubble's process, folded out"
     summary: "Under sub #2's bubble: its thinking, its tool calls and the notices it read for that turn. The room shows only what each said to the others."
     serves: [RoomView, ProcessFold, contribution]
+    artifacts:
+      - {type: doc, target: docs/asks.md#one-discussion-per-item-carl-2026-12-18, title: "docs/asks.md: one discussion per item", relevance: "the rule a room per node extends; its states select the perf proposal's discussion, the nearest state a fixture reaches today, until perf-live is recorded", implies: "a room keeps the one-per-item rule: the node's room is that discussion, not a second chat"}
 
 edges:
   - {from: plan, to: editHidden, kind: type, label: "make step 2 cover Thursday too", step: 2, status: removed, phase: b, spec: room.parent-delta.today, serves: [route]}

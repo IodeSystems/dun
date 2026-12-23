@@ -139,6 +139,10 @@ specs:
 nodes:
   - id: ask
     kind: screen-state
+    states:
+      - fixture: perf
+        variant: typical
+        select: {ask: "Can we summarize", context: "work", view: "asks"}
     status: current
     title: "the ask open, its proposal in focus"
     summary: "Step 3 · the post for #team: ProposalDoc (team-post.md, \"… the import is 3x faster (Ben) …\"), Approve on the right, Send back and Discuss on the left. Its main chat below the plan."
@@ -154,6 +158,10 @@ nodes:
          implies: "nothing today compares a call with what already waits: the duplicate guard goes in propose"}
   - id: discussing
     kind: screen-state
+    states:
+      - fixture: perf
+        variant: typical
+        select: {ask: "Can we summarize", context: "work", view: "asks", panel: "discuss"}
     status: current
     title: "the proposal's discussion beside it"
     summary: "\"About team-post.md · discussion\": meant to be a sub-agent of the session, keyed by step 3, briefed with the item. In the trials on dev it is the main chat (the lookup's null), so the correction goes to the main agent; the old view's queue pane gets a real discussion."
@@ -177,6 +185,10 @@ nodes:
          relevance: "what the discussion is told about revising", implies: "the brief names --revise and withdraw instead"}
   - id: dup
     kind: screen-state
+    states:
+      - fixture: perf
+        variant: typical
+        select: {ask: "Can we summarize", context: "work", view: "asks"}
     status: removed
     phase: a
     title: "the card unchanged, and the revision proposed as a second item"
@@ -184,9 +196,7 @@ nodes:
     serves: [ProposalDoc, DiscussPane]
     stuck: "A discussion's revision is sent to the parent to propose as a new item, and its own item is told to stay: every revision adds a card and the old one keeps waiting."
     stuck_at:
-      - {file: internal/harness/discuss.go, text: "If you agree, propose the revision as a new item: %s"}
-      - {file: internal/harness/discuss.go, text: "Your step %s stays until the person answers it."}
-      - {file: internal/harness/discuss.go, text: "It goes to your parent, which proposes it as a new item; "}
+      - {file: internal/harness/discuss.go, symbol: reviseToParent}   # phase a: it now refuses, naming dunctl revise
     artifacts:
       - {type: render, target: /mnt/ssd/games/.cache/dun-ux/correct-proposal/dev2/trial-revise-proposal-old-20261222-122534/steps/06-look.png, title: "trial on dev, old view: Waiting on you 2, two identical \"work proposes: the post for #team about Friday's work\"",
          relevance: "Carl's \"several waiting on me nodes that look identical\", reproduced", implies: "the revision must replace, not add"}
@@ -198,6 +208,10 @@ nodes:
          relevance: "the only route offered for a change to a proposal is a new one", implies: "the refusal names --revise and withdraw"}
   - id: revised
     kind: screen-state
+    states:
+      - fixture: perf
+        variant: typical
+        select: {ask: "Can we summarize", context: "work", view: "asks"}
     status: added
     phase: a
     title: "the same card at v2, revised in discussion"
@@ -212,6 +226,10 @@ nodes:
          implies: "supersede must keep step 0's id: the steps' needs: 0 hold only then"}
   - id: kept
     kind: screen-state
+    states:
+      - fixture: perf
+        variant: typical
+        select: {ask: "Can we summarize", context: "work", view: "asks"}
     status: removed
     phase: a
     title: "the discussion can only say so; the card still waits"
@@ -229,6 +247,10 @@ nodes:
          relevance: "spec 2 from the discussion", implies: "a discussion needs the verb as much as its owner"}
   - id: withdrawn
     kind: screen-state
+    states:
+      - fixture: perf
+        variant: typical
+        select: {ask: "Can we summarize", context: "work", view: "asks"}
     status: added
     phase: a
     title: "withdrawn: it leaves Needs you"
@@ -240,6 +262,10 @@ nodes:
          implies: "withdraw is only for the agent's own items (its proposals and asks), never the person's asks"}
   - id: two
     kind: screen-state
+    states:
+      - fixture: perf
+        variant: typical
+        select: {ask: "Can we summarize", context: "work", view: "asks"}
     status: removed
     phase: a
     title: "work: 2 need you, two rows for the post"
@@ -256,13 +282,23 @@ nodes:
          relevance: "spec 4 through the main chat", implies: "the check order matters: the revision must land before the count"}
   - id: one
     kind: screen-state
+    states:
+      - fixture: perf
+        variant: typical
+        select: {ask: "Can we summarize", context: "work", view: "asks"}
     status: added
     phase: a
     title: "work: 1 needs you, the post at v2"
     summary: "One row for the post. A second propose with the same use from the session is refused with \"revise pa3 instead\"."
     serves: [AskRow, asksData, propose]
+    artifacts:
+      - {type: doc, target: ux/goals/revise-proposal.md, title: "ux/goals/revise-proposal.md", relevance: "the goal this state is walked in; its states select the nearest state the perf fixture reaches today (the proposal card), as the added state is not in any fixture yet", implies: "a trial of the goal walks this state: its pictures are the evidence, and the fixture must gain the state before it renders as itself"}
   - id: replaced
     kind: screen-state
+    states:
+      - fixture: perf
+        variant: typical
+        select: {ask: "Can we summarize", context: "work", view: "asks"}
     status: removed
     phase: a
     title: "the plan replaced: new ids, the history gone"
@@ -282,13 +318,23 @@ nodes:
          relevance: "an ask: changed by a file edit is kept again under a new id, so the desk's card for it closes", implies: "a revision keeps the ask's id (Update, version + 1)"}
   - id: stepEdited
     kind: screen-state
+    states:
+      - fixture: perf
+        variant: typical
+        select: {ask: "Can we summarize", context: "work", view: "asks"}
     status: added
     phase: a
     title: "step 2 keeps its id, the new title, the edit in the chat"
     summary: "The agent runs dunctl plan edit 2 --title \"Write Friday's summary for the team\" --why \"the person renamed it\"; step 2's row shows it; the chat shows \"Edited step 2: Write the summary → Write Friday's summary for the team\" with the why."
     serves: [AskPlan, chatRows, EditRow, planEditVerb, editEntry]
+    artifacts:
+      - {type: doc, target: ux/goals/revise-proposal.md, title: "ux/goals/revise-proposal.md", relevance: "the goal this state is walked in; its states select the nearest state the perf fixture reaches today (the proposal card), as the added state is not in any fixture yet", implies: "a trial of the goal walks this state: its pictures are the evidence, and the fixture must gain the state before it renders as itself"}
   - id: stepdisc
     kind: screen-state
+    states:
+      - fixture: perf
+        variant: typical
+        select: {ask: "Can we summarize", context: "work", view: "asks", panel: "discuss"}
     status: current
     title: "step 2's discussion beside it"
     summary: "A step with files is discussable: its discussion, briefed with the step."
@@ -299,6 +345,10 @@ nodes:
          implies: "an edit of the item's title or details is told the same way"}
   - id: stepdiscSaid
     kind: screen-state
+    states:
+      - fixture: perf
+        variant: typical
+        select: {ask: "Can we summarize", context: "work", view: "asks", panel: "discuss"}
     status: removed
     phase: a
     title: "the discussion says what it would change; the title stays"
@@ -308,13 +358,21 @@ nodes:
     stuck_at:
       - {file: internal/harness/discuss.go, text: "anything else, say what you would change; your report takes it to your parent"}
       - {file: internal/plansvc/edit.go, symbol: childGuard}
+    artifacts:
+      - {type: doc, target: ux/goals/revise-proposal.md, title: "ux/goals/revise-proposal.md", relevance: "the goal this state is walked in; its states select the nearest state the perf fixture reaches today (the proposal card), as the removed state is not in any fixture yet", implies: "a trial of the goal walks this state: its pictures are the evidence, and the fixture must gain the state before it renders as itself"}
   - id: stepdiscEdited
     kind: screen-state
+    states:
+      - fixture: perf
+        variant: typical
+        select: {ask: "Can we summarize", context: "work", view: "asks", panel: "discuss"}
     status: added
     phase: a
     title: "the same step, the new title, the edit in both chats"
     summary: "Step 2 \"Write Friday's summary for the team\"; the discussion and the main chat each show \"Edited step 2: Write the summary → Write Friday's summary for the team\"; the owner is told in one Resolution."
     serves: [AskPlan, DiscussPane, chatRows, EditRow, planEditVerb, editEntry]
+    artifacts:
+      - {type: doc, target: ux/goals/revise-proposal.md, title: "ux/goals/revise-proposal.md", relevance: "the goal this state is walked in; its states select the nearest state the perf fixture reaches today (the proposal card), as the added state is not in any fixture yet", implies: "a trial of the goal walks this state: its pictures are the evidence, and the fixture must gain the state before it renders as itself"}
 
 edges:
   - {from: ask, to: discussing, kind: click, label: "Discuss", step: 4, status: current, spec: correct.discuss, serves: [AskAnswerBar, DiscussPane]}
