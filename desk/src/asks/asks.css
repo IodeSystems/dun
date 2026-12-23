@@ -156,3 +156,9 @@
 .asksDesk .plActs button:not(.primary):hover, .asksPhone .plActs button:not(.primary):hover { background: none; color: var(--text); }
 /* a new ask's chat in the main pane: the pane's width, not a side column's */
 .asksMain > .asksFresh { width: auto; min-width: 0; max-width: none; flex: 1 1 auto; background: none; }
+/* A change not confirmed yet (model/changes.ts; a record pending or loading): a quiet mark in place of the signal; refused, its Retry on the right. */
+.asksPending { color: var(--faint); font-style: italic; }
+.asksPending.failed { color: var(--muted); font-style: normal; }
+.asksRowAct { display: flex; align-items: center; }
+.asksRowAct > .asksRow { flex: 1; min-width: 0; }
+.asksRetry { flex: none; padding: 0 var(--sp-2); }

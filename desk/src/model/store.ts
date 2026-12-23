@@ -7,8 +7,11 @@
 // A snapshot replaces a host's records. A push's deltas apply only in
 // order: a stale one (a seq applied already) is skipped, a gap or another
 // epoch reads a snapshot. One push is one change on the host, applied
-// whole before anyone is told, so nothing is drawn half-changed. A slow
-// poll (FALLBACK_MS) reads deltas only in case a push was lost.
+// whole before anyone is told, so nothing is drawn half-changed. Nothing
+// polls (Carl 2026-12-23: "Polling is a waste of resources"): the pushes
+// carry every change, and when the connection that carries them opens
+// again the desk reads what it missed, the changes after its seq (a
+// snapshot on a gap), then follows the pushes (modelReconnected).
 
 import { useEffect, useSyncExternalStore } from "react";
 import { hostPath } from "../hosts";
@@ -34,6 +37,10 @@ export interface Rec {
   at: string;
   source?: string;
   body?: any;
+  /** How far it holds (proto.Record.State): "" confirmed, "pending", "failed", "loading"; another word reads as confirmed. */
+  state?: string;
+  /** The change asked for while pending or failed (proto.Pending). */
+  pending?: { kind: string; what?: string; by?: Principal; at?: string; op?: any; error?: string };
 }
 
 export interface Delta {
@@ -94,11 +101,6 @@ export function applyAnswer(m: HostModel | undefined, a: Answer): { model: HostM
 let models: Record<string, HostModel> = {};
 const subs = new Set<() => void>();
 const reading: Record<string, Promise<void> | undefined> = {};
-/** When a host's model was last read or pushed: the fallback reads only a quiet host's. */
-const heard: Record<string, number> = {};
-
-/** How often a host whose pushes went quiet is read again (the fallback; pushes carry the changes). */
-export const FALLBACK_MS = 60_000;
 
 function emit() {
   for (const f of subs) f();
@@ -108,7 +110,6 @@ export const modelOf = (host: string): HostModel | undefined => models[host];
 
 /** Applies a to host's model; reads a snapshot when it must. */
 export function applyTo(host: string, a: Answer) {
-  heard[host] = Date.now();
   const { model, snapshot } = applyAnswer(models[host], a);
   if (model !== models[host]) {
     models = { ...models, [host]: model! };
@@ -135,7 +136,6 @@ export function readModel(host: string, fresh = false): Promise<void> {
       const r = await gwFetch(hostPath(host, "model") + q, { credentials: "same-origin" });
       if (!r.ok) return; // an older gateway, or no dund: the old path serves (switch.ts)
       const a = (await r.json()) as Answer;
-      heard[host] = Date.now();
       const { model, snapshot } = applyAnswer(models[host], a);
       if (model && model !== models[host]) {
         models = { ...models, [host]: model };
@@ -155,15 +155,21 @@ export function readModel(host: string, fresh = false): Promise<void> {
   return p;
 }
 
-/** The hosts' models, read on first use and kept current (pushes; a slow fallback read). */
+/**
+ * The connection that carries host's pushes opened again (store.ts
+ * onConnState): what was missed meanwhile, read once, the changes after
+ * the desk's seq (a snapshot on a gap or another epoch). Nothing for a
+ * host whose model the desk has not read.
+ */
+export function modelReconnected(host: string): Promise<void> {
+  return models[host] ? readModel(host) : Promise.resolve();
+}
+
+/** The hosts' models, read on first use and kept current by their pushes (and a read after a reconnect). */
 export function useModels(hosts: string[]): Record<string, HostModel> {
   const key = hosts.join("\n");
   useEffect(() => {
     for (const h of hosts) if (!models[h]) void readModel(h);
-    const t = setInterval(() => {
-      for (const h of hosts) if (Date.now() - (heard[h] ?? 0) >= FALLBACK_MS) void readModel(h);
-    }, FALLBACK_MS);
-    return () => clearInterval(t);
   }, [key]);
   return useSyncExternalStore(
     (f) => {
@@ -177,6 +183,5 @@ export function useModels(hosts: string[]): Record<string, HostModel> {
 /** A test's: forgets every model. */
 export function resetModels() {
   models = {};
-  for (const k of Object.keys(heard)) delete heard[k];
   emit();
 }

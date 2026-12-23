@@ -15,6 +15,7 @@ import { addedItem, asksOf, type Ask, type Context, type Item, type SessionText 
 import { asksFromModels } from "../model/asks";
 import { useModels } from "../model/store";
 import { asksOnModel } from "../model/switch";
+import { begin, changesNow, freshNow, update, useChanges, type Change, type Fresh } from "../model/changes";
 
 /** How often the open view reads the sessions and plans again: an answer, a step's end, shows at this pace. */
 export const LIVE_MS = 4_000;
@@ -60,15 +61,9 @@ export const contextKey = (c: Pick<Context, "host" | "path">) => c.host + "\n" +
 
 // ---- new asks: a session's chat, the standard one, until its first message makes it an ask the host lists
 
-export interface Fresh {
-  host: string;
-  agent: string;
-  sessionId: string;
-  cwd: string;
-  /** When it was started: its pending row's time, fixed (a new Date() at each read reordered the rows). */
-  at: string;
-}
-let fresh: Fresh[] = [];
+// A new ask is one of the desk's changes (model/changes.ts, kind "new"):
+// pending under the id the device made until the host lists it.
+export type { Fresh } from "../model/changes";
 
 const LAST = "dun-acp.asksLast."; // + host: the folder its last new ask started in
 
@@ -99,7 +94,7 @@ export async function startAsk(c: Context): Promise<string | undefined> {
   const sid = await store.startSession(c.host, agent, c.path, "new");
   if (!sid) return undefined;
   const key = Object.keys(store.get().sessions).find((k) => k.startsWith(c.host + "/") && k.endsWith("/" + sid)) ?? sessionKey(c.host, agent, sid);
-  fresh = [...fresh, { host: c.host, agent: store.get().sessions[key]?.agent ?? agent, sessionId: sid, cwd: c.path, at: new Date().toISOString() }];
+  begin({ host: c.host, id: sid, kind: "new", what: "new ask", fresh: { host: c.host, agent: store.get().sessions[key]?.agent ?? agent, sessionId: sid, cwd: c.path, at: new Date().toISOString() } });
   go({ context: contextKey(c), fresh: key, ask: "", open: "", discuss: "", sheet: false }); // its context shown: a New ask from another context's line moves there
   return key;
 }
@@ -108,7 +103,7 @@ export async function startAsk(c: Context): Promise<string | undefined> {
 // (store.ts rekey): its chat stays open under the host's id.
 store.onRekey((from, to) => {
   const s = store.get().sessions[to];
-  if (s) fresh = fresh.map((f) => (sessionKey(f.host, f.agent, f.sessionId) === from ? { ...f, sessionId: s.id } : f));
+  if (s) for (const c of changesNow()) if (c.fresh && sessionKey(c.fresh.host, c.fresh.agent, c.fresh.sessionId) === from) update(c.n, (x) => ({ ...x, id: s.id, fresh: { ...x.fresh!, sessionId: s.id } }));
   if (route.fresh === from) go({ fresh: to });
 });
 
@@ -165,6 +160,23 @@ export function pendingRows(fs: Fresh[], listed: Set<string>, sessions: Record<s
   return out;
 }
 
+/**
+ * asks with the desk's own changes laid over them (model/changes.ts): an
+ * ask whose chat, or one of whose questions, a change of this desk names
+ * is pending on it (what was asked; failed, why, and its Retry), over
+ * whatever its host's record says.
+ */
+export function overlayChanges(asks: Ask[], changes: Change[]): Ask[] {
+  const mine = changes.filter((c) => c.kind !== "new");
+  if (!mine.length) return asks;
+  return asks.map((a) => {
+    const ids = new Set<string>([a.root.id, a.root.open.sessionId]);
+    for (const n of a.needs) if (n.kind === "ask") ids.add("q:" + n.ask.id);
+    const c = [...mine].reverse().find((x) => x.host === a.host && ids.has(x.id));
+    return c ? { ...a, pending: { what: c.what, error: c.error, retry: c.retry } } : a;
+  });
+}
+
 /** The contexts: every reachable host's projects, flat. */
 function contextsOf(reachable: string[], projects: ReturnType<typeof useProjects>): Context[] {
   const contexts: Context[] = [];
@@ -186,6 +198,7 @@ function useModelAsks(): { contexts: Context[]; asks: Ask[] } {
   const reachable = hosts.filter((h) => h.reachable).map((h) => h.name);
   const projects = useProjects(reachable);
   const models = useModels(reachable);
+  const changes = useChanges();
   const sessions = store.useStore((s) => s.sessions);
   const key = reachable.join("\n");
   return useMemo(() => {
@@ -194,9 +207,9 @@ function useModelAsks(): { contexts: Context[]; asks: Ask[] } {
     // A new ask not listed yet: its row, until its chat is in the model.
     const listed = new Set<string>();
     for (const a of asks) for (const n of a.tree) listed.add(a.host + "\n" + n.open.sessionId).add(a.host + "\n" + n.id);
-    const pending = pendingRows(fresh, listed, sessions);
-    return { contexts, asks: pending.length ? [...asksOf({ contexts, logged: pending, plans: [], asks: [], yours: [] }), ...asks] : asks };
-  }, [projects, models, sessions, key]);
+    const pending = pendingRows(freshNow(), listed, sessions);
+    return { contexts, asks: overlayChanges(pending.length ? [...asksOf({ contexts, logged: pending, plans: [], asks: [], yours: [] }), ...asks] : asks, changes) };
+  }, [projects, models, sessions, changes, key]);
 }
 
 /** The Asks view's data from the lists (the old path, beside the new until the trials pass). */
@@ -207,6 +220,7 @@ function useListAsks(live: boolean): { contexts: Context[]; asks: Ask[] } {
   const logged = useLogged({ hosts });
   const { plans, asks, closed, finished } = usePlans({ hosts });
   const yours = useYours({ hosts });
+  const changes = useChanges();
   const sessions = store.useStore((s) => s.sessions);
   const key = reachable.join("\n");
   // A turn's end can be a new ask or proposal: read the plans now, not at
@@ -238,11 +252,11 @@ function useListAsks(live: boolean): { contexts: Context[]; asks: Ask[] } {
         const w = firstWords(sessions[sessionKey(r.host, r.agent, r.sessionId)]);
         return w ? { ...r, prompt: w } : r;
       })
-      .filter((r) => r.prompt || !fresh.some((f) => f.host === r.host && f.sessionId === r.sessionId)); // a new ask not asked yet: its "New ask · writing…" row, not a Done one
+      .filter((r) => r.prompt || !freshNow().some((f) => f.host === r.host && f.sessionId === r.sessionId)); // a new ask not asked yet: its "New ask · writing…" row, not a Done one
     // A new ask whose first message is sent, until the host lists it.
-    const pending = pendingRows(fresh, new Set(rows.map((r) => r.host + "\n" + r.sessionId)), sessions);
-    return { contexts, asks: asksOf({ contexts, logged: [...rows, ...pending], plans: [...plans, ...finished], asks, closed, yours }) };
-  }, [projects, logged, plans, finished, asks, closed, yours, sessions, key]);
+    const pending = pendingRows(freshNow(), new Set(rows.map((r) => r.host + "\n" + r.sessionId)), sessions);
+    return { contexts, asks: overlayChanges(asksOf({ contexts, logged: [...rows, ...pending], plans: [...plans, ...finished], asks, closed, yours }), changes) };
+  }, [projects, logged, plans, finished, asks, closed, yours, sessions, changes, key]);
 }
 
 // ---- what the person added to an ask's artifacts ("+ artifacts" on a file

@@ -9,6 +9,7 @@ import { useEffect, useSyncExternalStore } from "react";
 import { hostPath, sessionKey } from "./hosts";
 import type { State } from "./store";
 import { gwFetch } from "./net";
+import { track } from "./model/changes";
 import type { Archived } from "./close/close";
 
 export interface Logged {
@@ -350,7 +351,11 @@ export async function cleanUpEmpty(host: string): Promise<number> {
  * title comes back on its socket, as an agent's own; the list is read again
  * for one only in the logs.
  */
-export async function renameSession(host: string, agent: string, sessionId: string, title: string): Promise<void> {
+export function renameSession(host: string, agent: string, sessionId: string, title: string): Promise<void> {
+  return track({ host, id: sessionId, kind: "rename", what: title }, () => sendRename(host, agent, sessionId, title));
+}
+
+async function sendRename(host: string, agent: string, sessionId: string, title: string): Promise<void> {
   const r = await gwFetch(hostPath(host, "sessions/rename"), {
     method: "POST",
     credentials: "same-origin",

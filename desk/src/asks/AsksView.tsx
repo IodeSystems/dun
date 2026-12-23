@@ -99,21 +99,33 @@ function FreshRow({ skey }: { skey: string }) {
   );
 }
 
-/** An ask's row: its title and latest signal; on the right, what it needs. */
+/** The quiet line of a change not confirmed yet: what was asked, sending; refused, why. */
+export function pendingLine(p: NonNullable<Ask["pending"]>): string {
+  return p.error ? `Not done: ${p.what} · ${p.error}` : `${p.what[0]?.toUpperCase() ?? ""}${p.what.slice(1)} · sending…`;
+}
+
+/** An ask's row: its title and latest signal; on the right, what it needs. A change not confirmed yet says so in place of the signal; refused, Retry is on the right. */
 export function AskRow({ a, tag, now, wrap }: { a: Ask; tag?: string; now: number; /** The phone's: the title and the signal wrap to two lines, not cut off. */ wrap?: boolean }) {
   const on = useRoute().ask === a.key;
+  const p = a.pending;
+  const failed = !!p?.error;
   return (
-    <li>
+    <li className={failed ? "asksRowAct" : undefined}>
       <button type="button" className={"asksRow " + a.state + (wrap ? " wrap" : "") + (on ? " on" : "")} aria-current={on || undefined} onClick={() => go({ ask: a.key, open: "", discuss: "", sheet: false, fresh: "" })}>
         <span className="asksRowMain">
           <span className="asksRowTitle">
             {tag && <span className="asksQuiet">{tag} · </span>}
             {a.title}
           </span>
-          {a.signal && <span className="asksRowSignal">{a.signal}</span>}
+          {p ? <span className={"asksRowSignal asksPending" + (failed ? " failed" : "")}>{pendingLine(p)}</span> : a.signal && <span className={"asksRowSignal" + (a.loading ? " asksPending" : "")}>{a.signal}</span>}
         </span>
-        <span className={"asksRowNeed " + a.state}>{rightOf(a, now)}</span>
+        {!failed && <span className={"asksRowNeed " + a.state}>{p ? "" : rightOf(a, now)}</span>}
       </button>
+      {failed && p.retry && (
+        <button type="button" className="asksLink asksRetry" onClick={p.retry}>
+          Retry
+        </button>
+      )}
     </li>
   );
 }
