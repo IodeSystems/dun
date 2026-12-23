@@ -11428,3 +11428,13 @@ the verbs existed. Code: internal/plansvc/revise.go,
 internal/harness/revise.go. Graphs:
 docs/graphs/flow-correct-proposal-asks.yaml (phase a),
 flow-node-room-asks.yaml (later phases).
+
+Phase a, second pass (2026-12-22): a withdrawn proposal, or one whose step
+was dropped while it waited, is kept closed (plansvc closed.go) and listed
+apart from the open asks (`PlanListing.Closed`, `/plans` `closed`, each
+with its `status`), so nothing counts it as waiting; the desk shows it as
+one line on its step ("Withdrawn by you: <reason>"), its edits and
+discussion a tap away. `dunctl revise` and `withdraw`, and the gateway's
+revise and withdraw tools, take the step or the proposal's id. The parent
+of decision 3 is the session that spawned the proposer (`spawnedBy`): it
+withdraws by id, and dund drops the proposer's step and tells it.
