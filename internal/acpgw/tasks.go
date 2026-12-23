@@ -1358,7 +1358,13 @@ func (h *taskHub) listing() proto.PlanListing {
 		return proto.PlanListing{Plans: []proto.OpenPlan{}, Asks: []proto.StepAsk{}}
 	}
 	h.prune()
-	return plansvc.Listing(gwListing{h})
+	l := plansvc.Listing(gwListing{h})
+	for _, r := range h.asks.Closed() {
+		if h.view(r.Session).Known {
+			l.Closed = append(l.Closed, r.StepAsk)
+		}
+	}
+	return l
 }
 
 // gwListing is the gateway's side of a listing (plansvc.ListingSource):

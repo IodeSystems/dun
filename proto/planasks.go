@@ -101,6 +101,9 @@ const (
 	// withdrew it, with a reason; kept with its discussion, never erased
 	// (docs/decisions.md "Correcting a proposal", Carl 2026-12-22).
 	ProposalWithdrawn = "withdrawn"
+	// ProposalDropped: its step was dropped (a plan import --replace, the
+	// agent's own plan edit) while it waited, with no withdrawal.
+	ProposalDropped = "dropped"
 )
 
 // ProposalEdit is one change to a pending proposal, as the desk shows it
@@ -162,8 +165,11 @@ type ProposalQuery struct {
 // person's note, the artifacts as asked or approved, and the labels of
 // the artifacts asked about that the approval does not cover.
 type ProposalStatus struct {
-	ID        string     `json:"id"`
-	Status    string     `json:"status"`
+	ID     string `json:"id"`
+	Status string `json:"status"`
+	// Step is a pending proposal's plan step (revise and withdraw take
+	// the id for it).
+	Step      string     `json:"step,omitempty"`
 	Note      string     `json:"note,omitempty"`
 	Use       string     `json:"use,omitempty"`
 	Artifacts []Artifact `json:"artifacts,omitempty"`
@@ -294,6 +300,10 @@ type StepAsk struct {
 	Revises string         `json:"revises,omitempty"`
 	// RevisedBy is who made the revision Revises names (ProposalEdit.By).
 	RevisedBy string `json:"revised_by,omitempty"`
+	// Status is a closed proposal's (PlanListing.Closed): ProposalWithdrawn,
+	// or ProposalDropped when its step was dropped without a withdrawal.
+	// "" for an open ask.
+	Status string `json:"status,omitempty"`
 
 	// Brief is the owner's briefing, and Owner who owns the ask (the
 	// step, its session, the parent that delegated it): docs/asks.md.
@@ -315,6 +325,11 @@ type PlanList struct{}
 type PlanListing struct {
 	Plans []OpenPlan `json:"plans"`
 	Asks  []StepAsk  `json:"asks"`
+	// Closed are proposals taken back, each with its Status (withdrawn, or
+	// dropped with its step): kept apart from Asks, since nothing of them
+	// waits on the person, so a surface can show one on its step with its
+	// edits and discussion (docs/decisions.md "Correcting a proposal").
+	Closed []StepAsk `json:"closed,omitempty"`
 }
 
 // OpenPlan is one session's open plan: its goal, its steps, how many

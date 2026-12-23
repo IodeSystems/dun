@@ -197,6 +197,8 @@ func (a *Asks) withdraw(session, id, by, reason string, tell func(Rec) error) (p
 		Use: r.Use, Artifacts: r.Artifacts, Edits: append(slices.Clone(r.Edits), e), At: e.At}
 	a.decided = slices.DeleteFunc(a.decided, func(x ProposalDecision) bool { return x.ID == d.ID })
 	a.decided = append(a.decided, d)
+	r.Edits = d.Edits
+	a.closeLocked(r, proto.ProposalWithdrawn)
 	a.saveLocked()
 	edited := a.Edited
 	a.mu.Unlock()
@@ -363,8 +365,24 @@ func (a *Asks) PersonWithdraw(principal, id, reason string, to AnswerTo) (proto.
 	if len(r.Artifacts) == 0 || strings.TrimSpace(r.Step) == "" {
 		return proto.PlanAnswered{}, fmt.Errorf("ask %s is no proposal: reject it instead", id)
 	}
+	if err := a.WithdrawFor(r, "person", reason, to); err != nil {
+		return proto.PlanAnswered{}, err
+	}
+	return proto.PlanAnswered{Sent: "step " + r.Step + ": you withdrew it: " + reason}, nil
+}
+
+// WithdrawFor withdraws open proposal r for by, one who is not its
+// owner's engine ("person", or "parent": the session that spawned its
+// owner, decision 3): its owner's engine is sent WithdrawCommands (its
+// step dropped, its model told), then the host keeps it withdrawn, which
+// emits the edit. When the engine cannot be told, it stays pending.
+func (a *Asks) WithdrawFor(r Rec, by, reason string, to AnswerTo) error {
+	reason = oneLine(reason)
+	if reason == "" {
+		return errors.New("withdraw needs a reason: one line, for the agent that proposed it")
+	}
 	tell := func(r Rec) error {
-		if err := to.Writer.WriteCommands(r.Session, WithdrawCommands(r, reason)...); err != nil {
+		if err := to.Writer.WriteCommands(r.Session, WithdrawCommands(r, by, reason)...); err != nil {
 			name := r.Session
 			if to.Name != nil {
 				if n := to.Name(r.Session); n != "" {
@@ -377,19 +395,22 @@ func (a *Asks) PersonWithdraw(principal, id, reason string, to AnswerTo) (proto.
 	}
 	// Taken first, as an answer is (Take): the control that drops the
 	// step would otherwise have the ask pruned before it is kept withdrawn.
-	if _, err := a.withdraw(r.Session, r.ID, "person", reason, tell); err != nil {
-		return proto.PlanAnswered{}, err
-	}
-	return proto.PlanAnswered{Sent: "step " + r.Step + ": you withdrew it: " + reason}, nil
+	_, err := a.withdraw(r.Session, r.ID, by, reason, tell)
+	return err
 }
 
-// WithdrawCommands are what the owner of proposal r is sent when the
-// person withdraws it: the control that drops its step, and the notice.
-func WithdrawCommands(r Rec, reason string) []proto.Command {
-	c := proto.PlanAnswerCtl{Step: r.Step, Line: WithdrawnPrefix + reason + " (the person withdrew it)", Closes: string(taskgraph.Dropped)}
+// WithdrawCommands are what the owner of proposal r is sent when by
+// ("person" or "parent") withdraws it: the control that drops its step,
+// and the notice.
+func WithdrawCommands(r Rec, by, reason string) []proto.Command {
+	who := "the person"
+	if by == "parent" {
+		who = "the session that started you"
+	}
+	c := proto.PlanAnswerCtl{Step: r.Step, Line: WithdrawnPrefix + reason + " (" + who + " withdrew it)", Closes: string(taskgraph.Dropped)}
 	ctl, _ := json.Marshal(c)
 	msg := Resolution{Item: fmt.Sprintf("step %s (%q)", r.Step, r.Question), Event: "withdrawn",
-		What: []string{"The person withdrew the proposal: " + reason + "."},
+		What: []string{strings.ToUpper(who[:1]) + who[1:] + " withdrew the proposal: " + reason + "."},
 		Next: []string{fmt.Sprintf("Step %s, the proposal, is dropped: nothing of it is to be used. Propose anew only if it is still wanted, with what the reason asks.", r.Step)},
 		Wake: true}.Notice().Text()
 	return []proto.Command{

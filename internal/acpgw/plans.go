@@ -14,7 +14,7 @@ package acpgw
 // gateway's own (agent, sessionId) for a dun session it holds, else
 // dund's id on the host's dun agent (a session/load attaches to it).
 //
-//	GET  /plans                    {host, dund, plans, asks, askSteps}
+//	GET  /plans                    {host, dund, plans, asks, closed, askSteps}: closed, the proposals withdrawn or dropped (status), shown on their step
 //	POST /plans/answer             {id, choice?, pick?, approve?, reject?, ask?, note?, result?} → {sent}; 404 when the ask is gone
 //	POST /plans/withdraw           {id, reason} → {sent}: the person takes back a pending proposal; 404 when it is gone
 //	GET  /plans/image?ask=ID&n=I   a choose ask's image I, from its session's folder or plan dir only
@@ -158,6 +158,9 @@ type askRow struct {
 	// shown, which an approval names, and its revisions, in order.
 	Version int                  `json:"version,omitempty"`
 	Edits   []proto.ProposalEdit `json:"edits,omitempty"`
+	// Status is a closed proposal's (the listing's closed): withdrawn or
+	// dropped.
+	Status string `json:"status,omitempty"`
 	// Live is a live ask's request (liveasks.go): an agent's
 	// session/request_permission or elicitation/create, held open now.
 	Live *liveRow `json:"live,omitempty"`
@@ -316,17 +319,11 @@ func (s *Server) servePlans(w http.ResponseWriter, r *http.Request) {
 	for i := range plans {
 		bySession[plans[i].Session] = &plans[i]
 	}
-	asks := []askRow{}
-	askSeen := map[string]bool{}
-	for _, a := range append(gw.Asks, l.Asks...) {
-		if askSeen[a.ID] {
-			continue
-		}
-		askSeen[a.ID] = true
+	rowOf := func(a proto.StepAsk) askRow {
 		row := askRow{ID: a.ID, Session: a.Session, Step: a.Step, StepTitle: a.StepTitle, Goal: a.Goal, Kind: a.Kind,
 			Question: a.Question, Recommend: a.Recommend, Doc: a.Doc, DocText: a.DocText, DocFormat: a.DocFormat, Picks: a.Picks, At: a.At,
 			Why: a.Why, Budget: a.Budget, Decides: a.Decides, DecidesWhy: a.DecidesWhy, InReplyTo: a.InReplyTo,
-			Brief: a.Brief, Owner: ownerRowOf(a.Owner), Version: a.Version, Edits: a.Edits}
+			Brief: a.Brief, Owner: ownerRowOf(a.Owner), Version: a.Version, Edits: a.Edits, Status: a.Status}
 		for _, o := range a.Options {
 			row.Options = append(row.Options, askOptionRow{Label: o.Label, Detail: o.Detail})
 		}
@@ -339,7 +336,24 @@ func (s *Server) servePlans(w http.ResponseWriter, r *http.Request) {
 		for i, x := range a.Artifacts {
 			row.Artifacts = append(row.Artifacts, artifactRow{Label: x.Label(i), Name: x.Name, Link: x.Link, Version: x.Version, Text: x.Text})
 		}
-		asks = append(asks, row)
+		return row
+	}
+	asks := []askRow{}
+	askSeen := map[string]bool{}
+	for _, a := range append(gw.Asks, l.Asks...) {
+		if askSeen[a.ID] {
+			continue
+		}
+		askSeen[a.ID] = true
+		asks = append(asks, rowOf(a))
+	}
+	// The proposals taken back: on their step, never waiting (proto.PlanListing.Closed).
+	closed := []askRow{}
+	for _, a := range append(gw.Closed, l.Closed...) {
+		if !askSeen[a.ID] {
+			askSeen[a.ID] = true
+			closed = append(closed, rowOf(a))
+		}
 	}
 	asks = append(asks, s.liveAsks()...)
 	asks = append(asks, s.reviewAsks()...) // reviewprops.go
@@ -347,7 +361,7 @@ func (s *Server) servePlans(w http.ResponseWriter, r *http.Request) {
 	if steps == nil {
 		steps = []askStepRow{}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"host": s.Name, "dund": up, "plans": plans, "asks": asks, "askSteps": steps})
+	writeJSON(w, http.StatusOK, map[string]any{"host": s.Name, "dund": up, "plans": plans, "asks": asks, "closed": closed, "askSteps": steps})
 }
 
 // servePlansAnswer serves POST /plans/answer: the person's answer to an

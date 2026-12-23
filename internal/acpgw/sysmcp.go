@@ -37,6 +37,7 @@ package acpgw
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"os"
 
@@ -203,8 +204,12 @@ func (h *taskHub) mcpAnswer(ctx context.Context, b mcpBinding, method string, ra
 			return h.proposeTool(ctx, b, p.Arguments), nil
 		case "proposal_status":
 			return h.proposalStatusTool(b, p.Arguments), nil
+		case "revise":
+			return h.reviseTool(ctx, b, p.Arguments), nil
+		case "withdraw":
+			return h.withdrawTool(ctx, b, p.Arguments), nil
 		}
-		return toolErr("the dun server's tools are propose and proposal_status: the plan is a file, edited with your own tools (this server's instructions name it)"), nil
+		return toolErr("the dun server's tools are propose, proposal_status, revise and withdraw: the plan is a file, edited with your own tools (this server's instructions name it)"), nil
 	}
 	return nil, &mcpError{-32601, "method not found: " + method}
 }
@@ -236,6 +241,79 @@ var sysTools = []any{
 			"id":        map[string]any{"type": "string"},
 			"artifacts": map[string]any{"type": "array", "items": artifactSchema, "description": "the artifacts as they are now, to check they are the ones approved"},
 		}}},
+	map[string]any{"name": "revise",
+		"description": "Revise a pending proposal in place: the same item at its next version, never a second proposal beside it. Give its step (or its id) and the proposal as it should be now, as propose takes it. " +
+			"The person sees the edit (old → new); an approval of the version before is refused.",
+		"inputSchema": map[string]any{"type": "object", "required": []string{"id", "artifacts", "use", "why", "tldr", "risks"}, "properties": map[string]any{
+			"id":        map[string]any{"type": "string", "description": "the proposal's step, or its id"},
+			"artifacts": map[string]any{"type": "array", "minItems": 1, "items": artifactSchema, "description": "one or more: each {link, version} or {text, name?}"},
+			"use":       map[string]any{"type": "string", "description": "what will be done with them: where, in reply to what"},
+			"why":       map[string]any{"type": "string", "description": "why, one line"},
+			"tldr":      map[string]any{"type": "string", "description": "what is proposed, in two lines"},
+			"risks":     map[string]any{"type": "string", "description": "what could go wrong once it is approved"},
+		}}},
+	map[string]any{"name": "withdraw",
+		"description": "Withdraw a pending proposal no longer wanted: its step is dropped, it is kept as withdrawn with its discussion, and the person sees the reason. To change one, revise it.",
+		"inputSchema": map[string]any{"type": "object", "required": []string{"id", "reason"}, "properties": map[string]any{
+			"id":     map[string]any{"type": "string", "description": "the proposal's step, or its id"},
+			"reason": map[string]any{"type": "string", "description": "why, one line"},
+		}}},
+}
+
+// reviseTool is revise for session b: its step (or the proposal's id)
+// rewritten, the gateway's asks keeping it as the next version.
+func (h *taskHub) reviseTool(ctx context.Context, b mcpBinding, raw json.RawMessage) any {
+	var a struct {
+		ID        string           `json:"id"`
+		Artifacts []proto.Artifact `json:"artifacts"`
+		Use       string           `json:"use"`
+		Why       string           `json:"why"`
+		TLDR      string           `json:"tldr"`
+		Risks     string           `json:"risks"`
+	}
+	if err := json.Unmarshal(raw, &a); err != nil {
+		return toolErr("revise: " + err.Error())
+	}
+	if b.sid == "" || !h.enabled() || h.asks == nil {
+		return toolErr("revise: this gateway keeps no proposals")
+	}
+	id := h.planOf(b.agent, b.sid)
+	step := h.asks.StepOf(id, a.ID)
+	got, err := h.service(id).Revise(ctx, id, "agent", step, plansvc.ProposeOpts{Artifacts: a.Artifacts, Use: a.Use, Why: a.Why, TLDR: a.TLDR, Risks: a.Risks})
+	if err != nil {
+		return toolErr(err.Error())
+	}
+	h.s.syncProposals()
+	d := "no visible change"
+	if n := len(got.Edits); n > 0 && got.Edits[n-1].Before != nil && got.Edits[n-1].After != nil {
+		if x := plansvc.FaceDiff(*got.Edits[n-1].Before, *got.Edits[n-1].After); x != "" {
+			d = x
+		}
+	}
+	return toolText(fmt.Sprintf("Step %s (proposal %s) revised in place, v%d: %s. An approval of the version before is refused.", step, got.ID, plansvc.AskVersion(got), d))
+}
+
+// withdrawTool is withdraw for session b: its step (or the proposal's id)
+// dropped as withdrawn, kept so by the gateway's asks.
+func (h *taskHub) withdrawTool(ctx context.Context, b mcpBinding, raw json.RawMessage) any {
+	var a struct {
+		ID     string `json:"id"`
+		Reason string `json:"reason"`
+	}
+	if err := json.Unmarshal(raw, &a); err != nil {
+		return toolErr("withdraw: " + err.Error())
+	}
+	if b.sid == "" || !h.enabled() || h.asks == nil {
+		return toolErr("withdraw: this gateway keeps no proposals")
+	}
+	id := h.planOf(b.agent, b.sid)
+	step := h.asks.StepOf(id, a.ID)
+	e, err := h.service(id).Withdraw(ctx, h.asks, id, "agent", step, a.Reason)
+	if err != nil {
+		return toolErr(err.Error())
+	}
+	h.s.syncProposals()
+	return toolText(fmt.Sprintf("Step %s (proposal %s) withdrawn: kept as withdrawn with its discussion; the person sees why.", step, e.ID))
 }
 
 // proposeTool is the propose tool for session b: its plan gets the

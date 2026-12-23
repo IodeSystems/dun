@@ -120,6 +120,35 @@ func TestWithdraw_KeptAsWithdrawn(t *testing.T) {
 	if err := p.Edit(ctx, ReviseStep("1", post("again"))); err == nil || !strings.Contains(err.Error(), "no pending proposal") {
 		t.Fatalf("a withdrawn proposal revised: %v", err)
 	}
+	// Kept closed, on its step, with its edits: never among the open asks.
+	cl := asks.Closed()
+	if len(cl) != 1 || cl[0].ID != got.ID || cl[0].Status != proto.ProposalWithdrawn || cl[0].Step != "1" ||
+		len(cl[0].Edits) == 0 || cl[0].Edits[len(cl[0].Edits)-1].By != "person" {
+		t.Fatalf("closed: %+v", cl)
+	}
+	if _, ok := asks.Get("alice", got.ID); ok {
+		t.Fatal("a withdrawn proposal is still open")
+	}
+	again := OpenAsks(asks.st, "") // kept across a restart
+	if cl := again.Closed(); len(cl) != 1 || cl[0].Status != proto.ProposalWithdrawn {
+		t.Fatalf("closed after a reopen: %+v", cl)
+	}
+}
+
+// A proposal whose step goes while it waits, with no withdrawal, is kept
+// closed as dropped; a forgotten session's go with it.
+func TestDrop_ProposalKeptDropped(t *testing.T) {
+	asks := OpenAsks(DirState(t.TempDir()), "")
+	got := asks.Put("p", proto.StepAsk{Session: "s", Step: "2", Question: "q", Artifacts: []proto.Artifact{{Name: "post", Text: "x"}}})
+	asks.Put("p", proto.StepAsk{Session: "s", Step: "3", Question: "which?"}) // no proposal
+	asks.Drop(func(Rec) bool { return true })
+	if cl := asks.Closed(); len(cl) != 1 || cl[0].ID != got.ID || cl[0].Status != proto.ProposalDropped {
+		t.Fatalf("closed: %+v", cl)
+	}
+	asks.DropSession("s")
+	if cl := asks.Closed(); len(cl) != 0 {
+		t.Fatalf("a forgotten session's closed proposals stay: %+v", cl)
+	}
 }
 
 // Rule 4: a proposal matching a pending one (the same use, or nearly) is

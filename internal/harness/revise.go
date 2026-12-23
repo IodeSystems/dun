@@ -10,6 +10,7 @@ import (
 	"github.com/iodesystems/agentkit/taskgraph"
 	"github.com/iodesystems/dun/internal/ctl"
 	"github.com/iodesystems/dun/internal/plansvc"
+	"github.com/iodesystems/dun/proto"
 )
 
 // `dunctl revise <step>` and `dunctl withdraw <step> --reason` (plansvc
@@ -47,6 +48,21 @@ func (h *Harness) correctable(step string) (string, string, error) {
 		}
 	}
 	return "", "", errors.New("a sub-agent cannot revise or withdraw a proposal: say what should change in your report; your parent does it")
+}
+
+// stepOfRef is the step of the root's plan that ref names: ref itself
+// when it is a step, else the step of the root session's pending proposal
+// whose id it is ("pa7", as dunctl propose printed it). ok false: neither.
+func (h *Harness) stepOfRef(ctx context.Context, ref string) (string, bool) {
+	ref = strings.TrimSpace(ref)
+	r := h.root()
+	if ref == "" || r.currentPlan().Get(ref) != nil {
+		return ref, ref != ""
+	}
+	if st, err := h.proposalStatus(ctx, ref, nil); err == nil && st.Status == proto.ProposalPending && st.Step != "" {
+		return st.Step, true
+	}
+	return ref, false
 }
 
 // reviseProposal rewrites pending proposal step with o, and has dund keep
@@ -125,6 +141,23 @@ func (h *Harness) withdrawProposal(ctx context.Context, step, by, reason string)
 	return nil
 }
 
+// withdrawChildProposal has dund withdraw proposal id of a session h
+// started (its spawnedBy), as its parent; dund checks that it is.
+func (h *Harness) withdrawChildProposal(ctx context.Context, id, reason string) (string, error) {
+	link, _ := h.root().cfg.Peers.(WithdrawLink)
+	if link == nil {
+		return "", errors.New("withdraw reaches nobody: this session runs without dund")
+	}
+	if strings.TrimSpace(reason) == "" {
+		return "", errors.New(`withdraw needs --reason: one line, for the person and the others told (dunctl withdraw <step|id> --reason "…")`)
+	}
+	got, err := link.WithdrawProposal(ctx, id, "parent", reason)
+	if err != nil {
+		return "", fmt.Errorf("withdraw: %w", err)
+	}
+	return got, nil
+}
+
 // reviseHandlers are `dunctl revise` and `dunctl withdraw`.
 func (h *Harness) reviseHandlers(srv *ctl.Server) {
 	srv.Handle("revise", func(ctx context.Context, c ctl.Caller, raw json.RawMessage) (any, error) {
@@ -139,7 +172,8 @@ func (h *Harness) reviseHandlers(srv *ctl.Server) {
 		if err := json.Unmarshal(raw, &p); err != nil {
 			return nil, err
 		}
-		step, by, err := ch.correctable(p.ID)
+		ref, _ := ch.stepOfRef(ctx, p.ID)
+		step, by, err := ch.correctable(ref)
 		if err != nil {
 			return nil, err
 		}
@@ -168,7 +202,17 @@ func (h *Harness) reviseHandlers(srv *ctl.Server) {
 		if err := json.Unmarshal(raw, &p); err != nil {
 			return nil, err
 		}
-		step, by, err := ch.correctable(p.ID)
+		ref, mine := ch.stepOfRef(ctx, p.ID)
+		if !mine && ref != "" && !ch.isChild() {
+			// No step of this plan, no proposal of this session: one of a
+			// session it started, its parent's to withdraw (decision 3).
+			if id, err := ch.withdrawChildProposal(ctx, ref, p.Reason); err == nil {
+				return text(fmt.Sprintf("Proposal %s withdrawn, as the session that started its proposer: its step is dropped and its proposer told why; the person sees it withdrawn.", id)), nil
+			} else if !strings.Contains(err.Error(), "no pending proposal") {
+				return nil, err
+			}
+		}
+		step, by, err := ch.correctable(ref)
 		if err != nil {
 			return nil, err
 		}

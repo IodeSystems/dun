@@ -104,3 +104,54 @@ func TestProposals_ProposeAnswerStatus(t *testing.T) {
 		t.Fatalf("root with a plan: %s", out)
 	}
 }
+
+// The gateway's revise and withdraw take the proposal's step or its id;
+// a withdrawn proposal leaves /plans' asks for its closed, with its status
+// and edits (docs/decisions.md "Correcting a proposal").
+func TestProposals_ReviseWithdrawByID(t *testing.T) {
+	s, hs := tasksServer(t, 3)
+	d := dial(t, hs)
+	d.init()
+	sid := d.newSessionIn(t.TempDir())
+	url, auth := sysServer(t, d, sid)
+	tool := func(name string, args map[string]any) string {
+		t.Helper()
+		text, isErr := callStruct(t, url, auth, name, args)
+		if isErr {
+			return "error: " + text
+		}
+		return text
+	}
+	arts := []map[string]any{{"text": "Friday.", "name": "post"}}
+	out := tool("propose", map[string]any{"artifacts": arts, "use": "post to #team", "why": "w", "tldr": "a post", "risks": "none"})
+	var p proto.Proposed
+	if json.Unmarshal([]byte(strings.SplitN(out, "\n", 2)[0]), &p) != nil || p.ID == "" {
+		t.Fatalf("propose: %s", out)
+	}
+	arts2 := []map[string]any{{"text": "Friday: shipped the login fix.", "name": "post"}}
+	if out := tool("revise", map[string]any{"id": p.ID, "artifacts": arts2, "use": "post to #team", "why": "w", "tldr": "a post", "risks": "none"}); !strings.Contains(out, "Step "+p.Step+" (proposal "+p.ID+") revised") || !strings.Contains(out, "v2") {
+		t.Fatalf("revise by id: %s", out)
+	}
+	if out := tool("withdraw", map[string]any{"id": p.ID, "reason": " "}); !strings.HasPrefix(out, "error:") {
+		t.Fatalf("withdraw with no reason: %s", out)
+	}
+	if out := tool("withdraw", map[string]any{"id": p.ID, "reason": "the team does not need it"}); !strings.Contains(out, "withdrawn") || strings.HasPrefix(out, "error:") {
+		t.Fatalf("withdraw by id: %s", out)
+	}
+	plan := "fake:" + sid
+	dd, _ := s.tasks.store.Load(context.Background(), plan)
+	if n := dd.Graph.Get(p.Step); n == nil || n.Status != taskgraph.Dropped {
+		t.Fatalf("the step: %+v", n)
+	}
+	_, l := call(t, hs, "GET", "/plans", nil)
+	b, _ := json.Marshal(l)
+	var got struct {
+		Asks   []askRow `json:"asks"`
+		Closed []askRow `json:"closed"`
+	}
+	_ = json.Unmarshal(b, &got)
+	if len(got.Asks) != 0 || len(got.Closed) != 1 || got.Closed[0].ID != p.ID || got.Closed[0].Status != proto.ProposalWithdrawn ||
+		got.Closed[0].Version != 2 || len(got.Closed[0].Edits) != 2 || got.Closed[0].Edits[1].Reason != "the team does not need it" {
+		t.Fatalf("/plans: %s", b)
+	}
+}

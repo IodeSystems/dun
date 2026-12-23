@@ -56,6 +56,10 @@ type askFile struct {
 	// Decided are the proposals the person answered (propose.go): the
 	// host's record, which Status answers from.
 	Decided []ProposalDecision `json:"decided,omitempty"`
+	// Closed are the proposals taken back (withdrawn, or dropped with
+	// their step), as they were, with their edits: listed on their step,
+	// never as waiting (closed.go).
+	Closed []Rec `json:"closed,omitempty"`
 }
 
 // ProposalDecision is a proposal the person answered: approved or rejected, their
@@ -96,6 +100,7 @@ type Asks struct {
 	next    int
 	asks    []Rec
 	decided []ProposalDecision
+	closed  []Rec
 }
 
 var (
@@ -131,14 +136,15 @@ func OpenAsks(st State, dir string) *Asks {
 	f.Asks = slices.DeleteFunc(f.Asks, func(r Rec) bool {
 		return r.Kind != proto.AskChoose && r.Kind != proto.AskApprove && r.Kind != proto.AskClarify
 	})
-	a.next, a.asks, a.decided = f.Next, f.Asks, f.Decided
+	a.next, a.asks, a.decided, a.closed = f.Next, f.Asks, f.Decided, f.Closed
 	return a
 }
 
 func (a *Asks) saveLocked() {
 	cut := time.Now().Add(-decidedKeep).UTC().Format(time.RFC3339)
 	a.decided = slices.DeleteFunc(a.decided, func(d ProposalDecision) bool { return d.At < cut })
-	b, err := json.MarshalIndent(askFile{Next: a.next, Asks: a.asks, Decided: a.decided}, "", "  ")
+	a.closed = slices.DeleteFunc(a.closed, func(r Rec) bool { return closedAt(r) < cut })
+	b, err := json.MarshalIndent(askFile{Next: a.next, Asks: a.asks, Decided: a.decided, Closed: a.closed}, "", "  ")
 	if err == nil {
 		err = a.st.WriteState(AsksState, b)
 	}
@@ -216,8 +222,22 @@ func (a *Asks) Restore(r Rec) {
 func (a *Asks) Drop(gone func(Rec) bool) bool {
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	return a.dropLocked(gone, true)
+}
+
+// dropLocked is Drop; keep: a proposal that goes is kept closed, dropped
+// (closed.go). Called with a.mu held.
+func (a *Asks) dropLocked(gone func(Rec) bool, keep bool) bool {
 	n := len(a.asks)
-	a.asks = slices.DeleteFunc(a.asks, gone)
+	a.asks = slices.DeleteFunc(a.asks, func(r Rec) bool {
+		if !gone(r) {
+			return false
+		}
+		if keep {
+			a.closeLocked(r, proto.ProposalDropped)
+		}
+		return true
+	})
 	if len(a.asks) == n {
 		return false
 	}
@@ -225,8 +245,15 @@ func (a *Asks) Drop(gone func(Rec) bool) bool {
 	return true
 }
 
-// DropSession removes a forgotten session's asks.
-func (a *Asks) DropSession(id string) { a.Drop(func(r Rec) bool { return r.Session == id }) }
+// DropSession removes a forgotten session's asks, its closed ones too.
+func (a *Asks) DropSession(id string) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.closed = slices.DeleteFunc(a.closed, func(r Rec) bool { return r.Session == id })
+	if !a.dropLocked(func(r Rec) bool { return r.Session == id }, false) {
+		a.saveLocked()
+	}
+}
 
 // Update changes ask id with f, and saves.
 func (a *Asks) Update(id string, f func(r *Rec)) {
@@ -656,7 +683,7 @@ func (a *Asks) Status(session, id string, now []proto.Artifact) proto.ProposalSt
 	defer a.mu.Unlock()
 	for _, r := range a.asks {
 		if r.ID == id && r.Session == session && len(r.Artifacts) > 0 {
-			out.Status, out.Use, out.Artifacts = proto.ProposalPending, r.Use, r.Artifacts
+			out.Status, out.Use, out.Artifacts, out.Step = proto.ProposalPending, r.Use, r.Artifacts, r.Step
 			out.Uncovered = Uncovered(r.Artifacts, now)
 			return out
 		}

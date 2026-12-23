@@ -104,10 +104,10 @@ func TestSysServer_OfferedWithPlanTools(t *testing.T) {
 		t.Fatalf("instructions: %s", body)
 	}
 	// The plan is a file, so the server carries no plan tool and no task
-	// tool: its tools/list is the proposals' two and nothing beyond them.
+	// tool: its tools/list is the proposals' four (propose, proposal_status, revise, withdraw) and nothing beyond them.
 	names := toolNames(t, url, auth)
-	if len(names) != 2 || !contains(names, "propose") || !contains(names, "proposal_status") {
-		t.Fatalf("the server's tools are not the proposals' two: %v", names)
+	if len(names) != 4 || !contains(names, "propose") || !contains(names, "proposal_status") || !contains(names, "revise") || !contains(names, "withdraw") {
+		t.Fatalf("the server's tools are not the proposals' four: %v", names)
 	}
 	// A call of a tool it does not carry is refused, and the refusal says
 	// what the server is for.
@@ -194,7 +194,7 @@ func TestSysServer_AskRouteIsNotATool(t *testing.T) {
 			t.Fatalf("the built-in dun server carries an ask tool: %v", names)
 		}
 	}
-	if len(names) != 2 || !contains(names, "propose") || !contains(names, "proposal_status") {
+	if len(names) != 4 || !contains(names, "propose") || !contains(names, "proposal_status") || !contains(names, "revise") || !contains(names, "withdraw") {
 		t.Fatalf("the built-in dun server's tools are not the proposals' two: %v", names)
 	}
 	if text, isErr := callStruct(t, url, auth, "ask", nil); !isErr || !strings.Contains(text, "propose") || !strings.Contains(text, "proposal_status") {

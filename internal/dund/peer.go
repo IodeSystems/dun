@@ -113,6 +113,15 @@ func (s *Service) peerOp(from *session, eng Engine, req proto.PeerRequest) proto
 			rep.Error = "proposal_withdraw: no proposal"
 			break
 		}
+		if r, ok := s.asks.ByID(req.Proposal.ID); ok && r.Session != from.id {
+			// Another session's: its parent's to withdraw (planasks.go).
+			if err := s.parentWithdraw(from, r, req.Proposal.Withdraw); err != nil {
+				rep.Error = err.Error()
+			} else {
+				rep.ID = r.ID
+			}
+			break
+		}
 		e, err := s.asks.Withdraw(from.id, req.Proposal.ID, req.Proposal.By, req.Proposal.Withdraw)
 		if err != nil {
 			rep.Error = err.Error()

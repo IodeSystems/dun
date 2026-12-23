@@ -410,7 +410,7 @@ var Verbs = []Verb{
 		}, Stdin: "text", StdinShow: "[< text]",
 		Example: `dunctl revise 3 --text "Friday: shipped the login fix." --name post --use "post to #team" --why "Carl asked for one line" --tldr "a one-line post for #team" --risks "none"`},
 	{Name: "withdraw", Method: "withdraw", Help: "Withdraw a pending proposal: it is kept as withdrawn, with its discussion, and the person and the others are told the reason. " +
-		"For one no longer wanted; to change one, dunctl revise it.",
+		"For one no longer wanted; to change one, dunctl revise it. A proposal of a session you started is withdrawn by its id, as its parent: its proposer is told.",
 		Params: Schema{
 			{Name: "id", Type: "string", Desc: "the proposal's step (or its id)", Required: true, Pos: true, Show: "<step>"},
 			{Name: "reason", Type: "string", Desc: "why, one line", Required: true, Show: `"<reason>"`},

@@ -1,6 +1,7 @@
 package dund
 
 import (
+	"fmt"
 	"os"
 	"slices"
 	"strings"
@@ -139,7 +140,13 @@ func (s *Service) PlanList(principal string) proto.PlanListing {
 		}
 		src.plans = append(src.plans, lp)
 	}
-	return plansvc.Listing(src)
+	l := plansvc.Listing(src)
+	for _, r := range s.asks.Closed() {
+		if r.Owner == principal && plans[r.Session] != nil {
+			l.Closed = append(l.Closed, r.StepAsk)
+		}
+	}
+	return l
 }
 
 // dundListing is dund's side of a listing (plansvc.ListingSource): one
@@ -240,4 +247,25 @@ func (s *Service) proposalEdited(e proto.ProposalEdit) {
 	if ses := s.byID(e.Session); ses != nil {
 		ses.log.Append(proto.NewEvent(&proto.ProposalEdited{Edit: e}))
 	}
+}
+
+// parentWithdraw is from's withdrawal of r, a proposal of another session:
+// only the session that spawned r's owner may (docs/decisions.md
+// "Correcting a proposal", decision 3), by "parent": the owner's step is
+// dropped and its model told (plansvc's Asks.WithdrawFor).
+func (s *Service) parentWithdraw(from *session, r plansvc.Rec, reason string) error {
+	child := s.byID(r.Session)
+	if child == nil || len(r.Artifacts) == 0 {
+		return fmt.Errorf("withdraw: %s is no pending proposal of this session", r.ID)
+	}
+	child.actMu.Lock()
+	by := child.spawnedBy
+	child.actMu.Unlock()
+	if by != from.id || from.owner != child.owner {
+		return fmt.Errorf("withdraw: proposal %s is another session's, not one you started: only its proposer, the session that started it, or the person withdraws it", r.ID)
+	}
+	return s.asks.WithdrawFor(r, "parent", reason, plansvc.AnswerTo{
+		Writer: planHost{s},
+		Name:   func(id string) string { return s.sessionNames(from.owner)[id] },
+	})
 }
