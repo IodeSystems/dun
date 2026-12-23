@@ -28,3 +28,7 @@ a.refLink code { color: var(--accent); }
 .refText b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .refText span { font-size: var(--fs-xs); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .refLive { color: var(--ok, #3fb950); }
+/* "+ artifacts" after a file or link in an ask's chat (refs/adder.ts): quiet, a word, no box */
+.refAdd { background: none; border: 0; padding: 0 0 0 0.4em; color: var(--faint); font-size: var(--fs-xs); cursor: pointer; white-space: nowrap; }
+.refAdd:hover { color: var(--accent); }
+.refAdded { color: var(--faint); font-size: var(--fs-xs); white-space: nowrap; }

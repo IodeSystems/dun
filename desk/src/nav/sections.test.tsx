@@ -167,7 +167,7 @@ describe("the side bar's sections, drawn", () => {
     expect(sec("hosts")!.querySelector(".navHostName")!.textContent).toBe("box");
     expect(sec("hosts")!.querySelector(".navHostHead .navM")!.textContent).toBe("v0.24.3");
     expect(host.querySelector(".navSplit")!.getAttribute("role")).toBe("separator");
-    expect(host.querySelector(".navTop .navList .navT")!.textContent).toBe("Asks view"); // first, near the top (round 1 of desk-asks-view)
+    expect(host.querySelector(".navTop .navList .navT")!.textContent).toBe("Asks"); // first, near the top (round 1 of desk-asks-view)
     const foot = host.querySelector(".navFoot")!;
     expect([...foot.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["Theme", "Debug"]); // no Report a bug: the floating ReportFab carries it
     expect(foot.querySelector(".navSpent")!.textContent).toBe("$1.84 today"); // today's spend is on the last line

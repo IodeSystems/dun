@@ -477,8 +477,23 @@ export async function openBrowser(opt) {
       await press(a.key);
       return said(a, `pressed ${a.key}`);
     }
+    if (a.wait_for !== undefined && a.optional) {
+      // "optional": waited for, and the walk goes on when it does not come
+      const { optional, ...rest } = a;
+      try {
+        return await act(rest);
+      } catch {
+        return `waited for ${JSON.stringify(a.wait_for)}, which did not come`;
+      }
+    }
     if (a.wait_for !== undefined) {
       const s = spec(a.wait_for);
+      if (!s.role && typeof a.wait_for === "string" && a.count > 1) {
+        // "count": until the text is on screen that many times (a second answer in the same words)
+        const want = subst(a.wait_for).toLowerCase();
+        await until(async () => (await axVisible(true)).filter((n) => n.name.toLowerCase().includes(want)).length >= a.count || null, ms, `"${subst(a.wait_for)}" ${a.count} times on screen`);
+        return a.say || null;
+      }
       if (!s.role && typeof a.wait_for === "string") {
         const want = subst(a.wait_for).toLowerCase();
         return onNode(

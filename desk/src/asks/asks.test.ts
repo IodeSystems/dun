@@ -3,7 +3,7 @@ import type { Logged } from "../recent";
 import { toAsk, toPlan } from "../plans/plans";
 import { closedLine } from "../plans/ProposalEdits";
 import { toYourAsk } from "../yourasks/yourasks";
-import { asksOf, childParent, countsOf, focusOf, fromText, groupOf, needsText, railOf, type Context, type Input } from "./model";
+import { addedItem, artifactsOf, asksOf, childParent, countsOf, focusOf, fromText, groupOf, needsText, railOf, type Context, type Input } from "./model";
 
 const H = "laptop";
 const greet: Context = { host: H, path: "/home/sam/greet", title: "greet" };
@@ -154,8 +154,7 @@ describe("a plan step's chain", () => {
     { id: "3", title: "Wait for the site", status: "todo", needs: ["2"], xneeds: [{ plan: "r2", step: "1", title: "Publish the site", state: "waiting" }] },
   ], { tracked: [{ step: "2", title: "Site notes", status: "doing", worker: "o1", workerSession: { agent: "dun", sessionId: "o1", cwd: site.path } }] });
   const p2 = plan("r2", site.path, [{ id: "1", title: "Publish", status: "doing" }]);
-  const texts = { [`${H}/dun/o1`]: { said: ["I wrote notes.md and read docs/design.md."], wrote: ["/home/sam/site/notes.md"] } };
-  const as = asksOf(input({ logged: [root, sub, owner, other], plans: [p, p2], texts }));
+  const as = asksOf(input({ logged: [root, sub, owner, other], plans: [p, p2] }));
   const ship = as.find((a) => a.title === "Ship friday")!;
 
   it("records who runs each step, with its folder when it is not the ask's", () => {
@@ -175,29 +174,40 @@ describe("a plan step's chain", () => {
     expect(s2.items.map((i) => [i.kind, i.route, i.made ?? ""])).toEqual([
       ["owner", "chat", ""],
       ["report", "item", "wrote"],
-      ["file", "item", "wrote"], // notes.md: its owner's tools wrote it
-      ["file", "item", "refers to"], // docs/design.md: only named
     ]);
     expect(s2.items[0].folder).toBe(site.path);
-    expect(s2.items[2].ref).toBe("/home/sam/site/notes.md");
-    expect(s2.items[2].owner.id).toBe("o1"); // its discussion is its owner's
-    expect(s2.items[3].ref).toBe("/home/sam/site/docs/design.md");
+    expect(s2.items[1].owner.id).toBe("o1"); // its discussion is its owner's
     expect(s3.items.map((i) => [i.kind, i.route, i.status])).toEqual([["linked", "step", "waiting"]]);
   });
 
   it("keeps the step each item came from, and the linked ask shows where it is linked from", () => {
-    const it = ship.steps[1].items[2];
+    const it = ship.steps[1].items[1];
     expect(fromText(ship, it)).toBe("from Ship friday · step 2");
     const pub = as.find((a) => a.title === "Publish the site")!;
     expect(pub.linkedFrom).toEqual([{ ask: ship.key, title: "Ship friday", step: "3" }]);
     expect(pub.tree.map((n) => n.id)).toEqual(["r2"]); // a linked plan is not a descendant
   });
 
-  it("lists a plain ask's files and links under the ask itself", () => {
-    const solo = asksOf(input({ logged: [row("s", greet.path, { title: "Mockups" })], texts: { [`${H}/dun/s`]: { said: ["See mockups/home.html and http://localhost:5173/"], wrote: ["$DUN_PLAN", "/home/sam/greet/$DUN_PLAN", "/home/sam/greet/mockups/home.html"] } } }))[0]; // $DUN_PLAN: its plan file, by its variable, no item
-    expect(solo.items.map((i) => [i.kind, i.made, i.step])).toEqual([
-      ["file", "wrote", ""],
-      ["url", "refers to", ""],
+  // Carl 2026-12-22: "The links and references view is TOO MUCH. Perhaps
+  // auto-adding these things is not useful": only what is declared.
+  it("lists only what is declared: the plan's files and report, what waits for review, what the person added", () => {
+    const solo = asksOf(input({ logged: [row("s", greet.path, { title: "Mockups" })] }))[0];
+    expect(solo.items).toEqual([]); // nothing a chat names
+    expect(artifactsOf(ship).map((i) => [i.kind, i.ref ?? i.key])).toEqual([
+      ["file", "/home/sam/greet/README.md"],
+      ["report", "/home/sam/greet/.dun/2.report.md"],
     ]);
+    const prop = toAsk(H, { id: "p1", session: "r1", agent: "dun", sessionId: "r1", cwd: greet.path, step: "2", kind: "approve", question: "Save the note?", artifacts: [{ text: "hi", name: "note.md" }] })!;
+    const withProp = asksOf(input({ logged: [root], plans: [p], asks: [prop] }))[0];
+    const added = addedItem(withProp.root, "/home/sam/greet/docs/design.md");
+    const arts = artifactsOf({ ...withProp, items: [added, addedItem(withProp.root, "/home/sam/greet/README.md")] });
+    expect(arts.map((i) => [i.kind, i.title])).toEqual([
+      ["ask", "Save the note?"], // waits for review: first
+      ["file", "README.md"],
+      ["report", "report"],
+      ["file", "docs/design.md"], // added, in the ask's folder's words; README.md added again is listed once
+    ]);
+    expect(added).toMatchObject({ route: "item", made: "refers to", step: "", owner: { id: "r1" } });
+    expect(addedItem(withProp.root, "https://example.invalid/x").kind).toBe("url");
   });
 });

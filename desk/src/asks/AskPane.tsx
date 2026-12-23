@@ -1,15 +1,14 @@
-// One ask, open (docs/asks.md "The Asks view"; the mockup's 2-ask): on the
-// left its first words, its plan as itemized steps (the mark, the title,
-// "after N", the step's runner and its folder when it is not the ask's)
-// and under each step its items, spawned, linked or delivered; How it
-// went folded at the bottom, its chat when opened. On the right the item
-// in focus, open, through the components the desk has: an ask's card
-// parts (ProposalDoc, DocumentPane, AskAnswerBar: Approve on the right,
-// Send back and Discuss on the left), a step, a file or link with its
-// discussion (ItemDiscussion), a session's own chat (ChatPane). A step
-// waiting on the person focuses its ask.
+// One ask, open (docs/asks.md "The Asks view"; chat first, Carl
+// 2026-12-22: "let's go back to what WORKS. chat with a context"). The
+// main pane is the ask's own chat (AsksView); beside it the panel
+// (AskPanel): its plan, a line a step, and its artifacts, a line each,
+// each with Discuss and Open. Open shows the item in the main pane in
+// place of the chat (FocusPane: an ask's card parts, ProposalDoc,
+// DocumentPane, AskAnswerBar with Approve on the right; a step; a file or
+// link), Discuss its discussion (DiscussMain: the item's sub-agent's
+// chat, the standard one), each under "‹ <ask>" back to the chat.
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ChatPane } from "../artifact/ChatPane";
 import { DocumentPane, type WorkingCopy } from "../artifact/DocumentPane";
 import { readFile } from "../editor/open";
@@ -24,84 +23,11 @@ import { closedLine } from "../plans/ProposalEdits";
 import { MARK_GLYPH, isProposal, picksImages, refreshPlans, type PlanAsk, type PlanSession } from "../plans/plans";
 import * as store from "../store";
 import { AskItemView } from "../yourasks/AskItemView";
-import { go, noteDiscussion, textOf, useDiscussions, useRoute } from "./data";
-import { focusOf, fromText, howText, shortPath, type Ask, type Item, type StepView } from "./model";
+import { useComposerFocus } from "./focus";
+import { go, noteDiscussion, textOf, useDiscussions } from "./data";
+import { addedItem, artifactsOf, focusOf, fromText, shortPath, type Ask, type Item, type StepView } from "./model";
 
-const itemFocus = (it: Item) => (it.kind === "ask" && it.ask ? "ask:" + it.ask.id : "item:" + it.key);
-
-/** The ask's left side: its words, its plan and its items, How it went. */
-export function AskPlan({ a, focus, onFocus }: { a: Ask; focus: string; onFocus: (f: string) => void }) {
-  const r = useRoute();
-  const tools = store.useStore((s) => {
-    const x = s.sessions[skeyOf(a.root)];
-    return x ? Object.keys(x.tools).length : undefined;
-  });
-  const home = store.homeOf(a.host);
-  const row = (it: Item, depth = 1) => (
-    <li key={it.key}>
-      <button type="button" className={"asksItem" + (focus === itemFocus(it) ? " on" : "")} style={{ paddingLeft: depth * 18 + "px" }} onClick={() => onFocus(itemFocus(it))}>
-        <span className="asksArrow" aria-hidden>
-          ↳
-        </span>{" "}
-        {itemWords(it, a)}
-        {statusWord(it) && <span className="asksQuiet"> · {statusWord(it)}</span>}
-        {it.made && <span className="asksQuiet"> · {it.made}</span>}
-        {it.folder && <span className="asksQuiet"> · in {tilde(it.folder, home)}</span>}
-      </button>
-    </li>
-  );
-  return (
-    <div className="asksPlan">
-      {a.words && a.words !== a.title && <p className="asksWords">“{a.words}”</p>}
-      {a.linkedFrom.map((l) => (
-        <p key={l.ask + l.step} className="asksQuiet">
-          <button type="button" className="asksLink" onClick={() => go({ ask: l.ask, focus: "" })}>
-            linked from {l.title} · step {l.step}
-          </button>
-        </p>
-      ))}
-      {a.items.length > 0 && <ul className="asksItems">{a.items.map((it) => row(it, 0))}</ul>}
-      {a.steps.length > 0 && (
-        <>
-          <p className="asksLabel">Plan</p>
-          <ol className="asksSteps" aria-label="Plan">
-            {a.steps.map((s) => (
-              <StepRow key={s.step.id} s={s} on={focus === "step:" + s.step.id} onFocus={onFocus} row={row} home={home} />
-            ))}
-          </ol>
-        </>
-      )}
-      {a.steps.length === 0 && a.state === "planning" && <p className="asksQuiet">No plan yet: it is reading and planning.</p>}
-      <button type="button" className="asksHow" aria-expanded={r.chat} onClick={() => go({ chat: !r.chat })}>
-        {r.chat ? "▾" : "▸"} {howText(tools, a)}
-      </button>
-    </div>
-  );
-}
-
-function StepRow({ s, on, onFocus, row, home }: { s: StepView; on: boolean; onFocus: (f: string) => void; row: (it: Item, depth?: number) => React.ReactNode; home: string }) {
-  const ask = s.items.find((i) => i.kind === "ask" && i.ask);
-  const label = s.mark === "you" ? "needs you" : s.mark === "doing" ? "working" : "";
-  return (
-    <li className={"asksStep " + s.mark}>
-      <button type="button" className={"asksStepHead" + (on ? " on" : "")} onClick={() => onFocus(s.mark === "you" && ask ? itemFocus(ask) : "step:" + s.step.id)}>
-        <span className="asksMark" aria-hidden>
-          {MARK_GLYPH[s.mark]}
-        </span>
-        <span className="asksStepTitle">
-          {s.step.title}
-          <span className="asksQuiet">
-            {label && " · " + label}
-            {s.after && " · " + s.after}
-            {s.runner.label !== "root" && " · by a helper"}
-            {s.runner.folder && " in " + tilde(s.runner.folder, home)}
-          </span>
-        </span>
-      </button>
-      {s.items.length > 0 && <ul className="asksItems">{s.items.map((it) => row(it))}</ul>}
-    </li>
-  );
-}
+export const itemFocus = (it: Item) => (it.kind === "ask" && it.ask ? "ask:" + it.ask.id : "item:" + it.key);
 
 /** An item's state in plain words: a helper's plan progress ("0/1") is working. */
 function statusWord(it: Item): string {
@@ -160,7 +86,8 @@ export function FocusPane({ a, focus, beside }: { a: Ask; focus: string; beside?
   }
   if (f.startsWith("item:")) {
     const k = f.slice(5);
-    const it = [...a.items, ...a.steps.flatMap((s) => s.items)].find((i) => i.key === k);
+    // A file the chat named, opened from it (refs/adder.ts open): an item of its own, an artifact or not.
+    const it = [...a.items, ...a.steps.flatMap((s) => s.items)].find((i) => i.key === k) ?? (k.startsWith("ref:") ? addedItem(a.root, k.slice(4)) : undefined);
     if (it) return <ItemFocus key={it.key} a={a} it={it} />;
   }
   return <Overview a={a} beside={beside} />;
@@ -176,7 +103,7 @@ export function outcomeOf(s: StepView): string {
 /** Nothing waits on the person: where it stands. A finished ask leads with what it did: with the plan beside it, its last words and the files it made; without (the phone's), its steps too, each with its outcome and its files. Each openable. */
 function Overview({ a, beside }: { a: Ask; beside?: boolean }) {
   const done = a.state === "done";
-  const open = (f: string) => go({ focus: f, chat: false, discuss: false });
+  const open = (f: string) => go({ open: f, discuss: "" });
   const made = (its: Item[]) => its.filter((i) => i.kind === "file" || i.kind === "report" || i.kind === "url" || i.kind === "ask"); // what it made and decided; its helpers are How it went's
   const files = [...a.items, ...a.steps.flatMap((s) => s.items)].filter((i, n, all) => (i.kind === "file" || i.kind === "report" || i.kind === "url") && all.findIndex((j) => j.key === i.key) === n);
   const item = (it: Item) => (
@@ -225,7 +152,7 @@ function AskFocus({ a, x }: { a: Ask; x: PlanAsk }) {
   const step = a.steps.find((s) => s.step.id === x.step);
   const n = x.artifacts?.length ?? 0;
   const head = step ? `Step ${x.step}${n > 1 ? ` · ${n} to review` : ""}` : x.step ? "Step " + x.step : "";
-  const discuss = () => go({ discuss: true });
+  const discuss = () => go({ discuss: "ask:" + x.id, open: "" });
   return (
     <div className="asksFocus">
       {head && <p className="asksLabel">{head}</p>}
@@ -367,20 +294,9 @@ function ItemFocus({ a, it }: { a: Ask; it: Item }) {
   );
 }
 
-/** How it went, opened: the ask's own chat. */
-export function HowItWent({ a }: { a: Ask }) {
-  const k = useHeld(a.root);
-  return (
-    <div className="asksChat">
-      <ChatPane skey={k} waiting="Opening its chat…" />
-    </div>
-  );
-}
-
 // ---- an item's discussion: a lazy sub-agent session of its owner, opened
 // in the standard chat (Carl 2026-12-21: "we should use the standard chat
-// interface for starting the discussion"): beside the item on a laptop, in
-// its place (Discuss) on a phone.
+// interface for starting the discussion"), in the main pane.
 
 interface Target {
   /** What it is of, for the owner's discuss request; none: the owner's own chat is the discussion. */
@@ -413,7 +329,8 @@ export function discussTarget(a: Ask, f: string): Target | undefined {
     return { of: s.items.length ? { step: s.step.id, ask: "" } : undefined, s: a.root.open, node: a.root, about: "step " + s.step.id };
   }
   if (f.startsWith("item:")) {
-    const it = [...a.items, ...a.steps.flatMap((s) => s.items)].find((i) => i.key === f.slice(5));
+    const k = f.slice(5);
+    const it = [...a.items, ...a.steps.flatMap((s) => s.items)].find((i) => i.key === k) ?? (k.startsWith("ref:") ? addedItem(a.root, k.slice(4)) : undefined);
     if (!it || it.route === "chat" || it.route === "own") return undefined;
     const name = it.ref ? it.ref.slice(it.ref.lastIndexOf("/") + 1) || it.ref : it.title;
     if (it.route === "item" && it.ref) return { of: { item: it.ref, made: it.made ?? "refers to", underStep: it.step }, s: it.owner.open, node: it.owner, about: name, ref: it.ref };
@@ -423,49 +340,89 @@ export function discussTarget(a: Ask, f: string): Target | undefined {
   return undefined;
 }
 
-/** "Discuss this", on the right under the item: opens its discussion. */
+/**
+ * What waits on the person, over the ask's chat: the one proposal or
+ * question it holds, with its answer bar (Approve on the right). The trial
+ * approve-proposal: the chat said "Approve it and I post it" and showed no
+ * Approve; only the panel's Review led to one.
+ */
+export function NeedsBar({ a }: { a: Ask }) {
+  const [said, setSaid] = useState("");
+  const asks = a.needs.flatMap((n) => (n.kind === "ask" && !n.ask.live ? [n.ask] : []));
+  if (asks.length !== 1) return null; // none, or several: the panel's Needs you lists them
+  const x = asks[0];
+  const f = "ask:" + x.id;
+  return (
+    <section className="asksNeedsBar" aria-label="Needs you">
+      <p className="asksNeedsWhat">
+        <span className="asksNeeds">Needs you</span> · {needWords(x)}
+        {" · "}
+        <button type="button" className="asksLink" onClick={() => go({ open: f, discuss: "" })}>
+          Review
+        </button>
+      </p>
+      {said ? (
+        <p className="plSaid" role="status">
+          Sent: {said}
+        </p>
+      ) : (
+        <AskAnswerBar
+          a={x}
+          onSent={(w) => {
+            setSaid(w);
+            void refreshPlans(x.host, true);
+          }}
+          onDiscuss={() => go({ discuss: f, open: "" })}
+          sendBack
+        />
+      )}
+    </section>
+  );
+}
+
+/** A pending ask's words: its step's title, "Proposal: " before a proposal's when the title does not say it. */
+function needWords(x: PlanAsk): string {
+  const t = x.stepTitle || x.question;
+  return isProposal(x) && !/^proposal\b/i.test(t) ? "Proposal: " + t : t;
+}
+
+/** "Discuss this", on the right under an item opened in the main pane. */
 function DiscussLink({ a, f }: { a: Ask; f: string }) {
-  const r = useRoute();
-  const phone = store.useStore((s) => s.phone); // its foot (ItemFoot) has it there
-  if (phone || r.discuss || !discussTarget(a, f)) return null;
+  if (!discussTarget(a, f)) return null;
   return (
     <p className="asksDiscussLink">
-      <button type="button" className="asksLink" onClick={() => go({ discuss: true })}>
+      <button type="button" className="asksLink" onClick={() => go({ discuss: f, open: "" })}>
         Discuss this
       </button>
     </p>
   );
 }
 
-/** The item in focus's discussion: its sub-agent's chat (ChatPane, the session window), the item named over it. */
-export function DiscussPane({ a, focus, onClose }: { a: Ask; focus: string; onClose?: () => void }) {
-  const f = focus || focusOf(a) || "";
+/** Item f's discussion, the main pane's: its sub-agent's chat (ChatPane, the session window's), what it is about over it. */
+export function DiscussMain({ a, f }: { a: Ask; f: string }) {
   const t = discussTarget(a, f);
   const parent = useHeld(t?.node);
   const child = useDiscussions()[f];
-  // Its discussion wrote the file: a new version, one tap from its preview (the phone's; a laptop shows both).
+  const box = useRef<HTMLDivElement>(null);
+  useComposerFocus(box, f + "\n" + (child ?? ""));
+  // Its discussion wrote the file: a new version, one tap from its preview.
   const revised = store.useStore((st) => {
     const x = child && t?.ref ? st.sessions[child] : undefined;
     return !!x && textOf(x).wrote.some((p) => p === t!.ref || p.endsWith("/" + t!.ref));
   });
-  if (!t) return null;
+  if (!t) return <p className="asksQuiet">This has no discussion of its own: the ask's chat is where to talk about it.</p>;
   return (
-    <div className="asksSide" aria-label="Discussion">
-      <p className="asksSideHead">
-        <span className="asksSideTitle">About {t.about}</span>
-        <span className="asksQuiet"> · discussion</span>
+    <div className="asksChat" aria-label="Discussion" ref={box}>
+      <p className="asksSubHead">
+        <span className="asksQuiet">Discussing </span>
+        <span>{t.about}</span>
         <span className="grow" />
-        {onClose && (
-          <button type="button" className="asksLink" aria-label="Close the discussion" onClick={onClose}>
-            ✕
+        {revised && (
+          <button type="button" className="asksLink" onClick={() => go({ open: f, discuss: "" })}>
+            new version · open ›
           </button>
         )}
       </p>
-      {revised && !onClose && (
-        <button type="button" className="asksLink asksSeeIt" onClick={() => go({ discuss: false })}>
-          new version ready · see it ›
-        </button>
-      )}
       {t.of ? (
         <ItemDiscussion key={f} chat host={a.host} s={t.s} parent={"review" in t.of ? "" : parent} of={t.of} prefill={t.prefill} title="" onAgent={(k) => noteDiscussion(f, k)} />
       ) : (
@@ -475,76 +432,100 @@ export function DiscussPane({ a, focus, onClose }: { a: Ask; focus: string; onCl
   );
 }
 
-/** The phone's switch over an item with a discussion: Preview | Discuss (·N when it has messages). */
-export function ItemSwitch({ a, focus }: { a: Ask; focus: string }) {
-  const r = useRoute();
-  const f = focus || focusOf(a) || "";
-  const child = useDiscussions()[f];
-  // The person's messages: not its brief (dun's first message to it).
-  const n = store.useStore((s) => (child ? s.sessions[child]?.items.filter((i, k) => i.kind === "user" && !i.auto && k > 0 && !/^\[|^discuss one item/i.test(i.text)).length ?? 0 : 0));
-  if (!discussTarget(a, f)) return null;
-  return (
-    <p className="asksSwitchTabs" role="tablist">
-      <button type="button" role="tab" aria-selected={!r.discuss} className={!r.discuss ? "on" : ""} onClick={() => go({ discuss: false })}>
-        Preview
-      </button>
-      <button type="button" role="tab" aria-selected={!!r.discuss} className={r.discuss ? "on" : ""} onClick={() => go({ discuss: true })}>
-        Discuss{n > 0 && <span className="asksNeeds"> ·{n}</span>}
-      </button>
-    </p>
-  );
-}
-
-/** Under the preview on a phone, while its discussion works: one line of what it is doing, which opens it. */
-export function DiscussPeek({ a, focus }: { a: Ask; focus: string }) {
-  const f = focus || focusOf(a) || "";
-  const child = useDiscussions()[f];
-  const peek = store.useStore((s) => {
-    const x = child ? s.sessions[child] : undefined;
-    if (!x || !x.working) return "";
-    const last = [...x.items].reverse().find((i) => i.kind === "agent" && i.text);
-    return last && "text" in last ? last.text.split("\n").find((l) => l.trim()) ?? "" : "…";
-  });
-  if (!peek) return null;
-  return (
-    <button type="button" className="asksPeek" onClick={() => go({ discuss: true })}>
-      <span className="asksQuiet">discussion · writing… </span>
-      {peek}
-    </button>
-  );
-}
-
-/** The phone's foot under a preview: ‹ k of n › through the items of its step, and Discuss this on the right. */
-export function ItemFoot({ a, focus }: { a: Ask; focus: string }) {
-  const f = focus || focusOf(a) || "";
-  const all = [...a.items, ...a.steps.flatMap((s) => s.items)];
-  const it = f.startsWith("item:") ? all.find((i) => i.key === f.slice(5)) : undefined;
-  const sibs = it ? (it.step ? a.steps.find((s) => s.step.id === it.step)?.items ?? [] : a.items) : [];
-  const k = it ? sibs.indexOf(it) : -1;
-  const can = !!discussTarget(a, f);
-  if (sibs.length < 2 && !can) return null;
-  return (
-    <p className="asksFoot">
-      {sibs.length > 1 && k >= 0 && (
-        <>
-          <button type="button" className="asksLink" aria-label="The item before" disabled={k === 0} onClick={() => go({ focus: itemFocus(sibs[k - 1]) })}>
-            ‹
-          </button>
-          <span className="asksQuiet">
-            {" "}
-            {k + 1} of {sibs.length}{" "}
-          </span>
-          <button type="button" className="asksLink" aria-label="The next item" disabled={k === sibs.length - 1} onClick={() => go({ focus: itemFocus(sibs[k + 1]) })}>
-            ›
-          </button>
-        </>
-      )}
-      <span className="grow" />
-      {can && (
-        <button type="button" className="asksLink" onClick={() => go({ discuss: true })}>
-          Discuss this
+/** The ask's panel: what needs the person, its plan (a line a step) and its artifacts (a line each), each with Discuss and Open on the right. */
+export function AskPanel({ a, onPick }: { a: Ask; /** After a pick: the phone's sheet closes. */ onPick?: () => void }) {
+  const home = store.homeOf(a.host);
+  const arts = artifactsOf(a);
+  const pick = (r: { open?: string; discuss?: string }) => {
+    go({ open: r.open ?? "", discuss: r.discuss ?? "" });
+    onPick?.();
+  };
+  // Each button's name says what it is of ("Discuss friday-summary.md"): the line's words are its label.
+  const acts = (f: string, what: string, openLabel = "Open") => (
+    <span className="asksActs">
+      {discussTarget(a, f) && (
+        <button type="button" className="asksLink" aria-label={"Discuss " + what} onClick={() => pick({ discuss: f })}>
+          Discuss
         </button>
       )}
-    </p>
+      <button type="button" className="asksLink" aria-label={openLabel + " " + what} onClick={() => pick({ open: f })}>
+        {openLabel}
+      </button>
+    </span>
   );
+  const others = a.needs.filter((n) => n.kind !== "ask");
+  return (
+    <div className="asksPanelBody">
+      {others.length > 0 && (
+        <section aria-label="Needs you">
+          <p className="asksLabel">Needs you</p>
+          <ul className="asksLines">
+            {others.map((n) => {
+              const f = n.kind === "step" ? "step:" + n.step.id : n.kind === "yours" ? "yours:" + n.it.id : "";
+              const title = n.kind === "step" ? n.step.title : n.kind === "yours" ? n.it.words : "";
+              return (
+                <li key={f} className="asksLine">
+                  <span className="asksLineText asksNeeds">{title}</span>
+                  {acts(f, title, "Answer")}
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      )}
+      <section aria-label="Plan">
+        <p className="asksLabel">Plan</p>
+        {a.steps.length === 0 && <p className="asksQuiet">{a.state === "planning" ? "Planning…" : "No plan: the chat is all there is."}</p>}
+        <ol className="asksLines">
+          {a.steps.map((s) => (
+            <li key={s.step.id} className={"asksLine asksStep " + s.mark} title={stepTip(s, home)}>
+              <span className="asksMark" aria-hidden>
+                {MARK_GLYPH[s.mark]}
+              </span>
+              <span className="asksLineText">
+                {s.step.title}
+                {s.mark === "you" && <span className="asksNeeds"> · needs you</span>}
+                {outcomeOf(s) === "withdrawn" && <span className="asksQuiet"> · withdrawn</span>}
+              </span>
+              {acts("step:" + s.step.id, s.step.title)}
+            </li>
+          ))}
+        </ol>
+      </section>
+      <section aria-label="Artifacts">
+        <p className="asksLabel">Artifacts</p>
+        {arts.length === 0 && <p className="asksQuiet">None yet. In the chat, + artifacts on a file or link adds it here.</p>}
+        <ul className="asksLines">
+          {arts.map((it) => {
+            const f = itemFocus(it);
+            const needs = it.kind === "ask" && !it.ask?.status;
+            return (
+              <li key={it.key} className="asksLine" title={it.ref}>
+                <span className={"asksLineText" + (needs ? " asksNeeds" : "")}>{artWords(it, a)}</span>
+                {acts(f, artWords(it, a).replace(/ · needs you$/, ""), needs ? "Review" : "Open")}
+              </li>
+            );
+          })}
+        </ul>
+      </section>
+    </div>
+  );
+}
+
+/** A step's line's tip: who runs it, after what, where. */
+function stepTip(s: StepView, home: string): string {
+  return [s.mark === "doing" ? "working" : s.step.status, s.after, s.runner.label !== "root" ? "by a helper" + (s.runner.folder ? " in " + tilde(s.runner.folder, home) : "") : ""].filter(Boolean).join(" · ");
+}
+
+/** An artifact's words on its line: a proposal's name, a file's name in the ask's folder, a link. */
+function artWords(it: Item, a: Ask): string {
+  if (it.kind === "ask" && it.ask?.status) return closedLine(it.ask); // taken back: one line, never a need
+  if (it.kind === "ask" && it.ask) {
+    const n = it.ask.artifacts?.length ?? 0;
+    const first = it.ask.artifacts?.[0];
+    const name = n === 1 && first ? first.name || first.label : "";
+    return (name || it.ask.stepTitle || it.ask.question) + (n > 1 ? ` · ${n} to review` : "") + " · needs you";
+  }
+  if (it.kind === "report") return "report" + (it.step ? " · step " + it.step : "");
+  return itemWords(it, a);
 }

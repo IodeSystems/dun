@@ -2,7 +2,8 @@
 // groups"): consecutive calls, with the agent's thoughts between and after
 // them, are one block drawn as one line that grows ("32 tool calls · 12
 // reads · 8 edits", the call running now). Prose, the person's messages,
-// notes, forms and the last /clear end a run. Pure, so it can be tested.
+// notes, forms and the last /clear end a run; dun's own messages to the
+// model (auto) do not. Pure, so it can be tested.
 
 import type { Item, ToolCall } from "../session";
 
@@ -20,7 +21,11 @@ export interface Grouping {
   clearedAt: number;
 }
 
-const inRun = (it: Item) => it.kind === "tool" || it.kind === "thought";
+// dun's and dund's own messages to the model (session.ts auto: the rename
+// nudge, a step's notice) are process, not conversation (Carl 2026-12-22):
+// they go in the run they sit in, and are drawn only when the log is
+// expanded (SessionTile).
+const inRun = (it: Item) => it.kind === "tool" || it.kind === "thought" || (it.kind === "user" && !!it.auto);
 
 /**
  * The log's blocks, from prev's where it can: items are only ever added at

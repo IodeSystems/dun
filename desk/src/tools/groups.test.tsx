@@ -31,6 +31,12 @@ describe("runs of tool calls", () => {
     const items = [user(), thought(), tool("a"), thought(), tool("b"), thought(), agent()];
     expect(show(groupLog(null, items).blocks)).toBe("i0 i1 r2-6/2 i6");
   });
+  // Carl 2026-12-22: dund's "Not from the person" nudges are not conversation.
+  it("folds dun's own messages to the model (auto) into the run they sit in", () => {
+    const auto: Item = { kind: "user", text: "[dun-acp] Not from the person: name this session", auto: true };
+    const items = [user(), tool("a"), auto, tool("b"), agent()];
+    expect(show(groupLog(null, items).blocks)).toBe("i0 r1-4/2 i4");
+  });
   it("a lone call is a run of one", () => {
     expect(show(groupLog(null, [user(), tool("a"), agent()]).blocks)).toBe("i0 r1-2/1 i2");
   });

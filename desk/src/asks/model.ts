@@ -9,11 +9,10 @@
 // chain too: who runs it, and the items under it, spawned, linked or
 // delivered, each with how it is discussed. Pure, so it is tested.
 
-import { folderName, sessionKey } from "../hosts";
+import { folderName } from "../hosts";
 import type { Logged } from "../recent";
 import { isProposal, markOf, type Mark, type Plan, type PlanAsk, type PlanSession, type PlanStep } from "../plans/plans";
 import { dotOf, type YourAsk } from "../yourasks/yourasks";
-import { scanProse, type Cand } from "../refs/scan";
 
 export interface Context {
   host: string;
@@ -103,14 +102,14 @@ export interface Ask {
   need: string;
   needs: Need[];
   steps: StepView[];
-  /** Items under the ask itself (with no plan, its chat's files and links). */
+  /** Items under the ask itself: what the person added to its artifacts (data.ts addedOf); none from the model. */
   items: Item[];
   /** Other asks' steps that link to it ("from <ask> · step N"). */
   linkedFrom: { ask: string; title: string; step: string }[];
   updated: number;
 }
 
-/** What a session's messages hold, for its files and links: its agent's words and the files its tools wrote. */
+/** What a session's messages hold: its agent's words and the files its tools wrote (a discussion's new version of its file, AskPane). */
 export interface SessionText {
   said: string[];
   wrote: string[];
@@ -124,8 +123,6 @@ export interface Input {
   /** The proposals taken back (withdrawn, dropped): on their step, never a need. */
   closed?: PlanAsk[];
   yours: YourAsk[];
-  /** The loaded sessions' words, by sessionKey(host, agent, sessionId). */
-  texts?: Record<string, SessionText>;
 }
 
 /** dund's id of a row: the agent's id when a rebuild gave it another. */
@@ -241,23 +238,6 @@ const statusOfNode = (n: Node): string => {
 
 const folderIf = (n: Node | undefined, cwd: string) => (n && n.cwd && n.cwd !== cwd ? n.cwd : undefined);
 
-/** A file or link of a session's words, with whether it wrote it. */
-function refItems(owner: Node, step: string, text: SessionText | undefined, cwd: string, seen: Set<string>): Item[] {
-  if (!text) return [];
-  const out: Item[] = [];
-  const wrote = new Set(text.wrote);
-  const cands: Cand[] = text.said.flatMap((t) => scanProse(t));
-  for (const p of text.wrote) cands.unshift({ kind: "path", path: p, raw: p });
-  for (const c of cands) {
-    if (c.kind === "path" && isVarPath(c.path)) continue; // a variable, not a path ($DUN_PLAN: its plan file)
-    const ref = c.kind === "url" ? c.url : abs(c.path, owner.cwd);
-    if (!ref || seen.has(ref) || ref.includes("/.dun/")) continue; // its plan file is no item
-    seen.add(ref);
-    out.push({ key: "ref:" + ref, kind: c.kind === "url" ? "url" : "file", title: c.kind === "url" ? c.url : shortPath(ref, cwd), status: "", made: wrote.has(ref) ? "wrote" : "refers to", ref, owner, step, route: "item" });
-  }
-  return out;
-}
-
 /** A path that names a variable ("$DUN_PLAN", or one a tool made absolute, "/w/work/$DUN_PLAN"): no file of its own. */
 export const isVarPath = (p: string) => /(^|\/)\$\w/.test(p);
 
@@ -276,13 +256,12 @@ export function shortPath(p: string, cwd: string): string {
 }
 
 /** The step views of the root's plan: each step's runner and its items. */
-function stepsOf(root: Node, tree: Node[], asks: PlanAsk[], nodes: Map<string, Node>, texts: Record<string, SessionText>): StepView[] {
+function stepsOf(root: Node, tree: Node[], asks: PlanAsk[], nodes: Map<string, Node>): StepView[] {
   const plan = root.plan;
   if (!plan) return [];
   const byId = new Map(tree.map((n) => [n.id, n]));
   return plan.steps.map((s) => {
     const items: Item[] = [];
-    const seen = new Set<string>();
     let runner: Runner = { label: "root" };
     const child = s.owner?.startsWith("child ") ? s.owner.slice(6) : "";
     const tracked = plan.tracked.find((t) => t.step === s.id && t.worker && t.worker !== plan.session);
@@ -308,16 +287,14 @@ function stepsOf(root: Node, tree: Node[], asks: PlanAsk[], nodes: Map<string, N
     for (const f of s.files) {
       if (/[*?[\]{}]/.test(f)) continue;
       const ref = abs(f, plan.cwd);
-      seen.add(ref);
       items.push({ key: "file:" + ref, kind: "file", title: f, status: "", made: "wrote", ref, owner: runner.node ?? root, step: s.id, route: "item" });
     }
     if (s.result) {
-      seen.add(s.result);
       items.push({ key: "report:" + s.result, kind: "report", title: "report", status: "", made: "wrote", ref: s.result, owner: runner.node ?? root, step: s.id, route: "item" });
     }
-    // The files and links its runner's chat named, when that chat is loaded.
-    const rn = runner.node;
-    if (rn && rn !== root) items.push(...refItems(rn, s.id, texts[sessionKey(rn.host, rn.open.agent, rn.open.sessionId)], root.cwd, seen));
+    // Only what is declared (the plan's files, its report, its asks): the
+    // files and links a chat names are not listed (Carl 2026-12-22: "TOO
+    // MUCH"); the person adds one from the chat (data.ts addArtifact).
     return { step: s, mark: markOf(s), after: afterOf(s), runner, items };
   });
 }
@@ -345,7 +322,6 @@ function stateOf(root: Node, tree: Node[], needs: Need[]): { state: AskState; si
 export function asksOf(inp: Input): Ask[] {
   const nodes = nodesOf(inp.logged, inp.plans);
   const trees = treesOf(nodes);
-  const texts = inp.texts ?? {};
   const out: Ask[] = [];
   for (const [key, tree] of trees) {
     const root = tree[0];
@@ -363,10 +339,8 @@ export function asksOf(inp: Input): Ask[] {
     const words = (root.row?.prompt || root.plan?.goal || "").trim();
     const title = (root.row?.title || (root.row?.prompt ?? "").trim().split(/\s+/).slice(0, 8).join(" ") || root.plan?.goal || folderName(root.cwd)).trim();
     const closed = asksIn(tree, inp.closed ?? []).filter((c) => !asks.some((a) => a.host === c.host && a.id === c.id));
-    const steps = stepsOf(root, tree, [...asks, ...closed], nodes, texts);
-    const rootText = texts[sessionKey(root.host, root.open.agent, root.open.sessionId)];
-    const seen = new Set(steps.flatMap((s) => s.items.map((i) => i.ref ?? "")));
-    const items = refItems(root, "", rootText, root.cwd, seen);
+    const steps = stepsOf(root, tree, [...asks, ...closed], nodes);
+    const items: Item[] = [];
     // A closed proposal whose plan is no longer listed (every step closed): its line under the ask itself.
     const onStep = new Set(steps.flatMap((s) => s.items.map((i) => i.key)));
     for (const c of closed) if (!onStep.has("ask:" + c.id)) items.push({ key: "ask:" + c.id, kind: "ask", title: c.question || c.stepTitle, status: "", ask: c, owner: root, step: c.step, route: "own" });
@@ -436,4 +410,27 @@ export function focusOf(a: Ask): string | undefined {
 export function howText(tools: number | undefined, a: Pick<Ask, "tree">): string {
   const subs = a.tree.length - 1;
   return ["How it went", tools ? plural(tools, "action") : "", subs ? plural(subs, "helper") : ""].filter(Boolean).join(" · "); // plain words (round 1: "tool call", "sub-agent" were jargon)
+}
+
+/** An ask's artifacts, one line each in its panel: what waits for review (a proposal's, an ask's with artifacts), the plan's files and reports, then what the person added; each once. */
+export function artifactsOf(a: Pick<Ask, "needs" | "steps" | "items" | "root">): Item[] {
+  const out: Item[] = [];
+  const seen = new Set<string>();
+  const add = (it: Item) => {
+    const k = it.ref ? "ref:" + it.ref : it.key;
+    if (seen.has(k)) return;
+    seen.add(k);
+    out.push(it);
+  };
+  for (const n of a.needs)
+    if (n.kind === "ask" && (isProposal(n.ask) || (n.ask.artifacts?.length ?? 0) > 0)) add({ key: "ask:" + n.ask.id, kind: "ask", title: n.ask.question || n.ask.stepTitle, status: "waiting", ask: n.ask, owner: a.root, step: n.ask.step ?? "", route: "own" });
+  for (const s of a.steps) for (const it of s.items) if (it.kind === "file" || it.kind === "report" || (it.kind === "ask" && it.ask && (isProposal(it.ask) || (it.ask.artifacts?.length ?? 0) > 0))) add(it);
+  for (const it of a.items) add(it);
+  return out;
+}
+
+/** An item the person added to an ask's artifacts: a file (absolute) or a link. */
+export function addedItem(root: Node, ref: string): Item {
+  const url = /^[a-z][a-z0-9+.-]*:\/\//i.test(ref);
+  return { key: "ref:" + ref, kind: url ? "url" : "file", title: url ? ref : shortPath(ref, root.cwd), status: "", made: "refers to", ref, owner: root, step: "", route: "item" };
 }
