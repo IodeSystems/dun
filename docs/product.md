@@ -72,8 +72,15 @@ person is, at any moment, of what is moving and what needs them.
   - a **task's chat** (a sub-agent's) is in charge of resolving its
     task: it works it, sub-plans it if it needs to, and closes it when
     its done-when holds;
-  - an **artifact's chat** refines its artifact, its tools limited to
-    that artifact.
+  - an **artifact's chat** is a task too: "resolve the person's concerns
+    about this artifact". It is a sub-agent of the chat that produced the
+    artifact, and it persists with the artifact: one chat per artifact,
+    its history the artifact's history. It answers questions about it and makes the
+    changes asked for, each change a new version; its tools are limited
+    to that artifact. It sits in the plan under the task that produced
+    the artifact, and is done when the person's concerns are resolved
+    (the person closes it, or accepts the chat's proposal that it is
+    done); a new concern opens it again.
   Spend, status, the title bar's up chain and "every conversation in
   its place" all follow the same tree.
 - **Context**: the directory an ask starts from.
