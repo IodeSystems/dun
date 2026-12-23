@@ -377,9 +377,24 @@ side by side; the rest follow 1.
    failed above a budget (proposed: 100 ms, 500 ms, zero).
 7. **Stability found on the way**: the updater must not remove a build a
    running dund uses, and a dund on an old build is restarted once idle.
+8. **A mutation is in the model at once, pending until it holds.** A
+   change dund makes or is asked for (a rename, a plan edit, an answer, a
+   new chat, a step marked) updates its record in the model where it is
+   made and is pushed then, not when a later derivation or the 5 s tick
+   finds it. Every record can be **pending** (asked for, not yet confirmed
+   by its owner: drawn at once with a quiet mark, then the confirmed
+   version, or failed in place with Retry) or **loading** (known to
+   exist, its content not in yet: drawn in its shape, never as empty or
+   done). The desk's own changes are pending in its store from the click
+   until the host acknowledges them.
+9. **A gateway needs dund.** A host is useful only with a dund beside its
+   gateway; dund holds the model every screen reads. A gateway with no
+   dund reachable runs in setup mode only: it says so, and offers to
+   install and start dund, nothing else. A host that runs only other
+   agents (Claude Code, Codex) still runs dund for them.
 
 Exit: F1 and F16 pass blind; the budgets hold; the Asks view runs on the
-store with no polling of its own.
+store with no polling of its own; no change waits on the tick.
 
 ## Known future: design for it now
 
