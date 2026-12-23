@@ -80,9 +80,13 @@ person is, at any moment, of what is moving and what needs them.
   change, and the parent sees the sub-plan as part of the whole.
 - **The person's tasks**: decisions, approvals, reviews, input only they
   have. The only things that wait on them.
-- **Artifact**: a file, document, plan, form or link a task produces. Each
-  has an owner, the agent in charge of it, and can be chatted with through
-  that owner. A form is an artifact whose fields the person fills; the
+- **Artifact**: a file, document, plan, form or link a chat produces (the
+  chat is its parent). Interacting with it opens the artifact's own chat,
+  a child: an isolated sub-agent whose subject is that artifact. Its
+  refinements happen there, never in the parent chat, so the parent's
+  thread stays clear and the refinements' cost is that child's own; each
+  change is a new version the parent sees. The chain nests to any depth:
+  chat(1) → artifact(1) → chat(2) → artifact(2) → chat(3). A form is an artifact whose fields the person fills; the
   agent names it for what it holds.
 - **Question**: every question and every decision is an artifact of one
   kind, named by the agent that asks it and owned by it. It carries its
@@ -195,7 +199,8 @@ and the composer.
 - **Title bar, middle**: the chat's status light and name. On a chat with
   a parent, the parent's light and name come first and are a link up one
   level, whatever the person came from: context, then the ask's main
-  chat, then a sub-agent, then its own sub-agents. A phone shows the
+  chat, then each level below it, a sub-agent's chat or an artifact and
+  its chat, to any depth. A phone shows the
   parent only, and it truncates first; up is one tap.
 - **Title bar, right**: one button that opens the chat's panel.
 - **The chat's panel** holds what the chat has produced and how to work
