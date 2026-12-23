@@ -320,7 +320,7 @@ function AsksDesk({ contexts, asks }: { contexts: Context[]; asks: Ask[] }) {
               {cur?.title ?? "Asks"}
             </h2>
             <span className="grow" />
-            <NewAsk c={cur} />
+            {!cols.ctxOpen && <NewAsk c={cur} /> /* the contexts column's, under its context; here while that column is folded */}
           </div>
           {!cur && <p className="asksQuiet">No folders yet: add one to ask in it.</p>}
           {r.fresh && freshIn(r.fresh, cur) && <FreshRow skey={r.fresh} />}
