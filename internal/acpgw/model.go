@@ -22,9 +22,14 @@ import (
 	"errors"
 	"net"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
+
+	"github.com/fsnotify/fsnotify"
 
 	"github.com/iodesystems/dun/proto"
 )
@@ -33,11 +38,10 @@ const noteModel = "_dun/model"
 
 var (
 	// modelPutDelay coalesces the gateway source's changes into one put.
+	// Nothing puts it on a timer: what no code path marks (a log written
+	// by a session the gateway does not hold) is seen by the logs' watch
+	// (watchModelLogs).
 	modelPutDelay = time.Second
-	// modelPutEvery puts the gateway source again, whatever was marked:
-	// what no mark names (a log written by an agent the gateway does not
-	// hold) reaches the model at this pace.
-	modelPutEvery = 15 * time.Second
 	// modelRetry is how long the follower waits before dialing dund again.
 	modelRetry = 2 * time.Second
 )
@@ -135,7 +139,58 @@ func (s *Server) startModel() {
 		s.model.on = true
 		s.model.mu.Unlock()
 		go s.followModel(s.msg.stop)
+		go s.watchModelLogs(s.msg.stop)
 	})
+}
+
+// watchModelLogs marks the gateway source when a session log is made or
+// written (<home>/logs/<agent>/*.jsonl, what loggedSessions reads), until
+// stop: a log no code path marks reaches the model by this event, not by
+// a timer. An agent's directory not there yet is watched once the logs'
+// root says it was made.
+func (s *Server) watchModelLogs(stop <-chan struct{}) {
+	if s.Home == "" {
+		return
+	}
+	fw, err := fsnotify.NewWatcher()
+	if err != nil {
+		s.Logf("dun-acp: the host's model: no watch of the logs (%v): a log written by a session the gateway does not hold shows at the next change it marks", err)
+		return
+	}
+	defer fw.Close()
+	root := filepath.Join(s.Home, "logs")
+	_ = os.MkdirAll(root, 0o700)
+	_ = fw.Add(root)
+	watched := map[string]bool{}
+	add := func() {
+		for _, a := range s.agentList() {
+			if d := filepath.Join(root, a.Name); !watched[d] && fw.Add(d) == nil {
+				watched[d] = true
+			}
+		}
+	}
+	add()
+	for {
+		select {
+		case <-stop:
+			return
+		case ev, ok := <-fw.Events:
+			if !ok {
+				return
+			}
+			if filepath.Dir(ev.Name) == root { // an agent's directory made
+				add()
+				continue
+			}
+			if strings.HasSuffix(ev.Name, ".jsonl") {
+				s.modelMark()
+			}
+		case _, ok := <-fw.Errors:
+			if !ok {
+				return
+			}
+		}
+	}
 }
 
 // pushModel sends a to every desk that asked for the pushes.
@@ -196,8 +251,6 @@ func (s *Server) followOnce(sock string, stop <-chan struct{}) error {
 		return err
 	}
 	dec := json.NewDecoder(bufio.NewReader(c))
-	put := time.NewTicker(modelPutEvery)
-	defer put.Stop()
 	events := make(chan proto.Event)
 	errc := make(chan error, 1)
 	go func() {
@@ -220,8 +273,6 @@ func (s *Server) followOnce(sock string, stop <-chan struct{}) error {
 			return nil
 		case err := <-errc:
 			return err
-		case <-put.C:
-			s.putModelSource(false)
 		case ev := <-events:
 			if a, ok := ev.Payload.(*proto.Ack); ok {
 				if a.Error != "" {
