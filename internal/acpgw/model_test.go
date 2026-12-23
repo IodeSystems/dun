@@ -151,3 +151,47 @@ func TestModelServedPushedAndTheGatewaySource(t *testing.T) {
 }
 
 func itoa(n uint64) string { b, _ := json.Marshal(n); return string(b) }
+
+// The person's rename reaches the host's model as it is made: the push
+// with the new title comes before the rename's answer is needed, with the
+// gateway's own put timers set far off (no modelPutDelay, no
+// modelPutEvery: phase 0 step 8, "no change waits on the tick").
+func TestModelRenameIsPutAtOnce(t *testing.T) {
+	oldRetry, oldPut, oldEvery := modelRetry, modelPutDelay, modelPutEvery
+	modelRetry, modelPutDelay, modelPutEvery = 10*time.Millisecond, time.Hour, time.Hour
+	t.Cleanup(func() { modelRetry, modelPutDelay, modelPutEvery = oldRetry, oldPut, oldEvery })
+	dir, err := os.MkdirTemp("", "dund")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(dir) })
+	sock := filepath.Join(dir, "dund.sock")
+	realDund(t, sock)
+
+	s, hs := tasksServer(t, 1)
+	s.Home = t.TempDir()
+	s.msg.dund = func() string { return sock }
+	d := dial(t, hs)
+	g, _ := d.until("initialize answer", isResponse(d.request("initialize", map[string]any{"protocolVersion": 1,
+		"clientCapabilities": map[string]any{"_meta": map[string]any{capSessions: true}}})))
+	if g.Error != nil {
+		t.Fatalf("initialize: %s", g.Error)
+	}
+	sid := d.newSessionIn(t.TempDir())
+	d.promptAll(sid, "hello there")
+	s.startModel() // its first put: the session as it is
+	id := "fake:" + sid
+	modelNote(t, d, func(a modelAnswer) bool { return putsChat(a, id, "") })
+	if code, b := postJSON(t, hs.URL+"/sessions/rename", `{"agent":"fake","sessionId":"`+sid+`","title":"Login fix"}`); code != 200 {
+		t.Fatalf("rename: %d %s", code, b)
+	}
+	modelNote(t, d, func(a modelAnswer) bool {
+		for _, x := range a.Deltas {
+			if x.Put != nil && x.Put.ID == id {
+				c, _ := x.Put.Chat()
+				return c.Title == "Login fix"
+			}
+		}
+		return false
+	})
+}

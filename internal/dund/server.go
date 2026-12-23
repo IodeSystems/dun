@@ -472,34 +472,29 @@ func (c *conn) handle(cmd proto.Command) {
 		}()
 	case *proto.YourAsks:
 		go func() { // a reopen wakes the session's engine
-			r, err := svc.YourAsksFrom(c.who, c.pid, *p)
+			r, err := svc.yourAsksModeled(c.who, c.pid, *p) // in the model before the reply (model.go)
 			if err != nil {
 				c.ack(cmd, "", err)
 				return
-			}
-			if p.Op != proto.YoursList {
-				svc.modelPoke()
 			}
 			c.reply(cmd, "", &r)
 		}()
 	case *proto.PlanAnswer:
 		go func() { // the answer may start the session's engine
-			r, err := svc.PlanAnswerFrom(c.who, c.pid, *p)
+			r, err := svc.planAnswerModeled(c.who, c.pid, *p)
 			if err != nil {
 				c.ack(cmd, "", err)
 				return
 			}
-			svc.modelPoke()
 			c.reply(cmd, "", &r)
 		}()
 	case *proto.ProposalWithdraw:
 		go func() { // the control may start the session's engine
-			r, err := svc.ProposalWithdrawFrom(c.who, c.pid, *p)
+			r, err := svc.withdrawModeled(c.who, c.pid, *p)
 			if err != nil {
 				c.ack(cmd, "", err)
 				return
 			}
-			svc.modelPoke()
 			c.reply(cmd, "", &r)
 		}()
 	case *proto.MsgWho:

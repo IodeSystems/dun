@@ -532,6 +532,7 @@ func (s *Server) loopTool(ctx context.Context, b mcpBinding, name string, raw js
 		if err := a.rename(b.sid, t); err != nil {
 			return toolErr(err.Error()), true
 		}
+		s.modelPutNow() // in the host's model as it is made (model.go)
 		return toolText("this session is " + t + " now"), true
 	case "dun_loop":
 		e, err := newLoop(b.agent, b.sid, p.Prompt, p.Every, p.Count)

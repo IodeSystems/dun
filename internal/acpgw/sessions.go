@@ -201,6 +201,7 @@ func (s *Server) serveSessionsRename(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
+	s.modelPutNow() // in the host's model before the answer (model.go)
 	writeJSON(w, http.StatusOK, map[string]any{"title": t})
 }
 

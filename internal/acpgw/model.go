@@ -269,6 +269,19 @@ func (s *Server) modelMark() {
 	}
 }
 
+// modelPutNow puts the gateway source now, not modelPutDelay later: a
+// change the person or an agent made through the gateway (a rename, a
+// close) is in the host's model as it is made, before its answer goes.
+func (s *Server) modelPutNow() {
+	h := &s.model
+	h.mu.Lock()
+	on := h.on
+	h.mu.Unlock()
+	if on {
+		s.putModelSource(false)
+	}
+}
+
 // putModelSource registers the gateway source into dund's model when it
 // changed since the last put (or always, with force).
 func (s *Server) putModelSource(force bool) {
