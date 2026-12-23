@@ -14,8 +14,9 @@ package acpgw
 // gateway's own (agent, sessionId) for a dun session it holds, else
 // dund's id on the host's dun agent (a session/load attaches to it).
 //
-//	GET  /plans                    {host, dund, plans, asks, askSteps}
+//	GET  /plans                    {host, dund, plans, asks, closed, askSteps}: closed, the proposals withdrawn or dropped (status), shown on their step
 //	POST /plans/answer             {id, choice?, pick?, approve?, reject?, ask?, note?, result?} → {sent}; 404 when the ask is gone
+//	POST /plans/withdraw           {id, reason} → {sent}: the person takes back a pending proposal; 404 when it is gone
 //	GET  /plans/image?ask=ID&n=I   a choose ask's image I, from its session's folder or plan dir only
 
 import (
@@ -153,6 +154,13 @@ type askRow struct {
 	Decides    string        `json:"decides,omitempty"`
 	DecidesWhy string        `json:"decidesWhy,omitempty"`
 	InReplyTo  string        `json:"inReplyTo,omitempty"`
+	// Version and Edits are a proposal's (plansvc revise.go): the version
+	// shown, which an approval names, and its revisions, in order.
+	Version int                  `json:"version,omitempty"`
+	Edits   []proto.ProposalEdit `json:"edits,omitempty"`
+	// Status is a closed proposal's (the listing's closed): withdrawn or
+	// dropped.
+	Status string `json:"status,omitempty"`
 	// Live is a live ask's request (liveasks.go): an agent's
 	// session/request_permission or elicitation/create, held open now.
 	Live *liveRow `json:"live,omitempty"`
@@ -311,17 +319,11 @@ func (s *Server) servePlans(w http.ResponseWriter, r *http.Request) {
 	for i := range plans {
 		bySession[plans[i].Session] = &plans[i]
 	}
-	asks := []askRow{}
-	askSeen := map[string]bool{}
-	for _, a := range append(gw.Asks, l.Asks...) {
-		if askSeen[a.ID] {
-			continue
-		}
-		askSeen[a.ID] = true
+	rowOf := func(a proto.StepAsk) askRow {
 		row := askRow{ID: a.ID, Session: a.Session, Step: a.Step, StepTitle: a.StepTitle, Goal: a.Goal, Kind: a.Kind,
 			Question: a.Question, Recommend: a.Recommend, Doc: a.Doc, DocText: a.DocText, DocFormat: a.DocFormat, Picks: a.Picks, At: a.At,
 			Why: a.Why, Budget: a.Budget, Decides: a.Decides, DecidesWhy: a.DecidesWhy, InReplyTo: a.InReplyTo,
-			Brief: a.Brief, Owner: ownerRowOf(a.Owner)}
+			Brief: a.Brief, Owner: ownerRowOf(a.Owner), Version: a.Version, Edits: a.Edits, Status: a.Status}
 		for _, o := range a.Options {
 			row.Options = append(row.Options, askOptionRow{Label: o.Label, Detail: o.Detail})
 		}
@@ -334,7 +336,24 @@ func (s *Server) servePlans(w http.ResponseWriter, r *http.Request) {
 		for i, x := range a.Artifacts {
 			row.Artifacts = append(row.Artifacts, artifactRow{Label: x.Label(i), Name: x.Name, Link: x.Link, Version: x.Version, Text: x.Text})
 		}
-		asks = append(asks, row)
+		return row
+	}
+	asks := []askRow{}
+	askSeen := map[string]bool{}
+	for _, a := range append(gw.Asks, l.Asks...) {
+		if askSeen[a.ID] {
+			continue
+		}
+		askSeen[a.ID] = true
+		asks = append(asks, rowOf(a))
+	}
+	// The proposals taken back: on their step, never waiting (proto.PlanListing.Closed).
+	closed := []askRow{}
+	for _, a := range append(gw.Closed, l.Closed...) {
+		if !askSeen[a.ID] {
+			askSeen[a.ID] = true
+			closed = append(closed, rowOf(a))
+		}
 	}
 	asks = append(asks, s.liveAsks()...)
 	asks = append(asks, s.reviewAsks()...) // reviewprops.go
@@ -342,7 +361,7 @@ func (s *Server) servePlans(w http.ResponseWriter, r *http.Request) {
 	if steps == nil {
 		steps = []askStepRow{}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"host": s.Name, "dund": up, "plans": plans, "asks": asks, "askSteps": steps})
+	writeJSON(w, http.StatusOK, map[string]any{"host": s.Name, "dund": up, "plans": plans, "asks": asks, "closed": closed, "askSteps": steps})
 }
 
 // servePlansAnswer serves POST /plans/answer: the person's answer to an
@@ -388,6 +407,62 @@ func (s *Server) servePlansAnswer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.answerKept(w, r, b.PlanAnswer)
+}
+
+// servePlansWithdraw serves POST /plans/withdraw: the person withdraws a
+// pending proposal, with a one-line reason (docs/decisions.md "Correcting
+// a proposal", Carl 2026-12-22): its host keeps it withdrawn, its owner's
+// step is dropped and the owner told.
+func (s *Server) servePlansWithdraw(w http.ResponseWriter, r *http.Request) {
+	if _, ok := s.gate(w, r); !ok {
+		return
+	}
+	if r.Method != http.MethodPost {
+		w.Header().Set("Allow", "POST")
+		http.Error(w, "POST", http.StatusMethodNotAllowed)
+		return
+	}
+	var b proto.ProposalWithdraw
+	if json.NewDecoder(io.LimitReader(r.Body, 16<<10)).Decode(&b) != nil || b.ID == "" {
+		http.Error(w, "{id, reason}", http.StatusBadRequest)
+		return
+	}
+	fail := func(err error) {
+		code := http.StatusBadRequest
+		switch {
+		case errors.Is(err, plansvc.ErrNoAsk), strings.HasPrefix(err.Error(), "no such ask"):
+			code = http.StatusNotFound
+		case strings.Contains(err.Error(), "did not reach"), errors.Is(err, context.DeadlineExceeded):
+			code = http.StatusBadGateway
+		}
+		http.Error(w, err.Error(), code)
+	}
+	if s.tasks.hasAsk(b.ID) { // the gateway's own (tasks.go)
+		got, err := s.tasks.withdraw(b)
+		if err != nil {
+			fail(err)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"sent": got.Sent})
+		return
+	}
+	sock := s.msg.dund()
+	if sock == "" {
+		http.Error(w, "dund is not running on this host", http.StatusServiceUnavailable)
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Minute)
+	defer cancel()
+	ev, err := dundAsk(ctx, sock, &b)
+	if err != nil {
+		fail(err)
+		return
+	}
+	sent := ""
+	if a, ok := ev.Payload.(*proto.PlanAnswered); ok {
+		sent = a.Sent
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"sent": sent})
 }
 
 // answerKept answers a kept ask (dund's or the gateway's own).

@@ -18,6 +18,7 @@ import (
 var (
 	_ harness.PlanAskLink  = (*peerLink)(nil)
 	_ harness.ProposalLink = (*peerLink)(nil)
+	_ harness.WithdrawLink = (*peerLink)(nil)
 )
 
 // AskPerson hands an ask on a step to dund, which keeps it for the person.
@@ -44,6 +45,19 @@ func (p *peerLink) ProposalStatus(ctx context.Context, q proto.ProposalQuery) (p
 		return proto.ProposalStatus{}, errors.New("dund answered without the proposal's status (an older dund? restart it: /upgrade)")
 	}
 	return *rep.Proposal, nil
+}
+
+// WithdrawProposal asks dund to keep one of this session's proposals (its
+// id, or its step's) as withdrawn, by whom and why; its id.
+func (p *peerLink) WithdrawProposal(ctx context.Context, id, by, reason string) (string, error) {
+	rep, err := p.call(ctx, proto.PeerRequest{Op: "proposal_withdraw", Proposal: &proto.ProposalQuery{ID: id, By: by, Withdraw: reason}})
+	if err != nil {
+		return "", err
+	}
+	if rep.ID == "" {
+		return "", errors.New("dund answered without withdrawing the proposal (an older dund? restart it: /upgrade)")
+	}
+	return rep.ID, nil
 }
 
 // The production link keeps the person's asks.

@@ -17,12 +17,24 @@ import (
 // whose record of the person's answer is the status.
 type proposeLink struct {
 	fakePeers
-	asks *plansvc.Asks
+	asks     *plansvc.Asks
+	parentBy string // who the last withdrawal of another session's proposal was by
 }
 
 func (l *proposeLink) AskPerson(_ context.Context, a proto.StepAsk) (string, error) {
 	a.Session = "s1"
-	return l.asks.Put("alice", a).ID, nil
+	got, err := l.asks.PutAsk("alice", a)
+	return got.ID, err
+}
+
+func (l *proposeLink) WithdrawProposal(_ context.Context, id, by, reason string) (string, error) {
+	if r, ok := l.asks.ByID(id); ok && r.Session != "s1" { // a session it started (dund's parentWithdraw)
+		l.parentBy = by
+		e, err := l.asks.Withdraw(r.Session, id, by, reason)
+		return e.ID, err
+	}
+	e, err := l.asks.Withdraw("s1", id, by, reason)
+	return e.ID, err
 }
 
 func (l *proposeLink) ProposalStatus(_ context.Context, q proto.ProposalQuery) (proto.ProposalStatus, error) {

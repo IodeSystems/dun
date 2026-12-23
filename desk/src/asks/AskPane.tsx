@@ -20,6 +20,7 @@ import { AskCard } from "../plans/AskCard";
 import { askCopy } from "../plans/askcopy";
 import { ItemDiscussion } from "../plans/Discussion";
 import { ProposalDoc } from "../plans/ProposalDoc";
+import { closedLine } from "../plans/ProposalEdits";
 import { MARK_GLYPH, isProposal, picksImages, refreshPlans, type PlanAsk, type PlanSession } from "../plans/plans";
 import * as store from "../store";
 import { AskItemView } from "../yourasks/AskItemView";
@@ -121,6 +122,7 @@ function itemWords(it: Item, a: Ask): string {
     case "linked":
       return "Waits for: " + it.title;
     case "ask":
+      if (it.ask?.status) return closedLine(it.ask);
       return it.ask && isProposal(it.ask) ? `${it.ask.artifacts.length} to review` : "a question for you";
     case "report":
       return "report";
@@ -206,7 +208,16 @@ function AskFocus({ a, x }: { a: Ask; x: PlanAsk }) {
           </>
         )}
       </dl>}
-      {x.live ? (
+      {x.status ? (
+        <>
+          {/* taken back: what it was, its edits, its discussion; nothing to answer */}
+          <p className="asksQuiet" role="status">
+            {closedLine(x)}
+          </p>
+          {isProposal(x) && <ProposalDoc a={x} />}
+          <DiscussLink a={a} f={"ask:" + x.id} />
+        </>
+      ) : x.live ? (
         <AskCard a={x} bare />
       ) : said ? (
         <p className="plSaid" role="status">

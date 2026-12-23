@@ -354,7 +354,7 @@ func proposalGuard(s, n *taskgraph.Node) string {
 	if same {
 		return ""
 	}
-	return fmt.Sprintf("step %s is a proposal: only the person's answer changes it, and dun writes it there; leave the step as it is (propose again for anything new)", n.ID)
+	return fmt.Sprintf("step %s is a proposal: the file does not change it; leave the step as it is. To change it: dunctl revise %s (its title, use, why, artifacts); to take it back: dunctl withdraw %s --reason \"…\"", n.ID, n.ID, n.ID)
 }
 
 // askGuard: a step blocked by you holds an ask, an ask's fields are on

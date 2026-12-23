@@ -393,6 +393,29 @@ var Verbs = []Verb{
 			{Name: "status", Type: "string", Desc: "the proposal whose status to print (with the artifacts as they are now, to check them)", Show: "<id>"},
 		}, Stdin: "text", StdinShow: "[< text]",
 		Example: `dunctl propose --link https://github.com/o/r/pull/12 --version 3f2a9c1 --use "mark it ready for review" --why "the fix is done" --tldr "PR 12 fixes the login redirect; CI is green." --risks "none: it is a draft until merged"`},
+	{Name: "revise", Method: "revise", Help: "Revise a pending proposal in place: the same item, the next version (never a second proposal beside it). " +
+		"Give the step (or the proposal's id) and the proposal as it should be now: its artifacts, --use, --why, --tldr and --risks, as dunctl propose takes them. " +
+		"The person sees the edit (old → new) on the item; an approval of the version before is refused. A discussion revises the item it discusses, and its parent is told.",
+		Params: Schema{
+			{Name: "id", Type: "string", Desc: "the proposal's step (or its id)", Required: true, Pos: true, Show: "<step>"},
+			{Name: "link", Type: "string", Desc: "a draft's link", Show: "<url>"},
+			{Name: "version", Type: "string", Desc: "the draft's version there", Show: "<sha|version|hash>"},
+			{Name: "text", Type: "string", Desc: "a text artifact (or on stdin)", Show: `"<text>"`},
+			{Name: "name", Type: "string", Desc: "the text's name, a few words", Show: `"<name>"`},
+			{Name: "artifacts", Type: "string", Desc: "several artifacts, a JSON list of {link, version} or {text, name}", Show: "'[…]'"},
+			{Name: "use", Type: "string", Desc: "what will be done with them: where, in reply to what", Show: `"<use>"`},
+			{Name: "why", Type: "string", Desc: "why, one line", Show: `"<why>"`},
+			{Name: "tldr", Type: "string", Desc: "what is proposed, in two lines", Show: `"<tl;dr>"`},
+			{Name: "risks", Type: "string", Desc: "what could go wrong once it is approved", Show: `"<risks>"`},
+		}, Stdin: "text", StdinShow: "[< text]",
+		Example: `dunctl revise 3 --text "Friday: shipped the login fix." --name post --use "post to #team" --why "Carl asked for one line" --tldr "a one-line post for #team" --risks "none"`},
+	{Name: "withdraw", Method: "withdraw", Help: "Withdraw a pending proposal: it is kept as withdrawn, with its discussion, and the person and the others are told the reason. " +
+		"For one no longer wanted; to change one, dunctl revise it. A proposal of a session you started is withdrawn by its id, as its parent: its proposer is told.",
+		Params: Schema{
+			{Name: "id", Type: "string", Desc: "the proposal's step (or its id)", Required: true, Pos: true, Show: "<step>"},
+			{Name: "reason", Type: "string", Desc: "why, one line", Required: true, Show: `"<reason>"`},
+		},
+		Example: `dunctl withdraw 3 --reason "the post went out by hand"`},
 	{Group: "asks", Name: "add", Method: "asks.add", Help: "Record what the person's message asks of you, as you read it: each question or request, in their exact words (--ask, once per item, then its --kind). " +
 		"A message that holds several is several items; one that only refines an earlier item names it (--refines <id>) instead of making a new one; --from links an item to the one it came from (an id, or #N: the Nth --ask of this call). " +
 		"A request has a done when: what makes it done (--done-when, else the project's default). One call per message, every item in it; prints each item's id. They are the person's list (Your asks): move them with asks set. Not for your questions to them (dunctl ask).",

@@ -1,0 +1,82 @@
+package acpgw
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/iodesystems/agentkit/taskgraph"
+
+	"github.com/iodesystems/dun/internal/plansvc"
+	"github.com/iodesystems/dun/internal/testwait"
+	"github.com/iodesystems/dun/proto"
+)
+
+// The person withdraws a pending proposal from the desk (POST
+// /plans/withdraw, docs/decisions.md "Correcting a proposal"): a reason
+// is needed; its step is dropped "withdrawn: <reason>", /plans no longer
+// lists it, proposal_status says withdrawn, and the session's desks are
+// told the edit (live, not logged).
+func TestProposals_PersonWithdraws(t *testing.T) {
+	s, hs := tasksServer(t, 3)
+	d := dial(t, hs)
+	d.init()
+	sid := d.newSessionIn(t.TempDir())
+	url, auth := sysServer(t, d, sid)
+	tool := func(name string, args map[string]any) string {
+		t.Helper()
+		_, body, err := mcpCall(url, auth, "tools/call", map[string]any{"name": name, "arguments": args})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var r struct {
+			Result struct {
+				Content []struct {
+					Text string `json:"text"`
+				} `json:"content"`
+			} `json:"result"`
+		}
+		if json.Unmarshal(body, &r) != nil || len(r.Result.Content) == 0 {
+			t.Fatalf("%s: %s", name, body)
+		}
+		return r.Result.Content[0].Text
+	}
+	out := tool("propose", map[string]any{"artifacts": []any{map[string]any{"text": "Friday.", "name": "reply"}}, "use": "reply to Dana in #eng", "why": "she asked", "tldr": "a reply", "risks": "none"})
+	var p proto.Proposed
+	if json.Unmarshal([]byte(strings.SplitN(out, "\n", 2)[0]), &p) != nil || p.ID == "" {
+		t.Fatalf("propose: %s", out)
+	}
+	if c, _ := call(t, hs, "POST", "/plans/withdraw", map[string]any{"id": p.ID, "reason": ""}); c != http.StatusBadRequest {
+		t.Fatalf("no reason: %d", c)
+	}
+	if c, out := call(t, hs, "POST", "/plans/withdraw", map[string]any{"id": p.ID, "reason": "Dana answered it herself"}); c != 200 || !strings.Contains(out["sent"].(string), "withdrew") {
+		t.Fatalf("withdraw: %d %v", c, out)
+	}
+	note, _ := d.until("the edit's note", isMethod(noteProposalEdit))
+	var n struct {
+		SessionID string             `json:"sessionId"`
+		Edit      proto.ProposalEdit `json:"edit"`
+	}
+	if json.Unmarshal(note.Params, &n) != nil || n.SessionID != sid || n.Edit.Kind != proto.EditWithdrawn || n.Edit.By != "person" {
+		t.Fatalf("the desk's note: %s", note.Params)
+	}
+	plan := "fake:" + sid
+	testwait.Until(t, "the step dropped as withdrawn", 5*time.Second, func() bool {
+		dd, _ := s.tasks.store.Load(context.Background(), plan)
+		x := dd.Graph.Get(p.Step)
+		return x != nil && x.Status == taskgraph.Dropped && strings.HasPrefix(x.Why, plansvc.WithdrawnPrefix+"Dana answered it herself")
+	})
+	_, l := call(t, hs, "GET", "/plans", nil)
+	if as, _ := l["asks"].([]any); len(as) != 0 {
+		t.Fatalf("/plans still lists it: %v", l["asks"])
+	}
+	if out := tool("proposal_status", map[string]any{"id": p.ID}); !strings.Contains(out, "withdrawn") {
+		t.Fatalf("status: %s", out)
+	}
+	if c, _ := call(t, hs, "POST", "/plans/withdraw", map[string]any{"id": p.ID, "reason": "again"}); c != http.StatusNotFound && c != http.StatusServiceUnavailable {
+		t.Fatalf("withdrawn twice: %d", c)
+	}
+}

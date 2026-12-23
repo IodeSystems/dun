@@ -16,6 +16,8 @@ func init() {
 	event[PlanListing]("plan_list")
 	command[PlanAnswer]("plan_answer")
 	event[PlanAnswered]("plan_answered")
+	command[ProposalWithdraw]("proposal_withdraw")
+	event[ProposalEdited]("proposal_edit")
 }
 
 // The kinds of an ask (docs/decisions.md "One ask"): three, whatever asks.
@@ -95,7 +97,57 @@ const (
 	ProposalRejected = "rejected"
 	ProposalChanged  = "changed"
 	ProposalUnknown  = "unknown"
+	// ProposalWithdrawn: its proposer, the proposer's parent or the person
+	// withdrew it, with a reason; kept with its discussion, never erased
+	// (docs/decisions.md "Correcting a proposal", Carl 2026-12-22).
+	ProposalWithdrawn = "withdrawn"
+	// ProposalDropped: its step was dropped (a plan import --replace, the
+	// agent's own plan edit) while it waited, with no withdrawal.
+	ProposalDropped = "dropped"
 )
+
+// ProposalEdit is one change to a pending proposal, as the desk shows it
+// in the item's chat (a row: "revised v1 → v2: title old → new") and as
+// the parent is told it: a revision (Kind "revised": Before and After its
+// face at the two versions) or a withdrawal (Kind "withdrawn", Reason).
+// Each is kept on the proposal's ask (StepAsk.Edits), in order, and the
+// host emits it when it happens.
+type ProposalEdit struct {
+	ID      string        `json:"id"` // the proposal's (its ask's) id
+	Session string        `json:"session"`
+	Step    string        `json:"step"`
+	Kind    string        `json:"kind"`    // revised | withdrawn
+	Version int           `json:"version"` // the version after it (a withdrawal: the version withdrawn)
+	By      string        `json:"by"`      // "agent" (the proposer), "parent", "discussion" or "person"
+	At      string        `json:"at"`      // RFC3339, UTC
+	Reason  string        `json:"reason,omitempty"`
+	Before  *ProposalFace `json:"before,omitempty"`
+	After   *ProposalFace `json:"after,omitempty"`
+}
+
+// ProposalEdited is the event of edit Edit, on its session's log (its
+// clients say it to the desk). Wrapped: an edit's session is no envelope
+// key.
+type ProposalEdited struct {
+	Edit ProposalEdit `json:"edit"`
+}
+
+// The kinds of ProposalEdit.
+const (
+	EditRevised   = "revised"
+	EditWithdrawn = "withdrawn"
+)
+
+// ProposalFace is what the person reads of a proposal at one version: its
+// title, use, why, briefing and artifacts.
+type ProposalFace struct {
+	Title     string     `json:"title"`
+	Use       string     `json:"use,omitempty"`
+	Why       string     `json:"why,omitempty"`
+	TLDR      string     `json:"tldr,omitempty"`
+	Risks     string     `json:"risks,omitempty"`
+	Artifacts []Artifact `json:"artifacts,omitempty"`
+}
 
 // ProposalQuery asks the host for proposal ID's status (peer op
 // "proposal_status"), and whether Artifacts, the artifacts as they are
@@ -103,14 +155,21 @@ const (
 type ProposalQuery struct {
 	ID        string     `json:"id"`
 	Artifacts []Artifact `json:"artifacts,omitempty"`
+	// Withdraw (peer op "proposal_withdraw"): the reason, and who withdraws
+	// it (ProposalEdit.By).
+	Withdraw string `json:"withdraw,omitempty"`
+	By       string `json:"by,omitempty"`
 }
 
 // ProposalStatus is the host's record of a proposal: its status, the
 // person's note, the artifacts as asked or approved, and the labels of
 // the artifacts asked about that the approval does not cover.
 type ProposalStatus struct {
-	ID        string     `json:"id"`
-	Status    string     `json:"status"`
+	ID     string `json:"id"`
+	Status string `json:"status"`
+	// Step is a pending proposal's plan step (revise and withdraw take
+	// the id for it).
+	Step      string     `json:"step,omitempty"`
 	Note      string     `json:"note,omitempty"`
 	Use       string     `json:"use,omitempty"`
 	Artifacts []Artifact `json:"artifacts,omitempty"`
@@ -231,6 +290,21 @@ type StepAsk struct {
 	// answer resolves it, closing the step, and the agent is told.
 	Node bool `json:"node,omitempty"`
 
+	// A proposal's version: 1 as proposed, one more at each revision (0
+	// reads as 1). An approval names the version it was shown
+	// (PlanAnswer.Version); Edits are its revisions, in order. Revises,
+	// sent with plan_ask, is the id of the open proposal this ask revises:
+	// the host keeps that id and bumps the version (Asks.Put).
+	Version int            `json:"version,omitempty"`
+	Edits   []ProposalEdit `json:"edits,omitempty"`
+	Revises string         `json:"revises,omitempty"`
+	// RevisedBy is who made the revision Revises names (ProposalEdit.By).
+	RevisedBy string `json:"revised_by,omitempty"`
+	// Status is a closed proposal's (PlanListing.Closed): ProposalWithdrawn,
+	// or ProposalDropped when its step was dropped without a withdrawal.
+	// "" for an open ask.
+	Status string `json:"status,omitempty"`
+
 	// Brief is the owner's briefing, and Owner who owns the ask (the
 	// step, its session, the parent that delegated it): docs/asks.md.
 	Brief *Brief    `json:"brief,omitempty"`
@@ -251,6 +325,11 @@ type PlanList struct{}
 type PlanListing struct {
 	Plans []OpenPlan `json:"plans"`
 	Asks  []StepAsk  `json:"asks"`
+	// Closed are proposals taken back, each with its Status (withdrawn, or
+	// dropped with its step): kept apart from Asks, since nothing of them
+	// waits on the person, so a surface can show one on its step with its
+	// edits and discussion (docs/decisions.md "Correcting a proposal").
+	Closed []StepAsk `json:"closed,omitempty"`
 }
 
 // OpenPlan is one session's open plan: its goal, its steps, how many
@@ -414,6 +493,20 @@ type PlanAnswer struct {
 	// Ask: a clarify ask's route to someone: whom to ask (the requester's
 	// name, or another's). The step is then blocked by them.
 	Ask string `json:"ask,omitempty"`
+	// Version is the proposal's version the person was shown
+	// (StepAsk.Version): an approval of another is refused, with what
+	// changed. 0, a surface from before versions, is taken as 1.
+	Version int `json:"version,omitempty"`
+}
+
+// ProposalWithdraw is the person's withdrawal of their pending proposal
+// ID, from a client, with a one-line Reason (docs/decisions.md
+// "Correcting a proposal", Carl 2026-12-22): the host keeps it withdrawn,
+// the owner's engine drops the step "withdrawn: <reason>" and the session
+// is told. Answered with PlanAnswered.
+type ProposalWithdraw struct {
+	ID     string `json:"id"`
+	Reason string `json:"reason"`
 }
 
 // PlanAnswered answers PlanAnswer: the line the session was sent.

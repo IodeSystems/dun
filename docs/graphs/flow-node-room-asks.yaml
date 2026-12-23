@@ -1,0 +1,331 @@
+name: flow-node-room-asks
+kind: flow
+title: "Deltas both ways, and a room per node — Asks view (today, and the proposal in phases b, c, d)"
+summary: >-
+  Carl, 2026-12-22: "the subagent that's working on it gets notified of the
+  delta -- this delta can come from two angles: from the subagent itself
+  (parent gets notified of the delta) or the parent (child gets notified)
+  ... a parent may try to fight or question the delta and negotiate with
+  the child -- messaging from the other agents or sessions should be
+  modeled multi-user chat bubbles. Agents @ mentions someone", and "agent
+  internal monolog (thinking is thinking, but there also a concept of: what
+  do you want to contribute to the conversation) was in a separate user
+  panel/tab." The second feature beside flow-correct-proposal-asks (phase
+  a, edit in place), in three more phases, each a working desk: (b) deltas
+  notified both ways and downstream; (c) the node's conversation is a room,
+  with bubbles, @mentions and negotiation in the open; (d) a turn's
+  contribution in the room, its process folded. On a fixture still to
+  record, perf-live: the perf ask with step 2 (Write the summary) [>] at
+  work by sub #2, and step 3 (the post) needs: 2.
+structure: correct-proposal-structure
+view: asks
+feature:
+  ref: desk/node-room
+  title: "Deltas both ways, and a room per node"
+
+specs:
+  # phase b: deltas notify both ways, and downstream
+  - id: room.parent-delta.today
+    phase: b
+    given: plan
+    then: editHidden
+    text: |
+      Scenario: A parent's edit reaches the child and what needs it (today)
+      Given step 2 at work by sub #2, the post (step 3) needing it
+      When the person types "make step 2 cover Thursday too"
+      Then the root edits step 2 and sub #2 is told in a hidden notice
+      And step 3's post is not told, and the person sees neither
+  - id: room.parent-delta
+    phase: b
+    given: plan
+    then: deltaShown
+    text: |
+      Scenario: A parent's edit reaches the child and what needs it
+      Given step 2 at work by sub #2, the post (step 3) needing it
+      When the person types "make step 2 cover Thursday too"
+      Then step 2 shows "Edited step 2 by root", and "told: sub #2"
+      And the post's card says "upstream changed: step 2", with Revise
+  - id: room.child-delta.today
+    phase: b
+    given: subchat
+    then: childQuiet
+    text: |
+      Scenario: A child's edit reaches the parent (today)
+      Given sub #2's chat
+      When the person types "also list Thursday's commits"
+      Then sub #2 edits its step's details and the root is told in a hidden notice; nothing shows the edit
+  - id: room.child-delta
+    phase: b
+    given: subchat
+    then: childDelta
+    text: |
+      Scenario: A child's edit reaches the parent
+      Given sub #2's chat
+      When the person types "also list Thursday's commits"
+      Then step 2 shows "Edited step 2 by sub #2", and "told: root"
+  # phase c: rooms, bubbles, @mentions, negotiation in the open
+  - id: room.open.today
+    phase: c
+    given: plan
+    then: stepFocus
+    text: |
+      Scenario: The step's conversation (today)
+      Given step 2 at work by sub #2, the post (step 3) needing it
+      When the person clicks "Write the summary"
+      Then the step's focus: its items and How it went, the talk about it spread over three chats
+  - id: room.open
+    phase: c
+    given: plan
+    then: room
+    text: |
+      Scenario: The step's room
+      Given step 2 at work by sub #2, the post (step 3) needing it
+      When the person clicks "Write the summary"
+      Then step 2's room: bubbles from you, root and sub #2, each named with its role
+      And the edits and deltas as rows between them
+  - id: room.negotiate.today
+    phase: c
+    given: plan
+    then: mentionLost
+    text: |
+      Scenario: Settle a disagreement between agents (today)
+      Given step 2 at work by sub #2, the post (step 3) needing it
+      When the person types "@sub2 keep to ledger"
+      Then the words go to the root's chat as text: no one is mentioned, and sub #2 hears only what the root relays
+  - id: room.negotiate
+    phase: c
+    given: objection
+    then: settled
+    text: |
+      Scenario: Settle a disagreement between agents
+      Given step 2's room, sub #2 objecting to root's edit: "@root Thursday's commits are in another repo: widen, or keep to ledger?"
+      When the person types "@sub2 keep to ledger"
+      Then sub #2 is woken by the mention and accepts: "ledger only"
+      And the objection is settled by the person's word, on the record in the room
+  # phase d: contribution vs process
+  - id: room.process.today
+    phase: d
+    given: plan
+    then: chatLeaks
+    text: |
+      Scenario: What the chat shows (today)
+      Given step 2 at work by sub #2, the post (step 3) needing it
+      When the person clicks "Discuss"
+      Then the chat mixes what agents said with dun's words to them: "Not from the person: name this session…", "Reloaded by the agent…", a discussion's brief
+  - id: room.process
+    phase: d
+    given: room
+    then: process
+    text: |
+      Scenario: A bubble's process
+      Given step 2's room
+      When the person clicks "▸ how it got there" under sub #2's bubble
+      Then that turn's thinking, tool calls and the notices it read, folded out; the room itself shows contributions only
+
+nodes:
+  - id: plan
+    kind: screen-state
+    states:
+      - fixture: perf
+        variant: typical
+        select: {ask: "Can we summarize", context: "work", view: "asks"}
+    status: current
+    title: "step 2 at work by sub #2, the post (step 3) needing it"
+    summary: "The ask open (perf-live): Gather ✓, Write the summary [>] sub #2 working, Proposal: the post for #team (needs: 2) · needs you."
+    serves: [AskOpen, AskPlan]
+    artifacts:
+      - {type: doc, target: docs/sessions.md#who-is-told, title: "docs/sessions.md: Who is told",
+         relevance: "today's one rule for a plan change's notices: whoever works the step, except the writer",
+         implies: "phase b extends this rule (discussions, downstream needs), it does not add a second one"}
+  - id: editHidden
+    kind: screen-state
+    states:
+      - fixture: perf
+        variant: typical
+        select: {ask: "Can we summarize", context: "work", view: "asks"}
+    status: removed
+    phase: b
+    title: "the root edits step 2; sub #2 told in a hidden notice; step 3 not told"
+    summary: "Route sends sub #2 \"step 2 changed while you work it\" (wakes). The post that needs step 2 still says Friday only, and nothing tells its proposal. The person sees no row: the notice is the model's."
+    serves: [AskPlan, route]
+    stuck: "Route tells the step's worker and the session agent only: the steps that need the changed one (in this plan) hear of a reopened need, never a changed one, and a discussion is no worker; every notice is hidden from the person."
+    stuck_at:
+      - {file: internal/plansvc/notice.go, text: "if child && n.ID != o.Skip && n.Owner != o.By {"}
+      - {file: internal/plansvc/notice.go, symbol: reopenedNeeds}
+      - {file: desk/src/sessions.ts, text: "dun's or dund's notice to the model is not what the session said"}
+    artifacts:
+      - {type: doc, target: docs/asks.md#one-discussion-per-item-carl-2026-12-18, title: "docs/asks.md: one discussion per item", relevance: "the rule a room per node extends; its states select the perf proposal's discussion, the nearest state a fixture reaches today, until perf-live is recorded", implies: "a room keeps the one-per-item rule: the node's room is that discussion, not a second chat"}
+  - id: deltaShown
+    kind: screen-state
+    states:
+      - fixture: perf
+        variant: typical
+        select: {ask: "Can we summarize", context: "work", view: "asks"}
+    status: added
+    phase: b
+    title: "the edit shown, and who was told; the post marked upstream changed"
+    summary: "Step 2's row: \"Edited step 2 by root: … → … · told sub #2\". The post's card: \"upstream changed: step 2 (Write the summary) · Revise\"; its owner is told \"upstream changed\" too."
+    serves: [AskPlan, ProposalDoc, route, downstreamTell, editEntry, EditRow]
+    artifacts:
+      - {type: doc, target: docs/asks.md#one-discussion-per-item-carl-2026-12-18, title: "docs/asks.md: one discussion per item", relevance: "the rule a room per node extends; its states select the perf proposal's discussion, the nearest state a fixture reaches today, until perf-live is recorded", implies: "a room keeps the one-per-item rule: the node's room is that discussion, not a second chat"}
+  - id: subchat
+    kind: screen-state
+    states:
+      - fixture: perf
+        variant: typical
+        select: {ask: "Can we summarize", context: "work", view: "asks", panel: "discuss"}
+    status: current
+    title: "sub #2's chat"
+    summary: "The sub-agent's own window (<session>.2), its run on step 2."
+    serves: [AskOpen, chatRows]
+    artifacts:
+      - {type: doc, target: docs/asks.md#one-discussion-per-item-carl-2026-12-18, title: "docs/asks.md: one discussion per item", relevance: "the rule today's discussion follows: one discussion per item", implies: "a room keeps the one-per-item rule: the node's room is that discussion, not a second chat"}
+  - id: childQuiet
+    kind: screen-state
+    states:
+      - fixture: perf
+        variant: typical
+        select: {ask: "Can we summarize", context: "work", view: "asks", panel: "discuss"}
+    status: removed
+    phase: b
+    title: "sub #2's edit; the root told in a hidden notice"
+    summary: "A child may edit its own step's details; Route tells the session agent (a change by anyone else). The person sees nothing in either chat."
+    serves: [route, chatRows]
+    stuck: "The child-to-parent delta exists (Route) but is a model notice only: no row in the chat, no mark on the step."
+    stuck_at:
+      - {file: internal/plansvc/notice.go, text: "if o.By != \"\" && o.By != o.Self && len(diff) > 0 {"}
+    artifacts:
+      - {type: doc, target: docs/asks.md#one-discussion-per-item-carl-2026-12-18, title: "docs/asks.md: one discussion per item", relevance: "the rule a room per node extends; its states select the perf proposal's discussion, the nearest state a fixture reaches today, until perf-live is recorded", implies: "a room keeps the one-per-item rule: the node's room is that discussion, not a second chat"}
+  - id: childDelta
+    kind: screen-state
+    states:
+      - fixture: perf
+        variant: typical
+        select: {ask: "Can we summarize", context: "work", view: "asks", panel: "discuss"}
+    status: added
+    phase: b
+    title: "the child's edit shown, the root told"
+    summary: "Step 2's row and sub #2's chat: \"Edited step 2 by sub #2: details +Thursday · told root\"."
+    serves: [route, editEntry, EditRow]
+    artifacts:
+      - {type: doc, target: docs/asks.md#one-discussion-per-item-carl-2026-12-18, title: "docs/asks.md: one discussion per item", relevance: "the rule a room per node extends; its states select the perf proposal's discussion, the nearest state a fixture reaches today, until perf-live is recorded", implies: "a room keeps the one-per-item rule: the node's room is that discussion, not a second chat"}
+  - id: stepFocus
+    kind: screen-state
+    states:
+      - fixture: perf
+        variant: typical
+        select: {ask: "Can we summarize", context: "work", view: "asks"}
+    status: removed
+    phase: c
+    title: "the step's focus; its talk spread over three chats"
+    summary: "Items and How it went. What the root told sub #2 is in sub #2's window, what sub #2 asked back is a hidden notice in the root's, the discussion is a third pane: no one place has the step's conversation."
+    serves: [AskOpen, AskPlan]
+    stuck: "A node has no conversation of its own: each agent's chat is its own session, and what they say to each other are notices (notifyAndWake, dunctl agent tell) that the desk hides."
+    stuck_at:
+      - {file: internal/harness/bgjob.go, symbol: notifyAndWake}
+      - {file: internal/harness/askctl.go, symbol: askedParent}
+    artifacts:
+      - {type: ref, target: /home/nthalk/local/src/iodesystems/aw4/docs/work.md, title: "aw4 docs/work.md: rooms, a DAG of rooms over plans and subtasks; a session hears a post when a person wrote it or another session @mentions it",
+         relevance: "aw4 already models a room per node: membership with roles, posts told at turn boundaries, \"two agents cannot feed each other unaddressed\"",
+         implies: "dun's room takes the same rules: the person is a member like any other, an agent's post reaches another agent only by mention, an edit is a new version that keeps the old"}
+      - {type: ref, target: /home/nthalk/local/src/iodesystems/aw4/internal/channel/channel.go, title: "aw4 internal/channel: the person is a participant like any other; unread is the agent's pending queue",
+         relevance: "one state for the person's unread and an agent's wake", implies: "nodeRoom's read mark per member is both"}
+  - id: room
+    kind: screen-state
+    states:
+      - fixture: perf
+        variant: typical
+        select: {ask: "Can we summarize", context: "work", view: "asks", panel: "discuss"}
+    status: added
+    phase: c
+    title: "step 2's room: bubbles, each named with its role"
+    summary: "You · root · sub #2 · discussion of step 2: each post a bubble; \"Edited step 2 by root\" and \"told sub #2\" as rows; the composer addresses @members (@root, @sub2)."
+    serves: [RoomView, nodeRoom, mentions, EditRow]
+    artifacts:
+      - {type: ref, target: /home/nthalk/local/src/iodesystems/aw4/plan/plan.md, title: "aw4 plan.md 2026-09-24: a room is a shared workspace session; an agent's session is its private thinking",
+         relevance: "the same split Carl names (\"what do you want to contribute to the conversation\")",
+         implies: "phase c's room and phase d's process fold are one design: the room is public, the session private"}
+  - id: mentionLost
+    kind: screen-state
+    states:
+      - fixture: perf
+        variant: typical
+        select: {ask: "Can we summarize", context: "work", view: "asks", panel: "discuss"}
+    status: removed
+    phase: c
+    title: "\"@sub2 …\" is text in the root's chat"
+    summary: "No mentions: the words go to whichever session the pane shows; sub #2 hears them only if the root relays them with dunctl agent tell."
+    serves: [chatRows]
+    stuck: "The desk sends to one session; no participant can be addressed, and an agent's word to another is a hidden notice."
+    stuck_at:
+      - {file: internal/harness/bgjob.go, symbol: notifyAndWake}
+    artifacts:
+      - {type: doc, target: docs/asks.md#one-discussion-per-item-carl-2026-12-18, title: "docs/asks.md: one discussion per item", relevance: "the rule a room per node extends; its states select the perf proposal's discussion, the nearest state a fixture reaches today, until perf-live is recorded", implies: "a room keeps the one-per-item rule: the node's room is that discussion, not a second chat"}
+  - id: objection
+    kind: screen-state
+    states:
+      - fixture: perf
+        variant: typical
+        select: {ask: "Can we summarize", context: "work", view: "asks", panel: "discuss"}
+    status: added
+    phase: c
+    title: "step 2's room, sub #2 objecting to the root's edit"
+    summary: "Sub #2's bubble, marked object: \"@root Thursday's commits are in another repo: widen the scope, or keep to ledger?\". The root has answered once and they still differ: the room asks the person."
+    serves: [RoomView, nodeRoom, negotiate]
+    artifacts:
+      - {type: doc, target: docs/asks.md#one-discussion-per-item-carl-2026-12-18, title: "docs/asks.md: one discussion per item", relevance: "the rule a room per node extends; its states select the perf proposal's discussion, the nearest state a fixture reaches today, until perf-live is recorded", implies: "a room keeps the one-per-item rule: the node's room is that discussion, not a second chat"}
+  - id: settled
+    kind: screen-state
+    states:
+      - fixture: perf
+        variant: typical
+        select: {ask: "Can we summarize", context: "work", view: "asks", panel: "discuss"}
+    status: added
+    phase: c
+    title: "settled by the person's word"
+    summary: "\"@sub2 keep to ledger\" wakes sub #2, whose bubble: \"accepted: ledger only\". The objection row closes, \"settled by you\"."
+    serves: [RoomView, nodeRoom, mentions, negotiate]
+    artifacts:
+      - {type: doc, target: docs/asks.md#one-discussion-per-item-carl-2026-12-18, title: "docs/asks.md: one discussion per item", relevance: "the rule a room per node extends; its states select the perf proposal's discussion, the nearest state a fixture reaches today, until perf-live is recorded", implies: "a room keeps the one-per-item rule: the node's room is that discussion, not a second chat"}
+  - id: chatLeaks
+    kind: screen-state
+    states:
+      - fixture: perf
+        variant: typical
+        select: {ask: "Can we summarize", context: "work", view: "asks", panel: "discuss"}
+    status: removed
+    phase: d
+    title: "the chat mixes contributions with dun's words to agents"
+    summary: "Seen in the trials on dev: \"Not from the person: name this session for the task at hand…\", \"Reloaded by the agent: it replayed the conversation…\", and a discussion's brief as its first message."
+    serves: [chatRows, leaks]
+    stuck: "What dun says to a model (a nudge, a brief, a reload note) is a user message of its session, and the chat draws the session's messages."
+    stuck_at:
+      - {file: internal/acpgw/names.go, text: "Not from the person: name this session for the task at hand"}
+      - {file: internal/harness/discuss.go, text: "Discuss one item with the person: your parent's %s, step %s of its plan"}
+    artifacts:
+      - {type: doc, target: docs/asks.md#one-discussion-per-item-carl-2026-12-18, title: "docs/asks.md: one discussion per item", relevance: "the rule a room per node extends; its states select the perf proposal's discussion, the nearest state a fixture reaches today, until perf-live is recorded", implies: "a room keeps the one-per-item rule: the node's room is that discussion, not a second chat"}
+  - id: process
+    kind: screen-state
+    states:
+      - fixture: perf
+        variant: typical
+        select: {ask: "Can we summarize", context: "work", view: "asks", panel: "discuss"}
+    status: added
+    phase: d
+    title: "a bubble's process, folded out"
+    summary: "Under sub #2's bubble: its thinking, its tool calls and the notices it read for that turn. The room shows only what each said to the others."
+    serves: [RoomView, ProcessFold, contribution]
+    artifacts:
+      - {type: doc, target: docs/asks.md#one-discussion-per-item-carl-2026-12-18, title: "docs/asks.md: one discussion per item", relevance: "the rule a room per node extends; its states select the perf proposal's discussion, the nearest state a fixture reaches today, until perf-live is recorded", implies: "a room keeps the one-per-item rule: the node's room is that discussion, not a second chat"}
+
+edges:
+  - {from: plan, to: editHidden, kind: type, label: "make step 2 cover Thursday too", step: 2, status: removed, phase: b, spec: room.parent-delta.today, serves: [route]}
+  - {from: plan, to: deltaShown, kind: type, label: "make step 2 cover Thursday too", step: 2, status: added, phase: b, spec: room.parent-delta, serves: [planEditVerb, route, downstreamTell, editEntry]}
+  - {from: subchat, to: childQuiet, kind: type, label: "also list Thursday's commits", step: 2, status: removed, phase: b, spec: room.child-delta.today, serves: [route]}
+  - {from: subchat, to: childDelta, kind: type, label: "also list Thursday's commits", step: 2, status: added, phase: b, spec: room.child-delta, serves: [planEditVerb, route, editEntry]}
+  - {from: plan, to: stepFocus, kind: click, label: "Write the summary", step: 2, status: removed, phase: c, spec: room.open.today, serves: [AskPlan]}
+  - {from: plan, to: room, kind: click, label: "Write the summary", step: 2, status: added, phase: c, spec: room.open, serves: [AskPlan, RoomView, nodeRoom]}
+  - {from: plan, to: mentionLost, kind: type, label: "@sub2 keep to ledger", step: 3, status: removed, phase: c, spec: room.negotiate.today, serves: [chatRows]}
+  - {from: objection, to: settled, kind: type, label: "@sub2 keep to ledger", step: 3, status: added, phase: c, spec: room.negotiate, serves: [RoomView, mentions, negotiate, nodeRoom]}
+  - {from: plan, to: chatLeaks, kind: click, label: "Discuss", step: 2, status: removed, phase: d, spec: room.process.today, serves: [ItemDiscussion, chatRows, leaks]}
+  - {from: room, to: process, kind: click, label: "▸ how it got there", step: 3, status: added, phase: d, spec: room.process, serves: [RoomView, ProcessFold, contribution]}

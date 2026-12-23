@@ -98,10 +98,12 @@ function nav() {
   const kids = (name) => graphs.filter((x) => DATA.parents?.[x.name] === name);
   const st = graphs.filter((g) => (g.kind === "structure" || g.kind === "area") && !DATA.parents?.[g.name]);
   if (st.length) h += "<h2>Structure</h2>" + st.map((g) => btn(g) + kids(g.name).map((k) => btn(k, "sub")).join("")).join("");
-  const goals = [...new Set(graphs.filter((g) => g.kind === "flow").map((g) => g.goal))];
+  // A flow is listed under its goal; a proposal's flow with none, under its feature.
+  const groupOf = (g) => (g.goal ? g.goal.replace(/^ux\/goals\//, "").replace(/\.md$/, "") : g.feature?.title || g.name);
+  const goals = [...new Set(graphs.filter((g) => g.kind === "flow").map(groupOf))];
   for (const goal of goals) {
-    const fs = graphs.filter((g) => g.kind === "flow" && g.goal === goal);
-    h += `<h2>${esc(goal.replace(/^ux\/goals\//, "").replace(/\.md$/, ""))}</h2>` + fs.map(btn).join("");
+    const fs = graphs.filter((g) => g.kind === "flow" && groupOf(g) === goal);
+    h += `<h2>${esc(goal)}</h2>` + fs.map(btn).join("");
   }
   el.innerHTML = h;
   el.querySelectorAll("button[data-g]").forEach((b) => (b.onclick = () => show(b.dataset.g)));
@@ -298,7 +300,7 @@ function specList(g) {
   const t = (id) => byName[homeOf(g.structure, id)]?.nodes.find((x) => x.id === id)?.title || id;
   el.innerHTML = `<h3>Specs (${g.specs.length})</h3>` + g.specs.map((sp) => {
     const e = g.edges.find((x) => x.spec === sp.id);
-    return `<div class="spec" data-spec="${esc(sp.id)}"><code>${esc(sp.id)}</code>${e && e.status !== "current" ? ` <span class="st ${esc(e.status)}">${esc(e.status)}</span>` : ""}<pre>${esc(sp.text)}</pre>${e ? `<div class="cap">served by: ${(e.serves || []).map((s) => `<button class="link" data-g="${esc(homeOf(g.structure, s))}" data-n="${esc(s)}">${esc(t(s))}</button>`).join(", ")}</div>` : ""}</div>`;
+    return `<div class="spec" data-spec="${esc(sp.id)}"><code>${esc(sp.id)}</code>${e && e.status !== "current" ? ` <span class="st ${esc(e.status)}">${esc(e.status)}</span>` : ""}${sp.phase ? ` <span class="cap">phase ${esc(sp.phase)}</span>` : ""}<pre>${esc(sp.text)}</pre>${e ? `<div class="cap">served by: ${(e.serves || []).map((s) => `<button class="link" data-g="${esc(homeOf(g.structure, s))}" data-n="${esc(s)}">${esc(t(s))}</button>`).join(", ")}</div>` : ""}</div>`;
   }).join("");
   el.querySelectorAll(".spec").forEach((d) => (d.onclick = (ev) => { if (ev.target.dataset?.g) return; const sp = g.specs.find((x) => x.id === d.dataset.spec); if (sp) select(sp.then, sp.id); }));
   el.querySelectorAll("button[data-g]").forEach((b) => (b.onclick = () => show(b.dataset.g, b.dataset.n)));
@@ -317,7 +319,7 @@ function select(id, spec) {
   const name = g === diffG ? "__diff" : g.name;
   history.replaceState(null, "", "#" + encodeURIComponent(name) + "/" + encodeURIComponent(id));
   let h = `<h3>${esc(n.title)}</h3><p class="kind">${esc(n.kind)} · <code>${esc(n.id)}</code>${n.group ? " · " + esc(n.group) : ""}</p>`;
-  if (n.status && n.status !== "current") h += `<p class="kind"><span class="st ${esc(n.status)}">${esc(n.status)}</span></p>`;
+  if (n.status && n.status !== "current") h += `<p class="kind"><span class="st ${esc(n.status)}">${esc(n.status)}</span>${n.phase ? ` <span class="cap">phase ${esc(n.phase)}</span>` : ""}</p>`;
   h += `<p>${esc(n.summary)}</p>`;
   if (n.kind === "area" && byName[n.area]) h += `<p><button class="tool" data-g="${esc(n.area)}">Open ${esc(n.title)}</button></p><p class="rel">Owns: ${esc(byName[n.area].owns || "")}</p>`;
   if (hood !== id) h += `<p><button class="tool" id="onlyHood">Only it and its neighbours</button></p>`;

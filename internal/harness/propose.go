@@ -27,8 +27,8 @@ import (
 // message can be imitated, dund's record cannot be written from here.
 //
 // A sub-agent cannot propose: what it would propose goes in its report,
-// and its parent proposes it. A discussion's propose (discuss.go) is its
-// revision, sent to its parent to propose; nothing is kept.
+// and its parent proposes it. A discussion's propose (discuss.go) is
+// refused for the item it discusses: it revises it in place (revise.go).
 
 // ProposalLink is a PeerLink that answers for a proposal's status from
 // dund's record (cmd/dun's peerLink).

@@ -55,6 +55,9 @@ func (h *Harness) PlanImport(text, path string, replace bool) (string, error) {
 			}
 		}
 	}
+	if replace {
+		plansvc.KeepDropped(stored, next) // a removed step keeps its history, dropped
+	}
 	r.control.mu.Lock()
 	r.setPreamble(pre)
 	err = r.save(next, "")

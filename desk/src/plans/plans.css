@@ -52,6 +52,9 @@
 .plNote textarea { width: 100%; box-sizing: border-box; padding: var(--sp-1) var(--sp-2); border: 0; border-radius: var(--r-1); background: var(--field); color: var(--text); font: inherit; resize: vertical; }
 .plActs { display: flex; justify-content: flex-end; align-items: center; gap: var(--sp-2); }
 .plErr { margin-right: auto; font-size: var(--fs-sm); color: var(--wait); }
+.plStale { margin: 0 0 var(--sp-2); font-size: var(--fs-sm); color: var(--wait); }
+.plStale p { margin: 0; }
+.plStaleWhat { color: var(--text-2); white-space: pre-wrap; overflow-wrap: anywhere; }
 
 /* the side bar */
 .navM .navAsks, .navAsksN { color: var(--wait); }
@@ -146,6 +149,15 @@ button.plAskHead:hover { background: transparent; color: var(--text); }
 .obName { font-weight: 600; }
 .obChanged ul { list-style: none; margin: 0; padding: 0; }
 .obChanged p { margin: 0; }
+.obEdits { list-style: none; margin: 0; padding: 0; font-size: var(--fs-sm); color: var(--text-2); }
+.obEdit { margin: 0 0 var(--sp-1); }
+.obEdit summary { cursor: pointer; }
+.obEdit.withdrawn { color: var(--muted); }
+.obEditFields { margin: var(--sp-1) 0 0 var(--sp-3); }
+.obEditFields dt { color: var(--muted); }
+.obEditFields dd { margin: 0 0 var(--sp-1); display: grid; gap: 2px; overflow-wrap: anywhere; white-space: pre-wrap; }
+.obEditFields del { color: var(--muted); }
+.obEditFields ins { text-decoration: none; }
 .obChanged li.del { color: var(--muted); text-decoration: line-through; }
 .obOp { display: inline-block; width: 1em; color: var(--muted); }
 .obChanged li.add .obOp { color: var(--accent); }

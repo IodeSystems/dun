@@ -22,7 +22,7 @@ import { MessageBox } from "../forms/MessageBox";
 import { openBug } from "../debug/BugDialog";
 import { info, type Info } from "../debug/reports";
 import { frictionReport } from "./friction";
-import { answerAsk, answerBody, AnswerError, hasReadings, picksImages, type AnswerInput, type PlanAsk } from "./plans";
+import { answerAsk, answerBody, AnswerError, hasReadings, isProposal, isStale, picksImages, refreshPlans, withdrawAsk, type AnswerInput, type PlanAsk } from "./plans";
 
 const OTHER = "\u0000other";
 const ASK_REQ = "\u0000requester";
@@ -39,6 +39,10 @@ export function AskAnswerBar({ a, pick, items, onSent, onDiscuss, sendBack }: { 
   const [note, setNote] = useState("");
   const [who, setWho] = useState("");
   const [rejecting, setRejecting] = useState(false);
+  const [withdrawing, setWithdrawing] = useState(false);
+  // An approval refused because the proposal changed since it was shown:
+  // what changed, and the version now on screen to approve again.
+  const [stale, setStale] = useState<{ said: string; from: number } | null>(null);
   const [busy, setBusy] = useState(false);
   const [said, setSaid] = useState("");
   const [err, setErr] = useState("");
@@ -55,7 +59,27 @@ export function AskAnswerBar({ a, pick, items, onSent, onDiscuss, sendBack }: { 
       setSaid(s);
       onSent?.(s);
     } catch (e) {
-      setErr(e instanceof AnswerError && e.gone ? "Already answered or cancelled." : String((e as Error).message || e));
+      if (isStale(e)) {
+        setStale({ said: staleWords((e as Error).message), from: a.version ?? 1 });
+        void refreshPlans(a.host, true); // the version now, to read and approve again
+      } else setErr(e instanceof AnswerError && e.gone ? "Already answered or cancelled." : String((e as Error).message || e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const withdraw = async () => {
+    if (!note.trim()) {
+      setErr("Say why, in a line: the agent reads it");
+      return;
+    }
+    setBusy(true);
+    setErr("");
+    try {
+      const s = await withdrawAsk(a.host, a.id, note.trim());
+      setSaid(s);
+      onSent?.(s);
+    } catch (e) {
+      setErr(e instanceof AnswerError && e.gone ? "Already answered or withdrawn." : String((e as Error).message || e));
     } finally {
       setBusy(false);
     }
@@ -73,6 +97,21 @@ export function AskAnswerBar({ a, pick, items, onSent, onDiscuss, sendBack }: { 
       <MessageBox rows={rows} placeholder={label} value={value} onChange={set} onSend={() => !busy && onSend()} disabled={busy} />
     </label>
   );
+  if (withdrawing)
+    return (
+      <div className="plBar">
+        {field("Why withdraw it (one line, for the agent)", note, setNote, () => void withdraw())}
+        <div className="plActs">
+          {err && <span className="plErr">{err}</span>}
+          <button type="button" onClick={() => setWithdrawing(false)} disabled={busy}>
+            Back
+          </button>
+          <button type="button" className="primary" onClick={() => void withdraw()} disabled={busy || !note.trim()}>
+            Withdraw
+          </button>
+        </div>
+      </div>
+    );
   if (rejecting)
     return (
       <div className="plBar">
@@ -139,8 +178,15 @@ export function AskAnswerBar({ a, pick, items, onSent, onDiscuss, sendBack }: { 
       {sendBack ? "Send back" : "Reject"}
     </button>
   );
+  const changed = stale && (a.version ?? 1) > stale.from;
   return (
     <div className="plBar">
+      {stale && (
+        <div className="plStale" role="alert">
+          <p>{changed ? `It changed to v${a.version} while you read it. Read it again; Approve approves what is shown now.` : "It changed while you read it. Loading the new version…"}</p>
+          {stale.said && <p className="plStaleWhat">{stale.said}</p>}
+        </div>
+      )}
       {a.kind === "clarify" && a.decides && (
         <p className="plDecides">
           Whose call: {a.decides}
@@ -165,12 +211,17 @@ export function AskAnswerBar({ a, pick, items, onSent, onDiscuss, sendBack }: { 
           </button>
         )}
         <span className="plGap" />
+        {isProposal(a) && !a.review && (
+          <button type="button" onClick={() => setWithdrawing(true)} disabled={busy} title="Take it back: its step is dropped and the agent told why">
+            Withdraw
+          </button>
+        )}
         {a.review?.kind === "harness" ? (
           <HarnessReport a={a} items={items ?? a.review.items.map((i) => i.n)} busy={busy} send={send} />
         ) : a.review ? (
           <ReviewApprove a={a} items={items ?? a.review.items.map((i) => i.n)} busy={busy} send={send} />
         ) : a.kind === "approve" ? (
-          <button type="button" className="primary" onClick={() => void send({ approve: true })} disabled={busy} title={(a.artifacts?.length ?? 0) > 0 ? "Approve these artifacts, as shown, for this use" : "Approve it as shown"}>
+          <button type="button" className="primary" onClick={() => void send({ approve: true })} disabled={busy || (!!stale && !changed)} title={(a.artifacts?.length ?? 0) > 0 ? "Approve these artifacts, as shown, for this use" : "Approve it as shown"}>
             Approve
           </button>
         ) : picksImages(a) ? (
@@ -185,6 +236,16 @@ export function AskAnswerBar({ a, pick, items, onSent, onDiscuss, sendBack }: { 
       </div>
     </div>
   );
+}
+
+/** What a stale refusal says changed: its "What changed:" lines, each "…revised by X, v1 → v2: <the delta>" cut to the delta. */
+export function staleWords(msg: string): string {
+  const m = /What changed:\n([\s\S]*?)\nRead it again/.exec(msg);
+  if (!m) return "";
+  return m[1]
+    .split("\n")
+    .map((l) => l.replace(/^proposal \S+ \(step [^)]*\) /, ""))
+    .join("\n");
 }
 
 /** A review's Approve: the items ticked, "Approve" when all are, "Approve 2 of 3" when some. */

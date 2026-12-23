@@ -308,6 +308,9 @@ func (s *Service) Import(ctx context.Context, id, by, text string, replace bool)
 			return err
 		}
 		cur = d.Graph.Clone()
+		if replace {
+			KeepDropped(&cur, next)
+		}
 		if err := CheckRefs(ctx, s.Refs, id, &taskgraph.Graph{}, next); err != nil {
 			return err
 		}

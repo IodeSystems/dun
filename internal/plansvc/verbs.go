@@ -353,10 +353,17 @@ func ParseImport(text string) (*taskgraph.Graph, string, error) {
 }
 
 // CheckReplace refuses an import over a plan that has steps already,
-// unless replace.
+// unless replace; and a replace while a step waits on the person (a
+// pending proposal or an ask: revise.go): those are corrected in place.
+// A replace keeps the steps it removes as dropped (KeepDropped).
 func CheckReplace(stored *taskgraph.Graph, replace bool) error {
 	if n := len(stored.Nodes); n > 0 && !replace {
-		return fmt.Errorf("this session's plan has %d step(s) already; --replace replaces it (dunctl plan import <file> --replace)", n)
+		return fmt.Errorf("this session's plan has %d step(s) already; --replace replaces it (dunctl plan import <file> --replace), keeping the steps it removes as dropped", n)
+	}
+	if w := waitingOnPerson(stored); replace && len(w) > 0 {
+		return fmt.Errorf("--replace is refused while a step waits on the person: %s. Change a proposal in place, dunctl revise <step>, "+
+			"or take it back, dunctl withdraw <step> --reason \"…\"; edit the other steps in the plan file. Replace once nothing waits on the person",
+			strings.Join(w, ", "))
 	}
 	return nil
 }

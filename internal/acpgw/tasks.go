@@ -208,6 +208,7 @@ func (h *taskHub) open() {
 	h.lives = h.newLive() // living.go
 	h.asks = plansvc.OpenAsks(h.state, h.dir)
 	h.asks.Prefix = askPrefix
+	h.asks.Edited = h.proposalEdited // proposaledit.go
 	knobs := h.knobs
 	h.q = &plansvc.Queue{Feed: h, Engines: h, Running: func() int { r, _ := knobs(); return r }, NoYieldWait: h.noYieldWait}
 	if b, err := h.state.ReadState(ownersState); err == nil && len(b) > 0 {
@@ -1303,6 +1304,16 @@ func (h *taskHub) answer(p proto.PlanAnswer) (proto.PlanAnswered, error) {
 	return h.asks.Answer("", r, p, plansvc.AnswerTo{Writer: h, PlanDir: h.planDir})
 }
 
+// withdraw is the person's withdrawal of pending proposal p.ID
+// (plansvc.Asks.PersonWithdraw).
+func (h *taskHub) withdraw(p proto.ProposalWithdraw) (proto.PlanAnswered, error) {
+	if !h.enabled() {
+		return proto.PlanAnswered{}, plansvc.ErrNoAsk
+	}
+	h.prune()
+	return h.asks.PersonWithdraw("", p.ID, p.Reason, plansvc.AnswerTo{Writer: h})
+}
+
 // budgetAnswer applies the person's choice on a paused plan: stopped, it
 // does no more work; else it goes on, told so.
 func (h *taskHub) budgetAnswer(r plansvc.Rec, p proto.PlanAnswer) (proto.PlanAnswered, error) {
@@ -1347,7 +1358,13 @@ func (h *taskHub) listing() proto.PlanListing {
 		return proto.PlanListing{Plans: []proto.OpenPlan{}, Asks: []proto.StepAsk{}}
 	}
 	h.prune()
-	return plansvc.Listing(gwListing{h})
+	l := plansvc.Listing(gwListing{h})
+	for _, r := range h.asks.Closed() {
+		if h.view(r.Session).Known {
+			l.Closed = append(l.Closed, r.StepAsk)
+		}
+	}
+	return l
 }
 
 // gwListing is the gateway's side of a listing (plansvc.ListingSource):

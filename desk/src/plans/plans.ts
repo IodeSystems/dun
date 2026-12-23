@@ -182,6 +182,12 @@ export interface PlanAsk extends PlanSession {
   /** A proposal's artifacts (an approve ask; docs/plan-format.md "Proposals") and what they are for. */
   artifacts?: ArtifactView[];
   use?: string;
+  /** A proposal's version (1 as proposed, one more a revision): an approval names the version shown. */
+  version?: number;
+  /** Its revisions, in order (plansvc revise.go). */
+  edits?: ProposalEdit[];
+  /** A proposal taken back (the listing's closed): shown on its step, never waiting on the person. */
+  status?: "withdrawn" | "dropped";
   /** A clarify ask's whose call it is ("you", "requester", a name) and why, in one line. */
   decides?: string;
   decidesWhy?: string;
@@ -292,8 +298,53 @@ export interface ArtifactView {
 }
 
 /** An answer as POST /plans/answer takes it. */
+/** What the person reads of a proposal at one version (proto.ProposalFace). */
+export interface ProposalFace {
+  title: string;
+  use?: string;
+  why?: string;
+  tldr?: string;
+  risks?: string;
+  artifacts?: { name?: string; link?: string; version?: string; text?: string }[];
+}
+
+/** One change to a proposal (proto.ProposalEdit): revised (before and after) or withdrawn (a reason), by whom, when. */
+export interface ProposalEdit {
+  kind: "revised" | "withdrawn";
+  version: number;
+  by: string;
+  at: string;
+  reason?: string;
+  before?: ProposalFace;
+  after?: ProposalFace;
+}
+
+function toEdit(x: any): ProposalEdit | undefined {
+  if (!x || (x.kind !== "revised" && x.kind !== "withdrawn") || typeof x.version !== "number") return undefined;
+  const e: ProposalEdit = { kind: x.kind, version: x.version, by: str(x.by) ?? "", at: str(x.at) ?? "" };
+  if (str(x.reason)) e.reason = x.reason;
+  for (const k of ["before", "after"] as const) if (x[k] && typeof x[k] === "object") e[k] = { ...x[k], title: str(x[k].title) ?? "" };
+  return e;
+}
+
+/** The fields edit e changed, each old → new; artifacts by count and text. */
+export function editChanges(e: ProposalEdit): { field: string; was: string; now: string }[] {
+  const b = e.before, a = e.after;
+  if (!b || !a) return [];
+  const out: { field: string; was: string; now: string }[] = [];
+  for (const k of ["title", "use", "why", "tldr", "risks"] as const) {
+    const x = (b[k] ?? "").trim(), y = (a[k] ?? "").trim();
+    if (x !== y) out.push({ field: k, was: x, now: y });
+  }
+  const art = (f: ProposalFace) => (f.artifacts ?? []).map((x) => x.link ? x.link + (x.version ? " at " + x.version : "") : (x.name ? x.name + ": " : "") + (x.text ?? "")).join("\n\n");
+  if (art(b) !== art(a)) out.push({ field: "artifacts", was: art(b), now: art(a) });
+  return out;
+}
+
 export interface AnswerBody {
   id: string;
+  /** A proposal's version on screen: an approval of another is refused, with what changed. */
+  version?: number;
   choice?: string;
   pick?: number;
   approve?: boolean;
@@ -478,6 +529,10 @@ export function toAsk(host: string, r: any): PlanAsk | undefined {
   if (o) a.origin = o;
   for (const k of ["decides", "decidesWhy", "inReplyTo"] as const) if (str(r[k])) a[k] = r[k];
   if (str(r.use)) a.use = r.use;
+  if (typeof r.version === "number" && r.version > 0) a.version = r.version;
+  const edits = (Array.isArray(r.edits) ? r.edits : []).map(toEdit).filter((e: ProposalEdit | undefined): e is ProposalEdit => !!e);
+  if (edits.length > 0) a.edits = edits;
+  if (r.status === "withdrawn" || r.status === "dropped") a.status = r.status;
   const arts = (Array.isArray(r.artifacts) ? r.artifacts : []).filter((x: any) => x && (str(x.link) || typeof x.text === "string"));
   if (arts.length > 0) {
     a.artifacts = arts.map((x: any, i: number) => {
@@ -612,9 +667,10 @@ export function asksOf(asks: PlanAsk[], p: Pick<Plan, "host" | "session">): Plan
 }
 
 /** The body an ask's answer posts, or why it cannot go yet. */
-export function answerBody(a: Pick<PlanAsk, "id" | "kind"> & Partial<Pick<PlanAsk, "picks" | "options" | "decides">>, v: AnswerInput): AnswerBody | string {
+export function answerBody(a: Pick<PlanAsk, "id" | "kind"> & Partial<Pick<PlanAsk, "picks" | "options" | "decides" | "version">>, v: AnswerInput): AnswerBody | string {
   const note = v.note?.trim() || undefined;
   const b: AnswerBody = { id: a.id };
+  if (a.version) b.version = a.version;
   if (note) b.note = note;
   // A rejection, on any kind: the reason is optional (with one, the owner
   // revises and it comes back; with none, the owner drops it or finds
@@ -661,6 +717,7 @@ export function answerBody(a: Pick<PlanAsk, "id" | "kind"> & Partial<Pick<PlanAs
 let plans: Record<string, Plan[]> = {}; // by host
 let asks: Record<string, PlanAsk[]> = {}; // by host
 let askSteps: Record<string, AskStepItem[]> = {}; // by host: the ask steps whose owner stopped or ended
+let closed: Record<string, PlanAsk[]> = {}; // by host: the proposals withdrawn or dropped, shown on their step
 let fetched: Record<string, number> = {};
 // The asks the person answered from this page, by host and id, and when:
 // gone from the queue at once, and kept as "closing" while the step that
@@ -674,7 +731,7 @@ let marks = 0; // answered's count: n orders them, and a read knows the marks ma
 // the one under way is done.
 let reading: Record<string, Promise<void>> = {};
 let again: Record<string, boolean> = {};
-let snap = { plans: [] as Plan[], asks: [] as PlanAsk[], askSteps: [] as AskStepItem[], answered: [] as PlanAsk[] };
+let snap = { plans: [] as Plan[], asks: [] as PlanAsk[], askSteps: [] as AskStepItem[], answered: [] as PlanAsk[], closed: [] as PlanAsk[] };
 const subs = new Set<() => void>();
 const FRESH_MS = 20_000;
 const POLL_MS = 30_000;
@@ -701,7 +758,7 @@ function emit() {
     if (listed.has(k) || closing(m.a, all, steps)) done.push(m.a);
     else delete answered[k];
   }
-  snap = { plans: all, asks: sortAsks(Object.values(asks).flat()), askSteps: steps, answered: done.sort((x, y) => answered[keyOf(y)].n - answered[keyOf(x)].n) };
+  snap = { plans: all, asks: sortAsks(Object.values(asks).flat()), askSteps: steps, answered: done.sort((x, y) => answered[keyOf(y)].n - answered[keyOf(x)].n), closed: Object.values(closed).flat() };
   for (const f of subs) f();
 }
 
@@ -748,6 +805,7 @@ async function readPlans(host: string): Promise<void> {
         delete plans[host];
         delete asks[host];
         delete askSteps[host];
+        delete closed[host];
         emit();
       }
       return;
@@ -755,6 +813,7 @@ async function readPlans(host: string): Promise<void> {
     const j = await r.json();
     plans = { ...plans, [host]: (Array.isArray(j?.plans) ? j.plans : []).map((x: unknown) => toPlan(host, x)).filter((x: Plan | undefined): x is Plan => !!x) };
     asks = { ...asks, [host]: (Array.isArray(j?.asks) ? j.asks : []).map((x: unknown) => toAsk(host, x)).filter((x: PlanAsk | undefined): x is PlanAsk => !!x) };
+    closed = { ...closed, [host]: (Array.isArray(j?.closed) ? j.closed : []).map((x: unknown) => toAsk(host, x)).filter((x: PlanAsk | undefined): x is PlanAsk => !!x && !!x.status) };
     askSteps = { ...askSteps, [host]: (Array.isArray(j?.askSteps) ? j.askSteps : []).map((x: unknown) => toAskStep(host, x)).filter((x: AskStepItem | undefined): x is AskStepItem => !!x) };
     // Still open in a read made after it was marked: the answer did not take (an engine that queued the message).
     for (const a of asks[host]) if ((answered[keyOf(a)]?.n ?? Infinity) <= before) delete answered[keyOf(a)];
@@ -770,7 +829,7 @@ function subscribe(f: () => void) {
 }
 
 /** Every reachable host's plans and asks, read as needed and every POLL_MS while the page shows. */
-export function usePlans(st: Pick<State, "hosts">): { plans: Plan[]; asks: PlanAsk[]; askSteps: AskStepItem[]; answered: PlanAsk[] } {
+export function usePlans(st: Pick<State, "hosts">): { plans: Plan[]; asks: PlanAsk[]; askSteps: AskStepItem[]; answered: PlanAsk[]; closed: PlanAsk[] } {
   const v = useSyncExternalStore(subscribe, () => snap);
   const names = st.hosts.filter((h) => h.reachable).map((h) => h.name).join("\n");
   useEffect(() => {
@@ -794,7 +853,7 @@ export const onPlans = (f: () => void) => subscribe(f);
 export const plansLoaded = (host: string) => host in asks;
 
 /** What is known now, without reading again (a window that only shows it). */
-export function usePlansNow(): { plans: Plan[]; asks: PlanAsk[]; askSteps: AskStepItem[]; answered: PlanAsk[] } {
+export function usePlansNow(): { plans: Plan[]; asks: PlanAsk[]; askSteps: AskStepItem[]; answered: PlanAsk[]; closed: PlanAsk[] } {
   return useSyncExternalStore(subscribe, () => snap);
 }
 
@@ -839,6 +898,32 @@ export async function answerAsk(host: string, body: AnswerBody): Promise<string>
   setTimeout(() => void refreshPlans(host, true), SENT_SHOW_MS);
   return typeof j?.sent === "string" ? j.sent : "sent";
 }
+
+/** The person withdraws pending proposal id, with a one-line reason (POST /plans/withdraw): its step is dropped and its agent told. */
+export async function withdrawAsk(host: string, id: string, reason: string): Promise<string> {
+  const r = await gwFetch(hostPath(host, "plans/withdraw"), {
+    method: "POST",
+    credentials: "same-origin",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ id, reason }),
+  });
+  if (!r.ok) {
+    const why = (await r.text().catch(() => "")).trim();
+    if (r.status === 404) {
+      dropAsk(host, id);
+      void refreshPlans(host, true);
+      throw new AnswerError(why || "already answered or withdrawn", true);
+    }
+    throw new AnswerError(why || `the host answered ${r.status}`, false);
+  }
+  const j = await r.json().catch(() => ({}));
+  markAnswered(host, id);
+  setTimeout(() => void refreshPlans(host, true), SENT_SHOW_MS);
+  return typeof j?.sent === "string" ? j.sent : "withdrawn";
+}
+
+/** Whether an answer's refusal is the proposal changed since it was shown (plansvc revise.go ErrStale). */
+export const isStale = (e: unknown) => e instanceof AnswerError && /changed since it was shown/.test(e.message);
 
 /**
  * A review's discussion (docs/asks.md "A review is a proposal"): its

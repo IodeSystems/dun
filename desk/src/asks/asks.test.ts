@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Logged } from "../recent";
 import { toAsk, toPlan } from "../plans/plans";
+import { closedLine } from "../plans/ProposalEdits";
 import { toYourAsk } from "../yourasks/yourasks";
 import { asksOf, childParent, countsOf, focusOf, fromText, groupOf, needsText, railOf, type Context, type Input } from "./model";
 
@@ -97,6 +98,25 @@ describe("the asks", () => {
     expect(countsOf(as, greet)).toEqual({ needs: 2, working: 3 });
     expect(needsText(1)).toBe("1 needs you");
     expect(needsText(2)).toBe("2 need you");
+  });
+
+  it("a withdrawn proposal is one line on its step, never a need", () => {
+    const w = toAsk(H, {
+      id: "pa1", session: "a", agent: "dun", sessionId: "a", cwd: greet.path, step: "1", kind: "approve", question: "Post it?", status: "withdrawn",
+      artifacts: [{ text: "Friday.", name: "post" }],
+      edits: [{ id: "pa1", session: "a", step: "1", kind: "withdrawn", version: 1, by: "person", at: "2026-12-22T10:00:00Z", reason: "the team does not need the post" }],
+    })!;
+    const as = asksOf(input({ logged: [row("a", greet.path, { title: "A" })], plans: [plan("a", greet.path, [{ id: "1", title: "Proposal: post for #team", status: "dropped" }])], closed: [w] }));
+    expect(as[0].state).not.toBe("needs");
+    expect(as[0].needs).toHaveLength(0);
+    const it = as[0].steps[0].items.find((i) => i.kind === "ask")!;
+    expect(it.ask?.id).toBe("pa1");
+    expect(it.status).toBe("");
+    expect(closedLine(it.ask!)).toBe("Withdrawn by you: the team does not need the post");
+    // Its plan no longer listed (every step closed): the line is under the ask itself.
+    const solo = asksOf(input({ logged: [row("a", greet.path, { title: "A" })], closed: [w] }));
+    expect(solo[0].needs).toHaveLength(0);
+    expect(solo[0].items.map((i) => i.key)).toEqual(["ask:pa1"]);
   });
 
   it("a descendant waiting on the person makes its ask need them", () => {

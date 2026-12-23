@@ -191,6 +191,9 @@ type inReq struct {
 	// proposal is the kept ask a request of the gateway's own stands for
 	// (proposalperm.go): its answer is the person's answer on that ask.
 	proposal string
+	// pver is that proposal's version the request shows: a revision asks
+	// anew, and the answer names the version shown (plansvc revise.go).
+	pver int
 }
 
 type session struct {
@@ -1312,8 +1315,8 @@ func (a *Agent) agentNote(p *process, m msg) {
 		a.onSteering(s, m) // steer.go
 		return
 	}
-	if m.method() == noteAgentView {
-		s.broadcast(m, nil) // a sub-agent's view: live only, never logged
+	if m.method() == noteAgentView || m.method() == noteProposalEdit {
+		s.broadcast(m, nil) // a sub-agent's view, a proposal's edit: live only, never logged
 		return
 	}
 	if m.method() == "session/update" {

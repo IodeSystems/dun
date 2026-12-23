@@ -666,7 +666,7 @@ describe("the proposals in Waiting on you", () => {
     askRow("approve", { id, at, question: "reply to Dana in #eng", use: "reply to Dana in #eng", why: "Dana asked when", artifacts, ...more });
   const pr = { label: "https://github.com/x/y/pull/12", link: "https://github.com/x/y/pull/12", version: "abc1234" };
 
-  it("one artifact: what it is and what Approve does, itemized, then its text open; Reject, Discuss, then Approve on the right", () => {
+  it("one artifact: what it is and what Approve does, itemized, then its text open; Reject, Discuss, Withdraw, then Approve on the right", () => {
     setPlansForTest("hz", { plans: [planRow], asks: [item("o1", "2026-12-16T10:00:00Z", [{ label: "reply", name: "reply", text: "Friday." }]), askRow("text")] });
     act(() => root.render(<PlansWin view="proposals" />));
     openRows();
@@ -684,7 +684,7 @@ describe("the proposals in Waiting on you", () => {
     expect(c.querySelector(".obText")!.closest("details")).toBeNull();
     expect(c.querySelectorAll(".obUse")).toHaveLength(1);
     expect(c.querySelectorAll(".obWhy")).toHaveLength(1);
-    expect([...c.querySelectorAll(".plActs button")].map((b) => b.textContent)).toEqual(["Reject", "Discuss", "Approve"]);
+    expect([...c.querySelectorAll(".plActs button")].map((b) => b.textContent)).toEqual(["Reject", "Discuss", "Withdraw", "Approve"]);
     expect(c.querySelector(".plActs button.primary")!.textContent).toBe("Approve");
   });
 

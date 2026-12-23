@@ -105,8 +105,10 @@ func Test_PlanImportGuards(t *testing.T) {
 		t.Errorf("second import: %v", err)
 	}
 	one := "# Plan: other\n\n## 1 [ ] only\ndone when: x\n"
-	if _, err := h.PlanImport(one, "", true); err != nil || len(h.currentPlan().Nodes) != 1 {
-		t.Errorf("replace: %v", err)
+	// A replace keeps the step it removes, dropped (Carl 2026-12-22).
+	if _, err := h.PlanImport(one, "", true); err != nil || h.currentPlan().Get("1").Title != "only" || h.currentPlan().Get("2") == nil ||
+		h.currentPlan().Get("2").Status != taskgraph.Dropped {
+		t.Errorf("replace: %v %+v", err, h.currentPlan().Nodes)
 	}
 	// Through the socket: the same.
 	if _, msg := ctlCall(t, h, h.control.token, "plan.import", map[string]any{"text": seedPlan}); !strings.Contains(msg, "--replace") {

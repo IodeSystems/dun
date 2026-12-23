@@ -24,7 +24,10 @@ There are three kinds of graph, in one schema:
   screen state, When a person's action, Then a screen state. The specs'
   states are the nodes, and their actions are the edges. The four goals are
   ux/goals/ (new-ask, discuss-artifact, finished-ask, approve-proposal),
-  each in the old view and the Asks view.
+  each in the old view and the Asks view. A proposal may bring its own
+  structure graph (`correct-proposal-structure.yaml`: the pieces its flow
+  touches, today's `current` and the change's statuses), so the desk's
+  graph of today stays all `current`.
 
 ## Schema
 
@@ -193,6 +196,9 @@ changes the data names a `chain`: the chain's states share one selection and
 each one's replay goes on from the one before, so the chain renders along a
 single replay, a picture at each state, in a machine of its own at each size
 (so no other picture sees what it did).
+**Phase.** A proposal that ships in increments marks each change, and
+each spec, with `phase: a|b|…` (a working system at every phase); a
+`current` node or edge has none.
 
 **Status.** Every node and edge has one. A proposal is a single file that
 carries both today and the change: what stays is `current`, and the rest is

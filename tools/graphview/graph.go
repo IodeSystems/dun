@@ -87,6 +87,8 @@ type Spec struct {
 	Text  string `yaml:"text" json:"text"`
 	Given string `yaml:"given" json:"given"`
 	Then  string `yaml:"then" json:"then"`
+	// Phase is the proposal's increment that carries it ("" none).
+	Phase string `yaml:"phase,omitempty" json:"phase,omitempty"`
 }
 
 // Node is a structure node (component, store, route, endpoint) or a flow's
@@ -107,6 +109,9 @@ type Node struct {
 	// variant (bin/graph-view --render draws them).
 	States    []State    `yaml:"states,omitempty" json:"states,omitempty"`
 	Artifacts []Artifact `yaml:"artifacts,omitempty" json:"artifacts,omitempty"`
+	// Phase is the proposal's increment that carries a change ("" none):
+	// a proposal ships in phases, each a working system.
+	Phase string `yaml:"phase,omitempty" json:"phase,omitempty"`
 }
 
 // State is a screen state's render: a fixture (ux/fixtures/<name>), what is
@@ -163,6 +168,7 @@ type Edge struct {
 	// that carry the step (components, store calls, routes, dund services).
 	Spec   string   `yaml:"spec,omitempty" json:"spec,omitempty"`
 	Serves []string `yaml:"serves,omitempty" json:"serves,omitempty"`
+	Phase  string   `yaml:"phase,omitempty" json:"phase,omitempty"`
 }
 
 // Cite is a place in the repo: a file and the symbol defined in it, or a
@@ -466,6 +472,9 @@ func check(root string, gs []*Graph, renders bool) []string {
 			for _, ct := range n.Source {
 				c.cite(g, where, ct)
 			}
+			if n.Phase != "" && n.Status == "current" {
+				c.fail(g, "%s: a phase is a change's: a current node has none", where)
+			}
 			if (n.Stuck == "") != (len(n.StuckAt) == 0) {
 				c.fail(g, "%s: stuck says why and stuck_at cites where in the code", where)
 			}
@@ -493,6 +502,9 @@ func check(root string, gs []*Graph, renders bool) []string {
 			}
 			if !statuses[e.Status] {
 				c.fail(g, "%s: status is current, added, removed or changed, not %q", where, e.Status)
+			}
+			if e.Phase != "" && e.Status == "current" {
+				c.fail(g, "%s: a phase is a change's: a current edge has none", where)
 			}
 			if g.structural() {
 				c.structureEdge(g, byName, where, e)

@@ -1,0 +1,504 @@
+name: correct-proposal-structure
+kind: structure
+title: "Correct an item, and talk it over in its room: what carries it (today, and the proposal)"
+summary: >-
+  The pieces that make, discuss, change and remove a proposal, an ask and a
+  plan step: the desk's card and discussion, the harness's discussion and
+  plan import, plansvc's propose, file-edit guard and ask store, and the
+  agents' briefs. A proposal (Carl 2026-12-22): an item is corrected in
+  place, keeping its id, so its discussion, chat and history stay attached;
+  each edit is a row in the chat. What is not current is the proposal.
+
+nodes:
+  # ---- the desk
+  - id: AskOpen
+    kind: component
+    status: current
+    group: Desk
+    title: "One ask, open"
+    summary: "Left: the ask's title and its plan (AskPlan). Right: the item in focus. Beside: its discussion when open."
+    source:
+      - {file: desk/src/asks/AsksView.tsx, symbol: AskOpen}
+      - {file: desk/src/asks/AskPane.tsx, symbol: AskFocus}
+    artifacts:
+      - {type: code, target: desk/src/asks/AsksView.tsx#AskOpen, title: "desk/src/asks/AsksView.tsx#AskOpen", relevance: "the code that carries it today", implies: "the graph's claim is checked against it: a change here must keep the edges drawn"}
+  - id: AskPlan
+    kind: component
+    status: current
+    group: Desk
+    title: "The ask's plan"
+    summary: "Each step a row (StepRow), its items below. A step's title is the plan's: an edit in place shows here at the next read."
+    source:
+      - {file: desk/src/asks/AskPane.tsx, symbol: AskPlan}
+      - {file: desk/src/asks/AskPane.tsx, symbol: StepRow}
+    artifacts:
+      - {type: code, target: desk/src/asks/AskPane.tsx#AskPlan, title: "desk/src/asks/AskPane.tsx#AskPlan", relevance: "the code that carries it today", implies: "the graph's claim is checked against it: a change here must keep the edges drawn"}
+  - id: ProposalDoc
+    kind: component
+    status: changed
+    phase: a
+    group: Desk
+    title: "Proposal document (the card)"
+    summary: >-
+      Today: What / On approve / Why and the artifact, of the one version
+      the ask holds. Proposed: a line "v2 · revised in discussion" under the
+      title, and "Earlier versions" folded below, each with its artifact and
+      why; Approve answers the version shown.
+    source:
+      - {file: desk/src/plans/ProposalDoc.tsx, symbol: ProposalDoc}
+    artifacts:
+      - {type: code, target: desk/src/plans/ProposalDoc.tsx#ProposalDoc, title: "desk/src/plans/ProposalDoc.tsx#ProposalDoc", relevance: "the code the change edits (phase a)", implies: "the change lands here; its tests go in this package"}
+  - id: AskAnswerBar
+    kind: component
+    status: changed
+    phase: a
+    group: Desk
+    title: "Approve, Send back, Discuss"
+    summary: "Today: the answer names the ask id. Proposed: it names the version on screen too, so an approval cannot land on a version the person did not see."
+    source:
+      - {file: desk/src/plans/AskAnswerBar.tsx, symbol: AskAnswerBar}
+    artifacts:
+      - {type: code, target: desk/src/plans/AskAnswerBar.tsx#AskAnswerBar, title: "desk/src/plans/AskAnswerBar.tsx#AskAnswerBar", relevance: "the code the change edits (phase a)", implies: "the change lands here; its tests go in this package"}
+  - id: DiscussPane
+    kind: component
+    status: current
+    group: Desk
+    title: "Discussion beside the item"
+    summary: "The item's discussion (ItemDiscussion), keyed by its step: it stays attached for as long as the step keeps its id."
+    source:
+      - {file: desk/src/asks/AskPane.tsx, symbol: DiscussPane}
+      - {file: desk/src/plans/Discussion.tsx, symbol: discussionKey}
+    artifacts:
+      - {type: code, target: desk/src/asks/AskPane.tsx#DiscussPane, title: "desk/src/asks/AskPane.tsx#DiscussPane", relevance: "the code that carries it today", implies: "the graph's claim is checked against it: a change here must keep the edges drawn"}
+  - id: ItemDiscussion
+    kind: component
+    status: current
+    group: Desk
+    title: "ItemDiscussion (the lookup, then the chat)"
+    summary: "Looks the item's discussion up on its owner's engine (store.discuss); null (the owner's connection has not said initialize yet, and the lookup is not tried again) shows the owner's own chat under the same \"About … · discussion\" head, so the person's words reach the main agent."
+    source:
+      - {file: desk/src/plans/Discussion.tsx, symbol: ItemDiscussion}
+      - {file: desk/src/store.ts, symbol: discuss}
+    artifacts:
+      - {type: code, target: desk/src/plans/Discussion.tsx#ItemDiscussion, title: "desk/src/plans/Discussion.tsx#ItemDiscussion", relevance: "the code that carries it today", implies: "the graph's claim is checked against it: a change here must keep the edges drawn"}
+  - id: AskRow
+    kind: component
+    status: current
+    group: Desk
+    title: "A row in Needs you"
+    summary: "One row per open ask: two open asks for the same post are two identical rows."
+    source:
+      - {file: desk/src/asks/AsksView.tsx, symbol: AskRow}
+    artifacts:
+      - {type: code, target: desk/src/asks/AsksView.tsx#AskRow, title: "desk/src/asks/AsksView.tsx#AskRow", relevance: "the code that carries it today", implies: "the graph's claim is checked against it: a change here must keep the edges drawn"}
+  - id: asksData
+    kind: store
+    status: current
+    group: Desk
+    title: "Contexts and asks, derived"
+    summary: "Re-read every 4 s while shown: asksOf over the plans and their open asks."
+    source:
+      - {file: desk/src/asks/data.ts, symbol: useAsks}
+      - {file: desk/src/asks/model.ts, symbol: asksOf}
+    artifacts:
+      - {type: code, target: desk/src/asks/data.ts#useAsks, title: "desk/src/asks/data.ts#useAsks", relevance: "the code that carries it today", implies: "the graph's claim is checked against it: a change here must keep the edges drawn"}
+  - id: chatRows
+    kind: component
+    status: changed
+    phase: a
+    group: Desk
+    title: "The chat's rows"
+    summary: >-
+      Today: dun's and dund's notices to the model are left out of what the
+      person sees, so a plan change shows nowhere in the chat. Proposed: an
+      edit entry is its own row, in the main chat and in the item's
+      discussion: "Edited step 2: <old title> → <new title>" with the
+      details' diff folded and the why shown; "Removed step 3: <title> —
+      <why>"; "Revised proposal step 3 to v2: <why>".
+    source:
+      - {file: desk/src/sessions.ts, text: "dun's or dund's notice to the model is not what the session said"}
+    artifacts:
+      - {type: code, target: desk/src/sessions.ts, title: "desk/src/sessions.ts", relevance: "the code the change edits (phase a)", implies: "the change lands here; its tests go in this package"}
+  - id: EditRow
+    kind: component
+    status: added
+    phase: a
+    group: Desk
+    title: "Edit row (new)"
+    summary: "One row for one plan-edit entry: the verb, the step, old → new title, the why; the details' diff in a fold. Same in the old view and the Asks view (both draw the transcript)."
+    artifacts:
+      - {type: doc, target: ux/goals/revise-proposal.md, title: "ux/goals/revise-proposal.md", relevance: "the goal this added piece serves (phase a); there is no code yet", implies: "the goal's trial passing is what shows this piece done"}
+  # ---- the gateway and dund
+  - id: epAnswer
+    kind: endpoint
+    status: changed
+    phase: a
+    group: Gateway and dund
+    title: "POST /plans/answer"
+    summary: "The person's answer. Proposed: refused when the ask's version is newer than the one answered (\"revised to v2 while you looked\"), so the approval binds what was shown."
+    source:
+      - {file: internal/acpgw/plans.go, symbol: servePlansAnswer}
+    artifacts:
+      - {type: code, target: internal/acpgw/plans.go#servePlansAnswer, title: "internal/acpgw/plans.go#servePlansAnswer", relevance: "the code the change edits (phase a)", implies: "the change lands here; its tests go in this package"}
+  - id: askStore
+    kind: store
+    status: changed
+    phase: a
+    group: Gateway and dund
+    title: "The ask store (plan-asks.json)"
+    summary: >-
+      Today: an ask per (session, step); a re-ask of the step (Put) gets a
+      new id; Update and Drop exist, and no agent verb uses them; a proposal
+      leaves only by the person's answer (decided). Proposed: an ask keeps
+      its id across revisions, with version and history (each version's
+      artifacts' prints, why, by, at), through Update; a withdrawal is a
+      decided record with status withdrawn and the why.
+    source:
+      - {file: internal/plansvc/asks.go, symbol: Put}
+      - {file: internal/plansvc/asks.go, symbol: Update}
+      - {file: internal/plansvc/asks.go, symbol: Drop}
+    artifacts:
+      - {type: code, target: internal/plansvc/asks.go#Put, title: "internal/plansvc/asks.go#Put", relevance: "the code the change edits (phase a)", implies: "the change lands here; its tests go in this package"}
+  - id: prune
+    kind: service
+    status: current
+    group: Gateway and dund
+    title: "Open asks pruned at each listing"
+    summary: "An ask whose step is gone or no longer blocked is dropped as dund lists (StillOpen): silently, with no record and no word to its discussion."
+    source:
+      - {file: internal/plansvc/asks.go, symbol: StillOpen}
+      - {file: internal/dund/planasks.go, text: "return !plansvc.StillOpen(r, v)"}
+    artifacts:
+      - {type: code, target: internal/plansvc/asks.go#StillOpen, title: "internal/plansvc/asks.go#StillOpen", relevance: "the code that carries it today", implies: "the graph's claim is checked against it: a change here must keep the edges drawn"}
+  # ---- plansvc
+  - id: propose
+    kind: service
+    status: changed
+    phase: a
+    group: plansvc
+    title: "propose"
+    summary: >-
+      Today: every call adds a new [!] step and a new ask; nothing compares
+      it with what already waits. Proposed: --revise <id> supersedes a
+      pending proposal in place (same step, same ask id, version + 1); a
+      plain propose whose use or artifact (a link, a text's name) matches a
+      pending proposal of the same session is refused: "pa3 (step 3) waits
+      with the same use: revise it (dunctl propose --revise pa3 …) or
+      withdraw it".
+    source:
+      - {file: internal/plansvc/propose.go, symbol: Propose}
+      - {file: internal/plansvc/propose.go, symbol: ProposalStep}
+    artifacts:
+      - {type: code, target: internal/plansvc/propose.go#Propose, title: "internal/plansvc/propose.go#Propose", relevance: "the code the change edits (phase a)", implies: "the change lands here; its tests go in this package"}
+  - id: proposalGuard
+    kind: service
+    status: changed
+    phase: a
+    group: plansvc
+    title: "proposalGuard (file edits of a proposal's step)"
+    summary: "A file edit may not make, change or close a proposal's step, \"propose again for anything new\". Kept for file edits; the refusal names --revise and withdraw instead of propose again."
+    source:
+      - {file: internal/plansvc/edit.go, symbol: proposalGuard}
+    artifacts:
+      - {type: code, target: internal/plansvc/edit.go#proposalGuard, title: "internal/plansvc/edit.go#proposalGuard", relevance: "the code the change edits (phase a)", implies: "the change lands here; its tests go in this package"}
+  - id: planEditVerb
+    kind: service
+    status: added
+    phase: a
+    group: plansvc
+    title: "dunctl plan edit (new)"
+    summary: >-
+      dunctl plan edit <step> --title "…" --details "…" --why "…": the step
+      changed in place through Plan.Edit (the file's ratchet, unchanged),
+      its id kept, its version + 1; dunctl plan drop <step> --why "…" for a
+      removal (dropped, never deleted). Each writes an edit entry. A
+      discussion may edit its own item's title and details; the owner is
+      told (one Resolution).
+    artifacts:
+      - {type: doc, target: ux/goals/revise-proposal.md, title: "ux/goals/revise-proposal.md", relevance: "the goal this added piece serves (phase a); there is no code yet", implies: "the goal's trial passing is what shows this piece done"}
+  - id: withdrawVerb
+    kind: service
+    status: added
+    phase: a
+    group: plansvc
+    title: "dunctl withdraw (new)"
+    summary: >-
+      dunctl withdraw <id> --why "…": the owner, or the item's discussion,
+      closes a pending proposal or ask: the step dropped ("withdrawn: why"),
+      the ask out of the store, a decided record "withdrawn" (so --status
+      says it), the discussion told and ended with its report, an edit
+      entry in both chats.
+    artifacts:
+      - {type: doc, target: ux/goals/withdraw-proposal.md, title: "ux/goals/withdraw-proposal.md", relevance: "the goal this added piece serves (phase a); there is no code yet", implies: "the goal's trial passing is what shows this piece done"}
+  - id: editEntry
+    kind: store
+    status: added
+    phase: a
+    group: plansvc
+    title: "The edit entry (new transcript entry)"
+    summary: "An ordinary transcript entry (kind plan-edit): step, verb (edited, revised, removed, withdrawn), old and new title, the details' diff, why, by, version. Appended to the owner's transcript and the item's discussion's; fixtures carry it."
+    artifacts:
+      - {type: doc, target: ux/goals/revise-proposal.md, title: "ux/goals/revise-proposal.md", relevance: "the goal this added piece serves (phase a); there is no code yet", implies: "the goal's trial passing is what shows this piece done"}
+  # ---- the harness
+  - id: discussBrief
+    kind: service
+    status: changed
+    phase: a
+    group: harness
+    title: "A discussion's brief"
+    summary: "Today: a proposal is revised by sending it to the parent \"as a new item\", the item stays. Proposed: discussing is how the item is corrected; revise it in place (dunctl propose --revise <id>), edit a step (dunctl plan edit), withdraw it (dunctl withdraw <id> --why) when the person asks."
+    source:
+      - {file: internal/harness/discuss.go, symbol: discussBrief}
+    artifacts:
+      - {type: code, target: internal/harness/discuss.go#discussBrief, title: "internal/harness/discuss.go#discussBrief", relevance: "the code the change edits (phase a)", implies: "the change lands here; its tests go in this package"}
+  - id: reviseToParent
+    kind: service
+    status: changed
+    phase: a
+    group: harness
+    title: "A discussion's dunctl propose"
+    summary: "Today: checked, then sent to the parent as a notice: \"propose the revision as a new item … Your step stays\". Proposed: applied as --revise of its own item, in place; the parent is told what changed, and is not asked to propose."
+    source:
+      - {file: internal/harness/discuss.go, symbol: reviseToParent}
+    artifacts:
+      - {type: code, target: internal/harness/discuss.go#reviseToParent, title: "internal/harness/discuss.go#reviseToParent", relevance: "the code the change edits (phase a)", implies: "the change lands here; its tests go in this package"}
+  - id: discussionOf
+    kind: service
+    status: current
+    group: harness
+    title: "A discussion found by its step"
+    summary: "One discussion per item, keyed by the step id in the child's record. A step that keeps its id keeps its discussion; a plan replaced under it leaves it on an id that is gone or is now another step."
+    source:
+      - {file: internal/harness/discuss.go, symbol: discussionOf}
+    artifacts:
+      - {type: code, target: internal/harness/discuss.go#discussionOf, title: "internal/harness/discuss.go#discussionOf", relevance: "the code that carries it today", implies: "the graph's claim is checked against it: a change here must keep the edges drawn"}
+  - id: planImport
+    kind: service
+    status: changed
+    phase: a
+    group: harness
+    title: "dunctl plan import --replace"
+    summary: >-
+      Today: the file's plan replaces the stored one whole (Merge(nil, g)):
+      steps not in it are gone with no drop and no account, ids are the
+      file's, the per-step records reset, the proposal guard is not run,
+      and the only word is an aside to the model. Proposed: a rare
+      whole-plan reset, refused while a proposal or an ask is pending
+      (withdraw them first), each removed step recorded as dropped; the
+      briefs point to plan edit.
+    source:
+      - {file: internal/harness/import.go, symbol: PlanImport}
+      - {file: internal/plansvc/verbs.go, symbol: CheckReplace}
+      - {file: internal/plansvc/verbs.go, symbol: ParseImport}
+    artifacts:
+      - {type: code, target: internal/harness/import.go#PlanImport, title: "internal/harness/import.go#PlanImport", relevance: "the code the change edits (phase a)", implies: "the change lands here; its tests go in this package"}
+  - id: briefs
+    kind: service
+    status: changed
+    phase: a
+    group: harness
+    title: "The main agent's rules (strategies, outbox)"
+    summary: "Today: \"never delete a step\", \"a changed one is a new proposal\", \"Rejected: revise it and propose again\"; nothing says a pending item can be revised or withdrawn. Proposed: one short bullet naming plan edit, propose --revise and withdraw; the outbox's \"a changed one is a new proposal\" stays for an approved one."
+    source:
+      - {file: internal/plansvc/strategies.go, symbol: Strategies}
+      - {file: internal/plansvc/strategies.go, symbol: OutboxStrategy}
+    artifacts:
+      - {type: code, target: internal/plansvc/strategies.go#Strategies, title: "internal/plansvc/strategies.go#Strategies", relevance: "the code the change edits (phase a)", implies: "the change lands here; its tests go in this package"}
+  - id: cli
+    kind: service
+    status: changed
+    phase: a
+    group: harness
+    title: "dunctl's verbs"
+    summary: "Today: propose and plan import; no withdraw, no plan edit, and propose has no --revise. Proposed: the three verbs, each with its help naming when to use it."
+    source:
+      - {file: internal/ctl/cli.go, text: '{Name: "propose", Method: "propose"'}
+      - {file: internal/ctl/cli.go, text: '{Group: "plan", Name: "import", Method: "plan.import"'}
+    artifacts:
+      - {type: code, target: internal/ctl/cli.go, title: "internal/ctl/cli.go", relevance: "the code the change edits (phase a)", implies: "the change lands here; its tests go in this package"}
+
+  # ---- feature 2: deltas, rooms, contributions (phases b, c, d)
+  - id: route
+    kind: service
+    status: changed
+    phase: b
+    group: Deltas
+    title: "plansvc.Route: who hears a plan's change"
+    summary: >-
+      Today: whoever works each changed step, except the writer: a child
+      working a [>] step hears another's edit (wakes); the session agent
+      hears a change by anyone else (a child's edit of its own step); a
+      delegated step's owner hears a contract change. Not told: a
+      discussion of the item; the workers of the steps that need: the
+      changed one in this plan (only a reopened need is said); the person
+      (the notice is the model's). Proposed: the same rule, plus those two,
+      as "upstream changed: step 2 …", and every notice also a room event.
+    source:
+      - {file: internal/plansvc/notice.go, symbol: Route}
+      - {file: internal/harness/plantell.go, symbol: queueTells}
+    artifacts:
+      - {type: code, target: internal/plansvc/notice.go#Route, title: "internal/plansvc/notice.go#Route", relevance: "the code the change edits (phase b)", implies: "the change lands here; its tests go in this package"}
+  - id: resolution
+    kind: service
+    status: current
+    group: Deltas
+    title: "plansvc.Resolution: one wake for every resolution"
+    summary: "An item answered, confirmed, corrected or revised, as one notice to its owner. A discussion that changed a file it discusses tells the owner with it (Event revised)."
+    source:
+      - {file: internal/plansvc/notice.go, symbol: Resolution}
+      - {file: internal/harness/discussitem.go, text: 'plansvc.Resolution{Item: ref, Event: "revised", What: what, Wake: open}'}
+    artifacts:
+      - {type: code, target: internal/plansvc/notice.go#Resolution, title: "internal/plansvc/notice.go#Resolution", relevance: "the code that carries it today", implies: "the graph's claim is checked against it: a change here must keep the edges drawn"}
+  - id: notifyWake
+    kind: service
+    status: current
+    group: Deltas
+    title: "notifyAndWake, a child's ask to its parent"
+    summary: "A sub-agent's word to its parent is a notice that wakes it (a discussion's revision, its dunctl ask); the parent answers with dunctl agent tell. Both are hidden from the person."
+    source:
+      - {file: internal/harness/bgjob.go, symbol: notifyAndWake}
+      - {file: internal/harness/askctl.go, symbol: askedParent}
+    artifacts:
+      - {type: code, target: internal/harness/bgjob.go#notifyAndWake, title: "internal/harness/bgjob.go#notifyAndWake", relevance: "the code that carries it today", implies: "the graph's claim is checked against it: a change here must keep the edges drawn"}
+  - id: xneeds
+    kind: service
+    status: current
+    group: Deltas
+    title: "XNeeds: another plan's need closed, dropped, reopened"
+    summary: "Across plans, a need's state change is delivered to the dependent plan (wakes). A change of the needed step's content with no status change is not."
+    source:
+      - {file: internal/plansvc/xneeds.go, symbol: XNeeds}
+    artifacts:
+      - {type: code, target: internal/plansvc/xneeds.go#XNeeds, title: "internal/plansvc/xneeds.go#XNeeds", relevance: "the code that carries it today", implies: "the graph's claim is checked against it: a change here must keep the edges drawn"}
+  - id: downstreamTell
+    kind: service
+    status: added
+    phase: b
+    group: Deltas
+    title: "Upstream changed (new)"
+    summary: "An edit of a step tells the workers of every open step that needs: it (in this plan, and through XNeeds in others), and marks a pending proposal that needs it \"upstream changed\" on its card; each told agent may accept, question or object (phase c)."
+    artifacts:
+      - {type: doc, target: docs/asks.md#one-discussion-per-item-carl-2026-12-18, title: "docs/asks.md: one discussion per item", relevance: "the rule the node room (phase b) grows from; there is no code yet", implies: "the room is the item's one discussion, kept append-only, not a second chat"}
+  - id: nodeRoom
+    kind: store
+    status: added
+    phase: c
+    group: Rooms
+    title: "A room per node (new)"
+    summary: >-
+      dund keeps, per (session, step), the node's conversation: members
+      (the person, the root agent, sub #N, the item's discussion, another
+      session) each with a role; posts (each a contribution), edit and
+      delta events, mentions, and a read mark per member, which is also an
+      agent's pending queue (aw4's channel model: the person is a
+      participant like any other). The node's discussion and its worker
+      post here; what each tells another is a post, not a hidden wake.
+    artifacts:
+      - {type: doc, target: docs/asks.md#one-discussion-per-item-carl-2026-12-18, title: "docs/asks.md: one discussion per item", relevance: "the rule the node room (phase c) grows from; there is no code yet", implies: "the room is the item's one discussion, kept append-only, not a second chat"}
+  - id: mentions
+    kind: service
+    status: added
+    phase: c
+    group: Rooms
+    title: "@mentions (new)"
+    summary: "@root, @sub2, @step3, @you: a post that names a member notifies it (wakes an agent, counts as unread for the person). An agent's post reaches another agent only when it mentions it (aw4: two agents cannot feed each other unaddressed); the person's posts reach every agent member."
+    artifacts:
+      - {type: doc, target: docs/asks.md#one-discussion-per-item-carl-2026-12-18, title: "docs/asks.md: one discussion per item", relevance: "the rule the node room (phase c) grows from; there is no code yet", implies: "the room is the item's one discussion, kept append-only, not a second chat"}
+  - id: negotiate
+    kind: service
+    status: added
+    phase: c
+    group: Rooms
+    title: "Accept, question, object (new)"
+    summary: "A told agent answers a delta in the room: dunctl room post --step N \"@root …\" with --accept, --question or --object. An objection the owner does not settle in one exchange becomes an ask of the person on the node."
+    artifacts:
+      - {type: doc, target: docs/asks.md#one-discussion-per-item-carl-2026-12-18, title: "docs/asks.md: one discussion per item", relevance: "the rule the node room (phase c) grows from; there is no code yet", implies: "the room is the item's one discussion, kept append-only, not a second chat"}
+  - id: RoomView
+    kind: component
+    status: added
+    phase: c
+    group: Rooms
+    title: "The room's bubbles (new)"
+    summary: "Each post a bubble with its author's name and role (you · root · sub #2 · discussion of step 3 · session \"ledger\"), mentions highlighted, edits and deltas as rows; the composer addresses @members. One view for the old view's queue pane and the Asks view's DiscussPane."
+    artifacts:
+      - {type: doc, target: docs/asks.md#one-discussion-per-item-carl-2026-12-18, title: "docs/asks.md: one discussion per item", relevance: "the rule the node room (phase c) grows from; there is no code yet", implies: "the room is the item's one discussion, kept append-only, not a second chat"}
+  - id: contribution
+    kind: service
+    status: added
+    phase: d
+    group: Contributions
+    title: "Contribution vs process (new)"
+    summary: "A turn's contribution is what the agent says to the room (its final text, or an explicit post); its process is the thinking and tool calls. The room shows contributions; each bubble's process is a fold (or a Process tab). dun's own notices to a model (nudges, briefs, wakes) are process, never a bubble."
+    artifacts:
+      - {type: doc, target: docs/asks.md#one-discussion-per-item-carl-2026-12-18, title: "docs/asks.md: one discussion per item", relevance: "the rule the node room (phase d) grows from; there is no code yet", implies: "the room is the item's one discussion, kept append-only, not a second chat"}
+  - id: ProcessFold
+    kind: component
+    status: added
+    phase: d
+    group: Contributions
+    title: "▸ how it got there (new)"
+    summary: "Under a bubble: that turn's thinking, tool calls and the notices it read, folded."
+    artifacts:
+      - {type: doc, target: docs/asks.md#one-discussion-per-item-carl-2026-12-18, title: "docs/asks.md: one discussion per item", relevance: "the rule the node room (phase d) grows from; there is no code yet", implies: "the room is the item's one discussion, kept append-only, not a second chat"}
+  - id: leaks
+    kind: service
+    status: changed
+    phase: d
+    group: Contributions
+    title: "What reaches the chat that is not a contribution"
+    summary: "Today: dun-acp's rename nudge (\"Not from the person: name this session…\") and \"Reloaded by the agent\" show in the chat; a discussion's brief is its first user message. Proposed: all three are process (ProcessFold), tagged where they are made."
+    source:
+      - {file: internal/acpgw/names.go, text: "Not from the person: name this session for the task at hand"}
+      - {file: internal/harness/discuss.go, text: "Discuss one item with the person: your parent's %s, step %s of its plan"}
+    artifacts:
+      - {type: code, target: internal/acpgw/names.go, title: "internal/acpgw/names.go", relevance: "the code the change edits (phase d)", implies: "the change lands here; its tests go in this package"}
+
+edges:
+  - {from: AskOpen, to: AskPlan, kind: uses, status: current}
+  - {from: AskOpen, to: ProposalDoc, kind: uses, status: current}
+  - {from: AskOpen, to: DiscussPane, kind: uses, status: current}
+  - {from: AskOpen, to: AskAnswerBar, kind: uses, status: current}
+  - {from: AskAnswerBar, to: epAnswer, kind: calls, status: changed, phase: a}
+  - {from: AskRow, to: asksData, kind: reads, status: current}
+  - {from: AskOpen, to: asksData, kind: reads, status: current}
+  - {from: asksData, to: askStore, kind: reads, status: current, wire: [{file: desk/src/asks/data.ts, text: 'import { refreshPlans, usePlans } from "../plans/plans";'}, {file: internal/acpgw/plans.go, text: 'dundAsk(ctx, sock, &proto.PlanList{})'}]}
+  - {from: DiscussPane, to: ItemDiscussion, kind: uses, status: current}
+  - {from: ItemDiscussion, to: chatRows, kind: uses, status: current, wire: [{file: desk/src/plans/Discussion.tsx, text: 'import { ChatPane } from "../artifact/ChatPane";'}, {file: desk/src/sessions.ts, text: "dun's or dund's notice to the model is not what the session said"}]}
+  - {from: chatRows, to: EditRow, kind: uses, status: added, phase: a}
+  - {from: EditRow, to: editEntry, kind: reads, status: added, phase: a}
+  - {from: epAnswer, to: askStore, kind: calls, status: current, wire: [{file: internal/acpgw/plans.go, text: 'dundAsk(ctx, sock, &b)'}, {file: internal/dund/planasks.go, text: 'func (s *Service) PlanAnswer(principal string, p proto.PlanAnswer)'}]}
+  - {from: prune, to: askStore, kind: calls, status: current}
+  - {from: propose, to: askStore, kind: calls, status: changed, phase: a, wire: [{file: internal/plansvc/propose.go, symbol: Propose}, {file: internal/dund/planasks.go, text: 's.asks.PutAsk(from.owner, a)'}]}
+  - {from: reviseToParent, to: propose, kind: calls, status: changed, phase: a}
+  - {from: discussBrief, to: reviseToParent, kind: uses, status: current, wire: [{file: internal/harness/discuss.go, symbol: discussBrief}, {file: internal/harness/propose.go, text: 'ch.reviseToParent(plansvc.ProposeOpts{'}]}
+  - {from: discussBrief, to: withdrawVerb, kind: uses, status: added, phase: a}
+  - {from: discussBrief, to: planEditVerb, kind: uses, status: added, phase: a}
+  - {from: briefs, to: withdrawVerb, kind: uses, status: added, phase: a}
+  - {from: briefs, to: planEditVerb, kind: uses, status: added, phase: a}
+  - {from: briefs, to: planImport, kind: uses, status: changed, phase: a, wire: [{file: internal/plansvc/strategies.go, text: 'You own a plan: the file plan.md'}, {file: internal/harness/import.go, symbol: PlanImport}]}
+  - {from: cli, to: withdrawVerb, kind: calls, status: added, phase: a}
+  - {from: cli, to: planEditVerb, kind: calls, status: added, phase: a}
+  - {from: cli, to: propose, kind: calls, status: current, wire: [{file: internal/ctl/cli.go, text: '{Name: "propose", Method: "propose"'}, {file: internal/harness/propose.go, text: 'func (h *Harness) propose(ctx context.Context, o plansvc.ProposeOpts)'}]}
+  - {from: cli, to: planImport, kind: calls, status: current, wire: [{file: internal/ctl/cli.go, text: '{Group: "plan", Name: "import", Method: "plan.import"'}, {file: internal/harness/import.go, symbol: PlanImport}]}
+  - {from: withdrawVerb, to: askStore, kind: calls, status: added, phase: a}
+  - {from: withdrawVerb, to: editEntry, kind: calls, status: added, phase: a}
+  - {from: withdrawVerb, to: discussionOf, kind: calls, status: added, phase: a}
+  - {from: planEditVerb, to: editEntry, kind: calls, status: added, phase: a}
+  - {from: propose, to: editEntry, kind: calls, status: added, phase: a}
+  - {from: planImport, to: prune, kind: uses, status: removed, phase: a, wire: [{file: internal/harness/import.go, text: 'err = r.save(next, "")'}, {file: internal/dund/planasks.go, text: "return !plansvc.StillOpen(r, v)"}]}
+  - {from: planImport, to: discussionOf, kind: uses, status: removed, phase: a, wire: [{file: internal/harness/import.go, text: 'err = r.save(next, "")'}, {file: internal/harness/discuss.go, symbol: discussionOf}]}
+  - {from: proposalGuard, to: propose, kind: uses, status: current, wire: [{file: internal/plansvc/edit.go, symbol: proposalGuard}, {file: internal/plansvc/propose.go, symbol: ProposalStep}]}
+  - {from: route, to: downstreamTell, kind: uses, status: added, phase: b}
+  - {from: planEditVerb, to: route, kind: calls, status: added, phase: b}
+  - {from: route, to: xneeds, kind: uses, status: added, phase: b}
+  - {from: downstreamTell, to: nodeRoom, kind: calls, status: added, phase: c}
+  - {from: resolution, to: nodeRoom, kind: calls, status: added, phase: c}
+  - {from: notifyWake, to: nodeRoom, kind: calls, status: added, phase: c}
+  - {from: mentions, to: nodeRoom, kind: reads, status: added, phase: c}
+  - {from: negotiate, to: nodeRoom, kind: calls, status: added, phase: c}
+  - {from: RoomView, to: nodeRoom, kind: reads, status: added, phase: c}
+  - {from: DiscussPane, to: RoomView, kind: uses, status: added, phase: c}
+  - {from: RoomView, to: ProcessFold, kind: uses, status: added, phase: d}
+  - {from: contribution, to: nodeRoom, kind: calls, status: added, phase: d}
+  - {from: leaks, to: ProcessFold, kind: uses, status: added, phase: d}
+  - {from: editEntry, to: nodeRoom, kind: calls, status: added, phase: c}
