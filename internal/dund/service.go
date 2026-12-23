@@ -652,12 +652,10 @@ func (s *Service) Send(principal, id string, c proto.Command) error {
 	if u, ok := c.Payload.(*proto.User); ok && automatic(u) {
 		return ses.send(c) // a program's: a plan owner may queue it
 	}
-	first := s.firstWords(ses, c)
-	if err := ses.sendPerson(stampAnswer(c, principal)); err != nil {
-		return err
-	}
-	s.modelSaid(principal, ses.id, first) // its ask's words, in the model now (model.go)
-	return nil
+	said := s.personSaidOf(ses, c)
+	err = ses.sendPerson(stampAnswer(c, principal))
+	s.modelSaid(principal, ses.id, said, err) // in the model now (model.go)
+	return err
 }
 
 // Poll returns the session's events after seq after (of epoch epoch; see

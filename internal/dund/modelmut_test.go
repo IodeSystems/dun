@@ -404,24 +404,40 @@ func TestModelFirstWordsOverTheSocket(t *testing.T) {
 	defer sub.Close()
 	st := &stream{t: t, sub: sub, recs: map[string]proto.Record{}, seen: map[string][]proto.Record{}}
 	st.apply(first)
-	a.send("c2", id, &proto.User{Content: "plan and write a welcome note"})
+	a.send("c2", id, &proto.User{Content: "slow"})
 	a.until(ackOf("c2"))
 	st.until("the words", func(r map[string]proto.Record) bool {
 		c := chatOf(t, r, id)
-		return c != nil && c.Ask != nil && c.Title == "plan and write a welcome note"
+		return c != nil && c.Ask != nil && c.Title == "slow"
 	})
+	asked := false
 	for _, v := range st.seen[id] {
-		if c, _ := v.Chat(); c.Ask != nil && c.Title != "plan and write a welcome note" {
+		c, _ := v.Chat()
+		if c.Ask == nil {
+			continue
+		}
+		if c.Title != "slow" {
 			t.Fatalf("an ask titled %q before its words", c.Title)
 		}
+		if !asked && c.Ask.State == proto.AskDone {
+			var ss []string
+			for _, w := range st.seen[id] {
+				cw, _ := w.Chat()
+				if cw.Ask != nil {
+					ss = append(ss, cw.Ask.State+"/"+cw.Light.Run)
+				}
+			}
+			t.Fatalf("an ask just asked drawn done before its turn began: %v", ss)
+		}
+		asked = true
 	}
-	if a := svc.models.reads.words(id); a != "plan and write a welcome note" {
+	if a := svc.models.reads.words(id); a != "slow" {
 		t.Fatalf("kept words %q", a)
 	}
 	// A later message is not its first words.
-	a.send("c3", id, &proto.User{Content: "and another"})
+	a.send("c3", id, &proto.User{Content: "finish"})
 	a.until(ackOf("c3"))
-	if a := svc.models.reads.words(id); a != "plan and write a welcome note" {
+	if a := svc.models.reads.words(id); a != "slow" {
 		t.Fatalf("kept words %q", a)
 	}
 }

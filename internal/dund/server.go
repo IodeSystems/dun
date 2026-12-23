@@ -758,10 +758,9 @@ func (c *conn) handle(cmd proto.Command) {
 			if u, ok := cmd.Payload.(*proto.User); ok && automatic(u) {
 				err = ses.send(cmd) // a program's: a plan owner may queue it
 			} else {
-				first := svc.firstWords(ses, cmd)
-				if err = ses.sendPerson(stampAnswer(cmd, c.who)); err == nil {
-					svc.modelSaid(c.who, ses.id, first) // its ask's words, in the model now (model.go)
-				}
+				said := svc.personSaidOf(ses, cmd)
+				err = ses.sendPerson(stampAnswer(cmd, c.who))
+				svc.modelSaid(c.who, ses.id, said, err) // in the model now (model.go)
 			}
 		}
 		if a, ok := p.(*proto.AgentCmd); ok && err == nil {

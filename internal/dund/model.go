@@ -139,6 +139,10 @@ func (s *Service) modelHook(id string, ev proto.Event) {
 		return
 	}
 	s.models.reads.dirtySession(id)
+	switch ev.Type {
+	case "turn_state", "done", "error": // its engine says how its turn stands
+		s.models.reads.await(id, false)
+	}
 	if i := strings.LastIndexByte(id, '.'); i > 0 { // a hosted sub-agent's row is its parent's to take (hosted.go)
 		s.models.reads.dirtySession(id[:i])
 	}
@@ -242,6 +246,9 @@ func (s *Service) modelInput(principal string) proto.ModelInput {
 		} else {
 			ms.Prompt = h.reads.words(r.ID) // what the person said first, as dund passed it on
 		}
+		if ms.State != proto.SessionBusy && ms.State != proto.SessionAsking && h.reads.awaits(r.ID) {
+			ms.State = proto.SessionBusy // the person's message is on its way to the engine: its turn is starting
+		}
 		if t, err := time.Parse(time.RFC3339, r.LastActive); err == nil {
 			ms.Updated = t
 		}
@@ -331,25 +338,49 @@ func (s *Service) modelSettled(principal, id string, err error) {
 	m.store.SetMarks(map[string]*hostmodel.Mark{id: {State: proto.RecFailed, Pending: &p}})
 }
 
-// firstWords is the person's words in c when they are the first said in
-// session ses (nothing asked in it before, in this dund's life or its
-// transcript): its ask's words. "" otherwise.
-func (s *Service) firstWords(ses *session, c proto.Command) string {
-	u, ok := c.Payload.(*proto.User)
-	if !ok || u.Auto || ses.host != nil || s.models.reads.hasWords(ses.id) || harness.SessionAsked(ses.workspace, ses.id) {
-		return ""
-	}
-	return u.Content
+// personSaid is what the model takes of c, a command of the person's to
+// session ses, before it is sent: whether it is a message (a turn starts
+// on it), and its words when they are the first said in the session
+// (nothing asked in it before, in this dund's life or its transcript):
+// its ask's words.
+type personSaid struct {
+	message bool
+	first   string
 }
 
-// modelSaid notes the person's words to session id (its first are its
-// ask's words: the model has them as dund passes them on, not when a
-// later read of its log does) and derives the model now.
-func (s *Service) modelSaid(principal, id, words string) {
-	if strings.TrimSpace(words) == "" {
+// personSaidOf marks the session awaiting its turn before c goes (its
+// engine may answer before the send returns); modelSaid takes the rest
+// once it went.
+func (s *Service) personSaidOf(ses *session, c proto.Command) personSaid {
+	u, ok := c.Payload.(*proto.User)
+	if !ok || u.Auto || ses.host != nil {
+		return personSaid{}
+	}
+	p := personSaid{message: true}
+	if !s.models.reads.hasWords(ses.id) && !harness.SessionAsked(ses.workspace, ses.id) {
+		p.first = u.Content
+	}
+	s.models.reads.await(ses.id, true)
+	return p
+}
+
+// modelSaid is the person's message sent to session id, in the model now
+// (not when its engine's events, or a later read of its log, say so): its
+// first words are its ask's words, and the session works from now until
+// its engine says how its turn stands (a turn_state, a done, an error), so
+// an ask just asked is never drawn done before its turn begins.
+func (s *Service) modelSaid(principal, id string, p personSaid, err error) {
+	if !p.message {
 		return
 	}
-	if s.models.reads.said(id, words) && s.modelOn() { // kept whether or not a model is followed yet
+	if err != nil { // not sent: no turn starts
+		s.models.reads.await(id, false)
+		return
+	}
+	if strings.TrimSpace(p.first) != "" {
+		s.models.reads.said(id, p.first) // kept whether or not a model is followed yet
+	}
+	if s.modelOn() {
 		s.deriveModel(principal, s.model(principal))
 	}
 }
@@ -437,6 +468,8 @@ type modelReads struct {
 	plans map[string]*kept[planRead] // by session id
 	disks map[string]*kept[[]diskSession]
 	first map[string]string // a session's first words, as dund passed them on
+	// awaiting: a person's message sent, its engine's turn state not in yet.
+	awaiting map[string]bool
 	count func()            // each read from disk or a session's locks
 }
 
@@ -612,6 +645,27 @@ func (r *modelReads) said(id, words string) bool {
 }
 
 func (r *modelReads) hasWords(id string) bool { return r.words(id) != "" }
+
+// await marks session id as having a person's message its engine has not
+// answered with its turn's state yet (on), or not.
+func (r *modelReads) await(id string, on bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.awaiting == nil {
+		r.awaiting = map[string]bool{}
+	}
+	if on {
+		r.awaiting[id] = true
+	} else {
+		delete(r.awaiting, id)
+	}
+}
+
+func (r *modelReads) awaits(id string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.awaiting[id]
+}
 
 func (r *modelReads) words(id string) string {
 	r.mu.Lock()
