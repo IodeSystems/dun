@@ -998,6 +998,65 @@ should use the standard chat interface for starting the discussion."
   helpers; the plans are read again when a turn ends, so a waiting approval
   is never filed under Done.
 
+### Chat first, a prototype (Carl 2026-12-22)
+
+Carl, on phase 1: no chat or composer; Discuss never reached one; wasted
+space; a boxed list of scraped paths; columns that do not resize; "desk"
+said of a view, beside desktop and mobile. The prototype (branch
+asks-chat-first, built only from the existing components):
+
+- **The ask is its chat.** Opening an ask opens its root session's chat
+  (SessionTile) in the main pane, the composer focused. What waits on the
+  person (its one proposal or question) sits over the chat with its answer
+  bar, Approve on the right (the trial approve-proposal found the chat
+  asking for an approval and no Approve on screen).
+- **Three columns and a slim panel.** Contexts, the context's asks, the
+  chat; each edge a Splitter (desk/src/Splitter.tsx: drag, fold under half
+  its least width, a click shows it again, a double-click resets, arrows
+  move it), the widths kept in this browser. The panel beside the chat
+  (Plan & artifacts, folds) is one line an item: its name, wrapped, never
+  cut off; Discuss and Open on the right, each named for its item. No
+  boxes: the ask or context open is said by its title's colour.
+- **Discuss opens that discussion's chat in the main pane**, "‹ <ask>"
+  back to the ask's. The fix under it: the item's discussion was looked up
+  before the owner's session was attached and connected (a parent's effect
+  runs after its child's), and store.discuss read the capability before
+  the session connected; both answered "no discussions", so the owner's
+  chat stood in, or the screen stuck at "Opening its discussion…".
+- **Artifacts are declared, not scraped.** The panel lists the plan's
+  proposals, the steps' files and reports, and what the person added: "+
+  artifacts" beside a file the chat names (a path, or in this view a bare
+  name the host's /resolve finds in the folder), kept on the gateway in
+  pinned.json (section `ask-artifacts:<host>/<root>`): state, not config.
+- **dun's own messages to the model are process.** "[dun-acp] Not from the
+  person: …" and the like (session.ts auto) join the run of tool calls
+  they sit in (tools/groups.ts) and show only when the log is expanded.
+- **Words**: the switch reads Asks and Sessions.
+- **Phone**: one column at a time: the list, the chat ("‹ All asks"), the
+  panel as a sheet ("Plan & artifacts ›").
+
+### Chat first, on dev (branch chat-first-2, Carl 2026-12-22: "No way to start a new context or chat with one?")
+
+asks-chat-first merged onto dev, dev's behaviour kept where both changed:
+edit rows, Withdraw, version-bound approvals, closed proposals (one line
+on their step and in the panel, never "needs you"), finished plans.
+
+- **The ask's chat never leaves.** On a laptop an item opened (Review,
+  Open) shows beside the chat, in the panel's place and wider; an item
+  discussed shows beside its discussion, so its edits show as they land
+  (revise-proposal's "revised in discussion"). "‹ Plan & artifacts" or
+  Hide plan closes it. The phone keeps one column at a time.
+- **New ask from anywhere in the view**: under the context shown in the
+  contexts column ("+ New ask") and in the list's head. A new ask started
+  from a context's line shows that context; once its first message is
+  sent and it is listed, it opens as that ask (same session, its title,
+  its plan). "+ Add a folder" shows the folder it marked.
+- **Scraped files and links stay out** ("TOO MUCH"); dev's $DUN_PLAN fix
+  (isVarPath) is kept for whoever scans again.
+- Goals: fresh-start (empty fixture: add a folder, ask, follow up, a
+  second ask, back to the first) and chat-with-ask (perf); `ux check
+  reply -with TEXT` (the same chat) and `-with "!TEXT"` (another).
+
 ### Phases (each one ships a working desk; old beside new)
 
 1. **The Asks view** (this one): contexts from Projects; asks from the

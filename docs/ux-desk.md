@@ -72,7 +72,17 @@ optional `role`, `exact`, `nth`, and `in`, the area it sits in), `type`
 `desktop`: on the phone Enter is a new line and Send is tapped) and
 `optional` (a click done only when the control is there, such as the tips
 the desktop shows on a first visit). A control below the fold is scrolled
-to, and the step says so.
+to, and the step says so. A wait may be `optional` too (waited for, and
+the walk goes on when it does not come: a "before" walk of a screen that
+lacks the thing) or `count` (the text on screen that many times: a second
+answer in the same words). A step's own `if` keeps the whole step, its
+picture with it, to one screen (the phone's back and forth).
+
+A walk with `"stub": "play"` is answered by the play stub (below) in place
+of the scripted flows, and its `"fixtures"` are loaded as play loads them:
+the real product used on recorded sessions, for mockups made from the
+real components (Carl 2026-12-22: no hand-made HTML). `asks-chat-first`
+and `asks-before` are the Asks view's after and before.
 
 - **No fixed sleeps.** A MutationObserver in every document reports each
   change through a binding; a wait looks again on each change. Before a

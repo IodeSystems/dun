@@ -766,6 +766,8 @@ export function SessionTile({ skey, discussion, bare }: { skey: string; discussi
             for (let k = blockAt(bs, from); k < bs.length; k++) {
               const b = bs[k];
               if (b.kind === "item") {
+                const x = s.items[b.at];
+                if (x.kind === "user" && x.auto) continue; // dun's own message to the model: process, shown when the log is expanded
                 out.push([b.at, row(b.at)]);
                 continue;
               }

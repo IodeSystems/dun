@@ -1,17 +1,25 @@
-// The Asks view (docs/asks.md "The Asks view"; the mockups 1-asks, 2-ask,
-// 5-phone): contexts, each with its asks. On a laptop: the contexts on the
-// left (each with "N need you" and how many work), the context's asks
-// (one line to ask, then Needs you, Working, Done), or one ask open. On a
-// phone (AsksPhone): one list across the contexts, needs you first. The
-// switch back to the desk is at the rail's foot (toggle.ts).
+// The Asks view (docs/asks.md "The Asks view"), chat first (Carl
+// 2026-12-22: "let's go back to what WORKS. chat with a context"). On a
+// laptop, three regions: the contexts, the context's asks, and the
+// selected ask's own chat (the session window's: SessionTile, its
+// composer focused) taking the width; the first two columns resize and
+// fold (Splitter), and a slim panel on the right holds the ask's plan and
+// artifacts (AskPanel), folded at will. Discuss and Open show the item in
+// the main pane, "‹ <ask>" back to its chat. On a phone, one column at a
+// time: the list, then the ask's chat full screen; its head opens the
+// panel; ‹ goes back. The switch to Sessions is at the rail's foot
+// (toggle.ts).
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { pickFolder } from "../FolderPicker";
-import { sessionKey, tilde } from "../hosts";
+import { tilde } from "../hosts";
 import { SessionTile } from "../tiles/SessionTile";
 import * as store from "../store";
-import { AskPlan, DiscussPane, DiscussPeek, FocusPane, HowItWent, ItemFoot, ItemSwitch } from "./AskPane";
-import { contextKey, firstWords, go, newAskIn, startAsk, useAsks, useRoute } from "./data";
+import { RefAdderContext, type RefAdder } from "../refs/adder";
+import { Splitter } from "../Splitter";
+import { AskPanel, DiscussMain, FocusPane, NeedsBar, skeyOf } from "./AskPane";
+import { useComposerFocus } from "./focus";
+import { addArtifact, contextKey, firstWords, go, newAskIn, startAsk, useAdded, useAsks, useRoute } from "./data";
 import { countsOf, GROUPS, groupOf, needsText, railOf, sameContext, type Ask, type Context } from "./model";
 import { setAsksView } from "./toggle";
 import "./asks.css";
@@ -27,13 +35,13 @@ export function rightOf(a: Ask, now: number): string {
 }
 
 /** "New ask" in context c, quiet, on the right: a new root session in its folder, its chat (the standard one) open; the first message sent there is the ask. */
-export function NewAsk({ c, label = "New ask" }: { c: Context | undefined; label?: string }) {
+export function NewAsk({ c, label = "New ask", rail }: { c: Context | undefined; label?: string; /** The contexts column's, under its context. */ rail?: boolean }) {
   const [busy, setBusy] = useState(false);
   if (!c?.path) return null;
   return (
     <button
       type="button"
-      className="asksLink asksNew"
+      className={"asksLink asksNew" + (rail ? " asksRailNew" : "")}
       disabled={busy}
       onClick={async () => {
         setBusy(true);
@@ -65,9 +73,7 @@ export function FreshChat({ skey, c, onBack }: { skey: string; c: Context | unde
           </span>
         )}
       </p>
-      <div className="chatPane">
-        <SessionTile skey={skey} />
-      </div>
+      <FocusedChat skey={skey} />
     </div>
   );
 }
@@ -79,7 +85,7 @@ function FreshRow({ skey }: { skey: string }) {
   return (
     <ul className="asksRows">
       <li>
-        <button type="button" className="asksRow on" onClick={() => go({ fresh: skey, ask: "" })}>
+        <button type="button" className="asksRow on" onClick={() => go({ fresh: skey, ask: "", open: "", discuss: "" })}>
           <span className="asksRowMain">
             <span className="asksRowTitle">New ask</span>
             <span className="asksRowSignal">writing…</span>
@@ -92,9 +98,10 @@ function FreshRow({ skey }: { skey: string }) {
 
 /** An ask's row: its title and latest signal; on the right, what it needs. */
 export function AskRow({ a, tag, now, wrap }: { a: Ask; tag?: string; now: number; /** The phone's: the title and the signal wrap to two lines, not cut off. */ wrap?: boolean }) {
+  const on = useRoute().ask === a.key;
   return (
     <li>
-      <button type="button" className={"asksRow " + a.state + (wrap ? " wrap" : "")} onClick={() => go({ ask: a.key, focus: "", chat: false })}>
+      <button type="button" className={"asksRow " + a.state + (wrap ? " wrap" : "") + (on ? " on" : "")} aria-current={on || undefined} onClick={() => go({ ask: a.key, open: "", discuss: "", sheet: false, fresh: "" })}>
         <span className="asksRowMain">
           <span className="asksRowTitle">
             {tag && <span className="asksQuiet">{tag} · </span>}
@@ -132,6 +139,127 @@ export function AskGroups({ asks, tagged, empty = "No asks here yet." }: { asks:
   );
 }
 
+/** A session's chat, the session window's own (SessionTile, its composer), the composer focused once it is there: opening an ask, a new one or a discussion puts the person where they type. */
+export function FocusedChat({ skey, discussion }: { skey: string; discussion?: boolean }) {
+  const box = useRef<HTMLDivElement>(null);
+  useComposerFocus(box, skey);
+  const held = store.useStore((s) => !!s.sessions[skey]);
+  return (
+    <div className="chatPane" ref={box}>
+      {held ? <SessionTile skey={skey} discussion={discussion} /> : <p className="chatWait muted">Opening its chat…</p>}
+    </div>
+  );
+}
+
+/** The session key of an ask's root, held (attached) so its chat loads. */
+function useRootKey(a: Ask | undefined): string {
+  const k = a ? skeyOf(a.root) : "";
+  useEffect(() => {
+    if (a && !store.get().sessions[k]) store.attachSession(a.host, a.root.open.agent, a.root.open.sessionId, a.root.open.cwd);
+  }, [k]);
+  return k;
+}
+
+/** An ask with what the person added to its artifacts (kept on the gateway, data.ts useAdded). */
+function useWithAdded(a: Ask | undefined): Ask | undefined {
+  const added = useAdded(a);
+  return useMemo(() => (a && added.length ? { ...a, items: [...a.items, ...added] } : a), [a, added]);
+}
+
+/** "+ artifacts" on the files and links in ask a's chats (refs/adder.ts). */
+function useAdder(a: Ask | undefined): RefAdder | null {
+  return useMemo(() => {
+    if (!a) return null;
+    const have = new Set(a.items.map((i) => i.ref ?? ""));
+    for (const s of a.steps) for (const i of s.items) if (i.ref) have.add(i.ref);
+    return { add: (ref) => void addArtifact(a, ref), has: (ref) => have.has(ref), open: (ref) => go({ open: "item:ref:" + ref, discuss: "", sheet: false }) };
+  }, [a]);
+}
+
+/** The main pane's: the ask's chat, or an item opened or discussed under "‹ <ask>". */
+export function AskMain({ a, onPanel, panel, beside }: { a: Ask; onPanel?: () => void; panel?: boolean; /** The laptop's: an item opened shows beside the chat (the panel), the chat stays. */ beside?: boolean }) {
+  const r = useRoute();
+  const k = useRootKey(a);
+  const phone = store.useStore((s) => s.phone);
+  const back = () => go({ ask: "", open: "", discuss: "", sheet: false });
+  const open = beside ? "" : r.open;
+  const sub = r.discuss || open;
+  return (
+    <div className="asksAskMain">
+      <div className="asksHeadLine">
+        {phone && !sub && (
+          <button type="button" className="asksBack" onClick={back}>
+            ‹ All asks
+          </button>
+        )}
+        {sub ? (
+          <button type="button" className="asksBack asksCrumb" onClick={() => go({ open: "", discuss: "" })} title="Back to the ask's chat">
+            ‹ {a.title}
+          </button>
+        ) : (
+          <h1 className="asksAskTitle" title={a.words}>
+            {!phone && a.context && <span className="asksQuiet">{a.context.title} · </span>}
+            {a.title}
+          </h1>
+        )}
+        <span className="grow" />
+        {onPanel && (
+          <button type="button" className="asksLink asksPanelToggle" aria-expanded={!!panel} onClick={onPanel}>
+            {phone ? "Plan & artifacts ›" : panel || (beside && r.open) ? "Hide plan" : "Plan & artifacts"}
+          </button>
+        )}
+      </div>
+      {r.discuss ? (
+        <DiscussMain key={r.discuss} a={a} f={r.discuss} />
+      ) : open ? (
+        <div className="asksOpenItem">
+          <FocusPane a={a} focus={open} />
+        </div>
+      ) : (
+        <>
+          <NeedsBar a={a} />
+          <FocusedChat skey={k} />
+        </>
+      )}
+    </div>
+  );
+}
+
+// ---- the columns' widths, kept in this browser
+
+interface Cols {
+  ctx: number;
+  ctxOpen: boolean;
+  list: number;
+  listOpen: boolean;
+  panel: boolean;
+}
+const COLS_KEY = "dun-acp.asksCols";
+export const COLS: Cols = { ctx: 200, ctxOpen: true, list: 300, listOpen: true, panel: true };
+function readCols(): Cols {
+  try {
+    return { ...COLS, ...JSON.parse(localStorage.getItem(COLS_KEY) ?? "{}") };
+  } catch {
+    return COLS;
+  }
+}
+function useCols(): [Cols, (c: Partial<Cols>) => void] {
+  const [c, setC] = useState(readCols);
+  return [
+    c,
+    (x) =>
+      setC((was) => {
+        const next = { ...was, ...x };
+        try {
+          localStorage.setItem(COLS_KEY, JSON.stringify(next));
+        } catch {
+          /* a browser that keeps nothing: kept for the page */
+        }
+        return next;
+      }),
+  ];
+}
+
 export function AsksView() {
   const phone = store.useStore((s) => s.phone);
   const { contexts, asks } = useAsks(true);
@@ -142,131 +270,152 @@ export function AsksView() {
 function AsksDesk({ contexts, asks }: { contexts: Context[]; asks: Ask[] }) {
   const r = useRoute();
   const self = store.useStore((s) => s.host);
+  const [cols, setCols] = useCols();
+  const ctxEl = useRef<HTMLElement>(null);
+  const listEl = useRef<HTMLElement>(null);
   const rail = useMemo(() => railOf(contexts, asks, self), [contexts, asks, self]);
   const cur = rail.find((c) => contextKey(c) === r.context) ?? rail[0];
-  const open = r.ask ? asks.find((a) => a.key === r.ask) : undefined;
+  useFreshListed(asks);
+  const open = useWithAdded(r.ask ? asks.find((a) => a.key === r.ask) : undefined);
+  const adder = useAdder(open);
   const mine = cur ? asks.filter((a) => sameContext(a.context, cur)) : [];
   const home = cur ? store.homeOf(cur.host) : "";
+  const max = Math.max(260, Math.round(innerWidth * 0.3));
   return (
-    <div className="asksDesk">
-      <nav className="asksRail" aria-label="Contexts">
-        <p className="asksLabel">Contexts</p>
-        <ul className="asksRows">
-          {rail.map((c) => {
-            const n = countsOf(asks, c);
-            const on = cur && contextKey(c) === contextKey(cur);
-            return (
-              <li key={contextKey(c)}>
-                <button type="button" className={"asksCtx" + (on ? " on" : "")} aria-current={on || undefined} onClick={() => go({ context: contextKey(c), ask: "", focus: "", chat: false, discuss: false })}>
-                  <span className="asksCtxName">{c.title}</span>
-                  <span className="asksCtxCount">
-                    {n.needs > 0 && <span className="asksNeeds">{needsText(n.needs)}</span>}
-                    {n.needs > 0 && n.working > 0 && " · "}
-                    {n.working > 0 && <span>{n.working} working</span>}
-                  </span>
-                </button>
-              </li>
-            );
-          })}
-        </ul>
-        <button type="button" className="asksAdd" onClick={() => pickFolder({ host: cur?.host ?? self, mark: true })}>
-          + Add a folder
-        </button>
-        <span className="grow" />
-        <button type="button" className="asksSwitch" onClick={() => setAsksView(false)} title="Back to the desk: sessions and windows">
-          Desk view
-        </button>
-      </nav>
-      {open ? (
-        <AskOpen a={open} />
+    <div className="asksDesk" style={{ "--ctxW": cols.ctx + "px", "--listW": cols.list + "px" } as React.CSSProperties}>
+      {cols.ctxOpen && (
+        <nav className="asksRail" ref={ctxEl} aria-label="Contexts">
+          <p className="asksLabel">Contexts</p>
+          <ul className="asksRows">
+            {rail.map((c) => {
+              const n = countsOf(asks, c);
+              const on = cur && contextKey(c) === contextKey(cur);
+              return (
+                <li key={contextKey(c)}>
+                  <button type="button" className={"asksCtx" + (on ? " on" : "")} aria-current={on || undefined} onClick={() => go({ context: contextKey(c) })}>
+                    <span className="asksCtxName">{c.title}</span>
+                    <span className="asksCtxCount">
+                      {n.needs > 0 && <span className="asksNeeds">{needsText(n.needs)}</span>}
+                      {n.needs > 0 && n.working > 0 && " · "}
+                      {n.working > 0 && <span>{n.working} working</span>}
+                    </span>
+                  </button>
+                  {on && <NewAsk c={c} label="+ New ask" rail />}
+                </li>
+              );
+            })}
+          </ul>
+          <button type="button" className="asksAdd" onClick={() => pickFolder({ host: cur?.host ?? self, mark: true, onMarked: (dir) => go({ context: (cur?.host ?? self) + "\n" + dir, ask: "", open: "", discuss: "", fresh: "" }) })}>
+            + Add a folder
+          </button>
+          <span className="grow" />
+          <ViewSwitch />
+        </nav>
+      )}
+      <Splitter name="Contexts" width={cols.ctx} open={cols.ctxOpen} min={140} max={max} initial={COLS.ctx} column={() => ctxEl.current} cssVar="--ctxW" onChange={(v) => setCols({ ctx: v.width, ctxOpen: v.open })} />
+      {cols.listOpen && (
+        <section className="asksList" ref={listEl} aria-label={cur ? cur.title + " asks" : "Asks"}>
+          <div className="asksHeadLine">
+            <h2 className="asksListTitle" title={cur?.path ? tilde(cur.path, home) : undefined}>
+              {cur?.title ?? "Asks"}
+            </h2>
+            <span className="grow" />
+            {!cols.ctxOpen && <NewAsk c={cur} /> /* the contexts column's, under its context; here while that column is folded */}
+          </div>
+          {!cur && <p className="asksQuiet">No folders yet: add one to ask in it.</p>}
+          {r.fresh && freshIn(r.fresh, cur) && <FreshRow skey={r.fresh} />}
+          <AskGroups asks={mine} />
+        </section>
+      )}
+      <Splitter name="Asks" width={cols.list} open={cols.listOpen} min={200} max={max} initial={COLS.list} column={() => listEl.current} cssVar="--listW" onChange={(v) => setCols({ list: v.width, listOpen: v.open })} />
+      <main className="asksMain" aria-label="Chat">
+        {open ? (
+          <RefAdderContext.Provider value={adder}>
+            <AskMain a={open} beside panel={cols.panel} onPanel={() => (r.open ? go({ open: "" }) : setCols({ panel: !cols.panel }))} />
+          </RefAdderContext.Provider>
+        ) : r.fresh ? (
+          <FreshChat skey={r.fresh} c={contexts.find((c) => freshIn(r.fresh!, c)) ?? cur} />
+        ) : (
+          <div className="asksEmpty">
+            <p className="asksQuiet">{mine.length ? "Pick an ask to open its chat, or start one." : "Nothing asked here yet."}</p>
+            <NewAsk c={cur} />
+          </div>
+        )}
+      </main>
+      {open && (r.open || r.discuss) ? (
+        // an item opened: beside the chat, wider, the chat kept (Carl 2026-12-22: no way to chat with it);
+        // an item discussed: beside its discussion, so its edits show as they land
+        <aside className="asksPanel asksBeside" aria-label="Open beside the chat">
+          <button type="button" className="asksBack asksCrumb" onClick={() => go({ open: "", discuss: "" })}>
+            ‹ Plan & artifacts
+          </button>
+          <FocusPane a={open} focus={r.open || r.discuss} />
+        </aside>
       ) : (
-        <>
-          <main className="asksMain" aria-label={cur ? cur.title + " asks" : "Asks"}>
-            {cur && (
-              <h1 className="asksTitle">
-                {cur.title} {cur.path && <span className="asksQuiet">{tilde(cur.path, home)}</span>}
-                <span className="grow" />
-                <NewAsk c={cur} />
-              </h1>
-            )}
-            {!cur && <p className="asksQuiet">No folders yet: add one to ask in it.</p>}
-            {r.fresh && freshIn(r.fresh, cur) && <FreshRow skey={r.fresh} />}
-            <AskGroups asks={mine} />
-          </main>
-          {r.fresh && <FreshChat skey={r.fresh} c={contexts.find((c) => freshIn(r.fresh!, c)) ?? cur} />}
-        </>
+        open &&
+        cols.panel && (
+          <aside className="asksPanel" aria-label="The ask beside its chat">
+            <AskPanel a={open} />
+          </aside>
+        )
       )}
     </div>
   );
 }
 
-function AskOpen({ a }: { a: Ask }) {
+/** A new ask, once its first message is sent and it is an ask of the list: opened as one (its chat the same session's), so it has its title, its plan and its row selected. */
+function useFreshListed(asks: Ask[]) {
   const r = useRoute();
-  useRunners(a);
+  const listed = r.fresh ? asks.find((a) => skeyOf(a.root) === r.fresh && !!a.words) : undefined; // once asked
+  useEffect(() => {
+    if (listed) go({ ask: listed.key, fresh: "", open: "", discuss: "" });
+  }, [listed?.key]);
+}
+
+/** The switch to the other view: Sessions (every session and window, as before). */
+function ViewSwitch() {
   return (
-    <div className="asksOpen">
-      <aside className="asksLeft" aria-label="The ask">
-        <button type="button" className="asksBack" onClick={() => go({ ask: "", focus: "", chat: false, discuss: false })}>
-          ‹ {a.context?.title ?? "Other folders"}
-        </button>
-        <h1 className="asksAskTitle">{a.title}</h1>
-        <AskPlan a={a} focus={r.focus} onFocus={(f) => go({ focus: f, chat: false, discuss: false })} />
-      </aside>
-      <main className="asksRight" aria-label="In focus">
-        {r.chat ? <HowItWent a={a} /> : <FocusPane a={a} focus={r.focus} beside />}
-      </main>
-      {r.discuss && !r.chat && <DiscussPane a={a} focus={r.focus} onClose={() => go({ discuss: false })} />}
-    </div>
+    <button type="button" className="asksSwitch" onClick={() => setAsksView(false)} title="Switch to Sessions: every session in its window">
+      Sessions
+    </button>
   );
 }
 
-/** Holds the sessions that run the ask's steps (its sub-agents, its owners), so the files and links their chats name are listed under their steps. */
-function useRunners(a: Ask | undefined) {
-  const keys = (a?.steps ?? []).flatMap((s) => (s.runner.node && s.runner.node !== a?.root ? [s.runner.node] : [])).slice(0, 6);
-  const sig = keys.map((n) => n.id).join(" ");
-  useEffect(() => {
-    for (const n of keys) if (!store.get().sessions[sessionKey(n.host, n.open.agent, n.open.sessionId)]) store.attachSession(n.host, n.open.agent, n.open.sessionId, n.open.cwd);
-  }, [sig]);
-}
-
-/** The phone's: one list across the contexts, each row tagged with its context; an ask opens with its focus item first, Preview | Discuss over it; a new ask is the standard chat, full screen. */
+/** The phone's: one column at a time: the list across the contexts, then an ask's chat full screen, its head opening the plan and artifacts. */
 function AsksPhone({ contexts, asks }: { contexts: Context[]; asks: Ask[] }) {
   const r = useRoute();
   const [picking, setPicking] = useState(false);
-  const open = r.ask ? asks.find((a) => a.key === r.ask) : undefined;
-  useRunners(open);
+  useFreshListed(asks);
+  const open = useWithAdded(r.ask ? asks.find((a) => a.key === r.ask) : undefined);
+  const adder = useAdder(open);
   const need = asks.filter((a) => a.state === "needs").length;
-  const back = () => go({ ask: "", focus: "", chat: false, discuss: false, fresh: "" });
+  const back = () => go({ ask: "", open: "", discuss: "", sheet: false, fresh: "" });
   const self = store.useStore((s) => s.host);
   const here = newAskIn(contexts, self);
   if (r.fresh && !open) return <div className="asksPhone asksPhoneChat"><FreshChat skey={r.fresh} c={contexts.find((c) => freshIn(r.fresh!, c))} onBack={back} /></div>;
+  if (open && r.sheet)
+    return (
+      <div className="asksPhone" aria-label="The ask beside its chat">
+        <div className="asksHeadLine">
+          <button type="button" className="asksBack asksCrumb" onClick={() => go({ sheet: false })}>
+            ‹ {open.title}
+          </button>
+        </div>
+        <AskPanel a={open} onPick={() => go({ sheet: false })} />
+      </div>
+    );
   if (open)
     return (
-      <div className={"asksPhone" + (r.discuss ? " asksPhoneChat" : "")}>
-        <button type="button" className="asksBack" onClick={back}>
-          ‹ All asks
-        </button>
-        <h1 className="asksAskTitle">
-          <span className="asksQuiet">{open.context?.title ?? "elsewhere"} · </span>
-          {open.title}
-        </h1>
-        <ItemSwitch a={open} focus={r.focus} />
-        {r.discuss ? (
-          <DiscussPane a={open} focus={r.focus} />
-        ) : (
-          <>
-            {r.chat ? <HowItWent a={open} /> : <FocusPane a={open} focus={r.focus} />}
-            <DiscussPeek a={open} focus={r.focus} />
-            <ItemFoot a={open} focus={r.focus} />
-            <AskPlan a={open} focus={r.focus} onFocus={(f) => go({ focus: f, chat: false, discuss: false })} />
-          </>
-        )}
+      <div className="asksPhone asksPhoneChat">
+        <RefAdderContext.Provider value={adder}>
+          <AskMain a={open} onPanel={() => go({ sheet: true })} />
+        </RefAdderContext.Provider>
       </div>
     );
   return (
     <div className="asksPhone">
       <div className="asksPhoneHead">
-        <h1 className="asksTitle">All contexts</h1>
+        <h1 className="asksTitle">Asks</h1>
         {need > 0 && <span className="asksNeeds">{needsText(need)}</span>}
         <span className="grow" />
         {/* New ask starts in the folder last asked in; the folder is one tap away to change */}
@@ -276,9 +425,7 @@ function AsksPhone({ contexts, asks }: { contexts: Context[]; asks: Ask[] }) {
             in {here.title} ▾
           </button>
         )}
-        <button type="button" className="asksSwitch" onClick={() => setAsksView(false)}>
-          Desk view
-        </button>
+        <ViewSwitch />
       </div>
       {picking && (
         <ul className="asksRows" aria-label="New ask in">
@@ -289,7 +436,7 @@ function AsksPhone({ contexts, asks }: { contexts: Context[]; asks: Ask[] }) {
           ))}
         </ul>
       )}
-      <AskGroups asks={asks} tagged empty={contexts.length ? `No asks yet in ${listOf(contexts.map((c) => c.title))}.` : "No folders yet: add one on the desk to ask in it."} />
+      <AskGroups asks={asks} tagged empty={contexts.length ? `No asks yet in ${listOf(contexts.map((c) => c.title))}.` : "No folders yet: add one in Sessions to ask in it."} />
     </div>
   );
 }

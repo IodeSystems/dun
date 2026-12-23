@@ -93,15 +93,22 @@ export function candKey(c: Cand): string {
   return c.kind === "url" ? "u:" + c.url : "p:" + c.path;
 }
 
-/** The pieces of a run of prose: text, and candidates where a word is one. */
-export function splitText(s: string): Array<string | Cand> {
+/** A bare file name: a word, a dot, an extension (friday-summary.md). */
+export const BARE_NAME = /^[A-Za-z0-9_][\w.-]*\.[A-Za-z][A-Za-z0-9]{0,7}$/;
+
+/** The pieces of a run of prose: text, and candidates where a word is one. bare: a bare file name is one too, marked loose (the Asks view's chats, refs/adder.ts: the host says whether it is in the folder). */
+export function splitText(s: string, bare = false): Array<string | Cand & { loose?: boolean }> {
   const out: Array<string | Cand> = [];
   let last = 0;
   for (const m of s.matchAll(/\S+/g)) {
     const word = m[0];
     const core = trim(word);
     if (!core || (core.length < 3 && !core.startsWith("/"))) continue;
-    const c = parseCand(core);
+    let c: (Cand & { loose?: boolean }) | null = parseCand(core);
+    if (!c && bare && BARE_NAME.test(core)) {
+      const l = parseCand(core, true);
+      c = l && { ...l, loose: true };
+    }
     if (!c) continue;
     const at = m.index! + word.indexOf(core);
     if (at > last) out.push(s.slice(last, at));

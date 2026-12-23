@@ -80,7 +80,7 @@ export function EmptyDesk() {
           {/* The way to the Asks view, where what waits is (round 1 of desk-asks-view: "Nothing open" while an ask waited) */}
           <p>
             <button type="button" className="edAsks" onClick={() => setAsksView(true)}>
-              Open the Asks view
+              Switch to Asks
             </button>
           </p>
         </div>

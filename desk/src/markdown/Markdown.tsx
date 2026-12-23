@@ -13,7 +13,7 @@
 // (WidgetMarkdown.tsx) with this file's links, code and tables. Both load
 // only when a message holds them.
 
-import { lazy, memo, Suspense, useEffect, useState, type ReactNode } from "react";
+import { lazy, memo, Suspense, useContext, useEffect, useState, type ReactNode } from "react";
 import ReactMarkdown, { defaultUrlTransform, type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { openFile } from "../editor/open";
@@ -24,10 +24,13 @@ import { LinkPreview, Thumb } from "../images/Thumb";
 import { dataURLImage, IMAGE_EXT } from "../images/ref";
 import { linkTarget } from "./links";
 import { RefLink } from "../refs/RefLink";
+import { RefAdderContext } from "../refs/adder";
 import { remarkRefs } from "../refs/remark";
 import { parseCand } from "../refs/scan";
 
 const plugins = [remarkGfm, remarkRefs];
+// A chat with artifacts (the Asks view: refs/adder.ts): a bare file name the host finds in the folder is a link too, so it can be added.
+const barePlugins: any[] = [remarkGfm, [remarkRefs, { bare: true }]];
 
 const MdForm = lazy(() => import("./MdForm"));
 const WidgetMarkdown = lazy(() => import("./WidgetMarkdown"));
@@ -222,9 +225,10 @@ function components(host: string, cwd: string, whole: string): Components {
 }
 
 export const Markdown = memo(function Markdown({ text, cwd, host }: { text: string; cwd: string; host: string }) {
+  const bare = !!useContext(RefAdderContext);
   const plain = (
     <div className="md">
-      <ReactMarkdown remarkPlugins={plugins} components={components(host, cwd, text)} urlTransform={urlTransform} skipHtml={false}>
+      <ReactMarkdown remarkPlugins={bare ? barePlugins : plugins} components={components(host, cwd, text)} urlTransform={urlTransform} skipHtml={false}>
         {text}
       </ReactMarkdown>
     </div>

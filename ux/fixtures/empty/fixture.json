@@ -1,5 +1,5 @@
 {
-  "about": "~/drafts, a marked folder with nothing asked in it yet: the empty variant.",
+  "about": "~/drafts, a marked folder with nothing asked in it yet: the empty variant; ~/recipes, a folder not added yet (fresh-start adds it).",
   "repos": [
     {
       "dir": "drafts",
@@ -10,6 +10,19 @@
           "message": "start the drafts",
           "files": {
             "README.md": "# Drafts\n\nNothing here yet.\n"
+          }
+        }
+      ]
+    },
+    {
+      "dir": "recipes",
+      "commits": [
+        {
+          "author": "Sam",
+          "date": "2026-12-12T11:30:00",
+          "message": "the first recipes",
+          "files": {
+            "README.md": "# Recipes\n\nPancakes: flour, milk, two eggs.\n"
           }
         }
       ]

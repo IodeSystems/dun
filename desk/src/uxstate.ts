@@ -33,7 +33,7 @@ import { loggedNow, onLogged, refreshLogged } from "./recent";
 import { refreshYours, yoursNow } from "./yourasks/yourasks";
 import { setAsksView } from "./asks/toggle";
 import { asksOf, type Ask, type Context, type Item } from "./asks/model";
-import { contextKey, go, startAsk, textOf } from "./asks/data";
+import { contextKey, go, startAsk } from "./asks/data";
 
 export interface Selection {
   view?: "asks" | "old";
@@ -120,10 +120,8 @@ function contexts(hosts: string[]): Context[] {
 
 function asksNow(hosts: string[]): Ask[] {
   const cs = contexts(hosts);
-  const texts: Record<string, ReturnType<typeof textOf>> = {};
-  for (const [k, s] of Object.entries(store.get().sessions)) texts[k] = textOf(s);
   const p = plansNow();
-  return asksOf({ contexts: cs, logged: Object.values(loggedNow()).flat(), plans: p.plans, asks: p.asks, yours: yoursNow(), texts });
+  return asksOf({ contexts: cs, logged: Object.values(loggedNow()).flat(), plans: [...p.plans, ...(p.finished ?? [])], asks: p.asks, closed: p.closed, yours: yoursNow() });
 }
 
 async function apply(sel: Selection) {
@@ -161,7 +159,7 @@ function draftInto(key: string, text: string | undefined) {
 }
 
 async function applyAsks(sel: Selection, hosts: string[], ctx: Context | undefined) {
-  if (ctx) go({ context: contextKey(ctx), ask: "", focus: "", chat: false, discuss: false, fresh: "" });
+  if (ctx) go({ context: contextKey(ctx), ask: "", open: "", discuss: "", fresh: "" });
   if (sel.panel === "new-ask") {
     if (!ctx) throw new Error("a new ask needs its context");
     const key = await startAsk(ctx);
@@ -177,9 +175,7 @@ async function applyAsks(sel: Selection, hosts: string[], ctx: Context | undefin
   );
   let focus = "";
   if (sel.item && sel.item !== "proposal") {
-    // open the ask and its chat first: an ask with no plan has its items
-    // from its chat's words, which the desk reads once the chat is open
-    go({ ask: a.key, focus: "", chat: true, discuss: false }); // its chat open: the desk reads its words
+    go({ ask: a.key, open: "", discuss: "" }); // its chat open first
     focus = await until(
       () => {
         const x = asksNow(hosts).find((y) => y.key === a.key);
@@ -193,7 +189,8 @@ async function applyAsks(sel: Selection, hosts: string[], ctx: Context | undefin
       () => `no item "${sel.item}" in the ask "${a.title}"`,
     );
   }
-  go({ ask: a.key, focus, chat: sel.panel === "how", discuss: sel.panel === "discuss" });
+  // the main pane: the item open, its discussion, else the ask's chat ("how": the chat is how it went)
+  go({ ask: a.key, open: sel.panel === "discuss" || sel.panel === "how" ? "" : focus, discuss: sel.panel === "discuss" ? focus : "" });
   if (sel.text) draftInto(sessionKey(a.root.host, a.root.open.agent, a.root.open.sessionId), sel.text);
 }
 

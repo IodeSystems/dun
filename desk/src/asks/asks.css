@@ -4,27 +4,73 @@
    boxes; the primary action on the right. */
 
 .asksDesk { display: flex; flex: 1 1 auto; height: 100%; min-height: 0; background: var(--bg); color: var(--text); }
-.asksRail { width: 250px; flex: none; display: flex; flex-direction: column; background: var(--panel); padding: var(--sp-4) 0; overflow-y: auto; }
+.asksRail { width: var(--ctxW, 200px); flex: none; display: flex; flex-direction: column; background: var(--panel); padding: var(--sp-4) 0; overflow-y: auto; }
 .asksRail > .asksLabel { padding: 0 var(--sp-4); }
 .asksLabel { font-size: var(--fs-xs); letter-spacing: 0.06em; text-transform: uppercase; color: var(--faint); margin: var(--sp-4) 0 var(--sp-2); font-weight: normal; }
 .asksQuiet { color: var(--faint); font-size: var(--fs-sm); }
 .asksNeeds { color: var(--ask); }
 .asksRows { list-style: none; margin: 0; padding: 0; }
-.asksCtx { display: flex; width: 100%; align-items: baseline; gap: var(--sp-2); padding: var(--sp-2) var(--sp-4); background: none; border: 0; color: var(--text); text-align: left; font-size: var(--fs-ui); cursor: pointer; }
-.asksCtx:hover { background: var(--hover); }
-.asksCtx.on { background: var(--select); }
+.asksCtx { display: flex; flex-direction: column; width: 100%; gap: 0; padding: var(--sp-2) var(--sp-4); background: none; border: 0; color: var(--text); text-align: left; font-size: var(--fs-ui); cursor: pointer; }
+/* no boxes (the desk rule): the context in view is said by its name's colour and weight */
+.asksCtx:hover .asksCtxName { color: var(--accent); }
+.asksCtx.on .asksCtxName { color: var(--accent); font-weight: 600; }
 .asksCtxName { flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .asksCtxCount { color: var(--faint); font-size: var(--fs-sm); white-space: nowrap; }
 .asksAdd, .asksSwitch, .asksBack, .asksHow, .asksLink { background: none; border: 0; color: var(--muted); cursor: pointer; text-align: left; font-size: var(--fs-sm); padding: var(--sp-2) var(--sp-4); }
 .asksAdd:hover, .asksSwitch:hover, .asksBack:hover, .asksHow:hover, .asksLink:hover { color: var(--text); }
 .asksLink { padding: 0; color: var(--accent); }
 
-.asksMain { flex: 1 1 auto; min-width: 0; overflow-y: auto; padding: var(--sp-5) var(--sp-6, 32px); }
+/* the context's asks: a column of its own, resizable (Splitter) */
+.asksList { width: var(--listW, 300px); flex: none; min-width: 0; overflow-y: auto; padding: var(--sp-3) var(--sp-4); box-sizing: border-box; }
+.asksListTitle { font-size: var(--fs-ui); font-weight: 600; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.asksList .asksRow { width: calc(100% - 2 * var(--sp-3)); margin: 0; }
+.asksList .asksRowTitle { overflow-wrap: anywhere; }
+.asksList .asksRowSignal { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
+/* the ask open: its title in the accent, no box (round 3: "no box on ask rows") */
+.asksRow.on .asksRowTitle { color: var(--accent); }
+.folded-drag { display: none; }
+
+/* a column's edge: a hairline that drags (Splitter.tsx); folded, a strip that shows the column */
+.splitter { flex: 0 0 6px; width: 6px; margin: 0 -3px; position: relative; z-index: 5; cursor: col-resize; touch-action: none; outline: none; }
+.splitter::after { content: ""; position: absolute; inset: 0 2px; background: transparent; transition: background 0.1s; }
+.splitter:hover::after, .splitter:focus-visible::after { background: var(--accent); opacity: 0.5; }
+.splitter.folded { margin: 0; flex-basis: 8px; width: 8px; cursor: e-resize; background: var(--panel); }
+
+/* the main pane: the ask's chat, taking the width */
+.asksMain { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; min-height: 0; }
+.asksAskMain { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+.asksHeadLine { display: flex; align-items: baseline; gap: var(--sp-2); padding: var(--sp-3) var(--sp-4); min-width: 0; }
+.asksList .asksHeadLine { padding: 0 0 var(--sp-2); }
+.asksHeadLine .asksAskTitle { margin: 0; font-size: var(--fs-ui); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.asksHeadLine .asksBack { padding: 0; white-space: nowrap; flex: none; }
+.asksCrumb { color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 70%; }
+.asksPanelToggle { white-space: nowrap; font-size: var(--fs-sm); }
+.asksAskMain > .chatPane, .asksAskMain > .asksChat { flex: 1 1 auto; min-height: 0; }
+.asksOpenItem { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 0 var(--sp-5) var(--sp-5); }
+.asksSubHead { display: flex; align-items: baseline; gap: var(--sp-1); margin: 0; padding: 0 var(--sp-4) var(--sp-2); font-size: var(--fs-sm); }
+.asksEmpty { margin: auto; display: flex; flex-direction: column; align-items: center; gap: var(--sp-2); }
+.asksMain .chatPane, .asksMain .asksChat { display: flex; flex-direction: column; }
+.asksMain .asksChat .chatPane { flex: 1 1 auto; min-height: 0; }
+
+/* the panel: the ask's plan and artifacts, a line each, Discuss and Open on the right */
+.asksPanel { width: 280px; flex: none; overflow-y: auto; padding: var(--sp-3) var(--sp-4); background: var(--panel); box-sizing: border-box; }
+.asksPanel .asksLabel:first-child, .asksPanelBody > section:first-child .asksLabel { margin-top: var(--sp-1); }
+.asksLines { list-style: none; margin: 0; padding: 0; }
+.asksLine { display: flex; align-items: flex-start; gap: var(--sp-2); padding: 2px 0; font-size: var(--fs-sm); min-width: 0; }
+/* a name is never cut off: it wraps (round 3) */
+.asksLineText { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.asksActs { flex: none; display: flex; gap: var(--sp-2); }
+.asksActs .asksLink { font-size: var(--fs-sm); color: var(--muted); }
+.asksActs .asksLink:last-child { color: var(--accent); }
+.asksLine:hover .asksActs .asksLink { color: var(--accent); }
 .asksTitle { display: flex; align-items: baseline; gap: var(--sp-2); font-size: var(--fs-lg); margin: 0 0 var(--sp-4); font-weight: 600; }
+.asksPanel.asksBeside { width: min(44%, 640px); padding-top: var(--sp-2); }
+.asksPanel.asksBeside > .asksCrumb { padding-left: 0; }
+.asksRailNew { display: block; padding: 0 var(--sp-4) var(--sp-2) calc(var(--sp-4) + var(--sp-2)); }
 .asksNew { font-size: var(--fs-sm); font-weight: normal; white-space: nowrap; }
 .asksGroup { margin-top: var(--sp-3); }
 .asksRow { display: flex; width: 100%; align-items: flex-start; gap: var(--sp-4); background: none; border: 0; color: var(--text); text-align: left; padding: var(--sp-2) var(--sp-3); margin: 0 calc(-1 * var(--sp-3)); border-radius: 6px; cursor: pointer; font: inherit; box-sizing: content-box; }
-.asksRow:hover { background: var(--hover); }
+.asksRow:hover .asksRowTitle { color: var(--accent); }
 .asksRowMain { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; }
 .asksRowTitle { font-weight: 600; }
 .asksRowSignal { color: var(--muted); font-size: var(--fs-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -92,3 +138,21 @@
 .asksIn { color: var(--muted); white-space: nowrap; }
 .asksFocus .asksSteps, .asksFocus > .asksOutputs { margin: var(--sp-3) 0; }
 .asksStep .asksOutputs .asksItem { padding-left: calc(1.2em + var(--sp-2) * 2); }
+.asksStep.done .asksLineText { color: var(--muted); }
+.asksStep.dropped .asksLineText { color: var(--faint); text-decoration: line-through; }
+.asksPhoneChat .asksHeadLine { padding: 0 0 var(--sp-2); }
+.asksPhoneChat .asksOpenItem { padding: 0; }
+.asksPhone .asksPanelBody .asksLine { font-size: var(--fs-ui); padding: var(--sp-2) 0; }
+.asksPhone .asksActs .asksLink { font-size: var(--fs-ui); }
+.asksPhoneHead .asksNeeds { white-space: nowrap; }
+
+/* what waits on the person, over the chat: one line and its answer bar, no box */
+.asksNeedsBar { flex: none; padding: var(--sp-2) 0 var(--sp-3); }
+.asksNeedsWhat { margin: 0 0 var(--sp-2); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.asksNeedsWhat .asksLink { padding: 0; }
+
+/* the answer bar's acts in the Asks view: words, no boxes (Carl: no borders); the primary one keeps its fill, on the right */
+.asksDesk .plActs button:not(.primary), .asksPhone .plActs button:not(.primary) { border-color: transparent; color: var(--muted); }
+.asksDesk .plActs button:not(.primary):hover, .asksPhone .plActs button:not(.primary):hover { background: none; color: var(--text); }
+/* a new ask's chat in the main pane: the pane's width, not a side column's */
+.asksMain > .asksFresh { width: auto; min-width: 0; max-width: none; flex: 1 1 auto; background: none; }

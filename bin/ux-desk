@@ -30,7 +30,9 @@
 #                                screen state from its address), each job a
 #                                graph node's state at one size, drawn into
 #                                OUT (bin/graph-view --render runs it; with
-#                                UX_PREBUILT=DIR, the builds of render-build)
+#                                UX_PREBUILT=DIR, the builds of render-build;
+#                                trial and play take it too, so parallel
+#                                runs share one build)
 #   bin/ux-desk render-build DIR the builds render uses, into DIR, once
 #   bin/ux-desk record [FIXTURE…] make the fixtures' sessions anew, through the
 #                                desk (each one's record.json), and export
@@ -148,6 +150,11 @@ if [ "$MODE" != walk ]; then
 fi
 WALKFILE="ux/walks/$WALK.json"
 [ -f "$WALKFILE" ] || die "no such walk: $WALKFILE (bin/ux-desk --list)"
+if [ "$MODE" = walk ] && [ -f "$WALKFILE" ]; then
+  # A walk's own fixtures ("fixtures": [names]): loaded before it, as play loads them.
+  while read -r f; do [ -n "$f" ] && FIXTURES+=("$f"); done < <(jq -r '.fixtures // [] | .[]' "$WALKFILE")
+  for f in "${FIXTURES[@]}"; do [ -f "ux/fixtures/$f/fixture.json" ] || die "the walk names fixture $f, which does not exist"; done
+fi
 [ "$(jq -r '.kind // ""' "$WALKFILE")" = desk ] || [ "$MODE" != walk ] || die "$WALKFILE is not a desk walk (\"kind\": \"desk\"); bin/ux walks the terminal"
 if [ "$MODE" = walk ]; then
   SCENARIO="$(jq -r .scenario "$WALKFILE")"
@@ -161,7 +168,7 @@ MEMORY="${UX_DESK_MEMORY:-6g}"
 SCRATCH="$(mktemp -d /tmp/dun-uxdesk-XXXXXX)"
 BUILT="$SCRATCH"
 [ "$MODE" != render-build ] || BUILT="$PREBUILD"
-[ "$MODE" != render ] || [ -z "${UX_PREBUILT:-}" ] || BUILT="$UX_PREBUILT"
+[ "$MODE" = render-build ] || [ -z "${UX_PREBUILT:-}" ] || BUILT="$UX_PREBUILT" # any mode: one build, many runs side by side
 PROD="$BUILT/prod"       # mounted at /opt/dun: what the person installs
 HARNESS="$SCRATCH/harness" # mounted at /opt/uxdesk: the stub, the driver, the walk
 mkdir -p "$PROD" "$HARNESS"
@@ -387,7 +394,10 @@ walk_one() {
     -v "$PROD:/opt/dun:ro" -v "$HARNESS:/opt/uxdesk:ro" "$IMAGE" sleep infinity)" || die "could not start the container"
   CIDS="$CIDS $cid"
   echo "bin/ux-desk: walking $WALK at $tag (container ${cid:0:12})" >&2
-  docker exec "$cid" /opt/uxdesk/inside.sh up "/opt/uxdesk/$WALK.json" || die "the machine did not come up at $tag"
+  local stub=() # a walk with "stub": "play" is answered by the play stub (the real desk used, not a scripted flow)
+  [ "$(jq -r '.stub // ""' "$WALKFILE")" = play ] && stub=(--play)
+  for f in "${FIXTURES[@]}"; do stub+=(--fixture "/opt/uxdesk/fixtures/$f"); done
+  docker exec "$cid" /opt/uxdesk/inside.sh up "${stub[@]}" "/opt/uxdesk/$WALK.json" || die "the machine did not come up at $tag"
   local t0=$SECONDS
   set +e
   timeout 900 docker exec "$cid" /opt/uxdesk/inside.sh walk "/opt/uxdesk/$WALK.json" "$tag" /tmp/w/out

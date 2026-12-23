@@ -19,10 +19,15 @@
 //   {"key": "Enter"}                              Enter, Tab, Escape, Backspace, ArrowDown, …
 //   {"wait_for": "text"}                          until the text is on screen
 //   {"wait_for": {"name": "Answer", "role": "button"}}
+//   {"wait_for": "text", "count": 2}              until it is on screen twice
 //   {"wait_gone": "text"}                         until it is not
 //   (any wait: "timeout_ms", default 20000)
 //   "if": "phone" | "desktop"   the action is for that screen only
-//   "optional": true            (a click) tapped only when it is there now
+//   "optional": true            (a click) tapped only when it is there now;
+//                               (a wait) waited for, and the walk goes on
+//                               when it does not come (the step says so)
+// A step may carry "if" too: the whole step, its picture with it, is for
+// that screen only (a phone's back and forth).
 //
 // Waits are event-based: the page reports each change to the document
 // (a MutationObserver) and the driver looks again; no fixed sleeps. Before
@@ -90,6 +95,7 @@ try {
 }
 let n = 0;
 for (const step of walk.steps) {
+  if ((step.if === "phone" && !b.phone) || (step.if === "desktop" && b.phone)) continue;
   n++;
   const rec = { id: step.id, ok: true, error: "", did: [] };
   result.steps.push(rec);

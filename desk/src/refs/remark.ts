@@ -14,27 +14,28 @@ function refLink(raw: string, loose: boolean, child: Node): Node {
   return { type: "link", url: "#", children: [child], data: { hProperties: { "data-ref": raw, ...(loose ? { "data-loose": "1" } : {}) } } };
 }
 
-function walk(n: Node) {
+function walk(n: Node, bare: boolean) {
   if (!n.children) return;
   const out: Node[] = [];
   for (const c of n.children) {
     if (c.type === "text" && c.value) {
-      const parts = splitText(c.value);
+      const parts = splitText(c.value, bare);
       if (parts.length === 1 && typeof parts[0] === "string") {
         out.push(c);
         continue;
       }
-      for (const p of parts) out.push(typeof p === "string" ? { type: "text", value: p } : refLink(p.raw, false, { type: "text", value: p.raw }));
+      for (const p of parts) out.push(typeof p === "string" ? { type: "text", value: p } : refLink(p.raw, !!p.loose, { type: "text", value: p.raw }));
     } else if (c.type === "inlineCode" && c.value && parseCand(c.value.trim(), true)) {
       out.push(refLink(c.value.trim(), true, c));
     } else {
-      if (!SKIP.has(c.type)) walk(c);
+      if (!SKIP.has(c.type)) walk(c, bare);
       out.push(c);
     }
   }
   n.children = out;
 }
 
-export function remarkRefs() {
-  return (tree: Node) => walk(tree);
+/** The plugin; bare: a bare file name in prose is a candidate too (the Asks view's chats). */
+export function remarkRefs(opts: { bare?: boolean } = {}) {
+  return (tree: Node) => walk(tree, !!opts.bare);
 }

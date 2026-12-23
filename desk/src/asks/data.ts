@@ -10,7 +10,8 @@ import { refreshLogged, useLogged, type Logged } from "../recent";
 import type { Session } from "../session";
 import * as store from "../store";
 import { useYours } from "../yourasks/yourasks";
-import { asksOf, type Ask, type Context, type SessionText } from "./model";
+import { loadPinned, pin, unpin, usePinned } from "../pinned";
+import { addedItem, asksOf, type Ask, type Context, type Item, type SessionText } from "./model";
 
 /** How often the open view reads the sessions and plans again: an answer, a step's end, shows at this pace. */
 export const LIVE_MS = 4_000;
@@ -22,17 +23,17 @@ export interface Route {
   context: string;
   /** The ask open (its key), "" the list. */
   ask: string;
-  /** The item in focus in it ("ask:<id>", "step:<id>", "item:<key>", "yours:<id>"), "" its first need's. */
-  focus: string;
-  /** Its chat (How it went) unfolded. */
-  chat: boolean;
-  /** The discussion of the item in focus open: beside it on a laptop, in its place (Discuss) on a phone. */
-  discuss?: boolean;
+  /** An item opened in the main pane in place of the ask's chat ("ask:<id>", "step:<id>", "item:<key>", "yours:<id>"), "" none: the chat. */
+  open: string;
+  /** An item's discussion in the main pane in place of the ask's chat (the item's key as open's), "" none. */
+  discuss: string;
+  /** The phone's: the plan and artifacts, over the chat. */
+  sheet?: boolean;
   /** A new ask being written: its session's key, its chat open (New ask). */
   fresh?: string;
 }
 
-let route: Route = { context: "", ask: "", focus: "", chat: false };
+let route: Route = { context: "", ask: "", open: "", discuss: "" };
 const subs = new Set<() => void>();
 
 export function go(r: Partial<Route>) {
@@ -94,7 +95,7 @@ export async function startAsk(c: Context): Promise<string | undefined> {
   if (!sid) return undefined;
   const key = Object.keys(store.get().sessions).find((k) => k.startsWith(c.host + "/") && k.endsWith("/" + sid)) ?? sessionKey(c.host, agent, sid);
   fresh = [...fresh, { host: c.host, agent: store.get().sessions[key]?.agent ?? agent, sessionId: sid, cwd: c.path }];
-  go({ fresh: key, ask: "", focus: "", discuss: false });
+  go({ context: contextKey(c), fresh: key, ask: "", open: "", discuss: "", sheet: false }); // its context shown: a New ask from another context's line moves there
   return key;
 }
 
@@ -125,7 +126,7 @@ export function useDiscussions(): Record<string, string> {
 
 // ---- what is read
 
-/** The words of the loaded sessions of a tree: their agent's messages, and the files their tools wrote. */
+/** A session's words: its agent's messages, and the files its tools wrote (a discussion's new version of its file). */
 export function textOf(s: Session): SessionText {
   const said: string[] = [];
   for (const it of s.items) if (it.kind === "agent" && it.text) said.push(it.text);
@@ -139,8 +140,6 @@ export function textOf(s: Session): SessionText {
   }
   return { said, wrote };
 }
-
-const textCache = new WeakMap<Session, SessionText>();
 
 /** Every context and ask, kept current while the view shows (live: read every LIVE_MS). */
 export function useAsks(live: boolean): { contexts: Context[]; asks: Ask[] } {
@@ -175,7 +174,15 @@ export function useAsks(live: boolean): { contexts: Context[]; asks: Ask[] } {
     const contexts: Context[] = [];
     for (const h of reachable)
       for (const n of projects[h]?.projects ?? []) if (!n.missing) contexts.push({ host: h, path: n.path, title: n.title || n.name });
-    const rows = Object.values(logged).flat();
+    // A row the host lists with no first words yet (a new ask, titled by its folder): its words from its loaded chat.
+    const rows = Object.values(logged)
+      .flat()
+      .map((r) => {
+        if (r.prompt) return r;
+        const w = firstWords(sessions[sessionKey(r.host, r.agent, r.sessionId)]);
+        return w ? { ...r, prompt: w } : r;
+      })
+      .filter((r) => r.prompt || !fresh.some((f) => f.host === r.host && f.sessionId === r.sessionId)); // a new ask not asked yet: its "New ask · writing…" row, not a Done one
     const listed = new Set(rows.map((r) => r.host + "\n" + r.sessionId));
     // A new ask whose first message is sent, until the host lists it.
     const pending: Logged[] = [];
@@ -184,12 +191,34 @@ export function useAsks(live: boolean): { contexts: Context[]; asks: Ask[] } {
       const words = firstWords(sessions[sessionKey(f.host, f.agent, f.sessionId)]);
       if (words) pending.push({ host: f.host, agent: f.agent, sessionId: f.sessionId, cwd: f.cwd, prompt: words, updated: new Date().toISOString(), size: 0, live: true, state: "busy" });
     }
-    const texts: Record<string, SessionText> = {};
-    for (const [k, s] of Object.entries(sessions)) {
-      let t = textCache.get(s);
-      if (!t) textCache.set(s, (t = textOf(s)));
-      texts[k] = t;
-    }
-    return { contexts, asks: asksOf({ contexts, logged: [...rows, ...pending], plans: [...plans, ...finished], asks, closed, yours, texts }) };
+    return { contexts, asks: asksOf({ contexts, logged: [...rows, ...pending], plans: [...plans, ...finished], asks, closed, yours }) };
   }, [projects, logged, plans, finished, asks, closed, yours, sessions, key]);
 }
+
+// ---- what the person added to an ask's artifacts ("+ artifacts" on a file
+// or link in its chat): kept on the gateway with the pins (pinned.ts,
+// <home>/pinned.json: state, not config), so every device sees them; a
+// section per ask, the file's path or the link as the key.
+
+/** The pins' section of ask a's added artifacts. */
+export const addedSection = (a: Pick<Ask, "host" | "root">) => "ask-artifacts:" + a.host + "/" + a.root.id;
+
+let pinsRead = false;
+
+/** Ask a's added artifacts, as items (read from the gateway once a page asks). */
+export function useAdded(a: Pick<Ask, "host" | "root"> | undefined): Item[] {
+  const pins = usePinned(a ? addedSection(a) : "");
+  useEffect(() => {
+    if (a && !pinsRead) {
+      pinsRead = true;
+      void loadPinned();
+    }
+  }, [!!a]);
+  return useMemo(() => (a ? pins.map((p) => addedItem(a.root, p.key)) : []), [pins, a?.root]);
+}
+
+/** Adds ref (a file's absolute path, a link) to ask a's artifacts. */
+export const addArtifact = (a: Pick<Ask, "host" | "root" | "title">, ref: string) => pin({ section: addedSection(a), key: ref, host: a.host, title: a.title });
+
+/** Takes ref off ask a's artifacts. */
+export const removeArtifact = (a: Pick<Ask, "host" | "root">, ref: string) => unpin(addedSection(a), ref);

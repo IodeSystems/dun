@@ -123,13 +123,12 @@ describe("what Discuss opens", () => {
     asks: 0,
     steps: [
       { id: "1", title: "Check the readme", status: "doing", owner: "child 2", files: ["README.md"] },
-      { id: "2", title: "Write the site notes", status: "todo", needs: ["1"] },
+      { id: "2", title: "Write the site notes", status: "todo", needs: ["1"], files: ["/w/site/notes.md"] },
       { id: "3", title: "Wait for the site", status: "todo", needs: ["2"], xneeds: [{ plan: "r2", step: "1", title: "Publish the site", state: "waiting" }] },
     ],
     tracked: [{ step: "2", title: "Site notes", status: "doing", worker: "o1", workerSession: { agent: "dun", sessionId: "o1", cwd: site.path } }],
   })!;
-  const texts = { [`${H}/dun/o1`]: { said: ["I wrote notes.md."], wrote: ["/w/site/notes.md"] } };
-  const ship = asksOf({ contexts: [greet, site], logged: [row("r1", greet.path, { title: "Ship" }), row("r1.2", greet.path, { parent: "r1" }), row("o1", site.path, { spawnedBy: "r1" })], plans: [p], asks: [], yours: [], texts }).find((a) => a.title === "Ship")!;
+  const ship = asksOf({ contexts: [greet, site], logged: [row("r1", greet.path, { title: "Ship" }), row("r1.2", greet.path, { parent: "r1" }), row("o1", site.path, { spawnedBy: "r1" })], plans: [p], asks: [], yours: [] }).find((a) => a.title === "Ship")!;
   const item = (step: number, kind: string) => ship.steps[step].items.find((i) => i.kind === kind)!;
 
   it("a file: its own discussion, on the session that wrote it", () => {
@@ -174,6 +173,7 @@ describe("the phone", () => {
     await act(async () => host.querySelector<HTMLButtonElement>("button")!.click());
     await settle();
     expect(lastFolder(H)).toBe(site.path);
+    if (routeNow().fresh) expect(routeNow().context).toBe(site.host + "\n" + site.path); // started from another context's line: that context is shown
     expect(newAskIn([greet, site], H)?.path).toBe(site.path); // remembered
     expect(newAskIn([greet, site], "other")?.path).toBe(greet.path); // another host's: its own (none here: the first)
     expect(newAskIn([greet], H)?.path).toBe(greet.path); // a folder no longer a context: the first
@@ -208,17 +208,17 @@ describe("the phone", () => {
     expect(text).not.toContain("Pick a step");
     const step = [...host.querySelectorAll("button")].find((b) => b.textContent?.startsWith("✓Draft the post"))!;
     await act(async () => step.click());
-    expect(routeNow().focus).toBe("step:1");
+    expect(routeNow().open).toBe("step:1");
     const file = [...host.querySelectorAll("button")].find((b) => b.textContent === "post.md · wrote")!;
     await act(async () => file.click());
-    expect(routeNow().focus).toBe("item:file:/w/greet/post.md");
+    expect(routeNow().open).toBe("item:file:/w/greet/post.md");
   });
 
   it("with the plan column beside it (the laptop's), a finished ask's focus is its result: its last words and its files, each openable, the steps not again", async () => {
     const fin = toPlan(H, { agent: "dun", sessionId: "d7", session: "d7", cwd: greet.path, goal: "Post", closed: 2, total: 2, finished: true,
       steps: [{ id: "1", title: "Draft the post", status: "done", files: ["post.md"] }, { id: "2", title: "Proposal: post for #team", status: "dropped" }] })!;
     const rows: Logged[] = [{ host: H, agent: "dun", sessionId: "d7", cwd: greet.path, updated: "2026-12-22T10:00:00Z", size: 1, title: "Post for the team", last: "Dropped it." } as Logged];
-    const [a] = asksOf({ contexts: [greet], logged: rows, plans: [fin], asks: [], closed: [], yours: [], texts: { [`${H}/dun/d7`]: { said: [], wrote: ["/w/greet/$DUN_PLAN"] } } });
+    const [a] = asksOf({ contexts: [greet], logged: rows, plans: [fin], asks: [], closed: [], yours: [] });
     await act(async () => root.render(<FocusPane a={a} focus="" beside />));
     const text = host.textContent ?? "";
     expect(text).toContain("Dropped it.");
@@ -229,6 +229,6 @@ describe("the phone", () => {
     expect(text).not.toContain("$DUN_PLAN");
     const file = [...host.querySelectorAll("button")].find((b) => b.textContent === "post.md · wrote")!;
     await act(async () => file.click());
-    expect(routeNow().focus).toBe("item:file:/w/greet/post.md");
+    expect(routeNow().open).toBe("item:file:/w/greet/post.md");
   });
 });
