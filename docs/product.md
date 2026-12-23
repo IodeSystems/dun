@@ -64,6 +64,16 @@ person is, at any moment, of what is moving and what needs them.
 
 ## Model
 
+- **Everything is a chat.** System → Host → chats, in trees. A chat's
+  root is a session: one ask. Every chat is the same thing; only its
+  system prompt and its tool (MCP) permissions differ by role:
+  - the **root chat** is the conductor: it plans, delegates and
+    oversees (the main agent, below);
+  - a **sub-agent's chat** works the task it was given;
+  - an **artifact's chat** refines its artifact, its tools limited to
+    that artifact.
+  Spend, status, the title bar's up chain and "every conversation in
+  its place" all follow the same tree.
 - **Context**: the directory an ask starts from.
 - **Ask**: what the person wants: something to happen, or an asset. Asks
   are not sorted into kinds.
