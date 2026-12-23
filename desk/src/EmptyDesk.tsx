@@ -10,8 +10,8 @@ import { openBrowser } from "./browser/open";
 import { basename, openFiles, roots } from "./editor/open";
 import { setFinder } from "./editor/state";
 import { pickFolder } from "./FolderPicker";
-import { agentsOf, modelSetupAction, splitLabel, tilde } from "./hosts";
-import { NoAgents } from "./agents/Agents";
+import { agentsOf, inSetup, modelSetupAction, splitLabel, tilde } from "./hosts";
+import { DundSetup, NoAgents } from "./agents/Agents";
 import { previousOf, useLogged } from "./recent";
 import { PreviousList, SessionList } from "./SessionList";
 import { closedRows } from "./sessions";
@@ -62,7 +62,9 @@ export function EmptyDesk() {
       : [],
   );
   // Hosts with none, which may get dun.
-  const bare = st.hosts.filter((h) => h.reachable && agentsOf(h).length === 0 && h.agentSetup);
+  const bare = st.hosts.filter((h) => h.reachable && agentsOf(h).length === 0 && h.agentSetup && !inSetup(h));
+  // Hosts in setup mode: no dund, so nothing but their setup row (setup.go).
+  const setup = st.hosts.filter((h) => h.reachable && inSetup(h));
   const hostless = !!relayApp.useHostless((s) => s.sys);
   const hostCount = st.hosts.length;
   // A dun with no model: nothing works on its host until it has one, so it is said first.
@@ -111,7 +113,10 @@ export function EmptyDesk() {
               </button>
             </p>
           ))}
-          {agents.length === 0 && hostless && hostCount === 0 ? (
+          {setup.map((h) => (
+            <DundSetup key={h.name} h={h} />
+          ))}
+          {agents.length === 0 && setup.length > 0 && bare.length === 0 ? null : agents.length === 0 && hostless && hostCount === 0 ? (
             <AddFirstHost />
           ) : agents.length === 0 && bare.length > 0 ? (
             bare.map((h) => <NoAgents key={h.name} h={h} />)

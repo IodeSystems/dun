@@ -69,6 +69,30 @@ export interface InstallStatus {
   error?: string;
 }
 
+/**
+ * The host's dund (internal/acpgw/setup.go). Not up, the host is in setup
+ * mode: its gateway serves no agent, and the desk draws one row, what is
+ * wrong and its one action (docs/product.md "Phase 0, step by step" step 9).
+ */
+export interface DundStatus {
+  up: boolean;
+  host: string;
+  /** missing, failed, old, unreachable or stopped. */
+  problem?: string;
+  say?: string;
+  detail?: string;
+  error?: string;
+  /** "setup" or "restart" when the host can fix it; absent when the person must act on the host. */
+  action?: string;
+  /** installing, starting or restarting while the action runs. */
+  state?: string;
+  install?: InstallStatus;
+  key?: string;
+}
+
+/** The host is in setup mode: its gateway needs dund and has none it can use. */
+export const inSetup = (h: { dund?: DundStatus } | undefined): boolean => !!h?.dund && !h.dund.up;
+
 /** What a host's /agents adds with detection (and /hosts carries). */
 export interface Detection {
   defaultAgent?: string;
@@ -78,6 +102,8 @@ export interface Detection {
   detected?: string;
   /** What may be updated on the host (internal/acpgw/updates.go), for the badge. */
   updates?: { available: number; release?: string };
+  /** The host's dund; not up is setup mode (setup.go). Absent from a gateway that does not need dund. */
+  dund?: DundStatus;
 }
 
 /** One host's dun model state, as /agents reports it for a dun agent. */
