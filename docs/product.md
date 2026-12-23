@@ -191,9 +191,12 @@ desktop; nothing is desktop-only.
 and the composer.
 
 - **Title bar, left**: the menu (hamburger), and Back when there is
-  somewhere to go back to.
-- **Title bar, middle**: the chat's status light and name; on a
-  sub-agent's chat, its parent's light too, beside Back.
+  somewhere to go back to. Back is history: where the person came from.
+- **Title bar, middle**: the chat's status light and name. On a chat with
+  a parent, the parent's light and name come first and are a link up one
+  level, whatever the person came from: context, then the ask's main
+  chat, then a sub-agent, then its own sub-agents. A phone shows the
+  parent only, and it truncates first; up is one tap.
 - **Title bar, right**: one button that opens the chat's panel.
 - **The chat's panel** holds what the chat has produced and how to work
   with it:
@@ -254,7 +257,11 @@ and the composer.
 - The menu becomes a side bar that can stay open.
 - The chat's panel can stay open beside the chat.
 - Screens open as tabs that split and resize, so two chats or artifacts
-  sit side by side. Opening something already open focuses its tab.
+  sit side by side. Opening something already open focuses its tab. A
+  phone has no tab strip: one screen at a time, the menu and the chat's
+  panel (recently opened, favorites) stand in for tabs.
+- The title bar shows the whole chain up to the context as a short path
+  where it fits; each step is a link up.
 - An artifact and its owner's chat are a split pane, where the phone has
   two sub-tabs.
 
@@ -274,7 +281,7 @@ issue; work that serves no flow waits.
 | F4 | Do my task | a Direction opens to its review, linked to the asking conversation, and is answered there; a Details form is filled field by field; Quick calls are answered as a group with one discussed alone; the DAG moves on |
 | F5 | Review a large plan | see it whole, see what changed since the last version, discuss it, have it revised, approve |
 | F6 | Artifacts | open two side by side and resize; open one's chat with its owner and ask for a change |
-| F7 | Follow a sub-agent | a bubble in the main chat opens that sub-agent's chat at its message; talking there leaves the main chat unchanged |
+| F7 | Follow a sub-agent | a bubble in the main chat opens that sub-agent's chat at its message; talking there leaves the main chat unchanged; its title bar leads up to the main chat in one step, whatever it was reached from; on desktop it opens as a tab beside the main chat |
 | F8 | Trouble | a run that goes long or fails produces a brief, unasked, with cause and recommendation |
 | F9 | Research, then plan | several agents research in parallel; their findings become a plan the person approves |
 | F10 | Many at once | three asks in two contexts run in parallel; switching keeps each one's state |
@@ -322,7 +329,7 @@ side by side; the rest follow 1.
 | phase | what | flows it passes |
 |---|---|---|
 | 0. Data and speed | The gateway serves each host's asks and tasks, computed from one read, and pushes changes; the desk stops deriving state from polled lists. Opening a chat, an ask or a context shows its screen at once; the composer queues until the session is ready. | F1, F16 |
-| 1. One shell, mobile first | First, the five primitives as components, in a gallery: each in its states (Chat with its composer and bubbles, Artifact with its owner's chat, the plan's Tasks, the status light, List rows), plus the title bar in its states, at phone and desktop widths, from fixtures; mockups for later phases are built from it. Then the menu (Needs you, asks with traction and a live mark, Working / Blocked / Recent, favorites), the compact title bar, the composer, the chat's panel (artifacts, open sections, linked items, options). Desktop: the side bar, the panel beside the chat, tabs that split and resize. Then the Asks view, the separate phone layout, Your asks and the Plans window's list of asks are removed. | F3, F10, F15, F17 |
+| 1. One shell, mobile first | First, the five primitives as components, in a gallery: each in its states (Chat with its composer and bubbles, Artifact with its owner's chat, the plan's Tasks, the status light, List rows), plus the title bar in its states (with and without Back, with a parent link, the chain on desktop), at phone and desktop widths, from fixtures; mockups for later phases are built from it. Then the menu (Needs you, asks with traction and a live mark, Working / Blocked / Recent, favorites), the compact title bar, the composer, the chat's panel (artifacts, open sections, linked items, options). Desktop: the side bar, the panel beside the chat, tabs that split and resize. Then the Asks view, the separate phone layout, Your asks and the Plans window's list of asks are removed. | F3, F10, F15, F17 |
 | 2. Oversee, don't do | Conductor by default; research delegated; the main agent's own tools limited to the plan and hand-offs; sub-agents may sub-plan their task. Measured: the main agent's tool calls per ask. | F2, F9, F12 |
 | 3. Conversations | A sub-agent's messages to the main agent as bubbles that open its chat at that message; an artifact with its owner's chat (split pane, or two sub-tabs); review screens built from the chat's parts. | F6, F7 |
 | 4. Questions and decisions | One question artifact kind (size, state, the asking message, analysis, body: options, fields or a group of calls, answer history), replacing ask steps' choice bar; Needs you, each chat's open questions and decisions, and the decision log as filters over it. | F4, F13, F14 |
