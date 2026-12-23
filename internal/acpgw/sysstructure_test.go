@@ -86,7 +86,7 @@ func callStruct(t *testing.T, endpoint, auth, name string, args map[string]any) 
 
 // The mount: an ACP session reaches dun's structure server, with its three
 // tools and nothing else of dun's, reading the session's folder and
-// refusing what is outside it; the built-in dun server keeps its two
+// refusing what is outside it; the built-in dun server keeps its four
 // proposal tools and gains none of these.
 func TestSysMCP_StructureTools(t *testing.T) {
 	_, hs := tasksServer(t, 3)
@@ -146,11 +146,11 @@ func TestSysMCP_StructureTools(t *testing.T) {
 		t.Fatalf("the mount serves propose: %s", text)
 	}
 
-	// Absence: the built-in dun server beside it is unchanged — its two
-	// proposal tools, and none of these three.
+	// Absence: the built-in dun server beside it is unchanged — its four
+	// proposal tools (propose, proposal_status, revise, withdraw), and none of these three.
 	sysURL, sysAuth := sysServer(t, d, sid)
 	sys := toolNames(t, sysURL, sysAuth)
-	if len(sys) != 2 || !contains(sys, "propose") || !contains(sys, "proposal_status") {
+	if len(sys) != 4 || !contains(sys, "propose") || !contains(sys, "proposal_status") || !contains(sys, "revise") || !contains(sys, "withdraw") {
 		t.Fatalf("the built-in dun server's tools: %v", sys)
 	}
 	for _, n := range names {

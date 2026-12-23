@@ -50,4 +50,3 @@ func TestCheckSaid_MainOnly(t *testing.T) {
 		t.Fatal("the main chat's error was not seen")
 	}
 }
-
