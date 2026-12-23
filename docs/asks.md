@@ -678,14 +678,17 @@ such item was discussed in the one main chat.
 - **The pane shows its chat**, "Discussing with sub-agent N" above it,
   not the main chat. Its parent hears nothing while it talks: a
   discussion's run ends without a report (`settleReporting`).
-- **Revising.** A sub-agent cannot propose (the protected step is the
-  person's approval, and the proposal is its parent's). The smallest
-  honest path: a discussion's `dunctl propose` is checked as a proposal
-  is and sent to its parent as a notice with the exact `dunctl propose`
-  command; nothing is kept with the host, and the parent proposes it as a
-  new item if it agrees. The item discussed stays until the person
-  answers it (an agent cannot withdraw a proposal: `proposalGuard`), so a
-  revision is a new item beside the old; the person rejects the old one.
+- **Revising** (Carl 2026-12-22; docs/decisions.md "Correcting a
+  proposal: revise, withdraw, versions"). The discussion edits its own
+  item: `dunctl revise <step or pa id>` rewrites it in place, same id,
+  next version, and the edit shows as a row on the card (old → new). The
+  parent is told the change. `dunctl withdraw <step or pa id> --reason`
+  drops it; the proposal is kept as withdrawn with its discussion and
+  shows as one line on its step. A discussion's `dunctl propose` on its
+  own item is refused with a pointer to `revise`, and a proposal that
+  repeats a pending one is refused naming it, so a revision never becomes
+  a second card. An approval names the version shown; a stale one is
+  refused with what changed.
 - **The answer ends it.** Approve, Reject (and a kept ask's answer) stay
   on the card and work while the discussion runs. dund's `plan-answer`
   reaching the engine tells the discussion what the person decided; its
