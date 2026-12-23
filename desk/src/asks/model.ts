@@ -358,10 +358,14 @@ export function asksOf(inp: Input): Ask[] {
     const { state, signal } = stateOf(root, tree, needs);
     const words = (root.row?.prompt || root.plan?.goal || "").trim();
     const title = (root.row?.title || (root.row?.prompt ?? "").trim().split(/\s+/).slice(0, 8).join(" ") || root.plan?.goal || folderName(root.cwd)).trim();
-    const steps = stepsOf(root, tree, [...asks, ...asksIn(tree, inp.closed ?? []).filter((c) => !asks.some((a) => a.host === c.host && a.id === c.id))], nodes, texts);
+    const closed = asksIn(tree, inp.closed ?? []).filter((c) => !asks.some((a) => a.host === c.host && a.id === c.id));
+    const steps = stepsOf(root, tree, [...asks, ...closed], nodes, texts);
     const rootText = texts[sessionKey(root.host, root.open.agent, root.open.sessionId)];
     const seen = new Set(steps.flatMap((s) => s.items.map((i) => i.ref ?? "")));
     const items = refItems(root, "", rootText, root.cwd, seen);
+    // A closed proposal whose plan is no longer listed (every step closed): its line under the ask itself.
+    const onStep = new Set(steps.flatMap((s) => s.items.map((i) => i.key)));
+    for (const c of closed) if (!onStep.has("ask:" + c.id)) items.push({ key: "ask:" + c.id, kind: "ask", title: c.question || c.stepTitle, status: "", ask: c, owner: root, step: c.step, route: "own" });
     const need = needs.length ? needWords(needs[0]) + (needs.length > 1 ? ` · +${needs.length - 1}` : "") : "";
     const updated = Math.max(0, ...tree.map((n) => Date.parse(n.row?.updated ?? "") || 0));
     out.push({ key, host: root.host, root, context: contextOf(inp.contexts, root.host, root.cwd), tree, state, title, words, signal, need, needs, steps, items, linkedFrom: [], updated });

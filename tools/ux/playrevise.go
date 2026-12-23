@@ -113,6 +113,13 @@ func playCorrection(req chatRequest) (reply, call, args string, ok bool) {
 		return "", "", "", false
 	}
 	switch {
+	case role == "user" && playNotice(text) && !playRevisionCmd.MatchString(text):
+		// dun's notice of an edit (a discussion's or the person's
+		// withdrawal, a revision): information, not a request, even when it
+		// quotes the person's "drop this".
+		if playCorrects(text) || strings.Contains(text, "withdr") || strings.Contains(text, "revised") {
+			return say(playNoticeReply(text))
+		}
 	case role == "user" && playCorrects(text) && discussion:
 		return playDiscussCorrect(req, text)
 	case role == "user" && playCorrects(text):
@@ -126,7 +133,7 @@ func playCorrection(req chatRequest) (reply, call, args string, ok bool) {
 		}
 		last := cmds[len(cmds)-1]
 		switch {
-		case strings.HasPrefix(last, "dunctl propose --revise "), strings.HasPrefix(last, "dunctl revise "), discussion && strings.HasPrefix(last, "dunctl propose "):
+		case strings.HasPrefix(last, "dunctl revise "), discussion && strings.HasPrefix(last, "dunctl propose "):
 			return say("I revised it. dun said: " + quoteShort(text))
 		case strings.HasPrefix(last, "dunctl withdraw "):
 			return say("I withdrew it. dun said: " + quoteShort(text))
@@ -135,9 +142,55 @@ func playCorrection(req chatRequest) (reply, call, args string, ok bool) {
 	return "", "", "", false
 }
 
+// playNotice: text is dun's notice ("[dun] …", or a notification lifted
+// into the turn, "[background] …"), not the person's words.
+func playNotice(text string) bool {
+	t := strings.TrimSpace(text)
+	return strings.HasPrefix(t, "[dun]") || strings.HasPrefix(t, "[background]")
+}
+
+// playNoticeReply is the main agent's reply to an edit's notice.
+func playNoticeReply(text string) string {
+	if strings.Contains(text, "withdr") {
+		if m := playNoticeStep.FindStringSubmatch(text); m != nil {
+			return "Noted: step " + m[1] + " is withdrawn, so I will not use it."
+		}
+		return "Noted: the proposal is withdrawn, so I will not use it."
+	}
+	return "Noted: the proposal was revised in place."
+}
+
+// playNoticeStep is the step a notice names.
+var playNoticeStep = regexp.MustCompile(`\bstep ([A-Za-z0-9._-]+)`)
+
 // playProposalID is the id of the conversation's last proposal: what its
 // propose call answered ("{"id":"pa1", …}").
 var playProposalID = regexp.MustCompile(`"id":\s*"([A-Za-z0-9_-]+)"`)
+
+// playProposalStep is the step its propose call answered ("step":"3").
+var playProposalStep = regexp.MustCompile(`"step":\s*"([A-Za-z0-9._-]+)"`)
+
+// lastProposalStep is the step of the conversation's last proposal: the
+// one dunctl revise and withdraw take.
+func lastProposalStep(req chatRequest) string {
+	step := ""
+	for _, raw := range req.Messages {
+		var m struct {
+			Role    string `json:"role"`
+			Content any    `json:"content"`
+		}
+		if json.Unmarshal(raw, &m) != nil || m.Role != "tool" {
+			continue
+		}
+		c, _ := m.Content.(string)
+		if strings.Contains(strings.ToLower(c), "added as step") {
+			if x := playProposalStep.FindStringSubmatch(c); x != nil {
+				step = x[1]
+			}
+		}
+	}
+	return step
+}
 
 func lastProposalID(req chatRequest) string {
 	id := ""
@@ -160,11 +213,10 @@ func lastProposalID(req chatRequest) string {
 }
 
 // playMainCorrect is the main agent's correction of its own pending
-// proposal, with the verbs the proposal adds: dunctl propose --revise
-// <id> (the same fields, the text changed as asked) and dunctl withdraw
-// <id> --why.
+// proposal, with the real verbs: dunctl revise <step> (the same fields,
+// the text changed as asked) and dunctl withdraw <step> --reason.
 func playMainCorrect(req chatRequest, text string) (reply, call, args string, ok bool) {
-	id := lastProposalID(req)
+	id := lastProposalStep(req)
 	if id == "" {
 		return say("I have no proposal waiting on you to change.")
 	}
@@ -178,7 +230,7 @@ func playMainCorrect(req chatRequest, text string) (reply, call, args string, ok
 			continue
 		}
 		w := shellWords(cmds[i])
-		out := []string{"dunctl", "propose", "--revise", id}
+		out := []string{"dunctl", "revise", id}
 		found := false
 		for j := 2; j < len(w); j++ {
 			v := w[j]

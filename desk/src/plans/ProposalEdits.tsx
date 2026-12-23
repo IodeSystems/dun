@@ -31,10 +31,12 @@ export function editHead(e: ProposalEdit, now?: Date): string {
   return s;
 }
 
+const WHO: Record<string, string> = { agent: "its agent", discussion: "its discussion", parent: "the parent agent", person: "you" };
+
 /** A closed proposal in one line: "Withdrawn by you: the team does not need it", "Dropped with its step". */
 export function closedLine(a: { status?: string; edits?: ProposalEdit[] }): string {
   const w = [...(a.edits ?? [])].reverse().find((e) => e.kind === "withdrawn");
-  if (a.status === "withdrawn" || w) return `Withdrawn ${BY[w?.by ?? ""] ?? "by " + (w?.by || "its agent")}${w?.reason ? ": " + w.reason : ""}`;
+  if (a.status === "withdrawn" || w) return `Withdrawn by ${WHO[w?.by ?? ""] ?? (w?.by || "its agent")}${w?.reason ? ": " + w.reason : ""}`;
   return "Dropped with its step";
 }
 

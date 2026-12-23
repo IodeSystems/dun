@@ -13,6 +13,8 @@ check that it no longer waits on you.
 - the proposal no longer waits on you: `ux check pending "post for #team" -count 0 -within 60s`
 - it was withdrawn, on the record: `ux check proposal withdrawn "post for #team"`
 - nothing in work needs you: `screen "Nothing needs you"`
+- the withdrawn proposal shows as one line, who and why: `screen "Withdrawn by its discussion: drop this"`
+- the main chat took the withdrawal as news, with no error from dun: `ux check said "dun said" -main -count 0 -within 20s`
 
 ## Script: old
 

@@ -35,7 +35,7 @@ import (
 
 func runCheck(args []string, home string) (string, error) {
 	if len(args) == 0 {
-		return "", errors.New("ux check file|proposal|pending|reply …")
+		return "", errors.New("ux check file|proposal|pending|reply|said …")
 	}
 	switch args[0] {
 	case "file":
@@ -107,8 +107,92 @@ func runCheck(args []string, home string) (string, error) {
 			dir = absUnder(home, *in)
 		}
 		return findReply(home, args[1], *disc || *about != "", *about, dir)
+	case "said":
+		fs := flag.NewFlagSet("said", flag.ContinueOnError)
+		count := fs.Int("count", -1, "exactly this many (-1: at least one); 0 holds for -within")
+		main := fs.Bool("main", false, "in a main chat only (no item's discussion)")
+		within := fs.Duration("within", 0, "keep reading this long: for it to hold, or (with -count 0) that it keeps holding")
+		if len(args) < 2 {
+			return "", errors.New("ux check said TEXT [-main] [-count N] [-within D]")
+		}
+		if err := fs.Parse(args[2:]); err != nil {
+			return "", err
+		}
+		return checkSaid(home, args[1], *main, *count, *within)
 	}
 	return "", fmt.Errorf("no check %q", args[0])
+}
+
+// saidBy are the assistant's messages holding text in dund's transcripts
+// (main: in main chats only), each "~/path: the message's first line".
+func saidBy(home, text string, main bool) []string {
+	want := strings.ToLower(text)
+	var out []string
+	_ = filepath.WalkDir(filepath.Join(home, ".dun", "sessions"), func(p string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() || !strings.HasSuffix(p, ".jsonl") {
+			return nil
+		}
+		if n := d.Name(); strings.Contains(n, ".journal") || strings.Contains(n, ".timings") || strings.Contains(n, ".edits") {
+			return nil
+		}
+		f, err := os.Open(p)
+		if err != nil {
+			return nil
+		}
+		defer f.Close()
+		sc := bufio.NewScanner(f)
+		sc.Buffer(make([]byte, 1<<20), 1<<26)
+		first := ""
+		for sc.Scan() {
+			var e struct {
+				Kind    string `json:"Kind"`
+				Content any    `json:"Content"`
+			}
+			if json.Unmarshal(sc.Bytes(), &e) != nil {
+				continue
+			}
+			c, _ := e.Content.(string)
+			if e.Kind == "user" && first == "" {
+				first = c
+				if main && strings.HasPrefix(first, "Discuss one item with the person") {
+					return nil
+				}
+			}
+			if e.Kind == "assistant" && strings.Contains(strings.ToLower(c), want) {
+				line, _, _ := strings.Cut(strings.TrimSpace(c), "\n")
+				out = append(out, rel(home, p)+": "+line)
+			}
+		}
+		return nil
+	})
+	return out
+}
+
+// checkSaid is the said check: the assistant's messages with text are
+// count (-1: one or more) by the time within has passed; count 0 must
+// hold for all of within.
+func checkSaid(home, text string, main bool, count int, within time.Duration) (string, error) {
+	where := ""
+	if main {
+		where = " in a main chat"
+	}
+	deadline := time.Now().Add(within)
+	for {
+		got := saidBy(home, text, main)
+		switch {
+		case count == 0 && len(got) > 0:
+			return "", fmt.Errorf("%d said %q%s: %s", len(got), text, where, strings.Join(got, "; "))
+		case count != 0 && (count < 0 && len(got) > 0 || len(got) == count):
+			return fmt.Sprintf("%d said %q%s: %s", len(got), text, where, strings.Join(got, "; ")), nil
+		case time.Now().After(deadline):
+			if count == 0 {
+				return fmt.Sprintf("nothing said %q%s", text, where), nil
+			}
+			return "", fmt.Errorf("%d said %q%s, not %d: %s", len(got), text, where, count, strings.Join(got, "; "))
+		}
+		// A check in the machine after the walk, not a test (as pending).
+		<-time.After(250 * time.Millisecond)
+	}
 }
 
 // pendingOf are the open asks in dund's store whose record has want.

@@ -49,19 +49,31 @@ func TestPlayDiscussion_ReviseWithdraw(t *testing.T) {
 	}
 }
 
-// The main agent corrects its own pending proposal with the proposal's
-// verbs: propose --revise <id> with the text changed, withdraw <id>.
+// The main agent corrects its own pending proposal with the real verbs,
+// by its step: revise <step> with the text changed, withdraw <step>; and
+// dun's notice of a withdrawal is information, never a request.
 func TestPlayMain_ReviseWithdraw(t *testing.T) {
 	prop := "dunctl propose --name team-post.md --text " + shq(perfPost) + " --use " + shq(perfUse) + " --why 'w' --tldr 't' --risks 'r'"
 	base := []json.RawMessage{msg("user", perfRequest), assistantCall(prop),
 		msg("tool", "{\"id\":\"pa1\",\"status\":\"pending\",\"step\":\"3\"}\nAdded as step 3 of your plan: your proposal")}
 	req := chatRequest{Tools: bashTools(), Messages: append(append([]json.RawMessage{}, base...), msg("user", "change '3x faster' to 'three times faster' in the proposal"))}
 	cmd := commandOf(t, req)
-	if !strings.HasPrefix(cmd, "dunctl propose --revise pa1 --name 'team-post.md' --text ") || !strings.Contains(cmd, "three times faster") || strings.Contains(cmd, "3x faster") {
+	if !strings.HasPrefix(cmd, "dunctl revise 3 --name 'team-post.md' --text ") || !strings.Contains(cmd, "three times faster") || strings.Contains(cmd, "3x faster") {
 		t.Errorf("revise: %s", cmd)
 	}
 	req.Messages = append(append([]json.RawMessage{}, base...), msg("user", "drop this, the team does not need the post"))
-	if cmd := commandOf(t, req); cmd != "dunctl withdraw pa1 --reason 'drop this, the team does not need the post'" {
+	if cmd := commandOf(t, req); cmd != "dunctl withdraw 3 --reason 'drop this, the team does not need the post'" {
 		t.Errorf("withdraw: %s", cmd)
+	}
+	for _, n := range []string{
+		"[background] agent #2 withdrew your proposal, step 3, with the person: drop this, the team does not need the post",
+		"[dun] agent #2 withdrew your proposal, step 3, with the person: drop this, the team does not need the post",
+		"[dun] step 3 (\"Approve post?\") withdrawn. The person withdrew the proposal: drop this, the team does not need the post.",
+	} {
+		req.Messages = append(append([]json.RawMessage{}, base...), msg("user", n))
+		reply, call, _, ok := playCorrection(req)
+		if !ok || call != "" || reply != "Noted: step 3 is withdrawn, so I will not use it." {
+			t.Errorf("the notice %q: %q %q %v", n, reply, call, ok)
+		}
 	}
 }

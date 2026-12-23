@@ -113,6 +113,10 @@ describe("the asks", () => {
     expect(it.ask?.id).toBe("pa1");
     expect(it.status).toBe("");
     expect(closedLine(it.ask!)).toBe("Withdrawn by you: the team does not need the post");
+    // Its plan no longer listed (every step closed): the line is under the ask itself.
+    const solo = asksOf(input({ logged: [row("a", greet.path, { title: "A" })], closed: [w] }));
+    expect(solo[0].needs).toHaveLength(0);
+    expect(solo[0].items.map((i) => i.key)).toEqual(["ask:pa1"]);
   });
 
   it("a descendant waiting on the person makes its ask need them", () => {
