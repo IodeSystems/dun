@@ -83,6 +83,9 @@ type Agent struct {
 	titles   *titleStore
 	loopNote func(sid string) msg
 	loopStop func(sid string) bool // a desk's Stop loop (loops.go)
+	// named says a session was given its name beside its turns
+	// (nameBySideCall, names.go): the host's model is put now. Nil: no one.
+	named func()
 	// sideKick says session sid's side bar row changed (sidebar.go); nil:
 	// nothing listens. It takes no agent's lock.
 	sideKick func(sid string)

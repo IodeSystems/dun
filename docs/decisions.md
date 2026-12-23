@@ -7292,6 +7292,24 @@ and loops (as built)".
   its first turn before. A session without dun-acp-msg could not answer
   the nudge. The desk shows the nudge as one muted line, since it is the
   gateway's chore and not the person's words.
+- **A dun session is named by a side call, not by the nudge** (2026-12-23;
+  aw4 i_1majer4nm3rk5bvagrk8p1, i_1majka2dvbhwms3we8gg53). The nudge is a
+  prompt, so a turn. In the budgets' core flow (docs/notes/budgets.md) an
+  approval made within its 2 s queued behind it, and the approved turn's
+  last words came in one frame at its end (538-894 ms against 500); its
+  turn also showed an idle ask Working and moved it in the Asks list, and
+  in F1 a click meant for one ask landed on the Done heading. dun offers
+  `_dun/session/name`; the gateway asks it at the first turn's end, and dun
+  answers with one side call over the first message and the latest answer.
+  - Not a turn: no turn state, the queue untouched, nothing in the
+    conversation; its spend is the session's (side calls are).
+  - The other choices: naming from the first words and the plan's goal,
+    with no model call, is what the list shows already (the model's
+    titleOf), so it would name nothing new; making the name part of the
+    first turn's end would still hold the turn open for a model call the
+    person waits behind.
+  - Claude Code and Codex have no side call over ACP: they keep the nudge
+    (its turn, and its wait for the person's next turn).
 - **A loop never stacks and never catches up.** A firing that comes due
   mid-turn waits for the turn's end, and at most one waits. An overdue
   loop fires once after a restart, and its next firing counts from then.

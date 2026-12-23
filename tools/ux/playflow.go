@@ -253,6 +253,9 @@ func dropMCPNotice(req chatRequest) chatRequest {
 // recorded), then the generic flow.
 func playCall(req chatRequest) (reply, call, args string) {
 	if len(req.Tools) == 0 {
+		if n, ok := sessionName(lastUser(req)); ok { // dun's naming side call (stub.go)
+			return n, "", ""
+		}
 		return "A short answer.", "", ""
 	}
 	req = dropMCPNotice(req)

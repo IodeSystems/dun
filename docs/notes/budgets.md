@@ -146,13 +146,50 @@ other views' lists read again on a model change). Worst per run, ms:
   turn, 2 s after its first) and the list moved under the click. It
   passed after; the move is still there.
 
+## The name a side call, 2026-12-23 (rename-nudge against 2db67672)
+
+aw4 i_1majer4nm3rk5bvagrk8p1, i_1majka2dvbhwms3we8gg53. The gateway's
+rename nudge was a prompt to the new session 2 s after its first turn, so
+a turn (the tail above, and the F1 click). Now a dun session is asked
+`_dun/session/name` at that turn's end and answers with one side call
+(docs/dun-acp.md "A dun session is named beside its turns"); the sandbox's
+model names it by the person's words, capitalized. Six script runs of
+budgets.md each, `empty`, then fresh-start once, one container at a time,
+before (2db67672) then after; worst per run, ms:
+
+| | change-to-screen | opens | flaps | all checks | fresh-start |
+|---|---|---|---|---|---|
+| before | 121, 129, 56, 166, 73, 48 | 57, 41, 40, 41, 40, 25 | 0, 0, 0, 0, 2, 0 | 5 of 6 | pass |
+| after | 79, 66, 34, 81, 55, 45 | 112, 36, 37, 37, 18, 24 | none | 5 of 6 | pass |
+
+- **The tail did not come back before** in these six runs (the approval
+  fell outside the nudge's 2 s each time: the race is a timing one), so
+  the 538-894 ms tail is not re-measured here; after, it cannot happen:
+  no turn is queued for the name (each before run's llm.log has the
+  nudge's request, no after run's has one; acpgw
+  TestNameDoesNotHoldThePersonsTurn holds a name over the person's turn
+  and its words stream).
+- **The flap before** is the nudge's own: the first ask Done, then
+  Working · working within 260 ms and back within 417 ms, at the nudge's
+  turn. None after.
+- **The name arrives**: every after run shows "Plan and write a welcome
+  note for drafts" on its row and in the chat's head (fresh-start: "What
+  is in the pancakes recipe"), one name call per new ask.
+- **The open over** (112 ms, after, run 1) is the first New ask of the
+  first run on a fresh build: before the name is asked, so not this
+  change; the baseline's New ask (first) had 195-378 ms.
+- About 30 s a run, either side; the builds (render-build) 35-57 s with a
+  warm cache.
+
 
 
 - dun's own changes that are not a tool's result in the transcript: a
   step marked done by dund on an approval, a sub-agent finishing; nor the
   desk's other lists (the rail's counts, Needs you elsewhere) for an ask
   not on screen.
-- An ask's identity across a rename: a row is known by its title.
+- An ask's identity across a rename: a row is known by its title (the
+  sandbox's name keeps the words, so the idle check still finds it; a
+  real model's name would not match).
 - The old view: its script makes the same ask for the harness's test; the
   budgets are the Asks view's.
 - A blind run: only the script's (`--script`) numbers are here.

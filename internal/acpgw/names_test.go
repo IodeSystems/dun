@@ -264,3 +264,81 @@ func TestRenameNudgeAfterTheNextPrompt(t *testing.T) {
 		t.Fatalf("%d nudges", n)
 	}
 }
+
+// A dun session (one that offers _dun/session/name) is named beside its
+// turns: no prompt, no turn, no nudge line, not shown working; the name
+// comes to the desk, into /sessions and titles.json, once. It needs no
+// dun-acp-msg tools (no self URL here).
+func TestNameBySideCall(t *testing.T) {
+	nudgeOn(t, 10*time.Millisecond)
+	dir := t.TempDir()
+	s, hs := mcpServer(t, func(c *AgentConfig) { c.Env[fakeNamesEnv] = dir })
+	d := dial(t, hs)
+	d.init()
+	sid := d.newSessionIn(t.TempDir())
+	d.promptAll(sid, "hello")
+	_, seen := d.until("the name", isTitle(fakeTitle))
+	for _, g := range seen {
+		if g.Method == notePromptStarted || marked(gotMsg(g), metaNudge) {
+			t.Fatalf("the name was a turn: %s %s", g.Method, g.Params)
+		}
+	}
+	if n := countMarked(sessionLog(s, "fake", sid), metaNudge); n != 0 {
+		t.Fatalf("%d nudges", n)
+	}
+	if got := rowTitle(t, s, sid); got != fakeTitle {
+		t.Fatalf("/sessions title %q", got)
+	}
+	if e, ok := s.titles.get("fake", sid); !ok || e.Title != fakeTitle {
+		t.Fatalf("titles.json: %+v %v", e, ok)
+	}
+	d.promptAll(sid, "hello")
+	testwait.Never(t, "a second name request", 200*time.Millisecond, func() bool {
+		b, _ := os.ReadFile(filepath.Join(dir, "name.log"))
+		return strings.Count(string(b), "\n") > 1
+	})
+}
+
+// The person's turn while the name is being made: it starts at once (not
+// queued behind the name), its words stream and it ends; the session was
+// not shown working before it; the name comes after, and changes nothing
+// of the turn.
+func TestNameDoesNotHoldThePersonsTurn(t *testing.T) {
+	nudgeOn(t, 10*time.Millisecond)
+	dir := t.TempDir()
+	s, hs := mcpServer(t, func(c *AgentConfig) { c.Env[fakeNamesEnv] = "hold:" + dir })
+	d := dial(t, hs)
+	d.init()
+	sid := d.newSessionIn(t.TempDir())
+	d.promptAll(sid, "hello")
+	testwait.Until(t, "the name asked for", 10*time.Second, func() bool {
+		_, err := os.Stat(filepath.Join(dir, "name.log"))
+		return err == nil
+	})
+	a := s.agent("fake")
+	a.mu.Lock()
+	busy := a.sessions[sid].prompting
+	a.mu.Unlock()
+	if busy {
+		t.Fatal("the session is in a turn while only its name is being made")
+	}
+	id := d.request("session/prompt", prompt(sid, "ask"))
+	q, seen := d.until("the person's turn's question", isMethod("session/request_permission"))
+	d.respond(q.ID, map[string]any{"outcome": map[string]any{"outcome": "selected", "optionId": "allow"}})
+	_, more := d.until("the person's turn's end", isResponse(id))
+	seen = append(seen, more...)
+	words := false
+	for _, g := range seen {
+		if _, ok := titleOfUpdate(gotMsg(g)); ok {
+			t.Fatal("the name came before the turn it was held over ended")
+		}
+		if marked(gotMsg(g), metaNudge) {
+			t.Fatal("a nudge in the person's turn")
+		}
+		words = words || strings.Contains(string(g.Params), "answer:allow")
+	}
+	if !words {
+		t.Fatalf("the turn's words did not stream: %d messages", len(seen))
+	}
+	d.until("the name", isTitle(fakeTitle))
+}

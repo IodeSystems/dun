@@ -279,6 +279,9 @@ func cannedReply(req chatRequest) (string, string) {
 		}
 	}
 	if len(req.Tools) == 0 {
+		if n, ok := sessionName(last); ok {
+			return n, ""
+		}
 		return "A short answer.", ""
 	}
 	// The notes server's one note (runMCP): read with its tool, then
@@ -362,4 +365,26 @@ func runMCP(in io.Reader, out io.Writer) {
 				"error": map[string]any{"code": -32601, "message": "method not found: " + m.Method}})
 		}
 	}
+}
+
+// sessionName answers dun's naming side call (harness name.go): what the
+// person asked, capitalized, at most 40 characters. A script finds a row
+// by its words with or without the name (a click matches any case).
+func sessionName(q string) (string, bool) {
+	if !strings.HasPrefix(q, "Name this conversation") {
+		return "", false
+	}
+	_, asked, ok := strings.Cut(q, "The person asked:\n")
+	if !ok {
+		return "", false
+	}
+	asked, _, _ = strings.Cut(asked, "\n")
+	r := []rune(strings.TrimRight(strings.TrimSpace(asked), "?.! "))
+	if len(r) == 0 {
+		return "", false
+	}
+	if len(r) > 40 {
+		r = r[:40]
+	}
+	return strings.ToUpper(string(r[:1])) + string(r[1:]), true
 }

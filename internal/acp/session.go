@@ -110,8 +110,11 @@ type session struct {
 	// discusses get the engine's answers to _dun/discuss, by its action
 	// (discuss.go).
 	discusses map[string]chan proto.ControlEvent
-	ready     chan struct{}
-	closed    bool
+	// naming gets the engine's answer to _dun/session/name (name.go): one
+	// at a time.
+	naming chan proto.ControlEvent
+	ready  chan struct{}
+	closed bool
 
 	// The config options (config.go): what they are made from, the list
 	// the editor has (cfgSent, once cfgLive), the set_config_options under
@@ -732,6 +735,10 @@ func (s *session) handle(ev proto.Event) {
 		}
 		if p.ID == "discuss" { // Discuss's answer (discuss.go)
 			s.discussReply(p)
+			break
+		}
+		if p.ID == "name" { // the name's answer (name.go)
+			s.nameReply(p)
 			break
 		}
 		if p.ID == "rules-text" { // the session's instructions, held (server.go holdRules)

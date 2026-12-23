@@ -194,6 +194,13 @@ func runProgrammatic(ctx context.Context, h *harness.Harness, em *emitter, in *i
 			go func() { em.emit(discussCmd(h, action)) }()
 			return
 		}
+		// The session's name (harness name.go; the ACP bridge's
+		// _dun/session/name): a side call, not a turn. Detached: it waits
+		// for the model. The answer's message is {"title"} or {"error"}.
+		if id == "name" {
+			go func() { em.emit(nameCmd(h, action)) }()
+			return
+		}
 		// The ACP bridge's own messages (editor.go): no reply event, so no
 		// slash prompt of the editor's takes one for its answer.
 		if id == "editor" {
@@ -1606,6 +1613,21 @@ func stopAllCmd(h *harness.Harness, action string) *proto.ControlEvent {
 	b, _ := json.Marshal(res)
 	ev.Message = string(b)
 	return ev
+}
+
+// nameCmd answers the control name: the session's name for the task at
+// hand, as {"title"}, or {"error"}.
+func nameCmd(h *harness.Harness, action string) *proto.ControlEvent {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	out := map[string]string{}
+	if t, err := h.NameSession(ctx); err != nil {
+		out["error"] = err.Error()
+	} else {
+		out["title"] = t
+	}
+	b, _ := json.Marshal(out)
+	return &proto.ControlEvent{ID: "name", Action: action, Message: string(b)}
 }
 
 // discussCmd answers the control discuss ({"step", "ask", "start"};

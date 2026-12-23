@@ -50,3 +50,22 @@ func TestCannedReply_ColourAsksFirst(t *testing.T) {
 		t.Fatalf("after the answer: reply %q call %q", reply, call)
 	}
 }
+
+// dun's naming side call (no tools) gets the person's words as a name,
+// capitalized and cut at 40 characters; another side call, the short line.
+func TestCannedReply_NamesTheSession(t *testing.T) {
+	q := "Name this conversation for the task at hand: 3 words or fewer.\n\nThe person asked:\nwhat is in the pancakes recipe?\n\nThe assistant answered:\nflour"
+	if reply, call := cannedReply(chatRequest{Messages: []json.RawMessage{msg("user", q)}}); reply != "What is in the pancakes recipe" || call != "" {
+		t.Fatalf("name %q call %q", reply, call)
+	}
+	q = "Name this conversation for the task at hand.\n\nThe person asked:\nplan and write a welcome note for drafts and more"
+	if reply, _ := cannedReply(chatRequest{Messages: []json.RawMessage{msg("user", q)}}); reply != "Plan and write a welcome note for drafts" {
+		t.Fatalf("a long one %q", reply)
+	}
+	if reply, _, _ := playCall(chatRequest{Messages: []json.RawMessage{msg("user", q)}}); reply != "Plan and write a welcome note for drafts" {
+		t.Fatalf("in play %q", reply) // the core flow's words in it: not the core flow's turn
+	}
+	if reply, _ := cannedReply(chatRequest{Messages: []json.RawMessage{msg("user", "predict the next message")}}); reply != "A short answer." {
+		t.Fatalf("another side call %q", reply)
+	}
+}
