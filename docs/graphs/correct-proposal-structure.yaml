@@ -7,7 +7,13 @@ summary: >-
   plan import, plansvc's propose, file-edit guard and ask store, and the
   agents' briefs. A proposal (Carl 2026-12-22): an item is corrected in
   place, keeping its id, so its discussion, chat and history stay attached;
-  each edit is a row in the chat. What is not current is the proposal.
+  each edit is a row in the chat. Phase a is built for proposals (dev,
+  43b40cb4 and 8441b6c4): its nodes are `current`, each citing the code
+  and the trial that walked it, and saying where the build differs from
+  what was proposed (dunctl revise and withdraw as their own verbs, the
+  edits as rows on the card, the person's Withdraw). Still proposed: plain
+  step edits (planEditVerb), and phases b to d (deltas, rooms, @mentions,
+  contributions).
 
 nodes:
   # ---- the desk
@@ -35,30 +41,55 @@ nodes:
       - {type: code, target: desk/src/asks/AskPane.tsx#AskPlan, title: "desk/src/asks/AskPane.tsx#AskPlan", relevance: "the code that carries it today", implies: "the graph's claim is checked against it: a change here must keep the edges drawn"}
   - id: ProposalDoc
     kind: component
-    status: changed
-    phase: a
+    status: current
     group: Desk
     title: "Proposal document (the card)"
     summary: >-
-      Today: What / On approve / Why and the artifact, of the one version
-      the ask holds. Proposed: a line "v2 · revised in discussion" under the
-      title, and "Earlier versions" folded below, each with its artifact and
-      why; Approve answers the version shown.
+      What / On approve / Why and the artifact, of the version the ask holds
+      now; its edits below as rows (EditRow: "Revised in discussion, 14:02:
+      v1 → v2 …", each field's was and now folded), and the version before
+      it folded ("The version before"). Built in phase a (7eb6fb1a,
+      45ad8fb6). Differs from the graph's proposal: one earlier version is
+      folded, not "Earlier versions (N)" each with its artifact; the
+      version and who revised it are in the edit row's head, not a line
+      under the title.
     source:
       - {file: desk/src/plans/ProposalDoc.tsx, symbol: ProposalDoc}
+      - {file: desk/src/plans/ProposalDoc.tsx, text: "<ProposalEdits edits={a.edits!} />"}
+      - {file: desk/src/plans/ProposalDoc.tsx, text: "<summary>The version before</summary>"}
     artifacts:
-      - {type: code, target: desk/src/plans/ProposalDoc.tsx#ProposalDoc, title: "desk/src/plans/ProposalDoc.tsx#ProposalDoc", relevance: "the code the change edits (phase a)", implies: "the change lands here; its tests go in this package"}
+      - {type: code, target: desk/src/plans/ProposalDoc.tsx#ProposalDoc, title: "desk/src/plans/ProposalDoc.tsx:43 ProposalDoc; :122 its edits; :139 the version before",
+         relevance: "the card as built", implies: "a revision shows on the same card: a change here must keep the edits and the version before on it"}
+      - {type: trial, target: /mnt/ssd/games/.cache/dun-ux/trial-revise-proposal-asks-20261222-190858/report.md, title: "revise-proposal, Asks view: PASS (2026-12-22 19:08)",
+         relevance: "the card shows \"revised in discussion\" after the discussion's revision; \"3x faster\" no longer waits", implies: "the trial is this node's evidence: it walks again after a change to the card"}
+      - {type: decision, target: docs/decisions.md#correcting-a-proposal-revise-withdraw-versions-carl-2026-12-22, title: "Correcting a proposal: revise, withdraw, versions (Carl 2026-12-22)",
+         relevance: "decisions 1 and 2: a version per revision, the edit a visible event (old → new)", implies: "the card shows the latest version and its edits; nothing makes a second card"}
   - id: AskAnswerBar
     kind: component
-    status: changed
-    phase: a
+    status: current
     group: Desk
-    title: "Approve, Send back, Discuss"
-    summary: "Today: the answer names the ask id. Proposed: it names the version on screen too, so an approval cannot land on a version the person did not see."
+    title: "Approve, Send back, Discuss, Withdraw"
+    summary: >-
+      The answer names the version on screen (answerBody); an approval of a
+      version that changed meanwhile comes back stale, the bar says "It
+      changed to v2 while you read it" and reloads the version now. Built
+      in phase a. Beyond the graph's proposal: a Withdraw button (between
+      Discuss and Approve, 3fd7bbe8), with a one-line reason, for the
+      person's own withdrawal (decision 3: the person may withdraw).
     source:
       - {file: desk/src/plans/AskAnswerBar.tsx, symbol: AskAnswerBar}
+      - {file: desk/src/plans/AskAnswerBar.tsx, text: "const b = answerBody(a, v);"}
+      - {file: desk/src/plans/AskAnswerBar.tsx, text: "const s = await withdrawAsk(a.host, a.id, note.trim());"}
+      - {file: desk/src/plans/plans.ts, text: "if (a.version) b.version = a.version;"}
     artifacts:
-      - {type: code, target: desk/src/plans/AskAnswerBar.tsx#AskAnswerBar, title: "desk/src/plans/AskAnswerBar.tsx#AskAnswerBar", relevance: "the code the change edits (phase a)", implies: "the change lands here; its tests go in this package"}
+      - {type: code, target: desk/src/plans/AskAnswerBar.tsx#AskAnswerBar, title: "desk/src/plans/AskAnswerBar.tsx:37 AskAnswerBar; :50 the answer; :63 stale; :78 withdraw; :186 changed while read; :215 Withdraw",
+         relevance: "the bar as built", implies: "every answer carries the version shown; a change must keep it"}
+      - {type: code, target: desk/src/plans/plans.ts#answerBody, title: "desk/src/plans/plans.ts:673 answerBody (:676 the version); :909 withdrawAsk",
+         relevance: "what POST /plans/answer and /plans/withdraw are sent", implies: "a surface that sends no version is taken as v1 (decision 1)"}
+      - {type: trial, target: /mnt/ssd/games/.cache/dun-ux/trial-withdraw-proposal-asks-20261222-193648/report.md, title: "withdraw-proposal, Asks view: PASS (2026-12-22 19:36)",
+         relevance: "the bar's state after a withdrawal: nothing in work needs you", implies: "the bar goes with the open ask; a closed one has none"}
+      - {type: decision, target: docs/decisions.md#correcting-a-proposal-revise-withdraw-versions-carl-2026-12-22, title: "Correcting a proposal: decision 1, an approval binds the version shown",
+         relevance: "the version on screen is what Approve approves", implies: "a rejection is taken at any version; an approval only at the current one"}
   - id: DiscussPane
     kind: component
     status: current
@@ -80,127 +111,204 @@ nodes:
       - {file: desk/src/plans/Discussion.tsx, symbol: ItemDiscussion}
       - {file: desk/src/store.ts, symbol: discuss}
     artifacts:
-      - {type: code, target: desk/src/plans/Discussion.tsx#ItemDiscussion, title: "desk/src/plans/Discussion.tsx#ItemDiscussion", relevance: "the code that carries it today", implies: "the graph's claim is checked against it: a change here must keep the edges drawn"}
+      - {type: code, target: desk/src/plans/Discussion.tsx#ItemDiscussion, title: "desk/src/plans/Discussion.tsx:37 ItemDiscussion (:67 waits for the owner's session); desk/src/store.ts:1895 discuss", relevance: "the code that carries it today, with the Discuss fix", implies: "the graph's claim is checked against it: a change here must keep the edges drawn"}
+      - {type: trial, target: /mnt/ssd/games/.cache/dun-ux/trial-revise-proposal-asks-20261222-190858/report.md, title: "revise-proposal, Asks view: PASS (the correction reached the discussion, not the main chat)",
+         relevance: "the Discuss fix walked: the person's words went to the item's discussion, which revised it", implies: "the lookup must keep waiting for the owner's session"}
   - id: AskRow
     kind: component
     status: current
     group: Desk
     title: "A row in Needs you"
-    summary: "One row per open ask: two open asks for the same post are two identical rows."
+    summary: "One row per open ask. A revision keeps its ask's id, so a revised proposal stays one row (trial revise-no-duplicate: \"1 needs you\"); a withdrawn or dropped one is listed closed and is no row here."
     source:
       - {file: desk/src/asks/AsksView.tsx, symbol: AskRow}
     artifacts:
       - {type: code, target: desk/src/asks/AsksView.tsx#AskRow, title: "desk/src/asks/AsksView.tsx#AskRow", relevance: "the code that carries it today", implies: "the graph's claim is checked against it: a change here must keep the edges drawn"}
+      - {type: trial, target: /mnt/ssd/games/.cache/dun-ux/trial-revise-no-duplicate-asks-20261222-190938/report.md, title: "revise-no-duplicate, Asks view: PASS (2026-12-22 19:09)",
+         relevance: "after a revision, the post waits once and the list says 1 needs you", implies: "the count is the open asks: a revision must never add one"}
   - id: asksData
     kind: store
     status: current
     group: Desk
     title: "Contexts and asks, derived"
-    summary: "Re-read every 4 s while shown: asksOf over the plans and their open asks."
+    summary: "Re-read every 4 s while shown, and at once on _dun/proposal_edit (store.ts): asksOf over the plans and their open asks; the closed proposals (withdrawn, dropped) come apart, in the listing's closed."
     source:
       - {file: desk/src/asks/data.ts, symbol: useAsks}
       - {file: desk/src/asks/model.ts, symbol: asksOf}
+      - {file: desk/src/store.ts, text: 'if (method === "_dun/proposal_edit") return void refreshPlans(host, true);'}
     artifacts:
-      - {type: code, target: desk/src/asks/data.ts#useAsks, title: "desk/src/asks/data.ts#useAsks", relevance: "the code that carries it today", implies: "the graph's claim is checked against it: a change here must keep the edges drawn"}
+      - {type: code, target: desk/src/asks/data.ts#useAsks, title: "desk/src/asks/data.ts#useAsks; desk/src/store.ts:649 the edit's refresh", relevance: "the code that carries it today", implies: "the graph's claim is checked against it: a change here must keep the edges drawn"}
   - id: chatRows
     kind: component
-    status: changed
-    phase: a
+    status: current
     group: Desk
     title: "The chat's rows"
     summary: >-
-      Today: dun's and dund's notices to the model are left out of what the
-      person sees, so a plan change shows nowhere in the chat. Proposed: an
-      edit entry is its own row, in the main chat and in the item's
-      discussion: "Edited step 2: <old title> → <new title>" with the
-      details' diff folded and the why shown; "Removed step 3: <title> —
-      <why>"; "Revised proposal step 3 to v2: <why>".
+      dun's and dund's notices to the model are left out of what the person
+      sees. Unchanged by phase a: the graph proposed an edit as a row of the
+      main chat and of the discussion ("Revised proposal step 3 to v2");
+      the build put a proposal's edits on its card instead (ProposalDoc,
+      EditRow), and the withdrawn one as a line on its step (AskPlan). A
+      row in the chat itself is not built.
     source:
       - {file: desk/src/sessions.ts, text: "dun's or dund's notice to the model is not what the session said"}
     artifacts:
-      - {type: code, target: desk/src/sessions.ts, title: "desk/src/sessions.ts", relevance: "the code the change edits (phase a)", implies: "the change lands here; its tests go in this package"}
+      - {type: code, target: desk/src/sessions.ts, title: "desk/src/sessions.ts", relevance: "the code that carries it today", implies: "an edit row in the chat, if wanted, lands here (phase b's deltas, flow-node-room-asks)"}
   - id: EditRow
     kind: component
-    status: added
-    phase: a
+    status: current
     group: Desk
-    title: "Edit row (new)"
-    summary: "One row for one plan-edit entry: the verb, the step, old → new title, the why; the details' diff in a fold. Same in the old view and the Asks view (both draw the transcript)."
+    title: "Edit row (ProposalEdits)"
+    summary: >-
+      One row for one proposal edit: who and when, v1 → v2, the title old →
+      new and the other fields changed by name, each field's was and now in
+      a fold; a withdrawal is its reason. Drawn on the proposal's card
+      (ProposalDoc), not in the chat as the graph proposed; and a closed
+      proposal is one line on its step (closedLine: "Withdrawn by its
+      discussion: drop this", "Dropped with its step"). Built 45ad8fb6,
+      c6fe13b8.
+    source:
+      - {file: desk/src/plans/ProposalEdits.tsx, symbol: ProposalEdits}
+      - {file: desk/src/plans/ProposalEdits.tsx, symbol: editHead}
+      - {file: desk/src/plans/ProposalEdits.tsx, symbol: closedLine}
     artifacts:
-      - {type: doc, target: ux/goals/revise-proposal.md, title: "ux/goals/revise-proposal.md", relevance: "the goal this added piece serves (phase a); there is no code yet", implies: "the goal's trial passing is what shows this piece done"}
+      - {type: code, target: desk/src/plans/ProposalEdits.tsx#ProposalEdits, title: "desk/src/plans/ProposalEdits.tsx:43 ProposalEdits; :20 editHead; :37 closedLine",
+         relevance: "the rows as built", implies: "the row's words are what the trials read (\"revised in discussion\", \"Withdrawn by its discussion\")"}
+      - {type: trial, target: /mnt/ssd/games/.cache/dun-ux/trial-withdraw-proposal-asks-20261222-193648/report.md, title: "withdraw-proposal, Asks view: PASS (\"Withdrawn by its discussion: drop this\" on screen)",
+         relevance: "the closed line, read on the step", implies: "a withdrawn proposal stays shown, one line, who and why"}
+      - {type: trial, target: /mnt/ssd/games/.cache/dun-ux/trial-finished-plan-asks-20261222-193615/report.md, title: "finished-plan, Asks view: PASS (2026-12-22 19:36)",
+         relevance: "the withdrawn last step says so in the finished ask's plan", implies: "the closed line is drawn in a finished plan too"}
   # ---- the gateway and dund
   - id: epAnswer
     kind: endpoint
-    status: changed
-    phase: a
+    status: current
     group: Gateway and dund
     title: "POST /plans/answer"
-    summary: "The person's answer. Proposed: refused when the ask's version is newer than the one answered (\"revised to v2 while you looked\"), so the approval binds what was shown."
+    summary: "The person's answer, with the version shown. dund refuses an approval of a version that is not the ask's now (plansvc Asks.Answer, staleErr: what changed since), so the approval binds what was shown; a rejection is taken at any version. Built in phase a: the check is in the ask store, not the endpoint."
     source:
       - {file: internal/acpgw/plans.go, symbol: servePlansAnswer}
+      - {file: internal/plansvc/asks.go, text: "v != AskVersion(r.StepAsk)"}
+      - {file: internal/plansvc/revise.go, symbol: staleErr}
     artifacts:
-      - {type: code, target: internal/acpgw/plans.go#servePlansAnswer, title: "internal/acpgw/plans.go#servePlansAnswer", relevance: "the code the change edits (phase a)", implies: "the change lands here; its tests go in this package"}
+      - {type: code, target: internal/acpgw/plans.go#servePlansAnswer, title: "internal/acpgw/plans.go:390 servePlansAnswer; internal/plansvc/asks.go:629 the version check; internal/plansvc/revise.go:113 staleErr",
+         relevance: "the answer and its version check as built", implies: "every surface's approval goes through this check"}
+      - {type: decision, target: docs/decisions.md#correcting-a-proposal-revise-withdraw-versions-carl-2026-12-22, title: "Correcting a proposal: decision 1",
+         relevance: "an approval binds the version shown", implies: "a surface sending no version is taken as v1"}
+  - id: epWithdraw
+    kind: endpoint
+    status: current
+    group: Gateway and dund
+    title: "POST /plans/withdraw"
+    summary: "The person takes back a pending proposal with a one-line reason: dund keeps it withdrawn (Asks.PersonWithdraw), drops its step and tells its agent. Not in the graph's proposal (it had only the agents' dunctl withdraw); built 8d5fd0e2."
+    source:
+      - {file: internal/acpgw/plans.go, symbol: servePlansWithdraw}
+      - {file: internal/dund/planasks.go, symbol: ProposalWithdrawFrom}
+    artifacts:
+      - {type: code, target: internal/acpgw/plans.go#servePlansWithdraw, title: "internal/acpgw/plans.go:437 servePlansWithdraw; internal/dund/planasks.go:224 ProposalWithdrawFrom; internal/plansvc/revise.go:356 PersonWithdraw",
+         relevance: "the person's withdrawal as built", implies: "the person's withdrawal and the agents' share the store's record (withdrawn, the reason, an edit)"}
+      - {type: decision, target: docs/decisions.md#correcting-a-proposal-revise-withdraw-versions-carl-2026-12-22, title: "Correcting a proposal: decision 3, withdraw",
+         relevance: "the proposing agent, its parent, or the person may withdraw", implies: "this is the person's path; withdrawVerb is the agents'"}
   - id: askStore
     kind: store
-    status: changed
-    phase: a
+    status: current
     group: Gateway and dund
     title: "The ask store (plan-asks.json)"
     summary: >-
-      Today: an ask per (session, step); a re-ask of the step (Put) gets a
-      new id; Update and Drop exist, and no agent verb uses them; a proposal
-      leaves only by the person's answer (decided). Proposed: an ask keeps
-      its id across revisions, with version and history (each version's
-      artifacts' prints, why, by, at), through Update; a withdrawal is a
-      decided record with status withdrawn and the why.
+      An ask per (session, step). A revision keeps the ask's id (PutAsk with
+      Revises: version + 1, the edit, before and after, appended to its
+      Edits, and emitted). A withdrawal (Withdraw, PersonWithdraw,
+      WithdrawFor the parent) makes a withdrawn edit and keeps the
+      proposal closed, as does a proposal whose step was dropped while it
+      waited (closeLocked: Closed, listed apart as PlanListing.Closed).
+      Built in phase a (7eb6fb1a, 53116628).
     source:
       - {file: internal/plansvc/asks.go, symbol: Put}
-      - {file: internal/plansvc/asks.go, symbol: Update}
+      - {file: internal/plansvc/revise.go, symbol: PutAsk}
+      - {file: internal/plansvc/revise.go, symbol: Withdraw}
+      - {file: internal/plansvc/revise.go, symbol: PersonWithdraw}
+      - {file: internal/plansvc/closed.go, symbol: closeLocked}
       - {file: internal/plansvc/asks.go, symbol: Drop}
     artifacts:
-      - {type: code, target: internal/plansvc/asks.go#Put, title: "internal/plansvc/asks.go#Put", relevance: "the code the change edits (phase a)", implies: "the change lands here; its tests go in this package"}
+      - {type: code, target: internal/plansvc/revise.go#PutAsk, title: "internal/plansvc/revise.go:123 PutAsk (:148 the revised edit); :166 Withdraw (:194 the withdrawn edit); :356 PersonWithdraw; :379 WithdrawFor",
+         relevance: "versions and withdrawals as built", implies: "an ask keeps its id across revisions: the card, its row and its discussion stay attached"}
+      - {type: code, target: internal/plansvc/closed.go#closeLocked, title: "internal/plansvc/closed.go:27 closeLocked; :40 Closed; proto/planasks.go:332 PlanListing.Closed",
+         relevance: "withdrawn and dropped kept, listed apart", implies: "nothing counts a closed proposal as waiting"}
+      - {type: trial, target: /mnt/ssd/games/.cache/dun-ux/trial-withdraw-proposal-asks-20261222-193648/report.md, title: "withdraw-proposal, Asks view: PASS (proposal pa1 is withdrawn, on the record)",
+         relevance: "ux check proposal withdrawn reads this store", implies: "the record is the store's, not the desk's"}
   - id: prune
     kind: service
     status: current
     group: Gateway and dund
     title: "Open asks pruned at each listing"
-    summary: "An ask whose step is gone or no longer blocked is dropped as dund lists (StillOpen): silently, with no record and no word to its discussion."
+    summary: "An ask whose step is gone or no longer blocked is dropped as dund lists (StillOpen). A proposal so dropped is kept closed, \"dropped\" (dropLocked → closeLocked), shown as \"Dropped with its step\"; was: dropped silently with no record."
     source:
       - {file: internal/plansvc/asks.go, symbol: StillOpen}
       - {file: internal/dund/planasks.go, text: "return !plansvc.StillOpen(r, v)"}
+      - {file: internal/plansvc/asks.go, text: "a.closeLocked(r, proto.ProposalDropped)"}
     artifacts:
-      - {type: code, target: internal/plansvc/asks.go#StillOpen, title: "internal/plansvc/asks.go#StillOpen", relevance: "the code that carries it today", implies: "the graph's claim is checked against it: a change here must keep the edges drawn"}
+      - {type: code, target: internal/plansvc/asks.go#StillOpen, title: "internal/plansvc/asks.go:300 StillOpen; :237 a dropped proposal kept closed", relevance: "the code that carries it today", implies: "the graph's claim is checked against it: a change here must keep the edges drawn"}
   # ---- plansvc
   - id: propose
     kind: service
-    status: changed
-    phase: a
+    status: current
     group: plansvc
     title: "propose"
     summary: >-
-      Today: every call adds a new [!] step and a new ask; nothing compares
-      it with what already waits. Proposed: --revise <id> supersedes a
-      pending proposal in place (same step, same ask id, version + 1); a
-      plain propose whose use or artifact (a link, a text's name) matches a
-      pending proposal of the same session is refused: "pa3 (step 3) waits
-      with the same use: revise it (dunctl propose --revise pa3 …) or
-      withdraw it".
+      Every call adds a new [!] step and a new ask, unless it matches a
+      pending proposal of the same plan (the same use, or near-identical
+      words: DuplicateOf), which is refused naming it: "revise <step>
+      instead … or take it back, dunctl withdraw". Built in phase a.
+      Differs from the graph's proposal: the revision is its own verb,
+      dunctl revise (reviseVerb), not propose --revise.
     source:
       - {file: internal/plansvc/propose.go, symbol: Propose}
       - {file: internal/plansvc/propose.go, symbol: ProposalStep}
+      - {file: internal/plansvc/revise.go, symbol: DuplicateOf}
+      - {file: internal/plansvc/revise.go, symbol: dupErr}
     artifacts:
-      - {type: code, target: internal/plansvc/propose.go#Propose, title: "internal/plansvc/propose.go#Propose", relevance: "the code the change edits (phase a)", implies: "the change lands here; its tests go in this package"}
+      - {type: code, target: internal/plansvc/propose.go#Propose, title: "internal/plansvc/propose.go:291 Propose; :140 the duplicate refused; internal/plansvc/revise.go:218 DuplicateOf, :233 dupErr",
+         relevance: "propose and its duplicate guard as built", implies: "a second card for the same use is refused: the one way to change it is revise"}
+      - {type: decision, target: docs/decisions.md#correcting-a-proposal-revise-withdraw-versions-carl-2026-12-22, title: "Correcting a proposal: decision 4, duplicates are refused",
+         relevance: "the refusal names the step to revise", implies: "every refusal names the verb that does the thing instead"}
+  - id: reviseVerb
+    kind: service
+    status: current
+    group: plansvc
+    title: "dunctl revise"
+    summary: >-
+      dunctl revise <step|pa id> with the proposal as it should be now (its
+      artifacts, use, why, tldr, risks): the same step and ask, the next
+      version; the step's face is changed in place (ReviseStep, which also
+      refuses a duplicate of another pending one), dund keeps the new
+      version under the same id, and if dund does not take it the step goes
+      back to what the person was shown. A discussion revises the item it
+      discusses; the gateway's built-in server has the same tool. Not a node
+      in the graph's proposal (it was propose --revise); built 7eb6fb1a,
+      53116628.
+    source:
+      - {file: internal/harness/revise.go, symbol: reviseProposal}
+      - {file: internal/harness/revise.go, text: 'srv.Handle("revise"'}
+      - {file: internal/plansvc/revise.go, symbol: ReviseStep}
+      - {file: internal/plansvc/closed.go, symbol: Revise}
+    artifacts:
+      - {type: code, target: internal/harness/revise.go#reviseProposal, title: "internal/harness/revise.go:70 reviseProposal; :162 reviseHandlers; internal/plansvc/revise.go:272 ReviseStep; internal/plansvc/closed.go:87 Service.Revise (the gateway's)",
+         relevance: "the revision as built", implies: "a revision keeps the step's id: its discussion and history stay attached"}
+      - {type: trial, target: /mnt/ssd/games/.cache/dun-ux/trial-revise-proposal-asks-20261222-190858/report.md, title: "revise-proposal, Asks view: PASS (pa1, step 3, waits with \"three times faster\"; \"3x faster\" no longer waits)",
+         relevance: "the discussion's dunctl revise, walked", implies: "the revision replaces what waits, by construction"}
+      - {type: decision, target: docs/decisions.md#correcting-a-proposal-revise-withdraw-versions-carl-2026-12-22, title: "Correcting a proposal: decision 2, a discussion edits its own item",
+         relevance: "the discussion revises in place; the parent is told the delta", implies: "no relay to the parent to propose again"}
   - id: proposalGuard
     kind: service
-    status: changed
-    phase: a
+    status: current
     group: plansvc
     title: "proposalGuard (file edits of a proposal's step)"
-    summary: "A file edit may not make, change or close a proposal's step, \"propose again for anything new\". Kept for file edits; the refusal names --revise and withdraw instead of propose again."
+    summary: "A file edit may not make, change or close a proposal's step. Kept for file edits; the refusal names dunctl revise and dunctl withdraw (built in phase a)."
     source:
       - {file: internal/plansvc/edit.go, symbol: proposalGuard}
+      - {file: internal/plansvc/edit.go, text: "To change it: dunctl revise %s"}
     artifacts:
-      - {type: code, target: internal/plansvc/edit.go#proposalGuard, title: "internal/plansvc/edit.go#proposalGuard", relevance: "the code the change edits (phase a)", implies: "the change lands here; its tests go in this package"}
+      - {type: code, target: internal/plansvc/edit.go#proposalGuard, title: "internal/plansvc/edit.go:348 proposalGuard; :357 the refusal naming revise and withdraw",
+         relevance: "the guard as built", implies: "the refusal is how an agent finds the verbs: keep them named in it"}
   - id: planEditVerb
     kind: service
     status: added
@@ -213,109 +321,141 @@ nodes:
       its id kept, its version + 1; dunctl plan drop <step> --why "…" for a
       removal (dropped, never deleted). Each writes an edit entry. A
       discussion may edit its own item's title and details; the owner is
-      told (one Resolution).
+      told (one Resolution). Not built by phase a's build (2026-12-22):
+      only proposals are corrected in place (revise, withdraw); a plain
+      step is still edited in the plan file, and --replace keeps the steps
+      it removes as dropped. Still proposed.
     artifacts:
       - {type: doc, target: ux/goals/revise-proposal.md, title: "ux/goals/revise-proposal.md", relevance: "the goal this added piece serves (phase a); there is no code yet", implies: "the goal's trial passing is what shows this piece done"}
   - id: withdrawVerb
     kind: service
-    status: added
-    phase: a
+    status: current
     group: plansvc
-    title: "dunctl withdraw (new)"
+    title: "dunctl withdraw"
     summary: >-
-      dunctl withdraw <id> --why "…": the owner, or the item's discussion,
-      closes a pending proposal or ask: the step dropped ("withdrawn: why"),
-      the ask out of the store, a decided record "withdrawn" (so --status
-      says it), the discussion told and ended with its report, an edit
-      entry in both chats.
+      dunctl withdraw <step|pa id> --reason "…": the proposer or the item's
+      discussion drops the pending proposal's step ("withdrawn: reason",
+      WithdrawStep), and dund keeps it withdrawn, with its discussion, and
+      tells the others; a session's parent withdraws its child's proposal
+      by id (withdrawChildProposal, dund's parentWithdraw: the proposer's
+      step dropped, it is told). The gateway's built-in server has the same
+      tool. Built 7eb6fb1a, 53116628. Differs from the graph's proposal:
+      --reason, not --why; the discussion is kept with it, not ended; the
+      edit is made by the store (askStore), not the verb.
+    source:
+      - {file: internal/harness/revise.go, symbol: withdrawProposal}
+      - {file: internal/harness/revise.go, symbol: withdrawChildProposal}
+      - {file: internal/harness/revise.go, text: 'srv.Handle("withdraw"'}
+      - {file: internal/plansvc/revise.go, symbol: WithdrawStep}
     artifacts:
-      - {type: doc, target: ux/goals/withdraw-proposal.md, title: "ux/goals/withdraw-proposal.md", relevance: "the goal this added piece serves (phase a); there is no code yet", implies: "the goal's trial passing is what shows this piece done"}
+      - {type: code, target: internal/harness/revise.go#withdrawProposal, title: "internal/harness/revise.go:119 withdrawProposal; :146 withdrawChildProposal; internal/plansvc/revise.go:302 WithdrawStep; internal/dund/planasks.go:256 parentWithdraw",
+         relevance: "the withdrawal as built", implies: "only a pending proposal is withdrawn; the person's own asks are not an agent's to drop"}
+      - {type: trial, target: /mnt/ssd/games/.cache/dun-ux/trial-withdraw-proposal-asks-20261222-193648/report.md, title: "withdraw-proposal, Asks view: PASS (2026-12-22 19:36)",
+         relevance: "the discussion's dunctl withdraw, walked: withdrawn on the record, nothing needs you, the main chat took it as news", implies: "the trial walks again after a change to the verb"}
+      - {type: decision, target: docs/decisions.md#correcting-a-proposal-revise-withdraw-versions-carl-2026-12-22, title: "Correcting a proposal: decision 3, withdraw",
+         relevance: "kept as withdrawn, with its discussion, not erased", implies: "the withdrawn proposal stays listed closed"}
   - id: editEntry
     kind: store
-    status: added
-    phase: a
+    status: current
     group: plansvc
-    title: "The edit entry (new transcript entry)"
-    summary: "An ordinary transcript entry (kind plan-edit): step, verb (edited, revised, removed, withdrawn), old and new title, the details' diff, why, by, version. Appended to the owner's transcript and the item's discussion's; fixtures carry it."
+    title: "The proposal edit (proto.ProposalEdit)"
+    summary: >-
+      One change to a proposal: revised (its face before and after) or
+      withdrawn (the reason), the version, by (agent, parent, discussion,
+      person), at. Kept on the proposal's ask (StepAsk.Edits), emitted as
+      _dun/proposal_edit to the desk, and said to the parent. Differs from
+      the graph's proposal: not a transcript entry (kind plan-edit) in the
+      owner's and the discussion's chats; a proposal's edits only, no plain
+      step edits (planEditVerb is not built).
+    source:
+      - {file: proto/planasks.go, symbol: ProposalEdit}
+      - {file: internal/acp/proposaledit.go, symbol: noteProposalEdit}
     artifacts:
-      - {type: doc, target: ux/goals/revise-proposal.md, title: "ux/goals/revise-proposal.md", relevance: "the goal this added piece serves (phase a); there is no code yet", implies: "the goal's trial passing is what shows this piece done"}
+      - {type: code, target: proto/planasks.go#ProposalEdit, title: "proto/planasks.go:115 ProposalEdit; internal/acp/proposaledit.go:9 _dun/proposal_edit",
+         relevance: "the edit record as built", implies: "a later room log (phase b) keeps these as its edit events"}
   # ---- the harness
   - id: discussBrief
     kind: service
-    status: changed
-    phase: a
+    status: current
     group: harness
     title: "A discussion's brief"
-    summary: "Today: a proposal is revised by sending it to the parent \"as a new item\", the item stays. Proposed: discussing is how the item is corrected; revise it in place (dunctl propose --revise <id>), edit a step (dunctl plan edit), withdraw it (dunctl withdraw <id> --why) when the person asks."
+    summary: "Discussing is how the item is corrected: asked to change it, the discussion makes the revised artifact and runs dunctl revise <step>; asked to drop it, dunctl withdraw <step> --reason. Built in phase a (8441b6c4: the relay to the parent is gone). A step's title and details are not editable from a discussion (planEditVerb is not built)."
     source:
       - {file: internal/harness/discuss.go, symbol: discussBrief}
+      - {file: internal/harness/discuss.go, text: "then run dunctl revise "}
+      - {file: internal/harness/discuss.go, text: "withdraw it: dunctl withdraw "}
     artifacts:
-      - {type: code, target: internal/harness/discuss.go#discussBrief, title: "internal/harness/discuss.go#discussBrief", relevance: "the code the change edits (phase a)", implies: "the change lands here; its tests go in this package"}
+      - {type: code, target: internal/harness/discuss.go#discussBrief, title: "internal/harness/discuss.go:153 discussBrief; :177 revise; :180 withdraw",
+         relevance: "the brief as built", implies: "the brief names the verbs: a change here must keep them"}
   - id: reviseToParent
     kind: service
-    status: changed
-    phase: a
+    status: current
     group: harness
     title: "A discussion's dunctl propose"
-    summary: "Today: checked, then sent to the parent as a notice: \"propose the revision as a new item … Your step stays\". Proposed: applied as --revise of its own item, in place; the parent is told what changed, and is not asked to propose."
+    summary: "A discussion's dunctl propose on the item it discusses is refused, naming dunctl revise and withdraw: it edits its own item in place. Differs from the graph's proposal (\"applied as --revise of its own item\"): not applied, refused with the verb to use; there is no relay to the parent any more."
     source:
       - {file: internal/harness/discuss.go, symbol: reviseToParent}
+      - {file: internal/harness/discuss.go, text: "revise it in place, dunctl revise %s"}
     artifacts:
-      - {type: code, target: internal/harness/discuss.go#reviseToParent, title: "internal/harness/discuss.go#reviseToParent", relevance: "the code the change edits (phase a)", implies: "the change lands here; its tests go in this package"}
+      - {type: code, target: internal/harness/discuss.go#reviseToParent, title: "internal/harness/discuss.go:257 reviseToParent; :283 the refusal",
+         relevance: "the discussion's propose as built", implies: "a second item beside the discussed one cannot be made from its discussion"}
   - id: discussionOf
     kind: service
     status: current
     group: harness
     title: "A discussion found by its step"
-    summary: "One discussion per item, keyed by the step id in the child's record. A step that keeps its id keeps its discussion; a plan replaced under it leaves it on an id that is gone or is now another step."
+    summary: "One discussion per item, keyed by the step id in the child's record. A step that keeps its id keeps its discussion: a revision and a withdrawal keep it; a --replace is refused while the item waits, and keeps the steps it removes as dropped."
     source:
       - {file: internal/harness/discuss.go, symbol: discussionOf}
     artifacts:
       - {type: code, target: internal/harness/discuss.go#discussionOf, title: "internal/harness/discuss.go#discussionOf", relevance: "the code that carries it today", implies: "the graph's claim is checked against it: a change here must keep the edges drawn"}
   - id: planImport
     kind: service
-    status: changed
-    phase: a
+    status: current
     group: harness
     title: "dunctl plan import --replace"
     summary: >-
-      Today: the file's plan replaces the stored one whole (Merge(nil, g)):
-      steps not in it are gone with no drop and no account, ids are the
-      file's, the per-step records reset, the proposal guard is not run,
-      and the only word is an aside to the model. Proposed: a rare
-      whole-plan reset, refused while a proposal or an ask is pending
-      (withdraw them first), each removed step recorded as dropped; the
-      briefs point to plan edit.
+      A whole-plan reset: refused while a step waits on the person (a
+      pending proposal or an ask), naming dunctl revise and withdraw
+      (CheckReplace); otherwise the file's plan replaces the stored one,
+      and each step it removes is kept as dropped, with its history
+      (KeepDropped). Built in phase a (7eb6fb1a, e4684ea3). Differs from
+      the graph's proposal: the briefs do not point to plan edit (not
+      built); ids are still the file's.
     source:
       - {file: internal/harness/import.go, symbol: PlanImport}
       - {file: internal/plansvc/verbs.go, symbol: CheckReplace}
       - {file: internal/plansvc/verbs.go, symbol: ParseImport}
+      - {file: internal/plansvc/revise.go, symbol: KeepDropped}
     artifacts:
-      - {type: code, target: internal/harness/import.go#PlanImport, title: "internal/harness/import.go#PlanImport", relevance: "the code the change edits (phase a)", implies: "the change lands here; its tests go in this package"}
+      - {type: code, target: internal/plansvc/verbs.go#CheckReplace, title: "internal/plansvc/verbs.go:359 CheckReplace (:363 refused while waiting); internal/plansvc/revise.go:320 waitingOnPerson, :335 KeepDropped; internal/harness/import.go:59",
+         relevance: "the replace as built", implies: "a replace cannot orphan a pending item, its ask or its discussion"}
+      - {type: decision, target: docs/decisions.md#correcting-a-proposal-revise-withdraw-versions-carl-2026-12-22, title: "Correcting a proposal: decision 5, --replace waits",
+         relevance: "refused while any step waits on the person; removed steps kept dropped", implies: "agents are steered to revise and withdraw by the refusal"}
   - id: briefs
     kind: service
-    status: changed
-    phase: a
+    status: current
     group: harness
     title: "The main agent's rules (strategies, outbox)"
-    summary: "Today: \"never delete a step\", \"a changed one is a new proposal\", \"Rejected: revise it and propose again\"; nothing says a pending item can be revised or withdrawn. Proposed: one short bullet naming plan edit, propose --revise and withdraw; the outbox's \"a changed one is a new proposal\" stays for an approved one."
+    summary: "\"never delete a step\", \"a changed one is a new proposal\", \"Rejected: revise it and propose again\". Unchanged by phase a: the graph proposed a bullet naming the verbs; the build names them where the agent meets them instead: dunctl's help (revise, withdraw) and every refusal (proposalGuard, the duplicate, --replace), per the decision's \"every refusal names the verb\"."
     source:
       - {file: internal/plansvc/strategies.go, symbol: Strategies}
       - {file: internal/plansvc/strategies.go, symbol: OutboxStrategy}
     artifacts:
-      - {type: code, target: internal/plansvc/strategies.go#Strategies, title: "internal/plansvc/strategies.go#Strategies", relevance: "the code the change edits (phase a)", implies: "the change lands here; its tests go in this package"}
+      - {type: code, target: internal/plansvc/strategies.go#Strategies, title: "internal/plansvc/strategies.go#Strategies (:43 \"Rejected: revise it and propose again\")", relevance: "the code that carries it today", implies: "if agents still miss the verbs, the bullet the graph proposed lands here"}
   - id: cli
     kind: service
-    status: changed
-    phase: a
+    status: current
     group: harness
     title: "dunctl's verbs"
-    summary: "Today: propose and plan import; no withdraw, no plan edit, and propose has no --revise. Proposed: the three verbs, each with its help naming when to use it."
+    summary: "propose, revise and withdraw, and plan import; each help names when to use it (revise: never a second proposal beside it; withdraw: for one no longer wanted). Built in phase a. Differs from the graph's proposal: revise is its own verb (not propose --revise), withdraw takes --reason; no plan edit."
     source:
       - {file: internal/ctl/cli.go, text: '{Name: "propose", Method: "propose"'}
+      - {file: internal/ctl/cli.go, text: '{Name: "revise", Method: "revise"'}
+      - {file: internal/ctl/cli.go, text: '{Name: "withdraw", Method: "withdraw"'}
       - {file: internal/ctl/cli.go, text: '{Group: "plan", Name: "import", Method: "plan.import"'}
     artifacts:
-      - {type: code, target: internal/ctl/cli.go, title: "internal/ctl/cli.go", relevance: "the code the change edits (phase a)", implies: "the change lands here; its tests go in this package"}
+      - {type: code, target: internal/ctl/cli.go, title: "internal/ctl/cli.go:396 revise; :412 withdraw", relevance: "the verbs as built", implies: "the help is the agents' first sight of the verbs"}
 
   # ---- feature 2: deltas, rooms, contributions (phases b, c, d)
   - id: route
@@ -458,35 +598,36 @@ edges:
   - {from: AskOpen, to: ProposalDoc, kind: uses, status: current}
   - {from: AskOpen, to: DiscussPane, kind: uses, status: current}
   - {from: AskOpen, to: AskAnswerBar, kind: uses, status: current}
-  - {from: AskAnswerBar, to: epAnswer, kind: calls, status: changed, phase: a}
+  - {from: AskAnswerBar, to: epAnswer, kind: calls, status: current, wire: [{file: desk/src/plans/AskAnswerBar.tsx, text: "const b = answerBody(a, v);"}, {file: desk/src/plans/plans.ts, text: 'hostPath(host, "plans/answer")'}, {file: internal/acpgw/server.go, text: 's.hostRoute("/plans/answer", s.servePlansAnswer)'}]}
+  - {from: AskAnswerBar, to: epWithdraw, kind: calls, status: current, wire: [{file: desk/src/plans/AskAnswerBar.tsx, text: "const s = await withdrawAsk(a.host, a.id, note.trim());"}, {file: desk/src/plans/plans.ts, text: 'hostPath(host, "plans/withdraw")'}, {file: internal/acpgw/server.go, text: 's.hostRoute("/plans/withdraw", s.servePlansWithdraw)'}]}
   - {from: AskRow, to: asksData, kind: reads, status: current}
   - {from: AskOpen, to: asksData, kind: reads, status: current}
   - {from: asksData, to: askStore, kind: reads, status: current, wire: [{file: desk/src/asks/data.ts, text: 'import { refreshPlans, usePlans } from "../plans/plans";'}, {file: internal/acpgw/plans.go, text: 'dundAsk(ctx, sock, &proto.PlanList{})'}]}
   - {from: DiscussPane, to: ItemDiscussion, kind: uses, status: current}
   - {from: ItemDiscussion, to: chatRows, kind: uses, status: current, wire: [{file: desk/src/plans/Discussion.tsx, text: 'import { ChatPane } from "../artifact/ChatPane";'}, {file: desk/src/sessions.ts, text: "dun's or dund's notice to the model is not what the session said"}]}
-  - {from: chatRows, to: EditRow, kind: uses, status: added, phase: a}
-  - {from: EditRow, to: editEntry, kind: reads, status: added, phase: a}
+  - {from: ProposalDoc, to: EditRow, kind: uses, status: current}
+  - {from: AskPlan, to: EditRow, kind: uses, status: current}
+  - {from: EditRow, to: editEntry, kind: reads, status: current, wire: [{file: desk/src/plans/ProposalEdits.tsx, text: 'import { editChanges, type ProposalEdit } from "./plans";'}, {file: desk/src/plans/plans.ts, text: "export interface ProposalEdit"}, {file: proto/planasks.go, symbol: ProposalEdit}]}
   - {from: epAnswer, to: askStore, kind: calls, status: current, wire: [{file: internal/acpgw/plans.go, text: 'dundAsk(ctx, sock, &b)'}, {file: internal/dund/planasks.go, text: 'func (s *Service) PlanAnswer(principal string, p proto.PlanAnswer)'}]}
+  - {from: epWithdraw, to: askStore, kind: calls, status: current, wire: [{file: internal/acpgw/plans.go, text: "s.tasks.withdraw(b)"}, {file: internal/dund/planasks.go, text: "s.asks.PersonWithdraw(principal, p.ID, p.Reason"}]}
   - {from: prune, to: askStore, kind: calls, status: current}
-  - {from: propose, to: askStore, kind: calls, status: changed, phase: a, wire: [{file: internal/plansvc/propose.go, symbol: Propose}, {file: internal/dund/planasks.go, text: 's.asks.PutAsk(from.owner, a)'}]}
-  - {from: reviseToParent, to: propose, kind: calls, status: changed, phase: a}
+  - {from: propose, to: askStore, kind: calls, status: current, wire: [{file: internal/plansvc/propose.go, symbol: Propose}, {file: internal/dund/planasks.go, text: 's.asks.PutAsk(from.owner, a)'}]}
+  - {from: askStore, to: editEntry, kind: calls, status: current, wire: [{file: internal/plansvc/revise.go, text: "e := proto.ProposalEdit{ID: ask.ID"}, {file: proto/planasks.go, symbol: ProposalEdit}]}
+  - {from: reviseToParent, to: reviseVerb, kind: uses, status: current, wire: [{file: internal/harness/discuss.go, text: "revise it in place, dunctl revise %s"}, {file: internal/ctl/cli.go, text: '{Name: "revise", Method: "revise"'}, {file: internal/harness/revise.go, text: 'srv.Handle("revise"'}]}
   - {from: discussBrief, to: reviseToParent, kind: uses, status: current, wire: [{file: internal/harness/discuss.go, symbol: discussBrief}, {file: internal/harness/propose.go, text: 'ch.reviseToParent(plansvc.ProposeOpts{'}]}
-  - {from: discussBrief, to: withdrawVerb, kind: uses, status: added, phase: a}
+  - {from: discussBrief, to: reviseVerb, kind: uses, status: current, wire: [{file: internal/harness/discuss.go, text: "then run dunctl revise "}, {file: internal/ctl/cli.go, text: '{Name: "revise", Method: "revise"'}, {file: internal/harness/revise.go, text: 'srv.Handle("revise"'}]}
+  - {from: discussBrief, to: withdrawVerb, kind: uses, status: current, wire: [{file: internal/harness/discuss.go, text: "withdraw it: dunctl withdraw "}, {file: internal/ctl/cli.go, text: '{Name: "withdraw", Method: "withdraw"'}, {file: internal/harness/revise.go, text: 'srv.Handle("withdraw"'}]}
   - {from: discussBrief, to: planEditVerb, kind: uses, status: added, phase: a}
-  - {from: briefs, to: withdrawVerb, kind: uses, status: added, phase: a}
   - {from: briefs, to: planEditVerb, kind: uses, status: added, phase: a}
-  - {from: briefs, to: planImport, kind: uses, status: changed, phase: a, wire: [{file: internal/plansvc/strategies.go, text: 'You own a plan: the file plan.md'}, {file: internal/harness/import.go, symbol: PlanImport}]}
-  - {from: cli, to: withdrawVerb, kind: calls, status: added, phase: a}
+  - {from: briefs, to: planImport, kind: uses, status: current, wire: [{file: internal/plansvc/strategies.go, text: 'You own a plan: the file plan.md'}, {file: internal/harness/import.go, symbol: PlanImport}]}
+  - {from: cli, to: reviseVerb, kind: calls, status: current, wire: [{file: internal/ctl/cli.go, text: '{Name: "revise", Method: "revise"'}, {file: internal/harness/revise.go, text: 'srv.Handle("revise"'}]}
+  - {from: cli, to: withdrawVerb, kind: calls, status: current, wire: [{file: internal/ctl/cli.go, text: '{Name: "withdraw", Method: "withdraw"'}, {file: internal/harness/revise.go, text: 'srv.Handle("withdraw"'}]}
   - {from: cli, to: planEditVerb, kind: calls, status: added, phase: a}
   - {from: cli, to: propose, kind: calls, status: current, wire: [{file: internal/ctl/cli.go, text: '{Name: "propose", Method: "propose"'}, {file: internal/harness/propose.go, text: 'func (h *Harness) propose(ctx context.Context, o plansvc.ProposeOpts)'}]}
   - {from: cli, to: planImport, kind: calls, status: current, wire: [{file: internal/ctl/cli.go, text: '{Group: "plan", Name: "import", Method: "plan.import"'}, {file: internal/harness/import.go, symbol: PlanImport}]}
-  - {from: withdrawVerb, to: askStore, kind: calls, status: added, phase: a}
-  - {from: withdrawVerb, to: editEntry, kind: calls, status: added, phase: a}
-  - {from: withdrawVerb, to: discussionOf, kind: calls, status: added, phase: a}
+  - {from: reviseVerb, to: askStore, kind: calls, status: current, wire: [{file: internal/harness/revise.go, text: "_, err = link.AskPerson(ctx, ask)"}, {file: internal/dund/planasks.go, text: 's.asks.PutAsk(from.owner, a)'}]}
+  - {from: withdrawVerb, to: askStore, kind: calls, status: current, wire: [{file: internal/harness/revise.go, text: "link.WithdrawProposal(ctx, step, by, reason)"}, {file: cmd/dun/planask.go, symbol: WithdrawProposal}, {file: internal/dund/peer.go, text: "s.asks.Withdraw(from.id, req.Proposal.ID, req.Proposal.By, req.Proposal.Withdraw)"}]}
   - {from: planEditVerb, to: editEntry, kind: calls, status: added, phase: a}
-  - {from: propose, to: editEntry, kind: calls, status: added, phase: a}
-  - {from: planImport, to: prune, kind: uses, status: removed, phase: a, wire: [{file: internal/harness/import.go, text: 'err = r.save(next, "")'}, {file: internal/dund/planasks.go, text: "return !plansvc.StillOpen(r, v)"}]}
-  - {from: planImport, to: discussionOf, kind: uses, status: removed, phase: a, wire: [{file: internal/harness/import.go, text: 'err = r.save(next, "")'}, {file: internal/harness/discuss.go, symbol: discussionOf}]}
   - {from: proposalGuard, to: propose, kind: uses, status: current, wire: [{file: internal/plansvc/edit.go, symbol: proposalGuard}, {file: internal/plansvc/propose.go, symbol: ProposalStep}]}
   - {from: route, to: downstreamTell, kind: uses, status: added, phase: b}
   - {from: planEditVerb, to: route, kind: calls, status: added, phase: b}
