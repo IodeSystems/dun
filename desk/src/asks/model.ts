@@ -121,6 +121,8 @@ export interface Input {
   logged: Logged[];
   plans: Plan[];
   asks: PlanAsk[];
+  /** The proposals taken back (withdrawn, dropped): on their step, never a need. */
+  closed?: PlanAsk[];
   yours: YourAsk[];
   /** The loaded sessions' words, by sessionKey(host, agent, sessionId). */
   texts?: Record<string, SessionText>;
@@ -297,7 +299,7 @@ function stepsOf(root: Node, tree: Node[], asks: PlanAsk[], nodes: Map<string, N
     for (const a of asks) {
       const mine = a.step === s.id && a.session === plan.session;
       const handed = a.owner?.parent === plan.session && a.owner?.parentStep === s.id;
-      if (mine || handed) items.push({ key: "ask:" + a.id, kind: "ask", title: a.question || a.stepTitle, status: "waiting", ask: a, owner: root, step: s.id, route: "own" });
+      if (mine || handed) items.push({ key: "ask:" + a.id, kind: "ask", title: a.question || a.stepTitle, status: a.status ? "" : "waiting", ask: a, owner: root, step: s.id, route: "own" });
     }
     for (const f of s.files) {
       if (/[*?[\]{}]/.test(f)) continue;
@@ -356,7 +358,7 @@ export function asksOf(inp: Input): Ask[] {
     const { state, signal } = stateOf(root, tree, needs);
     const words = (root.row?.prompt || root.plan?.goal || "").trim();
     const title = (root.row?.title || (root.row?.prompt ?? "").trim().split(/\s+/).slice(0, 8).join(" ") || root.plan?.goal || folderName(root.cwd)).trim();
-    const steps = stepsOf(root, tree, asks, nodes, texts);
+    const steps = stepsOf(root, tree, [...asks, ...asksIn(tree, inp.closed ?? []).filter((c) => !asks.some((a) => a.host === c.host && a.id === c.id))], nodes, texts);
     const rootText = texts[sessionKey(root.host, root.open.agent, root.open.sessionId)];
     const seen = new Set(steps.flatMap((s) => s.items.map((i) => i.ref ?? "")));
     const items = refItems(root, "", rootText, root.cwd, seen);

@@ -186,6 +186,8 @@ export interface PlanAsk extends PlanSession {
   version?: number;
   /** Its revisions, in order (plansvc revise.go). */
   edits?: ProposalEdit[];
+  /** A proposal taken back (the listing's closed): shown on its step, never waiting on the person. */
+  status?: "withdrawn" | "dropped";
   /** A clarify ask's whose call it is ("you", "requester", a name) and why, in one line. */
   decides?: string;
   decidesWhy?: string;
@@ -530,6 +532,7 @@ export function toAsk(host: string, r: any): PlanAsk | undefined {
   if (typeof r.version === "number" && r.version > 0) a.version = r.version;
   const edits = (Array.isArray(r.edits) ? r.edits : []).map(toEdit).filter((e: ProposalEdit | undefined): e is ProposalEdit => !!e);
   if (edits.length > 0) a.edits = edits;
+  if (r.status === "withdrawn" || r.status === "dropped") a.status = r.status;
   const arts = (Array.isArray(r.artifacts) ? r.artifacts : []).filter((x: any) => x && (str(x.link) || typeof x.text === "string"));
   if (arts.length > 0) {
     a.artifacts = arts.map((x: any, i: number) => {
@@ -714,6 +717,7 @@ export function answerBody(a: Pick<PlanAsk, "id" | "kind"> & Partial<Pick<PlanAs
 let plans: Record<string, Plan[]> = {}; // by host
 let asks: Record<string, PlanAsk[]> = {}; // by host
 let askSteps: Record<string, AskStepItem[]> = {}; // by host: the ask steps whose owner stopped or ended
+let closed: Record<string, PlanAsk[]> = {}; // by host: the proposals withdrawn or dropped, shown on their step
 let fetched: Record<string, number> = {};
 // The asks the person answered from this page, by host and id, and when:
 // gone from the queue at once, and kept as "closing" while the step that
@@ -727,7 +731,7 @@ let marks = 0; // answered's count: n orders them, and a read knows the marks ma
 // the one under way is done.
 let reading: Record<string, Promise<void>> = {};
 let again: Record<string, boolean> = {};
-let snap = { plans: [] as Plan[], asks: [] as PlanAsk[], askSteps: [] as AskStepItem[], answered: [] as PlanAsk[] };
+let snap = { plans: [] as Plan[], asks: [] as PlanAsk[], askSteps: [] as AskStepItem[], answered: [] as PlanAsk[], closed: [] as PlanAsk[] };
 const subs = new Set<() => void>();
 const FRESH_MS = 20_000;
 const POLL_MS = 30_000;
@@ -754,7 +758,7 @@ function emit() {
     if (listed.has(k) || closing(m.a, all, steps)) done.push(m.a);
     else delete answered[k];
   }
-  snap = { plans: all, asks: sortAsks(Object.values(asks).flat()), askSteps: steps, answered: done.sort((x, y) => answered[keyOf(y)].n - answered[keyOf(x)].n) };
+  snap = { plans: all, asks: sortAsks(Object.values(asks).flat()), askSteps: steps, answered: done.sort((x, y) => answered[keyOf(y)].n - answered[keyOf(x)].n), closed: Object.values(closed).flat() };
   for (const f of subs) f();
 }
 
@@ -801,6 +805,7 @@ async function readPlans(host: string): Promise<void> {
         delete plans[host];
         delete asks[host];
         delete askSteps[host];
+        delete closed[host];
         emit();
       }
       return;
@@ -808,6 +813,7 @@ async function readPlans(host: string): Promise<void> {
     const j = await r.json();
     plans = { ...plans, [host]: (Array.isArray(j?.plans) ? j.plans : []).map((x: unknown) => toPlan(host, x)).filter((x: Plan | undefined): x is Plan => !!x) };
     asks = { ...asks, [host]: (Array.isArray(j?.asks) ? j.asks : []).map((x: unknown) => toAsk(host, x)).filter((x: PlanAsk | undefined): x is PlanAsk => !!x) };
+    closed = { ...closed, [host]: (Array.isArray(j?.closed) ? j.closed : []).map((x: unknown) => toAsk(host, x)).filter((x: PlanAsk | undefined): x is PlanAsk => !!x && !!x.status) };
     askSteps = { ...askSteps, [host]: (Array.isArray(j?.askSteps) ? j.askSteps : []).map((x: unknown) => toAskStep(host, x)).filter((x: AskStepItem | undefined): x is AskStepItem => !!x) };
     // Still open in a read made after it was marked: the answer did not take (an engine that queued the message).
     for (const a of asks[host]) if ((answered[keyOf(a)]?.n ?? Infinity) <= before) delete answered[keyOf(a)];
@@ -823,7 +829,7 @@ function subscribe(f: () => void) {
 }
 
 /** Every reachable host's plans and asks, read as needed and every POLL_MS while the page shows. */
-export function usePlans(st: Pick<State, "hosts">): { plans: Plan[]; asks: PlanAsk[]; askSteps: AskStepItem[]; answered: PlanAsk[] } {
+export function usePlans(st: Pick<State, "hosts">): { plans: Plan[]; asks: PlanAsk[]; askSteps: AskStepItem[]; answered: PlanAsk[]; closed: PlanAsk[] } {
   const v = useSyncExternalStore(subscribe, () => snap);
   const names = st.hosts.filter((h) => h.reachable).map((h) => h.name).join("\n");
   useEffect(() => {
@@ -847,7 +853,7 @@ export const onPlans = (f: () => void) => subscribe(f);
 export const plansLoaded = (host: string) => host in asks;
 
 /** What is known now, without reading again (a window that only shows it). */
-export function usePlansNow(): { plans: Plan[]; asks: PlanAsk[]; askSteps: AskStepItem[]; answered: PlanAsk[] } {
+export function usePlansNow(): { plans: Plan[]; asks: PlanAsk[]; askSteps: AskStepItem[]; answered: PlanAsk[]; closed: PlanAsk[] } {
   return useSyncExternalStore(subscribe, () => snap);
 }
 
