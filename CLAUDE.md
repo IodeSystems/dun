@@ -8,6 +8,9 @@ this overrides the global Planning rule.
   `aw4 issue ask "<one line>" --body "$(cat <file>)" --project dun --by <you>`.
   Write the body to a file with a quoted heredoc: a backtick in an inline
   --body is command-substituted.
+- **docs/product.md is what dun is for** (Carl 2026-12-23): read it first;
+  every brief names the flow and principle it serves, and a change of
+  direction changes it before any code.
 - Design reasoning (why the code is the way it is) lives in docs/:
   docs/design.md, docs/decisions.md and the topic files beside them;
   docs/notes/ holds short answered questions.

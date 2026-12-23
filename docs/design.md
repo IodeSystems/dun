@@ -4,7 +4,7 @@ dun is a coding-agent harness in Go. It works a task inside an isolated
 workspace, using tools that iode builds as separate programs. The name sounds
 like "done"; a dun is also a workhorse. Module: `github.com/iodesystems/dun`.
 
-Other docs: `README.md` (use), `decisions.md` (why the code is the way it is),
+Other docs: `product.md` (what dun is for; read it first), `README.md` (use), `decisions.md` (why the code is the way it is),
 `ui-decisions.md` (TUI rules), `surfacing.md` (proactive retrieval),
 `event-protocol.md` (engine wire format), `mid-turn-messages.md`,
 `tui-architecture.md`, `node_query.md` (tool cheat sheet),

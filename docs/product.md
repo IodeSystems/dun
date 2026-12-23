@@ -1,0 +1,449 @@
+# dun: product design
+
+What dun is for, and how we build toward it. Every flow, screen, issue and
+brief is checked against this page; a change of direction changes this page
+before any code. docs/design.md and the topic docs describe the machinery;
+where they disagree with this page, this page wins.
+
+## Goal
+
+dun lets one person run many complex efforts at once, across many repos,
+and drive each to completion with clarity.
+
+The person says what they want from a context directory: something to
+happen, or an asset (a plan, a report, a mockup, an answer). A main agent
+turns it into a DAG of tasks and oversees it to the end, handing the work to
+sub-agents and other people, and sending several agents to research before
+it commits to a plan. The person is brought in only for judgment, with the
+context and a recommendation. Their attention goes to a ranked list of what
+needs them, fires first. They see proof of traction throughout the day, get
+a brief when something runs long or goes wrong, and review the artifacts and
+plans the work produces.
+
+Success is how little attention a finished effort costs, and how sure the
+person is, at any moment, of what is moving and what needs them.
+
+## Tenets
+
+1. **Oversee, don't do.** The main agent plans, assigns, reviews and
+   reports. Tasks are worked by their owners, and so is research: reading
+   code, logs and data, running tools, gathering what a plan needs. The
+   main agent's context holds the person's concerns and the state of the
+   effort, not the work's detail, so it never loses the thread.
+2. **Judgment only, sized to its weight.** Nothing is a multiple-choice
+   prompt. A question assumes the person is overloaded: it states enough
+   context to understand it cold, recommends with pros, cons, risks and
+   confidence, and links back to the conversation that asked it. Large
+   decisions get a review; details get a form; small calls are grouped;
+   obvious calls are decided and recorded where the person can review and
+   reverse them (What waits on the person).
+3. **Focus on what needs you.** One ranked list across every effort; fires
+   jump the line.
+4. **Proof, not status.** Traction is shown as evidence: commits, passing
+   tests, artifacts, findings.
+5. **Brief on trouble.** A run that goes long or wrong produces a brief,
+   unasked: what happened, why, what to do.
+6. **Driven to done.** An effort stays open until its done-when holds, not
+   until an agent stops.
+7. **Every conversation in its place.** Each sub-agent has its own chat; the
+   main chat stays about the effort as a whole.
+8. **One feel for chatting and reviewing.** Reviewing an artifact, a plan
+   or a decision looks and works like chatting: the same messages, the
+   same composer, the same way to reply and ask for a change.
+9. **Instant.** Opening a chat, making an ask or adding a context shows
+   its screen at once. A session still starting shows that in place, and
+   the composer takes a message meanwhile; nothing waits on the session
+   before opening, and the person never wonders what is happening.
+10. **Activity is visible and findable.** What is working shows that it
+    is, live, wherever it appears. The person can always find what is
+    working now, what worked recently and ended done, and what is
+    blocked, with what it is blocked on.
+11. **Less is more on screen.** High signal for the thing in focus, low
+   visual complexity, the history reachable but folded. Primary action on
+   the right. Plain words.
+
+## Model
+
+- **Context**: the directory an ask starts from.
+- **Ask**: what the person wants: something to happen, or an asset. Asks
+  are not sorted into kinds.
+- **Main agent**: one per ask. Builds the DAG, assigns owners, reviews what
+  comes back, re-plans, reports. Does not work tasks or do research; it
+  delegates both and reads the results. Its own tool calls are the plan's
+  and the hand-offs'.
+- **Task**: a DAG node with an owner and a done-when. Owners are the
+  person, another person, or a sub-agent.
+- **Sub-plans**: a sub-agent may break its own task into a DAG of its own,
+  and update it as it learns, to keep each piece small and to delegate
+  further. It oversees that sub-plan as a main agent does. Its changes stay
+  inside its task: the task's title and done-when are its parent's to
+  change, and the parent sees the sub-plan as part of the whole.
+- **The person's tasks**: decisions, approvals, reviews, input only they
+  have. The only things that wait on them.
+- **Artifact**: a file, document, plan, form or link a task produces. Each
+  has an owner, the agent in charge of it, and can be chatted with through
+  that owner. A form is an artifact whose fields the person fills; the
+  agent names it for what it holds.
+- **Question**: every question and every decision is an artifact of one
+  kind, named by the agent that asks it and owned by it. It carries its
+  size (below), its state (open, answered, decided for the person,
+  provisional), the message that asked it, its analysis, and its answer
+  with its history. Its body is what it needs: options with pros, cons,
+  risks, confidence and downstream impact; or fields to fill; or a group
+  of small calls. Like any artifact it is chatted with through its owner
+  and versioned.
+- **Everything about questions is a filter over them**: Needs you is the
+  open ones that wait on the person, ranked; a chat's open questions and
+  decisions are the ones it asked; the decision log is the decided and
+  answered ones; a form is one question with fields.
+
+## Primitives
+
+Everything on screen is a composition of five parts. A feature that needs
+a sixth is questioned first.
+
+| primitive | what it is | made of |
+|---|---|---|
+| **Chat** | a conversation with one agent: messages and the composer | messages, bubbles (a message from another chat, linking to it), the composer |
+| **Artifact** | anything owned, versioned and chattable through its owner: a file, document, plan, brief, question | its body (drawn by kind), its versions and their differences, its owner's chat |
+| **Task** | a DAG node: owner, done-when, state, evidence, sub-plan | the plan artifact draws tasks; a task opens its owner's chat |
+| **Status light** | one agent's run and its sub-agents' at a glance | the ring, the centre dot, colour |
+| **List** | a filtered, ranked set of artifacts, tasks or chats, one line each | a filter, an order, a row (status light, name, one line of evidence) |
+
+Compositions, for example:
+
+- an ask = a Chat with the main agent + its plan Artifact;
+- Needs you = a List of open questions that wait on the person, by size;
+- a chat's panel = Lists of that chat's artifacts, open questions,
+  decisions and linked items;
+- a review = an Artifact beside its owner's Chat;
+- the decision log = a List of decided and answered questions;
+- the menu's Working / Blocked / Recent = a List of asks by state.
+
+The server serves the same parts: each host's chats, artifacts and tasks,
+from one read, pushed on change. The desk draws them; it derives nothing.
+
+## Conversations
+
+- **The main chat** is between the person and the main agent, about the
+  effort: the ask, the plan, decisions, briefs.
+- **Each sub-agent has its own chat.** The person can open it and talk to
+  that sub-agent about its work, its artifacts and its results, without
+  filling the main chat.
+- **A sub-agent's messages to the main agent** show in the main chat as
+  bubbles from that sub-agent: short, with who sent them. A bubble opens the
+  sub-agent's chat at that message.
+- **An artifact goes with its owner's chat.** From an artifact, the person
+  can review it or switch to the chat of the sub-agent in charge of it, and
+  discuss or revise it there.
+  - Wide screens: the artifact and its chat are a split pane, side by side.
+  - Phone or a narrow pane: two sub-tabs, Artifact and Chat.
+- **A question to the person lives in the conversation that asked it**,
+  with its full context and analysis. Needs you shows a short summary
+  that links back there; it is answered where its context is (next
+  section).
+- **Decisions made for the person** show in the chat as a quiet line
+  ("decided: …"), open to the reasoning, and are listed per ask, so a
+  day's decisions can be reviewed and any one reversed.
+- **A chat keeps its open questions and decisions in reach.** A chat
+  moves on past them, so each chat has a short list of its open questions
+  and its decisions, kept at hand while the chat scrolls. Picking one
+  jumps to it in place, with the conversation around it; answering or
+  reversing it there works the same as when it was new. An answered
+  question leaves the open list and stays findable with its answer.
+
+## What waits on the person
+
+Every question is a question artifact (Model). Its size says how much
+attention it deserves and how it is drawn: a large decision is never a
+one-tap agree, and a port number is never a briefing. The size is a
+property, not a separate screen; the agent sets it and the person can
+change it.
+
+| size | what it is | how it is shown | how it is answered |
+|---|---|---|---|
+| **Direction** | a planning direction or a decision with large downstream impact: approach, scope, architecture, what the plan commits to | its own review, from the conversation that asked: the situation, the options, each with pros, cons, risks and confidence, and what follows from each (the tasks it adds, changes or drops) | in conversation, after reading it; no answer from the summary |
+| **Review** | an artifact or an action to approve: a plan version, a fix, something that goes out | the artifact with its owner's chat, what changed since last time | approve, or ask for a change, on the artifact |
+| **Input** | something only the person has or can do: access, a fact, a file, a contact | one line: what is needed and why, and what it unblocks | supply it, or say who can |
+| **Details** | configuration and specifics: names, ports, paths, versions, limits | a question whose body is fields, named for what it holds ("Staging login config"): each field with the proposed value, why, and an answered mark | edit it at leisure, field by field; discuss it, or one field, in its owner's chat |
+| **Quick calls** | minor choices, taste, small trade-offs | a question whose body is a group of small calls, one line each with the recommendation | answer the group at once, or discuss any one in its owner's chat |
+| **Decided** | obvious calls | a question already in the state "decided for the person": a quiet "decided: …" line in its chat | nothing; review or reverse any time |
+
+- **The agent sizes each question** when it asks; the person can move a
+  question up or down a size, and the agent learns from it.
+- **A Direction or a Review blocks** the tasks that depend on it. Details
+  and Quick calls do not block unless a task needs that very answer:
+  work goes on with the proposed values, recorded as provisional, and a
+  changed answer reaches the tasks that used it.
+- **Needs you is ranked by size**: fires, then Directions, Reviews and
+  Inputs; Details and Quick calls are one line per ask ("4 details · 3
+  quick calls for the login fix").
+- **Every summary links back** to the conversation that asked it, at the
+  message, with its analysis; nothing is answered without a way to its
+  context.
+
+## What the person sees
+
+**Mobile first.** Every screen is designed for a phone and then adapted to
+desktop; nothing is desktop-only.
+
+**A chat screen** is three parts: a compact title bar, the conversation,
+and the composer.
+
+- **Title bar, left**: the menu (hamburger), and Back when there is
+  somewhere to go back to.
+- **Title bar, middle**: the chat's status light and name; on a
+  sub-agent's chat, its parent's light too, beside Back.
+- **Title bar, right**: one button that opens the chat's panel.
+- **The chat's panel** holds what the chat has produced and how to work
+  with it:
+  - its primary artifacts and important documents, the plan (the DAG)
+    first;
+  - its open sections: open questions and decisions (Conversations,
+    above);
+  - recently opened items the chat links to, each of which can be
+    favorited to this chat or globally;
+  - the chat's options: rename, favorite to its parent or globally.
+- **The status light** (one component everywhere a chat or task is
+  shown: title bars, the menu, the plan, bubbles):
+  - the **outer ring** is the chat's own run: it spins while this agent
+    works;
+  - the **centre dot** is its sub-agents: it spins (pulses) while any of
+    them works;
+  - **colour** on either says how it stands: done, failed, or blocked
+    (on the person, or on someone else), so a still ring with a blue
+    centre reads "idle here, a sub-agent waits on you".
+  - Today's legend: docs/mockups/sidebar.html and `StatusIcon`
+    (desk/src/nav/SessRows.tsx).
+- **The composer** is on everything the person can chat with: the main
+  chat, a sub-agent's chat, an artifact's owner, a review, a brief, a
+  decision. It is one component, the same everywhere:
+  - **The field**, one line that grows, with what it talks to when that
+    is not the main agent ("to: find the cause", on a sub-agent's or an
+    artifact's chat) and what it answers when it answers something
+    ("re: cookie scope", set by replying to a question, a decision or a
+    bubble; cleared with one tap).
+  - **The row under it**, left to right: attach (files, images, a link);
+    the computer (files, terminal, browser); running jobs, one quiet line
+    or a count; done-when; the model's weight; context and cost; then
+    **Send** on the right, **Stop** in its place while a turn runs and
+    nothing is typed. An icon with nothing behind it is not drawn; what
+    does not fit goes in a ⋯ menu before Send. (The row today:
+    docs/dun-acp.md "The composer's bar"; the plan's icon moves to the
+    chat's panel.)
+  - **Messages typed while the agent works or starts** queue, shown above
+    the field as queued, each one editable or removable until it is
+    sent.
+- **The menu** holds **Needs you** at the top: the person's tasks across
+  every ask, ranked, fires first, one line each with its recommendation.
+  Below it, the **asks**, one line each with the latest proof of traction
+  (for example "3 of 5 tasks done · tests pass on api") and a live mark
+  while it works, grouped by context, with New ask, Add a folder, and
+  global favorites. The asks can be shown by activity: **Working** now,
+  **Blocked** (each with what it waits on), and **Recent** (worked
+  recently and ended done).
+- **An ask opens to its main chat.** Each task in the plan opens its
+  owner's chat; each artifact opens with its owner's chat (Conversations,
+  above).
+- **A large plan** shows whole as a graph, with a version picker and the
+  difference between two versions.
+- **A brief** appears in Needs you and opens as its own screen.
+
+**Desktop is the same screens, wider.**
+
+- The menu becomes a side bar that can stay open.
+- The chat's panel can stay open beside the chat.
+- Screens open as tabs that split and resize, so two chats or artifacts
+  sit side by side. Opening something already open focuses its tab.
+- An artifact and its owner's chat are a split pane, where the phone has
+  two sub-tabs.
+
+## Core flows
+
+Each flow starts from a fresh install (the `empty` fixture) and continues
+the same conversation. A flow passes when a blind agent, given the flow's
+text and the browser and no script, completes it twice, at a phone's
+width and at a desktop's. Each flow is one aw4
+issue; work that serves no flow waits.
+
+| # | flow | passes when |
+|---|---|---|
+| F1 | First run | a context is added and an ask can be made in it |
+| F2 | Make an ask | the main agent builds a DAG; tasks get owners; sub-agent tasks start without the person; the main agent's own tool calls are only planning and hand-offs |
+| F3 | Come back | Needs you lists the person's tasks across asks, ranked, each with context and a recommendation |
+| F4 | Do my task | a Direction opens to its review, linked to the asking conversation, and is answered there; a Details form is filled field by field; Quick calls are answered as a group with one discussed alone; the DAG moves on |
+| F5 | Review a large plan | see it whole, see what changed since the last version, discuss it, have it revised, approve |
+| F6 | Artifacts | open two side by side and resize; open one's chat with its owner and ask for a change |
+| F7 | Follow a sub-agent | a bubble in the main chat opens that sub-agent's chat at its message; talking there leaves the main chat unchanged |
+| F8 | Trouble | a run that goes long or fails produces a brief, unasked, with cause and recommendation |
+| F9 | Research, then plan | several agents research in parallel; their findings become a plan the person approves |
+| F10 | Many at once | three asks in two contexts run in parallel; switching keeps each one's state |
+| F11 | A fire | a new urgent ask goes to the top of Needs you and starts at once |
+| F12 | Done | the ask closes when its done-when holds, with its proof and its history |
+| F13 | Decisions made for me | the ask lists the calls agents made for the person; one opens to its reasoning and is reversed by replying |
+| F14 | Back to an earlier question | after the chat has moved on, the person finds a chat's open questions and decisions from its list, jumps to one in place, and answers or reverses it there |
+| F15 | Keep what matters | from a chat's panel, the person favorites an item to the chat and another globally, renames the chat, and finds all three again from the menu and the panel |
+| F16 | Instant | opening a chat, making an ask and adding a context each show their screen at once; a message typed before the session is ready is sent when it is |
+| F17 | What is happening | from the menu the person finds what is working now, what is blocked and on what, and what finished recently, and opens any of them |
+
+## What exists, and the gaps (as of 2026-12-23)
+
+| concept | today | gap |
+|---|---|---|
+| context | a project folder | none |
+| ask | a top-level dund session, from its first message | none |
+| main agent | the session's agent | researches and works tasks itself by default (a step's `agent` defaults to `main`); conductor mode, where it only oversees, is off by default and runs one sub-agent at a time |
+| DAG | the session's plan: `needs`, cross-plan `<plan>#<step>`, `delegate: spawn` | the desk shows it as a list, not a graph |
+| sub-plans | a delegated step (`delegate: spawn`) becomes a plan of its own whose root is the step; a change of its title, done when or body reaches the owner as its contract | the desk does not show a sub-plan inside the whole |
+| owners | `blocked by: you`, a person's name, `child N`, `delegate` | another person is text only |
+| the person's tasks | ask steps (`ask`, `options`, `recommend`, `why`); proposals with versions, revise, withdraw | shown in three overlapping desk surfaces (the Plans window, Your asks, the Asks view) |
+| sub-agent chats | each sub-agent is a session (`<parent>.<n>`) the desk can open | no bubbles in the main chat that lead to it |
+| artifact and its chat | discussions on items; the `artifact` window kind in the tabs | the Asks view opens artifacts one at a time in a fixed pane; no split or sub-tabs with the owner's chat |
+| questions to the person | ask steps with `options` and `recommend`, answered from a choice bar (AskAnswerBar); proposals as reviews | one shape for every size; no sizing, no Details form, no grouped Quick calls, no pros, cons, risks or confidence; a summary does not lead back to its context |
+| decisions made for the person | none recorded | not built: no record, no review, no reverse; one question artifact kind gives it, as a filter |
+| a chat's open questions and decisions | questions scroll away with the chat; pending ones show in the ask's panel | no per-chat list that jumps to them in place |
+| chat and review | the chat (SessionTile) and the review surfaces (ProposalDoc, Discussion, AskCard) are built apart | they look and work differently |
+| traction | step states and accounts; commits | no evidence line per ask |
+| brief | none | not built |
+| plan versions | proposal versions and their edits | no diff of a whole plan between versions |
+| components | real components (`Composer`, `StatusIcon`, the chat's messages) are rendered only inside the whole desk, from fixtures (bin/ux-desk render, docs/graphs) | no component gallery: no page that shows each component in its states, so mockups are hand-drawn and drift from the real parts |
+| layout | desktop first: the desk, with a separate phone layout (phone/Phone.tsx, AsksPhone) | not one mobile-first pattern; no chat panel with artifacts, links, favorites and options |
+| opening | the desk waits for the session to be ready before it opens a chat or a new context | nothing shows meanwhile |
+| activity | working shows in some places (Background, a session's row) | not shown everywhere a thing appears; no single place for working, blocked (and on what) and recently done |
+| the desk's data | derived in the desk from five lists polled every 4 s | states flap and lag; the gateway should serve each host's asks and tasks from one read and push changes |
+
+## Implementation plan
+
+Phases in order; each ends when its flows pass blind, at a phone's width
+and a desktop's. Before each phase: its flows' graphs and mockups are
+reviewed, then each item is an aw4 issue. Phases 0 and 2 are backend and run
+side by side; the rest follow 1.
+
+| phase | what | flows it passes |
+|---|---|---|
+| 0. Data and speed | The gateway serves each host's asks and tasks, computed from one read, and pushes changes; the desk stops deriving state from polled lists. Opening a chat, an ask or a context shows its screen at once; the composer queues until the session is ready. | F1, F16 |
+| 1. One shell, mobile first | First, the five primitives as components, in a gallery: each in its states (Chat with its composer and bubbles, Artifact with its owner's chat, the plan's Tasks, the status light, List rows), plus the title bar in its states, at phone and desktop widths, from fixtures; mockups for later phases are built from it. Then the menu (Needs you, asks with traction and a live mark, Working / Blocked / Recent, favorites), the compact title bar, the composer, the chat's panel (artifacts, open sections, linked items, options). Desktop: the side bar, the panel beside the chat, tabs that split and resize. Then the Asks view, the separate phone layout, Your asks and the Plans window's list of asks are removed. | F3, F10, F15, F17 |
+| 2. Oversee, don't do | Conductor by default; research delegated; the main agent's own tools limited to the plan and hand-offs; sub-agents may sub-plan their task. Measured: the main agent's tool calls per ask. | F2, F9, F12 |
+| 3. Conversations | A sub-agent's messages to the main agent as bubbles that open its chat at that message; an artifact with its owner's chat (split pane, or two sub-tabs); review screens built from the chat's parts. | F6, F7 |
+| 4. Questions and decisions | One question artifact kind (size, state, the asking message, analysis, body: options, fields or a group of calls, answer history), replacing ask steps' choice bar; Needs you, each chat's open questions and decisions, and the decision log as filters over it. | F4, F13, F14 |
+| 5. Plans whole | The plan as a graph, a sub-plan inside the whole; a version picker and the difference between two versions. | F5 |
+| 6. Traction and briefs | The evidence line per ask; a brief when a run goes long or fails; fires ranked first. | F8, F11 |
+
+## Phase 0, step by step
+
+1. **The schema.** The primitives as `proto` types, with a schema version:
+   Chat, Artifact (kinds: file, document, plan, brief, question; open to
+   more), Task, Question (size, state, asking message, body, answer
+   history). Every record has a global id (host-qualified), an owner (a
+   principal: a person or an agent), and `by` and `at` on every change. A
+   kind the desk does not know draws as a plain artifact, never an error.
+2. **One model per host, in dund.** dund owns sessions and plans and
+   outlives the gateway, so it keeps the host's model: built from its
+   sessions, plans (plansvc) and asks, with the gateway's own tasks (agents
+   that are not dun) registered into it as a second source. It is
+   sequenced the way `proto.Log` is: a seq and an epoch, deltas after a
+   seq, a snapshot on a gap or a new epoch (docs/sessions-and-dund.md
+   "seq, snapshot, restart").
+3. **One endpoint and one push.** The gateway serves the model (snapshot,
+   or deltas since a seq) and pushes deltas over the connection the desk
+   already holds, through the relay too. A slow poll stays only as a
+   fallback.
+4. **One store in the desk.** Records by id, per host, applied from
+   snapshots and deltas. The desk draws from it and derives nothing; the
+   Asks paths move to it first (desk/src/asks/data.ts, model.ts), the rest
+   follow phase 1.
+5. **Instant open.** A new chat or ask gets its id on the device, so its
+   screen opens at once; the session starts behind it under that id. The
+   composer's queue is kept on the device until the host acknowledges
+   each message.
+6. **Budgets as tests.** Open-to-screen, change-to-screen, and spurious
+   state changes over the core flow are measured in the sandbox and
+   failed above a budget (proposed: 100 ms, 500 ms, zero).
+7. **Stability found on the way**: the updater must not remove a build a
+   running dund uses, and a dund on an old build is restarted once idle.
+
+Exit: F1 and F16 pass blind; the budgets hold; the Asks view runs on the
+store with no polling of its own.
+
+## Known future: design for it now
+
+Not built now, but nothing in phase 0 or 1 may close these off.
+
+| coming | what it needs from today's design |
+|---|---|
+| **Many hosts, one person** | global ids; per-host models merged by id only; a host that is out of reach marked stale, not emptied |
+| **Other people** (tasks owned by others, sharing, rooms, @mentions) | owner and `by` are principals, not strings; a slot for who may see and change a record |
+| **Agents that are not dun** (Claude Code, Codex over ACP) as owners | the model's sources are adapters; nothing assumes a dun engine |
+| **aw4 as a source** | aw4's waiting decisions and requests become question artifacts in Needs you, sized and linked back, through a source adapter |
+| **Scale** (hundreds of asks, thousands of artifacts) | a List's filter and order are data, the same on the server and the desk, so the server can answer them; paging; archive and retention |
+| **Provenance** ("how it was made", reversible decisions) | versions are immutable; every change is an event with its actor; an answer keeps its history |
+| **Efforts across asks, fires, budgets** | priority on asks and tasks; cross-plan needs (exists: `<plan>#<step>`); spend and concurrency limits per ask (exists in part: `budget`) |
+| **Briefs and notifications** | rules on the model (long-running, failed, blocked for long) that make a brief artifact and notify; the `trigger` package is the start |
+| **Connectors and outward actions** (mail, GitHub, aw4) | an outward action is a Review question before it goes; the outbox rule stands |
+| **Secrets in Details** | a field can be marked secret: never shown to a model, never logged, kept apart |
+| **Phone on a poor network** | small deltas, resumable by seq; the composer queue survives going offline |
+| **Search across everything** | the model is indexable (asks, artifacts, questions, decisions) |
+| **Agent quality** | measured per flow: the main agent's own tool calls, how often the person re-sizes or reverses a call, briefs that were needed but missing |
+| **Schema changes** | the schema version; new beside old; dund's re-exec adoption keeps engines working through it |
+
+## How we build
+
+1. **This page first.** A new requirement lands here before any code. A
+   brief names the flow and the tenet it serves.
+2. **aw4 is the plan.** Each flow and each gap is an issue in project dun.
+   Status is read from aw4. An issue resolves with its commit and its trial
+   evidence.
+3. **Graph before change** for the desk: the flow's graph and the proposed
+   diff (docs/graphs), then code.
+4. **A pass is blind, from fresh.** Scripted trials are regression only.
+5. **Decide the obvious and record it; ask the contested in
+   conversation,** with context, a recommendation, pros, cons, risks and
+   confidence (tenet 2).
+6. **Slow is a defect.** Local checks sized to the change; CI runs the full
+   suite; durations reported.
+7. **New beside old.** An old surface goes once the new one passes its
+   flows.
+
+## Out of scope until the core flows pass
+
+- The organizer's knowledge layer (docs/organizer.md).
+- Rooms, @mentions and disputes.
+- New TUI work.
+- Desk surfaces not listed above.
+
+## Open questions
+
+**1. Layout.** The menu puts Needs you on top and the asks below, each
+with a traction line; an ask opens to its main chat, with the plan first in
+the chat's panel. Recommended. Pro: one pattern on every screen size, and
+what needs the person is one tap away. Con: on a phone the plan is one tap
+from the chat, not on it. Risk: a large plan needs more room than the panel;
+it opens as its own screen from there. Confidence: high.
+
+**2. The main agent only oversees, by default.** Conductor mode on, with 4
+sub-agents at once. Recommended. Pro: it is tenet 1, and the main chat stays
+clear. Con: more sessions and more model spend per ask. Risk: sub-agents in
+one shared tree can collide; steps that touch the same files run one at a
+time. Confidence: medium, until F2 and F10 pass with it.
+
+**3. Tasks owned by another person.** Show them as waiting on that person,
+without sending them anything, for now. Recommended. Pro: no outbound
+messages to build or get wrong. Con: the person relays the task by hand.
+Risk: low. Confidence: high.
+
+**4. Out of scope.** The list above. Recommended. Pro: everything left
+serves a core flow. Con: the organizer and rooms wait. Confidence: high.
+
+**5. Where the host's model lives: dund.** Recommended. Pro: dund owns the
+sessions and plans and outlives the gateway, so the model survives a desk
+or gateway restart, and the TUI can read the same model later. Con: the
+gateway's own tasks (agents that are not dun) must be registered into dund,
+which is a new path. Risk: dund becomes busier; the model is derived from
+what it already holds, so the cost is bookkeeping, not new state.
+Confidence: medium-high. The alternative, the gateway, already merges both
+sources (servePlans) but loses its view on every restart.
+
+**6. Ids made on the device for new chats.** Recommended, for instant open.
+Pro: the screen opens before the host answers. Con: dund must accept a
+session id it did not make. Risk: two devices making the same id, avoided
+by a random part. Confidence: high.
