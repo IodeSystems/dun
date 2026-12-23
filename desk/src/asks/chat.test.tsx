@@ -190,7 +190,7 @@ describe("the phone", () => {
     expect(css).toMatch(/\.asksRow\.wrap \.asksRowTitle, \.asksRow\.wrap \.asksRowSignal \{[^}]*white-space: normal[^}]*-webkit-line-clamp: 2/);
   });
 
-  it("a finished ask's focus leads with its steps and what each made, each openable; nothing needs you is a quiet line", async () => {
+  it("a finished ask's focus, the plan column not beside it (the phone's), leads with its steps and what each made, each openable; nothing needs you is a quiet line", async () => {
     const fin = toPlan(H, { agent: "dun", sessionId: "d7", session: "d7", cwd: greet.path, goal: "Post", closed: 2, total: 2, finished: true,
       steps: [{ id: "1", title: "Draft the post", status: "done", files: ["post.md"] }, { id: "2", title: "Proposal: post for #team", status: "dropped" }] })!;
     const w = toAsk(H, { id: "pa1", session: "d7", agent: "dun", sessionId: "d7", cwd: greet.path, step: "2", kind: "approve", question: "Post it?", status: "withdrawn",
@@ -209,6 +209,24 @@ describe("the phone", () => {
     const step = [...host.querySelectorAll("button")].find((b) => b.textContent?.startsWith("✓Draft the post"))!;
     await act(async () => step.click());
     expect(routeNow().focus).toBe("step:1");
+    const file = [...host.querySelectorAll("button")].find((b) => b.textContent === "post.md · wrote")!;
+    await act(async () => file.click());
+    expect(routeNow().focus).toBe("item:file:/w/greet/post.md");
+  });
+
+  it("with the plan column beside it (the laptop's), a finished ask's focus is its result: its last words and its files, each openable, the steps not again", async () => {
+    const fin = toPlan(H, { agent: "dun", sessionId: "d7", session: "d7", cwd: greet.path, goal: "Post", closed: 2, total: 2, finished: true,
+      steps: [{ id: "1", title: "Draft the post", status: "done", files: ["post.md"] }, { id: "2", title: "Proposal: post for #team", status: "dropped" }] })!;
+    const rows: Logged[] = [{ host: H, agent: "dun", sessionId: "d7", cwd: greet.path, updated: "2026-12-22T10:00:00Z", size: 1, title: "Post for the team", last: "Dropped it." } as Logged];
+    const [a] = asksOf({ contexts: [greet], logged: rows, plans: [fin], asks: [], closed: [], yours: [], texts: { [`${H}/dun/d7`]: { said: [], wrote: ["/w/greet/$DUN_PLAN"] } } });
+    await act(async () => root.render(<FocusPane a={a} focus="" beside />));
+    const text = host.textContent ?? "";
+    expect(text).toContain("Dropped it.");
+    expect(text).toContain("post.md · wrote");
+    expect(text).toContain("Nothing needs you here.");
+    expect(text).not.toContain("Draft the post");
+    expect(text).not.toContain("Proposal: post for #team");
+    expect(text).not.toContain("$DUN_PLAN");
     const file = [...host.querySelectorAll("button")].find((b) => b.textContent === "post.md · wrote")!;
     await act(async () => file.click());
     expect(routeNow().focus).toBe("item:file:/w/greet/post.md");

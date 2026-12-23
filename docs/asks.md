@@ -830,10 +830,12 @@ state is derived from what exists; nothing new is stored:
 A finished plan (every step done or dropped) is listed apart from the open
 ones (proto.PlanListing.Finished, `/plans`' `finished`, the newest
 proto.MaxFinishedPlans), so nothing counts it open or as needing the
-person, and the done ask keeps its checklist. Its focus, with nothing in
-focus, leads with what it did: its files, then each step with how it ended
-(done, withdrawn, dropped) and the files under it, each openable; "Nothing
-needs you here." is a quiet line last (docs/decisions.md "What opens").
+person, and the done ask keeps its checklist in the plan column. Its
+focus, with nothing in focus, leads with what it did: its last words and
+the files it made, each openable, the steps not listed twice; on the phone,
+where no plan column is beside it, each step too, with how it ended (done,
+withdrawn, dropped) and the files under it. "Nothing needs you here." is a
+quiet line last (docs/decisions.md "What opens").
 
 ### Carl's decisions (2026-12-21)
 

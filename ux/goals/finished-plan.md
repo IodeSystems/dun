@@ -13,9 +13,11 @@ each step of its plan, how each ended, and the files it wrote.
 
 - the proposal no longer waits on you: `ux check pending "post for #team" -count 0 -within 60s`
 - it was withdrawn, on the record: `ux check proposal withdrawn "post for #team"`
-- the finished ask keeps its plan, each step with how it ended: `screen "Gather what was done on Friday · done"`
-- the withdrawn step says so: `screen "Proposal: the post for #team about Friday's work · withdrawn"`
+- the finished ask keeps its plan: `screen "Gather what was done on Friday"`
+- the withdrawn step says so: `screen "Withdrawn by its discussion: drop this"`
 - what it wrote is there to open: `screen "friday-summary.md · wrote"`
+- its steps are listed once, in the plan, not again in focus: `screen -not "Gather what was done on Friday · done"`
+- no variable listed as a file: `screen -not "$DUN_PLAN"`
 - nothing in work needs you: `screen "Nothing needs you"`
 
 ## Script: old

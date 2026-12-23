@@ -322,9 +322,14 @@ EOF
   : >"$RUN/checks.tsv"
   while IFS=$'\t' read -r what cmd; do
     if [[ "$cmd" == screen\ * ]]; then
-      want="${cmd#screen }"; want="${want#\"}"; want="${want%\"}"
+      # screen "<text>": the last screen shows it; screen -not "<text>": it does not.
+      want="${cmd#screen }"; neg=""
+      if [[ "$want" == -not\ * ]]; then neg=1; want="${want#-not }"; fi
+      want="${want#\"}"; want="${want%\"}"
       screen="$(docker exec "$cid" node /opt/uxdesk/browse.mjs send --sock /tmp/w/trial.sock text 2>&1)"
-      if grep -qiF -- "$want" <<<"$screen"; then res=PASS; said="the screen shows \"$want\""; else res=FAIL; said="the screen does not show \"$want\""; fi
+      if grep -qiF -- "$want" <<<"$screen"; then shows=1; else shows=""; fi
+      if [[ -n "$shows" ]]; then said="the screen shows \"$want\""; else said="the screen does not show \"$want\""; fi
+      if [[ -n "$shows" && -z "$neg" || -z "$shows" && -n "$neg" ]]; then res=PASS; else res=FAIL; fi
     else
       said="$(docker exec "$cid" bash -c "export PATH=/opt/uxdesk:\$PATH; $cmd" 2>&1)" && res=PASS || res=FAIL
       said="${said#PASS }"; said="${said#FAIL }"

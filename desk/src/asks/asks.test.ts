@@ -194,7 +194,7 @@ describe("a plan step's chain", () => {
   });
 
   it("lists a plain ask's files and links under the ask itself", () => {
-    const solo = asksOf(input({ logged: [row("s", greet.path, { title: "Mockups" })], texts: { [`${H}/dun/s`]: { said: ["See mockups/home.html and http://localhost:5173/"], wrote: ["$DUN_PLAN", "/home/sam/greet/mockups/home.html"] } } }))[0]; // $DUN_PLAN: its plan file, by its variable, no item
+    const solo = asksOf(input({ logged: [row("s", greet.path, { title: "Mockups" })], texts: { [`${H}/dun/s`]: { said: ["See mockups/home.html and http://localhost:5173/"], wrote: ["$DUN_PLAN", "/home/sam/greet/$DUN_PLAN", "/home/sam/greet/mockups/home.html"] } } }))[0]; // $DUN_PLAN: its plan file, by its variable, no item
     expect(solo.items.map((i) => [i.kind, i.made, i.step])).toEqual([
       ["file", "wrote", ""],
       ["url", "refers to", ""],

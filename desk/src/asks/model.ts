@@ -249,7 +249,7 @@ function refItems(owner: Node, step: string, text: SessionText | undefined, cwd:
   const cands: Cand[] = text.said.flatMap((t) => scanProse(t));
   for (const p of text.wrote) cands.unshift({ kind: "path", path: p, raw: p });
   for (const c of cands) {
-    if (c.kind === "path" && c.path.startsWith("$")) continue; // a variable, not a path ($DUN_PLAN: its plan file)
+    if (c.kind === "path" && isVarPath(c.path)) continue; // a variable, not a path ($DUN_PLAN: its plan file)
     const ref = c.kind === "url" ? c.url : abs(c.path, owner.cwd);
     if (!ref || seen.has(ref) || ref.includes("/.dun/")) continue; // its plan file is no item
     seen.add(ref);
@@ -257,6 +257,9 @@ function refItems(owner: Node, step: string, text: SessionText | undefined, cwd:
   }
   return out;
 }
+
+/** A path that names a variable ("$DUN_PLAN", or one a tool made absolute, "/w/work/$DUN_PLAN"): no file of its own. */
+export const isVarPath = (p: string) => /(^|\/)\$\w/.test(p);
 
 /** A path as an absolute one: a relative one against dir. */
 export function abs(p: string, dir: string): string {
