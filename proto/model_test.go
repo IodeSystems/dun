@@ -74,3 +74,31 @@ func TestModelQuestionShape(t *testing.T) {
 		t.Fatal(GlobalID("laptop", r.ID))
 	}
 }
+
+// A record's state is new beside old: a record pending, failed or loading
+// round-trips with what was asked; a state this build does not know
+// decodes and reads as settled (drawn as confirmed); a record with none is
+// settled and sends no state at all, so an older reader sees what it did.
+func TestModelRecordStates(t *testing.T) {
+	r := Record{ID: "q:a1", Type: RecArtifact, Kind: ArtQuestion, Version: 2, Owner: AgentPrincipal("s1"), State: RecFailed,
+		Pending: &Pending{Kind: PendAnswer, What: "approve", By: PersonPrincipal(PersonYou), Op: json.RawMessage(`{"id":"a1","choice":"approve"}`), Error: "the step is gone"}}
+	b, _ := json.Marshal(r)
+	var back Record
+	if err := json.Unmarshal(b, &back); err != nil {
+		t.Fatal(err)
+	}
+	if back.Settled() || back.State != RecFailed || back.Pending == nil || back.Pending.Error != "the step is gone" || string(back.Pending.Op) != `{"id":"a1","choice":"approve"}` {
+		t.Fatalf("%s → %+v", b, back)
+	}
+	var u Record
+	if err := json.Unmarshal([]byte(`{"id":"c","type":"chat","version":1,"owner":{"kind":"person","id":"you"},"by":{"kind":"person","id":"you"},"at":"2026-12-23T10:00:00Z","state":"frozen","pending":{"kind":"thaw","by":{"kind":"person","id":"you"},"at":"2026-12-23T10:00:00Z"}}`), &u); err != nil {
+		t.Fatal(err)
+	}
+	if !u.Settled() || !u.Known() {
+		t.Fatalf("an unknown state reads as settled: %+v", u)
+	}
+	plain, _ := json.Marshal(Record{ID: "c", Type: RecChat, Version: 1})
+	if strings.Contains(string(plain), "state") || strings.Contains(string(plain), "pending") {
+		t.Fatalf("a settled record sends no state: %s", plain)
+	}
+}

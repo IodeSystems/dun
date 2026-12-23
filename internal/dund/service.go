@@ -581,6 +581,29 @@ const diskPerWorkspace = 20
 // registry, then, per workspace they run in, the newest transcripts on disk
 // the registry does not hold (running=false: resumable from a client).
 func (s *Service) List(principal string) []proto.SessionSummary {
+	return s.list(principal, listSummaries, diskSessions)
+}
+
+// diskSession is a transcript on disk: its id and modification time.
+type diskSession struct {
+	id string
+	mt time.Time
+}
+
+// diskSessions is workspace ws's newest asked-in transcripts on disk
+// (List's: harness.ListAskedSessions, each one's time).
+func diskSessions(ws string) []diskSession {
+	var out []diskSession
+	for _, id := range harness.ListAskedSessions(ws, diskPerWorkspace) {
+		mt, _ := transcriptTime(ws, id)
+		out = append(out, diskSession{id, mt})
+	}
+	return out
+}
+
+// list is List with its reads given: the registry's sessions' summaries
+// and a workspace's transcripts on disk (the model's are kept, model.go).
+func (s *Service) list(principal string, sums func([]*session) []proto.SessionSummary, disk func(ws string) []diskSession) []proto.SessionSummary {
 	s.mu.Lock()
 	var mine []*session
 	have := map[string]bool{} // workspace + id, every session in the registry
@@ -597,7 +620,7 @@ func (s *Service) List(principal string) []proto.SessionSummary {
 		}
 	}
 	s.mu.Unlock()
-	out := listSummaries(mine) // bounded: a session whose lock is held does not hold the list
+	out := sums(mine) // bounded: a session whose lock is held does not hold the list
 	for _, ses := range mine {
 		out = append(out, ses.lastKids()...) // its sub-agents' sessions (hosted.go), taken with its summary
 	}
@@ -607,13 +630,12 @@ func (s *Service) List(principal string) []proto.SessionSummary {
 	for _, ws := range wss {
 		// Newest id first, asked-in only (harness.SessionAsked), no sidecars.
 		// Registry sessions are skipped after the limit: they count toward it.
-		for _, id := range harness.ListAskedSessions(ws, diskPerWorkspace) {
-			if have[ws+"\x00"+id] {
+		for _, d := range disk(ws) {
+			if have[ws+"\x00"+d.id] {
 				continue
 			}
-			mt, _ := transcriptTime(ws, id)
-			out = append(out, proto.SessionSummary{ID: id, Workspace: ws, Owner: principal,
-				Members: []string{principal}, LastActive: rfc3339(mt)})
+			out = append(out, proto.SessionSummary{ID: d.id, Workspace: ws, Owner: principal,
+				Members: []string{principal}, LastActive: rfc3339(d.mt)})
 		}
 	}
 	proto.SortSessions(out)
@@ -630,7 +652,10 @@ func (s *Service) Send(principal, id string, c proto.Command) error {
 	if u, ok := c.Payload.(*proto.User); ok && automatic(u) {
 		return ses.send(c) // a program's: a plan owner may queue it
 	}
-	return ses.sendPerson(stampAnswer(c, principal))
+	said := s.personSaidOf(ses, c)
+	err = ses.sendPerson(stampAnswer(c, principal))
+	s.modelSaid(principal, ses.id, said, err) // in the model now (model.go)
+	return err
 }
 
 // Poll returns the session's events after seq after (of epoch epoch; see
@@ -1411,7 +1436,7 @@ func (s *Service) loadRegistry() ([]record, error) {
 }
 
 func (s *Service) saveRegistry() error {
-	defer s.modelPoke() // a session made, forgotten or changed: the model's too
+	defer s.modelRegistry() // a session made, forgotten or changed: the model's too
 	s.saveMu.Lock()
 	defer s.saveMu.Unlock()
 	s.mu.Lock()

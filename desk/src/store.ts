@@ -9,7 +9,7 @@ import { sessionYes, startAsks } from "./agents/zdr";
 import { focusedOf, phoneNow, syncMru } from "./phone/model";
 import { onBrowserNote } from "./browser/open";
 import { applySessionsNote, dropLogged, noteLocation, patchLogged, refreshLogged } from "./recent";
-import { onModelNote, readModel } from "./model/store";
+import { modelReconnected, onModelNote, readModel } from "./model/store";
 import { isFavorite, removeFavorite } from "./nav/favorites";
 import * as drafts from "./drafts";
 import { closedLine, letGo, notEmpty, type CloseAnswer } from "./emptyclose";
@@ -688,6 +688,7 @@ function onConnState(host: string, agent: string, s: ConnState) {
     for (const k of pendingAsks.keys()) if (k.startsWith(connKey(host, agent) + " ")) pendingAsks.delete(k); // asked again on reattach
   }
   if (s === "open") {
+    void modelReconnected(host); // the host's model's changes missed while it was down (model/store.ts)
     noSteer.delete(connKey(host, agent)); // maybe another agent now: try again
     // Reattach: the gateway replays what we missed and re-asks open
     // questions. Only what a window shows and what is busy, a few at a

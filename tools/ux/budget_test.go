@@ -208,6 +208,9 @@ func TestFlaps(t *testing.T) {
 		{T: 12100, Rows: rowsP(b, a, [3]string{"third ask", "Working", "working"})}, // …that was not
 		{T: 20000, Title: sp("first")},
 		{T: 20100, Title: sp("first ask")}, // the title back in 100 ms
+		{T: 25000, Title: sp("drafts")},
+		{T: 25100, Title: sp("A plan's goal")},
+		{T: 26000, Title: sp("first ask")}, // back through two others in 1 s
 		{T: 30000, Steps: stepsP([2]string{"Read it", "doing"})},
 		{T: 40000, Steps: stepsP([2]string{"Read it", "done"})},
 		{T: 45000, Steps: stepsP([2]string{"Read it", "doing"})}, // back after 5 s: outside the window
@@ -223,16 +226,17 @@ func TestFlaps(t *testing.T) {
 		`the row "first ask": Working · working → Done · done → back`,
 		"the Asks list reordered with no state changed",
 		"the title: first ask → first → back",
+		"the title: first ask → drafts → … → back",
 	} {
 		if !strings.Contains(all, w) {
 			t.Errorf("missing %q in:\n%s", w, all)
 		}
 	}
-	if len(got) != 4 {
-		t.Errorf("flaps: %d, want 4:\n%s", len(got), all)
+	if len(got) != 5 {
+		t.Errorf("flaps: %d, want 5:\n%s", len(got), all)
 	}
 	dir := writeTrial(t, page, nil)
-	if _, err := checkFlaps(dir, 3*time.Second); err == nil || !strings.HasPrefix(err.Error(), "4 flaps over 45 s") {
+	if _, err := checkFlaps(dir, 3*time.Second); err == nil || !strings.HasPrefix(err.Error(), "5 flaps over 45 s") {
 		t.Errorf("check: %v", err)
 	}
 	// a reorder is one whatever the window
@@ -252,5 +256,36 @@ func TestRunCheck_BudgetKinds(t *testing.T) {
 	}
 	if _, err := runCheck([]string{"change-to-screen", "-log", dir}, t.TempDir()); err == nil || !strings.Contains(err.Error(), "no change") {
 		t.Errorf("change-to-screen: %v", err)
+	}
+}
+
+// A rename (dun_rename's call) is a change: from its entry to the frame
+// whose title, or a row's, is the new one.
+func TestChangeTimes_Renamed(t *testing.T) {
+	home := t.TempDir()
+	call := toolCallEntry(1000, map[string]any{"title": "Welcome note"})
+	call["ToolName"] = "mcp__dun-acp-msg__dun_rename"
+	writeTranscript(t, home,
+		map[string]any{"Kind": "user", "Content": "plan and write a welcome note for drafts", "CreatedAt": 900},
+		call,
+		map[string]any{"Kind": "tool_result", "Content": "this session is Welcome note now", "CreatedAt": 1010},
+	)
+	page := []pageLine{
+		{T: 500, Title: sp("drafts · plan and write a welcome note for drafts"), Rows: rowsP([3]string{"plan and write a welcome note for drafts", "Working", "working"})},
+		{T: 1200, Rows: rowsP([3]string{"Welcome note", "Working", "working"})},
+		{T: 1400, Title: sp("drafts · Welcome note")},
+	}
+	changes, _, err := serverChanges(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []changeTime
+	for _, c := range changeTimes(page, changes) {
+		if strings.HasPrefix(c.what, "renamed") {
+			got = append(got, c)
+		}
+	}
+	if len(got) != 1 || !got[0].shown || got[0].ms != 190 || got[0].what != `renamed "Welcome note"` {
+		t.Fatalf("%+v", got)
 	}
 }

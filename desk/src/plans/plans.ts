@@ -21,6 +21,7 @@
 import { useEffect, useSyncExternalStore } from "react";
 import { folderName, hostPath, sessionKey, setPlanTitle } from "../hosts";
 import { gwFetch } from "../net";
+import { track } from "../model/changes";
 import type { State } from "../store";
 
 export type StepStatus = "todo" | "doing" | "done" | "blocked" | "dropped";
@@ -881,8 +882,29 @@ function dropAsk(host: string, id: string) {
   emit();
 }
 
-/** Sends an answer: the gateway's word ("step 5: you chose B"). A gone ask (answered or cancelled elsewhere) is dropped at once. */
-export async function answerAsk(host: string, body: AnswerBody): Promise<string> {
+/** An answer in a word or two, as its pending mark says it. */
+export function answerWhat(b: AnswerBody): string {
+  if (b.reject || b.approve === false) return "send back";
+  if (b.approve) return "approve";
+  if (b.choice) return b.choice;
+  if (b.ask) return "ask " + b.ask;
+  return "answer";
+}
+
+/** A refusal that means the answer no longer applies (gone, or the proposal changed: its bar says so): dropped from the desk's changes, not failed. */
+const answerGone = (e: unknown) => (e instanceof AnswerError && e.gone) || isStale(e);
+
+/**
+ * Sends an answer: the gateway's word ("step 5: you chose B"). A gone ask
+ * (answered or cancelled elsewhere) is dropped at once. It is one of the
+ * desk's changes (model/changes.ts) from the click until the host answers:
+ * refused, failed in place, with a Retry.
+ */
+export function answerAsk(host: string, body: AnswerBody): Promise<string> {
+  return track({ host, id: "q:" + body.id, kind: "answer", what: answerWhat(body) }, () => sendAnswer(host, body), answerGone);
+}
+
+async function sendAnswer(host: string, body: AnswerBody): Promise<string> {
   const r = await gwFetch(hostPath(host, "plans/answer"), {
     method: "POST",
     credentials: "same-origin",
@@ -905,8 +927,12 @@ export async function answerAsk(host: string, body: AnswerBody): Promise<string>
   return typeof j?.sent === "string" ? j.sent : "sent";
 }
 
-/** The person withdraws pending proposal id, with a one-line reason (POST /plans/withdraw): its step is dropped and its agent told. */
-export async function withdrawAsk(host: string, id: string, reason: string): Promise<string> {
+/** The person withdraws pending proposal id, with a one-line reason (POST /plans/withdraw): its step is dropped and its agent told. One of the desk's changes until the host answers, as answerAsk. */
+export function withdrawAsk(host: string, id: string, reason: string): Promise<string> {
+  return track({ host, id: "q:" + id, kind: "withdraw", what: "withdraw" }, () => sendWithdraw(host, id, reason), answerGone);
+}
+
+async function sendWithdraw(host: string, id: string, reason: string): Promise<string> {
   const r = await gwFetch(hostPath(host, "plans/withdraw"), {
     method: "POST",
     credentials: "same-origin",

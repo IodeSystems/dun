@@ -45,7 +45,7 @@ func (s *Service) planAsk(from *session, ask *proto.StepAsk) (proto.PeerReply, e
 		return proto.PeerReply{}, err
 	}
 	got, err := s.asks.PutAsk(from.owner, a)
-	s.modelPoke()
+	s.modelNow(from.owner) // the question, in the model as it is kept (model.go)
 	return proto.PeerReply{ID: got.ID}, err
 }
 
@@ -71,6 +71,31 @@ func (ses *session) queuedPlan() (taskgraph.Graph, bool) {
 // asks (dundListing). An ask no longer open (plansvc.StillOpen) is dropped
 // here.
 func (s *Service) PlanList(principal string) proto.PlanListing {
+	return s.planList(principal, readPlan)
+}
+
+// planRead is a session's plan as read from its sidecar: the graph (ok
+// false: none), and the file's time.
+type planRead struct {
+	g  taskgraph.Graph
+	ok bool
+	at time.Time
+}
+
+// readPlan reads session ses's plan from disk (PlanList's).
+func readPlan(ses *session) planRead {
+	f := harness.SessionFile(ses.workspace, ses.id)
+	var p planRead
+	p.g, p.ok = harness.PlanOf(f)
+	if st, err := os.Stat(harness.PlanFile(f)); err == nil {
+		p.at = st.ModTime()
+	}
+	return p
+}
+
+// planList is PlanList with its read of a session's plan given (the
+// model's is kept, model.go).
+func (s *Service) planList(principal string, read func(*session) planRead) proto.PlanListing {
 	names := s.sessionNames(principal)
 	type planOf struct {
 		ses    *session
@@ -86,14 +111,10 @@ func (s *Service) PlanList(principal string) proto.PlanListing {
 			continue
 		}
 		mine = append(mine, ses)
-		f := harness.SessionFile(ses.workspace, ses.id)
-		p := &planOf{ses: ses}
-		p.g, p.ok = harness.PlanOf(f)
+		rd := read(ses)
+		p := &planOf{ses: ses, g: rd.g, ok: rd.ok, at: rd.at}
 		if !p.ok { // an owner queued before its plan reached it
 			p.g, p.ok = ses.queuedPlan()
-		}
-		if st, err := os.Stat(harness.PlanFile(f)); err == nil {
-			p.at = st.ModTime()
 		}
 		ses.actMu.Lock()
 		p.paused = ses.spend.Paused

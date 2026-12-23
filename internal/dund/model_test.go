@@ -124,13 +124,12 @@ func TestModelGapOrNewEpochGivesASnapshot(t *testing.T) {
 	if rep := svc.ModelGet(alice, proto.ModelGet{Since: first.Seq, Epoch: "a-dund-before"}); !rep.Snapshot {
 		t.Fatalf("another epoch: %+v", rep)
 	}
-	writePlan(t, ws, id, "doing")
-	m := svc.model(alice)
-	svc.deriveModel(alice, m)
-	rep := svc.ModelGet(alice, proto.ModelGet{Since: first.Seq, Epoch: first.Epoch})
-	if rep.Snapshot || len(rep.Deltas) == 0 {
-		t.Fatalf("the plan's changes: %+v", rep)
-	}
+	writePlan(t, ws, id, "doing") // on disk, no event of its own: the file watch sees it
+	var rep proto.ModelReply
+	testwait.Until(t, "the plan's changes", testwait.Limit, func() bool {
+		rep = svc.ModelGet(alice, proto.ModelGet{Since: first.Seq, Epoch: first.Epoch})
+		return !rep.Snapshot && len(rep.Deltas) > 0
+	})
 	if rep := svc.ModelGet(alice, proto.ModelGet{Since: rep.Seq + 10, Epoch: first.Epoch}); !rep.Snapshot {
 		t.Fatalf("a seq not reached: %+v", rep)
 	}

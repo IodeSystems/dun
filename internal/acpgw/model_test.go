@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/iodesystems/dun/internal/dund"
+	"github.com/iodesystems/dun/internal/testwait"
 	"github.com/iodesystems/dun/proto"
 )
 
@@ -151,3 +152,99 @@ func TestModelServedPushedAndTheGatewaySource(t *testing.T) {
 }
 
 func itoa(n uint64) string { b, _ := json.Marshal(n); return string(b) }
+
+// The person's rename reaches the host's model as it is made: the push
+// with the new title comes before the rename's answer is needed, with the
+// gateway's coalescing delay set far off (modelPutDelay; and no timer
+// puts it: phase 0 step 8, "nothing polls").
+func TestModelRenameIsPutAtOnce(t *testing.T) {
+	oldRetry, oldPut := modelRetry, modelPutDelay
+	modelRetry, modelPutDelay = 10*time.Millisecond, time.Hour
+	t.Cleanup(func() { modelRetry, modelPutDelay = oldRetry, oldPut })
+	dir, err := os.MkdirTemp("", "dund")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(dir) })
+	sock := filepath.Join(dir, "dund.sock")
+	realDund(t, sock)
+
+	s, hs := tasksServer(t, 1)
+	s.Home = t.TempDir()
+	s.msg.dund = func() string { return sock }
+	d := dial(t, hs)
+	g, _ := d.until("initialize answer", isResponse(d.request("initialize", map[string]any{"protocolVersion": 1,
+		"clientCapabilities": map[string]any{"_meta": map[string]any{capSessions: true}}})))
+	if g.Error != nil {
+		t.Fatalf("initialize: %s", g.Error)
+	}
+	sid := d.newSessionIn(t.TempDir())
+	d.promptAll(sid, "hello there")
+	s.startModel() // its first put: the session as it is
+	id := "fake:" + sid
+	modelNote(t, d, func(a modelAnswer) bool { return putsChat(a, id, "") })
+	if code, b := postJSON(t, hs.URL+"/sessions/rename", `{"agent":"fake","sessionId":"`+sid+`","title":"Login fix"}`); code != 200 {
+		t.Fatalf("rename: %d %s", code, b)
+	}
+	modelNote(t, d, func(a modelAnswer) bool {
+		for _, x := range a.Deltas {
+			if x.Put != nil && x.Put.ID == id {
+				c, _ := x.Put.Chat()
+				return c.Title == "Login fix"
+			}
+		}
+		return false
+	})
+}
+
+// A log no code path marks (a session the gateway does not hold, written
+// by another process) reaches the model by the logs' watch, with no timer
+// putting the gateway source: the log is another gateway's, copied in,
+// and nothing on this one moves.
+func TestModelALogWrittenOutsideIsWatched(t *testing.T) {
+	oldRetry, oldPut := modelRetry, modelPutDelay
+	modelRetry, modelPutDelay = 10*time.Millisecond, 10*time.Millisecond
+	t.Cleanup(func() { modelRetry, modelPutDelay = oldRetry, oldPut })
+	dir, err := os.MkdirTemp("", "dund")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(dir) })
+	sock := filepath.Join(dir, "dund.sock")
+	realDund(t, sock)
+
+	// Another gateway's log, made by a session there.
+	o, ohs := tasksServer(t, 1)
+	o.Home = t.TempDir()
+	od := dial(t, ohs)
+	od.init()
+	sid := od.newSessionIn(t.TempDir())
+	od.promptAll(sid, "hello there")
+	b, err := os.ReadFile(filepath.Join(o.Home, "logs", "fake", logFileName(sid)))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	s, hs := tasksServer(t, 1)
+	s.Home = t.TempDir()
+	s.msg.dund = func() string { return sock }
+	d := dial(t, hs)
+	g, _ := d.until("initialize answer", isResponse(d.request("initialize", map[string]any{"protocolVersion": 1,
+		"clientCapabilities": map[string]any{"_meta": map[string]any{capSessions: true}}})))
+	if g.Error != nil {
+		t.Fatalf("initialize: %s", g.Error)
+	}
+	if err := os.MkdirAll(filepath.Join(s.Home, "logs", "fake"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	s.startModel()
+	testwait.Until(t, "the gateway source's first put", testwait.Limit, func() bool {
+		s.model.mu.Lock()
+		defer s.model.mu.Unlock()
+		return s.model.lastPut != ""
+	})
+	if err := os.WriteFile(filepath.Join(s.Home, "logs", "fake", logFileName(sid)), b, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	modelNote(t, d, func(a modelAnswer) bool { return putsChat(a, "fake:"+sid, "") })
+}

@@ -52,6 +52,48 @@ Every record has the same envelope, whatever its body:
 - `access`: who may see and change it. Empty: the host's person only. The
   slot exists so sharing is no schema change.
 - `body`: the type's own fields, raw JSON.
+- `state` and `pending`: how far it holds ("Pending and loading" below);
+  absent on a confirmed record.
+
+## Pending and loading
+
+docs/product.md phase 0 step 8: a change is in the model where it is made,
+and a record says how far it holds.
+
+- **pending**: asked for, not yet confirmed by its owner. `pending` says
+  what (`kind`: answer, withdraw, yours, rename; `what` in a word or two),
+  by whom, when, and the command as asked (`op`), so any reader can ask
+  again. dund marks a question pending the moment an answer or a
+  withdrawal comes in, and a request pending on a change to one of the
+  person's asks; when the change holds, the record's confirmed version and
+  the mark's end are one change (hostmodel `Store.Update`), so no reader
+  draws the record as it was between the two.
+- **failed**: asked for and refused: the mark stays in place with
+  `pending.error`, until it is asked again (pending again) or the record is
+  gone.
+- **loading**: known to exist, its content not in yet: a chat whose
+  engine is starting (dund's `Starting`), or an ask's chat that has worked
+  (a plan, a turn) while no source has said its words or title and the
+  source that reads logs (the gateway) does not list it yet. Drawn in its
+  shape (its title by the usual rule, its place in the list), never as
+  empty or done.
+
+The states are new beside old (no schema bump, "Versions of the schema"):
+an older reader does not read `state` and draws the record as before; a
+reader that meets a state word it does not know draws the record as
+confirmed (`Record.Settled`). Marks are the store's (`hostmodel.Mark`),
+laid over what is derived: a derivation never clears one; only its
+settlement, a new ask, or the record's going does.
+
+The desk keeps its own changes the same way (desk/src/model/changes.ts):
+one list, from the click until the host answers. A new ask under the id the
+device made (p0-instant) is one of them, kept until the host lists it; an
+answer, a withdrawal, a rename until the host's answer (acknowledged: gone;
+refused: failed in place with its reason and a Retry that asks again; gone
+elsewhere already: dropped). The Asks view lays them over the hosts'
+records (asks/data.ts `overlayChanges`): the row's signal gives way to a
+quiet "Approve · sending…", or "Not done: approve · why" with Retry on the
+right.
 
 ## Unknown kinds
 
@@ -128,12 +170,36 @@ cost is bookkeeping, and a dund restart is a new epoch and a snapshot.
   changes kept; a reader asks after its seq and gets the deltas, or a
   snapshot on a gap or another epoch (docs/sessions-and-dund.md "seq,
   snapshot, restart").
-- **When** it is derived again: on the session events that change it (a
-  turn's state, the plan, the agents, the engine), on an ask's put or
-  drop, on a source's put; changes within a few milliseconds are one
-  derivation, so a turn's end and the plan it wrote are seen together.
-  While anyone follows the model, a slow tick derives it again too,
-  catching what no event names (a session file on disk).
+- **When** it is derived again: when something it is made of is said to
+  change, and nothing else (Carl 2026-12-23: "Why not use an event system
+  for that? Polling is a waste of resources."). No timer runs: a model with
+  readers and no change does no work (proof: dund
+  `TestModelIdleDoesNoWork`).
+  - a session's events of the kinds that change it (a turn's state, the
+    plan, the agents, the engine): that session's row and plan are read
+    again;
+  - a file in a session directory dund watches (fsnotify, one directory
+    per workspace): a plan sidecar edited on disk (that session's plan), a
+    transcript made, or written by a session dund does not run (that
+    workspace's listing). A burst on one file is one look, 50 ms after it;
+  - the registry saved (a session made, forgotten or changed): every row;
+  - a mutation dund serves: an answer, a withdrawal, a change to one of
+    the person's asks (pending at once, then confirmed or failed, derived
+    before the reply goes), an ask kept, the person's first words to a
+    session (its ask's words and title at once, not when the gateway next
+    reads its log);
+  - a source's put (the gateway's: derived at once). The gateway puts its
+    source at once on a change made through it (the person's rename,
+    dun_rename, a close), else a second after what marks it: its own
+    sessions' changes, and a session log made or written in its logs
+    directory (a file event; no timed put).
+
+  Events within 25 ms are one derivation, so a turn's end and the plan it
+  wrote are seen together. A derivation reads from disk, and from a
+  session's locks, only what was marked since the last (dund
+  `modelReads`); the rest it holds from before, then derives the records
+  in memory and puts only those that changed. A full read is a new model's
+  only (its first reader, a dund restart's new epoch).
 
 ## Serving it
 
@@ -143,8 +209,9 @@ while any desk is connected, pushing each delta to every desk that asked
 for the side bar's pushes (`_dun/model`, on the connection that carries
 `_dunacp/sessions`, so through the relay too). A dund restart is a new
 epoch: the gateway pushes a reset and the desks read a snapshot. The desk
-reads `/model` once on connect and on a reset or gap, and slowly (60 s) as
-a fallback only.
+reads `/model` once on first use, on a reset or gap, and when the
+connection that carries the pushes opens again (the changes after its
+seq, a snapshot on a gap); nothing on a timer.
 
 ## The desk's store
 

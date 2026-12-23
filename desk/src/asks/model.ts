@@ -107,6 +107,10 @@ export interface Ask {
   /** Other asks' steps that link to it ("from <ask> · step N"). */
   linkedFrom: { ask: string; title: string; step: string }[];
   updated: number;
+  /** A change asked for and not confirmed yet (the desk's own, or its host's record pending): what, and, refused, why and its Retry. Drawn with a quiet mark. */
+  pending?: { what: string; error?: string; retry?: () => void };
+  /** Its chat is known, its content not in yet (its record loading): drawn in its shape, never as done. */
+  loading?: boolean;
 }
 
 /** What a session's messages hold: its agent's words and the files its tools wrote (a discussion's new version of its file, AskPane). */

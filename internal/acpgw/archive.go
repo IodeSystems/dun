@@ -232,6 +232,7 @@ func (s *Server) sessionAct(a *Agent, c peer, m msg) {
 			c.send(errorResponse(id, codeInvalidParams, err.Error()))
 			return
 		}
+		s.modelPutNow() // in the host's model before the answer (model.go)
 		c.send(response(id, ans))
 	}
 }

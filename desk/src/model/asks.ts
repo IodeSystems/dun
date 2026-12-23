@@ -6,7 +6,7 @@
 // still laid out here until phase 1 draws tasks and artifacts themselves.
 
 import type { Logged } from "../recent";
-import { toAsk, toPlan, type Plan, type PlanAsk, type PlanSession, type PlanStep } from "../plans/plans";
+import { answerAsk, toAsk, toPlan, withdrawAsk, type Plan, type PlanAsk, type PlanSession, type PlanStep } from "../plans/plans";
 import { toYourAsk } from "../yourasks/yourasks";
 import { askKeyOf, contextOf, sortAsks, stepsOf, type Ask, type AskState, type Context, type Item, type Need, type Node } from "../asks/model";
 import type { HostModel, Rec } from "./store";
@@ -117,6 +117,18 @@ function askOf(host: string, recs: Map<string, Rec>, r: Rec | undefined): PlanAs
   });
 }
 
+/** A record pending or failed on its host (proto.Record.State) as the ask's mark: what was asked; failed, why, and a Retry that asks the host again. */
+function pendOf(host: string, r: Rec): Ask["pending"] {
+  if (r.state !== "pending" && r.state !== "failed") return undefined;
+  const p = r.pending ?? { kind: "" };
+  const what = p.what || p.kind || "change";
+  if (r.state === "pending") return { what };
+  const op = p.op;
+  const retry =
+    op && p.kind === "answer" ? () => void answerAsk(host, op).catch(() => {}) : op && p.kind === "withdraw" ? () => void withdrawAsk(host, op.id, op.reason ?? "").catch(() => {}) : undefined;
+  return { what, error: p.error || "not done", retry };
+}
+
 /** A chat record as the row the view reads (recent.ts Logged). */
 function rowOf(host: string, id: string, c: ChatBody): Logged {
   const l: Logged = { host, agent: c.agent ?? "", sessionId: c.open_id || id, cwd: c.cwd, updated: c.updated ?? "", size: 1, live: true };
@@ -162,9 +174,11 @@ export function asksFromModels(contexts: Context[], models: Record<string, HostM
       const tree = v.tree.map(nodeOf).filter((n): n is Node => !!n);
       if (tree[0] !== root) tree.unshift(root);
       const needs: Need[] = [];
+      let pending = pendOf(host, r);
       for (const id of v.needs ?? []) {
         const x = recs.get(id);
         if (!x) continue; // in a later change: the state is the host's all the same
+        pending ??= pendOf(host, x);
         if (x.type === "artifact" && x.kind === "question") {
           const a = askOf(host, recs, x);
           if (a) needs.push({ kind: "ask", ask: a });
@@ -184,22 +198,27 @@ export function asksFromModels(contexts: Context[], models: Record<string, HostM
       const onStep = new Set(steps.flatMap((s) => s.items.map((i) => i.key)));
       const items: Item[] = [];
       for (const a of mine) if (a.status && !onStep.has("ask:" + a.id)) items.push({ key: "ask:" + a.id, kind: "ask", title: a.question || a.stepTitle, status: "", ask: a, owner: root, step: a.step, route: "own" });
+      // Loading: drawn in its shape, never as done.
+      const loading = r.state === "loading";
+      const state: AskState = STATES.includes(v.state as AskState) ? (v.state as AskState) : "done";
       out.push({
         key: askKeyOf(host, r.id),
         host,
         root,
         context: contextOf(contexts, host, root.cwd),
         tree,
-        state: STATES.includes(v.state as AskState) ? (v.state as AskState) : "done",
+        state: loading && state === "done" ? "working" : state,
         title: c.title || root.cwd,
         words: c.words ?? "",
-        signal: v.signal ?? "",
+        signal: loading ? "loading…" : v.signal ?? "",
         need: v.need ?? "",
         needs,
         steps,
         items,
         linkedFrom: [],
         updated: Date.parse(c.updated ?? "") || 0,
+        ...(pending ? { pending } : {}),
+        ...(loading ? { loading } : {}),
       });
     }
   }

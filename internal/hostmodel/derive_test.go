@@ -295,3 +295,48 @@ func TestNoAskBeforeItsFirstMessageAndWorkingAfterItsPlan(t *testing.T) {
 		t.Fatalf("%+v", as["A"].Ask)
 	}
 }
+
+// A chat is loading while its content is not in (docs/model.md "Pending
+// and loading"): its engine starting, or an ask's chat that has worked
+// (a plan) while no source has its words yet and the source that reads
+// logs does not list it. Its title meanwhile is titleOf's, unchanged; once
+// the words come it is loaded, the same record.
+func TestDeriveLoading(t *testing.T) {
+	stateOf := func(recs []proto.Record, id string) string {
+		for _, r := range recs {
+			if r.ID == id {
+				return r.State
+			}
+		}
+		t.Fatalf("no record %s", id)
+		return ""
+	}
+	starting := Derive(dundIn(proto.ModelInput{Sessions: []proto.ModelSession{row("s1", greet, func(r *proto.ModelSession) {
+		r.Runs, r.Starting, r.Prompt = true, true, "fix the login"
+	})}}), Options{})
+	if stateOf(starting, "s1") != proto.RecLoading {
+		t.Fatal("a chat starting is loading")
+	}
+	pl := proto.PlanListing{Plans: []proto.OpenPlan{plan("s1", greet, steps("doing"), func(p *proto.OpenPlan) { p.Goal = "Login fixed" })}}
+	unread := map[string]proto.ModelInput{
+		"dund":    {Sessions: []proto.ModelSession{row("s1", greet, func(r *proto.ModelSession) { r.Runs = true })}, Listing: pl},
+		"gateway": {Sessions: []proto.ModelSession{row("s2", greet, func(r *proto.ModelSession) { r.Prompt = "other" })}},
+	}
+	recs := Derive(unread, Options{})
+	if stateOf(recs, "s1") != proto.RecLoading {
+		t.Fatal("an ask whose words are not in, with a log reader that has not read it, is loading")
+	}
+	if c := asks(t, recs)["Login fixed"]; c.Ask == nil {
+		t.Fatalf("titled as ever meanwhile (titleOf): %v", asks(t, recs))
+	}
+	alone := Derive(map[string]proto.ModelInput{"dund": unread["dund"]}, Options{})
+	if stateOf(alone, "s1") != "" {
+		t.Fatal("with no other source, nothing will load it: not loading")
+	}
+	gw := unread["gateway"]
+	gw.Sessions = append(gw.Sessions, row("s1", greet, func(r *proto.ModelSession) { r.Prompt = "fix the login" }))
+	unread["gateway"] = gw
+	if stateOf(Derive(unread, Options{}), "s1") != "" {
+		t.Fatal("its words in: loaded")
+	}
+}

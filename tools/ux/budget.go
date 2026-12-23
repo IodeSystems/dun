@@ -14,9 +14,10 @@ package main
 //	    -click: that click must be one (its text has TEXT).
 //	ux check change-to-screen [-budget 500ms] [-log DIR]
 //	    each change dun made (a turn ended, a plan imported or a step
-//	    marked, a question asked): from its entry in the transcript to the
-//	    first frame that shows it (the turn's last words; the step with its
-//	    mark; the needs bar or a row under Needs you).
+//	    marked, a question asked, the session renamed): from its entry in
+//	    the transcript to the first frame that shows it (the turn's last
+//	    words; the step with its mark; the needs bar or a row under Needs
+//	    you; the title or a row titled so).
 //	ux check flaps [-window 3s] [-log DIR]
 //	    over the run, an ask's row, a plan step, the title or the needs bar
 //	    that changed and changed back within the window with nothing the
@@ -264,6 +265,7 @@ type serverChange struct {
 type transcriptEntry struct {
 	Kind      string `json:"Kind"`
 	Content   any    `json:"Content"`
+	ToolName  string `json:"ToolName"`
 	CreatedAt int64  `json:"CreatedAt"`
 }
 
@@ -355,6 +357,19 @@ func rowIdle(st *pageState, words string) bool {
 	return false
 }
 
+// titleShows: the open ask's title, or a row's, is title.
+func titleShows(st *pageState, title string) bool {
+	if t := lowNorm(st.title); t == title || strings.HasSuffix(t, " · "+title) { // "<context> · <title>"
+		return true
+	}
+	for _, r := range st.rows {
+		if lowNorm(r[0]) == title {
+			return true
+		}
+	}
+	return false
+}
+
 func asksYou(st *pageState) bool {
 	if st.needs != "" {
 		return true
@@ -426,10 +441,14 @@ func serverChanges(home string) ([]serverChange, int, error) {
 				if i == 0 || es[i-1].Kind != "tool_call" {
 					continue
 				}
-				var call struct{ Command, Path, Content string }
+				var call struct{ Command, Path, Content, Title string }
 				_ = json.Unmarshal([]byte(text(es[i-1])), &call)
 				res := strings.ToLower(text(e))
 				switch {
+				case strings.HasSuffix(es[i-1].ToolName, "dun_rename") && call.Title != "":
+					// The session renamed (its ask's title): the title or its row shows it.
+					title := lowNorm(call.Title)
+					out = append(out, serverChange{what: fmt.Sprintf("renamed %q", call.Title), at: at, shows: func(st *pageState) bool { return titleShows(st, title) }})
 				case strings.HasPrefix(call.Command, "dunctl plan import") && strings.Contains(res, "imported"):
 					var titles []string
 					for _, m := range planStepLine.FindAllStringSubmatch(call.Command, -1) {
@@ -645,10 +664,21 @@ func flaps(page []pageLine, cmds []budgetCommand, window time.Duration) []flap {
 		h := hist[k]
 		for i := 1; i < len(h); i++ {
 			brief := h[i].at-h[i-1].at < w && !personAt(acts, h[i-1].at, h[i].at)
+			// Back to a state it left within the window, through one other
+			// or several (the title: words → folder → plan goal → words).
+			back := -1
+			for j := i - 2; j >= 0 && h[i].at-h[j+1].at < w && !personAt(acts, h[j+1].at, h[i].at); j-- {
+				if h[j].state == h[i].state {
+					back = j
+					break
+				}
+			}
 			switch {
-			case !brief:
-			case i >= 2 && h[i].state == h[i-2].state:
+			case back >= 0 && back == i-2:
 				out = append(out, flap{what: fmt.Sprintf("%s: %s → %s → back", k, h[i-2].state, h[i-1].state), at: h[i-1].at - t0, lasts: h[i].at - h[i-1].at})
+			case back >= 0:
+				out = append(out, flap{what: fmt.Sprintf("%s: %s → %s → … → back", k, h[back].state, h[back+1].state), at: h[back+1].at - t0, lasts: h[i].at - h[back+1].at})
+			case !brief:
 			case strings.HasPrefix(k, "the row ") && strings.HasPrefix(h[i-1].state, "Done ·") && h[i].state != "(gone)":
 				// done, then not: it was never done
 				out = append(out, flap{what: fmt.Sprintf("%s: shown %s, then %s", k, h[i-1].state, h[i].state), at: h[i-1].at - t0, lasts: h[i].at - h[i-1].at})
