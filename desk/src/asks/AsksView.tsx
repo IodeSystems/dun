@@ -366,7 +366,7 @@ function AsksDesk({ contexts, asks }: { contexts: Context[]; asks: Ask[] }) {
 /** A new ask, once its first message is sent and it is an ask of the list: opened as one (its chat the same session's), so it has its title, its plan and its row selected. */
 function useFreshListed(asks: Ask[]) {
   const r = useRoute();
-  const listed = r.fresh ? asks.find((a) => skeyOf(a.root) === r.fresh) : undefined;
+  const listed = r.fresh ? asks.find((a) => skeyOf(a.root) === r.fresh && !!a.words) : undefined; // once asked
   useEffect(() => {
     if (listed) go({ ask: listed.key, fresh: "", open: "", discuss: "" });
   }, [listed?.key]);

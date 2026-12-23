@@ -181,7 +181,8 @@ export function useAsks(live: boolean): { contexts: Context[]; asks: Ask[] } {
         if (r.prompt) return r;
         const w = firstWords(sessions[sessionKey(r.host, r.agent, r.sessionId)]);
         return w ? { ...r, prompt: w } : r;
-      });
+      })
+      .filter((r) => r.prompt || !fresh.some((f) => f.host === r.host && f.sessionId === r.sessionId)); // a new ask not asked yet: its "New ask · writing…" row, not a Done one
     const listed = new Set(rows.map((r) => r.host + "\n" + r.sessionId));
     // A new ask whose first message is sent, until the host lists it.
     const pending: Logged[] = [];
