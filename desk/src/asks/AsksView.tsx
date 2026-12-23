@@ -35,13 +35,13 @@ export function rightOf(a: Ask, now: number): string {
 }
 
 /** "New ask" in context c, quiet, on the right: a new root session in its folder, its chat (the standard one) open; the first message sent there is the ask. */
-export function NewAsk({ c, label = "New ask" }: { c: Context | undefined; label?: string }) {
+export function NewAsk({ c, label = "New ask", rail }: { c: Context | undefined; label?: string; /** The contexts column's, under its context. */ rail?: boolean }) {
   const [busy, setBusy] = useState(false);
   if (!c?.path) return null;
   return (
     <button
       type="button"
-      className="asksLink asksNew"
+      className={"asksLink asksNew" + (rail ? " asksRailNew" : "")}
       disabled={busy}
       onClick={async () => {
         setBusy(true);
@@ -177,12 +177,13 @@ function useAdder(a: Ask | undefined): RefAdder | null {
 }
 
 /** The main pane's: the ask's chat, or an item opened or discussed under "‹ <ask>". */
-export function AskMain({ a, onPanel, panel }: { a: Ask; onPanel?: () => void; panel?: boolean }) {
+export function AskMain({ a, onPanel, panel, beside }: { a: Ask; onPanel?: () => void; panel?: boolean; /** The laptop's: an item opened shows beside the chat (the panel), the chat stays. */ beside?: boolean }) {
   const r = useRoute();
   const k = useRootKey(a);
   const phone = store.useStore((s) => s.phone);
   const back = () => go({ ask: "", open: "", discuss: "", sheet: false });
-  const sub = r.discuss || r.open;
+  const open = beside ? "" : r.open;
+  const sub = r.discuss || open;
   return (
     <div className="asksAskMain">
       <div className="asksHeadLine">
@@ -204,15 +205,15 @@ export function AskMain({ a, onPanel, panel }: { a: Ask; onPanel?: () => void; p
         <span className="grow" />
         {onPanel && (
           <button type="button" className="asksLink asksPanelToggle" aria-expanded={!!panel} onClick={onPanel}>
-            {phone ? "Plan & artifacts ›" : panel ? "Hide plan" : "Plan & artifacts"}
+            {phone ? "Plan & artifacts ›" : panel || (beside && r.open) ? "Hide plan" : "Plan & artifacts"}
           </button>
         )}
       </div>
       {r.discuss ? (
         <DiscussMain key={r.discuss} a={a} f={r.discuss} />
-      ) : r.open ? (
+      ) : open ? (
         <div className="asksOpenItem">
-          <FocusPane a={a} focus={r.open} />
+          <FocusPane a={a} focus={open} />
         </div>
       ) : (
         <>
@@ -298,11 +299,12 @@ function AsksDesk({ contexts, asks }: { contexts: Context[]; asks: Ask[] }) {
                       {n.working > 0 && <span>{n.working} working</span>}
                     </span>
                   </button>
+                  {on && <NewAsk c={c} label="+ New ask" rail />}
                 </li>
               );
             })}
           </ul>
-          <button type="button" className="asksAdd" onClick={() => pickFolder({ host: cur?.host ?? self, mark: true })}>
+          <button type="button" className="asksAdd" onClick={() => pickFolder({ host: cur?.host ?? self, mark: true, onMarked: (dir) => go({ context: (cur?.host ?? self) + "\n" + dir, ask: "", open: "", discuss: "", fresh: "" }) })}>
             + Add a folder
           </button>
           <span className="grow" />
@@ -328,7 +330,7 @@ function AsksDesk({ contexts, asks }: { contexts: Context[]; asks: Ask[] }) {
       <main className="asksMain" aria-label="Chat">
         {open ? (
           <RefAdderContext.Provider value={adder}>
-            <AskMain a={open} panel={cols.panel} onPanel={() => setCols({ panel: !cols.panel })} />
+            <AskMain a={open} beside panel={cols.panel} onPanel={() => (r.open ? go({ open: "" }) : setCols({ panel: !cols.panel }))} />
           </RefAdderContext.Provider>
         ) : r.fresh ? (
           <FreshChat skey={r.fresh} c={contexts.find((c) => freshIn(r.fresh!, c)) ?? cur} />
@@ -339,10 +341,21 @@ function AsksDesk({ contexts, asks }: { contexts: Context[]; asks: Ask[] }) {
           </div>
         )}
       </main>
-      {open && cols.panel && (
-        <aside className="asksPanel" aria-label="The ask beside its chat">
-          <AskPanel a={open} />
+      {open && r.open ? (
+        // an item opened: beside the chat, wider, the chat kept (Carl 2026-12-22: no way to chat with it)
+        <aside className="asksPanel asksBeside" aria-label="Open beside the chat">
+          <button type="button" className="asksBack asksCrumb" onClick={() => go({ open: "" })}>
+            ‹ Plan & artifacts
+          </button>
+          <FocusPane a={open} focus={r.open} />
         </aside>
+      ) : (
+        open &&
+        cols.panel && (
+          <aside className="asksPanel" aria-label="The ask beside its chat">
+            <AskPanel a={open} />
+          </aside>
+        )
       )}
     </div>
   );

@@ -137,6 +137,22 @@ describe("an ask, opened", () => {
     expect(focused()?.id).toBe(`p-${H}/dun/d7`); // the composer keeps the focus
   });
 
+  // Carl 2026-12-22: "No way to start a new context or chat with one?" An
+  // item opened sits beside the chat on a laptop; the chat stays, and talks.
+  it("keeps its chat with an item open beside it (the laptop's): the composer there sends to the ask's agent", async () => {
+    const a = shipOn("d7");
+    go({ ask: a.key, open: "item:file:/w/greet/README.md" });
+    await act(async () => root.render(<AskMain a={a} beside panel onPanel={() => {}} />));
+    await settle();
+    expect(host.querySelector(".asksOpenItem")).toBeNull(); // the item is the panel's, not in the chat's place
+    expect(button("‹ Ship")).toBeUndefined();
+    expect(focused()?.id).toBe(`p-${H}/dun/d7`);
+    await sendFromFocus("And after that?");
+    expect(reqs.some(([m, p]) => m === "session/prompt" && p.sessionId === "d7")).toBe(true);
+    expect(host.textContent).toContain("You said “And after that?”.");
+    expect(button("Hide plan")).toBeTruthy(); // its toggle closes the item
+  });
+
   for (const [what, line] of [
     ["a step", "Add the line"],
     ["a proposal", "README.md · needs you"],

@@ -173,6 +173,7 @@ describe("the phone", () => {
     await act(async () => host.querySelector<HTMLButtonElement>("button")!.click());
     await settle();
     expect(lastFolder(H)).toBe(site.path);
+    if (routeNow().fresh) expect(routeNow().context).toBe(site.host + "\n" + site.path); // started from another context's line: that context is shown
     expect(newAskIn([greet, site], H)?.path).toBe(site.path); // remembered
     expect(newAskIn([greet, site], "other")?.path).toBe(greet.path); // another host's: its own (none here: the first)
     expect(newAskIn([greet], H)?.path).toBe(greet.path); // a folder no longer a context: the first

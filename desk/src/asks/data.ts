@@ -95,7 +95,7 @@ export async function startAsk(c: Context): Promise<string | undefined> {
   if (!sid) return undefined;
   const key = Object.keys(store.get().sessions).find((k) => k.startsWith(c.host + "/") && k.endsWith("/" + sid)) ?? sessionKey(c.host, agent, sid);
   fresh = [...fresh, { host: c.host, agent: store.get().sessions[key]?.agent ?? agent, sessionId: sid, cwd: c.path }];
-  go({ fresh: key, ask: "", open: "", discuss: "", sheet: false });
+  go({ context: contextKey(c), fresh: key, ask: "", open: "", discuss: "", sheet: false }); // its context shown: a New ask from another context's line moves there
   return key;
 }
 

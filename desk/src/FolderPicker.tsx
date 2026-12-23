@@ -29,6 +29,8 @@ export interface PickRequest {
   how?: "new" | "tab" | "right" | "down";
   /** Pick a folder to mark as a project (Projects' Add project…), not to start a session in. */
   mark?: boolean;
+  /** After a mark: the folder marked (the Asks view opens it as the context shown). */
+  onMarked?: (dir: string) => void;
 }
 
 let req: PickRequest | null = null;
@@ -216,6 +218,7 @@ function Picker({ r }: { r: PickRequest }) {
     try {
       await markProject(r.host, dir);
       closePicker();
+      r.onMarked?.(dir);
       store.toast(`${base(dir)} is a project: the side bar's Projects (${navigator.platform.startsWith("Mac") ? "⌘2" : "Ctrl 2"}) shows it`);
     } catch (e) {
       setError((e as Error).message);
