@@ -9,7 +9,7 @@
 
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { applyNotes, newSession } from "../session";
 import * as store from "../store";
 import * as wm from "../wm";
@@ -358,10 +358,7 @@ describe("answering from the queue", () => {
   });
 
   it("reads the host again when the owner's turn moves or the person sends", async () => {
-    // Only the reads these changes cause: the view's LIVE_MS timer read
-    // (to go with the old path) would add one whenever the run is slow.
-    const every = vi.spyOn(globalThis, "setInterval").mockImplementation((() => 0) as unknown as typeof setInterval);
-    onTestFinished(() => every.mockRestore());
+    // Only the reads these changes cause: nothing on a timer reads it.
     served = { asks: [keptAsk("a")] };
     setPlansForTest("hz", served);
     view();

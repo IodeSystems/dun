@@ -10,6 +10,7 @@ import { hostPath, sessionKey } from "./hosts";
 import type { State } from "./store";
 import { gwFetch } from "./net";
 import { track } from "./model/changes";
+import { followModel, onModelChange } from "./model/store";
 import type { Archived } from "./close/close";
 
 export interface Logged {
@@ -216,6 +217,8 @@ let listedInfo: Record<string, Record<string, ListedInfo> | undefined> = {}; // 
 let dundAsk: Record<string, number> = {}; // how many of dund's sessions to ask each host for
 let emptyLogs: Record<string, number> = {}; // by host: logs of sessions nothing was asked in, not listed (internal/acpgw/sessions.go)
 let fetched: Record<string, number> = {};
+let reading: Record<string, Promise<void> | undefined> = {};
+let again: Record<string, boolean> = {};
 const DUND_PAGE = 30;
 const subs = new Set<() => void>();
 const FRESH_MS = 20_000;
@@ -224,9 +227,30 @@ function emit() {
   for (const f of subs) f();
 }
 
-/** Asks host's gateway for its logged sessions (again, once they are a while old). */
-export async function refreshLogged(host: string, force = false): Promise<void> {
-  if (!force && Date.now() - (fetched[host] ?? 0) < FRESH_MS) return;
+/** Asks host's gateway for its logged sessions (again, once they are a while old; forced, always: after the read under way, when one is, so an older answer never lands last). */
+export function refreshLogged(host: string, force = false): Promise<void> {
+  const busy = reading[host];
+  if (busy) {
+    if (force) again[host] = true;
+    return busy;
+  }
+  if (!force && Date.now() - (fetched[host] ?? 0) < FRESH_MS) return Promise.resolve();
+  const p = (async () => {
+    try {
+      await readLogged(host);
+    } finally {
+      reading[host] = undefined;
+    }
+    if (again[host]) {
+      delete again[host];
+      await refreshLogged(host, true);
+    }
+  })();
+  reading[host] = p;
+  return p;
+}
+
+async function readLogged(host: string): Promise<void> {
   fetched = { ...fetched, [host]: Date.now() };
   try {
     const r = await gwFetch(hostPath(host, `sessions?dund=${dundAsk[host] ?? DUND_PAGE}&agents=${dundAsk[host] ?? DUND_PAGE}`), { credentials: "same-origin" });
@@ -243,11 +267,16 @@ export async function refreshLogged(host: string, force = false): Promise<void> 
   }
 }
 
+// A host whose sessions were read reads them again when its model changes
+// (model/store.ts: a push, an event; nothing on a clock): a session made,
+// its turn, its title, its close are changes of its chat record.
+onModelChange((h) => void (fetched[h] && refreshLogged(h, true)));
+
 /**
  * The logged sessions of the reachable hosts (with dund's), fetched as
  * needed: at once with fresh (a list just opened), else when a while old,
- * and again every POLL_MS while the page shows (dund pushes no list
- * changes; the gateway reuses a listing for 5 s).
+ * and again when the host's model changes (the gateway reuses a listing
+ * for 5 s).
  */
 export function useLogged(st: Pick<State, "hosts">, fresh = false): Record<string, Logged[]> {
   const v = useSyncExternalStore(
@@ -263,13 +292,10 @@ export function useLogged(st: Pick<State, "hosts">, fresh = false): Record<strin
       for (const h of names.split("\n")) if (h) void refreshLogged(h, force);
     };
     all(fresh);
-    const t = setInterval(() => document.visibilityState === "visible" && all(false), POLL_MS);
-    return () => clearInterval(t);
+    for (const h of names.split("\n")) if (h) followModel(h);
   }, [names, fresh]);
   return v;
 }
-
-const POLL_MS = 30_000;
 
 /**
  * A host's _dunacp/sessions push ({host, rows, loops?}; it comes on every

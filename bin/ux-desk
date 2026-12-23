@@ -24,9 +24,10 @@
 #                                after. --script runs the goal's own commands
 #                                for the view (the harness's test). The run:
 #                                $UX_TRIAL_OUT (/mnt/ssd/games/.cache/dun-ux)
-#                                UX_ASKS_DATA=model|lists: the Asks view on that
-#                                data path, its list's states traced into the
-#                                run's steps/asks-trace.json (desk/src/model/trace.ts)
+#                                UX_ASKS_DATA=model: the Asks view's list's
+#                                states traced into the run's
+#                                steps/asks-trace.json (desk/src/model/trace.ts;
+#                                the view reads only the hosts' models)
 #   bin/ux-desk render FIXTURE JOBS.json OUT
 #                                the same machine on FIXTURE, the desk the
 #                                sandbox's build (VITE_UX_STATE=1: it takes a

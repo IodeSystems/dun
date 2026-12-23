@@ -162,9 +162,9 @@ cost is bookkeeping, and a dund restart is a new epoch and a snapshot.
   its close, how the desk opens it). Two sources' rows of one session merge
   field by field; the run state is the one of the source that runs it
   (`Runs`), so a lagging source never moves an ask's state.
-- **Derivation** (internal/hostmodel `Derive`) is the desk's asksOf and
-  stateOf moved to the host, with their tests (hostmodel/derive_test.go,
-  ported from desk/src/asks/asks.test.ts).
+- **Derivation** (internal/hostmodel `Derive`) is the desk's former asksOf
+  and stateOf moved to the host, with their tests (hostmodel/derive_test.go,
+  ported from desk/src/asks/asks.test.ts); the desk's copy is deleted.
 - **Sequence** (internal/hostmodel `Store`) is `proto.Log`'s: an epoch made
   at start, a seq for each change (one record put or gone), the last
   changes kept; a reader asks after its seq and gets the deltas, or a
@@ -223,13 +223,21 @@ whole before the view is told, so nothing is drawn half-changed (a chat
 whose needs name a question not yet arrived still reads "needs you": the
 state is the chat record's). A host out of reach keeps its records.
 
-The Asks view reads its asks from it behind a switch
-(desk/src/model/switch.ts: `?asks=model`, or localStorage
-`dun-acp.asksModel` = "1"), the old path (five lists, polled) beside it
-until the trials pass. desk/src/model/asks.ts maps records to the shapes
-the view draws today (Ask, Node, Plan, PlanAsk): the state, signal, need,
-needs and tree are the host's; a step's items are still laid out by
-model.ts stepsOf until phase 1 draws tasks and artifacts from their
-records. A new ask not yet in the model (its first message sent, the host
-not yet listing it) shows from the device's own row, with the time it was
-started.
+The Asks view reads its asks from it and from nothing else (the old path,
+five lists polled and derived in the browser, is gone: 2026-12-23, after
+the budgets and F1/F16 trials held on the store).
+desk/src/model/asks.ts maps records to the shapes the view draws today
+(Ask, Node, Plan, PlanAsk): which chats are asks, their state, signal,
+need, needs and tree are the host's; a step's items are laid out by
+asks/model.ts stepsOf, pure layout of the records (the step's runner, the
+files and report it declares, its asks), until phase 1 draws tasks and
+artifacts from their records. A new ask not yet in the model (its first
+message sent, the host not yet listing it) shows from the device's own
+row, with the time it was started (model/asks.ts freshAskOf).
+
+The lists the other views still read (`/plans`, `/sessions`,
+`/asks/yours`, `/projects`: the Sessions view's side bar, Waiting on you,
+Your asks, the notifications) are read again when the host's model
+changes (store.ts `onModelChange`: a push applied, an event), not on a
+timer; a host whose model no one has read is followed once one of them
+is read (`followModel`). Proof: desk model/events.test.ts.

@@ -5,8 +5,9 @@
 // its steps, and the asks waiting on the person (an `ask:` on a plan step). The
 // person answers one in place (POST /plans/answer); dund records it on
 // the step and wakes the owner. Kept like recent.ts's lists: read on
-// mount and when the hosts change, then every POLL_MS while the page
-// shows, and again after an answer.
+// mount and when the hosts change, then again when the host's model
+// changes (model/store.ts onModelChange: a push, an event; nothing on a
+// clock), and after an answer.
 //
 // An ask is one object of three kinds (docs/decisions.md "One ask"):
 // choose (options, or images), approve (a document, an agent's request to
@@ -22,6 +23,7 @@ import { useEffect, useSyncExternalStore } from "react";
 import { folderName, hostPath, sessionKey, setPlanTitle } from "../hosts";
 import { gwFetch } from "../net";
 import { track } from "../model/changes";
+import { followModel, onModelChange } from "../model/store";
 import type { State } from "../store";
 
 export type StepStatus = "todo" | "doing" | "done" | "blocked" | "dropped";
@@ -739,9 +741,6 @@ let again: Record<string, boolean> = {};
 let snap = { plans: [] as Plan[], asks: [] as PlanAsk[], askSteps: [] as AskStepItem[], answered: [] as PlanAsk[], closed: [] as PlanAsk[], finished: [] as Plan[] };
 const subs = new Set<() => void>();
 const FRESH_MS = 20_000;
-const POLL_MS = 30_000;
-/** How long an answered card shows what was sent before the list is read again. */
-const SENT_SHOW_MS = 2_500;
 
 const keyOf = (a: Pick<PlanAsk, "host" | "id">) => a.host + "\n" + a.id;
 
@@ -835,17 +834,20 @@ function subscribe(f: () => void) {
   return () => subs.delete(f);
 }
 
-/** Every reachable host's plans and asks, read as needed and every POLL_MS while the page shows. */
+// A host whose plans were read reads them again when its model changes: a
+// plan, a step, an ask is a change of its model (docs/model.md "When").
+onModelChange((h) => void (fetched[h] && refreshPlans(h, true)));
+
+/** Every reachable host's plans and asks, read as needed and again when its model changes. */
 export function usePlans(st: Pick<State, "hosts">): { plans: Plan[]; asks: PlanAsk[]; askSteps: AskStepItem[]; answered: PlanAsk[]; closed: PlanAsk[]; finished: Plan[] } {
   const v = useSyncExternalStore(subscribe, () => snap);
   const names = st.hosts.filter((h) => h.reachable).map((h) => h.name).join("\n");
   useEffect(() => {
-    const all = (force: boolean) => {
-      for (const h of names.split("\n")) if (h) void refreshPlans(h, force);
-    };
-    all(false);
-    const t = setInterval(() => document.visibilityState === "visible" && all(false), POLL_MS); // FRESH_MS < POLL_MS: every user of it shares one read
-    return () => clearInterval(t);
+    for (const h of names.split("\n"))
+      if (h) {
+        void refreshPlans(h);
+        followModel(h);
+      }
   }, [names]);
   return v;
 }
@@ -922,8 +924,7 @@ async function sendAnswer(host: string, body: AnswerBody): Promise<string> {
   }
   const j = await r.json().catch(() => ({}));
   markAnswered(host, body.id); // the queue goes on now
-  // The card says what was sent for a moment; the next read, which no longer has the ask, takes it away.
-  setTimeout(() => void refreshPlans(host, true), SENT_SHOW_MS);
+  // The card says what was sent until the next read, which no longer has the ask: the host's model changing with the answer reads it (onModelChange above).
   return typeof j?.sent === "string" ? j.sent : "sent";
 }
 
@@ -949,8 +950,7 @@ async function sendWithdraw(host: string, id: string, reason: string): Promise<s
     throw new AnswerError(why || `the host answered ${r.status}`, false);
   }
   const j = await r.json().catch(() => ({}));
-  markAnswered(host, id);
-  setTimeout(() => void refreshPlans(host, true), SENT_SHOW_MS);
+  markAnswered(host, id); // the next read, on the model's change, takes it away
   return typeof j?.sent === "string" ? j.sent : "withdrawn";
 }
 

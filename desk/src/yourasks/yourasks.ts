@@ -4,7 +4,7 @@
 // its dund keeps (GET /h/<host>/asks/yours: every item, open and
 // archived); the person's acts go back by POST (accept, drop, reopen,
 // archive answered, re-word, split, merge, done when). Read on mount,
-// every POLL_MS while the page shows, and again after an act. The rest of
+// again when the host's model changes, and after an act. The rest of
 // this file is pure: the dot, the meta line, the grouping, the filters,
 // the counts, the journal's days and the search.
 
@@ -12,6 +12,7 @@ import { useEffect, useSyncExternalStore } from "react";
 import { folderName, hostPath, sessionKey } from "../hosts";
 import { gwFetch } from "../net";
 import type { State } from "../store";
+import { followModel, onModelChange } from "../model/store";
 
 export type YKind = "question" | "request";
 export type YState = "heard" | "working" | "answered" | "done" | "accepted" | "dropped";
@@ -332,10 +333,10 @@ export function marks(text: string, q: string): { t: string; on: boolean }[] {
 let byHost: Record<string, YourAsk[]> = {};
 let fetched: Record<string, number> = {};
 let reading: Record<string, Promise<void> | undefined> = {};
+let again: Record<string, boolean> = {};
 let snap: YourAsk[] = [];
 const subs = new Set<() => void>();
 const FRESH_MS = 20_000;
-const POLL_MS = 30_000;
 
 function emit() {
   snap = Object.values(byHost).flat();
@@ -352,12 +353,16 @@ export function resetYoursForTest() {
   byHost = {};
   fetched = {};
   reading = {};
+  again = {};
   emit();
 }
 
-/** Reads host's items (again once a while old; forced, always). */
+/** Reads host's items (again once a while old; forced, always: after the read under way, when one is). */
 export function refreshYours(host: string, force = false): Promise<void> {
-  if (reading[host]) return reading[host]!;
+  if (reading[host]) {
+    if (force) again[host] = true;
+    return reading[host]!;
+  }
   if (!force && Date.now() - (fetched[host] ?? 0) < FRESH_MS) return Promise.resolve();
   fetched = { ...fetched, [host]: Date.now() };
   const p = (async () => {
@@ -372,6 +377,10 @@ export function refreshYours(host: string, force = false): Promise<void> {
     } finally {
       reading[host] = undefined;
     }
+    if (again[host]) {
+      delete again[host];
+      await refreshYours(host, true);
+    }
   })();
   reading[host] = p;
   return p;
@@ -382,17 +391,21 @@ function subscribe(f: () => void) {
   return () => subs.delete(f);
 }
 
-/** Every reachable host's items, read as needed and every POLL_MS while the page shows. */
+// A host whose items were read reads them again when its model changes (a
+// request of the person's is a record of it; model/store.ts: an event,
+// nothing on a clock).
+onModelChange((h) => void (fetched[h] && refreshYours(h, true)));
+
+/** Every reachable host's items, read as needed and again when its model changes. */
 export function useYours(st: Pick<State, "hosts">): YourAsk[] {
   const v = useSyncExternalStore(subscribe, () => snap);
   const names = st.hosts.filter((h) => h.reachable).map((h) => h.name).join("\n");
   useEffect(() => {
-    const all = () => {
-      for (const h of names.split("\n")) if (h) void refreshYours(h);
-    };
-    all();
-    const t = setInterval(() => document.visibilityState === "visible" && all(), POLL_MS);
-    return () => clearInterval(t);
+    for (const h of names.split("\n"))
+      if (h) {
+        void refreshYours(h);
+        followModel(h);
+      }
   }, [names]);
   return v;
 }

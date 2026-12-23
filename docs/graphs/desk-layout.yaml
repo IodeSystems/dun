@@ -398,10 +398,10 @@ nodes:
     status: changed
     group: Asks view
     title: "useAsks"
-    summary: "Every context and ask, re-read every 4 s while shown and at each turn's end, put through asksOf (model.ts): contexts, asks, steps and items. Changed (chat-first-2, 5e4ede86): artifacts are declared, not scraped: artifactsOf (the plan's proposals, the steps' files and reports) and what the person added (useAdded, kept on the gateway), no more refItems from a chat's words."
+    summary: "Every context and ask, from the hosts' models (model/store.ts, pushed; nothing re-read on a timer), mapped by asksFromModels (model/asks.ts): the asks, their states, needs and trees the host's (internal/hostmodel Derive), the steps' items laid out by stepsOf. Changed (model-default, 2026-12-23): the lists and asksOf are gone. Changed (chat-first-2, 5e4ede86): artifacts are declared, not scraped: artifactsOf (the plan's proposals, the steps' files and reports) and what the person added (useAdded, kept on the gateway), no more refItems from a chat's words."
     source:
       - {file: desk/src/asks/data.ts, symbol: useAsks}
-      - {file: desk/src/asks/model.ts, symbol: asksOf}
+      - {file: desk/src/model/asks.ts, symbol: asksFromModels}
       - {file: desk/src/asks/model.ts, symbol: artifactsOf}
       - {file: desk/src/asks/data.ts, symbol: useAdded}
       - {file: desk/src/asks/model.ts, symbol: stepsOf}
@@ -411,12 +411,12 @@ nodes:
       - {type: "decision", target: "docs/decisions.md#the-asks-view-contexts-asks-and-the-agent-chain-carl-2026-12-21", title: "The Asks view: contexts, asks and the agent chain (Carl 2026-12-21)", relevance: "Defines what the Asks view is: contexts are the gateway's projects, an ask is one root session and its agent chain, its state derived with nothing stored.", implies: "The view must stay derived from sessions, /plans and your asks (no new store), and the old desk stays beside it until the phases say otherwise."}
       - {type: "ref", target: "~/local/src/iodesystems/guidelines/clients.md#standard", title: "guidelines/clients.md: Standard", relevance: "The client standard: a PWA in React and TypeScript, typed data access, subscriptions for live state, the client shows the model.", implies: "If this node merges several feeds to work out what something is, the server is missing a type (the client shows the model; it does not compute it)."}
       - {type: "issue", target: "i_1ma631mhze31nk65qx9ahp", title: "One plan: an ask step the store holds never reaches the plan file an agent edits", relevance: "The plan this node reads can disagree with the plan file the agent edits: an ask step lives only in the store.", implies: "Anything derived from the plan (steps, items, an ask's state) must use the one plan; counting steps two ways is the bug."}
-      - {type: "code", target: "desk/src/asks/model.ts#asksOf", title: "model.ts: asksOf", relevance: "The asks derived from contexts, sessions, plans, asks and your asks.", implies: "The client computes the model here; guidelines/clients.md says that is a missing server type, a risk if two clients derive it differently."}
+      - {type: "code", target: "desk/src/model/asks.ts#asksFromModels", title: "model/asks.ts: asksFromModels", relevance: "The asks as the host derived them, mapped from its records; the desk derives none (internal/hostmodel Derive does).", implies: "A change of what an ask is or its state is the host's, in hostmodel and its tests; the desk only draws it."}
       - {type: "trial", target: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/approve-proposal-asks/report.md", title: "trial: approve-proposal in the asks view (PASS)", relevance: "The trial of ux/goals/approve-proposal.md in the asks view went through this node (flow-approve-proposal-asks).", implies: "A change here is checked by re-running this trial: it passes today and must keep passing."}
       - {type: "trial", target: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/discuss-artifact-asks/report.md", title: "trial: discuss-artifact in the asks view (FAIL)", relevance: "The trial of ux/goals/discuss-artifact.md in the asks view went through this node (flow-discuss-artifact-asks).", implies: "This trial fails today; a fix that goes through this node is proven when it passes."}
       - {type: "trial", target: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/finished-ask-asks/report.md", title: "trial: finished-ask in the asks view (PASS)", relevance: "The trial of ux/goals/finished-ask.md in the asks view went through this node (flow-finished-ask-asks).", implies: "A change here is checked by re-running this trial: it passes today and must keep passing."}
       - {type: "trial", target: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/new-ask-asks/report.md", title: "trial: new-ask in the asks view (PASS)", relevance: "The trial of ux/goals/new-ask.md in the asks view went through this node (flow-new-ask-asks).", implies: "A change here is checked by re-running this trial: it passes today and must keep passing."}
-      - {type: "finding", finding: "extra", target: "docs/graphs/intent/blind/desk-layout.1.yaml#b19", title: "The asks are re-read every 4 seconds while shown", relevance: "The Asks view polls its data every 4 s and at each turn's end, where the client standard asks for subscriptions to live state.", implies: "Polling is a stand-in for a pushed feed; a server type for asks would replace it (guidelines/clients.md).", evidence: [{file: desk/src/asks/data.ts, symbol: useAsks}]}
+      - {type: "finding", finding: "extra", target: "docs/graphs/intent/blind/desk-layout.1.yaml#b19", title: "The asks are re-read every 4 seconds while shown", relevance: "The Asks view polls its data every 4 s and at each turn's end, where the client standard asks for subscriptions to live state.", implies: "Polling is a stand-in for a pushed feed; a server type for asks would replace it (guidelines/clients.md).", evidence: [{file: desk/src/asks/data.ts, symbol: useAsks}], resolved: "model-default (2026-12-23): the Asks view reads only the hosts' models, pushed; the lists other views read are read again on a model change, no timer (desk model/events.test.ts)."}
   - id: desk-chat
     kind: area
     area: desk-chat
@@ -511,6 +511,4 @@ edges:
   - {from: FocusPane, to: desk-items, at: ItemFocus, kind: uses, status: current}
   - {from: FocusPane, to: asksRoute, kind: reads, status: current}
   - {from: asksData, to: desk-items, at: projects, kind: reads, status: current}
-  - {from: asksData, to: desk-chat, at: logged, kind: reads, status: current}
-  - {from: asksData, to: desk-plans, at: plansStore, kind: reads, status: current}
   - {from: asksData, to: desk-chat, at: sessionsStore, kind: reads, status: current}

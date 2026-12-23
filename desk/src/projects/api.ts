@@ -6,6 +6,7 @@
 import { useEffect, useSyncExternalStore } from "react";
 import { hostPath } from "../hosts";
 import { gwFetch } from "../net";
+import { onModelChange } from "../model/store";
 
 export type ProjectStatus = "active" | "finishing" | "done";
 
@@ -93,9 +94,9 @@ export interface SubprojectRes {
 
 let byHost: Record<string, HostProjects | undefined> = {};
 let fetched: Record<string, number> = {};
+const asked: Record<string, number> = {}; // by host: the reads asked, so only the latest one lands
 const subs = new Set<() => void>();
 const FRESH_MS = 4_000;
-const POLL_MS = 15_000;
 
 function emit() {
   for (const f of subs) f();
@@ -115,7 +116,8 @@ async function call(host: string, route: string, body?: unknown): Promise<any> {
 
 const OLD = "this host's dun-acp predates projects: update it to see them";
 
-function took(host: string, j: any) {
+function took(host: string, j: any, act = true) {
+  if (act) asked[host] = (asked[host] ?? 0) + 1; // an act's answer: a read asked before it lands no more
   byHost = { ...byHost, [host]: { host, home: j.home ?? "", projects: j.projects ?? [], stored: !!j.stored } };
   fetched = { ...fetched, [host]: Date.now() };
   emit();
@@ -125,9 +127,12 @@ function took(host: string, j: any) {
 export async function refreshProjects(host: string, force = false): Promise<void> {
   if (!force && Date.now() - (fetched[host] ?? 0) < FRESH_MS) return;
   fetched = { ...fetched, [host]: Date.now() };
+  const n = (asked[host] = (asked[host] ?? 0) + 1);
   try {
-    took(host, await call(host, "projects"));
+    const j = await call(host, "projects");
+    if (asked[host] === n) took(host, j, false); // a later read (or an act's answer) since: that, not this older one
   } catch (e) {
+    if (asked[host] !== n) return;
     const msg = (e as Error).message;
     // An older gateway has no /projects: say so once, quietly.
     byHost = { ...byHost, [host]: { host, home: "", projects: [], stored: false, error: /404|not found/i.test(msg) ? OLD : msg } };
@@ -135,7 +140,14 @@ export async function refreshProjects(host: string, force = false): Promise<void
   }
 }
 
-/** The projects of the reachable hosts, fetched as needed and every 15 s while shown. */
+// A host whose projects were read reads them again when its model changes
+// (an ask started in a folder, a session made) and when the page shows
+// again: events, nothing on a clock. A project marked elsewhere with
+// nothing asked in it yet shows at the next of those (the projects are
+// not records of the model yet).
+onModelChange((h) => void (fetched[h] && refreshProjects(h, true)));
+
+/** The projects of the reachable hosts, fetched as needed, again when a host's model changes, and when the page shows again. */
 export function useProjects(hosts: string[]): Record<string, HostProjects | undefined> {
   const v = useSyncExternalStore(
     (f) => {
@@ -150,8 +162,9 @@ export function useProjects(hosts: string[]): Record<string, HostProjects | unde
       for (const h of key.split("\n")) if (h) void refreshProjects(h, force);
     };
     all(true);
-    const t = setInterval(() => document.visibilityState === "visible" && all(false), POLL_MS);
-    return () => clearInterval(t);
+    const shown = () => document.visibilityState === "visible" && all(false);
+    document.addEventListener("visibilitychange", shown);
+    return () => document.removeEventListener("visibilitychange", shown);
   }, [key]);
   return v;
 }

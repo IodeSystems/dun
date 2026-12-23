@@ -28,6 +28,7 @@ import { onPlans, plansLoaded, plansNow, refreshPlans, type PlanAsk } from "./pl
 import { loggedNow, onLogged, refreshLogged, type Logged } from "./recent";
 import { askTitle, status, type Session } from "./session";
 import * as store from "./store";
+import { followModel } from "./model/store";
 
 /** The kinds of item that wait on the person, in the order a summary names them. */
 export type Kind = "ask" | "proposal" | "budget" | "permission";
@@ -456,7 +457,6 @@ function openWhenReady(o: { host: string; open: string }) {
 
 // ---- start
 
-const POLL_MS = 30_000;
 let started = false;
 /** Starts the notifications (main.tsx, the desk's windows only, not a pop-out). */
 export function startNotify() {
@@ -484,15 +484,27 @@ export function startNotify() {
   store.subscribe(sync);
   onPlans(sync);
   onLogged(sync);
-  // While on, the hosts' asks and rows are read even with no list showing them (FRESH_MS shares a read with the side bar's).
-  setInterval(() => {
+  // While on, the hosts' asks and rows are read even with no list showing
+  // them: once (FRESH_MS shares a read with the side bar's), then again on
+  // each change of the host's model (plans.ts, recent.ts): no clock.
+  const follow = () => {
     if (!prefs.on) return;
     for (const h of store.get().hosts) {
       if (!h.reachable) continue;
       void refreshPlans(h.name);
       void refreshLogged(h.name);
+      followModel(h.name);
     }
-  }, POLL_MS);
+  };
+  follow();
+  subs.add(follow); // turned on
+  let followed = "";
+  store.subscribe(() => {
+    const names = store.get().hosts.filter((h) => h.reachable).map((h) => h.name).join("\n");
+    if (names === followed) return;
+    followed = names; // a host added or reachable again
+    follow();
+  });
   addEventListener("storage", (e) => {
     if (e.key === PREFS_KEY || e.key === PUSH_KEY) {
       prefs = { on: false, titles: false, ...readJSON<Partial<Prefs>>(PREFS_KEY, {}) };

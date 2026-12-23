@@ -20,7 +20,7 @@ import { askCopy } from "../plans/askcopy";
 import { ItemDiscussion } from "../plans/Discussion";
 import { ProposalDoc } from "../plans/ProposalDoc";
 import { closedLine } from "../plans/ProposalEdits";
-import { MARK_GLYPH, isProposal, picksImages, refreshPlans, type PlanAsk, type PlanSession } from "../plans/plans";
+import { MARK_GLYPH, isProposal, picksImages, type PlanAsk, type PlanSession } from "../plans/plans";
 import * as store from "../store";
 import { AskItemView } from "../yourasks/AskItemView";
 import { useComposerFocus } from "./focus";
@@ -195,10 +195,7 @@ function AskFocus({ a, x }: { a: Ask; x: PlanAsk }) {
           <AskAnswerBar
             a={x}
             pick={pick}
-            onSent={(w) => {
-              setSaid(w);
-              void refreshPlans(x.host, true); // the rail's counts and the list move now (round 1: they did not on return)
-            }}
+            onSent={setSaid} // the rail's counts and the list move with the host's model (the answer is pending in it at once)
             onDiscuss={discuss}
             sendBack
           />
@@ -368,10 +365,7 @@ export function NeedsBar({ a }: { a: Ask }) {
       ) : (
         <AskAnswerBar
           a={x}
-          onSent={(w) => {
-            setSaid(w);
-            void refreshPlans(x.host, true);
-          }}
+          onSent={setSaid}
           onDiscuss={() => go({ discuss: f, open: "" })}
           sendBack
         />
