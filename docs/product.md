@@ -337,6 +337,7 @@ side by side; the rest follow 1.
    history). Every record has a global id (host-qualified), an owner (a
    principal: a person or an agent), and `by` and `at` on every change. A
    kind the desk does not know draws as a plain artifact, never an error.
+   The schema and its reasoning: docs/model.md.
 2. **One model per host, in dund.** dund owns sessions and plans and
    outlives the gateway, so it keeps the host's model: built from its
    sessions, plans (plansvc) and asks, with the gateway's own tasks (agents
