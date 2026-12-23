@@ -1074,7 +1074,15 @@ export function SessionTile({ skey, discussion, bare, statusInHead }: { skey: st
 function ComposerBar({ s, phone, end, bare }: { s: Session; phone: boolean; end: React.ReactNode; bare?: boolean }) {
   fold.useFolds(); // the tool calls' rows read the view
   const browser = useBrowserRow(s);
-  if (bare) return <div className="cBarBare">{end}</div>; // bare is fixed for a tile: the hooks below never change order
+  // bare is fixed for a tile: the hooks below never change order. A
+  // discussion's chat (an artifact's, a review's) has its spend too.
+  if (bare)
+    return (
+      <div className="cBarBare">
+        <UsageStack s={s} />
+        {end}
+      </div>
+    );
   const skey = s.key;
   const l = layoutConfig(s.config);
   const mcp = () => openMCP({ host: s.host, agent: s.agent, sessionId: s.id, cwd: s.cwd });

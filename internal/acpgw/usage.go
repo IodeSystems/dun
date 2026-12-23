@@ -3,6 +3,15 @@ package acpgw
 // GET /usage?kind=session&session=<id>
 // GET /usage?kind=run&session=<id>&turn=<n>
 // GET /usage?kind=period&since=<RFC3339>&until=<RFC3339>
+// GET /usage?kind=chat&session=<id>[&since=<RFC3339>][&until=<RFC3339>]
+// GET /usage?kind=spend[&since=<RFC3339>][&until=<RFC3339>]
+//
+// chat and spend are spend partitioned by chat (docs/product.md "Spend is
+// partitioned by chat"; harness/spendwindow.go), in a window: no since is
+// all time, no until no end. chat is one chat's: its own, with its
+// sub-chats rolled up, and its breakdown by chat. spend is the host's:
+// its total, by context (the folder the ask started in), then ask (a
+// root session), then chat.
 //
 // The host's usage figures, read from the stats ledger (rounds-*.jsonl
 // under $DUN_HOME/stats) the harness writes — the same ledger F8's
@@ -12,7 +21,14 @@ package acpgw
 // an uncosted round, no total across currencies.
 
 import (
+	"bufio"
+	"encoding/json"
+	"io"
 	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"slices"
 	"strconv"
 	"time"
 
@@ -68,7 +84,155 @@ func (s *Server) serveUsage(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		writeJSON(w, http.StatusOK, l.PeriodUsage(since, until))
+	case "chat":
+		session := q.Get("session")
+		since, until, ok := usageWindow(w, q)
+		if !ok {
+			return
+		}
+		if session == "" {
+			http.Error(w, "session is required", http.StatusBadRequest)
+			return
+		}
+		chat, chats := l.ChatSpend(session, since, until)
+		writeJSON(w, http.StatusOK, chatSpend{Since: since, Until: until, SpendChat: chat, Chats: nonNil(chats)})
+	case "spend":
+		since, until, ok := usageWindow(w, q)
+		if !ok {
+			return
+		}
+		writeJSON(w, http.StatusOK, s.hostSpend(l, since, until))
 	default:
-		http.Error(w, "kind must be session, run or period", http.StatusBadRequest)
+		http.Error(w, "kind must be session, run, period, chat or spend", http.StatusBadRequest)
 	}
+}
+
+// usageWindow is a query's window: since and until, each optional
+// (RFC 3339), until after since. False: it answered 400.
+func usageWindow(w http.ResponseWriter, q url.Values) (since, until time.Time, ok bool) {
+	var err error
+	if v := q.Get("since"); v != "" {
+		if since, err = time.Parse(time.RFC3339, v); err != nil {
+			http.Error(w, "since must be an RFC3339 time", http.StatusBadRequest)
+			return since, until, false
+		}
+	}
+	if v := q.Get("until"); v != "" {
+		if until, err = time.Parse(time.RFC3339, v); err != nil || (!since.IsZero() && !until.After(since)) {
+			http.Error(w, "until must be an RFC3339 time after since", http.StatusBadRequest)
+			return since, until, false
+		}
+	}
+	return since, until, true
+}
+
+func nonNil[T any](s []T) []T {
+	if s == nil {
+		return []T{}
+	}
+	return s
+}
+
+// chatSpend is /usage?kind=chat's answer: the chat's figures and its
+// breakdown, the chat first.
+type chatSpend struct {
+	Since time.Time `json:"since,omitzero"`
+	Until time.Time `json:"until,omitzero"`
+	harness.SpendChat
+	Chats []harness.SpendChat `json:"chats"`
+}
+
+// spendAsk is one ask in /usage?kind=spend: its root session's figures,
+// with the agent that holds it and its title when this host's logs know
+// them.
+type spendAsk struct {
+	harness.SpendAsk
+	Agent string `json:"agent,omitempty"`
+	Title string `json:"title,omitempty"`
+}
+
+// spendContext is one context's asks: the folder they started in, ""
+// when no log here names the session's folder.
+type spendContext struct {
+	Context string              `json:"context"`
+	Total   harness.UsageTotals `json:"total"`
+	Asks    []spendAsk          `json:"asks"`
+}
+
+// hostSpend is /usage?kind=spend's answer.
+type hostSpend struct {
+	Since    time.Time           `json:"since,omitzero"`
+	Until    time.Time           `json:"until,omitzero"`
+	Total    harness.UsageTotals `json:"total"`
+	Contexts []spendContext      `json:"contexts"`
+}
+
+func (s *Server) hostSpend(l *harness.StatsLedger, since, until time.Time) hostSpend {
+	total, asks := l.SpendByChat(since, until, nil)
+	heads := s.sessionHeads()
+	ans := hostSpend{Since: since, Until: until, Total: total, Contexts: []spendContext{}}
+	byCtx := map[string]int{}
+	for _, a := range asks {
+		h := heads[a.Root]
+		i, ok := byCtx[h.cwd]
+		if !ok {
+			i = len(ans.Contexts)
+			byCtx[h.cwd] = i
+			ans.Contexts = append(ans.Contexts, spendContext{Context: h.cwd})
+		}
+		c := &ans.Contexts[i]
+		c.Total.Add(a.Total)
+		c.Asks = append(c.Asks, spendAsk{SpendAsk: a, Agent: h.agent, Title: h.title})
+	}
+	slices.SortStableFunc(ans.Contexts, func(x, y spendContext) int { return harness.MoreSpent(x.Total, y.Total) })
+	return ans
+}
+
+// sessionHead is what a session's log header says: its agent, folder
+// and title.
+type sessionHead struct{ agent, cwd, title string }
+
+// sessionHeads is every session this host has a log of, by its id and by
+// its agent's id when a rebuild gave it another: the first line of each
+// log only, so no session is left out for being old (loggedSessions
+// stops at maxListed).
+func (s *Server) sessionHeads() map[string]sessionHead {
+	out := map[string]sessionHead{}
+	if s.Home == "" {
+		return out
+	}
+	for _, a := range s.agentList() {
+		paths, _ := filepath.Glob(filepath.Join(s.Home, "logs", a.Name, "*.jsonl"))
+		for _, p := range paths {
+			h, ok := readLogHeader(p)
+			if !ok {
+				continue
+			}
+			sh := sessionHead{agent: a.Name, cwd: h.Cwd}
+			if t, ok := s.titles.get(a.Name, h.SessionID); ok {
+				sh.title = t.Title
+			}
+			for _, id := range []string{h.SessionID, h.AgentSessionID} {
+				if _, seen := out[id]; id != "" && !seen {
+					out[id] = sh
+				}
+			}
+		}
+	}
+	return out
+}
+
+// readLogHeader is a log's first line, when it is a header.
+func readLogHeader(path string) (logHeader, bool) {
+	var h logHeader
+	f, err := os.Open(path)
+	if err != nil {
+		return h, false
+	}
+	defer f.Close()
+	line, _ := bufio.NewReaderSize(io.LimitReader(f, 1<<20), 64<<10).ReadBytes('\n')
+	if json.Unmarshal(line, &h) != nil || h.Version != 1 || h.SessionID == "" {
+		return h, false
+	}
+	return h, true
 }

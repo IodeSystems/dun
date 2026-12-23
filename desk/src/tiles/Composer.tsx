@@ -19,7 +19,10 @@ import { openTerminal } from "../term/open";
 import type { Row } from "./cbar";
 import { NONE, approvalKey, loosens, sandboxesOf, type Sandboxes } from "../sandbox";
 import { SandboxConfirm } from "../SandboxConfirm";
-import { asksFirst, dataLine, filterChoices, jobDetail, jobLine, jobMark, jobTime, noZdr, planAgent, planWaitStep, running, sig3, usd, usageNums, weightLabel, type DoneWhen, type Weight } from "./composer";
+import { asksFirst, contextTitle, dataLine, filterChoices, jobDetail, jobLine, jobMark, jobTime, noZdr, planAgent, planWaitStep, running, sig3, usd, usageNums, weightLabel, type DoneWhen, type Weight } from "./composer";
+import { spendCost, spendText, useChatSpend } from "../usage/spend";
+import { useSpendWindow, useWindowBounds } from "../usage/spendwindow";
+import { SpendBreakdown } from "../usage/SpendViews";
 import { refreshBackground } from "../background/background";
 import { useWork, workWord } from "../background/subwork";
 import { SubDot } from "../nav/SessRows";
@@ -454,7 +457,6 @@ function Choices({ o, skey, busy }: { o: ConfigOption; skey: string; busy: boole
 
 export function WeightPop({ s, w }: { s: Session; w: Weight }) {
   const busy = (o: ConfigOption) => s.configBusy?.includes(o.id) ?? false;
-  const u = s.usage ? usageNums(s.usage) : null;
   return (
     <Pop icon={<IconWeight />} label={weightLabel(w, s.usage)} name="Model and thinking" right badge={w.data === "off" ? <Dot on title="Not zero data retention: your choice of model" /> : undefined}>
       {() => (
@@ -467,7 +469,7 @@ export function WeightPop({ s, w }: { s: Session; w: Weight }) {
           {w.sandbox && <SandboxPick o={w.sandbox} s={s} busy={busy(w.sandbox)} />}
           {w.data && <span className={"cPopData" + (w.data === "off" ? " off" : "")}>{dataLine(w.data, w.models[0] ? currentName(w.models[0]) : "this model", w.blessed)}</span>}
           {s.usage?.answeredBy && <span className="cPopData">answered by {s.usage.answeredBy}</span>}
-          {u && <span className="cPopFoot">{u.title}</span>}
+          {s.usage && <span className="cPopFoot">{contextTitle(s.usage)}</span>}
         </>
       )}
     </Pop>
@@ -664,15 +666,35 @@ export function planRow(s: Session, count: string): Row {
   return { kind: "sub", label: "Plan", value: count, rows: s.plan.map((p) => ({ kind: "info", label: `${planMark(p.status)} ${p.content}` })) };
 }
 
-/** Context and cost, just before Send: the tokens used over the cost in two
- *  short lines; compact, the tokens alone. No percentage (Carl 2026-12-17). */
+/** Context and cost, just before Send: the tokens used over the chat's
+ *  spend in the person's window, with its sub-chats rolled up ("today
+ *  $1.20", usage/spend.ts); compact, the tokens alone. Tapped, the spend
+ *  by chat, each line opening its chat. The figure is read when drawn and
+ *  again on each usage update in the chat's tree, never on a timer. No
+ *  percentage (Carl 2026-12-17). */
 export function UsageStack({ s, compact }: { s: Session; compact?: boolean }) {
+  const w = useSpendWindow();
+  const b = useWindowBounds(w);
+  const { spend, error } = useChatSpend(s.host, s.id, b);
   if (!s.usage) return null;
   const u = usageNums(s.usage);
+  const cost = spend ? spendText(w, spend.all) : undefined;
+  const title = contextTitle(s.usage) + (spend ? ` · ${cost}${spend.chats.length > 1 ? ` with sub-chats, ${spendCost(spend.own)} its own` : ""}` : "");
   return (
-    <span className={"cUsage " + u.level} title={u.title} aria-label={u.title}>
-      <span className="cUsageUsed">{u.used}</span>
-      {!compact && u.cost && <span>{u.cost}</span>}
-    </span>
+    <Pop
+      className={"cUsage " + u.level}
+      icon={
+        <>
+          <span className="cUsageUsed">{u.used}</span>
+          {!compact && cost && <span className="cUsageCost">{cost}</span>}
+        </>
+      }
+      label={title}
+      name="Spend"
+      right
+    >
+      {() => <SpendBreakdown host={s.host} chat={s.id} w={w} spend={spend} error={error} />}
+    </Pop>
   );
 }
+

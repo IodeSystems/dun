@@ -75,6 +75,10 @@ type modelAnswer struct {
 	Reset    bool           `json:"reset,omitempty"`
 	Records  []proto.Record `json:"records,omitempty"`
 	Deltas   []modelDelta   `json:"deltas,omitempty"`
+	// Setup is pushed when the host enters setup mode (not up: what the
+	// desk draws) or leaves it (up: read the model and the agents again);
+	// setup.go. Never in /model's answer.
+	Setup *DundStatus `json:"setup,omitempty"`
 }
 
 // answerOf is dund's reply as the desk reads it, each record stamped with
@@ -210,17 +214,42 @@ func (s *Server) pushModel(a modelAnswer) {
 // followModel subscribes to dund's model and pushes its changes, dialing
 // again after modelRetry when dund goes; a new epoch is a reset.
 func (s *Server) followModel(stop <-chan struct{}) {
+	said := "" // the last error logged
 	for {
 		sock := s.msg.dund()
 		if sock != "" {
 			err := s.followOnce(sock, stop)
-			if err != nil && !errors.Is(err, net.ErrClosed) && !s.closed() {
+			var old *oldDundErr
+			if errors.As(err, &old) && !s.closed() {
+				// A dund too old to keep the model: setup mode, and no
+				// retry loop. The follower waits for Set up (its restart)
+				// or a desk looking at the host again (setup.go).
+				s.markOld(sock, old.msg)
+				s.noteSetup(false)
+				select {
+				case <-stop:
+					return
+				case <-s.setup.retry:
+				}
+				continue
+			}
+			if err != nil && !errors.Is(err, net.ErrClosed) && !s.closed() && err.Error() != said {
+				// Once per new error, not once per retry: a dund that stays
+				// away is setup mode, not a line every modelRetry.
+				said = err.Error()
 				s.Logf("dun-acp: the host's model: %v", err)
 			}
+			if err == nil {
+				said = ""
+			}
+		}
+		if up, _ := s.dundReach(true); !up && !s.closed() {
+			s.noteSetup(false) // setup mode (setup.go)
 		}
 		select {
 		case <-stop:
 			return
+		case <-s.setup.retry:
 		case <-time.After(modelRetry):
 		}
 	}
@@ -252,6 +281,7 @@ func (s *Server) followOnce(sock string, stop <-chan struct{}) error {
 	}
 	dec := json.NewDecoder(bufio.NewReader(c))
 	events := make(chan proto.Event)
+	subscribed := false // its first reply came
 	errc := make(chan error, 1)
 	go func() {
 		for {
@@ -275,8 +305,11 @@ func (s *Server) followOnce(sock string, stop <-chan struct{}) error {
 			return err
 		case ev := <-events:
 			if a, ok := ev.Payload.(*proto.Ack); ok {
+				if a.Error != "" && !subscribed {
+					return &oldDundErr{a.Error} // an older dund: it does not know model_subscribe
+				}
 				if a.Error != "" {
-					return errors.New(a.Error) // an older dund, or a subscriber dropped behind
+					return errors.New(a.Error) // a subscriber dropped behind
 				}
 				continue
 			}
@@ -285,6 +318,7 @@ func (s *Server) followOnce(sock string, stop <-chan struct{}) error {
 				continue
 			}
 			first := ev.Re == cmd.CID
+			subscribed = true
 			h.mu.Lock()
 			reset := rep.Snapshot && (rep.Epoch != h.epoch || rep.Seq != h.seq)
 			h.epoch, h.seq = rep.Epoch, rep.Seq
@@ -298,6 +332,8 @@ func (s *Server) followOnce(sock string, stop <-chan struct{}) error {
 				s.pushModel(a)
 			}
 			if first {
+				s.clearOld()
+				s.noteSetup(true)      // out of setup mode, if it was in it (setup.go)
 				s.putModelSource(true) // a dund restarted forgot it
 			}
 		}

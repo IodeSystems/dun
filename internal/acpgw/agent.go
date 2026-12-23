@@ -73,6 +73,9 @@ type Agent struct {
 	mcpx    *mcpxHub      // the mcpx socket (mcpx.go); nil: none
 	tools   *toolsDir     // dunctl for agents' PATH (procenv.go)
 	reg     agentRegistry // the gateway's other agents (agents.go, pin.go); nil: none
+	// setupErr refuses a session's process in setup mode (setup.go); nil
+	// never does.
+	setupErr func() error
 
 	// titles keeps dun_rename's titles (names.go); loopNote is a session's
 	// loop as a note, nil for none (loops.go): what a session/load's replay
@@ -473,6 +476,11 @@ func (a *Agent) spawnExe(cwd, sid string, own bool, exe string) (*process, error
 	}
 	if a.gone && exe == "" {
 		return nil, a.pinErr("gone", agentPin{ID: a.Name}, "")
+	}
+	if a.setupErr != nil {
+		if err := a.setupErr(); err != nil {
+			return nil, err // setup mode starts no session (setup.go)
+		}
 	}
 	p := &process{done: make(chan struct{}), errDone: make(chan struct{}), sids: map[string]string{}, last: time.Now()}
 	args := a.cfg.Args

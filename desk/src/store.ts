@@ -4,12 +4,12 @@
 
 import { useSyncExternalStore } from "react";
 import { AcpConn, AcpError, agentURL, type ConnState } from "./acp";
-import { agentOn, connKey, cwdKey, defaultAgentOf, hostPath, migrateWins, sessionKey, sessionName, type AgentInfo, type HostInfo } from "./hosts";
+import { agentOn, connKey, cwdKey, defaultAgentOf, hostPath, migrateWins, sessionKey, sessionName, type AgentInfo, type DundStatus, type HostInfo } from "./hosts";
 import { sessionYes, startAsks } from "./agents/zdr";
 import { focusedOf, phoneNow, syncMru } from "./phone/model";
 import { onBrowserNote } from "./browser/open";
 import { applySessionsNote, dropLogged, noteLocation, patchLogged, refreshLogged } from "./recent";
-import { modelReconnected, onModelNote } from "./model/store";
+import { modelReconnected, onModelNote, readModel } from "./model/store";
 import { isFavorite, removeFavorite } from "./nav/favorites";
 import * as drafts from "./drafts";
 import { closedLine, letGo, notEmpty, type CloseAnswer } from "./emptyclose";
@@ -324,7 +324,7 @@ function patchHost(name: string, a: any) {
     hosts: st.hosts.map((h) =>
       h.name !== name
         ? h
-        : { ...h, agents: a.agents ?? h.agents, defaultAgent: a.defaultAgent, failed: a.failed, agentSetup: a.agentSetup, install: a.install, detected: a.detected, updates: a.updates ?? h.updates },
+        : { ...h, agents: a.agents ?? h.agents, defaultAgent: a.defaultAgent, failed: a.failed, agentSetup: a.agentSetup, install: a.install, detected: a.detected, updates: a.updates ?? h.updates, dund: a.dund },
     ),
   }));
 }
@@ -377,6 +377,88 @@ export async function installDun(host: string): Promise<void> {
     return;
   }
 }
+
+// ---- setup mode (internal/acpgw/setup.go): a host whose gateway has no dund it can use
+
+/** host's dund as its gateway says now; in setup mode it serves no agent. */
+function patchDund(host: string, d: DundStatus) {
+  set((st) => ({ hosts: st.hosts.map((h) => (h.name === host ? { ...h, dund: d, agents: d.up ? h.agents : [] } : h)) }));
+}
+
+/** dund is usable on host again: its agents and its model are read now, no reload. */
+async function leftSetup(host: string) {
+  await refreshHosts(true).catch(() => {});
+  await readModel(host, true);
+}
+
+/** A _dun/model push with "setup": the host entered setup mode, or left it. */
+export function onSetupNote(host: string, d: DundStatus) {
+  if (d.up) return void leftSetup(host);
+  patchDund(host, d);
+}
+
+const following = new Map<string, { ac: AbortController; n: number }>();
+
+/**
+ * Follows host's setup mode while a screen shows it: GET /setup?wait=1
+ * answers when the status changes (no timer of the desk's own). Ends when
+ * dund is usable (the host's agents and model are read then), when the
+ * last screen showing it stops, or on an error (the host's row keeps what
+ * it said last).
+ */
+export function followSetup(host: string): () => void {
+  let f = following.get(host);
+  if (f) f.n++;
+  else {
+    const ac = new AbortController();
+    const mine = { ac, n: 1 };
+    f = mine;
+    following.set(host, mine);
+    void (async () => {
+      let key = hostsNow().find((h) => h.name === host)?.dund?.key ?? "";
+      try {
+        while (!ac.signal.aborted) {
+          const r = await api(hostPath(host, `setup?wait=1&have=${encodeURIComponent(key)}`), { signal: ac.signal });
+          if (!r.ok) return;
+          const d: DundStatus = await r.json();
+          key = d.key ?? "";
+          if (d.up) return void (await leftSetup(host));
+          patchDund(host, d);
+        }
+      } catch {
+        /* stopped, or the host is out of reach: its row stays as it was */
+      } finally {
+        if (following.get(host) === mine) following.delete(host);
+      }
+    })();
+  }
+  const held = f;
+  let done = false;
+  return () => {
+    if (done) return;
+    done = true;
+    if (--held.n === 0) {
+      held.ac.abort();
+      if (following.get(host) === held) following.delete(host);
+    }
+  };
+}
+
+/** The setup row's action: Set up (install dun if missing, start dund) or Restart an old dund. */
+export async function setupDund(host: string): Promise<void> {
+  let r: Response;
+  try {
+    r = await api(hostPath(host, "setup"), { method: "POST" });
+  } catch (e) {
+    return void toast(`dund on ${host}: ${(e as Error).message}`);
+  }
+  if (!r.ok) return void toast(`dund on ${host}: ${(await r.text()).trim() || r.status}`);
+  const d: DundStatus = await r.json();
+  if (d.up) return leftSetup(host);
+  patchDund(host, d);
+}
+
+const hostsNow = () => get().hosts;
 
 export async function boot() {
   if (await hostless.detect()) {
@@ -697,6 +779,7 @@ function attachShown() {
 function onNotify(host: string, agent: string, method: string, p: any) {
   if (method === "$/cancel_request") return withdrawn(host, agent, p?.requestId); // answered on another desk, or the agent withdrew it
   if (method === "_dunacp/sessions") return applySessionsNote(host, p); // the side bar's rows and loops (recent.ts)
+  if (method === "_dun/model" && p?.setup) return onSetupNote(host, p.setup); // the host entered or left setup mode
   if (method === "_dun/model") return onModelNote(host, p); // the host's model's changes (model/store.ts)
   // A proposal revised or withdrawn (internal/acp/proposaledit.go): the asks are read again now, so the card shows the new version, or goes.
   if (method === "_dun/proposal_edit") return void refreshPlans(host, true);

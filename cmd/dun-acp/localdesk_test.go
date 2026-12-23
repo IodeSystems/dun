@@ -16,6 +16,8 @@ import (
 	"time"
 
 	"github.com/gorilla/websocket"
+
+	"github.com/iodesystems/dun/internal/dund"
 )
 
 // The desk on a plain local origin: dun-acp serve with no relay, no
@@ -89,7 +91,74 @@ func localDeskFakeAgent() {
 	}
 }
 
+// noEngines is a dund spawner that starts none.
+type noEngines struct{}
+
+func (noEngines) Spawn(string, []string) (dund.Engine, error) {
+	return nil, fmt.Errorf("no engines here")
+}
+
+// withDund points DUN_HOME at a short temp home and, with up, serves an
+// in-process dund on its socket: a gateway needs one beside it, or it is
+// in setup mode (internal/acpgw setup.go).
+func withDund(t *testing.T, up bool) {
+	t.Helper()
+	dh, err := os.MkdirTemp("", "ld") // a short path: a unix socket's is bounded
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(dh) })
+	t.Setenv("DUN_HOME", dh)
+	if !up {
+		return
+	}
+	svc, err := dund.New(filepath.Join(dh, "dund"), noEngines{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ln, err := net.Listen("unix", filepath.Join(dh, "dund.sock"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	go func() { _ = dund.NewServer(svc, dund.UnixPeer).Serve(ln) }()
+	t.Cleanup(func() { ln.Close(); svc.Close() })
+}
+
+// With no dund beside it, serve's gateway is in setup mode only: /agents
+// lists no agent and says why (no dun here: the only agent is a fake, and
+// detection is off, so nothing to install it from), and the agent's route
+// is refused.
+func TestLocalDeskWithNoDundIsSetupMode(t *testing.T) {
+	withDund(t, false)
+	base, token, cleanup := startLocalDesk(t, "127.0.0.1:0")
+	defer cleanup()
+	req, _ := http.NewRequest(http.MethodGet, base+"/agents", nil)
+	req.Header.Set("Authorization", "Bearer "+token)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ans struct {
+		Agents []json.RawMessage `json:"agents"`
+		Dund   *struct {
+			Up      bool   `json:"up"`
+			Say     string `json:"say"`
+			Problem string `json:"problem"`
+			Action  string `json:"action"`
+		} `json:"dund"`
+	}
+	decode(t, resp, &ans)
+	if len(ans.Agents) != 0 || ans.Dund == nil || ans.Dund.Up || ans.Dund.Say != "dund isn't running on local" || ans.Dund.Problem != "missing" {
+		t.Fatalf("/agents with no dund: %+v %+v", ans.Agents, ans.Dund)
+	}
+	_, r, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(base, "http")+"/a/localfake/acp", http.Header{"Authorization": {"Bearer " + token}})
+	if err == nil || r == nil || r.StatusCode != http.StatusServiceUnavailable {
+		t.Fatalf("/a/localfake/acp with no dund: %v %v", r, err)
+	}
+}
+
 func TestDeskIsUsableOnAPlainLocalOrigin(t *testing.T) {
+	withDund(t, true)
 	t.Run("loopback", func(t *testing.T) {
 		base, token, cleanup := startLocalDesk(t, "127.0.0.1:0")
 		defer cleanup()

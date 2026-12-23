@@ -26,6 +26,7 @@ export interface UsageTotals {
   currency?: string;
   costed?: number; // rounds whose cost was reported
   mixed?: boolean; // costed rounds in more than one currency: cost is one currency only
+  costs?: Record<string, number>; // when mixed: each currency's own sum, none added to another
 }
 
 /** What the person chooses to look at: a session, one of its runs, or a period. */
@@ -54,6 +55,11 @@ export function toUsageTotals(raw: unknown): UsageTotals | undefined {
   if (isStr(r.currency)) t.currency = r.currency;
   if (isNum(r.costed)) t.costed = r.costed;
   if (r.mixed === true) t.mixed = true;
+  if (t.mixed && r.costs && typeof r.costs === "object") {
+    const costs: Record<string, number> = {};
+    for (const [k, v] of Object.entries(r.costs as Record<string, unknown>)) if (isNum(v)) costs[k] = v;
+    if (Object.keys(costs).length) t.costs = costs;
+  }
   return t;
 }
 

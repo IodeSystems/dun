@@ -64,6 +64,25 @@ person is, at any moment, of what is moving and what needs them.
 
 ## Model
 
+- **Everything is a chat.** System → Host → chats, in trees. A chat's
+  root is a session: one ask. Every chat is the same thing; only its
+  system prompt and its tool (MCP) permissions differ by role:
+  - the **root chat** is the conductor: it plans, delegates and
+    oversees (the main agent, below);
+  - a **task's chat** (a sub-agent's) is in charge of resolving its
+    task: it works it, sub-plans it if it needs to, and closes it when
+    its done-when holds;
+  - an **artifact's chat** is a task too: "resolve the person's concerns
+    about this artifact". It is a sub-agent of the chat that produced the
+    artifact, and it persists with the artifact: one chat per artifact,
+    its history the artifact's history. It answers questions about it and makes the
+    changes asked for, each change a new version; its tools are limited
+    to that artifact. It sits in the plan under the task that produced
+    the artifact, and is done when the person's concerns are resolved
+    (the person closes it, or accepts the chat's proposal that it is
+    done); a new concern opens it again.
+  Spend, status, the title bar's up chain and "every conversation in
+  its place" all follow the same tree.
 - **Context**: the directory an ask starts from.
 - **Ask**: what the person wants: something to happen, or an asset. Asks
   are not sorted into kinds.
@@ -80,9 +99,13 @@ person is, at any moment, of what is moving and what needs them.
   change, and the parent sees the sub-plan as part of the whole.
 - **The person's tasks**: decisions, approvals, reviews, input only they
   have. The only things that wait on them.
-- **Artifact**: a file, document, plan, form or link a task produces. Each
-  has an owner, the agent in charge of it, and can be chatted with through
-  that owner. A form is an artifact whose fields the person fills; the
+- **Artifact**: a file, document, plan, form or link a chat produces (the
+  chat is its parent). Interacting with it opens the artifact's own chat,
+  a child: an isolated sub-agent whose subject is that artifact. Its
+  refinements happen there, never in the parent chat, so the parent's
+  thread stays clear and the refinements' cost is that child's own; each
+  change is a new version the parent sees. The chain nests to any depth:
+  chat(1) → artifact(1) → chat(2) → artifact(2) → chat(3). A form is an artifact whose fields the person fills; the
   agent names it for what it holds.
 - **Question**: every question and every decision is an artifact of one
   kind, named by the agent that asks it and owned by it. It carries its
@@ -195,7 +218,8 @@ and the composer.
 - **Title bar, middle**: the chat's status light and name. On a chat with
   a parent, the parent's light and name come first and are a link up one
   level, whatever the person came from: context, then the ask's main
-  chat, then a sub-agent, then its own sub-agents. A phone shows the
+  chat, then each level below it, a sub-agent's chat or an artifact and
+  its chat, to any depth. A phone shows the
   parent only, and it truncates first; up is one tap.
 - **Title bar, right**: one button that opens the chat's panel.
 - **The chat's panel** holds what the chat has produced and how to work
@@ -253,6 +277,18 @@ and the composer.
   and its chat's cost. Today's docked side-bar sections (Scheduled,
   Background jobs, Windows, Hosts) and the overview's Checking and Agent
   work go when phase 1 does, not kept folded until later.
+- **Spend is partitioned by chat.** Every chat (the main chat, a
+  sub-agent's, an artifact's, a review's) is its own session, so what it
+  spent is its own: the model rounds recorded under it. That is why an
+  artifact's chat is an isolated sub-agent: the cost of its refinements
+  is visible, apart from the work that made it. Anything with a chat
+  shows its spend in its composer: its own, and with its sub-chats rolled
+  up; a tap breaks it down by chat, each line opening that chat. Every
+  figure is for a window the person picks (today, 7 days, 30 days, all
+  time, a range), today by default, one choice for every figure, and each
+  figure names its window. Spend across everything is a report the
+  person keeps in favorites: the window's total, partitioned by context,
+  then ask, then chat.
 - **An ask opens to its main chat.** Each task in the plan opens its
   owner's chat; each artifact opens with its owner's chat (Conversations,
   above).
@@ -341,7 +377,7 @@ side by side; the rest follow 1.
 | 2. Oversee, don't do | Conductor by default; research delegated; the main agent's own tools limited to the plan and hand-offs; sub-agents may sub-plan their task. Measured: the main agent's tool calls per ask. | F2, F9, F12 |
 | 3. Conversations | A sub-agent's messages to the main agent as bubbles that open its chat at that message; an artifact with its owner's chat (split pane, or two sub-tabs); review screens built from the chat's parts. | F6, F7 |
 | 4. Questions and decisions | One question artifact kind (size, state, the asking message, analysis, body: options, fields or a group of calls, answer history), replacing ask steps' choice bar; Needs you, each chat's open questions and decisions, and the decision log as filters over it. | F4, F13, F14 |
-| 5. Plans whole | The plan as a graph, a sub-plan inside the whole; a version picker and the difference between two versions. | F5 |
+| 5. Plans whole | The plan as a graph, a sub-plan inside the whole; a version picker and the difference between two versions. Every open plan at once is one selection of the same graph, with cross-session needs (`<plan>#<step>`) as its edges. A node is known by its id, never its label: a link is resolved to the plan's id when made and refused when a name matches two plans; in a view where a label is not unique, a node from another session carries its context and ask ("fix login · billing-api"). That view is the person's: an agent reads its own plan and the edges into and out of it, each other end as its plan's id, context, title and state. | F5 |
 | 6. Traction and briefs | The evidence line per ask; a brief when a run goes long or fails; fires ranked first. | F8, F11 |
 
 ## Phase 0, step by step
@@ -362,8 +398,8 @@ side by side; the rest follow 1.
    "seq, snapshot, restart").
 3. **One endpoint and one push.** The gateway serves the model (snapshot,
    or deltas since a seq) and pushes deltas over the connection the desk
-   already holds, through the relay too. A slow poll stays only as a
-   fallback.
+   already holds, through the relay too. No poll: a desk that
+   reconnects resumes from its seq.
 4. **One store in the desk.** Records by id, per host, applied from
    snapshots and deltas. The desk draws from it and derives nothing; the
    Asks paths move to it first (desk/src/asks/data.ts, model.ts), the rest
@@ -380,8 +416,9 @@ side by side; the rest follow 1.
 8. **A mutation is in the model at once, pending until it holds.** A
    change dund makes or is asked for (a rename, a plan edit, an answer, a
    new chat, a step marked) updates its record in the model where it is
-   made and is pushed then, not when a later derivation or the 5 s tick
-   finds it. Every record can be **pending** (asked for, not yet confirmed
+   made and is pushed then. Nothing polls: each change is an event that
+   updates the records it names; a file changed on disk is a file-system
+   event; the desk resumes from its seq on reconnect, with no timed read. Every record can be **pending** (asked for, not yet confirmed
    by its owner: drawn at once with a quiet mark, then the confirmed
    version, or failed in place with Retry) or **loading** (known to
    exist, its content not in yet: drawn in its shape, never as empty or
@@ -394,7 +431,7 @@ side by side; the rest follow 1.
    agents (Claude Code, Codex) still runs dund for them.
 
 Exit: F1 and F16 pass blind; the budgets hold; the Asks view runs on the
-store with no polling of its own; no change waits on the tick.
+store with no polling of its own; nothing polls.
 
 ## Known future: design for it now
 
