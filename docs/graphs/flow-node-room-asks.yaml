@@ -11,7 +11,10 @@ summary: >-
   internal monolog (thinking is thinking, but there also a concept of: what
   do you want to contribute to the conversation) was in a separate user
   panel/tab." The second feature beside flow-correct-proposal-asks (phase
-  a, edit in place), in three more phases, each a working desk: (b) deltas
+  a, edit in place: built for proposals on dev, 43b40cb4, so editEntry
+  is proto.ProposalEdit and EditRow the card's ProposalEdits, both
+  current; dunctl plan edit, which phase b's step deltas use, is not
+  built and stays proposed), in three more phases, each a working desk: (b) deltas
   notified both ways and downstream; (c) the node's conversation is a room,
   with bubbles, @mentions and negotiation in the open; (d) a turn's
   contribution in the room, its process folded. On a fixture still to
