@@ -1,0 +1,71 @@
+graph: flow-finished-ask-old
+run: 1
+claims:
+  - id: b1
+    node: desk
+    text: "With no window open, the desk shows an empty-desk page rather than a chat or file."
+    evidence: {file: desk/src/EmptyDesk.tsx, symbol: EmptyDesk}
+  - id: b2
+    node: desk
+    text: "The empty desk lists Previous sessions, newest first, each labelled \"Open the earlier session <name>: <its last reply>\"."
+    evidence: {file: desk/src/SessionList.tsx, symbol: PreviousList}
+  - id: b3
+    node: desk
+    text: "Two sessions both named site look identical in the side bar (\"site · dun.managed @ laptop · not running\"), so only the last reply in Previous sessions tells them apart."
+    evidence: {text: "'Both of site's sessions read 'site · dun.managed @ laptop · not running' in the side bar'"}
+  - id: b4
+    node: desk
+    text: "The side bar shows sections such as New session, Asks view, Waiting on you, Your asks, Tasks, Today, Earlier and Hosts beside the main area."
+    evidence: {file: desk/src/nav/SideNav.tsx, symbol: SideNav}
+  - id: b5
+    node: session
+    text: "Clicking a previous session's entry attaches that earlier session in a window instead of starting a new one."
+    evidence: {file: desk/src/SessionList.tsx, symbol: openPrevious}
+  - id: b6
+    node: session
+    text: "The attached session's chat shows the original request, its tool calls (file_write launch-checklist.md) and its last reply."
+    evidence: {file: desk/src/tiles/SessionTile.tsx, symbol: SessionTile}
+  - id: b7
+    node: session
+    text: "Attaching an earlier session goes through the desk store and a websocket to the agent's /a/<agent>/acp route on the gateway."
+    evidence: {file: desk/src/store.ts, symbol: attachSession}
+  - id: b8
+    node: session
+    text: "The list of previous sessions comes from the host's GET /sessions, which gives each session's last line and activity."
+    evidence: {file: internal/acpgw/sessions.go, symbol: serveSessions}
+  - id: b9
+    node: session
+    text: "The session window has a composer labelled \"Message <name>\" under the chat, so the person can type to the earlier session."
+    evidence: {file: desk/src/tiles/SessionTile.tsx, symbol: ComposerBar}
+  - id: b10
+    node: session
+    text: "A message sent before the connection is up is queued until it connects."
+    evidence: {file: desk/src/store.ts, symbol: send}
+  - id: b11
+    node: session
+    text: "The websocket to an agent reconnects on its own if it drops."
+    evidence: {file: desk/src/acp.ts, symbol: AcpConn}
+  - id: b12
+    node: pcmenu
+    text: "Clicking \"This computer\" in the composer bar opens a menu offering Files, Terminal and Browser for the session's folder (~/site)."
+    evidence: {file: desk/src/tiles/Composer.tsx, symbol: PcMenu}
+  - id: b13
+    node: files
+    text: "Choosing Files opens a Files window listing the folder's files, launch-checklist.md among them, with their git state."
+    evidence: {file: desk/src/tiles/FilesTile.tsx, symbol: FilesTile}
+  - id: b14
+    node: files
+    text: "The files list is read from the host through the gateway's /fs/ endpoint."
+    evidence: {file: internal/acpgw/files.go, symbol: serveFiles}
+  - id: b15
+    node: doc
+    text: "Clicking a file in the Files window opens it in an editor tile."
+    evidence: {file: desk/src/editor/open.ts, symbol: openFile}
+  - id: b16
+    node: doc
+    text: "The editor shows the checklist's contents on screen, including the line \"style.css is minified\", and a Markdown file also gets a preview and a Save button."
+    evidence: {file: desk/src/editor/EditorTile.tsx, symbol: EditorTile}
+  - id: b17
+    node: doc
+    text: "Nothing in the editor lets the person discuss the file with the agent that wrote it; the chat is a separate window."
+    evidence: {file: desk/src/editor/EditorTile.tsx, symbol: EditorTile}

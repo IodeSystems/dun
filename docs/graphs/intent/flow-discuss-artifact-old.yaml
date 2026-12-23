@@ -1,0 +1,71 @@
+name: flow-discuss-artifact-old
+kind: flow
+scope: "That task done in the old tiled desk view."
+written_by: a fresh agent from design docs only, 2026-12-22
+claims:
+  - id: discuss-artifact.old.1
+    text: 'The old desk stays as it was beside the Asks view, reached from the Asks view by "Desk view"; with the Asks view switched off the desk is unchanged.'
+    source:
+      - {file: docs/decisions.md, lines: "11359-11360"}
+      - {file: docs/asks.md, lines: "932-934"}
+  - id: discuss-artifact.old.2
+    text: 'The side bar shows sections, each a list of items, among them Waiting on you (asks and proposals), Background (every active agent), Artifacts (files written, reports) and References (files and links named in the conversations).'
+    source: {file: docs/desk-sections.md, lines: "3-14"}
+  - id: discuss-artifact.old.3
+    text: 'The Friday session''s pending proposal (the post for #team) waits under Waiting on you, and a row there opens its card.'
+    source:
+      - {file: docs/ux-desk.md, lines: "219-223"}
+      - {file: docs/desk-sections.md, lines: "9"}
+      - {file: docs/decisions.md, lines: "11351-11352"}
+  - id: discuss-artifact.old.4
+    text: 'A session row with tracked work has a quiet count at its right, and a click opens or shuts its tree of tracked steps; every tree starts shut and nothing opens one.'
+    source: {file: docs/dun-acp.md, lines: "1838-1845"}
+  - id: discuss-artifact.old.5
+    text: 'A step in that tree opens the chat of whoever works it (<parent>.<n> for a sub-agent, else the owner), and a sub-agent''s row nests under its parent''s tree.'
+    source:
+      - {file: docs/dun-acp.md, lines: "1848-1851"}
+      - {file: docs/dun-acp.md, lines: "1854-1858"}
+  - id: discuss-artifact.old.6
+    text: 'In a session''s chat, a message naming friday-summary.md shows the name as a link (dotted underline), and a text file''s link opens the editor.'
+    source:
+      - {file: docs/dun-acp.md, lines: "2271-2276"}
+      - {file: docs/dun-acp.md, lines: "2293-2295"}
+      - {file: docs/dun-acp.md, lines: "2311"}
+  - id: discuss-artifact.old.7
+    text: 'A plan''s kept artifacts are listed in the plan view under "Kept current", and an opened one renders (markdown, text) with Discuss under it, which goes to the owner''s session.'
+    source:
+      - {file: docs/dun-acp.md, lines: "1989-1999"}
+      - {file: docs/decisions.md, lines: "11339-11341"}
+  - id: discuss-artifact.old.8
+    text: 'Opening an item from a side-bar section opens its owner''s chat with the item in context.'
+    source: {file: docs/desk-sections.md, lines: "18-20"}
+  - id: discuss-artifact.old.9
+    text: 'Carl asked that a linked file be discussable on its own ("I chat with it"), in a discussion of its own keyed item:<path> on the session that owns it, not in the main chat.'
+    source:
+      - {file: docs/asks.md, lines: "873-877"}
+      - {file: docs/asks.md, lines: "889"}
+  - id: discuss-artifact.old.10
+    text: 'A discussion is a sub-agent of the asking session, the same everywhere: its row in the side bar''s tree, in Background while it works, and its own window (<session>.<n>) that links back to its parent ("sub-agent of …").'
+    source:
+      - {file: docs/asks.md, lines: "663-667"}
+      - {file: docs/desk-sections.md, lines: "66-73"}
+  - id: discuss-artifact.old.11
+    text: 'The discussion''s window shows its own chat, not the main chat, and its parent hears nothing while it talks, so the question and its reply are read there.'
+    source: {file: docs/asks.md, lines: "678-680"}
+  - id: discuss-artifact.old.12
+    text: 'Opening the file again, a second Discuss or a reload of the desk finds the same discussion, not a new one.'
+    source: {file: docs/asks.md, lines: "668-671"}
+  - id: discuss-artifact.old.13
+    text: 'The discussion answers from research, reading its parent''s plan and the files, and leaves the file unchanged unless the person asks for a revision.'
+    source:
+      - {file: docs/asks.md, lines: "673-677"}
+      - {file: docs/asks.md, lines: "894-896"}
+      - {file: docs/asks.md, lines: "918-922"}
+  - id: discuss-artifact.old.14
+    text: 'The desk''s own discussion box in Waiting on you is unchanged by the Asks view''s chat-based discussion.'
+    source: {file: docs/asks.md, lines: "977-979"}
+gaps:
+  - 'The docs do not say where the old desk offers Discuss on a file such as friday-summary.md (on its link in the chat, in the editor, or in the Artifacts section); the file''s own discussion is described only for the Asks view''s items.'
+  - 'The plan view''s Discuss on an artifact goes to the owner''s session, which is the main chat the task says not to use; the docs do not say whether the old desk is meant to reach the file''s own discussion at all.'
+  - 'The docs do not say whether the Artifacts and References sections were built as designed, nor what a row of friday-summary.md there shows.'
+  - 'The docs do not say whether the step''s file friday-summary.md counts as a plan''s kept artifact listed under "Kept current".'

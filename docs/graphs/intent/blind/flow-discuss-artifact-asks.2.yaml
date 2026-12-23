@@ -1,0 +1,87 @@
+graph: flow-discuss-artifact-asks
+run: 2
+claims:
+  - id: b1
+    node: contexts
+    text: "The Asks view opens on a rail of contexts, each showing how many need the person and how many are working, with the first context shown."
+    evidence: {text: "contexts: The rail: greet, 'work 1 needs you'"}
+  - id: b2
+    node: contexts
+    text: "The Asks view data is re-read every few seconds while shown and at each turn's end, so the rail counts update without a click."
+    evidence: {file: desk/src/asks/data.ts, symbol: useAsks}
+  - id: b3
+    node: contexts
+    text: "Clicking a context in the rail opens that context's list of asks."
+    evidence: {text: "edge contexts->work click label work"}
+  - id: b4
+    node: work
+    text: 'The work context lists its asks as rows, with an ask''s title and latest signal and, on the right, what it needs such as "Approve ›.'
+    evidence: {text: "work: Needs you: Can we summarize the work done on friday? ... Approve ›"}
+  - id: b5
+    node: work
+    text: "A context with a very long folder name still lists its asks in the same view."
+    evidence: {text: "work states: fixture long, variant long-names"}
+  - id: b6
+    node: work
+    text: "Clicking an ask row opens that ask, which reads the host's plans and asks first."
+    evidence: {text: "edge work->ask serves plansStore, epPlans, svcPlans, svcAsks"}
+  - id: b7
+    node: ask
+    text: "An open ask shows its plan on the left, with the gather step, the write-the-summary step naming friday-summary.md, and the proposal marked as needing the person."
+    evidence: {text: "ask summary: Left: its plan"}
+  - id: b8
+    node: ask
+    text: "An open ask shows its proposal on the right in focus, with Approve, Send back and Discuss."
+    evidence: {file: desk/src/asks/AskPane.tsx, symbol: AskFocus}
+  - id: b9
+    node: ask
+    text: "Clicking the file named in the plan puts it in focus, reading it from the host's file endpoint."
+    evidence: {text: "edge ask->file serves epFs, ItemFocus"}
+  - id: b10
+    node: file
+    text: "A file in focus is labelled with the ask and step it came from, shows the file's text rendered as Markdown, and offers Discuss this."
+    evidence: {file: desk/src/asks/AskPane.tsx, symbol: ItemFocus}
+  - id: b11
+    node: file
+    text: "Passages of the rendered file can be selected."
+    evidence: {file: desk/src/artifact/DocumentPane.tsx, symbol: DocumentPane}
+  - id: b12
+    node: discuss
+    text: 'Clicking Discuss this opens a pane beside the file titled "About friday-summary.md · discussion with a close mark.'
+    evidence: {file: desk/src/asks/AskPane.tsx, symbol: DiscussPane}
+  - id: b13
+    node: discuss
+    text: "Opening a discussion asks the owner session's agent for the item's discussion sub-agent through the _dun/discuss call."
+    evidence: {file: desk/src/store.ts, symbol: discuss}
+  - id: b14
+    node: discuss
+    text: "When the owner's connection has not yet reported its capabilities, the discussion pane shows the owner's own main chat under the discussion title and does not look the sub-agent up again."
+    evidence: {file: desk/src/plans/Discussion.tsx, text: "if (n === null) return <ChatPane skey={parent}"}
+  - id: b15
+    node: discuss
+    text: 'The chat shown in the discussion pane has a composer labelled "Ask about this item with no tool bar.'
+    evidence: {file: desk/src/tiles/SessionTile.tsx, symbol: composerName}
+  - id: b16
+    node: composing
+    text: 'Clicking the "Ask about this item box puts the cursor in the composer.'
+    evidence: {text: "composing: Ask about this item focused"}
+  - id: b17
+    node: typed
+    text: "Typing in the composer shows the question in the box and sends nothing until Enter or Send."
+    evidence: {text: "edge typed->lost key Enter"}
+  - id: b18
+    node: lost
+    text: "Pressing Enter sends the question to the owner's main chat rather than to a discussion."
+    evidence: {text: "lost stuck: The question went to the main chat"}
+  - id: b19
+    node: lost
+    text: "After sending, the plan is read again and the file is no longer listed under its step, so its focus key matches nothing."
+    evidence: {file: desk/src/asks/model.ts, symbol: refItems}
+  - id: b20
+    node: lost
+    text: 'The focus then falls to the Overview, which reads "Nothing needs you here. Pick a step or an item to open it., and the discussion pane closes.'
+    evidence: {file: desk/src/asks/AskPane.tsx, symbol: Overview}
+  - id: b21
+    node: lost
+    text: 'After the send the plan reads "Step 1 of 1, the file moves to the ask''s top items, and the reply is not on screen.'
+    evidence: {text: "lost summary"}

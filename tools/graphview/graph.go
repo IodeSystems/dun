@@ -188,6 +188,12 @@ type Artifact struct {
 	Title     string `yaml:"title" json:"title"`
 	Relevance string `yaml:"relevance" json:"relevance"`
 	Implies   string `yaml:"implies" json:"implies"`
+	// a finding's (docs/graphs/intent/): missing (the intent says it, the
+	// build does not) or extra (the build does it, the intent never asked);
+	// its evidence; and, once settled, how.
+	Finding  string  `yaml:"finding,omitempty" json:"finding,omitempty"`
+	Evidence Sources `yaml:"evidence,omitempty" json:"evidence,omitempty"`
+	Resolved string  `yaml:"resolved,omitempty" json:"resolved,omitempty"`
 }
 
 // split is the target's path and its #anchor.
@@ -219,7 +225,7 @@ var (
 	statuses       = map[string]bool{"current": true, "added": true, "removed": true, "changed": true}
 	structureEdges = map[string]bool{"uses": true, "calls": true, "reads": true, "seam": true}
 	flowEdges      = map[string]bool{"click": true, "type": true, "key": true}
-	artifactTypes  = map[string]bool{"render": true, "mockup": true, "doc": true, "decision": true, "ref": true, "link": true, "code": true, "trial": true, "issue": true, "sequence": true}
+	artifactTypes  = map[string]bool{"render": true, "mockup": true, "doc": true, "decision": true, "ref": true, "link": true, "code": true, "trial": true, "issue": true, "sequence": true, "finding": true}
 )
 
 // load reads a graph file.
@@ -818,7 +824,7 @@ func (g *Graph) node(id string) *Node {
 func (c *checker) artifact(g *Graph, where string, a Artifact, outsideToo bool) {
 	where = fmt.Sprintf("%s: artifact %q", where, a.Title)
 	if !artifactTypes[a.Type] {
-		c.fail(g, "%s: an artifact is render, mockup, doc, decision, ref, link, code, trial or issue, not %q", where, a.Type)
+		c.fail(g, "%s: an artifact is render, mockup, doc, decision, ref, link, code, trial, issue, sequence or finding, not %q", where, a.Type)
 	}
 	if a.Target == "" || a.Title == "" {
 		c.fail(g, "%s: an artifact has a target and a title", where)
@@ -828,6 +834,9 @@ func (c *checker) artifact(g *Graph, where string, a Artifact, outsideToo bool) 
 		c.fail(g, "%s: an artifact says how it bears on the node (relevance) and what it implies for it (implies)", where)
 	}
 	switch {
+	case a.Type == "finding":
+		c.finding(g, where, a)
+		return
 	case a.Type == "issue":
 		if !issueRe.MatchString(a.Target) {
 			c.fail(g, "%s: an issue's target is its aw4 id (i_…), not %q", where, a.Target)

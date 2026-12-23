@@ -1,0 +1,103 @@
+graph: desk-plans
+run: 1
+claims:
+  - id: b1
+    node: PlansWin
+    text: "The Plans window shows, depending on its view, either the list of what is waiting on the person, the queue one item at a time, or a single plan with its steps."
+    evidence: {file: desk/src/plans/PlansWin.tsx, symbol: PlansWin}
+  - id: b2
+    node: plansView
+    text: "The Plans window view records whether the window is on the waiting list, on the queue at one item, or on a plan, and openQueue makes the queue full screen."
+    evidence: {file: desk/src/store.ts, symbol: openQueue}
+  - id: b3
+    node: PlansWin
+    text: "The waiting list puts asks and proposals together, oldest waiting first, each row reading \"session asks: question\" or \"session proposes: title\"."
+    evidence: {file: desk/src/plans/PlansWin.tsx, symbol: PlansWin}
+  - id: b4
+    node: PlansWin
+    text: "Opening a row shows its ask card below it on a desktop and full screen in place of the list on a phone, where Back returns to the list."
+    evidence: {file: desk/src/plans/PlansWin.tsx, symbol: PlansWin}
+  - id: b5
+    node: QueueItem
+    text: "The queue shows one item at a time with a head, a briefing, the ask card, and below it a conversation about the item."
+    evidence: {file: desk/src/plans/QueueView.tsx, symbol: Item}
+  - id: b6
+    node: QueueItem
+    text: "Later keeps the current item waiting and moves on to the next, and with only one item the person sees no Later or Next control."
+    evidence: {file: desk/src/plans/QueueView.tsx, symbol: QueueView}
+  - id: b7
+    node: QueueItem
+    text: "When an item can be discussed, its discussion appears under the card, and otherwise the owner session's own chat opens there instead."
+    evidence: {file: desk/src/plans/QueueView.tsx, symbol: discussable}
+  - id: b8
+    node: QueueItem
+    text: "Answering an item in the queue makes it leave at once and the next one opens in its place."
+    evidence: {file: desk/src/plans/QueueView.tsx, symbol: QueueView}
+  - id: b9
+    node: QueueItem
+    text: "Opening a stale item whose owner has stopped loads its chat, which starts the owner's engine again, and an item whose owner ended is handed to the step's parent."
+    evidence: {file: desk/src/plans/QueueView.tsx, symbol: QueueView}
+  - id: b10
+    node: AskCard
+    text: "The ask card shows the ask's document above its answer controls."
+    evidence: {file: desk/src/plans/AskCard.tsx, symbol: AskCard}
+  - id: b11
+    node: ProposalDoc
+    text: "A proposal reads as What, On approve and Why, with its artifacts such as the post or a diff listed."
+    evidence: {file: desk/src/plans/ProposalDoc.tsx, symbol: ProposalDoc}
+  - id: b12
+    node: ProposalDoc
+    text: "When the same file is proposed again in a page's life, the proposal shows the lines that changed from the earlier version."
+    evidence: {file: desk/src/plans/ProposalDoc.tsx, symbol: changedLines}
+  - id: b13
+    node: AskAnswerBar
+    text: "The answer bar puts Approve on the right and Reject or Send back and Discuss on the left."
+    evidence: {file: desk/src/plans/AskAnswerBar.tsx, symbol: AskAnswerBar}
+  - id: b14
+    node: AskAnswerBar
+    text: "Rejecting with a reason lets the owner revise and bring the ask back, while rejecting with none lets the owner drop it or find another way."
+    evidence: {file: desk/src/plans/AskAnswerBar.tsx, symbol: AskAnswerBar}
+  - id: b15
+    node: AskAnswerBar
+    text: "Pressing Discuss opens the session that asked, as its chat."
+    evidence: {file: desk/src/plans/AskAnswerBar.tsx, symbol: AskAnswerBar}
+  - id: b16
+    node: AskAnswerBar
+    text: "Once an answer is sent, the bar shows the gateway's own wording of what was sent, such as \"step 8: you approved mail.txt\"."
+    evidence: {file: desk/src/plans/AskAnswerBar.tsx, symbol: AskAnswerBar}
+  - id: b17
+    node: AskFocus
+    text: "The Asks view shows an ask in focus with its step number, its What, On approve and Why or its proposal document, and the answer bar."
+    evidence: {file: desk/src/asks/AskPane.tsx, symbol: AskFocus}
+  - id: b18
+    node: plansStore
+    text: "The plans store holds each host's plans and waiting asks read from GET /plans, and every answer goes out through one function that posts to /plans/answer."
+    evidence: {file: desk/src/plans/plans.ts, symbol: answerAsk}
+  - id: b19
+    node: plansStore
+    text: "If the host answers 404 to an answer, the desk drops the ask, rereads the host and tells the person it was already answered or cancelled."
+    evidence: {file: desk/src/plans/plans.ts, symbol: answerAsk}
+  - id: b20
+    node: epPlans
+    text: "GET /plans returns the host's open plans with their steps and the asks waiting on the person, which it gets from dund."
+    evidence: {file: internal/acpgw/plans.go, symbol: servePlans}
+  - id: b21
+    node: epAnswer
+    text: "POST /plans/answer takes an id with an optional choice, approve, reject or note, and rejects a request with no id as a bad request."
+    evidence: {file: internal/acpgw/plans.go, symbol: servePlansAnswer}
+  - id: b22
+    node: epAnswer
+    text: "POST /plans/answer sends a review's answer, a live agent request's answer, or a kept ask's answer down different paths depending on the id, and replies with what was sent."
+    evidence: {file: internal/acpgw/plans.go, symbol: servePlansAnswer}
+  - id: b23
+    node: svcPlans
+    text: "The plan service keeps the plan file of each session with its steps and their owners and lists them for GET /plans."
+    evidence: {file: internal/plansvc/service.go, symbol: Service}
+  - id: b24
+    node: svcAsks
+    text: "The ask store keeps pending and decided asks durably, so an ask survives the agent stopping or the host restarting until the person answers."
+    evidence: {file: internal/plansvc/asks.go, symbol: Asks}
+  - id: b25
+    node: svcAsks
+    text: "Recording an answer in the ask store wakes the session that asked, and an ask whose step is closed or unblocked goes away."
+    evidence: {file: internal/plansvc/asks.go, symbol: Answer}

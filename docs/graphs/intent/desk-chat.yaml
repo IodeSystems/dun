@@ -1,0 +1,92 @@
+name: desk-chat
+kind: area
+scope: The desk's session window (the chat of one session or ask), its composer (writing and sending a message, mid-turn messages), what a reply and a turn's progress look like, and the desk's connection to the gateway and dund (connecting, reconnecting).
+written_by: a fresh agent from design docs only, 2026-12-22
+claims:
+  - id: chat.1
+    text: A session window shows the messages, thoughts, tool calls and their results, diffs, the plan and the prompt box, and a permission request or question opens in the window that raised it with the primary action on the right, never in a modal that blocks other windows.
+    source: {file: docs/dun-acp.md, lines: "352-358"}
+  - id: chat.2
+    text: The session window's title shows the session's name (its title, else its folder's name), its working directory cut from the left, and its state as working, waiting on you, idle, or disconnected.
+    source: {file: docs/dun-acp.md, lines: "359-362"}
+  - id: chat.3
+    text: The message field is 16px text with no frame and Send embedded at its bottom right; a long press on Send opens the file picker, and files dropped on the session or pasted into the field attach as chips that can be sent without text.
+    source: {file: docs/dun-acp.md, lines: "947-958"}
+  - id: chat.4
+    text: On the desktop a click in a session tile that lands on nothing focusable puts the caret in the prompt, except when it ends a text selection; the phone does not do this.
+    source: {file: docs/dun-acp.md, lines: "976-983"}
+  - id: chat.5
+    text: The composer's keys are Enter to send, Shift+Enter or Alt+Enter for a new line, Cmd/Ctrl+Enter to send now, and Up to walk the sent messages; on the phone Enter is a new line and Send sends.
+    source:
+      - {file: docs/asks.md, lines: "638-641"}
+      - {file: docs/dun-acp.md, lines: "1143-1150"}
+  - id: chat.6
+    text: While the agent works the field stays usable and Send queues the message; Stop stands in Send's place only while nothing is typed, and Cmd/Ctrl+Enter stops the turn and sends this message with everything queued as the next prompt.
+    source:
+      - {file: docs/dun-acp.md, lines: "1137-1146"}
+      - {file: docs/dun-acp.md, lines: "1025-1027"}
+  - id: chat.7
+    text: A queued message is the person's own bubble in the conversation, after the log's last item and in the order sent, with a quiet word for what it waits for (queued, next turn, sending…) and now and × actions; the agent's streaming reply goes above it.
+    source:
+      - {file: docs/dun-acp.md, lines: "1153-1164"}
+      - {file: docs/decisions.md, lines: "5414-5415"}
+  - id: chat.8
+    text: A delivered message never stays marked queued, and delivering it moves no row in the log.
+    source:
+      - {file: docs/dun-acp.md, lines: "1165-1165"}
+      - {file: docs/dun-acp.md, lines: "1219-1221"}
+  - id: chat.9
+    text: Messages held for the turn's end are sent together as one prompt, their texts joined, because they were written as one train of thought.
+    source:
+      - {file: docs/dun-acp.md, lines: "1191-1196"}
+      - {file: docs/decisions.md, lines: "5436-5437"}
+  - id: chat.10
+    text: When something runs downstream, Stop offers inline two choices, Stop agent on the left (focused) and Stop all on the right naming what it would end, and with nothing downstream Stop just stops.
+    source: {file: docs/decisions.md, lines: "10313-10327"}
+  - id: chat.11
+    text: Agent messages render as Markdown as they stream in (headings, lists, bold and italic, links, code), while the person's own messages stay plain text.
+    source: {file: docs/dun-acp.md, lines: "1322-1327"}
+  - id: chat.12
+    text: The agent's answer is what leads, open, while thinking and tool calls are folded one click away with a summary that hints at churn, such as "32 tool calls · 1 failed".
+    source: {file: docs/decisions.md, lines: "11304-11328"}
+  - id: chat.13
+    text: A run of tool calls is one line that grows and names the call running now, and a failed call, the call a permission question is about and the running call are never folded away.
+    source:
+      - {file: docs/decisions.md, lines: "6143-6146"}
+      - {file: docs/decisions.md, lines: "6167-6170"}
+  - id: chat.14
+    text: While a turn streams nothing on screen jumps or shrinks, a thought of the running turn is open as it streams, and long content sits in a box of about 40vh that scrolls in place.
+    source:
+      - {file: docs/decisions.md, lines: "6193-6199"}
+      - {file: docs/decisions.md, lines: "6223-6225"}
+  - id: chat.15
+    text: Asks and proposals do not crowd the chat; each is one line there with an open link to the queue filtered to that chat, while a tool's permission and a form the turn needs typed into stay in the chat.
+    source: {file: docs/asks.md, lines: "593-608"}
+  - id: chat.16
+    text: A message the person sends while the turn waits on their question answers that question, and the form is withdrawn for every client.
+    source: {file: docs/asks.md, lines: "559-563"}
+  - id: chat.17
+    text: In the Asks view a new ask and a discussion use the standard session chat and its composer, not a generic text box, and the first message sent there is the ask.
+    source: {file: docs/asks.md, lines: "961-967"}
+  - id: chat.18
+    text: A long session opens at its tail, scrolled to the bottom, with earlier items rendered as the person scrolls up, and a reconnect does not empty the log while it reloads.
+    source:
+      - {file: docs/dun-acp.md, lines: "1255-1265"}
+      - {file: docs/decisions.md, lines: "5450-5457"}
+  - id: chat.19
+    text: Sessions survive disconnects - the desk reconnects and resumes with session/load, attaching at once only the sessions a window shows and the busy ones, a few at a time, while the rest stay detached until shown or messaged; a reconnecting session shows a red ring.
+    source:
+      - {file: docs/dun-acp.md, lines: "58-60"}
+      - {file: docs/dun-acp.md, lines: "3474-3487"}
+      - {file: docs/dun-acp.md, lines: "3668-3669"}
+  - id: chat.20
+    text: A gateway restart or upgrade leaves dund and its turns running so interrupted sessions resume without a poke, and the desk's bridges reattach.
+    source: {file: docs/decisions.md, lines: "11009-11010, 11022-11028"}
+gaps:
+  - The docs do not say what the session window shows while the gateway or its agent connection is down beyond the state word and red ring (no banner, no retry control, no time since lost).
+  - The docs do not say what happens to a message typed and sent while the connection is down (whether it is held, refused or lost), only that in-flight messages are not replayed.
+  - Carl asked that a new session's window show up immediately and report progress, status and steps while it starts (docs/notes/session-start-window.md line 3), but no decision says what that window shows.
+  - The docs do not say how the desk tells the person that dund (as opposed to the gateway) is down or restarting while they chat, beyond the agent text the bridge writes on a build change (docs/acp.md 185-193).
+  - The docs do not say how a reply that fails (a provider error, a give-up, waiting for the network) looks in the desk's chat; the network wait is specified for the TUI and the header only (docs/decisions.md 1383-1386).
+  - dun-acp.md 259-260 says the desk keeps no prompt history while asks.md 640-641 says Up walks the sent messages; the later is used, but no decision reconciles them.
+  - A switch in the desk to turn the chime off is "to come" (docs/dun-acp.md 1107); nothing says where it goes.

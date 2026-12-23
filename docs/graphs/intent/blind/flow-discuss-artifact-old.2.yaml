@@ -1,0 +1,79 @@
+graph: flow-discuss-artifact-old
+run: 2
+claims:
+  - id: b1
+    node: desk
+    text: '''With nothing open the desk shows the side bar with a Waiting on you row reading "work proposes: the post for #team about Friday''''s work beside an empty desk.'''
+    evidence: {text: "desk node summary in flow-discuss-artifact-old.yaml"}
+  - id: b2
+    node: desk
+    text: '''Clicking the earlier session "work · dun.managed in the side bar opens work''''s session window.'''
+    evidence: {text: "edge desk -> session, label work · dun.managed"}
+  - id: b3
+    node: session
+    text: "'The session window shows the earlier session''s chat (the plan, the sub-agent, the proposal) with a composer beneath it.'"
+    evidence: {file: desk/src/tiles/SessionTile.tsx, symbol: SessionTile}
+  - id: b4
+    node: session
+    text: "'Opening an earlier session attaches it through the desk store, which talks to the agent over one reconnecting websocket to the gateway''s /a/ route.'"
+    evidence: {file: desk/src/store.ts, symbol: attachSession}
+  - id: b5
+    node: pcmenu
+    text: '''Clicking "This computer under the composer opens a menu offering Files, Terminal and Browser for the session''''s folder.'''
+    evidence: {file: desk/src/tiles/Composer.tsx, symbol: PcMenu}
+  - id: b6
+    node: files
+    text: "'Choosing Files opens a Files window listing the folder''s files, friday-summary.md among them.'"
+    evidence: {file: desk/src/editor/open.ts, symbol: openFiles}
+  - id: b7
+    node: files
+    text: "'The Files window reads the folder''s listing and git state from the gateway''s /fs/ endpoint.'"
+    evidence: {file: desk/src/tiles/FilesTile.tsx, symbol: FilesTile}
+  - id: b8
+    node: editor
+    text: "'Clicking friday-summary.md opens it in an editor tile with its text to edit, a Markdown preview and Save.'"
+    evidence: {file: desk/src/editor/EditorTile.tsx, symbol: EditorTile}
+  - id: b9
+    node: editor
+    text: "'Neither the editor nor the Files window offers a Discuss action, so the person cannot ask the agent that wrote the file about it from where it is open.'"
+    evidence: {file: desk/src/editor/EditorTile.tsx, symbol: EditorTile}
+  - id: b10
+    node: editor
+    text: '''To ask about the file the person must leave the editor and click the "work proposes row in the side bar, which opens the proposal that names it.'''
+    evidence: {text: "edge editor -> queue, label work proposes"}
+  - id: b11
+    node: queue
+    text: '''The proposal appears in Waiting on you as one item with its head "work proposes: the post for #team about Friday''''s work, its document and an Approve button.'''
+    evidence: {file: desk/src/plans/QueueView.tsx, symbol: Item}
+  - id: b12
+    node: queue
+    text: '''Under the proposal''''s card the queue item shows an "Ask about this item discussion when the item is discussable, and otherwise the owner''''s chat.'''
+    evidence: {file: desk/src/plans/QueueView.tsx, symbol: discussable}
+  - id: b13
+    node: queue
+    text: "'The queue is built from the host''s open plans and waiting asks, which the desk reads from GET /plans.'"
+    evidence: {file: internal/acpgw/plans.go, symbol: servePlans}
+  - id: b14
+    node: composing
+    text: '''Clicking "Ask about this item puts the cursor in the proposal''''s discussion box before any discussion sub-agent exists.'''
+    evidence: {file: desk/src/plans/Discussion.tsx, symbol: ItemDiscussion}
+  - id: b15
+    node: typed
+    text: "'Typing the question shows it in the proposal''s discussion box without sending it.'"
+    evidence: {text: "edge composing -> typed, kind type"}
+  - id: b16
+    node: reply
+    text: "'Pressing Enter sends the question, and the desk asks the owner session''s agent via _dun/discuss for the item''s discussion sub-agent, starting one on the first message.'"
+    evidence: {file: internal/acp/discuss.go, symbol: discuss}
+  - id: b17
+    node: reply
+    text: "'The sub-agent''s reply appears in the discussion labelled as about the parent''s proposal, step 3.'"
+    evidence: {file: desk/src/plans/Discussion.tsx, symbol: ItemDiscussion}
+  - id: b18
+    node: reply
+    text: "'The discussion belongs to the proposal rather than to friday-summary.md, so the question is answered about the proposal and no discussion of the file exists.'"
+    evidence: {file: desk/src/plans/QueueView.tsx, symbol: discussable}
+  - id: b19
+    node: reply
+    text: "'The discussion sub-agent runs under the session that asked, found or started per item by the harness.'"
+    evidence: {file: internal/harness/discuss.go, symbol: Discuss}

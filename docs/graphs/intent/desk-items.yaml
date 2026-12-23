@@ -1,0 +1,69 @@
+name: desk-items
+kind: area
+scope: "The desk's items: files, documents (artifacts the assistant wrote) and folders: listing them, opening and viewing one, editing it, and how items relate to an ask or a context."
+written_by: a fresh agent from design docs only, 2026-12-22
+claims:
+  - id: items.1
+    text: "An item is anything an agent message links to (a file or a URL), listed under the plan step whose runner's session said it, or under the ask itself when no step said it."
+    source: {file: docs/asks.md, lines: "879-881"}
+  - id: items.2
+    text: "Each item is marked quietly as either \"wrote\" (the ask's tools wrote it) or \"refers to\" (it is only named)."
+    source: {file: docs/asks.md, lines: "881-882"}
+  - id: items.3
+    text: "Every item has Discuss; a file, link, report or step's files: item gets its own discussion keyed item:<path or url> on the session that owns it."
+    source: [{file: docs/asks.md, lines: "882-889"}, {file: docs/decisions.md, lines: "11366-11368"}]
+  - id: items.4
+    text: "Discussing a produced (written) item revises it in place as a new version and says what changed, while discussing a referenced item answers questions and stages any change as a proposal, never writing it directly."
+    source: {file: docs/asks.md, lines: "894-898"}
+  - id: items.5
+    text: "When an item's discussion changed the item's file, the owning session is told what changed, by whom and why, and is woken only if the item sits under a step still open."
+    source: {file: docs/asks.md, lines: "905-913"}
+  - id: items.6
+    text: "Under each plan step, its items are listed as spawned, linked and delivered rows, each with its own status, opening in place and keeping the step it came from (\"from <ask> · step N\")."
+    source: {file: docs/asks.md, lines: "852-867"}
+  - id: items.7
+    text: "In an open ask on a laptop, the item in focus is shown open on the right: a file in DocumentPane with its discussion beside it."
+    source: {file: docs/asks.md, lines: "943-949"}
+  - id: items.8
+    text: "On a phone an item's discussion takes the item's place behind a Preview | Discuss switch, showing \"new version ready · see it ›\" when it wrote the file, and ‹ k of n › steps through the step's items."
+    source: {file: docs/asks.md, lines: "969-977"}
+  - id: items.9
+    text: "An artifact the person asked for is the thing in focus and opens itemized and open, while how it was made (its definition, script, runs) is folded one click away."
+    source: {file: docs/decisions.md, lines: "11320-11328"}
+  - id: items.10
+    text: "A plan's kept artifacts are listed under \"Kept current\", one line each with the name, what keeps it and when it last ran or changed, and open by default; dun's plan.mmd and the watches are folded."
+    source: [{file: docs/dun-acp.md, lines: "1989-1995"}, {file: docs/decisions.md, lines: "11339-11341"}]
+  - id: items.11
+    text: "An opened artifact renders as markdown, a mermaid diagram, an image or text, and is read again when its version moves, with Definition, Edit script, Pause/Resume, Discuss and Pin under it and Run now (or Edit for a raw one) on the right."
+    source: {file: docs/dun-acp.md, lines: "1996-2001"}
+  - id: items.12
+    text: "A scripted artifact is the script's and says so (louder when edited by hand); a raw artifact is editable by both the owner and the person, each edit a notice to the other side, and a stale save is refused with a conflict."
+    source: [{file: docs/decisions.md, lines: "9342-9345"}, {file: docs/dun-acp.md, lines: "2001-2007"}]
+  - id: items.13
+    text: "The desk's Artifacts section lists everything produced (files written, proposal artifacts, watch results, reports), and every item has an owner, can be pinned, and navigates to its owner, its step and every session that touched it."
+    source: {file: docs/desk-sections.md, lines: "13-30"}
+  - id: items.14
+    text: "The files window lists a folder at a time, folders first then files by name with sizes and dot files dimmed, a folder tapped to enter and a file tapped to open in an editor, with Search (/), New file and refresh."
+    source: {file: docs/dun-acp.md, lines: "806-824"}
+  - id: items.15
+    text: "A text file opens in a CodeMirror editor; a save names the content-hash version it replaces and is refused when stale, so a save never silently replaces an agent's write, and an agent's write to an open buffer with clashing unsaved changes gets a merge view."
+    source: [{file: docs/dun-acp.md, lines: "364-386"}, {file: docs/decisions.md, lines: "5033-5047"}]
+  - id: items.16
+    text: "The person's file routes reach any absolute path the host user can, and a file the user may not write opens read only."
+    source: {file: docs/decisions.md, lines: "7609-7614"}
+  - id: items.17
+    text: "Paths and loopback URLs in agent output resolve to previews only once the host says it can show them: images rendered, HTML in a sandboxed frame, text files as editors."
+    source: {file: docs/decisions.md, lines: "6335-6357"}
+  - id: items.18
+    text: "A context is a starting folder, the gateway's Projects shown as a flat list, with an ask whose folder is in no project listed under \"Other folders\", and an ask's context is the folder it started in."
+    source: {file: docs/asks.md, lines: "807-839"}
+  - id: items.19
+    text: "A new session's folder is picked in the file browser with search and recent locations, not typed."
+    source: {file: docs/decisions.md, lines: "5359-5365"}
+gaps:
+  - "The docs do not say how an item that several asks or sessions wrote or referred to is shown in the Asks view (one row per ask, or one item linked across them)."
+  - "Not covered: an owner being told of a change to an item made by the person's own editor, by a sub-agent working a step, or to a URL's content (asks.md 913-915)."
+  - "An item discussion has no defined end beyond its session ending; the next phase is to give it one (asks.md 899-901)."
+  - "\"Discuss this part\" (a selection as the first message) and \"New ask from it\" on an item are planned for a later phase, not specified as current behavior."
+  - "The docs do not say how a folder is an item under an ask (whether a referenced folder is listed, and what opening it from an ask shows)."
+  - "The docs do not say whether the Artifacts and References sections of the side bar are built or how they relate to the Asks view's per-step items."

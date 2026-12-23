@@ -1,0 +1,66 @@
+name: flow-new-ask-old
+kind: flow
+scope: "That task done in the old tiled desk view: from opening the desk to reading the reply; what each screen on the way should show and offer."
+written_by: a fresh agent from design docs only, 2026-12-22
+claims:
+  - id: new-ask.old.1
+    text: "The old desk stays as it is beside the Asks view; with the Asks view switched off the desk is unchanged."
+    source:
+      - {file: docs/decisions.md, lines: "11359-11360"}
+      - {file: docs/asks.md, lines: "932-934"}
+  - id: new-ask.old.2
+    text: "A new desk opens empty, the side navigation and the empty desk offering a new session; the hosts window is not opened by default."
+    source: {file: docs/dun-acp.md, lines: "3714-3716"}
+  - id: new-ask.old.3
+    text: "With no window open the desk shows one centered column: sessions still running, a few previous sessions, a new session per agent (the first one's Start primary), Files / Terminal / Browser / Hosts as four tiles, and the keys."
+    source: {file: docs/dun-acp.md, lines: "3412-3418"}
+  - id: new-ask.old.4
+    text: "On the start screen the thing in focus is starting or picking a session: a New session row leads with the agent and its host, its build a quiet line under them, and no side-bar count shows a 0."
+    source: {file: docs/decisions.md, lines: "11342-11345"}
+  - id: new-ask.old.5
+    text: "A new session can also be started from the side bar's + (like the focused one, else this gateway's first agent) and from an agent row's New session on hover, each through the folder picker."
+    source: {file: docs/dun-acp.md, lines: "3683-3685,3696-3697"}
+  - id: new-ask.old.6
+    text: "A new session's folder is picked, not typed: the folder picker offers recent locations (the host's logged sessions' folders and this browser's, most recent first, twelve, one click starts there) and a folder browser with search."
+    source:
+      - {file: docs/decisions.md, lines: "5359-5365"}
+      - {file: docs/dun-acp.md, lines: "3419-3430"}
+  - id: new-ask.old.7
+    text: "The folder picker also takes a typed or pasted path, and has Cancel on the left and Start session here (primary) on the right, the agent chosen in the corner when the host has several."
+    source: {file: docs/dun-acp.md, lines: "3431-3434"}
+  - id: new-ask.old.8
+    text: "In New session the folder and Start lead; how it runs (profile, outbox, sandbox) is one line that says what it is now (\"How it runs: sandbox secure\"), each choice saying what it does when opened."
+    source: {file: docs/decisions.md, lines: "11346-11348"}
+  - id: new-ask.old.9
+    text: "The session's window should show up immediately on the click and report progress, status and steps while the session starts."
+    source: {file: docs/notes/session-start-window.md, lines: "3,6-7"}
+  - id: new-ask.old.10
+    text: "The new session window goes to the left-most place on the tiled desk, and no tile is narrower than 400 px."
+    source: {file: docs/decisions.md, lines: "7324-7330"}
+  - id: new-ask.old.11
+    text: "The new session is named by its folder (here \"site\") everywhere it appears until it has a title; after the first response it is told to rename itself to the task at hand, 3 words at most."
+    source:
+      - {file: docs/decisions.md, lines: "7168-7173"}
+      - {file: docs/decisions.md, lines: "7264-7268"}
+  - id: new-ask.old.12
+    text: "The question is typed into the session window's own chat composer, and its first message is the session's first prompt, the name previous-session lists recognize."
+    source:
+      - {file: docs/asks.md, lines: "966-967"}
+      - {file: docs/decisions.md, lines: "5355-5357"}
+  - id: new-ask.old.13
+    text: "In the side bar the session row is a name and one dot: working a pulsing blue, waiting amber, idle none; the current row in weight."
+    source: {file: docs/decisions.md, lines: "7174-7176"}
+  - id: new-ask.old.14
+    text: "The side bar groups sessions by state: Favorites, Needs you, Working, then Recent (your turn, newest first, 10), so an answered session moves from Working to Recent."
+    source: {file: docs/decisions.md, lines: "7237-7239"}
+  - id: new-ask.old.15
+    text: "In the chat the agent's final answer leads, expanded; thinking and tool calls are folded one click away with a summary that hints at churn (\"▸ 32 tool calls · ✕ 1 failed\")."
+    source: {file: docs/decisions.md, lines: "11311-11328"}
+  - id: new-ask.old.16
+    text: "The reply is itemized by type weight and spacing with low visual complexity: no borders, chips or cards."
+    source: {file: docs/decisions.md, lines: "11320-11324"}
+gaps:
+  - "The docs do not say what the session window shows between sending the question and the first words of the reply (beyond the start-up progress the note asks for)."
+  - "The docs do not say whether the empty desk's recent locations or the picker list the projects (such as site) ahead of other folders."
+  - "The docs read here do not say how the old desk shows the question the person sent within the chat, or whether the composer stays focused after sending."
+  - "The docs do not say what the phone's old view offers for this task beyond the empty desk in one column and the + that opens the folder picker."

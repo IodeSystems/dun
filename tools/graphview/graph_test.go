@@ -16,7 +16,11 @@ func graphsIn(t *testing.T) (string, []*Graph) {
 	}
 	paths, _ := filepath.Glob(filepath.Join(root, "docs/graphs/*.yaml"))
 	sub, _ := filepath.Glob(filepath.Join(root, "docs/graphs/*/*.yaml")) // the graph system's own (docs/graphs/graphview/)
-	paths = append(paths, sub...)
+	for _, p := range sub {
+		if filepath.Base(filepath.Dir(p)) != "intent" { // not graphs: the intent check's (intent_test.go)
+			paths = append(paths, p)
+		}
+	}
 	if len(paths) == 0 {
 		t.Fatal("no docs/graphs/*.yaml")
 	}

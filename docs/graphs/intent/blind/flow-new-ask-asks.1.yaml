@@ -1,0 +1,87 @@
+graph: flow-new-ask-asks
+run: 1
+claims:
+  - id: b1
+    node: contexts
+    text: The Asks view opens with a rail of contexts, the first one (greet) selected, plus an "Add a folder" control.
+    evidence: {file: /tmp/claude-1000/s/058664101904/scratchpad/blind-in/flow-new-ask-asks.yaml, text: "The rail: greet, site 1 working, + Add a folder"}
+  - id: b2
+    node: contexts
+    text: The first context shown, greet, lists no asks and says "No asks here yet." beside a New ask button.
+    evidence: {file: /tmp/claude-1000/s/058664101904/scratchpad/blind-in/flow-new-ask-asks.yaml, text: "No asks here yet."}
+  - id: b3
+    node: contexts
+    text: Each context in the rail carries a count such as "1 working" summarising the asks inside it.
+    evidence: {file: /tmp/claude-1000/s/058664101904/scratchpad/blind-in/desk-items.yaml, text: "each N need you · N working"}
+  - id: b4
+    node: contexts
+    text: The contexts are the folders marked as projects on each host, read from the projects endpoint.
+    evidence: {file: /tmp/claude-1000/s/058664101904/scratchpad/blind-in/flow-new-ask-asks.yaml, text: "edge contexts to site serves projects, epProjects"}
+  - id: b5
+    node: site
+    text: Clicking the context "site" shows that context's asks grouped as Working and Done.
+    evidence: {file: /tmp/claude-1000/s/058664101904/scratchpad/blind-in/flow-new-ask-asks.yaml, text: "The site context's asks (Working, Done)"}
+  - id: b6
+    node: site
+    text: Each ask in the list appears as a row with its title, latest signal and, on the right, what it needs, its age, or done.
+    evidence: {file: /tmp/claude-1000/s/058664101904/scratchpad/blind-in/flow-new-ask-asks.yaml, text: AskRow}
+  - id: b7
+    node: site
+    text: A New ask button sits on the right of the context's title.
+    evidence: {file: /tmp/claude-1000/s/058664101904/scratchpad/blind-in/flow-new-ask-asks.yaml, text: "New ask on the right of its title"}
+  - id: b8
+    node: site
+    text: A context with a very long name is still selectable and shows its own asks.
+    evidence: {file: /tmp/claude-1000/s/058664101904/scratchpad/blind-in/flow-new-ask-asks.yaml, text: "variant long-names"}
+  - id: b9
+    node: fresh
+    text: Clicking New ask starts a new session in the context's folder on its host with the host's default agent.
+    evidence: {file: desk/src/asks/data.ts, symbol: startAsk}
+  - id: b10
+    node: fresh
+    text: A context with no folder path gives no new ask, so clicking New ask there does nothing.
+    evidence: {file: desk/src/asks/data.ts, symbol: startAsk}
+  - id: b11
+    node: fresh
+    text: Starting a new ask remembers the folder last used on that host in the browser's local storage.
+    evidence: {file: desk/src/asks/data.ts, symbol: startAsk}
+  - id: b12
+    node: fresh
+    text: The new ask's chat opens beside the list headed "New ask" with the context name and the folder path, shortened with a tilde.
+    evidence: {file: desk/src/asks/AsksView.tsx, symbol: FreshChat}
+  - id: b13
+    node: fresh
+    text: Until the first message is sent, the list shows a "New ask · writing…" row for the new ask.
+    evidence: {file: desk/src/asks/AsksView.tsx, symbol: FreshRow}
+  - id: b14
+    node: fresh
+    text: The new ask's chat is the standard session window, with the message box and the bar under it.
+    evidence: {file: desk/src/asks/AsksView.tsx, symbol: FreshChat}
+  - id: b15
+    node: composing
+    text: Clicking the message box puts the cursor in the composer, labelled "Message site…".
+    evidence: {file: /tmp/claude-1000/s/058664101904/scratchpad/blind-in/flow-new-ask-asks.yaml, text: '"Message site…" focused.'}
+  - id: b16
+    node: composing
+    text: The composer's bar offers This computer, Tool calls, Servers and rules, Done when, Model and thinking, and Send.
+    evidence: {file: /tmp/claude-1000/s/058664101904/scratchpad/blind-in/desk-chat.yaml, text: ComposerBar summary}
+  - id: b17
+    node: typed
+    text: Typing a question shows the text in the composer and sends nothing yet.
+    evidence: {file: /tmp/claude-1000/s/058664101904/scratchpad/blind-in/flow-new-ask-asks.yaml, text: The question written.}
+  - id: b18
+    node: reply
+    text: Pressing Enter sends the question as the ask's first message over the agent connection.
+    evidence: {file: /tmp/claude-1000/s/058664101904/scratchpad/blind-in/flow-new-ask-asks.yaml, text: "edge typed to reply key Enter serves sessionsStore, AcpConn, epAcp"}
+  - id: b19
+    node: reply
+    text: Once sent, the ask is listed in its context under its first words instead of the writing row.
+    evidence: {file: desk/src/asks/data.ts, symbol: firstWords}
+  - id: b20
+    node: reply
+    text: The agent's reply appears in the new ask's chat in the session window.
+    evidence: {file: /tmp/claude-1000/s/058664101904/scratchpad/blind-in/flow-new-ask-asks.yaml, text: its chat shows the reply}
+  - id: b21
+    node: reply
+    text: The list of contexts and asks is re-read every few seconds and at each turn's end, so the new ask's status updates without a reload.
+    evidence: {file: desk/src/asks/data.ts, symbol: useAsks}

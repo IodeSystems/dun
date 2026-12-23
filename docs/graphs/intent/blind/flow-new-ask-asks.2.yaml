@@ -1,0 +1,28 @@
+graph: flow-new-ask-asks
+run: 2
+claims:
+  - {id: b1, node: contexts, text: "The Asks view opens on the contexts rail, showing the first context (greet) with its asks list reading 'No asks here yet.' and a New ask button.", evidence: {file: desk/src/asks/AsksView.tsx, symbol: AsksDesk}}
+  - {id: b2, node: contexts, text: "The rail lists each context with counts of asks that need the person and that are working, plus an Add a folder control.", evidence: {file: desk/src/asks/AsksView.tsx, symbol: AsksDesk}}
+  - {id: b3, node: contexts, text: "The rail is built from the folders marked as projects, which the desk reads from the gateway's /projects endpoint.", evidence: {file: desk/src/projects/api.ts, symbol: useProjects}}
+  - {id: b4, node: App, text: "When the Asks toggle is on, the page shows the Asks view in place of the desk after sign-in.", evidence: {file: desk/src/App.tsx, symbol: AsksShell}}
+  - {id: b5, node: AsksView, text: "The Asks view renders the laptop layout or the phone layout over the same ask data.", evidence: {file: desk/src/asks/AsksView.tsx, symbol: AsksView}}
+  - {id: b6, node: site, text: "Clicking a context in the rail shows that context's asks grouped as Working and Done, with New ask beside its title.", evidence: {file: desk/src/asks/AsksView.tsx, symbol: AskGroups}}
+  - {id: b7, node: AskRow, text: "Each ask row shows the ask's title and latest signal, with what it needs, its age, or done on the right.", evidence: {file: desk/src/asks/AsksView.tsx, symbol: AskRow}}
+  - {id: b8, node: asksRoute, text: "Which context, ask or fresh chat is open is held in the page only and does not appear in the URL.", evidence: {file: desk/src/asks/data.ts, symbol: Route}}
+  - {id: b9, node: NewAsk, text: "Clicking New ask starts a root session in the context's folder and opens its chat.", evidence: {file: desk/src/asks/data.ts, symbol: startAsk}}
+  - {id: b10, node: fresh, text: "After New ask, the list shows a 'New ask · writing…' row and beside it a chat headed 'New ask · site · ~/site'.", evidence: {file: desk/src/asks/AsksView.tsx, symbol: FreshChat}}
+  - {id: b11, node: FreshChat, text: "The new ask's chat is the standard session window beside the asks list.", evidence: {file: desk/src/asks/AsksView.tsx, symbol: FreshChat}}
+  - {id: b12, node: sessionsStore, text: "Starting the ask opens a session in the folder through the desk store, and a message sent before the connection is up is queued until it connects.", evidence: {file: desk/src/store.ts, symbol: startSession}}
+  - {id: b13, node: AcpConn, text: "The session talks to the agent over one reconnecting websocket per agent at /a/<agent>/acp.", evidence: {file: desk/src/acp.ts, symbol: AcpConn}}
+  - {id: b14, node: epAcp, text: "The gateway relays that websocket to the managed dun agent.", evidence: {file: internal/acpgw/server.go, symbol: serveACPRoute}}
+  - {id: b15, node: composing, text: "Clicking the message box focuses the composer, labelled 'Message site…', with the cursor in it.", evidence: {file: desk/src/tiles/SessionTile.tsx, symbol: composerName}}
+  - {id: b16, node: ComposerBar, text: "Under the message box sit This computer, Tool calls, Servers and rules, Done when, Model and thinking, and Send.", evidence: {file: desk/src/tiles/SessionTile.tsx, symbol: ComposerBar}}
+  - {id: b17, node: typed, text: "Typing in the focused composer puts the question text in the box without sending it.", evidence: {file: desk/src/tiles/SessionTile.tsx, symbol: ComposerBar}}
+  - {id: b18, node: reply, text: "Pressing Enter sends the question, and the reply appears in the new ask's chat.", evidence: {file: desk/src/tiles/SessionTile.tsx, symbol: SessionTile}}
+  - {id: b19, node: AsksDesk, text: "Once sent, the ask is listed under its first words in the context's asks.", evidence: {file: desk/src/asks/AsksView.tsx, symbol: AskGroups}}
+  - {id: b20, node: asksData, text: "The ask data is re-read every 4 seconds while the view is shown and at the end of each turn, so the list updates itself.", evidence: {file: desk/src/asks/data.ts, symbol: useAsks}}
+  - {id: b21, node: logged, text: "Each host's live and earlier sessions are fetched and feed the asks and side bar.", evidence: {file: desk/src/recent.ts, symbol: useLogged}}
+  - {id: b22, node: epSessions, text: "GET /sessions returns the host's sessions with their last line and activity.", evidence: {file: internal/acpgw/sessions.go, symbol: serveSessions}}
+  - {id: b23, node: epProjects, text: "The /projects endpoint lists the folders marked as projects and lets a folder be marked or unmarked.", evidence: {file: internal/acpgw/projects.go, symbol: serveProjects}}
+  - {id: b24, node: SessionTile, text: "The session window shows the log rows, the plan line and the composer for the chat.", evidence: {file: desk/src/tiles/SessionTile.tsx, symbol: SessionTile}}
+  - {id: b25, node: projects, text: "The projects store holds the marked folders per host and can mark a new one.", evidence: {file: desk/src/projects/api.ts, symbol: markProject}}

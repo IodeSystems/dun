@@ -1,0 +1,83 @@
+graph: flow-finished-ask-asks
+run: 2
+claims:
+  - id: b1
+    node: contexts
+    text: 'The Asks view lists each context (a project folder) in a rail with counts such as "1 working, and the person clicks one to see its asks.'
+    evidence: {file: desk/src/asks/AsksView.tsx, symbol: AsksDesk}
+  - id: b2
+    node: contexts
+    text: "The contexts shown are the folders marked as projects on each host."
+    evidence: {file: desk/src/projects/api.ts, symbol: useProjects}
+  - id: b3
+    node: contexts
+    text: "The contexts and asks are re-read every few seconds while the view is shown and at the end of each turn, so the list updates without the person acting."
+    evidence: {file: desk/src/asks/data.ts, symbol: useAsks}
+  - id: b4
+    node: site
+    text: "A context's asks are grouped as Needs you, Working and Done, and a group with no asks is not shown."
+    evidence: {file: desk/src/asks/AsksView.tsx, symbol: AskGroups}
+  - id: b5
+    node: site
+    text: "Each ask row shows the ask's title and its latest signal, with on the right what it needs, its age, or that it is done."
+    evidence: {file: desk/src/asks/AsksView.tsx, symbol: AskRow}
+  - id: b6
+    node: site
+    text: "Clicking a done ask's row opens that ask in place of the list."
+    evidence: {file: desk/src/asks/AsksView.tsx, symbol: AskOpen}
+  - id: b7
+    node: ask
+    text: 'An open ask shows on the left a back link to its context, its title and its plan with the files it wrote, and "How it went with an action count at the foot.'
+    evidence: {file: desk/src/asks/AskPane.tsx, symbol: AskPlan}
+  - id: b8
+    node: ask
+    text: 'With nothing waiting on the person, the right pane shows the ask''s state (Done), its last words and "Nothing needs you here. Pick a step or an item to open it.'
+    evidence: {file: desk/src/asks/AskPane.tsx, symbol: Overview}
+  - id: b9
+    node: ask
+    text: "A focus that no longer matches any item, such as one re-keyed by a plan re-read, silently falls back to the overview instead of showing the item."
+    evidence: {file: desk/src/asks/AskPane.tsx, symbol: FocusPane}
+  - id: b10
+    node: how
+    text: 'Clicking "How it went replaces the item in focus with the ask''s own chat, showing its request, its tool calls and its reply.'
+    evidence: {file: desk/src/asks/AskPane.tsx, symbol: HowItWent}
+  - id: b11
+    node: how
+    text: 'The chat shows "Opening its chat… until the ask''s root session is attached and loaded.'
+    evidence: {file: desk/src/artifact/ChatPane.tsx, symbol: ChatPane}
+  - id: b12
+    node: how
+    text: "The chat is a session window with its own composer, so the person can message the ask's agent from there."
+    evidence: {file: desk/src/tiles/SessionTile.tsx, symbol: SessionTile}
+  - id: b13
+    node: how
+    text: "Opening the chat connects to the agent over a websocket at /a/<agent>/acp, which reconnects if it drops."
+    evidence: {file: desk/src/acp.ts, symbol: AcpConn}
+  - id: b14
+    node: how
+    text: "An earlier session that is not live is attached from the gateway's session list so it can be read."
+    evidence: {file: desk/src/store.ts, symbol: attachSession}
+  - id: b15
+    node: doc
+    text: 'Clicking a file name opens the file in focus with a "from <ask> · step N label and its title.'
+    evidence: {file: desk/src/asks/AskPane.tsx, symbol: ItemFocus}
+  - id: b16
+    node: doc
+    text: "A Markdown file is shown rendered in a document pane whose passages can be selected."
+    evidence: {file: desk/src/artifact/DocumentPane.tsx, symbol: DocumentPane}
+  - id: b17
+    node: doc
+    text: "The file's text is read from the host through the gateway's /fs/ endpoint."
+    evidence: {file: internal/acpgw/files.go, symbol: serveFiles}
+  - id: b18
+    node: doc
+    text: 'When the file cannot be read, the pane shows "This file cannot be read from here. instead of its text.'
+    evidence: {file: desk/src/asks/AskPane.tsx, symbol: ItemFocus}
+  - id: b19
+    node: doc
+    text: 'A "Discuss this link under the file opens a discussion about it beside the file.'
+    evidence: {file: desk/src/asks/AskPane.tsx, symbol: DiscussLink}
+  - id: b20
+    node: site
+    text: "Another context with many asks shows its own list, and the same click path opens a done ask there."
+    evidence: {text: "fixture: many, context: notes"}

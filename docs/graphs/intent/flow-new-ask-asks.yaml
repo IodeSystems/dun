@@ -1,0 +1,74 @@
+name: flow-new-ask-asks
+kind: flow
+scope: "That task done in the Asks view: from opening the desk to reading the reply; what each screen on the way should show and offer."
+written_by: a fresh agent from design docs only, 2026-12-22
+claims:
+  - id: new-ask.asks.1
+    text: "The Asks view is a setting beside the old desk, kept in this browser; off, the desk is unchanged, and inside the Asks view a \"Desk view\" switch goes back."
+    source:
+      - {file: docs/asks.md, lines: "932-934"}
+      - {file: docs/decisions.md, lines: "11359-11360"}
+  - id: new-ask.asks.2
+    text: "On opening the desk, the Asks view is the side bar's first row, and the empty desk leads to it (\"1 needs you · Open the Asks view\")."
+    source: {file: docs/asks.md, lines: "980-982"}
+  - id: new-ask.asks.3
+    text: "The rail lists the contexts (the gateway's top Projects, as a flat list of folders), so the site folder is a context the person picks; an ask whose folder is in no project is under \"Other folders\"."
+    source:
+      - {file: docs/asks.md, lines: "807"}
+      - {file: docs/asks.md, lines: "832-835"}
+  - id: new-ask.asks.4
+    text: "Each context in the rail shows \"N need you\" and how many asks work, and \"+ Add a folder\" marks a new folder as a project through the folder picker."
+    source: {file: docs/asks.md, lines: "936-937"}
+  - id: new-ask.asks.5
+    text: "The way to ask is \"New ask\", quiet, on the right of the context's head; there is no generic text box in the list for asking."
+    source:
+      - {file: docs/asks.md, lines: "961-966"}
+  - id: new-ask.asks.6
+    text: "New ask starts a root session in the context's folder and opens that session's own standard chat (its composer), and the first message sent there is the ask."
+    source:
+      - {file: docs/asks.md, lines: "964-967"}
+      - {file: docs/asks.md, lines: "808-809"}
+  - id: new-ask.asks.7
+    text: "Until the first message is sent, the list shows \"New ask · writing…\"; after it, the ask itself."
+    source: {file: docs/asks.md, lines: "967-968"}
+  - id: new-ask.asks.8
+    text: "An ask's title is its session's title, else its first words."
+    source: {file: docs/asks.md, lines: "808-809"}
+  - id: new-ask.asks.9
+    text: "The context's list groups asks as Needs you, Working, Done; each row shows its title, its latest signal (else the last thing said), and on the right its act or how long it has worked."
+    source:
+      - {file: docs/asks.md, lines: "938-942"}
+      - {file: docs/asks.md, lines: "982-983"}
+  - id: new-ask.asks.10
+    text: "An ask's state is derived, nothing stored: planning while it has no plan and its engine is busy, working while a plan is open or a sub-agent runs, and done once it answered and is idle."
+    source: {file: docs/asks.md, lines: "819-828"}
+  - id: new-ask.asks.11
+    text: "Opened, an ask shows its first words on the left, its plan as itemized steps if it has one, and \"How it went · N tool calls · K sub-agents\" folded (its chat)."
+    source: {file: docs/asks.md, lines: "943-945"}
+  - id: new-ask.asks.12
+    text: "The thing in focus leads, open and itemized: for a conversation the agent's final answer is expanded, while thinking and tool calls are folded one click away with a summary that hints at churn (\"▸ 32 tool calls · ✕ 1 failed\")."
+    source: {file: docs/decisions.md, lines: "11311-11328"}
+  - id: new-ask.asks.13
+    text: "Low visual complexity: the reply and the rows are itemized by type weight and spacing, with no borders, chips or cards."
+    source: {file: docs/decisions.md, lines: "11320-11324"}
+  - id: new-ask.asks.14
+    text: "On a phone, the Asks view is one list across the contexts, needs you first, each row \"context · title\", New ask on its head and then the folder; an ask opens with its focus item first."
+    source:
+      - {file: docs/asks.md, lines: "951-953"}
+      - {file: docs/asks.md, lines: "965-966"}
+  - id: new-ask.asks.15
+    text: "On the phone the Asks view switch is in the menu; on a laptop it is at the side bar's foot (later made the side bar's first row)."
+    source:
+      - {file: docs/asks.md, lines: "932-934"}
+      - {file: docs/asks.md, lines: "981"}
+  - id: new-ask.asks.16
+    text: "After the first response the session is told to rename itself to the task at hand (short, 3 words at most), and that title becomes the ask's title."
+    source:
+      - {file: docs/decisions.md, lines: "7264-7268"}
+      - {file: docs/asks.md, lines: "808-809"}
+gaps:
+  - "The docs do not say, for an ask with no plan (a plain question), where its reply is read once opened: the open ask folds its chat under \"How it went\", while the focus rule says the agent's final answer leads expanded."
+  - "The docs do not say whether the chat New ask opens stays open after sending, or the view moves to the ask in the list, nor what the right-hand focus shows for an ask with nothing waiting on the person."
+  - "The docs do not say what the list row shows while the reply is being written (planning or working) for a one-question ask, beyond the derived state."
+  - "The docs do not say what the Asks view shows when the site folder is not yet a project and has no asks (whether it appears under \"Other folders\" or must be added first)."
+  - "The docs do not say which agent or host New ask uses, or whether it shows how the session runs (profile, sandbox) before starting."

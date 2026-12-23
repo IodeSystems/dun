@@ -1,0 +1,79 @@
+graph: flow-finished-ask-asks
+run: 1
+claims:
+  - id: b1
+    node: contexts
+    text: The Asks view lists each context (a project folder) in a rail with counts such as "1 working", plus a way to add a folder and a switch to the Desk view.
+    evidence: {file: desk/src/asks/AsksView.tsx, symbol: AsksDesk}
+  - id: b2
+    node: contexts
+    text: The contexts come from the folders marked as projects on each host, kept by the gateway at /projects.
+    evidence: {file: desk/src/projects/api.ts, symbol: useProjects}
+  - id: b3
+    node: contexts
+    text: The asks data is re-read every 4 seconds while the view is shown and at the end of each turn, so counts and states change without a click.
+    evidence: {file: desk/src/asks/data.ts, symbol: useAsks}
+  - id: b4
+    node: site
+    text: Clicking a context shows its asks grouped as Needs you, Working and Done, with a New ask control.
+    evidence: {file: desk/src/asks/AsksView.tsx, symbol: AskGroups}
+  - id: b5
+    node: site
+    text: Each ask row shows the ask's title and its latest signal, and on the right what it needs, its age, or "done".
+    evidence: {file: desk/src/asks/AsksView.tsx, symbol: AskRow}
+  - id: b6
+    node: site
+    text: The finished ask appears under Done with its last words (such as "I wrote launch-checklist.md…") beside its title.
+    evidence: {file: flow-finished-ask-asks.yaml, text: 'Done: "Write a launch checklist for the site · I wrote launch-checklist.md… · done"'}
+  - id: b7
+    node: ask
+    text: Clicking an ask row opens it with a left side holding its title, a back link to the context and its plan, and a right side holding the item in focus.
+    evidence: {file: desk/src/asks/AsksView.tsx, symbol: AskOpen}
+  - id: b8
+    node: ask
+    text: The plan lists the files the ask wrote at its top, its steps with marks and helpers, and a "How it went" line with the count of actions at the foot.
+    evidence: {file: desk/src/asks/AskPane.tsx, symbol: AskPlan}
+  - id: b9
+    node: ask
+    text: For a done ask the right pane shows its Done state and last words, with "Nothing needs you here" and no answer bar.
+    evidence: {file: desk/src/asks/AskPane.tsx, symbol: Overview}
+  - id: b10
+    node: ask
+    text: An item whose key no longer matches after a plan re-read falls back to the overview, so the person sees "Nothing needs you here" instead of the file.
+    evidence: {file: desk/src/asks/AskPane.tsx, symbol: FocusPane}
+  - id: b11
+    node: how
+    text: Clicking "How it went" replaces the item in focus with the ask's own chat, showing its request, its file_write tool call and its reply.
+    evidence: {file: desk/src/asks/AskPane.tsx, symbol: HowItWent}
+  - id: b12
+    node: how
+    text: How it went is the root session's chat drawn in a ChatPane, which opens its session over the agent's ACP websocket and shows "Opening…" until connected.
+    evidence: {file: desk/src/artifact/ChatPane.tsx, symbol: ChatPane}
+  - id: b13
+    node: how
+    text: The chat in How it went is a full session window with its message log and a composer, so the person can type a message into a finished ask's session.
+    evidence: {file: desk/src/tiles/SessionTile.tsx, symbol: SessionTile}
+  - id: b14
+    node: how
+    text: The session's connection is one reconnecting JSON-RPC websocket per agent, relayed by the gateway to the managed dun.
+    evidence: {file: desk/src/acp.ts, symbol: AcpConn}
+  - id: b15
+    node: how
+    text: The route (context, ask, focus, chat) lives in the page only, not in the URL, so a reload does not return to the open ask.
+    evidence: {file: desk/src/asks/data.ts, symbol: Route}
+  - id: b16
+    node: doc
+    text: Clicking a file name in the chat or plan opens that file in the right pane, headed "from <ask>" and followed by its text.
+    evidence: {file: desk/src/asks/AskPane.tsx, symbol: ItemFocus}
+  - id: b17
+    node: doc
+    text: A Markdown file such as launch-checklist.md is shown rendered, with passages selectable.
+    evidence: {file: desk/src/artifact/DocumentPane.tsx, symbol: DocumentPane}
+  - id: b18
+    node: doc
+    text: The file's text is read from the host through the gateway's /fs/ route.
+    evidence: {file: internal/acpgw/files.go, symbol: serveFiles}
+  - id: b19
+    node: doc
+    text: A file that cannot be read shows "This file cannot be read from here" in place of its text.
+    evidence: {file: desk/src/asks/AskPane.tsx, symbol: ItemFocus}

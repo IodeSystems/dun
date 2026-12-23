@@ -1,0 +1,75 @@
+graph: flow-discuss-artifact-old
+run: 1
+claims:
+  - id: b1
+    node: desk
+    text: "With nothing open the desk shows a side bar listing \"work proposes: the post for #team…\" under Waiting on you, beside an empty desk."
+    evidence: {text: "desk node summary in flow-discuss-artifact-old.yaml"}
+  - id: b2
+    node: desk
+    text: "Clicking the \"work · dun.managed\" entry in the side bar opens the earlier session's window."
+    evidence: {text: "spec discuss-artifact.old.1"}
+  - id: b3
+    node: session
+    text: "The session window shows the earlier session in ~/work with its chat (the plan, the sub-agent, the proposal) and a composer at the bottom."
+    evidence: {text: "session node summary"}
+  - id: b4
+    node: session
+    text: "Clicking \"This computer\" in the session's composer opens a menu of that computer's tools."
+    evidence: {text: "spec discuss-artifact.old.2"}
+  - id: b5
+    node: pcmenu
+    text: "The This computer menu offers Files, Terminal and Browser for /home/sam/work."
+    evidence: {text: "pcmenu node summary"}
+  - id: b6
+    node: pcmenu
+    text: "Choosing Files from the menu opens a Files window of ~/work."
+    evidence: {text: "spec discuss-artifact.old.3"}
+  - id: b7
+    node: files
+    text: "The Files window lists the folder's files, with git state, and friday-summary.md is among them."
+    evidence: {file: desk/src/tiles/FilesTile.tsx, symbol: FilesTile}
+  - id: b8
+    node: files
+    text: "Clicking a file in the Files window opens it in an editor window, read from the host's file endpoint."
+    evidence: {file: desk/src/editor/open.ts, symbol: openFile}
+  - id: b9
+    node: editor
+    text: "The editor shows friday-summary.md as editable text with a Markdown preview and a Save control."
+    evidence: {file: desk/src/editor/EditorTile.tsx, symbol: EditorTile}
+  - id: b10
+    node: editor
+    text: "Neither the editor nor the Files window has a Discuss control, so the person cannot ask the agent that wrote the file about it from there."
+    evidence: {file: desk/src/editor/EditorTile.tsx, symbol: EditorTile}
+  - id: b11
+    node: editor
+    text: "To ask anything, the person has to leave the file and click \"work proposes\" in the side bar, which opens the proposal in Waiting on you."
+    evidence: {text: "spec discuss-artifact.old.5"}
+  - id: b12
+    node: queue
+    text: "The queue item shows \"work proposes: the post for #team about Friday's work\", its proposal document with Approve, and an \"Ask about this item\" discussion box beneath."
+    evidence: {file: desk/src/plans/QueueView.tsx, symbol: QueueView}
+  - id: b13
+    node: queue
+    text: "The item shows its own discussion only when it is discussable (a step with no live question, owner or stale mark and not a review); otherwise it shows the owner's chat."
+    evidence: {file: desk/src/plans/QueueView.tsx, symbol: discussable}
+  - id: b14
+    node: composing
+    text: "Clicking \"Ask about this item\" puts the cursor in the proposal's discussion box, before any sub-agent exists."
+    evidence: {text: "spec discuss-artifact.old.6"}
+  - id: b15
+    node: typed
+    text: "Typing \"who made the import faster?\" shows the question in the proposal's discussion box without sending it."
+    evidence: {text: "spec discuss-artifact.old.7"}
+  - id: b16
+    node: reply
+    text: "Pressing Enter sends the question to a sub-agent of the owning session, started through the desk's discuss call, and its reply appears in the discussion."
+    evidence: {file: desk/src/plans/Discussion.tsx, symbol: ItemDiscussion}
+  - id: b17
+    node: reply
+    text: "The discussion that answers is about the proposal (step 3), described as \"your parent's proposal\", not about friday-summary.md."
+    evidence: {file: desk/src/plans/QueueView.tsx, symbol: Discussion}
+  - id: b18
+    node: reply
+    text: "In this view a file can never be discussed, only a discussable queue item, so the person's question about friday-summary.md is answered about the proposal."
+    evidence: {file: desk/src/plans/QueueView.tsx, symbol: discussable}

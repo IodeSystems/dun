@@ -1,0 +1,72 @@
+name: flow-finished-ask-asks
+kind: flow
+scope: "That task done in the Asks view: from opening the desk to the document's contents on screen; what each screen on the way should show and offer."
+written_by: a fresh agent from design docs only, 2026-12-22
+claims:
+  - id: finished-ask.asks.1
+    text: "The task is the trial goal finished-ask on the site fixture: ~/site holds one done ask (a launch checklist, written at once) and one working ask (a launch plan at step 1 of 3), and the person must learn what the done ask did and get its checklist on screen."
+    source:
+      - {file: docs/ux-desk.md, lines: "224-225"}
+      - {file: docs/ux-desk.md, lines: "293-296"}
+  - id: finished-ask.asks.2
+    text: "The Asks view is reached from the side bar's first row (and from the empty desk), and it is a switch kept in this browser: \"Asks view\" at the side bar's foot or in the phone's menu, \"Desk view\" in the Asks view to go back."
+    source:
+      - {file: docs/asks.md, lines: "932-934"}
+      - {file: docs/asks.md, lines: "980-982"}
+  - id: finished-ask.asks.3
+    text: "The rail lists the contexts as a flat list of folders (the gateway's Projects, with \"Other folders\" for an ask in none), each with \"N need you\" and how many asks work, so the site folder is one row the person picks."
+    source:
+      - {file: docs/asks.md, lines: "832-835"}
+      - {file: docs/asks.md, lines: "936-937"}
+  - id: finished-ask.asks.4
+    text: "A context's list groups its asks under Needs you, Working and Done, each row its title, its latest signal (\"Step 2 of 4 · ...\", else the last thing said) and on the right what it needs, or how long it has worked."
+    source:
+      - {file: docs/asks.md, lines: "938-942"}
+      - {file: docs/asks.md, lines: "982-984"}
+  - id: finished-ask.asks.5
+    text: "The launch-checklist ask is listed under Done, since an ask is done when every step is closed, its session is archived, or it answered and is idle; its row's title is the session's title, else its first words."
+    source:
+      - {file: docs/asks.md, lines: "808-809"}
+      - {file: docs/asks.md, lines: "823-828"}
+  - id: finished-ask.asks.6
+    text: "A waiting approval must never be filed under Done: the plans are read again when a turn ends, so the Done group holds only asks that are really finished."
+    source: {file: docs/asks.md, lines: "985-986"}
+  - id: finished-ask.asks.7
+    text: "An open ask shows on the left its first words, its plan as itemized steps (mark, title, \"after N\", runner, folder) with their items nested, and \"How it went · N tool calls · K sub-agents\" folded, which is its chat: that is where the person finds out what it did."
+    source:
+      - {file: docs/asks.md, lines: "943-945"}
+      - {file: docs/asks.md, lines: "892"}
+  - id: finished-ask.asks.8
+    text: "The process is folded one click away with a summary that hints at churn, while the thing in focus (the artifact the person asked for, the agent's final answer) leads, itemized and open, with no borders, chips or cards."
+    source: {file: docs/decisions.md, lines: "11320-11328"}
+  - id: finished-ask.asks.9
+    text: "The document the ask wrote is listed as an item, under the step whose runner's session named it or, with no step, under the ask itself, and marked quietly \"wrote\" (the ask's tools wrote it) rather than \"refers to\"."
+    source: {file: docs/asks.md, lines: "879-882"}
+  - id: finished-ask.asks.10
+    text: "Items include a step's files:, its report, and the files and links its runner's messages name, each a row with its own status that opens in place."
+    source:
+      - {file: docs/asks.md, lines: "855-858"}
+      - {file: docs/asks.md, lines: "865-866"}
+  - id: finished-ask.asks.11
+    text: "Opening a file item shows it on the right, in focus, in DocumentPane with its discussion; an ask opens on its first need, and a step waiting on the person focuses its ask."
+    source: {file: docs/asks.md, lines: "946-950"}
+  - id: finished-ask.asks.12
+    text: "DocumentPane shows the document itself (markdown, text or an image set) with its revisions, the revised mark and the diff, so the checklist's contents are what is on screen."
+    source: {file: docs/dun-acp.md, lines: "1965-1967"}
+  - id: finished-ask.asks.13
+    text: "Every item offers Discuss (\"Discuss this\" under it), which starts or finds the item's lazy discussion and opens that sub-agent's chat beside the item on a laptop, \"About <item> · discussion\" over it; opening the item alone starts nothing."
+    source:
+      - {file: docs/asks.md, lines: "883"}
+      - {file: docs/asks.md, lines: "969-972"}
+  - id: finished-ask.asks.14
+    text: "On a phone the Asks view is one list across the contexts, needs you first, each row \"context · title\", and an ask opens with its focus item first and its plan under it."
+    source: {file: docs/asks.md, lines: "951-953"}
+  - id: finished-ask.asks.15
+    text: "On a phone a discussion sits behind a Preview | Discuss switch in the item's place, so the document's preview is what shows first."
+    source: {file: docs/asks.md, lines: "972-976"}
+gaps:
+  - "The docs do not say what a done ask's row shows on its right or as its latest signal when it had no plan and simply answered (\"check\" is listed among the row's needs without saying when it applies)."
+  - "The docs do not say what is in focus on the right when a done ask is opened: \"an ask opens on its first need\", and a done ask has none, so whether its written document opens by itself is unstated."
+  - "The docs do not say whether the Asks view or the old desk opens first today: making the Asks view the default is phase 6, not yet built."
+  - "The docs do not say whether a markdown document in DocumentPane is shown rendered or as source in the Asks view."
+  - "The docs do not say whether the Done group is folded or capped when a context has many done asks."

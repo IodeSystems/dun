@@ -1,0 +1,99 @@
+graph: desk-items
+run: 1
+claims:
+  - id: b1
+    node: FolderPicker
+    text: The folder picker lists the host's folders and a path field to type or paste, and its "Start session here" button starts a new session in the chosen folder.
+    evidence: {file: desk/src/FolderPicker.tsx, symbol: FolderPicker}
+  - id: b2
+    node: FolderPicker
+    text: The folder picker offers a filter box over the folders in the current directory so a person can narrow a long list.
+    evidence: {file: desk/src/FolderPicker.tsx, symbol: Picker}
+  - id: b3
+    node: FolderPicker
+    text: Starting a session from the picker hands the chosen folder to the chat area's session store, which opens a chat there.
+    evidence: {file: desk-items.yaml, text: "FolderPicker calls desk-chat at sessionsStore"}
+  - id: b4
+    node: FolderPicker
+    text: '"Add a folder" in the picker marks the chosen folder as a project, which then appears as a context in the Asks view.'
+    evidence: {file: desk/src/projects/api.ts, symbol: markProject}
+  - id: b5
+    node: FilesTile
+    text: The Files window shows the folder's files together with their git state.
+    evidence: {file: desk/src/tiles/FilesTile.tsx, symbol: FilesTile}
+  - id: b6
+    node: FilesTile
+    text: Choosing a file in the Files window opens it in an editor window.
+    evidence: {file: desk/src/editor/open.ts, symbol: openFile}
+  - id: b7
+    node: FilesTile
+    text: The Files window gets its listing and git state by reading the gateway's /fs/ endpoint.
+    evidence: {file: internal/acpgw/files.go, symbol: serveFiles}
+  - id: b8
+    node: EditorTile
+    text: The editor window lets a person edit a file's text in CodeMirror and shows a Markdown file with a rendered preview.
+    evidence: {file: desk/src/editor/EditorTile.tsx, symbol: EditorTile}
+  - id: b9
+    node: EditorTile
+    text: The editor's Save button is enabled only when the buffer has unsaved changes, and Ctrl or Cmd S does the same.
+    evidence: {file: desk/src/editor/EditorTile.tsx, symbol: EditorTile}
+  - id: b10
+    node: EditorTile
+    text: When the file changed on disk while the person has unsaved edits, the editor shows a conflict notice and asks for each difference to be kept as mine or taken as theirs, so saving is held back until resolved.
+    evidence: {file: desk/src/editor/EditorTile.tsx, symbol: EditorTile}
+  - id: b11
+    node: EditorTile
+    text: Nothing in the editor window starts a discussion of the file with the agent that wrote it.
+    evidence: {file: desk-items.yaml, text: "Nothing in it discusses the file with the agent that wrote it."}
+  - id: b12
+    node: epFs
+    text: The /fs/ endpoint lists roots, directories and files on the host, reads a file with GET and writes it with PUT, and refuses paths outside the allowed roots, non-text files and files that are too large.
+    evidence: {file: internal/acpgw/files.go, symbol: serveFiles}
+  - id: b13
+    node: epFs
+    text: The /fs/ endpoint also answers git blame, diff, find and image requests for files on the host.
+    evidence: {file: internal/acpgw/files.go, symbol: serveFiles}
+  - id: b14
+    node: DocumentPane
+    text: The document pane shows a file's or an ask's document as rendered Markdown and lets a person select passages in it.
+    evidence: {file: desk/src/artifact/DocumentPane.tsx, symbol: DocumentPane}
+  - id: b15
+    node: ItemFocus
+    text: An item in focus shows where it came from ("from <ask> · step N"), its title, and when it was made, its status and its folder.
+    evidence: {file: desk/src/asks/AskPane.tsx, symbol: ItemFocus}
+  - id: b16
+    node: ItemFocus
+    text: A file item in focus shows the file's text read from the host in the document pane, and shows nothing for a file that does not exist or cannot be read.
+    evidence: {file: desk/src/asks/AskPane.tsx, symbol: useFileCopy}
+  - id: b17
+    node: ItemFocus
+    text: A helper item in focus shows that helper's own chat in the chat pane, with "Opening its chat..." until it is ready.
+    evidence: {file: desk/src/asks/AskPane.tsx, symbol: ItemFocus}
+  - id: b18
+    node: ItemFocus
+    text: A "Discuss this" link under an item opens a discussion beside it, and it is hidden on a phone or once the discussion is already open.
+    evidence: {file: desk/src/asks/AskPane.tsx, symbol: DiscussLink}
+  - id: b19
+    node: ItemFocus
+    text: Opening a discussion changes the Asks route, which is how the layout learns what is in focus.
+    evidence: {file: desk/src/asks/data.ts, symbol: go}
+  - id: b20
+    node: projects
+    text: The projects store holds the folders marked as projects on each host, and the Asks view uses them as its contexts.
+    evidence: {file: desk/src/projects/api.ts, symbol: useProjects}
+  - id: b21
+    node: epProjects
+    text: The /projects endpoint lists the marked folders and marks or unmarks one on request.
+    evidence: {file: internal/acpgw/projects.go, symbol: serveProjects}
+  - id: b22
+    node: pinned
+    text: Pinning a row in a section keeps it at the top of that section across reloads and devices, because the pin is saved on the gateway.
+    evidence: {file: desk/src/pinned.ts, symbol: togglePin}
+  - id: b23
+    node: pinned
+    text: When the gateway has no /pinned endpoint (an older gateway), the pins read as none kept and the list stays as it was.
+    evidence: {file: desk/src/pinned.ts, symbol: loadPinned}
+  - id: b24
+    node: epPinned
+    text: The /pinned endpoint returns the person's pins on GET and stores the changed list on PUT.
+    evidence: {file: internal/acpgw/pinned.go, symbol: servePinned}

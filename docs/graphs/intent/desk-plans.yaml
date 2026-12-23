@@ -1,0 +1,94 @@
+name: desk-plans
+kind: area
+scope: "Plans, proposals and edits in the desk and the plan service (plansvc): how a plan or a proposal (an outbox item waiting for the person's approval) is shown, approved, rejected or edited, and what the service keeps."
+written_by: a fresh agent from design docs only, 2026-12-22
+claims:
+  - id: plans.1
+    text: "Asks and proposals are one side-bar section, \"Waiting on you\", with one count and one view, oldest first, both kinds mixed, each row naming its kind as a verb (\"<session> proposes: ...\"); an empty section is its heading alone, with no \"Nothing waits on you\" sentence."
+    source: {file: docs/decisions.md, lines: "10165-10184"}
+  - id: plans.2
+    text: "A chat shows no proposal card: it keeps one quiet line where the proposal was made (\"Sub-agent 2 proposed: <title> · open\"), and the window's bar has one \"N waiting on you\" link, hidden at 0, that opens Waiting on you filtered to that chat and its sub-agents."
+    source:
+      - {file: docs/decisions.md, lines: "10722-10741"}
+      - {file: docs/asks.md, lines: "599-612"}
+  - id: plans.3
+    text: "An open proposal leads with What (each artifact: a file by name, a link at its version), On Approve (its use), Changed (lines added and removed against the version before), Why and In reply to, then each text in full and open; the earlier version, the discussion and the owner's tool calls are folded."
+    source: {file: docs/decisions.md, lines: "11302-11341"}
+  - id: plans.4
+    text: "The person answers a proposal with Approve, or Reject with or without a reason; Approve closes its step as done, Reject drops it, and a reason lets the owner revise and propose again."
+    source:
+      - {file: docs/plan-format.md, lines: "203-209"}
+      - {file: docs/decisions.md, lines: "10048-10051"}
+  - id: plans.5
+    text: "In the Asks view the answer bar puts Send back and Discuss on the left and Approve on the right (the primary action on the right of a button row)."
+    source:
+      - {file: docs/asks.md, lines: "946-948"}
+      - {file: docs/decisions.md, lines: "7496-7498"}
+  - id: plans.6
+    text: "Only the person approves: a file edit cannot make, change, close or answer a proposal's step, a sub-agent cannot propose, no engine has a peer op to answer, and dund refuses an answer from a process inside a session."
+    source:
+      - {file: docs/decisions.md, lines: "10048-10064"}
+      - {file: docs/plan-format.md, lines: "214-222"}
+  - id: plans.7
+    text: "The host keeps the person's answer and binds the artifacts as proposed (a link's version, a sha of 7 or more by prefix; a text's hash), and proposal_status reports pending, approved, rejected, or changed when the artifact now differs from the one approved."
+    source:
+      - {file: docs/decisions.md, lines: "10052-10058"}
+      - {file: docs/plan-format.md, lines: "214-218"}
+  - id: plans.8
+    text: "An approved message is not the record: the rule tells the proposing session to check the status before use, since only the status says approved."
+    source: {file: docs/decisions.md, lines: "10063-10066"}
+  - id: plans.9
+    text: "propose is refused without a tldr and risks, and nothing reaches the person until the briefing passes."
+    source: {file: docs/asks.md, lines: "444-448"}
+  - id: plans.10
+    text: "A main agent's propose writes the proposal step at once and returns {id, status, step}; no agent runs for it until the person interacts, and a session with no plan gets one with the goal \"Proposals\"."
+    source:
+      - {file: docs/asks.md, lines: "112-131"}
+      - {file: docs/asks.md, lines: "150-157"}
+      - {file: docs/decisions.md, lines: "10861-10872"}
+  - id: plans.11
+    text: "Discuss starts one sub-agent per proposal, keyed by its step and found again when the item is reopened, the desk reloaded or the engine restarted; its pane says \"Discussing with sub-agent N\" and its parent hears nothing while it talks."
+    source: {file: docs/asks.md, lines: "652-680"}
+  - id: plans.12
+    text: "A discussion never approves: its revision goes to the parent as a notice with the exact propose command, the discussed proposal stays until the person answers it, and Approve and Reject stay on the card and work while the discussion runs."
+    source:
+      - {file: docs/asks.md, lines: "680-692"}
+      - {file: docs/decisions.md, lines: "10846-10853"}
+  - id: plans.13
+    text: "On resolution the owner is woken once, one hop, with one notice shape (\"[dun] step N (...) approved by you\" or rejected), the person's words as written, what follows, and for an approval the artifacts word for word."
+    source:
+      - {file: docs/asks.md, lines: "761-776"}
+      - {file: docs/plan-format.md, lines: "207-208"}
+  - id: plans.14
+    text: "The queue opens at the next item; Next and Later walk it (Later lasts the page's life), ordered by what blocks the most then the oldest with a plan's items in a row, and an answer from the card takes the item out at once and opens the next."
+    source:
+      - {file: docs/asks.md, lines: "56-63"}
+      - {file: docs/asks.md, lines: "493-498"}
+      - {file: docs/asks.md, lines: "577-585"}
+  - id: plans.15
+    text: "The plan sheet fits in what shows of its tile and scrolls inside; a step a sub-agent owns shows its title, \"sub-agent N\" and \"working\" or \"waiting on you\" with the dot, and a click opens that sub-agent's window, while a step no sub-agent owns is not a link."
+    source: {file: docs/decisions.md, lines: "10903-10934"}
+  - id: plans.16
+    text: "The plan sheet pins no question at its top; an ask node's entry reads \"Waiting on you: <question>\" and opens the item in Waiting on you."
+    source: {file: docs/asks.md, lines: "174-192"}
+  - id: plans.17
+    text: "A plan's content is changed only by editing its watched file; every save is checked by the one plansvc check and applies whole or errors."
+    source:
+      - {file: docs/decisions.md, lines: "9200-9218"}
+      - {file: docs/decisions.md, lines: "9718-9725"}
+      - {file: docs/plan-format.md, lines: "302-310"}
+  - id: plans.18
+    text: "A session review is a proposal: its items are approved by number or rejected with a reason on the same answer path, and its discussion is the same per-item machinery."
+    source:
+      - {file: docs/asks.md, lines: "700-716"}
+      - {file: docs/decisions.md, lines: "11242-11252"}
+  - id: plans.19
+    text: "A produced item's discussion revises it in place as a new version and says what changed, while a change to a referenced item is staged as a proposal through the parent, never written directly."
+    source: {file: docs/asks.md, lines: "894-898"}
+gaps:
+  - "The docs do not say whether the person can edit a proposal's artifact text directly before approving; the only paths are Reject with a reason or a revision from a discussion."
+  - "Renaming Reject to \"Send back\" is recorded as not decided, yet the Asks view's answer bar already says Send back; which word is intended is open."
+  - "The service keeps no earlier text of a revised proposal, so Changed is lost on reload; the docs do not say whether that history should be kept."
+  - "Plan approval (the step-0 rule, the per-context \"always ask me first\" setting, the plan-approval screen) is a later phase with no settled design."
+  - "Approving several proposals at once is named for a later phase with no intent written for how it looks or what it binds."
+  - "The docs do not say how long decided proposals are kept by the host or whether they are archived or listed after resolution."

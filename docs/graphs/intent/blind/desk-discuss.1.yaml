@@ -1,0 +1,99 @@
+graph: desk-discuss
+run: 1
+claims:
+  - id: b1
+    node: ItemDiscussion
+    text: Opening an item only looks up whether a discussion already exists; nothing runs until the person writes a first message or presses Discuss.
+    evidence: {file: desk/src/plans/Discussion.tsx, symbol: ItemDiscussion}
+  - id: b2
+    node: ItemDiscussion
+    text: When a discussion exists, its chat appears under a plain line such as "Your questions about it", with a tooltip saying the sub-agent answers for this item alone and nothing changes until the person answers.
+    evidence: {file: desk/src/plans/Discussion.tsx, symbol: ItemDiscussion}
+  - id: b3
+    node: ItemDiscussion
+    text: When the owner agent offers no discussions, the item shows the owner's own chat in place of a discussion.
+    evidence: {file: desk/src/plans/Discussion.tsx, symbol: ItemDiscussion}
+  - id: b4
+    node: ItemDiscussion
+    text: Before the lookup returns, the person sees "Opening its discussion…" and, if a lookup or start fails, the error text shown in its place.
+    evidence: {file: desk/src/plans/Discussion.tsx, symbol: ItemDiscussion}
+  - id: b5
+    node: ItemDiscussion
+    text: The first message typed into an item with no discussion starts the sub-agent and is sent to it as its first message, queued if the connection is not ready yet.
+    evidence: {file: desk/src/plans/Discussion.tsx, symbol: ItemDiscussion}
+  - id: b6
+    node: ItemDiscussion
+    text: The discussion is keyed by the owner session and sub-agent number as "session.n", so reopening the same item finds the same discussion again.
+    evidence: {file: desk/src/plans/Discussion.tsx, symbol: discussionKey}
+  - id: b7
+    node: DiscussPane
+    text: The discussion pane shows a heading "About <item> · discussion" with a close button, above the item's discussion chat.
+    evidence: {file: desk/src/asks/AskPane.tsx, symbol: DiscussPane}
+  - id: b8
+    node: DiscussPane
+    text: In the Asks view the discussion starts at once in chat mode with the standard composer, which is prefilled with the item quoted.
+    evidence: {file: desk/src/asks/AskPane.tsx, symbol: DiscussPane}
+  - id: b9
+    node: DiscussPane
+    text: When the item has no discuss target the pane shows the owner's chat, and when there is no target at all it shows nothing.
+    evidence: {file: desk/src/asks/AskPane.tsx, symbol: discussTarget}
+  - id: b10
+    node: DiscussPane
+    text: When the discussion has written the focused file, a "new version ready · see it" button appears to jump to the preview.
+    evidence: {file: desk/src/asks/AskPane.tsx, symbol: DiscussPane}
+  - id: b11
+    node: discussStore
+    text: The desk asks the owner's agent for an item's sub-agent and gets back its number, 0 for none yet, or an error message that the person sees.
+    evidence: {file: desk/src/store.ts, symbol: discuss}
+  - id: b12
+    node: discussStore
+    text: A discussion is reported as unavailable (null) both when the agent has no discuss method and when its connection has not yet said, so a slow connection looks the same as no discussions.
+    evidence: {file: desk/src/store.ts, symbol: discussOf}
+  - id: b13
+    node: discussStore
+    text: The discuss call waits until the owner session is connected before sending its request.
+    evidence: {file: desk/src/store.ts, symbol: discuss}
+  - id: b14
+    node: epDiscuss
+    text: The _dun/discuss endpoint refuses a request lacking a session id and a step, yours or review, and refuses an identical request already in flight with "it is being asked already".
+    evidence: {file: internal/acp/discuss.go, symbol: discuss}
+  - id: b15
+    node: epDiscuss
+    text: The endpoint forwards the request to the engine as a control command and returns the sub-agent number and whether it was just started, or an error after waiting up to a minute.
+    evidence: {file: internal/acp/discuss.go, symbol: discuss}
+  - id: b16
+    node: epDiscuss
+    text: The endpoint is advertised to the desk in the connection's initialize response under agentCapabilities _meta dun/discuss.
+    evidence: {file: internal/acp/discuss.go, symbol: discussCaps}
+  - id: b17
+    node: svcDiscuss
+    text: A lookup without start returns the existing discussion's sub-agent or none, and a second call for the same item returns the same sub-agent.
+    evidence: {file: internal/harness/discuss.go, symbol: Discuss}
+  - id: b18
+    node: svcDiscuss
+    text: Starting a discussion for a step that holds no proposal or waiting ask is refused with an error naming the step.
+    evidence: {file: internal/harness/discuss.go, symbol: Discuss}
+  - id: b19
+    node: svcDiscuss
+    text: Starting a discussion is refused when the session is already at its maximum number of sub-agents, telling the person to Discuss again when one finishes.
+    evidence: {file: internal/harness/discuss.go, symbol: startDiscussion}
+  - id: b20
+    node: svcDiscuss
+    text: A discussion of a file or link a message named is keyed by that item and is briefed on whether the ask wrote it or only referred to it.
+    evidence: {file: internal/harness/discussitem.go, symbol: DiscussItem}
+  - id: b21
+    node: askCtl
+    text: A main agent's question becomes a waiting step in the session's plan, kept by dund for the person, and the agent's call returns at once without waiting for an answer.
+    evidence: {file: internal/harness/askctl.go, symbol: askNode}
+  - id: b22
+    node: askCtl
+    text: A multi-choice ask from the main agent is refused, because a node takes one answer.
+    evidence: {file: internal/harness/askctl.go, symbol: errNodeMulti}
+  - id: b23
+    node: askCtl
+    text: An ask in a session with no one to ask, or in a round dun started itself, is refused with a message telling the agent to decide itself or ask on a plan step.
+    evidence: {file: internal/harness/askctl.go, symbol: askUser}
+  - id: b24
+    node: askCtl
+    text: If dund cannot keep the question, the new step is dropped and the agent gets an error saying the question was not kept.
+    evidence: {file: internal/harness/askctl.go, symbol: askNode}

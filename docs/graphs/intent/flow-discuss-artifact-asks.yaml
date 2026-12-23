@@ -1,0 +1,94 @@
+name: flow-discuss-artifact-asks
+kind: flow
+scope: "That task done in the Asks view: from opening the desk to reading the discussion's reply; what each screen on the way should show and offer."
+written_by: a fresh agent from design docs only, 2026-12-22
+claims:
+  - id: discuss-artifact.asks.1
+    text: 'The Asks view is reached from the desk by a switch kept in this browser ("Asks view", the side bar''s first row; "Desk view" in the Asks view goes back), and an empty desk leads to it ("1 needs you · Open the Asks view").'
+    source:
+      - {file: docs/asks.md, lines: "932-934"}
+      - {file: docs/asks.md, lines: "980-982"}
+  - id: discuss-artifact.asks.2
+    text: 'The rail lists the contexts as a flat list of the gateway''s project folders (so "work" is one), each with "N need you" and how many asks are working.'
+    source:
+      - {file: docs/asks.md, lines: "832-835"}
+      - {file: docs/asks.md, lines: "936-937"}
+  - id: discuss-artifact.asks.3
+    text: 'Picking the "work" context lists its asks under Needs you, Working and Done, each row its title, its latest signal, and on its right what it needs ("approve", "review 3 items", "answer", "check") or how long it has worked.'
+    source:
+      - {file: docs/asks.md, lines: "938-942"}
+      - {file: docs/asks.md, lines: "982-983"}
+  - id: discuss-artifact.asks.4
+    text: 'Friday''s ask, whose plan holds a pending proposal (the post for #team), is listed under Needs you, never under Done.'
+    source:
+      - {file: docs/asks.md, lines: "825"}
+      - {file: docs/ux-desk.md, lines: "219-223"}
+      - {file: docs/asks.md, lines: "985-986"}
+  - id: discuss-artifact.asks.5
+    text: 'The ask opened shows on the left its first words, its plan as itemized steps (mark, title, "after N", runner called "a helper", folder) with their items nested under them, and "How it went" (its chat) folded with a count of actions and helpers.'
+    source:
+      - {file: docs/asks.md, lines: "943-945"}
+      - {file: docs/asks.md, lines: "983-985"}
+  - id: discuss-artifact.asks.6
+    text: 'friday-summary.md is listed as an item under the step whose runner''s session wrote it, quietly marked "wrote".'
+    source:
+      - {file: docs/asks.md, lines: "879-882"}
+      - {file: docs/ux-desk.md, lines: "221-222"}
+  - id: discuss-artifact.asks.7
+    text: 'Opening friday-summary.md puts it on the right as the item in focus, its text open in a document pane, with its discussion beside it.'
+    source:
+      - {file: docs/asks.md, lines: "946-949"}
+      - {file: docs/decisions.md, lines: "11320-11323"}
+  - id: discuss-artifact.asks.8
+    text: 'Every item, the file included, offers Discuss ("Discuss this" under the item).'
+    source:
+      - {file: docs/asks.md, lines: "882-883"}
+      - {file: docs/asks.md, lines: "969-970"}
+  - id: discuss-artifact.asks.9
+    text: 'Discuss on the file starts or finds that file''s own discussion, keyed item:<path> on the session that owns it, not the ask''s main chat.'
+    source:
+      - {file: docs/asks.md, lines: "889"}
+      - {file: docs/asks.md, lines: "969-971"}
+      - {file: docs/asks.md, lines: "873-877"}
+  - id: discuss-artifact.asks.10
+    text: 'On a laptop the discussion opens beside the file in focus, headed "About friday-summary.md · discussion", as the standard session chat with its composer, not a generic text box.'
+    source:
+      - {file: docs/asks.md, lines: "961-962"}
+      - {file: docs/asks.md, lines: "969-972"}
+  - id: discuss-artifact.asks.11
+    text: 'On a phone the discussion takes the file''s place behind a Preview | Discuss switch, shown as "Discuss ·N" once it has messages, with a one-line peek under the preview while it writes.'
+    source: {file: docs/asks.md, lines: "972-975"}
+  - id: discuss-artifact.asks.12
+    text: 'The question "who made the import faster?" is sent as a message in that discussion, and the discussion''s reply appears in the same chat, below it.'
+    source:
+      - {file: docs/asks.md, lines: "969-971"}
+      - {file: docs/asks.md, lines: "678-680"}
+  - id: discuss-artifact.asks.13
+    text: 'The discussion is a sub-agent of the asking session: it has a row in the side bar''s tree, shows in Background while it works, and has its own window (<session>.<n>).'
+    source: {file: docs/asks.md, lines: "663-667"}
+  - id: discuss-artifact.asks.14
+    text: 'The discussion''s parent and the main chat hear nothing while it talks; the person is its audience.'
+    source:
+      - {file: docs/asks.md, lines: "678-680"}
+      - {file: docs/decisions.md, lines: "10847-10848"}
+  - id: discuss-artifact.asks.15
+    text: 'Asking Discuss again, opening the file again, or reloading the desk finds the same discussion with its messages, not a new one.'
+    source:
+      - {file: docs/asks.md, lines: "668-671"}
+      - {file: docs/asks.md, lines: "889"}
+  - id: discuss-artifact.asks.16
+    text: 'The discussion researches before answering, reading its parent''s plan and the files, and can ask its parent for more context, so its reply about the import comes from the work it can read.'
+    source:
+      - {file: docs/asks.md, lines: "673-677"}
+      - {file: docs/asks.md, lines: "918-922"}
+  - id: discuss-artifact.asks.17
+    text: 'A question leaves friday-summary.md unchanged; the discussion of a produced file revises it in place only on request, and then says what changed and shows "new version ready · see it ›".'
+    source:
+      - {file: docs/asks.md, lines: "894-896"}
+      - {file: docs/asks.md, lines: "975"}
+      - {file: docs/asks.md, lines: "676-677"}
+gaps:
+  - 'The docs do not say what the reply to "who made the import faster?" must contain (a name, the commit, a quote from the summary), only that the discussion answers the person''s questions about its item.'
+  - 'The docs do not say how a laptop shows that the discussion is still writing its reply (the one-line peek is the phone''s).'
+  - 'The docs do not say whether the ask''s row in the list or its focus changes when the person opens the file instead of the waiting proposal, which the ask opens on first.'
+  - 'The docs do not say how the person gets back from the discussion to the ask''s plan or the list, nor whether the discussion ends (an item discussion''s end is left to a next phase).'
