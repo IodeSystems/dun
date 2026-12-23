@@ -164,7 +164,7 @@ nodes:
         select: {ask: "Can we summarize", context: "work", view: "asks", panel: "discuss"}
     status: current
     title: "the proposal's discussion beside it"
-    summary: "\"About team-post.md · discussion\": meant to be a sub-agent of the session, keyed by step 3, briefed with the item. In the trials on dev it is the main chat (the lookup's null), so the correction goes to the main agent; the old view's queue pane gets a real discussion."
+    summary: "\"About team-post.md · discussion\": a sub-agent of the session, keyed by step 3, briefed with the item. Since 3fd2ed1e the desk's lookup waits for the owner's session, so the correction goes to the discussion (trials revise-proposal and withdraw-proposal, asks, PASS on 2026-12-22). Was: in the trials on dev it was the main chat (the lookup's null)."
     serves: [AskOpen, DiscussPane, ItemDiscussion, chatRows]
     stuck: "In the Asks view the pane falls back to the main chat (the lookup is null before the owner's initialize and is not tried again: flow-discuss-artifact-asks's stuck point), so the person's correction reaches the main agent, whose rules name no way to revise or withdraw a pending item: Carl's \"the main agent apparently doesn't have the tooling or know that it can\"."
     stuck_at:
