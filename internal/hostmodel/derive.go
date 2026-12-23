@@ -462,9 +462,14 @@ func lightOf(n *node, kids []*node, needs []need) proto.Light {
 func taskID(chat, step string) string { return chat + "#" + step }
 func planID(chat string) string       { return "plan:" + chat }
 func questionID(ask string) string    { return "q:" + ask }
-func liveID(id string) string         { return "live:" + id }
-func requestID(id string) string      { return "req:" + id }
-func fileID(ref string) string        { return "file:" + ref }
+func liveID(id string) string {
+	if strings.HasPrefix(id, "live:") {
+		return id
+	}
+	return "live:" + id
+}
+func requestID(id string) string { return "req:" + id }
+func fileID(ref string) string   { return "file:" + ref }
 
 // absPath is p against dir when it is relative (model.ts abs).
 func absPath(p, dir string) string {
@@ -754,7 +759,7 @@ func Derive(inputs map[string]proto.ModelInput, o Options) []proto.Record {
 		if l.Method == "elicitation/create" {
 			size, need = proto.SizeDetails, "answer"
 		}
-		q := proto.Question{Title: l.Question, Size: size, State: proto.QOpen, Asking: proto.MessageRef{Chat: l.Session}, Need: need, Live: l.Method}
+		q := proto.Question{Title: l.Question, Size: size, State: proto.QOpen, Asking: proto.MessageRef{Chat: l.Session}, Need: need, Live: l.Method, LiveRow: l.Row}
 		put(proto.Record{ID: liveID(l.ID), Type: proto.RecArtifact, Kind: proto.ArtQuestion, Owner: proto.AgentPrincipal(l.Session), Source: srcFor(l.Session), Body: proto.RecordBody(q)})
 	}
 	for i := range yours {

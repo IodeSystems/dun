@@ -1,0 +1,151 @@
+package acpgw
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/iodesystems/dun/internal/dund"
+	"github.com/iodesystems/dun/proto"
+)
+
+// noEngines is a dund spawner that starts none: the model test's dund
+// runs no session of its own.
+type noEngines struct{}
+
+func (noEngines) Spawn(string, []string) (dund.Engine, error) { return nil, errors.New("no engines here") }
+
+// realDund serves an in-process dund on a socket in a short temp dir (a
+// unix socket's path is short), until the test ends or stop is called.
+func realDund(t *testing.T, sock string) (stop func()) {
+	t.Helper()
+	svc, err := dund.New(t.TempDir(), noEngines{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ln, err := net.Listen("unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	go dund.NewServer(svc, dund.UnixPeer).Serve(ln)
+	done := false
+	stop = func() {
+		if !done {
+			done = true
+			ln.Close()
+			svc.Close()
+		}
+	}
+	t.Cleanup(stop)
+	return stop
+}
+
+// modelNote reads the desk's messages until a _dun/model push ok accepts.
+func modelNote(t *testing.T, d *desk, ok func(modelAnswer) bool) modelAnswer {
+	t.Helper()
+	for range 400 {
+		g := d.next()
+		if g.Method != noteModel {
+			continue
+		}
+		var a modelAnswer
+		if err := json.Unmarshal(g.Params, &a); err != nil {
+			t.Fatal(err)
+		}
+		if ok(a) {
+			return a
+		}
+	}
+	t.Fatalf("no %s push", noteModel)
+	return modelAnswer{}
+}
+
+func putsChat(a modelAnswer, id string, state string) bool {
+	for _, d := range a.Deltas {
+		if d.Put != nil && d.Put.ID == id {
+			c, _ := d.Put.Chat()
+			return c.Ask != nil && (state == "" || c.Ask.State == state)
+		}
+	}
+	return false
+}
+
+// The gateway's own tasks reach dund's model as its second source
+// (model_put), the model's changes are pushed to the desk on its
+// connection (_dun/model), /model serves it whole, and a dund restart (a
+// new epoch) is pushed as a reset.
+func TestModelServedPushedAndTheGatewaySource(t *testing.T) {
+	oldRetry, oldPut := modelRetry, modelPutDelay
+	modelRetry, modelPutDelay = 10*time.Millisecond, 10*time.Millisecond
+	t.Cleanup(func() { modelRetry, modelPutDelay = oldRetry, oldPut })
+	dir, err := os.MkdirTemp("", "dund")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(dir) })
+	sock := filepath.Join(dir, "dund.sock")
+	stop := realDund(t, sock)
+
+	s, hs := tasksServer(t, 1)
+	s.Home = t.TempDir()
+	s.msg.dund = func() string { return sock }
+	d := dial(t, hs)
+	g, _ := d.until("initialize answer", isResponse(d.request("initialize", map[string]any{"protocolVersion": 1,
+		"clientCapabilities": map[string]any{"_meta": map[string]any{capSessions: true}}})))
+	if g.Error != nil {
+		t.Fatalf("initialize: %s", g.Error)
+	}
+	s.startModel()
+	caller := "fake:" + d.newSessionIn(t.TempDir())
+	if _, err := createJSON(context.Background(), s.tasks, caller, `{"title":"Tidy the notes"}`); err != nil {
+		t.Fatal(err)
+	}
+	s.modelMark()
+	a := modelNote(t, d, func(a modelAnswer) bool { return putsChat(a, "owner-1", "") })
+	if a.Host != s.Name || a.Epoch == "" || a.Seq == 0 {
+		t.Fatalf("the push: %+v", a)
+	}
+	for _, x := range a.Deltas {
+		if x.Put != nil && x.Put.Host != s.Name {
+			t.Fatalf("a record not stamped with its host: %+v", x.Put)
+		}
+	}
+
+	code, _, body := get(t, hs, "/model", nil)
+	if code != 200 {
+		t.Fatalf("/model: %d %s", code, body)
+	}
+	var snap modelAnswer
+	if err := json.Unmarshal([]byte(body), &snap); err != nil {
+		t.Fatal(err)
+	}
+	ids := map[string]proto.Record{}
+	for _, r := range snap.Records {
+		ids[r.ID] = r
+	}
+	if !snap.Snapshot || ids["owner-1"].Source != "gateway" || ids["plan:owner-1"].Kind != proto.ArtPlan || ids["owner-1#1"].Type != proto.RecTask {
+		t.Fatalf("/model: %s", body)
+	}
+	code, _, body = get(t, hs, "/model?since="+itoa(snap.Seq)+"&epoch="+snap.Epoch, nil)
+	var since modelAnswer
+	if code != 200 || json.Unmarshal([]byte(body), &since) != nil || since.Snapshot || since.Seq != snap.Seq {
+		t.Fatalf("/model since: %d %s", code, body)
+	}
+
+	// dund restarts: a new epoch, pushed as a reset; the gateway puts its
+	// source again, so its tasks are back.
+	stop()
+	realDund(t, sock)
+	r := modelNote(t, d, func(a modelAnswer) bool { return a.Reset })
+	if r.Epoch == a.Epoch {
+		t.Fatalf("a restarted dund keeps its epoch: %+v", r)
+	}
+	modelNote(t, d, func(x modelAnswer) bool { return x.Epoch == r.Epoch && putsChat(x, "owner-1", "") })
+}
+
+func itoa(n uint64) string { b, _ := json.Marshal(n); return string(b) }

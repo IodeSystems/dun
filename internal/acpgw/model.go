@@ -1,0 +1,373 @@
+package acpgw
+
+// The host's model, served (docs/model.md "Serving it"): dund keeps it
+// (internal/dund/model.go); the gateway serves it at /model, follows it
+// (model_subscribe) and pushes each change to the desks connected
+// (_dun/model, on the connection that carries _dunacp/sessions, so through
+// the relay too), and registers its own source into it (model_put): its
+// tasks (agents that are not dun, tasks.go), the live requests of the
+// sessions it holds, and what it alone knows of a session (its title and
+// words from its log, its close, how the desk opens it).
+//
+//	GET /model?since=<seq>&epoch=<epoch>  {host, schema, epoch, seq, snapshot?, records?, deltas?}
+//
+// The push is {host, schema, epoch, seq, deltas} per change, or {host,
+// epoch, seq, reset: true} when the desk must read /model again (dund
+// restarted: a new epoch).
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"errors"
+	"net"
+	"net/http"
+	"strconv"
+	"sync"
+	"time"
+
+	"github.com/iodesystems/dun/proto"
+)
+
+const noteModel = "_dun/model"
+
+var (
+	// modelPutDelay coalesces the gateway source's changes into one put.
+	modelPutDelay = time.Second
+	// modelPutEvery puts the gateway source again, whatever was marked:
+	// what no mark names (a log written by an agent the gateway does not
+	// hold) reaches the model at this pace.
+	modelPutEvery = 15 * time.Second
+	// modelRetry is how long the follower waits before dialing dund again.
+	modelRetry = 2 * time.Second
+)
+
+// modelHub is the gateway's side of the model: where the follower is, and
+// what the gateway source said last.
+type modelHub struct {
+	mu      sync.Mutex
+	epoch   string
+	seq     uint64
+	once    sync.Once
+	on      bool // startModel ran: the gateway source is kept in dund's model
+	timer   *time.Timer
+	lastPut string
+}
+
+// modelDelta is one change as the desk reads it.
+type modelDelta struct {
+	Seq  uint64        `json:"seq"`
+	Put  *proto.Record `json:"put,omitempty"`
+	Gone string        `json:"gone,omitempty"`
+}
+
+// modelAnswer is /model's answer and the push's body.
+type modelAnswer struct {
+	Host     string         `json:"host"`
+	Schema   int            `json:"schema,omitempty"`
+	Epoch    string         `json:"epoch"`
+	Seq      uint64         `json:"seq"`
+	Snapshot bool           `json:"snapshot,omitempty"`
+	Reset    bool           `json:"reset,omitempty"`
+	Records  []proto.Record `json:"records,omitempty"`
+	Deltas   []modelDelta   `json:"deltas,omitempty"`
+}
+
+// answerOf is dund's reply as the desk reads it, each record stamped with
+// this host's name.
+func (s *Server) answerOf(r proto.ModelReply) modelAnswer {
+	a := modelAnswer{Host: s.Name, Schema: r.Schema, Epoch: r.Epoch, Seq: r.Seq, Snapshot: r.Snapshot}
+	for _, rec := range r.Records {
+		rec.Host = s.Name
+		a.Records = append(a.Records, rec)
+	}
+	if a.Snapshot && a.Records == nil {
+		a.Records = []proto.Record{}
+	}
+	for _, d := range r.Deltas {
+		md := modelDelta{Seq: d.Seq, Gone: d.Gone}
+		if d.Put != nil {
+			p := *d.Put
+			p.Host = s.Name
+			md.Put = &p
+		}
+		a.Deltas = append(a.Deltas, md)
+	}
+	return a
+}
+
+// serveModel serves GET /model.
+func (s *Server) serveModel(w http.ResponseWriter, r *http.Request) {
+	if _, ok := s.gate(w, r); !ok {
+		return
+	}
+	if r.Method != http.MethodGet {
+		w.Header().Set("Allow", "GET")
+		http.Error(w, "GET", http.StatusMethodNotAllowed)
+		return
+	}
+	sock := s.msg.dund()
+	if sock == "" {
+		http.Error(w, "the host's model is dund's, and dund is not running", http.StatusServiceUnavailable)
+		return
+	}
+	since, _ := strconv.ParseUint(r.URL.Query().Get("since"), 10, 64)
+	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+	defer cancel()
+	ev, err := dundAsk(ctx, sock, &proto.ModelGet{Since: since, Epoch: r.URL.Query().Get("epoch")})
+	if err != nil {
+		http.Error(w, "dund: "+err.Error(), http.StatusBadGateway)
+		return
+	}
+	rep, ok := ev.Payload.(*proto.ModelReply)
+	if !ok {
+		http.Error(w, "dund does not keep the host's model (an older dund)", http.StatusBadGateway)
+		return
+	}
+	writeJSON(w, http.StatusOK, s.answerOf(*rep))
+}
+
+// startModel follows dund's model and keeps the gateway source in it,
+// until the server closes (UseDund; a test calls it).
+func (s *Server) startModel() {
+	s.model.once.Do(func() {
+		s.model.mu.Lock()
+		s.model.on = true
+		s.model.mu.Unlock()
+		go s.followModel(s.msg.stop)
+	})
+}
+
+// pushModel sends a to every desk that asked for the pushes.
+func (s *Server) pushModel(a modelAnswer) {
+	n := notification(noteModel, a)
+	for _, ag := range s.agentList() {
+		ag.mu.Lock()
+		for c := range ag.peers {
+			if w, ok := c.(sidePeer); ok && w.wantsSide() {
+				c.send(n)
+			}
+		}
+		ag.mu.Unlock()
+	}
+}
+
+// followModel subscribes to dund's model and pushes its changes, dialing
+// again after modelRetry when dund goes; a new epoch is a reset.
+func (s *Server) followModel(stop <-chan struct{}) {
+	for {
+		sock := s.msg.dund()
+		if sock != "" {
+			err := s.followOnce(sock, stop)
+			if err != nil && !errors.Is(err, net.ErrClosed) && !s.closed() {
+				s.Logf("dun-acp: the host's model: %v", err)
+			}
+		}
+		select {
+		case <-stop:
+			return
+		case <-time.After(modelRetry):
+		}
+	}
+}
+
+func (s *Server) followOnce(sock string, stop <-chan struct{}) error {
+	var d net.Dialer
+	c, err := d.Dial("unix", sock)
+	if err != nil {
+		return err
+	}
+	defer c.Close()
+	gone := make(chan struct{}) // followOnce returned
+	defer close(gone)
+	go func() {
+		select {
+		case <-stop:
+		case <-gone:
+		}
+		c.Close()
+	}()
+	h := &s.model
+	h.mu.Lock()
+	since, epoch := h.seq, h.epoch
+	h.mu.Unlock()
+	cmd := proto.NewCommand("model", &proto.ModelSubscribe{Since: since, Epoch: epoch})
+	if err := json.NewEncoder(c).Encode(cmd); err != nil {
+		return err
+	}
+	dec := json.NewDecoder(bufio.NewReader(c))
+	put := time.NewTicker(modelPutEvery)
+	defer put.Stop()
+	events := make(chan proto.Event)
+	errc := make(chan error, 1)
+	go func() {
+		for {
+			var ev proto.Event
+			if err := dec.Decode(&ev); err != nil {
+				errc <- err
+				return
+			}
+			select {
+			case events <- ev:
+			case <-gone:
+				return
+			}
+		}
+	}()
+	for {
+		select {
+		case <-stop:
+			return nil
+		case err := <-errc:
+			return err
+		case <-put.C:
+			s.putModelSource(false)
+		case ev := <-events:
+			if a, ok := ev.Payload.(*proto.Ack); ok {
+				if a.Error != "" {
+					return errors.New(a.Error) // an older dund, or a subscriber dropped behind
+				}
+				continue
+			}
+			rep, ok := ev.Payload.(*proto.ModelReply)
+			if !ok {
+				continue
+			}
+			first := ev.Re == cmd.CID
+			h.mu.Lock()
+			reset := rep.Snapshot && (rep.Epoch != h.epoch || rep.Seq != h.seq)
+			h.epoch, h.seq = rep.Epoch, rep.Seq
+			h.mu.Unlock()
+			switch {
+			case reset:
+				s.pushModel(modelAnswer{Host: s.Name, Schema: rep.Schema, Epoch: rep.Epoch, Seq: rep.Seq, Reset: true})
+			case len(rep.Deltas) > 0:
+				a := s.answerOf(*rep)
+				a.Records = nil
+				s.pushModel(a)
+			}
+			if first {
+				s.putModelSource(true) // a dund restarted forgot it
+			}
+		}
+	}
+}
+
+// modelMark says the gateway source may have changed: put after
+// modelPutDelay.
+func (s *Server) modelMark() {
+	h := &s.model
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.on && h.timer == nil {
+		h.timer = time.AfterFunc(modelPutDelay, func() {
+			h.mu.Lock()
+			h.timer = nil
+			h.mu.Unlock()
+			s.putModelSource(false)
+		})
+	}
+}
+
+// putModelSource registers the gateway source into dund's model when it
+// changed since the last put (or always, with force).
+func (s *Server) putModelSource(force bool) {
+	sock := s.msg.dund()
+	if sock == "" || s.closed() {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	in := s.modelSource(ctx)
+	b, _ := json.Marshal(in)
+	h := &s.model
+	h.mu.Lock()
+	same := string(b) == h.lastPut
+	h.mu.Unlock()
+	if same && !force {
+		return
+	}
+	if _, err := dundAsk(ctx, sock, &proto.ModelPut{Source: "gateway", Input: in}); err != nil {
+		if s.closed() {
+			return
+		}
+		s.Logf("dun-acp: the host's model: put: %v", err)
+		return
+	}
+	h.mu.Lock()
+	h.lastPut = string(b)
+	h.mu.Unlock()
+}
+
+// modelSource is the gateway source (proto.ModelInput): the sessions it has
+// logs of (by the id dund knows a dun session by, else as its tasks name
+// them, "<agent>:<session>" or the owner's id), with their titles, words,
+// closes and, for the ones it holds, where they stand; its own tasks; the
+// live requests it holds open.
+func (s *Server) modelSource(ctx context.Context) proto.ModelInput {
+	rows, _ := s.loggedSessions()
+	if more, _ := s.dundRows(ctx, dundListN, rows); len(more) > 0 {
+		rows = append(rows, more...)
+	}
+	s.markRows(rows)
+	in := proto.ModelInput{}
+	if a := s.dunAgent(ctx); a != nil {
+		in.Agent = a.Name
+	}
+	idOf := map[[2]string]string{} // (agent, session) → the model's id
+	dun := map[string]bool{}
+	for _, a := range s.agentList() {
+		dun[a.Name] = s.isDunAgent(a)
+	}
+	for _, r := range rows {
+		if r.Listed || r.ReviewOf != "" {
+			continue
+		}
+		ms := proto.ModelSession{Agent: r.Agent, Workspace: r.Cwd, Title: r.Title, Prompt: r.Prompt, Last: r.Last, Updated: r.Updated.UTC()}
+		if r.Archived != nil {
+			ms.Archived = &proto.ChatClosed{Reason: r.Archived.Reason, Note: r.Archived.Note, At: r.Archived.At.UTC()}
+		}
+		ms.Parent, ms.SpawnedBy = r.Parent, r.SpawnedBy
+		switch {
+		case r.Dund || dun[r.Agent]:
+			ms.ID = r.SessionID
+			if r.AgentSessionID != "" {
+				ms.ID, ms.OpenID = r.AgentSessionID, r.SessionID
+			}
+		default:
+			ms.ID, ms.OpenID = r.Agent+":"+r.SessionID, r.SessionID
+			if o := s.tasks.ownerBySession(r.Agent, r.SessionID); o != "" {
+				ms.ID = o
+			}
+		}
+		if a := s.agent(r.Agent); a != nil && !r.Dund {
+			a.mu.Lock()
+			if ss := a.sessions[r.SessionID]; ss != nil {
+				ms.Activity = s.livePatch(a, ss, nil).Activity
+			}
+			a.mu.Unlock()
+		}
+		idOf[[2]string{r.Agent, r.SessionID}] = ms.ID
+		in.Sessions = append(in.Sessions, ms)
+	}
+	in.Listing = s.tasks.listing()
+	for _, l := range s.liveAsks() {
+		id := idOf[[2]string{l.Agent, l.SessionID}]
+		if id == "" {
+			id = l.Session
+		}
+		row, _ := json.Marshal(l)
+		in.Live = append(in.Live, proto.ModelLive{ID: l.ID, Session: id, Method: l.Live.Method, Question: l.Question, Row: row})
+	}
+	return in
+}
+
+// closed: the server is closing (its messaging stopped).
+func (s *Server) closed() bool {
+	select {
+	case <-s.msg.stop:
+		return true
+	default:
+		return false
+	}
+}

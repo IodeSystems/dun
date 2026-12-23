@@ -107,6 +107,7 @@ func newMsgHub(s *Server) *msgHub {
 func (s *Server) UseDund() {
 	s.msg.dund = dundMainSocket
 	go s.msg.loop(s.msg.stop)
+	s.startModel() // model.go
 }
 
 // dundMainSocket is dund's own socket (internal/dundcli SocketFile's rule)

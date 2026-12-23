@@ -382,6 +382,7 @@ func (s *Server) pushSide(ctx context.Context) {
 	if len(rows) == 0 && !loops {
 		return
 	}
+	s.modelMark() // what it sends is the gateway source's too (model.go)
 	sort.Slice(rows, func(i, j int) bool { return rows[i].Agent+rows[i].SessionID < rows[j].Agent+rows[j].SessionID })
 	p := map[string]any{"host": s.Name, "rows": rows}
 	if rows == nil {

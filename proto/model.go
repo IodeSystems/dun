@@ -317,8 +317,9 @@ type Question struct {
 	// (AskCard, the choice bar) until phase 4 draws questions themselves.
 	Ask *StepAsk `json:"ask,omitempty"`
 	// Live is a request a running turn waits on (a permission, a form),
-	// the gateway's: its method.
-	Live string `json:"live,omitempty"`
+	// the gateway's: its method, and its row as the gateway lists it.
+	Live    string          `json:"live,omitempty"`
+	LiveRow json.RawMessage `json:"live_row,omitempty"`
 }
 
 // The sizes (Question.Size): how much attention it deserves.
@@ -464,6 +465,9 @@ type ModelLive struct {
 	Session  string `json:"session"`
 	Method   string `json:"method"`
 	Question string `json:"question,omitempty"`
+	// Row is the gateway's row of it, whole, for the panes that answer it
+	// today (the desk's live ask card).
+	Row json.RawMessage `json:"row,omitempty"`
 }
 
 // ModelSession is one session as a source knows it. A field "" is not
