@@ -5,6 +5,8 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -129,5 +131,111 @@ func TestUsageRouteCarriesNoFigureTheLedgerDoesNotReport(t *testing.T) {
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusUnauthorized {
 		t.Errorf("unauthenticated: %d", resp.StatusCode)
+	}
+}
+
+// /usage kind=chat and kind=spend: spend partitioned by chat, in a
+// window. A chat's figure is its own and, rolled up, its sub-chats'; the
+// host's is by context (the folder its log names), then ask, then chat.
+// Nothing the ledger did not report: an uncosted round has no cost, and
+// currencies are kept apart.
+func TestUsageRouteSpendsByChatInAWindow(t *testing.T) {
+	s, hs := newTestServer(t)
+	dir := t.TempDir()
+	s.UsageStatsDir = dir
+	s.Home = t.TempDir()
+	logs := filepath.Join(s.Home, "logs", "fake")
+	if err := os.MkdirAll(logs, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for sid, cwd := range map[string]string{"a": "/w/one", "b": "/w/one", "c": "/w/two"} {
+		h, _ := json.Marshal(logHeader{Version: 1, SessionID: sid, Cwd: cwd})
+		if err := os.WriteFile(filepath.Join(logs, logFileName(sid)), append(h, '\n'), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	l := harness.NewStatsLedger(dir)
+	day := time.Date(2026, 12, 23, 0, 0, 0, 0, time.UTC)
+	at := func(h int) time.Time { return day.Add(time.Duration(h) * time.Hour) }
+	for _, r := range []harness.RoundStat{
+		{Time: at(-2), Session: "a", Prompt: 1, Completion: 1, Cost: 9, Currency: "USD", Costed: true},
+		{Time: at(1), Session: "a", Prompt: 10, Completion: 1, Cost: 0.5, Currency: "USD", Costed: true},
+		{Time: at(2), Session: "a", Child: "child#1", Prompt: 20, Completion: 2, Cost: 0.25, Currency: "USD", Costed: true},
+		{Time: at(3), Session: "b", Prompt: 30, Completion: 3}, // uncosted
+		{Time: at(4), Session: "c", Prompt: 40, Completion: 4, Cost: 3, Currency: "EUR", Costed: true},
+		{Time: at(5), Session: "z", Prompt: 5, Completion: 1, Cost: 0.125, Currency: "USD", Costed: true}, // no log here
+	} {
+		if err := l.Append(r); err != nil {
+			t.Fatal(err)
+		}
+	}
+	get := func(query string, into any) int {
+		t.Helper()
+		req, _ := http.NewRequest(http.MethodGet, hs.URL+"/usage?"+query, nil)
+		req.Header.Set("Authorization", "Bearer tok")
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		b, _ := io.ReadAll(resp.Body)
+		if resp.StatusCode == http.StatusOK && into != nil {
+			if err := json.Unmarshal(b, into); err != nil {
+				t.Fatalf("%s: %v (%s)", query, err, b)
+			}
+		}
+		return resp.StatusCode
+	}
+	win := url.Values{"since": {day.Format(time.RFC3339)}, "until": {day.Add(24 * time.Hour).Format(time.RFC3339)}}
+
+	q := url.Values{"kind": {"chat"}, "session": {"a"}, "since": win["since"], "until": win["until"]}
+	var chat chatSpend
+	if c := get(q.Encode(), &chat); c != 200 || chat.Chat != "a" || chat.Own.Cost != 0.5 || chat.All.Cost != 0.75 || chat.All.Rounds != 2 || len(chat.Chats) != 2 || chat.Chats[1].Chat != "a.1" || chat.Chats[1].Parent != "a" {
+		t.Errorf("chat a today: %d %+v", c, chat)
+	}
+	var allTime chatSpend
+	if c := get("kind=chat&session=a", &allTime); c != 200 || allTime.All.Cost != 9.75 || !allTime.Since.IsZero() {
+		t.Errorf("chat a, all time: %d %+v", c, allTime)
+	}
+	var sub chatSpend
+	if c := get("kind=chat&session=a.1", &sub); c != 200 || sub.Parent != "a" || sub.Own.Cost != 0.25 || sub.All.Cost != 0.25 || len(sub.Chats) != 1 {
+		t.Errorf("chat a.1: %d %+v", c, sub)
+	}
+
+	q = url.Values{"kind": {"spend"}, "since": win["since"], "until": win["until"]}
+	var host hostSpend
+	if c := get(q.Encode(), &host); c != 200 {
+		t.Fatalf("spend: %d", c)
+	}
+	if host.Total.Rounds != 5 || !host.Total.Mixed || host.Total.Costs["USD"] != 0.875 || host.Total.Costs["EUR"] != 3 {
+		t.Errorf("host total: %+v", host.Total)
+	}
+	var got []string
+	for _, c := range host.Contexts {
+		row := c.Context + ":"
+		for _, a := range c.Asks {
+			row += " " + a.Root + "@" + a.Agent
+			for _, ch := range a.Chats {
+				row += "/" + ch.Chat
+			}
+		}
+		got = append(got, row)
+	}
+	want := []string{"/w/two: c@fake/c", "/w/one: a@fake/a/a.1 b@fake/b", ": z@/z"}
+	if strings.Join(got, " | ") != strings.Join(want, " | ") {
+		t.Errorf("partition:\n got %v\nwant %v", got, want)
+	}
+	one := host.Contexts[1]
+	if one.Total.Cost != 0.75 || one.Total.Currency != "USD" || one.Total.Rounds != 3 || one.Total.Costed != 2 {
+		t.Errorf("/w/one: %+v", one.Total)
+	}
+	if b := one.Asks[1]; b.Total.Costed != 0 || b.Total.Currency != "" || b.Total.Cost != 0 || b.Total.Rounds != 1 {
+		t.Errorf("b, uncosted: %+v", b.Total)
+	}
+
+	for _, bad := range []string{"kind=chat", "kind=chat&session=a&since=nope", "kind=spend&since=2026-12-23T00:00:00Z&until=2026-12-22T00:00:00Z"} {
+		if c := get(bad, nil); c != http.StatusBadRequest {
+			t.Errorf("%s: %d", bad, c)
+		}
 	}
 }

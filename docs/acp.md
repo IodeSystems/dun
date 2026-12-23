@@ -286,6 +286,13 @@ Cost has no estimate flag. It is a sum of the costs the gateway reported per
 response. A client that wants "exact" must not assume it. Rounds from before the cost was reported, or a
 provider that reports none, are not in it.
 
+The desk's composer does not show this figure: it shows the chat's spend
+in the person's window, its own and its sub-chats', from the host's
+`/usage?kind=chat` (`internal/acpgw/usage.go`, `harness/spendwindow.go`),
+read again on each `usage_update`. A sub-agent's rounds are in the stats
+ledger under its root session with `child: "child#N"`; that chat is the
+session `<root>.<N>`.
+
 The prompt response carries `usage` (ACP's unstable field, SDK v0.20.0):
 the turn's own totals from `usage.turn_stats`, sub-agents and side calls
 included. `inputTokens` = `prompt` (cached part included), `outputTokens` =

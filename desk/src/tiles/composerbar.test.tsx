@@ -106,8 +106,11 @@ describe("the row by icon", () => {
     expect(plan.textContent).toBe("1/2");
     expect(plan.querySelector(".cDot")).toBeNull(); // nothing waits on the person
     const u = bar().querySelector<HTMLElement>(".cUsage")!;
-    expect(u.textContent).toBe("47.2k$0.31");
-    expect(u.title).toBe("Context 47.2k of 262k · $0.31 this session");
+    // The spend is the window's, from the host (usage/spend.test.tsx); this
+    // host answers none, so no figure stands in for it: not the session's
+    // lifetime cost.
+    expect(u.textContent).toBe("47.2k");
+    expect(u.title).toBe("Context 47.2k of 262k");
     expect(host.querySelector('[role="dialog"], [role="menu"]')).toBeNull();
     expect(byLabel("Send")).toBeTruthy();
   });

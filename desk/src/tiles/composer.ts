@@ -55,6 +55,10 @@ export function usageNums(u: Usage): { used: string; cost?: string; level: "ok" 
   return { used: sig3(u.used), cost, level, title };
 }
 
+/** The context in words: "Context 47.2k of 262k". The spend is the
+ *  window's (usage/spend.ts), not the session's lifetime. */
+export const contextTitle = (u: Usage) => `Context ${sig3(u.used)} of ${sig3(u.size)}`;
+
 /** A span of time, short: 41s, 4m, 1h 5m. */
 export function elapsed(ms: number): string {
   const s = Math.max(0, Math.floor(ms / 1000));
