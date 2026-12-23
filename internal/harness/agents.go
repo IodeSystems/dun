@@ -82,8 +82,8 @@ func (h *Harness) agentRunBrief(briefText string, d stepDispatch) (string, error
 		return "", err
 	}
 	e := &queuedSpawn{what: "sub-agent on a brief", step: "",
-		start: func(bool) (string, error) {
-			return h.agentStartBrief(strings.TrimSpace(briefText), d, iso, mode)
+		start: func(ctx context.Context, _ bool) (string, error) {
+			return h.agentStartBrief(ctx, strings.TrimSpace(briefText), d, iso, mode)
 		}}
 	out, _, err := h.spawnGated(e)
 	if err != nil {
@@ -94,15 +94,16 @@ func (h *Harness) agentRunBrief(briefText string, d stepDispatch) (string, error
 
 // agentStartBrief starts the brief's child (the slot is the caller's).
 // No plan edit, owner line, step registry or step note: there is no step.
-func (h *Harness) agentStartBrief(briefText string, d stepDispatch, iso, mode string) (string, error) {
+func (h *Harness) agentStartBrief(ctx context.Context, briefText string, d stepDispatch, iso, mode string) (string, error) {
 	tier, prov, model, spawnEff := h.spawnChoice("", d)
 	noted := make(chan struct{})
-	ctx := context.WithValue(context.Background(), spawnKey{}, stepSpawn{rules: false, effort: spawnEff, skills: d.skills, sandbox: d.sandbox, budget: d.budget, wall: d.wall, noted: noted})
+	// However it goes, the child's done may proceed once this returns.
+	defer close(noted)
+	ctx = context.WithValue(ctx, spawnKey{}, stepSpawn{rules: false, effort: spawnEff, skills: d.skills, sandbox: d.sandbox, budget: d.budget, wall: d.wall, noted: noted})
 	sa, err := h.spawnAgentFor(ctx, briefText, tier, prov, model, spawnEff, mode, "")
 	if err != nil {
 		return "", err
 	}
-	defer close(noted)
 	eff := ""
 	if sa.effective != "" {
 		eff = " at effort " + sa.effective
@@ -222,10 +223,10 @@ func (h *Harness) stepHasChild(id string) bool {
 	num, ok := h.control.steps[id]
 	h.control.mu.Unlock()
 	if !ok {
-		return h.spawnQueuedFor(id)
+		return h.spawnQueuedFor(id) || h.startingFor(id) != nil
 	}
 	sa := h.agentByID(num)
-	return sa != nil && !sa.isDismissed()
+	return sa != nil && !sa.isDismissed() || h.startingFor(id) != nil
 }
 
 // overlapping is the busy steps (a live or queued child; not id) whose

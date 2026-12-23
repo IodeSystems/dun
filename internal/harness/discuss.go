@@ -74,11 +74,11 @@ func (h *Harness) startDiscussion(key, what, says, brief string) (DiscussResult,
 		running, _ := h.residentAgents()
 		return DiscussResult{}, fmt.Errorf("this session runs %d sub-agents (agents.max %d) or holds its most: Discuss again when one finishes", running, h.agentsMax())
 	}
-	ctx := context.WithValue(context.Background(), discussKey{}, key)
 	var sa *subAgent
-	e := &queuedSpawn{what: what, start: func(bool) (string, error) {
-		var err error
-		sa, err = h.spawnAgentFor(ctx, brief, "", "", "", "", "", "")
+	e := &queuedSpawn{what: what, start: func(ctx context.Context, _ bool) (string, error) {
+		ctx = context.WithValue(ctx, discussKey{}, key)
+		c, err := h.spawnAgentFor(ctx, brief, "", "", "", "", "", "")
+		sa = c
 		if err != nil {
 			return "", err
 		}

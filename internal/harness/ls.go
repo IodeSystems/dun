@@ -139,7 +139,7 @@ func (h *Harness) agentLs() string {
 		lines = append(lines, fmt.Sprintf("%s · child %d · %s · effort %s · %s · %s · %s · %s",
 			label, sa.num, st, eff, sa.who().label(), costLabel(cost, rounds), roundDur(since), oneLine(first, 100)))
 	}
-	queued := h.queuedSpawns()
+	queued := append(h.startingSpawns(), h.queuedSpawns()...)
 	lines = append(lines, queued...)
 	if len(lines) == 0 {
 		return "No sub-agents. dunctl agent run --step N or --brief \"…\" starts one."

@@ -425,6 +425,11 @@ func (h *Harness) handlers(srv *ctl.Server) {
 			h.settlePlan()
 			return "Step " + p.Step + "'s queued sub-agent will not start. Step " + p.Step + " stays as it is.", nil
 		}
+		// A start under way (agentlimits.go): given up, its slot freed, and
+		// the step put back as it was.
+		if p.Child == "" && h.cancelSpawnStart(p.Step, "stopped while it started (dunctl agent stop "+p.Step+")") {
+			return "Step " + p.Step + "'s sub-agent was starting: its start is stopped and its slot freed; the step is put back as it was.", nil
+		}
 		sa, err := h.agentTarget(p.Step, p.Child)
 		if err != nil {
 			return "", err
