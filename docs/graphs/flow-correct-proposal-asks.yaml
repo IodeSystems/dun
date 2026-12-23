@@ -124,7 +124,7 @@ nodes:
     status: current
     title: "the ask open, its proposal in focus"
     summary: "Step 3 · the post for #team: ProposalDoc (team-post.md, \"… the import is 3x faster (Ben) …\"), Approve on the right, Send back and Discuss on the left. Its main chat below the plan."
-    serves: [AskOpen, AskPlan, ProposalDoc, AskAnswerBar]
+    serves: [AskMain, AskPanel, ProposalDoc, AskAnswerBar]
     artifacts:
       - {type: render, target: /mnt/ssd/games/.cache/dun-ux/graphs/trials/approve-proposal-asks/steps/03-click.png, title: "the card, from the approve-proposal trial",
          relevance: "the state every correction starts from", implies: "the card is where a revision must show: the same card, not a new row"}
@@ -143,7 +143,7 @@ nodes:
     status: current
     title: "the proposal's discussion beside it"
     summary: "\"About team-post.md · discussion\": a sub-agent of the session, keyed by step 3, briefed with the item and the verbs to correct it (dunctl revise 3, dunctl withdraw 3 --reason). Since 3fd2ed1e the desk's lookup waits for the owner's session, so the correction goes to the discussion, not the main chat (decision 6, built in phase a)."
-    serves: [AskOpen, DiscussPane, ItemDiscussion, chatRows, discussBrief]
+    serves: [AskMain, DiscussMain, ItemDiscussion, chatRows, discussBrief]
     artifacts:
       - {type: trial, target: /mnt/ssd/games/.cache/dun-ux/trial-revise-proposal-asks-20261222-190858/report.md, title: "revise-proposal, Asks view: PASS (2026-12-22 19:08): the correction went to the discussion",
          relevance: "the Discuss fix walked: Discuss, then Ask about this item, reached the item's discussion", implies: "the lookup must keep waiting for the owner's session (desk/src/plans/Discussion.tsx:67)"}
@@ -165,7 +165,7 @@ nodes:
     status: current
     title: "the same card at v2, revised in discussion"
     summary: "Step 3, the same card and ask (pa1): \"… the import is three times faster (Ben) …\"; its edit row \"Revised in discussion, <time>: v1 → v2 …\", each field's was and now folded; \"The version before\" folded; the discussion still beside it. The parent is told the delta. Built in phase a; differs from the graph's proposal: the edit is a row on the card (ProposalEdits), not a row in the chat."
-    serves: [ProposalDoc, DiscussPane, EditRow, reviseVerb, reviseToParent, askStore, editEntry]
+    serves: [ProposalDoc, DiscussMain, EditRow, reviseVerb, reviseToParent, askStore, editEntry]
     artifacts:
       - {type: trial, target: /mnt/ssd/games/.cache/dun-ux/trial-revise-proposal-asks-20261222-190858/report.md, title: "revise-proposal, Asks view: PASS (2026-12-22 19:08)",
          relevance: "pa1 (step 3) waits with \"three times faster\"; 0 wait with \"3x faster\"; the screen shows \"revised in discussion\"", implies: "the trial's 08-look is this state as reached; it walks again after a change to the card or the verb"}
@@ -188,7 +188,7 @@ nodes:
     status: current
     title: "withdrawn: it leaves Needs you, kept and shown"
     summary: "Step 3 dropped, its line \"Withdrawn by its discussion: drop this, the team does not need the post\" (closedLine), its edits and discussion a tap away; dunctl propose --status pa1 says withdrawn; the proposal is listed closed, so nothing in work needs you; the main chat takes it as news. Built in phase a; differs from the graph's proposal: the discussion is kept, not ended, and no row in the chat says \"Removed step 3\"."
-    serves: [AskPlan, EditRow, withdrawVerb, askStore, editEntry, discussionOf]
+    serves: [AskPanel, EditRow, withdrawVerb, askStore, editEntry, discussionOf]
     artifacts:
       - {type: trial, target: /mnt/ssd/games/.cache/dun-ux/trial-withdraw-proposal-asks-20261222-193648/report.md, title: "withdraw-proposal, Asks view: PASS (2026-12-22 19:36)",
          relevance: "0 wait with \"post for #team\"; pa1 is withdrawn; \"Nothing needs you\"; \"Withdrawn by its discussion: drop this\"; nothing \"dun said\" in the main chat", implies: "the trial's 10-look is this state as reached"}
@@ -224,7 +224,7 @@ nodes:
     phase: a
     title: "a step renamed only by the plan file; --replace refused while step 3 waits"
     summary: "Since phase a's build (decision 5) dunctl plan import --replace is refused while a step waits on the person (here, step 3's proposal), naming dunctl revise and withdraw; once nothing waits, a replace keeps the steps it removes as dropped (KeepDropped), but ids are still the file's. There is no verb to rename a step in place (dunctl plan edit is not built): the agent edits the plan file, and nothing in the chat shows the change. Was (before phase a): --replace replaced the plan whole, with no guard and no record."
-    serves: [AskPlan, chatRows, planImport]
+    serves: [AskPanel, chatRows, planImport]
     stuck: "No verb edits a plain step in place with a visible edit: the plan file is the only way, and the person sees no row for it."
     stuck_at:
       - {file: internal/plansvc/verbs.go, text: "--replace is refused while a step waits on the person"}
@@ -244,7 +244,7 @@ nodes:
     phase: a
     title: "step 2 keeps its id, the new title, the edit in the chat"
     summary: "The agent runs dunctl plan edit 2 --title \"Write Friday's summary for the team\" --why \"the person renamed it\"; step 2's row shows it; the chat shows \"Edited step 2: Write the summary → Write Friday's summary for the team\" with the why."
-    serves: [AskPlan, chatRows, EditRow, planEditVerb, editEntry]
+    serves: [AskPanel, chatRows, EditRow, planEditVerb, editEntry]
     artifacts:
       - {type: doc, target: ux/goals/revise-proposal.md, title: "ux/goals/revise-proposal.md", relevance: "the goal this state is walked in; its states select the nearest state the perf fixture reaches today (the proposal card), as the added state is not in any fixture yet", implies: "a trial of the goal walks this state: its pictures are the evidence, and the fixture must gain the state before it renders as itself"}
   - id: stepdisc
@@ -256,7 +256,7 @@ nodes:
     status: current
     title: "step 2's discussion beside it"
     summary: "A step with files is discussable: its discussion, briefed with the step."
-    serves: [AskOpen, DiscussPane]
+    serves: [AskMain, DiscussMain]
     artifacts:
       - {type: doc, target: docs/asks.md#owners-hear-of-changes-children-ask-parents, title: "owners hear of changes",
          relevance: "a discussion that changed an item's file already tells the owner in one Resolution",
@@ -271,7 +271,7 @@ nodes:
     phase: a
     title: "the discussion says what it would change; the title stays"
     summary: "A step's discussion changes what the step made in place, but for the step itself only says what it would change; a sub-agent's file edit is limited to its own step's details, and a discussion has no step."
-    serves: [DiscussPane, AskPlan]
+    serves: [DiscussMain, AskPanel]
     stuck: "A discussion cannot edit its own item's title or details, and nothing in the chat would show it if the parent did."
     stuck_at:
       - {file: internal/harness/discuss.go, text: "anything else, say what you would change; your report takes it to your parent"}
@@ -288,17 +288,17 @@ nodes:
     phase: a
     title: "the same step, the new title, the edit in both chats"
     summary: "Step 2 \"Write Friday's summary for the team\"; the discussion and the main chat each show \"Edited step 2: Write the summary → Write Friday's summary for the team\"; the owner is told in one Resolution."
-    serves: [AskPlan, DiscussPane, chatRows, EditRow, planEditVerb, editEntry]
+    serves: [AskPanel, DiscussMain, chatRows, EditRow, planEditVerb, editEntry]
     artifacts:
       - {type: doc, target: ux/goals/revise-proposal.md, title: "ux/goals/revise-proposal.md", relevance: "the goal this state is walked in; its states select the nearest state the perf fixture reaches today (the proposal card), as the added state is not in any fixture yet", implies: "a trial of the goal walks this state: its pictures are the evidence, and the fixture must gain the state before it renders as itself"}
 
 edges:
-  - {from: ask, to: discussing, kind: click, label: "Discuss", step: 4, status: current, spec: correct.discuss, serves: [AskAnswerBar, DiscussPane, ItemDiscussion]}
+  - {from: ask, to: discussing, kind: click, label: "Discuss", step: 4, status: current, spec: correct.discuss, serves: [AskAnswerBar, DiscussMain, ItemDiscussion]}
   - {from: discussing, to: revised, kind: type, label: "change '3x faster' to 'three times faster' in the proposal", step: 6, status: current, spec: correct.revise, serves: [discussBrief, reviseVerb, askStore, editEntry]}
   - {from: discussing, to: withdrawn, kind: type, label: "drop this, the team does not need the post", step: 6, status: current, spec: correct.withdraw, serves: [discussBrief, withdrawVerb, askStore, editEntry]}
   - {from: revised, to: one, kind: click, label: "work", step: 8, status: current, spec: correct.list, serves: [AskRow, asksData]}
   - {from: ask, to: stepEdited, kind: type, label: "call step 2 'Write Friday's summary for the team'", step: 4, status: added, phase: a, spec: correct.step, serves: [briefs, planEditVerb, editEntry]}
-  - {from: ask, to: stepdisc, kind: click, label: "Discuss this", step: 4, status: current, spec: correct.stepdisc.open, serves: [DiscussPane]}
+  - {from: ask, to: stepdisc, kind: click, label: "Discuss this", step: 4, status: current, spec: correct.stepdisc.open, serves: [DiscussMain]}
   - {from: stepdisc, to: stepdiscEdited, kind: type, label: "call this step 'Write Friday's summary for the team'", step: 6, status: added, phase: a, spec: correct.stepdisc, serves: [discussBrief, planEditVerb, editEntry]}
   - {from: ask, to: replaced, kind: type, label: "call step 2 'Write Friday's summary for the team'", step: 4, status: removed, phase: a, spec: correct.step.today, serves: [briefs, planImport]}
   - {from: stepdisc, to: stepdiscSaid, kind: type, label: "call this step 'Write Friday's summary for the team'", step: 6, status: removed, phase: a, spec: correct.stepdisc.today, serves: [discussBrief]}

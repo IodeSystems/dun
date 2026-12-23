@@ -120,20 +120,25 @@ nodes:
       - {type: "issue", target: "i_1ma5c4cbda187487vhta4b", title: "Starting a new session takes a while: the window should show up at once and report progress", relevance: "Reported against this step: the wait between Start and a usable window.", implies: "The window must paint at once and say what it waits on; its open unknown is whether real progress can reach the desk before session/new answers."}
       - {type: "ref", target: "~/local/src/iodesystems/guidelines/playbook.md#3-rules-every-screen-keeps", title: "guidelines/playbook.md: Rules every screen keeps", relevance: "The rules a screen keeps: you can always talk, chat is the centre, discussing means a chat, show only what is declared, one column on a phone.", implies: "A change here must keep a composer in view and focused, and must not open a bespoke box for a discussion."}
       - {type: "trial", target: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/new-ask-asks/report.md", title: "trial: new-ask in the asks view (PASS)", relevance: "The trial of ux/goals/new-ask.md in the asks view went through this node (flow-new-ask-asks).", implies: "A change here is checked by re-running this trial: it passes today and must keep passing."}
-  - id: HowItWent
+  - id: FocusedChat
     kind: component
-    status: current
+    status: changed
     group: Asks view
-    title: "How it went"
-    summary: "The ask's own chat (ChatPane of its root session), in place of the item in focus."
+    title: "The ask's chat"
+    summary: >-
+      The ask's own chat: its root session's window (SessionTile, with its
+      composer), the composer focused once it is there. Changed (chat-first-2,
+      5e4ede86): was How it went (HowItWent), a read-only ChatPane in place of
+      the item in focus; now it is the open ask's main pane, and a
+      discussion's too.
     source:
-      - {file: desk/src/asks/AskPane.tsx, symbol: HowItWent}
+      - {file: desk/src/asks/AsksView.tsx, symbol: FocusedChat}
     artifacts:
       - {type: "decision", target: "docs/decisions.md#what-opens-the-signal-of-the-thing-in-focus-carl-2026-12-20", title: "What opens: the signal of the thing in focus (Carl 2026-12-20)", relevance: "Rules what this screen leads with: the thing the person must read or decide on, itemized and open; the process (thinking, tool calls, briefs) folded one click away.", implies: "A change here keeps the focused item open and the process folded behind a summary that hints at churn; no borders, chips or cards to itemize it."}
       - {type: "doc", target: "docs/dun-acp.md#tool-call-groups", title: "docs/dun-acp.md: Tool call groups", relevance: "How tool calls fold into groups with a summary line in the chat.", implies: "The process stays folded with a churn hint (\"▸ 32 tool calls · ✕ 1 failed\"); the answer leads."}
       - {type: "issue", target: "i_1m9vnhgb1carz8dxdqc4nr", title: "Idle check rethought: explicit done/waiting signal, a hidden meta hint, and meta messages as expandable chips", relevance: "The chat here shows dun's meta messages to the person (\"Not from the person: name this session…\").", implies: "Meta text is process, not content: it should fold, and an internal brief should never read as the person's or the agent's words."}
       - {type: "trial", target: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/finished-ask-asks/report.md", title: "trial: finished-ask in the asks view (PASS)", relevance: "The trial of ux/goals/finished-ask.md in the asks view went through this node (flow-finished-ask-asks).", implies: "A change here is checked by re-running this trial: it passes today and must keep passing."}
-      - {type: "finding", finding: "extra", target: "docs/graphs/intent/blind/desk-chat.1.yaml#b14", title: "How it went shows the ask's chat in place", relevance: "How it went replaces the item in focus with the ask's root-session chat; the intent says nothing of reaching an ask's chat this way.", implies: "The intent should say where an ask's own chat is opened, or this route is unchecked.", evidence: [{file: desk/src/asks/AskPane.tsx, symbol: HowItWent}]}
+      - {type: "finding", finding: "extra", target: "docs/graphs/intent/blind/desk-chat.1.yaml#b14", title: "How it went shows the ask's chat in place", relevance: "How it went replaces the item in focus with the ask's root-session chat; the intent says nothing of reaching an ask's chat this way.", implies: "The intent should say where an ask's own chat is opened, or this route is unchecked.", evidence: [{file: desk/src/asks/AsksView.tsx, symbol: FocusedChat}], resolved: "chat-first-2 (5e4ede86): an open ask is its chat now (docs/asks.md, Chat first); How it went is gone."}
   - id: sessionsStore
     kind: store
     status: current
@@ -266,7 +271,7 @@ edges:
   - {from: WaitingLink, to: desk-plans, at: plansView, kind: calls, status: current}
   - {from: ChatPane, to: SessionTile, kind: uses, status: current}
   - {from: FreshChat, to: SessionTile, kind: uses, status: current}
-  - {from: HowItWent, to: ChatPane, kind: uses, status: current}
+  - {from: FocusedChat, to: SessionTile, kind: uses, status: changed}
   - {from: sessionsStore, to: AcpConn, kind: calls, status: current}
   - {from: AcpConn, to: epAcp, kind: calls, status: current}
   - {from: epAcp, to: desk-discuss, at: epDiscuss, kind: calls, status: current, wire: [{file: internal/acpgw/server.go, text: 's.hostRoute("/a/", s.serveACPRoute)'}, {file: internal/acp/discuss.go, text: 'const methodDiscuss = "_dun/discuss"'}]}

@@ -26,19 +26,19 @@ claims:
     text: The discussion is keyed by the owner session and sub-agent number as "session.n", so reopening the same item finds the same discussion again.
     evidence: {file: desk/src/plans/Discussion.tsx, symbol: discussionKey}
   - id: b7
-    node: DiscussPane
+    node: DiscussMain
     text: The discussion pane shows a heading "About <item> · discussion" with a close button, above the item's discussion chat.
     evidence: {file: desk/src/asks/AskPane.tsx, symbol: DiscussPane}
   - id: b8
-    node: DiscussPane
+    node: DiscussMain
     text: In the Asks view the discussion starts at once in chat mode with the standard composer, which is prefilled with the item quoted.
     evidence: {file: desk/src/asks/AskPane.tsx, symbol: DiscussPane}
   - id: b9
-    node: DiscussPane
+    node: DiscussMain
     text: When the item has no discuss target the pane shows the owner's chat, and when there is no target at all it shows nothing.
     evidence: {file: desk/src/asks/AskPane.tsx, symbol: discussTarget}
   - id: b10
-    node: DiscussPane
+    node: DiscussMain
     text: When the discussion has written the focused file, a "new version ready · see it" button appears to jump to the preview.
     evidence: {file: desk/src/asks/AskPane.tsx, symbol: DiscussPane}
   - id: b11

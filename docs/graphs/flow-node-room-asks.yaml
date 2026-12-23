@@ -135,7 +135,7 @@ nodes:
     status: current
     title: "step 2 at work by sub #2, the post (step 3) needing it"
     summary: "The ask open (perf-live): Gather ✓, Write the summary [>] sub #2 working, Proposal: the post for #team (needs: 2) · needs you."
-    serves: [AskOpen, AskPlan]
+    serves: [AskMain, AskPanel]
     artifacts:
       - {type: doc, target: docs/sessions.md#who-is-told, title: "docs/sessions.md: Who is told",
          relevance: "today's one rule for a plan change's notices: whoever works the step, except the writer",
@@ -150,7 +150,7 @@ nodes:
     phase: b
     title: "the root edits step 2; sub #2 told in a hidden notice; step 3 not told"
     summary: "Route sends sub #2 \"step 2 changed while you work it\" (wakes). The post that needs step 2 still says Friday only, and nothing tells its proposal. The person sees no row: the notice is the model's."
-    serves: [AskPlan, route]
+    serves: [AskPanel, route]
     stuck: "Route tells the step's worker and the session agent only: the steps that need the changed one (in this plan) hear of a reopened need, never a changed one, and a discussion is no worker; every notice is hidden from the person."
     stuck_at:
       - {file: internal/plansvc/notice.go, text: "if child && n.ID != o.Skip && n.Owner != o.By {"}
@@ -168,7 +168,7 @@ nodes:
     phase: b
     title: "the edit shown, and who was told; the post marked upstream changed"
     summary: "Step 2's row: \"Edited step 2 by root: … → … · told sub #2\". The post's card: \"upstream changed: step 2 (Write the summary) · Revise\"; its owner is told \"upstream changed\" too."
-    serves: [AskPlan, ProposalDoc, route, downstreamTell, editEntry, EditRow]
+    serves: [AskPanel, ProposalDoc, route, downstreamTell, editEntry, EditRow]
     artifacts:
       - {type: doc, target: docs/asks.md#one-discussion-per-item-carl-2026-12-18, title: "docs/asks.md: one discussion per item", relevance: "the rule a room per node extends; its states select the perf proposal's discussion, the nearest state a fixture reaches today, until perf-live is recorded", implies: "a room keeps the one-per-item rule: the node's room is that discussion, not a second chat"}
   - id: subchat
@@ -180,7 +180,7 @@ nodes:
     status: current
     title: "sub #2's chat"
     summary: "The sub-agent's own window (<session>.2), its run on step 2."
-    serves: [AskOpen, chatRows]
+    serves: [AskMain, chatRows]
     artifacts:
       - {type: doc, target: docs/asks.md#one-discussion-per-item-carl-2026-12-18, title: "docs/asks.md: one discussion per item", relevance: "the rule today's discussion follows: one discussion per item", implies: "a room keeps the one-per-item rule: the node's room is that discussion, not a second chat"}
   - id: childQuiet
@@ -222,7 +222,7 @@ nodes:
     phase: c
     title: "the step's focus; its talk spread over three chats"
     summary: "Items and How it went. What the root told sub #2 is in sub #2's window, what sub #2 asked back is a hidden notice in the root's, the discussion is a third pane: no one place has the step's conversation."
-    serves: [AskOpen, AskPlan]
+    serves: [AskMain, AskPanel]
     stuck: "A node has no conversation of its own: each agent's chat is its own session, and what they say to each other are notices (notifyAndWake, dunctl agent tell) that the desk hides."
     stuck_at:
       - {file: internal/harness/bgjob.go, symbol: notifyAndWake}
@@ -326,8 +326,8 @@ edges:
   - {from: plan, to: deltaShown, kind: type, label: "make step 2 cover Thursday too", step: 2, status: added, phase: b, spec: room.parent-delta, serves: [planEditVerb, route, downstreamTell, editEntry]}
   - {from: subchat, to: childQuiet, kind: type, label: "also list Thursday's commits", step: 2, status: removed, phase: b, spec: room.child-delta.today, serves: [route]}
   - {from: subchat, to: childDelta, kind: type, label: "also list Thursday's commits", step: 2, status: added, phase: b, spec: room.child-delta, serves: [planEditVerb, route, editEntry]}
-  - {from: plan, to: stepFocus, kind: click, label: "Write the summary", step: 2, status: removed, phase: c, spec: room.open.today, serves: [AskPlan]}
-  - {from: plan, to: room, kind: click, label: "Write the summary", step: 2, status: added, phase: c, spec: room.open, serves: [AskPlan, RoomView, nodeRoom]}
+  - {from: plan, to: stepFocus, kind: click, label: "Write the summary", step: 2, status: removed, phase: c, spec: room.open.today, serves: [AskPanel]}
+  - {from: plan, to: room, kind: click, label: "Write the summary", step: 2, status: added, phase: c, spec: room.open, serves: [AskPanel, RoomView, nodeRoom]}
   - {from: plan, to: mentionLost, kind: type, label: "@sub2 keep to ledger", step: 3, status: removed, phase: c, spec: room.negotiate.today, serves: [chatRows]}
   - {from: objection, to: settled, kind: type, label: "@sub2 keep to ledger", step: 3, status: added, phase: c, spec: room.negotiate, serves: [RoomView, mentions, negotiate, nodeRoom]}
   - {from: plan, to: chatLeaks, kind: click, label: "Discuss", step: 2, status: removed, phase: d, spec: room.process.today, serves: [ItemDiscussion, chatRows, leaks]}

@@ -126,7 +126,7 @@ extra:
     node: ChatPane
     text: A chat pane embeds a session's chat in another view and shows "Opening…" until it is loaded.
   - by: ["1:b14", "2:b13"]
-    node: HowItWent
+    node: FocusedChat
     text: How it went puts the ask's root-session chat in place of the item in focus.
   - by: ["1:b15", "2:b14", "2:b3"]
     node: sessionsStore

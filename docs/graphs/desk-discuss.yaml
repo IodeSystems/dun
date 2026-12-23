@@ -57,14 +57,20 @@ nodes:
       - {type: "trial", target: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/discuss-artifact-old/report.md", title: "trial: discuss-artifact in the old view (FAIL)", relevance: "The trial of ux/goals/discuss-artifact.md in the old view went through this node (flow-discuss-artifact-old).", implies: "This trial fails today; a fix that goes through this node is proven when it passes."}
       - {type: "finding", finding: "extra", target: "docs/graphs/intent/blind/desk-discuss.1.yaml#b4", title: "Opening… and the error text in place of the discussion", relevance: "Before the lookup answers the person sees \"Opening its discussion…\"; a failed lookup or start shows the engine's words, or \"The discussion did not start.\"", implies: "The docs leave the refused case as a gap: these words are the build's, to be written down or changed.", evidence: [{file: "desk/src/plans/Discussion.tsx", symbol: "ItemDiscussion"}]}
       - {type: "finding", finding: "extra", target: "docs/graphs/intent/blind/desk-discuss.1.yaml#b8", title: "The composer starts with the item quoted", relevance: "A prefill (the item quoted) becomes the discussion's draft unless the person has one already.", implies: "The docs never ask for a quoted first message: keep it or drop it on purpose, and keep a person's draft over it.", evidence: [{file: "desk/src/plans/Discussion.tsx", symbol: "ItemDiscussion"}]}
-  - id: DiscussPane
+  - id: DiscussMain
     kind: component
-    status: current
+    status: changed
     group: Asks view
-    title: "Discussion beside the item"
-    summary: '"About <item> · discussion" and ✕, over ItemDiscussion in chat mode (the standard composer), or the owner''s chat when the item has no discuss target.'
+    title: "Discussion, in the main pane"
+    summary: >-
+      "Discussing <item>" (and "new version · open ›" once it wrote the
+      file), over ItemDiscussion in chat mode, or the owner's chat
+      (ChatPane) when the item has no discuss target; the composer focused.
+      Changed (chat-first-2, 5e4ede86): was DiscussPane, beside the item in
+      the open ask; now it takes the main pane, "‹ <ask>" back to the
+      ask's chat, the item beside it.
     source:
-      - {file: desk/src/asks/AskPane.tsx, symbol: DiscussPane}
+      - {file: desk/src/asks/AskPane.tsx, symbol: DiscussMain}
       - {file: desk/src/asks/AskPane.tsx, symbol: discussTarget}
     artifacts:
       - {type: "decision", target: "docs/decisions.md#a-discussion-is-a-sub-agent-per-item-started-by-the-asking-engine-carl-2026-12-18", title: "A discussion is a sub-agent per item, started by the asking engine (Carl 2026-12-18)", relevance: "A discussion of an item is its own sub-agent, started by the engine that asked, with the item in its brief.", implies: "Discussing must start (or reopen) that item's sub-agent, never fall back to the main chat; the discussion's answer reaches the owner as a resolution."}
@@ -74,7 +80,7 @@ nodes:
       - {type: "doc", target: "docs/notes/artifact-chat-subagent-spawn.md", title: "docs/notes/artifact-chat-subagent-spawn.md", relevance: "The spawn path and ownership record for chatting with a file linked from a chat, owned through its parent session.", implies: "Discussing a file must spawn its artifact chat through the parent: the path exists in the research, not yet in this view."}
       - {type: "code", target: "desk/src/asks/AskPane.tsx#discussTarget", title: "AskPane.tsx: discussTarget", relevance: "Which session the discussion pane shows for the item in focus.", implies: "It must resolve to the item's discussion; when it resolves to the root the person talks to the wrong agent."}
       - {type: "trial", target: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/discuss-artifact-asks/report.md", title: "trial: discuss-artifact in the asks view (FAIL)", relevance: "The trial of ux/goals/discuss-artifact.md in the asks view went through this node (flow-discuss-artifact-asks).", implies: "This trial fails today; a fix that goes through this node is proven when it passes."}
-      - {type: "finding", finding: "extra", target: "docs/graphs/intent/blind/desk-discuss.1.yaml#b9", title: "An item with no discussion key opens the root's chat in the discussion pane", relevance: "discussTarget gives some items (a named file under no step) a target with no of, and the pane then shows the owner's chat under \"About <item> · discussion\".", implies: "The docs say a discussion is never the main chat: such an item must get its own discussion (item:<ref>) or no Discuss.", evidence: [{file: "desk/src/asks/AskPane.tsx", symbol: "discussTarget"}, {file: "desk/src/asks/AskPane.tsx", symbol: "DiscussPane"}]}
+      - {type: "finding", finding: "extra", target: "docs/graphs/intent/blind/desk-discuss.1.yaml#b9", title: "An item with no discussion key opens the root's chat in the discussion pane", relevance: "discussTarget gives some items (a named file under no step) a target with no of, and the pane then shows the owner's chat under \"About <item> · discussion\".", implies: "The docs say a discussion is never the main chat: such an item must get its own discussion (item:<ref>) or no Discuss.", evidence: [{file: "desk/src/asks/AskPane.tsx", symbol: "discussTarget"}, {file: "desk/src/asks/AskPane.tsx", symbol: "DiscussMain"}]}
   - id: discussStore
     kind: store
     status: current
@@ -193,8 +199,8 @@ nodes:
 edges:
   - {from: ItemDiscussion, to: discussStore, kind: calls, status: current}
   - {from: ItemDiscussion, to: desk-chat, at: ChatPane, kind: uses, status: current}
-  - {from: DiscussPane, to: ItemDiscussion, kind: uses, status: current}
-  - {from: DiscussPane, to: desk-chat, at: ChatPane, kind: uses, status: current}
+  - {from: DiscussMain, to: ItemDiscussion, kind: uses, status: current}
+  - {from: DiscussMain, to: desk-chat, at: ChatPane, kind: uses, status: current}
   - {from: discussStore, to: desk-chat, at: AcpConn, kind: calls, status: current}
   - {from: epDiscuss, to: svcDiscuss, kind: calls, status: current, wire: [{file: internal/acp/discuss.go, text: 'ControlCmd{ID: "discuss", Action: action}'}, {file: cmd/dun/engine.go, text: 'if id == "discuss" {'}]}
   - {from: askCtl, to: desk-plans, at: svcAsks, kind: calls, status: current}

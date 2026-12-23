@@ -12,7 +12,7 @@ seams:
     contract:
       - {op: 'SessionTile', file: desk/src/tiles/SessionTile.tsx, symbol: SessionTile}
       - {op: 'FreshChat', file: desk/src/asks/AsksView.tsx, symbol: FreshChat}
-      - {op: 'HowItWent', file: desk/src/asks/AskPane.tsx, symbol: HowItWent}
+      - {op: 'FocusedChat', file: desk/src/asks/AsksView.tsx, symbol: FocusedChat}
       - {op: 'WaitingLink', file: desk/src/plans/ChatAsks.tsx, symbol: WaitingLink}
       - {op: 'startSession', file: desk/src/store.ts, symbol: startSession}
       - {op: 'resumeSession', file: desk/src/store.ts, symbol: resumeSession}
@@ -20,7 +20,7 @@ seams:
   - to: desk-discuss
     kind: props
     contract:
-      - {op: 'DiscussPane', file: desk/src/asks/AskPane.tsx, symbol: DiscussPane}
+      - {op: 'DiscussMain', file: desk/src/asks/AskPane.tsx, symbol: DiscussMain}
   - to: desk-items
     kind: props
     contract:
@@ -38,6 +38,7 @@ seams:
       - {op: 'AskFocus', file: desk/src/asks/AskPane.tsx, symbol: AskFocus}
       - {op: 'usePlans', file: desk/src/plans/plans.ts, symbol: usePlans}
       - {op: 'openQueue', file: desk/src/store.ts, symbol: openQueue}
+      - {op: 'AskAnswerBar', file: desk/src/plans/AskAnswerBar.tsx, symbol: AskAnswerBar}
 
 nodes:
   - id: App
@@ -210,16 +211,23 @@ nodes:
       - {type: "trial", target: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/new-ask-asks/report.md", title: "trial: new-ask in the asks view (PASS)", relevance: "The trial of ux/goals/new-ask.md in the asks view went through this node (flow-new-ask-asks).", implies: "A change here is checked by re-running this trial: it passes today and must keep passing."}
   - id: AsksDesk
     kind: component
-    status: current
+    status: changed
     group: Asks view
-    title: "Contexts and their asks"
+    title: "The laptop's Asks view: three columns and the panel"
     summary: >-
-      The contexts rail (each "N need you · N working"), + Add a folder,
-      Desk view; the context's asks (Needs you, Working, Done) with New
-      ask; or one ask open (AskOpen).
+      Three resizable columns (Splitter, the widths kept in this browser):
+      the contexts (each "N need you · N working", + New ask under the one
+      open, + Add a folder, Sessions); the context's asks (AskGroups: Needs
+      you, Working, Done); the ask's chat (AskMain), or a new ask's
+      (FreshChat). On the right the ask's panel (AskPanel), or an item
+      opened or discussed (FocusPane) beside the chat. Changed (chat-first-2,
+      5e4ede86): was the rail and the list, an open ask replacing them
+      (AskOpen); now the chat stays in the middle and the columns resize.
     source:
       - {file: desk/src/asks/AsksView.tsx, symbol: AsksDesk}
       - {file: desk/src/asks/AsksView.tsx, symbol: AskGroups}
+      - {file: desk/src/asks/AsksView.tsx, symbol: useCols}
+      - {file: desk/src/Splitter.tsx, symbol: Splitter}
     artifacts:
       - {type: "decision", target: "docs/decisions.md#the-asks-view-contexts-asks-and-the-agent-chain-carl-2026-12-21", title: "The Asks view: contexts, asks and the agent chain (Carl 2026-12-21)", relevance: "Defines what the Asks view is: contexts are the gateway's projects, an ask is one root session and its agent chain, its state derived with nothing stored.", implies: "The view must stay derived from sessions, /plans and your asks (no new store), and the old desk stays beside it until the phases say otherwise."}
       - {type: "doc", target: "docs/asks.md#the-model", title: "docs/asks.md: Contexts and asks: the model", relevance: "The model this node derives: contexts, asks, the agent chain per plan node, items and their discussions.", implies: "State is derived, not stored: a change adds to the derivation (asks/model.ts), not a cache."}
@@ -264,14 +272,21 @@ nodes:
       - {type: "doc", target: "docs/notes/session-start-window.md", title: "docs/notes/session-start-window.md", relevance: "Where the seconds go between asking for a session and its window, and what can report the start before session/new answers.", implies: "The window should be painted at once and say what is happening while the session starts; a change here must not add to the wait."}
       - {type: "code", target: "desk/src/asks/data.ts#startAsk", title: "data.ts: startAsk", relevance: "Starts a session in the context's folder and opens its fresh chat.", implies: "A new ask is a new session at once: an abandoned one must be closed empty and deleted."}
       - {type: "trial", target: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/new-ask-asks/report.md", title: "trial: new-ask in the asks view (PASS)", relevance: "The trial of ux/goals/new-ask.md in the asks view went through this node (flow-new-ask-asks).", implies: "A change here is checked by re-running this trial: it passes today and must keep passing."}
-  - id: AskOpen
+  - id: AskMain
     kind: component
-    status: current
+    status: changed
     group: Asks view
-    title: "One ask, open"
-    summary: 'Left: ‹ <context>, the ask''s title, its plan (AskPlan). Right: the item in focus or How it went. Beside: its discussion when open.'
+    title: "One ask, open: its chat"
+    summary: >-
+      The main pane: the ask's title (‹ All asks on a phone), Plan &
+      artifacts; under it the ask's own chat (FocusedChat) with what waits
+      on the person over it (NeedsBar); a discussion's chat (DiscussMain),
+      or on a phone an item opened, in its place under "‹ <ask>". Changed
+      (chat-first-2, 5e4ede86): was AskOpen, the ask's plan on the left and
+      the item in focus on the right, its chat one click away (How it went).
     source:
-      - {file: desk/src/asks/AsksView.tsx, symbol: AskOpen}
+      - {file: desk/src/asks/AsksView.tsx, symbol: AskMain}
+      - {file: desk/src/asks/AsksView.tsx, symbol: useRootKey}
     artifacts:
       - {type: "decision", target: "docs/decisions.md#the-asks-view-contexts-asks-and-the-agent-chain-carl-2026-12-21", title: "The Asks view: contexts, asks and the agent chain (Carl 2026-12-21)", relevance: "Defines what the Asks view is: contexts are the gateway's projects, an ask is one root session and its agent chain, its state derived with nothing stored.", implies: "The view must stay derived from sessions, /plans and your asks (no new store), and the old desk stays beside it until the phases say otherwise."}
       - {type: "decision", target: "docs/decisions.md#what-opens-the-signal-of-the-thing-in-focus-carl-2026-12-20", title: "What opens: the signal of the thing in focus (Carl 2026-12-20)", relevance: "Rules what this screen leads with: the thing the person must read or decide on, itemized and open; the process (thinking, tool calls, briefs) folded one click away.", implies: "A change here keeps the focused item open and the process folded behind a summary that hints at churn; no borders, chips or cards to itemize it."}
@@ -280,37 +295,43 @@ nodes:
       - {type: "trial", target: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/approve-proposal-asks/report.md", title: "trial: approve-proposal in the asks view (PASS)", relevance: "The trial of ux/goals/approve-proposal.md in the asks view went through this node (flow-approve-proposal-asks).", implies: "A change here is checked by re-running this trial: it passes today and must keep passing."}
       - {type: "trial", target: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/discuss-artifact-asks/report.md", title: "trial: discuss-artifact in the asks view (FAIL)", relevance: "The trial of ux/goals/discuss-artifact.md in the asks view went through this node (flow-discuss-artifact-asks).", implies: "This trial fails today; a fix that goes through this node is proven when it passes."}
       - {type: "trial", target: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/finished-ask-asks/report.md", title: "trial: finished-ask in the asks view (PASS)", relevance: "The trial of ux/goals/finished-ask.md in the asks view went through this node (flow-finished-ask-asks).", implies: "A change here is checked by re-running this trial: it passes today and must keep passing."}
-  - id: AskPlan
+  - id: AskPanel
     kind: component
-    status: current
+    status: changed
     group: Asks view
-    title: "The ask's plan and items"
+    title: "Plan & artifacts"
     summary: >-
-      Its top items (files it wrote), its steps (mark, title, after N, by a
-      helper) with their items, and "▸ How it went · N actions" at the foot.
+      The panel beside the ask's chat (a sheet on a phone): what else needs
+      the person, the plan a line a step (mark, title, needs you or
+      withdrawn), and the artifacts (artifactsOf: proposals, the steps'
+      files and reports, and what the person added), each line with Discuss
+      and Open on the right. Changed (chat-first-2, 5e4ede86): was AskPlan,
+      the open ask's left column (StepRow, its items under it, "▸ How it
+      went" at the foot).
     source:
-      - {file: desk/src/asks/AskPane.tsx, symbol: AskPlan}
-      - {file: desk/src/asks/AskPane.tsx, symbol: StepRow}
-      - {file: desk/src/asks/model.ts, symbol: howText}
+      - {file: desk/src/asks/AskPane.tsx, symbol: AskPanel}
+      - {file: desk/src/asks/AskPane.tsx, symbol: stepTip}
     artifacts:
       - {type: "doc", target: "docs/asks.md#the-agent-chain-per-plan-node", title: "docs/asks.md: The agent chain per plan node", relevance: "Each plan step carries its runner and its items; this is what the plan column lists.", implies: "A step with no items still shows its runner; a step's items stay under it."}
       - {type: "decision", target: "docs/decisions.md#the-plan-is-a-watched-file-carl-2026-12-17", title: "The plan is a watched file (Carl 2026-12-17)", relevance: "A plan is a file the agent edits and the plan service watches; what this node shows is read back from it.", implies: "Keys built from the plan read back change when the file changes: anything that holds a key across a re-read must survive it."}
       - {type: "issue", target: "i_1ma631mhze31nk65qx9ahp", title: "One plan: an ask step the store holds never reaches the plan file an agent edits", relevance: "The plan this node reads can disagree with the plan file the agent edits: an ask step lives only in the store.", implies: "Anything derived from the plan (steps, items, an ask's state) must use the one plan; counting steps two ways is the bug."}
       - {type: "decision", target: "docs/decisions.md#an-ask-is-a-blocker-node-the-blocking-call-is-its-sugar-carl-2026-12-18", title: "An ask is a blocker node; the blocking call is its sugar (Carl 2026-12-18)", relevance: "An ask is a node in the plan that blocks the step after it; the screen shows that node.", implies: "When the plan closes, its ask nodes go with it: a view of a finished ask must keep what came of them some other way."}
-      - {type: "code", target: "desk/src/asks/AskPane.tsx#StepRow", title: "AskPane.tsx: StepRow", relevance: "One step: its runner, its state and its items.", implies: "A step's items come from its messages (\"wrote\", \"refers to\"); a closed plan has no steps to list."}
+      - {type: "code", target: "desk/src/asks/AskPane.tsx#AskPanel", title: "AskPane.tsx: AskPanel", relevance: "The panel: needs, the plan a line a step, the artifacts, each line with Discuss and Open named for its item.", implies: "A line never cuts its name off; Discuss shows only where the item has a discussion (discussTarget)."}
       - {type: "trial", target: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/approve-proposal-asks/report.md", title: "trial: approve-proposal in the asks view (PASS)", relevance: "The trial of ux/goals/approve-proposal.md in the asks view went through this node (flow-approve-proposal-asks).", implies: "A change here is checked by re-running this trial: it passes today and must keep passing."}
       - {type: "trial", target: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/discuss-artifact-asks/report.md", title: "trial: discuss-artifact in the asks view (FAIL)", relevance: "The trial of ux/goals/discuss-artifact.md in the asks view went through this node (flow-discuss-artifact-asks).", implies: "This trial fails today; a fix that goes through this node is proven when it passes."}
       - {type: "trial", target: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/finished-ask-asks/report.md", title: "trial: finished-ask in the asks view (PASS)", relevance: "The trial of ux/goals/finished-ask.md in the asks view went through this node (flow-finished-ask-asks).", implies: "A change here is checked by re-running this trial: it passes today and must keep passing."}
-      - {type: "finding", finding: "extra", target: "docs/graphs/intent/blind/desk-layout.1.yaml#b16", title: "Files written listed above the steps; an action count on How it went", relevance: "The intent nests items under their steps; the build also lists the ask's own files at the top and counts actions on How it went.", implies: "Top-level files and the action count are design the docs do not hold; docs/asks.md should say them or the plan drops them.", evidence: [{file: desk/src/asks/AskPane.tsx, symbol: AskPlan}, {file: desk/src/asks/model.ts, symbol: howText}]}
+      - {type: "finding", finding: "extra", target: "docs/graphs/intent/blind/desk-layout.1.yaml#b16", title: "Files written listed above the steps; an action count on How it went", relevance: "The intent nests items under their steps; the build also lists the ask's own files at the top and counts actions on How it went.", implies: "Top-level files and the action count are design the docs do not hold; docs/asks.md should say them or the plan drops them.", evidence: [{file: desk/src/asks/AskPane.tsx, symbol: AskPanel}, {file: desk/src/asks/model.ts, symbol: howText}]}
   - id: FocusPane
     kind: component
-    status: current
+    status: changed
     group: Asks view
     title: "Item in focus"
     summary: >-
       By the focus key (ask:, step:, item:, yours:): AskFocus, StepFocus,
       ItemFocus; an unknown key (an item re-keyed by a plan read) falls to
-      the Overview, "Nothing needs you here".
+      the Overview, "Nothing needs you here". Changed (chat-first-2,
+      5e4ede86): it opens beside the ask's chat (the laptop's panel), or in
+      its place on a phone, not in the open ask's right column.
     source:
       - {file: desk/src/asks/AskPane.tsx, symbol: FocusPane}
       - {file: desk/src/asks/AskPane.tsx, symbol: Overview}
@@ -322,6 +343,38 @@ nodes:
       - {type: "trial", target: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/discuss-artifact-asks/report.md", title: "trial: discuss-artifact in the asks view (FAIL)", relevance: "The trial of ux/goals/discuss-artifact.md in the asks view went through this node (flow-discuss-artifact-asks).", implies: "This trial fails today; a fix that goes through this node is proven when it passes."}
       - {type: "trial", target: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/finished-ask-asks/report.md", title: "trial: finished-ask in the asks view (PASS)", relevance: "The trial of ux/goals/finished-ask.md in the asks view went through this node (flow-finished-ask-asks).", implies: "A change here is checked by re-running this trial: it passes today and must keep passing."}
       - {type: "finding", finding: "extra", target: "docs/graphs/intent/blind/desk-layout.1.yaml#b17", title: "An unknown focus key falls back to \"Nothing needs you here\"", relevance: "When a plan re-read re-keys an item, the focus pane loses it and shows the Overview; the intent says an ask opens on its first need.", implies: "This fallback is how the discuss-artifact trial gets stuck: focus keys must survive a plan re-read, or the fallback must go to the first need.", evidence: [{file: desk/src/asks/AskPane.tsx, symbol: Overview}, {file: docs/asks.md, lines: "946-951"}]}
+  - id: NeedsBar
+    kind: component
+    status: added
+    group: Asks view
+    title: "Needs you, over the chat"
+    summary: >-
+      The ask's one proposal or question over its chat, with its answer bar
+      (Approve on the right), Review and Discuss. Added (chat-first-2,
+      5e4ede86): the trial approve-proposal found the chat asking for an
+      approval with no Approve on screen.
+    source:
+      - {file: desk/src/asks/AskPane.tsx, symbol: NeedsBar}
+    artifacts:
+      - {type: "doc", target: "docs/asks.md#chat-first-a-prototype-carl-2026-12-22", title: "docs/asks.md: Chat first, a prototype (Carl 2026-12-22)", relevance: "What waits on the person sits over the chat with its answer bar, Approve on the right.", implies: "One pending ask shows here; several are listed in the panel's Needs you, and the bar shows none."}
+      - {type: "code", target: "desk/src/asks/AskPane.tsx#NeedsBar", title: "AskPane.tsx: NeedsBar", relevance: "The bar: the one non-live ask the open ask holds, answered in place.", implies: "An answer refreshes the plans at once; Discuss opens the ask's discussion in the main pane."}
+  - id: AsksPhone
+    kind: component
+    status: added
+    group: Asks view
+    title: "The phone's Asks view"
+    summary: >-
+      One column at a time: the asks across the contexts (New ask in the
+      folder last asked in, "in <context> ▾" to change it), then an ask's
+      chat full screen (AskMain), its head opening the plan and artifacts as
+      a sheet (AskPanel). Added (chat-first-2, 5e4ede86): the narrow layout,
+      apart from the laptop's columns.
+    source:
+      - {file: desk/src/asks/AsksView.tsx, symbol: AsksPhone}
+      - {file: desk/src/asks/data.ts, symbol: newAskIn}
+    artifacts:
+      - {type: "doc", target: "docs/asks.md#chat-first-a-prototype-carl-2026-12-22", title: "docs/asks.md: Chat first, a prototype (Carl 2026-12-22)", relevance: "The prototype's layout, of which this is the narrow form.", implies: "A phone shows one column: the list, the chat, or the panel as a sheet; never two at once."}
+      - {type: "code", target: "desk/src/asks/AsksView.tsx#AsksPhone", title: "AsksView.tsx: AsksPhone", relevance: "The phone's list, chat and sheet, chosen by the route.", implies: "Back (‹ All asks) clears the ask, the item and the sheet together."}
   - id: asksRoute
     kind: route
     status: current
@@ -342,14 +395,15 @@ nodes:
       - {type: "finding", finding: "extra", target: "docs/graphs/intent/blind/desk-layout.1.yaml#b18", title: "The Asks view's place is not in the URL", relevance: "The route (context, ask, focus, chat, discuss, fresh) lives in the page only; the intent says nothing either way.", implies: "A reload or a shared link loses the open ask; whether an ask should be linkable is a decision for Carl.", evidence: [{file: desk/src/asks/data.ts, symbol: Route}, {file: desk/src/asks/data.ts, symbol: go}]}
   - id: asksData
     kind: store
-    status: current
+    status: changed
     group: Asks view
     title: "useAsks"
-    summary: "Every context and ask, re-read every 4 s while shown and at each turn's end, put through asksOf (model.ts): contexts, asks, steps and items. An item's key is how it was found: \"file:<path>\" from a step's files, \"ref:<path>\" from a chat's words."
+    summary: "Every context and ask, re-read every 4 s while shown and at each turn's end, put through asksOf (model.ts): contexts, asks, steps and items. Changed (chat-first-2, 5e4ede86): artifacts are declared, not scraped: artifactsOf (the plan's proposals, the steps' files and reports) and what the person added (useAdded, kept on the gateway), no more refItems from a chat's words."
     source:
       - {file: desk/src/asks/data.ts, symbol: useAsks}
       - {file: desk/src/asks/model.ts, symbol: asksOf}
-      - {file: desk/src/asks/model.ts, symbol: refItems}
+      - {file: desk/src/asks/model.ts, symbol: artifactsOf}
+      - {file: desk/src/asks/data.ts, symbol: useAdded}
       - {file: desk/src/asks/model.ts, symbol: stepsOf}
       - {file: desk/src/asks/data.ts, symbol: textOf}
     artifacts:
@@ -371,7 +425,7 @@ nodes:
     summary: >-
       The neighbouring area at this seam (open it for its own graph).
     artifacts:
-      - {type: "finding", finding: "extra", target: "docs/graphs/intent/blind/desk-layout.1.yaml#b21", title: "Chat windows, the new ask's chat and How it went come from the chat area", relevance: "The layout lays out the chat area's components at this seam; the intent names chats but not where they come from.", implies: "The seam is the contract: a change to SessionTile, FreshChat or HowItWent changes what the layout shows.", evidence: [{file: desk/src/asks/AsksView.tsx, symbol: FreshChat}, {file: desk/src/asks/AskPane.tsx, symbol: HowItWent}]}
+      - {type: "finding", finding: "extra", target: "docs/graphs/intent/blind/desk-layout.1.yaml#b21", title: "Chat windows, the new ask's chat and How it went come from the chat area", relevance: "The layout lays out the chat area's components at this seam; the intent names chats but not where they come from.", implies: "The seam is the contract: a change to SessionTile, FreshChat or FocusedChat changes what the layout shows.", evidence: [{file: desk/src/asks/AsksView.tsx, symbol: FreshChat}, {file: desk/src/asks/AsksView.tsx, symbol: FocusedChat}]}
   - id: desk-discuss
     kind: area
     area: desk-discuss
@@ -424,22 +478,35 @@ edges:
   - {from: EmptyDesk, to: desk-plans, at: plansStore, kind: reads, status: current}
   - {from: PreviousList, to: desk-chat, at: sessionsStore, kind: calls, status: current}
   - {from: AsksView, to: AsksDesk, kind: uses, status: current}
+  - {from: AsksView, to: AsksPhone, kind: uses, status: added}
   - {from: AsksView, to: asksData, kind: reads, status: current}
   - {from: AsksDesk, to: AskRow, kind: uses, status: current}
   - {from: AsksDesk, to: NewAsk, kind: uses, status: current}
   - {from: AsksDesk, to: desk-chat, at: FreshChat, kind: uses, status: current}
-  - {from: AsksDesk, to: AskOpen, kind: uses, status: current}
+  - {from: AsksDesk, to: AskMain, kind: uses, status: changed}
+  - {from: AsksDesk, to: AskPanel, kind: uses, status: changed}
+  - {from: AsksDesk, to: FocusPane, kind: uses, status: changed}
   - {from: AsksDesk, to: desk-items, at: FolderPicker, kind: calls, status: current}
   - {from: AsksDesk, to: asksToggle, kind: calls, status: current}
   - {from: AsksDesk, to: asksRoute, kind: reads, status: current}
   - {from: AskRow, to: asksRoute, kind: calls, status: current}
   - {from: NewAsk, to: desk-chat, at: sessionsStore, kind: calls, status: current}
   - {from: NewAsk, to: asksRoute, kind: calls, status: current}
-  - {from: AskOpen, to: AskPlan, kind: uses, status: current}
-  - {from: AskOpen, to: FocusPane, kind: uses, status: current}
-  - {from: AskOpen, to: desk-chat, at: HowItWent, kind: uses, status: current}
-  - {from: AskOpen, to: desk-discuss, at: DiscussPane, kind: uses, status: current}
-  - {from: AskPlan, to: asksRoute, kind: calls, status: current}
+  - {from: AskMain, to: NeedsBar, kind: uses, status: added}
+  - {from: AskMain, to: FocusPane, kind: uses, status: current}
+  - {from: AskMain, to: desk-chat, at: FocusedChat, kind: uses, status: changed}
+  - {from: AskMain, to: desk-discuss, at: DiscussMain, kind: uses, status: changed}
+  - {from: AskMain, to: asksRoute, kind: reads, status: added}
+  - {from: AskPanel, to: asksRoute, kind: calls, status: current}
+  - {from: AskPanel, to: asksData, kind: reads, status: added}
+  - {from: NeedsBar, to: desk-plans, at: AskAnswerBar, kind: uses, status: added}
+  - {from: NeedsBar, to: asksRoute, kind: calls, status: added}
+  - {from: AsksPhone, to: AskMain, kind: uses, status: added}
+  - {from: AsksPhone, to: AskPanel, kind: uses, status: added}
+  - {from: AsksPhone, to: AskRow, kind: uses, status: added}
+  - {from: AsksPhone, to: NewAsk, kind: uses, status: added}
+  - {from: AsksPhone, to: desk-chat, at: FreshChat, kind: uses, status: added}
+  - {from: AsksPhone, to: asksRoute, kind: reads, status: added}
   - {from: FocusPane, to: desk-plans, at: AskFocus, kind: uses, status: current}
   - {from: FocusPane, to: desk-items, at: ItemFocus, kind: uses, status: current}
   - {from: FocusPane, to: asksRoute, kind: reads, status: current}

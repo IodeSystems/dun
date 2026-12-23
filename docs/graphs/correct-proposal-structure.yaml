@@ -17,28 +17,28 @@ summary: >-
 
 nodes:
   # ---- the desk
-  - id: AskOpen
+  - id: AskMain
     kind: component
     status: current
     group: Desk
     title: "One ask, open"
-    summary: "Left: the ask's title and its plan (AskPlan). Right: the item in focus. Beside: its discussion when open."
+    summary: "The ask's chat in the main pane, its one proposal over it (NeedsBar: Approve, Review, Discuss); Review opens the proposal (AskFocus) beside the chat, Discuss its discussion (DiscussMain) in the main pane. As of chat-first-2 (5e4ede86); it was AskOpen, the plan left and the item in focus right."
     source:
-      - {file: desk/src/asks/AsksView.tsx, symbol: AskOpen}
+      - {file: desk/src/asks/AsksView.tsx, symbol: AskMain}
+      - {file: desk/src/asks/AskPane.tsx, symbol: NeedsBar}
       - {file: desk/src/asks/AskPane.tsx, symbol: AskFocus}
     artifacts:
-      - {type: code, target: desk/src/asks/AsksView.tsx#AskOpen, title: "desk/src/asks/AsksView.tsx#AskOpen", relevance: "the code that carries it today", implies: "the graph's claim is checked against it: a change here must keep the edges drawn"}
-  - id: AskPlan
+      - {type: code, target: desk/src/asks/AsksView.tsx#AskMain, title: "desk/src/asks/AsksView.tsx#AskMain", relevance: "the code that carries it today", implies: "the graph's claim is checked against it: a change here must keep the edges drawn"}
+  - id: AskPanel
     kind: component
     status: current
     group: Desk
-    title: "The ask's plan"
-    summary: "Each step a row (StepRow), its items below. A step's title is the plan's: an edit in place shows here at the next read."
+    title: "The ask's plan and artifacts"
+    summary: "The panel beside the chat: each step a line, the artifacts a line each, with Discuss and Open. A step's title is the plan's: an edit in place shows here at the next read. As of chat-first-2 (5e4ede86); it was AskPlan, a row a step (StepRow) with its items below."
     source:
-      - {file: desk/src/asks/AskPane.tsx, symbol: AskPlan}
-      - {file: desk/src/asks/AskPane.tsx, symbol: StepRow}
+      - {file: desk/src/asks/AskPane.tsx, symbol: AskPanel}
     artifacts:
-      - {type: code, target: desk/src/asks/AskPane.tsx#AskPlan, title: "desk/src/asks/AskPane.tsx#AskPlan", relevance: "the code that carries it today", implies: "the graph's claim is checked against it: a change here must keep the edges drawn"}
+      - {type: code, target: desk/src/asks/AskPane.tsx#AskPanel, title: "desk/src/asks/AskPane.tsx#AskPanel", relevance: "the code that carries it today", implies: "the graph's claim is checked against it: a change here must keep the edges drawn"}
   - id: ProposalDoc
     kind: component
     status: current
@@ -90,17 +90,17 @@ nodes:
          relevance: "the bar's state after a withdrawal: nothing in work needs you", implies: "the bar goes with the open ask; a closed one has none"}
       - {type: decision, target: docs/decisions.md#correcting-a-proposal-revise-withdraw-versions-carl-2026-12-22, title: "Correcting a proposal: decision 1, an approval binds the version shown",
          relevance: "the version on screen is what Approve approves", implies: "a rejection is taken at any version; an approval only at the current one"}
-  - id: DiscussPane
+  - id: DiscussMain
     kind: component
     status: current
     group: Desk
-    title: "Discussion beside the item"
-    summary: "The item's discussion (ItemDiscussion), keyed by its step: it stays attached for as long as the step keeps its id."
+    title: "Discussion, in the main pane"
+    summary: "The item's discussion (ItemDiscussion), keyed by its step, in the main pane in place of the ask's chat: it stays attached for as long as the step keeps its id. As of chat-first-2 (5e4ede86); it was DiscussPane, beside the item."
     source:
-      - {file: desk/src/asks/AskPane.tsx, symbol: DiscussPane}
+      - {file: desk/src/asks/AskPane.tsx, symbol: DiscussMain}
       - {file: desk/src/plans/Discussion.tsx, symbol: discussionKey}
     artifacts:
-      - {type: code, target: desk/src/asks/AskPane.tsx#DiscussPane, title: "desk/src/asks/AskPane.tsx#DiscussPane", relevance: "the code that carries it today", implies: "the graph's claim is checked against it: a change here must keep the edges drawn"}
+      - {type: code, target: desk/src/asks/AskPane.tsx#DiscussMain, title: "desk/src/asks/AskPane.tsx#DiscussMain", relevance: "the code that carries it today", implies: "the graph's claim is checked against it: a change here must keep the edges drawn"}
   - id: ItemDiscussion
     kind: component
     status: current
@@ -148,7 +148,7 @@ nodes:
       sees. Unchanged by phase a: the graph proposed an edit as a row of the
       main chat and of the discussion ("Revised proposal step 3 to v2");
       the build put a proposal's edits on its card instead (ProposalDoc,
-      EditRow), and the withdrawn one as a line on its step (AskPlan). A
+      EditRow), and the withdrawn one as a line on its step (AskPanel). A
       row in the chat itself is not built.
     source:
       - {file: desk/src/sessions.ts, text: "dun's or dund's notice to the model is not what the session said"}
@@ -559,7 +559,7 @@ nodes:
     phase: c
     group: Rooms
     title: "The room's bubbles (new)"
-    summary: "Each post a bubble with its author's name and role (you · root · sub #2 · discussion of step 3 · session \"ledger\"), mentions highlighted, edits and deltas as rows; the composer addresses @members. One view for the old view's queue pane and the Asks view's DiscussPane."
+    summary: "Each post a bubble with its author's name and role (you · root · sub #2 · discussion of step 3 · session \"ledger\"), mentions highlighted, edits and deltas as rows; the composer addresses @members. One view for the old view's queue pane and the Asks view's DiscussMain."
     artifacts:
       - {type: doc, target: docs/asks.md#one-discussion-per-item-carl-2026-12-18, title: "docs/asks.md: one discussion per item", relevance: "the rule the node room (phase c) grows from; there is no code yet", implies: "the room is the item's one discussion, kept append-only, not a second chat"}
   - id: contribution
@@ -594,19 +594,19 @@ nodes:
       - {type: code, target: internal/acpgw/names.go, title: "internal/acpgw/names.go", relevance: "the code the change edits (phase d)", implies: "the change lands here; its tests go in this package"}
 
 edges:
-  - {from: AskOpen, to: AskPlan, kind: uses, status: current}
-  - {from: AskOpen, to: ProposalDoc, kind: uses, status: current}
-  - {from: AskOpen, to: DiscussPane, kind: uses, status: current}
-  - {from: AskOpen, to: AskAnswerBar, kind: uses, status: current}
+  - {from: AskMain, to: AskPanel, kind: uses, status: current}
+  - {from: AskMain, to: ProposalDoc, kind: uses, status: current}
+  - {from: AskMain, to: DiscussMain, kind: uses, status: current}
+  - {from: AskMain, to: AskAnswerBar, kind: uses, status: current}
   - {from: AskAnswerBar, to: epAnswer, kind: calls, status: current, wire: [{file: desk/src/plans/AskAnswerBar.tsx, text: "const b = answerBody(a, v);"}, {file: desk/src/plans/plans.ts, text: 'hostPath(host, "plans/answer")'}, {file: internal/acpgw/server.go, text: 's.hostRoute("/plans/answer", s.servePlansAnswer)'}]}
   - {from: AskAnswerBar, to: epWithdraw, kind: calls, status: current, wire: [{file: desk/src/plans/AskAnswerBar.tsx, text: "const s = await withdrawAsk(a.host, a.id, note.trim());"}, {file: desk/src/plans/plans.ts, text: 'hostPath(host, "plans/withdraw")'}, {file: internal/acpgw/server.go, text: 's.hostRoute("/plans/withdraw", s.servePlansWithdraw)'}]}
   - {from: AskRow, to: asksData, kind: reads, status: current}
-  - {from: AskOpen, to: asksData, kind: reads, status: current}
+  - {from: AskMain, to: asksData, kind: reads, status: current}
   - {from: asksData, to: askStore, kind: reads, status: current, wire: [{file: desk/src/asks/data.ts, text: 'import { refreshPlans, usePlans } from "../plans/plans";'}, {file: internal/acpgw/plans.go, text: 'dundAsk(ctx, sock, &proto.PlanList{})'}]}
-  - {from: DiscussPane, to: ItemDiscussion, kind: uses, status: current}
+  - {from: DiscussMain, to: ItemDiscussion, kind: uses, status: current}
   - {from: ItemDiscussion, to: chatRows, kind: uses, status: current, wire: [{file: desk/src/plans/Discussion.tsx, text: 'import { ChatPane } from "../artifact/ChatPane";'}, {file: desk/src/sessions.ts, text: "dun's or dund's notice to the model is not what the session said"}]}
   - {from: ProposalDoc, to: EditRow, kind: uses, status: current}
-  - {from: AskPlan, to: EditRow, kind: uses, status: current}
+  - {from: AskPanel, to: EditRow, kind: uses, status: current}
   - {from: EditRow, to: editEntry, kind: reads, status: current, wire: [{file: desk/src/plans/ProposalEdits.tsx, text: 'import { editChanges, type ProposalEdit } from "./plans";'}, {file: desk/src/plans/plans.ts, text: "export interface ProposalEdit"}, {file: proto/planasks.go, symbol: ProposalEdit}]}
   - {from: epAnswer, to: askStore, kind: calls, status: current, wire: [{file: internal/acpgw/plans.go, text: 'dundAsk(ctx, sock, &b)'}, {file: internal/dund/planasks.go, text: 'func (s *Service) PlanAnswer(principal string, p proto.PlanAnswer)'}]}
   - {from: epWithdraw, to: askStore, kind: calls, status: current, wire: [{file: internal/acpgw/plans.go, text: "s.tasks.withdraw(b)"}, {file: internal/dund/planasks.go, text: "s.asks.PersonWithdraw(principal, p.ID, p.Reason"}]}
@@ -638,7 +638,7 @@ edges:
   - {from: mentions, to: nodeRoom, kind: reads, status: added, phase: c}
   - {from: negotiate, to: nodeRoom, kind: calls, status: added, phase: c}
   - {from: RoomView, to: nodeRoom, kind: reads, status: added, phase: c}
-  - {from: DiscussPane, to: RoomView, kind: uses, status: added, phase: c}
+  - {from: DiscussMain, to: RoomView, kind: uses, status: added, phase: c}
   - {from: RoomView, to: ProcessFold, kind: uses, status: added, phase: d}
   - {from: contribution, to: nodeRoom, kind: calls, status: added, phase: d}
   - {from: leaks, to: ProcessFold, kind: uses, status: added, phase: d}

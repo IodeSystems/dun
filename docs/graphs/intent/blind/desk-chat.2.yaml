@@ -50,7 +50,7 @@ claims:
     text: The first message typed in a new ask's chat is the ask itself, started as a new root session in that folder.
     evidence: {file: desk/src/asks/AsksView.tsx, symbol: NewAsk}
   - id: b13
-    node: HowItWent
+    node: FocusedChat
     text: How it went shows the ask's own root-session chat in place of the item that was in focus.
     evidence: {file: desk/src/asks/AskPane.tsx, symbol: HowItWent}
   - id: b14
