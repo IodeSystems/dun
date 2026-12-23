@@ -21,13 +21,17 @@ import { startErrorReports } from "./debug/reports";
 import { rtcWords } from "./relay/pathplan";
 import { b64url } from "./relay/bytes";
 import { ownOrigins, placeOf } from "./shell/origin";
-import { takeCreate } from "./shell/systems";
+import { takeCreate, takeJoin } from "./shell/systems";
 import { Landing } from "./shell/Landing";
 
 // Where this page is (shell/origin.ts): an apex with no system of its own
 // is the landing page and nothing else; a system's own origin may have
-// been sent to make a new system (shell/systems.ts newSystem).
+// been sent to make a new system (shell/systems.ts newSystem) or to join
+// one (joinLink): a join code is taken from the address before anything
+// else runs, wherever this page is, and used only at a system's origin.
 const place = placeOf();
+const sentHash = location.hash;
+const sentJoin = takeJoin(sentHash);
 void (async () => {
   if (place.kind === "apex" && !store.popoutId && (await hostless.detect()) && !(await hostless.holdsSystem()) && (await ownOrigins(place.apex))) {
     createRoot(document.getElementById("root")!).render(
@@ -38,8 +42,9 @@ void (async () => {
     return;
   }
   if (place.kind === "system") {
-    const c = await takeCreate(place.label);
+    const c = await takeCreate(place.label, sentHash);
     if (c) hostless.setCreate({ id: b64url(c.id), name: c.name });
+    else if (sentJoin) hostless.setJoin(sentJoin);
   }
   startDesk();
 })();

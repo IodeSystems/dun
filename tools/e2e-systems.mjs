@@ -23,11 +23,17 @@
 //      "Switch to <name>".
 //   5. The lock: a reload shows only the name and the unlock and opens no
 //      tunnel; the authenticator's code unlocks it; Lock locks it again.
+//   6. Joining from another desk: a second Chrome (its own profile: the
+//      corp desk's browser) takes the link Alpha's Add a device gives, by
+//      its landing page's Join one I have; Alpha's origin there takes the
+//      code off the address and joins; Alpha approves it with the code.
+//      The code is in no request, no storage and no address of the second
+//      browser after, and its apex keeps only Alpha's name and address.
 //
 //   CHROME=<chrome> node tools/e2e-systems.mjs <dun-acp> <desk dist> <work dir> <shots dir>
 //
 // make e2e-systems builds both and runs it under a memory cap. Ports
-// 27800 (the relay), 27811 and 27812 (the hosts), 27890 (Chrome's CDP),
+// 27800 (the relay), 27811 and 27812 (the hosts), 27890 and 27891 (the Chromes' CDP),
 // all on 127.0.0.1. It kills only the processes it started; no secret is
 // printed. Exit 1 on a failure.
 import { spawn } from "node:child_process";
@@ -46,7 +52,7 @@ const APEX = `http://localhost:${R}`;
 const RELAY = `http://127.0.0.1:${R}`;
 const CDP = 27890;
 mkdirSync(shots, { recursive: true });
-for (const d of ["relay", "h-alpha", "h-beta", "prof"]) rmSync(`${D}/${d}`, { recursive: true, force: true });
+for (const d of ["relay", "h-alpha", "h-beta", "prof", "prof2"]) rmSync(`${D}/${d}`, { recursive: true, force: true });
 mkdirSync(D, { recursive: true });
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -148,13 +154,13 @@ const DUMP = `(async () => {
 })()`;
 
 // ---- the browser over CDP: one Chrome, one page
-async function browser() {
-  const p = spawn(chrome, ["--headless=new", `--remote-debugging-port=${CDP}`, "--no-sandbox", `--user-data-dir=${D}/prof`, "--no-first-run", "about:blank"], { stdio: "ignore" });
+async function browser(port = CDP, prof = "prof") {
+  const p = spawn(chrome, ["--headless=new", `--remote-debugging-port=${port}`, "--no-sandbox", `--user-data-dir=${D}/${prof}`, "--no-first-run", "about:blank"], { stdio: "ignore" });
   procs.push(p);
   let list;
   for (let i = 0; i < 100 && !list; i++) {
     try {
-      list = await (await fetch(`http://127.0.0.1:${CDP}/json/list`)).json();
+      list = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
     } catch {
       await sleep(100);
     }
@@ -336,15 +342,17 @@ try {
 
   // 1. The landing page, then Alpha.
   await B.go(APEX + "/");
-  await B.waitFor(`!!${btn("Add a system")}`, "the landing page");
+  await B.waitFor(`!!${btn("Make a new one")}`, "the landing page");
   check(!(await B.js(`!!document.querySelector('.sysSwitchCur, nav.sidenav')`)), "the landing page runs no desk");
   await B.shot("01-landing");
-  await B.click(btn("Add a system"));
+  check(await B.js(`!!${btn("Join one I have")}`), "the landing page offers Join one I have");
+  await B.click(btn("Make a new one"));
   const A = await makeSystem("Alpha", "h-alpha", 27811);
   await B.shot("02-alpha");
   // Beta, from Alpha's switcher, kept there.
   await B.click(`document.querySelector('.sysSwitchCur')`);
   await B.click(btn("Add a system…"));
+  await B.click(btn("Make a new one"));
   await B.waitFor(`!!document.querySelector('#newSysName')`, "Alpha's switcher: a new system");
   const Bs = await makeSystem("Beta", "h-beta", 27812);
   check(A.label !== Bs.label, "two systems, two origins");
@@ -441,6 +449,55 @@ try {
   await B.click(btn("Unlock"));
   await B.waitFor(`!!document.querySelector('.sysSwitchCur')`, "the code unlocks it", 30000);
   await B.shot("07-unlocked");
+
+  // 6. Joining Alpha from another desk's browser, by the link.
+  await B.go(A.url + "/");
+  await B.waitFor(`!!document.querySelector('.sysSwitchCur') || !!document.querySelector('#unlockCode')`, "Alpha, to add a device");
+  if (await B.js(`!!document.querySelector('#unlockCode')`)) {
+    await B.set(`document.querySelector('#unlockCode')`, await A.totp());
+    await B.click(btn("Unlock"));
+    await B.waitFor(`!!document.querySelector('.sysSwitchCur')`, "Alpha: unlocked", 30000);
+  }
+  await B.click(btn("Add a device"));
+  await B.waitFor(`!!document.querySelector('[aria-label="The link to open"]')`, "Alpha's Add a device: the link");
+  const link = await B.js(`document.querySelector('[aria-label="The link to open"]').textContent`);
+  const code = await B.js(`document.querySelector('[aria-label="The code"]').textContent`);
+  check(link === `${A.url}/#join=${code}` && new URL(link).search === "", "the link is Alpha's origin with the code in the fragment, no query");
+  check(await B.js(`!!document.querySelector('.sysDialog .sysQR svg')`), "and its QR");
+  await B.shot("08-add-device-link");
+  const C = await browser(CDP + 1, "prof2");
+  await C.go(APEX + "/");
+  await C.waitFor(`!!${btn("Join one I have")}`, "the second browser's landing page");
+  await C.click(btn("Join one I have"));
+  await C.set(`document.querySelector('#joinLink')`, link);
+  await C.set(`document.querySelector('#joinName')`, "Alpha");
+  await C.click(btn("Join"));
+  await C.waitFor(`location.origin === ${JSON.stringify(A.url)} && !!document.querySelector('#joinCode')`, "the second browser at Alpha's origin: Join this system");
+  check((await C.js(`location.href`)) === A.url + "/" && (await C.js(`document.querySelector('#joinCode').value`)) === code, "the code taken off the address, and filled in");
+  await C.shot("09-join-filled");
+  await C.click(btn("Join"));
+  await B.waitFor(`!!document.querySelector('#approveCode')`, "Alpha: the new device asks to be approved", 30000);
+  await B.set(`document.querySelector('#approveCode')`, await A.totp());
+  await B.click(btn("Add the device"));
+  await C.waitFor(`!!document.querySelector('.sysSwitchCur')`, "the second browser is in Alpha: its desk", 30000);
+  await B.waitFor(hasText("is in the system"), "Alpha: the device is in");
+  check((await C.js(`document.querySelector('.sysSwitchName').textContent`)) === "Alpha", "the second browser's switcher names Alpha");
+  await C.shot("10-joined");
+  // The code is nowhere it must not be: the second browser's address, storage and requests.
+  const words = code.split("-").slice(1);
+  const notIn = (text) => !text.includes(code) && !words.some((w) => text.includes(w));
+  check(notIn(await C.js(`location.href`)), "the code is not in the address");
+  for (const origin of [APEX, A.url]) {
+    await C.go(origin + "/");
+    await C.waitFor(`document.readyState === 'complete'`, `the second browser at ${origin}`);
+    for (const [where, text] of await C.js(DUMP)) must(notIn(text), `the second browser's ${origin} ${where} keeps the code`);
+    if (origin === APEX) check((await C.js(`localStorage.getItem('dun.systems')`)) === JSON.stringify([{ name: "Alpha", url: A.url }]), "the second browser's apex keeps Alpha's name and address only");
+  }
+  for (const b of [B, C]) for (const r of b.requests) must(notIn(r.url + r.headers + r.body), `a request carries the code: ${r.url.slice(0, 80)}`);
+  for (const b of [B, C]) for (const f of b.frames) must(!f.payload.includes(code), "a WebSocket frame carries the code");
+  log(`ok: the code in none of ${B.requests.length + C.requests.length} requests, ${B.frames.length + C.frames.length} frames, nor the second browser's storage`);
+  check(C.errs.length === 0, "no page errors in the second browser: " + JSON.stringify(C.errs).slice(0, 600));
+  await C.cdp("Browser.close").catch(() => {});
   check(B.errs.length === 0, "no page errors: " + JSON.stringify(B.errs).slice(0, 600));
   ok = true;
 } catch (e) {

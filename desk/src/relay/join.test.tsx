@@ -1,0 +1,333 @@
+// @vitest-environment happy-dom
+// @vitest-environment-options {"url": "https://8d69f274fbd881fa6e81809919718729.corp.example/"}
+// Joining a system the person has, from another desk (docs/relay.md
+// "Joining a device"): Add a device offers one link (the system's own
+// origin with the code in the fragment) and its QR; that origin takes the
+// code from the address at once and goes into the join with it filled; a
+// code at another system's address joins nothing; the switcher's and the
+// landing page's "Join one I have" keep only a name and an address and go
+// to the system's own origin, under any apex. And the code is nowhere it
+// must not be: no query, no request, no log, no other origin's storage,
+// not in the address once taken.
+
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { renderSVG } from "uqr";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
+
+const HERE = "8d69f274fbd881fa6e81809919718729"; // this page's system (corp)
+const OTHER = "0123456789abcdef0123456789abcdef"; // the personal one, under another apex
+const OTHER_URL = `https://${OTHER}.beta.dun.example`;
+const CODE = "7-guitar-orbit-velvet";
+
+// ---- the relay's pairing: a code issued, a claim made (each test drives it)
+
+let ctl: { accept: (v: any) => void };
+const claims: [string, { nameplate: number; code: string }][] = [];
+vi.mock("./pair", async (orig) => {
+  const real: any = await orig();
+  return {
+    ...real,
+    issue: async () => {
+      let accept!: (v: any) => void;
+      const p = new Promise((res) => (accept = res));
+      ctl = { accept };
+      return { code: CODE, nameplate: 7, expires: Date.now() + 10 * 60_000, accept: () => p, cancel: () => {} };
+    },
+    claim: async (relay: string, c: { nameplate: number; code: string }) => {
+      claims.push([relay, c]);
+      return {};
+    },
+  };
+});
+
+// The issuer's side and the joiner's: real (the label checks are tested
+// on them below) unless a test swaps them.
+let fakeIssuer = false;
+const joins: [string, string | undefined][] = [];
+vi.mock("./flows", async (orig) => {
+  const real: any = await orig();
+  return {
+    ...real,
+    issuerPending: (...a: any[]) =>
+      fakeIssuer
+        ? Promise.resolve({ hello: { t: "hello", kind: "device", name: "Chrome at work", sign: "", dh: "", label: HERE }, first: false, ask: () => ({ op: "add", kind: "device", key: "a2V5", dh: "ZGg=", name: "Chrome at work" }), admit: async () => {}, refuse: async () => {} })
+        : real.issuerPending(...a),
+    joinAsDevice: (...a: any[]) => {
+      if (!fakeIssuer) return real.joinAsDevice(...a);
+      joins.push([a[2], a[3]]);
+      return new Promise(() => {}); // waits for the issuer's approval
+    },
+  };
+});
+
+const app = await import("./app");
+const flows = await import("./flows");
+const { relaySystemID } = await import("./system");
+const { generate } = await import("./devkey");
+const { scanOrigin } = await import("./isolation");
+const { Dialogs, Onboard } = await import("./ui");
+const { SystemSwitch } = await import("../nav/SystemSwitch");
+const { Landing } = await import("../shell/Landing");
+const systems = await import("../shell/systems");
+
+// ---- what leaves the page: every request, socket and log line, recorded
+
+let sent: string[] = [];
+let logged: string[] = [];
+let went: string[] = [];
+let el: HTMLDivElement;
+let root: Root;
+const flush = async () => {
+  for (let i = 0; i < 6; i++) await act(async () => {});
+};
+const shown = async (node: React.ReactNode) => {
+  el = document.createElement("div");
+  document.body.append(el);
+  root = createRoot(el);
+  await act(async () => root.render(node));
+  await flush();
+};
+const button = (text: string) => [...el.querySelectorAll("button")].find((b) => b.textContent?.trim() === text && !b.disabled);
+const click = async (text: string) => {
+  const b = button(text);
+  expect(b, `the button ${text}`).toBeTruthy();
+  await act(async () => b!.click());
+  await flush();
+};
+const type = async (sel: string, v: string) => {
+  const input = el.querySelector(sel) as HTMLInputElement;
+  expect(input, sel).toBeTruthy();
+  const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+  await act(async () => {
+    set.call(input, v);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+};
+const submit = async () => {
+  await act(async () => el.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
+  await flush();
+};
+/** Nothing that left the page, or was logged, or is kept at this origin (but the list's address) carries the code or its words. */
+async function codeNowhere() {
+  const needles = [CODE, ...CODE.split("-").slice(1)];
+  for (const s of [...sent, ...logged]) for (const n of needles) expect(s, "a request or a log line").not.toContain(n);
+  expect(await scanOrigin(needles)).toEqual([]);
+  expect(location.href).not.toContain(CODE);
+}
+
+beforeEach(async () => {
+  sent = [];
+  logged = [];
+  went = [];
+  claims.length = 0;
+  joins.length = 0;
+  fakeIssuer = false;
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (u: any, init?: any) => {
+    sent.push(String(u) + " " + JSON.stringify(init ?? {}));
+    return new Response("", { status: 200 });
+  });
+  (globalThis as any).WebSocket = class {
+    constructor(u: string) {
+      sent.push("ws " + u);
+      throw new Error("no sockets here");
+    }
+  };
+  for (const k of ["log", "info", "warn", "error", "debug"] as const) vi.spyOn(console, k).mockImplementation((...a: unknown[]) => void logged.push(a.map(String).join(" ")));
+  vi.spyOn(location, "assign").mockImplementation((h: string | URL) => void went.push(String(h)));
+  const { keys } = await generate();
+  vi.spyOn(app, "deviceKeys").mockResolvedValue(keys);
+  vi.spyOn(app, "memberKey").mockResolvedValue(undefined);
+  const made = await flows.createSystem("Work", "Chrome at work", keys, location.origin);
+  app.testSet({ on: true, sys: made.sys, relaySys: HERE, label: HERE, hosts: [{ label: "pi5" } as any], dialog: null, join: null, create: null });
+});
+afterEach(() => {
+  if (root) act(() => root.unmount());
+  el?.remove();
+  vi.restoreAllMocks();
+  localStorage.clear();
+  sessionStorage.clear();
+  app.testSet({ on: false, sys: null, dialog: null, join: null, label: "" });
+});
+
+describe("Add a device: one link, its QR, and the address and code apart", () => {
+  it("the link is this system's origin with the code in the fragment, never a query", () => {
+    const link = systems.joinLink(location.origin, CODE);
+    expect(link).toBe(`https://${HERE}.corp.example/#join=${CODE}`);
+    const u = new URL(link);
+    expect(u.search).toBe("");
+    expect(u.pathname).toBe("/");
+    expect(u.hash).toBe(`#join=${CODE}`);
+    // Spaces or capitals as typed are the same code; not a system's address, or not a code, is none.
+    expect(systems.joinLink(location.origin + "/some/path?x=1", " 7 Guitar orbit-velvet ")).toBe(link);
+    expect(() => systems.joinLink("https://corp.example", CODE)).toThrow();
+    expect(() => systems.joinLink(location.origin, "guitar-orbit")).toThrow();
+  });
+
+  it("shows the link, the QR of exactly that link, the address and the code; then the device asks to be approved here", async () => {
+    app.openDialog({ kind: "addDevice" });
+    await shown(<Dialogs />);
+    const link = `https://${HERE}.corp.example/#join=${CODE}`;
+    expect(el.querySelector('[aria-label="The link to open"]')!.textContent).toBe(link);
+    const qr = (html: string) => /<path[^>]* d="([^"]+)"/.exec(html)![1];
+    expect(qr(el.querySelector('[aria-label="The link\'s QR code"]')!.innerHTML)).toBe(qr(renderSVG(link, { ecc: "M", border: 2 })));
+    expect(el.querySelector('[aria-label="The address to open"]')!.textContent).toBe(location.origin);
+    expect(el.querySelector('[aria-label="The code"]')!.textContent).toBe(CODE);
+    expect(el.textContent).toContain("The code works once and expires in");
+    expect(button("Copy the link")).toBeTruthy();
+    // The new device arrives: the person approves it here (the authenticator or a passkey), or refuses it.
+    fakeIssuer = true;
+    await act(async () => ctl.accept({}));
+    await flush();
+    await vi.waitFor(async () => {
+      await act(async () => {});
+      expect(el.textContent).toContain("Chrome at work wants to join Work");
+    });
+    expect(button("Refuse")).toBeTruthy();
+    expect([...el.querySelectorAll("button")].some((b) => b.textContent?.trim() === "Add the device")).toBe(true);
+    // The code went nowhere: the issue is the relay's (mocked here), nothing else was asked.
+    for (const s of sent) expect(s).not.toContain(CODE);
+    for (const s of logged) expect(s).not.toContain(CODE);
+  });
+});
+
+describe("the system's origin, opened with the link", () => {
+  it("takes the code from the address at once, history included, and opens the join with it filled", async () => {
+    const before = history.length;
+    history.replaceState(null, "", `/#join=${CODE}`);
+    expect(location.hash).toBe(`#join=${CODE}`);
+    const c = systems.takeJoin();
+    expect(c).toBe(CODE);
+    expect(location.hash).toBe("");
+    expect(location.href).toBe(`https://${HERE}.corp.example/`);
+    expect(history.length).toBe(before); // replaced, not pushed: no entry keeps it
+    expect(JSON.stringify(history.state)).not.toContain(CODE);
+    // A second look finds nothing; a fragment that is not a code is still taken away.
+    expect(systems.takeJoin()).toBeNull();
+    history.replaceState(null, "", "/#join=not-a-code");
+    expect(systems.takeJoin()).toBeNull();
+    expect(location.hash).toBe("");
+
+    // No system in this browser yet, at its own origin: Join, the code filled, Join focused.
+    app.testSet({ sys: null, phase: "setup", join: c });
+    await shown(<Onboard />);
+    expect(el.textContent).toContain("Join this system");
+    expect((el.querySelector("#joinCode") as HTMLInputElement).value).toBe(CODE);
+    expect(el.textContent).toContain("The code came with the link");
+    expect(document.activeElement?.textContent?.trim()).toBe("Join");
+    fakeIssuer = true;
+    await click("Join");
+    // Claimed at this origin's own relay, as this origin's label: the issuer checks it.
+    expect(claims).toEqual([[location.origin, { nameplate: 7, words: ["guitar", "orbit", "velvet"], code: CODE }]]);
+    expect(joins.map((j) => j[1])).toEqual([HERE]);
+    expect(app.get().join).toBeNull(); // used once
+    await codeNowhere();
+  });
+});
+
+describe("a code at another system's address joins nothing", () => {
+  /** Two ends of a pairing channel, in memory. */
+  function pair() {
+    const q: [any[], any[]] = [[], []];
+    const w: [(() => void)[], (() => void)[]] = [[], []];
+    const end = (me: 0 | 1) => ({
+      /** What this end sent (unread by the other). */
+      outbox: q[1 - me],
+      async send(v: unknown) {
+        q[1 - me].push(JSON.parse(JSON.stringify(v)));
+        w[1 - me].splice(0).forEach((f) => f());
+      },
+      async recv() {
+        while (!q[me].length) await new Promise<void>((r) => w[me].push(r));
+        return q[me].shift();
+      },
+      close() {},
+    });
+    return [end(0), end(1)] as const;
+  }
+
+  it("the issuer refuses a device whose page is another system's", async () => {
+    const sys = app.get().sys!;
+    const [iss, dev] = pair();
+    await dev.send({ t: "hello", kind: "device", name: "Chrome at work", sign: "a2V5", dh: "ZGg=", label: OTHER });
+    await expect(flows.issuerPending(iss as any, sys, await app.deviceKeys(), app.sysOps, async () => {})).rejects.toThrow(/another system's address: nothing was added/);
+    expect(await dev.recv()).toEqual({ t: "refuse", error: expect.stringMatching(/another system/) });
+  });
+
+  it("the joining device refuses a system that is not its page's", async () => {
+    const sys = app.get().sys!;
+    expect(await relaySystemID(sys.id)).not.toBe(OTHER);
+    const { keys } = await generate();
+    const [iss, dev] = pair();
+    const me = { kind: "device", key: btoa(String.fromCharCode(...keys.sign.pub)), dh: btoa(String.fromCharCode(...keys.dh.pub)), name: "phone" };
+    await iss.send({ t: "join", relay: location.origin, system: { id: sys.id, name: sys.name, members: [...sys.members, me] } });
+    await expect(flows.joinAsDevice(dev as any, keys, "phone", OTHER)).rejects.toThrow(/for another system/);
+    expect(dev.outbox.map((m) => m.t)).toEqual(["hello", "error"]); // never "done": nothing joined
+    expect(dev.outbox[0].label).toBe(OTHER);
+  });
+});
+
+describe("Join one I have: from the switcher and from the landing page", () => {
+  it("the switcher asks Join or Make; Join keeps a name and an address only, under another apex, and goes there", async () => {
+    await shown(<SystemSwitch />);
+    await act(async () => (el.querySelector(".sysSwitchCur") as HTMLButtonElement).click());
+    await flush();
+    await click("Add a system…");
+    expect(button("Join one I have")).toBeTruthy();
+    await vi.waitFor(() => expect(button("Make a new one")).toBeTruthy()); // the apex makes its own origins (asked once)
+    const asked = [...sent];
+    await click("Join one I have");
+    await type("#joinLink", `${OTHER_URL}/some/where?q=1#join=${CODE}`);
+    await type("#joinName", "Personal");
+    await submit();
+    // To the system's own origin, the code in the fragment only.
+    expect(went).toEqual([`${OTHER_URL}/#join=${CODE}`]);
+    expect(systems.known()).toEqual([{ name: "Personal", url: OTHER_URL }]);
+    expect(sent).toEqual(asked); // nothing was sent from here for the join
+    // The other system's label only in the list; the code nowhere at this origin.
+    expect(await scanOrigin([OTHER], [{ where: "localStorage[dun.systems]", needles: [OTHER] }])).toEqual([]);
+    await codeNowhere();
+
+    // Kept in this switcher: switching back is one plain navigation, carrying nothing.
+    await act(async () => (el.querySelector(".sysSwitchCur") as HTMLButtonElement).click());
+    await act(async () => (el.querySelector(".sysSwitchCur") as HTMLButtonElement).click());
+    await flush();
+    await click("Personal");
+    expect(went[1]).toBe(`${OTHER_URL}/`);
+  });
+
+  it("the landing page's Join takes the address and the code apart", async () => {
+    await shown(<Landing apex="corp.example" />);
+    expect(button("Make a new one")).toBeTruthy();
+    await click("Join one I have");
+    await type("#joinLink", `${OTHER}.beta.dun.example`); // no scheme: this page's
+    await type("#joinCodeHere", "7 Guitar Orbit Velvet");
+    await type("#joinName", "Personal");
+    await submit();
+    expect(went).toEqual([`${OTHER_URL}/#join=${CODE}`]);
+    expect(systems.known()).toEqual([{ name: "Personal", url: OTHER_URL }]);
+    await codeNowhere();
+  });
+
+  it("says what is wrong, and keeps and sends nothing", async () => {
+    await shown(<Landing apex="corp.example" />);
+    await click("Join one I have");
+    await type("#joinName", "Personal");
+    for (const [link, code, says] of [
+      ["https://evil.example/#join=" + CODE, "", "not a system's address"],
+      [OTHER_URL, "", "The code too"],
+      [OTHER_URL, "guitar orbit", "A code is a number and three words"],
+      [`${OTHER_URL}/?join=${CODE}`, "", "The code too"], // a query is not where a code goes
+      [location.origin + "/#join=" + CODE, "", "this system's own address"],
+    ]) {
+      await type("#joinLink", link);
+      await type("#joinCodeHere", code);
+      await submit();
+      expect(el.querySelector(".err")?.textContent).toContain(says);
+    }
+    expect(went).toEqual([]);
+    expect(systems.known()).toEqual([]);
+  });
+});

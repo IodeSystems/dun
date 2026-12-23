@@ -1,17 +1,17 @@
 // The app at an apex (docs/relay.md "One origin per system", "The landing
 // page"): no system runs here and none is kept here. It lists only what
 // the person chose to keep on this page (a name and an address each), and
-// makes a new system on its own origin. A system's desk runs only at its
-// own address.
+// makes a new system on its own origin, or joins one the person has at
+// its own origin. A system's desk runs only at its own address.
 
 import { useState } from "react";
 import { systemColour } from "./origin";
-import { forgetKnown, labelOf, newSystem, remember, switchTo, useKnown } from "./systems";
+import { forgetKnown, joinAt, labelOf, newSystem, parseJoin, remember, switchTo, useKnown } from "./systems";
 import "./shell.css";
 
 export function Landing({ apex }: { apex: string }) {
   const list = useKnown();
-  const [adding, setAdding] = useState<null | "new" | "have">(null);
+  const [adding, setAdding] = useState<null | "new" | "join">(null);
   return (
     <div className="center shell">
       <main className="shellCard" aria-label="Your systems">
@@ -32,15 +32,7 @@ export function Landing({ apex }: { apex: string }) {
             ))}
           </ul>
         )}
-        {adding === "new" ? <NewSystem apex={apex} close={() => setAdding(null)} /> : adding === "have" ? <HaveOne close={() => setAdding(null)} /> : (
-          <div className="sysButtons">
-            <button onClick={() => setAdding("have")}>I have one</button>
-            <button className="primary" onClick={() => setAdding("new")} autoFocus>
-              Add a system
-            </button>
-          </div>
-        )}
-        <p className="muted small">To join a system you have on another device: there, choose Add a device. It shows the address to open on this one, and a code.</p>
+        {adding === "new" ? <NewSystem apex={apex} close={() => setAdding(null)} /> : adding === "join" ? <JoinOne close={() => setAdding(null)} /> : <AddChoice join={() => setAdding("join")} make={() => setAdding("new")} />}
       </main>
     </div>
   );
@@ -81,35 +73,62 @@ export function NewSystem({ apex, close, keepLabel = "List it on this page" }: {
   );
 }
 
-/** A system the person has: keep its name and address on this page. */
-export function HaveOne({ close }: { close: () => void }) {
+/** Add a system's two ways: join one the person has, or make a new one (null: this page cannot make one). */
+export function AddChoice({ join, make }: { join: () => void; make: (() => void) | null }) {
+  return (
+    <div className="sysButtons">
+      <button onClick={join} autoFocus={!make}>
+        Join one I have
+      </button>
+      {make && (
+        <button className="primary" onClick={make} autoFocus>
+          Make a new one
+        </button>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Joins a system the person has: the link its Add a device gives, or its
+ * address and code apart, and the name to list it by here. Nothing is sent
+ * from this page: it keeps the name and address (keepLabel's list) and goes
+ * to the system's own address, where the code is used.
+ */
+export function JoinOne({ close, keepLabel = "this page" }: { close: () => void; keepLabel?: string }) {
+  const [link, setLink] = useState("");
+  const [code, setCode] = useState("");
   const [name, setName] = useState("");
-  const [url, setUrl] = useState("");
   const [err, setErr] = useState<string | null>(null);
   return (
     <form
       className="shellForm"
+      autoComplete="off"
       onSubmit={(e) => {
         e.preventDefault();
+        const j = parseJoin(link, code);
+        if ("error" in j) return setErr(j.error);
         try {
-          remember(name, url.trim());
-          close();
+          joinAt(name, j.url, j.code);
         } catch (x) {
           setErr(x instanceof Error ? x.message : String(x));
         }
       }}
     >
-      <label htmlFor="haveName">Its name here</label>
-      <input id="haveName" value={name} onChange={(e) => setName(e.target.value)} maxLength={64} autoFocus />
-      <label htmlFor="haveURL">Its address</label>
-      <input id="haveURL" className="mono" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://<id>.app.example" autoCapitalize="none" spellCheck={false} />
+      <p className="muted small">On a device already in it, choose Add a device: it gives a link, or an address and a code.</p>
+      <label htmlFor="joinLink">The link, or the system's address</label>
+      <input id="joinLink" className="mono" value={link} onChange={(e) => (setLink(e.target.value), setErr(null))} placeholder="https://<id>.app.example/#join=…" autoCapitalize="none" autoComplete="off" spellCheck={false} autoFocus />
+      <label htmlFor="joinCodeHere">The code, if the link has none</label>
+      <input id="joinCodeHere" className="mono" value={code} onChange={(e) => (setCode(e.target.value), setErr(null))} placeholder="7-guitar-orbit-velvet" autoCapitalize="none" autoComplete="off" spellCheck={false} />
+      <label htmlFor="joinName">Its name on {keepLabel}</label>
+      <input id="joinName" value={name} onChange={(e) => setName(e.target.value)} maxLength={64} placeholder="Personal" />
       {err && <p className="err">{err}</p>}
       <div className="sysButtons">
         <button type="button" onClick={close}>
           Cancel
         </button>
-        <button className="primary" type="submit" disabled={!name.trim() || !url.trim()}>
-          Keep it
+        <button className="primary" type="submit" disabled={!link.trim() || !name.trim()}>
+          Join
         </button>
       </div>
     </form>

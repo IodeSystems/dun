@@ -2,15 +2,16 @@
 // drawer (docs/relay.md "The switcher and Ctrl+K only switch"): this
 // system's name and colour; opened, the other systems this origin was
 // given (a name each, nothing else of them) whose only action is a plain
-// navigation to their own address, then Add a system, Devices and Lock.
-// Nothing opens by itself.
+// navigation to their own address, then Add a system (join one the person
+// has, at its own address, or make a new one), Devices and Lock. Nothing
+// opens by itself.
 
 import { useEffect, useState } from "react";
 import * as store from "../store";
 import * as app from "../relay/app";
 import { ownOrigins, placeOf, systemColour } from "../shell/origin";
 import { labelOf, switchTo, useKnown } from "../shell/systems";
-import { NewSystem } from "../shell/Landing";
+import { AddChoice, JoinOne, NewSystem } from "../shell/Landing";
 import "../shell/shell.css";
 
 /** The apex new systems are made under, when this page can make them on their own origins (null: not here). */
@@ -35,7 +36,7 @@ export function SystemSwitch({ onDone }: { onDone?: () => void }) {
   const others = useKnown();
   const apex = useApex();
   const [open, setOpen] = useState(false);
-  const [adding, setAdding] = useState(false);
+  const [adding, setAdding] = useState<null | "choose" | "join" | "new">(null);
   if (!sys) return null;
   const done = (f: () => void) => () => {
     setOpen(false);
@@ -44,7 +45,7 @@ export function SystemSwitch({ onDone }: { onDone?: () => void }) {
   };
   return (
     <div className={"sysSwitch" + (open ? " open" : "")}>
-      <button className="sysSwitchCur" aria-expanded={open} aria-label={`System ${sys.name}: switch to another`} onClick={() => (setOpen(!open), setAdding(false))} title="Your systems: each its own address; switching carries nothing">
+      <button className="sysSwitchCur" aria-expanded={open} aria-label={`System ${sys.name}: switch to another`} onClick={() => (setOpen(!open), setAdding(null))} title="Your systems: each its own address; switching carries nothing">
         <span className="sysDot" style={{ background: systemColour(label) }} aria-hidden />
         <span className="sysSwitchName">{sys.name}</span>
         <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden className="sysSwitchChev">
@@ -59,16 +60,20 @@ export function SystemSwitch({ onDone }: { onDone?: () => void }) {
               {k.name}
             </button>
           ))}
-          {adding && apex ? (
+          {adding ? (
             <div className="sysSwitchAdd">
-              <NewSystem apex={apex} close={() => setAdding(false)} keepLabel="Keep it in this switcher" />
+              {adding === "new" && apex ? (
+                <NewSystem apex={apex} close={() => setAdding(null)} keepLabel="Keep it in this switcher" />
+              ) : adding === "join" ? (
+                <JoinOne close={() => setAdding(null)} keepLabel="this switcher" />
+              ) : (
+                <AddChoice join={() => setAdding("join")} make={apex ? () => setAdding("new") : null} />
+              )}
             </div>
           ) : (
-            apex && (
-              <button role="menuitem" className="sysSwitchRow quiet" onClick={() => setAdding(true)}>
-                Add a system…
-              </button>
-            )
+            <button role="menuitem" className="sysSwitchRow quiet" onClick={() => setAdding("choose")}>
+              Add a system…
+            </button>
           )}
           <button role="menuitem" className="sysSwitchRow quiet" onClick={done(() => store.openDevices())}>
             Devices…
