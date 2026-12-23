@@ -54,7 +54,7 @@ claims:
     text: The first message typed in a new ask's chat becomes the ask, in a new root session in the chosen folder.
     evidence: {file: desk/src/asks/AsksView.tsx, symbol: NewAsk}
   - id: b14
-    node: HowItWent
+    node: FocusedChat
     text: Opening "How it went" replaces the item in focus with the chat of the ask's root session.
     evidence: {file: desk/src/asks/AskPane.tsx, symbol: HowItWent}
   - id: b15

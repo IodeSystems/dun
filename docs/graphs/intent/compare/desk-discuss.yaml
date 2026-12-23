@@ -41,7 +41,7 @@ intent:
     note: The sub-agent's own chat shows, but its line is "Your questions about it" with sub-agent N only in the tooltip, not "Discussing with sub-agent N" (Discussion.tsx's comment still says the old words).
   - claim: discuss.9
     status: matched
-    node: DiscussPane
+    node: DiscussMain
     by: ["1:b7", "1:b8", "2:b8"]
     note: The laptop pane matches; the phone's Preview | Discuss switch with "Discuss ·N" (ItemSwitch) is not a node of this graph.
   - claim: discuss.10
@@ -78,7 +78,7 @@ intent:
     note: A review's discussion goes through the gateway (POST /reviews/discuss) and discussreview.go, neither a node or source here; the read-only parent is drawn nowhere.
   - claim: discuss.17
     status: matched
-    node: DiscussPane
+    node: DiscussMain
     by: ["1:b10", "1:b20", "2:b10", "2:b20"]
     note: Both runs see the new-version button and produced vs referenced; neither says a referenced item's change goes to the parent as a proposal.
   - claim: discuss.18
@@ -103,7 +103,7 @@ extra:
     node: ItemDiscussion
     text: The discussion's composer starts with the item quoted, unless the person already has a draft for it.
   - by: ["1:b9", "2:b9", "2:b11"]
-    node: DiscussPane
+    node: DiscussMain
     text: An item with a target but no discussion key shows the owner's (root's) chat in the discussion pane, and an item with no target shows nothing.
   - by: ["1:b12", "2:b13"]
     node: discussStore

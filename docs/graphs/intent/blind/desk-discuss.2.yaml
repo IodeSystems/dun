@@ -30,19 +30,19 @@ claims:
     text: A composer starts with the item quoted when a prefill is given, unless the person already has a draft for that discussion.
     evidence: {file: desk/src/plans/Discussion.tsx, symbol: ItemDiscussion}
   - id: b8
-    node: DiscussPane
+    node: DiscussMain
     text: The pane shows "About <item> · discussion" with a close button, above the item's discussion.
     evidence: {file: desk/src/asks/AskPane.tsx, symbol: DiscussPane}
   - id: b9
-    node: DiscussPane
+    node: DiscussMain
     text: When an item has no discuss target the pane shows the owner's chat with "Opening its chat…" in place of a discussion.
     evidence: {file: desk/src/asks/AskPane.tsx, symbol: DiscussPane}
   - id: b10
-    node: DiscussPane
+    node: DiscussMain
     text: When the discussion has written the item's file, a "new version ready · see it" button appears on the phone, where there is no close button, to return to the preview.
     evidence: {file: desk/src/asks/AskPane.tsx, symbol: DiscussPane}
   - id: b11
-    node: DiscussPane
+    node: DiscussMain
     text: The pane renders nothing at all when the item has no discuss target.
     evidence: {file: desk/src/asks/AskPane.tsx, symbol: discussTarget}
   - id: b12

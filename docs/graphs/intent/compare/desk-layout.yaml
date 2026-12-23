@@ -37,7 +37,7 @@ intent:
     note: The "New ask · writing…" row (AsksView.tsx FreshRow) and the button's place on the context's head are not read.
   - claim: layout.8
     status: matched
-    node: AskOpen
+    node: AskMain
     by: ["1:b15", "1:b16", "2:b17", "2:b18"]
   - claim: layout.9
     status: missing
@@ -46,7 +46,7 @@ intent:
     note: The route's focus "" is the first need's (data.ts Route, cited) and AskPane.tsx's answer bar puts Send back and Discuss left, Approve right; neither run says either.
   - claim: layout.10
     status: matched
-    node: AskOpen
+    node: AskMain
     by: ["1:b22", "1:b23", "2:b17", "2:b23"]
     note: The laptop's discussion beside the item is read; the phone's Preview | Discuss switch (AsksPhone) is not.
   - claim: layout.11
@@ -115,7 +115,7 @@ extra:
     node: AsksDesk
     text: A group with no asks is not shown.
   - by: ["1:b16", "2:b18"]
-    node: AskPlan
+    node: AskPanel
     text: The plan lists the files the ask wrote above its steps and ends with an action count on How it went.
   - by: ["1:b17", "2:b19"]
     node: FocusPane

@@ -98,13 +98,13 @@ claims:
     file: desk/src/asks/AsksView.tsx
     symbol: NewAsk
 - id: b17
-  node: AskOpen
+  node: AskMain
   text: An open ask shows the context's back link, the ask's title and its plan on the left, the item in focus or How it went on the right, and its discussion beside them when open.
   evidence:
     file: desk/src/asks/AsksView.tsx
     symbol: AskOpen
 - id: b18
-  node: AskPlan
+  node: AskPanel
   text: The ask's plan lists the files it wrote, then its steps with their items, and ends with "How it went" and an action count.
   evidence:
     file: desk/src/asks/AskPane.tsx

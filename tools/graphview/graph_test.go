@@ -99,7 +99,7 @@ func TestDiff_MarksAndTouches(t *testing.T) {
 		switch n.ID {
 		case "ItemDiscussion":
 			n.Summary = "changed"
-		case "DiscussPane":
+		case "DiscussMain":
 			continue
 		}
 		ch.Nodes = append(ch.Nodes, n)
@@ -107,7 +107,7 @@ func TestDiff_MarksAndTouches(t *testing.T) {
 	ch.Nodes = append(ch.Nodes, Node{ID: "FileDiscuss", Kind: "component", Title: "t", Summary: "s", Status: "added"})
 	ch.Edges = nil
 	for _, e := range base.Edges {
-		if e.From != "DiscussPane" && e.To != "DiscussPane" {
+		if e.From != "DiscussMain" && e.To != "DiscussMain" {
 			ch.Edges = append(ch.Edges, e)
 		}
 	}
@@ -117,7 +117,7 @@ func TestDiff_MarksAndTouches(t *testing.T) {
 	for _, n := range d.Graph.Nodes {
 		st[n.ID] = n.Status
 	}
-	if st["ItemDiscussion"] != "changed" || st["DiscussPane"] != "removed" || st["FileDiscuss"] != "added" || st["discussStore"] != "current" {
+	if st["ItemDiscussion"] != "changed" || st["DiscussMain"] != "removed" || st["FileDiscuss"] != "added" || st["discussStore"] != "current" {
 		t.Fatalf("statuses: %v", st)
 	}
 	flows := map[string]bool{}
