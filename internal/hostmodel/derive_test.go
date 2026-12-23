@@ -43,7 +43,9 @@ func plan(session, cwd string, ss []proto.OpenPlanStep, f func(*proto.OpenPlan))
 	return p
 }
 
-func dundIn(in proto.ModelInput) map[string]proto.ModelInput { return map[string]proto.ModelInput{"dund": in} }
+func dundIn(in proto.ModelInput) map[string]proto.ModelInput {
+	return map[string]proto.ModelInput{"dund": in}
+}
 
 // asks is the derived asks by title.
 func asks(t *testing.T, recs []proto.Record) map[string]proto.Chat {
@@ -67,7 +69,9 @@ func asks(t *testing.T, recs []proto.Record) map[string]proto.Chat {
 func TestAsksAreRootSessionsWithTheirChains(t *testing.T) {
 	recs := Derive(dundIn(proto.ModelInput{Sessions: []proto.ModelSession{
 		row("r1", greet, func(r *proto.ModelSession) { r.Title, r.Prompt = "Fix the release", "fix the release for friday" }),
-		row("r1.2", greet, func(r *proto.ModelSession) { r.Parent, r.Title, r.State, r.Runs = "r1", "Check the readme", proto.SessionBusy, true }),
+		row("r1.2", greet, func(r *proto.ModelSession) {
+			r.Parent, r.Title, r.State, r.Runs = "r1", "Check the readme", proto.SessionBusy, true
+		}),
 		row("o1", site, func(r *proto.ModelSession) { r.SpawnedBy, r.Title = "r1", "Write the site notes" }),
 		row("r1.3", greet, func(r *proto.ModelSession) { r.Title = "a held sub-agent (no parent field)" }),
 		row("r2", site, func(r *proto.ModelSession) { r.Title = "Tidy the site" }),
