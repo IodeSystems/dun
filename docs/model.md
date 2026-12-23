@@ -150,6 +150,19 @@ a fallback only.
 
 desk/src/model/store.ts keeps records by id, per host, with the host's
 epoch and seq: a snapshot replaces, a delta applies only if it is the next
-seq, a stale one is ignored, a gap reads a snapshot. The Asks view reads
-its asks from it behind a switch (desk/src/model/switch.ts), old path
-beside it until the trials pass.
+seq, a stale one is ignored, a gap, another epoch, a reset or another
+schema reads a snapshot. One push is one change on the host and is applied
+whole before the view is told, so nothing is drawn half-changed (a chat
+whose needs name a question not yet arrived still reads "needs you": the
+state is the chat record's). A host out of reach keeps its records.
+
+The Asks view reads its asks from it behind a switch
+(desk/src/model/switch.ts: `?asks=model`, or localStorage
+`dun-acp.asksModel` = "1"), the old path (five lists, polled) beside it
+until the trials pass. desk/src/model/asks.ts maps records to the shapes
+the view draws today (Ask, Node, Plan, PlanAsk): the state, signal, need,
+needs and tree are the host's; a step's items are still laid out by
+model.ts stepsOf until phase 1 draws tasks and artifacts from their
+records. A new ask not yet in the model (its first message sent, the host
+not yet listing it) shows from the device's own row, with the time it was
+started.

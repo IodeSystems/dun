@@ -9,6 +9,7 @@ import { sessionYes, startAsks } from "./agents/zdr";
 import { focusedOf, phoneNow, syncMru } from "./phone/model";
 import { onBrowserNote } from "./browser/open";
 import { applySessionsNote, dropLogged, noteLocation, patchLogged, refreshLogged } from "./recent";
+import { onModelNote } from "./model/store";
 import { isFavorite, removeFavorite } from "./nav/favorites";
 import * as drafts from "./drafts";
 import { closedLine, letGo, notEmpty, type CloseAnswer } from "./emptyclose";
@@ -645,6 +646,7 @@ function attachShown() {
 function onNotify(host: string, agent: string, method: string, p: any) {
   if (method === "$/cancel_request") return withdrawn(host, agent, p?.requestId); // answered on another desk, or the agent withdrew it
   if (method === "_dunacp/sessions") return applySessionsNote(host, p); // the side bar's rows and loops (recent.ts)
+  if (method === "_dun/model") return onModelNote(host, p); // the host's model's changes (model/store.ts)
   // A proposal revised or withdrawn (internal/acp/proposaledit.go): the asks are read again now, so the card shows the new version, or goes.
   if (method === "_dun/proposal_edit") return void refreshPlans(host, true);
   if (!p?.sessionId) return;

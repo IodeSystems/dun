@@ -12,6 +12,9 @@ import * as store from "../store";
 import { useYours } from "../yourasks/yourasks";
 import { loadPinned, pin, unpin, usePinned } from "../pinned";
 import { addedItem, asksOf, type Ask, type Context, type Item, type SessionText } from "./model";
+import { asksFromModels } from "../model/asks";
+import { useModels } from "../model/store";
+import { asksOnModel } from "../model/switch";
 
 /** How often the open view reads the sessions and plans again: an answer, a step's end, shows at this pace. */
 export const LIVE_MS = 4_000;
@@ -57,11 +60,13 @@ export const contextKey = (c: Pick<Context, "host" | "path">) => c.host + "\n" +
 
 // ---- new asks: a session's chat, the standard one, until its first message makes it an ask the host lists
 
-interface Fresh {
+export interface Fresh {
   host: string;
   agent: string;
   sessionId: string;
   cwd: string;
+  /** When it was started: its pending row's time, fixed (a new Date() at each read reordered the rows). */
+  at: string;
 }
 let fresh: Fresh[] = [];
 
@@ -94,7 +99,7 @@ export async function startAsk(c: Context): Promise<string | undefined> {
   const sid = await store.startSession(c.host, agent, c.path, "new");
   if (!sid) return undefined;
   const key = Object.keys(store.get().sessions).find((k) => k.startsWith(c.host + "/") && k.endsWith("/" + sid)) ?? sessionKey(c.host, agent, sid);
-  fresh = [...fresh, { host: c.host, agent: store.get().sessions[key]?.agent ?? agent, sessionId: sid, cwd: c.path }];
+  fresh = [...fresh, { host: c.host, agent: store.get().sessions[key]?.agent ?? agent, sessionId: sid, cwd: c.path, at: new Date().toISOString() }];
   go({ context: contextKey(c), fresh: key, ask: "", open: "", discuss: "", sheet: false }); // its context shown: a New ask from another context's line moves there
   return key;
 }
@@ -141,8 +146,53 @@ export function textOf(s: Session): SessionText {
   return { said, wrote };
 }
 
-/** Every context and ask, kept current while the view shows (live: read every LIVE_MS). */
-export function useAsks(live: boolean): { contexts: Context[]; asks: Ask[] } {
+/** The new asks whose first message is sent and that the host does not list yet (listed: "<host>\n<session id>"), as rows. */
+export function pendingRows(fs: Fresh[], listed: Set<string>, sessions: Record<string, Session>): Logged[] {
+  const out: Logged[] = [];
+  for (const f of fs) {
+    if (listed.has(f.host + "\n" + f.sessionId)) continue;
+    const words = firstWords(sessions[sessionKey(f.host, f.agent, f.sessionId)]);
+    if (words) out.push({ host: f.host, agent: f.agent, sessionId: f.sessionId, cwd: f.cwd, prompt: words, updated: f.at, size: 0, live: true, state: "busy" });
+  }
+  return out;
+}
+
+/** The contexts: every reachable host's projects, flat. */
+function contextsOf(reachable: string[], projects: ReturnType<typeof useProjects>): Context[] {
+  const contexts: Context[] = [];
+  for (const h of reachable) for (const n of projects[h]?.projects ?? []) if (!n.missing) contexts.push({ host: h, path: n.path, title: n.title || n.name });
+  return contexts;
+}
+
+/**
+ * Every context and ask, kept current while the view shows: from the hosts'
+ * models when the switch is on (model/switch.ts; pushed, nothing polled),
+ * else from the lists (live: read every LIVE_MS). The switch is read once,
+ * at load: one path for the page's life.
+ */
+export const useAsks: (live: boolean) => { contexts: Context[]; asks: Ask[] } = asksOnModel() ? useModelAsks : useListAsks;
+
+/** The Asks view's data from the hosts' models (model/store.ts): what the hosts decided, drawn. */
+function useModelAsks(): { contexts: Context[]; asks: Ask[] } {
+  const hosts = store.useStore((s) => s.hosts);
+  const reachable = hosts.filter((h) => h.reachable).map((h) => h.name);
+  const projects = useProjects(reachable);
+  const models = useModels(reachable);
+  const sessions = store.useStore((s) => s.sessions);
+  const key = reachable.join("\n");
+  return useMemo(() => {
+    const contexts = contextsOf(reachable, projects);
+    const asks = asksFromModels(contexts, Object.fromEntries(Object.entries(models).filter(([h]) => reachable.includes(h))));
+    // A new ask not listed yet: its row, until its chat is in the model.
+    const listed = new Set<string>();
+    for (const a of asks) for (const n of a.tree) listed.add(a.host + "\n" + n.open.sessionId).add(a.host + "\n" + n.id);
+    const pending = pendingRows(fresh, listed, sessions);
+    return { contexts, asks: pending.length ? [...asksOf({ contexts, logged: pending, plans: [], asks: [], yours: [] }), ...asks] : asks };
+  }, [projects, models, sessions, key]);
+}
+
+/** The Asks view's data from the lists (the old path, beside the new until the trials pass). */
+function useListAsks(live: boolean): { contexts: Context[]; asks: Ask[] } {
   const hosts = store.useStore((s) => s.hosts);
   const reachable = hosts.filter((h) => h.reachable).map((h) => h.name);
   const projects = useProjects(reachable);
@@ -171,9 +221,7 @@ export function useAsks(live: boolean): { contexts: Context[]; asks: Ask[] } {
     return () => clearInterval(t);
   }, [key, live]);
   return useMemo(() => {
-    const contexts: Context[] = [];
-    for (const h of reachable)
-      for (const n of projects[h]?.projects ?? []) if (!n.missing) contexts.push({ host: h, path: n.path, title: n.title || n.name });
+    const contexts = contextsOf(reachable, projects);
     // A row the host lists with no first words yet (a new ask, titled by its folder): its words from its loaded chat.
     const rows = Object.values(logged)
       .flat()
@@ -183,14 +231,8 @@ export function useAsks(live: boolean): { contexts: Context[]; asks: Ask[] } {
         return w ? { ...r, prompt: w } : r;
       })
       .filter((r) => r.prompt || !fresh.some((f) => f.host === r.host && f.sessionId === r.sessionId)); // a new ask not asked yet: its "New ask · writing…" row, not a Done one
-    const listed = new Set(rows.map((r) => r.host + "\n" + r.sessionId));
     // A new ask whose first message is sent, until the host lists it.
-    const pending: Logged[] = [];
-    for (const f of fresh) {
-      if (listed.has(f.host + "\n" + f.sessionId)) continue;
-      const words = firstWords(sessions[sessionKey(f.host, f.agent, f.sessionId)]);
-      if (words) pending.push({ host: f.host, agent: f.agent, sessionId: f.sessionId, cwd: f.cwd, prompt: words, updated: new Date().toISOString(), size: 0, live: true, state: "busy" });
-    }
+    const pending = pendingRows(fresh, new Set(rows.map((r) => r.host + "\n" + r.sessionId)), sessions);
     return { contexts, asks: asksOf({ contexts, logged: [...rows, ...pending], plans: [...plans, ...finished], asks, closed, yours }) };
   }, [projects, logged, plans, finished, asks, closed, yours, sessions, key]);
 }
