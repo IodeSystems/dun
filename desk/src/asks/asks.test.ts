@@ -190,6 +190,13 @@ describe("a plan step's chain", () => {
 
   // Carl 2026-12-22: "The links and references view is TOO MUCH. Perhaps
   // auto-adding these things is not useful": only what is declared.
+  it("titles an ask by its first words while its title is only its folder's name", () => {
+    const [a] = asksOf(input({ logged: [row("n1", greet.path, { title: "greet", prompt: "which recipes are missing?" })] }));
+    expect(a.title).toBe("which recipes are missing?");
+    const [b] = asksOf(input({ logged: [row("n2", greet.path, { title: "greet" })] }));
+    expect(b.title).toBe("greet"); // no words yet: the folder's name
+  });
+
   it("lists only what is declared: the plan's files and report, what waits for review, what the person added", () => {
     const solo = asksOf(input({ logged: [row("s", greet.path, { title: "Mockups" })] }))[0];
     expect(solo.items).toEqual([]); // nothing a chat names

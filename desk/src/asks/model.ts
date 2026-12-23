@@ -337,7 +337,9 @@ export function asksOf(inp: Input): Ask[] {
     for (const it of inp.yours) if (it.host === root.host && ids.has(it.session) && (dotOf(it) === "you" || dotOf(it) === "check")) needs.push({ kind: "yours", it });
     const { state, signal } = stateOf(root, tree, needs);
     const words = (root.row?.prompt || root.plan?.goal || "").trim();
-    const title = (root.row?.title || (root.row?.prompt ?? "").trim().split(/\s+/).slice(0, 8).join(" ") || root.plan?.goal || folderName(root.cwd)).trim();
+    // A title that is only its folder's name (a session not titled yet) says less than its first words (fresh-start: the second ask read "recipes").
+    const named = root.row?.title && root.row.title !== folderName(root.cwd) ? root.row.title : "";
+    const title = (named || (root.row?.prompt ?? "").trim().split(/\s+/).slice(0, 8).join(" ") || root.row?.title || root.plan?.goal || folderName(root.cwd)).trim();
     const closed = asksIn(tree, inp.closed ?? []).filter((c) => !asks.some((a) => a.host === c.host && a.id === c.id));
     const steps = stepsOf(root, tree, [...asks, ...closed], nodes);
     const items: Item[] = [];
