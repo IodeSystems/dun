@@ -367,8 +367,9 @@ func runMCP(in io.Reader, out io.Writer) {
 	}
 }
 
-// sessionName answers dun's naming side call (harness name.go): the first
-// three words of what the person asked, as a model names a task.
+// sessionName answers dun's naming side call (harness name.go): what the
+// person asked, capitalized, at most 40 characters. A script finds a row
+// by its words with or without the name (a click matches any case).
 func sessionName(q string) (string, bool) {
 	if !strings.HasPrefix(q, "Name this conversation") {
 		return "", false
@@ -378,12 +379,12 @@ func sessionName(q string) (string, bool) {
 		return "", false
 	}
 	asked, _, _ = strings.Cut(asked, "\n")
-	w := strings.Fields(strings.TrimRight(asked, "?.! "))
-	if len(w) > 3 {
-		w = w[:3]
-	}
-	if len(w) == 0 {
+	r := []rune(strings.TrimRight(strings.TrimSpace(asked), "?.! "))
+	if len(r) == 0 {
 		return "", false
 	}
-	return strings.Join(w, " "), true
+	if len(r) > 40 {
+		r = r[:40]
+	}
+	return strings.ToUpper(string(r[:1])) + string(r[1:]), true
 }
