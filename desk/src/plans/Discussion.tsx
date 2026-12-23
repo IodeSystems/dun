@@ -64,6 +64,10 @@ export function ItemDiscussion({
   const [text, setText] = useState(prefill);
   const [busy, setBusy] = useState(false);
   const ofKey = JSON.stringify(of);
+  // The owner's session, loaded: the request goes through it. Looked up
+  // before it was (the Asks view attaches it in the same render), the
+  // answer was "no discussions" and the owner's chat showed in its place.
+  const held = store.useStore((st) => !parent || !!st.sessions[parent]);
   useEffect(() => setText(prefill), [prefill]);
   const take = (r: { n: number; s: PlanSession } | null) => {
     if (r) setOwner(r.s);
@@ -72,13 +76,14 @@ export function ItemDiscussion({
   useEffect(() => {
     let live = true;
     setN(undefined);
+    if (!held) return;
     void lookUp(host, s, parent, of, false).then((r) => {
       if (!live) return;
       if (typeof r === "string") setErr(r);
       else take(r);
     });
     return () => void (live = false);
-  }, [parent, ofKey]);
+  }, [parent, ofKey, held]);
   // The Asks view's: opened by Discuss, so it starts (or is found) now.
   useEffect(() => {
     if (chat && n === 0) void start();
