@@ -156,7 +156,7 @@ describe("an ask, opened", () => {
   for (const [what, line] of [
     ["a step", "Add the line"],
     ["a proposal", "README.md · needs you"],
-    ["an artifact", "README.md"],
+    ["an artifact", "README.md · wrote"],
   ] as const) {
     it(`Discuss on ${what} opens that discussion's chat in the same pane, its composer focused and answering; ‹ Ship goes back`, async () => {
       const a = shipOn("d7");

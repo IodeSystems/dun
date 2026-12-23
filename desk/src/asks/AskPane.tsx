@@ -473,6 +473,7 @@ export function AskPanel({ a, onPick }: { a: Ask; /** After a pick: the phone's 
           </ul>
         </section>
       )}
+      {a.needs.length === 0 && a.state === "done" && <p className="asksQuiet">Done. Nothing needs you here.</p>}
       <section aria-label="Plan">
         <p className="asksLabel">Plan</p>
         {a.steps.length === 0 && <p className="asksQuiet">{a.state === "planning" ? "Planning…" : "No plan: the chat is all there is."}</p>}
@@ -501,7 +502,10 @@ export function AskPanel({ a, onPick }: { a: Ask; /** After a pick: the phone's 
             const needs = it.kind === "ask" && !it.ask?.status;
             return (
               <li key={it.key} className="asksLine" title={it.ref}>
-                <span className={"asksLineText" + (needs ? " asksNeeds" : "")}>{artWords(it, a)}</span>
+                <span className={"asksLineText" + (needs ? " asksNeeds" : "")}>
+                  {artWords(it, a)}
+                  {it.made === "wrote" && it.kind === "file" && <span className="asksQuiet"> · wrote</span>}
+                </span>
                 {acts(f, artWords(it, a).replace(/ · needs you$/, ""), needs ? "Review" : "Open")}
               </li>
             );
