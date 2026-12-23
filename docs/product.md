@@ -341,7 +341,7 @@ side by side; the rest follow 1.
 | 2. Oversee, don't do | Conductor by default; research delegated; the main agent's own tools limited to the plan and hand-offs; sub-agents may sub-plan their task. Measured: the main agent's tool calls per ask. | F2, F9, F12 |
 | 3. Conversations | A sub-agent's messages to the main agent as bubbles that open its chat at that message; an artifact with its owner's chat (split pane, or two sub-tabs); review screens built from the chat's parts. | F6, F7 |
 | 4. Questions and decisions | One question artifact kind (size, state, the asking message, analysis, body: options, fields or a group of calls, answer history), replacing ask steps' choice bar; Needs you, each chat's open questions and decisions, and the decision log as filters over it. | F4, F13, F14 |
-| 5. Plans whole | The plan as a graph, a sub-plan inside the whole; a version picker and the difference between two versions. | F5 |
+| 5. Plans whole | The plan as a graph, a sub-plan inside the whole; a version picker and the difference between two versions. Every open plan at once is one selection of the same graph, with cross-session needs (`<plan>#<step>`) as its edges. A node is known by its id, never its label: a link is resolved to the plan's id when made and refused when a name matches two plans; in a view where a label is not unique, a node from another session carries its context and ask ("fix login · billing-api"). That view is the person's: an agent reads its own plan and the edges into and out of it, each other end as its plan's id, context, title and state. | F5 |
 | 6. Traction and briefs | The evidence line per ask; a brief when a run goes long or fails; fires ranked first. | F8, F11 |
 
 ## Phase 0, step by step
