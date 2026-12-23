@@ -2,6 +2,7 @@ package dund
 
 import (
 	"errors"
+	"net"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -175,7 +176,10 @@ func TestModelEachMutationReachesAReader(t *testing.T) {
 	if err := svc.Send(alice, id, proto.NewCommand("", &proto.User{Content: "fix the login page"})); err != nil {
 		t.Fatal(err)
 	}
-	st.until("the words", func(r map[string]proto.Record) bool { c := chatOf(t, r, id); return c != nil && c.Words == "fix the login page" })
+	st.until("the words", func(r map[string]proto.Record) bool {
+		c := chatOf(t, r, id)
+		return c != nil && c.Words == "fix the login page"
+	})
 	if c := chatOf(t, st.recs, id); c.Title != "fix the login page" || c.Ask == nil {
 		t.Fatalf("its ask, titled by its words: %+v", c)
 	}
@@ -375,5 +379,49 @@ func TestModelSettledWithNothingPending(t *testing.T) {
 	svc.modelSettled(alice, "q:none", errors.New("no such ask"))
 	if b := svc.ModelGet(alice, proto.ModelGet{Since: st.seq, Epoch: st.epoch}); len(b.Deltas) != 0 || st.n != n {
 		t.Fatalf("%+v", b)
+	}
+}
+
+// The person's first words to a session over the socket (how the desk's
+// gateway sends them) are in the model as dund passes them on: the ask is
+// titled by them at once, never by its folder meanwhile.
+func TestModelFirstWordsOverTheSocket(t *testing.T) {
+	svc, _, _ := newSvc(t)
+	sock := filepath.Join(t.TempDir(), "dund.sock")
+	ln, err := net.Listen("unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	go NewServer(svc, UnixPeer).Serve(ln)
+	me := "unix:" + strconv.Itoa(os.Getuid())
+
+	a := dial(t, sock)
+	ws := t.TempDir()
+	a.send("c1", "", &proto.Create{Workspace: ws})
+	id := a.until(ackOf("c1")).Session
+	first, sub := svc.ModelSubscribe(me, proto.ModelSubscribe{}, 256)
+	defer sub.Close()
+	st := &stream{t: t, sub: sub, recs: map[string]proto.Record{}, seen: map[string][]proto.Record{}}
+	st.apply(first)
+	a.send("c2", id, &proto.User{Content: "plan and write a welcome note"})
+	a.until(ackOf("c2"))
+	st.until("the words", func(r map[string]proto.Record) bool {
+		c := chatOf(t, r, id)
+		return c != nil && c.Ask != nil && c.Title == "plan and write a welcome note"
+	})
+	for _, v := range st.seen[id] {
+		if c, _ := v.Chat(); c.Ask != nil && c.Title != "plan and write a welcome note" {
+			t.Fatalf("an ask titled %q before its words", c.Title)
+		}
+	}
+	if a := svc.models.reads.words(id); a != "plan and write a welcome note" {
+		t.Fatalf("kept words %q", a)
+	}
+	// A later message is not its first words.
+	a.send("c3", id, &proto.User{Content: "and another"})
+	a.until(ackOf("c3"))
+	if a := svc.models.reads.words(id); a != "plan and write a welcome note" {
+		t.Fatalf("kept words %q", a)
 	}
 }

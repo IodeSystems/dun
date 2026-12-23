@@ -331,6 +331,17 @@ func (s *Service) modelSettled(principal, id string, err error) {
 	m.store.SetMarks(map[string]*hostmodel.Mark{id: {State: proto.RecFailed, Pending: &p}})
 }
 
+// firstWords is the person's words in c when they are the first said in
+// session ses (nothing asked in it before, in this dund's life or its
+// transcript): its ask's words. "" otherwise.
+func (s *Service) firstWords(ses *session, c proto.Command) string {
+	u, ok := c.Payload.(*proto.User)
+	if !ok || u.Auto || ses.host != nil || s.models.reads.hasWords(ses.id) || harness.SessionAsked(ses.workspace, ses.id) {
+		return ""
+	}
+	return u.Content
+}
+
 // modelSaid notes the person's words to session id (its first are its
 // ask's words: the model has them as dund passes them on, not when a
 // later read of its log does) and derives the model now.

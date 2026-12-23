@@ -652,16 +652,11 @@ func (s *Service) Send(principal, id string, c proto.Command) error {
 	if u, ok := c.Payload.(*proto.User); ok && automatic(u) {
 		return ses.send(c) // a program's: a plan owner may queue it
 	}
-	// Its first words, when these are (nothing asked in it before): its
-	// ask's words, in the model now (model.go).
-	u, _ := c.Payload.(*proto.User)
-	first := u != nil && !s.models.reads.hasWords(ses.id) && !harness.SessionAsked(ses.workspace, ses.id)
+	first := s.firstWords(ses, c)
 	if err := ses.sendPerson(stampAnswer(c, principal)); err != nil {
 		return err
 	}
-	if first {
-		s.modelSaid(principal, ses.id, u.Content)
-	}
+	s.modelSaid(principal, ses.id, first) // its ask's words, in the model now (model.go)
 	return nil
 }
 
