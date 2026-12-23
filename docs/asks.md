@@ -1035,6 +1035,28 @@ asks-chat-first, built only from the existing components):
 - **Phone**: one column at a time: the list, the chat ("‹ All asks"), the
   panel as a sheet ("Plan & artifacts ›").
 
+### Chat first, on dev (branch chat-first-2, Carl 2026-12-22: "No way to start a new context or chat with one?")
+
+asks-chat-first merged onto dev, dev's behaviour kept where both changed:
+edit rows, Withdraw, version-bound approvals, closed proposals (one line
+on their step and in the panel, never "needs you"), finished plans.
+
+- **The ask's chat never leaves.** On a laptop an item opened (Review,
+  Open) shows beside the chat, in the panel's place and wider; an item
+  discussed shows beside its discussion, so its edits show as they land
+  (revise-proposal's "revised in discussion"). "‹ Plan & artifacts" or
+  Hide plan closes it. The phone keeps one column at a time.
+- **New ask from anywhere in the view**: under the context shown in the
+  contexts column ("+ New ask") and in the list's head. A new ask started
+  from a context's line shows that context; once its first message is
+  sent and it is listed, it opens as that ask (same session, its title,
+  its plan). "+ Add a folder" shows the folder it marked.
+- **Scraped files and links stay out** ("TOO MUCH"); dev's $DUN_PLAN fix
+  (isVarPath) is kept for whoever scans again.
+- Goals: fresh-start (empty fixture: add a folder, ask, follow up, a
+  second ask, back to the first) and chat-with-ask (perf); `ux check
+  reply -with TEXT` (the same chat) and `-with "!TEXT"` (another).
+
 ### Phases (each one ships a working desk; old beside new)
 
 1. **The Asks view** (this one): contexts from Projects; asks from the
