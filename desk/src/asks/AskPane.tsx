@@ -503,8 +503,7 @@ export function AskPanel({ a, onPick }: { a: Ask; /** After a pick: the phone's 
             return (
               <li key={it.key} className="asksLine" title={it.ref}>
                 <span className={"asksLineText" + (needs ? " asksNeeds" : "")}>
-                  {artWords(it, a)}
-                  {it.made === "wrote" && it.kind === "file" && <span className="asksQuiet"> · wrote</span>}
+                  {artWords(it, a) + (it.made === "wrote" && it.kind === "file" ? " · wrote" : "")}
                 </span>
                 {acts(f, artWords(it, a).replace(/ · needs you$/, ""), needs ? "Review" : "Open")}
               </li>
