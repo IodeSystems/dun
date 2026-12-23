@@ -9,7 +9,7 @@
 
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { applyNotes, newSession } from "../session";
 import * as store from "../store";
 import * as wm from "../wm";
@@ -358,20 +358,21 @@ describe("answering from the queue", () => {
   });
 
   it("reads the host again when the owner's turn moves or the person sends", async () => {
+    // Only the reads these changes cause: the view's LIVE_MS timer read
+    // (to go with the old path) would add one whenever the run is slow.
+    const every = vi.spyOn(globalThis, "setInterval").mockImplementation((() => 0) as unknown as typeof setInterval);
+    onTestFinished(() => every.mockRestore());
     served = { asks: [keptAsk("a")] };
     setPlansForTest("hz", served);
     view();
     await flush();
     const n = reads;
     setOwner((s) => ({ ...s, working: true }));
-    await flush();
-    expect(reads).toBe(n + 1);
+    await vi.waitFor(() => expect(reads).toBe(n + 1));
     setOwner((s) => ({ ...s, tools: { c1: { id: "c1", title: "bash", status: "completed", content: [], locations: [] } } }));
-    await flush();
-    expect(reads).toBe(n + 2);
+    await vi.waitFor(() => expect(reads).toBe(n + 2));
     setOwner((s) => ({ ...s, items: [...s.items, { kind: "user", text: "and the tests?" }] }));
-    await flush();
-    expect(reads).toBe(n + 3);
+    await vi.waitFor(() => expect(reads).toBe(n + 3));
     setOwner((s) => ({ ...s, items: [...s.items, { kind: "agent", text: "on it" }] })); // streamed text: no read
     await flush();
     expect(reads).toBe(n + 3);
