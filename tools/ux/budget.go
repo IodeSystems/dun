@@ -269,7 +269,7 @@ type transcriptEntry struct {
 
 var (
 	planStepLine   = regexp.MustCompile(`(?m)^## +\d+ +\[(.)\] +(.+?)\s*$`)
-	mainTranscript = regexp.MustCompile(`^\d{8}-\d{6}\.jsonl$`)
+	mainTranscript = regexp.MustCompile(`^\d{8}-\d{6}(-[0-9a-z]{8})?\.jsonl$`) // a host-made id, or a device-made one (proto.ValidDeviceSessionID)
 	markdownJunk   = regexp.MustCompile("[*`_]+|^[#>-]+ *")
 )
 
