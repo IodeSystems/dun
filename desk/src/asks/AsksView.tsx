@@ -275,6 +275,7 @@ function AsksDesk({ contexts, asks }: { contexts: Context[]; asks: Ask[] }) {
   const listEl = useRef<HTMLElement>(null);
   const rail = useMemo(() => railOf(contexts, asks, self), [contexts, asks, self]);
   const cur = rail.find((c) => contextKey(c) === r.context) ?? rail[0];
+  useFreshListed(asks);
   const open = useWithAdded(r.ask ? asks.find((a) => a.key === r.ask) : undefined);
   const adder = useAdder(open);
   const mine = cur ? asks.filter((a) => sameContext(a.context, cur)) : [];
@@ -361,6 +362,15 @@ function AsksDesk({ contexts, asks }: { contexts: Context[]; asks: Ask[] }) {
   );
 }
 
+/** A new ask, once its first message is sent and it is an ask of the list: opened as one (its chat the same session's), so it has its title, its plan and its row selected. */
+function useFreshListed(asks: Ask[]) {
+  const r = useRoute();
+  const listed = r.fresh ? asks.find((a) => skeyOf(a.root) === r.fresh) : undefined;
+  useEffect(() => {
+    if (listed) go({ ask: listed.key, fresh: "", open: "", discuss: "" });
+  }, [listed?.key]);
+}
+
 /** The switch to the other view: Sessions (every session and window, as before). */
 function ViewSwitch() {
   return (
@@ -374,6 +384,7 @@ function ViewSwitch() {
 function AsksPhone({ contexts, asks }: { contexts: Context[]; asks: Ask[] }) {
   const r = useRoute();
   const [picking, setPicking] = useState(false);
+  useFreshListed(asks);
   const open = useWithAdded(r.ask ? asks.find((a) => a.key === r.ask) : undefined);
   const adder = useAdder(open);
   const need = asks.filter((a) => a.state === "needs").length;

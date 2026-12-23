@@ -154,3 +154,5 @@
 /* the answer bar's acts in the Asks view: words, no boxes (Carl: no borders); the primary one keeps its fill, on the right */
 .asksDesk .plActs button:not(.primary), .asksPhone .plActs button:not(.primary) { border-color: transparent; color: var(--muted); }
 .asksDesk .plActs button:not(.primary):hover, .asksPhone .plActs button:not(.primary):hover { background: none; color: var(--text); }
+/* a new ask's chat in the main pane: the pane's width, not a side column's */
+.asksMain > .asksFresh { width: auto; min-width: 0; max-width: none; flex: 1 1 auto; background: none; }
