@@ -174,7 +174,14 @@ export function useAsks(live: boolean): { contexts: Context[]; asks: Ask[] } {
     const contexts: Context[] = [];
     for (const h of reachable)
       for (const n of projects[h]?.projects ?? []) if (!n.missing) contexts.push({ host: h, path: n.path, title: n.title || n.name });
-    const rows = Object.values(logged).flat();
+    // A row the host lists with no first words yet (a new ask, titled by its folder): its words from its loaded chat.
+    const rows = Object.values(logged)
+      .flat()
+      .map((r) => {
+        if (r.prompt) return r;
+        const w = firstWords(sessions[sessionKey(r.host, r.agent, r.sessionId)]);
+        return w ? { ...r, prompt: w } : r;
+      });
     const listed = new Set(rows.map((r) => r.host + "\n" + r.sessionId));
     // A new ask whose first message is sent, until the host lists it.
     const pending: Logged[] = [];
