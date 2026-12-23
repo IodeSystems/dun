@@ -167,8 +167,7 @@ async function serve() {
         } catch {}
         if (req.cmd === "look") writeFileSync(path.join(opt.out, stem + ".txt"), r.out + "\n");
         if (opt.asksData) writeFileSync(path.join(opt.out, "asks-trace.json"), String(await b.evaluate("JSON.stringify(globalThis.__dunAsksTrace || [])").catch(() => "[]")));
-        appendFileSync(log, JSON.stringify({ n, cmd: req.cmd, arg: req.arg || "", ok: r.ok, out: r.out, png, ms: Date.now() - t0, t0, t1, done: !!r.done }) + "
-");
+        appendFileSync(log, JSON.stringify({ n, cmd: req.cmd, arg: req.arg || "", ok: r.ok, out: r.out, png, ms: Date.now() - t0, t0, t1, done: !!r.done }) + "\n");
         c.end(JSON.stringify({ ok: r.ok, out: r.out + (png ? `\n(picture: ${png})` : "") }));
       });
     });
