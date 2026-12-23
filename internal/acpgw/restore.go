@@ -304,7 +304,15 @@ func (a *Agent) deskSid(p *process, as string) string {
 	}
 	b := make([]byte, 6)
 	_, _ = rand.Read(b)
-	d := as + "~" + base64.RawURLEncoding.EncodeToString(b)
+	return a.aliasSid(p, as, as+"~"+base64.RawURLEncoding.EncodeToString(b))
+}
+
+// aliasSid makes d the id desks know p's new session as, the agent's id
+// as: what the agent sent under as before its answer moves to d, and p.sids
+// maps it. a.mu is held.
+func (a *Agent) aliasSid(p *process, as, d string) string {
+	stub := a.sessions[as]
+	isStub := stub != nil && stub.info == nil && stub.restoring == nil && (stub.proc == p || stub.proc == nil)
 	s := a.sessionLocked(d)
 	if isStub {
 		// updates the agent sent before its answer

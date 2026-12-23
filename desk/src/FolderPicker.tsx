@@ -47,6 +47,15 @@ export function pickFolder(r: PickRequest) {
 // project) that needs the person: asked here (store.startSession).
 store.onConfirmStart((x) => pickFolder({ host: x.host, agent: x.agent, cwd: x.cwd, how: x.how }));
 
+/** Marks dir a project on host, shown at once; onMarked follows it (the Asks view opens it). */
+function markIn(host: string, dir: string, onMarked?: (dir: string) => void) {
+  onMarked?.(dir);
+  markProject(host, dir).then(
+    () => store.toast(`${base(dir)} is a project: the side bar's Projects (${navigator.platform.startsWith("Mac") ? "⌘2" : "Ctrl 2"}) shows it`),
+    (e) => store.toast(`${base(dir)} was not added: ${(e as Error).message}`, { label: "Retry", run: () => markIn(host, dir, onMarked) }, 10_000),
+  );
+}
+
 export function closePicker() {
   req = null;
   for (const f of subs) f();
@@ -211,19 +220,14 @@ function Picker({ r }: { r: PickRequest }) {
 
   // Mark as project (docs/dun-acp.md "Projects"): the folder becomes a
   // project, or a subproject of the project holding it.
-  const mark = async (cwd: string) => {
+  // It shows at once (projects/api.ts lists it before the host answers;
+  // docs/product.md tenet 9 "Instant"); a refusal says so, with Retry.
+  const mark = (cwd: string) => {
     const dir = cwd.trim();
     if (!dir || busy) return;
     setBusy(true);
-    try {
-      await markProject(r.host, dir);
-      closePicker();
-      r.onMarked?.(dir);
-      store.toast(`${base(dir)} is a project: the side bar's Projects (${navigator.platform.startsWith("Mac") ? "⌘2" : "Ctrl 2"}) shows it`);
-    } catch (e) {
-      setError((e as Error).message);
-      setBusy(false);
-    }
+    closePicker();
+    markIn(r.host, dir, r.onMarked);
   };
 
   const root = home && (path === home || path.startsWith(home + "/")) ? home : "/";

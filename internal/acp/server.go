@@ -7,6 +7,7 @@ package acp
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -74,6 +75,36 @@ var sessionFileExists = func(cwd, id string) bool {
 // notFound is ACP's resource-not-found (-32002) for a session id.
 func notFound(id string) error {
 	return sdk.NewRequestError(-32002, "Resource not found", map[string]any{"error": "no such session", "sessionId": id})
+}
+
+// codeSessionTaken refuses a session/new whose device-made id is taken
+// (the gateway's codeSessionTaken, internal/acpgw/deviceid.go; the desk's
+// CODE_SESSION_TAKEN): the client loads that session instead.
+const codeSessionTaken = -32053
+
+func taken(id string) error {
+	return sdk.NewRequestError(codeSessionTaken, proto.ErrSessionTaken, map[string]any{"error": proto.ErrSessionTaken, "sessionId": id})
+}
+
+// deviceSessionID is a session/new's _meta.dun.id: the session's id made
+// on the device (proto/sessionid.go), "" for none. One not of that shape
+// is refused.
+func deviceSessionID(m sdk.Meta) (string, error) {
+	raw, ok := m["dun"]
+	if !ok {
+		return "", nil
+	}
+	var v struct {
+		ID string `json:"id"`
+	}
+	_ = json.Unmarshal(raw, &v)
+	if v.ID == "" {
+		return "", nil
+	}
+	if !proto.ValidDeviceSessionID(v.ID) {
+		return "", sdk.NewInvalidParams(map[string]any{"error": "_meta.dun.id is not a device-made session id", "sessionId": v.ID})
+	}
+	return v.ID, nil
 }
 
 // ready fails a request that came before initialize (-32600).
@@ -193,7 +224,11 @@ func (a *Agent) NewSession(ctx context.Context, p sdk.NewSessionRequest) (sdk.Ne
 	if err != nil {
 		return sdk.NewSessionResponse{}, err
 	}
-	s, err := a.open(ctx, p.Cwd, "", p.McpServers, sysText, extra...)
+	want, err := deviceSessionID(p.Meta)
+	if err != nil {
+		return sdk.NewSessionResponse{}, err
+	}
+	s, err := a.open(ctx, p.Cwd, "", want, p.McpServers, sysText, extra...)
 	if err != nil {
 		return sdk.NewSessionResponse{}, err
 	}
@@ -215,7 +250,7 @@ func (a *Agent) LoadSession(ctx context.Context, p sdk.LoadSessionRequest) (sdk.
 	if err != nil {
 		return sdk.LoadSessionResponse{}, err
 	}
-	s, err := a.open(ctx, p.Cwd, string(p.SessionId), p.McpServers, sysText)
+	s, err := a.open(ctx, p.Cwd, string(p.SessionId), "", p.McpServers, sysText)
 	if err != nil {
 		return sdk.LoadSessionResponse{}, err
 	}
@@ -323,7 +358,7 @@ func systemPromptText(sp *sdk.SystemPrompt) (string, error) {
 // systemPrompt text, installed as session-scope rules once the session is
 // established. extra are engine flags for a new session's create (its
 // --sandbox, --profile).
-func (a *Agent) open(ctx context.Context, cwd, resume string, mcpServers []sdk.McpServer, sysText string, extra ...string) (*session, error) {
+func (a *Agent) open(ctx context.Context, cwd, resume, want string, mcpServers []sdk.McpServer, sysText string, extra ...string) (*session, error) {
 	if !filepath.IsAbs(cwd) {
 		return nil, sdk.NewInvalidParams(map[string]any{"error": "cwd must be an absolute path", "cwd": cwd})
 	}
@@ -359,9 +394,12 @@ func (a *Agent) open(ctx context.Context, cwd, resume string, mcpServers []sdk.M
 	id := resume
 	if id == "" {
 		clk.Begin("create (the engine names its session)")
-		ev, err := l.call("", &proto.Create{Workspace: cwd, Args: append(slices.Clone(a.args), extra...)})
+		ev, err := l.call("", &proto.Create{Workspace: cwd, Args: append(slices.Clone(a.args), extra...), ID: want})
 		if err != nil {
 			l.close()
+			if want != "" && strings.Contains(err.Error(), proto.ErrSessionTaken) {
+				return nil, taken(want)
+			}
 			return nil, fmt.Errorf("start a dun session in %s: %w", cwd, err)
 		}
 		id = ev.Session

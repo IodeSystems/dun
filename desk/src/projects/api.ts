@@ -160,8 +160,28 @@ export function projectsOf(host: string): HostProjects | undefined {
   return byHost[host];
 }
 
+/** Marks path a project. It is listed at once (docs/product.md tenet 9
+ *  "Instant": adding a context shows it), as the host will list it, until
+ *  the host answers with its own list; a refusal takes it out again, and
+ *  throws. */
 export async function markProject(host: string, path: string): Promise<void> {
-  took(host, await call(host, "projects/mark", { path }));
+  const have = byHost[host];
+  const listed = !!have?.projects.some((n) => n.path === path);
+  if (have && !listed) {
+    const name = path.replace(/\/+$/, "").slice(path.replace(/\/+$/, "").lastIndexOf("/") + 1) || path;
+    byHost = { ...byHost, [host]: { ...have, projects: [...have.projects, { path, name, title: name, status: "active", created: new Date().toISOString() }] } };
+    emit();
+  }
+  try {
+    took(host, await call(host, "projects/mark", { path }));
+  } catch (e) {
+    const now = byHost[host];
+    if (now && !listed) {
+      byHost = { ...byHost, [host]: { ...now, projects: now.projects.filter((n) => n.path !== path) } };
+      emit();
+    }
+    throw e;
+  }
 }
 
 export async function unmarkProject(host: string, path: string): Promise<void> {

@@ -533,6 +533,11 @@ func (c *conn) handle(cmd proto.Command) {
 				c.reply(cmd, id, &proto.Ack{Reused: true})
 				return
 			}
+			if p.ID != "" && p.Resume == "" {
+				id, err := svc.CreateNamed(c.who, p.Workspace, p.Args, p.ID) // a device-made id (proto/sessionid.go)
+				c.ack(cmd, id, err)
+				return
+			}
 			id, err := svc.Create(c.who, p.Workspace, p.Args, p.Resume)
 			c.ack(cmd, id, err)
 		}()

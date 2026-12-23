@@ -297,6 +297,59 @@ func (s *Service) Create(principal, workspace string, args []string, resume stri
 	return s.create(principal, workspace, args, resume, false)
 }
 
+// ErrSessionTaken refuses a CreateNamed whose id is taken.
+var ErrSessionTaken = errors.New(proto.ErrSessionTaken)
+
+// CreateNamed is Create of a new session under id, made by the client
+// (proto.ValidDeviceSessionID): the engine starts under it (as a resume
+// of a conversation that has no transcript yet). An id not of that shape
+// is refused, and so is a taken one: a session dund has, one another
+// Create is starting or resuming (waited for first, so a client that asks
+// again then loads it), or a transcript in the workspace.
+func (s *Service) CreateNamed(principal, workspace string, args []string, id string) (string, error) {
+	if !proto.ValidDeviceSessionID(id) {
+		return "", fmt.Errorf("session id %q is not a device-made id (YYYYMMDD-HHMMSS-xxxxxxxx)", id)
+	}
+	if err := checkArgs(args); err != nil {
+		return "", err
+	}
+	ws, err := NormalizeWorkspace(workspace)
+	if err != nil {
+		return "", err
+	}
+	s.mu.Lock()
+	_, have := s.sessions[id]
+	busy := s.resuming[id]
+	if !have && busy == nil {
+		if s.resuming == nil {
+			s.resuming = map[string]chan struct{}{}
+		}
+		done := make(chan struct{})
+		s.resuming[id] = done
+		defer func() {
+			s.mu.Lock()
+			delete(s.resuming, id)
+			s.mu.Unlock()
+			close(done)
+		}()
+	}
+	s.mu.Unlock()
+	if busy != nil {
+		select {
+		case <-busy:
+		case <-time.After(createTimeout + 10*time.Second):
+		}
+		return "", ErrSessionTaken
+	}
+	if have {
+		return "", ErrSessionTaken
+	}
+	if _, err := os.Stat(harness.SessionFile(ws, id)); err == nil {
+		return "", ErrSessionTaken
+	}
+	return s.spawnNamed(principal, ws, args, id)
+}
+
 // create is Create; claimed hands the new session out as taken (claim), set
 // before it is in s.sessions where CreateOrReuse looks: claimed after, a
 // second client asking in between got the same session.
@@ -344,6 +397,18 @@ func (s *Service) create(principal, workspace string, args []string, resume stri
 	if err != nil {
 		return "", err
 	}
+	return s.spawnSession(principal, workspace, args, resume, "", claimed)
+}
+
+// spawnNamed starts the engine of a new session under the client's id.
+func (s *Service) spawnNamed(principal, workspace string, args []string, id string) (string, error) {
+	return s.spawnSession(principal, workspace, args, "", id, false)
+}
+
+// spawnSession starts an engine in workspace and registers the session it
+// names: resume, an existing conversation; want, a new one under that id
+// (CreateNamed); neither, a new one the engine names.
+func (s *Service) spawnSession(principal, workspace string, args []string, resume, want string, claimed bool) (string, error) {
 	if s.isClosing() {
 		return "", errors.New("service is shutting down")
 	}
@@ -352,6 +417,11 @@ func (s *Service) create(principal, workspace string, args []string, resume stri
 	if resume != "" {
 		spawnArgs = append(spawnArgs, "--resume", resume)
 		what = "session " + resume
+	}
+	if want != "" {
+		// The engine starts under the id: with no transcript, a resume
+		// is a new conversation (cmd/dun: --resume names the session file).
+		spawnArgs = append(spawnArgs, "--resume", want)
 	}
 	// Held until the engine has named its session: the start is the
 	// handshake, not only the exec.
@@ -406,6 +476,11 @@ func (s *Service) create(principal, workspace string, args []string, resume stri
 			return "", fmt.Errorf("engine failed to start: %s", n.failure)
 		}
 		return "", errors.New("engine exited before naming its session")
+	}
+	if want != "" && n.id != want {
+		eng.Kill()
+		_ = eng.Wait()
+		return "", fmt.Errorf("the engine named its session %s, not %s", n.id, want)
 	}
 	ses := &session{svc: s, id: n.id, workspace: workspace, owner: principal,
 		members: []string{principal}, args: slices.Clone(args), log: proto.NewLog(n.id, logCapacity)}
