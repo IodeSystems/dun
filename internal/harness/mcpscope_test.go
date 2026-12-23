@@ -3,7 +3,6 @@ package harness
 import (
 	"context"
 	"os"
-	"path/filepath"
 	"slices"
 	"testing"
 
@@ -17,7 +16,7 @@ func boolp(b bool) *bool { return &b }
 func TestSessionSwitches_PersistAcrossResume(t *testing.T) {
 	testHome(t)
 	ts := fakeMCPTools(t, "a")
-	file := filepath.Join(t.TempDir(), "s.jsonl")
+	file := testSessionFile(t, t.TempDir())
 	cfg := Config{Workspace: t.TempDir(), SessionFile: file, Servers: []mcpserver.Server{{ID: "el", URL: ts.URL, Autostart: true}}}
 	ctx := context.Background()
 	h, err := Start(ctx, cfg)

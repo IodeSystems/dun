@@ -15,7 +15,7 @@ func TestSubSessionFiles(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	got := SubSessionFiles(filepath.Join(dir, "s.jsonl"))
+	got := SubSessionFiles(testSessionFile(t, dir))
 	want := []string{filepath.Join(dir, "s.sub2.jsonl"), filepath.Join(dir, "s.sub10.jsonl")}
 	if len(got) != 2 || got[0] != want[0] || got[1] != want[1] {
 		t.Errorf("%v, want %v", got, want)

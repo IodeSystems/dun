@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"path/filepath"
 	"reflect"
 	"strconv"
 	"strings"
@@ -49,6 +48,7 @@ func askHarness(t *testing.T, ans string, opts ...func(*Config)) (*Harness, *[]g
 }
 
 func TestAskWords(t *testing.T) {
+	parallel(t)
 	for _, c := range []struct {
 		cmd  string
 		want []string
@@ -79,6 +79,7 @@ func TestAskWords(t *testing.T) {
 // A bash call that is only dunctl ask is the person's question, asked with
 // the call (its id rides ctx); the answer is the call's output.
 func TestAsk_RootBash(t *testing.T) {
+	parallel(t)
 	h, got := askHarness(t, "Postgres, managed")
 	out := fileCall(t, h, "bash", map[string]any{"command": `dunctl ask "Which db?" --option 'Postgres, managed' --pros p --cons c --risks none --option SQLite --pros p --cons c --risks none --recommend SQLite --tldr t --why w --file f.go`})
 	if out != "Postgres, managed\n" {
@@ -121,6 +122,7 @@ func TestAsk_RootBash(t *testing.T) {
 // person's own words, marked; one recommendation at most, as for one
 // answer, and none is fine.
 func TestAsk_Multi(t *testing.T) {
+	parallel(t)
 	h, got := askHarness(t, "lint, fix, tests, and the docs too")
 	out := fileCall(t, h, "bash", map[string]any{"command": `dunctl ask "Which to run?" --multi --option "lint, fix" --pros p --cons c --risks none --option lint --pros p --cons c --risks none --option tests --pros p --cons c --risks none --recommend tests --tldr t --why w --file f.go`})
 	if out != "lint, fix\ntests\n"+askOwnWords+"and the docs too\n" {
@@ -141,6 +143,7 @@ func TestAsk_Multi(t *testing.T) {
 // The socket (dunctl run inside a longer command): the same question, not
 // replayable; a stop while it is open says the ask was lost.
 func TestAsk_Socket(t *testing.T) {
+	parallel(t)
 	h, got := askHarness(t, "b")
 	out, msg := ctlCall(t, h, h.control.token, "ask", briefed(map[string]any{"question": "q?", "options": []string{"a", "b"}, "recommended": []string{"a"}}))
 	if msg != "" || out != "b" || len(*got) != 1 || (*got)[0].callID != "" {
@@ -199,6 +202,7 @@ func TestAsk_DeadlineToEngine(t *testing.T) {
 
 // A non-interactive session has no one to ask: the model is told to decide.
 func TestAsk_NonInteractive(t *testing.T) {
+	parallel(t)
 	h, _ := harness(t)
 	out := fileCall(t, h, "bash", map[string]any{"command": `dunctl ask "q?" --option a --pros p --cons c --risks none --option b --pros p --cons c --risks none --recommend a --tldr t --why w --file f.go`})
 	if !strings.Contains(out, "non-interactive") {
@@ -223,11 +227,12 @@ func startReplayHarness(t *testing.T, r *replayRunner, ws, sf string, ask AskFun
 // gets no result, the next engine asks the same question again (same ask
 // id, same call id), and the answer is that bash call's result.
 func TestAsk_AcrossRestart(t *testing.T) {
+	parallel(t)
 	testHome(t)
 	testUserHome(t)
 	ws := t.TempDir()
 	r := &replayRunner{call: nudgeCall("q1", "bash", askCmd)}
-	sf := filepath.Join(t.TempDir(), "s.jsonl")
+	sf := testSessionFile(t, t.TempDir())
 	var seen []seenAsk
 	h := startReplayHarness(t, r, ws, sf, suspendAsk(&seen))
 	if _, err := h.Ask(context.Background(), "go now"); !errors.Is(err, ErrSuspended) {
@@ -272,11 +277,12 @@ func TestAsk_AcrossRestart(t *testing.T) {
 // An interrupt while dunctl ask waits cancels it: the call's result says
 // so, and the question is not pending.
 func TestAsk_InterruptCancels(t *testing.T) {
+	parallel(t)
 	testHome(t)
 	testUserHome(t)
 	ws := t.TempDir()
 	r := &replayRunner{call: nudgeCall("q1", "bash", askCmd)}
-	sf := filepath.Join(t.TempDir(), "s.jsonl")
+	sf := testSessionFile(t, t.TempDir())
 	asked := make(chan struct{})
 	var h *Harness
 	h = startReplayHarness(t, r, ws, sf, func(ctx context.Context, _ string, _ []string, _, _ bool, _ []string) (string, error) {
@@ -302,6 +308,7 @@ func TestAsk_InterruptCancels(t *testing.T) {
 }
 
 func TestSplitPicks(t *testing.T) {
+	parallel(t)
 	opts := []string{"a", "a, b", "c"}
 	for ans, want := range map[string][]string{
 		"a, b":         {"a, b"},
@@ -334,6 +341,7 @@ func TestAsk_ThroughBinary(t *testing.T) {
 // panel and the question row are its row, no bash row), live and in
 // history; any other bash call, and an ask that is refused, stay bash.
 func TestAsk_ToldAsAskUser(t *testing.T) {
+	parallel(t)
 	var mu sync.Mutex
 	var starts []ToolStart
 	var ends []ToolEnd
@@ -381,6 +389,7 @@ const carlAsk = `dunctl ask "Which repos should get a Makefile and bin/doctor so
 // ask_user; over the socket (dunctl inside a longer command) the same
 // params ask the same question.
 func TestAsk_CarlsCall(t *testing.T) {
+	parallel(t)
 	w, ok := askWords(carlAsk)
 	if !ok || len(w) != 21 || w[4] != "samapi, tileapi and chromeapi" || w[14] != "samapi, tileapi and chromeapi" {
 		t.Fatalf("words %q %v", w, ok)
@@ -411,7 +420,8 @@ func TestAsk_CarlsCall(t *testing.T) {
 // harness): a lone dunctl ask in flight is told as ask_user there too, as
 // the live event told it; one that asked no one stays bash.
 func TestAsk_FileHistoryAsAskUser(t *testing.T) {
-	sf := filepath.Join(t.TempDir(), "s.jsonl")
+	parallel(t)
+	sf := testSessionFile(t, t.TempDir())
 	st, err := openSessionStore(sf)
 	if err != nil {
 		t.Fatal(err)
@@ -470,6 +480,7 @@ func briefed(m map[string]any) map[string]any {
 // refused with the one-item form; a --detail written "pros: …; cons: …;
 // risks: …" is the option's briefing.
 func TestAsk_BriefRequired(t *testing.T) {
+	parallel(t)
 	h, got := askHarness(t, "a")
 	out := fileCall(t, h, "bash", map[string]any{"command": `dunctl ask "Which db?" --option a --pros p --cons c --risks none --option b --recommend a`})
 	for _, want := range []string{"needs a briefing", "--tldr", `for option "b": --pros, --cons, --risks`, "--why", "--link or --file", "[exit: status 1]"} {
@@ -506,6 +517,7 @@ func TestAsk_BriefRequired(t *testing.T) {
 // dunctl ask the engine answers, and the socket's; never split into picks
 // nor marked as own words; the person's row shows their words.
 func TestAsk_ChatReply(t *testing.T) {
+	parallel(t)
 	reply := AskReplied + "what would Postgres cost, managed?"
 	h, _ := askHarness(t, reply)
 	out := fileCall(t, h, "bash", map[string]any{"command": `dunctl ask "Which db?" --multi --option Postgres --pros p --cons c --risks none --option SQLite --pros p --cons c --risks none --recommend SQLite --tldr t --why w --file f.go`})

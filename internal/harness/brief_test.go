@@ -10,6 +10,7 @@ import (
 // A step with no report: the brief asks for the default one; the short form
 // of a long report is capped.
 func Test_BriefDefaultReport(t *testing.T) {
+	parallel(t)
 	g := &taskgraph.Graph{Nodes: []*taskgraph.Node{{ID: "3", Title: "t", Status: taskgraph.Doing, DoneWhen: "d"}}}
 	if b := brief(g, "3"); !strings.HasSuffix(b, "\nReport back: "+defaultReport) || !strings.Contains(b, "## 3 [>] t\ndone when: d") {
 		t.Errorf("brief:\n%s", b)

@@ -14,6 +14,7 @@ import (
 // The project rules are a share of the system prompt, counted marginally
 // when the endpoint counts, estimated when it does not, with their mode.
 func TestBreakdownCountsTheRules(t *testing.T) {
+	parallel(t)
 	sys, defs, mcp := fixture()
 	rules := " rule one two three four"
 	bd := measureSystem(context.Background(), &fakeCounter{}, sys+rules, rules, RulesSummary, defs, mcp)
@@ -55,6 +56,7 @@ func importNames(set rulesSet) []string {
 }
 
 func TestImportPaths(t *testing.T) {
+	parallel(t)
 	text := "See @docs/style.md and @~/notes/x.md.\n" +
 		"Ask @carl, mail carl@example.com.\n" +
 		"Inline `@not/this.md` but @yes/this.md\n" +
@@ -98,6 +100,7 @@ func TestLoadRules_Imports(t *testing.T) {
 }
 
 func TestLoadRules_DepthCap(t *testing.T) {
+	parallel(t)
 	ws := t.TempDir()
 	writeRule(t, filepath.Join(ws, "AGENTS.md"), "@f1.md")
 	for i := 1; i <= 7; i++ {
@@ -112,6 +115,7 @@ func TestLoadRules_DepthCap(t *testing.T) {
 }
 
 func TestLoadRules_SizeCaps(t *testing.T) {
+	parallel(t)
 	ws := t.TempDir()
 	var imports []string
 	for i := range 5 {
@@ -144,6 +148,7 @@ func TestLoadRules_SizeCaps(t *testing.T) {
 }
 
 func TestLoadRules_AgentsAndClaude(t *testing.T) {
+	parallel(t)
 	// Both, different: both, AGENTS.md first.
 	ws := t.TempDir()
 	writeRule(t, filepath.Join(ws, "AGENTS.md"), "agents rule")
@@ -184,6 +189,7 @@ func TestLoadRules_AgentsAndClaude(t *testing.T) {
 }
 
 func TestRulesRender_Modes(t *testing.T) {
+	parallel(t)
 	ws := t.TempDir()
 	writeRule(t, filepath.Join(ws, "AGENTS.md"), "root verbatim @x.md @y.md")
 	writeRule(t, filepath.Join(ws, "x.md"), "x full text")

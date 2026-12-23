@@ -51,6 +51,7 @@ func status(h *Harness, id string) taskgraph.Status { return h.currentPlan().Get
 // S1: [x], [-] and a reopen in the file are the verbs', by write and by
 // bash: a close runs the check, a refused one leaves the step as it was.
 func Test_FileEditStatusByVerbs(t *testing.T) {
+	parallel(t)
 	h := guardPlan(t)
 	path := h.planPath()
 	planDo(t, h, "plan.start", map[string]any{"id": "1"})
@@ -111,6 +112,7 @@ func childOn(t *testing.T, h *Harness) *Harness {
 // S2: a [>] step a child owns: status and owner are dun's, but for a
 // close, a drop or a send-back with a reason (plansvc's guard).
 func Test_ChildOwnedStepFileEditRefused(t *testing.T) {
+	parallel(t)
 	h := guardPlan(t)
 	childOn(t, h)
 	path := h.planPath()
@@ -150,6 +152,7 @@ func Test_ChildOwnedStepFileEditRefused(t *testing.T) {
 
 // S4: a child's write of the plan file changes its own step's details only.
 func Test_ChildPlanWriteOwnStepOnly(t *testing.T) {
+	parallel(t)
 	h := guardPlan(t)
 	child := childOn(t, h)
 	path := h.planPath()
@@ -197,6 +200,7 @@ func Test_ChildPlanWriteOwnStepOnly(t *testing.T) {
 // writes the file from the store, and one made while a child's bash call
 // runs is the child's, whichever check finds it: never taken as the root's.
 func Test_PendingFileEditAttributed(t *testing.T) {
+	parallel(t)
 	h := guardPlan(t)
 	path := h.planPath()
 	edit := func(old, new string) {

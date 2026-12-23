@@ -13,6 +13,7 @@ import (
 // person's message right after the result — where a live client puts it —
 // while the model's context holds it only inside the result.
 func TestLiftedMessageDeliveredAfterItsResult(t *testing.T) {
+	parallel(t)
 	h := newNoteHarness(t)
 	h.store.onToolResult = h.deliverLifted
 	var got []Delivery
@@ -57,6 +58,7 @@ func TestLiftedMessageDeliveredAfterItsResult(t *testing.T) {
 // A message no tool result took becomes the turn's input: delivered with no
 // call, and its entry keeps the message's id.
 func TestFlushedMessageDelivered(t *testing.T) {
+	parallel(t)
 	h := newNoteHarness(t)
 	var got []Delivery
 	h.cfg.OnDelivered = func(d Delivery) { got = append(got, d) }
@@ -75,6 +77,7 @@ func TestFlushedMessageDelivered(t *testing.T) {
 // An old session file has no delivered entries and user entries with their
 // store ids: it replays as before, every user item with an id.
 func TestOldLogReplaysWithoutDelivered(t *testing.T) {
+	parallel(t)
 	entries := []agent.Entry{
 		{ID: "u1", Kind: agent.KindUser, Content: "hi", CreatedAt: 1},
 		{ID: "t1", Kind: agent.KindToolCall, ToolCallID: "c", ToolName: "exec", Content: `{}`, CreatedAt: 2},

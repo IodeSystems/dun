@@ -49,6 +49,7 @@ func pidAlive(pid int) bool { return syscall.Kill(pid, 0) == nil }
 // The call that closed the step ending (its context) kills the check's
 // process group.
 func Test_CloseCheckClientGone(t *testing.T) {
+	parallel(t)
 	h, ws := harness(t, func(c *Config) { c.NoPlanAdvance = true })
 	pidf := filepath.Join(ws, "pid")
 	closeCheckStep(t, h, "`sh -c 'echo $$ > "+pidf+"; sleep 60'` exits 0")

@@ -181,6 +181,7 @@ func TestDirectModeBuiltInBareNames(t *testing.T) {
 // A built-in's tools are bare names, and an alias of a tool does not
 // reroute a direct tool of that name.
 func TestDirect_NamesNotRerouted(t *testing.T) {
+	parallel(t)
 	if got := modelToolName(mcpmgr.MCPTool{ServerID: mcpserver.ServerCode, Name: "node_query"}); got != "node_query" {
 		t.Errorf("built-in: %s", got)
 	}
@@ -224,6 +225,7 @@ func TestDirect_PromptMark(t *testing.T) {
 // A mode change is one notice naming the server, the change and the
 // tools; a change that leaves the list as it was says nothing.
 func TestDirect_ModeNotice(t *testing.T) {
+	parallel(t)
 	h, _ := mcpxHarness(t)
 	ctx := context.Background()
 	notices := func() []string {

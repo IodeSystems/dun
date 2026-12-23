@@ -1,7 +1,6 @@
 package harness
 
 import (
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -14,7 +13,7 @@ import (
 func TestSwitches_Resolve(t *testing.T) {
 	testHome(t)
 	ws := t.TempDir()
-	h := &Harness{cfg: Config{Workspace: ws, SessionFile: filepath.Join(t.TempDir(), "s.jsonl")}}
+	h := &Harness{cfg: Config{Workspace: ws, SessionFile: testSessionFile(t, t.TempDir())}}
 	items := []SwitchItem{{Name: "pdf-fill"}, {Name: "pdf-merge"}, {Name: "deploy"}, {Name: "notes"}}
 	changes := 0
 	k := switchKind{name: "things", modes: []string{"listed", "surfaced"}, items: func() []SwitchItem { return items },

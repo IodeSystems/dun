@@ -67,6 +67,7 @@ func TestLoopGuard_RefusesTheMeasuredRecapLoop(t *testing.T) {
 // already got. Told only "refused", a model reads a transport failure and
 // retries — which is the loop.
 func TestLoopGuard_RefusalCarriesThePreviousResult(t *testing.T) {
+	parallel(t)
 	h := newNoteHarness(t)
 	inner := &counting{result: "nothing to fold: 0 entries matched"}
 	d := withLoopGuard(inner.dispatch, h)
@@ -86,6 +87,7 @@ func TestLoopGuard_RefusalCarriesThePreviousResult(t *testing.T) {
 // times and one `git log` three times, every pair separated by other work. The
 // run is what is being counted, not the total.
 func TestLoopGuard_LeavesSeparatedRepeatsAlone(t *testing.T) {
+	parallel(t)
 	h := newNoteHarness(t)
 	inner := &counting{}
 	d := withLoopGuard(inner.dispatch, h)
@@ -106,6 +108,7 @@ func TestLoopGuard_LeavesSeparatedRepeatsAlone(t *testing.T) {
 // No tool is exempt: a model polling costs a round per poll, whichever tool it
 // polls (USER 2026-10-31).
 func TestLoopGuard_RefusesPollingToo(t *testing.T) {
+	parallel(t)
 	h := newNoteHarness(t)
 	for _, name := range []string{"jobs", "ask_user", "exec_monitor", "agent_monitor"} {
 		inner := &counting{}
@@ -121,6 +124,7 @@ func TestLoopGuard_RefusesPollingToo(t *testing.T) {
 
 // Any other call between two identical ones ends the run.
 func TestLoopGuard_AnotherCallBreaksTheRun(t *testing.T) {
+	parallel(t)
 	h := newNoteHarness(t)
 	inner := &counting{}
 	d := withLoopGuard(inner.dispatch, h)
@@ -139,6 +143,7 @@ func TestLoopGuard_AnotherCallBreaksTheRun(t *testing.T) {
 // make two DIFFERENT calls look identical — the one failure mode a guard that
 // refuses work must not have.
 func TestLoopGuard_NormalizesKeyOrderButNotContent(t *testing.T) {
+	parallel(t)
 	if a, b := normalizeToolArgs(`{"a":1,"b":2}`), normalizeToolArgs(`{"b":2,"a":1}`); a != b {
 		t.Errorf("key order should not matter: %q vs %q", a, b)
 	}
@@ -154,6 +159,7 @@ func TestLoopGuard_NormalizesKeyOrderButNotContent(t *testing.T) {
 // A model that reads the refusal and repeats the call anyway is not going to be
 // argued out of it. The human decides, once.
 func TestLoopGuard_EscalatesToTheUserOnce(t *testing.T) {
+	parallel(t)
 	h := newNoteHarness(t)
 	h.cfg.Ask = func(context.Context, string, []string, bool, bool, []string) (string, error) { return "", nil }
 	d := withLoopGuard((&counting{}).dispatch, h)
@@ -176,6 +182,7 @@ func TestLoopGuard_EscalatesToTheUserOnce(t *testing.T) {
 // Without an ask handler there is nobody to escalate TO, and forcing a call to a
 // tool that is not in the tool set would be a call the model cannot see.
 func TestLoopGuard_DoesNotEscalateWithNoAsker(t *testing.T) {
+	parallel(t)
 	h := newNoteHarness(t)
 	d := withLoopGuard((&counting{}).dispatch, h)
 
@@ -207,6 +214,7 @@ func TestLoopGuard_CanBeDisabled(t *testing.T) {
 // — and a message the user typed while the agent looped is the last thing that
 // should wait for the loop to end.
 func TestLoopGuard_RefusalStillCarriesQueuedMessages(t *testing.T) {
+	parallel(t)
 	h := newNoteHarness(t)
 	d := withLoopGuard((&counting{}).dispatch, h)
 
@@ -231,6 +239,7 @@ func TestLoopGuard_RefusalStillCarriesQueuedMessages(t *testing.T) {
 // The guard sits outermost, so a refusal is never reconsidered by an inner
 // wrapper — and it must not disturb the result of a call it lets through.
 func TestLoopGuard_IsTransparentWhenItDoesNotFire(t *testing.T) {
+	parallel(t)
 	h := newNoteHarness(t)
 	inner := &counting{result: "the real result"}
 	d := withLoopGuard(inner.dispatch, h)

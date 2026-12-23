@@ -35,6 +35,7 @@ func testAgent(t *testing.T, num int, prompt string) (*Harness, *subAgent) {
 // to `ended` whenever it is set — so every later report gave the duration of the
 // child's FIRST task. Live, three polls minutes apart all said "2m1s".
 func TestSubAgent_EachRunHasItsOwnClock(t *testing.T) {
+	parallel(t)
 	_, sa := testAgent(t, 1, "count the lines")
 
 	sa.mu.Lock()
@@ -66,6 +67,7 @@ func TestSubAgent_EachRunHasItsOwnClock(t *testing.T) {
 // agentkit reports Usage.Total as a RUNNING total, so += double-counted every
 // earlier turn each time a run finished.
 func TestSubAgent_TokensAreAssignedNotAccumulated(t *testing.T) {
+	parallel(t)
 	_, sa := testAgent(t, 2, "read the log")
 
 	sa.setTokens(1000)
@@ -78,6 +80,7 @@ func TestSubAgent_TokensAreAssignedNotAccumulated(t *testing.T) {
 // A child that answers is IDLE, not gone: it stays resident and re-askable, and
 // only quit() ends it.
 func TestSubAgent_IdleIsNotDismissed(t *testing.T) {
+	parallel(t)
 	_, sa := testAgent(t, 3, "check something")
 	sa.mu.Lock()
 	sa.startRunLocked()
@@ -97,6 +100,7 @@ func TestSubAgent_IdleIsNotDismissed(t *testing.T) {
 // The reminder covers an IDLE child too. One resident child nobody dismissed
 // holds its harness forever, and "idle for 40 minutes" is the shape of a leak.
 func TestSubAgent_HeartbeatRemindsAboutAnIdleChild(t *testing.T) {
+	parallel(t)
 	h, sa := testAgent(t, 4, "summarize the build log")
 	sa.mu.Lock()
 	sa.startRunLocked()
@@ -159,7 +163,7 @@ func TestClearedConversationsSubAgentReportsToItsOwnConversation(t *testing.T) {
 	testHome(t)
 	ws := t.TempDir()
 	run := &clearGateRunner{started: make(chan struct{}), gate: make(chan struct{})}
-	h, err := Start(context.Background(), Config{Workspace: ws, Client: run, SessionFile: filepath.Join(ws, "s.jsonl")})
+	h, err := Start(context.Background(), Config{Workspace: ws, Client: run, SessionFile: testSessionFile(t, ws)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -256,6 +260,7 @@ func TestChildSessionFile_RoundTrips(t *testing.T) {
 // oneLine is what stops a child's 30k-line answer from becoming the parent's
 // context window by accident.
 func TestOneLine_FlattensAndClips(t *testing.T) {
+	parallel(t)
 	got := oneLine("first\n\n   second\tthird   ", 100)
 	if got != "first second third" {
 		t.Errorf("whitespace should collapse, got %q", got)
@@ -270,6 +275,7 @@ func TestOneLine_FlattensAndClips(t *testing.T) {
 // asking it where the transcript was — and the transcript is precisely what is
 // left of a child once it has been dismissed.
 func TestSubAgent_QuitKeepsTheTranscriptPath(t *testing.T) {
+	parallel(t)
 	h, sa := testAgent(t, 8, "count the lines")
 	path := childSessionFile(h.cfg.SessionFile, 8)
 	sa.h = &Harness{cfg: Config{SessionFile: path}}
@@ -292,6 +298,7 @@ func TestSubAgent_QuitKeepsTheTranscriptPath(t *testing.T) {
 // that it is quiet (i_1m9y3znfjasz3m2se7fcck): a long test and a stuck
 // child read the same without them.
 func TestSubAgent_QuietStepChildSaysItsLastAction(t *testing.T) {
+	parallel(t)
 	h, sa := testAgent(t, 5, "run the pipeline tests")
 	sa.step = "24"
 	sa.mu.Lock()

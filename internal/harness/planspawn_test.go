@@ -60,6 +60,7 @@ done when: ` + "`true`" + `
 // never a looser one), under /until plan; open plans have no cap. The
 // person's /plan spawn says so (Person).
 func TestPlanSpawn_ChecksAndNarrowsOnly(t *testing.T) {
+	parallel(t)
 	balanced, err := sandbox.Lookup("balanced")
 	if err != nil {
 		t.Fatal(err)
@@ -130,6 +131,7 @@ func TestPlanSpawn_ChecksAndNarrowsOnly(t *testing.T) {
 // pause and ask), its turns its owner's run's cap, its time its owner's
 // deadline; a bare amount is the cost, as before.
 func TestPlanSpawn_TheOneBudget(t *testing.T) {
+	parallel(t)
 	link := &ownerLink{}
 	h, _ := harness(t, func(c *Config) { c.Peers = link })
 	tok := h.control.token
@@ -154,6 +156,7 @@ func TestPlanSpawn_TheOneBudget(t *testing.T) {
 
 // No dund, no spawn.
 func TestPlanSpawn_NeedsDund(t *testing.T) {
+	parallel(t)
 	h, _ := harness(t)
 	if _, msg := ctlCall(t, h, h.control.token, "plan.spawn", map[string]any{"text": spawnPlan}); !strings.Contains(msg, "needs dund") {
 		t.Fatalf("%q", msg)
@@ -164,6 +167,7 @@ func TestPlanSpawn_NeedsDund(t *testing.T) {
 // one waiting on another step), then the plan done. A session that was not
 // spawned says nothing.
 func TestPlanOwner_ReportsBlockedAndDone(t *testing.T) {
+	parallel(t)
 	link := &ownerLink{}
 	h, _ := harness(t, func(c *Config) { c.Peers = link; c.NoPlanAdvance = true })
 	if _, err := h.PlanImport(spawnPlan, "", false); err != nil {
@@ -221,6 +225,7 @@ func TestPlanOwner_ReportsBlockedAndDone(t *testing.T) {
 // A run that stops short (a stall, the turn cap) is said; an interrupt,
 // the person's own, is not.
 func TestPlanOwner_StoppedShort(t *testing.T) {
+	parallel(t)
 	link := &ownerLink{}
 	h, _ := harness(t, func(c *Config) { c.Peers = link; c.NoPlanAdvance = true })
 	if _, err := h.PlanImport(spawnPlan, "", false); err != nil {
@@ -241,6 +246,7 @@ func TestPlanOwner_StoppedShort(t *testing.T) {
 // The plans limit as dund reads it: running at least 1, the budget in
 // cents read as USD (plansvc.ParseBudget reads a flag's).
 func TestPlanKnobs(t *testing.T) {
+	parallel(t)
 	env := func(m map[string]string) func(string) string { return func(k string) string { return m[k] } }
 	if r, b := PlanKnobs(nil, env(nil)); r != defaultPlansRunning || b != 2 {
 		t.Fatalf("defaults: %d %v", r, b)
@@ -260,6 +266,7 @@ func TestPlanKnobs(t *testing.T) {
 // the root closes only once the person approved, when its done-when names
 // no command.
 func TestDelegatedOwner_SpawnPromptAndRootRule(t *testing.T) {
+	parallel(t)
 	link := &ownerLink{}
 	h, _ := harness(t, func(c *Config) { c.Peers = link; c.NoPlanAdvance = true })
 	tok := h.control.token
@@ -323,6 +330,7 @@ func TestDelegatedOwner_SpawnPromptAndRootRule(t *testing.T) {
 // step dun keeps — is refused with a word, before an owner is made, and the
 // plan writer hears it. None named, or dun's own, spawns as usual.
 func Test_DelegatedAgentRefusedFromDund(t *testing.T) {
+	parallel(t)
 	link := &refsLink{}
 	h, _ := harness(t, func(c *Config) { c.Peers = link; c.NoPlanAdvance = true })
 	const plan = "# Plan: Hand it off\n\n" +
@@ -387,6 +395,7 @@ func Test_DelegatedAgentRefusedFromDund(t *testing.T) {
 // other step needs), not the steps under it; a session that owns no
 // handed-over plan closes any step on its own account.
 func TestSpawnedOwner_RootRuleAtTheGoalStepOnly(t *testing.T) {
+	parallel(t)
 	const text = "# Plan: Ship\n\n## 1 [ ] Build\ndone when: it builds\n\n## 2 [ ] Ship it\nneeds: 1\ndone when: the person is happy\n"
 	h, _ := harness(t, func(c *Config) { c.Peers = &ownerLink{}; c.NoPlanAdvance = true })
 	if _, err := h.PlanImport(text, "", false); err != nil {

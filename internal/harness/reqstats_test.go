@@ -3,7 +3,6 @@ package harness
 import (
 	"context"
 	"math"
-	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -51,6 +50,7 @@ func near(a, b float64) bool { return math.Abs(a-b) < 0.01 }
 // from the completion over first-to-last when the server sends no timings,
 // and ctx as the prompt plus the reply.
 func TestReqMeter_ScriptedRequest(t *testing.T) {
+	parallel(t)
 	clk := &fakeClock{t: time.Unix(1000, 0)}
 	log := &reqLog{}
 	src := make(chan llm.StreamChunk)
@@ -109,6 +109,7 @@ func TestReqMeter_ScriptedRequest(t *testing.T) {
 
 // The prefix measured at startup is the floor of the start's estimate.
 func TestReqMeter_FirstStartFloor(t *testing.T) {
+	parallel(t)
 	log := &reqLog{}
 	m := testMeter(&fakeClock{t: time.Unix(1000, 0)}, log)
 	m.floor = func() int { return 4700 }
@@ -120,6 +121,7 @@ func TestReqMeter_FirstStartFloor(t *testing.T) {
 
 // llama.cpp's own timings win over the client's clock.
 func TestReqMeter_ServerTimings(t *testing.T) {
+	parallel(t)
 	clk := &fakeClock{t: time.Unix(1000, 0)}
 	log := &reqLog{}
 	m := testMeter(clk, log)
@@ -141,6 +143,7 @@ func TestReqMeter_ServerTimings(t *testing.T) {
 // The live tg throttle: a steady stream of deltas yields about four updates
 // a second, not one per delta.
 func TestReqMeter_LiveThrottle(t *testing.T) {
+	parallel(t)
 	clk := &fakeClock{t: time.Unix(1000, 0)}
 	log := &reqLog{}
 	m := testMeter(clk, log)
@@ -163,6 +166,7 @@ func TestReqMeter_LiveThrottle(t *testing.T) {
 // A recap or compaction moves the context figure at once; before any request
 // there is nothing to move.
 func TestReqMeter_AdjustCtx(t *testing.T) {
+	parallel(t)
 	clk := &fakeClock{t: time.Unix(1000, 0)}
 	log := &reqLog{}
 	m := testMeter(clk, log)
@@ -182,13 +186,14 @@ func TestReqMeter_AdjustCtx(t *testing.T) {
 
 // Through a harness: the turn's rounds report, a side call does not.
 func TestHarness_RequestStatsTurnOnly(t *testing.T) {
+	parallel(t)
 	dir := t.TempDir()
 	log := &reqLog{}
 	h, err := Start(context.Background(), Config{
 		Workspace:   dir,
 		Servers:     []mcpserver.Server{},
 		Client:      &thinkRunner{chunks: thinkingRound()},
-		SessionFile: filepath.Join(dir, "s.jsonl"),
+		SessionFile: testSessionFile(t, dir),
 		OnRequest:   log.on,
 	})
 	if err != nil {
@@ -216,6 +221,7 @@ func TestHarness_RequestStatsTurnOnly(t *testing.T) {
 
 // Every request event names the effort the request was sent with.
 func TestHarness_RequestStatsEffort(t *testing.T) {
+	parallel(t)
 	dir := t.TempDir()
 	testHome(t)
 	log := &reqLog{}
@@ -223,7 +229,7 @@ func TestHarness_RequestStatsEffort(t *testing.T) {
 		Workspace:   dir,
 		Servers:     []mcpserver.Server{},
 		Client:      &thinkRunner{chunks: thinkingRound()},
-		SessionFile: filepath.Join(dir, "s.jsonl"),
+		SessionFile: testSessionFile(t, dir),
 		OnRequest:   log.on,
 		Effort:      EffortLow,
 	})
@@ -249,6 +255,7 @@ func TestHarness_RequestStatsEffort(t *testing.T) {
 // (the first, when a stream ends twice), else cancelled when the turn was cut,
 // else error when the stream failed, else nothing.
 func TestReqMeter_Finish(t *testing.T) {
+	parallel(t)
 	cases := []struct {
 		name   string
 		chunks []llm.StreamChunk
@@ -285,6 +292,7 @@ func TestReqMeter_Finish(t *testing.T) {
 
 // A turn cut while the reply streams: the tee's done event says cancelled.
 func TestReqMeter_TeeCancelled(t *testing.T) {
+	parallel(t)
 	clk := &fakeClock{t: time.Unix(1000, 0)}
 	log := &reqLog{}
 	src := make(chan llm.StreamChunk)

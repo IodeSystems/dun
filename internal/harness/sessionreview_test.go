@@ -90,6 +90,7 @@ func episodesOf(f ReviewFacts, kind string) []ReviewEpisode {
 // The facts, from the log alone: each detector finds its episode, with its
 // turns and calls.
 func TestReviewFacts_SyntheticLog(t *testing.T) {
+	parallel(t)
 	f := reviewFacts(synthLog())
 	if len(f.Turns) != 3 || f.Calls != 6+5+5+reviewIdleCalls || f.Failed != 7 {
 		t.Fatalf("turns %d calls %d failed %d", len(f.Turns), f.Calls, f.Failed)
@@ -139,6 +140,7 @@ func TestReviewFacts_SyntheticLog(t *testing.T) {
 // The excerpts keep the episodes' entries and every person's message, and
 // stay inside their bound.
 func TestReviewExcerpts_Bounded(t *testing.T) {
+	parallel(t)
 	entries := synthLog()
 	f := reviewFacts(entries)
 	all := strings.Join(reviewExcerpts(entries, f, 1<<20), "\n")
@@ -287,6 +289,7 @@ func TestReviewLog_OtherSession(t *testing.T) {
 }
 
 func TestReviewSkills_Parse(t *testing.T) {
+	parallel(t)
 	got := reviewSkills(reviewReply + "\n## Extra\n- [skill] not-this: no")
 	if len(got) != 1 || got[0].Name != "read-before-retest" || !strings.HasPrefix(got[0].Text, "read the failing test's code") {
 		t.Errorf("%+v", got)

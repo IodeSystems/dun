@@ -47,6 +47,7 @@ func dispatchAsync(h *Harness, id, name string, args map[string]any) <-chan llm.
 // ends with the person's reason as an error result (the tool_result event
 // failed), and a second end is refused.
 func TestEndCall_Bash(t *testing.T) {
+	parallel(t)
 	be := &blockExec{started: make(chan string, 1), gone: make(chan struct{})}
 	var mu sync.Mutex
 	var ends []ToolEnd
@@ -82,6 +83,7 @@ func TestEndCall_Bash(t *testing.T) {
 // End call on a dunctl ask: the question is withdrawn (the Ask's context
 // says why) and the call answers with the error, not the ask's own words.
 func TestEndCall_Ask(t *testing.T) {
+	parallel(t)
 	asked := make(chan string, 1)
 	why := make(chan string, 1)
 	h, _ := harness(t, func(c *Config) {
@@ -114,6 +116,7 @@ func TestEndCall_Ask(t *testing.T) {
 
 // A call that is not running is refused, and nothing changes.
 func TestEndCall_NotRunning(t *testing.T) {
+	parallel(t)
 	h, _ := harness(t)
 	if err := h.EndCall("nope", "x"); !errors.Is(err, ErrNoCall) {
 		t.Errorf("unknown call: %v", err)

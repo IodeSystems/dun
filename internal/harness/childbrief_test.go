@@ -12,6 +12,7 @@ import (
 // reaches it for tell and stop — the composition TestAgentRun_BriefWithNoStep
 // leaves unproved.
 func TestBriefChild_VisibleAndAddressable(t *testing.T) {
+	parallel(t)
 	g := newGate()
 	h, _ := harness(t, func(c *Config) { c.Client = g; c.NoPlanAdvance = true })
 
@@ -58,6 +59,7 @@ func TestBriefChild_VisibleAndAddressable(t *testing.T) {
 // (brief) child is told and stopped with --child, not with the gone
 // agent({id:…}) tool.
 func TestBriefChild_HeartbeatNamesChildFlag(t *testing.T) {
+	parallel(t)
 	h, sa := testAgent(t, 4, "summarize the build log")
 	sa.mu.Lock()
 	sa.startRunLocked()

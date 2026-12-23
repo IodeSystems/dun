@@ -2,7 +2,6 @@ package harness
 
 import (
 	"context"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -13,6 +12,7 @@ import (
 // --no-tools: the model is offered no tool, the system prompt says so, no
 // server is resolved, and a stray call is refused.
 func TestNoTools_PlainChat(t *testing.T) {
+	parallel(t)
 	testHome(t)
 	if n := len(withoutDirServers(mcpserver.DefaultServers("/ws", ""), Config{NoTools: true})); n != 0 {
 		t.Errorf("servers resolved under NoTools: %d", n)
@@ -20,7 +20,7 @@ func TestNoTools_PlainChat(t *testing.T) {
 	dir := t.TempDir()
 	r := &visionRunner{vision: true}
 	h, err := Start(context.Background(), Config{Workspace: dir, Client: r, NoTools: true,
-		SessionFile: filepath.Join(dir, "s.jsonl")})
+		SessionFile: testSessionFile(t, dir)})
 	if err != nil {
 		t.Fatal(err)
 	}

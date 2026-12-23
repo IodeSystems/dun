@@ -35,6 +35,7 @@ func wholeHarness(t *testing.T, window, prompt int) (*Harness, string) {
 // Under wholeSmallTokens: all of the file, past the 8KB unranged cap, and
 // no cue.
 func TestWholeRead_Small(t *testing.T) {
+	parallel(t)
 	h, ws := wholeHarness(t, 200000, 0)
 	writeLines(t, filepath.Join(ws, "a.txt"), 400, 30) // ~16KB, ~4k tokens
 	out := callTool(t, h, "read", map[string]any{"path": "a.txt"})
@@ -48,6 +49,7 @@ func TestWholeRead_Small(t *testing.T) {
 
 // A 20KB file, unranged: all of it, over wholeSmallTokens, so with the cue.
 func TestWholeRead_Unranged20KB(t *testing.T) {
+	parallel(t)
 	h, ws := wholeHarness(t, 200000, 0)
 	writeLines(t, filepath.Join(ws, "a.txt"), 300, 60) // ~20KB
 	if st, _ := os.Stat(filepath.Join(ws, "a.txt")); st.Size() < 20000 {
@@ -64,6 +66,7 @@ func TestWholeRead_Unranged20KB(t *testing.T) {
 
 // A ranged read is agentkit's: its header and its 64KB cap.
 func TestWholeRead_RangedUnchanged(t *testing.T) {
+	parallel(t)
 	h, ws := wholeHarness(t, 400000, 0)
 	writeLines(t, filepath.Join(ws, "big.txt"), 3000, 50) // ~180KB
 	out := callTool(t, h, "read", map[string]any{"path": "big.txt", "offset": 1})
@@ -80,6 +83,7 @@ func TestWholeRead_RangedUnchanged(t *testing.T) {
 // Large, under a quarter of the room: every page, one header, unclipped,
 // and the recap cue once.
 func TestWholeRead_LargeFits(t *testing.T) {
+	parallel(t)
 	h, ws := wholeHarness(t, 400000, 0)
 	writeLines(t, filepath.Join(ws, "big.txt"), 3000, 50) // ~180KB: three pages
 	out := callTool(t, h, "read", map[string]any{"path": "big.txt"})
@@ -106,6 +110,7 @@ func TestWholeRead_LargeFits(t *testing.T) {
 // Over a quarter of the room, under all of it (USER 2026-11-09): served,
 // with the stronger cue.
 func TestWholeRead_OverAQuarter(t *testing.T) {
+	parallel(t)
 	h, ws := wholeHarness(t, 200000, 0)
 	writeLines(t, filepath.Join(ws, "big.txt"), 3000, 60) // ~213KB, ~53k tokens of ~165k free
 	out := callTool(t, h, "read", map[string]any{"path": "big.txt"})
@@ -120,6 +125,7 @@ func TestWholeRead_OverAQuarter(t *testing.T) {
 
 // Past the room: refused with the numbers, and the ways out.
 func TestWholeRead_BlowsContext(t *testing.T) {
+	parallel(t)
 	h, ws := wholeHarness(t, 200000, 100000)
 	writeLines(t, filepath.Join(ws, "big.txt"), 4000, 65) // ~304KB, ~76k tokens of ~65k free
 	out := callTool(t, h, "read", map[string]any{"path": "big.txt"})
@@ -135,6 +141,7 @@ func TestWholeRead_BlowsContext(t *testing.T) {
 }
 
 func TestWholeRead_RefusalVariants(t *testing.T) {
+	parallel(t)
 	// Recap can free enough: recap, then narrow.
 	out := wholeVerdict("x.log", 80000, wholeRoom{known: true, free: 65000, inUse: 100000})
 	if !strings.Contains(out, "ERROR: x.log is 80000 tokens; 65000 are free. Ways out:") ||
@@ -165,6 +172,7 @@ func TestWholeRead_RefusalVariants(t *testing.T) {
 
 // An unranged read of an item path: the item.
 func TestWholeRead_ItemPath(t *testing.T) {
+	parallel(t)
 	h, _ := wholeHarness(t, 200000, 0)
 	if _, err := h.MemoriesCommand("add strategy bisect-flaky Run the flaky test alone with -count=20."); err != nil {
 		t.Fatal(err)
@@ -181,6 +189,7 @@ func TestWholeRead_ItemPath(t *testing.T) {
 // An old call's whole (USER 2026-11-18 dropped it): with a range the range
 // wins, with no error; alone it is an unranged read; with grep, a grep.
 func TestWholeRead_OldWholeArg(t *testing.T) {
+	parallel(t)
 	h, ws := wholeHarness(t, 200000, 0)
 	writeLines(t, filepath.Join(ws, "a.txt"), 400, 30) // ~16KB: past the 8KB head
 	out := callTool(t, h, "read", map[string]any{"path": "a.txt", "offset": 1, "limit": 80, "whole": true})
@@ -201,6 +210,7 @@ func TestWholeRead_OldWholeArg(t *testing.T) {
 
 // A binary file too large for the room gets agentkit's binary answer.
 func TestWholeRead_Binary(t *testing.T) {
+	parallel(t)
 	h, ws := wholeHarness(t, 200000, 100000)
 	if err := os.WriteFile(filepath.Join(ws, "b.bin"), make([]byte, 400000), 0o644); err != nil {
 		t.Fatal(err)
@@ -212,6 +222,7 @@ func TestWholeRead_Binary(t *testing.T) {
 
 // The schema has no whole; the description's unranged sentence is dun's.
 func TestWholeRead_Schema(t *testing.T) {
+	parallel(t)
 	h, _ := wholeHarness(t, 200000, 0)
 	var def *llm.ToolDef
 	for i, td := range h.Session.Tools {

@@ -44,6 +44,7 @@ func write(t *testing.T, wt *Worktree, name, content string) {
 // Status is the answer to "what is uncommitted here", in place, with no
 // dedicated worktree — the case that used to report "none (working in place)".
 func TestWorktreeStatus_InPlaceReadsLikeGitStatus(t *testing.T) {
+	parallel(t)
 	wt := gitRepo(t)
 	if got := wt.Status(); !strings.Contains(got, "main") || !strings.Contains(got, "clean") {
 		t.Fatalf("a clean repo should say so, on its branch: %q", got)
@@ -66,6 +67,7 @@ func TestWorktreeStatus_InPlaceReadsLikeGitStatus(t *testing.T) {
 // The brief handed to the model: the shape of the change always, the diff only
 // as far as the budget goes, and untracked files by name.
 func TestPendingDiff_KeepsTheShapeWhenItTruncates(t *testing.T) {
+	parallel(t)
 	wt := gitRepo(t)
 	write(t, wt, "tracked.go", "package a\n")
 	run(t, wt, "add", "tracked.go")
@@ -115,6 +117,7 @@ func clip(s string) string {
 // The default is conventional commits; a format names a built-in; an
 // instruction replaces both, because it is the more specific statement.
 func TestCommitConfig_Rules(t *testing.T) {
+	parallel(t)
 	if !strings.Contains(commitRules(nil), "Conventional Commits") {
 		t.Error("no config at all must still produce the suggested default")
 	}
@@ -133,6 +136,7 @@ func TestCommitConfig_Rules(t *testing.T) {
 
 // A model wraps the message in whatever it likes, however it is asked not to.
 func TestCleanCommitMessage(t *testing.T) {
+	parallel(t)
 	want := "feat(tui): descend with →\n\nThe body."
 	for name, in := range map[string]string{
 		"bare":     want,
@@ -154,6 +158,7 @@ func TestCleanCommitMessage(t *testing.T) {
 
 // Nothing to commit is not an error state to be reported as a model failure.
 func TestCommitMessage_RefusesACleanTree(t *testing.T) {
+	parallel(t)
 	wt := gitRepo(t)
 	h := &Harness{}
 	_, err := h.CommitMessage(t.Context(), wt)
@@ -170,6 +175,7 @@ func TestCommitMessage_RefusesACleanTree(t *testing.T) {
 // AskUser is how the command layer reaches the human; with nobody attached it
 // must say so rather than silently proceeding.
 func TestAskUser_NobodyAttached(t *testing.T) {
+	parallel(t)
 	h := &Harness{}
 	if _, err := h.AskUser(t.Context(), "?", []string{"a"}, false, ""); err == nil ||
 		!strings.Contains(err.Error(), "nobody to ask") {

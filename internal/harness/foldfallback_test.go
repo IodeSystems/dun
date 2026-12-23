@@ -50,6 +50,7 @@ type cutFake struct {
 // "model returned empty summary". Now a reply with no text is retried
 // without tools, and asked for text.
 func TestFoldRunner_ToolCallReplyRetriedWithoutTools(t *testing.T) {
+	parallel(t)
 	h := newNoteHarness(t)
 	h.ask = foldAsk{id: "u", text: repoAsk, at: 1}
 	f := &cutFake{script: []string{"tool", foldGoodSummary(repoAsk)}}
@@ -71,6 +72,7 @@ func TestFoldRunner_ToolCallReplyRetriedWithoutTools(t *testing.T) {
 // Every reply blank: the runner fails the call rather than hand agentkit a
 // blank summary, and the build falls back to the records summary.
 func TestShapedBuild_BlankRepliesFallBackToRecords(t *testing.T) {
+	parallel(t)
 	for _, kind := range []string{"tool", "blank"} {
 		t.Run(kind, func(t *testing.T) {
 			h := newNoteHarness(t)
@@ -123,6 +125,7 @@ func (f *cutFake) ChatStream(_ context.Context, _ []llm.Message, tools []llm.Too
 // it). The runner asks once more, thinking off and with twice the room, and
 // the second reply is the summary.
 func TestFoldRunner_CutReplyRetriedThinkingOff(t *testing.T) {
+	parallel(t)
 	h := newNoteHarness(t)
 	h.ask = foldAsk{id: "u", text: repoAsk, at: 1}
 	f := &cutFake{script: []string{"cut", foldGoodSummary(repoAsk)}}
@@ -152,6 +155,7 @@ func TestFoldRunner_CutReplyRetriedThinkingOff(t *testing.T) {
 
 // A fold with thinking off keeps its cap: there is nothing to make room for.
 func TestFoldThinkingRoom_OffKeepsTheCap(t *testing.T) {
+	parallel(t)
 	h := newNoteHarness(t)
 	o := &llm.ChatOpts{MaxTokens: 1000, Effort: llm.EffortNone}
 	if got := h.foldThinkingRoom(o); got.MaxTokens != 1000 {
@@ -167,6 +171,7 @@ func TestFoldThinkingRoom_OffKeepsTheCap(t *testing.T) {
 // Turn, and a headless run with it): the fold is written from dun's records,
 // the ask verbatim, and the prompt comes back under budget.
 func TestShapedBuild_FailedFoldFallsBackToRecords(t *testing.T) {
+	parallel(t)
 	h := newNoteHarness(t)
 	f := &cutFake{script: []string{"cut"}}
 	sh := &agent.Shaper{Store: h.store, Runner: f, Estimate: &h.meter,
@@ -205,6 +210,7 @@ func TestShapedBuild_FailedFoldFallsBackToRecords(t *testing.T) {
 
 // A cancelled build is not a fold failure: no fallback runs.
 func TestShapedBuild_CancelledIsReturned(t *testing.T) {
+	parallel(t)
 	h := newNoteHarness(t)
 	f := &cutFake{script: []string{"cut"}}
 	sh := &agent.Shaper{Store: h.store, Runner: f, Estimate: &h.meter,
@@ -227,6 +233,7 @@ func TestShapedBuild_CancelledIsReturned(t *testing.T) {
 // The rescue fold, too: a summary that fails twice is replaced by the records
 // summary, and the rescue goes on.
 func TestFoldHistory_FailedSummaryFallsBack(t *testing.T) {
+	parallel(t)
 	h := newNoteHarness(t)
 	f := &cutFake{script: []string{"fail"}}
 	h.client = f

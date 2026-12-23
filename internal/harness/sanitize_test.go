@@ -12,6 +12,7 @@ import (
 const poisonedArgs = `{"node":"app/src/test/java/com/termux/app/ScrollKeysTest.java","newText":"package com.termux.app;\n\npublic class ScrollKeysTest {\n\n    @Test\n   `
 
 func TestSanitizeRescuesPoisonedToolCall(t *testing.T) {
+	parallel(t)
 	in := agent.Entry{
 		ID: "abc", Kind: agent.KindToolCall, Content: poisonedArgs,
 		ToolCallID: "call_1", ToolName: "node_edit", CreatedAt: 42,
@@ -43,6 +44,7 @@ func TestSanitizeRescuesPoisonedToolCall(t *testing.T) {
 // Valid entries must pass through untouched — the sanitizer must not rewrite
 // history it has no business touching.
 func TestSanitizeLeavesValidEntriesAlone(t *testing.T) {
+	parallel(t)
 	for _, e := range []agent.Entry{
 		{Kind: agent.KindToolCall, Content: `{"node":"a.java","newText":"ok"}`, ToolName: "node_edit", ToolCallID: "c1"},
 		{Kind: agent.KindAssistant, Content: "not json at all, but not a tool call"},
@@ -59,6 +61,7 @@ func TestSanitizeLeavesValidEntriesAlone(t *testing.T) {
 // The rescued entry must not itself be deserializable as tool arguments —
 // that is the property that stops it re-poisoning the request.
 func TestSanitizedEntryIsNotValidArguments(t *testing.T) {
+	parallel(t)
 	got := sanitizeOnLoad(agent.Entry{Kind: agent.KindToolCall, Content: poisonedArgs, ToolName: "node_edit"})
 	if json.Valid([]byte(got.Content)) {
 		t.Error("rescued content still parses as JSON; it must be plain text")
@@ -70,6 +73,7 @@ func TestSanitizedEntryIsNotValidArguments(t *testing.T) {
 // message announces, which providers reject as hard as the poison sanitizeOnLoad
 // was rescuing the session from — so the session would still be unresumable.
 func TestPairToolResults_RekindsUnannouncedResult(t *testing.T) {
+	parallel(t)
 	got := pairToolResults([]agent.Entry{
 		{ID: "1", Kind: agent.KindUser, Content: "fix it"},
 		{ID: "2", Kind: agent.KindToolResult, Content: "build failed: 3 errors", ToolCallID: "gone", ToolName: "exec"},
@@ -87,6 +91,7 @@ func TestPairToolResults_RekindsUnannouncedResult(t *testing.T) {
 
 // A properly paired exchange is untouched.
 func TestPairToolResults_LeavesPairedExchangeAlone(t *testing.T) {
+	parallel(t)
 	in := []agent.Entry{
 		{ID: "1", Kind: agent.KindToolCall, Content: "{}", ToolCallID: "c1", ToolName: "exec"},
 		{ID: "2", Kind: agent.KindToolResult, Content: "ok", ToolCallID: "c1", ToolName: "exec"},

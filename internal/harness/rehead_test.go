@@ -21,6 +21,7 @@ func readPair(id, tool, args, result string) []agent.Entry {
 // of something else, a small result, or a command that is not a plain read is
 // never touched.
 func TestSupersededReads(t *testing.T) {
+	parallel(t)
 	big := strings.Repeat("x", reheadMinChars)
 	var es []agent.Entry
 	es = append(es, readPair("1", "node_read", `{"node":"#dun/tui.go#View"}`, big)...)
@@ -47,7 +48,7 @@ func TestSupersededReads(t *testing.T) {
 // pairing is intact, and a second pass finds nothing more to do.
 func TestRehead_StubsAndArchives(t *testing.T) {
 	dir := t.TempDir()
-	path := filepath.Join(dir, "s.jsonl")
+	path := testSessionFile(t, dir)
 	store, err := openSessionStore(path)
 	if err != nil {
 		t.Fatal(err)

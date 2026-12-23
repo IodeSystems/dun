@@ -23,6 +23,7 @@ func pngPart(t *testing.T, w, h int) llm.ContentPart {
 }
 
 func TestImageFamily(t *testing.T) {
+	parallel(t)
 	for _, c := range []struct {
 		dialect, model string
 		want           tokenmeter.ImageFamily
@@ -44,6 +45,7 @@ func TestImageFamily(t *testing.T) {
 // The image's size is read from the part as sent; a URL or bytes that are
 // not an image fall back to the family's largest.
 func TestImageTokens_SizeFromThePart(t *testing.T) {
+	parallel(t)
 	m := llm.Message{Role: "user", Parts: []llm.ContentPart{
 		llm.TextPart("look [image 1: a.png 1000×750]"), pngPart(t, 1000, 750)}}
 	if got, want := imageTokens(tokenmeter.ImagesAnthropic, m), tokenmeter.ImageTokens(tokenmeter.ImagesAnthropic, 1000, 750); got != want || want != 1000 {
@@ -66,6 +68,7 @@ func TestImageTokens_SizeFromThePart(t *testing.T) {
 // image both. Now both count, and a new image in an anchored build's tail
 // is in the tail's size.
 func TestMsgEstimate_CountsAnImageMessage(t *testing.T) {
+	parallel(t)
 	var m tokenmeter.Meter
 	text := strings.Repeat("t", 400)
 	img := llm.Message{Role: "user", Parts: []llm.ContentPart{llm.TextPart(text), pngPart(t, 1568, 1568)}}

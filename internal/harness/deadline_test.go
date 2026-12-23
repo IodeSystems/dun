@@ -29,6 +29,7 @@ func deadlineNotices(h *Harness) (out []string) {
 }
 
 func TestDeadline_OncePerThreshold(t *testing.T) {
+	parallel(t)
 	h, now := deadlineHarness(t, 100*time.Minute)
 	fired := 0
 	h.cfg.OnNudge = func(name string, _ int) {
@@ -59,6 +60,7 @@ func TestDeadline_OncePerThreshold(t *testing.T) {
 // With a background job running, the warn notice carries its line from
 // jobsLs; with none, it does not.
 func TestDeadline_NoticeNamesRunningJobs(t *testing.T) {
+	parallel(t)
 	h, now := deadlineHarness(t, 100*time.Minute)
 	j := testJob(h, 1, "make test")
 	h.bgMu.Lock()
@@ -91,6 +93,7 @@ func TestDeadline_NoticeNamesRunningJobs(t *testing.T) {
 
 // A jump past two thresholds says the highest only.
 func TestDeadline_JumpSaysTopOnly(t *testing.T) {
+	parallel(t)
 	h, now := deadlineHarness(t, 100*time.Minute)
 	*now = now.Add(95 * time.Minute)
 	h.noteTurnRound()
@@ -101,6 +104,7 @@ func TestDeadline_JumpSaysTopOnly(t *testing.T) {
 }
 
 func TestDeadline_SystemLineOnlyWhenSet(t *testing.T) {
+	parallel(t)
 	h, _ := deadlineHarness(t, 45*time.Minute)
 	if s := h.systemDeadline(); !strings.Contains(s, "wall-time budget of 45m") {
 		t.Errorf("line: %q", s)
@@ -119,6 +123,7 @@ func TestDeadline_SystemLineOnlyWhenSet(t *testing.T) {
 }
 
 func TestDeadline_ChildInherits(t *testing.T) {
+	parallel(t)
 	h, now := deadlineHarness(t, 100*time.Minute)
 	*now = now.Add(40 * time.Minute) // 60m left
 	cfg := childConfig(h, 1, childRun{}, isolation{})
@@ -135,6 +140,7 @@ func TestDeadline_ChildInherits(t *testing.T) {
 }
 
 func TestParseDeadline(t *testing.T) {
+	parallel(t)
 	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	for spec, want := range map[string]time.Time{
 		"":                     {},
@@ -160,6 +166,7 @@ func okDispatch(context.Context, llm.ToolCall) (llm.ToolResult, error) {
 // At the deadline: one notice, the round that carries it still runs its
 // calls, later calls are refused; a new turn starts the same way.
 func TestDeadline_StopsAtDeadline(t *testing.T) {
+	parallel(t)
 	h, now := deadlineHarness(t, 60*time.Minute)
 	d := h.withDeadline(okDispatch)
 	call := func() string {
@@ -200,6 +207,7 @@ func TestDeadline_StopsAtDeadline(t *testing.T) {
 
 // No deadline: nothing is said, nothing is refused.
 func TestDeadline_UnsetIsSilent(t *testing.T) {
+	parallel(t)
 	h := newNoteHarness(t)
 	for i := 0; i < 5; i++ {
 		h.noteTurnRound()
@@ -217,6 +225,7 @@ func TestDeadline_UnsetIsSilent(t *testing.T) {
 // /limits deadline sets, shows, clears and reverts the session's budget; a
 // child gets the override's remaining time.
 func TestDeadline_LimitsCmd(t *testing.T) {
+	parallel(t)
 	h := newNoteHarness(t)
 	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	h.cfg.DeadlineNow = func() time.Time { return now }

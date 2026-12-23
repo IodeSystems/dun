@@ -127,6 +127,7 @@ func TestSubAgent_WorktreeIsolation(t *testing.T) {
 // isolation nodir: no file tools, exec in a scratch directory, removed
 // when the child is dismissed.
 func TestSubAgent_NoDirIsolation(t *testing.T) {
+	parallel(t)
 	testHome(t)
 	ws := t.TempDir()
 	h, err := Start(context.Background(), Config{Workspace: ws, Client: &scriptRunner{}, Exec: &HostShell{Dir: ws}})

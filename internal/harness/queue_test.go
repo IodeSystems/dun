@@ -21,6 +21,7 @@ import (
 // That is precisely the mistake the table replaced four scattered switches to
 // prevent, and only this test notices it.
 func TestEveryQueuedKindHasAPolicy(t *testing.T) {
+	parallel(t)
 	for k := queuedKind(0); k < queuedKindCount; k++ {
 		if _, ok := queuedPolicies[k]; !ok {
 			t.Errorf("queuedKind %d has no queuedPolicies entry; it would "+
@@ -33,6 +34,7 @@ func TestEveryQueuedKindHasAPolicy(t *testing.T) {
 // tool result unlabelled (the model cannot tell the user from the machinery);
 // an empty entryKind persists a row whose Kind no shaper knows how to treat.
 func TestEveryQueuedKindRendersAndPersists(t *testing.T) {
+	parallel(t)
 	for k := queuedKind(0); k < queuedKindCount; k++ {
 		p := queued{kind: k}.policy()
 		if p.prefix == "" {
@@ -49,6 +51,7 @@ func TestEveryQueuedKindRendersAndPersists(t *testing.T) {
 // one item of every kind buffered, because "by construction" is a claim about
 // today's code and this is the invariant a future edit would quietly break.
 func TestFlushesPartitionEveryKind(t *testing.T) {
+	parallel(t)
 	h := newNoteHarness(t)
 	for k := queuedKind(0); k < queuedKindCount; k++ {
 		h.noteMu.Lock()
@@ -79,6 +82,7 @@ func TestFlushesPartitionEveryKind(t *testing.T) {
 // A message typed mid-turn is taken with the running tool's result, to follow
 // it as a user message of its own (midreply.go).
 func TestSayLiftsIntoToolResult(t *testing.T) {
+	parallel(t)
 	h := newNoteHarness(t)
 	inner := func(ctx context.Context, tc llm.ToolCall) (llm.ToolResult, error) {
 		h.Say("actually, skip the tests for now")
@@ -104,6 +108,7 @@ func TestSayLiftsIntoToolResult(t *testing.T) {
 // of messages accumulate and the NEXT result carries all of them, in order, mixed
 // with background news.
 func TestQueueBatchesWithoutLimit(t *testing.T) {
+	parallel(t)
 	h := newNoteHarness(t)
 	h.Say("one")
 	h.Notify("background job #1 finished")
@@ -130,6 +135,7 @@ func TestQueueBatchesWithoutLimit(t *testing.T) {
 // Nothing is dropped when no tool runs: whatever the turn did not pick up becomes
 // a real inbox arrival, a user message as a user turn.
 func TestQueueFlushesAsUserTurn(t *testing.T) {
+	parallel(t)
 	h := newNoteHarness(t)
 	h.Say("one more thing")
 	if n := h.flushQueued(); n != 1 {
@@ -153,6 +159,7 @@ func TestQueueFlushesAsUserTurn(t *testing.T) {
 // fails identically. prepareTurn must pair it off, and the user's follow-up rides
 // inside that same result: one batch, no extra turn.
 func TestPrepareTurnHealsOrphanCallAndLiftsMessage(t *testing.T) {
+	parallel(t)
 	h := newNoteHarness(t)
 	ctx := context.Background()
 	_ = h.store.Append(ctx, "dun", agent.Entry{ID: "1", Kind: agent.KindUser, Content: "fix the build"})
@@ -200,6 +207,7 @@ func TestPrepareTurnHealsOrphanCallAndLiftsMessage(t *testing.T) {
 
 // A resumed session whose calls all have results is left completely alone.
 func TestPrepareTurnLeavesPairedCallsAlone(t *testing.T) {
+	parallel(t)
 	h := newNoteHarness(t)
 	ctx := context.Background()
 	_ = h.store.Append(ctx, "dun", agent.Entry{ID: "1", Kind: agent.KindToolCall, Content: "{}", ToolCallID: "c1", ToolName: "exec"})
@@ -218,6 +226,7 @@ func TestPrepareTurnLeavesPairedCallsAlone(t *testing.T) {
 // goes into the conversation now, and stays pending for the next turn: no
 // turn runs for it, and a restart keeps it.
 func TestHoldPendingKeepsNewsForTheNextTurn(t *testing.T) {
+	parallel(t)
 	h := newNoteHarness(t)
 	h.Notify("background job #1 finished")
 	h.Aside("context only")

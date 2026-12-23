@@ -55,6 +55,7 @@ func asksCall(t *testing.T, h *Harness, method string, p map[string]any) (string
 // message they are in (checked), with the message; a refinement updates
 // its item.
 func TestYourAsks_AddSplitsLinksRefines(t *testing.T) {
+	parallel(t)
 	h, link := asksHarness(t)
 	if !strings.Contains(h.system(), "dunctl asks add") {
 		t.Fatalf("the main agent's prompt does not say to record: %s", h.system())
@@ -94,6 +95,7 @@ func TestYourAsks_AddSplitsLinksRefines(t *testing.T) {
 
 // The project's default done when applies when the words name none.
 func TestYourAsks_ProjectDoneWhen(t *testing.T) {
+	parallel(t)
 	h, link := asksHarness(t)
 	if err := os.WriteFile(filepath.Join(h.cfg.Workspace, "dun.json"), []byte(`{"asks": {"done_when": "merged to dev and deployed on prod"}}`), 0o600); err != nil {
 		t.Fatal(err)
@@ -111,6 +113,7 @@ func TestYourAsks_ProjectDoneWhen(t *testing.T) {
 // says: a failing command in it refuses done; a passing one is the
 // evidence; prose needs evidence given.
 func TestYourAsks_DoneNeedsItsDoneWhen(t *testing.T) {
+	parallel(t)
 	h, link := asksHarness(t)
 	personSays(h, "m1", "fix it, and deploy it")
 	if _, msg := asksCall(t, h, "asks.add", map[string]any{"asks": []string{"fix it", "deploy it"}, "kinds": []string{"request", "request"},
@@ -148,6 +151,7 @@ func TestYourAsks_DoneNeedsItsDoneWhen(t *testing.T) {
 // The model cannot accept: an accept state is refused, and words of
 // acceptance in its resolution change nothing.
 func TestYourAsks_ModelCannotAccept(t *testing.T) {
+	parallel(t)
 	h, link := asksHarness(t)
 	personSays(h, "m1", "why is CI red?")
 	if _, msg := asksCall(t, h, "asks.add", map[string]any{"asks": []string{"why is CI red?"}, "kinds": []string{"question"}}); msg != "" {
@@ -168,6 +172,7 @@ func TestYourAsks_ModelCannotAccept(t *testing.T) {
 // A sub-agent does not record the person's asks, and its prompt does not
 // say to.
 func TestYourAsks_ChildRefused(t *testing.T) {
+	parallel(t)
 	h, _ := asksHarness(t)
 	child := spawnChild(t, h)
 	if _, msg := ctlCall(t, child, child.control.token, "asks.add", map[string]any{"asks": []string{"x"}, "kinds": []string{"question"}}); !strings.Contains(msg, "a sub-agent does not record") {
@@ -181,6 +186,7 @@ func TestYourAsks_ChildRefused(t *testing.T) {
 // A request is met when its steps are: done is refused while a step on it
 // is open, and its steps done are its evidence.
 func TestYourAsks_DoneNeedsItsSteps(t *testing.T) {
+	parallel(t)
 	h, link := asksHarness(t)
 	if _, err := h.PlanImport(planOfWork, "", false); err != nil {
 		t.Fatal(err)

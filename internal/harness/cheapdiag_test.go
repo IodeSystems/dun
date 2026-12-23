@@ -67,6 +67,7 @@ func TestCheapDiag(t *testing.T) {
 // TestCheapDiagCap pins the cap itself: an error stream longer than the cap
 // comes back at the cap, and a short one comes back whole.
 func TestCheapDiagCap(t *testing.T) {
+	parallel(t)
 	long := make([]string, cheapDiagCap+3)
 	for i := range long {
 		long[i] = "line"
@@ -83,6 +84,7 @@ func TestCheapDiagCap(t *testing.T) {
 // guard: gofmt must exist in the test environment, which the broken/clean
 // .go cases depend on.
 func TestCheapDiagGoFmtPresent(t *testing.T) {
+	parallel(t)
 	if _, err := exec.LookPath("gofmt"); err != nil {
 		t.Skipf("gofmt not installed: %v", err)
 	}

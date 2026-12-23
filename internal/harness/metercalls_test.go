@@ -16,6 +16,7 @@ import (
 // counts the arguments at that ratio, saw a 38k-token prompt as 176k and
 // folded it.
 func TestMeasuredBuild_CountsToolCallArguments(t *testing.T) {
+	parallel(t)
 	h := newNoteHarness(t)
 	const window = 131_072
 	h.window.Store(window)

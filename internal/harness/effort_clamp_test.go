@@ -137,6 +137,7 @@ func round(t *testing.T, h *Harness) {
 // the clamped level at once. (llama.cpp's template wording, qab-L2, is not
 // one agentkit v0.44.2 knows: that round fails.)
 func TestEffortMap_KnownRefusalResent(t *testing.T) {
+	parallel(t)
 	capsHome(t)
 	srv := newLevelServer(t, []string{"low", "medium", "xhigh"})
 	srv.refuse = func(l string) string {
@@ -221,6 +222,7 @@ func (a *advanceRec) notes() []EffortNote {
 // on the learned ladder, xhigh; the run goes on, and the effort event says
 // the new level.
 func Test_TemplateRefusalLearnedThenStepHighIsXHigh(t *testing.T) {
+	parallel(t)
 	capsHome(t)
 	srv := newLevelServer(t, []string{"low", "medium", "xhigh"})
 	rec := &advanceRec{}

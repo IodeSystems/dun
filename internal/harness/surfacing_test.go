@@ -19,6 +19,7 @@ func (f fixedFinder) Find(context.Context, []string) ([]agent.DocHit, error) { r
 // already-seen docs still counts (it held the turn for its round trip) but
 // adds no bytes.
 func TestDocsPreparer_RecordsSurfacing(t *testing.T) {
+	parallel(t)
 	store, _ := openSessionStore("")
 	ctx := context.Background()
 	stats := &surfacingStats{}
@@ -52,6 +53,7 @@ func TestDocsPreparer_RecordsSurfacing(t *testing.T) {
 // The carried cost is the in-history docs tokens summed per round, and a fold
 // that removes the entry stops it from accruing.
 func TestSurfacingRound_CarriedStopsAfterFold(t *testing.T) {
+	parallel(t)
 	store, _ := openSessionStore("")
 	ctx := context.Background()
 	h := &Harness{store: store, surfacing: &surfacingStats{}}
@@ -88,6 +90,7 @@ func TestSurfacingRound_CarriedStopsAfterFold(t *testing.T) {
 // Two fragments of one document count once: the document's best fragment
 // competes, and the runner-up is the next DOCUMENT.
 func TestDocsPreparer_OneSlotPerDocument(t *testing.T) {
+	parallel(t)
 	store, _ := openSessionStore("")
 	ctx := context.Background()
 	var notes []DocsNote
@@ -111,6 +114,7 @@ func TestDocsPreparer_OneSlotPerDocument(t *testing.T) {
 // an unclear pass surfaces nothing and marks nothing seen, so a later, clearer
 // pass can still surface it.
 func TestDocsPreparer_MarginOverRunnerUp(t *testing.T) {
+	parallel(t)
 	store, _ := openSessionStore("")
 	ctx := context.Background()
 	stats := &surfacingStats{}
@@ -138,6 +142,7 @@ func (f finderFunc) Find(context.Context, []string) ([]agent.DocHit, error) { re
 
 // A short document goes in whole; a long one (fetch says no) stays a pointer.
 func TestDocsPreparer_InlinesShortBodies(t *testing.T) {
+	parallel(t)
 	for _, tc := range []struct {
 		name   string
 		fetch  docBodyFunc
@@ -165,6 +170,7 @@ func TestDocsPreparer_InlinesShortBodies(t *testing.T) {
 // own top-1 + margin: a clear note and a clear document both surface, even
 // when the document's raw score is higher (M2 live: 2.3e-5 vs 8.5e-6).
 func TestDocsPreparer_MarginPerGroup(t *testing.T) {
+	parallel(t)
 	store, _ := openSessionStore("")
 	ctx := context.Background()
 	var notes []DocsNote
@@ -197,6 +203,7 @@ func TestDocsPreparer_MarginPerGroup(t *testing.T) {
 // quoting a fragment the model would act on without loading the skill; and
 // skills rank in their own group, so a document does not crowd one out.
 func TestDocsPreparer_SkillHitPointsAtTheSkill(t *testing.T) {
+	parallel(t)
 	store, _ := openSessionStore("")
 	ctx := context.Background()
 	var notes []DocsNote
@@ -239,6 +246,7 @@ func TestDocsPreparer_SkillHitPointsAtTheSkill(t *testing.T) {
 // A hit on a skill's reference file is the same load cue, and names the
 // file to read.
 func TestDocsPreparer_SkillReferenceHit(t *testing.T) {
+	parallel(t)
 	store, _ := openSessionStore("")
 	ctx := context.Background()
 	finder := fixedFinder{{DocID: "/s/release/reference/tags.md", Title: "tags.md", Score: 3, Line: "tag v1"}}
@@ -261,6 +269,7 @@ func TestDocsPreparer_SkillReferenceHit(t *testing.T) {
 
 // Two files of one skill are one candidate: the margin is between skills.
 func TestDocsPreparer_OneCandidatePerSkill(t *testing.T) {
+	parallel(t)
 	store, _ := openSessionStore("")
 	ctx := context.Background()
 	finder := fixedFinder{
@@ -284,6 +293,7 @@ func TestDocsPreparer_OneCandidatePerSkill(t *testing.T) {
 
 // An imported rules file in the rules index is its own group, framed as such.
 func TestDocsPreparer_RulesHit(t *testing.T) {
+	parallel(t)
 	store, _ := openSessionStore("")
 	ctx := context.Background()
 	finder := fixedFinder{{DocID: "/ws/docs/style.md", Title: "style.md", Score: 3, Line: "tabs"}}
@@ -302,6 +312,7 @@ func TestDocsPreparer_RulesHit(t *testing.T) {
 // similarity, the query words held and the lead over the runner-up. A hit
 // from an older raglit reads at BM25's small scale (%.2f printed 0.00).
 func TestDocHitInfo_Why(t *testing.T) {
+	parallel(t)
 	for _, tc := range []struct {
 		d    DocHitInfo
 		want string
@@ -326,6 +337,7 @@ func TestDocHitInfo_Why(t *testing.T) {
 // a skill, its root — to the UI and in the model's text; a lone candidate
 // is marked as one.
 func TestDocsPreparer_SourceLabels(t *testing.T) {
+	parallel(t)
 	store, _ := openSessionStore("")
 	ctx := context.Background()
 	var notes []DocsNote
@@ -410,6 +422,7 @@ func TestSkillRootLabel(t *testing.T) {
 }
 
 func TestDisplayPath(t *testing.T) {
+	parallel(t)
 	for _, tc := range []struct{ p, want string }{
 		{"/ws/a/b.md", "a/b.md"},
 		{"/home/u/.dun/memory/n.md", "~/.dun/memory/n.md"},
@@ -464,6 +477,7 @@ func surfaceWith(t *testing.T, hits fixedFinder, src *hitSources) []DocHitInfo {
 
 // An index with embeddings: a lone candidate needs the floor, nothing more.
 func TestDocsPreparer_SimilarityFloor(t *testing.T) {
+	parallel(t)
 	means := map[string]bool{"main": true}
 	hits := fixedFinder{{DocID: "/main/a", Title: "a", Score: 0.03}}
 	below := metaSources(map[string]hitMeta{"/main/a": {Sim: surfaceFloor - 0.01, HasSim: true, Matched: 3, Terms: 3}}, means)
@@ -482,6 +496,7 @@ func TestDocsPreparer_SimilarityFloor(t *testing.T) {
 // runner-up's similarity. The order is by similarity, not by score (a
 // hybrid score is a rank fusion).
 func TestDocsPreparer_SimilarityDelta(t *testing.T) {
+	parallel(t)
 	means := map[string]bool{"main": true}
 	top := surfaceFloor + 0.05
 	hits := fixedFinder{{DocID: "/main/b", Title: "b", Score: 0.033}, {DocID: "/main/a", Title: "a", Score: 0.03}}
@@ -508,6 +523,7 @@ func TestDocsPreparer_SimilarityDelta(t *testing.T) {
 // from an index with embeddings, however many words it holds; and as a
 // runner-up it sets no bar.
 func TestDocsPreparer_NoSimilarityNeverSurfaces(t *testing.T) {
+	parallel(t)
 	means := map[string]bool{"main": true}
 	lone := fixedFinder{{DocID: "/main/a", Title: "a", Score: 0.03}}
 	if got := surfaceWith(t, lone, metaSources(map[string]hitMeta{"/main/a": {Matched: 4, Terms: 4}}, means)); got != nil {
@@ -528,6 +544,7 @@ func TestDocsPreparer_NoSimilarityNeverSurfaces(t *testing.T) {
 // runner-up. An index the list does not name is judged by whether any of
 // its hits has a similarity.
 func TestDocsPreparer_CoverageWithoutEmbeddings(t *testing.T) {
+	parallel(t)
 	means := map[string]bool{"plain": false}
 	hits := fixedFinder{{DocID: "/plain/a", Title: "a", Score: 3e-5}, {DocID: "/plain/b", Title: "b", Score: 1.5e-5}}
 	if got := surfaceWith(t, hits, metaSources(map[string]hitMeta{
@@ -561,6 +578,7 @@ func TestDocsPreparer_CoverageWithoutEmbeddings(t *testing.T) {
 // The query is the newest user message, its first surfaceQueryWords words;
 // a later pass in the turn (no new user message) searches the newest entry.
 func TestDocsPreparer_QueryIsTheNewestMessageCapped(t *testing.T) {
+	parallel(t)
 	store, _ := openSessionStore("")
 	ctx := context.Background()
 	var queries []string

@@ -37,6 +37,7 @@ func convo() []agent.Entry {
 
 // The span is everything after the anchor, and the churn is what goes.
 func TestPlanRecap_ReplacesTheSpanAfterTheAnchor(t *testing.T) {
+	parallel(t)
 	sp, err := planRecap(convo(), "nested quotes", nil, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -57,6 +58,7 @@ func TestPlanRecap_ReplacesTheSpanAfterTheAnchor(t *testing.T) {
 // The one shape a provider rejects outright is a call without its result. A
 // kept id keeps BOTH halves; an unkept one loses both.
 func TestPlanRecap_KeepsToolPairsWhole(t *testing.T) {
+	parallel(t)
 	sp, err := planRecap(convo(), "nested quotes", []string{"c2"}, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -83,6 +85,7 @@ func TestPlanRecap_KeepsToolPairsWhole(t *testing.T) {
 }
 
 func TestPlanRecap_RefusesWhatItCannotAnchor(t *testing.T) {
+	parallel(t)
 	if _, err := planRecap(convo(), "a phrase nobody said", nil, nil); err == nil {
 		t.Error("an unmatched anchor must be an error, not a silent whole-conversation wipe")
 	}
@@ -107,7 +110,7 @@ func TestPlanRecap_RefusesWhatItCannotAnchor(t *testing.T) {
 func TestRecap_MovesChurnToDiskAndOutOfContext(t *testing.T) {
 	testTmp(t) // the stubs' result files
 	dir := t.TempDir()
-	path := filepath.Join(dir, "s.jsonl")
+	path := testSessionFile(t, dir)
 	st, err := openSessionStore(path)
 	if err != nil {
 		t.Fatal(err)
@@ -176,6 +179,7 @@ func TestRecap_MovesChurnToDiskAndOutOfContext(t *testing.T) {
 // Recap stays in the current turn: a span never crosses a user message, so a
 // correction typed between turns can never become the model's paraphrase.
 func TestPlanRecap_StaysInTheCurrentTurn(t *testing.T) {
+	parallel(t)
 	entries := append(convo()[:7:7],
 		agent.Entry{ID: "u2", Kind: agent.KindUser, Content: "no — keep the regex for single quotes"},
 		agent.Entry{ID: "a2", Kind: agent.KindAssistant, Content: "ok"},
@@ -209,8 +213,9 @@ func TestPlanRecap_StaysInTheCurrentTurn(t *testing.T) {
 // After the task is done, a recap result that says "continue" sent the model
 // back to check its work again (USER 2026-10-27 benchmark).
 func TestRecap_ResultSaysToAnswerWhenDone(t *testing.T) {
+	parallel(t)
 	testTmp(t) // the stubs' result files
-	path := filepath.Join(t.TempDir(), "s.jsonl")
+	path := testSessionFile(t, t.TempDir())
 	st, _ := openSessionStore(path)
 	h := &Harness{store: st, cfg: Config{SessionFile: path}}
 	for _, e := range convo() {
@@ -227,7 +232,7 @@ func TestRecap_ResultSaysToAnswerWhenDone(t *testing.T) {
 // Visibility after the fact is the whole of the trade for dropping the prompt.
 func TestRecap_AppliesWithoutAskingAndReports(t *testing.T) {
 	testTmp(t) // the stubs' result files
-	path := filepath.Join(t.TempDir(), "s.jsonl")
+	path := testSessionFile(t, t.TempDir())
 	st, _ := openSessionStore(path)
 	var note RecapNote
 	h := &Harness{store: st, cfg: Config{
@@ -264,8 +269,9 @@ func TestRecap_AppliesWithoutAskingAndReports(t *testing.T) {
 
 // The same, with no Ask configured at all — a sub-agent.
 func TestRecap_ChildRecapsWithoutAsking(t *testing.T) {
+	parallel(t)
 	testTmp(t) // the stubs' result files
-	path := filepath.Join(t.TempDir(), "s.jsonl")
+	path := testSessionFile(t, t.TempDir())
 	st, _ := openSessionStore(path)
 	h := &Harness{store: st, cfg: Config{SessionFile: path}} // no Ask: a child
 	for _, e := range convo() {
@@ -291,6 +297,7 @@ func TestRecap_ChildRecapsWithoutAsking(t *testing.T) {
 // lost the one result it had asked to keep. So keep takes a tool NAME or a
 // phrase from the call's arguments, and anything that matches nothing is SAID.
 func TestPlanRecap_KeepMatchesWhatTheModelCanActuallySee(t *testing.T) {
+	parallel(t)
 	// A bare tool NAME keeps only that tool's MOST RECENT call. Keeping every
 	// call of it preserved the 255,720-character `cat` the recap existed to
 	// remove — measured on the first run where a model recapped unprompted, and
@@ -344,6 +351,7 @@ func TestPlanRecap_KeepMatchesWhatTheModelCanActuallySee(t *testing.T) {
 // the confirmation read "keeping the exec, recap calls" — true, and confusing.
 // It is kept unconditionally anyway.
 func TestPlanRecap_KeepDoesNotMatchTheRecapCallItself(t *testing.T) {
+	parallel(t)
 	sp, err := planRecap(convo(), "nested quotes", []string{"from"}, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -359,6 +367,7 @@ func TestPlanRecap_KeepDoesNotMatchTheRecapCallItself(t *testing.T) {
 // there is nothing specific to point at, and vague advice is what already
 // failed.
 func TestRecapNudge_SilentWithNoSingleOffender(t *testing.T) {
+	parallel(t)
 	st, _ := openSessionStore("")
 	h := &Harness{store: st, wake: make(chan struct{}, 1)}
 	for i := 0; i < 50; i++ {
@@ -376,6 +385,7 @@ func TestRecapNudge_SilentWithNoSingleOffender(t *testing.T) {
 // naming the same item each time, while the bulk was many mid-sized bash
 // outputs it never mentioned.
 func TestRecapNudge_ThrottledAndNamesTheFootprint(t *testing.T) {
+	parallel(t)
 	st, _ := openSessionStore("")
 	h := &Harness{store: st, wake: make(chan struct{}, 1)}
 	n := 0
@@ -426,6 +436,7 @@ func TestRecapNudge_ThrottledAndNamesTheFootprint(t *testing.T) {
 // that can break the transport, not merely read badly. The line-boundary trim
 // does not help when there are no lines.
 func TestCapExecOutput_NeverSplitsARune(t *testing.T) {
+	parallel(t)
 	out := strings.Repeat("héllo wörld ☃ ", 4000) // no newlines at all
 	got := capExecOutput(out, "eval", nil)
 	if utf8.ValidString(got) != true {

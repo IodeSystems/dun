@@ -74,6 +74,7 @@ func waitUntil(t *testing.T, what string, f func() bool) {
 // Import: every problem at once with its line; a plan with steps is kept
 // unless replace; legacy refuses.
 func Test_PlanImportGuards(t *testing.T) {
+	parallel(t)
 	h, _ := harness(t, func(c *Config) { c.NoPlanAdvance = true })
 	bad := "# Plan: x\n\n## 1 [ ] a\neffort: huge\n\n## 2 [ ] b\nneeds: 9\ndone when: y\n\n## 2 [x] c\ndone when: z\n"
 	_, err := h.PlanImport(bad, "", false)
@@ -120,6 +121,7 @@ func Test_PlanImportGuards(t *testing.T) {
 // joined (check, files, scope); the parent closes 1 and 2 is dispatched;
 // every step closed writes the result.
 func Test_ConductDispatchJoin(t *testing.T) {
+	parallel(t)
 	rec := &stepRec{}
 	h, ws := harness(t, rec.opt, func(c *Config) { c.Conduct = true; c.SubContext = SubContextFiles })
 	if !strings.Contains(h.Session.System, "Conductor mode") {
@@ -189,6 +191,7 @@ func Test_ConductDispatchJoin(t *testing.T) {
 // A join that does not conform says why; reopen sends the step back with
 // the reason and the report, twice; the third is a block.
 func Test_ConductReopenLimit(t *testing.T) {
+	parallel(t)
 	rec := &stepRec{}
 	h, _ := harness(t, rec.opt, func(c *Config) { c.Conduct = true })
 	plan := "# Plan: x\n\n## 1 [ ] a\nagent: sub\nfiles: src/\ndone when: `test -f nope.txt`\n"
@@ -251,6 +254,7 @@ func Test_ConductReopenLimit(t *testing.T) {
 
 // Off: a child's report is the report as before; the run is recorded.
 func Test_StepRecordedWithoutConduct(t *testing.T) {
+	parallel(t)
 	rec := &stepRec{}
 	h, _ := harness(t, rec.opt, func(c *Config) { c.NoPlanAdvance = true })
 	if _, err := h.PlanImport("# Plan: x\n\n## 1 [ ] a\nagent: sub\ndone when: y\n", "", false); err != nil {
@@ -266,7 +270,14 @@ func Test_StepRecordedWithoutConduct(t *testing.T) {
 	if k := rec.kinds(); !eqs(k, "dispatch:1", "done:1") {
 		t.Errorf("events: %v", k)
 	}
-	if note := h.liftQueued(""); !strings.Contains(note, "Check it against done when") || strings.Contains(note, "[conduct]") {
+	// The child's report is queued after its run ends: the import's
+	// notice can come first, and the report after it.
+	var note string
+	waitUntil(t, "the child's report queued", func() bool {
+		note += h.liftQueued("")
+		return strings.Contains(note, "Check it against done when")
+	})
+	if strings.Contains(note, "[conduct]") {
 		t.Errorf("notice: %q", note)
 	}
 	path, err := h.WriteResult("command", "")
@@ -276,6 +287,7 @@ func Test_StepRecordedWithoutConduct(t *testing.T) {
 }
 
 func TestConductSettings(t *testing.T) {
+	parallel(t)
 	if iso, err := ConductSettings(0, ""); err != nil || iso != ConductShared {
 		t.Errorf("default: %s %v", iso, err)
 	}
@@ -305,6 +317,7 @@ func TestConductSettings(t *testing.T) {
 // preamble and the needs' risks; step+notes+files the files earlier steps
 // changed, with their hashes.
 func Test_BriefContextModes(t *testing.T) {
+	parallel(t)
 	h, ws := harness(t, func(c *Config) { c.NoPlanAdvance = true })
 	if _, err := h.PlanImport(seedPlan, "", false); err != nil {
 		t.Fatal(err)
@@ -344,6 +357,7 @@ func Test_BriefContextModes(t *testing.T) {
 }
 
 func TestParseStructuredAndScope(t *testing.T) {
+	parallel(t)
 	r := "did it\n```json\n{\"files_changed\": [\"a.go\"], \"deviations\": [\"none\"]}\n```\nlater\n```json\n{\"files_changed\": [\"b.go\"], \"deviations\": [\"renamed Foo\"]}\n```"
 	s, ok := parseStructured(r)
 	if !ok || strings.Join(s.FilesChanged, ",") != "b.go" || strings.Join(s.Deviations, ",") != "renamed Foo" {
@@ -364,6 +378,7 @@ func TestParseStructuredAndScope(t *testing.T) {
 // The main session's own close runs done when's command, records it as a
 // join (event, check), and a failing check keeps the step open.
 func Test_MainCloseRunsCheck(t *testing.T) {
+	parallel(t)
 	rec := &stepRec{}
 	h, _ := harness(t, rec.opt, func(c *Config) { c.NoPlanAdvance = true })
 	plan := "# Plan: x\n\n## 1 [ ] a\ndone when: `test -f here.txt`\n\n## 2 [ ] b\ndone when: no command\n"
@@ -411,6 +426,7 @@ func Test_MainCloseRunsCheck(t *testing.T) {
 // A step the main session closes from todo is the main session's, and
 // since_prev holds what it spent since the previous close.
 func Test_ResultClosedFromTodoIsMain(t *testing.T) {
+	parallel(t)
 	rec := &stepRec{}
 	h, _ := harness(t, rec.opt, func(c *Config) { c.NoPlanAdvance = true })
 	if _, err := h.PlanImport("# Plan: x\n\n## 1 [ ] a\ndone when: y\n\n## 2 [ ] b\ndone when: y\n", "", false); err != nil {
@@ -448,6 +464,7 @@ func Test_ResultClosedFromTodoIsMain(t *testing.T) {
 // report goes with the failure in it (i_1m9y3zg98ayyyngwwbqx6k: a child
 // reported done while its check failed).
 func Test_ChildChecksBeforeDone(t *testing.T) {
+	parallel(t)
 	rec := &stepRec{}
 	h, ws := harness(t, rec.opt, func(c *Config) { c.Conduct = true })
 	joined := func() bool { _, ok := rec.last(stepJoined); return ok && h.ChildrenRunning() == 0 }

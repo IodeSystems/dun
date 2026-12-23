@@ -55,6 +55,7 @@ func askedOnce(t *testing.T, asked *[]askedFor, mu *sync.Mutex) []askedFor {
 
 // A low step runs on low's model; a high one on high's; 3.2 on high's too.
 func TestTier_StepEffortPicksTheTier(t *testing.T) {
+	parallel(t)
 	for effort, want := range map[string]askedFor{"low": {"local", "small"}, "1": {"local", "small"}, "high": {"", "big-think"}, "3.2": {"", "big-think"}} {
 		h, asked, mu := tierHarness(t, tierSet())
 		runStep(t, h, effort, nil)
@@ -69,7 +70,12 @@ func TestTier_NoTiersUnchanged(t *testing.T) {
 	parallel(t)
 	h, asked, mu := tierHarness(t, nil)
 	runStep(t, h, "high", nil)
-	got := askedOnce(t, asked, mu)
+	// The child's report saved: whatever it asked for is asked by then (it
+	// may ask nothing: askedOnce would wait out its limit for it).
+	testwait.Until(t, "the child's report saved", 10*time.Second, func() bool { return h.currentPlan().Get("1").Result != "" })
+	mu.Lock()
+	got := append([]askedFor(nil), *asked...)
+	mu.Unlock()
 	for _, a := range got {
 		if a.model != "" {
 			t.Errorf("no tiers: a model %v was asked for", a)
@@ -79,6 +85,7 @@ func TestTier_NoTiersUnchanged(t *testing.T) {
 
 // The call beats the step beats the config.
 func TestTier_Precedence(t *testing.T) {
+	parallel(t)
 	h := &Harness{cfg: Config{Providers: []string{"local"}}}
 	for _, c := range []struct {
 		name                       string
@@ -110,6 +117,7 @@ func TestTier_Precedence(t *testing.T) {
 
 // A bad call choice is refused before the step moves.
 func TestTier_BadCallRefused(t *testing.T) {
+	parallel(t)
 	h, _, _ := tierHarness(t, tierSet())
 	// agent: sub so the refusal under test is the call's, not the gate's.
 	if _, msg := planDo(t, h, "plan.add", map[string]any{"title": "s", "effort": "low", "agent": "sub", "done_when": "ok"}); msg != "" {

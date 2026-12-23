@@ -12,6 +12,7 @@ import (
 // --global into $DUN_HOME/skills; reject moves it aside, and the same draft
 // is then a duplicate. Each review is counted by who made it.
 func TestSkillDrafts_Review(t *testing.T) {
+	parallel(t)
 	second := strings.Replace(goodDraft, "Bisect Failing Build", "halve the change range", 1)
 	second = strings.Replace(second, "Find which change broke a build by halving the range of changes.", "Narrow a regression down to one commit with a midpoint search.", 1)
 	h, _ := skillHarness(t, "churn", goodDraft, second, goodDraft)

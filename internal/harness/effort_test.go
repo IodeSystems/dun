@@ -135,6 +135,7 @@ func TestZeroOffNotice(t *testing.T) {
 // (tiers.<t>.effort, else its built-in; medium's sends nothing); default
 // and a provider level (a child's) as they are.
 func TestMainLevel(t *testing.T) {
+	parallel(t)
 	r := RoleResolver{Cfg: Config{Tiers: []Tier{{Name: TierHigh, Model: "big", Effort: ".9"}}}}
 	p := RoleModel{} // the default ladder: low medium high xhigh
 	for in, want := range map[string]string{
@@ -171,6 +172,7 @@ func ptr[T any](v T) *T { return &v }
 // (thinking_* beside context_length); /effort default says it, and says
 // "the server decides" when the list does not (USER 2026-10-30).
 func TestServerThinking_DefaultInWords(t *testing.T) {
+	parallel(t)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/v1/models" {
 			http.NotFound(w, r)
@@ -201,6 +203,7 @@ func TestServerThinking_DefaultInWords(t *testing.T) {
 // is the move; a tier with no model or off keeps this one, with the reason;
 // the same tier, or main's own model, moves nothing.
 func TestMainTierMove(t *testing.T) {
+	parallel(t)
 	cfg := Config{
 		Endpoint:   Endpoint{Model: "mid"},
 		MainSource: "tiers.medium",

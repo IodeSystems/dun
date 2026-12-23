@@ -132,6 +132,7 @@ func roles(msgs []llm.Message) string {
 // message of its own, verbatim, right after that round's tool result. The
 // result does not carry it, and the system prompt needs no line about it.
 func TestMidTurnUserAfterResults(t *testing.T) {
+	parallel(t)
 	var h *Harness
 	r := midSayOnce(&h)
 	h = startMid(t, r)
@@ -155,6 +156,7 @@ func TestMidTurnUserAfterResults(t *testing.T) {
 // fold_user_into_tool_result: the message goes inside the last tool result,
 // framed by agentkit, and no user message follows it.
 func TestMidTurnFoldIntoToolResult(t *testing.T) {
+	parallel(t)
 	var h *Harness
 	r := midSayOnce(&h)
 	h = startMidWith(t, r, func(c *Config) { c.FoldUserIntoToolResult = true })
@@ -170,6 +172,7 @@ func TestMidTurnFoldIntoToolResult(t *testing.T) {
 // request and in every later one, nothing left pending
 // to start a turn, and no second copy (a delivered entry, the queue).
 func TestMidTurnNoDoubleDelivery(t *testing.T) {
+	parallel(t)
 	var h *Harness
 	r := midSayOnce(&h)
 	var got []Delivery
@@ -252,6 +255,7 @@ func TestMidTurnMissedReplyOnce(t *testing.T) {
 
 // The model replied with text in the round after the lift: no aside.
 func TestMidTurnRepliedNoAside(t *testing.T) {
+	parallel(t)
 	var h *Harness
 	r := &midRunner{step: func(i int) (string, *llm.ToolCall) {
 		switch i {
@@ -306,6 +310,7 @@ func TestMidTurnIdleAcceptsReply(t *testing.T) {
 // words, the fold's ask is still the task with the message as a later
 // word, and the turn's reply is found past it.
 func TestMidTurnKeepsOneTurnStart(t *testing.T) {
+	parallel(t)
 	call := func(id, name string) agent.Entry {
 		return agent.Entry{ID: "e" + id, Kind: agent.KindToolCall, ToolCallID: id, ToolName: name, Content: `{}`}
 	}

@@ -11,6 +11,7 @@ import (
 // agentkit's provider-fail resend becomes a retry note whose one-liner names
 // the native finish reason, the attempt and the wait.
 func TestProviderFailNote(t *testing.T) {
+	parallel(t)
 	n := providerFailNote(agent.ProviderFailRetry{Attempt: 2, Max: 10, FinishReason: "stop",
 		NativeFinishReason: "error", Wait: 7600 * time.Millisecond})
 	if want := "provider failed (native: error), resending 2/10 in 8s"; n.String() != want {

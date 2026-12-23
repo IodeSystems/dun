@@ -91,6 +91,7 @@ func TestSessionBudget_UntilTurnsAreTheBudgets(t *testing.T) {
 // refused before its first request, with the session's budget as the
 // reason; raised, the next turn runs.
 func TestSessionBudget_CostRefusesATurn(t *testing.T) {
+	parallel(t)
 	dir := t.TempDir()
 	m := spendmeter.NewMeter()
 	r := &scriptRunner{}

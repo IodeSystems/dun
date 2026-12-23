@@ -222,6 +222,7 @@ func TestSetup_Table(t *testing.T) {
 
 // doctor --json's languages are the notification's shape.
 func TestSetup_ParseDoctorJSON(t *testing.T) {
+	parallel(t)
 	sample := `{"binary":"/x/poly-lsp-mcp","build":"b","root":"/p","languages":[
 	  {"lang":"go","files":412,"lsp":{"name":"gopls","found":false},"adds":"a","install":{"cmd":"go install golang.org/x/tools/gopls@latest","needs":["go"]}},
 	  {"lang":"python","files":12,"lsp":{"name":"pylsp","found":true,"path":"/usr/bin/pylsp"}},
@@ -239,6 +240,7 @@ func TestSetup_ParseDoctorJSON(t *testing.T) {
 
 // A daemon notice is one line for the person, not a note for the model.
 func TestParseDaemonNote(t *testing.T) {
+	parallel(t)
 	msg, ok := parseDaemonNote(map[string]any{"logger": "poly-lsp-mcp/daemon", "level": "info",
 		"data": map[string]any{"message": "daemon upgraded to 9e227d7"}})
 	if !ok || msg != "daemon upgraded to 9e227d7" {

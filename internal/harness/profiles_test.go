@@ -54,6 +54,7 @@ func ctlCall(t *testing.T, h *Harness, token, method string, params map[string]a
 }
 
 func Test_ToolsAndPrompt(t *testing.T) {
+	parallel(t)
 	h, ws := harness(t)
 	if got := strings.Join(h.ToolNames(), ","); got != "bash,read,signal_state,write" {
 		t.Fatalf("tools: %s", got)
@@ -118,6 +119,7 @@ func Test_ToolsAndPrompt(t *testing.T) {
 }
 
 func Test_WriteModes(t *testing.T) {
+	parallel(t)
 	h, ws := harness(t)
 	if out := fileCall(t, h, "write", map[string]any{"path": "d/f.txt", "content": "one two two\n"}); strings.HasPrefix(out, "ERROR") {
 		t.Fatalf("create: %s", out)
@@ -150,6 +152,7 @@ func Test_WriteModes(t *testing.T) {
 // The plan through the file: planDo, write (validated, refused whole)
 // and through bash (reverted, with a notice).
 func Test_PlanWrites(t *testing.T) {
+	parallel(t)
 	h, _ := harness(t, func(c *Config) { c.NoPlanAdvance = true })
 	tok := h.control.token
 	out, msg := planDo(t, h, "plan.add", map[string]any{"title": "build", "effort": "high", "done_when": "go build passes", "body": "see main.go"})
@@ -203,6 +206,7 @@ func Test_PlanWrites(t *testing.T) {
 // The socket: 0600, the env bash gets, a wrong token, a child's token on a
 // parent's operation, and a child's ask.
 func Test_SocketSecurity(t *testing.T) {
+	parallel(t)
 	h, _ := harness(t)
 	st, err := os.Stat(h.control.sock)
 	if err != nil || st.Mode()&os.ModeSocket == 0 || st.Mode().Perm() != 0o600 {
@@ -300,6 +304,7 @@ func Test_SocketSecurity(t *testing.T) {
 }
 
 func Test_EffortPerStep(t *testing.T) {
+	parallel(t)
 	h, _ := harness(t)
 	if w := h.requestEffort("xhigh"); w != "" {
 		t.Errorf("no step: %q", w)
@@ -375,6 +380,7 @@ func Test_Jobs(t *testing.T) {
 }
 
 func Test_PromptFlowPerMode(t *testing.T) {
+	parallel(t)
 	alone, _ := harness(t)
 	ask, _ := harness(t, func(c *Config) { c.NonInteractive = false })
 	if s := alone.Session.System; !strings.Contains(s, flowAlone) || strings.Contains(s, "confirm the approach") {

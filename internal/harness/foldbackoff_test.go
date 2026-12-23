@@ -14,6 +14,7 @@ import (
 // budget without one; once the history has grown by a quarter of the budget,
 // folding is allowed again.
 func TestFoldBackoff_NoRefoldUntilTheHistoryGrows(t *testing.T) {
+	parallel(t)
 	h := newNoteHarness(t)
 	window := 40_000 + outputReserve()
 	h.window.Store(int64(window))
@@ -76,6 +77,7 @@ func TestFoldBackoff_NoRefoldUntilTheHistoryGrows(t *testing.T) {
 // it just short of its end (basalt, 2026-12-08). At most one build moves the
 // boundary; none folds; each fits the budget.
 func TestFoldBackoff_BuildsExtendEachOther(t *testing.T) {
+	parallel(t)
 	h := newNoteHarness(t)
 	window := 40_000 + outputReserve()
 	h.window.Store(int64(window))

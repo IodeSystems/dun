@@ -32,7 +32,7 @@ func stubConvo(calls [][3]string) []agent.Entry {
 func stubHarness(t *testing.T, entries []agent.Entry) (*Harness, *sessionStore) {
 	t.Helper()
 	testTmp(t)
-	path := filepath.Join(t.TempDir(), "s.jsonl")
+	path := testSessionFile(t, t.TempDir())
 	st, err := openSessionStore(path)
 	if err != nil {
 		t.Fatal(err)
@@ -63,6 +63,7 @@ var stubRe = regexp.MustCompile(`(?m)^- (\S+): (.*) → (.+), ([0-9]+) chars, (\
 
 // keep is unchanged: the kept pair stays whole and gets no stub.
 func TestRecapStub_KeepHoldsTheResultAndHasNoStub(t *testing.T) {
+	parallel(t)
 	h, st := stubHarness(t, stubConvo([][3]string{
 		{"exec", `{"command":"make"}`, "built"},
 		{"exec", `{"command":"grep -c TODO"}`, "17"},
@@ -86,6 +87,7 @@ func TestRecapStub_KeepHoldsTheResultAndHasNoStub(t *testing.T) {
 // drop removes a call with no stub and no file; a call both keep and drop
 // name is kept.
 func TestRecapStub_DropLeavesNoStub(t *testing.T) {
+	parallel(t)
 	h, st := stubHarness(t, stubConvo([][3]string{
 		{"exec", `{"command":"jobs status 1"}`, "running"},
 		{"exec", `{"command":"jobs status 2"}`, "running"},
@@ -127,6 +129,7 @@ func TestRecapStub_DropLeavesNoStub(t *testing.T) {
 
 // Past recapStubMax, the earliest calls become one count line.
 func TestRecapStub_CollapsesPastTheLimit(t *testing.T) {
+	parallel(t)
 	var calls [][3]string
 	for i := range recapStubMax + 5 {
 		res := "ok"
@@ -175,6 +178,7 @@ type codeBackend struct{ res ExecResult }
 // The replacement is one assistant entry: every call left in context still has
 // its result, and every result its call.
 func TestRecapStub_KeepsToolPairs(t *testing.T) {
+	parallel(t)
 	h, st := stubHarness(t, stubConvo([][3]string{
 		{"exec", `{"command":"alpha"}`, "1"},
 		{"exec", `{"command":"beta"}`, "2"},

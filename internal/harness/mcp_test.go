@@ -10,6 +10,7 @@ import (
 // A bridged tool's definition carries its cheat sheet after the server's
 // own description; a tool without one is untouched.
 func TestMcpToolDefs_Enriches(t *testing.T) {
+	parallel(t)
 	defs := mcpToolDefs([]mcpmgr.MCPTool{
 		{Name: "node_query", Description: "Query nodes."},
 		{Name: "search", Description: "Search docs."},
@@ -30,6 +31,7 @@ func TestMcpToolDefs_Enriches(t *testing.T) {
 // dominate real failures — a bare file path, and a grep pattern quoted twice.
 // If a future edit drops them, the docs stop earning their tokens.
 func TestToolDocs_NodeQueryPreemptsTheCommonMistakes(t *testing.T) {
+	parallel(t)
 	doc := toolDocs["node_query"]
 	if doc == "" {
 		t.Fatal("node_query has no cheat sheet")
@@ -53,6 +55,7 @@ func TestToolDocs_NodeQueryPreemptsTheCommonMistakes(t *testing.T) {
 
 // And it must actually reach the model, appended to the server's description.
 func TestToolDocs_ReachTheToolDefinition(t *testing.T) {
+	parallel(t)
 	defs := mcpToolDefs([]mcpmgr.MCPTool{{Name: "node_query", Description: "query nodes"}})
 	if len(defs) != 1 {
 		t.Fatal("expected one def")

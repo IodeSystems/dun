@@ -10,6 +10,7 @@ import (
 // The notification surface: onNotify fires for KindNotification appends (the
 // proactive-RAG pings the FinderPreparer injects) and NOT for ordinary entries.
 func TestMemStore_OnNotifyFiresForNotifications(t *testing.T) {
+	parallel(t)
 	var got []string
 	s, _ := openSessionStore("")
 	s.onNotify = func(text string) { got = append(got, text) }

@@ -11,6 +11,7 @@ import (
 )
 
 func TestQualifyAttach(t *testing.T) {
+	parallel(t)
 	for in, want := range map[string]string{
 		"docs":         "own:docs",
 		" Docs ":       "own:docs",
@@ -31,6 +32,7 @@ func TestQualifyAttach(t *testing.T) {
 }
 
 func TestArgValue(t *testing.T) {
+	parallel(t)
 	args := []string{"serve", "--project", "p1", "--index=i", "-home", "/h"}
 	for name, want := range map[string]string{"project": "p1", "index": "i", "home": "/h", "daemon": ""} {
 		if got := argValue(args, name); got != want {
@@ -46,7 +48,7 @@ func TestWatchDir_RunsTheIndexCLI(t *testing.T) {
 	bin := t.TempDir()
 	argv := filepath.Join(bin, "argv")
 	script := "#!/bin/sh\necho \"$@\" > " + argv + "\necho watching\n"
-	if err := os.WriteFile(filepath.Join(bin, "raglit"), []byte(script), 0o755); err != nil {
+	if err := writeExec(filepath.Join(bin, "raglit"), []byte(script)); err != nil {
 		t.Fatal(err)
 	}
 	ws := t.TempDir()

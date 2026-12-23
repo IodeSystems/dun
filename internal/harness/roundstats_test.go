@@ -75,6 +75,7 @@ func TestRoundStats_TurnSpeedAndLedger(t *testing.T) {
 // The ledger's summary: per server, the rounds that processed its schemas
 // side models do not count.
 func TestStatsLedger_Summary(t *testing.T) {
+	parallel(t)
 	l := NewStatsLedger(t.TempDir())
 	now := time.Now()
 	for _, r := range []RoundStat{
@@ -100,6 +101,7 @@ func TestStatsLedger_Summary(t *testing.T) {
 
 // By model: every role counts, the window cuts, the busiest model is first.
 func TestStatsLedger_ByModel(t *testing.T) {
+	parallel(t)
 	l := NewStatsLedger(t.TempDir())
 	now := time.Now()
 	for _, r := range []RoundStat{
@@ -218,6 +220,7 @@ func TestRoundStats_NoShrinkWithoutDrop(t *testing.T) {
 
 // reactionLabel classifies a user message that follows a finished turn.
 func TestReactionLabel(t *testing.T) {
+	parallel(t)
 	cases := []struct {
 		text string
 		want string

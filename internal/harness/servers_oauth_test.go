@@ -198,6 +198,7 @@ func TestOAuthBroker_EnginesShareOneLogin(t *testing.T) {
 // Adding a server that answers with an OAuth challenge gives it an oauth
 // block; dun then picks the client.
 func TestAddServer_DetectsOAuth(t *testing.T) {
+	parallel(t)
 	testHome(t)
 	w := oauthtest.NewWorld(t)
 	if !wantsOAuth(context.Background(), mcpserver.Spec{ID: "snow", URL: w.MCPURL()}) {

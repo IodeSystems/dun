@@ -60,6 +60,7 @@ func proposeCall(t *testing.T, h *Harness, tok string, p map[string]any) (string
 // as a tool could fake it. Only the person's answer through dund does,
 // and an artifact changed since is reported so.
 func TestPropose_OnlyThePersonApproves(t *testing.T) {
+	parallel(t)
 	h, link := proposeHarness(t)
 	got, msg := proposeCall(t, h, h.control.token, map[string]any{
 		"artifacts": `[{"link":"https://github.com/o/r/pull/12","version":"3f2a9c1"},{"text":"It opens Friday.","name":"reply"}]`,
@@ -119,6 +120,7 @@ func TestPropose_OnlyThePersonApproves(t *testing.T) {
 
 // A sub-agent cannot propose: its parent does.
 func TestPropose_ChildRefused(t *testing.T) {
+	parallel(t)
 	h, link := proposeHarness(t)
 	child := spawnChild(t, h)
 	_, msg := proposeCall(t, child, child.control.token, map[string]any{"text": "hi", "use": "u", "why": "w"})

@@ -65,6 +65,7 @@ func stepIDs(g *taskgraph.Graph) []string {
 // a fold's ask node is written to the store, so the file an agent edits
 // must hold it too.
 func TestPlanFile_HoldsEveryStoreStepIncludingAskNode(t *testing.T) {
+	parallel(t)
 	h, first, askID := askPlanFixture(t)
 	store := h.currentPlan()
 	file := fileSteps(t, h)
@@ -88,6 +89,7 @@ func TestPlanFile_HoldsEveryStoreStepIncludingAskNode(t *testing.T) {
 // dunctl plan show and the plan file report the same steps, an ask
 // step included: neither surface hides a step the other reports.
 func TestPlanSurfaces_AgreeOnStepsIncludingAskNode(t *testing.T) {
+	parallel(t)
 	h, _, askID := askPlanFixture(t)
 	show := planfile.Show(h.currentPlan())
 	file := fileSteps(t, h)

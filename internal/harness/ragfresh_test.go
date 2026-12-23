@@ -11,6 +11,7 @@ import (
 // Touched files go to dund first, as their own rag_index (Paths): written
 // before read, then the full walk.
 func TestReindex_TouchedFilesFirstAndSeparate(t *testing.T) {
+	parallel(t)
 	rag := &fakeRag{}
 	h, ws := harness(t, func(c *Config) { c.Rag = rag })
 	for _, f := range []string{"r1.go", "w1.go", "r2.go"} {
@@ -39,6 +40,7 @@ func TestReindex_TouchedFilesFirstAndSeparate(t *testing.T) {
 // A file written and not yet in the index is found, marked; once dund says
 // it is current, it is not marked.
 func TestSearch_NotYetIndexed(t *testing.T) {
+	parallel(t)
 	h, rag, ws := searchHarness(t)
 	rag.mu.Lock()
 	rag.queued = 1 // dund has not got to it
@@ -69,6 +71,7 @@ func TestSearch_NotYetIndexed(t *testing.T) {
 
 // The scan is bounded: files per search, bytes per file, one hit per file.
 func TestSearch_NotYetIndexedBounded(t *testing.T) {
+	parallel(t)
 	h, rag, ws := searchHarness(t)
 	rag.mu.Lock()
 	rag.queued = 1

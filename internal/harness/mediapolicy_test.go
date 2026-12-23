@@ -19,6 +19,7 @@ import (
 // model; on with a describer, with vision, or before a probe. /media images
 // send wins over the record.
 func TestMediaPolicyFollowsVision(t *testing.T) {
+	parallel(t)
 	for _, c := range []struct {
 		name      string
 		known     bool
@@ -63,6 +64,7 @@ func TestMediaPolicyFollowsVision(t *testing.T) {
 
 // /media sets each part of the policy for the session.
 func TestMediaCmdSetsPolicy(t *testing.T) {
+	parallel(t)
 	h := visionHarness(t, true, nil)
 	steps := []struct {
 		cmd   string
@@ -92,7 +94,7 @@ func TestMediaCmdSetsPolicy(t *testing.T) {
 	// A pinned scaler goes to its tool's field.
 	dir := t.TempDir()
 	magick := filepath.Join(dir, "magick")
-	if err := os.WriteFile(magick, []byte("#!/bin/sh\n"), 0o755); err != nil {
+	if err := writeExec(magick, []byte("#!/bin/sh\n")); err != nil {
 		t.Fatal(err)
 	}
 	_, _ = h.MediaCmd("scale on")
@@ -117,6 +119,7 @@ func TestMediaCmdSetsPolicy(t *testing.T) {
 
 // dunScaler shrinks a WebP, which agentkit's stdlib scaler cannot decode.
 func TestDunScalerWebP(t *testing.T) {
+	parallel(t)
 	abs, _ := filepath.Abs("testdata/media.webp")
 	st, err := os.Stat(abs)
 	if err != nil {

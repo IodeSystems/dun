@@ -3,7 +3,6 @@ package harness
 import (
 	"context"
 	"errors"
-	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -25,9 +24,10 @@ const orphanAsk = `{"command":"dunctl ask \"Merge proto#2283?\" --option yes --p
 // ask ends as the ask_user the clients were told; the result is the
 // model's, failed.
 func TestHeal_TellsClientsTheCallEnded(t *testing.T) {
+	parallel(t)
 	testHome(t)
 	ws := t.TempDir()
-	sf := filepath.Join(t.TempDir(), "s.jsonl")
+	sf := testSessionFile(t, t.TempDir())
 	h := startReplay(t, &replayRunner{}, ws, sf, answerAsk(new([]seenAsk), "yes"))
 	defer h.Close()
 	var mu sync.Mutex
@@ -62,9 +62,10 @@ func TestHeal_TellsClientsTheCallEnded(t *testing.T) {
 // clients are told it ended, and the next turn heals nothing twice. While
 // a turn runs it is refused: its round may yet dispatch the call.
 func TestEndCall_Orphan(t *testing.T) {
+	parallel(t)
 	testHome(t)
 	ws := t.TempDir()
-	sf := filepath.Join(t.TempDir(), "s.jsonl")
+	sf := testSessionFile(t, t.TempDir())
 	h := startReplay(t, &replayRunner{}, ws, sf, answerAsk(new([]seenAsk), "yes"))
 	defer h.Close()
 	var mu sync.Mutex
@@ -111,6 +112,7 @@ func TestEndCall_Orphan(t *testing.T) {
 // ask_user that would wait on no question; so is one that made its node
 // (asknode_test.go), which asked no one in the chat.
 func TestAsk_RefusedEndsAtOnce(t *testing.T) {
+	parallel(t)
 	var mu sync.Mutex
 	var starts []ToolStart
 	var ends []ToolEnd

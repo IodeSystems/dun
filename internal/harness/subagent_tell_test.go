@@ -41,6 +41,7 @@ func seen(mu *sync.Mutex, into *[]llm.Message, round roundFn) roundFn {
 // Told during its LAST round (no tool result to carry it): the run goes on
 // with a turn for the message, and the report is that turn's answer.
 func TestSubAgent_TellMidRunAfterLastRound(t *testing.T) {
+	parallel(t)
 	started, release := make(chan struct{}), make(chan struct{})
 	var mu sync.Mutex
 	var second []llm.Message
@@ -82,6 +83,7 @@ func TestSubAgent_TellMidRunAfterLastRound(t *testing.T) {
 // Told while it works through a tool call: the message rides that call's
 // result, inside the same turn — no turn of its own.
 func TestSubAgent_TellMidRunRidesTheToolResult(t *testing.T) {
+	parallel(t)
 	started, release := make(chan struct{}), make(chan struct{})
 	var mu sync.Mutex
 	var second []llm.Message
@@ -115,6 +117,7 @@ func TestSubAgent_TellMidRunRidesTheToolResult(t *testing.T) {
 // A tell right after a run's intake shut waits for the settle and starts
 // the next run: it is never dropped between the two.
 func TestSubAgent_TellAfterIntakeShutStartsTheNextRun(t *testing.T) {
+	parallel(t)
 	child := &scriptRunner{rounds: []roundFn{textRound("first"), textRound("second")}}
 	h := startParentOf(t, child)
 	sa := spawnKid(t, h, "do a thing")
@@ -175,6 +178,7 @@ func kidImage(t *testing.T, text string) UserInput {
 }
 
 func TestSubAgent_ImageToABusyChild(t *testing.T) {
+	parallel(t)
 	started, release := make(chan struct{}), make(chan struct{})
 	var mu sync.Mutex
 	var second []llm.Message
@@ -206,6 +210,7 @@ func TestSubAgent_ImageToABusyChild(t *testing.T) {
 }
 
 func TestSubAgent_ImageToAnIdleChild(t *testing.T) {
+	parallel(t)
 	var mu sync.Mutex
 	var second []llm.Message
 	child := &scriptRunner{rounds: []roundFn{
@@ -239,6 +244,7 @@ func failRound(_ context.Context, _ []llm.Message, out chan<- llm.StreamChunk) {
 // A message queued while the child's turn fails is delivered and starts a
 // turn, as the session's queued message is after an error.
 func TestSubAgent_TellQueuedWhenTheChildErrors(t *testing.T) {
+	parallel(t)
 	started, release := make(chan struct{}), make(chan struct{})
 	var mu sync.Mutex
 	var second []llm.Message
@@ -267,6 +273,7 @@ func TestSubAgent_TellQueuedWhenTheChildErrors(t *testing.T) {
 
 // With nothing queued, a failed run ends as before: no retry of its own.
 func TestSubAgent_ErrorWithNothingQueuedEnds(t *testing.T) {
+	parallel(t)
 	child := &scriptRunner{rounds: []roundFn{failRound}}
 	h := startParentOf(t, child)
 	sa := spawnKid(t, h, "do the first thing")
@@ -282,6 +289,7 @@ func TestSubAgent_ErrorWithNothingQueuedEnds(t *testing.T) {
 // News nobody typed gets at most autoContinues turns a run; a message
 // queued once the bound is used is still delivered and starts a turn.
 func TestSubAgent_TellAfterTheAutoBoundStartsATurn(t *testing.T) {
+	parallel(t)
 	started, release := make(chan struct{}), make(chan struct{})
 	var kid *Harness // set before release
 	var sa *subAgent

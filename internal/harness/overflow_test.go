@@ -29,6 +29,7 @@ func overflowHarness(t *testing.T, window int) (*Harness, *summaryRunner) {
 // all of it. Nothing about the HISTORY is wrong, so nothing is folded — the
 // model is told the arithmetic and asked to work smaller.
 func TestOverflow_RunawayResponseGetsAHintNotACompaction(t *testing.T) {
+	parallel(t)
 	h, runner := overflowHarness(t, 188160)
 	seedHistory(t, h, 8)
 	before := len(mustEntries(t, h))
@@ -62,6 +63,7 @@ func TestOverflow_RunawayResponseGetsAHintNotACompaction(t *testing.T) {
 // reservation, and no amount of asking the model to be concise gets that back.
 // Fold, and say that the room now exists.
 func TestOverflow_CrowdedPromptFolds(t *testing.T) {
+	parallel(t)
 	h, runner := overflowHarness(t, 188160)
 	seedHistory(t, h, 8)
 	before := len(mustEntries(t, h))
@@ -88,6 +90,7 @@ func TestOverflow_CrowdedPromptFolds(t *testing.T) {
 // escalates to folding even when the prompt looked roomy — because whatever the
 // model is doing with that room, telling it again will not change.
 func TestOverflow_SecondAttemptEscalatesToFolding(t *testing.T) {
+	parallel(t)
 	h, runner := overflowHarness(t, 188160)
 	seedHistory(t, h, 8)
 
@@ -105,6 +108,7 @@ func TestOverflow_SecondAttemptEscalatesToFolding(t *testing.T) {
 // fold, since the history is not what is big (path-tracing-reverse: a 65536-
 // token reply on a 31k prompt folded, and the fold failed too).
 func TestOverflow_RunawayLargerThanPromptNeverFolds(t *testing.T) {
+	parallel(t)
 	h, runner := overflowHarness(t, 0)
 	seedHistory(t, h, 8)
 	for a := 1; a <= 3; a++ {
@@ -121,6 +125,7 @@ func TestOverflow_RunawayLargerThanPromptNeverFolds(t *testing.T) {
 // With no window stated there is no arithmetic to report, and inventing one
 // would be the chars/4 mistake in a new place. Say what IS known and stop.
 func TestOverflow_UnknownWindowStillHints(t *testing.T) {
+	parallel(t)
 	h, runner := overflowHarness(t, 0)
 	seedHistory(t, h, 4)
 
@@ -141,6 +146,7 @@ func TestOverflow_UnknownWindowStillHints(t *testing.T) {
 // place it goes on telling the model it was just truncated, for the rest of the
 // session — a permanent, unexplained timidity with no cause the model can see.
 func TestOverflow_HintsAreDroppedOnceStale(t *testing.T) {
+	parallel(t)
 	h := newNoteHarness(t)
 	ctx := context.Background()
 	h.store.Append(ctx, "dun", agent.Entry{
@@ -181,6 +187,7 @@ func mustEntries(t *testing.T, h *Harness) []agent.Entry {
 
 // A cut at the output cap with room left in the window must not blame the context.
 func TestOverflow_OutputCapIsNotBlamedOnContext(t *testing.T) {
+	parallel(t)
 	h, runner := overflowHarness(t, 188160)
 	seedHistory(t, h, 8)
 	dec := h.onOverflow(context.Background(), agent.Overflow{
@@ -208,6 +215,7 @@ func TestOverflow_OutputCapIsNotBlamedOnContext(t *testing.T) {
 // agentkit's MaxTokens decides when it reported one: at the cap is the cap,
 // below it is the window, whatever the estimate says.
 func TestOverflow_UsesReportedMaxTokens(t *testing.T) {
+	parallel(t)
 	h, _ := overflowHarness(t, 188160)
 	seedHistory(t, h, 8)
 	// Window has plenty of room by the estimate, but the cap was 4096 and hit.
@@ -232,6 +240,7 @@ func TestOverflow_UsesReportedMaxTokens(t *testing.T) {
 }
 
 func TestCutAtOutputCap_FinishReasonAndFallback(t *testing.T) {
+	parallel(t)
 	n := OverflowNote{Generated: 1000, Window: 188160, Free: 100000}
 	cases := []struct {
 		name string
@@ -256,6 +265,7 @@ func TestCutAtOutputCap_FinishReasonAndFallback(t *testing.T) {
 }
 
 func TestOverflowHint_NamesTheCutWrite(t *testing.T) {
+	parallel(t)
 	h := overflowHint(OverflowNote{InToolCall: true, Tools: []string{toolWrite}, OutputCap: true, Generated: 32768})
 	if !strings.Contains(h, "Your last write call") || !strings.Contains(h, "{old, new} write") {
 		t.Fatalf("a cut write should be named and get the skeleton advice: %q", h)

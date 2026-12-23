@@ -3,7 +3,6 @@ package harness
 import (
 	"context"
 	"errors"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -32,7 +31,7 @@ func startParentOn(t *testing.T, kid *scriptRunner, asked *[]askedFor) *Harness 
 			return ChildClient{Runner: kid, Endpoint: Endpoint{URL: "http://" + provider + ".test/v1", Model: model}}, nil
 		},
 		Providers:   []string{"claude", "local"},
-		SessionFile: filepath.Join(dir, "s.jsonl"),
+		SessionFile: testSessionFile(t, dir),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -42,6 +41,7 @@ func startParentOn(t *testing.T, kid *scriptRunner, asked *[]askedFor) *Harness 
 }
 
 func TestSubAgent_OnAnotherProvider(t *testing.T) {
+	parallel(t)
 	var asked []askedFor
 	h := startParentOn(t, &scriptRunner{rounds: []roundFn{textRound("done")}}, &asked)
 	sa, err := h.spawnAgent(context.Background(), "say done", "local", "qwen3-8b", "", "")
@@ -74,6 +74,7 @@ func TestSubAgent_OnAnotherProvider(t *testing.T) {
 // The defaults (--child-model, --child-provider) apply only to a spawn that
 // names neither: a model named alone is on the session's provider.
 func TestSubAgent_ChildProviderDefault(t *testing.T) {
+	parallel(t)
 	var asked []askedFor
 	h := startParentOn(t, &scriptRunner{rounds: []roundFn{textRound("a"), textRound("b")}}, &asked)
 	h.cfg.ChildProvider, h.cfg.ChildModel = "local", "qwen3-8b"
@@ -96,6 +97,7 @@ func TestSubAgent_ChildProviderDefault(t *testing.T) {
 // A child spawned with an effort thinks at that level, keeps it in its
 // record, and does not save it: /effort's saved level is every session's.
 func TestSubAgent_OwnEffort(t *testing.T) {
+	parallel(t)
 	var asked []askedFor
 	h := startParentOn(t, &scriptRunner{rounds: []roundFn{textRound("a"), textRound("b")}}, &asked)
 	sa, err := h.spawnAgent(context.Background(), "a", "local", "qwen3-8b", "Low-Low", "") // 1.0: low's lowest rung

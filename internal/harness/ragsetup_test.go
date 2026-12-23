@@ -130,6 +130,7 @@ func TestRagSetup_SemanticOffIsSaidOnce(t *testing.T) {
 
 // Both core model capabilities off: one line names both.
 func TestRagSetup_LineNamesBoth(t *testing.T) {
+	parallel(t)
 	var r SetupReport
 	b, _ := json.Marshal(fakeRagData("off"))
 	_ = json.Unmarshal(b, &r)

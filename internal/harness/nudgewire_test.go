@@ -9,6 +9,7 @@ import (
 
 // A cue given is reported with the agent it went to; off, it is not given.
 func TestNudges_FiredAndOff(t *testing.T) {
+	parallel(t)
 	var got []string
 	h := &Harness{cfg: Config{AgentID: 2, OnNudge: func(n string, a int) {
 		got = append(got, n+"@"+string(rune('0'+a)))

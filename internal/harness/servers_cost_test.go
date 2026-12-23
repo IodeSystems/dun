@@ -20,6 +20,7 @@ func costOf(t *testing.T, h *Harness, id string) ServerState {
 // schemas stay in DirectCost. Direct, the two are the same and Cost is what
 // the tool list carries.
 func TestServers_CostByMode(t *testing.T) {
+	parallel(t)
 	h, _ := mcpxHarness(t)
 	st := costOf(t, h, "fake")
 	if st.Mode != mcpserver.Scripted || st.DirectCost <= 0 {

@@ -2,7 +2,6 @@ package harness
 
 import (
 	"context"
-	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -27,7 +26,7 @@ func persistFixture(t *testing.T) (ws, sessionFile string, runners map[string]*s
 	t.Helper()
 	testHome(t)
 	ws = t.TempDir()
-	sessionFile = filepath.Join(t.TempDir(), "s.jsonl")
+	sessionFile = testSessionFile(t, t.TempDir())
 	runners = map[string]*scriptRunner{
 		"a": {rounds: []roundFn{textRound("found it")}},
 		"b": {rounds: []roundFn{textRound("done")}},
@@ -93,6 +92,7 @@ func agentStates(h *Harness) map[int]string {
 }
 
 func TestSubAgent_PersistedResumeRestartsLiveChildren(t *testing.T) {
+	parallel(t)
 	ws, sf, runners := persistFixture(t)
 	h := startWith(t, ws, sf, runners, true)
 	defer h.Close()
@@ -142,6 +142,7 @@ func TestSubAgent_PersistedResumeRestartsLiveChildren(t *testing.T) {
 // stays dismissed. Toggling persist is the switch between the two: dund
 // passes it at every engine start (internal/dund, spawnArgs).
 func TestSubAgent_UnpersistedResumeLeavesChildrenStopped(t *testing.T) {
+	parallel(t)
 	ws, sf, runners := persistFixture(t)
 	h := startWith(t, ws, sf, runners, false)
 	if got := agentStates(h); got[1] != "stopped" || got[2] != "dismissed" || got[3] != "stopped" {
@@ -163,6 +164,7 @@ func TestSubAgent_UnpersistedResumeLeavesChildrenStopped(t *testing.T) {
 // A watched child's new entries reach OnAgentEntry after the history it was
 // opened with, and stop when the last viewer leaves.
 func TestSubAgent_WatchStreamsEntries(t *testing.T) {
+	parallel(t)
 	testHome(t)
 	ws := t.TempDir()
 	kid := &scriptRunner{rounds: []roundFn{textRound("first answer"), textRound("second answer"), textRound("third")}}
@@ -171,7 +173,7 @@ func TestSubAgent_WatchStreamsEntries(t *testing.T) {
 	h, err := Start(context.Background(), Config{
 		Workspace: ws, Servers: []mcpserver.Server{}, Client: &scriptRunner{},
 		ClientFor:   func(string, string) (ChildClient, error) { return ChildClient{Runner: kid}, nil },
-		SessionFile: filepath.Join(ws, "s.jsonl"),
+		SessionFile: testSessionFile(t, ws),
 		OnAgentEntry: func(id int, items []HistoryItem) {
 			mu.Lock()
 			defer mu.Unlock()
@@ -218,6 +220,7 @@ func TestSubAgent_WatchStreamsEntries(t *testing.T) {
 // A person telling a child from its view is news to the parent, which reads
 // the child's next report: it is told, as an aside, before that report.
 func TestAgentTell_TellsTheParentToo(t *testing.T) {
+	parallel(t)
 	h := startParentOf(t, &scriptRunner{rounds: []roundFn{textRound("first"), textRound("second")}})
 	sa := spawnKid(t, h, "do a thing")
 	waitIdle(t, sa)

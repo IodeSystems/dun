@@ -28,6 +28,7 @@ func asides(h *Harness) []string {
 // record; a produced item's brief lets it edit in place, a referenced
 // item's stages any change as a proposal.
 func TestDiscussItem_OnePerItemByKind(t *testing.T) {
+	parallel(t)
 	h, _ := proposeHarness(t)
 	if r, err := h.DiscussItem("item:mockups/home.html", "", false); err != nil || r.Agent != 0 {
 		t.Fatalf("a lookup with none: %+v %v", r, err)
@@ -74,6 +75,7 @@ func TestDiscussItem_OnePerItemByKind(t *testing.T) {
 // what changed, by whom and why: waking it when the item's step is open,
 // quietly otherwise. A run that changed nothing says nothing.
 func TestDiscussItem_OwnerHearsOfANewVersion(t *testing.T) {
+	parallel(t)
 	h, _ := proposeHarness(t)
 	_ = proposeOne(t, h, "mark PR 12 ready for review") // step 1, open
 	for _, f := range []string{"home.html", "notes.md"} {
@@ -133,6 +135,7 @@ func TestDiscussItem_OwnerHearsOfANewVersion(t *testing.T) {
 // A step with deliverables or linked items is discussable (Carl
 // 2026-12-21), with a step's brief; a plain open step is not.
 func TestDiscuss_StepWithItems(t *testing.T) {
+	parallel(t)
 	h, _ := proposeHarness(t)
 	if _, err := h.PlanImport("# Plan: ship\n\n## 1 [>] Write the notes\nfiles: notes.md\ndone when: notes.md is written\n\n## 2 [ ] Tidy up\ndone when: tidy\n", "", true); err != nil {
 		t.Fatal(err)
@@ -154,6 +157,7 @@ func TestDiscuss_StepWithItems(t *testing.T) {
 // question reaches the parent addressed by its number, and the parent's
 // answer is its next message.
 func TestDiscussItem_AsksItsParent(t *testing.T) {
+	parallel(t)
 	h, _ := proposeHarness(t)
 	r, err := h.DiscussItem("item:mockups/home.html", `{"kind":"wrote"}`, true)
 	if err != nil {

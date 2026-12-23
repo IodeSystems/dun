@@ -22,6 +22,7 @@ import (
 // it waited, it would have waited out the server's timeout, and the server
 // would not be starting.
 func TestStart_SlowServerJoinsAfterReady(t *testing.T) {
+	parallel(t)
 	testHome(t)
 	ws := t.TempDir()
 	gate, openGate := fakeGate(t)

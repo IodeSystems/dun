@@ -74,6 +74,7 @@ func itoa(i int) string { return strconv.Itoa(i) }
 // history becomes one marker at the FRONT, and the turn retries on the re-rooted
 // session. The retry succeeds where the original could not.
 func TestRescue_FoldsAndRetries(t *testing.T) {
+	parallel(t)
 	h := newNoteHarness(t)
 	runner := &summaryRunner{t: t}
 	h.client = runner
@@ -134,6 +135,7 @@ func TestRescue_FoldsAndRetries(t *testing.T) {
 // A second refusal folds again (chaining), and a third — with nothing left to
 // fold — fails with a clear error instead of looping forever.
 func TestRescue_ChainsThenGivesUp(t *testing.T) {
+	parallel(t)
 	h := newNoteHarness(t)
 	runner := &summaryRunner{t: t}
 	h.client = runner
@@ -160,6 +162,7 @@ func TestRescue_ChainsThenGivesUp(t *testing.T) {
 
 // A non-refusal error is not a rescue case: it flows through untouched.
 func TestRescue_IgnoresOtherErrors(t *testing.T) {
+	parallel(t)
 	h := newNoteHarness(t)
 	runner := &summaryRunner{t: t}
 	h.client = runner
@@ -181,6 +184,7 @@ func TestRescue_IgnoresOtherErrors(t *testing.T) {
 // inputTooLarge recognizes both the typed error and a text-only one from a
 // runner that is not *llm.Client.
 func TestInputTooLarge(t *testing.T) {
+	parallel(t)
 	if !inputTooLarge(refusal()) {
 		t.Error("typed InputTooLargeError must match")
 	}

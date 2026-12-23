@@ -99,6 +99,7 @@ func TestExec_ProgressReportDoesNotCut(t *testing.T) {
 
 // A sub-agent's report goes through the same release (subAgent.settleReporting).
 func TestNotifyEnded_ReleasesTheWait(t *testing.T) {
+	parallel(t)
 	h := testHarness(t)
 	ch := h.workEnded()
 	h.notifyEnded("agent #1 is idle")

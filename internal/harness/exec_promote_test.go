@@ -35,6 +35,7 @@ func execCall(args string) llm.ToolCall {
 // trade a rare ten-minute stall for a constant extra turn on every `ls`, which
 // is a worse deal.
 func TestExec_FastCommandAnswersInline(t *testing.T) {
+	parallel(t)
 	h := testHarness(t)
 	d := execDispatcher(t, h)
 
@@ -160,6 +161,7 @@ func TestHostShell_DonationFreesTheShellForTheNextCommand(t *testing.T) {
 // shell before the sentinel can be printed; waiting for a sentinel that will
 // never come is what held a session silent for ten minutes.
 func TestHostShell_KeepsOutputWhenTheCommandExitsTheShell(t *testing.T) {
+	parallel(t)
 	hs := &HostShell{Dir: t.TempDir()}
 	t.Cleanup(hs.Close)
 
@@ -181,6 +183,7 @@ func TestHostShell_KeepsOutputWhenTheCommandExitsTheShell(t *testing.T) {
 // `export` would land in its parent's environment and its siblings', and every
 // agent's commands would queue behind each other in one shell.
 func TestChildConfig_ChildGetsItsOwnShell(t *testing.T) {
+	parallel(t)
 	dir := t.TempDir()
 	own := &HostShell{Dir: dir}
 	parent := &Harness{cfg: Config{Exec: own}}

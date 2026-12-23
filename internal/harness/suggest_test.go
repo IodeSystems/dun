@@ -10,6 +10,7 @@ import (
 )
 
 func TestParseSuggestions(t *testing.T) {
+	parallel(t)
 	// Wrapped in prose (small models do this), unsorted, one empty (dropped).
 	s := `sure: {"suggestions":[{"text":"run the tests","prob":0.2},{"text":"  ","prob":0.9},{"text":"commit it","prob":0.6}]} ok`
 	got := parseSuggestions(s)
@@ -32,6 +33,7 @@ func TestParseSuggestions(t *testing.T) {
 }
 
 func TestParseSuggestions_FillerFilter(t *testing.T) {
+	parallel(t)
 	// Filler phrases are dropped.
 	for _, phrase := range []string{"looks good", "thanks", "ok", "done", "great", "awesome"} {
 		s := `{"suggestions":[{"text":"` + phrase + `","prob":0.9}]}`
@@ -58,6 +60,7 @@ func TestParseSuggestions_FillerFilter(t *testing.T) {
 }
 
 func TestForkTools_MatchesTheTurnsTransport(t *testing.T) {
+	parallel(t)
 	defs := []llm.ToolDef{{Type: "function"}}
 	defs[0].Function.Name = "exec"
 
@@ -97,6 +100,7 @@ func (r *prefixRunner) ChatStream(_ context.Context, msgs []llm.Message, tools [
 // (measured live: 0 cached). This runs a real agent.Session.Turn, so it also
 // fails if forkSystem stops matching the prompt Turn computes.
 func TestSuggest_SharesTheTurnsPrefix(t *testing.T) {
+	parallel(t)
 	defs := []llm.ToolDef{{Type: "function"}}
 	defs[0].Function.Name = "exec"
 	for _, format := range []agent.ToolFormat{agent.ToolFormatNative, agent.ToolFormatHeredoc} {
@@ -132,6 +136,7 @@ func TestSuggest_SharesTheTurnsPrefix(t *testing.T) {
 // emptied — has no next message to predict: no side call goes out. After the
 // first user message one does.
 func TestSuggest_NoCallBeforeTheFirstUserMessage(t *testing.T) {
+	parallel(t)
 	h := newNoteHarness(t)
 	r := &prefixRunner{}
 	h.Session = &agent.Session{SessionID: "dun", Store: h.store, Runner: r, System: "You are dun.",

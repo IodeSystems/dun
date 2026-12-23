@@ -45,6 +45,7 @@ func rephraseHarness(t *testing.T, runner agent.LLMRunner) *Harness {
 
 // The point of the feature: the rewrite is what gets returned, ready to act on.
 func TestRephrase_ReturnsTheRewrite(t *testing.T) {
+	parallel(t)
 	r := &cannedRephraseRunner{reply: "Add a /rephrase [on|off] slash command that rephrases user prompts for specificity before acting.\n\nAcceptance criteria:\n1. /rephrase on flips the mode on\n2. /rephrase off flips it off\n3. with it on, a vague feature request comes back with testable criteria"}
 	h := rephraseHarness(t, r)
 	out, err := h.Rephrase(context.Background(), "add a /rephrase command")
@@ -65,6 +66,7 @@ func TestRephrase_ReturnsTheRewrite(t *testing.T) {
 // A model that already agrees the prompt is concrete must not change it —
 // returning the input unchanged is the "already concrete" path.
 func TestRephrase_UnchangedStaysUnchanged(t *testing.T) {
+	parallel(t)
 	orig := "Run `go test ./...` and report the failures."
 	r := &cannedRephraseRunner{reply: orig}
 	h := rephraseHarness(t, r)
@@ -80,6 +82,7 @@ func TestRephrase_UnchangedStaysUnchanged(t *testing.T) {
 // The guards keep directives and one-word answers verbatim WITHOUT paying a
 // round-trip for them.
 func TestRephrase_SkipsDirectivesAndTinyMessages(t *testing.T) {
+	parallel(t)
 	for _, in := range []string{"/rephrase on", "/suggest", "yes", "ok"} {
 		r := &cannedRephraseRunner{reply: "REWRITTEN"}
 		h := rephraseHarness(t, r)
@@ -99,6 +102,7 @@ func TestRephrase_SkipsDirectivesAndTinyMessages(t *testing.T) {
 // Best-effort: a dead provider, an empty reply, or a nil runner all fall back
 // to the original. Rephrasing is never the reason a message is not acted on.
 func TestRephrase_FallsBackOnFailure(t *testing.T) {
+	parallel(t)
 	orig := "figure out why the tests are flaky"
 
 	t.Run("runner error", func(t *testing.T) {
@@ -134,6 +138,7 @@ func TestRephrase_FallsBackOnFailure(t *testing.T) {
 
 // Empty input is a no-op, not an error.
 func TestRephrase_EmptyInput(t *testing.T) {
+	parallel(t)
 	h := rephraseHarness(t, &cannedRephraseRunner{reply: "X"})
 	out, err := h.Rephrase(context.Background(), "   ")
 	if err != nil || out != "   " {

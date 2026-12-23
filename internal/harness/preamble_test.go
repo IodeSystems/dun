@@ -11,6 +11,7 @@ import (
 // A hand-written preamble (text between "# Plan:" and the first step) is
 // kept: dunctl plan's next write of the file writes it back.
 func Test_PlanPreamble(t *testing.T) {
+	parallel(t)
 	h, _ := harness(t)
 	rel := h.planPath()
 	text := planfile.Header + "# Plan: fix it\n\nContext: the cache races.\n\n## 1 [ ] repro\ndone when: the race shows\n"

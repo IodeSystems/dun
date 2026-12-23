@@ -82,6 +82,7 @@ func modelTools(h *Harness) []string {
 
 // A Disable entry is a name or a glob.
 func TestFilterTools_Globs(t *testing.T) {
+	parallel(t)
 	tools := []mcpmgr.MCPTool{{Name: "tts_say", ServerID: "el"}, {Name: "tts_list", ServerID: "el"},
 		{Name: "voices", ServerID: "el"}, {Name: "[odd", ServerID: "el"}, {Name: "tts_say", ServerID: "other"}}
 	got := filterTools(tools, []mcpserver.Server{{ID: "el", Disable: []string{"tts_*", "[odd"}}})

@@ -12,6 +12,7 @@ import (
 // is visible in the next, while the working directory resets to the project
 // root every time.
 func TestHostShell_EnvPersistsAndCwdResets(t *testing.T) {
+	parallel(t)
 	dir := t.TempDir()
 	// A subdir to cd into, to prove the reset is real (cd actually changes dir).
 	sub := dir + "/sub"
@@ -46,6 +47,7 @@ func TestHostShell_EnvPersistsAndCwdResets(t *testing.T) {
 
 // A non-zero exit code must come through the sentinel.
 func TestHostShell_ExitCode(t *testing.T) {
+	parallel(t)
 	hs := &HostShell{Dir: t.TempDir()}
 	r := hs.Run(context.Background(), "exit 7", nil)
 	if r.Code != 7 {
@@ -55,6 +57,7 @@ func TestHostShell_ExitCode(t *testing.T) {
 
 // A command that prints a lot must not corrupt the sentinel or the output.
 func TestHostShell_MultiLineOutput(t *testing.T) {
+	parallel(t)
 	hs := &HostShell{Dir: t.TempDir()}
 	r := hs.Run(context.Background(), "for i in 1 2 3 4 5; do echo line-$i; done", nil)
 	if r.Failed() {

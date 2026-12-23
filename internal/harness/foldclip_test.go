@@ -89,6 +89,7 @@ func entryByID(t *testing.T, h *Harness, id string) agent.Entry {
 // under target, so no fold runs. Before: the fold ran, kept the big entries
 // verbatim and left the prompt over target.
 func TestClip_OversizedKeptEntriesAreClippedNotFolded(t *testing.T) {
+	parallel(t)
 	const budget = 40_000 // the meter's 4 chars/token: 160k chars
 	h, runner, build := clipHarness(t, budget)
 	newest := strings.Repeat("decomp.c line\n", 2000) // 28k chars: big, but the newest round
@@ -145,6 +146,7 @@ func TestClip_OversizedKeptEntriesAreClippedNotFolded(t *testing.T) {
 // A newest round over the whole budget is clipped too: no fold can make
 // room beside it.
 func TestClip_NewestRoundOverBudgetIsClipped(t *testing.T) {
+	parallel(t)
 	const budget = 40_000
 	h, _, build := clipHarness(t, budget)
 	newest := strings.Repeat("decomp.c line\n", 13000) // 182k chars, ~45k tokens
@@ -158,6 +160,7 @@ func TestClip_NewestRoundOverBudgetIsClipped(t *testing.T) {
 }
 
 func TestNewestRound(t *testing.T) {
+	parallel(t)
 	e := func(k agent.EntryKind) agent.Entry { return agent.Entry{Kind: k} }
 	for _, c := range []struct {
 		name string

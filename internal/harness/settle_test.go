@@ -3,7 +3,6 @@ package harness
 import (
 	"context"
 	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -109,6 +108,7 @@ func openWork(t *testing.T, h *Harness) string {
 // A user turn with a tool call arms the timer when work is open; a turn
 // that only answers does not.
 func TestSettle_ArmsOnlyAfterToolTurn(t *testing.T) {
+	parallel(t)
 	r := &scriptRunner{rounds: []roundFn{textRound("hi"), toolRound("c1", "x"), textRound("done")}}
 	h := startSettle(t, r, "", noSettleFire)
 	openWork(t, h)
@@ -128,6 +128,7 @@ func TestSettle_ArmsOnlyAfterToolTurn(t *testing.T) {
 
 // A user message cancels the timer and takes back a queued prompt.
 func TestSettle_UserMessageCancels(t *testing.T) {
+	parallel(t)
 	r := &scriptRunner{rounds: []roundFn{toolRound("c1", "x"), textRound("done")}}
 	h := startSettle(t, r, "", noSettleFire)
 	openWork(t, h)
@@ -150,6 +151,7 @@ func TestSettle_UserMessageCancels(t *testing.T) {
 
 // /clear (Reset) cancels an armed settle: it must not prompt the empty session.
 func TestSettle_ResetCancels(t *testing.T) {
+	parallel(t)
 	r := &scriptRunner{rounds: []roundFn{toolRound("c1", "x"), textRound("done")}}
 	h := startSettle(t, r, "", noSettleFire)
 	openWork(t, h)
@@ -174,6 +176,7 @@ func TestSettle_ResetCancels(t *testing.T) {
 // run the earlier start had due does nothing; the prompt comes when the
 // last start's delay ends.
 func TestSettle_PresenceRestartsTimer(t *testing.T) {
+	parallel(t)
 	r := &scriptRunner{rounds: []roundFn{toolRound("c1", "x"), textRound("done")}}
 	h := startSettle(t, r, "", noSettleFire)
 	openWork(t, h)
@@ -201,6 +204,7 @@ func TestSettle_PresenceRestartsTimer(t *testing.T) {
 // Firing queues exactly one prompt and wakes; the settle turn reads it, answers,
 // and does not arm another.
 func TestSettle_FiresOnceAndDoesNotRearm(t *testing.T) {
+	parallel(t)
 	r := &scriptRunner{rounds: []roundFn{toolRound("c1", "x"), textRound("done"), toolRound("c2", "x"), textRound("status: done")}}
 	h := startSettle(t, r, "", nil)
 	openWork(t, h)
@@ -245,6 +249,7 @@ func TestSettle_FiresOnceAndDoesNotRearm(t *testing.T) {
 // the continuation) makes that Continue the person's turn: one that used
 // tools arms the settle, as an Ask would. i_1m6wcq3zqank88eyxjjnbp gap 1.
 func TestSettle_ContinueDeliveredMessageArms(t *testing.T) {
+	parallel(t)
 	r := &scriptRunner{rounds: []roundFn{toolRound("c1", "x"), textRound("done")}}
 	h := startSettle(t, r, "", noSettleFire)
 	openWork(t, h)
@@ -263,6 +268,7 @@ func TestSettle_ContinueDeliveredMessageArms(t *testing.T) {
 // A person's message lifted into a tool result of an automatic Continue (a
 // job's wake turn) was delivered by that turn: it arms too.
 func TestSettle_MessageLiftedIntoAutoContinueArms(t *testing.T) {
+	parallel(t)
 	var h *Harness
 	say := func(_ context.Context, _ []llm.Message, out chan<- llm.StreamChunk) {
 		h.Say("also fix the docs") // typed mid-turn: rides the tool result
@@ -293,6 +299,7 @@ func TestSettle_MessageLiftedIntoAutoContinueArms(t *testing.T) {
 // settle, and that one stays owed: finishing the settle turn does not
 // clear the sidecar the new one wrote.
 func TestSettle_MessageDuringSettleTurnRearms(t *testing.T) {
+	parallel(t)
 	var h *Harness
 	say := func(_ context.Context, _ []llm.Message, out chan<- llm.StreamChunk) {
 		h.Say("I'm back: and the tests?")
@@ -328,6 +335,7 @@ func TestSettle_MessageDuringSettleTurnRearms(t *testing.T) {
 
 // An automatic Continue with no message of the person's does not arm.
 func TestSettle_AutoContinueDoesNotArm(t *testing.T) {
+	parallel(t)
 	r := &scriptRunner{rounds: []roundFn{toolRound("c1", "x"), textRound("done")}}
 	h := startSettle(t, r, "", noSettleFire)
 	openWork(t, h)
@@ -342,6 +350,7 @@ func TestSettle_AutoContinueDoesNotArm(t *testing.T) {
 
 // Never on top of a running turn: the timer starts again instead.
 func TestSettle_NotDuringATurn(t *testing.T) {
+	parallel(t)
 	r := &scriptRunner{rounds: []roundFn{toolRound("c1", "x"), textRound("done")}}
 	h := startSettle(t, r, "", noSettleFire)
 	openWork(t, h)
@@ -371,6 +380,7 @@ func TestSettle_NotDuringATurn(t *testing.T) {
 
 // Only the main agent, only interactive.
 func TestSettle_NeverForChildOrNonInteractive(t *testing.T) {
+	parallel(t)
 	ask := func(h *Harness) {
 		t.Helper()
 		if _, err := h.Ask(context.Background(), "work"); err != nil {
@@ -428,6 +438,7 @@ func TestSettleDelay_FlagEnvDefault(t *testing.T) {
 // The settle prompt leaves the history at the next user turn; the settle
 // turn's own reply stays.
 func TestSettle_PromptDroppedReplyStays(t *testing.T) {
+	parallel(t)
 	r := &scriptRunner{rounds: []roundFn{toolRound("c1", "x"), textRound("done"), textRound("status: all done")}}
 	h := startSettle(t, r, "", nil)
 	openWork(t, h)
@@ -463,7 +474,8 @@ func TestSettle_PromptDroppedReplyStays(t *testing.T) {
 // A settle owed when the session stopped: the first user turn after the
 // resume carries one line, once, and costs no request of its own.
 func TestSettle_OwedAcrossResume(t *testing.T) {
-	sf := filepath.Join(t.TempDir(), "s.jsonl")
+	parallel(t)
+	sf := testSessionFile(t, t.TempDir())
 	r1 := &scriptRunner{rounds: []roundFn{toolRound("c1", "x"), textRound("done")}}
 	h1 := startSettle(t, r1, sf, func(c *Config) { c.SettleDelay = time.Hour })
 	openWork(t, h1)
@@ -504,6 +516,7 @@ func TestSettle_OwedAcrossResume(t *testing.T) {
 // A tool turn that leaves nothing open arms no settle (Carl 2026-12-09):
 // no plan, then a plan whose nodes are all closed.
 func TestSettle_NothingOpenArmsNothing(t *testing.T) {
+	parallel(t)
 	r := &scriptRunner{rounds: []roundFn{toolRound("c1", "x"), textRound("done"), toolRound("c2", "x"), textRound("done")}}
 	h := startSettle(t, r, "", noSettleFire)
 	if _, err := h.Ask(context.Background(), "work"); err != nil {
@@ -527,6 +540,7 @@ func TestSettle_NothingOpenArmsNothing(t *testing.T) {
 // A stalled plan (a node doing whose child is gone) arms the settle, and its
 // prompt says what is open.
 func TestSettle_StalledPlanFires(t *testing.T) {
+	parallel(t)
 	r := &scriptRunner{rounds: []roundFn{toolRound("c1", "x"), textRound("done")}}
 	h := startSettle(t, r, "", noSettleFire)
 	planNode(t, h, func(n *taskgraph.Node) taskgraph.Status {
@@ -550,6 +564,7 @@ func TestSettle_StalledPlanFires(t *testing.T) {
 // wake and nothing owed; still eligible, so a later turn that leaves work
 // open arms it again.
 func TestSettle_FireChecksAgain(t *testing.T) {
+	parallel(t)
 	r := &scriptRunner{rounds: []roundFn{toolRound("c1", "x"), textRound("done"), textRound("noted")}}
 	h := startSettle(t, r, "", noSettleFire)
 	id := openWork(t, h)
@@ -582,6 +597,7 @@ func TestSettle_FireChecksAgain(t *testing.T) {
 
 // News queued that no turn has read is open work.
 func TestSettle_UnreadIsOpen(t *testing.T) {
+	parallel(t)
 	h := startSettle(t, &scriptRunner{}, "", noSettleFire)
 	if got := h.settleOpen(); got != "" {
 		t.Fatalf("open with nothing: %q", got)
@@ -595,6 +611,7 @@ func TestSettle_UnreadIsOpen(t *testing.T) {
 // A settle turn starts no /until run (Carl 2026-12-09); the person's next
 // message does.
 func TestSettle_TurnStartsNoUntilRun(t *testing.T) {
+	parallel(t)
 	r := &scriptRunner{rounds: []roundFn{toolRound("c1", "x"), textRound("done"), textRound("status"), textRound("ok")}}
 	h := startSettle(t, r, "", noSettleFire)
 	openWork(t, h)
@@ -626,6 +643,7 @@ func TestSettle_TurnStartsNoUntilRun(t *testing.T) {
 // work: the quiet wake does not fire on it, and /until's plan counts skip it
 // (Carl 2026-12-09: every session ended "left open: Current ask (doing)").
 func TestSettle_AskNodeIsNotOpen(t *testing.T) {
+	parallel(t)
 	h := startSettle(t, &scriptRunner{}, "", noSettleFire)
 	h.planAsk(context.Background(), foldAsk{id: "m1", text: "fix the build"})
 	if got := h.settleOpen(); got != "" {

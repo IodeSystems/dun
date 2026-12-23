@@ -100,7 +100,7 @@ func fakeBin(t *testing.T, name, persona string, env ...string) (cmd, logPath st
 	}
 	cmd = filepath.Join(dir, name)
 	script := "#!/bin/sh\n" + strings.Join(vars, " ") + " exec '" + exe + "' \"$@\"\n"
-	if err := os.WriteFile(cmd, []byte(script), 0o755); err != nil {
+	if err := writeExec(cmd, []byte(script)); err != nil {
 		t.Fatal(err)
 	}
 	return cmd, logPath
@@ -569,4 +569,15 @@ func fakeNodeEdit(a map[string]any) string {
 		resp["bytesAdded"] = len(newText)
 	}
 	return string(mustJSON(resp))
+}
+
+// writeExec writes an executable file a test is about to run. It holds
+// syscall.ForkLock while the file is open: a fork in that window (any
+// parallel test's command) gives the child the write descriptor until it
+// execs, and an exec of the file meanwhile fails with "text file busy"
+// (ETXTBSY, golang/go#22315; TestIndexProtocol_ReadsHelpAll met it).
+func writeExec(path string, data []byte) error {
+	syscall.ForkLock.RLock()
+	defer syscall.ForkLock.RUnlock()
+	return os.WriteFile(path, data, 0o755)
 }

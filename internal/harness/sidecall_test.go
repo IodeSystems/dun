@@ -11,6 +11,7 @@ import (
 // sum their tokens and latency, and the average is the sum over the count —
 // not a mean of means, which the TUI must be able to reproduce from the event.
 func TestSideCalls_AccumulatePerKind(t *testing.T) {
+	parallel(t)
 	h := newNoteHarness(t)
 	h.sideCalls = &sideCallStats{}
 
@@ -56,6 +57,7 @@ func TestSideCalls_AccumulatePerKind(t *testing.T) {
 // usage) is still counted, with its wall-clock latency and zero tokens: a
 // session full of failed suggestions should show as such, not as nothing.
 func TestSideCall_FailedCallStillCounted(t *testing.T) {
+	parallel(t)
 	h := newNoteHarness(t)
 	h.sideCalls = &sideCallStats{}
 	h.noteSideCall("suggest", time.Now().Add(-900*time.Millisecond), nil)
@@ -79,6 +81,7 @@ func TestSideCall_FailedCallStillCounted(t *testing.T) {
 // event's reader has to treat "no map" as "the section stays empty", not as
 // "zero of every kind".
 func TestSideCalls_EmptyIsNil(t *testing.T) {
+	parallel(t)
 	h := newNoteHarness(t)
 	if h.SideCalls() != nil {
 		t.Fatalf("want nil before any side call, got %v", h.SideCalls())

@@ -110,6 +110,7 @@ func TestTokenCmd_RunsCommandAndRetriesOn401(t *testing.T) {
 
 // TokenCmd is mutually exclusive with Bearer and OAuth.
 func TestTokenCmd_MutualExclusion(t *testing.T) {
+	parallel(t)
 	if err := mcpserver.CheckTokenCmd(mcpserver.Spec{URL: "http://x", TokenCmd: "echo t", Bearer: "b"}); err == nil {
 		t.Error("TokenCmd + Bearer must be refused")
 	}
@@ -126,6 +127,7 @@ func TestTokenCmd_MutualExclusion(t *testing.T) {
 
 // TokenCmd propagates through the spec → server conversion.
 func TestTokenCmd_SpecConversion(t *testing.T) {
+	parallel(t)
 	// Check that the Spec field exists and CheckTokenCmd accepts a valid spec.
 	spec := mcpserver.Spec{ID: "corp", URL: "http://x", TokenCmd: "echo token"}
 	if spec.TokenCmd != "echo token" {

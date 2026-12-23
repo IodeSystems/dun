@@ -14,6 +14,7 @@ import (
 // {"servers":[{"id":"poly-lsp","disable":["node_edit"]}]} hides node_edit
 // from the model and leaves the server's other tools.
 func TestFilterTools_ConfigDisablesOneTool(t *testing.T) {
+	parallel(t)
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, project.LocalServersFile), []byte(`{"servers":[{"id":"poly-lsp","disable":["node_edit"]}]}`), 0o600); err != nil {
 		t.Fatal(err)

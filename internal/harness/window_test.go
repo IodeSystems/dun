@@ -16,6 +16,7 @@ import (
 // (context_length), vLLM (max_model_len), LiteLLM (/model/info
 // max_input_tokens). USER 2026-10-26, critical: dun did not learn it.
 func TestListedWindow(t *testing.T) {
+	parallel(t)
 	for name, tc := range map[string]struct {
 		path, body string
 		want       int
@@ -46,6 +47,7 @@ func TestListedWindow(t *testing.T) {
 // list is at /v1/models, and /models may be a web page that answers 200.
 // corrallm at https://llm.iodesystems.com did exactly that (2026-11-07).
 func TestListedWindow_HostOnlyURL(t *testing.T) {
+	parallel(t)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/v1/models":
@@ -103,6 +105,7 @@ func TestSetWindow(t *testing.T) {
 // (sessionbudget.go: folded in 2026-12-17), whose reached state gates the
 // run. It is in USD, so it is on the meter before any cost is reported.
 func TestContextBudget_PerModelSpendBudget(t *testing.T) {
+	parallel(t)
 	e := Endpoint{URL: "https://litellm.corp/v1", Model: "budget-model"}
 	h := NewTestHarness(e)
 	testHome(t)
@@ -160,6 +163,7 @@ func TestContextBudget_PerModelSpendBudget(t *testing.T) {
 // The model's budget counts the session's spend, every model's: a cost
 // past it reads reached at once (ApplyPendingModelBudget is a no-op then).
 func TestContextBudget_PendingBudgetAppliesAtFirstCost(t *testing.T) {
+	parallel(t)
 	e := Endpoint{URL: "https://litellm.corp/v1", Model: "pending-model"}
 	h := NewTestHarness(e)
 	testHome(t)

@@ -97,6 +97,7 @@ func TestPrepareImage_Downscales(t *testing.T) {
 
 // The text goes up to and including each label, then that image.
 func TestImageParts_LabelsPlaceImages(t *testing.T) {
+	parallel(t)
 	dir := t.TempDir()
 	a, b := filepath.Join(dir, "a.png"), filepath.Join(dir, "b.png")
 	writePNG(t, a, 4, 4, false)
@@ -127,8 +128,9 @@ func TestImageParts_LabelsPlaceImages(t *testing.T) {
 // The session file holds a ref, not the image; a reload rebuilds the
 // parts from the blob, and a blob that is gone becomes text.
 func TestStore_ImagesLiveOutsideTheLog(t *testing.T) {
+	parallel(t)
 	dir := t.TempDir()
-	path := filepath.Join(dir, "s.jsonl")
+	path := testSessionFile(t, dir)
 	st, err := openSessionStore(path)
 	if err != nil {
 		t.Fatal(err)
@@ -172,6 +174,7 @@ func TestStore_ImagesLiveOutsideTheLog(t *testing.T) {
 }
 
 func TestRefusesImages(t *testing.T) {
+	parallel(t)
 	for _, c := range []struct {
 		err  string
 		want bool
@@ -244,6 +247,7 @@ func imageHarness(t *testing.T, runner agent.LLMRunner, v VisionConfig) (*Harnes
 // The first image to a model that reads them is sent as an image, and the
 // record says vision; the next is sent the same way on the record's word.
 func TestAskImages_ProbeRecordsVision(t *testing.T) {
+	parallel(t)
 	r := &visionRunner{vision: true}
 	h, img := imageHarness(t, r, VisionConfig{})
 	in := []ImageInput{{img, "[image 1: shot.png 8×8]"}}
@@ -284,6 +288,7 @@ func (d *describer) ChatStream(_ context.Context, msgs []llm.Message, _ []llm.To
 // as the vision model's description, and the next image is described
 // without being offered to the model again.
 func TestAskImages_NoVisionDescribes(t *testing.T) {
+	parallel(t)
 	r := &visionRunner{}
 	d := &describer{}
 	h, img := imageHarness(t, r, VisionConfig{Describer: d, DescriberModel: "vl"})
@@ -319,6 +324,7 @@ func TestAskImages_NoVisionDescribes(t *testing.T) {
 // No vision and no vision model: the message is refused, says how to set
 // one, and is not left in the session.
 func TestAskImages_NoVisionNoDescriberRefuses(t *testing.T) {
+	parallel(t)
 	r := &visionRunner{}
 	h, img := imageHarness(t, r, VisionConfig{})
 	in := []ImageInput{{img, "[image 1: shot.png 8×8]"}}
@@ -340,6 +346,7 @@ func TestAskImages_NoVisionNoDescriberRefuses(t *testing.T) {
 // The describe thinks as little as the model allows and is capped, and the
 // client is told it is under way.
 func TestAskImages_DescribeBoundedAndNoted(t *testing.T) {
+	parallel(t)
 	r := &visionRunner{}
 	d := &describer{}
 	h, img := imageHarness(t, r, VisionConfig{Describer: d, DescriberModel: "vl", Model: "flash"})
@@ -371,6 +378,7 @@ func (thinker) ChatStream(context.Context, []llm.Message, []llm.ToolDef, *llm.Ch
 
 // A description cut at the length limit says so, not "an empty description".
 func TestAskImages_DescribeCutSaysWhy(t *testing.T) {
+	parallel(t)
 	r := &visionRunner{}
 	h, img := imageHarness(t, r, VisionConfig{Describer: thinker{}, DescriberModel: "vl"})
 	h.cfg.Vision.record(false, "no images")
@@ -398,6 +406,7 @@ func (s stuck) ChatStream(ctx context.Context, _ []llm.Message, _ []llm.ToolDef,
 
 // An interrupt reaches a describe on a model recorded without vision.
 func TestAskImages_DescribeInterruptible(t *testing.T) {
+	parallel(t)
 	r := &visionRunner{}
 	s := stuck{started: make(chan struct{})}
 	h, img := imageHarness(t, r, VisionConfig{Describer: s, DescriberModel: "vl"})

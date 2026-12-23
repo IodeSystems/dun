@@ -22,7 +22,7 @@ func TestRulesText_SurvivesCompaction(t *testing.T) {
 	writeRule(t, filepath.Join(home, "AGENTS.md"), "user rules")
 	writeRule(t, filepath.Join(ws, "AGENTS.md"), "project rules")
 	h := rulesHarness(t, ws)
-	h.cfg.SessionFile = filepath.Join(t.TempDir(), "s.jsonl")
+	h.cfg.SessionFile = testSessionFile(t, t.TempDir())
 
 	// The session arrives with instructions (ACP systemPrompt, append): the
 	// bridge holds them at session scope, in the sidecar.
@@ -87,7 +87,7 @@ func TestRulesText_DuplicateOfARootFile(t *testing.T) {
 	ws := t.TempDir()
 	writeRule(t, filepath.Join(ws, "AGENTS.md"), "project rules\n")
 	h := rulesHarness(t, ws)
-	h.cfg.SessionFile = filepath.Join(t.TempDir(), "s.jsonl")
+	h.cfg.SessionFile = testSessionFile(t, t.TempDir())
 	if err := h.SetRuleText("project rules"); err != nil {
 		t.Fatal(err)
 	}

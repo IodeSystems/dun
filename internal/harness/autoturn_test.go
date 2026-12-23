@@ -15,6 +15,7 @@ func wakeTurn(h *Harness, text string) error {
 // Settle is armed by the person's turn only: not a [scheduled], [loop] or
 // [automatic] message.
 func TestSettle_NotArmedByAutomaticMessages(t *testing.T) {
+	parallel(t)
 	var rounds []roundFn
 	for range 4 {
 		rounds = append(rounds, toolRound("c", "x"), textRound("done"))
@@ -43,6 +44,7 @@ func TestSettle_NotArmedByAutomaticMessages(t *testing.T) {
 
 // A [loop] or [scheduled] firing is not the person's message.
 func TestPersonText(t *testing.T) {
+	parallel(t)
 	for text, want := range map[string]bool{
 		"fix the test":                       true,
 		"[wip] fix":                          false, // a bracketed tag: misread, accepted (asks.go)

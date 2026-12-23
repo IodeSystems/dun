@@ -11,6 +11,7 @@ import (
 // replies are two ids. A turn that wrote no reply has none (not the last
 // turn's).
 func TestReplyIDIsTheEntrys(t *testing.T) {
+	parallel(t)
 	h := newNoteHarness(t)
 	ctx := context.Background()
 	add := func(e agent.Entry) { _ = h.store.Append(ctx, "dun", e) }

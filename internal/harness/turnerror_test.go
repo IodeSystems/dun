@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -14,7 +13,8 @@ import (
 // The whole point: a failed turn survives the scrollback. Before this the
 // session log showed a tool call with no result and no statement of why.
 func TestRecordTurnError_PersistsAndSurvivesReload(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "s.jsonl")
+	parallel(t)
+	path := testSessionFile(t, t.TempDir())
 	s, err := openSessionStore(path)
 	if err != nil {
 		t.Fatal(err)
@@ -42,7 +42,8 @@ func TestRecordTurnError_PersistsAndSurvivesReload(t *testing.T) {
 // It is a note to a reader, not conversation: the model must never be handed
 // its own harness's failure to explain.
 func TestRecordTurnError_NeverReachesTheModel(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "s.jsonl")
+	parallel(t)
+	path := testSessionFile(t, t.TempDir())
 	ctx := context.Background()
 	s, err := openSessionStore(path)
 	if err != nil {
@@ -78,10 +79,11 @@ func TestRecordTurnError_NeverReachesTheModel(t *testing.T) {
 
 // Recording must never fail a turn harder than it already failed.
 func TestRecordTurnError_NilSafe(t *testing.T) {
+	parallel(t)
 	var h *Harness
 	h.RecordTurnError(errors.New("boom")) // no panic
 
-	s, err := openSessionStore(filepath.Join(t.TempDir(), "s.jsonl"))
+	s, err := openSessionStore(testSessionFile(t, t.TempDir()))
 	if err != nil {
 		t.Fatal(err)
 	}

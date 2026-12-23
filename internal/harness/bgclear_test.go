@@ -5,6 +5,7 @@ import "testing"
 // ClearDoneJobs drops finished jobs and keeps running ones, and pushes the
 // list so every client sees it.
 func TestClearDoneJobs(t *testing.T) {
+	parallel(t)
 	var pushed []JobInfo
 	h := &Harness{bgJobs: map[int]*bgJob{
 		1: {id: 1, done: true},
@@ -30,6 +31,7 @@ func TestClearDoneJobs(t *testing.T) {
 // the previous engine's finished rows (dund keeps its last jobs event). A
 // clear must still push this engine's list, so those rows go.
 func TestClearDoneJobsAfterRestartPushes(t *testing.T) {
+	parallel(t)
 	pushed := false
 	var got []JobInfo
 	h := &Harness{bgJobs: map[int]*bgJob{}}

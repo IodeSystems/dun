@@ -12,6 +12,7 @@ import (
 // the motivating case: from that moment every symbol in the file may combine
 // both sides, and the agent would otherwise find out only if it asked again.
 func TestServerNotificationBecomesAConversationNotification(t *testing.T) {
+	parallel(t)
 	h := &Harness{store: &sessionStore{}, wake: make(chan struct{}, 4)}
 
 	h.noteServerNotification(mcpmgr.Notification{
@@ -47,6 +48,7 @@ func TestServerNotificationBecomesAConversationNotification(t *testing.T) {
 // manager already acts on, and forwarding them would train the model to skim
 // what it sees here.
 func TestOnlyLogMessagesAreLifted(t *testing.T) {
+	parallel(t)
 	h := &Harness{store: &sessionStore{}, wake: make(chan struct{}, 4)}
 
 	for _, n := range []mcpmgr.Notification{

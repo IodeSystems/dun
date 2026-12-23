@@ -12,6 +12,7 @@ import (
 // M2: dun's fields survive a model's rewrite that leaves them out, and a
 // rewrite that changes them is refused.
 func Test_DunFieldsKeptFromRewrite(t *testing.T) {
+	parallel(t)
 	h := guardPlan(t)
 	path := h.planPath()
 	note := planfile.NotePrefix + "1 (child 1): its work differs from its contract:\n- the API takes a ctx"

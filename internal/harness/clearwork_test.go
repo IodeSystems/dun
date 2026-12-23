@@ -12,6 +12,7 @@ import (
 // ClearItems lists the open plan steps; closed ones are not listed.
 // DropOpenWork drops each.
 func TestClearItemsAndDrop(t *testing.T) {
+	parallel(t)
 	h, _ := harness(t, func(c *Config) { c.NoPlanAdvance = true })
 	addSteps(t, h, "write the docs", "done already")
 	_ = planStore{h}.Update(context.Background(), func(g *taskgraph.Graph) error {
@@ -39,6 +40,7 @@ func TestClearItemsAndDrop(t *testing.T) {
 // StopJobsForClear kills every running job and mutes it first, so no
 // completion notice reaches the cleared conversation.
 func TestStopJobsForClear(t *testing.T) {
+	parallel(t)
 	h := testHarness(t)
 	j := h.newJobStarted(HostExec{Dir: t.TempDir()}, "sleep 30")
 	if n := h.StopJobsForClear("user"); n != 1 {
@@ -62,6 +64,7 @@ func TestStopJobsForClear(t *testing.T) {
 // The note the new conversation reads: each kept job by number, command and
 // start, each kept item; nothing kept, no note.
 func TestClearKeptNote(t *testing.T) {
+	parallel(t)
 	if ClearKeptNote(nil, nil) != "" {
 		t.Error("nothing kept must say nothing")
 	}

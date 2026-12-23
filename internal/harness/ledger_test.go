@@ -74,10 +74,11 @@ func journalOf(h *Harness, kind string) []JournalEntry {
 // A turn with no tool call gets no entry; one with a call and no ask is a
 // turn entry. An interrupted turn says so.
 func TestLedger_TurnEntries(t *testing.T) {
+	parallel(t)
 	testHome(t)
 	dir := t.TempDir()
 	r := &nudgeRunner{}
-	h := startLedger(t, r, dir, filepath.Join(dir, "s.jsonl"), nil)
+	h := startLedger(t, r, dir, testSessionFile(t, dir), nil)
 	t.Cleanup(h.Close)
 	if _, err := h.Ask(context.Background(), "hi"); err != nil {
 		t.Fatal(err)
@@ -111,6 +112,7 @@ func TestLedger_TurnEntries(t *testing.T) {
 
 // Lists stop at the cap and say how many more; the totals count all.
 func TestLedger_Caps(t *testing.T) {
+	parallel(t)
 	var f LedgerFacts
 	for i := range 60 {
 		f.addFile(LedgerFile{Path: fmt.Sprintf("f%d.go", i), Added: 1})
@@ -131,6 +133,7 @@ func TestLedger_Caps(t *testing.T) {
 }
 
 func TestLedger_LineDiff(t *testing.T) {
+	parallel(t)
 	for _, c := range []struct {
 		a, b   string
 		ad, rm int

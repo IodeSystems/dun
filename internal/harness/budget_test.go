@@ -32,6 +32,7 @@ func sentText(msgs []llm.Message) string {
 }
 
 func TestBudgetDur(t *testing.T) {
+	parallel(t)
 	for d, want := range map[time.Duration]string{
 		30 * time.Minute: "30m", 6 * time.Minute: "6m", 90 * time.Second: "1m30s",
 		2 * time.Hour: "2h", 45 * time.Second: "45s", 90 * time.Minute: "1h30m",
@@ -46,6 +47,7 @@ func TestBudgetDur(t *testing.T) {
 // notice reaches the model with its NEXT call, once, and the turn after drops
 // it (it is about the turn it was sent in).
 func TestBudgetNotice_NextCallOnce(t *testing.T) {
+	parallel(t)
 	r := &scriptRunner{rounds: []roundFn{toolRound("c1", "slow"), toolRound("c2", "slow")}}
 	h := startScripted(t, r)
 	calls := 0
@@ -92,6 +94,7 @@ func TestBudgetNotice_NextCallOnce(t *testing.T) {
 // A notice queued for a turn that ended before its next call is never
 // delivered to a later turn.
 func TestBudgetNotice_StaleIsDropped(t *testing.T) {
+	parallel(t)
 	r := &scriptRunner{}
 	h := startScripted(t, r)
 	h.NoteBudget(30*time.Minute, 6*time.Minute)
@@ -121,6 +124,7 @@ func cutWith(h *Harness, inTurn <-chan struct{}) <-chan error {
 // and the next turn starts with one line naming the call. The line is not
 // repeated in the turns after. The recorded turn error stays out of context.
 func TestBudgetCut_NextTurnNoteOnce(t *testing.T) {
+	parallel(t)
 	r := &scriptRunner{rounds: []roundFn{toolRound("c1", "exec")}}
 	h := startScripted(t, r)
 	inTool := make(chan struct{})
@@ -163,6 +167,7 @@ func TestBudgetCut_NextTurnNoteOnce(t *testing.T) {
 
 // A cut while the model streams names the model step.
 func TestBudgetCut_DuringModelStep(t *testing.T) {
+	parallel(t)
 	started := make(chan struct{})
 	r := &scriptRunner{rounds: []roundFn{thinkThenHang("hmm", "Partial", started)}}
 	h := startScripted(t, r)

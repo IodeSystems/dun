@@ -35,6 +35,7 @@ var sourcePaths = []string{
 // to git, and that a source path is not. Paths need not exist: check-ignore
 // matches patterns against the pathname alone.
 func TestGeneratedToolOutputIsWorktreeInvisible(t *testing.T) {
+	parallel(t)
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git not on PATH")
 	}

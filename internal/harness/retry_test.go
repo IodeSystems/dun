@@ -198,6 +198,7 @@ func TestRunTurn_GiveUpErrorCarriesContext(t *testing.T) {
 // The client's own retry narration reaches the UI hook. Without this the waiting
 // is only ever logged, and a TUI's log is not on screen.
 func TestWireRetry_CarriesClientEvents(t *testing.T) {
+	parallel(t)
 	var got []RetryNote
 	c := llm.NewClient("http://127.0.0.1:1", "", "m")
 	wireRetry(c, func(n RetryNote) { got = append(got, n) }, nil)
@@ -230,6 +231,7 @@ func TestWireRetry_CarriesClientEvents(t *testing.T) {
 // A 402 is not retried; the give-up note names whose budget is spent and when
 // it resets, so the failed turn says when to come back.
 func TestWireRetry_BudgetSpentNamesTheReset(t *testing.T) {
+	parallel(t)
 	var got []RetryNote
 	c := llm.NewClient("http://127.0.0.1:1", "", "m")
 	wireRetry(c, func(n RetryNote) { got = append(got, n) }, nil)
@@ -262,6 +264,7 @@ func TestWireRetry_BudgetSpentNamesTheReset(t *testing.T) {
 // wireRetry must tolerate a runner that is not an *llm.Client (a fake, another
 // transport): it simply gets no request-scope narration.
 func TestWireRetry_OtherRunnerIsNoOp(t *testing.T) {
+	parallel(t)
 	wireRetry(mustNotRunRunner{}, func(RetryNote) { t.Fatal("no events expected") }, nil)
 }
 
@@ -297,6 +300,7 @@ func TestApplyRetryPolicy_IgnoresJunk(t *testing.T) {
 // The ticket a fair-share proxy issues during a turn must be REMEMBERED, not
 // just rendered: it is what the next attempt presents to say "same caller".
 func TestWireRetry_RemembersTheTicket(t *testing.T) {
+	parallel(t)
 	var got []string
 	c := llm.NewClient("http://127.0.0.1:1", "", "m")
 	wireRetry(c, nil, func(tk string) { got = append(got, tk) })

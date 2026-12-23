@@ -17,6 +17,7 @@ import (
 // Losing a session because raglit is misconfigured is a worse outcome than
 // losing search.
 func TestStart_FailingAutostartIsNotFatal(t *testing.T) {
+	parallel(t)
 	dir := t.TempDir()
 	h, err := Start(context.Background(), Config{
 		Workspace: dir,
@@ -51,6 +52,7 @@ func TestStart_FailingAutostartIsNotFatal(t *testing.T) {
 // /rag on for a server that cannot start reports and carries on; the session
 // keeps whatever tools it already had.
 func TestStartServer_FailureLeavesSessionUsable(t *testing.T) {
+	parallel(t)
 	dir := t.TempDir()
 	h, err := Start(context.Background(), Config{
 		Workspace: dir,
@@ -166,6 +168,7 @@ func TestRehoist_SwitchesHostToDocker(t *testing.T) {
 
 // Rehoist with a worktree moves the workspace path and preserves docker mode.
 func TestRehoist_SwitchesWorktree(t *testing.T) {
+	parallel(t)
 	dir := t.TempDir()
 	mustRunGit(t, dir, "init")
 	mustRunGit(t, dir, "config", "user.email", "test@test")
@@ -264,6 +267,7 @@ func mustRunGit(t *testing.T, dir string, args ...string) {
 }
 
 func TestFilterTools_NoFilter(t *testing.T) {
+	parallel(t)
 	tools := []mcpmgr.MCPTool{
 		{Name: "search", ServerID: mcpserver.ServerDocs},
 		{Name: "ingest", ServerID: mcpserver.ServerDocs},
@@ -277,6 +281,7 @@ func TestFilterTools_NoFilter(t *testing.T) {
 }
 
 func TestFilterTools_DenyList(t *testing.T) {
+	parallel(t)
 	tools := []mcpmgr.MCPTool{
 		{Name: "search", ServerID: mcpserver.ServerDocs},
 		{Name: "ingest", ServerID: mcpserver.ServerDocs},
@@ -302,6 +307,7 @@ func TestFilterTools_DenyList(t *testing.T) {
 }
 
 func TestFilterTools_EmptyDenyPassesAll(t *testing.T) {
+	parallel(t)
 	tools := []mcpmgr.MCPTool{
 		{Name: "search", ServerID: mcpserver.ServerDocs},
 	}
@@ -359,6 +365,7 @@ func TestStart_AddedServerStartsInTheBackground(t *testing.T) {
 // build output: a 27 MB `dun` executable and a 25 MB `dun.test`, both gitignored,
 // both sent to a pipeline that extracts, segments and embeds.
 func TestIngestTargets_SendsWhatGitWouldShowYou(t *testing.T) {
+	parallel(t)
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git not on PATH")
 	}

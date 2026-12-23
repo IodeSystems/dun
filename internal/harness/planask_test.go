@@ -95,6 +95,7 @@ func askOn(t *testing.T, h *Harness, id, q, fields string) (string, error) {
 // write returns at once; the kind follows from the fields, and the
 // material is checked before the save is kept: a bad one refuses it.
 func TestPlanAsk_BlocksAndInfersTheKind(t *testing.T) {
+	parallel(t)
 	h, ws, link := stepAskHarness(t)
 	for _, f := range []string{"a.png", "b.png"} {
 		if err := os.WriteFile(filepath.Join(ws, f), pngBytes, 0o644); err != nil {
@@ -167,6 +168,7 @@ func TestPlanAsk_BlocksAndInfersTheKind(t *testing.T) {
 // An answer ask carries its options and why. dund's refusal is said, and
 // the step stays as written: the next save of it asks again.
 func TestPlanAsk_OptionsAndARefusal(t *testing.T) {
+	parallel(t)
 	h, _, link := stepAskHarness(t)
 	if _, err := askOn(t, h, "1", "Bless corrallm on hz?", "options: Yes bless it, No confirm per pick\nrecommend: Yes bless it\nwhy: it runs unattended; I recommend blessing it"); err != nil {
 		t.Fatal(err)
@@ -188,6 +190,7 @@ func TestPlanAsk_OptionsAndARefusal(t *testing.T) {
 // The person's answer (dund's control plan-answer) is recorded in the
 // step's body and unblocks it; a text that drops the answer gets it back.
 func TestPlanAnswered_RecordsAndUnblocks(t *testing.T) {
+	parallel(t)
 	h, _, _ := stepAskHarness(t)
 	if _, err := askOn(t, h, "1", "Which hero?", ""); err != nil {
 		t.Fatal(err)
@@ -224,6 +227,7 @@ func TestPlanAnswered_RecordsAndUnblocks(t *testing.T) {
 
 // No dund: the ask is kept in the file, and the write says nothing keeps it.
 func TestPlanAsk_NeedsDund(t *testing.T) {
+	parallel(t)
 	h, _ := harness(t)
 	if _, err := h.PlanImport(askPlan, "", false); err != nil {
 		t.Fatal(err)
@@ -237,6 +241,7 @@ func TestPlanAsk_NeedsDund(t *testing.T) {
 // leaves it as it is asks nothing again. A proposal written in the file is
 // refused: it is made with propose.
 func TestPlanFileAsk_ClarifyReachesDund(t *testing.T) {
+	parallel(t)
 	h, _, link := stepAskHarness(t)
 	path := h.planPath()
 	b, err := os.ReadFile(path)
@@ -271,6 +276,7 @@ func TestPlanFileAsk_ClarifyReachesDund(t *testing.T) {
 // dund at the import, as a save of the file does: else the step reads
 // "waiting on you" and no one is asked.
 func TestPlanImport_AskReachesDund(t *testing.T) {
+	parallel(t)
 	h, _, link := stepAskHarness(t)
 	plan := "# Plan: Friday's release\n\n## 1 [ ] Check the README\ndone when: the README says how to run greet\n\n" +
 		"## 2 [!] Pick the version number\nreason: the person decides\nblocked by: you\nask: Which version should Friday's release be?\n" +

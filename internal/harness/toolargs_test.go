@@ -11,6 +11,7 @@ import (
 // A call leaving out a required parameter (or sending it empty) gets the
 // tool's whole signature and what it sent; a complete one goes through.
 func TestRequiredArgs(t *testing.T) {
+	parallel(t)
 	var td llm.ToolDef
 	td.Function.Name = "lookup"
 	td.Function.Parameters = map[string]any{

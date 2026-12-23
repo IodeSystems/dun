@@ -6,6 +6,7 @@ import "testing"
 // vs "fix your syntax". Reporting both as "unexpected end of JSON input" is what
 // made a provider-side cut look like a model mistake.
 func TestIsTruncatedJSON(t *testing.T) {
+	parallel(t)
 	truncated := []string{
 		`{"node":"a.java","newText":"package com.termux.app;`, // the real failure shape
 		`{"a":`,

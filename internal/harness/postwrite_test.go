@@ -117,6 +117,7 @@ func diagRecordHarness(t *testing.T) (*Harness, func(callID string) ToolEnd) {
 // The recorded ToolEnd.Result carries the diagnostics the model saw: the
 // appended block, byte for byte, not only the write's result bytes.
 func TestToolResultEventKeepsAppendedDiagnostics(t *testing.T) {
+	parallel(t)
 	h, endOf := diagRecordHarness(t)
 	broken := "package x\n// ERR: one\nfunc f() {\n}\n"
 	out := dispatchCall(t, h, "d1", "write", map[string]any{"path": "broken.go", "content": broken})
@@ -140,6 +141,7 @@ func TestToolResultEventKeepsAppendedDiagnostics(t *testing.T) {
 // exactly the result the model got, with no diagnostics content and no
 // stray whitespace.
 func TestCleanWriteResultUnchangedInRecord(t *testing.T) {
+	parallel(t)
 	h, endOf := diagRecordHarness(t)
 	clean := "package x\nfunc ok() {}\n"
 	out := dispatchCall(t, h, "d2", "write", map[string]any{"path": "clean.go", "content": clean})

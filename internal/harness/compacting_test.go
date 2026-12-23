@@ -52,6 +52,7 @@ func wantFailed(t *testing.T, got []string) {
 
 // A Shaper fold that applies: the start, then its compaction, and no end.
 func TestCompacting_ShaperFoldStartsThenCompacts(t *testing.T) {
+	parallel(t)
 	h := newNoteHarness(t)
 	h.window.Store(200_000)
 	h.shaper = boundaryShaper(t, h, 200_000)
@@ -68,6 +69,7 @@ func TestCompacting_ShaperFoldStartsThenCompacts(t *testing.T) {
 // A Shaper fold whose summary call fails: the start, then an end, so a UI's
 // "compacting" does not run forever.
 func TestCompacting_ShaperFoldFailureEnds(t *testing.T) {
+	parallel(t)
 	h := newNoteHarness(t)
 	h.window.Store(200_000)
 	h.shaper = boundaryShaper(t, h, 200_000)
@@ -85,6 +87,7 @@ func TestCompacting_ShaperFoldFailureEnds(t *testing.T) {
 // The rescue and overflow folds (foldHistory): the same pair, on success
 // and on failure.
 func TestCompacting_FoldHistory(t *testing.T) {
+	parallel(t)
 	h := newNoteHarness(t)
 	h.client = &summaryRunner{t: t}
 	seedHistory(t, h, 8)
@@ -108,6 +111,7 @@ func TestCompacting_FoldHistory(t *testing.T) {
 
 // Nothing to fold: nothing is said.
 func TestCompacting_NothingToFoldSaysNothing(t *testing.T) {
+	parallel(t)
 	h := newNoteHarness(t)
 	h.client = &summaryRunner{t: t}
 	got := foldEvents(h)
@@ -119,6 +123,7 @@ func TestCompacting_NothingToFoldSaysNothing(t *testing.T) {
 
 // foldEnd with no fold open, and a second foldBegin, send nothing.
 func TestCompacting_OnceEach(t *testing.T) {
+	parallel(t)
 	h := newNoteHarness(t)
 	got := foldEvents(h)
 	h.foldEnd(nil)
@@ -234,6 +239,7 @@ func TestCompacting_MeasuredBuildEnds(t *testing.T) {
 
 // A rescue fold cancelled during its summary call ends with the error.
 func TestCompacting_FoldHistoryCancelled(t *testing.T) {
+	parallel(t)
 	h := newNoteHarness(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()

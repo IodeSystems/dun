@@ -19,6 +19,7 @@ func addLiveJob(h *Harness, j *bgJob) {
 
 // TestQuietIn_NoJobs: with nothing running, QuietIn is 0 and AllJobsQuiet is true.
 func TestQuietIn_NoJobs(t *testing.T) {
+	parallel(t)
 	h := testHarness(t)
 	if d := h.QuietIn(30 * time.Second); d != 0 {
 		t.Errorf("QuietIn(30s) with no jobs = %v, want 0", d)
@@ -31,6 +32,7 @@ func TestQuietIn_NoJobs(t *testing.T) {
 // TestQuietIn_QuietJob: a job that has produced no output for longer than the
 // threshold is quiet.
 func TestQuietIn_QuietJob(t *testing.T) {
+	parallel(t)
 	h := testHarness(t)
 	j := testJob(h, 1, "sleep 60")
 	j.mu.Lock()
@@ -49,6 +51,7 @@ func TestQuietIn_QuietJob(t *testing.T) {
 
 // TestQuietIn_ActiveJob: a job that has produced output recently is not quiet.
 func TestQuietIn_ActiveJob(t *testing.T) {
+	parallel(t)
 	h := testHarness(t)
 	j := testJob(h, 1, "build")
 	j.mu.Lock()
@@ -74,6 +77,7 @@ func TestQuietIn_ActiveJob(t *testing.T) {
 // TestQuietIn_FreshJob: a job that just started and has no output counts from
 // its start time.
 func TestQuietIn_FreshJob(t *testing.T) {
+	parallel(t)
 	h := testHarness(t)
 	j := testJob(h, 1, "build")
 	j.mu.Lock()
@@ -98,6 +102,7 @@ func TestQuietIn_FreshJob(t *testing.T) {
 // TestQuietIn_MultipleJobs: QuietIn returns the MAXIMUM remaining time across
 // all live jobs.
 func TestQuietIn_MultipleJobs(t *testing.T) {
+	parallel(t)
 	h := testHarness(t)
 	// Job 1: started 2 min ago, no output — quiet for 30s.
 	j1 := testJob(h, 1, "done")
@@ -129,6 +134,7 @@ func TestQuietIn_MultipleJobs(t *testing.T) {
 
 // TestQuietIn_AllQuiet: when all jobs are quiet, QuietIn is 0.
 func TestQuietIn_AllQuiet(t *testing.T) {
+	parallel(t)
 	h := testHarness(t)
 	j1 := testJob(h, 1, "a")
 	j1.mu.Lock()
@@ -152,6 +158,7 @@ func TestQuietIn_AllQuiet(t *testing.T) {
 
 // TestQuietIn_LargeThreshold: a job active 10s ago is quiet for a 5s threshold.
 func TestQuietIn_LargeThreshold(t *testing.T) {
+	parallel(t)
 	h := testHarness(t)
 	j := testJob(h, 1, "build")
 	j.mu.Lock()
@@ -181,6 +188,7 @@ func TestQuietIn_LargeThreshold(t *testing.T) {
 // and not others (its child restarts every iteration), which is exactly the
 // flake a test of this check must not have.
 func TestQuietIn_BusyJob(t *testing.T) {
+	parallel(t)
 	h := testHarness(t)
 	s := &busySampler{rated: procstat.Usage{Rated: true, CPU: 95}}
 	h.procs = s

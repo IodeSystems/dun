@@ -16,6 +16,7 @@ import (
 // A fold is told the session's plan and the work in flight, from dun's own
 // records: the conversation being folded is what loses them.
 func TestFoldTask_PlanAndInFlight(t *testing.T) {
+	parallel(t)
 	h := startParentOf(t, &scriptRunner{rounds: []roundFn{textRound("done"), textRound("done")}})
 	if got := h.foldTask(); got != "" {
 		t.Errorf("nothing set and nothing running: %q", got)
@@ -42,6 +43,7 @@ func TestFoldTask_PlanAndInFlight(t *testing.T) {
 // The rescue fold thinks nothing, is sized to what it folds, is capped to
 // match, and keeps what is in flight and what was found.
 func TestFoldHistory_SizedAndThinkingOff(t *testing.T) {
+	parallel(t)
 	h := newNoteHarness(t)
 	r := &summaryRunner{t: t}
 	h.client = r
@@ -67,6 +69,7 @@ func TestFoldHistory_SizedAndThinkingOff(t *testing.T) {
 }
 
 func TestFoldOpts_ThinkingOff(t *testing.T) {
+	parallel(t)
 	h := &Harness{}
 	o := h.foldOpts()
 	if o.Effort != llm.EffortNone || o.ReasoningBudgetTokens != nil {
@@ -79,6 +82,7 @@ func TestFoldOpts_ThinkingOff(t *testing.T) {
 // command or the whole task (not inFlight's one-line excerpt). The summary is
 // not trusted to have kept any of it.
 func TestFoldRestoreNote_ListsLiveWork(t *testing.T) {
+	parallel(t)
 	h := startParentOf(t, &scriptRunner{rounds: []roundFn{textRound("done"), textRound("done")}})
 	h.notes()
 	h.noteCompaction(agentCompaction(5, 100, 40))
@@ -164,6 +168,7 @@ func toolHeavyTurn(t *testing.T, h *Harness, n int, from int) {
 // fold subsumes the ask; the model must still see it after each fold, the plan
 // must hold it once, and a summary that lacks it is asked for again.
 func TestFold_CurrentAskSurvivesTwoFolds(t *testing.T) {
+	parallel(t)
 	h := newNoteHarness(t)
 	fake := &foldFake{replies: []string{
 		"## Done\nread some files", // no sections, no ask: rejected
@@ -279,6 +284,7 @@ func (h *Harness) expectRestore(t *testing.T, when string) {
 
 // A summary that fails twice is kept; the restore note is what carries the ask.
 func TestFold_SummaryKeptAfterSecondFailure(t *testing.T) {
+	parallel(t)
 	h := newNoteHarness(t)
 	fake := &foldFake{replies: []string{"nothing useful"}}
 	sh := &agent.Shaper{Store: h.store, Runner: fake, Estimate: &h.meter,
@@ -294,6 +300,7 @@ func TestFold_SummaryKeptAfterSecondFailure(t *testing.T) {
 }
 
 func TestFoldSummaryProblem(t *testing.T) {
+	parallel(t)
 	ask := "fix   the\nbug in x.go"
 	good := "## Ask\nfix the bug in x.go\n## Done\n.\n## Learned\n.\n## Next\n."
 	if p := foldProblem(good, ask); p != "" {
@@ -330,6 +337,7 @@ func askNodes(h *Harness) (open []*taskgraph.Node, all int) {
 // A newer user message replaces the ask, and the one ask node is rewritten,
 // not joined by a second.
 func TestFold_SecondUserAskReplacesTheFirst(t *testing.T) {
+	parallel(t)
 	h := newNoteHarness(t)
 	ctx := context.Background()
 	h.store.Append(ctx, "dun", agent.Entry{ID: "u1", Kind: agent.KindUser, Content: "first ask", CreatedAt: 1})
@@ -350,6 +358,7 @@ func TestFold_SecondUserAskReplacesTheFirst(t *testing.T) {
 // A message typed mid-turn is part of the ask: the note carries it, the fold is
 // told it, and a summary that omits it is not rejected for that.
 func TestFold_MidTurnCorrectionCarried(t *testing.T) {
+	parallel(t)
 	h := newNoteHarness(t)
 	ctx := context.Background()
 	h.store.Append(ctx, "dun", agent.Entry{ID: "u1", Kind: agent.KindUser, Content: repoAsk, CreatedAt: 1})
@@ -375,6 +384,7 @@ func TestFold_MidTurnCorrectionCarried(t *testing.T) {
 
 // Reset forgets the ask and drops its node.
 func TestFold_ResetClearsAsk(t *testing.T) {
+	parallel(t)
 	h := newNoteHarness(t)
 	ctx := context.Background()
 	h.store.Append(ctx, "dun", agent.Entry{ID: "u1", Kind: agent.KindUser, Content: repoAsk, CreatedAt: 1})
@@ -394,6 +404,7 @@ func TestFold_ResetClearsAsk(t *testing.T) {
 // A huge ask is capped in the note, and the 300-character check still matches
 // a summary that quotes only its start.
 func TestFold_HugeAskCapped(t *testing.T) {
+	parallel(t)
 	h := newNoteHarness(t)
 	ctx := context.Background()
 	huge := "START " + strings.Repeat("x", 9000) + " END"
@@ -417,6 +428,7 @@ func TestFold_HugeAskCapped(t *testing.T) {
 // foldRunner finds the fold call by agent.IsFold on its ctx. If the Shaper
 // stops marking it, the check goes silent: this fails first.
 func TestFoldRunner_SeesTheShapersFold(t *testing.T) {
+	parallel(t)
 	rec := &sysFake{}
 	shaperFold(t, rec)
 	if !rec.fold {
@@ -474,6 +486,7 @@ func (f *sysFake) ChatStream(ctx context.Context, msgs []llm.Message, _ []llm.To
 
 // The retry replaces the first reply only when it is better.
 func TestFoldRunner_RetryKeptOnlyIfBetter(t *testing.T) {
+	parallel(t)
 	for _, tc := range []struct {
 		name    string
 		replies []string
@@ -513,6 +526,7 @@ func (f usageFake) ChatStream(context.Context, []llm.Message, []llm.ToolDef, *ll
 // Each summarizer call of a shaper fold is a side call of kind "fold", with
 // the usage that came after the finish; a call that is not a fold is not.
 func TestFoldRunner_RecordsSideCall(t *testing.T) {
+	parallel(t)
 	for _, tc := range []struct {
 		name, reply string
 		calls       int
@@ -618,7 +632,7 @@ func (h *Harness) expectRestoreAsk(t *testing.T) {
 func TestFoldTask_RecordFacts(t *testing.T) {
 	testHome(t)
 	dir := ledgerRepo(t)
-	sf := filepath.Join(t.TempDir(), "s.jsonl")
+	sf := testSessionFile(t, t.TempDir())
 	h := startLedger(t, &nudgeRunner{}, dir, sf, nil)
 
 	// Open a turn and record: a file edit, a write, a test command, a commit.

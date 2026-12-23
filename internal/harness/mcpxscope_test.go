@@ -63,6 +63,7 @@ func TestAddServerAt_SessionAndProject(t *testing.T) {
 }
 
 func TestMCPScope(t *testing.T) {
+	parallel(t)
 	testHome(t)
 	ts := fakeMCP(t, "tok")
 	defer ts.Close()

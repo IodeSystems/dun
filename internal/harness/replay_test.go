@@ -112,6 +112,7 @@ func resultFor(t *testing.T, h *Harness, id string) []agent.Entry {
 // The file-access question is replayed too: the file call runs again, asks
 // again, and with a yes reads the file.
 func TestReplay_FileAccess(t *testing.T) {
+	parallel(t)
 	testHome(t)
 	ws, other := t.TempDir(), t.TempDir()
 	outside := filepath.Join(other, "notes.txt")
@@ -119,7 +120,7 @@ func TestReplay_FileAccess(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := &replayRunner{call: nudgeCall("f1", "file_read", `{"path":"`+outside+`"}`)}
-	sf := filepath.Join(t.TempDir(), "s.jsonl")
+	sf := testSessionFile(t, t.TempDir())
 	var seen []seenAsk
 	h := startReplay(t, r, ws, sf, suspendAsk(&seen))
 	if _, err := h.Ask(context.Background(), "go now"); !errors.Is(err, ErrSuspended) {
@@ -149,10 +150,11 @@ func TestReplay_FileAccess(t *testing.T) {
 // A call that is not replayable, cut by the stop, gets the failed result
 // that tells the model to try again.
 func TestReplay_OtherCallsFail(t *testing.T) {
+	parallel(t)
 	testHome(t)
 	ws := t.TempDir()
 	r := &replayRunner{}
-	sf := filepath.Join(t.TempDir(), "s.jsonl")
+	sf := testSessionFile(t, t.TempDir())
 	h := startReplay(t, r, ws, sf, answerAsk(new([]seenAsk), "a"))
 	defer h.Close()
 	ctx := context.Background()
@@ -173,11 +175,12 @@ func TestReplay_OtherCallsFail(t *testing.T) {
 // /until: a run paused on a question stays paused across the restart, and
 // the answer to the question asked again goes on with it.
 func TestReplay_UntilPausedResumes(t *testing.T) {
+	parallel(t)
 	testHome(t)
 	testUserHome(t)
 	ws := t.TempDir()
 	r := &replayRunner{call: nudgeCall("q1", "bash", askCmd)}
-	sf := filepath.Join(t.TempDir(), "s.jsonl")
+	sf := testSessionFile(t, t.TempDir())
 	var seen []seenAsk
 	h := startReplayHarness(t, r, ws, sf, suspendAsk(&seen))
 	untilSet(t, h, "turns 5")
@@ -219,9 +222,10 @@ func TestReplay_UntilPausedResumes(t *testing.T) {
 // A stale sidecar (its call answered, or gone with a /clear) replays nothing
 // and is removed.
 func TestReplay_StaleRecordDropped(t *testing.T) {
+	parallel(t)
 	testHome(t)
 	ws := t.TempDir()
-	sf := filepath.Join(t.TempDir(), "s.jsonl")
+	sf := testSessionFile(t, t.TempDir())
 	if err := os.WriteFile(PendingFile(sf), []byte(`{"ask_id":"a","call_id":"gone","tool":"ask_user","args":"{}"}`), 0o600); err != nil {
 		t.Fatal(err)
 	}

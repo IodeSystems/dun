@@ -10,6 +10,7 @@ import (
 
 // S3: the check reads the file under the lock, so concurrent saves are not lost.
 func Test_PlanCheckNoLostSave(t *testing.T) {
+	parallel(t)
 	h, _ := harness(t)
 	for _, ti := range []string{"one", "two"} {
 		planDo(t, h, "plan.add", map[string]any{"title": ti, "effort": "low", "done_when": "ok"})

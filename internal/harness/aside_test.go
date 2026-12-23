@@ -59,6 +59,7 @@ func TestAside_LiftsIntoToolResult(t *testing.T) {
 // the aside is appended just before it and read in the same request — joined
 // with the user message rather than preceding it as its own turn.
 func TestAside_JoinsTheNextTurn(t *testing.T) {
+	parallel(t)
 	h := newNoteHarness(t)
 	h.Aside("your tools changed — poly-lsp was turned off")
 	h.prepareTurn(context.Background())

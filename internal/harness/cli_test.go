@@ -102,6 +102,7 @@ func Test_CLIThroughBash_Docker(t *testing.T) {
 // [x] with its account runs the check, agent: sub is what hands a step to a
 // sub-agent (models wrote owner: and effort: and waited for a sub-agent).
 func TestSystemTail_PlanRule(t *testing.T) {
+	parallel(t)
 	// The rule lives in the plan file's header (read when planning) and the
 	// request line (USER 2026-12-05); the header writes commands bare.
 	planRules := requests + strings.NewReplacer("dunctl agent run --step N", "`dunctl agent run --step N`").Replace(planfile.Header)
@@ -119,6 +120,7 @@ func TestSystemTail_PlanRule(t *testing.T) {
 // Both examples and the prompt rule use a backticked command: models copy
 // the example, and a done when with no backticked command is never run.
 func TestSystemTail_BacktickedDoneWhen(t *testing.T) {
+	parallel(t)
 	if !strings.Contains(planfile.Header, "`go test ./x` passes") || !strings.Contains(planfile.Header, "a command in backticks") {
 		t.Error("prompt example or rule has no backticked command")
 	}

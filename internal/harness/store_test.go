@@ -12,7 +12,8 @@ import (
 
 // A session written to disk reloads with the same entries — the resume contract.
 func TestSessionStore_RoundTrip(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "s.jsonl")
+	parallel(t)
+	path := testSessionFile(t, t.TempDir())
 	ctx := context.Background()
 
 	s, err := openSessionStore(path)
@@ -38,8 +39,9 @@ func TestSessionStore_RoundTrip(t *testing.T) {
 // A large content is extracted to a blob (not inlined) and re-materialized on
 // load — the "file refs extracted" contract.
 func TestSessionStore_BlobExtraction(t *testing.T) {
+	parallel(t)
 	dir := t.TempDir()
-	path := filepath.Join(dir, "s.jsonl")
+	path := testSessionFile(t, dir)
 	ctx := context.Background()
 	big := strings.Repeat("x", blobThreshold+100)
 
@@ -65,7 +67,8 @@ func TestSessionStore_BlobExtraction(t *testing.T) {
 
 // Compaction drops subsumed entries and persists the marker.
 func TestSessionStore_CompactPersists(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "s.jsonl")
+	parallel(t)
+	path := testSessionFile(t, t.TempDir())
 	ctx := context.Background()
 	s, _ := openSessionStore(path)
 	s.Append(ctx, "x", agent.Entry{ID: "1", Kind: agent.KindUser, Content: "a"})
@@ -84,7 +87,7 @@ func TestSessionStore_CompactPersists(t *testing.T) {
 
 // Reset clears all entries and persists the empty state.
 func TestSessionStore_Reset(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "s.jsonl")
+	path := testSessionFile(t, t.TempDir())
 	ctx := context.Background()
 	s, _ := openSessionStore(path)
 	s.Append(ctx, "x", agent.Entry{ID: "1", Kind: agent.KindUser, Content: "a"})
@@ -127,6 +130,7 @@ func TestSessionStore_Reset(t *testing.T) {
 // user/assistant/notification pass through, a tool_call decodes its JSON args,
 // compaction markers and empty assistant turns are dropped.
 func TestHarness_History(t *testing.T) {
+	parallel(t)
 	ctx := context.Background()
 	s, err := openSessionStore("")
 	if err != nil {

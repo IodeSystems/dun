@@ -6,6 +6,7 @@ import (
 )
 
 func TestChildSpendDelta(t *testing.T) {
+	parallel(t)
 	ptr := func(v float64) *float64 { return &v }
 	cases := []struct {
 		name                      string

@@ -13,6 +13,7 @@ import (
 // A call by hand is the model's call's result, byte for byte; it leaves a
 // notice waiting for the model in the queue, and no tool event shows it.
 func TestCallByHand_SameResultNotTheModels(t *testing.T) {
+	parallel(t)
 	var events atomic.Int32
 	h, ws := harness(t, func(c *Config) {
 		c.OnToolStart = func(ToolStart) { events.Add(1) }

@@ -17,6 +17,7 @@ import (
 // full; the folds came from the endpoint cutting replies. Every word of the
 // advice was wrong.
 func TestFoldCause_OverflowFoldsDoNotIndictTheBudget(t *testing.T) {
+	parallel(t)
 	h := newNoteHarness(t)
 	var notes []CompactionNote
 	h.cfg.OnCompaction = func(n CompactionNote) { notes = append(notes, n) }
@@ -38,6 +39,7 @@ func TestFoldCause_OverflowFoldsDoNotIndictTheBudget(t *testing.T) {
 // The Shaper's own folds are still the case the thrash warning was written for,
 // and splitting the counter must not have disarmed it.
 func TestFoldCause_ShaperFoldsStillCountAsThrash(t *testing.T) {
+	parallel(t)
 	h := newNoteHarness(t)
 	h.noteCompaction(agent.CompactionInfo{SubsumedCount: 5})
 	h.noteCompaction(agent.CompactionInfo{SubsumedCount: 5})
@@ -57,6 +59,7 @@ func TestFoldCause_ShaperFoldsStillCountAsThrash(t *testing.T) {
 // that measured nothing, in the one place a reader goes to find out whether the
 // fold was worth its LLM call.
 func TestFoldHistory_ReportsWhatItActuallySaved(t *testing.T) {
+	parallel(t)
 	h := newNoteHarness(t)
 	h.client = &summaryRunner{t: t}
 	seedHistory(t, h, 8)

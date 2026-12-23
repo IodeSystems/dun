@@ -11,6 +11,7 @@ import (
 // receipt never drew). The command it quotes comes first and may say
 // anything, so a command that prints the same words is not the job.
 func TestHandedOffJob_ReadsTheHandoff(t *testing.T) {
+	parallel(t)
 	h := testHarness(t)
 	for _, j := range []*bgJob{
 		{id: 3, command: "make", h: h, pgid: 4242, logPath: "/tmp/dun-jobs/s/3.out"},
@@ -30,6 +31,7 @@ func TestHandedOffJob_ReadsTheHandoff(t *testing.T) {
 
 // The wordings of older transcripts still read, and nothing else does.
 func TestHandedOffJob_OlderWordingsAndNone(t *testing.T) {
+	parallel(t)
 	for in, want := range map[string]int{
 		"`make` is STILL RUNNING after 30s — it was NOT killed and has NOT failed. It is now background job #4 and it runs": 4,
 		"Started background job #42: running\noutput": 42,
@@ -53,6 +55,7 @@ func TestHandedOffJob_OlderWordingsAndNone(t *testing.T) {
 // ParseJobNotice reads completion's notice: its head, the command
 // (every line of it), the duration, then the output's path and tail.
 func TestParseJobNotice_ReadsTheCompletion(t *testing.T) {
+	parallel(t)
 	h := testHarness(t)
 	cases := []struct {
 		cmd  string

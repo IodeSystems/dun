@@ -11,6 +11,7 @@ import (
 // model alone, and a name that is the asked one past its prefix, case or a
 // dated snapshot is not another model.
 func TestAnsweredBy(t *testing.T) {
+	parallel(t)
 	route := func(served string) *llm.Route { return &llm.Route{Served: served} }
 	for _, c := range []struct {
 		name  string

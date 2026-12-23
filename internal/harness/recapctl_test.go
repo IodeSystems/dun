@@ -85,6 +85,7 @@ func Test_RecapCLI_FoldAtBashResult(t *testing.T) {
 
 // A sub-agent's token may recap (its own context); an empty summary is refused.
 func Test_RecapSocket_ChildTokenAndSummary(t *testing.T) {
+	parallel(t)
 	h, _ := harness(t)
 	h.control.srv.Allow("child-tok", ctl.Caller{Session: h.SessionID(), Role: ctl.RoleChild, Ref: h})
 	if out, msg := ctlCall(t, h, "child-tok", "recap", map[string]any{"summary": "x"}); msg != "" || !strings.Contains(out, "Recap queued") {
@@ -104,6 +105,7 @@ func Test_RecapSocket_ChildTokenAndSummary(t *testing.T) {
 
 // The recap cues name dunctl recap.
 func Test_RecapCueWording(t *testing.T) {
+	parallel(t)
 	bare := &Harness{}
 	if a := bare.recapAdviceFor("d"); !strings.Contains(a, "dunctl recap") || strings.Contains(a, "recap({") {
 		t.Fatalf("cues: %s", a)
@@ -116,6 +118,7 @@ func Test_RecapCueWording(t *testing.T) {
 // The clip note and the recap stubs name read; by default, file_read
 // as before. A stub block is still read back by a later recap.
 func Test_ReadToolNamed(t *testing.T) {
+	parallel(t)
 	big := strings.Repeat("line\n", 6000)
 	spill := func(string, string) string { return "/tmp/x.out" }
 	def := capExecOutput(big, "cat x", spill)
@@ -149,6 +152,7 @@ func Test_ReadToolNamed(t *testing.T) {
 // with what to do instead (aw4 i_1m93t2q2g1kd5dwvqrav6b ask 3). A --keep
 // is a phrase from a call, not a second note.
 func Test_RecapRefusesAHugeNote(t *testing.T) {
+	parallel(t)
 	h, _ := harness(t)
 	_, msg := ctlCall(t, h, h.control.token, "recap", map[string]any{"summary": strings.Repeat("enc.c: int x = 1;\n", 5000)})
 	for _, want := range []string{"recap not queued", "8000", "short"} {

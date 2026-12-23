@@ -28,6 +28,7 @@ func goIDs(ns []*taskgraph.Node) string {
 // counts until the parent has had more than one round on it; a step the
 // model started never does.
 func Test_GoEligible(t *testing.T) {
+	parallel(t)
 	g := newGate()
 	h, _ := harness(t, func(c *Config) { c.Client = g })
 	if _, err := h.PlanImport(goPlan, "", false); err != nil {
@@ -62,6 +63,7 @@ func Test_GoEligible(t *testing.T) {
 // (DAG order), notes a files: collision and starts both, and leaves the ones
 // over agents.max with why.
 func Test_PlanGo(t *testing.T) {
+	parallel(t)
 	g := newGate()
 	h, _ := harness(t, func(c *Config) { c.Client = g })
 	if _, err := h.PlanImport(goPlan, "", false); err != nil {
@@ -109,6 +111,7 @@ func Test_PlanGo(t *testing.T) {
 // set-agent-max: no argument shows the limit; a number sets it for the
 // session; junk and 0 are refused.
 func Test_SetAgentMax(t *testing.T) {
+	parallel(t)
 	h, _ := harness(t, func(c *Config) { c.Client = newGate() })
 	call := func(n string) (string, string) {
 		p := map[string]any{}
@@ -136,6 +139,7 @@ func Test_SetAgentMax(t *testing.T) {
 // No needs: and no files: anywhere: no information on what may run at once.
 // One child, a message, the rest left; a second go starts none while it runs.
 func Test_PlanGoNoInfo(t *testing.T) {
+	parallel(t)
 	g := newGate()
 	h, _ := harness(t, func(c *Config) { c.Client = g; c.NoPlanAdvance = true })
 	plan := "# Plan: x\n\n"
@@ -186,6 +190,7 @@ func Test_PlanGoCap(t *testing.T) {
 // name; not again for the same set, nor for a set that only shrank; off
 // under conduct.
 func Test_GoNotice(t *testing.T) {
+	parallel(t)
 	g := newGate()
 	h, _ := harness(t, func(c *Config) { c.Client = g })
 	add := func(title, effort string) {
@@ -226,6 +231,7 @@ func Test_GoNotice(t *testing.T) {
 }
 
 func Test_GoNoticeConductOff(t *testing.T) {
+	parallel(t)
 	g := newGate()
 	h, _ := harness(t, func(c *Config) { c.Client = g; c.Conduct = true; c.ConductMax = 1 })
 	addSteps(t, h, "a", "b")

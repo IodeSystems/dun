@@ -57,6 +57,7 @@ func addSteps(t *testing.T, h *Harness, titles ...string) {
 // and the start is a notice. A queued step is out of the ready list, listed
 // by agent ls, and agent stop takes it out.
 func TestAgentsMax_Queues(t *testing.T) {
+	parallel(t)
 	g := newGate()
 	h, _ := harness(t, func(c *Config) { c.Client = g; c.NoPlanAdvance = true })
 	addSteps(t, h, "a", "b", "c", "d")
@@ -218,6 +219,7 @@ func TestJobsMax_HoldsInForeground(t *testing.T) {
 }
 
 func TestScopesOverlap(t *testing.T) {
+	parallel(t)
 	for _, c := range []struct {
 		a, b []string
 		want bool
@@ -297,6 +299,7 @@ func TestConduct_SharedParallelByFiles(t *testing.T) {
 // deviation for both: the join says it, the other step's run records it,
 // and its child is told.
 func TestConduct_CrossWriteIsBothSteps(t *testing.T) {
+	parallel(t)
 	g := newGate()
 	h, _ := harness(t, func(cf *Config) { cf.Client = g; cf.Conduct = true; cf.ConductMax = 2 })
 	if _, err := h.PlanImport(twoModules, filepath.Join(t.TempDir(), "p.md"), false); err != nil {
@@ -329,6 +332,7 @@ func TestConduct_CrossWriteIsBothSteps(t *testing.T) {
 
 // A manual run whose files overlap a busy step's is warned, not refused.
 func TestAgentRun_OverlapWarns(t *testing.T) {
+	parallel(t)
 	g := newGate()
 	h, _ := harness(t, func(c *Config) { c.Client = g; c.NoPlanAdvance = true })
 	if _, err := h.PlanImport(strings.Replace(twoModules, "files: client/", "files: api/x.go", 1), filepath.Join(t.TempDir(), "p.md"), false); err != nil {
@@ -345,6 +349,7 @@ func TestAgentRun_OverlapWarns(t *testing.T) {
 // queued. A spawn at it is refused, with the count and the way out; an idle
 // child counts until its step is closed, which dismisses it.
 func TestAgentsHeld_RefusedAtTwiceMax(t *testing.T) {
+	parallel(t)
 	g := newGate()
 	h, _ := harness(t, func(c *Config) { c.Client = g; c.NoPlanAdvance = true })
 	addSteps(t, h, "a", "b", "c", "d", "e")
@@ -410,6 +415,7 @@ func TestAgentsHeld_RefusedAtTwiceMax(t *testing.T) {
 
 // Dropping a step whose spawn is queued takes the spawn out of the queue.
 func TestAgentsHeld_DropUnqueues(t *testing.T) {
+	parallel(t)
 	g := newGate()
 	h, _ := harness(t, func(c *Config) { c.Client = g; c.NoPlanAdvance = true })
 	addSteps(t, h, "a", "b", "c")

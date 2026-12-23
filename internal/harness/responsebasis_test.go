@@ -51,6 +51,7 @@ func TestResponseBasis_EstimateMarginFitsTheIssuesRefusal(t *testing.T) {
 // rewrite falls back to the estimate; a count below the estimate never
 // gives the response more room than the estimate would.
 func TestResponseBasis_AnchorsOnTheServersCount(t *testing.T) {
+	parallel(t)
 	var m tokenmeter.Meter
 	tools := tokenmeter.Sig{7}
 	call := llm.ToolCall{ID: "c1", Type: "function"}

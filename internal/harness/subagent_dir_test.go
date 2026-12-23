@@ -83,6 +83,7 @@ func TestSubAgent_DirWorktreeFromTheDirsRepo(t *testing.T) {
 // dir in a subdirectory of a repo: the child works in the same subdirectory
 // of its worktree, and is told so.
 func TestSubAgent_DirSubdirOfARepo(t *testing.T) {
+	parallel(t)
 	testHome(t)
 	over := t.TempDir()
 	repo := gitRepoT(t, filepath.Join(over, "proj"))
@@ -115,6 +116,7 @@ func TestSubAgent_DirSubdirOfARepo(t *testing.T) {
 
 // dir without isolation: the child works there in place.
 func TestSubAgent_DirInPlace(t *testing.T) {
+	parallel(t)
 	testHome(t)
 	ws, dir := t.TempDir(), t.TempDir()
 	run := &scriptRunner{}
@@ -148,6 +150,7 @@ func TestSubAgent_DirInPlace(t *testing.T) {
 // A worktree for a dir in no repository is refused; one holding repos
 // names them.
 func TestSubAgent_DirNotARepo(t *testing.T) {
+	parallel(t)
 	testHome(t)
 	over := t.TempDir()
 	h, err := Start(context.Background(), Config{Workspace: over, Client: &scriptRunner{}, Exec: &HostShell{Dir: over}})
@@ -168,10 +171,11 @@ func TestSubAgent_DirNotARepo(t *testing.T) {
 
 // A resumed child goes back to the same worktree, in its subdirectory.
 func TestSubAgent_DirWorktreeResumes(t *testing.T) {
+	parallel(t)
 	testHome(t)
 	over := t.TempDir()
 	repo := gitRepoT(t, filepath.Join(over, "proj"))
-	sf := filepath.Join(t.TempDir(), "s.jsonl")
+	sf := testSessionFile(t, t.TempDir())
 	runners := map[string]*scriptRunner{"a": {rounds: []roundFn{textRound("ok")}}}
 	h := startWith(t, over, sf, runners, true)
 	sa, err := h.spawnAgentIn(context.Background(), "edit", "a", IsoWorktree, filepath.Join(repo, "sub"))
@@ -196,6 +200,7 @@ func TestSubAgent_DirWorktreeResumes(t *testing.T) {
 // A dir that is not in HEAD (untracked here) is refused, and the worktree
 // made for it is gone with its branch.
 func TestSubAgent_DirNotInHead(t *testing.T) {
+	parallel(t)
 	testHome(t)
 	repo := gitRepoT(t, t.TempDir())
 	if err := os.Mkdir(filepath.Join(repo, "new"), 0o700); err != nil {

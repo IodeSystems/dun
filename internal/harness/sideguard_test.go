@@ -48,6 +48,7 @@ func (r *cutRunner) last() []llm.Message {
 // Every side call, given a reply cut at the length limit or an empty one,
 // fails as a call and does not panic or take the partial text.
 func TestSideGuard_LengthAndEmptyFailEveryCall(t *testing.T) {
+	parallel(t)
 	for _, mode := range []string{"length", "empty"} {
 		t.Run(mode, func(t *testing.T) {
 			r := &cutRunner{mode: mode}
@@ -95,6 +96,7 @@ func TestSideGuard_LengthAndEmptyFailEveryCall(t *testing.T) {
 
 // A fold reply that the model returned whole still passes the guard.
 func TestSideGuard_OKPasses(t *testing.T) {
+	parallel(t)
 	r := &cutRunner{mode: "ok"}
 	h := rephraseHarness(t, r)
 	text, errMsg, _, err := collectText(context.Background(), h.sideRunner("fold", r), []llm.Message{{Role: "user", Content: "x"}}, nil, nil)
@@ -106,6 +108,7 @@ func TestSideGuard_OKPasses(t *testing.T) {
 // An input over the window is clipped before it is sent, with a marker, and
 // the caller's messages are not changed.
 func TestSideGuard_OversizeInputIsCapped(t *testing.T) {
+	parallel(t)
 	r := &cutRunner{mode: "ok"}
 	h := rephraseHarness(t, r)
 	h.window.Store(4000)
@@ -143,6 +146,7 @@ func TestSideGuard_OversizeInputIsCapped(t *testing.T) {
 
 // A request under the limit goes out unchanged.
 func TestSideGuard_SmallInputUnchanged(t *testing.T) {
+	parallel(t)
 	msgs := []llm.Message{{Role: "user", Content: "short"}}
 	if out := capSideInput(1000, msgs, nil, nil); &out[0] != &msgs[0] {
 		t.Error("a small request was copied or clipped")
@@ -152,6 +156,7 @@ func TestSideGuard_SmallInputUnchanged(t *testing.T) {
 // fold.go: a rejected summary's retry on a request with no messages does
 // not index an empty slice.
 func TestFoldRunner_EmptyRequestNoPanic(t *testing.T) {
+	parallel(t)
 	r := &cutRunner{mode: "ok"} // "fine" fails the summary check
 	h := rephraseHarness(t, r)
 	fr := foldRunner{inner: r, h: h}
@@ -188,6 +193,7 @@ func (c capRunner) ChatStream(ctx context.Context, _ []llm.Message, _ []llm.Tool
 // RecoverSide at a goroutine root keeps a panic there from ending the
 // process.
 func TestRecoverSide_StopsAPanic(t *testing.T) {
+	parallel(t)
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
@@ -224,6 +230,7 @@ func (r *optsRunner) ChatStream(_ context.Context, _ []llm.Message, _ []llm.Tool
 // A fold cut at the length limit is asked once more, thinking off and twice
 // the cap, and the second reply stands.
 func TestFoldRunner_CutRetriesOnce(t *testing.T) {
+	parallel(t)
 	r := &optsRunner{modes: []string{"length", "ok"}}
 	h := rephraseHarness(t, r)
 	var told []string
@@ -246,6 +253,7 @@ func TestFoldRunner_CutRetriesOnce(t *testing.T) {
 
 // A fold cut twice is kept as it is, with a notice, not failed.
 func TestFoldRunner_CutTwiceIsKept(t *testing.T) {
+	parallel(t)
 	r := &optsRunner{modes: []string{"length"}}
 	h := rephraseHarness(t, r)
 	var told []string
@@ -264,6 +272,7 @@ func TestFoldRunner_CutTwiceIsKept(t *testing.T) {
 
 // cutRetryOpts holds the larger cap to the output limit, never below the first.
 func TestCutRetryOpts(t *testing.T) {
+	parallel(t)
 	if o := cutRetryOpts(&llm.ChatOpts{MaxTokens: 12500}, 16000); o.MaxTokens != 16000 {
 		t.Errorf("bounded: %d", o.MaxTokens)
 	}
@@ -277,6 +286,7 @@ func TestCutRetryOpts(t *testing.T) {
 
 // The guard lets rescue's cut summary through, marked; rescue says so.
 func TestRescue_KeepsACutSummary(t *testing.T) {
+	parallel(t)
 	r := &optsRunner{modes: []string{"length"}}
 	h := rephraseHarness(t, r)
 	var told []string

@@ -11,6 +11,7 @@ import (
 )
 
 func TestSkillRefs(t *testing.T) {
+	parallel(t)
 	text := "See references/forms.md and [the guide](guide.md#top), not https://x.io/a.md.\n" +
 		"Run `scripts/fill.py`. Also @shared/rules.md, e.g. node.js, mail a@b.md.\n" +
 		"```\npython scripts/x.py @not/an/include.md\n```\n" +
@@ -38,6 +39,7 @@ func TestSkillRefs(t *testing.T) {
 }
 
 func TestSkillLinkPath(t *testing.T) {
+	parallel(t)
 	has := map[string]bool{"references/a.md": true, "b.md": true}
 	ex := func(p string) bool { return has[p] }
 	for _, c := range []struct{ from, t, want string }{

@@ -13,6 +13,7 @@ import (
 // A request dun canceled is not reported as a provider that cannot be
 // reached; a real transport give-up still is.
 func TestNoteFromEventCanceled(t *testing.T) {
+	parallel(t)
 	err := fmt.Errorf(`Post "https://openrouter.ai/api/v1/chat/completions": %w`, context.Canceled)
 	n := noteFromEvent(llm.RetryEvent{Kind: llm.RetryGiveUp, Err: err,
 		Reason: "cannot reach the provider and retrying will not help: " + err.Error()})

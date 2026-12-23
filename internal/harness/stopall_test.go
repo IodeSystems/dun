@@ -32,6 +32,7 @@ func endedAt(j *bgJob) time.Time {
 // sub-agent is stopped by the person and keeps its harness; an idle one
 // with nothing running is not named. A second Stop all ends nothing.
 func TestStopAll_ChildrenFirst(t *testing.T) {
+	parallel(t)
 	parent := testHarness(t)
 	child := testHarness(t)
 	grand := testHarness(t)
@@ -95,6 +96,7 @@ func TestStopAll_ChildrenFirst(t *testing.T) {
 // AgentStopAll is one sub-agent's: its command is killed, the session's
 // is not.
 func TestStopAll_OneAgent(t *testing.T) {
+	parallel(t)
 	parent := testHarness(t)
 	child := testHarness(t)
 	t.Cleanup(func() { parent.KillAllJobs("user"); child.KillAllJobs("user") })

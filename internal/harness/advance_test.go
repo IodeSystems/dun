@@ -9,6 +9,7 @@ import (
 )
 
 func TestPlanAdvanceOff(t *testing.T) {
+	parallel(t)
 	for env, off := range map[string]bool{"": false, "1": false, "0": true, "false": true, "OFF": true, "no": true, "yes": false} {
 		if PlanAdvanceOff(env) != off {
 			t.Errorf("%q: want off=%v", env, off)
@@ -19,6 +20,7 @@ func TestPlanAdvanceOff(t *testing.T) {
 // The wording rule: low or medium with a done when leads with the
 // hand-off; high (or no effort) says work on it here.
 func TestAdvanceNotice(t *testing.T) {
+	parallel(t)
 	low := &taskgraph.Node{ID: "3", Title: "add the flag", Effort: "low", DoneWhen: "go test ./cmd passes"}
 	text, rec := advanceNotice(low, true)
 	want := "[plan] step 3 is now yours: add the flag · effort: low\ndone when: go test ./cmd passes\n" +
@@ -190,6 +192,7 @@ func Test_PlanAdvance(t *testing.T) {
 
 // DUN_PLAN_ADVANCE=0: no step is given; the model starts its own.
 func Test_PlanAdvanceOff(t *testing.T) {
+	parallel(t)
 	rec := &advanceRec{}
 	h, _ := harness(t, rec.opt, func(c *Config) { c.NoPlanAdvance = true })
 	if _, msg := planDo(t, h, "plan.add", map[string]any{"title": "a", "effort": "low", "done_when": "x"}); msg != "" {
@@ -212,6 +215,7 @@ func Test_PlanAdvanceOff(t *testing.T) {
 // handoff off (DUN_PLAN_HANDOFF=0): the notice has no hand-off sentence and
 // recommends working on the step.
 func TestAdvanceNotice_HandoffOff(t *testing.T) {
+	parallel(t)
 	low := &taskgraph.Node{ID: "3", Title: "add the flag", Effort: "low", DoneWhen: "go test ./cmd passes"}
 	text, rec := advanceNotice(low, false)
 	if strings.Contains(text, "Hand it off") || strings.Contains(text, "dunctl agent run") || rec != recommendHere {

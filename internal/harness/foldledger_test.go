@@ -83,6 +83,7 @@ func TestRoundStats_FoldCallIsItsOwnRole(t *testing.T) {
 }
 
 func TestSideKindOfTrace(t *testing.T) {
+	parallel(t)
 	for id, want := range map[string]string{
 		"dun-20261208-120000-7f3a-fold-4":           "fold",
 		"dun-20261208-120000-7f3a-child#2.fold-5":   "fold",

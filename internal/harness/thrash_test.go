@@ -25,6 +25,7 @@ func captureLog(t *testing.T) *bytes.Buffer {
 // i_1m93t2q2g1kd5dwvqrav6b ask 3). Two folds that each freed nothing are the
 // thrash, and the advice names the cause.
 func TestThrash_WeakFoldsBackToBack(t *testing.T) {
+	parallel(t)
 	h := newNoteHarness(t)
 	h.window.Store(131_072)
 	logs := captureLog(t)

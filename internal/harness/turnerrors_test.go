@@ -69,6 +69,7 @@ func TestTurnError_SSEErrorRecorded(t *testing.T) {
 // the finish reasons and the stall's phase; errors.As still reaches the
 // agentkit error through the text.
 func TestDescribeTurnError_EmptyAndStall(t *testing.T) {
+	parallel(t)
 	h := newNoteHarness(t)
 	h.cfg.Endpoint = Endpoint{URL: "https://llm.example.com/v1", Model: "gemini-4"}
 	ep := h.cfg.Endpoint
@@ -110,6 +111,7 @@ func TestDescribeTurnError_EmptyAndStall(t *testing.T) {
 // A refused request's status and body come from agentkit's typed errors; a
 // plain one's status from its text.
 func TestTurnErrorRecord_StatusAndBody(t *testing.T) {
+	parallel(t)
 	ep := Endpoint{URL: "https://llm.example.com/v1", Model: "m"}
 	r := turnErrorRecord(fmt.Errorf("agent: chat: %w", &llm.InputTooLargeError{Status: 400, Body: `{"error":"too big"}`}), "p", ep, time.Now())
 	if r.Status != 400 || r.Payload != `{"error":"too big"}` || r.Host != "llm.example.com" {
@@ -149,6 +151,7 @@ func TestTurnErrors_Capped(t *testing.T) {
 
 // No key and no Authorization header reaches the file.
 func TestTurnErrors_Scrubbed(t *testing.T) {
+	parallel(t)
 	const key = "iode-live-0123456789abcdef"
 	body := `{"error":"denied","request":{"headers":{"Authorization":"Bearer ` + key + `","x-api-key":"k-abcdefgh"}},"api_key":"sk-proj-ABCDEFGH12345678"}`
 	err := fmt.Errorf("agent: chat: %w", &llm.InputTooLargeError{Status: 401, Body: body})

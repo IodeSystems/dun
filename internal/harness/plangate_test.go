@@ -10,6 +10,7 @@ import (
 // The plan gate's rule is in the root's prompt only while it is on;
 // always forces step 0 without the rule; a sub-agent never has it.
 func TestPlanGate_PromptOnlyWhenOn(t *testing.T) {
+	parallel(t)
 	off, _ := harness(t)
 	if strings.Contains(off.system(), "Plan approval") || strings.Contains(off.system(), plansvc.PlanGateRule) {
 		t.Fatalf("the prompt has the plan gate while it is off: %s", off.system())

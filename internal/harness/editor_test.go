@@ -27,6 +27,7 @@ func fakeOffer() proto.EditorOffer {
 
 // /acp names each offer, and the env and header names, never a value.
 func TestEditorView(t *testing.T) {
+	parallel(t)
 	testHome(t)
 	h := &Harness{cfg: Config{Workspace: t.TempDir()}}
 	if v := h.EditorView(); !strings.Contains(v, "no editor offer") {

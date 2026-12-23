@@ -3,6 +3,7 @@ package harness
 import "testing"
 
 func TestRedoAfterShrink_Basic(t *testing.T) {
+	parallel(t)
 	// A session where:
 	//   Round 1: call A (file_read path=a)
 	//   Round 2: call B (file_read path=b)
@@ -44,6 +45,7 @@ func TestRedoAfterShrink_Basic(t *testing.T) {
 }
 
 func TestRedoAfterShrink_MultipleKinds(t *testing.T) {
+	parallel(t)
 	shrinks := []ShrinkAt{
 		{Round: 10, Cause: "fold"},
 		{Round: 20, Cause: "rehead"},
@@ -81,6 +83,7 @@ func TestRedoAfterShrink_MultipleKinds(t *testing.T) {
 }
 
 func TestRedoAfterShrink_NoShrinks(t *testing.T) {
+	parallel(t)
 	calls := []ToolCallAt{{Round: 1, Tool: "x", Key: "y"}}
 	res := RedoAfterShrink(nil, calls)
 	if res.TotalShrinks != 0 || res.TotalCalls != 0 || res.Share != 0 {
@@ -89,6 +92,7 @@ func TestRedoAfterShrink_NoShrinks(t *testing.T) {
 }
 
 func TestNormalizeArgs_SortedKeys(t *testing.T) {
+	parallel(t)
 	a := NormalizeArgs(`{"path":"a","offset":1}`)
 	b := NormalizeArgs(`{"offset":1,"path":"a"}`)
 	if a != b {
@@ -97,6 +101,7 @@ func TestNormalizeArgs_SortedKeys(t *testing.T) {
 }
 
 func TestNormalizeArgs_Nested(t *testing.T) {
+	parallel(t)
 	a := NormalizeArgs(`{"outer":{"z":1,"a":2},"x":[]}`)
 	b := NormalizeArgs(`{"x":[],"outer":{"a":2,"z":1}}`)
 	if a != b {

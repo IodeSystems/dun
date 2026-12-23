@@ -221,6 +221,7 @@ func Test_ThinkBudgetOnTheWire(t *testing.T) {
 // reserve: polyglot-c-py (2026-12-05) stepped up to max with no plan, and
 // every request still carried 6144.
 func TestPhaseThinkBudget_StepUp(t *testing.T) {
+	parallel(t)
 	for _, c := range []struct{ bump, max, want int }{
 		{0, 32768, 6144},
 		{1, 32768, 12288},
@@ -238,6 +239,7 @@ func TestPhaseThinkBudget_StepUp(t *testing.T) {
 // The ceiling is a quarter of the context left, under the output cap's:
 // a step-up's doubling and high's reserve both stop there.
 func TestThinkBudget_ContextCeiling(t *testing.T) {
+	parallel(t)
 	for _, c := range []struct {
 		name string
 		got  func() (int, bool)
@@ -260,6 +262,7 @@ func TestThinkBudget_ContextCeiling(t *testing.T) {
 // is the plan budget one rung up, and the near-loop's forced step-up is one
 // more.
 func TestRoundOpts_PlanPhaseStepUp(t *testing.T) {
+	parallel(t)
 	capsHome(t)
 	srv := newLevelServer(t, []string{"low", "medium", "xhigh"})
 	c := srv.client()
@@ -293,6 +296,7 @@ func TestRoundOpts_PlanPhaseStepUp(t *testing.T) {
 // basalt injects none: such requests thought to the 32768 output cap
 // (held-out v8 run, 2026-12-07).
 func TestRoundOpts_UnwordedStepBudget(t *testing.T) {
+	parallel(t)
 	capsHome(t)
 	srv := newLevelServer(t, []string{"low", "medium", "xhigh"})
 	c := srv.client()

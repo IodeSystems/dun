@@ -20,6 +20,7 @@ func outlineGoFile(n int) string {
 }
 
 func Test_ReadOutline(t *testing.T) {
+	parallel(t)
 	h, ws := harness(t)
 	_ = os.WriteFile(filepath.Join(ws, "p.go"), []byte(outlineGoFile(34)), 0o644)
 
@@ -57,6 +58,7 @@ func Test_ReadOutline(t *testing.T) {
 // directory the person added, one added file (not its neighbour), the
 // session's tmp dir.
 func Test_OutlineWhereReadIs(t *testing.T) {
+	parallel(t)
 	h, _ := harness(t)
 	added := t.TempDir()
 	_ = os.WriteFile(filepath.Join(added, "p.go"), []byte(outlineGoFile(3)), 0o644)
@@ -104,6 +106,7 @@ func Test_OutlineWhereReadIs(t *testing.T) {
 }
 
 func Test_ReadOutlineDir(t *testing.T) {
+	parallel(t)
 	h, ws := harness(t)
 	for _, f := range []string{"a/b/c/deep.go", "a/b/c/deeper.go", "docs/x.md", "top.txt", "ignored/junk.txt"} {
 		_ = os.MkdirAll(filepath.Join(ws, filepath.Dir(f)), 0o755)
@@ -159,6 +162,7 @@ func Test_OutlineRules(t *testing.T) {
 
 // dun never creates the rules file.
 func Test_OutlineRulesNotWritten(t *testing.T) {
+	parallel(t)
 	h, ws := harness(t)
 	_ = os.WriteFile(filepath.Join(ws, "a.md"), []byte("# A\n"), 0o644)
 	fileCall(t, h, "read", map[string]any{"path": "a.md", "outline": true})
@@ -174,6 +178,7 @@ func Test_OutlineRulesNotWritten(t *testing.T) {
 // A task container: no git, no .gitignore. node_modules is one line;
 // read by its own path, it lists.
 func Test_DirSkipList(t *testing.T) {
+	parallel(t)
 	h, ws := harness(t)
 	put := func(f string) {
 		_ = os.MkdirAll(filepath.Join(ws, filepath.Dir(f)), 0o755)
@@ -212,6 +217,7 @@ func Test_DirSkipList(t *testing.T) {
 }
 
 func Test_OutlineGrep(t *testing.T) {
+	parallel(t)
 	h, ws := harness(t)
 	_ = os.MkdirAll(filepath.Join(ws, "sub"), 0o755)
 	_ = os.WriteFile(filepath.Join(ws, "p.go"), []byte(outlineGoFile(10)), 0o644)

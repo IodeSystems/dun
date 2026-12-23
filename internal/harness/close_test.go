@@ -10,6 +10,7 @@ import (
 // Closing a todo step starts it, then closes it: still with an account,
 // still only when its needs are done; a step a child owns is refused.
 func Test_CloseTodoStarts(t *testing.T) {
+	parallel(t)
 	h, _ := harness(t, func(c *Config) { c.NoPlanAdvance = true })
 	add := func(title string, needs ...string) {
 		if _, msg := planDo(t, h, "plan.add", map[string]any{"title": title, "needs": needs, "done_when": "ok"}); msg != "" {

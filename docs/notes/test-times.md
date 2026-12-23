@@ -321,3 +321,109 @@ Per package, the five (before / after): cmd/dun 24.4 / 24.8, harness 67.1 /
 handtest 11.8 / 0.1 (its tmux check is cmd/dun's now; it skips without
 the pinned poly-lsp-mcp, and runs in 10.5 s with it).
 TestEngine_NamesItsSessionBeforeTheSlowPhases is 12.2 s either way.
+
+## internal/harness: most of it in parallel, and a time budget (2026-12-22)
+
+Carl: slow development "should be seen as a sickness to be cured". The
+suite's long pole was still internal/harness, and in it the serial tests:
+of 1413 top-level tests, 1284 ran one after another (106 of the package's
+114 s); the 129 parallel ones finished in the last 8 s. Same 24-core box,
+shared, `go test -json -count=1`; before is dev at 4a6a4b6d in a worktree
+of its own, after is this change; loads are the 1-minute average.
+
+**internal/harness alone** (`go test -count=1 ./internal/harness/`, the
+package's own time):
+
+| run | load | serial tests | serial part (s) | package (s) |
+|---|---|---:|---:|---:|
+| before | 16-20 | 1284 | 106.3 | 114.0 |
+| before | 23-18 | 1284 | 116.4 | 125.6 |
+| after | 65-44 | 405 | 41.7 | 57.1 |
+| after | 44-27 | 405 | 40.1 | 60.3 |
+
+After is about half, at two to three times the load. Three more runs
+after, beside cmd/dun in the same go test (load 46-72): 109.2, 59.3 and
+73.4 s, all passing: on this box the load moves it as much as the change.
+
+**The whole suite** (`tools/gotest.sh -json -count=1`, harness in its 4
+shards; a package's time is its slowest shard), before at load 18-53,
+after at 53-74:
+
+| | before (s) | after (s) |
+|---|---:|---:|
+| tools/gotest.sh wall | 117.0 | 107.2 |
+| internal/harness | 104.0 | 83.4 |
+| internal/ragd | 60.5 | 58.8 |
+| cmd/dun | 59.8 | 62.8 |
+| internal/acpgw | 48.3 | 50.8 |
+| internal/dund | 41.7 | 44.6 |
+| tools/graphview | 32.1 | 33.2 |
+| internal/tui | 31.8 | 30.7 |
+
+The 10 slowest tests of the whole suite, before:
+
+| test | package | before (s) |
+|---|---|---:|
+| TestTestListDegradesWhenToolchainsMissing | tools/testlist | 18.3 |
+| TestInstallScript | internal/relay | 15.5 |
+| TestBuild_WritesOnePage | tools/graphview | 14.8 |
+| TestNamedBrowsers | internal/acpgw | 12.6 |
+| TestEngine_NamesItsSessionBeforeTheSlowPhases | cmd/dun | 12.3 |
+| TestListingNameFormsSurviveAttestationParsing | tools/testlist | 11.9 |
+| TestTestListCoversNonGoCorpus | tools/testlist | 11.9 |
+| TestNamedBrowserAsk | internal/acpgw | 10.8 |
+| TestContract | internal/rag/delegate | 9.2 |
+| TestAreas_EveryEdgeHasCodeBehindIt | tools/graphview | 9.1 |
+
+After, the slowest are harness's serial tests that wait on real servers
+(TestMode_InstanceSetterByOnScope 18.8 s, TestModelGate_CostlierModelAsked
+17.7, Test_PlanCheckNoLostSave 17.1, Test_ConductReopenLimit 15.7,
+TestRestart_ChildCall 14.6; 2-4 s each alone): at load 74, with four
+shards each running some 220 parallel harness tests at once, every test is
+slower. The others are as before (testlist 14-16, graphview 13-15). The
+whole suite is now bound by the box's CPU as much as by any one package:
+harness, ragd, cmd/dun, acpgw and dund all end within 40 s of each other.
+
+**What changed:**
+- 879 harness tests call parallel(t). They were serial only because none
+  had been marked: a test was marked when neither it nor any helper it
+  calls (followed through the package's functions) sets env, writes a
+  package var, writes the shared home (the user server list, rules,
+  effort, capabilities, skills, raglit, anything named global, DUN_HOME),
+  or names its session file itself; then each run's failures put their
+  files back to serial (childhost, editorfs, memoryctl, memwhere,
+  notekinds, until: they share the home's notes, the until file or a
+  session id).
+- 84 places named a session `s.jsonl` themselves (filepath.Join(dir,
+  "s.jsonl")); testSessionFile gives the same name to a serial test and a
+  unique one to a parallel test, so they can be marked.
+- writeExec (fakebin_test.go): a script a test runs is written holding
+  syscall.ForkLock, so a parallel test's fork cannot hold its write
+  descriptor open when it is exec'd. With more tests in parallel,
+  TestIndexProtocol_ReadsHelpAll failed with "text file busy" (ETXTBSY,
+  golang/go#22315).
+- Two waits on an event, not a clock: TestTier_NoTiersUnchanged waited out
+  askedOnce's 5 s for a model ask that never comes with no tiers; it waits
+  for the child's report now (1.0-1.6 s at load 45-70, was 5.3-5.5).
+  Test_StepRecordedWithoutConduct read the queue right after the child
+  ended, and its report could still be on its way (failed once in
+  parallel); it waits for the report.
+
+**The budget** (tools/testbudget, run by tools/gotest.sh, so make test-go,
+make test and make test-pinned): each go test part runs with -json, its
+log printed as go test's usual text (a test's output only when it fails or
+never ends). At the end it lists the 10 slowest packages and tests, and
+fails the run when a top-level test took more than GOTEST_BUDGET: 30 s,
+90 s with -race. 30 s because the slowest test of the loaded run above was
+19 s, and a budget that fails on a busy runner gets ignored. A test that
+cannot be faster yet goes in tools/testbudget/allow.txt with a reason
+(`pkg Test  # why`); the report says when a listed test kept to the
+budget, so the line can go. The list is empty. GOTEST_BUDGET= turns it
+off; a caller's own -json does too.
+
+Left: 405 serial harness tests (about 40 s): 78 set env (DUN_CONTEXT_TOKENS,
+DUN_THINK_BUDGET and others read with os.Getenv, not Config.Getenv), about
+140 write a session file of their own name (s1.jsonl, root.jsonl, the
+sub-agent files), the ones that write the shared home, and the families
+put back. TestStart_AddedServerStartsInTheBackground (7.3 s) waits out its
+fake server's 5 s timeout by design.

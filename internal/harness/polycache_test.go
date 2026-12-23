@@ -8,6 +8,7 @@ import (
 )
 
 func TestPolyCacheEnv(t *testing.T) {
+	parallel(t)
 	ok := func() (string, error) { return "/home/u/.cache", nil }
 	none := func() (string, error) { return "", errors.New("neither $XDG_CACHE_HOME nor $HOME are defined") }
 	home := t.TempDir()

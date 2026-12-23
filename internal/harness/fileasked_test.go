@@ -11,7 +11,7 @@ import (
 // as the file grows, a yes is kept, a file that shrank is read again, and
 // a last line still being written is not taken as read.
 func TestFileAskedReadsOn(t *testing.T) {
-	p := filepath.Join(t.TempDir(), "s.jsonl")
+	p := testSessionFile(t, t.TempDir())
 	notice := `{"Kind":"notice","Text":"x"}` + "\n"
 	user := `{"Kind":"user","Text":"hi"}` + "\n"
 	write := func(s string) {

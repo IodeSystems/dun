@@ -77,6 +77,7 @@ func TestRestoreIsoTmp_AfterWipe(t *testing.T) {
 
 // --docker sees the isolation tmp at the same path, read-only.
 func TestDockerExec_MountsIsoTmpAtItsPath(t *testing.T) {
+	parallel(t)
 	args := DockerExec{Dir: "/w", Image: "i", TmpDir: "/tmp/dun-x"}.runArgs("n", "true")
 	if !slices.Contains(args, "/tmp/dun-x:/tmp/dun-x:ro") {
 		t.Errorf("no same-path mount: %v", args)

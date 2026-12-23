@@ -27,6 +27,7 @@ func yoursItem(t *testing.T, h *Harness) {
 // the session, briefed with the item; again, or the item opened again,
 // finds the same one. An item not open in this session is not discussed.
 func TestDiscussYours_LazyOnePerAsk(t *testing.T) {
+	parallel(t)
 	h, _ := asksHarness(t)
 	yoursItem(t, h)
 	ctx := context.Background()
@@ -74,6 +75,7 @@ func TestDiscussYours_LazyOnePerAsk(t *testing.T) {
 // for the person, the item as it was. Its ask archived (dund's
 // yours-closed), it is dismissed with no report to its parent.
 func TestDiscussYours_SuggestsOnly(t *testing.T) {
+	parallel(t)
 	h, link := asksHarness(t)
 	yoursItem(t, h)
 	r, err := h.DiscussYours(context.Background(), "ya1", true)
