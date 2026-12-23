@@ -704,6 +704,8 @@ func (s *session) handle(ev proto.Event) {
 		if p.Kind == "skill" && p.Text != "" {
 			s.update(sdk.UpdateAgentThoughtText("[dun] " + p.Text + "\n"))
 		}
+	case *proto.ProposalEdit:
+		s.onProposalEdit(p)
 	case *proto.ImageRefused:
 		s.onImageRefused(p)
 	case *proto.Until:

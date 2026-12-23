@@ -16,6 +16,8 @@ func init() {
 	event[PlanListing]("plan_list")
 	command[PlanAnswer]("plan_answer")
 	event[PlanAnswered]("plan_answered")
+	command[ProposalWithdraw]("proposal_withdraw")
+	event[ProposalEdit]("proposal_edit")
 }
 
 // The kinds of an ask (docs/decisions.md "One ask"): three, whatever asks.
@@ -473,6 +475,16 @@ type PlanAnswer struct {
 	// (StepAsk.Version): an approval of another is refused, with what
 	// changed. 0, a surface from before versions, is taken as 1.
 	Version int `json:"version,omitempty"`
+}
+
+// ProposalWithdraw is the person's withdrawal of their pending proposal
+// ID, from a client, with a one-line Reason (docs/decisions.md
+// "Correcting a proposal", Carl 2026-12-22): the host keeps it withdrawn,
+// the owner's engine drops the step "withdrawn: <reason>" and the session
+// is told. Answered with PlanAnswered.
+type ProposalWithdraw struct {
+	ID     string `json:"id"`
+	Reason string `json:"reason"`
 }
 
 // PlanAnswered answers PlanAnswer: the line the session was sent.

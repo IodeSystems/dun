@@ -210,3 +210,34 @@ func (s *Service) PlanAnswer(principal string, p proto.PlanAnswer) (proto.PlanAn
 		Name: func(id string) string { return s.sessionNames(principal)[id] },
 	})
 }
+
+// ProposalWithdrawFrom is the person's withdrawal of their proposal p.ID
+// (plansvc's Asks.PersonWithdraw), from a client whose process is pid:
+// from inside a session it is refused, as an answer is (insession.go).
+func (s *Service) ProposalWithdrawFrom(principal string, pid int, p proto.ProposalWithdraw) (proto.PlanAnswered, error) {
+	s.PlanList(principal) // the step must still wait on it
+	r, ok := s.asks.Get(principal, p.ID)
+	if !ok {
+		return proto.PlanAnswered{}, errNoAsk
+	}
+	if pid > 0 && inSession(pid) {
+		return proto.PlanAnswered{}, errInSession
+	}
+	if _, err := s.Get(principal, r.Session); err != nil {
+		return proto.PlanAnswered{}, errNoAsk
+	}
+	return s.asks.PersonWithdraw(principal, p.ID, p.Reason, plansvc.AnswerTo{
+		Writer: planHost{s},
+		Name:   func(id string) string { return s.sessionNames(principal)[id] },
+	})
+}
+
+// proposalEdited is told each revision and withdrawal of a proposal
+// (Asks.Edited): the edit goes out on its session's log, which its
+// clients take (the gateway's bridge says it to the desk, which reads
+// the asks again: no reload, no wait for the next poll).
+func (s *Service) proposalEdited(e proto.ProposalEdit) {
+	if ses := s.byID(e.Session); ses != nil {
+		ses.log.Append(proto.NewEvent(&e))
+	}
+}

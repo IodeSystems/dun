@@ -1,6 +1,7 @@
 package plansvc
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -163,6 +164,13 @@ func (a *Asks) PutAsk(owner string, ask proto.StepAsk) (proto.StepAsk, error) {
 // edits, and the edit emitted. The step is its owner's to drop
 // (WithdrawStep).
 func (a *Asks) Withdraw(session, id, by, reason string) (proto.ProposalEdit, error) {
+	return a.withdraw(session, id, by, reason, nil)
+}
+
+// withdraw is Withdraw, with tell run once the proposal is taken and
+// before it is kept withdrawn: an error from it puts the proposal back,
+// pending, and nothing is emitted.
+func (a *Asks) withdraw(session, id, by, reason string, tell func(Rec) error) (proto.ProposalEdit, error) {
 	reason = oneLine(reason)
 	if reason == "" {
 		return proto.ProposalEdit{}, errors.New("withdraw needs --reason: one line, for the person and the others told")
@@ -175,6 +183,14 @@ func (a *Asks) Withdraw(session, id, by, reason string) (proto.ProposalEdit, err
 	}
 	r := a.asks[i]
 	a.asks = slices.Delete(a.asks, i, i+1)
+	if tell != nil {
+		a.mu.Unlock()
+		if err := tell(r); err != nil {
+			a.Restore(r)
+			return proto.ProposalEdit{}, err
+		}
+		a.mu.Lock()
+	}
 	e := proto.ProposalEdit{ID: r.ID, Session: r.Session, Step: r.Step, Kind: proto.EditWithdrawn, Version: AskVersion(r.StepAsk),
 		By: by, At: time.Now().UTC().Format(time.RFC3339), Reason: reason}
 	d := ProposalDecision{ID: r.ID, Session: r.Session, Owner: r.Owner, Status: proto.ProposalWithdrawn, Note: reason,
@@ -326,5 +342,58 @@ func KeepDropped(stored, next *taskgraph.Graph) {
 			n.Status, n.Why = taskgraph.Dropped, "removed by a plan import --replace"
 		}
 		next.Nodes = append(next.Nodes, n)
+	}
+}
+
+// PersonWithdraw is the person's withdrawal of their pending proposal id
+// (proto.ProposalWithdraw), from a client: the owner's engine drops the
+// step "withdrawn: <reason>" (the control plan-answer, Closes dropped) and
+// its model is told, then the host keeps it withdrawn (Withdraw, by
+// "person"), which emits the edit. When the engine cannot be told, the
+// proposal stays pending.
+func (a *Asks) PersonWithdraw(principal, id, reason string, to AnswerTo) (proto.PlanAnswered, error) {
+	reason = oneLine(reason)
+	if reason == "" {
+		return proto.PlanAnswered{}, errors.New("withdraw needs a reason: one line, for the agent that proposed it")
+	}
+	r, ok := a.Get(principal, id)
+	if !ok {
+		return proto.PlanAnswered{}, ErrNoAsk
+	}
+	if len(r.Artifacts) == 0 || strings.TrimSpace(r.Step) == "" {
+		return proto.PlanAnswered{}, fmt.Errorf("ask %s is no proposal: reject it instead", id)
+	}
+	tell := func(r Rec) error {
+		if err := to.Writer.WriteCommands(r.Session, WithdrawCommands(r, reason)...); err != nil {
+			name := r.Session
+			if to.Name != nil {
+				if n := to.Name(r.Session); n != "" {
+					name = n
+				}
+			}
+			return fmt.Errorf("the withdrawal did not reach session %s (still pending, try again): %w", name, err)
+		}
+		return nil
+	}
+	// Taken first, as an answer is (Take): the control that drops the
+	// step would otherwise have the ask pruned before it is kept withdrawn.
+	if _, err := a.withdraw(r.Session, r.ID, "person", reason, tell); err != nil {
+		return proto.PlanAnswered{}, err
+	}
+	return proto.PlanAnswered{Sent: "step " + r.Step + ": you withdrew it: " + reason}, nil
+}
+
+// WithdrawCommands are what the owner of proposal r is sent when the
+// person withdraws it: the control that drops its step, and the notice.
+func WithdrawCommands(r Rec, reason string) []proto.Command {
+	c := proto.PlanAnswerCtl{Step: r.Step, Line: WithdrawnPrefix + reason + " (the person withdrew it)", Closes: string(taskgraph.Dropped)}
+	ctl, _ := json.Marshal(c)
+	msg := Resolution{Item: fmt.Sprintf("step %s (%q)", r.Step, r.Question), Event: "withdrawn",
+		What: []string{"The person withdrew the proposal: " + reason + "."},
+		Next: []string{fmt.Sprintf("Step %s, the proposal, is dropped: nothing of it is to be used. Propose anew only if it is still wanted, with what the reason asks.", r.Step)},
+		Wake: true}.Notice().Text()
+	return []proto.Command{
+		proto.NewCommand("", &proto.ControlCmd{ID: "plan-answer", Action: string(ctl)}),
+		proto.NewCommand("", &proto.User{Content: msg}),
 	}
 }

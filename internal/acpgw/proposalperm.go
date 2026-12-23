@@ -81,11 +81,11 @@ func (s *Server) syncProposals() {
 			if r.proposal == "" {
 				continue
 			}
-			if p, ok := mine[r.proposal]; ok && p.sid == r.sid && !have[r.proposal] {
+			if p, ok := mine[r.proposal]; ok && p.sid == r.sid && plansvc.AskVersion(p.rec.StepAsk) == r.pver && !have[r.proposal] {
 				have[r.proposal] = true
 				continue
 			}
-			delete(a.in, k) // its ask is gone (or a second for one ask)
+			delete(a.in, k) // its ask is gone, or revised since (or a second for one ask)
 			a.settle(r, nil, nil)
 		}
 		for id, p := range mine {
@@ -146,9 +146,9 @@ func (a *Agent) askProposalLocked(s *Server, p proposalAsk) {
 		},
 		"_meta": map[string]any{metaProposal: map[string]any{"id": rec.ID, "step": rec.Step, "use": rec.Use, "artifacts": arts}},
 	}).withID(id)
-	askID := rec.ID
-	r := &inReq{sid: p.sid, m: m, at: time.Now(), proposal: askID}
-	r.answer = func(m msg) { s.proposalAnswered(a, askID, m) }
+	askID, ver := rec.ID, plansvc.AskVersion(rec.StepAsk)
+	r := &inReq{sid: p.sid, m: m, at: time.Now(), proposal: askID, pver: ver}
+	r.answer = func(m msg) { s.proposalAnswered(a, askID, ver, m) }
 	a.in[idKey(id)] = r
 	a.ask(r)
 }
@@ -158,7 +158,7 @@ func (a *Agent) askProposalLocked(s *Server, p proposalAsk) {
 // or reject, as the person's answer on the kept ask. A cancelled one (a
 // client that dismissed it) answers nothing; the ask stays pending, and
 // the next sync asks again. Then every surface is brought in line.
-func (s *Server) proposalAnswered(a *Agent, id string, m msg) {
+func (s *Server) proposalAnswered(a *Agent, id string, ver int, m msg) {
 	// Its request was taken out of a.in when the answer came (fromDesk),
 	// and the ask stays pending until the answer below is applied: a sync
 	// meanwhile would raise a second request, withdrawn a moment later
@@ -177,7 +177,7 @@ func (s *Server) proposalAnswered(a *Agent, id string, m msg) {
 	}
 	_ = json.Unmarshal(m["result"], &res)
 	if res.Outcome.Outcome == "selected" {
-		p := proto.PlanAnswer{ID: id}
+		p := proto.PlanAnswer{ID: id, Version: ver}
 		if res.Outcome.OptionID == "approve" {
 			yes := true
 			p.Approve = &yes

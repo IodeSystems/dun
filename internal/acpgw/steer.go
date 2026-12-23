@@ -36,6 +36,11 @@ const (
 	// since a replay of the owner's session is the owner's conversation and
 	// a view asks for the child's history itself.
 	noteAgentView = "_dun/agent"
+	// noteProposalEdit is a proposal of the session revised or withdrawn
+	// (internal/acp/proposaledit.go, and the gateway's own asks:
+	// proposaledit.go): {sessionId, edit}. Live only: the desk reads its
+	// asks again on it, and a replay has nothing to add to that.
+	noteProposalEdit = "_dun/proposal_edit"
 	// steerIDKey is where in the request's _meta the desk puts its id.
 	steerIDKey = "dun/steeringId"
 )

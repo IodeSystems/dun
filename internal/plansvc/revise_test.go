@@ -2,6 +2,7 @@ package plansvc
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"strings"
 	"testing"
@@ -184,5 +185,62 @@ func TestImport_ReplaceRefusedWhilePendingThenKeepsDropped(t *testing.T) {
 	}
 	if n := d.Graph.Get("3"); n == nil || n.Status != taskgraph.Dropped || !strings.HasPrefix(n.Why, WithdrawnPrefix) {
 		t.Fatalf("the withdrawn proposal is kept as it was: %+v", n)
+	}
+}
+
+// Rule 3, the person's: a withdrawal from the desk drops the owner's step
+// "withdrawn: <reason>" through the control, tells the model, keeps the
+// proposal withdrawn and emits the edit by "person"; a reason is needed,
+// and an engine that cannot be told leaves it pending.
+func TestPersonWithdraw_DropsStepKeepsWithdrawn(t *testing.T) {
+	s, asks, _ := proposeHost(t)
+	var events []proto.ProposalEdit
+	asks.Edited = func(e proto.ProposalEdit) { events = append(events, e) }
+	got, err := s.Propose(context.Background(), "p", "p", post("Friday: shipped it."))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var sent []proto.Command
+	to := AnswerTo{Writer: writerFunc(func(session string, c ...proto.Command) error {
+		sent = append(sent, c...)
+		var ctl proto.PlanAnswerCtl
+		if err := json.Unmarshal([]byte(c[0].Payload.(*proto.ControlCmd).Action), &ctl); err != nil {
+			return err
+		}
+		_, err := s.AnswerCtl(context.Background(), session, ctl)
+		return err
+	})}
+	if _, err := asks.PersonWithdraw("alice", got.ID, " ", to); err == nil {
+		t.Fatal("a withdrawal with no reason")
+	}
+	down := AnswerTo{Writer: writerFunc(func(string, ...proto.Command) error { return errors.New("engine down") })}
+	if _, err := asks.PersonWithdraw("alice", got.ID, "not now", down); err == nil || !strings.Contains(err.Error(), "still pending") {
+		t.Fatalf("an engine not told: %v", err)
+	}
+	if _, ok := asks.Get("alice", got.ID); !ok || len(events) != 0 {
+		t.Fatal("a withdrawal that did not reach the engine took the proposal")
+	}
+	out, err := asks.PersonWithdraw("alice", got.ID, "we post on Monday instead", to)
+	if err != nil || !strings.Contains(out.Sent, "withdrew") {
+		t.Fatalf("withdraw: %+v %v", out, err)
+	}
+	if _, ok := asks.Get("alice", got.ID); ok {
+		t.Fatal("the withdrawn proposal still waits on the person")
+	}
+	if st := asks.Status("p", got.ID, nil); st.Status != proto.ProposalWithdrawn || st.Note != "we post on Monday instead" {
+		t.Fatalf("status: %+v", st)
+	}
+	if len(events) != 1 || events[0].Kind != proto.EditWithdrawn || events[0].By != "person" || events[0].Reason != "we post on Monday instead" {
+		t.Fatalf("the edit event: %+v", events)
+	}
+	n := (&storePlan{s: s, id: "p", by: "p"}).Stored().Get(got.Step)
+	if n == nil || n.Status != taskgraph.Dropped || !strings.HasPrefix(n.Why, WithdrawnPrefix+"we post on Monday instead") {
+		t.Fatalf("the step: %+v", n)
+	}
+	if len(sent) != 2 || !strings.Contains(sent[1].Payload.(*proto.User).Content, "withdrew the proposal") {
+		t.Fatalf("the model is told: %+v", sent)
+	}
+	if _, err := asks.PersonWithdraw("alice", got.ID, "again", to); !errors.Is(err, ErrNoAsk) {
+		t.Fatalf("withdrawn twice: %v", err)
 	}
 }
