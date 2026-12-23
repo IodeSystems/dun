@@ -239,9 +239,9 @@ func TestTitlesAnAskByItsFirstWordsWhileItsTitleIsItsFolder(t *testing.T) {
 	if _, ok := as["which recipes are missing?"]; !ok {
 		t.Fatalf("%v", as)
 	}
-	as = asks(t, Derive(dundIn(proto.ModelInput{Sessions: []proto.ModelSession{row("n2", greet, func(r *proto.ModelSession) { r.Title = "greet" })}}), Options{}))
+	as = asks(t, Derive(dundIn(proto.ModelInput{Sessions: []proto.ModelSession{row("n2", greet, func(r *proto.ModelSession) { r.Title, r.State, r.Runs = "greet", proto.SessionBusy, true })}}), Options{}))
 	if _, ok := as["greet"]; !ok {
-		t.Fatalf("no words yet: the folder's name: %v", as)
+		t.Fatalf("no words yet (a turn runs on its first message): the folder's name: %v", as)
 	}
 }
 
@@ -271,5 +271,27 @@ func TestTheGatewaysTasksAreASecondSource(t *testing.T) {
 		if r.ID == "owner-1" && r.Source != "gateway" {
 			t.Fatalf("source %q", r.Source)
 		}
+	}
+}
+
+// Two rules the sandbox's measurement found (docs/notes/asks-latency.md): a
+// session nothing was asked in is no ask yet (it was drawn done, then
+// planning), and a turn that runs on after its plan finished is working,
+// not planning (needs, planning, done became needs, working, done).
+func TestNoAskBeforeItsFirstMessageAndWorkingAfterItsPlan(t *testing.T) {
+	as := asks(t, Derive(dundIn(proto.ModelInput{Sessions: []proto.ModelSession{
+		row("n1", greet, func(r *proto.ModelSession) { r.State, r.Runs, r.Title = proto.SessionIdle, true, "greet" }),
+		row("n2", site, func(r *proto.ModelSession) { r.State, r.Runs, r.Title = proto.SessionBusy, true, "Busy" }),
+	}}), Options{}))
+	if len(as) != 1 || as["Busy"].Ask.State != proto.AskPlanning {
+		t.Fatalf("only the asked one, planning: %+v", as)
+	}
+	fin := plan("a", greet, steps("done"), func(p *proto.OpenPlan) { p.Closed = 1 })
+	as = asks(t, Derive(dundIn(proto.ModelInput{
+		Sessions: []proto.ModelSession{row("a", greet, func(r *proto.ModelSession) { r.Title, r.State, r.Runs = "A", proto.SessionBusy, true })},
+		Listing:  proto.PlanListing{Finished: []proto.OpenPlan{fin}},
+	}), Options{}))
+	if as["A"].Ask.State != proto.AskWorking {
+		t.Fatalf("%+v", as["A"].Ask)
 	}
 }

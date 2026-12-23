@@ -414,6 +414,13 @@ func stateOf(root *node, tree []*node, needs []need) (string, string) {
 	if sub {
 		return proto.AskWorking, last
 	}
+	if root.busy() && root.plan != nil {
+		// Its plan is finished and a turn runs on (the step's last words
+		// after an approval): it works; "planning" is a turn with no plan
+		// yet. The desk's rule said planning, and the list read
+		// needs, planning, done (docs/notes/asks-latency.md).
+		return proto.AskWorking, last
+	}
 	if root.busy() {
 		if last != "" {
 			return proto.AskPlanning, "Planning · " + last
@@ -627,6 +634,9 @@ func Derive(inputs map[string]proto.ModelInput, o Options) []proto.Record {
 				needs = append(needs, nd)
 				ownNeeds[yours[i].Session] = append(ownNeeds[yours[i].Session], nd)
 			}
+		}
+		if len(tree) == 1 && notAsked(root, needs) {
+			continue // no ask until its first message (docs/product.md: an ask is a session "from its first message")
 		}
 		state, signal := stateOf(root, tree, needs)
 		v := &proto.AskView{State: state, Signal: signal}
@@ -842,4 +852,18 @@ func uniqAsks(as []proto.StepAsk) []proto.StepAsk {
 		out = append(out, a)
 	}
 	return out
+}
+
+// notAsked: a root session nothing has been asked in yet: no words, no
+// title but its folder's, no plan, no turn, nothing waiting, not closed
+// (and, its caller's, no chat under it). It is no ask (the desk's
+// new ask shows its own row until the first message; a model that listed
+// it drew it done, then planning).
+func notAsked(root *node, needs []need) bool {
+	if root.row == nil || root.plan != nil || len(needs) > 0 || root.busy() || root.waiting() {
+		return false
+	}
+	r := root.row
+	titled := r.Title != "" && r.Title != folderName(root.cwd)
+	return !titled && strings.TrimSpace(r.Prompt) == "" && strings.TrimSpace(r.Last) == "" && r.Archived == nil
 }

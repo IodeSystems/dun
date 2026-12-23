@@ -7,6 +7,7 @@ import { applyAnswer, type Answer, type HostModel, type Rec } from "./store";
 import { pendingRows, type Fresh } from "../asks/data";
 import type { Context } from "../asks/model";
 import { sessionKey } from "../hosts";
+import { traceAsks, type TraceRow } from "./trace";
 
 const H = "laptop";
 const greet: Context = { host: H, path: "/home/sam/greet", title: "greet" };
@@ -111,5 +112,22 @@ describe("a new ask's pending row", () => {
     expect(first[0].updated).toBe(f.at);
     expect(pendingRows([f], new Set(), sessions)[0].updated).toBe(f.at);
     expect(pendingRows([f], new Set([H + "\n" + "n1"]), sessions)).toHaveLength(0); // listed: no pending row
+  });
+});
+
+describe("the Asks list's trace", () => {
+  it("records an ask's state only when it changes", () => {
+    const into: TraceRow[] = [];
+    const seen = new Map<string, string>();
+    traceAsks([{ key: "a", title: "A", state: "working" }], into, seen, 1);
+    traceAsks([{ key: "a", title: "A", state: "working" }], into, seen, 2);
+    traceAsks([{ key: "a", title: "A", state: "needs" }, { key: "b", title: "B", state: "done" }], into, seen, 3);
+    traceAsks([{ key: "b", title: "B", state: "done" }], into, seen, 4);
+    expect(into.map((r) => [r.t, r.key, r.state])).toEqual([
+      [1, "a", "working"],
+      [3, "a", "needs"],
+      [3, "b", "done"],
+      [4, "a", "gone"],
+    ]);
   });
 });
