@@ -1,0 +1,27 @@
+#!/bin/sh
+# oom-pick-me [SCORE] -- CMD [ARGS...]
+#
+# Runs CMD as the kernel's first pick when memory runs out: CMD and its
+# children get oom_score_adj SCORE (default 1000, the most killable), in a
+# user scope of their own. No sudo: raising one's own score is unprivileged;
+# a score below the caller's current one needs root and is refused here.
+# Heavy runs (builders' test suites, e2e) go through this so an OOM kills
+# them and not the session beside them.
+set -e
+score=1000
+case "${1:-}" in
+--) ;;
+'' ) echo "usage: oom-pick-me [SCORE] -- CMD [ARGS...]" >&2; exit 2 ;;
+*) score=$1; shift ;;
+esac
+[ "${1:-}" = -- ] && shift
+[ $# -gt 0 ] || { echo "usage: oom-pick-me [SCORE] -- CMD [ARGS...]" >&2; exit 2; }
+case "$score" in ''|*[!0-9]*) echo "oom-pick-me: SCORE is 0-1000, got $score" >&2; exit 2 ;; esac
+[ "$score" -le 1000 ] || { echo "oom-pick-me: SCORE is 0-1000, got $score" >&2; exit 2; }
+cur=$(cat /proc/self/oom_score_adj)
+[ "$score" -ge "$cur" ] || { echo "oom-pick-me: $score is below this shell's $cur; lowering needs root" >&2; exit 2; }
+run() { sh -c 'echo "$0" > /proc/self/oom_score_adj && exec "$@"' "$score" "$@"; }
+if command -v systemd-run >/dev/null 2>&1 && systemd-run --user --scope -q true 2>/dev/null; then
+	exec systemd-run --user --scope -q sh -c 'echo "$0" > /proc/self/oom_score_adj && exec "$@"' "$score" "$@"
+fi
+run "$@"
