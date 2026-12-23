@@ -1019,9 +1019,17 @@ in `desk/src/tiles/composer.ts`):
 - **The plan**: its entries, `done/total` inside the button, an amber dot
   while the agent asks the person something. Not drawn for an empty plan.
 - **Context and cost**, just before Send: the whole percent (14px), then
-  the tokens used to three digits (47.2k, 263k, 1.05M) over the cost
-  ($0.31), 11px. On the phone a thin ring round Send says how full the
-  context is too.
+  the tokens used to three digits (47.2k, 263k, 1.05M) over the chat's
+  spend in the person's window with its sub-chats rolled up, named for
+  the window ("today $1.20"), 11px. It is the host's `/usage?kind=chat`
+  (docs/product.md "Spend is partitioned by chat"; `usage/spend.ts`),
+  read when drawn and again on each `usage_update` in the chat's tree,
+  never on a timer; not the session's lifetime `usage_update.cost`.
+  Tapped, it opens the window choice (today, 7 days, 30 days, all time, a
+  range of days; one for every figure, kept on the device) and the spend
+  by chat, each line opening that chat. A discussion's composer has it
+  too. On the phone a thin ring round Send says how full the context is
+  too.
 - **Send** at the right; while a turn runs and nothing is typed, **Stop**
   stands in its place (typing brings Send back, which queues; ⌘↵ / Ctrl+↵
   is still Send now).
@@ -3882,8 +3890,12 @@ gateway's (The side bar's data, below).
   drawn (the rail and the phone's drawer, which closes on the click):
   `store.openUsage` (`usage/UsageWin.tsx`, one window per host,
   `usage:<host>`; the desk's own host, else the first host, when none is
-  named). The window reads the host's `/usage` route (`usage/usage.ts`
-  `fetchUsage`) for a session, a run (a turn) or a period, and shows the
+  named). At its top, the host's spend in the person's window
+  (`/usage?kind=spend`): its total, by context (the folder the ask's log
+  names), then ask (a root session), then chat, each line opening its
+  chat. Folded under it, the window reads the host's `/usage` route
+  (`usage/usage.ts` `fetchUsage`) for a session, a run (a turn) or a
+  period, and shows the
   tokens and cost as the ledger reported them — a figure with no costed
   round reads "not reported", and a token count the route did not send
   has no row.

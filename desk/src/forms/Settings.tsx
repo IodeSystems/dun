@@ -11,6 +11,7 @@ import { costText, currentName, goalPending, grouped, layoutConfig, meter, token
 import { openMCP } from "../mcp/MCPPanel";
 import type { Row } from "../tiles/cbar";
 import { asksFirst, noZdr } from "../tiles/composer";
+import { SpendLine } from "../usage/SpendViews";
 import "./forms.css";
 
 function Picker({ o, skey, label }: { o: ConfigOption; skey: string; label?: boolean }) {
@@ -143,12 +144,13 @@ export function configRow(o: ConfigOption, skey: string, busy: boolean, name = o
   return { kind: "sub", label: name, value: busy ? "switching…" : currentName(o), disabled: busy, rows };
 }
 
-/** The usage as a row of the "⋮" menu: "Usage: 12k / 262k · $0.42". */
+/** The usage as a row of the "⋮" menu: "Usage: 12k / 262k · today $0.42"
+ *  (the spend in the person's window, with sub-chats: usage/spend.ts). */
 export function usageRow(s: Session): Row | null {
   const u = s.usage;
   if (!u) return null;
   const m = meter(u);
-  return { kind: "info", label: `Usage: ${tokens(u.used)} / ${tokens(u.size)} (${m.pct})${u.cost ? " · " + costText(u.cost) : ""}` };
+  return { kind: "info", label: `Usage: ${tokens(u.used)} / ${tokens(u.size)} (${m.pct})`, node: <SpendLine s={s} /> };
 }
 
 /** The phone's session sheet: every setting labelled, one per row, and

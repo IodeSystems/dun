@@ -508,6 +508,20 @@ button.tchip:hover { color: var(--text); border-color: var(--accent); }
 .cUsagePct { font-size: 14px; color: var(--muted); }
 .cUsageNums { display: flex; flex-direction: column; align-items: flex-end; }
 .cUsageUsed { color: var(--muted); }
+button.cUsage { border: 0; background: none; border-radius: var(--r-2); cursor: pointer; }
+button.cUsage:hover, button.cUsage.on { background: var(--chip); color: var(--muted); }
+/* Spend by chat (usage/SpendViews.tsx): lines, a name and its figure. */
+.spendWin { display: flex; flex-direction: column; gap: var(--sp-1); }
+.spendRange { display: flex; gap: var(--sp-2); align-items: center; }
+.spendTotal { color: var(--text); }
+.spendList { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.spendLine, .spendRow { display: flex; gap: var(--sp-3); justify-content: space-between; align-items: baseline; width: 100%; margin: 0; padding: 3px 8px; border: 0; background: none; color: var(--text-2); text-align: left; border-radius: var(--r-2); }
+.spendLine { cursor: pointer; }
+.spendLine:hover { background: var(--chip); }
+.spendName { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.spendFig { color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.spendCtx { margin-top: var(--sp-3); }
+.spendReport .spendList .spendList .spendLine { color: var(--muted); }
 .cUsage.warn .cUsagePct { color: var(--wait); }
 .cUsage.full .cUsagePct { color: var(--bad); }
 /* The icons' menus and panels open above their icon (right: from its
