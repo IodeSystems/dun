@@ -12,7 +12,8 @@ package acpgw
 //
 // A session runs on the file it started with (its pin), so an update does
 // not move a running session; the previous version stays for a rollback
-// and for sessions pinned to it, and older ones are removed.
+// and for sessions pinned to it, and older ones are removed unless a dund
+// or an engine runs from them (prune, internal/managedrun).
 
 import (
 	"context"
@@ -24,6 +25,7 @@ import (
 	"time"
 
 	"github.com/iodesystems/dun/internal/fsutil"
+	"github.com/iodesystems/dun/internal/managedrun"
 	"github.com/iodesystems/dun/internal/update"
 )
 
@@ -84,7 +86,7 @@ type managedState struct {
 	Installed time.Time `json:"installed,omitempty"`
 }
 
-const managedFile = "managed.json"
+const managedFile = managedrun.StateFile
 
 func (m *Managed) dunDir() string { return filepath.Join(m.Dir, "dun") }
 
@@ -214,21 +216,34 @@ func (m *Managed) Rollback() (from, to string, err error) {
 	return st.Current, prev, m.save(next)
 }
 
-// prune removes the version folders that are neither current nor previous.
-// A process running one keeps its file (unix); a session pinned to one is
-// told its install is gone when it is next started.
-func (m *Managed) prune(st managedState) {
+// prune removes the version folders that are neither current nor previous
+// nor in use: a dund or an engine running a folder's dun holds it
+// (managedrun.Hold), and such a folder stays until a later prune finds it
+// free. A dund started from one spawns its engines from that path, so
+// removing it under a running dund failed every prompt (2026-12-23); that
+// dund moves to current at its next quiet moment (managedrun.Target) and
+// lets go. A session pinned to a removed one is told its install is gone
+// when it is next started. It returns the folders kept for being in use.
+func (m *Managed) prune(st managedState) (kept []string) {
 	ents, err := os.ReadDir(m.dunDir())
 	if err != nil {
-		return
+		return nil
 	}
 	for _, e := range ents {
 		n := e.Name()
 		if !e.IsDir() || !update.SafeVersion(n) || n == st.Current || n == st.Previous {
 			continue
 		}
-		_ = os.RemoveAll(filepath.Join(m.dunDir(), n))
+		dir := filepath.Join(m.dunDir(), n)
+		busy, unlock := managedrun.InUse(dir)
+		if busy {
+			kept = append(kept, n)
+			continue
+		}
+		_ = os.RemoveAll(dir) // held exclusively meanwhile: no Hold starts on it
+		unlock()
 	}
+	return kept
 }
 
 // stamp is managed.json's modification time: a gateway re-detects its

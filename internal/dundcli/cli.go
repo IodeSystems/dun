@@ -30,6 +30,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 	"text/tabwriter"
@@ -40,6 +41,7 @@ import (
 	"github.com/iodesystems/dun/internal/dunconfig"
 	"github.com/iodesystems/dun/internal/dund"
 	"github.com/iodesystems/dun/internal/dundpeer"
+	"github.com/iodesystems/dun/internal/managedrun"
 	"github.com/iodesystems/dun/internal/ragd"
 	"github.com/iodesystems/dun/proto"
 )
@@ -251,6 +253,11 @@ func serve(ctx context.Context, l *loader, bin, httpAddr string) error {
 		return err
 	}
 	defer releasePidfile(l.pidfile())
+	// A managed dun's folder is in use while this dund runs from it: the
+	// updater keeps it (managedrun). A re-exec lets go (close-on-exec).
+	if exe, err := os.Executable(); err == nil {
+		defer managedrun.Hold(exe)()
+	}
 
 	svc, err := dund.New(filepath.Join(l.home, "dund"), engineSpawner(l.home, bin))
 	if err != nil {
@@ -363,7 +370,13 @@ func serve(ctx context.Context, l *loader, bin, httpAddr string) error {
 	// Disarmed once a stop begins: a stop closes the socket first.
 	stopWatch := startWatchdog(l.pidfile(), sock)
 	defer stopWatch()
-	go watchSelf(ctx, svc, self)
+	var follow func(exe, version string) error
+	if !handover {
+		// A managed dun follows managed.json's current (FollowManaged); a
+		// service's unit names its binary, and is not moved this way.
+		follow = upgrade
+	}
+	go watchSelf(ctx, svc, self, follow)
 	// Config edits restart idle engines (dund/configwatch.go): one that
 	// cannot be watched costs only that.
 	if stopCfg, err := svc.WatchConfig(l.home); err != nil {
@@ -481,7 +494,52 @@ var Version = "dev"
 // exits for the manager to restart it (handover.go), never a re-exec into a
 // client's binary.
 func underServiceManager() bool {
-	return os.Getenv("INVOCATION_ID") != "" || strings.HasPrefix(os.Getenv("XPC_SERVICE_NAME"), "com.iodesystems.")
+	b, _ := os.ReadFile("/proc/self/cgroup")
+	return serviceManaged(os.Getenv, os.Getpid(), string(b))
+}
+
+// serviceManaged is underServiceManager's rule. INVOCATION_ID and
+// XPC_SERVICE_NAME are inherited, so by themselves they also name a dund
+// that a service's process started: the gateway's `dun acp`, whose dund
+// runs in a scope of its own (tui dundServeArgv) and is no unit's. Taken
+// for a service, that dund refused to re-exec and its upgrade became a
+// handover no manager would restart (2026-12-23, Carl's beta desk). So
+// under systemd this process must be the unit's own: SYSTEMD_EXEC_PID
+// (systemd 248+) is the pid systemd exec'd; without it, this process's
+// cgroup is a service's and not dun-acp's. Under launchd the label is
+// one of dun's and not dun-acp's.
+func serviceManaged(getenv func(string) string, pid int, cgroup string) bool {
+	if l := getenv("XPC_SERVICE_NAME"); strings.HasPrefix(l, "com.iodesystems.") && !strings.HasPrefix(l, "com.iodesystems.dun-acp") {
+		return true
+	}
+	if getenv("INVOCATION_ID") == "" {
+		return false
+	}
+	if p := getenv("SYSTEMD_EXEC_PID"); p != "" {
+		return p == strconv.Itoa(pid)
+	}
+	if runtime.GOOS != "linux" {
+		return true
+	}
+	unit := ServiceCgroupUnit(cgroup)
+	return unit != "" && !strings.HasPrefix(unit, "dun-acp")
+}
+
+// ServiceCgroupUnit is the systemd service whose cgroup /proc/self/cgroup's
+// text puts this process in (cgroup v2's "0::/…/x.service", or v1's
+// name=systemd line), "" when it is in none: a scope, a slice, no
+// systemd. A service's stop or restart ends everything in its cgroup.
+func ServiceCgroupUnit(text string) string {
+	for _, line := range strings.Split(text, "\n") {
+		parts := strings.SplitN(line, ":", 3)
+		if len(parts) != 3 || (parts[1] != "" && parts[1] != "name=systemd") {
+			continue
+		}
+		if b := filepath.Base(strings.TrimSpace(parts[2])); strings.HasSuffix(b, ".service") {
+			return b
+		}
+	}
+	return ""
 }
 
 // requestUpgrade checks exe and makes the upgrade into it pending (see
@@ -571,9 +629,9 @@ const selfCheck = 2 * time.Second
 // asks it to upgrade (tui.checkDundBuild, on every connect, including the one
 // after a source build's self-rebuild; only when that TUI is the newer build,
 // never a downgrade, and the restart waits for an idle dund).
-func watchSelf(ctx context.Context, svc *dund.Service, exe string) {
+func watchSelf(ctx context.Context, svc *dund.Service, exe string, follow func(exe, version string) error) {
 	last, err := os.Stat(exe)
-	if err != nil {
+	if err != nil && follow == nil {
 		return
 	}
 	t := time.NewTicker(selfCheck)
@@ -583,6 +641,20 @@ func watchSelf(ctx context.Context, svc *dund.Service, exe string) {
 		case <-ctx.Done():
 			return
 		case <-t.C:
+		}
+		if follow != nil {
+			// Before the stat: a managed folder the updater removed is
+			// gone, and this dund must still move to the current one.
+			if ver, err := svc.FollowManaged(exe, follow); ver != "" {
+				if err != nil {
+					fmt.Fprintf(os.Stderr, "dund: the managed dun is now %s, and this dund cannot move to it: %v\n", ver, err)
+				} else {
+					fmt.Fprintf(os.Stderr, "dund: the managed dun is now %s — restarting into it once nothing is busy\n", ver)
+				}
+			}
+		}
+		if last == nil {
+			continue
 		}
 		now, err := os.Stat(exe)
 		if err != nil || os.SameFile(last, now) && now.ModTime().Equal(last.ModTime()) {

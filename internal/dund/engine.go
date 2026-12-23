@@ -6,10 +6,12 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"time"
 
 	"github.com/iodesystems/dun/internal/harness"
+	"github.com/iodesystems/dun/internal/managedrun"
 	"github.com/iodesystems/dun/internal/outbox"
 	"github.com/iodesystems/dun/internal/sandbox"
 )
@@ -53,6 +55,9 @@ type execEngine struct {
 }
 
 func (s ExecSpawner) Spawn(workspace string, args []string) (Engine, error) {
+	if err := s.binThere(); err != nil {
+		return nil, err
+	}
 	// A --docker engine is not on the link: its container would outlive
 	// the process dund knows (docs/engine-adoption.md).
 	if linkable(s.EnginesDir) && flagOf(args, "--docker") == "" {
@@ -179,4 +184,29 @@ func checkArgs(args []string) error {
 		}
 	}
 	return nil
+}
+
+// binThere checks, before each spawn, that the file engines run is still
+// there. A dund started from dun-acp's managed dun keeps its --dun path
+// for its life; when an update removed that folder, systemd-run said only
+// "Failed to find executable …" (2026-12-23) and every prompt failed with
+// that. Said instead: what is gone, that dund moves onto the installed
+// build once nothing is busy (FollowManaged), and how to do it now.
+func (s ExecSpawner) binThere() error {
+	if !filepath.IsAbs(s.Bin) {
+		return nil // found on PATH at exec
+	}
+	if fi, err := os.Stat(s.Bin); err == nil && !fi.IsDir() {
+		return nil
+	}
+	stop := "stop dund"
+	if s.EnginesDir != "" {
+		stop += " (kill $(cat " + filepath.Join(filepath.Dir(filepath.Dir(s.EnginesDir)), "dund.pid") + "))"
+	}
+	why := fmt.Sprintf("the dun this dund (pid %d) starts engines from is gone: %s", os.Getpid(), s.Bin)
+	if _, ver, ok := managedrun.Target(s.Bin); ok {
+		return fmt.Errorf("%s — an update replaced it with %s. dund restarts onto %s by itself once no turn, job or sub-agent runs; "+
+			"to do it now, %s and send the prompt again. Sessions are kept", why, ver, ver, stop)
+	}
+	return fmt.Errorf("%s; %s and send the prompt again: the dun that connects starts the next dund from itself. Sessions are kept", why, stop)
 }

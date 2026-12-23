@@ -785,10 +785,11 @@ func (s *session) onAck(re string, a *proto.Ack) {
 		_ = s.send("", &proto.Subscribe{After: after, Epoch: epoch})
 		return
 	}
-	if re != "" && s.failCID(re, errors.New(a.Error)) {
+	msg := explainDundErr(a.Error) // upgrade.go
+	if re != "" && s.failCID(re, errors.New(msg)) {
 		return
 	}
-	s.log.Warn("acp: dund", "session", s.id, "error", a.Error)
+	s.log.Warn("acp: dund", "session", s.id, "error", msg)
 }
 
 // onSnapshot: the first one is the session as it is when the bridge

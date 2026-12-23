@@ -3,7 +3,9 @@ package acp
 import (
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
+	"regexp"
 	"time"
 
 	sdk "github.com/coder/acp-go-sdk"
@@ -257,4 +259,28 @@ func (s *session) sayHeld() {
 	for _, n := range held {
 		s.text(n + "\n\n")
 	}
+}
+
+// goneExe finds the binary named in a spawn that failed for want of it:
+// systemd-run's "Failed to find executable <path>: No such file or
+// directory" (an engine in a scope of its own), Go's "fork/exec <path>:
+// no such file or directory" (a plain one).
+var goneExe = regexp.MustCompile(`(?:Failed to find executable |fork/exec )(/[^:]+): [Nn]o such file or directory`)
+
+// explainDundErr is dund's error as the editor gets it. A dund older than
+// its own check (dund ExecSpawner.binThere) whose dun was removed under it
+// (dun-acp's updater pruned its managed folder, 2026-12-23) says only
+// systemd-run's "Failed to find executable"; this says what that means and
+// what to do, and keeps dund's words after it. Any other error is as dund
+// said it.
+func explainDundErr(msg string) string {
+	m := goneExe.FindStringSubmatch(msg)
+	if m == nil {
+		return msg
+	}
+	if _, err := os.Stat(m[1]); err == nil {
+		return msg // there after all: something else failed
+	}
+	return fmt.Sprintf("dund cannot start this session's engine: the dun it starts engines from, %s, is gone (an update removed it). "+
+		"Stop dund (%s) and send the prompt again: dund starts again from this agent's build, sessions are kept. (dund said: %s)", m[1], killLine(), msg)
 }

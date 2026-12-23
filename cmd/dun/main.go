@@ -31,6 +31,7 @@ import (
 	"github.com/iodesystems/dun/internal/dundcli"
 	"github.com/iodesystems/dun/internal/enginecmd"
 	"github.com/iodesystems/dun/internal/harness"
+	"github.com/iodesystems/dun/internal/managedrun"
 	"github.com/iodesystems/dun/internal/mcpserver"
 	"github.com/iodesystems/dun/internal/openurl"
 	"github.com/iodesystems/dun/internal/outbox"
@@ -316,6 +317,13 @@ func main() {
 	// The engine link first: dund dials it at once, and an error before
 	// the session (a bad flag) must reach it as an event, not die on stderr.
 	var link *engineLink
+	if *prog {
+		// The managed folder this engine runs from stays while it runs
+		// (managedrun): the updater keeps a held one.
+		if exe, err := os.Executable(); err == nil {
+			defer managedrun.Hold(exe)()
+		}
+	}
 	if *prog && *listen != "" {
 		home := harness.DunHome()
 		l, err := listenLink(*listen, func() bool { _, up := dundcli.Running(home); return up })
