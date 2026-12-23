@@ -380,8 +380,9 @@ side by side; the rest follow 1.
 8. **A mutation is in the model at once, pending until it holds.** A
    change dund makes or is asked for (a rename, a plan edit, an answer, a
    new chat, a step marked) updates its record in the model where it is
-   made and is pushed then, not when a later derivation or the 5 s tick
-   finds it. Every record can be **pending** (asked for, not yet confirmed
+   made and is pushed then. Nothing polls: each change is an event that
+   updates the records it names; a file changed on disk is a file-system
+   event; the desk resumes from its seq on reconnect, with no timed read. Every record can be **pending** (asked for, not yet confirmed
    by its owner: drawn at once with a quiet mark, then the confirmed
    version, or failed in place with Retry) or **loading** (known to
    exist, its content not in yet: drawn in its shape, never as empty or
@@ -394,7 +395,7 @@ side by side; the rest follow 1.
    agents (Claude Code, Codex) still runs dund for them.
 
 Exit: F1 and F16 pass blind; the budgets hold; the Asks view runs on the
-store with no polling of its own; no change waits on the tick.
+store with no polling of its own; nothing polls.
 
 ## Known future: design for it now
 
