@@ -18,7 +18,9 @@ import (
 // runs no session of its own.
 type noEngines struct{}
 
-func (noEngines) Spawn(string, []string) (dund.Engine, error) { return nil, errors.New("no engines here") }
+func (noEngines) Spawn(string, []string) (dund.Engine, error) {
+	return nil, errors.New("no engines here")
+}
 
 // realDund serves an in-process dund on a socket in a short temp dir (a
 // unix socket's path is short), until the test ends or stop is called.

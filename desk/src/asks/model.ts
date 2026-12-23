@@ -256,7 +256,7 @@ export function shortPath(p: string, cwd: string): string {
 }
 
 /** The step views of the root's plan: each step's runner and its items. */
-function stepsOf(root: Node, tree: Node[], asks: PlanAsk[], nodes: Map<string, Node>): StepView[] {
+export function stepsOf(root: Node, tree: Node[], asks: PlanAsk[], nodes: Map<string, Node>): StepView[] {
   const plan = root.plan;
   if (!plan) return [];
   const byId = new Map(tree.map((n) => [n.id, n]));
