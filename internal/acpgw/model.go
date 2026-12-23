@@ -42,8 +42,15 @@ var (
 	// by a session the gateway does not hold) is seen by the logs' watch
 	// (watchModelLogs).
 	modelPutDelay = time.Second
-	// modelRetry is how long the follower waits before dialing dund again.
-	modelRetry = 2 * time.Second
+	// sockSettle and sockSettleTries: after dund's socket changed and does
+	// not take a dial yet, the follower looks sockSettleTries times more,
+	// sockSettle, then twice that, and so on (followModel). Bounded, and
+	// only after a socket event: no timer runs while dund is away.
+	sockSettle      = 25 * time.Millisecond
+	sockSettleTries = 4
+	// modelLostMax bounds the wait before following a dund that answers
+	// and dropped the follower again.
+	modelLostMax = 30 * time.Second
 )
 
 // modelHub is the gateway's side of the model: where the follower is, and
@@ -56,6 +63,8 @@ type modelHub struct {
 	on      bool // startModel ran: the gateway source is kept in dund's model
 	timer   *time.Timer
 	lastPut string
+	// done is closed when the follower has returned (startModel made it).
+	done chan struct{}
 }
 
 // modelDelta is one change as the desk reads it.
@@ -141,8 +150,12 @@ func (s *Server) startModel() {
 	s.model.once.Do(func() {
 		s.model.mu.Lock()
 		s.model.on = true
+		s.model.done = make(chan struct{})
 		s.model.mu.Unlock()
-		go s.followModel(s.msg.stop)
+		go func() {
+			defer close(s.model.done)
+			s.followModel(s.msg.stop)
+		}()
 		go s.watchModelLogs(s.msg.stop)
 	})
 }
@@ -211,31 +224,60 @@ func (s *Server) pushModel(a modelAnswer) {
 	}
 }
 
-// followModel subscribes to dund's model and pushes its changes, dialing
-// again after modelRetry when dund goes; a new epoch is a reset.
+// followModel subscribes to dund's model and pushes its changes; a new
+// epoch is a reset. While no dund answers nothing polls: the follower
+// looks again when dund's socket changes on disk (sockwatch.go), when
+// setup mode asks (setup.kick: an action ran, a desk looked at an old
+// dund), or never. A dund gone with dun installed is started again, once
+// (setup.go autoStart).
 func (s *Server) followModel(stop <-chan struct{}) {
 	said := "" // the last error logged
+	var sw *sockWatch
+	defer func() { sw.close() }()
+	settle := 0 // looks left after the socket changed (sockSettleTries)
+	// lost: the follow ended with dund still answering (it dropped this
+	// subscriber): dial again after backoff, doubled each time it ends
+	// before its first reply, up to modelLostMax.
+	var backoff time.Duration
 	for {
 		sock := s.msg.dund()
+		if sw == nil {
+			// Watched from before the first dial, so a dund that comes
+			// while this one is followed (or is not) is an event.
+			at := s.msg.dundAt()
+			if at == "" {
+				at = sock
+			}
+			if at != "" {
+				sw = newSockWatch(at, s.Logf)
+			}
+		}
+		s.setup.looked()
 		if sock != "" {
 			err := s.followOnce(sock, stop)
+			if s.setup.setLive(false) {
+				backoff = 0 // it had subscribed
+			}
 			var old *oldDundErr
 			if errors.As(err, &old) && !s.closed() {
 				// A dund too old to keep the model: setup mode, and no
-				// retry loop. The follower waits for Set up (its restart)
-				// or a desk looking at the host again (setup.go).
+				// retry. The follower waits for Restart (the socket
+				// changes when it re-execs), a desk looking at the host
+				// again (setup.go), or another dund on the socket.
 				s.markOld(sock, old.msg)
 				s.noteSetup(false)
 				select {
 				case <-stop:
 					return
 				case <-s.setup.retry:
+				case <-sw.wake():
+					s.setup.sockWoke()
 				}
 				continue
 			}
 			if err != nil && !errors.Is(err, net.ErrClosed) && !s.closed() && err.Error() != said {
-				// Once per new error, not once per retry: a dund that stays
-				// away is setup mode, not a line every modelRetry.
+				// Once per new error, not once per look: a dund that stays
+				// away is setup mode, not a line each time it is looked at.
 				said = err.Error()
 				s.Logf("dun-acp: the host's model: %v", err)
 			}
@@ -243,14 +285,33 @@ func (s *Server) followModel(stop <-chan struct{}) {
 				said = ""
 			}
 		}
-		if up, _ := s.dundReach(true); !up && !s.closed() {
-			s.noteSetup(false) // setup mode (setup.go)
+		up, at := s.dundReach(true)
+		if !up && !s.closed() {
+			s.autoStart()      // dun installed, dund not running: start it, once (setup.go)
+			s.noteSetup(false) // setup mode, with the start under way when there is one
+		}
+		var again <-chan time.Time
+		switch {
+		case up && sock != "":
+			// dund answers and the follow ended: follow it again, after
+			// a backoff (no socket event is coming for a dund that stays).
+			backoff = min(max(backoff*2, sockSettle), modelLostMax)
+			again = time.After(backoff)
+		case !up && at != "" && settle > 0:
+			// A socket that has just appeared may not take a dial yet
+			// (bound, not listening): a few looks, each later, after that
+			// event only.
+			again = time.After(sockSettle << (sockSettleTries - settle))
+			settle--
 		}
 		select {
 		case <-stop:
 			return
 		case <-s.setup.retry:
-		case <-time.After(modelRetry):
+		case <-sw.wake():
+			s.setup.sockWoke()
+			settle = sockSettleTries
+		case <-again:
 		}
 	}
 }
@@ -332,6 +393,7 @@ func (s *Server) followOnce(sock string, stop <-chan struct{}) error {
 				s.pushModel(a)
 			}
 			if first {
+				s.setup.setLive(true)
 				s.clearOld()
 				s.noteSetup(true)      // out of setup mode, if it was in it (setup.go)
 				s.putModelSource(true) // a dund restarted forgot it

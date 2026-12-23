@@ -83,9 +83,9 @@ func putsChat(a modelAnswer, id string, state string) bool {
 // connection (_dun/model), /model serves it whole, and a dund restart (a
 // new epoch) is pushed as a reset.
 func TestModelServedPushedAndTheGatewaySource(t *testing.T) {
-	oldRetry, oldPut := modelRetry, modelPutDelay
-	modelRetry, modelPutDelay = 10*time.Millisecond, 10*time.Millisecond
-	t.Cleanup(func() { modelRetry, modelPutDelay = oldRetry, oldPut })
+	oldPut := modelPutDelay
+	modelPutDelay = 10 * time.Millisecond
+	t.Cleanup(func() { modelPutDelay = oldPut })
 	dir, err := os.MkdirTemp("", "dund")
 	if err != nil {
 		t.Fatal(err)
@@ -158,9 +158,9 @@ func itoa(n uint64) string { b, _ := json.Marshal(n); return string(b) }
 // gateway's coalescing delay set far off (modelPutDelay; and no timer
 // puts it: phase 0 step 8, "nothing polls").
 func TestModelRenameIsPutAtOnce(t *testing.T) {
-	oldRetry, oldPut := modelRetry, modelPutDelay
-	modelRetry, modelPutDelay = 10*time.Millisecond, time.Hour
-	t.Cleanup(func() { modelRetry, modelPutDelay = oldRetry, oldPut })
+	oldPut := modelPutDelay
+	modelPutDelay = time.Hour
+	t.Cleanup(func() { modelPutDelay = oldPut })
 	dir, err := os.MkdirTemp("", "dund")
 	if err != nil {
 		t.Fatal(err)
@@ -202,9 +202,9 @@ func TestModelRenameIsPutAtOnce(t *testing.T) {
 // putting the gateway source: the log is another gateway's, copied in,
 // and nothing on this one moves.
 func TestModelALogWrittenOutsideIsWatched(t *testing.T) {
-	oldRetry, oldPut := modelRetry, modelPutDelay
-	modelRetry, modelPutDelay = 10*time.Millisecond, 10*time.Millisecond
-	t.Cleanup(func() { modelRetry, modelPutDelay = oldRetry, oldPut })
+	oldPut := modelPutDelay
+	modelPutDelay = 10*time.Millisecond
+	t.Cleanup(func() { modelPutDelay = oldPut })
 	dir, err := os.MkdirTemp("", "dund")
 	if err != nil {
 		t.Fatal(err)

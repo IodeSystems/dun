@@ -70,17 +70,38 @@ Code: `internal/acpgw/setup.go`; tests `internal/acpgw/setup_test.go`,
   it, and the error says to run `dun dund service restart` on the host.
   No dun and no release to install from: no action, and the words say
   what to do on the host.
-- **The gateway does not start dund by itself.** At its start it runs
-  `dun dund wake`, which starts dund only when its last stop left work;
-  otherwise the desk shows setup mode at once and starting dund is its
-  action (step 9: "offers to install and start dund"). A decision for
-  veto: starting dund unasked when dun is installed would remove the
-  click.
-- **Leaving it, with no reload.** The model follower (`model.go`) dials
-  dund again after `modelRetry` while none answers (a local socket's
-  dial, logged once per new error, not per retry); an old dund is not
-  retried on a timer: the follower waits for the action, or for a desk's
-  `GET /setup`. When it subscribes, the gateway is out of setup mode. The
+- **The gateway starts dund by itself** when dun is installed and dund is
+  not running (`stopped`, or `unreachable`: a socket left that does not
+  answer), with the start Set up runs (`dun dund wake --start`), without
+  waiting for a click (Carl 2026-12-23). That is safe on a stale socket:
+  `dund wake` leaves alone a dund whose pidfile is alive (one stopping, or
+  stuck: the start then fails after its wait), and a new `dund serve`
+  claims the pidfile, then removes the stale socket before it listens.
+  Once per time dund is down: a start that fails is setup mode `failed`
+  with Try again, and the gateway does not try again by itself until dund
+  has been up (started by the person's Try again, or by anything else).
+  Desks see "Starting dund…": the setup status pushed when dund goes says
+  `state: "starting"`, and `GET /setup?wait=1` follows it. No dun (Set up
+  installs it) and an old dund (Restart) wait for the person: the gateway
+  does not install or restart by itself. Its start covers what the
+  start-time `dun dund wake` did (`WakeDund` only wakes the follower in a
+  gateway that requires dund).
+- **Leaving it, with no reload; nothing polls.** The model follower
+  (`model.go`) looks at dund again only on an event: dund's socket
+  appearing, changing or going on disk (`sockwatch.go`: fsnotify on the
+  socket's directory, only the socket's own name counted; a directory not
+  there yet is watched from its nearest existing parent and the watch
+  moves down as the directories appear), an action that ran
+  (`setup.kick`), a desk's `GET /setup` while dund is old, or the
+  gateway's stop. No timer runs while dund is away; the one bounded wait
+  is after a socket event, when the socket is there and does not take a
+  dial yet (bound, not listening): four looks, 25 ms and doubling. A dund
+  that answers and dropped the follower (a subscriber behind) is followed
+  again after a backoff, 25 ms doubling to 30 s, reset once it subscribes:
+  dund is there, so no event is coming. An
+  error is logged once per new error, not per look. A dund that dies with
+  its socket left is seen by the follower's connection closing. When it
+  subscribes, the gateway is out of setup mode. The
   desks still connected are pushed `_dun/model` with `setup` (down: the
   status to draw; up: read the agents and the model again), and a desk
   showing the setup row holds `GET /setup?wait=1&have=<key>` open, which

@@ -89,31 +89,45 @@ type msgHub struct {
 	// dund is dund's main socket when dund runs, else "" (never started
 	// from here); a test sets it.
 	dund func() string
-	mu   sync.Mutex
-	lis  map[string]*dundListener // dund listeners for gateway sessions, by name
-	stop chan struct{}
-	once sync.Once
+	// dundAt is where dund's socket is when it runs, whether or not it is
+	// there now: the model follower watches it (sockwatch.go). "" for not
+	// known: the follower watches the path dund was last found at.
+	dundAt func() string
+	mu     sync.Mutex
+	lis    map[string]*dundListener // dund listeners for gateway sessions, by name
+	stop   chan struct{}
+	once   sync.Once
 }
 
 func (h *msgHub) close() { h.once.Do(func() { close(h.stop) }) }
 
 func newMsgHub(s *Server) *msgHub {
-	return &msgHub{s: s, dund: func() string { return "" }, lis: map[string]*dundListener{}, stop: make(chan struct{})}
+	return &msgHub{s: s, dund: func() string { return "" }, dundAt: func() string { return "" }, lis: map[string]*dundListener{}, stop: make(chan struct{})}
 }
 
 // UseDund joins dund's sessions to the namespace (dun-acp serve): its live
 // sessions are listed and reached through it, and the gateway's sessions
 // become listeners there. Not in tests, which must not see the host's dund.
 func (s *Server) UseDund() {
-	s.msg.dund = dundMainSocket
+	s.msg.dund, s.msg.dundAt = dundMainSocket, dundMainPath
 	s.requireDund() // with no dund, setup mode only (setup.go)
 	go s.msg.loop(s.msg.stop)
 	s.startModel() // model.go
 }
 
-// dundMainSocket is dund's own socket (internal/dundcli SocketFile's rule)
-// when it is this user's and answers; "" otherwise.
+// dundMainSocket is dund's own socket (dundMainPath) when it is there and
+// this user's; "" otherwise.
 func dundMainSocket() string {
+	p := dundMainPath()
+	if p == "" || ctl.CheckSocket(p) != nil {
+		return ""
+	}
+	return p
+}
+
+// dundMainPath is where dund's own socket is when it runs (internal/dundcli
+// SocketFile's rule); "" with no home.
+func dundMainPath() string {
 	home := os.Getenv("DUN_HOME")
 	if home == "" {
 		h, err := os.UserHomeDir()
@@ -130,9 +144,6 @@ func dundMainSocket() string {
 		}
 		sum := sha256.Sum256([]byte(home))
 		p = filepath.Join(dir, "dund-"+hex.EncodeToString(sum[:6])+".sock")
-	}
-	if ctl.CheckSocket(p) != nil {
-		return ""
 	}
 	return p
 }
