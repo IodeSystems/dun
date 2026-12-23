@@ -62,6 +62,9 @@ func TestCannedReply_NamesTheSession(t *testing.T) {
 	if reply, _ := cannedReply(chatRequest{Messages: []json.RawMessage{msg("user", q)}}); reply != "Plan and write a welcome note for drafts" {
 		t.Fatalf("a long one %q", reply)
 	}
+	if reply, _, _ := playCall(chatRequest{Messages: []json.RawMessage{msg("user", q)}}); reply != "Plan and write a welcome note for drafts" {
+		t.Fatalf("in play %q", reply) // the core flow's words in it: not the core flow's turn
+	}
 	if reply, _ := cannedReply(chatRequest{Messages: []json.RawMessage{msg("user", "predict the next message")}}); reply != "A short answer." {
 		t.Fatalf("another side call %q", reply)
 	}
