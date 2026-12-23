@@ -82,9 +82,9 @@ func putsChat(a modelAnswer, id string, state string) bool {
 // connection (_dun/model), /model serves it whole, and a dund restart (a
 // new epoch) is pushed as a reset.
 func TestModelServedPushedAndTheGatewaySource(t *testing.T) {
-	oldRetry, oldPut := modelRetry, modelPutDelay
-	modelRetry, modelPutDelay = 10*time.Millisecond, 10*time.Millisecond
-	t.Cleanup(func() { modelRetry, modelPutDelay = oldRetry, oldPut })
+	oldPut := modelPutDelay
+	modelPutDelay = 10 * time.Millisecond
+	t.Cleanup(func() { modelPutDelay = oldPut })
 	dir, err := os.MkdirTemp("", "dund")
 	if err != nil {
 		t.Fatal(err)

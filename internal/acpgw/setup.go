@@ -14,12 +14,21 @@ package acpgw
 // has none, then start dund) or, for an old dund, Restart (ask it to move
 // onto the host's dun at its next quiet moment).
 //
+// With dun installed and dund not running (stopped, or a socket left that
+// does not answer) the gateway starts dund itself, the start Set up runs
+// (`dun dund wake --start`), without waiting for a click (Carl
+// 2026-12-23): once per time dund is down. A start that fails is setup
+// mode "failed" with Try again, and the gateway does not try again by
+// itself until dund has been up. No dun (Set up installs it) and an old
+// dund (Restart) wait for the person.
+//
 // When dund is usable again the gateway leaves setup mode on its own: the
 // model follower subscribes, the desks still connected are pushed the
 // change (_dun/model with "setup"), and a desk drawing the setup screen
 // holds GET /setup?wait=1 open, which answers when the status changes.
-// Nothing polls dund on a timer for an old one: the follower waits for
-// the action or a desk's look.
+// Nothing polls dund: the follower looks again when dund's socket changes
+// on disk (sockwatch.go), when an action ran, or when a desk looks at an
+// old dund.
 //
 // Host-scoped routes:
 //
@@ -88,10 +97,18 @@ type setupHub struct {
 	sock string // dund's socket path as found ("" none)
 	// noted is the last state pushed to the desks ("up", "down", "" none).
 	noted string
+	// tried: the gateway started dund by itself since dund was last up
+	// (autoStart); the next is the person's.
+	tried bool
+	// live: the follower is subscribed to dund's model.
+	live bool
 	// changed is closed (and replaced) at each change a waiting GET
 	// /setup answers; retry wakes the model follower (model.go).
 	changed chan struct{}
 	retry   chan struct{}
+	// What the follower did, counted for the tests: its looks at dund,
+	// the ones a socket event woke, and the starts of dund run.
+	looks, sockWakes, starts int
 }
 
 var (
@@ -122,6 +139,37 @@ func (h *setupHub) kick() {
 	case h.retry <- struct{}{}:
 	default:
 	}
+}
+
+// looked counts one of the follower's looks at dund.
+func (h *setupHub) looked() {
+	h.mu.Lock()
+	h.looks++
+	h.mu.Unlock()
+}
+
+// sockWoke counts a look a change on dund's socket woke.
+func (h *setupHub) sockWoke() {
+	h.mu.Lock()
+	h.sockWakes++
+	h.mu.Unlock()
+}
+
+// setLive records whether the follower is subscribed, and says whether it
+// was; dund up again ends the time it was down, so a later stop is
+// started again by itself.
+func (h *setupHub) setLive(live bool) (was bool) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if live {
+		h.tried = false
+	}
+	was = h.live
+	if h.live != live {
+		h.live = live
+		h.changedLocked()
+	}
+	return was
 }
 
 // requireDund makes the gateway need dund: with none usable it runs in
@@ -356,6 +404,14 @@ func (s *Server) serveSetup(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "GET or POST", http.StatusMethodNotAllowed)
 		return
 	}
+	// The change channel is taken before each look: a change between the
+	// look and the wait wakes it.
+	changed := func() <-chan struct{} {
+		s.setup.mu.Lock()
+		defer s.setup.mu.Unlock()
+		return s.setup.changed
+	}
+	ch := changed()
 	st := s.setupStatus(r.Context())
 	if st == nil {
 		http.Error(w, "this gateway does not run with dund", http.StatusNotFound)
@@ -367,7 +423,7 @@ func (s *Server) serveSetup(w http.ResponseWriter, r *http.Request) {
 		defer deadline.Stop()
 		for st.Key == have {
 			s.setup.mu.Lock()
-			ch, installing := s.setup.changed, s.setup.state == "installing"
+			installing := s.setup.state == "installing"
 			s.setup.mu.Unlock()
 			var tick <-chan time.Time
 			if installing {
@@ -384,6 +440,7 @@ func (s *Server) serveSetup(w http.ResponseWriter, r *http.Request) {
 			case <-ch:
 			case <-tick:
 			}
+			ch = changed()
 			st = s.setupStatus(r.Context())
 		}
 	}
@@ -420,10 +477,45 @@ func (s *Server) startSetup(ctx context.Context) error {
 		go s.runSetup(func(ctx context.Context) error { return s.restartOld(ctx, sock) })
 	} else {
 		h.state = "starting"
+		h.starts++
 		go s.runSetup(s.setupOnce)
 	}
 	h.changedLocked()
 	return nil
+}
+
+// autoStart starts dund when dun is installed and dund is not running
+// (stopped, or its socket there and not answering: `dund wake --start`
+// leaves a dund whose pidfile is alive alone, and a new dund removes a
+// stale socket before it listens): once per time dund is down, and not
+// after an action failed. The follower runs it each time it finds dund
+// away (model.go); desks see "starting" in the setup status pushed then.
+func (s *Server) autoStart() {
+	h := &s.setup
+	h.mu.Lock()
+	skip := !h.require || h.state != "" || h.tried || h.old || h.err != ""
+	h.mu.Unlock()
+	if skip {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	a := s.dunAgent(ctx)
+	cancel()
+	if a == nil {
+		return // no dun: Set up installs it, at the person's word
+	}
+	h.mu.Lock()
+	if h.state != "" || h.tried || h.old || h.err != "" {
+		h.mu.Unlock()
+		return
+	}
+	h.tried = true
+	h.state = "starting"
+	h.starts++
+	h.changedLocked()
+	h.mu.Unlock()
+	s.Logf("dun-acp: dund is not running: starting it")
+	go s.runSetup(func(ctx context.Context) error { return s.startDund(ctx, a) })
 }
 
 // runSetup runs the action, then records how it went.
@@ -464,6 +556,11 @@ func (s *Server) setupOnce(ctx context.Context) error {
 			return errors.New("dun was installed, and the gateway does not find it")
 		}
 	}
+	return s.startDund(ctx, a)
+}
+
+// startDund starts dund with the host's dun a, and waits for it to answer.
+func (s *Server) startDund(ctx context.Context, a *Agent) error {
 	s.setState("starting")
 	line, err := s.dunDund(ctx, a, "wake", "--start")
 	if err != nil {
@@ -493,14 +590,16 @@ func (s *Server) restartOld(ctx context.Context, sock string) error {
 	}, "dund has not restarted yet: it moves once nothing is busy; Restart again to ask again")
 }
 
-// waitUsable waits up to limit for ok (given whether dund answers),
-// waking the follower each time it looks.
+// waitUsable waits up to limit for ok (given whether dund answers): it
+// wakes the follower, and looks again at each change it records (it
+// subscribed, or found the dund old), not on a timer.
 func (s *Server) waitUsable(ctx context.Context, limit time.Duration, ok func(up bool) bool, why string) error {
 	deadline := time.NewTimer(limit)
 	defer deadline.Stop()
-	tick := time.NewTicker(50 * time.Millisecond)
-	defer tick.Stop()
 	for {
+		s.setup.mu.Lock()
+		ch := s.setup.changed // before the look: a change after it wakes this
+		s.setup.mu.Unlock()
 		up, _ := s.dundReach(true)
 		if ok(up) {
 			return nil
@@ -511,7 +610,7 @@ func (s *Server) waitUsable(ctx context.Context, limit time.Duration, ok func(up
 			return ctx.Err()
 		case <-deadline.C:
 			return errors.New(why)
-		case <-tick.C:
+		case <-ch:
 		}
 	}
 }

@@ -22,7 +22,19 @@ const wakeTimeout = 90 * time.Second
 // poke to resume"). Nothing to do starts nothing. A dun too old to know
 // `dund wake` is logged, and dund starts with the first session, as
 // before. The answer's last line, "" with no dun agent.
+//
+// A gateway that requires dund (UseDund) starts dund itself whenever dun is
+// installed and dund is not running (setup.go autoStart), a superset of
+// this: here it only wakes the follower to look, now that detection has
+// found the host's dun, and answers "".
 func (s *Server) WakeDund(ctx context.Context) string {
+	s.setup.mu.Lock()
+	req := s.setup.require
+	s.setup.mu.Unlock()
+	if req {
+		s.setup.kick()
+		return ""
+	}
 	a := s.dunAgent(ctx)
 	if a == nil {
 		return ""

@@ -172,13 +172,19 @@ func (h *fakeDundHost) kill(t *testing.T) {
 }
 
 func fastModel(t *testing.T) {
-	oldRetry, oldPut := modelRetry, modelPutDelay
-	modelRetry, modelPutDelay = 10*time.Millisecond, 10*time.Millisecond
-	t.Cleanup(func() { modelRetry, modelPutDelay = oldRetry, oldPut })
+	oldPut := modelPutDelay
+	modelPutDelay = 10 * time.Millisecond
+	t.Cleanup(func() { modelPutDelay = oldPut })
 }
 
 // setupGW is a gateway that requires dund, with the test binary as its dun.
 func setupGW(t *testing.T, h *fakeDundHost) (*Server, *httptest.Server) {
+	t.Helper()
+	return setupGWAt(t, h.sock)
+}
+
+// setupGWAt is setupGW with dund's socket at sock.
+func setupGWAt(t *testing.T, sock string) (*Server, *httptest.Server) {
 	t.Helper()
 	exe, err := os.Executable()
 	if err != nil {
@@ -189,12 +195,37 @@ func setupGW(t *testing.T, h *fakeDundHost) (*Server, *httptest.Server) {
 		Env: map[string]string{fakeAgentEnv: "1", fakeNameEnv: "dun"}}}}, "tok", t.Logf)
 	s.Home = t.TempDir()
 	s.Name = "hz"
-	s.msg.dund = h.dund
+	s.msg.dund = func() string {
+		if ctl.CheckSocket(sock) != nil {
+			return ""
+		}
+		return sock
+	}
+	s.msg.dundAt = func() string { return sock }
 	s.requireDund()
 	hs := httptest.NewServer(s)
-	t.Cleanup(func() { hs.Close(); s.Close() })
+	t.Cleanup(func() { hs.Close(); s.Close(); followerDone(t, s) })
 	s.startModel()
 	return s, hs
+}
+
+// followerDone waits for the model follower to return after the server
+// closed: it logs to the test while it runs.
+func followerDone(t *testing.T, s *Server) {
+	t.Helper()
+	s.model.mu.Lock()
+	done := s.model.done
+	s.model.mu.Unlock()
+	if done != nil {
+		testwait.Until(t, "the model follower to return", 0, func() bool {
+			select {
+			case <-done:
+				return true
+			default:
+				return false
+			}
+		})
+	}
 }
 
 func agentsOf(t *testing.T, hs *httptest.Server) agentsAnswer {
@@ -213,6 +244,7 @@ func waitSetup(t *testing.T, hs *httptest.Server, what string, ok func(DundStatu
 	var st DundStatus
 	for range 20 {
 		code, _, body := get(t, hs, "/setup?wait=1&have="+st.Key, nil)
+		st = DundStatus{} // a field the answer leaves out is not the last answer's
 		if code != 200 || json.Unmarshal([]byte(body), &st) != nil {
 			t.Fatalf("/setup: %d %s", code, body)
 		}
@@ -255,34 +287,80 @@ func inSetupMode(t *testing.T, hs *httptest.Server, problem string) DundStatus {
 	return *a.Dund
 }
 
-// The mode transitions: no dund → setup mode; Set up → dund running →
-// the model served and the agents back; dund dies → setup mode, pushed
-// to the desk still connected; Set up again → back, pushed too. A Set up
-// whose start fails says so in its words.
+// counts is what the follower did: its looks at dund, the ones a socket
+// event woke, and the starts of dund.
+func (s *Server) counts() (looks, sockWakes, starts int) {
+	s.setup.mu.Lock()
+	defer s.setup.mu.Unlock()
+	return s.setup.looks, s.setup.sockWakes, s.setup.starts
+}
+
+// deskDial is a desk connected to the gateway, asking for the pushes.
+func deskDial(t *testing.T, hs *httptest.Server) *desk {
+	t.Helper()
+	d := dialAgent(t, hs, "dun")
+	if g, _ := d.until("initialize answer", isResponse(d.request("initialize", map[string]any{"protocolVersion": 1,
+		"clientCapabilities": map[string]any{"_meta": map[string]any{capSessions: true}}}))); g.Error != nil {
+		t.Fatalf("initialize: %s", g.Error)
+	}
+	return d
+}
+
+// The mode transitions with the start failing: no dund → the gateway's
+// own start, which fails → setup mode "failed", and no second start by
+// itself (kicked and woken by the socket, it looks and does not start;
+// idle, it does nothing); Set up failing says so in its words; Set up →
+// dund running → the model served and the agents back.
 func TestSetupModeTransitions(t *testing.T) {
 	fastModel(t)
 	h := newFakeDundHost(t)
+	t.Setenv(fakeDundFailEnv, "dund: cannot open /nope/dund.log")
 	s, hs := setupGW(t, h)
 
-	// No dund: setup mode at once, for a desk that connects now; no
-	// session's process starts, and the ACP route is refused.
-	st := inSetupMode(t, hs, "stopped")
-	if st.Detail == "" || st.Key == "" {
-		t.Fatalf("the status: %+v", st)
+	// No dund: the gateway starts it by itself, the start fails: setup
+	// mode, failed, at once for a desk that connects now; no session's
+	// process starts, and the ACP route is refused.
+	st := waitSetup(t, hs, "failed", func(st DundStatus) bool { return st.Problem == "failed" })
+	if !strings.Contains(st.Error, "cannot open /nope/dund.log") || st.Detail == "" || st.Key == "" {
+		t.Fatalf("the failed start: %+v", st)
 	}
+	inSetupMode(t, hs, "failed")
 	if _, resp, err := websocketDial(hs, "dun"); err == nil || resp == nil || resp.StatusCode != http.StatusServiceUnavailable {
 		t.Fatalf("/a/dun/acp in setup mode: %v %v", resp, err)
 	}
 	if _, err := s.agent("dun").procFor("", t.TempDir()); err == nil || !strings.Contains(err.Error(), "setup mode") {
 		t.Fatalf("a session's process in setup mode: %v", err)
 	}
+	if _, _, starts := s.counts(); starts != 1 {
+		t.Fatalf("starts of dund: %d, want the gateway's one", starts)
+	}
+
+	// No second start by itself: woken (a kick, then the socket's path
+	// changing), the follower looks and starts nothing.
+	looks, _, _ := s.counts()
+	s.setup.kick()
+	testwait.Until(t, "the follower to look after a kick", 0, func() bool { l, _, _ := s.counts(); return l > looks })
+	_, wakes, _ := s.counts()
+	if err := os.WriteFile(h.sock, nil, 0o600); err != nil { // not a socket: dund is still away
+		t.Fatal(err)
+	}
+	os.Remove(h.sock)
+	testwait.Until(t, "the follower to look after the socket's path changed", 0, func() bool { _, w, _ := s.counts(); return w > wakes })
+	if _, _, starts := s.counts(); starts != 1 {
+		t.Fatalf("starts of dund after the failure: %d, want 1", starts)
+	}
+	if st := agentsOf(t, hs).Dund.orZero(); st.Problem != "failed" || st.State != "" {
+		t.Fatalf("after the follower looked again: %+v", st)
+	}
+	// Idle with dund away, nothing runs: no look at all.
+	looks, _, _ = s.counts()
+	testwait.Never(t, "the follower to look with nothing changed", 300*time.Millisecond, func() bool { l, _, _ := s.counts(); return l > looks })
 
 	// Set up, failing: its words, and setup mode still.
-	t.Setenv(fakeDundFailEnv, "dund: cannot open /nope/dund.log")
 	if code, body := post(t, hs, "/setup"); code != 200 {
 		t.Fatalf("POST /setup: %d %s", code, body)
 	}
-	st = waitSetup(t, hs, "failed", func(st DundStatus) bool { return st.Problem == "failed" })
+	st = waitSetup(t, hs, "failed", func(st DundStatus) bool { return st.Problem == "failed" && st.State == "" })
 	if !strings.Contains(st.Error, "cannot open /nope/dund.log") || st.Action != "setup" {
 		t.Fatalf("a failed Set up: %+v", st)
 	}
@@ -301,27 +379,85 @@ func TestSetupModeTransitions(t *testing.T) {
 	if code != 200 || json.Unmarshal([]byte(body), &snap) != nil || !snap.Snapshot || snap.Epoch == "" {
 		t.Fatalf("/model with dund: %d %s", code, body)
 	}
-
-	// A desk connected; dund dies: setup mode, pushed to it.
-	d := dialAgent(t, hs, "dun")
-	if g, _ := d.until("initialize answer", isResponse(d.request("initialize", map[string]any{"protocolVersion": 1,
-		"clientCapabilities": map[string]any{"_meta": map[string]any{capSessions: true}}}))); g.Error != nil {
-		t.Fatalf("initialize: %s", g.Error)
+	if _, _, starts := s.counts(); starts != 3 {
+		t.Fatalf("starts of dund: %d, want 3 (the gateway's, two Set ups)", starts)
 	}
-	h.kill(t)
+}
+
+// Dun installed, no dund at the gateway's start: the gateway starts dund
+// itself, with no /setup asked, and the model is served. dund dies with a
+// desk connected (Carl's beta: nothing started a new one): started again,
+// once, and the desk is pushed "starting", then up.
+func TestSetupAutoStartsDund(t *testing.T) {
+	fastModel(t)
+	h := newFakeDundHost(t)
+	s, hs := setupGW(t, h)
+
+	waitSetup(t, hs, "up with no Set up", func(st DundStatus) bool { return st.Up })
+	if code, _, body := get(t, hs, "/model", nil); code != 200 {
+		t.Fatalf("/model after the gateway started dund: %d %s", code, body)
+	}
+	if a := agentsOf(t, hs); len(a.Agents) != 1 || !a.Dund.orZero().Up {
+		t.Fatalf("/agents after the gateway started dund: %+v %+v", a.Agents, a.Dund)
+	}
+	if _, _, starts := s.counts(); starts != 1 {
+		t.Fatalf("starts of dund: %d, want 1", starts)
+	}
+
+	d := deskDial(t, hs)
+	h.kill(t) // its socket stays, answering nothing
 	down := modelNote(t, d, func(a modelAnswer) bool { return a.Setup != nil && !a.Setup.Up })
-	if down.Setup.Problem != "unreachable" || down.Setup.Action != "setup" {
-		t.Fatalf("the push of setup mode: %+v", down.Setup)
-	}
-	inSetupMode(t, hs, "unreachable")
-
-	// Set up again: back, and the desk is told.
-	if code, body := post(t, hs, "/setup"); code != 200 {
-		t.Fatalf("POST /setup: %d %s", code, body)
+	if down.Setup.State != "starting" || down.Setup.Detail != "Starting dund." || down.Setup.Action != "setup" {
+		t.Fatalf("the push when dund died: %+v", down.Setup)
 	}
 	modelNote(t, d, func(a modelAnswer) bool { return a.Setup != nil && a.Setup.Up })
 	if code, _, body := get(t, hs, "/model", nil); code != 200 {
-		t.Fatalf("/model after Set up again: %d %s", code, body)
+		t.Fatalf("/model after dund was started again: %d %s", code, body)
+	}
+	if _, _, starts := s.counts(); starts != 2 {
+		t.Fatalf("starts of dund: %d, want 2 (once per time it was down)", starts)
+	}
+
+	// Down again, after it was up (its start done): a new time down, a
+	// new start.
+	waitSetup(t, hs, "up, the start done", func(st DundStatus) bool { return st.Up })
+	h.kill(t)
+	modelNote(t, d, func(a modelAnswer) bool { return a.Setup != nil && !a.Setup.Up && a.Setup.State == "starting" })
+	modelNote(t, d, func(a modelAnswer) bool { return a.Setup != nil && a.Setup.Up })
+	waitSetup(t, hs, "up, the start done", func(st DundStatus) bool { return st.Up }) // its wake has seen it, too
+	if _, _, starts := s.counts(); starts != 3 {
+		t.Fatalf("starts of dund: %d, want 3", starts)
+	}
+}
+
+// A dund started outside the gateway (its own start failed) is noticed by
+// the socket's appearing, with no timer: here in a directory that does
+// not exist when the gateway starts, so the watch waits from a parent.
+func TestSetupNoticesDundStartedElsewhere(t *testing.T) {
+	fastModel(t)
+	h := newFakeDundHost(t)
+	t.Setenv(fakeDundFailEnv, "dund: cannot start here")
+	sock := filepath.Join(filepath.Dir(h.sock), "a", "b", "dund.sock")
+	s, hs := setupGWAt(t, sock)
+	waitSetup(t, hs, "failed", func(st DundStatus) bool { return st.Problem == "failed" })
+	_, wakes, _ := s.counts()
+	if err := os.MkdirAll(filepath.Dir(sock), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	realDund(t, sock)
+	// The follower subscribed (GET /setup dials dund itself, so its "up"
+	// alone does not say the follower noticed).
+	testwait.Until(t, "the follower to subscribe to the dund started elsewhere", 0, func() bool {
+		s.setup.mu.Lock()
+		defer s.setup.mu.Unlock()
+		return s.setup.live
+	})
+	waitSetup(t, hs, "up", func(st DundStatus) bool { return st.Up })
+	if _, w, starts := s.counts(); w <= wakes || starts != 1 {
+		t.Fatalf("socket wakes %d (were %d), starts %d: want a wake, and no start", w, wakes, starts)
+	}
+	if code, _, body := get(t, hs, "/model", nil); code != 200 {
+		t.Fatalf("/model: %d %s", code, body)
 	}
 }
 
@@ -337,8 +473,10 @@ func TestSetupInstallsDunThenStartsDund(t *testing.T) {
 	g := newDetGW(t, Config{}, home, uh, filepath.Join(uh, "empty"), m)
 	g.s.Name = "hz"
 	g.s.msg.dund = h.dund
+	g.s.msg.dundAt = func() string { return h.sock }
 	g.s.requireDund()
 	g.s.startModel()
+	t.Cleanup(func() { g.s.msg.close(); followerDone(t, g.s) }) // before newDetGW's close
 
 	st := inSetupMode(t, g.hs, "missing")
 	if !strings.Contains(st.Detail, "installs it") {
