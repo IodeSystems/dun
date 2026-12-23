@@ -6,8 +6,6 @@
 
 import { editChanges, type ProposalEdit } from "./plans";
 
-const WHO: Record<string, string> = { agent: "its agent", discussion: "the discussion", parent: "the parent agent", person: "you" };
-
 /** "14:02" today, else "Dec 21 14:02" (UTC tests: TZ=UTC). */
 function when(at: string, now = new Date()): string {
   const d = new Date(at);
@@ -16,19 +14,21 @@ function when(at: string, now = new Date()): string {
   return d.toDateString() === now.toDateString() ? t : d.toLocaleDateString([], { month: "short", day: "numeric" }) + " " + t;
 }
 
+const BY: Record<string, string> = { agent: "by its agent", discussion: "in discussion", parent: "by the parent agent", person: "by you" };
+
+/** Edit e in one line: "Revised in discussion, 14:02: v1 → v2: “old” → “new”; use changed". */
 export function editHead(e: ProposalEdit, now?: Date): string {
-  const who = WHO[e.by] ?? e.by;
   const at = when(e.at, now);
-  const tail = [who, at].filter(Boolean).join(", ");
-  if (e.kind === "withdrawn") return `Withdrawn by ${tail}: ${e.reason ?? ""}`.trim();
+  const who = (e.kind === "withdrawn" ? "Withdrawn " : "Revised ") + (BY[e.by] ?? "by " + e.by) + (at ? ", " + at : "");
+  if (e.kind === "withdrawn") return `${who}: ${e.reason ?? ""}`.trim();
   const ch = editChanges(e);
   const t = ch.find((c) => c.field === "title");
   const rest = ch.filter((c) => c.field !== "title").map((c) => c.field);
-  let s = `v${e.version - 1} → v${e.version}`;
+  let s = `${who}: v${e.version - 1} → v${e.version}`;
   if (t) s += `: “${t.was}” → “${t.now}”`;
   if (rest.length) s += (t ? "; " : ": ") + rest.join(", ") + " changed";
   if (!t && !rest.length) s += ": nothing visible changed";
-  return `${s} · ${tail}`;
+  return s;
 }
 
 export function ProposalEdits({ edits }: { edits: ProposalEdit[] }) {

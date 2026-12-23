@@ -71,7 +71,7 @@ describe("a proposal's edits", () => {
   it("reads as one row: old → new title, the other fields by name, who, when", () => {
     const a = toAsk("hz", row(2))!;
     expect(a.version).toBe(2);
-    expect(editHead(a.edits![0], new Date("2026-12-22T18:00:00Z"))).toBe("v1 → v2: “Propose post to #team” → “Propose post to #team about Friday”; use, artifacts changed · the discussion, 14:02");
+    expect(editHead(a.edits![0], new Date("2026-12-22T18:00:00Z"))).toBe("Revised in discussion, 14:02: v1 → v2: “Propose post to #team” → “Propose post to #team about Friday”; use, artifacts changed");
     expect(editHead({ kind: "withdrawn", version: 2, by: "person", at: "", reason: "not now" })).toBe("Withdrawn by you: not now");
   });
 

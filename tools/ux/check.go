@@ -125,6 +125,13 @@ func pendingOf(home, want string) ([]string, error) {
 	}
 	var out []string
 	for _, raw := range pa.Asks {
+		// A revised proposal keeps its edits, each with the face before:
+		// what waits on the person is the face now.
+		var m map[string]json.RawMessage
+		if json.Unmarshal(raw, &m) == nil {
+			delete(m, "edits")
+			raw, _ = json.Marshal(m)
+		}
 		if !strings.Contains(strings.ToLower(string(raw)), strings.ToLower(want)) {
 			continue
 		}
