@@ -38,9 +38,10 @@ nodes:
     title: "Item discussion"
     summary: >-
       One item's discussion: a sub-agent of the owner session, looked up
-      (_dun/discuss) on open, started by the first message or Discuss. When
-      the owner reports no discussions (null), it shows the owner's own
-      chat instead.
+      (_dun/discuss) once the owner's session is loaded, started by the
+      first message or Discuss. When the owner reports no discussions
+      (null: an agent that offers none), it shows the owner's own chat
+      instead.
     source:
       - {file: desk/src/plans/Discussion.tsx, symbol: ItemDiscussion}
       - {file: desk/src/plans/Discussion.tsx, symbol: discussionKey}
@@ -80,9 +81,10 @@ nodes:
     group: Stores
     title: "Discussions in the store"
     summary: >-
-      discuss asks the owner's agent for its item's sub-agent; discussOf is
-      the method its initialize named, null when the agent has none OR its
-      connection has not said yet.
+      discuss asks the owner's agent for its item's sub-agent; it waits for
+      the owner's connection first (whenConnected), then reads discussOf,
+      the method its initialize named, so null means the agent has none
+      (3fd2ed1e; before, an unconnected owner read as none too).
     source:
       - {file: desk/src/store.ts, symbol: discuss}
       - {file: desk/src/store.ts, symbol: discussOf}
@@ -92,8 +94,8 @@ nodes:
       - {type: "code", target: "desk/src/store.ts#discussOf", title: "store.ts: discussOf", relevance: "The discussion session of an item, from the owner's connection.", implies: "Null until the owner's connection has said initialize, and not looked up again: the root of the Asks view discussion fallback."}
       - {type: "trial", target: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/discuss-artifact-asks/report.md", title: "trial: discuss-artifact in the asks view (FAIL)", relevance: "The trial of ux/goals/discuss-artifact.md in the asks view went through this node (flow-discuss-artifact-asks).", implies: "This trial fails today; a fix that goes through this node is proven when it passes."}
       - {type: "trial", target: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/discuss-artifact-old/report.md", title: "trial: discuss-artifact in the old view (FAIL)", relevance: "The trial of ux/goals/discuss-artifact.md in the old view went through this node (flow-discuss-artifact-old).", implies: "This trial fails today; a fix that goes through this node is proven when it passes."}
-      - {type: "finding", finding: "extra", target: "docs/graphs/intent/blind/desk-discuss.1.yaml#b12", title: "No discussions and not yet connected look the same", relevance: "discussOf is null both when the agent offers no dun/discuss and when its initialize has not landed, and the item then shows the owner's chat.", implies: "A slow connection drops the person into the main chat: the two cases must be told apart, or the lookup retried once initialize lands.", evidence: [{file: "desk/src/store.ts", symbol: "discussOf"}]}
-      - {type: "finding", finding: "extra", target: "docs/graphs/intent/blind/desk-discuss.1.yaml#b13", title: "The discuss call waits for the owner's connection", relevance: "discuss waits until the owner session is connected before it sends _dun/discuss.", implies: "The wait is in discuss, not in the discussOf check before it: a change at this seam must order both.", evidence: [{file: "desk/src/store.ts", symbol: "discuss"}]}
+      - {type: "finding", finding: "extra", target: "docs/graphs/intent/blind/desk-discuss.1.yaml#b12", title: "No discussions and not yet connected look the same", relevance: "discussOf is null both when the agent offers no dun/discuss and when its initialize has not landed, and the item then shows the owner's chat.", implies: "A slow connection drops the person into the main chat: the two cases must be told apart, or the lookup retried once initialize lands.", evidence: [{file: "desk/src/store.ts", symbol: "discussOf"}], resolved: "Fixed in 3fd2ed1e (merged 43b40cb4): store.discuss waits for the connection and only then reads discussOf (desk/src/store.ts:1902-1906), and ItemDiscussion waits for the owner's session to be loaded (desk/src/plans/Discussion.tsx:70-86); trial trial-discuss-artifact-asks-20261222-195615 PASS, and revise-proposal/withdraw-proposal trials (20261222-190858, -193648) PASS through the proposal's discussion."}
+      - {type: "finding", finding: "extra", target: "docs/graphs/intent/blind/desk-discuss.1.yaml#b13", title: "The discuss call waits for the owner's connection", relevance: "discuss waits until the owner session is connected before it sends _dun/discuss.", implies: "The wait is in discuss, not in the discussOf check before it: a change at this seam must order both.", evidence: [{file: "desk/src/store.ts", symbol: "discuss"}], resolved: "Settled in 3fd2ed1e: both are ordered now, whenConnected first, then conn and discussOf on the connected session (desk/src/store.ts:1902-1906)."}
   - id: epDiscuss
     kind: endpoint
     status: current

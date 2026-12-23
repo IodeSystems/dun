@@ -75,7 +75,7 @@ nodes:
     status: current
     group: Desk
     title: "ItemDiscussion (the lookup, then the chat)"
-    summary: "Looks the item's discussion up on its owner's engine (store.discuss); null (the owner's connection has not said initialize yet, and the lookup is not tried again) shows the owner's own chat under the same \"About … · discussion\" head, so the person's words reach the main agent."
+    summary: "Looks the item's discussion up on its owner's engine (store.discuss) once the owner's session is loaded and connected (3fd2ed1e, decision 6 of \"Correcting a proposal\"); null now means an agent with no discussions, which shows the owner's own chat. Was: the lookup ran before initialize, was not tried again, and the main chat took the person's words."
     source:
       - {file: desk/src/plans/Discussion.tsx, symbol: ItemDiscussion}
       - {file: desk/src/store.ts, symbol: discuss}

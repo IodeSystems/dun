@@ -67,11 +67,23 @@ nodes:
     summary: >-
       The item: its head ("work proposes: …"), the briefing, the card
       (AskCard), and below it its discussion (ItemDiscussion) when the item
-      is discussable, else the owner's chat (ChatPane).
+      is discussable, else the owner's chat (ChatPane). The discussion is
+      one sub-agent of the owner per item, keyed by the item's step and
+      found again on reopen (harness discuss.go discussionOf); the desk
+      looks it up once the owner's session is loaded and connected
+      (3fd2ed1e). It never answers: Approve, Withdraw and Reject stay on
+      the card. Asked to, it revises its own proposal in place, a new
+      version on the same step and id (dunctl revise), or withdraws it
+      with a reason (dunctl withdraw); the parent is told the change, not
+      asked to propose again (decisions.md "Correcting a proposal",
+      2026-12-22).
     source:
       - {file: desk/src/plans/QueueView.tsx, symbol: QueueView}
       - {file: desk/src/plans/QueueView.tsx, symbol: Item}
       - {file: desk/src/plans/QueueView.tsx, symbol: discussable}
+      - {file: desk/src/plans/Discussion.tsx, symbol: ItemDiscussion}
+      - {file: internal/harness/revise.go, symbol: reviseProposal}
+      - {file: internal/harness/revise.go, symbol: withdrawProposal}
     artifacts:
       - {type: "decision", target: "docs/decisions.md#asks-and-proposals-are-one-list-carl-2026-12-17", title: "Asks and proposals are one list (Carl 2026-12-17)", relevance: "Waiting on you lists questions and proposals together, one row each, oldest first; this node draws or feeds that list.", implies: "A proposal must not get a second list or a separate inbox; a change keeps one row per ask whatever its kind."}
       - {type: "doc", target: "docs/asks.md#waiting-on-you-a-list-and-a-queue", title: "docs/asks.md: Waiting on you: a list and a queue", relevance: "Waiting on you is a list in the side bar and a queue window that walks it one ask at a time.", implies: "A row opens its card in the queue; the queue moves to the next when one is answered."}
@@ -81,8 +93,8 @@ nodes:
       - {type: "trial", target: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/approve-proposal-old/report.md", title: "trial: approve-proposal in the old view (PASS)", relevance: "The trial of ux/goals/approve-proposal.md in the old view went through this node (flow-approve-proposal-old).", implies: "A change here is checked by re-running this trial: it passes today and must keep passing."}
       - {type: "trial", target: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/discuss-artifact-old/report.md", title: "trial: discuss-artifact in the old view (FAIL)", relevance: "The trial of ux/goals/discuss-artifact.md in the old view went through this node (flow-discuss-artifact-old).", implies: "This trial fails today; a fix that goes through this node is proven when it passes."}
       - {type: "finding", finding: missing, target: "docs/graphs/intent/desk-plans.yaml#plans.2", title: "A chat's quiet proposal line and its N waiting on you link are not drawn", relevance: "This node is the filtered queue that link opens; the link itself and the chat's line are drawn only in desk-chat.", implies: "The seam to desk-chat should name WaitingLink and openWaiting, so a change to the filter is checked against the chat's link.", evidence: [{file: docs/decisions.md, lines: "10722-10741"}, {file: docs/asks.md, lines: "599-612"}, {file: desk/src/plans/ChatAsks.tsx, symbol: "WaitingLink"}]}
-      - {type: "finding", finding: missing, target: "docs/graphs/intent/desk-plans.yaml#plans.11", title: "Discuss as one sub-agent per proposal, found again on reopen, is not drawn", relevance: "This node shows the discussion under the card, but only as a hand-off to ItemDiscussion; both readers took Discuss to open the asking session's chat.", implies: "The intent's sub-agent per proposal must be visible at this seam (keyed by step, \"Discussing with sub-agent N\"), or the button reads as a chat with the owner.", evidence: [{file: docs/asks.md, lines: "652-680"}, {file: desk/src/plans/Discussion.tsx, symbol: "ItemDiscussion"}]}
-      - {type: "finding", finding: missing, target: "docs/graphs/intent/desk-plans.yaml#plans.12", title: "A discussion never approves; its revision goes to the parent: not drawn", relevance: "The card stays above the discussion here, but nothing in the graph says the discussion cannot answer or how its revision comes back.", implies: "A change to the discussion pane must keep Approve and Reject on the card and route a revision to the parent as a propose notice.", evidence: [{file: docs/asks.md, lines: "680-692"}, {file: docs/decisions.md, lines: "10846-10853"}, {file: desk/src/plans/QueueView.tsx, symbol: "Item"}]}
+      - {type: "finding", finding: missing, target: "docs/graphs/intent/desk-plans.yaml#plans.11", title: "Discuss as one sub-agent per proposal, found again on reopen, is not drawn", relevance: "This node shows the discussion under the card, but only as a hand-off to ItemDiscussion; both readers took Discuss to open the asking session's chat.", implies: "The intent's sub-agent per proposal must be visible at this seam (keyed by step, \"Discussing with sub-agent N\"), or the button reads as a chat with the owner.", evidence: [{file: docs/asks.md, lines: "652-680"}, {file: desk/src/plans/Discussion.tsx, symbol: "ItemDiscussion"}], resolved: "Drawn on QueueItem now, and built: one sub-agent per item keyed by its step, found again (internal/harness/discuss_test.go TestDiscuss_OnePerItem); since 3fd2ed1e (merged 43b40cb4) the desk's lookup waits for the owner's session (desk/src/plans/Discussion.tsx:70-86, desk/src/store.ts:1902-1906), so Discuss no longer opens the asking session's chat. Trials through the proposal's discussion PASS: trial-revise-proposal-asks-20261222-190858, trial-withdraw-proposal-asks-20261222-193648 (\"Withdrawn by its discussion\"). The pane's \"Discussing with sub-agent N\" is a tooltip, not on screen (Discussion.tsx:124)."}
+      - {type: "finding", finding: missing, target: "docs/graphs/intent/desk-plans.yaml#plans.12", title: "A discussion never approves; its revision goes to the parent: not drawn", relevance: "The card stays above the discussion here, but nothing in the graph says the discussion cannot answer or how its revision comes back.", implies: "A change to the discussion pane must keep Approve and Reject on the card and route a revision to the parent as a propose notice.", evidence: [{file: docs/asks.md, lines: "680-692"}, {file: docs/decisions.md, lines: "10846-10853"}, {file: desk/src/plans/QueueView.tsx, symbol: "Item"}], resolved: "The intent changed (docs/decisions.md 'Correcting a proposal: revise, withdraw, versions', Carl 2026-12-22, item 2): a discussion revises its own item in place and the parent is told the delta, not asked to propose. Built in 43b40cb4 (internal/harness/revise.go reviseProposal, withdrawProposal; internal/plansvc/revise.go ReviseStep) and drawn on QueueItem; it still never answers, Approve and Reject stay on the card (AskAnswerBar). Proof: internal/harness/discuss_test.go TestDiscuss_RevisesItsOwnItemInPlace, internal/plansvc/revise_test.go TestRevise_SameIDNextVersion_StaleApprovalRefused; trials trial-revise-proposal-asks-20261222-190858 and trial-revise-no-duplicate-asks-20261222-190938 PASS. docs/asks.md:682-688 still says the old path and wants the same change."}
       - {type: "finding", finding: missing, target: "docs/graphs/intent/desk-plans.yaml#plans.19", title: "A produced item revised in place, a referenced one staged as a proposal: not drawn", relevance: "Discussion of an item here hands off to desk-discuss; what the discussion may write is on no node.", implies: "A change to discussion must keep a referenced item's change a proposal through the parent, never a direct write.", evidence: [{file: docs/asks.md, lines: "894-898"}, {file: desk/src/plans/Discussion.tsx, symbol: "ItemDiscussion"}]}
       - {type: "finding", finding: extra, target: "docs/graphs/intent/blind/desk-plans.1.yaml#b5", title: "A queue item: head, briefing, card, conversation beneath", relevance: "Both readers saw the item's layout; the intent names the order of the queue, not the item's parts.", implies: "The layout is unsettled by the docs; write it into the intent before reshaping it.", evidence: [{file: desk/src/plans/QueueView.tsx, symbol: "Item"}]}
       - {type: "finding", finding: extra, target: "docs/graphs/intent/blind/desk-plans.1.yaml#b7", title: "Not discussable: the owner's chat opens under the card", relevance: "Both readers saw the fallback to the owner session's chat when an item cannot be discussed.", implies: "The intent has a discussion per proposal only; the owner's chat beside a card is a path the docs do not ask for and that lets typing reach the owner.", evidence: [{file: desk/src/plans/QueueView.tsx, symbol: "discussable"}]}
@@ -126,9 +138,10 @@ nodes:
     status: current
     group: Plans
     title: "Answer bar"
-    summary: "Approve on the right; Reject / Send back and Discuss on the left. Sends the answer to /plans/answer."
+    summary: "Approve on the right; Reject / Send back, Discuss and Withdraw (a reason first) on the left. Sends the answer to /plans/answer with the version on screen; a stale approval says what changed and waits for the new version. Withdraw posts to /plans/withdraw."
     source:
       - {file: desk/src/plans/AskAnswerBar.tsx, symbol: AskAnswerBar}
+      - {file: desk/src/plans/ProposalEdits.tsx, symbol: ProposalEdits}
     artifacts:
       - {type: "decision", target: "docs/decisions.md#propose-the-approval-is-the-protected-step-carl-2026-12-17", title: "propose: the approval is the protected step (Carl 2026-12-17)", relevance: "The approval of a proposal is the step the system protects: nothing the proposal names is done until the person approves it here.", implies: "Approve must stay the person's own act on the proposal itself, never implied by another click; what it will do must be on screen before the click."}
       - {type: "decision", target: "docs/decisions.md#one-ask-four-kinds-one-store-one-answer-path-carl-2026-12-17", title: "One ask: four kinds, one store, one answer path (Carl 2026-12-17)", relevance: "Every ask (question, proposal, review, your ask) lives in one store and is answered by one path; this node reads or answers through it.", implies: "A new kind of ask must fit the one store and the one answer path; no per-kind endpoint or per-kind card."}
@@ -199,9 +212,10 @@ nodes:
     status: current
     group: Gateway
     title: "POST /plans/answer"
-    summary: 'The person''s answer to an ask: {id, choice?, approve?, reject?, note?}; dund records it and wakes the asker.'
+    summary: 'The person''s answer to an ask: {id, version?, choice?, approve?, reject?, note?}; dund records it and wakes the asker. An approval of a version older than the proposal''s is refused with what changed (no version: v1). Beside it POST /plans/withdraw, the person''s withdrawal with a reason.'
     source:
       - {file: internal/acpgw/plans.go, symbol: servePlansAnswer}
+      - {file: internal/acpgw/plans.go, symbol: servePlansWithdraw}
     artifacts:
       - {type: "decision", target: "docs/decisions.md#one-ask-four-kinds-one-store-one-answer-path-carl-2026-12-17", title: "One ask: four kinds, one store, one answer path (Carl 2026-12-17)", relevance: "Every ask (question, proposal, review, your ask) lives in one store and is answered by one path; this node reads or answers through it.", implies: "A new kind of ask must fit the one store and the one answer path; no per-kind endpoint or per-kind card."}
       - {type: "decision", target: "docs/decisions.md#propose-the-approval-is-the-protected-step-carl-2026-12-17", title: "propose: the approval is the protected step (Carl 2026-12-17)", relevance: "The approval of a proposal is the step the system protects: nothing the proposal names is done until the person approves it here.", implies: "Approve must stay the person's own act on the proposal itself, never implied by another click; what it will do must be on screen before the click."}
@@ -233,11 +247,13 @@ nodes:
     status: current
     group: dund
     title: "Ask store"
-    summary: "The durable asks and proposals (plan-asks.json), pending and decided; an answer is recorded here and wakes the asker."
+    summary: "The durable asks and proposals (plan-asks.json), pending, decided and closed; an answer is recorded here and wakes the asker. A proposal keeps its id across revisions with a version and its edits; a withdrawn one (or one whose step was dropped) is kept closed and listed apart (the listing's closed)."
     source:
       - {file: internal/plansvc/ask.go, symbol: StepAsk}
       - {file: internal/plansvc/asks.go, symbol: Asks}
       - {file: internal/plansvc/asks.go, symbol: Answer}
+      - {file: internal/plansvc/revise.go, symbol: PutAsk}
+      - {file: internal/plansvc/closed.go, symbol: Closed}
     artifacts:
       - {type: "decision", target: "docs/decisions.md#one-ask-four-kinds-one-store-one-answer-path-carl-2026-12-17", title: "One ask: four kinds, one store, one answer path (Carl 2026-12-17)", relevance: "Every ask (question, proposal, review, your ask) lives in one store and is answered by one path; this node reads or answers through it.", implies: "A new kind of ask must fit the one store and the one answer path; no per-kind endpoint or per-kind card."}
       - {type: "decision", target: "docs/decisions.md#an-ask-is-a-blocker-node-the-blocking-call-is-its-sugar-carl-2026-12-18", title: "An ask is a blocker node; the blocking call is its sugar (Carl 2026-12-18)", relevance: "An ask is a node in the plan that blocks the step after it; the screen shows that node.", implies: "When the plan closes, its ask nodes go with it: a view of a finished ask must keep what came of them some other way."}
