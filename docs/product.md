@@ -109,6 +109,17 @@ person is, at any moment, of what is moving and what needs them.
   - A stream an ask starts in a subproject or a worktree is a child of
     that ask, in another directory, not a peer session: one tree, so
     ownership, done and spend run up one chain.
+  - **Ownership moves with the work** (Carl 2026-12-24). A node's maker
+    owns it until a chat picks it up; from then the chat that picked it
+    up owns it. A resource no chat has picked up is still its maker's
+    (the main agent's, say); once its chat picks it up, that chat owns it.
+    The owner changes its node, title and done-when included, at the
+    person's word or its own; it tells its parent what changed. Anyone
+    else who wants it changed, the parent included, proposes the change
+    to the owner: a proposal node waiting on that agent, which agrees,
+    changes it, or says why not. The parent's own power over a started
+    node is to stop it or hand it to another; when the two disagree, it
+    is the person's question.
   - A node sees its own branch whole and one line for each sibling (id,
     context, goal, the step under way, the files it touches, what it
     waits on), named by id and context, never a bare label; the whole
@@ -141,9 +152,9 @@ person is, at any moment, of what is moving and what needs them.
   person, another person, or a sub-agent.
 - **Sub-plans**: a sub-agent may break its own task into a DAG of its own,
   and update it as it learns, to keep each piece small and to delegate
-  further. It oversees that sub-plan as a main agent does. Its changes stay
-  inside its task: the task's title and done-when are its parent's to
-  change, and the parent sees the sub-plan as part of the whole.
+  further. It oversees that sub-plan as a main agent does, and the parent
+  sees the sub-plan as part of the whole. Its task, title and done-when
+  included, is its own to change once it has picked it up (Ownership).
 - **The person's tasks**: decisions, approvals, reviews, input only they
   have. The only things that wait on them.
 - **Artifact**: a file, document, plan, form or link a chat produces (the
@@ -432,7 +443,7 @@ issue; work that serves no flow waits.
 | ask | a top-level dund session, from its first message | none |
 | main agent | the session's agent | researches and works tasks itself by default (a step's `agent` defaults to `main`); conductor mode, where it only oversees, is off by default and runs one sub-agent at a time |
 | DAG | the session's plan: `needs`, cross-plan `<plan>#<step>`, `delegate: spawn` | the desk shows it as a list, not a graph |
-| sub-plans | a delegated step (`delegate: spawn`) becomes a plan of its own whose root is the step; a change of its title, done when or body reaches the owner as its contract | the desk does not show a sub-plan inside the whole |
+| sub-plans | a delegated step (`delegate: spawn`) becomes a plan of its own whose root is the step; a change of its title, done when or body reaches the owner as its contract | the desk does not show a sub-plan inside the whole; a parent edits a started node directly (the child is only told), and a sub-agent cannot change its own node even at the person's word: ownership does not move with the work |
 | owners | `blocked by: you`, a person's name, `child N`, `delegate` | another person is text only |
 | the person's tasks | ask steps (`ask`, `options`, `recommend`, `why`); proposals with versions, revise, withdraw | shown in three overlapping desk surfaces (the Plans window, Your asks, the Asks view) |
 | sub-agent chats | each sub-agent is a session (`<parent>.<n>`) the desk can open | no bubbles in the main chat that lead to it |
