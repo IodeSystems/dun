@@ -83,6 +83,53 @@ person is, at any moment, of what is moving and what needs them.
     done); a new concern opens it again.
   Spend, status, the title bar's up chain and "every conversation in
   its place" all follow the same tree.
+- **A node is one thing** (Carl 2026-12-24): a composable set of
+  features plus what it waits on, never a kind. Its features: an owner
+  (one chat), a done-when with evidence, a body (an artifact, versioned),
+  a chat of its own (a sub-agent of the owner), a priority, a time box.
+  What it **waits on**, one or more of: another node (`needs`, across
+  plans too), the person with a timeout, time (a cron, or a loop's
+  interval), a process or event (a job's exit, CI, a deploy check).
+  Several waits are all of them unless the node says any ("the build
+  ends or 20 minutes pass"). Task, question, proposal, watch, schedule
+  and loop are names for mixes: a question waits on the person; a
+  proposal is a body waiting on the person's approval, carried out by
+  its owner; a watch waits on a process with its box as the timeout; a
+  loop waits on an interval and is one node with a run log, not a node
+  per run. A wait on the person times out as the node says, set by the
+  question's size: a quick call takes its recommendation (decided for
+  the person, reversible), a direction never decides itself and only
+  reminds; others remind, go to the parent, or stop and report. Waits on
+  time are timers and waits on nodes and processes are events: nothing
+  polls. The desk draws a node by its features, so a new mix needs no
+  new screen.
+- **Ownership** (Carl 2026-12-24): every node has exactly one owner, and
+  only its owner acts on it. Others read it and send the owner a message
+  to change it; awareness is reading, acting is ownership.
+  - A stream an ask starts in a subproject or a worktree is a child of
+    that ask, in another directory, not a peer session: one tree, so
+    ownership, done and spend run up one chain.
+  - A node sees its own branch whole and one line for each sibling (id,
+    context, goal, the step under way, the files it touches, what it
+    waits on), named by id and context, never a bare label; the whole
+    tree only when it asks. dun tells both streams when two touch the
+    same file, and links rather than repeats a find another stream
+    already has.
+  - An artifact's chat edits that one artifact for its maker, which
+    stays its owner; each version is reported to it.
+  - A proposal's chat reads the person's answer and records it; the
+    proposal's owner carries it out.
+  - Something one stream finds in another's area goes to that owner,
+    which decides (now, low priority, not real); with no owner, to their
+    common parent.
+- **Done is an act** (Carl 2026-12-24): the person's, or the agent's
+  proposal of it. Marking an ask done resolves each of its open
+  normal-priority steps (done, dropped with why, or low priority), as one
+  review the agent drafts; nothing is dropped silently. A parent is done
+  when its children's normal work is. Low-priority steps outlive their
+  session: they stay on the low-priority list under their project (not
+  the worktree, which goes), their links to the archived session open it
+  read-only, and their file references are to the branch and commit.
 - **Context**: the directory an ask starts from.
 - **Ask**: what the person wants: something to happen, or an asset. Asks
   are not sorted into kinds.
@@ -418,7 +465,7 @@ side by side; the rest follow 1.
 | 2. Oversee, don't do | Conductor by default; research delegated; the main agent's own tools limited to the plan and hand-offs; sub-agents may sub-plan their task. Measured: the main agent's tool calls per ask. | F2, F9, F12 |
 | 3. Conversations | A sub-agent's messages to the main agent as bubbles that open its chat at that message; an artifact with its owner's chat (split pane, or two sub-tabs); review screens built from the chat's parts. | F6, F7 |
 | 4. Questions and decisions | One question artifact kind (size, state, the asking message, analysis, body: options, fields or a group of calls, answer history), replacing ask steps' choice bar; Needs you, each chat's open questions and decisions, and the decision log as filters over it. | F4, F13, F14 |
-| 5. Plans whole | The plan as a graph, a sub-plan inside the whole; a version picker and the difference between two versions. Every open plan at once is one selection of the same graph, with cross-session needs (`<plan>#<step>`) as its edges. A node is known by its id, never its label: a link is resolved to the plan's id when made and refused when a name matches two plans; in a view where a label is not unique, a node from another session carries its context and ask ("fix login · billing-api"). That view is the person's: an agent reads its own plan and the edges into and out of it, each other end as its plan's id, context, title and state. | F5 |
+| 5. Plans whole | The plan as a graph, a sub-plan inside the whole; a version picker and the difference between two versions. Every open plan at once is one selection of the same graph, with cross-session needs (`<plan>#<step>`) as its edges. A node is known by its id, never its label: a link is resolved to the plan's id when made and refused when a name matches two plans; in a view where a label is not unique, a node from another session carries its context and ask ("fix login · billing-api"). That view is the person's: an agent reads its own branch whole, one line for each sibling, and the edges into and out of it, each other end as its plan's id, context, title and state (Model, Ownership). | F5 |
 | 6. Traction and briefs | The evidence line per ask; a brief when a run goes long or fails; fires ranked first. | F8, F11 |
 
 ## Phase 0, step by step
