@@ -20,6 +20,7 @@ click "Start session here"
 click "Message"
 type "what does the about page say?"
 key Enter
+wait "stand-in model"
 look
 
 ## Script: asks
@@ -30,4 +31,5 @@ click "New ask"
 click "Message"
 type "what does the about page say?"
 key Enter
+wait "stand-in model"
 look
