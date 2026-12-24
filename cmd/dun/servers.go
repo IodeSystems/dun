@@ -657,6 +657,8 @@ func runControlCmd(ctx context.Context, h *harness.Harness, id, action string) s
 		return h.PlanAnswerCmd(action) // the person answered an ask on a step (harness/planask.go)
 	case "plan-xneed":
 		return h.PlanXNeedCmd(action) // another plan's step a step needs moved (harness/xneeds.go)
+	case "plan-raise":
+		return h.PlanRaiseCmd(action) // another plan's step needs a low-priority step of this plan (harness/xneeds.go)
 	case "plan-field":
 		return h.PlanFieldCmd(action) // the person edited an inline watch or render command (harness/livefield.go)
 	case "artifact":

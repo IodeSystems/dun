@@ -40,7 +40,7 @@ effort: low|medium|high, or 1.0-3.9 (1.5, 2.5, 3.5) · time: 20m (your estimate:
 done when: <a command in backticks that fails until the step is done: ` + "`go test ./x`" + ` passes; test behaviour, not that a file exists>
 account: <for done> / reason: <for block or drop> · for [!]: blocked by: you|<a person>|step N|child N (only "you" is waiting on you) · ready when: <what unblocks it>
 
-agent: main|sub (default main: the step is yours to work; sub hands it to a sub-agent) · isolation: shared|worktree (default shared) · skills: <name>, <name> (its sub-agent wears them; dunctl skill ls)
+priority: low (a side find or a "later": counted apart, not started on its own; with from: <the person's words>, why:, files:) · agent: main|sub (default main: the step is yours to work; sub hands it to a sub-agent) · isolation: shared|worktree (default shared) · skills: <name>, <name> (its sub-agent wears them; dunctl skill ls)
 <free body: context, links, notes>
 agent: sub is the signal a step can go to a sub-agent: dunctl plan go gives the ready ones to agents, up to agents.max
 (dunctl plan set-agent-max <n>), as many at once as needs: and files: allow; dunctl agent run --step N starts one.
@@ -49,7 +49,7 @@ On the person: [!] · blocked by: you · ask: <question> (options: a, b · recom
 `
 
 // Form is the form a plan's problems point to.
-const Form = `The form: "## <id> [<box>] <title>", then field lines (effort, time, needs, done when, account, reason, blocked by, ready when, replaces, rules, agent, isolation, skills, risks, files, provides, ask, options, recommend, doc, picks, why, track, delegate, budget, folder, watch, every, on change, artifact, render, on, propose, use, in reply to, kind, readings, decides, tldr, see), a blank line, the body.`
+const Form = `The form: "## <id> [<box>] <title>", then field lines (effort, time, needs, done when, account, reason, blocked by, ready when, replaces, rules, agent, isolation, skills, risks, files, provides, ask, options, recommend, doc, picks, why, track, delegate, budget, folder, watch, every, on change, artifact, render, on, propose, use, in reply to, kind, readings, decides, tldr, see, priority, from), a blank line, the body.`
 
 // Box is a status's box character.
 func Box(s taskgraph.Status) string {
@@ -197,7 +197,7 @@ var AskFields = []string{MetaAsk, MetaOptions, MetaRecommend, MetaDoc, MetaPicks
 // MetaXNeeds is among them: the text holds it, on the needs line
 // (xneeds.go).
 var dunFields = append([]string{MetaBlockedBy, MetaReadyWhen, MetaRules, MetaAgent, MetaIsolation, MetaSkills, MetaRisks, MetaFiles, MetaProvides,
-	MetaAsk, MetaOptions, MetaRecommend, MetaDoc, MetaPicks, MetaWhy, MetaTrack, MetaDelegate, MetaBudget, MetaFolder, MetaXNeeds}, MoreAskFields...)
+	MetaAsk, MetaOptions, MetaRecommend, MetaDoc, MetaPicks, MetaWhy, MetaTrack, MetaDelegate, MetaBudget, MetaFolder, MetaXNeeds, MetaPriority, MetaFrom}, MoreAskFields...)
 
 // Ask is the step's ask: its question ("" none).
 func Ask(n *taskgraph.Node) string { return meta(n, MetaAsk) }
@@ -764,10 +764,14 @@ func Doing(g *taskgraph.Graph) []*taskgraph.Node {
 	return out
 }
 
-// Ready is the ids that can start now.
+// Ready is the ids dun may start now: a low-priority step is left out
+// (priority.go), started only by the person, a need or an explicit start.
 func Ready(g *taskgraph.Graph) []string {
 	var out []string
 	for _, n := range g.Nodes {
+		if IsLow(n) {
+			continue // not started by dun on its own (priority.go)
+		}
 		if ok, _ := CanStart(g, n.ID); ok {
 			out = append(out, n.ID)
 		}

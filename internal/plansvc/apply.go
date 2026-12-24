@@ -98,6 +98,9 @@ func (s *Service) ApplyText(ctx context.Context, id, by, text string, person boo
 			n.Details = strings.TrimSpace(strings.TrimSpace(n.Details) + "\n\n" + note)
 			out.Errors = append(out.Errors, Problem{Step: sid, Msg: fmt.Sprintf("step %s stays open: %s (the output is a note in its body)", sid, c.Problem)})
 		}
+		for _, x := range planfile.Raise(&next) { // a need raises a low-priority step (priority.go)
+			out.Errors = append(out.Errors, Problem{Step: x.Step, Msg: RaisedWords(x.Step, x.Title, "step "+x.By)})
+		}
 		planfile.Stamp(&stored, &next)
 		for _, m := range ck.Moves {
 			if m.From == taskgraph.Done && m.To != taskgraph.Done && m.To != taskgraph.Dropped {

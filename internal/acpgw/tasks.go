@@ -918,6 +918,18 @@ func (h *taskHub) WriteCommands(id string, cmds ...proto.Command) error {
 				if err != nil {
 					return fmt.Errorf("plan-xneed: %w", err)
 				}
+			case "plan-raise":
+				var x proto.PlanRaiseCtl
+				if err := json.Unmarshal([]byte(p.Action), &x); err != nil {
+					return fmt.Errorf("plan-raise: %w", err)
+				}
+				err := h.service(id).Plan(id, "").Edit(ctx, func(g *taskgraph.Graph) error {
+					planfile.RaiseStep(g, x.Step)
+					return nil
+				})
+				if err != nil {
+					return fmt.Errorf("plan-raise: %w", err)
+				}
 			case "until":
 				h.setUntil(id, p.Action)
 			default:

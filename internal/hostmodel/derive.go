@@ -714,7 +714,7 @@ func Derive(inputs map[string]proto.ModelInput, o Options) []proto.Record {
 		if p == nil {
 			continue
 		}
-		pb := proto.PlanBody{Chat: id, Goal: p.Goal, Closed: p.Closed, Total: p.Total, Finished: n.done, Queued: p.Queued, Paused: p.Paused, Source: p}
+		pb := proto.PlanBody{Chat: id, Goal: p.Goal, Closed: p.Closed, Total: p.Total, Low: p.Low, Finished: n.done, Queued: p.Queued, Paused: p.Paused, Source: p}
 		for _, s := range p.Steps {
 			pb.Tasks = append(pb.Tasks, taskID(id, s.ID))
 		}
@@ -723,7 +723,7 @@ func Derive(inputs map[string]proto.ModelInput, o Options) []proto.Record {
 			s := p.Steps[j]
 			mark := MarkOf(s)
 			t := proto.Task{Plan: planID(id), Step: s.ID, Title: s.Title, Status: s.Status, Mark: mark, DoneWhen: s.DoneWhen,
-				Needs: s.Needs, BlockedBy: s.BlockedBy, Owner: s.Owner, Files: s.Files, Result: s.Result, Started: s.Started, BoxAt: s.BoxAt, Source: &p.Steps[j]}
+				Needs: s.Needs, BlockedBy: s.BlockedBy, Owner: s.Owner, Files: s.Files, Result: s.Result, Started: s.Started, BoxAt: s.BoxAt, Priority: s.Priority, From: s.From, Source: &p.Steps[j]}
 			for _, x := range s.XNeeds {
 				t.XNeeds = append(t.XNeeds, x.Plan+"#"+x.Step)
 			}

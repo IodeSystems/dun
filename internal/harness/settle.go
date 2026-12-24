@@ -215,6 +215,9 @@ func (h *Harness) settleOpen() string {
 				blocked = append(blocked, n.ID)
 				continue
 			case taskgraph.Todo:
+				if planfile.IsLow(n) {
+					continue // low priority: not started on its own
+				}
 				if ok, _ := planfile.CanStart(&g, n.ID); !ok {
 					continue // what it waits on is counted
 				}

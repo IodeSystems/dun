@@ -600,8 +600,8 @@ func (h *Harness) untilPlanCounts(ctx context.Context) (open, ready int) {
 		return 0, 0
 	}
 	for _, n := range g.Nodes {
-		if proto.IsAskNode(n.Details) {
-			continue // bookkeeping, not work (proto.AskTag)
+		if proto.IsAskNode(n.Details) || planfile.IsLow(n) && n.Status != taskgraph.Doing {
+			continue // bookkeeping, not work (proto.AskTag); low priority waits for someone to start it
 		}
 		switch n.Status {
 		case taskgraph.Todo, taskgraph.Blocked:

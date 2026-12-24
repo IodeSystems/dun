@@ -620,6 +620,9 @@ type PlanCounts struct {
 	Steps        int
 	Closed       int
 	BlockedOnYou []string
+	// Low is the open low-priority steps, counted apart: not in Steps
+	// (planfile priority.go).
+	Low int
 }
 
 // Open reports whether the plan has a step not closed.
@@ -635,6 +638,10 @@ func PlanCountsIn(g taskgraph.Graph) PlanCounts {
 	s := PlanCounts{Goal: g.Goal}
 	for _, n := range g.Nodes {
 		if proto.IsAskNode(n.Details) {
+			continue
+		}
+		if planfile.OpenLow(n) {
+			s.Low++
 			continue
 		}
 		s.Steps++

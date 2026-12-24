@@ -368,6 +368,9 @@ func askGuard(s, n *taskgraph.Node, add func(id, format string, a ...any)) {
 	}
 	if q == "" {
 		for _, k := range planfile.AskFields[1:] {
+			if k == planfile.MetaWhy && planfile.Meta(n, planfile.MetaPriority) != "" {
+				continue // a low-priority step, or one raised, says why it matters (planfile priority.go)
+			}
 			if planfile.Meta(n, k) != "" {
 				add(n.ID, "step %s: %s: is an ask's field, and the step has no ask: <question>", n.ID, k)
 				return

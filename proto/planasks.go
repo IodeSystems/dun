@@ -344,6 +344,20 @@ type PlanListing struct {
 	// from Plans, since nothing of them is open or waits on the person, so
 	// a surface can show what a finished ask did (its steps, their files).
 	Finished []OpenPlan `json:"finished,omitempty"`
+	// Low is the low-priority list (docs/product.md "Low priority, for
+	// what comes up on the way"): every open low-priority step of every
+	// plan listed, open or finished, the newest plan's first and each
+	// plan's in its order. Each opens its context (its plan, its from:).
+	Low []LowStep `json:"low,omitempty"`
+}
+
+// LowStep is a row of the low-priority list: the plan's session, name and
+// folder, and the step.
+type LowStep struct {
+	Session   string       `json:"session"`
+	Name      string       `json:"name,omitempty"`
+	Workspace string       `json:"workspace,omitempty"`
+	Step      OpenPlanStep `json:"step"`
 }
 
 // MaxFinishedPlans is how many finished plans a listing keeps.
@@ -362,7 +376,8 @@ type OpenPlan struct {
 	SpawnedByWorkspace string         `json:"spawned_by_workspace,omitempty"`
 	Goal               string         `json:"goal,omitempty"`
 	Closed             int            `json:"closed"`
-	Total              int            `json:"total"`
+	Total              int            `json:"total"`         // its steps but the open low-priority ones
+	Low                int            `json:"low,omitempty"` // its open low-priority steps, counted apart
 	Asks               int            `json:"asks,omitempty"`
 	Steps              []OpenPlanStep `json:"steps"`
 	At                 string         `json:"at,omitempty"` // the plan's last change, RFC3339 UTC
@@ -482,6 +497,13 @@ type OpenPlanStep struct {
 	// running. Its time against its box is now against these.
 	Started string `json:"started,omitempty"`
 	BoxAt   string `json:"box_at,omitempty"`
+	// Priority is its priority: "low", or "" normal (planfile priority.go);
+	// From, Why and See its context: the person's message it came from,
+	// why it matters, what it is about.
+	Priority string `json:"priority,omitempty"`
+	From     string `json:"from,omitempty"`
+	Why      string `json:"why,omitempty"`
+	See      string `json:"see,omitempty"`
 }
 
 // OpenPlanXNeed is a step's need on another plan's step: that plan (a
@@ -565,6 +587,17 @@ type PlanXNeedCtl struct {
 	StepTitle string `json:"step_title,omitempty"`
 	State     string `json:"state"`
 	Why       string `json:"why,omitempty"`
+}
+
+// PlanRaiseCtl is the control "plan-raise" the task layer sends a plan's
+// engine when another plan's step needs one of its low-priority steps
+// (docs/product.md "A plan that comes to need one raises it"): Step is
+// raised to normal priority, By is the step that needs it
+// ("<plan>#<step>") and ByTitle that plan's title and step's.
+type PlanRaiseCtl struct {
+	Step    string `json:"step"`
+	By      string `json:"by"`
+	ByTitle string `json:"by_title,omitempty"`
 }
 
 // PlanRefsReq is the operation of the peer op "plan_refs": the asking

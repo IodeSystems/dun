@@ -8,6 +8,7 @@ import (
 
 	"github.com/iodesystems/agentkit/taskgraph"
 
+	"github.com/iodesystems/dun/internal/planfile"
 	"github.com/iodesystems/dun/internal/plansvc"
 )
 
@@ -72,7 +73,7 @@ func (h *Harness) idleOpenNodes() string {
 	var lines []string
 	more := 0
 	for _, n := range g.Nodes {
-		if n.Owner != "" || !planOpen(n) || n.Status == taskgraph.Blocked {
+		if n.Owner != "" || !planOpen(n) || n.Status == taskgraph.Blocked || planfile.IsLow(n) {
 			continue
 		}
 		if len(lines) == idlePlanMax {

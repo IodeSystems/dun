@@ -27,6 +27,12 @@ func (h *xHost) WriteCommands(plan string, cmds ...proto.Command) error {
 	defer h.mu.Unlock()
 	for _, c := range cmds {
 		ctl := c.Payload.(*proto.ControlCmd)
+		if ctl.ID == "plan-raise" {
+			var r proto.PlanRaiseCtl
+			_ = json.Unmarshal([]byte(ctl.Action), &r)
+			h.ctls = append(h.ctls, plan+" raise "+r.Step+" "+r.By)
+			continue
+		}
 		var x proto.PlanXNeedCtl
 		_ = json.Unmarshal([]byte(ctl.Action), &x)
 		h.ctls = append(h.ctls, plan+" "+x.State+" "+x.Step+" "+x.Ref)

@@ -491,6 +491,8 @@ func (x *XNeeds) Sync(principal string) []error {
 			}
 		}
 	}
+	rerrs, rchanged := x.raises(principal, plans, byID, seen)
+	errs, changed = append(errs, rerrs...), changed || rchanged
 	x.mu.Lock()
 	for k := range x.sent {
 		if strings.HasPrefix(k, principal+"\x00") && !seen[k] {

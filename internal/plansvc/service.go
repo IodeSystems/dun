@@ -127,6 +127,7 @@ func (p storePlan) editData(ctx context.Context, f func(*taskgraph.Graph) error,
 		if err := CheckRefs(ctx, p.s.Refs, p.id, &cur, &next); err != nil {
 			return err
 		}
+		planfile.Raise(&next) // a need raises a low-priority step (priority.go)
 		planfile.Stamp(&cur, &next)
 		ev = p.event(&cur, &next)
 		d.Graph = next

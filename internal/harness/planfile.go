@@ -157,6 +157,10 @@ func (r *Harness) saveAs(g *taskgraph.Graph, text, skip string) error {
 	if err := r.noRefs(stored, g); err != nil { // a need on another plan, and no dund (xneeds.go)
 		return err
 	}
+	raised := planfile.Raise(g) // a need raises a low-priority step (planfile priority.go)
+	if r.lowFrom(stored, g) || len(raised) > 0 {
+		text = "" // the file is written from g: a text's priority: low would lower it again
+	}
 	planfile.Stamp(stored, g)
 	wrote := text == ""
 	if wrote {
@@ -183,6 +187,9 @@ func (r *Harness) saveAs(g *taskgraph.Graph, text, skip string) error {
 		return err
 	}
 	r.control.lastText = text
+	for _, x := range raised {
+		r.Tell(plansvc.RaisedNotice("", x.Step, x.Title, "step "+x.By))
+	}
 	r.skillStepsDone(stored, g) // task-mode skill extraction (skillextract.go)
 	r.queueTells(stored, g, skip)
 	if len(planfile.Unresolved(g)) > 0 {
@@ -687,4 +694,27 @@ func (r *Harness) pruneBashing() {
 			delete(r.control.bashing, c)
 		}
 	}
+}
+
+// lowFrom gives each low-priority step new in g with no from: the person's
+// latest message, the one it came up after (its context: planfile
+// priority.go): whether it gave any.
+func (r *Harness) lowFrom(stored, g *taskgraph.Graph) bool {
+	var id string
+	gave := false
+	for _, n := range g.Nodes {
+		if !planfile.IsLow(n) || planfile.Meta(n, planfile.MetaFrom) != "" || stored != nil && stored.Get(n.ID) != nil {
+			continue
+		}
+		if id == "" {
+			m := r.personMessages(1)
+			if len(m) == 0 {
+				return gave
+			}
+			id = m[0].ID
+		}
+		planfile.SetMeta(n, planfile.MetaFrom, id)
+		gave = true
+	}
+	return gave
 }

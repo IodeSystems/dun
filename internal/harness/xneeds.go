@@ -259,3 +259,29 @@ func waitsOnPlans(g *taskgraph.Graph) bool {
 	}
 	return false
 }
+
+// PlanRaiseCmd is the task layer's control plan-raise (proto.PlanRaiseCtl
+// as JSON): another plan's step needs low-priority step c.Step, which is
+// raised to normal priority (planfile priority.go). The notice that tells
+// the model follows the control (plansvc.RaisedNotice).
+func (h *Harness) PlanRaiseCmd(action string) string {
+	var c proto.PlanRaiseCtl
+	if err := json.Unmarshal([]byte(action), &c); err != nil {
+		return "plan-raise: the action is not JSON: " + err.Error()
+	}
+	id := strings.TrimSpace(c.Step)
+	r := h.root()
+	raised := false
+	err := r.planEdit(func(p *taskgraph.Graph) error {
+		raised = planfile.RaiseStep(p, id)
+		return nil
+	})
+	if err != nil {
+		return "plan-raise: " + err.Error()
+	}
+	r.settlePlan()
+	if !raised {
+		return "plan-raise: step " + id + " is not of low priority (already raised, or closed)"
+	}
+	return "plan-raise: step " + id + " raised from low, needed by " + c.By
+}

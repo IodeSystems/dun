@@ -55,6 +55,9 @@ func (r *Harness) goEligible(pl *taskgraph.Graph, todoOnly bool) []*taskgraph.No
 		}
 		switch n.Status {
 		case taskgraph.Todo:
+			if planfile.IsLow(n) {
+				continue // low priority: go leaves it for the person, a need, or its explicit start
+			}
 			if ok, _ := planfile.CanStart(pl, n.ID); ok {
 				out = append(out, n)
 			}

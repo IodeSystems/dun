@@ -66,6 +66,11 @@ func Listing(src ListingSource) proto.PlanListing {
 		byStep[a.Session][a.Step] = a.Kind
 		out.Asks = append(out.Asks, a)
 	}
+	type lowOf struct {
+		at   string
+		rows []proto.LowStep
+	}
+	var lows []lowOf
 	for _, p := range src.ListedPlans() {
 		g := p.Graph
 		if len(g.Nodes) == 0 {
@@ -74,6 +79,7 @@ func Listing(src ListingSource) proto.PlanListing {
 		op := proto.OpenPlan{Session: p.Session, Name: p.Name, Workspace: p.Workspace, SpawnedBy: p.SpawnedBy,
 			SpawnedByName: p.SpawnedByName, SpawnedByWorkspace: p.SpawnedByWorkspace, Goal: g.Goal,
 			Total: len(g.Nodes), Asks: len(byStep[p.Session])}
+		var low []proto.LowStep
 		if !p.At.IsZero() {
 			op.At = p.At.UTC().Format(time.RFC3339)
 		}
@@ -90,6 +96,10 @@ func Listing(src ListingSource) proto.PlanListing {
 		for _, n := range g.Nodes {
 			if n.Status == taskgraph.Done || n.Status == taskgraph.Dropped {
 				op.Closed++
+			}
+			if planfile.OpenLow(n) {
+				op.Low++ // counted apart: it keeps no ask from being done
+				op.Total--
 			}
 			st := proto.OpenPlanStep{ID: n.ID, Title: n.Title, Status: StepStatus(n.Status), Needs: slices.Clone(n.Needs),
 				Ask: byStep[p.Session][n.ID], DoneWhen: n.DoneWhen, Body: n.Details, Files: planfile.Files(n), Result: n.Result,
@@ -111,7 +121,17 @@ func Listing(src ListingSource) proto.PlanListing {
 					st.Retargeted = r // the change that made the watch it is now
 				}
 			}
+			if planfile.IsLow(n) {
+				st.Priority = planfile.PriorityLow
+			}
+			st.From, st.Why, st.See = planfile.Meta(n, planfile.MetaFrom), planfile.Meta(n, planfile.MetaWhy), planfile.Meta(n, planfile.MetaSee)
+			if planfile.OpenLow(n) {
+				low = append(low, proto.LowStep{Session: p.Session, Name: p.Name, Workspace: p.Workspace, Step: st})
+			}
 			op.Steps = append(op.Steps, st)
+		}
+		if len(low) > 0 {
+			lows = append(lows, lowOf{at: op.At, rows: low})
 		}
 		if op.Closed == op.Total {
 			out.Finished = append(out.Finished, op) // done: not an open plan
@@ -135,6 +155,10 @@ func Listing(src ListingSource) proto.PlanListing {
 		return a.At > b.At
 	})
 	sort.SliceStable(out.Asks, func(i, j int) bool { return out.Asks[i].At > out.Asks[j].At })
+	sort.SliceStable(lows, func(i, j int) bool { return lows[i].at > lows[j].at })
+	for _, l := range lows {
+		out.Low = append(out.Low, l.rows...)
+	}
 	sort.SliceStable(out.Finished, func(i, j int) bool { return out.Finished[i].At > out.Finished[j].At })
 	if len(out.Finished) > proto.MaxFinishedPlans {
 		out.Finished = out.Finished[:proto.MaxFinishedPlans]

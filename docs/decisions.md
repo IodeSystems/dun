@@ -11562,3 +11562,40 @@ Three findings of the owner sims (S17, S12, S9, S19), each an aw4 issue.
   agent. bash's description there says to run long work as a job from the
   start (timeout 0). Elsewhere the 5 min cap stays (Terminal-Bench's
   reason, exec.go).
+
+## Low priority is a step's field; a need raises it (Carl 2026-12-24)
+
+docs/product.md "Low priority, for what comes up on the way" built as
+`priority: low` on a plan step (planfile priority.go), not a state: the
+box stays `[ ]`. No later or icebox state existed to convert.
+
+- **Its context** is the step's own fields: `from:` (the person's message
+  it came after; dun's engine fills in the latest one's id for a new low
+  step with none), `why:` (allowed on a step with a priority, not only an
+  ask's), `files:` or `see:`.
+- **Counted apart**: the listing's Total leaves out open low steps and
+  `OpenPlan.Low` counts them, so a plan whose other steps are closed is
+  Finished and its ask done; the harness's PlanCounts likewise.
+- **Not started on its own**: planfile.Ready (and so the conductor and the
+  ready line), `plan go`, the until loop's counts, the settle check and the
+  turn-end list of open nodes skip it. The person starts it, or a need
+  raises it, or "work the low ones" (the agent takes the field off or
+  starts the step).
+- **A need raises it**: as any host keeps a plan, an open step of normal
+  priority whose own needs name an open low step sets it to
+  `priority: normal` (kept, so its why: stays legal and the file shows it
+  was raised) and the agent is told "raised from low: step N (…) … since
+  step M needs it" (dun's engine: a notice; plansvc.ApplyText: an Errors
+  line). Another plan's need (`<plan>#<step>`) raises it through its own
+  plan's engine: XNeeds.Sync sends the control `plan-raise` and wakes that
+  session with the same words, once while the step is low.
+- **The global list** is `PlanListing.Low`: every open low step of every
+  listed plan (open or finished), newest plan first, each plan's in its
+  order, with its session, name and folder; in the model each is a Task of
+  `priority: low` (Task.Priority, Task.From; PlanBody.Low). Ranking past
+  that order is the agent's proposal in why: (decided: no rank field until
+  a list is long enough to want one). The desk view waits.
+- **The prompt** (flowAsk, the chat only; the benchmark text is
+  unchanged): keep to the target; a find or a "later: …" is a
+  `priority: low` step with its context, said in one line ("queued for
+  later: …"); fixed inline only when trivial and inside the current change.

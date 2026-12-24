@@ -304,6 +304,12 @@ type Task struct {
 	// desk shows its time against its box from these, nothing derived.
 	Started string `json:"started,omitempty"`
 	BoxAt   string `json:"box_at,omitempty"`
+	// Priority is "low" for a step of low priority ("" normal), From the
+	// person's message it came from: the low-priority list is every open
+	// task of priority low, across every plan (docs/product.md "Low
+	// priority, for what comes up on the way").
+	Priority string `json:"priority,omitempty"`
+	From     string `json:"from,omitempty"`
 	// Step is the plan's own step, whole, for the panes that draw it today.
 	Source *OpenPlanStep `json:"source,omitempty"`
 }
@@ -338,7 +344,8 @@ type PlanBody struct {
 	Goal     string   `json:"goal,omitempty"`
 	Tasks    []string `json:"tasks"`
 	Closed   int      `json:"closed"`
-	Total    int      `json:"total"`
+	Total    int      `json:"total"`         // its steps but the open low-priority ones
+	Low      int      `json:"low,omitempty"` // its open low-priority steps, counted apart
 	Finished bool     `json:"finished,omitempty"`
 	Queued   bool     `json:"queued,omitempty"`
 	Paused   string   `json:"paused,omitempty"`
