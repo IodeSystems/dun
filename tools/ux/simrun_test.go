@@ -19,6 +19,7 @@ type fakeWorld struct {
 	files   map[string]string
 	capHit  bool
 	noClick map[string]bool
+	typing  time.Duration // what a type takes of the clock
 }
 
 func newFakeWorld() *fakeWorld {
@@ -29,6 +30,9 @@ func (w *fakeWorld) B(args ...string) (string, error) {
 	w.cmds = append(w.cmds, strings.Join(args, " "))
 	if args[0] == "click" && w.noClick[args[1]] {
 		return "nothing on screen is called " + args[1], os.ErrNotExist
+	}
+	if args[0] == "type" {
+		w.now = w.now.Add(w.typing)
 	}
 	if args[0] == "key" && args[1] == "Enter" {
 		w.sent = append(w.sent, w.now)
@@ -81,7 +85,7 @@ func fakeRunner(t *testing.T, w *fakeWorld, text string, llm simLLM) *simRunner 
 	}
 	r := &simRunner{sc: sc, w: w, llm: llm, scripted: llm == nil, composer: sc.Composer, quietFor: 8 * time.Second, stillFor: 45 * time.Second,
 		replyWait: 10 * time.Minute, poll: 2 * time.Second, maxSays: 4}
-	r.start, r.lastSend, r.deadline = w.now, w.now, w.now.Add(time.Hour)
+	r.start, r.lastSend, r.lastTyped, r.deadline = w.now, w.now, w.now, w.now.Add(time.Hour)
 	return r
 }
 
@@ -89,9 +93,11 @@ const burstSim = "# burst\nfixture: site\n\n## Setup\n- open site\n- say \"plan 
 	"## Owner\n- 20s: one\n- 20s: two\n- reply: three\n\n## Rules\n- none\n\n## Trap\nt\n\n## Pass\n- [setup] x\n- y\n"
 
 // A burst goes out on time while the agent works; a reply turn waits for
-// it to finish.
+// it to finish. Typing takes 7 s, and the gaps still are the scenario's:
+// they count from when the previous line's typing started.
 func TestSimRun_ScriptedTiming(t *testing.T) {
 	w := newFakeWorld()
+	w.typing = 7 * time.Second
 	r := fakeRunner(t, w, burstSim, nil)
 	t0 := w.now
 	if err := r.setup(); err != nil {
@@ -114,6 +120,16 @@ func TestSimRun_ScriptedTiming(t *testing.T) {
 	}
 	if r.stopped != "the script is over" {
 		t.Errorf("stopped: %q", r.stopped)
+	}
+	// The log says when each line's typing started: 20 s apart for the burst.
+	var typed []string
+	for _, e := range r.events {
+		if e.Kind == "turn" {
+			typed = append(typed, e.Typed)
+		}
+	}
+	if len(typed) != 3 || typed[0] == "" || typed[1] == "" {
+		t.Errorf("typed: %v", typed)
 	}
 	if w.now.Sub(t0) > 10*time.Minute {
 		t.Errorf("took %v of the fake clock", w.now.Sub(t0))

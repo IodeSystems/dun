@@ -85,6 +85,10 @@ type simEvent struct {
 	Text string `json:"text"`
 	OK   bool   `json:"ok"`
 	Out  string `json:"out,omitempty"`
+	// Typed is a turn's or say's +mm:ss when its typing started: a burst's
+	// gaps count from it, and T (when the send returned) lags it by the
+	// send's own time.
+	Typed string `json:"typed,omitempty"`
 }
 
 type simRunner struct {
@@ -95,7 +99,8 @@ type simRunner struct {
 	scripted  bool
 	dir       string
 	start     time.Time
-	lastSend  time.Time
+	lastSend  time.Time // Enter on the last line sent: replies are read from here
+	lastTyped time.Time // the last line's typing started: a burst's gaps count from here
 	composer  string
 	events    []simEvent
 	quietFor  time.Duration // transcripts unchanged this long, nothing busy: the agent is done
@@ -112,8 +117,10 @@ type simRunner struct {
 
 func (r *simRunner) log(kind, text string, ok bool, out string) {
 	now := r.w.Now()
-	d := now.Sub(r.start).Round(time.Second)
-	e := simEvent{At: now.UTC().Format(time.RFC3339Nano), T: fmt.Sprintf("+%02d:%02d", int(d.Minutes()), int(d.Seconds())%60), Kind: kind, Text: text, OK: ok, Out: cut(out, 2000)}
+	e := simEvent{At: now.UTC().Format(time.RFC3339Nano), T: r.offset(now), Kind: kind, Text: text, OK: ok, Out: cut(out, 2000)}
+	if (kind == "turn" || kind == "say") && ok {
+		e.Typed = r.offset(r.lastTyped)
+	}
 	r.events = append(r.events, e)
 	if r.dir != "" {
 		b, _ := json.Marshal(e)
@@ -122,8 +129,18 @@ func (r *simRunner) log(kind, text string, ok bool, out string) {
 			fmt.Fprintf(f, "%s\n", b)
 			f.Close()
 		}
-		fmt.Fprintf(os.Stderr, "ux sim: %s %s %s%s\n", e.T, kind, cut(text, 120), map[bool]string{true: "", false: " (FAILED: " + cut(out, 200) + ")"}[ok])
+		typed := ""
+		if e.Typed != "" {
+			typed = " (typed from " + e.Typed + ")"
+		}
+		fmt.Fprintf(os.Stderr, "ux sim: %s %s %s%s%s\n", e.T, kind, cut(text, 120), typed, map[bool]string{true: "", false: " (FAILED: " + cut(out, 200) + ")"}[ok])
 	}
+}
+
+// offset is t as +mm:ss from the run's start.
+func (r *simRunner) offset(t time.Time) string {
+	d := t.Sub(r.start).Round(time.Second)
+	return fmt.Sprintf("+%02d:%02d", int(d.Minutes()), int(d.Seconds())%60)
 }
 
 func (r *simRunner) state() (simState, error) {
@@ -200,6 +217,7 @@ func (r *simRunner) bTry(args ...string) (string, error) {
 
 // send types text into the composer and sends it.
 func (r *simRunner) send(text string) error {
+	r.lastTyped = r.w.Now()
 	if out, err := r.bTry("click", r.composer); err != nil {
 		return fmt.Errorf("the composer %q: %s", r.composer, out)
 	}
@@ -486,8 +504,10 @@ func (r *simRunner) owner() {
 				return
 			}
 		} else {
-			// A burst: sent on time, whatever the agent is doing.
-			if d := r.lastSend.Add(t.After).Sub(r.w.Now()); d > 0 {
+			// A burst: sent on time, whatever the agent is doing. The gap
+			// counts from when the previous line's typing started, as a
+			// person's does: clicking and typing take seconds of their own.
+			if d := r.lastTyped.Add(t.After).Sub(r.w.Now()); d > 0 {
 				r.w.Wait(d)
 			}
 			if r.w.CapHit() {
@@ -558,6 +578,7 @@ func runSimRun(args []string) error {
 		quietFor: 8 * time.Second, stillFor: 45 * time.Second, replyWait: *replyWait, poll: 2 * time.Second, maxSays: 4}
 	r.start = w.Now()
 	r.lastSend = r.start
+	r.lastTyped = r.start
 	r.deadline = r.start.Add(time.Duration(*maxMinutes) * time.Minute)
 	_ = os.Remove(filepath.Join(*dir, "owner.jsonl"))
 	meta := simRunMeta{Sim: sc.Name, Started: r.start.UTC().Format(time.RFC3339), StartNanos: r.start.UnixNano(),
