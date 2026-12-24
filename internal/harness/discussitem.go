@@ -197,6 +197,7 @@ func itemBrief(g *taskgraph.Graph, n *taskgraph.Node, ref string, it ItemInfo) s
 			"It goes to your parent, which proposes it to the person; tell them so.\n")
 	}
 	b.WriteString(askParentLine)
+	b.WriteString("- " + withPerson)
 	b.WriteString("- Your replies go to the person, not to your parent. When the discussion ends, your reply then is your report to your parent: " +
 		"what they asked, what you answered and what changed.\n" +
 		"- Anything beyond this item, the person takes to your parent.\n\n" +

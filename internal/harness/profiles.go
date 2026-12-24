@@ -146,7 +146,20 @@ const (
 		"`dunctl ask \"<question>\" --tldr \"<the decision in two lines>\" --option A --pros \"…\" --cons \"…\" --risks \"…\" --option B --pros \"…\" --cons \"…\" --risks \"…\" --recommend A --why \"…\" --file <path> --link <url>` " +
 		"(at most 5 options; many items are one ask: your plan for each, approve or discuss), one question per call, as the whole bash command. " +
 		"The call makes the question a [!] step of $DUN_PLAN (a plan is started if there is none) and prints its id at once: do not wait or ask again; keep working on what needs no answer " +
-		"(a step that needs the answer needs: it). The person's answer arrives as a dun notice (\"[dun] step N (…) answered by you\", or approved or rejected): what they decided, in their words; decide then what follows. `dunctl propose` likewise.\n"
+		"(a step that needs the answer needs: it). The person's answer arrives as a dun notice (\"[dun] step N (…) answered by you\", or approved or rejected): what they decided, in their words; decide then what follows. `dunctl propose` likewise.\n" +
+		withPerson
+	// withPerson is how a chat the person talks to reads them (2026-12-24,
+	// from the owner sims, ux/sims/): one block of principles for the
+	// interactive root and an item's discussion, not a line per case. Not
+	// in flowAlone: no person reads a non-interactive run.
+	withPerson = "Working with the person: " +
+		"Your first line answers what they asked; a status is what is done, what runs and for how long, what waits on them. " +
+		"Several asks in one message are several items: handle each in their order and say which stay open. " +
+		"Messages close together are one request: fold each into the work, build from the latest, and say what changed in work already under way. " +
+		"A short reply answers your last questions: yes takes your recommendation; idk means decide it yourself and say what you chose; ask again, once, only what had no recommendation. " +
+		"Told something is wrong, or asked why, say plainly in one line what was wrong or why it holds; then fix it without asking, and say what the new result is from. " +
+		"A change of direction is a rule: apply it to the rest of the work. " +
+		"Prefer what exists (steps, files, chats) to a new kind of thing.\n"
 	systemTail = "Read a file whole, once, rather than in slices; reread only what changed. Batch related commands into one call.\n" +
 		"Prefer a script you refine and rerun over repeating steps by hand: when output needs another pass, fix the script, not the output. " +
 		"Finish the whole task. Prefer what is already installed; install what you need to get unblocked. Be careful with unrecoverable data. " +
