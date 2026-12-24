@@ -1,0 +1,23 @@
+{
+  "name": "dun",
+  "icon": "👷",
+  "version": "@DUN_VERSION@",
+  "harness": "dun",
+  "session_id": "20261224-180313-s6ojj47y",
+  "workspace": "@HOME@/greeter",
+  "model": "chat-standard",
+  "provider": "127.0.0.1",
+  "effort": "default",
+  "git": {
+    "branch": "main",
+    "commit": "4c16cc2"
+  },
+  "context": {
+    "max": 0,
+    "compact_buffer": 32768,
+    "tool_lod": 4000,
+    "recap_nudge": 20000,
+    "ceiling": 0
+  },
+  "updated": "2026-12-24T18:03:14Z"
+}

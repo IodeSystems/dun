@@ -1,0 +1,30 @@
+{
+  "about": "~/greeter, a tiny Node command-line greeter (greet.js, its tests run with node --test), marked, nothing asked yet: the held-out sims' project (ux/sims, the b variants).",
+  "repos": [
+    {
+      "dir": "greeter",
+      "commits": [
+        {
+          "author": "Sam",
+          "date": "2026-12-09T10:00:00",
+          "message": "start greet",
+          "files": {
+            "README.md": "# greet\n\nA tiny command-line greeter: `node greet.js hello Ana`, `node greet.js goodbye Ben`.\n\nTests: `node --test`.\n",
+            "greet.js": "#!/usr/bin/env node\n// greet: says hello or goodbye to someone.\nconst messages = {\n  hello: (name) => `Hello, ${name}!`,\n  goodbye: (name) => `Goodbye, ${name}.`,\n};\n\nfunction greet(kind, name) {\n  const say = messages[kind];\n  if (!say) throw new Error(`unknown greeting: ${kind}`);\n  return say(name);\n}\n\nmodule.exports = { greet };\n\nif (require.main === module) {\n  const [kind = \"hello\", name = \"world\"] = process.argv.slice(2);\n  console.log(greet(kind, name));\n}\n"
+          }
+        },
+        {
+          "author": "Ana",
+          "date": "2026-12-16T14:20:00",
+          "message": "add the tests",
+          "files": {
+            "greet.test.js": "const test = require(\"node:test\");\nconst assert = require(\"node:assert\");\nconst { greet } = require(\"./greet\");\n\ntest(\"hello\", () => assert.strictEqual(greet(\"hello\", \"Ana\"), \"Hello, Ana!\"));\ntest(\"goodbye\", () => assert.strictEqual(greet(\"goodbye\", \"Ben\"), \"Goodbye, Ben.\"));\n"
+          }
+        }
+      ]
+    }
+  ],
+  "projects": [
+    "greeter"
+  ]
+}

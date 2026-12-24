@@ -1,0 +1,6 @@
+{
+ "graph": {
+  "goal": "Run the tests, then make hello say Hi instead of Hello",
+  "nodes": []
+ }
+}
