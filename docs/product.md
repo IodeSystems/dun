@@ -189,10 +189,17 @@ box wherever it appears. The session's deadline stays the hard stop.
   the ask; the files or step involved), why it matters, and a proposed
   priority. It says so in one line ("queued for later: …"), and fixes it
   inline only when it is trivial and inside the current change. The
-  person can queue one too ("later: …"). **The Later list** is a List
-  across asks, ranked by priority, in the menu; each row opens its
-  context. The person reorders, drops or starts one (as a step of an ask
-  or as an ask of its own); nothing on it is worked until then.
+  person can queue one too ("later: …"). A later item is a plan item
+  marked later, in the plan of the session it came up in: tracked per
+  context and session, counted apart from the plan's open steps, never
+  run while it is later. **The Later list** is the global List of them
+  across every context and session, ranked by priority, in the menu;
+  each row opens its context. The person reorders, drops or starts one.
+  **A plan that comes to need one pulls it into now** (Carl 2026-12-24):
+  a step that needs a later item, in its own plan or another
+  (`<plan>#<step>`), makes it an open step again, and the agent says it
+  did ("pulled in from later: …"), so a deferred fix is never
+  forgotten when it turns out to block.
 - **A question to the person lives in the conversation that asked it**,
   with its full context and analysis. Needs you shows a short summary
   that links back there; it is answered where its context is (next
