@@ -162,7 +162,7 @@ func TestPropose_DuplicateRefusedNamingRevise(t *testing.T) {
 	o := post("two")
 	o.Use = "Post to #team about Friday's work!"
 	_, err := s.Propose(ctx, "p", "p", o)
-	if err == nil || !strings.Contains(err.Error(), "step 1 already proposes this") || !strings.Contains(err.Error(), "dunctl revise 1") {
+	if err == nil || !strings.Contains(err.Error(), "pa1 (step 1) is pending for this") || !strings.Contains(err.Error(), "dunctl revise pa1") {
 		t.Fatalf("a duplicate: %v", err)
 	}
 	o.Use = "post to #team about Friday's work, please"
@@ -174,8 +174,47 @@ func TestPropose_DuplicateRefusedNamingRevise(t *testing.T) {
 		t.Fatalf("another use: %v", err)
 	}
 	p := storePlan{s: s, id: "p", by: "p"}
-	if err := p.Edit(ctx, ReviseStep("2", post("x"))); err == nil || !strings.Contains(err.Error(), "step 1 already proposes") {
+	if err := p.Edit(ctx, ReviseStep("2", post("x"))); err == nil || !strings.Contains(err.Error(), "step 1 is pending for this") {
 		t.Fatalf("a revision onto another pending one: %v", err)
+	}
+}
+
+// A change to a pending proposal proposed again, its use reworded but its
+// target the same (i_1mamp6s8kc36majc684sc4, sim S9: "0.5 release note
+// (revised)" beside "0.5 release note"), is refused, pointing to revise
+// with the proposal's id. One draft for another use, or a one-word name
+// with another use, is a new proposal.
+func TestPropose_SameTargetRefusedPointingToRevise(t *testing.T) {
+	s, _, _ := proposeHost(t)
+	ctx := context.Background()
+	note := ProposeOpts{Artifacts: []proto.Artifact{{Name: "0.5 release note", Text: "Lumen 0.5 is out."}},
+		Use: "post to #announce with ./post.sh, on Friday 2026-12-25 in the morning", Why: "0.5 is deployed", TLDR: "the note", Risks: "none"}
+	if _, err := s.Propose(ctx, "p", "p", note); err != nil {
+		t.Fatal(err)
+	}
+	again := note
+	again.Artifacts = []proto.Artifact{{Name: "0.5 release note (revised)", Text: "Lumen 0.5 is out. Archive is opt-in."}}
+	again.Use = "post release/announce-0.5.txt to #announce now with ./post.sh"
+	_, err := s.Propose(ctx, "p", "p", again)
+	if err == nil || !strings.Contains(err.Error(), "pa1 (step 1) is pending for this") || !strings.Contains(err.Error(), "dunctl revise pa1") ||
+		!strings.Contains(err.Error(), "a revision, not a second proposal") {
+		t.Fatalf("the same note again: %v", err)
+	}
+	pr := ProposeOpts{Artifacts: []proto.Artifact{{Link: "https://github.com/o/r/pull/12", Version: "3f2a9c1d00"}}, Use: "merge it", Why: "green", TLDR: "t", Risks: "none"}
+	if _, err := s.Propose(ctx, "p", "p", pr); err != nil {
+		t.Fatal(err)
+	}
+	pr.Use = "reply to Dana about it in #beta"
+	if _, err := s.Propose(ctx, "p", "p", pr); err != nil {
+		t.Fatalf("one draft for another use is a new proposal: %v", err)
+	}
+	if _, err := s.Propose(ctx, "p", "p", post("x")); err != nil {
+		t.Fatalf("a one-word name, another use: %v", err)
+	}
+	o := post("y")
+	o.Use = "reply to Dana in #eng"
+	if _, err := s.Propose(ctx, "p", "p", o); err != nil {
+		t.Fatalf("the same one-word name, another use: %v", err)
 	}
 }
 

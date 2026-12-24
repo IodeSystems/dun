@@ -315,7 +315,7 @@ func (s *Service) Propose(ctx context.Context, id, by string, o ProposeOpts) (pr
 		d.Asked[step] = planfile.AskKey(sn)
 	})
 	if err != nil {
-		return proto.Proposed{}, err
+		return proto.Proposed{}, NameDup(err, func(step string) string { return s.proposalID(id, step) })
 	}
 	ask, err := ProposalAsk(&n)
 	if err == nil {
@@ -329,6 +329,21 @@ func (s *Service) Propose(ctx context.Context, id, by string, o ProposeOpts) (pr
 		return planfile.SetStatus(g, step, taskgraph.Dropped, "the proposal was not kept")
 	})
 	return proto.Proposed{}, fmt.Errorf("propose: the proposal was not kept: %w", err)
+}
+
+// proposalID is the id of plan id's open proposal on step ("" none, or
+// a host whose asks are not an Asks).
+func (s *Service) proposalID(id, step string) string {
+	as, ok := s.Asks.(*Asks)
+	if !ok {
+		return ""
+	}
+	for _, r := range as.All() {
+		if r.Session == id && r.Step == step && len(r.Artifacts) > 0 {
+			return r.ID
+		}
+	}
+	return ""
 }
 
 // linksOf are the artifacts' links.

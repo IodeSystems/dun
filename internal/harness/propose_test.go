@@ -118,6 +118,32 @@ func TestPropose_OnlyThePersonApproves(t *testing.T) {
 	}
 }
 
+// A change to a pending proposal proposed again beside it (sim S9,
+// i_1mamp6s8kc36majc684sc4: "0.5 release note (revised)", its use
+// reworded) is refused, naming the pending one's id and dunctl revise;
+// nothing new waits on the person. The conductor's prompt says a change
+// to a pending proposal is a revision.
+func TestPropose_AChangeToAPendingOneIsARevision(t *testing.T) {
+	parallel(t)
+	h, link := proposeHarness(t)
+	got, msg := proposeCall(t, h, h.control.token, map[string]any{"name": "0.5 release note", "text": "Lumen 0.5 is out.",
+		"use": "post to #announce with ./post.sh, on Friday 2026-12-25 in the morning", "why": "0.5 is deployed", "tldr": "the note", "risks": "none"})
+	if msg != "" || !strings.Contains(got, `"id":"pa1"`) {
+		t.Fatalf("propose: %q %q", got, msg)
+	}
+	_, msg = proposeCall(t, h, h.control.token, map[string]any{"name": "0.5 release note (revised)", "text": "Lumen 0.5 is out. Archive is opt-in.",
+		"use": "post release/announce-0.5.txt to #announce now with ./post.sh", "why": "the person asked", "tldr": "the note, opt-in", "risks": "none"})
+	if !strings.Contains(msg, "pa1 (step 1) is pending for this") || !strings.Contains(msg, "dunctl revise pa1") {
+		t.Fatalf("a second proposal for the same note: %q", msg)
+	}
+	if n := len(link.asks.All()); n != 1 {
+		t.Fatalf("one proposal waits, not %d", n)
+	}
+	if !strings.Contains(flowAsk, "a change to a pending proposal is `dunctl revise <id>`") {
+		t.Fatalf("the conductor's propose line: %s", flowAsk)
+	}
+}
+
 // A sub-agent cannot propose: its parent does.
 func TestPropose_ChildRefused(t *testing.T) {
 	parallel(t)

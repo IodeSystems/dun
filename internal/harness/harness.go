@@ -645,6 +645,10 @@ type Harness struct {
 	sideCalls *sideCallStats
 	// sideWarned holds the side-call failures already logged (sideguard.go).
 	sideWarned sync.Map
+	// proposals are the root's proposal ids by their step (propose.go), so
+	// a refused second proposal names the one to revise; an engine
+	// restarted names it by its step.
+	proposals sync.Map
 	// personMsgs counts the person's messages (SayAs, AskAs): a job whose
 	// progress reports hit their hourly cap wakes the agent again after the
 	// next one (bgjob.go, sendReport).

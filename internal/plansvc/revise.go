@@ -213,8 +213,12 @@ func pendingProposal(n *taskgraph.Node) bool {
 	return n != nil && planfile.IsProposal(n) && n.Status == taskgraph.Blocked
 }
 
-// DuplicateOf is the pending proposal step of g that o matches (the same
-// use, or one near-identical: nil none), skipping step except.
+// DuplicateOf is the pending proposal step of g that o matches (nil
+// none), skipping step except: the same use or one near-identical, or the
+// same target (i_1mamp6s8kc36majc684sc4, sim S9: a changed note proposed
+// again as "0.5 release note (revised)" with a reworded use): an
+// artifact's name near-identical. A one-word name ("post", "reply")
+// names no target of its own.
 func DuplicateOf(g *taskgraph.Graph, o ProposeOpts, except string) *taskgraph.Node {
 	want := words(oneLine(o.Use))
 	for i := range g.Nodes {
@@ -222,18 +226,66 @@ func DuplicateOf(g *taskgraph.Graph, o ProposeOpts, except string) *taskgraph.No
 		if n.ID == except || !pendingProposal(n) {
 			continue
 		}
-		if near(want, words(planfile.Use(n))) {
+		if near(want, words(planfile.Use(n))) || sameTarget(o.Artifacts, n) {
 			return n
 		}
 	}
 	return nil
 }
 
+// sameTarget: an artifact of as is named as one of proposal step n's, by
+// a name of two words or more near-identical to it. A link is not a
+// target: one draft may be proposed for two uses (mark it ready, reply
+// about it).
+func sameTarget(as []proto.Artifact, n *taskgraph.Node) bool {
+	have, err := planfile.Artifacts(n)
+	if err != nil {
+		return false
+	}
+	for _, a := range as {
+		name := words(oneLine(a.Name))
+		if len(name) < 2 {
+			continue
+		}
+		for _, h := range have {
+			if near(name, words(h.Name)) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// DupError is the refusal of a proposal matching pending step Step
+// (DuplicateOf): the change is a revision of it. ID is its proposal's id
+// when the host knows it ("" names it by its step).
+type DupError struct {
+	Step, Title, ID string
+}
+
+func (e *DupError) Error() string {
+	ref, what := e.Step, "step "+e.Step
+	if e.ID != "" {
+		ref, what = e.ID, e.ID+" (step "+e.Step+")"
+	}
+	return fmt.Sprintf("%s is pending for this (%q), waiting on the person: a change to it is a revision, not a second proposal. "+
+		"Change it with dunctl revise %s and the new artifacts, use, why, tldr and risks; or take it back, dunctl withdraw %s --reason \"…\", and propose anew",
+		what, e.Title, ref, ref)
+}
+
 // dupErr is the refusal of a proposal matching pending step n.
 func dupErr(n *taskgraph.Node) error {
-	return fmt.Errorf("step %s already proposes this (%q) and waits on the person: revise it instead, "+
-		"dunctl revise %s with the new artifacts, use, why, tldr and risks; or take it back, dunctl withdraw %s --reason \"…\", and propose anew",
-		n.ID, n.Title, n.ID, n.ID)
+	return &DupError{Step: n.ID, Title: n.Title}
+}
+
+// NameDup gives err's DupError, if it is one, the id of its proposal
+// (idOf its step: "" not known).
+func NameDup(err error, idOf func(step string) string) error {
+	var d *DupError
+	if errors.As(err, &d) && d.ID == "" && idOf != nil {
+		d.ID = idOf(d.Step)
+	}
+	return err
 }
 
 // words are s's words, lower case, without punctuation.

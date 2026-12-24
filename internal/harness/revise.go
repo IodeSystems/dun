@@ -82,7 +82,7 @@ func (h *Harness) reviseProposal(ctx context.Context, step, by string, o plansvc
 	}
 	before := *prev
 	if err := r.planEdit(plansvc.ReviseStep(step, o)); err != nil {
-		return "", err
+		return "", plansvc.NameDup(err, r.proposalID)
 	}
 	r.settlePlan()
 	cur := r.currentPlan()

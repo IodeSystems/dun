@@ -96,7 +96,7 @@ func (h *Harness) propose(ctx context.Context, o plansvc.ProposeOpts) (proto.Pro
 		}
 		return edit(g)
 	}); err != nil {
-		return proto.Proposed{}, err
+		return proto.Proposed{}, plansvc.NameDup(err, r.proposalID)
 	}
 	r.settlePlan()
 	cur := r.currentPlan()
@@ -117,7 +117,16 @@ func (h *Harness) propose(ctx context.Context, o plansvc.ProposeOpts) (proto.Pro
 		r.settlePlan()
 		return proto.Proposed{}, fmt.Errorf("propose: the proposal was not kept (step %s dropped): %w", step, err)
 	}
+	r.proposals.Store(step, id)
 	return proto.Proposed{ID: id, Status: proto.ProposalPending, Step: step}, nil
+}
+
+// proposalID is the id of the proposal on step, as this engine proposed
+// it ("" not known).
+func (h *Harness) proposalID(step string) string {
+	id, _ := h.root().proposals.Load(step)
+	s, _ := id.(string)
+	return s
 }
 
 // proposalStatus is proposal id's status as dund keeps it (a sub-agent
