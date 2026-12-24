@@ -331,6 +331,9 @@ func TestSimRun_SeedIsQuietBeforeAnySend(t *testing.T) {
 	if r.quiet(simState{Busy: true, LastWrite: w.now.UnixNano()}) {
 		t.Error("nothing sent but busy: quiet")
 	}
+	if !r.quiet(simState{Busy: true, LastWrite: w.now.Add(-time.Minute).UnixNano()}) {
+		t.Error("nothing sent, busy by dund's word but still a minute: not quiet")
+	}
 }
 
 // The judge's transcript has a touched chat whole, its seed marked; an

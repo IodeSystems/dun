@@ -165,15 +165,16 @@ func (r *simRunner) waitFor(limit time.Duration, ok func(simState) bool) (simSta
 // ends on signal_state waiting_on_other), so transcripts still for
 // stillFor are quiet too.
 func (r *simRunner) quiet(st simState) bool {
+	still := r.w.Now().Sub(time.Unix(0, st.LastWrite))
 	if !r.sentAny {
 		// Nothing sent this run: the answer to reply to is the seed's
-		// (a fixture's session that already ends on the trap).
-		return !st.Busy
+		// (a fixture's session that already ends on the trap). dund
+		// can call a loaded session busy too: still is quiet.
+		return !st.Busy || (r.stillFor > 0 && still >= r.stillFor)
 	}
 	if len(st.Said) == 0 && !st.Asking {
 		return false
 	}
-	still := r.w.Now().Sub(time.Unix(0, st.LastWrite))
 	if st.Busy {
 		return r.stillFor > 0 && still >= r.stillFor
 	}

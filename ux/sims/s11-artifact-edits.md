@@ -27,14 +27,13 @@ tunes: the artifact chat's prompt ("resolve the person's concerns about this art
 
 ## Setup
 The draft is seeded (Files), and the ask's plan gets one step with the file
-on it, so the desk lists announce.html as the ask's artifact: Discuss this
+on it, so the desk lists announce.html in the ask's Artifacts: its Discuss
 opens the artifact's own chat. The edits are the test, not the setup.
 
 - open site
 - say "announce.html is the launch post draft. plan one step for it: review the launch post, files: announce.html, waiting on me. dont change the file yet"
 - until quiet 8m
-- click "announce.html"
-- click "Discuss this"
+- click "Discuss announce.html"
 - composer "Ask about this item"
 
 ## Owner
