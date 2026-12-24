@@ -79,7 +79,7 @@ func fakeRunner(t *testing.T, w *fakeWorld, text string, llm simLLM) *simRunner 
 	if err != nil {
 		t.Fatal(err)
 	}
-	r := &simRunner{sc: sc, w: w, llm: llm, scripted: llm == nil, composer: sc.Composer, quietFor: 8 * time.Second,
+	r := &simRunner{sc: sc, w: w, llm: llm, scripted: llm == nil, composer: sc.Composer, quietFor: 8 * time.Second, stillFor: 45 * time.Second,
 		replyWait: 10 * time.Minute, poll: 2 * time.Second, maxSays: 4}
 	r.start, r.lastSend, r.deadline = w.now, w.now, w.now.Add(time.Hour)
 	return r
@@ -298,5 +298,23 @@ func TestSummarize(t *testing.T) {
 	}
 	if short.Pass != 1 || short.Fail != 2 || short.Unjudged != 2 || short.Rate < 0.33 || short.Rate > 0.34 {
 		t.Errorf("short: %+v", short)
+	}
+}
+
+// dund saying busy after the turn has ended (and gone still) is quiet.
+func TestSimRun_StaleBusyIsQuietOnceStill(t *testing.T) {
+	w := newFakeWorld()
+	r := fakeRunner(t, w, burstSim, nil)
+	st := simState{Busy: true, Said: []simSaid{{Text: "asked you"}}, LastWrite: w.now.Add(-10 * time.Second).UnixNano()}
+	if r.quiet(st) {
+		t.Error("busy and still 10 s: quiet")
+	}
+	st.LastWrite = w.now.Add(-50 * time.Second).UnixNano()
+	if !r.quiet(st) {
+		t.Error("busy but still 50 s: not quiet")
+	}
+	st.Busy, st.LastWrite = false, w.now.Add(-9*time.Second).UnixNano()
+	if !r.quiet(st) {
+		t.Error("idle and still 9 s: not quiet")
 	}
 }

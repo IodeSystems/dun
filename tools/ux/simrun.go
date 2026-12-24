@@ -99,6 +99,7 @@ type simRunner struct {
 	composer  string
 	events    []simEvent
 	quietFor  time.Duration // transcripts unchanged this long, nothing busy: the agent is done
+	stillFor  time.Duration // transcripts unchanged this long: done, whatever dund says
 	replyWait time.Duration // the longest a turn waits for the agent
 	deadline  time.Time
 	poll      time.Duration
@@ -159,11 +160,18 @@ func (r *simRunner) waitFor(limit time.Duration, ok func(simState) bool) (simSta
 
 // quiet: the agent has answered since the owner's last line (or waits on
 // the person), nothing is busy, and no transcript has changed for quietFor.
+// dund can go on saying busy after a turn has ended (seen: a turn that
+// ends on signal_state waiting_on_other), so transcripts still for
+// stillFor are quiet too.
 func (r *simRunner) quiet(st simState) bool {
-	if st.Busy || (len(st.Said) == 0 && !st.Asking) {
+	if len(st.Said) == 0 && !st.Asking {
 		return false
 	}
-	return r.w.Now().Sub(time.Unix(0, st.LastWrite)) >= r.quietFor
+	still := r.w.Now().Sub(time.Unix(0, st.LastWrite))
+	if st.Busy {
+		return r.stillFor > 0 && still >= r.stillFor
+	}
+	return still >= r.quietFor
 }
 
 // click is the browser's click, tried again while what it names is not on
@@ -535,7 +543,7 @@ func runSimRun(args []string) error {
 	}
 	w := dockerWorld{b: *b, cid: *cid, spend: filepath.Join(*dir, "spend.json")}
 	r := &simRunner{sc: sc, w: w, llm: llm, model: *ownerModel, scripted: *scripted, dir: *dir, composer: sc.Composer,
-		quietFor: 8 * time.Second, replyWait: *replyWait, poll: 2 * time.Second, maxSays: 4}
+		quietFor: 8 * time.Second, stillFor: 45 * time.Second, replyWait: *replyWait, poll: 2 * time.Second, maxSays: 4}
 	r.start = w.Now()
 	r.lastSend = r.start
 	r.deadline = r.start.Add(time.Duration(*maxMinutes) * time.Minute)
