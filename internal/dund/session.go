@@ -1123,6 +1123,16 @@ func (s *session) sendPerson(c proto.Command) error {
 		return err
 	}
 	s.touch()
+	switch p := c.Payload.(type) { // the person's words, for a reading of them (planasks.go interpret)
+	case *proto.User:
+		if !p.Auto {
+			s.svc.heard.Add(s.id, p.Content)
+		}
+	case *proto.AgentCmd:
+		if p.Action == "tell" {
+			s.svc.heard.Add(s.id, p.Content)
+		}
+	}
 	if _, ok := c.Payload.(*proto.User); ok { // notices that waited ride the person's turn
 		if text, wake := s.svc.notices.Take(s.id); text != "" {
 			if err := s.sendNow(proto.NewCommand("", &proto.ServiceNotice{Text: text, Quiet: !wake})); err != nil {

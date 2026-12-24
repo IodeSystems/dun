@@ -164,7 +164,34 @@ type ProposalQuery struct {
 	// it (ProposalEdit.By).
 	Withdraw string `json:"withdraw,omitempty"`
 	By       string `json:"by,omitempty"`
+	// Interpret (peer op "proposal_interpret"): what the proposal's chat
+	// took the person's words to mean.
+	Interpret *Interpretation `json:"interpret,omitempty"`
 }
+
+// Interpretation is what a proposal's own chat took the person's words
+// about it to mean (docs/product.md "A proposal's answer is read by its
+// own chat", Carl 2026-12-24): As (InterpretApproved, …), the person's
+// Words as quoted from their Message (its id), a Note, who read it (By,
+// "agent #3") and when. The host keeps it on the proposal's record only
+// when the words are among what the person said to the session (dund's
+// heard record), so an approval cannot be made without a real message.
+type Interpretation struct {
+	As      string `json:"as"`
+	Message string `json:"message"`
+	Words   string `json:"words"`
+	Note    string `json:"note,omitempty"`
+	By      string `json:"by,omitempty"`
+	At      string `json:"at,omitempty"`
+}
+
+// The readings an Interpretation takes.
+const (
+	InterpretApproved   = "approved"
+	InterpretRevised    = "revised"
+	InterpretRetargeted = "retargeted"
+	InterpretWithdrawn  = "withdrawn"
+)
 
 // ProposalStatus is the host's record of a proposal: its status, the
 // person's note, the artifacts as asked or approved, and the labels of
@@ -313,6 +340,9 @@ type StepAsk struct {
 	// Account is an AskDecided ask's decision: the account its asker
 	// closed the step with, the call made for the person.
 	Account string `json:"account,omitempty"`
+	// Interpreted is what the proposal's own chat took the person's words
+	// about it to mean, each citing their message (Interpretation).
+	Interpreted []Interpretation `json:"interpreted,omitempty"`
 
 	// Brief is the owner's briefing, and Owner who owns the ask (the
 	// step, its session, the parent that delegated it): docs/asks.md.

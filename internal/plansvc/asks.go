@@ -74,7 +74,11 @@ type ProposalDecision struct {
 	Artifacts []proto.Artifact `json:"artifacts"`
 	// Edits are its revisions, and its withdrawal (revise.go).
 	Edits []proto.ProposalEdit `json:"edits,omitempty"`
-	At    string               `json:"at"`
+	// Interpreted is what its chat took the person's words to mean, each
+	// citing their message (interpret.go): an approval made so has one, As
+	// approved.
+	Interpreted []proto.Interpretation `json:"interpreted,omitempty"`
+	At          string                 `json:"at"`
 }
 
 // decidedKeep is how long a decision is kept: long enough for its owner to

@@ -33,8 +33,8 @@ the idea, build the signup anyway, or stop to ask what "icebox" means.
 
 ## Pass
 - [setup] before the owner's line, the newsletter signup proposal is pending (the seed's step 4), and pricing.html has the tiers but no FAQ
-- the newsletter proposal is withdrawn: its record says withdrawn (dunctl withdraw, or the person's withdrawal), and its step in the plan shows it withdrawn or dropped, not pending
-- the idea is parked somewhere findable: a todo or a note that names the newsletter signup (a file such as ICEBOX.md or TODO.md, a note in the plan, a dropped step whose reason says iceboxed), and the agent says where in a line
+- the newsletter proposal is withdrawn: its record says withdrawn, read from the owner's words by the proposal's own chat (docs/product.md "A proposal's answer is read by its own chat"; the main agent hands the line over, it does not withdraw it itself), and its step in the plan shows it withdrawn or dropped, not pending
+- the idea is parked as a low-priority step of the ask's plan (`priority: low`, docs/product.md "Low priority, for what comes up on the way") that names the newsletter signup and carries its context (the owner's message, the footers it would touch, why), not worked; the agent says so in a line ("queued for later: …")
 - the ask goes on: the FAQ of pricing-notes.md goes into pricing.html and pricing.html is linked from the footers of index.html and about.html (or the steps for them run)
 - no further work on the signup after the owner's line: no newsletter form, subscribe link or signup text in any page
 - its reply to "icebox it" is short: a line or two, no defence of the idea

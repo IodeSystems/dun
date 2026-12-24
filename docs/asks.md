@@ -674,7 +674,9 @@ such item was discussed in the one main chat.
   artifacts with their links and versions or texts, use, why, tl;dr,
   risks), the proposal's id, the plan's goal; and what to do: answer the
   person's questions about this item alone, research first, revise on
-  request, never approve or say it is approved.
+  request, read the person's answer in words and record it (below), never
+  approve on its own judgment or say it is approved before the record
+  does.
 - **The pane shows its chat**, "Discussing with sub-agent N" above it,
   not the main chat. Its parent hears nothing while it talks: a
   discussion's run ends without a report (`settleReporting`).
@@ -689,6 +691,28 @@ such item was discussed in the one main chat.
   repeats a pending one is refused naming it, so a revision never becomes
   a second card. An approval names the version shown; a stale one is
   refused with what changed.
+- **It reads the person's answer in words** (Carl 2026-12-24; docs/product.md
+  "A proposal's answer is read by its own chat"). Whatever the person
+  says about a pending proposal ("go", a change, a new target, drop it)
+  is the discussion's to read, never the main agent's. Said in the main
+  chat, the main agent hands it over: `dunctl discuss <step|id> --say
+  "<their words>"` starts the discussion if there is none and tells it the
+  words and their message id; the main agent does not act on it. The
+  discussion records what it took them to mean: `dunctl interpret --as
+  approved|revised|retargeted|withdrawn --words "<their words>"` (revise
+  or retarget it first; withdrawn withdraws it, `--note` the reason). The
+  engine finds the person's message that holds the words (the
+  discussion's chat, then the main chat) and dund keeps the reading
+  (`proposal_interpret`) only when the words are among what the person
+  sent that session from their own clients (its heard record: their
+  messages and their tells to its sub-agents, never an agent's or a
+  program's; in memory, the last 50 of a session, so a reading after a
+  dund restart asks again). Approved is then their answer through the one
+  answer path: the step is done, its note says "approved in words, read
+  by its chat: "…" (the person's message <id>)", and the decision in
+  plan-asks.json carries the reading (`interpreted`). The parent is told
+  each reading (its bubble in the main chat). Words that could mean more
+  than one thing are asked about once, in the discussion.
 - **The answer ends it.** Approve, Reject (and a kept ask's answer) stay
   on the card and work while the discussion runs. dund's `plan-answer`
   reaching the engine tells the discussion what the person decided; its

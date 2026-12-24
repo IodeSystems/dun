@@ -1,0 +1,159 @@
+package plansvc
+
+import (
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+	"unicode"
+
+	"github.com/iodesystems/dun/proto"
+)
+
+// A proposal's answer is read by its own chat (docs/product.md, Carl
+// 2026-12-24). The person may answer a pending proposal in words, in its
+// chat or in the main chat (whose agent hands them over); the proposal's
+// sub-agent reads what they mean and records it: Interpret. The host
+// checks the words were the person's (dund: among what they said to the
+// session, its heard record) before it is called; Interpret keeps the
+// reading on the record, citing the message, and for approved it is the
+// person's answer, through the one answer path (Answer): the approval
+// then says how it came (its note, and Interpreted on the decision).
+// Withdrawn and revised are the chat's own acts (dunctl withdraw, dunctl
+// revise), done before; their reading is kept beside them.
+
+// Interpret keeps in, the reading of the person's words about session's
+// proposal id (its id or its step), on its record; approved, it answers
+// it for the person. The line the session's engine was sent, for
+// approved; else what was kept.
+func (a *Asks) Interpret(principal, session, id string, in proto.Interpretation, to AnswerTo) (string, error) {
+	in.Words, in.Note, in.Message = oneLine(in.Words), oneLine(in.Note), strings.TrimSpace(in.Message)
+	if in.Words == "" || in.Message == "" {
+		return "", errors.New("interpret needs the person's words, quoted from their message, and the message")
+	}
+	in.At = time.Now().UTC().Format(time.RFC3339)
+	switch in.As {
+	case proto.InterpretApproved:
+		r, ok := a.pendingOf(session, id)
+		if !ok {
+			return "", fmt.Errorf("interpret: %s is no pending proposal of this session", id)
+		}
+		yes := true
+		note := fmt.Sprintf("approved in words, read by its chat: %q (the person's message %s)", in.Words, in.Message)
+		if in.Note != "" {
+			note += "; " + in.Note
+		}
+		got, err := a.Answer(principal, r, proto.PlanAnswer{ID: r.ID, Approve: &yes, Note: note, Version: AskVersion(r.StepAsk)}, to)
+		if err != nil {
+			return "", err
+		}
+		a.interpretedDecision(r.ID, in)
+		return got.Sent, nil
+	case proto.InterpretRevised, proto.InterpretRetargeted:
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		i := slices.IndexFunc(a.asks, func(r Rec) bool { return (r.ID == id || r.Step == id) && r.Session == session && len(r.Artifacts) > 0 })
+		if i < 0 {
+			return "", fmt.Errorf("interpret: %s is no pending proposal of this session", id)
+		}
+		a.asks[i].Interpreted = append(a.asks[i].Interpreted, in)
+		a.saveLocked()
+		return "kept on " + a.asks[i].ID + ": " + in.As, nil
+	case proto.InterpretWithdrawn:
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		for i := len(a.decided) - 1; i >= 0; i-- {
+			d := &a.decided[i]
+			if d.Session != session || d.Status != proto.ProposalWithdrawn || d.ID != id && !slices.ContainsFunc(d.Edits, func(e proto.ProposalEdit) bool { return e.Step == id }) {
+				continue
+			}
+			d.Interpreted = append(d.Interpreted, in)
+			a.saveLocked()
+			return "kept on " + d.ID + ": withdrawn", nil
+		}
+		return "", fmt.Errorf("interpret: %s is not withdrawn: withdraw it first (dunctl withdraw %s --reason \"…\")", id, id)
+	}
+	return "", fmt.Errorf("interpret: --as is approved, revised, retargeted or withdrawn, not %q", in.As)
+}
+
+// pendingOf is session's pending proposal id (its id or its step).
+func (a *Asks) pendingOf(session, id string) (Rec, bool) {
+	for _, r := range a.All() {
+		if (r.ID == id || r.Step == id) && r.Session == session && len(r.Artifacts) > 0 {
+			return r, true
+		}
+	}
+	return Rec{}, false
+}
+
+// interpretedDecision adds in to proposal id's decision.
+func (a *Asks) interpretedDecision(id string, in proto.Interpretation) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	for i := range a.decided {
+		if a.decided[i].ID == id {
+			a.decided[i].Interpreted = append(a.decided[i].Interpreted, in)
+			a.saveLocked()
+			return
+		}
+	}
+}
+
+// Heard is the person's words to sessions, as a host received them from
+// the person's own clients (never an agent's or a program's): what an
+// Interpret is checked against. Kept in memory, the last HeardMax of each
+// session; a restart forgets them, and a reading then asks again.
+type Heard struct {
+	mu sync.Mutex
+	by map[string][]string
+}
+
+// HeardMax is how many of a session's messages Heard keeps.
+const HeardMax = 50
+
+// Add keeps text, the person's message to session.
+func (h *Heard) Add(session, text string) {
+	if strings.TrimSpace(text) == "" {
+		return
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.by == nil {
+		h.by = map[string][]string{}
+	}
+	l := append(h.by[session], text)
+	if len(l) > HeardMax {
+		l = l[len(l)-HeardMax:]
+	}
+	h.by[session] = l
+}
+
+// Said reports whether words, as quoted, are in a message the person
+// sent session: whole words, case and spacing aside.
+func (h *Heard) Said(session, words string) bool {
+	w := heardNorm(words)
+	if w == "" {
+		return false
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for _, t := range h.by[session] {
+		if strings.Contains(" "+heardNorm(t)+" ", " "+w+" ") {
+			return true
+		}
+	}
+	return false
+}
+
+// heardNorm is s lower case, its punctuation spaces, its spaces collapsed.
+func heardNorm(s string) string {
+	s = strings.Map(func(r rune) rune {
+		if unicode.IsLetter(r) || unicode.IsDigit(r) {
+			return unicode.ToLower(r)
+		}
+		return ' '
+	}, s)
+	return strings.Join(strings.Fields(s), " ")
+}

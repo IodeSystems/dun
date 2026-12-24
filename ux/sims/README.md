@@ -5,7 +5,7 @@ conductor and artifact chats on a **real model**, and scored by a **blind
 judge**. It exists to tune prompts: change the conductor's or the artifact
 chat's prompt, run the sims again, compare each pass line's rate.
 
-Each file here is one scenario (S1, S3, S7, S9 to S12, S15 to S20 so far;
+Each file here is one scenario (S1, S3, S7, S9 to S12, S15 to S21 so far;
 the full set is in the owner's design of 2026-12-23). A scenario that
 needs a proposal or a question already pending starts from a recorded
 session that ends on it (ux/fixtures/sim-*, bin/ux-desk record, the stub's

@@ -16,10 +16,24 @@ import (
 // The production link keeps asks: the assertion fails to compile if the
 // method goes away.
 var (
-	_ harness.PlanAskLink  = (*peerLink)(nil)
-	_ harness.ProposalLink = (*peerLink)(nil)
-	_ harness.WithdrawLink = (*peerLink)(nil)
+	_ harness.PlanAskLink   = (*peerLink)(nil)
+	_ harness.ProposalLink  = (*peerLink)(nil)
+	_ harness.WithdrawLink  = (*peerLink)(nil)
+	_ harness.InterpretLink = (*peerLink)(nil)
 )
+
+// InterpretProposal asks dund to keep a proposal's chat's reading of the
+// person's words (harness interpret.go): what it sent or kept.
+func (p *peerLink) InterpretProposal(ctx context.Context, id string, in proto.Interpretation) (string, error) {
+	rep, err := p.call(ctx, proto.PeerRequest{Op: "proposal_interpret", Proposal: &proto.ProposalQuery{ID: id, Interpret: &in}})
+	if err != nil {
+		return "", err
+	}
+	if rep.ID == "" {
+		return "", errors.New("dund answered without keeping the reading (an older dund? restart it: /upgrade)")
+	}
+	return rep.Name, nil
+}
 
 // AskPerson hands an ask on a step to dund, which keeps it for the person.
 func (p *peerLink) AskPerson(ctx context.Context, ask proto.StepAsk) (string, error) {

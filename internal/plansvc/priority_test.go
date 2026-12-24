@@ -100,4 +100,3 @@ func TestXNeeds_ANeedRaisesALowStep(t *testing.T) {
 		t.Fatal("not raised")
 	}
 }
-

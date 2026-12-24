@@ -11599,3 +11599,36 @@ box stays `[ ]`. No later or icebox state existed to convert.
   unchanged): keep to the target; a find or a "later: …" is a
   `priority: low` step with its context, said in one line ("queued for
   later: …"); fixed inline only when trivial and inside the current change.
+
+## A proposal's answer in words is read by its own chat, checked against what the person sent (Carl 2026-12-24)
+
+docs/product.md "A proposal's answer is read by its own chat", built
+(docs/asks.md "It reads the person's answer in words"). Before, only the
+card's Approve approved, and a "go" in the chat was ignored or, in the
+sims, taken by the main agent as approval (S9, S10, S15, S19 failed on
+it).
+
+- **Who reads**: the proposal's discussion, never the main agent. The main
+  agent's verb is `dunctl discuss <step> --say "<their words>"` (a hand-over:
+  the discussion is started if need be and told the words and their
+  message id); the flowAsk line says to hand them over and not act. The
+  discussion's verb is `dunctl interpret --as approved|revised|retargeted|
+  withdrawn --words "…"`, refused anywhere else.
+- **Unforgeable enough**: dund keeps a reading only when the quoted words
+  are in a message the person sent that session from their own client
+  (`sendPerson`: a User that is not Auto, an AgentCmd tell); a peer's
+  message, a program's, a notice or the agent's own text never counts.
+  The message id is the engine's (the person's entry in the chat that
+  holds the words). The heard record is in memory (50 a session): a
+  restart forgets it, and the discussion then asks again, which is the
+  safe side. What it does not prove is the reading itself: "go" said of
+  something else could be read as approval; the record cites the message
+  so the person can see why and reverse it (a reading is reversible as an
+  approval is: the proposal's owner is told, and the person can withdraw).
+- **The record**: approved goes through Asks.Answer (the one answer path;
+  the version shown binds), with the note citing the message, and
+  `ProposalDecision.Interpreted`; revised and retargeted are kept on the
+  open ask (`StepAsk.Interpreted`), withdrawn on the withdrawn decision.
+- **dund only**: the readings are a dun engine's discussions' and dund's
+  record; dun-acp's agents (not dun's) offer no `dun/discuss` and keep the
+  card's Approve alone.

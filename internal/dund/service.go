@@ -90,6 +90,10 @@ type Service struct {
 	notices plansvc.Inbox
 	// asks keeps the open asks on plan steps (plansvc; planasks.go).
 	asks *plansvc.Asks
+	// heard is the person's words to each session, from their own clients
+	// (sendPerson): what a proposal's chat's reading is checked against
+	// (planasks.go interpret).
+	heard plansvc.Heard
 	// yours keeps the person's asks: their questions and requests
 	// (internal/yourasks; yourasks.go).
 	yours *yourasks.Store

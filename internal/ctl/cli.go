@@ -421,6 +421,22 @@ var Verbs = []Verb{
 			{Name: "reason", Type: "string", Desc: "why, one line", Required: true, Show: `"<reason>"`},
 		},
 		Example: `dunctl withdraw 3 --reason "the post went out by hand"`},
+	{Name: "interpret", Method: "interpret", Help: "In a proposal's own chat: record what the person's words about it mean, citing their message. " +
+		"approved is their approval (the record says approved and cites the message); withdrawn withdraws it (--note the reason); revised or retargeted: revise it (dunctl revise) or retarget it first. " +
+		"The words must be theirs, quoted as they wrote them; when they could mean more than one thing, ask once and record after. Your parent is told.",
+		Params: Schema{
+			{Name: "as", Type: "string", Desc: "what they mean", Required: true, Show: "approved|revised|retargeted|withdrawn"},
+			{Name: "words", Type: "string", Desc: "the person's words, quoted from their message", Required: true, Show: `"<their words>"`},
+			{Name: "note", Type: "string", Desc: "one line more: the reason for withdrawn, what changed for revised", Show: `"<note>"`},
+		},
+		Example: `dunctl interpret --as approved --words "go, ship it"`},
+	{Name: "discuss", Method: "discuss", Help: "The person's words about a pending proposal, said in your chat: hand them to the proposal's own chat (started if there is none), which reads what they mean and records it. " +
+		"Do not approve, change or drop the proposal yourself on their words; you are told the reading.",
+		Params: Schema{
+			{Name: "id", Type: "string", Desc: "the proposal's step (or its id)", Required: true, Pos: true, Show: "<step>"},
+			{Name: "say", Type: "string", Desc: "the person's words about it, quoted from their message", Required: true, Show: `"<their words>"`},
+		},
+		Example: `dunctl discuss 3 --say "looks good, go"`},
 	{Group: "asks", Name: "add", Method: "asks.add", Help: "Record what the person's message asks of you, as you read it: each question or request, in their exact words (--ask, once per item, then its --kind). " +
 		"A message that holds several is several items; one that only refines an earlier item names it (--refines <id>) instead of making a new one; --from links an item to the one it came from (an id, or #N: the Nth --ask of this call). " +
 		"A request has a done when: what makes it done (--done-when, else the project's default). One call per message, every item in it; prints each item's id. They are the person's list (Your asks): move them with asks set. Not for your questions to them (dunctl ask).",

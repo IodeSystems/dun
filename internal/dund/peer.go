@@ -127,6 +127,16 @@ func (s *Service) peerOp(from *session, eng Engine, req proto.PeerRequest) proto
 			rep.Error = err.Error()
 		}
 		rep.ID = e.ID
+	case "proposal_interpret":
+		if req.Proposal == nil || req.Proposal.Interpret == nil {
+			rep.Error = "proposal_interpret: no reading"
+			break
+		}
+		sent, err := s.interpret(from, req.Proposal.ID, *req.Proposal.Interpret)
+		if err != nil {
+			rep.Error = err.Error()
+		}
+		rep.ID, rep.Name = req.Proposal.ID, sent
 	case "your_asks":
 		r, err := s.yoursRecord(from, req.Yours)
 		if err != nil {

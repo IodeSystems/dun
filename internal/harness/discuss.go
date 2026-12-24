@@ -177,14 +177,21 @@ func discussBrief(g *taskgraph.Graph, n *taskgraph.Node, ask string) string {
 		b.WriteString("- Asked to change it, you edit this item yourself: make the revised artifact (edit the draft and take its new version, or write the new text), " +
 			"then run dunctl revise " + n.ID + " with the revised artifacts, use, why, tldr and risks. It is the same item at its next version: the person sees the edit (old → new) " +
 			"and your parent is told it. Never propose it again as a new item.\n" +
-			"- Asked to drop it, withdraw it: dunctl withdraw " + n.ID + " --reason \"<one line>\". It is kept as withdrawn with this discussion, and your parent is told.\n")
+			"- Asked to drop it, withdraw it: dunctl withdraw " + n.ID + " --reason \"<one line>\" (dunctl interpret --as withdrawn, below, does it and keeps their words). It is kept as withdrawn with this discussion, and your parent is told.\n" +
+			"- The person's answer in words is yours to read (here, or handed over from your parent's chat): an approval (\"go\", \"ship it\"), a change, a new target, dropping it. " +
+			"Record what they mean, quoting them: dunctl interpret --as approved|revised|retargeted|withdrawn --words \"<their words>\" (revise or retarget it first). " +
+			"Approved is their approval: the record says approved and cites their message. Never record one on anything but their own words; if the words could mean more than one thing, ask them once, here.\n")
 	} else {
 		b.WriteString("- Asked to change the question, say what you would ask instead; your report takes it to your parent.\n")
 	}
 	b.WriteString(askParentLine)
-	b.WriteString("- Never approve, reject or answer it yourself, and never say it is approved: that is the person's act on the item's card")
-	if ask != "" && kind == "proposal" {
-		b.WriteString(" (dunctl propose --status " + ask + " says its status)")
+	if kind == "proposal" {
+		b.WriteString("- Never approve, reject or answer it on your own judgment, and never say it is approved before the record does")
+		if ask != "" {
+			b.WriteString(" (dunctl propose --status " + ask + " says its status)")
+		}
+	} else {
+		b.WriteString("- Never approve, reject or answer it yourself, and never say it is approved: that is the person's act on the item's card")
 	}
 	b.WriteString(".\n" +
 		"- Your replies go to the person, not to your parent. When the person answers the item, dun tells you; your reply then is your report to your parent: " +
