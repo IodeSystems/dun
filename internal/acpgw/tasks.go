@@ -273,6 +273,11 @@ func (h *taskHub) close() {
 	if h == nil {
 		return
 	}
+	// The store is opened on first use (enabled): one opened after this,
+	// or while it closes, would keep its plan watcher (an inotify
+	// instance) past the close. Done here, a later enabled is false, and
+	// an open under way ends first, so its watcher is closed below.
+	h.once.Do(func() {})
 	h.hold()
 	h.bg.Close()
 	h.closeOnce.Do(func() {
