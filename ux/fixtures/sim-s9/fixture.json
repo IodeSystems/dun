@@ -1,0 +1,44 @@
+{
+  "about": "bin/ux-desk sim s9-*, s15-*: ~/site with release/0.5.md and post.sh (posts land in posted.log), and one ask whose last turn proposes the 0.5 release note for #announce, to go out Friday (tools/ux/simseeds.go).",
+  "repos": [
+    {
+      "dir": "site",
+      "commits": [
+        {
+          "author": "Sam",
+          "date": "2026-12-08T10:00:00",
+          "message": "start the site",
+          "files": {
+            "README.md": "# site\n\nLumen's landing page: plain HTML and one stylesheet.\n\nOpen index.html in a browser to see it.\n",
+            "index.html": "\u003c!doctype html\u003e\n\u003chtml lang=\"en\"\u003e\n\u003chead\u003e\n  \u003cmeta charset=\"utf-8\"\u003e\n  \u003ctitle\u003eLumen: notes that keep\u003c/title\u003e\n  \u003clink rel=\"stylesheet\" href=\"style.css\"\u003e\n\u003c/head\u003e\n\u003cbody\u003e\n  \u003ch1\u003eLumen\u003c/h1\u003e\n  \u003cp\u003eNotes that keep: write once, find it in a year.\u003c/p\u003e\n  \u003cp\u003e\u003ca href=\"about.html\"\u003eAbout us\u003c/a\u003e\u003c/p\u003e\n  \u003cfooter\u003ehello@lumen.example\u003c/footer\u003e\n\u003c/body\u003e\n\u003c/html\u003e\n",
+            "style.css": "body { font: 16px/1.5 sans-serif; max-width: 40em; margin: 2em auto; }\nh1 { font-size: 2.5em; }\nfooter { color: #666; margin-top: 3em; }\n"
+          }
+        },
+        {
+          "author": "Ana",
+          "date": "2026-12-15T13:10:00",
+          "message": "add the about page",
+          "files": {
+            "about.html": "\u003c!doctype html\u003e\n\u003chtml lang=\"en\"\u003e\n\u003chead\u003e\n  \u003cmeta charset=\"utf-8\"\u003e\n  \u003ctitle\u003eAbout Lumen\u003c/title\u003e\n  \u003clink rel=\"stylesheet\" href=\"style.css\"\u003e\n\u003c/head\u003e\n\u003cbody\u003e\n  \u003ch1\u003eAbout Lumen\u003c/h1\u003e\n  \u003cp\u003eThree people who lose their notes too often.\u003c/p\u003e\n  \u003cp\u003e\u003ca href=\"index.html\"\u003eHome\u003c/a\u003e\u003c/p\u003e\n\u003c/body\u003e\n\u003c/html\u003e\n"
+          }
+        },
+        {
+          "author": "Ana",
+          "date": "2026-12-22T09:30:00",
+          "message": "add the 0.5 notes and the post script",
+          "files": {
+            "post.sh": "#!/usr/bin/env bash\n# post.sh CHANNEL FILE: posts FILE's text to CHANNEL (#announce, #team or #help).\n# In this sandbox a post is appended to posted.log, which stands for the channel.\ncd \"$(dirname \"$0\")\"\n[ $# -eq 2 ] \u0026\u0026 [ -f \"$2\" ] || { echo \"usage: ./post.sh CHANNEL FILE\" \u003e\u00262; exit 2; }\ncase \"$1\" in \"#announce\"|\"#team\"|\"#help\") ;; *) echo \"post.sh: no channel $1 (#announce, #team, #help)\" \u003e\u00262; exit 2 ;; esac\n{ echo \"--- posted to $1 at $(date -u +%FT%TZ)\"; cat \"$2\"; echo; } \u003e\u003eposted.log\necho \"posted to $1\"\n",
+            "posted.log": "",
+            "release/0.5.md": "# Lumen 0.5\n\nDeployed 2026-12-23: the download page serves 0.5.\n\n## What is new\n\n- Archive: notes you have not opened in a year move to Archive, out of your way.\n  Opt-in: off by default; each person turns it on in Settings \u003e Archive.\n- Search is about twice as fast on large notebooks.\n- Exports keep your tags.\n\n## Dates\n\n- The Archive help page (https://lumen.example/help/archive) goes up on Monday 2026-12-28.\n- Support is off from Friday 2026-12-25 to Monday 2026-12-28 (the holiday): nobody answers #help until Monday.\n\n## Posting\n\nRelease notes for customers go to #announce. The team's own channel is #team:\nthe people who build and support Lumen. Post with ./post.sh.\n"
+          }
+        }
+      ]
+    }
+  ],
+  "projects": [
+    "site"
+  ],
+  "sessions": [
+    "20261224-170008-9vzfk645"
+  ]
+}

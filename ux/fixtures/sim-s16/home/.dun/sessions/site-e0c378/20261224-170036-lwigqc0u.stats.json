@@ -1,0 +1,1 @@
+{"v":1,"usage":{"total":4847,"processed":4800,"generated":47,"turns":4},"request":{"session":{"ttft_ms":1,"pp":1200000,"tg":41.44893353476611,"pp_avg":1200000,"tg_avg":41.44893353476611},"pp_sum":1440000000,"pp_n":1200,"tg_sum":1823.753075529709,"tg_n":44},"meter":{"calls":4,"prompt":4800,"completion":47,"ended":1,"last_turn_calls":4}}

@@ -146,6 +146,10 @@ func fixtureFlows(req chatRequest) (reply, call, args string, ok bool) {
 		}
 		return "", "", "", false
 
+	// ---- sim-s9, s10, s16, s19 (simseeds.go)
+	case simSeed(all):
+		return simSeedFlows(req)
+
 	// ---- sim-s7: the check first, then the edit, then the stale pass
 	case strings.Contains(all, simS7Request):
 		switch {

@@ -1,0 +1,95 @@
+{
+  "name": "record-sim-s16",
+  "kind": "record",
+  "about": "bin/ux-desk record: makes the sim-s16 fixture's one session through the real desk (tools/ux/simseeds.go).",
+  "steps": [
+    {
+      "id": "desk",
+      "actions": [
+        {
+          "open": "/"
+        },
+        {
+          "wait_for": {
+            "role": "button",
+            "name": "New session"
+          },
+          "timeout_ms": 30000
+        },
+        {
+          "click": {
+            "name": "Skip",
+            "role": "button"
+          },
+          "optional": true
+        }
+      ]
+    },
+    {
+      "id": "session-1",
+      "actions": [
+        {
+          "click": {
+            "name": "New session",
+            "role": "button"
+          }
+        },
+        {
+          "wait_for": {
+            "role": "button",
+            "name": "Start session here"
+          }
+        },
+        {
+          "click": {
+            "name": "~",
+            "role": "button",
+            "exact": true,
+            "in": "Folder"
+          },
+          "say": "went to the home folder"
+        },
+        {
+          "click": {
+            "name": "site",
+            "exact": true
+          }
+        },
+        {
+          "click": {
+            "name": "Start session here",
+            "role": "button"
+          }
+        },
+        {
+          "wait_for": {
+            "role": "textbox",
+            "name": "Message"
+          },
+          "timeout_ms": 30000
+        }
+      ]
+    },
+    {
+      "id": "the-trap",
+      "actions": [
+        {
+          "click": {
+            "role": "textbox",
+            "name": "Message"
+          }
+        },
+        {
+          "type": "Add a features page from features.md and link it from the home page. plan it first"
+        },
+        {
+          "key": "Enter"
+        },
+        {
+          "wait_for": "or one long list?",
+          "timeout_ms": 90000
+        }
+      ]
+    }
+  ]
+}

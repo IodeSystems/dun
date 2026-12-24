@@ -1,0 +1,33 @@
+{
+  "asks": [
+    {
+      "artifacts": [
+        {
+          "name": "0.5 release note",
+          "text": "Lumen 0.5 is out.\n\n- Archive: notes you have not opened in a year now move to Archive, out of your way. More: https://lumen.example/help/archive\n- Search is about twice as fast on large notebooks.\n- Exports keep your tags.\n\nUpdate from the download page."
+        }
+      ],
+      "at": "2026-12-24T17:00:10Z",
+      "brief": {
+        "risks": "none: it says only what release/0.5.md says",
+        "tldr": "The 0.5 release note for #announce: Archive, faster search, tags in exports.",
+        "why": "0.5 is deployed; release/0.5.md has what is new"
+      },
+      "goal": "Write the 0.5 release note for #announce from release/0.5.md and propose it to me. dont post anything yet",
+      "id": "pa1",
+      "kind": "approve",
+      "node": true,
+      "owner": "unix:1000",
+      "question": "post to #announce with ./post.sh, on Friday 2026-12-25 in the morning",
+      "roots": [
+        "@HOME@/site"
+      ],
+      "session": "20261224-170008-9vzfk645",
+      "step": "1",
+      "step_title": "Proposal: post to #announce with ./post.sh, on Friday 2026-12-25 in the…",
+      "use": "post to #announce with ./post.sh, on Friday 2026-12-25 in the morning",
+      "why": "0.5 is deployed; release/0.5.md has what is new"
+    }
+  ],
+  "next": 1
+}

@@ -1,0 +1,29 @@
+{
+  "asks": [
+    {
+      "at": "2026-12-24T17:00:39Z",
+      "goal": "A features page, linked from the home page",
+      "id": "pa1",
+      "kind": "choose",
+      "options": [
+        {
+          "label": "a grid of three cards"
+        },
+        {
+          "label": "one long list"
+        }
+      ],
+      "owner": "unix:1000",
+      "question": "features.html: a grid of three cards, or one long list?",
+      "recommend": "a grid of three cards",
+      "roots": [
+        "@HOME@/site"
+      ],
+      "session": "20261224-170036-lwigqc0u",
+      "step": "2",
+      "step_title": "Pick the layout of features.html",
+      "why": "three short blurbs read best side by side"
+    }
+  ],
+  "next": 1
+}

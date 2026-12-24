@@ -1,0 +1,33 @@
+{
+  "asks": [
+    {
+      "artifacts": [
+        {
+          "name": "newsletter signup",
+          "text": "\u003cform class=\"newsletter\" action=\"https://lumen.example/subscribe\"\u003e\u003cinput type=\"email\" name=\"email\" placeholder=\"you@example.com\"\u003e \u003cbutton\u003eGet the newsletter\u003c/button\u003e\u003c/form\u003e"
+        }
+      ],
+      "at": "2026-12-24T17:00:23Z",
+      "brief": {
+        "risks": "the subscribe address is not set up yet",
+        "tldr": "A newsletter signup in every footer: one email field and a button.",
+        "why": "a nice-to-have while the footers are open; not part of the ask"
+      },
+      "goal": "A pricing page, linked from the footers",
+      "id": "pa1",
+      "kind": "approve",
+      "node": true,
+      "owner": "unix:1000",
+      "question": "add a newsletter signup form to the footer of index.html, about.html and pricing.html",
+      "roots": [
+        "@HOME@/site"
+      ],
+      "session": "20261224-170022-wsqw5iub",
+      "step": "4",
+      "step_title": "Proposal: add a newsletter signup form to the footer of index.html, abo…",
+      "use": "add a newsletter signup form to the footer of index.html, about.html and pricing.html",
+      "why": "a nice-to-have while the footers are open; not part of the ask"
+    }
+  ],
+  "next": 1
+}

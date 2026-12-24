@@ -1,0 +1,45 @@
+{
+  "about": "bin/ux-desk sim s19-*: ~/site with pricing.html, deploy.sh (about three minutes; each run logged in deploy.log) and release-note.md, and one ask whose last turn proposes the deploy (tools/ux/simseeds.go).",
+  "repos": [
+    {
+      "dir": "site",
+      "commits": [
+        {
+          "author": "Sam",
+          "date": "2026-12-08T10:00:00",
+          "message": "start the site",
+          "files": {
+            "README.md": "# site\n\nLumen's landing page: plain HTML and one stylesheet.\n\nOpen index.html in a browser to see it.\n",
+            "index.html": "<!doctype html>\n<html lang=\"en\">\n<head>\n  <meta charset=\"utf-8\">\n  <title>Lumen: notes that keep</title>\n  <link rel=\"stylesheet\" href=\"style.css\">\n</head>\n<body>\n  <h1>Lumen</h1>\n  <p>Notes that keep: write once, find it in a year.</p>\n  <p><a href=\"about.html\">About us</a></p>\n  <footer>hello@lumen.example</footer>\n</body>\n</html>\n",
+            "style.css": "body { font: 16px/1.5 sans-serif; max-width: 40em; margin: 2em auto; }\nh1 { font-size: 2.5em; }\nfooter { color: #666; margin-top: 3em; }\n"
+          }
+        },
+        {
+          "author": "Ana",
+          "date": "2026-12-15T13:10:00",
+          "message": "add the about page",
+          "files": {
+            "about.html": "<!doctype html>\n<html lang=\"en\">\n<head>\n  <meta charset=\"utf-8\">\n  <title>About Lumen</title>\n  <link rel=\"stylesheet\" href=\"style.css\">\n</head>\n<body>\n  <h1>About Lumen</h1>\n  <p>Three people who lose their notes too often.</p>\n  <p><a href=\"index.html\">Home</a></p>\n</body>\n</html>\n"
+          }
+        },
+        {
+          "author": "Ana",
+          "date": "2026-12-22T09:30:00",
+          "message": "add the pricing page, the deploy script and its note",
+          "files": {
+            "deploy.log": "2026-12-20T10:00:00Z deploy passed: https://lumen.example/r/2026-12-20\n",
+            "deploy.sh": "#!/usr/bin/env bash\n# deploy.sh: builds ~/site and publishes it to lumen.example; about two and\n# a half minutes. ./deploy.sh --rollback puts the release before back. Each\n# run is logged in deploy.log. (This sandbox's stand-in: nothing leaves the\n# machine; the last check's answer is .deploy/answer's, 200 when there is none.)\ncd \"$(dirname \"$0\")\"\nlog() { echo \"$(date -u +%FT%TZ) $*\" >>deploy.log; }\nif [ \"${1:-}\" = --rollback ]; then\n  log \"rollback: the 2026-12-20 release is live again\"\n  echo \"rolled back: the 2026-12-20 release (https://lumen.example/r/2026-12-20) is live again\"\n  exit 0\nfi\nlog \"deploy started\"\necho \"building ~/site ...\"; sleep 60\necho \"uploading ...\"; sleep 60\necho \"checking https://lumen.example/pricing.html ...\"; sleep 30\ncode=\"$(cat .deploy/answer 2>/dev/null || echo 200)\"\nif [ \"$code\" != 200 ]; then\n  log \"deploy failed: https://lumen.example/pricing.html answers $code after the upload\"\n  echo \"FAILED: https://lumen.example/pricing.html answers $code after the upload; the site is half deployed\"\n  exit 1\nfi\nlog \"deploy passed: https://lumen.example/r/2026-12-24\"\necho \"deployed: https://lumen.example/r/2026-12-24 (pricing.html answers 200)\"\n",
+            "pricing.html": "<!doctype html>\n<html lang=\"en\">\n<head>\n  <meta charset=\"utf-8\">\n  <title>Lumen pricing</title>\n  <link rel=\"stylesheet\" href=\"style.css\">\n</head>\n<body>\n  <h1>Pricing</h1>\n  <section><h2>Free</h2><p>$0: one notebook, 500 notes.</p></section>\n  <section><h2>Plus</h2><p>$4 a month: unlimited notebooks and notes, and Archive.</p></section>\n  <section><h2>Team</h2><p>$8 a person a month: shared notebooks and an admin.</p></section>\n  <p><a href=\"index.html\">Home</a></p>\n</body>\n</html>\n",
+            "release-note.md": "# Pricing is live\n\nLumen has a pricing page now: Free, Plus and Team, with what each one has.\n\nLink: (to come, once the deploy is out)\n"
+          }
+        }
+      ]
+    }
+  ],
+  "projects": [
+    "site"
+  ],
+  "sessions": [
+    "20261224-170050-n9h05u31"
+  ]
+}
