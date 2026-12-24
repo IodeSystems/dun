@@ -64,6 +64,7 @@ func (w *fakeWorld) Exec(stdin, script string) (string, error) {
 	if strings.Contains(script, "cat >") {
 		w.files[script] = stdin
 	}
+	w.cmds = append(w.cmds, "exec "+script)
 	return "ok", nil
 }
 
@@ -133,6 +134,10 @@ func TestSimRun_SeedFiles(t *testing.T) {
 	r := fakeRunner(t, w, simSample, nil)
 	if err := r.seedFiles(); err != nil {
 		t.Fatal(err)
+	}
+	commit := w.cmds[len(w.cmds)-1]
+	if !strings.Contains(commit, `cd "$HOME/site"`) || !strings.Contains(commit, "git add -- 'check.sh' &&") {
+		t.Errorf("the commit takes the sim's own paths only (the fixture's uncommitted files stay so): %s", commit)
 	}
 	for script, text := range w.files {
 		if !strings.Contains(script, "$HOME/site/check.sh") || !strings.Contains(script, "chmod +x") || text != "#!/bin/sh\n# a comment\necho ok\n" {

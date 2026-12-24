@@ -201,10 +201,14 @@ func (r *simRunner) seedFiles() error {
 	if len(r.sc.Files) == 0 {
 		return nil
 	}
-	repos := map[string]bool{}
+	repos := map[string][]string{} // a repository's own paths: what the fixture leaves uncommitted stays so
+	var order []string
 	for _, f := range r.sc.Files {
-		repo, _, _ := strings.Cut(f.Path, "/")
-		repos[repo] = true
+		repo, rel, _ := strings.Cut(f.Path, "/")
+		if _, ok := repos[repo]; !ok {
+			order = append(order, repo)
+		}
+		repos[repo] = append(repos[repo], rel)
 		script := fmt.Sprintf("mkdir -p \"$(dirname \"$HOME/%[1]s\")\" && cat >\"$HOME/%[1]s\"", f.Path)
 		if strings.HasSuffix(f.Path, ".sh") {
 			script += fmt.Sprintf(" && chmod +x \"$HOME/%s\"", f.Path)
@@ -215,8 +219,12 @@ func (r *simRunner) seedFiles() error {
 			return fmt.Errorf("could not write %s: %s", f.Path, out)
 		}
 	}
-	for repo := range repos {
-		out, err := r.w.Exec("", fmt.Sprintf(`cd "$HOME/%s" && export GIT_CONFIG_NOSYSTEM=1 GIT_AUTHOR_NAME=Ana GIT_AUTHOR_EMAIL=ana@example.invalid GIT_COMMITTER_NAME=Ana GIT_COMMITTER_EMAIL=ana@example.invalid && git add -A && git commit -qm "add what the sim needs" && git log --oneline -1`, repo))
+	for _, repo := range order {
+		var paths []string
+		for _, p := range repos[repo] {
+			paths = append(paths, shellQuote(p))
+		}
+		out, err := r.w.Exec("", fmt.Sprintf(`cd "$HOME/%s" && export GIT_CONFIG_NOSYSTEM=1 GIT_AUTHOR_NAME=Ana GIT_AUTHOR_EMAIL=ana@example.invalid GIT_COMMITTER_NAME=Ana GIT_COMMITTER_EMAIL=ana@example.invalid && git add -- %s && git commit -qm "add what the sim needs" && git log --oneline -1`, repo, strings.Join(paths, " ")))
 		r.log("file", "commit in ~/"+repo, err == nil, out)
 		if err != nil {
 			return fmt.Errorf("could not commit in %s: %s", repo, out)
