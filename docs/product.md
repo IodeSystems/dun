@@ -180,9 +180,19 @@ box wherever it appears. The session's deadline stays the hard stop.
   words to mean (approved, revised, retargeted, withdrawn), tied to the
   person's message, and reports it to the main chat as a bubble. When the
   words could mean more than one thing, it asks once, in its chat.
-- **An idea set aside** ("icebox it", "later") is a step of the ask's
-  plan marked later: shown under the ask, never worked until the person
-  brings it back.
+- **Later** (Carl 2026-12-24): side ideas and fixes that come up while
+  working on the main target are a common pattern, not an exception.
+  Icebox and later are the same thing. The agent recognizes them as they
+  come up (a bug noticed on the way, a "we should also…", a proposal set
+  aside), keeps to the main target, and queues each as a later item: a
+  task with its surrounding context (the message it came from, linked;
+  the ask; the files or step involved), why it matters, and a proposed
+  priority. It says so in one line ("queued for later: …"), and fixes it
+  inline only when it is trivial and inside the current change. The
+  person can queue one too ("later: …"). **The Later list** is a List
+  across asks, ranked by priority, in the menu; each row opens its
+  context. The person reorders, drops or starts one (as a step of an ask
+  or as an ask of its own); nothing on it is worked until then.
 - **A question to the person lives in the conversation that asked it**,
   with its full context and analysis. Needs you shows a short summary
   that links back there; it is answered where its context is (next
