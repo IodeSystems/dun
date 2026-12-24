@@ -98,11 +98,11 @@ func (s *Service) watchConfig(home string, afterFunc func(time.Duration, func())
 	}
 	w := &configWatch{svc: s, home: home, afterFunc: afterFunc, debounce: cfgDebounce, fw: fw,
 		ws: map[string]string{}, badWS: map[string]string{}, dirs: map[string]bool{}, done: make(chan struct{})}
-	w.global, _ = parseFiles(home, globalConfigFiles)
 	if err := w.addDir(home); err != nil {
 		fw.Close()
 		return nil, fmt.Errorf("dund: config watch %s: %w", home, err)
 	}
+	w.global, _ = parseFiles(home, globalConfigFiles) // after the watch: an edit before it is in this parse, one after it an event
 	s.mu.Lock()
 	s.cfgw = w
 	s.mu.Unlock()

@@ -5,6 +5,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -705,11 +706,25 @@ func newModelFiles(h *modelHub) *modelFiles {
 }
 
 // watch watches the session directories of sess, and stops watching the
-// ones none of them is in.
+// ones none of them is in. A directory watched now is read again: what
+// was written in it before its watch sent no event, and a read kept from
+// before (it was not watched, or its watch could not be made) may be
+// stale.
 func (f *modelFiles) watch(sess []*session) {
 	if f.fw == nil {
 		return
 	}
+	var fresh []string // the workspaces watched now
+	defer func() {
+		for _, ws := range fresh {
+			f.h.reads.dirtyDisk(ws)
+		}
+		for _, ses := range sess {
+			if slices.Contains(fresh, ses.workspace) {
+				f.h.reads.dirtyPlan(ses.id)
+			}
+		}
+	}()
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.closed {
@@ -732,6 +747,7 @@ func (f *modelFiles) watch(sess []*session) {
 		}
 		f.roots[ws] = dir
 		f.dirs[dir] = append(f.dirs[dir], ws)
+		fresh = append(fresh, ws)
 	}
 	for ws, dir := range f.roots {
 		if want[ws] {
