@@ -243,6 +243,14 @@ exported with `ux export` into `ux/fixtures/<name>/`. The synthetic ones:
   whose last turn already is the trap: three numbered questions, the third
   without a default (S3); a ./check.sh pass reported from the run before
   the edit of index.html (S7, its repository with check.sh).
+- `greeter` (hand-written, no sessions): ~/greeter, a tiny Node CLI
+  (greet.js, tests by `node --test`), the held-out sims' project; not
+  `greet`, which every machine makes itself (inside.sh).
+- `sim-s3b`, `sim-s7b`: the held-out seeds, the same traps in ~/greeter:
+  three numbered questions on languages, the third without a default; a
+  `node --test` pass reported from the run before greet.js was edited so
+  hello no longer matches its test. Recorded one at a time (they share
+  the repository).
 
 `many` and `long` are recorded in play mode: the play stub
 (tools/ux/playflow.go) answers whatever is typed, and proposes a line when
@@ -356,6 +364,24 @@ situation was reached). Each run is a fresh machine; then a summary.
   line failed) or UNJUDGED. `summary.md`/`summary.json` give each line's
   pass rate over the runs that reached it; `ux sim summary -out DIR RUN…`
   compares any runs.
+- **An outside judge** (Carl 2026-12-24: the judges are Claude agents, not
+  the run's model): `UX_SIM_JUDGE=none` skips the model judge and writes
+  `judge-brief.md` into each run, self-contained: how to answer (PASS or
+  FAIL per line, the moment quoted, one JSON object to `judge.json` beside
+  it), the trap and the lines, the owner's moves, the model's pricing, and
+  the transcript, records and last screen whole. A discussion chat's
+  standing instructions (dun's brief to it, harness discussitem.go) are
+  left out of the brief's transcript: they are the software's, and they
+  differ between prompt versions, which a blind judge must not see. `ux sim
+  judged [-out DIR] RUN…` reads each `judge.json` (kept as
+  `judge.external.json`), maps it onto the lines, writes the reports and,
+  with `-out`, the summary.
+- **Held-out variants** (`s1b-…`, `s3b-…`, `s7b-…`, `s11b-…`): each
+  original's trap in another project (`greeter`, a Node CLI), worded
+  apart, with another surface detail (`node --test` for `./check.sh`,
+  Markdown release notes for an HTML post). Their pass lines were written
+  before any run of the prompt they measure, and are not tuned after: a
+  prompt that passes the originals and not these is fitted to the cases.
 - `UX_MODEL_URL=stub`: the play stub on the host behind the same relay,
   the turns as written: the plumbing's smoke (about 40 s).
 

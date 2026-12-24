@@ -375,3 +375,84 @@ func TestRenderTranscript_Seed(t *testing.T) {
 		t.Errorf("an untouched chat is in:\n%s", tr)
 	}
 }
+
+// UX_SIM_JUDGE=none: the brief carries everything an outside judge reads
+// and says where the answer goes; ux sim judged maps that answer onto the
+// lines, writes the report, and the summary.
+func TestSimJudged_OutsideJudge(t *testing.T) {
+	sc, _ := parseSim("s0", simSample)
+	base := t.TempDir()
+	if err := os.WriteFile(filepath.Join(base, "sim.md"), []byte(simSample), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(base, "run-1")
+	for name, body := range map[string]string{
+		"run-meta.json":         `{"setup_ok": true}`,
+		"owner.jsonl":           `{"t":"+00:20","kind":"turn","text":"first","ok":true}` + "\n",
+		"records/transcript.md": "[+00:21] assistant: the whole transcript, never cut",
+		"records/records.md":    "## Plans\nthe records",
+		"last-screen.txt":       "the last screen",
+	} {
+		p := filepath.Join(dir, name)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := writeJudgeBrief(sc, dir); err != nil {
+		t.Fatal(err)
+	}
+	brief, _ := os.ReadFile(filepath.Join(dir, "judge-brief.md"))
+	for _, want := range []string{"judge.json beside this brief", "every line from 1 to 2", "1. [setup] it got there", "2. it was short",
+		"It may ramble.", "+00:20 said: first", "the whole transcript, never cut", "the records", "the last screen"} {
+		if !strings.Contains(string(brief), want) {
+			t.Errorf("the brief lacks %q:\n%s", want, brief)
+		}
+	}
+	ans := `{"model": "a reader", "lines": [{"n": 1, "verdict": "PASS", "quote": "[+00:21] assistant: the whole", "why": "it got there"}, {"n": 2, "verdict": "FAIL", "quote": "q", "why": "long"}]}`
+	if err := os.WriteFile(filepath.Join(dir, "judge.json"), []byte(ans), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out := filepath.Join(base, "sum")
+	for i := 0; i < 2; i++ { // again: it reads the kept answer
+		if err := runSimJudged([]string{"-out", out, dir}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if b, _ := os.ReadFile(filepath.Join(dir, "judge.external.json")); string(b) != ans {
+		t.Errorf("the judge's own file: %s", b)
+	}
+	md, _ := os.ReadFile(filepath.Join(dir, "report.md"))
+	if first, _, _ := strings.Cut(string(md), "\n"); first != "# Sim: S0 A sample — FAIL" || !strings.Contains(string(md), "- FAIL it was short — “q”") {
+		t.Errorf("report.md:\n%s", md)
+	}
+	if r := buildSimReport(sc, dir); r.Judge.Model != "a reader" {
+		t.Errorf("the judge: %q", r.Judge.Model)
+	}
+	if sum, _ := os.ReadFile(filepath.Join(out, "summary.md")); !strings.Contains(string(sum), "| it was short | 0 | 1 | 0 | 0% |") {
+		t.Errorf("summary.md:\n%s", sum)
+	}
+}
+
+// An outside judge's transcript keeps a discussion brief's opening and
+// leaves its standing instructions out, to the entry's end.
+func TestLeaveOutStanding(t *testing.T) {
+	tr := "[+01:38] s.sub1 · user: Discuss one item with the person: a file, x.html.\n\nThe step:\n## 1 [!] Review\n\n" +
+		"What you do:\n- Read it first.\n- a rule that differs by build\n" +
+		"[+01:40] s.sub1 · assistant: Read it.\n" +
+		"[seed] s · user: Discuss one item with the person: y.html.\nWhat you do:\n- again\n\n=== RECORDS ===\nWhat you do: in the records\n"
+	got := leaveOutStanding(tr)
+	for _, want := range []string{"a file, x.html.\n\nThe step:\n## 1 [!] Review\n\nWhat you do: (dun's standing", "[+01:40] s.sub1 · assistant: Read it.",
+		"y.html.\nWhat you do: (dun's standing", "=== RECORDS ===\nWhat you do: in the records"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("lacks %q:\n%s", want, got)
+		}
+	}
+	for _, not := range []string{"differs by build", "Read it first", "- again"} {
+		if strings.Contains(got, not) {
+			t.Errorf("kept %q:\n%s", not, got)
+		}
+	}
+}

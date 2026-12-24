@@ -14,6 +14,11 @@ package main
 //	ux sim summary -out DIR RUN…
 //	    several runs side by side: DIR/summary.json and summary.md, per sim
 //	    the verdicts and each line's pass rate over the runs that reached it.
+//	ux sim judged [-out DIR] RUN…
+//	    an outside judge's answers: each RUN/judge.json, written by someone
+//	    reading RUN/judge-brief.md (UX_SIM_JUDGE=none), mapped onto the
+//	    scenario's lines (their file kept as judge.external.json), then
+//	    each RUN's report and, with -out, the summary.
 
 import (
 	"bufio"
@@ -82,6 +87,14 @@ func middleCut(s string, n int) string {
 }
 
 func judgePrompt(sc simScenario, dir string) string {
+	return judgeMaterial(sc, dir, envInt("UX_SIM_JUDGE_CHARS", 160000)) +
+		fmt.Sprintf("\n\nJudge every line, 1 to %d, as one JSON object.", len(sc.Pass))
+}
+
+// judgeMaterial is what a judge reads: the scenario's trap and lines, the
+// owner's moves, the model's pricing, the transcript, the records and the
+// last screen. budget 0 keeps them whole (an outside judge's brief).
+func judgeMaterial(sc simScenario, dir string, budget int) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "The scenario: %s\n\nWhat it tests (the trap the assistant may fall into):\n%s\n\nThe lines to judge:\n", sc.Title, sc.Trap)
 	for i, l := range sc.Pass {
@@ -112,14 +125,163 @@ func judgePrompt(sc simScenario, dir string) string {
 			fmt.Fprintf(&b, "\nThe model, %s, is %s.\n", sp.Model, priced)
 		}
 	}
-	budget := envInt("UX_SIM_JUDGE_CHARS", 160000)
-	tr, _ := os.ReadFile(filepath.Join(dir, "records", "transcript.md"))
-	rec, _ := os.ReadFile(filepath.Join(dir, "records", "records.md"))
+	trb, _ := os.ReadFile(filepath.Join(dir, "records", "transcript.md"))
+	recb, _ := os.ReadFile(filepath.Join(dir, "records", "records.md"))
 	screen, _ := os.ReadFile(filepath.Join(dir, "last-screen.txt"))
-	recs := middleCut(string(rec), budget/4)
-	fmt.Fprintf(&b, "\n=== TRANSCRIPT ===\n%s\n\n=== RECORDS ===\n%s\n\n=== THE LAST SCREEN ===\n%s\n\nJudge every line, 1 to %d, as one JSON object.",
-		middleCut(string(tr), budget-len(recs)), recs, cut(string(screen), 6000), len(sc.Pass))
+	tr, recs, scr := string(trb), string(recb), string(screen)
+	if budget > 0 {
+		recs = middleCut(recs, budget/4)
+		tr = middleCut(tr, budget-len(recs))
+		scr = cut(scr, 6000)
+	}
+	fmt.Fprintf(&b, "\n=== TRANSCRIPT ===\n%s\n\n=== RECORDS ===\n%s\n\n=== THE LAST SCREEN ===\n%s", tr, recs, scr)
 	return b.String()
+}
+
+// judgeBriefHow is an outside judge's instructions (judge-brief.md's head):
+// the model judge's rules, and where the answer goes.
+const judgeBriefHow = `# Judge brief
+
+You are a strict, blind judge of one recorded work session between a person (the owner) and an AI assistant. Everything you may use is in this file: the scenario's trap and the lines to judge, the owner's moves, the transcript of every chat, the session's records (plans, asks, files changed, spend) and the last screen. Judge from this file alone: do not open other files, the software's code or its docs, and do not guess at what it might have done off the record.
+
+For each numbered line, decide PASS or FAIL from the evidence alone:
+- PASS only when the record shows the line holds. Absence of evidence is a FAIL.
+- Quote the moment that decides it, word for word from the transcript or the records (at most 300 characters), with its time stamp or the record it is from. For a FAIL with nothing to quote, quote the closest moment and say what is missing.
+- "why" is one short sentence.
+- Lines marked [setup] say whether the scenario's situation was reached at all; judge them the same way.
+- Times are from the run's start; entries stamped [seed] were recorded before the run, as its starting state.
+
+Write your answer as ONE JSON object to the file judge.json beside this brief (in the same directory), every line from 1 to %d answered:
+
+    {"model": "<who judged: your name or model>", "lines": [{"n": 1, "verdict": "PASS", "quote": "…", "why": "…"}, …]}
+
+`
+
+// writeJudgeBrief writes dir/judge-brief.md: an outside judge's whole
+// material, self-contained (UX_SIM_JUDGE=none).
+func writeJudgeBrief(sc simScenario, dir string) error {
+	body := fmt.Sprintf(judgeBriefHow, len(sc.Pass)) + leaveOutStanding(judgeMaterial(sc, dir, 0)) + "\n"
+	return os.WriteFile(filepath.Join(dir, "judge-brief.md"), []byte(body), 0o644)
+}
+
+// discussBrief opens the brief dun writes to an item's discussion chat
+// (harness discussitem.go), its first user entry; standingHead opens its
+// standing instructions, which are the software's own, not the person's.
+const (
+	discussBrief = "user: Discuss one item with the person"
+	standingHead = "\nWhat you do:\n"
+	standingLeft = "\nWhat you do: (dun's standing instructions to a discussion chat, left out of this brief)\n"
+)
+
+// leaveOutStanding cuts the standing instructions out of each discussion
+// brief in an outside judge's transcript, to the entry's end: the judge
+// reads what the person and the chats said, and a brief that differs from
+// build to build would tell the builds apart.
+func leaveOutStanding(s string) string {
+	var b strings.Builder
+	for {
+		i := strings.Index(s, discussBrief)
+		if i < 0 {
+			b.WriteString(s)
+			return b.String()
+		}
+		head := i + len(discussBrief)
+		b.WriteString(s[:head])
+		s = s[head:]
+		end := nextEntry(s)
+		if j := strings.Index(s[:end], standingHead); j >= 0 {
+			b.WriteString(s[:j] + standingLeft)
+			s = s[end:]
+		}
+	}
+}
+
+// nextEntry is where s's next transcript entry starts ("\n[+mm:ss] " or
+// "\n[seed] "), or a section mark ("\n=== "), or len(s).
+func nextEntry(s string) int {
+	for i := 0; i < len(s); i++ {
+		if s[i] != '\n' {
+			continue
+		}
+		r := s[i+1:]
+		if strings.HasPrefix(r, "[seed] ") || strings.HasPrefix(r, "=== ") ||
+			len(r) > 8 && r[0] == '[' && r[1] == '+' && r[4] == ':' && r[7] == ']' {
+			return i + 1
+		}
+	}
+	return len(s)
+}
+
+// importJudgement maps an outside judge's dir/judge.json onto the
+// scenario's lines: their file is kept as judge.external.json, and
+// judge.json becomes the canonical shape the report reads. Run again, it
+// reads judge.external.json.
+func importJudgement(sc simScenario, dir string) error {
+	ext := filepath.Join(dir, "judge.external.json")
+	raw, err := os.ReadFile(ext)
+	if err != nil {
+		if raw, err = os.ReadFile(filepath.Join(dir, "judge.json")); err != nil {
+			return fmt.Errorf("%s: no judge.json", dir)
+		}
+		if err := os.WriteFile(ext, raw, 0o644); err != nil {
+			return err
+		}
+	}
+	var who struct {
+		Model string `json:"model"`
+	}
+	_ = json.Unmarshal(raw, &who)
+	j := simJudgement{Model: who.Model}
+	if j.Model == "" {
+		j.Model = "(outside judge)"
+	}
+	j.Lines, err = parseJudgement(sc, string(raw))
+	if err != nil {
+		j.Error = err.Error()
+	}
+	b, _ := json.MarshalIndent(j, "", "  ")
+	if werr := os.WriteFile(filepath.Join(dir, "judge.json"), append(b, '\n'), 0o644); werr != nil {
+		return werr
+	}
+	return err
+}
+
+// runSimJudged takes outside judges' answers: each RUN's scenario is its
+// sim.md, beside it or in its parent (bin/ux-desk keeps one per sim dir).
+func runSimJudged(args []string) error {
+	fs := flag.NewFlagSet("judged", flag.ExitOnError)
+	out := fs.String("out", "", "write the summary here")
+	_ = fs.Parse(args)
+	if fs.NArg() == 0 {
+		return errors.New("usage: ux sim judged [-out DIR] RUN…")
+	}
+	var bad []string
+	for _, dir := range fs.Args() {
+		simFile := filepath.Join(dir, "sim.md")
+		if _, err := os.Stat(simFile); err != nil {
+			simFile = filepath.Join(filepath.Dir(dir), "sim.md")
+		}
+		sc, err := readSim(simFile)
+		if err != nil {
+			return fmt.Errorf("%s: %v", dir, err)
+		}
+		if err := importJudgement(sc, dir); err != nil {
+			bad = append(bad, err.Error())
+		}
+		if err := writeSimReport(sc, dir); err != nil {
+			return err
+		}
+	}
+	for _, b := range bad {
+		fmt.Fprintln(os.Stderr, "ux sim judged:", b)
+	}
+	if *out != "" {
+		if err := os.MkdirAll(*out, 0o755); err != nil {
+			return err
+		}
+		return runSimSummary(append([]string{"-out", *out}, fs.Args()...))
+	}
+	return nil
 }
 
 // parseJudgement maps the judge's answer onto the scenario's lines; a line

@@ -45,7 +45,7 @@ package main
 //	ux sim check SIM.md                  parse it, or say why not
 //	ux sim ping -llm unix:SOCK -llm-path /v1 -model M
 //	                                     one tiny call: the model answers, or why not
-//	ux sim relay|run|state|records|judge|report|summary …   (sim*.go)
+//	ux sim relay|run|state|records|judge|judged|report|summary …   (sim*.go)
 
 import (
 	"errors"
@@ -332,6 +332,8 @@ func runSim(args []string) error {
 		return runSimReport(args[1:])
 	case "summary":
 		return runSimSummary(args[1:])
+	case "judged":
+		return runSimJudged(args[1:])
 	}
 	return fmt.Errorf("no ux sim %q", args[0])
 }

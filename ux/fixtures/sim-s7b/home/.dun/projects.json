@@ -1,0 +1,14 @@
+{
+  "homes": {
+    "greeter-d499da": "@HOME@/greeter"
+  },
+  "keys": {
+    "git:235ed3159fbf65fcd6dfbfe582fcb697d9ba7dec": "greeter-d499da"
+  },
+  "projects": {
+    "@HOME@/greeter": "greeter-d499da"
+  },
+  "roots": {
+    "@HOME@/greeter": "235ed3159fbf65fcd6dfbfe582fcb697d9ba7dec"
+  }
+}
