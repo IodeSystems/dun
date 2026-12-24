@@ -117,9 +117,24 @@ up() {
     [ -S "$HOME/.dun/dund.sock" ] || die "dund did not start: $(cat "$W/dund.out")"
   fi
 
-  /opt/uxdesk/ux llm $play --port-file "$W/llm.addr" --log "$W/llm.log" >"$W/llm.err" 2>&1 &
-  for _ in $(seq 1 50); do [ -s "$W/llm.addr" ] && break; sleep 0.1; done
-  [ -s "$W/llm.addr" ] || die "the stub AI service did not start: $(cat "$W/llm.err")"
+  # The model: the stub on this loopback, or (bin/ux-desk sim) a real one
+  # through the socket the host's relay serves (UX_SIM_MODEL_SOCK): the
+  # container has no network, so `ux forward` puts that socket on this
+  # loopback, and the model is set up at it. The key is the host relay's,
+  # never in here.
+  local model_url model_name=chat-standard model_key=sk-team-7f3a
+  if [ -n "${UX_SIM_MODEL_SOCK:-}" ]; then
+    nohup /opt/uxdesk/ux forward -listen tcp:127.0.0.1:8200 -to "unix:$UX_SIM_MODEL_SOCK" >"$W/model-forward.log" 2>&1 &
+    wait_port 8200 || die "the model's forward did not start: $(cat "$W/model-forward.log")"
+    model_url="http://127.0.0.1:8200${UX_SIM_MODEL_PATH:-/v1}"
+    model_name="${UX_SIM_MODEL:?UX_SIM_MODEL names the model}"
+    model_key=sim-relay # the relay drops it and sets the host's
+  else
+    /opt/uxdesk/ux llm $play --port-file "$W/llm.addr" --log "$W/llm.log" >"$W/llm.err" 2>&1 &
+    for _ in $(seq 1 50); do [ -s "$W/llm.addr" ] && break; sleep 0.1; done
+    [ -s "$W/llm.addr" ] || die "the stub AI service did not start: $(cat "$W/llm.err")"
+    model_url="http://$(cat "$W/llm.addr")/v1"
+  fi
 
   # The gateway, as its service runs it: from the home, on its usual port
   # (this container's loopback, not the host's).
@@ -128,8 +143,8 @@ up() {
   wait_port 7477 || die "the gateway did not start: $(cat "$W/gateway.log")"
   local token
   token="$(dun-acp token)"
-  printf '{"token": "%s", "posts": [{"path": "/setup-model", "body": {"url": "http://%s/v1", "key": "sk-team-7f3a", "model": "chat-standard"}}]}\n' \
-    "$token" "$(cat "$W/llm.addr")" >"$W/setup.json"
+  printf '{"token": "%s", "posts": [{"path": "/setup-model", "body": {"url": "%s", "key": "%s", "model": "%s"}}]}\n' \
+    "$token" "$model_url" "$model_key" "$model_name" >"$W/setup.json"
 }
 
 # signin: setup.json's posts, and the walk's own, through the gateway's
