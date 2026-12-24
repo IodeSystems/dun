@@ -66,3 +66,19 @@ func TestListing(t *testing.T) {
 		t.Fatal("empty lists, not null")
 	}
 }
+
+// A running step's clock reaches the listing (planfile box.go): its start
+// and its box's end, so a reader needs no default.
+func TestListing_StepClock(t *testing.T) {
+	g, probs := planfile.Parse("# Plan: x\n\n## 1 [>] Build\ntime: 20m\ndone when: x\n\n## 2 [ ] Test\ndone when: x\n")
+	if len(probs) > 0 {
+		t.Fatal(probs)
+	}
+	t0 := time.Date(2026, 1, 1, 9, 0, 0, 0, time.UTC)
+	planfile.StampBoxes(nil, g, t0, planfile.DefaultBox)
+	l := Listing(fakeListing{plans: []ListedPlan{{Graph: *g, Session: "s1"}}})
+	s := l.Plans[0].Steps
+	if s[0].Started != "2026-01-01T09:00:00Z" || s[0].BoxAt != "2026-01-01T09:20:00Z" || s[1].Started != "" || s[1].BoxAt != "" {
+		t.Fatalf("%+v", s)
+	}
+}

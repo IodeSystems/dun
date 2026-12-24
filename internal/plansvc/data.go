@@ -9,9 +9,11 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/iodesystems/agentkit/taskgraph"
 	"github.com/iodesystems/dun/internal/fsutil"
+	"github.com/iodesystems/dun/internal/planfile"
 )
 
 // Data is a stored plan: the graph and the host's fields beside it. As
@@ -240,6 +242,11 @@ type Mem struct {
 	// Hide takes the archived nodes out of a copy View hands out; Update's
 	// function still sees the whole graph. Nil: nothing is archived.
 	Hide func(g *taskgraph.Graph)
+	// Stamp runs on each change before it is saved, with the graph before
+	// it: dun's own values that follow from the change (a step's time box,
+	// planfile.StampBoxes). Nil: planfile.StampBoxes at time.Now and
+	// planfile.DefaultBox.
+	Stamp func(prev, next *taskgraph.Graph)
 	// rev counts the kept changes that changed the graph (an archive changes
 	// only the host's list, not the graph).
 	rev int
@@ -277,6 +284,11 @@ func (s *Mem) Update(_ context.Context, fn func(g *taskgraph.Graph) error) error
 	next := s.g.Clone()
 	if err := fn(&next); err != nil {
 		return err
+	}
+	if s.Stamp != nil {
+		s.Stamp(&s.g, &next)
+	} else {
+		planfile.StampBoxes(&s.g, &next, time.Now(), planfile.DefaultBox)
 	}
 	if s.Save != nil {
 		if err := s.Save(next); err != nil {

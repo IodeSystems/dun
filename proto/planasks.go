@@ -467,6 +467,12 @@ type OpenPlanStep struct {
 	// ask: the decision its owner briefs the person on (docs/asks.md).
 	Delegate string `json:"delegate,omitempty"`
 	AskStep  string `json:"ask_step,omitempty"`
+	// Started and BoxAt are a running step's clock (docs/product.md
+	// "Every task is time-boxed"; planfile box.go): when it started
+	// running and when its time box ends, RFC3339; "" when it is not
+	// running. Its time against its box is now against these.
+	Started string `json:"started,omitempty"`
+	BoxAt   string `json:"box_at,omitempty"`
 }
 
 // OpenPlanXNeed is a step's need on another plan's step: that plan (a

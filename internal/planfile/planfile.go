@@ -36,7 +36,7 @@ import (
 // that edits the file by hand.
 const Header = `<!-- One section per step:
 ## <id> [ ] <title>        box: [ ] todo [>] doing [x] done [!] blocked [-] dropped
-effort: low|medium|high, or 1.0-3.9 (1.5, 2.5, 3.5) · needs: 1,2 (another plan's step: <plan>#<step>) · files: what it touches
+effort: low|medium|high, or 1.0-3.9 (1.5, 2.5, 3.5) · time: 20m (your estimate: past it you check in) · needs: 1,2 (another plan's step: <plan>#<step>) · files: what it touches
 done when: <a command in backticks that fails until the step is done: ` + "`go test ./x`" + ` passes; test behaviour, not that a file exists>
 account: <for done> / reason: <for block or drop> · for [!]: blocked by: you|<a person>|step N|child N (only "you" is waiting on you) · ready when: <what unblocks it>
 
@@ -49,7 +49,7 @@ On the person: [!] · blocked by: you · ask: <question> (options: a, b · recom
 `
 
 // Form is the form a plan's problems point to.
-const Form = `The form: "## <id> [<box>] <title>", then field lines (effort, needs, done when, account, reason, blocked by, ready when, replaces, rules, agent, isolation, skills, risks, files, provides, ask, options, recommend, doc, picks, why, track, delegate, budget, folder, watch, every, on change, artifact, render, on, propose, use, in reply to, kind, readings, decides, tldr, see), a blank line, the body.`
+const Form = `The form: "## <id> [<box>] <title>", then field lines (effort, time, needs, done when, account, reason, blocked by, ready when, replaces, rules, agent, isolation, skills, risks, files, provides, ask, options, recommend, doc, picks, why, track, delegate, budget, folder, watch, every, on change, artifact, render, on, propose, use, in reply to, kind, readings, decides, tldr, see), a blank line, the body.`
 
 // Box is a status's box character.
 func Box(s taskgraph.Status) string {
@@ -442,6 +442,11 @@ func strip(text string) (out string, lines []int, extra map[string]map[string]st
 					}
 					if k == MetaIsolation && v != "shared" && v != "worktree" {
 						probs = append(probs, taskgraph.Problem{Line: no, ID: id, Msg: fmt.Sprintf("isolation %q: the values are \"isolation: shared\" or \"isolation: worktree\" (copy is not built yet)", v)})
+					}
+					if k == MetaTime {
+						if _, err := ParseBox(v); err != nil {
+							probs = append(probs, taskgraph.Problem{Line: no, ID: id, Msg: err.Error()})
+						}
 					}
 					if extra[id] == nil {
 						extra[id] = map[string]string{}

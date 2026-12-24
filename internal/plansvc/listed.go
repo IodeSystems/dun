@@ -97,6 +97,9 @@ func Listing(src ListingSource) proto.PlanListing {
 			if planfile.IsAskStep(n) {
 				st.AskStep = planfile.Ask(n)
 			}
+			if started, at, ok := planfile.Clock(n); ok { // its time box (planfile box.go)
+				st.Started, st.BoxAt = started.UTC().Format(time.RFC3339), at.UTC().Format(time.RFC3339)
+			}
 			if n.Status == taskgraph.Blocked {
 				st.BlockedBy, st.ReadyWhen, st.Reason = planfile.BlockedBy(n), planfile.ReadyWhen(n), n.Why
 			}

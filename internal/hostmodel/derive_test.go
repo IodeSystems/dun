@@ -340,3 +340,38 @@ func TestDeriveLoading(t *testing.T) {
 		t.Fatal("its words in: loaded")
 	}
 }
+
+// A running task's record carries its clock (docs/product.md "Every task is
+// time-boxed"): the desk shows its time against its box from it.
+func TestATaskCarriesItsClock(t *testing.T) {
+	ss := steps("doing", "todo")
+	ss[0].Started, ss[0].BoxAt = "2026-12-21T10:00:00Z", "2026-12-21T10:20:00Z"
+	recs := Derive(dundIn(proto.ModelInput{
+		Sessions: []proto.ModelSession{row("a", greet, func(r *proto.ModelSession) { r.Title, r.State, r.Runs = "A", proto.SessionBusy, true })},
+		Listing:  proto.PlanListing{Plans: []proto.OpenPlan{plan("a", greet, ss, nil)}},
+	}), Options{})
+	n := 0
+	for _, r := range recs {
+		if r.Type != proto.RecTask {
+			continue
+		}
+		task, err := r.Task()
+		if err != nil {
+			t.Fatal(err)
+		}
+		n++
+		switch task.Step {
+		case "1":
+			if task.Started != ss[0].Started || task.BoxAt != ss[0].BoxAt {
+				t.Errorf("the running task: %+v", task)
+			}
+		case "2":
+			if task.Started != "" || task.BoxAt != "" {
+				t.Errorf("a todo task has no clock: %+v", task)
+			}
+		}
+	}
+	if n != 2 {
+		t.Fatalf("tasks: %d", n)
+	}
+}
