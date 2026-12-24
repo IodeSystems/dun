@@ -4,6 +4,7 @@ import (
 	"errors"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -150,7 +151,17 @@ func TestUpgradeRecordFailureAborts(t *testing.T) {
 	c := dial(t, sock)
 	busy := working(t, svc, false)
 	orig := writeFileAtomic
-	writeFileAtomic = func(string, []byte) error { return errors.New("no room") }
+	// The write is switched back inside the stub: the upgrade loop calls
+	// writeFileAtomic while the test runs, so the variable is set only
+	// before the loop starts and after it is done.
+	var full atomic.Bool
+	full.Store(true)
+	writeFileAtomic = func(path string, b []byte) error {
+		if full.Load() {
+			return errors.New("no room")
+		}
+		return orig(path, b)
+	}
 	t.Cleanup(func() { writeFileAtomic = orig })
 	_ = svc.RequestUpgrade("/x/dun", "v2")
 	_ = svc.UpgradeNow()
@@ -176,7 +187,7 @@ func TestUpgradeRecordFailureAborts(t *testing.T) {
 	if b, _ := svc.Get(alice, busy); b.resumeNote() != "" || len(b.waiting()) != 1 {
 		t.Fatalf("after the failed write: resume %q, waiting %v", b.resumeNote(), b.waiting())
 	}
-	writeFileAtomic = orig // the write works again
+	full.Store(false) // the write works again
 	select {
 	case <-svc.UpgradeReady():
 	case <-time.After(5 * time.Second):
