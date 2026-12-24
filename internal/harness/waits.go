@@ -39,8 +39,22 @@ func (h *Harness) serverGrace() time.Duration {
 	return orDefault(h.cfg.Waits.ServerGrace, serverGrace)
 }
 
+// execGraceMax caps a model-set exec timeout: Waits' when set, else
+// execGraceChat in the chat with the person, else execGraceMax.
 func (h *Harness) execGraceMax() time.Duration {
-	return orDefault(h.cfg.Waits.ExecGraceMax, execGraceMax)
+	if h.cfg.Waits.ExecGraceMax > 0 {
+		return h.cfg.Waits.ExecGraceMax
+	}
+	if h.inChat() {
+		return execGraceChat
+	}
+	return execGraceMax
+}
+
+// inChat: h is the root of a chat with the person, who waits on its
+// turns: not a sub-agent, a --non-interactive run or an MCP worker.
+func (h *Harness) inChat() bool {
+	return h != nil && !h.isChild() && !h.cfg.NonInteractive && !h.cfg.Worker
 }
 
 func (h *Harness) stillEvery() time.Duration {

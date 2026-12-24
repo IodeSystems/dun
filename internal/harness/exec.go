@@ -985,6 +985,16 @@ const execGrace = 30 * time.Second
 // so a test can shorten it.
 var execGraceMax = 5 * time.Minute
 
+// execGraceChat caps a model-set `timeout` in the chat with the person
+// (Harness.inChat; i_1mamp6xxjcpt8bdsy8h63n, sim S19): a deploy run with
+// timeout 300 kept the chat silent 2.5 minutes, the person looking at a
+// busy chat with no word. Their message already ends the wait (userWaiting),
+// so the cap is not about delivery: it is how long the chat may go quiet.
+// A job costs the work nothing (its end is a notice that wakes the agent),
+// so past twice the default grace the command is a job and the agent says
+// so; a focused test run or a build still answers inline.
+const execGraceChat = 2 * execGrace
+
 // execToolDef is the tool the model calls to run commands.
 //
 // person says whether someone may write while a command runs: not a

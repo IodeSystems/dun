@@ -12,6 +12,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/iodesystems/agentkit/agent"
 	filetools "github.com/iodesystems/agentkit/files"
@@ -124,16 +125,25 @@ func bashArgs(args string) string {
 	return args
 }
 
-// bashDef is bash: exec's parameters, a description of its own.
-func bashDef(b ExecBackend) llm.ToolDef {
+// bashDef is bash: exec's parameters, a description of its own. graceMax
+// caps a model-set timeout (0: execGraceMax); chat, the root of a chat
+// with the person, is told to run long work as a job.
+func bashDef(b ExecBackend, graceMax time.Duration, chat bool) llm.ToolDef {
+	graceMax = orDefault(graceMax, execGraceMax)
 	td := execToolDef(false, b)
 	td.Function.Name = toolBash
 	td.Function.Description = fmt.Sprintf("Run a shell command: build, test, git, installs, and `dunctl plan` / `dunctl agent`. "+
 		"Returns stdout and stderr together and [exit: N]. A command still running after `timeout` seconds (default %d, "+
 		"at most %d) keeps running as background job N: the notice gives its pid and its files "+
 		"%s/$DUN_SESSION/N.out (output) and N.in (its stdin, with stdin:true); use tail, kill and "+
-		"`echo … > N.in`. Its end arrives as a notice: do not sleep, poll or re-run the command to check. ", int(execGrace.Seconds()), int(execGraceMax.Seconds()), filepath.Join(os.TempDir(), "dun-jobs")) + execWhere(b)
+		"`echo … > N.in`. Its end arrives as a notice: do not sleep, poll or re-run the command to check. ", int(execGrace.Seconds()), int(graceMax.Seconds()), filepath.Join(os.TempDir(), "dun-jobs")) + execWhere(b)
+	if chat {
+		td.Function.Description += " The person waits on your turn: run long work (a deploy, a full test run) as a job from the start (timeout 0), say so and go on; `dunctl bash monitor N` sets its reports and box."
+	}
 	props := td.Function.Parameters.(map[string]any)["properties"].(map[string]any)
+	if graceMax != execGraceMax {
+		props["timeout"] = map[string]any{"type": "integer", "description": fmt.Sprintf("seconds to wait for the command before it becomes a background job (default %d, at most %d; 0: a job at once)", int(execGrace.Seconds()), int(graceMax.Seconds()))}
+	}
 	props["stdin"] = map[string]any{"type": "boolean", "description": "true: the command reads its stdin from the job's N.in FIFO. Default false (/dev/null)"}
 	props["heartbeat"] = map[string]any{"type": "string", "description": "if it becomes a job: a still-running reminder after this much silence, 1m to 60m (default 5m)"}
 	return td
@@ -189,7 +199,7 @@ func (h *Harness) rebuild() {
 	mcpNames := toolNameSet(mcpTools)
 	dispatch := h.mCPDispatch(mcpTools, report)
 	if cfg.Exec != nil && !cfg.NoExec {
-		bd := bashDef(cfg.Exec)
+		bd := bashDef(cfg.Exec, h.execGraceMax(), h.inChat())
 		defs = append(defs, bd)
 		bd.Function.Name = "exec"
 		inner = append(inner, bd)
