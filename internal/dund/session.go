@@ -137,6 +137,12 @@ type session struct {
 
 	inTurn bool
 	asking bool
+	// waitingOther: the last turn ended on the model's signal that it waits
+	// on something else (proto.PhaseWaitingOther). No turn runs, so it is
+	// not inTurn (not busy: a message to it wakes it, and lists say it is
+	// done); it still holds the engine as a turn would (occupied, loopIdle)
+	// until the next turn begins.
+	waitingOther bool
 	// turnEndedAt is when the session's last turn ended (noteTurnEnd): an
 	// idle loop's out-of-turn clock. Zero: no turn has ended since this
 	// dund started watching — the session may never have had one.
@@ -264,8 +270,9 @@ func (s *session) track(ev proto.Event) {
 		s.hostsAgents.Store(p.HostsAgents)
 	case *proto.TurnState:
 		s.turnStated = true
-		s.inTurn = p.Phase != proto.PhaseIdle
-		s.act.Work(p.Phase != proto.PhaseIdle)
+		s.waitingOther = p.Phase == proto.PhaseWaitingOther
+		s.inTurn = p.Phase != proto.PhaseIdle && !s.waitingOther
+		s.act.Work(s.inTurn)
 		s.notes = p.NotesWaiting
 		s.netSince = 0
 		if p.NetWait != nil {
@@ -369,6 +376,7 @@ func (s *session) track(ev proto.Event) {
 		if p.State != "started" {
 			// The next engine says again whether it sends turn_state.
 			s.inTurn, s.asking, s.ask, s.jobs, s.agents, s.turnStated = false, false, nil, nil, nil, false
+			s.waitingOther = false
 			s.agentDirs, s.agentList = nil, nil
 			s.calls = nil
 			s.act.Reset()
@@ -391,7 +399,7 @@ func callLine(p *proto.ToolCall) string {
 
 // occupied: a turn, a question, a job or a sub-agent. Called with actMu held.
 func (s *session) occupied() bool {
-	return s.inTurn || s.asking || len(s.jobs) > 0 || len(s.agents) > 0
+	return s.inTurn || s.waitingOther || s.asking || len(s.jobs) > 0 || len(s.agents) > 0
 }
 
 // holders names what occupies the engine, for a person: "a turn running",
@@ -457,7 +465,7 @@ func (s *session) noteTurnEnd() {
 func (s *session) loopIdle(after time.Duration, endedAfter time.Time) bool {
 	s.actMu.Lock()
 	defer s.actMu.Unlock()
-	if s.inTurn || s.asking {
+	if s.inTurn || s.waitingOther || s.asking {
 		return false
 	}
 	for _, a := range s.agents {

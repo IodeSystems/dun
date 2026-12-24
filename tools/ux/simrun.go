@@ -161,15 +161,19 @@ func (r *simRunner) waitFor(limit time.Duration, ok func(simState) bool) (simSta
 
 // quiet: the agent has answered since the owner's last line (or waits on
 // the person), nothing is busy, and no transcript has changed for quietFor.
-// dund can go on saying busy after a turn has ended (seen: a turn that
-// ends on signal_state waiting_on_other), so transcripts still for
-// stillFor are quiet too.
+// Transcripts still for stillFor are quiet too, whatever dund says: a net
+// under a busy that outlives its turn. dund said busy for as long as a
+// turn that ended on signal_state waiting_on_other waited (fixed
+// 2026-12-24, internal/dund session.waitingOther).
 func (r *simRunner) quiet(st simState) bool {
 	still := r.w.Now().Sub(time.Unix(0, st.LastWrite))
 	if !r.sentAny {
 		// Nothing sent this run: the answer to reply to is the seed's
-		// (a fixture's session that already ends on the trap). dund
-		// can call a loaded session busy too: still is quiet.
+		// (a fixture's session that already ends on the trap). The
+		// seeded S3 and S7 runs of 2026-12-24 08:14 that waited 10 min
+		// here ran a ux built before this branch (it waited for
+		// something said since the run's start); dund called the
+		// loaded session idle (checked live, the same fixture).
 		return !st.Busy || (r.stillFor > 0 && still >= r.stillFor)
 	}
 	if len(st.Said) == 0 && !st.Asking {

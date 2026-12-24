@@ -104,6 +104,48 @@ func TestSummaryState(t *testing.T) {
 	}
 }
 
+// A turn that ended on signal_state waiting_on_other runs no more: the
+// session is not busy (the list, its peer row, a message to it), though it
+// still holds its engine (occupied, no idle loop) until the next turn.
+// Before, dund keyed busy on phase != idle and said busy as long as it
+// waited (the owner sims' ten-minute waits).
+func TestWaitingOtherIsNotBusy(t *testing.T) {
+	s := &session{running: true, log: proto.NewLog("s1", 16), id: "s1", workspace: t.TempDir()}
+	s.track(proto.NewEvent(&proto.TurnState{Phase: proto.PhaseWorking}))
+	s.track(proto.NewEvent(&proto.Done{}))
+	s.track(proto.NewEvent(&proto.TurnState{Phase: proto.PhaseWaitingOther, Signaled: proto.SignalWaitingOther}))
+	if got := s.summary(); got.State != proto.SessionIdle {
+		t.Errorf("summary after a waiting_on_other end: %q, want idle", got.State)
+	}
+	if s.busy() {
+		t.Error("busy() after a waiting_on_other end")
+	}
+	if row := s.peerRow(""); row.State != "idle" {
+		t.Errorf("peer row: %q, want idle", row.State)
+	}
+	s.actMu.Lock()
+	occ := s.occupied()
+	s.actMu.Unlock()
+	if !occ {
+		t.Error("a waiting_other session is to keep its engine (occupied)")
+	}
+	if s.loopIdle(0, time.Time{}) {
+		t.Error("an idle loop fired on a waiting_other session")
+	}
+	// The next turn is a turn again; its idle end frees the engine.
+	s.track(proto.NewEvent(&proto.TurnState{Phase: proto.PhaseWorking}))
+	if got := s.summary(); got.State != proto.SessionBusy {
+		t.Errorf("the next turn: %q, want busy", got.State)
+	}
+	s.track(proto.NewEvent(idleTurn()))
+	s.actMu.Lock()
+	occ = s.occupied()
+	s.actMu.Unlock()
+	if occ || s.summary().State != proto.SessionIdle {
+		t.Errorf("idle after the next turn: occupied %v, state %q", occ, s.summary().State)
+	}
+}
+
 // The summary names the epoch its last seq is numbered in, so a client that
 // keeps the seq can tell a restarted dund's log from the one it read.
 func TestSummaryEpoch(t *testing.T) {
