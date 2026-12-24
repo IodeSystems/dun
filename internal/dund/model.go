@@ -93,7 +93,11 @@ type principalModel struct {
 func (s *Service) model(principal string) *principalModel {
 	h := &s.models
 	h.once.Do(func() {
+		// Under h.mu: modelOn reads of under it from the sessions' event
+		// goroutines, and then wake (modelPoke).
+		h.mu.Lock()
 		h.svc, h.wake, h.of = s, make(chan struct{}, 1), map[string]*principalModel{}
+		h.mu.Unlock()
 		h.reads.init()
 		h.reads.count = func() { h.diskReads.Add(1) }
 		h.files = newModelFiles(h)
@@ -238,8 +242,13 @@ func (s *Service) deriveMarked(principal string, m *principalModel, marks map[st
 func (s *Service) modelInput(principal string) proto.ModelInput {
 	h := &s.models
 	h.files.watch(s.all())
+	// The rows first, then the plans: a row read again marks its plan
+	// (summaries), so a turn's end is never drawn with a plan read before
+	// it. A plan written in a turn has no event of its own, and its file's
+	// watch tells of it only after modelFileSettle.
+	rows := s.list(principal, h.reads.summaries, h.reads.disk)
 	in := proto.ModelInput{Listing: s.planList(principal, h.reads.plan)}
-	for _, r := range s.list(principal, h.reads.summaries, h.reads.disk) {
+	for _, r := range rows {
 		ms := proto.ModelSession{ID: r.ID, Workspace: r.Workspace, Runs: true, State: r.State, AgentState: r.AgentState,
 			Parent: r.Parent, SpawnedBy: r.SpawnedBy, Starting: r.Running && r.LastEvent == "" && r.Engine == ""}
 		if r.Parent != "" {
@@ -615,6 +624,7 @@ func (r *modelReads) summaries(sess []*session) []proto.SessionSummary {
 		got := listSummaries(stale)
 		r.mu.Lock()
 		for j, ses := range stale {
+			dirty(r, r.plans, ses.id) // read again after its row: the plan as it is by then
 			out[at[j]] = got[j]
 			if k := r.rows[ses.id]; k != nil && k.gen == gens[ses.id] {
 				k.v, k.clean = got[j], true
