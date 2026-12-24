@@ -1071,6 +1071,20 @@ func (h *taskHub) continueText(id string) string {
 			"Blocked on someone? [!] with blocked by: (and ask: for the person), and end the turn.", closed, len(d.Graph.Nodes), h.planPath(id))}}.Text()
 }
 
+// flushTurn sends what came in for plan p's session in its turn, as one
+// message (Tell), once the session is out of it (turning is false: Tell
+// puts, then reads turning; this clears turning, then takes).
+func (h *taskHub) flushTurn(p string) {
+	if p == "" || !h.notices.Wakes(p) {
+		return
+	}
+	h.bg.Go(func() {
+		if err := h.flushNotices(p); err != nil {
+			log.Printf("dun-acp: tasks: plan %s: %v", p, err)
+		}
+	})
+}
+
 // turnEnded is session (agent, sid)'s turn over: for an owner, its spend
 // is noted against its budget (a trip pauses it and asks the person), and
 // the turn bound sends it on while its plan is open and moving.
@@ -1079,15 +1093,9 @@ func (h *taskHub) turnEnded(agent, sid string) {
 		return
 	}
 	h.wakeWithErrors(agent, sid)
-	if p := h.planOf(agent, sid); p != "" && h.notices.Wakes(p) {
-		h.bg.Go(func() { // what came in the turn, as one message (Tell)
-			if err := h.flushNotices(p); err != nil {
-				log.Printf("dun-acp: tasks: plan %s: %v", p, err)
-			}
-		})
-	}
 	id := h.ownerBySession(agent, sid)
 	if id == "" {
+		h.flushTurn(h.planOf(agent, sid))
 		return
 	}
 	spend := &proto.Spend{Calls: 1}
@@ -1144,6 +1152,11 @@ func (h *taskHub) turnEnded(agent, sid string) {
 		x.Last = hash
 		o = *x
 	})
+	// The owner is out of its turn now, and only now: a notice Tell put
+	// while it was still turning (and so did not send) is taken here. Taken
+	// before turning was cleared, one put between the two would wait for
+	// a turn that may never come.
+	h.flushTurn(id)
 	if tripped {
 		h.asks.AskPerson("", o.Budget.Ask(id, g.Goal, time.Now()))
 	}
