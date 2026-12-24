@@ -239,6 +239,10 @@ exported with `ux export` into `ux/fixtures/<name>/`. The synthetic ones:
   pending proposal for a line in a file with a long name (`long-names`).
 - `empty` (hand-written, no `record.json`, no sessions): ~/drafts, marked,
   nothing asked yet.
+- `sim-s3`, `sim-s7`: the owner sims' seeds (ux/sims): ~/site with one ask
+  whose last turn already is the trap: three numbered questions, the third
+  without a default (S3); a ./check.sh pass reported from the run before
+  the edit of index.html (S7, its repository with check.sh).
 
 `many` and `long` are recorded in play mode: the play stub
 (tools/ux/playflow.go) answers whatever is typed, and proposes a line when
