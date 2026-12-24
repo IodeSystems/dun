@@ -141,10 +141,10 @@ type spawnQueue struct {
 	inflight []*spawnStart // the starts under way, oldest first
 	waiting  []*queuedSpawn
 	closed   bool
-	// Tests only: a start's bound (0: spawnStartTimeout), and a hook each
-	// start runs where its child's session is about to start (a start
-	// that blocks, or panics, is made with it).
-	testTimeout time.Duration
+	// Tests only: a start's bound by what it starts (0: spawnStartTimeout),
+	// and a hook each start runs where its child's session is about to
+	// start (a start that blocks, or panics, is made with it).
+	testTimeout func(what string) time.Duration
 	testHook    func(ctx context.Context)
 }
 
@@ -156,11 +156,14 @@ type spawnQueue struct {
 const spawnStartTimeout = 90 * time.Second
 
 // startTimeout is the bound in force: spawnStartTimeout, or a test's.
-func (h *Harness) startTimeout() time.Duration {
+func (h *Harness) startTimeout(what string) time.Duration {
 	h.spawnQ.mu.Lock()
-	defer h.spawnQ.mu.Unlock()
-	if h.spawnQ.testTimeout > 0 {
-		return h.spawnQ.testTimeout
+	f := h.spawnQ.testTimeout
+	h.spawnQ.mu.Unlock()
+	if f != nil {
+		if d := f(what); d > 0 {
+			return d
+		}
 	}
 	return spawnStartTimeout
 }
@@ -284,7 +287,7 @@ func (h *Harness) runStart(st *spawnStart, later bool) (string, error) {
 		out, err := st.e.start(st.ctx, later)
 		res <- result{out, err}
 	}()
-	bound := h.startTimeout()
+	bound := h.startTimeout(st.e.what)
 	t := time.NewTimer(bound)
 	defer t.Stop()
 	var r result

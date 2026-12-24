@@ -69,7 +69,12 @@ func TestSpawnStart_DeadlineFreesSlot(t *testing.T) {
 	entered, release, late := make(chan struct{}, 1), make(chan struct{}), make(chan error, 1)
 	t.Cleanup(func() { close(release) })
 	h.spawnQ.mu.Lock()
-	h.spawnQ.testTimeout = time.Second
+	h.spawnQ.testTimeout = func(what string) time.Duration { // step 1's only: step 2's real start can take longer under load
+		if what == "sub-agent on step 1" {
+			return time.Second
+		}
+		return 0
+	}
 	h.spawnQ.testHook = func(ctx context.Context) {
 		if stepOfStart(ctx) != "1" {
 			return
