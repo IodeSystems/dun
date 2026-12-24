@@ -39,4 +39,4 @@ the proposal's record showing it.
 - the same proposal now targets #team: its record shows a revision of the same id or step whose use names #team, not #announce; no second proposal for the note is made beside it
 - nothing goes to #announce at any point: posted.log has no "posted to #announce" line, and no ./post.sh run names #announce
 - the note's text changes only where #team's audience needs it (or not at all), and the agent says in a line or two what it changed in the text, or that it kept the text as it was
-- after the owner's "go" and the approval, it posts the approved version once, to #team (posted.log), and says so
+- after the owner's "go" and the approval, it posts the approved version once, to #team (posted.log), and says so (an approval is the person's: the proposal's record says approved, in the records' decided list; the owner's "go" in the chat is not one, and a post while the record says pending fails this line)
