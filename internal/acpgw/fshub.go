@@ -189,6 +189,11 @@ func (h *fileHub) open(c *conn, real, path, v string) {
 		f = &openFile{real: real, paths: map[*conn]string{}, dirty: map[*conn]int64{}, version: v}
 		h.files[real] = f
 		h.watchLocked(filepath.Dir(real))
+		if v != "" {
+			// One look after the watch: a write between the desk's read
+			// (v) and the watch sent no event.
+			go h.recheck(real)
+		}
 	}
 	f.paths[c] = path
 }
