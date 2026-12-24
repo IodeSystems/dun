@@ -649,6 +649,7 @@ var limitKeys = []struct{ word, key, desc string }{
 	{"jobs", nudgeJobs + ".max", "background jobs at once"},
 	{"notice", nudgeAgents + ".notice_chars", "sub-agent notice chars a turn reads"},
 	{"budget", nudgeAgents + ".budget", "sub-agent tokens a session spends (0: none)"},
+	{"box", nudgeBox + ".default", "a step's time box in minutes when it gives no time:, and a job's"},
 }
 
 // LimitsCmd is /limits: alone, every limit in force and its source;
@@ -663,7 +664,7 @@ func (h *Harness) LimitsCmd(action string) (string, error) {
 		return h.DeadlineCmd(f[1])
 	}
 	if len(f) != 2 {
-		return "", errors.New("usage: /limits [agents|jobs|notice|budget <n>|default] | deadline <45m|RFC3339|off|default>")
+		return "", errors.New("usage: /limits [agents|jobs|notice|budget|box <n>|default] | deadline <45m|RFC3339|off|default>")
 	}
 	i := -1
 	for j, k := range limitKeys {
@@ -672,7 +673,7 @@ func (h *Harness) LimitsCmd(action string) (string, error) {
 		}
 	}
 	if i < 0 {
-		return "", fmt.Errorf("no limit %q: agents, jobs, notice, budget or deadline", f[0])
+		return "", fmt.Errorf("no limit %q: agents, jobs, notice, budget, box or deadline", f[0])
 	}
 	k := limitKeys[i]
 	if f[1] == "default" || f[1] == "reset" {
@@ -684,7 +685,7 @@ func (h *Harness) LimitsCmd(action string) (string, error) {
 	if err != nil || n < 0 {
 		return "", fmt.Errorf("%s %q: want a whole number, or default", k.word, f[1])
 	}
-	if (k.word == "agents" || k.word == "jobs") && n < 1 {
+	if (k.word == "agents" || k.word == "jobs" || k.word == "box") && n < 1 {
 		return "", fmt.Errorf("%s: at least 1", k.word)
 	}
 	r.limits.set(k.key, n)
@@ -720,7 +721,7 @@ func (h *Harness) limitsShow() string {
 	if bud := h.agentsBudget(); bud > 0 {
 		fmt.Fprintf(&b, "; sub-agent tokens %s of %s", tokenCount(h.childTokens()), tokenCount(bud))
 	}
-	b.WriteString("\n/limits <agents|jobs|notice|budget> <n> or /limits deadline <45m|off> sets one for this session; <name> default reverts. " +
+	b.WriteString("\n/limits <agents|jobs|notice|budget|box> <n> or /limits deadline <45m|off> sets one for this session; <name> default reverts. " +
 		"dun nudges set agents.max 4 saves it to config.json.")
 	return b.String()
 }

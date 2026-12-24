@@ -7,6 +7,9 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"time"
+
+	"github.com/iodesystems/dun/internal/planfile"
 )
 
 // Store keeps plans by id. A host with one plan per session keys them by
@@ -86,9 +89,11 @@ func (s *FileStore) Update(_ context.Context, id string, fn func(*Data) error) e
 	if err != nil {
 		return err
 	}
+	prev := d.Graph.Clone()
 	if err := fn(&d); err != nil {
 		return err
 	}
+	planfile.StampBoxes(&prev, &d.Graph, time.Now(), planfile.DefaultBox) // a step's time box (planfile box.go)
 	p := s.path(id)
 	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
 		return err
@@ -131,9 +136,11 @@ func (s *MapStore) Update(_ context.Context, id string, fn func(*Data) error) er
 	s.mu.Lock()
 	d := s.m[id].Clone()
 	s.mu.Unlock()
+	prev := d.Graph.Clone()
 	if err := fn(&d); err != nil {
 		return err
 	}
+	planfile.StampBoxes(&prev, &d.Graph, time.Now(), planfile.DefaultBox) // a step's time box (planfile box.go)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.m == nil {

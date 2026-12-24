@@ -723,7 +723,7 @@ func Derive(inputs map[string]proto.ModelInput, o Options) []proto.Record {
 			s := p.Steps[j]
 			mark := MarkOf(s)
 			t := proto.Task{Plan: planID(id), Step: s.ID, Title: s.Title, Status: s.Status, Mark: mark, DoneWhen: s.DoneWhen,
-				Needs: s.Needs, BlockedBy: s.BlockedBy, Owner: s.Owner, Files: s.Files, Result: s.Result, Source: &p.Steps[j]}
+				Needs: s.Needs, BlockedBy: s.BlockedBy, Owner: s.Owner, Files: s.Files, Result: s.Result, Started: s.Started, BoxAt: s.BoxAt, Source: &p.Steps[j]}
 			for _, x := range s.XNeeds {
 				t.XNeeds = append(t.XNeeds, x.Plan+"#"+x.Step)
 			}

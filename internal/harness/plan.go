@@ -111,6 +111,11 @@ func (h *Harness) planNow() *planState {
 			h.planMu.Unlock()
 			hideArchived(g, a)
 		})
+	// A step's time box follows each change (planfile box.go), on the
+	// session's clock and its box.default.
+	p.store.Stamp = func(prev, next *taskgraph.Graph) {
+		planfile.StampBoxes(prev, next, h.deadlineNow(), h.boxDefault())
+	}
 	h.plan = p
 	return p
 }
@@ -153,6 +158,9 @@ func (h *Harness) planChanged() {
 		h.cfg.OnPlan()
 	}
 	h.planOwnerCheck() // a spawned owner tells its originator (planspawn.go)
+	if h.parent == nil {
+		h.boxSync() // a timer at each running step's box end (box.go)
+	}
 	// A child's row says when a node it owns is blocked (AgentInfo.Blocked),
 	// so the list goes out again with the plan.
 	if h.cfg.OnAgents != nil && len(h.agentList()) > 0 {

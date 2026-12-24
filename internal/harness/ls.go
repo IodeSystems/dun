@@ -12,6 +12,7 @@ import (
 
 	"github.com/iodesystems/agentkit/llm"
 	"github.com/iodesystems/dun/internal/ctl"
+	"github.com/iodesystems/dun/internal/planfile"
 	"github.com/iodesystems/dun/internal/procstat"
 	"github.com/iodesystems/dun/internal/textfmt"
 )
@@ -30,6 +31,7 @@ type lsParams struct {
 	Ignore     string `json:"ignore"`
 	Mute       string `json:"mute"`
 	Heartbeat  string `json:"heartbeat"`
+	Box        string `json:"box"`
 }
 
 // lsHandlers registers agent.ls and bash.*.
@@ -207,6 +209,9 @@ func (j *bgJob) line() string {
 	if j.stdinPath != "" {
 		parts = append(parts, "in "+j.stdinPath)
 	}
+	if b := j.boxPartLocked(time.Now()); b != "" {
+		parts = append(parts, b) // its time against its box (box.go)
+	}
 	mon := monitorLine(j.mon)
 	if j.hb != nil && !j.done && !j.mon.Mute {
 		mon += ", heartbeat " + textfmt.ShortDur(j.hb.Interval())
@@ -337,6 +342,14 @@ func (h *Harness) monitor(j *bgJob, p lsParams) (string, error) {
 			return "", err
 		}
 		told += hb + "\n"
+	}
+	if p.Box != "" {
+		d, err := planfile.ParseBox(p.Box)
+		if err != nil {
+			return "", fmt.Errorf("--box: %w", err)
+		}
+		j.armBox(d) // a new box from now (box.go)
+		told += fmt.Sprintf("A new box: %s from now.\n", fmtDeadline(d))
 	}
 	return told + j.line(), nil
 }

@@ -9,6 +9,8 @@
 .asksLabel { font-size: var(--fs-xs); letter-spacing: 0.06em; text-transform: uppercase; color: var(--faint); margin: var(--sp-4) 0 var(--sp-2); font-weight: normal; }
 .asksQuiet { color: var(--faint); font-size: var(--fs-sm); }
 .asksNeeds { color: var(--ask); }
+.asksBox { color: var(--faint); font-size: var(--fs-sm); }
+.asksBox.past { color: var(--wait); }
 .asksRows { list-style: none; margin: 0; padding: 0; }
 .asksCtx { display: flex; flex-direction: column; width: 100%; gap: 0; padding: var(--sp-2) var(--sp-4); background: none; border: 0; color: var(--text); text-align: left; font-size: var(--fs-ui); cursor: pointer; }
 /* no boxes (the desk rule): the context in view is said by its name's colour and weight */

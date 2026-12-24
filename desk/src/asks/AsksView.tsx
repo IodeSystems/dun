@@ -19,6 +19,7 @@ import * as store from "../store";
 import { RefAdderContext, type RefAdder } from "../refs/adder";
 import { Splitter } from "../Splitter";
 import { AskPanel, DiscussMain, FocusPane, NeedsBar, skeyOf } from "./AskPane";
+import { BoxTime } from "./box";
 import { useComposerFocus } from "./focus";
 import { addArtifact, contextKey, firstWords, go, newAskIn, startAsk, useAdded, useAsks, useRoute } from "./data";
 import { useAsksTrace } from "../model/trace";
@@ -109,6 +110,7 @@ export function AskRow({ a, tag, now, wrap }: { a: Ask; tag?: string; now: numbe
   const on = useRoute().ask === a.key;
   const p = a.pending;
   const failed = !!p?.error;
+  const run = a.steps?.find((s) => s.step.boxAt)?.step; // its running step's time against its box (box.tsx)
   return (
     <li className={failed ? "asksRowAct" : undefined}>
       <button type="button" className={"asksRow " + a.state + (wrap ? " wrap" : "") + (on ? " on" : "")} aria-current={on || undefined} onClick={() => go({ ask: a.key, open: "", discuss: "", sheet: false, fresh: "" })}>
@@ -117,7 +119,16 @@ export function AskRow({ a, tag, now, wrap }: { a: Ask; tag?: string; now: numbe
             {tag && <span className="asksQuiet">{tag} · </span>}
             {a.title}
           </span>
-          {p ? <span className={"asksRowSignal asksPending" + (failed ? " failed" : "")}>{pendingLine(p)}</span> : a.signal && <span className={"asksRowSignal" + (a.loading ? " asksPending" : "")}>{a.signal}</span>}
+          {p ? (
+            <span className={"asksRowSignal asksPending" + (failed ? " failed" : "")}>{pendingLine(p)}</span>
+          ) : (
+            (a.signal || run) && (
+              <span className={"asksRowSignal" + (a.loading ? " asksPending" : "")}>
+                {a.signal}
+                <BoxTime s={run} now={now} alone={!a.signal} />
+              </span>
+            )
+          )}
         </span>
         {!failed && <span className={"asksRowNeed " + a.state}>{p ? "" : rightOf(a, now)}</span>}
       </button>

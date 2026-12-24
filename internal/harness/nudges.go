@@ -117,6 +117,7 @@ const (
 	nudgeConduct      = "conduct"
 	nudgeAgents       = "agents"
 	nudgeJobs         = "jobs"
+	nudgeBox          = "box"
 	nudgePlans        = "plans"
 	nudgeProbe        = "probe-handoff"
 	nudgeJustDoIt     = "just-do-it"
@@ -296,6 +297,12 @@ var Nudges = []NudgeDef{
 			Desc: "background jobs at once, per session (0 is read as 1)"},
 			{Name: "heartbeat", Unit: "minutes", Default: defaultHeartbeatMin, Env: "DUN_JOBS_HEARTBEAT", Min: 1, Max: 60,
 				Desc: "a quiet job's still-running reminder, every this many minutes (1 to 60; outside, clamped); a job's own (bash heartbeat, dunctl bash monitor --heartbeat) wins"}}},
+	{Name: nudgeBox, Where: "box.go", Limit: true,
+		Desc: "[box] step N has run X, past its D box: check in (done, left, how much longer), then more time (dunctl plan box N 20m), narrow it or stop it; " +
+			"a sub-agent is told to check in with its parent (dunctl ask); a job past its box: check it is not hung",
+		Trigger: "a running step's box (its time: estimate, else default) or a background job's passes: at the next round boundary, or its timer; once a box",
+		Knobs: []NudgeKnob{{Name: "default", Unit: "minutes", Default: defaultBoxMin, Env: "DUN_BOX_DEFAULT", Min: 1, Max: 1440,
+			Desc: "the box of a step with no time: estimate, and of a background job, in minutes (1 to 1440)"}}},
 	{Name: nudgeProbe, Where: "taskdriver.go",
 		Desc:    "[task-driver] that is N tool calls this turn: hand the rest to a probe sub-agent, which brings back only the conclusion",
 		Trigger: "task-driver only: the main session (no parent) passes calls tool calls in one turn of the person's; once a turn",

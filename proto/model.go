@@ -299,6 +299,11 @@ type Task struct {
 	Worker string   `json:"worker,omitempty"`
 	Files  []string `json:"files,omitempty"`
 	Result string   `json:"result,omitempty"`
+	// Started and BoxAt are a running task's clock: when it started
+	// running and when its time box ends (RFC3339; "" not running). The
+	// desk shows its time against its box from these, nothing derived.
+	Started string `json:"started,omitempty"`
+	BoxAt   string `json:"box_at,omitempty"`
 	// Step is the plan's own step, whole, for the panes that draw it today.
 	Source *OpenPlanStep `json:"source,omitempty"`
 }

@@ -105,6 +105,25 @@ internal/harness/agentlimits.go; docs/sessions.md "One level, and limits".
   prices nothing itself, so a model that reports no cost cannot trip it
   (the plan row says "spend unknown").
 
+- `box.default` (30 minutes, `DUN_BOX_DEFAULT`, 1 to 1440): the time box of
+  a plan step that gives no `time:` estimate, and of a background job
+  (docs/product.md "Every task is time-boxed"; internal/harness/box.go). The
+  box is a check-in, not a kill. When a running step's box passes (a `[>]`
+  step, or a `[!]` one with a watch: a wait), its owner is told at its next
+  round boundary, or by the box's timer when no round comes: a running
+  sub-agent to check in with its parent (`dunctl ask "check-in, step N:
+  done …; left …; it needs about …"`), the main agent for its own step (or
+  a step whose child is not running) to say what is done, what is left and
+  how much longer, then give more time (`dunctl plan box N 20m`, a new box
+  from now), narrow the step or stop it, and to ask the person, as one
+  question, when it cannot tell. A job past its box is said once, and wakes
+  the session: check it is not hung, `dunctl bash monitor N --box 20m` for
+  more, or kill it. Once a box: the same box is never said twice. The clock
+  is dun's, in the plan's store, not the file (planfile box.go): a step's
+  start and its box's end, which the host's model carries (proto.Task
+  `started`, `box_at`). `/limits box 45` sets it for the session. Apart from
+  the session's deadline (`deadline`, below), which stays the hard stop.
+
 Precedence for a limit's knob: `/limits` in this session (source
 `session`) > flag > env var > file > default. `/limits agents 4` sets it
 for the session, `/limits agents default` drops the session's value (the
@@ -194,6 +213,7 @@ On: the default. Fixed: a notice, always on, no knobs. Limit: always in force, s
 | `agents` | limit | queued: N running (limit M), the queued start; K more sub-agents finished: dunctl agent ls; the budget refusal | a sub-agent spawn (dunctl agent run, the agent tool, the conductor); a parent turn's sub-agent notices | `max` 2 agents (`DUN_AGENTS_MAX`), `notice_chars` 4000 chars (`DUN_AGENTS_NOTICE_CHARS`), `budget` 0 tokens (`DUN_AGENTS_BUDGET`), `heartbeat` 5 minutes (`DUN_AGENTS_HEARTBEAT`, 1 to 60), `idle_open` 120 seconds (`DUN_AGENTS_IDLE_OPEN`, 0 off) | agentlimits.go, childmon.go |
 | `plans` | limit | (no model text) a plan owner past `running`, or in a folder another owner works in, is queued (the desk's plan row: queued) and starts when a slot frees; a plan whose spend reaches its budget pauses and asks you | a plan owner's first message, an answered ask, a scheduled message; its reported spend reaching its budget | `running` 3 sessions (`DUN_PLANS_RUNNING`, 0 read as 1), `budget` 200 cents (`DUN_PLANS_BUDGET`, 0 none) | plansvc (queue.go, budget.go), dund planslots.go, planspawn.go |
 | `jobs` | limit | [jobs] it stayed in the foreground past its wait: N background jobs were running | a command outlives its wait at the limit | `max` 8 jobs (`DUN_JOBS_MAX`), `heartbeat` 5 minutes (`DUN_JOBS_HEARTBEAT`, 1 to 60) | agentlimits.go, childmon.go |
+| `box` | limit | [box] step N has run X, past its D box: check in (done, left, how much longer), then more time (`dunctl plan box N 20m`), narrow it or stop it; ask the person when you cannot tell. A running sub-agent: check in with your parent (`dunctl ask`). A job: check it is not hung (`dunctl bash monitor N --box`, `dunctl bash kill N`); also a system prompt line (estimate each step with `time:`) | a running step's box (its `time:`, else default) or a background job's passes: at the next round boundary of any agent of the session, or the box's timer; once a box | `default` 30 minutes (`DUN_BOX_DEFAULT`, 1 to 1440) | box.go |
 | `probe-handoff` | on | [task-driver] that is N tool calls this turn: hand the rest to a probe sub-agent (a plan step, then dunctl agent run N), which brings back only the conclusion | task-driver only: the main session (no parent) passes calls tool calls in one turn of the person's; once a turn | `calls` 2 calls (0 off) | taskdriver.go |
 | `just-do-it` | on | [task-driver] they said just do it: decide the next question yourself and state your working assumption (on the ask's answer; the ask still goes) | task-driver only: the person's last message skipped questions and the agent runs dunctl ask; once a message | - | taskdriver.go |
 | `offer-track` | on | [task-driver] the plan has passed N steps since they said just do it: say so once and offer to track it | task-driver only: after a message that skipped questions, the plan passes steps steps with none tracked; once a message | `steps` 3 steps (0 off) | taskdriver.go |

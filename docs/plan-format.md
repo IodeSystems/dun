@@ -60,6 +60,7 @@ step+notes context modes.>
 |---|---|---|
 | `done when` | yes | the check that says the step is done. A `` `command` `` in it (the first backticked span) is what dun runs to check it: exit 0 passes. Prose only: the checker judges. |
 | `effort` | no | `low`, `medium` or `high`: how hard the requests on it think (mapped onto the model's own levels: docs/sessions.md "Effort per request") |
+| `time` | no | the owner's estimate, a duration (`20m`, `1h30m`; whole minutes read too): the step's time box. With none it gets box.default (30m). The box runs while the step does (`[>]`, or `[!]` with a watch) and is a check-in, not a kill: past it the owner reports to its parent, which gives more time (`dunctl plan box N 20m`), narrows the step or stops it (docs/nudges.md `box`). The clock (when it started, when its box ends) is dun's, in the store, not the file |
 | `needs` | no | comma list of what it waits on: step ids of this plan, and `<plan>#<step>`, another plan's step (below). It starts only when each is done |
 | `risks` | no | one line: what could go wrong. A sub-agent on a step that needs this one gets it (step+notes) |
 | `files` | no | comma list: the paths it may touch. `dir/` or `dir/**` is everything below dir; `*.md` any base name; `cmd/*/main.go` a glob (Go's `filepath.Match`). A child's changed file outside it is a deviation and the step does not conform |
