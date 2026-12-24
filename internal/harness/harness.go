@@ -587,6 +587,7 @@ type Harness struct {
 	self       *subAgent     // this harness's own record IN its parent; nil for a root
 	turnRounds turnRounds    // this turn's tool-call rounds, for the turn limit
 	deadline   deadlineState // the wall-time deadline's warnings said (deadline.go)
+	box        boxState      // the plan steps' time boxes: timers and check-ins said (box.go)
 	idle       idleState     // changes since this turn's last check (idlecheck.go)
 	signal     signalState   // this turn's signaled state (signal.go)
 	mid        midReply      // the reply a mid-turn message is owed (midreply.go)
@@ -1520,6 +1521,7 @@ func (h *Harness) Close() {
 	h.netWaitClose()
 	h.end()             // the plan's result file (import.go)
 	h.spawnQueueClose() // nothing queued starts now (agentlimits.go)
+	h.box.close()       // no box's check-in from here on (box.go)
 	h.closeAgents()
 	h.close() // the control socket (ctl.go)
 	// What a plan change started off its caller's ends here, and the

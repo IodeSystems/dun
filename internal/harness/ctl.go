@@ -306,6 +306,7 @@ type planParams struct {
 	Worktree bool     `json:"worktree"` // ctx is the request's: it ends when the client goes (not from JSON).
 	ctx      context.Context
 	N        string `json:"n"`
+	Time     string `json:"time"` // plan box: the new box
 }
 
 // parentOnly refuses a child's token on a parent's operation.
@@ -403,6 +404,9 @@ func (h *Harness) handlers(srv *ctl.Server) {
 			h.settlePlan() // the parent's own step handed off: its level back, the next step
 		}
 		return out, err
+	}))
+	srv.Handle("plan.box", plan(func(h *Harness, p planParams) (string, error) {
+		return h.planBox(p.ID, p.Time) // box.go
 	}))
 	srv.Handle("plan.go", plan(func(h *Harness, p planParams) (string, error) {
 		return h.planGo(p.Dry) // go.go

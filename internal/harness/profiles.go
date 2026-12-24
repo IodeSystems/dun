@@ -153,6 +153,12 @@ const (
 		"Check each requirement the way it will be used; keep working until it passes, or say which cannot be met and why. " +
 		"Leave the deliverable holding only what was asked for; keep tooling that is worth reusing out of its way and say where it is.\n" +
 		"Skills: `dunctl skill ls`, `dunctl skill show <name>`."
+	// systemBox is the root's line on time boxes (box.go; docs/product.md
+	// "Every task is time-boxed"): estimate each step, and what to do with
+	// a check-in.
+	systemBox = "\nEstimate each step you plan: `time: 20m` on its field line, how long it should take (none: the default box). " +
+		"At a step's box its owner checks in: what is done, what is left, how much longer. Then give more time (`dunctl plan box N 20m`), " +
+		"narrow the step, or stop it; when you cannot tell, ask the person, as one question."
 	// systemConduct is the root's line under conduct (conduct.go).
 	systemConduct = "\nConductor mode: dun gives every ready step to a sub-agent; you do not work steps. Each report arrives with " +
 		"dun's join of it (the check of done when, the files changed, deviations): close the step (`[x]` with `account:` in $DUN_PLAN) " +
@@ -226,6 +232,11 @@ func (h *Harness) system() string {
 	// on, so the prefix stays cache-stable and a compaction cannot drop it
 	// (planspawn.go ownerSection).
 	sys += h.ownerSection()
+	// Where a person oversees: a --non-interactive or worker run's prompt,
+	// measured as it is, is left as it was.
+	if !h.isChild() && !h.cfg.NonInteractive && !h.cfg.Worker {
+		sys += systemBox
+	}
 	if h.conductOn() {
 		sys += systemConduct
 	}

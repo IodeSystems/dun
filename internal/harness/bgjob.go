@@ -177,6 +177,10 @@ type bgJob struct {
 	// peakRSS is the highest resident-set size seen across the stat samples
 	// the periodic stat report takes. Under mu.
 	peakRSS int64
+
+	// box is its time box (box.go): at its end the session is told once.
+	// Under mu.
+	box jobBox
 }
 
 // bgEarlyMax bounds the in-memory buffer a not-yet-promoted job keeps. Its
@@ -540,6 +544,7 @@ func (j *bgJob) finish(res ExecResult) {
 		res.Killed = fmt.Sprintf("killed by the %s after %s", j.killedBy, roundDur(j.killAfter))
 	}
 	j.done, j.res, j.ended = true, res, time.Now()
+	j.stopBoxLocked()
 	if j.reportAt != nil {
 		j.reportAt.Stop() // the completion notice says the rest
 		j.reportAt = nil
@@ -647,6 +652,7 @@ func (j *bgJob) settle() (ExecResult, bool) {
 	j.h.jobsChanged()
 	go j.heartbeat()
 	go j.statReport()
+	j.armBox(j.h.boxDefault()) // its time box (box.go)
 	return ExecResult{}, false
 }
 
