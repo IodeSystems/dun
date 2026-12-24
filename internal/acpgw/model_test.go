@@ -7,8 +7,12 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/fsnotify/fsnotify"
 
 	"github.com/iodesystems/dun/internal/dund"
 	"github.com/iodesystems/dun/internal/testwait"
@@ -238,6 +242,9 @@ func TestModelALogWrittenOutsideIsWatched(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.startModel()
+	if err := logsWatchErr(s); err != nil {
+		t.Fatalf("the logs are not watched on this box (%v): this test is of the watch, not of its stand-in", err)
+	}
 	testwait.Until(t, "the gateway source's first put", testwait.Limit, func() bool {
 		s.model.mu.Lock()
 		defer s.model.mu.Unlock()
@@ -247,4 +254,77 @@ func TestModelALogWrittenOutsideIsWatched(t *testing.T) {
 		t.Fatal(err)
 	}
 	modelNote(t, d, func(a modelAnswer) bool { return putsChat(a, "fake:"+sid, "") })
+}
+
+// logsWatchErr is why s does not watch its logs (armModelLogs).
+func logsWatchErr(s *Server) error {
+	s.model.mu.Lock()
+	defer s.model.mu.Unlock()
+	return s.model.logsErr
+}
+
+// With no inotify to be had, the logs are looked at every noWatchLook,
+// and watched once a watch can be made: a log written outside still
+// reaches the model, said, with no event.
+func TestModelLogsWithNoWatchStillSeen(t *testing.T) {
+	oldPut, oldLook, oldNew := modelPutDelay, noWatchLook, newFSWatcher
+	modelPutDelay, noWatchLook = 10*time.Millisecond, 20*time.Millisecond
+	var can atomic.Bool
+	newFSWatcher = func() (*fsnotify.Watcher, error) {
+		if !can.Load() {
+			return nil, errors.New("too many open files")
+		}
+		return oldNew()
+	}
+	t.Cleanup(func() { modelPutDelay, noWatchLook, newFSWatcher = oldPut, oldLook, oldNew })
+	dir, err := os.MkdirTemp("", "dund")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(dir) })
+	sock := filepath.Join(dir, "dund.sock")
+	realDund(t, sock)
+
+	o, ohs := tasksServer(t, 1)
+	o.Home = t.TempDir()
+	od := dial(t, ohs)
+	od.init()
+	sid := od.newSessionIn(t.TempDir())
+	od.promptAll(sid, "hello there")
+	b, err := os.ReadFile(filepath.Join(o.Home, "logs", "fake", logFileName(sid)))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	s, hs := tasksServer(t, 1)
+	s.Home = t.TempDir()
+	s.msg.dund = func() string { return sock }
+	d := dial(t, hs)
+	g, _ := d.until("initialize answer", isResponse(d.request("initialize", map[string]any{"protocolVersion": 1,
+		"clientCapabilities": map[string]any{"_meta": map[string]any{capSessions: true}}})))
+	if g.Error != nil {
+		t.Fatalf("initialize: %s", g.Error)
+	}
+	if err := os.MkdirAll(filepath.Join(s.Home, "logs", "fake"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	s.startModel()
+	if logsWatchErr(s) == nil {
+		t.Fatal("the logs are watched with no watcher to be had")
+	}
+	if !strings.Contains(logsOf(s), "no watch of the logs") {
+		t.Fatal("no watch of the logs, and not said")
+	}
+	testwait.Until(t, "the gateway source's first put", 0, func() bool {
+		s.model.mu.Lock()
+		defer s.model.mu.Unlock()
+		return s.model.lastPut != ""
+	})
+	if err := os.WriteFile(filepath.Join(s.Home, "logs", "fake", logFileName(sid)), b, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	modelNote(t, d, func(a modelAnswer) bool { return putsChat(a, "fake:"+sid, "") })
+
+	can.Store(true)
+	testwait.Until(t, "the logs watched once a watch can be made", 0, func() bool { return logsWatchErr(s) == nil })
 }

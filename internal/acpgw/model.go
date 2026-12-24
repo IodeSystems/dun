@@ -63,6 +63,12 @@ type modelHub struct {
 	on      bool // startModel ran: the gateway source is kept in dund's model
 	timer   *time.Timer
 	lastPut string
+	// logsErr is why the logs are not watched (armModelLogs), nil when
+	// they are.
+	logsErr error
+	// sock is the follower's watch of dund's socket (sockwatch.go), once
+	// it has one.
+	sock *sockWatch
 	// done is closed when the follower has returned (startModel made it).
 	done chan struct{}
 }
@@ -145,67 +151,136 @@ func (s *Server) serveModel(w http.ResponseWriter, r *http.Request) {
 }
 
 // startModel follows dund's model and keeps the gateway source in it,
-// until the server closes (UseDund; a test calls it).
+// until the server closes (UseDund; a test calls it). The logs' watch is
+// armed before the follower starts: the follower's first put reads the
+// logs after it, so a log written at any time is in a put.
 func (s *Server) startModel() {
 	s.model.once.Do(func() {
 		s.model.mu.Lock()
 		s.model.on = true
 		s.model.done = make(chan struct{})
 		s.model.mu.Unlock()
+		lw := s.armModelLogs()
 		go func() {
 			defer close(s.model.done)
 			s.followModel(s.msg.stop)
 		}()
-		go s.watchModelLogs(s.msg.stop)
+		go s.watchModelLogs(lw, s.msg.stop)
 	})
+}
+
+// noWatchLook is how often a watch fsnotify could not make (no inotify
+// instance or watch left: max_user_instances, max_user_watches) is made
+// up for: a look, and another try at the watch. Only then does a timer
+// run; it is logged.
+var noWatchLook = 5 * time.Second
+
+// newFSWatcher is fsnotify.NewWatcher; a test makes it fail, as a box out
+// of inotify instances does.
+var newFSWatcher = fsnotify.NewWatcher
+
+// modelLogs is the logs' watch (watchModelLogs): fw nil while fsnotify
+// cannot, err why.
+type modelLogs struct {
+	root    string
+	fw      *fsnotify.Watcher
+	err     error
+	watched map[string]bool
+}
+
+// armModelLogs watches the logs' root and each agent's directory in it;
+// nil with no home.
+func (s *Server) armModelLogs() *modelLogs {
+	if s.Home == "" {
+		return nil
+	}
+	lw := &modelLogs{root: filepath.Join(s.Home, "logs")}
+	_ = os.MkdirAll(lw.root, 0o700)
+	lw.arm(s)
+	if lw.err != nil {
+		s.Logf("dun-acp: the host's model: no watch of the logs (%v): a log written by a session the gateway does not hold is looked for every %s until there is one", lw.err, noWatchLook)
+	}
+	s.model.mu.Lock()
+	s.model.logsErr = lw.err
+	s.model.mu.Unlock()
+	return lw
+}
+
+// arm makes the watch when there is none, then watches each agent's
+// directory not watched yet; whether one was added.
+func (lw *modelLogs) arm(s *Server) (added bool) {
+	if lw.fw == nil {
+		fw, err := newFSWatcher()
+		if err == nil {
+			if err = fw.Add(lw.root); err != nil {
+				fw.Close()
+			}
+		}
+		if err != nil {
+			lw.err = err
+			return false
+		}
+		lw.fw, lw.err, lw.watched = fw, nil, map[string]bool{}
+	}
+	for _, a := range s.agentList() {
+		if d := filepath.Join(lw.root, a.Name); !lw.watched[d] && lw.fw.Add(d) == nil {
+			lw.watched[d] = true
+			added = true
+		}
+	}
+	return added
 }
 
 // watchModelLogs marks the gateway source when a session log is made or
 // written (<home>/logs/<agent>/*.jsonl, what loggedSessions reads), until
 // stop: a log no code path marks reaches the model by this event, not by
 // a timer. An agent's directory not there yet is watched once the logs'
-// root says it was made.
-func (s *Server) watchModelLogs(stop <-chan struct{}) {
-	if s.Home == "" {
+// root says it was made, and looked in then: a log written in it before
+// its watch has sent no event.
+func (s *Server) watchModelLogs(lw *modelLogs, stop <-chan struct{}) {
+	if lw == nil {
 		return
 	}
-	fw, err := fsnotify.NewWatcher()
-	if err != nil {
-		s.Logf("dun-acp: the host's model: no watch of the logs (%v): a log written by a session the gateway does not hold shows at the next change it marks", err)
-		return
-	}
-	defer fw.Close()
-	root := filepath.Join(s.Home, "logs")
-	_ = os.MkdirAll(root, 0o700)
-	_ = fw.Add(root)
-	watched := map[string]bool{}
-	add := func() {
-		for _, a := range s.agentList() {
-			if d := filepath.Join(root, a.Name); !watched[d] && fw.Add(d) == nil {
-				watched[d] = true
-			}
+	for lw.fw == nil {
+		// No watch: look, and try again for one, every noWatchLook.
+		select {
+		case <-stop:
+			return
+		case <-time.After(noWatchLook):
+		}
+		s.modelMark()
+		if lw.arm(s); lw.fw != nil {
+			s.Logf("dun-acp: the host's model: the logs are watched now")
+			s.model.mu.Lock()
+			s.model.logsErr = nil
+			s.model.mu.Unlock()
 		}
 	}
-	add()
+	defer lw.fw.Close()
 	for {
 		select {
 		case <-stop:
 			return
-		case ev, ok := <-fw.Events:
+		case ev, ok := <-lw.fw.Events:
 			if !ok {
 				return
 			}
-			if filepath.Dir(ev.Name) == root { // an agent's directory made
-				add()
+			if filepath.Dir(ev.Name) == lw.root { // an agent's directory made
+				if lw.arm(s) {
+					s.modelMark()
+				}
 				continue
 			}
 			if strings.HasSuffix(ev.Name, ".jsonl") {
 				s.modelMark()
 			}
-		case _, ok := <-fw.Errors:
+		case _, ok := <-lw.fw.Errors:
 			if !ok {
 				return
 			}
+			// An overflow (events dropped): look, since what it dropped
+			// may be a log.
+			s.modelMark()
 		}
 	}
 }
@@ -240,18 +315,22 @@ func (s *Server) followModel(stop <-chan struct{}) {
 	// before its first reply, up to modelLostMax.
 	var backoff time.Duration
 	for {
-		sock := s.msg.dund()
 		if sw == nil {
-			// Watched from before the first dial, so a dund that comes
-			// while this one is followed (or is not) is an event.
+			// Watched from before the first look, so a dund that comes
+			// while this one is followed (or is not), or as the watch is
+			// made, is an event or is seen by the look after it.
 			at := s.msg.dundAt()
 			if at == "" {
-				at = sock
+				at = s.msg.dund()
 			}
 			if at != "" {
 				sw = newSockWatch(at, s.Logf)
+				s.model.mu.Lock()
+				s.model.sock = sw
+				s.model.mu.Unlock()
 			}
 		}
+		sock := s.msg.dund()
 		s.setup.looked()
 		if sock != "" {
 			err := s.followOnce(sock, stop)

@@ -5,6 +5,7 @@ package acpgw
 import (
 	"bufio"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -440,6 +441,9 @@ func TestSetupNoticesDundStartedElsewhere(t *testing.T) {
 	sock := filepath.Join(filepath.Dir(h.sock), "a", "b", "dund.sock")
 	s, hs := setupGWAt(t, sock)
 	waitSetup(t, hs, "failed", func(st DundStatus) bool { return st.Problem == "failed" })
+	if err := sockWatchErr(s); err != nil {
+		t.Fatalf("dund's socket is not watched on this box (%v): this test is of the watch, not of its stand-in", err)
+	}
 	_, wakes, _ := s.counts()
 	if err := os.MkdirAll(filepath.Dir(sock), 0o700); err != nil {
 		t.Fatal(err)
@@ -459,6 +463,18 @@ func TestSetupNoticesDundStartedElsewhere(t *testing.T) {
 	if code, _, body := get(t, hs, "/model", nil); code != 200 {
 		t.Fatalf("/model: %d %s", code, body)
 	}
+}
+
+// sockWatchErr is why s's follower does not watch dund's socket; an error
+// too when it has no watch yet.
+func sockWatchErr(s *Server) error {
+	s.model.mu.Lock()
+	sw := s.model.sock
+	s.model.mu.Unlock()
+	if sw == nil {
+		return errors.New("no watch made")
+	}
+	return sw.watchErr()
 }
 
 // No dun on the host: Set up installs the managed dun from its signed

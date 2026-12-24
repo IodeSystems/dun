@@ -7,47 +7,115 @@ package acpgw
 // dund home holds its log and its state, written all the time). A
 // directory that is not there yet is waited for from its nearest existing
 // parent, and the watch moves down as each directory on the way appears
-// (and up again when one goes).
+// (and up again when one goes). Only a box out of inotify makes it a
+// timer (noWatchLook), said, until a watch can be made.
 
 import (
+	"net"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/fsnotify/fsnotify"
 )
 
 type sockWatch struct {
 	path string // the socket's path
-	w    *fsnotify.Watcher
 	// at is the directory watched: the socket's, or its nearest parent
-	// that exists.
-	mu sync.Mutex
-	at string
+	// that exists. w is nil while fsnotify cannot watch (err why).
+	mu  sync.Mutex
+	w   *fsnotify.Watcher
+	err error
+	at  string
 	// c holds one wake: events that come while the follower is busy are
 	// one look, not a queue.
 	c    chan struct{}
+	stop chan struct{}
+	once sync.Once
 	logf func(string, ...any)
 }
 
-// newSockWatch watches path; nil (no wakes, logged) when fsnotify cannot.
+// newSockWatch watches path. When fsnotify cannot (no inotify instance or
+// watch left), it says so and wakes the follower every noWatchLook
+// instead, trying for the watch again each time, until it has one.
 func newSockWatch(path string, logf func(string, ...any)) *sockWatch {
-	w, err := fsnotify.NewWatcher()
-	if err != nil {
-		logf("dun-acp: cannot watch dund's socket %s: %v", path, err)
-		return nil
-	}
-	sw := &sockWatch{path: filepath.Clean(path), w: w, c: make(chan struct{}, 1), logf: logf}
-	if err := sw.arm(); err != nil {
-		logf("dun-acp: cannot watch dund's socket %s: %v", path, err)
+	sw := &sockWatch{path: filepath.Clean(path), c: make(chan struct{}, 1), stop: make(chan struct{}), logf: logf}
+	if err := sw.start(); err != nil {
+		logf("dun-acp: cannot watch dund's socket %s (%v): looking for it every %s until it can", path, err, noWatchLook)
+		go sw.poll()
+		return sw
 	}
 	go sw.loop()
 	return sw
 }
 
-// wake is the channel a change on the socket's path is sent on; nil (never)
-// for no watch.
+// start makes the watch and arms it; the error when it cannot.
+func (sw *sockWatch) start() error {
+	w, err := newFSWatcher()
+	if err != nil {
+		sw.mu.Lock()
+		sw.err = err
+		sw.mu.Unlock()
+		return err
+	}
+	sw.mu.Lock()
+	select {
+	case <-sw.stop: // closed while it was made
+		sw.mu.Unlock()
+		w.Close()
+		return net.ErrClosed
+	default:
+	}
+	sw.w, sw.at = w, ""
+	sw.mu.Unlock()
+	err = sw.arm()
+	sw.mu.Lock()
+	defer sw.mu.Unlock()
+	if err != nil {
+		w.Close()
+		sw.w = nil
+	}
+	sw.err = err
+	return err
+}
+
+// poll stands in for the watch while there is none.
+func (sw *sockWatch) poll() {
+	for {
+		select {
+		case <-sw.stop:
+			return
+		case <-time.After(noWatchLook):
+		}
+		sw.wakeUp()
+		if sw.start() == nil {
+			sw.logf("dun-acp: watching dund's socket %s now", sw.path)
+			sw.wakeUp() // a change made while it was being armed
+			go sw.loop()
+			return
+		}
+	}
+}
+
+func (sw *sockWatch) wakeUp() {
+	select {
+	case sw.c <- struct{}{}:
+	default:
+	}
+}
+
+// watchErr is why the socket is not watched (polled instead); nil when
+// it is.
+func (sw *sockWatch) watchErr() error {
+	sw.mu.Lock()
+	defer sw.mu.Unlock()
+	return sw.err
+}
+
+// wake is the channel a change on the socket's path is sent on; nil
+// (never) with no sockWatch.
 func (sw *sockWatch) wake() <-chan struct{} {
 	if sw == nil {
 		return nil
@@ -56,38 +124,57 @@ func (sw *sockWatch) wake() <-chan struct{} {
 }
 
 func (sw *sockWatch) close() {
-	if sw != nil {
-		sw.w.Close()
+	if sw == nil {
+		return
 	}
+	sw.once.Do(func() {
+		close(sw.stop)
+		sw.mu.Lock()
+		defer sw.mu.Unlock()
+		if sw.w != nil {
+			sw.w.Close()
+		}
+	})
 }
 
-// arm watches the nearest existing directory on the socket's path.
+// arm watches the nearest existing directory on the socket's path. It
+// looks again after each watch it adds: a directory made between the
+// look and the watch (mkdir -p making a, then a/b) sends that watch no
+// event, so the watch moves down until the look and the watch agree.
+// Bounded by the path's depth, plus a few tries for a directory that
+// goes as it is watched.
 func (sw *sockWatch) arm() error {
-	dir := filepath.Dir(sw.path)
+	sw.mu.Lock()
+	defer sw.mu.Unlock()
+	var err error
+	for range strings.Count(sw.path, string(filepath.Separator)) + 4 {
+		dir := nearestDir(filepath.Dir(sw.path))
+		if dir == sw.at {
+			return nil
+		}
+		if err = sw.w.Add(dir); err != nil {
+			continue // gone again as it was watched: look again
+		}
+		if sw.at != "" {
+			_ = sw.w.Remove(sw.at) // gone with its directory, or moving down
+		}
+		sw.at = dir
+	}
+	return err
+}
+
+// nearestDir is dir, or its nearest parent that exists.
+func nearestDir(dir string) string {
 	for {
 		if fi, err := os.Stat(dir); err == nil && fi.IsDir() {
-			break
+			return dir
 		}
 		up := filepath.Dir(dir)
 		if up == dir {
-			break
+			return dir
 		}
 		dir = up
 	}
-	sw.mu.Lock()
-	defer sw.mu.Unlock()
-	if dir == sw.at {
-		return nil
-	}
-	if sw.at != "" {
-		_ = sw.w.Remove(sw.at) // gone with its directory, or moving down
-	}
-	sw.at = ""
-	if err := sw.w.Add(dir); err != nil {
-		return err
-	}
-	sw.at = dir
-	return nil
 }
 
 // onPath: name is the socket, or a directory on the way to it.
@@ -97,10 +184,13 @@ func (sw *sockWatch) onPath(name string) bool {
 }
 
 func (sw *sockWatch) loop() {
+	sw.mu.Lock()
+	w := sw.w
+	sw.mu.Unlock()
 	said := ""
 	for {
 		select {
-		case ev, ok := <-sw.w.Events:
+		case ev, ok := <-w.Events:
 			if !ok {
 				return
 			}
@@ -116,14 +206,12 @@ func (sw *sockWatch) loop() {
 					sw.logf("dun-acp: watching dund's socket %s: %v", sw.path, err)
 				}
 			}
-			select {
-			case sw.c <- struct{}{}:
-			default:
-			}
-		case err, ok := <-sw.w.Errors:
+			sw.wakeUp()
+		case err, ok := <-w.Errors:
 			if !ok {
 				return
 			}
+			sw.wakeUp()              // an overflow drops events: look
 			if err.Error() != said { // once per new error
 				said = err.Error()
 				sw.logf("dun-acp: watching dund's socket %s: %v", sw.path, err)
