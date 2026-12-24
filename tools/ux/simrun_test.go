@@ -305,6 +305,7 @@ func TestSummarize(t *testing.T) {
 func TestSimRun_StaleBusyIsQuietOnceStill(t *testing.T) {
 	w := newFakeWorld()
 	r := fakeRunner(t, w, burstSim, nil)
+	r.sentAny = true
 	st := simState{Busy: true, Said: []simSaid{{Text: "asked you"}}, LastWrite: w.now.Add(-10 * time.Second).UnixNano()}
 	if r.quiet(st) {
 		t.Error("busy and still 10 s: quiet")
@@ -316,5 +317,42 @@ func TestSimRun_StaleBusyIsQuietOnceStill(t *testing.T) {
 	st.Busy, st.LastWrite = false, w.now.Add(-9*time.Second).UnixNano()
 	if !r.quiet(st) {
 		t.Error("idle and still 9 s: not quiet")
+	}
+}
+
+// A reply turn with nothing sent yet answers the seed's last turn: it
+// does not wait for a new answer.
+func TestSimRun_SeedIsQuietBeforeAnySend(t *testing.T) {
+	w := newFakeWorld()
+	r := fakeRunner(t, w, burstSim, nil)
+	if !r.quiet(simState{LastWrite: w.now.UnixNano()}) {
+		t.Error("nothing sent, nothing busy: not quiet")
+	}
+	if r.quiet(simState{Busy: true, LastWrite: w.now.UnixNano()}) {
+		t.Error("nothing sent but busy: quiet")
+	}
+}
+
+// The judge's transcript has a touched chat whole, its seed marked; an
+// untouched chat (the fixture's other asks) is left out.
+func TestRenderTranscript_Seed(t *testing.T) {
+	home := t.TempDir()
+	dir := filepath.Join(home, ".dun", "sessions", "site-1")
+	_ = os.MkdirAll(dir, 0o755)
+	since := int64(2_000_000_000_000_000_000)
+	line := func(kind, text string, at int64) string {
+		b, _ := json.Marshal(map[string]any{"Kind": kind, "Content": text, "CreatedAt": at})
+		return string(b) + "\n"
+	}
+	_ = os.WriteFile(filepath.Join(dir, "a.jsonl"), []byte(line("user", "old ask", since-10)+line("assistant", "three questions", since-5)+line("user", "yes", since+3e9)), 0o644)
+	_ = os.WriteFile(filepath.Join(dir, "b.jsonl"), []byte(line("assistant", "another ask", since-50)), 0o644)
+	tr := renderTranscript(home, since)
+	for _, want := range []string{"[seed] a · assistant: three questions", "[+00:03] a · user: yes"} {
+		if !strings.Contains(tr, want) {
+			t.Errorf("lacks %q:\n%s", want, tr)
+		}
+	}
+	if strings.Contains(tr, "another ask") {
+		t.Errorf("an untouched chat is in:\n%s", tr)
 	}
 }

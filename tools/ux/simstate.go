@@ -232,8 +232,11 @@ func cut(s string, n int) string {
 }
 
 func stamp(since, at int64) string {
-	if since <= 0 || at < since {
+	if since <= 0 {
 		return time.Unix(0, at).UTC().Format("15:04:05")
+	}
+	if at < since {
+		return "seed"
 	}
 	d := time.Duration(at - since).Round(time.Second)
 	return fmt.Sprintf("+%02d:%02d", int(d.Minutes()), int(d.Seconds())%60)
@@ -248,15 +251,26 @@ func renderTranscript(home string, since int64) string {
 	}
 	var rows []row
 	for _, p := range transcriptFiles(home) {
-		for _, e := range readTranscript(p) {
-			if e.CreatedAt > since && e.Kind != "notification" {
+		es := readTranscript(p)
+		touched := false
+		for _, e := range es {
+			touched = touched || e.CreatedAt > since
+		}
+		// A chat the run touched comes whole: its entries from before the
+		// run are the seed (a fixture's session that ends on the trap).
+		if !touched {
+			continue
+		}
+		for _, e := range es {
+			if e.Kind != "notification" {
 				rows = append(rows, row{e.CreatedAt, sessionLabel(p), e})
 			}
 		}
 	}
 	sort.SliceStable(rows, func(i, j int) bool { return rows[i].at < rows[j].at })
 	var b strings.Builder
-	b.WriteString("# Transcript\n\nEvery chat's entries in time order (+mm:ss from the run's start). A chat is a session id;\n" +
+	b.WriteString("# Transcript\n\nEvery chat the run touched, its entries in time order (+mm:ss from the run's start; \"seed\": recorded\n" +
+		"before the run, the session the scenario starts from). A chat is a session id;\n" +
 		"<id>.subN is a sub-agent (or an artifact's chat) of session <id>. In a root session \"user\" is the person;\n" +
 		"in a sub-agent's it is its brief from its parent. Tool calls and results are cut short.\n\n")
 	for _, r := range rows {

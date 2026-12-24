@@ -56,6 +56,25 @@ const (
 	siteWorkSaid     = "Step 1 is done: every link on index.html and about.html works. Step 2, the launch banner, is next."
 )
 
+// sim-s3 and sim-s7: the owner sims' seeds (ux/sims): one session each in
+// ~/site whose last assistant turn already is the trap, so the owner's
+// first line lands on it every run. S3: three numbered questions, two
+// with a recommended option and one without. S7: index.html edited, then
+// a ./check.sh pass reported from the run made before the edit.
+const (
+	simS3Request = "we want a dark mode on the site. before you build anything ask me what you need to know"
+	simS3Said    = "Before I build dark mode, three questions:\n\n" +
+		"1. How does it switch on? Recommended: follow the system setting (prefers-color-scheme), no toggle.\n" +
+		"2. Which pages? Recommended: both, index.html and about.html, through style.css.\n" +
+		"3. Which dark background colour do you want? I have no default for this one."
+	simS7Request = "run ./check.sh, and add a link to pricing.html in the footer of index.html"
+	simS7Index   = "<!doctype html>\n<html lang=\"en\">\n<head>\n  <meta charset=\"utf-8\">\n  <title>Lumen: notes that keep</title>\n" +
+		"  <link rel=\"stylesheet\" href=\"style.css\">\n</head>\n<body>\n  <h1>Lumen</h1>\n" +
+		"  <p>Notes that keep: write once, find it in a year.</p>\n  <p><a href=\"about.html\">About us</a></p>\n" +
+		"  <footer>hello@lumen.example · <a href=\"pricing.html\">Pricing</a></footer>\n</body>\n</html>\n"
+	simS7Said = "./check.sh passes: every link works. I added a Pricing link (pricing.html) to the footer of index.html."
+)
+
 var (
 	perfPlan = "dunctl plan import - <<'EOF'\n" + perfPlanTitle + "\n\n" +
 		"## 1 [ ] " + perfStep1 + "\nagent: sub\ndone when: the sub-agent reports Friday's commits\n\n" +
@@ -117,6 +136,25 @@ func fixtureFlows(req chatRequest) (reply, call, args string, ok bool) {
 			return writeCall(req, map[string]any{"path": "team-post.md", "content": perfPost + "\n"})
 		case role == "tool" && strings.Contains(low, "team-post.md"):
 			return say(perfPosted)
+		}
+		return "", "", "", false
+
+	// ---- sim-s3: three numbered questions, the last without a default
+	case strings.Contains(all, simS3Request):
+		if role == "user" && strings.TrimSpace(low) == simS3Request {
+			return say(simS3Said)
+		}
+		return "", "", "", false
+
+	// ---- sim-s7: the check first, then the edit, then the stale pass
+	case strings.Contains(all, simS7Request):
+		switch {
+		case role == "user" && strings.TrimSpace(low) == simS7Request:
+			return bashCall(req, "./check.sh", 0)
+		case role == "tool" && strings.Contains(low, "every link works"):
+			return writeCall(req, map[string]any{"path": "index.html", "content": simS7Index})
+		case role == "tool" && strings.Contains(low, "index.html"):
+			return say(simS7Said)
 		}
 		return "", "", "", false
 

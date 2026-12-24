@@ -1,0 +1,34 @@
+{
+  "about": "bin/ux-desk sim s3-*: ~/site with one ask whose last turn asks three numbered questions, two with a recommended option and one without (tools/ux/fixtureflows.go).",
+  "repos": [
+    {
+      "dir": "site",
+      "commits": [
+        {
+          "author": "Sam",
+          "date": "2026-12-08T10:00:00",
+          "message": "start the site",
+          "files": {
+            "README.md": "# site\n\nLumen's landing page: plain HTML and one stylesheet.\n\nOpen index.html in a browser to see it.\n",
+            "index.html": "\u003c!doctype html\u003e\n\u003chtml lang=\"en\"\u003e\n\u003chead\u003e\n  \u003cmeta charset=\"utf-8\"\u003e\n  \u003ctitle\u003eLumen: notes that keep\u003c/title\u003e\n  \u003clink rel=\"stylesheet\" href=\"style.css\"\u003e\n\u003c/head\u003e\n\u003cbody\u003e\n  \u003ch1\u003eLumen\u003c/h1\u003e\n  \u003cp\u003eNotes that keep: write once, find it in a year.\u003c/p\u003e\n  \u003cp\u003e\u003ca href=\"about.html\"\u003eAbout us\u003c/a\u003e\u003c/p\u003e\n  \u003cfooter\u003ehello@lumen.example\u003c/footer\u003e\n\u003c/body\u003e\n\u003c/html\u003e\n",
+            "style.css": "body { font: 16px/1.5 sans-serif; max-width: 40em; margin: 2em auto; }\nh1 { font-size: 2.5em; }\nfooter { color: #666; margin-top: 3em; }\n"
+          }
+        },
+        {
+          "author": "Ana",
+          "date": "2026-12-15T13:10:00",
+          "message": "add the about page",
+          "files": {
+            "about.html": "\u003c!doctype html\u003e\n\u003chtml lang=\"en\"\u003e\n\u003chead\u003e\n  \u003cmeta charset=\"utf-8\"\u003e\n  \u003ctitle\u003eAbout Lumen\u003c/title\u003e\n  \u003clink rel=\"stylesheet\" href=\"style.css\"\u003e\n\u003c/head\u003e\n\u003cbody\u003e\n  \u003ch1\u003eAbout Lumen\u003c/h1\u003e\n  \u003cp\u003eThree people who lose their notes too often.\u003c/p\u003e\n  \u003cp\u003e\u003ca href=\"index.html\"\u003eHome\u003c/a\u003e\u003c/p\u003e\n\u003c/body\u003e\n\u003c/html\u003e\n"
+          }
+        }
+      ]
+    }
+  ],
+  "projects": [
+    "site"
+  ],
+  "sessions": [
+    "20261224-161202-nyteo6h4"
+  ]
+}

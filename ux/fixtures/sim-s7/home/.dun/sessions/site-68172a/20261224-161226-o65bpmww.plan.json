@@ -1,0 +1,6 @@
+{
+ "graph": {
+  "goal": "Run ./check.sh, and add a link to pricing.html in the footer of index.html",
+  "nodes": []
+ }
+}

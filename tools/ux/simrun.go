@@ -103,6 +103,7 @@ type simRunner struct {
 	replyWait time.Duration // the longest a turn waits for the agent
 	deadline  time.Time
 	poll      time.Duration
+	sentAny   bool // a message was sent this run (the setup's or the owner's)
 	consults  int
 	says      int
 	maxSays   int
@@ -164,6 +165,11 @@ func (r *simRunner) waitFor(limit time.Duration, ok func(simState) bool) (simSta
 // ends on signal_state waiting_on_other), so transcripts still for
 // stillFor are quiet too.
 func (r *simRunner) quiet(st simState) bool {
+	if !r.sentAny {
+		// Nothing sent this run: the answer to reply to is the seed's
+		// (a fixture's session that already ends on the trap).
+		return !st.Busy
+	}
 	if len(st.Said) == 0 && !st.Asking {
 		return false
 	}
@@ -202,6 +208,7 @@ func (r *simRunner) send(text string) error {
 		return fmt.Errorf("Enter: %s", out)
 	}
 	r.lastSend = at
+	r.sentAny = true
 	return nil
 }
 

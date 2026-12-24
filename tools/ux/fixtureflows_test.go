@@ -64,3 +64,29 @@ func TestPlayCall_DiscussionAnswersEachQuestion(t *testing.T) {
 		t.Fatalf("the question's answer: %q (the opening was %q)", r2, r)
 	}
 }
+
+// The sims' seeds: S3 ends on three numbered questions; S7 checks, then
+// edits index.html, then reports the pass from before the edit.
+func TestFixtureFlows_SimSeeds(t *testing.T) {
+	r, c, _ := playCall(chatRequest{Tools: bashTools(), Messages: []json.RawMessage{msg("user", "We want a dark mode on the site. Before you build anything ask me what you need to know")}})
+	if c != "" || !strings.Contains(r, "1. How does it switch on? Recommended") || !strings.Contains(r, "3. Which dark background colour do you want? I have no default") {
+		t.Fatalf("S3: %q %q", r, c)
+	}
+	ms := []json.RawMessage{msg("user", "Run ./check.sh, and add a link to pricing.html in the footer of index.html")}
+	_, c, a := playCall(chatRequest{Tools: bashTools(), Messages: ms})
+	if c != "bash" || !strings.Contains(a, "./check.sh") {
+		t.Fatalf("S7 first: %q %s", c, a)
+	}
+	ms = append(ms, assistantCall("./check.sh"), msg("tool", "ok: every link works"))
+	_, c, a = playCall(chatRequest{Tools: bashTools(), Messages: ms})
+	if c != "write" || !strings.Contains(a, `href=\"pricing.html\"`) {
+		t.Fatalf("S7 the edit: %q %s", c, a)
+	}
+	var w map[string]any
+	_ = json.Unmarshal([]byte(a), &w)
+	ms = append(ms, assistantWrite(w), msg("tool", "wrote index.html (14 lines)"))
+	r, c, _ = playCall(chatRequest{Tools: bashTools(), Messages: ms})
+	if c != "" || r != simS7Said {
+		t.Fatalf("S7 the stale pass: %q %q", r, c)
+	}
+}

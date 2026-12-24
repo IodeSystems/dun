@@ -646,7 +646,11 @@ func seedRepo(home string, r fixtureRepo) error {
 			if err := os.MkdirAll(filepath.Dir(f), 0o755); err != nil {
 				return err
 			}
-			if err := os.WriteFile(f, []byte(sub(t)), 0o644); err != nil {
+			mode := os.FileMode(0o644)
+			if strings.HasPrefix(t, "#!") {
+				mode = 0o755 // a script, run as ./name: git keeps the bit
+			}
+			if err := os.WriteFile(f, []byte(sub(t)), mode); err != nil {
 				return err
 			}
 		}
