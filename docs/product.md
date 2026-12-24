@@ -146,6 +146,16 @@ Compositions, for example:
 The server serves the same parts: each host's chats, artifacts and tasks,
 from one read, pushed on change. The desk draws them; it derives nothing.
 
+**Every task is time-boxed** (Carl 2026-12-24). Its owner estimates how
+long it takes when it is planned; with no estimate it gets the default
+box (30 min). The box is a check-in, not a kill: at it, the task tells
+its parent what is done, what is left and how much longer it needs, and
+the parent gives more time, narrows it or stops it; when the parent
+cannot tell, that is a question to the person. A wait on a long process
+(a build, a deploy, a reply) is a task and has a box too, so a hang is
+seen, not waited on for good. A running task shows its time against its
+box wherever it appears. The session's deadline stays the hard stop.
+
 ## Conversations
 
 - **The main chat** is between the person and the main agent, about the
@@ -355,6 +365,7 @@ issue; work that serves no flow waits.
 | a chat's open questions and decisions | questions scroll away with the chat; pending ones show in the ask's panel | no per-chat list that jumps to them in place |
 | chat and review | the chat (SessionTile) and the review surfaces (ProposalDoc, Discussion, AskCard) are built apart | they look and work differently |
 | traction | step states and accounts; commits | no evidence line per ask |
+| time boxes | a session deadline (`--deadline`, /limits), a step's `--budget time`, warnings at 50/75/90% and refusals past it | off unless asked; the conductor never sets one; no check-in at a box; elapsed time against the box is not shown |
 | brief | none | not built |
 | plan versions | proposal versions and their edits | no diff of a whole plan between versions |
 | components | real components (`Composer`, `StatusIcon`, the chat's messages) are rendered only inside the whole desk, from fixtures (bin/ux-desk render, docs/graphs) | no component gallery: no page that shows each component in its states, so mockups are hand-drawn and drift from the real parts |
