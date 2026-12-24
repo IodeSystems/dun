@@ -11520,3 +11520,45 @@ start that goes wrong says so, and the work it was for stays reachable.
   engineAsk): a question behind an open one gives up with its ctx; a
   mutex held it, and the start asking it, as long as the open one stayed
   open.
+
+## A question its agent closes is decided for the person; a re-proposal is a revision; the chat caps a foreground wait (2026-12-24, owner sims)
+
+Three findings of the owner sims (S17, S12, S9, S19), each an aw4 issue.
+
+- **A question closed by its agent is decided, not lost**
+  (i_1mamp6na61p9ep3thss6mc). An agent may close the step of a question it
+  asked the person (`[x]` with `account:`): deciding the obvious is wanted
+  (docs/product.md "What waits on the person"), and an agent relaying what
+  the person said in its chat does the same. Before, the ask left
+  plan-asks.json with nothing kept, so the decision log lost it. Now the
+  asks' prune (plansvc `Asks.Prune`, both hosts) keeps such an ask closed
+  with status `decided` and the step's account as the decision
+  (`StepAsk.Account`); the model draws it as a Question in state
+  `decided`, size `decided`, its answer the account by the agent; the desk
+  shows it as one quiet line on its step ("Decided: …"), with its
+  discussion, where the person reverses it by replying. Not refused, not
+  asked again. A proposal is never decided this way: its approval is the
+  person's alone, and a proposal step closed without an answer stays
+  `dropped`. A question the person answered (its answer in the step's
+  body) is answered, not decided.
+- **A change to a pending proposal is a revision** (i_1mamp6s8kc36majc684sc4).
+  The duplicate check matched the use's words only; S9's agent re-proposed
+  the note as "0.5 release note (revised)" with a reworded use, and the
+  person got a second card. `DuplicateOf` now also matches an artifact
+  name of two words or more near-identical to a pending one's (a one-word
+  name, "post", "reply", names no target; one link proposed for two uses
+  is two proposals). The refusal names the proposal's id when the host
+  knows it: "pa1 (step 1) is pending for this …: a change to it is a
+  revision, not a second proposal. Change it with dunctl revise pa1 …".
+  The conductor's propose line says the same in one clause.
+- **The chat caps a foreground wait at 60 s** (i_1mamp6xxjcpt8bdsy8h63n).
+  A command is a job past its grace (30 s, or the model's `timeout`, at
+  most 5 min); the person's message ends the wait at once (userWaiting),
+  so nothing is held for delivery, but S19's deploy run with timeout 300
+  kept the chat silent 2.5 minutes. In the root of a chat with the person
+  (not a sub-agent, a `--non-interactive` run or an MCP worker) the cap is
+  twice the default grace, 60 s: a focused test run or a build still
+  answers inline, and past that the command is a job whose end wakes the
+  agent. bash's description there says to run long work as a job from the
+  start (timeout 0). Elsewhere the 5 min cap stays (Terminal-Bench's
+  reason, exec.go).

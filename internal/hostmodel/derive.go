@@ -833,7 +833,12 @@ func questionOf(a proto.StepAsk) proto.Question {
 	if a.Step != "" && a.Step != proto.BudgetStep {
 		q.Task = taskID(a.Session, a.Step)
 	}
-	if a.Status != "" {
+	switch a.Status {
+	case "":
+	case proto.AskDecided: // its asker closed it: decided for the person, its account the decision
+		q.State, q.Size = proto.QDecided, proto.SizeDecided
+		q.Answers = append(q.Answers, proto.QAnswer{Answer: a.Account, By: proto.AgentPrincipal(a.Session), At: parseAt(a.At)})
+	default:
 		q.State = proto.QWithdrawn
 	}
 	for _, o := range a.Options {

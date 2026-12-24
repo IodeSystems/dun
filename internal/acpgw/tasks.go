@@ -1278,9 +1278,10 @@ func (h *taskHub) view(id string) plansvc.PlanView {
 	return v
 }
 
-// prune drops the asks that no longer wait on the person (plansvc.StillOpen).
+// prune drops the asks that no longer wait on the person (plansvc.StillOpen),
+// keeping a question its asker closed as decided (plansvc.Asks.Prune).
 func (h *taskHub) prune() {
-	h.asks.Drop(func(r plansvc.Rec) bool { return !plansvc.StillOpen(r, h.view(r.Session)) })
+	h.asks.Prune(func(r plansvc.Rec) plansvc.PlanView { return h.view(r.Session) })
 }
 
 // hasAsk reports whether ask id is the gateway's (not dund's).

@@ -104,6 +104,11 @@ const (
 	// ProposalDropped: its step was dropped (a plan import --replace, the
 	// agent's own plan edit) while it waited, with no withdrawal.
 	ProposalDropped = "dropped"
+	// AskDecided: a question (not a proposal) whose asker closed its step
+	// done with no answer from the person: decided for the person, its
+	// account the decision, kept in the decision log and reversible by
+	// replying in its chat (docs/product.md "What waits on the person").
+	AskDecided = "decided"
 )
 
 // ProposalEdit is one change to a pending proposal, as the desk shows it
@@ -300,10 +305,14 @@ type StepAsk struct {
 	Revises string         `json:"revises,omitempty"`
 	// RevisedBy is who made the revision Revises names (ProposalEdit.By).
 	RevisedBy string `json:"revised_by,omitempty"`
-	// Status is a closed proposal's (PlanListing.Closed): ProposalWithdrawn,
-	// or ProposalDropped when its step was dropped without a withdrawal.
-	// "" for an open ask.
+	// Status is a closed ask's (PlanListing.Closed): a proposal's
+	// ProposalWithdrawn, or ProposalDropped when its step was dropped
+	// without a withdrawal; a question's AskDecided, when its asker closed
+	// its step with no answer from the person. "" for an open ask.
 	Status string `json:"status,omitempty"`
+	// Account is an AskDecided ask's decision: the account its asker
+	// closed the step with, the call made for the person.
+	Account string `json:"account,omitempty"`
 
 	// Brief is the owner's briefing, and Owner who owns the ask (the
 	// step, its session, the parent that delegated it): docs/asks.md.

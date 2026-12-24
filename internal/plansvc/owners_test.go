@@ -395,6 +395,50 @@ func TestStillOpen(t *testing.T) {
 	}
 }
 
+// An agent that closes the person's question itself ([x] with account:,
+// i_1mamp6na61p9ep3thss6mc) is not refused, and the decision is not lost:
+// the ask leaves the open ones and is kept closed, decided for the person,
+// its account the decision, across a restart. A question the person
+// answered, a step dropped and a proposal are not "decided".
+func TestAsks_PruneKeepsAQuestionItsAgentClosedAsDecided(t *testing.T) {
+	dir := t.TempDir()
+	a := OpenAsks(DirState(dir), dir)
+	q := a.Put("alice", proto.StepAsk{Session: "s1", Step: "2", Kind: proto.AskChoose, Question: "cards or a list?",
+		Options: []proto.StepAskOption{{Label: "cards"}, {Label: "a list"}}})
+	answered := a.Put("alice", proto.StepAsk{Session: "s1", Step: "3", Kind: proto.AskClarify, Question: "which port?"})
+	dropped := a.Put("alice", proto.StepAsk{Session: "s1", Step: "4", Kind: proto.AskClarify, Question: "which name?"})
+	prop := a.Put("alice", proto.StepAsk{Session: "s1", Step: "5", Kind: proto.AskApprove, Question: "post it",
+		Artifacts: []proto.Artifact{{Name: "note", Text: "hi"}}, Use: "post it"})
+	g := taskgraph.Graph{Nodes: []*taskgraph.Node{
+		{ID: "2", Status: taskgraph.Done, Account: "cards on wide screens, a list on narrow ones"},
+		{ID: "3", Status: taskgraph.Done, Account: "8080", Details: planfile.AnswerPrefix + "(asked \"which port?\"): you answered: 8080."},
+		{ID: "4", Status: taskgraph.Dropped},
+		{ID: "5", Status: taskgraph.Done, Account: "posted"},
+	}}
+	view := func(Rec) PlanView { return PlanView{Known: true, Mine: true, Graph: &g} }
+	if !a.Prune(view) || len(a.All()) != 0 {
+		t.Fatalf("every step moved on, so no ask waits: %+v", a.All())
+	}
+	byID := map[string]Rec{}
+	for _, r := range OpenAsks(DirState(dir), dir).Closed() {
+		byID[r.ID] = r
+	}
+	if r := byID[q.ID]; r.Status != proto.AskDecided || r.Account != "cards on wide screens, a list on narrow ones" || r.Question != "cards or a list?" {
+		t.Fatalf("the question its agent closed is decided for the person, with the account: %+v", r)
+	}
+	for _, id := range []string{answered.ID, dropped.ID} {
+		if r, ok := byID[id]; ok {
+			t.Fatalf("not decided for the person: %+v", r)
+		}
+	}
+	if r := byID[prop.ID]; r.Status == proto.AskDecided {
+		t.Fatalf("a proposal's approval is the person's alone, never decided by its agent: %+v", r)
+	}
+	if a.Prune(view) {
+		t.Fatal("nothing more to prune")
+	}
+}
+
 // writerFunc is a Writer.
 type writerFunc func(string, ...proto.Command) error
 

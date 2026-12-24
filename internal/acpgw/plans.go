@@ -160,9 +160,11 @@ type askRow struct {
 	// shown, which an approval names, and its revisions, in order.
 	Version int                  `json:"version,omitempty"`
 	Edits   []proto.ProposalEdit `json:"edits,omitempty"`
-	// Status is a closed proposal's (the listing's closed): withdrawn or
-	// dropped.
-	Status string `json:"status,omitempty"`
+	// Status is a closed ask's (the listing's closed): a proposal
+	// withdrawn or dropped, a question decided (for the person, by its
+	// asker: Account is the decision).
+	Status  string `json:"status,omitempty"`
+	Account string `json:"account,omitempty"`
 	// Live is a live ask's request (liveasks.go): an agent's
 	// session/request_permission or elicitation/create, held open now.
 	Live *liveRow `json:"live,omitempty"`
@@ -344,7 +346,7 @@ func (s *Server) servePlans(w http.ResponseWriter, r *http.Request) {
 		row := askRow{ID: a.ID, Session: a.Session, Step: a.Step, StepTitle: a.StepTitle, Goal: a.Goal, Kind: a.Kind,
 			Question: a.Question, Recommend: a.Recommend, Doc: a.Doc, DocText: a.DocText, DocFormat: a.DocFormat, Picks: a.Picks, At: a.At,
 			Why: a.Why, Budget: a.Budget, Decides: a.Decides, DecidesWhy: a.DecidesWhy, InReplyTo: a.InReplyTo,
-			Brief: a.Brief, Owner: ownerRowOf(a.Owner), Version: a.Version, Edits: a.Edits, Status: a.Status}
+			Brief: a.Brief, Owner: ownerRowOf(a.Owner), Version: a.Version, Edits: a.Edits, Status: a.Status, Account: a.Account}
 		for _, o := range a.Options {
 			row.Options = append(row.Options, askOptionRow{Label: o.Label, Detail: o.Detail})
 		}

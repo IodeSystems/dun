@@ -117,6 +117,7 @@ function askOf(host: string, recs: Map<string, Rec>, r: Rec | undefined): PlanAs
     version: a.version,
     edits: a.edits,
     status: a.status,
+    account: a.account,
     use: a.use,
     artifacts: (a.artifacts ?? []).map((x: any, i: number) => ({ ...x, label: x.name || x.link || "text " + (i + 1) })),
   });

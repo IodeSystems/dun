@@ -68,6 +68,15 @@ describe("the asks", () => {
     expect(solo[0].items.map((i) => i.key)).toEqual(["ask:pa1"]);
   });
 
+  it("a question its agent closed is one quiet decided line on its step, never a need", () => {
+    const d = { id: "pa2", session: "a", step: "1", kind: "choose", question: "Cards or a list?", status: "decided", account: "cards on wide screens, a list on narrow ones" };
+    const as = asksOfRecs(ctxs, [chatRec("a", greet.path, { title: "A", plan: "plan:a", ...ask("done", ["a"]) }), planRec("a", greet.path, [{ id: "1", title: "Pick the layout", status: "done" }]), questionRec(d)]);
+    expect(as[0].needs).toHaveLength(0);
+    const it = as[0].steps[0].items.find((i) => i.kind === "ask")!;
+    expect(it.ask?.status).toBe("decided");
+    expect(closedLine(it.ask!)).toBe("Decided: cards on wide screens, a list on narrow ones");
+  });
+
   it("a finished plan keeps its steps on a done ask", () => {
     const as = asksOfRecs(ctxs, [
       chatRec("a", greet.path, { title: "A", last: "Dropped the post.", plan: "plan:a", ...ask("done", ["a"]) }),

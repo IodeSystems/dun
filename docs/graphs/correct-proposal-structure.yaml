@@ -240,11 +240,12 @@ nodes:
     status: current
     group: Gateway and dund
     title: "Open asks pruned at each listing"
-    summary: "An ask whose step is gone or no longer blocked is dropped as dund lists (StillOpen). A proposal so dropped is kept closed, \"dropped\" (dropLocked → closeLocked), shown as \"Dropped with its step\"; was: dropped silently with no record."
+    summary: "An ask whose step is gone or no longer blocked is dropped as dund and the gateway list (StillOpen, Asks.Prune). A proposal so dropped is kept closed, \"dropped\", shown as \"Dropped with its step\"; a question its agent closed done is kept closed, \"decided\" for the person with the step's account (DecidedFor), shown as \"Decided: …\"; was: dropped silently with no record."
     source:
       - {file: internal/plansvc/asks.go, symbol: StillOpen}
-      - {file: internal/dund/planasks.go, text: "return !plansvc.StillOpen(r, v)"}
-      - {file: internal/plansvc/asks.go, text: "a.closeLocked(r, proto.ProposalDropped)"}
+      - {file: internal/dund/planasks.go, text: "s.asks.Prune(func(r plansvc.Rec) plansvc.PlanView {"}
+      - {file: internal/plansvc/closed.go, text: "a.closeLocked(r, proto.ProposalDropped)"}
+      - {file: internal/plansvc/closed.go, symbol: DecidedFor}
     artifacts:
       - {type: code, target: internal/plansvc/asks.go#StillOpen, title: "internal/plansvc/asks.go:300 StillOpen; :237 a dropped proposal kept closed", relevance: "the code that carries it today", implies: "the graph's claim is checked against it: a change here must keep the edges drawn"}
   # ---- plansvc

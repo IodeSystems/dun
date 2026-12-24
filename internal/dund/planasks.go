@@ -125,7 +125,7 @@ func (s *Service) planList(principal string, read func(*session) planRead) proto
 	for _, ses := range s.all() {
 		all[ses.id] = true
 	}
-	s.asks.Drop(func(r plansvc.Rec) bool {
+	s.asks.Prune(func(r plansvc.Rec) plansvc.PlanView {
 		v := plansvc.PlanView{Known: all[r.Session]}
 		if p := plans[r.Session]; p != nil {
 			v.Mine, v.Paused = true, p.paused
@@ -133,7 +133,7 @@ func (s *Service) planList(principal string, read func(*session) planRead) proto
 				v.Graph = &p.g
 			}
 		}
-		return !plansvc.StillOpen(r, v)
+		return v
 	})
 	src := &dundListing{s: s}
 	for _, r := range s.asks.All() {

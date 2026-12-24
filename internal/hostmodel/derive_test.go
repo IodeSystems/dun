@@ -192,6 +192,29 @@ func TestAWithdrawnProposalIsNeverANeed(t *testing.T) {
 	}
 }
 
+// A question its agent closed (plansvc.DecidedFor) is in the decision
+// log as decided for the person: its state decided, its answer the
+// agent's account, by the agent; never a need.
+func TestAQuestionItsAgentClosedIsDecided(t *testing.T) {
+	d := proto.StepAsk{ID: "pa2", Session: "a", Step: "2", Kind: proto.AskChoose, Question: "Cards or a list?", Status: proto.AskDecided,
+		Account: "cards on wide screens, a list on narrow ones", At: "2026-12-24T10:00:00Z"}
+	in := proto.ModelInput{Sessions: []proto.ModelSession{row("a", greet, func(r *proto.ModelSession) { r.Title = "A" })}, Listing: proto.PlanListing{Closed: []proto.StepAsk{d}}}
+	recs := Derive(dundIn(in), Options{})
+	if a := asks(t, recs)["A"]; a.Ask.State == proto.AskNeeds || len(a.Ask.Needs) != 0 {
+		t.Fatalf("a decided question is never a need: %+v", a.Ask)
+	}
+	for _, r := range recs {
+		if r.ID == "q:pa2" {
+			q, _ := r.Question()
+			if q.State != proto.QDecided || q.Size != proto.SizeDecided || len(q.Answers) != 1 || q.Answers[0].Answer != d.Account || q.Answers[0].By != proto.AgentPrincipal("a") {
+				t.Fatalf("decided for the person, the account its answer: %+v", q)
+			}
+			return
+		}
+	}
+	t.Fatal("the decided question is kept")
+}
+
 func TestAFinishedPlanKeepsItsStepsOnADoneAsk(t *testing.T) {
 	fin := plan("a", greet, []proto.OpenPlanStep{{ID: "1", Title: "Draft", Status: "done", Files: []string{"draft.md"}}, {ID: "2", Title: "Proposal: post for #team", Status: "dropped"}},
 		func(p *proto.OpenPlan) { p.Closed = 2 })

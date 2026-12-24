@@ -132,6 +132,41 @@ func TestPlanAsk_KeptListedAnswered(t *testing.T) {
 	}
 }
 
+// The agent closes the person's question itself, [x] with an account
+// (i_1mamp6na61p9ep3thss6mc, sims S17 and S12): the ask no longer waits,
+// and the decision is in the listing's closed ones, decided for the
+// person with the account as the decision, not lost.
+func TestPlanAsk_ClosedByItsAgentIsDecidedForThePerson(t *testing.T) {
+	svc, err := New(t.TempDir(), &fakeSpawner{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(svc.Close)
+	ws := t.TempDir()
+	a1, _ := svc.Create(alice, ws, nil, "")
+	from, _ := svc.Get(alice, a1)
+	writePlan(t, ws, a1, "blocked")
+	id := askOn(t, svc, from, answerAsk)
+	if l := svc.PlanList(alice); len(l.Asks) != 1 {
+		t.Fatalf("the question waits: %+v", l)
+	}
+	f := harness.PlanFile(harness.SessionFile(ws, a1))
+	b, _ := json.Marshal(map[string]any{"graph": map[string]any{"goal": "launch the beta", "nodes": []any{
+		map[string]any{"id": "1", "title": "Hero image", "status": "done", "done_when": "`true`", "account": "B: it is cheaper, as the person said"},
+		map[string]any{"id": "2", "title": "Open sign-ups", "status": "todo", "done_when": "`true`", "needs": []string{"1"}}}}})
+	if err := os.WriteFile(f, b, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	l := svc.PlanList(alice)
+	if len(l.Asks) != 0 {
+		t.Fatalf("a closed step's question does not wait: %+v", l.Asks)
+	}
+	if len(l.Closed) != 1 || l.Closed[0].ID != id || l.Closed[0].Status != proto.AskDecided ||
+		l.Closed[0].Account != "B: it is cheaper, as the person said" || l.Closed[0].Question != "Which?" {
+		t.Fatalf("the decision is kept, decided for the person: %+v", l.Closed)
+	}
+}
+
 // Only the person answers: an engine has no peer op to answer an ask (the
 // fork's dunctl plan answer went with the fork); an answer to a proposal
 // from a process run inside a session, or one descended from it, is

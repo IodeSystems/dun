@@ -194,8 +194,10 @@ export interface PlanAsk extends PlanSession {
   version?: number;
   /** Its revisions, in order (plansvc revise.go). */
   edits?: ProposalEdit[];
-  /** A proposal taken back (the listing's closed): shown on its step, never waiting on the person. */
-  status?: "withdrawn" | "dropped";
+  /** A closed ask (the listing's closed): a proposal taken back, or a question its agent closed, decided for the person; shown on its step, never waiting on the person. */
+  status?: "withdrawn" | "dropped" | "decided";
+  /** A decided question's decision: the account its agent closed the step with. */
+  account?: string;
   /** A clarify ask's whose call it is ("you", "requester", a name) and why, in one line. */
   decides?: string;
   decidesWhy?: string;
@@ -541,7 +543,8 @@ export function toAsk(host: string, r: any): PlanAsk | undefined {
   if (typeof r.version === "number" && r.version > 0) a.version = r.version;
   const edits = (Array.isArray(r.edits) ? r.edits : []).map(toEdit).filter((e: ProposalEdit | undefined): e is ProposalEdit => !!e);
   if (edits.length > 0) a.edits = edits;
-  if (r.status === "withdrawn" || r.status === "dropped") a.status = r.status;
+  if (r.status === "withdrawn" || r.status === "dropped" || r.status === "decided") a.status = r.status;
+  if (str(r.account)) a.account = r.account;
   const arts = (Array.isArray(r.artifacts) ? r.artifacts : []).filter((x: any) => x && (str(x.link) || typeof x.text === "string"));
   if (arts.length > 0) {
     a.artifacts = arts.map((x: any, i: number) => {

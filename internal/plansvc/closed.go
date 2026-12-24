@@ -36,7 +36,73 @@ func (a *Asks) closeLocked(r Rec, status string) {
 	a.closed = append(a.closed, r)
 }
 
-// Closed is every closed proposal, oldest first.
+// Decided questions (docs/product.md "What waits on the person": a
+// question in the state "decided for the person"). An agent may close the
+// step of a question it asked the person ([x] with account:, deciding the
+// obvious, or relaying what the person said in its chat): that is not
+// refused, and the decision is not lost either. The ask leaves the open
+// ones and is kept closed as AskDecided with the step's account as the
+// decision, so the decision log lists it as a call made for the person,
+// which they review or reverse by replying in its chat.
+
+// DecidedFor is the decision on ask r's step when its asker closed it
+// done with no answer from the person, its session's plan as v: the
+// step's account (ok false: a proposal, whose approval is the person's
+// alone; a budget or step-less ask; a step not done; or one the person
+// answered).
+func DecidedFor(r Rec, v PlanView) (string, bool) {
+	if len(r.Artifacts) > 0 || r.Budget || r.Step == "" || !v.Known || !v.Mine || v.Graph == nil {
+		return "", false
+	}
+	n := v.Graph.Get(r.Step)
+	if n == nil || n.Status != taskgraph.Done || Answered(n) {
+		return "", false
+	}
+	if acc := strings.TrimSpace(n.Account); acc != "" {
+		return acc, true
+	}
+	return "closed with no account", true
+}
+
+// Prune drops every ask that no longer waits on the person (StillOpen),
+// its session's plan as view says: a question its asker closed is kept
+// decided (DecidedFor), a proposal closed dropped; whether any went.
+func (a *Asks) Prune(view func(Rec) PlanView) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	n := len(a.asks)
+	a.asks = slices.DeleteFunc(a.asks, func(r Rec) bool {
+		v := view(r)
+		if StillOpen(r, v) {
+			return false
+		}
+		if acc, ok := DecidedFor(r, v); ok {
+			a.decidedLocked(r, acc)
+		} else {
+			a.closeLocked(r, proto.ProposalDropped)
+		}
+		return true
+	})
+	if len(a.asks) == n {
+		return false
+	}
+	a.saveLocked()
+	return true
+}
+
+// decidedLocked keeps question r closed as decided for the person, with
+// account the decision. Called with a.mu held; the caller saves.
+func (a *Asks) decidedLocked(r Rec, account string) {
+	r.Status, r.Account = proto.AskDecided, account
+	if r.At == "" {
+		r.At = time.Now().UTC().Format(time.RFC3339)
+	}
+	a.closed = slices.DeleteFunc(a.closed, func(x Rec) bool { return x.ID == r.ID })
+	a.closed = append(a.closed, r)
+}
+
+// Closed is every closed ask (a proposal taken back, a question decided
+// for the person), oldest first.
 func (a *Asks) Closed() []Rec {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -111,7 +177,7 @@ func (s *Service) Revise(ctx context.Context, id, by, step string, o ProposeOpts
 		d.Asked[step] = planfile.AskKey(sn)
 	})
 	if err != nil {
-		return proto.StepAsk{}, err
+		return proto.StepAsk{}, NameDup(err, func(step string) string { return s.proposalID(id, step) })
 	}
 	ask, err := ProposalAsk(&n)
 	if err == nil {
