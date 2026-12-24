@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-// Up and Down in the message box (history.ts): Up on the first line walks
+// Up and Down in the message box (history.ts): Up at the end of a one-line text walks
 // back through the sent messages, Down comes back to what was typed, and
 // a keystroke ends the walk (aw4: "hitting up and down to navigate message
 // history ... think fish").
@@ -71,6 +71,21 @@ describe("the message box's history", () => {
     key("ArrowUp");
     expect(box().value).toBe("line one\nline two");
   });
+});
+
+it("moves the caret, not the history, when it is not at the end", () => {
+  remember("fix the build");
+  act(() => root.render(<SessionTile skey={Object.keys(store.get().sessions)[0]} />));
+  type("fix");
+  act(() => box().setSelectionRange(1, 1));
+  key("ArrowUp");
+  expect(box().value).toBe("fix");
+  act(() => box().setSelectionRange(3, 3));
+  key("ArrowUp");
+  expect(box().value).toBe("fix the build"); // from the end it walks
+  act(() => box().setSelectionRange(2, 2));
+  key("ArrowDown");
+  expect(box().value).toBe("fix the build"); // mid-walk, off the end: the caret moves
 });
 
 describe("the message box's size", () => {

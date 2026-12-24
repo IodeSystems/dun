@@ -46,10 +46,12 @@ export function composerKeys(e: KeyboardEvent<HTMLTextAreaElement>, b: KeyBox, b
   }
   if (between?.(e)) return;
   if ((e.key === "ArrowUp" || e.key === "ArrowDown") && !e.altKey && !e.metaKey && !e.ctrlKey && !e.shiftKey) {
+    // History only from the end of the text: anywhere else the caret moves
+    // as in any text box (Carl 2026-12-23).
     const a = el.selectionStart ?? 0;
-    const first = el.selectionEnd === a && !b.text.slice(0, a).includes("\n");
-    if (!b.walk.current && e.key === "ArrowUp" && first) b.walk.current = new history.Walk(b.text);
-    if (b.walk.current) {
+    const end = el.selectionEnd === a && a === b.text.length;
+    if (!b.walk.current && e.key === "ArrowUp" && end && !b.text.includes("\n")) b.walk.current = new history.Walk(b.text);
+    if (b.walk.current && end) {
       const v = e.key === "ArrowUp" ? b.walk.current.up() : b.walk.current.down();
       if (b.walk.current.home) b.walk.current = null; // back at what was typed
       e.preventDefault();

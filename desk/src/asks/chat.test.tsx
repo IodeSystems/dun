@@ -180,6 +180,21 @@ describe("the phone", () => {
     localStorage.clear();
   });
 
+  it("holds the rows while the pointer is on the list, a row saying what changed where it is, and sorts once it leaves", async () => {
+    const a = { key: "a", state: "working", title: "Fix the build", signal: "running", context: greet } as any;
+    const b = { key: "b", state: "working", title: "Write the note", signal: "running", context: greet } as any;
+    const rows = () => [...host.querySelectorAll(".asksRow")].map((r) => r.textContent ?? "");
+    await act(async () => root.render(<AskGroups asks={[a, b]} />));
+    const list = host.querySelector(".asksList")!;
+    await act(async () => void list.dispatchEvent(new PointerEvent("pointerover", { bubbles: true, pointerType: "mouse" })));
+    const b2 = { ...b, state: "needs", title: "Write the release note", need: "approve" };
+    await act(async () => root.render(<AskGroups asks={[a, b2]} />));
+    expect(rows()[0]).toContain("Fix the build"); // held: b stays below a
+    expect(rows()[1]).toContain("Write the release note"); // with its new title
+    await act(async () => void list.dispatchEvent(new PointerEvent("pointerout", { bubbles: true, pointerType: "mouse" })));
+    expect(rows()[0]).toContain("Write the release note"); // left: it sorts into Needs you
+  });
+
   it("lets a row's title and signal wrap to two lines, not cut off", async () => {
     const a = { key: "k", state: "needs", title: "Write the release note for Friday's release of greet", signal: "Step 1 of 1 · Proposal: the release note for Friday, saved as release-note.md", need: "approve", context: greet } as any;
     await act(async () => root.render(<AskGroups asks={[a]} tagged />));

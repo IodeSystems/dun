@@ -130,13 +130,45 @@ export function AskRow({ a, tag, now, wrap }: { a: Ask; tag?: string; now: numbe
   );
 }
 
-/** The asks grouped: Needs you, Working, Done (a group with none is not shown). */
+/** Each group's rows in order: by key, the group's ids from GROUPS. */
+export type Order = Record<string, string[]>;
+
+/** The rows grouped as they sort now. */
+export function orderOf(asks: Ask[]): Order {
+  const o: Order = {};
+  for (const g of GROUPS) o[g.id] = asks.filter((a) => groupOf(a) === g.id).map((a) => a.key);
+  return o;
+}
+
+/** The rows where they were (held): an ask stays in its row, with what it
+ * says now; one gone is dropped, one new is added at its group's foot. */
+export function heldOrder(held: Order, asks: Ask[]): Order {
+  const here = new Set(asks.map((a) => a.key));
+  const seen = new Set<string>();
+  const o: Order = {};
+  for (const g of GROUPS) {
+    o[g.id] = (held[g.id] ?? []).filter((k) => here.has(k));
+    o[g.id].forEach((k) => seen.add(k));
+  }
+  for (const a of asks) if (!seen.has(a.key)) o[groupOf(a)].push(a.key);
+  return o;
+}
+
+/** The asks grouped: Needs you, Working, Done (a group with none is not
+ * shown). While the pointer or a finger is on the list no row moves: a
+ * row says what changed where it is, and the list sorts once the pointer
+ * leaves it (Carl 2026-12-23), so a click lands on the row aimed at. */
 export function AskGroups({ asks, tagged, empty = "No asks here yet." }: { asks: Ask[]; tagged?: boolean; empty?: string }) {
   const now = Date.now();
+  const [held, setHeld] = useState<Order | null>(null);
+  const order = held ? heldOrder(held, asks) : orderOf(asks);
+  const byKey = new Map(asks.map((a) => [a.key, a]));
+  const hold = () => setHeld((h) => h ?? orderOf(asks));
+  const release = () => setHeld(null);
   return (
-    <>
+    <div className="asksList" onPointerEnter={hold} onPointerLeave={(e) => e.pointerType !== "touch" && release()} onTouchStart={hold} onTouchEnd={release} onTouchCancel={release}>
       {GROUPS.map((g) => {
-        const mine = asks.filter((a) => groupOf(a) === g.id);
+        const mine = order[g.id].map((k) => byKey.get(k)!);
         if (!mine.length) return null;
         return (
           <section key={g.id} className="asksGroup" aria-label={g.label}>
@@ -150,7 +182,7 @@ export function AskGroups({ asks, tagged, empty = "No asks here yet." }: { asks:
         );
       })}
       {asks.length === 0 && <p className="asksQuiet">{empty}</p>}
-    </>
+    </div>
   );
 }
 
