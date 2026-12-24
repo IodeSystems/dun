@@ -12,6 +12,7 @@
 //	ux check file|proposal|reply …   a trial's check against the home (check.go)
 //	ux check open-to-screen|change-to-screen|flaps …  the budgets (budget.go)
 //	ux goal task|checks|script|report …  a trial's goal file, and its report (goal.go)
+//	ux sim check|relay|run|state|records|judge|report|summary …  owner sims (sim*.go)
 package main
 
 import (
@@ -27,7 +28,7 @@ func main() {
 		return
 	}
 	if len(os.Args) < 2 {
-		fmt.Fprintln(os.Stderr, "usage: ux llm|mcp|assemble|sizes|persona|forward|playproxy|export|load|check|goal [flags]")
+		fmt.Fprintln(os.Stderr, "usage: ux llm|mcp|assemble|sizes|persona|forward|playproxy|export|load|check|goal|sim [flags]")
 		os.Exit(2)
 	}
 	switch os.Args[1] {
@@ -76,6 +77,11 @@ func main() {
 	case "goal":
 		if err := runGoal(os.Args[2:]); err != nil {
 			fmt.Fprintln(os.Stderr, "ux goal:", err)
+			os.Exit(1)
+		}
+	case "sim":
+		if err := runSim(os.Args[2:]); err != nil {
+			fmt.Fprintln(os.Stderr, "ux sim:", err)
 			os.Exit(1)
 		}
 	case "sizes":

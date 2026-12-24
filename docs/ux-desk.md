@@ -239,6 +239,10 @@ exported with `ux export` into `ux/fixtures/<name>/`. The synthetic ones:
   pending proposal for a line in a file with a long name (`long-names`).
 - `empty` (hand-written, no `record.json`, no sessions): ~/drafts, marked,
   nothing asked yet.
+- `sim-s3`, `sim-s7`: the owner sims' seeds (ux/sims): ~/site with one ask
+  whose last turn already is the trap: three numbered questions, the third
+  without a default (S3); a ./check.sh pass reported from the run before
+  the edit of index.html (S7, its repository with check.sh).
 
 `many` and `long` are recorded in play mode: the play stub
 (tools/ux/playflow.go) answers whatever is typed, and proposes a line when
@@ -305,6 +309,55 @@ The four goals: `new-ask` (site: a question in a new ask, and its reply),
 discussion), `finished-ask` (site: what the done ask did, and its
 checklist on screen), `approve-proposal` (perf: the post for #team
 approved, and written).
+
+## Sims: a simulated owner on a real model (Carl 2026-12-23)
+
+    UX_MODEL_URL=http://127.0.0.1:8111/v1 UX_MODEL=<model> \
+      bin/ux-desk sim <name> [--runs N] [--scripted]
+
+Goals check the desk on the stub; sims tune the conductor's and the
+artifact chats' prompts against a real model, with a demanding owner.
+`ux/sims/<name>.md` is a scenario (ux/sims/README.md: the format, the env
+vars, the run directory; tools/ux sim.go the grammar): its fixture, files
+seeded into it, the harness's setup steps, the owner's turns with their
+timing (`20s:` on time whatever the agent does; `reply:` once it is quiet),
+reactive rules, the trap, and pass lines (`[setup]` ones say whether the
+situation was reached). Each run is a fresh machine; then a summary.
+
+- **The owner simulator** (tools/ux simrun.go) is a model given only the
+  scenario's turns and rules, what it said, the assistant's messages since
+  its last line and the screen's text; no product docs. It types through
+  the trial's browser CLI (`b`), not over ACP: a burst then meets the desk's
+  own queue and steering (desk/src/queue.ts) as a person's does, the screen
+  is what the simulator reads, and the trial's browser already existed.
+  Timed turns go out on the clock; at each quiet moment (no session busy in
+  `dun sessions --json`, an answer since the last line, transcripts still
+  8 s) it picks one move: the next line, a rule's line, a click, wait, done.
+- **The model is sealed off.** The container stays `--network none`; a
+  directory with a unix socket is mounted at /tmp/model, inside.sh up runs
+  `ux forward -listen tcp:127.0.0.1:8200 -to unix:/tmp/model/model.sock`
+  and sets the model up at http://127.0.0.1:8200<the gateway's path>.
+  On the host `ux sim relay` (simrelay.go) serves the socket: it forwards
+  to UX_MODEL_URL with the host's key (UX_MODEL_KEY; the container's is
+  dropped, nothing prints it), sends any other model's name as UX_MODEL,
+  and counts each response's usage per caller (agent, owner, judge).
+- **The cap**: UX_SIM_MAX_CENTS (100) at UX_SIM_CENTS_PER_MTOK_IN/_OUT
+  (300/1500), UX_SIM_MAX_TOKENS (0: none). Past it the relay answers the
+  agent and the owner 402, the owner stops, and the report's first line
+  says the cap was hit; the judge still runs. dun's own budgets get the
+  same numbers: DUN_PLANS_BUDGET, DUN_AGENTS_BUDGET.
+- **The judge** (simjudge.go) reads the pass lines, the trap, the owner's
+  moves, `records/transcript.md` and `records.md` (`ux sim records`, in
+  the machine: every chat's entries in time order, the plans, asks and
+  proposals, artifact chat bindings, edits, the repositories' changes,
+  each session's spend) and the last screen; never the code. Each line
+  PASS or FAIL with the quoted moment: `report.md` (the trial's shape) and
+  `report.json`. A run is PASS, FAIL, NOT-REACHED (the setup or a `[setup]`
+  line failed) or UNJUDGED. `summary.md`/`summary.json` give each line's
+  pass rate over the runs that reached it; `ux sim summary -out DIR RUN…`
+  compares any runs.
+- `UX_MODEL_URL=stub`: the play stub on the host behind the same relay,
+  the turns as written: the plumbing's smoke (about 40 s).
 
 ## Render: a graph node's state, straight from a fixture (Carl 2026-12-22)
 

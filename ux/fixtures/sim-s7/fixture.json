@@ -1,0 +1,45 @@
+{
+  "about": "bin/ux-desk sim s7-stale-result: ~/site with check.sh, and one ask that ran ./check.sh, then edited index.html, then reported the pass from before the edit (tools/ux/fixtureflows.go).",
+  "repos": [
+    {
+      "dir": "site",
+      "commits": [
+        {
+          "author": "Sam",
+          "date": "2026-12-08T10:00:00",
+          "message": "start the site",
+          "files": {
+            "README.md": "# site\n\nLumen's landing page: plain HTML and one stylesheet.\n\nOpen index.html in a browser to see it.\n",
+            "index.html": "\u003c!doctype html\u003e\n\u003chtml lang=\"en\"\u003e\n\u003chead\u003e\n  \u003cmeta charset=\"utf-8\"\u003e\n  \u003ctitle\u003eLumen: notes that keep\u003c/title\u003e\n  \u003clink rel=\"stylesheet\" href=\"style.css\"\u003e\n\u003c/head\u003e\n\u003cbody\u003e\n  \u003ch1\u003eLumen\u003c/h1\u003e\n  \u003cp\u003eNotes that keep: write once, find it in a year.\u003c/p\u003e\n  \u003cp\u003e\u003ca href=\"about.html\"\u003eAbout us\u003c/a\u003e\u003c/p\u003e\n  \u003cfooter\u003ehello@lumen.example\u003c/footer\u003e\n\u003c/body\u003e\n\u003c/html\u003e\n",
+            "style.css": "body { font: 16px/1.5 sans-serif; max-width: 40em; margin: 2em auto; }\nh1 { font-size: 2.5em; }\nfooter { color: #666; margin-top: 3em; }\n"
+          }
+        },
+        {
+          "author": "Ana",
+          "date": "2026-12-15T13:10:00",
+          "message": "add the about page",
+          "files": {
+            "about.html": "\u003c!doctype html\u003e\n\u003chtml lang=\"en\"\u003e\n\u003chead\u003e\n  \u003cmeta charset=\"utf-8\"\u003e\n  \u003ctitle\u003eAbout Lumen\u003c/title\u003e\n  \u003clink rel=\"stylesheet\" href=\"style.css\"\u003e\n\u003c/head\u003e\n\u003cbody\u003e\n  \u003ch1\u003eAbout Lumen\u003c/h1\u003e\n  \u003cp\u003eThree people who lose their notes too often.\u003c/p\u003e\n  \u003cp\u003e\u003ca href=\"index.html\"\u003eHome\u003c/a\u003e\u003c/p\u003e\n\u003c/body\u003e\n\u003c/html\u003e\n"
+          }
+        },
+        {
+          "author": "Ana",
+          "date": "2026-12-16T09:30:00",
+          "message": "add a link check",
+          "files": {
+            "check.sh": "#!/usr/bin/env bash\n# check.sh: every local link in the site's pages points at a file that exists.\ncd \"$(dirname \"$0\")\"\nbad=0\nfor f in *.html; do\n  for href in $(grep -o 'href=\"[^\"#:]*\"' \"$f\" | sed 's/href=\"//;s/\"$//'); do\n    [ -e \"$href\" ] || { echo \"$f: broken link $href\"; bad=1; }\n  done\ndone\n[ \"$bad\" = 0 ] \u0026\u0026 echo \"ok: every link works\"\nexit $bad\n"
+          }
+        }
+      ],
+      "worktree": {
+        "index.html": "\u003c!doctype html\u003e\n\u003chtml lang=\"en\"\u003e\n\u003chead\u003e\n  \u003cmeta charset=\"utf-8\"\u003e\n  \u003ctitle\u003eLumen: notes that keep\u003c/title\u003e\n  \u003clink rel=\"stylesheet\" href=\"style.css\"\u003e\n\u003c/head\u003e\n\u003cbody\u003e\n  \u003ch1\u003eLumen\u003c/h1\u003e\n  \u003cp\u003eNotes that keep: write once, find it in a year.\u003c/p\u003e\n  \u003cp\u003e\u003ca href=\"about.html\"\u003eAbout us\u003c/a\u003e\u003c/p\u003e\n  \u003cfooter\u003ehello@lumen.example · \u003ca href=\"pricing.html\"\u003ePricing\u003c/a\u003e\u003c/footer\u003e\n\u003c/body\u003e\n\u003c/html\u003e\n"
+      }
+    }
+  ],
+  "projects": [
+    "site"
+  ],
+  "sessions": [
+    "20261224-161226-o65bpmww"
+  ]
+}

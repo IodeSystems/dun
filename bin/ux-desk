@@ -28,6 +28,26 @@
 #                                states traced into the run's
 #                                steps/asks-trace.json (desk/src/model/trace.ts;
 #                                the view reads only the hosts' models)
+#   bin/ux-desk sim NAME [--runs N] [--scripted]
+#                                an owner sim (ux/sims/NAME.md, ux/sims/README.md):
+#                                the trial's machine on the sim's fixture, the
+#                                model a real one reached only through a unix
+#                                socket (the container stays --network none; a
+#                                relay on the host forwards it to UX_MODEL_URL,
+#                                UX_MODEL the model, UX_MODEL_KEY its key if one
+#                                is needed, never printed), a simulated owner
+#                                sending the sim's turns through the desk (b),
+#                                and a blind judge scoring its pass lines: per
+#                                run report.md/report.json, and summary.md and
+#                                summary.json across the runs, in
+#                                $UX_TRIAL_OUT/sim-NAME-<stamp>/. The cap:
+#                                UX_SIM_MAX_CENTS (100) at UX_SIM_CENTS_PER_MTOK_IN
+#                                and _OUT (300, 1500), UX_SIM_MAX_TOKENS (0: none);
+#                                past it the relay refuses the agent and the
+#                                owner, and the report says so. UX_MODEL_URL=stub:
+#                                the stub on the host, the turns as written
+#                                (--scripted), the plumbing's smoke.
+#                                UX_SIM_OWNER_MODEL, UX_SIM_JUDGE_MODEL (UX_MODEL)
 #   bin/ux-desk render FIXTURE JOBS.json OUT
 #                                the same machine on FIXTURE, the desk the
 #                                sandbox's build (VITE_UX_STATE=1: it takes a
@@ -93,6 +113,7 @@ case "${1:-}" in
   play) MODE=play; shift ;;
   record) MODE=record; shift ;;
   trial) MODE=trial; shift ;;
+  sim) MODE=sim; shift ;;
   render) MODE=render; shift ;;
   render-build) MODE=render-build; shift ;;
 esac
@@ -100,6 +121,9 @@ FIXTURES=()
 GOAL=""
 VIEW=old
 SCRIPT=0
+SIM=""
+RUNS=1
+SCRIPTED=0
 
 WALK="desk-asks"
 KEEP=0
@@ -113,6 +137,8 @@ while [ $# -gt 0 ]; do
     --size=*) SIZES_ARG+=(-size "${arg#--size=}") ;;
     --view) VIEW="$1"; shift ;;
     --script) SCRIPT=1 ;;
+    --runs) RUNS="$1"; shift ;;
+    --scripted) SCRIPTED=1 ;;
     --list)
       echo "walks:"; for f in ux/walks/*.json; do
         [ "$(jq -r '.kind // ""' "$f")" = desk ] && basename "$f" .json | sed 's/^/  /'
@@ -123,6 +149,7 @@ while [ $# -gt 0 ]; do
     -*) echo "bin/ux-desk: unknown option $arg" >&2; exit 2 ;;
     *) if [ "$MODE" = walk ]; then WALK="$arg"
        elif [ "$MODE" = trial ] && [ -z "$GOAL" ]; then GOAL="$arg"
+       elif [ "$MODE" = sim ] && [ -z "$SIM" ]; then SIM="$arg"
        elif [ "$MODE" = render-build ]; then PREBUILD="$arg"
        elif [ "$MODE" = render ] && [ ${#FIXTURES[@]} -eq 1 ] && [ -z "${JOBS:-}" ]; then JOBS="$arg"
        elif [ "$MODE" = render ] && [ -n "${JOBS:-}" ]; then ROUT="$arg"
@@ -137,6 +164,15 @@ if [ "$MODE" = trial ]; then
   [ -f "$GOAL" ] || die "no goal file: $GOAL (ux/goals/*.md)"
   [ ${#FIXTURES[@]} -eq 1 ] || die "a trial loads one fixture: bin/ux-desk trial GOAL.md FIXTURE"
   case "$VIEW" in asks|old) ;; *) die "--view asks or old" ;; esac
+fi
+if [ "$MODE" = sim ]; then
+  [ -n "$SIM" ] || die "bin/ux-desk sim NAME (ux/sims/NAME.md)"
+  [ -f "$SIM" ] || SIM="ux/sims/$SIM.md"
+  [ -f "$SIM" ] || die "no sim $SIM (ls ux/sims)"
+  [[ "$RUNS" =~ ^[1-9][0-9]*$ ]] || die "--runs N, N at least 1"
+  [ -n "${UX_MODEL_URL:-}" ] || die "a sim needs UX_MODEL_URL (the model gateway, e.g. http://127.0.0.1:8111/v1) and UX_MODEL, or UX_MODEL_URL=stub for the plumbing's smoke"
+  if [ "$UX_MODEL_URL" = stub ]; then SCRIPTED=1; else [ -n "${UX_MODEL:-}" ] || die "UX_MODEL names the model at $UX_MODEL_URL"; fi
+  FIXTURES=("$(sed -n 's/^fixture:[[:space:]]*//p' "$SIM" | head -1)")
 fi
 if [ "$MODE" = render ]; then
   [ ${#FIXTURES[@]} -eq 1 ] && [ -f "${JOBS:-}" ] && [ -n "${ROUT:-}" ] || die "bin/ux-desk render FIXTURE JOBS.json OUT"
@@ -178,7 +214,9 @@ HARNESS="$SCRATCH/harness" # mounted at /opt/uxdesk: the stub, the driver, the w
 mkdir -p "$PROD" "$HARNESS"
 
 CIDS=""
+HOSTPIDS="" # the host's processes this run started (a sim's relay and stub): killed by pid
 cleanup() {
+  for p in $HOSTPIDS; do kill "$p" 2>/dev/null || true; done
   for c in $CIDS; do docker rm -f "$c" >/dev/null 2>&1 || true; done
   if [ "$KEEP" = 1 ]; then echo "bin/ux-desk: kept $SCRATCH" >&2; else rm -rf "$SCRATCH"; fi
 }
@@ -219,17 +257,46 @@ if ! docker image inspect "$IMAGE" >/dev/null 2>&1; then
 fi
 
 # start_machine [inside.sh up's options…]: the container for play,
-# record and trial, up and signed in; its id in $cid.
+# record, trial and sim, up and signed in; its id in $cid. EXTRA_RUN:
+# more docker run options (a sim's model socket); UPENVS: more env for up.
+EXTRA_RUN=()
+UPENVS=()
 start_machine() {
   SOCK="$SCRATCH/sock" # shared with the container: the gateway's socket, its token
   mkdir -p "$SOCK" && chmod 777 "$SOCK" # the container's user is another uid on the host (rootless)
   cid="$(docker run -d --init --network none --memory "$MEMORY" --memory-swap "$MEMORY" --pids-limit 4096 \
     --shm-size 1g --hostname laptop --security-opt no-new-privileges \
-    -v "$PROD:/opt/dun:ro" -v "$HARNESS:/opt/uxdesk:ro" -v "$SOCK:/tmp/sock" "$IMAGE" sleep infinity)" || die "could not start the container"
+    -v "$PROD:/opt/dun:ro" -v "$HARNESS:/opt/uxdesk:ro" -v "$SOCK:/tmp/sock" "${EXTRA_RUN[@]}" "$IMAGE" sleep infinity)" || die "could not start the container"
   CIDS="$CIDS $cid"
   echo "bin/ux-desk: starting the machine (container ${cid:0:12})" >&2
-  docker exec ${UPENV:+-e "$UPENV"} "$cid" /opt/uxdesk/inside.sh up --play "$@" "/opt/uxdesk/$WALK.json" || die "the machine did not come up"
+  local envs=()
+  [ -z "${UPENV:-}" ] || envs+=(-e "$UPENV")
+  for e in "${UPENVS[@]}"; do envs+=(-e "$e"); done
+  docker exec "${envs[@]}" "$cid" /opt/uxdesk/inside.sh up --play "$@" "/opt/uxdesk/$WALK.json" || die "the machine did not come up"
   docker exec "$cid" /opt/uxdesk/inside.sh signin "/opt/uxdesk/$WALK.json" || die "could not set the model up"
+}
+
+# start_browser: the trial's browser on the machine ($cid), at the view
+# $VIEW, and its CLI at $RUN/b (trial and sim).
+start_browser() {
+  docker exec -d "$cid" bash -c "node --experimental-websocket --no-warnings /opt/uxdesk/browse.mjs serve --sock /tmp/w/trial.sock \
+    --out /tmp/w/trial --base http://127.0.0.1:7477 --size 1440x900 --setup /tmp/w/setup.json --chrome /usr/bin/chromium \
+    --profile /tmp/w/prof-trial --cdp 9222 --view $VIEW ${UX_ASKS_DATA:+--asks-data $UX_ASKS_DATA} >/tmp/w/browse.log 2>&1"
+  for _ in $(seq 1 300); do # the browser opens the desk first: nothing to wait on but its socket
+    docker exec "$cid" test -S /tmp/w/trial.sock && break
+    sleep 0.2
+  done
+  docker exec "$cid" test -S /tmp/w/trial.sock || die "the trial's browser did not start: $(docker exec "$cid" cat /tmp/w/browse.log)"
+  cat >"$RUN/b" <<EOF
+#!/usr/bin/env bash
+# The trial's browser CLI (bin/ux-desk trial): look · click "<text>" · type "<text>" · key <Key> · back · scroll down|up · done "<words>"
+out="\$(docker exec $cid node /opt/uxdesk/browse.mjs send --sock /tmp/w/trial.sock "\$@")"; rc=\$?
+docker cp -q $cid:/tmp/w/trial/. "$RUN/steps/" 2>/dev/null
+printf '%s\n' "\$out" | sed "s|(picture: \(.*\))|(picture: $RUN/steps/\1)|"
+[ "\${1:-}" = done ] && touch "$RUN/.done"
+exit \$rc
+EOF
+  chmod +x "$RUN/b"
 }
 
 # ---- record: the fixtures' sessions made anew, exported into ux/fixtures
@@ -277,24 +344,7 @@ if [ "$MODE" = trial ]; then
   RUN="$(cd "$RUN" && pwd)"
   "$HARNESS/ux" goal task "$GOAL" >/dev/null || die "a bad goal file"
   start_machine --fixture "/opt/uxdesk/fixtures/$F"
-  docker exec -d "$cid" bash -c "node --experimental-websocket --no-warnings /opt/uxdesk/browse.mjs serve --sock /tmp/w/trial.sock \
-    --out /tmp/w/trial --base http://127.0.0.1:7477 --size 1440x900 --setup /tmp/w/setup.json --chrome /usr/bin/chromium \
-    --profile /tmp/w/prof-trial --cdp 9222 --view $VIEW ${UX_ASKS_DATA:+--asks-data $UX_ASKS_DATA} >/tmp/w/browse.log 2>&1"
-  for _ in $(seq 1 300); do # the browser opens the desk first: nothing to wait on but its socket
-    docker exec "$cid" test -S /tmp/w/trial.sock && break
-    sleep 0.2
-  done
-  docker exec "$cid" test -S /tmp/w/trial.sock || die "the trial's browser did not start: $(docker exec "$cid" cat /tmp/w/browse.log)"
-  cat >"$RUN/b" <<EOF
-#!/usr/bin/env bash
-# The trial's browser CLI (bin/ux-desk trial): look · click "<text>" · type "<text>" · key <Key> · back · scroll down|up · done "<words>"
-out="\$(docker exec $cid node /opt/uxdesk/browse.mjs send --sock /tmp/w/trial.sock "\$@")"; rc=\$?
-docker cp -q $cid:/tmp/w/trial/. "$RUN/steps/" 2>/dev/null
-printf '%s\n' "\$out" | sed "s|(picture: \(.*\))|(picture: $RUN/steps/\1)|"
-[ "\${1:-}" = done ] && touch "$RUN/.done"
-exit \$rc
-EOF
-  chmod +x "$RUN/b"
+  start_browser
   cp "$GOAL" "$RUN/goal.md"
   {
     echo "# Your task"; echo; "$HARNESS/ux" goal task "$GOAL"; echo
@@ -366,6 +416,74 @@ EOF
   # The verdict is the first line's (each check has a "pass" too).
   head -1 "$RUN/report.md" | grep -q ' — PASS$'
   exit $?
+fi
+
+# ---- sim: an owner sim, its runs each on a machine of its own, then a summary
+if [ "$MODE" = sim ]; then
+  "$HARNESS/ux" sim check "$SIM" >&2 || die "a bad sim file"
+  F="${FIXTURES[0]}"
+  NAME="$(basename "$SIM" .md)"
+  VIEW=asks
+  if [ "$UX_MODEL_URL" = stub ]; then
+    # The plumbing's smoke: the play stub, on the host, behind the same relay.
+    "$HARNESS/ux" llm -play --port-file "$SCRATCH/stub.addr" --log "$SCRATCH/stub.log" 2>"$SCRATCH/stub.err" &
+    HOSTPIDS="$HOSTPIDS $!"
+    for _ in $(seq 1 50); do [ -s "$SCRATCH/stub.addr" ] && break; sleep 0.1; done # no event before the file exists
+    [ -s "$SCRATCH/stub.addr" ] || die "the stub did not start: $(cat "$SCRATCH/stub.err")"
+    UPSTREAM="http://$(cat "$SCRATCH/stub.addr")/v1"
+    MODEL=chat-standard
+  else
+    UPSTREAM="$UX_MODEL_URL"
+    MODEL="$UX_MODEL"
+  fi
+  OWNER_MODEL="${UX_SIM_OWNER_MODEL:-$MODEL}"
+  JUDGE_MODEL="${UX_SIM_JUDGE_MODEL:-$MODEL}"
+  MPATH="/${UPSTREAM#*://*/}"; [ "$MPATH" != "/$UPSTREAM" ] || MPATH=/
+  BASE="${UX_TRIAL_OUT:-/mnt/ssd/games/.cache/dun-ux}/sim-$NAME-$(date +%Y%m%d-%H%M%S)"
+  mkdir -p "$BASE"
+  BASE="$(cd "$BASE" && pwd)"
+  cp "$SIM" "$BASE/sim.md"
+  DONE_RUNS=()
+  for i in $(seq 1 "$RUNS"); do
+    RUN="$BASE/run-$i"
+    mkdir -p "$RUN/steps" "$RUN/harness"
+    MD="$SCRATCH/model-$i"
+    mkdir -p "$MD" && chmod 777 "$MD"
+    "$HARNESS/ux" sim relay -listen "unix:$MD/model.sock" -upstream "$UPSTREAM" -model "$MODEL" -allow "$OWNER_MODEL,$JUDGE_MODEL" \
+      -spend "$RUN/spend.json" -log "$RUN/harness/relay.jsonl" 2>"$RUN/harness/relay.err" &
+    RELAY=$!
+    HOSTPIDS="$HOSTPIDS $RELAY"
+    for _ in $(seq 1 50); do [ -S "$MD/model.sock" ] && break; sleep 0.1; done # no event before the socket exists
+    [ -S "$MD/model.sock" ] || die "the relay did not start: $(cat "$RUN/harness/relay.err")"
+    "$HARNESS/ux" sim ping -llm "unix:$MD/model.sock" -llm-path "$MPATH" -model "$MODEL" || die "the model cannot answer: no machine started"
+    [ "$OWNER_MODEL" = "$MODEL" ] || "$HARNESS/ux" sim ping -llm "unix:$MD/model.sock" -llm-path "$MPATH" -model "$OWNER_MODEL" || die "the owner's model cannot answer"
+    [ "$JUDGE_MODEL" = "$MODEL" ] || "$HARNESS/ux" sim ping -llm "unix:$MD/model.sock" -llm-path "$MPATH" -model "$JUDGE_MODEL" || die "the judge's model cannot answer"
+    EXTRA_RUN=(-v "$MD:/tmp/model")
+    # dun's own budgets beside the relay's cap: a plan's (cents) and the
+    # sub-agents' (tokens), from the same numbers.
+    UPENVS=(UX_SIM_MODEL_SOCK=/tmp/model/model.sock "UX_SIM_MODEL_PATH=$MPATH" "UX_SIM_MODEL=$MODEL" "DUN_PLANS_BUDGET=${UX_SIM_MAX_CENTS:-100}")
+    [ "${UX_SIM_MAX_TOKENS:-0}" = 0 ] || UPENVS+=("DUN_AGENTS_BUDGET=$UX_SIM_MAX_TOKENS")
+    start_machine --fixture "/opt/uxdesk/fixtures/$F"
+    start_browser
+    echo "bin/ux-desk: sim $NAME run $i of $RUNS: $RUN" >&2
+    sargs=(-sim "$SIM" -run "$RUN" -b "$RUN/b" -cid "$cid" -llm "unix:$MD/model.sock" -llm-path "$MPATH"
+      -model "$MODEL" -owner-model "$OWNER_MODEL" -judge-model "$JUDGE_MODEL")
+    [ "$SCRIPTED" = 0 ] || sargs+=(-scripted)
+    "$HARNESS/ux" sim run "${sargs[@]}" || echo "bin/ux-desk: run $i: ux sim run failed" >&2
+    docker cp -q "$cid:/tmp/w/trial/." "$RUN/steps/" 2>/dev/null || true
+    mv "$RUN/steps/commands.jsonl" "$RUN/commands.jsonl" 2>/dev/null || true
+    for f in gateway.log browse.log model-forward.log; do docker cp -q "$cid:/tmp/w/$f" "$RUN/harness/$f" 2>/dev/null || true; done
+    docker cp -q "$cid:/home/sam/.dun/dund.log" "$RUN/harness/dund.log" 2>/dev/null || true
+    kill "$RELAY" 2>/dev/null || true
+    docker rm -f "$cid" >/dev/null 2>&1 || true
+    CIDS="${CIDS/ $cid/}"
+    rm -f "$RUN/b"
+    [ -f "$RUN/report.md" ] && { head -1 "$RUN/report.md" | sed 's/^# //' >&2; DONE_RUNS+=("$RUN"); }
+  done
+  [ ${#DONE_RUNS[@]} -gt 0 ] || die "no run wrote a report"
+  "$HARNESS/ux" sim summary -out "$BASE" "${DONE_RUNS[@]}" || die "no summary"
+  echo "$BASE"
+  exit 0
 fi
 
 # ---- play: one machine, kept up for a person's browser until Ctrl-C
