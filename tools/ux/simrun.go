@@ -555,6 +555,7 @@ func runSimRun(args []string) error {
 	judgeModel := fs.String("judge-model", "", "the judge's model")
 	scripted := fs.Bool("scripted", false, "no simulator: the turns as written (the stub's smoke)")
 	noJudge := fs.Bool("no-judge", false, "leave the lines unjudged")
+	judge := fs.String("judge", os.Getenv("UX_SIM_JUDGE"), "none: no model judge; judge-brief.md for an outside one (ux sim judged)")
 	maxMinutes := fs.Int("max-minutes", envInt("UX_SIM_MAX_MINUTES", 30), "the run's time")
 	replyWait := fs.Duration("reply-wait", 10*time.Minute, "the longest a turn waits on the agent")
 	_ = fs.Parse(args)
@@ -583,6 +584,9 @@ func runSimRun(args []string) error {
 	_ = os.Remove(filepath.Join(*dir, "owner.jsonl"))
 	meta := simRunMeta{Sim: sc.Name, Started: r.start.UTC().Format(time.RFC3339), StartNanos: r.start.UnixNano(),
 		Model: *model, OwnerModel: *ownerModel, JudgeModel: *judgeModel, Scripted: *scripted}
+	if *judge == "none" {
+		meta.JudgeModel = "(outside: judge-brief.md)"
+	}
 	if *scripted {
 		meta.OwnerModel = "(scripted)"
 	}
@@ -624,7 +628,11 @@ func runSimRun(args []string) error {
 	if err := os.WriteFile(filepath.Join(*dir, "run-meta.json"), append(mb, '\n'), 0o644); err != nil {
 		return err
 	}
-	if meta.SetupOK && !*noJudge {
+	if meta.SetupOK && *judge == "none" {
+		if err := writeJudgeBrief(sc, *dir); err != nil {
+			return err
+		}
+	} else if meta.SetupOK && !*noJudge {
 		if err := judgeRun(sc, *dir, llm, *judgeModel); err != nil {
 			fmt.Fprintln(os.Stderr, "ux sim: the judge:", err)
 		}

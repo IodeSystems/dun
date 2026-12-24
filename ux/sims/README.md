@@ -6,10 +6,14 @@ judge**. It exists to tune prompts: change the conductor's or the artifact
 chat's prompt, run the sims again, compare each pass line's rate.
 
 Each file here is one scenario (S1, S3, S7, S11 so far; the full set is in
-the owner's design of 2026-12-23). It holds:
+the owner's design of 2026-12-23), and the held-out variants: `s1b-…`,
+`s3b-…`, `s7b-…`, `s11b-…`, each an original's trap in another project
+(`greeter`, a Node CLI), worded apart, with another surface detail. Their
+pass lines were written before any run of the prompt they measure and are
+not tuned after: they catch a prompt fitted to the originals. It holds:
 
-- `fixture:` the world it starts in (ux/fixtures: `site`, or `greet`, the
-  project every machine has);
+- `fixture:` the world it starts in (ux/fixtures: `site`, `greeter`, or
+  `greet`, the project every machine has);
 - `## Files`: files written into the fixture's repositories and committed
   before anything else (a check script, a draft to edit);
 - `## Setup`: the harness's own steps, not the owner's: a new ask in a
@@ -50,6 +54,10 @@ ux/sims/<name>.md` parses one.
   numbers (`DUN_PLANS_BUDGET`, `DUN_AGENTS_BUDGET`). For a local model, set
   the prices to 0 and cap tokens instead.
 - `UX_SIM_MAX_MINUTES` (30): a run's time.
+- `UX_SIM_JUDGE=none`: no model judge; each run gets `judge-brief.md`, all
+  an outside judge reads, which says to write `judge.json` beside it. Then
+  `go run ./tools/ux sim judged -out DIR RUN…` makes the reports and the
+  summary from those answers.
 - `UX_MODEL_URL=stub`: the play stub on the host behind the same relay, and
   the turns sent as written (`--scripted`): the plumbing's smoke, no model.
 
