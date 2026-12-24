@@ -455,6 +455,9 @@ if [ "$MODE" = sim ]; then
     HOSTPIDS="$HOSTPIDS $RELAY"
     for _ in $(seq 1 50); do [ -S "$MD/model.sock" ] && break; sleep 0.1; done # no event before the socket exists
     [ -S "$MD/model.sock" ] || die "the relay did not start: $(cat "$RUN/harness/relay.err")"
+    "$HARNESS/ux" sim ping -llm "unix:$MD/model.sock" -llm-path "$MPATH" -model "$MODEL" || die "the model cannot answer: no machine started"
+    [ "$OWNER_MODEL" = "$MODEL" ] || "$HARNESS/ux" sim ping -llm "unix:$MD/model.sock" -llm-path "$MPATH" -model "$OWNER_MODEL" || die "the owner's model cannot answer"
+    [ "$JUDGE_MODEL" = "$MODEL" ] || "$HARNESS/ux" sim ping -llm "unix:$MD/model.sock" -llm-path "$MPATH" -model "$JUDGE_MODEL" || die "the judge's model cannot answer"
     EXTRA_RUN=(-v "$MD:/tmp/model")
     # dun's own budgets beside the relay's cap: a plan's (cents) and the
     # sub-agents' (tokens), from the same numbers.

@@ -43,6 +43,8 @@ package main
 //	- <line>            preconditions: one failing makes the run NOT-REACHED
 //
 //	ux sim check SIM.md                  parse it, or say why not
+//	ux sim ping -llm unix:SOCK -llm-path /v1 -model M
+//	                                     one tiny call: the model answers, or why not
 //	ux sim relay|run|state|records|judge|report|summary …   (sim*.go)
 
 import (
@@ -296,7 +298,7 @@ func readSim(p string) (simScenario, error) {
 
 func runSim(args []string) error {
 	if len(args) == 0 {
-		return errors.New("ux sim check|fixture|relay|run|state|records|judge|report|summary …")
+		return errors.New("ux sim check|fixture|relay|ping|run|state|records|judge|report|summary …")
 	}
 	switch args[0] {
 	case "check", "fixture":
@@ -316,6 +318,8 @@ func runSim(args []string) error {
 		return nil
 	case "relay":
 		return runSimRelay(args[1:])
+	case "ping":
+		return runSimPing(args[1:])
 	case "run":
 		return runSimRun(args[1:])
 	case "state":

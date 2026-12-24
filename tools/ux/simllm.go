@@ -9,6 +9,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"flag"
 	"fmt"
 	"io"
 	"net"
@@ -41,6 +42,26 @@ func newSimLLM(addr, path string) (*simHTTPLLM, error) {
 		return &simHTTPLLM{base: strings.TrimRight(addr, "/"), client: &http.Client{Timeout: 15 * time.Minute}}, nil
 	}
 	return nil, fmt.Errorf("-llm %q: unix:PATH or an http(s) URL", addr)
+}
+
+// runSimPing is a run's preflight: one tiny call through the relay, so a
+// model that cannot answer (not loaded, a wrong name) stops the sim
+// before a machine starts, with the gateway's own words.
+func runSimPing(args []string) error {
+	fs := flag.NewFlagSet("ping", flag.ExitOnError)
+	addr := fs.String("llm", "", "unix:RELAY.sock or a URL")
+	path := fs.String("llm-path", "/v1", "the gateway's path, through the relay's socket")
+	model := fs.String("model", "", "the model")
+	_ = fs.Parse(args)
+	c, err := newSimLLM(*addr, *path)
+	if err != nil {
+		return err
+	}
+	c.client.Timeout = 3 * time.Minute // a model being loaded answers late
+	if _, err := c.Chat("preflight", *model, "Answer with one word.", "Say ok."); err != nil {
+		return fmt.Errorf("%s does not answer: %w", *model, err)
+	}
+	return nil
 }
 
 var thinkBlock = regexp.MustCompile(`(?s)<think>.*?</think>`)

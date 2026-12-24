@@ -279,7 +279,7 @@ func writeSimReport(sc simScenario, dir string) error {
 		hit = "HIT at " + r.Spend.HitAt + " (" + r.Spend.HitWhy + ")"
 	}
 	fmt.Fprintf(&md, "- spend cap: %s, %s · prices %.0f¢/%.0f¢ a million tokens in/out\n", cap, hit, r.Spend.PriceIn, r.Spend.PriceOut)
-	for _, who := range []string{"agent", "owner", "judge"} {
+	for _, who := range []string{"agent", "owner", "judge", "preflight"} {
 		fmt.Fprintf(&md, "  - %s\n", spendLine(who, r.Spend.By[who]))
 	}
 	t := r.Spend.Total

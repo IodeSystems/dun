@@ -113,7 +113,7 @@ func (s *simRelay) Spend() simSpend {
 
 func (s *simRelay) who(r *http.Request) string {
 	switch w := strings.ToLower(strings.TrimSpace(r.Header.Get("X-Ux-Sim-Who"))); w {
-	case "owner", "judge":
+	case "owner", "judge", "preflight":
 		return w
 	}
 	return "agent"
@@ -135,7 +135,7 @@ func (s *simRelay) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	t0 := time.Now()
 	s.mu.Lock()
 	hit := s.spend.Hit
-	if hit && who != "judge" {
+	if hit && who != "judge" && who != "preflight" {
 		s.entry(who).Refused++
 		s.spend.Total.Refused++
 		why := s.spend.HitWhy
