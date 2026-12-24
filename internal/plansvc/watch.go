@@ -279,7 +279,12 @@ func (w *Watcher) Look(plan string) Applied {
 		_ = w.Render(plan) // removed: written again from the store
 		return Applied{}
 	}
-	if err != nil || same {
+	// An empty file is a save under way, written in place (truncated,
+	// then written: os.WriteFile, many editors): nothing applies, and the
+	// block is not written, its rename would take the path from under the
+	// save and the edit would be lost. The save's write is an event of
+	// its own, and its look applies it.
+	if err != nil || same || len(b) == 0 {
 		return Applied{}
 	}
 	text := string(b)

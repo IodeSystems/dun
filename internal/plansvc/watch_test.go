@@ -114,6 +114,39 @@ func TestWatcher_SaveAppliesOrErrors(t *testing.T) {
 	testwait.Until(t, "the host told the error", 5*time.Second, func() bool { mu.Lock(); defer mu.Unlock(); return len(told) == 1 })
 }
 
+// A save written in place (os.WriteFile: the file truncated, then
+// written) is looked at while it is empty: nothing applies and nothing is
+// written over it, so its write lands in the file and its own look applies
+// it. A block written over the empty file then (a rename) would take the
+// path from under the save, and the edit would be lost.
+func TestWatcher_SaveInPlaceSeenEmptyIsNotLost(t *testing.T) {
+	s := &Service{Store: &MapStore{}, Runner: shRunner}
+	if _, err := s.Import(context.Background(), "p", "", watchPlan, false); err != nil {
+		t.Fatal(err)
+	}
+	w, path := watched(t, s)
+	bad := strings.Replace(read(t, path), "needs: 1\ndone when: `echo", "needs: 9\ndone when: `echo", 1)
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_TRUNC, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	w.Look("p") // the save's first half: an empty file
+	if _, err := f.WriteString(bad); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+	testwait.Until(t, "the save's error listed", 5*time.Second, func() bool {
+		got := read(t, path)
+		return strings.Contains(got, "needs: 9") && strings.Contains(got, "errors: 1")
+	})
+	if st := s.Plan("p", "").Stored().Get("2").Needs; len(st) != 1 || st[0] != "1" {
+		t.Errorf("the invalid edit applied: %v", st)
+	}
+}
+
 // Closes run their checks: a passing one closes, a failing one leaves the
 // step open with the output as a note, and the rest applies.
 func TestWatcher_CloseRunsChecks(t *testing.T) {
