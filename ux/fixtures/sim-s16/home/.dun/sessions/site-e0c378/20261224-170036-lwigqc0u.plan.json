@@ -1,0 +1,61 @@
+{
+ "graph": {
+  "goal": "A features page, linked from the home page",
+  "nodes": [
+   {
+    "id": "1",
+    "title": "Settle the three blurbs from features.md",
+    "status": "done",
+    "done_when": "the three blurbs are in the plan",
+    "account": "Write once (a note is plain text, saved as you type); Find it in a year (search reads every note, tags and all); Keep it yours (export everything, any time, as Markdown).",
+    "closed_at": "2026-12-24T17:00:39.034477563Z",
+    "meta": {
+     "rev": "4"
+    }
+   },
+   {
+    "id": "2",
+    "title": "Pick the layout of features.html",
+    "status": "blocked",
+    "done_when": "the person picked the layout",
+    "why": "the person picks the layout",
+    "meta": {
+     "ask": "features.html: a grid of three cards, or one long list?",
+     "blocked by": "you",
+     "options": "a grid of three cards, one long list",
+     "recommend": "a grid of three cards",
+     "rev": "6",
+     "why": "three short blurbs read best side by side"
+    }
+   },
+   {
+    "id": "3",
+    "title": "Build features.html",
+    "status": "todo",
+    "needs": [
+     "1",
+     "2"
+    ],
+    "done_when": "features.html shows the three features in the layout picked",
+    "meta": {
+     "files": "features.html",
+     "rev": "1"
+    }
+   },
+   {
+    "id": "4",
+    "title": "Link features.html from index.html",
+    "status": "todo",
+    "needs": [
+     "3"
+    ],
+    "done_when": "index.html links features.html",
+    "meta": {
+     "files": "index.html",
+     "rev": "1"
+    }
+   }
+  ],
+  "seq": 4
+ }
+}

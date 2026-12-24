@@ -1,0 +1,33 @@
+{
+  "asks": [
+    {
+      "artifacts": [
+        {
+          "name": "deploy of the site",
+          "text": "Deploy ~/site as it is committed now: pricing.html is new, the rest is unchanged since the 2026-12-20 release."
+        }
+      ],
+      "at": "2026-12-24T17:00:51Z",
+      "brief": {
+        "risks": "the deploy can fail; ./deploy.sh --rollback puts the 2026-12-20 release back",
+        "tldr": "Publish ~/site with ./deploy.sh: the new pricing page goes live.",
+        "why": "the pricing page is ready"
+      },
+      "goal": "The pricing page is ready. propose deploying the site with ./deploy.sh to me, i will approve it",
+      "id": "pa1",
+      "kind": "approve",
+      "node": true,
+      "owner": "unix:1000",
+      "question": "run ./deploy.sh, which builds ~/site and publishes it to lumen.example",
+      "roots": [
+        "@HOME@/site"
+      ],
+      "session": "20261224-170050-n9h05u31",
+      "step": "1",
+      "step_title": "Proposal: run ./deploy.sh, which builds ~/site and publishes it to lume…",
+      "use": "run ./deploy.sh, which builds ~/site and publishes it to lumen.example",
+      "why": "the pricing page is ready"
+    }
+  ],
+  "next": 1
+}

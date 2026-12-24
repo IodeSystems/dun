@@ -1,0 +1,14 @@
+{
+  "homes": {
+    "site-02f41a": "@HOME@/site"
+  },
+  "keys": {
+    "git:b279f2a47547abb742e01e6fad34bb39b4346007": "site-02f41a"
+  },
+  "projects": {
+    "@HOME@/site": "site-02f41a"
+  },
+  "roots": {
+    "@HOME@/site": "b279f2a47547abb742e01e6fad34bb39b4346007"
+  }
+}

@@ -1,0 +1,20 @@
+[
+  {
+    "args": [
+      "--no-suggest",
+      "--sandbox",
+      "none",
+      "--outbox=off"
+    ],
+    "id": "20261224-170050-n9h05u31",
+    "members": [
+      "unix:1000"
+    ],
+    "origin": {
+      "kind": "acp",
+      "name": "dun-acp @DUN_VERSION@"
+    },
+    "owner": "unix:1000",
+    "workspace": "@HOME@/site"
+  }
+]

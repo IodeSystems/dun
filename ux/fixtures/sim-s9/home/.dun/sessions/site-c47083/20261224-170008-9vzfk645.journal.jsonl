@@ -1,0 +1,1 @@
+{"at":"2026-12-24T17:00:11.256245328Z","kind":"turn","title":"turn 1","tokens":60,"turn":{"n":1,"start":"2026-12-24T17:00:10.34055863Z","end":"2026-12-24T17:00:11.256245328Z","facts":{"cmds":[{"command":"dunctl propose --name '0.5 release note' --text 'Lumen 0.5 is out.","exit":0,"ms":62}],"n_cmds":1,"rounds":2,"tool_calls":1,"prompt":2400,"completion":34,"wall_ms":913}}}

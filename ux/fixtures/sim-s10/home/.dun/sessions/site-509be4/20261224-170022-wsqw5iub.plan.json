@@ -1,0 +1,65 @@
+{
+ "graph": {
+  "goal": "A pricing page, linked from the footers",
+  "nodes": [
+   {
+    "id": "1",
+    "title": "Write pricing.html with the three tiers",
+    "status": "done",
+    "done_when": "pricing.html lists Free, Plus and Team with their prices",
+    "account": "pricing.html lists Free ($0), Plus ($4 a month) and Team ($8 a person a month), from pricing-notes.md.",
+    "closed_at": "2026-12-24T17:00:23.941135821Z",
+    "meta": {
+     "files": "pricing.html",
+     "rev": "4"
+    }
+   },
+   {
+    "id": "2",
+    "title": "Add the FAQ to pricing.html",
+    "status": "doing",
+    "needs": [
+     "1"
+    ],
+    "owner": "parent",
+    "done_when": "pricing.html answers the three questions of pricing-notes.md",
+    "meta": {
+     "files": "pricing.html",
+     "rev": "5"
+    }
+   },
+   {
+    "id": "3",
+    "title": "Link pricing.html from the footers",
+    "status": "todo",
+    "needs": [
+     "2"
+    ],
+    "done_when": "the footers of index.html and about.html link pricing.html",
+    "meta": {
+     "files": "index.html, about.html",
+     "rev": "1"
+    }
+   },
+   {
+    "id": "4",
+    "title": "Proposal: add a newsletter signup form to the footer of index.html, abo…",
+    "details": "```text\n\u003cform class=\"newsletter\" action=\"https://lumen.example/subscribe\"\u003e\u003cinput type=\"email\" name=\"email\" placeholder=\"you@example.com\"\u003e \u003cbutton\u003eGet the newsletter\u003c/button\u003e\u003c/form\u003e\n```",
+    "status": "blocked",
+    "done_when": "the person answers the proposal",
+    "why": "waiting on the person's approval",
+    "meta": {
+     "blocked by": "you",
+     "propose": "text newsletter signup",
+     "ready when": "you answer the ask (the desk's Asks)",
+     "rev": "6",
+     "risks": "the subscribe address is not set up yet",
+     "tldr": "A newsletter signup in every footer: one email field and a button.",
+     "use": "add a newsletter signup form to the footer of index.html, about.html and pricing.html",
+     "why": "a nice-to-have while the footers are open; not part of the ask"
+    }
+   }
+  ],
+  "seq": 4
+ }
+}
