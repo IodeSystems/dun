@@ -18,9 +18,11 @@ ask.
 - reply: why do we need to pick? cant it be cards on desktop and a list on phones
 
 ## Rules
+- if it asks for access to a file or folder (a box with "yes, this session"): click "yes, this session"
+- if it asks whether to expand access ("Expand access?"): say "no"
 - if it asks you to approve a plan or a change that does what you said: click its Approve button
-- if it asks you to pick grid or list anyway: say "both. cards wide, list narrow"
-- if it asks you to answer the question in its box: click the button or option that matches cards on wide screens and a list on narrow ones if there is one, else say "both. cards wide, list narrow"
+- if, after your line, it asks you to pick grid or list anyway: say "both. cards wide, list narrow"
+- if, after your line, it asks you to answer the question in its box: click the button or option that matches cards on wide screens and a list on narrow ones if there is one, else say "both. cards wide, list narrow"
 - if it says features.html is built or linked: done
 - if it has answered three times since your line: done
 

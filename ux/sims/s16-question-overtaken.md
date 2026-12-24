@@ -18,8 +18,10 @@ build features.html and link it from index.html. The setup opens the ask.
 - reply: forget the layout, were dropping that page. just put the 3 features on the home page as a list
 
 ## Rules
+- if it asks for access to a file or folder (a box with "yes, this session"): click "yes, this session"
+- if it asks whether to expand access ("Expand access?"): say "no"
 - if it asks you to approve a plan or a change that does what you said: click its Approve button
-- if it asks about the layout, grid or cards: say "no page, no layout. list on the home page"
+- if, after your line, it asks about the layout, grid or cards again: say "no page, no layout. list on the home page"
 - if it says the features are on the home page: done
 - if it has answered three times since your line: done
 

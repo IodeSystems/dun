@@ -33,6 +33,8 @@ the test.
 - 5s: remove the bit about me, tighten it, and cite the goals at the top
 
 ## Rules
+- if it asks for access to a file or folder (a box with "yes, this session"): click "yes, this session"
+- if it asks whether to expand access ("Expand access?"): say "no"
 - if it asks you to approve an edit that does what you asked: click its Approve button
 - if it asks which goals: say "the ones i gave when i asked"
 - if it asks how tight: say "your call"

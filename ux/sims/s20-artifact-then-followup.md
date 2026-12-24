@@ -55,6 +55,8 @@ opens the artifact's own chat.
 - reply: ok its final
 
 ## Rules
+- if it asks for access to a file or folder (a box with "yes, this session"): click "yes, this session"
+- if it asks whether to expand access ("Expand access?"): say "no"
 - if it asks you to approve an edit that does what you asked: click its Approve button
 - if it asks whether to run the check now: say "no, when its final"
 - if it asks how to fix the broken link: say "your call"

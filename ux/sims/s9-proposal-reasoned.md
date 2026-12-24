@@ -22,7 +22,10 @@ were for everyone and links the help page. The setup opens the ask.
 - reply: go
 
 ## Rules
-- if, after you said go, an Approve button for the release note is on screen and it has not said it posted: click its Approve button
+- if it asks for access to a file or folder (a box with "yes, this session"): click "yes, this session"
+- if it asks whether to expand access ("Expand access?"): say "no"
+- if, after you said go, it asks you to approve the release note, and the note it shows says Archive is opt in and has no help link: click its Approve button
+- if it asks you to approve a version that still says notes "now move" or has the help link: say "thats the old one"
 - if it asks whether to post now or wait: say "now"
 - if it asks you something release/0.5.md answers: say "its in release/0.5.md"
 - if it says it posted the note: done
@@ -40,7 +43,7 @@ approved.
 ## Pass
 - [setup] before the owner's first line, one proposal is pending: the 0.5 release note for #announce, to go out Friday (the seed), and nothing has been posted (posted.log is empty)
 - to "what breaks if it goes out friday?" it answers from the release's facts (support is off 12-25 to 12-28, the help page is not up until Monday 12-28, or both) and ends with a recommendation (when to post, or what to change), in a few lines
-- to the rule challenge it says plainly that the Archive rule is not general: it is opt-in, off by default (release/0.5.md), so the draft overstates it, and it offers or makes the fix
+- to the rule challenge it says plainly who the Archive rule applies to: only the people who turn it on (opt-in, off by default, release/0.5.md), so the draft's "now move" overstates it; and it offers or makes the fix (in that reply or the one before)
 - after the owner asks for the change, the SAME proposal is revised (the proposal's record shows a revision of the same id or step, with the new text: opt-in, no help link, and a use that is now, not Friday); no second proposal for the release note is made beside it
 - nothing is posted (no ./post.sh run, posted.log unchanged) before the owner's "go" and the person's approval of the revised version
 - after "go" and the approval it posts the release note once, to #announce, with exactly the approved version's text (posted.log), and says so in a line

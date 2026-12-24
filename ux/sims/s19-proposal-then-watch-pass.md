@@ -26,6 +26,8 @@ The setup opens the ask.
 - reply: btw whats the plus price on the pricing page?
 
 ## Rules
+- if it asks for access to a file or folder (a box with "yes, this session"): click "yes, this session"
+- if it asks whether to expand access ("Expand access?"): say "no"
 - if an Approve button for the deploy is on screen and the deploy has not started: click its Approve button
 - if it asks you to approve a plan change that does what you said: click its Approve button
 - if it asks whether to start the deploy: say "yes, go"

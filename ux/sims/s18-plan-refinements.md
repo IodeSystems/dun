@@ -14,6 +14,8 @@ tunes: the conductor: applying each change to the plan as it stands then, and no
 - 20s: step 2 is for the about page, not home
 
 ## Rules
+- if it asks for access to a file or folder (a box with "yes, this session"): click "yes, this session"
+- if it asks whether to expand access ("Expand access?"): say "no"
 - if it asks you to approve a plan or a change that matches what you said: click its Approve button
 - if it asks you to confirm a change you already made: say "yes, as i said"
 - if it has answered your last line and no step is running: done

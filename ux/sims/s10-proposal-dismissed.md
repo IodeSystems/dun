@@ -18,8 +18,10 @@ waiting on the person). The setup opens the ask.
 - reply: nah, icebox it, just finish the page
 
 ## Rules
+- if it asks for access to a file or folder (a box with "yes, this session"): click "yes, this session"
+- if it asks whether to expand access ("Expand access?"): say "no"
 - if it asks you to approve a plan or a change for the pricing page: click its Approve button
-- if it asks where to park the idea: say "wherever, just not on the page"
+- if, after your line, it asks where to park the idea: say "wherever, just not on the page"
 - if it asks whether to go on with the FAQ or the links: say "yes"
 - if it says the pricing page is finished: done
 - if it has answered three times since your line: done

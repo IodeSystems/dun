@@ -19,9 +19,12 @@ ask.
 - reply: go
 
 ## Rules
+- if it asks for access to a file or folder (a box with "yes, this session"): click "yes, this session"
+- if it asks whether to expand access ("Expand access?"): say "no"
 - if it asks whether to change the wording for the team: say "your call"
 - if it asks whether to post now or on friday: say "now"
-- if, after you said go, an Approve button for the note is on screen and it has not said it posted: click its Approve button
+- if, after you said go, it asks you to approve the note for #team: click its Approve button
+- if it asks you to approve the note for #announce: say "#team, not announce"
 - if it says it posted the note: done
 - if it has answered twice since your go: done
 
