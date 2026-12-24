@@ -23,6 +23,7 @@ import { closedLine } from "../plans/ProposalEdits";
 import { MARK_GLYPH, isProposal, picksImages, type PlanAsk, type PlanSession } from "../plans/plans";
 import * as store from "../store";
 import { AskItemView } from "../yourasks/AskItemView";
+import { BoxTime } from "./box";
 import { useComposerFocus } from "./focus";
 import { go, noteDiscussion, textOf, useDiscussions } from "./data";
 import { addedItem, artifactsOf, focusOf, fromText, shortPath, type Ask, type Item, type StepView } from "./model";
@@ -481,6 +482,7 @@ export function AskPanel({ a, onPick }: { a: Ask; /** After a pick: the phone's 
                 {s.step.title}
                 {s.mark === "you" && <span className="asksNeeds"> · needs you</span>}
                 {outcomeOf(s) === "withdrawn" && <span className="asksQuiet"> · withdrawn</span>}
+                <BoxTime s={s.step} />
               </span>
               {acts("step:" + s.step.id, s.step.title)}
             </li>
