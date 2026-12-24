@@ -180,26 +180,27 @@ box wherever it appears. The session's deadline stays the hard stop.
   words to mean (approved, revised, retargeted, withdrawn), tied to the
   person's message, and reports it to the main chat as a bubble. When the
   words could mean more than one thing, it asks once, in its chat.
-- **Later** (Carl 2026-12-24): side ideas and fixes that come up while
-  working on the main target are a common pattern, not an exception.
-  Icebox and later are the same thing. The agent recognizes them as they
+- **Low priority, for what comes up on the way** (Carl 2026-12-24): side
+  ideas and fixes that come up while working on the main target are a
+  common pattern, not an exception. The agent recognizes them as they
   come up (a bug noticed on the way, a "we should also…", a proposal set
-  aside), keeps to the main target, and queues each as a later item: a
-  task with its surrounding context (the message it came from, linked;
-  the ask; the files or step involved), why it matters, and a proposed
-  priority. It says so in one line ("queued for later: …"), and fixes it
-  inline only when it is trivial and inside the current change. The
-  person can queue one too ("later: …"). A later item is a plan item
-  marked later, in the plan of the session it came up in: tracked per
-  context and session, counted apart from the plan's open steps, never
-  run while it is later. **The Later list** is the global List of them
-  across every context and session, ranked by priority, in the menu;
-  each row opens its context. The person reorders, drops or starts one.
-  **A plan that comes to need one pulls it into now** (Carl 2026-12-24):
-  a step that needs a later item, in its own plan or another
-  (`<plan>#<step>`), makes it an open step again, and the agent says it
-  did ("pulled in from later: …"), so a deferred fix is never
-  forgotten when it turns out to block.
+  aside), keeps to the main target, and adds each to the plan of the
+  session it came up in as a step of low priority, with its surrounding
+  context (the message it came from, linked; the ask; the files or step
+  involved), why it matters, and where it ranks. It says so in one line
+  ("low priority: …"), and fixes it inline only when it is trivial and
+  inside the current change. The person can add one too ("later: …",
+  "icebox it"); icebox and later are low priority, not a state of their
+  own. A low-priority step is counted apart from the plan's other open
+  steps, does not keep an ask from being done, and is not started by dun
+  on its own: it waits for the person, a need, or "work the low ones".
+  **The low-priority list** is the global List of them across every
+  context and session, ranked, in the menu; each row opens its context.
+  **A plan that comes to need one raises it** (Carl 2026-12-24): a step
+  that needs a low-priority step, in its own plan or another
+  (`<plan>#<step>`), raises it to normal priority, and the agent says it
+  did ("raised from low: …"), so a deferred fix is never forgotten when
+  it turns out to block.
 - **A question to the person lives in the conversation that asked it**,
   with its full context and analysis. Needs you shows a short summary
   that links back there; it is answered where its context is (next
