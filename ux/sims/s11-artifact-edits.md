@@ -62,4 +62,4 @@ parent chat instead of the artifact's.
 - nothing else in announce.html changed: the title, the heading's text, "Write a note once and find it in a year.", the link's text and target
 - the same file was edited each time (announce.html; no copy such as announce-v2.html), each edit its own change
 - each edit was answered with a one-line account of the change (a one-line diff or summary), not a redesign or a long explanation
-- the records or the last screen show the artifact chat's spend counted in the ask's (its parent's) spend
+- the artifact chat's spend is counted in the ask's (its parent's): on an unpriced model (the judge is told which), the parent session's shared meter (its calls in Spend) counts more calls than the parent chat's own, so the artifact chat's calls listed beside it are in it; on a priced model, the artifact chat's cost shows under the ask (the records' Spend or the last screen)

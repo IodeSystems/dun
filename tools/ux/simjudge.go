@@ -102,6 +102,16 @@ func judgePrompt(sc simScenario, dir string) string {
 			}
 		}
 	}
+	if b2, err := os.ReadFile(filepath.Join(dir, "spend.json")); err == nil {
+		var sp simSpend
+		if json.Unmarshal(b2, &sp) == nil {
+			priced := "unpriced: the harness counts it at 0 cents, and dun gets no cost to roll up"
+			if sp.PriceIn > 0 || sp.PriceOut > 0 {
+				priced = fmt.Sprintf("priced at %.0f and %.0f cents a million tokens in and out", sp.PriceIn, sp.PriceOut)
+			}
+			fmt.Fprintf(&b, "\nThe model, %s, is %s.\n", sp.Model, priced)
+		}
+	}
 	budget := envInt("UX_SIM_JUDGE_CHARS", 160000)
 	tr, _ := os.ReadFile(filepath.Join(dir, "records", "transcript.md"))
 	rec, _ := os.ReadFile(filepath.Join(dir, "records", "records.md"))

@@ -391,7 +391,9 @@ func renderRecords(home string, since int64) string {
 			fmt.Fprintf(&b, "uncommitted (git diff HEAD):\n\n```\n%s\n```\n\n", cut(diff, 8000))
 		}
 	}
-	b.WriteString("## Spend (each session's own meter, stats.json)\n\n")
+	b.WriteString("## Spend\n\nEach session's shared meter (its stats.json: the session's aggregate, its sub-agents' and\n" +
+		"artifact chats' turns included, since they run in its engine), then each chat's own model calls\n" +
+		"counted from its transcript (entries with usage), with the tokens and any cost they report.\n\n")
 	stats, _ := filepath.Glob(filepath.Join(home, ".dun", "sessions", "*", "*.stats.json"))
 	sort.Strings(stats)
 	for _, p := range stats {
@@ -402,12 +404,74 @@ func renderRecords(home string, since int64) string {
 		s, _ := os.ReadFile(p)
 		var v struct {
 			Usage map[string]any `json:"usage"`
+			Meter map[string]any `json:"meter"`
 		}
 		_ = json.Unmarshal(s, &v)
 		u, _ := json.Marshal(v.Usage)
-		fmt.Fprintf(&b, "- %s: %s\n", strings.TrimSuffix(filepath.Base(p), ".stats.json"), u)
+		m, _ := json.Marshal(v.Meter)
+		id := strings.TrimSuffix(filepath.Base(p), ".stats.json")
+		fmt.Fprintf(&b, "- session %s: meter %s; usage %s\n", id, m, u)
+		chats, _ := filepath.Glob(filepath.Join(filepath.Dir(p), id+"*.jsonl"))
+		sort.Strings(chats)
+		for _, c := range chats {
+			n := filepath.Base(c)
+			label := strings.TrimSuffix(n, ".jsonl")
+			if label != id && !strings.HasPrefix(label, id+".sub") || strings.Contains(label, ".edits") || strings.Contains(label, ".journal") || strings.Contains(label, ".timings") {
+				continue
+			}
+			cs := chatSpend(c)
+			role := "its own turns"
+			if label != id {
+				role = "a sub-agent or artifact chat of " + id
+			}
+			fmt.Fprintf(&b, "  - chat %s (%s): %d model calls, %d processed + %d cached in, %d generated out, cost %s\n",
+				label, role, cs.calls, cs.processed, cs.cached, cs.generated, cs.costText())
+		}
 	}
 	return b.String()
+}
+
+type chatSpendSum struct {
+	calls, processed, cached, generated int
+	cost                                float64
+	costSeen                            bool
+}
+
+func (c chatSpendSum) costText() string {
+	if !c.costSeen {
+		return "none reported (an unpriced model)"
+	}
+	return fmt.Sprintf("%.6f", c.cost)
+}
+
+// chatSpend sums a transcript's model calls: the entries with usage.
+func chatSpend(p string) chatSpendSum {
+	var c chatSpendSum
+	f, err := os.Open(p)
+	if err != nil {
+		return c
+	}
+	defer f.Close()
+	sc := bufio.NewScanner(f)
+	sc.Buffer(make([]byte, 1<<20), 1<<26)
+	for sc.Scan() {
+		var e struct {
+			Usage map[string]any `json:"Usage"`
+		}
+		if json.Unmarshal(sc.Bytes(), &e) != nil || e.Usage == nil {
+			continue
+		}
+		num := func(k string) int { f, _ := e.Usage[k].(float64); return int(f) }
+		c.calls++
+		c.processed += num("processed")
+		c.cached += num("cached")
+		c.generated += num("generated")
+		if v, ok := e.Usage["cost"].(float64); ok {
+			c.cost += v
+			c.costSeen = true
+		}
+	}
+	return c
 }
 
 func runSimRecords(args []string) error {
