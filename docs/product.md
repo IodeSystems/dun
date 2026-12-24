@@ -171,6 +171,18 @@ box wherever it appears. The session's deadline stays the hard stop.
   discuss or revise it there.
   - Wide screens: the artifact and its chat are a split pane, side by side.
   - Phone or a narrow pane: two sub-tabs, Artifact and Chat.
+- **A proposal's answer is read by its own chat** (Carl 2026-12-24). What
+  the person says about a pending proposal (go, a change, a new target,
+  icebox it) is interpreted by the proposal's sub-agent, not by the main
+  agent: said in the proposal's chat, it acts there; said in the main
+  chat, the main agent hands the message to the proposal's chat and does
+  not act on the proposal itself. The sub-agent records what it took the
+  words to mean (approved, revised, retargeted, withdrawn), tied to the
+  person's message, and reports it to the main chat as a bubble. When the
+  words could mean more than one thing, it asks once, in its chat.
+- **An idea set aside** ("icebox it", "later") is a step of the ask's
+  plan marked later: shown under the ask, never worked until the person
+  brings it back.
 - **A question to the person lives in the conversation that asked it**,
   with its full context and analysis. Needs you shows a short summary
   that links back there; it is answered where its context is (next
