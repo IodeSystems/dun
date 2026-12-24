@@ -199,11 +199,17 @@ func (h *modelHub) run() {
 			default:
 			}
 		}
+		// A poke whose marks a derivation already read (one that ran as
+		// they were made, poked by something else) has nothing to derive.
+		if !h.reads.stale() {
+			continue
+		}
 		h.deriveAll()
 	}
 }
 
 func (h *modelHub) deriveAll() {
+	h.reads.begin()
 	h.mu.Lock()
 	of := make(map[string]*principalModel, len(h.of))
 	for p, m := range h.of {
@@ -480,7 +486,10 @@ type modelReads struct {
 	first map[string]string // a session's first words, as dund passed them on
 	// awaiting: a person's message sent, its engine's turn state not in yet.
 	awaiting map[string]bool
-	count    func() // each read from disk or a session's locks
+	// unseen: a change no kept entry says (a mark of an entry never read,
+	// a session made, an await), since the hub's last derivation began.
+	unseen bool
+	count  func() // each read from disk or a session's locks
 }
 
 type kept[T any] struct {
@@ -530,6 +539,7 @@ func get[T any](r *modelReads, m map[string]*kept[T], key string, read func() T)
 func dirty[T any](r *modelReads, m map[string]*kept[T], key string) {
 	k := m[key]
 	if k == nil {
+		r.unseen = true
 		return
 	}
 	k.gen++
@@ -554,6 +564,7 @@ func (r *modelReads) dirtyPlan(id string) {
 func (r *modelReads) dirtyRows(live map[string]bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	r.unseen = true // a session made has no row yet
 	for id := range r.rows {
 		dirty(r, r.rows, id)
 	}
@@ -665,11 +676,36 @@ func (r *modelReads) await(id string, on bool) {
 	if r.awaiting == nil {
 		r.awaiting = map[string]bool{}
 	}
+	r.unseen = true
 	if on {
 		r.awaiting[id] = true
 	} else {
 		delete(r.awaiting, id)
 	}
+}
+
+// begin is a hub's derivation beginning: what it reads is read from now.
+func (r *modelReads) begin() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.unseen = false
+}
+
+// stale reports whether a derivation would read anything again: a change
+// no kept entry says, or an entry marked and not read since its mark.
+func (r *modelReads) stale() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.unseen || anyDirty(r.rows) || anyDirty(r.plans) || anyDirty(r.disks)
+}
+
+func anyDirty[T any](m map[string]*kept[T]) bool {
+	for _, k := range m {
+		if !k.clean {
+			return true
+		}
+	}
+	return false
 }
 
 func (r *modelReads) awaits(id string) bool {

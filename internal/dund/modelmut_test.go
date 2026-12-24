@@ -441,3 +441,40 @@ func TestModelFirstWordsOverTheSocket(t *testing.T) {
 		t.Fatalf("kept words %q", a)
 	}
 }
+
+// A poke whose mark a derivation already read derives nothing: the file
+// watch's mark of a plan lands while a derivation poked by something else
+// runs, that derivation reads the plan, and the watch's own poke after it
+// finds nothing to read again. A mark of an entry never read, a session
+// made or an await still derives.
+func TestModelPokeAfterItsMarkWasReadDerivesNothing(t *testing.T) {
+	svc, _, _ := newSvc(t)
+	ws := t.TempDir()
+	id, err := svc.Create(alice, ws, nil, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	watchModel(t, svc)
+	r := &svc.models.reads
+	// The session's start is in: its events marked what they change.
+	testwait.Until(t, "the model settled", testwait.Limit, func() bool { svc.models.deriveAll(); return !r.stale() })
+	r.dirtyPlan(id) // the watch's mark, before the derivation reads the plan
+	svc.models.deriveAll()
+	if r.stale() {
+		t.Fatal("stale after a derivation read the marked plan: its poke would derive again")
+	}
+	r.dirtyPlan(id)
+	if !r.stale() {
+		t.Fatal("a plan marked and not read since is not stale")
+	}
+	svc.models.deriveAll()
+	r.dirtyPlan("never-read")
+	if !r.stale() {
+		t.Fatal("a mark of an entry never read is not stale")
+	}
+	svc.models.deriveAll()
+	r.await(id, true)
+	if !r.stale() {
+		t.Fatal("an await is not stale")
+	}
+}
