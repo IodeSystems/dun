@@ -71,6 +71,14 @@ person is, at any moment, of what is moving and what needs them.
    built beside it: organization must keep the overview usable, so it
    groups and labels what the desk already shows rather than adding
    surfaces to it.
+   - **Two layers** (Carl 2026-12-25: "a bullet proof desk that can't
+     fuck up, and the ask system that enhances organization and
+     complexity management"). The base desk works whole on its own:
+     sessions, chats, tabs, tools, what is running. The ask layer only
+     adds to it, and its failure (missing, late or wrong ask data, an
+     error in its code) leaves the base desk as it is, never blank or
+     stuck. Tests prove the base desk with the ask layer absent and
+     failing.
 
 ## Model
 
