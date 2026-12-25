@@ -211,16 +211,20 @@ type subprojectReq struct {
 }
 
 type subprojectRes struct {
-	Path        string       `json:"path"`
-	Slug        string       `json:"slug"`
-	Title       string       `json:"title"`
-	Branch      string       `json:"branch,omitempty"`
-	Agent       string       `json:"agent,omitempty"`
-	SessionID   string       `json:"sessionId,omitempty"`
-	Session     string       `json:"session,omitempty"` // its name in the messages' namespace
-	StartupFrom string       `json:"startupFrom,omitempty"`
-	Node        *ProjectNode `json:"node,omitempty"`
-	Warning     string       `json:"warning,omitempty"` // made, but its session did not start
+	Path        string `json:"path"`
+	Slug        string `json:"slug"`
+	Title       string `json:"title"`
+	Branch      string `json:"branch,omitempty"`
+	Agent       string `json:"agent,omitempty"`
+	SessionID   string `json:"sessionId,omitempty"`
+	Session     string `json:"session,omitempty"` // its name in the messages' namespace
+	StartupFrom string `json:"startupFrom,omitempty"`
+	// Startup is the startup instructions it got, filled in ({slug},
+	// {path}…): what a delegated step's owner follows first (dun_subproject
+	// for a dun caller, which starts no session).
+	Startup string       `json:"startup,omitempty"`
+	Node    *ProjectNode `json:"node,omitempty"`
+	Warning string       `json:"warning,omitempty"` // made, but its session did not start
 }
 
 // slugCheck is GET /projects/slug's answer: the name a prompt gives under
@@ -335,6 +339,9 @@ func (s *Server) newSubproject(ctx context.Context, req subprojectReq) (subproje
 		}
 	}
 	e := &projectEntry{Path: path, Title: res.Title, Prompt: prompt, Status: statusActive, Created: time.Now().UTC(), Agent: agent, Branch: res.Branch, StartedBy: req.From}
+	if c.Startup != "" {
+		res.Startup = fillProject(c.Startup, e)
+	}
 	parentTitle := ""
 	err = h.update(func(f *projectsFile) error {
 		parentTitle = f.titleAt(parent)
@@ -689,20 +696,21 @@ func (s *Server) sessionStates(refs []string) map[string]string {
 
 // ---- the tools, in dun-acp-msg
 
-const projectsInstructions = " Projects: dun_projects lists this host's projects; dun_subproject makes a subproject of yours from a prompt and starts a session there; dun_project_instructions shows how subprojects start and finish here; dun_project_status reports a subproject's outcome (done, open, blocked)."
+const projectsInstructions = " Projects: dun_projects lists this host's projects; dun_subproject makes a subproject of yours from a prompt and starts a session there (a dun session gets instead the lines that hand it to an owner, a delegated step of its plan); dun_project_instructions shows how subprojects start and finish here; dun_project_status reports a subproject's outcome (done, open, blocked)."
 
 func projectTools() []map[string]any {
 	str := func(d string) map[string]any { return map[string]any{"type": "string", "description": d} }
 	return []map[string]any{
 		{"name": "dun_projects", "description": "List this host's projects and subprojects as a tree: title, status (active, finishing, done), folder, sessions. The one your session works in is marked.",
 			"inputSchema": map[string]any{"type": "object", "properties": map[string]any{}}},
-		{"name": "dun_subproject", "description": "Make a subproject of your session's project (or of parent) from a prompt: a folder named from it, registered as a project, and (unless start is false) a session there whose first message is the project's startup instructions and the prompt. Same host only.",
+		{"name": "dun_subproject", "description": "Make a subproject of your session's project (or of parent) from a prompt: a folder named from it, registered as a project, and (unless start is false) a session there whose first message is the project's startup instructions and the prompt. A dun session gets no session started (unless start is true): the answer is the lines that hand the subproject to an owner, a delegated step of its plan (delegate: spawn, folder:), its body the prompt and the startup instructions. Same host only.",
 			"inputSchema": map[string]any{"type": "object", "required": []string{"prompt"}, "properties": map[string]any{
 				"prompt": str("what the subproject is for; its first message"),
 				"slug":   str("its folder's name (lower case, '-'); default: from the prompt"),
 				"agent":  str("the agent to start (dun_sessions shows agents in use); default: the host's"),
 				"parent": str("the project to make it in (a folder); default: the project your session is in"),
-				"start":  map[string]any{"type": "boolean", "description": "start a session with the prompt (default true)"},
+				"start":  map[string]any{"type": "boolean", "description": "start a session with the prompt (default true; for a dun session, false: its plan's step delegates it)"},
+				"for":    str("the step of your plan it is for, if any (a dun session's: the lines go on that step)"),
 			}}},
 		{"name": "dun_project_status", "description": "Report a subproject's outcome, usually at the end of its teardown: done (it moves to Done), open (it stays active; give the reason), blocked (it waits on the person; give the question).",
 			"inputSchema": map[string]any{"type": "object", "required": []string{"status"}, "properties": map[string]any{
@@ -744,6 +752,7 @@ func (s *Server) projectTool(ctx context.Context, b mcpBinding, name string, raw
 		Status string `json:"status"`
 		Reason string `json:"reason"`
 		Path   string `json:"path"`
+		For    string `json:"for"`
 	}
 	if len(raw) > 0 {
 		if err := json.Unmarshal(raw, &p); err != nil {
@@ -773,9 +782,23 @@ func (s *Server) projectTool(ctx context.Context, b mcpBinding, name string, raw
 		if b.sid != "" {
 			from = b.agent + ":" + b.sid // the caller: what it starts is its child (docs/notes/stream-children.md)
 		}
-		res, err := s.newSubproject(ctx, subprojectReq{Parent: parent, Prompt: p.Prompt, Slug: p.Slug, Agent: p.Agent, Start: p.Start, From: from})
+		// A dun caller's subproject is a step of its plan, delegated to an
+		// owner there (docs/notes/stream-children.md, phase d): the folder is
+		// made and registered, no session started, and the answer is the
+		// step's lines. start: true asks for the session as before (an engine
+		// that wants one); another agent's caller gets the session, as before.
+		delegate := p.Start == nil && s.dunCaller(b)
+		start := p.Start
+		if delegate {
+			no := false
+			start = &no
+		}
+		res, err := s.newSubproject(ctx, subprojectReq{Parent: parent, Prompt: p.Prompt, Slug: p.Slug, Agent: p.Agent, Start: start, From: from})
 		if err != nil {
 			return toolErr(err.Error()), true
+		}
+		if delegate {
+			return toolText(delegateLines(res, strings.TrimSpace(p.Prompt), strings.TrimSpace(p.For))), true
 		}
 		var out strings.Builder
 		fmt.Fprintf(&out, "made %s (%s)\n", res.Path, res.Title)
@@ -825,6 +848,34 @@ func (s *Server) projectTool(ctx context.Context, b mcpBinding, name string, raw
 		return toolText(out.String()), true
 	}
 	return nil, false
+}
+
+// dunCaller says whether the tool call comes from a dun session: its plan
+// can delegate the subproject to an owner.
+func (s *Server) dunCaller(b mcpBinding) bool {
+	if b.sid == "" {
+		return false
+	}
+	a := s.agent(b.agent)
+	return a != nil && s.isDunAgent(a)
+}
+
+// delegateLines is dun_subproject's answer to a dun caller: the folder made,
+// and the step's lines that hand it to an owner there (delegate: spawn,
+// folder:), its body the work and the startup the owner follows first.
+func delegateLines(res subprojectRes, prompt, forStep string) string {
+	var out strings.Builder
+	fmt.Fprintf(&out, "made %s (%s), a subproject; no session started.\n", res.Path, res.Title)
+	where := "a new step of your plan ($DUN_PLAN)"
+	if forStep != "" {
+		where = "step " + forStep + " of your plan ($DUN_PLAN)"
+	}
+	fmt.Fprintf(&out, "Hand it to an owner of its own: put these lines on %s and save; dun spawns the owner in the folder, the step needs its result and is tracked.\n\n", where)
+	fmt.Fprintf(&out, "delegate: spawn\nfolder: %s\n\nIts body, what the owner gets:\n\n%s\n", res.Path, prompt)
+	if res.Startup != "" {
+		fmt.Fprintf(&out, "\nStartup of this subproject, from %s: follow it first.\n%s\n", res.StartupFrom, res.Startup)
+	}
+	return out.String()
 }
 
 // projectsText is the tree as indented lines for a tool.
