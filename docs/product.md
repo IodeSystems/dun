@@ -61,12 +61,12 @@ person is, at any moment, of what is moving and what needs them.
 11. **Less is more on screen.** High signal for the thing in focus, low
    visual complexity, the history reachable but folded. Primary action on
    the right. Plain words.
-12. **The desk is the ask UI** (Carl 2026-12-25). There is one desk, and
-   it is organized by what the person asked for: contexts, their asks,
-   each ask's plan and its nodes, needs-you first. Everything else the
-   desk does today has a place in that (an ask's resource tab, a
-   context's, the menu) or is removed. There is no second view and no
-   switch between views.
+12. **The desk is the base; asks enhance it** (Carl 2026-12-25). There
+   is one desk: its sessions, tabs, panel and tools. The ask system is an
+   enhancement on it, not a UI of its own: what a session was asked, its
+   plan and nodes, what needs the person, done and spend show on the
+   desk's own surfaces (a session that is an ask carries them; its
+   resources are its tabs). There is no second view and no switch.
 
 ## Model
 
@@ -498,7 +498,7 @@ side by side; the rest follow 1.
 | phase | what | flows it passes |
 |---|---|---|
 | 0. Data and speed | The gateway serves each host's asks and tasks, computed from one read, and pushes changes; the desk stops deriving state from polled lists. Opening a chat, an ask or a context shows its screen at once; the composer queues until the session is ready. | F1, F16 |
-| 1. One shell, mobile first | First, the five primitives as components, in a gallery: each in its states (Chat with its composer and bubbles, Artifact with its owner's chat, the plan's Tasks, the status light, List rows), plus the title bar in its states (with and without Back, with a parent link, the chain on desktop), at phone and desktop widths, from fixtures; mockups for later phases are built from it. Then the menu (Needs you, asks with traction and a live mark, Working / Blocked / Recent, favorites), the compact title bar, the composer, the chat's panel (artifacts, open sections, linked items, options). Desktop: the side bar, the panel beside the chat, tabs that split and resize. The desk becomes the ask UI (principle 12): the Asks view's contexts, asks and plan are the shell, the desk's resource tabs and panel its way of opening things, and each other desk surface is moved into it or removed, one at a time once its flows pass blind there. Then the switch, the separate phone layout, Your asks and the Plans window's list of asks are removed. | F3, F10, F15, F17 |
+| 1. One shell, mobile first | First, the five primitives as components, in a gallery: each in its states (Chat with its composer and bubbles, Artifact with its owner's chat, the plan's Tasks, the status light, List rows), plus the title bar in its states (with and without Back, with a parent link, the chain on desktop), at phone and desktop widths, from fixtures; mockups for later phases are built from it. Then the menu (Needs you, asks with traction and a live mark, Working / Blocked / Recent, favorites), the compact title bar, the composer, the chat's panel (artifacts, open sections, linked items, options). Desktop: the side bar, the panel beside the chat, tabs that split and resize. The desk is the base and asks enhance it (principle 12): what the Asks view does that the desk lacks (contexts with what needs you, the asks by state, an ask's plan beside its focus item) moves into the desk's own surfaces, one at a time once its flows pass blind there. Then the switch, the separate phone layout, Your asks and the Plans window's list of asks are removed. | F3, F10, F15, F17 |
 | 2. Oversee, don't do | Conductor by default; research delegated; the main agent's own tools limited to the plan and hand-offs; sub-agents may sub-plan their task. Measured: the main agent's tool calls per ask. | F2, F9, F12 |
 | 3. Conversations | A sub-agent's messages to the main agent as bubbles that open its chat at that message; an artifact with its owner's chat (split pane, or two sub-tabs); review screens built from the chat's parts. | F6, F7 |
 | 4. Questions and decisions | One question artifact kind (size, state, the asking message, analysis, body: options, fields or a group of calls, answer history), replacing ask steps' choice bar; Needs you, each chat's open questions and decisions, and the decision log as filters over it. | F4, F13, F14 |
