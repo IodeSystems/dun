@@ -61,12 +61,16 @@ person is, at any moment, of what is moving and what needs them.
 11. **Less is more on screen.** High signal for the thing in focus, low
    visual complexity, the history reachable but folded. Primary action on
    the right. Plain words.
-12. **The desk is the base; asks enhance it** (Carl 2026-12-25). There
-   is one desk: its sessions, tabs, panel and tools. The ask system is an
-   enhancement on it, not a UI of its own: what a session was asked, its
-   plan and nodes, what needs the person, done and spend show on the
-   desk's own surfaces (a session that is an ask carries them; its
-   resources are its tabs). There is no second view and no switch.
+12. **The desk is the base; asks enhance it** (Carl 2026-12-25). The
+   desk is an overview of what is happening: its sessions, tabs, panel
+   and tools. The ask system adds organization to it, not a UI of its
+   own: what a session was asked, its plan and nodes, what needs the
+   person, done and spend, on the desk's own surfaces (a session that is
+   an ask carries them; its resources are its tabs). The first attempt at
+   organizing the desk made it unusable, which is why the Asks view was
+   built beside it: organization must keep the overview usable, so it
+   groups and labels what the desk already shows rather than adding
+   surfaces to it.
 
 ## Model
 
