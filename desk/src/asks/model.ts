@@ -8,6 +8,7 @@
 // delivered, each with how it is discussed (stepsOf), the list's order and
 // groups, the rail. Pure, so it is tested.
 
+import { folderName } from "../hosts";
 import type { Logged } from "../recent";
 import { isProposal, markOf, type Mark, type Plan, type PlanAsk, type PlanSession, type PlanStep } from "../plans/plans";
 import type { YourAsk } from "../yourasks/yourasks";
@@ -102,6 +103,8 @@ export interface Ask {
   steps: StepView[];
   /** Items under the ask itself: what the person added to its artifacts (data.ts addedOf); none from the model. */
   items: Item[];
+  /** The chats the ask started in other folders that no step names (childrenOf): its panel's "Started here". */
+  children?: Item[];
   /** Other asks' steps that link to it ("from <ask> · step N"). */
   linkedFrom: { ask: string; title: string; step: string }[];
   updated: number;
@@ -206,6 +209,21 @@ export function stepsOf(root: Node, tree: Node[], asks: PlanAsk[], nodeOf: (id: 
     // MUCH"); the person adds one from the chat (data.ts addArtifact).
     return { step: s, mark: markOf(s), after: afterOf(s), runner, items };
   });
+}
+
+/**
+ * The ask's children that no step names: each chat in its tree started by
+ * another (spawned: a plan owner, or a subproject's session a chat started
+ * with dun_subproject; docs/notes/stream-children.md, phase a) that no
+ * step's items open. One line each in the ask's panel, opening its chat;
+ * without it such a child would be in no list at all. Hosted sub-agents
+ * are left to their steps and How it went, as before.
+ */
+export function childrenOf(root: Node, tree: Node[], steps: StepView[]): Item[] {
+  const named = new Set(steps.flatMap((s) => s.items.map((i) => i.node?.id).filter((id): id is string => !!id)));
+  return tree
+    .filter((n) => n !== root && !!n.row?.spawnedBy && !named.has(n.id))
+    .map((n) => ({ key: "child:" + n.id, kind: "owner" as const, title: n.row?.title || folderName(n.cwd), status: statusOfNode(n), folder: folderIf(n, root.cwd), node: n, owner: n, step: "", route: "chat" as const }));
 }
 
 const ORDER: Record<AskState, number> = { needs: 0, working: 1, planning: 2, done: 3 };

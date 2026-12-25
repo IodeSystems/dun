@@ -45,6 +45,7 @@ function itemWords(it: Item, a: Ask): string {
   switch (it.kind) {
     case "agent":
     case "owner":
+      if (it.key.startsWith("child:")) return it.title; // a Started here chat (childrenOf): no step's helper, its own title
       return "Done by a helper"; // its folder and state follow (round 1: "handed to · … · 0/1" was jargon)
     case "linked":
       return "Waits for: " + it.title;
@@ -88,7 +89,7 @@ export function FocusPane({ a, focus, beside }: { a: Ask; focus: string; beside?
   if (f.startsWith("item:")) {
     const k = f.slice(5);
     // A file the chat named, opened from it (refs/adder.ts open): an item of its own, an artifact or not.
-    const it = [...a.items, ...a.steps.flatMap((s) => s.items)].find((i) => i.key === k) ?? (k.startsWith("ref:") ? addedItem(a.root, k.slice(4)) : undefined);
+    const it = [...a.items, ...(a.children ?? []), ...a.steps.flatMap((s) => s.items)].find((i) => i.key === k) ?? (k.startsWith("ref:") ? addedItem(a.root, k.slice(4)) : undefined);
     if (it) return <ItemFocus key={it.key} a={a} it={it} />;
   }
   return <Overview a={a} beside={beside} />;
@@ -489,6 +490,23 @@ export function AskPanel({ a, onPick }: { a: Ask; /** After a pick: the phone's 
           ))}
         </ol>
       </section>
+      {(a.children?.length ?? 0) > 0 && (
+        <section aria-label="Started here">
+          <p className="asksLabel">Started here</p>
+          <ul className="asksLines">
+            {a.children!.map((it) => (
+              <li key={it.key} className="asksLine" title={it.folder ? tilde(it.folder, home) : undefined}>
+                <span className="asksLineText">
+                  {it.title}
+                  {it.folder && <span className="asksQuiet"> · {tilde(it.folder, home)}</span>}
+                  {it.status && <span className="asksQuiet"> · {statusWord(it)}</span>}
+                </span>
+                {acts(itemFocus(it), it.title)}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
       <section aria-label="Artifacts">
         <p className="asksLabel">Artifacts</p>
         {arts.length === 0 && <p className="asksQuiet">None yet. In the chat, + artifacts on a file or link adds it here.</p>}

@@ -133,6 +133,10 @@ describe("a plan step's chain", () => {
     expect(s3.items.map((i) => [i.kind, i.route, i.status])).toEqual([["linked", "step", "waiting"]]);
   });
 
+  it("leaves a spawned child a step names to its step: no Started here line", () => {
+    expect(ship.children).toEqual([]);
+  });
+
   it("keeps the step each item came from, and the linked ask shows where it is linked from", () => {
     const it = ship.steps[1].items[1];
     expect(fromText(ship, it)).toBe("from Ship friday · step 2");
@@ -160,5 +164,27 @@ describe("a plan step's chain", () => {
     ]);
     expect(added).toMatchObject({ route: "item", made: "refers to", step: "", owner: { id: "r1" } });
     expect(addedItem(withProp.root, "https://example.invalid/x").kind).toBe("url");
+  });
+});
+
+// A stream an ask started in another folder (dun_subproject: the gateway
+// recorded its starter; docs/notes/stream-children.md, phase a): in the
+// ask's tree, named by no step, so the ask's panel lists it under Started
+// here, with its folder and how it stands; a chat with no starter is an
+// ask of its own, as before.
+describe("a stream the ask started that no step names", () => {
+  const api = "/home/sam/greet/api/fix-login";
+  const as = asksOfRecs(ctxs, [
+    chatRec("r1", greet.path, { title: "Fix the login bug", ...ask("working", ["r1", "r1.2", "s1"]) }),
+    chatRec("r1.2", greet.path, { title: "Check the readme", parent: { id: "r1" } }),
+    chatRec("s1", api, { title: "fix-login", parent: { id: "r1" }, spawned: true, light: { run: "working" } }),
+    chatRec("p1", api, { title: "The person's own", ...ask("working", ["p1"]) }),
+  ]);
+  const fix = as.find((a) => a.title === "Fix the login bug")!;
+
+  it("is a line of its ask's, opening its chat, and no ask of its own", () => {
+    expect(fix.children!.map((i) => [i.title, i.route, i.folder, i.node?.id])).toEqual([["fix-login", "chat", api, "s1"]]);
+    expect(as.map((a) => a.title).sort()).toEqual(["Fix the login bug", "The person's own"]);
+    expect(as.find((a) => a.title === "The person's own")!.children).toEqual([]);
   });
 });

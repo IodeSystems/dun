@@ -11,7 +11,7 @@
 //   context  a context (a marked folder) by its title
 //   ask      an ask (Asks view: its title or first words; old view: a
 //            session's first words, or a waiting proposal's or question's words)
-//   item     the item in focus: a file's name, "step N", "proposal"
+//   item     the item in focus: a file's name, "step N", "proposal", a Started here chat's title
 //   panel    asks: "discuss" | "how" | "new-ask"
 //            old:  "session" | "picker" | "files" | "editor" | "queue"
 //   text     a draft in the composer of the state's session
@@ -189,7 +189,7 @@ async function applyAsks(sel: Selection, hosts: string[], ctx: Context | undefin
         if (!x) return undefined;
         const m = /^step (\S+)$/.exec(sel.item!);
         if (m) return x.steps.some((s) => s.step.id === m[1]) ? "step:" + m[1] : undefined;
-        const all: Item[] = [...x.items, ...x.steps.flatMap((s) => s.items)];
+        const all: Item[] = [...x.items, ...(x.children ?? []), ...x.steps.flatMap((s) => s.items)]; // a Started here line by its title
         const it = all.find((i) => (i.ref && base(i.ref) === sel.item) || i.title === sel.item);
         return it ? (it.kind === "ask" && it.ask ? "ask:" + it.ask.id : "item:" + it.key) : undefined;
       },

@@ -11,7 +11,7 @@ import { folderName } from "../hosts";
 import type { Logged } from "../recent";
 import { answerAsk, toAsk, toPlan, withdrawAsk, type Plan, type PlanAsk, type PlanSession, type PlanStep } from "../plans/plans";
 import { toYourAsk } from "../yourasks/yourasks";
-import { askKeyOf, contextOf, sortAsks, stepsOf, type Ask, type AskState, type Context, type Item, type Need, type Node } from "../asks/model";
+import { askKeyOf, childrenOf, contextOf, sortAsks, stepsOf, type Ask, type AskState, type Context, type Item, type Need, type Node } from "../asks/model";
 import type { HostModel, Rec } from "./store";
 
 const STATES: AskState[] = ["needs", "working", "planning", "done"];
@@ -221,6 +221,7 @@ export function asksFromModels(contexts: Context[], models: Record<string, HostM
         needs,
         steps,
         items,
+        children: childrenOf(root, tree, steps),
         linkedFrom: [],
         updated: Date.parse(c.updated ?? "") || 0,
         ...(pending ? { pending } : {}),
