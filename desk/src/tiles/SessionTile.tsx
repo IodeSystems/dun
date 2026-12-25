@@ -21,7 +21,7 @@ import { baseName } from "../artifact/res";
 import { useAsksView } from "../asks/toggle";
 import { FormHostContext, ItemAt, saidAfter, type FormHost } from "../markdown/formhost";
 import { caretOnClick } from "./clickfocus";
-import { askTitle, cfgReloadStatus, phasesStatus, queuedItem, startWords, STARTUP_STALE_MS, startupLive, status, type Phases, type Item, type ToolCall } from "../session";
+import { askTitle, cfgReloadStatus, newSession, phasesStatus, queuedItem, startWords, STARTUP_STALE_MS, startupLive, status, type Phases, type Item, type ToolCall } from "../session";
 import { ToolCard } from "../tools/ToolCard";
 import { ToolRun, type Entry } from "../tools/ToolRun";
 import { Think } from "../tools/Think";
@@ -253,8 +253,12 @@ const kept = new Map<string, Kept>();
  * ask), no composer's bar but Send. bare: no composer at all (the view's
  * own sends).
  */
-export function SessionTile({ skey, discussion, bare, statusInHead, about }: { skey: string; discussion?: boolean; bare?: boolean; /** The chat's head says its start (asks/AsksView.tsx): the log says only a failed one, with Retry. */ statusInHead?: boolean; /** A discussion's subject, named in its composer (a resource tab's: "Ask about <name>…"). */ about?: string }) {
-  const s = store.useStore((st) => st.sessions[skey]);
+export function SessionTile({ skey, discussion, bare, statusInHead, about, pending }: { skey: string; discussion?: boolean; bare?: boolean; /** The chat's head says its start (asks/AsksView.tsx): the log says only a failed one, with Retry. */ statusInHead?: boolean; /** A discussion's subject, named in its composer (a resource tab's: "Ask about <name>…"). */ about?: string; /** A chat that does not exist yet (a resource tab's item chat before its first message, artifact/ResourceWin.tsx): the same composer over an empty log, its send handed to onSend, which starts the chat with the words. */ pending?: { host: string; agent: string; cwd: string; onSend: (text: string) => void } }) {
+  const held = store.useStore((st) => st.sessions[skey]);
+  const pendingHost = pending?.host ?? "", pendingAgent = pending?.agent ?? "", pendingCwd = pending?.cwd ?? "";
+  const stand = useMemo(() => (pending ? { ...newSession("", pendingAgent, pendingCwd, pendingHost), key: skey } : undefined), [!!pending, skey, pendingHost, pendingAgent, pendingCwd]); // eslint-disable-line react-hooks/exhaustive-deps
+  const s = held ?? stand;
+  const handOff = !held && pending ? pending.onSend : undefined;
   // Its kept asks and proposals, and its sub-agents' items: a line each
   // where it was made; the cards are in Waiting on you (plans/ChatAsks.tsx).
   const askLines = useChatAsks(skey, s?.items.length ?? 0);
@@ -527,7 +531,8 @@ export function SessionTile({ skey, discussion, bare, statusInHead, about }: { s
     if (!canSend) return;
     history.remember(text);
     walk.current = null;
-    store.send(skey, text, atts.map((a) => a.block));
+    if (handOff) handOff(text);
+    else store.send(skey, text, atts.map((a) => a.block));
     clear();
     toLatest("auto");
   };
@@ -535,7 +540,8 @@ export function SessionTile({ skey, discussion, bare, statusInHead, about }: { s
     if (s.ended) return;
     history.remember(text);
     walk.current = null;
-    store.sendNow(skey, text, atts.map((a) => a.block));
+    if (handOff) handOff(text);
+    else store.sendNow(skey, text, atts.map((a) => a.block));
     clear();
     toLatest("auto");
   };
@@ -923,7 +929,9 @@ export function SessionTile({ skey, discussion, bare, statusInHead, about }: { s
             disabled={!!s.ended}
             placeholder={
               working
-                ? phone
+                ? discussion && about
+                  ? `Ask about ${about}… (queued while it replies)`
+                  : phone
                   ? "Queue a message…"
                   : `Queue a message · ${nowKeys} send now`
                 : discussion

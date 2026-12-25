@@ -227,22 +227,27 @@ describe("the resource tab", () => {
     expect(host.querySelector(".resVer")!.textContent).toBe("named in the main chat · read-only until you ask about it");
     // Looked up, not started.
     expect(reqs.filter(([m]) => m === "_dun/discuss").map(([, p]) => p)).toEqual([{ sessionId: "d0", step: "item:/w/site/links.json", item: JSON.stringify({ kind: "refers", step: "" }), start: false }]);
-    const box = host.querySelector<HTMLTextAreaElement>(".resChat textarea")!;
+    // One composer: the chat's own (SessionTile's), before the chat exists too; no box or Send button of the tab's.
+    expect(host.querySelectorAll(".resChat textarea")).toHaveLength(1);
+    const box = host.querySelector<HTMLTextAreaElement>(".resChat form.composer textarea")!;
     expect(box.placeholder).toBe("Ask about links.json…");
-    const send = [...host.querySelectorAll<HTMLButtonElement>(".resChat button")].find((b) => b.textContent === "Send")!;
-    expect(send.disabled).toBe(true);
-    expect(box.compareDocumentPosition(send) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy(); // on the right
+    expect([...host.querySelectorAll(".resChat button")].map((b) => b.textContent)).not.toContain("Send");
+    expect(host.querySelector(".resChat .composer .cSend")).toBeTruthy(); // the send arrow
     await act(async () => type(box, "is any link dead?"));
     await act(async () => box.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })));
     expect(reqs.filter(([m]) => m === "_dun/discuss").at(-1)![1]).toMatchObject({ step: "item:/w/site/links.json", start: true });
     const child = store.get().sessions["hz/dun/d0.2"];
-    expect([...child.queued.map((q) => q.text), ...child.items.flatMap((i) => (i.kind === "user" ? [i.text] : []))]).toContain("is any link dead?");
+    // Once: in its queue (not connected yet) or its log, never both, never twice.
+    expect([...child.queued.map((q) => q.text), ...child.items.flatMap((i) => (i.kind === "user" ? [i.text] : []))]).toEqual(["is any link dead?"]);
     expect(store.get().sessions[MAIN].queued).toEqual([]); // nothing to the main chat
     expect(store.get().sessions[MAIN].items).toHaveLength(3);
     // The tab knows its chat, whose composer names it.
     expect((store.get().wins[w.id] as any).chat).toBe("hz/dun/d0.2");
     await act(async () => root.render(<ArtifactWin win={store.get().wins[w.id] as any} />));
     expect(host.querySelector<HTMLTextAreaElement>(".resChat .composer textarea")!.placeholder).toBe("Ask about links.json…");
+    // While it replies, the composer still says whose it is.
+    await act(async () => store.set((st) => ({ sessions: { ...st.sessions, ["hz/dun/d0.2"]: { ...st.sessions["hz/dun/d0.2"], connected: true, working: true } } })));
+    expect(host.querySelector<HTMLTextAreaElement>(".resChat .composer textarea")!.placeholder).toBe("Ask about links.json… (queued while it replies)");
   });
 
   it("an agent with no item chats: a word, never the main chat in its place", async () => {
@@ -258,7 +263,12 @@ describe("the resource tab", () => {
     await act(async () => root.render(<ArtifactWin win={store.get().wins[w.id] as any} />));
     expect(host.querySelector(".resVer")!.textContent).toMatch(/^v1 · proposed by its agent/);
     expect(host.querySelector(".resTop")!.textContent).toContain("Lumen is live");
-    expect([...host.querySelectorAll(".resTop button")].map((b) => b.textContent)).toContain("Approve");
+    // Approve the one filled action, on the right; Withdraw quiet text; no Send back (the chat's composer is that).
+    const acts = [...host.querySelectorAll<HTMLButtonElement>(".resTop .plActs button")];
+    expect(acts.map((b) => b.textContent)).toEqual(["Withdraw", "Approve"]);
+    expect(acts.map((b) => b.className)).toEqual(["plQuiet", "primary"]);
+    expect(host.querySelector(".resTop")!.textContent).not.toMatch(/Send back|Reject/);
+    expect(host.querySelectorAll(".resChat textarea")).toHaveLength(1);
     expect(reqs.filter(([m]) => m === "_dun/discuss").map(([, p]) => p)).toEqual([{ sessionId: "d0", step: "2", ask: "pa1", start: false }]);
     expect(host.querySelector<HTMLTextAreaElement>(".resChat textarea")!.placeholder).toBe("Ask about the post…");
   });

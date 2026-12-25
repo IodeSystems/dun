@@ -13,6 +13,7 @@
 
 import { useEffect, useState } from "react";
 import { ChatPane } from "../artifact/ChatPane";
+import { SessionTile } from "../tiles/SessionTile";
 import * as drafts from "../drafts";
 import { MessageBox } from "../forms/MessageBox";
 import { sessionKey } from "../hosts";
@@ -58,7 +59,7 @@ export function ItemDiscussion({
   chat?: boolean;
   /** The line over its chat: what it is about. */
   title?: string;
-  /** A resource tab's (artifact/ResourceWin.tsx): what it is about, for its composer ("Ask about <about>…"); never the owner's chat in its place, and its button is Send. */
+  /** A resource tab's (artifact/ResourceWin.tsx): what it is about, for its composer ("Ask about <about>…"), the chat's own composer before the chat exists too; never the owner's chat in its place. */
   about?: string;
 }) {
   const placeholder = given ?? (about !== undefined ? `Ask about ${about}…` : "Ask about this item");
@@ -133,6 +134,23 @@ export function ItemDiscussion({
         <ChatPane skey={child} waiting="Opening the discussion…" about={about} />
       </>
     );
+  // A resource tab's: one composer, the chat's own (SessionTile), before
+  // the chat exists too: its first send starts the chat with the words
+  // (start(first)), delivered once; no box of its own.
+  if (about !== undefined)
+    return (
+      <>
+        <p className="plQDisc">{title ?? "Your questions about it"}</p>
+        {err && (
+          <p className="plSaid" role="status">
+            {err}
+          </p>
+        )}
+        <div className="chatPane" aria-label="Discussion">
+          <SessionTile skey={"pending:" + host + ":" + ofKey} discussion about={about} pending={{ host, agent: owner.agent, cwd: owner.cwd, onSend: (v) => void start(v) }} />
+        </div>
+      </>
+    );
   if (chat)
     return (
       <div className="chatPane" aria-label="Discussion">
@@ -165,15 +183,9 @@ export function ItemDiscussion({
               void start(v);
             }}
           />
-          {about !== undefined ? (
-            <button type="button" className="primary chatStart" disabled={busy || !text.trim()} onClick={() => void start(text).then(() => setText(""))} title={`Starts a chat about ${about}, apart from the main chat`}>
-              Send
-            </button>
-          ) : (
-            <button type="button" className="docLink chatStart" disabled={busy} onClick={() => void start(text).then(() => setText(""))} title="A sub-agent talks this item over with you">
-              Discuss
-            </button>
-          )}
+          <button type="button" className="docLink chatStart" disabled={busy} onClick={() => void start(text).then(() => setText(""))} title="A sub-agent talks this item over with you">
+            Discuss
+          </button>
         </p>
       )}
     </div>

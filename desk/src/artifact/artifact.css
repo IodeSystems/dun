@@ -99,3 +99,6 @@
 .resTabs { flex: 0 0 auto; display: flex; gap: var(--sp-3); overflow-x: auto; padding: 0 var(--sp-3); scrollbar-width: none; }
 .resTab { flex: none; min-height: 40px; display: inline-flex; align-items: center; gap: 6px; border: 0; border-radius: 0; padding: 0 var(--sp-1); background: transparent; color: var(--muted); font-size: var(--fs-sm); white-space: nowrap; }
 .resTab.on { color: var(--text); font-weight: 600; }
+/* A resource tab's answer: Withdraw (and its Back) quiet text, Approve the one filled action. */
+.plActs .plQuiet { border: 0; background: transparent; padding: 0 var(--sp-1); color: var(--muted); }
+.plActs .plQuiet:hover:not(:disabled) { background: transparent; color: var(--text); text-decoration: underline; }

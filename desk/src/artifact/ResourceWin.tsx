@@ -141,7 +141,7 @@ function AskTop({ a, answered }: { a: PlanAsk; answered: boolean }) {
           Sent: {said}
         </p>
       ) : (
-        !answered && !a.status && !a.live && <AskAnswerBar a={a} pick={pick} onSent={setSaid} sendBack />
+        !answered && !a.status && !a.live && <AskAnswerBar a={a} pick={pick} onSent={setSaid} inTab />
       )}
     </div>
   );

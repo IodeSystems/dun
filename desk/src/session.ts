@@ -940,7 +940,23 @@ export function applyNotes(s: Session, notes: Note[], now?: number): Session {
         if (typeof p.id !== "string" || !p.id) break;
         const items = d.items();
         if (p.state === "queued") {
-          items.push({ kind: "user", text: typeof p.text === "string" ? p.text : "", queue: { id: p.id, state: "queued" } });
+          const text = typeof p.text === "string" ? p.text : "";
+          // This desk's own prompt, drawn when it was sent (store.ts
+          // prompt: its qid) and taken by dun into a turn the desk did not
+          // know was running (a sub-agent's first turn, its brief): that
+          // row is the message's, so it carries dun's id and no second row
+          // is drawn (an item chat's first message showed twice,
+          // i_1manwx2yw8dndazbxktayj).
+          let mine = -1;
+          for (let i = items.length - 1; i >= 0; i--) {
+            const x = items[i];
+            if (x.kind === "user" && x.qid && !x.queue && x.text.trim() === text.trim()) {
+              mine = i;
+              break;
+            }
+          }
+          if (mine >= 0) items[mine] = { ...(items[mine] as Extract<Item, { kind: "user" }>), queue: { id: p.id, state: "queued" } };
+          else items.push({ kind: "user", text, queue: { id: p.id, state: "queued" } });
           d.s.turnEnded = true; // the next chunk is a message of its own
         } else if (p.state === "delivered") {
           for (let i = items.length - 1; i >= 0; i--) {

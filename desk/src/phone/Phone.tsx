@@ -274,7 +274,10 @@ export function Phone() {
   // --rw instead of anything being covered. It mounts only with live
   // pips, and not while the keyboard is up, so the composer keeps the
   // full width then.
-  const railVisible = !!win && pips.length > 0 && !kb;
+  // Not on a chat's resource tab: its strip of tabs under the title bar
+  // says how each of the chat's resources stands, and the rail's column
+  // beside the resource read as icons over its edge (the resource-tabs walk).
+  const railVisible = !!win && pips.length > 0 && !kb && !(win.kind === "artifact" && win.of);
   const rail = railVisible ? (
     <Rail
       pips={pips}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addNote, applyInfo, applyNotes, applyUpdate, endTurn, loopTip, newSession, phasesStatus, STARTUP_STALE_MS, status } from "./session";
+import { addNote, applyInfo, applyNotes, applyUpdate, endTurn, loopTip, newSession, phasesStatus, queuedMeta, STARTUP_STALE_MS, status } from "./session";
 
 const text = (t: string) => ({ type: "text", text: t });
 
@@ -201,6 +201,21 @@ describe("a message queued while a turn runs (docs/acp.md, \"The queue is said t
     expect(s.items).toHaveLength(2); // no second row
     expect(s.items[0]).toEqual({ kind: "user", text: "two", queue: { id: "m2", state: "delivered" } });
     expect(s.items[1]).toEqual({ kind: "user", text: "three", queue: { id: "m3", state: "queued" } });
+  });
+
+  it("a prompt this desk drew as it sent it, which dun queued into a turn the desk did not know ran, is that row, not a second one", () => {
+    // An item chat's first message (plans/Discussion.tsx), sent while the
+    // sub-agent's first turn (its brief) ran on the host: the desk drew it
+    // (its qid), and dun then said it queued (i_1manwx2yw8dndazbxktayj).
+    let s = newSession("s1", "dun", "/w");
+    s = applyUpdate(s, { sessionUpdate: "user_message_chunk", content: text("who made it faster?"), _meta: { [queuedMeta]: "q1" } });
+    s = applyNotes(s, [q({ id: "m7", text: "who made it faster?", state: "queued" })]);
+    expect(s.items).toEqual([{ kind: "user", text: "who made it faster?", qid: "q1", queue: { id: "m7", state: "queued" } }]);
+    s = applyNotes(s, [q({ id: "m7", text: "who made it faster?", state: "delivered" })]);
+    expect(s.items).toEqual([{ kind: "user", text: "who made it faster?", qid: "q1", queue: { id: "m7", state: "delivered" } }]);
+    // Another message of the same words, queued after: a row of its own.
+    s = applyNotes(s, [q({ id: "m8", text: "who made it faster?", state: "queued" })]);
+    expect(s.items).toHaveLength(2);
   });
 
   it("takes a withdrawn message's row back, leaving no leftover", () => {

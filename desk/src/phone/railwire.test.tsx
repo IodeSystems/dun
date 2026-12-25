@@ -130,6 +130,15 @@ describe("the rail narrows the conversation column", () => {
     expect(pWin().nextElementSibling).toBe(rail);
   });
 
+  it("on a chat's resource tab no rail is mounted: the tabs' strip under the title bar says how each stands", () => {
+    seed(true);
+    act(() => store.set((st) => ({ wins: { ...st.wins, r1: { id: "r1", kind: "artifact", host: "hz", ask: "", n: -1, name: "notes.md", of: "hz/dun/s1", path: "/w/notes.md" } } as any, mru: ["r1", "w1"], layout: { root: { t: "leaf", id: "t1", tabs: ["w1", "r1"], active: 1 }, focus: "t1", last: null, zoom: null } })));
+    renderPhone();
+    expect(railEl()).toBeNull();
+    expect([...host.querySelector(".pBody")!.children].map((c) => c.className)).toEqual(["pWin "]);
+    act(() => store.set({ layout: { root: null, focus: null, last: null, zoom: null } }));
+  });
+
   it("with no live things no rail is mounted and the column is not narrowed", () => {
     seed(false);
     renderPhone();

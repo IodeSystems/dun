@@ -34,7 +34,7 @@ export function requesterOf(a: PlanAsk): string {
   return d && !["you", "requester", "findable"].includes(d.toLowerCase()) ? d : "the requester";
 }
 
-export function AskAnswerBar({ a, pick, items, onSent, onDiscuss, sendBack }: { a: PlanAsk; pick?: number; /** A review's: the items ticked (none given: all). */ items?: number[]; onSent?: (said: string) => void; onDiscuss?: () => void; /** Reject is named Send back (the Asks view: it goes back to the agent with the reason). */ sendBack?: boolean }) {
+export function AskAnswerBar({ a, pick, items, onSent, onDiscuss, sendBack, inTab }: { a: PlanAsk; pick?: number; /** A review's: the items ticked (none given: all). */ items?: number[]; onSent?: (said: string) => void; onDiscuss?: () => void; /** Reject is named Send back (the Asks view: it goes back to the agent with the reason). */ sendBack?: boolean; /** A resource tab's (artifact/ResourceWin.tsx): no Send back or Reject (words in its chat's composer are that: docs/product.md "A proposal's answer is read by its own chat"); Withdraw a quiet text action; Approve the one filled action, on the right. */ inTab?: boolean }) {
   const [choice, setChoice] = useState<string | undefined>();
   const [note, setNote] = useState("");
   const [who, setWho] = useState("");
@@ -103,7 +103,7 @@ export function AskAnswerBar({ a, pick, items, onSent, onDiscuss, sendBack }: { 
         {field("Why withdraw it (one line, for the agent)", note, setNote, () => void withdraw())}
         <div className="plActs">
           {err && <span className="plErr">{err}</span>}
-          <button type="button" onClick={() => setWithdrawing(false)} disabled={busy}>
+          <button type="button" className={inTab ? "plQuiet" : undefined} onClick={() => setWithdrawing(false)} disabled={busy}>
             Back
           </button>
           <button type="button" className="primary" onClick={() => void withdraw()} disabled={busy || !note.trim()}>
@@ -204,7 +204,7 @@ export function AskAnswerBar({ a, pick, items, onSent, onDiscuss, sendBack }: { 
       {a.kind === "clarify" && !hasReadings(a) && field("Your answer", note, setNote, () => void send({ note }), 3)}
       <div className="plActs">
         {err && <span className="plErr">{err}</span>}
-        {reject}
+        {!inTab && reject}
         {onDiscuss && (
           <button type="button" onClick={onDiscuss} disabled={busy} title={a.review ? "Talk it over in a session of its own; it approves nothing" : "Talk it over with the session that asked"}>
             Discuss
@@ -212,7 +212,7 @@ export function AskAnswerBar({ a, pick, items, onSent, onDiscuss, sendBack }: { 
         )}
         <span className="plGap" />
         {isProposal(a) && !a.review && (
-          <button type="button" onClick={() => setWithdrawing(true)} disabled={busy} title="Take it back: its step is dropped and the agent told why">
+          <button type="button" className={inTab ? "plQuiet" : undefined} onClick={() => setWithdrawing(true)} disabled={busy} title="Take it back: its step is dropped and the agent told why">
             Withdraw
           </button>
         )}
