@@ -1,0 +1,152 @@
+{
+  "name": "resource-tabs",
+  "kind": "desk",
+  "stub": "play",
+  "scenario": "resource-tabs",
+  "fixtures": [
+    "perf"
+  ],
+  "role": "the owner of the folder work, at the desk in your browser; you have used it before",
+  "goal": "Open what the assistant made beside the chat, ask about it in its own chat, and keep the main chat as it was.",
+  "sizes": [
+    "1440x900",
+    "390x844"
+  ],
+  "about": "Resource tabs (docs/product.md \"Every resource is a node with its own chat, opened as a tab\"; the resource-tabs mockup) on the perf fixture: the chat's In this chat row, a file opened as a tab with its own chat, the proposal as a second tab.",
+  "steps": [
+    {
+      "id": "the-chat",
+      "promise": "The chat about Friday, with what it made listed under its head.",
+      "actions": [
+        {
+          "open": "/"
+        },
+        {
+          "wait_for": "Nothing open",
+          "optional": true,
+          "timeout_ms": 5000
+        },
+        {
+          "click": {
+            "name": "Skip",
+            "role": "button"
+          },
+          "optional": true
+        },
+        {
+          "click": {
+            "role": "button",
+            "name": "Menu: sessions, windows, hosts"
+          },
+          "if": "phone"
+        },
+        {
+          "wait_for": "work",
+          "timeout_ms": 30000
+        },
+        {
+          "click": "work · dun.managed",
+          "say": "opened the chat about Friday's work"
+        },
+        {
+          "wait_for": "In this chat",
+          "timeout_ms": 30000
+        }
+      ]
+    },
+    {
+      "id": "the-summary-as-a-tab",
+      "promise": "The summary opens beside the chat, with its own chat ready.",
+      "actions": [
+        {
+          "click": {
+            "role": "button",
+            "name": "friday-summary.md",
+            "in": "In this chat"
+          },
+          "say": "opened friday-summary.md from the row under the chat's title"
+        },
+        {
+          "wait_for": {
+            "role": "textbox",
+            "name": "Ask about friday-summary.md"
+          },
+          "timeout_ms": 30000
+        }
+      ]
+    },
+    {
+      "id": "asking-about-it",
+      "promise": "What I ask about the summary goes to its own chat, and its answer comes there.",
+      "actions": [
+        {
+          "click": {
+            "role": "textbox",
+            "name": "Ask about friday-summary.md"
+          }
+        },
+        {
+          "type": "who made the import faster?"
+        },
+        {
+          "key": "Enter",
+          "if": "desktop"
+        },
+        {
+          "click": {
+            "role": "button",
+            "name": "Send"
+          },
+          "if": "phone"
+        },
+        {
+          "wait_for": "Chat about friday-summary.md",
+          "timeout_ms": 60000
+        },
+        {
+          "wait_for": "stand-in model",
+          "optional": true,
+          "timeout_ms": 60000
+        }
+      ]
+    },
+    {
+      "id": "back-to-the-chat",
+      "if": "phone",
+      "promise": "Up one step is the main chat, as it was.",
+      "actions": [
+        {
+          "click": {
+            "role": "button",
+            "name": "work ›"
+          },
+          "say": "went back up to the main chat by its name over the summary"
+        },
+        {
+          "wait_for": "In this chat"
+        }
+      ]
+    },
+    {
+      "id": "the-post-as-a-second-tab",
+      "promise": "The post that waits on me opens as a second tab; the tabs say how each stands.",
+      "actions": [
+        {
+          "click": {
+            "role": "button",
+            "name": "team-post.md",
+            "in": "In this chat"
+          },
+          "say": "opened the post that waits on me"
+        },
+        {
+          "wait_for": {
+            "role": "textbox",
+            "name": "Ask about team-post.md"
+          },
+          "timeout_ms": 30000
+        }
+      ]
+    }
+  ]
+}
