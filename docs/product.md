@@ -136,8 +136,10 @@ person is, at any moment, of what is moving and what needs them.
 - **Done is an act** (Carl 2026-12-24): the person's, or the agent's
   proposal of it. Marking an ask done resolves each of its open
   normal-priority steps (done, dropped with why, or low priority), as one
-  review the agent drafts; nothing is dropped silently. A parent is done
-  when its children's normal work is. Low-priority steps outlive their
+  review the agent drafts; nothing is dropped silently. A parent is not
+  done while any node under it, at any depth, has normal work open (Carl
+  2026-12-25): a child's child's open step keeps the ask open, and the
+  ask says which node it waits on. Low-priority steps outlive their
   session: they stay on the low-priority list under their project (not
   the worktree, which goes), their links to the archived session open it
   read-only, and their file references are to the branch and commit.
