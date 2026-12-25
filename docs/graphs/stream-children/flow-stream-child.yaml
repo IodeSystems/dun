@@ -8,8 +8,9 @@ summary: >-
   flow-stream-child-today walks it on the streams fixture); the ask's
   panel lists it on its step (d), its chat leads up to the ask (b), and
   the ask's spend includes it (c). Done (e) is not a click: the ask reads
-  Working while the child's normal work is open. A proposal: checked as a
-  schema, walked by no trial yet.
+  Working while the child's normal work is open. Built through d: phase
+  d's part is walked on the streams-d fixture (flow-stream-delegated-today,
+  ux/goals/stream-delegated.md); e is still a proposal.
 structure: stream-children
 goal: docs/graphs/stream-children/goals/stream-child.md
 view: proposed
@@ -26,7 +27,6 @@ specs:
   - id: stream-child.proposed.3
     given: typed
     then: delegated
-    phase: d
     text: |
       Scenario: Send it
       Given the ask in the composer
@@ -35,7 +35,6 @@ specs:
   - id: stream-child.proposed.4
     given: delegated
     then: panelChild
-    phase: d
     text: |
       Scenario: Find the stream in the ask
       Given the reply in the ask's chat
@@ -44,12 +43,11 @@ specs:
   - id: stream-child.proposed.5
     given: panelChild
     then: childChat
-    phase: d
     text: |
       Scenario: Open the stream
       Given the ask's panel
       When the person clicks "Open fix-login"
-      Then the stream's chat, its title bar leading up to the ask
+      Then the stream's chat, a tab beside the ask's, leading up to the ask
   - id: stream-child.proposed.6
     given: childChat
     then: askAgain
@@ -86,26 +84,28 @@ nodes:
       - {type: doc, target: "docs/product.md#core-flows", title: "docs/product.md: F2 Make an ask", relevance: "The main agent builds the DAG and hands the work to owners.", implies: "The work in api is a node of this ask's DAG with an owner, wherever it runs."}
   - id: delegated
     kind: screen-state
-    status: added
-    phase: d
+    status: current
     title: "The reply: step 2 delegated to fix-login, in api/fix-login"
     summary: >-
-      The main agent made the subproject with dun_subproject (start false:
-      the folder, the worktree, the registration) and delegated its step 2
-      there (delegate: spawn, folder: api/fix-login). Before phase d, a
-      gateway-started child: "made api/fix-login · session fix-login
-      started", linked by its starter (phase a). Either way the stream is in
-      the ask's tree.
+      Built (phase d): the main agent made the subproject with
+      dun_subproject, which for a dun caller makes and registers the folder,
+      starts nothing, and answers the step's lines (delegate: spawn,
+      folder: api/fix-login, the startup to follow first); the plan's step
+      takes them and dun hands it to an owner there. The root's prompt says
+      so in one clause. Walked on streams-d: "I handed fix-signup to an
+      owner of its own: step 1 of the plan, in api/fix-signup". Before
+      phase d, and still for another agent or start: true, a
+      gateway-started child linked by its starter (phase a). Either way
+      the stream is in the ask's tree.
     serves: [gwProjectTool, delegateSubproject, conductorRule, planSpawnEngine, dundPlanSpawn]
     artifacts:
       - {type: doc, target: "docs/sessions.md#delegated-steps-and-tracked-steps", title: "docs/sessions.md: Delegated steps and tracked steps", relevance: "A delegated step's owner holds a plan rooted at the step; the step needs its root.", implies: "The reply names the step: the stream is the ask's step 2, not a session beside it."}
   - id: panelChild
     kind: screen-state
-    status: added
-    phase: d
+    status: current
     title: "The ask's panel: the stream on its step"
-    summary: "Plan & artifacts: step 2 \"Fix login in api\", its runner the owner fix-login · api with its light (working). Built in phase a, before d: the same stream under Started here, the children no step names (askPanelChildren; flow-stream-child-today's panel)."
-    serves: [askPanelChildren, deskModel, deskTasks, hostModel]
+    summary: "Built (phase d): Plan & artifacts, step 2 \"Fix login in api\", under it the owner's line \"fix-login · ~/api/fix-login · working\" with Open (askStepRunner; flow-stream-delegated-today's askOpen, on streams-d). A stream no step names stays under Started here (askPanelChildren; flow-stream-child-today's panel)."
+    serves: [askStepRunner, askPanelChildren, deskModel, deskTasks, hostModel]
     artifacts:
       - {type: doc, target: "docs/product.md#what-the-person-sees", title: "docs/product.md: The chat's panel", relevance: "The panel holds what the chat produced and how to work with it, the plan first.", implies: "A child is one line, named by its folder and title, never a bare label."}
   - id: childChat
@@ -135,8 +135,8 @@ nodes:
 
 edges:
   - {from: askOpen, to: typed, kind: type, label: "fix the login bug in api", step: 2, spec: stream-child.proposed.2, status: current, serves: [deskStart]}
-  - {from: typed, to: delegated, kind: key, label: Enter, step: 3, spec: stream-child.proposed.3, status: added, phase: d, serves: [deskStart, gwProjectTool, delegateSubproject, planSpawnEngine, dundPlanSpawn]}
-  - {from: delegated, to: panelChild, kind: click, label: "Plan & artifacts", step: 4, spec: stream-child.proposed.4, status: added, phase: d, serves: [askPanelChildren, deskModel]}
-  - {from: panelChild, to: childChat, kind: click, label: "Open fix-login", step: 5, spec: stream-child.proposed.5, status: added, phase: d, serves: [deskModel, chatUpLink]}
+  - {from: typed, to: delegated, kind: key, label: Enter, step: 3, spec: stream-child.proposed.3, status: current, serves: [deskStart, gwProjectTool, delegateSubproject, conductorRule, planSpawnEngine, dundPlanSpawn]}
+  - {from: delegated, to: panelChild, kind: click, label: "Plan & artifacts", step: 4, spec: stream-child.proposed.4, status: current, serves: [askStepRunner, deskModel]}
+  - {from: panelChild, to: childChat, kind: click, label: "Open fix-login", step: 5, spec: stream-child.proposed.5, status: current, serves: [askStepRunner, askChatTabs, deskModel, chatUpLink]}
   - {from: childChat, to: askAgain, kind: click, label: "Fix the login bug in api", step: 6, spec: stream-child.proposed.6, status: current, serves: [chatUpLink]}
   - {from: askAgain, to: spendRolled, kind: click, label: Spend, step: 7, spec: stream-child.proposed.7, status: current, serves: [deskSpend, gwUsage, spendLedger]}

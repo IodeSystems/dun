@@ -1,0 +1,38 @@
+{
+  "about": "A small service repo, ~/api (Lumen's sign-in and sign-up), whose AGENTS.md sends every fix to a subproject of its own, with one ask: \"fix the signup bug in api\" made api/fix-signup with dun_subproject, which answered the dun caller with the step's lines, and the ask's plan delegated step 1 to an owner there (docs/notes/stream-children.md, phase d).",
+  "repos": [
+    {
+      "dir": "api",
+      "commits": [
+        {
+          "author": "Sam",
+          "date": "2026-12-08T10:00:00",
+          "message": "start the sign-up service",
+          "files": {
+            ".gitignore": "node_modules/\n",
+            "README.md": "# api\n\nLumen's sign-in and sign-up service: signup.js checks an address before an account is made.\n",
+            "signup.js": "// Checks an e-mail address before an account is made.\nexport function validEmail(email) {\n  return /^[a-z0-9._-]+@[a-z0-9.-]+\\.[a-z]+$/i.test(email);\n}\n"
+          }
+        },
+        {
+          "author": "Ana",
+          "date": "2026-12-15T13:10:00",
+          "message": "every fix is a subproject",
+          "files": {
+            "AGENTS.md": "# api\n\n## Subprojects\n\nEvery bug fix or feature here is a subproject of api: its own folder under api, on its own branch.\n\n### Startup\nMake this folder a git worktree of api on a new branch goal/{slug}: `git -C {parent} worktree add {path} -b goal/{slug}`.\n\n### Teardown\nSay on the parent's chat what changed and on which branch.\n"
+          }
+        }
+      ],
+      "worktree": {
+        "fix-signup/README.md": "# fix-signup\n\nA subproject of api: step 1 of the ask's plan, the + in signup.js's address check.\n"
+      }
+    }
+  ],
+  "projects": [
+    "api"
+  ],
+  "sessions": [
+    "20261225-180431-1ld07rla",
+    "20261225-180433"
+  ]
+}

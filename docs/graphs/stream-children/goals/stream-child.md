@@ -10,7 +10,8 @@ These scripts are walked by hand, not by bin/ux-desk trial. Today was
 walked on dev at 0ae6ee5c, before phase a. Since phase a, today's walk is
 ux/goals/stream-child.md on the streams fixture, a blind trial
 (flow-stream-child-today); the proposed script is phase b's to d's
-(docs/notes/stream-children.md).
+(docs/notes/stream-children.md); phase d's part is walked by
+ux/goals/stream-delegated.md on streams-d (flow-stream-delegated-today).
 
 ## Script: today
 
@@ -28,6 +29,6 @@ ux/goals/stream-child.md on the streams fixture, a blind trial
     type "fix the login bug in api"
     key Enter
     click "Plan & artifacts"
-    click "fix-login"
-    click "Fix the login bug"
+    click "Open fix-login"
+    click "Fix the login bug in api"
     click "Spend"

@@ -1,0 +1,21 @@
+[
+  {
+    "done": true,
+    "key": "20261225-180431-1ld07rla\u0000p465.1798221871630866732.1",
+    "rep": {
+      "id": "20261225-180433",
+      "name": "fix-signup:180433",
+      "rid": "p465.1798221871630866732.1",
+      "sent": "Its spend budget is $2, as the gateway reports cost: at it, the plan pauses and the person is asked; a model that reports no cost cannot trip it."
+    }
+  },
+  {
+    "done": true,
+    "key": "20261225-180433\u0000p581.1798221873476261753.1",
+    "rep": {
+      "id": "20261225-180431-1ld07rla",
+      "name": "api:180431-1ld07rla",
+      "rid": "p581.1798221873476261753.1"
+    }
+  }
+]

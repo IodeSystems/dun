@@ -41,7 +41,7 @@ specs:
       Scenario: Open the stream
       Given the ask open
       When the person clicks "Open fix-login"
-      Then the stream's chat in the focus, what it found on the screen
+      Then the stream's chat, a tab beside the ask's, what it found on the screen
 
 nodes:
   - id: contexts
@@ -83,9 +83,9 @@ nodes:
   - id: streamChat
     kind: screen-state
     status: current
-    title: "The stream's chat in the focus: what it found"
-    summary: "\"from Fix the login bug in api\", the stream's title and folder (~/api/fix-login), its chat: the prompt it was given, FINDINGS.md written, \"Found it: login.js trims the password…\". The ask's chat stays beside it; opened as a window of its own (the old view) its head leads up, \"Fix the login bug in api ›\". Its spend is its own."
-    serves: [askPanelChildren, chatUpLink, deskSpend]
+    title: "The stream's chat, a tab beside the ask's: what it found"
+    summary: "On a laptop a tab beside the ask's chat tab, \"fix-login\" selected, its ×, the panel kept (phase d, from phase c's trial: the panel alone changing was hard to see); on a phone the focus fills the screen, as before. \"from Fix the login bug in api\", the stream's title and folder (~/api/fix-login), its chat: the prompt it was given, FINDINGS.md written, \"Found it: login.js trims the password…\". Opened as a window of its own (the old view) its head leads up, \"Fix the login bug in api ›\". Its spend is its own."
+    serves: [askPanelChildren, askChatTabs, chatUpLink, deskSpend]
     states:
       - fixture: streams
         variant: typical
@@ -98,4 +98,4 @@ nodes:
 edges:
   - {from: contexts, to: apiAsks, kind: click, label: "api", step: 2, spec: stream-child.asks.2, status: current, serves: [deskModel]}
   - {from: apiAsks, to: askOpen, kind: click, label: "Fix the login bug in api", step: 3, spec: stream-child.asks.3, status: current, serves: [deskModel, askPanelChildren]}
-  - {from: askOpen, to: streamChat, kind: click, label: "Open fix-login", step: 4, spec: stream-child.asks.4, status: current, serves: [askPanelChildren]}
+  - {from: askOpen, to: streamChat, kind: click, label: "Open fix-login", step: 4, spec: stream-child.asks.4, status: current, serves: [askPanelChildren, askChatTabs]}

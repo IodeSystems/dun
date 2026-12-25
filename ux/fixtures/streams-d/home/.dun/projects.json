@@ -1,0 +1,14 @@
+{
+  "homes": {
+    "api-b1e171": "@HOME@/api"
+  },
+  "keys": {
+    "git:e79bbf167b3ec853d6cae1071b29b06dcf5c9dcf": "api-b1e171"
+  },
+  "projects": {
+    "@HOME@/api": "api-b1e171"
+  },
+  "roots": {
+    "@HOME@/api": "e79bbf167b3ec853d6cae1071b29b06dcf5c9dcf"
+  }
+}

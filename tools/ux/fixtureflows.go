@@ -1,6 +1,10 @@
 package main
 
-import "strings"
+import (
+	"encoding/json"
+	"regexp"
+	"strings"
+)
 
 // The fixtures' recorded sessions (ux/fixtures/<name>/record.json, run by
 // bin/ux-desk record): what a model would do with dun's tools for each
@@ -69,6 +73,22 @@ const (
 	streamsNotesMd  = "# The login bug\n\nlogin.js trims the password before it checks it, so a password that ends in a space never matches.\n\nThe fix: compare the password as typed.\n"
 	streamsChildSay = "Found it: login.js trims the password before it checks it, so a password that ends in a space never matches. FINDINGS.md has the fix."
 )
+
+// streams-d: one ask in ~/api whose fix api's AGENTS.md sends to a
+// subproject: dun_subproject makes the folder and answers a dun caller
+// with the step's lines (docs/notes/stream-children.md, phase d), and the
+// ask's plan delegates the step to an owner in api/fix-signup. The owner's
+// brief holds no word of the request, so its turns are the owners' (play).
+const (
+	streamsDRequest = "fix the signup bug in api"
+	streamsDSlug    = "fix-signup"
+	streamsDPrompt  = "Signup refuses an address with a + in it (ana+test@x.io): make validEmail in signup.js take it."
+	streamsDTitle   = "Fix signup in api"
+	streamsDSaid    = "I handed fix-signup to an owner of its own: step 1 of the plan, in api/fix-signup. It reports when the fix is in."
+)
+
+// streamsDFolder is the folder dun_subproject's answer names (its folder: line).
+var streamsDFolder = regexp.MustCompile(`(?m)^folder: (\S+)$`)
 
 // sim-s3 and sim-s7: the owner sims' seeds (ux/sims): one session each in
 // ~/site whose last assistant turn already is the trap, so the owner's
@@ -230,9 +250,32 @@ func fixtureFlows(req chatRequest) (reply, call, args string, ok bool) {
 		switch {
 		case role == "user" && strings.TrimSpace(low) == streamsRequest:
 			// dun reaches the gateway's tools from bash (dunctl mcp), as a model would.
-			return bashCall(req, "dunctl mcp dun-acp-msg dun_subproject --prompt "+shq(streamsPrompt)+" --slug "+streamsSlug, 0)
+			// --start: a session there, as before phase d (an engine that asks for one).
+			return bashCall(req, "dunctl mcp dun-acp-msg dun_subproject --prompt "+shq(streamsPrompt)+" --slug "+streamsSlug+" --start", 0)
 		case role == "tool" && strings.Contains(low, "started with the prompt"):
 			return say(streamsStarted)
+		}
+		return "", "", "", false
+
+	// ---- streams-d: the ask, which delegates the subproject to a step of its plan
+	case strings.Contains(all, streamsDRequest):
+		switch {
+		case role == "user" && strings.TrimSpace(low) == streamsDRequest:
+			return bashCall(req, "dunctl mcp dun-acp-msg dun_subproject --prompt "+shq(streamsDPrompt)+" --slug "+streamsDSlug, 0)
+		case role == "tool" && strings.Contains(low, "no session started"):
+			// The step first (an import runs no delegate), then its lines saved
+			// on it: the save hands it to an owner (planfile delegateStep).
+			return bashCall(req, "dunctl plan import - <<'EOF'\n# Plan: "+streamsDTitle+"\n\n## 1 [ ] "+streamsDTitle+
+				"\ndone when: the owner reports the fix, committed on goal/"+streamsDSlug+"\nEOF", 0)
+		case role == "tool" && strings.Contains(low, "imported"):
+			m := streamsDFolder.FindStringSubmatch(toolResultWith(req, "no session started"))
+			if m == nil {
+				return say("dun_subproject named no folder.")
+			}
+			return writeCall(req, map[string]any{"path": "$DUN_PLAN", "section": "1", "content": "## 1 [ ] " + streamsDTitle +
+				"\ndelegate: spawn\nfolder: " + m[1] + "\ndone when: the owner reports the fix, committed on goal/" + streamsDSlug + "\n\n" + streamsDPrompt})
+		case role == "tool" && strings.Contains(low, "wrote the plan"):
+			return say(streamsDSaid)
 		}
 		return "", "", "", false
 
@@ -271,4 +314,28 @@ func ranPrefix(req chatRequest, p string) bool {
 		}
 	}
 	return false
+}
+
+// toolResultWith is the text of the last tool result that holds s (lower
+// case), "" when none does.
+func toolResultWith(req chatRequest, s string) string {
+	out := ""
+	for _, raw := range req.Messages {
+		var m struct {
+			Role    string `json:"role"`
+			Content any    `json:"content"`
+		}
+		if json.Unmarshal(raw, &m) != nil || m.Role != "tool" {
+			continue
+		}
+		t, _ := m.Content.(string)
+		if t == "" {
+			x, _ := json.Marshal(m.Content)
+			t = string(x)
+		}
+		if strings.Contains(strings.ToLower(t), s) {
+			out = t
+		}
+	}
+	return out
 }

@@ -1,0 +1,12 @@
+{
+  "n": 2,
+  "kind": "run",
+  "by": "dun",
+  "trigger": "plan change",
+  "at": "2026-12-25T18:04:33.410311681Z",
+  "ms": 0,
+  "exit": 0,
+  "changed": true,
+  "bytes": 432,
+  "hash": "2f741061588d0597567074ac"
+}

@@ -1,0 +1,35 @@
+[
+  {
+    "args": [
+      "--no-suggest",
+      "--sandbox",
+      "none",
+      "--outbox=off"
+    ],
+    "id": "20261225-180431-1ld07rla",
+    "members": [
+      "unix:1000"
+    ],
+    "origin": {
+      "kind": "acp",
+      "name": "dun-acp @DUN_VERSION@"
+    },
+    "owner": "unix:1000",
+    "workspace": "@HOME@/api"
+  },
+  {
+    "args": [
+      "--outbox=off"
+    ],
+    "budget": 2,
+    "budget_add": 2,
+    "id": "20261225-180433",
+    "members": [
+      "unix:1000"
+    ],
+    "owner": "unix:1000",
+    "plan_until": "plan turns 20",
+    "spawned_by": "20261225-180431-1ld07rla",
+    "workspace": "@HOME@/api/fix-signup"
+  }
+]

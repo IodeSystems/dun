@@ -1,0 +1,101 @@
+name: flow-stream-delegated-today
+kind: flow
+title: "Open the fix an ask handed to a subproject (today: phase d built)"
+summary: >-
+  ux/goals/stream-delegated.md on the streams-d fixture, in the Asks view.
+  api's AGENTS.md sends every fix to a subproject of its own. The ask
+  "Fix the signup bug in api" called dun_subproject, which made and
+  registered api/fix-signup and, the caller being a dun session, started
+  nothing: it answered with the step's lines (delegate: spawn, folder:,
+  the startup to follow first). The ask's plan put them on step 1, and
+  dun handed the step to an owner in api/fix-signup: a sub-plan of the
+  step, tracked, the ask's child. Its panel has the owner on its step;
+  its Open shows the owner's chat as a tab beside the ask's. Before phase
+  d the same call started a session there (flow-stream-child-today: a
+  child by its starter, under Started here, with no step).
+structure: streams
+goal: ux/goals/stream-delegated.md
+view: asks
+trial: /mnt/ssd/games/.cache/dun-ux/graphs/trials/stream-delegated-asks
+feature: {ref: desk/stream-child, title: "A stream an ask starts in another directory is that ask's child"}
+specs:
+  - id: stream-delegated.asks.2
+    given: contexts
+    then: apiAsks
+    text: |
+      Scenario: Open the context
+      Given the contexts
+      When the person clicks "api"
+      Then api's asks: the one ask, working on its step 1, and no ask for the owner
+  - id: stream-delegated.asks.3
+    given: apiAsks
+    then: askOpen
+    text: |
+      Scenario: Open the ask
+      Given api's asks
+      When the person clicks "Fix the signup bug in api"
+      Then the ask open, its panel's step 1 with the owner on it, "fix-signup · ~/api/fix-signup · working"
+  - id: stream-delegated.asks.4
+    given: askOpen
+    then: ownerTab
+    text: |
+      Scenario: Open the owner
+      Given the ask open
+      When the person clicks "Open fix-signup"
+      Then the owner's chat, a tab beside the ask's chat, the panel kept
+
+nodes:
+  - id: contexts
+    kind: screen-state
+    status: current
+    title: "The contexts"
+    summary: "The rail: api (the project), greet."
+    serves: [deskModel]
+    states:
+      - fixture: streams-d
+        variant: typical
+        select: {view: "asks"}
+    artifacts:
+      - {type: doc, target: "docs/product.md#model", title: "docs/product.md: Context and Ask", relevance: "The context is the directory an ask starts from; the ask is one tree of chats.", implies: "Everything the ask starts, in whatever directory, belongs to this ask's tree."}
+  - id: apiAsks
+    kind: screen-state
+    status: current
+    title: "api's asks: one, working on its step"
+    summary: "Working: \"Fix the signup bug in api\", Step 1 of 1 · Fix signup in api. The owner in api/fix-signup is in the ask's tree (dund's SpawnedBy), not an ask of its own."
+    serves: [deskModel, hostModel, dundPlanSpawn]
+    states:
+      - fixture: streams-d
+        variant: typical
+        select: {context: "api", view: "asks"}
+    artifacts:
+      - {type: doc, target: "docs/sessions.md#delegated-steps-and-tracked-steps", title: "docs/sessions.md: Delegated steps and tracked steps", relevance: "A delegated step's owner holds a plan rooted at the step; the step needs its root.", implies: "The owner is the ask's child by the plan, with no link the gateway has to keep."}
+  - id: askOpen
+    kind: screen-state
+    status: added
+    title: "The ask open: the owner on its step"
+    summary: "Its chat (\"I handed fix-signup to an owner of its own: step 1 of the plan, in api/fix-signup…\"), and beside it the panel: Plan, step 1 \"Fix signup in api\", under it \"fix-signup · ~/api/fix-signup · working\" with Open. Started here is not there: no stream without a step."
+    serves: [askStepRunner, deskModel, delegateSubproject, conductorRule]
+    states:
+      - fixture: streams-d
+        variant: typical
+        select: {ask: "Fix the signup bug in api", context: "api", view: "asks"}
+    artifacts:
+      - {type: code, target: "desk/src/asks/AskPane.tsx#runnersOf", title: "desk/src/asks/AskPane.tsx#runnersOf", relevance: "A step's owner or sub-agent in another folder gets a line under its step.", implies: "The stream is found where the plan says it is, by its folder's name."}
+  - id: ownerTab
+    kind: screen-state
+    status: added
+    title: "The owner's chat, a tab beside the ask's"
+    summary: "The main pane's tabs, \"This ask's chats\": the ask's (\"Fix the signup bug in api\") and \"fix-signup\", selected, with its ×; under them \"from Fix the signup bug in api · step 1\", \"fix-signup: Fix signup in api\", working in ~/api/fix-signup, its chat (\"I have the step and am working on it…\"). The panel stays. The ask's tab goes back; fix-signup's stays until closed."
+    serves: [askChatTabs, askStepRunner, chatUpLink]
+    states:
+      - fixture: streams-d
+        variant: typical
+        select: {ask: "Fix the signup bug in api", context: "api", item: "Fix signup in api", view: "asks"}
+    artifacts:
+      - {type: trial, target: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/stream-delegated-asks/report.md", title: "ux/goals/stream-delegated.md, the script: PASS", relevance: "The script's steps on the streams-d fixture end here, the owner's words on the screen.", implies: "A change here keeps this trial passing: the owner reached from its step, its chat a tab."}
+      - {type: trial, target: "/mnt/ssd/games/.cache/dun-ux/trial-stream-delegated-asks-20261225-124329/report.md", title: "ux/goals/stream-delegated.md, blind: PASS in two clicks", relevance: "A fresh agent with the task's words only opened the ask and the step's \"Open fix-signup\", and read the owner's words in its tab beside the ask's.", implies: "Its notes: the step's Open and the owner's line's Open sound alike (it chose by the folder's name); two turns' words run together in one bubble (\"done.I have\"), as \"in.Noted.\" does in the ask's chat; the row's \"past its 30m 0m\" reads oddly."}
+
+edges:
+  - {from: contexts, to: apiAsks, kind: click, label: "api", step: 2, spec: stream-delegated.asks.2, status: current, serves: [deskModel]}
+  - {from: apiAsks, to: askOpen, kind: click, label: "Fix the signup bug in api", step: 3, spec: stream-delegated.asks.3, status: current, serves: [deskModel, askStepRunner]}
+  - {from: askOpen, to: ownerTab, kind: click, label: "Open fix-signup", step: 4, spec: stream-delegated.asks.4, status: current, serves: [askStepRunner, askChatTabs]}

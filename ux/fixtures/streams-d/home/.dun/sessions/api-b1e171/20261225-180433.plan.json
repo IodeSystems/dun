@@ -1,0 +1,21 @@
+{
+ "graph": {
+  "goal": "Fix signup in api",
+  "nodes": [
+   {
+    "id": "1",
+    "title": "Fix signup in api",
+    "details": "Signup refuses an address with a + in it (ana+test@x.io): make validEmail in signup.js take it.",
+    "status": "doing",
+    "owner": "parent",
+    "done_when": "the owner reports the fix, committed on goal/fix-signup",
+    "meta": {
+     "box at": "2026-12-25T18:34:33Z",
+     "box started": "2026-12-25T18:04:33Z",
+     "rev": "2"
+    }
+   }
+  ],
+  "seq": 1
+ }
+}

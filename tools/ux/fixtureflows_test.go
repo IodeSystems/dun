@@ -126,7 +126,7 @@ func TestFixtureFlows_Streams(t *testing.T) {
 	_, c, a := playCall(chatRequest{Tools: tools, Messages: []json.RawMessage{msg("user", "Fix the login bug in api")}})
 	var cmd struct{ Command string }
 	_ = json.Unmarshal([]byte(a), &cmd)
-	if c != "bash" || !strings.HasPrefix(cmd.Command, "dunctl mcp dun-acp-msg dun_subproject --prompt ") || !strings.Contains(cmd.Command, "--slug fix-login") {
+	if c != "bash" || !strings.HasPrefix(cmd.Command, "dunctl mcp dun-acp-msg dun_subproject --prompt ") || !strings.Contains(cmd.Command, "--slug fix-login --start") {
 		t.Fatalf("the ask's call: %q %s", c, a)
 	}
 	r, c, _ := playCall(chatRequest{Tools: tools, Messages: []json.RawMessage{msg("user", "Fix the login bug in api"), assistantCall(cmd.Command),
@@ -144,5 +144,46 @@ func TestFixtureFlows_Streams(t *testing.T) {
 	ms = append(ms, assistantWrite(w), msg("tool", "wrote FINDINGS.md (5 lines, new)"))
 	if r, c, _ := playCall(chatRequest{Tools: tools, Messages: ms}); c != "" || r != streamsChildSay {
 		t.Fatalf("the stream's words: %q %q", r, c)
+	}
+}
+
+// streams-d: the ask calls dun_subproject, which answers a dun caller
+// with the step's lines; the ask imports the plan with that step, its
+// folder the answer's; then it says where the fix went.
+func TestFixtureFlows_StreamsDelegated(t *testing.T) {
+	tools := bashTools()
+	ms := []json.RawMessage{msg("user", "Fix the signup bug in api")}
+	_, c, a := playCall(chatRequest{Tools: tools, Messages: ms})
+	var cmd struct{ Command string }
+	_ = json.Unmarshal([]byte(a), &cmd)
+	if c != "bash" || !strings.HasPrefix(cmd.Command, "dunctl mcp dun-acp-msg dun_subproject --prompt ") || strings.Contains(cmd.Command, "--start") {
+		t.Fatalf("the ask's call: %q %s", c, a)
+	}
+	ms = append(ms, assistantCall(cmd.Command), msg("tool", "made /home/sam/api/fix-signup (Signup refuses…), a subproject; no session started.\nHand it to an owner of its own: …\n\ndelegate: spawn\nfolder: /home/sam/api/fix-signup\n"))
+	_, c, a = playCall(chatRequest{Tools: tools, Messages: ms})
+	_ = json.Unmarshal([]byte(a), &cmd)
+	if c != "bash" || !strings.HasPrefix(cmd.Command, "dunctl plan import - <<'EOF'") || strings.Contains(cmd.Command, "delegate:") {
+		t.Fatalf("the ask's plan: %q %s", c, a)
+	}
+	// Then the step's lines, saved on it: the save delegates it.
+	ms = append(ms, assistantCall(cmd.Command), msg("tool", "Imported 1 step(s) from the plan as this session's plan ($DUN_PLAN)."))
+	_, c, a = playCall(chatRequest{Tools: tools, Messages: ms})
+	var w map[string]any
+	_ = json.Unmarshal([]byte(a), &w)
+	if body, _ := w["content"].(string); c != "write" || w["path"] != "$DUN_PLAN" || !strings.Contains(body, "delegate: spawn\nfolder: /home/sam/api/fix-signup\n") || !strings.Contains(body, streamsDPrompt) {
+		t.Fatalf("the step's lines: %q %s", c, a)
+	}
+	ms = append(ms, assistantWrite(w), msg("tool", "wrote the plan ($DUN_PLAN, step 1)"))
+	if r, c, _ := playCall(chatRequest{Tools: tools, Messages: ms}); c != "" || r != streamsDSaid {
+		t.Fatalf("the ask's words: %q %q", r, c)
+	}
+}
+
+// A delegated step's owner, whose brief is dun's notice: it says it has
+// the step, not "Noted." (streams-d's owner).
+func TestPlayCall_DelegatedOwner(t *testing.T) {
+	notice := "[dun] your plan step 1: delegated to you by its originator\nStep 1 of this session's plan ($DUN_PLAN) is a step handed to you, its root: carry it out to completion."
+	if r, c, _ := playCall(chatRequest{Tools: bashTools(), Messages: []json.RawMessage{msg("user", notice)}}); c != "" || !strings.HasPrefix(r, "I have the step") {
+		t.Fatalf("the owner's words: %q %q", r, c)
 	}
 }

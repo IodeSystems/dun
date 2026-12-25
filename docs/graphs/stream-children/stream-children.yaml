@@ -128,19 +128,18 @@ nodes:
   # ---- the gateway (dun-acp)
   - id: gwProjectTool
     kind: endpoint
-    status: changed
-    phase: d
+    status: current
     group: Gateway
     title: "dun_subproject (the gateway's MCP tool)"
     summary: >-
       Any ACP agent the gateway runs (dun, Claude Code, …) makes a
-      subproject of its session's project from a prompt and starts a
-      session there. The handler knows the calling session (the binding's
-      agent and session id): it names the project it is in, and it is the
-      starter it passes to newSubproject ("<agent>:<session>", the
-      request's From), so what it starts is the caller's child (built,
-      phase a). Phase d: from a dun caller, delegateSubproject answers
-      instead.
+      subproject of its session's project from a prompt. The handler knows
+      the calling session (the binding's agent and session id): it names
+      the project it is in, and it is the starter it passes to
+      newSubproject ("<agent>:<session>", the request's From). Another
+      agent's caller gets a session there, the caller's child (phase a);
+      a dun caller gets the step's lines instead (delegateSubproject, phase
+      d), unless it asks for the session (start: true).
     source:
       - {file: internal/acpgw/projectsrun.go, symbol: projectTool}
     artifacts:
@@ -354,6 +353,27 @@ nodes:
       - {type: code, target: "internal/harness/spendwindow_test.go", title: "internal/harness/spendwindow_test.go", relevance: "Through the tree, with no tree, a loop refused, a parent with no rounds in the window.", implies: "Rollback, or an older reader, is today's figures."}
 
   # ---- the proposal's additions
+  - id: askStepRunner
+    kind: component
+    status: current
+    group: Desk
+    title: "The ask's panel: the stream on its step"
+    summary: "A step whose owner (a delegated step's, tracked) or sub-agent works in another folder has a line under it: the folder's name, the folder and how it stands (\"fix-signup · ~/api/fix-signup · working\"), its Open going to its chat (\"Open fix-signup\"), headed \"fix-signup: <step>\". One in the ask's own folder stays How it went's. Such a stream is not under Started here, which is for the ones no step names."
+    source:
+      - {file: desk/src/asks/AskPane.tsx, symbol: runnersOf}
+    artifacts:
+      - {type: code, target: "desk/src/asks/startedhere.test.tsx", title: "desk/src/asks/startedhere.test.tsx", relevance: "A delegated step's owner in its folder is on its step, and opens its chat.", implies: "The stream a dun ask hands off (phase d) is found where the plan says it is."}
+  - id: askChatTabs
+    kind: component
+    status: current
+    group: Desk
+    title: "The Asks view's chat tabs"
+    summary: "On a laptop a chat opened from an ask (a stream it started, a step's owner, a sub-agent) opens as a tab in the main pane beside the ask's chat tab, the resource tabs' way, and the panel stays; the ask's tab goes back, the stream's tab stays until its × closes it. A file still opens beside, in the panel. A phone is unchanged: the item fills its screen. From phase c's blind trial: the panel alone changing was hard to see."
+    source:
+      - {file: desk/src/asks/AsksView.tsx, symbol: ChatTabs}
+      - {file: desk/src/asks/AskPane.tsx, symbol: chatItemOf}
+    artifacts:
+      - {type: code, target: "desk/src/asks/startedhere.test.tsx", title: "desk/src/asks/startedhere.test.tsx", relevance: "Opens as a tab beside the ask's chat; back to the ask keeps it; × closes it; a file makes none.", implies: "What changed is a tab the person sees, not only the side panel."}
   - id: askPanelChildren
     kind: component
     status: current
@@ -381,20 +401,23 @@ nodes:
       - {type: code, target: "internal/acpgw/startedby_test.go#TestSubprojectRecordsItsStarter", title: "internal/acpgw/startedby_test.go#TestSubprojectRecordsItsStarter", relevance: "Proves the record: header, projects.json, the model row, the host's tree, a rewrite keeping it, and the person's dialog naming nobody.", implies: "A change to where the starter is kept must keep this test's hand-off and rollback cases passing."}
   - id: delegateSubproject
     kind: endpoint
-    status: added
-    phase: d
+    status: current
     group: Gateway
     title: "dun_subproject from a dun session: the folder, then delegate"
-    summary: "For a dun caller the tool makes and registers the folder (start false: a worktree when no startup says otherwise) and answers the lines for its plan: delegate: spawn, folder: <path>, the startup instructions in the step's body. The engine's delegate then makes the child a plan owner of that step: SpawnedBy, a sub-plan rooted at the step, the step needing <owner>#1, tracked."
+    summary: "For a dun caller (its agent a dun one, isDunAgent) the tool makes and registers the folder with no session (start false; its projects.json entry names the caller, startedBy) and answers the lines for its plan: delegate: spawn, folder: <path>, its body the prompt and the project's startup instructions, filled in, to follow first; for: <step> names the step they go on, else a new one. The engine's delegate then makes the child a plan owner of that step: SpawnedBy, a sub-plan rooted at the step, the step needing <owner>#1, tracked. start: true keeps the session (an engine that asks for one)."
+    source:
+      - {file: internal/acpgw/projectsrun.go, symbol: delegateLines}
+      - {file: internal/acpgw/projectsrun.go, symbol: dunCaller}
     artifacts:
       - {type: doc, target: "docs/sessions.md#delegated-steps-and-tracked-steps", title: "docs/sessions.md: Delegated steps and tracked steps", relevance: "delegate: spawn with folder: already makes a linked child whose plan is the step's sub-plan.", implies: "No new start path for dun: the subproject tool hands the work to the one that is already linked."}
   - id: conductorRule
     kind: service
-    status: added
-    phase: d
+    status: current
     group: Engine
     title: "The root's rule: work elsewhere is a delegated step"
-    summary: "The root's prompt and the owner's instructions (plansvc.OwnerInstructions) say it: work a folder's rules send into a subproject or a worktree is a step delegated with folder:, never a session started beside the ask, nor a dun or claude run in bash."
+    summary: "One clause of the root's prompt (requests: the plan's steps): work a folder's rules send to a folder of its own (a subproject, a worktree) is such a step, delegated (delegate: spawn with folder:), never a session or a dun run beside yours. The owners' instructions already say how to delegate (plansvc Strategies); the clause is measured by ux/sims/s22-subproject.md, four runs before and after."
+    source:
+      - {file: internal/harness/profiles.go, text: "a folder of its own (a subproject, a worktree) is such a step"}
     artifacts:
       - {type: doc, target: "docs/product.md#model", title: "docs/product.md: Main agent", relevance: "The main agent builds the DAG and assigns owners; its own tool calls are the plan's and the hand-offs'.", implies: "A hand-off to another directory is a plan edit (delegate), not a tool that starts a peer."}
   - id: doneReview
@@ -489,6 +512,19 @@ edges:
   - {from: deskTasks, to: gwPlans, kind: reads, status: current}
   - {from: deskSpend, to: gwUsage, kind: reads, status: current}
   - {from: gwUsage, to: spendLedger, kind: calls, status: current}
+  - from: askStepRunner
+    to: deskModel
+    kind: reads
+    status: current
+    wire:
+      - {file: desk/src/asks/AskPane.tsx, text: "runnersOf(s).map((it) =>"}
+      - {file: desk/src/asks/model.ts, text: "items.push({ key: \"owner:\" + n.id"}
+  - from: askChatTabs
+    to: askStepRunner
+    kind: calls
+    status: current
+    wire:
+      - {file: desk/src/asks/AsksView.tsx, text: "chatItemOf(a, r.open)"}
   - from: askPanelChildren
     to: deskModel
     kind: reads
@@ -516,9 +552,9 @@ edges:
     status: current
     wire:
       - {file: internal/acpgw/usage.go, text: "in = s.modelSource(ctx)"}
-  - {from: gwProjectTool, to: delegateSubproject, kind: calls, status: added, phase: d}
-  - {from: delegateSubproject, to: gwSubproject, kind: calls, status: added, phase: d}
-  - {from: conductorRule, to: planSpawnEngine, kind: uses, status: added, phase: d}
+  - {from: gwProjectTool, to: delegateSubproject, kind: calls, status: current}
+  - {from: delegateSubproject, to: gwSubproject, kind: calls, status: current}
+  - {from: conductorRule, to: planSpawnEngine, kind: uses, status: current}
   - {from: doneReview, to: hostModel, kind: reads, status: added, phase: e}
   - {from: gwProjectTool, to: starterTold, kind: calls, status: added, phase: e}
   - {from: linkPeer, to: gwStarter, kind: uses, status: added, phase: f}

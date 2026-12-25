@@ -1,0 +1,19 @@
+{
+  "projects": [
+    {
+      "created": "2026-12-25T18:04:26.554150654Z",
+      "path": "@HOME@/api",
+      "status": "active",
+      "title": "api"
+    },
+    {
+      "agent": "dun.managed",
+      "created": "2026-12-25T18:04:33.352276065Z",
+      "path": "@HOME@/api/fix-signup",
+      "prompt": "Signup refuses an address with a + in it (ana+test@x.io): make validEmail in signup.js take it.",
+      "startedBy": "dun.managed:20261225-180431-1ld07rla",
+      "status": "active",
+      "title": "Signup refuses an address with a + in it (ana+test@x.io): make validEmail in…"
+    }
+  ]
+}

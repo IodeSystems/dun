@@ -318,7 +318,7 @@ func playReply(req chatRequest) (reply, call, args string) {
 		return "Done: I looked at what the step names and found nothing that needs changing. Files changed: none.", "", ""
 
 	// ---- an owner of a handed-off step
-	case strings.Contains(first, "you own the step handed to you"):
+	case strings.Contains(first, "you own the step handed to you"), strings.Contains(allLower(req), "is a step handed to you, its root"): // the brief, or today's delegate notice (plansvc owners.go)
 		return "I have the step and am working on it; I report when it is done.", "", ""
 	}
 

@@ -329,6 +329,53 @@ its step.
 - *Check*: a gateway test of the answer; a sim of a terse owner in a
   common folder whose AGENTS.md has a `## Subprojects`.
 
+*Built* (branch stream-children-d).
+- The gateway (internal/acpgw/projectsrun.go): when the caller of
+  `dun_subproject` is a session of a dun agent (`dunCaller`) and it
+  passed no `start`, the folder is made and registered with no session
+  (its projects.json entry names the caller, `startedBy`). The answer is
+  `delegateLines`: "no session started", the lines `delegate: spawn` and
+  `folder: <path>`, the prompt as the step's body, and the project's
+  startup instructions filled in, to follow first. `for: <step>` names
+  the step they go on; without it, "a new step". `start: true` keeps the
+  session (an engine that asks for one); another agent's caller is
+  unchanged, a started session with phase a's starter record.
+- The prompt: one clause in the root's `requests` (internal/harness
+  profiles.go), with the plan's steps: "work a folder's rules send to a
+  folder of its own (a subproject, a worktree) is such a step, delegated
+  (`delegate: spawn` with `folder:`), never a session or a `dun` run
+  beside yours". The owners' instructions are unchanged: plansvc's
+  Strategies already say how to delegate with `folder:`. Measured by
+  ux/sims/s22-subproject.md (its pass lines written before any run),
+  four runs on the local model before the change and four after, for a
+  blind judge.
+- The desk: a step whose owner or sub-agent works in another folder has
+  a line under it in the panel ("fix-signup · ~/api/fix-signup ·
+  working", AskPane.tsx `runnersOf`), its Open going to its chat, headed
+  "fix-signup: <step>". A stream no step names stays under Started here.
+- Fold-in from phase c's trial (opening the stream changed only the side
+  panel): on a laptop a chat opened from an ask is a tab in the main
+  pane beside the ask's chat tab, the resource tabs' way (AsksView.tsx
+  `ChatTabs`, AskPane.tsx `chatItemOf`). The panel stays, the ask's tab
+  goes back, the stream's tab stays until its × closes it. A file still
+  opens beside, in the panel. The view's layout allowed it: its main pane
+  already shows an opened item on a phone, and a phone is unchanged.
+- Fixtures: streams-d (ux/fixtures/streams-d), recorded through the desk
+  with the stub's flow (tools/ux/fixtureflows.go): the ask calls the tool,
+  imports a one-step plan, and writes the step's lines on it. Its goal is
+  ux/goals/stream-delegated.md (flow-stream-delegated-today). The streams
+  fixture's flow now passes `--start`, so it stands for the start: true
+  path.
+- *Upgrade*: an engine from before calls the tool with no `start`, and
+  since it is a dun session it gets the step's lines, which any engine's
+  plan file takes. `start: true` gives phase a's child. *Rollback*:
+  revert the gateway and the tool starts a session again. The folder and
+  projects.json entry are the same either way.
+- Tests: internal/acpgw/delegate_test.go (the answer, no session, the
+  entry, `for`, start true, a non-dun caller), tools/ux fixtureflows_test
+  (both flows, the owner's notice), desk/src/asks/startedhere.test.tsx
+  (the step's line, the tabs).
+
 **e. Done rolls up.** `stateOf` keeps an ask out of Done while a child in
 its tree has normal-priority work open. The ask reads Working (waiting on
 fix-login) while the child is busy or queued, Needs you while it waits on
