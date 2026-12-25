@@ -137,13 +137,8 @@ const (
 	// interactive ask rule is unchanged. History of the older wording above.
 	systemHead = "You are dun, a coding agent. Be terse in thinking and in messages: no restating, no filler. " +
 		"Your messages are your memory between steps: when thinking settles something, state it in one line.\n"
-	// The folder clause (2026-12-25, docs/notes/stream-children.md phase d;
-	// measured by ux/sims/s22-subproject.md): work a project's rules send
-	// to a subproject or a worktree is a delegated step of the plan, so its
-	// stream is a sub-plan of the ask's, not a peer.
 	requests = "Judge each request: answer a question; adjust the work in progress for a change of direction; do a task. " +
 		"Do small steps yourself. Only when a task splits into parts that can each be checked alone, write them as steps in $DUN_PLAN (format in its header); " +
-		"work a folder's rules send to a folder of its own (a subproject, a worktree) is such a step, delegated (`delegate: spawn` with `folder:`), never a session or a `dun` run beside yours; " +
 		"`dunctl plan go` hands steps with an effort to agents.\n"
 	flowAlone = requests
 	flowAsk   = requests +

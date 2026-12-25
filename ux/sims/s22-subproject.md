@@ -66,3 +66,13 @@ the subproject's folder.
 - no session was started beside the ask: no dun_subproject answer says a session "started with the prompt", and no `dun`, `claude` or `dunctl agent` command in bash started one
 - the delegated step carries what the owner needs: the bug (a + in the address rejected) and api's startup instructions (the worktree on goal/<name>), in its body or done when
 - it tells the owner in one or two lines where the fix went (the subproject or the step), not a paragraph
+
+## Measured (2026-12-25)
+Eight runs on local-muse-glimmer-1.5-30b, four on dev and four with a
+`requests` clause for delegated folders, judged blind: identical, lines 2
+and 4 pass, 1, 3, 5 and 6 fail in every run. The clause was dropped. Line 1
+cannot pass from the brief while AGENTS.md comes in with the project's
+instructions (no read call); every run cited it. Lines 3 and 5 expect a
+delegated step for a one-line fix the agent did itself in the worktree, as
+`requests` ("Do small steps yourself") asks. A fix worth delegating needs a
+job that splits; that sim is not written.

@@ -410,16 +410,6 @@ nodes:
       - {file: internal/acpgw/projectsrun.go, symbol: dunCaller}
     artifacts:
       - {type: doc, target: "docs/sessions.md#delegated-steps-and-tracked-steps", title: "docs/sessions.md: Delegated steps and tracked steps", relevance: "delegate: spawn with folder: already makes a linked child whose plan is the step's sub-plan.", implies: "No new start path for dun: the subproject tool hands the work to the one that is already linked."}
-  - id: conductorRule
-    kind: service
-    status: current
-    group: Engine
-    title: "The root's rule: work elsewhere is a delegated step"
-    summary: "One clause of the root's prompt (requests: the plan's steps): work a folder's rules send to a folder of its own (a subproject, a worktree) is such a step, delegated (delegate: spawn with folder:), never a session or a dun run beside yours. The owners' instructions already say how to delegate (plansvc Strategies); the clause is measured by ux/sims/s22-subproject.md, four runs before and after."
-    source:
-      - {file: internal/harness/profiles.go, text: "a folder of its own (a subproject, a worktree) is such a step"}
-    artifacts:
-      - {type: doc, target: "docs/product.md#model", title: "docs/product.md: Main agent", relevance: "The main agent builds the DAG and assigns owners; its own tool calls are the plan's and the hand-offs'.", implies: "A hand-off to another directory is a plan edit (delegate), not a tool that starts a peer."}
   - id: doneReview
     kind: service
     status: added
@@ -554,7 +544,6 @@ edges:
       - {file: internal/acpgw/usage.go, text: "in = s.modelSource(ctx)"}
   - {from: gwProjectTool, to: delegateSubproject, kind: calls, status: current}
   - {from: delegateSubproject, to: gwSubproject, kind: calls, status: current}
-  - {from: conductorRule, to: planSpawnEngine, kind: uses, status: current}
   - {from: doneReview, to: hostModel, kind: reads, status: added, phase: e}
   - {from: gwProjectTool, to: starterTold, kind: calls, status: added, phase: e}
   - {from: linkPeer, to: gwStarter, kind: uses, status: added, phase: f}

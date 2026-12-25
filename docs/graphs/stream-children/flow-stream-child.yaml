@@ -97,7 +97,7 @@ nodes:
       phase d, and still for another agent or start: true, a
       gateway-started child linked by its starter (phase a). Either way
       the stream is in the ask's tree.
-    serves: [gwProjectTool, delegateSubproject, conductorRule, planSpawnEngine, dundPlanSpawn]
+    serves: [gwProjectTool, delegateSubproject, planSpawnEngine, dundPlanSpawn]
     artifacts:
       - {type: doc, target: "docs/sessions.md#delegated-steps-and-tracked-steps", title: "docs/sessions.md: Delegated steps and tracked steps", relevance: "A delegated step's owner holds a plan rooted at the step; the step needs its root.", implies: "The reply names the step: the stream is the ask's step 2, not a session beside it."}
   - id: panelChild
@@ -135,7 +135,7 @@ nodes:
 
 edges:
   - {from: askOpen, to: typed, kind: type, label: "fix the login bug in api", step: 2, spec: stream-child.proposed.2, status: current, serves: [deskStart]}
-  - {from: typed, to: delegated, kind: key, label: Enter, step: 3, spec: stream-child.proposed.3, status: current, serves: [deskStart, gwProjectTool, delegateSubproject, conductorRule, planSpawnEngine, dundPlanSpawn]}
+  - {from: typed, to: delegated, kind: key, label: Enter, step: 3, spec: stream-child.proposed.3, status: current, serves: [deskStart, gwProjectTool, delegateSubproject, planSpawnEngine, dundPlanSpawn]}
   - {from: delegated, to: panelChild, kind: click, label: "Plan & artifacts", step: 4, spec: stream-child.proposed.4, status: current, serves: [askStepRunner, deskModel]}
   - {from: panelChild, to: childChat, kind: click, label: "Open fix-login", step: 5, spec: stream-child.proposed.5, status: current, serves: [askStepRunner, askChatTabs, deskModel, chatUpLink]}
   - {from: childChat, to: askAgain, kind: click, label: "Fix the login bug in api", step: 6, spec: stream-child.proposed.6, status: current, serves: [chatUpLink]}

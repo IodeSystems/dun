@@ -74,7 +74,7 @@ nodes:
     status: added
     title: "The ask open: the owner on its step"
     summary: "Its chat (\"I handed fix-signup to an owner of its own: step 1 of the plan, in api/fix-signup…\"), and beside it the panel: Plan, step 1 \"Fix signup in api\", under it \"fix-signup · ~/api/fix-signup · working\" with Open. Started here is not there: no stream without a step."
-    serves: [askStepRunner, deskModel, delegateSubproject, conductorRule]
+    serves: [askStepRunner, deskModel, delegateSubproject]
     states:
       - fixture: streams-d
         variant: typical

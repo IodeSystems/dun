@@ -106,14 +106,8 @@ nodes:
     source:
       - {file: internal/acpgw/projectsrun.go, symbol: delegateLines}
       - {file: internal/acpgw/projectsrun.go, symbol: dunCaller}
-  - id: conductorRule
-    kind: service
-    status: current
-    group: Engine
-    title: "The root's rule: work elsewhere is a delegated step"
-    summary: "One clause of the root's prompt (requests: the plan's steps): work a folder's rules send to a folder of its own (a subproject, a worktree) is such a step, delegated (delegate: spawn with folder:), never a session or a dun run beside yours. Measured by ux/sims/s22-subproject.md."
-    source:
-      - {file: internal/harness/profiles.go, text: "a folder of its own (a subproject, a worktree) is such a step"}
+    artifacts:
+      - {type: doc, target: "docs/sessions.md#delegated-steps-and-tracked-steps", title: "docs/sessions.md: Delegated steps and tracked steps", relevance: "delegate: spawn with folder: already makes a linked child whose plan is the step's sub-plan.", implies: "No new start path for dun: the subproject tool hands the work to the one that is already linked."}
   - id: askPanelChildren
     kind: component
     status: current
@@ -489,7 +483,6 @@ edges:
       - {file: desk/src/asks/AsksView.tsx, text: "chatItemOf(a, r.open)"}
   - {from: gwProjectTool, to: delegateSubproject, kind: calls, status: current}
   - {from: delegateSubproject, to: gwSubproject, kind: calls, status: current}
-  - {from: conductorRule, to: planSpawnEngine, kind: uses, status: current}
   - from: askPanelChildren
     to: deskModel
     kind: reads

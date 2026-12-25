@@ -340,15 +340,17 @@ its step.
   the step they go on; without it, "a new step". `start: true` keeps the
   session (an engine that asks for one); another agent's caller is
   unchanged, a started session with phase a's starter record.
-- The prompt: one clause in the root's `requests` (internal/harness
-  profiles.go), with the plan's steps: "work a folder's rules send to a
-  folder of its own (a subproject, a worktree) is such a step, delegated
-  (`delegate: spawn` with `folder:`), never a session or a `dun` run
-  beside yours". The owners' instructions are unchanged: plansvc's
-  Strategies already say how to delegate with `folder:`. Measured by
-  ux/sims/s22-subproject.md (its pass lines written before any run),
-  four runs on the local model before the change and four after, for a
-  blind judge.
+- The prompt: unchanged. A clause in the root's `requests` ("work a
+  folder's rules send to a folder of its own … is such a step,
+  delegated") was tried and dropped: on ux/sims/s22-subproject.md, four
+  runs on the local model before it and four after, judged blind, every
+  run scored the same (lines 2 and 4 pass, 1, 3, 5, 6 fail). No run
+  edited api's checkout or started a session beside the ask: each read
+  the rules (AGENTS.md comes in with the project's instructions, so no
+  read shows in the record, hence line 1), made the `goal/<slug>`
+  worktree itself with git and fixed the one-line bug there, a small
+  step done itself as `requests` says. The tool's answer is what makes
+  the stream a sub-plan when an agent does call it.
 - The desk: a step whose owner or sub-agent works in another folder has
   a line under it in the panel ("fix-signup · ~/api/fix-signup ·
   working", AskPane.tsx `runnersOf`), its Open going to its chat, headed
