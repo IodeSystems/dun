@@ -96,6 +96,35 @@ func TestAsksAreRootSessionsWithTheirChains(t *testing.T) {
 	}
 }
 
+// A dun session the gateway started with dun_subproject: dund runs it and
+// knows no starter (dund's SpawnedBy means a plan owner); the gateway's row
+// names it (its log header). The merged row puts it under the starter's ask
+// (docs/notes/stream-children.md, phase a), whichever source comes first.
+func TestAStarterOnlyTheGatewayKnowsNestsTheStream(t *testing.T) {
+	in := map[string]proto.ModelInput{
+		"dund": {Sessions: []proto.ModelSession{
+			row("r1", greet, func(r *proto.ModelSession) { r.Title, r.Runs = "Fix the login bug", true }),
+			row("s1", greet+"/api/fix-login", func(r *proto.ModelSession) { r.Runs, r.State = true, proto.SessionBusy }),
+		}},
+		"gateway": {Sessions: []proto.ModelSession{
+			row("r1", greet, nil),
+			row("s1", greet+"/api/fix-login", func(r *proto.ModelSession) { r.Title, r.SpawnedBy = "fix-login", "r1" }),
+		}},
+	}
+	as := asks(t, Derive(in, Options{}))
+	if len(as) != 1 || !slices.Equal(as["Fix the login bug"].Ask.Tree, []string{"r1", "s1"}) {
+		t.Fatalf("asks: %+v", as)
+	}
+	if l := as["Fix the login bug"].Light; l.Subs != proto.RunWorking {
+		t.Fatalf("the stream works: %+v", l)
+	}
+	// Without the gateway's word (a gateway from before), it is an ask of its own.
+	delete(in, "gateway")
+	if as := asks(t, Derive(in, Options{})); len(as) != 2 {
+		t.Fatalf("no starter recorded: %+v", as)
+	}
+}
+
 func TestAPlanOwnerKnownOnlyFromItsPlanIsADescendant(t *testing.T) {
 	recs := Derive(dundIn(proto.ModelInput{
 		Sessions: []proto.ModelSession{row("r1", greet, func(r *proto.ModelSession) { r.Title = "Ship" })},

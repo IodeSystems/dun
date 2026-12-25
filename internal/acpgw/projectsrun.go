@@ -204,6 +204,10 @@ type subprojectReq struct {
 	Agent    string `json:"agent,omitempty"`
 	Worktree bool   `json:"worktree,omitempty"` // only with no startup instructions
 	Start    *bool  `json:"start,omitempty"`    // default true
+	// From is the session that asks for it ("<agent>:<session>"): set by
+	// dun_subproject only, never read from the route's body, so the
+	// person's own New subproject names no starter and stays a root.
+	From string `json:"-"`
 }
 
 type subprojectRes struct {
@@ -330,7 +334,7 @@ func (s *Server) newSubproject(ctx context.Context, req subprojectReq) (subproje
 			return subprojectRes{}, err
 		}
 	}
-	e := &projectEntry{Path: path, Title: res.Title, Prompt: prompt, Status: statusActive, Created: time.Now().UTC(), Agent: agent, Branch: res.Branch}
+	e := &projectEntry{Path: path, Title: res.Title, Prompt: prompt, Status: statusActive, Created: time.Now().UTC(), Agent: agent, Branch: res.Branch, StartedBy: req.From}
 	parentTitle := ""
 	err = h.update(func(f *projectsFile) error {
 		parentTitle = f.titleAt(parent)
@@ -349,7 +353,7 @@ func (s *Server) newSubproject(ctx context.Context, req subprojectReq) (subproje
 			blocks = append(blocks, instrPromptBlock(sectionStartup, parentTitle, c.StartupFrom, head, fillProject(c.Startup, e)))
 		}
 		blocks = append(blocks, textBlock(prompt))
-		sid, err := a.startPrompted(ctx, path, blocks, func(sid string) {
+		sid, err := a.startPromptedBy(ctx, path, req.From, blocks, func(sid string) {
 			_ = h.update(func(f *projectsFile) error {
 				if x := f.find(path); x != nil {
 					x.Sessions = append(x.Sessions, agent+":"+sid)
@@ -381,7 +385,14 @@ func (s *Server) sessionName(ctx context.Context, agent, sid string) string {
 // sends blocks as its first prompt (promptAs); before is told the session's
 // id before the prompt goes.
 func (a *Agent) startPrompted(ctx context.Context, cwd string, blocks []json.RawMessage, before func(sid string)) (string, error) {
-	w := &msgWaiter{id: "project-" + newConnID(), wake: make(chan struct{}, 1)}
+	return a.startPromptedBy(ctx, cwd, "", blocks, before)
+}
+
+// startPromptedBy is startPrompted for a session another one starts:
+// startedBy ("<agent>:<session>") goes on the new session's log header
+// (logHeader.SpawnedBy), so the model puts it under its starter's ask.
+func (a *Agent) startPromptedBy(ctx context.Context, cwd, startedBy string, blocks []json.RawMessage, before func(sid string)) (string, error) {
+	w := &msgWaiter{id: "project-" + newConnID(), wake: make(chan struct{}, 1), startedBy: startedBy}
 	ictx, cancel := context.WithTimeout(ctx, initTimeout+5*time.Second)
 	defer cancel()
 	if _, err := a.initialize(ictx, w, json.RawMessage(`{"protocolVersion":1,"clientCapabilities":{}}`)); err != nil {
@@ -758,7 +769,11 @@ func (s *Server) projectTool(ctx context.Context, b mcpBinding, name string, raw
 				return notIn(), true
 			}
 		}
-		res, err := s.newSubproject(ctx, subprojectReq{Parent: parent, Prompt: p.Prompt, Slug: p.Slug, Agent: p.Agent, Start: p.Start})
+		from := ""
+		if b.sid != "" {
+			from = b.agent + ":" + b.sid // the caller: what it starts is its child (docs/notes/stream-children.md)
+		}
+		res, err := s.newSubproject(ctx, subprojectReq{Parent: parent, Prompt: p.Prompt, Slug: p.Slug, Agent: p.Agent, Start: p.Start, From: from})
 		if err != nil {
 			return toolErr(err.Error()), true
 		}

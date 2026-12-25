@@ -546,16 +546,27 @@ func (s *Server) putModelSource(force bool) {
 // closes and, for the ones it holds, where they stand; its own tasks; the
 // live requests it holds open.
 func (s *Server) modelSource(ctx context.Context) proto.ModelInput {
+	// The agents first: detection may add one (a managed dun no
+	// agents.json names, as the installer leaves it), and the logs read
+	// next are only the known agents'. Read after it, a gateway's first put
+	// at its start had none of its logs, nor anything they alone say (a
+	// stream's starter, a title), until a log changed.
+	dunA := s.dunAgent(ctx)
 	rows, _ := s.loggedSessions()
 	if more, _ := s.dundRows(ctx, dundListN, rows); len(more) > 0 {
 		rows = append(rows, more...)
 	}
 	s.markRows(rows)
 	in := proto.ModelInput{}
-	if a := s.dunAgent(ctx); a != nil {
-		in.Agent = a.Name
+	if dunA != nil {
+		in.Agent = dunA.Name
 	}
 	idOf := map[[2]string]string{} // (agent, session) → the model's id
+	type startedRow struct {
+		i  int    // its row in in.Sessions
+		by string // its log header's spawnedBy
+	}
+	var started []startedRow
 	dun := map[string]bool{}
 	for _, a := range s.agentList() {
 		dun[a.Name] = s.isDunAgent(a)
@@ -589,7 +600,24 @@ func (s *Server) modelSource(ctx context.Context) proto.ModelInput {
 			a.mu.Unlock()
 		}
 		idOf[[2]string{r.Agent, r.SessionID}] = ms.ID
+		if ms.SpawnedBy == "" && r.StartedBy != "" {
+			started = append(started, startedRow{len(in.Sessions), r.StartedBy})
+		}
 		in.Sessions = append(in.Sessions, ms)
+	}
+	// Who started a session, as the gateway recorded it (its log header's
+	// spawnedBy), by the starter's model id: the model then puts it under
+	// the starter's ask (hostmodel nodesOf). Only a starter among these rows:
+	// one the host does not know would leave the session in no ask at all,
+	// so it stays a root, as before (docs/notes/stream-children.md, phase a).
+	for _, st := range started {
+		agent, sid, ok := strings.Cut(st.by, ":")
+		if !ok {
+			continue
+		}
+		if id := idOf[[2]string{agent, sid}]; id != "" && id != in.Sessions[st.i].ID {
+			in.Sessions[st.i].SpawnedBy = id
+		}
 	}
 	in.Listing = s.tasks.listing()
 	for _, l := range s.liveAsks() {

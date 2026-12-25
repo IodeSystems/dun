@@ -366,9 +366,13 @@ const (
 // for the reply. Its send runs with a.mu held: it only queues.
 type msgWaiter struct {
 	sid, id string
-	mu      sync.Mutex
-	q       []msg
-	wake    chan struct{}
+	// startedBy: the session this client starts a session for
+	// ("<agent>:<session>"; projectsrun.go startPromptedBy), kept on the
+	// new session's log header.
+	startedBy string
+	mu        sync.Mutex
+	q         []msg
+	wake      chan struct{}
 }
 
 func (w *msgWaiter) send(m msg) {

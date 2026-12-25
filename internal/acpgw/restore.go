@@ -90,7 +90,8 @@ func (a *Agent) restore(c peer, m msg) bool {
 	s.info = nil
 	s.pin = pin
 	s.profile = saved.hdr.Profile // workstyle.go
-	if saved.hdr.Outbox != nil {  // outboxtoggle.go
+	s.startedBy = saved.hdr.SpawnedBy
+	if saved.hdr.Outbox != nil { // outboxtoggle.go
 		s.outbox = *saved.hdr.Outbox
 	} else {
 		s.outbox = a.outboxDefault()

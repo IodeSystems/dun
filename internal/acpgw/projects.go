@@ -76,6 +76,9 @@ type projectEntry struct {
 	Done    time.Time `json:"done,omitzero"`
 	Agent   string    `json:"agent,omitempty"`
 	Branch  string    `json:"branch,omitempty"` // the worktree the gateway made, with no startup instructions
+	// StartedBy is the session whose dun_subproject made it
+	// ("<agent>:<session>"); "" for the person's own, and before it.
+	StartedBy string `json:"startedBy,omitempty"`
 	// Sessions started for it, "<agent>:<session id>", oldest first.
 	Sessions []string        `json:"sessions,omitempty"`
 	Teardown *teardownState  `json:"teardown,omitempty"`

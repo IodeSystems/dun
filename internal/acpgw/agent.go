@@ -268,6 +268,10 @@ type session struct {
 	// outbox: the outbox is on for it (outboxtoggle.go), fixed when it
 	// started.
 	outbox bool
+	// startedBy is the session that started it ("<agent>:<session>"), kept
+	// in its log's header (logHeader.SpawnedBy): set from the gateway's own
+	// client that made it (msgWaiter.startedBy), or from the log.
+	startedBy string
 	// The side bar's (sidebar.go): side is what its messages say of it,
 	// seeded once from its log window (sideSeeded); kick says its row
 	// changed (nil: nothing listens).
@@ -1435,6 +1439,9 @@ func (a *Agent) answered(o *outReq, m msg) {
 			s.fresh = true // names.go: its first turn's end may nudge it
 			s.profile = o.profile
 			s.outbox = o.outbox
+			if w, ok := o.from.(*msgWaiter); ok && w.startedBy != "" {
+				s.startedBy = w.startedBy // projectsrun.go startPromptedBy
+			}
 		}
 		if s.pin == nil {
 			s.pin = a.pinOf(o.proc) // pin.go

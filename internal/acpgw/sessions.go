@@ -72,6 +72,10 @@ type loggedSession struct {
 	// person; proto.SessionSummary.SpawnedBy): the Asks view puts the
 	// owner under the ask that spawned it (docs/asks.md "The agent chain").
 	SpawnedBy string `json:"spawnedBy,omitempty"`
+	// StartedBy is who started it as the gateway recorded it (its log
+	// header's spawnedBy: "<agent>:<session>"), apart from dund's SpawnedBy,
+	// which means a plan owner (docs/notes/stream-children.md).
+	StartedBy string `json:"startedBy,omitempty"`
 	// An agent's own sessions (listed.go): Listed marks one its session/list
 	// gave; InUse, one that looks open in another client (Claude Code's
 	// registry holds it, or it changed within two minutes): the desk offers
@@ -275,7 +279,7 @@ func scanLog(path string) (loggedSession, bool) {
 	if json.Unmarshal(first, &h) != nil || h.Version != 1 || h.SessionID == "" {
 		return row, false
 	}
-	row.SessionID, row.Cwd, row.AgentSessionID = h.SessionID, h.Cwd, h.AgentSessionID
+	row.SessionID, row.Cwd, row.AgentSessionID, row.StartedBy = h.SessionID, h.Cwd, h.AgentSessionID, h.SpawnedBy
 	var prompt strings.Builder
 	inPrompt := true // the first prompt is its chunks until another kind of entry
 	row.empty = true // until a message turns up

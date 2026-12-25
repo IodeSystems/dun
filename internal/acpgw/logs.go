@@ -57,6 +57,13 @@ type logHeader struct {
 	// numbered from it in line order, so a rewritten log's pages keep their
 	// seqs. 0 in logs written before windows: they number from 1.
 	FirstSeq int64 `json:"firstSeq,omitempty"`
+	// SpawnedBy is the session that started this one, "<agent>:<session>"
+	// as this gateway knows it: a subproject's session that another
+	// session's dun_subproject started (projectsrun.go). "" for any other,
+	// and in logs from before it: such a session is a root, as before. The
+	// model reads it (model.go modelSource) to put the session under the
+	// ask that started it (docs/notes/stream-children.md, phase a).
+	SpawnedBy string `json:"spawnedBy,omitempty"`
 }
 
 // logStore is an agent's logs: <Home>/logs/<agent>/<session>.jsonl. Off
@@ -181,7 +188,7 @@ func writeLog(path string, s *session, logf func(string, ...any)) (*logFile, err
 	if len(s.logSeqs) > 0 {
 		firstSeq = s.logSeqs[0]
 	}
-	hdr, _ := json.Marshal(logHeader{Version: 1, SessionID: s.id, AgentSessionID: s.agentID, Cwd: s.cwd, Info: s.info, Agent: s.pin, Profile: s.profile, Outbox: &s.outbox, FirstSeq: firstSeq})
+	hdr, _ := json.Marshal(logHeader{Version: 1, SessionID: s.id, AgentSessionID: s.agentID, Cwd: s.cwd, Info: s.info, Agent: s.pin, Profile: s.profile, Outbox: &s.outbox, FirstSeq: firstSeq, SpawnedBy: s.startedBy})
 	_, _ = lf.w.Write(append(hdr, '\n'))
 	for _, m := range s.log {
 		b := m.bytes()
@@ -230,7 +237,15 @@ func (a *Agent) startLog(s *session) {
 	}
 	s.disk.close()
 	s.disk = nil
-	lf, err := writeLog(a.logs.path(s.id), s, a.logf)
+	path := a.logs.path(s.id)
+	if s.startedBy == "" {
+		// A log written afresh (a session/load's replay, a rewrite after a
+		// restart) keeps who started the session: it is the log's only copy.
+		if h, ok := readLogHeader(path); ok && h.SessionID == s.id {
+			s.startedBy = h.SpawnedBy
+		}
+	}
+	lf, err := writeLog(path, s, a.logf)
 	if err != nil {
 		a.logf("dun-acp: %s: session %s's log: %v", a.Name, s.id, err)
 		return
