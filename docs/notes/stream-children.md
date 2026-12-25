@@ -402,6 +402,54 @@ starter, one message and one hop (starterTold). A dun owner's
 - *Check*: hostmodel tests (open, idle, archived children), and the F12
   trial with a child.
 
+*Built* (branch stream-children-e; Carl 2026-12-25: at any depth,
+docs/product.md "Done is an act"). The done review and the starter told
+(doneReview, starterTold) are not in it: they are phase e2 in the graphs.
+- The host's model (internal/hostmodel derive.go `waitPath`): an ask is
+  not Done while any node under it, at any depth, has normal work open.
+  A node counts on its own when it is spawned (a delegated owner, a
+  stream the gateway started), not a hosted sub-agent, whose work is its
+  parent's steps; it is walked through either way. With a plan, it is
+  open while a normal-priority step is not done or dropped (C5 at each
+  level). With none, it is open while its subproject's outcome is not
+  done: none told yet, open, or blocked. Closed by the person, or its
+  subproject done (dun_project_status done, the Projects mode's Done),
+  it is done. The ask reads Working, its signal the path to the deepest
+  open node ("waiting on fix-signup › add-tests", each by its folder
+  where it works in another than its parent's), and `AskView.Waits` that
+  path, top-down. The walk sees each node once, so a loop or a node
+  reached twice costs nothing more; it is the tree's size, inside the
+  derive, and idle does no work (TestModelIdleDoesNoWork). A closed root
+  is Done whatever its children hold, as before.
+- The gateway (internal/acpgw projects.go `outcomes`, model.go): each
+  session started for a subproject carries `ModelSession.Outcome`
+  (active, open, blocked, done) from its projects.json entry, read at
+  every put; a change to projects.json puts the model again
+  (`projectHub.changed`).
+- The desk (asks/AskPane.tsx `waitOf`): the panel leads with one line,
+  "Waiting on fix-signup › add-tests", Open on the right going to the
+  deepest node's chat (a Started here chat or a step's owner; a tab
+  beside the ask's). The row's signal is the host's.
+- *Upgrade and stages*: each is new beside old. The proto fields are
+  lenient (an old reader ignores them). A gateway from before sends no
+  Outcome, so a child with no plan is not counted, only the plans; an
+  old dund ignores Outcome and Waits; an old desk draws the signal
+  ("waiting on fix-login") and no line. Old asks with no children and
+  children recorded before phase a (roots) are unchanged. What changes:
+  an ask whose stream told nothing (the streams fixture's) or whose
+  delegated owner's plan is open now reads Working; closing the child,
+  or its subproject's Done, settles it.
+- *Hand-off*: the outcome is the file's, so a gateway restart reads the
+  same (tested: a new hub on the same home).
+- *Rollback*: revert, and asks read Done as before; the file is
+  unchanged.
+- Tests: internal/hostmodel/rollup_test.go (only the grandchild open,
+  the deepest named, a low-priority grandchild, a loop and a node
+  reached twice, a child with no plan for each outcome and closed, a
+  hosted sub-agent, a closed ask), internal/acpgw/outcome_test.go (the
+  row's outcome as told, and after a restart), desk/src/asks/waiting.test.tsx.
+  The trial: ux/goals/stream-waiting.md (flow-stream-waiting-today).
+
 **f. Put an existing peer under an ask, at the person's word only.** On a
 root chat, the person picks the ask it belongs to. The gateway writes its
 starter (as phase a would have), a cycle is refused, and the same act

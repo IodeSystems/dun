@@ -10,7 +10,8 @@ summary: >-
   the ask's spend includes it (c). Done (e) is not a click: the ask reads
   Working while the child's normal work is open. Built through d: phase
   d's part is walked on the streams-d fixture (flow-stream-delegated-today,
-  ux/goals/stream-delegated.md); e is still a proposal.
+  ux/goals/stream-delegated.md); e's on the streams fixture
+  (flow-stream-waiting-today, ux/goals/stream-waiting.md).
 structure: stream-children
 goal: docs/graphs/stream-children/goals/stream-child.md
 view: proposed

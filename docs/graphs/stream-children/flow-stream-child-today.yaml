@@ -60,7 +60,7 @@ nodes:
     kind: screen-state
     status: changed
     title: "api's asks: one, the stream in it"
-    summary: "Done: \"Fix the login bug in api\", its row's words \"I started fix-login, a stream of its own…\", fix-login a link that opens the stream beside the ask's chat (phase c). Was: a second ask, the stream (\"Fix the login bug in api: sign-in fails\"), a peer beside it."
+    summary: "One ask, \"Fix the login bug in api\", fix-login a link in its row that opens the stream beside the ask's chat (phase c); since phase e it is under Working, \"waiting on fix-login\", the stream having told no outcome (flow-stream-waiting-today). Was: a second ask, the stream (\"Fix the login bug in api: sign-in fails\"), a peer beside it."
     serves: [deskModel, gwModel, gwStarter, hostModel]
     states:
       - fixture: streams

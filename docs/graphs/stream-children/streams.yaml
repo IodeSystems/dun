@@ -74,6 +74,7 @@ nodes:
       - {file: desk/src/model/store.ts, symbol: readModel}
       - {file: desk/src/model/asks.ts, symbol: asksFromModels}
       - {file: desk/src/asks/model.ts, symbol: childrenOf}
+      - {file: desk/src/asks/model.ts, symbol: waitWords}
     artifacts:
       - {type: code, target: "desk/src/model/store.ts#readModel", title: "desk/src/model/store.ts#readModel", relevance: "The view's trees are the host's records: a chat's parent there is the only tree the desk draws.", implies: "A child recorded in the host's model appears under its ask with no desk change; one that is not stays a peer ask."}
   - id: askStepRunner
@@ -108,6 +109,39 @@ nodes:
       - {file: internal/acpgw/projectsrun.go, symbol: dunCaller}
     artifacts:
       - {type: doc, target: "docs/sessions.md#delegated-steps-and-tracked-steps", title: "docs/sessions.md: Delegated steps and tracked steps", relevance: "delegate: spawn with folder: already makes a linked child whose plan is the step's sub-plan.", implies: "No new start path for dun: the subproject tool hands the work to the one that is already linked."}
+  - id: gwProjectStatus
+    kind: endpoint
+    status: current
+    group: Gateway
+    title: "dun_project_status, and Done in the Projects mode"
+    summary: "A subproject's agent reports its outcome (done, open with a reason, blocked with the question), usually at the end of its teardown; the person's Done in the Projects mode marks it done. Each is written to the subproject's projects.json entry: its status (active, finishing, done) and its last outcome. Nothing reads the outcome into the ask: its starter's ask reads Done whatever the child said."
+    source:
+      - {file: internal/acpgw/projectsrun.go, symbol: report}
+      - {file: internal/acpgw/projectsrun.go, text: "case \"dun_project_status\":"}
+    artifacts:
+      - {type: code, target: "internal/acpgw/outcome_test.go#TestASubprojectSessionCarriesItsOutcome", title: "TestASubprojectSessionCarriesItsOutcome", relevance: "A subproject's session reads active until dun_project_status tells blocked, open or done, and reads the same after a restart.", implies: "The roll-up waits on what the stream told; a stream that never tells holds its ask until the person closes the project."}
+  - id: gwProjectsFile
+    kind: store
+    status: current
+    group: Gateway
+    title: "projects.json: a subproject's entry"
+    summary: "Per folder: its title and prompt, its status (active, finishing, done), the last outcome an agent reported, the sessions started for it (\"<agent>:<session>\"), its teardown, and since phase a who started it (startedBy). Written under one lock (projectHub.update), read at every request: a gateway restart reads the same entries."
+    source:
+      - {file: internal/acpgw/projects.go, symbol: projectEntry}
+    artifacts:
+      - {type: code, target: "internal/acpgw/projects.go#outcomes", title: "internal/acpgw/projects.go#outcomes", relevance: "Each subproject session's outcome, from its entry: done when the project is, else what it told (open, blocked), else active.", implies: "The outcome is the file's, so it survives a gateway restart; a change to an entry marks the model (projectHub.changed)."}
+  - id: askState
+    kind: component
+    status: current
+    group: Desk
+    title: "An ask's state and its line: the row and the panel"
+    summary: "The host's AskView, drawn: the ask's row in its group (Needs you, Working, Done) with its signal, and the panel's head (\"Done. Nothing needs you here.\" when done). Since phase e an ask kept from Done by work it started says so in one line leading the panel, \"Waiting on fix-signup › add-tests\" (the path to the deepest open node), its Open on the right going to that node's chat (a tab beside the ask's); its row's signal is the host's, \"waiting on fix-signup › add-tests\". No chip, no box."
+    source:
+      - {file: desk/src/asks/AskPane.tsx, text: "Done. Nothing needs you here."}
+      - {file: desk/src/asks/AsksView.tsx, symbol: signalWords}
+      - {file: desk/src/asks/AskPane.tsx, symbol: waitOf}
+    artifacts:
+      - {type: code, target: "desk/src/asks/waiting.test.tsx", title: "desk/src/asks/waiting.test.tsx", relevance: "The panel's first line names the path to the deepest open node and how it stands, its Open last and going to that node; no line when nothing is open.", implies: "The words are the host's path (AskView.waits); the desk only names and draws it."}
   - id: askPanelChildren
     kind: component
     status: current
@@ -217,11 +251,12 @@ nodes:
     status: current
     group: Gateway
     title: "The gateway's model source and /model"
-    summary: "Puts the gateway's sessions (its logs; a non-dun agent's too) to dund as a model source, and serves dund's derived records to the desk. Parent and SpawnedBy as dund said them; when dund's row names no spawner, SpawnedBy is the starter its log header names (gwStarter), by the starter's model id, if the starter is among its rows; one it does not know leaves the session a root. The host's model (mergeSessions, field by field) then nests the stream under its ask, for any agent; dund's own spawned_by, a plan owner's, is untouched."
+    summary: "Puts the gateway's sessions (its logs; a non-dun agent's too) to dund as a model source, and serves dund's derived records to the desk. Parent and SpawnedBy as dund said them; when dund's row names no spawner, SpawnedBy is the starter its log header names (gwStarter), by the starter's model id, if the starter is among its rows; one it does not know leaves the session a root. The host's model (mergeSessions, field by field) then nests the stream under its ask, for any agent; dund's own spawned_by, a plan owner's, is untouched. Since phase e a session started for a subproject carries its state (ModelSession.Outcome: active, open, blocked, done), from its projects.json entry by the sessions listed there, read at every put (so a restart reads the same), and a change to the file puts it again (projectHub.changed)."
     source:
       - {file: internal/acpgw/model.go, symbol: modelSource}
       - {file: internal/acpgw/model.go, symbol: putModelSource}
       - {file: internal/acpgw/model.go, symbol: serveModel}
+      - {file: internal/acpgw/projects.go, symbol: outcomes}
     artifacts:
       - {type: code, target: "internal/acpgw/model.go#modelSource", title: "internal/acpgw/model.go#modelSource", relevance: "The gateway's rows go into the host's model as a source; SpawnedBy is dund's, else the gateway's own starter.", implies: "A non-dun agent's child (a Claude Code session) is linked only by the field the gateway fills here; dund's meaning (a plan owner) is never set by it."}
   - id: gwStarter
@@ -386,20 +421,30 @@ nodes:
     summary: >-
       Derives every chat with its parent (Parent, the id's shape, else
       SpawnedBy when it is a session) and each root's tree, so a plan owner
-      is in its spawner's ask. The ask's state reads the tree for asks and
-      for work under way, but a child whose plan is open and idle does not
-      keep the ask from Done, and a closed root is Done whatever its
-      children hold.
+      is in its spawner's ask. An ask is not Done while any node under it,
+      at any depth, has normal work open (phase e; docs/product.md "Done is
+      an act"): a spawned chat (a delegated owner, a stream the gateway
+      started; not a hosted sub-agent, whose work is its parent's steps)
+      with a normal-priority step open, or with no plan and its subproject's
+      outcome not done (none told, open, blocked). Closed by the person, or
+      its subproject done, it is done; a low-priority step does not hold it
+      (C5); a row with no subproject state and no plan is not counted. The
+      ask then reads Working, its signal the path to the deepest open node
+      ("waiting on fix-signup › add-tests"), its AskView's Waits that path.
+      The walk sees each node once (a loop, a node reached twice), the
+      tree's size. A closed root is Done whatever its children hold.
     source:
       - {file: internal/hostmodel/derive.go, symbol: nodesOf}
       - {file: internal/hostmodel/derive.go, symbol: treesOf}
       - {file: internal/hostmodel/derive.go, symbol: stateOf}
+      - {file: internal/hostmodel/derive.go, symbol: waitPath}
       - {file: internal/dund/model.go, symbol: modelInput}
       - {file: internal/dund/model.go, symbol: deriveMarked}
     stuck: "Done does not roll up: an ask reads Done while a child's normal work is open."
     stuck_at:
       - {file: internal/hostmodel/derive.go, text: "if root.row != nil && root.row.Archived != nil {"}
     artifacts:
+      - {type: code, target: "internal/hostmodel/rollup_test.go", title: "internal/hostmodel/rollup_test.go", relevance: "Only the grandchild open, the deepest named, a low-priority grandchild, a loop, a child with no plan, a hosted sub-agent, a closed ask.", implies: "The roll-up is the tree's, at any depth, and costs the tree's size."}
       - {type: doc, target: "docs/product.md#model", title: "docs/product.md: Done is an act", relevance: "A parent is done when its children's normal work is; marking an ask done resolves each open normal-priority step.", implies: "The ask's state must count its children's open normal work, and the done act must list them."}
   - id: spendLedger
     kind: store
@@ -483,6 +528,10 @@ edges:
       - {file: desk/src/asks/AsksView.tsx, text: "chatItemOf(a, r.open)"}
   - {from: gwProjectTool, to: delegateSubproject, kind: calls, status: current}
   - {from: delegateSubproject, to: gwSubproject, kind: calls, status: current}
+  - {from: gwSubproject, to: gwProjectsFile, kind: uses, status: current}
+  - {from: gwProjectStatus, to: gwProjectsFile, kind: uses, status: current}
+  - {from: askState, to: deskModel, kind: reads, status: current}
+  - {from: gwModel, to: gwProjectsFile, kind: reads, status: current}
   - from: askPanelChildren
     to: deskModel
     kind: reads

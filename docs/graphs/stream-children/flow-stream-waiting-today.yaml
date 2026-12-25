@@ -1,0 +1,99 @@
+name: flow-stream-waiting-today
+kind: flow
+title: "Find what keeps an ask from done (today: phase e built)"
+summary: >-
+  ux/goals/stream-waiting.md on the streams fixture, in the Asks view. The
+  ask "Fix the login bug in api" started fix-login with dun_subproject (a
+  session, no plan), and fix-login has told no outcome
+  (dun_project_status). Since phase e the host keeps the ask open while
+  any node under it has normal work open, at any depth
+  (docs/product.md "Done is an act"): it reads Working, "waiting on
+  fix-login", and its panel leads with that line, whose Open shows the
+  stream as a tab beside the ask's chat. Was: Done, "Nothing needs you
+  here", the stream's finding told to nobody.
+structure: streams
+goal: ux/goals/stream-waiting.md
+view: asks
+trial: /mnt/ssd/games/.cache/dun-ux/graphs/trials/stream-waiting-asks
+feature: {ref: desk/stream-child, title: "A stream an ask starts in another directory is that ask's child"}
+specs:
+  - id: stream-waiting.asks.2
+    given: contexts
+    then: apiAsks
+    text: |
+      Scenario: Open the context
+      Given the contexts
+      When the person clicks "api"
+      Then api's asks: the ask under Working, "waiting on fix-login"
+  - id: stream-waiting.asks.3
+    given: apiAsks
+    then: askOpen
+    text: |
+      Scenario: Open the ask
+      Given api's asks
+      When the person clicks "Fix the login bug in api"
+      Then the ask open, its panel's first line "Waiting on fix-login" with Open
+  - id: stream-waiting.asks.4
+    given: askOpen
+    then: streamChat
+    text: |
+      Scenario: Open what it waits on
+      Given the ask open
+      When the person clicks "Open fix-login"
+      Then the stream's chat, a tab beside the ask's, what it found on the screen
+
+nodes:
+  - id: contexts
+    kind: screen-state
+    status: current
+    title: "The contexts"
+    summary: "The rail: api (the project), \"1 working\", greet."
+    serves: [deskModel, hostModel]
+    states:
+      - fixture: streams
+        variant: typical
+        select: {view: "asks"}
+    artifacts:
+      - {type: doc, target: "docs/product.md#model", title: "docs/product.md: Context and Ask", relevance: "The context is the directory an ask starts from; the ask is one tree of chats.", implies: "Everything the ask starts, in whatever directory, belongs to this ask's tree."}
+  - id: apiAsks
+    kind: screen-state
+    status: changed
+    title: "api's asks: the ask Working, waiting on its stream"
+    summary: "Working: \"Fix the login bug in api\", its signal \"waiting on fix-login\" (the host's), fix-login a link to the stream (phase c). Was: under Done, \"I started fix-login, a stream of its own…\"."
+    serves: [hostModel, gwModel, gwProjectsFile, askState]
+    states:
+      - fixture: streams
+        variant: typical
+        select: {context: "api", view: "asks"}
+    artifacts:
+      - {type: doc, target: "docs/product.md#what-the-person-sees", title: "docs/product.md: Done is an act", relevance: "A parent is not done while any node under it, at any depth, has normal work open, and the ask says which node it waits on.", implies: "The ask cannot read Done while the stream it started has told nothing."}
+  - id: askOpen
+    kind: screen-state
+    status: changed
+    title: "The ask open: Waiting on fix-login, first"
+    summary: "Its chat, and beside it the panel led by one line, \"Waiting on fix-login · idle\", Open on the right; then Plan (none), Started here (\"fix-login: Fix the login bug in api: sign-in fails · ~/api/fix-login · idle\"), Artifacts. Was: \"Done. Nothing needs you here.\" over the same panel."
+    serves: [askState, askPanelChildren, deskModel]
+    states:
+      - fixture: streams
+        variant: typical
+        select: {ask: "Fix the login bug in api", context: "api", view: "asks"}
+    artifacts:
+      - {type: code, target: "desk/src/asks/waiting.test.tsx", title: "desk/src/asks/waiting.test.tsx", relevance: "The line names the path to the deepest open node; its Open, on the right, goes there; none when nothing is open.", implies: "Why the ask is not done is one line, with the way to it."}
+  - id: streamChat
+    kind: screen-state
+    status: current
+    title: "The stream's chat, a tab beside the ask's: what it found"
+    summary: "\"fix-login\" selected beside the ask's tab, its ×, the panel kept: \"from Fix the login bug in api\", the stream's title and folder, \"Found it: login.js trims the password…\"."
+    serves: [askChatTabs, askPanelChildren, chatUpLink]
+    states:
+      - fixture: streams
+        variant: typical
+        select: {ask: "Fix the login bug in api", context: "api", item: "fix-login: Fix the login bug in api: sign-in fails", view: "asks"}
+    artifacts:
+      - {type: trial, target: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/stream-waiting-asks/report.md", title: "ux/goals/stream-waiting.md, the script: PASS", relevance: "The script's steps on the streams fixture end here, the stream's finding on the screen.", implies: "A change here keeps this trial passing: what the ask waits on reached from its line."}
+      - {type: trial, target: "/mnt/ssd/games/.cache/dun-ux/trial-stream-waiting-asks-20261225-132810/report.md", title: "ux/goals/stream-waiting.md, blind: PASS in two clicks", relevance: "A fresh agent with the task's words only read \"waiting on fix-login\" in the ask's row and took its link to the stream, the finding in its tab.", implies: "Its notes: an ask waiting on a stream that reads idle did not say what it waits for (the line now carries the node's state, \"· idle\"); two \"Open fix-login\" in the panel, the Waiting on line's and Started here's, both to the same chat."}
+
+edges:
+  - {from: contexts, to: apiAsks, kind: click, label: "api", step: 2, spec: stream-waiting.asks.2, status: current, serves: [deskModel]}
+  - {from: apiAsks, to: askOpen, kind: click, label: "Fix the login bug in api", step: 3, spec: stream-waiting.asks.3, status: current, serves: [deskModel, askState]}
+  - {from: askOpen, to: streamChat, kind: click, label: "Open fix-login", step: 4, spec: stream-waiting.asks.4, status: current, serves: [askState, askChatTabs]}
