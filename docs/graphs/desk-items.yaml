@@ -196,6 +196,36 @@ nodes:
       - {type: "trial", target: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/finished-ask-old/report.md", title: "trial: finished-ask in the old view (PASS)", relevance: "The trial of ux/goals/finished-ask.md in the old view went through this node (flow-finished-ask-old).", implies: "A change here is checked by re-running this trial: it passes today and must keep passing."}
       - {type: "trial", target: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/new-ask-old/report.md", title: "trial: new-ask in the old view (PASS)", relevance: "The trial of ux/goals/new-ask.md in the old view went through this node (flow-new-ask-old).", implies: "A change here is checked by re-running this trial: it passes today and must keep passing."}
       - {type: "finding", finding: "extra", target: "docs/graphs/intent/blind/desk-items.1.yaml#b12", title: "Non-text and over-8-MiB files are refused", relevance: "The file API refuses files that are not text or are larger than 8 MiB.", implies: "A limit the person meets with no design behind it; the docs should state it and what the desk shows.", evidence: [{file: internal/acpgw/files.go, text: "const maxFile = 8 << 20"}]}
+  - id: InThisChat
+    kind: component
+    status: current
+    group: Old view
+    title: "In this chat"
+    summary: >-
+      One quiet row under a chat's head: its files, proposals, questions and
+      jobs, then the files it named, a link each; a click opens it as a tab.
+    source:
+      - {file: desk/src/artifact/InThisChat.tsx, symbol: InThisChat}
+      - {file: desk/src/artifact/res.ts, symbol: resourcesOf}
+    artifacts:
+      - {type: "doc", target: "docs/product.md#what-the-person-sees", title: "docs/product.md: Every resource is a node with its own chat, opened as a tab (Carl 2026-12-24)", relevance: "The row and the tabs are this rule, built.", implies: "Every reference to a resource opens it as a tab, never inline and never by leaving the chat."}
+  - id: ResourceWin
+    kind: component
+    status: current
+    group: Old view
+    title: "A resource as a tab"
+    summary: >-
+      The artifact window kind as a chat's resource: the resource on top, its
+      version line, its own chat under it ("Ask about <name>…"), the item
+      discussion and never the main chat; the tab's dot and "N new"; the
+      phone's strip of the chat's tabs.
+    source:
+      - {file: desk/src/artifact/ResourceWin.tsx, symbol: ResourceWin}
+      - {file: desk/src/artifact/ResourceWin.tsx, symbol: ResTabs}
+      - {file: desk/src/store.ts, symbol: openResource}
+    artifacts:
+      - {type: "doc", target: "docs/product.md#what-the-person-sees", title: "docs/product.md: Every resource is a node with its own chat, opened as a tab (Carl 2026-12-24)", relevance: "The tab is the resource, its version line and its own chat.", implies: "What is typed in a resource tab goes to its own chat, never to the main chat."}
+      - {type: "issue", target: "i_1macrcw392nyg0r980q6bf", title: "A file linked from a chat can be chatted with as an artifact, owned through its parent session", relevance: "A file a message names opens as a tab with its own chat, through the chat's session.", implies: "The file's chat is the item discussion item:<path> on the main chat's session."}
   - id: desk-chat
     kind: area
     area: desk-chat
@@ -220,5 +250,8 @@ edges:
   - {from: ItemFocus, to: desk-chat, at: ChatPane, kind: uses, status: current}
   - {from: ItemFocus, to: desk-layout, at: asksRoute, kind: calls, status: current}
   - {from: ItemFocus, to: epFs, kind: reads, status: current}
+  - {from: InThisChat, to: ResourceWin, kind: calls, status: current}
+  - {from: ResourceWin, to: DocumentPane, kind: uses, status: current}
+  - {from: ResourceWin, to: epFs, kind: reads, status: current}
   - {from: projects, to: epProjects, kind: reads, status: current}
   - {from: pinned, to: epPinned, kind: calls, status: current}

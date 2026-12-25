@@ -50,6 +50,8 @@ import { Boundary } from "./debug/Boundary";
 import { BugDialog } from "./debug/BugDialog";
 import { HostDetailDialog } from "./relay/hoststatus";
 import { ArtifactWin } from "./artifact/ArtifactWin";
+import { resDot, resNew } from "./artifact/ResourceWin";
+import { usePlansNow } from "./plans/plans";
 import { PlansWin } from "./plans/PlansWin";
 import { OverviewWin } from "./overview/OverviewWin";
 import { UsageWin } from "./usage/UsageWin";
@@ -287,7 +289,7 @@ function SplitChild({ split, i, kid }: { split: wm.Split; i: number; kid: wm.Nod
   );
 }
 
-function Tile({ leaf, alone = false }: { leaf: wm.Leaf; alone?: boolean }) {
+export function Tile({ leaf, alone = false }: { leaf: wm.Leaf; alone?: boolean }) {
   const drawn = useContext(Drawn); // the desk's drawn layout; a pop-out's is the store's
   const focusId = store.useStore((s) => (drawn ?? s.layout).focus);
   const focused = focusId === leaf.id;
@@ -296,6 +298,7 @@ function Tile({ leaf, alone = false }: { leaf: wm.Leaf; alone?: boolean }) {
   const sessions = store.useStore((s) => s.sessions);
   const host = store.useStore((s) => s.host);
   const zoom = store.useStore((s) => (drawn ?? s.layout).zoom);
+  const openAsks = usePlansNow().asks;
   editor.useTick(); // editors' unsaved marks
   const active = leaf.tabs[leaf.active];
   const win = wins[active];
@@ -304,6 +307,7 @@ function Tile({ leaf, alone = false }: { leaf: wm.Leaf; alone?: boolean }) {
   const dotOf = (id: string) => {
     const w = wins[id];
     if (w?.kind === "editor") return editor.hooks.status?.(w.host, w.path) ?? "none";
+    if ((w?.kind === "artifact" && w.of) || (w?.kind === "tool" && w.job)) return resDot(w, { sessions }, openAsks); // a chat's resource: working, waits on you, done
     if (w?.kind !== "session") return "none";
     const s = sessions[winSessionKey(w)];
     return s ? status(s) : "disconnected";
@@ -327,6 +331,7 @@ function Tile({ leaf, alone = false }: { leaf: wm.Leaf; alone?: boolean }) {
                 <span className={"dot " + dotOf(id)} />
                 {id === active && <WinIdentIcon win={wins[id]} />}
                 <span className="tabName">{titleOf(id)}</span>
+                {id !== active && wins[id] && <TabNew text={resNew(wins[id], { sessions })} />}
                 {popped[id] && <IconPopOut className="tabOut" title="In its own window" />}
                 {wins[id]?.kind === "session" && id === active && <ClipPath className="tabCwd mono muted small" path={(wins[id] as any).cwd} home={store.homeOf((wins[id] as any).host)} />}
               </button>
@@ -420,6 +425,11 @@ function Tile({ leaf, alone = false }: { leaf: wm.Leaf; alone?: boolean }) {
       </div>
     </section>
   );
+}
+
+/** A resource tab's "1 new": its own chat said something since the tab last showed. */
+function TabNew({ text }: { text: string }) {
+  return text ? <span className="tabNew">{text}</span> : null;
 }
 
 /** A tile's window while it is in its own browser window (popout.ts). */

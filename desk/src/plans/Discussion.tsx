@@ -39,11 +39,12 @@ export function ItemDiscussion({
   s,
   parent,
   of,
-  placeholder = "Ask about this item",
+  placeholder: given,
   onAgent,
   prefill = "",
   chat,
   title,
+  about,
 }: {
   host: string;
   s: PlanSession;
@@ -57,7 +58,10 @@ export function ItemDiscussion({
   chat?: boolean;
   /** The line over its chat: what it is about. */
   title?: string;
+  /** A resource tab's (artifact/ResourceWin.tsx): what it is about, for its composer ("Ask about <about>…"); never the owner's chat in its place, and its button is Send. */
+  about?: string;
 }) {
+  const placeholder = given ?? (about !== undefined ? `Ask about ${about}…` : "Ask about this item");
   const [n, setN] = useState<number | null | undefined>(undefined); // undefined: looking; null: not offered
   const [owner, setOwner] = useState(s);
   const [err, setErr] = useState("");
@@ -116,6 +120,8 @@ export function ItemDiscussion({
       }
     }
   };
+  // A resource tab's words go to its own chat or nowhere: never the owner's.
+  if (n === null && about !== undefined) return <p className="chatWait muted resNoChat">This chat's agent cannot hold a chat about {about}. Ask about it in the main chat.</p>;
   if (n === null) return <ChatPane skey={parent} waiting="Opening the owner's chat…" />;
   if (child)
     return (
@@ -124,7 +130,7 @@ export function ItemDiscussion({
         <p className="plQDisc" title={`Answered by sub-agent ${n} of the session that asked, for this item alone. Nothing changes until you answer.`}>
           {title ?? "Your questions about it"}
         </p>
-        <ChatPane skey={child} waiting="Opening the discussion…" />
+        <ChatPane skey={child} waiting="Opening the discussion…" about={about} />
       </>
     );
   if (chat)
@@ -159,9 +165,15 @@ export function ItemDiscussion({
               void start(v);
             }}
           />
-          <button type="button" className="docLink chatStart" disabled={busy} onClick={() => void start(text).then(() => setText(""))} title="A sub-agent talks this item over with you">
-            Discuss
-          </button>
+          {about !== undefined ? (
+            <button type="button" className="primary chatStart" disabled={busy || !text.trim()} onClick={() => void start(text).then(() => setText(""))} title={`Starts a chat about ${about}, apart from the main chat`}>
+              Send
+            </button>
+          ) : (
+            <button type="button" className="docLink chatStart" disabled={busy} onClick={() => void start(text).then(() => setText(""))} title="A sub-agent talks this item over with you">
+              Discuss
+            </button>
+          )}
         </p>
       )}
     </div>

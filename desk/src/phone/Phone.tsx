@@ -12,7 +12,8 @@ import { BrowserTile } from "../browser/BrowserTile";
 import { PreviewTile } from "../preview/PreviewTile";
 import { Finder } from "../editor/Finder";
 import * as editor from "../editor/state";
-import { agentLabel, connKey, defaultAgentOf, filesHostOf, winSessionKey, winTitle } from "../hosts";
+import { agentLabel, connKey, defaultAgentOf, filesHostOf, sessionName, winSessionKey, winTitle } from "../hosts";
+import { resDot } from "../artifact/ResourceWin";
 import { EmptyDesk } from "../EmptyDesk";
 import { FolderPicker, pickFolder } from "../FolderPicker";
 import { MCPPanel } from "../mcp/MCPPanel";
@@ -45,7 +46,7 @@ import "./phone.css";
 import { DebugTile } from "../debug/DebugTile";
 import { ArtifactWin } from "../artifact/ArtifactWin";
 import { PlansWin } from "../plans/PlansWin";
-import { usePlansNow } from "../plans/plans";
+import { plansNow, usePlansNow } from "../plans/plans";
 import { queueOf } from "../plans/waitqueue";
 import { ChildTile } from "../agents/ChildTile";
 import { ToolWin } from "../tools/ToolWin";
@@ -88,6 +89,10 @@ function look(st: store.State, id: string, waiting = 0): Look {
   if (w.kind === "preview") return { title, sub: w.port ? `localhost:${w.port}${w.urlPath ?? "/"} · ${w.host}` : (w.path ?? ""), dot: "none" };
   if (w.kind === "overview") return { title, sub: "", dot: "none" };
   if (w.kind === "usage") return { title, sub: "Tokens and cost, by session, run or period", dot: "none" };
+  if (w.kind === "artifact" && w.of) {
+    const s = st.sessions[w.of];
+    return { title, sub: s ? "in " + sessionName(s) : "In a chat", dot: resDot(w, st, plansNow().asks) as Look["dot"] };
+  }
   if (w.kind === "artifact") return { title, sub: "An ask's artifact", dot: "none" };
   const s = st.sessions[winSessionKey(w)];
   return { title, sub: w.cwd, dot: s ? status(s) : "disconnected" };

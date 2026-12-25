@@ -7,7 +7,7 @@
 import { useContext, useState, type ReactNode } from "react";
 import { Viewer } from "../images/Viewer";
 import { act } from "./act";
-import { RefAdderContext } from "./adder";
+import { RefAdderContext, ResOpenContext } from "./adder";
 import { useAnswer } from "./resolve";
 import type { Cand } from "./scan";
 import "../preview/preview.css";
@@ -16,10 +16,11 @@ export function RefLink({ cand, host, cwd, children, fallback }: { cand: Cand; h
   const a = useAnswer(host, cwd, cand);
   const [viewing, setViewing] = useState(false);
   const adder = useContext(RefAdderContext);
+  const res = useContext(ResOpenContext);
   if (!a?.ok) return <>{fallback ?? children}</>;
   const ref = a.kind === "app" ? `http://localhost:${a.port}${a.urlPath ?? ""}` : (a.path ?? "");
   const what = a.kind === "app" ? `localhost:${a.port}${a.urlPath ?? ""}` : (a.path ?? "");
-  const verb = a.kind === "image" ? "View" : a.kind === "html" || a.kind === "app" ? "Preview" : a.kind === "text" ? "Edit" : "Show";
+  const verb = res && (a.kind === "text" || a.kind === "html") && !adder?.open ? "Open, with its own chat," : a.kind === "image" ? "View" : a.kind === "html" || a.kind === "app" ? "Preview" : a.kind === "text" ? "Edit" : "Show";
   return (
     <>
       <a
@@ -31,6 +32,7 @@ export function RefLink({ cand, host, cwd, children, fallback }: { cand: Cand; h
           e.preventDefault();
           if (a.kind === "image") setViewing(true);
           else if (a.kind === "text" && adder?.open) adder.open(a.path!);
+          else if ((a.kind === "text" || a.kind === "html") && res && a.path) res(a.path); // a tab of its chat, with its own chat
           else act(host, cwd, cand, a);
         }}
       >

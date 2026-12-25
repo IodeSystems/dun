@@ -11,8 +11,15 @@ import * as store from "../store";
 import { artifactCopy, askHead } from "../plans/askcopy";
 import { plansLoaded, usePlans, type PlanAsk } from "../plans/plans";
 import { DocumentPane } from "./DocumentPane";
+import { ResourceWin } from "./ResourceWin";
 
 export function ArtifactWin({ win }: { win: Extract<Win, { kind: "artifact" }> }) {
+  // A chat's resource: the resource and its own chat (ResourceWin.tsx).
+  if (win.of) return <ResourceWin win={{ ...win, of: win.of }} />;
+  return <AskArtifact win={win} />;
+}
+
+function AskArtifact({ win }: { win: Extract<Win, { kind: "artifact" }> }) {
   const hosts = store.useStore((s) => s.hosts);
   const { asks } = usePlans({ hosts });
   const live = asks.find((a) => a.host === win.host && a.id === win.ask);

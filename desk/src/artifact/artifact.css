@@ -67,3 +67,35 @@
 /* an ask's artifact in its own window (ArtifactWin) */
 .artWin { padding: var(--sp-4) var(--sp-5); }
 .artWin > .plAskHead { margin: 0 0 var(--sp-3); font-size: var(--fs-sm); color: var(--muted); }
+
+/* A chat's resources (InThisChat.tsx): one quiet row under its head, a
+   link each, a quiet mark where one says something. No chips. */
+.inChat { flex: 0 0 auto; display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px var(--sp-4); padding: var(--sp-1) var(--sp-4) var(--sp-2); font-size: var(--fs-sm); }
+.inChatH { color: var(--faint); font-size: var(--fs-xs); letter-spacing: .04em; text-transform: uppercase; font-weight: 600; margin-right: var(--sp-1); }
+.inChatItem, .inChatMore { border: 0; padding: 0; background: transparent; color: var(--accent); font: inherit; cursor: pointer; }
+.inChatItem:hover, .inChatMore:hover { background: transparent; text-decoration: underline; }
+.inChatMore { color: var(--muted); }
+.inChatMark { margin-left: 5px; color: var(--faint); font-size: var(--fs-xs); }
+.inChatItem.needs .inChatMark { color: var(--wait); }
+
+/* A resource as a tab (ResourceWin.tsx): the resource on top, its version
+   line, its own chat under it with its composer. */
+.resWin { display: flex; flex-direction: column; overflow: hidden; }
+.resHead { flex: 0 0 auto; margin: 0; padding: var(--sp-2) var(--sp-4) var(--sp-1); display: flex; align-items: baseline; gap: var(--sp-2); font-size: var(--fs-sm); min-width: 0; }
+.resUp { border: 0; padding: 0; background: transparent; color: var(--faint); font: inherit; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.resUp:hover { background: transparent; color: var(--text); }
+.resUp::after { content: " ›"; color: var(--faint); }
+.resName { font-size: var(--fs-md); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.resTop { flex: 0 1 auto; max-height: 55%; min-height: 0; overflow: auto; padding: var(--sp-2) var(--sp-4); }
+.resTop > .pane.preview { height: 40vh; }
+.resQ { margin: 0 0 var(--sp-2); font-size: var(--fs-body); }
+.resVer { flex: 0 0 auto; margin: 0; padding: var(--sp-1) var(--sp-4); font-size: var(--fs-sm); color: var(--faint); }
+.resChat { flex: 1 1 auto; min-height: 180px; display: flex; flex-direction: column; }
+.resChat > .plQDisc { padding: var(--sp-2) var(--sp-4) 0; color: var(--faint); font-size: var(--fs-xs); }
+.resChat .chatWait:has(.plQAsk) { margin-top: auto; }
+.dot.done { background: var(--ok); }
+.tabNew { color: var(--wait); font-size: var(--fs-xs); }
+/* the phone's: the chat's resource tabs, a strip under the title bar */
+.resTabs { flex: 0 0 auto; display: flex; gap: var(--sp-3); overflow-x: auto; padding: 0 var(--sp-3); scrollbar-width: none; }
+.resTab { flex: none; min-height: 40px; display: inline-flex; align-items: center; gap: 6px; border: 0; border-radius: 0; padding: 0 var(--sp-1); background: transparent; color: var(--muted); font-size: var(--fs-sm); white-space: nowrap; }
+.resTab.on { color: var(--text); font-weight: 600; }

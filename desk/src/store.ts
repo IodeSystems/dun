@@ -25,6 +25,7 @@ import * as hostless from "./relay/app";
 import { reasonLabel, type Archived, type Reason } from "./close/close";
 import * as child from "./agents/child";
 import { plansNow, refreshPlans } from "./plans/plans";
+import type { Res } from "./artifact/res";
 
 export type { AgentInfo, HostInfo } from "./hosts";
 
@@ -39,7 +40,7 @@ export type Win =
   | { id: string; kind: "hostsec"; host: string } // tiles/HostSecurity.tsx: a host's user, folders, sandbox and trust runs
   | { id: string; kind: "devices" } // tiles/Devices.tsx: the system's devices, the lock, History, Prove isolation
   | { id: string; kind: "plans"; view: PlansView } // plans/PlansWin.tsx: the Asks inbox, the Proposals, or one plan (one window per desk)
-  | { id: string; kind: "artifact"; host: string; ask: string; n: number; name: string } // artifact/ArtifactWin.tsx: an ask's artifact on its own, beside the discussion (n: the proposal's artifact, -1 the ask's document)
+  | { id: string; kind: "artifact"; host: string; ask: string; n: number; name: string; /** A chat's resource as a tab (artifact/ResourceWin.tsx, openResource): the chat's session key; the resource on top, its own chat under it. */ of?: string; /** A file's absolute path (ask "", n -1), whether the chat wrote it or names it, and its plan step. */ path?: string; made?: "wrote" | "refers to"; step?: string; /** Its own chat's session key, once there is one; and how many of its messages were on screen when the tab last showed (its "N new"). */ chat?: string; seen?: number } // artifact/ArtifactWin.tsx: an ask's artifact on its own, beside the discussion (n: the proposal's artifact, -1 the ask's document)
   | { id: string; kind: "overview" } // overview/OverviewWin.tsx: the responsibility-first view — what the person owns, across every plan and host
   | { id: string; kind: "usage"; host: string } // usage/UsageWin.tsx: a session's, a run's or a period's tokens and cost, from the host's /usage route (one per host)
   | { id: string; kind: "debug" } // debug/: the debug panel (Ctrl K "Debug panel"; debug.toggle)
@@ -1860,6 +1861,62 @@ export function openArtifact(host: string, ask: string, n: number, name: string)
     const l = wm.focus({ ...st.layout, zoom: null }, from?.id ?? st.layout.focus);
     return { wins: { ...st.wins, [id]: w }, layout: placed({ ...st, layout: l }, id, "right") };
   });
+}
+
+/**
+ * A chat's resource as a tab (docs/product.md "Every resource is a node
+ * with its own chat, opened as a tab"; artifact/ResourceWin.tsx): of is
+ * the chat's session key. One already open is focused. A new one joins
+ * the tile holding the chat's other resource tabs, else a new tile to the
+ * chat's right, so the chat stays where it is; the phone's is one screen,
+ * its tabs a strip under the title bar. A job opens in its tool window,
+ * placed the same way. Closing a tab closes only the view.
+ */
+export function openResource(of: string, r: Res) {
+  const s = state.sessions[of];
+  if (!s) return;
+  if (r.kind === "job" && r.job) {
+    const id = "tool:" + of + ":job:" + r.job.owner + ":" + r.job.id;
+    if (state.wins[id] && wm.leafOf(state.layout, id)) return void layout((l) => wm.activate(l, id));
+    const w: Win = { id, kind: "tool", host: s.host, agent: s.agent, sessionId: s.id, cwd: s.cwd, call: "job:" + r.job.owner + ":" + r.job.id, job: { id: r.job.id, owner: r.job.owner } };
+    set((st) => ({ wins: { ...st.wins, [id]: w }, layout: besideChat(st, of, id) }));
+    return;
+  }
+  const had = Object.values(state.wins).find((w) => w.kind === "artifact" && w.of === of && winResKey(w) === r.key);
+  if (had && wm.leafOf(state.layout, had.id)) return void layout((l) => wm.activate(l, had.id));
+  const id = had?.id ?? wm.newId("res");
+  const w: Win = r.path
+    ? { id, kind: "artifact", host: s.host, ask: "", n: -1, name: r.name, of, path: r.path, made: r.made ?? "refers to", ...(r.step ? { step: r.step } : {}) }
+    : { id, kind: "artifact", host: r.ask?.host ?? s.host, ask: r.ask?.id ?? "", n: -1, name: r.name, of };
+  set((st) => ({ wins: { ...st.wins, [id]: w }, layout: besideChat(st, of, id) }));
+}
+
+/** A resource tab's identity among its chat's resources (artifact/res.ts Res.key): its file, else its ask. */
+export const winResKey = (w: { path?: string; ask: string }) => (w.path ? "file:" + w.path : "ask:" + w.ask);
+
+/** The windows that are chat of's resource tabs (and its jobs'), in the order the desk holds them. */
+export function resourceWins(st: Pick<State, "wins">, of: string): Win[] {
+  return Object.values(st.wins).filter((w) => (w.kind === "artifact" && w.of === of) || (w.kind === "tool" && !!w.job && w.id.startsWith("tool:" + of + ":job:")));
+}
+
+/** Where a chat's resource tab id goes: beside its other resource tabs, else right of the chat. */
+function besideChat(st: State, of: string, id: string): wm.Layout {
+  if (st.phone) return wm.open(st.layout, id, "tab");
+  const unzoomed = { ...st.layout, zoom: null };
+  const res = resourceWins(st, of).find((w) => w.id !== id && wm.leafOf(st.layout, w.id));
+  const resLeaf = res && wm.leafOf(st.layout, res.id);
+  if (resLeaf) return wm.open(wm.focus(unzoomed, resLeaf.id), id, "tab");
+  const chat = Object.values(st.wins).find((w) => w.kind === "session" && sessionKey(w.host, w.agent, w.sessionId) === of);
+  const leaf = chat && wm.leafOf(st.layout, chat.id);
+  return placed({ ...st, layout: leaf ? wm.focus(unzoomed, leaf.id) : st.layout }, id, "right");
+}
+
+/** A resource tab's own chat found or started (key), or how much of it is on screen (seen). */
+export function noteResource(id: string, p: { chat?: string; seen?: number }) {
+  const w = state.wins[id];
+  if (w?.kind !== "artifact") return;
+  if ((p.chat === undefined || p.chat === w.chat) && (p.seen === undefined || p.seen === w.seen)) return;
+  set((st) => ({ wins: { ...st.wins, [id]: { ...w, ...p } } }));
 }
 
 /**

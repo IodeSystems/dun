@@ -2,7 +2,7 @@ import { folderName, sessionKey, sessionName } from "../hosts";
 import { shortTitle } from "../nav/model";
 import * as history from "./history";
 import { composerKeys } from "./composerkeys";
-import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactElement } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactElement } from "react";
 import { attach, type Attachment } from "../attach";
 import { useBrowserRow } from "../browser/BrowserChip";
 import { CBar, type Placed } from "./CBar";
@@ -15,6 +15,10 @@ import { ImageStrip } from "../images/ImageStrip";
 import { ImageScope, ImageSet, SessionImages } from "../images/ctx";
 import { itemImages, markdownImages, sessionImages } from "../images/set";
 import { RefStrip } from "../refs/RefStrip";
+import { ResOpenContext } from "../refs/adder";
+import { InThisChat } from "../artifact/InThisChat";
+import { baseName } from "../artifact/res";
+import { useAsksView } from "../asks/toggle";
 import { FormHostContext, ItemAt, saidAfter, type FormHost } from "../markdown/formhost";
 import { caretOnClick } from "./clickfocus";
 import { askTitle, cfgReloadStatus, phasesStatus, queuedItem, startWords, STARTUP_STALE_MS, startupLive, status, type Phases, type Item, type ToolCall } from "../session";
@@ -249,7 +253,7 @@ const kept = new Map<string, Kept>();
  * ask), no composer's bar but Send. bare: no composer at all (the view's
  * own sends).
  */
-export function SessionTile({ skey, discussion, bare, statusInHead }: { skey: string; discussion?: boolean; bare?: boolean; /** The chat's head says its start (asks/AsksView.tsx): the log says only a failed one, with Retry. */ statusInHead?: boolean }) {
+export function SessionTile({ skey, discussion, bare, statusInHead, about }: { skey: string; discussion?: boolean; bare?: boolean; /** The chat's head says its start (asks/AsksView.tsx): the log says only a failed one, with Retry. */ statusInHead?: boolean; /** A discussion's subject, named in its composer (a resource tab's: "Ask about <name>…"). */ about?: string }) {
   const s = store.useStore((st) => st.sessions[skey]);
   // Its kept asks and proposals, and its sub-agents' items: a line each
   // where it was made; the cards are in Waiting on you (plans/ChatAsks.tsx).
@@ -263,6 +267,9 @@ export function SessionTile({ skey, discussion, bare, statusInHead }: { skey: st
     if (planCalls > 0 && wsHost) void refreshPlans(wsHost, true);
   }, [planCalls, wsHost]);
   const phone = store.useStore((st) => st.phone); // Enter is a new line there; Send sends
+  const asksView = useAsksView(); // the Asks view has its own panel and opens items in place
+  // A file a message names opens as a tab of this chat, with its own chat (artifact/ResourceWin.tsx).
+  const openNamed = useCallback((path: string) => store.openResource(skey, { key: "file:" + path, kind: "file", name: baseName(path), path, made: "refers to" }), [skey]);
   const [was] = useState(() => kept.get(skey));
   const [text, setText] = useState(() => was?.text ?? drafts.draftText(skey)); // a reload keeps the draft (drafts.ts)
   const walk = useRef<history.Walk | null>(null); // Up/Down through sent messages (history.ts), until a keystroke
@@ -639,6 +646,8 @@ export function SessionTile({ skey, discussion, bare, statusInHead }: { skey: st
           sub-agent of <MakerLink win={{ host: s.host, agent: s.agent, sessionId: subOf, cwd: s.cwd }} />
         </p>
       )}
+      {!discussion && !asksView && <InThisChat skey={skey} />}
+      <ResOpenContext.Provider value={discussion || asksView ? null : openNamed}>
       <FormHostContext.Provider value={formHost}>
         <ImageScope.Provider value={skey}>
         <SessionImages.Provider value={allImages}>
@@ -852,6 +861,7 @@ export function SessionTile({ skey, discussion, bare, statusInHead }: { skey: st
         </SessionImages.Provider>
         </ImageScope.Provider>
       </FormHostContext.Provider>
+      </ResOpenContext.Provider>
       {!bare && (
       <form
         className="composer"
@@ -903,7 +913,7 @@ export function SessionTile({ skey, discussion, bare, statusInHead }: { skey: st
             </ul>
           )}
           <label className="sr" htmlFor={"p-" + skey}>
-            {discussion ? "Ask about this item" : `Message ${composerName(s)}`}
+            {discussion ? (about ? `Ask about ${about}` : "Ask about this item") : `Message ${composerName(s)}`}
           </label>
           <textarea
             id={"p-" + skey}
@@ -917,7 +927,9 @@ export function SessionTile({ skey, discussion, bare, statusInHead }: { skey: st
                   ? "Queue a message…"
                   : `Queue a message · ${nowKeys} send now`
                 : discussion
-                  ? "Ask about this item…"
+                  ? about
+                    ? `Ask about ${about}…`
+                    : "Ask about this item…"
                   : s.commands.length
                   ? `Message ${composerName(s)}… (/ for commands)`
                   : `Message ${composerName(s)}…`
