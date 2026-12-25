@@ -233,6 +233,7 @@ describe("the resource tab", () => {
     expect(box.placeholder).toBe("Ask about links.json…");
     expect([...host.querySelectorAll(".resChat button")].map((b) => b.textContent)).not.toContain("Send");
     expect(host.querySelector(".resChat .composer .cSend")).toBeTruthy(); // the send arrow
+    expect(host.querySelector(".resChat")!.textContent).not.toContain("A new session"); // no chat yet: nothing said of one
     await act(async () => type(box, "is any link dead?"));
     await act(async () => box.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })));
     expect(reqs.filter(([m]) => m === "_dun/discuss").at(-1)![1]).toMatchObject({ step: "item:/w/site/links.json", start: true });

@@ -861,7 +861,7 @@ export function SessionTile({ skey, discussion, bare, statusInHead, about, pendi
               )}
             </div>
           )}
-          {s.items.length === 0 && <p className="muted">{!s.connected && !s.starting && !s.retry && !s.stopped && !s.ended ? "Opening the chat…" : `A new session in ${s.cwd}.`}</p>}
+          {s.items.length === 0 && !handOff && <p className="muted">{!s.connected && !s.starting && !s.retry && !s.stopped && !s.ended ? "Opening the chat…" : `A new session in ${s.cwd}.`}</p>}
         </div>
         </Prof>
         </SessionImages.Provider>
