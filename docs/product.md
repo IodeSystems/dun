@@ -229,6 +229,24 @@ box wherever it appears. The session's deadline stays the hard stop.
   discuss or revise it there.
   - Wide screens: the artifact and its chat are a split pane, side by side.
   - Phone or a narrow pane: two sub-tabs, Artifact and Chat.
+- **Every resource is a node with its own chat, opened as a tab** (Carl
+  2026-12-24, the resource-tabs mockup). A resource is anything a chat
+  makes, names or waits on: an artifact (file, document, plan, form,
+  link), a proposal, a question, a background job or watch, a file the
+  chat referenced. The chat lists its resources in one quiet "In this
+  chat" row, and every reference to one, in a message, a bubble or that
+  row, opens it as a tab: never inline, never by leaving the chat.
+  - The tab is the resource above and its own chat below: a version line
+    (what changed, by whom, when), then the child chat, its composer
+    ready with "Ask about <name>…". What is typed there goes to that
+    child, never to the main chat. A referenced file no chat has yet
+    opens read-only, and the first message to it starts its chat.
+  - The person juggles them by the tabs: one per resource chat in play,
+    each with its status (working, waits on you, done) and "1 new" when
+    its chat said something unread. Opening one already open focuses it;
+    closing a tab closes nothing but the view.
+  - Phone: one screen at a time; the tabs are a strip under the title
+    bar.
 - **A proposal's answer is read by its own chat** (Carl 2026-12-24). What
   the person says about a pending proposal (go, a change, a new target,
   icebox it) is interpreted by the proposal's sub-agent, not by the main
@@ -447,7 +465,7 @@ issue; work that serves no flow waits.
 | owners | `blocked by: you`, a person's name, `child N`, `delegate` | another person is text only |
 | the person's tasks | ask steps (`ask`, `options`, `recommend`, `why`); proposals with versions, revise, withdraw | shown in three overlapping desk surfaces (the Plans window, Your asks, the Asks view) |
 | sub-agent chats | each sub-agent is a session (`<parent>.<n>`) the desk can open | no bubbles in the main chat that lead to it |
-| artifact and its chat | discussions on items; the `artifact` window kind in the tabs | the Asks view opens artifacts one at a time in a fixed pane; no split or sub-tabs with the owner's chat |
+| artifact and its chat | discussions on items; the `artifact` window kind in the tabs | the Asks view opens artifacts one at a time in a fixed pane; no split or sub-tabs with the owner's chat; a file reference in a message does not open; no "In this chat" row, and the tabs carry no status or unread mark |
 | questions to the person | ask steps with `options` and `recommend`, answered from a choice bar (AskAnswerBar); proposals as reviews | one shape for every size; no sizing, no Details form, no grouped Quick calls, no pros, cons, risks or confidence; a summary does not lead back to its context |
 | decisions made for the person | none recorded | not built: no record, no review, no reverse; one question artifact kind gives it, as a filter |
 | a chat's open questions and decisions | questions scroll away with the chat; pending ones show in the ask's panel | no per-chat list that jumps to them in place |
