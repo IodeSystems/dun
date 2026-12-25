@@ -83,7 +83,7 @@ nodes:
         variant: typical         # typical | empty | long-names | many | pending | done; one state a variant
         select: {view: asks, context: site, ask: "Write a launch checklist", panel: how}
         viewports: [1440x900, 390x844]   # the default: the laptop and the phone
-        replay: ["click Message", "type hi"]   # the fallback only: click | type | key | until <text>
+        replay: ["click Message", "type hi"]   # the fallback only: click | type | key | until <text>; "phone click …" at the phone's size only
         chain: new-ask-asks      # a replay that changes the data: its own machine (below)
     artifacts:                   # as many as apply, every node, each with how it bears and what it implies
       - type: decision           # render | mockup | doc | decision | ref | link | code | trial | issue | finding

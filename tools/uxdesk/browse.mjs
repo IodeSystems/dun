@@ -206,6 +206,7 @@ function runner(b) {
         const { hit, count, same } = await pick(text, m ? Number(m[2]) : 1);
         if (!hit && m && same) return { ok: false, out: `only ${same} on screen match "${text}" as well` };
         if (!hit) return { ok: false, out: `nothing on screen is called "${text}" (look shows what is there)` };
+        await b.reach(hit); // one at the fold's edge: a tap at its middle would land below the screen
         await b.tap(hit);
         await b.quiet();
         const word = b.ROLE_WORD[hit.role] ? `[${b.ROLE_WORD[hit.role]}] ` : "";
@@ -325,7 +326,10 @@ async function render() {
       await b.act({ click: { name: "Skip", role: "button" }, optional: true }); // the first visit's tips
       const { run, screenText } = runner(b);
       for (const line of job.replay || []) {
-        const m = /^(\w+)\s*(.*)$/s.exec(line.trim());
+        // "phone <step>": a step the phone's layout needs (a panel behind a tap), at that size only
+        const ph = /^phone\s+(.*)$/s.exec(line.trim());
+        if (ph && !b.phone) continue;
+        const m = /^(\w+)\s*(.*)$/s.exec(ph ? ph[1] : line.trim());
         if (m[1] === "shot") {
           await shot(m[2]);
           continue;

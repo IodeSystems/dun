@@ -110,7 +110,7 @@ nodes:
       - fixture: perf
         variant: done
         select: {ask: "Can we summarize the work done on friday?", context: "work", view: "asks"}
-        replay: ["click Discuss", "click Ask about this item", "type drop this, the team does not need the post", "key Enter", "click work", "click Can we summarize the work done on friday?", "until Withdrawn by its discussion"]
+        replay: ["click Discuss", "click Ask about this item", "type drop this, the team does not need the post", "click Send", "click work", "click Can we summarize the work done on friday?", "phone click Plan & artifacts", "until Withdrawn by its discussion"]
         chain: finished-plan-asks
     artifacts:
       - {type: "decision", target: "docs/decisions.md#what-opens-the-signal-of-the-thing-in-focus-carl-2026-12-20", title: "What opens: the signal of the thing in focus (Carl 2026-12-20)", relevance: "Rules what this screen leads with: the thing the person must read or decide on, itemized and open; the process (thinking, tool calls, briefs) folded one click away.", implies: "A change here keeps the focused item open and the process folded behind a summary that hints at churn; no borders, chips or cards to itemize it."}
@@ -158,7 +158,9 @@ nodes:
     states:
       - fixture: site
         variant: typical
-        select: {ask: "Write a launch checklist", context: "site", item: "launch-checklist.md", view: "asks"}
+        select: {ask: "Write a launch checklist", context: "site", view: "asks"}
+        # the chat's link, as the walk takes it: the ask declares no artifact, so the panel lists none to select
+        replay: ["click launch-checklist.md"]
     artifacts:
       - {type: "doc", target: "docs/dun-acp.md#watches-and-artifacts-in-the-desk", title: "docs/dun-acp.md: Watches and artifacts in the desk", relevance: "How a plan's declared artifacts (what the person asked to be kept) open in the desk.", implies: "Show only what is declared: an artifact is what the plan or the person declared, not every file a transcript names."}
       - {type: "issue", target: "i_1ma0vctk259d12nf4ebf9r", title: "Chat with an artifact: a document bound to a session, kept by the person", relevance: "The promise (feature CA) behind discussing a document: a working copy with a live diff, kept by the person's own action.", implies: "A discussion of a document edits a working copy; keeping a revision is the person's act, never the agent's."}

@@ -277,7 +277,7 @@ nodes:
       - fixture: perf
         variant: typical
         select: {ask: "the post", context: "work", panel: "queue", view: "old"}
-        replay: ["click Ask about this item", "type who made the import faster?", "key Enter", "until About this item"]
+        replay: ["click Ask about this item", "type who made the import faster?", "click Discuss", "until About this item"]
         chain: discuss-old
     artifacts:
       - {type: "decision", target: "docs/decisions.md#a-discussion-is-a-sub-agent-per-item-started-by-the-asking-engine-carl-2026-12-18", title: "A discussion is a sub-agent per item, started by the asking engine (Carl 2026-12-18)", relevance: "A discussion of an item is its own sub-agent, started by the engine that asked, with the item in its brief.", implies: "Discussing must start (or reopen) that item's sub-agent, never fall back to the main chat; the discussion's answer reaches the owner as a resolution."}

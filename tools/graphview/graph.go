@@ -143,7 +143,7 @@ var (
 	variants         = map[string]bool{"typical": true, "empty": true, "long-names": true, "many": true, "pending": true, "done": true}
 	selectKeys       = map[string]bool{"view": true, "context": true, "ask": true, "item": true, "panel": true, "text": true, "focus": true}
 	viewportRe       = regexp.MustCompile(`^[1-9][0-9]{2,3}x[1-9][0-9]{2,3}$`)
-	replayRe         = regexp.MustCompile(`^(click|type|key|until) \S`)
+	replayRe         = regexp.MustCompile(`^(phone )?(click|type|key|until) \S`) // "phone ": at the phone's size only
 	issueRe          = regexp.MustCompile(`^i_[0-9a-z]{20,}$`)
 )
 
@@ -929,7 +929,7 @@ func (c *checker) state(g *Graph, where string, st State, seen map[string]bool) 
 	}
 	for _, r := range st.Replay {
 		if !replayRe.MatchString(r) {
-			c.fail(g, "%s: a replay step is click, type, key or until and its text, not %q", where, r)
+			c.fail(g, "%s: a replay step is click, type, key or until and its text (phone first: at the phone's size only), not %q", where, r)
 		}
 	}
 }
