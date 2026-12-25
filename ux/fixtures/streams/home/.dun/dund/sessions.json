@@ -1,0 +1,36 @@
+[
+  {
+    "args": [
+      "--no-suggest",
+      "--sandbox",
+      "none",
+      "--outbox=off"
+    ],
+    "id": "20261225-164847-jsiidnjc",
+    "members": [
+      "unix:1000"
+    ],
+    "origin": {
+      "kind": "acp",
+      "name": "dun-acp @DUN_VERSION@"
+    },
+    "owner": "unix:1000",
+    "workspace": "@HOME@/api"
+  },
+  {
+    "args": [
+      "--no-suggest",
+      "--outbox=off"
+    ],
+    "id": "20261225-164849",
+    "members": [
+      "unix:1000"
+    ],
+    "origin": {
+      "kind": "acp",
+      "name": "dun-acp @DUN_VERSION@"
+    },
+    "owner": "unix:1000",
+    "workspace": "@HOME@/api/fix-login"
+  }
+]

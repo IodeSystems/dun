@@ -1,0 +1,22 @@
+{
+  "projects": [
+    {
+      "created": "2026-12-25T16:48:42.884389199Z",
+      "path": "@HOME@/api",
+      "status": "active",
+      "title": "api"
+    },
+    {
+      "agent": "dun.managed",
+      "created": "2026-12-25T16:48:49.727245293Z",
+      "path": "@HOME@/api/fix-login",
+      "prompt": "Fix the login bug in api: sign-in fails when the password ends in a space.",
+      "sessions": [
+        "dun.managed:20261225-164849"
+      ],
+      "startedBy": "dun.managed:20261225-164847-jsiidnjc",
+      "status": "active",
+      "title": "Fix the login bug in api: sign-in fails when the password ends in a space."
+    }
+  ]
+}

@@ -66,11 +66,15 @@ nodes:
       Reads the host's records (/model, pushed) and maps each ask's chat
       and its tree (AskView.tree) to the view's Ask; a chat's parent is the
       record's Parent, spawned or hosted. A spawned plan owner is in its
-      spawner's tree here; a gateway subproject's session is an ask of its
-      own, under its own folder's context.
+      spawner's tree here, and so is a stream the ask started with
+      dun_subproject (its starter recorded); the person's own New
+      subproject's session is an ask of its own, under its own folder's
+      context. A tree member no step names is the ask's children
+      (childrenOf), its panel's Started here.
     source:
       - {file: desk/src/model/store.ts, symbol: readModel}
       - {file: desk/src/model/asks.ts, symbol: asksFromModels}
+      - {file: desk/src/asks/model.ts, symbol: childrenOf}
     artifacts:
       - {type: code, target: "desk/src/model/store.ts#readModel", title: "desk/src/model/store.ts#readModel", relevance: "The view's trees are the host's records: a chat's parent there is the only tree the desk draws.", implies: "A child recorded in the host's model appears under its ask with no desk change; one that is not stays a peer ask."}
   - id: chatUpLink
@@ -112,24 +116,43 @@ nodes:
   - id: gwProjectTool
     kind: endpoint
     status: changed
-    phase: a
+    phase: d
     group: Gateway
     title: "dun_subproject (the gateway's MCP tool)"
-    summary: "Passes its caller to newSubproject: the calling session's model id (a dun session's dund id, another agent's <agent>:<session>), so what it starts is the caller's child. From a dun caller, phase d's delegateSubproject answers instead."
+    summary: >-
+      Any ACP agent the gateway runs (dun, Claude Code, …) makes a
+      subproject of its session's project from a prompt and starts a
+      session there. The handler knows the calling session (the binding's
+      agent and session id): it names the project it is in, and it is the
+      starter it passes to newSubproject ("<agent>:<session>", the
+      request's From), so what it starts is the caller's child (built,
+      phase a). Phase d: from a dun caller, delegateSubproject answers
+      instead.
     source:
       - {file: internal/acpgw/projectsrun.go, symbol: projectTool}
     artifacts:
       - {type: decision, target: "docs/decisions.md#dun-acp-projects-are-registered-folders-a-projects-agentsmd-says-how-its-subprojects-start-and-finish-carl-2026-12-11", title: "Projects are registered folders; AGENTS.md says how subprojects start and finish", relevance: "The gateway is the client that makes the session and sends its first prompt, and leaves at the answer: one path for the dialog and the tool.", implies: "The link must be recorded where the gateway makes the session (newSubproject), so both callers get it; the person's dialog names no starter."}
   - id: gwSubproject
     kind: service
-    status: changed
-    phase: a
+    status: current
     group: Gateway
     title: "newSubproject: folder, worktree, projects.json, the session"
-    summary: "As today (folder, worktree, projects.json, startPrompted), and with a starter it writes it on the new session's log header (spawnedBy) and on the projects.json entry (startedBy). The person's dialog names none: its session stays a root. A gateway from before reads neither field: the session is a peer again, as today."
+    summary: >-
+      Makes the folder (a worktree on goal/<slug> when no startup
+      instructions say otherwise, else the startup's text makes it),
+      registers it in <home>/projects.json (its Sessions,
+      "<agent>:<session>"), and starts the session as the gateway's own
+      ACP client (startPrompted: session/new in the folder, the startup and
+      the prompt as the first message). The link it keeps is folder to
+      folder (the subproject under its parent project) and, when the tool
+      names a starter, session to session: it writes it on the projects.json
+      entry (startedBy) and on the new session's log header (spawnedBy,
+      through startPromptedBy). The person's dialog names none (From is
+      never read from the route's body): its session stays a root.
     source:
       - {file: internal/acpgw/projectsrun.go, symbol: newSubproject}
       - {file: internal/acpgw/projectsrun.go, symbol: startPrompted}
+      - {file: internal/acpgw/projectsrun.go, symbol: startPromptedBy}
       - {file: internal/acpgw/projects.go, symbol: addWorktree}
       - {file: internal/acpgw/projects.go, symbol: projectEntry}
       - {file: internal/acpgw/projects.go, symbol: serveProjects}
@@ -137,17 +160,16 @@ nodes:
       - {type: code, target: "internal/acpgw/projectsrun.go#newSubproject", title: "internal/acpgw/projectsrun.go#newSubproject", relevance: "The one place the gateway makes a subproject's session, for the dialog and the tool.", implies: "The starter must be written here, on the projects.json entry and the new session, for either caller."}
   - id: gwModel
     kind: service
-    status: changed
-    phase: a
+    status: current
     group: Gateway
     title: "The gateway's model source and /model"
-    summary: "Its rows carry SpawnedBy from the session's log header when dund's row has none, so the host's model (mergeSessions fills field by field) nests the child under its ask, for any agent. dund's own spawnedBy is untouched: there it means a plan owner (the queue, slot yield, adopt), which a subproject's session is not."
+    summary: "Puts the gateway's sessions (its logs; a non-dun agent's too) to dund as a model source, and serves dund's derived records to the desk. Parent and SpawnedBy as dund said them; when dund's row names no spawner, SpawnedBy is the starter its log header names (gwStarter), by the starter's model id, if the starter is among its rows; one it does not know leaves the session a root. The host's model (mergeSessions, field by field) then nests the stream under its ask, for any agent; dund's own spawned_by, a plan owner's, is untouched."
     source:
       - {file: internal/acpgw/model.go, symbol: modelSource}
       - {file: internal/acpgw/model.go, symbol: putModelSource}
       - {file: internal/acpgw/model.go, symbol: serveModel}
     artifacts:
-      - {type: code, target: "internal/acpgw/model.go#modelSource", title: "internal/acpgw/model.go#modelSource", relevance: "The gateway's rows go into the host's model as a source; Parent and SpawnedBy are copied only from dund's rows.", implies: "A non-dun agent's child (a Claude Code session) can be linked only by a field the gateway fills itself here."}
+      - {type: code, target: "internal/acpgw/model.go#modelSource", title: "internal/acpgw/model.go#modelSource", relevance: "The gateway's rows go into the host's model as a source; SpawnedBy is dund's, else the gateway's own starter.", implies: "A non-dun agent's child (a Claude Code session) is linked only by the field the gateway fills here; dund's meaning (a plan owner) is never set by it."}
   - id: gwPlans
     kind: endpoint
     status: current
@@ -320,22 +342,29 @@ nodes:
   # ---- the proposal's additions
   - id: askPanelChildren
     kind: component
-    status: added
-    phase: a
+    status: current
     group: Desk
-    title: "The ask's panel: its children that no step names"
-    summary: "Each chat in the ask's tree that no step's owner, worker or hosted child names, one line: its light, its folder and title (\"fix-login · api\"), opening its chat. Without it, phase a's child would leave the context's asks and have no row in its ask."
+    title: "The ask's panel: Started here"
+    summary: "Each chat in the ask's tree, started by another (spawned), that no step's items open: one line, its title, its folder and how it stands (\"fix-login · ~/api/fix-login · done\"), its Open going to its chat in the focus. Hosted sub-agents are left to their steps and How it went."
+    source:
+      - {file: desk/src/asks/AskPane.tsx, symbol: AskPanel}
+      - {file: desk/src/asks/AskPane.tsx, text: "aria-label=\"Started here\""}
     artifacts:
-      - {type: code, target: "desk/src/asks/model.ts#stepsOf", title: "desk/src/asks/model.ts#stepsOf", relevance: "Today a tree member gets a row only through a step.", implies: "A child linked by its starter alone needs a row of its own, or phase a hides it."}
+      - {type: code, target: "desk/src/asks/startedhere.test.tsx", title: "desk/src/asks/startedhere.test.tsx", relevance: "The panel's line for a stream the ask started, and none for an ask that started none.", implies: "A child linked by its starter alone has this row; without it, it would be in no list."}
   - id: gwStarter
     kind: store
-    status: added
-    phase: a
+    status: current
     group: Gateway
     title: "The starter, on the session's log header and its projects.json entry"
-    summary: "spawnedBy: the starter's model id; for: the starter's step (<plan>#<step>) when it has one (phase d). Kept with the log, so a gateway restart rebuilds it; a child of a non-dun agent (Claude Code) is linked here only."
+    summary: "logHeader.SpawnedBy and projectEntry.StartedBy: the starting session, \"<agent>:<session>\" as the gateway knows it. On the session (startedBy), so every rewrite of the header keeps it, a restore reads it back, and a log written afresh (a session/load's replay) keeps what the old header said. A log from before has none: a root, as before. A gateway from before ignores the field (lenient decode): rolling back needs nothing."
+    source:
+      - {file: internal/acpgw/logs.go, symbol: logHeader}
+      - {file: internal/acpgw/logs.go, text: "SpawnedBy: s.startedBy"}
+      - {file: internal/acpgw/projects.go, text: "StartedBy string `json:\"startedBy,omitempty\"`"}
+      - {file: internal/acpgw/restore.go, text: "s.startedBy = saved.hdr.SpawnedBy"}
     artifacts:
       - {type: decision, target: "docs/decisions.md#dun-acp-session-logs-on-disk-a-restart-rebuilds-from-them-2026-12-10", title: "dun-acp: session logs on disk; a restart rebuilds from them", relevance: "The gateway's state of a session is its log, rebuilt at a restart.", implies: "The starter lives in the log's header, not in memory, so it survives restarts and upgrades."}
+      - {type: code, target: "internal/acpgw/startedby_test.go#TestSubprojectRecordsItsStarter", title: "internal/acpgw/startedby_test.go#TestSubprojectRecordsItsStarter", relevance: "Proves the record: header, projects.json, the model row, the host's tree, a rewrite keeping it, and the person's dialog naming nobody.", implies: "A change to where the starter is kept must keep this test's hand-off and rollback cases passing."}
   - id: delegateSubproject
     kind: endpoint
     status: added
@@ -446,9 +475,27 @@ edges:
   - {from: deskTasks, to: gwPlans, kind: reads, status: current}
   - {from: deskSpend, to: gwUsage, kind: reads, status: current}
   - {from: gwUsage, to: spendLedger, kind: calls, status: current}
-  - {from: askPanelChildren, to: deskModel, kind: reads, status: added, phase: a}
-  - {from: gwSubproject, to: gwStarter, kind: uses, status: added, phase: a}
-  - {from: gwModel, to: gwStarter, kind: reads, status: added, phase: a}
+  - from: askPanelChildren
+    to: deskModel
+    kind: reads
+    status: current
+    wire:
+      - {file: desk/src/asks/AskPane.tsx, text: "a.children!.map((it) =>"}
+      - {file: desk/src/model/asks.ts, text: "children: childrenOf(root, tree, steps)"}
+  - from: gwSubproject
+    to: gwStarter
+    kind: uses
+    status: current
+    wire:
+      - {file: internal/acpgw/projectsrun.go, text: "StartedBy: req.From}"}
+      - {file: internal/acpgw/logs.go, text: "SpawnedBy: s.startedBy"}
+  - from: gwModel
+    to: gwStarter
+    kind: reads
+    status: current
+    wire:
+      - {file: internal/acpgw/model.go, text: "r.StartedBy"}
+      - {file: internal/acpgw/sessions.go, text: "h.SpawnedBy"}
   - {from: gwUsage, to: gwModel, kind: reads, status: added, phase: c}
   - {from: gwProjectTool, to: delegateSubproject, kind: calls, status: added, phase: d}
   - {from: delegateSubproject, to: gwSubproject, kind: calls, status: added, phase: d}

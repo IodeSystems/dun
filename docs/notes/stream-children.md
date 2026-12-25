@@ -192,6 +192,38 @@ names no starter and stays a root.
   the panel's row. A `streams` fixture (ux/fixtures) holding a subproject
   child, so flow-stream-child gets renders and a blind trial.
 
+*Built* (branch stream-children-a; C1 decided: a gateway-side field,
+dund's SpawnedBy still means a plan owner).
+- The starter is written as the gateway knows it, `"<agent>:<session>"`,
+  not as a model id. `modelSource` resolves it to the starter's model id
+  among its own rows, and only when dund's row names no spawner. A starter
+  it does not know (a log moved, a session deleted) leaves the stream a
+  root, never in no ask at all.
+- It is a session field (`startedBy`), so every rewrite of the header
+  keeps it. A restore reads it back, and a log written afresh (a
+  session/load's replay) keeps what the old header said.
+- `From` on the subproject request is `json:"-"`. The route's body can't
+  set it, so the person's New subproject names nobody.
+- The panel's section is "Started here": title, folder and state, and an
+  Open that shows its chat in the focus (desk/src/asks/model.ts
+  `childrenOf`). Hosted sub-agents are left to their steps.
+- Found on the way, and fixed: the gateway's first model put at its
+  start read its logs before detection had added the dun agent (one no
+  agents.json names, as the installer leaves it). So it put none of them,
+  and nothing put again until a log changed. `modelSource` now asks for
+  the dun agent first.
+- Tests:
+  - internal/acpgw/startedby_test.go: the record, hand-off, old logs and
+    an unknown starter, the person's dialog, and the order at the first
+    put.
+  - internal/hostmodel/derive_test.go: the merge.
+  - desk/src/asks/asks.test.ts and startedhere.test.tsx: the panel.
+- The fixture is ux/fixtures/streams, recorded through the desk; the ask
+  calls `dunctl mcp dun-acp-msg dun_subproject` from bash, as dun reaches
+  MCP tools.
+- The trial is ux/goals/stream-child.md, and flow-stream-child-today is
+  its rendered walk.
+
 **b. The up link and the chain read the model's parent.** SessionTile's
 link and the desktop title bar's chain come from `Chat.Parent`, spawned
 or hosted ("started by Fix the login bug"), to any depth. The old side

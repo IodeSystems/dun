@@ -1,0 +1,1 @@
+{"call_id":"call_stub_2","edits":[{"path":"@HOME@/api/fix-login/FINDINGS.md","new_text":"# The login bug\n\nlogin.js trims the password before it checks it, so a password that ends in a space never matches.\n\nThe fix: compare the password as typed.\n","created":true}]}

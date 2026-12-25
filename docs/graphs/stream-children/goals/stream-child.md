@@ -6,9 +6,11 @@ main agent starts the work in a subproject (`api/fix-login`, a worktree
 on goal/fix-login). They want to find that stream from the ask, see it is
 the ask's, go back up, and see what the ask has spent with it.
 
-No fixture holds a stream in another directory yet, so these scripts are
-walked by hand, not by bin/ux-desk trial; the proposal's fixture and its
-blind trial come with its phase a (docs/notes/stream-children.md).
+These scripts are walked by hand, not by bin/ux-desk trial. Today was
+walked on dev at 0ae6ee5c, before phase a. Since phase a, today's walk is
+ux/goals/stream-child.md on the streams fixture, a blind trial
+(flow-stream-child-today); the proposed script is phase b's to d's
+(docs/notes/stream-children.md).
 
 ## Script: today
 

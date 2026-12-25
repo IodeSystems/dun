@@ -1,0 +1,1 @@
+{"at":"2026-12-25T16:48:50.813191328Z","kind":"turn","title":"turn 1","tokens":48,"turn":{"n":1,"start":"2026-12-25T16:48:49.861786734Z","end":"2026-12-25T16:48:50.813191328Z","facts":{"files":[{"path":"FINDINGS.md","added":5,"created":true}],"n_files":1,"added":5,"rounds":2,"tool_calls":1,"prompt":2400,"completion":26,"wall_ms":945}}}

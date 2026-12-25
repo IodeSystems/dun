@@ -1,145 +1,103 @@
 name: flow-stream-child-today
 kind: flow
-app: dun
-title: "Follow a stream the ask started in a subproject (today)"
+title: "Follow a stream the ask started in a subproject (today: phase a built)"
 summary: >-
-  The person asks, from the common folder work, for a fix in api; the main
-  agent follows work's AGENTS.md and calls dun_subproject, which makes
-  api/fix-login (a worktree on goal/fix-login) and starts a session there.
-  That session is a peer: nothing in the ask names it, its spend is not
-  the ask's, it is an ask of its own under its own folder, and its chat
-  has no way up. Walked by hand on dev at 0ae6ee5c (no fixture holds a
-  stream in another directory yet, so the states are not rendered: app is
-  dun, not desk).
+  ux/goals/stream-child.md on the streams fixture, in the Asks view. The
+  ask "Fix the login bug in api" called dun_subproject, which made
+  api/fix-login and started a session there; since phase a the gateway
+  records the ask as that session's starter, so the stream is the ask's
+  child: not an ask of its own, a line under the ask's Started here, its
+  Open showing its chat. Still stuck: its chat has no way up (phase b) and
+  its spend is not the ask's (c). Was (dev at 0ae6ee5c, walked by hand): a
+  peer, an ask of its own under its own folder, nothing in the ask naming it.
 structure: streams
-goal: docs/graphs/stream-children/goals/stream-child.md
-view: today
+goal: ux/goals/stream-child.md
+view: asks
+trial: /mnt/ssd/games/.cache/dun-ux/graphs/trials/stream-child-asks
 feature: {ref: desk/stream-child, title: "A stream an ask starts in another directory is that ask's child"}
 specs:
-  - id: stream-child.today.2
+  - id: stream-child.asks.2
+    given: contexts
+    then: apiAsks
+    text: |
+      Scenario: Open the context
+      Given the contexts
+      When the person clicks "api"
+      Then api's asks: the one ask, and no ask for the stream
+  - id: stream-child.asks.3
+    given: apiAsks
+    then: askOpen
+    text: |
+      Scenario: Open the ask
+      Given api's asks
+      When the person clicks "Fix the login bug in api"
+      Then the ask open, its panel listing the stream under Started here
+  - id: stream-child.asks.4
     given: askOpen
-    then: typed
-    text: |
-      Scenario: Write the ask
-      Given the ask's chat in work
-      When the person types "fix the login bug in api"
-      Then the ask in the composer
-  - id: stream-child.today.3
-    given: typed
-    then: replied
-    text: |
-      Scenario: Send it
-      Given the ask in the composer
-      When the person presses Enter
-      Then the main agent says it made api/fix-login and started a session there
-  - id: stream-child.today.4
-    given: replied
-    then: askSpend
-    text: |
-      Scenario: See what the ask spent
-      Given the reply in the ask's chat
-      When the person clicks "Spend"
-      Then the ask's own spend, and nothing of the stream's
-  - id: stream-child.today.5
-    given: askSpend
-    then: askPanel
-    text: |
-      Scenario: Look for the stream in the ask
-      Given the ask's spend
-      When the person clicks "Plan & artifacts"
-      Then the ask's panel, with nothing that names the stream
-  - id: stream-child.today.6
-    given: askPanel
-    then: peerContext
-    text: |
-      Scenario: Find the stream under its own folder
-      Given the ask's panel
-      When the person clicks "fix-login"
-      Then the context fix-login, the stream listed as an ask of its own
-  - id: stream-child.today.7
-    given: peerContext
-    then: peerChat
+    then: streamChat
     text: |
       Scenario: Open the stream
-      Given the context fix-login
-      When the person clicks "Fix the login bug in api"
-      Then the stream's chat, with no way up to the ask that started it
+      Given the ask open
+      When the person clicks "Open Fix the login bug in api: sign-in fails"
+      Then the stream's chat in the focus, what it found on the screen
 
 nodes:
-  - id: askOpen
+  - id: contexts
     kind: screen-state
     status: current
-    title: "The ask's chat in work"
-    summary: "Context work (~/work, the common folder), a new ask's chat, the composer empty."
-    serves: [AsksNewAsk, deskStart, deskModel]
+    title: "The contexts"
+    summary: "The rail: api (the project), greet."
+    serves: [deskModel]
+    states:
+      - fixture: streams
+        variant: typical
+        select: {view: "asks"}
     artifacts:
       - {type: doc, target: "docs/product.md#model", title: "docs/product.md: Context and Ask", relevance: "The context is the directory an ask starts from; the ask is one tree of chats.", implies: "Everything the ask starts, in whatever directory, belongs to this ask's tree."}
-  - id: typed
+  - id: apiAsks
     kind: screen-state
-    status: current
-    title: "The ask in the composer"
-    summary: "\"fix the login bug in api\" typed, Send on the right."
-    serves: [deskStart]
+    status: changed
+    title: "api's asks: one, the stream in it"
+    summary: "Done: \"Fix the login bug in api\". Was: a second ask, the stream (\"Fix the login bug in api: sign-in fails\"), a peer beside it."
+    serves: [deskModel, gwModel, gwStarter, hostModel]
+    states:
+      - fixture: streams
+        variant: typical
+        select: {context: "api", view: "asks"}
     artifacts:
-      - {type: doc, target: "docs/product.md#core-flows", title: "docs/product.md: F2 Make an ask", relevance: "The main agent builds the DAG and hands the work to owners.", implies: "The work in api is a node of this ask's DAG with an owner, wherever it runs."}
-  - id: replied
+      - {type: issue, target: i_1mamqpb301m7fp324h7p0s, title: "A stream started in a subproject or worktree is a child of its ask, not a peer session", relevance: "This state was the issue: a peer where the product wants a child.", implies: "The stream must stay out of the context's asks; it is reached through its ask."}
+  - id: askOpen
     kind: screen-state
-    status: current
-    title: "The reply: made api/fix-login and started a session there"
-    summary: >-
-      dun_subproject's answer, relayed: "made …/api/fix-login (Fix the login
-      bug in api) · session fix-login started with the prompt; dun_send
-      reaches it". The ask's plan, if it has one, has no step for it; when
-      the main agent's turn ends the ask reads Done while the stream works.
-    serves: [gwProjectTool, gwSubproject, acpBridge, dundCreate, hostModel]
-    stuck: "The stream is not the ask's: no record links them."
-    stuck_at:
-      - {file: internal/acpgw/projectsrun.go, text: "res, err := s.newSubproject(ctx, subprojectReq{Parent: parent, Prompt: p.Prompt, Slug: p.Slug, Agent: p.Agent, Start: p.Start})"}
+    status: changed
+    title: "The ask open: Started here lists the stream"
+    summary: "Its chat, and beside it the panel: Plan (none), Started here \"Fix the login bug in api: sign-in fails · ~/api/fix-login · idle\" with Open, Artifacts. Was: nothing in the ask named the stream."
+    serves: [askPanelChildren, deskModel]
+    states:
+      - fixture: streams
+        variant: typical
+        select: {ask: "Fix the login bug in api", context: "api", view: "asks"}
     artifacts:
-      - {type: issue, target: i_1mamqpb301m7fp324h7p0s, title: "A stream started in a subproject or worktree is a child of its ask, not a peer session", relevance: "This state is the issue: a peer where the product wants a child.", implies: "The change starts here: the start must record the ask it is for."}
-  - id: askSpend
+      - {type: code, target: "desk/src/asks/model.ts#childrenOf", title: "desk/src/asks/model.ts#childrenOf", relevance: "A tree member started by another that no step names gets a line here.", implies: "Phase d puts a delegated stream on its step; until then, and for a non-dun starter, this line is its only row."}
+  - id: streamChat
     kind: screen-state
     status: current
-    title: "The ask's spend: its own only"
-    summary: "The composer's Spend: today's figure for the ask's chat and its hosted sub-agents. The stream's rounds are under its own id, an ask of their own in the ledger."
-    serves: [deskSpend, gwUsage, spendLedger]
-    stuck: "The stream's cost is not in the ask's figure."
-    stuck_at:
-      - {file: internal/harness/spendwindow.go, text: "func ChatParent(c string) string {"}
-    artifacts:
-      - {type: doc, target: "docs/product.md#what-the-person-sees", title: "docs/product.md: Spend is partitioned by chat", relevance: "Anything with a chat shows its spend, its own and with its sub-chats rolled up.", implies: "A child in another directory is a sub-chat: its spend belongs in the ask's roll-up."}
-  - id: askPanel
-    kind: screen-state
-    status: current
-    title: "The ask's panel: nothing names the stream"
-    summary: "Plan & artifacts: the plan's steps (a step only shows an owner when it is a hosted child or a tracked worker) and the artifacts. The stream is in no row."
-    serves: [deskModel, deskTasks]
-    artifacts:
-      - {type: code, target: "desk/src/asks/model.ts#stepsOf", title: "desk/src/asks/model.ts#stepsOf", relevance: "A tree member gets a row only through a step: child N, a tracked worker, or a hosted child titled for the step.", implies: "Even once linked, a child that owns no step has no row here: the panel must list it (proposal phase a)."}
-  - id: peerContext
-    kind: screen-state
-    status: current
-    title: "The context fix-login: the stream as an ask of its own"
-    summary: "dun_subproject registered api/fix-login as a project, so it is a context of its own on the rail; the stream is its one ask."
-    serves: [deskModel, gwModel, hostModel]
-    artifacts:
-      - {type: decision, target: "docs/decisions.md#dun-acp-projects-are-registered-folders-a-projects-agentsmd-says-how-its-subprojects-start-and-finish-carl-2026-12-11", title: "Projects are registered folders; AGENTS.md says how subprojects start and finish", relevance: "A subproject is registered under its parent project; the link kept is folder to folder.", implies: "The folder tree stays the Projects mode's; the chat tree is a separate link, the ask's."}
-  - id: peerChat
-    kind: screen-state
-    status: current
-    title: "The stream's chat: no way up"
-    summary: "Head: fix-login · Fix the login bug in api. No \"sub-agent of\" link (that one reads the id's shape); its composer's spend is its own; done here is not the ask's."
-    serves: [chatUpLink, deskSpend]
-    stuck: "The title bar leads nowhere: the stream does not know its ask."
+    title: "The stream's chat in the focus: what it found"
+    summary: "\"from Fix the login bug in api\", the stream's title and folder (~/api/fix-login), its chat: the prompt it was given, FINDINGS.md written, \"Found it: login.js trims the password…\". Its own chat has no way up to the ask, and its spend is its own."
+    serves: [askPanelChildren, chatUpLink, deskSpend]
+    states:
+      - fixture: streams
+        variant: typical
+        select: {ask: "Fix the login bug in api", context: "api", item: "Fix the login bug in api: sign-in fails", view: "asks"}
+    stuck: "Opened as a chat of its own, the stream's title bar leads nowhere: the up link reads the id's shape (phase b), and its spend is not rolled into the ask's (c)."
     stuck_at:
       - {file: desk/src/tiles/SessionTile.tsx, text: "const subOf = subParent(s.id);"}
+      - {file: internal/harness/spendwindow.go, text: "func ChatParent(c string) string {"}
     artifacts:
-      - {type: doc, target: "docs/product.md#what-the-person-sees", title: "docs/product.md: Title bar, middle", relevance: "On a chat with a parent, the parent's light and name come first and are a link up one level.", implies: "The child's title bar must lead up to the ask's main chat in one step."}
+      - {type: doc, target: "docs/product.md#what-the-person-sees", title: "docs/product.md: Title bar, middle", relevance: "On a chat with a parent, the parent's light and name come first and are a link up one level.", implies: "The child's title bar must lead up to the ask's main chat in one step (phase b)."}
+      - {type: trial, target: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/stream-child-asks/report.md", title: "ux/goals/stream-child.md, the script: PASS", relevance: "The script's steps on the streams fixture end here, the stream's finding on the screen.", implies: "A change here keeps this trial passing: the stream reached from its ask, not as an ask of its own."}
+      - {type: trial, target: "/mnt/ssd/games/.cache/dun-ux/trial-stream-child-asks-20261225-090055/report.md", title: "ux/goals/stream-child.md, blind: PASS in two clicks", relevance: "A fresh agent with the task's words only opened the ask and its Started here line's Open (api was the context shown first).", implies: "Its notes: Started here took a second look, the line's name (the stream's title) is not the reply's fix-login, and the focus opens beside the chat; these are phase b's and the panel's to weigh."}
 
 edges:
-  - {from: askOpen, to: typed, kind: type, label: "fix the login bug in api", step: 2, spec: stream-child.today.2, status: current, serves: [deskStart]}
-  - {from: typed, to: replied, kind: key, label: Enter, step: 3, spec: stream-child.today.3, status: current, serves: [deskStart, gwProjectTool, gwSubproject, acpBridge, dundCreate]}
-  - {from: replied, to: askSpend, kind: click, label: Spend, step: 4, spec: stream-child.today.4, status: current, serves: [deskSpend, gwUsage, spendLedger]}
-  - {from: askSpend, to: askPanel, kind: click, label: "Plan & artifacts", step: 5, spec: stream-child.today.5, status: current, serves: [deskModel]}
-  - {from: askPanel, to: peerContext, kind: click, label: fix-login, step: 6, spec: stream-child.today.6, status: current, serves: [deskModel, gwModel]}
-  - {from: peerContext, to: peerChat, kind: click, label: "Fix the login bug in api", step: 7, spec: stream-child.today.7, status: current, serves: [deskModel, chatUpLink]}
+  - {from: contexts, to: apiAsks, kind: click, label: "api", step: 2, spec: stream-child.asks.2, status: current, serves: [deskModel]}
+  - {from: apiAsks, to: askOpen, kind: click, label: "Fix the login bug in api", step: 3, spec: stream-child.asks.3, status: current, serves: [deskModel, askPanelChildren]}
+  - {from: askOpen, to: streamChat, kind: click, label: "Open Fix the login bug in api: sign-in fails", step: 4, spec: stream-child.asks.4, status: current, serves: [askPanelChildren]}

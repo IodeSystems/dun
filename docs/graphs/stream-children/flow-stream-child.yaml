@@ -3,12 +3,13 @@ kind: flow
 app: dun
 title: "Follow a stream the ask started in a subproject (the proposal)"
 summary: >-
-  The same ask as flow-stream-child-today, with the change: the stream in
-  api/fix-login is the ask's child. The ask's panel lists it (phase a; on
-  its step from phase d), its chat leads up to the ask (b), and the ask's
-  spend includes it (c). Done (e) is not a click: the ask reads Working
-  while the child's normal work is open. A proposal: checked as a schema,
-  walked by no trial until phase a brings its fixture.
+  The same ask as flow-stream-child-today, with the rest of the change:
+  the stream in api/fix-login is the ask's child already (phase a, built:
+  flow-stream-child-today walks it on the streams fixture); the ask's
+  panel lists it on its step (d), its chat leads up to the ask (b), and
+  the ask's spend includes it (c). Done (e) is not a click: the ask reads
+  Working while the child's normal work is open. A proposal: checked as a
+  schema, walked by no trial yet.
 structure: stream-children
 goal: docs/graphs/stream-children/goals/stream-child.md
 view: proposed
@@ -34,7 +35,7 @@ specs:
   - id: stream-child.proposed.4
     given: delegated
     then: panelChild
-    phase: a
+    phase: d
     text: |
       Scenario: Find the stream in the ask
       Given the reply in the ask's chat
@@ -103,9 +104,9 @@ nodes:
   - id: panelChild
     kind: screen-state
     status: added
-    phase: a
+    phase: d
     title: "The ask's panel: the stream on its step"
-    summary: "Plan & artifacts: step 2 \"Fix login in api\", its runner the owner fix-login · api with its light (working); before phase d the same line under the children no step names (askPanelChildren)."
+    summary: "Plan & artifacts: step 2 \"Fix login in api\", its runner the owner fix-login · api with its light (working). Built in phase a, before d: the same stream under Started here, the children no step names (askPanelChildren; flow-stream-child-today's panel)."
     serves: [askPanelChildren, deskModel, deskTasks, hostModel]
     artifacts:
       - {type: doc, target: "docs/product.md#what-the-person-sees", title: "docs/product.md: The chat's panel", relevance: "The panel holds what the chat produced and how to work with it, the plan first.", implies: "A child is one line, named by its folder and title, never a bare label."}
@@ -140,7 +141,7 @@ nodes:
 edges:
   - {from: askOpen, to: typed, kind: type, label: "fix the login bug in api", step: 2, spec: stream-child.proposed.2, status: current, serves: [deskStart]}
   - {from: typed, to: delegated, kind: key, label: Enter, step: 3, spec: stream-child.proposed.3, status: added, phase: d, serves: [deskStart, gwProjectTool, delegateSubproject, planSpawnEngine, dundPlanSpawn]}
-  - {from: delegated, to: panelChild, kind: click, label: "Plan & artifacts", step: 4, spec: stream-child.proposed.4, status: added, phase: a, serves: [askPanelChildren, deskModel]}
+  - {from: delegated, to: panelChild, kind: click, label: "Plan & artifacts", step: 4, spec: stream-child.proposed.4, status: added, phase: d, serves: [askPanelChildren, deskModel]}
   - {from: panelChild, to: childChat, kind: click, label: fix-login, step: 5, spec: stream-child.proposed.5, status: added, phase: b, serves: [deskModel, chatUpLink]}
   - {from: childChat, to: askAgain, kind: click, label: "Fix the login bug", step: 6, spec: stream-child.proposed.6, status: added, phase: b, serves: [chatUpLink]}
   - {from: askAgain, to: spendRolled, kind: click, label: Spend, step: 7, spec: stream-child.proposed.7, status: added, phase: c, serves: [deskSpend, gwUsage, spendLedger]}

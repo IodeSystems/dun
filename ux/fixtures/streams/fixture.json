@@ -1,0 +1,38 @@
+{
+  "about": "A small service repo, ~/api (Lumen's sign-in), with one ask that started a stream in a folder of its own: \"fix the login bug in api\" made the subproject api/fix-login with dun_subproject, and the stream there wrote its finding (docs/notes/stream-children.md, phase a).",
+  "repos": [
+    {
+      "dir": "api",
+      "commits": [
+        {
+          "author": "Sam",
+          "date": "2026-12-08T10:00:00",
+          "message": "start the sign-in service",
+          "files": {
+            ".gitignore": "node_modules/\n",
+            "README.md": "# api\n\nLumen's sign-in service: login.js checks a password against the stored one.\n\nRun `node login.js` to try it.\n",
+            "login.js": "// Checks a password against the stored one.\nexport function login(stored, typed) {\n  return stored === typed.trim();\n}\n"
+          }
+        },
+        {
+          "author": "Ana",
+          "date": "2026-12-15T13:10:00",
+          "message": "note the space bug",
+          "files": {
+            "TODO.md": "# To do\n\n- Sign-in fails for a password that ends in a space.\n"
+          }
+        }
+      ],
+      "worktree": {
+        "fix-login/FINDINGS.md": "# The login bug\n\nlogin.js trims the password before it checks it, so a password that ends in a space never matches.\n\nThe fix: compare the password as typed.\n"
+      }
+    }
+  ],
+  "projects": [
+    "api"
+  ],
+  "sessions": [
+    "20261225-164847-jsiidnjc",
+    "20261225-164849"
+  ]
+}

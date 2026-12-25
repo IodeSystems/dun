@@ -1,0 +1,6 @@
+{
+ "graph": {
+  "goal": "Fix the login bug in api: sign-in fails when the password ends in a space.",
+  "nodes": []
+ }
+}

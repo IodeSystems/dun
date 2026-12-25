@@ -117,3 +117,32 @@ func TestFixtureFlows_SimHeldOutSeeds(t *testing.T) {
 		t.Fatalf("S7b the stale pass: %q %q", r, c)
 	}
 }
+
+// The streams fixture: the ask calls dun_subproject (as its MCP server
+// names it) and says it started the stream; the stream, whose first
+// message is the prompt it was given, writes its finding and says it.
+func TestFixtureFlows_Streams(t *testing.T) {
+	tools := bashTools()
+	_, c, a := playCall(chatRequest{Tools: tools, Messages: []json.RawMessage{msg("user", "Fix the login bug in api")}})
+	var cmd struct{ Command string }
+	_ = json.Unmarshal([]byte(a), &cmd)
+	if c != "bash" || !strings.HasPrefix(cmd.Command, "dunctl mcp dun-acp-msg dun_subproject --prompt ") || !strings.Contains(cmd.Command, "--slug fix-login") {
+		t.Fatalf("the ask's call: %q %s", c, a)
+	}
+	r, c, _ := playCall(chatRequest{Tools: tools, Messages: []json.RawMessage{msg("user", "Fix the login bug in api"), assistantCall(cmd.Command),
+		msg("tool", "made /home/sam/api/fix-login (Fix the login bug in api) · session fix-login started with the prompt; dun_send reaches it")}})
+	if c != "" || r != streamsStarted {
+		t.Fatalf("the ask's words: %q %q", r, c)
+	}
+	ms := []json.RawMessage{msg("user", streamsPrompt)}
+	_, c, a = playCall(chatRequest{Tools: tools, Messages: ms})
+	if c != "write" || !strings.Contains(a, streamsNotes) {
+		t.Fatalf("the stream's write: %q %s", c, a)
+	}
+	var w map[string]any
+	_ = json.Unmarshal([]byte(a), &w)
+	ms = append(ms, assistantWrite(w), msg("tool", "wrote FINDINGS.md (5 lines, new)"))
+	if r, c, _ := playCall(chatRequest{Tools: tools, Messages: ms}); c != "" || r != streamsChildSay {
+		t.Fatalf("the stream's words: %q %q", r, c)
+	}
+}

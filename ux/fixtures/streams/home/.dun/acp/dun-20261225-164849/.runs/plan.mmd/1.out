@@ -1,0 +1,8 @@
+flowchart TD
+  empty["Fix the login bug in api: sign-in fails when the password e…"]:::something
+  classDef done fill:#1e2b22,stroke:#3f6b4c,color:#9fb8a6
+  classDef dropped fill:#1b1e24,stroke:#4a5262,color:#8a93a3,stroke-dasharray:4 3
+  classDef you fill:#3a2e17,stroke:#c08a2c,color:#f0d9a8
+  classDef someone fill:#2d2440,stroke:#8a6fc0,color:#d9cdf0
+  classDef something fill:#262b35,stroke:#6b7385,color:#c4c9d2
+  classDef agent fill:#17304a,stroke:#3d8bd9,color:#cfe3f7

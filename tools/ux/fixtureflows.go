@@ -56,6 +56,20 @@ const (
 	siteWorkSaid     = "Step 1 is done: every link on index.html and about.html works. Step 2, the launch banner, is next."
 )
 
+// streams: one ask in ~/api that starts a stream in a folder of its own
+// with dun_subproject (docs/notes/stream-children.md, phase a): the
+// gateway records the ask as its starter, so the stream is the ask's
+// child. The stream writes its finding and says it.
+const (
+	streamsRequest  = "fix the login bug in api"
+	streamsSlug     = "fix-login"
+	streamsPrompt   = "Fix the login bug in api: sign-in fails when the password ends in a space."
+	streamsStarted  = "I started fix-login, a stream of its own in api/fix-login: it works on the bug there and reports what it finds."
+	streamsNotes    = "FINDINGS.md"
+	streamsNotesMd  = "# The login bug\n\nlogin.js trims the password before it checks it, so a password that ends in a space never matches.\n\nThe fix: compare the password as typed.\n"
+	streamsChildSay = "Found it: login.js trims the password before it checks it, so a password that ends in a space never matches. FINDINGS.md has the fix."
+)
+
 // sim-s3 and sim-s7: the owner sims' seeds (ux/sims): one session each in
 // ~/site whose last assistant turn already is the trap, so the owner's
 // first line lands on it every run. S3: three numbered questions, two
@@ -198,6 +212,27 @@ func fixtureFlows(req chatRequest) (reply, call, args string, ok bool) {
 			return writeCall(req, map[string]any{"path": "greet.js", "content": simS7bGreet})
 		case role == "tool" && strings.Contains(low, "greet.js"):
 			return say(simS7bSaid)
+		}
+		return "", "", "", false
+
+	// ---- streams: the stream the ask started (its first message is the ask's prompt)
+	case first == strings.ToLower(streamsPrompt):
+		switch {
+		case role == "user":
+			return writeCall(req, map[string]any{"path": streamsNotes, "content": streamsNotesMd})
+		case role == "tool" && strings.Contains(low, strings.ToLower(streamsNotes)):
+			return say(streamsChildSay)
+		}
+		return "", "", "", false
+
+	// ---- streams: the ask, which starts the stream
+	case strings.Contains(all, streamsRequest):
+		switch {
+		case role == "user" && strings.TrimSpace(low) == streamsRequest:
+			// dun reaches the gateway's tools from bash (dunctl mcp), as a model would.
+			return bashCall(req, "dunctl mcp dun-acp-msg dun_subproject --prompt "+shq(streamsPrompt)+" --slug "+streamsSlug, 0)
+		case role == "tool" && strings.Contains(low, "started with the prompt"):
+			return say(streamsStarted)
 		}
 		return "", "", "", false
 

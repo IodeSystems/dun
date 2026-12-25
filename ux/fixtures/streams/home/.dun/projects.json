@@ -1,0 +1,14 @@
+{
+  "homes": {
+    "api-ad8da5": "@HOME@/api"
+  },
+  "keys": {
+    "git:2476592b2765d972b04889aa71896900b7b19c80": "api-ad8da5"
+  },
+  "projects": {
+    "@HOME@/api": "api-ad8da5"
+  },
+  "roots": {
+    "@HOME@/api": "2476592b2765d972b04889aa71896900b7b19c80"
+  }
+}
