@@ -61,6 +61,12 @@ person is, at any moment, of what is moving and what needs them.
 11. **Less is more on screen.** High signal for the thing in focus, low
    visual complexity, the history reachable but folded. Primary action on
    the right. Plain words.
+12. **The desk is the ask UI** (Carl 2026-12-25). There is one desk, and
+   it is organized by what the person asked for: contexts, their asks,
+   each ask's plan and its nodes, needs-you first. Everything else the
+   desk does today has a place in that (an ask's resource tab, a
+   context's, the menu) or is removed. There is no second view and no
+   switch between views.
 
 ## Model
 
@@ -465,7 +471,7 @@ issue; work that serves no flow waits.
 | DAG | the session's plan: `needs`, cross-plan `<plan>#<step>`, `delegate: spawn` | the desk shows it as a list, not a graph |
 | sub-plans | a delegated step (`delegate: spawn`) becomes a plan of its own whose root is the step; a change of its title, done when or body reaches the owner as its contract | the desk does not show a sub-plan inside the whole; a parent edits a started node directly (the child is only told), and a sub-agent cannot change its own node even at the person's word: ownership does not move with the work |
 | owners | `blocked by: you`, a person's name, `child N`, `delegate` | another person is text only |
-| the person's tasks | ask steps (`ask`, `options`, `recommend`, `why`); proposals with versions, revise, withdraw | shown in three overlapping desk surfaces (the Plans window, Your asks, the Asks view) |
+| the person's tasks | ask steps (`ask`, `options`, `recommend`, `why`); proposals with versions, revise, withdraw | shown in three overlapping desk surfaces (the Plans window, Your asks, the Asks view); the Asks view is a second desk behind a switch, so features land in one or the other (resource tabs in the desk, stream tabs in the Asks view) and trials run in both |
 | sub-agent chats | each sub-agent is a session (`<parent>.<n>`) the desk can open | no bubbles in the main chat that lead to it |
 | artifact and its chat | discussions on items; the `artifact` window kind in the tabs, as a chat's resource tab (desk/src/artifact/ResourceWin.tsx): the resource, its version line and its own chat; the chat's "In this chat" row (its files, proposals, questions and jobs, and the files it named); a file a message names opens as a tab; the tabs' status dot and "N new" | the Asks view still opens artifacts one at a time in a fixed pane; a job's tab is its tool window, with no chat of its own (`_dun/discuss` has no job item); watches are not in the row (the desk holds none per chat); a file's version line counts only the writes this desk saw |
 | questions to the person | ask steps with `options` and `recommend`, answered from a choice bar (AskAnswerBar); proposals as reviews | one shape for every size; no sizing, no Details form, no grouped Quick calls, no pros, cons, risks or confidence; a summary does not lead back to its context |
@@ -492,7 +498,7 @@ side by side; the rest follow 1.
 | phase | what | flows it passes |
 |---|---|---|
 | 0. Data and speed | The gateway serves each host's asks and tasks, computed from one read, and pushes changes; the desk stops deriving state from polled lists. Opening a chat, an ask or a context shows its screen at once; the composer queues until the session is ready. | F1, F16 |
-| 1. One shell, mobile first | First, the five primitives as components, in a gallery: each in its states (Chat with its composer and bubbles, Artifact with its owner's chat, the plan's Tasks, the status light, List rows), plus the title bar in its states (with and without Back, with a parent link, the chain on desktop), at phone and desktop widths, from fixtures; mockups for later phases are built from it. Then the menu (Needs you, asks with traction and a live mark, Working / Blocked / Recent, favorites), the compact title bar, the composer, the chat's panel (artifacts, open sections, linked items, options). Desktop: the side bar, the panel beside the chat, tabs that split and resize. Then the Asks view, the separate phone layout, Your asks and the Plans window's list of asks are removed. | F3, F10, F15, F17 |
+| 1. One shell, mobile first | First, the five primitives as components, in a gallery: each in its states (Chat with its composer and bubbles, Artifact with its owner's chat, the plan's Tasks, the status light, List rows), plus the title bar in its states (with and without Back, with a parent link, the chain on desktop), at phone and desktop widths, from fixtures; mockups for later phases are built from it. Then the menu (Needs you, asks with traction and a live mark, Working / Blocked / Recent, favorites), the compact title bar, the composer, the chat's panel (artifacts, open sections, linked items, options). Desktop: the side bar, the panel beside the chat, tabs that split and resize. The desk becomes the ask UI (principle 12): the Asks view's contexts, asks and plan are the shell, the desk's resource tabs and panel its way of opening things, and each other desk surface is moved into it or removed, one at a time once its flows pass blind there. Then the switch, the separate phone layout, Your asks and the Plans window's list of asks are removed. | F3, F10, F15, F17 |
 | 2. Oversee, don't do | Conductor by default; research delegated; the main agent's own tools limited to the plan and hand-offs; sub-agents may sub-plan their task. Measured: the main agent's tool calls per ask. | F2, F9, F12 |
 | 3. Conversations | A sub-agent's messages to the main agent as bubbles that open its chat at that message; an artifact with its owner's chat (split pane, or two sub-tabs); review screens built from the chat's parts. | F6, F7 |
 | 4. Questions and decisions | One question artifact kind (size, state, the asking message, analysis, body: options, fields or a group of calls, answer history), replacing ask steps' choice bar; Needs you, each chat's open questions and decisions, and the decision log as filters over it. | F4, F13, F14 |
