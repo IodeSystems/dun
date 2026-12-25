@@ -16,6 +16,8 @@ import * as wm from "../wm";
 import { SessionTile } from "../tiles/SessionTile";
 import { UsageWin } from "./UsageWin";
 import { resetSpendReads, spendCost, spendText, toChatSpend, toHostSpend } from "./spend";
+import { applyTo, resetModels } from "../model/store";
+import { chatRec } from "../model/testrecs";
 import { resetSpendWindow, setSpendWindow, spendWindow, toWindow, windowBounds, windowName } from "./spendwindow";
 
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
@@ -190,6 +192,68 @@ describe("the composer's spend", () => {
     act(() => root.render(<SessionTile skey={s.key} discussion />));
     await flush();
     expect(usageButton().textContent).toBe("1ktoday $1.20");
+  });
+});
+
+// A stream the ask started in another folder (dun_subproject; docs/notes/
+// stream-children.md, phase c): the host rolls its spend into the ask's
+// (the gateway's /usage, by its model's tree). The ask's composer shows
+// the total with its own part beside it; tapped, the stream is a line
+// under the ask, named as its record names it, opening its own chat in
+// its folder; a round in the stream reads the ask's figure again.
+describe("an ask's spend with the stream it started", () => {
+  afterEach(() => resetModels());
+  const withStream = {
+    chat: "s1",
+    own: usd(0.5),
+    all: usd(1.25, 3),
+    chats: [
+      { chat: "s1", own: usd(0.5), all: usd(1.25, 3) },
+      { chat: "k1", parent: "s1", own: usd(0.5), all: usd(0.75, 2) },
+      { chat: "k1.1", parent: "k1", own: usd(0.25), all: usd(0.25) },
+    ],
+  };
+  const model = () =>
+    act(() =>
+      applyTo("box", {
+        epoch: "e1",
+        seq: 1,
+        snapshot: true,
+        records: [chatRec("s1", "/w/dun", { title: "Fix the build" }), chatRec("k1", "/w/dun/fix-login", { title: "Fix the login bug", parent: { id: "s1" }, spawned: true })],
+      }),
+    );
+
+  it("shows the total with its own part, the stream a line under the ask opening its chat in its folder", async () => {
+    answer = (q) => (q.get("kind") === "chat" && q.get("session") === "s1" ? withStream : undefined);
+    model();
+    showChat();
+    await flush();
+    expect(usageButton().title).toBe("Context 47.2k of 262k · today $1.25 with sub-chats, $0.50 its own");
+    await act(async () => usageButton().click());
+    const pop = host.querySelector<HTMLElement>('[role="dialog"][aria-label="Spend"]')!;
+    const lines = [...pop.querySelectorAll<HTMLButtonElement>(".spendLine")];
+    expect(lines.map((b) => b.textContent)).toEqual(["Fix the build$0.50", "fix-login: Fix the login bug$0.50", "sub-agent 1$0.25"]);
+    expect(lines.map((b) => b.style.paddingLeft)).toEqual(["8px", "22px", "36px"]);
+    await act(async () => lines[1].click());
+    const w = Object.values(store.get().wins).find((x: any) => x.kind === "session" && x.sessionId === "k1") as any;
+    expect(w).toEqual(expect.objectContaining({ agent: "dun", cwd: "/w/dun/fix-login" }));
+  });
+
+  it("is read again when the stream spends", async () => {
+    answer = (q) => (q.get("kind") === "chat" ? withStream : undefined);
+    model();
+    showChat();
+    const kid: Session = applyNotes(newSession("k1", "dun", "/w/dun/fix-login", "box"), [], 0);
+    act(() => store.set((st) => ({ sessions: { ...st.sessions, [kid.key]: kid } })));
+    await flush();
+    const n = asked.filter((q) => q.includes("session=s1")).length;
+    act(() =>
+      store.set((st) => ({
+        sessions: { ...st.sessions, [kid.key]: applyNotes(st.sessions[kid.key], [{ method: "session/update", params: { sessionId: "k1", update: { sessionUpdate: "usage_update", used: 1000, size: 262_144, cost: { amount: 1, currency: "USD" } } } } as any], 0) },
+      })),
+    );
+    await flush();
+    expect(asked.filter((q) => q.includes("session=s1")).length).toBe(n + 1);
   });
 });
 

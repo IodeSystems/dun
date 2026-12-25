@@ -11,7 +11,9 @@
 // at a time, and one more after it when an update came meanwhile.
 
 import { useEffect, useSyncExternalStore } from "react";
-import { hostPath, sessionName } from "../hosts";
+import { folderName, hostPath, sessionName } from "../hosts";
+import { chainOf } from "../model/chain";
+import { modelOf, useModels, type Rec } from "../model/store";
 import { gwFetch } from "../net";
 import type { Session } from "../session";
 import * as store from "../store";
@@ -207,12 +209,16 @@ export const rootOf = (c: string) => c.split(".")[0];
 
 /** What moves when a chat in c's tree spends: the usage_update of c, of
  *  its sub-chats and of its root (a sub-agent's rounds reach its root's
- *  spend too). One string, so an equal one draws nothing. */
-export function treeSignal(sessions: Record<string, Session>, host: string, c: string): string {
+ *  spend too), and of each chat the host's model puts under c (a stream
+ *  it started in another folder: its spend rolls into c's, phase c of
+ *  docs/notes/stream-children.md). One string, so an equal one draws
+ *  nothing. */
+export function treeSignal(sessions: Record<string, Session>, host: string, c: string, recs?: Map<string, Rec>): string {
   const root = rootOf(c);
   const out: string[] = [];
+  const below = (s: Session) => !!recs && chainOf(recs, s.agent, s.id).some((u) => u.id === c);
   for (const s of Object.values(sessions)) {
-    if (s.host !== host || !(s.id === c || s.id.startsWith(c + ".") || s.id === root)) continue;
+    if (s.host !== host || !(s.id === c || s.id.startsWith(c + ".") || s.id === root || below(s))) continue;
     const u = s.usage;
     out.push(`${s.id}:${u?.used ?? ""}:${u?.cost?.amount ?? ""}:${Object.keys(u?.turns ?? {}).join(",")}`);
   }
@@ -222,7 +228,8 @@ export function treeSignal(sessions: Record<string, Session>, host: string, c: s
 /** Chat c's spend on host in bounds, read on open and on each usage
  *  update in its tree. */
 export function useChatSpend(host: string, c: string, b: { since?: string; until?: string }): { spend?: ChatSpend; error?: string } {
-  const signal = store.useStore((st) => treeSignal(st.sessions, host, c));
+  const recs = useModels(host ? [host] : [])[host]?.recs;
+  const signal = store.useStore((st) => treeSignal(st.sessions, host, c, recs));
   const { data, error } = useRead(hostPath(host, `usage?${spendQuery(b, c)}`), signal);
   return { spend: data === undefined ? undefined : toChatSpend(data), error };
 }
@@ -241,12 +248,26 @@ export function useHostSpend(host: string, b: { since?: string; until?: string }
   return { spend: data === undefined ? undefined : toHostSpend(data), error };
 }
 
-/** A chat's name as the desk knows it: its held session's, a sub-agent's
- *  number, else its id. */
+/** A chat's record in host's model, by its id: its agent, its session, its folder and its title. */
+function chatRec(host: string, c: string): { agent?: string; open_id?: string; cwd?: string; title?: string } | undefined {
+  const r = modelOf(host)?.recs.get(c);
+  return r?.type === "chat" ? r.body : undefined;
+}
+
+/** A chat's name as the desk knows it: its held session's, its model
+ *  record's (a stream it started: its folder's name, then its title), a
+ *  sub-agent's number, else its id. */
 export function chatName(sessions: Record<string, Session>, host: string, c: string, title?: string): string {
   const s = Object.values(sessions).find((x) => x.host === host && x.id === c);
   if (s?.title?.trim()) return s.title.trim();
   if (title?.trim()) return title.trim();
+  const m = chatRec(host, c);
+  if (m && !s) {
+    const name = folderName(m.cwd ?? "");
+    const t = m.title?.trim() ?? "";
+    if (name && t && !t.startsWith(name)) return `${name}: ${t}`;
+    if (t || name) return t || name;
+  }
   const n = c.slice(c.lastIndexOf(".") + 1);
   if (c.includes(".") && /^\d+$/.test(n)) return `sub-agent ${n}`;
   if (s) return sessionName(s);
@@ -260,6 +281,8 @@ export function openChat(host: string, c: string, hint?: { agent?: string; cwd?:
   const st = store.get();
   const held = Object.values(st.sessions).find((x) => x.host === host && x.id === c);
   if (held) return store.reopenSession(held.key, st.phone ? "tab" : "new");
+  const m = chatRec(host, c); // the model's word on its agent and folder: a stream in another folder than its ask's
+  if (m?.agent) return store.resumeSession(host, m.agent, m.open_id || c, m.cwd ?? "", st.phone ? "tab" : "new");
   if (hint?.agent) return store.resumeSession(host, hint.agent, c, hint.cwd ?? "", st.phone ? "tab" : "new");
   store.openAgent(host, c);
 }

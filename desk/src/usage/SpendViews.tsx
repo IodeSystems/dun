@@ -58,8 +58,14 @@ export function WindowChoice({ w }: { w: SpendWindow }) {
   );
 }
 
-/** How deep chat c sits under root. */
-const depth = (c: string, root: string) => (c === root ? 0 : c.slice(root.length).split(".").length - 1);
+/** How deep chat c sits under root: by its parents among chats (the
+ *  host's tree: a stream under the ask that started it), else by its id. */
+function depth(c: string, root: string, chats: SpendChat[]): number {
+  const up = new Map(chats.map((x) => [x.chat, x.parent]));
+  let n = 0;
+  for (let x: string | undefined = c; x && x !== root && n < 32; x = up.get(x)) n++;
+  return n || (c === root ? 0 : c.slice(root.length).split(".").length - 1);
+}
 
 /** A chat's lines: each chat's own figure, a sub-chat under its parent. */
 function ChatLines({ host, root, chats, hint, title }: { host: string; root: string; chats: SpendChat[]; hint?: { agent?: string; cwd?: string }; title?: string }) {
@@ -68,7 +74,7 @@ function ChatLines({ host, root, chats, hint, title }: { host: string; root: str
     <ul className="spendList" aria-label="By chat">
       {chats.map((c) => (
         <li key={c.chat}>
-          <button type="button" className="spendLine" style={{ paddingLeft: 8 + 14 * depth(c.chat, root) }} onClick={() => openChat(host, c.chat, hint)} title={`Open ${c.chat}`}>
+          <button type="button" className="spendLine" style={{ paddingLeft: 8 + 14 * depth(c.chat, root, chats) }} onClick={() => openChat(host, c.chat, hint)} title={`Open ${c.chat}`}>
             <span className="spendName">{chatName(sessions, host, c.chat, c.chat === root ? title : undefined)}</span>
             <span className="spendFig">{spendCost(c.own)}</span>
           </button>

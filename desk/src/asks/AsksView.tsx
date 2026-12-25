@@ -10,7 +10,7 @@
 // panel; ‹ goes back. The switch to Sessions is at the rail's foot
 // (toggle.ts).
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode, type SyntheticEvent } from "react";
 import { pickFolder } from "../FolderPicker";
 import { tilde } from "../hosts";
 import { SessionTile } from "../tiles/SessionTile";
@@ -18,12 +18,12 @@ import { startWords } from "../session";
 import * as store from "../store";
 import { RefAdderContext, type RefAdder } from "../refs/adder";
 import { Splitter } from "../Splitter";
-import { AskPanel, DiscussMain, FocusPane, NeedsBar, skeyOf } from "./AskPane";
+import { AskPanel, DiscussMain, FocusPane, itemFocus, NeedsBar, skeyOf } from "./AskPane";
 import { BoxTime } from "./box";
 import { useComposerFocus } from "./focus";
 import { addArtifact, contextKey, firstWords, go, newAskIn, startAsk, useAdded, useAsks, useRoute } from "./data";
 import { useAsksTrace } from "../model/trace";
-import { countsOf, GROUPS, groupOf, needsText, railOf, sameContext, type Ask, type Context } from "./model";
+import { childName, countsOf, GROUPS, groupOf, needsText, railOf, sameContext, type Ask, type Context, type Item } from "./model";
 import { setAsksView } from "./toggle";
 import "./asks.css";
 
@@ -105,6 +105,44 @@ export function pendingLine(p: NonNullable<Ask["pending"]>): string {
   return p.error ? `Not done: ${p.what} · ${p.error}` : `${p.what[0]?.toUpperCase() ?? ""}${p.what.slice(1)} · sending…`;
 }
 
+/**
+ * An ask's signal with each stream it started (its Started here, by the
+ * name its chat used: "I started fix-login") a link to it, as a resource
+ * named in a chat is: the ask opens with the stream beside its chat
+ * (docs/notes/stream-children.md, phase c). The rest of the row opens the
+ * ask, as before.
+ */
+export function signalWords(a: Pick<Ask, "key" | "signal" | "children">): ReactNode {
+  const text = a.signal ?? "";
+  const found: { at: number; name: string; it: Item }[] = [];
+  for (const it of a.children ?? []) {
+    const name = childName(it);
+    const m = name ? new RegExp(`(^|[^\\w-])(${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")})(?![\\w-])`).exec(text) : null;
+    if (m) found.push({ at: m.index + m[1].length, name, it });
+  }
+  if (!found.length) return text;
+  found.sort((x, y) => x.at - y.at);
+  const out: ReactNode[] = [];
+  let i = 0;
+  for (const f of found) {
+    if (f.at < i) continue; // one name inside another's
+    out.push(text.slice(i, f.at));
+    const open = (e: SyntheticEvent) => {
+      e.stopPropagation();
+      e.preventDefault();
+      go({ ask: a.key, open: itemFocus(f.it), discuss: "", sheet: false, fresh: "" });
+    };
+    out.push(
+      <span key={f.it.key} role="link" tabIndex={0} className="asksRowRef" title={`Open ${f.name} beside the ask's chat`} onClick={open} onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && open(e)}>
+        {f.name}
+      </span>,
+    );
+    i = f.at + f.name.length;
+  }
+  out.push(text.slice(i));
+  return out;
+}
+
 /** An ask's row: its title and latest signal; on the right, what it needs. A change not confirmed yet says so in place of the signal; refused, Retry is on the right. */
 export function AskRow({ a, tag, now, wrap }: { a: Ask; tag?: string; now: number; /** The phone's: the title and the signal wrap to two lines, not cut off. */ wrap?: boolean }) {
   const on = useRoute().ask === a.key;
@@ -124,7 +162,7 @@ export function AskRow({ a, tag, now, wrap }: { a: Ask; tag?: string; now: numbe
           ) : (
             (a.signal || run) && (
               <span className={"asksRowSignal" + (a.loading ? " asksPending" : "")}>
-                {a.signal}
+                {signalWords(a)}
                 <BoxTime s={run} now={now} alone={!a.signal} />
               </span>
             )
