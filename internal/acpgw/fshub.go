@@ -58,6 +58,9 @@ type fileHub struct {
 	// settleWait is recheck's window between its two reads (a settle);
 	// a test replaces it to run a write inside the window.
 	settleWait func()
+	// stable, when set, runs when recheck's reads agree, before it tells
+	// (a test's window for a write landing there).
+	stable func()
 }
 
 type openFile struct {
@@ -306,6 +309,20 @@ func (h *fileHub) recheck(real string) {
 	}
 	return // kept changing: the next disk event rechecks
 stable:
+	// The gateway's own writes (an agent's, a desk's save) hold writeMu
+	// from their expect to their changed: read once more under it, so what
+	// is told is the disk as it is with no write of ours half done, never a
+	// read from before one (told after the write's expect, it would report
+	// the old content as an outside change). If it moved on, the event
+	// that moved it rechecks.
+	if h.stable != nil {
+		h.stable()
+	}
+	h.writeMu.Lock()
+	defer h.writeMu.Unlock()
+	if _, v3, err := readText(real); (err == nil) != exists || exists && v3 != v {
+		return
+	}
 	h.mu.Lock()
 	f := h.files[real]
 	same := f == nil || f.version == v
