@@ -44,20 +44,19 @@ specs:
   - id: stream-child.proposed.5
     given: panelChild
     then: childChat
-    phase: b
+    phase: d
     text: |
       Scenario: Open the stream
       Given the ask's panel
-      When the person clicks "fix-login"
+      When the person clicks "Open fix-login"
       Then the stream's chat, its title bar leading up to the ask
   - id: stream-child.proposed.6
     given: childChat
     then: askAgain
-    phase: b
     text: |
       Scenario: Go up to the ask
       Given the stream's chat
-      When the person clicks "Fix the login bug"
+      When the person clicks "Fix the login bug in api"
       Then the ask's main chat
   - id: stream-child.proposed.7
     given: askAgain
@@ -112,17 +111,15 @@ nodes:
       - {type: doc, target: "docs/product.md#what-the-person-sees", title: "docs/product.md: The chat's panel", relevance: "The panel holds what the chat produced and how to work with it, the plan first.", implies: "A child is one line, named by its folder and title, never a bare label."}
   - id: childChat
     kind: screen-state
-    status: added
-    phase: b
-    title: "The stream's chat: its title bar leads up"
-    summary: "Title bar: work › Fix the login bug › fix-login on desktop, the parent only on a phone (\"‹ Fix the login bug\"); its own light; its composer's spend its own and its sub-chats'."
+    status: current
+    title: "The stream's chat: its head leads up"
+    summary: "Built in phase b: its window's head is the chain above it from the model's parent, \"Fix the login bug in api ›\" on a desktop (each level to any depth), the parent only on a phone (\"‹ Fix the login bug in api\"); the Asks view's focus says \"from Fix the login bug in api\" beside the ask's chat. Its composer's spend is its own (phase c)."
     serves: [chatUpLink, deskModel]
     artifacts:
       - {type: doc, target: "docs/product.md#what-the-person-sees", title: "docs/product.md: Title bar, middle", relevance: "On a chat with a parent, the parent's light and name come first and are a link up one level.", implies: "The link reads the model's parent, so it holds for a child in any directory and at any depth."}
   - id: askAgain
     kind: screen-state
-    status: added
-    phase: b
+    status: current
     title: "The ask's main chat, reached from the child"
     summary: "Up one level: the ask's chat, its light's centre dot spinning while fix-login works."
     serves: [chatUpLink, hostModel]
@@ -142,6 +139,6 @@ edges:
   - {from: askOpen, to: typed, kind: type, label: "fix the login bug in api", step: 2, spec: stream-child.proposed.2, status: current, serves: [deskStart]}
   - {from: typed, to: delegated, kind: key, label: Enter, step: 3, spec: stream-child.proposed.3, status: added, phase: d, serves: [deskStart, gwProjectTool, delegateSubproject, planSpawnEngine, dundPlanSpawn]}
   - {from: delegated, to: panelChild, kind: click, label: "Plan & artifacts", step: 4, spec: stream-child.proposed.4, status: added, phase: d, serves: [askPanelChildren, deskModel]}
-  - {from: panelChild, to: childChat, kind: click, label: fix-login, step: 5, spec: stream-child.proposed.5, status: added, phase: b, serves: [deskModel, chatUpLink]}
-  - {from: childChat, to: askAgain, kind: click, label: "Fix the login bug", step: 6, spec: stream-child.proposed.6, status: added, phase: b, serves: [chatUpLink]}
+  - {from: panelChild, to: childChat, kind: click, label: "Open fix-login", step: 5, spec: stream-child.proposed.5, status: added, phase: d, serves: [deskModel, chatUpLink]}
+  - {from: childChat, to: askAgain, kind: click, label: "Fix the login bug in api", step: 6, spec: stream-child.proposed.6, status: current, serves: [chatUpLink]}
   - {from: askAgain, to: spendRolled, kind: click, label: Spend, step: 7, spec: stream-child.proposed.7, status: added, phase: c, serves: [deskSpend, gwUsage, spendLedger]}

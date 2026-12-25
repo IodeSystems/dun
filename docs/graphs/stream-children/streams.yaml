@@ -91,21 +91,24 @@ nodes:
     kind: component
     status: current
     group: Desk
-    title: "The chat's link up (\"sub-agent of …\")"
+    title: "The chat's link up: its chain, from the model's parent"
     summary: >-
-      The session window's only up link, from the id's shape alone
-      (subParent: `<parent>.<n>`): a hosted sub-agent gets it, a spawned
-      plan owner does not, though its record names its parent. The old
-      side bar nests by its row's parent or the same id shape, not
-      spawnedBy. The Asks view's head is the context and the ask's title.
+      The session window's head shows the chats above it, by each model
+      record's parent (hosted or spawned): "Fix the login bug in api ›" on
+      a desktop, to any depth, the parent only on a phone ("‹ Fix the login
+      bug in api"), each a link up in one step. Where the model knows no
+      parent it falls back to the id's shape ("sub-agent of", subParent).
+      The old side bar and the earlier sessions nest a row by its parent,
+      else by who started it (spawnedBy, startedBy). The Asks view keeps
+      its own: "from <ask>" beside the ask's chat, "‹ <ask>" on a phone.
     source:
-      - {file: desk/src/tiles/SessionTile.tsx, symbol: SessionTile}
-      - {file: desk/src/nav/tree.ts, symbol: subParent}
-    stuck: "A plan owner in a worktree shows no way up to the ask that spawned it."
-    stuck_at:
-      - {file: desk/src/tiles/SessionTile.tsx, text: "const subOf = subParent(s.id);"}
+      - {file: desk/src/model/chain.ts, symbol: chainOf}
+      - {file: desk/src/tiles/UpLink.tsx, symbol: UpLink}
+      - {file: desk/src/tiles/SessionTile.tsx, text: "const up = useChain(s.host, s.agent, s.id);"}
+      - {file: desk/src/recent.ts, symbol: upOf}
     artifacts:
-      - {type: code, target: "desk/src/tiles/SessionTile.tsx#SessionTile", title: "desk/src/tiles/SessionTile.tsx#SessionTile", relevance: "The up link is drawn from the id's shape, not the record's parent.", implies: "The title bar's chain must read the record's parent (spawned or hosted) to reach a child in another directory."}
+      - {type: code, target: "desk/src/model/chain.ts#chainOf", title: "desk/src/model/chain.ts#chainOf", relevance: "The chain is the host's records' parents, the ask's main chat first.", implies: "A child in any folder, at any depth, leads up as a hosted sub-agent does; a host with no model keeps the id-shaped link."}
+      - {type: code, target: "desk/src/agents/subof.test.tsx", title: "desk/src/agents/subof.test.tsx", relevance: "A stream's window leads up to its ask, the chain on a desktop and the parent on a phone, and falls back where the model names none.", implies: "Rollback, or an older host, draws the link as before."}
   - id: deskTasks
     kind: component
     status: current

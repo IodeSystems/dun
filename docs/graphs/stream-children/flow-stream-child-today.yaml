@@ -38,7 +38,7 @@ specs:
     text: |
       Scenario: Open the stream
       Given the ask open
-      When the person clicks "Open Fix the login bug in api: sign-in fails"
+      When the person clicks "Open fix-login"
       Then the stream's chat in the focus, what it found on the screen
 
 nodes:
@@ -70,7 +70,7 @@ nodes:
     kind: screen-state
     status: changed
     title: "The ask open: Started here lists the stream"
-    summary: "Its chat, and beside it the panel: Plan (none), Started here \"Fix the login bug in api: sign-in fails · ~/api/fix-login · idle\" with Open, Artifacts. Was: nothing in the ask named the stream."
+    summary: "Its chat, and beside it the panel: Plan (none), Started here \"fix-login: Fix the login bug in api: sign-in fails · ~/api/fix-login · idle\" with Open, Artifacts, led by the name the ask's reply used. Was: nothing in the ask named the stream."
     serves: [askPanelChildren, deskModel]
     states:
       - fixture: streams
@@ -82,22 +82,21 @@ nodes:
     kind: screen-state
     status: current
     title: "The stream's chat in the focus: what it found"
-    summary: "\"from Fix the login bug in api\", the stream's title and folder (~/api/fix-login), its chat: the prompt it was given, FINDINGS.md written, \"Found it: login.js trims the password…\". Its own chat has no way up to the ask, and its spend is its own."
+    summary: "\"from Fix the login bug in api\", the stream's title and folder (~/api/fix-login), its chat: the prompt it was given, FINDINGS.md written, \"Found it: login.js trims the password…\". The ask's chat stays beside it; opened as a window of its own (the old view) its head leads up, \"Fix the login bug in api ›\". Its spend is its own."
     serves: [askPanelChildren, chatUpLink, deskSpend]
     states:
       - fixture: streams
         variant: typical
-        select: {ask: "Fix the login bug in api", context: "api", item: "Fix the login bug in api: sign-in fails", view: "asks"}
-    stuck: "Opened as a chat of its own, the stream's title bar leads nowhere: the up link reads the id's shape (phase b), and its spend is not rolled into the ask's (c)."
+        select: {ask: "Fix the login bug in api", context: "api", item: "fix-login: Fix the login bug in api: sign-in fails", view: "asks"}
+    stuck: "Its spend is not rolled into the ask's (phase c)."
     stuck_at:
-      - {file: desk/src/tiles/SessionTile.tsx, text: "const subOf = subParent(s.id);"}
       - {file: internal/harness/spendwindow.go, text: "func ChatParent(c string) string {"}
     artifacts:
-      - {type: doc, target: "docs/product.md#what-the-person-sees", title: "docs/product.md: Title bar, middle", relevance: "On a chat with a parent, the parent's light and name come first and are a link up one level.", implies: "The child's title bar must lead up to the ask's main chat in one step (phase b)."}
+      - {type: doc, target: "docs/product.md#what-the-person-sees", title: "docs/product.md: Title bar, middle", relevance: "On a chat with a parent, the parent's light and name come first and are a link up one level.", implies: "The child's head leads up to the ask's main chat in one step, from the model's parent (phase b, built)."}
       - {type: trial, target: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/stream-child-asks/report.md", title: "ux/goals/stream-child.md, the script: PASS", relevance: "The script's steps on the streams fixture end here, the stream's finding on the screen.", implies: "A change here keeps this trial passing: the stream reached from its ask, not as an ask of its own."}
-      - {type: trial, target: "/mnt/ssd/games/.cache/dun-ux/trial-stream-child-asks-20261225-090055/report.md", title: "ux/goals/stream-child.md, blind: PASS in two clicks", relevance: "A fresh agent with the task's words only opened the ask and its Started here line's Open (api was the context shown first).", implies: "Its notes: Started here took a second look, the line's name (the stream's title) is not the reply's fix-login, and the focus opens beside the chat; these are phase b's and the panel's to weigh."}
+      - {type: trial, target: "/mnt/ssd/games/.cache/dun-ux/trial-stream-child-asks-20261225-091625/report.md", title: "ux/goals/stream-child.md, blind: PASS in two clicks", relevance: "A fresh agent with the task's words only opened the ask and its Started here line's \"Open fix-login\", the name the ask's reply used (phase b; on phase a's line, named by the stream's title, the driver looked twice).", implies: "Its notes: the ask's list row already names the stream but is no link to it, and the agent's \"Reloaded by the agent\" line reads as internal; neither is this flow's."}
 
 edges:
   - {from: contexts, to: apiAsks, kind: click, label: "api", step: 2, spec: stream-child.asks.2, status: current, serves: [deskModel]}
   - {from: apiAsks, to: askOpen, kind: click, label: "Fix the login bug in api", step: 3, spec: stream-child.asks.3, status: current, serves: [deskModel, askPanelChildren]}
-  - {from: askOpen, to: streamChat, kind: click, label: "Open Fix the login bug in api: sign-in fails", step: 4, spec: stream-child.asks.4, status: current, serves: [askPanelChildren]}
+  - {from: askOpen, to: streamChat, kind: click, label: "Open fix-login", step: 4, spec: stream-child.asks.4, status: current, serves: [askPanelChildren]}

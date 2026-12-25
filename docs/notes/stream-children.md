@@ -233,6 +233,35 @@ bar nests by spawnedBy too.
 - *Check*: desk tests on a spawned child's head, with the phone showing
   the parent only.
 
+*Built* (branch stream-children-b; desk only).
+- desk/src/model/chain.ts `chainOf`: the chats above a chat, by each
+  record's `parent` (hosted or spawned), its ask's main chat first. A
+  chat is found by its model id, its id behind a rebuilt log
+  (`open_id`) or `<agent>:<session>`; a loop in the records ends the
+  chain.
+- The session window's head (desk/src/tiles/UpLink.tsx) shows the chain
+  on a desktop, "Fix the login bug in api ›", each a link, and the parent
+  only on a phone, "‹ Fix the login bug in api". It goes up in one step.
+  The old view's window has no title bar of its own beyond its tab, so
+  the chain stands where "sub-agent of" stood, the line under it.
+- Where the model knows no parent (an older host, a model not read yet),
+  the id-shaped "sub-agent of" link is drawn as before. So a rollback, or
+  a host without /model, changes nothing a person had.
+- The Asks view keeps its own way up: the focus says "from <ask>" beside
+  the ask's chat, and the phone's "‹ <ask>". The window head is not drawn
+  there, as before.
+- The old side bar and the list of earlier sessions nest a row by who
+  started it, when it is no sub-agent: dund's `spawnedBy` (not "you"),
+  else the gateway's `startedBy` (desk/src/recent.ts `upOf`). A row from
+  an older host names neither and stays a root.
+- Fold-in from phase a's trial: a Started here line leads with its
+  folder's name, the name the ask's reply used ("I started fix-login"):
+  "fix-login: Fix the login bug in api: sign-in fails · ~/api/fix-login ·
+  idle", its Open "Open fix-login".
+- Tests: desk/src/model/chain.test.ts, agents/subof.test.tsx (the chain,
+  the phone, the fallback), nav/tree.test.tsx (the nesting),
+  asks/startedhere.test.tsx (the name).
+
 **c. Spend rolls up through the tree.** `SpendByChat` and `ChatSpend`
 take a `parentOf`. After today's id-shape step, a root whose parent is
 known adds into its parent's figures. `serveUsage` builds the map from
@@ -269,6 +298,12 @@ its step.
 its tree has normal-priority work open. The ask reads Working (waiting on
 fix-login) while the child is busy or queued, Needs you while it waits on
 the person, and blocked on fix-login with N steps open when it is idle.
+A child with no plan is open until its outcome has reached its starter:
+the streams fixture's ask reads "Done. Nothing needs you here." and
+"done" while fix-login sits idle with its finding told to nobody (seen in
+phase a's trial). Under this rule it reads Working (waiting on fix-login)
+until starterTold has carried the finding to the ask, and the ask's own
+reply to it settles it.
 Closing such an ask drafts the done review over the children's open
 steps too: each one done, dropped with why, or low priority, keeping it
 under its project rather than the worktree (doneReview). A subproject's

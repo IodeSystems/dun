@@ -79,16 +79,26 @@ nodes:
       - {type: code, target: "desk/src/model/store.ts#readModel", title: "desk/src/model/store.ts#readModel", relevance: "The view's trees are the host's records: a chat's parent there is the only tree the desk draws.", implies: "A child recorded in the host's model appears under its ask with no desk change; one that is not stays a peer ask."}
   - id: chatUpLink
     kind: component
-    status: changed
-    phase: b
+    status: current
     group: Desk
-    title: "The chat's link up (\"sub-agent of …\")"
-    summary: "The up link reads the model's parent (Chat.Parent, spawned or hosted), not the id's shape: \"started by <ask>\" for a spawned child, \"sub-agent of\" as before; on desktop the title bar's chain (context \u203a ask \u203a each level) to any depth; the old side bar nests by spawnedBy too."
+    title: "The chat's link up: its chain, from the model's parent"
+    summary: >-
+      The session window's head shows the chats above it, by each model
+      record's parent (hosted or spawned): "Fix the login bug in api ›" on
+      a desktop, to any depth, the parent only on a phone ("‹ Fix the login
+      bug in api"), each a link up in one step. Where the model knows no
+      parent it falls back to the id's shape ("sub-agent of", subParent).
+      The old side bar and the earlier sessions nest a row by its parent,
+      else by who started it (spawnedBy, startedBy). The Asks view keeps
+      its own: "from <ask>" beside the ask's chat, "‹ <ask>" on a phone.
     source:
-      - {file: desk/src/tiles/SessionTile.tsx, symbol: SessionTile}
-      - {file: desk/src/nav/tree.ts, symbol: subParent}
+      - {file: desk/src/model/chain.ts, symbol: chainOf}
+      - {file: desk/src/tiles/UpLink.tsx, symbol: UpLink}
+      - {file: desk/src/tiles/SessionTile.tsx, text: "const up = useChain(s.host, s.agent, s.id);"}
+      - {file: desk/src/recent.ts, symbol: upOf}
     artifacts:
-      - {type: code, target: "desk/src/tiles/SessionTile.tsx#SessionTile", title: "desk/src/tiles/SessionTile.tsx#SessionTile", relevance: "The up link is drawn from the id's shape, not the record's parent.", implies: "The title bar's chain must read the record's parent (spawned or hosted) to reach a child in another directory."}
+      - {type: code, target: "desk/src/model/chain.ts#chainOf", title: "desk/src/model/chain.ts#chainOf", relevance: "The chain is the host's records' parents, the ask's main chat first.", implies: "A child in any folder, at any depth, leads up as a hosted sub-agent does; a host with no model keeps the id-shaped link."}
+      - {type: code, target: "desk/src/agents/subof.test.tsx", title: "desk/src/agents/subof.test.tsx", relevance: "A stream's window leads up to its ask, the chain on a desktop and the parent on a phone, and falls back where the model names none.", implies: "Rollback, or an older host, draws the link as before."}
   - id: deskTasks
     kind: component
     status: current
