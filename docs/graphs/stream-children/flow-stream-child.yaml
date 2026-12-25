@@ -61,7 +61,6 @@ specs:
   - id: stream-child.proposed.7
     given: askAgain
     then: spendRolled
-    phase: c
     text: |
       Scenario: See what the ask spent, with its stream
       Given the ask's main chat
@@ -113,7 +112,7 @@ nodes:
     kind: screen-state
     status: current
     title: "The stream's chat: its head leads up"
-    summary: "Built in phase b: its window's head is the chain above it from the model's parent, \"Fix the login bug in api ›\" on a desktop (each level to any depth), the parent only on a phone (\"‹ Fix the login bug in api\"); the Asks view's focus says \"from Fix the login bug in api\" beside the ask's chat. Its composer's spend is its own (phase c)."
+    summary: "Built in phase b: its window's head is the chain above it from the model's parent, \"Fix the login bug in api ›\" on a desktop (each level to any depth), the parent only on a phone (\"‹ Fix the login bug in api\"); the Asks view's focus says \"from Fix the login bug in api\" beside the ask's chat. Its composer's spend is its own and its sub-chats', under the ask's (phase c)."
     serves: [chatUpLink, deskModel]
     artifacts:
       - {type: doc, target: "docs/product.md#what-the-person-sees", title: "docs/product.md: Title bar, middle", relevance: "On a chat with a parent, the parent's light and name come first and are a link up one level.", implies: "The link reads the model's parent, so it holds for a child in any directory and at any depth."}
@@ -127,10 +126,9 @@ nodes:
       - {type: doc, target: "docs/product.md#core-flows", title: "docs/product.md: F7 Follow a sub-agent", relevance: "Its title bar leads up to the main chat in one step, whatever it was reached from.", implies: "F7 holds for a child in another directory as for a hosted sub-agent."}
   - id: spendRolled
     kind: screen-state
-    status: added
-    phase: c
+    status: current
     title: "The ask's spend, with its stream"
-    summary: "\"today $0.42 with sub-chats, $0.10 its own\"; tapped, by chat: the ask, its hosted sub-agents, fix-login, each opening its chat."
+    summary: "Built in phase c: \"today $1.25 with sub-chats, $0.50 its own\"; tapped, by chat: the ask, its hosted sub-agents, \"fix-login: Fix the login bug\" under it with its own figure, each opening its chat (fix-login's in its folder)."
     serves: [deskSpend, gwUsage, gwModel, spendLedger]
     artifacts:
       - {type: doc, target: "docs/product.md#what-the-person-sees", title: "docs/product.md: Spend is partitioned by chat", relevance: "Its own, and with its sub-chats rolled up; a tap breaks it down by chat.", implies: "The roll-up follows the model's tree, not the id's shape."}
@@ -141,4 +139,4 @@ edges:
   - {from: delegated, to: panelChild, kind: click, label: "Plan & artifacts", step: 4, spec: stream-child.proposed.4, status: added, phase: d, serves: [askPanelChildren, deskModel]}
   - {from: panelChild, to: childChat, kind: click, label: "Open fix-login", step: 5, spec: stream-child.proposed.5, status: added, phase: d, serves: [deskModel, chatUpLink]}
   - {from: childChat, to: askAgain, kind: click, label: "Fix the login bug in api", step: 6, spec: stream-child.proposed.6, status: current, serves: [chatUpLink]}
-  - {from: askAgain, to: spendRolled, kind: click, label: Spend, step: 7, spec: stream-child.proposed.7, status: added, phase: c, serves: [deskSpend, gwUsage, spendLedger]}
+  - {from: askAgain, to: spendRolled, kind: click, label: Spend, step: 7, spec: stream-child.proposed.7, status: current, serves: [deskSpend, gwUsage, spendLedger]}

@@ -7,9 +7,11 @@ summary: >-
   api/fix-login and started a session there; since phase a the gateway
   records the ask as that session's starter, so the stream is the ask's
   child: not an ask of its own, a line under the ask's Started here, its
-  Open showing its chat. Still stuck: its chat has no way up (phase b) and
-  its spend is not the ask's (c). Was (dev at 0ae6ee5c, walked by hand): a
-  peer, an ask of its own under its own folder, nothing in the ask naming it.
+  Open showing its chat. Since phase b its window leads up to the ask;
+  since phase c its spend is in the ask's, and the ask's row names it as a
+  link ("fix-login", opening it beside the ask's chat). Was (dev at
+  0ae6ee5c, walked by hand): a peer, an ask of its own under its own
+  folder, nothing in the ask naming it.
 structure: streams
 goal: ux/goals/stream-child.md
 view: asks
@@ -58,7 +60,7 @@ nodes:
     kind: screen-state
     status: changed
     title: "api's asks: one, the stream in it"
-    summary: "Done: \"Fix the login bug in api\". Was: a second ask, the stream (\"Fix the login bug in api: sign-in fails\"), a peer beside it."
+    summary: "Done: \"Fix the login bug in api\", its row's words \"I started fix-login, a stream of its own…\", fix-login a link that opens the stream beside the ask's chat (phase c). Was: a second ask, the stream (\"Fix the login bug in api: sign-in fails\"), a peer beside it."
     serves: [deskModel, gwModel, gwStarter, hostModel]
     states:
       - fixture: streams
@@ -88,13 +90,10 @@ nodes:
       - fixture: streams
         variant: typical
         select: {ask: "Fix the login bug in api", context: "api", item: "fix-login: Fix the login bug in api: sign-in fails", view: "asks"}
-    stuck: "Its spend is not rolled into the ask's (phase c)."
-    stuck_at:
-      - {file: internal/harness/spendwindow.go, text: "func ChatParent(c string) string {"}
     artifacts:
       - {type: doc, target: "docs/product.md#what-the-person-sees", title: "docs/product.md: Title bar, middle", relevance: "On a chat with a parent, the parent's light and name come first and are a link up one level.", implies: "The child's head leads up to the ask's main chat in one step, from the model's parent (phase b, built)."}
       - {type: trial, target: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/stream-child-asks/report.md", title: "ux/goals/stream-child.md, the script: PASS", relevance: "The script's steps on the streams fixture end here, the stream's finding on the screen.", implies: "A change here keeps this trial passing: the stream reached from its ask, not as an ask of its own."}
-      - {type: trial, target: "/mnt/ssd/games/.cache/dun-ux/trial-stream-child-asks-20261225-091625/report.md", title: "ux/goals/stream-child.md, blind: PASS in two clicks", relevance: "A fresh agent with the task's words only opened the ask and its Started here line's \"Open fix-login\", the name the ask's reply used (phase b; on phase a's line, named by the stream's title, the driver looked twice).", implies: "Its notes: the ask's list row already names the stream but is no link to it, and the agent's \"Reloaded by the agent\" line reads as internal; neither is this flow's."}
+      - {type: trial, target: "/mnt/ssd/games/.cache/dun-ux/trial-stream-child-asks-20261225-093310/report.md", title: "ux/goals/stream-child.md, blind: PASS in two clicks", relevance: "A fresh agent with the task's words only opened the ask and its Started here line's \"Open fix-login\"; it saw the row's fix-login link and left it, the brief saying from that ask (phase c; the link, scripted, opens the stream in one click from the list: trial-stream-child-rowlink-asks-20261225-093452).", implies: "Its notes: two ways in to the same place, the row's link not plainly the started work at first, and the focus beside the chat changing only the panel; the \"Reloaded by the agent\" line is filed apart."}
 
 edges:
   - {from: contexts, to: apiAsks, kind: click, label: "api", step: 2, spec: stream-child.asks.2, status: current, serves: [deskModel]}

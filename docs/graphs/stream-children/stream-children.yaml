@@ -115,12 +115,15 @@ nodes:
     status: current
     group: Desk
     title: "The composer's spend, with sub-chats rolled up"
-    summary: "The chat's spend in the person's window, its own and with its sub-chats (/usage?kind=chat); tapped, by chat."
+    summary: "The chat's spend in the person's window, with its sub-chats and the streams it started (/usage?kind=chat, the gateway's tree), its own part beside the total (\"today $1.25 with sub-chats, $0.50 its own\"); tapped, by chat, a stream under its ask by its parent, named as its record names it (\"fix-login: Fix the login bug\"), opening its own chat in its folder. Read again when a chat under it spends, the model's tree included."
     source:
       - {file: desk/src/tiles/Composer.tsx, symbol: UsageStack}
       - {file: desk/src/usage/spend.ts, symbol: useChatSpend}
+      - {file: desk/src/usage/spend.ts, symbol: treeSignal}
+      - {file: desk/src/usage/SpendViews.tsx, symbol: SpendBreakdown}
     artifacts:
-      - {type: code, target: "desk/src/tiles/Composer.tsx#UsageStack", title: "desk/src/tiles/Composer.tsx#UsageStack", relevance: "The spend figure is the gateway's; the desk adds nothing.", implies: "Roll-up is fixed at the gateway's ledger read, not here."}
+      - {type: code, target: "desk/src/tiles/Composer.tsx#UsageStack", title: "desk/src/tiles/Composer.tsx#UsageStack", relevance: "The spend figure is the gateway's; the desk adds nothing.", implies: "Roll-up is the gateway's ledger read; the desk names, places and opens the chats it returns."}
+      - {type: code, target: "desk/src/usage/spend.test.tsx", title: "desk/src/usage/spend.test.tsx", relevance: "An ask's spend with its stream: the total, its own part, the stream's line under it opening its chat in its folder, and a read again when the stream spends.", implies: "Every chat's figure keeps its own part visible beside the total, as for hosted sub-agents."}
 
   # ---- the gateway (dun-acp)
   - id: gwProjectTool
@@ -192,16 +195,17 @@ nodes:
       - {type: code, target: "internal/acpgw/plans.go#servePlans", title: "internal/acpgw/plans.go#servePlans", relevance: "The open plans' list carries each plan's spawner and its tracked steps.", implies: "A delegated child is visible as a tracked step's worker; this is the Tasks list's source."}
   - id: gwUsage
     kind: endpoint
-    status: changed
-    phase: c
+    status: current
     group: Gateway
-    title: "/usage: spend by chat"
-    summary: "Reads the ledger with a parent for each root the model nests (gwModel's rows: spawned children), so kind=chat on an ask's chat includes its children's spend, and kind=spend lists them under the ask, not as asks of their own."
+    title: "/usage: spend by chat, through the host's tree"
+    summary: "kind=chat and kind=spend read the ledger through the tree of the gateway's model source (spendTree: each session's parent, else its spawner, \"you\" none; as last put, else read now): an ask's chat holds its streams' spend, a stream is its own figure under the ask, kind=spend lists it under the ask and not as an ask of its own. Computed at read, never stored; no tree reads as before."
     source:
       - {file: internal/acpgw/usage.go, symbol: serveUsage}
       - {file: internal/acpgw/usage.go, symbol: hostSpend}
+      - {file: internal/acpgw/usage.go, symbol: spendTree}
     artifacts:
-      - {type: code, target: "internal/acpgw/usage.go#serveUsage", title: "internal/acpgw/usage.go#serveUsage", relevance: "The spend routes read the ledger with no view of the sessions' tree.", implies: "A roll-up across engines needs the tree passed in here (a parent for each root)."}
+      - {type: code, target: "internal/acpgw/usage.go#spendTree", title: "internal/acpgw/usage.go#spendTree", relevance: "The tree is the model's, by its ids, which are the ledger's for a dun session.", implies: "A stream the model nests (phase a), and a plan owner, roll into their ask's spend; a session under no one stays a root."}
+      - {type: code, target: "internal/acpgw/spendtree_test.go", title: "internal/acpgw/spendtree_test.go", relevance: "The ask, the stream and the host's report through the tree; no tree as before; the source read when nothing is put.", implies: "Rollback is the route without the tree: today's figures."}
 
   # ---- the engine (dun)
   - id: acpBridge
@@ -336,18 +340,18 @@ nodes:
       - {type: doc, target: "docs/product.md#model", title: "docs/product.md: Done is an act", relevance: "A parent is done when its children's normal work is; marking an ask done resolves each open normal-priority step.", implies: "The ask's state must count its children's open normal work, and the done act must list them."}
   - id: spendLedger
     kind: store
-    status: changed
-    phase: c
+    status: current
     group: Engine
     title: "The stats ledger's spend by chat"
-    summary: "SpendByChat and ChatSpend take a parentOf: a root whose parent is known rolls up into it, after the id-shape step it has today. The ledger's lines do not change; a reader that passes none gets today's figures."
+    summary: "A round's chat from its session id (ChatOfRound); its parent by its id for a numbered sub-agent (`<root>.<n>`), else by the reader's SpendTree (SpendByChatIn, ChatSpendIn). A loop in the tree is refused, each chat on it a root; a link to itself is none. The ledger's lines do not change; SpendByChat and ChatSpend are the reads with no tree, today's figures."
     source:
-      - {file: internal/harness/spendwindow.go, symbol: SpendByChat}
-      - {file: internal/harness/spendwindow.go, symbol: ChatSpend}
+      - {file: internal/harness/spendwindow.go, symbol: SpendByChatIn}
+      - {file: internal/harness/spendwindow.go, symbol: ChatSpendIn}
+      - {file: internal/harness/spendwindow.go, symbol: SpendTree}
       - {file: internal/harness/spendwindow.go, symbol: ChatOfRound}
-      - {file: internal/harness/spendwindow.go, symbol: ChatParent}
     artifacts:
-      - {type: code, target: "internal/harness/spendwindow.go#SpendByChat", title: "internal/harness/spendwindow.go#SpendByChat", relevance: "Roll-up by the id's shape: <root>.<n>.", implies: "A child with its own engine needs a parent map at read time; the ledger's lines stay as they are."}
+      - {type: code, target: "internal/harness/spendwindow.go#SpendByChatIn", title: "internal/harness/spendwindow.go#SpendByChatIn", relevance: "Roll-up through the reader's tree after the id's shape.", implies: "A child with its own engine is in its ask's figures when the reader knows the tree; the ledger's lines stay as they are."}
+      - {type: code, target: "internal/harness/spendwindow_test.go", title: "internal/harness/spendwindow_test.go", relevance: "Through the tree, with no tree, a loop refused, a parent with no rounds in the window.", implies: "Rollback, or an older reader, is today's figures."}
 
   # ---- the proposal's additions
   - id: askPanelChildren
@@ -506,7 +510,12 @@ edges:
     wire:
       - {file: internal/acpgw/model.go, text: "r.StartedBy"}
       - {file: internal/acpgw/sessions.go, text: "h.SpawnedBy"}
-  - {from: gwUsage, to: gwModel, kind: reads, status: added, phase: c}
+  - from: gwUsage
+    to: gwModel
+    kind: reads
+    status: current
+    wire:
+      - {file: internal/acpgw/usage.go, text: "in = s.modelSource(ctx)"}
   - {from: gwProjectTool, to: delegateSubproject, kind: calls, status: added, phase: d}
   - {from: delegateSubproject, to: gwSubproject, kind: calls, status: added, phase: d}
   - {from: conductorRule, to: planSpawnEngine, kind: uses, status: added, phase: d}

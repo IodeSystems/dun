@@ -273,6 +273,41 @@ chat, and kind=spend no longer lists the child as an ask of its own.
 - *Check*: ledger tests, including a cycle refused and a parent with no
   rounds in the window.
 
+*Built* (branch stream-children-c).
+- The ledger reader takes a `SpendTree` (internal/harness/spendwindow.go
+  `SpendByChatIn`, `ChatSpendIn`): a chat's parent is its id's when it is
+  a numbered sub-agent (`<root>.<n>`), else the tree's. A loop is
+  refused: each chat on it is a root of its own, and every round counts
+  once. `SpendByChat` and `ChatSpend` are the same reads with no tree, so
+  their figures are today's, and the ledger's lines are untouched.
+- The breakdown is in the tree's order (the root, each chat's sub-chats
+  after it), not the ids', since a stream's id sorts anywhere.
+- `/usage` builds the tree from the gateway's model source
+  (internal/acpgw/usage.go `spendTree`): each session's parent, else its
+  spawner ("you" is none), by the model's ids, which are dund's for a dun
+  session and so the ledger's. It reads the source as last put to the
+  host's model, else reads it now. kind=chat on the ask holds its
+  streams' spend, kind=chat on a stream is its own and names the ask as
+  its parent, and kind=spend lists the stream under the ask, not as an ask.
+- The desk adds nothing to a figure: the composer keeps "with sub-chats,
+  $0.50 its own" beside the total, and the breakdown puts a stream under
+  its ask by its parent. It names the stream as its record does
+  ("fix-login: Fix the login bug") and opens its chat in its own folder
+  (desk/src/usage/spend.ts `chatName`, `openChat`). A round in a held
+  stream reads the ask's figure again (`treeSignal`, through the model).
+- Fold-in from phase b's blind trial: the ask's row names the stream in
+  its words ("I started fix-login, …"), and that name is now a link that
+  opens the stream beside the ask's chat, as a resource named in a chat
+  opens (desk/src/asks/AsksView.tsx `signalWords`). The rest of the row
+  opens the ask, as before.
+- Not rendered: a fixture's export leaves out the stats ledger
+  (tools/ux/fixture.go skipDirs), so no render shows a figure; the tests
+  carry the roll-up.
+- Tests: internal/harness/spendwindow_test.go (through the tree, with
+  none, loops), internal/acpgw/spendtree_test.go (the route, with no tree,
+  the source read with no put), desk/src/usage/spend.test.tsx, and
+  asks/startedhere.test.tsx (the row's link).
+
 **d. A dun starter's stream is a sub-plan of its step.** For a dun
 caller, `dun_subproject` makes and registers the folder (start false)
 and answers with the step's lines: `delegate: spawn`, `folder: <path>`,
