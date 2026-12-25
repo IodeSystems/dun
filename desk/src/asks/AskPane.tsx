@@ -8,7 +8,7 @@
 // link), Discuss its discussion (DiscussMain: the item's sub-agent's
 // chat, the standard one), each under "‹ <ask>" back to the chat.
 
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { ChatPane } from "../artifact/ChatPane";
 import { DocumentPane, type WorkingCopy } from "../artifact/DocumentPane";
 import { readFile } from "../editor/open";
@@ -46,6 +46,7 @@ function itemWords(it: Item, a: Ask): string {
     case "agent":
     case "owner":
       if (it.key.startsWith("child:")) return it.title; // a Started here chat (childrenOf): no step's helper, its own title
+      if (it.folder && it.node) return childName(it) + ": " + it.title; // the stream on its step (phase d): named by its folder, as its tab and its line are
       return "Done by a helper"; // its folder and state follow (round 1: "handed to · … · 0/1" was jargon)
     case "linked":
       return "Waits for: " + it.title;
@@ -73,6 +74,14 @@ function useHeld(n: Ask["root"] | undefined): string {
 }
 
 /** The item in focus, open. beside: the plan column shows beside it (the laptop's), so a done ask's focus need not list its steps again. */
+/** The chat an "item:" focus opens, when it is one (a stream the ask started, a helper's session): what the laptop opens as a tab beside the ask's chat (AsksView ChatTabs). */
+export function chatItemOf(a: Ask, focus: string): Item | undefined {
+  if (!focus.startsWith("item:")) return undefined;
+  const k = focus.slice(5);
+  const it = [...(a.children ?? []), ...a.steps.flatMap((s) => s.items)].find((i) => i.key === k);
+  return it?.route === "chat" && it.node ? it : undefined;
+}
+
 export function FocusPane({ a, focus, beside }: { a: Ask; focus: string; beside?: boolean }) {
   const f = focus || focusOf(a) || "";
   if (f.startsWith("ask:")) {
@@ -475,18 +484,30 @@ export function AskPanel({ a, onPick }: { a: Ask; /** After a pick: the phone's 
         {a.steps.length === 0 && <p className="asksQuiet">{a.state === "planning" ? "Planning…" : "No plan: the chat is all there is."}</p>}
         <ol className="asksLines">
           {a.steps.map((s) => (
-            <li key={s.step.id} className={"asksLine asksStep " + s.mark} title={stepTip(s, home)}>
-              <span className="asksMark" aria-hidden>
-                {MARK_GLYPH[s.mark]}
-              </span>
-              <span className="asksLineText">
-                {s.step.title}
-                {s.mark === "you" && <span className="asksNeeds"> · needs you</span>}
-                {outcomeOf(s) === "withdrawn" && <span className="asksQuiet"> · withdrawn</span>}
-                <BoxTime s={s.step} />
-              </span>
-              {acts("step:" + s.step.id, s.step.title)}
-            </li>
+            <Fragment key={s.step.id}>
+              <li className={"asksLine asksStep " + s.mark} title={stepTip(s, home)}>
+                <span className="asksMark" aria-hidden>
+                  {MARK_GLYPH[s.mark]}
+                </span>
+                <span className="asksLineText">
+                  {s.step.title}
+                  {s.mark === "you" && <span className="asksNeeds"> · needs you</span>}
+                  {outcomeOf(s) === "withdrawn" && <span className="asksQuiet"> · withdrawn</span>}
+                  <BoxTime s={s.step} />
+                </span>
+                {acts("step:" + s.step.id, s.step.title)}
+              </li>
+              {runnersOf(s).map((it) => (
+                <li key={it.key} className="asksLine asksRunner">
+                  <span className="asksLineText">
+                    {childName(it)}
+                    <span className="asksQuiet"> · {tilde(it.folder!, home)}</span>
+                    {statusWord(it) && <span className="asksQuiet"> · {statusWord(it)}</span>}
+                  </span>
+                  {acts(itemFocus(it), childName(it))}
+                </li>
+              ))}
+            </Fragment>
           ))}
         </ol>
       </section>
@@ -528,6 +549,9 @@ export function AskPanel({ a, onPick }: { a: Ask; /** After a pick: the phone's 
     </div>
   );
 }
+
+/** A step's runners in another folder (a delegated step's owner there, a sub-agent's): the stream on its step, a line under it that opens its chat (docs/notes/stream-children.md, phase d). One in the ask's folder stays How it went's. */
+const runnersOf = (s: StepView) => s.items.filter((it) => (it.kind === "owner" || it.kind === "agent") && it.folder && it.route === "chat");
 
 /** A step's line's tip: who runs it, after what, where. */
 function stepTip(s: StepView, home: string): string {

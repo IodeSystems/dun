@@ -10,7 +10,7 @@
 // panel; ‹ goes back. The switch to Sessions is at the rail's foot
 // (toggle.ts).
 
-import { useEffect, useMemo, useRef, useState, type ReactNode, type SyntheticEvent } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode, type SyntheticEvent } from "react";
 import { pickFolder } from "../FolderPicker";
 import { tilde } from "../hosts";
 import { SessionTile } from "../tiles/SessionTile";
@@ -18,7 +18,7 @@ import { startWords } from "../session";
 import * as store from "../store";
 import { RefAdderContext, type RefAdder } from "../refs/adder";
 import { Splitter } from "../Splitter";
-import { AskPanel, DiscussMain, FocusPane, itemFocus, NeedsBar, skeyOf } from "./AskPane";
+import { AskPanel, chatItemOf, DiscussMain, FocusPane, itemFocus, NeedsBar, skeyOf } from "./AskPane";
 import { BoxTime } from "./box";
 import { useComposerFocus } from "./focus";
 import { addArtifact, contextKey, firstWords, go, newAskIn, startAsk, useAdded, useAsks, useRoute } from "./data";
@@ -287,23 +287,86 @@ function useAdder(a: Ask | undefined): RefAdder | null {
   }, [a]);
 }
 
+// The laptop's chats opened from an ask (a stream it started, a helper's
+// session), as tabs beside its chat, the resource tabs' way (ResTabs):
+// the ask's chat first, then each chat opened, by the ask. They last
+// while the desk is open; the route says which one shows.
+const chatTabs = new Map<string, string[]>();
+const tabSubs = new Set<() => void>();
+function setTabs(ask: string, f: (t: string[]) => string[]) {
+  chatTabs.set(ask, f(chatTabs.get(ask) ?? []));
+  for (const x of tabSubs) x();
+}
+function useTabs(ask: string): string[] {
+  return useSyncExternalStore(
+    (f) => (tabSubs.add(f), () => void tabSubs.delete(f)),
+    () => chatTabs.get(ask) ?? NO_TABS,
+  );
+}
+const NO_TABS: string[] = [];
+/** A test's: forgets every tab. */
+export function resetChatTabs() {
+  chatTabs.clear();
+  for (const x of tabSubs) x();
+}
+
+/** The ask's chat and the chats opened from it, as tabs: one opens in the main pane, the ask's chat a click away; × closes one. */
+function ChatTabs({ a, cur }: { a: Ask; cur: string }) {
+  const tabs = useTabs(a.key);
+  const k = useRootKey(a);
+  const close = (f: string) => {
+    setTabs(a.key, (t) => t.filter((x) => x !== f));
+    if (cur === f) go({ open: "" });
+  };
+  return (
+    <div className="resTabs asksTabs" role="tablist" aria-label="This ask's chats">
+      <button type="button" role="tab" aria-selected={!cur} className={"resTab" + (!cur ? " on" : "")} onClick={() => go({ open: "", discuss: "" })} title={a.words}>
+        <span className="tabName">{a.title}</span>
+        <ChatStatus skey={k} />
+      </button>
+      {tabs.map((f) => {
+        const it = chatItemOf(a, f);
+        if (!it) return null;
+        const name = childName(it);
+        return (
+          <span key={f} className={"resTab asksTab" + (cur === f ? " on" : "")}>
+            <button type="button" role="tab" aria-selected={cur === f} className="asksTabOpen" onClick={() => go({ open: f, discuss: "" })} title={it.title}>
+              <span className="tabName">{name}</span>
+            </button>
+            <button type="button" className="asksTabClose" aria-label={"Close " + name} onClick={() => close(f)}>
+              ×
+            </button>
+          </span>
+        );
+      })}
+    </div>
+  );
+}
+
 /** The main pane's: the ask's chat, or an item opened or discussed under "‹ <ask>". */
-export function AskMain({ a, onPanel, panel, beside }: { a: Ask; onPanel?: () => void; panel?: boolean; /** The laptop's: an item opened shows beside the chat (the panel), the chat stays. */ beside?: boolean }) {
+export function AskMain({ a, onPanel, panel, beside }: { a: Ask; onPanel?: () => void; panel?: boolean; /** The laptop's: an item opened shows beside the chat (the panel), the chat stays; a chat opened is a tab beside the ask's (ChatTabs). */ beside?: boolean }) {
   const r = useRoute();
   const k = useRootKey(a);
   const phone = store.useStore((s) => s.phone);
   const back = () => go({ ask: "", open: "", discuss: "", sheet: false });
-  const open = beside ? "" : r.open;
+  const tab = beside && r.open && !r.discuss && chatItemOf(a, r.open) ? r.open : "";
+  const tabs = useTabs(a.key);
+  useEffect(() => {
+    if (tab && !tabs.includes(tab)) setTabs(a.key, (t) => [...t, tab]);
+  }, [tab, a.key]);
+  const open = beside && !tab ? "" : r.open;
   const sub = r.discuss || open;
+  const tabbed = beside && !r.discuss && (!!tab || tabs.some((f) => chatItemOf(a, f)));
   return (
     <div className="asksAskMain">
       <div className="asksHeadLine">
-        {phone && !sub && (
+        {tabbed && <ChatTabs a={a} cur={tab} />}
+        {tabbed ? null : phone && !sub && (
           <button type="button" className="asksBack" onClick={back}>
             ‹ All asks
           </button>
         )}
-        {sub ? (
+        {tabbed ? null : sub ? (
           <button type="button" className="asksBack asksCrumb" onClick={() => go({ open: "", discuss: "" })} title="Back to the ask's chat">
             ‹ {a.title}
           </button>
@@ -317,7 +380,7 @@ export function AskMain({ a, onPanel, panel, beside }: { a: Ask; onPanel?: () =>
         <span className="grow" />
         {onPanel && (
           <button type="button" className="asksLink asksPanelToggle" aria-expanded={!!panel} onClick={onPanel}>
-            {phone ? "Plan & artifacts ›" : panel || (beside && r.open) ? "Hide plan" : "Plan & artifacts"}
+            {phone ? "Plan & artifacts ›" : panel || (beside && r.open && !tab) ? "Hide plan" : "Plan & artifacts"}
           </button>
         )}
       </div>
@@ -444,7 +507,7 @@ function AsksDesk({ contexts, asks }: { contexts: Context[]; asks: Ask[] }) {
       <main className="asksMain" aria-label="Chat">
         {open ? (
           <RefAdderContext.Provider value={adder}>
-            <AskMain a={open} beside panel={cols.panel} onPanel={() => (r.open ? go({ open: "" }) : setCols({ panel: !cols.panel }))} />
+            <AskMain a={open} beside panel={cols.panel} onPanel={() => (r.open && !chatItemOf(open, r.open) ? go({ open: "" }) : setCols({ panel: !cols.panel }))} />
           </RefAdderContext.Provider>
         ) : r.fresh ? (
           <FreshChat skey={r.fresh} c={contexts.find((c) => freshIn(r.fresh!, c)) ?? cur} />
@@ -455,7 +518,7 @@ function AsksDesk({ contexts, asks }: { contexts: Context[]; asks: Ask[] }) {
           </div>
         )}
       </main>
-      {open && (r.open || r.discuss) ? (
+      {open && ((r.open && !chatItemOf(open, r.open)) || r.discuss) ? (
         // an item opened: beside the chat, wider, the chat kept (Carl 2026-12-22: no way to chat with it);
         // an item discussed: beside its discussion, so its edits show as they land
         <aside className="asksPanel asksBeside" aria-label="Open beside the chat">

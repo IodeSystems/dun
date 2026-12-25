@@ -46,6 +46,13 @@
 .asksHeadLine .asksAskTitle { margin: 0; font-size: var(--fs-ui); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .asksHeadLine .asksBack { padding: 0; white-space: nowrap; flex: none; }
 .asksCrumb { color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 70%; }
+/* the laptop's chats opened from an ask, as tabs beside its chat (AsksView ChatTabs; the resource tabs' look, artifact.css .resTab) */
+.asksTabs { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: var(--sp-3); overflow-x: auto; scrollbar-width: none; }
+.asksTabs .resTab { flex: none; min-height: 32px; display: inline-flex; align-items: center; gap: 6px; border: 0; border-radius: 0; padding: 0 var(--sp-1); background: transparent; color: var(--muted); font-size: var(--fs-ui); white-space: nowrap; border-bottom: 2px solid transparent; }
+.asksTabs .resTab.on { color: var(--text); font-weight: 600; border-bottom-color: var(--accent); }
+.asksTab button { border: 0; background: transparent; padding: 0; color: inherit; font: inherit; }
+.asksTabClose { color: var(--faint); padding: 0 2px; }
+.asksTabClose:hover { color: var(--text); }
 .asksPanelToggle { white-space: nowrap; font-size: var(--fs-sm); }
 .asksAskMain > .chatPane, .asksAskMain > .asksChat { flex: 1 1 auto; min-height: 0; }
 .asksOpenItem { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 0 var(--sp-5) var(--sp-5); }
@@ -144,6 +151,8 @@
 .asksFocus .asksSteps, .asksFocus > .asksOutputs { margin: var(--sp-3) 0; }
 .asksStep .asksOutputs .asksItem { padding-left: calc(1.2em + var(--sp-2) * 2); }
 .asksStep.done .asksLineText { color: var(--muted); }
+/* the stream on its step: its owner's line under it (phase d) */
+.asksRunner { padding-left: calc(1em + var(--sp-2)); }
 .asksStep.dropped .asksLineText { color: var(--faint); text-decoration: line-through; }
 .asksPhoneChat .asksHeadLine { padding: 0 0 var(--sp-2); }
 .asksPhoneChat .asksOpenItem { padding: 0; }
