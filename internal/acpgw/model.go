@@ -567,6 +567,7 @@ func (s *Server) modelSource(ctx context.Context) proto.ModelInput {
 		by string // its log header's spawnedBy
 	}
 	var started []startedRow
+	outcome := s.projects.outcomes()
 	dun := map[string]bool{}
 	for _, a := range s.agentList() {
 		dun[a.Name] = s.isDunAgent(a)
@@ -599,6 +600,7 @@ func (s *Server) modelSource(ctx context.Context) proto.ModelInput {
 			}
 			a.mu.Unlock()
 		}
+		ms.Outcome = outcome[r.Agent+":"+r.SessionID]
 		idOf[[2]string{r.Agent, r.SessionID}] = ms.ID
 		if ms.SpawnedBy == "" && r.StartedBy != "" {
 			started = append(started, startedRow{len(in.Sessions), r.StartedBy})

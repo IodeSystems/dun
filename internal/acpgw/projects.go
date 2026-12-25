@@ -36,6 +36,8 @@ import (
 	"sync"
 	"time"
 	"unicode"
+
+	"github.com/iodesystems/dun/proto"
 )
 
 const (
@@ -149,6 +151,9 @@ type projectHub struct {
 	tree []*ProjectNode
 	at   time.Time
 	cmu  sync.Mutex // one create at a time: names stay unique
+	// changed is called after each save (outside the lock): the host's
+	// model reads a subproject's state from the file (outcomes).
+	changed func()
 }
 
 func newProjectHub(home func() string) *projectHub { return &projectHub{home: home} }
@@ -190,6 +195,14 @@ func (h *projectHub) save(f projectsFile) error {
 
 // update changes the projects under the lock and saves them.
 func (h *projectHub) update(f func(*projectsFile) error) error {
+	err := h.updateLocked(f)
+	if err == nil && h.changed != nil {
+		h.changed()
+	}
+	return err
+}
+
+func (h *projectHub) updateLocked(f func(*projectsFile) error) error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	pf := h.load()
@@ -197,6 +210,29 @@ func (h *projectHub) update(f func(*projectsFile) error) error {
 		return err
 	}
 	return h.save(pf)
+}
+
+// outcomes is each session started for a subproject ("<agent>:<session>")
+// and its subproject's state for the host's model (proto.Outcome*): done
+// when its status is, else the last outcome told, else active (none yet).
+// Read from the file at each call, so a restarted gateway reads the same
+// (docs/notes/stream-children.md, phase e).
+func (h *projectHub) outcomes() map[string]string {
+	f := h.load()
+	out := map[string]string{}
+	for _, e := range f.Projects {
+		st := proto.OutcomeActive
+		switch {
+		case e.Status == statusDone:
+			st = proto.OutcomeDone
+		case e.Outcome != nil && (e.Outcome.Status == proto.OutcomeOpen || e.Outcome.Status == proto.OutcomeBlocked):
+			st = e.Outcome.Status
+		}
+		for _, ref := range e.Sessions {
+			out[ref] = st
+		}
+	}
+	return out
 }
 
 func (f *projectsFile) find(path string) *projectEntry {

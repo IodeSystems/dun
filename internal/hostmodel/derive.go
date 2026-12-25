@@ -119,6 +119,7 @@ func mergeSessions(inputs map[string]proto.ModelInput) (map[string]*proto.ModelS
 			fill(&m.Activity, r.Activity)
 			fill(&m.Parent, r.Parent)
 			fill(&m.SpawnedBy, r.SpawnedBy)
+			fill(&m.Outcome, r.Outcome)
 			if r.Runs && !runs[r.ID] {
 				m.State, m.AgentState, runs[r.ID] = r.State, r.AgentState, true
 			} else if !runs[r.ID] {
@@ -345,8 +346,9 @@ func folderName(p string) string {
 	return filepath.Base(p)
 }
 
-// stateOf is the ask's state and its signal (model.ts stateOf).
-func stateOf(root *node, tree []*node, needs []need) (string, string) {
+// stateOf is the ask's state, its signal (model.ts stateOf) and, when it is
+// kept from Done by work it started, the path to that work (waitPath).
+func stateOf(root *node, tree []*node, needs []need) (string, string, []string) {
 	var steps []proto.OpenPlanStep
 	if root.plan != nil {
 		steps = root.plan.Steps
@@ -388,10 +390,10 @@ func stateOf(root *node, tree []*node, needs []need) (string, string) {
 		waiting = waiting || n.waiting()
 	}
 	if len(needs) > 0 || waiting {
-		return proto.AskNeeds, or(stepLine, last)
+		return proto.AskNeeds, or(stepLine, last), nil
 	}
 	if root.row != nil && root.row.Archived != nil {
-		return proto.AskDone, or(last, "closed")
+		return proto.AskDone, or(last, "closed"), nil
 	}
 	sub := false
 	for _, n := range tree[1:] {
@@ -408,27 +410,35 @@ func stateOf(root *node, tree []*node, needs []need) (string, string) {
 	}
 	if root.plan != nil && !root.done {
 		if stepLine == "" && root.plan.Queued {
-			return proto.AskWorking, "queued"
+			return proto.AskWorking, "queued", nil
 		}
-		return proto.AskWorking, or(stepLine, last)
+		return proto.AskWorking, or(stepLine, last), nil
 	}
+	// What it started that is still at work, at any depth (phase e).
+	path := waitPath(root, tree)
 	if sub {
-		return proto.AskWorking, last
+		if len(path) > 0 {
+			return proto.AskWorking, waitLine(root, path), idsOf(path)
+		}
+		return proto.AskWorking, last, nil
 	}
 	if root.busy() && root.plan != nil {
 		// Its plan is finished and a turn runs on (the step's last words
 		// after an approval): it works; "planning" is a turn with no plan
 		// yet. The desk's rule said planning, and the list read
 		// needs, planning, done (docs/notes/asks-latency.md).
-		return proto.AskWorking, last
+		return proto.AskWorking, last, nil
 	}
 	if root.busy() {
 		if last != "" {
-			return proto.AskPlanning, "Planning · " + last
+			return proto.AskPlanning, "Planning · " + last, nil
 		}
-		return proto.AskPlanning, "Planning"
+		return proto.AskPlanning, "Planning", nil
 	}
-	return proto.AskDone, last
+	if len(path) > 0 {
+		return proto.AskWorking, waitLine(root, path), idsOf(path)
+	}
+	return proto.AskDone, last, nil
 }
 
 // lightOf is a chat's status light: its own run, its sub-agents', how it
@@ -649,8 +659,8 @@ func Derive(inputs map[string]proto.ModelInput, o Options) []proto.Record {
 		if len(tree) == 1 && notAsked(root, needs) {
 			continue // no ask until its first message (docs/product.md: an ask is a session "from its first message")
 		}
-		state, signal := stateOf(root, tree, needs)
-		v := &proto.AskView{State: state, Signal: signal}
+		state, signal, waits := stateOf(root, tree, needs)
+		v := &proto.AskView{State: state, Signal: signal, Waits: waits}
 		for _, n := range tree {
 			v.Tree = append(v.Tree, n.id)
 		}
@@ -905,4 +915,111 @@ func notAsked(root *node, needs []need) bool {
 	r := root.row
 	titled := r.Title != "" && r.Title != folderName(root.cwd)
 	return !titled && strings.TrimSpace(r.Prompt) == "" && strings.TrimSpace(r.Last) == "" && r.Archived == nil
+}
+
+// A parent is not done while any node under it, at any depth, has normal
+// work open (docs/product.md "Done is an act"; docs/notes/stream-children.md,
+// phase e). Only a chat the tree's work started is counted on its own (a
+// delegated owner, a stream the gateway started: spawned); a hosted
+// sub-agent's work is its parent's steps, so it is walked through, not
+// counted.
+
+// openOwn: n's own work is open. Closed by the person, or its subproject
+// done: no. With a plan: a normal-priority step not done or dropped (a
+// low-priority one outlives it, C5). With none: its subproject's outcome
+// is not done yet (none told, open, blocked); a row with no subproject
+// state (a source from before, a session started for none) is not counted.
+func openOwn(n *node) bool {
+	if !spawnedNode(n) {
+		return false
+	}
+	if n.row != nil && (n.row.Archived != nil || n.row.Outcome == proto.OutcomeDone) {
+		return false
+	}
+	if n.plan != nil {
+		if n.done {
+			return false
+		}
+		return slices.ContainsFunc(n.plan.Steps, func(s proto.OpenPlanStep) bool {
+			return s.Priority != "low" && s.Status != "done" && s.Status != "dropped"
+		})
+	}
+	return n.row != nil && n.row.Outcome != ""
+}
+
+// spawnedNode: started by another chat of its own engine, not hosted.
+func spawnedNode(n *node) bool {
+	return n.row == nil || n.row.Parent == "" && childParent(n.id) == ""
+}
+
+// waitPath is the path from the root's child down to the deepest node
+// under the root whose own work is open (the first such, in id order, of
+// the deepest); nil when none is. Each node is walked once, so a loop or a
+// node reached twice costs nothing more; the walk is the tree's size.
+func waitPath(root *node, tree []*node) []*node {
+	if len(tree) < 2 {
+		return nil
+	}
+	kids := map[string][]*node{}
+	for _, n := range tree[1:] {
+		kids[n.parent] = append(kids[n.parent], n)
+	}
+	seen := map[string]bool{root.id: true}
+	up := map[string]*node{}
+	var best *node
+	bestDepth := 0
+	var walk func(n *node, depth int)
+	walk = func(n *node, depth int) {
+		for _, k := range kids[n.id] {
+			if seen[k.id] {
+				continue
+			}
+			seen[k.id] = true
+			up[k.id] = n
+			if openOwn(k) && depth+1 > bestDepth {
+				best, bestDepth = k, depth+1
+			}
+			walk(k, depth+1)
+		}
+	}
+	walk(root, 0)
+	if best == nil {
+		return nil
+	}
+	var path []*node
+	for n := best; n != nil && n != root; n = up[n.id] {
+		path = append(path, n)
+	}
+	slices.Reverse(path)
+	return path
+}
+
+// waitLine names the path: "waiting on fix-signup › add-tests", each by
+// its folder where it works in another than its parent's, else its title.
+func waitLine(root *node, path []*node) string {
+	names := make([]string, len(path))
+	cwd := root.cwd
+	for i, n := range path {
+		names[i] = nodeName(n, cwd)
+		cwd = n.cwd
+	}
+	return "waiting on " + strings.Join(names, " › ")
+}
+
+func nodeName(n *node, parentCwd string) string {
+	if n.cwd != "" && n.cwd != parentCwd {
+		return filepath.Base(n.cwd)
+	}
+	if n.row != nil && n.row.Title != "" {
+		return n.row.Title
+	}
+	return n.id
+}
+
+func idsOf(ns []*node) []string {
+	out := make([]string, len(ns))
+	for i, n := range ns {
+		out[i] = n.id
+	}
+	return out
 }

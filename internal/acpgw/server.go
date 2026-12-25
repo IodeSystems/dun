@@ -155,6 +155,7 @@ func NewServer(cfg Config, token string, logf func(string, ...any)) *Server {
 	s.tools = &toolsDir{home: home}
 	s.msg = newMsgHub(s)
 	s.projects = newProjectHub(home)
+	s.projects.changed = s.modelMark // a subproject's state is in the host's model (phase e)
 	s.titles = &titleStore{home: home}
 	s.artifacts = &artifactStore{home: home}
 	s.loops = newLoopHub(s, home)

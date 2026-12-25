@@ -271,6 +271,10 @@ type AskView struct {
 	Need   string   `json:"need,omitempty"`
 	Needs  []string `json:"needs,omitempty"`
 	Tree   []string `json:"tree"`
+	// Waits are the chats it started that keep it from Done, by id: a
+	// child whose normal-priority work is open, or whose subproject's
+	// outcome is not done (phase e).
+	Waits []string `json:"waits,omitempty"`
 }
 
 const (
@@ -556,4 +560,18 @@ type ModelSession struct {
 	// Starting: its engine is starting and has said nothing yet (the
 	// source that runs it says so): its chat is loading.
 	Starting bool `json:"starting,omitempty"`
+	// Outcome is the state of the subproject this session was started for,
+	// as its projects.json entry says it: OutcomeActive (none told yet),
+	// OutcomeOpen, OutcomeBlocked (dun_project_status), OutcomeDone (told,
+	// or the person's Done); "" when it was started for none, or by a
+	// source from before (docs/notes/stream-children.md, phase e).
+	Outcome string `json:"outcome,omitempty"`
 }
+
+// A subproject session's Outcome.
+const (
+	OutcomeActive  = "active"
+	OutcomeOpen    = "open"
+	OutcomeBlocked = "blocked"
+	OutcomeDone    = "done"
+)
