@@ -105,6 +105,8 @@ export interface Ask {
   items: Item[];
   /** The chats the ask started in other folders that no step names (childrenOf): its panel's "Started here". */
   children?: Item[];
+  /** What it started that keeps it from Done, the path from its child down to the deepest open node (the host's AskView.waits, phase e); empty when none. */
+  waits?: Node[];
   /** Other asks' steps that link to it ("from <ask> · step N"). */
   linkedFrom: { ask: string; title: string; step: string }[];
   updated: number;
@@ -238,6 +240,18 @@ function childTitle(n: Node): string {
   if (!name) return t;
   if (!t || t === name || t.startsWith(name)) return t || name;
   return name + ": " + t;
+}
+
+/** The words for a wait's path: each node by its folder where it works in another than its parent's, else its title ("fix-signup › add-tests"), as the host's signal says it. */
+export function waitWords(root: Node, path: Node[]): string {
+  let cwd = root.cwd;
+  return path
+    .map((n) => {
+      const name = n.cwd && n.cwd !== cwd ? folderName(n.cwd) : n.row?.title || n.id;
+      cwd = n.cwd;
+      return name;
+    })
+    .join(" › ");
 }
 
 /** A Started here chat's short name: its folder's (the Open button's label). */

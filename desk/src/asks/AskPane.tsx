@@ -26,7 +26,7 @@ import { AskItemView } from "../yourasks/AskItemView";
 import { BoxTime } from "./box";
 import { useComposerFocus } from "./focus";
 import { go, noteDiscussion, textOf, useDiscussions } from "./data";
-import { addedItem, artifactsOf, childName, focusOf, fromText, shortPath, type Ask, type Item, type StepView } from "./model";
+import { addedItem, artifactsOf, childName, focusOf, fromText, shortPath, waitWords, type Ask, type Item, type StepView } from "./model";
 
 export const itemFocus = (it: Item) => (it.kind === "ask" && it.ask ? "ask:" + it.ask.id : "item:" + it.key);
 
@@ -459,8 +459,22 @@ export function AskPanel({ a, onPick }: { a: Ask; /** After a pick: the phone's 
     </span>
   );
   const others = a.needs.filter((n) => n.kind !== "ask");
+  const wait = waitOf(a);
   return (
     <div className="asksPanelBody">
+      {wait && (
+        <section aria-label="Waiting on">
+          <ul className="asksLines">
+            <li className="asksLine">
+              <span className="asksLineText">
+                Waiting on {wait.words}
+                {wait.it && statusWord(wait.it) && <span className="asksQuiet"> · {statusWord(wait.it)}</span>}
+              </span>
+              {wait.it && acts(itemFocus(wait.it), wait.name)}
+            </li>
+          </ul>
+        </section>
+      )}
       {others.length > 0 && (
         <section aria-label="Needs you">
           <p className="asksLabel">Needs you</p>
@@ -552,6 +566,16 @@ export function AskPanel({ a, onPick }: { a: Ask; /** After a pick: the phone's 
 
 /** A step's runners in another folder (a delegated step's owner there, a sub-agent's): the stream on its step, a line under it that opens its chat (docs/notes/stream-children.md, phase d). One in the ask's folder stays How it went's. */
 const runnersOf = (s: StepView) => s.items.filter((it) => (it.kind === "owner" || it.kind === "agent") && it.folder && it.route === "chat");
+
+/** Why the ask is not done, when it is work it started (phase e): the path's words, and the deepest node's item, which Open goes to (a Started here chat or a step's owner). */
+function waitOf(a: Ask): { words: string; name: string; it?: Item } | undefined {
+  const path = a.waits ?? [];
+  const last = path[path.length - 1];
+  if (!last) return undefined;
+  const it = [...(a.children ?? []), ...a.steps.flatMap((s) => s.items)].find((i) => i.node?.id === last.id && i.route === "chat");
+  const words = waitWords(a.root, path);
+  return { words, name: words.split(" › ").pop()!, it };
+}
 
 /** A step's line's tip: who runs it, after what, where. */
 function stepTip(s: StepView, home: string): string {

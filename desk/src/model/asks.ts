@@ -28,7 +28,7 @@ interface ChatBody {
   spawned?: boolean;
   plan?: string;
   light: { run: string; subs?: string; outcome?: string };
-  ask?: { state: string; signal?: string; need?: string; needs?: string[]; tree: string[] };
+  ask?: { state: string; signal?: string; need?: string; needs?: string[]; tree: string[]; waits?: string[] };
   updated?: string;
   archived?: { reason?: string; note?: string; at?: string };
 }
@@ -222,6 +222,7 @@ export function asksFromModels(contexts: Context[], models: Record<string, HostM
         steps,
         items,
         children: childrenOf(root, tree, steps),
+        waits: (v.waits ?? []).map((id) => tree.find((n) => n.id === id)).filter((n): n is Node => !!n),
         linkedFrom: [],
         updated: Date.parse(c.updated ?? "") || 0,
         ...(pending ? { pending } : {}),
