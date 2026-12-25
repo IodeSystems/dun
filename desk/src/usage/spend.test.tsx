@@ -37,6 +37,7 @@ beforeEach(() => {
   answer = () => undefined;
   globalThis.fetch = (async (url: string) => {
     const u = new URL(String(url), "http://x");
+    if (u.pathname.endsWith("/model")) return new Response("no", { status: 404 }); // the window's chain up (model/chain.ts): no model here
     asked.push(u.search.slice(1));
     const a = answer(u.searchParams);
     return a === undefined ? new Response("no", { status: 404 }) : new Response(JSON.stringify(a), { status: 200 });

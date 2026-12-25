@@ -47,6 +47,8 @@ import "../agents/agents.css";
 import { StopAsk, useStopPress } from "./StopAsk";
 import { MakerLink } from "../tools/maker";
 import { subParent } from "../nav/tree";
+import { useChain } from "../model/chain";
+import { UpLink } from "./UpLink";
 import { AskCard } from "../plans/AskCard";
 import { liveAskOf, refreshPlans } from "../plans/plans";
 import { AskLine, answerNotice, autoTrace, callOutcomes, callToPerson, changesPlans, resolvedAsks, openLiveQuestion, openWaiting, useChatAsks, WaitingLink, YourAsksLink, type ChatAskLine } from "../plans/ChatAsks";
@@ -604,8 +606,12 @@ export function SessionTile({ skey, discussion, bare, statusInHead, about, pendi
       send();
     },
   };
-  // A sub-agent's own session ("<parent>.<n>") links back to its parent's, as a tool window does to its maker.
-  const subOf = subParent(s.id);
+  // Its chain up, from the host's model (model/chain.ts): a hosted
+  // sub-agent, a plan owner, a stream another chat started in another
+  // folder. A model that does not know it: a sub-agent's own session
+  // ("<parent>.<n>") links back to its parent's by the id's shape, as before.
+  const up = useChain(s.host, s.agent, s.id);
+  const subOf = up.length ? undefined : subParent(s.id);
   // The person's question open now (ask_user, dunctl ask): in Waiting on
   // you, its line the log's form row for it (the last open one), if any.
   const personQ = s.ask?.method === "elicitation/create" && isPersonAsk(s.ask.params?.requestedSchema);
@@ -647,6 +653,7 @@ export function SessionTile({ skey, discussion, bare, statusInHead, about, pendi
       {dropping && <div className="dropHint">Drop to attach</div>}
       {phone && !discussion && <WaitingLink skey={skey} />}
       {phone && !discussion && <YourAsksLink skey={skey} />}
+      {up.length > 0 && !discussion && !asksView && <UpLink host={s.host} up={up} phone={phone} />}
       {subOf && !discussion && (
         <p className="subOf">
           sub-agent of <MakerLink win={{ host: s.host, agent: s.agent, sessionId: subOf, cwd: s.cwd }} />

@@ -158,6 +158,18 @@ describe("sub-agent rows", () => {
     expect(m.every.map((n) => n.s.id)).toContain("d1.1");
   });
 
+  // A plan owner (dund's spawnedBy) and a stream another session started
+  // (its gateway's startedBy, "<agent>:<session>") nest as a sub-agent
+  // does (docs/notes/stream-children.md, phase b); "you" and a row from an
+  // older host (neither field) stay roots.
+  it("nest a plan owner and a started stream under who started them", () => {
+    const rows = [row("r1"), row("k1", { startedBy: "dun:r1", title: "fix-login" }), row("o1", { spawnedBy: "r1" }), row("p1", { spawnedBy: "you" }), row("q1")];
+    const m = navModel(st, { hz: rows });
+    expect(m.today.map((n) => n.s.id)).toEqual(["r1", "p1", "q1"]);
+    expect(m.subsOf["hz/dun/r1"].map((n) => [n.s.id, n.parent])).toEqual([["k1", "r1"], ["o1", "r1"]]);
+    expect(nestSubs(rows).map(({ l, sub }) => (sub ? "  " : "") + l.sessionId)).toEqual(["r1", "  k1", "  o1", "p1", "q1"]);
+  });
+
   it("follow their parent's in the session list", () => {
     const rows = [row("d1.1", { parent: "d1" }), row("d2"), row("d1"), row("x.1", { parent: "x" })];
     expect(nestSubs(rows).map(({ l, sub }) => (sub ? "  " : "") + l.sessionId)).toEqual(["d2", "d1", "  d1.1", "x.1"]);

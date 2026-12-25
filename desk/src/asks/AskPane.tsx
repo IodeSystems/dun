@@ -26,7 +26,7 @@ import { AskItemView } from "../yourasks/AskItemView";
 import { BoxTime } from "./box";
 import { useComposerFocus } from "./focus";
 import { go, noteDiscussion, textOf, useDiscussions } from "./data";
-import { addedItem, artifactsOf, focusOf, fromText, shortPath, type Ask, type Item, type StepView } from "./model";
+import { addedItem, artifactsOf, childName, focusOf, fromText, shortPath, type Ask, type Item, type StepView } from "./model";
 
 export const itemFocus = (it: Item) => (it.kind === "ask" && it.ask ? "ask:" + it.ask.id : "item:" + it.key);
 
@@ -501,7 +501,7 @@ export function AskPanel({ a, onPick }: { a: Ask; /** After a pick: the phone's 
                   {it.folder && <span className="asksQuiet"> · {tilde(it.folder, home)}</span>}
                   {it.status && <span className="asksQuiet"> · {statusWord(it)}</span>}
                 </span>
-                {acts(itemFocus(it), it.title)}
+                {acts(itemFocus(it), childName(it))}
               </li>
             ))}
           </ul>

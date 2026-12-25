@@ -29,7 +29,7 @@ import { openPrevious } from "./SessionList";
 import { refreshPlans, plansNow, onPlans, isProposal } from "./plans/plans";
 import { askKey } from "./plans/waitqueue";
 import { projectsOf, refreshProjects } from "./projects/api";
-import { loggedNow, onLogged, refreshLogged } from "./recent";
+import { loggedNow, onLogged, refreshLogged, type Logged } from "./recent";
 import { refreshYours } from "./yourasks/yourasks";
 import { setAsksView } from "./asks/toggle";
 import type { Ask, Context, Item } from "./asks/model";
@@ -230,12 +230,11 @@ async function applyOld(sel: Selection, hosts: string[], ctx: Context | undefine
     }
     case "session": {
       if (!ctx) throw new Error("a session needs a context");
+      const named = (r: Logged) => !sel.ask || starts(r.prompt, sel.ask) || starts(r.title, sel.ask) || starts(r.line, sel.ask);
+      const rows = () => Object.values(loggedNow()).flat().filter((r) => r.host === ctx.host && !r.sessionId.includes("."));
       const l = await until(
-        () =>
-          Object.values(loggedNow())
-            .flat()
-            .filter((r) => r.host === ctx.host && r.cwd === ctx.path && !r.sessionId.includes("."))
-            .find((r) => !sel.ask || starts(r.prompt, sel.ask) || starts(r.title, sel.ask) || starts(r.line, sel.ask)),
+        // the context's own first, then one in a folder under it (a stream an ask there started, its worktree)
+        () => rows().find((r) => r.cwd === ctx.path && named(r)) ?? rows().find((r) => r.cwd.startsWith(ctx.path.replace(/\/+$/, "") + "/") && named(r)),
         () => `no session "${sel.ask ?? ""}" in ${ctx.title}`,
       );
       openPrevious(l, "new");

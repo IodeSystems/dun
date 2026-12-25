@@ -8,7 +8,7 @@
 // Delete… (store.deleteSession) finish it.
 
 import { sessionName, winSessionKey } from "./hosts";
-import type { Logged } from "./recent";
+import { upOf, type Logged } from "./recent";
 import { askTitle, status, type Session, type Status } from "./session";
 import type { State, Win } from "./store";
 import * as wm from "./wm";
@@ -172,15 +172,16 @@ export const statusWord: Record<Status, string> = { waiting: "waiting on you", w
  */
 export function nestSubs(rows: Logged[]): { l: Logged; sub: boolean }[] {
   const id = (l: Logged) => l.host + "\n" + l.sessionId;
+  const up = (l: Logged) => l.parent || upOf(l); // a sub-agent's parent, else who started it (a plan owner's spawner, a stream's starter)
   const ids = new Set<string>();
   for (const l of rows) {
-    if (l.parent) continue;
+    if (up(l)) continue;
     ids.add(id(l));
     if (l.agentSessionId) ids.add(l.host + "\n" + l.agentSessionId);
   }
   const under = new Map<string, Logged[]>();
-  const nested = (l: Logged) => !!l.parent && ids.has(l.host + "\n" + l.parent);
-  for (const l of rows) if (nested(l)) under.set(l.host + "\n" + l.parent, [...(under.get(l.host + "\n" + l.parent!) ?? []), l]);
+  const nested = (l: Logged) => !!up(l) && ids.has(l.host + "\n" + up(l));
+  for (const l of rows) if (nested(l)) under.set(l.host + "\n" + up(l), [...(under.get(l.host + "\n" + up(l)) ?? []), l]);
   const out: { l: Logged; sub: boolean }[] = [];
   for (const l of rows) {
     if (nested(l)) continue;

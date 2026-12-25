@@ -1,7 +1,8 @@
 // @vitest-environment happy-dom
 // The ask's panel lists the streams it started that no step names
 // (docs/notes/stream-children.md, phase a): "Started here", a line each
-// with its folder and how it stands, its Open going to its chat.
+// with its folder's name first (the name its ask's chat used), its title,
+// its folder and how it stands, its Open going to its chat.
 
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -38,13 +39,14 @@ describe("Started here", () => {
       [greet],
       [
         chatRec("r1", greet.path, { title: "Fix the login bug", ask: { state: "working", tree: ["r1", "s1"] } }),
-        chatRec("s1", "/w/greet/api/fix-login", { title: "fix-login", parent: { id: "r1" }, spawned: true, light: { run: "working" } }),
+        chatRec("s1", "/w/greet/api/fix-login", { title: "Fix the login bug in api: sign-in fails", parent: { id: "r1" }, spawned: true, light: { run: "working" } }),
       ],
     );
     await act(async () => root.render(<AskPanel a={a} />));
     const sec = host.querySelector('section[aria-label="Started here"]')!;
     expect(sec).not.toBeNull();
-    expect([...sec.querySelectorAll(".asksLineText")].map((l) => l.textContent)).toEqual(["fix-login · /w/greet/api/fix-login · working"]);
+    expect([...sec.querySelectorAll(".asksLineText")].map((l) => l.textContent)).toEqual(["fix-login: Fix the login bug in api: sign-in fails · /w/greet/api/fix-login · working"]);
+    // Named first as its ask's chat names it, by its folder ("I started fix-login"); its Open by that name.
     expect(sec.querySelector('button[aria-label="Open fix-login"]')).not.toBeNull();
   });
 

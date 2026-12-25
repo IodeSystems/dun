@@ -223,8 +223,25 @@ export function childrenOf(root: Node, tree: Node[], steps: StepView[]): Item[] 
   const named = new Set(steps.flatMap((s) => s.items.map((i) => i.node?.id).filter((id): id is string => !!id)));
   return tree
     .filter((n) => n !== root && !!n.row?.spawnedBy && !named.has(n.id))
-    .map((n) => ({ key: "child:" + n.id, kind: "owner" as const, title: n.row?.title || folderName(n.cwd), status: statusOfNode(n), folder: folderIf(n, root.cwd), node: n, owner: n, step: "", route: "chat" as const }));
+    .map((n) => ({ key: "child:" + n.id, kind: "owner" as const, title: childTitle(n), status: statusOfNode(n), folder: folderIf(n, root.cwd), node: n, owner: n, step: "", route: "chat" as const }));
 }
+
+/**
+ * A Started here chat's words: its folder's name first, the name its ask's
+ * chat calls it by ("I started fix-login"), then its own title: "fix-login:
+ * Fix the login bug in api". A title that is its folder's name, or leads
+ * with it, is said once.
+ */
+function childTitle(n: Node): string {
+  const name = folderName(n.cwd);
+  const t = (n.row?.title ?? "").trim();
+  if (!name) return t;
+  if (!t || t === name || t.startsWith(name)) return t || name;
+  return name + ": " + t;
+}
+
+/** A Started here chat's short name: its folder's (the Open button's label). */
+export const childName = (it: Pick<Item, "node" | "title">) => (it.node ? folderName(it.node.cwd) : "") || it.title;
 
 const ORDER: Record<AskState, number> = { needs: 0, working: 1, planning: 2, done: 3 };
 

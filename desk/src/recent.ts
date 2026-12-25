@@ -48,6 +48,8 @@ export interface Logged {
   parent?: string;
   /** A plan owner's: the session that spawned it, by dund's id ("you": the person; proto.SessionSummary.SpawnedBy). */
   spawnedBy?: string;
+  /** A stream another session started (dun_subproject): that session, "<agent>:<session>", as its gateway recorded it (internal/acpgw logHeader.SpawnedBy). */
+  startedBy?: string;
   /** The agent's id when a rebuilt log gave it another: a dun session's dund id. */
   agentSessionId?: string;
   // The side bar's (internal/acpgw/sidebar.go; docs/dun-acp.md "The side
@@ -491,4 +493,18 @@ export function ago(at: number, now = Date.now()): string {
   if (s < 2 * 86400) return "yesterday";
   if (s < 7 * 86400) return `${Math.floor(s / 86400)} days ago`;
   return new Date(at).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+}
+
+/**
+ * A row's parent by who started it, when it is no sub-agent: a plan
+ * owner's spawner (dund's id; "you" is the person, no parent), else the
+ * session whose dun_subproject started it (its gateway's
+ * "<agent>:<session>"; docs/notes/stream-children.md, phase b). A row
+ * from an older host names neither: a root, as before.
+ */
+export function upOf(l: Pick<Logged, "spawnedBy" | "startedBy"> | undefined): string {
+  if (l?.spawnedBy && l.spawnedBy !== "you") return l.spawnedBy;
+  const by = l?.startedBy ?? "";
+  const i = by.indexOf(":");
+  return i > 0 ? by.slice(i + 1) : "";
 }

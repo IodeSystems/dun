@@ -9,7 +9,7 @@ import { newSession, sessionState, status, subagents, type SessState, type Sessi
 import type { State, Win } from "../store";
 import { costText } from "../forms/settings";
 import * as wm from "../wm";
-import type { Activity, HostLoop, Logged, SideCost, SideNext } from "../recent";
+import { upOf, type Activity, type HostLoop, type Logged, type SideCost, type SideNext } from "../recent";
 import type { Job } from "../session";
 import { oneLine, sessionSnippet } from "../sessions";
 import { favKey, type Favorite } from "./favorites";
@@ -290,7 +290,7 @@ export function navModel(st: NavState, logged: Record<string, Logged[]> = {}, fa
   const side = (n: Omit<NavSession, "activity" | "folder" | "short" | "cost" | "line" | "next" | "parent">): NavSession => {
     const folder = folderName(n.s.cwd) || n.title;
     const own = n.held && n.s.connected;
-    const parent = n.l?.parent || subParent(n.s.id);
+    const parent = n.l?.parent || subParent(n.s.id) || upOf(n.l);
     return {
       ...n,
       ...(parent ? { parent } : {}),
