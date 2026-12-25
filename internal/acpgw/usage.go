@@ -11,7 +11,10 @@ package acpgw
 // all time, no until no end. chat is one chat's: its own, with its
 // sub-chats rolled up, and its breakdown by chat. spend is the host's:
 // its total, by context (the folder the ask started in), then ask (a
-// root session), then chat.
+// root session), then chat. Both read through the host's tree (spendTree):
+// a stream an ask started in another folder, a plan owner, is a chat of
+// that ask's, its spend in the ask's (docs/notes/stream-children.md,
+// phase c); the ledger records no such link, and none is stored.
 //
 // The host's usage figures, read from the stats ledger (rounds-*.jsonl
 // under $DUN_HOME/stats) the harness writes — the same ledger F8's
@@ -22,6 +25,7 @@ package acpgw
 
 import (
 	"bufio"
+	"context"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -33,6 +37,7 @@ import (
 	"time"
 
 	"github.com/iodesystems/dun/internal/harness"
+	"github.com/iodesystems/dun/proto"
 )
 
 // usageStatsDir is where /usage reads the stats ledger: Server.UsageStatsDir
@@ -94,17 +99,44 @@ func (s *Server) serveUsage(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "session is required", http.StatusBadRequest)
 			return
 		}
-		chat, chats := l.ChatSpend(session, since, until)
+		chat, chats := l.ChatSpendIn(s.spendTree(r.Context()), session, since, until)
 		writeJSON(w, http.StatusOK, chatSpend{Since: since, Until: until, SpendChat: chat, Chats: nonNil(chats)})
 	case "spend":
 		since, until, ok := usageWindow(w, q)
 		if !ok {
 			return
 		}
-		writeJSON(w, http.StatusOK, s.hostSpend(l, since, until))
+		writeJSON(w, http.StatusOK, s.hostSpend(l, s.spendTree(r.Context()), since, until))
 	default:
 		http.Error(w, "kind must be session, run, period, chat or spend", http.StatusBadRequest)
 	}
+}
+
+// spendTree is the host's tree as spend reads it: each chat the gateway's
+// model source puts under another (its parent, its spawner: a stream's
+// starter, a plan owner's), by the model's ids, which are the ledger's for
+// a dun session. The source as last put to the host's model, else read
+// now (no dund: its first put not made). A chat under no one is not in it,
+// so its spend is read by its id alone, as before.
+func (s *Server) spendTree(ctx context.Context) harness.SpendTree {
+	var in proto.ModelInput
+	s.model.mu.Lock()
+	last := s.model.lastPut
+	s.model.mu.Unlock()
+	if last == "" || json.Unmarshal([]byte(last), &in) != nil {
+		in = s.modelSource(ctx)
+	}
+	tree := harness.SpendTree{}
+	for _, ms := range in.Sessions {
+		up := ms.Parent
+		if up == "" && ms.SpawnedBy != proto.PlanOwnerOf {
+			up = ms.SpawnedBy
+		}
+		if ms.ID != "" && up != "" {
+			tree[ms.ID] = up
+		}
+	}
+	return tree
 }
 
 // usageWindow is a query's window: since and until, each optional
@@ -167,8 +199,8 @@ type hostSpend struct {
 	Contexts []spendContext      `json:"contexts"`
 }
 
-func (s *Server) hostSpend(l *harness.StatsLedger, since, until time.Time) hostSpend {
-	total, asks := l.SpendByChat(since, until, nil)
+func (s *Server) hostSpend(l *harness.StatsLedger, tree harness.SpendTree, since, until time.Time) hostSpend {
+	total, asks := l.SpendByChatIn(tree, since, until, nil)
 	heads := s.sessionHeads()
 	ans := hostSpend{Since: since, Until: until, Total: total, Contexts: []spendContext{}}
 	byCtx := map[string]int{}

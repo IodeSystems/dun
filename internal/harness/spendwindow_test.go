@@ -125,3 +125,135 @@ func TestUsageTotalsAddKeepsCurrenciesApart(t *testing.T) {
 		t.Errorf("mixed: %+v", a)
 	}
 }
+
+// treeLedger: an ask a with a hosted sub-agent, a stream k it started in
+// another folder (its own session, a root by its id) with a sub-agent of
+// its own, a stream m that k started, and an ask z of no one's.
+func treeLedger(t *testing.T) (*StatsLedger, time.Time) {
+	t.Helper()
+	l := NewStatsLedger(t.TempDir())
+	day := time.Date(2026, 12, 25, 0, 0, 0, 0, time.Local)
+	at := func(h int) time.Time { return day.Add(time.Duration(h) * time.Hour) }
+	for _, r := range []RoundStat{
+		{Time: at(-2), Session: "a", Prompt: 1, Cost: 4, Currency: "USD", Costed: true}, // before the window
+		{Time: at(1), Session: "a", Prompt: 10, Cost: 1, Currency: "USD", Costed: true},
+		{Time: at(2), Session: "a", Child: "child#1", Prompt: 20, Cost: 0.5, Currency: "USD", Costed: true},
+		{Time: at(3), Session: "k", Prompt: 30, Cost: 2, Currency: "USD", Costed: true},
+		{Time: at(4), Session: "k", Child: "child#1", Prompt: 40, Cost: 0.25, Currency: "USD", Costed: true},
+		{Time: at(5), Session: "m", Prompt: 50, Cost: 0.125, Currency: "USD", Costed: true},
+		{Time: at(6), Session: "z", Prompt: 60, Cost: 3, Currency: "USD", Costed: true},
+	} {
+		if err := l.Append(r); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return l, day
+}
+
+func chatsOf(cs []SpendChat) []string {
+	var out []string
+	for _, c := range cs {
+		out = append(out, c.Chat+"<"+c.Parent)
+	}
+	return out
+}
+
+// A stream an ask started rolls up into the ask's spend through the
+// host's tree, at read: the ask's total holds it, its own part stays its
+// own, the stream is a chat under it and no ask of its own, and the
+// stream's figure is its own and its sub-chats'.
+func TestSpendRollsUpThroughTheTree(t *testing.T) {
+	l, day := treeLedger(t)
+	tree := SpendTree{"k": "a", "m": "k", "z": "you-nobody"}
+	end := day.Add(24 * time.Hour)
+	total, asks := l.SpendByChatIn(tree, day, end, nil)
+	if total.Rounds != 6 || total.Cost != 6.875 {
+		t.Errorf("total: %+v", total)
+	}
+	var roots []string
+	for _, a := range asks {
+		roots = append(roots, a.Root)
+	}
+	// z's parent is no chat with rounds: it is still the top of its tree,
+	// under a root with no rounds in the window.
+	if len(asks) != 2 || asks[0].Root != "a" || asks[1].Root != "you-nobody" {
+		t.Fatalf("asks: %v", roots)
+	}
+	a := asks[0]
+	if a.Total.Cost != 3.875 || a.Total.Rounds != 5 {
+		t.Errorf("a: %+v", a.Total)
+	}
+	if got := chatsOf(a.Chats); len(got) != 5 || got[0] != "a<" || got[1] != "a.1<a" || got[2] != "k<a" || got[3] != "k.1<k" || got[4] != "m<k" {
+		t.Errorf("a's chats: %v", got)
+	}
+	if k := a.Chats[2]; k.Own.Cost != 2 || k.All.Cost != 2.375 {
+		t.Errorf("k: %+v", k)
+	}
+	if z := asks[1]; len(z.Chats) != 2 || z.Chats[0].Chat != "you-nobody" || z.Chats[0].Own.Rounds != 0 || z.Chats[0].All.Cost != 3 {
+		t.Errorf("z: %+v", z)
+	}
+
+	chat, chats := l.ChatSpendIn(tree, "a", day, end)
+	if chat.Own.Cost != 1 || chat.All.Cost != 3.875 || len(chats) != 5 {
+		t.Errorf("a's chat: %+v %v", chat, chatsOf(chats))
+	}
+	chat, chats = l.ChatSpendIn(tree, "k", day, end)
+	if chat.Parent != "a" || chat.Own.Cost != 2 || chat.All.Cost != 2.375 {
+		t.Errorf("k's chat: %+v", chat)
+	}
+	if got := chatsOf(chats); len(got) != 3 || got[0] != "k<a" || got[1] != "k.1<k" || got[2] != "m<k" {
+		t.Errorf("k's breakdown: %v", got)
+	}
+}
+
+// Rollback, and an older reader: no tree reads as before, each stream an
+// ask of its own; and SpendByChat and ChatSpend are the treeless reads.
+func TestSpendWithNoTreeIsTodays(t *testing.T) {
+	l, day := treeLedger(t)
+	end := day.Add(24 * time.Hour)
+	_, asks := l.SpendByChatIn(nil, day, end, nil)
+	_, old := l.SpendByChat(day, end, nil)
+	if len(asks) != 4 || len(old) != 4 {
+		t.Fatalf("asks: %d, %d", len(asks), len(old))
+	}
+	for i := range asks {
+		if asks[i].Root != old[i].Root || asks[i].Total.Cost != old[i].Total.Cost || len(asks[i].Chats) != len(old[i].Chats) {
+			t.Errorf("ask %d: %+v, %+v", i, asks[i], old[i])
+		}
+	}
+	if c, _ := l.ChatSpend("a", day, end); c.All.Cost != 1.5 || c.Own.Cost != 1 {
+		t.Errorf("a: %+v", c)
+	}
+	if c, _ := l.ChatSpend("k", day, end); c.Parent != "" || c.All.Cost != 2.25 {
+		t.Errorf("k: %+v", c)
+	}
+}
+
+// A loop in the tree is refused: each chat on it reads as a root of its
+// own, and every round is counted once; a link to itself is no link; a
+// tree never moves a sub-agent off the parent its id names.
+func TestSpendTreeRefusesALoop(t *testing.T) {
+	l, day := treeLedger(t)
+	end := day.Add(24 * time.Hour)
+	total, asks := l.SpendByChatIn(SpendTree{"a": "k", "k": "a", "m": "m", "a.1": "z"}, day, end, nil)
+	if total.Rounds != 6 {
+		t.Errorf("total: %+v", total)
+	}
+	n := 0
+	for _, a := range asks {
+		n += a.Total.Rounds
+		if a.Root == "a" && (len(a.Chats) != 2 || a.Chats[1].Chat != "a.1") {
+			t.Errorf("a: %v", chatsOf(a.Chats))
+		}
+	}
+	if n != 6 || len(asks) != 4 {
+		t.Errorf("asks: %d rounds in %d asks", n, len(asks))
+	}
+	// A chain into a loop ends at the loop's chat, now a root.
+	_, asks = l.SpendByChatIn(SpendTree{"m": "k", "k": "z2", "z2": "k"}, day, end, nil)
+	for _, a := range asks {
+		if a.Root == "k" && len(a.Chats) != 3 {
+			t.Errorf("k: %v", chatsOf(a.Chats))
+		}
+	}
+}

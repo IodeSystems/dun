@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -45,11 +46,6 @@ func ChatParent(c string) string {
 	return ""
 }
 
-// inChat says whether chat is c or one of its sub-chats.
-func inChat(chat, c string) bool {
-	return chat == c || strings.HasPrefix(chat, c+".")
-}
-
 // SpendChat is one chat's spend in a window: its own rounds', and with its
 // sub-chats' rolled up (All; equal to Own for a chat with none).
 type SpendChat struct {
@@ -67,10 +63,100 @@ type SpendAsk struct {
 	Chats []SpendChat `json:"chats"`
 }
 
+// SpendTree says which chat a root session's chat is under when its id
+// does not: a stream another chat started in another folder (its
+// gateway's starter), a plan owner (dund's spawner), by the chat's id.
+// The ledger has no such link; a reader that knows the host's tree passes
+// it, and its figures roll up through it, computed at read and never
+// stored (docs/notes/stream-children.md, phase c). Nil, or a chat not in
+// it, reads by the id's shape alone, as before.
+type SpendTree map[string]string
+
+// chatTree is a SpendTree made safe to walk: a link that would close a
+// loop is dropped (each chat on the loop is a root of its own), and so is
+// a link from a chat to itself.
+type chatTree struct{ up map[string]string }
+
+func newChatTree(t SpendTree) chatTree {
+	ct := chatTree{up: map[string]string{}}
+	for c, p := range t {
+		if c != "" && p != "" && c != p {
+			ct.up[c] = p
+		}
+	}
+	// A chat is on a loop when walking up from it comes back to it.
+	var loop []string
+	for c := range ct.up {
+		seen := map[string]bool{}
+		for x := ct.parent(c); x != ""; x = ct.parent(x) {
+			if x == c {
+				loop = append(loop, c)
+				break
+			}
+			if seen[x] {
+				break // a loop above c, not through it
+			}
+			seen[x] = true
+		}
+	}
+	for _, c := range loop {
+		delete(ct.up, c)
+	}
+	return ct
+}
+
+// parent is chat c's parent: by its id when it is a sub-agent's
+// ("<parent>.<n>", n a number: the ledger's link), else the tree's.
+func (ct chatTree) parent(c string) string {
+	if p := subChatParent(c); p != "" {
+		return p
+	}
+	return ct.up[c]
+}
+
+// subChatParent is the chat c is a numbered sub-chat of ("s.1.2": "s.1"),
+// "" for a root.
+func subChatParent(c string) string {
+	p := ChatParent(c)
+	if p == "" {
+		return ""
+	}
+	if n, err := strconv.Atoi(c[len(p)+1:]); err != nil || n < 1 {
+		return ""
+	}
+	return p
+}
+
+// root is the top of c's tree: the ask it is spent in.
+func (ct chatTree) root(c string) string {
+	for p := ct.parent(c); p != ""; p = ct.parent(c) {
+		c = p
+	}
+	return c
+}
+
+// under says whether chat is c or below it.
+func (ct chatTree) under(chat, c string) bool {
+	for x := chat; x != ""; x = ct.parent(x) {
+		if x == c {
+			return true
+		}
+	}
+	return false
+}
+
 // SpendByChat is the spend in [since, until), by ask and chat: zero since
 // is all time before until, zero until no end. keep, when not nil, picks
 // the asks (root sessions) read. The asks come most spent first.
 func (l *StatsLedger) SpendByChat(since, until time.Time, keep func(root string) bool) (total UsageTotals, asks []SpendAsk) {
+	return l.SpendByChatIn(nil, since, until, keep)
+}
+
+// SpendByChatIn is SpendByChat through tree: a root session tree puts
+// under another chat is a chat of that chat's ask, its rounds in the
+// ask's figures and every chat's between, and not an ask of its own.
+func (l *StatsLedger) SpendByChatIn(tree SpendTree, since, until time.Time, keep func(root string) bool) (total UsageTotals, asks []SpendAsk) {
+	ct := newChatTree(tree)
 	type acc struct {
 		total UsageTotals
 		own   map[string]*UsageTotals
@@ -86,7 +172,8 @@ func (l *StatsLedger) SpendByChat(since, until time.Time, keep func(root string)
 		return t
 	}
 	l.eachRoundIn(since, until, func(r RoundStat) {
-		chat, root := ChatOfRound(r)
+		chat, _ := ChatOfRound(r)
+		root := ct.root(chat)
 		if keep != nil && !keep(root) {
 			return
 		}
@@ -100,26 +187,20 @@ func (l *StatsLedger) SpendByChat(since, until time.Time, keep func(root string)
 		addUsageTotals(get(a.own, chat), r)
 		// The round counts in its chat and every chat above it, up to
 		// the root: each is the same round, added once per figure.
-		for c := chat; ; c = ChatParent(c) {
+		for c := chat; c != ""; c = ct.parent(c) {
 			addUsageTotals(get(a.all, c), r)
-			if c == root || ChatParent(c) == "" {
-				break
-			}
 		}
 	})
 	for root, a := range byRoot {
 		ask := SpendAsk{Root: root, Total: a.total}
 		for c, all := range a.all {
-			sc := SpendChat{Chat: c, All: *all}
-			if c != root {
-				sc.Parent = ChatParent(c)
-			}
+			sc := SpendChat{Chat: c, All: *all, Parent: ct.parent(c)}
 			if own := a.own[c]; own != nil {
 				sc.Own = *own
 			}
 			ask.Chats = append(ask.Chats, sc)
 		}
-		slices.SortFunc(ask.Chats, func(x, y SpendChat) int { return cmpChat(x.Chat, y.Chat) })
+		ask.Chats = treeOrder(root, ask.Chats)
 		asks = append(asks, ask)
 	}
 	slices.SortFunc(asks, func(x, y SpendAsk) int {
@@ -129,22 +210,57 @@ func (l *StatsLedger) SpendByChat(since, until time.Time, keep func(root string)
 	return total, asks
 }
 
+// treeOrder is an ask's chats in its tree's order: the root first, each
+// chat's sub-chats after it, by number (cmpChat), before the next. Every
+// chat's parent is among them (a round adds into each chat above it).
+func treeOrder(root string, chats []SpendChat) []SpendChat {
+	kids := map[string][]SpendChat{}
+	var top []SpendChat
+	for _, c := range chats {
+		if c.Chat == root || c.Parent == "" {
+			top = append(top, c)
+			continue
+		}
+		kids[c.Parent] = append(kids[c.Parent], c)
+	}
+	by := func(x, y SpendChat) int { return cmpChat(x.Chat, y.Chat) }
+	out := make([]SpendChat, 0, len(chats))
+	var walk func(c SpendChat)
+	walk = func(c SpendChat) {
+		out = append(out, c)
+		ks := kids[c.Chat]
+		slices.SortFunc(ks, by)
+		for _, k := range ks {
+			walk(k)
+		}
+	}
+	slices.SortFunc(top, by)
+	for _, c := range top {
+		walk(c)
+	}
+	return out
+}
+
 // ChatSpend is chat c's spend in [since, until): the chat with its own and
 // rolled-up figures, and its breakdown, c first and each of its sub-chats
 // after its parent. A chat with no round in the window has empty figures.
 func (l *StatsLedger) ChatSpend(c string, since, until time.Time) (chat SpendChat, chats []SpendChat) {
+	return l.ChatSpendIn(nil, c, since, until)
+}
+
+// ChatSpendIn is ChatSpend through tree (SpendByChatIn): an ask's figures
+// with the streams it started, a stream's its own.
+func (l *StatsLedger) ChatSpendIn(tree SpendTree, c string, since, until time.Time) (chat SpendChat, chats []SpendChat) {
 	chat.Chat = c
 	if c == "" {
 		return chat, nil
 	}
-	root := c
-	if i := strings.IndexByte(c, '.'); i > 0 {
-		root = c[:i]
-	}
-	_, asks := l.SpendByChat(since, until, func(r string) bool { return r == root })
+	ct := newChatTree(tree)
+	root := ct.root(c)
+	_, asks := l.SpendByChatIn(tree, since, until, func(r string) bool { return r == root })
 	for _, a := range asks {
 		for _, sc := range a.Chats {
-			if inChat(sc.Chat, c) {
+			if ct.under(sc.Chat, c) {
 				chats = append(chats, sc)
 			}
 		}
@@ -152,12 +268,7 @@ func (l *StatsLedger) ChatSpend(c string, since, until time.Time) (chat SpendCha
 	if len(chats) > 0 && chats[0].Chat == c {
 		chat = chats[0]
 	}
-	chat.Parent = ChatParent(c)
-	for i := range chats {
-		if chats[i].Chat == c {
-			chats[i].Parent = chat.Parent
-		}
-	}
+	chat.Parent = ct.parent(c)
 	return chat, chats
 }
 
