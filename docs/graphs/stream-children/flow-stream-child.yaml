@@ -1,0 +1,146 @@
+name: flow-stream-child
+kind: flow
+app: dun
+title: "Follow a stream the ask started in a subproject (the proposal)"
+summary: >-
+  The same ask as flow-stream-child-today, with the change: the stream in
+  api/fix-login is the ask's child. The ask's panel lists it (phase a; on
+  its step from phase d), its chat leads up to the ask (b), and the ask's
+  spend includes it (c). Done (e) is not a click: the ask reads Working
+  while the child's normal work is open. A proposal: checked as a schema,
+  walked by no trial until phase a brings its fixture.
+structure: stream-children
+goal: docs/graphs/stream-children/goals/stream-child.md
+view: proposed
+feature: {ref: desk/stream-child, title: "A stream an ask starts in another directory is that ask's child"}
+specs:
+  - id: stream-child.proposed.2
+    given: askOpen
+    then: typed
+    text: |
+      Scenario: Write the ask
+      Given the ask's chat in work
+      When the person types "fix the login bug in api"
+      Then the ask in the composer
+  - id: stream-child.proposed.3
+    given: typed
+    then: delegated
+    phase: d
+    text: |
+      Scenario: Send it
+      Given the ask in the composer
+      When the person presses Enter
+      Then the main agent says it delegated step 2 to fix-login, in api/fix-login
+  - id: stream-child.proposed.4
+    given: delegated
+    then: panelChild
+    phase: a
+    text: |
+      Scenario: Find the stream in the ask
+      Given the reply in the ask's chat
+      When the person clicks "Plan & artifacts"
+      Then the ask's panel, the stream on its step with its light and folder
+  - id: stream-child.proposed.5
+    given: panelChild
+    then: childChat
+    phase: b
+    text: |
+      Scenario: Open the stream
+      Given the ask's panel
+      When the person clicks "fix-login"
+      Then the stream's chat, its title bar leading up to the ask
+  - id: stream-child.proposed.6
+    given: childChat
+    then: askAgain
+    phase: b
+    text: |
+      Scenario: Go up to the ask
+      Given the stream's chat
+      When the person clicks "Fix the login bug"
+      Then the ask's main chat
+  - id: stream-child.proposed.7
+    given: askAgain
+    then: spendRolled
+    phase: c
+    text: |
+      Scenario: See what the ask spent, with its stream
+      Given the ask's main chat
+      When the person clicks "Spend"
+      Then the ask's spend with its sub-chats, fix-login among them
+
+nodes:
+  - id: askOpen
+    kind: screen-state
+    status: current
+    title: "The ask's chat in work"
+    summary: "Context work (~/work, the common folder), a new ask's chat, the composer empty."
+    serves: [AsksNewAsk, deskStart, deskModel]
+    artifacts:
+      - {type: doc, target: "docs/product.md#model", title: "docs/product.md: Context and Ask", relevance: "The context is the directory an ask starts from; the ask is one tree of chats.", implies: "Everything the ask starts, in whatever directory, belongs to this ask's tree."}
+  - id: typed
+    kind: screen-state
+    status: current
+    title: "The ask in the composer"
+    summary: "\"fix the login bug in api\" typed, Send on the right."
+    serves: [deskStart]
+    artifacts:
+      - {type: doc, target: "docs/product.md#core-flows", title: "docs/product.md: F2 Make an ask", relevance: "The main agent builds the DAG and hands the work to owners.", implies: "The work in api is a node of this ask's DAG with an owner, wherever it runs."}
+  - id: delegated
+    kind: screen-state
+    status: added
+    phase: d
+    title: "The reply: step 2 delegated to fix-login, in api/fix-login"
+    summary: >-
+      The main agent made the subproject with dun_subproject (start false:
+      the folder, the worktree, the registration) and delegated its step 2
+      there (delegate: spawn, folder: api/fix-login). Before phase d, a
+      gateway-started child: "made api/fix-login · session fix-login
+      started", linked by its starter (phase a). Either way the stream is in
+      the ask's tree.
+    serves: [gwProjectTool, delegateSubproject, conductorRule, planSpawnEngine, dundPlanSpawn]
+    artifacts:
+      - {type: doc, target: "docs/sessions.md#delegated-steps-and-tracked-steps", title: "docs/sessions.md: Delegated steps and tracked steps", relevance: "A delegated step's owner holds a plan rooted at the step; the step needs its root.", implies: "The reply names the step: the stream is the ask's step 2, not a session beside it."}
+  - id: panelChild
+    kind: screen-state
+    status: added
+    phase: a
+    title: "The ask's panel: the stream on its step"
+    summary: "Plan & artifacts: step 2 \"Fix login in api\", its runner the owner fix-login · api with its light (working); before phase d the same line under the children no step names (askPanelChildren)."
+    serves: [askPanelChildren, deskModel, deskTasks, hostModel]
+    artifacts:
+      - {type: doc, target: "docs/product.md#what-the-person-sees", title: "docs/product.md: The chat's panel", relevance: "The panel holds what the chat produced and how to work with it, the plan first.", implies: "A child is one line, named by its folder and title, never a bare label."}
+  - id: childChat
+    kind: screen-state
+    status: added
+    phase: b
+    title: "The stream's chat: its title bar leads up"
+    summary: "Title bar: work › Fix the login bug › fix-login on desktop, the parent only on a phone (\"‹ Fix the login bug\"); its own light; its composer's spend its own and its sub-chats'."
+    serves: [chatUpLink, deskModel]
+    artifacts:
+      - {type: doc, target: "docs/product.md#what-the-person-sees", title: "docs/product.md: Title bar, middle", relevance: "On a chat with a parent, the parent's light and name come first and are a link up one level.", implies: "The link reads the model's parent, so it holds for a child in any directory and at any depth."}
+  - id: askAgain
+    kind: screen-state
+    status: added
+    phase: b
+    title: "The ask's main chat, reached from the child"
+    summary: "Up one level: the ask's chat, its light's centre dot spinning while fix-login works."
+    serves: [chatUpLink, hostModel]
+    artifacts:
+      - {type: doc, target: "docs/product.md#core-flows", title: "docs/product.md: F7 Follow a sub-agent", relevance: "Its title bar leads up to the main chat in one step, whatever it was reached from.", implies: "F7 holds for a child in another directory as for a hosted sub-agent."}
+  - id: spendRolled
+    kind: screen-state
+    status: added
+    phase: c
+    title: "The ask's spend, with its stream"
+    summary: "\"today $0.42 with sub-chats, $0.10 its own\"; tapped, by chat: the ask, its hosted sub-agents, fix-login, each opening its chat."
+    serves: [deskSpend, gwUsage, gwModel, spendLedger]
+    artifacts:
+      - {type: doc, target: "docs/product.md#what-the-person-sees", title: "docs/product.md: Spend is partitioned by chat", relevance: "Its own, and with its sub-chats rolled up; a tap breaks it down by chat.", implies: "The roll-up follows the model's tree, not the id's shape."}
+
+edges:
+  - {from: askOpen, to: typed, kind: type, label: "fix the login bug in api", step: 2, spec: stream-child.proposed.2, status: current, serves: [deskStart]}
+  - {from: typed, to: delegated, kind: key, label: Enter, step: 3, spec: stream-child.proposed.3, status: added, phase: d, serves: [deskStart, gwProjectTool, delegateSubproject, planSpawnEngine, dundPlanSpawn]}
+  - {from: delegated, to: panelChild, kind: click, label: "Plan & artifacts", step: 4, spec: stream-child.proposed.4, status: added, phase: a, serves: [askPanelChildren, deskModel]}
+  - {from: panelChild, to: childChat, kind: click, label: fix-login, step: 5, spec: stream-child.proposed.5, status: added, phase: b, serves: [deskModel, chatUpLink]}
+  - {from: childChat, to: askAgain, kind: click, label: "Fix the login bug", step: 6, spec: stream-child.proposed.6, status: added, phase: b, serves: [chatUpLink]}
+  - {from: askAgain, to: spendRolled, kind: click, label: Spend, step: 7, spec: stream-child.proposed.7, status: added, phase: c, serves: [deskSpend, gwUsage, spendLedger]}

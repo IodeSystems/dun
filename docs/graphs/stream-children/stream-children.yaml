@@ -1,0 +1,459 @@
+name: stream-children
+kind: structure
+title: "A stream an ask starts in another directory is its child (the proposal, phases a to f)"
+summary: >-
+  streams.yaml with the change marked (aw4 i_1mamqpb301m7fp324h7p0s;
+  docs/notes/stream-children.md). One tree, recorded by the starter, read
+  everywhere the tree is read. a: the gateway records who started a
+  subproject's session (its log header, projects.json) and puts it in the
+  model as SpawnedBy; the ask's panel lists a child no step names. b: the
+  chat's up link and the title bar's chain read the model's parent. c: spend
+  rolls up through the model's tree, read at the gateway; the ledger is
+  unchanged. d: a dun starter's stream is a sub-plan of its step (delegate:
+  spawn with folder:, the folder made by dun_subproject with start false),
+  the conductor told so. e: done rolls up: an ask with a child's normal
+  work open is not Done, closing it reviews the children's open steps, and a
+  subproject's outcome is told to its starter. f, at the person's word only:
+  an existing peer put under an ask. g is the next issue
+  (i_1mamqpez38n3frdsbng7gs): a child's one line per sibling, read from the
+  same tree. Not changed: hosted sub-agents, plan_spawn, dund's create, dun
+  mcp's dun_start (its caller is outside dund), New ask and New subproject
+  (the person's own starts stay roots).
+nodes:
+  # ---- the desk
+  - id: AsksNewAsk
+    kind: component
+    status: current
+    group: Desk
+    title: "New ask (the Asks view)"
+    summary: >-
+      Starts a root session in the context's folder and opens its chat; the
+      first message is the ask. A root by design: nothing names a parent.
+      A person who starts one in a worktree for work an ask asked for makes
+      a peer by hand, and nothing links it.
+    source:
+      - {file: desk/src/asks/AsksView.tsx, symbol: NewAsk}
+      - {file: desk/src/asks/data.ts, symbol: startAsk}
+    artifacts:
+      - {type: doc, target: "docs/product.md#model", title: "docs/product.md: Model, Ownership", relevance: "A stream an ask starts in a subproject or a worktree is a child of that ask, in another directory, not a peer session.", implies: "New ask stays a root; the child rule is for streams an ask starts, not for asks the person starts."}
+  - id: deskStart
+    kind: store
+    status: current
+    group: Desk
+    title: "store.startSession"
+    summary: "Makes the session's id on the device, opens its window at once and sends session/new (cwd, _meta.dun: sandbox, outbox, the id) to the gateway. No parent, no starter."
+    source:
+      - {file: desk/src/store.ts, symbol: startSession}
+      - {file: desk/src/store.ts, symbol: beginStart}
+    artifacts:
+      - {type: code, target: "desk/src/store.ts#startSession", title: "desk/src/store.ts#startSession", relevance: "The desk's one way to start a session: what session/new carries is all the gateway and dun learn of where it came from.", implies: "A child started from the desk (a person moving work under an ask) would carry its starter in _meta.dun here; today nothing does."}
+  - id: deskSubproject
+    kind: component
+    status: current
+    group: Desk
+    title: "New subproject (the Projects mode's dialog)"
+    summary: "POST /projects/new with the parent project, the prompt, the slug and Worktree; the person's own start, so a root is right for it."
+    source:
+      - {file: desk/src/projects/api.ts, symbol: newSubproject}
+    artifacts:
+      - {type: code, target: "desk/src/projects/api.ts#newSubproject", title: "desk/src/projects/api.ts#newSubproject", relevance: "The person's own subproject start goes through the same POST as the agents' tool.", implies: "The person's start stays a root; only an agent's call names a starter, so the route must tell the two apart."}
+  - id: deskModel
+    kind: store
+    status: current
+    group: Desk
+    title: "The desk's model and the Asks view's asks"
+    summary: >-
+      Reads the host's records (/model, pushed) and maps each ask's chat
+      and its tree (AskView.tree) to the view's Ask; a chat's parent is the
+      record's Parent, spawned or hosted. A spawned plan owner is in its
+      spawner's tree here; a gateway subproject's session is an ask of its
+      own, under its own folder's context.
+    source:
+      - {file: desk/src/model/store.ts, symbol: readModel}
+      - {file: desk/src/model/asks.ts, symbol: asksFromModels}
+    artifacts:
+      - {type: code, target: "desk/src/model/store.ts#readModel", title: "desk/src/model/store.ts#readModel", relevance: "The view's trees are the host's records: a chat's parent there is the only tree the desk draws.", implies: "A child recorded in the host's model appears under its ask with no desk change; one that is not stays a peer ask."}
+  - id: chatUpLink
+    kind: component
+    status: changed
+    phase: b
+    group: Desk
+    title: "The chat's link up (\"sub-agent of …\")"
+    summary: "The up link reads the model's parent (Chat.Parent, spawned or hosted), not the id's shape: \"started by <ask>\" for a spawned child, \"sub-agent of\" as before; on desktop the title bar's chain (context \u203a ask \u203a each level) to any depth; the old side bar nests by spawnedBy too."
+    source:
+      - {file: desk/src/tiles/SessionTile.tsx, symbol: SessionTile}
+      - {file: desk/src/nav/tree.ts, symbol: subParent}
+    artifacts:
+      - {type: code, target: "desk/src/tiles/SessionTile.tsx#SessionTile", title: "desk/src/tiles/SessionTile.tsx#SessionTile", relevance: "The up link is drawn from the id's shape, not the record's parent.", implies: "The title bar's chain must read the record's parent (spawned or hosted) to reach a child in another directory."}
+  - id: deskTasks
+    kind: component
+    status: current
+    group: Desk
+    title: "Tasks: the tracked steps under a session"
+    summary: "The side bar's tree of a session's tracked steps (a delegated step among them, its worker the owner session) and its sub-agents, nested across plans by each step's parent (`<session>#<step>`). A whole plan spawned, or a subproject's session, is not here."
+    source:
+      - {file: desk/src/nav/tree.ts, symbol: sessionTree}
+      - {file: desk/src/plans/plans.ts, symbol: refreshPlans}
+    artifacts:
+      - {type: code, target: "desk/src/nav/tree.ts#sessionTree", title: "desk/src/nav/tree.ts#sessionTree", relevance: "The Tasks list nests tracked steps across plans by their parent step.", implies: "A child that owns a delegated step is listed here already; one that owns no step of the ask's plan is not."}
+  - id: deskSpend
+    kind: component
+    status: current
+    group: Desk
+    title: "The composer's spend, with sub-chats rolled up"
+    summary: "The chat's spend in the person's window, its own and with its sub-chats (/usage?kind=chat); tapped, by chat."
+    source:
+      - {file: desk/src/tiles/Composer.tsx, symbol: UsageStack}
+      - {file: desk/src/usage/spend.ts, symbol: useChatSpend}
+    artifacts:
+      - {type: code, target: "desk/src/tiles/Composer.tsx#UsageStack", title: "desk/src/tiles/Composer.tsx#UsageStack", relevance: "The spend figure is the gateway's; the desk adds nothing.", implies: "Roll-up is fixed at the gateway's ledger read, not here."}
+
+  # ---- the gateway (dun-acp)
+  - id: gwProjectTool
+    kind: endpoint
+    status: changed
+    phase: a
+    group: Gateway
+    title: "dun_subproject (the gateway's MCP tool)"
+    summary: "Passes its caller to newSubproject: the calling session's model id (a dun session's dund id, another agent's <agent>:<session>), so what it starts is the caller's child. From a dun caller, phase d's delegateSubproject answers instead."
+    source:
+      - {file: internal/acpgw/projectsrun.go, symbol: projectTool}
+    artifacts:
+      - {type: decision, target: "docs/decisions.md#dun-acp-projects-are-registered-folders-a-projects-agentsmd-says-how-its-subprojects-start-and-finish-carl-2026-12-11", title: "Projects are registered folders; AGENTS.md says how subprojects start and finish", relevance: "The gateway is the client that makes the session and sends its first prompt, and leaves at the answer: one path for the dialog and the tool.", implies: "The link must be recorded where the gateway makes the session (newSubproject), so both callers get it; the person's dialog names no starter."}
+  - id: gwSubproject
+    kind: service
+    status: changed
+    phase: a
+    group: Gateway
+    title: "newSubproject: folder, worktree, projects.json, the session"
+    summary: "As today (folder, worktree, projects.json, startPrompted), and with a starter it writes it on the new session's log header (spawnedBy) and on the projects.json entry (startedBy). The person's dialog names none: its session stays a root. A gateway from before reads neither field: the session is a peer again, as today."
+    source:
+      - {file: internal/acpgw/projectsrun.go, symbol: newSubproject}
+      - {file: internal/acpgw/projectsrun.go, symbol: startPrompted}
+      - {file: internal/acpgw/projects.go, symbol: addWorktree}
+      - {file: internal/acpgw/projects.go, symbol: projectEntry}
+      - {file: internal/acpgw/projects.go, symbol: serveProjects}
+    artifacts:
+      - {type: code, target: "internal/acpgw/projectsrun.go#newSubproject", title: "internal/acpgw/projectsrun.go#newSubproject", relevance: "The one place the gateway makes a subproject's session, for the dialog and the tool.", implies: "The starter must be written here, on the projects.json entry and the new session, for either caller."}
+  - id: gwModel
+    kind: service
+    status: changed
+    phase: a
+    group: Gateway
+    title: "The gateway's model source and /model"
+    summary: "Its rows carry SpawnedBy from the session's log header when dund's row has none, so the host's model (mergeSessions fills field by field) nests the child under its ask, for any agent. dund's own spawnedBy is untouched: there it means a plan owner (the queue, slot yield, adopt), which a subproject's session is not."
+    source:
+      - {file: internal/acpgw/model.go, symbol: modelSource}
+      - {file: internal/acpgw/model.go, symbol: putModelSource}
+      - {file: internal/acpgw/model.go, symbol: serveModel}
+    artifacts:
+      - {type: code, target: "internal/acpgw/model.go#modelSource", title: "internal/acpgw/model.go#modelSource", relevance: "The gateway's rows go into the host's model as a source; Parent and SpawnedBy are copied only from dund's rows.", implies: "A non-dun agent's child (a Claude Code session) can be linked only by a field the gateway fills itself here."}
+  - id: gwPlans
+    kind: endpoint
+    status: current
+    group: Gateway
+    title: "/plans: open plans and their tracked steps"
+    summary: "Each open plan with its spawner (spawnedBy) and its tracked steps, each with its worker and the step it nests under."
+    source:
+      - {file: internal/acpgw/plans.go, symbol: servePlans}
+    artifacts:
+      - {type: code, target: "internal/acpgw/plans.go#servePlans", title: "internal/acpgw/plans.go#servePlans", relevance: "The open plans' list carries each plan's spawner and its tracked steps.", implies: "A delegated child is visible as a tracked step's worker; this is the Tasks list's source."}
+  - id: gwUsage
+    kind: endpoint
+    status: changed
+    phase: c
+    group: Gateway
+    title: "/usage: spend by chat"
+    summary: "Reads the ledger with a parent for each root the model nests (gwModel's rows: spawned children), so kind=chat on an ask's chat includes its children's spend, and kind=spend lists them under the ask, not as asks of their own."
+    source:
+      - {file: internal/acpgw/usage.go, symbol: serveUsage}
+      - {file: internal/acpgw/usage.go, symbol: hostSpend}
+    artifacts:
+      - {type: code, target: "internal/acpgw/usage.go#serveUsage", title: "internal/acpgw/usage.go#serveUsage", relevance: "The spend routes read the ledger with no view of the sessions' tree.", implies: "A roll-up across engines needs the tree passed in here (a parent for each root)."}
+
+  # ---- the engine (dun)
+  - id: acpBridge
+    kind: service
+    status: current
+    group: Engine
+    title: "dun's ACP server: session/new to dund create"
+    summary: "A session/new from the gateway is a dund create in the given cwd (with the device's id): Workspace, Args, ID. Nothing in session/new or create names a starter."
+    source:
+      - {file: internal/acp/server.go, symbol: open}
+    artifacts:
+      - {type: code, target: "internal/acp/server.go#open", title: "internal/acp/server.go#open", relevance: "dun's ACP side turns session/new into dund's create, copying cwd, args and the id.", implies: "A starter named in session/new's _meta.dun would have to be copied to create here."}
+  - id: agentRun
+    kind: service
+    status: current
+    group: Engine
+    title: "dunctl agent run / plan go / conduct: a hosted sub-agent"
+    summary: >-
+      A child in its parent's engine, the session `<parent>.<n>`, its
+      transcript beside its parent's (`<parent>.sub<n>.jsonl`). It works in
+      the parent's tree, or under conduct isolation in a worktree of the
+      parent's repo. Linked by Parent (the id). No other directory: the
+      spawn's dir is always "" (dunctl agent run has no --dir), and a
+      sub-agent cannot start sub-agents or own a plan.
+    source:
+      - {file: internal/harness/agents.go, symbol: agentStartBrief}
+      - {file: internal/harness/subagent.go, symbol: spawnAgentFor}
+    artifacts:
+      - {type: decision, target: "docs/decisions.md#a-sub-agent-is-a-hosted-session-carl-2026-12-17", title: "A sub-agent is a hosted session (Carl 2026-12-17)", relevance: "A sub-agent stays a harness in its parent's engine, on its parent's MCP servers and tree; one level only.", implies: "A stream in another directory, under that directory's rules and with a plan of its own, is not a hosted sub-agent: it needs its own engine."}
+  - id: subIsolation
+    kind: service
+    status: current
+    group: Engine
+    title: "A child's tree: none, worktree, docker, nodir, and dir"
+    summary: >-
+      Where a hosted child works. dir (USER 2026-11-17: "a parent in a
+      non-git overseer directory starts a child meant for a repo below or
+      elsewhere") is built: any directory, or a worktree of the repo that
+      holds it, the child in the same subdirectory. No caller passes one.
+    source:
+      - {file: internal/harness/subisolation.go, symbol: newIsolation}
+      - {file: internal/harness/subisolation.go, symbol: dirWorktree}
+    artifacts:
+      - {type: code, target: "internal/harness/subisolation.go#newIsolation", title: "internal/harness/subisolation.go#newIsolation", relevance: "A hosted child can already work in another directory, or a worktree of another repo.", implies: "Kept as the hosted child's option; a stream with its own rules and plan is a plan owner instead (the note's question Q1)."}
+  - id: planSpawnEngine
+    kind: service
+    status: current
+    group: Engine
+    title: "dunctl plan spawn --folder, and a step's delegate: spawn"
+    summary: >-
+      A new session owns a plan in --folder (a step's folder:), with
+      --worktree a git worktree of its own. delegate: spawn hands it one
+      step as a plan whose root is the step (DelegatedPlan, Root), adds
+      `<owner>#1` to the step's needs (a cross-plan need, met when the
+      owner's root closes) and tracks the step. The engine asks dund
+      (peer op plan_spawn). /plan spawn, the person's, is a root ("you").
+    source:
+      - {file: internal/harness/planspawn.go, symbol: planSpawn}
+      - {file: internal/harness/planspawn.go, symbol: delegateSpawn}
+      - {file: cmd/dun/planspawn.go, symbol: SpawnOwner}
+    artifacts:
+      - {type: doc, target: "docs/sessions.md#spawned-plan-owners", title: "docs/sessions.md: Spawned plan owners", relevance: "The originator is recorded in dund's registry (spawned_by); the owner reports to it once each: done, blocked, stopped short.", implies: "SpawnedBy already means \"a session started this one to do part of its work\": the child link to reuse."}
+      - {type: doc, target: "docs/sessions.md#delegated-steps-and-tracked-steps", title: "docs/sessions.md: Delegated steps and tracked steps", relevance: "A delegated step becomes a plan of its own whose root is the step; the step needs the owner's step 1.", implies: "This is a sub-plan of the starting step, in another directory, with done flowing up through the need: the shape the child wants."}
+  - id: dunMcp
+    kind: service
+    status: current
+    group: Engine
+    title: "dun mcp: dun_start (another agent starts dun workers)"
+    summary: "Claude Code, or any MCP client, starts a dun session in a workspace (--worker) and sends it work: a dund create with no starter. The caller is not a dund session, so there is nothing to name."
+    source:
+      - {file: cmd/dun/mcpserve.go, symbol: start}
+    artifacts:
+      - {type: code, target: "cmd/dun/mcpserve.go#start", title: "cmd/dun/mcpserve.go#start", relevance: "Another agent's way to start dun workers; the caller is outside dund.", implies: "Its sessions stay roots unless the caller is itself a dun session that can be named (an env var it inherits)."}
+
+  # ---- dund
+  - id: dundCreate
+    kind: service
+    status: current
+    group: dund
+    title: "dund's create op"
+    summary: "Create, CreateNamed, CreateOrReuse: an engine in Workspace with Args (and the client's id, or a resume). The TUI, the ACP bridge and dun mcp all start sessions here, none with a parent."
+    source:
+      - {file: internal/dund/service.go, symbol: Create}
+      - {file: internal/dund/service.go, symbol: CreateNamed}
+      - {file: internal/dund/server.go, text: "case *proto.Create:"}
+    artifacts:
+      - {type: code, target: "internal/dund/service.go#Create", title: "internal/dund/service.go#Create", relevance: "dund's create op: the start every client uses; it has no field for a starter.", implies: "A starter field here (checked to be the principal's session) is what links a session started outside plan_spawn."}
+  - id: dundPlanSpawn
+    kind: service
+    status: current
+    group: dund
+    title: "dund's plan_spawn: a plan owner"
+    summary: >-
+      Registers the owner on a transcript of its own in its folder's
+      sessions directory (harness.RootDir: the project's id, or the path),
+      spawnedBy the spawning session (or "you"), its first commands queued
+      (plan-owner with the root, plan-import, until, the kickoff) until a
+      running slot frees.
+    source:
+      - {file: internal/dund/planowners.go, symbol: planSpawn}
+      - {file: internal/dund/planowners.go, symbol: spawnOwner}
+      - {file: internal/dund/planowners.go, symbol: newOwnerFile}
+    artifacts:
+      - {type: code, target: "internal/dund/planowners.go#planSpawn", title: "internal/dund/planowners.go#planSpawn", relevance: "The one start today that records its starter, in dund's registry.", implies: "The child-in-another-directory record reuses this: spawnedBy, the folder, the root step."}
+  - id: dundRegistry
+    kind: store
+    status: current
+    group: dund
+    title: "dund's session registry (sessions.json) and its summaries"
+    summary: "Each session's id, workspace, owner, args and spawned_by, kept across restarts; SessionSummary carries SpawnedBy and, for a hosted sub-agent, Parent."
+    source:
+      - {file: internal/dund/service.go, symbol: record}
+      - {file: internal/dund/service.go, symbol: saveRegistry}
+      - {file: internal/dund/service.go, symbol: list}
+      - {file: internal/dund/session.go, symbol: summary}
+    artifacts:
+      - {type: code, target: "internal/dund/service.go#record", title: "internal/dund/service.go#record", relevance: "What dund keeps of each session across restarts, spawned_by among it.", implies: "No new store is needed for the link: the registry's spawned_by is it."}
+  - id: hostModel
+    kind: service
+    status: changed
+    phase: e
+    group: dund
+    title: "The host's model: chats in trees, an ask's state"
+    summary: "As today, and an ask is not Done while a child in its tree has normal-priority work open (its plan open, or its subproject active): it reads Working, waiting on the child by name. A closed root with open children is the done review's (doneReview), not Done silently."
+    source:
+      - {file: internal/hostmodel/derive.go, symbol: nodesOf}
+      - {file: internal/hostmodel/derive.go, symbol: treesOf}
+      - {file: internal/hostmodel/derive.go, symbol: stateOf}
+      - {file: internal/dund/model.go, symbol: modelInput}
+      - {file: internal/dund/model.go, symbol: deriveMarked}
+    artifacts:
+      - {type: doc, target: "docs/product.md#model", title: "docs/product.md: Done is an act", relevance: "A parent is done when its children's normal work is; marking an ask done resolves each open normal-priority step.", implies: "The ask's state must count its children's open normal work, and the done act must list them."}
+  - id: spendLedger
+    kind: store
+    status: changed
+    phase: c
+    group: Engine
+    title: "The stats ledger's spend by chat"
+    summary: "SpendByChat and ChatSpend take a parentOf: a root whose parent is known rolls up into it, after the id-shape step it has today. The ledger's lines do not change; a reader that passes none gets today's figures."
+    source:
+      - {file: internal/harness/spendwindow.go, symbol: SpendByChat}
+      - {file: internal/harness/spendwindow.go, symbol: ChatSpend}
+      - {file: internal/harness/spendwindow.go, symbol: ChatOfRound}
+      - {file: internal/harness/spendwindow.go, symbol: ChatParent}
+    artifacts:
+      - {type: code, target: "internal/harness/spendwindow.go#SpendByChat", title: "internal/harness/spendwindow.go#SpendByChat", relevance: "Roll-up by the id's shape: <root>.<n>.", implies: "A child with its own engine needs a parent map at read time; the ledger's lines stay as they are."}
+
+  # ---- the proposal's additions
+  - id: askPanelChildren
+    kind: component
+    status: added
+    phase: a
+    group: Desk
+    title: "The ask's panel: its children that no step names"
+    summary: "Each chat in the ask's tree that no step's owner, worker or hosted child names, one line: its light, its folder and title (\"fix-login · api\"), opening its chat. Without it, phase a's child would leave the context's asks and have no row in its ask."
+    artifacts:
+      - {type: code, target: "desk/src/asks/model.ts#stepsOf", title: "desk/src/asks/model.ts#stepsOf", relevance: "Today a tree member gets a row only through a step.", implies: "A child linked by its starter alone needs a row of its own, or phase a hides it."}
+  - id: gwStarter
+    kind: store
+    status: added
+    phase: a
+    group: Gateway
+    title: "The starter, on the session's log header and its projects.json entry"
+    summary: "spawnedBy: the starter's model id; for: the starter's step (<plan>#<step>) when it has one (phase d). Kept with the log, so a gateway restart rebuilds it; a child of a non-dun agent (Claude Code) is linked here only."
+    artifacts:
+      - {type: decision, target: "docs/decisions.md#dun-acp-session-logs-on-disk-a-restart-rebuilds-from-them-2026-12-10", title: "dun-acp: session logs on disk; a restart rebuilds from them", relevance: "The gateway's state of a session is its log, rebuilt at a restart.", implies: "The starter lives in the log's header, not in memory, so it survives restarts and upgrades."}
+  - id: delegateSubproject
+    kind: endpoint
+    status: added
+    phase: d
+    group: Gateway
+    title: "dun_subproject from a dun session: the folder, then delegate"
+    summary: "For a dun caller the tool makes and registers the folder (start false: a worktree when no startup says otherwise) and answers the lines for its plan: delegate: spawn, folder: <path>, the startup instructions in the step's body. The engine's delegate then makes the child a plan owner of that step: SpawnedBy, a sub-plan rooted at the step, the step needing <owner>#1, tracked."
+    artifacts:
+      - {type: doc, target: "docs/sessions.md#delegated-steps-and-tracked-steps", title: "docs/sessions.md: Delegated steps and tracked steps", relevance: "delegate: spawn with folder: already makes a linked child whose plan is the step's sub-plan.", implies: "No new start path for dun: the subproject tool hands the work to the one that is already linked."}
+  - id: conductorRule
+    kind: service
+    status: added
+    phase: d
+    group: Engine
+    title: "The root's rule: work elsewhere is a delegated step"
+    summary: "The root's prompt and the owner's instructions (plansvc.OwnerInstructions) say it: work a folder's rules send into a subproject or a worktree is a step delegated with folder:, never a session started beside the ask, nor a dun or claude run in bash."
+    artifacts:
+      - {type: doc, target: "docs/product.md#model", title: "docs/product.md: Main agent", relevance: "The main agent builds the DAG and assigns owners; its own tool calls are the plan's and the hand-offs'.", implies: "A hand-off to another directory is a plan edit (delegate), not a tool that starts a peer."}
+  - id: doneReview
+    kind: service
+    status: added
+    phase: e
+    group: dund
+    title: "The done review covers the children"
+    summary: "Closing an ask whose children have open normal-priority steps drafts one review: each step done, dropped with why, or low priority (kept under its project, not the worktree). Nothing is dropped silently."
+    artifacts:
+      - {type: doc, target: "docs/product.md#model", title: "docs/product.md: Done is an act", relevance: "Marking an ask done resolves each open normal-priority step as one review the agent drafts.", implies: "The review reaches the ask's children in other directories, through the one tree."}
+  - id: starterTold
+    kind: service
+    status: added
+    phase: e
+    group: Gateway
+    title: "A subproject's outcome goes to its starter"
+    summary: "dun_project_status (done, open, blocked) and a stalled teardown are told to the session that started the subproject, one message, one hop; a dun owner's plan_report already does this."
+    artifacts:
+      - {type: decision, target: "docs/decisions.md#the-ownership-chain-one-hop-and-each-hop-decides-carl-2026-12-18", title: "The ownership chain: one hop, and each hop decides", relevance: "A finished child is told to its direct parent only, which decides.", implies: "The starter decides whether its step is done; nothing closes it for it."}
+  - id: linkPeer
+    kind: endpoint
+    status: added
+    phase: f
+    group: Gateway
+    title: "Put an existing session under an ask (the person's word only)"
+    summary: "On a root chat the person picks the ask it belongs to: the gateway writes its starter (gwStarter) as phase a would have; a cycle is refused; the same act undoes it. Nothing is inferred from folders."
+    artifacts:
+      - {type: doc, target: "docs/product.md#model", title: "docs/product.md: Ownership", relevance: "Every node has one owner; others propose a change to it.", implies: "Moving a peer under an ask changes whose it is: the person's act, never dun's guess."}
+  - id: siblingLine
+    kind: service
+    status: added
+    phase: g
+    group: dund
+    title: "Reserved: a child's siblings, one line each (the next issue)"
+    summary: "i_1mamqpez38n3frdsbng7gs: a child reads the other children of its parent from the same tree, one line each (id, context, goal, the step under way, the files it touches, what it waits on), and dun says when two touch the same file. Phases a and d record what the line needs: the starter, the folder, the step."
+    artifacts:
+      - {type: issue, target: i_1mamqpez38n3frdsbng7gs, title: "Streams see their siblings in one line each, and dun says when two touch the same file", relevance: "The next issue reads this tree.", implies: "The record must name the parent and the step, so siblings are a filter, not a second link."}
+
+edges:
+  - {from: AsksNewAsk, to: deskStart, kind: calls, status: current}
+  - from: deskStart
+    to: acpBridge
+    kind: calls
+    status: current
+    wire:
+      - {file: desk/src/store.ts, text: "c.request(\"session/new\""}
+      - {file: internal/acpgw/agent.go, text: "method == \"session/new\" && !a.checkDeviceSid(c, m)"}
+      - {file: internal/acp/server.go, text: "&proto.Create{Workspace: cwd, Args: append(slices.Clone(a.args), extra...), ID: want}"}
+  - {from: deskSubproject, to: gwSubproject, kind: calls, status: current}
+  - {from: gwProjectTool, to: gwSubproject, kind: calls, status: current}
+  - from: gwSubproject
+    to: acpBridge
+    kind: calls
+    status: current
+    wire:
+      - {file: internal/acpgw/projectsrun.go, text: "request(1, \"session/new\", map[string]any{\"cwd\": cwd"}
+      - {file: internal/acp/server.go, text: "&proto.Create{Workspace: cwd, Args: append(slices.Clone(a.args), extra...), ID: want}"}
+  - from: acpBridge
+    to: dundCreate
+    kind: calls
+    status: current
+    wire:
+      - {file: internal/acp/server.go, text: "&proto.Create{Workspace: cwd, Args: append(slices.Clone(a.args), extra...), ID: want}"}
+      - {file: internal/dund/server.go, text: "case *proto.Create:"}
+  - from: dunMcp
+    to: dundCreate
+    kind: calls
+    status: current
+    wire:
+      - {file: cmd/dun/mcpserve.go, text: "proto.NewCommand(\"create\", &proto.Create{Workspace: abs, Args: args})"}
+      - {file: internal/dund/server.go, text: "case *proto.Create:"}
+  - {from: agentRun, to: subIsolation, kind: calls, status: current}
+  - from: planSpawnEngine
+    to: dundPlanSpawn
+    kind: calls
+    status: current
+    wire:
+      - {file: cmd/dun/planspawn.go, text: "Op: \"plan_spawn\""}
+      - {file: internal/dund/peer.go, text: "case \"plan_spawn\":"}
+  - {from: dundPlanSpawn, to: dundRegistry, kind: uses, status: current}
+  - {from: dundCreate, to: dundRegistry, kind: uses, status: current}
+  - {from: hostModel, to: dundRegistry, kind: reads, status: current}
+  - from: gwModel
+    to: hostModel
+    kind: calls
+    status: current
+    wire:
+      - {file: internal/acpgw/model.go, text: "&proto.ModelPut{Source: \"gateway\", Input: in}"}
+      - {file: internal/dund/server.go, text: "case *proto.ModelPut:"}
+  - {from: deskModel, to: gwModel, kind: reads, status: current}
+  - {from: deskTasks, to: gwPlans, kind: reads, status: current}
+  - {from: deskSpend, to: gwUsage, kind: reads, status: current}
+  - {from: gwUsage, to: spendLedger, kind: calls, status: current}
+  - {from: askPanelChildren, to: deskModel, kind: reads, status: added, phase: a}
+  - {from: gwSubproject, to: gwStarter, kind: uses, status: added, phase: a}
+  - {from: gwModel, to: gwStarter, kind: reads, status: added, phase: a}
+  - {from: gwUsage, to: gwModel, kind: reads, status: added, phase: c}
+  - {from: gwProjectTool, to: delegateSubproject, kind: calls, status: added, phase: d}
+  - {from: delegateSubproject, to: gwSubproject, kind: calls, status: added, phase: d}
+  - {from: conductorRule, to: planSpawnEngine, kind: uses, status: added, phase: d}
+  - {from: doneReview, to: hostModel, kind: reads, status: added, phase: e}
+  - {from: gwProjectTool, to: starterTold, kind: calls, status: added, phase: e}
+  - {from: linkPeer, to: gwStarter, kind: uses, status: added, phase: f}
+  - {from: siblingLine, to: hostModel, kind: reads, status: added, phase: g}
