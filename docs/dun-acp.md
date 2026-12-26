@@ -4127,9 +4127,16 @@ gateway's (The side bar's data, below).
   bug**. The install offer and, signed in with OIDC, the email and Log out
   show above it only when there are such. `dun-acp <host>` and the
   sessions' count went (All sessions · N).
-- **Phone**: the drawer, the same sections and the same line, a 13px icon
-  and taller rows (52px a session, 40px a bottom row); its hover-only
-  actions show.
+- **Phone**: the drawer, the same sections, a 13px icon and taller rows
+  (52px a session, 40px a bottom row); its hover-only actions show.
+  **No panes and no line** (Carl 2026-12-26: stacked, they fit a phone
+  at no split): the drawer's session area is one column that scrolls
+  (`nav.css`, `.phone .pDrawer`): Asks, Overview, Usage & Cost, Waiting
+  on you (Needs you), Pinned, Active, then Recent, its heading and
+  search stuck at the column's top while its rows go by, then the docked
+  sections (Your asks, Tasks, Scheduled, Background, Windows, Hosts),
+  then the last line. Folds are as on the desktop; nothing folds by
+  itself. A split dragged on the desktop is kept but not used here.
 - **Colours**: the side bar is the desk's `--panel` (it was a cool grey
   of its own), its hover and selection `--hover` and `--select`.
 - **Tests**: `nav/model.test.ts` (the sections: Active by the count and

@@ -19,7 +19,7 @@
  "steps": [
   {
    "id": "flat",
-   "promise": "The side bar, grouping off.",
+   "promise": "The side bar, grouping off; on the phone, the drawer as it opens.",
    "actions": [
     {
      "open": "/"
@@ -44,7 +44,22 @@
      "if": "phone"
     },
     {
-     "wait_for": "Recent"
+     "wait_for": "Recent",
+     "if": "desktop"
+    },
+    {
+     "wait_for": "Usage & Cost",
+     "if": "phone"
+    }
+   ]
+  },
+  {
+   "id": "recent",
+   "if": "phone",
+   "promise": "The phone's drawer scrolled into Recent's rows: its heading and search stuck at the top.",
+   "actions": [
+    {
+     "scroll": "Who wrote the meeting notes"
     }
    ]
   },

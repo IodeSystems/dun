@@ -21,6 +21,7 @@
 //   {"wait_for": {"name": "Answer", "role": "button"}}
 //   {"wait_for": "text", "count": 2}              until it is on screen twice
 //   {"wait_gone": "text"}                         until it is not
+//   {"scroll": "text"}                            swiped up until the text is at the screen's top
 //   (any wait: "timeout_ms", default 20000)
 //   "if": "phone" | "desktop"   the action is for that screen only
 //   "optional": true            (a click) tapped only when it is there now;

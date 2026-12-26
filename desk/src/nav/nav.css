@@ -74,6 +74,18 @@
 /* As tall as what it holds (never squeezed), half the side bar at most; dragged, its height (split.ts), the top keeping its least. */
 .navBottom { flex: 0 0 auto; max-height: 50%; padding-bottom: 2px; }
 .navBottom.sized { flex-grow: 0; flex-shrink: 0; max-height: calc(100% - 72px); }
+.navPaneTop { display: contents; }
+/* The phone's drawer: no panes (they do not fit a phone at any split) but one
+   column that scrolls: the top rows, Waiting on you, Pinned, Active, Recent
+   (its heading and search stuck at the column's top while its rows go by),
+   the docked sections, the last line; no line to drag. The desktop's side
+   bar is as above. */
+.phone .pDrawer .navBody { display: block; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; }
+.phone .pDrawer .navTop, .phone .pDrawer .navRecent { display: block; overflow: visible; }
+.phone .pDrawer .navUpper, .phone .pDrawer .navRecentBody, .phone .pDrawer .navBottom { max-height: none; overflow: visible; mask-image: none; }
+.phone .pDrawer .navBottom.sized { flex-basis: auto !important; }
+.phone .pDrawer .navSplit { display: none; }
+.phone .pDrawer .navPaneTop { display: block; position: sticky; top: 0; z-index: 2; background: var(--sidebg); }
 .navSplit { flex: 0 0 5px; position: relative; cursor: row-resize; touch-action: none; outline: none; }
 .navSplit::after { content: ""; position: absolute; left: 0; right: 0; top: 2px; height: 1px; background: var(--line); }
 .navSplit:hover::after, .navSplit:active::after, .navSplit:focus-visible::after { background: var(--line-focus); }

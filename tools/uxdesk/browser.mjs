@@ -350,13 +350,43 @@ export async function openBrowser(opt) {
 
   const visible = (b) => b.y >= 0 && b.y + Math.min(b.h, 40) <= H && b.x >= 0 && b.x < W;
 
-  // reach: n scrolled into view when it is not; what the person did, or null.
+  // tapPoint: where tap touches n.
+  const tapPoint = (n) => ({ x: n.box.x + n.box.w / 2, y: n.box.y + Math.min(n.box.h / 2, 20) });
+
+  // onTop: what is at n's tap point is n, or inside it, or what holds it: not
+  // a pane drawn over it, nor the part of a scrolled list that clips it.
+  async function onTop(n) {
+    const { x, y } = tapPoint(n);
+    try {
+      const { object } = await cdp("DOM.resolveNode", { backendNodeId: n.backend });
+      const r = await cdp("Runtime.callFunctionOn", {
+        objectId: object.objectId,
+        returnByValue: true,
+        arguments: [{ value: x }, { value: y }],
+        functionDeclaration: `function (x, y) {
+          const el = this.nodeType === 3 ? this.parentElement : this;
+          const hit = document.elementFromPoint(x, y);
+          return !el || !hit || hit === el || el.contains(hit) || hit.contains(el);
+        }`,
+      });
+      await cdp("Runtime.releaseObject", { objectId: object.objectId }).catch(() => {});
+      return r.result.value !== false;
+    } catch {
+      return true;
+    }
+  }
+
+  // reach: n scrolled into view when it is not, or when what is at its tap
+  // point is something else (a tap there would open that); what the person
+  // did, or null.
   async function reach(n) {
-    if (visible(n.box)) return null;
+    if (visible(n.box) && (await onTop(n))) return null;
     await cdp("DOM.scrollIntoViewIfNeeded", { backendNodeId: n.backend });
     await quiet();
+    const was = n.box;
     const again = (await axVisible()).find((m) => m.backend === n.backend);
     if (again) n.box = again.box;
+    if (Math.abs(n.box.y - was.y) < 1) return null; // not moved up or down: it was there (what was over it went, as a drawer that slid in)
     return `scrolled to "${n.name.slice(0, 60)}"`;
   }
 
@@ -375,8 +405,7 @@ export async function openBrowser(opt) {
   }
 
   async function tap(n) {
-    const x = n.box.x + n.box.w / 2,
-      y = n.box.y + Math.min(n.box.h / 2, 20);
+    const { x, y } = tapPoint(n);
     if (phone) {
       await cdp("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
       await cdp("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
@@ -506,6 +535,24 @@ export async function openBrowser(opt) {
         () => until(() => find({ ...s, role: s.role || undefined }), ms, label(s) + " on screen"),
         async (n) => a.say || (await reach(n)),
         label(s),
+      );
+    }
+    if (a.scroll !== undefined) {
+      // "scroll": the list moved until the thing so named is at the screen's top, as a person's swipe up
+      const want = subst(a.scroll).toLowerCase();
+      return onNode(
+        () => until(async () => (await axVisible(true)).find((n) => n.name.toLowerCase().includes(want)), ms, `"${subst(a.scroll)}" to scroll to`),
+        async (n) => {
+          const { object } = await cdp("DOM.resolveNode", { backendNodeId: n.backend });
+          await cdp("Runtime.callFunctionOn", {
+            objectId: object.objectId,
+            functionDeclaration: `function () { (this.nodeType === 3 ? this.parentElement : this).scrollIntoView({ block: "start" }); }`,
+          });
+          await cdp("Runtime.releaseObject", { objectId: object.objectId }).catch(() => {});
+          await quiet();
+          return said(a, `scrolled down to "${n.name.slice(0, 60)}"`);
+        },
+        `"${subst(a.scroll)}"`,
       );
     }
     if (a.wait_gone !== undefined) {

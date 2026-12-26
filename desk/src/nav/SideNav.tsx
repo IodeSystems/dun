@@ -471,39 +471,42 @@ function RecentPane({ groups, bar, rows, showOf, foundShow, lineOf, folders, all
   const clear = () => setQ("");
   return (
     <section className="navRecent" aria-labelledby="navSec-recent" data-sec="recent">
-      <div className="navSecHead navPaneHead">
-        <span className="navPaneName" id="navSec-recent">
-          Recent
-        </span>
-        {shown > 0 && (
-          <span className="navSecCount" aria-label={`${shown}`}>
-            {shown}
+      {/* Its heading and search: one block, stuck at the top of the phone drawer's one column while its rows scroll by (nav.css); no box elsewhere. */}
+      <div className="navPaneTop">
+        <div className="navSecHead navPaneHead">
+          <span className="navPaneName" id="navSec-recent">
+            Recent
           </span>
-        )}
-      </div>
-      {(total > 0 || bar.length > 0 || q) && (
-        <div className="navSearchLine">
-          <input
-            type="search"
-            className="navSearch"
-            placeholder="Search"
-            aria-label={folders ? "Search the side bar: title, line or folder" : "Search the side bar: title or line"}
-            value={q}
-            onChange={(e) => setQ(e.currentTarget.value)}
-            onKeyDown={(e) => {
-              if (e.key !== "Escape" || !q) return;
-              e.preventDefault();
-              e.stopPropagation(); // the drawer stays open: Escape cleared the search
-              clear();
-            }}
-          />
-          {q && (
-            <button type="button" className="navSearchClear" aria-label="Clear the search" title="Clear (Esc)" onClick={clear}>
-              ×
-            </button>
+          {shown > 0 && (
+            <span className="navSecCount" aria-label={`${shown}`}>
+              {shown}
+            </span>
           )}
         </div>
-      )}
+        {(total > 0 || bar.length > 0 || q) && (
+          <div className="navSearchLine">
+            <input
+              type="search"
+              className="navSearch"
+              placeholder="Search"
+              aria-label={folders ? "Search the side bar: title, line or folder" : "Search the side bar: title or line"}
+              value={q}
+              onChange={(e) => setQ(e.currentTarget.value)}
+              onKeyDown={(e) => {
+                if (e.key !== "Escape" || !q) return;
+                e.preventDefault();
+                e.stopPropagation(); // the drawer stays open: Escape cleared the search
+                clear();
+              }}
+            />
+            {q && (
+              <button type="button" className="navSearchClear" aria-label="Clear the search" title="Clear (Esc)" onClick={clear}>
+                ×
+              </button>
+            )}
+          </div>
+        )}
+      </div>
       <div className="navRecentBody" ref={body}>
         {q.trim() ? (
           <>
