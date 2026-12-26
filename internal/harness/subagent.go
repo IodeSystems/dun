@@ -1851,7 +1851,10 @@ func (h *Harness) resumeAgent(sa *subAgent) string {
 // closeAgents stops every child. Called before the parent's servers go, because
 // a child left running against closed tools is worse than a stopped one.
 // agentCloseGrace bounds how long Close waits for a cancelled child to settle.
-const agentCloseGrace = 5 * time.Second
+// A var: the tests wait longer (TestMain), since past the grace a child
+// still writing lands a file in a TempDir already being removed (seen at a
+// load average of 40-95: TestLimits_SessionSetAndDefault).
+var agentCloseGrace = 5 * time.Second
 
 func (h *Harness) closeAgents() {
 	h.agMu.Lock()
