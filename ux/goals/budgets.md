@@ -25,13 +25,15 @@ chat. Last, add the folder "recipes" to the desk.
 - each open shows its screen and takes input within 100 ms: `ux check open-to-screen -budget 100ms -click "New ask" -click "plan and write" -click "Mark as project"`
 - each change dun made is on screen within 500 ms: `ux check change-to-screen -budget 500ms`
 - no state flaps: `ux check flaps -window 3s`
+- the finished ask keeps its plan under its row: `screen "Write the welcome note · done · wrote welcome.md"`
 - recipes was added: `screen "recipes"`
 
 ## Script: old
 
 The budgets were the Asks view's list's, and that view is gone
 (docs/notes/desk-asks.md phase g). This script makes the same ask as a
-session on the desk, for the harness's test.
+session on the desk, for the harness's test; once it is finished, the side
+bar grouped by what was asked shows its plan under its row (phase c).
 
 look
 click "New session"
@@ -44,4 +46,10 @@ wait "drafts proposes"
 click "drafts proposes"
 click "Approve"
 wait "Finished: welcome.md is written"
+look
+click "Switch to…"
+type "Keyboard"
+click "Keyboard shortcuts"
+click "Group by what was asked"
+key Escape
 look

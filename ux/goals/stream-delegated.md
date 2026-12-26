@@ -13,11 +13,16 @@ on in that folder, so that what its agent said is on the screen.
 
 ## Script: old
 
-The old desk lists the step's owner under Tasks, by its folder and its
-step (a delegated step is tracked, docs/sessions.md); its line opens its
-plan, whose owner, "fix-signup", opens its chat.
+Grouped by what was asked (docs/notes/desk-asks.md phase c), the ask's
+row has its tree under it, shown: the delegated step, its owner's folder
+before its title ("by fix-signup" in its label), opens the owner's chat.
 
 look
-click "fix-signup Fix signup in 0/1"
-click "fix-signup"
+click "Switch to…"
+type "Keyboard"
+click "Keyboard shortcuts"
+click "Group by what was asked"
+key Escape
+look
+click "by fix-signup"
 look

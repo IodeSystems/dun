@@ -13,10 +13,16 @@ what it found about the bug is on the screen.
 
 ## Script: old
 
-The old desk nests the stream under the ask that started it, in the
-side bar and in the list of earlier sessions (phase b); its window leads
-up to the ask, "Fix the login bug in api ›", in one step.
+Grouped by what was asked (docs/notes/desk-asks.md phase c), the ask's
+row has its tree under it, shown: the stream it started, named by its
+folder, "fix-login: …", opens the stream's chat.
 
 look
-click "Open the earlier session Fix the login bug in api: sign-in fails"
+click "Switch to…"
+type "Keyboard"
+click "Keyboard shortcuts"
+click "Group by what was asked"
+key Escape
+look
+click "fix-login:"
 look

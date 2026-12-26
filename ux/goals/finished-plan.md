@@ -15,21 +15,28 @@ each step of its plan, how each ended, and the files it wrote.
 - it was withdrawn, on the record: `ux check proposal withdrawn "post for #team"`
 - the finished ask keeps its plan: `screen "Gather what was done on Friday"`
 - the withdrawn step says so: `screen "Withdrawn by its discussion: drop this"`
-- what it wrote is there to open: `screen "friday-summary.md · wrote"`
-- its steps are listed once, in the plan, not again in focus: `screen -not "Gather what was done on Friday · done"`
+- what it wrote is said on its step: `screen "wrote friday-summary.md"`
+- its steps are listed once: the sub-agent that gathered is under its step, not again after the steps: `screen -not "Gather what was done on Friday · sub-agent"`
 - no variable listed as a file: `screen -not "$DUN_PLAN"`
-- nothing in work needs you: `screen "Nothing needs you"`
+- the done ask's tree is still shown under its row: `screen "Hide work Can we summarize's tracked work"`
+- nothing in work needs you: `screen -not "work · dun.managed @ laptop · closed, waiting on you"`
 
 ## Script: old
 
-The desk does not yet show a finished plan under its row (its tree from
-the model, docs/notes/desk-asks.md phase c): until then this goal's plan
-checks fail on the desk, and this script is the harness's test. The Asks
-view that passed them is gone (phase g).
+The desk's side bar grouped by what was asked draws the ask's tree under
+its row (docs/notes/desk-asks.md phase c): its steps, each with how it
+ended and what it wrote, shown until the person folds it, and still shown
+once the ask is done.
 
 look
 click "work proposes"
 click "Ask about this item"
 type "drop this, the team does not need the post"
 key Enter
+look
+click "Switch to…"
+type "Keyboard"
+click "Keyboard shortcuts"
+click "Group by what was asked"
+key Escape
 look
