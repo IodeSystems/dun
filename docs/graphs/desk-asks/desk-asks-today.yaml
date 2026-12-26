@@ -1,0 +1,1148 @@
+# The desk and the Asks view today (docs/notes/desk-asks.md). Generated once by hand-run script; edit freely.
+{
+ "name": "desk-asks-today",
+ "kind": "structure",
+ "title": "The Asks view and the desk surfaces it overlaps, today",
+ "summary": "Today, all current: App draws one of three desks (the Asks view behind a browser switch, the phone, the tiled desk). The Asks view's rail, rows, panel, fixed pane and stream tabs read the host model; the desk's side bar, session window, tabs, Plans, Your asks and Overview read the sessions list and /plans. Each node is base or ask layer (docs/notes/desk-asks.md).",
+ "nodes": [
+  {
+   "id": "App",
+   "kind": "component",
+   "status": "current",
+   "group": "Shell",
+   "title": "App: the switch between three desks",
+   "summary": "Draws one of three desks by a browser setting and the viewport: the Asks view (asks on), the phone (a narrow viewport), or the tiled desk. The ask layer's view replaces the whole base desk, so a fault in it is the whole screen.",
+   "source": [
+    {
+     "file": "desk/src/App.tsx",
+     "symbol": "App"
+    },
+    {
+     "file": "desk/src/App.tsx",
+     "text": "asks ? <AsksShell /> : phone ? <Phone /> : <Desk />"
+    }
+   ],
+   "artifacts": [
+    {
+     "type": "doc",
+     "target": "docs/product.md#tenets",
+     "title": "docs/product.md principle 12: the desk is the base; asks enhance it",
+     "relevance": "Carl 2026-12-25: one desk, the ask layer adds organization on its own surfaces; two layers, the base never blank or stuck.",
+     "implies": "Every node here is either base (kept, and must work with no ask data) or ask layer (moves onto a base surface, or goes)."
+    },
+    {
+     "type": "render",
+     "target": "/mnt/ssd/games/.cache/dun-ux/graphs/renders/flow-new-ask-old/desk/typical-1440x900.png",
+     "title": "flow-new-ask-old/desk (typical, laptop)",
+     "relevance": "The tiled desk, App's third branch, on the site fixture.",
+     "implies": "The base desk as the person sees it with the switch off: what every increment must keep usable."
+    }
+   ]
+  },
+  {
+   "id": "asksToggle",
+   "kind": "store",
+   "status": "current",
+   "group": "Shell",
+   "title": "The Asks view's switch (localStorage)",
+   "summary": "dun-acp.asksView = on shows the Asks view in place of the desk, kept per browser; reached from the side bar's first row (Asks) and the Asks view's rail foot (Sessions).",
+   "source": [
+    {
+     "file": "desk/src/asks/toggle.ts",
+     "symbol": "useAsksView"
+    },
+    {
+     "file": "desk/src/asks/toggle.ts",
+     "symbol": "setAsksView"
+    }
+   ],
+   "artifacts": [
+    {
+     "type": "doc",
+     "target": "docs/asks.md#the-asks-view-as-built-phase-1",
+     "title": "docs/asks.md: The Asks view (as built, phase 1)",
+     "relevance": "Why it is a setting beside the old desk: each phase ships a working desk, old beside new.",
+     "implies": "The switch is what made two desks: features land in one or the other and trials run in both (product.md gaps, the person's tasks)."
+    }
+   ]
+  },
+  {
+   "id": "AsksDesk",
+   "kind": "component",
+   "status": "current",
+   "group": "Asks view",
+   "title": "The Asks view on a laptop: rail, list, chat, panel",
+   "summary": "Three regions and a panel: the contexts rail (each with \"N need you\"), the context's asks, the selected ask's chat taking the width, and a slim panel of its plan and artifacts; the first two columns resize and fold.",
+   "source": [
+    {
+     "file": "desk/src/asks/AsksView.tsx",
+     "symbol": "AsksView"
+    },
+    {
+     "file": "desk/src/asks/AsksView.tsx",
+     "symbol": "AsksDesk"
+    },
+    {
+     "file": "desk/src/asks/model.ts",
+     "symbol": "railOf"
+    }
+   ],
+   "artifacts": [
+    {
+     "type": "render",
+     "target": "/mnt/ssd/games/.cache/dun-ux/graphs/renders/flow-new-ask-asks/contexts/typical-1440x900.png",
+     "title": "flow-new-ask-asks/contexts (typical, laptop)",
+     "relevance": "The rail and list as the new-ask flow first sees them.",
+     "implies": "The rail's counts are the feature the desk lacks: what needs the person, per context."
+    },
+    {
+     "type": "decision",
+     "target": "docs/decisions.md#the-asks-view-contexts-asks-and-the-agent-chain-carl-2026-12-21",
+     "title": "The Asks view: contexts, asks and the agent chain (Carl 2026-12-21)",
+     "relevance": "The decision that built it as a second desk.",
+     "implies": "Superseded in direction by principle 12: its features land on the desk's own surfaces."
+    }
+   ]
+  },
+  {
+   "id": "AskGroups",
+   "kind": "component",
+   "status": "current",
+   "group": "Asks view",
+   "title": "An ask's row, in Needs you, Working, Done",
+   "summary": "Each ask one row: its title, the host's signal (\"waiting on fix-login\", \"Step 2 of 3 · …\"), its time against its box on the right; grouped by the AskView state, needs-you first; rows hold still under the pointer.",
+   "source": [
+    {
+     "file": "desk/src/asks/AsksView.tsx",
+     "symbol": "AskGroups"
+    },
+    {
+     "file": "desk/src/asks/AsksView.tsx",
+     "symbol": "AskRow"
+    },
+    {
+     "file": "desk/src/asks/AsksView.tsx",
+     "symbol": "signalWords"
+    }
+   ],
+   "artifacts": [
+    {
+     "type": "render",
+     "target": "/mnt/ssd/games/.cache/dun-ux/graphs/renders/flow-finished-ask-asks/site/typical-1440x900.png",
+     "title": "flow-finished-ask-asks/site (typical, laptop)",
+     "relevance": "The site context's asks: Working and Done with their signals.",
+     "implies": "This is organization of rows the side bar already lists (sessions): group and label them, not a second list."
+    }
+   ]
+  },
+  {
+   "id": "AskMain",
+   "kind": "component",
+   "status": "current",
+   "group": "Asks view",
+   "title": "An open ask: its chat, and its streams as tabs",
+   "summary": "The ask's own chat (SessionTile, composer focused) and a tab strip of the chats opened from it (a stream, a step's owner) beside the ask's.",
+   "source": [
+    {
+     "file": "desk/src/asks/AsksView.tsx",
+     "symbol": "AskMain"
+    },
+    {
+     "file": "desk/src/asks/AsksView.tsx",
+     "symbol": "ChatTabs"
+    }
+   ],
+   "artifacts": [
+    {
+     "type": "render",
+     "target": "/mnt/ssd/games/.cache/dun-ux/graphs/renders/flow-stream-child-today/streamChat/typical-1440x900.png",
+     "title": "flow-stream-child-today/streamChat (typical, laptop)",
+     "relevance": "A stream opened from its ask, as a tab beside the ask's chat.",
+     "implies": "The desk's tiles already hold tabs; stream tabs are a second tab system to fold into them."
+    }
+   ]
+  },
+  {
+   "id": "AskPanel",
+   "kind": "component",
+   "status": "current",
+   "group": "Asks view",
+   "title": "The ask's panel: steps, Started here, artifacts",
+   "summary": "What needs the person, then the plan a line a step (its owner, its outcome), Started here (the streams it started), its artifacts, each with Discuss and Open on the right.",
+   "source": [
+    {
+     "file": "desk/src/asks/AskPane.tsx",
+     "symbol": "AskPanel"
+    },
+    {
+     "file": "desk/src/asks/AskPane.tsx",
+     "symbol": "NeedsBar"
+    }
+   ],
+   "artifacts": [
+    {
+     "type": "render",
+     "target": "/mnt/ssd/games/.cache/dun-ux/graphs/renders/flow-finished-ask-asks/how/typical-1440x900.png",
+     "title": "flow-finished-ask-asks/how (typical, laptop)",
+     "relevance": "A finished ask with its panel beside How it went.",
+     "implies": "The desk's chat panel and side bar tree already list a session's work; the steps belong there."
+    },
+    {
+     "type": "doc",
+     "target": "docs/asks.md#items-and-their-discussions",
+     "title": "docs/asks.md: Items and their discussions",
+     "relevance": "Each item has one discussion, item:<ref>.",
+     "implies": "An item keeps one identity on whichever surface draws it."
+    }
+   ]
+  },
+  {
+   "id": "FocusPane",
+   "kind": "component",
+   "status": "current",
+   "group": "Asks view",
+   "title": "The fixed pane: one item at a time",
+   "summary": "An item opened from the panel (a file, a proposal, a step) replaces the chat in the main pane, \"‹ <ask>\" back; one at a time.",
+   "source": [
+    {
+     "file": "desk/src/asks/AskPane.tsx",
+     "symbol": "FocusPane"
+    },
+    {
+     "file": "desk/src/asks/AskPane.tsx",
+     "symbol": "DiscussMain"
+    }
+   ],
+   "artifacts": [
+    {
+     "type": "render",
+     "target": "/mnt/ssd/games/.cache/dun-ux/graphs/renders/flow-finished-ask-asks/doc/typical-1440x900.png",
+     "title": "flow-finished-ask-asks/doc (typical, laptop)",
+     "relevance": "launch-checklist.md in the fixed pane.",
+     "implies": "The desk's resource tabs already do this, several at once: the desk does it already (product.md gaps, artifact and its chat)."
+    }
+   ]
+  },
+  {
+   "id": "NewAsk",
+   "kind": "component",
+   "status": "current",
+   "group": "Asks view",
+   "title": "New ask from a context",
+   "summary": "Starts a session in the context's folder and opens its chat at once (the device's id, pending until the host lists it).",
+   "source": [
+    {
+     "file": "desk/src/asks/AsksView.tsx",
+     "symbol": "NewAsk"
+    },
+    {
+     "file": "desk/src/asks/AsksView.tsx",
+     "symbol": "FreshChat"
+    }
+   ],
+   "artifacts": [
+    {
+     "type": "render",
+     "target": "/mnt/ssd/games/.cache/dun-ux/graphs/renders/flow-new-ask-asks/fresh/typical-1440x900.png",
+     "title": "flow-new-ask-asks/fresh (typical, laptop)",
+     "relevance": "The fresh ask's chat, composer ready.",
+     "implies": "The side bar's + and Projects' folders start sessions too: one New, in the folder the person is in."
+    }
+   ]
+  },
+  {
+   "id": "AsksPhone",
+   "kind": "component",
+   "status": "current",
+   "group": "Asks view",
+   "title": "The Asks view on a phone: one list",
+   "summary": "One column at a time: the contexts and their asks as one list, then the ask's chat full screen; its head opens the panel as a sheet.",
+   "source": [
+    {
+     "file": "desk/src/asks/AsksView.tsx",
+     "symbol": "AsksPhone"
+    }
+   ],
+   "artifacts": [
+    {
+     "type": "render",
+     "target": "/mnt/ssd/games/.cache/dun-ux/graphs/renders/flow-finished-ask-asks/site/typical-390x844.png",
+     "title": "flow-finished-ask-asks/site (phone)",
+     "relevance": "The phone's one list.",
+     "implies": "A second phone layout beside phone/Phone.tsx: two to keep usable."
+    }
+   ]
+  },
+  {
+   "id": "asksData",
+   "kind": "store",
+   "status": "current",
+   "group": "Ask data",
+   "title": "The Asks view's asks, from the host model",
+   "summary": "useAsks: the contexts (marked folders) and each ask mapped from the hosts' model records (asksFromModels), the desk's pending changes laid over them; the route (ask, open, discuss) in the URL.",
+   "source": [
+    {
+     "file": "desk/src/asks/data.ts",
+     "symbol": "useAsks"
+    },
+    {
+     "file": "desk/src/model/asks.ts",
+     "symbol": "asksFromModels"
+    }
+   ],
+   "artifacts": [
+    {
+     "type": "doc",
+     "target": "docs/notes/asks-latency.md",
+     "title": "docs/notes/asks-latency.md",
+     "relevance": "Measured: flaps in 6 of 10 on the lists path, 0 of 10 on the model.",
+     "implies": "Organization on the desk must read this model too, never re-derive from lists."
+    }
+   ]
+  },
+  {
+   "id": "modelStore",
+   "kind": "store",
+   "status": "current",
+   "group": "Ask data",
+   "title": "The desk's store of the hosts' models",
+   "summary": "Each host's records by id, applied from /model's snapshot and the pushed deltas, in seq order; an ask's state is its chat record's AskView, as the host decided it.",
+   "source": [
+    {
+     "file": "desk/src/model/store.ts",
+     "symbol": "followModel"
+    },
+    {
+     "file": "desk/src/model/store.ts",
+     "symbol": "useModels"
+    },
+    {
+     "file": "desk/src/model/store.ts",
+     "symbol": "onModelChange"
+    }
+   ],
+   "artifacts": [
+    {
+     "type": "doc",
+     "target": "docs/product.md#phase-0-step-by-step",
+     "title": "docs/product.md: Phase 0, step by step",
+     "relevance": "The model was built for the ask requirements: one read, pushed.",
+     "implies": "The base desk may read a record's base fields; the ask fields are optional extras on it."
+    }
+   ]
+  },
+  {
+   "id": "chain",
+   "kind": "store",
+   "status": "current",
+   "group": "Ask data",
+   "title": "A chat's chain up, from the model",
+   "summary": "chainOf: each chat above this one to its ask's main chat, by the record's parent; a host whose model lacks the chat gives none and the caller falls back to the id's shape.",
+   "source": [
+    {
+     "file": "desk/src/model/chain.ts",
+     "symbol": "useChain"
+    }
+   ],
+   "artifacts": [
+    {
+     "type": "code",
+     "target": "desk/src/model/chain.ts#chainOf",
+     "title": "desk/src/model/chain.ts#chainOf",
+     "relevance": "Already degrades: no record, no chain, the base title bar as before.",
+     "implies": "The pattern every ask field on the desk should follow."
+    }
+   ]
+  },
+  {
+   "id": "SideNav",
+   "kind": "component",
+   "status": "current",
+   "group": "Side bar",
+   "title": "The side bar: entries, Waiting on you, Your asks, Tasks, Today, Earlier",
+   "summary": "From the top: Asks (the switch, with \"N need you\"), Overview, Usage & Cost; Waiting on you (the queue's rows and waiting sessions), Your asks (by session), Tasks (every plan); Pinned, Today, Earlier (the sessions); docked below: Scheduled, Background, Windows, Hosts.",
+   "source": [
+    {
+     "file": "desk/src/nav/SideNav.tsx",
+     "symbol": "SideNav"
+    },
+    {
+     "file": "desk/src/nav/SideNav.tsx",
+     "symbol": "QueueRow"
+    },
+    {
+     "file": "desk/src/nav/SideNav.tsx",
+     "symbol": "PlanRow"
+    }
+   ],
+   "artifacts": [
+    {
+     "type": "render",
+     "target": "/mnt/ssd/games/.cache/dun-ux/graphs/renders/flow-new-ask-old/desk/many-1440x900.png",
+     "title": "flow-new-ask-old/desk (many, laptop)",
+     "relevance": "The side bar with many sessions.",
+     "implies": "Three ask sections over the sessions: the overlap principle 12 removes by organizing the session rows themselves."
+    },
+    {
+     "type": "decision",
+     "target": "docs/decisions.md#the-side-bars-sessions-in-groups-by-state-carl-2026-12-12",
+     "title": "The side bar's sessions in groups, by state (Carl 2026-12-12)",
+     "relevance": "Needs you, Working, Recent as the session groups.",
+     "implies": "The Asks view's grouping is this decision again, from the model: the rows can carry it."
+    }
+   ]
+  },
+  {
+   "id": "navModel",
+   "kind": "store",
+   "status": "current",
+   "group": "Side bar",
+   "title": "The side bar's model: sessions, their parents and groups",
+   "summary": "navModel: every session the desk or a host lists, its activity, folder, short title, cost, line and parent (record parent, id shape, or who started it), in Pinned, Today, Earlier; subsOf nests sub-agents.",
+   "source": [
+    {
+     "file": "desk/src/nav/model.ts",
+     "symbol": "navModel"
+    }
+   ],
+   "artifacts": [
+    {
+     "type": "doc",
+     "target": "docs/dun-acp.md#the-side-bar-as-built",
+     "title": "docs/dun-acp.md: The side bar (as built)",
+     "relevance": "Where each row's fields come from.",
+     "implies": "The parent is already here: nesting a stream under its ask needs no new data."
+    }
+   ]
+  },
+  {
+   "id": "SessRow",
+   "kind": "component",
+   "status": "current",
+   "group": "Side bar",
+   "title": "A session's row",
+   "summary": "Name (folder, else the agent's short title), one status dot on the right, the line under it while active (what it asks, or its last message), the tree's count; Remove, Close, Delete on swipe or menu.",
+   "source": [
+    {
+     "file": "desk/src/nav/SessRows.tsx",
+     "symbol": "SessRow"
+    }
+   ],
+   "artifacts": [
+    {
+     "type": "decision",
+     "target": "docs/decisions.md#the-side-bar-shows-only-signals-a-sessions-name-one-status-dot-the-current-one-in-weight-carl-2026-12-12",
+     "title": "The side bar shows only signals (Carl 2026-12-12)",
+     "relevance": "A row carries signals, nothing else.",
+     "implies": "An ask's state and signal go on this row's line and dot, never as chips."
+    }
+   ]
+  },
+  {
+   "id": "TreeRows",
+   "kind": "component",
+   "status": "current",
+   "group": "Side bar",
+   "title": "A session's tracked work, under its row",
+   "summary": "A quiet count on the row opens the tree: the plan's tracked steps and the sub-agents, nested by parent, each opening the chat of whoever works it; shut until clicked.",
+   "source": [
+    {
+     "file": "desk/src/nav/TreeRows.tsx",
+     "symbol": "SessTree"
+    },
+    {
+     "file": "desk/src/nav/tree.ts",
+     "symbol": "sessionTree"
+    }
+   ],
+   "artifacts": [
+    {
+     "type": "decision",
+     "target": "docs/decisions.md#the-plan-sheet-shows-its-sub-agents-the-side-bars-dot-says-they-work-carl-2026-12-18",
+     "title": "The plan sheet shows its sub-agents (Carl 2026-12-18)",
+     "relevance": "The side bar's dot says sub-agents work.",
+     "implies": "An ask's plan steps already have a home here, folded: the panel's steps are this tree."
+    }
+   ]
+  },
+  {
+   "id": "ProjectsView",
+   "kind": "component",
+   "status": "current",
+   "group": "Side bar",
+   "title": "Projects: the folders across the hosts",
+   "summary": "The side bar's second mode (Sessions / Projects): project folders and their subprojects, each starting a session there.",
+   "source": [
+    {
+     "file": "desk/src/projects/ProjectsView.tsx",
+     "symbol": "ProjectsView"
+    },
+    {
+     "file": "desk/src/nav/modes.tsx",
+     "symbol": "navModes"
+    }
+   ],
+   "artifacts": [
+    {
+     "type": "doc",
+     "target": "docs/dun-acp.md#the-side-navigation-as-built",
+     "title": "docs/dun-acp.md: The side navigation (as built)",
+     "relevance": "Sessions and Projects as the two modes.",
+     "implies": "The contexts rail is this list with counts: a folder's \"N need you\" belongs on its row."
+    }
+   ]
+  },
+  {
+   "id": "Background",
+   "kind": "component",
+   "status": "current",
+   "group": "Side bar",
+   "title": "Background: what runs",
+   "summary": "Every active agent and running command on the hosts, by kind, with its owner and time; a click opens it, Stop and Kill on hover.",
+   "source": [
+    {
+     "file": "desk/src/background/Background.tsx",
+     "symbol": "BackgroundSection"
+    }
+   ],
+   "artifacts": [
+    {
+     "type": "doc",
+     "target": "docs/dun-acp.md#the-background-section",
+     "title": "docs/dun-acp.md: The Background section",
+     "relevance": "What is running, viewable and terminable.",
+     "implies": "Base: needs nothing from the ask layer."
+    }
+   ]
+  },
+  {
+   "id": "SessionTile",
+   "kind": "component",
+   "status": "current",
+   "group": "Session window",
+   "title": "The session window: title bar, chat, composer",
+   "summary": "A chat's window: its title bar (the up chain, N waiting on you, Your asks), the In this chat row, the messages with their ask lines, the composer.",
+   "source": [
+    {
+     "file": "desk/src/tiles/SessionTile.tsx",
+     "symbol": "SessionTile"
+    }
+   ],
+   "artifacts": [
+    {
+     "type": "render",
+     "target": "/mnt/ssd/games/.cache/dun-ux/graphs/renders/flow-discuss-artifact-old/session/typical-1440x900.png",
+     "title": "flow-discuss-artifact-old/session (typical, laptop)",
+     "relevance": "A session window in the old desk.",
+     "implies": "The ask's own chat is this window; its state line goes in its head, not a panel."
+    }
+   ]
+  },
+  {
+   "id": "UpLink",
+   "kind": "component",
+   "status": "current",
+   "group": "Session window",
+   "title": "The chain up in the title bar",
+   "summary": "On a chat with a parent, each chat above it as a link, its ask's main chat first; the phone shows the parent only.",
+   "source": [
+    {
+     "file": "desk/src/tiles/UpLink.tsx",
+     "symbol": "UpLink"
+    }
+   ],
+   "artifacts": [
+    {
+     "type": "code",
+     "target": "desk/src/tiles/SessionTile.tsx#SessionTile",
+     "title": "desk/src/tiles/SessionTile.tsx#SessionTile",
+     "relevance": "Drawn when the chain is non-empty and the Asks view is off.",
+     "implies": "The up chain is already on the desk: the Asks view's copy goes."
+    }
+   ]
+  },
+  {
+   "id": "ChatAsks",
+   "kind": "component",
+   "status": "current",
+   "group": "Session window",
+   "title": "N waiting on you, Your asks, a chat's ask lines",
+   "summary": "The title bar's \"N waiting on you\" (this session's and its sub-agents' items) and Your asks links, and the chat's quiet line where each ask or proposal was made.",
+   "source": [
+    {
+     "file": "desk/src/plans/ChatAsks.tsx",
+     "symbol": "WaitingLink"
+    },
+    {
+     "file": "desk/src/plans/ChatAsks.tsx",
+     "symbol": "YourAsksLink"
+    },
+    {
+     "file": "desk/src/plans/ChatAsks.tsx",
+     "symbol": "useChatAsks"
+    }
+   ],
+   "artifacts": [
+    {
+     "type": "doc",
+     "target": "docs/asks.md#your-questions-and-requests-the-other-direction-carl-2026-12-18",
+     "title": "docs/asks.md: Your questions and requests",
+     "relevance": "Why asks render off the chat (\"asks and proposals CLOUD the originating session\").",
+     "implies": "Ask layer on a base surface today: it must render nothing, not break, without ask data."
+    }
+   ]
+  },
+  {
+   "id": "InThisChat",
+   "kind": "component",
+   "status": "current",
+   "group": "Session window",
+   "title": "In this chat: a chat's resources",
+   "summary": "One quiet line under the chat's head naming its resources (files, proposals, questions, jobs), each opening as a tab, with a quiet mark (needs you, running, chat).",
+   "source": [
+    {
+     "file": "desk/src/artifact/InThisChat.tsx",
+     "symbol": "InThisChat"
+    }
+   ],
+   "artifacts": [
+    {
+     "type": "doc",
+     "target": "docs/product.md#conversations",
+     "title": "docs/product.md: Conversations, every resource is a node with its own chat",
+     "relevance": "The resource-tabs model (Carl 2026-12-24).",
+     "implies": "The desk already opens an ask's artifacts this way: the Asks view's artifacts list is this row."
+    }
+   ]
+  },
+  {
+   "id": "ResourceWin",
+   "kind": "component",
+   "status": "current",
+   "group": "Windows",
+   "title": "A resource as a tab, with its own chat",
+   "summary": "The resource on top, its version line, its own chat below (Ask about <name>…); the tab's dot says working, waits on you, done.",
+   "source": [
+    {
+     "file": "desk/src/artifact/ResourceWin.tsx",
+     "symbol": "ResourceWin"
+    },
+    {
+     "file": "desk/src/artifact/ResourceWin.tsx",
+     "symbol": "resDot"
+    }
+   ],
+   "artifacts": [
+    {
+     "type": "render",
+     "target": "/mnt/ssd/games/.cache/dun-ux/graphs/renders/flow-finished-ask-old/doc/typical-1440x900.png",
+     "title": "flow-finished-ask-old/doc (typical, laptop)",
+     "relevance": "A file open in the old desk.",
+     "implies": "Several resources at once, split and resized: the desk does what the Asks view's fixed pane does, better."
+    }
+   ]
+  },
+  {
+   "id": "TabStrip",
+   "kind": "component",
+   "status": "current",
+   "group": "Windows",
+   "title": "A tile's tabs",
+   "summary": "Each tab a readable width, a +N overflow listing every tab, waiting ones first, amber when one out of view waits on the person.",
+   "source": [
+    {
+     "file": "desk/src/tiles/TabStrip.tsx",
+     "symbol": "TabStrip"
+    }
+   ],
+   "artifacts": [
+    {
+     "type": "doc",
+     "target": "docs/dun-acp.md#dragging-tabs-as-built",
+     "title": "docs/dun-acp.md: Dragging tabs (as built)",
+     "relevance": "Tabs split and move between tiles.",
+     "implies": "A stream opened from its ask is one more tab here, not a strip of its own."
+    }
+   ]
+  },
+  {
+   "id": "PlansWin",
+   "kind": "component",
+   "status": "current",
+   "group": "Windows",
+   "title": "The Plans window: Waiting on you, Tasks, one plan",
+   "summary": "Waiting on you as a list and a queue (one item at a time, its briefing and answer, its owner's chat), Tasks (every open plan), or one plan's steps.",
+   "source": [
+    {
+     "file": "desk/src/plans/PlansWin.tsx",
+     "symbol": "PlansWin"
+    },
+    {
+     "file": "desk/src/plans/QueueView.tsx",
+     "symbol": "QueueView"
+    },
+    {
+     "file": "desk/src/plans/TasksView.tsx",
+     "symbol": "TasksView"
+    }
+   ],
+   "artifacts": [
+    {
+     "type": "render",
+     "target": "/mnt/ssd/games/.cache/dun-ux/graphs/renders/flow-approve-proposal-old/queue/typical-1440x900.png",
+     "title": "flow-approve-proposal-old/queue (typical, laptop)",
+     "relevance": "A proposal answered from the queue.",
+     "implies": "The queue's one-at-a-time answering does what no other surface does; its list of asks overlaps the organized side bar."
+    }
+   ]
+  },
+  {
+   "id": "YourAsksView",
+   "kind": "component",
+   "status": "current",
+   "group": "Windows",
+   "title": "Your asks: what the person asked",
+   "summary": "What the person asked across every session, grouped by session, with its resolution; Open, Archived (the journal), All; one item with Accept, Drop, Reopen.",
+   "source": [
+    {
+     "file": "desk/src/yourasks/YourAsksView.tsx",
+     "symbol": "YourAsksView"
+    },
+    {
+     "file": "desk/src/yourasks/yourasks.ts",
+     "symbol": "useYours"
+    }
+   ],
+   "artifacts": [
+    {
+     "type": "doc",
+     "target": "docs/asks.md#your-questions-and-requests-the-other-direction-carl-2026-12-18",
+     "title": "docs/asks.md: Your questions and requests: the other direction",
+     "relevance": "The person's own requests as records, accepted or reopened by them.",
+     "implies": "The journal and Accept/Reopen are its own; the per-session list overlaps an ask's row."
+    }
+   ]
+  },
+  {
+   "id": "OverviewWin",
+   "kind": "component",
+   "status": "current",
+   "group": "Windows",
+   "title": "Overview: what the person owns",
+   "summary": "Owned items (asks and outbox items) oldest first, then what is checked on their behalf: watches and unmet needs.",
+   "source": [
+    {
+     "file": "desk/src/overview/OverviewWin.tsx",
+     "symbol": "OverviewWin"
+    }
+   ],
+   "artifacts": [
+    {
+     "type": "doc",
+     "target": "docs/product.md#what-the-person-sees",
+     "title": "docs/product.md: What the person sees, the menu",
+     "relevance": "Overview's Checking goes when phase 1 does.",
+     "implies": "Overlaps Waiting on you; its watches have no other home yet."
+    }
+   ]
+  },
+  {
+   "id": "Phone",
+   "kind": "component",
+   "status": "current",
+   "group": "Phone",
+   "title": "The phone desk: one window, the drawer",
+   "summary": "One window at a time full screen, recents as cards, the menu (the side bar as a drawer), search, + and the queue's count in the top bar.",
+   "source": [
+    {
+     "file": "desk/src/phone/Phone.tsx",
+     "symbol": "Phone"
+    }
+   ],
+   "artifacts": [
+    {
+     "type": "render",
+     "target": "/mnt/ssd/games/.cache/dun-ux/graphs/renders/flow-new-ask-old/desk/typical-390x844.png",
+     "title": "flow-new-ask-old/desk (phone)",
+     "relevance": "The phone desk.",
+     "implies": "One phone layout: the Asks view's AsksPhone is the second."
+    },
+    {
+     "type": "decision",
+     "target": "docs/decisions.md#dun-acps-phone-view-one-window-recents-no-tiles-2026-12-10",
+     "title": "dun-acp's phone view: one window, recents, no tiles (2026-12-10)",
+     "relevance": "The phone desk's shape.",
+     "implies": "Organization reaches the phone through the drawer's rows."
+    }
+   ]
+  },
+  {
+   "id": "plansStore",
+   "kind": "store",
+   "status": "current",
+   "group": "Ask data",
+   "title": "Plans and asks from /plans, read again on model change",
+   "summary": "usePlans: every reachable host's open plans, asks, ask steps, answered and closed asks, read from the gateway's lists when the model changes; the side bar, Plans, Overview and the phone's counts read it.",
+   "source": [
+    {
+     "file": "desk/src/plans/plans.ts",
+     "symbol": "usePlans"
+    },
+    {
+     "file": "desk/src/plans/plans.ts",
+     "symbol": "usePlansNow"
+    }
+   ],
+   "artifacts": [
+    {
+     "type": "doc",
+     "target": "docs/product.md#what-exists-and-the-gaps-as-of-2026-12-23",
+     "title": "docs/product.md: What exists, and the gaps",
+     "relevance": "The desk's data row: derived in the desk from lists.",
+     "implies": "A second read of ask data beside the model: organization should read one."
+    }
+   ]
+  },
+  {
+   "id": "logged",
+   "kind": "store",
+   "status": "current",
+   "group": "Base data",
+   "title": "The hosts' sessions (/sessions)",
+   "summary": "useLogged: each host's sessions as listed, read again on model change; the side bar's rows and their lines.",
+   "source": [
+    {
+     "file": "desk/src/recent.ts",
+     "symbol": "useLogged"
+    },
+    {
+     "file": "desk/src/recent.ts",
+     "symbol": "upOf"
+    }
+   ],
+   "artifacts": [
+    {
+     "type": "decision",
+     "target": "docs/decisions.md#the-side-bars-data-rides-sessions-and-a-pushed-note-2026-12-15",
+     "title": "The side bar's data rides /sessions",
+     "relevance": "Base data.",
+     "implies": "Base: needs nothing from the ask layer."
+    }
+   ]
+  }
+ ],
+ "edges": [
+  {
+   "from": "App",
+   "to": "asksToggle",
+   "kind": "reads",
+   "status": "current"
+  },
+  {
+   "from": "App",
+   "to": "AsksDesk",
+   "kind": "uses",
+   "status": "current"
+  },
+  {
+   "from": "App",
+   "to": "Phone",
+   "kind": "uses",
+   "status": "current"
+  },
+  {
+   "from": "App",
+   "to": "SideNav",
+   "kind": "uses",
+   "status": "current"
+  },
+  {
+   "from": "App",
+   "to": "SessionTile",
+   "kind": "uses",
+   "status": "current"
+  },
+  {
+   "from": "App",
+   "to": "TabStrip",
+   "kind": "uses",
+   "status": "current"
+  },
+  {
+   "from": "App",
+   "to": "ResourceWin",
+   "kind": "uses",
+   "status": "current"
+  },
+  {
+   "from": "App",
+   "to": "ChatAsks",
+   "kind": "uses",
+   "status": "current"
+  },
+  {
+   "from": "App",
+   "to": "PlansWin",
+   "kind": "uses",
+   "status": "current"
+  },
+  {
+   "from": "App",
+   "to": "OverviewWin",
+   "kind": "uses",
+   "status": "current"
+  },
+  {
+   "from": "App",
+   "to": "plansStore",
+   "kind": "reads",
+   "status": "current"
+  },
+  {
+   "from": "AsksDesk",
+   "to": "AskGroups",
+   "kind": "uses",
+   "status": "current"
+  },
+  {
+   "from": "AsksDesk",
+   "to": "AskMain",
+   "kind": "uses",
+   "status": "current"
+  },
+  {
+   "from": "AsksDesk",
+   "to": "NewAsk",
+   "kind": "uses",
+   "status": "current"
+  },
+  {
+   "from": "AsksDesk",
+   "to": "AsksPhone",
+   "kind": "uses",
+   "status": "current"
+  },
+  {
+   "from": "AsksDesk",
+   "to": "asksData",
+   "kind": "reads",
+   "status": "current"
+  },
+  {
+   "from": "AsksDesk",
+   "to": "asksToggle",
+   "kind": "reads",
+   "status": "current"
+  },
+  {
+   "from": "AskMain",
+   "to": "SessionTile",
+   "kind": "uses",
+   "status": "current"
+  },
+  {
+   "from": "AskMain",
+   "to": "AskPanel",
+   "kind": "uses",
+   "status": "current"
+  },
+  {
+   "from": "AskMain",
+   "to": "FocusPane",
+   "kind": "uses",
+   "status": "current"
+  },
+  {
+   "from": "asksData",
+   "to": "modelStore",
+   "kind": "reads",
+   "status": "current"
+  },
+  {
+   "from": "SideNav",
+   "to": "asksToggle",
+   "kind": "reads",
+   "status": "current"
+  },
+  {
+   "from": "SideNav",
+   "to": "navModel",
+   "kind": "reads",
+   "status": "current"
+  },
+  {
+   "from": "SideNav",
+   "to": "SessRow",
+   "kind": "uses",
+   "status": "current"
+  },
+  {
+   "from": "SideNav",
+   "to": "TreeRows",
+   "kind": "uses",
+   "status": "current"
+  },
+  {
+   "from": "SideNav",
+   "to": "ProjectsView",
+   "kind": "uses",
+   "status": "current"
+  },
+  {
+   "from": "SideNav",
+   "to": "Background",
+   "kind": "uses",
+   "status": "current"
+  },
+  {
+   "from": "SideNav",
+   "to": "plansStore",
+   "kind": "reads",
+   "status": "current"
+  },
+  {
+   "from": "SideNav",
+   "to": "YourAsksView",
+   "kind": "reads",
+   "status": "current"
+  },
+  {
+   "from": "SideNav",
+   "to": "logged",
+   "kind": "reads",
+   "status": "current"
+  },
+  {
+   "from": "navModel",
+   "to": "logged",
+   "kind": "reads",
+   "status": "current"
+  },
+  {
+   "from": "logged",
+   "to": "modelStore",
+   "kind": "reads",
+   "status": "current"
+  },
+  {
+   "from": "plansStore",
+   "to": "modelStore",
+   "kind": "reads",
+   "status": "current"
+  },
+  {
+   "from": "YourAsksView",
+   "to": "modelStore",
+   "kind": "reads",
+   "status": "current"
+  },
+  {
+   "from": "SessionTile",
+   "to": "UpLink",
+   "kind": "uses",
+   "status": "current"
+  },
+  {
+   "from": "SessionTile",
+   "to": "chain",
+   "kind": "reads",
+   "status": "current"
+  },
+  {
+   "from": "SessionTile",
+   "to": "ChatAsks",
+   "kind": "uses",
+   "status": "current"
+  },
+  {
+   "from": "SessionTile",
+   "to": "InThisChat",
+   "kind": "uses",
+   "status": "current"
+  },
+  {
+   "from": "SessionTile",
+   "to": "asksToggle",
+   "kind": "reads",
+   "status": "current"
+  },
+  {
+   "from": "ChatAsks",
+   "to": "plansStore",
+   "kind": "reads",
+   "status": "current"
+  },
+  {
+   "from": "InThisChat",
+   "to": "plansStore",
+   "kind": "reads",
+   "status": "current"
+  },
+  {
+   "from": "ResourceWin",
+   "to": "plansStore",
+   "kind": "reads",
+   "status": "current"
+  },
+  {
+   "from": "Background",
+   "to": "plansStore",
+   "kind": "reads",
+   "status": "current"
+  },
+  {
+   "from": "OverviewWin",
+   "to": "plansStore",
+   "kind": "reads",
+   "status": "current"
+  },
+  {
+   "from": "PlansWin",
+   "to": "plansStore",
+   "kind": "reads",
+   "status": "current"
+  },
+  {
+   "from": "PlansWin",
+   "to": "TreeRows",
+   "kind": "uses",
+   "status": "current"
+  },
+  {
+   "from": "PlansWin",
+   "to": "YourAsksView",
+   "kind": "uses",
+   "status": "current"
+  },
+  {
+   "from": "Phone",
+   "to": "SessionTile",
+   "kind": "uses",
+   "status": "current"
+  },
+  {
+   "from": "Phone",
+   "to": "PlansWin",
+   "kind": "uses",
+   "status": "current"
+  },
+  {
+   "from": "Phone",
+   "to": "OverviewWin",
+   "kind": "uses",
+   "status": "current"
+  },
+  {
+   "from": "Phone",
+   "to": "ResourceWin",
+   "kind": "uses",
+   "status": "current"
+  },
+  {
+   "from": "Phone",
+   "to": "plansStore",
+   "kind": "reads",
+   "status": "current"
+  }
+ ]
+}
