@@ -958,6 +958,71 @@ Not yet: renaming, moving and deleting files, following the
 agent automatically, and keeping unsaved changes across a reload. Other
 hosts' files are reached through the relay (Many hosts as built, below).
 
+## The chat's details
+
+Carl 2026-12-26, on the "In this chat" row that listed a chat's files,
+proposals and jobs above its conversation and wrapped to three lines on
+his phone: "In this chat is unreasonable. It's going to get stupid fast.
+... I figured we have a left drawer for nav, and a right drawer for chat
+details that open other windows for those resources", then "resources
+shouldn't be auto added, if we click them, they get added". The row went;
+why: docs/decisions.md "The chat's details drawer". Code:
+`desk/src/artifact/ChatDetails.tsx`, `opened.ts`, `DetailsDrawer.tsx`,
+`detailsopen.ts`; the gateway's `internal/acpgw/opened.go`.
+
+- **One button** at the right of the chat's title bar: an icon, a quiet
+  count of what the details hold, and the wait colour's dot when
+  something in them needs the person. The title bar's ask line ("N
+  waiting on you", or what the ask waits on: plans/ChatAsks.tsx) stays
+  as it was; the button does not repeat its words.
+- **Phone**: the button is the top bar's far right and opens a drawer
+  from the right over a scrim, a modal dialog. A tap on the scrim, ×,
+  Esc or Back closes it, and so does anything opened from it. No swipe
+  in from the right edge: Android's Back gesture is there.
+- **Desktop**: the same button in the tile's head toggles a panel beside
+  the chat, inside its tile, that stays open; which chat windows have it
+  open is kept in this browser (`dun-acp.detailsOpen`).
+- **What it holds**, top to bottom, each group with its count, folded
+  below its first four ("N more"), with a search once it holds more than
+  eight:
+  - **Needs you**: the chat's questions and proposals waiting, and its
+    sub-agents', the same items as Waiting on you's (not copies), Review
+    or Answer at the right; it opens Waiting on you at the item.
+  - **Plan**: its dund plan, the row opening it in the Plans window; an
+    agent's own plan (ACP), its steps.
+  - **Resources**: only what the person opened from this chat: a file a
+    message names, once clicked; a proposal or question opened as a tab
+    of it (from Needs you in the side bar, say); one opened from the
+    details. Nothing is added from the chat's prose or its tools'
+    writes. Newest first by when each was first opened; opening one
+    again does not move it. Each opens as a tab (`store.openResource`).
+    A quiet × (on hover; faint on a touch screen) takes it off the list,
+    the resource left as it is; the row stays in place as "Removed ·
+    Undo" while the details show, so nothing moves under the pointer.
+  - **Sub-agents and jobs**: the sessions it started (the side bar's
+    sub-agent rows whose parent is this chat) and its background jobs,
+    each opening its window; a job is not added to Resources.
+  - **Favorites**: the chats favorited to this one.
+  - **Options**: Rename; Pin to the side bar (a global favorite); on a
+    chat with a parent, Favorite in <parent> (a pin in the section
+    `chatfav:<parent's session key>`, listed in the parent's Favorites);
+    on a phone, Report a bug.
+- **Where "opened" is kept**: per chat, per person, on the gateway that
+  serves the desk (`GET` and `PUT /opened`, `<home>/opened.json`, as the
+  pins are: one list, replaced whole; an entry is a chat's session key,
+  the resource's key, its kind, name, host, whether the chat wrote it,
+  and when it was first opened), so every device of the person's shows
+  the same. The hostless app keeps it in this browser (`relay/app.ts`).
+  The desk keeps a copy in `localStorage` (`dun-acp.opened`), shown at
+  once on a reload and offline; a change the gateway did not take is put
+  to it on the next read. At most 50 a chat and 1500 in all, the oldest
+  going first.
+- **Report a bug on a phone** is the menu's last line (Report) and the
+  details' options: the floating button sat over the messages. The
+  desktop keeps the floating button.
+- **Tests**: `desk/src/artifact/details.test.tsx`;
+  `internal/acpgw/opened_test.go`.
+
 ## The phone view as built
 
 Carl 2026-12-10: "The mobile view should be less of a tiling manager and
@@ -973,8 +1038,10 @@ to." Code: `desk/src/phone/`.
   editor. The top bar is the window's status dot, its title and working
   directory, then search (the switcher, full screen), + (a new session
   with the shown session's agent and directory, else the first agent's)
-  and a count of open windows that opens the overview, with a badge
-  counting the sessions waiting on you. There is no bottom bar (Carl
+  and, on a chat, at the far right, the chat's details (below, "The
+  chat's details"). The count of open windows that opened the overview is
+  the menu's **Windows · N** row, under its top row, with how many wait
+  on you (Carl 2026-12-26). There is no bottom bar (Carl
   2026-12-10: "Get rid of the mobile nav bar, the upper tabs is great, it
   should have the search and + in there").
 - **The windows are the desk's own.** The phone shows the focused tile's
@@ -985,7 +1052,7 @@ to." Code: `desk/src/phone/`.
   desktop keeps its tiles.
 - **Recents order**: the windows, most recently used first (`mru`, kept
   in the saved desk). Showing a window on either view puts it first.
-- **The overview** (the top bar's count): the windows
+- **The overview** (the menu's Windows · N): the windows
   as phone-shaped cards, oldest on the left and the current one centered,
   scrolled sideways. A card shows the session's last messages and tool
   calls; one waiting on a permission question says "Waiting on you". Tap

@@ -11762,3 +11762,68 @@ empty band from moving the page.
   for now: the resource there is an editable document, an HTML preview or
   an answer bar, which a chat item would not hold as it is.
 
+
+## The chat's details drawer (Carl 2026-12-26)
+
+Carl, with a phone screenshot of the "In this chat" row wrapped to three
+lines of file names above the conversation: "In this chat is
+unreasonable. It's going to get stupid fast. We haven't analyzed how
+that can go wrong? I figured we have a left drawer for nav, and a right
+drawer for chat details that open other windows for those resources."
+Then, to the proposal: "I agree. And resources shouldn't be auto added,
+if we click them, they get added." The row (artifact/InThisChat.tsx and
+res.ts resourcesOf, removed) is replaced by the chat's details: one
+button at the right of the title bar; on a phone a drawer from the
+right, on a desktop a panel beside the chat that stays open
+(docs/dun-acp.md "The chat's details"; docs/product.md "The chat's
+panel").
+
+How the row went wrong, and what the details do instead:
+
+- **It grew with the chat.** Every file a message named and every file a
+  tool wrote was a link on one wrapping line; a long chat's row pushed
+  the conversation down the screen. The details are grouped, each group
+  counted and folded below its first four, with a search past eight.
+- **It was flat.** A question waiting on the person was one more link
+  among file names, its "needs you" a small word after it. The details
+  put what needs you first, with its act (Review, Answer) at the right,
+  and the button carries the wait colour's dot.
+- **Its height was always on.** It took lines above every chat, read or
+  not. The details are behind a button; the title bar keeps one line.
+- **It guessed.** It listed what the chat's prose and tools named, most
+  of it never wanted. The details list only what the person opened from
+  the chat (a file clicked in a message, a proposal or question opened
+  as its tab, one opened from the details); a mention or a tool's write
+  adds nothing.
+- **Rows moved.** A new file named at the end reflowed the line under
+  the pointer. In the details the order is when each was first opened,
+  newest first; opening one again does not move it, and a removed row
+  stays in place as "Removed · Undo" while the details show.
+
+Decided, for veto:
+
+- **"Opened" is kept on the gateway**, per chat and per person, as the
+  pins are (`/opened`, `<home>/opened.json`, internal/acpgw/opened.go),
+  with the desk's copy in localStorage for a reload and offline; at most
+  50 a chat, 1500 in all. A small endpoint of its own rather than pins in
+  pinned.json: the pins' 500 would fill with opened files and refuse a
+  real pin. Two devices changing it at once can lose one change (the list
+  is replaced whole, as the pins').
+- **What counts as opened**: any `store.openResource` (a file in a
+  message, a proposal or question opened as a tab, from the side bar's
+  Needs you too, a row of the details). A web link opens outside the desk
+  and is not listed; a proposal's "open" in the chat's ask line opens
+  Waiting on you, not a tab, and is not listed (it is in Needs you while
+  it waits). A job opened from the details is not added to Resources.
+- **The windows count leaves the phone's title bar** for the menu's
+  Windows · N, which opens the overview (Carl agreed); the details
+  button takes the far right.
+- **No swipe in from the right edge** on the phone: Android's Back
+  gesture is there.
+- **Report a bug on a phone** is the menu's last line (Report) and the
+  details' options; the floating button sat over the messages (Carl's
+  screenshot). The desktop keeps it floating. A dialog over the phone's
+  menu now has to be closed before a report.
+- **Favorite in its parent** is a pin in the section
+  `chatfav:<parent's key>`, listed under the parent's Favorites; Pin to
+  the side bar is the global favorite as before.

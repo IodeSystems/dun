@@ -397,16 +397,29 @@ and the composer.
   chat, then each level below it, a sub-agent's chat or an artifact and
   its chat, to any depth. A phone shows the
   parent only, and it truncates first; up is one tap.
-- **Title bar, right**: one button that opens the chat's panel.
+- **Title bar, right**: one button that opens the chat's panel, a quiet
+  count of what it holds and the wait colour's dot when something in it
+  needs the person. On a phone it is the far right, and the panel is a
+  drawer from the right, as the menu is from the left (Carl 2026-12-26:
+  "a left drawer for nav, and a right drawer for chat details that open
+  other windows for those resources").
 - **The chat's panel** holds what the chat has produced and how to work
-  with it:
-  - its primary artifacts and important documents, the plan (the DAG)
-    first;
-  - its open sections: open questions and decisions (Conversations,
-    above);
-  - recently opened items the chat links to, each of which can be
-    favorited to this chat or globally;
+  with it, top to bottom, each group with its count, folded below its
+  first few, with a search once it is long:
+  - what needs the person in this chat: its open questions and decisions
+    (Conversations, above), the same items as Needs you, each with its act;
+  - the plan (the DAG), its row opening it;
+  - the items the person opened from this chat, newest first, each
+    opening as its own tab, each removable from the list. A resource is
+    in the panel once the person opened it from the chat; nothing is
+    added for them, from the chat's words or its tools' writes (Carl
+    2026-12-26: "resources shouldn't be auto added, if we click them,
+    they get added");
+  - its sub-agents and jobs, each opening its window;
   - the chat's options: rename, favorite to its parent or globally.
+  Kept per person, on every device of theirs. It replaced a row of the
+  chat's resources above the conversation, which grew with the chat
+  (docs/decisions.md "The chat's details drawer").
 - **The status light** (one component everywhere a chat or task is
   shown: title bars, the menu, the plan, bubbles):
   - the **outer ring** is the chat's own run: it spins while this agent
@@ -479,7 +492,8 @@ and the composer.
 - Screens open as tabs that split and resize, so two chats or artifacts
   sit side by side. Opening something already open focuses its tab. A
   phone has no tab strip: one screen at a time, the menu and the chat's
-  panel (recently opened, favorites) stand in for tabs.
+  panel (recently opened, favorites) stand in for tabs; the menu lists
+  the open windows (Windows · N).
 - The title bar shows the whole chain up to the context as a short path
   where it fits; each step is a link up.
 - An artifact and its owner's chat are a split pane, where the phone has
@@ -525,7 +539,7 @@ issue; work that serves no flow waits.
 | owners | `blocked by: you`, a person's name, `child N`, `delegate` | another person is text only |
 | the person's tasks | ask steps (`ask`, `options`, `recommend`, `why`); proposals with versions, revise, withdraw | shown in three overlapping desk surfaces (the Plans window, Your asks, the Asks view); the Asks view is a second desk behind a switch, so features land in one or the other (resource tabs in the desk, stream tabs in the Asks view) and trials run in both; in use, Carl samples the Asks view, finds it usually unusable and switches back to the desk (2026-12-25); the Asks view and its switch were removed on 2026-12-26 |
 | sub-agent chats | each sub-agent is a session (`<parent>.<n>`) the desk can open | no bubbles in the main chat that lead to it |
-| artifact and its chat | discussions on items; the `artifact` window kind in the tabs, as a chat's resource tab (desk/src/artifact/ResourceWin.tsx): the resource, its version line and its own chat; the chat's "In this chat" row (its files, proposals, questions and jobs, and the files it named); a file a message names opens as a tab; the tabs' status dot and "N new" | the Asks view still opens artifacts one at a time in a fixed pane; a job's tab is its tool window, with no chat of its own (`_dun/discuss` has no job item); watches are not in the row (the desk holds none per chat); a file's version line counts only the writes this desk saw |
+| artifact and its chat | discussions on items; the `artifact` window kind in the tabs, as a chat's resource tab (desk/src/artifact/ResourceWin.tsx): the resource, its version line and its own chat; the chat's details (artifact/ChatDetails.tsx: what needs you, the plan, what the person opened from the chat, its sub-agents and jobs, its options), a drawer from the right on a phone, a panel beside the chat on a desktop; a file a message names opens as a tab; the tabs' status dot and "N new" | the Asks view still opens artifacts one at a time in a fixed pane; a job's tab is its tool window, with no chat of its own (`_dun/discuss` has no job item); watches are not in the details (the desk holds none per chat); a link to a web page is not listed (it opens outside the desk); an engine's in-session child (a Task call's sub-agent) is not in Sub-agents and jobs; a file's version line counts only the writes this desk saw |
 | questions to the person | ask steps with `options` and `recommend`, answered from a choice bar (AskAnswerBar); proposals as reviews | one shape for every size; no sizing, no Details form, no grouped Quick calls, no pros, cons, risks or confidence; a summary does not lead back to its context |
 | decisions made for the person | none recorded | not built: no record, no review, no reverse; one question artifact kind gives it, as a filter |
 | a chat's open questions and decisions | questions scroll away with the chat; pending ones show in the ask's panel | no per-chat list that jumps to them in place |
