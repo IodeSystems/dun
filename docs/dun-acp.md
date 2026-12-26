@@ -4067,17 +4067,27 @@ gateway's (The side bar's data, below).
     sessions · N at its end. Folder headers are set apart by weight and
     space, their names at the rows' titles' edge, in Active and in
     Recent alike. Under its folder's header a row's name is its title
-    alone; one whose title is only the folder's name shows its line in
+    (else what it was asked) alone; one with neither shows its line in
     its place, else a dimmed "session". The search lists what it finds
     with each row's whole name. Active's count is for the whole folder
     set, not each folder. There is no Earlier.
 - **A session's row**: its status icon (11px; 13px on the phone) in the
   heading chevron's column; its name, its folder (faint) then its title
   in three words at most; its cost at the right ("$1.84"; an estimate
-  says so in the tooltip). Under them, from the icon's left edge, its
+  says so in the tooltip). A row with no title of its own (an older
+  session, an agent that skipped the rename, one read only from its
+  host's log) is named by what it was asked: the first three words of
+  the person's first message (dun's notices, the rename nudge,
+  instructions and anything tagged `[dun-acp]` skipped), or, with the ask
+  layer on, its ask's title; a real title wins, and the folder alone is
+  the last fallback (nav/model.ts askedOf, askrows.ts name). Under them,
+  from the icon's left edge, its
   line: what it asks while it waits, "next run 09:00 · …" while
-  scheduled, else the last tool call's `title_for_user`, else its last
-  message. On hover or focus **pin** and **⋯** (the menu) take the cost's
+  scheduled, else the last tool call's `title_for_user`, else that call
+  in plain words ("Edited tools.go", "Ran go test", "Searched for
+  budget", "Read go.dev", "Updated the plan"; an unknown tool its name
+  with spaces for underscores; tools/plain.ts), else its last
+  message. The search finds a row by this name too. On hover or focus **pin** and **⋯** (the menu) take the cost's
   place. The icons, by `activity`: amber ! waiting on you, an amber arc
   working (it turns; still with reduced motion), a part-drawn ring on
   a plan, a clock scheduled, a green check done, a plain ring your turn,

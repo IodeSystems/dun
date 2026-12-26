@@ -12,6 +12,7 @@ import * as wm from "../wm";
 import { upOf, type Activity, type HostLoop, type Logged, type SideCost, type SideNext } from "../recent";
 import type { Job } from "../session";
 import { oneLine, sessionSnippet } from "../sessions";
+import { plainCall, plainTitle } from "../tools/plain";
 import { favKey, type Favorite } from "./favorites";
 import { subParent } from "./tree";
 import { ACTIVE_DEFAULT, Tiers, type Sort } from "./tiers";
@@ -34,9 +35,10 @@ export interface NavSession {
   // The side bar's row (docs/mockups/sidebar.html "Proposed"; recent.ts's side fields):
   activity: Activity; // its status icon, and Waiting on you
   folder: string; // the name's first word: its folder's name
-  short: string; // the rest of the name: its title, three words at most; "" when it has none
+  short: string; // the rest of the name: its title, else what it was asked (askedOf), three words at most; "" when it has neither
+  titled: boolean; // short is its own title (the ask layer's title does not replace it)
   cost?: SideCost; // its spend so far
-  line: string; // under the name: its last tool call's title_for_user; "" when unknown
+  line: string; // under the name: its last tool call's title_for_user, else the call in plain words (tools/plain.ts); "" when unknown
   next?: SideNext; // its next scheduled firing
   parent?: string; // a sub-agent's: its parent session's dund id (its host's row's, else its id "<parent>.<n>")
 }
@@ -114,12 +116,37 @@ export function shortTitle(title: string | undefined, folder: string): string {
   return t.split(/\s+/).slice(0, 3).join(" ");
 }
 
-/** The last tool call's title_for_user (else its title) that a held session's turn made, on one line. */
+/** What starts the session's instructions when they ride in a prompt (internal/acpgw/procenv.go instrBlock), and dun's tag on its own messages (names.go). */
+const NOT_ASKED = ["[Instructions for this session", "[dun-acp]"];
+const notAsked = (t: string) => NOT_ASKED.some((h) => t.includes(h));
+
+/**
+ * What a session was asked, for a row with no title of its own: the
+ * person's first message (held, its first user item; else its host's log
+ * row's first prompt), not dun's or dund's notices, the rename nudge, a
+ * project's instructions or another session's message. "" when none.
+ */
+export function askedOf(s: Pick<Session, "items"> | undefined, l?: Pick<Logged, "prompt">): string {
+  for (const it of s?.items ?? []) {
+    if (it.kind !== "user" || it.instr || it.from || it.auto || !it.text.trim()) continue;
+    if (notAsked(it.text)) continue;
+    return oneLine(it.text);
+  }
+  const p = (l?.prompt ?? "").trim();
+  return p && !notAsked(p) ? oneLine(p) : "";
+}
+
+/** A name's words from what it was asked: its first three, a trailing comma, stop or question mark dropped ("What changed in"). */
+export function askedShort(asked: string, folder: string): string {
+  return shortTitle(asked, folder).replace(/[,.;:!?…]+$/, "");
+}
+
+/** The last tool call that a held session's turn made, on one line: its title_for_user, else the call in plain words (tools/plain.ts plainCall). */
 export function lastToolLine(s: Pick<Session, "tools">): string {
   const ts = Object.values(s.tools);
   for (let i = ts.length - 1; i >= 0; i--) {
     const t = ts[i];
-    const v = typeof t.rawInput?.title_for_user === "string" && t.rawInput.title_for_user.trim() ? t.rawInput.title_for_user : t.title;
+    const v = typeof t.rawInput?.title_for_user === "string" && t.rawInput.title_for_user.trim() ? t.rawInput.title_for_user : t.title?.trim() ? plainCall(t) : "";
     if (v?.trim()) return oneLine(v);
   }
   return "";
@@ -284,8 +311,9 @@ export function navModel(st: NavState, logged: Record<string, Logged[]> = {}, fa
   for (const w of Object.values(st.wins)) if (w.kind === "session" && wm.leafOf(st.layout, w.id)) winOf.set(winSessionKey(w), w.id);
 
   // The side bar's fields, from what the desk holds and its host's row.
-  const side = (n: Omit<NavSession, "activity" | "folder" | "short" | "cost" | "line" | "next" | "parent">): NavSession => {
+  const side = (n: Omit<NavSession, "activity" | "folder" | "short" | "titled" | "cost" | "line" | "next" | "parent">): NavSession => {
     const folder = folderName(n.s.cwd) || n.title;
+    const titled = shortTitle(n.s.title ?? n.l?.title, folder);
     const own = n.held && n.s.connected;
     const parent = n.l?.parent || subParent(n.s.id) || upOf(n.l);
     return {
@@ -293,9 +321,10 @@ export function navModel(st: NavState, logged: Record<string, Logged[]> = {}, fa
       ...(parent ? { parent } : {}),
       activity: activityOf(n),
       folder,
-      short: shortTitle(n.s.title ?? n.l?.title, folder),
+      short: titled || askedShort(askedOf(n.held ? n.s : undefined, n.l), folder),
+      titled: !!titled,
       cost: (own ? n.s.usage?.cost : undefined) ?? n.l?.cost ?? n.s.usage?.cost,
-      line: n.held && n.s.items.length > 0 && saidSinceLastTool(n.s) && !live.has(activityOf(n)) ? "" : (own ? lastToolLine(n.s) : "") || n.l?.line || (n.held ? lastToolLine(n.s) : ""),
+      line: n.held && n.s.items.length > 0 && saidSinceLastTool(n.s) && !live.has(activityOf(n)) ? "" : (own ? lastToolLine(n.s) : "") || (n.l?.line ? plainTitle(oneLine(n.l.line)) : "") || (n.held ? lastToolLine(n.s) : ""),
       next: n.l?.next ?? (n.s.loop?.next ? { from: "gateway", at: n.s.loop.next, every: n.s.loop.every, prompt: n.s.loop.prompt } : undefined),
     };
   };

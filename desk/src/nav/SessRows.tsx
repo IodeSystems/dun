@@ -226,6 +226,7 @@ export interface RowShow {
   dim?: boolean;
   mark?: Activity;
   line?: string;
+  name?: string;
   meta?: string;
   act?: ReactNode;
 }
@@ -248,7 +249,8 @@ export function SessRow({ n, onOpen, ask, now = Date.now(), tree, show }: { n: N
   // Under its folder's header (label short) a row whose title is only the
   // folder's name says nothing by it: its line is its name, on one line,
   // else a dimmed "session".
-  const bare = show?.label === "short" && !n.short;
+  const short = (!n.titled && show?.name) || n.short; // a title of its own, else the ask layer's, else what it was asked
+  const bare = show?.label === "short" && !short;
   const own = bare ? (show?.line ?? rowLine(n, now)) : "";
   const line = show?.brief || own ? "" : showsSnippet(mode, activity === "waiting" ? "waiting" : n.status) ? (show?.line ?? rowLine(n, now)) : "";
   const { handlers, dx } = useRowTouch(n.key, n.held); // one the desk does not hold is not in its list to remove
@@ -292,11 +294,11 @@ export function SessRow({ n, onOpen, ask, now = Date.now(), tree, show }: { n: N
           <StatusIcon activity={activity} bad={n.status === "disconnected"} sub={sub} />
           <span className="navName">
             {show?.label === "short" ? (
-              <span className="navLabel">{bare ? own || <span className="navFolder">session</span> : n.short}</span>
+              <span className="navLabel">{bare ? own || <span className="navFolder">session</span> : short}</span>
             ) : (
               <span className="navLabel">
                 <span className="navFolder">{n.folder}</span>
-                {n.short && (show?.label === "dot" ? " · " : " ") + n.short}
+                {short && (show?.label === "dot" ? " · " : " ") + short}
               </span>
             )}
             {n.subagents > 0 && (

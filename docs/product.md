@@ -112,6 +112,11 @@ person is, at any moment, of what is moving and what needs them.
      holds its own active and recent, and Active's count is for the whole
      folder set, not each folder (Carl 2026-12-26). With the layer off it is one
      Pinned, Active, Recent for the whole bar.
+   - **A row's name and line say what it is** (Carl 2026-12-26: "Yes").
+     A row is named by its title, else what it was asked (the first
+     words of the person's first message, or the ask layer's title for
+     it), else its folder; its line says in plain words what it last did
+     ("Edited tools.go", "Ran go test"), never a tool's id.
 
 ## Model
 
@@ -242,7 +247,7 @@ a sixth is questioned first.
 | **Artifact** | anything owned, versioned and chattable through its owner: a file, document, plan, brief, question | its body (drawn by kind), its versions and their differences, its owner's chat |
 | **Task** | a DAG node: owner, done-when, state, evidence, sub-plan | the plan artifact draws tasks; a task opens its owner's chat |
 | **Status light** | one agent's run and its sub-agents' at a glance | the ring, the centre dot, colour |
-| **List** | a filtered, ranked set of artifacts, tasks or chats, one line each | a filter, an order, a row (status light, name, one line of evidence) |
+| **List** | a filtered, ranked set of artifacts, tasks or chats, one line each | a filter, an order, a row (status light, name, one line of evidence): a chat's row is named by its title, else what it was asked, else its folder, and its line says in plain words what it last did |
 
 Compositions, for example:
 

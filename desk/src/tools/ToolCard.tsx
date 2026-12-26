@@ -15,6 +15,9 @@ import { AgentTerm } from "../term/AgentTerm";
 import { editRows } from "./diff";
 import { failText, isFailed } from "./groups";
 import { readout } from "./readout";
+import { commandOf } from "./argfmt";
+
+export { commandOf };
 
 const FOLD_LINES = 12; // output longer than this shows its first lines
 const FOLD_ROWS = 40; // a diff longer than this, its first rows
@@ -34,16 +37,6 @@ export const kindLabel: Record<string, string> = {
 
 export function statusLabel(s: string) {
   return s === "completed" ? "done" : s === "in_progress" ? "running" : s;
-}
-
-/** The command an execute call ran, from its raw input, if it says one. */
-export function commandOf(t: Pick<ToolCall, "kind" | "rawInput">): string | null {
-  const r = t.rawInput;
-  if (!r || typeof r !== "object") return null;
-  const c = r.command ?? r.cmd;
-  if (typeof c === "string" && c.trim()) return c;
-  if (Array.isArray(c) && c.every((x) => typeof x === "string")) return c.join(" ");
-  return null;
 }
 
 const rel = (p: string, cwd: string) => (p.startsWith(cwd.replace(/\/+$/, "") + "/") ? p.slice(cwd.replace(/\/+$/, "").length + 1) : p);

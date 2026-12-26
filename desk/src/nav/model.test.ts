@@ -3,9 +3,11 @@ import type { HostInfo } from "../hosts";
 import { newSession, sessionState, type Session } from "../session";
 import type { State, Win } from "../store";
 import * as wm from "../wm";
-import { activityOf, costShort, drawerSettle, lastToolLine, navModel, newSessionTarget, paceText, saidSinceLastTool, sessionTip, shortTitle, tiered, todaySpend, whenText, type NavModel, type TierOpts } from "./model";
+import { activityOf, askedOf, barMatch, costShort, drawerSettle, lastToolLine, navModel, newSessionTarget, paceText, saidSinceLastTool, sessionTip, shortTitle, tiered, todaySpend, whenText, type NavModel, type TierOpts } from "./model";
 import { Tiers, type TierRow } from "./tiers";
 import type { Logged } from "../recent";
+import { plainCall, plainTitle } from "../tools/plain";
+import { rowAsk } from "./askrows";
 
 const hosts: HostInfo[] = [
   { name: "far", reachable: false, error: "dial: refused", agents: [] },
@@ -313,6 +315,94 @@ describe("a row's fields", () => {
     expect([n.folder, n.short]).toEqual(["dun", "Sending jobs on"]);
     expect(one(desk(), [log("y")], "y").short).toBe(""); // no title: its folder alone
     expect(shortTitle("dun", "dun")).toBe(""); // a title that is the folder says nothing more
+  });
+
+  it("with no title of its own, names it by what it was asked: its first three words", () => {
+    const n = one(desk(), [log("x", { prompt: "What changed in the notes this week?" })], "x");
+    expect([n.folder, n.short, n.titled]).toEqual(["dun", "What changed in", false]);
+    expect(one(desk(), [log("y", { prompt: "Fix it." })], "y").short).toBe("Fix it"); // a trailing stop dropped
+    const t = one(desk(), [log("z", { title: "Budget notes", prompt: "Which notes mention the budget?" })], "z");
+    expect([t.short, t.titled]).toEqual(["Budget notes", true]); // a real title wins
+    expect(one(desk(), [log("w", { title: "dun", prompt: "Which notes?" })], "w").short).toBe("Which notes"); // a title that is only the folder's is none
+    expect(one(desk(), [log("v", { prompt: "[dun-acp] Not from the person: name this session" })], "v").short).toBe(""); // dun's own: its folder alone
+    expect(one(desk(), [log("u", { prompt: "[Instructions for this session: be brief]" })], "u").short).toBe("");
+  });
+
+  it("a held one is named by the person's first message, past dun's notices and the rename nudge", () => {
+    const st = desk();
+    const s3 = st.sessions["box/fake/s3"];
+    st.sessions["box/fake/s3"] = {
+      ...s3,
+      items: [
+        { kind: "user", text: "[Instructions for this session] be kind" },
+        { kind: "user", text: "Step 2 is ready", auto: true },
+        { kind: "user", text: "from the other one", from: "box/fake/s9" },
+        { kind: "user", text: "[dun-acp] Not from the person: name this session" },
+        { kind: "note", text: "Asked the agent to name this session.", nudge: true },
+        { kind: "user", text: "Summarize the retro notes" },
+        { kind: "user", text: "and the plans" },
+      ],
+    };
+    const n = one(st, [log("s3", { prompt: "older prompt here" })], "s3");
+    expect([n.folder, n.short]).toEqual(["gamma", "Summarize the retro"]);
+    expect(askedOf({ items: [] }, { prompt: "Which links are old?" })).toBe("Which links are old?"); // not held since a reload: its log's
+    expect(askedOf({ items: [{ kind: "user", text: "Step 2 is ready", auto: true }] }, undefined)).toBe("");
+    st.sessions["box/fake/s3"] = { ...st.sessions["box/fake/s3"], title: "Retro summary" };
+    expect(one(st, [log("s3")], "s3").short).toBe("Retro summary"); // its title, once it has one
+    expect(one(desk(), [log("s3")], "s3").short).toBe(""); // nothing asked, no title: its folder alone
+  });
+
+  it("the ask layer's title names a row with no title of its own; a real title wins; a folder-titled ask is none", () => {
+    const n = one(desk(), [log("x", { prompt: "What changed in the notes?" })], "x");
+    const ask = (title: string) => ({ title, root: { cwd: "/home/me/src/dun" }, state: "working", signal: "", needs: [], updated: 0 }) as any;
+    expect(rowAsk(n, ask("Weekly notes digest for Sam"), [], 0).name).toBe("Weekly notes digest");
+    expect(rowAsk(n, ask("/home/me/src/dun"), [], 0).name).toBeUndefined(); // the ask's fallback, its folder: none
+    expect(rowAsk(n, ask("dun"), [], 0).name).toBeUndefined();
+    const t = one(desk(), [log("y", { title: "Budget notes" })], "y");
+    expect(rowAsk(t, ask("Weekly notes digest"), [], 0).name).toBeUndefined();
+  });
+
+  it("search finds a row by the name it was asked by", () => {
+    const n = one(desk(), [log("x", { prompt: "Summarize the retro notes" })], "x");
+    expect(barMatch({ ...n, snippet: "" }, "summarize the")).toBe(true);
+    expect(barMatch({ ...n, snippet: "" }, "digest", "Weekly notes digest")).toBe(true); // the ask layer's name, given as shown
+    expect(barMatch({ ...n, snippet: "" }, "budget")).toBe(false);
+  });
+
+  it("says a call in plain words when it has no title_for_user", () => {
+    const c = (title: string, rawInput?: any, name?: string) => plainCall({ title, rawInput, name });
+    expect(c("file_edit: internal/acp/tools.go", { path: "/w/internal/acp/tools.go" }, "file_edit")).toBe("Edited tools.go");
+    expect(c("edit: a/b.ts")).toBe("Edited b.ts");
+    expect(c("file_edit: the plan", { path: "/home/me/.dun/acp/dun-1/plan.md" }, "file_edit")).toBe("Updated the plan");
+    expect(c("file_read: docs/product.md")).toBe("Read product.md");
+    expect(c("read: x.go")).toBe("Read x.go");
+    expect(c("file_write: launch-checklist.md")).toBe("Wrote launch-checklist.md");
+    expect(c("write: notes/a.md")).toBe("Wrote a.md");
+    expect(c("bash: node --test")).toBe("Ran node --test");
+    expect(c("bash: go test ./internal/... -count=1")).toBe("Ran go test");
+    expect(c("exec", { command: "cd desk && npx vitest run src/nav | tail" }, "exec")).toBe("Ran npx vitest");
+    expect(c("shell: /usr/bin/make test")).toBe("Ran make test");
+    expect(c("bash: dunctl plan import - <<'EOF'")).toBe("Updated the plan");
+    expect(c("file_grep: budget")).toBe("Searched for budget");
+    expect(c("grep", { pattern: "TODO" }, "grep")).toBe("Searched for TODO");
+    expect(c("search: offsite date")).toBe("Searched for offsite date");
+    expect(c("web_fetch", { url: "https://www.example.com/a/b?c=1" }, "web_fetch")).toBe("Read example.com");
+    expect(c("fetch: https://go.dev/doc")).toBe("Read go.dev");
+    expect(c("plan_update: 2")).toBe("Updated the plan");
+    expect(c("plan_add")).toBe("Updated the plan");
+    expect(c("mcp__srv__file_read: a/c.md")).toBe("Read c.md"); // an MCP server's tool, by its own name
+  });
+
+  it("an unknown tool is its name in words, never a snake_case id; a title in words is left as it is", () => {
+    expect(plainTitle("dun_subproject: Fix the login bug")).toBe("Dun subproject: Fix the login bug");
+    expect(plainTitle("srv__make_thing")).toBe("Make thing");
+    expect(plainTitle("Proposed: post to #announce")).toBe("Proposed: post to #announce");
+    expect(plainTitle("Asked you: Which greeting?")).toBe("Asked you: Which greeting?");
+    expect(plainTitle("Read a.go")).toBe("Read a.go");
+    expect(plainCall({ title: "Run tests", name: "Bash", rawInput: { command: "go vet ./..." } })).toBe("Ran go vet"); // another agent's name for the tool
+    const n = one(desk(), [log("x", { line: "file_edit: the plan" })], "x");
+    expect(n.line).toBe("Updated the plan"); // its host's line, in words too
+    expect(lastToolLine({ tools: { a: { id: "a", title: "file_write: pricing.html", status: "completed", content: [], locations: [] } } })).toBe("Wrote pricing.html");
   });
 
   it("takes its cost, line, activity and next from its host's row", () => {

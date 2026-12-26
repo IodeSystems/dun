@@ -155,7 +155,7 @@ const click = (el: Element) => act(() => (el as HTMLElement).click());
 describe("a row shows signals only", () => {
   it("its status icon, its name (its folder, then its title), its cost at the right; its last message under it", () => {
     act(() => root.render(<Rows />));
-    expect(rowBtn("s3").querySelector(".navLabel")!.textContent).toBe("gamma");
+    expect(rowBtn("s3").querySelector(".navLabel")!.textContent).toBe("gamma fix it"); // no title: named by what it was asked
     expect(rowBtn("s1").querySelector(".navLabel")!.textContent).toBe("alpha Alpha");
     expect(rowBtn("s1").querySelector(".navFolder")!.textContent).toBe("alpha");
     expect(rowBtn("s3").querySelector(".navSnip")!.textContent).toBe("fix it");

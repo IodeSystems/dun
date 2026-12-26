@@ -14,12 +14,13 @@ import type { PlanAsk } from "../plans/plans";
 import type { QueueItem } from "../plans/waitqueue";
 import type { Activity } from "../recent";
 import { sessionKey } from "../hosts";
-import type { NavSession } from "./model";
+import { shortTitle, type NavSession } from "./model";
 
 /** What a row carries from the ask layer; each part absent leaves the base's. */
 export interface RowAsk {
   mark?: Activity; // its state as the row's icon: needs you, working, done
   line?: string; // the host's signal
+  name?: string; // the ask's title, three words at most, for a row with no title of its own (what it was asked, as the ask layer has it)
   meta?: string; // the folder row's right: "needs you", how long it has worked
   needs: boolean; // in Needs you
   act?: { label: string; ask: PlanAsk; key: string }; // Review, Answer: what it needs, opened
@@ -52,7 +53,7 @@ export function ageText(updated: number, now: number): string {
 const actLabel = (a: PlanAsk) => (a.kind === "approve" ? "Review" : "Answer");
 
 /** Row n's ask parts: from its ask (the host's AskView), and the queue's items for it (Waiting on you's). */
-export function rowAsk(n: NavSession, a: Ask | undefined, queue: QueueItem[], now: number): RowAsk {
+export function rowAsk(n: Pick<NavSession, "key" | "titled" | "folder">, a: Ask | undefined, queue: QueueItem[], now: number): RowAsk {
   const mine = queue.filter((it) => it.kind === "ask" && sessionKey(it.a.host, it.a.agent, it.a.sessionId) === n.key) as Extract<QueueItem, { kind: "ask" }>[];
   const need = a?.needs.find((x) => x.kind === "ask");
   const first = need?.kind === "ask" ? need.ask : mine[0]?.a;
@@ -62,6 +63,8 @@ export function rowAsk(n: NavSession, a: Ask | undefined, queue: QueueItem[], no
   if (a) {
     out.mark = markOf[a.state];
     if (a.signal) out.line = a.signal;
+    const name = !n.titled && a.title !== a.root.cwd ? shortTitle(a.title, n.folder) : ""; // an ask with no title of its own is titled by its folder
+    if (name) out.name = name;
   } else if (needs) out.mark = "waiting";
   if (needs) out.meta = "needs you";
   else if (a && (a.state === "working" || a.state === "planning")) out.meta = ageText(a.updated, now);

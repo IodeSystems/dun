@@ -386,7 +386,7 @@ export function SideNav({ variant, onDone }: SideNavProps) {
             rows={rows}
             showOf={gr ? recentGroupedShow(gr, askOf) : dimShow}
             foundShow={gr ? foundGroupedShow(gr, askOf) : (_n, recent) => (recent ? { dim: true } : {})}
-            lineOf={gr ? (n) => askOf(n)?.line ?? "" : undefined}
+            lineOf={gr ? (n) => [askOf(n)?.line, askOf(n)?.name].filter(Boolean).join("\n") : undefined}
             folders={!gr}
             all={m.all}
             done={done}
@@ -408,7 +408,7 @@ function recentGroupedShow(gr: Grouped, askOf: (n: NavSession) => RowAsk | undef
   const needs = new Set(gr.needs.map((n) => n.key));
   return (n: NavSession): RowShow => {
     const a = askOf(n);
-    return { label: "short", mark: a?.mark, line: a?.line, meta: a?.meta ?? (needs.has(n.key) ? "needs you" : undefined), brief: needs.has(n.key), dim: true };
+    return { label: "short", mark: a?.mark, line: a?.line, name: a?.name, meta: a?.meta ?? (needs.has(n.key) ? "needs you" : undefined), brief: needs.has(n.key), dim: true };
   };
 }
 
@@ -417,7 +417,7 @@ function foundGroupedShow(gr: Grouped, askOf: (n: NavSession) => RowAsk | undefi
   const needs = new Set(gr.needs.map((n) => n.key));
   return (n: NavSession, recent: boolean): RowShow => {
     const a = askOf(n);
-    return { mark: a?.mark, line: a?.line, meta: a?.meta ?? (needs.has(n.key) ? "needs you" : undefined), dim: recent };
+    return { mark: a?.mark, line: a?.line, name: a?.name, meta: a?.meta ?? (needs.has(n.key) ? "needs you" : undefined), dim: recent };
   };
 }
 
@@ -455,7 +455,7 @@ function RecentPane({ groups, bar, rows, showOf, foundShow, lineOf, folders, all
   rows: (ns: NavSession[], showOf?: (n: NavSession) => RowShow) => ReactNode;
   showOf: (n: NavSession) => RowShow;
   foundShow: (n: NavSession, recent: boolean) => RowShow; // a row the search found
-  lineOf?: (n: NavSession) => string; // the line a row shows beyond its own (the ask layer's), for the search
+  lineOf?: (n: NavSession) => string; // the line and name a row shows beyond its own (the ask layer's), for the search
   folders: boolean; // the search finds a folder's name too (grouping off)
   all: number;
   done: (f: () => void) => () => void;
@@ -661,11 +661,11 @@ function GroupedSessions({ gr, rows, sec, askOf, queue, asksPins, hand, how, don
     ) : undefined;
   const base = (n: NavSession, a: RowAsk | undefined): RowShow => {
     const need = needs.has(n.key);
-    return { mark: a?.mark, line: a?.line, meta: a?.meta ?? (need ? "needs you" : undefined), brief: need };
+    return { mark: a?.mark, line: a?.line, name: a?.name, meta: a?.meta ?? (need ? "needs you" : undefined), brief: need };
   };
   const needsShow = (n: NavSession): RowShow => {
     const a = askOf(n);
-    return { label: "dot", mark: a?.mark, line: a?.line, act: act(n, a) };
+    return { label: "dot", mark: a?.mark, line: a?.line, name: a?.name, act: act(n, a) };
   };
   const folderShow = (n: NavSession): RowShow => ({ ...base(n, askOf(n)), label: "short" });
   const shownFolders = gr.folders.filter((f) => f.pinned || f.rows.length > 0);

@@ -4,6 +4,18 @@
 // other tool's arguments as pretty JSON; a command's exit line read off
 // its output.
 
+import type { ToolCall } from "../session";
+
+/** The command an execute call ran, from its raw input, if it says one. */
+export function commandOf(t: Pick<ToolCall, "kind" | "rawInput">): string | null {
+  const r = t.rawInput;
+  if (!r || typeof r !== "object") return null;
+  const c = r.command ?? r.cmd;
+  if (typeof c === "string" && c.trim()) return c;
+  if (Array.isArray(c) && c.every((x) => typeof x === "string")) return c.join(" ");
+  return null;
+}
+
 /**
  * The words of a plain command, each as written (its quotes kept): null
  * when the shell would do more than run one program (a pipe, a list, a
