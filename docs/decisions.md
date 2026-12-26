@@ -11714,3 +11714,7 @@ building, listed for veto:
 ## Your asks and Tasks are docked, below the side bar's line (Carl 2026-12-26)
 
 Above the line they filled the phone's upper part and Active was out of view; they are now the docked part's first sections, before Scheduled, in both bars (grouping off and on), their content, counts and folds unchanged (docs/dun-acp.md "The side bar (as built)").
+
+## The Asks view goes ahead of c and d: no mode, its benefits on the desk (Carl 2026-12-26)
+
+Carl, on the side bar's Asks entry: "Clicking on asks gets me to a bad state - is this the asks mode or is it a window to active asks? It looks like a mode switch that makes back confusing." And: "I don't want the mode. I want the benefits of the mode to be tastefully folded into the desk." So phase g of docs/notes/desk-asks.md moves ahead of c and d: the Asks view, its switch (`dun-acp.asksView`, now ignored), its phone layout, the side bar's Asks entry and the empty desk's Switch to Asks are removed, with the goals' Asks scripts, its walks and its flow graphs. The ask layer the desk reads (askSafe, AskLayer, the grouping, Needs you, the asks' model) stays. c (the ask's tree under its row) and d (the title bar's waiting line) go on, on the desk alone, with the inventory's other rows not yet done (docs/notes/desk-asks.md "Phase g, ahead of c and d"). The principle is docs/product.md 12: the desk is the base; asks enhance it.

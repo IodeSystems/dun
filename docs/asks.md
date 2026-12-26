@@ -963,6 +963,12 @@ children can ask parents for more context."
 
 ### The Asks view (as built, phase 1)
 
+**Removed 2026-12-26** (Carl: "I don't want the mode. I want the benefits
+of the mode to be tastefully folded into the desk."): the view, its
+switch and its phone layout are gone, and what it did is folded into the
+desk's own surfaces (docs/product.md principle 12; docs/notes/desk-asks.md
+phase g). What follows is the record of what it was.
+
 desk/src/asks/: model.ts (the derivation, pure), data.ts (what it reads,
 the route, starting an ask), AsksView.tsx (the laptop's rail, list and
 open ask; the phone's one list), AskPane.tsx (an ask open), toggle.ts (the

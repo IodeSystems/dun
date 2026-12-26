@@ -3975,6 +3975,17 @@ gateway's (The side bar's data, below).
   side bar's settings are in the Keyboard shortcuts table, found in the
   switcher (by name, or ?), on the phone as on the desktop (Back closes
   it there).
+- **No Asks entry** (Carl 2026-12-26: "I don't want the mode. I want the
+  benefits of the mode to be tastefully folded into the desk."): the
+  side bar's first row was **Asks**, a switch to the Asks view in place
+  of the desk, on the laptop and in the phone's drawer; it, the view, its
+  phone layout and the empty desk's Switch to Asks are gone, and
+  **Overview** is the first row. A browser that kept the switch on
+  (`dun-acp.asksView`) gets the desk. With something waiting, the empty
+  desk says "N need you" and offers **Answer them one at a time** (the
+  queue). What the view did that the desk does not yet (an ask's tree
+  under its row, the title bar's waiting line) is folded into the desk's
+  own surfaces: docs/notes/desk-asks.md phase g.
 - **Usage & Cost**: above Waiting on you, beside **Overview**, a single
   row that is one click from the window in both places the side bar is
   drawn (the rail and the phone's drawer, which closes on the click):
@@ -4141,7 +4152,7 @@ gateway's (The side bar's data, below).
   (52px a session, 40px a bottom row); its hover-only actions show.
   **No panes and no line** (Carl 2026-12-26: stacked, they fit a phone
   at no split): the drawer's session area is one column that scrolls
-  (`nav.css`, `.phone .pDrawer`): Asks, Overview, Usage & Cost, Waiting
+  (`nav.css`, `.phone .pDrawer`): Overview, Usage & Cost, Waiting
   on you (Needs you), Pinned, Active, then Recent, its heading and
   search stuck at the column's top while its rows go by, then the docked
   sections (Your asks, Tasks, Scheduled, Background, Windows, Hosts),

@@ -2,6 +2,10 @@
 question: Does the Asks list still change state when nothing happened, on the lists path and on the host's model?
 source: phase 0 step 4 (docs/product.md "Phase 0, step by step"; docs/model.md), 2026-12-23
 ---
+(2026-12-26: the Asks view, its trace, model/trace.ts, and `--view asks` /
+`UX_ASKS_DATA` are gone with that view, docs/notes/desk-asks.md phase g;
+what follows is the record.)
+
 Measured in the sandbox with p0-budgets' checks (docs/notes/budgets.md):
 ux/goals/budgets.md on the `empty` fixture, `--view asks --script`,
 1440x900. That is a new ask in drafts that plans two steps and proposes a

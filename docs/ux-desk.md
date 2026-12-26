@@ -81,8 +81,10 @@ picture with it, to one screen (the phone's back and forth).
 A walk with `"stub": "play"` is answered by the play stub (below) in place
 of the scripted flows, and its `"fixtures"` are loaded as play loads them:
 the real product used on recorded sessions, for mockups made from the
-real components (Carl 2026-12-22: no hand-made HTML). `asks-chat-first`
-and `asks-before` are the Asks view's after and before.
+real components (Carl 2026-12-22: no hand-made HTML). The Asks view's
+walks (`asks-chat-first`, `asks-before`, `desk-asks-view`) were retired
+with that view (docs/notes/desk-asks.md phase g); `desk-asks` is the
+desk's.
 
 - **No fixed sleeps.** A MutationObserver in every document reports each
   change through a binding; a wait looks again on each change. Before a
@@ -159,7 +161,8 @@ also a place to use the real product:
 boots the walks' container (the same image, `--network none`, the same
 inside.sh `up`), with the stub answering anything (`ux llm -play`,
 tools/ux/playflow.go), and prints a link. Open it in your browser and use
-the desk: the old view and the Asks view. Ctrl-C removes the container.
+the desk (the Asks view is gone: docs/notes/desk-asks.md phase g). Ctrl-C
+removes the container.
 
 - **The way in.** The container has no network, so the gateway's port is a
   unix socket in a directory shared with the host (`ux forward` inside),
@@ -278,7 +281,9 @@ session?" (internal/acpgw pin.go), which a fixture's sessions should not.
 
 ## Trials: an agent, or the script, gets a task done (Carl 2026-12-22)
 
-`bin/ux-desk trial ux/goals/<goal>.md FIXTURE [--view asks|old] [--script]`
+`bin/ux-desk trial ux/goals/<goal>.md FIXTURE [--view old] [--script]`
+(the desk; a goal's `## Script: asks`, the Asks view's, was retired with
+that view)
 boots the machine on the fixture (as play does), opens one headless Chrome
 in it (tools/uxdesk/browse.mjs, the walk's own browser code in
 browser.mjs) and gives the driver a tiny CLI, `RUN/b`, that acts only

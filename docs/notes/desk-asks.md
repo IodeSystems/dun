@@ -27,13 +27,15 @@ Carl's of 2026-12-25:
   Active, Recent for the whole bar.
 
 This note maps the Asks view (desk/src/asks/, its switch asks/toggle.ts,
-App.tsx's branch) onto the desk. Phase a (the boundary and its proof) and
-phase b (the rows grouped by folder, behind a setting) are built (below);
-the rest is design.
+App.tsx's branch) onto the desk. Phase a (the boundary and its proof),
+phase b (the rows grouped by folder, behind a setting), phase e (Pinned,
+active, recent) and phase g (the Asks view removed, moved ahead of c and
+d at Carl's word on 2026-12-26) are built (below); the rest is design.
 
-- **Today:** docs/graphs/desk-asks/desk-asks-today.yaml. These are the 30
-  nodes the Asks view and the desk surfaces it overlaps are made of. All
-  are current, and every edge is an import the code has.
+- **Today:** docs/graphs/desk-asks/desk-asks-today.yaml. These were the
+  30 nodes the Asks view and the desk surfaces it overlaps were made of;
+  since phase g the Asks view's nine are gone and 21 are left. All are
+  current, and every edge is an import the code has.
 - **The change:** docs/graphs/desk-asks/desk-asks.yaml, in phases a to h.
   To draw the diff:
 
@@ -209,9 +211,11 @@ Two ways to run them:
   - baseproof.test.tsx runs it with every request 404, and checks that
     an ask on a host with no asks stops "Reading…".
   - baseproof.throw.test.tsx runs it with every ask part throwing (mocked
-    modules) and checks that each throw was held where expected. It also
-    checks that a broken Asks view gives the desk back, now and on
-    reload, and that the error screen's Try again draws Sessions.
+    modules) and checks that each throw was held where expected, and that
+    the error screen's Try again draws the desk again. Until phase g it
+    also checked that a broken Asks view gave the desk back; since g both
+    files check that a browser that kept the switch on
+    (`dun-acp.asksView=on`) gets the desk.
   - Not yet: late data, and the other flows (a folder added, a tab moved,
     a reconnect).
 - **Sandbox:** a fixture variant with no ask records (the empty and site
@@ -279,13 +283,17 @@ at both widths before the Asks-view piece is removed.
 | the waiting line, "Waiting on fix-signup › add-tests" (AskPanel, waitOf) | the row's line, and the title bar's "N waiting on you" slot (ChatAsks WaitingLink) | the row: last tool line; the slot: "N waiting on you", hidden at 0 | the row's line is the host's signal; the slot reads "Waiting on fix-login · idle" with Open on the deepest node (phases b, d) | no | stream-waiting old |
 | the up-link chain (chatUpLink) | the title bar (UpLink) | the chain from the model, each a link (the Asks view hides it) | nothing | **done** | stream-child old |
 | New ask from a context (NewAsk, lastFolder) | Today's + and a Projects folder's start | a new session, in the folder picked | nothing; the folder is the context | **done** | new-ask old, fresh-start old, instant-open old |
-| the phone's one list (AsksPhone) | the phone's drawer (Phone, the side bar as a drawer) | the side bar's rows | the same rows as b to e, nothing of its own (phase f) | after b to e | every flow at 390x844 |
+| the phone's one list (AsksPhone) | the phone's drawer (Phone, the side bar as a drawer) | the side bar's rows; the separate list went in g | the same rows as b to e, nothing of its own (phase f) | after b to e | every flow at 390x844 |
 | stream tabs beside the ask's chat (ChatTabs) | the tiles' tabs (TabStrip) | any chat opens as a tab beside the others, split and resized | nothing | **done** | stream-child old |
 | the fixed pane: one item at a time (FocusPane, DiscussMain) | resource tabs (ResourceWin, InThisChat) | each resource with its own chat, several at once | nothing | **done, better** (product.md gaps) | discuss-artifact old, finished-ask old |
 | the ask's needs bar: Approve, Send back, Withdraw (NeedsBar) | a proposal's resource tab (ResourceWin with AskAnswerBar), the queue (QueueView) | the answer bar on the proposal's tab; the queue one at a time | nothing; the row's Review opens the tab | **done** | approve-proposal old, revise-proposal old, withdraw-proposal old |
 | the artifacts list (artifactsOf) | the In this chat row | the chat's files, proposals, questions, jobs | nothing | **done** | discuss-artifact old |
 
-Eight of thirteen are done on the desk today. The real work is the
+| a pending change on its row: "Approve · sending…", refused "Not done: approve · why" with Retry (AskRow, asks/data.ts overlayChanges) | the row's line (SessRow, nav/askrows.ts) | nothing: the queue and the answer bar say a refusal where it was made | the row's line from overlayChanges (kept, tested in model/changes.test.tsx) | no | approve-proposal old |
+| a running step's time against its box, "12m of 20m", "past its 20m" (box.tsx BoxTime) | the row's word in the cost's place (askrows.ts) | how long the ask has worked ("12m") | its box beside it, from the step's boxAt (box.tsx is in git at 200264e2) | no | budgets |
+| "+ artifacts" on a file or link a chat names, kept per ask on the gateway's pins (refs/adder.ts, asks/data.ts useAdded) | In this chat | the chat's files, as it names them | a pin from In this chat, if it is still wanted | no | discuss-artifact old |
+
+Eight of sixteen are done on the desk today; the last three rows were found when the Asks view went (g), being only its own. The real work is the
 rows grouped by folder with their marks (b), the tree from the model
 (c), the title bar's line (d) and Pinned, active, recent (e, built). All four relabel or regroup something the desk already draws.
 
@@ -297,8 +305,8 @@ before the surface goes.
 
 | surface | duplicated by | what only it does | so |
 |---|---|---|---|
-| the Asks view (and its switch, the side bar's Asks entry, EmptyDesk's Switch to Asks) | b to f | nothing once the inventory's rows pass | removed in g |
-| AsksPhone, the separate phone layout | the phone's drawer (f) | nothing | removed in g |
+| the Asks view (and its switch, the side bar's Asks entry, EmptyDesk's Switch to Asks) | b to f | what c and d bring, and the rows the inventory still lists as not done | **removed** (g, 2026-12-26, ahead of c and d) |
+| AsksPhone, the separate phone layout | the phone's drawer (f) | nothing | **removed** (g, 2026-12-26) |
 | the side bar's Waiting on you section | Needs you rows | a pinned queue item; a live permission request of a session that is not an ask | the permission request is its session's row (waiting) in Needs you, and in its folder; pins become the row's pin; an answered item is Needs you's dimmed tail, not gone; removed in h |
 | the side bar's Your asks section | an ask's row | none in the section | removed in h |
 | the Your asks window (YourAsksView, AskItemView) | partly, the Done rows | the person's own requests with Accept, Drop and Reopen; the journal; search over words and resolutions | **kept**, opened from a chat's title bar and the switcher |
@@ -328,8 +336,43 @@ setting is in localStorage.
 | **e. Pinned, active, recent** (built; was Recently cleared) | Today and Earlier become Active (all that need the person plus the latest 10, a setting) and Recent (the rest, whole, dimmed, newest first); with the layer on each folder's active rows then its recent ones; a cleared row moves only at rest | in both layer states: nothing disappears is the desk's rule, not the layer's; the rows are the ones already drawn, dimmed; closed sessions, in no section before, are in Recent | a done ask and a closed session each in Recent, dimmed, after the bar rests; a row opened from Recent back in Active; blind at both widths | revert |
 | *flip* | the setting defaults on | b to e passed blind | the old scripts again with the default | default off again |
 | **f. The phone** | nothing new: the drawer carries b to e; a boundary per window from a (built) | | every flow above at 390x844, blind | the setting |
-| **g. The Asks view goes** | AsksView, AskPane, toggle.ts, App's branch, the Asks entry, EmptyDesk's Switch to Asks; the asks scripts retire to the old (desk) ones | everything it did is on the desk (the inventory) | the full blind set on the desk; graphview with the asks flows' graphs retired | revert; a browser with dun-acp.asksView=on just gets the desk (the key is ignored) |
+| **g. The Asks view goes** (built 2026-12-26, ahead of c and d) | AsksView, AskPane, toggle.ts, App's branch, the Asks entry, EmptyDesk's Switch to Asks; the asks scripts retire to the old (desk) ones | the desk never depended on it; what it did that the desk does not yet (c, d, and the rows below) is listed to fold in | baseproof with the key on; graphview with the asks flows' graphs retired; the blind set on the desk still to walk | revert; a browser with dun-acp.asksView=on just gets the desk (the key is ignored) |
 | **h. The duplicates go** | Waiting on you and Your asks sections, the Plans window's list, Tasks; Overview only once a node's waits show on its tree | their unique parts are homed (the reverse list) | the queue and Your asks window still reachable; F3 and F17's flows | revert |
+
+**Phase g, ahead of c and d (Carl 2026-12-26, about 11:30 PST).** The
+order was c and d first, then g once every inventory row passed. Carl, on
+the side bar's Asks entry: "Clicking on asks gets me to a bad state - is
+this the asks mode or is it a window to active asks? It looks like a mode
+switch that makes back confusing." And: "I don't want the mode. I want the
+benefits of the mode to be tastefully folded into the desk." So g went
+first:
+- **Gone:** asks/AsksView.tsx (and AsksPhone in it), asks/AskPane.tsx,
+  asks/toggle.ts, asks/box.tsx, asks/focus.ts, asks/asks.css,
+  Splitter.tsx, model/trace.ts, App's branch and its boundary, main.tsx's
+  onReset to the switch, the side bar's Asks entry (Overview is first
+  now), EmptyDesk's Switch to Asks (with something waiting it offers
+  "Answer them one at a time", the queue), the chat's hidden up-link and
+  resource tabs in that view, the "+ artifacts" adder, and the
+  view-only parts of asks/data.ts and asks/model.ts (the route, new asks,
+  the rail, the groups and counts). uxstate.ts takes the desk's selection
+  only; tools/uxdesk/browse.mjs and bin/ux-desk take `--view old` only,
+  and the sims run on the desk. The goals' `## Script: asks` sections,
+  the walks desk-asks-view, asks-chat-first and asks-before, the scenario
+  desk-asks-view, and the graphs flow-*-asks and the stream flows (their
+  screens were the Asks view's panel) are retired; graphview accepts the
+  view `old` only.
+- **Kept:** everything the desk reads: the ask layer (asklayer.tsx,
+  AskLayer, askSafe), the grouping setting, Needs you, nav/askrows.ts,
+  model/asks.ts and the asks' shapes, Your asks, the queue, the Plans
+  window, resource tabs.
+- **A browser that kept the switch on** (`dun-acp.asksView=on`) gets the
+  desk; the key is ignored, not cleared. baseproof.test.tsx and
+  baseproof.throw.test.tsx check it at both widths.
+- **Still to fold into the desk:** c (the ask's tree under its row) and
+  d (the title bar's waiting line, whose words were model.ts waitWords:
+  in git at 200264e2) go on as planned, on the desk alone; and the
+  inventory's rows not done (above). No blind walk of the desk at both
+  widths was run for g.
 
 **Phase b, as built.** The setting is the side bar's "Group by what was
 asked" (nav/grouping.ts, localStorage `dun-acp.navGroupByAsk`, off by

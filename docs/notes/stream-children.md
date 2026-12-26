@@ -10,9 +10,13 @@ one step), F12 (done) and F17 (what is happening), and the composer's
 spend roll-up. It also serves tenet 7, "every conversation in its place".
 
 The graphs are in docs/graphs/stream-children/. `streams.yaml` is the code
-today. `flow-stream-child-today.yaml` is the person's walk today.
-`stream-children.yaml` and `flow-stream-child.yaml` are the proposal,
-each change marked with its phase. To draw the diff:
+today. `stream-children.yaml` is the proposal, each change marked with
+its phase. The flows (`flow-stream-child-today.yaml`,
+`flow-stream-delegated-today.yaml`, `flow-stream-waiting-today.yaml` and
+the proposal's `flow-stream-child.yaml`) walked the Asks view's panel and
+tabs, and went with that view on 2026-12-26 (docs/notes/desk-asks.md
+phase g), with the structure nodes that drew them; on the desk, an ask's
+streams are its row's tree (desk-asks phase c). To draw the diff:
 
     bin/graph-view --base docs/graphs/stream-children/streams.yaml \
                    --change docs/graphs/stream-children/stream-children.yaml
