@@ -51,7 +51,9 @@
 .pTitle span { font-size: var(--fs-sm); }
 .pIcon { border: 0; border-radius: var(--r-4); display: inline-flex; align-items: center; justify-content: center; position: relative; padding: 0 var(--sp-3); color: var(--text-2); }
 .pIcon.on { color: var(--accent); }
-.pCount span { min-width: 24px; height: 24px; padding: 0 4px; border: 2px solid currentColor; border-radius: 6px; display: inline-flex; align-items: center; justify-content: center; font-size: var(--fs-sm); font-weight: 700; }
+/* the chat's details at the far right (artifact/ChatDetails.tsx DetailsButton): its icon, a quiet count, the wait dot */
+.pHead .pDetailsBtn { min-height: 44px; gap: 3px; color: var(--text-2); }
+.pHead .pDetailsBtn > .detailsDot { top: 9px; right: 4px; }
 
 .pBody { flex: 1 1 auto; min-height: 0; display: flex; background: var(--panel); }
 .pWin { flex: 1 1 auto; min-width: 0; display: flex; }
@@ -87,8 +89,6 @@
 
 .pHead { touch-action: pan-y; user-select: none; -webkit-user-select: none; }
 .pHead .pIcon { padding: 0 8px; }
-.pCount { position: relative; }
-.pBadge { position: absolute; top: 2px; right: 0; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--wait); color: #1b1408; font-size: var(--fs-xs); font-weight: 700; line-height: 18px; text-align: center; }
 
 /* the overview */
 .pOverview { position: absolute; left: 0; right: 0; top: 0; bottom: calc(var(--navh) + env(safe-area-inset-bottom)); z-index: 55; display: flex; flex-direction: column; background: #0c0d11; padding-top: env(safe-area-inset-top); }

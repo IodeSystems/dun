@@ -1452,6 +1452,7 @@ async function hostsAnswer(): Promise<Response> {
 const DESK_KEY = "dun-acp.hostless.desk.";
 const FAV_KEY = "dun-acp.hostless.favorites";
 const PIN_KEY = "dun-acp.hostless.pinned";
+const OPENED_KEY = "dun-acp.hostless.opened";
 
 /** Keeps a value of the desk's in this browser: sealed under the unlock's wrap while it is open (vault.ts), else as it is. */
 async function putKept(key: string, v: string) {
@@ -1489,6 +1490,14 @@ export async function hfetch(path: string, init: RequestInit = {}): Promise<Resp
       return new Response(String(init.body ?? ""), { headers: { "Content-Type": "application/json" } });
     }
     return new Response((await getKept(PIN_KEY)) ?? '{"pinned":[]}', { headers: { "Content-Type": "application/json" } });
+  }
+  if (p === "/opened") {
+    // What the person opened from each chat (artifact/opened.ts): this browser's, as the pins are.
+    if ((init.method ?? "GET").toUpperCase() === "PUT") {
+      await putKept(OPENED_KEY, String(init.body ?? ""));
+      return new Response(String(init.body ?? ""), { headers: { "Content-Type": "application/json" } });
+    }
+    return new Response((await getKept(OPENED_KEY)) ?? '{"opened":[]}', { headers: { "Content-Type": "application/json" } });
   }
   if (p === "/desks") return json(Object.keys(localStorage).filter((k) => k.startsWith(DESK_KEY)).map((k) => k.slice(DESK_KEY.length)));
   if (p.startsWith("/desks/")) {

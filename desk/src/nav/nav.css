@@ -211,6 +211,11 @@ button.navB:hover { background: var(--hover); }
 /* the drawer: the same sections, a 13px icon, taller rows; touch has no
    hover, so a host's buttons and an agent's "new session" show beside them */
 .pDrawer .navHead { padding: 10px 8px; gap: 4px; }
+/* Windows · N: the open windows (the phone's overview), under the top row */
+.navWindows { display: flex; align-items: center; gap: 8px; min-height: 44px; margin: 0 8px 4px; padding: 0 10px; border: 0; border-radius: var(--r-2); background: none; color: var(--text-2); font: inherit; font-size: var(--fs-body); text-align: left; cursor: pointer; }
+.navWindows:hover { background: var(--hover); }
+.navWindowsN { color: var(--faint); font-variant-numeric: tabular-nums; }
+.navWindowsWait { margin-left: auto; color: var(--wait); font-size: var(--fs-sm); }
 .pDrawer .navSwitch { height: 44px; font-size: var(--fs-ui); }
 .pDrawer .navHead .navToggle { width: 44px; height: 44px; }
 .pDrawer .navBody { font-size: var(--fs-body); }

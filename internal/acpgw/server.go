@@ -274,6 +274,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.serveFavorites(w, r) // favorites.go
 	case r.URL.Path == "/pinned":
 		s.servePinned(w, r) // pinned.go
+	case r.URL.Path == "/opened":
+		s.serveOpened(w, r) // opened.go
 	default:
 		s.serveDesk(w, r)
 	}

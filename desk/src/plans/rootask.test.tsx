@@ -112,12 +112,10 @@ describe("a main agent's ask node", () => {
     // After the message it came with (the log is drawn newest first).
     const rows = [...log.children].map((c) => c.className);
     expect(rows.indexOf("msg askLine")).toBeLessThan(rows.indexOf("msg agent"));
-    // The question is nowhere else in the window but its name in the
-    // "In this chat" row (docs/product.md, Carl 2026-12-24: every resource
-    // a chat waits on is listed there, and opens as a tab).
-    const outside = [...host.querySelector(".pane.session")!.children].filter((c) => !c.contains(log) && !c.matches(".inChat"));
+    // The question is nowhere else in the window (the chat's details list
+    // it under Needs you, behind the title bar's button: ChatDetails.tsx).
+    const outside = [...host.querySelector(".pane.session")!.children].filter((c) => !c.contains(log));
     expect(outside.map((c) => c.textContent).join(" ")).not.toContain("Which database?");
-    expect(host.querySelector(".inChat .inChatItem")!.textContent).toBe("Which database?needs you");
     act(() => btn(".askLine button", "answer")!.click());
     expect(store.get().wins[store.PLANS_WIN]).toMatchObject({ view: { queue: "hz\npa3", of: "hz/dun/d0" } });
   });

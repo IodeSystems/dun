@@ -27,6 +27,7 @@ import { reasonLabel, type Archived, type Reason } from "./close/close";
 import * as child from "./agents/child";
 import { plansNow, refreshPlans } from "./plans/plans";
 import type { Res } from "./artifact/res";
+import { noteOpened } from "./artifact/opened";
 
 export type { AgentInfo, HostInfo } from "./hosts";
 
@@ -1876,9 +1877,16 @@ export function openArtifact(host: string, ask: string, n: number, name: string)
  * its tabs a strip under the title bar. A job opens in its tool window,
  * placed the same way. Closing a tab closes only the view.
  */
-export function openResource(of: string, r: Res) {
+/**
+ * Opens r, a resource of chat of, as a tab beside the chat. It is recorded
+ * as opened from the chat (artifact/opened.ts: the chat's details list only
+ * what the person opened); keep false opens what the details list anyway
+ * (its jobs), unrecorded.
+ */
+export function openResource(of: string, r: Res, keep = true) {
   const s = state.sessions[of];
   if (!s) return;
+  if (keep) void noteOpened(of, { ...r, host: r.ask?.host ?? s.host });
   if (r.kind === "job" && r.job) {
     const id = "tool:" + of + ":job:" + r.job.owner + ":" + r.job.id;
     if (state.wins[id] && wm.leafOf(state.layout, id)) return void layout((l) => wm.activate(l, id));

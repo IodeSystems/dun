@@ -12,6 +12,7 @@ import * as store from "../store";
 import { getTheme, nextTheme, setTheme } from "../theme";
 import { IconSidebar, navKey, newSession } from "./SideNav";
 import { runAction } from "../debug/actions";
+import { openBug } from "../debug/BugDialog";
 import { SystemSwitch } from "./SystemSwitch";
 
 const mac = typeof navigator !== "undefined" && navigator.platform.startsWith("Mac");
@@ -84,10 +85,13 @@ export function InstallRow({ offer, className = "navFootRow" }: { offer: Offer; 
  * The side bar's last line (Carl's mockup): today's spend (model.ts
  * todaySpend), then Theme and Debug; above it, only when there is one,
  * the install offer and, signed in with OIDC, the email and Log out.
- * Report a bug is the floating ReportFab, not this line.
+ * Report a bug is the floating ReportFab on a desktop, not this line; on a
+ * phone it is here (Report) and in the chat's details' options: floating,
+ * it sat over the messages.
  */
 export function NavFoot({ spent, onDone }: { spent: string; onDone?: () => void }) {
   const auth = store.useStore((s) => s.auth);
+  const phone = store.useStore((s) => s.phone); // the phone has no floating report button: it sat over the messages
   const offer = useInstallOffer();
   const [theme, setThemeNow] = useState(getTheme);
   const done = (f: () => void) => () => {
@@ -129,6 +133,11 @@ export function NavFoot({ spent, onDone }: { spent: string; onDone?: () => void 
         <button className="navFootBtn" onClick={done(() => runAction("debug.toggle"))} title="The debug panel: network, rendering, timings, errors (also in Ctrl K)">
           Debug
         </button>
+        {phone && (
+          <button className="navFootBtn" onClick={done(() => openBug())} title="Report a bug: what happened, with the debug report">
+            Report
+          </button>
+        )}
       </div>
     </div>
   );

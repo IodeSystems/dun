@@ -1,9 +1,9 @@
 // @vitest-environment happy-dom
 // Every resource is a node with its own chat, opened as a tab (Carl
 // 2026-12-24; docs/product.md "Every resource is a node with its own chat,
-// opened as a tab"; the resource-tabs mockup): a chat lists its resources
-// in one quiet "In this chat" row; a reference in a message or that row
-// opens it as a tab beside the chat, never inline and never in place of
+// opened as a tab"; the resource-tabs mockup): a reference in a message or
+// in the chat's details (ChatDetails.tsx; details.test.tsx) opens it as a
+// tab beside the chat, never inline and never in place of
 // the chat; one already open is focused; the tab is the resource, its
 // version line and its own chat, whose composer ("Ask about <name>…")
 // talks to that chat and never to the main one; the tabs carry a status
@@ -24,7 +24,9 @@ import { resetPlansForTest, setPlansForTest } from "../plans/plans";
 import { resetFolds } from "../nav/fold";
 import { putAnswer, resetAnswers } from "../refs/resolve";
 import { parseCand } from "../refs/scan";
-import { fileVersion, newText, resourcesOf, saidCount } from "./res";
+import { fileVersion, newText, saidCount } from "./res";
+import { ChatDetails } from "./ChatDetails";
+import { setOpenedForTest } from "./opened";
 import { askVersion, fileVersionLine, resDot, resNew } from "./ResourceWin";
 
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
@@ -75,6 +77,7 @@ function mainChat(): Session {
 }
 
 beforeEach(() => {
+  setOpenedForTest([]);
   resetPlansForTest();
   resetChatAsksForTest();
   resetFolds();
@@ -122,8 +125,15 @@ afterEach(() => {
 });
 
 const resWins = () => Object.values(store.get().wins).filter((w) => w.kind === "artifact" || w.kind === "tool");
-const rowItems = () => [...host.querySelectorAll<HTMLButtonElement>(".inChat .inChatItem")];
-const item = (name: string) => rowItems().find((b) => b.firstChild?.textContent === name)!;
+const rowItems = () => [...host.querySelectorAll<HTMLButtonElement>(".chatDetails .cdOpen")];
+const item = (name: string) => rowItems().find((b) => b.querySelector(".cdText")?.textContent === name)!;
+/** The chat with its details beside it, as a desktop's tile draws them. */
+const withDetails = () => (
+  <>
+    <SessionTile skey={MAIN} />
+    <ChatDetails skey={MAIN} />
+  </>
+);
 const leafOf = (id: string) => wm.leafOf(store.get().layout, id);
 const shown = (id: string) => {
   const l = leafOf(id);
@@ -134,37 +144,13 @@ const type = (el: HTMLTextAreaElement, v: string) => {
   el.dispatchEvent(new Event("input", { bubbles: true }));
 };
 
-describe("the In this chat row", () => {
-  it("lists the chat's resources once each, made first, then what waits on you, its jobs and the files it named", () => {
-    act(() => root.render(<SessionTile skey={MAIN} />));
-    expect(host.querySelector(".inChat .inChatH")!.textContent).toBe("In this chat");
-    expect(rowItems().map((b) => b.textContent)).toEqual(["announce.md", "the postneeds you", "make buildrunning", "links.json"]);
-    // One quiet row: above the log, not in it.
-    expect(host.querySelector(".log")!.contains(host.querySelector(".inChat"))).toBe(false);
-  });
-
-  it("is not drawn when the chat has nothing", () => {
-    store.set((st) => ({ sessions: { ...st.sessions, [MAIN]: newSession("d0", "dun", "/w/site", "hz") } }));
-    setPlansForTest("hz", { asks: [] });
-    act(() => root.render(<SessionTile skey={MAIN} />));
-    expect(host.querySelector(".inChat")).toBeNull();
-  });
-
-  it("is pure over the session, the asks and the plan", () => {
-    const s = mainChat();
-    const plan = { session: "d0", agent: "dun", sessionId: "d0", cwd: "/w/site", host: "hz", goal: "", closed: 0, total: 1, asks: 0, spawnedBy: "", tracked: [], steps: [{ id: "1", title: "x", status: "doing", needs: [], files: ["notes/plan.md", "*.tmp"], result: "/w/site/.dun/report.md" }] } as any;
-    const r = resourcesOf(s, [], [plan], ["/w/site/announce.md"]);
-    expect(r.map((x) => [x.key, x.made])).toEqual([
-      ["file:/w/site/announce.md", "wrote"],
-      ["file:/w/site/notes/plan.md", "wrote"],
-      ["job:main:14", undefined],
-    ]);
-  });
-});
-
 describe("a reference opens as a tab", () => {
-  it("from the row: beside the chat, the chat left where it is; opened again, its tab is focused", () => {
-    act(() => root.render(<SessionTile skey={MAIN} />));
+  it("from the details: beside the chat, the chat left where it is; opened again, its tab is focused", () => {
+    setOpenedForTest([
+      { chat: MAIN, key: "file:/w/site/announce.md", kind: "file", name: "announce.md", made: "wrote", at: "2026-12-24T09:59:00Z" },
+      { chat: MAIN, key: "ask:pa1", kind: "proposal", name: "the post", host: "hz", at: "2026-12-24T09:58:00Z" },
+    ]);
+    act(() => root.render(withDetails()));
     act(() => item("announce.md").click());
     const [w] = resWins();
     expect(w).toMatchObject({ kind: "artifact", of: MAIN, path: "/w/site/announce.md", made: "wrote", name: "announce.md" });
@@ -195,7 +181,7 @@ describe("a reference opens as a tab", () => {
   });
 
   it("a job opens in its tool window, placed the same way", () => {
-    act(() => root.render(<SessionTile skey={MAIN} />));
+    act(() => root.render(withDetails()));
     act(() => item("make build").click());
     expect(resWins()).toEqual([expect.objectContaining({ kind: "tool", call: "job:main:14", job: { id: 14, owner: "main" } })]);
     expect(leafOf(resWins()[0].id)!.id).not.toBe(leafOf("w0")!.id);

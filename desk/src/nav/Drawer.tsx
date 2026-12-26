@@ -1,6 +1,7 @@
 // The phone's drawer: the side bar (SideNav.tsx, the same sections, its
 // rows taller) sliding in from the left over a scrim, its top row Switch
-// to… and + (NavEnds.tsx NavHead). The top bar's menu button opens it, and so does a
+// to… and + (NavEnds.tsx NavHead), then Windows · N (the open windows, the
+// overview). The top bar's menu button opens it, and so does a
 // swipe in from the left edge, the drawer following the finger; a tap on
 // the scrim, Esc, Back (Phone.tsx) or a swipe back to the left closes it,
 // and so does anything done in it.
@@ -68,7 +69,15 @@ function useSideDrag(onMove: (dx: number) => void, onEnd: (dx: number, v: number
   };
 }
 
-export function Drawer({ open, onOpen, onClose }: { open: boolean; onOpen: () => void; onClose: () => void }) {
+/** The phone's open windows, as the drawer's Windows · N row opens them (Phone.tsx's overview: the title bar's count moved here, Carl 2026-12-26). */
+export interface DrawerWindows {
+  n: number;
+  /** How many of them wait on the person. */
+  waiting: number;
+  onOpen: () => void;
+}
+
+export function Drawer({ open, onOpen, onClose, windows }: { open: boolean; onOpen: () => void; onClose: () => void; windows?: DrawerWindows }) {
   const panel = useRef<HTMLDivElement>(null);
   // The drawer's offset while a finger holds it: 0 open, -width closed.
   const [pull, setPull] = useState<number | null>(null);
@@ -136,6 +145,21 @@ export function Drawer({ open, onOpen, onClose }: { open: boolean; onOpen: () =>
             {...back}
           >
             <NavHead variant="drawer" onDone={onClose} />
+            {windows && (
+              <button
+                type="button"
+                className="navWindows"
+                aria-label={`Windows: ${windows.n}` + (windows.waiting ? `, ${windows.waiting} waiting on you` : "")}
+                onClick={() => {
+                  onClose();
+                  windows.onOpen();
+                }}
+              >
+                <span>Windows</span>
+                <span className="navWindowsN">{windows.n}</span>
+                {windows.waiting > 0 && <span className="navWindowsWait">{windows.waiting} waiting on you</span>}
+              </button>
+            )}
             {/* Its own boundary, as the desk's side bar (App.tsx): a throw in it leaves the window under it. */}
             <Boundary where="side bar">
               <SideNav variant="drawer" onDone={onClose} />

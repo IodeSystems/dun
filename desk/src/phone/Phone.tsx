@@ -1,9 +1,10 @@
 // The phone view (docs/dun-acp.md "Phone"): one window at a time, full
 // screen; an overview of the open windows as cards, as Android's recents;
 // the top bar holds the menu (the side navigation as a drawer, nav/), search
-// (the switcher), + (a new session like this one)
-// and the overview, and a swipe along it flicks to the previous or next
-// window. No bottom bar: the phone's own Back closes a layer. The windows are the desk's
+// (the switcher), + (a new session like this one) and, on a chat, its
+// details at the far right (a drawer from the right, artifact/ChatDetails.tsx);
+// the overview is the menu's Windows · N. A swipe along the bar flicks to
+// the previous or next window. No bottom bar: the phone's own Back closes a layer. The windows are the desk's
 // own; the tiles' tree is kept for the desktop.
 
 import { Toast } from "../Toast";
@@ -21,6 +22,8 @@ import { ShareDialogs } from "../tiles/Shares";
 import { identStyle, useWinIdent, WinIdentIcon } from "../Ident";
 import { askTitle, status, type Session, type Status } from "../session";
 import { Drawer } from "../nav/Drawer";
+import { DetailsButton } from "../artifact/ChatDetails";
+import { DetailsDrawer } from "../artifact/DetailsDrawer";
 import { NewSubprojectDialog } from "../projects/NewSubproject";
 import { IconMenu } from "../nav/SideNav";
 import { ForkAsk, SessionList, SessionSheet } from "../SessionList";
@@ -114,6 +117,7 @@ export function Phone() {
   const finder = editor.useFinder();
   const [overview, setOverview] = useState(false);
   const [drawer, setDrawer] = useState(false);
+  const [details, setDetails] = useState(false); // the chat's details, from the right
   const [settings, setSettings] = useState(false); // the session's settings sheet (forms/Settings.tsx)
   const [streak, setStreak] = useState<{ order: string[]; at: number } | null>(null);
   const [anim, setAnim] = useState<"older" | "newer" | "fade" | "">("");
@@ -212,6 +216,14 @@ export function Phone() {
     setDrawer(true);
   };
   const closeDrawer = useCallback(() => setDrawer(false), []);
+  // The chat's details (artifact/ChatDetails.tsx): the title bar's far right, a drawer from the right.
+  const openDetails = (on: boolean) => {
+    settle();
+    closeDialogs();
+    setOverview(false);
+    setDetails(on);
+  };
+  const closeDetails = useCallback(() => setDetails(false), []);
 
   // The system's Back (Android's gesture or button) closes the overview,
   // the drawer or a dialog, then goes to the window shown before, and only
@@ -219,6 +231,7 @@ export function Phone() {
   useDeskLayers(false);
   useBackLayer(overview, () => setOverview(false));
   useBackLayer(drawer, closeDrawer);
+  useBackLayer(details, closeDetails);
   useBackLayer(settings, () => setSettings(false));
   useBackLayer(kui.useUI((u) => u.help), () => kui.openHelp(false)); // the Keyboard shortcuts table, the side bar's settings in it (the switcher's Keyboard shortcuts, as on the desktop)
   useEffect(() => {
@@ -303,14 +316,8 @@ export function Phone() {
         <button className="pIcon" aria-label={win?.kind === "terminal" ? "New terminal" : "New session"} onClick={plus}>
           <IconPlus />
         </button>
-        <button className={"pIcon pCount" + (overview ? " on" : "")} aria-label={`Windows: ${st.mru.length}`} aria-pressed={overview} onClick={() => showOverview(!overview)}>
-          <span>{st.mru.length}</span>
-          {waiting.length > 0 && (
-            <span className="pBadge" aria-label={`${waiting.length} waiting on you`}>
-              {waiting.length}
-            </span>
-          )}
-        </button>
+        {/* The chat's details (artifact/ChatDetails.tsx), at the far right: a drawer from the right. The windows are the menu's (Windows · N). */}
+        {win?.kind === "session" && <DetailsButton skey={winSessionKey(win)} open={details} onClick={() => openDetails(!details)} className="pIcon pDetailsBtn" />}
       </header>
       <main className="pBody" onPointerDownCapture={() => streak && settle()}>
         {!win ? (
@@ -371,7 +378,8 @@ export function Phone() {
       <MCPPanel />
       <ShareDialogs />
       <KeysHelp />
-      <Drawer open={drawer} onOpen={openDrawer} onClose={closeDrawer} />
+      <Drawer open={drawer} onOpen={openDrawer} onClose={closeDrawer} windows={{ n: st.mru.length, waiting: waiting.length, onOpen: () => showOverview(true) }} />
+      {details && win?.kind === "session" && <DetailsDrawer skey={winSessionKey(win)} onClose={closeDetails} />}
       <SessionSheet />
       {settings && win?.kind === "session" && <SettingsSheet skey={winSessionKey(win)} onClose={() => setSettings(false)} />}
       {dialog && (

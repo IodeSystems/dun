@@ -20,12 +20,12 @@ import { AskLayer, askSafe } from "../asklayer";
 import { useGrouping } from "../nav/grouping";
 import { asksByChat } from "../nav/askrows";
 import { useModels } from "../model/store";
-import { askWait, type AskWait } from "./askwait";
+import { askWait, itemWhat, type AskWait } from "./askwait";
 import type { Node as AskNode } from "../asks/model";
 import * as store from "../store";
 import "./plans.css";
 import { sessionKey } from "../hosts";
-import { plansNow, usePlans } from "./plans";
+import { plansNow, usePlans, type PlanAsk } from "./plans";
 import { askKey, chatLine, inScope, queueOf, scopeOf, whoIn, type QueueItem } from "./waitqueue";
 import type { Item, ToolCall } from "../session";
 import { callToPerson, outcomeOf, resolutionOf } from "./askcall";
@@ -53,6 +53,18 @@ export const resetChatAsksForTest = () => seen.clear();
 function itemsOf(skey: string, st: ReturnType<typeof plansNow>): { it: QueueItem; who: string }[] {
   const sc = scopeOf(skey, st.plans);
   return inScope(queueOf(st.asks, st.askSteps, [], [], st.answered), sc).map((it) => ({ it, who: whoIn(it, sc)! }));
+}
+
+/**
+ * What waits on the person in session skey and its sub-agents: the same
+ * items as Waiting on you's (queueOf, inScope), not copies, each with its
+ * words and its act (Review a proposal, Answer the rest). The chat's
+ * details list them first (artifact/ChatDetails.tsx).
+ */
+export function useChatNeeds(skey: string): { key: string; what: string; who: string; act: "Review" | "Answer"; ask?: PlanAsk }[] {
+  const hosts = store.useStore((s) => s.hosts);
+  const st = usePlans({ hosts });
+  return askSafe("details: what needs you", () => itemsOf(skey, st).map(({ it, who }) => ({ key: it.key, what: itemWhat(it) || chatLine(it, who), who, act: it.kind === "ask" && it.a.kind === "approve" ? ("Review" as const) : ("Answer" as const), ...(it.kind === "ask" ? { ask: it.a } : {}) })), []);
 }
 
 /** How many items of session skey's and its sub-agents' wait on the person. */

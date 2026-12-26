@@ -260,7 +260,7 @@
    "status": "current",
    "group": "Session window",
    "title": "The session window: title bar, chat, composer",
-   "summary": "A chat's window: its title bar (the up chain, N waiting on you, Your asks), the In this chat row, the messages with their ask lines, the composer.",
+   "summary": "A chat's window: its title bar (the up chain, N waiting on you, Your asks, the details button), the messages with their ask lines, the composer.",
    "source": [
     {
      "file": "desk/src/tiles/SessionTile.tsx",
@@ -332,16 +332,16 @@
    ]
   },
   {
-   "id": "InThisChat",
+   "id": "ChatDetails",
    "kind": "component",
    "status": "current",
    "group": "Session window",
-   "title": "In this chat: a chat's resources",
-   "summary": "One quiet line under the chat's head naming its resources (files, proposals, questions, jobs), each opening as a tab, with a quiet mark (needs you, running, chat).",
+   "title": "The chat's details: what needs you, its plan, what was opened from it",
+   "summary": "Behind one button at the right of the chat's title bar (a drawer from the right on a phone, a panel beside the chat on a desktop; Carl 2026-12-26, it replaced the In this chat row): what needs you, the plan, the resources the person opened from the chat, its sub-agents and jobs, its options.",
    "source": [
     {
-     "file": "desk/src/artifact/InThisChat.tsx",
-     "symbol": "InThisChat"
+     "file": "desk/src/artifact/ChatDetails.tsx",
+     "symbol": "ChatDetails"
     }
    ],
    "artifacts": [
@@ -716,8 +716,8 @@
    "status": "current"
   },
   {
-   "from": "SessionTile",
-   "to": "InThisChat",
+   "from": "App",
+   "to": "ChatDetails",
    "kind": "uses",
    "status": "current"
   },
@@ -728,7 +728,7 @@
    "status": "current"
   },
   {
-   "from": "InThisChat",
+   "from": "ChatDetails",
    "to": "plansStore",
    "kind": "reads",
    "status": "current"

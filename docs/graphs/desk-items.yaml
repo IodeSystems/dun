@@ -165,19 +165,42 @@ nodes:
       - {type: "trial", target: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/finished-ask-old/report.md", title: "trial: finished-ask in the old view (PASS)", relevance: "The trial of ux/goals/finished-ask.md in the old view went through this node (flow-finished-ask-old).", implies: "A change here is checked by re-running this trial: it passes today and must keep passing."}
       - {type: "trial", target: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/new-ask-old/report.md", title: "trial: new-ask in the old view (PASS)", relevance: "The trial of ux/goals/new-ask.md in the old view went through this node (flow-new-ask-old).", implies: "A change here is checked by re-running this trial: it passes today and must keep passing."}
       - {type: "finding", finding: "extra", target: "docs/graphs/intent/blind/desk-items.1.yaml#b12", title: "Non-text and over-8-MiB files are refused", relevance: "The file API refuses files that are not text or are larger than 8 MiB.", implies: "A limit the person meets with no design behind it; the docs should state it and what the desk shows.", evidence: [{file: internal/acpgw/files.go, text: "const maxFile = 8 << 20"}]}
-  - id: InThisChat
+  - id: ChatDetails
     kind: component
     status: current
     group: Old view
-    title: "In this chat"
+    title: "The chat's details"
     summary: >-
-      One quiet row under a chat's head: its files, proposals, questions and
-      jobs, then the files it named, a link each; a click opens it as a tab.
+      Behind one button at the right of a chat's title bar (a drawer from the right on a phone, a panel beside the chat on a desktop):
+      what needs you, the plan, the resources the person opened from the chat, its sub-agents and jobs, its options. A row opens its window.
     source:
-      - {file: desk/src/artifact/InThisChat.tsx, symbol: InThisChat}
-      - {file: desk/src/artifact/res.ts, symbol: resourcesOf}
+      - {file: desk/src/artifact/ChatDetails.tsx, symbol: ChatDetails}
+      - {file: desk/src/artifact/ChatDetails.tsx, symbol: DetailsButton}
+      - {file: desk/src/artifact/DetailsDrawer.tsx, symbol: DetailsDrawer}
     artifacts:
-      - {type: "doc", target: "docs/product.md#what-the-person-sees", title: "docs/product.md: Every resource is a node with its own chat, opened as a tab (Carl 2026-12-24)", relevance: "The row and the tabs are this rule, built.", implies: "Every reference to a resource opens it as a tab, never inline and never by leaving the chat."}
+      - {type: "doc", target: "docs/product.md#what-the-person-sees", title: "docs/product.md: The chat's panel (Carl 2026-12-26)", relevance: "The details are the chat's panel, built: a right drawer on a phone, a panel beside the chat on a desktop.", implies: "A resource is listed once the person opened it from the chat; nothing is added from the chat's words or its tools' writes."}
+      - {type: "decision", target: "docs/decisions.md#the-chats-details-drawer-carl-2026-12-26", title: "The chat's details drawer (Carl 2026-12-26)", relevance: "Why the In this chat row went and how the details avoid its failures: grouped and folded, needs-you first, behind a button, only what was opened.", implies: "A change that lists resources the person did not open, or puts a row of them back over the chat, reverses Carl's call."}
+  - id: opened
+    kind: store
+    status: current
+    group: Stores
+    title: "Opened from a chat"
+    summary: "What the person opened from each chat, newest first; kept by the gateway, a copy in this browser."
+    source:
+      - {file: desk/src/artifact/opened.ts, symbol: noteOpened}
+      - {file: desk/src/artifact/opened.ts, symbol: loadOpened}
+    artifacts:
+      - {type: "doc", target: "docs/dun-acp.md#the-chats-details", title: "docs/dun-acp.md: The chat's details", relevance: "Where opened is kept, per chat and per person, and its limits.", implies: "The list is replaced whole, as the pins are; two devices changing it at once can lose one change."}
+  - id: epOpened
+    kind: endpoint
+    status: current
+    group: Gateway
+    title: "/opened"
+    summary: "What the person opened from each chat, kept by the gateway."
+    source:
+      - {file: internal/acpgw/opened.go, symbol: serveOpened}
+    artifacts:
+      - {type: "doc", target: "docs/dun-acp.md#the-chats-details", title: "docs/dun-acp.md: The chat's details", relevance: "GET reads the list, PUT replaces it; the desk trims it.", implies: "Every device of the person's reads the same list; the hostless app keeps it in the browser."}
   - id: ResourceWin
     kind: component
     status: current
@@ -207,7 +230,10 @@ edges:
   - {from: FolderPicker, to: projects, kind: calls, status: current}
   - {from: FilesTile, to: epFs, kind: reads, status: current}
   - {from: EditorTile, to: epFs, kind: reads, status: current}
-  - {from: InThisChat, to: ResourceWin, kind: calls, status: current}
+  - {from: ChatDetails, to: ResourceWin, kind: calls, status: current}
+  - {from: ChatDetails, to: opened, kind: reads, status: current}
+  - {from: ChatDetails, to: pinned, kind: uses, status: current}
+  - {from: opened, to: epOpened, kind: calls, status: current}
   - {from: ResourceWin, to: DocumentPane, kind: uses, status: current}
   - {from: ResourceWin, to: epFs, kind: reads, status: current}
   - {from: projects, to: epProjects, kind: reads, status: current}

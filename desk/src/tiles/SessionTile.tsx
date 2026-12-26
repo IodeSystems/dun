@@ -16,7 +16,6 @@ import { ImageScope, ImageSet, SessionImages } from "../images/ctx";
 import { itemImages, markdownImages, sessionImages } from "../images/set";
 import { RefStrip } from "../refs/RefStrip";
 import { ResOpenContext } from "../refs/adder";
-import { InThisChat } from "../artifact/InThisChat";
 import { baseName } from "../artifact/res";
 import { FormHostContext, ItemAt, saidAfter, type FormHost } from "../markdown/formhost";
 import { caretOnClick } from "./clickfocus";
@@ -674,11 +673,6 @@ export function SessionTile({ skey, discussion, bare, about, pending, head }: { 
         <p className="subOf">
           sub-agent of <MakerLink win={{ host: s.host, agent: s.agent, sessionId: subOf, cwd: s.cwd }} />
         </p>
-      )}
-      {!discussion && (
-        <AskLayer where="chat: In this chat">
-          <InThisChat skey={skey} />
-        </AskLayer>
       )}
       <ResOpenContext.Provider value={discussion ? null : openNamed}>
       <FormHostContext.Provider value={formHost}>

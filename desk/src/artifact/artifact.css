@@ -68,16 +68,6 @@
 .artWin { padding: var(--sp-4) var(--sp-5); }
 .artWin > .plAskHead { margin: 0 0 var(--sp-3); font-size: var(--fs-sm); color: var(--muted); }
 
-/* A chat's resources (InThisChat.tsx): one quiet row under its head, a
-   link each, a quiet mark where one says something. No chips. */
-.inChat { flex: 0 0 auto; display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px var(--sp-4); padding: var(--sp-1) var(--sp-4) var(--sp-2); font-size: var(--fs-sm); }
-.inChatH { color: var(--faint); font-size: var(--fs-xs); letter-spacing: .04em; text-transform: uppercase; font-weight: 600; margin-right: var(--sp-1); }
-.inChatItem, .inChatMore { border: 0; padding: 0; background: transparent; color: var(--accent); font: inherit; cursor: pointer; }
-.inChatItem:hover, .inChatMore:hover { background: transparent; text-decoration: underline; }
-.inChatMore { color: var(--muted); }
-.inChatMark { margin-left: 5px; color: var(--faint); font-size: var(--fs-xs); }
-.inChatItem.needs .inChatMark { color: var(--wait); }
-
 /* A resource as a tab (ResourceWin.tsx): the resource on top, its version
    line, its own chat under it with its composer. */
 .resWin { display: flex; flex-direction: column; overflow: hidden; }

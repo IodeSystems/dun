@@ -51,6 +51,8 @@ import { BugDialog } from "./debug/BugDialog";
 import { HostDetailDialog } from "./relay/hoststatus";
 import { ArtifactWin } from "./artifact/ArtifactWin";
 import { resDot, resNew } from "./artifact/ResourceWin";
+import { ChatDetails, DetailsButton } from "./artifact/ChatDetails";
+import { setDetailsOpen, useDetailsOpen } from "./artifact/detailsopen";
 import { usePlansNow } from "./plans/plans";
 import { PlansWin } from "./plans/PlansWin";
 import { OverviewWin } from "./overview/OverviewWin";
@@ -96,7 +98,8 @@ export function App() {
       {hl === "ready" && <Dialogs />}
       <HostDetailDialog />
       <BugDialog />
-      <ReportFab />
+      {/* The phone has it in the menu's last line and the chat's details' options, never over the reading (docs/decisions.md "The chat's details drawer"). */}
+      {!phone && <ReportFab />}
     </>
   );
 }
@@ -304,6 +307,7 @@ export function Tile({ leaf, alone = false }: { leaf: wm.Leaf; alone?: boolean }
   const win = wins[active];
   const ident = identStyle(useWinIdent(win)); // the session's colour (Ident.tsx)
   const titleOf = (id: string) => winTitle(wins[id], host, sessions);
+  const detailsOn = useDetailsOpen(active) && win?.kind === "session";
   const dotOf = (id: string) => {
     const w = wins[id];
     if (w?.kind === "editor") return editor.hooks.status?.(w.host, w.path) ?? "none";
@@ -350,6 +354,8 @@ export function Tile({ leaf, alone = false }: { leaf: wm.Leaf; alone?: boolean }
             <YourAsksLink skey={winSessionKey(win)} />
           </AskLayer>
         )}
+        {/* The chat's details (artifact/ChatDetails.tsx): one button, the panel beside the chat. */}
+        {win?.kind === "session" && !popped[active] && <DetailsButton skey={winSessionKey(win)} open={detailsOn} onClick={() => setDetailsOpen(active, !detailsOn)} className="tabDetails" />}
         <span className={alone ? "tileBtns shown" : "tileBtns"}>
           {alone ? (
             <button className="tbtn" title="Back into its tile on the desk, and close this window" onClick={popout.popoutBack}>
@@ -422,7 +428,14 @@ export function Tile({ leaf, alone = false }: { leaf: wm.Leaf; alone?: boolean }
           <ToolWin key={win.id} win={win} />
         ) : (
           <Prof id="session">
-            <SessionTile key={win.id} skey={winSessionKey(win)} />
+            <div className="withDetails">
+              <SessionTile key={win.id} skey={winSessionKey(win)} />
+              {detailsOn && (
+                <Boundary where="details">
+                  <ChatDetails skey={winSessionKey(win)} onClose={() => setDetailsOpen(active, false)} />
+                </Boundary>
+              )}
+            </div>
           </Prof>
         )}
         </Boundary>
