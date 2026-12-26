@@ -24,6 +24,7 @@ import { folderName, hostPath, sessionKey, setPlanTitle } from "../hosts";
 import { gwFetch } from "../net";
 import { track } from "../model/changes";
 import { followModel, onModelChange } from "../model/store";
+import { touch } from "../nav/tiers";
 import type { State } from "../store";
 
 export type StepStatus = "todo" | "doing" | "done" | "blocked" | "dropped";
@@ -906,6 +907,17 @@ function dropAsk(host: string, id: string) {
   emit();
 }
 
+/**
+ * The person answered ask id (from the queue, a proposal's card, the
+ * chat): its session counts as used, back to the side bar's Active
+ * (nav/tiers.ts touch). The answer carries the ask's id; its session is
+ * from, else the ask as this host listed it.
+ */
+function askUsed(host: string, id: string, from?: PlanSession) {
+  const a = from ?? asks[host]?.find((x) => x.id === id) ?? closed[host]?.find((x) => x.id === id);
+  if (a?.sessionId) touch(sessionKey(host, a.agent, a.sessionId));
+}
+
 /** An answer in a word or two, as its pending mark says it. */
 export function answerWhat(b: AnswerBody): string {
   if (b.reject || b.approve === false) return "send back";
@@ -924,7 +936,8 @@ const answerGone = (e: unknown) => (e instanceof AnswerError && e.gone) || isSta
  * desk's changes (model/changes.ts) from the click until the host answers:
  * refused, failed in place, with a Retry.
  */
-export function answerAsk(host: string, body: AnswerBody): Promise<string> {
+export function answerAsk(host: string, body: AnswerBody, from?: PlanSession): Promise<string> {
+  askUsed(host, body.id, from);
   return track({ host, id: "q:" + body.id, kind: "answer", what: answerWhat(body) }, () => sendAnswer(host, body), answerGone);
 }
 
@@ -951,7 +964,8 @@ async function sendAnswer(host: string, body: AnswerBody): Promise<string> {
 }
 
 /** The person withdraws pending proposal id, with a one-line reason (POST /plans/withdraw): its step is dropped and its agent told. One of the desk's changes until the host answers, as answerAsk. */
-export function withdrawAsk(host: string, id: string, reason: string): Promise<string> {
+export function withdrawAsk(host: string, id: string, reason: string, from?: PlanSession): Promise<string> {
+  askUsed(host, id, from);
   return track({ host, id: "q:" + id, kind: "withdraw", what: "withdraw" }, () => sendWithdraw(host, id, reason), answerGone);
 }
 

@@ -79,7 +79,7 @@ nodes:
     source:
       - {file: desk/src/plans/AskAnswerBar.tsx, symbol: AskAnswerBar}
       - {file: desk/src/plans/AskAnswerBar.tsx, text: "const b = answerBody(a, v);"}
-      - {file: desk/src/plans/AskAnswerBar.tsx, text: "const s = await withdrawAsk(a.host, a.id, note.trim());"}
+      - {file: desk/src/plans/AskAnswerBar.tsx, text: "const s = await withdrawAsk(a.host, a.id, note.trim(), a);"}
       - {file: desk/src/plans/plans.ts, text: "if (a.version) b.version = a.version;"}
     artifacts:
       - {type: code, target: desk/src/plans/AskAnswerBar.tsx#AskAnswerBar, title: "desk/src/plans/AskAnswerBar.tsx:37 AskAnswerBar; :50 the answer; :63 stale; :78 withdraw; :186 changed while read; :215 Withdraw",
@@ -600,7 +600,7 @@ edges:
   - {from: AskMain, to: DiscussMain, kind: uses, status: current}
   - {from: AskMain, to: AskAnswerBar, kind: uses, status: current}
   - {from: AskAnswerBar, to: epAnswer, kind: calls, status: current, wire: [{file: desk/src/plans/AskAnswerBar.tsx, text: "const b = answerBody(a, v);"}, {file: desk/src/plans/plans.ts, text: 'hostPath(host, "plans/answer")'}, {file: internal/acpgw/server.go, text: 's.hostRoute("/plans/answer", s.servePlansAnswer)'}]}
-  - {from: AskAnswerBar, to: epWithdraw, kind: calls, status: current, wire: [{file: desk/src/plans/AskAnswerBar.tsx, text: "const s = await withdrawAsk(a.host, a.id, note.trim());"}, {file: desk/src/plans/plans.ts, text: 'hostPath(host, "plans/withdraw")'}, {file: internal/acpgw/server.go, text: 's.hostRoute("/plans/withdraw", s.servePlansWithdraw)'}]}
+  - {from: AskAnswerBar, to: epWithdraw, kind: calls, status: current, wire: [{file: desk/src/plans/AskAnswerBar.tsx, text: "const s = await withdrawAsk(a.host, a.id, note.trim(), a);"}, {file: desk/src/plans/plans.ts, text: 'hostPath(host, "plans/withdraw")'}, {file: internal/acpgw/server.go, text: 's.hostRoute("/plans/withdraw", s.servePlansWithdraw)'}]}
   - {from: AskRow, to: asksData, kind: reads, status: current}
   - {from: AskMain, to: asksData, kind: reads, status: current}
   - {from: asksData, to: askStore, kind: reads, status: current, wire: [{file: desk/src/asks/data.ts, text: 'import { useModels } from "../model/store";'}, {file: internal/acpgw/model.go, text: 'const noteModel = "_dun/model"'}]}

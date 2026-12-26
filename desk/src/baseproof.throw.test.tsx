@@ -56,7 +56,7 @@ describe("the base desk, with the ask layer throwing", () => {
     it(`is whole: its session's row, tab, chat, composer and permission; the side bar's Active and Recent (${phone ? "phone" : "laptop"})`, async () => {
       seed(phone);
       await baseWorks(await drawn(), phone);
-      tiersWork();
+      await tiersWork();
       expect(held()).toEqual(expect.arrayContaining(phone ? PHONE : LAPTOP)); // each threw, and was held there
     });
 
@@ -65,7 +65,7 @@ describe("the base desk, with the ask layer throwing", () => {
       seed(phone);
       localStorage.setItem(GROUPING_KEY, "on");
       await baseWorks(await drawn(), phone);
-      groupedWorks();
+      await groupedWorks();
       expect(held()).toEqual(expect.arrayContaining([...(phone ? PHONE : LAPTOP), "side bar: the rows' asks", "side bar: a row's ask"]));
     });
 

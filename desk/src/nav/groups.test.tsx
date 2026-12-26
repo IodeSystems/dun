@@ -105,11 +105,13 @@ describe("the side bar at scale", () => {
     act(() => root.render(<SideNav variant="rail" />));
     await flush();
     await flush();
-    expect(headings()).toEqual(["Waiting on you", "Your asks", "Tasks", "Pinned", "Active", "Recent", "Hosts"]); // Waiting on you, Your asks and Tasks always show
+    expect(headings()).toEqual(["Waiting on you", "Your asks", "Tasks", "Pinned", "Active", "Hosts"]); // Waiting on you, Your asks and Tasks always show; Recent is a pane, no fold
+    expect(host.querySelector('[data-sec="recent"] .navSecBtn')).toBeNull();
+    expect(host.querySelector('[data-sec="recent"] .navPaneName')?.textContent).toBe("Recent");
     expect(names("asks")).toEqual(["ask"]);
     expect(names("pinned")).toEqual(["l5", "p90", "lost"]);
-    // busy and open have no log yet, just started; then the latest (l5 is pinned): 10 of them.
-    expect(names("active")).toEqual(["busy", "open", "l0", "l1", "l2", "l3", "l4", "l6", "l7", "l8"]);
+    // Sorted by last seen: open (the focused window) first; busy has no log yet, just started; then the latest (l5 is pinned): 10 of them.
+    expect(names("active")).toEqual(["open", "busy", "l0", "l1", "l2", "l3", "l4", "l6", "l7", "l8"]);
     expect(count("active")).toBe("10");
     const pinned = [...host.querySelectorAll<HTMLElement>('[data-sec="pinned"] .navSess')].map((b) => b.classList.contains("gone"));
     expect(pinned).toEqual([false, true, true]); // held (closed, idle) / its log only / nothing: dimmed, still listed

@@ -3,8 +3,9 @@
 // askrows.ts, SideNav.tsx; docs/product.md principle 12, "Grouping labels,
 // it does not move"; docs/notes/desk-asks.md phase b): off, today's
 // sections; on, Needs you, Pinned, a group per folder (pinned folders
-// first, then by name), each with its active rows then its recent ones
-// under a quiet "Recent" (Active's count across the whole folder set). A row's mark, line and act are the host's
+// first, then by name) with its active rows (Active's count across the
+// whole folder set), then Recent's one pane, each folder's recent rows
+// under its name, one search over all. A row's mark, line and act are the host's
 // AskView's; a state change changes the mark, never the row's place; an
 // ask that needs the person is in Needs you with its act and in its folder
 // as its name alone. Folder headers fold at a click, and are remembered.
@@ -105,7 +106,7 @@ describe("the side bar grouped by what was asked", () => {
     act(() => root.render(<SideNav variant="rail" />));
     await flush();
     expect(localStorage.getItem(GROUPING_KEY)).toBeNull();
-    expect(headings()).toEqual(["Waiting on you", "Your asks", "Tasks", "Active", "Recent", "Hosts"]);
+    expect(headings()).toEqual(["Waiting on you", "Your asks", "Tasks", "Active", "Hosts"]); // Recent: a pane, below
     expect(el.querySelector(".navGroup")).toBeNull();
   });
 
@@ -148,12 +149,13 @@ describe("the side bar grouped by what was asked", () => {
     expect(rowsOf(group("api")).map((r) => r.name)).toEqual(before);
     expect(rowsOf(group("api"))[1]).toMatchObject({ name: "Fix the login", mark: "waiting", meta: "needs you" });
     expect(rowsOf(el.querySelector('[data-sec="needs"]')).map((r) => r.name)).toContain("api · Fix the login");
-    act(() => records("done", 3));
-    expect(rowsOf(group("api")).map((r) => r.name)).toEqual(before);
-    expect(rowsOf(group("api"))[1]).toMatchObject({ name: "Fix the login", mark: "done", line: "Done: the form posts", meta: "" });
     // A turn's activity on the base side (the session working) does not move it either.
     act(() => store.set({ sessions: { ...store.get().sessions, [sess("s-rate", "/w/api", "").key]: { ...store.get().sessions[sess("s-rate", "/w/api", "").key], working: true } } }));
     expect(rowsOf(group("api")).map((r) => r.name)).toEqual(before);
+    // Done is cleared: at rest it goes to Recent's pane, under its folder's name (held while in use: tiers.test.tsx).
+    act(() => records("done", 3));
+    expect(rowsOf(group("api")).map((r) => r.name)).toEqual(["Add rate limits"]);
+    expect(rowsOf(el.querySelector('[data-sec="recent"]'))).toEqual([{ name: "Fix the login", mark: "done", line: "Done: the form posts", meta: "", act: "" }]);
   });
 
   it("a folder's header folds at a click, remembered; nothing folds it by itself", async () => {
@@ -211,16 +213,32 @@ describe("groupedNav", () => {
 });
 
 describe("the grouped bar's Recent", () => {
-  it("shows a folder's recent rows under a quiet Recent, dimmed, after its active ones", async () => {
+  it("is one pane after the folders: each folder's recent rows under its name, dimmed; one search over all", async () => {
     desk();
     records();
     setActiveCount(0); // only what needs the person is Active: the ask layer's two
     setGrouping(true);
     act(() => root.render(<SideNav variant="rail" />));
     await flush();
-    const api = group("api")!;
-    expect(api.querySelector(".navRecentHead")?.textContent).toBe("Recent");
-    const rowsIn = [...api.querySelectorAll<HTMLElement>(".navSessItem")].map((li) => [li.querySelector(".navLabel")?.textContent, li.querySelector(".navSess")!.classList.contains("dim")]);
-    expect(rowsIn).toEqual([["Add rate limits", false], ["Fix the login", true]]);
+    expect(rowsOf(group("api")).map((r) => r.name)).toEqual(["Add rate limits"]);
+    expect(group("build")).toBeUndefined(); // no active rows, not pinned: only in Recent
+    const pane = el.querySelector<HTMLElement>('[data-sec="recent"]')!;
+    expect(pane.querySelector(".navSecBtn")).toBeNull(); // no fold
+    const lines = () => [...pane.querySelectorAll(".navPaneFolder, .navSessItem")].map((e) => (e.classList.contains("navPaneFolder") ? "# " + e.textContent : e.querySelector(".navLabel")?.textContent));
+    expect(lines()).toEqual(["# api", "Fix the login", "# build", "build log"]);
+    expect([...pane.querySelectorAll(".navSess")].every((b) => b.classList.contains("dim"))).toBe(true);
+    const q = pane.querySelector<HTMLInputElement>("input.navSearch")!;
+    const type = (v: string) =>
+      act(() => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(q, v);
+        q.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+    type("BUILD"); // its folder, case aside
+    expect(lines()).toEqual(["# build", "build log"]);
+    type("the form"); // its line
+    expect(lines()).toEqual(["# api", "Fix the login"]);
+    act(() => void q.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
+    expect(q.value).toBe("");
+    expect(lines()).toEqual(["# api", "Fix the login", "# build", "build log"]);
   });
 });

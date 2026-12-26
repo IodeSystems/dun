@@ -267,6 +267,33 @@ describe("the tiers, held (tiers.ts)", () => {
     expect(keys(t.place(rows(), 2, false, 2002))).toEqual({ active: ["c", "a"], recent: ["b", "d"] });
   });
 
+  it("by last activity: at rest Active is newest first by its last update; in use every row holds its place", () => {
+    const t = new Tiers();
+    const by = { sort: "activity" as const };
+    expect(keys(t.place(rows(), 3, false, 1000, by)).active).toEqual(["a", "b", "c"]);
+    const working = rows({ c: { time: 500 } }); // c did something
+    expect(keys(t.place(working, 3, true, 1001, by)).active).toEqual(["a", "b", "c"]); // under the pointer: held
+    expect(keys(t.place(working, 3, false, 1002, by)).active).toEqual(["c", "a", "b"]); // at rest: c first
+  });
+
+  it("by last seen: the person's last look first, then a row not seen here by its time when it came; its activity does not move it", () => {
+    const t = new Tiers();
+    const seen = new Map([["c", 900]]);
+    const by = { sort: "seen" as const, seen: (k: string) => seen.get(k) };
+    expect(keys(t.place(rows(), 3, false, 1000, by)).active).toEqual(["c", "a", "b"]);
+    expect(keys(t.place(rows({ b: { time: 950 } }), 3, false, 1001, by)).active).toEqual(["c", "a", "b"]); // b worked: not moved
+    seen.set("b", 1100);
+    expect(keys(t.place(rows({ b: { time: 950 } }), 3, true, 1101, by)).active).toEqual(["c", "a", "b"]); // in use: held
+    expect(keys(t.place(rows({ b: { time: 950 } }), 3, false, 1102, by)).active).toEqual(["b", "c", "a"]);
+  });
+
+  it("a new sort picked sorts Active at once, in use too", () => {
+    const t = new Tiers();
+    const seen = (k: string) => (k === "c" ? 900 : undefined);
+    expect(keys(t.place(rows(), 3, true, 1000, { sort: "seen", seen })).active).toEqual(["c", "a", "b"]);
+    expect(keys(t.place(rows(), 3, true, 1001, { sort: "activity", seen })).active).toEqual(["a", "b", "c"]);
+  });
+
   it("a cleared row used again (a closed one opened) is Active until it is cleared again", () => {
     const t = new Tiers();
     const closed = rows({ a: { cleared: true } });

@@ -3,7 +3,7 @@
 // a tool call and a tool's live permission, drawn by the whole App on a
 // laptop and on a phone; baseproof.test.tsx draws it with the ask layer
 // absent, baseproof.throw.test.tsx with every ask part throwing, and each
-// checks the same base desk, and the side bar's Pinned, Active and Recent
+// checks the same base desk, and the side bar's Pinned, Active and Recent (a pane, searched)
 // (tiersWork: two more sessions, one plain and one closed). With the side
 // bar grouped by what was asked (nav/grouping.ts) each also checks the
 // grouped bar (groupedWorks).
@@ -146,9 +146,10 @@ const labels = (box: Element | null) => [...(box?.querySelectorAll(".navSessItem
  * The side bar's sessions with the layer off, after baseWorks
  * (docs/product.md principle 12, "Pinned, active, recent"): the waiting
  * session in Waiting on you, the plain one in Active, the closed one in
- * Recent, dimmed; no Today or Earlier.
+ * Recent, a pane (no fold), dimmed; no Today or Earlier. Recent's search
+ * works (recentSearchWorks).
  */
-export function tiersWork() {
+export async function tiersWork() {
   const nav = document.querySelector(".navBody")!;
   expect(nav.querySelector('[data-sec="today"]')).toBeNull();
   expect(nav.querySelector('[data-sec="earlier"]')).toBeNull();
@@ -156,19 +157,21 @@ export function tiersWork() {
   const active = labels(nav.querySelector('[data-sec="active"]'));
   expect(active.some((t) => t.includes(PLAIN))).toBe(true);
   expect(active.some((t) => t.includes(TITLE) || t.includes(CLOSED))).toBe(false);
+  expect(nav.querySelector('[data-sec="active"] .navSort')?.textContent).toBe("last seen");
   const recent = nav.querySelector('[data-sec="recent"]');
   expect(labels(recent).some((t) => t.includes(CLOSED))).toBe(true);
   expect(recent?.querySelector(".navSess.dim")).toBeTruthy();
+  await recentSearchWorks();
 }
 
 /**
  * The side bar grouped by what was asked (nav/grouping.ts), after
  * baseWorks: the session's row in Needs you (its permission waits on the
  * person) and in its folder's group, under the folder's header, the plain
- * one after it, the closed one under the folder's quiet Recent; no Today
- * or Earlier.
+ * one after it; the closed one in Recent's pane, under the folder's name;
+ * no Today or Earlier. Recent's search works (recentSearchWorks).
  */
-export function groupedWorks() {
+export async function groupedWorks() {
   const nav = document.querySelector(".navBody")!;
   expect(nav.querySelector('[data-sec="needs"]')?.textContent).toContain(TITLE);
   expect(nav.querySelector('[data-sec="today"]')).toBeNull();
@@ -179,8 +182,33 @@ export function groupedWorks() {
   expect(nav.querySelector('[data-sec="earlier"]')).toBeNull();
   const rows = labels(g!);
   expect(rows.findIndex((t) => t.includes(PLAIN))).toBeGreaterThan(0);
-  expect(g!.querySelector(".navRecentHead")?.textContent).toBe("Recent");
-  const last = g!.querySelectorAll(".navSessItem");
-  expect(last[last.length - 1].textContent).toContain(CLOSED);
-  expect(last[last.length - 1].querySelector(".navSess.dim")).toBeTruthy();
+  expect(rows.some((t) => t.includes(CLOSED))).toBe(false);
+  expect(nav.querySelector(".navActiveHead .navSort")?.textContent).toBe("last seen");
+  const recent = nav.querySelector('[data-sec="recent"]')!;
+  expect(recent.querySelector(".navPaneFolder")?.textContent).toBe("login");
+  expect(labels(recent).some((t) => t.includes(CLOSED))).toBe(true);
+  expect(recent.querySelector(".navSess.dim")).toBeTruthy();
+  await recentSearchWorks();
+}
+
+/** Recent is a pane with a search (no fold): a word not in it shows none, its title's word finds it (case aside), and Escape clears it. */
+async function recentSearchWorks() {
+  const recent = document.querySelector('.navBody [data-sec="recent"]')!;
+  expect(recent.querySelector(".navSecBtn"), "Recent does not fold").toBeNull();
+  const q = recent.querySelector<HTMLInputElement>("input.navSearch")!;
+  expect(q, "Recent's search").toBeTruthy();
+  const type = (v: string) =>
+    act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(q, v);
+      q.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  await type("nothing like it");
+  expect(labels(recent)).toEqual([]);
+  expect(recent.textContent).toContain("None match.");
+  await type(CLOSED.split(" ")[1].toUpperCase());
+  expect(labels(recent).some((t) => t.includes(CLOSED))).toBe(true);
+  await act(async () => void q.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
+  expect(q.value).toBe("");
+  expect(labels(recent).some((t) => t.includes(CLOSED))).toBe(true);
+  expect(document.querySelector(".boundary"), document.querySelector(".boundary")?.textContent ?? "").toBeNull();
 }

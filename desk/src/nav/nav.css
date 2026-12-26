@@ -41,8 +41,20 @@
 
 /* the body: the sessions on top, scrolling; the line; the bottom, scrolling */
 .navBody { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; font-size: var(--fs-ui); }
-.navTop, .navBottom { min-height: 0; overflow-y: auto; overflow-x: hidden; scrollbar-width: thin; scrollbar-color: var(--line2) transparent; }
-.navTop { flex: 1 1 auto; padding: 2px 0 var(--sp-2); }
+.navUpper, .navRecentBody, .navBottom { min-height: 0; overflow-y: auto; overflow-x: hidden; scrollbar-width: thin; scrollbar-color: var(--line2) transparent; }
+/* The sessions: what is above Recent, scrolling only when it outgrows the
+   room; Recent, a pane, the rest of it (a few rows at least), its rows
+   scrolling on their own under its heading and search. */
+.navTop { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+.navUpper { flex: 0 1 auto; padding-top: 2px; }
+.navRecent { flex: 1 1 0; min-height: 96px; display: flex; flex-direction: column; }
+.navRecentBody { flex: 1 1 auto; padding-bottom: var(--sp-2); }
+.navPaneName { flex: 1 1 auto; min-width: 0; padding-left: 18px; }
+.navSearch { flex: none; margin: 2px 10px 4px 8px; padding: 3px 6px; font-size: var(--fs-sm); }
+.navPaneFolder { margin: 0; padding: 8px 10px 1px 8px; font-size: var(--fs-xs); color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* Active's sort: a quiet word in its heading */
+.navSort { flex: none; padding: 0 2px; border: 0; background: transparent; font: inherit; color: var(--faint); cursor: pointer; }
+.navSort:hover, .navSort:focus-visible { outline: none; color: var(--text); }
 /* As tall as what it holds, half the side bar at most; dragged, its height (split.ts), the top keeping its least. */
 .navBottom { flex: 0 1 auto; max-height: 50%; padding-bottom: 2px; }
 .navBottom.sized { flex-grow: 0; flex-shrink: 0; max-height: calc(100% - 72px); }
@@ -321,9 +333,8 @@ button.navB:hover { background: var(--hover); }
 .navRowAct { position: absolute; right: 10px; bottom: 4px; z-index: 2; display: inline-flex; }
 .navSessItem.hasAct .navSess .navSnip { padding-right: 56px; }
 .navActBtn { font-size: var(--fs-xs); font-weight: 600; }
-/* A folder's recent rows: under a quiet line at the rows' edge, no rule, no box */
-.navRecentHead { margin: 0; padding: 6px 10px 1px 8px; font-size: var(--fs-xs); color: var(--faint); }
-.pDrawer .navRecentHead { padding: 8px 14px 3px 10px; }
+.pDrawer .navPaneFolder { padding: 10px 14px 3px 10px; font-size: var(--fs-sm); }
+.pDrawer .navSearch { margin: 4px 14px 6px 10px; padding: 8px; font-size: var(--fs-ui); }
 .pDrawer .navGroupHead { min-height: 36px; padding: 14px 14px 5px 10px; }
 .pDrawer .navRowAct { right: 14px; bottom: 7px; }
 .pDrawer .navActBtn { min-height: 32px; padding: 0 4px; font-size: var(--fs-sm); }

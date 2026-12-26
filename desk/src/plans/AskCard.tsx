@@ -39,7 +39,7 @@ export function openAsker(host: string, s: PlanSession, how: "new" | "tab" = "ne
 /** A live ask as the request its content answers: the chat's own (ask), else one that answers through the gateway's route. */
 function requestOf(a: PlanAsk, ask?: Ask): Ask {
   if (ask) return ask;
-  return { method: a.live!.method, params: a.live!.params, rid: a.id, answer: (result) => void answerAsk(a.host, { id: a.id, result }).catch(() => {}) };
+  return { method: a.live!.method, params: a.live!.params, rid: a.id, answer: (result) => void answerAsk(a.host, { id: a.id, result }, a).catch(() => {}) };
 }
 
 export function AskCard({ a, ask, chat, bare }: { a: PlanAsk; /** The chat's request, for a live ask shown in its session. */ ask?: Ask; /** Shown in the asking session's chat: no Discuss (it is here). */ chat?: boolean; /** Under a view that says the ask already (Waiting on you's item): no header, no question, only what answers it. */ bare?: boolean }) {

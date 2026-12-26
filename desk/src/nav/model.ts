@@ -14,7 +14,7 @@ import type { Job } from "../session";
 import { oneLine, sessionSnippet } from "../sessions";
 import { favKey, type Favorite } from "./favorites";
 import { subParent } from "./tree";
-import { ACTIVE_DEFAULT, Tiers } from "./tiers";
+import { ACTIVE_DEFAULT, Tiers, type Sort } from "./tiers";
 
 export interface NavSession {
   key: string;
@@ -414,7 +414,9 @@ export interface TierOpts {
   cleared?: ReadonlySet<string>; // the ask layer's: rows cleared beyond isCleared (an ask done)
   count?: number; // Active's count beyond what needs the person (tiers.ts activeCount)
   tiers?: Tiers; // where each row was (tiers.ts tiers); none: placed afresh
-  inUse?: boolean; // the side bar is in use: nothing leaves Active or Recent but by need or use
+  inUse?: boolean; // the side bar is in use: nothing moves but by need or use
+  sort?: Sort; // Active's: last seen (the default) or last activity (tiers.ts activeSort)
+  seen?: (key: string) => number | undefined; // when the person last looked at a row (seen.ts seenAt)
   now?: number;
 }
 
@@ -426,8 +428,15 @@ export interface TierOpts {
  */
 export function tiered(m: Pick<NavModel, "waiting" | "rest">, o: TierOpts = {}): { active: NavSession[]; recent: NavSession[] } {
   const rows = [...m.waiting.filter((n) => !n.fav), ...m.rest].map((n) => ({ n, key: n.key, needs: n.activity === "waiting" || !!o.needs?.has(n.key), cleared: isCleared(n) || !!o.cleared?.has(n.key), time: n.at ?? (n.held ? Infinity : 0) }));
-  const p = (o.tiers ?? new Tiers()).place(rows, o.count ?? ACTIVE_DEFAULT, !!o.inUse, o.now);
+  const p = (o.tiers ?? new Tiers()).place(rows, o.count ?? ACTIVE_DEFAULT, !!o.inUse, o.now, { sort: o.sort, seen: o.seen });
   return { active: p.active.map((r) => r.n), recent: p.recent.map((r) => r.n) };
+}
+
+/** Whether Recent's search q finds row n: in its title, its folder (name or path) or its line (shown, the ask layer's when it has one), case aside; an empty q finds every row. */
+export function recentMatch(n: Pick<NavSession, "title" | "folder" | "short" | "line" | "snippet" | "s">, q: string, shown = ""): boolean {
+  const w = q.trim().toLowerCase();
+  if (!w) return true;
+  return [n.title, n.short, n.folder, n.s.cwd, n.line, n.snippet, shown].some((t) => !!t && t.toLowerCase().includes(w));
 }
 
 export interface NewTarget {

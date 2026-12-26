@@ -24,9 +24,9 @@ globalThis.fetch = async () => new Response("", { status: 404 });
 describe("folding", () => {
   beforeEach(() => resetFolds());
 
-  it("starts as the mockup opens: Waiting on you, Tasks, Pinned, Active, Recent (a list to work in, not a fold), Background jobs and Hosts open; Scheduled and Windows shut", () => {
+  it("starts as the mockup opens: Waiting on you, Tasks, Pinned, Active, Background jobs and Hosts open; Scheduled and Windows shut; Recent is no fold (a pane)", () => {
     const open = (Object.keys(FOLD_DEFAULTS) as (keyof typeof FOLD_DEFAULTS)[]).filter((id) => isOpen({}, id));
-    expect(open).toEqual(["asks", "yours", "plans", "pinned", "active", "recent", "jobs", "hosts"]);
+    expect(open).toEqual(["asks", "yours", "plans", "pinned", "active", "jobs", "hosts"]);
   });
 
   it("remembers each section's open or shut, in this browser, apart from the others", () => {
@@ -42,7 +42,7 @@ describe("folding", () => {
   });
 
   it("reads only known sections and booleans back", () => {
-    expect(parseFolds('{"recent":true,"earlier":true,"inbox":true,"hosts":"no"}')).toEqual({ recent: true }); // Earlier and Today are gone
+    expect(parseFolds('{"recent":false,"active":true,"earlier":true,"inbox":true,"hosts":"no"}')).toEqual({ active: true }); // Earlier and Today are gone; Recent's old fold is ignored
     expect(parseFolds("not json")).toEqual({});
     expect(parseFolds(null)).toEqual({});
   });

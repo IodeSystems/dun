@@ -23,13 +23,14 @@ import { ReportFab } from "./nav/ReportFab";
 import { SideNav } from "./nav/SideNav";
 import { NewSubprojectDialog } from "./projects/NewSubproject";
 import * as popout from "./popout";
-import { PHONE_QUERY } from "./phone/model";
+import { focusedOf, PHONE_QUERY } from "./phone/model";
 import { Phone } from "./phone/Phone";
 import { AsksView } from "./asks/AsksView";
 import { setAsksView, useAsksView } from "./asks/toggle";
 import { AskLayer, askSafe } from "./asklayer";
 import { status } from "./session";
 import * as store from "./store";
+import { watchSeen } from "./nav/seen";
 import { ForkAsk } from "./SessionList";
 import { CloseDialog } from "./close/CloseAsk";
 import { Switcher } from "./Switcher";
@@ -83,6 +84,8 @@ export function App() {
       mq.removeEventListener("change", m);
     };
   }, []);
+  // When the person last looked at each session (nav/seen.ts): the side bar's Active, by last seen.
+  useEffect(() => watchSeen(focusedSession, store.subscribe), []);
   const hl = hostless.useHostless((s) => s.on && s.phase);
   const popout = store.useStore((s) => s.popout);
   const asks = useAsksView(); // the Asks view in place of the desk (asks/toggle.ts)
@@ -157,7 +160,7 @@ function Desk() {
   return (
     <div className={"desk" + (mode ? " moding" : "")}>
       <div className="deskBody">
-        {/* Clicks here leave the keys with the focused tile; Tab still reaches it. */}
+        {/* Clicks here leave the keys with the focused tile (a field, Recent's search, takes the focus); Tab still reaches it. */}
         {/* Shown at its width, or hidden: no rail (NavResize.tsx). */}
         <nav
           id="sidenav"
@@ -165,7 +168,7 @@ function Desk() {
           style={{ "--navW": Math.max(NAV_MIN, sidenavW) + "px" } as React.CSSProperties}
           aria-label="Side bar: sessions, windows, hosts"
           aria-hidden={!sidenav || undefined}
-          onMouseDown={(e) => e.preventDefault()}
+          onMouseDown={(e) => !(e.target instanceof HTMLInputElement) && e.preventDefault()}
         >
           {sidenav && (
             <>
@@ -226,6 +229,13 @@ function AsksShell() {
       <Toast />
     </div>
   );
+}
+
+/** The focused window's session's key, "" when it is no session (nav/seen.ts). */
+function focusedSession(): string {
+  const st = store.get();
+  const w = st.wins[focusedOf(st.layout) ?? ""];
+  return w?.kind === "session" ? winSessionKey(w) : "";
 }
 
 /** The Asks view failed to show: back to Sessions, and say so. */

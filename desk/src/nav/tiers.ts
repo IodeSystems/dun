@@ -18,6 +18,15 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 
 export type Tier = "active" | "recent";
 
+/** Active's sort: last seen (the default) or last activity. */
+export type Sort = "seen" | "activity";
+
+/** How place() sorts Active: by sort; seen is when the person last looked at a row (seen.ts seenAt), none: never here. */
+export interface Order {
+  sort?: Sort;
+  seen?: (key: string) => number | undefined;
+}
+
 /** What placing a row needs to know of it. */
 export interface TierRow {
   key: string;
@@ -42,6 +51,8 @@ export class Tiers {
   private used = new Map<string, number>(); // the person's last use of each row (ms)
   private fresh = new Set<string>(); // used since the last place(): moves even while the bar is in use
   private clearedAt = new Map<string, number>(); // when each row was first seen cleared
+  private since = new Map<string, number>(); // each row's time when the bar first had it: last seen's, for a row not seen here
+  private sorted: Sort | undefined; // the sort Active was last put in
 
   /** The person used row key (opened it, sent in it, answered it): back to Active, as the newest. */
   touch(key: string, at = Date.now()) {
@@ -52,21 +63,26 @@ export class Tiers {
 
   /** Forgets every row's place (tests). */
   reset() {
-    for (const m of [this.tier, this.rank, this.shown, this.used, this.clearedAt]) m.clear();
+    for (const m of [this.tier, this.rank, this.shown, this.used, this.clearedAt, this.since]) m.clear();
     this.fresh.clear();
+    this.sorted = undefined;
     this.top = this.bottom = 0;
   }
 
   /**
-   * rows placed: Active in its held order, Recent newest first. count is
-   * Active's count beyond what needs the person; inUse holds every row
-   * where it is but those that need the person and those just used.
+   * rows placed: Active in its sort (o), held while the bar is in use;
+   * Recent newest first. count is Active's count beyond what needs the
+   * person; inUse holds every row where it is but those that need the
+   * person and those just used.
    */
-  place<T extends TierRow>(rows: T[], count: number, inUse: boolean, now = Date.now()): { active: T[]; recent: T[] } {
-    const time = (r: T) => Math.max(r.time, this.used.get(r.key) ?? -Infinity);
+  place<T extends TierRow>(rows: T[], count: number, inUse: boolean, now = Date.now(), o: Order = {}): { active: T[]; recent: T[] } {
+    const used = (r: T) => this.used.get(r.key) ?? -Infinity;
+    const time = (r: T) => Math.max(r.time, used(r));
     // Newest first; of two as new (two just started), the one used last.
-    const newer = (a: T, b: T) => desc(time(a), time(b)) || desc(this.used.get(a.key) ?? -Infinity, this.used.get(b.key) ?? -Infinity);
+    const newer = (a: T, b: T) => desc(time(a), time(b)) || desc(used(a), used(b));
     for (const r of rows) {
+      if (!this.since.has(r.key)) this.since.set(r.key, Math.min(now, r.time)); // one just started: now
+
       if (!r.cleared) this.clearedAt.delete(r.key);
       else if (!this.clearedAt.has(r.key)) this.clearedAt.set(r.key, now);
     }
@@ -92,6 +108,19 @@ export class Tiers {
     back.sort(newer);
     back.forEach((r, i) => this.rank.set(r.key, this.bottom + 1 + i));
     this.bottom += back.length;
+    // At rest, or a new sort picked: Active in its sort. Last seen: the
+    // person's last look or use, else the row's time when it came (so it
+    // does not move as it works); last activity: its last update or use.
+    const sort = o.sort ?? "seen";
+    if (!inUse || sort !== this.sorted) {
+      const seenKey = (r: T) => Math.max(o.seen?.(r.key) ?? -Infinity, this.since.get(r.key)!, used(r));
+      const key = sort === "activity" ? time : seenKey;
+      const act = rows.filter((r) => this.tier.get(r.key) === "active").sort((a, b) => desc(key(a), key(b)) || newer(a, b));
+      act.forEach((r, i) => this.rank.set(r.key, i));
+      this.top = 0;
+      this.bottom = act.length - 1;
+      this.sorted = sort;
+    }
     for (const r of rows) if (!inUse || !this.shown.has(r.key) || this.fresh.has(r.key)) this.shown.set(r.key, time(r));
     this.fresh.clear();
     const active = rows.filter((r) => this.tier.get(r.key) === "active").sort((a, b) => this.rank.get(a.key)! - this.rank.get(b.key)!);
@@ -151,6 +180,33 @@ export function setActiveCount(n: number) {
 
 export function useActiveCount(): number {
   return useSyncExternalStore(subscribe, activeCount, () => ACTIVE_DEFAULT);
+}
+
+// ---- Active's sort: a setting, kept in this browser; last seen by default.
+
+export const SORT_KEY = "dun-acp.navSort";
+
+/** Active's sort: what this browser keeps, else last seen. */
+export function activeSort(): Sort {
+  try {
+    return typeof localStorage !== "undefined" && localStorage.getItem(SORT_KEY) === "activity" ? "activity" : "seen";
+  } catch {
+    return "seen"; // a sandboxed frame
+  }
+}
+
+export function setActiveSort(s: Sort) {
+  try {
+    if (s === "activity") localStorage.setItem(SORT_KEY, s);
+    else localStorage.removeItem(SORT_KEY);
+  } catch {
+    /* private mode: not kept */
+  }
+  emit();
+}
+
+export function useActiveSort(): Sort {
+  return useSyncExternalStore(subscribe, activeSort, () => "seen" as Sort);
 }
 
 // ---- In use or at rest.

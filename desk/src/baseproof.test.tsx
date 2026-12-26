@@ -5,7 +5,7 @@
 // (testdesk.tsx). baseproof.throw.test.tsx is the same desk with every ask
 // part throwing. Each also draws the side bar grouped by what was asked
 // (nav/grouping.ts on): every session still a plain row in its folder.
-// Off, the side bar's Pinned, Active and Recent hold (testdesk.tsx tiersWork).
+// Off, the side bar's Pinned, Active and Recent hold, and Recent's search works (testdesk.tsx tiersWork).
 
 import { afterEach, describe, expect, it } from "vitest";
 import { askMissing, refreshPlans } from "./plans/plans";
@@ -22,7 +22,7 @@ describe("the base desk, with the ask layer absent", () => {
     it(`is whole: its session's row, tab, chat, composer and permission; the side bar's Active and Recent (${phone ? "phone" : "laptop"})`, async () => {
       seed(phone);
       await baseWorks(await drawn(), phone);
-      tiersWork();
+      await tiersWork();
     });
 });
 
@@ -32,7 +32,7 @@ describe("the base desk grouped by what was asked, with the ask layer absent", (
       seed(phone);
       localStorage.setItem(GROUPING_KEY, "on");
       await baseWorks(await drawn(), phone);
-      groupedWorks();
+      await groupedWorks();
     });
 });
 

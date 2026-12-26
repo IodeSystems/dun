@@ -1,8 +1,8 @@
 // The side bar grouped by what was asked (docs/product.md principle 12,
 // "Grouping labels, it does not move" and "Pinned, active, recent";
 // docs/notes/desk-asks.md phase b), with the setting on (grouping.ts):
-// Needs you, Pinned, a group per folder, each with its active rows then its
-// recent ones. Pure, from the side bar's own model (model.ts navModel,
+// Needs you, Pinned, a group per folder, each with its active rows and its
+// recent ones (drawn in Recent's one pane, under the folder's name). Pure, from the side bar's own model (model.ts navModel,
 // tiered), so it is tested. What needs the person beyond a session waiting
 // on it, and what is cleared beyond a done or closed session, are the ask
 // layer's, given here as keys (askrows.ts, computed through askSafe): with
@@ -31,7 +31,7 @@ export interface FolderGroup {
   label: string;
   pinned: boolean;
   rows: NavSession[]; // its active rows, in their held order
-  recent: NavSession[]; // its recent rows, newest first, under a quiet "Recent"
+  recent: NavSession[]; // its recent rows, newest first: in Recent's pane, under the folder's name (SideNav.tsx RecentPane)
 }
 
 export interface Grouped {

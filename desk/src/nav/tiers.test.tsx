@@ -3,8 +3,10 @@
 // docs/product.md principle 12, "Pinned, active, recent"): Active's count
 // is a setting; a row cleared while the bar is in use stays where it is
 // until the bar is at rest (REST_MS after the pointer leaves); a row the
-// person opens comes back to Active at once, as the newest. Fake timers:
-// nothing here waits.
+// person opens comes back to Active at once, as the newest; one answered
+// from the queue (by its ask's id) too. Active sorts by last seen (the
+// default) or last activity, the person's pick, sorted again only at rest.
+// Fake timers: nothing here waits.
 
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -16,7 +18,11 @@ import { resetFolds } from "./fold";
 import { setFavoritesForTest } from "./favorites";
 import { SideNav } from "./SideNav";
 import { SideBarSettings } from "./SideBarSettings";
-import { ACTIVE_KEY, activeCount, REST_MS, setActiveCount, tiers } from "./tiers";
+import { ACTIVE_KEY, activeCount, activeSort, REST_MS, setActiveCount, setActiveSort, SORT_KEY, tiers } from "./tiers";
+import { markSeen, resetSeen } from "./seen";
+import { setGrouping } from "./grouping";
+import { setLoggedForTest, type Logged } from "../recent";
+import { answerAsk, resetPlansForTest, setPlansForTest } from "../plans/plans";
 
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
 globalThis.fetch = (async () => new Response("", { status: 404 })) as any;
@@ -35,6 +41,9 @@ let root: Root;
 beforeEach(() => {
   vi.useFakeTimers();
   tiers.reset();
+  resetSeen();
+  setActiveSort("seen");
+  setLoggedForTest(H, []);
   resetFolds();
   setFavoritesForTest([]);
   setActiveCount(2);
@@ -46,6 +55,9 @@ afterEach(() => {
   act(() => root.unmount());
   el.remove();
   setActiveCount(10);
+  setActiveSort("seen");
+  setGrouping(false);
+  resetPlansForTest();
   vi.useRealTimers();
 });
 
@@ -124,5 +136,91 @@ describe("Active's count, a setting", () => {
     expect(localStorage.getItem(ACTIVE_KEY)).toBe("3");
     localStorage.setItem(ACTIVE_KEY, "lots");
     expect(activeCount()).toBe(10); // what is not a count is the default
+  });
+});
+
+describe("Active's sort", () => {
+  const sortBtn = () => el.querySelector<HTMLButtonElement>('[data-sec="active"] .navSort')!;
+  const log = (id: string, at: number): Logged => ({ host: H, agent: "fake", sessionId: id, cwd: "/w/" + id, updated: new Date(at).toISOString(), size: 1, live: true });
+
+  it("is last seen by default, a quiet word in Active's heading; a click picks last activity, kept in this browser, and again last seen", () => {
+    desk();
+    act(() => root.render(<SideNav variant="rail" />));
+    expect(sortBtn().textContent).toBe("last seen");
+    act(() => sortBtn().click());
+    expect(sortBtn().textContent).toBe("last activity");
+    expect(localStorage.getItem(SORT_KEY)).toBe("activity");
+    expect(activeSort()).toBe("activity");
+    act(() => sortBtn().click());
+    expect(localStorage.getItem(SORT_KEY)).toBeNull(); // the default is not kept
+  });
+
+  it("by last seen: a row the person looked at goes to Active's top once the bar rests, never under the pointer", () => {
+    setActiveCount(3);
+    desk();
+    act(() => root.render(<SideNav variant="rail" />));
+    expect(names("active")).toEqual(["a", "b", "c"]);
+    pointer("pointerover");
+    act(() => vi.advanceTimersByTime(1000));
+    act(() => markSeen("box/fake/c"));
+    expect(names("active")).toEqual(["a", "b", "c"]);
+    pointer("pointerout");
+    act(() => vi.advanceTimersByTime(REST_MS));
+    expect(names("active")).toEqual(["c", "a", "b"]);
+  });
+
+  it("by last activity: a row that works moves to the top, never under the pointer", () => {
+    setActiveCount(3);
+    setActiveSort("activity");
+    const t0 = Date.now();
+    setLoggedForTest(H, [log("a", t0 - 1000), log("b", t0 - 2000), log("c", t0 - 3000)]);
+    desk();
+    act(() => root.render(<SideNav variant="rail" />));
+    expect(names("active")).toEqual(["a", "b", "c"]);
+    pointer("pointerover");
+    setLoggedForTest(H, [log("a", t0 - 1000), log("b", t0 - 2000), log("c", t0)]); // c did something
+    act(() => desk());
+    expect(names("active")).toEqual(["a", "b", "c"]); // under the pointer: held
+    pointer("pointerout");
+    act(() => vi.advanceTimersByTime(REST_MS - 1));
+    expect(names("active")).toEqual(["a", "b", "c"]);
+    act(() => vi.advanceTimersByTime(1));
+    expect(names("active")).toEqual(["c", "a", "b"]);
+  });
+});
+
+describe("Recent, grouped by what was asked", () => {
+  it("a row cleared while the bar is in use stays in its folder, marked; at rest it is in Recent's pane", () => {
+    setActiveCount(3);
+    setGrouping(true);
+    desk();
+    act(() => root.render(<SideNav variant="rail" />));
+    const inGroups = () => [...el.querySelectorAll(".navGroup .navLabel")].map((e) => e.textContent);
+    const inRecent = () => names("recent");
+    expect(inRecent()).toEqual([]);
+    pointer("pointerover");
+    act(() => desk({ b: done }));
+    expect(el.querySelector('.navGroup[data-folder="box\n/w/b"] .navSt')?.getAttribute("class")).toBe("navSt done");
+    expect(inRecent()).toEqual([]);
+    pointer("pointerout");
+    act(() => vi.advanceTimersByTime(REST_MS));
+    expect(inGroups()).not.toContain("b");
+    expect(inRecent()).toEqual(["b"]);
+    expect(el.querySelector('[data-sec="recent"] .navPaneFolder')?.textContent).toBe("b");
+  });
+});
+
+describe("an answer from Waiting on you or a proposal's card", () => {
+  it("counts as use of the ask's session: back to Active as the newest, by the ask's id alone too", async () => {
+    desk();
+    act(() => root.render(<SideNav variant="rail" />));
+    expect(names("recent")).toEqual(["c"]);
+    await answerAsk(H, { id: "q1", choice: "A" }, { agent: "fake", sessionId: "c", cwd: "/w/c" }).catch(() => {}); // the host has no such ask: still used
+    act(() => desk());
+    expect(names("active")).toEqual(["c", "a"]);
+    setPlansForTest(H, { asks: [{ id: "q2", session: "d1", agent: "fake", sessionId: "b", cwd: "/w/b", step: "1", kind: "choose", question: "Which?", options: [{ label: "A" }] }] });
+    await answerAsk(H, { id: "q2", choice: "A" }).catch(() => {}); // the answer carries only the ask's id: its session is the ask's
+    act(() => desk());
+    expect(names("active")).toEqual(["b", "c"]);
   });
 });

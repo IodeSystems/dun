@@ -55,7 +55,7 @@ export function AskAnswerBar({ a, pick, items, onSent, onDiscuss, sendBack, inTa
     setBusy(true);
     setErr("");
     try {
-      const s = await answerAsk(a.host, b);
+      const s = await answerAsk(a.host, b, a);
       setSaid(s);
       onSent?.(s);
     } catch (e) {
@@ -75,7 +75,7 @@ export function AskAnswerBar({ a, pick, items, onSent, onDiscuss, sendBack, inTa
     setBusy(true);
     setErr("");
     try {
-      const s = await withdrawAsk(a.host, a.id, note.trim());
+      const s = await withdrawAsk(a.host, a.id, note.trim(), a);
       setSaid(s);
       onSent?.(s);
     } catch (e) {
