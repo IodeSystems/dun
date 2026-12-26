@@ -80,16 +80,21 @@ person is, at any moment, of what is moving and what needs them.
      stuck. Tests prove the base desk with the ask layer absent and
      failing.
    - **Pinned, active, recent** (Carl 2026-12-26: "The ideas is you
-     have pinned, active, and recent"). Every row is in one of three:
-     Pinned (the person's, in their order), Active (not yet cleared) and
-     Recent (cleared: done, answered, closed). Nothing disappears (Carl
-     2026-12-25: "having something I want to click on gone forever is
-     bad"): a cleared row goes to Recent, never off the bar. Recent is
+     have pinned, active, and recent"). Every row is in one of three
+     (Carl 2026-12-26: "all pinned, 10 active (configurable) + all that
+     need you, and then the rest is recent"): Pinned, all of them, in the
+     person's order; Active, every row that needs the person plus the
+     latest others not yet cleared, 10 by default (a setting); Recent,
+     the rest: cleared (done, answered, closed) or past Active's count.
+     Nothing disappears (Carl 2026-12-25: "having something I want to
+     click on gone forever is bad"): a row leaves Active for Recent,
+     never off the bar. Recent is
      not a fold: it is a list to work in, shown whole, by last update or
      interaction, newest first, no cap; a row there opens, is reviewed,
-     is pinned, or is pulled out of Recent back to Active. A row moves
-     between the three only by being cleared or by the person's act
-     (pin, unpin, pull out); within one it holds its place, and a state
+     is pinned, or is pulled out of Recent back to Active (as the latest;
+     the oldest of Active's count goes to Recent). A row moves between
+     the three only by being cleared, by needing the person, by Active's
+     count, or by the person's act (pin, unpin, pull out); within one it holds its place, and a state
      change changes its mark, not its place. Only the person's remove
      or delete takes a row off the bar.
    - **Grouping labels, it does not move** (Carl 2026-12-25). With the
