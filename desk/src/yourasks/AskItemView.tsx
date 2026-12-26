@@ -252,7 +252,7 @@ function AskDiscussion({ it, onAgent }: { it: YourAsk; onAgent: (key: string | u
   });
   return (
     <div className="yaDisc">
-      <ItemDiscussion host={it.host} s={it.open} parent={parent} of={{ yours: it.id }} placeholder="Discuss, refine or correct this ask" onAgent={onAgent} />
+      <ItemDiscussion host={it.host} s={it.open} parent={parent} of={{ yours: it.id }} about="your ask" title="Discuss, refine or correct this ask" onAgent={onAgent} />
     </div>
   );
 }

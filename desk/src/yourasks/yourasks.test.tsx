@@ -275,7 +275,7 @@ describe("an ask's discussion", () => {
   afterEach(() => store.setConnForTest("hz", "dun", null));
   const discusses = () => reqs.filter(([m]) => m === "_dun/discuss").map(([, p]) => p);
   const say = async (text: string) => {
-    const box = host.querySelector<HTMLTextAreaElement>(".plQAsk")!;
+    const box = host.querySelector<HTMLTextAreaElement>(".yaDisc .composer textarea")!;
     await act(async () => {
       Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(box, text);
       box.dispatchEvent(new Event("input", { bubbles: true }));
@@ -288,15 +288,16 @@ describe("an ask's discussion", () => {
     // Its lookup answered (an archived ask has none to look up).
     await vi.waitFor(async () => {
       await act(async () => await Promise.resolve()); // its answer lands outside act: flush it
-      expect(!host.querySelector(".yaDisc") || !!host.querySelector(".plQAsk, .plQDisc")).toBe(true);
+      expect(!host.querySelector(".yaDisc") || !!host.querySelector(".yaDisc .composer textarea")).toBe(true);
     });
   };
 
   it("is lazy: opening the ask looks it up and starts nothing; the first message starts it, off the session it was heard in", async () => {
     await item("ya1");
     expect(discusses()).toEqual([{ sessionId: "d1", yours: "ya1", start: false }]);
-    expect(host.querySelector(".plQDisc")).toBeNull();
-    expect(host.querySelector<HTMLTextAreaElement>(".plQAsk")!.placeholder).toBe("Discuss, refine or correct this ask");
+    expect(host.querySelector(".plQDisc")!.getAttribute("title")).toBeNull(); // the heading, no discussion yet
+    expect(host.querySelector(".plQAsk")).toBeNull(); // the chat's own composer, no box of its own
+    expect(host.querySelector<HTMLTextAreaElement>(".yaDisc .composer textarea")!.placeholder).toBe("Ask about your ask…");
     expect(posts).toEqual([]);
     await say("it was the watcher, not the restart");
     await flush();
@@ -320,14 +321,14 @@ describe("an ask's discussion", () => {
     expect(host.querySelector(".plQDisc")!.getAttribute("title")).toContain("sub-agent 2 ");
     await item("ya2");
     expect(discusses().at(-1)).toEqual({ sessionId: "d1", yours: "ya2", start: false });
-    expect(host.querySelector(".plQAsk")).not.toBeNull(); // looked up: none for this ask
-    expect(host.querySelector(".plQDisc")).toBeNull();
+    expect(host.querySelector(".yaDisc .composer textarea")).not.toBeNull(); // looked up: none for this ask
+    expect(host.querySelector(".plQDisc")!.getAttribute("title")).toBeNull();
   });
 
   it("an archived ask has none: it is reopened first", async () => {
     await item("ya6");
     expect(discusses()).toEqual([]);
-    expect(host.querySelector(".plQAsk")).toBeNull();
+    expect(host.querySelector(".yaDisc")).toBeNull();
   });
 
   it("a suggestion is the discussion's; applying it is the person's click, Dismiss on the left; their words go with it", async () => {
