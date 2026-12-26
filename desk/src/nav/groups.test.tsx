@@ -13,7 +13,6 @@ import * as store from "../store";
 import * as wm from "../wm";
 import { addFavorite, favorites, loadFavorites, moveFavorite, removeFavorite, setFavoritesForTest, type Favorite } from "./favorites";
 import { SideNav } from "./SideNav";
-import { EARLIER_MAX } from "./model";
 import { resetFolds } from "./fold";
 
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
@@ -115,9 +114,9 @@ describe("the side bar at scale", () => {
     expect(names("earlier")).toEqual([]); // shut by default
     const pinned = [...host.querySelectorAll<HTMLElement>('[data-sec="pinned"] .navSess')].map((b) => b.classList.contains("gone"));
     expect(pinned).toEqual([false, true, true]); // held (closed, idle) / its log only / nothing: dimmed, still listed
-    // Open Earlier: its EARLIER_MAX rows and All sessions · N (the desk's 33 and the host's 100, 30 shared, and "lost": 104).
+    // Open Earlier: all its rows and All sessions · N (the desk's 33 and the host's 100, 30 shared, and "lost": 104).
     act(() => host.querySelector<HTMLButtonElement>('[data-sec="earlier"] .navSecBtn')!.click());
-    expect(names("earlier")).toHaveLength(EARLIER_MAX);
+    expect(names("earlier")).toHaveLength(84);
     expect(names("earlier").slice(0, 2)).toEqual(["l15", "l16"]);
     expect(count("earlier")).toBe("84"); // l15 … l99, less l90 (pinned): 1 + 3 + 16 + 84 = 104
     const all = [...host.querySelectorAll<HTMLButtonElement>(".navMore")].find((b) => b.textContent?.startsWith("All sessions"))!;

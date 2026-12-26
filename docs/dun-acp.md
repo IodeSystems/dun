@@ -3997,7 +3997,8 @@ gateway's (The side bar's data, below).
   - **Today**: the rest active since local midnight (by their host's
     log; one the desk holds with no log yet has just started), newest
     first. Its heading's + (on hover) starts a session.
-  - **Earlier**: the rest, newest first, `EARLIER_MAX` (10) of them; its
+  - **Earlier**: the rest, newest first, all of them (no cap: Carl
+    2026-12-26, docs/product.md principle 12 "Nothing disappears"); its
     count is all of them. It ends with **All sessions · N** (every session
     known: the desk's, the hosts' logs, the pinned), the switcher on
     sessions. An ended one (its log gone) is listed only when pinned, an

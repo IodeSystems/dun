@@ -3,7 +3,7 @@ import type { HostInfo } from "../hosts";
 import { newSession, sessionState, type Session } from "../session";
 import type { State, Win } from "../store";
 import * as wm from "../wm";
-import { activityOf, costShort, drawerSettle, EARLIER_MAX, lastToolLine, navModel, newSessionTarget, paceText, saidSinceLastTool, sessionTip, shortTitle, todaySpend, whenText } from "./model";
+import { activityOf, costShort, drawerSettle, lastToolLine, navModel, newSessionTarget, paceText, saidSinceLastTool, sessionTip, shortTitle, todaySpend, whenText } from "./model";
 import type { Logged } from "../recent";
 
 const hosts: HostInfo[] = [
@@ -181,11 +181,11 @@ describe("the sections: Waiting on you, Pinned, Today, Earlier, and All sessions
     expect(ids(a.pinned)).toEqual(["s2", "s1"]);
   });
 
-  it("lists EARLIER_MAX under Earlier, the most recently active first; its heading counts them all", () => {
+  it("lists every one under Earlier, the most recently active first, none dropped", () => {
     const logs: Logged[] = [];
     for (let i = 0; i < 30; i++) logs.push(log("old" + i, 24 * hour + i * 60_000));
     const m = model(desk(), logs);
-    expect(m.earlier).toHaveLength(EARLIER_MAX);
+    expect(m.earlier).toHaveLength(30);
     expect(ids(m.earlier).slice(0, 3)).toEqual(["old0", "old1", "old2"]);
     expect(m.earlierCount).toBe(30);
     expect(m.all).toBe(4 + 30);

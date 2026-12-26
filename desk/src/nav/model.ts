@@ -92,7 +92,7 @@ export interface NavModel {
   waiting: NavSession[]; // Waiting on you: a question waits on the person; shown only here until answered
   pinned: NavSession[]; // Pinned: the favorites not waiting, in the person's order
   today: NavSession[]; // Today: active since local midnight, newest first
-  earlier: NavSession[]; // Earlier: the rest, newest first, EARLIER_MAX at most
+  earlier: NavSession[]; // Earlier: the rest, newest first, all of them (docs/product.md principle 12, "Nothing disappears")
   earlierCount: number; // Earlier's heading: every one it holds, listed or not
   every: NavSession[]; // every session the sections hold, Earlier uncapped, and the sub-agents nested in them: a host's window lists its host's
   subsOf: Record<string, NavSession[]>; // by a row's key: the sub-agent sessions nested under it (tree.ts), not in a section of their own
@@ -107,8 +107,6 @@ export interface NavModel {
 
 type NavState = Pick<State, "wins" | "layout" | "sessions" | "hosts" | "conns" | "host">;
 
-/** How many sessions Earlier lists before "All sessions · N" (Carl 2026-12-12: "10 total recent"). */
-export const EARLIER_MAX = 10;
 
 /** A name's title part: its first three words (the mockup's "fix e2e nightly"). */
 export function shortTitle(title: string | undefined, folder: string): string {
@@ -323,7 +321,8 @@ export function navModel(st: NavState, logged: Record<string, Logged[]> = {}, fa
   // (a pinned one too: it shows only there until answered). Pinned: the
   // person's favorites, in their order, whatever their state. Today: the
   // rest active since local midnight, newest first. Earlier: the rest,
-  // newest first, EARLIER_MAX of them, then "All sessions · N", the
+  // newest first, all of them (no cap: a row never drops off the bar;
+  // Carl 2026-12-26), then "All sessions · N", the
   // switcher. An ended one (deleted: its log is gone) is listed only as a
   // favorite; an archived one (Close…) in no section, Pinned included (it
   // stays a favorite, and comes back when opened again): the switcher
@@ -402,7 +401,7 @@ export function navModel(st: NavState, logged: Record<string, Logged[]> = {}, fa
     waiting,
     pinned,
     today,
-    earlier: earlierAll.slice(0, EARLIER_MAX),
+    earlier: earlierAll,
     earlierCount: earlierAll.length,
     every: [...waiting, ...pinned, ...today, ...earlierAll, ...Object.values(subsOf).flat()],
     subsOf,

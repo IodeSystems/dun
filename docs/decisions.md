@@ -7860,11 +7860,13 @@ built)"). Where it said nothing:
   place at the top with **‹ Sessions** to come back. A folder's ⋯ would
   need a menu on every session row to lead somewhere that lists folders
   anyway, and the rows have no folder of their own to anchor it.
-- **Today is since local midnight, uncapped; Earlier is capped at 10.**
-  Today is the day's work, which the person wants whole; Earlier is
-  history, so it keeps Recent's old cap (Carl 2026-12-12: "10 total
-  recent") with its heading counting all of it, and All sessions · N
-  (every session known) behind it. The host's log rows are in both now,
+- **Today is since local midnight, uncapped; so is Earlier.** Today is
+  the day's work, which the person wants whole. Earlier was capped at 10,
+  read from "10 total recent" in a description of the expected scale;
+  Carl 2026-12-26: never a cap he asked for ("What would I want 10 total
+  recent?! I never said that"), and a row gone from the bar is bad
+  (principle 12, "Nothing disappears"). Its heading counts all of it,
+  and All sessions · N (every session known) is behind it. The host's log rows are in both now,
   not only the desk's own: the mockup draws them.
 - **A waiting session leaves Pinned while it waits.** "A waiting session
   shows only there until answered" is read for every section, Pinned

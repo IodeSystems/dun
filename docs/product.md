@@ -79,23 +79,27 @@ person is, at any moment, of what is moving and what needs them.
      error in its code) leaves the base desk as it is, never blank or
      stuck. Tests prove the base desk with the ask layer absent and
      failing.
-   - **Nothing disappears** (Carl 2026-12-25). A row stays in its
-     section when its state changes; its mark changes (needs you,
-     working, done). Rows move only by the person's act (pin, remove) or
-     by age. Each section ends with its Recent list: everything cleared
-     from the section's primary part (done, answered, closed), dimmed,
-     kept, never gone for good (Carl 2026-12-25: "having something I
-     want to click on gone forever is bad"). It is the whole list, by
-     last update or interaction, newest first, with no cap or More
-     (Carl 2026-12-26); a row there opens, pins and reviews as any row. Only the person's remove or delete takes a row
-     off. Only the person folds: an ask's tree stays shown when done.
+   - **Pinned, active, recent** (Carl 2026-12-26: "The ideas is you
+     have pinned, active, and recent"). Every row is in one of three:
+     Pinned (the person's, in their order), Active (not yet cleared) and
+     Recent (cleared: done, answered, closed). Nothing disappears (Carl
+     2026-12-25: "having something I want to click on gone forever is
+     bad"): a cleared row goes to Recent, never off the bar. Recent is
+     not a fold: it is a list to work in, shown whole, by last update or
+     interaction, newest first, no cap; a row there opens, is reviewed,
+     is pinned, or is pulled out of Recent back to Active. A row moves
+     between the three only by being cleared or by the person's act
+     (pin, unpin, pull out); within one it holds its place, and a state
+     change changes its mark, not its place. Only the person's remove
+     or delete takes a row off the bar.
    - **Grouping labels, it does not move** (Carl 2026-12-25). With the
      ask layer on, the side bar's rows are grouped by folder, in a fixed
      order (pinned folders first), and carry state, line and action; an
      ask that needs the person is in Needs you and in its folder. Group
      headers are context headers without indent: the rows under them
-     sit at the same edge, and only an ask's tree indents. With the
-     layer off the sections are today's.
+     sit at the same edge, and only an ask's tree indents; each folder
+     holds its own active and recent. With the layer off it is one
+     Pinned, Active, Recent for the whole bar.
 
 ## Model
 

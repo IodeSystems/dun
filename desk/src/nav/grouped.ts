@@ -13,7 +13,7 @@
 // needs the person is in Needs you and in its folder.
 
 import { folderName } from "../hosts";
-import { EARLIER_MAX, isToday, todayStart, type NavModel, type NavSession } from "./model";
+import { isToday, todayStart, type NavModel, type NavSession } from "./model";
 
 /** A folder's group's fold id (fold.ts): its host and its path. */
 export const folderId = (host: string, cwd: string) => `folder:${host}\n${cwd}` as const;
@@ -36,7 +36,7 @@ export interface Grouped {
   needs: NavSession[]; // each session that needs the person, also in its folder (or Pinned, or Earlier)
   pinned: NavSession[]; // the person's favorites, in their order, whatever their state
   folders: FolderGroup[]; // today's rows by folder: pinned folders first, in their pin order, then by name, then host
-  earlier: NavSession[]; // the rest, newest first, EARLIER_MAX at most
+  earlier: NavSession[]; // the rest, newest first, all of them
   earlierCount: number;
 }
 
@@ -107,7 +107,7 @@ export function groupedNav(m: NavModel, needs: ReadonlySet<string>, pinnedFolder
     needs: held.order(every.filter((n) => n.activity === "waiting" || needs.has(n.key))),
     pinned: m.favorites,
     folders,
-    earlier: earlier.slice(0, EARLIER_MAX),
+    earlier,
     earlierCount: earlier.length,
   };
 }
