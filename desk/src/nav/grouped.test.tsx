@@ -106,7 +106,7 @@ describe("the side bar grouped by what was asked", () => {
     act(() => root.render(<SideNav variant="rail" />));
     await flush();
     expect(localStorage.getItem(GROUPING_KEY)).toBeNull();
-    expect(headings()).toEqual(["Waiting on you", "Your asks", "Tasks", "Active", "Hosts"]); // Recent: a pane, below
+    expect(headings()).toEqual(["Waiting on you", "Active", "Your asks", "Tasks", "Hosts"]); // Recent: a pane, below; Your asks and Tasks docked, first under the line
     expect(el.querySelector(".navGroup")).toBeNull();
   });
 
@@ -117,7 +117,8 @@ describe("the side bar grouped by what was asked", () => {
     setGrouping(true);
     act(() => root.render(<SideNav variant="rail" />));
     await flush();
-    expect(headings()).toEqual(["Needs you", "Your asks", "Tasks", "Active", "docs", "api", "build", "web", "Hosts"]); // Your asks and Tasks above, the folders under Active; no Earlier: each folder's recent rows are in Recent's pane
+    expect(headings()).toEqual(["Needs you", "Active", "docs", "api", "build", "web", "Your asks", "Tasks", "Hosts"]); // the folders under Active, Your asks and Tasks docked, first under the line; no Earlier: each folder's recent rows are in Recent's pane
+    expect([...el.querySelectorAll('.navBottom > [data-sec]')].slice(0, 2).map((e) => e.getAttribute("data-sec"))).toEqual(["yours", "plans"]); // docked, first under the line
     expect(el.querySelector('[data-sec="needs"] .navSecCount')?.textContent).toBe("2");
     // Needs you: each with its folder, the host's signal, and its act on the right; in the order first seen.
     expect(rowsOf(el.querySelector('[data-sec="needs"]'))).toEqual([

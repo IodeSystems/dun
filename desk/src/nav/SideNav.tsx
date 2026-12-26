@@ -2,14 +2,14 @@
 // docs/mockups/sidebar.html "Proposed"): named sections that fold, as
 // IntelliJ's do. At the top Waiting on you (each ask, proposal and stale
 // ask step a row, in the queue's order, then the sessions waiting on the
-// person) and Tasks; above them, Overview and Usage & Cost, one click
+// person); above it, Overview and Usage & Cost, one click
 // each (Usage & Cost opens the Usage & Cost window, usage/UsageWin.tsx);
 // then the
 // sessions: Pinned, Active (sorted by last seen or last activity, the
 // person's pick), then Recent, a pane, the rest of the session area (40%
 // at least), that scrolls on its own and searches the bar's rows (tiers.ts; docs/product.md
 // principle 12, "Pinned, active, recent"); under a line that drags
-// (split.ts), docked, Scheduled,
+// (split.ts), docked, Your asks, Tasks, Scheduled,
 // Background (background/), Windows and Hosts; then the last line, today's spend,
 // Theme and Debug (NavEnds.tsx NavFoot); Report a bug is the floating
 // ReportFab, above any dialog. Each section's open
@@ -18,7 +18,7 @@
 // Ctrl/Cmd+B; NavResize.tsx drags it wider) and the phone's drawer
 // (Drawer.tsx), where every action also closes the drawer. With the
 // setting Group by what was asked on (grouping.ts; docs/notes/desk-asks.md
-// phase b) the sessions are Needs you, Your asks, Tasks, Pinned and Active
+// phase b) the sessions are Needs you, Pinned and Active
 // holding a group per folder with its active rows, instead
 // (GroupedSessions); Recent's pane then has each folder's recent rows
 // under the folder's name.
@@ -343,7 +343,7 @@ export function SideNav({ variant, onDone }: SideNavProps) {
                 </li>
               </ul>
               {gr ? (
-                <GroupedSessions gr={gr} rows={rows} sec={sec} askOf={askOf} queue={queue} asksPins={asksPins} hand={hand} how={how} done={done} all={m.all} mid={<>{yoursSec}{tasksSec}</>} sort={<SortBtn sort={sort} />} plus={plus} />
+                <GroupedSessions gr={gr} rows={rows} sec={sec} askOf={askOf} queue={queue} asksPins={asksPins} hand={hand} how={how} done={done} all={m.all} sort={<SortBtn sort={sort} />} plus={plus} />
               ) : (
                 <>
                   {/* Waiting on you and Tasks always show (Carl 2026-12-17: hidden
@@ -372,8 +372,6 @@ export function SideNav({ variant, onDone }: SideNavProps) {
                     undefined,
                     waitN > 0 ? " wait" : "",
                   )}
-                  {yoursSec}
-                  {tasksSec}
                   {m.pinned.length > 0 && sec("pinned", "Pinned", m.pinned.length, rows(m.pinned))}
                   {sec("active", "Active", active.length, m.all === 0 ? <p className="navNone">No sessions yet. Start one with +, or with an agent under Hosts.</p> : rows(active), plus, "", <SortBtn sort={sort} />)}
                 </>
@@ -395,7 +393,7 @@ export function SideNav({ variant, onDone }: SideNavProps) {
           />
         )}
       </div>
-      <Docked m={m} how={how} done={done} now={now} sec={sec} />
+      <Docked m={m} how={how} done={done} now={now} sec={sec} lead={view === "projects" ? null : <>{yoursSec}{tasksSec}</>} />
       <NavFoot spent={m.spent} onDone={onDone} />
       {menu}
     </div>
@@ -614,7 +612,7 @@ function Section({ id, name, count, open, act, cls, extra, children }: { id: Sec
 /**
  * The sessions grouped by what was asked (grouping.ts on; grouped.ts;
  * docs/product.md principle 12, "Grouping labels, it does not move"):
- * Needs you, Your asks and Tasks (kept until phase h), Pinned, then
+ * Needs you (Your asks and Tasks are docked, below the line), Pinned, then
  * Active, a section as the flat bar's (its sort after its name), a group
  * per folder under its header, its active rows (a folder with none is
  * drawn only when pinned; its recent rows are in Recent's pane, under its
@@ -624,7 +622,7 @@ function Section({ id, name, count, open, act, cls, extra, children }: { id: Sec
  * (askOf, the acts, the queue's own rows) are each held by askSafe or
  * AskLayer: without them every session is still a plain row in its folder.
  */
-function GroupedSessions({ gr, rows, sec, askOf, queue, asksPins, hand, how, done, all, mid, sort, plus }: {
+function GroupedSessions({ gr, rows, sec, askOf, queue, asksPins, hand, how, done, all, sort, plus }: {
   gr: Grouped;
   rows: (ns: NavSession[], showOf?: (n: NavSession) => RowShow) => ReactNode;
   sec: Sec;
@@ -635,7 +633,6 @@ function GroupedSessions({ gr, rows, sec, askOf, queue, asksPins, hand, how, don
   how: How;
   done: (f: () => void) => () => void;
   all: number;
-  mid: ReactNode;
   sort: ReactNode;
   plus: ReactNode;
 }) {
@@ -698,7 +695,6 @@ function GroupedSessions({ gr, rows, sec, askOf, queue, asksPins, hand, how, don
         undefined,
         count > 0 ? " wait" : "",
       )}
-      {mid}
       {gr.pinned.length > 0 && sec("pinned", "Pinned", gr.pinned.length, rows(gr.pinned, plainShow))}
       {/* Active: the folders, under a heading as the flat bar's, its sort after its name; a folder's + starts a session in it. */}
       {sec(
@@ -761,8 +757,8 @@ function FolderGroupView({ f, open, how, done, children }: { f: FolderGroup; ope
   );
 }
 
-/** The bottom: Scheduled, Background (background/Background.tsx), Windows (each when it has any) and Hosts, under the line that drags. */
-function Docked({ m, how, done, now, sec }: { m: ReturnType<typeof navModel>; how: How; done: (f: () => void) => () => void; now: number; sec: Sec }) {
+/** The bottom, under the line that drags: Your asks and Tasks (lead; Carl 2026-12-26: above, they pushed Active out of view on the phone), Scheduled, Background (background/Background.tsx), Windows (each when it has any) and Hosts. */
+function Docked({ m, how, done, now, sec, lead }: { m: ReturnType<typeof navModel>; how: How; done: (f: () => void) => () => void; now: number; sec: Sec; lead: ReactNode }) {
   const split = useSplit();
   const box = useRef<HTMLDivElement>(null);
   const topEl = () => box.current?.parentElement?.querySelector<HTMLElement>(":scope > .navTop") ?? null;
@@ -807,6 +803,7 @@ function Docked({ m, how, done, now, sec }: { m: ReturnType<typeof navModel>; ho
         }}
       />
       <div ref={box} className={"navBottom" + (split === null ? "" : " sized")} style={split === null ? undefined : { flexBasis: split + "px" }}>
+        {lead}
         {m.scheduled.length > 0 && sec("scheduled", "Scheduled", m.scheduled.length, <ul className="navList">{m.scheduled.map((r) => <LoopRow key={r.key} r={r} now={now} onOpen={r.n ? openSession(r.n) : undefined} />)}</ul>)}
         <BackgroundSection sec={sec} how={how} done={done} sessions={m.every} />
         {m.windows.length > 0 && sec("windows", "Windows", m.windows.length, <ul className="navList">{m.windows.map((w) => <WinRow key={w.id} w={w} onOpen={done(() => store.focusWin(w.id))} />)}</ul>)}

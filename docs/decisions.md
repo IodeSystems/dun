@@ -11710,3 +11710,7 @@ building, listed for veto:
 - **An answer maps its ask to its session**: from the ask the card
   shows, else the host's listed ask by id; withdrawing a proposal counts
   as well.
+
+## Your asks and Tasks are docked, below the side bar's line (Carl 2026-12-26)
+
+Above the line they filled the phone's upper part and Active was out of view; they are now the docked part's first sections, before Scheduled, in both bars (grouping off and on), their content, counts and folds unchanged (docs/dun-acp.md "The side bar (as built)").

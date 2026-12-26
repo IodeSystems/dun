@@ -3990,7 +3990,7 @@ gateway's (The side bar's data, below).
   round reads "not reported", and a token count the route did not send
   has no row.
 - **The sessions, at the top** (`navModel`; each session once):
-  - **Waiting on you** (always shown, above Tasks; "Nav" above): the
+  - **Waiting on you** (always shown; "Nav" above): the
     asks, proposals and stale ask steps a row each, then the sessions a question waits
     on, the agent's or the gateway's (the row's `activity` waiting; the
     desk's own `ask` first). A waiting session shows only here, a pinned
@@ -4025,8 +4025,8 @@ gateway's (The side bar's data, below).
     - **Recent**: the rest, cleared (done; closed with Close…, which
       before was in no section; with the layer on, an ask done) or past
       Active's count. **Not a fold but a pane**: the session area is
-      split, what is above Recent (Waiting on you or Needs you, Your
-      asks, Tasks, Pinned, Active) as tall as it is up to 60% of the
+      split, what is above Recent (Waiting on you or Needs you,
+      Pinned, Active) as tall as it is up to 60% of the
       area, scrolling past that, and Recent the rest, never under 40%
       while it has rows; its heading and search stay at its top while
       its rows scroll. Each part fades at its foot while it has more
@@ -4059,7 +4059,7 @@ gateway's (The side bar's data, below).
       pinned one is in Recent, not Pinned. Only the person's Remove or
       Delete takes a row off the bar.
   - **Grouped by what was asked** (the setting, `grouping.ts`): Needs
-    you, Your asks and Tasks, Pinned, then Active, a section as the flat
+    you, Pinned, then Active, a section as the flat
     bar's (its sort after its name), holding each folder under its
     header with its active rows (a folder with none is drawn only when
     pinned; its + starts a session there); then Recent's one pane, each
@@ -4098,8 +4098,11 @@ gateway's (The side bar's data, below).
   top's least (72px); ↑ ↓ on it move it by 24px; a double-click gives the
   bottom back to its content (as tall as what it holds, half the side
   bar at most). Each half scrolls.
-- **Docked below** (each section drawn only when it has rows, Hosts
-  always):
+- **Docked below** (each section drawn only when it has rows, but
+  Your asks, Tasks and Hosts, always):
+  - **Your asks** and **Tasks** first, in both layer states, with their
+    rows, counts and folds as before (Carl 2026-12-26: above the line
+    they filled the phone's upper part and pushed Active out of view).
   - **Scheduled**: the hosts' `loops` (`useHostLoops`), as each host
     sent them: a clock, the session's name as its row names it (else
     dund's name, else what it sends), and when ("09:00", "Fri", "Dec 20",
