@@ -209,6 +209,24 @@ export function rowLine(n: NavSession, now: number): string {
 }
 
 /**
+ * How a row shows with the side bar grouped by what was asked (grouping.ts,
+ * SideNav.tsx); none: today's row. label: "short" under its folder's header
+ * (its title alone), "dot" in Needs you ("web · Summarize the work"); brief:
+ * no line (a row that needs the person, in its folder: its line is in Needs
+ * you); mark, line, meta and act are the ask layer's (askrows.ts): its
+ * state's icon, the host's signal, a word at the right in the cost's place,
+ * and its act at the line's right (primary on the right).
+ */
+export interface RowShow {
+  label?: "short" | "dot";
+  brief?: boolean;
+  mark?: Activity;
+  line?: string;
+  meta?: string;
+  act?: ReactNode;
+}
+
+/**
  * A session's row (Carl's mockup, docs/mockups/sidebar.html "Proposed"):
  * its status icon in the section chevron's column, its name (its folder,
  * then its title in three words at most), its cost at the right; under it,
@@ -218,20 +236,21 @@ export function rowLine(n: NavSession, now: number): string {
  * signals"): its agent and host are in its tooltip and label, Remove is in
  * its menu and its swipe.
  */
-export function SessRow({ n, onOpen, ask, now = Date.now(), tree }: { n: NavSession; onOpen: () => void; ask: RowUi["ask"]; now?: number; tree?: ReactNode }) {
+export function SessRow({ n, onOpen, ask, now = Date.now(), tree, show }: { n: NavSession; onOpen: () => void; ask: RowUi["ask"]; now?: number; tree?: ReactNode; show?: RowShow }) {
   const u = useUi();
   const mode = useSnippetMode();
   useFavorites(); // the pin follows the list
-  const line = showsSnippet(mode, n.activity === "waiting" ? "waiting" : n.status) ? rowLine(n, now) : "";
+  const activity = show?.mark ?? n.activity;
+  const line = show?.brief ? "" : showsSnippet(mode, activity === "waiting" ? "waiting" : n.status) ? (show?.line ?? rowLine(n, now)) : "";
   const { handlers, dx } = useRowTouch(n.key, n.held); // one the desk does not hold is not in its list to remove
   const open = u.swiped === n.key;
   const offset = dx !== null ? rowOffset(dx, open) : open ? -ACTION_W : 0;
-  const word = n.status === "disconnected" ? "reconnecting" : activityWords[n.activity].toLowerCase();
+  const word = n.status === "disconnected" ? "reconnecting" : activityWords[activity].toLowerCase();
   const sub = useWork(n.s.host, n.s.id);
   const subWord = sub.asking ? "a sub-agent waits on you" : sub.busy ? "sub-agents working" : "";
   const tip = sessionTip(n, word) + (subWord ? " · " + subWord : "") + (n.cost?.estimate ? " (estimated)" : "") + (n.s.loop ? " · " + loopTip(n.s.loop) : "");
   const asking = ask?.key === n.key ? ask : null;
-  const quiet = n.activity === "done" || n.activity === "your-turn";
+  const quiet = activity === "done" || activity === "your-turn";
   const li = useRef<HTMLLIElement>(null);
   // A tap anywhere else closes an open row.
   useEffect(() => {
@@ -242,7 +261,7 @@ export function SessRow({ n, onOpen, ask, now = Date.now(), tree }: { n: NavSess
   }, [open]);
   const pinned = favorites().some((f) => favKey(f) === n.key);
   return (
-    <li ref={li} className={"navSessItem" + (open ? " swiped" : "") + (dx !== null ? " dragging" : "") + (asking ? " asking" : "") + (tree ? " hasTree" : "")} data-skey={n.key} {...handlers}>
+    <li ref={li} className={"navSessItem" + (open ? " swiped" : "") + (dx !== null ? " dragging" : "") + (asking ? " asking" : "") + (tree ? " hasTree" : "") + (show?.act ? " hasAct" : "")} data-skey={n.key} {...handlers}>
       {(open || offset < 0) && (
         <button className="navSwipeAct" tabIndex={open ? 0 : -1} aria-label={`Remove ${n.title} from the list`} onClick={() => removeFromList(n)}>
           Remove
@@ -261,22 +280,27 @@ export function SessRow({ n, onOpen, ask, now = Date.now(), tree }: { n: NavSess
           title={tip}
           {...menuProps(n.key)}
         >
-          <StatusIcon activity={n.activity} bad={n.status === "disconnected"} sub={sub} />
+          <StatusIcon activity={activity} bad={n.status === "disconnected"} sub={sub} />
           <span className="navName">
-            <span className="navLabel">
-              <span className="navFolder">{n.folder}</span>
-              {n.short && " " + n.short}
-            </span>
+            {show?.label === "short" ? (
+              <span className="navLabel">{n.short || n.title}</span>
+            ) : (
+              <span className="navLabel">
+                <span className="navFolder">{n.folder}</span>
+                {n.short && (show?.label === "dot" ? " · " : " ") + n.short}
+              </span>
+            )}
             {n.subagents > 0 && (
               <span className="navSubs" role="img" aria-label={`${n.subagents} subagent${n.subagents === 1 ? "" : "s"} running`} title={`${n.subagents} subagent${n.subagents === 1 ? "" : "s"} running`}>
                 ·{n.subagents}
               </span>
             )}
           </span>
-          <span className="navCost">{n.cost ? costShort(n.cost) : ""}</span>
+          <span className={"navCost" + (show?.meta ? " navMeta " + activity : "")}>{show?.meta ?? (n.cost ? costShort(n.cost) : "")}</span>
           {line && <span className="navSnip">{line}</span>}
         </button>
         )}
+        {show?.act && <span className="navRowAct">{show.act}</span>}
         {tree}
         <span className="navActs">
           <button

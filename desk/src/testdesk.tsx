@@ -3,7 +3,8 @@
 // a tool call and a tool's live permission, drawn by the whole App on a
 // laptop and on a phone; baseproof.test.tsx draws it with the ask layer
 // absent, baseproof.throw.test.tsx with every ask part throwing, and each
-// checks the same base desk.
+// checks the same base desk. With the side bar grouped by what was asked
+// (nav/grouping.ts) each also checks the grouped bar (groupedWorks).
 
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -131,4 +132,19 @@ export async function baseWorks(el: HTMLElement, phone: boolean) {
   expect(nav, "the side bar").not.toBeNull();
   expect(nav.textContent).toContain(TITLE);
   expect(document.querySelector(".boundary"), document.querySelector(".boundary")?.textContent ?? "").toBeNull();
+}
+
+/**
+ * The side bar grouped by what was asked (nav/grouping.ts), after
+ * baseWorks: the session's row in Needs you (its permission waits on the
+ * person) and in its folder's group, under the folder's header; no Today.
+ */
+export function groupedWorks() {
+  const nav = document.querySelector(".navBody")!;
+  expect(nav.querySelector('[data-sec="needs"]')?.textContent).toContain(TITLE);
+  expect(nav.querySelector('[data-sec="today"]')).toBeNull();
+  const g = [...nav.querySelectorAll<HTMLElement>(".navGroup")].find((e) => e.dataset.folder === H + "\n/w/login");
+  expect(g, "the folder's group").toBeTruthy();
+  expect(g!.querySelector(".navGroupBtn")?.textContent).toBe("login");
+  expect(g!.querySelector(".navSess")?.textContent).toContain(TITLE);
 }

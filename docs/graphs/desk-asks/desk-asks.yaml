@@ -377,7 +377,7 @@
    "status": "changed",
    "group": "Side bar",
    "title": "The side bar: entries, Waiting on you, Your asks, Tasks, Today, Earlier",
-   "summary": "The session rows are the ask layer's surface. With the layer on: Needs you (each ask that needs the person, repeated from its folder), Pinned, then the rows grouped by folder under indentless context headers in a fixed order (pinned folders first, then by name), then Earlier; a state change changes a row's mark and never its place; each section ends with what it cleared today, dimmed (phase e). Waiting on you's rows, Your asks' counts and Tasks fold into the rows that carry them (phase h removes those sections). Each ask part inside askBoundary (phase a, built). Off: today's sections exactly.",
+   "summary": "Built in phase b, behind the side bar's setting Group by what was asked (nav/grouping.ts, off by default; off: today's sections exactly). On: Needs you (each session that needs the person, \"web \u00b7 Summarize the work\", the host's signal, its act on the right: Review for a proposal, Answer for a question; then the queue's items with no such row), Pinned, then a group per folder under an indentless context header (no chevron, a click folds it, remembered; no count; pin and + on hover), pinned folders first, then by name, the host after it where two hosts share one; New session\u2026; Earlier; then Your asks and Tasks until phase h. A row needing the person is in Needs you and in its folder as its name alone with \"needs you\" on the right; a state change changes its mark, never its place (rows held where first seen). Each ask part through askSafe or inside AskLayer: absent or throwing, every session is still a plain row in its folder. Still to come: each section's dimmed Recently cleared tail (phase e); the Waiting on you, Your asks and Tasks sections go in phase h.",
    "source": [
     {
      "file": "desk/src/nav/SideNav.tsx",
@@ -390,6 +390,18 @@
     {
      "file": "desk/src/nav/SideNav.tsx",
      "symbol": "PlanRow"
+    },
+    {
+     "file": "desk/src/nav/SideNav.tsx",
+     "symbol": "GroupedSessions"
+    },
+    {
+     "file": "desk/src/nav/SideNav.tsx",
+     "symbol": "FolderGroupView"
+    },
+    {
+     "file": "desk/src/nav/grouping.ts",
+     "symbol": "useGrouping"
     }
    ],
    "artifacts": [
@@ -444,11 +456,23 @@
    "status": "changed",
    "group": "Side bar",
    "title": "The side bar's model: sessions, their parents and groups",
-   "summary": "Each session's row carries, when the host's model has it, its chat record's AskView (state, signal, need, waits) and its folder; optional, absent on an old host or a session that is not an ask, and the row as today. The groups follow folders, never states: Needs you repeats what needs the person, and each section keeps what it cleared today as its tail.",
+   "summary": "Built in phase b: the base's grouping, grouped.ts groupedNav over navModel (Needs you, Pinned, the folders, Earlier; a held order, so a row keeps its place whatever its state; pinned folders from pinned.ts's nav-folders section, on the gateway), and the ask layer's parts of a row, askrows.ts rowAsk: its mark, line, word and act from its chat record's AskView (model/asks.ts asksFromModels) and the queue's items, derived from nothing else; absent on an old host or a session that is not an ask, and the row as today. Still to come: each section keeps what it cleared today as its tail (phase e).",
    "source": [
     {
      "file": "desk/src/nav/model.ts",
      "symbol": "navModel"
+    },
+    {
+     "file": "desk/src/nav/grouped.ts",
+     "symbol": "groupedNav"
+    },
+    {
+     "file": "desk/src/nav/grouped.ts",
+     "symbol": "HeldOrder"
+    },
+    {
+     "file": "desk/src/nav/askrows.ts",
+     "symbol": "rowAsk"
     }
    ],
    "artifacts": [
@@ -468,11 +492,15 @@
    "status": "changed",
    "group": "Side bar",
    "title": "A session's row",
-   "summary": "Its dot is the ask's state and changes in place (needs you, working, done), its line the host's signal (\"waiting on fix-login\", \"Proposal: \u2026\"), its act on the line's right (Review, Open); at its folder header's edge, never indented; dimmed once cleared; nothing else: no chip, no box.",
+   "summary": "Built in phase b (RowShow, with the grouping on): its icon is the ask's state and changes in place (needs you, working, done), its line the host's signal (\"Which limit?\", \"Proposal: \u2026\"), its act on the line's right (Review, Answer), a word in the cost's place (needs you, 12m); under its folder's header its name alone, at the header's edge, never indented; no chip, no box. Off: today's row. Still to come: dimmed once cleared (phase e); Open on the deepest open node (phase d).",
    "source": [
     {
      "file": "desk/src/nav/SessRows.tsx",
      "symbol": "SessRow"
+    },
+    {
+     "file": "desk/src/nav/SessRows.tsx",
+     "symbol": "RowShow"
     }
    ],
    "artifacts": [
@@ -991,7 +1019,7 @@
    "phase": "a",
    "group": "Shell",
    "title": "The base desk's proof: its flows with the ask layer absent, late, throwing",
-   "summary": "Built in phase a for absent and throwing (desk/src/testdesk.tsx, baseproof.test.tsx, baseproof.throw.test.tsx): the whole App on a laptop and a phone, a session's row, tab, chat, a message sent and its permission answered, with no ask data and with every ask part throwing; a broken Asks view gives the desk back. Not yet: ask data late, and the other flows (a folder added, a tab moved, a reconnect).",
+   "summary": "Built in phase a for absent and throwing (desk/src/testdesk.tsx, baseproof.test.tsx, baseproof.throw.test.tsx): the whole App on a laptop and a phone, a session's row, tab, chat, a message sent and its permission answered, with no ask data and with every ask part throwing; a broken Asks view gives the desk back. Phase b adds the side bar grouped by what was asked to both, absent and throwing: every session still a plain row in Needs you and its folder. Not yet: ask data late, and the other flows (a folder added, a tab moved, a reconnect).",
    "artifacts": [
     {
      "type": "doc",

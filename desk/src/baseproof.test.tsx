@@ -3,11 +3,13 @@
 // "Two layers"): a gateway with no /plans, no /asks/yours and no model, so
 // no ask record anywhere; the desk is whole, on a laptop and a phone
 // (testdesk.tsx). baseproof.throw.test.tsx is the same desk with every ask
-// part throwing.
+// part throwing. Each also draws the side bar grouped by what was asked
+// (nav/grouping.ts on): every session still a plain row in its folder.
 
 import { afterEach, describe, expect, it } from "vitest";
 import { askMissing, refreshPlans } from "./plans/plans";
-import { baseWorks, cleanup, drawn, seed } from "./testdesk";
+import { GROUPING_KEY } from "./nav/grouping";
+import { baseWorks, cleanup, drawn, groupedWorks, seed } from "./testdesk";
 
 // Every gateway request: not here (an old host; no ask data at all).
 globalThis.fetch = (async () => new Response("", { status: 404 })) as any;
@@ -19,6 +21,16 @@ describe("the base desk, with the ask layer absent", () => {
     it(`is whole: its session's row, tab, chat, composer and permission (${phone ? "phone" : "laptop"})`, async () => {
       seed(phone);
       await baseWorks(await drawn(), phone);
+    });
+});
+
+describe("the base desk grouped by what was asked, with the ask layer absent", () => {
+  for (const phone of [false, true])
+    it(`is whole, every session a plain row in its folder (${phone ? "phone" : "laptop"})`, async () => {
+      seed(phone);
+      localStorage.setItem(GROUPING_KEY, "on");
+      await baseWorks(await drawn(), phone);
+      groupedWorks();
     });
 });
 

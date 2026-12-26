@@ -6,7 +6,8 @@
 // phone's count; the desk is whole all the same, on a laptop and a phone
 // (testdesk.tsx, as baseproof.test.tsx with the layer absent). And a
 // broken Asks view, whose switch is kept in this browser, gives the desk
-// back, now and on the next load.
+// back, now and on the next load. Grouped by what was asked (nav/grouping.ts),
+// the same: every session still a plain row in its folder.
 
 import { act } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -25,8 +26,10 @@ vi.mock("./plans/waitqueue", async (orig) => ({ ...(await orig<object>()), queue
 vi.mock("./overview/overview", async (orig) => ({ ...(await orig<object>()), ownedItems: boom }));
 vi.mock("./plans/plans", async (orig) => ({ ...(await orig<object>()), asksOfSession: boom, liveAskOf: boom }));
 vi.mock("./yourasks/yourasks", async (orig) => ({ ...(await orig<object>()), bySession: boom }));
+vi.mock("./nav/askrows", async (orig) => ({ ...(await orig<object>()), asksByChat: boom, askOfRow: boom, rowAsk: boom }));
 
-const { baseWorks, cleanup, drawn, seed } = await import("./testdesk");
+const { baseWorks, cleanup, drawn, groupedWorks, seed } = await import("./testdesk");
+const { GROUPING_KEY } = await import("./nav/grouping");
 const { asksViewOn, reloadAsksViewForTest, setAsksView } = await import("./asks/toggle");
 const { rec } = await import("./debug/recorder");
 const { resetAskSafeForTest } = await import("./asklayer");
@@ -54,6 +57,15 @@ describe("the base desk, with the ask layer throwing", () => {
       seed(phone);
       await baseWorks(await drawn(), phone);
       expect(held()).toEqual(expect.arrayContaining(phone ? PHONE : LAPTOP)); // each threw, and was held there
+    });
+
+  for (const phone of [false, true])
+    it(`grouped by what was asked, is whole, every session a plain row in its folder (${phone ? "phone" : "laptop"})`, async () => {
+      seed(phone);
+      localStorage.setItem(GROUPING_KEY, "on");
+      await baseWorks(await drawn(), phone);
+      groupedWorks();
+      expect(held()).toEqual(expect.arrayContaining([...(phone ? PHONE : LAPTOP), "side bar: the rows' asks", "side bar: a row's ask"]));
     });
 
   it("a broken Asks view turns its switch off and draws the desk, which a reload keeps", async () => {

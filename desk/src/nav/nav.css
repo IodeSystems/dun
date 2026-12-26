@@ -302,3 +302,24 @@ button.navB:hover { background: var(--hover); }
 .navQItem:hover .navActs, .navQItem:focus-within .navActs { display: inline-flex; }
 .navQItem:hover .navM, .navQItem:focus-within .navM { visibility: hidden; }
 .navB.navYours { padding-left: 26px; }
+/* Grouped by what was asked (grouping.ts; principle 12): a folder's header
+   is a context header, flush at its rows' edge (the status icon's), set
+   apart by weight and space, with no chevron; a click folds it. A row's
+   act sits at its line's right; its word (needs you, 12m) in the cost's place. */
+.navGroup { display: flex; flex-direction: column; }
+.navGroupHead { display: flex; align-items: center; gap: 2px; min-height: 26px; padding: 10px 10px 1px 8px; }
+.navGroupBtn { flex: 1 1 auto; min-width: 0; padding: 0; border: 0; background: transparent; font: inherit; font-weight: 600; color: var(--text-2); text-align: left; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.navGroupBtn:hover, .navGroupBtn:focus-visible { outline: none; color: var(--text); }
+.navGroup:not(.open) .navGroupBtn { color: var(--muted); }
+.navGroupHead:hover .navSecAct, .navGroupHead:focus-within .navSecAct, .navSecAct.pinned { opacity: 1; }
+.navSecAct.pinned > :not(.navPin) { visibility: hidden; }
+.navGroupHead:hover .navSecAct.pinned > *, .navGroupHead:focus-within .navSecAct.pinned > * { visibility: visible; }
+.navCost.navMeta.waiting { color: var(--wait); }
+.navRowAct { position: absolute; right: 10px; bottom: 4px; z-index: 2; display: inline-flex; }
+.navSessItem.hasAct .navSess .navSnip { padding-right: 56px; }
+.navActBtn { font-size: var(--fs-xs); font-weight: 600; }
+.pDrawer .navGroupHead { min-height: 36px; padding: 14px 14px 5px 10px; }
+.pDrawer .navRowAct { right: 14px; bottom: 7px; }
+.pDrawer .navActBtn { min-height: 32px; padding: 0 4px; font-size: var(--fs-sm); }
+.pDrawer .navSessItem.hasAct .navSess .navSnip { padding-right: 72px; }
+.navSessItem.hasTree.hasAct .navRowAct { right: 34px; }
