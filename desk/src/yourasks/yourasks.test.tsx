@@ -367,6 +367,117 @@ describe("an ask's discussion", () => {
     expect(posts.map((p) => p.body)).toEqual([{ op: "accept", item: "ya1" }]);
   });
 
+  // Carl 2026-12-26: "It should be a chat layout, with a scroll collapsible
+  // header"; "The ask itself should be an item in the chat history"; "It
+  // should have a good scroll experience (not a UI that is split and
+  // various dead scroll areas)".
+  it("is a chat: the ask is the first item of the discussion's log, its actions on it, the composer under the log", async () => {
+    await item("ya2");
+    const log = host.querySelector(".yaDisc .log")!;
+    const ask = host.querySelector(".yaBody")!;
+    expect(ask.closest(".log")).toBe(log);
+    expect(log.lastElementChild!.contains(ask)).toBe(true); // column-reverse: the last is the top
+    expect(log.lastElementChild!.querySelector(".plQDisc")!.textContent).toBe("Discuss, refine or correct this ask");
+    for (const b of ["re-word", "split", "merge", "drop"]) expect([...ask.querySelectorAll("button")].map((x) => x.textContent)).toContain(b);
+    expect(log.contains(host.querySelector(".composer"))).toBe(false);
+    act(() => button("re-word")!.click());
+    expect(ask.querySelector<HTMLInputElement>('input[aria-label="Your words"]')!.value).toBe("and fix it");
+  });
+
+  it("scrolls in one place: the log; nothing else on the page scrolls or holds a fixed height", async () => {
+    // The desk's own rules, cascaded by the page (the phone's too).
+    const sheets = ["styles.css", "phone/phone.css", "plans/plans.css", "artifact/artifact.css", "yourasks/yourasks.css"].map((f) => readFileSync(["src/", "desk/src/"].map((d) => d + f).find((p) => existsSync(p))!, "utf8"));
+    expect(sheets[4]).not.toMatch(/min-height: \d+(em|vh)|flex-basis: \d+vh|flex: 1 0 \d/); // no band held open
+    const style = document.createElement("style");
+    style.textContent = sheets.join("\n");
+    document.head.appendChild(style);
+    try {
+      for (const phone of [false, true]) {
+        store.set({ phone });
+        host.className = phone ? "phone" : "";
+        has = { ya1: 2 };
+        const disc = applyNotes(newSession("d1.2", "dun", "/w/api", "hz"), [], 0);
+        store.set({ sessions: { ...store.get().sessions, [disc.key]: { ...disc, items: [{ kind: "user", text: "it was the watcher" }, { kind: "agent", text: "Then it is the config watcher." }] } } });
+        await item("ya1");
+        const scrolls = [...host.querySelectorAll<HTMLElement>("*")].filter((el) => {
+          const cs = getComputedStyle(el);
+          return /auto|scroll/.test(cs.overflowY || cs.overflow.split(" ").at(-1) || "") && !el.matches("textarea");
+        });
+        expect(scrolls.map((el) => el.className), phone ? "phone" : "desk").toEqual(["log"]);
+        act(() => root.unmount());
+        root = createRoot(host);
+      }
+    } finally {
+      style.remove();
+      host.className = "";
+    }
+  });
+
+  it("read up past the ask, the bar names it in one line; a tap scrolls the log back to it", async () => {
+    const ios: { el?: Element; cb: IntersectionObserverCallback; root?: Element | null }[] = [];
+    const was = (globalThis as any).IntersectionObserver;
+    (globalThis as any).IntersectionObserver = class {
+      r: (typeof ios)[number];
+      constructor(cb: IntersectionObserverCallback, o?: IntersectionObserverInit) {
+        this.r = { cb, root: o?.root as Element | null };
+        ios.push(this.r);
+      }
+      observe(el: Element) {
+        this.r.el = el;
+      }
+      disconnect() {}
+      unobserve() {}
+    };
+    const by: number[] = [];
+    const sb = vi.spyOn(HTMLElement.prototype, "scrollBy").mockImplementation(function (this: HTMLElement, o: any) {
+      if (this.classList.contains("log")) by.push(o.top);
+    } as any);
+    try {
+      has = { ya1: 2 };
+      const disc = applyNotes(newSession("d1.2", "dun", "/w/api", "hz"), [], 0);
+      store.set({ sessions: { ...store.get().sessions, [disc.key]: { ...disc, items: [{ kind: "user", text: "it was the watcher" }] } } });
+      await item("ya1");
+      const ask = host.querySelector(".yaBody")!;
+      const io = ios.filter((o) => o.el === ask).at(-1)!;
+      expect(io.root).toBe(host.querySelector(".yaDisc .log"));
+      expect(host.querySelector(".yaNow")).toBeNull(); // in view: the bar names the session
+      expect(host.querySelector(".yaBar .yaClip")!.textContent).toBe("api · Write the parser");
+      act(() => io.cb([{ isIntersecting: false } as any], io as any));
+      const line = host.querySelector<HTMLButtonElement>(".yaBar .yaNow")!;
+      expect(line.textContent).toBe('"why is CI red on dev?"');
+      expect(line.classList.contains("yaClip")).toBe(true); // one line, ellipsized
+      by.length = 0;
+      act(() => line.click());
+      expect(by).toHaveLength(1);
+      act(() => io.cb([{ isIntersecting: true } as any], io as any));
+      expect(host.querySelector(".yaNow")).toBeNull();
+    } finally {
+      sb.mockRestore();
+      (globalThis as any).IntersectionObserver = was;
+    }
+  });
+
+  it("with nothing said yet, its chat opens at the ask's top; with a discussion, at the latest", async () => {
+    const tops: string[] = [];
+    const sb = vi.spyOn(HTMLElement.prototype, "scrollBy").mockImplementation(function (this: HTMLElement) {
+      if (this.classList.contains("log")) tops.push("ask");
+    } as any);
+    try {
+      await item("ya2");
+      expect(tops).toEqual(["ask"]);
+      act(() => root.unmount());
+      root = createRoot(host);
+      tops.length = 0;
+      has = { ya1: 2 };
+      const disc = applyNotes(newSession("d1.2", "dun", "/w/api", "hz"), [], 0);
+      store.set({ sessions: { ...store.get().sessions, [disc.key]: { ...disc, items: [{ kind: "user", text: "it was the watcher" }, { kind: "agent", text: "I see." }] } } });
+      await item("ya1");
+      expect(tops).toEqual(["ask"]); // the pending chat's, before its lookup answered; then none
+    } finally {
+      sb.mockRestore();
+    }
+  });
+
   it("says when the session it was heard in was not told", async () => {
     setYoursForTest("hz", [answered("ya1", { untold: "not told: the session to tell (d1) is gone" }), ...rows.slice(1)]);
     await item("ya1");

@@ -4167,6 +4167,9 @@ gateway's (The side bar's data, below).
   - **Your asks** and **Tasks** first, in both layer states, with their
     rows, counts and folds as before (Carl 2026-12-26: above the line
     they filled the phone's upper part and pushed Active out of view).
+    One of your asks opens as a chat: the ask the first item of its
+    discussion's log, the one scroll, its words a line in the bar once
+    read past (docs/asks.md "The ask's page is a chat").
   - **Scheduled**: the hosts' `loops` (`useHostLoops`), as each host
     sent them: a clock, the session's name as its row names it (else
     dund's name, else what it sends), and when ("09:00", "Fri", "Dec 20",

@@ -224,6 +224,7 @@ div.obTextArt { display: block; }
 .plQState { margin: 0; font-size: var(--fs-sm); color: var(--wait); }
 /* The item's discussion (QueueView Discussion): its sub-agent named, quiet; with none yet, a box and Discuss on its right. */
 .plQDisc { margin: 0; font-size: var(--fs-sm); color: var(--muted); }
+.discAlone { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: var(--sp-4); } /* an item with no chat to hold: it alone, its own scroll */
 .chatWait:has(.plQAsk) { display: flex; align-items: flex-end; gap: var(--sp-2); }
 .plQAsk { flex: 1; min-width: 0; font: inherit; resize: vertical; }
 .plBrief { max-width: var(--measure); }

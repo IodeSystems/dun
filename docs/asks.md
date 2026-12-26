@@ -380,7 +380,19 @@ gets notified of the correction or confirmation (if any)".
   One sub-agent per ask, of the session it was heard in (its owner),
   found again when the ask is opened again, after a reload of the desk or
   a restart of the engine. The desk's pane is the plan items' own
-  (`plans/Discussion.tsx` `ItemDiscussion`), below the item.
+  (`plans/Discussion.tsx` `ItemDiscussion`), the ask the first item of
+  its chat (`head`, below).
+- **The ask's page is a chat** (Carl 2026-12-26: "The ask itself should
+  be an item in the chat history"): the bar, the discussion's log (the
+  page's one scroll), the composer at the bottom. The ask, with its
+  actions, is the log's first item, drawn in the log
+  (`ItemDiscussion`/`SessionTile` `head`) before the discussion exists
+  too: the first send starts it in place. Read up past it, the bar names
+  the ask in one line, and a tap scrolls back to it (the TUI's head bar,
+  `internal/tui/tui_view.go` `scrollOverlay`: shown only once what it
+  names is out of view). A re-word is not an event with a place in the
+  discussion, so the item is the current words; an archived ask has no
+  chat and the page scrolls.
 - **Lazy.** Opening the ask looks its discussion up (start false) and
   starts nothing; the person's first message (or Discuss) starts it, the
   message its first. An archived ask has none: reopen it first. The

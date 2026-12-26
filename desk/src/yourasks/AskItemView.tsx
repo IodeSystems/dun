@@ -15,8 +15,17 @@
 // click. Their confirmation (Accept) or correction (re-word, done when,
 // a suggestion applied) is told to that session by dund once, with their
 // own words in the discussion (saidIn).
+//
+// Its page is a chat screen (Carl 2026-12-26: "It should be a chat layout,
+// with a scroll collapsible header"; "The ask itself should be an item in
+// the chat history"): the bar, then the discussion's one scroll, the ask
+// its first item, the composer at the bottom. Read up past it, the bar
+// names it in one line (the TUI's head bar, tui_view.go scrollOverlay:
+// shown only once what it names is out of view), a tap scrolls back to it.
+// The ask's versions are not events with a place in the discussion: the
+// item is its current words.
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { sessionKey } from "../hosts";
 import * as store from "../store";
 import { openAsker } from "../plans/AskCard";
@@ -43,6 +52,8 @@ export function AskItemView({ host, id }: { host: string; id: string }) {
   const [text, setText] = useState("");
   const [err, setErr] = useState("");
   const [disc, setDisc] = useState<string | undefined>(undefined); // its discussion's session, once there is one
+  const [itemEl, setItemEl] = useState<HTMLElement | null>(null);
+  const away = useAway(itemEl);
   if (!it) return <div className="pane yaWin muted">This ask is not on its host, or the host has not said yet.</div>;
   const now = Date.now();
   const ledTo = all.filter((x) => x.host === host && x.from === it.id);
@@ -66,185 +77,194 @@ export function AskItemView({ host, id }: { host: string; id: string }) {
   };
   const open = (x: YourAsk) => store.openYourAsk(x.host, x.id);
   const msgAt = clock(it.message.at);
+  // The ask as the first item of its chat (its own scroll, SessionTile's log); archived, the page.
+  const body = (
+    <div className="yaBody yaAsk" ref={setItemEl} aria-label="The ask">
+      <p className="yaMeta">{itemHead(it, now)}</p>
+      {edit === "reword" ? (
+        <EditLine value={text} set={setText} onSave={() => act({ op: "reword", words: [text] })} onCancel={() => setEdit("")} label="Your words" />
+      ) : (
+        <h2 className="yaBig">"{it.words}"</h2>
+      )}
+      {edit === "doneWhen" ? (
+        <EditLine value={text} set={setText} onSave={() => act({ op: "done_when", words: [text] })} onCancel={() => setEdit("")} label="Done when" />
+      ) : (
+        it.doneWhen && (
+          <p className="yaMeta">
+            done when: {it.doneWhen}
+            {!it.archived && (
+              <>
+                {" · "}
+                <button type="button" className="yaLink" onClick={() => start("doneWhen", it.doneWhen)}>
+                  change
+                </button>
+              </>
+            )}
+          </p>
+        )
+      )}
+      <p className="yaMeta">
+        from your message{msgAt && " at " + msgAt}: "{it.message.text}"
+        {!it.archived && (
+          <>
+            {" · "}
+            <button type="button" className="yaLink" onClick={() => start("reword", it.words)}>
+              re-word
+            </button>
+            {" · "}
+            <button type="button" className="yaLink" onClick={() => start("split", it.words)}>
+              split
+            </button>
+            {others.length > 0 && (
+              <>
+                {" · "}
+                <button type="button" className="yaLink" onClick={() => start("merge")}>
+                  merge
+                </button>
+              </>
+            )}
+            {" · "}
+            <button type="button" className="yaLink" onClick={() => start("drop")}>
+              drop
+            </button>
+          </>
+        )}
+      </p>
+      {it.more.length > 0 && (
+        <p className="yaMeta">
+          refined by: {it.more.map((m) => `"${m.text}"`).join(" · ")}
+        </p>
+      )}
+      {edit === "split" && (
+        <div className="yaEdit">
+          <textarea value={text} onChange={(e) => setText(e.target.value)} aria-label="One part per line" rows={3} />
+          <span className="yaMeta">one part per line</span>
+          <span className="yaFill" />
+          <button type="button" className="yaQuiet" onClick={() => setEdit("")}>
+            Cancel
+          </button>
+          <button type="button" className="primary" onClick={() => act({ op: "split", words: text.split("\n") })}>
+            Split
+          </button>
+        </div>
+      )}
+      {edit === "merge" && (
+        <div className="yaEdit yaCol">
+          <span className="yaMeta">merge into:</span>
+          {others.map((o) => (
+            <button key={o.id} type="button" className="yaLink" onClick={() => act({ op: "merge", into: o.id }, () => open(o))}>
+              "{o.words}"
+            </button>
+          ))}
+          <button type="button" className="yaQuiet" onClick={() => setEdit("")}>
+            Cancel
+          </button>
+        </div>
+      )}
+      {edit === "drop" && (
+        <div className="yaEdit">
+          <input value={text} onChange={(e) => setText(e.target.value)} placeholder="Why, if you like" aria-label="Why you drop it" />
+          <button type="button" className="yaQuiet" onClick={() => setEdit("")}>
+            Cancel
+          </button>
+          <button type="button" className="primary" onClick={() => act({ op: "drop", note: text })}>
+            Drop
+          </button>
+        </div>
+      )}
+      {it.resolution && <p className="yaRes yaProse">{it.resolution}</p>}
+      {it.suggestion && !it.archived && (
+        <div className="yaSugg" aria-label="Suggested">
+          <p className="yaMeta">suggested in its discussion{it.suggestion.why && ": " + it.suggestion.why}</p>
+          {it.suggestion.words && <p className="yaSuggL">words: "{it.suggestion.words}"</p>}
+          {it.suggestion.resolution && <p className="yaSuggL">answer: {it.suggestion.resolution}</p>}
+          {it.suggestion.doneWhen && <p className="yaSuggL">done when: {it.suggestion.doneWhen}</p>}
+          <div className="yaActs">
+            <span className="yaFill" />
+            <button type="button" className="yaQuiet" onClick={() => act({ op: "dismiss" })}>
+              Dismiss
+            </button>
+            <button type="button" className="primary" onClick={() => act({ op: "apply" })} title="Make it the item's: its session is told">
+              Apply
+            </button>
+          </div>
+        </div>
+      )}
+      {it.sources.length > 0 && <p className="yaMeta">sources: {it.sources.join(" · ")}</p>}
+      {it.evidence.length > 0 && <p className="yaMeta">evidence: {it.evidence.join(" · ")}</p>}
+      {from && (
+        <p className="yaRel">
+          came from:{" "}
+          <button type="button" className="yaLink" onClick={() => open(from)}>
+            "{from.words}"
+          </button>{" "}
+          · {from.kind} · {from.state}
+        </p>
+      )}
+      {ledTo.map((x) => (
+        <p key={x.id} className="yaRel">
+          led to:{" "}
+          <button type="button" className="yaLink" onClick={() => open(x)}>
+            "{x.words}"
+          </button>{" "}
+          · {[x.kind, x.state, workOn(x)].filter(Boolean).join(" · ")}
+        </p>
+      ))}
+      {merged.map((x) => (
+        <p key={x.id} className="yaRel">
+          merged: "{x.words}"
+        </p>
+      ))}
+      {into && (
+        <p className="yaRel">
+          merged into:{" "}
+          <button type="button" className="yaLink" onClick={() => open(into)}>
+            "{into.words}"
+          </button>
+        </p>
+      )}
+      {it.untold && <p className="yaMeta">{it.untold}</p>}
+      {err && <p className="yaErr">{err}</p>}
+      <div className="yaActs">
+        <span className="yaFill" />
+        {(it.archived || met(it)) && (
+          <button type="button" className="yaQuiet" onClick={() => act({ op: "reopen" })} title="Open it again: its agent is told and works it again">
+            Reopen
+          </button>
+        )}
+        {!it.archived && met(it) && (
+          <button type="button" className="primary" onClick={() => act({ op: "accept" })} title="It is answered or done as you wanted: archive it">
+            Accept
+          </button>
+        )}
+      </div>
+    </div>
+  );
   return (
-    <div className="pane yaWin yaItem" aria-label="Your ask">
+    <div className={"pane yaWin yaItem" + (it.archived ? "" : " yaChat")} aria-label="Your ask">
       <div className="yaBar">
         <button type="button" className="yaQuiet" onClick={() => store.openYourAsks(it.archived ? "archived" : "open")}>
           Your asks
         </button>
-        <span className="yaTitle yaClip">{sessionLabel(it)}</span>
+        {away && itemEl ? (
+          <button type="button" className="yaTitle yaClip yaNow" onClick={() => toItem(itemEl, "smooth")} title="Back to the ask">
+            "{it.words}"
+          </button>
+        ) : (
+          <span className="yaTitle yaClip">{sessionLabel(it)}</span>
+        )}
         <span className="yaFill" />
         <button type="button" className="yaLink" onClick={() => openAsker(host, { ...it.open, name: it.name }, st.phone ? "tab" : "new")}>
           Open the chat
         </button>
       </div>
-      <div className="yaBody">
-        <p className="yaMeta">{itemHead(it, now)}</p>
-        {edit === "reword" ? (
-          <EditLine value={text} set={setText} onSave={() => act({ op: "reword", words: [text] })} onCancel={() => setEdit("")} label="Your words" />
-        ) : (
-          <h2 className="yaBig">"{it.words}"</h2>
-        )}
-        {edit === "doneWhen" ? (
-          <EditLine value={text} set={setText} onSave={() => act({ op: "done_when", words: [text] })} onCancel={() => setEdit("")} label="Done when" />
-        ) : (
-          it.doneWhen && (
-            <p className="yaMeta">
-              done when: {it.doneWhen}
-              {!it.archived && (
-                <>
-                  {" · "}
-                  <button type="button" className="yaLink" onClick={() => start("doneWhen", it.doneWhen)}>
-                    change
-                  </button>
-                </>
-              )}
-            </p>
-          )
-        )}
-        <p className="yaMeta">
-          from your message{msgAt && " at " + msgAt}: "{it.message.text}"
-          {!it.archived && (
-            <>
-              {" · "}
-              <button type="button" className="yaLink" onClick={() => start("reword", it.words)}>
-                re-word
-              </button>
-              {" · "}
-              <button type="button" className="yaLink" onClick={() => start("split", it.words)}>
-                split
-              </button>
-              {others.length > 0 && (
-                <>
-                  {" · "}
-                  <button type="button" className="yaLink" onClick={() => start("merge")}>
-                    merge
-                  </button>
-                </>
-              )}
-              {" · "}
-              <button type="button" className="yaLink" onClick={() => start("drop")}>
-                drop
-              </button>
-            </>
-          )}
-        </p>
-        {it.more.length > 0 && (
-          <p className="yaMeta">
-            refined by: {it.more.map((m) => `"${m.text}"`).join(" · ")}
-          </p>
-        )}
-        {edit === "split" && (
-          <div className="yaEdit">
-            <textarea value={text} onChange={(e) => setText(e.target.value)} aria-label="One part per line" rows={3} />
-            <span className="yaMeta">one part per line</span>
-            <span className="yaFill" />
-            <button type="button" className="yaQuiet" onClick={() => setEdit("")}>
-              Cancel
-            </button>
-            <button type="button" className="primary" onClick={() => act({ op: "split", words: text.split("\n") })}>
-              Split
-            </button>
-          </div>
-        )}
-        {edit === "merge" && (
-          <div className="yaEdit yaCol">
-            <span className="yaMeta">merge into:</span>
-            {others.map((o) => (
-              <button key={o.id} type="button" className="yaLink" onClick={() => act({ op: "merge", into: o.id }, () => open(o))}>
-                "{o.words}"
-              </button>
-            ))}
-            <button type="button" className="yaQuiet" onClick={() => setEdit("")}>
-              Cancel
-            </button>
-          </div>
-        )}
-        {edit === "drop" && (
-          <div className="yaEdit">
-            <input value={text} onChange={(e) => setText(e.target.value)} placeholder="Why, if you like" aria-label="Why you drop it" />
-            <button type="button" className="yaQuiet" onClick={() => setEdit("")}>
-              Cancel
-            </button>
-            <button type="button" className="primary" onClick={() => act({ op: "drop", note: text })}>
-              Drop
-            </button>
-          </div>
-        )}
-        {it.resolution && <p className="yaRes yaProse">{it.resolution}</p>}
-        {it.suggestion && !it.archived && (
-          <div className="yaSugg" aria-label="Suggested">
-            <p className="yaMeta">suggested in its discussion{it.suggestion.why && ": " + it.suggestion.why}</p>
-            {it.suggestion.words && <p className="yaSuggL">words: "{it.suggestion.words}"</p>}
-            {it.suggestion.resolution && <p className="yaSuggL">answer: {it.suggestion.resolution}</p>}
-            {it.suggestion.doneWhen && <p className="yaSuggL">done when: {it.suggestion.doneWhen}</p>}
-            <div className="yaActs">
-              <span className="yaFill" />
-              <button type="button" className="yaQuiet" onClick={() => act({ op: "dismiss" })}>
-                Dismiss
-              </button>
-              <button type="button" className="primary" onClick={() => act({ op: "apply" })} title="Make it the item's: its session is told">
-                Apply
-              </button>
-            </div>
-          </div>
-        )}
-        {it.sources.length > 0 && <p className="yaMeta">sources: {it.sources.join(" · ")}</p>}
-        {it.evidence.length > 0 && <p className="yaMeta">evidence: {it.evidence.join(" · ")}</p>}
-        {from && (
-          <p className="yaRel">
-            came from:{" "}
-            <button type="button" className="yaLink" onClick={() => open(from)}>
-              "{from.words}"
-            </button>{" "}
-            · {from.kind} · {from.state}
-          </p>
-        )}
-        {ledTo.map((x) => (
-          <p key={x.id} className="yaRel">
-            led to:{" "}
-            <button type="button" className="yaLink" onClick={() => open(x)}>
-              "{x.words}"
-            </button>{" "}
-            · {[x.kind, x.state, workOn(x)].filter(Boolean).join(" · ")}
-          </p>
-        ))}
-        {merged.map((x) => (
-          <p key={x.id} className="yaRel">
-            merged: "{x.words}"
-          </p>
-        ))}
-        {into && (
-          <p className="yaRel">
-            merged into:{" "}
-            <button type="button" className="yaLink" onClick={() => open(into)}>
-              "{into.words}"
-            </button>
-          </p>
-        )}
-        {it.untold && <p className="yaMeta">{it.untold}</p>}
-        {err && <p className="yaErr">{err}</p>}
-        <div className="yaActs">
-          <span className="yaFill" />
-          {(it.archived || met(it)) && (
-            <button type="button" className="yaQuiet" onClick={() => act({ op: "reopen" })} title="Open it again: its agent is told and works it again">
-              Reopen
-            </button>
-          )}
-          {!it.archived && met(it) && (
-            <button type="button" className="primary" onClick={() => act({ op: "accept" })} title="It is answered or done as you wanted: archive it">
-              Accept
-            </button>
-          )}
-        </div>
-      </div>
-      {!it.archived && <AskDiscussion it={it} onAgent={setDisc} />}
+      {it.archived ? body : <AskDiscussion it={it} onAgent={setDisc} head={body} />}
     </div>
   );
 }
 
 /** The ask's discussion: a sub-agent of the session it was heard in, keyed by the ask, started by the person's first message. */
-function AskDiscussion({ it, onAgent }: { it: YourAsk; onAgent: (key: string | undefined) => void }) {
+function AskDiscussion({ it, onAgent, head }: { it: YourAsk; onAgent: (key: string | undefined) => void; head: React.ReactNode }) {
   const [parent] = useState(() => {
     const key = sessionKey(it.host, it.open.agent, it.open.sessionId);
     if (!store.get().sessions[key]) store.attachSession(it.host, it.open.agent, it.open.sessionId, it.open.cwd);
@@ -252,7 +272,7 @@ function AskDiscussion({ it, onAgent }: { it: YourAsk; onAgent: (key: string | u
   });
   return (
     <div className="yaDisc">
-      <ItemDiscussion host={it.host} s={it.open} parent={parent} of={{ yours: it.id }} about="your ask" title="Discuss, refine or correct this ask" onAgent={onAgent} />
+      <ItemDiscussion host={it.host} s={it.open} parent={parent} of={{ yours: it.id }} about="your ask" title="Discuss, refine or correct this ask" onAgent={onAgent} head={head} />
     </div>
   );
 }
@@ -278,4 +298,29 @@ function EditLine({ value, set, onSave, onCancel, label }: { value: string; set:
       </button>
     </div>
   );
+}
+
+/** Whether the ask's item is out of its chat's view (read up past it); false with no chat. Shown with nothing said yet, its chat starts at the ask's top. */
+function useAway(el: HTMLElement | null): boolean {
+  const [away, setAway] = useState(false);
+  useEffect(() => {
+    setAway(false);
+    const log = el?.closest<HTMLElement>(".log");
+    if (!el || !log) return;
+    if (!log.querySelector(".msg.user, .msg.agent")) toItem(el, "auto");
+    if (typeof IntersectionObserver === "undefined") return;
+    const io = new IntersectionObserver((es) => setAway(!es[es.length - 1].isIntersecting), { root: log });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [el]);
+  return away;
+}
+
+/** Scrolls its chat (only the chat: never the page) to the ask's top. */
+function toItem(el: HTMLElement, behavior: ScrollBehavior) {
+  const log = el.closest<HTMLElement>(".log");
+  if (!log) return;
+  const by = el.getBoundingClientRect().top - log.getBoundingClientRect().top - 8;
+  if (typeof log.scrollBy === "function") log.scrollBy({ top: by, behavior });
+  else log.scrollTop += by;
 }

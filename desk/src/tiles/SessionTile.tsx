@@ -268,7 +268,7 @@ const kept = new Map<string, Kept>();
  * ask), no composer's bar but Send. bare: no composer at all (the view's
  * own sends).
  */
-export function SessionTile({ skey, discussion, bare, about, pending }: { skey: string; discussion?: boolean; bare?: boolean; /** A discussion's subject, named in its composer (a resource tab's: "Ask about <name>…"). */ about?: string; /** A chat that does not exist yet (a resource tab's item chat before its first message, artifact/ResourceWin.tsx): the same composer over an empty log, its send handed to onSend, which starts the chat with the words. */ pending?: { host: string; agent: string; cwd: string; onSend: (text: string) => void } }) {
+export function SessionTile({ skey, discussion, bare, about, pending, head }: { skey: string; discussion?: boolean; bare?: boolean; /** A discussion's subject drawn as the top of its conversation, in the log's own scroll (an ask's page, yourasks/AskItemView.tsx): it scrolls away as the chat is read up. */ head?: React.ReactNode; /** A discussion's subject, named in its composer (a resource tab's: "Ask about <name>…"). */ about?: string; /** A chat that does not exist yet (a resource tab's item chat before its first message, artifact/ResourceWin.tsx): the same composer over an empty log, its send handed to onSend, which starts the chat with the words. */ pending?: { host: string; agent: string; cwd: string; onSend: (text: string) => void } }) {
   const held = store.useStore((st) => st.sessions[skey]);
   const pendingHost = pending?.host ?? "", pendingAgent = pending?.agent ?? "", pendingCwd = pending?.cwd ?? "";
   const stand = useMemo(() => (pending ? { ...newSession("", pendingAgent, pendingCwd, pendingHost), key: skey } : undefined), [!!pending, skey, pendingHost, pendingAgent, pendingCwd]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -892,6 +892,8 @@ export function SessionTile({ skey, discussion, bare, about, pending }: { skey: 
             </div>
           )}
           {s.items.length === 0 && !handOff && <p className="muted">{!s.connected && !s.starting && !s.retry && !s.stopped && !s.ended ? "Opening the chat…" : `A new session in ${s.cwd}.`}</p>}
+          {/* column-reverse: last is the top; its auto margin keeps it there over a short log. */}
+          {head && <div className="logHead">{head}</div>}
         </div>
         </Prof>
         </SessionImages.Provider>

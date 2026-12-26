@@ -5,7 +5,7 @@
 .yaClip { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .yaFill { flex: 1; }
 .yaViews { display: flex; gap: var(--sp-3); }
-.yaQuiet, .yaView, .yaLink { border: 0; padding: 0; background: transparent; font: inherit; cursor: pointer; }
+.yaQuiet, .yaView, .yaLink, .yaNow { border: 0; padding: 0; background: transparent; font: inherit; cursor: pointer; }
 .yaQuiet { color: var(--faint); }
 .yaQuiet:hover, .yaView:hover { color: var(--text); background: transparent; }
 .yaView { color: #5d5444; }
@@ -54,10 +54,17 @@
 .yaSugg { display: flex; flex-direction: column; gap: var(--sp-1); }
 .yaSugg > p { margin: 0; }
 .yaSuggL { color: var(--text-2); }
-.yaDisc { flex: 0 0 auto; display: flex; flex-direction: column; padding: 0 48px var(--sp-4); max-width: 900px; box-sizing: border-box; }
-.yaDisc .chatWait { padding: 0; }
-.yaDisc .plQAsk { background: var(--field); color: var(--text); border: 0; border-radius: var(--r-2); padding: 9px 12px; }
-.yaDisc:has(.plQDisc) { flex: 1 0 24em; min-height: 24em; } /* its chat, once there is one */
+/* An open ask's page is a chat (Carl 2026-12-26: "It should have a good
+   scroll experience (not a UI that is split and various dead scroll
+   areas)"): the bar, then its discussion's log, the one scroll, the ask its
+   first item, the composer under it; the page itself never scrolls. */
+.yaItem.yaChat { min-height: 0; overflow: hidden; }
+.yaDisc { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+.yaDisc .yaBody { padding: var(--sp-2) 0 var(--sp-1); }
+.yaNow { flex: 0 1 auto; color: var(--text); text-align: left; } /* the ask in one line, read up past it: back to it */
+.yaItem > .yaBar > button { flex-shrink: 0; white-space: nowrap; }
+.yaItem > .yaBar > .yaNow { flex-shrink: 1; }
+.yaNow:hover { color: var(--accent); background: transparent; }
 
 /* The phone (Carl 2026-12-19: "Your asks UI on mobile is very bad"): one
    column, nothing wider than the screen, the resolution under the words,
@@ -66,7 +73,6 @@
 .phone .yaBar { flex-wrap: wrap; gap: 0 var(--sp-3); padding: 0 var(--sp-3); }
 .phone .yaBar > button { min-height: 44px; }
 .phone .yaItem > .yaBar { flex-wrap: nowrap; } /* one line: the session name gives way */
-.phone .yaItem > .yaBar > button { flex-shrink: 0; }
 .phone .yaBar > .yaViews { margin-left: auto; }
 .phone .yaViews > button { min-height: 44px; }
 .phone .yaScope { margin: var(--sp-2) var(--sp-3) 0; }
@@ -92,7 +98,4 @@
 .phone .yaEdit input, .phone .yaEdit textarea { flex: 1 1 100%; min-width: 0; font-size: var(--fs-input); box-sizing: border-box; }
 .phone .yaEdit > .yaMeta { flex: 1; }
 .phone .yaActs button { min-height: 44px; }
-.phone .yaDisc { padding: 0 var(--sp-3) var(--sp-3); max-width: 100%; }
-.phone .yaDisc .plQAsk { font-size: var(--fs-input); }
-.phone .yaDisc .chatStart { min-height: 44px; }
-.phone .yaDisc:has(.plQDisc) { flex-basis: 60vh; min-height: 60vh; }
+.phone .yaDisc .yaBody { padding: var(--sp-2) var(--sp-1) var(--sp-1); }

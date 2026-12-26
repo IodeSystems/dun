@@ -332,6 +332,7 @@ kbd { font-size: var(--fs-xs); padding: 0 5px; border: 1px solid var(--line2); b
 .toLatest button:hover { background: var(--hover); }
 .toLatestN { color: var(--muted); font-size: 12px; }
 .log > * { flex-shrink: 0; } /* entries keep their height; the log scrolls */
+.logHead { margin-bottom: auto; display: flex; flex-direction: column; gap: var(--sp-3); } /* a discussion's subject (SessionTile head): the log's top, held there over a short log */
 .msg { white-space: pre-wrap; overflow-wrap: anywhere; }
 .msg.user { align-self: flex-end; max-width: min(85%, var(--measure)); padding: var(--sp-2) var(--sp-3); border-radius: var(--r-4); background: var(--user-bub); }
 .msg.note { color: var(--muted); border-left: 2px solid var(--line2); padding-left: var(--sp-2); font-size: var(--fs-md); }

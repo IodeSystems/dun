@@ -43,6 +43,7 @@ export function ItemDiscussion({
   onAgent,
   title,
   about,
+  head,
 }: {
   host: string;
   s: PlanSession;
@@ -54,6 +55,8 @@ export function ItemDiscussion({
   title?: string;
   /** A resource tab's (artifact/ResourceWin.tsx): what it is about, for its composer ("Ask about <about>…"), the chat's own composer before the chat exists too; never the owner's chat in its place. */
   about?: string;
+  /** The item itself as the first entry of its conversation, in the chat's one scroll (an ask's page, yourasks/AskItemView.tsx); its title line under it. Without one, the title is a line over the chat. */
+  head?: React.ReactNode;
 }) {
   const placeholder = given ?? (about !== undefined ? `Ask about ${about}…` : "Ask about this item");
   const [n, setN] = useState<number | null | undefined>(undefined); // undefined: looking; null: not offered
@@ -109,32 +112,52 @@ export function ItemDiscussion({
     }
   };
   // A resource tab's words go to its own chat or nowhere: never the owner's.
-  if (n === null && about !== undefined) return <p className="chatWait muted resNoChat">This chat's agent cannot hold a chat about {about}. Ask about it in the main chat.</p>;
+  const noChat = <p className="chatWait muted resNoChat">This chat's agent cannot hold a chat about {about}. Ask about it in the main chat.</p>;
+  if (n === null && about !== undefined)
+    return head ? (
+      <div className="discAlone">
+        {head}
+        {noChat}
+      </div>
+    ) : (
+      noChat
+    );
   if (n === null) return <ChatPane skey={parent} waiting="Opening the owner's chat…" />;
-  if (child)
-    return (
+  const headed = (line: React.ReactNode) =>
+    head && (
       <>
-        {/* Plain words over the discussion: who it is is in its tip ("sub-agent" was a word Sam did not have, the first desk round). */}
-        <p className="plQDisc" title={`Answered by sub-agent ${n} of the session that asked, for this item alone. Nothing changes until you answer.`}>
-          {title ?? "Your questions about it"}
-        </p>
-        <ChatPane skey={child} waiting="Opening the discussion…" about={about} />
+        {head}
+        {line}
       </>
     );
+  if (child) {
+    // Plain words over the discussion: who it is is in its tip ("sub-agent" was a word Sam did not have, the first desk round).
+    const line = (
+      <p className="plQDisc" title={`Answered by sub-agent ${n} of the session that asked, for this item alone. Nothing changes until you answer.`}>
+        {title ?? "Your questions about it"}
+      </p>
+    );
+    return (
+      <>
+        {!head && line}
+        <ChatPane skey={child} waiting="Opening the discussion…" about={about} head={headed(line)} />
+      </>
+    );
+  }
   // A resource tab's: one composer, the chat's own (SessionTile), before
   // the chat exists too: its first send starts the chat with the words
   // (start(first)), delivered once; no box of its own.
   if (about !== undefined)
     return (
       <>
-        <p className="plQDisc">{title ?? "Your questions about it"}</p>
+        {!head && <p className="plQDisc">{title ?? "Your questions about it"}</p>}
         {err && (
           <p className="plSaid" role="status">
             {err}
           </p>
         )}
         <div className="chatPane" aria-label="Discussion">
-          <SessionTile skey={"pending:" + host + ":" + ofKey} discussion about={about} pending={{ host, agent: owner.agent, cwd: owner.cwd, onSend: (v) => void start(v) }} />
+          <SessionTile skey={"pending:" + host + ":" + ofKey} discussion about={about} head={headed(<p className="plQDisc">{title ?? "Your questions about it"}</p>)} pending={{ host, agent: owner.agent, cwd: owner.cwd, onSend: (v) => void start(v) }} />
         </div>
       </>
     );

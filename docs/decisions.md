@@ -11729,3 +11729,36 @@ Carl, on his phone: "The gutter buttons seem useless". The rail (a stack of colo
 - **A parked chat's log**: its row in the drawer.
 
 So the rail repeated what the drawer says, as icons with no words, and took 44px from the chat column on every phone chat that had one. Now .pWin has the full width of the phone's body, as it did with nothing live. The rail kept no stored state (its side was component state), so there is nothing to ignore. The principle is docs/product.md tenet 11, less is more on screen: the chat in focus gets the width, and what waits elsewhere is said once, in words, where it lives.
+
+## The ask's page is a chat, the ask its first item (Carl 2026-12-26)
+
+Carl, on his phone: "Scrolling is not possible on the ask? There seems to
+be artificial dead space on an ask that doesn't scroll?", then "I think
+the layout structure of an ask is wrong. It should be a chat layout, with
+a scroll collapsible header", "The ask itself should be an item in the
+chat history" and "It should have a good scroll experience (not a UI that
+is split and various dead scroll areas)". The page had stacked the ask
+over a discussion that held 24em (60vh on the phone) open before anything
+was said, and its log was a second scroll inside the page's; on the phone
+the log's `overscroll-behavior: contain` kept a swipe that landed on the
+empty band from moving the page.
+
+- **One scroll, the chat's log.** The bar, then `ItemDiscussion` with the
+  ask as its `head`, drawn as the log's first item (SessionTile `head`,
+  the column-reverse log's last child, its auto margin holding it at the
+  top over a short log); the composer under the log. The page itself
+  does not scroll (`.yaItem.yaChat`), nothing has a fixed height; the
+  log sticks to the newest as before. yourasks.test.tsx checks that the
+  log is the only scroller, on the desk and the phone.
+- **The bar's one line** is the TUI's head bar (`tui_view.go`
+  `scrollOverlay`: the message shown only once it is scrolled out of
+  view), here the ask's current words: an IntersectionObserver on the
+  item in its log; a tap scrolls the log, not the page, back to it.
+- **No versions in the history yet**: a re-word, split, merge or applied
+  suggestion is not an event with a place in the discussion, so the item
+  is the current words. With nothing said, the chat opens at the ask's
+  top; with a discussion, at the newest.
+- Resource tabs (artifact/ResourceWin.tsx) keep their top over the chat
+  for now: the resource there is an editable document, an HTML preview or
+  an answer bar, which a chat item would not hold as it is.
+
