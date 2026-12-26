@@ -35,9 +35,11 @@ const fake = {
   },
 };
 
-const said = (id: string) => ({ method: "session/update", params: { sessionId: id, update: { sessionUpdate: "user_message_chunk", content: { type: "text", text: "fix it" } } } });
+const chunk = (id: string, sessionUpdate: string, text: string) => ({ method: "session/update", params: { sessionId: id, update: { sessionUpdate, content: { type: "text", text } } } });
+// Asked "fix the build", the agent answered "on it": the row is named by the
+// ask and its line is the answer (a line that only echoes the ask is not shown).
 function used(id: string, cwd: string, extra: Partial<Session> = {}): Session {
-  return { ...applyNotes(newSession(id, "fake", cwd, "box"), [said(id)], 0), ...extra };
+  return { ...applyNotes(newSession(id, "fake", cwd, "box"), [chunk(id, "user_message_chunk", "fix the build"), chunk(id, "agent_message_chunk", "on it")], 0), ...extra };
 }
 
 function desk() {
@@ -155,10 +157,10 @@ const click = (el: Element) => act(() => (el as HTMLElement).click());
 describe("a row shows signals only", () => {
   it("its status icon, its name (its folder, then its title), its cost at the right; its last message under it", () => {
     act(() => root.render(<Rows />));
-    expect(rowBtn("s3").querySelector(".navLabel")!.textContent).toBe("gamma fix it"); // no title: named by what it was asked
+    expect(rowBtn("s3").querySelector(".navLabel")!.textContent).toBe("gamma fix build"); // no title: named by what it was asked
     expect(rowBtn("s1").querySelector(".navLabel")!.textContent).toBe("alpha Alpha");
     expect(rowBtn("s1").querySelector(".navFolder")!.textContent).toBe("alpha");
-    expect(rowBtn("s3").querySelector(".navSnip")!.textContent).toBe("fix it");
+    expect(rowBtn("s3").querySelector(".navSnip")!.textContent).toBe("on it");
     expect([...rowBtn("s2").children].map((e) => e.getAttribute("class"))).toEqual(["navSt working", "navName", "navCost", "navSnip"]); // the icon first, in the chevron's column
     expect(rowBtn("s3").querySelector(".navSt")!.getAttribute("class")).toBe("navSt your-turn");
     expect(rowBtn("s3").className).toContain("quiet");
@@ -199,9 +201,9 @@ describe("a row shows signals only", () => {
   it("shows the line under the name as the setting says: always (the default), while active, names only", () => {
     const snips = () => ["s1", "s2", "s3"].map((id) => rowBtn(id).querySelector(".navSnip")?.textContent ?? null);
     act(() => root.render(<Rows />));
-    expect(snips()).toEqual(["fix it", "fix it", "fix it"]);
+    expect(snips()).toEqual(["on it", "on it", "on it"]);
     act(() => setSnippetMode("active"));
-    expect(snips()).toEqual([null, "fix it", null]); // s2 works; s1 and s3 are idle
+    expect(snips()).toEqual([null, "on it", null]); // s2 works; s1 and s3 are idle
     act(() => setSnippetMode("names"));
     expect(snips()).toEqual([null, null, null]);
     expect(localStorage.getItem("dun-acp.navSnippet")).toBe("names");

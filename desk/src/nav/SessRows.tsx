@@ -15,7 +15,7 @@ import type { Activity } from "../recent";
 import { loopTip } from "../session";
 import { useWork, type Work } from "../background/subwork";
 import * as store from "../store";
-import { costShort, sessionTip, whenText, type NavSession } from "./model";
+import { costShort, rowLine, sessionTip, type NavSession } from "./model";
 import { showsSnippet, useSnippetMode } from "./snippet";
 import { addFavorite, favKey, favorites, moveFavorite, removeFavorite, useFavorites } from "./favorites";
 import { ACTION_W, claims, lockAxis, rowOffset, rowSettle, type Axis } from "./swipe";
@@ -195,19 +195,6 @@ const activityWords: Record<Activity, string> = {
   stopped: "Stopped",
 };
 
-/** What a row says under its name (snippet.ts says whether): what it asks
- *  while it waits; its next run while scheduled; else its last tool call's
- *  title_for_user, else its last message. */
-export function rowLine(n: NavSession, now: number): string {
-  if (n.activity === "waiting") return n.snippet || n.line;
-  const base = n.line || n.snippet;
-  if (n.activity === "scheduled" && n.next) {
-    const w = whenText(n.next, now);
-    return [w && (n.next.at ? "next run " + w : w), base].filter(Boolean).join(" · ");
-  }
-  return base;
-}
-
 /**
  * How a row shows with the side bar grouped by what was asked (grouping.ts,
  * SideNav.tsx); none: today's row. label: "short" under its folder's header
@@ -251,8 +238,9 @@ export function SessRow({ n, onOpen, ask, now = Date.now(), tree, show }: { n: N
   // else a dimmed "session".
   const short = (!n.titled && show?.name) || n.short; // a title of its own, else the ask layer's, else what it was asked
   const bare = show?.label === "short" && !short;
-  const own = bare ? (show?.line ?? rowLine(n, now)) : "";
-  const line = show?.brief || own ? "" : showsSnippet(mode, activity === "waiting" ? "waiting" : n.status) ? (show?.line ?? rowLine(n, now)) : "";
+  const asked = show?.name ? "" : undefined; // named by the ask layer: not by what it was asked
+  const own = bare ? (show?.line ?? rowLine(n, now, asked)) : "";
+  const line = show?.brief || own ? "" : showsSnippet(mode, activity === "waiting" ? "waiting" : n.status) ? (show?.line ?? rowLine(n, now, asked)) : "";
   const { handlers, dx } = useRowTouch(n.key, n.held); // one the desk does not hold is not in its list to remove
   const open = u.swiped === n.key;
   const offset = dx !== null ? rowOffset(dx, open) : open ? -ACTION_W : 0;

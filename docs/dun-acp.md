@@ -4087,11 +4087,16 @@ gateway's (The side bar's data, below).
   in three words at most; its cost at the right ("$1.84"; an estimate
   says so in the tooltip). A row with no title of its own (an older
   session, an agent that skipped the rename, one read only from its
-  host's log) is named by what it was asked: the first three words of
-  the person's first message (dun's notices, the rename nudge,
-  instructions and anything tagged `[dun-acp]` skipped), or, with the ask
-  layer on, its ask's title; a real title wins, and the folder alone is
-  the last fallback (nav/model.ts askedOf, askrows.ts name). Under them,
+  host's log) is named by what it was asked: the three most telling
+  words of the person's first message, in order, with question words,
+  auxiliaries, articles, pronouns, prepositions and "please" dropped
+  (its first three words when that leaves none; dun's notices, the
+  rename nudge, instructions and anything tagged `[dun-acp]` skipped),
+  or, with the ask layer on, its ask's title; a real title wins, and the
+  folder alone is the last fallback (nav/model.ts askedOf, askedShort,
+  askrows.ts name); a row so named shows no line that only says that
+  message again (the message itself, or a reply opening "You said
+  “…”"; echoesAsked). Under them,
   from the icon's left edge, its
   line: what it asks while it waits, "next run 09:00 · …" while
   scheduled, else the last tool call's `title_for_user`, else that call

@@ -3,7 +3,7 @@ import type { HostInfo } from "../hosts";
 import { newSession, sessionState, type Session } from "../session";
 import type { State, Win } from "../store";
 import * as wm from "../wm";
-import { activityOf, askedOf, barMatch, costShort, drawerSettle, lastToolLine, navModel, newSessionTarget, paceText, saidSinceLastTool, sessionTip, shortTitle, tiered, todaySpend, whenText, type NavModel, type TierOpts } from "./model";
+import { activityOf, askedOf, askedShort, barMatch, costShort, drawerSettle, echoesAsked, lastToolLine, navModel, newSessionTarget, rowLine, paceText, saidSinceLastTool, sessionTip, shortTitle, tiered, todaySpend, whenText, type NavModel, type NavSession, type TierOpts } from "./model";
 import { Tiers, type TierRow } from "./tiers";
 import type { Logged } from "../recent";
 import { plainCall, plainTitle } from "../tools/plain";
@@ -317,15 +317,43 @@ describe("a row's fields", () => {
     expect(shortTitle("dun", "dun")).toBe(""); // a title that is the folder says nothing more
   });
 
-  it("with no title of its own, names it by what it was asked: its first three words", () => {
+  it("with no title of its own, names it by what it was asked: its three most telling words", () => {
     const n = one(desk(), [log("x", { prompt: "What changed in the notes this week?" })], "x");
-    expect([n.folder, n.short, n.titled]).toEqual(["dun", "What changed in", false]);
-    expect(one(desk(), [log("y", { prompt: "Fix it." })], "y").short).toBe("Fix it"); // a trailing stop dropped
+    expect([n.folder, n.short, n.titled, n.asked]).toEqual(["dun", "changed notes week", false, "What changed in the notes this week?"]);
+    expect(one(desk(), [log("y", { prompt: "Fix it." })], "y").short).toBe("Fix"); // a trailing stop dropped
     const t = one(desk(), [log("z", { title: "Budget notes", prompt: "Which notes mention the budget?" })], "z");
-    expect([t.short, t.titled]).toEqual(["Budget notes", true]); // a real title wins
-    expect(one(desk(), [log("w", { title: "dun", prompt: "Which notes?" })], "w").short).toBe("Which notes"); // a title that is only the folder's is none
+    expect([t.short, t.titled, t.asked]).toEqual(["Budget notes", true, undefined]); // a real title wins
+    expect(one(desk(), [log("w", { title: "dun", prompt: "Which notes?" })], "w").short).toBe("notes"); // a title that is only the folder's is none
     expect(one(desk(), [log("v", { prompt: "[dun-acp] Not from the person: name this session" })], "v").short).toBe(""); // dun's own: its folder alone
     expect(one(desk(), [log("u", { prompt: "[Instructions for this session: be brief]" })], "u").short).toBe("");
+  });
+
+  it("drops filler from what was asked: question words, auxiliaries, articles, pronouns, prepositions", () => {
+    expect(askedShort("What are the three oldest notes?", "dun")).toBe("three oldest notes");
+    expect(askedShort("Is there a note on the release?", "dun")).toBe("note release");
+    expect(askedShort("Can we summarize the friday notes", "dun")).toBe("summarize friday notes");
+    expect(askedShort("Which links in links.md are broken", "dun")).toBe("links links.md broken");
+    expect(askedShort("Could you please check the notes, then the links", "dun")).toBe("check notes then");
+    expect(askedShort("What is it?", "dun")).toBe("What is it"); // all filler: its first three words
+    expect(askedShort("dun", "dun")).toBe(""); // only its folder's name
+    expect(shortTitle("What are the release notes", "dun")).toBe("What are the"); // a real title keeps its words
+    const t = one(desk(), [log("t", { title: "What are the release notes", prompt: "What are the three oldest notes?" })], "t");
+    expect([t.short, t.titled]).toEqual(["What are the", true]);
+  });
+
+  it("a row named by what it was asked shows no line that only says it again", () => {
+    const asked = "What are the three oldest notes?";
+    const line = (n: NavSession) => rowLine(n, 0);
+    const n = one(desk(), [log("x", { prompt: asked, last: "You said “" + asked + "”. I am the sandbox's stand-in model: I answer every message." })], "x");
+    expect([n.short, n.snippet.startsWith("You said"), line(n)]).toEqual(["three oldest notes", true, ""]);
+    expect(line({ ...n, snippet: asked })).toBe(""); // the ask itself
+    expect(line({ ...n, snippet: "You said “What are the three…”. I am the stand-in." })).toBe(""); // quoted cut short
+    expect(echoesAsked("What are the three oldest…", asked)).toBe(true);
+    expect(line({ ...n, snippet: "The oldest are a.md, b.md and c.md." })).toBe("The oldest are a.md, b.md and c.md."); // a later message stays
+    expect(line({ ...n, line: "Read notes.md" })).toBe("Read notes.md"); // a tool line stays
+    expect(line({ ...n, snippet: "You said “Which links are old?”." })).toBe("You said “Which links are old?”."); // another message quoted stays
+    const t = one(desk(), [log("y", { title: "Oldest notes", prompt: asked, last: asked })], "y");
+    expect(line(t)).toBe(asked); // a row with a title of its own keeps it
   });
 
   it("a held one is named by the person's first message, past dun's notices and the rename nudge", () => {
@@ -344,7 +372,7 @@ describe("a row's fields", () => {
       ],
     };
     const n = one(st, [log("s3", { prompt: "older prompt here" })], "s3");
-    expect([n.folder, n.short]).toEqual(["gamma", "Summarize the retro"]);
+    expect([n.folder, n.short]).toEqual(["gamma", "Summarize retro notes"]);
     expect(askedOf({ items: [] }, { prompt: "Which links are old?" })).toBe("Which links are old?"); // not held since a reload: its log's
     expect(askedOf({ items: [{ kind: "user", text: "Step 2 is ready", auto: true }] }, undefined)).toBe("");
     st.sessions["box/fake/s3"] = { ...st.sessions["box/fake/s3"], title: "Retro summary" };
@@ -364,7 +392,7 @@ describe("a row's fields", () => {
 
   it("search finds a row by the name it was asked by", () => {
     const n = one(desk(), [log("x", { prompt: "Summarize the retro notes" })], "x");
-    expect(barMatch({ ...n, snippet: "" }, "summarize the")).toBe(true);
+    expect(barMatch({ ...n, snippet: "" }, "summarize retro")).toBe(true);
     expect(barMatch({ ...n, snippet: "" }, "digest", "Weekly notes digest")).toBe(true); // the ask layer's name, given as shown
     expect(barMatch({ ...n, snippet: "" }, "budget")).toBe(false);
   });

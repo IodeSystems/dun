@@ -113,10 +113,12 @@ person is, at any moment, of what is moving and what needs them.
      folder set, not each folder (Carl 2026-12-26). With the layer off it is one
      Pinned, Active, Recent for the whole bar.
    - **A row's name and line say what it is** (Carl 2026-12-26: "Yes").
-     A row is named by its title, else what it was asked (the first
-     words of the person's first message, or the ask layer's title for
-     it), else its folder; its line says in plain words what it last did
-     ("Edited tools.go", "Ran go test"), never a tool's id.
+     A row is named by its title, else what it was asked (the three most
+     telling words of the person's first message, filler dropped: "What
+     are the three oldest notes?" is "three oldest notes"; or the ask
+     layer's title for it), else its folder; its line says in plain words
+     what it last did ("Edited tools.go", "Ran go test"), never a tool's
+     id, and is empty when it would only repeat what was asked.
 
 ## Model
 

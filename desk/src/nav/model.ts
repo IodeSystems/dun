@@ -37,6 +37,7 @@ export interface NavSession {
   folder: string; // the name's first word: its folder's name
   short: string; // the rest of the name: its title, else what it was asked (askedOf), three words at most; "" when it has neither
   titled: boolean; // short is its own title (the ask layer's title does not replace it)
+  asked?: string; // what it was asked (askedOf), when short is taken from it: a line that only says it again is not shown (echoesAsked)
   cost?: SideCost; // its spend so far
   line: string; // under the name: its last tool call's title_for_user, else the call in plain words (tools/plain.ts); "" when unknown
   next?: SideNext; // its next scheduled firing
@@ -136,9 +137,68 @@ export function askedOf(s: Pick<Session, "items"> | undefined, l?: Pick<Logged, 
   return p && !notAsked(p) ? oneLine(p) : "";
 }
 
-/** A name's words from what it was asked: its first three, a trailing comma, stop or question mark dropped ("What changed in"). */
+/** Words that say little in a name taken from what was asked: question words, auxiliaries, articles, pronouns, prepositions, "please". */
+export const FILLER = new Set(
+  ("what which who whom whose when where why how " +
+    "is are was were be been am do does did can could would should will shall may might must has have had " +
+    "a an the " +
+    "i me my we us our you your it its they them their this that these those there " +
+    "in on at of to for from with by about into over and or " +
+    "please let lets let's").split(" "),
+);
+
+const trail = /[,.;:!?…]+$/;
+
+/**
+ * A name's words from what it was asked: its three most telling, in their
+ * order, filler (FILLER) dropped ("What are the three oldest notes?" →
+ * "three oldest notes"); its first three when all of it is filler. A
+ * trailing comma, stop or question mark is dropped.
+ */
 export function askedShort(asked: string, folder: string): string {
-  return shortTitle(asked, folder).replace(/[,.;:!?…]+$/, "");
+  const t = asked.trim();
+  if (!t || t === folder) return "";
+  const words = t.split(/\s+/);
+  const kept = words.filter((w) => {
+    const k = w.toLowerCase().replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}']+$/gu, "");
+    return k !== "" && !FILLER.has(k);
+  });
+  return (kept.length ? kept : words).slice(0, 3).map((w) => w.replace(trail, "")).filter(Boolean).join(" ");
+}
+
+/**
+ * A line that only says again what the session was asked: the ask itself,
+ * or a reply that opens by quoting it ("You said “What are the three
+ * oldest notes…”"). Either may be cut short with "…".
+ */
+export function echoesAsked(line: string, asked: string): boolean {
+  if (!line || !asked) return false;
+  const same = (a: string, b: string) => {
+    const x = a.replace(/…$/, "");
+    const y = b.replace(/…$/, "");
+    if (x === y) return true;
+    return (a.endsWith("…") && y.startsWith(x)) || (b.endsWith("…") && x.startsWith(y));
+  };
+  if (same(line, asked)) return true;
+  const m = /^You said “([^”]*)”/.exec(line);
+  return !!m && same(m[1], asked);
+}
+
+/** What a row says under its name (snippet.ts says whether): what it asks
+ *  while it waits; its next run while scheduled; else its last tool call's
+ *  title_for_user, else its last message. A row named by what it was asked
+ *  (asked) says nothing of a line that only says that again (echoesAsked). */
+export function rowLine(n: NavSession, now: number, asked = n.titled ? "" : (n.asked ?? "")): string {
+  const said = (t: string) => (echoesAsked(t, asked) ? "" : t);
+  const line = said(n.line);
+  const snippet = said(n.snippet);
+  if (n.activity === "waiting") return snippet || line;
+  const base = line || snippet;
+  if (n.activity === "scheduled" && n.next) {
+    const w = whenText(n.next, now);
+    return [w && (n.next.at ? "next run " + w : w), base].filter(Boolean).join(" · ");
+  }
+  return base;
 }
 
 /** The last tool call that a held session's turn made, on one line: its title_for_user, else the call in plain words (tools/plain.ts plainCall). */
@@ -311,9 +371,10 @@ export function navModel(st: NavState, logged: Record<string, Logged[]> = {}, fa
   for (const w of Object.values(st.wins)) if (w.kind === "session" && wm.leafOf(st.layout, w.id)) winOf.set(winSessionKey(w), w.id);
 
   // The side bar's fields, from what the desk holds and its host's row.
-  const side = (n: Omit<NavSession, "activity" | "folder" | "short" | "titled" | "cost" | "line" | "next" | "parent">): NavSession => {
+  const side = (n: Omit<NavSession, "activity" | "folder" | "short" | "titled" | "asked" | "cost" | "line" | "next" | "parent">): NavSession => {
     const folder = folderName(n.s.cwd) || n.title;
     const titled = shortTitle(n.s.title ?? n.l?.title, folder);
+    const asked = titled ? "" : askedOf(n.held ? n.s : undefined, n.l);
     const own = n.held && n.s.connected;
     const parent = n.l?.parent || subParent(n.s.id) || upOf(n.l);
     return {
@@ -321,8 +382,9 @@ export function navModel(st: NavState, logged: Record<string, Logged[]> = {}, fa
       ...(parent ? { parent } : {}),
       activity: activityOf(n),
       folder,
-      short: titled || askedShort(askedOf(n.held ? n.s : undefined, n.l), folder),
+      short: titled || askedShort(asked, folder),
       titled: !!titled,
+      ...(!titled && asked ? { asked } : {}),
       cost: (own ? n.s.usage?.cost : undefined) ?? n.l?.cost ?? n.s.usage?.cost,
       line: n.held && n.s.items.length > 0 && saidSinceLastTool(n.s) && !live.has(activityOf(n)) ? "" : (own ? lastToolLine(n.s) : "") || (n.l?.line ? plainTitle(oneLine(n.l.line)) : "") || (n.held ? lastToolLine(n.s) : ""),
       next: n.l?.next ?? (n.s.loop?.next ? { from: "gateway", at: n.s.loop.next, every: n.s.loop.every, prompt: n.s.loop.prompt } : undefined),
