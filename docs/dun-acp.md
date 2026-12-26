@@ -3954,7 +3954,8 @@ f751be86; aw4 issue i_1m9yk3j06dpjs5t5pvrxbc). It replaces the groups, the
 foot and the Main / Projects tabs of the side navigation above; removing,
 the menu, the swipe, renaming, Close… and Delete… are as they were. Code:
 `desk/src/nav/` (`model.ts` the sections, pure; `tiers.ts` Active and
-Recent, held; `fold.ts` the folds;
+Recent, held, and Active's sort; `seen.ts` when each row was last seen;
+`fold.ts` the folds;
 `split.ts` the line; `SideNav.tsx`; `SessRows.tsx` the rows; `NavEnds.tsx`
 the top row and the last line; `Drawer.tsx`; `nav.css`). The data is the
 gateway's (The side bar's data, below).
@@ -3964,8 +3965,9 @@ gateway's (The side bar's data, below).
   A click on it opens or shuts the section; each section's state is kept
   in this browser (`dun-acp.navFold`) and **nothing opens by itself**: a
   section that appears or fills is as it was left, else as it starts
-  (open: Waiting on you, Tasks, Pinned, Active, Recent, Background, Hosts;
-  shut: Scheduled, Windows).
+  (open: Waiting on you, Tasks, Pinned, Active, Background, Hosts;
+  shut: Scheduled, Windows). Recent is no fold (a pane, below); a fold
+  kept for it before is ignored.
 - **The top row**: the hide toggle (Ctrl/Cmd+B as before; the edge still
   drags it wider, NavResize.tsx), **Switch to…** with the palette's key,
   and **+** (a new session like the focused one). The phone's drawer has
@@ -4001,37 +4003,58 @@ gateway's (The side bar's data, below).
     - **Active**: every row that needs the person (with the layer off
       shown in Waiting on you), plus the latest others not cleared,
       Active's count of them: 10 by default, a setting beside the
-      others ("Active: the latest N sessions", `dun-acp.navActive`). A
-      row holds its place there: arrivals take the top, newest first, and
-      one back from Recent by the count takes the end. A state change
-      changes its mark, not its place. The heading's + (on hover) starts
-      a session.
+      others ("Active: the latest N sessions", `dun-acp.navActive`).
+      The heading's + (on hover) starts a session.
+    - **Active's two sorts**, the person's pick: a quiet word in its
+      heading, **last seen** (the default) or **last activity**; a click
+      picks the other, kept in this browser (`dun-acp.navSort`). Last
+      seen is when the person last looked at the row: opened it, or had
+      it as the focused window while the page was visible (`seen.ts`,
+      kept in this browser, `dun-acp.navSeen`, the newest 500), or used
+      it; a row not seen here is placed by its time when the bar first
+      had it, so it does not move as it works. Last activity is when the
+      session last did something (its host's last update) or was used:
+      a row moves as it works. Either way Active is sorted again only at
+      rest (below), or at once when the person picks the other sort; in
+      use, arrivals take the top and one back from Recent by the count
+      the end.
     - **Recent**: the rest, cleared (done; closed with Close…, which
       before was in no section; with the layer on, an ask done) or past
-      Active's count. Not a fold: shown whole, no cap, newest first by
-      last update or the person's last use, dimmed (whole again under
-      the pointer). A row there opens, pins and is reviewed as any row.
-      It ends with **All sessions · N** (every session known: the desk's,
-      the hosts' logs, the pinned), the switcher on sessions.
+      Active's count. **Not a fold but a pane**: it takes the rest of the
+      session area, above the line that drags, a few rows at least, and
+      scrolls on its own while what is above it stays in view (that
+      scrolls only when it outgrows the room). Under its heading a
+      search finds its rows by title, folder (name or path) or line (the
+      ask layer's, with the layer on), case aside; Escape clears it
+      (the drawer stays open), "None match." when none does. Shown
+      whole, no cap, newest first by last update or the person's last
+      use, dimmed (whole again under the pointer). A row there opens,
+      pins and is reviewed as any row. It ends with **All sessions · N**
+      (every session known: the desk's, the hosts' logs, the pinned),
+      the switcher on sessions.
     - **Using a row** (opening it from anywhere, sending in it, answering
-      its permission) brings it back to Active as the newest; the oldest
-      of the count goes to Recent. A closed one opened again is Active
-      until it is cleared again.
+      its permission, or answering or withdrawing its ask from Waiting on
+      you or a proposal's card: the answer's ask id is mapped to the
+      ask's session, `plans.ts` askUsed) brings it back to Active as the
+      newest; the oldest of the count goes to Recent. A closed one opened
+      again is Active until it is cleared again.
     - **Nothing moves under the finger**: while the side bar is in use
       (under the pointer, or touched less than 10 s ago) a row stays
       where it is, but one that comes to need the person and one the
-      person just used. Cleared rows and the count's moves wait until it
-      rests; drawn fresh (the drawer opened, the rail shown) it is at
-      rest. The places are kept for the page's life; a reload starts
-      newest first.
+      person just used. Cleared rows, the count's moves and the sort wait
+      until it rests; drawn fresh (the drawer opened, the rail shown) it
+      is at rest. The places are kept for the page's life.
     - An ended one (its log gone) is listed only when pinned. A closed
       pinned one is in Recent, not Pinned. Only the person's Remove or
       Delete takes a row off the bar.
   - **Grouped by what was asked** (the setting, `grouping.ts`): Needs
-    you, Pinned, then each folder under its indentless header, its active
-    rows then its recent ones under a quiet "Recent" line, dimmed. Active's
-    count is for the whole folder set, not each folder. There is no
-    Earlier; All sessions · N follows the folders.
+    you, Pinned, then under a quiet Active line (its sort at the right)
+    each folder under its indentless header with its active rows (a
+    folder with none is drawn only when pinned), New session…, Your asks
+    and Tasks; then Recent's one pane, each folder's recent rows under
+    the folder's name (an indentless context line), dimmed, with one
+    search over all, and All sessions · N at its end. Active's count is
+    for the whole folder set, not each folder. There is no Earlier.
 - **A session's row**: its status icon (11px; 13px on the phone) in the
   heading chevron's column; its name, its folder (faint) then its title
   in three words at most; its cost at the right ("$1.84"; an estimate

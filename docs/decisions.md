@@ -11674,3 +11674,39 @@ listed for veto:
   section, as any.
 - **The count is a number field, 0 to 99**, kept in this browser
   (`dun-acp.navActive`), beside the other side bar settings.
+
+## Recent is a pane with a search; Active sorts by last seen or last activity (Carl 2026-12-26)
+
+docs/product.md principle 12, "Pinned, active, recent" ("No fold, pane
+and search"); docs/dun-acp.md "The side bar (as built)". Decided while
+building, listed for veto:
+
+- **Grouped, Recent is one pane with one search**, each folder's recent
+  rows under the folder's name, an indentless context line, in the
+  folders' order; the folders above hold their active rows only (one
+  with none is drawn only when pinned). Per-folder lists in the pane
+  were the other reading; one pane keeps "Pinned, Active, Recent for the
+  whole bar" in both layer states.
+- **Grouped, Active gets a quiet heading line** for its sort, above the
+  folders: there was no Active heading to put it in.
+- **Last seen is kept in this browser** (`dun-acp.navSeen`, the newest
+  500), as Active's count and sort are: what one person looked at on one
+  device. A gateway record (shared by desktop and phone, as the pins
+  are) is the alternative, if looking on the phone should count on the
+  desktop.
+- **Last seen is opened, focused while visible, or used.** An answer
+  from the queue counts (used), though the row was not looked at; a row
+  not seen here is placed by its time when the bar first had it, so
+  under last seen nothing moves as it works, and a reload does not put
+  every unseen row first.
+- **Active is sorted only at rest**, in both sorts; in use the held
+  places stand (arrivals at the top, back by the count at the end). The
+  person's pick of the other sort sorts it at once: that is their act.
+- **Which rows are Active is as before** (the latest by last update or
+  use, whatever the sort); the sort orders them.
+- **The search matches title, folder name and path, and line** (the
+  row's own and the ask layer's), case aside; it is the page's, not kept;
+  Escape clears it and, cleared, the drawer's Escape closes the drawer.
+- **An answer maps its ask to its session**: from the ask the card
+  shows, else the host's listed ask by id; withdrawing a proposal counts
+  as well.

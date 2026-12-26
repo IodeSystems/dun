@@ -3,7 +3,7 @@
  "name": "desk-asks",
  "kind": "structure",
  "title": "The ask layer on the desk: the proposed change",
- "summary": "The proposal on today's graph (desk-asks-today), in phases, each a working desk: a, the boundary and its proof (built); b, the session rows grouped by folder (pinned folders first, indentless headers), each row's mark, line and act from the ask's state, Needs you above repeating what needs the person, a state change changing the mark and never the place; c, an ask's tree under its row, the only indent, shown when done; d, the title bar's ask line; e, Pinned, active, recent (built): Active, all that need the person plus the latest 10, and Recent, the rest, whole and dimmed, in both layer states; f, the phone through the same drawer; g, the Asks view removed; h, Your asks' section, the Plans window's list and Overview removed. docs/notes/desk-asks.md has the inventory, the increments and their rollback; docs/product.md principle 12 the rules (2499e892).",
+ "summary": "The proposal on today's graph (desk-asks-today), in phases, each a working desk: a, the boundary and its proof (built); b, the session rows grouped by folder (pinned folders first, indentless headers), each row's mark, line and act from the ask's state, Needs you above repeating what needs the person, a state change changing the mark and never the place; c, an ask's tree under its row, the only indent, shown when done; d, the title bar's ask line; e, Pinned, active, recent (built): Active, all that need the person plus the latest 10, sorted by last seen or last activity (the person's pick), and Recent, the rest, a pane with a search, whole and dimmed, in both layer states; f, the phone through the same drawer; g, the Asks view removed; h, Your asks' section, the Plans window's list and Overview removed. docs/notes/desk-asks.md has the inventory, the increments and their rollback; docs/product.md principle 12 the rules (2499e892).",
  "nodes": [
   {
    "id": "App",
@@ -377,7 +377,7 @@
    "status": "changed",
    "group": "Side bar",
    "title": "The side bar: entries, Waiting on you, Your asks, Tasks, Pinned, Active, Recent",
-   "summary": "Built in phase b, behind the side bar's setting Group by what was asked (nav/grouping.ts, off by default). Off: Waiting on you, Pinned, Active (every row that needs the person, shown in Waiting on you, plus the latest 10 others not cleared; the count a setting), Recent (the rest: done, closed, or past the count; whole, newest first, dimmed, ending with All sessions \u00b7 N), then the docked part (phase e). On: Needs you (each session that needs the person, \"web \u00b7 Summarize the work\", the host's signal, its act on the right: Review for a proposal, Answer for a question; then the queue's items with no such row), Pinned, then a group per folder under an indentless context header (no chevron, a click folds it, remembered; no count; pin and + on hover), pinned folders first, then by name, the host after it where two hosts share one; each folder's active rows, then its recent ones under a quiet \"Recent\", dimmed (Active's count across the folder set; no Earlier); New session\u2026; then Your asks and Tasks until phase h. A row needing the person is in Needs you and in its folder as its name alone with \"needs you\" on the right; a state change changes its mark, never its place; a cleared row goes to Recent only once the bar rests (10 s after the pointer leaves, or drawn fresh); a row the person uses comes back to Active as the newest (nav/tiers.ts). Each ask part through askSafe or inside AskLayer: absent or throwing, every session is still a plain row in its folder, and Active and Recent hold. Still to come: the Waiting on you, Your asks and Tasks sections go in phase h.",
+   "summary": "Built in phase b, behind the side bar's setting Group by what was asked (nav/grouping.ts, off by default). Off: Waiting on you, Pinned, Active (every row that needs the person, shown in Waiting on you, plus the latest 10 others not cleared; the count a setting), Active's sort a quiet word in its heading (last seen, the default, or last activity), Recent (the rest: done, closed, or past the count; not a fold but a pane, the rest of the session area, scrolling on its own under its search; whole, newest first, dimmed, ending with All sessions \u00b7 N), then the docked part (phase e). On: Needs you (each session that needs the person, \"web \u00b7 Summarize the work\", the host's signal, its act on the right: Review for a proposal, Answer for a question; then the queue's items with no such row), Pinned, then a group per folder under an indentless context header (no chevron, a click folds it, remembered; no count; pin and + on hover), pinned folders first, then by name, the host after it where two hosts share one; under a quiet Active line with its sort, each folder's active rows (a folder with none drawn only when pinned; Active's count across the folder set; no Earlier); New session\u2026; then Your asks and Tasks until phase h; then Recent's one pane, each folder's recent rows under the folder's name, dimmed, one search over all. A row needing the person is in Needs you and in its folder as its name alone with \"needs you\" on the right; a state change changes its mark, never its place; a cleared row goes to Recent only once the bar rests (10 s after the pointer leaves, or drawn fresh); a row the person uses (an answer from the queue or a proposal's card included) comes back to Active as the newest (nav/tiers.ts). Each ask part through askSafe or inside AskLayer: absent or throwing, every session is still a plain row in its folder, and Active and Recent hold. Still to come: the Waiting on you, Your asks and Tasks sections go in phase h.",
    "source": [
     {
      "file": "desk/src/nav/SideNav.tsx",
@@ -456,7 +456,7 @@
    "status": "changed",
    "group": "Side bar",
    "title": "The side bar's model: sessions, their parents and groups",
-   "summary": "Built in phase b: the base's grouping, grouped.ts groupedNav over navModel (Needs you, Pinned, the folders, each with its active and recent rows; pinned folders from pinned.ts's nav-folders section, on the gateway), and the ask layer's parts of a row, askrows.ts rowAsk: its mark, line, word and act from its chat record's AskView (model/asks.ts asksFromModels) and the queue's items, derived from nothing else; absent on an old host or a session that is not an ask, and the row as today. Phase e: navModel's rest (neither waiting, pinned nor nested; closed ones among them) is tiered (model.ts tiered, nav/tiers.ts Tiers) into Active and Recent, each row's place held for the page's life.",
+   "summary": "Built in phase b: the base's grouping, grouped.ts groupedNav over navModel (Needs you, Pinned, the folders, each with its active and recent rows; pinned folders from pinned.ts's nav-folders section, on the gateway), and the ask layer's parts of a row, askrows.ts rowAsk: its mark, line, word and act from its chat record's AskView (model/asks.ts asksFromModels) and the queue's items, derived from nothing else; absent on an old host or a session that is not an ask, and the row as today. Phase e: navModel's rest (neither waiting, pinned nor nested; closed ones among them) is tiered (model.ts tiered, nav/tiers.ts Tiers) into Active and Recent, Active in its sort (last seen, nav/seen.ts, or last activity), sorted again only at rest.",
    "source": [
     {
      "file": "desk/src/nav/model.ts",
@@ -1046,15 +1046,15 @@
    "status": "added",
    "phase": "e",
    "group": "Side bar",
-   "title": "Pinned, active, recent: Recent, the rest, whole",
-   "summary": "Built (phase e; docs/product.md principle 12, \"Pinned, active, recent\", Carl 2026-12-26), in both layer states: Today and Earlier become Active (every row that needs the person plus the latest others not cleared, 10 by default, a setting) and Recent (the rest: done, closed with Close\u2026, an ask done with the layer on, or past the count), shown whole, newest first by last update or use, dimmed; not a fold or a tail. With the layer on each folder ends with its recent rows under a quiet \"Recent\". A row the person uses (opens, sends in, answers) comes back to Active as the newest; a cleared one moves only once the bar rests (10 s after the pointer leaves, or drawn fresh). Only the person's Remove or Delete takes a row off the bar.",
+   "title": "Pinned, active, recent: Active's two sorts; Recent, the rest, a pane with a search",
+   "summary": "Built (phase e; docs/product.md principle 12, \"Pinned, active, recent\", Carl 2026-12-26), in both layer states: Today and Earlier become Active (every row that needs the person plus the latest others not cleared, 10 by default, a setting) and Recent (the rest: done, closed with Close\u2026, an ask done with the layer on, or past the count), shown whole, newest first by last update or use, dimmed; not a fold or a tail but a pane, the rest of the session area above the line that drags, scrolling on its own under a search (title, folder or line, case aside; Escape clears it). With the layer on it is one pane after the folders, each folder's recent rows under the folder's name. Active sorts by last seen (when the person last opened the row or had it focused on a visible page, kept in this browser, nav/seen.ts) or last activity, a quiet word in its heading. A row the person uses (opens, sends in, answers, from its chat, the queue or a proposal's card) comes back to Active as the newest; a cleared one moves, and Active is sorted again, only once the bar rests (10 s after the pointer leaves, or drawn fresh). Only the person's Remove or Delete takes a row off the bar.",
    "artifacts": [
     {
      "type": "doc",
      "target": "docs/product.md#tenets",
      "title": "docs/product.md principle 12: Pinned, active, recent (Carl 2026-12-26)",
      "relevance": "Pinned, active, recent: every row is in one of the three; Recent is the rest, shown whole; nothing leaves the bar but by the person's remove or delete.",
-     "implies": "No row vanishes: a cleared one goes to Recent, in its folder with the layer on."
+     "implies": "No row vanishes: a cleared one goes to Recent, under its folder's name with the layer on."
     }
    ],
    "source": [
@@ -1069,6 +1069,14 @@
     {
      "file": "desk/src/nav/model.ts",
      "symbol": "tiered"
+    },
+    {
+     "file": "desk/src/nav/seen.ts",
+     "symbol": "watchSeen"
+    },
+    {
+     "file": "desk/src/nav/SideNav.tsx",
+     "symbol": "RecentPane"
     }
    ]
   }

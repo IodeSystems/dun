@@ -401,7 +401,8 @@ Recent").
 - Off: Waiting on you, Pinned, Active, Recent (ending with All sessions ·
   N), then the docked part. On: Needs you, Pinned, each folder with its
   active rows and then its recent ones under a quiet "Recent"; no
-  Earlier. The count is across the folder set.
+  Earlier. The count is across the folder set. (Since: Recent is one
+  pane, below.)
 - A row the person uses (opens from anywhere, sends in, answers its
   permission) comes back to Active as the newest. While the bar is in use
   (the pointer on it, or within 10 s of leaving) nothing else moves but a
@@ -410,6 +411,20 @@ Recent").
   nav/grouped.test.tsx, nav/groups.test.tsx; baseproof*.test.tsx check
   Active and Recent (a plain and a closed session) with the layer absent
   and throwing, and the grouped bar's folder Recent.
+- Recent is a pane, not a fold (Carl 2026-12-26, "No fold, pane and
+  search"): the rest of the session area, scrolling on its own, with a
+  search over its rows (title, folder, line; Escape clears). On, it is
+  one pane after the folders, each folder's recent rows under its name;
+  the folders above hold their active rows. Active sorts by last seen
+  (nav/seen.ts, this browser) or last activity, a quiet word in its
+  heading (on: a quiet Active line above the folders); sorted again only
+  at rest. An answer from the queue or a proposal's card brings its
+  ask's session back to Active (plans.ts askUsed). docs/decisions.md
+  "Recent is a pane with a search".
+- Proof, added: nav/tiers.test.tsx (the sorts, held under the pointer,
+  the grouped pane at rest, an answer by ask id), nav/seen.test.ts,
+  nav/model.test.ts, nav/grouped.test.tsx; baseproof*.test.tsx search
+  the pane with the layer absent and throwing, both bars.
 - Not yet: the blind walks at both widths. Queue items answered in
   Waiting on you still leave it (they are asks, not rows).
 
