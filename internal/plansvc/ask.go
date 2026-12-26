@@ -60,7 +60,7 @@ const (
 
 // AskReadyWhen is a blocked-by-you step's ready when while its ask is
 // open: the model reading the plan sees what it waits for.
-const AskReadyWhen = "you answer the ask (the desk's Asks)"
+const AskReadyWhen = "the person answers the ask"
 
 // ChoiceMinOptions is the fewest options a choice offers.
 const ChoiceMinOptions = 2

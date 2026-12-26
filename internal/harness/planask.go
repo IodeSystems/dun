@@ -20,7 +20,7 @@ import (
 // proposal (propose.go). Once the save is kept, dund keeps the ask (peer op
 // plan_ask, keyed by session and step, durable, so the person can answer
 // it while the engine sleeps; planFileAsk). The session goes on with its
-// other ready steps. The person answers in a client (the desk's Asks);
+// other ready steps. The person answers in a client (the desk's Needs you or the chat);
 // dund then sends the control plan-answer (PlanAnswered: the answer
 // recorded in the step's body, the step unblocked) and a message that
 // wakes the session.
