@@ -565,8 +565,14 @@ the laptop's tab head and at the top of the phone's chat alike.
   nothing waits, hidden; off, today's "5 waiting on you"; no ask, today's
   slot; computing or drawing it throws, today's slot with the throw held.
 - **Walked** with stream-waiting's script (`bin/ux-desk trial … --view
-  old --script`), the setting on, the ask's chat open: the line, then
-  its Open. Not yet: the blind walks at both widths, approve-proposal's.
+  old --script`, 1440x900, 2026-12-26), the setting on, the ask's chat
+  open: the line, then its Open, the stream beside it; its checks
+  ("Waiting on fix-login", "Open fix-login", the finding) pass. At
+  390x844 (a scratch walk, the trial being 1440x900 only) the line is at
+  the top of the ask's chat and Open opens the stream as a tab. In a
+  half-width tile the line takes room from the tab's name (capped at half
+  the bar; the name is cut before the state word). Not yet: the blind
+  walks at both widths, approve-proposal's.
 - **Decided while building, listed for veto:**
   - Waiting on the person, the act is the row's word (Review, Answer),
     not Open: one name for one act across the bar and the title bar; the
