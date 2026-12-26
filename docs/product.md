@@ -103,7 +103,8 @@ person is, at any moment, of what is moving and what needs them.
      ask that needs the person is in Needs you and in its folder. Group
      headers are context headers without indent: the rows under them
      sit at the same edge, and only an ask's tree indents; each folder
-     holds its own active and recent. With the layer off it is one
+     holds its own active and recent, and Active's count is for the whole
+     folder set, not each folder (Carl 2026-12-26). With the layer off it is one
      Pinned, Active, Recent for the whole bar.
 
 ## Model
