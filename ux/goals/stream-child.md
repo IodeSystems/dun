@@ -20,17 +20,3 @@ up to the ask, "Fix the login bug in api ›", in one step.
 look
 click "Open the earlier session Fix the login bug in api: sign-in fails"
 look
-
-## Script: asks
-
-The stream (api/fix-login, started by the ask with dun_subproject) is in
-the ask's tree: its panel's Started here lists it, and its Open shows
-its chat (docs/notes/stream-children.md, phase a). The line leads with
-the name the ask's reply used, its folder's: "fix-login: Fix the login
-bug in api…", its Open "Open fix-login" (phase b).
-
-look
-click "api"
-click "Fix the login bug in api"
-click "Open fix-login"
-look

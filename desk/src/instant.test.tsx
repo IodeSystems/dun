@@ -9,9 +9,6 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { AcpError } from "./acp";
-import { FreshChat } from "./asks/AsksView";
-import { routeNow, startAsk } from "./asks/data";
-import type { Context } from "./asks/model";
 import { readKept, writeKept } from "./keptqueue";
 import { isDeviceSessionId, newSessionId } from "./sessionid";
 import { SessionTile } from "./tiles/SessionTile";
@@ -22,7 +19,6 @@ import * as wm from "./wm";
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
 
 const H = "hz";
-const recipes: Context = { host: H, path: "/w/recipes", title: "recipes" };
 
 /** A request the test answers when it likes. */
 interface Held {
@@ -76,26 +72,22 @@ describe("a device-made session id", () => {
   });
 });
 
-describe("a new ask opens at once", () => {
+describe("a new session opens at once", () => {
   it("shows its chat, starting, with the composer, before session/new answers", async () => {
-    let key = "";
-    await act(async () => {
-      key = (await startAsk(recipes))!;
-    });
+    const sid = (await store.startSession(H, "dun", "/w/recipes", "new"))!;
+    const key = `${H}/dun/${sid}`;
     // The start is on its way and has not answered.
     const start = of("session/new");
     expect(start).toHaveLength(1);
-    const sid = start[0].params._meta.dun.id;
+    expect(start[0].params._meta.dun.id).toBe(sid);
     expect(isDeviceSessionId(sid)).toBe(true);
-    expect(key).toBe(`${H}/dun/${sid}`);
-    expect(routeNow().fresh).toBe(key);
-    await act(async () => root.render(<FreshChat skey={key} c={recipes} />));
-    expect(host.textContent).toContain("starting the agent…"); // in the chat's head
+    await act(async () => root.render(<SessionTile skey={key} />));
+    expect(host.textContent).toContain("What you send now waits and goes once it is ready.");
     expect(host.querySelector<HTMLTextAreaElement>(`textarea#p-${CSS.escape(key)}`)?.disabled).toBe(false);
     // It answers: started, under the device's id.
     await act(async () => start[0].resolve({ sessionId: sid }));
     await settle();
-    expect(host.textContent).not.toContain("starting the agent");
+    expect(host.textContent).not.toContain("What you send now waits");
     expect(store.get().sessions[key].connected).toBe(true);
     const win = Object.values(store.get().wins).find((w) => w.kind === "session") as any;
     expect(win.sessionId).toBe(sid);

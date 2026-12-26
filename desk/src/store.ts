@@ -2218,7 +2218,7 @@ export async function discuss(key: string, of: DiscussOf, start: boolean): Promi
   if (!s0) return null;
   // Its agent says whether it discusses in initialize: before the session
   // is connected that is not known yet, and "no discussions" was answered
-  // for an agent that has them (the Asks view opened the owner's chat).
+  // for an agent that has them (the owner's chat opened in its place).
   await whenConnected(key);
   const s = state.sessions[key];
   if (!s) return null;

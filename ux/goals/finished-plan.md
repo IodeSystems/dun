@@ -22,24 +22,14 @@ each step of its plan, how each ended, and the files it wrote.
 
 ## Script: old
 
-The old view shows no finished plan: this goal is the Asks view's.
+The desk does not yet show a finished plan under its row (its tree from
+the model, docs/notes/desk-asks.md phase c): until then this goal's plan
+checks fail on the desk, and this script is the harness's test. The Asks
+view that passed them is gone (phase g).
 
 look
 click "work proposes"
 click "Ask about this item"
 type "drop this, the team does not need the post"
 key Enter
-look
-
-## Script: asks
-
-look
-click "work"
-click "Can we summarize the work done on friday?"
-click "Discuss"
-click "Ask about this item"
-type "drop this, the team does not need the post"
-key Enter
-click "work"
-click "Can we summarize the work done on friday?"
 look

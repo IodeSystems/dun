@@ -4,10 +4,7 @@
 import { describe, expect, it } from "vitest";
 import { asksFromModels } from "./asks";
 import { applyAnswer, type Answer, type HostModel, type Rec } from "./store";
-import { pendingRows, type Fresh } from "../asks/data";
 import type { Context } from "../asks/model";
-import { sessionKey } from "../hosts";
-import { traceAsks, type TraceRow } from "./trace";
 
 const H = "laptop";
 const greet: Context = { host: H, path: "/home/sam/greet", title: "greet" };
@@ -100,34 +97,5 @@ describe("the store", () => {
     const n = a.needs[0];
     expect(n.kind === "ask" && n.ask.options.map((o) => o.label)).toEqual(["host", "domain"]);
     expect(n.kind === "ask" && n.ask.sessionId).toBe("acp-7"); // answered on the session the desk holds
-  });
-});
-
-describe("a new ask's pending row", () => {
-  it("keeps the time it was started: the rows do not reorder at each read", () => {
-    const f: Fresh = { host: H, agent: "dun", sessionId: "n1", cwd: greet.path, at: "2026-12-23T09:00:00.000Z" };
-    const sessions: any = { [sessionKey(H, "dun", "n1")]: { items: [{ kind: "user", text: "fix the login" }] } };
-    const first = pendingRows([f], new Set(), sessions);
-    expect(first).toHaveLength(1);
-    expect(first[0].updated).toBe(f.at);
-    expect(pendingRows([f], new Set(), sessions)[0].updated).toBe(f.at);
-    expect(pendingRows([f], new Set([H + "\n" + "n1"]), sessions)).toHaveLength(0); // listed: no pending row
-  });
-});
-
-describe("the Asks list's trace", () => {
-  it("records an ask's state only when it changes", () => {
-    const into: TraceRow[] = [];
-    const seen = new Map<string, string>();
-    traceAsks([{ key: "a", title: "A", state: "working" }], into, seen, 1);
-    traceAsks([{ key: "a", title: "A", state: "working" }], into, seen, 2);
-    traceAsks([{ key: "a", title: "A", state: "needs" }, { key: "b", title: "B", state: "done" }], into, seen, 3);
-    traceAsks([{ key: "b", title: "B", state: "done" }], into, seen, 4);
-    expect(into.map((r) => [r.t, r.key, r.state])).toEqual([
-      [1, "a", "working"],
-      [3, "a", "needs"],
-      [3, "b", "done"],
-      [4, "a", "gone"],
-    ]);
   });
 });

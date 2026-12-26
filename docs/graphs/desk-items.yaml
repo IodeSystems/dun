@@ -10,12 +10,7 @@ seams:
   - to: desk-chat
     kind: props
     contract:
-      - {op: 'ChatPane', file: desk/src/artifact/ChatPane.tsx, symbol: ChatPane}
       - {op: 'startSession', file: desk/src/store.ts, symbol: startSession}
-  - to: desk-layout
-    kind: api
-    contract:
-      - {op: 'go (the Asks route)', file: desk/src/asks/data.ts, symbol: go}
 
 nodes:
   - id: FolderPicker
@@ -98,32 +93,6 @@ nodes:
       - {type: "finding", finding: "missing", target: "docs/graphs/intent/desk-items.yaml#items.11", title: "An opened kept artifact and its actions", relevance: "Rendering by format, re-reading on a new version, and Definition, Edit script, Pause/Resume, Discuss, Pin and Run now are not in this graph.", implies: "Draw ItemOpen and Rendered beside this node; a change to how documents render must cover both.", evidence: [{file: docs/dun-acp.md, lines: "1996-2001"}, {file: desk/src/plans/Living.tsx, symbol: "Rendered"}]}
       - {type: "finding", finding: "missing", target: "docs/graphs/intent/desk-items.yaml#items.12", title: "Scripted versus raw artifacts and two-sided edits", relevance: "A scripted artifact being the script's, and a raw one editable by owner and person with notices and a conflict on a stale save, are not drawn.", implies: "The editor's conflict view (EditorTile) covers the person's side only; the owner's side and the notice need a node.", evidence: [{file: docs/decisions.md, lines: "9342-9345"}, {file: docs/dun-acp.md, lines: "2001-2007"}, {file: desk/src/plans/Living.tsx, symbol: "ItemOpen"}]}
       - {type: "finding", finding: "extra", target: "docs/graphs/intent/blind/desk-items.1.yaml#b14", title: "Passages can be selected", relevance: "The pane lets a person select passages; the docs plan \"Discuss this part\" for later and say nothing of selection now.", implies: "Selection is groundwork for a later phase; a change here should keep it or tie it to that phase.", evidence: [{file: desk/src/artifact/DocumentPane.tsx, symbol: "DocumentPane"}]}
-  - id: ItemFocus
-    kind: component
-    status: current
-    group: Asks view
-    title: "File or helper in focus"
-    summary: '"from <ask> · step N", the file''s text (DocumentPane) or a helper''s chat (ChatPane), and "Discuss this".'
-    source:
-      - {file: desk/src/asks/AskPane.tsx, symbol: ItemFocus}
-      - {file: desk/src/asks/AskPane.tsx, symbol: DiscussLink}
-      - {file: desk/src/asks/AskPane.tsx, symbol: useFileCopy}
-    artifacts:
-      - {type: "doc", target: "docs/asks.md#items-and-their-discussions", title: "docs/asks.md: Items and their discussions", relevance: "Each file or link an ask produced or referred to is an item with its own discussion (item:<ref>).", implies: "An item must keep one identity across re-reads of the plan; its discussion edits (produced) or proposes (referenced)."}
-      - {type: "issue", target: "i_1ma0vctk259d12nf4ebf9r", title: "Chat with an artifact: a document bound to a session, kept by the person", relevance: "The promise (feature CA) behind discussing a document: a working copy with a live diff, kept by the person's own action.", implies: "A discussion of a document edits a working copy; keeping a revision is the person's act, never the agent's."}
-      - {type: "issue", target: "i_1macrcw392nyg0r980q6bf", title: "A file linked from a chat can be chatted with as an artifact, owned through its parent session", relevance: "Asks for exactly what this state lacks: a file reached from a chat (or a plan) that can be discussed as an artifact.", implies: "The fix is a discussion bound to the file through its parent session; it must land where this state is, not as a new screen."}
-      - {type: "code", target: "desk/src/asks/AskPane.tsx#DiscussLink", title: "AskPane.tsx: DiscussLink", relevance: "\"Discuss this\" under an item in focus.", implies: "Discuss opens the item's own discussion beside it, by the item's key; the key must outlive a re-read of the plan."}
-      - {type: "trial", target: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/discuss-artifact-asks/report.md", title: "trial: discuss-artifact in the asks view (FAIL)", relevance: "The trial of ux/goals/discuss-artifact.md in the asks view went through this node (flow-discuss-artifact-asks).", implies: "This trial fails today; a fix that goes through this node is proven when it passes."}
-      - {type: "trial", target: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/finished-ask-asks/report.md", title: "trial: finished-ask in the asks view (PASS)", relevance: "The trial of ux/goals/finished-ask.md in the asks view went through this node (flow-finished-ask-asks).", implies: "A change here is checked by re-running this trial: it passes today and must keep passing."}
-      - {type: "finding", finding: "missing", target: "docs/graphs/intent/desk-items.yaml#items.1", title: "Items are not listed here by step or ask", relevance: "This node shows one item once it is in focus; where items come from (an agent message's link, under the step whose runner said it, or under the ask) is not in this graph.", implies: "A change to which items an ask has must go through asks/model.ts (refItems, stepsOf), which this area does not draw; the graph should cite it or point to the area that does.", evidence: [{file: docs/asks.md, lines: "879-881"}, {file: desk/src/asks/model.ts, symbol: "refItems"}]}
-      - {type: "finding", finding: "missing", target: "docs/graphs/intent/desk-items.yaml#items.4", title: "A written item is revised, a referenced one only proposed", relevance: "The Discuss this under this item opens a discussion whose rule (revise in place vs. stage a proposal) is not drawn here.", implies: "The made/refers-to split this node passes on decides what the discussion may write; a change here must keep passing it, and the rule should be drawn where it is enforced.", evidence: [{file: docs/asks.md, lines: "894-898"}, {file: desk/src/asks/AskPane.tsx, symbol: "discussTarget"}, {file: internal/harness/discussitem.go, symbol: "DiscussItem"}]}
-      - {type: "finding", finding: "missing", target: "docs/graphs/intent/desk-items.yaml#items.5", title: "The owner is not shown being told of a change", relevance: "When this item's discussion changes its file, the owning session should be told what, by whom and why, woken only if its step is open; nothing here shows it.", implies: "Either the build lacks the notice or it lives outside this area; a change to item discussions must say which and keep the wake rule.", evidence: [{file: docs/asks.md, lines: "905-913"}, {file: desk/src/asks/AskPane.tsx, symbol: "DiscussMain"}]}
-      - {type: "finding", finding: "missing", target: "docs/graphs/intent/desk-items.yaml#items.6", title: "A step's spawned, linked and delivered rows", relevance: "Only the \"from <ask> · step N\" line of the item in focus is here; the rows under each step, each with its status and opening in place, are not.", implies: "The step's item rows feed this node; the graph should draw them or name the area that does, so the step an item came from stays one fact.", evidence: [{file: docs/asks.md, lines: "852-867"}, {file: desk/src/asks/model.ts, symbol: "stepsOf"}]}
-      - {type: "finding", finding: "missing", target: "docs/graphs/intent/desk-items.yaml#items.8", title: "The phone's Preview | Discuss and ‹ k of n ›", relevance: "On a phone this node's Discuss this is hidden in favour of a switch that this graph does not cite; ‹ k of n › through the step's items is not seen at all.", implies: "Check ‹ k of n › is built; draw ItemSwitch and the new-version line here or in desk-discuss, so the phone's path to an item's discussion is in a graph.", evidence: [{file: docs/asks.md, lines: "969-977"}, {file: desk/src/asks/AskPane.tsx, symbol: "ItemSwitch"}]}
-      - {type: "finding", finding: "missing", target: "docs/graphs/intent/desk-items.yaml#items.17", title: "Paths and loopback URLs as previews", relevance: "A URL item here shows only a plain link; images, HTML in a sandboxed frame and text files as editors are not offered from the item.", implies: "The preview tile exists in no graph; a change to how an item opens should decide whether it uses the preview and draw it.", evidence: [{file: docs/decisions.md, lines: "6335-6357"}, {file: desk/src/asks/AskPane.tsx, symbol: "ItemFocus"}, {file: desk/src/preview/PreviewTile.tsx, symbol: "PreviewTile"}]}
-      - {type: "finding", finding: "extra", target: "docs/graphs/intent/blind/desk-items.1.yaml#b16", title: "An unreadable file says it cannot be read", relevance: "A file item that does not exist or cannot be read shows \"This file cannot be read from here.\"", implies: "A behaviour no design asked for; keep it or decide it, but say it in the docs.", evidence: [{file: desk/src/asks/AskPane.tsx, symbol: "ItemFocus"}]}
-      - {type: "finding", finding: "extra", target: "docs/graphs/intent/blind/desk-items.1.yaml#b17", title: "A helper item in focus is its own chat", relevance: "A helper (session) item opens as that helper's chat, not a document; the intent speaks only of files and links.", implies: "The docs should say what a session item opens, so a change here has a rule to keep.", evidence: [{file: desk/src/asks/AskPane.tsx, symbol: "ItemFocus"}]}
-      - {type: "finding", finding: "extra", target: "docs/graphs/intent/blind/desk-items.1.yaml#b19", title: "Discussion state lives in the Asks route", relevance: "Opening a discussion sets the route, which is how the layout learns what is in focus.", implies: "The route is the seam to desk-layout; a change to how a discussion opens must keep the route the one source.", evidence: [{file: desk/src/asks/data.ts, symbol: "go"}]}
   - id: projects
     kind: store
     status: current
@@ -233,23 +202,11 @@ nodes:
     title: "Chat surface: the session window, its composer and the connection"
     summary: >-
       The neighbouring area at this seam (open it for its own graph).
-  - id: desk-layout
-    kind: area
-    area: desk-layout
-    status: current
-    title: "Layout: the Asks view, the old desk, and their lists"
-    summary: >-
-      The neighbouring area at this seam (open it for its own graph).
-
 edges:
   - {from: FolderPicker, to: desk-chat, at: sessionsStore, kind: calls, status: current}
   - {from: FolderPicker, to: projects, kind: calls, status: current}
   - {from: FilesTile, to: epFs, kind: reads, status: current}
   - {from: EditorTile, to: epFs, kind: reads, status: current}
-  - {from: ItemFocus, to: DocumentPane, kind: uses, status: current}
-  - {from: ItemFocus, to: desk-chat, at: ChatPane, kind: uses, status: current}
-  - {from: ItemFocus, to: desk-layout, at: asksRoute, kind: calls, status: current}
-  - {from: ItemFocus, to: epFs, kind: reads, status: current}
   - {from: InThisChat, to: ResourceWin, kind: calls, status: current}
   - {from: ResourceWin, to: DocumentPane, kind: uses, status: current}
   - {from: ResourceWin, to: epFs, kind: reads, status: current}

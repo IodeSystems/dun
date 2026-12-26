@@ -14,7 +14,6 @@
 import { useEffect, useState } from "react";
 import { ChatPane } from "../artifact/ChatPane";
 import { SessionTile } from "../tiles/SessionTile";
-import * as drafts from "../drafts";
 import { MessageBox } from "../forms/MessageBox";
 import { sessionKey } from "../hosts";
 import * as store from "../store";
@@ -42,8 +41,6 @@ export function ItemDiscussion({
   of,
   placeholder: given,
   onAgent,
-  prefill = "",
-  chat,
   title,
   about,
 }: {
@@ -53,10 +50,6 @@ export function ItemDiscussion({
   of: store.DiscussOf;
   placeholder?: string;
   onAgent?: (key: string | undefined) => void;
-  /** The composer's first words: the item quoted, when the discussion is its step's (the Asks view). */
-  prefill?: string;
-  /** The Asks view's: no box of its own; the discussion starts at once (the person pressed Discuss) and is its session's own chat, its composer the session window's (Carl 2026-12-21: "we should use the standard chat interface for starting the discussion"). */
-  chat?: boolean;
   /** The line over its chat: what it is about. */
   title?: string;
   /** A resource tab's (artifact/ResourceWin.tsx): what it is about, for its composer ("Ask about <about>…"), the chat's own composer before the chat exists too; never the owner's chat in its place. */
@@ -66,14 +59,13 @@ export function ItemDiscussion({
   const [n, setN] = useState<number | null | undefined>(undefined); // undefined: looking; null: not offered
   const [owner, setOwner] = useState(s);
   const [err, setErr] = useState("");
-  const [text, setText] = useState(prefill);
+  const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const ofKey = JSON.stringify(of);
   // The owner's session, loaded: the request goes through it. Looked up
-  // before it was (the Asks view attaches it in the same render), the
-  // answer was "no discussions" and the owner's chat showed in its place.
+  // before it was (attached in the same render), the answer was "no
+  // discussions" and the owner's chat showed in its place.
   const held = store.useStore((st) => !parent || !!st.sessions[parent]);
-  useEffect(() => setText(prefill), [prefill]);
   const take = (r: { n: number; s: PlanSession } | null) => {
     if (r) setOwner(r.s);
     setN(r ? r.n : null);
@@ -89,10 +81,6 @@ export function ItemDiscussion({
     });
     return () => void (live = false);
   }, [parent, ofKey, held]);
-  // The Asks view's: opened by Discuss, so it starts (or is found) now.
-  useEffect(() => {
-    if (chat && n === 0) void start();
-  }, [chat, n]);
   const child = n ? discussionKey(host, owner, n) : undefined;
   useEffect(() => onAgent?.(child), [child]);
   const start = async (first?: string) => {
@@ -105,10 +93,9 @@ export function ItemDiscussion({
     if (!r?.n) return setErr("The discussion did not start.");
     take(r);
     const key = discussionKey(host, r.s, r.n);
-    if (prefill && !drafts.hasDraft(key)) drafts.setDraft(key, prefill); // its composer starts with the item quoted
     if (first?.trim()) {
       // Once: a send changes the store, which calls this again before the
-      // subscription is let go (the Asks view's walk saw it twice, one "queued").
+      // subscription is let go (a walk saw it twice, one "queued").
       let sent = false;
       const go = () => {
         if (sent || !store.get().sessions[key]) return sent;
@@ -150,14 +137,6 @@ export function ItemDiscussion({
           <SessionTile skey={"pending:" + host + ":" + ofKey} discussion about={about} pending={{ host, agent: owner.agent, cwd: owner.cwd, onSend: (v) => void start(v) }} />
         </div>
       </>
-    );
-  if (chat)
-    return (
-      <div className="chatPane" aria-label="Discussion">
-        <p className="chatWait muted" role={err ? "status" : undefined}>
-          {err || "Opening its discussion…"}
-        </p>
-      </div>
     );
   return (
     <div className="chatPane" aria-label="Discussion">

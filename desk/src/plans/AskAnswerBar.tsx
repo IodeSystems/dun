@@ -34,7 +34,7 @@ export function requesterOf(a: PlanAsk): string {
   return d && !["you", "requester", "findable"].includes(d.toLowerCase()) ? d : "the requester";
 }
 
-export function AskAnswerBar({ a, pick, items, onSent, onDiscuss, sendBack, inTab }: { a: PlanAsk; pick?: number; /** A review's: the items ticked (none given: all). */ items?: number[]; onSent?: (said: string) => void; onDiscuss?: () => void; /** Reject is named Send back (the Asks view: it goes back to the agent with the reason). */ sendBack?: boolean; /** A resource tab's (artifact/ResourceWin.tsx): no Send back or Reject (words in its chat's composer are that: docs/product.md "A proposal's answer is read by its own chat"); Withdraw a quiet text action; Approve the one filled action, on the right. */ inTab?: boolean }) {
+export function AskAnswerBar({ a, pick, items, onSent, onDiscuss, inTab }: { a: PlanAsk; pick?: number; /** A review's: the items ticked (none given: all). */ items?: number[]; onSent?: (said: string) => void; onDiscuss?: () => void; /** A resource tab's (artifact/ResourceWin.tsx): no Send back or Reject (words in its chat's composer are that: docs/product.md "A proposal's answer is read by its own chat"); Withdraw a quiet text action; Approve the one filled action, on the right. */ inTab?: boolean }) {
   const [choice, setChoice] = useState<string | undefined>();
   const [note, setNote] = useState("");
   const [who, setWho] = useState("");
@@ -122,7 +122,7 @@ export function AskAnswerBar({ a, pick, items, onSent, onDiscuss, sendBack, inTa
             Back
           </button>
           <button type="button" className="primary" onClick={() => void send({ reject: true, note })} disabled={busy}>
-            {sendBack ? "Send back" : "Reject"}
+            Reject
           </button>
         </div>
       </div>
@@ -175,7 +175,7 @@ export function AskAnswerBar({ a, pick, items, onSent, onDiscuss, sendBack, inTa
   const ready = typeof answerBody(a, v) !== "string";
   const reject = (
     <button type="button" onClick={() => setRejecting(true)} disabled={busy} title="Send it back to the owner; a reason is optional">
-      {sendBack ? "Send back" : "Reject"}
+      Reject
     </button>
   );
   const changed = stale && (a.version ?? 1) > stale.from;

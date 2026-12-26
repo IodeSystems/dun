@@ -153,21 +153,6 @@ nodes:
       - {type: "trial", target: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/discuss-artifact-old/report.md", title: "trial: discuss-artifact in the old view (FAIL)", relevance: "The trial of ux/goals/discuss-artifact.md in the old view went through this node (flow-discuss-artifact-old).", implies: "This trial fails today; a fix that goes through this node is proven when it passes."}
       - {type: "finding", finding: extra, target: "docs/graphs/intent/blind/desk-plans.1.yaml#b15", title: "Discuss opens the asking session's chat", relevance: "Both readers read Discuss as opening the session that asked, which is what its title says.", implies: "This runs against plans.11 (Discuss starts a sub-agent and the parent hears nothing): either the bar's words or the intent must change.", evidence: [{file: docs/asks.md, lines: "652-680"}, {file: desk/src/plans/AskAnswerBar.tsx, text: "Talk it over with the session that asked"}]}
       - {type: "finding", finding: extra, target: "docs/graphs/intent/blind/desk-plans.1.yaml#b16", title: "After an answer: \"Sent:\" and the gateway's words", relevance: "Both readers saw the bar replaced by what the gateway says was sent.", implies: "The confirmation is the gateway's text; a change keeps one wording across surfaces.", evidence: [{file: desk/src/plans/AskAnswerBar.tsx, symbol: "AskAnswerBar"}]}
-  - id: AskFocus
-    kind: component
-    status: current
-    group: Asks view
-    title: "Ask in focus"
-    summary: "An ask or proposal: Step N, its What / On approve / Why or ProposalDoc, and the answer bar with Send back and Discuss."
-    source:
-      - {file: desk/src/asks/AskPane.tsx, symbol: AskFocus}
-    artifacts:
-      - {type: "decision", target: "docs/decisions.md#what-opens-the-signal-of-the-thing-in-focus-carl-2026-12-20", title: "What opens: the signal of the thing in focus (Carl 2026-12-20)", relevance: "Rules what this screen leads with: the thing the person must read or decide on, itemized and open; the process (thinking, tool calls, briefs) folded one click away.", implies: "A change here keeps the focused item open and the process folded behind a summary that hints at churn; no borders, chips or cards to itemize it."}
-      - {type: "decision", target: "docs/decisions.md#propose-the-approval-is-the-protected-step-carl-2026-12-17", title: "propose: the approval is the protected step (Carl 2026-12-17)", relevance: "The approval of a proposal is the step the system protects: nothing the proposal names is done until the person approves it here.", implies: "Approve must stay the person's own act on the proposal itself, never implied by another click; what it will do must be on screen before the click."}
-      - {type: "decision", target: "docs/decisions.md#one-ask-four-kinds-one-store-one-answer-path-carl-2026-12-17", title: "One ask: four kinds, one store, one answer path (Carl 2026-12-17)", relevance: "Every ask (question, proposal, review, your ask) lives in one store and is answered by one path; this node reads or answers through it.", implies: "A new kind of ask must fit the one store and the one answer path; no per-kind endpoint or per-kind card."}
-      - {type: "issue", target: "i_1ma0ssd3ea1nmnc05gctdc", title: "Asks on plan steps: durable, step-bound confirmations answered from a desk inbox", relevance: "The promise (feature PSA) this node serves: an ask attached to its plan step, answered from the desk.", implies: "Answering here must unblock the step; the ask must stay durable across restarts."}
-      - {type: "trial", target: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/approve-proposal-asks/report.md", title: "trial: approve-proposal in the asks view (PASS)", relevance: "The trial of ux/goals/approve-proposal.md in the asks view went through this node (flow-approve-proposal-asks).", implies: "A change here is checked by re-running this trial: it passes today and must keep passing."}
-      - {type: "trial", target: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/discuss-artifact-asks/report.md", title: "trial: discuss-artifact in the asks view (FAIL)", relevance: "The trial of ux/goals/discuss-artifact.md in the asks view went through this node (flow-discuss-artifact-asks).", implies: "This trial fails today; a fix that goes through this node is proven when it passes."}
   - id: plansStore
     kind: store
     status: current
@@ -298,9 +283,6 @@ edges:
   - {from: AskCard, to: ProposalDoc, kind: uses, status: current}
   - {from: AskCard, to: AskAnswerBar, kind: uses, status: current}
   - {from: AskAnswerBar, to: plansStore, kind: calls, status: current}
-  - {from: AskFocus, to: ProposalDoc, kind: uses, status: current}
-  - {from: AskFocus, to: desk-items, at: DocumentPane, kind: uses, status: current}
-  - {from: AskFocus, to: AskAnswerBar, kind: uses, status: current}
   - {from: plansStore, to: epPlans, kind: reads, status: current}
   - {from: plansStore, to: epAnswer, kind: calls, status: current}
   - {from: epPlans, to: svcPlans, kind: reads, status: current, wire: [{file: internal/acpgw/plans.go, text: 'dundAsk(ctx, sock, &proto.PlanList{})'}, {file: internal/dund/server.go, text: 'proto.PlanList'}]}

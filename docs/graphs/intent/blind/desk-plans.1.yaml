@@ -65,10 +65,6 @@ claims:
     node: AskAnswerBar
     text: "Once an answer is sent, the bar shows the gateway's own wording of what was sent, such as \"step 8: you approved mail.txt\"."
     evidence: {file: desk/src/plans/AskAnswerBar.tsx, symbol: AskAnswerBar}
-  - id: b17
-    node: AskFocus
-    text: "The Asks view shows an ask in focus with its step number, its What, On approve and Why or its proposal document, and the answer bar."
-    evidence: {file: desk/src/asks/AskPane.tsx, symbol: AskFocus}
   - id: b18
     node: plansStore
     text: "The plans store holds each host's plans and waiting asks read from GET /plans, and every answer goes out through one function that posts to /plans/answer."

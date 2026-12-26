@@ -17,11 +17,3 @@ look
 click "work proposes"
 click "Approve"
 look
-
-## Script: asks
-
-look
-click "work"
-click "Can we summarize the work done on friday?"
-click "Approve"
-look

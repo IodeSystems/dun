@@ -19,18 +19,3 @@ it draws no ask state, so phase e changes nothing here.
 look
 click "Open the earlier session Fix the login bug in api: sign-in fails"
 look
-
-## Script: asks
-
-The ask is Working, not Done: the stream it started (api/fix-login) has
-told no outcome (dun_project_status), so the host keeps the ask open
-(docs/notes/stream-children.md, phase e). Its row's signal and the
-panel's first line say "waiting on fix-login"; the line's Open, on the
-right, shows the stream's chat as a tab beside the ask's.
-
-look
-click "api"
-click "Fix the login bug in api"
-look
-click "Open fix-login"
-look

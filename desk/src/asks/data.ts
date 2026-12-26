@@ -1,133 +1,12 @@
-// The Asks view's data: the hosts' models (model/store.ts, pushed; nothing
-// polled) drawn as asks (model/asks.ts) with the desk's own changes laid
-// over them, the hosts' projects as its contexts, the route (the context,
-// the ask and the item in focus), and starting an ask.
+// What the desk reads of asks beyond the hosts' models (model/asks.ts):
+// a session's words and the files it wrote (artifact/res.ts), and the
+// desk's own changes laid over the asks (model/changes.ts). The Asks
+// view's route, new asks and lists went with it (docs/notes/desk-asks.md
+// phase g).
 
-import { useEffect, useMemo, useSyncExternalStore } from "react";
-import { defaultAgentOf, sessionKey } from "../hosts";
-import { useProjects } from "../projects/api";
-import type { Logged } from "../recent";
 import type { Session } from "../session";
-import * as store from "../store";
-import { loadPinned, pin, unpin, usePinned } from "../pinned";
-import { addedItem, type Ask, type Context, type Item, type SessionText } from "./model";
-import { asksFromModels, freshAskOf } from "../model/asks";
-import { useModels } from "../model/store";
-import { begin, changesNow, freshNow, update, useChanges, type Change, type Fresh } from "../model/changes";
-
-// ---- the route
-
-export interface Route {
-  /** The context shown: "<host>\n<path>" ("" the first). */
-  context: string;
-  /** The ask open (its key), "" the list. */
-  ask: string;
-  /** An item opened in the main pane in place of the ask's chat ("ask:<id>", "step:<id>", "item:<key>", "yours:<id>"), "" none: the chat. */
-  open: string;
-  /** An item's discussion in the main pane in place of the ask's chat (the item's key as open's), "" none. */
-  discuss: string;
-  /** The phone's: the plan and artifacts, over the chat. */
-  sheet?: boolean;
-  /** A new ask being written: its session's key, its chat open (New ask). */
-  fresh?: string;
-}
-
-let route: Route = { context: "", ask: "", open: "", discuss: "" };
-const subs = new Set<() => void>();
-
-export function go(r: Partial<Route>) {
-  route = { ...route, ...r };
-  for (const f of subs) f();
-}
-
-export const routeNow = () => route;
-
-export function useRoute(): Route {
-  return useSyncExternalStore(
-    (f) => {
-      subs.add(f);
-      return () => subs.delete(f);
-    },
-    () => route,
-  );
-}
-
-export const contextKey = (c: Pick<Context, "host" | "path">) => c.host + "\n" + c.path;
-
-// ---- new asks: a session's chat, the standard one, until its first message makes it an ask the host lists
-
-// A new ask is one of the desk's changes (model/changes.ts, kind "new"):
-// pending under the id the device made until the host lists it.
-export type { Fresh } from "../model/changes";
-
-const LAST = "dun-acp.asksLast."; // + host: the folder its last new ask started in
-
-/** The folder host's last new ask started in, "" none (round 2 of desk-asks-view: the phone picked it again for every ask). */
-export function lastFolder(host: string): string {
-  try {
-    return localStorage.getItem(LAST + host) ?? "";
-  } catch {
-    return "";
-  }
-}
-
-/** Where the phone's New ask starts: the host's last folder when it is still a context, else the first context. */
-export function newAskIn(contexts: Context[], host: string): Context | undefined {
-  const last = lastFolder(host);
-  return contexts.find((c) => c.host === host && c.path === last) ?? contexts.find((c) => c.host === host) ?? contexts[0];
-}
-
-/** Starts a new ask in context c: a new root session in its folder, its chat open at once (store.startSession: the session starts behind it); the first message sent there is the ask (Carl 2026-12-21: no box of the view's own). Its session's key, or undefined when it did not start. */
-export async function startAsk(c: Context): Promise<string | undefined> {
-  if (!c.path) return undefined;
-  try {
-    localStorage.setItem(LAST + c.host, c.path);
-  } catch {
-    /* a browser that keeps nothing: the first folder each time */
-  }
-  const agent = defaultAgentOf(store.hostInfo(c.host))?.name ?? "";
-  const sid = await store.startSession(c.host, agent, c.path, "new");
-  if (!sid) return undefined;
-  const key = Object.keys(store.get().sessions).find((k) => k.startsWith(c.host + "/") && k.endsWith("/" + sid)) ?? sessionKey(c.host, agent, sid);
-  begin({ host: c.host, id: sid, kind: "new", what: "new ask", fresh: { host: c.host, agent: store.get().sessions[key]?.agent ?? agent, sessionId: sid, cwd: c.path, at: new Date().toISOString() } });
-  go({ context: contextKey(c), fresh: key, ask: "", open: "", discuss: "", sheet: false }); // its context shown: a New ask from another context's line moves there
-  return key;
-}
-
-// A new ask's session an older host named itself as it started
-// (store.ts rekey): its chat stays open under the host's id.
-store.onRekey((from, to) => {
-  const s = store.get().sessions[to];
-  if (s) for (const c of changesNow()) if (c.fresh && sessionKey(c.fresh.host, c.fresh.agent, c.fresh.sessionId) === from) update(c.n, (x) => ({ ...x, id: s.id, fresh: { ...x.fresh!, sessionId: s.id } }));
-  if (route.fresh === from) go({ fresh: to });
-});
-
-/** The first words of session s, "" before any. */
-export function firstWords(s: Session | undefined): string {
-  const u = s?.items.find((i) => i.kind === "user" && !i.auto);
-  return u && "text" in u ? u.text.trim() : "";
-}
-
-// ---- the discussions opened on this page: an item's focus key to its discussion's session key
-
-let discussions: Record<string, string> = {};
-const dsubs = new Set<() => void>();
-export function noteDiscussion(focus: string, key: string | undefined) {
-  if (!key || discussions[focus] === key) return;
-  discussions = { ...discussions, [focus]: key };
-  for (const f of dsubs) f();
-}
-export function useDiscussions(): Record<string, string> {
-  return useSyncExternalStore(
-    (f) => {
-      dsubs.add(f);
-      return () => dsubs.delete(f);
-    },
-    () => discussions,
-  );
-}
-
-// ---- what is read
+import type { Ask, SessionText } from "./model";
+import type { Change } from "../model/changes";
 
 /** A session's words: its agent's messages, and the files its tools wrote (a discussion's new version of its file). */
 export function textOf(s: Session): SessionText {
@@ -144,17 +23,6 @@ export function textOf(s: Session): SessionText {
   return { said, wrote };
 }
 
-/** The new asks whose first message is sent and that the host does not list yet (listed: "<host>\n<session id>"), as rows. */
-export function pendingRows(fs: Fresh[], listed: Set<string>, sessions: Record<string, Session>): Logged[] {
-  const out: Logged[] = [];
-  for (const f of fs) {
-    if (listed.has(f.host + "\n" + f.sessionId)) continue;
-    const words = firstWords(sessions[sessionKey(f.host, f.agent, f.sessionId)]);
-    if (words) out.push({ host: f.host, agent: f.agent, sessionId: f.sessionId, cwd: f.cwd, prompt: words, updated: f.at, size: 0, live: true, state: "busy" });
-  }
-  return out;
-}
-
 /**
  * asks with the desk's own changes laid over them (model/changes.ts): an
  * ask whose chat, or one of whose questions, a change of this desk names
@@ -162,7 +30,7 @@ export function pendingRows(fs: Fresh[], listed: Set<string>, sessions: Record<s
  * whatever its host's record says.
  */
 export function overlayChanges(asks: Ask[], changes: Change[]): Ask[] {
-  const mine = changes.filter((c) => c.kind !== "new");
+  const mine = changes;
   if (!mine.length) return asks;
   return asks.map((a) => {
     const ids = new Set<string>([a.root.id, a.root.open.sessionId]);
@@ -171,58 +39,3 @@ export function overlayChanges(asks: Ask[], changes: Change[]): Ask[] {
     return c ? { ...a, pending: { what: c.what, error: c.error, retry: c.retry } } : a;
   });
 }
-
-/** The contexts: every reachable host's projects, flat. */
-function contextsOf(reachable: string[], projects: ReturnType<typeof useProjects>): Context[] {
-  const contexts: Context[] = [];
-  for (const h of reachable) for (const n of projects[h]?.projects ?? []) if (!n.missing) contexts.push({ host: h, path: n.path, title: n.title || n.name });
-  return contexts;
-}
-
-/** Every context and ask, kept current while the view shows: what the hosts decided (their models, pushed), drawn. */
-export function useAsks(): { contexts: Context[]; asks: Ask[] } {
-  const hosts = store.useStore((s) => s.hosts);
-  const reachable = hosts.filter((h) => h.reachable).map((h) => h.name);
-  const projects = useProjects(reachable);
-  const models = useModels(reachable);
-  const changes = useChanges();
-  const sessions = store.useStore((s) => s.sessions);
-  const key = reachable.join("\n");
-  return useMemo(() => {
-    const contexts = contextsOf(reachable, projects);
-    const asks = asksFromModels(contexts, Object.fromEntries(Object.entries(models).filter(([h]) => reachable.includes(h))));
-    // A new ask not listed yet: its row, until its chat is in the model.
-    const listed = new Set<string>();
-    for (const a of asks) for (const n of a.tree) listed.add(a.host + "\n" + n.open.sessionId).add(a.host + "\n" + n.id);
-    const pending = pendingRows(freshNow(), listed, sessions).map((r) => freshAskOf(contexts, r));
-    return { contexts, asks: overlayChanges(pending.length ? [...pending, ...asks] : asks, changes) };
-  }, [projects, models, sessions, changes, key]);
-}
-
-// ---- what the person added to an ask's artifacts ("+ artifacts" on a file
-// or link in its chat): kept on the gateway with the pins (pinned.ts,
-// <home>/pinned.json: state, not config), so every device sees them; a
-// section per ask, the file's path or the link as the key.
-
-/** The pins' section of ask a's added artifacts. */
-export const addedSection = (a: Pick<Ask, "host" | "root">) => "ask-artifacts:" + a.host + "/" + a.root.id;
-
-let pinsRead = false;
-
-/** Ask a's added artifacts, as items (read from the gateway once a page asks). */
-export function useAdded(a: Pick<Ask, "host" | "root"> | undefined): Item[] {
-  const pins = usePinned(a ? addedSection(a) : "");
-  useEffect(() => {
-    if (a && !pinsRead) {
-      pinsRead = true;
-      void loadPinned();
-    }
-  }, [!!a]);
-  return useMemo(() => (a ? pins.map((p) => addedItem(a.root, p.key)) : []), [pins, a?.root]);
-}
-
-/** Adds ref (a file's absolute path, a link) to ask a's artifacts. */
-export const addArtifact = (a: Pick<Ask, "host" | "root" | "title">, ref: string) => pin({ section: addedSection(a), key: ref, host: a.host, title: a.title });
-
-/** Takes ref off ask a's artifacts. */
-export const removeArtifact = (a: Pick<Ask, "host" | "root">, ref: string) => unpin(addedSection(a), ref);

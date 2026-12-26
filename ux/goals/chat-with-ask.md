@@ -30,17 +30,3 @@ click "Message"
 type "what is in the README?"
 key Enter
 look
-
-## Script: asks
-
-look
-click "work"
-click "Can we summarize the work done on friday?"
-click "Message"
-type "who made the import faster?"
-key Enter
-look
-click "New ask"
-type "what is in the README?"
-key Enter
-look

@@ -33,31 +33,3 @@ look
 type "how many eggs does it need?"
 key Enter
 look
-
-## Script: asks
-
-The first ask is clicked by its words without the question mark: its
-row shows the name the session gave itself (the sandbox's model names
-it by the words, capitalized, with no end punctuation).
-
-look
-click "+ Add a folder"
-click "recipes"
-click "Mark as project"
-look
-click "New ask"
-type "what is in the pancakes recipe?"
-key Enter
-look
-type "how many eggs does it need?"
-key Enter
-look
-click "New ask"
-type "which recipes are missing?"
-key Enter
-look
-click "what is in the pancakes recipe"
-click "Message"
-type "can it be made without milk?"
-key Enter
-look

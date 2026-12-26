@@ -1,12 +1,12 @@
-// The Asks view's shapes from the host's records (asks/model.ts,
+// The asks' shapes from the host's records (asks/model.ts,
 // model/asks.ts): which chats are asks, their trees, states and needs are
 // the host's (internal/hostmodel derive_test.go has those rules, ported
 // from here); what is tested here is what the desk lays out of them: a
-// plan step's chain, the list's groups and counts, the rail, the artifacts.
+// plan step's chain and their order (the desk's ask layer reads them).
 import { describe, expect, it } from "vitest";
 import { closedLine } from "../plans/ProposalEdits";
 import { chatRec, planRec, questionRec, asksOfRecs } from "../model/testrecs";
-import { addedItem, artifactsOf, countsOf, focusOf, fromText, groupOf, needsText, railOf, type Context } from "./model";
+import { needsText, type Context } from "./model";
 
 const H = "laptop";
 const greet: Context = { host: H, path: "/home/sam/greet", title: "greet" };
@@ -31,7 +31,7 @@ describe("the asks", () => {
     expect(as.find((a) => a.title === "Tidy the site")!.context?.path).toBe(site.path);
   });
 
-  it("are grouped and counted by the host's state, Needs you first", () => {
+  it("are in the host's state, Needs you first", () => {
     const as = asksOfRecs(ctxs, [
       chatRec("a", greet.path, { title: "A", ...ask("needs", ["a"], { need: "approve", needs: ["q:p1"], signal: "Step 2 of 2 · step 2" }) }),
       questionRec({ id: "p1", session: "a", step: "2", kind: "approve", question: "Save the note?", artifacts: [{ text: "hi", name: "note.md" }] }),
@@ -44,10 +44,7 @@ describe("the asks", () => {
     expect(by.A.signal).toBe("Step 2 of 2 · step 2");
     expect(by.A.need).toBe("approve");
     expect(by.C.state).toBe("planning");
-    expect(groupOf(by.C)).toBe("working");
-    expect(as.map((a) => groupOf(a))).toEqual(["needs", "needs", "working", "working", "done"]);
-    expect(focusOf(by.A)).toBe("ask:p1");
-    expect(countsOf(as, greet)).toEqual({ needs: 2, working: 2 });
+    expect(as.map((a) => a.state)).toEqual(["needs", "needs", "working", "planning", "done"]);
     expect(needsText(1)).toBe("1 needs you");
     expect(needsText(2)).toBe("2 need you");
   });
@@ -85,11 +82,6 @@ describe("the asks", () => {
     expect(as[0].state).toBe("done");
     expect(as[0].steps.map((s) => [s.step.title, s.mark])).toEqual([["Draft", "done"], ["Proposal: post for #team", "dropped"]]);
     expect(as[0].steps[0].items.map((i) => i.title)).toEqual(["draft.md"]);
-  });
-
-  it("lists the folders in no project as one more context", () => {
-    const as = asksOfRecs(ctxs, [chatRec("x", "/tmp/elsewhere", { title: "X", ...ask("done", ["x"]) })]);
-    expect(railOf([greet, site], as, H).map((c) => c.title)).toEqual(["greet", "site", "Other folders"]);
   });
 });
 
@@ -138,39 +130,18 @@ describe("a plan step's chain", () => {
   });
 
   it("keeps the step each item came from, and the linked ask shows where it is linked from", () => {
-    const it = ship.steps[1].items[1];
-    expect(fromText(ship, it)).toBe("from Ship friday · step 2");
+    expect(ship.steps[1].items[1].step).toBe("2");
     const pub = as.find((a) => a.title === "Publish the site")!;
     expect(pub.linkedFrom).toEqual([{ ask: ship.key, title: "Ship friday", step: "3" }]);
     expect(pub.tree.map((n) => n.id)).toEqual(["r2"]); // a linked plan is not a descendant
-  });
-
-  it("lists only what is declared: the plan's files and report, what waits for review, what the person added", () => {
-    const solo = asksOfRecs(ctxs, [chatRec("s", greet.path, { title: "Mockups", ...ask("done", ["s"]) })])[0];
-    expect(solo.items).toEqual([]); // nothing a chat names
-    expect(artifactsOf(ship).map((i) => [i.kind, i.ref ?? i.key])).toEqual([
-      ["file", "/home/sam/greet/README.md"],
-      ["report", "/home/sam/greet/.dun/2.report.md"],
-    ]);
-    const prop = questionRec({ id: "p1", session: "r1", step: "2", kind: "approve", question: "Save the note?", artifacts: [{ text: "hi", name: "note.md" }] });
-    const withProp = asksOfRecs(ctxs, [chatRec("r1", greet.path, { title: "Ship friday", plan: "plan:r1", ...ask("needs", ["r1"], { needs: ["q:p1"] }) }), recs[4], prop])[0];
-    const added = addedItem(withProp.root, "/home/sam/greet/docs/design.md");
-    const arts = artifactsOf({ ...withProp, items: [added, addedItem(withProp.root, "/home/sam/greet/README.md")] });
-    expect(arts.map((i) => [i.kind, i.title])).toEqual([
-      ["ask", "Save the note?"], // waits for review: first
-      ["file", "README.md"],
-      ["report", "report"],
-      ["file", "docs/design.md"], // added, in the ask's folder's words; README.md added again is listed once
-    ]);
-    expect(added).toMatchObject({ route: "item", made: "refers to", step: "", owner: { id: "r1" } });
-    expect(addedItem(withProp.root, "https://example.invalid/x").kind).toBe("url");
   });
 });
 
 // A stream an ask started in another folder (dun_subproject: the gateway
 // recorded its starter; docs/notes/stream-children.md, phase a): in the
-// ask's tree, named by no step, so the ask's panel lists it under Started
-// here, with its folder and how it stands; a chat with no starter is an
+// ask's tree, named by no step, so the ask lists it among its children
+// (the desk's row tree is to show it: docs/notes/desk-asks.md phase c),
+// with its folder and how it stands; a chat with no starter is an
 // ask of its own, as before.
 describe("a stream the ask started that no step names", () => {
   const api = "/home/sam/greet/api/fix-login";

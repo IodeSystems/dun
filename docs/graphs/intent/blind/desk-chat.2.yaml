@@ -41,18 +41,6 @@ claims:
     node: ChatPane
     text: A chat pane draws a session's chat inside another view and shows "Opening the session…" until the session has loaded.
     evidence: {file: desk/src/artifact/ChatPane.tsx, symbol: ChatPane}
-  - id: b11
-    node: FreshChat
-    text: A new ask shows a "New ask" header with its context and path over a session window, beside the list of asks.
-    evidence: {file: desk/src/asks/AsksView.tsx, symbol: FreshChat}
-  - id: b12
-    node: FreshChat
-    text: The first message typed in a new ask's chat is the ask itself, started as a new root session in that folder.
-    evidence: {file: desk/src/asks/AsksView.tsx, symbol: NewAsk}
-  - id: b13
-    node: FocusedChat
-    text: How it went shows the ask's own root-session chat in place of the item that was in focus.
-    evidence: {file: desk/src/asks/AskPane.tsx, symbol: HowItWent}
   - id: b14
     node: sessionsStore
     text: The desk store starts a session in a folder, attaches an earlier one, or resumes one, and keeps hosts, sessions, windows and layout.

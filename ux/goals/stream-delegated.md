@@ -21,16 +21,3 @@ look
 click "fix-signup Fix signup in 0/1"
 click "fix-signup"
 look
-
-## Script: asks
-
-The ask's plan step 1 is delegated to an owner in api/fix-signup
-(dun_subproject's answer to a dun caller, docs/notes/stream-children.md,
-phase d). The panel has the owner on its step, a line under it named by
-its folder; its Open shows its chat as a tab beside the ask's.
-
-look
-click "api"
-click "Fix the signup bug in api"
-click "Open fix-signup"
-look

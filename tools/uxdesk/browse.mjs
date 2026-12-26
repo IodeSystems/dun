@@ -2,7 +2,7 @@
 // that an agent drives a command at a time and only by what is on screen
 // (docs/ux-desk.md "Trials"). It runs in the container.
 //
-//   node --experimental-websocket browse.mjs serve --sock S --out DIR --base URL --size WxH --setup SETUP.json [--view asks|old]
+//   node --experimental-websocket browse.mjs serve --sock S --out DIR --base URL --size WxH --setup SETUP.json [--view old]
 //   node browse.mjs send --sock S <command> [argument]
 //
 // The commands (each one a step: a picture NN-<cmd>.png, a line in
@@ -81,25 +81,19 @@ async function serve() {
     else if (a === "--profile") opt.profile = v();
     else if (a === "--cdp") opt.cdp = Number(v());
     else if (a === "--view") opt.view = v();
-    else if (a === "--asks-data") opt.asksData = v(); // the Asks view's list's states traced (desk/src/model/trace.ts); the view reads only the hosts' models now, so the value ("model") is kept for older callers only
     else throw new Error("browse.mjs: unknown argument " + a);
   }
   mkdirSync(opt.out, { recursive: true });
   const b = await openBrowser(opt);
   await b.setup();
   await recordBudgets(b, path.join(opt.out, "budget.jsonl"));
-  // The desk, as the person left it: open, the tips closed, in the view the trial is of.
+  // The desk, as the person left it: open, the tips closed. There is one
+  // view, the desk ("old"); the Asks view and its switch are gone
+  // (docs/notes/desk-asks.md phase g).
+  if (opt.view && opt.view !== "old") throw new Error(`browse.mjs: no view ${opt.view}: the desk is "old"`);
   await b.act({ open: "/" });
-  if (opt.asksData) {
-    await b.evaluate(`localStorage.setItem("dun-acp.asksTrace", "1")`);
-    await b.act({ open: "/" });
-  }
-  // The switch's two sides: "Asks" (the side bar's first row, with its count
-  // when something needs you: "Asks 1 needs you"; the empty screen's
-  // "Switch to Asks") and "Sessions" (the Asks view's rail); before the
-  // rename, "Asks view" and "Desk view".
-  const SESSIONS = [{ role: "button", name: "Sessions", exact: true }, { role: "button", name: "Desk view", exact: true }];
-  const TO_ASKS = [{ role: "button", name: "Switch to Asks", exact: true }, { role: "button", name: "Asks view" }, { role: "button", name: "Asks", exact: true }, { role: "button", name: "Asks " }];
+  // The desk is up: the side bar's New session (a laptop), the phone's menu.
+  const DESK = [{ role: "button", name: "New session", exact: true }, { role: "button", name: "Menu: sessions, windows, hosts", exact: true }];
   const any = async (specs, ms) => {
     const deadline = Date.now() + ms;
     for (;;) {
@@ -108,17 +102,8 @@ async function serve() {
       await b.changed(1000);
     }
   };
-  await any([...TO_ASKS, ...SESSIONS], 30000);
+  await any(DESK, 30000);
   await b.act({ click: { name: "Skip", role: "button" }, optional: true });
-  if (opt.view === "asks" && !(await any(SESSIONS, 0))) {
-    const to = await any(TO_ASKS, 5000);
-    if (to) await b.act({ click: to });
-    await any(SESSIONS, 20000);
-  }
-  if (opt.view === "old") {
-    const s = await any(SESSIONS, 0);
-    if (s) await b.act({ click: s });
-  }
   await b.quiet();
 
   let n = 0;
@@ -166,7 +151,6 @@ async function serve() {
           png = await picture(stem);
         } catch {}
         if (req.cmd === "look") writeFileSync(path.join(opt.out, stem + ".txt"), r.out + "\n");
-        if (opt.asksData) writeFileSync(path.join(opt.out, "asks-trace.json"), String(await b.evaluate("JSON.stringify(globalThis.__dunAsksTrace || [])").catch(() => "[]")));
         appendFileSync(log, JSON.stringify({ n, cmd: req.cmd, arg: req.arg || "", ok: r.ok, out: r.out, png, ms: Date.now() - t0, t0, t1, done: !!r.done }) + "\n");
         c.end(JSON.stringify({ ok: r.ok, out: r.out + (png ? `\n(picture: ${png})` : "") }));
       });

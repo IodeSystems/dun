@@ -8,9 +8,10 @@ import (
 )
 
 // Every goal in ux/goals parses, names a fixture there, and has a script
-// for both views whose every line is a browser command: the scripts are
-// the harness's own test (bin/ux-desk trial --script).
-func TestGoals_ParseWithScriptsForBothViews(t *testing.T) {
+// for the desk ("old") whose every line is a browser command, and none for
+// the Asks view, which is gone (docs/notes/desk-asks.md phase g): the
+// scripts are the harness's own test (bin/ux-desk trial --script).
+func TestGoals_ParseWithADeskScript(t *testing.T) {
 	goals, _ := filepath.Glob("../../ux/goals/*.md")
 	if len(goals) < 4 {
 		t.Fatalf("goals: %v", goals)
@@ -25,16 +26,17 @@ func TestGoals_ParseWithScriptsForBothViews(t *testing.T) {
 		if _, err := os.Stat(filepath.Join("../../ux/fixtures", g.Fixture, "fixture.json")); err != nil {
 			t.Errorf("%s: fixture %q: %v", p, g.Fixture, err)
 		}
-		for _, v := range []string{"old", "asks"} {
-			s := g.Scripts[v]
-			if len(s) < 2 || s[0] != "look" {
-				t.Errorf("%s: script %s: %q", p, v, s)
+		s := g.Scripts["old"]
+		if len(s) < 2 || s[0] != "look" {
+			t.Errorf("%s: script old: %q", p, s)
+		}
+		for _, l := range s {
+			if !trialCommands[strings.Fields(l)[0]] {
+				t.Errorf("%s: %q is no command", p, l)
 			}
-			for _, l := range s {
-				if !trialCommands[strings.Fields(l)[0]] {
-					t.Errorf("%s: %q is no command", p, l)
-				}
-			}
+		}
+		if _, ok := g.Scripts["asks"]; ok {
+			t.Errorf("%s: a script for the Asks view, which is gone", p)
 		}
 	}
 }

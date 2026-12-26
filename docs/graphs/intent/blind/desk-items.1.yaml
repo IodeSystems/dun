@@ -57,26 +57,6 @@ claims:
     node: DocumentPane
     text: The document pane shows a file's or an ask's document as rendered Markdown and lets a person select passages in it.
     evidence: {file: desk/src/artifact/DocumentPane.tsx, symbol: DocumentPane}
-  - id: b15
-    node: ItemFocus
-    text: An item in focus shows where it came from ("from <ask> · step N"), its title, and when it was made, its status and its folder.
-    evidence: {file: desk/src/asks/AskPane.tsx, symbol: ItemFocus}
-  - id: b16
-    node: ItemFocus
-    text: A file item in focus shows the file's text read from the host in the document pane, and shows nothing for a file that does not exist or cannot be read.
-    evidence: {file: desk/src/asks/AskPane.tsx, symbol: useFileCopy}
-  - id: b17
-    node: ItemFocus
-    text: A helper item in focus shows that helper's own chat in the chat pane, with "Opening its chat..." until it is ready.
-    evidence: {file: desk/src/asks/AskPane.tsx, symbol: ItemFocus}
-  - id: b18
-    node: ItemFocus
-    text: A "Discuss this" link under an item opens a discussion beside it, and it is hidden on a phone or once the discussion is already open.
-    evidence: {file: desk/src/asks/AskPane.tsx, symbol: DiscussLink}
-  - id: b19
-    node: ItemFocus
-    text: Opening a discussion changes the Asks route, which is how the layout learns what is in focus.
-    evidence: {file: desk/src/asks/data.ts, symbol: go}
   - id: b20
     node: projects
     text: The projects store holds the folders marked as projects on each host, and the Asks view uses them as its contexts.

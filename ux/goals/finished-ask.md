@@ -23,11 +23,3 @@ click "This computer"
 click "Files"
 click "launch-checklist.md"
 look
-
-## Script: asks
-
-look
-click "site"
-click "Write a launch checklist for the site"
-click "launch-checklist.md"
-look

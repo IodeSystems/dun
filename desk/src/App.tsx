@@ -25,8 +25,6 @@ import { NewSubprojectDialog } from "./projects/NewSubproject";
 import * as popout from "./popout";
 import { focusedOf, PHONE_QUERY } from "./phone/model";
 import { Phone } from "./phone/Phone";
-import { AsksView } from "./asks/AsksView";
-import { setAsksView, useAsksView } from "./asks/toggle";
 import { AskLayer, askSafe } from "./asklayer";
 import { status } from "./session";
 import * as store from "./store";
@@ -88,14 +86,13 @@ export function App() {
   useEffect(() => watchSeen(focusedSession, store.subscribe), []);
   const hl = hostless.useHostless((s) => s.on && s.phase);
   const popout = store.useStore((s) => s.popout);
-  const asks = useAsksView(); // the Asks view in place of the desk (asks/toggle.ts)
   if (hl === "setup") return <Onboard />;
   if (hl === "locked") return <Locked />;
   if (authed === false) return <Login />;
   if (authed === null) return <div className="center muted">{error ?? "Connecting to the gateway…"}</div>;
   return (
     <>
-      {popout ? <PopOut id={popout} /> : asks ? <AsksShell /> : phone ? <Phone /> : <Desk />}
+      {popout ? <PopOut id={popout} /> : phone ? <Phone /> : <Desk />}
       {hl === "ready" && <Dialogs />}
       <HostDetailDialog />
       <BugDialog />
@@ -217,31 +214,11 @@ function Desk() {
   );
 }
 
-/** The Asks view (asks/AsksView.tsx) with the dialogs it opens: the folder picker (Add a folder, a start that needs the person) and the toast. */
-function AsksShell() {
-  return (
-    <div className="desk">
-      {/* The ask layer's own (principle 12, "Two layers"): a throw in it turns its switch off, so the desk draws, and a reload draws the desk too. */}
-      <Boundary where="ask layer: the Asks view" fallback={null} onError={asksFailed}>
-        <AsksView />
-      </Boundary>
-      <FolderPicker />
-      <Toast />
-    </div>
-  );
-}
-
 /** The focused window's session's key, "" when it is no session (nav/seen.ts). */
 function focusedSession(): string {
   const st = store.get();
   const w = st.wins[focusedOf(st.layout) ?? ""];
   return w?.kind === "session" ? winSessionKey(w) : "";
-}
-
-/** The Asks view failed to show: back to Sessions, and say so. */
-function asksFailed() {
-  setAsksView(false);
-  store.toast("The Asks view failed to show, so this is Sessions. The debug panel has the details.");
 }
 
 /** The desk's main area in pixels, as it resizes (store.deskFit). */

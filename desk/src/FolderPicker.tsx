@@ -29,8 +29,6 @@ export interface PickRequest {
   how?: "new" | "tab" | "right" | "down";
   /** Pick a folder to mark as a project (Projects' Add project…), not to start a session in. */
   mark?: boolean;
-  /** After a mark: the folder marked (the Asks view opens it as the context shown). */
-  onMarked?: (dir: string) => void;
 }
 
 let req: PickRequest | null = null;
@@ -47,12 +45,11 @@ export function pickFolder(r: PickRequest) {
 // project) that needs the person: asked here (store.startSession).
 store.onConfirmStart((x) => pickFolder({ host: x.host, agent: x.agent, cwd: x.cwd, how: x.how }));
 
-/** Marks dir a project on host, shown at once; onMarked follows it (the Asks view opens it). */
-function markIn(host: string, dir: string, onMarked?: (dir: string) => void) {
-  onMarked?.(dir);
+/** Marks dir a project on host, shown at once. */
+function markIn(host: string, dir: string) {
   markProject(host, dir).then(
     () => store.toast(`${base(dir)} is a project: the side bar's Projects (${navigator.platform.startsWith("Mac") ? "⌘2" : "Ctrl 2"}) shows it`),
-    (e) => store.toast(`${base(dir)} was not added: ${(e as Error).message}`, { label: "Retry", run: () => markIn(host, dir, onMarked) }, 10_000),
+    (e) => store.toast(`${base(dir)} was not added: ${(e as Error).message}`, { label: "Retry", run: () => markIn(host, dir) }, 10_000),
   );
 }
 
@@ -227,7 +224,7 @@ function Picker({ r }: { r: PickRequest }) {
     if (!dir || busy) return;
     setBusy(true);
     closePicker();
-    markIn(r.host, dir, r.onMarked);
+    markIn(r.host, dir);
   };
 
   const root = home && (path === home || path.startsWith(home + "/")) ? home : "/";

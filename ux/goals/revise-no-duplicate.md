@@ -22,15 +22,3 @@ click "Ask about this item"
 type "change '3x faster' to 'three times faster' in the proposal"
 key Enter
 look
-
-## Script: asks
-
-look
-click "work"
-click "Can we summarize the work done on friday?"
-click "Discuss"
-click "Ask about this item"
-type "change '3x faster' to 'three times faster' in the proposal"
-key Enter
-click "work"
-look

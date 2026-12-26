@@ -29,15 +29,3 @@ click "Ask about this item"
 type "who made the import faster?"
 key Enter
 look
-
-## Script: asks
-
-look
-click "work"
-click "Can we summarize the work done on friday?"
-click "friday-summary.md"
-click "Discuss this"
-click "Ask about this item"
-type "who made the import faster?"
-key Enter
-look

@@ -1,7 +1,8 @@
 // @vitest-environment happy-dom
 // Nothing on a clock (docs/product.md phase 0: "the Asks view runs on the
-// store with no polling of its own; nothing polls"): the Asks view draws
-// the hosts' models, which their pushes keep; the lists other views still
+// store with no polling of its own; nothing polls"; that view is gone, and
+// the desk's ask layer reads the same models): the hosts' models, which
+// their pushes keep; the lists other views still
 // read (plans, sessions, the person's asks, the projects) are read again
 // when a host's model changes, an event, and on no timer.
 
@@ -50,7 +51,7 @@ describe("a host's model changing", () => {
   });
 });
 
-describe("the Asks view's data path", () => {
+describe("the ask layer's data path", () => {
   // vitest runs in desk/
   const files = ["asks/data.ts", "model/asks.ts", "model/store.ts", "model/changes.ts", "plans/plans.ts", "recent.ts", "yourasks/yourasks.ts", "projects/api.ts", "plans/QueueView.tsx", "plans/AskFullView.tsx", "notify.ts"];
   it("has no timer reading anything", () => {

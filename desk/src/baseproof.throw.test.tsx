@@ -4,10 +4,10 @@
 // the side bar's ask sections, a session's tree, the tab head's links,
 // the chat's ask lines and its live request's card, In this chat, the
 // phone's count; the desk is whole all the same, on a laptop and a phone
-// (testdesk.tsx, as baseproof.test.tsx with the layer absent). And a
-// broken Asks view, whose switch is kept in this browser, gives the desk
-// back, now and on the next load. Grouped by what was asked (nav/grouping.ts),
-// the same: every session still a plain row in its folder.
+// (testdesk.tsx, as baseproof.test.tsx with the layer absent). Grouped by
+// what was asked (nav/grouping.ts), the same: every session still a plain
+// row in its folder. A browser that kept the removed Asks view's switch on
+// (dun-acp.asksView) gets the desk too.
 
 import { act } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -16,7 +16,6 @@ const boom = () => {
   throw new Error("the ask layer throws (a test)");
 };
 
-vi.mock("./asks/AsksView", async (orig) => ({ ...(await orig<object>()), AsksView: boom }));
 vi.mock("./plans/ChatAsks", async (orig) => ({ ...(await orig<object>()), WaitingLink: boom, YourAsksLink: boom, AskLine: boom, callOutcomes: boom, resolvedAsks: boom, answerNotice: boom, callToPerson: boom, changesPlans: boom }));
 vi.mock("./plans/AskCard", async (orig) => ({ ...(await orig<object>()), AskCard: boom }));
 vi.mock("./artifact/InThisChat", async (orig) => ({ ...(await orig<object>()), InThisChat: boom }));
@@ -30,7 +29,6 @@ vi.mock("./nav/askrows", async (orig) => ({ ...(await orig<object>()), asksByCha
 
 const { baseWorks, cleanup, drawn, groupedWorks, seed, tiersWork } = await import("./testdesk");
 const { GROUPING_KEY } = await import("./nav/grouping");
-const { asksViewOn, reloadAsksViewForTest, setAsksView } = await import("./asks/toggle");
 const { rec } = await import("./debug/recorder");
 const { resetAskSafeForTest } = await import("./asklayer");
 
@@ -48,7 +46,6 @@ afterEach(() => {
   cleanup();
   rec.clear();
   resetAskSafeForTest();
-  reloadAsksViewForTest();
 });
 
 describe("the base desk, with the ask layer throwing", () => {
@@ -69,22 +66,20 @@ describe("the base desk, with the ask layer throwing", () => {
       expect(held()).toEqual(expect.arrayContaining([...(phone ? PHONE : LAPTOP), "side bar: the rows' asks", "side bar: a row's ask"]));
     });
 
-  it("a broken Asks view turns its switch off and draws the desk, which a reload keeps", async () => {
-    seed(false);
-    setAsksView(true);
-    const el = await drawn();
-    expect(asksViewOn()).toBe(false);
-    expect(localStorage.getItem("dun-acp.asksView")).toBeNull(); // the next load draws the desk too
-    expect(el.querySelector(".toast")?.textContent).toContain("The Asks view failed to show");
-    await baseWorks(el, false);
-  });
+  for (const phone of [false, true])
+    it(`with the removed Asks view's switch still on in this browser, is the desk (${phone ? "phone" : "laptop"})`, async () => {
+      seed(phone);
+      localStorage.setItem("dun-acp.asksView", "on");
+      const el = await drawn();
+      expect(el.querySelector(".asksDesk, .asksPhone")).toBeNull();
+      await baseWorks(el, phone);
+    });
 });
 
 describe("the desk-wide error screen", () => {
-  it("draws Sessions on Try again, never the broken Asks view again", async () => {
+  it("draws the desk again on Try again", async () => {
     const { Boundary } = await import("./debug/Boundary");
     const { createRoot } = await import("react-dom/client");
-    setAsksView(true);
     let fail = true;
     const Body = () => {
       if (fail) throw new Error("the desk failed (a test)");
@@ -95,7 +90,7 @@ describe("the desk-wide error screen", () => {
     const root = createRoot(el);
     await act(async () =>
       root.render(
-        <Boundary where="desk" onReset={() => setAsksView(false)}>
+        <Boundary where="desk">
           <Body />
         </Boundary>,
       ),
@@ -103,7 +98,6 @@ describe("the desk-wide error screen", () => {
     expect(el.querySelector(".boundary")).not.toBeNull();
     fail = false;
     await act(async () => [...el.querySelectorAll("button")].find((b) => b.textContent === "Try again")!.click());
-    expect(asksViewOn()).toBe(false);
     expect(el.querySelector(".drawn")).not.toBeNull();
     act(() => root.unmount());
   });

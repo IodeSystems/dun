@@ -1,16 +1,18 @@
-// The Asks view's shapes (docs/asks.md "The Asks view"): contexts (the
-// gateway's Projects, flat), and in each the asks started there. An ask is
+// The asks' shapes (docs/asks.md "The Asks view", a view since removed:
+// docs/notes/desk-asks.md phase g): contexts (the gateway's Projects,
+// flat), and in each the asks started there; the desk's ask layer reads
+// them (nav/askrows.ts). An ask is
 // one root chat and its agent chain, whatever folder each runs in. Which
 // chats are asks, their trees, states, signals and needs are the host's
 // (internal/hostmodel Derive; model/asks.ts maps its records here): the
 // desk derives none of it. What is left here is layout of those records:
 // each plan step's runner and the items under it, spawned, linked or
-// delivered, each with how it is discussed (stepsOf), the list's order and
-// groups, the rail. Pure, so it is tested.
+// delivered, each with how it is discussed (stepsOf), and their order.
+// Pure, so it is tested.
 
 import { folderName } from "../hosts";
 import type { Logged } from "../recent";
-import { isProposal, markOf, type Mark, type Plan, type PlanAsk, type PlanSession, type PlanStep } from "../plans/plans";
+import { markOf, type Mark, type Plan, type PlanAsk, type PlanSession, type PlanStep } from "../plans/plans";
 import type { YourAsk } from "../yourasks/yourasks";
 
 export interface Context {
@@ -116,7 +118,7 @@ export interface Ask {
   loading?: boolean;
 }
 
-/** What a session's messages hold: its agent's words and the files its tools wrote (a discussion's new version of its file, AskPane). */
+/** What a session's messages hold: its agent's words and the files its tools wrote (a discussion's new version of its file). */
 export interface SessionText {
   said: string[];
   wrote: string[];
@@ -137,8 +139,6 @@ export function contextOf(cs: Context[], host: string, cwd: string): Context | u
   return best;
 }
 
-const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;
-
 /** A step's own needs, as "after 1, 2". */
 const afterOf = (s: PlanStep) => (s.needs.length ? "after " + s.needs.join(", ") : "");
 
@@ -152,21 +152,12 @@ const statusOfNode = (n: Node): string => {
 
 const folderIf = (n: Node | undefined, cwd: string) => (n && n.cwd && n.cwd !== cwd ? n.cwd : undefined);
 
-/** A path that names a variable ("$DUN_PLAN", or one a tool made absolute, "/w/work/$DUN_PLAN"): no file of its own. */
-export const isVarPath = (p: string) => /(^|\/)\$\w/.test(p);
-
 /** A path as an absolute one: a relative one against dir. */
 export function abs(p: string, dir: string): string {
   if (p.startsWith("/")) return p;
   if (p.startsWith("~")) return p;
   const d = dir.replace(/\/+$/, "");
   return d ? `${d}/${p.replace(/^\.\//, "")}` : p;
-}
-
-/** A path as the ask's folder sees it: relative inside it. */
-export function shortPath(p: string, cwd: string): string {
-  const d = cwd.replace(/\/+$/, "");
-  return d && p.startsWith(d + "/") ? p.slice(d.length + 1) : p;
 }
 
 /** The step views of the root's plan: each step's runner and its items (layout of the host's records: nodeOf finds a chat outside the tree by its id). */
@@ -242,21 +233,6 @@ function childTitle(n: Node): string {
   return name + ": " + t;
 }
 
-/** The words for a wait's path: each node by its folder where it works in another than its parent's, else its title ("fix-signup › add-tests"), as the host's signal says it. */
-export function waitWords(root: Node, path: Node[]): string {
-  let cwd = root.cwd;
-  return path
-    .map((n) => {
-      const name = n.cwd && n.cwd !== cwd ? folderName(n.cwd) : n.row?.title || n.id;
-      cwd = n.cwd;
-      return name;
-    })
-    .join(" › ");
-}
-
-/** A Started here chat's short name: its folder's (the Open button's label). */
-export const childName = (it: Pick<Item, "node" | "title">) => (it.node ? folderName(it.node.cwd) : "") || it.title;
-
 const ORDER: Record<AskState, number> = { needs: 0, working: 1, planning: 2, done: 3 };
 
 /** Needs you first, then working, planning, done; the newest first in each. */
@@ -264,70 +240,5 @@ export function sortAsks(as: Ask[]): Ask[] {
   return [...as].sort((a, b) => ORDER[a.state] - ORDER[b.state] || b.updated - a.updated);
 }
 
-/** An ask's group in the list: planning is listed with working. */
-export const groupOf = (a: Pick<Ask, "state">): "needs" | "working" | "done" => (a.state === "planning" ? "working" : a.state);
-
-export const GROUPS = [
-  { id: "needs", label: "Needs you" },
-  { id: "working", label: "Working" },
-  { id: "done", label: "Done" },
-] as const;
-
-/** A context's counts for the rail. */
-export function countsOf(as: Ask[], c: Context): { needs: number; working: number } {
-  const mine = as.filter((a) => sameContext(a.context, c));
-  return { needs: mine.filter((a) => a.state === "needs").length, working: mine.filter((a) => groupOf(a) === "working").length };
-}
-
-export const sameContext = (a: Context | undefined, c: Context) => (a ? a.host === c.host && a.path === c.path : c.path === "");
-
-/** The contexts as the rail lists them: the projects, then "Other folders" when an ask is in none. */
-export function railOf(cs: Context[], as: Ask[], host: string): Context[] {
-  const out = [...cs];
-  if (as.some((a) => !a.context)) out.push({ host, path: "", title: "Other folders" });
-  return out;
-}
-
 /** "2 need you", "1 needs you". */
 export const needsText = (n: number) => (n === 1 ? "1 needs you" : `${n} need you`);
-
-/** The step an item came from, for its reverse link: "from <ask> · step N" ("from <ask>" for the ask's own). */
-export const fromText = (a: Pick<Ask, "title">, it: Pick<Item, "step">) => `from ${a.title}${it.step ? " · step " + it.step : ""}`;
-
-/** The item an ask opens on: the first need's, else the step doing, else nothing. */
-export function focusOf(a: Ask): string | undefined {
-  const n = a.needs[0];
-  if (n?.kind === "ask") return "ask:" + n.ask.id;
-  if (n?.kind === "step") return "step:" + n.step.id;
-  if (n?.kind === "yours") return "yours:" + n.it.id;
-  return undefined;
-}
-
-/** How it went: its tool calls (when its chat is loaded) and its sub-agents. */
-export function howText(tools: number | undefined, a: Pick<Ask, "tree">): string {
-  const subs = a.tree.length - 1;
-  return ["How it went", tools ? plural(tools, "action") : "", subs ? plural(subs, "helper") : ""].filter(Boolean).join(" · "); // plain words (round 1: "tool call", "sub-agent" were jargon)
-}
-
-/** An ask's artifacts, one line each in its panel: what waits for review (a proposal's, an ask's with artifacts), the plan's files and reports, then what the person added; each once. */
-export function artifactsOf(a: Pick<Ask, "needs" | "steps" | "items" | "root">): Item[] {
-  const out: Item[] = [];
-  const seen = new Set<string>();
-  const add = (it: Item) => {
-    const k = it.ref ? "ref:" + it.ref : it.key;
-    if (seen.has(k)) return;
-    seen.add(k);
-    out.push(it);
-  };
-  for (const n of a.needs)
-    if (n.kind === "ask" && (isProposal(n.ask) || (n.ask.artifacts?.length ?? 0) > 0)) add({ key: "ask:" + n.ask.id, kind: "ask", title: n.ask.question || n.ask.stepTitle, status: "waiting", ask: n.ask, owner: a.root, step: n.ask.step ?? "", route: "own" });
-  for (const s of a.steps) for (const it of s.items) if (it.kind === "file" || it.kind === "report" || (it.kind === "ask" && it.ask && (isProposal(it.ask) || (it.ask.artifacts?.length ?? 0) > 0))) add(it);
-  for (const it of a.items) add(it);
-  return out;
-}
-
-/** An item the person added to an ask's artifacts: a file (absolute) or a link. */
-export function addedItem(root: Node, ref: string): Item {
-  const url = /^[a-z][a-z0-9+.-]*:\/\//i.test(ref);
-  return { key: "ref:" + ref, kind: url ? "url" : "file", title: url ? ref : shortPath(ref, root.cwd), status: "", made: "refers to", ref, owner: root, step: "", route: "item" };
-}

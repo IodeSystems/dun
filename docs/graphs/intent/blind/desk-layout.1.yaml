@@ -7,18 +7,6 @@ claims:
   evidence:
     file: desk/src/App.tsx
     symbol: App
-- id: b2
-  node: App
-  text: With the Asks switch on, the page shows the Asks view in place of the tiled desk.
-  evidence:
-    file: desk/src/App.tsx
-    symbol: AsksShell
-- id: b3
-  node: asksToggle
-  text: The Asks switch is kept in this browser's localStorage under dun-acp.asksView and survives a reload.
-  evidence:
-    file: desk/src/asks/toggle.ts
-    symbol: setAsksView
 - id: b4
   node: Desk
   text: 'The desk draws each open window as a tile by kind: a session, Waiting on you, files or an editor.'
@@ -55,72 +43,6 @@ claims:
   evidence:
     file: desk/src/SessionList.tsx
     symbol: PreviousList
-- id: b10
-  node: AsksView
-  text: The Asks view shows the laptop layout or the phone layout over the same list of asks.
-  evidence:
-    file: desk/src/asks/AsksView.tsx
-    symbol: AsksView
-- id: b11
-  node: AsksDesk
-  text: The contexts rail shows each folder with its 'N need you' and 'N working' counts, plus '+ Add a folder' and 'Desk view'.
-  evidence:
-    file: desk/src/asks/AsksView.tsx
-    symbol: AsksDesk
-- id: b12
-  node: AsksDesk
-  text: A context's asks are grouped Needs you, Working and Done, and a group with no asks is not shown.
-  evidence:
-    file: desk/src/asks/AsksView.tsx
-    symbol: AskGroups
-- id: b13
-  node: AskRow
-  text: "An ask row shows its title and latest signal, with 'Approve \u203A' style text on the right when it needs the person, an age in minutes or hours while working, and 'done' when finished."
-  evidence:
-    file: desk/src/asks/AsksView.tsx
-    symbol: rightOf
-- id: b14
-  node: NewAsk
-  text: New ask starts a root session in the context's folder and opens its chat, and the first message sent there becomes the ask.
-  evidence:
-    file: desk/src/asks/AsksView.tsx
-    symbol: NewAsk
-- id: b15
-  node: AskMain
-  text: An open ask shows a back link to its context, its title and its plan on the left, with the item in focus or How it went on the right.
-  evidence:
-    file: desk/src/asks/AsksView.tsx
-    symbol: AskOpen
-- id: b16
-  node: AskPanel
-  text: The ask's plan lists the files it wrote, its steps with marks and helpers, and a 'How it went' link with an action count at the foot.
-  evidence:
-    file: desk/src/asks/AskPane.tsx
-    symbol: AskPlan
-- id: b17
-  node: FocusPane
-  text: The pane shows the ask, step or item named by the focus key, and an unknown key shows 'Nothing needs you here'.
-  evidence:
-    file: desk/src/asks/AskPane.tsx
-    symbol: FocusPane
-- id: b18
-  node: asksRoute
-  text: The Asks view's route covers context, ask, focus, chat, discuss and fresh, and none of it appears in the page URL.
-  evidence:
-    file: desk/src/asks/data.ts
-    symbol: Route
-- id: b19
-  node: asksData
-  text: The asks data is re-read every 4 seconds while shown and at the end of each turn.
-  evidence:
-    file: desk/src/asks/data.ts
-    symbol: useAsks
-- id: b20
-  node: asksData
-  text: An item found in a step's files is keyed 'file:<path>' and one found in a chat's words is keyed 'ref:<path>'.
-  evidence:
-    file: desk/src/asks/model.ts
-    symbol: refItems
 - id: b21
   node: desk-chat
   text: Chat windows, the new ask's first chat and How it went are drawn by the chat area, and the layout starts and resumes sessions through it.

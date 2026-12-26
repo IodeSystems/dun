@@ -24,16 +24,3 @@ click "Ask about this item"
 type "drop this, the team does not need the post"
 key Enter
 look
-
-## Script: asks
-
-look
-click "work"
-click "Can we summarize the work done on friday?"
-click "Discuss"
-click "Ask about this item"
-type "drop this, the team does not need the post"
-key Enter
-click "work"
-click "Can we summarize the work done on friday?"
-look

@@ -15,19 +15,16 @@
 #                                answering anything; Ctrl-C ends it. Each
 #                                FIXTURE (ux/fixtures/<name>) is loaded first:
 #                                its repositories and its sessions
-#   bin/ux-desk trial GOAL.md FIXTURE [--view asks|old] [--script]
+#   bin/ux-desk trial GOAL.md FIXTURE [--view old] [--script]
 #                                a task for an agent on the same machine: it
 #                                drives the desk through a browser CLI (the run
 #                                directory's b: look, click, type, key, back,
 #                                scroll, done) and only by what is on screen;
 #                                the goal's checks are run against the machine
 #                                after. --script runs the goal's own commands
-#                                for the view (the harness's test). The run:
+#                                for the view (the harness's test; "old",
+#                                the desk: the Asks view is gone). The run:
 #                                $UX_TRIAL_OUT (/mnt/ssd/games/.cache/dun-ux)
-#                                UX_ASKS_DATA=model: the Asks view's list's
-#                                states traced into the run's
-#                                steps/asks-trace.json (desk/src/model/trace.ts;
-#                                the view reads only the hosts' models)
 #   bin/ux-desk sim NAME [--runs N] [--scripted]
 #                                an owner sim (ux/sims/NAME.md, ux/sims/README.md):
 #                                the trial's machine on the sim's fixture, the
@@ -163,7 +160,7 @@ command -v docker >/dev/null || die "docker is not on PATH"
 if [ "$MODE" = trial ]; then
   [ -f "$GOAL" ] || die "no goal file: $GOAL (ux/goals/*.md)"
   [ ${#FIXTURES[@]} -eq 1 ] || die "a trial loads one fixture: bin/ux-desk trial GOAL.md FIXTURE"
-  case "$VIEW" in asks|old) ;; *) die "--view asks or old" ;; esac
+  case "$VIEW" in old) ;; *) die "--view old: the desk (the Asks view is gone, docs/notes/desk-asks.md phase g)" ;; esac
 fi
 if [ "$MODE" = sim ]; then
   [ -n "$SIM" ] || die "bin/ux-desk sim NAME (ux/sims/NAME.md)"
@@ -281,7 +278,7 @@ start_machine() {
 start_browser() {
   docker exec -d "$cid" bash -c "node --experimental-websocket --no-warnings /opt/uxdesk/browse.mjs serve --sock /tmp/w/trial.sock \
     --out /tmp/w/trial --base http://127.0.0.1:7477 --size 1440x900 --setup /tmp/w/setup.json --chrome /usr/bin/chromium \
-    --profile /tmp/w/prof-trial --cdp 9222 --view $VIEW ${UX_ASKS_DATA:+--asks-data $UX_ASKS_DATA} >/tmp/w/browse.log 2>&1"
+    --profile /tmp/w/prof-trial --cdp 9222 --view $VIEW >/tmp/w/browse.log 2>&1"
   for _ in $(seq 1 300); do # the browser opens the desk first: nothing to wait on but its socket
     docker exec "$cid" test -S /tmp/w/trial.sock && break
     sleep 0.2
@@ -423,7 +420,7 @@ if [ "$MODE" = sim ]; then
   "$HARNESS/ux" sim check "$SIM" >&2 || die "a bad sim file"
   F="${FIXTURES[0]}"
   NAME="$(basename "$SIM" .md)"
-  VIEW=asks
+  VIEW=old
   if [ "$UX_MODEL_URL" = stub ]; then
     # The plumbing's smoke: the play stub, on the host, behind the same relay.
     "$HARNESS/ux" llm -play --port-file "$SCRATCH/stub.addr" --log "$SCRATCH/stub.log" 2>"$SCRATCH/stub.err" &

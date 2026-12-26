@@ -6,20 +6,19 @@
 // --desk): main.tsx imports it behind that flag, so a release build, which
 // never sets it, has none of it (Vite drops the branch and the chunk).
 //
-// The selection: {view: "asks"|"old", context, ask, item, panel, text, focus}
-//   view     the Asks view or the desk (the old view)
+// The selection: {view: "old", context, ask, item, panel, text, focus}
+//   view     the desk ("old": the name from when the Asks view stood beside
+//            it; that view is gone, docs/notes/desk-asks.md phase g)
 //   context  a context (a marked folder) by its title
-//   ask      an ask (Asks view: its title or first words; old view: a
-//            session's first words, or a waiting proposal's or question's words)
-//   item     the item in focus: a file's name, "step N", "proposal", a Started here chat's title
-//   panel    asks: "discuss" | "how" | "new-ask"
-//            old:  "session" | "picker" | "files" | "editor" | "queue"
+//   ask      a session's first words, or a waiting proposal's or question's words
+//   item     the editor's file
+//   panel    "session" | "picker" | "files" | "editor" | "queue"
 //   text     a draft in the composer of the state's session
 //   focus    "composer": the cursor in that composer
 // When it is applied, <html data-ux-state="ready">; when it cannot be,
 // data-ux-state="error: <why>". window.__uxState resolves to the same word.
 
-import { defaultAgentOf, sessionKey } from "./hosts";
+import { defaultAgentOf } from "./hosts";
 import * as store from "./store";
 import { PLANS_WIN } from "./store";
 import * as drafts from "./drafts";
@@ -31,14 +30,11 @@ import { askKey } from "./plans/waitqueue";
 import { projectsOf, refreshProjects } from "./projects/api";
 import { loggedNow, onLogged, refreshLogged, type Logged } from "./recent";
 import { refreshYours } from "./yourasks/yourasks";
-import { setAsksView } from "./asks/toggle";
-import type { Ask, Context, Item } from "./asks/model";
-import { asksFromModels } from "./model/asks";
-import { modelOf, onModelChange, readModel, type HostModel } from "./model/store";
-import { contextKey, go, startAsk } from "./asks/data";
+import type { Context } from "./asks/model";
+import { onModelChange, readModel } from "./model/store";
 
 export interface Selection {
-  view?: "asks" | "old";
+  view?: "old";
   context?: string;
   ask?: string;
   item?: string;
@@ -78,7 +74,7 @@ export function startUxState() {
     return finish("error: the selection is not JSON: " + (e as Error).message);
   }
   if (!sel) return finish("ready");
-  setAsksView(sel.view === "asks");
+  if (sel.view && sel.view !== "old") return finish(`error: no view "${sel.view}" (the Asks view is gone; the desk is "old")`);
   void apply(sel).then(finish, (e) => finish("error: " + ((e as Error).message || String(e))));
 }
 
@@ -120,16 +116,6 @@ function contexts(hosts: string[]): Context[] {
   return out;
 }
 
-function asksNow(hosts: string[]): Ask[] {
-  const cs = contexts(hosts);
-  const ms: Record<string, HostModel> = {};
-  for (const h of hosts) {
-    const m = modelOf(h);
-    if (m) ms[h] = m;
-  }
-  return asksFromModels(cs, ms);
-}
-
 async function apply(sel: Selection) {
   const hosts = await until(hostsReady, () => "no host answered");
   // each state starts from a clear desk: the browser keeps the windows an
@@ -148,8 +134,7 @@ async function apply(sel: Selection) {
         () => `no context "${sel.context}" (there are: ${contexts(hosts).map((c) => c.title).join(", ") || "none"})`,
       )
     : undefined;
-  if (sel.view === "asks") await applyAsks(sel, hosts, ctx);
-  else await applyOld(sel, hosts, ctx);
+  await applyOld(sel, hosts, ctx);
   if (sel.focus === "composer") {
     const box = await until(
       () => [...document.querySelectorAll<HTMLTextAreaElement>("textarea")].filter((t) => t.offsetParent && !t.disabled).pop(),
@@ -163,42 +148,6 @@ async function apply(sel: Selection) {
 /** The session the state's composer is: its key, once it is loaded. */
 function draftInto(key: string, text: string | undefined) {
   if (text) drafts.setDraft(key, text);
-}
-
-async function applyAsks(sel: Selection, hosts: string[], ctx: Context | undefined) {
-  if (ctx) go({ context: contextKey(ctx), ask: "", open: "", discuss: "", fresh: "" });
-  if (sel.panel === "new-ask") {
-    if (!ctx) throw new Error("a new ask needs its context");
-    const key = await startAsk(ctx);
-    if (!key) throw new Error("the new ask's session did not start");
-    await until(() => (store.get().sessions[key] ? true : undefined), () => "the new ask's session did not load");
-    draftInto(key, sel.text);
-    return;
-  }
-  if (!sel.ask) return;
-  const a = await until(
-    () => asksNow(hosts).find((x) => (!ctx || (x.context?.host === ctx.host && x.context?.path === ctx.path)) && (starts(x.title, sel.ask!) || starts(x.words, sel.ask!))),
-    () => `no ask "${sel.ask}"${ctx ? " in " + ctx.title : ""} (there are: ${asksNow(hosts).map((x) => x.title).join(" | ") || "none"})`,
-  );
-  let focus = "";
-  if (sel.item && sel.item !== "proposal") {
-    go({ ask: a.key, open: "", discuss: "" }); // its chat open first
-    focus = await until(
-      () => {
-        const x = asksNow(hosts).find((y) => y.key === a.key);
-        if (!x) return undefined;
-        const m = /^step (\S+)$/.exec(sel.item!);
-        if (m) return x.steps.some((s) => s.step.id === m[1]) ? "step:" + m[1] : undefined;
-        const all: Item[] = [...x.items, ...(x.children ?? []), ...x.steps.flatMap((s) => s.items)]; // a Started here line by its title
-        const it = all.find((i) => (i.ref && base(i.ref) === sel.item) || i.title === sel.item);
-        return it ? (it.kind === "ask" && it.ask ? "ask:" + it.ask.id : "item:" + it.key) : undefined;
-      },
-      () => `no item "${sel.item}" in the ask "${a.title}"`,
-    );
-  }
-  // the main pane: the item open, its discussion, else the ask's chat ("how": the chat is how it went)
-  go({ ask: a.key, open: sel.panel === "discuss" || sel.panel === "how" ? "" : focus, discuss: sel.panel === "discuss" ? focus : "" });
-  if (sel.text) draftInto(sessionKey(a.root.host, a.root.open.agent, a.root.open.sessionId), sel.text);
 }
 
 async function applyOld(sel: Selection, hosts: string[], ctx: Context | undefined) {

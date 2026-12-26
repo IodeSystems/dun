@@ -61,10 +61,6 @@ claims:
     node: AskAnswerBar
     text: After an answer is sent, the bar is replaced by "Sent:" followed by the gateway's words, and if the ask was already answered or cancelled elsewhere it says so instead.
     evidence: {file: desk/src/plans/AskAnswerBar.tsx, symbol: AskAnswerBar}
-  - id: b16
-    node: AskFocus
-    text: The ask in focus in the Asks view shows its step number, its What, On approve and Why, then the answer bar with Send back and Discuss.
-    evidence: {file: desk/src/asks/AskPane.tsx, symbol: AskFocus}
   - id: b17
     node: plansStore
     text: The plans store reads each host's plans and waiting asks from GET /plans, refreshes them periodically and after an answer, and sends every answer through one path.

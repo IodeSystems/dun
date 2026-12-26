@@ -198,11 +198,11 @@ func TestDeskFlows(t *testing.T) {
 	}
 }
 
-// The Asks view's walk: the site ask imports a plan whose step 2 is
+// The site flow (first the Asks view's walk): the site ask imports a plan whose step 2 is
 // handed to an owner in ~/site; the owner writes notes.md and starts a
 // slow check; the notes' discussion answers about them; the plain
 // question in site is answered at once.
-func TestDeskFlows_TheAsksViewWalk(t *testing.T) {
+func TestDeskFlows_TheSiteFlow(t *testing.T) {
 	tools := []json.RawMessage{json.RawMessage(`{"type":"function","function":{"name":"bash"}}`), json.RawMessage(`{"type":"function","function":{"name":"write"}}`)}
 	req := chatRequest{Tools: tools, Messages: []json.RawMessage{msg("user", "Get the site ready for Friday")}}
 	_, call, args, ok := deskFlows(req)

@@ -87,9 +87,9 @@ func TestCheck_CatchesAMissingFixtureAndAnArtifactWithoutImplies(t *testing.T) {
 // each state; a state that is not a chain's is a job of the fixture's
 // machine. A chain whose replays do not go on from each other is refused.
 func TestPlan_ChainsShootAlongOneReplay(t *testing.T) {
-	sel := map[string]string{"view": "asks", "context": "site", "panel": "new-ask"}
+	sel := map[string]string{"view": "old", "context": "site", "panel": "session"}
 	g := &Graph{Name: "flow-x", Kind: "flow", Nodes: []Node{
-		{ID: "list", Kind: "screen-state", States: []State{{Fixture: "site", Variant: "typical", Select: map[string]string{"view": "asks"}}}},
+		{ID: "list", Kind: "screen-state", States: []State{{Fixture: "site", Variant: "typical", Select: map[string]string{"view": "old"}}}},
 		{ID: "fresh", Kind: "screen-state", States: []State{{Fixture: "site", Variant: "typical", Select: sel, Chain: "c"}}},
 		{ID: "typed", Kind: "screen-state", States: []State{{Fixture: "site", Variant: "typical", Select: sel, Chain: "c", Replay: []string{"click Message", "type hi"}}}},
 	}}
@@ -108,7 +108,7 @@ func TestPlan_ChainsShootAlongOneReplay(t *testing.T) {
 	if c.Name != "c-1440x900" || len(c.Jobs) != 1 || strings.Join(c.Jobs[0].Replay, "|") != strings.Join(want, "|") {
 		t.Errorf("the chain's machine: %+v", c)
 	}
-	if !strings.Contains(c.Jobs[0].Hash, "%22panel%22%3A%22new-ask%22") {
+	if !strings.Contains(c.Jobs[0].Hash, "%22panel%22%3A%22session%22") {
 		t.Errorf("the chain's address does not carry its selection: %s", c.Jobs[0].Hash)
 	}
 	g.Nodes[2].States[0].Replay = []string{"type hi"}

@@ -79,36 +79,6 @@ claims:
   evidence:
     file: desk/src/artifact/DocumentPane.tsx
     symbol: DocumentPane
-- id: b14
-  node: ItemFocus
-  text: "An item in focus shows \"from <ask> \xB7 step N\", its title, and a line with when it was made, its status and its folder."
-  evidence:
-    file: desk/src/asks/AskPane.tsx
-    symbol: ItemFocus
-- id: b15
-  node: ItemFocus
-  text: A file or report item shows its text through the document pane, read once from the gateway, with a "Discuss this" link beneath it.
-  evidence:
-    file: desk/src/asks/AskPane.tsx
-    symbol: useFileCopy
-- id: b16
-  node: ItemFocus
-  text: A file that cannot be read, or whose path is not a plain file path, shows "This file cannot be read from here."
-  evidence:
-    file: desk/src/asks/AskPane.tsx
-    symbol: ItemFocus
-- id: b17
-  node: ItemFocus
-  text: "A helper item shows that helper's own chat in the chat pane, with \"Opening its chat\u2026\" while it connects."
-  evidence:
-    file: desk/src/asks/AskPane.tsx
-    symbol: ItemFocus
-- id: b18
-  node: ItemFocus
-  text: Clicking "Discuss this" switches the Asks route to the discussion of the item; it is hidden on a phone or when the discussion is already open.
-  evidence:
-    file: desk/src/asks/AskPane.tsx
-    symbol: DiscussLink
 - id: b19
   node: projects
   text: The projects store fetches each host's marked folders, refreshes them every 15 seconds while shown, and updates at once when a folder is marked or unmarked.

@@ -1,5 +1,5 @@
-// The Asks view's asks from the hosts' models (docs/model.md "The desk's
-// store"): the shapes the view draws today (model.ts Ask, Node, PlanAsk),
+// The asks from the hosts' models (docs/model.md "The desk's store"): the
+// shapes the desk's ask layer reads (model.ts Ask, Node, PlanAsk),
 // mapped from the records, nothing derived. An ask is a chat record with an
 // AskView; its state, signal, need and needs are the host's; its tree is
 // the AskView's. Mapped, not decided: a plan step's items (asks/model.ts
@@ -7,7 +7,6 @@
 // step, what it made, its asks), until phase 1 draws tasks and artifacts
 // themselves.
 
-import { folderName } from "../hosts";
 import type { Logged } from "../recent";
 import { answerAsk, toAsk, toPlan, withdrawAsk, type Plan, type PlanAsk, type PlanSession, type PlanStep } from "../plans/plans";
 import { toYourAsk } from "../yourasks/yourasks";
@@ -241,32 +240,4 @@ export function asksFromModels(contexts: Context[], models: Record<string, HostM
         if (b && b !== a && !b.linkedFrom.some((l) => l.ask === a.key && l.step === s.step.id)) b.linkedFrom.push({ ask: a.key, title: a.title, step: s.step.id });
       }
   return sortAsks(out);
-}
-
-/**
- * A new ask whose first message is sent and that no host lists yet (a row
- * of the desk's own, data.ts pendingRows), as the view draws it until its
- * chat is in the model: one chat, its turn under way, titled by its first
- * words, at the time it was started.
- */
-export function freshAskOf(contexts: Context[], l: Logged): Ask {
-  const root: Node = { host: l.host, id: l.sessionId, open: { agent: l.agent, sessionId: l.sessionId, cwd: l.cwd }, cwd: l.cwd, row: l };
-  const words = (l.prompt ?? "").trim();
-  return {
-    key: askKeyOf(l.host, l.sessionId),
-    host: l.host,
-    root,
-    context: contextOf(contexts, l.host, l.cwd),
-    tree: [root],
-    state: "planning",
-    title: words.split(/\s+/).slice(0, 8).join(" ") || folderName(l.cwd),
-    words,
-    signal: "Planning",
-    need: "",
-    needs: [],
-    steps: [],
-    items: [],
-    linkedFrom: [],
-    updated: Date.parse(l.updated) || 0,
-  };
 }

@@ -14,10 +14,12 @@ package main
 //	- <what is checked>: `ux check …` (run in the machine), `screen "<text>"`
 //	  (the screen at the end shows it) or `screen -not "<text>"` (it does not)
 //
-//	## Script: asks            the commands a person would type, one a line,
-//	look                       for that view ("asks", "old"): the harness's
-//	click "New ask"            own test (bin/ux-desk trial --script); a line
-//	                           that starts with no command is prose
+//	## Script: old             the commands a person would type, one a line,
+//	look                       for the desk ("old"; the Asks view's "asks"
+//	click "New session"        scripts went with it, docs/notes/desk-asks.md
+//	                           phase g): the harness's own test (bin/ux-desk
+//	                           trial --script); a line that starts with no
+//	                           command is prose
 //
 //	ux goal task|fixture|target GOAL.md
 //	ux goal checks GOAL.md            "<what>\t<command>" a line

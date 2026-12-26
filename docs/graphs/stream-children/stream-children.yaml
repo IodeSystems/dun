@@ -21,21 +21,6 @@ summary: >-
   (the person's own starts stay roots).
 nodes:
   # ---- the desk
-  - id: AsksNewAsk
-    kind: component
-    status: current
-    group: Desk
-    title: "New ask (the Asks view)"
-    summary: >-
-      Starts a root session in the context's folder and opens its chat; the
-      first message is the ask. A root by design: nothing names a parent.
-      A person who starts one in a worktree for work an ask asked for makes
-      a peer by hand, and nothing links it.
-    source:
-      - {file: desk/src/asks/AsksView.tsx, symbol: NewAsk}
-      - {file: desk/src/asks/data.ts, symbol: startAsk}
-    artifacts:
-      - {type: doc, target: "docs/product.md#model", title: "docs/product.md: Model, Ownership", relevance: "A stream an ask starts in a subproject or a worktree is a child of that ask, in another directory, not a peer session.", implies: "New ask stays a root; the child rule is for streams an ask starts, not for asks the person starts."}
   - id: deskStart
     kind: store
     status: current
@@ -75,7 +60,6 @@ nodes:
       - {file: desk/src/model/store.ts, symbol: readModel}
       - {file: desk/src/model/asks.ts, symbol: asksFromModels}
       - {file: desk/src/asks/model.ts, symbol: childrenOf}
-      - {file: desk/src/asks/model.ts, symbol: waitWords}
     artifacts:
       - {type: code, target: "desk/src/model/store.ts#readModel", title: "desk/src/model/store.ts#readModel", relevance: "The view's trees are the host's records: a chat's parent there is the only tree the desk draws.", implies: "A child recorded in the host's model appears under its ask with no desk change; one that is not stays a peer ask."}
   - id: chatUpLink
@@ -370,27 +354,6 @@ nodes:
       - {type: code, target: "internal/harness/spendwindow_test.go", title: "internal/harness/spendwindow_test.go", relevance: "Through the tree, with no tree, a loop refused, a parent with no rounds in the window.", implies: "Rollback, or an older reader, is today's figures."}
 
   # ---- the proposal's additions
-  - id: askStepRunner
-    kind: component
-    status: current
-    group: Desk
-    title: "The ask's panel: the stream on its step"
-    summary: "A step whose owner (a delegated step's, tracked) or sub-agent works in another folder has a line under it: the folder's name, the folder and how it stands (\"fix-signup · ~/api/fix-signup · working\"), its Open going to its chat (\"Open fix-signup\"), headed \"fix-signup: <step>\". One in the ask's own folder stays How it went's. Such a stream is not under Started here, which is for the ones no step names."
-    source:
-      - {file: desk/src/asks/AskPane.tsx, symbol: runnersOf}
-    artifacts:
-      - {type: code, target: "desk/src/asks/startedhere.test.tsx", title: "desk/src/asks/startedhere.test.tsx", relevance: "A delegated step's owner in its folder is on its step, and opens its chat.", implies: "The stream a dun ask hands off (phase d) is found where the plan says it is."}
-  - id: askChatTabs
-    kind: component
-    status: current
-    group: Desk
-    title: "The Asks view's chat tabs"
-    summary: "On a laptop a chat opened from an ask (a stream it started, a step's owner, a sub-agent) opens as a tab in the main pane beside the ask's chat tab, the resource tabs' way, and the panel stays; the ask's tab goes back, the stream's tab stays until its × closes it. A file still opens beside, in the panel. A phone is unchanged: the item fills its screen. From phase c's blind trial: the panel alone changing was hard to see."
-    source:
-      - {file: desk/src/asks/AsksView.tsx, symbol: ChatTabs}
-      - {file: desk/src/asks/AskPane.tsx, symbol: chatItemOf}
-    artifacts:
-      - {type: code, target: "desk/src/asks/startedhere.test.tsx", title: "desk/src/asks/startedhere.test.tsx", relevance: "Opens as a tab beside the ask's chat; back to the ask keeps it; × closes it; a file makes none.", implies: "What changed is a tab the person sees, not only the side panel."}
   - id: gwProjectStatus
     kind: endpoint
     status: current
@@ -412,29 +375,6 @@ nodes:
       - {file: internal/acpgw/projects.go, symbol: projectEntry}
     artifacts:
       - {type: code, target: "internal/acpgw/projects.go#outcomes", title: "internal/acpgw/projects.go#outcomes", relevance: "Each subproject session's outcome, from its entry: done when the project is, else what it told (open, blocked), else active.", implies: "The outcome is the file's, so it survives a gateway restart; a change to an entry marks the model (projectHub.changed)."}
-  - id: askState
-    kind: component
-    status: current
-    group: Desk
-    title: "An ask's state and its line: the row and the panel"
-    summary: "The host's AskView, drawn: the ask's row in its group (Needs you, Working, Done) with its signal, and the panel's head (\"Done. Nothing needs you here.\" when done). Since phase e an ask kept from Done by work it started says so in one line leading the panel, \"Waiting on fix-signup › add-tests\" (the path to the deepest open node), its Open on the right going to that node's chat (a tab beside the ask's); its row's signal is the host's, \"waiting on fix-signup › add-tests\". No chip, no box."
-    source:
-      - {file: desk/src/asks/AskPane.tsx, text: "Done. Nothing needs you here."}
-      - {file: desk/src/asks/AsksView.tsx, symbol: signalWords}
-      - {file: desk/src/asks/AskPane.tsx, symbol: waitOf}
-    artifacts:
-      - {type: code, target: "desk/src/asks/waiting.test.tsx", title: "desk/src/asks/waiting.test.tsx", relevance: "The panel's first line names the path to the deepest open node and how it stands, its Open last and going to that node; no line when nothing is open.", implies: "The words are the host's path (AskView.waits); the desk only names and draws it."}
-  - id: askPanelChildren
-    kind: component
-    status: current
-    group: Desk
-    title: "The ask's panel: Started here"
-    summary: "Each chat in the ask's tree, started by another (spawned), that no step's items open: one line, its title, its folder and how it stands (\"fix-login · ~/api/fix-login · done\"), its Open going to its chat in the focus. Hosted sub-agents are left to their steps and How it went."
-    source:
-      - {file: desk/src/asks/AskPane.tsx, symbol: AskPanel}
-      - {file: desk/src/asks/AskPane.tsx, text: "aria-label=\"Started here\""}
-    artifacts:
-      - {type: code, target: "desk/src/asks/startedhere.test.tsx", title: "desk/src/asks/startedhere.test.tsx", relevance: "The panel's line for a stream the ask started, and none for an ask that started none.", implies: "A child linked by its starter alone has this row; without it, it would be in no list."}
   - id: gwStarter
     kind: store
     status: current
@@ -498,7 +438,6 @@ nodes:
       - {type: issue, target: i_1mamqpez38n3frdsbng7gs, title: "Streams see their siblings in one line each, and dun says when two touch the same file", relevance: "The next issue reads this tree.", implies: "The record must name the parent and the step, so siblings are a filter, not a second link."}
 
 edges:
-  - {from: AsksNewAsk, to: deskStart, kind: calls, status: current}
   - from: deskStart
     to: acpBridge
     kind: calls
@@ -552,30 +491,9 @@ edges:
   - {from: deskTasks, to: gwPlans, kind: reads, status: current}
   - {from: deskSpend, to: gwUsage, kind: reads, status: current}
   - {from: gwUsage, to: spendLedger, kind: calls, status: current}
-  - from: askStepRunner
-    to: deskModel
-    kind: reads
-    status: current
-    wire:
-      - {file: desk/src/asks/AskPane.tsx, text: "runnersOf(s).map((it) =>"}
-      - {file: desk/src/asks/model.ts, text: "items.push({ key: \"owner:\" + n.id"}
-  - from: askChatTabs
-    to: askStepRunner
-    kind: calls
-    status: current
-    wire:
-      - {file: desk/src/asks/AsksView.tsx, text: "chatItemOf(a, r.open)"}
   - {from: gwSubproject, to: gwProjectsFile, kind: uses, status: current}
   - {from: gwProjectStatus, to: gwProjectsFile, kind: uses, status: current}
-  - {from: askState, to: deskModel, kind: reads, status: current}
   - {from: gwModel, to: gwProjectsFile, kind: reads, status: current}
-  - from: askPanelChildren
-    to: deskModel
-    kind: reads
-    status: current
-    wire:
-      - {file: desk/src/asks/AskPane.tsx, text: "a.children!.map((it) =>"}
-      - {file: desk/src/model/asks.ts, text: "children: childrenOf(root, tree, steps)"}
   - from: gwSubproject
     to: gwStarter
     kind: uses

@@ -6,6 +6,8 @@
 // part throwing. Each also draws the side bar grouped by what was asked
 // (nav/grouping.ts on): every session still a plain row in its folder.
 // Off, the side bar's Pinned, Active and Recent hold, and Recent's search works (testdesk.tsx tiersWork).
+// A browser that kept the removed Asks view's switch on (localStorage
+// dun-acp.asksView, docs/notes/desk-asks.md phase g) just gets the desk.
 
 import { afterEach, describe, expect, it } from "vitest";
 import { askMissing, refreshPlans } from "./plans/plans";
@@ -33,6 +35,18 @@ describe("the base desk grouped by what was asked, with the ask layer absent", (
       localStorage.setItem(GROUPING_KEY, "on");
       await baseWorks(await drawn(), phone);
       await groupedWorks();
+    });
+});
+
+describe("the base desk, with the removed Asks view's switch still on in this browser", () => {
+  for (const phone of [false, true])
+    it(`is the desk, whole (${phone ? "phone" : "laptop"})`, async () => {
+      seed(phone);
+      localStorage.setItem("dun-acp.asksView", "on");
+      const el = await drawn();
+      expect(el.querySelector(".asksDesk, .asksPhone")).toBeNull();
+      await baseWorks(el, phone);
+      await tiersWork();
     });
 });
 

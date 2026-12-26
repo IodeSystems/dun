@@ -7,18 +7,6 @@ claims:
   evidence:
     file: desk/src/App.tsx
     symbol: App
-- id: b2
-  node: asksToggle
-  text: The Asks view switch is remembered in this browser's localStorage, so the chosen view is still there after a reload.
-  evidence:
-    file: desk/src/asks/toggle.ts
-    symbol: setAsksView
-- id: b3
-  node: asksToggle
-  text: Turning the Asks view on replaces the desk with the Asks view, and "Desk view" turns it off again.
-  evidence:
-    file: desk/src/asks/toggle.ts
-    symbol: useAsksView
 - id: b4
   node: Desk
   text: The desk shows a side bar and tiled windows, each drawn by its kind (session, Waiting on you, files, editor).
@@ -67,78 +55,6 @@ claims:
   evidence:
     file: desk/src/SessionList.tsx
     symbol: openPrevious
-- id: b12
-  node: AsksView
-  text: The Asks view shows the laptop layout or the phone layout over the same ask data.
-  evidence:
-    file: desk/src/asks/AsksView.tsx
-    symbol: AsksView
-- id: b13
-  node: AsksDesk
-  text: The contexts rail shows each folder with how many need you and how many are working, plus Add a folder and Desk view.
-  evidence:
-    file: desk/src/asks/AsksView.tsx
-    symbol: AsksDesk
-- id: b14
-  node: AsksDesk
-  text: A context's asks are grouped as Needs you, Working and Done.
-  evidence:
-    file: desk/src/asks/AsksView.tsx
-    symbol: AskGroups
-- id: b15
-  node: AskRow
-  text: "An ask row shows its title and latest signal, and on the right an action such as \"Approve \u203A\" when it needs you, its age in minutes or hours when working, or \"done\"."
-  evidence:
-    file: desk/src/asks/AsksView.tsx
-    symbol: rightOf
-- id: b16
-  node: NewAsk
-  text: New ask starts a root session in the context's folder and opens its chat, where the first message sent becomes the ask.
-  evidence:
-    file: desk/src/asks/AsksView.tsx
-    symbol: NewAsk
-- id: b17
-  node: AskMain
-  text: An open ask shows the context's back link, the ask's title and its plan on the left, the item in focus or How it went on the right, and its discussion beside them when open.
-  evidence:
-    file: desk/src/asks/AsksView.tsx
-    symbol: AskOpen
-- id: b18
-  node: AskPanel
-  text: The ask's plan lists the files it wrote, then its steps with their items, and ends with "How it went" and an action count.
-  evidence:
-    file: desk/src/asks/AskPane.tsx
-    symbol: AskPlan
-- id: b19
-  node: FocusPane
-  text: When the focus key is not recognised, for example an item re-keyed by a plan read, the pane falls back to the Overview saying "Nothing needs you here".
-  evidence:
-    file: desk/src/asks/AskPane.tsx
-    symbol: Overview
-- id: b20
-  node: asksRoute
-  text: The Asks view's position (context, ask, focus, chat, discuss, fresh) is kept in the page and not in the URL, so a reload or shared link does not return to the same ask.
-  evidence:
-    file: desk/src/asks/data.ts
-    symbol: Route
-- id: b21
-  node: asksData
-  text: Contexts, asks, steps and items are re-read every 4 seconds while the Asks view is shown and at the end of each turn.
-  evidence:
-    file: desk/src/asks/data.ts
-    symbol: useAsks
-- id: b22
-  node: desk-chat
-  text: Session windows, the fresh ask chat, How it went and the waiting link are all drawn by the chat area inside layout's panes.
-  evidence:
-    file: desk/src/asks/AsksView.tsx
-    symbol: FreshChat
-- id: b23
-  node: desk-discuss
-  text: The discussion beside an open ask is drawn by the discuss area's DiscussPane.
-  evidence:
-    file: desk/src/asks/AskPane.tsx
-    symbol: DiscussPane
 - id: b24
   node: desk-items
   text: Files, the editor, the folder picker and item focus come from the items area and fill the tiles and the focus pane.

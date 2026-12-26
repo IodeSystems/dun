@@ -1,21 +1,21 @@
 // @vitest-environment happy-dom
-// A change is drawn at once and holds only when the host says so
-// (model/changes.ts, model/asks.ts, asks/AsksView.tsx AskRow; docs/model.md
+// A change is laid over the asks at once and holds only when the host says so
+// (model/changes.ts, model/asks.ts, asks/data.ts overlayChanges; docs/model.md
 // "Pending and loading"; docs/product.md phase 0 step 8): the desk's own
 // change pending from the click until the host acknowledges it, refused
-// failed in place with Retry; a host's record pending, failed or loading
-// drawn as such, a loading one in its shape and never as done. Nothing
+// failed in place with a retry; a host's record pending, failed or loading
+// read as such, a loading one in its shape and never as done. (The Asks
+// view's row drew these; the desk's rows do not yet: docs/notes/desk-asks.md
+// phase g.) Nothing
 // here polls: the desk reads the model again only when its connection
 // opens again, from its seq.
 
 import { act } from "react";
-import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { asksFromModels } from "./asks";
 import { changesNow, resetChanges } from "./changes";
 import { applyAnswer, modelOf, modelReconnected, readModel, resetModels, type Rec } from "./store";
 import { overlayChanges } from "../asks/data";
-import { AskRow } from "../asks/AsksView";
 import { answerAsk } from "../plans/plans";
 import type { Ask, Context } from "../asks/model";
 
@@ -53,16 +53,6 @@ const asksOf = (recs: Rec[]): Ask[] => asksFromModels([greet], { [H]: applyAnswe
 const needsYou = () => asksOf([chat("s1", { state: "needs", need: "approve", needs: ["q:p1"] }), question("p1", "s1")]);
 const drawn = () => overlayChanges(needsYou(), changesNow())[0];
 
-let roots: Root[] = [];
-async function shown(node: React.ReactNode) {
-  const el = document.createElement("div");
-  document.body.append(el);
-  const root = createRoot(el);
-  roots.push(root);
-  await act(async () => root.render(node));
-  return el;
-}
-const button = (el: HTMLElement, name: string) => [...el.querySelectorAll("button")].find((b) => b.textContent?.trim() === name);
 
 /** A fetch whose answers the test gives, one call at a time. */
 function heldFetch() {
@@ -84,9 +74,6 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  act(() => roots.forEach((r) => r.unmount()));
-  roots = [];
-  document.body.innerHTML = "";
   resetChanges();
   resetModels();
   vi.unstubAllGlobals();
@@ -98,9 +85,6 @@ describe("the desk's own change", () => {
     const calls = heldFetch();
     const sent = answerAsk(H, { id: "p1", approve: true });
     expect(drawn().pending).toEqual({ what: "approve", error: undefined, retry: undefined });
-    const row = await shown(<ul><AskRow a={drawn()} now={Date.parse("2026-12-23T10:00:00Z")} /></ul>);
-    expect(row.textContent).toContain("Approve · sending…");
-    expect(row.textContent).not.toContain("Approve ›"); // the need's act is not offered again meanwhile
     expect(calls).toHaveLength(1);
     expect(calls[0].url).toBe("/h/laptop/plans/answer");
     await act(async () => {
@@ -121,12 +105,8 @@ describe("the desk's own change", () => {
     const a = drawn();
     expect(a.pending?.error).toBe("the engine did not take it");
     expect(a.state).toBe("needs"); // in place: still where it was
-    const row = await shown(<ul><AskRow a={a} now={0} /></ul>);
-    expect(row.textContent).toContain("Not done: approve · the engine did not take it");
-    const retry = button(row, "Retry")!;
-    expect(retry).toBeTruthy();
-    expect(retry.closest("li")!.lastElementChild).toBe(retry); // on the right
-    await act(async () => retry.click());
+    expect(a.pending?.retry).toBeTruthy();
+    await act(async () => a.pending!.retry!());
     expect(calls).toHaveLength(2);
     expect(calls[1].body).toEqual({ id: "p1", approve: true });
     expect(drawn().pending).toEqual({ what: "approve", error: undefined, retry: undefined }); // pending again
@@ -152,33 +132,28 @@ describe("the desk's own change", () => {
 });
 
 describe("the host's record states", () => {
-  it("draws a question pending on its host with a quiet mark, and failed with its reason and a Retry that asks the host again", async () => {
+  it("reads a question pending on its host, and failed with its reason and a retry that asks the host again", async () => {
     const pend = { kind: "answer", what: "approve", by: you, at: "2026-12-23T10:00:00Z", op: { id: "p1", approve: true } };
     const [p] = asksOf([chat("s1", { state: "needs", need: "approve", needs: ["q:p1"] }), question("p1", "s1", { state: "pending", pending: pend })]);
     expect(p.pending).toEqual({ what: "approve" });
     const [f] = asksOf([chat("s1", { state: "needs", need: "approve", needs: ["q:p1"] }), question("p1", "s1", { state: "failed", pending: { ...pend, error: "the step is gone" } })]);
     expect(f.pending?.error).toBe("the step is gone");
     const calls = heldFetch();
-    const row = await shown(<ul><AskRow a={f} now={0} /></ul>);
-    await act(async () => button(row, "Retry")!.click());
+    await act(async () => f.pending!.retry!());
     expect(calls.map((c) => c.body)).toEqual([{ id: "p1", approve: true }]);
   });
 
-  it("draws a chat loading in its shape (its title, its place), marked loading, never as done", async () => {
+  it("reads a chat loading in its shape (its title, its place), marked loading, never as done", async () => {
     const [a] = asksOf([chat("s1", { state: "done" }, { state: "loading" })]);
     expect(a.loading).toBe(true);
     expect(a.state).toBe("working");
     expect(a.title).toBe("Fix the login");
-    const row = await shown(<ul><AskRow a={a} now={0} /></ul>);
-    expect(row.textContent).toContain("Fix the login");
-    expect(row.textContent).toContain("loading…");
-    expect(row.textContent).not.toContain("done");
     const [b] = asksOf([chat("s1", { state: "done" })]);
     expect(b.loading).toBeUndefined();
     expect(b.state).toBe("done"); // loaded: as it is
   });
 
-  it("draws a state it does not know as confirmed", () => {
+  it("reads a state it does not know as confirmed", () => {
     const [a] = asksOf([chat("s1", { state: "needs", need: "approve", needs: ["q:p1"] }), question("p1", "s1", { state: "frozen" })]);
     expect(a.pending).toBeUndefined();
     expect(a.loading).toBeUndefined();

@@ -46,9 +46,7 @@ import { isOpen, toggle, useFolds, type SectionId } from "./fold";
 import { clampSplit, setSplit, splitAt, SPLIT_STEP, useSplit } from "./split";
 import { setNavMode, useNavMode } from "./modes";
 import { NavFoot } from "./NavEnds";
-import { setAsksView } from "../asks/toggle";
 import { AskLayer, askSafe } from "../asklayer";
-import { needsText } from "../asks/model";
 import { dundIds, sessionTree, summaryText, tasksOf, type TreeItem } from "./tree";
 import { openItem, SessTree, TreeToggle } from "./TreeRows";
 import { ProjectsView } from "../projects/ProjectsView";
@@ -312,18 +310,9 @@ export function SideNav({ variant, onDone }: SideNavProps) {
             <>
               {/* Overview: the responsibility-first view — what the person owns. */}
               <ul className="navList">
-                {/* The Asks view, first (round 1 of desk-asks-view: at the
-                    foot, under some 30 rows and the launch tips, it was not
-                    found). The switch stays: it is no default. */}
-                <AskLayer where="side bar: Asks, Overview">
+                <AskLayer where="side bar: Overview">
                   {() => (
                     <>
-                      <li>
-                        <button className="navB" onClick={done(() => setAsksView(true))} title="Switch to Asks: each folder's asks and their chats, what needs you first">
-                          <span className="navT">Asks</span>
-                          {waitN > 0 && <span className="navM asksNeeds">{needsText(waitN)}</span>}
-                        </button>
-                      </li>
                       <li>
                         <button className="navB" onClick={done(() => store.openOverview(how))} title="What you own: asks and outbox items across every plan and host">
                           <span className="navT">Overview</span>

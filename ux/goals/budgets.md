@@ -27,34 +27,11 @@ chat. Last, add the folder "recipes" to the desk.
 - no state flaps: `ux check flaps -window 3s`
 - recipes was added: `screen "recipes"`
 
-## Script: asks
-
-The new ask's composer is clicked before typing: it is focused when it
-opens, but not always by the time the click's screen is quiet (a run
-typed into nothing); open-to-screen times that, the script goes on.
-
-look
-click "drafts"
-click "New ask"
-click "Message"
-type "plan and write a welcome note for drafts"
-key Enter
-wait "Approve"
-click "Approve"
-wait "Finished: welcome.md is written"
-look
-click "New ask"
-click "plan and write"
-wait "Finished: welcome.md is written"
-click "+ Add a folder"
-click "recipes"
-click "Mark as project"
-look
-
 ## Script: old
 
-The old view has no Asks list; the budgets are the Asks view's. Its
-script makes the same ask as a session, for the harness's test.
+The budgets were the Asks view's list's, and that view is gone
+(docs/notes/desk-asks.md phase g). This script makes the same ask as a
+session on the desk, for the harness's test.
 
 look
 click "New session"

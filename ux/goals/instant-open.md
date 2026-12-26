@@ -18,28 +18,6 @@ eggs does it need?" Read that reply too.
 - nothing is left queued on the screen: `screen -not "waits for the agent"`
 - the last question is on the screen: `screen "how many eggs does it need"`
 
-## Script: asks
-
-The first ask is clicked by its words without the question mark: its
-row shows the name the session gave itself (the sandbox's model names
-it by the words, capitalized, with no end punctuation).
-
-look
-click "+ Add a folder"
-click "recipes"
-click "Mark as project"
-click "+ New ask"
-type "what is in the pancakes recipe?"
-key Enter
-look
-click "drafts"
-click "recipes"
-click "what is in the pancakes recipe"
-click "Message"
-type "how many eggs does it need?"
-key Enter
-look
-
 ## Script: old
 
 The old view has no Asks list; its script opens a session in the folder

@@ -33,7 +33,8 @@ type Graph struct {
 	// or another, whose screen states carry their pictures as artifacts.
 	App string `yaml:"app,omitempty" json:"app,omitempty"`
 	// A flow's: the structure graph its nodes' structure ids are in, the
-	// goal it walks (ux/goals/<name>.md), the view (old | asks), and the
+	// goal it walks (ux/goals/<name>.md), the view (old, the desk: the Asks
+	// view went in docs/notes/desk-asks.md phase g), and the
 	// trial run that walked it (its commands.jsonl and steps/).
 	Structure string `yaml:"structure,omitempty" json:"structure,omitempty"`
 	Goal      string `yaml:"goal,omitempty" json:"goal,omitempty"`
@@ -912,8 +913,8 @@ func (c *checker) state(g *Graph, where string, st State, seen map[string]bool) 
 		c.fail(g, "%s: two states of a node have one variant", where)
 	}
 	seen[st.Variant] = true
-	if st.Select["view"] != "old" && st.Select["view"] != "asks" {
-		c.fail(g, "%s: select names the view, old or asks", where)
+	if st.Select["view"] != "old" {
+		c.fail(g, "%s: select names the view, old (the desk; the Asks view is gone)", where)
 	} else if g.View != "" && st.Select["view"] != g.View {
 		c.fail(g, "%s: the flow is the %s view's, the state the %s view's", where, g.View, st.Select["view"])
 	}
@@ -971,8 +972,8 @@ func (e Edge) command() string {
 // script checks that a flow's edges are its goal's script for its view,
 // step for step: every action in the script is an edge.
 func (c *checker) script(g *Graph) {
-	if g.Goal == "" || g.View == "" || g.desk() && g.View != "old" && g.View != "asks" {
-		c.fail(g, "a flow names its goal and its view (the desk's: old or asks)")
+	if g.Goal == "" || g.View == "" || g.desk() && g.View != "old" {
+		c.fail(g, "a flow names its goal and its view (the desk's: old; the Asks view is gone)")
 		return
 	}
 	cmds, err := scriptOf(filepath.Join(c.root, g.Goal), g.View)

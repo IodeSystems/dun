@@ -18,7 +18,6 @@ import { RefStrip } from "../refs/RefStrip";
 import { ResOpenContext } from "../refs/adder";
 import { InThisChat } from "../artifact/InThisChat";
 import { baseName } from "../artifact/res";
-import { useAsksView } from "../asks/toggle";
 import { FormHostContext, ItemAt, saidAfter, type FormHost } from "../markdown/formhost";
 import { caretOnClick } from "./clickfocus";
 import { askTitle, cfgReloadStatus, newSession, phasesStatus, queuedItem, startWords, STARTUP_STALE_MS, startupLive, status, type Phases, type Item, type ToolCall } from "../session";
@@ -269,7 +268,7 @@ const kept = new Map<string, Kept>();
  * ask), no composer's bar but Send. bare: no composer at all (the view's
  * own sends).
  */
-export function SessionTile({ skey, discussion, bare, statusInHead, about, pending }: { skey: string; discussion?: boolean; bare?: boolean; /** The chat's head says its start (asks/AsksView.tsx): the log says only a failed one, with Retry. */ statusInHead?: boolean; /** A discussion's subject, named in its composer (a resource tab's: "Ask about <name>…"). */ about?: string; /** A chat that does not exist yet (a resource tab's item chat before its first message, artifact/ResourceWin.tsx): the same composer over an empty log, its send handed to onSend, which starts the chat with the words. */ pending?: { host: string; agent: string; cwd: string; onSend: (text: string) => void } }) {
+export function SessionTile({ skey, discussion, bare, about, pending }: { skey: string; discussion?: boolean; bare?: boolean; /** A discussion's subject, named in its composer (a resource tab's: "Ask about <name>…"). */ about?: string; /** A chat that does not exist yet (a resource tab's item chat before its first message, artifact/ResourceWin.tsx): the same composer over an empty log, its send handed to onSend, which starts the chat with the words. */ pending?: { host: string; agent: string; cwd: string; onSend: (text: string) => void } }) {
   const held = store.useStore((st) => st.sessions[skey]);
   const pendingHost = pending?.host ?? "", pendingAgent = pending?.agent ?? "", pendingCwd = pending?.cwd ?? "";
   const stand = useMemo(() => (pending ? { ...newSession("", pendingAgent, pendingCwd, pendingHost), key: skey } : undefined), [!!pending, skey, pendingHost, pendingAgent, pendingCwd]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -287,7 +286,6 @@ export function SessionTile({ skey, discussion, bare, statusInHead, about, pendi
     if (planCalls > 0 && wsHost) void refreshPlans(wsHost, true);
   }, [planCalls, wsHost]);
   const phone = store.useStore((st) => st.phone); // Enter is a new line there; Send sends
-  const asksView = useAsksView(); // the Asks view has its own panel and opens items in place
   // A file a message names opens as a tab of this chat, with its own chat (artifact/ResourceWin.tsx).
   const openNamed = useCallback((path: string) => store.openResource(skey, { key: "file:" + path, kind: "file", name: baseName(path), path, made: "refers to" }), [skey]);
   const [was] = useState(() => kept.get(skey));
@@ -671,18 +669,18 @@ export function SessionTile({ skey, discussion, bare, statusInHead, about, pendi
           <YourAsksLink skey={skey} />
         </AskLayer>
       )}
-      {up.length > 0 && !discussion && !asksView && <UpLink host={s.host} up={up} phone={phone} />}
+      {up.length > 0 && !discussion && <UpLink host={s.host} up={up} phone={phone} />}
       {subOf && !discussion && (
         <p className="subOf">
           sub-agent of <MakerLink win={{ host: s.host, agent: s.agent, sessionId: subOf, cwd: s.cwd }} />
         </p>
       )}
-      {!discussion && !asksView && (
+      {!discussion && (
         <AskLayer where="chat: In this chat">
           <InThisChat skey={skey} />
         </AskLayer>
       )}
-      <ResOpenContext.Provider value={discussion || asksView ? null : openNamed}>
+      <ResOpenContext.Provider value={discussion ? null : openNamed}>
       <FormHostContext.Provider value={formHost}>
         <ImageScope.Provider value={skey}>
         <SessionImages.Provider value={allImages}>
@@ -716,7 +714,7 @@ export function SessionTile({ skey, discussion, bare, statusInHead, about, pendi
           {/* column-reverse: the log's children run newest (visual bottom)
               first, so this is the visual order reversed — the status notes
               and plan sit at the bottom, the "earlier" line at the top. */}
-          {!s.ended && s.starting && (s.starting.error || !statusInHead) && (
+          {!s.ended && s.starting && (
             <div className="msg note reconnecting" role="status">
               {s.starting.error ? (
                 <>

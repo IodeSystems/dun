@@ -2,7 +2,9 @@
 // The start screen's New session rows (EmptyDesk.tsx): the agent and its
 // host lead, its build is a quiet line under them (docs/decisions.md "What
 // opens: the signal of the thing in focus"; the walks found the version the
-// loudest words on the row).
+// loudest words on the row). With something waiting it says so and offers
+// the queue, the desk's own (no Switch to Asks: the Asks view is gone,
+// docs/notes/desk-asks.md phase g).
 import { describe, expect, it } from "vitest";
 import { buildOf, nameOf } from "./EmptyDesk";
 
@@ -41,5 +43,31 @@ describe("the start screen", () => {
     expect(el.textContent).toContain("needs a session");
     act(() => root.unmount());
     el.remove();
+  });
+
+  it("with something waiting: N need you, and Answer them one at a time opens the queue; no Switch to Asks", async () => {
+    const { act } = await import("react");
+    const { createRoot } = await import("react-dom/client");
+    const store = await import("./store");
+    const wm = await import("./wm");
+    const plans = await import("./plans/plans");
+    const { EmptyDesk } = await import("./EmptyDesk");
+    (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
+    store.set({ host: "laptop", hosts: [{ name: "laptop", self: true, reachable: true, home: "/home/sam", agents: [{ name: "dun", running: true }] } as any], conns: {}, sessions: {}, wins: {}, layout: wm.empty, phone: false, popout: null, sidenav: true, switcher: false });
+    const ask = (id: string) => ({ id, session: "d1", agent: "dun", sessionId: "d1", cwd: "/home/sam/site", step: "1", stepTitle: "Pick one", kind: "choose", question: "Which?", options: [{ label: "a" }], at: "2026-12-16T14:02:00Z" });
+    const el = document.createElement("div");
+    document.body.appendChild(el);
+    const root = createRoot(el);
+    await act(async () => root.render(<EmptyDesk />));
+    plans.setPlansForTest("laptop", { asks: [ask("pa1"), ask("pa2")] }); // after its first read (a 404): what the host says now
+    await act(async () => {});
+    expect(el.querySelector("h1")?.textContent).toBe("2 need you");
+    const buttons = [...el.querySelectorAll("button")];
+    expect(buttons.some((b) => b.textContent === "Switch to Asks")).toBe(false);
+    await act(async () => buttons.find((b) => b.textContent === "Answer them one at a time")!.click());
+    expect(store.get().wins[store.PLANS_WIN]).toMatchObject({ kind: "plans", view: { queue: "" } });
+    act(() => root.unmount());
+    el.remove();
+    plans.resetPlansForTest();
   });
 });

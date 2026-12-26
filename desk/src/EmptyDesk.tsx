@@ -17,7 +17,6 @@ import { PreviousList, SessionList } from "./SessionList";
 import { closedRows } from "./sessions";
 import * as store from "./store";
 import { needsText } from "./asks/model";
-import { setAsksView } from "./asks/toggle";
 import { usePlans } from "./plans/plans";
 import { openTerminal } from "./term/open";
 import * as relayApp from "./relay/app";
@@ -78,13 +77,15 @@ export function EmptyDesk() {
         <div className="edHead">
           <Mark />
           <h1>{waiting > 0 ? needsText(waiting) : "Nothing open"}</h1>
-          <p>{waiting > 0 ? "Your asks, folder by folder, what needs you first." : closed.length || previous.length ? "Pick up where you left off, or start something new." : "Start a session with an agent, or open a tool."}</p>
-          {/* The way to the Asks view, where what waits is (round 1 of desk-asks-view: "Nothing open" while an ask waited) */}
-          <p>
-            <button type="button" className="edAsks" onClick={() => setAsksView(true)}>
-              Switch to Asks
-            </button>
-          </p>
+          <p>{closed.length || previous.length ? "Pick up where you left off, or start something new." : "Start a session with an agent, or open a tool."}</p>
+          {/* What waits is the desk's own queue (principle 12: no Asks view to switch to) */}
+          {waiting > 0 && (
+            <p>
+              <button type="button" className="edAsks" onClick={() => store.openQueue("", how)}>
+                Answer them one at a time
+              </button>
+            </p>
+          )}
         </div>
 
         {closed.length > 0 && (

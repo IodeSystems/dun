@@ -24,7 +24,8 @@ There are three kinds of graph, in one schema:
   screen state, When a person's action, Then a screen state. The specs'
   states are the nodes, and their actions are the edges. The four goals are
   ux/goals/ (new-ask, discuss-artifact, finished-ask, approve-proposal),
-  each in the old view and the Asks view. A proposal may bring its own
+  each on the desk (the old view; their Asks view flows were retired with
+  that view, docs/notes/desk-asks.md phase g, 2026-12-26). A proposal may bring its own
   structure graph (`correct-proposal-structure.yaml`: the pieces its flow
   touches, today's `current` and the change's statuses), so the desk's
   graph of today stays all `current`.
@@ -32,7 +33,7 @@ There are three kinds of graph, in one schema:
 ## Schema
 
 ```yaml
-name: flow-new-ask-asks          # unique; the file's stem
+name: flow-new-ask-old           # unique; the file's stem
 kind: structure | flow
 title: …
 summary: …
@@ -40,18 +41,18 @@ summary: …
 structure: desk                  # the structure or area graph its serves name, with the areas under it
 app: desk                        # the app it walks: desk (the default: states from ux/fixtures), or another (graphview)
 goal: ux/goals/new-ask.md        # the goal it walks; its "## Script: <view>" is the edges, step for step
-view: old | asks
-trial: /mnt/ssd/games/.cache/dun-ux/graphs/trials/new-ask-asks   # the trial run that walked it
+view: old                        # the desk (the Asks view, "asks", is gone)
+trial: /mnt/ssd/games/.cache/dun-ux/graphs/trials/new-ask-old    # the trial run that walked it
 feature: {ref: desk/new-ask, title: "Start an ask in a context and get a reply"}
 specs:
-  - id: new-ask.asks.2
-    given: site                  # node ids
-    then: fresh
+  - id: new-ask.old.2
+    given: desk                  # node ids
+    then: picker
     text: |                      # aw4's shape: a titled Scenario, Given, When, Then
-      Scenario: Start a new ask
-      Given site's asks
-      When the person clicks "New ask"
-      Then the new ask's chat
+      Scenario: Start a new session
+      Given the desk
+      When the person clicks "New session"
+      Then the folder picker
 
 # an area's:
 owns: …                          # its responsibility, one sentence
@@ -75,16 +76,16 @@ nodes:
     source:                      # structure: where it is; required
       - {file: desk/src/App.tsx, symbol: App}       # a definition of the name (func, function, const, class, type…)
       - {file: internal/acpgw/server.go, text: 's.hostRoute("/a/"'}   # or a literal in the file
-    serves: [AsksDesk, NewAsk]   # flow: the structure nodes that draw this state
+    serves: [Desk, SideNav]      # flow: the structure nodes that draw this state
     stuck: <why the person cannot go on from here>
     stuck_at: [{file: …, symbol: …}]                # where in the code; stuck and stuck_at go together
     states:                      # flow: what it is rendered from; at least one, a typical one among them
       - fixture: site            # ux/fixtures/<name>
         variant: typical         # typical | empty | long-names | many | pending | done; one state a variant
-        select: {view: asks, context: site, ask: "Write a launch checklist", panel: how}
+        select: {view: old, context: site, ask: "Write a launch checklist", panel: session}
         viewports: [1440x900, 390x844]   # the default: the laptop and the phone
         replay: ["click Message", "type hi"]   # the fallback only: click | type | key | until <text>; "phone click …" at the phone's size only
-        chain: new-ask-asks      # a replay that changes the data: its own machine (below)
+        chain: new-ask-old       # a replay that changes the data: its own machine (below)
     artifacts:                   # as many as apply, every node, each with how it bears and what it implies
       - type: decision           # render | mockup | doc | decision | ref | link | code | trial | issue | finding
         target: docs/decisions.md#what-opens-the-signal-of-the-thing-in-focus-carl-2026-12-20
@@ -101,10 +102,10 @@ edges:
     at: ChatPane                 # an edge into an area node: the node it reaches there
     wire: [{file: …, text: …}]   # an edge across a process (a socket, a protocol): the sender's place, then each hop
     status: current | added | removed | changed
-    label: New ask               # flow: the visible text clicked, typed, or the key
+    label: New session           # flow: the visible text clicked, typed, or the key
     step: 3                      # flow: its command in the goal's script and the trial (1 is the first look)
-    spec: new-ask.asks.2         # flow: the spec it is the When of
-    serves: [NewAsk, sessionsStore, AcpConn, epAcp]   # flow: what carries the step (components, store calls, routes, dund services)
+    spec: new-ask.old.2          # flow: the spec it is the When of
+    serves: [SideNav, sessionsStore, AcpConn, epAcp]  # flow: what carries the step (components, store calls, routes, dund services)
 ```
 
 ## Areas and seams (Carl 2026-12-22)
@@ -113,7 +114,7 @@ Carl: "work too big to be read that way should be split into fractal areas
 with responsibility seams." The one structure graph (54 nodes, 94 edges)
 did not read on one screen; it is five areas now, each at most 20 nodes:
 
-- `desk-layout`: the Asks view, the old desk, and their lists;
+- `desk-layout`: the desk and its lists (the Asks view was here until phase g);
 - `desk-chat`: the session window, its composer and the connection;
 - `desk-items`: files, documents and folders;
 - `desk-plans`: plans, proposals and edits, the desk side and plansvc;
@@ -176,13 +177,11 @@ straight into the state from a fixture's data: `select` names what is open
 and in focus, and the desk applies it on load (desk/src/uxstate.ts, from
 `/#ux=<json>`). Its keys:
 
-- `view`: `old` (the tiled desk) or `asks`;
+- `view`: `old` (the tiled desk; `asks`, the Asks view, went in phase g);
 - `context`: a context (a marked folder) by its title;
-- `ask`: an ask by its title or first words (old view: a session's first
-  words, or a waiting ask's question, use or file);
-- `item`: the item in focus: a file's name, `step N`;
-- `panel`: asks: `discuss`, `how`, `new-ask`; old: `session`, `picker`,
-  `files`, `editor`, `queue`;
+- `ask`: a session's first words, or a waiting ask's question, use or file;
+- `item`: the editor's file;
+- `panel`: `session`, `picker`, `files`, `editor`, `queue`;
 - `text`: a draft in the state's composer; `focus: composer`: the cursor in it.
 
 The hook is only in the sandbox's own build of the desk (`VITE_UX_STATE=1`,
@@ -233,7 +232,7 @@ resolved.
 
 ## Renders and trials
 
-    bin/graph-view --render [--only flow-new-ask-asks,flow-new-ask-old/desk] [--check] [--lock F]
+    bin/graph-view --render [--only flow-new-ask-old,flow-approve-proposal-old/desk] [--check] [--lock F]
 
 draws every state (or those of the graphs and nodes named) at each of its
 sizes into /mnt/ssd/games/.cache/dun-ux/graphs/renders/<graph>/<node>/<variant>-<WxH>.png,
@@ -247,10 +246,10 @@ replaced. With `--check` it fails when a state was not reached, and says
 why (no such context or ask, a replay step that found nothing).
 
 The trials' step pictures are evidence of the edges, kept beside the
-renders, not committed. Make them anew from the four goals, eight trials:
+renders, not committed. Make them anew from the four goals, four trials:
 
     export UX_TRIAL_OUT=/mnt/ssd/games/.cache/dun-ux/graphs/trials
-    bin/ux-desk trial ux/goals/new-ask.md site --view old --script   # and asks; and the other three goals
+    bin/ux-desk trial ux/goals/new-ask.md site --view old --script   # and the other three goals
     # then rename each trial-<goal>-<view>-<stamp> to <goal>-<view>
 
 Each trial's `steps/NN-<cmd>.png` is the screen after step NN: the

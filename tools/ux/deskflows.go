@@ -44,7 +44,9 @@ const (
 	artAnswer    = "No: the README has not changed since the first commit, so it is not in the list. What goes out is the greeting change, say hello to the team."
 )
 
-// The Asks view's walk (ux/walks/desk-asks-view.json): an ask in greet
+// The site flow, first the Asks view's walk (ux/walks/desk-asks-view.json,
+// retired with that view: docs/notes/desk-asks.md phase g; the model's
+// side is kept for a desk walk of a delegated step): an ask in greet
 // whose step 2 is handed to an owner in another folder (~/site), which
 // writes the site notes and keeps checking them; the person opens the
 // notes and discusses them; and a plain question in site, answered at once.
@@ -188,14 +190,14 @@ func deskFlows(req chatRequest) (reply, call, args string, ok bool) {
 	first := firstUser(req)
 	all := allLower(req)
 	switch {
-	// ---- the Asks view: the site notes' discussion (a file its owner wrote)
+	// ---- the site flow: the site notes' discussion (a file its owner wrote)
 	case strings.HasPrefix(first, "discuss one item with the person") && strings.Contains(first, "notes.md"):
 		if role == "user" && strings.Contains(low, "friday") && !strings.HasPrefix(low, "discuss one item") {
 			return say(notesAnswer)
 		}
 		return say(notesReady)
 
-	// ---- the Asks view: the owner of step 2, in ~/site
+	// ---- the site flow: the owner of step 2, in ~/site
 	case strings.Contains(all, "you own the step handed to you") && strings.Contains(all, siteStep2):
 		switch {
 		case toolResults(req, "notes.md") == 0 && role == "user":
@@ -205,7 +207,7 @@ func deskFlows(req chatRequest) (reply, call, args string, ok bool) {
 		}
 		return say(ownerWorking)
 
-	// ---- the Asks view: main, in greet
+	// ---- the site flow: main, in greet
 	case strings.Contains(all, siteRequest):
 		switch {
 		case role == "user" && strings.TrimSpace(low) == siteRequest:
@@ -218,7 +220,7 @@ func deskFlows(req chatRequest) (reply, call, args string, ok bool) {
 		}
 		return say(siteWorking)
 
-	// ---- the Asks view: a plain question, in site
+	// ---- the site flow: a plain question, in site
 	case strings.Contains(all, doneRequest):
 		return say(doneAnswer)
 

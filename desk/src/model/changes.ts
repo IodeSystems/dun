@@ -1,22 +1,11 @@
 // The desk's own changes, pending from the click until the host
 // acknowledges them (docs/model.md "Pending and loading"; docs/product.md
-// phase 0 step 8). One list for every kind: a new ask under the id the
-// device made (p0-instant: kept until the host lists it), an answer, a
-// withdrawal, a rename (kept until the host's answer: acknowledged, gone;
+// phase 0 step 8). One list for every kind: an answer, a withdrawal, a
+// rename (kept until the host's answer: acknowledged, gone;
 // refused, failed in place with its reason and a Retry that asks again).
 // The views lay them over what the hosts' models say (overlayChanges).
 
 import { useSyncExternalStore } from "react";
-
-/** A new ask's session, made on the device: its row until the host lists it (asks/data.ts). */
-export interface Fresh {
-  host: string;
-  agent: string;
-  sessionId: string;
-  cwd: string;
-  /** When it was started: its pending row's time, fixed (a new Date() at each read reordered the rows). */
-  at: string;
-}
 
 /** One change the desk asked for. */
 export interface Change {
@@ -25,7 +14,7 @@ export interface Change {
   host: string;
   /** The record it changes, as the host names it: "q:<ask id>" a question, a chat's session id. */
   id: string;
-  /** "new" (a new ask: fresh), "answer", "withdraw", "rename". */
+  /** "answer", "withdraw", "rename". */
   kind: string;
   /** What was asked, in a word or two: "approve", "B", "Login fix". */
   what: string;
@@ -34,7 +23,6 @@ export interface Change {
   error?: string;
   /** Asks again (a failed change's Retry). */
   retry?: () => void;
-  fresh?: Fresh;
 }
 
 let changes: Change[] = [];
@@ -107,9 +95,6 @@ export async function track<T>(c: Omit<Change, "n" | "at" | "error" | "retry">, 
     throw e;
   }
 }
-
-/** The new asks the device made (kind "new"). */
-export const freshNow = (): Fresh[] => changes.flatMap((c) => (c.kind === "new" && c.fresh ? [c.fresh] : []));
 
 /** A test's: forgets every change. */
 export function resetChanges() {

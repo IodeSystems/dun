@@ -99,7 +99,7 @@ func TestDiff_MarksAndTouches(t *testing.T) {
 		switch n.ID {
 		case "ItemDiscussion":
 			n.Summary = "changed"
-		case "DiscussMain":
+		case "svcDiscuss":
 			continue
 		}
 		ch.Nodes = append(ch.Nodes, n)
@@ -107,7 +107,7 @@ func TestDiff_MarksAndTouches(t *testing.T) {
 	ch.Nodes = append(ch.Nodes, Node{ID: "FileDiscuss", Kind: "component", Title: "t", Summary: "s", Status: "added"})
 	ch.Edges = nil
 	for _, e := range base.Edges {
-		if e.From != "DiscussMain" && e.To != "DiscussMain" {
+		if e.From != "svcDiscuss" && e.To != "svcDiscuss" {
 			ch.Edges = append(ch.Edges, e)
 		}
 	}
@@ -117,20 +117,20 @@ func TestDiff_MarksAndTouches(t *testing.T) {
 	for _, n := range d.Graph.Nodes {
 		st[n.ID] = n.Status
 	}
-	if st["ItemDiscussion"] != "changed" || st["DiscussMain"] != "removed" || st["FileDiscuss"] != "added" || st["discussStore"] != "current" {
+	if st["ItemDiscussion"] != "changed" || st["svcDiscuss"] != "removed" || st["FileDiscuss"] != "added" || st["discussStore"] != "current" {
 		t.Fatalf("statuses: %v", st)
 	}
 	flows := map[string]bool{}
 	for _, x := range d.Touched {
 		flows[x.Flow] = true
 	}
-	for _, f := range []string{"flow-discuss-artifact-old", "flow-discuss-artifact-asks", "flow-approve-proposal-old"} {
+	for _, f := range []string{"flow-discuss-artifact-old", "flow-approve-proposal-old"} {
 		if !flows[f] {
 			t.Errorf("%s is not among the flows touched: %v", f, d.Touched)
 		}
 	}
-	if flows["flow-new-ask-asks"] {
-		t.Errorf("flow-new-ask-asks touched: %v", d.Touched)
+	if flows["flow-new-ask-old"] {
+		t.Errorf("flow-new-ask-old touched: %v", d.Touched)
 	}
 }
 
@@ -142,7 +142,7 @@ func TestBuild_WritesOnePage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{`<script src="mermaid.min.js">`, `"desk"`, `"desk-chat"`, `"flow-approve-proposal-asks"`, `Scenario: Approve it`} {
+	for _, want := range []string{`<script src="mermaid.min.js">`, `"desk"`, `"desk-chat"`, `"flow-approve-proposal-old"`, `Scenario: Approve it`} {
 		if !strings.Contains(string(page), want) {
 			t.Errorf("the page has no %s", want)
 		}

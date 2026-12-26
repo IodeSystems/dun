@@ -6,12 +6,10 @@
 
 import { openBrowserAt } from "../browser/open";
 import { portURL } from "../preview/open";
-import { useContext, useMemo } from "react";
+import { useMemo } from "react";
 import { ImageStrip } from "../images/ImageStrip";
 import type { ImageRef } from "../images/ref";
 import { act, describe } from "./act";
-import { RefAdderContext } from "./adder";
-import { AddRef } from "./RefLink";
 import { useAnswers, type Answer } from "./resolve";
 import { scanOutput, scanProse, type Cand } from "./scan";
 import "../preview/preview.css";
@@ -28,7 +26,6 @@ const base = (p: string) => p.slice(p.lastIndexOf("/") + 1) || p;
 export function RefStrip({ text, host, cwd, output = false, shown = [] }: { text: string; host: string; cwd: string; output?: boolean; shown?: string[] }) {
   const cands = useMemo(() => settled(output ? scanOutput(text) : scanProse(text), text), [text, output]);
   const answers = useAnswers(host, cwd, cands);
-  const adder = useContext(RefAdderContext);
   const imgs: ImageRef[] = [];
   const cards: { c: Cand; a: Answer }[] = [];
   const seen = new Set(shown);
@@ -65,7 +62,6 @@ export function RefStrip({ text, host, cwd, output = false, shown = [] }: { text
                 Co-browse
               </button>
             )}
-            {adder && <AddRef adder={adder} refPath={a.kind === "app" ? `http://localhost:${a.port}${a.urlPath ?? ""}` : a.path!} />}
             </span>
           ))}
         </div>
