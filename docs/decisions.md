@@ -11718,3 +11718,14 @@ Above the line they filled the phone's upper part and Active was out of view; th
 ## The Asks view goes ahead of c and d: no mode, its benefits on the desk (Carl 2026-12-26)
 
 Carl, on the side bar's Asks entry: "Clicking on asks gets me to a bad state - is this the asks mode or is it a window to active asks? It looks like a mode switch that makes back confusing." And: "I don't want the mode. I want the benefits of the mode to be tastefully folded into the desk." So phase g of docs/notes/desk-asks.md moves ahead of c and d: the Asks view, its switch (`dun-acp.asksView`, now ignored), its phone layout, the side bar's Asks entry and the empty desk's Switch to Asks are removed, with the goals' Asks scripts, its walks and its flow graphs. The ask layer the desk reads (askSafe, AskLayer, the grouping, Needs you, the asks' model) stays. c (the ask's tree under its row) and d (the title bar's waiting line) go on, on the desk alone, with the inventory's other rows not yet done (docs/notes/desk-asks.md "Phase g, ahead of c and d"). The principle is docs/product.md 12: the desk is the base; asks enhance it.
+
+## The phone's gutter rail goes (Carl 2026-12-26)
+
+Carl, on his phone: "The gutter buttons seem useless". The rail (a stack of coloured pips at one screen edge, one per live ask, running job, answered verdict and parked log, with a grip; Carl 2026-12-17) is removed, with Rail.tsx, rail.ts, their tests and test plans, and its mockup (docs/mockups/plan-rail.html, in git history before this change). Each pip's kind is on the desk elsewhere:
+
+- **An ask waiting on you**: the drawer's Needs you and Waiting on you, and the chat title bar's ask line (plans/ChatAsks.tsx).
+- **A running job**: the side bar's Background.
+- **An answered verdict**: Recent.
+- **A parked chat's log**: its row in the drawer.
+
+So the rail repeated what the drawer says, as icons with no words, and took 44px from the chat column on every phone chat that had one. Now .pWin has the full width of the phone's body, as it did with nothing live. The rail kept no stored state (its side was component state), so there is nothing to ignore. The principle is docs/product.md tenet 11, less is more on screen: the chat in focus gets the width, and what waits elsewhere is said once, in words, where it lives.

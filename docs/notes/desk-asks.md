@@ -115,7 +115,7 @@ and renders; file:symbol):
   - The tab header's resource dot (App.tsx, resDot with open asks) and its WaitingLink and YourAsksLink.
   - SessionTile's ask lines and the live permission card, which is rendered by the ask layer's AskCard. ToolWin has the same card.
   - InThisChat's asks and proposals (res.ts resourcesOf).
-  - The phone's queue count and rail pips.
+  - The phone's queue count (the rail's pips went 2026-12-26, docs/decisions.md "The phone's gutter rail goes").
   - The notification badge (notify.ts, pwa.ts).
   - EmptyDesk's "1 needs you" and Switch to Asks.
 
@@ -140,7 +140,7 @@ a fixes each (below, "Phase a, as built"):
    (App.tsx) render outside the tile-body boundary. A throw in ask code
    they call takes down the whole desk.
 3. **The phone has no boundary at all.** Phone.tsx draws PlansWin,
-   OverviewWin, SessionTile, the rail and the queue count unguarded.
+   OverviewWin, SessionTile, the rail (since removed) and the queue count unguarded.
 
 Smaller ones:
 - A base control is drawn by ask code. Approving a tool's permission
@@ -169,7 +169,7 @@ base surface unchanged. The last column is what phase a built.
 | SessionTile's ask lines, InThisChat | a boundary each; the chat draws without them | **built**, with useChatAsks' reading and the call-line helpers |
 | the permission card through AskCard | a base Allow and Deny as the fallback (or a base renderer for it) | **built**: the plain PermissionCard, in the chat and the tool window |
 | ResourceWin and ArtifactWin on an ask that never loads | "not available on this host" after a 404 or a time box, not "Reading it…" | **built** for a read that ends (404, error) or an unreachable host; a read that never answers still waits |
-| Phone | a boundary per window and around the count | **built**: the window, the drawer's side bar, the rail and the count |
+| Phone | a boundary per window and around the count | **built**: the window, the drawer's side bar, the rail (removed 2026-12-26) and the count |
 | notify.ts, pwa.ts subscribers; store.ts set() | try/catch inside the subscriber; set() isolates each subscriber | not yet |
 | every ask hook (usePlans, useYours, the AskView fields) | one seam that answers empty when the layer is off, late or throwing; a base surface never branches on whether asks have loaded, only hides ask parts | not yet: the data hooks are plain stores that cannot throw; what reads them is guarded |
 
@@ -231,7 +231,7 @@ only with it green.
 - **Vitest with every fetch 404 (no plans):** nav/sections.test.tsx,
   tiles/logscroll.test.tsx, tiles/stopask.test.tsx, emptydesk.test.tsx.
 - **Vitest with no plans set:** instant.test.tsx,
-  phone/railwire.test.tsx, background/background.test.tsx,
+  phone/norail.test.tsx, background/background.test.tsx,
   tiles/queuedrow, composerhistory and composerbar, nav/subdot,
   nav/groups, agents/subof, usage/spend.
 - **Goals walked on the desk:** ux/goals/fresh-start.md and
