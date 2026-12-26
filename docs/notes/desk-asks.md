@@ -28,7 +28,8 @@ Carl's of 2026-12-25:
 
 This note maps the Asks view (desk/src/asks/, its switch asks/toggle.ts,
 App.tsx's branch) onto the desk. Phase a (the boundary and its proof),
-phase b (the rows grouped by folder, behind a setting), phase e (Pinned,
+phase b (the rows grouped by folder, behind a setting), phase c (the
+ask's tree under its row, behind the same setting), phase e (Pinned,
 active, recent) and phase g (the Asks view removed, moved ahead of c and
 d at Carl's word on 2026-12-26) are built (below); the rest is design.
 
@@ -277,9 +278,9 @@ at both widths before the Asks-view piece is removed.
 |---|---|---|---|---|---|
 | the rail's contexts with "N need you" (AsksDesk, railOf) | the side bar's session rows, grouped by folder (SideNav) | Pinned, Active, Recent (was Today, Earlier by time); the folder is in each row's name | with the layer on, the rows are grouped by folder under indentless headers, pinned folders first, then a fixed order; what needs the person is in Needs you above them and in its folder with its mark, so a folder needs no count (phase b). Projects is unchanged | **built** behind the setting (b), not yet walked | new-ask old, fresh-start old |
 | the list by Needs you / Working / Done, each row's signal and act (AskGroups, AskRow, signalWords) | the side bar's session rows (SideNav, SessRow) | Waiting on you (queue rows, waiting sessions), then Pinned, Active, Recent (was Today, Earlier by time); a row's line is its last message or tool | an ask's row stays in its folder; its mark is its AskView state (needs you, working, done) and changes in place; its line is the host's signal; its act (Review, Open) at the line's right. Needs you, above the folders, repeats each ask that needs the person. A state change never moves a row (phase b); what is cleared goes to Recent, dimmed, once the bar is at rest (phase e). The 12-12 decision had groups by state, from the desk's own guesses: now marks, from the model | **built** behind the setting (b), not yet walked; Recent built (e) | finished-ask, approve-proposal, chat-with-ask, withdraw-proposal, stream-waiting; trials flow-finished-ask-old, flow-approve-proposal-old |
-| an open ask's plan steps beside its focus item (AskPanel's steps) | the row's tree (TreeRows, nav/tree.ts) | tracked steps and sub-agents under a count, folded, from /plans | the ask's tree from the model, steps and their owners at any depth, each with its own signal; it is the side bar's only indent, folded and unfolded only by the person, and stays shown when the ask is done (phase c) | partly | finished-plan, stream-child, stream-delegated |
+| an open ask's plan steps beside its focus item (AskPanel's steps) | the row's tree (TreeRows, nav/tree.ts) | tracked steps and sub-agents under a count, folded, from /plans | the ask's tree from the model, steps and their owners at any depth, each with its own signal; it is the side bar's only indent, folded and unfolded only by the person, and stays shown when the ask is done (phase c) | **built** behind the setting (c); finished-plan's script walked | finished-plan, stream-child, stream-delegated |
 | How it went (AskPane "how") | the ask's own session window | the chat itself, folded tool calls | nothing: the chat is how it went | **done** | finished-ask old |
-| Started here: the streams it started (askPanelChildren) | the row's tree | a stream already shows under the ask's count (the streams capture: "api Fix the login 1") | from the model's tree, named by folder, with its signal (phase c) | mostly | stream-child old, stream-delegated old |
+| Started here: the streams it started (askPanelChildren) | the row's tree | a stream already shows under the ask's count (the streams capture: "api Fix the login 1") | from the model's tree, named by folder, with its signal (phase c) | **built** behind the setting (c) | stream-child old, stream-delegated old |
 | the waiting line, "Waiting on fix-signup › add-tests" (AskPanel, waitOf) | the row's line, and the title bar's "N waiting on you" slot (ChatAsks WaitingLink) | the row: last tool line; the slot: "N waiting on you", hidden at 0 | the row's line is the host's signal; the slot reads "Waiting on fix-login · idle" with Open on the deepest node (phases b, d) | no | stream-waiting old |
 | the up-link chain (chatUpLink) | the title bar (UpLink) | the chain from the model, each a link (the Asks view hides it) | nothing | **done** | stream-child old |
 | New ask from a context (NewAsk, lastFolder) | Today's + and a Projects folder's start | a new session, in the folder picked | nothing; the folder is the context | **done** | new-ask old, fresh-start old, instant-open old |
@@ -290,12 +291,14 @@ at both widths before the Asks-view piece is removed.
 | the artifacts list (artifactsOf) | the In this chat row | the chat's files, proposals, questions, jobs | nothing | **done** | discuss-artifact old |
 
 | a pending change on its row: "Approve · sending…", refused "Not done: approve · why" with Retry (AskRow, asks/data.ts overlayChanges) | the row's line (SessRow, nav/askrows.ts) | nothing: the queue and the answer bar say a refusal where it was made | the row's line from overlayChanges (kept, tested in model/changes.test.tsx) | no | approve-proposal old |
-| a running step's time against its box, "12m of 20m", "past its 20m" (box.tsx BoxTime) | the row's word in the cost's place (askrows.ts) | how long the ask has worked ("12m") | its box beside it, from the step's boxAt (box.tsx is in git at 200264e2) | no | budgets |
+| a running step's time against its box, "12m of 20m", "past its 20m" (box.tsx BoxTime) | the row's word in the cost's place (askrows.ts) | how long the ask has worked ("12m") | on the running step's row in the ask's tree, at its right, from the step's started and boxAt (nav/box.ts; no gateway change); the row's own word is still how long it has worked | **built** on the tree (c) | budgets |
 | "+ artifacts" on a file or link a chat names, kept per ask on the gateway's pins (refs/adder.ts, asks/data.ts useAdded) | In this chat | the chat's files, as it names them | a pin from In this chat, if it is still wanted | no | discuss-artifact old |
 
-Eight of sixteen are done on the desk today; the last three rows were found when the Asks view went (g), being only its own. The real work is the
-rows grouped by folder with their marks (b), the tree from the model
-(c), the title bar's line (d) and Pinned, active, recent (e, built). All four relabel or regroup something the desk already draws.
+Eight of sixteen were done on the desk before b; b, c and e built three
+more (and the box's time, on the tree); the last three rows were found
+when the Asks view went (g), being only its own. What is left is the
+title bar's line (d), a pending change on its row and the "+ artifacts"
+pin. Each relabels or regroups something the desk already draws.
 
 ## What the Asks view's arrival duplicated: the reverse list
 
@@ -331,7 +334,7 @@ setting is in localStorage.
 |---|---|---|---|---|
 | **a. The boundary and its proof** (built) | askBoundary: the cuts above, including the Asks view's own boundary that falls back to the desk; baseProof: the tests (the build flag not yet) | no visible change; only failure paths change | baseProof green (absent and throwing; late not yet); make test-changed; every existing trial | revert; the boundaries are additive |
 | **b. Ask state on the rows, grouped by folder** (built; not yet walked blind) | navModel reads each record's AskView (optional) and each row's folder; the groups: Needs you (each ask that needs the person, repeated from its folder), then each folder under an indentless header, pinned folders first, then a fixed order; the row's mark, line and act | behind the side bar setting for the ask layer (on or off), default off; off is today's sections; a state change changes the mark and never moves the row; the Asks view is untouched | with it on: finished-ask, approve-proposal, chat-with-ask, withdraw-proposal, stream-waiting old scripts, blind, at both widths; a row's place checked across its state changes; baseProof with the layer throwing shows today's rows | the setting off; or revert |
-| **c. The ask's tree under its row** | TreeRows from the model's tree, the only indent; folded only by the person, shown when done | the same setting; off is today's tree from /plans | stream-child, stream-delegated, finished-plan old, blind; a done ask's tree still shown | the setting; revert |
+| **c. The ask's tree under its row** (built; finished-plan's script walked, the blind walks not yet) | TreeRows from the model's tree, the only indent; folded only by the person, shown when done | the same setting; off is today's tree from /plans | stream-child, stream-delegated, finished-plan old, blind; a done ask's tree still shown | the setting; revert |
 | **d. The title bar's ask line** | ChatAsks' slot relabelled; Open to the deepest node | the same setting; off is "N waiting on you" | stream-waiting, approve-proposal old, blind | the setting; revert |
 | **e. Pinned, active, recent** (built; was Recently cleared) | Today and Earlier become Active (all that need the person plus the latest 10, a setting) and Recent (the rest, whole, dimmed, newest first); with the layer on each folder's active rows then its recent ones; a cleared row moves only at rest | in both layer states: nothing disappears is the desk's rule, not the layer's; the rows are the ones already drawn, dimmed; closed sessions, in no section before, are in Recent | a done ask and a closed session each in Recent, dimmed, after the bar rests; a row opened from Recent back in Active; blind at both widths | revert |
 | *flip* | the setting defaults on | b to e passed blind | the old scripts again with the default | default off again |
@@ -368,10 +371,10 @@ first:
 - **A browser that kept the switch on** (`dun-acp.asksView=on`) gets the
   desk; the key is ignored, not cleared. baseproof.test.tsx and
   baseproof.throw.test.tsx check it at both widths.
-- **Still to fold into the desk:** c (the ask's tree under its row) and
-  d (the title bar's waiting line, whose words were model.ts waitWords:
-  in git at 200264e2) go on as planned, on the desk alone; and the
-  inventory's rows not done (above). No blind walk of the desk at both
+- **Still to fold into the desk:** c (the ask's tree under its row, built
+  since: below) and d (the title bar's waiting line, whose words were
+  model.ts waitWords: in git at 200264e2) go on as planned, on the desk
+  alone; and the inventory's rows not done (above). No blind walk of the desk at both
   widths was run for g.
 
 **Phase b, as built.** The setting is the side bar's "Group by what was
@@ -470,6 +473,62 @@ Recent").
   the pane with the layer absent and throwing, both bars.
 - Not yet: the blind walks at both widths. Queue items answered in
   Waiting on you still leave it (they are asks, not rows).
+
+**Phase c, as built** (docs/dun-acp.md "An ask's tree under its row").
+With "Group by what was asked" on, a row that is an ask has the ask's
+tree in today's tree's place: nav/asktree.ts `askTree`, from the record's
+AskView as model/asks.ts maps it (its nodes, their plans; asks/model.ts
+stepsOf lays out each plan's steps and runners), derived from nothing
+else. Off, nothing of it is read and the tree is today's.
+- **What it holds.** Under a node: its plan's steps, each with its icon
+  and move word, and a running one's time against its box at its right
+  ("12m of 20m", "past its 20m" in the waiting colour; nav/box.ts, the
+  Asks view's box.tsx back, from the step's started and box_at: no gateway
+  change). A step run in another folder has that folder's name before its
+  title, its owner's own steps under it, and opens the owner's chat; one
+  run by a sub-agent (its owner field, or named by its title) has the
+  sub-agent's steps under it and opens its chat. Then the chats the node
+  started that no step names: a stream named by its folder, "fix-login
+  Trim the password", its signal its own ask's state, else its record's
+  light (Node.light, added to the mapping); a sub-agent likewise. Each
+  nests the same way, at any depth, a cycle reached once. A step's label
+  says how a closed one ended (plans/ProposalEdits closedLine: "Withdrawn
+  by its discussion: drop this") and what it wrote ("wrote
+  friday-summary.md").
+- **Folding.** It starts shown under its row, its deeper levels shut
+  under their counts (nav/TreeRows.tsx: a key `ask:<row>` starts open,
+  every other shut); after that only the person's click changes one. A
+  state change, done among them, leaves it as it is, and a done ask keeps
+  it, in Recent too. Kept for the page's life, as today's trees are.
+- **Drawn once.** A row that needs the person is in Needs you and in its
+  folder; its tree is under its folder's row only.
+- **Fallback.** An ask with an empty tree (an old host, no plan, nothing
+  started) has today's tree. Computing it is through askSafe; drawing it
+  inside AskLayer, whose failure turns that row to today's tree, count
+  and rows both, for the page's life (SideNav's brokenTrees).
+- **Proof:** nav/asktree.test.tsx (the tree's shape, nested depth, the
+  owners and streams by folder, signals, the clock; on the bar: shown,
+  off unchanged, empty keeps today's, folded only by the person across
+  states, a done ask's tree shown, drawn once) and asktree.throw.test.tsx
+  (computing or drawing it throws: today's tree, the throw held).
+- **Walked** with the harness's scripts (`bin/ux-desk trial … --view old
+  --script`, 1440x900, 2026-12-26): finished-plan, stream-child,
+  stream-delegated and budgets turn the setting on and check the tree
+  (the goals' "Script: old"). The first three pass; budgets' tree check
+  passes, and it fails as before on change-to-screen and on "recipes"
+  (phase 0's target, its script adds no folder). Not yet: the blind walks
+  at both widths.
+- **Decided while building, listed for veto:**
+  - The ask's deeper levels start shut, under their counts, as today's
+    tree's do: the first level is the ask's organization, the rest is
+    "investigable but folded" (principle 11).
+  - Steps lead the tree, then the chats nobody's step names; a step's
+    owner is not a row of its own (its folder is on the step's row).
+  - The tree is not drawn under the row's repeat in Needs you.
+  - An ask's empty tree falls back to today's tree, so an old host loses
+    nothing.
+  - The tree's items are not files: what a step wrote is in its label,
+    the files in the chat's In this chat.
 
 The goal files' "## Script: asks" sections and their flow graphs retire
 in g. Their "old" scripts become the desk's, renamed by the coordinator's

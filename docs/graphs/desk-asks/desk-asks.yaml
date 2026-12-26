@@ -3,7 +3,7 @@
  "name": "desk-asks",
  "kind": "structure",
  "title": "The ask layer on the desk: the proposed change",
- "summary": "The proposal on today's graph (desk-asks-today), in phases, each a working desk: a, the boundary and its proof (built); b, the session rows grouped by folder (pinned folders first, indentless headers), each row's mark, line and act from the ask's state, Needs you above repeating what needs the person, a state change changing the mark and never the place; c, an ask's tree under its row, the only indent, shown when done; d, the title bar's ask line; e, Pinned, active, recent (built): Active, all that need the person plus the latest 10, sorted by last seen or last activity (the person's pick), and Recent, the rest, a pane with a search, whole and dimmed, in both layer states; f, the phone through the same drawer; g, the Asks view removed (done 2026-12-26, ahead of c and d at Carl's word); h, Your asks' section, the Plans window's list and Overview removed. docs/notes/desk-asks.md has the inventory, the increments and their rollback; docs/product.md principle 12 the rules (2499e892).",
+ "summary": "The proposal on today's graph (desk-asks-today), in phases, each a working desk: a, the boundary and its proof (built); b, the session rows grouped by folder (pinned folders first, indentless headers), each row's mark, line and act from the ask's state, Needs you above repeating what needs the person, a state change changing the mark and never the place; c, an ask's tree under its row, the only indent, shown when done (built); d, the title bar's ask line; e, Pinned, active, recent (built): Active, all that need the person plus the latest 10, sorted by last seen or last activity (the person's pick), and Recent, the rest, a pane with a search, whole and dimmed, in both layer states; f, the phone through the same drawer; g, the Asks view removed (done 2026-12-26, ahead of c and d at Carl's word); h, Your asks' section, the Plans window's list and Overview removed. docs/notes/desk-asks.md has the inventory, the increments and their rollback; docs/product.md principle 12 the rules (2499e892).",
  "nodes": [
   {
    "id": "App",
@@ -260,11 +260,19 @@
    "status": "changed",
    "group": "Side bar",
    "title": "A session's tracked work, under its row",
-   "summary": "Under an ask's row, the nodes of its tree from the model (its streams in other folders, its steps' owners), at any depth: the side bar's only indent. Folded and unfolded only by the person, and still shown when the ask is done; an open node reads its own signal.",
+   "summary": "Built in phase c, with the side bar grouped by what was asked (nav/asktree.ts askTree): under an ask's row, its tree from the model in today's tree's place: its plan's steps, each with its signal, a running step's time against its box (\"12m of 20m\"), a step run in another folder named by that folder with its owner's own steps under it; then the chats it started that no step names, a stream named by its folder, its signal its own ask's state or its record's light; at any depth, the side bar's only indent. Shown under its row from the start, its deeper levels shut; folded and unfolded only by the person, a state change leaving it as it is, and still shown when the ask is done; drawn once (not under the row's repeat in Needs you). An empty ask tree, or one that throws computed (askSafe) or drawn (AskLayer), leaves today's tree from /plans; off, today's tree unchanged.",
    "source": [
     {
      "file": "desk/src/nav/TreeRows.tsx",
      "symbol": "SessTree"
+    },
+    {
+     "file": "desk/src/nav/asktree.ts",
+     "symbol": "askTree"
+    },
+    {
+     "file": "desk/src/nav/box.ts",
+     "symbol": "boxOf"
     },
     {
      "file": "desk/src/nav/tree.ts",

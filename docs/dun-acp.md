@@ -1943,6 +1943,28 @@ across hosts as it does sessions.
   `<parent>.<n>` for a sub-agent, else the owner's id). A step nobody works
   opens its place in the plan: the Plans window's `{host, session, step}`,
   scrolled to that step and marked.
+- **An ask's tree under its row** (docs/notes/desk-asks.md phase c;
+  desk/src/nav/asktree.ts). With the side bar grouped by what was asked
+  (`dun-acp.navGroupByAsk`), a row that is an ask has the ask's tree from
+  the host's model in today's tree's place, read from its chat record's
+  AskView (model/asks.ts asksFromModels), derived from nothing else. Under
+  a node, its plan's steps, each with its own signal (the same icons, the
+  move word, a running step's time against its box at the right: "12m of
+  20m", "past its 20m" in the waiting colour, from the step's `started`
+  and `box_at`); a step run in another folder has that folder's name
+  before its title, and its owner's own steps under it; then the chats it
+  started that no step names: a stream, named by its folder ("fix-login
+  Trim the password"), its signal its own ask's state, else its record's
+  light; a sub-agent likewise. Each nests the same way, at any depth. A
+  step's label also says how a closed step ended ("Withdrawn by its
+  discussion: drop this") and what it wrote ("wrote friday-summary.md").
+  The ask's tree starts shown under its row, its deeper levels shut; only
+  the person folds or opens one, a state change (done among them) leaves
+  it as it is, and a done ask keeps it. It is drawn once: a row repeated in
+  Needs you has none there. An ask whose tree is empty (an old host, no
+  plan, nothing started) has today's tree; so does one whose tree throws,
+  computed (askSafe) or drawn (AskLayer: today's count and rows both, for
+  the page's life). Off, today's tree, unchanged.
 - **Sub-agent rows nest** (aw4 i_1ma1psp5d814fnx3xvv34e). dund's list
   says a sub-agent's `parent`, and its brief's first line as its title.
   `dun sessions --json` passes both (sesslist.Row), and /sessions passes
@@ -3983,9 +4005,10 @@ gateway's (The side bar's data, below).
   **Overview** is the first row. A browser that kept the switch on
   (`dun-acp.asksView`) gets the desk. With something waiting, the empty
   desk says "N need you" and offers **Answer them one at a time** (the
-  queue). What the view did that the desk does not yet (an ask's tree
-  under its row, the title bar's waiting line) is folded into the desk's
-  own surfaces: docs/notes/desk-asks.md phase g.
+  queue). What the view did that the desk did not is folded into the
+  desk's own surfaces: an ask's tree under its row (phase c, above); the
+  title bar's waiting line is still to come (docs/notes/desk-asks.md
+  phases d and g).
 - **Usage & Cost**: above Waiting on you, beside **Overview**, a single
   row that is one click from the window in both places the side bar is
   drawn (the rail and the phone's drawer, which closes on the click):
