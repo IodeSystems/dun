@@ -79,6 +79,20 @@ person is, at any moment, of what is moving and what needs them.
      error in its code) leaves the base desk as it is, never blank or
      stuck. Tests prove the base desk with the ask layer absent and
      failing.
+   - **Nothing disappears** (Carl 2026-12-25). A row stays in its
+     section when its state changes; its mark changes (needs you,
+     working, done). Rows move only by the person's act (pin, remove) or
+     by age. Each section ends with what it cleared recently, dimmed,
+     newest first, so every category shows its recent work; older goes
+     to Earlier, and the full list opens as a window, not by unfolding.
+     Only the person folds: an ask's tree stays shown when done.
+   - **Grouping labels, it does not move** (Carl 2026-12-25). With the
+     ask layer on, the side bar's rows are grouped by folder, in a fixed
+     order (pinned folders first), and carry state, line and action; an
+     ask that needs the person is in Needs you and in its folder. Group
+     headers are context headers without indent: the rows under them
+     sit at the same edge, and only an ask's tree indents. With the
+     layer off the sections are today's.
 
 ## Model
 
