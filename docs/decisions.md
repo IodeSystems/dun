@@ -7860,7 +7860,8 @@ built)"). Where it said nothing:
   place at the top with **‹ Sessions** to come back. A folder's ⋯ would
   need a menu on every session row to lead somewhere that lists folders
   anyway, and the rows have no folder of their own to anchor it.
-- **Today is since local midnight, uncapped; so is Earlier.** Today is
+- **Today is since local midnight, uncapped; so is Earlier.** (Replaced
+  by Active and Recent: "The side bar's Pinned, Active, Recent", below.) Today is
   the day's work, which the person wants whole. Earlier was capped at 10,
   read from "10 total recent" in a description of the expected scale;
   Carl 2026-12-26: never a cap he asked for ("What would I want 10 total
@@ -7879,9 +7880,9 @@ built)"). Where it said nothing:
 - **Empty bottom sections are not drawn.** Scheduled, Background jobs and
   Windows show only with rows, and Pinned only with pins: a heading over
   nothing is noise (less is more). Hosts always shows (its gear is the
-  way to the Hosts window); Today always shows (its + and, on a new desk,
-  "No sessions yet"); Earlier whenever any session is known (it holds All
-  sessions · N).
+  way to the Hosts window); Active (was Today) always shows (its + and, on
+  a new desk, "No sessions yet"); Recent (was Earlier) whenever any session
+  is known (it holds All sessions · N).
 - **The bottom fits its content until dragged.** As tall as what it holds,
   half the side bar at most; dragged, a fixed height kept in this browser,
   between one heading (28px) and the side bar less 72px for the top. A
@@ -11634,3 +11635,42 @@ it).
 - **dund only**: the readings are a dun engine's discussions' and dund's
   record; dun-acp's agents (not dun's) offer no `dun/discuss` and keep the
   card's Approve alone.
+
+## The side bar's Pinned, Active, Recent (Carl 2026-12-26)
+
+docs/product.md principle 12, "Pinned, active, recent" ("all pinned, 10
+active (configurable) + all that need you, and then the rest is
+recent"); docs/dun-acp.md "The side bar (as built)". Today and Earlier
+went; both bars, the ask layer off and on, have the three tiers
+(`desk/src/nav/tiers.ts`, `model.ts` `tiered`). Decided while building,
+listed for veto:
+
+- **Cleared is done or closed** (the row's activity done, or archived by
+  Close…), and with the layer on an ask whose AskView is done. A session
+  at your-turn is not cleared: it is the usual idle state, and counting
+  it would leave Active with only what runs. Answered is the person's
+  use, so an answered row comes back to Active rather than leaving it.
+- **A closed pinned session is in Recent, not Pinned.** Pinned stays as
+  it was (closed ones left out); Recent takes every closed one, so
+  nothing closed leaves the bar.
+- **A row back from Recent by the count takes Active's end; a new or used
+  one its top.** Arrivals at the top would put the oldest row above the
+  newer ones, which reads as a move of every row under it.
+- **In use is the pointer on the bar, or within 10 s of it leaving** (a
+  touch ends with the pointer leaving). Focus is not counted: it stays in
+  the bar after a click, and the bar would never rest. While in use only
+  a row that comes to need the person, and one the person just used,
+  move; the count's moves wait as the cleared ones do. A hidden page, the
+  drawer opened and the rail shown are at rest.
+- **Using a row is opening it from anywhere (the focused session),
+  sending in it, or answering its permission.** An answer from the queue
+  or a proposal's card does not touch its row yet: the answer carries the
+  ask's id, not the session's key.
+- **The places are the page's**, as the grouped bar's held order was: a
+  reload starts newest first. Kept across reloads they would need a state
+  file, and the side bar is drawn from the hosts' lists.
+- **Recent's heading folds, open by default.** "Not a fold" is read as
+  no tail and no More: the list is whole; the person may still shut the
+  section, as any.
+- **The count is a number field, 0 to 99**, kept in this browser
+  (`dun-acp.navActive`), beside the other side bar settings.

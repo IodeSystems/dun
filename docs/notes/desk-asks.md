@@ -10,16 +10,21 @@ Carl's of 2026-12-25:
   works whole on its own, and a missing, late or wrong ask layer, or one
   that throws, leaves it as it is.
 - **Nothing disappears.** A row stays in its section when its state
-  changes; its mark changes. Rows move only by the person's act (pin,
-  remove) or by age. Each section ends with what it cleared recently,
-  dimmed, newest first; older goes to Earlier, and the full list opens as
-  a window. Only the person folds: an ask's tree stays shown when done.
+  changes; its mark changes. Only the person folds: an ask's tree stays
+  shown when done. Since 2026-12-26 this is **Pinned, active, recent**
+  (Carl: "all pinned, 10 active (configurable) + all that need you, and
+  then the rest is recent"): every row is in one of the three; a row
+  leaves Active for Recent only by being cleared or by Active's count,
+  never off the bar; Recent is a list shown whole, newest first, not a
+  tail or a fold. Built in both layer states (phase e, as built, below).
 - **Grouping labels, it does not move.** With the ask layer on, the side
   bar's rows are grouped by folder in a fixed order, pinned folders first,
   and carry state, line and action. An ask that needs the person is in
   Needs you and in its folder. Group headers are context headers without
   indent: the rows under them sit at the same edge, and only an ask's tree
-  indents. With the layer off the sections are today's.
+  indents. Each folder holds its own active and recent, and Active's
+  count is for the whole folder set. With the layer off it is one Pinned,
+  Active, Recent for the whole bar.
 
 This note maps the Asks view (desk/src/asks/, its switch asks/toggle.ts,
 App.tsx's branch) onto the desk. Phase a (the boundary and its proof) and
@@ -266,8 +271,8 @@ at both widths before the Asks-view piece is removed.
 
 | feature (Asks view) | desk surface it enhances | what that surface shows today | the change | done? | flows and trials |
 |---|---|---|---|---|---|
-| the rail's contexts with "N need you" (AsksDesk, railOf) | the side bar's session rows, grouped by folder (SideNav) | Pinned, Today, Earlier by time; the folder is in each row's name | with the layer on, the rows are grouped by folder under indentless headers, pinned folders first, then a fixed order; what needs the person is in Needs you above them and in its folder with its mark, so a folder needs no count (phase b). Projects is unchanged | **built** behind the setting (b), not yet walked | new-ask old, fresh-start old |
-| the list by Needs you / Working / Done, each row's signal and act (AskGroups, AskRow, signalWords) | the side bar's session rows (SideNav, SessRow) | Waiting on you (queue rows, waiting sessions), then Pinned, Today, Earlier by time; a row's line is its last message or tool | an ask's row stays in its folder; its mark is its AskView state (needs you, working, done) and changes in place; its line is the host's signal; its act (Review, Open) at the line's right. Needs you, above the folders, repeats each ask that needs the person. A state change never moves a row (phase b); what a section cleared is its dimmed tail (phase e). The 12-12 decision had groups by state, from the desk's own guesses: now marks, from the model | **built** behind the setting (b), not yet walked; the tail is e | finished-ask, approve-proposal, chat-with-ask, withdraw-proposal, stream-waiting; trials flow-finished-ask-old, flow-approve-proposal-old |
+| the rail's contexts with "N need you" (AsksDesk, railOf) | the side bar's session rows, grouped by folder (SideNav) | Pinned, Active, Recent (was Today, Earlier by time); the folder is in each row's name | with the layer on, the rows are grouped by folder under indentless headers, pinned folders first, then a fixed order; what needs the person is in Needs you above them and in its folder with its mark, so a folder needs no count (phase b). Projects is unchanged | **built** behind the setting (b), not yet walked | new-ask old, fresh-start old |
+| the list by Needs you / Working / Done, each row's signal and act (AskGroups, AskRow, signalWords) | the side bar's session rows (SideNav, SessRow) | Waiting on you (queue rows, waiting sessions), then Pinned, Active, Recent (was Today, Earlier by time); a row's line is its last message or tool | an ask's row stays in its folder; its mark is its AskView state (needs you, working, done) and changes in place; its line is the host's signal; its act (Review, Open) at the line's right. Needs you, above the folders, repeats each ask that needs the person. A state change never moves a row (phase b); what is cleared goes to Recent, dimmed, once the bar is at rest (phase e). The 12-12 decision had groups by state, from the desk's own guesses: now marks, from the model | **built** behind the setting (b), not yet walked; Recent built (e) | finished-ask, approve-proposal, chat-with-ask, withdraw-proposal, stream-waiting; trials flow-finished-ask-old, flow-approve-proposal-old |
 | an open ask's plan steps beside its focus item (AskPanel's steps) | the row's tree (TreeRows, nav/tree.ts) | tracked steps and sub-agents under a count, folded, from /plans | the ask's tree from the model, steps and their owners at any depth, each with its own signal; it is the side bar's only indent, folded and unfolded only by the person, and stays shown when the ask is done (phase c) | partly | finished-plan, stream-child, stream-delegated |
 | How it went (AskPane "how") | the ask's own session window | the chat itself, folded tool calls | nothing: the chat is how it went | **done** | finished-ask old |
 | Started here: the streams it started (askPanelChildren) | the row's tree | a stream already shows under the ask's count (the streams capture: "api Fix the login 1") | from the model's tree, named by folder, with its signal (phase c) | mostly | stream-child old, stream-delegated old |
@@ -282,8 +287,7 @@ at both widths before the Asks-view piece is removed.
 
 Eight of thirteen are done on the desk today. The real work is the
 rows grouped by folder with their marks (b), the tree from the model
-(c), the title bar's line (d) and each section's Recently cleared tail
-(e). All four relabel or regroup something the desk already draws.
+(c), the title bar's line (d) and Pinned, active, recent (e, built). All four relabel or regroup something the desk already draws.
 
 ## What the Asks view's arrival duplicated: the reverse list
 
@@ -321,7 +325,7 @@ setting is in localStorage.
 | **b. Ask state on the rows, grouped by folder** (built; not yet walked blind) | navModel reads each record's AskView (optional) and each row's folder; the groups: Needs you (each ask that needs the person, repeated from its folder), then each folder under an indentless header, pinned folders first, then a fixed order; the row's mark, line and act | behind the side bar setting for the ask layer (on or off), default off; off is today's sections; a state change changes the mark and never moves the row; the Asks view is untouched | with it on: finished-ask, approve-proposal, chat-with-ask, withdraw-proposal, stream-waiting old scripts, blind, at both widths; a row's place checked across its state changes; baseProof with the layer throwing shows today's rows | the setting off; or revert |
 | **c. The ask's tree under its row** | TreeRows from the model's tree, the only indent; folded only by the person, shown when done | the same setting; off is today's tree from /plans | stream-child, stream-delegated, finished-plan old, blind; a done ask's tree still shown | the setting; revert |
 | **d. The title bar's ask line** | ChatAsks' slot relabelled; Open to the deepest node | the same setting; off is "N waiting on you" | stream-waiting, approve-proposal old, blind | the setting; revert |
-| **e. Recently cleared** | each section ends with what it cleared today, dimmed, newest first; older goes to Earlier; "All…" opens the full list as a window, never by unfolding | in both layer states: nothing disappears is the desk's rule, not the layer's; the rows are the ones already drawn, dimmed | an answered item, a finished plan and a done ask each still in their section, dimmed, then in Earlier the next day; blind at both widths | revert |
+| **e. Pinned, active, recent** (built; was Recently cleared) | Today and Earlier become Active (all that need the person plus the latest 10, a setting) and Recent (the rest, whole, dimmed, newest first); with the layer on each folder's active rows then its recent ones; a cleared row moves only at rest | in both layer states: nothing disappears is the desk's rule, not the layer's; the rows are the ones already drawn, dimmed; closed sessions, in no section before, are in Recent | a done ask and a closed session each in Recent, dimmed, after the bar rests; a row opened from Recent back in Active; blind at both widths | revert |
 | *flip* | the setting defaults on | b to e passed blind | the old scripts again with the default | default off again |
 | **f. The phone** | nothing new: the drawer carries b to e; a boundary per window from a (built) | | every flow above at 390x844, blind | the setting |
 | **g. The Asks view goes** | AsksView, AskPane, toggle.ts, App's branch, the Asks entry, EmptyDesk's Switch to Asks; the asks scripts retire to the old (desk) ones | everything it did is on the desk (the inventory) | the full blind set on the desk; graphview with the asks flows' graphs retired | revert; a browser with dun-acp.asksView=on just gets the desk (the key is ignored) |
@@ -333,8 +337,8 @@ default), in the keyboard and side bar settings beside "under each
 session's name". Off draws today's sections, and reads no model.
 - **The base's grouping** is nav/grouped.ts `groupedNav`, over navModel:
   - Needs you, then Pinned (every favorite, whatever its state), then a
-    group per folder (host and path), then New session…, then Earlier.
-    Your asks and Tasks follow Earlier until phase h. Hosts and the rest
+    group per folder (host and path), then New session… and All
+    sessions · N. Your asks and Tasks follow until phase h. Hosts and the rest
     of the bottom are unchanged.
   - Needs you holds each session waiting on the person (base) or whose
     ask needs the person (the layer), each as "web · Summarize the work"
@@ -348,8 +352,9 @@ session's name". Off draws today's sections, and reads no model.
     Pin and + show on hover; a pinned folder's pin stays shown.
   - A row's place is held (`HeldOrder`): a row first seen takes the top,
     newest first within what is seen together, and keeps that rank. A
-    state change or a turn's activity never moves it; age (to Earlier)
-    and the person's pin or remove do. A reload starts newest first.
+    state change or a turn's activity never moves it; being cleared or
+    Active's count (to its folder's Recent, phase e) and the person's
+    pin, use or remove do. A reload starts newest first.
 - **The ask layer's parts** are nav/askrows.ts `rowAsk`, each read
   through askSafe; the acts are inside AskLayer.
   - From the session's chat record's AskView (model/asks.ts
@@ -373,7 +378,7 @@ session's name". Off draws today's sections, and reads no model.
   - A pinned folder is kept in pinned.ts's `nav-folders` section on the
     gateway (pinned.json), not among the favorites. A favorite is a
     session, and its readers would each need to skip a folder.
-  - Your asks and Tasks sit after Earlier while they last, so the top
+  - Your asks and Tasks sit after the folders while they last, so the top
     reads Needs you, Pinned, the folders.
   - New session… is a quiet line under the folders, in place of Today's
     +. Each folder has its own +.
@@ -381,6 +386,32 @@ session's name". Off draws today's sections, and reads no model.
 - **Not yet:** the blind walks of phase b's check column (old scripts at
   both widths, the setting on), and the mockups drawn again with the
   folder groups.
+
+**Phase e, as built** (Pinned, active, recent; docs/dun-acp.md "The side
+bar (as built)"; docs/decisions.md "The side bar's Pinned, Active,
+Recent").
+- nav/tiers.ts holds each row's tier and place for the page's life;
+  model.ts `tiered` feeds it the rows that are neither pinned nor nested.
+  Active is every row that needs the person plus the latest others not
+  cleared, 10 by default (`dun-acp.navActive`, in the side bar
+  settings); Recent is the rest, newest first, dimmed, whole.
+- Cleared: done, closed (Close…), and with the layer on an ask done
+  (rowAsk's mark, through askSafe). Closed sessions, in no section
+  before, are in Recent.
+- Off: Waiting on you, Pinned, Active, Recent (ending with All sessions ·
+  N), then the docked part. On: Needs you, Pinned, each folder with its
+  active rows and then its recent ones under a quiet "Recent"; no
+  Earlier. The count is across the folder set.
+- A row the person uses (opens from anywhere, sends in, answers its
+  permission) comes back to Active as the newest. While the bar is in use
+  (the pointer on it, or within 10 s of leaving) nothing else moves but a
+  row that comes to need the person: contested 1 below, settled so.
+- Proof: nav/tiers.test.tsx (fake timers), nav/model.test.ts,
+  nav/grouped.test.tsx, nav/groups.test.tsx; baseproof*.test.tsx check
+  Active and Recent (a plain and a closed session) with the layer absent
+  and throwing, and the grouped bar's folder Recent.
+- Not yet: the blind walks at both widths. Queue items answered in
+  Waiting on you still leave it (they are asks, not rows).
 
 The goal files' "## Script: asks" sections and their flow graphs retire
 in g. Their "old" scripts become the desk's, renamed by the coordinator's
@@ -416,12 +447,12 @@ call (below).
 - What a section clears: in Needs you, an item once answered or
   withdrawn; in a folder, an ask once done; in today's Waiting on you
   and Tasks (the layer off), an answered item and a finished plan.
-- The Recently cleared tail is in both layer states. Nothing disappears
-  is the desk's rule, not only the layer's.
+- Pinned, active, recent is in both layer states (was the Recently
+  cleared tail). Nothing disappears is the desk's rule, not only the
+  layer's.
 - The side bar with the layer on, top to bottom: Needs you, Pinned (the
-  person's pinned sessions, as today), the folders, then Earlier. Today's
-  rows are the folders' rows. A row older than today goes to Earlier, as
-  now.
+  person's pinned sessions, as today), the folders, each with its active
+  rows then its recent ones. There is no Earlier (2026-12-26).
 - A pinned folder is a new pin, on a folder's header. It is the same pin
   as a session's, kept with the favorites on the gateway, and pinned
   folders come first in the pin order. The desk has no folder pin today:
@@ -447,7 +478,10 @@ call (below).
 
 **Contested.**
 
-1. **When does a cleared row join its section's tail?** "A row stays in
+1. **When does a cleared row join its section's tail?** *Settled
+   2026-12-26 (the build's brief): it moves to Recent once the bar is out
+   of view or not hovered or touched for about 10 s; built so (phase e).*
+   "A row stays in
    its section when its state changes", and "each section ends with what
    it cleared recently". Recommend: the row keeps its place with its new
    mark, dimmed, while the side bar is in use (under the pointer, or
