@@ -332,6 +332,8 @@ kbd { font-size: var(--fs-xs); padding: 0 5px; border: 1px solid var(--line2); b
 .toLatest button:hover { background: var(--hover); }
 .toLatestN { color: var(--muted); font-size: 12px; }
 .log > * { flex-shrink: 0; } /* entries keep their height; the log scrolls */
+/* Tool calls one after another sit close: a third of the log's gap between them (the log is column-reverse: the later one is above). */
+.log > :is(.trunBlock, .trun, .tline, .tool) + :is(.trunBlock, .trun, .tline, .tool) { margin-bottom: calc(var(--sp-1) - var(--sp-3)); }
 .logHead { margin-bottom: auto; display: flex; flex-direction: column; gap: var(--sp-3); } /* a discussion's subject (SessionTile head): the log's top, held there over a short log */
 .msg { white-space: pre-wrap; overflow-wrap: anywhere; }
 .msg.user { align-self: flex-end; max-width: min(85%, var(--measure)); padding: var(--sp-2) var(--sp-3); border-radius: var(--r-4); background: var(--user-bub); }
@@ -340,14 +342,14 @@ kbd { font-size: var(--fs-xs); padding: 0 5px; border: 1px solid var(--line2); b
 /* A tool call: a quiet card; its kind a small label, its status a word. */
 .tool { flex: none; border: 1px solid var(--line); border-radius: var(--r-3); overflow: hidden; font-size: var(--fs-ui); line-height: var(--lh-ui); } /* the log is a flex column: never squashed */
 .tool.failed { border-color: var(--line); } /* a failed call is routine (a grep with no match): it does not shout */
-.toolHead { display: flex; align-items: baseline; gap: var(--sp-2); padding: 6px var(--sp-3); }
+.toolHead { display: flex; align-items: baseline; gap: var(--sp-2); padding: 3px var(--sp-2); }
 .ttitle { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
 .tkind { flex: 0 0 auto; padding: 0; font-size: var(--fs-xs); font-weight: 500; letter-spacing: .04em; text-transform: uppercase; color: var(--faint); }
 .tkind.edit, .tkind.delete, .tkind.move { color: #b9a36f; }
 .tkind.execute { color: #8a9cbf; }
 .tstat { flex: 0 0 auto; font-size: var(--fs-xs); color: var(--faint); }
-.tcmd { padding: 0 var(--sp-3) 6px; color: var(--text-2); white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--fs-mono); line-height: var(--lh-mono); }
-.toolBody { padding: var(--sp-2) var(--sp-3); border-top: 1px solid var(--line); white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text-2); background: var(--sunken); max-height: 40vh; overflow: auto; font-size: var(--fs-mono); line-height: var(--lh-mono); }
+.tcmd { padding: 0 var(--sp-2) 3px; color: var(--text-2); white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--fs-mono); line-height: var(--lh-mono); }
+.toolBody { padding: var(--sp-1) var(--sp-2); border-top: 1px solid var(--line); white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text-2); background: var(--sunken); max-height: 40vh; overflow: auto; font-size: var(--fs-mono); line-height: var(--lh-mono); }
 .tmore { display: block; margin-top: var(--sp-1); border: 0; padding: 2px 0; color: var(--accent); font-size: var(--fs-sm); font-family: var(--font-ui); }
 .tdiff { border-top: 1px solid var(--line); }
 .tdiffHead { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-1) var(--sp-3); }
@@ -378,7 +380,7 @@ kbd { font-size: var(--fs-xs); padding: 0 5px; border: 1px solid var(--line2); b
 .tchev { flex: none; width: 1em; color: var(--faint); font-size: var(--fs-xs); text-align: center; }
 /* No box, no bar: a run is a quiet line in the transcript (docs/dun-acp.md, "Tool call groups"). */
 .trunBlock { flex: none; display: flex; flex-direction: column; font-size: var(--fs-ui); line-height: var(--lh-ui); }
-.trunHead, .tlineHead { display: flex; align-items: center; gap: var(--sp-2); min-height: 26px; padding-right: var(--sp-1); border-radius: var(--r-2); }
+.trunHead, .tlineHead { display: flex; align-items: center; gap: var(--sp-2); min-height: 22px; padding-right: var(--sp-1); border-radius: var(--r-2); }
 .trunMain, .tlineMain { flex: 1 1 auto; min-width: 0; display: flex; align-items: baseline; gap: 6px; border: 0; border-radius: var(--r-2); background: transparent; padding: 3px var(--sp-1) 3px 0; text-align: left; cursor: pointer; white-space: nowrap; }
 .trunMain:hover, .tlineMain:hover { background: transparent; }
 .trunHead:hover, .tlineHead:hover { background: var(--hover); }
@@ -405,8 +407,8 @@ button.tfailMark:hover, button.tfailMark:focus-visible { color: var(--bad); back
 .tflash { animation: tflash 1.2s ease-out 1; }
 @keyframes tflash { from { box-shadow: 0 0 0 3px color-mix(in srgb, var(--bad) 25%, transparent); } to { box-shadow: 0 0 0 3px transparent; } }
 @media (prefers-reduced-motion: reduce) { .tflash { animation: none; } }
-.trunShown, .trunRows { display: flex; flex-direction: column; gap: 2px; padding-left: calc(1em + 6px); }
-.trunRows .tool { margin: 2px 0; }
+.trunShown, .trunRows { display: flex; flex-direction: column; gap: 0; padding-left: calc(1em + 6px); }
+.trunRows .tool { margin: 1px 0; }
 .tline .ttitle { color: var(--text-2); }
 .tline .tlineMain .ttitle { white-space: nowrap; }
 .tchip { flex: none; padding: 0 6px; border: 1px solid var(--line2); border-radius: 9px; font-size: var(--fs-xs); line-height: 16px; color: var(--muted); background: transparent; white-space: nowrap; }
@@ -421,7 +423,7 @@ button.tchip:hover { color: var(--text); border-color: var(--accent); }
 .tline.failed .ttitle { color: var(--text-2); }
 .tline .tcount { flex: none; font-size: var(--fs-xs); }
 .tline .tstat.completed { color: var(--ok); opacity: .8; }
-.tfail { margin: 0 var(--sp-3) 4px calc(1em + 6px); color: var(--muted); font-size: calc(var(--fs-mono) - 1px); }
+.tfail { margin: 0 var(--sp-2) 2px calc(1em + 6px); color: var(--muted); font-size: calc(var(--fs-mono) - 1px); }
 /* Long content scrolls in place: a box of at most 2/5 of the screen that
    follows its bottom (tools/hold.ts); a fade at an edge says there is more. */
 .sbox { max-height: 40vh; overflow: auto; }
