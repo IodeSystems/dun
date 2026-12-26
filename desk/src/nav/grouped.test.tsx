@@ -117,7 +117,7 @@ describe("the side bar grouped by what was asked", () => {
     setGrouping(true);
     act(() => root.render(<SideNav variant="rail" />));
     await flush();
-    expect(headings()).toEqual(["Needs you", "docs", "api", "build", "web", "Your asks", "Tasks", "Hosts"]); // no Earlier: each folder holds its recent rows
+    expect(headings()).toEqual(["Needs you", "Your asks", "Tasks", "Active", "docs", "api", "build", "web", "Hosts"]); // Your asks and Tasks above, the folders under Active; no Earlier: each folder's recent rows are in Recent's pane
     expect(el.querySelector('[data-sec="needs"] .navSecCount')?.textContent).toBe("2");
     // Needs you: each with its folder, the host's signal, and its act on the right; in the order first seen.
     expect(rowsOf(el.querySelector('[data-sec="needs"]'))).toEqual([
@@ -213,7 +213,7 @@ describe("groupedNav", () => {
 });
 
 describe("the grouped bar's Recent", () => {
-  it("is one pane after the folders: each folder's recent rows under its name, dimmed; one search over all", async () => {
+  it("is one pane after the folders: each folder's recent rows under its name, dimmed; one search over every row on the bar", async () => {
     desk();
     records();
     setActiveCount(0); // only what needs the person is Active: the ask layer's two
@@ -233,10 +233,14 @@ describe("the grouped bar's Recent", () => {
         Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(q, v);
         q.dispatchEvent(new Event("input", { bubbles: true }));
       });
-    type("BUILD"); // its folder, case aside
-    expect(lines()).toEqual(["# build", "build log"]);
-    type("the form"); // its line
-    expect(lines()).toEqual(["# api", "Fix the login"]);
+    type("API"); // a folder's name: its group's header, not searched while grouped
+    expect(lines()).toEqual([]);
+    expect(pane.textContent).toContain("None match.");
+    type("the form"); // its line: the whole name, no folder's header above it
+    expect(lines()).toEqual(["api Fix the login"]);
+    type("RATE"); // every row on the bar: an active one too, first, not dimmed
+    expect(lines()).toEqual(["api Add rate limits"]);
+    expect(pane.querySelector(".navSess.dim")).toBeNull();
     act(() => void q.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
     expect(q.value).toBe("");
     expect(lines()).toEqual(["# api", "Fix the login", "# build", "build log"]);

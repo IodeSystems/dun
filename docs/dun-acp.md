@@ -3971,7 +3971,10 @@ gateway's (The side bar's data, below).
 - **The top row**: the hide toggle (Ctrl/Cmd+B as before; the edge still
   drags it wider, NavResize.tsx), **Switch to…** with the palette's key,
   and **+** (a new session like the focused one). The phone's drawer has
-  Switch to… and + (it closes by the scrim, Esc, Back or a swipe).
+  Switch to… and + (it closes by the scrim, Esc, Back or a swipe). The
+  side bar's settings are in the Keyboard shortcuts table, found in the
+  switcher (by name, or ?), on the phone as on the desktop (Back closes
+  it there).
 - **Usage & Cost**: above Waiting on you, beside **Overview**, a single
   row that is one click from the window in both places the side bar is
   drawn (the rail and the phone's drawer, which closes on the click):
@@ -4005,8 +4008,9 @@ gateway's (The side bar's data, below).
       Active's count of them: 10 by default, a setting beside the
       others ("Active: the latest N sessions", `dun-acp.navActive`).
       The heading's + (on hover) starts a session.
-    - **Active's two sorts**, the person's pick: a quiet word in its
-      heading, **last seen** (the default) or **last activity**; a click
+    - **Active's two sorts**, the person's pick: a quiet word after its
+      name, "Active · **last seen**" (the default) or "Active · **last
+      activity**", the count at the right; a click
       picks the other, kept in this browser (`dun-acp.navSort`). Last
       seen is when the person last looked at the row: opened it, or had
       it as the focused window while the page was visible (`seen.ts`,
@@ -4020,13 +4024,20 @@ gateway's (The side bar's data, below).
       the end.
     - **Recent**: the rest, cleared (done; closed with Close…, which
       before was in no section; with the layer on, an ask done) or past
-      Active's count. **Not a fold but a pane**: it takes the rest of the
-      session area, above the line that drags, a few rows at least, and
-      scrolls on its own while what is above it stays in view (that
-      scrolls only when it outgrows the room). Under its heading a
-      search finds its rows by title, folder (name or path) or line (the
-      ask layer's, with the layer on), case aside; Escape clears it
-      (the drawer stays open), "None match." when none does. Shown
+      Active's count. **Not a fold but a pane**: the session area is
+      split, what is above Recent (Waiting on you or Needs you, Your
+      asks, Tasks, Pinned, Active) as tall as it is up to 60% of the
+      area, scrolling past that, and Recent the rest, never under 40%
+      while it has rows; its heading and search stay at its top while
+      its rows scroll. Each part fades at its foot while it has more
+      below, so no row ends on a hard edge. Under its heading **a
+      search over the bar's rows** (a quiet underlined field, no box):
+      while a query is typed the pane lists every row on the bar it
+      finds, those above Recent first (marked as they are there), then
+      Recent's, dimmed; by title or line (the ask layer's, with the
+      layer on), case aside, and by folder (name or path) too with
+      grouping off; Escape or its × clears it (the drawer stays open),
+      "None match." when none does. Shown
       whole, no cap, newest first by last update or the person's last
       use, dimmed (whole again under the pointer). A row there opens,
       pins and is reviewed as any row. It ends with **All sessions · N**
@@ -4048,13 +4059,18 @@ gateway's (The side bar's data, below).
       pinned one is in Recent, not Pinned. Only the person's Remove or
       Delete takes a row off the bar.
   - **Grouped by what was asked** (the setting, `grouping.ts`): Needs
-    you, Pinned, then under a quiet Active line (its sort at the right)
-    each folder under its indentless header with its active rows (a
-    folder with none is drawn only when pinned), New session…, Your asks
-    and Tasks; then Recent's one pane, each folder's recent rows under
-    the folder's name (an indentless context line), dimmed, with one
-    search over all, and All sessions · N at its end. Active's count is
-    for the whole folder set, not each folder. There is no Earlier.
+    you, Your asks and Tasks, Pinned, then Active, a section as the flat
+    bar's (its sort after its name), holding each folder under its
+    header with its active rows (a folder with none is drawn only when
+    pinned; its + starts a session there); then Recent's one pane, each
+    folder's recent rows under the folder's name, dimmed, and All
+    sessions · N at its end. Folder headers are set apart by weight and
+    space, their names at the rows' titles' edge, in Active and in
+    Recent alike. Under its folder's header a row's name is its title
+    alone; one whose title is only the folder's name shows its line in
+    its place, else a dimmed "session". The search lists what it finds
+    with each row's whole name. Active's count is for the whole folder
+    set, not each folder. There is no Earlier.
 - **A session's row**: its status icon (11px; 13px on the phone) in the
   heading chevron's column; its name, its folder (faint) then its title
   in three words at most; its cost at the right ("$1.84"; an estimate

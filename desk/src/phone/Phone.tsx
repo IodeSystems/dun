@@ -28,6 +28,8 @@ import { closedRows } from "../sessions";
 import { setFallback, useBackLayer, useDeskLayers } from "../back";
 import * as store from "../store";
 import { Switcher } from "../Switcher";
+import { KeysHelp } from "../keymap/KeysUI";
+import * as kui from "../keymap/ui";
 import { FilesTile } from "../tiles/FilesTile";
 import { HostWindow } from "../tiles/HostWindow";
 import { NewHost } from "../tiles/NewHost";
@@ -221,6 +223,7 @@ export function Phone() {
   useBackLayer(overview, () => setOverview(false));
   useBackLayer(drawer, closeDrawer);
   useBackLayer(settings, () => setSettings(false));
+  useBackLayer(kui.useUI((u) => u.help), () => kui.openHelp(false)); // the Keyboard shortcuts table, the side bar's settings in it (the switcher's Keyboard shortcuts, as on the desktop)
   useEffect(() => {
     setFallback(() => {
       if (!hasHistory()) return false;
@@ -395,6 +398,7 @@ export function Phone() {
       <ForkAsk />
       <MCPPanel />
       <ShareDialogs />
+      <KeysHelp />
       <Drawer open={drawer} onOpen={openDrawer} onClose={closeDrawer} />
       <SessionSheet />
       {settings && win?.kind === "session" && <SettingsSheet skey={winSessionKey(win)} onClose={() => setSettings(false)} />}

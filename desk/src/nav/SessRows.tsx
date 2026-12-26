@@ -211,7 +211,8 @@ export function rowLine(n: NavSession, now: number): string {
 /**
  * How a row shows with the side bar grouped by what was asked (grouping.ts,
  * SideNav.tsx); none: today's row. label: "short" under its folder's header
- * (its title alone), "dot" in Needs you ("web · Summarize the work"); brief:
+ * (its title alone; one whose title is only the folder's name, its line,
+ * else a dimmed "session"), "dot" in Needs you ("web · Summarize the work"); brief:
  * no line (a row that needs the person, in its folder: its line is in Needs
  * you); mark, line, meta and act are the ask layer's (askrows.ts): its
  * state's icon, the host's signal, a word at the right in the cost's place,
@@ -244,7 +245,12 @@ export function SessRow({ n, onOpen, ask, now = Date.now(), tree, show }: { n: N
   const mode = useSnippetMode();
   useFavorites(); // the pin follows the list
   const activity = show?.mark ?? n.activity;
-  const line = show?.brief ? "" : showsSnippet(mode, activity === "waiting" ? "waiting" : n.status) ? (show?.line ?? rowLine(n, now)) : "";
+  // Under its folder's header (label short) a row whose title is only the
+  // folder's name says nothing by it: its line is its name, on one line,
+  // else a dimmed "session".
+  const bare = show?.label === "short" && !n.short;
+  const own = bare ? (show?.line ?? rowLine(n, now)) : "";
+  const line = show?.brief || own ? "" : showsSnippet(mode, activity === "waiting" ? "waiting" : n.status) ? (show?.line ?? rowLine(n, now)) : "";
   const { handlers, dx } = useRowTouch(n.key, n.held); // one the desk does not hold is not in its list to remove
   const open = u.swiped === n.key;
   const offset = dx !== null ? rowOffset(dx, open) : open ? -ACTION_W : 0;
@@ -286,7 +292,7 @@ export function SessRow({ n, onOpen, ask, now = Date.now(), tree, show }: { n: N
           <StatusIcon activity={activity} bad={n.status === "disconnected"} sub={sub} />
           <span className="navName">
             {show?.label === "short" ? (
-              <span className="navLabel">{n.short || n.title}</span>
+              <span className="navLabel">{bare ? own || <span className="navFolder">session</span> : n.short}</span>
             ) : (
               <span className="navLabel">
                 <span className="navFolder">{n.folder}</span>

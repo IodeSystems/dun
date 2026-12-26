@@ -94,7 +94,7 @@ person is, at any moment, of what is moving and what needs them.
        (when the session last did something).
      - Recent is not a fold (Carl 2026-12-26: "No fold, pane and
        search"): it is a pane to work in, the rest of the bar, scrolling
-       on its own, with a search over its rows; whole, newest first by
+       on its own, with a search over the bar's rows; whole, newest first by
        last update or interaction, no cap. A row there opens, is
        reviewed, is pinned, or is pulled back to Active (as the latest;
        the oldest of Active's count goes to Recent).

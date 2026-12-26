@@ -432,11 +432,18 @@ export function tiered(m: Pick<NavModel, "waiting" | "rest">, o: TierOpts = {}):
   return { active: p.active.map((r) => r.n), recent: p.recent.map((r) => r.n) };
 }
 
-/** Whether Recent's search q finds row n: in its title, its folder (name or path) or its line (shown, the ask layer's when it has one), case aside; an empty q finds every row. */
-export function recentMatch(n: Pick<NavSession, "title" | "folder" | "short" | "line" | "snippet" | "s">, q: string, shown = ""): boolean {
+/**
+ * Whether the side bar's search q finds row n (Recent's pane, a search over
+ * the bar's rows): in its title or its line (shown, the ask layer's when it
+ * has one), case aside, and with folders in its folder (name or path) too;
+ * grouped (folders false) the folder is its group's header, so a title that
+ * is only the folder's name is not searched. An empty q finds every row.
+ */
+export function barMatch(n: Pick<NavSession, "title" | "folder" | "short" | "line" | "snippet" | "s">, q: string, shown = "", folders = true): boolean {
   const w = q.trim().toLowerCase();
   if (!w) return true;
-  return [n.title, n.short, n.folder, n.s.cwd, n.line, n.snippet, shown].some((t) => !!t && t.toLowerCase().includes(w));
+  const title = folders || n.title.trim() !== n.folder ? n.title : "";
+  return [title, n.short, n.line, n.snippet, shown, ...(folders ? [n.folder, n.s.cwd] : [])].some((t) => !!t && t.toLowerCase().includes(w));
 }
 
 export interface NewTarget {

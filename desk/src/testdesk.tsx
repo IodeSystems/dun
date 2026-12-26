@@ -183,7 +183,7 @@ export async function groupedWorks() {
   const rows = labels(g!);
   expect(rows.findIndex((t) => t.includes(PLAIN))).toBeGreaterThan(0);
   expect(rows.some((t) => t.includes(CLOSED))).toBe(false);
-  expect(nav.querySelector(".navActiveHead .navSort")?.textContent).toBe("last seen");
+  expect(nav.querySelector('[data-sec="active"] .navSort')?.textContent).toBe("last seen");
   const recent = nav.querySelector('[data-sec="recent"]')!;
   expect(recent.querySelector(".navPaneFolder")?.textContent).toBe("login");
   expect(labels(recent).some((t) => t.includes(CLOSED))).toBe(true);

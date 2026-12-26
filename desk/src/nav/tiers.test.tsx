@@ -205,7 +205,7 @@ describe("Recent, grouped by what was asked", () => {
     pointer("pointerout");
     act(() => vi.advanceTimersByTime(REST_MS));
     expect(inGroups()).not.toContain("b");
-    expect(inRecent()).toEqual(["b"]);
+    expect(inRecent()).toEqual(["session"]); // under its folder's name: a title that is only the folder's says nothing, no line either
     expect(el.querySelector('[data-sec="recent"] .navPaneFolder')?.textContent).toBe("b");
   });
 });

@@ -1,0 +1,202 @@
+{
+ "name": "sidebar-layout",
+ "kind": "desk",
+ "stub": "play",
+ "scenario": "asks-chat-first",
+ "fixtures": [
+  "many",
+  "site",
+  "perf"
+ ],
+ "role": "the owner of the folders notes, site and work, at the desk in your browser; you have used it before",
+ "goal": "Look over the side bar: Pinned, Active, Recent, its search, Active's sort, and grouped by what was asked.",
+ "sizes": [
+  "390x844",
+  "1440x900",
+  "1440x600"
+ ],
+ "about": "Layout check of the side bar: the session area split, Recent and its search, Active's sort, grouped; at the phone, the desktop and a short desktop.",
+ "steps": [
+  {
+   "id": "flat",
+   "promise": "The side bar, grouping off.",
+   "actions": [
+    {
+     "open": "/"
+    },
+    {
+     "wait_for": "Nothing open",
+     "optional": true,
+     "timeout_ms": 8000
+    },
+    {
+     "click": {
+      "name": "Skip",
+      "role": "button"
+     },
+     "optional": true
+    },
+    {
+     "click": {
+      "name": "Menu",
+      "role": "button"
+     },
+     "if": "phone"
+    },
+    {
+     "wait_for": "Recent"
+    }
+   ]
+  },
+  {
+   "id": "sort-toggled",
+   "promise": "Active's sort switched.",
+   "actions": [
+    {
+     "click": {
+      "name": "Active sorted by",
+      "role": "button"
+     },
+     "optional": true
+    }
+   ]
+  },
+  {
+   "id": "search",
+   "promise": "Recent's search with text in it.",
+   "actions": [
+    {
+     "click": {
+      "name": "Search the side bar",
+      "role": "searchbox"
+     }
+    },
+    {
+     "type": "launch"
+    }
+   ]
+  },
+  {
+   "id": "switcher",
+   "promise": "the switcher with Keyboard typed",
+   "actions": [
+    {
+     "open": "/"
+    },
+    {
+     "wait_for": "Nothing open",
+     "optional": true,
+     "timeout_ms": 8000
+    },
+    {
+     "click": {
+      "name": "Skip",
+      "role": "button"
+     },
+     "optional": true
+    },
+    {
+     "click": {
+      "name": "Menu",
+      "role": "button"
+     },
+     "if": "phone"
+    },
+    {
+     "click": {
+      "name": "Switch to\u2026",
+      "role": "button"
+     }
+    },
+    {
+     "wait_for": {
+      "name": "Switch to",
+      "role": "combobox"
+     },
+     "optional": true,
+     "timeout_ms": 5000
+    },
+    {
+     "click": {
+      "name": "Switch to",
+      "role": "combobox",
+      "exact": true
+     },
+     "optional": true
+    },
+    {
+     "click": {
+      "name": "Switch to",
+      "role": "textbox",
+      "exact": true
+     },
+     "optional": true
+    },
+    {
+     "type": "Keyboard"
+    }
+   ]
+  },
+  {
+   "id": "grouped",
+   "promise": "The side bar, grouped by what was asked.",
+   "actions": [
+    {
+     "click": {
+      "name": "Keyboard shortcuts",
+      "role": "option"
+     }
+    },
+    {
+     "wait_for": "Group by what was asked"
+    },
+    {
+     "click": {
+      "name": "Group by what was asked",
+      "role": "checkbox"
+     }
+    },
+    {
+     "click": {
+      "name": "Done",
+      "role": "button",
+      "exact": true
+     },
+     "optional": true
+    },
+    {
+     "key": "Escape"
+    },
+    {
+     "click": {
+      "name": "Menu",
+      "role": "button"
+     },
+     "if": "phone",
+     "optional": true
+    },
+    {
+     "wait_for": "Pinned",
+     "optional": true,
+     "timeout_ms": 5000
+    }
+   ]
+  },
+  {
+   "id": "grouped-search",
+   "promise": "Grouped, Recent's search with text in it.",
+   "actions": [
+    {
+     "click": {
+      "name": "Search the side bar",
+      "role": "searchbox"
+     },
+     "optional": true
+    },
+    {
+     "type": "note"
+    }
+   ]
+  }
+ ]
+}
