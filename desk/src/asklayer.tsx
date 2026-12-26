@@ -14,13 +14,13 @@ import { reportBoundary } from "./debug/reports";
 
 /**
  * An ask part of a base surface: on a throw, fallback (nothing by default)
- * in its place, the rest as it is. Children given as a function are
+ * in its place, the rest as it is; onError told once it is caught. Children given as a function are
  * computed inside the boundary: what a parent's JSX computes is its own
  * render's, outside any boundary under it.
  */
-export function AskLayer({ where, fallback = null, children }: { where: string; fallback?: ReactNode; children: ReactNode | (() => ReactNode) }) {
+export function AskLayer({ where, fallback = null, onError, children }: { where: string; fallback?: ReactNode; onError?: (e: Error) => void; children: ReactNode | (() => ReactNode) }) {
   return (
-    <Boundary where={"ask layer: " + where} fallback={fallback}>
+    <Boundary where={"ask layer: " + where} fallback={fallback} onError={onError}>
       {typeof children === "function" ? <Draw f={children} /> : children}
     </Boundary>
   );

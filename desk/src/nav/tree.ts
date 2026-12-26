@@ -12,10 +12,10 @@ import type { Activity } from "../recent";
 import { shortTarget, type Move, type Plan, type PlanAsk, type StepStatus, type TrackedStep } from "../plans/plans";
 import type { NavModel, NavSession } from "./model";
 
-/** One item of a session's tree: a tracked step, or a sub-agent that works none. */
+/** One item of a session's tree: a tracked step, or a sub-agent that works none; in an ask's tree (asktree.ts) also a stream, a chat it started in a folder of its own. */
 export interface TreeItem {
   key: string;
-  kind: "step" | "agent";
+  kind: "step" | "agent" | "stream";
   host: string;
   /** Its name: a title of three words at most (the names rule); full is its whole title. */
   title: string;
@@ -34,6 +34,12 @@ export interface TreeItem {
   was?: string;
   /** A step's: its watch's command before the latest retarget, short (shortTarget). */
   retargeted?: string;
+  /** An ask's tree (asktree.ts): the folder it runs in, by name, when not its parent's (a stream; a step's owner there), drawn before its title. */
+  folder?: string;
+  /** An ask's tree: a running step's clock (box.ts), its time against its box at its right. */
+  box?: { started?: string; boxAt?: string };
+  /** An ask's tree: more words for its tip and label: how a closed step ended, why, what it wrote. */
+  about?: string[];
   children: TreeItem[];
 }
 
@@ -115,7 +121,7 @@ export function treeOpens(it: TreeItem): TreeOpen | undefined {
 
 /** A step's icon in the session icons' legend (SessRows.tsx StatusIcon). */
 export function stepActivity(it: Pick<TreeItem, "status" | "move" | "activity" | "kind">): Activity {
-  if (it.kind === "agent") return it.activity ?? "your-turn";
+  if (it.kind !== "step") return it.activity ?? "your-turn";
   if (it.status === "done") return "done";
   if (it.status === "dropped") return "your-turn";
   if (it.move === "you") return "waiting";

@@ -48,7 +48,8 @@ import { setNavMode, useNavMode } from "./modes";
 import { NavFoot } from "./NavEnds";
 import { AskLayer, askSafe } from "../asklayer";
 import { dundIds, sessionTree, summaryText, tasksOf, type TreeItem } from "./tree";
-import { openItem, SessTree, TreeToggle } from "./TreeRows";
+import { askTreeKey, openItem, SessTree, TreeToggle } from "./TreeRows";
+import { askTree } from "./asktree";
 import { ProjectsView } from "../projects/ProjectsView";
 import { BackgroundSection } from "../background/Background";
 import "./nav.css";
@@ -195,31 +196,59 @@ export function SideNav({ variant, onDone }: SideNavProps) {
   const menu = <SessMenu sessions={[...listed, ...m.sessions.filter((n) => !listed.includes(n))]} onOpen={(n) => openSession(n)()} />;
   // Each session's tracked work (tree.ts): its plans' tracked steps and its sub-agents, shut until its count is clicked.
   const treeOf = (n: NavSession): TreeItem[] => askSafe("side bar: a session's tree", () => sessionTree(n.s.host, dundIds(n, plans.plans), plans.plans, m.subsOf[n.key] ?? []), []);
+  // Grouped by what was asked, an ask's row has the ask's tree from the
+  // model in its place (asktree.ts; phase c), shown until the person folds
+  // it; with nothing there, or a throw computing or drawing it, today's.
+  const [brokenTrees, setBrokenTrees] = useState<ReadonlySet<string>>(() => new Set());
+  const askTreeOf = (n: NavSession): TreeItem[] => (byChat ? askSafe("side bar: an ask's tree", () => {
+    const a = askOfRow(byChat, n);
+    return a ? askTree(a, byChat) : [];
+  }, []) : []);
   const openTree = (it: TreeItem) => done(() => openItem(it, how))();
-  const rows = (ns: NavSession[], showOf?: (n: NavSession) => RowShow) => (
+  const baseTree = (n: NavSession, items: TreeItem[], tkey: string) => ({
+    toggle: items.length ? (
+      <AskLayer key="today" where="side bar: a session's tree">
+        <TreeToggle tkey={tkey} items={items} name={n.short ? `${n.folder} ${n.short}` : n.folder} />
+      </AskLayer>
+    ) : undefined,
+    list: (
+      <AskLayer key="today" where="side bar: a session's tree">
+        <SessTree tkey={tkey} items={items} onOpen={openTree} />
+      </AskLayer>
+    ),
+  });
+  // repeat: a row Needs you repeats from its folder; an ask's tree is drawn once, in the folder.
+  // A row whose ask's tree threw drawing has today's tree, its count and its rows both, for the page's life.
+  const treeBroke = (key: string) => () => setBrokenTrees((b) => (b.has(key) ? b : new Set(b).add(key)));
+  const treeParts = (n: NavSession, repeat: boolean) => {
+    const today = () => baseTree(n, treeOf(n), "sess:" + n.key);
+    const asked = brokenTrees.has(n.key) ? [] : askTreeOf(n);
+    if (!asked.length) return today();
+    if (repeat) return { toggle: undefined, list: null };
+    const tkey = askTreeKey(n.key);
+    const name = n.short ? `${n.folder} ${n.short}` : n.folder;
+    return {
+      toggle: (
+        <AskLayer key="asked" where="side bar: an ask's tree" onError={treeBroke(n.key)}>
+          <TreeToggle tkey={tkey} items={asked} name={name} />
+        </AskLayer>
+      ),
+      list: (
+        // its own key: today's in its place after a throw is a new boundary, not this one still failed
+        <AskLayer key="asked" where="side bar: an ask's tree" onError={treeBroke(n.key)}>
+          <SessTree tkey={tkey} items={asked} onOpen={openTree} />
+        </AskLayer>
+      ),
+    };
+  };
+  const rows = (ns: NavSession[], showOf?: (n: NavSession) => RowShow, repeat = false) => (
     <ul className="navList">
       {ns.map((n) => {
-        const items = treeOf(n);
-        const tkey = "sess:" + n.key;
+        const t = treeParts(n, repeat);
         return (
           <Fragment key={n.key}>
-            <SessRow
-              n={n}
-              onOpen={openSession(n)}
-              ask={ui.ask}
-              now={now}
-              show={showOf?.(n)}
-              tree={
-                items.length ? (
-                  <AskLayer where="side bar: a session's tree">
-                    <TreeToggle tkey={tkey} items={items} name={n.short ? `${n.folder} ${n.short}` : n.folder} />
-                  </AskLayer>
-                ) : undefined
-              }
-            />
-            <AskLayer where="side bar: a session's tree">
-              <SessTree tkey={tkey} items={items} onOpen={openTree} />
-            </AskLayer>
+            <SessRow n={n} onOpen={openSession(n)} ask={ui.ask} now={now} show={showOf?.(n)} tree={t.toggle} />
+            {t.list}
           </Fragment>
         );
       })}
@@ -616,7 +645,7 @@ function Section({ id, name, count, open, act, cls, extra, children }: { id: Sec
  */
 function GroupedSessions({ gr, rows, sec, askOf, queue, asksPins, hand, how, done, all, sort, plus }: {
   gr: Grouped;
-  rows: (ns: NavSession[], showOf?: (n: NavSession) => RowShow) => ReactNode;
+  rows: (ns: NavSession[], showOf?: (n: NavSession) => RowShow, repeat?: boolean) => ReactNode;
   sec: Sec;
   askOf: (n: NavSession) => RowAsk | undefined;
   queue: QueueItem[];
@@ -670,7 +699,7 @@ function GroupedSessions({ gr, rows, sec, askOf, queue, asksPins, hand, how, don
         count,
         count > 0 ? (
           <>
-            {gr.needs.length > 0 && rows(gr.needs, needsShow)}
+            {gr.needs.length > 0 && rows(gr.needs, needsShow, true)}
             {rest.length > 0 && (
               <AskLayer where="side bar: Needs you">
                 {() => (

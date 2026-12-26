@@ -1,27 +1,40 @@
 // A session's tracked work in the side bar (tree.ts): the quiet count on
 // its row that opens and shuts the tree, and the tree's rows under it,
-// each indented by its depth. Every tree starts shut and nothing opens one
-// by itself (docs/decisions.md "The side bar shows only signals"). A click
-// on an item opens the chat of whoever works it (store.openAgent), or, a
-// step nobody works, its place in its plan.
+// each indented by its depth. Today's tree starts shut and nothing opens
+// one by itself (docs/decisions.md "The side bar shows only signals"). An
+// ask's tree (asktree.ts, the side bar grouped by what was asked) starts
+// shown under its row, its nested levels shut, and only the person folds
+// or opens it: a state change, the ask done among them, leaves it as it is
+// (docs/notes/desk-asks.md phase c). A click on an item opens the chat of
+// whoever works it (store.openAgent), or, a step nobody works, its place
+// in its plan.
 
 import { useSyncExternalStore } from "react";
 import * as store from "../store";
 import { StatusIcon } from "./SessRows";
+import { boxOf, useBoxNow } from "./box";
 import { moveWord, stepActivity, treeCount, treeOpens, type TreeItem } from "./tree";
 
-// The trees open now, by key (a session row's, or a nested item's): none at first, none kept across a reload.
-let opened = new Set<string>();
+/** The key of an ask's tree under its row (its row's key after it): shown until the person folds it. */
+export const askTreeKey = (rowKey: string) => "ask:" + rowKey;
+
+// How each tree starts: an ask's tree under its row shown, every other shut.
+const startsOpen = (key: string) => key.startsWith("ask:");
+
+// The person's folds, by key (a session row's, or a nested item's): none at first, none kept across a reload.
+let folds = new Map<string, boolean>();
 const subs = new Set<() => void>();
 
+const isOpenNow = (key: string) => folds.get(key) ?? startsOpen(key);
+
 export function toggleTree(key: string) {
-  opened = new Set(opened);
-  if (!opened.delete(key)) opened.add(key);
+  folds = new Map(folds);
+  folds.set(key, !isOpenNow(key));
   for (const f of subs) f();
 }
 
 export function resetTreesForTest() {
-  opened = new Set();
+  folds = new Map();
   for (const f of subs) f();
 }
 
@@ -31,8 +44,8 @@ export function useTreeOpen(key: string): boolean {
       subs.add(f);
       return () => subs.delete(f);
     },
-    () => opened.has(key),
-    () => false,
+    () => isOpenNow(key),
+    () => startsOpen(key),
   );
 }
 
@@ -93,17 +106,24 @@ const moveTips: Record<string, string> = { you: "waiting on you", someone: "wait
 
 function TreeRow({ it, depth, onOpen }: { it: TreeItem; depth: number; onOpen: (it: TreeItem) => void }) {
   const word = moveWord(it);
+  const now = useBoxNow(!!it.box);
+  const box = it.box ? boxOf(it.box, now) : undefined;
   const go = treeOpens(it);
   const tkey = "item:" + it.host + "\n" + it.key;
-  const whose = !go ? "" : "agent" in go ? (it.kind === "agent" ? "opens its chat" : "opens the chat of whoever works it") : "opens its place in the plan";
-  const tip = [it.full, it.was && "was " + it.was, it.kind === "agent" ? "sub-agent" : it.status, word && moveTips[word], it.retargeted && "retargeted from " + it.retargeted, whose].filter(Boolean).join(" · ");
+  const whose = !go ? "" : "agent" in go ? (it.kind !== "step" ? "opens its chat" : "opens the chat of whoever works it") : "opens its place in the plan";
+  const kindWord = it.kind === "agent" ? "sub-agent" : it.kind === "stream" ? "" : it.status;
+  const tip = [it.folder && it.kind === "step" ? it.full + " · by " + it.folder : it.full, it.was && "was " + it.was, kindWord, ...(it.about ?? []), word && moveTips[word], box?.text, it.retargeted && "retargeted from " + it.retargeted, whose].filter(Boolean).join(" · ");
   return (
     <li className="navTreeItem" style={{ ["--depth" as string]: depth }}>
       <div className="navTreeLine">
         <button className={"navB navTreeRow" + (it.status === "done" || it.status === "dropped" ? " quiet" : "")} onClick={() => onOpen(it)} title={tip} aria-label={tip} disabled={!go}>
           <StatusIcon activity={stepActivity(it)} />
-          <span className="navT">{it.title}</span>
-          {word && <span className={"navM" + (it.move === "you" ? " navAsks" : "")}>{word}</span>}
+          <span className="navT">
+            {it.folder && <span className="navFolder">{it.folder}</span>}
+            {it.folder && it.title ? " " : ""}
+            {it.title}
+          </span>
+          {word ? <span className={"navM" + (it.move === "you" ? " navAsks" : "")}>{word}</span> : box && <span className={"navM" + (box.past ? " navPast" : "")}>{box.text}</span>}
         </button>
         {it.retargeted && <div className="navTreeNote">retargeted from {it.retargeted}</div>}
         <TreeToggle tkey={tkey} items={it.children} name={it.title} />

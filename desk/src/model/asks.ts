@@ -162,6 +162,7 @@ export function asksFromModels(contexts: Context[], models: Record<string, HostM
       const c = r.body as ChatBody;
       n = { host, id, open: openOf(recs, id), cwd: c.cwd, row: rowOf(host, id, c) };
       if (c.parent) n.parent = c.parent.id;
+      if (c.light && typeof c.light.run === "string") n.light = { run: c.light.run, ...(c.light.outcome ? { outcome: c.light.outcome } : {}) };
       if (c.plan) n.plan = planOf(host, recs, recs.get(c.plan));
       nodes.set(id, n);
       return n;

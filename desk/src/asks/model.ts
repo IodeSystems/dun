@@ -32,6 +32,8 @@ export interface Node {
   parent?: string;
   row?: Logged;
   plan?: Plan;
+  /** Its chat record's light (proto.Light), the host's: run working, asking, idle or stopped; its outcome once ended. */
+  light?: { run: string; outcome?: string };
 }
 
 /** Something waiting on the person in an ask: an ask (a proposal, a question, a live request), a step waiting on them with no ask open, or one of their asks to check. */
