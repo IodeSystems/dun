@@ -88,15 +88,21 @@ person is, at any moment, of what is moving and what needs them.
      the rest: cleared (done, answered, closed) or past Active's count.
      Nothing disappears (Carl 2026-12-25: "having something I want to
      click on gone forever is bad"): a row leaves Active for Recent,
-     never off the bar. Recent is
-     not a fold: it is a list to work in, shown whole, by last update or
-     interaction, newest first, no cap; a row there opens, is reviewed,
-     is pinned, or is pulled out of Recent back to Active (as the latest;
-     the oldest of Active's count goes to Recent). A row moves between
-     the three only by being cleared, by needing the person, by Active's
-     count, or by the person's act (pin, unpin, pull out); within one it holds its place, and a state
-     change changes its mark, not its place. Only the person's remove
-     or delete takes a row off the bar.
+     never off the bar; only the person's remove or delete takes it off.
+     - Active has two sorts, the person's pick (Carl 2026-12-26): last
+       seen (when the person last looked at the row) and last activity
+       (when the session last did something).
+     - Recent is not a fold (Carl 2026-12-26: "No fold, pane and
+       search"): it is a pane to work in, the rest of the bar, scrolling
+       on its own, with a search over its rows; whole, newest first by
+       last update or interaction, no cap. A row there opens, is
+       reviewed, is pinned, or is pulled back to Active (as the latest;
+       the oldest of Active's count goes to Recent).
+     - A row moves between the three only by being cleared, by needing
+       the person, by Active's count, or by the person's act (pin, unpin,
+       pull out). Within one, a state change changes its mark, not its
+       place, except where the sort is that change (last activity); a
+       row never moves under the pointer.
    - **Grouping labels, it does not move** (Carl 2026-12-25). With the
      ask layer on, the side bar's rows are grouped by folder, in a fixed
      order (pinned folders first), and carry state, line and action; an
