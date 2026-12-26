@@ -17,7 +17,7 @@ import { askCopy } from "../plans/askcopy";
 import { ItemDiscussion } from "../plans/Discussion";
 import { ProposalDoc } from "../plans/ProposalDoc";
 import { closedLine } from "../plans/ProposalEdits";
-import { editChanges, isProposal, picksImages, plansLoaded, usePlans, type PlanAsk, type PlanSession } from "../plans/plans";
+import { askMissing, editChanges, isProposal, picksImages, usePlans, type PlanAsk, type PlanSession } from "../plans/plans";
 import { PreviewTile } from "../preview/PreviewTile";
 import { ago } from "../recent";
 import { status } from "../session";
@@ -78,7 +78,8 @@ export function ResourceWin({ win }: { win: ResWin }) {
     top = <AskTop a={a} answered={answeredNow} />;
     ver = askVersion(a, now) + (answeredNow && !a.status ? " · answered" : "");
   } else {
-    top = <p className="muted resGone">{plansLoaded(win.host) ? "This is answered or withdrawn." : "Reading it…"}</p>;
+    const why = askMissing(win.host, !!hosts.find((h) => h.name === win.host)?.reachable);
+    top = <p className="muted resGone">{why === "gone" ? "This is answered or withdrawn." : why === "unread" ? "It can't be read now: its host is not reachable, or does not list asks." : "Reading it…"}</p>;
   }
 
   return (

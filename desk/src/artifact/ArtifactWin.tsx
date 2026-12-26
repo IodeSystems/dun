@@ -9,7 +9,7 @@ import { useRef } from "react";
 import type { Win } from "../store";
 import * as store from "../store";
 import { artifactCopy, askHead } from "../plans/askcopy";
-import { plansLoaded, usePlans, type PlanAsk } from "../plans/plans";
+import { askMissing, usePlans, type PlanAsk } from "../plans/plans";
 import { DocumentPane } from "./DocumentPane";
 import { ResourceWin } from "./ResourceWin";
 
@@ -28,7 +28,7 @@ function AskArtifact({ win }: { win: Extract<Win, { kind: "artifact" }> }) {
   const a = last.current;
   const copy = a ? artifactCopy(a, win.n) : undefined;
   if (!a || !copy)
-    return <div className="pane muted">{plansLoaded(win.host) ? "This ask is answered or withdrawn." : "Reading the ask…"}</div>;
+    return <div className="pane muted">{{ gone: "This ask is answered or withdrawn.", unread: "This ask can't be read now: its host is not reachable, or does not list asks.", reading: "Reading the ask…" }[askMissing(win.host, !!hosts.find((h) => h.name === win.host)?.reachable)]}</div>;
   return (
     <div className="pane artWin" aria-label={win.name || "Artifact"}>
       <p className="plAskHead">

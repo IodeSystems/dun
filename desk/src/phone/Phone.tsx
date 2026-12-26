@@ -48,6 +48,8 @@ import { ArtifactWin } from "../artifact/ArtifactWin";
 import { PlansWin } from "../plans/PlansWin";
 import { plansNow, usePlansNow } from "../plans/plans";
 import { queueOf } from "../plans/waitqueue";
+import { askSafe } from "../asklayer";
+import { Boundary } from "../debug/Boundary";
 import { ChildTile } from "../agents/ChildTile";
 import { ToolWin } from "../tools/ToolWin";
 
@@ -268,7 +270,8 @@ export function Phone() {
   };
 
   const plans = usePlansNow();
-  const pips = pipsOf({ sessions: st.sessions, asks: plans.asks, answered: plans.answered });
+  // The asks' parts are the ask layer's (asklayer.tsx): a throw in one leaves the sessions' pips and no count.
+  const pips = askSafe("phone: the rail", () => pipsOf({ sessions: st.sessions, asks: plans.asks, answered: plans.answered }), null) ?? pipsOf({ sessions: st.sessions, asks: [], answered: [] });
   // The rail is a flex sibling of the conversation column, never an
   // overlay: .pWin (flex: 1 1 auto, min-width: 0) narrows by the rail's
   // --rw instead of anything being covered. It mounts only with live
@@ -290,7 +293,7 @@ export function Phone() {
       }}
     />
   ) : null;
-  const cl = look(st, cur ?? "", queueOf(plans.asks, plans.askSteps, [], [], plans.answered).length);
+  const cl = look(st, cur ?? "", askSafe("phone: Waiting on you's count", () => queueOf(plans.asks, plans.askSteps, [], [], plans.answered).length, 0));
   return (
     <div ref={root} className={"phone" + (kb ? " kb" : "")}>
       <header className={"pHead" + ident.className} style={ident.style} {...bar}>
@@ -338,6 +341,8 @@ export function Phone() {
           <EmptyDesk />
         ) : (
           <div key={cur} className={"pWin " + (pull ? "" : anim)} style={pull ? { transform: `translateX(${pull / 4}px)` } : undefined} onAnimationEnd={() => setAnim("")}>
+            {/* One window's failure is its own, as a tile's on the desk (App.tsx): the head, the drawer and the rest stay. */}
+            <Boundary key={cur} where={win.kind}>
             {win.kind === "host" ? (
               <HostWindow host={win.host} />
             ) : win.kind === "newhost" ? (
@@ -377,6 +382,7 @@ export function Phone() {
             ) : (
               <SessionTile skey={winSessionKey(win)} />
             )}
+            </Boundary>
           </div>
         )}
         {railSide === "right" && rail}

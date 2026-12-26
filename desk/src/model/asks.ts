@@ -177,11 +177,12 @@ export function asksFromModels(contexts: Context[], models: Record<string, HostM
       const c = r.body as ChatBody;
       const v = c.ask!;
       const root = nodeOf(r.id)!;
-      const tree = v.tree.map(nodeOf).filter((n): n is Node => !!n);
+      // A record from another build may lack a field: what is missing is drawn as none, never a throw (principle 12, "Two layers").
+      const tree = (Array.isArray(v.tree) ? v.tree : []).map(nodeOf).filter((n): n is Node => !!n);
       if (tree[0] !== root) tree.unshift(root);
       const needs: Need[] = [];
       let pending = pendOf(host, r);
-      for (const id of v.needs ?? []) {
+      for (const id of Array.isArray(v.needs) ? v.needs : []) {
         const x = recs.get(id);
         if (!x) continue; // in a later change: the state is the host's all the same
         pending ??= pendOf(host, x);
@@ -190,7 +191,7 @@ export function asksFromModels(contexts: Context[], models: Record<string, HostM
           if (a) needs.push({ kind: "ask", ask: a });
         } else if (x.type === "task") {
           const t = x.body;
-          const n = nodeOf(t.plan.replace(/^plan:/, ""));
+          const n = typeof t?.plan === "string" ? nodeOf(t.plan.replace(/^plan:/, "")) : undefined;
           const step = n?.plan?.steps.find((s: PlanStep) => s.id === t.step);
           if (n && step) needs.push({ kind: "step", node: n, step });
         } else if (x.type === "artifact" && x.kind === "request") {
@@ -222,7 +223,7 @@ export function asksFromModels(contexts: Context[], models: Record<string, HostM
         steps,
         items,
         children: childrenOf(root, tree, steps),
-        waits: (v.waits ?? []).map((id) => tree.find((n) => n.id === id)).filter((n): n is Node => !!n),
+        waits: (Array.isArray(v.waits) ? v.waits : []).map((id) => tree.find((n) => n.id === id)).filter((n): n is Node => !!n),
         linkedFrom: [],
         updated: Date.parse(c.updated ?? "") || 0,
         ...(pending ? { pending } : {}),

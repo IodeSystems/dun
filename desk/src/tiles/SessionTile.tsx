@@ -49,9 +49,10 @@ import { MakerLink } from "../tools/maker";
 import { subParent } from "../nav/tree";
 import { useChain } from "../model/chain";
 import { UpLink } from "./UpLink";
-import { AskCard } from "../plans/AskCard";
+import { AskCard, PermissionCard } from "../plans/AskCard";
+import { AskLayer, askSafe } from "../asklayer";
 import { liveAskOf, refreshPlans } from "../plans/plans";
-import { AskLine, answerNotice, autoTrace, callOutcomes, callToPerson, changesPlans, resolvedAsks, openLiveQuestion, openWaiting, useChatAsks, WaitingLink, YourAsksLink, type ChatAskLine } from "../plans/ChatAsks";
+import { AskLine as AskLineOf, answerNotice as answerNoticeOf, autoTrace, callOutcomes as callOutcomesOf, callToPerson as callToPersonOf, changesPlans as changesPlansOf, resolvedAsks as resolvedAsksOf, openLiveQuestion, openWaiting, useChatAsks, WaitingLink, YourAsksLink, type ChatAskLine } from "../plans/ChatAsks";
 import { isPersonAsk } from "../forms/form";
 
 const mac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
@@ -60,6 +61,19 @@ const nowKeys = mac ? "⌘↵" : "Ctrl+↵";
 
 /** One item of the log. Memoized: an item is a new object only when it
  *  changes (session.ts), so a streamed chunk renders the last row only. */
+// The chat's ask parts are the ask layer's (asklayer.tsx): a throw in one
+// leaves the chat as it is with no ask data, its rows, tools and composer.
+const AskLine = (p: Parameters<typeof AskLineOf>[0]) => (
+  <AskLayer where="chat: an ask's line">
+    <AskLineOf {...p} />
+  </AskLayer>
+);
+const answerNotice = (text: string) => askSafe("chat: an answer's notice", () => answerNoticeOf(text), false);
+const callToPerson = (t: Parameters<typeof callToPersonOf>[0]) => askSafe("chat: a call to the person", () => callToPersonOf(t), undefined);
+const changesPlans = (t: Parameters<typeof changesPlansOf>[0]) => askSafe("chat: a plan call", () => changesPlansOf(t), false);
+const callOutcomes = (items: Item[], tools: Record<string, ToolCall>) => askSafe("chat: the calls' outcomes", () => callOutcomesOf(items, tools), new Map<string, string>());
+const resolvedAsks = (items: Item[]) => askSafe("chat: the answered asks", () => resolvedAsksOf(items), new Map<string, string>());
+
 type RowProps = { it: Item; t?: ToolCall; cwd: string; host: string; at: number; skey: string; live?: boolean; active?: boolean; q?: QRow; /** The person's question this form line is, open now: its "open" (Waiting on you at it). */ asking?: () => void; /** A `dunctl ask` or `dunctl propose` call: its line, drawn in place of the call (callToPerson). */ askLine?: CallAsk; /** A sub-agent's first message, its brief from its parent (named): folded, it is not the person's. */ briefFrom?: string };
 /** A `dunctl ask` call's line: what it asked, and "open" or how it ended. */
 type CallAsk = { text: string; outcome?: string; onOpen?: () => void };
@@ -651,15 +665,23 @@ export function SessionTile({ skey, discussion, bare, statusInHead, about, pendi
       }}
     >
       {dropping && <div className="dropHint">Drop to attach</div>}
-      {phone && !discussion && <WaitingLink skey={skey} />}
-      {phone && !discussion && <YourAsksLink skey={skey} />}
+      {phone && !discussion && (
+        <AskLayer where="chat: its asks' links">
+          <WaitingLink skey={skey} />
+          <YourAsksLink skey={skey} />
+        </AskLayer>
+      )}
       {up.length > 0 && !discussion && !asksView && <UpLink host={s.host} up={up} phone={phone} />}
       {subOf && !discussion && (
         <p className="subOf">
           sub-agent of <MakerLink win={{ host: s.host, agent: s.agent, sessionId: subOf, cwd: s.cwd }} />
         </p>
       )}
-      {!discussion && !asksView && <InThisChat skey={skey} />}
+      {!discussion && !asksView && (
+        <AskLayer where="chat: In this chat">
+          <InThisChat skey={skey} />
+        </AskLayer>
+      )}
       <ResOpenContext.Provider value={discussion || asksView ? null : openNamed}>
       <FormHostContext.Provider value={formHost}>
         <ImageScope.Provider value={skey}>
@@ -744,7 +766,10 @@ export function SessionTile({ skey, discussion, bare, statusInHead, about, pendi
             ) : s.ask.method === "elicitation/create" ? (
               <FormCard key={s.ask.rid} ask={s.ask} agent={s.agent} where={`${sessionName(s)} (${s.agent} @ ${s.host})`} />
             ) : (
-              <AskCard key={s.ask.rid} a={liveAskOf(s, s.ask)} ask={s.ask} chat />
+              // A tool's permission is a base control: when the ask card fails, the plain one answers it.
+              <AskLayer key={s.ask.rid} where="chat: the live request" fallback={<PermissionCard ask={s.ask} cwd={s.cwd} host={s.host} skey={skey} />}>
+                {() => <AskCard a={liveAskOf(s, s.ask!)} ask={s.ask!} chat />}
+              </AskLayer>
             ))}
           {(() => {
             // The turn running now: its blocks are held (tools/hold.ts), no bounce.

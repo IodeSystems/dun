@@ -9,6 +9,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { drawerSettle } from "./model";
 import { NavHead } from "./NavEnds";
 import { SideNav } from "./SideNav";
+import { Boundary } from "../debug/Boundary";
 
 const START = 10; // px sideways before a touch is a swipe, not a tap or a scroll
 
@@ -135,7 +136,10 @@ export function Drawer({ open, onOpen, onClose }: { open: boolean; onOpen: () =>
             {...back}
           >
             <NavHead variant="drawer" onDone={onClose} />
-            <SideNav variant="drawer" onDone={onClose} />
+            {/* Its own boundary, as the desk's side bar (App.tsx): a throw in it leaves the window under it. */}
+            <Boundary where="side bar">
+              <SideNav variant="drawer" onDone={onClose} />
+            </Boundary>
           </div>
         </>
       )}

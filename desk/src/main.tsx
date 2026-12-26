@@ -15,6 +15,7 @@ import { startNotify } from "./notify";
 import { Prof } from "./debug/prof";
 import { ROOT, rec } from "./debug/recorder";
 import { Boundary } from "./debug/Boundary";
+import { setAsksView } from "./asks/toggle";
 import { buildReport, context } from "./debug/report";
 import { startShare } from "./debug/share";
 import { startErrorReports } from "./debug/reports";
@@ -98,7 +99,8 @@ if (import.meta.env.VITE_UX_STATE === "1") void import("./uxstate").then((m) => 
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
-    <Boundary where="desk">
+    {/* Try again draws Sessions: a broken Asks view, whose switch is kept in this browser, must never draw itself again (principle 12). */}
+    <Boundary where="desk" onReset={() => setAsksView(false)}>
       <Prof id={ROOT}>
         <App />
       </Prof>

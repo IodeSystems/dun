@@ -21,7 +21,8 @@ import { sessionKey, setToolTitle } from "../hosts";
 import * as store from "../store";
 import type { Ask, ToolCall } from "../session";
 import { FormCard } from "../forms/FormCard";
-import { AskCard } from "../plans/AskCard";
+import { AskCard, PermissionCard } from "../plans/AskCard";
+import { AskLayer } from "../asklayer";
 import { liveAskOf, usePlans, type PlanAsk } from "../plans/plans";
 import { durText, failText, isFailed, isRunning, kindOf } from "./groups";
 import { useTick } from "./Think";
@@ -173,8 +174,20 @@ function CallWin({ win }: { win: ToolWinProps }) {
         {took && <span>{running ? "for " + took : took}</span>}
       </div>
 
-      {mine && (mine.method === "elicitation/create" ? <FormCard key={mine.rid} ask={mine} agent={s.agent} where={`${s.agent} @ ${s.host}`} /> : <AskCard key={mine.rid} a={liveAskOf(s, mine)} ask={mine} chat />)}
-      {theirs && <AskCard a={theirs} chat />}
+      {/* A tool's permission is a base control: when the ask card fails, the plain one answers it (asklayer.tsx). */}
+      {mine &&
+        (mine.method === "elicitation/create" ? (
+          <FormCard key={mine.rid} ask={mine} agent={s.agent} where={`${s.agent} @ ${s.host}`} />
+        ) : (
+          <AskLayer key={mine.rid} where="tool: the live request" fallback={<PermissionCard ask={mine} cwd={s.cwd} host={s.host} skey={skey} />}>
+            {() => <AskCard a={liveAskOf(s, mine)} ask={mine} chat />}
+          </AskLayer>
+        ))}
+      {theirs && (
+        <AskLayer where="tool: its ask">
+          <AskCard a={theirs} chat />
+        </AskLayer>
+      )}
       {noAsk && (
         <div className="twNoAsk">
           <span>{noAsk}</span>

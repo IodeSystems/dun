@@ -36,6 +36,7 @@ import { clampSplit, setSplit, splitAt, SPLIT_STEP, useSplit } from "./split";
 import { setNavMode, useNavMode } from "./modes";
 import { NavFoot } from "./NavEnds";
 import { setAsksView } from "../asks/toggle";
+import { AskLayer, askSafe } from "../asklayer";
 import { needsText } from "../asks/model";
 import { dundIds, sessionTree, summaryText, tasksOf, type TreeItem } from "./tree";
 import { openItem, SessTree, TreeToggle } from "./TreeRows";
@@ -126,13 +127,14 @@ export function SideNav({ variant, onDone }: SideNavProps) {
   // in the queue's order (plans/waitqueue.ts); a click opens the queue
   // there, one at a time.
   const asksPins = usePinned(PIN_SECTION);
-  const queue = queueOf(plans.asks, plans.askSteps, [], asksPins.map((p) => p.key), plans.answered);
+  // The ask parts are the ask layer's (asklayer.tsx): a throw in them leaves the sessions' rows, Waiting on you's waiting sessions among them.
+  const queue = askSafe("side bar: Waiting on you", () => queueOf(plans.asks, plans.askSteps, [], asksPins.map((p) => p.key), plans.answered), []);
   const hasQueue = queue.length > 0;
   useEffect(() => void (hasQueue && loadPinned()), [hasQueue]);
   const asksN = queue.length;
   const hand = inHand(st);
-  const waitN = asksN + m.waiting.filter((n) => asksOfSession(plans.asks, n.key).length === 0).length;
-  const overviewN = ownedItems(plans.asks).length; // the overview's count: asks and outbox items across every plan and host
+  const waitN = asksN + askSafe("side bar: Waiting on you", () => m.waiting.filter((n) => asksOfSession(plans.asks, n.key).length === 0).length, m.waiting.length);
+  const overviewN = askSafe("side bar: Overview", () => ownedItems(plans.asks).length, 0); // the overview's count: asks and outbox items across every plan and host
   const ui = useUi();
   const folds = useFolds();
   const how: How = variant === "drawer" ? "tab" : "new";
@@ -144,7 +146,7 @@ export function SideNav({ variant, onDone }: SideNavProps) {
   const listed = [...m.waiting, ...m.pinned, ...m.today, ...m.earlier];
   const menu = <SessMenu sessions={[...listed, ...m.sessions.filter((n) => !listed.includes(n))]} onOpen={(n) => openSession(n)()} />;
   // Each session's tracked work (tree.ts): its plans' tracked steps and its sub-agents, shut until its count is clicked.
-  const treeOf = (n: NavSession): TreeItem[] => sessionTree(n.s.host, dundIds(n, plans.plans), plans.plans, m.subsOf[n.key] ?? []);
+  const treeOf = (n: NavSession): TreeItem[] => askSafe("side bar: a session's tree", () => sessionTree(n.s.host, dundIds(n, plans.plans), plans.plans, m.subsOf[n.key] ?? []), []);
   const openTree = (it: TreeItem) => done(() => openItem(it, how))();
   const rows = (ns: NavSession[]) => (
     <ul className="navList">
@@ -153,14 +155,27 @@ export function SideNav({ variant, onDone }: SideNavProps) {
         const tkey = "sess:" + n.key;
         return (
           <Fragment key={n.key}>
-            <SessRow n={n} onOpen={openSession(n)} ask={ui.ask} now={now} tree={items.length ? <TreeToggle tkey={tkey} items={items} name={n.short ? `${n.folder} ${n.short}` : n.folder} /> : undefined} />
-            <SessTree tkey={tkey} items={items} onOpen={openTree} />
+            <SessRow
+              n={n}
+              onOpen={openSession(n)}
+              ask={ui.ask}
+              now={now}
+              tree={
+                items.length ? (
+                  <AskLayer where="side bar: a session's tree">
+                    <TreeToggle tkey={tkey} items={items} name={n.short ? `${n.folder} ${n.short}` : n.folder} />
+                  </AskLayer>
+                ) : undefined
+              }
+            />
+            <AskLayer where="side bar: a session's tree">
+              <SessTree tkey={tkey} items={items} onOpen={openTree} />
+            </AskLayer>
           </Fragment>
         );
       })}
     </ul>
   );
-  const counts = tasksOf(m, plans.plans, plans.asks); // the Tasks heading's summary
   const sec = (id: SectionId, name: string, count: number, body: ReactNode, act?: ReactNode, cls = "") => (
     <Section id={id} name={name} count={count} open={isOpen(folds, id)} act={act} cls={cls}>
       {body}
@@ -189,18 +204,24 @@ export function SideNav({ variant, onDone }: SideNavProps) {
               {/* The Asks view, first (round 1 of desk-asks-view: at the
                   foot, under some 30 rows and the launch tips, it was not
                   found). The switch stays: it is no default. */}
-              <li>
-                <button className="navB" onClick={done(() => setAsksView(true))} title="Switch to Asks: each folder's asks and their chats, what needs you first">
-                  <span className="navT">Asks</span>
-                  {waitN > 0 && <span className="navM asksNeeds">{needsText(waitN)}</span>}
-                </button>
-              </li>
-              <li>
-                <button className="navB" onClick={done(() => store.openOverview(how))} title="What you own: asks and outbox items across every plan and host">
-                  <span className="navT">Overview</span>
-                  {overviewN > 0 && <span className="navM">{overviewN}</span>}
-                </button>
-              </li>
+              <AskLayer where="side bar: Asks, Overview">
+                {() => (
+                  <>
+                    <li>
+                      <button className="navB" onClick={done(() => setAsksView(true))} title="Switch to Asks: each folder's asks and their chats, what needs you first">
+                        <span className="navT">Asks</span>
+                        {waitN > 0 && <span className="navM asksNeeds">{needsText(waitN)}</span>}
+                      </button>
+                    </li>
+                    <li>
+                      <button className="navB" onClick={done(() => store.openOverview(how))} title="What you own: asks and outbox items across every plan and host">
+                        <span className="navT">Overview</span>
+                        {overviewN > 0 && <span className="navM">{overviewN}</span>}
+                      </button>
+                    </li>
+                  </>
+                )}
+              </AskLayer>
               {/* Usage & Cost: one click opens the window for the desk's
                   host (store.openUsage); the drawer closes as it does for
                   every action (done). */}
@@ -220,11 +241,15 @@ export function SideNav({ variant, onDone }: SideNavProps) {
               waitN > 0 ? (
                 <>
                   {asksN > 0 && (
-                    <ul className="navList">
-                      {queue.map((it) => (
-                        <QueueRow key={it.key} it={it} on={hand.item === it.key} pinned={isPinned(PIN_SECTION, it.key, asksPins)} onOpen={done(() => store.openQueue(it.key, how))} />
-                      ))}
-                    </ul>
+                    <AskLayer where="side bar: Waiting on you">
+                      {() => (
+                        <ul className="navList">
+                          {queue.map((it) => (
+                            <QueueRow key={it.key} it={it} on={hand.item === it.key} pinned={isPinned(PIN_SECTION, it.key, asksPins)} onOpen={done(() => store.openQueue(it.key, how))} />
+                          ))}
+                        </ul>
+                      )}
+                    </AskLayer>
                   )}
                   {m.waiting.length > 0 && rows(m.waiting)}
                 </>
@@ -235,45 +260,53 @@ export function SideNav({ variant, onDone }: SideNavProps) {
             {/* Your asks (docs/asks.md "Your questions and requests"): what you
                 asked, beside what waits on you; a row per session with open
                 items, its count; the journal below. */}
-            {sec(
-              "yours",
-              "Your asks",
-              yoursOpen.length,
-              <ul className="navList">
-                {bySession(yoursOpen).map((g) => (
-                  <li key={g.key}>
-                    <button className="navB navYours" onClick={done(() => store.openYourAsks("open", how, groupSkey(g)))} title={`What you asked in ${g.label}`}>
-                      <span className="navT">{g.label}</span>
-                      <span className="navM">{g.items.length}</span>
-                    </button>
-                  </li>
-                ))}
-                <li>
-                  <button className="navB navSummary navYours" onClick={done(() => store.openYourAsks(yoursOpen.length ? "open" : "archived", how))} title="Every session's asks; Archived is the journal">
-                    <span className="navT">{yoursOpen.length ? "All your asks" : "The journal"}</span>
-                  </button>
-                </li>
-              </ul>,
-            )}
-            {sec(
-              "plans",
-              "Tasks",
-              plans.plans.length,
-              plans.plans.length > 0 ? (
-                <ul className="navList">
-                  <li>
-                    <button className="navB navSummary" onClick={done(() => store.openTasks(how))} title="Every task and its tracked work">
-                      <span className="navT">{summaryText(counts)}</span>
-                    </button>
-                  </li>
-                  {plans.plans.map((p) => (
-                    <PlanRow key={p.host + "\n" + p.session} p={p} on={hand.plan === p.host + "\n" + p.session} onOpen={done(() => store.openPlan(p.host, p.session, how))} />
-                  ))}
-                </ul>
-              ) : (
-                <p className="navNone">No tasks.</p>
-              ),
-            )}
+            <AskLayer where="side bar: Your asks">
+              {() =>
+                sec(
+                  "yours",
+                  "Your asks",
+                  yoursOpen.length,
+                  <ul className="navList">
+                    {bySession(yoursOpen).map((g) => (
+                      <li key={g.key}>
+                        <button className="navB navYours" onClick={done(() => store.openYourAsks("open", how, groupSkey(g)))} title={`What you asked in ${g.label}`}>
+                          <span className="navT">{g.label}</span>
+                          <span className="navM">{g.items.length}</span>
+                        </button>
+                      </li>
+                    ))}
+                    <li>
+                      <button className="navB navSummary navYours" onClick={done(() => store.openYourAsks(yoursOpen.length ? "open" : "archived", how))} title="Every session's asks; Archived is the journal">
+                        <span className="navT">{yoursOpen.length ? "All your asks" : "The journal"}</span>
+                      </button>
+                    </li>
+                  </ul>,
+                )
+              }
+            </AskLayer>
+            <AskLayer where="side bar: Tasks">
+              {() =>
+                sec(
+                  "plans",
+                  "Tasks",
+                  plans.plans.length,
+                  plans.plans.length > 0 ? (
+                    <ul className="navList">
+                      <li>
+                        <button className="navB navSummary" onClick={done(() => store.openTasks(how))} title="Every task and its tracked work">
+                          <span className="navT">{summaryText(tasksOf(m, plans.plans, plans.asks))}</span>
+                        </button>
+                      </li>
+                      {plans.plans.map((p) => (
+                        <PlanRow key={p.host + "\n" + p.session} p={p} on={hand.plan === p.host + "\n" + p.session} onOpen={done(() => store.openPlan(p.host, p.session, how))} />
+                      ))}
+                    </ul>
+                  ) : (
+                    <p className="navNone">No tasks.</p>
+                  ),
+                )
+              }
+            </AskLayer>
             {m.pinned.length > 0 && sec("pinned", "Pinned", m.pinned.length, rows(m.pinned))}
             {sec("today", "Today", m.today.length, m.all === 0 ? <p className="navNone">No sessions yet. Start one with +, or with an agent under Hosts.</p> : rows(m.today), plus)}
             {m.all > 0 &&

@@ -743,6 +743,7 @@ let marks = 0; // answered's count: n orders them, and a read knows the marks ma
 // an answered ask back), and a forced one is never skipped: it runs once
 // the one under way is done.
 let reading: Record<string, Promise<void>> = {};
+const settled = new Set<string>(); // the hosts a read of has ended, however it ended
 let again: Record<string, boolean> = {};
 let snap = { plans: [] as Plan[], asks: [] as PlanAsk[], askSteps: [] as AskStepItem[], answered: [] as PlanAsk[], closed: [] as PlanAsk[], finished: [] as Plan[] };
 const subs = new Set<() => void>();
@@ -794,6 +795,10 @@ export function refreshPlans(host: string, force = false): Promise<void> {
       await readPlans(host);
     } finally {
       if (reading[host] === p) delete reading[host];
+      if (!settled.has(host)) {
+        settled.add(host);
+        emit(); // a window waiting on the first read says what it found
+      }
     }
     if (again[host]) {
       delete again[host];
@@ -866,6 +871,17 @@ export const onPlans = (f: () => void) => subscribe(f);
 
 /** Whether host's plans and asks have been read (so an ask not among them is not open). */
 export const plansLoaded = (host: string) => host in asks;
+
+/**
+ * Why an ask is not among host's: "gone" (answered or withdrawn: its plans
+ * were read), "unread" (its host is unreachable, or its read ended with no
+ * list: an older gateway, an error) or "reading". A window never waits on
+ * "Reading…" for good (principle 12, "Two layers").
+ */
+export function askMissing(host: string, reachable: boolean): "gone" | "unread" | "reading" {
+  if (plansLoaded(host)) return "gone";
+  return !reachable || settled.has(host) ? "unread" : "reading";
+}
 
 /** What is known now, without reading again (a window that only shows it). */
 export function usePlansNow(): { plans: Plan[]; asks: PlanAsk[]; askSteps: AskStepItem[]; answered: PlanAsk[]; closed: PlanAsk[]; finished: Plan[] } {

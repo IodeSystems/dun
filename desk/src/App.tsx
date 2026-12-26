@@ -26,7 +26,8 @@ import * as popout from "./popout";
 import { PHONE_QUERY } from "./phone/model";
 import { Phone } from "./phone/Phone";
 import { AsksView } from "./asks/AsksView";
-import { useAsksView } from "./asks/toggle";
+import { setAsksView, useAsksView } from "./asks/toggle";
+import { AskLayer, askSafe } from "./asklayer";
 import { status } from "./session";
 import * as store from "./store";
 import { ForkAsk } from "./SessionList";
@@ -169,9 +170,12 @@ function Desk() {
           {sidenav && (
             <>
               <NavHead />
-              <Prof id="side bar">
-                <SideNav variant="rail" />
-              </Prof>
+              {/* Its own boundary: a throw in it leaves the tiles (asklayer.tsx guards its ask parts inside). */}
+              <Boundary where="side bar">
+                <Prof id="side bar">
+                  <SideNav variant="rail" />
+                </Prof>
+              </Boundary>
             </>
           )}
         </nav>
@@ -214,11 +218,20 @@ function Desk() {
 function AsksShell() {
   return (
     <div className="desk">
-      <AsksView />
+      {/* The ask layer's own (principle 12, "Two layers"): a throw in it turns its switch off, so the desk draws, and a reload draws the desk too. */}
+      <Boundary where="ask layer: the Asks view" fallback={null} onError={asksFailed}>
+        <AsksView />
+      </Boundary>
       <FolderPicker />
       <Toast />
     </div>
   );
+}
+
+/** The Asks view failed to show: back to Sessions, and say so. */
+function asksFailed() {
+  setAsksView(false);
+  store.toast("The Asks view failed to show, so this is Sessions. The debug panel has the details.");
 }
 
 /** The desk's main area in pixels, as it resizes (store.deskFit). */
@@ -307,7 +320,7 @@ export function Tile({ leaf, alone = false }: { leaf: wm.Leaf; alone?: boolean }
   const dotOf = (id: string) => {
     const w = wins[id];
     if (w?.kind === "editor") return editor.hooks.status?.(w.host, w.path) ?? "none";
-    if ((w?.kind === "artifact" && w.of) || (w?.kind === "tool" && w.job)) return resDot(w, { sessions }, openAsks); // a chat's resource: working, waits on you, done
+    if ((w?.kind === "artifact" && w.of) || (w?.kind === "tool" && w.job)) return askSafe("tab dot", () => resDot(w, { sessions }, openAsks), "none"); // a chat's resource: working, waits on you, done
     if (w?.kind !== "session") return "none";
     const s = sessions[winSessionKey(w)];
     return s ? status(s) : "disconnected";
@@ -344,8 +357,12 @@ export function Tile({ leaf, alone = false }: { leaf: wm.Leaf; alone?: boolean }
           </button>
         )}
         {/* A session's asks and proposals, and its sub-agents', are in Waiting on you: one link to them (plans/ChatAsks.tsx). */}
-        {win?.kind === "session" && !popped[active] && <WaitingLink skey={winSessionKey(win)} />}
-        {win?.kind === "session" && !popped[active] && <YourAsksLink skey={winSessionKey(win)} />}
+        {win?.kind === "session" && !popped[active] && (
+          <AskLayer where="tab head">
+            <WaitingLink skey={winSessionKey(win)} />
+            <YourAsksLink skey={winSessionKey(win)} />
+          </AskLayer>
+        )}
         <span className={alone ? "tileBtns shown" : "tileBtns"}>
           {alone ? (
             <button className="tbtn" title="Back into its tile on the desk, and close this window" onClick={popout.popoutBack}>

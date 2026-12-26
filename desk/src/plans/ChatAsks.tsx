@@ -15,6 +15,7 @@
 // sub-agents'. A tool's permission and a form the turn needs typed into
 // stay cards in the chat (SessionTile.tsx).
 
+import { askSafe } from "../asklayer";
 import * as store from "../store";
 import "./plans.css";
 import { sessionKey } from "../hosts";
@@ -64,23 +65,26 @@ export function useWaitingCount(skey: string): number {
 export function useChatAsks(skey: string, len: number): ChatAskLine[] {
   const hosts = store.useStore((s) => s.hosts);
   const st = usePlans({ hosts });
-  let mine = seen.get(skey);
-  const now = itemsOf(skey, st).filter(({ it, who }) => !(who === "" && it.kind === "ask" && it.a.live));
-  if (!mine) seen.set(skey, (mine = new Map()));
-  const open = new Set<string>();
-  for (const { it, who } of now) {
-    open.add(it.key);
-    const was = mine.get(it.key);
-    // An empty log may be one not loaded yet: placed at its end once it is.
-    const anchor = was && was.anchor >= 0 ? was.anchor : len > 0 ? len : -1;
-    mine.set(it.key, { anchor, text: chatLine(it, who), question: who === "" ? questionOf(it) : undefined });
-  }
-  for (const a of st.answered) {
-    const v = mine.get(askKey(a));
-    if (v) v.answered = true; // answered here: said so once it has gone
-  }
-  const at = (n: number) => (n < 0 ? Infinity : n);
-  return [...mine].map(([key, v]) => ({ key, text: v.text, anchor: at(v.anchor), ...(v.question ? { question: v.question } : {}), ...(open.has(key) ? {} : { outcome: v.answered ? "answered" : "closed" }) }));
+  // Its hooks above, its reading below: a throw in the reading is the ask layer's, and the chat draws with no lines (asklayer.tsx).
+  return askSafe("chat: its ask lines", () => {
+    let mine = seen.get(skey);
+    const now = itemsOf(skey, st).filter(({ it, who }) => !(who === "" && it.kind === "ask" && it.a.live));
+    if (!mine) seen.set(skey, (mine = new Map()));
+    const open = new Set<string>();
+    for (const { it, who } of now) {
+      open.add(it.key);
+      const was = mine.get(it.key);
+      // An empty log may be one not loaded yet: placed at its end once it is.
+      const anchor = was && was.anchor >= 0 ? was.anchor : len > 0 ? len : -1;
+      mine.set(it.key, { anchor, text: chatLine(it, who), question: who === "" ? questionOf(it) : undefined });
+    }
+    for (const a of st.answered) {
+      const v = mine.get(askKey(a));
+      if (v) v.answered = true; // answered here: said so once it has gone
+    }
+    const at = (n: number) => (n < 0 ? Infinity : n);
+    return [...mine].map(([key, v]) => ({ key, text: v.text, anchor: at(v.anchor), ...(v.question ? { question: v.question } : {}), ...(open.has(key) ? {} : { outcome: v.answered ? "answered" : "closed" }) }));
+  }, []);
 }
 
 /** Opens Waiting on you filtered to session skey, at item key ("" the first). */
