@@ -12,7 +12,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { applyNotes, newSession, sessionState, type Session } from "../session";
 import * as store from "../store";
 import * as wm from "../wm";
-import { navModel } from "../nav/model";
+import { navModel, tiered } from "../nav/model";
 import { previousRows } from "../Switcher";
 import { loggedNow, setLoggedForTest, type Logged } from "../recent";
 import { CloseAsk, CloseSession } from "./CloseAsk";
@@ -163,7 +163,7 @@ describe("closing through the store", () => {
 });
 
 describe("archived sessions", () => {
-  it("are in no side bar group, favorites included; sessionState says archived", () => {
+  it("are in Recent, as cleared, favorites included (not in Pinned); sessionState says archived", () => {
     const s3 = applyNotes(used("s3", "/w/c"), [{ method: "_dunacp/session_mark", params: { sessionId: "s3", archived: { reason: "done", at: "x" } } }]);
     expect(s3.archived?.reason).toBe("done");
     expect(sessionState(s3)).toBe("archived");
@@ -175,11 +175,13 @@ describe("archived sessions", () => {
       { host: "box", agent: "fake", sessionId: "s1" },
     ];
     const m = navModel(store.get(), { box: [live("d1"), live("d2", { reason: "done", at: "x" })] }, favs);
-    const listed = [...m.waiting, ...m.pinned, ...m.today, ...m.earlier].map((n) => n.key.split("/")[2]);
+    const t = tiered(m);
+    const listed = [...m.waiting, ...m.pinned, ...t.active].map((n) => n.key.split("/")[2]);
     expect(listed).toContain("d1");
     expect(listed).toContain("s1");
     expect(listed).not.toContain("s3");
     expect(listed).not.toContain("d2");
+    expect(t.recent.map((n) => n.key.split("/")[2]).sort()).toEqual(["d2", "s3"]); // nothing leaves the bar but by Remove or Delete
     expect(m.favorites.map((n) => n.key.split("/")[2])).toEqual(["s1"]);
   });
 

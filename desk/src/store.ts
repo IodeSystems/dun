@@ -11,6 +11,7 @@ import { onBrowserNote } from "./browser/open";
 import { applySessionsNote, dropLogged, noteLocation, patchLogged, refreshLogged } from "./recent";
 import { modelReconnected, onModelNote, readModel } from "./model/store";
 import { isFavorite, removeFavorite } from "./nav/favorites";
+import { touch } from "./nav/tiers";
 import * as drafts from "./drafts";
 import { closedLine, letGo, notEmpty, type CloseAnswer } from "./emptyclose";
 import { attachFirst, keptOf, reopened, type Kept } from "./sessions";
@@ -938,6 +939,7 @@ function onRequest(host: string, agent: string, method: string, p: any, rid = ""
           rid,
           answer: (result) => {
             pendingAsks.delete(pk);
+            touch(key); // answered: back to the side bar's Active (nav/tiers.ts)
             setSession(key, (v) => (v.ask?.rid === rid ? { ...v, ask: undefined } : v));
             resolve(result);
           },
@@ -1355,6 +1357,7 @@ export function steerCapsOf(key: string): SteerCaps {
 export function send(key: string, text: string, attached: any[] = []) {
   const s = state.sessions[key];
   if (!s || s.ended || blocksOf(text, attached).length === 0) return;
+  touch(key); // used: back to the side bar's Active, as the newest (nav/tiers.ts)
   if (!s.connected) {
     // Reconnecting (the host restarting, the agent starting again): it
     // waits in the queue and goes once the session is back (drain).
@@ -1386,6 +1389,7 @@ export function send(key: string, text: string, attached: any[] = []) {
 export function sendNow(key: string, text = "", attached: any[] = []) {
   const s = state.sessions[key];
   if (!s || s.ended) return;
+  touch(key);
   if (!s.working) {
     if (blocksOf(text, attached).length > 0 || held(s.queued).length > 0) send(key, text, attached);
     return;

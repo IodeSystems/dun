@@ -13,6 +13,7 @@
 .kbSettings legend { padding: 0 var(--sp-1); color: var(--muted); }
 .kbSettings label { display: flex; align-items: center; gap: var(--sp-2); }
 .kbSettings label.off { color: var(--faint); }
+.kbSettings input[type="number"] { width: 4.5em; }
 .kbSettings p { margin: 0; }
 
 .kbIntro { position: absolute; left: var(--sp-4); bottom: 140px; width: 360px; max-width: calc(100% - 32px); display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-3) var(--sp-4); background: var(--panel); border: 1px solid var(--line-focus); border-radius: var(--r-3); box-shadow: 0 10px 30px rgba(0, 0, 0, .5); z-index: 46; font-size: var(--fs-ui); }

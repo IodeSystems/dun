@@ -215,11 +215,14 @@ export function rowLine(n: NavSession, now: number): string {
  * no line (a row that needs the person, in its folder: its line is in Needs
  * you); mark, line, meta and act are the ask layer's (askrows.ts): its
  * state's icon, the host's signal, a word at the right in the cost's place,
- * and its act at the line's right (primary on the right).
+ * and its act at the line's right (primary on the right). dim: a row in
+ * Recent (docs/product.md principle 12, "Pinned, active, recent"), with
+ * the layer on or off.
  */
 export interface RowShow {
   label?: "short" | "dot";
   brief?: boolean;
+  dim?: boolean;
   mark?: Activity;
   line?: string;
   meta?: string;
@@ -272,7 +275,7 @@ export function SessRow({ n, onOpen, ask, now = Date.now(), tree, show }: { n: N
           <RenameField n={n} />
         ) : (
         <button
-          className={"navRow navSess " + n.status + (quiet ? " quiet" : "") + (n.current ? " on" : "") + (n.win ? "" : " closed") + (n.fav && !n.running ? " gone" : "")}
+          className={"navRow navSess " + n.status + (quiet ? " quiet" : "") + (n.current ? " on" : "") + (n.win ? "" : " closed") + (n.fav && !n.running ? " gone" : "") + (show?.dim ? " dim" : "")}
           onClick={() => (open ? setUi({ swiped: null }) : onOpen())}
           aria-current={n.current ? "true" : undefined}
           aria-label={tip}

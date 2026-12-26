@@ -6,7 +6,7 @@
 
 import { useSyncExternalStore } from "react";
 
-export type FixedId = "asks" | "yours" | "plans" | "pinned" | "today" | "earlier" | "scheduled" | "jobs" | "windows" | "hosts";
+export type FixedId = "asks" | "yours" | "plans" | "pinned" | "active" | "recent" | "scheduled" | "jobs" | "windows" | "hosts";
 
 /**
  * A section's id: a fixed one; or, with the side bar grouped by what was
@@ -24,8 +24,8 @@ export const FOLD_DEFAULTS: Record<FixedId, boolean> = {
   yours: true,
   plans: true,
   pinned: true,
-  today: true,
-  earlier: false,
+  active: true,
+  recent: true,
   scheduled: false,
   jobs: true,
   windows: false,

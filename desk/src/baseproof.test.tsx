@@ -5,11 +5,12 @@
 // (testdesk.tsx). baseproof.throw.test.tsx is the same desk with every ask
 // part throwing. Each also draws the side bar grouped by what was asked
 // (nav/grouping.ts on): every session still a plain row in its folder.
+// Off, the side bar's Pinned, Active and Recent hold (testdesk.tsx tiersWork).
 
 import { afterEach, describe, expect, it } from "vitest";
 import { askMissing, refreshPlans } from "./plans/plans";
 import { GROUPING_KEY } from "./nav/grouping";
-import { baseWorks, cleanup, drawn, groupedWorks, seed } from "./testdesk";
+import { baseWorks, cleanup, drawn, groupedWorks, seed, tiersWork } from "./testdesk";
 
 // Every gateway request: not here (an old host; no ask data at all).
 globalThis.fetch = (async () => new Response("", { status: 404 })) as any;
@@ -18,15 +19,16 @@ afterEach(cleanup);
 
 describe("the base desk, with the ask layer absent", () => {
   for (const phone of [false, true])
-    it(`is whole: its session's row, tab, chat, composer and permission (${phone ? "phone" : "laptop"})`, async () => {
+    it(`is whole: its session's row, tab, chat, composer and permission; the side bar's Active and Recent (${phone ? "phone" : "laptop"})`, async () => {
       seed(phone);
       await baseWorks(await drawn(), phone);
+      tiersWork();
     });
 });
 
 describe("the base desk grouped by what was asked, with the ask layer absent", () => {
   for (const phone of [false, true])
-    it(`is whole, every session a plain row in its folder (${phone ? "phone" : "laptop"})`, async () => {
+    it(`is whole, every session a plain row in its folder, its recent ones under Recent (${phone ? "phone" : "laptop"})`, async () => {
       seed(phone);
       localStorage.setItem(GROUPING_KEY, "on");
       await baseWorks(await drawn(), phone);

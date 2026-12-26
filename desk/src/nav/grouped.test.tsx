@@ -3,7 +3,8 @@
 // askrows.ts, SideNav.tsx; docs/product.md principle 12, "Grouping labels,
 // it does not move"; docs/notes/desk-asks.md phase b): off, today's
 // sections; on, Needs you, Pinned, a group per folder (pinned folders
-// first, then by name), Earlier. A row's mark, line and act are the host's
+// first, then by name), each with its active rows then its recent ones
+// under a quiet "Recent" (Active's count across the whole folder set). A row's mark, line and act are the host's
 // AskView's; a state change changes the mark, never the row's place; an
 // ask that needs the person is in Needs you with its act and in its folder
 // as its name alone. Folder headers fold at a click, and are remembered.
@@ -21,6 +22,7 @@ import { FOLD_KEY, resetFolds } from "./fold";
 import { setFavoritesForTest } from "./favorites";
 import { GROUPING_KEY, setGrouping } from "./grouping";
 import { FOLDER_PINS, groupedNav, HeldOrder } from "./grouped";
+import { setActiveCount, Tiers } from "./tiers";
 import { navModel } from "./model";
 import { SideNav } from "./SideNav";
 
@@ -82,6 +84,7 @@ afterEach(() => {
   act(() => root.unmount());
   el.remove();
   setGrouping(false);
+  setActiveCount(10);
 });
 
 const headings = () => [...el.querySelectorAll(".navSecBtn > span[id], .navGroupBtn")].map((e) => e.textContent);
@@ -102,7 +105,7 @@ describe("the side bar grouped by what was asked", () => {
     act(() => root.render(<SideNav variant="rail" />));
     await flush();
     expect(localStorage.getItem(GROUPING_KEY)).toBeNull();
-    expect(headings()).toEqual(["Waiting on you", "Your asks", "Tasks", "Today", "Earlier", "Hosts"]);
+    expect(headings()).toEqual(["Waiting on you", "Your asks", "Tasks", "Active", "Recent", "Hosts"]);
     expect(el.querySelector(".navGroup")).toBeNull();
   });
 
@@ -113,7 +116,7 @@ describe("the side bar grouped by what was asked", () => {
     setGrouping(true);
     act(() => root.render(<SideNav variant="rail" />));
     await flush();
-    expect(headings()).toEqual(["Needs you", "docs", "api", "build", "web", "Earlier", "Your asks", "Tasks", "Hosts"]);
+    expect(headings()).toEqual(["Needs you", "docs", "api", "build", "web", "Your asks", "Tasks", "Hosts"]); // no Earlier: each folder holds its recent rows
     expect(el.querySelector('[data-sec="needs"] .navSecCount')?.textContent).toBe("2");
     // Needs you: each with its folder, the host's signal, and its act on the right; in the order first seen.
     expect(rowsOf(el.querySelector('[data-sec="needs"]'))).toEqual([
@@ -176,11 +179,12 @@ describe("groupedNav", () => {
   it("holds each row's place: a row seen first takes the top, then keeps its rank", () => {
     desk();
     const held = new HeldOrder();
+    const tiers = new Tiers();
     const m = navModel(st(), {}, [], {}, Date.now());
-    const first = groupedNav(m, new Set(), [], Date.now(), held).folders.find((f) => f.cwd === "/w/api")!.rows.map((n) => n.s.id);
+    const first = groupedNav(m, new Set(), [], held, { tiers }).folders.find((f) => f.cwd === "/w/api")!.rows.map((n) => n.s.id);
     // The other session works now (its log says so, newer): its place holds.
     const logged = { [H]: [{ host: H, agent: "dun", sessionId: first[1], cwd: "/w/api", updated: new Date().toISOString(), size: 1, live: true, state: "busy" as const }] };
-    const again = groupedNav(navModel(st(), logged, [], {}, Date.now()), new Set(), [], Date.now(), held).folders.find((f) => f.cwd === "/w/api")!.rows.map((n) => n.s.id);
+    const again = groupedNav(navModel(st(), logged, [], {}, Date.now()), new Set(), [], held, { tiers }).folders.find((f) => f.cwd === "/w/api")!.rows.map((n) => n.s.id);
     expect(again).toEqual(first);
   });
 
@@ -188,7 +192,35 @@ describe("groupedNav", () => {
     desk();
     const x = newSession("s-x", "dun", "/other/web", "box");
     store.set({ sessions: { ...st().sessions, [x.key]: x } });
-    const g = groupedNav(navModel(st(), {}, [], {}, Date.now()), new Set(), [], Date.now(), new HeldOrder());
+    const g = groupedNav(navModel(st(), {}, [], {}, Date.now()), new Set(), [], new HeldOrder());
     expect(g.folders.map((f) => f.label)).toEqual(["api", "build", "web · box", "web · hz"]);
+  });
+
+  it("counts Active across the whole folder set, not each folder; the rest in its folder's recent, newest first", () => {
+    desk();
+    const ago = (m: number) => new Date(Date.now() - m * 60_000).toISOString();
+    const log = (id: string, cwd: string, m: number) => ({ host: H, agent: "dun", sessionId: id, cwd, updated: ago(m), size: 1, live: false });
+    const logged = { [H]: [log("s-web", "/w/web", 1), log("s-rate", "/w/api", 2), log("s-login", "/w/api", 3), log("s-log", "/w/build", 4), log("old-api", "/w/api", 50), log("old-web", "/w/web", 40)] };
+    const g = groupedNav(navModel(st(), logged, [], {}, Date.now()), new Set(), [], new HeldOrder(), { tiers: new Tiers(), count: 3 });
+    const by = (cwd: string) => g.folders.find((f) => f.cwd === cwd)!;
+    const ids = (ns: { s: Session }[]) => ns.map((n) => n.s.id);
+    expect([ids(by("/w/web").rows), ids(by("/w/web").recent)]).toEqual([["s-web"], ["old-web"]]);
+    expect([ids(by("/w/api").rows), ids(by("/w/api").recent)]).toEqual([["s-rate", "s-login"], ["old-api"]]);
+    expect([ids(by("/w/build").rows), ids(by("/w/build").recent)]).toEqual([[], ["s-log"]]); // past the count: its folder stays, its row in Recent
+  });
+});
+
+describe("the grouped bar's Recent", () => {
+  it("shows a folder's recent rows under a quiet Recent, dimmed, after its active ones", async () => {
+    desk();
+    records();
+    setActiveCount(0); // only what needs the person is Active: the ask layer's two
+    setGrouping(true);
+    act(() => root.render(<SideNav variant="rail" />));
+    await flush();
+    const api = group("api")!;
+    expect(api.querySelector(".navRecentHead")?.textContent).toBe("Recent");
+    const rowsIn = [...api.querySelectorAll<HTMLElement>(".navSessItem")].map((li) => [li.querySelector(".navLabel")?.textContent, li.querySelector(".navSess")!.classList.contains("dim")]);
+    expect(rowsIn).toEqual([["Add rate limits", false], ["Fix the login", true]]);
   });
 });

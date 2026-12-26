@@ -5,7 +5,8 @@
 // person) and Tasks; above them, Overview and Usage & Cost, one click
 // each (Usage & Cost opens the Usage & Cost window, usage/UsageWin.tsx);
 // then the
-// sessions: Pinned, Today, Earlier; under a line that drags (split.ts), docked, Scheduled,
+// sessions: Pinned, Active, Recent (tiers.ts; docs/product.md principle 12,
+// "Pinned, active, recent"); under a line that drags (split.ts), docked, Scheduled,
 // Background (background/), Windows and Hosts; then the last line, today's spend,
 // Theme and Debug (NavEnds.tsx NavFoot); Report a bug is the floating
 // ReportFab, above any dialog. Each section's open
@@ -14,8 +15,8 @@
 // Ctrl/Cmd+B; NavResize.tsx drags it wider) and the phone's drawer
 // (Drawer.tsx), where every action also closes the drawer. With the
 // setting Group by what was asked on (grouping.ts; docs/notes/desk-asks.md
-// phase b) the sessions are Needs you, Pinned, a group per folder and
-// Earlier instead (GroupedSessions).
+// phase b) the sessions are Needs you, Pinned and a group per folder, each
+// with its active rows then its recent ones, instead (GroupedSessions).
 
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { openBrowser } from "../browser/open";
@@ -31,7 +32,8 @@ import { MoreMenu } from "../tiles/CBar";
 import { openShareMap } from "../tiles/Shares";
 import { NoAgents } from "../agents/Agents";
 import { hasUpdate } from "../updates";
-import { navModel, newSessionTarget, paceText, whenText, type NavHost, type NavLoop, type NavSession, type NavWin } from "./model";
+import { navModel, newSessionTarget, paceText, tiered, whenText, type NavHost, type NavLoop, type NavSession, type NavWin } from "./model";
+import { tiers, touch, useActiveCount, useInUse, useTouches } from "./tiers";
 import { SessMenu, SessRow, StatusIcon, useUi, type RowShow } from "./SessRows";
 import { loadFavorites, useFavorites } from "./favorites";
 import { isOpen, toggle, useFolds, type SectionId } from "./fold";
@@ -85,6 +87,7 @@ export const navKey = mac ? "⌘B" : "Ctrl B";
  * the same, by its id and folder.
  */
 export function openNav(n: NavSession, how: How) {
+  touch(n.key); // used: back to Active, as the newest (tiers.ts)
   if (n.held) store.reopenSession(n.key, how);
   else if (n.l) openPrevious(n.l, how);
   else store.resumeSession(n.s.host, n.s.agent, n.s.id, n.s.cwd, how);
@@ -126,6 +129,15 @@ export function SideNav({ variant, onDone }: SideNavProps) {
   const jobsOn = Object.values(st.sessions).some((s) => s.jobs?.some((j) => j.state === "running"));
   const now = useNow(jobsOn);
   const m = navModel(st, logged, favs, loops, now);
+  // Pinned, active, recent (tiers.ts): Active's count, the bar in use or
+  // at rest (a cleared row leaves Active only at rest), and the focused
+  // session as used (opened from anywhere: back to Active).
+  const count = useActiveCount();
+  const use = useInUse();
+  useTouches();
+  const focusW = st.wins[focusedOf(st.layout) ?? ""];
+  const focusKey = focusW?.kind === "session" ? sessionKey(focusW.host, focusW.agent, focusW.sessionId) : "";
+  useEffect(() => void (focusKey && touch(focusKey)), [focusKey]);
   const plans = usePlans(st); // every reachable host's open plans and asks (plans/plans.ts)
   const yoursOpen = useYours(st).filter((it) => !it.archived); // what the person asked (yourasks/yourasks.ts)
   // Waiting on you's count (Carl 2026-12-17: asks and proposals are one
@@ -166,8 +178,13 @@ export function SideNav({ variant, onDone }: SideNavProps) {
     if (!rowAsks.has(n.key)) rowAsks.set(n.key, askSafe("side bar: a row's ask", () => rowAsk(n, askOfRow(byChat, n), queue, now), undefined));
     return rowAsks.get(n.key);
   };
-  const gr = grouping ? groupedNav(m, new Set(m.every.filter((n) => askOf(n)?.needs).map((n) => n.key)), folderPins.map((p) => p.key), now) : undefined;
-  const listed = gr ? [...gr.needs, ...gr.pinned, ...gr.folders.flatMap((f) => f.rows), ...gr.earlier] : [...m.waiting, ...m.pinned, ...m.today, ...m.earlier];
+  const tierOpts = { count, tiers, inUse: use.inUse, now: Date.now() };
+  const gr = grouping
+    ? groupedNav(m, new Set(m.every.filter((n) => askOf(n)?.needs).map((n) => n.key)), folderPins.map((p) => p.key), undefined, { ...tierOpts, cleared: new Set(m.every.filter((n) => askOf(n)?.mark === "done").map((n) => n.key)) })
+    : undefined;
+  const tr = gr ? undefined : tiered(m, tierOpts);
+  const active = tr ? tr.active.filter((n) => n.activity !== "waiting") : []; // one waiting on the person is in Waiting on you
+  const listed = gr ? [...gr.needs, ...gr.pinned, ...gr.folders.flatMap((f) => [...f.rows, ...f.recent])] : [...m.waiting, ...m.pinned, ...active, ...tr!.recent];
   const menu = <SessMenu sessions={[...listed, ...m.sessions.filter((n) => !listed.includes(n))]} onOpen={(n) => openSession(n)()} />;
   // Each session's tracked work (tree.ts): its plans' tracked steps and its sub-agents, shut until its count is clicked.
   const treeOf = (n: NavSession): TreeItem[] => askSafe("side bar: a session's tree", () => sessionTree(n.s.host, dundIds(n, plans.plans), plans.plans, m.subsOf[n.key] ?? []), []);
@@ -267,7 +284,7 @@ export function SideNav({ variant, onDone }: SideNavProps) {
   );
 
   return (
-    <div className="navBody">
+    <div className="navBody" onPointerEnter={use.onPointerEnter} onPointerDown={use.onPointerDown} onPointerLeave={use.onPointerLeave}>
       <div className="navTop">
         {view === "projects" ? (
           <>
@@ -343,14 +360,14 @@ export function SideNav({ variant, onDone }: SideNavProps) {
                 {yoursSec}
                 {tasksSec}
                 {m.pinned.length > 0 && sec("pinned", "Pinned", m.pinned.length, rows(m.pinned))}
-                {sec("today", "Today", m.today.length, m.all === 0 ? <p className="navNone">No sessions yet. Start one with +, or with an agent under Hosts.</p> : rows(m.today), plus)}
+                {sec("active", "Active", active.length, m.all === 0 ? <p className="navNone">No sessions yet. Start one with +, or with an agent under Hosts.</p> : rows(active), plus)}
                 {m.all > 0 &&
                   sec(
-                    "earlier",
-                    "Earlier",
-                    m.earlierCount,
+                    "recent",
+                    "Recent",
+                    tr!.recent.length,
                     <>
-                      {rows(m.earlier)}
+                      {rows(tr!.recent, dimShow)}
                       <button className="navMore" onClick={done(openAll)} title="Every session, the desk's and its hosts': the switcher, on sessions">
                         All sessions · {m.all}
                       </button>
@@ -367,6 +384,9 @@ export function SideNav({ variant, onDone }: SideNavProps) {
     </div>
   );
 }
+
+/** A row in Recent: dimmed, otherwise as any (opens, pins, reviews). */
+const dimShow = (): RowShow => ({ dim: true });
 
 type Sec = (id: SectionId, name: string, count: number, body: ReactNode, act?: ReactNode, cls?: string) => ReactNode;
 
@@ -399,8 +419,9 @@ function Section({ id, name, count, open, act, cls, children }: { id: SectionId;
 /**
  * The sessions grouped by what was asked (grouping.ts on; grouped.ts;
  * docs/product.md principle 12, "Grouping labels, it does not move"):
- * Needs you, Pinned, a group per folder under its header, Earlier, then
- * Your asks and Tasks (kept until phase h). A row needing the person is in
+ * Needs you, Pinned, a group per folder under its header (its active rows,
+ * then its recent ones under a quiet "Recent", dimmed), then Your asks and
+ * Tasks (kept until phase h). A row needing the person is in
  * Needs you with its line and act, and in its folder as its name alone;
  * a state change changes its mark, never its place. The ask layer's parts
  * (askOf, the acts, the queue's own rows) are each held by askSafe or
@@ -448,6 +469,7 @@ function GroupedSessions({ gr, rows, sec, askOf, queue, asksPins, hand, how, don
     return { label: "dot", mark: a?.mark, line: a?.line, act: act(n, a) };
   };
   const folderShow = (n: NavSession): RowShow => ({ ...base(n, askOf(n)), label: "short" });
+  const recentShow = (n: NavSession): RowShow => ({ ...folderShow(n), dim: true });
   const plainShow = (n: NavSession): RowShow => base(n, askOf(n));
   // The queue's items whose session has no row in Needs you: their own rows, as Waiting on you's.
   const rest = askSafe("side bar: Needs you", () => queue.filter((it) => it.kind !== "ask" || !needs.has(sessionKey(it.a.host, it.a.agent, it.a.sessionId))), []);
@@ -480,25 +502,24 @@ function GroupedSessions({ gr, rows, sec, askOf, queue, asksPins, hand, how, don
       {gr.pinned.length > 0 && sec("pinned", "Pinned", gr.pinned.length, rows(gr.pinned, plainShow))}
       {gr.folders.map((f) => (
         <FolderGroupView key={f.id} f={f} open={isOpen(folds, f.id)} how={how} done={done}>
-          {rows(f.rows, folderShow)}
+          {f.rows.length > 0 && rows(f.rows, folderShow)}
+          {f.recent.length > 0 && (
+            <>
+              <p className="navRecentHead">Recent</p>
+              {rows(f.recent, recentShow)}
+            </>
+          )}
         </FolderGroupView>
       ))}
       {all === 0 && <p className="navNone">No sessions yet. Start one with New session, or with an agent under Hosts.</p>}
       <button className="navMore" onClick={done(() => newSession(how))} title="A new session, in a folder you pick">
         New session…
       </button>
-      {all > 0 &&
-        sec(
-          "earlier",
-          "Earlier",
-          gr.earlierCount,
-          <>
-            {rows(gr.earlier, plainShow)}
-            <button className="navMore" onClick={done(openAll)} title="Every session, the desk's and its hosts': the switcher, on sessions">
-              All sessions · {all}
-            </button>
-          </>,
-        )}
+      {all > 0 && (
+        <button className="navMore" onClick={done(openAll)} title="Every session, the desk's and its hosts': the switcher, on sessions">
+          All sessions · {all}
+        </button>
+      )}
       {tail}
     </>
   );
@@ -515,7 +536,7 @@ function FolderGroupView({ f, open, how, done, children }: { f: FolderGroup; ope
   usePinned(FOLDER_PINS); // the pin follows the list
   const key = folderPinKey(f.host, f.cwd);
   const pinned = isPinned(FOLDER_PINS, key);
-  const agent = f.rows[0]?.s.agent;
+  const agent = (f.rows[0] ?? f.recent[0])?.s.agent;
   const start = done(() => {
     const a = agent || defaultAgentOf(store.hostInfo(f.host))?.name || "";
     store.rememberCwd(f.host, a, f.cwd);
@@ -537,7 +558,7 @@ function FolderGroupView({ f, open, how, done, children }: { f: FolderGroup; ope
           </button>
         </span>
       </div>
-      {open && f.rows.length > 0 && children}
+      {open && f.rows.length + f.recent.length > 0 && children}
     </section>
   );
 }

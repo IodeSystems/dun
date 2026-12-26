@@ -3,7 +3,8 @@ import type { HostInfo } from "../hosts";
 import { newSession, sessionState, type Session } from "../session";
 import type { State, Win } from "../store";
 import * as wm from "../wm";
-import { activityOf, costShort, drawerSettle, lastToolLine, navModel, newSessionTarget, paceText, saidSinceLastTool, sessionTip, shortTitle, todaySpend, whenText } from "./model";
+import { activityOf, costShort, drawerSettle, lastToolLine, navModel, newSessionTarget, paceText, saidSinceLastTool, sessionTip, shortTitle, tiered, todaySpend, whenText, type NavModel, type TierOpts } from "./model";
+import { Tiers, type TierRow } from "./tiers";
 import type { Logged } from "../recent";
 
 const hosts: HostInfo[] = [
@@ -68,7 +69,7 @@ describe("navModel", () => {
 
   it("is empty for a new desk", () => {
     const m = navModel({ host: "box", hosts: [], conns: {}, sessions: {}, wins: {}, layout: wm.empty });
-    expect(m).toEqual({ sessions: [], favorites: [], waiting: [], pinned: [], today: [], earlier: [], earlierCount: 0, every: [], subsOf: {}, all: 0, spent: "", scheduled: [], jobs: [], windows: [], hosts: [], busy: 0 });
+    expect(m).toEqual({ sessions: [], favorites: [], waiting: [], pinned: [], rest: [], every: [], subsOf: {}, all: 0, spent: "", scheduled: [], jobs: [], windows: [], hosts: [], busy: 0 });
   });
 });
 
@@ -139,31 +140,52 @@ describe("a session's name and snippet", () => {
   });
 });
 
-describe("the sections: Waiting on you, Pinned, Today, Earlier, and All sessions · N", () => {
+describe("the sections: Waiting on you, Pinned, Active, Recent, and All sessions · N", () => {
   const now = new Date(2026, 11, 12, 15, 0).getTime(); // 15:00 local
   const hour = 3600_000;
   const log = (id: string, ago: number, more: Partial<Logged> = {}): Logged => ({ host: "box", agent: "fake", sessionId: id, cwd: "/w/" + id, updated: new Date(now - ago).toISOString(), size: 1, live: false, ...more });
   const ids = (ns: { s: Session }[]) => ns.map((n) => n.s.id);
   const fav = (id: string, cwd = "/w/" + id) => ({ host: "box", agent: "fake", sessionId: id, cwd });
   const model = (st: State, logs: Logged[] = [], favs: ReturnType<typeof fav>[] = []) => navModel(st, { box: logs }, favs, {}, now);
+  /** Active without the waiting ones (they are in Waiting on you), and Recent. */
+  const tiers = (m: NavModel, o: TierOpts = {}) => {
+    const t = tiered(m, { now, ...o });
+    return { active: ids(t.active.filter((n) => n.activity !== "waiting")), recent: ids(t.recent) };
+  };
 
-  it("groups by when each was active: today since local midnight, earlier before; the desk's with no log yet are today's", () => {
+  it("Active: the latest not cleared, Active's count of them; Recent: the rest, newest first; the desk's with no log yet are the newest", () => {
     const m = model(desk(), [log("s1", hour), log("y1", 16 * hour), log("t1", 2 * hour), log("y2", 40 * hour)]);
     expect(ids(m.waiting)).toEqual(["s2"]); // a question waits
-    expect(ids(m.today)).toEqual(["s3", "s1", "t1"]); // s3: held, no log; then the newest first
-    expect(ids(m.earlier)).toEqual(["y1", "y2"]); // 16 h ago is yesterday at 23:00
-    expect(m.earlierCount).toBe(2);
+    expect(ids(m.rest)).toEqual(["s3", "s1", "t1", "y1", "y2"]); // s3: held, no log; then the newest first
+    expect(tiers(m, { count: 2 })).toEqual({ active: ["s3", "s1"], recent: ["t1", "y1", "y2"] });
+    expect(tiers(m)).toEqual({ active: ["s3", "s1", "t1", "y1", "y2"], recent: [] }); // 10 by default
+    expect(tiers(m, { count: 0 })).toEqual({ active: [], recent: ["s3", "s1", "t1", "y1", "y2"] });
     expect(m.pinned).toEqual([]);
     expect(m.all).toBe(4 + 3); // s1..s4 and the host's three others; s4 ended: in the switcher, not listed
-    const all = [...m.waiting, ...m.pinned, ...m.today, ...m.earlier].map((n) => n.key);
+    const all = [...m.waiting, ...m.pinned, ...m.rest].map((n) => n.key);
     expect(new Set(all).size).toBe(all.length);
     expect(all).not.toContain("box/fake/s4");
   });
 
-  it("lists Pinned in the person's order, whatever their state; an ended one only there", () => {
-    const m = model(desk(), [], [fav("s4"), fav("s3"), fav("s1")]);
+  it("every one that needs the person is Active beyond the count; with the layer, the keys it says", () => {
+    const m = model(desk(), [log("s1", hour), log("t1", 2 * hour)]);
+    const t = tiered(m, { now, count: 1 });
+    expect(ids(t.active)).toEqual(["s2", "s3"]); // s2 waits: Active (shown in Waiting on you), the count is s3's
+    expect(ids(tiered(m, { now, count: 1, needs: new Set(["box/fake/t1"]) }).active)).toEqual(["s2", "s3", "t1"]);
+  });
+
+  it("a cleared one is in Recent, the newest too: done, and closed (archived), which no longer leaves the bar", () => {
+    const st = desk();
+    st.sessions["box/fake/s1"] = { ...st.sessions["box/fake/s1"], archived: { reason: "done" } as any };
+    const m = model(st, [log("done1", 10 * 60_000, { activity: "done" }), log("arch", 5 * 60_000, { archived: { reason: "done" } as any }), log("t1", 2 * hour)]);
+    expect(tiers(m)).toEqual({ active: ["s3", "t1"], recent: ["s1", "arch", "done1"] }); // s1: held, no log, so the newest
+    expect(ids(tiered(m, { now, cleared: new Set(["box/fake/t1"]) }).recent)).toContain("t1"); // the layer's: an ask done
+  });
+
+  it("lists Pinned in the person's order, whatever their state; an ended one only there; a closed one in Recent", () => {
+    const m = model(desk(), [log("cl", hour, { archived: { reason: "done" } as any })], [fav("s4"), fav("s3"), fav("s1"), fav("cl")]);
     expect(ids(m.pinned)).toEqual(["s4", "s3", "s1"]);
-    expect(ids(m.today)).toEqual([]);
+    expect(tiers(m)).toEqual({ active: [], recent: ["cl"] });
     expect(ids(m.waiting)).toEqual(["s2"]);
   });
 
@@ -172,7 +194,7 @@ describe("the sections: Waiting on you, Pinned, Today, Earlier, and All sessions
     const m = model(st, [log("dund1", hour, { dund: true, status: "live", state: "asking" }), log("gw", hour, { activity: "waiting", live: true })], [fav("s2"), fav("s1")]);
     expect(ids(m.waiting)).toEqual(["s2", "dund1", "gw"]); // the pinned one first, then by the desk's order
     expect(ids(m.pinned)).toEqual(["s1"]); // s2 waits: not here as well
-    expect(ids(m.today)).not.toContain("s2");
+    expect(tiers(m).active).not.toContain("s2");
     // Answered: back in Pinned, in its place.
     const s2 = st.sessions["box/fake/s2"];
     st.sessions["box/fake/s2"] = { ...s2, ask: undefined };
@@ -181,13 +203,14 @@ describe("the sections: Waiting on you, Pinned, Today, Earlier, and All sessions
     expect(ids(a.pinned)).toEqual(["s2", "s1"]);
   });
 
-  it("lists every one under Earlier, the most recently active first, none dropped", () => {
+  it("lists every one, Recent whole, the most recently active first, none dropped", () => {
     const logs: Logged[] = [];
     for (let i = 0; i < 30; i++) logs.push(log("old" + i, 24 * hour + i * 60_000));
     const m = model(desk(), logs);
-    expect(m.earlier).toHaveLength(30);
-    expect(ids(m.earlier).slice(0, 3)).toEqual(["old0", "old1", "old2"]);
-    expect(m.earlierCount).toBe(30);
+    const t = tiers(m);
+    expect(t.active).toEqual(["s1", "s3", "old0", "old1", "old2", "old3", "old4", "old5", "old6", "old7"]);
+    expect(t.recent).toHaveLength(30 + 2 - 10);
+    expect(t.recent.slice(0, 2)).toEqual(["old8", "old9"]);
     expect(m.all).toBe(4 + 30);
   });
 
@@ -205,14 +228,58 @@ describe("the sections: Waiting on you, Pinned, Today, Earlier, and All sessions
     const t = (id: string, status: string, rawInput: any) => ({ id, title: "Task", status, content: [], locations: [], rawInput });
     st.sessions["box/fake/s3"] = { ...s3, tools: { a: t("a", "in_progress", { subagent_type: "general" }), b: t("b", "pending", { subagent_type: "explore" }), c: t("c", "completed", { subagent_type: "x" }), d: t("d", "in_progress", { command: "ls" }) } };
     const m = model(st);
-    expect(m.today.filter((n) => n.s.id === "s3").map((n) => [n.state, n.activity, n.subagents])).toEqual([["plan-working", "plan-working", 2]]);
+    expect(m.rest.filter((n) => n.s.id === "s3").map((n) => [n.state, n.activity, n.subagents])).toEqual([["plan-working", "plan-working", 2]]);
+  });
+});
+
+describe("the tiers, held (tiers.ts)", () => {
+  const row = (key: string, time: number, more: Partial<TierRow> = {}): TierRow => ({ key, time, needs: false, cleared: false, ...more });
+  const keys = (p: { active: TierRow[]; recent: TierRow[] }) => ({ active: p.active.map((r) => r.key), recent: p.recent.map((r) => r.key) });
+  const rows = (over: Record<string, Partial<TierRow>> = {}) => ["a", "b", "c", "d"].map((k, i) => row(k, 100 - i * 10, over[k]));
+
+  it("a row holds its place in Active: newer activity does not move it", () => {
+    const t = new Tiers();
+    expect(keys(t.place(rows(), 3, false, 1000))).toEqual({ active: ["a", "b", "c"], recent: ["d"] });
+    expect(keys(t.place(rows({ c: { time: 500 } }), 3, false, 1001))).toEqual({ active: ["a", "b", "c"], recent: ["d"] });
+  });
+
+  it("a row used comes back to Active as the newest, at its top; the oldest of the count goes to Recent", () => {
+    const t = new Tiers();
+    t.place(rows(), 3, false, 1000);
+    t.touch("d", 2000);
+    expect(keys(t.place(rows(), 3, false, 2001))).toEqual({ active: ["d", "a", "b"], recent: ["c"] });
+  });
+
+  it("in use, a cleared row stays where it is; at rest it goes to Recent, newest first there", () => {
+    const t = new Tiers();
+    t.place(rows(), 3, false, 1000);
+    const done = rows({ b: { cleared: true } });
+    expect(keys(t.place(done, 3, true, 1001))).toEqual({ active: ["a", "b", "c"], recent: ["d"] });
+    expect(keys(t.place(done, 3, false, 1002))).toEqual({ active: ["a", "c", "d"], recent: ["b"] });
+  });
+
+  it("in use, one that needs the person and one the person used move at once (one back from Recent at Active's end); the count waits for rest", () => {
+    const t = new Tiers();
+    t.place(rows(), 2, false, 1000);
+    expect(keys(t.place(rows({ d: { needs: true } }), 2, true, 1001))).toEqual({ active: ["a", "b", "d"], recent: ["c"] });
+    t.touch("c", 2000);
+    expect(keys(t.place(rows(), 2, true, 2001))).toEqual({ active: ["c", "a", "b", "d"], recent: [] }); // d no longer needs: held while in use
+    expect(keys(t.place(rows(), 2, false, 2002))).toEqual({ active: ["c", "a"], recent: ["b", "d"] });
+  });
+
+  it("a cleared row used again (a closed one opened) is Active until it is cleared again", () => {
+    const t = new Tiers();
+    const closed = rows({ a: { cleared: true } });
+    expect(keys(t.place(closed, 3, false, 1000)).recent).toEqual(["a"]);
+    t.touch("a", 2000);
+    expect(keys(t.place(closed, 3, false, 2001)).active[0]).toBe("a");
   });
 });
 
 describe("a row's fields", () => {
   const now = new Date(2026, 11, 12, 15, 0).getTime();
   const log = (id: string, more: Partial<Logged> = {}): Logged => ({ host: "box", agent: "fake", sessionId: id, cwd: "/home/me/src/dun", updated: new Date(now - 60_000).toISOString(), size: 1, live: false, ...more });
-  const one = (st: State, logs: Logged[], id: string) => navModel(st, { box: logs }, [], {}, now).today.concat(navModel(st, { box: logs }, [], {}, now).waiting).find((n) => n.s.id === id)!;
+  const one = (st: State, logs: Logged[], id: string) => navModel(st, { box: logs }, [], {}, now).rest.concat(navModel(st, { box: logs }, [], {}, now).waiting).find((n) => n.s.id === id)!;
 
   it("names it by its folder, then its title in three words at most", () => {
     const n = one(desk(), [log("x", { title: "Sending jobs on session_info_update" })], "x");

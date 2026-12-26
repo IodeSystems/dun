@@ -28,7 +28,7 @@ vi.mock("./plans/plans", async (orig) => ({ ...(await orig<object>()), asksOfSes
 vi.mock("./yourasks/yourasks", async (orig) => ({ ...(await orig<object>()), bySession: boom }));
 vi.mock("./nav/askrows", async (orig) => ({ ...(await orig<object>()), asksByChat: boom, askOfRow: boom, rowAsk: boom }));
 
-const { baseWorks, cleanup, drawn, groupedWorks, seed } = await import("./testdesk");
+const { baseWorks, cleanup, drawn, groupedWorks, seed, tiersWork } = await import("./testdesk");
 const { GROUPING_KEY } = await import("./nav/grouping");
 const { asksViewOn, reloadAsksViewForTest, setAsksView } = await import("./asks/toggle");
 const { rec } = await import("./debug/recorder");
@@ -53,14 +53,15 @@ afterEach(() => {
 
 describe("the base desk, with the ask layer throwing", () => {
   for (const phone of [false, true])
-    it(`is whole: its session's row, tab, chat, composer and permission (${phone ? "phone" : "laptop"})`, async () => {
+    it(`is whole: its session's row, tab, chat, composer and permission; the side bar's Active and Recent (${phone ? "phone" : "laptop"})`, async () => {
       seed(phone);
       await baseWorks(await drawn(), phone);
+      tiersWork();
       expect(held()).toEqual(expect.arrayContaining(phone ? PHONE : LAPTOP)); // each threw, and was held there
     });
 
   for (const phone of [false, true])
-    it(`grouped by what was asked, is whole, every session a plain row in its folder (${phone ? "phone" : "laptop"})`, async () => {
+    it(`grouped by what was asked, is whole, every session a plain row in its folder, its recent ones under Recent (${phone ? "phone" : "laptop"})`, async () => {
       seed(phone);
       localStorage.setItem(GROUPING_KEY, "on");
       await baseWorks(await drawn(), phone);

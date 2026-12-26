@@ -2,7 +2,7 @@
 // The side bar's sections at scale (SideNav.tsx, model.ts, favorites.ts;
 // docs/dun-acp.md "The side bar (as built)"; Carl 2026-12-12: "100
 // sessions, 6 active, 3 favorite, 10 total recent"): Waiting on you,
-// Pinned, Today, Earlier and All sessions · N; pinned sessions (favorites)
+// Pinned, Active, Recent and All sessions · N; pinned sessions (favorites)
 // kept on the gateway (GET and PUT /favorites).
 
 import { act } from "react";
@@ -21,7 +21,7 @@ import { resetFolds } from "./fold";
 let kept: Favorite[] = [];
 let puts = 0;
 vi.useFakeTimers({ toFake: ["Date"] });
-vi.setSystemTime(new Date(2026, 11, 12, 15, 0)); // 15:00 local: Today holds the last 15 hours
+vi.setSystemTime(new Date(2026, 11, 12, 15, 0)); // 15:00 local
 const now = Date.now();
 const logs = Array.from({ length: 100 }, (_, i) => ({ agent: "fake", sessionId: "l" + i, cwd: "/w/p" + i, updated: new Date(now - (i + 1) * 3600_000).toISOString(), size: 10, live: false }));
 globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -94,7 +94,7 @@ describe("the side bar at scale", () => {
   const names = (id: string) => [...(host.querySelector(`[data-sec="${id}"]`)?.querySelectorAll(".navLabel") ?? [])].map((e) => e.textContent);
   const count = (id: string) => host.querySelector(`[data-sec="${id}"] .navSecCount`)?.textContent;
 
-  it("lists Waiting on you, Pinned, Today and Earlier (shut), then All sessions · N, which opens the switcher on sessions", async () => {
+  it("lists Waiting on you, Pinned, Active (the latest 10) and Recent (the rest, whole, dimmed), then All sessions · N, which opens the switcher on sessions", async () => {
     resetFolds();
     desk();
     kept = [
@@ -105,20 +105,20 @@ describe("the side bar at scale", () => {
     act(() => root.render(<SideNav variant="rail" />));
     await flush();
     await flush();
-    expect(headings()).toEqual(["Waiting on you", "Your asks", "Tasks", "Pinned", "Today", "Earlier", "Hosts"]); // Waiting on you, Your asks and Tasks always show
+    expect(headings()).toEqual(["Waiting on you", "Your asks", "Tasks", "Pinned", "Active", "Recent", "Hosts"]); // Waiting on you, Your asks and Tasks always show
     expect(names("asks")).toEqual(["ask"]);
     expect(names("pinned")).toEqual(["l5", "p90", "lost"]);
-    // 15:00: l0 … l14 were active since midnight (l5 is pinned); busy and open have no log yet, just started.
-    expect(names("today")).toEqual(["busy", "open", "l0", "l1", "l2", "l3", "l4", "l6", "l7", "l8", "l9", "l10", "l11", "l12", "l13", "l14"]);
-    expect(count("today")).toBe("16");
-    expect(names("earlier")).toEqual([]); // shut by default
+    // busy and open have no log yet, just started; then the latest (l5 is pinned): 10 of them.
+    expect(names("active")).toEqual(["busy", "open", "l0", "l1", "l2", "l3", "l4", "l6", "l7", "l8"]);
+    expect(count("active")).toBe("10");
     const pinned = [...host.querySelectorAll<HTMLElement>('[data-sec="pinned"] .navSess')].map((b) => b.classList.contains("gone"));
     expect(pinned).toEqual([false, true, true]); // held (closed, idle) / its log only / nothing: dimmed, still listed
-    // Open Earlier: all its rows and All sessions · N (the desk's 33 and the host's 100, 30 shared, and "lost": 104).
-    act(() => host.querySelector<HTMLButtonElement>('[data-sec="earlier"] .navSecBtn')!.click());
-    expect(names("earlier")).toHaveLength(84);
-    expect(names("earlier").slice(0, 2)).toEqual(["l15", "l16"]);
-    expect(count("earlier")).toBe("84"); // l15 … l99, less l90 (pinned): 1 + 3 + 16 + 84 = 104
+    // Recent: open, every row, newest first, dimmed; then All sessions · N (the desk's 33 and the host's 100, 30 shared, and "lost": 104).
+    expect(names("recent")).toHaveLength(90);
+    expect(names("recent").slice(0, 3)).toEqual(["l9", "l10", "l11"]);
+    expect(count("recent")).toBe("90"); // l9 … l99, less l90 (pinned): 1 + 3 + 10 + 90 = 104
+    expect([...host.querySelectorAll('[data-sec="recent"] .navSess')].every((b) => b.classList.contains("dim"))).toBe(true);
+    expect(host.querySelector('[data-sec="active"] .navSess.dim')).toBeNull();
     const all = [...host.querySelectorAll<HTMLButtonElement>(".navMore")].find((b) => b.textContent?.startsWith("All sessions"))!;
     expect(all.textContent).toBe("All sessions · 104");
     act(() => all.click());

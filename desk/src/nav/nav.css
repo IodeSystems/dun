@@ -108,6 +108,9 @@
 .navCost { grid-row: 1; grid-column: 3; font-size: var(--fs-xs); color: var(--faint); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .navSess .navSnip { grid-row: 2; grid-column: 1 / 4; font-size: var(--fs-xs); color: var(--faint); }
 .navRow.gone .navLabel, .navRow.ended .navLabel { color: var(--faint); opacity: .7; } /* gone: a pinned one that does not run; opening it resumes it */
+/* Recent (principle 12, "Pinned, active, recent"): dimmed, whole again under the pointer */
+.navSess.dim { opacity: .6; }
+.navSessItem:hover .navSess.dim, .navSess.dim:focus-visible, .navSess.dim.on { opacity: 1; }
 
 /* the bottom's rows: an icon, what it is, a quiet word at the right */
 .navB { width: 100%; display: flex; align-items: center; gap: 6px; min-height: 26px; padding: 3px 10px 3px 8px; border: 0; border-radius: 0; background: transparent; color: var(--text); text-align: left; font-size: var(--fs-sm); position: relative; }
@@ -318,6 +321,9 @@ button.navB:hover { background: var(--hover); }
 .navRowAct { position: absolute; right: 10px; bottom: 4px; z-index: 2; display: inline-flex; }
 .navSessItem.hasAct .navSess .navSnip { padding-right: 56px; }
 .navActBtn { font-size: var(--fs-xs); font-weight: 600; }
+/* A folder's recent rows: under a quiet line at the rows' edge, no rule, no box */
+.navRecentHead { margin: 0; padding: 6px 10px 1px 8px; font-size: var(--fs-xs); color: var(--faint); }
+.pDrawer .navRecentHead { padding: 8px 14px 3px 10px; }
 .pDrawer .navGroupHead { min-height: 36px; padding: 14px 14px 5px 10px; }
 .pDrawer .navRowAct { right: 14px; bottom: 7px; }
 .pDrawer .navActBtn { min-height: 32px; padding: 0 4px; font-size: var(--fs-sm); }

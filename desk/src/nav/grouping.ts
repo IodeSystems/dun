@@ -1,7 +1,8 @@
 // Whether the side bar groups its sessions by what was asked (docs/product.md
 // principle 12, "Grouping labels, it does not move"; docs/notes/desk-asks.md
-// phase b): off, the sections are today's; on, Needs you, Pinned, a group
-// per folder, Earlier (SideNav.tsx, grouped.ts). Off by default until the
+// phase b): off, one Pinned, Active, Recent for the whole bar; on, Needs
+// you, Pinned, a group per folder with its active and recent rows
+// (SideNav.tsx, grouped.ts). Off by default until the
 // flip (the note's increments). Kept in this browser, as snippet.ts is.
 
 import { useSyncExternalStore } from "react";

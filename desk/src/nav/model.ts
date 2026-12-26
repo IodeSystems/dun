@@ -14,6 +14,7 @@ import type { Job } from "../session";
 import { oneLine, sessionSnippet } from "../sessions";
 import { favKey, type Favorite } from "./favorites";
 import { subParent } from "./tree";
+import { ACTIVE_DEFAULT, Tiers } from "./tiers";
 
 export interface NavSession {
   key: string;
@@ -90,11 +91,9 @@ export interface NavModel {
   sessions: NavSession[]; // the desk's, in its order (ended last)
   favorites: NavSession[]; // the person's, in their order, whatever their state (archived ones left out)
   waiting: NavSession[]; // Waiting on you: a question waits on the person; shown only here until answered
-  pinned: NavSession[]; // Pinned: the favorites not waiting, in the person's order
-  today: NavSession[]; // Today: active since local midnight, newest first
-  earlier: NavSession[]; // Earlier: the rest, newest first, all of them (docs/product.md principle 12, "Nothing disappears")
-  earlierCount: number; // Earlier's heading: every one it holds, listed or not
-  every: NavSession[]; // every session the sections hold, Earlier uncapped, and the sub-agents nested in them: a host's window lists its host's
+  pinned: NavSession[]; // Pinned: the favorites not waiting, in the person's order (a closed one is in Recent)
+  rest: NavSession[]; // the rest, Active's and Recent's (tiered), newest first: neither waiting nor pinned nor nested, the closed ones among them
+  every: NavSession[]; // every session the sections hold, and the sub-agents nested in them: a host's window lists its host's
   subsOf: Record<string, NavSession[]>; // by a row's key: the sub-agent sessions nested under it (tree.ts), not in a section of their own
   all: number; // every session known (the desk's, the hosts' logs, the favorites): "All sessions · N"
   spent: string; // today's spend, the last line's ("$6.05"); "" when nothing is known (todaySpend)
@@ -189,7 +188,7 @@ export function paceText(every: string | undefined): string {
   return /^\d/.test(every) ? `every ${every}` : every;
 }
 
-/** Local midnight before now (ms): where Today starts. */
+/** Local midnight before now (ms): where today starts (today's spend). */
 export function todayStart(now: number): number {
   const d = new Date(now);
   d.setHours(0, 0, 0, 0);
@@ -211,7 +210,7 @@ export function costShort(c: Pick<SideCost, "amount" | "currency">): string {
 
 /**
  * Today's spend, the last line's: the cost so far of every session active
- * today (Waiting, Pinned, Today), summed per currency ("" is USD), each as
+ * today (any section's, but a closed one), summed per currency ("" is USD), each as
  * costShort, joined with " + ". "" when none says a cost. A session's cost
  * is its whole spend, so one started yesterday and used today counts in full
  * (docs/decisions.md "Today's spend is the cost of today's sessions").
@@ -315,32 +314,28 @@ export function navModel(st: NavState, logged: Record<string, Logged[]> = {}, fa
     return side({ key, s, status: stt, state: loggedState(l), subagents: 0, title: sessionName(l), snippet: oneLine(l.last || l.prompt || ""), current: false, at: at.get(key), held: false, running: loggedRuns(l), fav: favKeys.has(key), l });
   };
 
-  // The sections (docs/dun-acp.md "The side bar (as built)"; Carl's
-  // mockup, docs/mockups/sidebar.html "Proposed"): each session once.
-  // Waiting on you: a question waits on the person, whatever else it is
-  // (a pinned one too: it shows only there until answered). Pinned: the
-  // person's favorites, in their order, whatever their state. Today: the
-  // rest active since local midnight, newest first. Earlier: the rest,
-  // newest first, all of them (no cap: a row never drops off the bar;
-  // Carl 2026-12-26), then "All sessions · N", the
-  // switcher. An ended one (deleted: its log is gone) is listed only as a
-  // favorite; an archived one (Close…) in no section, Pinned included (it
-  // stays a favorite, and comes back when opened again): the switcher
-  // lists it last, dimmed.
-  const favorites: NavSession[] = favs
-    .map((f) => {
-      const k = favKey(f);
-      const l = logs.get(k);
-      return byKey.get(k) ?? (l ? fromLog(l) : side({ key: k, s: standIn(f.host, f.agent, f.sessionId, f.cwd ?? "", f.title), status: "idle" as const, state: "your-turn" as const, subagents: 0, title: sessionName({ title: f.title, cwd: f.cwd ?? "" }), snippet: "", current: false, held: false, running: false, fav: true }));
-    })
-    .filter((n) => n.state !== "archived");
+  // The sections (docs/dun-acp.md "The side bar (as built)"; docs/product.md
+  // principle 12, "Pinned, active, recent"): each session once. Waiting on
+  // you: a question waits on the person, whatever else it is (a pinned one
+  // too: it shows only there until answered). Pinned: the person's
+  // favorites, in their order, whatever their state but closed. The rest
+  // are Active's and Recent's (tiered, below), newest first here: a closed
+  // one (Close…, archived) among them, a favorite too, as cleared. An
+  // ended one (deleted: its log is gone) is listed only as a favorite. Only
+  // the person's Remove or Delete takes a row off the bar.
+  const favAll: NavSession[] = favs.map((f) => {
+    const k = favKey(f);
+    const l = logs.get(k);
+    return byKey.get(k) ?? (l ? fromLog(l) : side({ key: k, s: standIn(f.host, f.agent, f.sessionId, f.cwd ?? "", f.title), status: "idle" as const, state: "your-turn" as const, subagents: 0, title: sessionName({ title: f.title, cwd: f.cwd ?? "" }), snippet: "", current: false, held: false, running: false, fav: true }));
+  });
+  const favorites = favAll.filter((n) => n.state !== "archived");
+  const closedFavs = favAll.filter((n) => n.state === "archived");
   const others = [...logs.values()].filter((l) => !byKey.has(sessionKey(l.host, l.agent, l.sessionId))).map(fromLog);
-  const pool = [...sessions.filter((n) => n.status !== "ended"), ...others].filter((n) => !n.fav && n.state !== "archived");
+  const pool = [...sessions.filter((n) => n.status !== "ended"), ...others].filter((n) => !n.fav);
   const isWaiting = (n: NavSession) => n.activity === "waiting";
   const waiting = [...favorites, ...pool].filter(isWaiting);
   const pinned = favorites.filter((n) => !isWaiting(n));
   const newest = (a: NavSession, b: NavSession) => (b.at ?? Infinity) - (a.at ?? Infinity); // no log yet: just started
-  const start = todayStart(now);
   // A sub-agent's row nests under its parent's (aw4 i_1ma1psp5d814fnx3xvv34e),
   // when the side bar rows its parent; one waiting on the person stays in
   // Waiting on you, and a pinned one in Pinned.
@@ -358,9 +353,7 @@ export function navModel(st: NavState, logged: Record<string, Logged[]> = {}, fa
     (subsOf[up.key] ??= []).push(n);
     nested.add(n.key);
   }
-  const rest = pool.filter((n) => !isWaiting(n) && !nested.has(n.key));
-  const today = rest.filter((n) => isToday(n, start)).sort(newest);
-  const earlierAll = rest.filter((n) => !isToday(n, start)).sort(newest);
+  const rest = [...pool.filter((n) => !isWaiting(n) && !nested.has(n.key)), ...closedFavs].sort(newest);
   const known = new Set([...byKey.keys(), ...logs.keys(), ...favKeys]);
   const every = new Map<string, NavSession>();
   for (const n of [...others, ...favorites, ...sessions]) every.set(n.key, n);
@@ -400,19 +393,41 @@ export function navModel(st: NavState, logged: Record<string, Logged[]> = {}, fa
     favorites,
     waiting,
     pinned,
-    today,
-    earlier: earlierAll,
-    earlierCount: earlierAll.length,
-    every: [...waiting, ...pinned, ...today, ...earlierAll, ...Object.values(subsOf).flat()],
+    rest,
+    every: [...waiting, ...pinned, ...rest, ...Object.values(subsOf).flat()],
     subsOf,
     all: known.size,
-    spent: todaySpend([...waiting, ...pinned, ...today, ...Object.values(subsOf).flat()], now), // a nested sub-agent's spend still counts
+    spent: todaySpend([...waiting, ...pinned, ...rest.filter((n) => n.state !== "archived"), ...Object.values(subsOf).flat()], now), // a nested sub-agent's spend still counts
     scheduled,
     jobs,
     windows,
     hosts,
     busy: sessions.filter((x) => x.status === "working").length,
   };
+}
+
+/** A row cleared for the side bar's tiers: done, or closed (Close…). The ask layer adds its own (an ask done). */
+export const isCleared = (n: Pick<NavSession, "state" | "activity">) => n.state === "archived" || n.activity === "done";
+
+export interface TierOpts {
+  needs?: ReadonlySet<string>; // the ask layer's: rows that need the person beyond a session waiting on it
+  cleared?: ReadonlySet<string>; // the ask layer's: rows cleared beyond isCleared (an ask done)
+  count?: number; // Active's count beyond what needs the person (tiers.ts activeCount)
+  tiers?: Tiers; // where each row was (tiers.ts tiers); none: placed afresh
+  inUse?: boolean; // the side bar is in use: nothing leaves Active or Recent but by need or use
+  now?: number;
+}
+
+/**
+ * m's Active and Recent (docs/product.md principle 12, "Pinned, active,
+ * recent"; tiers.ts): Active, every row that needs the person (a session
+ * waiting on the person, unpinned, is one) plus the latest count others
+ * not cleared, in their held order; Recent, the rest, newest first.
+ */
+export function tiered(m: Pick<NavModel, "waiting" | "rest">, o: TierOpts = {}): { active: NavSession[]; recent: NavSession[] } {
+  const rows = [...m.waiting.filter((n) => !n.fav), ...m.rest].map((n) => ({ n, key: n.key, needs: n.activity === "waiting" || !!o.needs?.has(n.key), cleared: isCleared(n) || !!o.cleared?.has(n.key), time: n.at ?? (n.held ? Infinity : 0) }));
+  const p = (o.tiers ?? new Tiers()).place(rows, o.count ?? ACTIVE_DEFAULT, !!o.inUse, o.now);
+  return { active: p.active.map((r) => r.n), recent: p.recent.map((r) => r.n) };
 }
 
 export interface NewTarget {

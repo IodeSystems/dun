@@ -24,25 +24,25 @@ globalThis.fetch = async () => new Response("", { status: 404 });
 describe("folding", () => {
   beforeEach(() => resetFolds());
 
-  it("starts as the mockup opens: Waiting on you, Tasks, Pinned, Today, Background jobs and Hosts open; Earlier, Scheduled and Windows shut", () => {
+  it("starts as the mockup opens: Waiting on you, Tasks, Pinned, Active, Recent (a list to work in, not a fold), Background jobs and Hosts open; Scheduled and Windows shut", () => {
     const open = (Object.keys(FOLD_DEFAULTS) as (keyof typeof FOLD_DEFAULTS)[]).filter((id) => isOpen({}, id));
-    expect(open).toEqual(["asks", "yours", "plans", "pinned", "today", "jobs", "hosts"]);
+    expect(open).toEqual(["asks", "yours", "plans", "pinned", "active", "recent", "jobs", "hosts"]);
   });
 
   it("remembers each section's open or shut, in this browser, apart from the others", () => {
-    toggle("earlier");
+    toggle("windows");
     setOpen("hosts", false);
-    expect(isOpen(foldsNow(), "earlier")).toBe(true);
+    expect(isOpen(foldsNow(), "windows")).toBe(true);
     expect(isOpen(foldsNow(), "hosts")).toBe(false);
-    expect(isOpen(foldsNow(), "today")).toBe(true); // untouched: as it starts
+    expect(isOpen(foldsNow(), "active")).toBe(true); // untouched: as it starts
     const kept = localStorage.getItem(FOLD_KEY);
-    expect(parseFolds(kept)).toEqual({ earlier: true, hosts: false });
-    toggle("earlier");
-    expect(parseFolds(localStorage.getItem(FOLD_KEY))).toEqual({ earlier: false, hosts: false });
+    expect(parseFolds(kept)).toEqual({ windows: true, hosts: false });
+    toggle("windows");
+    expect(parseFolds(localStorage.getItem(FOLD_KEY))).toEqual({ windows: false, hosts: false });
   });
 
   it("reads only known sections and booleans back", () => {
-    expect(parseFolds('{"earlier":true,"inbox":true,"hosts":"no"}')).toEqual({ earlier: true });
+    expect(parseFolds('{"recent":true,"earlier":true,"inbox":true,"hosts":"no"}')).toEqual({ recent: true }); // Earlier and Today are gone
     expect(parseFolds("not json")).toEqual({});
     expect(parseFolds(null)).toEqual({});
   });
@@ -125,17 +125,17 @@ describe("the side bar's sections, drawn", () => {
     expect(btn("asks").getAttribute("aria-expanded")).toBe("true");
     expect(sec("asks")!.querySelector(".navSecCount")!.textContent).toBe("1");
     expect(sec("asks")!.querySelectorAll(".navSess")).toHaveLength(1);
-    expect(sec("today")!.querySelector(".navSess")).toBeNull(); // only under Waiting on you
+    expect(sec("active")!.querySelector(".navSess")).toBeNull(); // only under Waiting on you
     act(() => btn("asks").click());
     expect(btn("asks").getAttribute("aria-expanded")).toBe("false");
     expect(sec("asks")!.querySelector(".navSess")).toBeNull();
-    // Answered, it shows no count (a 0 is noise) and the session is under Today; asked again, it is still shut, as it was left.
+    // Answered, it shows no count (a 0 is noise) and the session is under Active; asked again, it is still shut, as it was left.
     act(() => desk(false));
     expect(sec("asks")!.querySelector(".navSecCount")).toBeNull();
-    expect(sec("today")!.querySelectorAll(".navSess")).toHaveLength(1);
+    expect(sec("active")!.querySelectorAll(".navSess")).toHaveLength(1);
     act(() => desk(true));
     expect(btn("asks").getAttribute("aria-expanded")).toBe("false");
-    expect(sec("today")!.querySelector(".navSess")).toBeNull(); // only under Waiting on you, shut or not
+    expect(sec("active")!.querySelector(".navSess")).toBeNull(); // only under Waiting on you, shut or not
   });
 
   it("offers Usage & Cost in one click in the rail and in the drawer, opening the Usage & Cost window", () => {
