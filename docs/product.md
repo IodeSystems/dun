@@ -66,9 +66,9 @@ person is, at any moment, of what is moving and what needs them.
    and tools. The ask system adds organization to it, not a UI of its
    own: what a session was asked, its plan and nodes, what needs the
    person, done and spend, on the desk's own surfaces (a session that is
-   an ask carries them; its resources are its tabs). The first attempt at
-   organizing the desk made it unusable, which is why the Asks view was
-   built beside it: organization must keep the overview usable, so it
+   an ask carries them; its resources are its tabs). Asked for as
+   organization on the desk, it was built as the Asks view beside it, and
+   that was unusable in use: organization must keep the overview usable, so it
    groups and labels what the desk already shows rather than adding
    surfaces to it.
    - **Two layers** (Carl 2026-12-25: "a bullet proof desk that can't
