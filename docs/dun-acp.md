@@ -1966,6 +1966,20 @@ across hosts as it does sessions.
   plan, nothing started) has today's tree; so does one whose tree throws,
   computed (askSafe) or drawn (AskLayer: today's count and rows both, for
   the page's life). Off, today's tree, unchanged.
+- **The title bar's ask line** (docs/notes/desk-asks.md phase d;
+  desk/src/plans/askwait.ts, ChatAsks.tsx `AskWaitLine`). With the side
+  bar grouped by what was asked, a chat that is an ask has, in the title
+  bar's "N waiting on you" slot (the tab head; on the phone the top of
+  the chat), what its ask waits on, from its chat record's AskView: on
+  the person, the wait dot and "Waiting on you · Approve PR #41 for
+  merge" (the first item of the chat's and its sub-agents', "+2" for
+  more) with Review or Answer at the right, opening the queue at it
+  filtered to the chat; on work it started, "Waiting on fix-login · idle"
+  (the deepest node of the AskView's `waits`, named by its folder when it
+  works in another than its parent's, else its title, then its state
+  word) with Open at the right, opening that node's chat. Nothing waits:
+  hidden. Off, a chat that is no ask, or a throw computing (askSafe) or
+  drawing it (AskLayer): today's "N waiting on you", hidden at 0.
 - **Sub-agent rows nest** (aw4 i_1ma1psp5d814fnx3xvv34e). dund's list
   says a sub-agent's `parent`, and its brief's first line as its title.
   `dun sessions --json` passes both (sesslist.Row), and /sessions passes
@@ -4008,7 +4022,7 @@ gateway's (The side bar's data, below).
   desk says "N need you" and offers **Answer them one at a time** (the
   queue). What the view did that the desk did not is folded into the
   desk's own surfaces: an ask's tree under its row (phase c, above); the
-  title bar's waiting line is still to come (docs/notes/desk-asks.md
+  title bar's ask line (phase d, above; docs/notes/desk-asks.md
   phases d and g).
 - **Usage & Cost**: above Waiting on you, beside **Overview**, a single
   row that is one click from the window in both places the side bar is

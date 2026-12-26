@@ -3,7 +3,7 @@
  "name": "desk-asks",
  "kind": "structure",
  "title": "The ask layer on the desk: the proposed change",
- "summary": "The proposal on today's graph (desk-asks-today), in phases, each a working desk: a, the boundary and its proof (built); b, the session rows grouped by folder (pinned folders first, indentless headers), each row's mark, line and act from the ask's state, Needs you above repeating what needs the person, a state change changing the mark and never the place; c, an ask's tree under its row, the only indent, shown when done (built); d, the title bar's ask line; e, Pinned, active, recent (built): Active, all that need the person plus the latest 10, sorted by last seen or last activity (the person's pick), and Recent, the rest, a pane with a search, whole and dimmed, in both layer states; f, the phone through the same drawer; g, the Asks view removed (done 2026-12-26, ahead of c and d at Carl's word); h, Your asks' section, the Plans window's list and Overview removed. docs/notes/desk-asks.md has the inventory, the increments and their rollback; docs/product.md principle 12 the rules (2499e892).",
+ "summary": "The proposal on today's graph (desk-asks-today), in phases, each a working desk: a, the boundary and its proof (built); b, the session rows grouped by folder (pinned folders first, indentless headers), each row's mark, line and act from the ask's state, Needs you above repeating what needs the person, a state change changing the mark and never the place; c, an ask's tree under its row, the only indent, shown when done (built); d, the title bar's ask line (built): what the chat's ask waits on, the person's first item with Review or Answer, or the deepest node with its state and Open; e, Pinned, active, recent (built): Active, all that need the person plus the latest 10, sorted by last seen or last activity (the person's pick), and Recent, the rest, a pane with a search, whole and dimmed, in both layer states; f, the phone through the same drawer; g, the Asks view removed (done 2026-12-26, ahead of c and d at Carl's word); h, Your asks' section, the Plans window's list and Overview removed. docs/notes/desk-asks.md has the inventory, the increments and their rollback; docs/product.md principle 12 the rules (2499e892).",
  "nodes": [
   {
    "id": "App",
@@ -407,7 +407,7 @@
    "status": "changed",
    "group": "Session window",
    "title": "N waiting on you, Your asks, a chat's ask lines",
-   "summary": "The title bar's \"N waiting on you\" becomes the ask's line in the same place: \"Needs you \u00b7 the post for #team\" with Review, or \"Waiting on fix-login \u00b7 idle\" with Open on the deepest node. The chat's ask lines stay.",
+   "summary": "Built in phase d, with the side bar grouped by what was asked (plans/askwait.ts askWait, ChatAsks.tsx AskWaitLine): the title bar's \"N waiting on you\" becomes the ask's line in the same place, from its AskView's waits and state and the queue's items in the chat's scope: \"Waiting on you \u00b7 Approve PR #41 for merge\" (+N for more) with Review or Answer, or \"Waiting on fix-login \u00b7 idle\" (the deepest node, by its folder or title, with its state word) with Open on that node's chat; hidden when nothing waits. Off, a chat that is no ask, or a throw computing or drawing it: today's slot. The chat's ask lines stay.",
    "source": [
     {
      "file": "desk/src/plans/ChatAsks.tsx",

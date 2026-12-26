@@ -609,6 +609,10 @@ docs/decisions.md "Asks and proposals render off the chat".
 - **In the window's bar, one link**: "N waiting on you", the session's own
   items and every sub-agent's below it, hidden at 0 (on the phone at the
   top of the chat, the header being full). It opens the queue filtered.
+  With the side bar grouped by what was asked, a chat that is an ask has
+  its ask line there instead: "Waiting on you · …" with Review or
+  Answer, or "Waiting on fix-login · idle" with Open (docs/dun-acp.md
+  "The title bar's ask line").
 - **The queue filtered** (store `openQueue(key, how, of)`, the Plans
   view `{ queue, of }`; waitqueue.ts `scopeOf`, `inScope`): the header
   "<chat>, and its sub-agents · Show all N · Back to the chat"; Next and

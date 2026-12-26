@@ -281,7 +281,7 @@ at both widths before the Asks-view piece is removed.
 | an open ask's plan steps beside its focus item (AskPanel's steps) | the row's tree (TreeRows, nav/tree.ts) | tracked steps and sub-agents under a count, folded, from /plans | the ask's tree from the model, steps and their owners at any depth, each with its own signal; it is the side bar's only indent, folded and unfolded only by the person, and stays shown when the ask is done (phase c) | **built** behind the setting (c); finished-plan's script walked | finished-plan, stream-child, stream-delegated |
 | How it went (AskPane "how") | the ask's own session window | the chat itself, folded tool calls | nothing: the chat is how it went | **done** | finished-ask old |
 | Started here: the streams it started (askPanelChildren) | the row's tree | a stream already shows under the ask's count (the streams capture: "api Fix the login 1") | from the model's tree, named by folder, with its signal (phase c) | **built** behind the setting (c) | stream-child old, stream-delegated old |
-| the waiting line, "Waiting on fix-signup › add-tests" (AskPanel, waitOf) | the row's line, and the title bar's "N waiting on you" slot (ChatAsks WaitingLink) | the row: last tool line; the slot: "N waiting on you", hidden at 0 | the row's line is the host's signal; the slot reads "Waiting on fix-login · idle" with Open on the deepest node (phases b, d) | no | stream-waiting old |
+| the waiting line, "Waiting on fix-signup › add-tests" (AskPanel, waitOf) | the row's line, and the title bar's "N waiting on you" slot (ChatAsks WaitingLink) | the row: last tool line; the slot: "N waiting on you", hidden at 0 | the row's line is the host's signal; the slot reads "Waiting on fix-login · idle" with Open on the deepest node, or "Waiting on you · …" with Review or Answer (phases b, d) | **built** behind the setting (b, d) | stream-waiting old |
 | the up-link chain (chatUpLink) | the title bar (UpLink) | the chain from the model, each a link (the Asks view hides it) | nothing | **done** | stream-child old |
 | New ask from a context (NewAsk, lastFolder) | Today's + and a Projects folder's start | a new session, in the folder picked | nothing; the folder is the context | **done** | new-ask old, fresh-start old, instant-open old |
 | the phone's one list (AsksPhone) | the phone's drawer (Phone, the side bar as a drawer) | the side bar's rows; the separate list went in g | the same rows as b to e, nothing of its own (phase f) | after b to e | every flow at 390x844 |
@@ -295,9 +295,9 @@ at both widths before the Asks-view piece is removed.
 | "+ artifacts" on a file or link a chat names, kept per ask on the gateway's pins (refs/adder.ts, asks/data.ts useAdded) | In this chat | the chat's files, as it names them | a pin from In this chat, if it is still wanted | no | discuss-artifact old |
 
 Eight of sixteen were done on the desk before b; b, c and e built three
-more (and the box's time, on the tree); the last three rows were found
-when the Asks view went (g), being only its own. What is left is the
-title bar's line (d), a pending change on its row and the "+ artifacts"
+more (and the box's time, on the tree), and d the title bar's line; the
+last three rows were found when the Asks view went (g), being only its
+own. What is left is a pending change on its row and the "+ artifacts"
 pin. Each relabels or regroups something the desk already draws.
 
 ## What the Asks view's arrival duplicated: the reverse list
@@ -335,7 +335,7 @@ setting is in localStorage.
 | **a. The boundary and its proof** (built) | askBoundary: the cuts above, including the Asks view's own boundary that falls back to the desk; baseProof: the tests (the build flag not yet) | no visible change; only failure paths change | baseProof green (absent and throwing; late not yet); make test-changed; every existing trial | revert; the boundaries are additive |
 | **b. Ask state on the rows, grouped by folder** (built; not yet walked blind) | navModel reads each record's AskView (optional) and each row's folder; the groups: Needs you (each ask that needs the person, repeated from its folder), then each folder under an indentless header, pinned folders first, then a fixed order; the row's mark, line and act | behind the side bar setting for the ask layer (on or off), default off; off is today's sections; a state change changes the mark and never moves the row; the Asks view is untouched | with it on: finished-ask, approve-proposal, chat-with-ask, withdraw-proposal, stream-waiting old scripts, blind, at both widths; a row's place checked across its state changes; baseProof with the layer throwing shows today's rows | the setting off; or revert |
 | **c. The ask's tree under its row** (built; finished-plan's script walked, the blind walks not yet) | TreeRows from the model's tree, the only indent; folded only by the person, shown when done | the same setting; off is today's tree from /plans | stream-child, stream-delegated, finished-plan old, blind; a done ask's tree still shown | the setting; revert |
-| **d. The title bar's ask line** | ChatAsks' slot relabelled; Open to the deepest node | the same setting; off is "N waiting on you" | stream-waiting, approve-proposal old, blind | the setting; revert |
+| **d. The title bar's ask line** (built; stream-waiting's script walked, the blind walks not yet) | ChatAsks' slot relabelled; Open to the deepest node | the same setting; off is "N waiting on you" | stream-waiting, approve-proposal old, blind | the setting; revert |
 | **e. Pinned, active, recent** (built; was Recently cleared) | Today and Earlier become Active (all that need the person plus the latest 10, a setting) and Recent (the rest, whole, dimmed, newest first); with the layer on each folder's active rows then its recent ones; a cleared row moves only at rest | in both layer states: nothing disappears is the desk's rule, not the layer's; the rows are the ones already drawn, dimmed; closed sessions, in no section before, are in Recent | a done ask and a closed session each in Recent, dimmed, after the bar rests; a row opened from Recent back in Active; blind at both widths | revert |
 | *flip* | the setting defaults on | b to e passed blind | the old scripts again with the default | default off again |
 | **f. The phone** | nothing new: the drawer carries b to e; a boundary per window from a (built) | | every flow above at 390x844, blind | the setting |
@@ -373,7 +373,7 @@ first:
   baseproof.throw.test.tsx check it at both widths.
 - **Still to fold into the desk:** c (the ask's tree under its row, built
   since: below) and d (the title bar's waiting line, whose words were
-  model.ts waitWords: in git at 200264e2) go on as planned, on the desk
+  model.ts waitWords: in git at 200264e2; built since: below) go on as planned, on the desk
   alone; and the inventory's rows not done (above). No blind walk of the desk at both
   widths was run for g.
 
@@ -530,6 +530,58 @@ else. Off, nothing of it is read and the tree is today's.
     nothing.
   - The tree's items are not files: what a step wrote is in its label,
     the files in the chat's In this chat.
+
+**Phase d, as built** (docs/dun-acp.md "The title bar's ask line").
+With "Group by what was asked" on, the chat's title bar slot that read
+"N waiting on you" says what this chat's ask waits on, from the model:
+plans/askwait.ts `askWait` over the record's AskView (model/asks.ts:
+its `waits`, the path down to the deepest open node, and its state) and
+the queue's items in the chat's scope (the same ones today's count
+counts), drawn by ChatAsks.tsx `AskWaitLine` in WaitingLink's place, on
+the laptop's tab head and at the top of the phone's chat alike.
+- **On the person** (an item of this chat's or its sub-agents' in the
+  queue, or the ask's state needs you): the wait dot, "Waiting on you ·
+  Approve PR #41 for merge", the first item's words; with more, "+2"
+  after them. At the right, Review for a proposal, Answer for anything
+  else (the row's words, askrows.ts), opening the queue at that item,
+  filtered to the chat, as the slot did. The ask needing the person with
+  no item in the queue (a permission card in the chat itself) is
+  "Waiting on you" with no act: the chat is where it waits.
+- **On a node** (the ask's `waits` path): "Waiting on fix-login · idle",
+  the deepest node named by its folder when it works in another than its
+  parent's, else by its title (waitWords' rule, for the last node), then
+  its state word (asktree.ts nodeActivity: its own ask's state, else its
+  record's light: working, needs you, idle, stopped, done). Open at the
+  right opens that node's chat (store.openAgent). Its tip is the whole
+  path, "Waiting on fix-signup › add-tests".
+- **Hidden** when the ask waits on nothing. The person comes first: a
+  chat with both shows the person's.
+- **Fallback.** Off, the slot is today's, reading no model. On, a chat
+  that is no ask (no AskView on its record, an old host, its model not
+  read yet) has today's slot too, and so does a throw: computing it
+  (askSafe) or drawing it (AskLayer with today's slot as its fallback).
+- **Proof:** plans/askwait.test.tsx: the layer on, a node's line and its
+  Open on the deepest node; on the person, Review to the item and "+1";
+  nothing waits, hidden; off, today's "5 waiting on you"; no ask, today's
+  slot; computing or drawing it throws, today's slot with the throw held.
+- **Walked** with stream-waiting's script (`bin/ux-desk trial … --view
+  old --script`), the setting on, the ask's chat open: the line, then
+  its Open. Not yet: the blind walks at both widths, approve-proposal's.
+- **Decided while building, listed for veto:**
+  - Waiting on the person, the act is the row's word (Review, Answer),
+    not Open: one name for one act across the bar and the title bar; the
+    graph's ChatAsks node had Review.
+  - The person's line carries the first item's words ("Waiting on you ·
+    Approve PR #41 for merge"), not "Waiting on you" alone: the
+    graph's summary had the item, and it says which one Review opens.
+  - Several: "+N" after the first item's words; a node wait is one path,
+    so only the person's line counts.
+  - The node is named by its folder or its title, not both: the tip has
+    the path; the side bar's tree has both.
+  - The wait dot only on the person's line: amber is "you"; a node's line
+    is in the quiet colour, its state word quieter.
+  - A chat that is no ask keeps today's count with the layer on, so a
+    plain session's sub-agents' asks still show.
 
 The goal files' "## Script: asks" sections and their flow graphs retire
 in g. Their "old" scripts become the desk's, renamed by the coordinator's
