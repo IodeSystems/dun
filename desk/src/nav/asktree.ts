@@ -32,7 +32,8 @@ export function nodeActivity(n: Node, own: Ask | undefined): Activity {
   return "your-turn";
 }
 
-const activityWords: Record<Activity, string> = {
+/** A chat's signal in a word, as its tree row and the title bar say it. */
+export const activityWords: Record<Activity, string> = {
   waiting: "needs you",
   working: "working",
   "plan-working": "working",

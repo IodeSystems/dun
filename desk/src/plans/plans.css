@@ -210,6 +210,17 @@ div.obTextArt { display: block; }
 .waitLink:hover { background: var(--hover); }
 .session > .waitLink { align-self: flex-end; margin: var(--sp-1) var(--sp-2) 0; }
 .waitDot { width: 7px; height: 7px; border-radius: 50%; background: var(--wait); }
+/* The ask's line in the same slot (ChatAsks.tsx AskWaitLine, docs/notes/desk-asks.md phase d): what it waits on, its act at the right; on the person in the wait colour, on a node quiet. */
+.waitLine { display: inline-flex; align-items: center; gap: 6px; min-width: 0; flex: 0 1 auto; font-size: var(--fs-sm); color: var(--muted); padding: 3px 8px; }
+.waitLine.you { color: var(--wait); }
+.waitLine .waitDot { flex: none; }
+.waitWhat { display: inline-flex; min-width: 0; white-space: pre; }
+.waitName { min-width: 0; overflow: hidden; text-overflow: ellipsis; } /* a narrow tile cuts the name, never the state word or the count */
+.waitQuiet { flex: none; opacity: .75; }
+.waitAct { flex: none; border: 0; background: none; padding: 0 2px; color: var(--accent); font: inherit; cursor: pointer; }
+.waitAct:hover { text-decoration: underline; }
+.session > .waitLine { align-self: flex-end; max-width: 100%; margin: var(--sp-1) var(--sp-2) 0; }
+.tabs > .waitLine { max-width: 50%; padding: 3px 4px; }
 .plQState { margin: 0; font-size: var(--fs-sm); color: var(--wait); }
 /* The item's discussion (QueueView Discussion): its sub-agent named, quiet; with none yet, a box and Discuss on its right. */
 .plQDisc { margin: 0; font-size: var(--fs-sm); color: var(--muted); }

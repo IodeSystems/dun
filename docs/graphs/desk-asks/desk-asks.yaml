@@ -415,6 +415,14 @@
     },
     {
      "file": "desk/src/plans/ChatAsks.tsx",
+     "symbol": "AskWaitLine"
+    },
+    {
+     "file": "desk/src/plans/askwait.ts",
+     "symbol": "askWait"
+    },
+    {
+     "file": "desk/src/plans/ChatAsks.tsx",
      "symbol": "YourAsksLink"
     },
     {

@@ -1,0 +1,190 @@
+// @vitest-environment happy-dom
+// The title bar's ask line (docs/product.md principle 12; docs/notes/
+// desk-asks.md phase d): with the side bar grouped by what was asked, a
+// chat that is an ask says in its "N waiting on you" slot what the ask
+// waits on, from the host's model: the deepest node with its state and
+// Open on its chat, or the person's first item with Review or Answer;
+// hidden when nothing waits. Off, a chat that is no ask, or a throw
+// computing or drawing it: today's "N waiting on you".
+
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const fail = vi.hoisted(() => ({ wait: false, draw: false }));
+const boom = () => {
+  throw new Error("the ask layer throws (a test)");
+};
+vi.mock("./askwait", async (orig) => {
+  const m = await orig<typeof import("./askwait")>();
+  return {
+    ...m,
+    askWait: (...a: Parameters<typeof m.askWait>) => {
+      if (fail.wait) boom();
+      const w = m.askWait(...a);
+      // drawing it throws: a getter the line reads while it renders
+      return fail.draw && w.on === "node" ? { ...w, get name(): string { return boom(); } } : w;
+    },
+  };
+});
+
+const { newSession } = await import("../session");
+const store = await import("../store");
+const wm = await import("../wm");
+const { applyTo, resetModels } = await import("../model/store");
+const { chatRec } = await import("../model/testrecs");
+const { resetPlansForTest, setPlansForTest } = await import("./plans");
+const { setGrouping } = await import("../nav/grouping");
+const { WaitingLink, resetChatAsksForTest } = await import("./ChatAsks");
+const { rec } = await import("../debug/recorder");
+const { resetAskSafeForTest } = await import("../asklayer");
+
+(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
+globalThis.fetch = (async () => new Response("", { status: 404 })) as any;
+vi.useFakeTimers({ toFake: ["Date"] });
+vi.setSystemTime(new Date("2026-12-21T12:00:00Z"));
+
+const H = "hz";
+const ask = newSession("s1", "dun", "/w/api", H);
+ask.title = "Fix the login bug in api";
+const stream = newSession("s2", "dun", "/w/fix-login", H);
+const held = () => [...new Set(rec.errors.items().map((e) => /^ask layer: (.+?): the ask layer throws/.exec(e.message)?.[1]).filter(Boolean))];
+
+let el: HTMLDivElement;
+let root: Root;
+beforeEach(() => {
+  localStorage.clear();
+  rec.clear();
+  resetAskSafeForTest();
+  resetModels();
+  resetPlansForTest();
+  resetChatAsksForTest();
+  store.set({
+    host: H,
+    hosts: [{ name: H, self: true, reachable: true, agents: [{ name: "dun", running: true }] } as any],
+    conns: {},
+    sessions: { [ask.key]: ask, [stream.key]: stream },
+    wins: {},
+    mru: [],
+    layout: wm.empty,
+    phone: false,
+    popout: null,
+    sidenav: true,
+    switcher: false,
+  });
+  el = document.createElement("div");
+  document.body.append(el);
+  root = createRoot(el);
+});
+afterEach(() => {
+  act(() => root.unmount());
+  el.remove();
+  setGrouping(false);
+  fail.wait = fail.draw = false;
+});
+
+/** The ask s1 in api, waiting on the stream s2 it started in fix-login, and s2 on its sub-agent s2.1 (add-tests, working). */
+function model(askView: Record<string, any> = { state: "working", tree: ["s1", "s2"], waits: ["s2"] }) {
+  applyTo(H, {
+    epoch: "e1",
+    seq: 1,
+    snapshot: true,
+    records: [
+      chatRec("s1", "/w/api", { title: "Fix the login bug in api", ask: askView }),
+      chatRec("s2", "/w/fix-login", { title: "Trim the password", parent: { id: "s1" }, spawned: true, light: { run: "idle" } }),
+      chatRec("s2.1", "/w/fix-login", { title: "add-tests", parent: { id: "s2" }, light: { run: "working" } }),
+    ],
+  });
+}
+
+const proposal = (id: string, question: string) => ({ id, session: "s1", agent: "dun", sessionId: "s1", cwd: "/w/api", step: "2", stepTitle: "Merge", goal: "Fix the login", kind: "approve", question, use: "merge", artifacts: [{ label: "PR #41", link: "https://example.com/pr/41" }], at: "2026-12-21T10:01:00Z" });
+
+const draw = (grouped = true) => {
+  setGrouping(grouped);
+  act(() => root.render(<WaitingLink skey={ask.key} />));
+};
+const act$ = () => el.querySelector<HTMLButtonElement>(".waitAct");
+
+describe("the title bar's ask line", () => {
+  it("the layer on: the deepest node it waits on, by its folder, with its state; Open opens that node's chat", () => {
+    model();
+    draw();
+    expect(el.textContent).toBe("Waiting on fix-login · idle" + "Open");
+    expect(el.querySelector(".waitWhat")!.getAttribute("title")).toBe("Waiting on fix-login");
+    expect(act$()!.getAttribute("aria-label")).toBe("Open fix-login");
+    expect(el.querySelector(".waitDot")).toBeNull(); // amber is the person's
+    act(() => act$()!.click());
+    expect(Object.values(store.get().wins).some((w: any) => w.kind === "session" && w.host === H && w.sessionId === "s2")).toBe(true);
+  });
+
+  it("a deeper wait: its last node, by its title in its parent's folder, the path in its tip", () => {
+    model({ state: "working", tree: ["s1", "s2", "s2.1"], waits: ["s2", "s2.1"] });
+    draw();
+    expect(el.querySelector(".waitWhat")!.textContent).toBe("Waiting on add-tests · working");
+    expect(el.querySelector(".waitWhat")!.getAttribute("title")).toBe("Waiting on fix-login › add-tests");
+  });
+
+  it("waiting on the person: the first item's words, +N for more, Review opening the queue at it, filtered to the chat", () => {
+    model({ state: "needs", tree: ["s1", "s2"], waits: ["s2"] });
+    setPlansForTest(H, { asks: [proposal("p1", "Approve PR #41 for merge"), proposal("p2", "Approve PR #42 for merge")] as any });
+    draw();
+    expect(el.querySelector(".waitWhat")!.textContent).toBe("Waiting on you · Approve PR #41 for merge +1");
+    expect(el.querySelector(".waitDot")).not.toBeNull();
+    expect(act$()!.textContent).toBe("Review");
+    act(() => act$()!.click());
+    expect(store.get().wins[store.PLANS_WIN]).toMatchObject({ view: { queue: H + "\np1", of: ask.key } });
+  });
+
+  it("needing the person with nothing in the queue: Waiting on you, no act (the chat is where it waits)", () => {
+    model({ state: "needs", tree: ["s1"] });
+    draw();
+    expect(el.textContent).toBe("Waiting on you");
+    expect(act$()).toBeNull();
+  });
+
+  it("nothing waits: hidden", () => {
+    model({ state: "working", tree: ["s1", "s2"] });
+    setPlansForTest(H, { asks: [] });
+    draw();
+    expect(el.textContent).toBe("");
+  });
+
+  it("the layer off: today's slot, the model not read", () => {
+    model();
+    setPlansForTest(H, { asks: [proposal("p1", "Approve PR #41 for merge")] as any });
+    draw(false);
+    expect(el.textContent).toBe("1 waiting on you");
+    expect(el.querySelector(".waitLink")).not.toBeNull();
+  });
+
+  it("a chat that is no ask (no AskView, no model): today's slot", () => {
+    setPlansForTest(H, { asks: [proposal("p1", "Approve PR #41 for merge")] as any });
+    draw();
+    expect(el.textContent).toBe("1 waiting on you");
+    resetModels();
+    applyTo(H, { epoch: "e1", seq: 1, snapshot: true, records: [chatRec("s1", "/w/api", { title: "Fix the login bug in api" })] });
+    draw();
+    expect(el.textContent).toBe("1 waiting on you");
+    expect(held()).toEqual([]);
+  });
+
+  it("computing it throws: today's slot, the throw held", () => {
+    fail.wait = true;
+    model();
+    setPlansForTest(H, { asks: [proposal("p1", "Approve PR #41 for merge")] as any });
+    draw();
+    expect(el.textContent).toBe("1 waiting on you");
+    expect(held()).toEqual(["title bar: what the ask waits on"]);
+  });
+
+  it("drawing it throws: today's slot, the throw held", () => {
+    fail.draw = true;
+    model();
+    draw();
+    expect(el.textContent).toBe(""); // today's slot at 0: hidden
+    expect(held()).toEqual(["title bar: what the ask waits on"]);
+    setPlansForTest(H, { asks: [proposal("p1", "Approve PR #41 for merge")] as any });
+    draw();
+    expect(el.textContent).toBe("1 waiting on you");
+  });
+});

@@ -15,7 +15,13 @@
 // sub-agents'. A tool's permission and a form the turn needs typed into
 // stay cards in the chat (SessionTile.tsx).
 
-import { askSafe } from "../asklayer";
+import { useMemo } from "react";
+import { AskLayer, askSafe } from "../asklayer";
+import { useGrouping } from "../nav/grouping";
+import { asksByChat } from "../nav/askrows";
+import { useModels } from "../model/store";
+import { askWait, type AskWait } from "./askwait";
+import type { Node as AskNode } from "../asks/model";
 import * as store from "../store";
 import "./plans.css";
 import { sessionKey } from "../hosts";
@@ -98,8 +104,88 @@ export function openLiveQuestion(skey: string) {
   openWaiting(skey, a ? askKey(a) : "");
 }
 
-/** The session window's one link: a dot and "N waiting on you", hidden at 0; it opens Waiting on you filtered to this chat and its sub-agents. */
+/**
+ * The session window's slot for what waits: with the side bar grouped by
+ * what was asked, a chat that is an ask has its ask line (AskWaitLine);
+ * off, a chat that is no ask, or a throw there, today's count (CountLink).
+ */
 export function WaitingLink({ skey }: { skey: string }) {
+  const grouping = useGrouping();
+  if (!grouping) return <CountLink skey={skey} />;
+  return (
+    <AskLayer where="title bar: what the ask waits on" fallback={<CountLink skey={skey} />}>
+      <AskWaitLine skey={skey} />
+    </AskLayer>
+  );
+}
+
+/** What chat skey's ask waits on, read from its host's model: undefined when it is no ask (or a throw), and the slot is today's. */
+function useAskWait(skey: string): AskWait | undefined {
+  const hosts = store.useStore((s) => s.hosts);
+  const st = usePlans({ hosts });
+  const host = skey.slice(0, skey.indexOf("/"));
+  const id = skey.slice(skey.lastIndexOf("/") + 1);
+  const models = useModels(hosts.some((h) => h.name === host && h.reachable) ? [host] : []);
+  const byChat = useMemo(() => askSafe("title bar: the asks", () => asksByChat(models), undefined), [models]);
+  return askSafe(
+    "title bar: what the ask waits on",
+    () => {
+      const a = byChat?.get(host + "\n" + id);
+      return a ? askWait(a, itemsOf(skey, st).map((x) => x.it), byChat) : undefined;
+    },
+    undefined,
+  );
+}
+
+/**
+ * The ask's line in the slot (docs/notes/desk-asks.md phase d): "Waiting
+ * on you · <the first item>" (+N) with Review or Answer, the queue at it;
+ * "Waiting on fix-login · idle" with Open, the deepest node's chat; hidden
+ * when nothing waits. The act at the right.
+ */
+export function AskWaitLine({ skey }: { skey: string }) {
+  const w = useAskWait(skey);
+  if (!w) return <CountLink skey={skey} />;
+  if (w.on === "none") return null;
+  if (w.on === "you") {
+    const act = w.act;
+    return (
+      <span className="waitLine you">
+        <span className="waitDot" aria-hidden="true" />
+        <span className="waitWhat" title={w.what}>
+          <span className="waitName">{"Waiting on you" + (w.what ? " · " + w.what : "")}</span>
+          {w.more > 0 && <span className="waitQuiet">{" +" + w.more}</span>}
+        </span>
+        {act && (
+          <button type="button" className="waitAct" onClick={() => openWaiting(skey, act.key)} aria-label={`${act.label} ${w.what}`.trim()}>
+            {act.label}
+          </button>
+        )}
+      </span>
+    );
+  }
+  const n = w.node;
+  return (
+    <span className="waitLine">
+      <span className="waitWhat" title={"Waiting on " + w.path}>
+        <span className="waitName">{"Waiting on " + w.name}</span>
+        <span className="waitQuiet">{" · " + w.state}</span>
+      </span>
+      <button type="button" className="waitAct" onClick={() => openNode(n)} aria-label={"Open " + w.name}>
+        Open
+      </button>
+    </span>
+  );
+}
+
+/** Opens a node's chat as the model says to open it (its agent, session id and folder), else by its id. */
+function openNode(n: AskNode) {
+  if (n.open.agent && n.open.sessionId) store.resumeSession(n.host, n.open.agent, n.open.sessionId, n.open.cwd || n.cwd, store.get().phone ? "tab" : "new");
+  else store.openAgent(n.host, n.id);
+}
+
+/** Today's slot: a dot and "N waiting on you", hidden at 0; it opens Waiting on you filtered to this chat and its sub-agents. */
+function CountLink({ skey }: { skey: string }) {
   const n = useWaitingCount(skey);
   if (n === 0) return null;
   return (
