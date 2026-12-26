@@ -1,16 +1,29 @@
 # The ask layer on the desk (desk-asks, 2026-12-25)
 
-docs/product.md principle 12 (5d414993, efbdbf2f, e5970b6f): the desk is
-the base, an overview of what is happening; the ask system adds
+docs/product.md principle 12 (5d414993, efbdbf2f, e5970b6f, 2499e892): the
+desk is the base, an overview of what is happening; the ask system adds
 organization to it on the desk's own surfaces, grouping and labelling what
-the desk already shows, with no surface of its own. **Two layers** (Carl:
-"a bullet proof desk that can't fuck up, and the ask system that enhances
-organization and complexity management"): the base works whole on its
-own, and a missing, late or wrong ask layer, or one that throws, leaves it
-as it is.
+the desk already shows, with no surface of its own. Its sub-bullets, all
+Carl's of 2026-12-25:
+- **Two layers** ("a bullet proof desk that can't fuck up, and the ask
+  system that enhances organization and complexity management"): the base
+  works whole on its own, and a missing, late or wrong ask layer, or one
+  that throws, leaves it as it is.
+- **Nothing disappears.** A row stays in its section when its state
+  changes; its mark changes. Rows move only by the person's act (pin,
+  remove) or by age. Each section ends with what it cleared recently,
+  dimmed, newest first; older goes to Earlier, and the full list opens as
+  a window. Only the person folds: an ask's tree stays shown when done.
+- **Grouping labels, it does not move.** With the ask layer on, the side
+  bar's rows are grouped by folder in a fixed order, pinned folders first,
+  and carry state, line and action. An ask that needs the person is in
+  Needs you and in its folder. Group headers are context headers without
+  indent: the rows under them sit at the same edge, and only an ask's tree
+  indents. With the layer off the sections are today's.
 
 This note maps the Asks view (desk/src/asks/, its switch asks/toggle.ts,
-App.tsx's branch) onto the desk. It is design only, with no code.
+App.tsx's branch) onto the desk. Phase a (the boundary and its proof) is
+built (below); the rest is design.
 
 - **Today:** docs/graphs/desk-asks/desk-asks-today.yaml. These are the 30
   nodes the Asks view and the desk surfaces it overlaps are made of. All
@@ -30,9 +43,11 @@ App.tsx's branch) onto the desk. It is design only, with no code.
   renders of the same screens are on today's nodes.
 
 The test of every increment below is that the overview stays usable. The
-organization groups and labels what the desk already shows: sessions
-nested under their ask, an ask's state, its signal and its act on its
-row, needs-you first. It adds no window or panel.
+organization groups and labels what the desk already shows: the session
+rows under their folder's header, an ask's state as its row's mark, its
+signal and its act on its row, its tree under it, and Needs you above
+the folders repeating what needs the person. A state change changes a
+mark, never a row's place. It adds no window or panel.
 
 ## Why the first attempt was unusable
 
@@ -101,7 +116,8 @@ and renders; file:symbol):
 - the record parsers (toPlan, toAsk, toYourAsk) drop bad fields and coerce unknown states.
 
 So the real fault is **a throw while rendering**, and only the tiles'
-bodies have a boundary. Three findings break principle 12 outright:
+bodies had a boundary. Three findings broke principle 12 outright; phase
+a fixes each (below, "Phase a, as built"):
 
 1. **A broken Asks view locks the person out.** The switch is in
    localStorage (asks/toggle.ts), and App.tsx draws AsksShell in place
@@ -120,33 +136,44 @@ bodies have a boundary. Three findings break principle 12 outright:
 Smaller ones:
 - A base control is drawn by ask code. Approving a tool's permission
   goes through plans/AskCard (SessionTile, ToolWin), so an AskCard bug
-  blocks a tool.
+  blocked a tool. Fixed in phase a: the plain PermissionCard answers it.
 - An ask resource on a host whose plans never load waits on "Reading
-  it…" for good (ResourceWin, ArtifactWin): stuck, not blank.
+  it…" for good (ResourceWin, ArtifactWin): stuck, not blank. Fixed in
+  phase a once the read ends; a read that never answers still waits.
 - The three ask sections always show, even with no ask data (SideNav,
   "always show"), so the base side bar is not unchanged without the
   layer.
 - store.ts set() calls its subscribers with no guard. A throw in
   notify.ts's or pwa.ts's ask-reading subscriber would stop every later
-  store update. This is an inference: the parsers make it unlikely.
+  store update. This is an inference: the parsers make it unlikely. Not
+  yet cut.
 
 **The cut, for each.** Ask records are optional extras on a record. The
 enhancement renders inside its own boundary, and its absence leaves the
-base surface unchanged.
+base surface unchanged. The last column is what phase a built.
 
-| dependency | cut |
-|---|---|
-| App's Asks view branch | its own boundary, whose fallback turns the switch off and draws the desk; guard asksFromModels' tree and plan reads |
-| SideNav's ask sections, the Asks entry, the trees | each inside one `AskBoundary` (fallback: nothing); Waiting on you's waiting sessions are base and stay a base list; the ask headings hide when no host has ask data; a throw in the tree leaves the session row |
-| tab header: resDot, WaitingLink, YourAsksLink | boundary; fallback the base dot and no link |
-| SessionTile's ask lines, InThisChat | a boundary each; the chat draws without them |
-| the permission card through AskCard | a base Allow and Deny as the fallback (or a base renderer for it) |
-| ResourceWin and ArtifactWin on an ask that never loads | "not available on this host" after a 404 or a time box, not "Reading it…" |
-| Phone | a boundary per window and around the count |
-| notify.ts, pwa.ts subscribers; store.ts set() | try/catch inside the subscriber; set() isolates each subscriber |
-| every ask hook (usePlans, useYours, the AskView fields) | one seam that answers empty when the layer is off, late or throwing; a base surface never branches on whether asks have loaded, only hides ask parts |
+| dependency | cut | phase a |
+|---|---|---|
+| App's Asks view branch | its own boundary, whose fallback turns the switch off and draws the desk; guard asksFromModels' tree and plan reads | **built**; the desk-wide error screen's Try again turns the switch off too |
+| SideNav's ask sections, the Asks entry, the trees | each inside one `AskBoundary` (fallback: nothing); Waiting on you's waiting sessions are base and stay a base list; the ask headings hide when no host has ask data; a throw in the tree leaves the session row | **built**, but the headings still show with no ask data (that is phase b's layer setting); the side bar has a boundary of its own too |
+| tab header: resDot, WaitingLink, YourAsksLink | boundary; fallback the base dot and no link | **built** |
+| SessionTile's ask lines, InThisChat | a boundary each; the chat draws without them | **built**, with useChatAsks' reading and the call-line helpers |
+| the permission card through AskCard | a base Allow and Deny as the fallback (or a base renderer for it) | **built**: the plain PermissionCard, in the chat and the tool window |
+| ResourceWin and ArtifactWin on an ask that never loads | "not available on this host" after a 404 or a time box, not "Reading it…" | **built** for a read that ends (404, error) or an unreachable host; a read that never answers still waits |
+| Phone | a boundary per window and around the count | **built**: the window, the drawer's side bar, the rail and the count |
+| notify.ts, pwa.ts subscribers; store.ts set() | try/catch inside the subscriber; set() isolates each subscriber | not yet |
+| every ask hook (usePlans, useYours, the AskView fields) | one seam that answers empty when the layer is off, late or throwing; a base surface never branches on whether asks have loaded, only hides ask parts | not yet: the data hooks are plain stores that cannot throw; what reads them is guarded |
 
 In the proposal graph this is askBoundary, phase a.
+
+**Phase a, as built.** desk/src/asklayer.tsx has the two tools:
+- `AskLayer`, a boundary whose fallback is nothing or a base control;
+- `askSafe`, for what a base surface computes from ask data.
+
+Each records its failure once, in the debug panel's Errors and the
+tracker. Every cut marked built above goes through one of them. A part
+whose JSX the parent computes is given to AskLayer as a function, so the
+computing happens inside the boundary.
 
 ## The proof: tests to write
 
@@ -167,7 +194,20 @@ The flows:
 
 Two ways to run them:
 - **Vitest:** an `asks: off | late | throw` seam on the ask hooks, and an
-  App render per flow, the existing happy-dom tests' pattern.
+  App render per flow, the existing happy-dom tests' pattern. **Built in
+  phase a for absent and throwing.** desk/src/testdesk.tsx draws the
+  whole App, on a laptop and a phone, with one session that has a chat,
+  a tool call and a live permission. Its check is the session's row (the
+  drawer's on a phone), its tab or head, its chat, a message sent and the
+  permission answered, with no error screen anywhere.
+  - baseproof.test.tsx runs it with every request 404, and checks that
+    an ask on a host with no asks stops "Reading…".
+  - baseproof.throw.test.tsx runs it with every ask part throwing (mocked
+    modules) and checks that each throw was held where expected. It also
+    checks that a broken Asks view gives the desk back, now and on
+    reload, and that the error screen's Try again draws Sessions.
+  - Not yet: late data, and the other flows (a folder added, a tab moved,
+    a reconnect).
 - **Sandbox:** a fixture variant with no ask records (the empty and site
   fixtures nearly are), plus a desk build flag that makes ask code throw
   (VITE_UX_ASKS=throw, beside VITE_UX_STATE), walked blind at both
@@ -186,9 +226,9 @@ only with it green.
 - **Goals walked on the desk:** ux/goals/fresh-start.md and
   instant-open.md (empty fixture), and new-ask.md's old script (site).
   chat-with-ask.md is mostly chat.
-- **Gaps:** no test throws from ask code, and none exercises the
-  desk's Boundary. The stream, proposal, budget and finished goals all
-  need the layer.
+- **Gaps:** until phase a, no test threw from ask code and none
+  exercised the desk's Boundary; baseproof.throw.test.tsx does both now.
+  The stream, proposal, budget and finished goals all need the layer.
 
 ## The fragility found on the way
 
@@ -207,15 +247,15 @@ since 12-01; the counts are what was found).
 | 7 | Opening a chat shows nothing, or the first attach misses events | ~6 | i_1ma5c4cbda187487vhta4b, i_1ma5vt6pv81wdzv35bjqaz, 168c47fd, 3fd2ed1e, 0ae6ee5c | mostly fixed (2c2c58cb, instant open) |
 | 8 | Start-up blank and the phone's layout shift | ~5 | phone-layout-shift.md (one line for 11.4 s, then the whole view swapped; shift 0.415 against 0.25); i_1ma1de0x3epsmyzamme84f, i_1m9j4mxkn4psjtxfwkvjbw, i_1ma4vchm50pvh3ggd477kc; d9a24477 | mostly open; phase 1's shell |
 | 9 | Error noise and stray async work | 2 | i_1m9vn1k2dfw8xtat3w85fk (ResizeObserver as a crash, 23 sightings; fixed by fb2818d5, still triaged), 2ee0fc96 | fixed |
-| 10 | The three render boundaries' gaps (above) | not yet seen | this audit | open; phase a |
+| 10 | The three render boundaries' gaps (above) | not yet seen | this audit | fixed in phase a |
 
 A stale build after an update was looked for and not found. version.ts
 offers Reload, and the service worker has no fetch handler.
 
 The largest live risks to the base desk are the cold-path load
 (i_1m9xt98gj4zr3jygaxkr2f), the relay replay (i_1m9q69nxy75j9jefkgsxg7)
-and the unbounded renders (#10). Only #10 is this map's to fix. The rest
-are the base's own and need issues of their own.
+and the unbounded renders (#10). Only #10 is this map's to fix, and phase
+a fixed it. The rest are the base's own and need issues of their own.
 
 ## The inventory: each Asks-view feature on a desk surface
 
@@ -225,9 +265,9 @@ at both widths before the Asks-view piece is removed.
 
 | feature (Asks view) | desk surface it enhances | what that surface shows today | the change | done? | flows and trials |
 |---|---|---|---|---|---|
-| the rail's contexts with "N need you" (AsksDesk, railOf) | the side bar's Projects mode (ProjectsView), each folder's row | the folders and their subprojects, no counts | a folder's row says "2 need you", from its sessions' AskView states (phase e) | no | new-ask old, fresh-start old |
-| the list by Needs you / Working / Done, each row's signal and act (AskGroups, AskRow, signalWords) | the side bar's session rows (SideNav, SessRow) | Waiting on you (queue rows, waiting sessions), then Pinned, Today, Earlier by time; a row's line is its last message or tool | an ask's row moves to Needs you or Working by its AskView state, each session once; its line is the host's signal; its act (Review, Open) at the line's right; Today and Earlier keep everything else (phase b). The 12-12 decision had these groups by state, from the desk's own guesses: now from the model | partly (12-12 groups, since replaced) | finished-ask, approve-proposal, chat-with-ask, withdraw-proposal, stream-waiting; trials flow-finished-ask-old, flow-approve-proposal-old |
-| an open ask's plan steps beside its focus item (AskPanel's steps) | the row's tree (TreeRows, nav/tree.ts) | tracked steps and sub-agents under a count, folded, from /plans | the ask's tree from the model, steps and their owners at any depth, each with its own signal (phase c) | partly | finished-plan, stream-child, stream-delegated |
+| the rail's contexts with "N need you" (AsksDesk, railOf) | the side bar's session rows, grouped by folder (SideNav) | Pinned, Today, Earlier by time; the folder is in each row's name | with the layer on, the rows are grouped by folder under indentless headers, pinned folders first, then a fixed order; what needs the person is in Needs you above them and in its folder with its mark, so a folder needs no count (phase b). Projects is unchanged | no | new-ask old, fresh-start old |
+| the list by Needs you / Working / Done, each row's signal and act (AskGroups, AskRow, signalWords) | the side bar's session rows (SideNav, SessRow) | Waiting on you (queue rows, waiting sessions), then Pinned, Today, Earlier by time; a row's line is its last message or tool | an ask's row stays in its folder; its mark is its AskView state (needs you, working, done) and changes in place; its line is the host's signal; its act (Review, Open) at the line's right. Needs you, above the folders, repeats each ask that needs the person. A state change never moves a row (phase b); what a section cleared is its dimmed tail (phase e). The 12-12 decision had groups by state, from the desk's own guesses: now marks, from the model | partly (12-12 groups, since replaced) | finished-ask, approve-proposal, chat-with-ask, withdraw-proposal, stream-waiting; trials flow-finished-ask-old, flow-approve-proposal-old |
+| an open ask's plan steps beside its focus item (AskPanel's steps) | the row's tree (TreeRows, nav/tree.ts) | tracked steps and sub-agents under a count, folded, from /plans | the ask's tree from the model, steps and their owners at any depth, each with its own signal; it is the side bar's only indent, folded and unfolded only by the person, and stays shown when the ask is done (phase c) | partly | finished-plan, stream-child, stream-delegated |
 | How it went (AskPane "how") | the ask's own session window | the chat itself, folded tool calls | nothing: the chat is how it went | **done** | finished-ask old |
 | Started here: the streams it started (askPanelChildren) | the row's tree | a stream already shows under the ask's count (the streams capture: "api Fix the login 1") | from the model's tree, named by folder, with its signal (phase c) | mostly | stream-child old, stream-delegated old |
 | the waiting line, "Waiting on fix-signup › add-tests" (AskPanel, waitOf) | the row's line, and the title bar's "N waiting on you" slot (ChatAsks WaitingLink) | the row: last tool line; the slot: "N waiting on you", hidden at 0 | the row's line is the host's signal; the slot reads "Waiting on fix-login · idle" with Open on the deepest node (phases b, d) | no | stream-waiting old |
@@ -240,9 +280,9 @@ at both widths before the Asks-view piece is removed.
 | the artifacts list (artifactsOf) | the In this chat row | the chat's files, proposals, questions, jobs | nothing | **done** | discuss-artifact old |
 
 Eight of thirteen are done on the desk today. The real work is the
-rows (b), the tree from the model (c), the title bar's line (d) and a
-folder's count (e). All four relabel or regroup something the desk
-already draws.
+rows grouped by folder with their marks (b), the tree from the model
+(c), the title bar's line (d) and each section's Recently cleared tail
+(e). All four relabel or regroup something the desk already draws.
 
 ## What the Asks view's arrival duplicated: the reverse list
 
@@ -254,7 +294,7 @@ before the surface goes.
 |---|---|---|---|
 | the Asks view (and its switch, the side bar's Asks entry, EmptyDesk's Switch to Asks) | b to f | nothing once the inventory's rows pass | removed in g |
 | AsksPhone, the separate phone layout | the phone's drawer (f) | nothing | removed in g |
-| the side bar's Waiting on you section | Needs you rows | a pinned queue item; a live permission request of a session that is not an ask | the permission request is its session's row (waiting) in Needs you; pins become the row's pin; removed in h |
+| the side bar's Waiting on you section | Needs you rows | a pinned queue item; a live permission request of a session that is not an ask | the permission request is its session's row (waiting) in Needs you, and in its folder; pins become the row's pin; an answered item is Needs you's dimmed tail, not gone; removed in h |
 | the side bar's Your asks section | an ask's row | none in the section | removed in h |
 | the Your asks window (YourAsksView, AskItemView) | partly, the Done rows | the person's own requests with Accept, Drop and Reopen; the journal; search over words and resolutions | **kept**, opened from a chat's title bar and the switcher |
 | the Plans window's list of asks (Waiting on you as a list) | Needs you rows | the filter to one kind | removed in h |
@@ -276,13 +316,13 @@ setting is in localStorage.
 
 | phase | what lands | keeps working because | check | rollback |
 |---|---|---|---|---|
-| **a. The boundary and its proof** | askBoundary: the cuts above, including the Asks view's own boundary that falls back to the desk; baseProof: the tests and the build flag | no visible change; only failure paths change | baseProof green (absent, late, throwing); make test-changed; every existing trial | revert; the boundaries are additive |
-| **b. Ask state on the rows** | navModel reads each record's AskView (optional); the groups Needs you, Working, Today, Earlier; the row's line and act | behind the side bar setting "Group by what was asked", default off; off is today's rows; the Asks view is untouched | with it on: finished-ask, approve-proposal, chat-with-ask, withdraw-proposal, stream-waiting old scripts, blind, at both widths; baseProof with the layer throwing shows today's rows | the setting off; or revert |
-| **c. The ask's tree under its row** | TreeRows from the model's tree | the same setting; off is today's tree from /plans | stream-child, stream-delegated, finished-plan old, blind | the setting; revert |
+| **a. The boundary and its proof** (built) | askBoundary: the cuts above, including the Asks view's own boundary that falls back to the desk; baseProof: the tests (the build flag not yet) | no visible change; only failure paths change | baseProof green (absent and throwing; late not yet); make test-changed; every existing trial | revert; the boundaries are additive |
+| **b. Ask state on the rows, grouped by folder** | navModel reads each record's AskView (optional) and each row's folder; the groups: Needs you (each ask that needs the person, repeated from its folder), then each folder under an indentless header, pinned folders first, then a fixed order; the row's mark, line and act | behind the side bar setting for the ask layer (on or off), default off; off is today's sections; a state change changes the mark and never moves the row; the Asks view is untouched | with it on: finished-ask, approve-proposal, chat-with-ask, withdraw-proposal, stream-waiting old scripts, blind, at both widths; a row's place checked across its state changes; baseProof with the layer throwing shows today's rows | the setting off; or revert |
+| **c. The ask's tree under its row** | TreeRows from the model's tree, the only indent; folded only by the person, shown when done | the same setting; off is today's tree from /plans | stream-child, stream-delegated, finished-plan old, blind; a done ask's tree still shown | the setting; revert |
 | **d. The title bar's ask line** | ChatAsks' slot relabelled; Open to the deepest node | the same setting; off is "N waiting on you" | stream-waiting, approve-proposal old, blind | the setting; revert |
-| **e. A folder's count in Projects** | ProjectsView's "N need you" | the same setting | new-ask, fresh-start old, blind | the setting; revert |
+| **e. Recently cleared** | each section ends with what it cleared today, dimmed, newest first; older goes to Earlier; "All…" opens the full list as a window, never by unfolding | in both layer states: nothing disappears is the desk's rule, not the layer's; the rows are the ones already drawn, dimmed | an answered item, a finished plan and a done ask each still in their section, dimmed, then in Earlier the next day; blind at both widths | revert |
 | *flip* | the setting defaults on | b to e passed blind | the old scripts again with the default | default off again |
-| **f. The phone** | nothing new: the drawer carries b to e; a boundary per window from a | | every flow above at 390x844, blind | the setting |
+| **f. The phone** | nothing new: the drawer carries b to e; a boundary per window from a (built) | | every flow above at 390x844, blind | the setting |
 | **g. The Asks view goes** | AsksView, AskPane, toggle.ts, App's branch, the Asks entry, EmptyDesk's Switch to Asks; the asks scripts retire to the old (desk) ones | everything it did is on the desk (the inventory) | the full blind set on the desk; graphview with the asks flows' graphs retired | revert; a browser with dun-acp.asksView=on just gets the desk (the key is ignored) |
 | **h. The duplicates go** | Waiting on you and Your asks sections, the Plans window's list, Tasks; Overview only once a node's waits show on its tree | their unique parts are homed (the reverse list) | the queue and Your asks window still reachable; F3 and F17's flows | revert |
 
@@ -309,60 +349,79 @@ call (below).
 - The queue and the Your asks window are kept. Only their side bar
   sections and the Plans window's list go.
 - Mockups are the desk's captured markup regrouped, not hand-drawn
-  boxes. The scratch capture was not committed.
+  boxes. The scratch capture was not committed. The mockups on the
+  graph's nodes predate 2499e892: they show a row moved into Needs you
+  or Working, and are to be drawn again with the folder groups.
+- The folders' fixed order after the pinned ones: by folder name, the
+  host after it where two hosts have the same name. Not by activity: a
+  group that moved by its rows' states would be a row moving by state.
+- A folder's header has no "N need you": Needs you above the folders
+  has the count, and each such row is in its folder with its mark.
+- What a section clears: in Needs you, an item once answered or
+  withdrawn; in a folder, an ask once done; in today's Waiting on you
+  and Tasks (the layer off), an answered item and a finished plan.
+- The Recently cleared tail is in both layer states. Nothing disappears
+  is the desk's rule, not only the layer's.
+- The side bar with the layer on, top to bottom: Needs you, Pinned (the
+  person's pinned sessions, as today), the folders, then Earlier. Today's
+  rows are the folders' rows. A row older than today goes to Earlier, as
+  now.
+- A pinned folder is a new pin, on a folder's header. It is the same pin
+  as a session's, kept with the favorites on the gateway, and pinned
+  folders come first in the pin order. The desk has no folder pin today:
+  favorites are sessions.
+
+**Decided by Carl** (2026-12-25, principle 12's sub-bullets in
+2499e892). These three were contested here; they are settled as follows.
+1. *Can the organization be folded or turned down?* (was contested 1).
+   **Yes: the ask layer is on or off.** "With the layer off the sections
+   are today's." Phase b's setting is that switch; off draws today's
+   sections exactly, and baseProof runs the off state as well.
+2. *The groups* (was contested 2). **Folders, not states.** The rows are
+   grouped by folder, in a fixed order with pinned folders first. A
+   state change changes a row's mark (needs you, working, done) and
+   never moves the row. An ask that needs the person is in Needs you and
+   in its folder. Rows move only by the person's act (pin, remove) or by
+   age, and each section ends with its dimmed Recently cleared tail.
+3. *Folders: group by context, or count in Projects?* (was contested 3).
+   **Group by folder in the side bar.** Projects is unchanged and gets no
+   count. Group headers are context headers without indent: the rows sit
+   at the header's edge, and only an ask's tree indents. Only the person
+   folds, and an ask's tree stays shown when it is done.
 
 **Contested.**
 
-1. **Can the organization be folded or turned down on the desk?**
-   Recommend yes: one side bar setting, "Group by what was asked", like
-   the line-under-the-name setting (decisions.md 12-12). It is off until
-   b to e pass blind, then on by default; off draws today's rows exactly.
-   - *Pros:* the boundary is visible and testable from the screen; an
-     escape hatch if a grouping misleads; increments ship dark.
-   - *Cons:* two states to keep usable; it can read as the old switch
-     again, though here it is one setting on one desk, not a second desk.
-   - *Risks:* features creep into "on only"; baseProof must run the off
-     state too.
-   - *Confidence:* 70%. "No switch" was the coordinator's, not Carl's
-     (efbdbf2f), so this is his call.
-2. **The groups: asks by state first, then time, or every session by
-   state?** Recommend Needs you, Working (asks, by AskView), then Today
-   and Earlier (everything else, as now).
-   - *Pros:* the overview stays a list of sessions; asks only lift
-     what needs the person.
-   - *Cons:* a plain session that waits on the person sits in Today, not
-     Needs you, unless it is counted there too (as Waiting on you counts
-     it today).
-   - *Risks:* rows jump between groups. They hold still under the
-     pointer (103d340c), and the AskView doesn't flap.
-   - *Confidence:* 60%. The alternative is the 12-12 decision's state
-     groups for all sessions.
-3. **Folders: group the rows by context, or count in Projects only?**
-   Recommend counts in Projects, with the folder kept in each row's name
-   as now.
-   - *Pros:* the 12-12 decision ("groups follow the states, not the
-     windows") holds; needs-you ranks across folders (tenet 3).
-   - *Cons:* the Asks view's folder-first reading is lost from the main
-     list.
-   - *Risks:* Carl may want folder-first. It was the Asks view's spine.
-   - *Confidence:* 55%.
-4. **Review: the proposal's resource tab, or the queue?** Recommend the
+1. **When does a cleared row join its section's tail?** "A row stays in
+   its section when its state changes", and "each section ends with what
+   it cleared recently". Recommend: the row keeps its place with its new
+   mark, dimmed, while the side bar is in use (under the pointer, or
+   within a minute of the last act there). It joins the tail when the
+   side bar is next drawn from rest: opened, shown again, or idle a
+   minute.
+   - *Pros:* nothing moves while the person looks (103d340c); the tail
+     still collects what was cleared, newest first.
+   - *Cons:* a done row sits among open ones for a while.
+   - *Risks:* "from rest" is a rule to get right on the phone's drawer,
+     which is drawn fresh each time it opens.
+   - *Confidence:* 55%. The alternatives are never moving it (the tail is
+     only for what age moves) or moving it at once.
+2. **Review: the proposal's resource tab, or the queue?** Recommend the
    resource tab of the ask's chat (where its own chat is, principle 8),
    with the queue kept for working through several.
    - *Pros:* one place per proposal; the desk has it.
    - *Cons:* two ways to answer remain until phase 4.
    - *Confidence:* 60%.
-5. **Remove the Asks view at once (g), or piece by piece?** Recommend at
+3. **Remove the Asks view at once (g), or piece by piece?** Recommend at
    once, after b to f pass. A half Asks view is a third surface. The
    switch keeps it reachable until then.
    - *Cons:* g is a large delete.
    - *Risks:* a flow only the Asks view passed. The inventory says none.
    - *Confidence:* 75%.
-6. **Overview: remove in h, or keep until a node's waits are drawn?**
+4. **Overview: remove in h, or keep until a node's waits are drawn?**
    Recommend keeping it until then. Its watches and unmet needs have no
    other home.
    - *Confidence:* 70%.
-7. **Rename the goals' "old" scripts to "desk" in g?** Recommend yes,
+5. **Rename the goals' "old" scripts to "desk" in g?** Recommend yes,
    with graphview's `view: old | asks` becoming `desk`.
    - *Cons:* it churns every flow graph.
    - *Confidence:* 50%. It can wait.

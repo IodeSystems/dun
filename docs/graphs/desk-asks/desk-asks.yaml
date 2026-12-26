@@ -3,7 +3,7 @@
  "name": "desk-asks",
  "kind": "structure",
  "title": "The ask layer on the desk: the proposed change",
- "summary": "The proposal on today's graph (desk-asks-today), in phases, each a working desk: a, the boundary and its proof; b, ask state, signal and act on the session rows, needs you first; c, an ask's tree under its row; d, the title bar's ask line; e, a folder's count in Projects; f, the phone through the same drawer; g, the Asks view removed; h, Your asks' section, the Plans window's list and Overview removed. docs/notes/desk-asks.md has the inventory, the increments and their rollback.",
+ "summary": "The proposal on today's graph (desk-asks-today), in phases, each a working desk: a, the boundary and its proof (built); b, the session rows grouped by folder (pinned folders first, indentless headers), each row's mark, line and act from the ask's state, Needs you above repeating what needs the person, a state change changing the mark and never the place; c, an ask's tree under its row, the only indent, shown when done; d, the title bar's ask line; e, each section's dimmed Recently cleared tail, then Earlier; f, the phone through the same drawer; g, the Asks view removed; h, Your asks' section, the Plans window's list and Overview removed. docs/notes/desk-asks.md has the inventory, the increments and their rollback; docs/product.md principle 12 the rules (2499e892).",
  "nodes": [
   {
    "id": "App",
@@ -120,7 +120,7 @@
    "status": "removed",
    "group": "Asks view",
    "title": "An ask's row, in Needs you, Working, Done",
-   "summary": "Each ask one row: its title, the host's signal (\"waiting on fix-login\", \"Step 2 of 3 · …\"), its time against its box on the right; grouped by the AskView state, needs-you first; rows hold still under the pointer. Removed in phase g, once each of its features passes its flows blind on the desk (docs/notes/desk-asks.md, the inventory).",
+   "summary": "Each ask one row: its title, the host's signal (\"waiting on fix-login\", \"Step 2 of 3 \u00b7 \u2026\"), its time against its box on the right; grouped by the AskView state, needs-you first; rows hold still under the pointer. Removed in phase g, once each of its features passes its flows blind on the desk (docs/notes/desk-asks.md, the inventory).",
    "source": [
     {
      "file": "desk/src/asks/AsksView.tsx",
@@ -215,7 +215,7 @@
    "status": "removed",
    "group": "Asks view",
    "title": "The fixed pane: one item at a time",
-   "summary": "An item opened from the panel (a file, a proposal, a step) replaces the chat in the main pane, \"‹ <ask>\" back; one at a time. Removed in phase g, once each of its features passes its flows blind on the desk (docs/notes/desk-asks.md, the inventory).",
+   "summary": "An item opened from the panel (a file, a proposal, a step) replaces the chat in the main pane, \"\u2039 <ask>\" back; one at a time. Removed in phase g, once each of its features passes its flows blind on the desk (docs/notes/desk-asks.md, the inventory).",
    "source": [
     {
      "file": "desk/src/asks/AskPane.tsx",
@@ -377,7 +377,7 @@
    "status": "changed",
    "group": "Side bar",
    "title": "The side bar: entries, Waiting on you, Your asks, Tasks, Today, Earlier",
-   "summary": "The session rows are the ask layer's surface: with the layer on, the groups are Needs you, Working (asks by their AskView state, each once) then Today and Earlier; Waiting on you's rows, Your asks' counts and Tasks fold into the rows that carry them (phase h removes those sections). Each ask element inside askBoundary (phase a). Off: today's rows exactly.",
+   "summary": "The session rows are the ask layer's surface. With the layer on: Needs you (each ask that needs the person, repeated from its folder), Pinned, then the rows grouped by folder under indentless context headers in a fixed order (pinned folders first, then by name), then Earlier; a state change changes a row's mark and never its place; each section ends with what it cleared today, dimmed (phase e). Waiting on you's rows, Your asks' counts and Tasks fold into the rows that carry them (phase h removes those sections). Each ask part inside askBoundary (phase a, built). Off: today's sections exactly.",
    "source": [
     {
      "file": "desk/src/nav/SideNav.tsx",
@@ -397,28 +397,28 @@
      "type": "mockup",
      "target": "/mnt/ssd/games/.cache/dun-ux/graphs/mockups/desk-asks/needs-1440x900.png",
      "title": "Needs you on the session row and its title bar (laptop)",
-     "relevance": "The perf fixture's ask, a proposal waiting on the person: its session row moves to Needs you, its line is the proposal, Review on the right; the window's \"1 waiting on you\" reads what waits.",
+     "relevance": "The perf fixture's ask, a proposal waiting on the person: its session row shown in Needs you, its line is the proposal, Review on the right; the window's \"1 waiting on you\" reads what waits. Drawn before 2499e892: with the layer on the row stays in its folder too, with the same mark; to be drawn again with the folder groups.",
      "implies": "Composed from the desk's real markup and stylesheet (captured from the sandbox) with the rows regrouped: no new surface, no chip, the act at the line's right."
     },
     {
      "type": "mockup",
      "target": "/mnt/ssd/games/.cache/dun-ux/graphs/mockups/desk-asks/needs-390x844.png",
      "title": "Needs you on the session row and its title bar (phone, the drawer)",
-     "relevance": "The perf fixture's ask, a proposal waiting on the person: its session row moves to Needs you, its line is the proposal, Review on the right; the window's \"1 waiting on you\" reads what waits.",
+     "relevance": "The perf fixture's ask, a proposal waiting on the person: its session row shown in Needs you, its line is the proposal, Review on the right; the window's \"1 waiting on you\" reads what waits. Drawn before 2499e892: with the layer on the row stays in its folder too, with the same mark; to be drawn again with the folder groups.",
      "implies": "Composed from the desk's real markup and stylesheet (captured from the sandbox) with the rows regrouped: no new surface, no chip, the act at the line's right."
     },
     {
      "type": "mockup",
      "target": "/mnt/ssd/games/.cache/dun-ux/graphs/mockups/desk-asks/waiting-1440x900.png",
      "title": "An ask waiting on its stream, nested under its row (laptop)",
-     "relevance": "The streams fixture: the ask's row under Working reads \"waiting on fix-login\", its stream nested beneath it, Open on the right; the title bar says the same with the node's state.",
+     "relevance": "The streams fixture: the ask's row (shown under Working) reads \"waiting on fix-login\", its stream nested beneath it, Open on the right; the title bar says the same with the node's state. Drawn before 2499e892: with the layer on the row stays in its folder too, with the same mark; to be drawn again with the folder groups.",
      "implies": "The stream is the row the side bar already lists, nested by the parent the model records; nothing new to open."
     },
     {
      "type": "mockup",
      "target": "/mnt/ssd/games/.cache/dun-ux/graphs/mockups/desk-asks/waiting-390x844.png",
      "title": "An ask waiting on its stream, nested under its row (phone, the drawer)",
-     "relevance": "The streams fixture: the ask's row under Working reads \"waiting on fix-login\", its stream nested beneath it, Open on the right; the title bar says the same with the node's state.",
+     "relevance": "The streams fixture: the ask's row (shown under Working) reads \"waiting on fix-login\", its stream nested beneath it, Open on the right; the title bar says the same with the node's state. Drawn before 2499e892: with the layer on the row stays in its folder too, with the same mark; to be drawn again with the folder groups.",
      "implies": "The stream is the row the side bar already lists, nested by the parent the model records; nothing new to open."
     },
     {
@@ -444,7 +444,7 @@
    "status": "changed",
    "group": "Side bar",
    "title": "The side bar's model: sessions, their parents and groups",
-   "summary": "Each session's row carries, when the host's model has it, its chat record's AskView: state, signal, need, waits; optional, absent on an old host or a session that is not an ask, and the row as today.",
+   "summary": "Each session's row carries, when the host's model has it, its chat record's AskView (state, signal, need, waits) and its folder; optional, absent on an old host or a session that is not an ask, and the row as today. The groups follow folders, never states: Needs you repeats what needs the person, and each section keeps what it cleared today as its tail.",
    "source": [
     {
      "file": "desk/src/nav/model.ts",
@@ -468,7 +468,7 @@
    "status": "changed",
    "group": "Side bar",
    "title": "A session's row",
-   "summary": "Its dot is the ask's state, its line the host's signal (\"waiting on fix-login\", \"Proposal: …\"), its act on the line's right (Review, Open); nothing else: no chip, no box.",
+   "summary": "Its dot is the ask's state and changes in place (needs you, working, done), its line the host's signal (\"waiting on fix-login\", \"Proposal: \u2026\"), its act on the line's right (Review, Open); at its folder header's edge, never indented; dimmed once cleared; nothing else: no chip, no box.",
    "source": [
     {
      "file": "desk/src/nav/SessRows.tsx",
@@ -480,14 +480,14 @@
      "type": "mockup",
      "target": "/mnt/ssd/games/.cache/dun-ux/graphs/mockups/desk-asks/needs-1440x900.png",
      "title": "Needs you on the session row and its title bar (laptop)",
-     "relevance": "The perf fixture's ask, a proposal waiting on the person: its session row moves to Needs you, its line is the proposal, Review on the right; the window's \"1 waiting on you\" reads what waits.",
+     "relevance": "The perf fixture's ask, a proposal waiting on the person: its session row shown in Needs you, its line is the proposal, Review on the right; the window's \"1 waiting on you\" reads what waits. Drawn before 2499e892: with the layer on the row stays in its folder too, with the same mark; to be drawn again with the folder groups.",
      "implies": "Composed from the desk's real markup and stylesheet (captured from the sandbox) with the rows regrouped: no new surface, no chip, the act at the line's right."
     },
     {
      "type": "mockup",
      "target": "/mnt/ssd/games/.cache/dun-ux/graphs/mockups/desk-asks/needs-390x844.png",
      "title": "Needs you on the session row and its title bar (phone, the drawer)",
-     "relevance": "The perf fixture's ask, a proposal waiting on the person: its session row moves to Needs you, its line is the proposal, Review on the right; the window's \"1 waiting on you\" reads what waits.",
+     "relevance": "The perf fixture's ask, a proposal waiting on the person: its session row shown in Needs you, its line is the proposal, Review on the right; the window's \"1 waiting on you\" reads what waits. Drawn before 2499e892: with the layer on the row stays in its folder too, with the same mark; to be drawn again with the folder groups.",
      "implies": "Composed from the desk's real markup and stylesheet (captured from the sandbox) with the rows regrouped: no new surface, no chip, the act at the line's right."
     },
     {
@@ -506,7 +506,7 @@
    "status": "changed",
    "group": "Side bar",
    "title": "A session's tracked work, under its row",
-   "summary": "Under an ask's row, the nodes of its tree from the model (its streams in other folders, its steps' owners), at any depth, folded as today; an open node reads its own signal.",
+   "summary": "Under an ask's row, the nodes of its tree from the model (its streams in other folders, its steps' owners), at any depth: the side bar's only indent. Folded and unfolded only by the person, and still shown when the ask is done; an open node reads its own signal.",
    "source": [
     {
      "file": "desk/src/nav/TreeRows.tsx",
@@ -522,14 +522,14 @@
      "type": "mockup",
      "target": "/mnt/ssd/games/.cache/dun-ux/graphs/mockups/desk-asks/waiting-1440x900.png",
      "title": "An ask waiting on its stream, nested under its row (laptop)",
-     "relevance": "The streams fixture: the ask's row under Working reads \"waiting on fix-login\", its stream nested beneath it, Open on the right; the title bar says the same with the node's state.",
+     "relevance": "The streams fixture: the ask's row (shown under Working) reads \"waiting on fix-login\", its stream nested beneath it, Open on the right; the title bar says the same with the node's state. Drawn before 2499e892: with the layer on the row stays in its folder too, with the same mark; to be drawn again with the folder groups.",
      "implies": "The stream is the row the side bar already lists, nested by the parent the model records; nothing new to open."
     },
     {
      "type": "mockup",
      "target": "/mnt/ssd/games/.cache/dun-ux/graphs/mockups/desk-asks/waiting-390x844.png",
      "title": "An ask waiting on its stream, nested under its row (phone, the drawer)",
-     "relevance": "The streams fixture: the ask's row under Working reads \"waiting on fix-login\", its stream nested beneath it, Open on the right; the title bar says the same with the node's state.",
+     "relevance": "The streams fixture: the ask's row (shown under Working) reads \"waiting on fix-login\", its stream nested beneath it, Open on the right; the title bar says the same with the node's state. Drawn before 2499e892: with the layer on the row stays in its folder too, with the same mark; to be drawn again with the folder groups.",
      "implies": "The stream is the row the side bar already lists, nested by the parent the model records; nothing new to open."
     },
     {
@@ -545,10 +545,10 @@
   {
    "id": "ProjectsView",
    "kind": "component",
-   "status": "changed",
+   "status": "current",
    "group": "Side bar",
    "title": "Projects: the folders across the hosts",
-   "summary": "A folder's row says what needs the person there (\"2 need you\") from the AskView states of its sessions; its start is New ask in that folder.",
+   "summary": "Unchanged. The folders across the hosts and their subprojects; a folder's start is New session there. A count of what needs the person here was proposed (phase e, first draft); Carl decided the side bar groups by folder instead (principle 12, 2499e892), so Projects gets none.",
    "source": [
     {
      "file": "desk/src/projects/ProjectsView.tsx",
@@ -565,10 +565,9 @@
      "target": "docs/dun-acp.md#the-side-navigation-as-built",
      "title": "docs/dun-acp.md: The side navigation (as built)",
      "relevance": "Sessions and Projects as the two modes.",
-     "implies": "The contexts rail is this list with counts: a folder's \"N need you\" belongs on its row."
+     "implies": "Decided against a count here: the folder groups in the side bar, with Needs you above them, carry what needs the person."
     }
-   ],
-   "phase": "e"
+   ]
   },
   {
    "id": "Background",
@@ -646,7 +645,7 @@
    "status": "changed",
    "group": "Session window",
    "title": "N waiting on you, Your asks, a chat's ask lines",
-   "summary": "The title bar's \"N waiting on you\" becomes the ask's line in the same place: \"Needs you · the post for #team\" with Review, or \"Waiting on fix-login · idle\" with Open on the deepest node. The chat's ask lines stay.",
+   "summary": "The title bar's \"N waiting on you\" becomes the ask's line in the same place: \"Needs you \u00b7 the post for #team\" with Review, or \"Waiting on fix-login \u00b7 idle\" with Open on the deepest node. The chat's ask lines stay.",
    "source": [
     {
      "file": "desk/src/plans/ChatAsks.tsx",
@@ -666,28 +665,28 @@
      "type": "mockup",
      "target": "/mnt/ssd/games/.cache/dun-ux/graphs/mockups/desk-asks/needs-1440x900.png",
      "title": "Needs you on the session row and its title bar (laptop)",
-     "relevance": "The perf fixture's ask, a proposal waiting on the person: its session row moves to Needs you, its line is the proposal, Review on the right; the window's \"1 waiting on you\" reads what waits.",
+     "relevance": "The perf fixture's ask, a proposal waiting on the person: its session row shown in Needs you, its line is the proposal, Review on the right; the window's \"1 waiting on you\" reads what waits. Drawn before 2499e892: with the layer on the row stays in its folder too, with the same mark; to be drawn again with the folder groups.",
      "implies": "Composed from the desk's real markup and stylesheet (captured from the sandbox) with the rows regrouped: no new surface, no chip, the act at the line's right."
     },
     {
      "type": "mockup",
      "target": "/mnt/ssd/games/.cache/dun-ux/graphs/mockups/desk-asks/needs-390x844.png",
      "title": "Needs you on the session row and its title bar (phone, the drawer)",
-     "relevance": "The perf fixture's ask, a proposal waiting on the person: its session row moves to Needs you, its line is the proposal, Review on the right; the window's \"1 waiting on you\" reads what waits.",
+     "relevance": "The perf fixture's ask, a proposal waiting on the person: its session row shown in Needs you, its line is the proposal, Review on the right; the window's \"1 waiting on you\" reads what waits. Drawn before 2499e892: with the layer on the row stays in its folder too, with the same mark; to be drawn again with the folder groups.",
      "implies": "Composed from the desk's real markup and stylesheet (captured from the sandbox) with the rows regrouped: no new surface, no chip, the act at the line's right."
     },
     {
      "type": "mockup",
      "target": "/mnt/ssd/games/.cache/dun-ux/graphs/mockups/desk-asks/waiting-1440x900.png",
      "title": "An ask waiting on its stream, nested under its row (laptop)",
-     "relevance": "The streams fixture: the ask's row under Working reads \"waiting on fix-login\", its stream nested beneath it, Open on the right; the title bar says the same with the node's state.",
+     "relevance": "The streams fixture: the ask's row (shown under Working) reads \"waiting on fix-login\", its stream nested beneath it, Open on the right; the title bar says the same with the node's state. Drawn before 2499e892: with the layer on the row stays in its folder too, with the same mark; to be drawn again with the folder groups.",
      "implies": "The stream is the row the side bar already lists, nested by the parent the model records; nothing new to open."
     },
     {
      "type": "mockup",
      "target": "/mnt/ssd/games/.cache/dun-ux/graphs/mockups/desk-asks/waiting-390x844.png",
      "title": "An ask waiting on its stream, nested under its row (phone, the drawer)",
-     "relevance": "The streams fixture: the ask's row under Working reads \"waiting on fix-login\", its stream nested beneath it, Open on the right; the title bar says the same with the node's state.",
+     "relevance": "The streams fixture: the ask's row (shown under Working) reads \"waiting on fix-login\", its stream nested beneath it, Open on the right; the title bar says the same with the node's state. Drawn before 2499e892: with the layer on the row stays in its folder too, with the same mark; to be drawn again with the folder groups.",
      "implies": "The stream is the row the side bar already lists, nested by the parent the model records; nothing new to open."
     },
     {
@@ -729,7 +728,7 @@
    "status": "changed",
    "group": "Windows",
    "title": "A resource as a tab, with its own chat",
-   "summary": "An ask resource on a host whose plans never load says it is not available, in place of \"Reading it…\" for good.",
+   "summary": "An ask resource on a host whose plans never load says it is not available, in place of \"Reading it\u2026\" for good.",
    "source": [
     {
      "file": "desk/src/artifact/ResourceWin.tsx",
@@ -876,14 +875,14 @@
      "type": "mockup",
      "target": "/mnt/ssd/games/.cache/dun-ux/graphs/mockups/desk-asks/waiting-390x844.png",
      "title": "An ask waiting on its stream, nested under its row (phone, the drawer)",
-     "relevance": "The streams fixture: the ask's row under Working reads \"waiting on fix-login\", its stream nested beneath it, Open on the right; the title bar says the same with the node's state.",
+     "relevance": "The streams fixture: the ask's row (shown under Working) reads \"waiting on fix-login\", its stream nested beneath it, Open on the right; the title bar says the same with the node's state. Drawn before 2499e892: with the layer on the row stays in its folder too, with the same mark; to be drawn again with the folder groups.",
      "implies": "The stream is the row the side bar already lists, nested by the parent the model records; nothing new to open."
     },
     {
      "type": "mockup",
      "target": "/mnt/ssd/games/.cache/dun-ux/graphs/mockups/desk-asks/needs-390x844.png",
      "title": "Needs you on the session row and its title bar (phone, the drawer)",
-     "relevance": "The perf fixture's ask, a proposal waiting on the person: its session row moves to Needs you, its line is the proposal, Review on the right; the window's \"1 waiting on you\" reads what waits.",
+     "relevance": "The perf fixture's ask, a proposal waiting on the person: its session row shown in Needs you, its line is the proposal, Review on the right; the window's \"1 waiting on you\" reads what waits. Drawn before 2499e892: with the layer on the row stays in its folder too, with the same mark; to be drawn again with the folder groups.",
      "implies": "Composed from the desk's real markup and stylesheet (captured from the sandbox) with the rows regrouped: no new surface, no chip, the act at the line's right."
     },
     {
@@ -964,7 +963,7 @@
    "phase": "a",
    "group": "Shell",
    "title": "The ask layer's boundary",
-   "summary": "One error boundary for every ask element on a base surface (fallback: nothing, and the base surface as it is), and the ask hooks behind one seam (usePlans, useYours, the AskView fields) that answers empty when the layer is off, late or throwing. The Asks view gets its own, whose fallback turns the switch off and shows the desk.",
+   "summary": "Built in phase a (desk/src/asklayer.tsx): AskLayer, a boundary for each ask part on a base surface (fallback: nothing, or a base control such as the plain permission card), and askSafe for what a base surface computes from ask data; each failure recorded once. The Asks view has its own, whose fallback turns the switch off and shows the desk; the error screen's Try again turns it off too. Not yet: one seam on the ask hooks for late data.",
    "artifacts": [
     {
      "type": "doc",
@@ -972,6 +971,16 @@
      "title": "docs/notes/desk-asks.md: The layer boundary",
      "relevance": "Every place the base desk leans on ask code or data today, file and symbol, and how each is cut.",
      "implies": "The boundary lands before any enhancement moves onto the desk."
+    }
+   ],
+   "source": [
+    {
+     "file": "desk/src/asklayer.tsx",
+     "symbol": "AskLayer"
+    },
+    {
+     "file": "desk/src/asklayer.tsx",
+     "symbol": "askSafe"
     }
    ]
   },
@@ -982,7 +991,7 @@
    "phase": "a",
    "group": "Shell",
    "title": "The base desk's proof: its flows with the ask layer absent, late, throwing",
-   "summary": "Tests that run the base desk's core flows (fresh-start, instant-open, new-ask's old script, a chat, a tab, a tool) three ways: no ask data (no /plans, no AskView), ask data late, ask code throwing; each must pass as with the layer on.",
+   "summary": "Built in phase a for absent and throwing (desk/src/testdesk.tsx, baseproof.test.tsx, baseproof.throw.test.tsx): the whole App on a laptop and a phone, a session's row, tab, chat, a message sent and its permission answered, with no ask data and with every ask part throwing; a broken Asks view gives the desk back. Not yet: ask data late, and the other flows (a folder added, a tab moved, a reconnect).",
    "artifacts": [
     {
      "type": "doc",
@@ -990,6 +999,30 @@
      "title": "docs/notes/desk-asks.md: The proof",
      "relevance": "The tests to write and the trials that already cover the base desk alone.",
      "implies": "A change to an ask element is only merged with these green."
+    }
+   ],
+   "source": [
+    {
+     "file": "desk/src/testdesk.tsx",
+     "symbol": "baseWorks"
+    }
+   ]
+  },
+  {
+   "id": "clearedTail",
+   "kind": "component",
+   "status": "added",
+   "phase": "e",
+   "group": "Side bar",
+   "title": "Recently cleared: each section's dimmed tail",
+   "summary": "Each section ends with what it cleared today (in Needs you, an item answered or withdrawn; in a folder, an ask done; with the layer off, Waiting on you's answered items and Tasks' finished plans), dimmed, newest first; older goes to Earlier; \"All\u2026\" opens the full list as a window, never by unfolding. In both layer states: nothing disappears is the desk's rule.",
+   "artifacts": [
+    {
+     "type": "doc",
+     "target": "docs/product.md#tenets",
+     "title": "docs/product.md principle 12: Nothing disappears (Carl 2026-12-25)",
+     "relevance": "A row stays in its section when its state changes; each section ends with what it cleared recently.",
+     "implies": "No row vanishes on a state change: the tail is where a cleared one goes, in its own section."
     }
    ]
   }
@@ -1382,9 +1415,9 @@
    "phase": "d"
   },
   {
-   "from": "ProjectsView",
-   "to": "modelStore",
-   "kind": "reads",
+   "from": "SideNav",
+   "to": "clearedTail",
+   "kind": "uses",
    "status": "added",
    "phase": "e"
   }
