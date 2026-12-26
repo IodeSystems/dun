@@ -84,10 +84,10 @@ person is, at any moment, of what is moving and what needs them.
      working, done). Rows move only by the person's act (pin, remove) or
      by age. Each section ends with its Recent list: everything cleared
      from the section's primary part (done, answered, closed), dimmed,
-     newest first, kept, never gone for good (Carl 2026-12-25: "having
-     something I want to click on gone forever is bad"). It shows the
-     latest few and grows in place on More; a row there opens, pins and
-     reviews as any row. Only the person's remove or delete takes a row
+     kept, never gone for good (Carl 2026-12-25: "having something I
+     want to click on gone forever is bad"). It is the whole list, by
+     last update or interaction, newest first, with no cap or More
+     (Carl 2026-12-26); a row there opens, pins and reviews as any row. Only the person's remove or delete takes a row
      off. Only the person folds: an ask's tree stays shown when done.
    - **Grouping labels, it does not move** (Carl 2026-12-25). With the
      ask layer on, the side bar's rows are grouped by folder, in a fixed
