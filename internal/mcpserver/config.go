@@ -811,7 +811,10 @@ func writeUserServers(path string, f *ConfigFile) error {
 	if err != nil {
 		return err
 	}
-	if err := os.WriteFile(path, append(b, '\n'), 0o600); err != nil {
+	// Atomic: another session reads this file while it is written; a plain
+	// write let it read an empty file (CI 2026-12-26, Test_PlanGoNoInfo:
+	// "parse mcp.json: unexpected end of JSON input").
+	if err := fsutil.WriteAtomic(path, append(b, '\n'), 0o600); err != nil {
 		return err
 	}
 	if OnUserServersWritten != nil {
