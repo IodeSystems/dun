@@ -1950,9 +1950,10 @@ across hosts as it does sessions.
   AskView (model/asks.ts asksFromModels), derived from nothing else. Under
   a node, its plan's steps, each with its own signal (the same icons, the
   move word, a running step's time against its box at the right: "12m of
-  20m", "past its 20m" in the waiting colour, from the step's `started`
+  20m", "over 20m" in the waiting colour, from the step's `started`
   and `box_at`); a step run in another folder has that folder's name
-  before its title, and its owner's own steps under it; then the chats it
+  before its title (unless its own stream's row under it names the
+  folder: then the title has the room), and its owner's own steps under it; then the chats it
   started that no step names: a stream, named by its folder ("fix-login
   Trim the password"), its signal its own ask's state, else its record's
   light; a sub-agent likewise. Each nests the same way, at any depth. A

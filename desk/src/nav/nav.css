@@ -330,6 +330,7 @@ button.navB:hover { background: var(--hover); }
 .navSessItem.hasTree .navActs { right: 32px; }
 .navTreeItem .navTreeRow { padding-left: calc(8px + var(--depth, 1) * 12px); min-height: 24px; font-size: var(--fs-sm); }
 .navTreeRow:disabled { cursor: default; }
+.navTreeRow .navM { flex-shrink: 0; max-width: none; } /* a step's time stays whole; its title gives way */
 .navTreeRow.quiet .navT { color: var(--muted); }
 .navTreeRow .navSt { width: 10px; height: 10px; }
 /* A running step's time against its box (box.ts); past it, the waiting colour. */

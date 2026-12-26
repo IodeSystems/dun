@@ -141,7 +141,7 @@ describe("a running step's box", () => {
   it("says its time against its box, and past it", () => {
     const s = { started: "2026-12-21T11:48:00Z", boxAt: "2026-12-21T12:08:00Z" };
     expect(boxOf(s, Date.parse("2026-12-21T12:00:00Z"))).toEqual({ text: "12m of 20m", past: false });
-    expect(boxOf(s, Date.parse("2026-12-21T12:09:00Z"))).toEqual({ text: "past its 20m", past: true });
+    expect(boxOf(s, Date.parse("2026-12-21T12:09:00Z"))).toEqual({ text: "over 20m", past: true });
     expect(boxOf({}, Date.now())).toBeUndefined();
     expect(shortDur(65 * 60_000)).toBe("1h05m");
   });
@@ -292,5 +292,20 @@ describe("the side bar, grouped by what was asked", () => {
     expect(el.querySelectorAll(`.navSessItem[data-skey="${owner.key}"]`).length).toBe(2); // in Needs you and in its folder
     expect(el.querySelectorAll(".navTreeWrap").length).toBe(1);
     expect(el.querySelector('[data-sec="needs"] .navTreeWrap')).toBeNull();
+  });
+});
+
+describe("a step its own stream works", () => {
+  it("leaves the folder to the stream's row under it, so the step's title has the room; its label still says whose", async () => {
+    const { TreeList, toggleTree } = await import("./TreeRows");
+    const stream: TreeItem = { key: "st", kind: "stream", host: H, title: "Fix the signup", full: "Fix the signup", folder: "fix-signup", children: [] };
+    const step: TreeItem = { key: "s1", kind: "step", host: H, title: "Fix signup in", full: "Fix signup in the api", status: "doing", folder: "fix-signup", children: [stream] };
+    const other: TreeItem = { key: "s2", kind: "step", host: H, title: "Update the docs", full: "Update the docs", status: "todo", folder: "docs", children: [] };
+    act(() => toggleTree("t"));
+    act(() => root.render(<TreeList tkey="t" items={[step, other]} onOpen={() => {}} />));
+    const rows = [...el.querySelectorAll<HTMLButtonElement>(".navTreeRow")];
+    expect(rows[0].querySelector(".navT")!.textContent).toBe("Fix signup in");
+    expect(rows[0].getAttribute("aria-label")).toContain("by fix-signup");
+    expect(rows[1].querySelector(".navT")!.textContent).toBe("docs Update the docs"); // owned elsewhere, no stream of its own: its folder first
   });
 });

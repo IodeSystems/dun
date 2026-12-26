@@ -375,6 +375,7 @@ describe("a row's fields", () => {
     expect([n.folder, n.short]).toEqual(["gamma", "Summarize retro notes"]);
     expect(askedOf({ items: [] }, { prompt: "Which links are old?" })).toBe("Which links are old?"); // not held since a reload: its log's
     expect(askedOf({ items: [{ kind: "user", text: "Step 2 is ready", auto: true }] }, undefined)).toBe("");
+    expect(askedOf({ items: [{ kind: "user", text: "[dun] your plan's step 1 is yours: Fix signup" }] }, { prompt: "[dun] your plan" })).toBe(""); // dund's notice to a stream: no name of it
     st.sessions["box/fake/s3"] = { ...st.sessions["box/fake/s3"], title: "Retro summary" };
     expect(one(st, [log("s3")], "s3").short).toBe("Retro summary"); // its title, once it has one
     expect(one(desk(), [log("s3")], "s3").short).toBe(""); // nothing asked, no title: its folder alone

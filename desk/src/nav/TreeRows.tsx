@@ -112,6 +112,8 @@ function TreeRow({ it, depth, onOpen }: { it: TreeItem; depth: number; onOpen: (
   const tkey = "item:" + it.host + "\n" + it.key;
   const whose = !go ? "" : "agent" in go ? (it.kind !== "step" ? "opens its chat" : "opens the chat of whoever works it") : "opens its place in the plan";
   const kindWord = it.kind === "agent" ? "sub-agent" : it.kind === "stream" ? "" : it.status;
+  // A step its own stream works: the stream's row under it names the folder, so the step's title gets the room (the tip still says whose).
+  const folder = it.folder && !(it.kind === "step" && it.children.some((c) => c.kind === "stream" && c.folder === it.folder)) ? it.folder : "";
   const tip = [it.folder && it.kind === "step" ? it.full + " · by " + it.folder : it.full, it.was && "was " + it.was, kindWord, ...(it.about ?? []), word && moveTips[word], box?.text, it.retargeted && "retargeted from " + it.retargeted, whose].filter(Boolean).join(" · ");
   return (
     <li className="navTreeItem" style={{ ["--depth" as string]: depth }}>
@@ -119,8 +121,8 @@ function TreeRow({ it, depth, onOpen }: { it: TreeItem; depth: number; onOpen: (
         <button className={"navB navTreeRow" + (it.status === "done" || it.status === "dropped" ? " quiet" : "")} onClick={() => onOpen(it)} title={tip} aria-label={tip} disabled={!go}>
           <StatusIcon activity={stepActivity(it)} />
           <span className="navT">
-            {it.folder && <span className="navFolder">{it.folder}</span>}
-            {it.folder && it.title ? " " : ""}
+            {folder && <span className="navFolder">{folder}</span>}
+            {folder && it.title ? " " : ""}
             {it.title}
           </span>
           {word ? <span className={"navM" + (it.move === "you" ? " navAsks" : "")}>{word}</span> : box && <span className={"navM" + (box.past ? " navPast" : "")}>{box.text}</span>}

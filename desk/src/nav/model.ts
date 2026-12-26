@@ -119,7 +119,7 @@ export function shortTitle(title: string | undefined, folder: string): string {
 
 /** What starts the session's instructions when they ride in a prompt (internal/acpgw/procenv.go instrBlock), and dun's tag on its own messages (names.go). */
 const NOT_ASKED = ["[Instructions for this session", "[dun-acp]"];
-const notAsked = (t: string) => NOT_ASKED.some((h) => t.includes(h));
+const notAsked = (t: string) => NOT_ASKED.some((h) => t.includes(h)) || /^\[dun\] /.test(t.trim()); // and dund's notices ("[dun] your plan …", a stream's step)
 
 /**
  * What a session was asked, for a row with no title of its own: the

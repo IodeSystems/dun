@@ -291,7 +291,7 @@ at both widths before the Asks-view piece is removed.
 | the artifacts list (artifactsOf) | the In this chat row | the chat's files, proposals, questions, jobs | nothing | **done** | discuss-artifact old |
 
 | a pending change on its row: "Approve · sending…", refused "Not done: approve · why" with Retry (AskRow, asks/data.ts overlayChanges) | the row's line (SessRow, nav/askrows.ts) | nothing: the queue and the answer bar say a refusal where it was made | the row's line from overlayChanges (kept, tested in model/changes.test.tsx) | no | approve-proposal old |
-| a running step's time against its box, "12m of 20m", "past its 20m" (box.tsx BoxTime) | the row's word in the cost's place (askrows.ts) | how long the ask has worked ("12m") | on the running step's row in the ask's tree, at its right, from the step's started and boxAt (nav/box.ts; no gateway change); the row's own word is still how long it has worked | **built** on the tree (c) | budgets |
+| a running step's time against its box, "12m of 20m", "over 20m" (box.tsx BoxTime) | the row's word in the cost's place (askrows.ts) | how long the ask has worked ("12m") | on the running step's row in the ask's tree, at its right, from the step's started and boxAt (nav/box.ts; no gateway change); the row's own word is still how long it has worked | **built** on the tree (c) | budgets |
 | "+ artifacts" on a file or link a chat names, kept per ask on the gateway's pins (refs/adder.ts, asks/data.ts useAdded) | In this chat | the chat's files, as it names them | a pin from In this chat, if it is still wanted | no | discuss-artifact old |
 
 Eight of sixteen were done on the desk before b; b, c and e built three
@@ -482,10 +482,11 @@ stepsOf lays out each plan's steps and runners), derived from nothing
 else. Off, nothing of it is read and the tree is today's.
 - **What it holds.** Under a node: its plan's steps, each with its icon
   and move word, and a running one's time against its box at its right
-  ("12m of 20m", "past its 20m" in the waiting colour; nav/box.ts, the
+  ("12m of 20m", "over 20m" in the waiting colour; nav/box.ts, the
   Asks view's box.tsx back, from the step's started and box_at: no gateway
   change). A step run in another folder has that folder's name before its
-  title, its owner's own steps under it, and opens the owner's chat; one
+  title (not when its own stream's row under it names it: at the side
+  bar's width the title had no room, "fix-signup Fi…"), its owner's own steps under it, and opens the owner's chat; one
   run by a sub-agent (its owner field, or named by its title) has the
   sub-agent's steps under it and opens its chat. Then the chats the node
   started that no step names: a stream named by its folder, "fix-login

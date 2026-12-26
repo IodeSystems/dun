@@ -1,6 +1,6 @@
 // A running step's time against its box (docs/product.md "Every task is
 // time-boxed"), on its row in an ask's tree (asktree.ts, TreeRows.tsx):
-// "12m of 20m", and past it "past its 20m" in the waiting colour. From the
+// "12m of 20m", and past it "over 20m" in the waiting colour. From the
 // record's clock (the step's started and box_at, the host's): nothing
 // derived but now against it. The Asks view had it (asks/box.tsx, in git
 // at 200264e2); phase c of docs/notes/desk-asks.md brings it to the tree.
@@ -24,7 +24,7 @@ export function boxOf(s: { started?: string; boxAt?: string } | undefined, now: 
   const end = s?.boxAt ? Date.parse(s.boxAt) : NaN;
   if (isNaN(start) || isNaN(end)) return undefined;
   const box = shortDur(end - start);
-  if (now >= end) return { text: "past its " + box, past: true };
+  if (now >= end) return { text: "over " + box, past: true };
   return { text: shortDur(now - start) + " of " + box, past: false };
 }
 
