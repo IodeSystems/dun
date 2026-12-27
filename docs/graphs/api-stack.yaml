@@ -708,6 +708,53 @@ nodes:
          relevance: "_meta[\"dunacp/sessions\"] brings _dunacp/sessions, _dun/model and _dunacp/trust, nothing else", implies: "the subscriptions replace two; the third is the side bar's, so the flag goes only where the model says sidebar"}
       - {type: code, target: "desk/src/model/store.ts#applyAnswer", title: "applyAnswer skips a stale delta and reads a snapshot on a gap",
          relevance: "a delta can come on a push and on a stream while the desk switches", implies: "no second dedup for the model: seq is the one rule"}
+  - id: gatOps
+    kind: endpoint
+    status: added
+    phase: e
+    group: dun-acp gateway
+    title: "The mutations, and the reads the model will not hold"
+    summary: >-
+      Ops in newAPI beside model: queries usageSession, usageRun,
+      usagePeriod, usageChat, usageSpend (GET /usage's kinds), setup(wait,
+      have) (GET /setup; served in setup mode), updates (GET /updates),
+      downstream(agent, sessionId) (a read: _dunacp/session/downstream);
+      mutations for the write routes (renameSession, cleanupSessions,
+      answerPlan, withdrawPlan, discussReview, startSetup, checkUpdates,
+      runUpdate, setUpdateChannel, setUpdateAuto, updateSelf) and the
+      session-admin ACP methods that do not read the calling connection
+      (archiveSession, unarchiveSession, deleteSession, restartEngine,
+      stopEngine, stopAll, stopLoop). Each op and its old route or method
+      call one function; the old entry answers as before. deleteSession
+      passes an in-process peer as the caller: its session_mark goes to
+      every desk on the session. Declared input and output types; an
+      error is the old route's status as extensions.status. Setup mode:
+      setup and startSetup served (setupRoute's /setup), the rest 503
+      (hostRoute's, and /a/'s for the ACP methods). The other write
+      routes stay routes for now: e's rest (docs/notes/api-stack.md).
+    artifacts:
+      - {type: code, target: "internal/acpgw/archive.go#sessionAct", title: "sessionAct: the session-admin methods",
+         relevance: "c is used only to answer, and by delete to leave the caller out of its mark", implies: "a typed function per method, called by sessionAct and by the op; delete's op passes a peer no desk is"}
+      - {type: code, target: "internal/acpgw/msg.go#gatewayPeer", title: "an in-process peer",
+         relevance: "msg.go sends prompts as a client no desk is", implies: "delete's op waits on a peer of its own for closeWith's answer"}
+  - id: deskOps
+    kind: component
+    status: added
+    phase: e
+    group: Desk
+    title: "The desk's callers on the typed ops, per host"
+    summary: >-
+      Each caller of a moved route or method (store.ts archive, delete,
+      restart, stop, loop stop, downstream, stop all, setup; recent.ts
+      rename, cleanup; plans/plans.ts answer, withdraw, discuss;
+      updates.ts; usage) asks its op where the path serves /api/ and the
+      old route or ACP method on NoAPI. One helper (gql/client.ts
+      orOld). Mutations coalesce: gat runs a batch's documents in order,
+      each with its own answer; a slow one (restart, stop all, delete, a
+      setup wait) goes alone.
+    artifacts:
+      - {type: ref, target: "~/local/src/iodesystems/gwag/gw/gat/gat.go", title: "serveBatch runs the documents in order",
+         relevance: "a mutation in a batch must not run before a call made before it", implies: "the batcher's tick is correct for mutations; the slow ones go alone so nothing waits on them"}
   - id: peerRegistry
     kind: service
     status: added
@@ -995,6 +1042,11 @@ edges:
       - {file: desk/src/model/live.ts, text: "sock.subscribe(ModelDeltasDocument"}
       - {file: desk/src/model/live.ts, text: "sock.subscribe(TrustEventsDocument"}
   - {from: deskLive, to: deskAcp, kind: calls, status: current, label: "initialize again, with or without _meta[\"dunacp/sessions\"]"}
+  - {from: gatApi, to: gatOps, kind: uses, status: added, phase: e}
+  - {from: gatOps, to: gwRoutes, kind: calls, status: added, phase: e, label: "the routes' functions: one implementation, two entry points"}
+  - {from: gatOps, to: gwAcp, kind: calls, status: added, phase: e, label: "the session-admin methods' functions; delete with an in-process peer"}
+  - {from: deskOps, to: deskApi, kind: calls, status: added, phase: e, label: "the typed op where the path serves /api/"}
+  - {from: deskOps, to: deskAcp, kind: calls, status: added, phase: e, label: "the ACP method on NoAPI"}
   - {from: peerLink, to: peerRegistry, kind: reads, status: added, phase: f, label: "dispatch: class and resend rule by type"}
   - {from: peerRegistry, to: peerReqs, kind: uses, status: added, phase: f, label: "declares each type"}
   - {from: peerLink, to: peerProto, kind: calls, status: added, phase: g, label: "OpenStream: proto frames"}
