@@ -105,7 +105,7 @@ func TestSetWindow(t *testing.T) {
 // (sessionbudget.go: folded in 2026-12-17), whose reached state gates the
 // run. It is in USD, so it is on the meter before any cost is reported.
 func TestContextBudget_PerModelSpendBudget(t *testing.T) {
-	parallel(t)
+	// Serial: it sets ctxOverride, the process-wide context config.
 	e := Endpoint{URL: "https://litellm.corp/v1", Model: "budget-model"}
 	h := NewTestHarness(e)
 	testHome(t)
@@ -163,7 +163,7 @@ func TestContextBudget_PerModelSpendBudget(t *testing.T) {
 // The model's budget counts the session's spend, every model's: a cost
 // past it reads reached at once (ApplyPendingModelBudget is a no-op then).
 func TestContextBudget_PendingBudgetAppliesAtFirstCost(t *testing.T) {
-	parallel(t)
+	// Serial: it sets ctxOverride, the process-wide context config.
 	e := Endpoint{URL: "https://litellm.corp/v1", Model: "pending-model"}
 	h := NewTestHarness(e)
 	testHome(t)

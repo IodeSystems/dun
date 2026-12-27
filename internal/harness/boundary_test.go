@@ -126,7 +126,7 @@ func TestTurnEndBoundaryFold_ZeroWindowNoFold(t *testing.T) {
 // A cold-cache fold fires when the gap since the last response exceeds the
 // provider's cache TTL and the prompt is over 0.5 × the shape target.
 func TestColdCacheFold_FiresAboveTTLAndThreshold(t *testing.T) {
-	parallel(t)
+	// Serial: it sets ctxOverride, the process-wide context config.
 	h := newNoteHarness(t)
 	window := 200_000
 	target := shapingBudget(window)
@@ -163,7 +163,7 @@ func TestColdCacheFold_FiresAboveTTLAndThreshold(t *testing.T) {
 
 // Gap below TTL: no fold.
 func TestColdCacheFold_BelowTTLNoFold(t *testing.T) {
-	parallel(t)
+	// Serial: it sets ctxOverride, the process-wide context config.
 	h := newNoteHarness(t)
 	window := 200_000
 	target := shapingBudget(window)
@@ -190,7 +190,7 @@ func TestColdCacheFold_BelowTTLNoFold(t *testing.T) {
 
 // Prompt below 0.5 × target: no fold even with a large gap.
 func TestColdCacheFold_BelowPromptThresholdNoFold(t *testing.T) {
-	parallel(t)
+	// Serial: it sets ctxOverride, the process-wide context config.
 	h := newNoteHarness(t)
 	window := 200_000
 	target := shapingBudget(window)
@@ -217,7 +217,7 @@ func TestColdCacheFold_BelowPromptThresholdNoFold(t *testing.T) {
 
 // Zero TTL disables the cold-cache fold.
 func TestColdCacheFold_ZeroTTLNoFold(t *testing.T) {
-	parallel(t)
+	// Serial: it sets ctxOverride, the process-wide context config.
 	h := newNoteHarness(t)
 	window := 200_000
 	h.window.Store(int64(window))
@@ -241,7 +241,7 @@ func TestColdCacheFold_ZeroTTLNoFold(t *testing.T) {
 
 // No previous response (lastResp is zero): no cold-cache fold.
 func TestColdCacheFold_NoPreviousResponseNoFold(t *testing.T) {
-	parallel(t)
+	// Serial: it sets ctxOverride, the process-wide context config.
 	h := newNoteHarness(t)
 	window := 200_000
 	h.window.Store(int64(window))
@@ -266,7 +266,7 @@ func TestColdCacheFold_NoPreviousResponseNoFold(t *testing.T) {
 
 // A nil cache is a no-op for the cold-cache fold.
 func TestColdCacheFold_NilCacheNoFold(t *testing.T) {
-	parallel(t)
+	// Serial: it sets ctxOverride, the process-wide context config.
 	h := newNoteHarness(t)
 	window := 200_000
 	h.window.Store(int64(window))

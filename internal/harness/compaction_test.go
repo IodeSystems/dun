@@ -123,7 +123,7 @@ func TestContextBudget_CeilingBoundsTheTarget(t *testing.T) {
 // The ceiling set through /context config is the one shapingBudget reads:
 // configure, shape, and the budget moved to it.
 func TestContextBudget_CeilingFromConfig(t *testing.T) {
-	parallel(t)
+	// Serial: it sets ctxOverride, the process-wide context config.
 	h := NewTestHarness(Endpoint{URL: "https://litellm.corp/v1", Model: "ceiling-test"})
 	testHome(t)
 	if _, err := h.ConfigureContext(context.Background(), map[string]float64{"ceiling": 64 * 1000}); err != nil {
