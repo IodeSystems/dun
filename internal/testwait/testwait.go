@@ -17,17 +17,47 @@
 //     invasive, with the reason beside the call.
 //
 // Never a real delay: no time.Sleep, no time.After as a pause, no ticker.
+//
+// # The test's deadline is the only deadline
+//
+// Carl, 2026-12-26, after CI failed on a different 10 s wait each run at
+// load averages of 40-130: "We should be acceptable of that - I don't like
+// test timers, but busy systems are allowed to be sluggish." And: "We want
+// fast tests and fast build/gen steps, but we need to be reasonable about
+// loaded systems."
+//
+// So a test fails on a wrong state or on a hang, never on a slow state.
+// Until, Eventually, Recv, After and Ctx wait until the state comes or until the
+// test's own deadline (go test -timeout, t.Deadline) less Margin, so the
+// failure names what it waited for before go test panics with every
+// stack; with no deadline (-timeout 0, or a testing.TB with none) they
+// wait NoDeadline. A wait costs nothing when the state comes quickly:
+// events return at once and a poll starts at 1 ms. Speed stays a goal,
+// measured (tools/testbudget reports the slowest tests beside the load
+// average), not a pass/fail on a busy box.
+//
+// Never and Within keep their windows: Never proves something does not
+// happen within a window (a busy box makes it pass more easily, not
+// fail), and Within is a bounded check whose false is not a failure.
 package testwait
 
 import (
+	"context"
 	"testing"
 	"time"
 )
 
-// Limit is how long Until waits by default: long enough for a box under
-// heavy load (a deadline is a failure, so a generous one costs nothing
-// when the state comes quickly).
+// Limit was how long Until waited by default. Deprecated: a wait now ends
+// at the test's deadline (Deadline); Limit is kept for Within's default.
 const Limit = 20 * time.Second
+
+// Margin is how long before the test's deadline a wait gives up, so its
+// failure (naming what it waited for) is reported before go test's
+// -timeout panic.
+const Margin = 20 * time.Second
+
+// NoDeadline is how long a wait lasts when the test has no deadline.
+const NoDeadline = 4 * time.Minute
 
 // first and most are a poll's waits: 1 ms first, doubling to 50 ms.
 const (
@@ -35,27 +65,72 @@ const (
 	most  = 50 * time.Millisecond
 )
 
-// Until waits until ok holds, failing t (Fatalf, naming what) if it does
-// not within limit (0: Limit). ok is called on the test's goroutine.
+// Deadline is when a wait in t gives up: t's deadline less Margin (less a
+// quarter of what is left, when that is under Margin*4), or NoDeadline from
+// now when t has none. Use it where an API takes a time (a conn's read
+// deadline, context.WithDeadline).
+func Deadline(t testing.TB) time.Time {
+	if d, ok := t.(interface{ Deadline() (time.Time, bool) }); ok {
+		if dl, ok := d.Deadline(); ok {
+			left := time.Until(dl)
+			return dl.Add(-min(Margin, left/4))
+		}
+	}
+	return time.Now().Add(NoDeadline)
+}
+
+// After is a channel that fires at Deadline(t): the failure case of a
+// select that waits for an event (case <-testwait.After(t): t.Fatal(...)).
+// Its timer is stopped when t ends.
+func After(t testing.TB) <-chan time.Time {
+	tm := time.NewTimer(time.Until(Deadline(t)))
+	t.Cleanup(func() { tm.Stop() })
+	return tm.C
+}
+
+// Ctx is a context that ends at Deadline(t), or when t ends: the deadline
+// for a call that takes a context.
+func Ctx(t testing.TB) context.Context {
+	ctx, cancel := context.WithDeadline(context.Background(), Deadline(t))
+	t.Cleanup(cancel)
+	return ctx
+}
+
+// Until waits until ok holds, failing t (Fatalf, naming what) if it has
+// not by Deadline(t). ok is called on the test's goroutine. limit is
+// deprecated and ignored: pass 0.
 func Until(t testing.TB, what string, limit time.Duration, ok func() bool) {
 	t.Helper()
-	if !Within(limit, ok) {
-		t.Fatalf("timed out after %s waiting for %s", orLimit(limit), what)
+	start := time.Now()
+	if !poll(Deadline(t), ok) {
+		t.Fatalf("waited %s (to the test's deadline) for %s", time.Since(start).Round(time.Millisecond), what)
 	}
 }
 
+// Eventually is Until for a caller that names its own failure: whether ok
+// held by Deadline(t) (if !testwait.Eventually(t, ok) { t.Fatalf(...) }).
+func Eventually(t testing.TB, ok func() bool) bool {
+	return poll(Deadline(t), ok)
+}
+
 // Within is Until without a test: whether ok held within limit (0: Limit).
+// Its false is an answer, not a failure: a test that fails on it is a
+// deadline, and waits with Until instead.
 func Within(limit time.Duration, ok func() bool) bool {
-	deadline := time.Now().Add(orLimit(limit))
+	return poll(time.Now().Add(orLimit(limit)), ok)
+}
+
+func poll(deadline time.Time, ok func() bool) bool {
 	d := first
 	for {
 		if ok() {
 			return true
 		}
-		if time.Now().After(deadline) {
+		left := time.Until(deadline)
+		if left <= 0 {
 			return false
 		}
-		t := time.NewTimer(d)
+		t := time.NewTimer(min(d, left))
 		<-t.C
 		d = min(2*d, most)
 	}
@@ -82,11 +157,13 @@ func Never(t testing.TB, what string, d time.Duration, ok func() bool) {
 	}
 }
 
-// Recv waits for a value on ch, failing t (naming what) after limit
-// (0: Limit) or if ch is closed.
+// Recv waits for a value on ch, failing t (naming what) if none has come
+// by Deadline(t) or if ch is closed. limit is deprecated and ignored:
+// pass 0.
 func Recv[T any](t testing.TB, what string, limit time.Duration, ch <-chan T) T {
 	t.Helper()
-	tm := time.NewTimer(orLimit(limit))
+	start := time.Now()
+	tm := time.NewTimer(time.Until(Deadline(t)))
 	defer tm.Stop()
 	select {
 	case v, ok := <-ch:
@@ -95,7 +172,7 @@ func Recv[T any](t testing.TB, what string, limit time.Duration, ch <-chan T) T 
 		}
 		return v
 	case <-tm.C:
-		t.Fatalf("timed out after %s waiting for %s", orLimit(limit), what)
+		t.Fatalf("waited %s (to the test's deadline) for %s", time.Since(start).Round(time.Millisecond), what)
 	}
 	var zero T
 	return zero
