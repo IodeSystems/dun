@@ -3,27 +3,23 @@ sequenceDiagram
   participant A as dund a (caller)
   participant LA as a's Link (dundpeer)
   participant LB as b's Link (dundpeer)
-  participant B as dund b (gat handler)
+  participant B as dund b (handler)
   rect rgb(251, 227, 225)
-  Note over A,B: Today: a request type per call, its body a Go struct both sides share
+  Note over A,B: Today: a request type per call, its body a Go struct both sides share; class and resend rule in two maps in link.go
   A->>LA: Link.Call("share.list", body)
   LA->>LB: sealed {id, type: share.list, body}
   LB->>B: Manager.Handle's handler for share.list
   B-->>LA: sealed {re, body}
   end
   rect rgb(223, 245, 227)
-  Note over A,B: Proposed: one request type, peer.rpc, carrying a Connect call; the link layer unchanged
-  A->>LA: Serves("peer.rpc")? (the peer's hello caps, after Ready)
-  alt the peer serves peer.rpc
-    A->>LA: Link.Call("peer.rpc", {procedure: /dun.peer.v1.Share/List, header, body})
-    LA->>LB: sealed {id, type: peer.rpc, body}
-    Note over LA,LB: a path lost: l.calls sends it again on the next path, same id; answered keeps the reply
-    LB->>B: in process: gat's Connect handler (http.Handler) on a recorded request
-    B-->>LA: sealed {re, body: {status, header, body}}
-  else an older dund
-    A->>LA: Link.Call("share.list", body) as today
-  end
-  A->>LA: OpenStream("peer.rpc", head) for a server-streaming method
-  LA->>LB: st.open; st.data carries Connect's enveloped messages; st.close ends it
-  Note over LA,LB: a stream does not survive a lost path (as today's st.* streams): the caller calls again
+  Note over A,B: Proposed (option B): the same wire; each type declared once in a registry, its schema snapshot-tested
+  A->>LA: Link.Call("share.list", body): the type's declared request struct
+  LA->>LB: sealed {id, type: share.list, body} (unchanged)
+  LB->>LB: dispatch reads the type's class (control or work) and resend rule (runs again, or the reply cached) from the registry
+  LB->>B: the handler registered for the declared type
+  B-->>LA: sealed {re, body}: the declared response struct
+  Note over A,B: a change to a declared type fails the schema test until the committed file is updated
+  A->>LA: Stage 2b: OpenStream(the proto stream type)
+  LA->>LB: st.open; st.data carries dund's proto Commands and Events as they are
+  Note over LA,LB: a lost path closes the stream: a opens it again and resumes by seq (Subscribe)
   end

@@ -12069,3 +12069,60 @@ docs/graphs/peer-link.yaml.
   (pairLinked). In use the peer redials and links again; whether a stale
   handshake should be refused (as errLinkIDRetired refuses this side's
   old sid) is open.
+
+## The API stack: gat's read surface is the model; dundpeer gets a typed request registry (Carl 2026-12-27)
+
+The proposal (docs/notes/api-stack.md, docs/graphs/api-stack.yaml) put
+each list route on gat, batched them into one first-load document, and
+carried gat's Connect calls between dunds in one request type, peer.rpc.
+The architecture review (ARC-2) found 11 faults; Carl, on the review:
+"Whatever is the most efficient and maintainable." All 11 are accepted:
+
+- **gat's read surface is the host's model**: `model(since, epoch)` and a
+  delta subscription, `modelDeltas`. A list becomes an op only if its
+  state will never be in the model (usage, setup, updates). The lists the
+  model replaces get no op: an op per route would freeze a copy of the
+  model's state in a versioned schema.
+- **One log.** The side bar's facts become model records (the gateway
+  source puts them). Trust gets its own subscription, `trustEvents`:
+  snapshot, then live, no cursor shared with the model. Not model
+  records: trust's owner is the gateway (hosttrust, trust-events.jsonl),
+  the model is dund's log with dund's epoch, and a dund restart or a dund
+  down would hide a pending approval.
+- **One host-event hub before any gat subscription**: the three host-wide
+  pushes publish once; subscribers register (an ACP connection, later a
+  gat subscription). Built first ("The host-event hub", below).
+- **`leave` and `close_empty` stay on ACP**: they read the calling
+  connection. The session-admin methods that use the connection only to
+  answer move to mutations; `delete` with an in-process peer.
+- **pinned, opened and favorites stay top-level routes**: the person's
+  state; in the hostless app the browser serves them (relay/app.ts
+  hfetch).
+- **The desk decides per host by the path's own answer**: a 404 from
+  `/h/<host>/api/graphql` means the old routes, remembered until the
+  host's version changes. Not a field in `/agents`, which every gateway on
+  the path would have to copy. HostStatus embeds agentsAnswer.
+- **Per-op policy is op metadata in one place**: setup mode's 503 is one
+  huma middleware reading each op's metadata; the route table is not
+  copied.
+- **A coalescing batcher in the desk's transport**: calls in one tick to
+  one host go as one JSON-array batch; each module owns its query; no
+  central first-load document.
+- **A failed subscription falls back to ACP's pushes** while the desk
+  runs (it initializes again asking for them).
+- **gwag changes, requested, not made here**: settable WebSocket
+  deadlines (3 s and 5 s today), the embedder's origin check, a loud
+  Register after the build, and a light core (the gRPC surface and
+  OpenAPI ingest opt-in: gw/gat adds 187 packages to dun today, about 60
+  then).
+- **dundpeer: option B.** Its request types become a typed registry: each
+  type with its Go request and response structs, its class (control or
+  work) and its resend rule (runs again, or the reply cached), and a
+  schema snapshot test (a committed file the test compares to the
+  registry; a change to a type fails the test until the file is updated).
+  No peer.rpc; peer.list stays a link request. No gat in dund for now:
+  the `dun` binary is dund, the engine and `dun acp`, so gat's ~408
+  packages would land in every engine. Stage 2b carries dund's proto
+  frames on a link stream. Revisit gat in dund when dund is its own binary
+  or its cost is measured; a light gat core (about 60 packages over dun's)
+  makes it cheaper.

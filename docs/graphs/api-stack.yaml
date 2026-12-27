@@ -9,13 +9,15 @@ summary: >-
   with hand-written TS types, five plain WebSockets, host-wide pushes on the
   ACP socket, /_sys/* inside the tunnel, NDJSON proto on dund's unix
   socket, and dundpeer's sealed envelope with a request type per call. The
-  change (Carl 2026-12-27: "trust link for transport and gwag/gat for
-  API"; "Dunpeer should follow"): the trust link carries bytes and stays as
-  it is; the gateway's own API moves to gat (one schema, a generated TS
-  client, batched queries, one subscription); ACP keeps the conversation;
-  dundpeer keeps its link layer and carries gat's Connect calls in one
-  request type, peer.rpc. Phases a to g, each releasable alone, old beside
-  new.
+  change, as the review (ARC-2) and Carl ("Whatever is the most efficient
+  and maintainable", 2026-12-27) left it: the trust link carries bytes and
+  stays as it is; one host-event hub publishes the host-wide pushes; gat in
+  the gateway types the host's model (model(since, epoch), modelDeltas), a
+  trust subscription, the mutations and the reads the model will not hold;
+  desk-wide state and the connection's own ACP methods stay where they
+  are; dundpeer declares its request types in a registry with a schema
+  snapshot test, and Stage 2b carries proto on a link stream. Increments a
+  to h, each releasable alone, old beside new.
 
 nodes:
   # ---- desk (browser)
@@ -26,12 +28,14 @@ nodes:
     group: Desk
     title: "The desk's fetch callers and their hand-written types"
     summary: >-
-      api() in store.ts and 34 other files call gwFetch 59 times, mostly
+      api() in store.ts and 32 other files call gwFetch 58 times, mostly
       at hostPath(host, route): /h/<host>/agents, sessions, model, plans,
       usage, …; each answer is typed by hand (hosts.ts AgentInfo and the
-      rest). No codegen anywhere in desk/. Change: route by route, the
-      caller uses the generated client (deskApi) when the host serves
-      /api/, else the old route (phases b, d).
+      rest). No codegen anywhere in desk/. Change: views read the model
+      store (model/store.ts), fed by model(since, epoch); a module whose
+      state is not in the model owns its own typed query (deskApi) when the
+      path to the host serves /api/, else the old route (b, e).
+      pinned, opened and favorites stay top-level routes.
     source:
       - {file: desk/src/store.ts, text: "async function api(path: string, init?: RequestInit)"}
       - {file: desk/src/store.ts, text: "import { gwFetch } from \"./net\""}
@@ -42,7 +46,9 @@ nodes:
       - {type: code, target: "internal/acpgw/server.go#AgentInfo", title: "AgentInfo: the Go struct the TS interface copies by hand",
          relevance: "every answer has a Go struct and a TS copy that nothing checks against it", implies: "a generated client removes the copy; until then a field renamed in Go breaks the desk silently"}
       - {type: doc, target: "docs/product.md#tenets", title: "Tenet 9, Instant",
-         relevance: "the first load is a fetch per route per host", implies: "one batched document per host is the change's measurable gain: time to first screen"}
+         relevance: "the first load is a fetch per route per host", implies: "the first load per host becomes one read, the model snapshot: measure the first screen before and after"}
+      - {type: code, target: "desk/src/relay/app.ts#hfetch", title: "hfetch answers /favorites, /pinned, /opened, /desks and /hosts itself",
+         relevance: "in the hostless app the browser is the server of the desk-wide state", implies: "desk-wide state stays on its top-level routes: a GraphQL document to a host's tunnel would skip hfetch and read the host's copy"}
   - id: deskAcp
     kind: component
     status: current
@@ -60,7 +66,7 @@ nodes:
       - {file: desk/src/acp.ts, symbol: agentURL}
     artifacts:
       - {type: code, target: "internal/acpgw/sidebar.go#wantsSide", title: "wantsSide: a connection gets the pushes only if it asked",
-         relevance: "the pushes are opt-in per connection", implies: "a new desk stops asking and subscribes on gat instead; an old desk keeps asking and keeps getting them: no version check needed"}
+         relevance: "the pushes are opt-in per connection", implies: "a desk with working subscriptions stops asking; one whose subscription fails asks again on initialize; an old desk keeps asking: no version check needed"}
   - id: deskSockets
     kind: component
     status: current
@@ -169,7 +175,7 @@ nodes:
       - {file: internal/hostlink/hostlink.go, symbol: serveSys}
       - {file: internal/hostlink/sys.go, text: "\"/_sys/approve\""}
     artifacts:
-      - {type: doc, target: "docs/notes/api-stack.md#open-questions", title: "Open question: /_sys/* on gat",
+      - {type: doc, target: "docs/notes/api-stack.md#decided-the-first-proposals-open-questions", title: "Decided: /_sys/* on gat later, apart",
          relevance: "a second hand-written API, below the gateway, answered before the gateway's auth", implies: "out of the first increments; it could be a second gat service in hostlink later, kept apart from the gateway's"}
   - id: trust
     kind: service
@@ -181,13 +187,16 @@ nodes:
       privileged step is a trust run of a pinned script, approved in the
       desk and signed by the device. trustkp: the split key's ceremonies
       (keypart). Their HTTP is /host/trust, /host/trust/{ask,approve,deny} and /_sys/keypart/*;
-      their events are the _dunacp/trust push.
+      their events are the _dunacp/trust push. Change: trust's events get
+      their own subscription, trustEvents (the state, then each event),
+      not model records: trust's owner is the gateway, the model is dund's
+      log (d).
     source:
       - {file: internal/hosttrust/service.go, symbol: OpenWith}
       - {file: internal/trustkp/trustkp.go, symbol: Setting}
     artifacts:
       - {type: decision, target: "docs/decisions.md#the-web-client-dunds-remote-access-and-the-native-app-are-removed-carl-2026-12-12", title: "dundapi removed (2026-12-12)",
-         relevance: "trust's routes were built after dundapi was gone, on hand-written HTTP", implies: "its desk-facing reads and the trust event move with the gateway's (phases b, c); its root-side protocol (agentkit trust exec) does not"}
+         relevance: "trust's routes were built after dundapi was gone, on hand-written HTTP", implies: "its desk-facing events move to trustEvents (d) and its writes to mutations (e); its root-side protocol (agentkit trust exec) does not"}
   # ---- the gateway (dun-acp)
   - id: gwMux
     kind: route
@@ -209,7 +218,9 @@ nodes:
       - {file: internal/acpgw/signin.go, symbol: sessionOf}
     artifacts:
       - {type: doc, target: "docs/dun-acp.md#adding-a-host-scoped-route", title: "Adding a host-scoped route",
-         relevance: "a route is one line in NewServer and is relayed to other hosts for free", implies: "gat mounts as one host-scoped route, /api/: /h/<host>/api/graphql relays to that host's gat with no new relay code"}
+         relevance: "a route is one line in NewServer and is relayed to other hosts for free", implies: "gat mounts as one host-scoped route, /api/: /h/<host>/api/graphql relays to that host's gat with no new relay code; an old gateway on the path answers 404, which is how the desk decides"}
+      - {type: code, target: "internal/acpgw/hosts.go#setupRoute", title: "setupRoute: setup mode's policy is per route",
+         relevance: "one /api/ route cannot say which of its ops setup mode serves", implies: "per-op policy is op metadata, read by one huma middleware; the route table is not copied"}
   - id: gwRoutes
     kind: endpoint
     status: changed
@@ -221,8 +232,10 @@ nodes:
       projects, reviews, asks/yours, push, background, updates, setup,
       models, … Each parses its query or body by hand and writes JSON
       (writeJSON). No schema, no batching, no generated client. Change:
-      each becomes a gat operation whose handler is the function the route
-      calls, both mounted until phase g (reads b, writes d).
+      /model's function becomes the op model(since, epoch) (b); the lists
+      the model replaces (sessions, plans, asks/yours, projects) get no op;
+      usage, setup and updates become queries, the writes mutations (e);
+      the old routes are served until h.
     source:
       - {file: internal/acpgw/sessions.go, symbol: serveSessions}
       - {file: internal/acpgw/plans.go, symbol: servePlans}
@@ -234,6 +247,8 @@ nodes:
     artifacts:
       - {type: ref, target: "~/local/src/iodesystems/gwag/gw/gat/register.go", title: "gat.Register: huma.Register plus in-process dispatch",
          relevance: "an op is a huma operation with Go input and output types", implies: "a route's handler splits into a typed function (the op) and the old route's parse-and-write around it; one function, two mounts"}
+      - {type: doc, target: "docs/model.md#serving-it", title: "The model: served per host as a snapshot or deltas",
+         relevance: "the list routes are copies of state the model serves", implies: "typing the lists would freeze a second read path beside the model; gat types the model instead"}
   - id: gwAcp
     kind: endpoint
     status: changed
@@ -247,10 +262,11 @@ nodes:
       restart_engine, stop_engine) and notes, host-wide (_dunacp/sessions
       by pushSide, _dun/model, _dunacp/trust) and per session (prompt_*,
       form*, window, loop, browser, session_mark, agent_exited). Change:
-      the host-wide notes go to the hostEvents subscription (c) and the
-      session-admin methods become mutations (d); both stay served on ACP
-      for an old desk until g. The conversation and the per-session notes
-      stay on ACP.
+      the host-wide notes are published to the host-event hub (a), which
+      gat's subscriptions also read (d); the session-admin methods that
+      use the connection only to answer become mutations (e); leave and
+      close_empty stay: they read the calling connection. ACP's copies
+      stay served for an old desk until h.
     source:
       - {file: internal/acpgw/server.go, symbol: serveACP}
       - {file: internal/acpgw/sidebar.go, symbol: pushSide}
@@ -259,7 +275,9 @@ nodes:
       - {file: internal/acpgw/trust.go, text: "const noteTrust = \"_dunacp/trust\""}
     artifacts:
       - {type: sequence, target: docs/graphs/seq/api-stack-desk.mmd, title: "The desk's first load and pushes, today and proposed",
-         relevance: "the host-wide pushes ride every ACP socket the desk opens", implies: "the subscription replaces them for a desk that asks; ACP is then the conversation and nothing else of the desk's"}
+         relevance: "the host-wide pushes ride every ACP socket the desk opens", implies: "the subscriptions replace them for a desk whose subscriptions work; ACP is then the conversation, leave and close_empty"}
+      - {type: code, target: "internal/acpgw/closeempty.go#leaveSession", title: "leaveSession detaches the calling connection",
+         relevance: "leave and close_empty read c, the ACP connection", implies: "they stay ACP methods: an HTTP mutation has no connection to name"}
   - id: gwSockets
     kind: endpoint
     status: current
@@ -326,8 +344,8 @@ nodes:
       - {file: internal/acpgw/model.go, symbol: startModel}
       - {file: internal/acpgw/dundsessions.go, symbol: listDund}
     artifacts:
-      - {type: doc, target: "docs/notes/api-stack.md#open-questions", title: "Open question: dund's socket on gat",
-         relevance: "the gateway's dundAsk calls are RPCs on an event protocol", implies: "left as it is: same machine, same build pair, versioned by proto.Version; revisit after phase g"}
+      - {type: doc, target: "docs/notes/api-stack.md#decided-the-first-proposals-open-questions", title: "Decided: dund's socket stays",
+         relevance: "the gateway's dundAsk calls are RPCs on an event protocol", implies: "left as it is: same machine, same build pair, versioned by proto.Version; Stage 2b carries the same proto between dunds"}
   # ---- dund and the engine
   - id: acpBridge
     kind: service
@@ -409,7 +427,7 @@ nodes:
       - {file: internal/hostshare/user.go, text: "/share/…"}
     artifacts:
       - {type: doc, target: "docs/multi-host.md#sharing-providers-and-mcp-servers-built-2026-12-15", title: "Sharing providers and MCP servers",
-         relevance: "share.http already carries HTTP over a peer stream", implies: "the precedent for peer.rpc: an http.Handler served through the link"}
+         relevance: "share.list is the peer's one admin request today; share.http a stream", implies: "both are declared in the registry: share.list with its request and reply structs, share.http with its message structs"}
   # ---- dund to dund
   - id: dundWeb
     kind: route
@@ -446,9 +464,9 @@ nodes:
       - {file: internal/dundpeer/manager.go, text: "func (m *Manager) Handle(typ string, h Handler)"}
     artifacts:
       - {type: decision, target: "docs/decisions.md#the-peer-link-ready-a-control-plane-one-hello-sender-carl-2026-12-27", title: "The peer link: Ready, a control plane, one hello sender",
-         relevance: "the link's own setup and control requests were just separated from the peer's work", implies: "peer.rpc is the peer's work: it takes the 64 work slots and the reply cache, never the control cap"}
-      - {type: sequence, target: docs/graphs/seq/api-stack-peer.mmd, title: "A peer call: today, and as peer.rpc",
-         relevance: "how a gat call rides Link.Call and a stream", implies: "a unary call keeps the link's resend and reply cache; a streaming call has a stream's limits"}
+         relevance: "the link's own setup and control requests were just separated from the peer's work", implies: "peer.list stays a link request (control, runs again); the registry declares each type's class and resend rule"}
+      - {type: sequence, target: docs/graphs/seq/api-stack-peer.mmd, title: "A peer call: today, and with the registry; Stage 2b's proto stream",
+         relevance: "the registry changes no frame", implies: "an old dund links and calls as today; a stream has a stream's limits (closed with its path, resumed by seq)"}
   - id: peerReqs
     kind: service
     status: changed
@@ -459,10 +477,9 @@ nodes:
       peer.list and fwd.open (a hub), st.open (a stream), share.list and
       share.http (hostshare), test.*; Stage 2b's session and engine calls
       are planned. Each a string type and a Go struct body, registered by
-      Manager.Handle. Change: share.list, peer.list and every new call
-      become gat operations reached by peer.rpc (f); fwd.open, st.open and
-      share.http stay: they are carriers (a forwarded transport, a stream,
-      a foreign HTTP exchange), not API.
+      Manager.Handle; the link's control map and runsAgain name some of
+      them again. Change: each is declared once in the registry
+      (peerRegistry, f); the wire is unchanged.
     source:
       - {file: internal/dundpeer/forward.go, text: "ReqFwdOpen  = \"fwd.open\""}
       - {file: internal/dundpeer/forward.go, text: "ReqPeerList = \"peer.list\""}
@@ -470,7 +487,7 @@ nodes:
       - {file: internal/hostshare/wire.go, text: "ReqList    = \"share.list\""}
     artifacts:
       - {type: doc, target: "docs/multi-host.md#stage-2b-planned-addressing-and-forwarding-sessions", title: "Stage 2b: addressing and forwarding sessions",
-         relevance: "the calls that would grow the peer API most are not built yet", implies: "they are written as gat ops from the start: no old type to keep"}
+         relevance: "the calls that would grow the peer API most are not built yet", implies: "their bulk is proto Commands and Events: one link stream type carries them, with proto as the schema (g)"}
   - id: dundrelay
     kind: service
     status: current
@@ -479,120 +496,149 @@ nodes:
     summary: >-
       A dund-like process that admits invited dunds by key and forwards
       already-sealed frames with the hub's fwd.* framing. It reads no
-      body: peer.rpc passes it like any request.
+      body.
     source:
       - {file: internal/dundrelay/relay.go, text: "dundpeer.Open(dundpeer.Config{"}
     artifacts:
       - {type: doc, target: "docs/multi-host.md#relay-the-dund-relay-built-2026-12-11-landed-2026-12-18", title: "Relay (the dund relay)",
          relevance: "a transport below the envelope", implies: "unchanged by the move"}
   # ---- proposed
+  - id: hostHub
+    kind: service
+    status: added
+    phase: a
+    group: dun-acp gateway
+    title: "The host-event hub: one list of who gets the host-wide pushes"
+    summary: >-
+      pushSide, pushModel and PushTrust publish once; the hub sends each to
+      every subscriber registered for its topic (sessions, model, trust).
+      An ACP desk connection registers at initialize with what its
+      initialize asked for and unregisters when it closes; gat's
+      subscriptions register as a second kind (d). A subscriber's send
+      does not block (conn.send queues; a desk past connQueueBytes is
+      dropped), as today.
+    artifacts:
+      - {type: doc, target: "docs/notes/api-stack.md#proposed", title: "One host-event hub",
+         relevance: "three functions each walked every agent's peers to send a host-wide push", implies: "a second kind of subscriber is one registration, and h removes one kind, not three loops"}
   - id: gatApi
     kind: endpoint
     status: added
-    phase: a
+    phase: b
     group: Proposed
-    title: "The gateway's API on gat, at /api/"
+    title: "The gateway's API on gat, at /api/: the model, then mutations"
     summary: >-
       One huma API and one gat.Gateway in acpgw, mounted with
       gat.RegisterHuma under the host-scoped route /api/ (so /h/<host>/api/
-      relays, and the tunnel carries it): POST and GET /api/graphql (GET
-      upgrades to graphql-transport-ws), /api/schema/{graphql,openapi,proto},
-      and the REST paths huma gives each op. s.gate runs first, as for
-      every route; huma middleware reads the caller from the context.
-      ParallelQueries on, MaxOperations kept at 64. Phase a: one op (host
-      info) and the schema; b: the reads; d: the writes.
+      relays, and the tunnel carries it), behind s.gate. Host-scoped ops
+      only. b: model(since, epoch); e: mutations and the reads the model
+      will not hold (usage, setup, updates). Every op registers in
+      NewServer (a test counts them). Setup mode: each op it serves says
+      so in its operation's metadata; one huma middleware answers the rest
+      503.
     artifacts:
       - {type: ref, target: "~/local/src/iodesystems/gwag/gw/gat/register.go", title: "gat.Register and gat.RegisterHuma",
-         relevance: "how an op registers and how the gateway mounts", implies: "gat opens no listener: every surface is an http.Handler on acpgw's mux, behind s.gate"}
-      - {type: ref, target: "~/local/src/iodesystems/gwag/gw/gat/gat.go", title: "decodeBatch, serveBatch: a JSON array of requests, @export between them",
-         relevance: "batching is one document with many fields, or an array of documents", implies: "the desk's first load per host is one POST"}
-      - {type: decision, target: "docs/decisions.md#the-web-client-dunds-remote-access-and-the-native-app-are-removed-carl-2026-12-12", title: "dundapi (huma + gat) removed with the web client",
-         relevance: "dund ran this stack from 2026-10-21 to 2026-12-12 (130aaca8 to 08e29b1f)", implies: "it is known to work in this repo; it went with its client, not for a fault of gat's"}
+         relevance: "how an op registers and how the gateway mounts; a Register after the build is dropped", implies: "gat opens no listener: every surface is an http.Handler on acpgw's mux, behind s.gate; ops register before the build (gwag request 3)"}
+      - {type: ref, target: "~/local/src/iodesystems/gwag/gw/gat/huma_middleware.go", title: "huma middleware runs on gat's in-process calls",
+         relevance: "a GraphQL field is dispatched in process, below the URL", implies: "per-op policy (setup mode) is one middleware reading op metadata"}
+      - {type: decision, target: "docs/decisions.md#the-api-stack-gats-read-surface-is-the-model-dundpeer-gets-a-typed-request-registry-carl-2026-12-27", title: "gat's read surface is the model (Carl 2026-12-27)",
+         relevance: "the review's 11 findings, accepted", implies: "no op per list route; desk-wide state stays top-level; the connection's own methods stay on ACP"}
   - id: gatSchema
     kind: store
     status: added
-    phase: a
+    phase: b
     group: Proposed
     title: "The schema, committed; its diff checked"
     summary: >-
       The gateway's GraphQL SDL (g.GraphQLSDL) committed in the repo; a Go
       test fails when the build's SDL differs from the file, so a schema
       change is a reviewed diff. A field removed or retyped needs a new
-      version (RegisterHumaVersion) while a supported desk reads it. The
-      same for dund's peer schema (proto descriptors), frozen per version.
+      version (RegisterHumaVersion) while a supported desk reads it.
     artifacts:
       - {type: ref, target: "~/local/src/iodesystems/gwag/docs/versioning.md", title: "gwag: freeze each version's spec",
-         relevance: "synthesized proto field numbers follow declaration order (gw/ir/render_proto.go)", implies: "a field inserted renumbers the rest: the peer schema is frozen per version and new fields go last, or peer.rpc uses Connect's JSON codec"}
+         relevance: "a schema change must be seen", implies: "the committed SDL is the frozen spec; the test is the check"}
   - id: deskApi
     kind: component
     status: added
-    phase: a
+    phase: b
     group: Proposed
-    title: "The desk's generated client"
+    title: "The desk's typed documents, fetcher and coalescing batcher"
     summary: >-
-      graphql-codegen's client preset over the committed SDL and the desk's
-      documents: typed documents, sent by gwFetch (POST) and a
-      graphql-transport-ws client on gwSocket, so it rides the tunnel. The
-      generated files are committed and a desk test fails when they are
-      stale. Per host: used when the host's answer says it serves /api/;
-      else the old route.
+      graphql-codegen's typed documents over the committed SDL, each
+      module owning its own query; a small fetcher on gwFetch whose
+      batcher sends the calls made in one tick to one host as gat's
+      JSON-array batch (a slow read goes alone); a graphql-transport-ws
+      client written here, on gwSocket. Per host, the first POST to
+      /h/<host>/api/graphql decides: a 404 means the old routes, until that
+      host's version changes. Generated files committed; a desk test fails
+      when they are stale.
     artifacts:
-      - {type: ref, target: "~/local/src/iodesystems/gwag/examples/gat/ui/codegen.ts", title: "gat's example UI: graphql-codegen client preset",
-         relevance: "gat ships no client generator; the example uses graphql-codegen against /schema/graphql", implies: "the desk gains dev dependencies (graphql-codegen) and a small runtime (a graphql-ws client, or one written here)"}
-  - id: gatEvents
-    kind: endpoint
+      - {type: ref, target: "~/local/src/iodesystems/gwag/gw/gat/gat.go", title: "decodeBatch, serveBatch: a JSON array of requests",
+         relevance: "one answer waits for its slowest field", implies: "batch what is made in the same tick, not one central first-load document: each module keeps one loader"}
+      - {type: code, target: "internal/acpgw/hosts.go#serveHost", title: "serveHost relays only the routes this gateway registered",
+         relevance: "an old gateway on the path answers 404 for /api/", implies: "the capability is the path's: the desk asks the path, not a field a gateway copies"}
+  - id: sideRecords
+    kind: store
     status: added
     phase: c
     group: Proposed
-    title: "hostEvents: one subscription per host"
+    title: "The side bar's facts as model records"
     summary: >-
-      gat.RegisterSSE: one handler serves SSE, a GraphQL subscription and a
-      gRPC server stream. Events: the side bar's rows (pushSide), the
-      model's deltas with epoch and seq (and reset), trust events. The
-      handler subscribes to the gateway's own publisher and starts from the
-      desk's (epoch, seq): gat's PubSub keeps 64 per subscriber, drops the
-      oldest and has no history, so replay is the gateway's, as /model's is
-      today.
+      A held session's cost, line, activity and next firing, and the
+      host's loops, put by the gateway source into dund's model, so they
+      have dund's epoch and seq: one log. The side bar reads the model
+      store; _dunacp/sessions stays a copy for an old desk.
     artifacts:
-      - {type: ref, target: "~/local/src/iodesystems/gwag/gw/gat/sse.go", title: "RegisterSSE: one stream, three surfaces",
-         relevance: "the subscription is an op like the others", implies: "the gateway keeps its own ordering and resume (epoch, seq); gat carries the frames"}
-      - {type: ref, target: "~/local/src/iodesystems/gwag/gw/gat/pubsub.go", title: "PubSub: best effort, 64 deep, drop oldest",
-         relevance: "a slow desk loses events silently", implies: "do not put model deltas through PubSub alone: a gap must be seen (seq) and answered with a reset"}
-  - id: peerRpc
-    kind: service
+      - {type: code, target: "internal/acpgw/sidebar.go#pushSide", title: "pushSide marks the gateway's model source",
+         relevance: "what the side bar is sent is the gateway source's already", implies: "the records come from the same place; the push becomes a copy"}
+  - id: gatEvents
+    kind: endpoint
     status: added
-    phase: e
+    phase: d
     group: Proposed
-    title: "peer.rpc: gat's Connect calls over the link"
+    title: "modelDeltas and trustEvents: the subscriptions"
     summary: >-
-      One request type: body {procedure, header, body}; the far dund runs
-      its gat Connect handler in process on a recorded request and replies
-      {status, header, body}. Unary calls ride Link.Call (Ready, resend on
-      a new path, the reply cache, the 64 work slots); server-streaming
-      calls ride OpenStream("peer.rpc"), Connect's enveloped messages in
-      st.data. Announced in hello caps; Serves("peer.rpc") picks it, else
-      the old types. Not HTTP/2 over a stream: a stream dies with its path,
-      and a call must not.
+      modelDeltas(since, epoch): dund's deltas, a reset on a gap or a new
+      epoch. trustEvents: trust's state as GET /host/trust answers it, then
+      each event; no shared cursor. Both are hub subscribers. A desk with
+      both working initializes ACP without _meta["dunacp/sessions"]; one
+      whose subscription fails asks for the pushes again. Needs gwag
+      requests 1 (settable deadlines) and 2 (the embedder's origin check).
     artifacts:
-      - {type: ref, target: "~/local/src/iodesystems/gwag/gw/gat/grpc_ingress.go", title: "RegisterGRPC: a connect-go handler per op",
-         relevance: "gat's gRPC is Connect, gRPC and gRPC-Web on an http.Handler", implies: "the Connect protocol needs no HTTP/2, so one call maps onto one Link.Call; native gRPC framing is not needed between dunds"}
-      - {type: doc, target: "docs/multi-host.md#streams-on-a-link-built-2026-12-15", title: "Streams on a link",
-         relevance: "a frame lost with a path closes the stream", implies: "a streaming RPC fails on a path change and the caller calls again with its resume point"}
-  - id: peerGat
+      - {type: ref, target: "~/local/src/iodesystems/gwag/gw/gat/graphql_ws.go", title: "graphql_ws.go: 3 s for connection_init, 5 s per write, nhooyr's origin check",
+         relevance: "the relay and WebRTC paths are slower than a LAN; s.gate allows other origins", implies: "the subscription waits on gwag: deadlines and the origin check set by the embedder"}
+      - {type: ref, target: "~/local/src/iodesystems/gwag/gw/gat/pubsub.go", title: "PubSub: best effort, 64 deep, drop oldest",
+         relevance: "a slow desk loses events silently", implies: "the hub publishes, not PubSub: a gap is seen by seq and answered with a reset"}
+  - id: peerRegistry
     kind: service
     status: added
     phase: f
     group: Proposed
-    title: "dund's peer API on gat"
+    title: "dundpeer's typed request registry and its schema test"
     summary: >-
-      A second gat.Gateway, in dund, for peers only: share.list, peer.list,
-      and Stage 2b's session and engine calls, as huma ops. The caller is
-      the link's peer (its key and name), put in the context by peer.rpc's
-      dispatch; each op checks it as the handlers do today (hostshare's
-      offer check). Not mounted on any listener: reached only by peer.rpc.
+      Each request or stream type declared once: its name, its Go request
+      and response (or message) structs, its class (control or work) and
+      its resend rule (runs again, or the reply cached). The link's control
+      map and runsAgain read it; Manager.Handle takes a declared type; caps
+      stay each handled type. A test renders the registry and compares it
+      to a committed file. No wire change. No gat in dund: the dun binary
+      is dund, the engine and dun acp.
     artifacts:
-      - {type: doc, target: "docs/multi-host.md#hello-caps-and-versions", title: "Hello, caps and versions",
-         relevance: "caps say what a peer serves; an older dund serves no peer.rpc", implies: "the old request types stay served while a supported release calls them (phase g ends them)"}
+      - {type: code, target: "internal/dundpeer/link.go#runsAgain", title: "runsAgain and control: the policy keyed by type",
+         relevance: "the link's per-type policy is in two maps beside the handlers", implies: "one declaration per type holds its structs and its policy; the schema test sees a change"}
+  - id: peerProto
+    kind: service
+    status: added
+    phase: g
+    group: Proposed
+    title: "Stage 2b: proto frames on a link stream"
+    summary: >-
+      One stream type whose st.data carries dund's proto Commands and
+      Events as they are: proto is the schema (proto.Version), resume is by
+      seq (Subscribe) after a lost path. No second schema for the same
+      commands.
+    artifacts:
+      - {type: doc, target: "docs/multi-host.md#stage-2b-planned-addressing-and-forwarding-sessions", title: "Stage 2b: the local dund forwards commands and streams events back",
+         relevance: "Stage 2b's traffic is the session protocol, an event log with resume", implies: "it rides a stream, not request and reply"}
 
 edges:
   # desk
@@ -745,15 +791,17 @@ edges:
       - {file: internal/dundrelay/relay.go, text: "dundpeer.Open(dundpeer.Config{"}
       - {file: internal/dundpeer/link.go, symbol: Call}
   # proposed
-  - {from: gwMux, to: gatApi, kind: calls, status: added, phase: a, label: "/api/ (a host-scoped route, behind s.gate)"}
-  - {from: gatApi, to: gwRoutes, kind: calls, status: added, phase: b, label: "each op calls the route's function"}
-  - {from: gatApi, to: gatSchema, kind: reads, status: added, phase: a}
-  - {from: deskApi, to: gatSchema, kind: reads, status: added, phase: a, label: "generated from the committed SDL"}
-  - {from: deskApi, to: deskNet, kind: calls, status: added, phase: a}
-  - {from: deskCalls, to: deskApi, kind: calls, status: added, phase: b, label: "route by route, when the host serves /api/"}
-  - {from: gatApi, to: gatEvents, kind: uses, status: added, phase: c}
-  - {from: gwAcp, to: gatEvents, kind: calls, status: added, phase: c, label: "pushSide, the model's deltas and trust events publish here too"}
-  - {from: peerLink, to: peerRpc, kind: calls, status: added, phase: e, label: "dispatch: type peer.rpc"}
-  - {from: peerRpc, to: peerGat, kind: calls, status: added, phase: f}
-  - {from: peerGat, to: peerReqs, kind: calls, status: added, phase: f, label: "share.list, peer.list: the same functions"}
-  - {from: peerGat, to: gatSchema, kind: reads, status: added, phase: f}
+  - {from: gwAcp, to: hostHub, kind: uses, status: added, phase: a, label: "an ACP desk registers at initialize; pushSide, pushModel, PushTrust publish"}
+  - {from: trust, to: hostHub, kind: uses, status: added, phase: a, label: "PushTrust publishes"}
+  - {from: gwMux, to: gatApi, kind: calls, status: added, phase: b, label: "/api/ (a host-scoped route, behind s.gate)"}
+  - {from: gatApi, to: gwRoutes, kind: calls, status: added, phase: b, label: "model(since, epoch): /model's function; e: usage, setup, updates, writes"}
+  - {from: gatApi, to: gatSchema, kind: reads, status: added, phase: b}
+  - {from: deskApi, to: gatSchema, kind: reads, status: added, phase: b, label: "generated from the committed SDL"}
+  - {from: deskApi, to: deskNet, kind: calls, status: added, phase: b, label: "one JSON-array batch per host per tick"}
+  - {from: deskCalls, to: deskApi, kind: calls, status: added, phase: b, label: "when the path to the host serves /api/"}
+  - {from: gwAcp, to: sideRecords, kind: uses, status: added, phase: c, label: "the gateway source puts the side bar's facts"}
+  - {from: gatApi, to: gatEvents, kind: uses, status: added, phase: d}
+  - {from: gatEvents, to: hostHub, kind: uses, status: added, phase: d, label: "a second kind of subscriber"}
+  - {from: peerLink, to: peerRegistry, kind: reads, status: added, phase: f, label: "dispatch: class and resend rule by type"}
+  - {from: peerRegistry, to: peerReqs, kind: uses, status: added, phase: f, label: "declares each type"}
+  - {from: peerLink, to: peerProto, kind: calls, status: added, phase: g, label: "OpenStream: proto frames"}

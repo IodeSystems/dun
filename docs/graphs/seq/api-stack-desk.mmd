@@ -1,8 +1,8 @@
 sequenceDiagram
   autonumber
-  participant D as desk (store.ts, acp.ts)
+  participant D as desk (store.ts, acp.ts, model/store.ts)
   participant T as trust link (tunnel, relay or WebRTC; or none on the host's own desk)
-  participant G as dun-acp (acpgw)
+  participant G as dun-acp (acpgw; the host-event hub)
   participant R as another host's dun-acp (/h/<host>/)
   rect rgb(251, 227, 225)
   Note over D,R: Today: a fetch per route, hand-written types, host-wide pushes on each ACP socket
@@ -13,19 +13,25 @@ sequenceDiagram
     D->>G: GET /h/<host>/agents
     G->>R: relayed with that host's token (hosts.go remote.relay)
     R-->>D: agents (AgentInfo, typed by hand in hosts.ts)
-    D->>G: GET /h/<host>/sessions, /model, /plans, /pinned, … (one request each)
+    D->>G: GET /h/<host>/sessions, /model, /plans, … (one request each)
     D->>G: WS /h/<host>/a/<agent>/acp, initialize with _meta["dunacp/sessions"]: true
     G-->>D: _dunacp/sessions, _dun/model, _dunacp/trust on that ACP socket
   end
   end
   rect rgb(223, 245, 227)
-  Note over D,R: Proposed: one batched query per host, one subscription per host, a generated client
-  D->>T: POST /h/<host>/api/graphql [agents, sessions, model, plans, pinned, …] (one document)
+  Note over D,R: Proposed: the model is the read, gat types it; one hub publishes; ACP is the fallback
+  D->>G: GET /pinned, /opened, /favorites (top-level; hfetch answers them in the hostless app)
+  D->>T: POST /h/<host>/api/graphql { model(since, epoch) } (and any call made in the same tick, as one JSON-array batch)
   T->>G: the same HTTP request (unchanged: the trust link carries bytes)
-  G->>G: s.gate, then gat runs each field (ParallelQueries)
-  G-->>D: one answer, typed by the generated client
-  D->>G: WS /h/<host>/api/graphql (graphql-transport-ws), subscription hostEvents(epoch, seq)
-  G-->>D: rows, model deltas, trust events; reset when the epoch changed
-  D->>G: WS /h/<host>/a/<agent>/acp, initialize without _meta["dunacp/sessions"]
-  Note over D,G: ACP carries the conversation only; an older desk still asks for the pushes there
+  alt the path serves /api/ (every gateway on it is new)
+    G->>G: s.gate, the setup-mode middleware (op metadata), then the op
+    G-->>D: the model snapshot (or the deltas after since), typed by the generated documents
+    D->>G: WS /h/<host>/api/graphql: modelDeltas(since, epoch), trustEvents
+    G-->>D: model deltas (the side bar's facts are records); trust: its state, then each event
+    D->>G: WS /h/<host>/a/<agent>/acp, initialize without _meta["dunacp/sessions"]
+    Note over D,G: the subscription fails and does not come back: initialize again with _meta["dunacp/sessions"], read the model as on a gap
+  else 404 (an old host, or an old gateway on the path)
+    G-->>D: 404: the desk uses the old routes and ACP pushes for this host until its version changes
+  end
+  Note over D,G: leave and close_empty stay ACP methods: they read the calling connection
   end
