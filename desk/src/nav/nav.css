@@ -16,7 +16,7 @@
 .navToggle:hover { color: var(--text); background: var(--hover); }
 .navToggle.on { color: var(--text-2); }
 
-.sidenav { flex: 0 0 var(--navW, 248px); width: var(--navW, 248px); min-height: 0; display: flex; flex-direction: column; --sidebg: var(--panel); background: var(--sidebg); overflow: hidden; transition: flex-basis .16s ease-out, width .16s ease-out; }
+.sidenav { flex: 0 0 var(--navW, 312px); width: var(--navW, 312px); min-height: 0; display: flex; flex-direction: column; --sidebg: var(--panel); background: var(--sidebg); overflow: hidden; transition: flex-basis .16s ease-out, width .16s ease-out; }
 .sidenav.hidden { flex-basis: 0; width: 0; }
 .sidenav.sizing { transition: none; }
 /* The side bar's edge (NavResize.tsx): a handle on its right edge, or,
@@ -43,19 +43,19 @@
 
 /* the body: the sessions on top, scrolling; the line; the bottom, scrolling */
 .navBody { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; font-size: var(--fs-ui); }
-.navUpper, .navRecentBody, .navBottom { min-height: 0; overflow-y: auto; overflow-x: hidden; scrollbar-width: thin; scrollbar-color: var(--line2) transparent; }
-/* The sessions, split (principle 12, "Pinned, active, recent"): what is
-   above Recent as tall as it is, 60% of the area at most while Recent has
-   rows, scrolling past that; Recent, a pane, the rest (40% at least), its
-   rows scrolling on their own under its heading and search. Each fades at
-   its foot while it has more below (data-more, SideNav.tsx useMoreBelow),
-   so no row ends on a hard edge. */
-.navTop { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
-.navUpper { flex: 0 1 auto; padding-top: 2px; }
-.navTop.hasRecent .navUpper { max-height: 60%; }
-.navUpper[data-more], .navRecentBody[data-more] { mask-image: linear-gradient(to bottom, #000 calc(100% - 22px), transparent); }
-.navRecent { flex: 1 1 0; display: flex; flex-direction: column; }
-.navTop.hasRecent .navRecent { min-height: 0; } /* not its rows' height: the 60% above leaves it the rest */
+.navRecentBody, .navBottom { min-height: 0; overflow-y: auto; overflow-x: hidden; scrollbar-width: thin; scrollbar-color: var(--line2) transparent; }
+/* The sessions (principle 12, "Pinned, active, recent"): Needs you,
+   Pinned, Working and Waiting on others whole, never cut (they are the
+   bar's point); Recent, a pane, the rest, 180px at least, its rows
+   scrolling on their own under its heading and search. Past that the
+   area scrolls as one (Needs you and the rest above Recent never in a box
+   of their own). Each scroller fades at its foot while it has more below
+   (data-more, SideNav.tsx useMoreBelow), so no row ends on a hard edge. */
+.navTop { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; overflow-y: auto; overflow-x: hidden; scrollbar-width: thin; scrollbar-color: var(--line2) transparent; }
+.navUpper { flex: none; padding-top: 2px; }
+.navTop[data-more], .navRecentBody[data-more] { mask-image: linear-gradient(to bottom, #000 calc(100% - 22px), transparent); }
+.navRecent { flex: 1 0 auto; display: flex; flex-direction: column; }
+.navTop.hasRecent .navRecent { flex: 1 0 0; min-height: 180px; } /* not its rows' height: the rest of the area, 180px at least */
 .navRecentBody { flex: 1 1 auto; padding-bottom: var(--sp-2); }
 .navPaneName { flex: 1 1 auto; min-width: 0; padding-left: 18px; }
 /* Recent's search: a quiet line under its name, no box and no ring (as the rename field's) */
@@ -83,7 +83,7 @@
    bar is as above. */
 .phone .pDrawer .navBody { display: block; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; }
 .phone .pDrawer .navTop, .phone .pDrawer .navRecent { display: block; overflow: visible; }
-.phone .pDrawer .navUpper, .phone .pDrawer .navRecentBody, .phone .pDrawer .navBottom { max-height: none; overflow: visible; mask-image: none; }
+.phone .pDrawer .navTop, .phone .pDrawer .navRecentBody, .phone .pDrawer .navBottom { max-height: none; overflow: visible; mask-image: none; }
 .phone .pDrawer .navBottom.sized { flex-basis: auto !important; }
 .phone .pDrawer .navSplit { display: none; }
 .phone .pDrawer .navPaneTop { display: block; position: sticky; top: 0; z-index: 2; background: var(--sidebg); }

@@ -8,7 +8,7 @@
 // Pinned, Working and Waiting on others (Active, tiers.ts: sorted by last
 // seen or last activity, the person's pick), each a quiet tinted
 // container, the folder on each row's second line (rowstate.ts), not a
-// header; then Recent, a pane, the rest of the session area (40% at
+// header, each whole; then Recent, a pane, the rest of the session area (180px at
 // least), that scrolls on its own and searches the bar's rows ("Pinned,
 // active, recent"); under a line that drags (split.ts), docked, Your asks,
 // Tasks, Scheduled, Background (background/), Windows and Hosts; then the
@@ -349,18 +349,18 @@ export function SideNav({ variant, onDone }: SideNavProps) {
     </button>
   );
 
-  // The session area's split (nav.css): what is above Recent takes 60% at most while Recent has rows; each fades at its foot while it has more below.
+  // The session area (nav.css): what is above Recent whole, Recent the rest (180px at least); past that the area scrolls as one; each scroller fades at its foot while it has more below.
   const recentN = view === "projects" || m.all === 0 ? 0 : gr.recent.length;
   // The queue's items whose session has no row in Needs you: their own rows there.
   const rest = askSafe("side bar: Needs you", () => queue.filter((it) => it.kind !== "ask" || !needKeys.has(sessionKey(it.a.host, it.a.agent, it.a.sessionId))), []);
   const needsN = gr.needs.length + rest.length;
-  const upper = useRef<HTMLDivElement>(null);
-  useMoreBelow(upper);
+  const top = useRef<HTMLDivElement>(null);
+  useMoreBelow(top);
 
   return (
     <div className="navBody" onPointerEnter={use.onPointerEnter} onPointerDown={use.onPointerDown} onPointerLeave={use.onPointerLeave}>
-      <div className={"navTop" + (recentN > 0 ? " hasRecent" : "")}>
-        <div className="navUpper" ref={upper}>
+      <div className={"navTop" + (recentN > 0 ? " hasRecent" : "")} ref={top}>
+        <div className="navUpper">
           {view === "projects" ? (
             <>
               <button className="navBack" onClick={() => setNavMode("main")} title="Back to the sessions">
@@ -462,8 +462,8 @@ function SortBtn({ sort }: { sort: "seen" | "activity" }) {
 /**
  * Recent (docs/product.md principle 12, "Pinned, active, recent": "No
  * fold, pane and search"): not a fold but a pane, the lower part of the
- * session area (what is above it takes 60% of it at most and scrolls, so
- * Recent always shows rows), its heading and search staying while its rows
+ * session area (what is above it whole, Recent 180px at least, the area
+ * scrolling as one past that), its heading and search staying while its rows
  * scroll, a tinted container as the sections above are. Its search is a
  * search over the bar's rows: while a query is typed the pane lists every
  * row on the bar it finds (Needs you, Pinned, Working and Waiting on

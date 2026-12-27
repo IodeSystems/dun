@@ -29,6 +29,15 @@ import { plansNow, refreshPlans } from "./plans/plans";
 import type { Res } from "./artifact/res";
 import { noteOpened } from "./artifact/opened";
 
+/**
+ * The side bar's first width (Carl 2026-12-26, the bar grouped by
+ * responsibility): wide enough for a row's title and its second line's
+ * state and folder; the person's dragged width is kept. A saved 248, the
+ * old first width (and the least), is taken as never dragged.
+ */
+export const SIDENAV_W = 312;
+const savedWidth = (w: number | undefined) => (w === undefined || w === 248 ? SIDENAV_W : w);
+
 export type { AgentInfo, HostInfo } from "./hosts";
 
 // Every window but New host and Debug is on a host (hosts.ts). A session has
@@ -78,7 +87,7 @@ export interface State {
   layout: wm.Layout;
   mode: Mode;
   sidenav: boolean; // the desktop's side bar shown, else hidden (nav/NavResize.tsx); Ctrl/Cmd+B
-  sidenavW: number; // its width (px), at least NAV_MIN: dragged wider at its edge
+  sidenavW: number; // its width (px), at least NAV_MIN: dragged wider at its edge; SIDENAV_W at first
   switcher: boolean;
   switcherOnly?: "sessions"; // the switcher opens on sessions alone (the side bar's All sessions…); it clears it
   desk: string;
@@ -108,7 +117,7 @@ let state: State = {
   layout: wm.empty,
   mode: null,
   sidenav: true,
-  sidenavW: 248,
+  sidenavW: SIDENAV_W,
   switcher: false,
   desk: "Main",
   phone: phoneNow() && !popoutId, // a pop-out is one tile, however narrow
@@ -582,7 +591,7 @@ async function loadDesk() {
       const i = order.indexOf(sessionKey(w.host, w.agent, w.sessionId));
       return i < 0 ? order.length : i;
     };
-    set({ wins, layout: saved.layout, mru: saved.mru ?? [], sidenav: saved.sidenav ?? true, sidenavW: saved.sidenavW ?? 248 });
+    set({ wins, layout: saved.layout, mru: saved.mru ?? [], sidenav: saved.sidenav ?? true, sidenavW: savedWidth(saved.sidenavW) });
     for (const w of sw.sort((a, b) => rank(a) - rank(b))) reattach(w);
     for (const k of kept) if (k.busy) void load(k.host, k.agent, k.sessionId, k.cwd, true, k.workspace || k.host);
   }

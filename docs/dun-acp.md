@@ -4151,10 +4151,11 @@ gateway's (The side bar's data, below).
       the end.
     - **Recent**: the rest, cleared (done; closed with Close…; an ask
       done) or past Active's count. **Not a fold but a pane**: the
-      session area is split, what is above Recent as tall as it is up to
-      60% of the area, scrolling past that, and Recent the rest, never
-      under 40% while it has rows; its heading and search stay at its
-      top while its rows scroll. Each part fades at its foot while it
+      session area is split, what is above Recent (Needs you, Pinned,
+      Working, Waiting on others) whole, never cut, and Recent the rest,
+      180px at least while it has rows, the area scrolling as one past
+      that (2026-12-26); its heading and search stay at its top while
+      its rows scroll. Each scroller fades at its foot while it
       has more below, so no row ends on a hard edge. Under its heading
       **a search over the bar's rows** (a quiet underlined field, no
       box): while a query is typed the pane lists every row on the bar

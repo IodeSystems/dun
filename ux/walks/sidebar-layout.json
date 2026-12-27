@@ -44,7 +44,7 @@
      "if": "phone"
     },
     {
-     "wait_for": "Recent",
+     "wait_for": "Needs you",
      "if": "desktop"
     },
     {

@@ -11775,6 +11775,15 @@ listed for veto:
   padding and hover. No border, divider, chip or pill. The themes are
   all dark today, so the tokens are the whole of light and dark.
 
+- What is above Recent is drawn whole (the coordinator's review of the
+  walk, 2026-12-26: the Working box's tree was cut at a 60% cap): Recent
+  takes the rest, 180px at least, and past that the session area
+  scrolls as one; no section above Recent sits in a box of its own.
+- The desktop's side bar opens 312px wide (was 248, still the least):
+  at 1440x900 a row's title, its Review, and its second line's state
+  and a recognizable folder fit. A saved width is kept, except a saved
+  248, the old first width, taken as never dragged (store.ts SIDENAV_W).
+
 ## The Asks view goes ahead of c and d: no mode, its benefits on the desk (Carl 2026-12-26)
 
 Carl, on the side bar's Asks entry: "Clicking on asks gets me to a bad state - is this the asks mode or is it a window to active asks? It looks like a mode switch that makes back confusing." And: "I don't want the mode. I want the benefits of the mode to be tastefully folded into the desk." So phase g of docs/notes/desk-asks.md moves ahead of c and d: the Asks view, its switch (`dun-acp.asksView`, now ignored), its phone layout, the side bar's Asks entry and the empty desk's Switch to Asks are removed, with the goals' Asks scripts, its walks and its flow graphs. The ask layer the desk reads (askSafe, AskLayer, the grouping, Needs you, the asks' model) stays. c (the ask's tree under its row) and d (the title bar's waiting line) go on, on the desk alone, with the inventory's other rows not yet done (docs/notes/desk-asks.md "Phase g, ahead of c and d"). The principle is docs/product.md 12: the desk is the base; asks enhance it.
