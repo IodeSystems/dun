@@ -11,8 +11,8 @@ import (
 
 	"github.com/iodesystems/dun/internal/harness"
 	"github.com/iodesystems/dun/internal/mcpserver"
-	"github.com/iodesystems/dun/internal/testwait"
 	"github.com/iodesystems/dun/proto"
+	"github.com/iodesystems/std/testwait"
 )
 
 // A remote MCP server with one tool, counting handshakes.

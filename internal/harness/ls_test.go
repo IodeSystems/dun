@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/iodesystems/dun/internal/testwait"
+	"github.com/iodesystems/std/testwait"
 )
 
 // queuedText is the harness's queued notices, one per line.

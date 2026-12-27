@@ -13,8 +13,8 @@ import (
 	"testing"
 
 	"github.com/iodesystems/dun/internal/dund"
-	"github.com/iodesystems/dun/internal/testwait"
 	"github.com/iodesystems/dun/proto"
+	"github.com/iodesystems/std/testwait"
 )
 
 // Each process's build against the installed one: the ones that differ are

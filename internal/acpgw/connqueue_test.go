@@ -10,7 +10,7 @@ import (
 
 	"github.com/gorilla/websocket"
 
-	"github.com/iodesystems/dun/internal/testwait"
+	"github.com/iodesystems/std/testwait"
 )
 
 // connPair is a desk's conn on the gateway's side and the desk's own end.

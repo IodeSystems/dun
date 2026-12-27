@@ -18,7 +18,7 @@ import (
 	"github.com/iodesystems/dun/internal/mcpserver"
 	"github.com/iodesystems/dun/proto"
 
-	"github.com/iodesystems/dun/internal/testwait"
+	"github.com/iodesystems/std/testwait"
 )
 
 // slowStopRunner streams a partial reply on the first call and, cancelled,

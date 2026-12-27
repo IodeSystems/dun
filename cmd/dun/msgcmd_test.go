@@ -10,8 +10,8 @@ import (
 	"time"
 
 	"github.com/iodesystems/dun/internal/dund"
-	"github.com/iodesystems/dun/internal/testwait"
 	"github.com/iodesystems/dun/proto"
+	"github.com/iodesystems/std/testwait"
 )
 
 // One line is FROM>MESSAGE; several are fenced by a hash no line equals.

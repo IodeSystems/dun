@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/iodesystems/dun/internal/testwait"
+	"github.com/iodesystems/std/testwait"
 )
 
 // A command that reads stdin gets EOF, not the shell's control pipe. The

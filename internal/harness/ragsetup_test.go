@@ -9,7 +9,7 @@ import (
 
 	"github.com/iodesystems/agentkit/agent"
 	"github.com/iodesystems/dun/internal/mcpserver"
-	"github.com/iodesystems/dun/internal/testwait"
+	"github.com/iodesystems/std/testwait"
 )
 
 // fakeRagCaps is raglit's capability list (cmd/raglit/doctorreport.go) with

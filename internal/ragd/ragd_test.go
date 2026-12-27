@@ -14,8 +14,8 @@ import (
 	"time"
 
 	"github.com/iodesystems/dun/internal/dunconfig"
-	"github.com/iodesystems/dun/internal/testwait"
 	"github.com/iodesystems/dun/proto"
+	"github.com/iodesystems/std/testwait"
 )
 
 // open is a Host with no models: FTS only, offline. It starts no runner:

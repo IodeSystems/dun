@@ -14,8 +14,8 @@ import (
 
 	"github.com/iodesystems/dun/internal/ctl"
 	"github.com/iodesystems/dun/internal/mcpx/protocol"
-	"github.com/iodesystems/dun/internal/testwait"
 	"github.com/iodesystems/dun/internal/vclock"
+	"github.com/iodesystems/std/testwait"
 )
 
 // fakeMCPEnv makes the test binary a stdio MCP server (TestMain).

@@ -10,8 +10,8 @@ import (
 	"time"
 
 	"github.com/iodesystems/dun/internal/ragd"
-	"github.com/iodesystems/dun/internal/testwait"
 	"github.com/iodesystems/dun/proto"
+	"github.com/iodesystems/std/testwait"
 )
 
 // The rag commands go to dund itself: refused when retrieval is not set,

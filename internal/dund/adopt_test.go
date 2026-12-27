@@ -13,7 +13,7 @@ import (
 	"github.com/iodesystems/dun/internal/harness"
 	"github.com/iodesystems/dun/proto"
 
-	"github.com/iodesystems/dun/internal/testwait"
+	"github.com/iodesystems/std/testwait"
 )
 
 // engDir is a short directory for engine sockets (sun_path is ~104 bytes).

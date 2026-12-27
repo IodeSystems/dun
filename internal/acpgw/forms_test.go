@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/iodesystems/dun/internal/testwait"
 	"github.com/iodesystems/dun/proto"
+	"github.com/iodesystems/std/testwait"
 )
 
 // fakeForms is the fake agent's forms and config options; forms carry

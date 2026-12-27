@@ -10,8 +10,8 @@ import (
 	sdk "github.com/coder/acp-go-sdk"
 
 	"github.com/iodesystems/dun/internal/planfile"
-	"github.com/iodesystems/dun/internal/testwait"
 	"github.com/iodesystems/dun/proto"
+	"github.com/iodesystems/std/testwait"
 )
 
 func effortCommands(state string) *proto.Commands {

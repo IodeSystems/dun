@@ -12,8 +12,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/iodesystems/dun/internal/testwait"
 	"github.com/iodesystems/dun/internal/update"
+	"github.com/iodesystems/std/testwait"
 )
 
 // publishUnstable puts an unsigned unstable build of a fake dun (and a dun-acp entry) at version beside

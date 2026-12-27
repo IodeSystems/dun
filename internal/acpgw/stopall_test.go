@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"github.com/iodesystems/dun/internal/plansvc"
-	"github.com/iodesystems/dun/internal/testwait"
+	"github.com/iodesystems/std/testwait"
 )
 
 // fakeStopAll is the fake's _dun/session/stop_all, as dun's bridge answers

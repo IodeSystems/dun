@@ -9,8 +9,8 @@ import (
 
 	"github.com/iodesystems/dun/internal/planfile"
 	"github.com/iodesystems/dun/internal/plansvc"
-	"github.com/iodesystems/dun/internal/testwait"
 	"github.com/iodesystems/dun/proto"
+	"github.com/iodesystems/std/testwait"
 )
 
 // A node blocked on the person does not read as a plain todo: ACP has no

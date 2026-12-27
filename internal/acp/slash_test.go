@@ -7,8 +7,8 @@ import (
 
 	sdk "github.com/coder/acp-go-sdk"
 
-	"github.com/iodesystems/dun/internal/testwait"
 	"github.com/iodesystems/dun/proto"
+	"github.com/iodesystems/std/testwait"
 )
 
 // slashRig is a session whose editor knows the commands named.

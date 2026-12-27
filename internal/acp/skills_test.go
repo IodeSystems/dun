@@ -8,8 +8,8 @@ import (
 	sdk "github.com/coder/acp-go-sdk"
 
 	"github.com/iodesystems/dun/internal/harness"
-	"github.com/iodesystems/dun/internal/testwait"
 	"github.com/iodesystems/dun/proto"
+	"github.com/iodesystems/std/testwait"
 )
 
 // lastCommands waits for an available_commands_update that has want, and

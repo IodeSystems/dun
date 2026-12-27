@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/iodesystems/dun/internal/testwait"
+	"github.com/iodesystems/std/testwait"
 )
 
 func kinds(h *Harness) (asides, notes []string) {

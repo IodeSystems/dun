@@ -8,7 +8,7 @@ import (
 
 	"github.com/iodesystems/agentkit/taskgraph"
 	"github.com/iodesystems/dun/internal/planfile"
-	"github.com/iodesystems/dun/internal/testwait"
+	"github.com/iodesystems/std/testwait"
 )
 
 func guardPlan(t *testing.T) *Harness {

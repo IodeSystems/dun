@@ -18,7 +18,7 @@ import (
 	"github.com/iodesystems/dun/internal/dund"
 	"github.com/iodesystems/dun/proto"
 
-	"github.com/iodesystems/dun/internal/testwait"
+	"github.com/iodesystems/std/testwait"
 )
 
 func init() { exitSettle = 20 * time.Millisecond }

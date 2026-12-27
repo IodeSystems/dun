@@ -17,7 +17,7 @@ import (
 	"github.com/iodesystems/dun/internal/mcpserver"
 	"github.com/iodesystems/dun/proto"
 
-	"github.com/iodesystems/dun/internal/testwait"
+	"github.com/iodesystems/std/testwait"
 )
 
 // failContinueRunner: call 1 hangs until interrupted; call 2 (the continue

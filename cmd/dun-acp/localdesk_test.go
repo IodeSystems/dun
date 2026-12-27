@@ -19,7 +19,7 @@ import (
 
 	"github.com/iodesystems/dun/internal/dund"
 
-	"github.com/iodesystems/dun/internal/testwait"
+	"github.com/iodesystems/std/testwait"
 )
 
 // The desk on a plain local origin: dun-acp serve with no relay, no

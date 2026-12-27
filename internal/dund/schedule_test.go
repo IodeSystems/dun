@@ -12,9 +12,9 @@ import (
 	"time"
 	_ "time/tzdata"
 
-	"github.com/iodesystems/dun/internal/testwait"
 	"github.com/iodesystems/dun/internal/trigger"
 	"github.com/iodesystems/dun/proto"
+	"github.com/iodesystems/std/testwait"
 )
 
 // TestSchedCronLoop is the composition test for a cron loop: /loop's add

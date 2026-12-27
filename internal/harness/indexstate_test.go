@@ -9,7 +9,7 @@ import (
 
 	"github.com/iodesystems/dun/internal/mcpserver"
 	"github.com/iodesystems/dun/internal/project"
-	"github.com/iodesystems/dun/internal/testwait"
+	"github.com/iodesystems/std/testwait"
 )
 
 // startIndexed starts a session whose code server is the fake poly-lsp in

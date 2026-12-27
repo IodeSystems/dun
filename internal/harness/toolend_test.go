@@ -11,7 +11,7 @@ import (
 
 	"github.com/iodesystems/agentkit/llm"
 
-	"github.com/iodesystems/dun/internal/testwait"
+	"github.com/iodesystems/std/testwait"
 )
 
 // blockExec is a command that runs until it is killed: it says it started,

@@ -9,7 +9,7 @@ import (
 
 	"github.com/iodesystems/dun/internal/oauth/oauthtest"
 
-	"github.com/iodesystems/dun/internal/testwait"
+	"github.com/iodesystems/std/testwait"
 )
 
 // Relay mode: a login whose redirect goes to a public URL completes when the

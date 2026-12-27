@@ -13,7 +13,7 @@ import (
 
 	"github.com/iodesystems/agentkit/agent"
 	"github.com/iodesystems/agentkit/llm"
-	"github.com/iodesystems/dun/internal/testwait"
+	"github.com/iodesystems/std/testwait"
 )
 
 // mandatoryBody is the user's 400, verbatim (2026-11-18, google/gemini-4-hydrogen

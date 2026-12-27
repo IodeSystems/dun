@@ -11,7 +11,7 @@ import (
 	"github.com/iodesystems/dun/internal/fileperm"
 	"github.com/iodesystems/dun/proto"
 
-	"github.com/iodesystems/dun/internal/testwait"
+	"github.com/iodesystems/std/testwait"
 )
 
 // The file-access question's two stages are two permission requests on the

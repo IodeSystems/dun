@@ -11,7 +11,7 @@ import (
 
 	"github.com/iodesystems/agentkit/taskgraph"
 	"github.com/iodesystems/dun/internal/planfile"
-	"github.com/iodesystems/dun/internal/testwait"
+	"github.com/iodesystems/std/testwait"
 )
 
 // liveFix is a Live over one plan, "p", whose text the test sets, with

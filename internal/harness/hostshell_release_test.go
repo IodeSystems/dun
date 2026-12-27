@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/iodesystems/dun/internal/testwait"
+	"github.com/iodesystems/std/testwait"
 )
 
 // A process the agent backgrounded outlives Close (session end): a server a

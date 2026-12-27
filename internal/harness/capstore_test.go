@@ -16,7 +16,7 @@ import (
 	"time"
 
 	"github.com/iodesystems/agentkit/llm"
-	"github.com/iodesystems/dun/internal/testwait"
+	"github.com/iodesystems/std/testwait"
 )
 
 // capsHome points DUN_HOME at a fresh dir and, before the dir is removed,

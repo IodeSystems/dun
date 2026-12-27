@@ -15,8 +15,8 @@ import (
 	"github.com/iodesystems/dun/internal/harness"
 	"github.com/iodesystems/dun/internal/memory"
 	"github.com/iodesystems/dun/internal/ragd"
-	"github.com/iodesystems/dun/internal/testwait"
 	"github.com/iodesystems/dun/proto"
+	"github.com/iodesystems/std/testwait"
 )
 
 // dundRag is a dund serving retrieval (FTS only) on a socket; down and up

@@ -14,8 +14,8 @@ import (
 	"time"
 
 	"github.com/iodesystems/dun/internal/oauth"
-	"github.com/iodesystems/dun/internal/testwait"
 	"github.com/iodesystems/dun/proto"
+	"github.com/iodesystems/std/testwait"
 )
 
 type client struct {

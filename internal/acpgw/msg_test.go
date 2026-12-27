@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"github.com/iodesystems/dun/internal/ctl"
-	"github.com/iodesystems/dun/internal/testwait"
+	"github.com/iodesystems/std/testwait"
 )
 
 // msgFromOf is the sender mark on a logged user_message_chunk, if any.

@@ -17,7 +17,7 @@ import (
 	"github.com/iodesystems/dun/internal/mcpserver"
 	"github.com/iodesystems/dun/internal/oauth"
 	"github.com/iodesystems/dun/internal/oauth/oauthtest"
-	"github.com/iodesystems/dun/internal/testwait"
+	"github.com/iodesystems/std/testwait"
 )
 
 // gwLink is an engine's way to the gateway, as dund's peer op is.

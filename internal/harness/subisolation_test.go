@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/iodesystems/dun/internal/testwait"
+	"github.com/iodesystems/std/testwait"
 )
 
 func gitT(t *testing.T, dir string, args ...string) string {

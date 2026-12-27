@@ -18,8 +18,8 @@ import (
 	"github.com/gorilla/websocket"
 	"github.com/iodesystems/dun/internal/acpsys"
 	"github.com/iodesystems/dun/internal/relay"
-	"github.com/iodesystems/dun/internal/testwait"
 	"github.com/iodesystems/dun/internal/tunnel"
+	"github.com/iodesystems/std/testwait"
 )
 
 // secretMarker is plaintext that must never appear at the relay.

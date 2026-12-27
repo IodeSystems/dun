@@ -12,7 +12,7 @@ import (
 	"github.com/iodesystems/agentkit/agent"
 	"github.com/iodesystems/agentkit/llm"
 
-	"github.com/iodesystems/dun/internal/testwait"
+	"github.com/iodesystems/std/testwait"
 )
 
 func addEntry(t *testing.T, h *Harness, kind agent.EntryKind, text string, at time.Time) {

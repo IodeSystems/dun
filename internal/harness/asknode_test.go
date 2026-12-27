@@ -12,8 +12,8 @@ import (
 
 	"github.com/iodesystems/dun/internal/planfile"
 	"github.com/iodesystems/dun/internal/plansvc"
-	"github.com/iodesystems/dun/internal/testwait"
 	"github.com/iodesystems/dun/proto"
+	"github.com/iodesystems/std/testwait"
 )
 
 // The main chat never blocks itself (docs/asks.md, Carl 2026-12-18): the

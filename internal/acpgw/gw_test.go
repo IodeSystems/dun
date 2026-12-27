@@ -20,7 +20,7 @@ import (
 
 	"github.com/iodesystems/dun/internal/update/updatetest"
 
-	"github.com/iodesystems/dun/internal/testwait"
+	"github.com/iodesystems/std/testwait"
 )
 
 const (

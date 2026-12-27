@@ -12,7 +12,7 @@ import (
 	"github.com/iodesystems/dun/internal/fileperm"
 	"github.com/iodesystems/dun/proto"
 
-	"github.com/iodesystems/dun/internal/testwait"
+	"github.com/iodesystems/std/testwait"
 )
 
 // The ask contract (docs/dun-acp.md "The ask contract"): one test per row

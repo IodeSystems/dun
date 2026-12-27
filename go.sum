@@ -141,6 +141,8 @@ github.com/iodesystems/raglit v0.11.1 h1:mWdNzfLgRzHbjYWX3Xcn0024yg1wLo3LFsFqTpI
 github.com/iodesystems/raglit v0.11.1/go.mod h1:krQM1z1E7qEi6ujfRPEYqrJoyA5e8gFeYU7Semg9sUk=
 github.com/iodesystems/sqlc-go-codegen-metaquery v1.7.0 h1:Hs4F5H+x/KWuX9N0/K1rQ812xYz8f4E+luXk1KtJQ4o=
 github.com/iodesystems/sqlc-go-codegen-metaquery v1.7.0/go.mod h1:wrk1YFVXQlFNMUsrBcn9sCWUiey1i4EdEMhR47+BU7I=
+github.com/iodesystems/std v0.1.0 h1:uHqKqNUIdknvCkM8+ZM6I4q5ZH6xqrBjztC+2jERQEM=
+github.com/iodesystems/std v0.1.0/go.mod h1:yOCkqZNaBSHtM+T7+vcOvCWcEbfP6KsIUrwz7HayG3Y=
 github.com/kr/pretty v0.2.1/go.mod h1:ipq/a2n7PKx3OHsz4KJII5eveXtPO4qwEXGdVfWzfnI=
 github.com/kr/pretty v0.3.1 h1:flRD4NNwYAUpkphVc1HcthR4KEIFJ65n8Mw5qdRn3LE=
 github.com/kr/pretty v0.3.1/go.mod h1:hoEshYVHaxMs3cyo3Yncou5ZscifuDolrwPKZanG3xk=

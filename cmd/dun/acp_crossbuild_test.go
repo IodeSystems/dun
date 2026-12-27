@@ -23,8 +23,8 @@ import (
 
 	"github.com/iodesystems/dun/internal/dundcli"
 	"github.com/iodesystems/dun/internal/testfixture"
-	"github.com/iodesystems/dun/internal/testwait"
 	"github.com/iodesystems/dun/proto"
+	"github.com/iodesystems/std/testwait"
 )
 
 // The cross-build compat test for the bridge<->dund handshake (F15, spec

@@ -8,7 +8,7 @@ import (
 
 	"github.com/iodesystems/dun/proto"
 
-	"github.com/iodesystems/dun/internal/testwait"
+	"github.com/iodesystems/std/testwait"
 )
 
 func waitPresence(t *testing.T, r *rig, what string) {

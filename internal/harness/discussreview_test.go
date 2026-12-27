@@ -5,7 +5,7 @@ import (
 	"testing"
 
 	"github.com/iodesystems/dun/internal/mcpserver"
-	"github.com/iodesystems/dun/internal/testwait"
+	"github.com/iodesystems/std/testwait"
 )
 
 // Carl 2026-12-19: "Since a review is basically a proposal", its

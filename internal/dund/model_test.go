@@ -7,8 +7,8 @@ import (
 	"testing"
 
 	"github.com/iodesystems/dun/internal/hostmodel"
-	"github.com/iodesystems/dun/internal/testwait"
 	"github.com/iodesystems/dun/proto"
+	"github.com/iodesystems/std/testwait"
 )
 
 // askOf is chat id's ask as recs say it, nil when it is no ask's.

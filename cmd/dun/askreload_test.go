@@ -20,8 +20,8 @@ import (
 	"github.com/iodesystems/dun/internal/acpgw"
 	"github.com/iodesystems/dun/internal/dundcli"
 	"github.com/iodesystems/dun/internal/plansvc"
-	"github.com/iodesystems/dun/internal/testwait"
 	"github.com/iodesystems/dun/proto"
+	"github.com/iodesystems/std/testwait"
 )
 
 // A config edit with the person's question open (Carl 2026-12-18, after

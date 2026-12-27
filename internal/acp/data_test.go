@@ -11,7 +11,7 @@ import (
 
 	"github.com/iodesystems/dun/proto"
 
-	"github.com/iodesystems/dun/internal/testwait"
+	"github.com/iodesystems/std/testwait"
 )
 
 // Zero data retention (data.go): models of a provider that cannot honour it

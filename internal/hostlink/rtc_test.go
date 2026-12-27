@@ -9,8 +9,8 @@ import (
 	"testing"
 
 	"github.com/iodesystems/dun/internal/rtcpath"
-	"github.com/iodesystems/dun/internal/testwait"
 	"github.com/iodesystems/dun/internal/tunnel"
+	"github.com/iodesystems/std/testwait"
 )
 
 // rtcLoopback lets two pion peers in one process connect on 127.0.0.1.

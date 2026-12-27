@@ -15,7 +15,7 @@ import (
 	"time"
 
 	"github.com/iodesystems/dun/internal/oauth/oauthtest"
-	"github.com/iodesystems/dun/internal/testwait"
+	"github.com/iodesystems/std/testwait"
 )
 
 // rotatingIdP is a token endpoint that rotates refresh tokens and detects

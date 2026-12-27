@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/iodesystems/dun/internal/testwait"
+	"github.com/iodesystems/std/testwait"
 )
 
 // A host's window: its start, its hidden agents (kept in its home, said

@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"github.com/iodesystems/dun/internal/mcpserver"
-	"github.com/iodesystems/dun/internal/testwait"
+	"github.com/iodesystems/std/testwait"
 )
 
 func TestServerLog_CommandLineHidesCredentials(t *testing.T) {

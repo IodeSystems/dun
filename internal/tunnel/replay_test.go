@@ -4,7 +4,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/iodesystems/dun/internal/testwait"
+	"github.com/iodesystems/std/testwait"
 )
 
 // recorder keeps the first message a device writes on a Conn: its msg1,

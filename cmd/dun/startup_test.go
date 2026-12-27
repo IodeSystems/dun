@@ -14,8 +14,8 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/iodesystems/dun/internal/testwait"
 	"github.com/iodesystems/dun/proto"
+	"github.com/iodesystems/std/testwait"
 )
 
 // The startup budget, pinned with no clock (docs/decisions.md, "Startup:

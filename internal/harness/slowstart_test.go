@@ -9,7 +9,7 @@ import (
 
 	"github.com/iodesystems/dun/internal/mcpserver"
 
-	"github.com/iodesystems/dun/internal/testwait"
+	"github.com/iodesystems/std/testwait"
 )
 
 // A server that takes its time to answer (poly-lsp indexing a big repo took

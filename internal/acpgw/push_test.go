@@ -17,8 +17,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/iodesystems/dun/internal/testwait"
 	"github.com/iodesystems/dun/internal/webpush"
+	"github.com/iodesystems/std/testwait"
 )
 
 // testPushService is a push endpoint: it decrypts each push with its

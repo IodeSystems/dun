@@ -8,7 +8,7 @@ import (
 
 	"github.com/iodesystems/dun/proto"
 
-	"github.com/iodesystems/dun/internal/testwait"
+	"github.com/iodesystems/std/testwait"
 )
 
 // upgradeIdle is Carl's sequence up to the new dund: a session whose

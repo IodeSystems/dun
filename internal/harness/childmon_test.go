@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"github.com/iodesystems/dun/internal/heartbeat"
-	"github.com/iodesystems/dun/internal/testwait"
+	"github.com/iodesystems/std/testwait"
 )
 
 // shortChildJobPoll makes a child waiting on its jobs look at them often.

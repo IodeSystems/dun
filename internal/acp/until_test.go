@@ -7,8 +7,8 @@ import (
 
 	sdk "github.com/coder/acp-go-sdk"
 
-	"github.com/iodesystems/dun/internal/testwait"
 	"github.com/iodesystems/dun/proto"
+	"github.com/iodesystems/std/testwait"
 )
 
 func untilSetAsync(t *testing.T, r *rig, sid sdk.SessionId, id, value string) chan sdk.SetSessionConfigOptionResponse {

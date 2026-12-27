@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"github.com/iodesystems/agentkit/llm"
-	"github.com/iodesystems/dun/internal/testwait"
+	"github.com/iodesystems/std/testwait"
 )
 
 // spawnAgent starts a child with a free prompt and no plan node: the engine

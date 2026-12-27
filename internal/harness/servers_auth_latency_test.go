@@ -8,7 +8,7 @@ import (
 
 	"github.com/iodesystems/dun/internal/mcpserver"
 	"github.com/iodesystems/dun/internal/oauth"
-	"github.com/iodesystems/dun/internal/testwait"
+	"github.com/iodesystems/std/testwait"
 )
 
 // slowDundHarness has two OAuth servers whose dund status call blocks for

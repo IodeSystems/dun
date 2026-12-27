@@ -10,8 +10,8 @@ import (
 	"time"
 
 	"github.com/iodesystems/dun/internal/harness"
-	"github.com/iodesystems/dun/internal/testwait"
 	"github.com/iodesystems/dun/proto"
+	"github.com/iodesystems/std/testwait"
 )
 
 // A new chat's id made on the device (proto/sessionid.go): the session

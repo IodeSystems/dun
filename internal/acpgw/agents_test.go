@@ -23,8 +23,8 @@ import (
 	"time"
 
 	"github.com/gorilla/websocket"
-	"github.com/iodesystems/dun/internal/testwait"
 	"github.com/iodesystems/dun/internal/update"
+	"github.com/iodesystems/std/testwait"
 )
 
 // fakeReleaseEnv makes the test binary write a signed release instead

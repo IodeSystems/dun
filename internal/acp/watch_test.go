@@ -15,7 +15,7 @@ import (
 
 	"github.com/iodesystems/dun/proto"
 
-	"github.com/iodesystems/dun/internal/testwait"
+	"github.com/iodesystems/std/testwait"
 )
 
 // nextClient is the next client_state the bridge sent dund.

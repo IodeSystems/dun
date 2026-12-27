@@ -10,7 +10,7 @@ import (
 
 	"github.com/iodesystems/dun/proto"
 
-	"github.com/iodesystems/dun/internal/testwait"
+	"github.com/iodesystems/std/testwait"
 )
 
 // The drain gate and the durable resume (USER 2026-11-17).

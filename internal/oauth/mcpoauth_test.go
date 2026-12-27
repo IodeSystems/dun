@@ -12,7 +12,7 @@ import (
 
 	"github.com/iodesystems/agentkit/mcpmgr"
 	"github.com/iodesystems/dun/internal/oauth/oauthtest"
-	"github.com/iodesystems/dun/internal/testwait"
+	"github.com/iodesystems/std/testwait"
 )
 
 // client is w's server's login as spec, shown to b.

@@ -10,7 +10,7 @@ import (
 	"github.com/iodesystems/agentkit/taskgraph"
 
 	"github.com/iodesystems/dun/internal/ctl"
-	"github.com/iodesystems/dun/internal/testwait"
+	"github.com/iodesystems/std/testwait"
 )
 
 // A start that never returns, panics, or is stopped holds no slot for good

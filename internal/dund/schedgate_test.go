@@ -11,9 +11,9 @@ import (
 	"time"
 
 	"github.com/iodesystems/dun/internal/harness"
-	"github.com/iodesystems/dun/internal/testwait"
 	"github.com/iodesystems/dun/internal/trigger"
 	"github.com/iodesystems/dun/proto"
+	"github.com/iodesystems/std/testwait"
 )
 
 // gatedSched is newSched whose gates run inline and answer from pass.

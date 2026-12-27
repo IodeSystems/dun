@@ -23,8 +23,8 @@ import (
 	"github.com/gorilla/websocket"
 	"github.com/iodesystems/dun/internal/ctl"
 	"github.com/iodesystems/dun/internal/dund"
-	"github.com/iodesystems/dun/internal/testwait"
 	"github.com/iodesystems/dun/proto"
+	"github.com/iodesystems/std/testwait"
 )
 
 // The test binary as dund, for setup mode (setup.go). `dun dund wake

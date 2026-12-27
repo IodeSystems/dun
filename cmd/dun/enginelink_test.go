@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/iodesystems/dun/internal/testwait"
 	"github.com/iodesystems/dun/proto"
+	"github.com/iodesystems/std/testwait"
 )
 
 // linkDir is a short directory for a link's socket (sun_path is ~104 bytes).

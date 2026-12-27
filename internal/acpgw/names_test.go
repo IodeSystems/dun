@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/iodesystems/dun/internal/testwait"
+	"github.com/iodesystems/std/testwait"
 )
 
 // marked reports whether m is a user_message_chunk whose block carries

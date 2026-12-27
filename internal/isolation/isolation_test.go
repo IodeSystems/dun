@@ -38,8 +38,8 @@ import (
 	"github.com/iodesystems/dun/internal/isolation"
 	"github.com/iodesystems/dun/internal/relay"
 	"github.com/iodesystems/dun/internal/sysorigin"
-	"github.com/iodesystems/dun/internal/testwait"
 	"github.com/iodesystems/dun/internal/tunnel"
+	"github.com/iodesystems/std/testwait"
 )
 
 // recorder keeps everything one system's parts sent, received and logged.

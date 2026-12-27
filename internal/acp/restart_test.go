@@ -9,7 +9,7 @@ import (
 
 	"github.com/iodesystems/dun/proto"
 
-	"github.com/iodesystems/dun/internal/testwait"
+	"github.com/iodesystems/std/testwait"
 )
 
 // restartRig is a rig with a session whose prompt "go" is mid-turn, on a

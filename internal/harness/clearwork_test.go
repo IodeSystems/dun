@@ -8,7 +8,7 @@ import (
 
 	"github.com/iodesystems/agentkit/taskgraph"
 
-	"github.com/iodesystems/dun/internal/testwait"
+	"github.com/iodesystems/std/testwait"
 )
 
 // ClearItems lists the open plan steps; closed ones are not listed.

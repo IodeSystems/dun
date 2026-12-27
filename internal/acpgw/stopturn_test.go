@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/iodesystems/dun/internal/testwait"
+	"github.com/iodesystems/std/testwait"
 )
 
 // The desk's Stop on a session whose agent process sleeps (an idle stop,

@@ -20,7 +20,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/iodesystems/dun/internal/testwait"
+	"github.com/iodesystems/std/testwait"
 )
 
 // fakeDNS: example.com and example.org take mail (MX); a.example.net has

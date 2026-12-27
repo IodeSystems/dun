@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/iodesystems/dun/internal/testwait"
 	"github.com/iodesystems/dun/internal/update"
+	"github.com/iodesystems/std/testwait"
 )
 
 // The fake duns these tests run are fakedun_test.go's: this test binary

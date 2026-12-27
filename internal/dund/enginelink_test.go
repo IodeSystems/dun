@@ -7,7 +7,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/iodesystems/dun/internal/testwait"
+	"github.com/iodesystems/std/testwait"
 )
 
 // Under systemd each engine starts in a scope of its own (USER 2026-11-17):

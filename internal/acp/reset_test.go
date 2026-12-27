@@ -4,8 +4,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/iodesystems/dun/internal/testwait"
 	"github.com/iodesystems/dun/proto"
+	"github.com/iodesystems/std/testwait"
 )
 
 // A /clear in dun (ResetEvent) is said in the conversation, for any

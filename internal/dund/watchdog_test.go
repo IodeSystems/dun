@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/iodesystems/dun/internal/testwait"
 	"github.com/iodesystems/dun/internal/vclock"
+	"github.com/iodesystems/std/testwait"
 )
 
 // watched runs a Watchdog on a fake clock with probe, and returns the clock,

@@ -23,7 +23,7 @@ import (
 	"github.com/iodesystems/agentkit/mcpmgr"
 
 	"github.com/iodesystems/dun/internal/dundpeer"
-	"github.com/iodesystems/dun/internal/testwait"
+	"github.com/iodesystems/std/testwait"
 )
 
 // The secrets that live on the owner, and must never reach the user host.

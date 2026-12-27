@@ -11,8 +11,8 @@ import (
 	"time"
 
 	"github.com/iodesystems/dun/internal/raglit"
-	"github.com/iodesystems/dun/internal/testwait"
 	"github.com/iodesystems/dun/proto"
+	"github.com/iodesystems/std/testwait"
 )
 
 // fakeRag is a Rag that records calls and answers searches from hits;

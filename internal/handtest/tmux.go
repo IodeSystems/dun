@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/iodesystems/dun/internal/testwait"
+	"github.com/iodesystems/std/testwait"
 )
 
 // Options names what Start runs and where.
@@ -25,8 +25,8 @@ type Options struct {
 // Session is a detached tmux session driving a TUI: keys go in with
 // send-keys, the pane is read with capture-pane, and a step waits on the
 // pane (WaitFor, WaitGone), never on a timer: tests do not sleep
-// (internal/testwait). The vocabulary mirrors tools/ttydrive (send / type /
-// key / waitfor / resize / dump) and the bin/ux walks, over tmux because
+// (github.com/iodesystems/std/testwait). The vocabulary mirrors
+// tools/ttydrive (send / type / key / waitfor / resize / dump) and the bin/ux walks, over tmux because
 // the D10 TUI spec names the mechanism. Each session runs on its own tmux
 // server (a socket in a temporary directory), so a test never touches the
 // person's own tmux sessions and two runs never share a name.

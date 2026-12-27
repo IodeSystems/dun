@@ -4,7 +4,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/iodesystems/dun/internal/testwait"
+	"github.com/iodesystems/std/testwait"
 )
 
 // tierHarness is a session whose ClientFor records what a child

@@ -13,7 +13,7 @@ import (
 	"testing"
 
 	"github.com/iodesystems/dun/internal/acpgw"
-	"github.com/iodesystems/dun/internal/testwait"
+	"github.com/iodesystems/std/testwait"
 )
 
 // The session review edits nothing (docs/dun-acp.md "The session review"),

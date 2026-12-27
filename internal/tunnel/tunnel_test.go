@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"github.com/iodesystems/agentkit/securelink"
-	"github.com/iodesystems/dun/internal/testwait"
+	"github.com/iodesystems/std/testwait"
 )
 
 // pipe is an in-memory Conn pair; closing either end closes both.

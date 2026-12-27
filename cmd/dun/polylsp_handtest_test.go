@@ -33,7 +33,7 @@ import (
 	"time"
 
 	"github.com/iodesystems/dun/internal/handtest"
-	"github.com/iodesystems/dun/internal/testwait"
+	"github.com/iodesystems/std/testwait"
 )
 
 // ── the pinned binary ───────────────────────────────────────────────────

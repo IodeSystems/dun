@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/iodesystems/dun/internal/testwait"
+	"github.com/iodesystems/std/testwait"
 )
 
 // resetPidLock forgets this process's claim, as a new process would start.

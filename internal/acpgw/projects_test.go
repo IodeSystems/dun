@@ -12,7 +12,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/iodesystems/dun/internal/testwait"
+	"github.com/iodesystems/std/testwait"
 )
 
 func TestSubprojectSection(t *testing.T) {

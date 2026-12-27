@@ -9,7 +9,7 @@ import (
 
 	"github.com/pion/stun/v4"
 
-	"github.com/iodesystems/dun/internal/testwait"
+	"github.com/iodesystems/std/testwait"
 )
 
 // Two pion peers in one process: the offer and answer go through a plain

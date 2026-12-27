@@ -9,8 +9,8 @@ import (
 	"testing"
 
 	"github.com/gorilla/websocket"
-	"github.com/iodesystems/dun/internal/testwait"
 	"github.com/iodesystems/dun/internal/tunnel"
+	"github.com/iodesystems/std/testwait"
 )
 
 const (

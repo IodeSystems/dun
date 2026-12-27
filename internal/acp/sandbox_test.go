@@ -11,7 +11,7 @@ import (
 	"github.com/iodesystems/dun/internal/sandbox"
 	"github.com/iodesystems/dun/proto"
 
-	"github.com/iodesystems/dun/internal/testwait"
+	"github.com/iodesystems/std/testwait"
 )
 
 // A session/new's _meta.dun.sandbox is its engine's --sandbox; the sandbox

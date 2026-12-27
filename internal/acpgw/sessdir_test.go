@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	"github.com/iodesystems/dun/internal/plansvc"
-	"github.com/iodesystems/dun/internal/testwait"
+	"github.com/iodesystems/std/testwait"
 )
 
 // An edit's permission under the session's own directory is allowed by

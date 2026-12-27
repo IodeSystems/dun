@@ -14,7 +14,7 @@ import (
 	"github.com/iodesystems/dun/internal/planfile"
 	"github.com/iodesystems/dun/internal/plansvc"
 	"github.com/iodesystems/dun/internal/sandbox"
-	"github.com/iodesystems/dun/internal/testwait"
+	"github.com/iodesystems/std/testwait"
 )
 
 // ownerLink is a PeerLink that starts plan owners (cmd/dun's peerLink).

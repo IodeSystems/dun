@@ -11,9 +11,9 @@ import (
 	"testing"
 
 	"github.com/iodesystems/dun/internal/testfixture"
-	"github.com/iodesystems/dun/internal/testwait"
 	"github.com/iodesystems/dun/internal/update"
 	"github.com/iodesystems/dun/internal/update/updatetest"
+	"github.com/iodesystems/std/testwait"
 )
 
 // fixture is an old dun: "dun-v0.19.0" and "dun-v0.20.3" are the real

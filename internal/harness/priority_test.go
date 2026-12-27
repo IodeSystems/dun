@@ -12,7 +12,7 @@ import (
 	"github.com/iodesystems/agentkit/taskgraph"
 
 	"github.com/iodesystems/dun/internal/planfile"
-	"github.com/iodesystems/dun/internal/testwait"
+	"github.com/iodesystems/std/testwait"
 )
 
 const lowOwnPlan = "# Plan: Pricing\n\n## 1 [ ] Add the Team tier\neffort: 1 · agent: sub\ndone when: `true`\n\n" +

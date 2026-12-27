@@ -12,8 +12,8 @@ import (
 
 	"github.com/iodesystems/dun/internal/acpsys"
 	"github.com/iodesystems/dun/internal/relay"
-	"github.com/iodesystems/dun/internal/testwait"
 	"github.com/iodesystems/dun/internal/tunnel"
+	"github.com/iodesystems/std/testwait"
 )
 
 // hourGate is Link.After for tests: a wait of an hour or more blocks until

@@ -10,8 +10,8 @@ import (
 	"time"
 
 	"github.com/iodesystems/dun/internal/testfixture"
-	"github.com/iodesystems/dun/internal/testwait"
 	"github.com/iodesystems/dun/internal/update/updatetest"
+	"github.com/iodesystems/std/testwait"
 )
 
 const (

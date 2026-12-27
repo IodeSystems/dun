@@ -9,8 +9,8 @@ import (
 
 	"github.com/iodesystems/agentkit/taskgraph"
 
-	"github.com/iodesystems/dun/internal/testwait"
 	"github.com/iodesystems/dun/proto"
+	"github.com/iodesystems/std/testwait"
 )
 
 // An ACP agent proposes through the built-in server: one id for its

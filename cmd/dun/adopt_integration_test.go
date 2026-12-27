@@ -20,8 +20,8 @@ import (
 	"time"
 
 	"github.com/iodesystems/dun/internal/testfixture"
-	"github.com/iodesystems/dun/internal/testwait"
 	"github.com/iodesystems/dun/proto"
+	"github.com/iodesystems/std/testwait"
 )
 
 // The real thing (docs/engine-adoption.md), the upgrade users do: a dund

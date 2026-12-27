@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/iodesystems/dun/internal/testwait"
+	"github.com/iodesystems/std/testwait"
 )
 
 // The fake review engine's knobs (its AgentConfig.Env): the folder it

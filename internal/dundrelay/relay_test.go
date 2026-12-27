@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"github.com/iodesystems/dun/internal/dundpeer"
-	"github.com/iodesystems/dun/internal/testwait"
+	"github.com/iodesystems/std/testwait"
 )
 
 // TestRelayPhase1 is the composition test for docs/multi-host.md "Relay" (spec RL):

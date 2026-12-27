@@ -18,7 +18,7 @@ import (
 	"github.com/gorilla/websocket"
 	"github.com/iodesystems/dun/internal/acpsys"
 
-	"github.com/iodesystems/dun/internal/testwait"
+	"github.com/iodesystems/std/testwait"
 )
 
 func newKey(t *testing.T) ed25519.PrivateKey {

@@ -21,7 +21,7 @@ import (
 
 	"github.com/iodesystems/dun/internal/acpgw"
 	"github.com/iodesystems/dun/internal/dundcli"
-	"github.com/iodesystems/dun/internal/testwait"
+	"github.com/iodesystems/std/testwait"
 )
 
 // Carl (2026-12-18): "Upon upgrade of dun-acp/dun, interrupted sessions

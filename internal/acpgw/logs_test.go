@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/iodesystems/dun/internal/testwait"
+	"github.com/iodesystems/std/testwait"
 )
 
 // homeServer is a gateway with the fake agent and a home, so its sessions'

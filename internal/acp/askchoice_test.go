@@ -11,7 +11,7 @@ import (
 
 	"github.com/iodesystems/dun/proto"
 
-	"github.com/iodesystems/dun/internal/testwait"
+	"github.com/iodesystems/std/testwait"
 )
 
 // The one choice list (docs/acp.md "The choice list"): the keys the desk

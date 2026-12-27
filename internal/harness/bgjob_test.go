@@ -10,7 +10,7 @@ import (
 
 	"github.com/iodesystems/dun/internal/heartbeat"
 	"github.com/iodesystems/dun/internal/procstat"
-	"github.com/iodesystems/dun/internal/testwait"
+	"github.com/iodesystems/std/testwait"
 )
 
 // testHarness is the smallest Harness a background job needs: a store (Notify

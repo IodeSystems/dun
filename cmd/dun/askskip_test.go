@@ -10,8 +10,8 @@ import (
 	"testing"
 
 	"github.com/iodesystems/dun/internal/harness"
-	"github.com/iodesystems/dun/internal/testwait"
 	"github.com/iodesystems/dun/proto"
+	"github.com/iodesystems/std/testwait"
 )
 
 // The engine's ask puts a question's details and its skip on the ask

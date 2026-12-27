@@ -9,7 +9,7 @@ import (
 
 	"github.com/iodesystems/dun/proto"
 
-	"github.com/iodesystems/dun/internal/testwait"
+	"github.com/iodesystems/std/testwait"
 )
 
 // dunctlAsk is a session's `dunctl ask`: a bash (exec) call c1 and

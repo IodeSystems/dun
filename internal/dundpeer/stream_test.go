@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/iodesystems/dun/internal/testwait"
+	"github.com/iodesystems/std/testwait"
 )
 
 // linked pairs a to b and waits until both see the link up with b's hello.

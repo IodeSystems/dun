@@ -11,8 +11,8 @@ import (
 	"github.com/fsnotify/fsnotify"
 
 	"github.com/iodesystems/dun/internal/dunconfig"
-	"github.com/iodesystems/dun/internal/testwait"
 	"github.com/iodesystems/dun/proto"
+	"github.com/iodesystems/std/testwait"
 )
 
 // fakeAfter is the config watch's debounce clock: a timer fires when the

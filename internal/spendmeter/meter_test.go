@@ -12,7 +12,7 @@ import (
 
 	"github.com/iodesystems/agentkit/llm"
 
-	"github.com/iodesystems/dun/internal/testwait"
+	"github.com/iodesystems/std/testwait"
 )
 
 func costed(amount float64, cur string) llm.Usage {

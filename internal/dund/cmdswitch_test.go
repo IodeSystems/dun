@@ -8,8 +8,8 @@ import (
 	"time"
 
 	"github.com/iodesystems/dun/internal/relswitch"
-	"github.com/iodesystems/dun/internal/testwait"
 	"github.com/iodesystems/dun/proto"
+	"github.com/iodesystems/std/testwait"
 )
 
 // reply runs line in session and returns dund's whole reply (its Open

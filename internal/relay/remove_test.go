@@ -12,7 +12,7 @@ import (
 	"time"
 
 	"github.com/iodesystems/dun/internal/acpsys"
-	"github.com/iodesystems/dun/internal/testwait"
+	"github.com/iodesystems/std/testwait"
 )
 
 func (r *inviteRelay) drop(sys string, by ed25519.PrivateKey, members ...ed25519.PublicKey) (int, map[string]any) {

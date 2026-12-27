@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/iodesystems/dun/internal/testwait"
+	"github.com/iodesystems/std/testwait"
 )
 
 // gatedSpawner holds every Spawn until the test lets it go, counting how

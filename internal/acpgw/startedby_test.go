@@ -10,8 +10,8 @@ import (
 	"testing"
 
 	"github.com/iodesystems/dun/internal/hostmodel"
-	"github.com/iodesystems/dun/internal/testwait"
 	"github.com/iodesystems/dun/proto"
+	"github.com/iodesystems/std/testwait"
 )
 
 // modelRow is the gateway source's row for id, nil when there is none.
