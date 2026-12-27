@@ -25,8 +25,10 @@ this overrides the global Planning rule.
   wide). A plain `go test` needs nothing built first: a test that runs dun
   or dunctl runs its own test binary as it, and fetches the pinned old
   releases it runs itself (internal/testfixture, the user cache). No time.Sleep
-  and no go tool in a test (tools/testlint fails on both; wait with
-  internal/testwait). Timings: docs/notes/test-times.md.
+  and no go tool in a test, and no wall-clock deadline but the test's own
+  (tools/testlint fails on each; wait with internal/testwait, which ends
+  at go test's -timeout: busy boxes are allowed to be sluggish). Timings:
+  docs/notes/test-times.md.
 - Branches (Carl 2026-12-17; AGENTS.md has them for any agent): development lands on `dev` (never on main).
   A release is cut as the branch `vX.Y.x` from dev (`make rc-branch
   VERSION=vX.Y`); hardening fixes go there and are merged back into dev at

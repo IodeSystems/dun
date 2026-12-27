@@ -427,3 +427,45 @@ DUN_THINK_BUDGET and others read with os.Getenv, not Config.Getenv), about
 sub-agent files), the ones that write the shared home, and the families
 put back. TestStart_AddedServerStartsInTheBackground (7.3 s) waits out its
 fake server's 5 s timeout by design.
+
+## Busy boxes are allowed to be sluggish (2026-12-26)
+
+CI failed on a different test each run at load averages of 40-130, each
+a 10 s wait running out (agentlimits_test.go:379 "the queued starts to
+settle", conduct_test.go:221 "the reopened run's join", TestManagedDun,
+TestBridgesWatcher, TestConfigEditCarriesTheDesksQuestion/in_the_gap).
+Carl: "We should be acceptable of that - I don't like test timers, but
+busy systems are allowed to be sluggish." And: "We want fast tests and
+fast build/gen steps, but we need to be reasonable about loaded systems."
+
+The rule: a test fails on a wrong state or a hang, never on a slow state;
+the hang is bounded by go test -timeout (tools/gotest.sh: 5m). The
+balance: speed is still the goal and still measured, but by
+tools/testbudget's report (the slowest tests beside the load average at
+the start and the end of the run), not by a pass/fail on a busy box; and
+no wait is longer than the state takes (events return at once, a poll
+starts at 1 ms and doubles to 50 ms). A failure is slower to report (it
+waits to the deadline); a pass is as fast as before.
+
+What changed:
+- internal/testwait: Until, Recv and the new Eventually, After, Ctx and
+  Deadline end at `t.Deadline()` less 20 s (less a quarter of what is left
+  when that is under 80 s), or 4 min with no deadline. Until's and Recv's
+  `limit` is ignored. Never and Within keep their windows.
+- The tests: explicit limits went to 0; a `case <-time.After(N): t.Fatal`
+  is `case <-testwait.After(t)`; a failing `if !testwait.Within(N, ok)` is
+  `testwait.Eventually(t, ok)`; a context deadline for a call is
+  `testwait.Deadline(t)`; a conn's read deadline `testwait.Deadline(t)`.
+  Upper bounds on elapsed time that prove a long wait was skipped (sleep
+  30, a gated start) were widened to well under that wait.
+- tools/testlint: the rules "timer" and "within" (its package doc).
+
+Product timers a loaded box can exceed in a test (a const the test cannot
+widen): internal/harness agentCloseGrace (a var since eaf1cc42, 2 min in
+the harness TestMain). Others a test reaches, left as they are because no
+test has failed on them: internal/procps StatusTimeout and RaglitTimeout
+(2 s), internal/proc KillTermGrace (2 s), internal/acpgw probeTimeout (3
+s), internal/harness guardScanTimeout (3 s), propsTimeout,
+indexProbeTimeout, startsCloseWait and sessionSyncGrace (5 s), streamGrace
+(5 s), internal/oauth logoutLockWait (5 s), internal/dundpeer drainWait (5
+s). Make one a var set wide in a TestMain when a test fails on it.

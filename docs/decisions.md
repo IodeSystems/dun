@@ -11827,3 +11827,29 @@ Decided, for veto:
 - **Favorite in its parent** is a pin in the section
   `chatfav:<parent's key>`, listed under the parent's Favorites; Pin to
   the side bar is the global favorite as before.
+
+## Tests: the test's deadline is the only deadline (Carl 2026-12-26)
+
+CI failed on a different 10 s wait each run at load averages of 40-130.
+"We should be acceptable of that - I don't like test timers, but busy
+systems are allowed to be sluggish." And: "We want fast tests and fast
+build/gen steps, but we need to be reasonable about loaded systems."
+
+- **A test fails on a wrong state or a hang, never on a slow state.** A
+  wait for a state (`testwait.Until`, `Eventually`, `Recv`, `After`,
+  `Ctx`, `Deadline`) ends at the test's own deadline (go test -timeout,
+  `t.Deadline`) less a margin, so the failure names what it waited for
+  before go test panics with every stack. The `limit` argument of Until
+  and Recv is deprecated and ignored.
+- **A window stays a window.** `testwait.Never` and a short
+  `time.After` that proves nothing happens keep their bound: a busy box
+  makes them pass more easily, not fail. A product timeout under test (an
+  injected short one the code must honour) stays too. Each such line says
+  why in a `// testlint:timer <reason>` comment; tools/testlint fails any
+  other time.After, context.WithTimeout/WithDeadline or conn deadline from
+  now in a test, and a failing `testwait.Within`.
+- **Speed stays a goal, measured.** Waits are no longer than the state
+  takes (events first; a poll starts at 1 ms); tools/testbudget reports the
+  slowest tests beside the load average at the run's start and end, and
+  stays report-only (GOTEST_BUDGET_STRICT=1 to gate). Why:
+  docs/notes/test-times.md "Busy boxes are allowed to be sluggish".
