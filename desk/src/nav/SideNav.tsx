@@ -62,7 +62,8 @@ import { itemLabel, itemState, PIN_SECTION, queueOf, type QueueItem } from "../p
 import { isPinned, loadPinned, togglePin, usePinned } from "../pinned";
 import { PinIcon } from "../background/Background";
 import "../projects/projects.css";
-import { groupedNav } from "./grouped";
+import { groupedNav, stepHeld } from "./grouped";
+import { stepsOnYou, stepsWord, type StepWait } from "./waitsteps";
 import { askOfRow, asksByChat, rowAsk, type RowAsk } from "./askrows";
 import { rowCtxs, stateWords } from "./rowstate";
 import { askWait } from "../plans/askwait";
@@ -191,8 +192,12 @@ export function SideNav({ variant, onDone }: SideNavProps) {
     }, undefined) ?? plans.plans.find((p) => !p.finished && p.waitingOn && sessionKey(p.host, p.agent, p.sessionId) === n.key)?.waitingOn;
     if (w) waitWord.set(n.key, shortGoal(w));
   }
+  // Each tracked step that waits on the person with no ask (waitsteps.ts, dund's /plans), by its plan's session's row key.
+  const stepWaits = askSafe("side bar: the steps that wait on you", () => stepsOnYou(plans.plans, plans.asks, plans.askSteps), []);
+  const stepsBy = new Map<string, StepWait[]>();
+  for (const w of stepWaits) stepsBy.set(w.skey, [...(stepsBy.get(w.skey) ?? []), w]);
   const tierOpts = { count, tiers, inUse: use.inUse, sort, seen: seenAt, now: Date.now() };
-  const gr = groupedNav(m, new Set(m.every.filter((n) => askOf(n)?.needs).map((n) => n.key)), new Set(waitWord.keys()), { ...tierOpts, cleared: new Set(m.every.filter((n) => askOf(n)?.mark === "done").map((n) => n.key)) });
+  const gr = groupedNav(m, new Set([...m.every.filter((n) => askOf(n)?.needs).map((n) => n.key), ...stepsBy.keys()]), new Set(waitWord.keys()), { ...tierOpts, cleared: new Set(m.every.filter((n) => askOf(n)?.mark === "done").map((n) => n.key)) });
   const needKeys = new Set(gr.needs.map((n) => n.key));
   // The queue's item in hand (inHand): its session's row is marked too, as its own row is (Carl 2026-12-17).
   const handKey = askSafe("side bar: the item in hand", () => {
@@ -218,6 +223,15 @@ export function SideNav({ variant, onDone }: SideNavProps) {
         </button>
       </AskLayer>
     ) : undefined;
+  // A row in Needs you for a step of its plan (no ask of its own needs the person): Open, the plan at that step.
+  const openStep = (w: StepWait) => done(() => store.openPlans({ host: w.host, session: w.plan, step: w.step }, how));
+  const stepAct = (ws: StepWait[]) => (
+    <AskLayer where="side bar: a step's act">
+      <button type="button" className="navLink navActBtn" title={`Open: ${ws[0].goal ? ws[0].goal + ", " : ""}step ${ws[0].step}, ${ws[0].title}`} onClick={openStep(ws[0])}>
+        Open
+      </button>
+    </AskLayer>
+  );
   // A change of the person's on the row, not confirmed yet: its line says so; refused, Retry is its act (the Asks view's row did this).
   const retryOf = (a: RowAsk | undefined) =>
     a?.pending?.failed && a.pending.retry ? (
@@ -232,6 +246,8 @@ export function SideNav({ variant, onDone }: SideNavProps) {
     const a = askOf(n);
     const need = needKeys.has(n.key);
     const pending = a?.pending ? { text: a.pending.text, failed: a.pending.failed } : undefined;
+    const ws = need && !a?.needs && n.activity !== "waiting" ? stepsBy.get(n.key) : undefined; // in Needs you for its steps alone
+    if (ws) return { mark: "waiting", line: ws[0].title, name: a?.name, state: stepsWord(ws), ctx: ctxs.get(n.key), act: retryOf(a) ?? (a?.pending ? undefined : stepAct(ws)), on: false, dim, pending };
     return { mark: a?.mark, line: a?.line, name: a?.name, state: stateWords(n, a, need ? undefined : waitWord.get(n.key), need, now), ctx: ctxs.get(n.key), act: retryOf(a) ?? (need && !a?.pending ? actOf(n, a) : undefined), on: need && n.key === handKey, dim, pending };
   };
   const listed = [...gr.needs, ...gr.pinned, ...gr.working, ...gr.waiting, ...gr.recent];
@@ -311,7 +327,9 @@ export function SideNav({ variant, onDone }: SideNavProps) {
   const recentN = view === "projects" || m.all === 0 ? 0 : gr.recent.length;
   // The queue's items whose session has no row in Needs you: their own rows there.
   const rest = askSafe("side bar: Needs you", () => queue.filter((it) => it.kind !== "ask" || !needKeys.has(sessionKey(it.a.host, it.a.agent, it.a.sessionId))), []);
-  const needsN = gr.needs.length + rest.length;
+  // The steps whose session has no row in Needs you: their own rows there, held as the rows are.
+  const restSteps = askSafe("side bar: the steps that wait on you", () => stepHeld.order(stepWaits.filter((w) => !needKeys.has(w.skey))), []);
+  const needsN = gr.needs.length + rest.length + restSteps.length;
   const top = useRef<HTMLDivElement>(null);
   useMoreBelow(top);
 
@@ -366,6 +384,17 @@ export function SideNav({ variant, onDone }: SideNavProps) {
                           <ul className="navList">
                             {rest.map((it) => (
                               <QueueRow key={it.key} it={it} on={hand.item === it.key} pinned={isPinned(PIN_SECTION, it.key, asksPins)} onOpen={done(() => store.openQueue(it.key, how))} />
+                            ))}
+                          </ul>
+                        )}
+                      </AskLayer>
+                    )}
+                    {restSteps.length > 0 && (
+                      <AskLayer where="side bar: Needs you">
+                        {() => (
+                          <ul className="navList">
+                            {restSteps.map((w) => (
+                              <StepRow key={w.key} w={w} onOpen={openStep(w)} />
                             ))}
                           </ul>
                         )}
@@ -903,6 +932,20 @@ function QueueRow({ it, on, pinned, onOpen }: { it: QueueItem; on?: boolean; pin
           <PinIcon on={pinned} />
         </button>
       </span>
+    </li>
+  );
+}
+
+/** A step that waits on the person whose session has no row: "<folder>: <step title>", "step 3 waits on you"; a click opens its plan at it. */
+function StepRow({ w, onOpen }: { w: StepWait; onOpen: () => void }) {
+  const what = w.folder ? `${w.folder}: ${w.title}` : w.title;
+  const tip = [what, w.goal, "step " + w.step].filter(Boolean).join(" · ");
+  return (
+    <li className="navQItem navStepItem">
+      <button className="navB navQ" onClick={onOpen} title={tip}>
+        <span className="navT">{what}</span>
+        <span className="navM">{stepsWord([w])}</span>
+      </button>
     </li>
   );
 }

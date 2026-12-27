@@ -8,8 +8,9 @@
 // person beyond a session waiting on it, what is cleared beyond a done or
 // closed session, and what waits on another are the ask layer's and
 // dund's, given here as keys (askrows.ts, askwait.ts, plans' waitingOn,
-// computed through askSafe): with the layer absent or throwing every
-// session is still a row, Needs you its waiting ones.
+// computed through askSafe; a tracked step that waits on the person with
+// no ask, waitsteps.ts, from dund's /plans): with the layer absent or
+// throwing every session is still a row, Needs you its waiting ones.
 //
 // Working and Waiting on others are Active (tiers.ts), split by whose move
 // it is, one count for both. A row's place holds: it changes section only
@@ -29,7 +30,8 @@ export interface Grouped {
   recent: NavSession[]; // the rest, newest first
 }
 
-const newest = (a: NavSession, b: NavSession) => (b.at ?? Infinity) - (a.at ?? Infinity);
+type Held = { key: string; at?: number };
+const newest = (a: Held, b: Held) => (b.at ?? Infinity) - (a.at ?? Infinity) || 0;
 
 /**
  * Where each row sits, held: a row seen for the first time takes the top
@@ -39,17 +41,20 @@ const newest = (a: NavSession, b: NavSession) => (b.at ?? Infinity) - (a.at ?? I
 export class HeldOrder {
   private rank = new Map<string, number>();
   private top = 0;
-  order(ns: NavSession[]): NavSession[] {
+  order<T extends Held>(ns: T[]): T[] {
     const fresh = ns.filter((n) => !this.rank.has(n.key)).sort(newest);
     fresh.forEach((n, i) => this.rank.set(n.key, this.top - fresh.length + i));
     this.top -= fresh.length;
-    const r = (n: NavSession) => this.rank.get(n.key) ?? 0;
+    const r = (n: Held) => this.rank.get(n.key) ?? 0;
     return [...ns].sort((a, b) => r(a) - r(b));
   }
 }
 
 /** The side bar's held order of Needs you, for the page's life (a reload starts it newest first again). */
 export const heldOrder = new HeldOrder();
+
+/** The held order of Needs you's rows for steps no session row holds (waitsteps.ts), for the page's life. */
+export const stepHeld = new HeldOrder();
 
 /**
  * Each Active row's side, Working or Waiting on others, held while the bar
