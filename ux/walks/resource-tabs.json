@@ -7,12 +7,12 @@
     "perf"
   ],
   "role": "the owner of the folder work, at the desk in your browser; you have used it before",
-  "goal": "Open what the assistant made beside the chat, ask about it in its own chat, and keep the main chat as it was.",
+  "goal": "Open what waits on you beside the chat from the chat's details, ask about it in its own chat, and keep the main chat as it was.",
   "sizes": [
     "1440x900",
     "390x844"
   ],
-  "about": "Resource tabs (docs/product.md \"Every resource is a node with its own chat, opened as a tab\"; the resource-tabs mockup) on the perf fixture: a file a message names opened as a tab with its own chat, then the chat's details (Carl 2026-12-26: a drawer from the right on a phone, a panel beside the chat on a desktop) listing what was opened and the post that waits, the post opened from there as a second tab.",
+  "about": "Resource tabs (docs/product.md \"Every resource is a node with its own chat, opened as a tab\"; the resource-tabs mockup) on the perf fixture, through the chat's details (Carl 2026-12-26: a drawer from the right on a phone, a panel beside the chat on a desktop; resources only once opened): the details first, the post that waits under Needs you and Resources empty; the post opened from there as a tab with its own chat; asked about there; back in the chat, the details list the post as opened. The fixture's messages name friday-summary.md without a path, so no message has a file to open.",
   "steps": [
     {
       "id": "the-chat",
@@ -58,20 +58,38 @@
       ]
     },
     {
-      "id": "the-summary-as-a-tab",
-      "promise": "The summary the message names opens beside the chat, with its own chat ready.",
+      "id": "the-details",
+      "promise": "The chat's details: the post that waits on me first; nothing listed as opened yet.",
       "actions": [
         {
           "click": {
-            "role": "link",
-            "name": "friday-summary.md"
+            "role": "button",
+            "name": "This chat's details"
           },
-          "say": "opened friday-summary.md where the assistant's message names it"
+          "say": "opened the chat's details from the button at the right of its title bar"
+        },
+        {
+          "wait_for": "Resources",
+          "timeout_ms": 30000
+        }
+      ]
+    },
+    {
+      "id": "the-post-as-a-tab",
+      "promise": "The post that waits on me opens beside the chat, with its own chat ready.",
+      "actions": [
+        {
+          "click": {
+            "role": "button",
+            "name": "Review",
+            "in": "This chat's details"
+          },
+          "say": "opened the post that waits on me from the details"
         },
         {
           "wait_for": {
             "role": "textbox",
-            "name": "Ask about friday-summary.md"
+            "name": "Ask about team-post.md"
           },
           "timeout_ms": 30000
         }
@@ -79,12 +97,12 @@
     },
     {
       "id": "asking-about-it",
-      "promise": "What I ask about the summary goes to its own chat, and its answer comes there.",
+      "promise": "What I ask about the post goes to its own chat, and its answer comes there.",
       "actions": [
         {
           "click": {
             "role": "textbox",
-            "name": "Ask about friday-summary.md"
+            "name": "Ask about team-post.md"
           }
         },
         {
@@ -102,7 +120,7 @@
           "if": "phone"
         },
         {
-          "wait_for": "Chat about friday-summary.md",
+          "wait_for": "Chat about team-post.md",
           "timeout_ms": 60000
         },
         {
@@ -122,7 +140,7 @@
             "role": "button",
             "name": "work ›"
           },
-          "say": "went back up to the main chat by its name over the summary"
+          "say": "went back up to the main chat by its name over the post"
         },
         {
           "wait_for": {
@@ -133,38 +151,21 @@
       ]
     },
     {
-      "id": "the-details",
-      "promise": "The chat's details: the post that waits on me first, then what I opened from the chat.",
+      "id": "the-details-again",
+      "promise": "The details now list the post under what I opened from the chat.",
       "actions": [
         {
           "click": {
             "role": "button",
             "name": "This chat's details"
           },
-          "say": "opened the chat's details from the button at the right of its title bar"
-        },
-        {
-          "wait_for": "Resources",
-          "timeout_ms": 30000
-        }
-      ]
-    },
-    {
-      "id": "the-post-as-a-second-tab",
-      "promise": "The post that waits on me opens as a second tab; the tabs say how each stands.",
-      "actions": [
-        {
-          "click": {
-            "role": "button",
-            "name": "Review",
-            "in": "This chat's details"
-          },
-          "say": "opened the post that waits on me from the details"
+          "if": "phone",
+          "say": "opened the chat's details again"
         },
         {
           "wait_for": {
-            "role": "textbox",
-            "name": "Ask about team-post.md"
+            "role": "button",
+            "name": "Open team-post.md"
           },
           "timeout_ms": 30000
         }

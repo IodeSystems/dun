@@ -21,10 +21,10 @@ unsure of is your decision.
 
 ## Your goal today — and it is not "use the product"
 
-> I want to read what the assistant made, ask about the summary without
-> filling the main conversation, and see the post that waits on me.
+> I want to see the post that waits on me, and ask about it without
+> filling the main conversation.
 
-You will know it worked when you opened the summary beside the
-conversation, asked "who made the import faster?" about it and got an
-answer there, and then had the post open too, each in its own tab, the
-conversation still on screen.
+You will know it worked when you opened the post beside the conversation,
+asked "who made the import faster?" about it and got an answer there, in
+its own tab, the conversation still on screen, and the chat's list of what
+you opened from it then named the post.

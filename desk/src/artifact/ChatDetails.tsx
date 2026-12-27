@@ -173,7 +173,7 @@ export function ChatDetails({ skey, onDone, onClose, phone }: { skey: string; on
     : undefined;
 
   return (
-    <aside className={"chatDetails" + (phone ? " phone" : "")} aria-label="This chat's details">
+    <aside className={"chatDetails" + (phone ? " cdPhone" : "")} aria-label="This chat's details">
       <div className="cdHead">
         <strong>Details</strong>
         <span className="grow" />

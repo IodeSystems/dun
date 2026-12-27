@@ -280,6 +280,8 @@ describe("the phone", () => {
     expect(head.querySelector('[aria-label^="Windows"]')).toBeNull(); // the count moved into the menu
     act(() => button().click());
     expect(host.querySelector('.pDetails[role="dialog"] .chatDetails')).toBeTruthy();
+    // No class of the phone's own root in it: ".phone" is position: fixed, full width, and drew the drawer over the whole screen.
+    expect(host.querySelector(".pDetails .phone")).toBeNull();
     act(() => host.querySelector<HTMLElement>(".pScrim")!.click());
     expect(host.querySelector(".pDetails")).toBeNull();
     act(() => button().click());
