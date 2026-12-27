@@ -19,7 +19,6 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"runtime"
 	"sort"
 	"strings"
 	"sync"
@@ -313,23 +312,16 @@ func (rm *remote) relay(w http.ResponseWriter, r *http.Request, route, proto str
 	rm.proxy.ServeHTTP(w, r.WithContext(ctx))
 }
 
-// HostStatus is one row of /hosts.
+// HostStatus is one row of /hosts: the host's /agents answer, whole, and
+// what this gateway knows of reaching it. agentsAnswer.Host is the name
+// the host's gateway calls itself; Name is this gateway's name for it.
 type HostStatus struct {
 	Name      string `json:"name"`
 	URL       string `json:"url,omitempty"` // never with the token
 	Self      bool   `json:"self,omitempty"`
 	Reachable bool   `json:"reachable"`
 	Error     string `json:"error,omitempty"`
-	// From the host's /agents:
-	RFDRevision string      `json:"rfdRevision,omitempty"`
-	Home        string      `json:"home,omitempty"`
-	Agents      []AgentInfo `json:"agents"`
-	Version     string      `json:"version,omitempty"`
-	Release     bool        `json:"release,omitempty"`
-	// OS is the host's runtime.GOOS, when its gateway says (the desk
-	// keeps it, for the restart line while the host is down).
-	OS string `json:"os,omitempty"`
-	detectAnswer
+	agentsAnswer
 }
 
 // status asks the far gateway's /agents, at most every probeFresh.
@@ -339,18 +331,16 @@ func (rm *remote) status(ctx context.Context) HostStatus {
 	if !rm.probed.IsZero() && probeNow().Sub(rm.probed) < probeFresh {
 		return rm.last
 	}
-	st := HostStatus{Name: rm.name, URL: rm.url.String(), Agents: []AgentInfo{}}
+	st := HostStatus{Name: rm.name, URL: rm.url.String()}
 	ans, err := rm.probe(ctx)
 	if err != nil {
 		st.Error = err.Error()
 	} else {
 		st.Reachable = true
-		st.RFDRevision, st.Home = ans.RFDRevision, ans.Home
-		st.Version, st.Release, st.OS = ans.Version, ans.Release, ans.OS
-		st.detectAnswer = ans.detectAnswer
-		if ans.Agents != nil {
-			st.Agents = ans.Agents
-		}
+		st.agentsAnswer = ans
+	}
+	if st.Agents == nil {
+		st.Agents = []AgentInfo{}
 	}
 	rm.probed, rm.last = probeNow(), st
 	return st
@@ -510,7 +500,7 @@ func (s *Server) serveHosts(w http.ResponseWriter, r *http.Request) {
 	s.hostsMu.RUnlock()
 	fresh := r.URL.Query().Get("fresh") == "1" // Try again: past the probe cache
 	out := make([]HostStatus, 1+len(names))
-	out[0] = HostStatus{Name: s.Name, Self: true, Reachable: true, RFDRevision: ans.RFDRevision, Home: ans.Home, Agents: ans.Agents, Version: ans.Version, Release: ans.Release, detectAnswer: ans.detectAnswer, OS: runtime.GOOS}
+	out[0] = HostStatus{Name: s.Name, Self: true, Reachable: true, agentsAnswer: ans}
 	var wg sync.WaitGroup
 	for i, n := range names {
 		wg.Add(1)

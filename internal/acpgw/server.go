@@ -132,6 +132,7 @@ type Server struct {
 	push           *pushHub           // Web Push to the person's devices (push.go)
 
 	routes      []hostRoute        // host-scoped routes (hosts.go)
+	api         http.Handler       // gat's routes under /api/ (api.go)
 	hostsMu     sync.RWMutex       // remotes and remoteNames (DELETE /hosts/<name> changes them)
 	remotes     map[string]*remote // the other hosts, by name (hosts.go)
 	remoteNames []string
@@ -222,6 +223,8 @@ func NewServer(cfg Config, token string, logf func(string, ...any)) *Server {
 	s.hostRoute("/push/key", s.servePushKey)            // push.go
 	s.hostRoute("/push/subscriptions", s.servePushSubs) // push.go
 	s.hostRoute("/background", s.serveBackground)       // background.go
+	s.api = s.newAPI()
+	s.setupRoute("/api/", s.serveAPI) // api.go; setup mode is per op there
 	return s
 }
 

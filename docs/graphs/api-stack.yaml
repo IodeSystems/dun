@@ -232,7 +232,8 @@ nodes:
       projects, reviews, asks/yours, push, background, updates, setup,
       models, … Each parses its query or body by hand and writes JSON
       (writeJSON). No schema, no batching, no generated client. Change:
-      /model's function becomes the op model(since, epoch) (b); the lists
+      /model's read (modelRead) also answers the op model(since, epoch)
+      (b, built 2026-12-27); the lists
       the model replaces (sessions, plans, asks/yours, projects) get no op;
       usage, setup and updates become queries, the writes mutations (e);
       the old routes are served until h.
@@ -525,19 +526,25 @@ nodes:
          relevance: "three functions each walked every agent's peers to send a host-wide push", implies: "a second kind of subscriber is one registration, and h removes one kind, not three loops"}
   - id: gatApi
     kind: endpoint
-    status: added
-    phase: b
-    group: Proposed
+    status: current
+    group: dun-acp gateway
     title: "The gateway's API on gat, at /api/: the model, then mutations"
     summary: >-
       One huma API and one gat.Gateway in acpgw, mounted with
       gat.RegisterHuma under the host-scoped route /api/ (so /h/<host>/api/
       relays, and the tunnel carries it), behind s.gate. Host-scoped ops
-      only. b: model(since, epoch); e: mutations and the reads the model
-      will not hold (usage, setup, updates). Every op registers in
-      NewServer (a test counts them). Setup mode: each op it serves says
-      so in its operation's metadata; one huma middleware answers the rest
-      503.
+      only. b: dun { v1 { model(since, epoch) } } (VersionedOnly); e:
+      mutations and the reads the model will not hold (usage, setup,
+      updates). Every op registers in newAPI, from NewServer;
+      StrictRegister(true) panics on a later one. Setup mode: each op it
+      serves says so in its operation's metadata; one huma middleware
+      (setupPolicy) answers the rest 503. No REST op is served. Built
+      2026-12-27 (increment b): dun-acp 538 to 567 packages.
+    source:
+      - {file: internal/acpgw/api.go, symbol: newAPI}
+      - {file: internal/acpgw/api.go, symbol: setupPolicy}
+      - {file: internal/acpgw/api.go, symbol: apiModel}
+      - {file: internal/acpgw/server.go, text: "s.setupRoute(\"/api/\", s.serveAPI)"}
     artifacts:
       - {type: ref, target: "~/local/src/iodesystems/gwag/gw/gat/register.go", title: "gat.Register and gat.RegisterHuma",
          relevance: "how an op registers and how the gateway mounts; a Register after the build is dropped", implies: "gat opens no listener: every surface is an http.Handler on acpgw's mux, behind s.gate; ops register before the build (gwag request 3)"}
@@ -547,15 +554,19 @@ nodes:
          relevance: "the review's 11 findings, accepted", implies: "no op per list route; desk-wide state stays top-level; the connection's own methods stay on ACP"}
   - id: gatSchema
     kind: store
-    status: added
-    phase: b
-    group: Proposed
+    status: current
+    group: dun-acp gateway
     title: "The schema, committed; its diff checked"
     summary: >-
-      The gateway's GraphQL SDL (g.GraphQLSDL) committed in the repo; a Go
-      test fails when the build's SDL differs from the file, so a schema
-      change is a reviewed diff. A field removed or retyped needs a new
-      version (RegisterHumaVersion) while a supported desk reads it.
+      The gateway's GraphQL SDL (GET /api/schema/graphql) committed as
+      internal/acpgw/api.graphql; TestAPISchemaCommitted fails when the
+      build's SDL differs from the file, so a schema change is a reviewed
+      diff. A field removed or retyped needs a new version
+      (RegisterHumaVersion) while a supported desk reads it. Built
+      2026-12-27 (increment b).
+    source:
+      - {file: internal/acpgw/api_test.go, symbol: TestAPISchemaCommitted}
+      - {file: internal/acpgw/api.graphql, text: "type DunV1QueryNamespace"}
     artifacts:
       - {type: ref, target: "~/local/src/iodesystems/gwag/docs/versioning.md", title: "gwag: freeze each version's spec",
          relevance: "a schema change must be seen", implies: "the committed SDL is the frozen spec; the test is the check"}
@@ -810,9 +821,28 @@ edges:
     wire:
       - {file: internal/acpgw/trust.go, text: "s.pushes.publish(topicTrust"}
       - {file: internal/acpgw/hub.go, symbol: publish}
-  - {from: gwMux, to: gatApi, kind: calls, status: added, phase: b, label: "/api/ (a host-scoped route, behind s.gate)"}
-  - {from: gatApi, to: gwRoutes, kind: calls, status: added, phase: b, label: "model(since, epoch): /model's function; e: usage, setup, updates, writes"}
-  - {from: gatApi, to: gatSchema, kind: reads, status: added, phase: b}
+  - from: gwMux
+    to: gatApi
+    kind: calls
+    status: current
+    label: "/api/ (a host-scoped route, behind s.gate)"
+    wire:
+      - {file: internal/acpgw/server.go, text: "s.setupRoute(\"/api/\", s.serveAPI)"}
+  - from: gatApi
+    to: gwRoutes
+    kind: calls
+    status: current
+    label: "model(since, epoch): /model's read (modelRead); e: usage, setup, updates, writes"
+    wire:
+      - {file: internal/acpgw/api.go, text: "s.modelRead(ctx, in.Since, in.Epoch)"}
+  - from: gatApi
+    to: gatSchema
+    kind: reads
+    status: current
+    label: "TestAPISchemaCommitted compares the build's SDL to it"
+    wire:
+      - {file: internal/acpgw/api.go, text: "api.graphql; api_test.go compares it"}
+      - {file: internal/acpgw/api_test.go, text: "os.ReadFile(apiSchemaFile)"}
   - {from: deskApi, to: gatSchema, kind: reads, status: added, phase: b, label: "generated from the committed SDL"}
   - {from: deskApi, to: deskNet, kind: calls, status: added, phase: b, label: "one JSON-array batch per host per tick"}
   - {from: deskCalls, to: deskApi, kind: calls, status: added, phase: b, label: "when the path to the host serves /api/"}

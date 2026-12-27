@@ -80,19 +80,25 @@ type modelDelta struct {
 	Gone string        `json:"gone,omitempty"`
 }
 
-// modelAnswer is /model's answer and the push's body.
+// modelAnswer is /model's answer and the gat query model's (api.go).
 type modelAnswer struct {
 	Host     string         `json:"host"`
 	Schema   int            `json:"schema,omitempty"`
 	Epoch    string         `json:"epoch"`
 	Seq      uint64         `json:"seq"`
 	Snapshot bool           `json:"snapshot,omitempty"`
-	Reset    bool           `json:"reset,omitempty"`
 	Records  []proto.Record `json:"records,omitempty"`
 	Deltas   []modelDelta   `json:"deltas,omitempty"`
+}
+
+// modelPush is the _dun/model push's body: an answer, a reset, or setup.
+type modelPush struct {
+	modelAnswer
+	// Reset: the desk reads the model again (dund restarted: a new epoch).
+	Reset bool `json:"reset,omitempty"`
 	// Setup is pushed when the host enters setup mode (not up: what the
 	// desk draws) or leaves it (up: read the model and the agents again);
-	// setup.go. Never in /model's answer.
+	// setup.go.
 	Setup *DundStatus `json:"setup,omitempty"`
 }
 
@@ -129,25 +135,42 @@ func (s *Server) serveModel(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "GET", http.StatusMethodNotAllowed)
 		return
 	}
-	sock := s.msg.dund()
-	if sock == "" {
-		http.Error(w, "the host's model is dund's, and dund is not running", http.StatusServiceUnavailable)
+	since, _ := strconv.ParseUint(r.URL.Query().Get("since"), 10, 64)
+	a, err := s.modelRead(r.Context(), since, r.URL.Query().Get("epoch"))
+	if err != nil {
+		http.Error(w, err.Error(), err.code)
 		return
 	}
-	since, _ := strconv.ParseUint(r.URL.Query().Get("since"), 10, 64)
-	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+	writeJSON(w, http.StatusOK, a)
+}
+
+// modelErr is why modelRead has no answer, and the HTTP status it is.
+type modelErr struct {
+	code int
+	msg  string
+}
+
+func (e *modelErr) Error() string { return e.msg }
+
+// modelRead asks dund for the model: a snapshot (since 0, or epoch not
+// dund's), or the deltas after since in epoch. GET /model and the gat
+// query model (api.go) both answer with it.
+func (s *Server) modelRead(ctx context.Context, since uint64, epoch string) (modelAnswer, *modelErr) {
+	sock := s.msg.dund()
+	if sock == "" {
+		return modelAnswer{}, &modelErr{http.StatusServiceUnavailable, "the host's model is dund's, and dund is not running"}
+	}
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	ev, err := dundAsk(ctx, sock, &proto.ModelGet{Since: since, Epoch: r.URL.Query().Get("epoch")})
+	ev, err := dundAsk(ctx, sock, &proto.ModelGet{Since: since, Epoch: epoch})
 	if err != nil {
-		http.Error(w, "dund: "+err.Error(), http.StatusBadGateway)
-		return
+		return modelAnswer{}, &modelErr{http.StatusBadGateway, "dund: " + err.Error()}
 	}
 	rep, ok := ev.Payload.(*proto.ModelReply)
 	if !ok {
-		http.Error(w, "dund does not keep the host's model (an older dund)", http.StatusBadGateway)
-		return
+		return modelAnswer{}, &modelErr{http.StatusBadGateway, "dund does not keep the host's model (an older dund)"}
 	}
-	writeJSON(w, http.StatusOK, s.answerOf(*rep))
+	return s.answerOf(*rep), nil
 }
 
 // startModel follows dund's model and keeps the gateway source in it,
@@ -286,7 +309,7 @@ func (s *Server) watchModelLogs(lw *modelLogs, stop <-chan struct{}) {
 }
 
 // pushModel sends a to every desk that asked for the pushes (hub.go).
-func (s *Server) pushModel(a modelAnswer) {
+func (s *Server) pushModel(a modelPush) {
 	s.pushes.publish(topicModel, notification(noteModel, a))
 }
 
@@ -456,11 +479,11 @@ func (s *Server) followOnce(sock string, stop <-chan struct{}) error {
 			h.mu.Unlock()
 			switch {
 			case reset:
-				s.pushModel(modelAnswer{Host: s.Name, Schema: rep.Schema, Epoch: rep.Epoch, Seq: rep.Seq, Reset: true})
+				s.pushModel(modelPush{modelAnswer: modelAnswer{Host: s.Name, Schema: rep.Schema, Epoch: rep.Epoch, Seq: rep.Seq}, Reset: true})
 			case len(rep.Deltas) > 0:
 				a := s.answerOf(*rep)
 				a.Records = nil
-				s.pushModel(a)
+				s.pushModel(modelPush{modelAnswer: a})
 			}
 			if first {
 				s.setup.setLive(true)

@@ -7058,9 +7058,11 @@ than refused. agents.json's shared-process agents are not pinned.
 (`install: ["dun"]` and the setup guides, when nothing is found), and
 `install` (the managed dun's install: `state`, `version`, `done`,
 `total`, `error`) to each agent's `kind`, `version`, `path`, `source`,
-`label`, `default` and `setup`. `/hosts` carries them for each host, and
-the hostless app's `/hosts` (relay/app.ts) passes them through, so all of
-it works relayed. `POST /h/<host>/agents/refresh`, `.../default {"id"}`
+`label`, `default` and `setup`. Each `/hosts` row embeds the host's
+`/agents` answer whole (hosts.go `HostStatus` embeds `agentsAnswer`;
+its `host` is the name the host calls itself, `name` this gateway's name
+for it), and the hostless app's `/hosts` (relay/app.ts) spreads it the
+same way, so all of it works relayed. `POST /h/<host>/agents/refresh`, `.../default {"id"}`
 and `.../install {"kind": "dun"}` (asynchronous; the desk polls
 `/agents`) answer with the new state.
 
@@ -8045,6 +8047,55 @@ Three notes go to every desk that asked, not to one session's desks:
   lock).
 - **The next kind of subscriber** (a gat subscription,
   docs/notes/api-stack.md increment d) registers on the same hub.
+
+## The typed API (as built)
+
+gat (github.com/iodesystems/gwag/v2/gw/gat, v2.12.0) in the gateway,
+2026-12-27: docs/notes/api-stack.md increment b; decisions.md "gat in
+the gateway: the query model"; code
+internal/acpgw/api.go.
+
+- **One host-scoped route, `/api/`** (a `setupRoute`), behind `s.gate`.
+  Served under it: `POST /api/graphql` (one document, or a JSON array of
+  documents, gat's batch, answered as an array in the same order), `GET
+  /api/graphql` and `GET /api/schema/{graphql,openapi}`. `/h/<host>/api/…`
+  is relayed to that host's gateway by the host routing, as every
+  host-scoped route; an older gateway, or an older one on the path,
+  answers 404 (it relays only the routes it registered).
+- **The ops.** One so far: the query `dun { v1 { model(since: Long,
+  epoch: String) } }`, the answer GET `/model?since=&epoch=` gives, from
+  the same read of dund (`modelRead`). `seq`, `schema` and a record's
+  `version` are `Long`: a decimal string. A record's `body` and a
+  pending's `op` are `JSON`. The query answers no `reset` and no `setup`:
+  those are the `_dun/model` push's (`modelPush`).
+- **Only `dun.v1.op`** (`VersionedOnly`): a desk names the version it was
+  built against, so a later version (`RegisterHumaVersion`) does not
+  change what an older desk reads.
+- **Every op registers in `newAPI`** (from `NewServer`), before
+  `gat.RegisterHuma` builds the schema. `StrictRegister(true)`: a later
+  `Register` panics, naming the op.
+- **Setup mode is per op.** An op setup mode serves sets
+  `Metadata["dun.servedInSetup"]: true`; one huma middleware
+  (`setupPolicy`) answers every other op in setup mode with 503, which a
+  GraphQL field gets as its error with `extensions.status` 503. gat runs
+  huma middleware on its in-process calls. `model` is not served in setup
+  mode, as `/model` is not. The route table is not copied.
+- **No REST op is served.** Each op is a huma operation with a REST path
+  on the API's own mux, but `/api/` passes that mux only paths under
+  `/api/`, and no op path is there.
+- **The schema is committed**: internal/acpgw/api.graphql.
+  `TestAPISchemaCommitted` fails when the build's SDL differs, and names
+  the commands: `DUN_UPDATE_GOLDEN=1 go test ./internal/acpgw/ -run
+  TestAPISchemaCommitted`, then the desk's documents.
+- **Cost**: dun-acp's `go list -deps` went from 538 to 567 packages: 11
+  of graphql-go (IodeSystems/graphql-go/v3), 8 of huma, 6 of gwag (gat,
+  ir, ir/oas and three internal), 4 of nhooyr.io/websocket. No grpc,
+  protobuf, connect or kin-openapi.
+- **Tests** (internal/acpgw/api_test.go): model equals `/model`'s
+  snapshot and since answers, at `/api/graphql` and `/h/<this
+  host>/api/graphql`, alone and in a batch of two; relayed to another
+  host; gated; no REST op; the setup policy, an op marked and one not; in
+  setup mode the query model's 503 (setup_test.go inSetupMode).
 
 ## Claude's sessions in the desk (as built)
 

@@ -12158,3 +12158,29 @@ at each call, and a gat subscription would have been a fourth walk.
   stalled desk dropped while another gets every publish, and through the
   gateway a desk registered at initialize, sent PushTrust's note, and
   unregistered on close, with a desk that did not ask sent nothing.
+
+## gat in the gateway: the query model (2026-12-27)
+
+Increment b of docs/notes/api-stack.md ("The API stack: gat's read
+surface is the model", above), on gwag v2.12.0. Decided in building it,
+where the plan left it open:
+
+- **The namespace is `dun`, and only `dun.v1.op` is served**
+  (`VersionedOnly`). gat renders each op twice by default, at `ns.op`
+  (the latest version) and `ns.v1.op`. A hostless desk is a versioned
+  bundle that may be older than the host: it names the version it was
+  built against, so a later version changes nothing it reads. One way.
+- **The query answers no `reset` and no `setup`.** They were fields of
+  modelAnswer that `/model` never sent; they are the push's
+  (`modelPush` embeds modelAnswer: the push's JSON is unchanged), so the
+  schema says what the query answers.
+- **No REST op.** huma gives each op a REST path; `/api/` passes the
+  API's mux only paths under `/api/`, where no op path is, so `/model` is
+  served once (the old route) and the op once (GraphQL).
+- **gat sends `seq` as `Long`, a decimal string.** dund's seq is a
+  uint64; the desk reads it as a number (below 2^53).
+- **HostStatus embeds agentsAnswer whole**: a `/hosts` row now also
+  carries `host` (the name the host calls itself) and always
+  `rfdRevision` and `home` (empty for a host not reached). The hostless
+  app's `/hosts` spreads the answer the same way, so it also passes
+  `os`, which it dropped.

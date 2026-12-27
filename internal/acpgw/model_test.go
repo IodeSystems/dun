@@ -53,14 +53,14 @@ func realDund(t *testing.T, sock string) (stop func()) {
 }
 
 // modelNote reads the desk's messages until a _dun/model push ok accepts.
-func modelNote(t *testing.T, d *desk, ok func(modelAnswer) bool) modelAnswer {
+func modelNote(t *testing.T, d *desk, ok func(modelPush) bool) modelPush {
 	t.Helper()
 	for range 400 {
 		g := d.next()
 		if g.Method != noteModel {
 			continue
 		}
-		var a modelAnswer
+		var a modelPush
 		if err := json.Unmarshal(g.Params, &a); err != nil {
 			t.Fatal(err)
 		}
@@ -69,10 +69,10 @@ func modelNote(t *testing.T, d *desk, ok func(modelAnswer) bool) modelAnswer {
 		}
 	}
 	t.Fatalf("no %s push", noteModel)
-	return modelAnswer{}
+	return modelPush{}
 }
 
-func putsChat(a modelAnswer, id string, state string) bool {
+func putsChat(a modelPush, id string, state string) bool {
 	for _, d := range a.Deltas {
 		if d.Put != nil && d.Put.ID == id {
 			c, _ := d.Put.Chat()
@@ -113,7 +113,7 @@ func TestModelServedPushedAndTheGatewaySource(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.modelMark()
-	a := modelNote(t, d, func(a modelAnswer) bool { return putsChat(a, "owner-1", "") })
+	a := modelNote(t, d, func(a modelPush) bool { return putsChat(a, "owner-1", "") })
 	if a.Host != s.Name || a.Epoch == "" || a.Seq == 0 {
 		t.Fatalf("the push: %+v", a)
 	}
@@ -154,7 +154,7 @@ func TestModelServedPushedAndTheGatewaySource(t *testing.T) {
 	// nothing and pushes nothing.
 	stop()
 	realDund(t, sock)
-	r := modelNote(t, d, func(a modelAnswer) bool { return a.Reset })
+	r := modelNote(t, d, func(a modelPush) bool { return a.Reset })
 	if r.Epoch == a.Epoch {
 		t.Fatalf("a restarted dund keeps its epoch: %+v", r)
 	}
@@ -168,7 +168,7 @@ func TestModelServedPushedAndTheGatewaySource(t *testing.T) {
 			return
 		}
 	}
-	modelNote(t, d, func(x modelAnswer) bool { return x.Epoch == r.Epoch && putsChat(x, "owner-1", "") })
+	modelNote(t, d, func(x modelPush) bool { return x.Epoch == r.Epoch && putsChat(x, "owner-1", "") })
 }
 
 func itoa(n uint64) string { b, _ := json.Marshal(n); return string(b) }
@@ -202,11 +202,11 @@ func TestModelRenameIsPutAtOnce(t *testing.T) {
 	d.promptAll(sid, "hello there")
 	s.startModel() // its first put: the session as it is
 	id := "fake:" + sid
-	modelNote(t, d, func(a modelAnswer) bool { return putsChat(a, id, "") })
+	modelNote(t, d, func(a modelPush) bool { return putsChat(a, id, "") })
 	if code, b := postJSON(t, hs.URL+"/sessions/rename", `{"agent":"fake","sessionId":"`+sid+`","title":"Login fix"}`); code != 200 {
 		t.Fatalf("rename: %d %s", code, b)
 	}
-	modelNote(t, d, func(a modelAnswer) bool {
+	modelNote(t, d, func(a modelPush) bool {
 		for _, x := range a.Deltas {
 			if x.Put != nil && x.Put.ID == id {
 				c, _ := x.Put.Chat()
@@ -269,7 +269,7 @@ func TestModelALogWrittenOutsideIsWatched(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(s.Home, "logs", "fake", logFileName(sid)), b, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	modelNote(t, d, func(a modelAnswer) bool { return putsChat(a, "fake:"+sid, "") })
+	modelNote(t, d, func(a modelPush) bool { return putsChat(a, "fake:"+sid, "") })
 }
 
 // logsWatchErr is why s does not watch its logs (armModelLogs).
@@ -339,7 +339,7 @@ func TestModelLogsWithNoWatchStillSeen(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(s.Home, "logs", "fake", logFileName(sid)), b, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	modelNote(t, d, func(a modelAnswer) bool { return putsChat(a, "fake:"+sid, "") })
+	modelNote(t, d, func(a modelPush) bool { return putsChat(a, "fake:"+sid, "") })
 
 	can.Store(true)
 	testwait.Until(t, "the logs watched once a watch can be made", 0, func() bool { return logsWatchErr(s) == nil })

@@ -2,8 +2,8 @@
 
 source: Carl 2026-12-27, the brief for the architecture review of the API
 stack; the review (ARC-2, 11 findings) and Carl's answer to it. Read on
-dev at 98bfe962; gwag read at 903fdd7b. Docs and graphs only: nothing is
-built.
+dev at 98bfe962; gwag read at 903fdd7b. Increments a and b are built
+(below).
 
 Carl: "We have a client server API, and we love typed and batched API
 calls - I figured we would use trust link for transport and gwag/gat for
@@ -30,8 +30,8 @@ History: gwag was dund's API (internal/dundapi: huma + gat at /api/v1 and
 /api/graphql, 130aaca8, 2026-10-21) until it went with the web client
 (08e29b1f, 2026-12-12; decisions.md "The web client, dund's remote access
 and the native app are removed"). dun-acp was then built on ACP and
-hand-written routes; gat was not weighed for it. dun's go.mod has no gwag
-today.
+hand-written routes; gat was not weighed for it. dun's go.mod had no gwag
+until increment b (gwag v2.12.0, 2026-12-27).
 
 ## Inventory (today)
 
@@ -134,14 +134,19 @@ Does not:
   brought proto service, compiling descriptors) and grpc_routes.go (only
   codes, status and metadata, which connect also has); kin-openapi from
   gat.go, openapi.go and register.go. dun serves no gRPC: gwag request 4
-  (below) makes the gRPC surface and OpenAPI ingest opt-in, so gat's core
-  adds about 60.
-- **WebSocket timers are fixed**: graphql_ws.go gives connection_init 3 s
-  and each write 5 s (gwag request 1).
-- **The origin is gat's**: graphql_ws.go accepts with nhooyr's default
+  (below) makes the gRPC surface and OpenAPI ingest opt-in. Landed in
+  v2.12.0 (gw/gat/grpcgat, gw/ir/oas); measured with b, gat's core adds
+  29 to dun-acp (538 to 567 packages: graphql-go 11, huma 8, gwag 6,
+  nhooyr.io/websocket 4; no grpc, protobuf, connect or kin-openapi).
+- **WebSocket timers were fixed**: graphql_ws.go gave connection_init 3 s
+  and each write 5 s (gwag request 1; v2.12.0: `WSInitTimeout`,
+  `WSWriteTimeout`).
+- **The origin was gat's**: graphql_ws.go accepted with nhooyr's default
   origin check (Origin == Host, or OriginPatterns), which the embedder
-  cannot set (gwag request 2).
-- `Register` after the build is dropped without an error (gwag request 3).
+  could not set (gwag request 2; v2.12.0: `WSOriginPatterns`,
+  `WSSkipOriginCheck`).
+- `Register` after the build was dropped without an error (gwag request
+  3; v2.12.0: `StrictRegister(true)` panics, naming the op).
 
 ## The review, and what changed
 
@@ -283,9 +288,9 @@ what each changed here:
   binary is dund, the engine and `dun acp`, so gat's packages would land
   in every engine; Stage 2b's bulk is proto; the admin calls are few
   (share.list). Revisit gat in dund when dund is its own binary or its
-  cost is measured. With gwag request 4, gat's core adds about 60
-  packages instead of 187 (measured above), which makes that revisit
-  cheaper.
+  cost is measured. With gwag request 4 (v2.12.0), gat's core adds 29
+  packages to dun-acp instead of 187 (measured with b), which makes that
+  revisit cheaper.
 - **Stage 2b carries proto on a link stream.** One stream type whose
   `st.data` carries dund's proto Commands and Events as they are, with
   proto as the schema (proto.Version) and resume by seq (Subscribe) after
@@ -309,16 +314,17 @@ older host or through an older gateway, an old dund peer.
   the three pushes publish to it; ACP desk connections register at
   initialize. No wire change: the same messages to the same desks. No
   gwag change.
-- **b. gat in the gateway: `model(since, epoch)`.** `/api/` mounted;
-  every op registered in NewServer, with a test that counts them (gat
-  drops a late Register without an error: gwag request 3 makes that
-  test unneeded); the per-op setup middleware; the SDL committed and a Go
-  test that fails when the build's SDL differs; the desk's fetcher,
+- **b. gat in the gateway: `model(since, epoch)`.** Built 2026-12-27
+  (internal/acpgw api.go; docs/dun-acp.md "The typed API (as built)"),
+  on gwag v2.12.0: `/api/` mounted; every op registered in NewServer,
+  with `StrictRegister(true)` (a late Register panics, naming the op), so
+  no test counts them; the per-op setup middleware; the SDL committed and
+  a Go test that fails when the build's SDL differs; the desk's fetcher,
   batcher and generated documents, and a desk test that fails when they
   are stale; the desk's per-host choice by the path. HostStatus embeds
-  agentsAnswer. Rollback: the desk treats `/api/` as absent. No gwag
-  change needed; gwag request 4 (a light gat core) should land first if
-  it can, so dun-acp gains about 60 packages, not 187.
+  agentsAnswer. Rollback: the desk treats `/api/` as absent. gwag
+  request 4 landed first: dun-acp gains 29 packages (538 to 567), not
+  187.
 - **c. The side bar's facts in the model.** The gateway source puts them
   as records; the desk's side bar reads the model store. `_dunacp/sessions`
   is still sent to a desk that asks. No gat change, no gwag change.
@@ -350,14 +356,14 @@ dun does not edit gwag; each goes to its owner with the file, the lines
 and a proposed API:
 
 1. Settable WebSocket deadlines (connection_init 3 s, each write 5 s
-   today). Needed by d.
-2. The embedder owns the origin check (nhooyr's accept forces Origin ==
-   Host today). Needed by d.
-3. A Register after the build fails loudly. Wanted by b (until then, a
-   count test).
+   before). Needed by d. Landed in v2.12.0.
+2. The embedder owns the origin check (nhooyr's accept forced Origin ==
+   Host). Needed by d. Landed in v2.12.0.
+3. A Register after the build fails loudly. Wanted by b. Landed in
+   v2.12.0 (`StrictRegister`); b uses it instead of a count test.
 4. A light core: the gRPC/Connect surface and OpenAPI ingest opt-in
-   (187 packages to about 60). Wanted before b; it also makes gat in dund
-   cheaper to revisit.
+   (187 packages to 29, measured with b). Landed in v2.12.0; it also
+   makes gat in dund cheaper to revisit.
 
 ## Decided (the first proposal's open questions)
 
@@ -390,6 +396,7 @@ and a proposed API:
   and updates).
 - link.go keeps up to 1024 answered replies of up to 16 MiB (maxFrame).
 - gat drops a Register made after the build without an error: every op
-  registers in NewServer, with a test that counts them (gwag request 3).
-- remote.status copies agentsAnswer field by field into HostStatus: embed
-  it (increment b).
+  registers in NewServer, and `StrictRegister(true)` (gwag v2.12.0)
+  panics on a later one.
+- remote.status copied agentsAnswer field by field into HostStatus:
+  embedded with b.

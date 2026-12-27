@@ -213,6 +213,11 @@ reads `/model` once on first use, on a reset or gap, and when the
 connection that carries the pushes opens again (the changes after its
 seq, a snapshot on a gap); nothing on a timer.
 
+The gateway's gat API answers the same read as the query
+`dun { v1 { model(since, epoch) } }` at `/h/<host>/api/graphql`
+(docs/dun-acp.md "The typed API (as built)"): one read of dund
+(acpgw modelRead) for both, so no second copy of the model's state.
+
 ## The desk's store
 
 desk/src/model/store.ts keeps records by id, per host, with the host's

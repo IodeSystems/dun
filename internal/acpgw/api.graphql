@@ -1,0 +1,78 @@
+schema {
+  query: Query
+}
+
+directive @export(as: String!) on FIELD
+
+directive @derived(operationId: String) on FIELD_DEFINITION | OBJECT | INPUT_OBJECT | INPUT_FIELD_DEFINITION | ENUM | SCALAR | UNION | INTERFACE | ARGUMENT_DEFINITION
+
+type DunQueryNamespace {
+  v1: DunV1QueryNamespace!
+}
+
+type DunV1QueryNamespace {
+  model(
+    """The epoch the desk's seq is in; another one gets a snapshot."""
+    epoch: String
+    """The seq the desk has; 0 (or none) for a snapshot."""
+    since: Long
+  ): dun_ModelAnswer @derived(operationId: "model")
+}
+
+"""Untyped JSON value (used as a fallback for OpenAPI schemas that can't be mapped exactly)."""
+scalar JSON
+
+"""64-bit integer encoded as a decimal string to preserve precision past 2^53. Accepts a JSON number or a decimal string as input."""
+scalar Long
+
+type Query {
+  dun: DunQueryNamespace!
+}
+
+type dun_ModelAnswer {
+  deltas: [dun_ModelDelta!]
+  epoch: String!
+  host: String!
+  records: [dun_Record!]
+  schema: Long
+  seq: Long!
+  snapshot: Boolean
+}
+
+type dun_ModelDelta {
+  gone: String
+  put: dun_Record
+  seq: Long!
+}
+
+type dun_Pending {
+  at: String!
+  by: dun_Principal!
+  error: String
+  kind: String!
+  op: JSON
+  what: String
+}
+
+type dun_Principal {
+  host: String
+  id: String!
+  kind: String!
+  name: String
+}
+
+type dun_Record {
+  access: [dun_Principal!]
+  at: String!
+  body: JSON
+  by: dun_Principal!
+  host: String
+  id: String!
+  kind: String
+  owner: dun_Principal!
+  pending: dun_Pending
+  source: String
+  state: String
+  type: String!
+  version: Long!
+}

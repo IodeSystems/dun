@@ -285,6 +285,10 @@ func inSetupMode(t *testing.T, hs *httptest.Server, problem string) DundStatus {
 			t.Fatalf("%s in setup mode: %d %s", p, code, body)
 		}
 	}
+	// The gat query model too, by its op's policy (api.go setupPolicy).
+	if g := gql(t, hs, "/api/graphql", modelVars(0, ""))[0]; len(g.Errors) != 1 || g.Errors[0].Extensions["status"] != float64(http.StatusServiceUnavailable) || !strings.Contains(g.Errors[0].Message, "setup mode") {
+		t.Fatalf("the query model in setup mode: %+v", g)
+	}
 	return *a.Dund
 }
 
@@ -407,11 +411,11 @@ func TestSetupAutoStartsDund(t *testing.T) {
 
 	d := deskDial(t, hs)
 	h.kill(t) // its socket stays, answering nothing
-	down := modelNote(t, d, func(a modelAnswer) bool { return a.Setup != nil && !a.Setup.Up })
+	down := modelNote(t, d, func(a modelPush) bool { return a.Setup != nil && !a.Setup.Up })
 	if down.Setup.State != "starting" || down.Setup.Detail != "Starting dund." || down.Setup.Action != "setup" {
 		t.Fatalf("the push when dund died: %+v", down.Setup)
 	}
-	modelNote(t, d, func(a modelAnswer) bool { return a.Setup != nil && a.Setup.Up })
+	modelNote(t, d, func(a modelPush) bool { return a.Setup != nil && a.Setup.Up })
 	if code, _, body := get(t, hs, "/model", nil); code != 200 {
 		t.Fatalf("/model after dund was started again: %d %s", code, body)
 	}
@@ -423,8 +427,8 @@ func TestSetupAutoStartsDund(t *testing.T) {
 	// new start.
 	waitSetup(t, hs, "up, the start done", func(st DundStatus) bool { return st.Up })
 	h.kill(t)
-	modelNote(t, d, func(a modelAnswer) bool { return a.Setup != nil && !a.Setup.Up && a.Setup.State == "starting" })
-	modelNote(t, d, func(a modelAnswer) bool { return a.Setup != nil && a.Setup.Up })
+	modelNote(t, d, func(a modelPush) bool { return a.Setup != nil && !a.Setup.Up && a.Setup.State == "starting" })
+	modelNote(t, d, func(a modelPush) bool { return a.Setup != nil && a.Setup.Up })
 	waitSetup(t, hs, "up, the start done", func(st DundStatus) bool { return st.Up }) // its wake has seen it, too
 	if _, _, starts := s.counts(); starts != 3 {
 		t.Fatalf("starts of dund: %d, want 3", starts)
