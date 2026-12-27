@@ -9,6 +9,7 @@ edit another repo unless the owner (Carl) says so. The procedure is the
 |---|---|---|---|---|
 | agentkit | Go module (engine) | `go.mod` | agentkit-f2 (changes go through it, not committed by dun) | — |
 | openai-claude-api-shim | Go module (dun imports it directly) | `go.mod` | agentkit-f2 | — |
+| std | Go module (the house stdlib: `std/testwait` in tests, `std/testlint` in tools/testlint) | `go.mod` | the std repo (IodeSystems/std; changes go there, then a tag) | — |
 | poly-lsp-mcp | binary, spawned (shared daemon) | `release/supported.go` + `release/deps.json` | poly-lsp-mcp-1c | poly-lsp-mcp |
 | raglit | binary, spawned | same | raglit-a4 | raglit |
 | corrallm | the gateway, not pinned | — | corrallm-2c | — |
@@ -21,6 +22,9 @@ removed").
 
 - `go.mod`: the agentkit version dun compiles against. A `replace` to
   `../agentkit` is never committed (worktrees cannot resolve it, `decisions.md`).
+  The same for std (`github.com/iodesystems/std`, public: no GOPRIVATE or
+  token; the local proxy and proxy.golang.org serve its tags). testwait
+  lives there now (decisions.md "testwait and testlint live in std").
 - `supported.go` `Min`: the oldest tool version dun works with. Raise it only
   when dun starts depending on a flag or behaviour. The comment beside it
   names that dependency.

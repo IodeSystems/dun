@@ -11853,3 +11853,22 @@ build/gen steps, but we need to be reasonable about loaded systems."
   slowest tests beside the load average at the run's start and end, and
   stays report-only (GOTEST_BUDGET_STRICT=1 to gate). Why:
   docs/notes/test-times.md "Busy boxes are allowed to be sluggish".
+
+## testwait and testlint live in std (Carl 2026-12-26)
+
+The house stdlib `github.com/iodesystems/std` (public; the canon's
+patterns/stdlib.md, STD-1..6; Carl: "Yes to 1,2,3") took dun's two test
+packages as its first, rule X-TEST, at v0.1.0. dun is the first adopter:
+
+- **testwait:** every test imports `github.com/iodesystems/std/testwait`;
+  internal/testwait is removed. Same API and behaviour (a wait ends at the
+  test's deadline), the deprecated `limit` arguments kept for the move.
+- **testlint:** tools/testlint is one test calling `testlint.Check(t,
+  testlint.Config{Root: "../..", Allow: "allow.txt"})`. The rules (sleep,
+  gotool, timer, within), their messages and the allow-file format are
+  std's, as dun had them; allow.txt (dun's reviewed exceptions) stays here.
+  dun has no rules of its own.
+- **Pinned like agentkit:** `go.mod` (docs/dependencies.md). A change to a
+  rule is a std release first, then `go get` here; a fix made in dun's copy
+  no longer stays in dun.
+

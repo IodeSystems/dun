@@ -460,6 +460,12 @@ What changed:
   30, a gated start) were widened to well under that wait.
 - tools/testlint: the rules "timer" and "within" (its package doc).
 
+Where it lives now (2026-12-26, the same day): testwait and the testlint
+rules moved to the house stdlib, `github.com/iodesystems/std` (v0.1.0):
+tests import `github.com/iodesystems/std/testwait`, and tools/testlint is
+one test calling `std/testlint.Check` with dun's allow.txt. internal/testwait
+is gone; its API, the deprecated `limit` arguments included, is unchanged.
+
 Product timers a loaded box can exceed in a test (a const the test cannot
 widen): internal/harness agentCloseGrace (a var since eaf1cc42, 2 min in
 the harness TestMain). Others a test reaches, left as they are because no
