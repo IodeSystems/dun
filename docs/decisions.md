@@ -12230,10 +12230,21 @@ Decided in building it, where the plan left it open:
   hold one fact (a loop) in two shapes, the host's list and the chat's
   `loops`. Not `Listed`: a Listed row makes no chat at all, and it merges
   with OR, so it would take the ask from a session dund lists.
-- **An older dund does not know `FactsOnly`**: on a new gateway with an
-  old dund, such a row derives as any row, so an attached review session
-  that works can show as an ask until dund is restarted on the new
-  build. Nothing is lost; something may be added.
+- **Only a dund that says it reads them gets them:
+  `ModelReply.ReadsFactsOnly`.** An older dund derives a FactsOnly row
+  as any row (an attached review that works would be an ask), and drops
+  the chat's side bar facts. dund outlives the gateway (Carl's runs an
+  older build while the gateway updates). The signal is in the model's
+  own reply, which dund's model (hostmodel Store) makes: the follower
+  reads it from the first reply of each follow, the same reply that
+  brings a new epoch, so a dund restarted onto another build is read
+  again at once. Not HelloReply: that is dund's build and upgrade, asked
+  on another connection; not `schema`: a bump makes every reader read
+  snapshots, and a new field is no bump. The gateway's `sidebar` is the
+  reply's `ReadsFactsOnly`, so behind an older dund the desk applies
+  `_dunacp/sessions`, as before. A put made between a dund's restart and
+  the follower's first reply carries the old value; the follower's put
+  on that reply replaces the source whole.
 - **The desk's signal is the model answer's `sidebar: true`.** Set by the
   host's own gateway on every answer it makes from dund's (answerOf), so
   GET `/model`, the query model and the delta pushes carry it; relays

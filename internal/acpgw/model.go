@@ -63,6 +63,10 @@ type modelHub struct {
 	on      bool // startModel ran: the gateway source is kept in dund's model
 	timer   *time.Timer
 	lastPut string
+	// factsOnly: the dund followed now said ReadsFactsOnly in its first
+	// reply, so the gateway source may carry FactsOnly rows; false from
+	// each new follow until that reply.
+	factsOnly bool
 	// logsErr is why the logs are not watched (armModelLogs), nil when
 	// they are.
 	logsErr error
@@ -90,10 +94,11 @@ type modelAnswer struct {
 	Records  []proto.Record `json:"records,omitempty"`
 	Deltas   []modelDelta   `json:"deltas,omitempty"`
 	// Sidebar: this gateway puts the side bar's facts into the host's
-	// model (proto.Chat Attached, Cost, Line, Activity, Next, Loops), so a
+	// model and the dund behind it derives them (proto.Chat Attached,
+	// Cost, Line, Activity, Next, Loops; ModelReply.ReadsFactsOnly), so a
 	// desk reads them from the chats and not from _dunacp/sessions. An
-	// older gateway's answer has no sidebar (docs/dun-acp.md "The side
-	// bar's data").
+	// older gateway's answer, or one of an older dund, has no sidebar
+	// (docs/dun-acp.md "The side bar's data").
 	Sidebar bool `json:"sidebar,omitempty"`
 }
 
@@ -111,7 +116,7 @@ type modelPush struct {
 // answerOf is dund's reply as the desk reads it, each record stamped with
 // this host's name.
 func (s *Server) answerOf(r proto.ModelReply) modelAnswer {
-	a := modelAnswer{Host: s.Name, Schema: r.Schema, Epoch: r.Epoch, Seq: r.Seq, Snapshot: r.Snapshot, Sidebar: true}
+	a := modelAnswer{Host: s.Name, Schema: r.Schema, Epoch: r.Epoch, Seq: r.Seq, Snapshot: r.Snapshot, Sidebar: r.ReadsFactsOnly}
 	for _, rec := range r.Records {
 		rec.Host = s.Name
 		a.Records = append(a.Records, rec)
@@ -434,6 +439,7 @@ func (s *Server) followOnce(sock string, stop <-chan struct{}) error {
 	h := &s.model
 	h.mu.Lock()
 	since, epoch := h.seq, h.epoch
+	h.factsOnly = false // until this dund's first reply says it reads them
 	h.mu.Unlock()
 	cmd := proto.NewCommand("model", &proto.ModelSubscribe{Since: since, Epoch: epoch})
 	if err := json.NewEncoder(c).Encode(cmd); err != nil {
@@ -482,6 +488,9 @@ func (s *Server) followOnce(sock string, stop <-chan struct{}) error {
 			h.mu.Lock()
 			reset := rep.Snapshot && (rep.Epoch != h.epoch || rep.Seq != h.seq)
 			h.epoch, h.seq = rep.Epoch, rep.Seq
+			if first {
+				h.factsOnly = rep.ReadsFactsOnly
+			}
 			h.mu.Unlock()
 			switch {
 			case reset:
@@ -647,8 +656,16 @@ func (s *Server) modelSource(ctx context.Context) proto.ModelInput {
 	}
 	// An attached session no row above names (a review, a log past the
 	// newest maxListed): a row for its side bar facts only (FactsOnly), so
-	// the side bar keeps showing it.
+	// the side bar keeps showing it. Only to a dund that reads them
+	// (ModelReply.ReadsFactsOnly): an older one would derive the row as an
+	// ask.
+	s.model.mu.Lock()
+	factsOnly := s.model.factsOnly
+	s.model.mu.Unlock()
 	for _, a := range s.agentList() {
+		if !factsOnly {
+			break
+		}
 		type facts struct {
 			sid string
 			ms  proto.ModelSession
@@ -689,6 +706,9 @@ func (s *Server) modelSource(ctx context.Context) proto.ModelInput {
 	for _, l := range loops {
 		k := [2]string{l.Agent, l.SessionID}
 		id := idOf[k]
+		if id == "" && !factsOnly {
+			continue // no chat to carry it on an older dund
+		}
 		if id == "" {
 			ms := proto.ModelSession{ID: l.Agent + ":" + l.SessionID, OpenID: l.SessionID, Agent: l.Agent, FactsOnly: true}
 			if l.From == "dund" || dun[l.Agent] {

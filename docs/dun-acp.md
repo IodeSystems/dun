@@ -8041,6 +8041,14 @@ gh run fails"). The data is the gateway's; the desk only draws it. Code:
     a row of its own (`ModelSession.FactsOnly`): a chat record with its
     facts and loops, never an ask by itself. So nothing the push shows
     is missing from the model.
+  - **Only to a dund that reads them.** dund says so in its model's
+    replies: `ModelReply.ReadsFactsOnly` (`reads_facts_only`), set on
+    every reply of a dund whose model derives `FactsOnly` and the chat's
+    side bar facts. The gateway takes it from the first reply of each
+    follow (`model_subscribe`), false until then. A dund that does not
+    say it (an older one) gets no FactsOnly row and no loop without a
+    chat: those sessions are out of the model, as before, and an older
+    dund's chats carry no side bar facts at all.
   - They change when the gateway source is put: `modelPutDelay` (1 s)
     after a mark (pushSide marks it, as does a log written), so up to
     about 1 s after the push.
@@ -8048,14 +8056,16 @@ gh run fails"). The data is the gateway's; the desk only draws it. Code:
     on the new dund's first reply, so the facts are back with it.
 - **The desk's choice, per host: the model answer's `sidebar`.** A new
   gateway's model answer has `sidebar: true` (GET `/model`, the query
-  model, the `_dun/model` deltas; not a reset). The desk keeps the last
+  model, the `_dun/model` deltas; not a reset) when the dund reply it
+  is made from says `reads_facts_only`; else none. The desk keeps the last
   applied answer's value per host (model/store.ts `HostModel.sidebar`).
   - `sidebar` true: the side bar's rows are `/sessions`' with each
     attached chat's facts laid over its row (live, and as new as the
     chat), and the host's loops are its chats' (`withModel`).
     `_dunacp/sessions` is not applied (`applySessionsNote`).
-  - Absent (an older gateway, or one rolled back: its next answer has
-    none): `/sessions` and `_dunacp/sessions`, as above.
+  - Absent (an older gateway, one rolled back, or an older dund behind a
+    new gateway: its next answer has none): `/sessions` and
+    `_dunacp/sessions`, as above.
   - The signal is the host's own gateway's answer. A gateway that relays
     `/h/<host>/model` or `/h/<host>/api/` passes the body through; no
     other answer copies the field.

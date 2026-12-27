@@ -521,6 +521,12 @@ type ModelReply struct {
 	Snapshot bool         `json:"snapshot,omitempty"`
 	Records  []Record     `json:"records,omitempty"`
 	Deltas   []ModelDelta `json:"deltas,omitempty"`
+	// ReadsFactsOnly: this model derives ModelSession.FactsOnly (a chat
+	// record, no ask) and the side bar's facts on a chat (Chat.Attached,
+	// Loops). Set on every reply of a dund that does; an older one leaves
+	// it unset, and a source sends it no FactsOnly row (the gateway:
+	// docs/dun-acp.md "The side bar's data").
+	ReadsFactsOnly bool `json:"reads_facts_only,omitempty"`
 }
 
 // ModelSubscribe follows the model on this connection: a ModelReply (as

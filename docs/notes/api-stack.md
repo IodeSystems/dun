@@ -335,12 +335,15 @@ older host or through an older gateway, an old dund peer.
   record, no new record type: `attached`, and on an attached chat `cost`,
   `line`, `activity`, `next`; on any chat a loop names, its `loops`. The
   gateway source puts them (`ModelSession` and `ModelInput.Loops`); a
-  session no listing names gets a `FactsOnly` row: a chat, no ask. The
+  session no listing names gets a `FactsOnly` row (a chat, no ask), only
+  to a dund whose model replies say `reads_facts_only`. The
   model's answer says `sidebar: true` (GET `/model`, the query model and
-  the `_dun/model` deltas): the desk's per-host signal. On such a host the
+  the `_dun/model` deltas) when that dund reply says
+  `reads_facts_only`: the desk's per-host signal. On such a host the
   side bar's rows take an attached chat's facts and the loops are the
   chats'; `_dunacp/sessions` is not applied. Without it (an older
-  gateway) the side bar reads `/sessions` and the pushes, as before.
+  gateway, or an older dund) the side bar reads `/sessions` and the
+  pushes, as before.
   `_dunacp/sessions` is still sent, unchanged, to a desk that asks. The
   schema gains `sidebar: Boolean` (api.graphql and the desk's documents
   regenerated); a record's `body` is `JSON`, so the chat's new fields are

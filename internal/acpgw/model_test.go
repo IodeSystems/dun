@@ -1,6 +1,7 @@
 package acpgw
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
@@ -509,12 +510,31 @@ func TestSideFactsOfSessionsNoListingNames(t *testing.T) {
 	if len(rows) != 1 || rows[0].SessionID != newer {
 		t.Fatalf("the listing: %+v", rows)
 	}
-	chats := map[string]*proto.Chat{}
-	for _, r := range hostmodel.Derive(map[string]proto.ModelInput{"gateway": s.modelSource(t.Context())}, hostmodel.Options{}) {
-		if r.Type == proto.RecChat {
-			chats[r.ID], _ = r.Chat()
+	derive := func(in proto.ModelInput) map[string]*proto.Chat {
+		chats := map[string]*proto.Chat{}
+		for _, r := range hostmodel.Derive(map[string]proto.ModelInput{"gateway": in}, hostmodel.Options{}) {
+			if r.Type == proto.RecChat {
+				chats[r.ID], _ = r.Chat()
+			}
+		}
+		return chats
+	}
+	// An older dund (no ReadsFactsOnly): no FactsOnly row, so the two are
+	// not in the model, as before; the desk keeps the push there (the
+	// answer has no sidebar: TestSideFactsAnOlderDundGetsNone).
+	in := s.modelSource(t.Context())
+	for _, ms := range in.Sessions {
+		if ms.FactsOnly {
+			t.Fatalf("a FactsOnly row for an older dund: %+v", ms)
 		}
 	}
+	if old := derive(in); old["fake:"+older] != nil || old["fake:ghost"] != nil {
+		t.Fatalf("an older dund's chats: %+v", old)
+	}
+	s.model.mu.Lock()
+	s.model.factsOnly = true // the dund followed reads them
+	s.model.mu.Unlock()
+	chats := derive(s.modelSource(t.Context()))
 	o := chats["fake:"+older]
 	if o == nil || !o.Attached || o.Ask != nil || o.Activity != actStopped || o.Cost == nil || o.Cost.Amount != 1.84 || o.OpenID != older || o.Agent != "fake" {
 		t.Fatalf("the attached session past the listing: %+v", o)
@@ -525,5 +545,97 @@ func TestSideFactsOfSessionsNoListingNames(t *testing.T) {
 	g := chats["fake:ghost"]
 	if g == nil || g.Ask != nil || g.Attached || len(g.Loops) != 1 || g.Loops[0].Prompt != "check CI" || g.OpenID != "ghost" {
 		t.Fatalf("the loop's session: %+v", g)
+	}
+}
+
+// oldModelDund is a dund from before ReadsFactsOnly: it answers model_get
+// and model_subscribe with a reply that does not say it, and sends each
+// model_put's input to puts.
+func oldModelDund(t *testing.T) (sock string, puts <-chan proto.ModelInput) {
+	t.Helper()
+	dir, err := os.MkdirTemp("", "dund")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(dir) })
+	sock = filepath.Join(dir, "dund.sock")
+	l, err := net.Listen("unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { l.Close() })
+	ch := make(chan proto.ModelInput, 64)
+	go func() {
+		for {
+			c, err := l.Accept()
+			if err != nil {
+				return
+			}
+			go func() {
+				defer c.Close()
+				dec, enc := json.NewDecoder(bufio.NewReader(c)), json.NewEncoder(c)
+				for {
+					var cmd proto.Command
+					if dec.Decode(&cmd) != nil {
+						return
+					}
+					var ev proto.Event
+					switch p := cmd.Payload.(type) {
+					case *proto.ModelGet, *proto.ModelSubscribe:
+						ev = proto.NewEvent(&proto.ModelReply{Schema: proto.ModelSchema, Epoch: "old", Seq: 0, Snapshot: true})
+					case *proto.ModelPut:
+						select {
+						case ch <- p.Input:
+						default:
+						}
+						ev = proto.NewEvent(&proto.Ack{})
+					default:
+						ev = proto.NewEvent(&proto.Ack{Error: cmd.Type + ": not here"})
+					}
+					ev.Re = cmd.CID
+					if enc.Encode(ev) != nil {
+						return
+					}
+				}
+			}()
+		}
+	}()
+	return sock, ch
+}
+
+// A dund that does not say ReadsFactsOnly gets no FactsOnly row from the
+// gateway (it would derive one as an ask), and the model's answer has no
+// sidebar, so the desk keeps applying _dunacp/sessions on that host
+// (desk recent.test.ts "leaves an older gateway's host").
+func TestSideFactsAnOlderDundGetsNone(t *testing.T) {
+	oldPut := modelPutDelay
+	modelPutDelay = time.Hour // only the follower's put on its first reply
+	t.Cleanup(func() { modelPutDelay = oldPut })
+	sock, puts := oldModelDund(t)
+	s, hs := newTestServer(t)
+	s.Home = t.TempDir()
+	s.msg.dund = func() string { return sock }
+	if _, err := s.loops.set("fake", "ghost", "check CI", "10m", 0); err != nil {
+		t.Fatal(err)
+	}
+	d := dial(t, hs)
+	d.init()
+	d.newSession()
+	s.startModel()
+	in := testwait.Recv(t, "the gateway source's put", 0, puts)
+	for _, ms := range in.Sessions {
+		if ms.FactsOnly {
+			t.Fatalf("a FactsOnly row to an older dund: %+v", ms)
+		}
+	}
+	for _, l := range in.Loops {
+		if l.Session == "fake:ghost" {
+			t.Fatalf("a loop with no chat to an older dund: %+v", l)
+		}
+	}
+	code, _, body := get(t, hs, "/model", nil)
+	var a modelAnswer
+	if code != 200 || json.Unmarshal([]byte(body), &a) != nil || a.Sidebar {
+		t.Fatalf("/model of an older dund: %d %s", code, body)
 	}
 }

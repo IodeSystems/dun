@@ -233,7 +233,8 @@ The gateway's gat API answers the same read as the query
 (acpgw modelRead) for both, so no second copy of the model's state.
 
 The answer (and each delta push) has `sidebar: true` from a gateway that
-puts the side bar's facts in the chats (2026-12-27): the desk reads them
+puts the side bar's facts in the chats, made from a dund reply that says
+`reads_facts_only` (2026-12-27): the desk reads them
 there on that host, and from `_dunacp/sessions` on one whose answer has
 no `sidebar` (docs/dun-acp.md "The side bar's data").
 

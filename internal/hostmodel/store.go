@@ -230,7 +230,7 @@ func (s *Store) commitLocked() []proto.ModelDelta {
 		batch = append(batch, s.appendLocked(proto.ModelDelta{Gone: id}))
 	}
 	if len(batch) > 0 {
-		rep := proto.ModelReply{Schema: proto.ModelSchema, Epoch: s.epoch, Seq: s.seq, Deltas: batch}
+		rep := proto.ModelReply{Schema: proto.ModelSchema, ReadsFactsOnly: true, Epoch: s.epoch, Seq: s.seq, Deltas: batch}
 		for sub := range s.subs {
 			select {
 			case sub.c <- rep:
@@ -265,7 +265,7 @@ func (s *Store) snapshotLocked() proto.ModelReply {
 		recs = append(recs, r)
 	}
 	sort.Slice(recs, func(i, j int) bool { return recs[i].ID < recs[j].ID })
-	return proto.ModelReply{Schema: proto.ModelSchema, Epoch: s.epoch, Seq: s.seq, Snapshot: true, Records: recs}
+	return proto.ModelReply{Schema: proto.ModelSchema, ReadsFactsOnly: true, Epoch: s.epoch, Seq: s.seq, Snapshot: true, Records: recs}
 }
 
 // sinceLocked is the changes after since in epoch, or a snapshot.
@@ -280,7 +280,7 @@ func (s *Store) sinceLocked(since uint64, epoch string) proto.ModelReply {
 	if since+1 < oldest {
 		return s.snapshotLocked()
 	}
-	rep := proto.ModelReply{Schema: proto.ModelSchema, Epoch: s.epoch, Seq: s.seq}
+	rep := proto.ModelReply{Schema: proto.ModelSchema, ReadsFactsOnly: true, Epoch: s.epoch, Seq: s.seq}
 	for q := since + 1; q <= s.seq; q++ {
 		rep.Deltas = append(rep.Deltas, s.ring[(q-1)%uint64(s.cap)])
 	}
