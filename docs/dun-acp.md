@@ -8020,6 +8020,32 @@ gh run fails"). The data is the gateway's; the desk only draws it. Code:
     `loops` by (agent, sessionId).
   - An editor's ACP client and other clients that do not ask get nothing.
 
+### Host-wide pushes (as built)
+
+Three notes go to every desk that asked, not to one session's desks:
+`_dunacp/sessions` (pushSide), `_dun/model` (pushModel, model.go) and
+`_dunacp/trust` (PushTrust, trust.go). One host-event hub sends them
+(internal/acpgw/hub.go, 2026-12-27; decisions.md "The host-event hub"):
+
+- **Publish once.** Each push builds its note and publishes it to the
+  hub under its topic (sessions, model, trust). The hub sends it to every
+  subscriber registered for that topic. Publishes are serialized, so
+  every desk gets them in the same order.
+- **An ACP connection registers at initialize**, before the gateway adds
+  it to the agent's peers, with the topics its `initialize` asked for:
+  all three with `clientCapabilities._meta["dunacp/sessions"]: true`,
+  else none. A second `initialize` replaces what it asked. It unregisters
+  when its socket ends, as it is detached. The gateway's in-process peers
+  (msg.go, stopall.go, projectsrun.go) never register.
+- **A slow desk holds no one.** The hub sends under its own lock, and a
+  send only queues: `conn.send` appends to the connection's queue and
+  returns; a desk that falls `connQueueBytes` (256 MiB) behind is dropped
+  and reattaches with session/load; a closed one's send does nothing.
+  This is the policy the three loops had (they sent under each agent's
+  lock).
+- **The next kind of subscriber** (a gat subscription,
+  docs/notes/api-stack.md increment d) registers on the same hub.
+
 ## Claude's sessions in the desk (as built)
 
 An agent that offers ACP's `session/list` has its own sessions listed

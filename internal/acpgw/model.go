@@ -285,18 +285,9 @@ func (s *Server) watchModelLogs(lw *modelLogs, stop <-chan struct{}) {
 	}
 }
 
-// pushModel sends a to every desk that asked for the pushes.
+// pushModel sends a to every desk that asked for the pushes (hub.go).
 func (s *Server) pushModel(a modelAnswer) {
-	n := notification(noteModel, a)
-	for _, ag := range s.agentList() {
-		ag.mu.Lock()
-		for c := range ag.peers {
-			if w, ok := c.(sidePeer); ok && w.wantsSide() {
-				c.send(n)
-			}
-		}
-		ag.mu.Unlock()
-	}
+	s.pushes.publish(topicModel, notification(noteModel, a))
 }
 
 // followModel subscribes to dund's model and pushes its changes; a new

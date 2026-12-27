@@ -20,7 +20,6 @@ import (
 	"runtime"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/gorilla/websocket"
@@ -119,6 +118,7 @@ type Server struct {
 	tasks     *taskHub       // plans and tasks for ACP agents, the built-in dun MCP server (tasks.go, sysmcp.go)
 	structs   *structHub     // the structure server mounted for each session (sysstructure.go)
 	side      sideHub        // the side bar's rows and loops, pushed (sidebar.go)
+	pushes    hostHub        // who gets the host-wide pushes (hub.go)
 	model     modelHub       // the host's model: served, followed, pushed, and the gateway's source in it (model.go)
 	setup     setupHub       // setup mode: the gateway needs dund (setup.go)
 	marks     *markStore     // archived sessions and reviews (archive.go)
@@ -472,7 +472,7 @@ func (s *Server) serveACP(w http.ResponseWriter, r *http.Request, name string) {
 	ws.SetReadLimit(maxMessage)
 	c := newConn(ws, s.Logf)
 	go c.write()
-	c.serve(a)
+	c.serve(a, &s.pushes)
 }
 
 func newConnID() string {
@@ -510,10 +510,6 @@ type conn struct {
 	q      [][]byte // written in order by write
 	qBytes int
 	wake   chan struct{} // one pending signal: q has something
-
-	// side: the desk asked for the side bar's pushes in its initialize
-	// (clientCapabilities._meta["dunacp/sessions"]; sidebar.go).
-	side atomic.Bool
 }
 
 // connQueueBytes is how far a desk may fall behind, in bytes, before it is
@@ -613,8 +609,14 @@ func (c *conn) ping() bool {
 	return true
 }
 
-func (c *conn) serve(a *Agent) {
+// serve reads the desk's messages until it goes. At initialize it
+// registers with hub for the pushes the initialize asked for (sidebar.go
+// sideTopics), before a.initialize adds it to the agent's peers, so it gets
+// them from the same moment as before the hub; it unregisters as it is
+// detached.
+func (c *conn) serve(a *Agent, hub *hostHub) {
 	defer func() {
+		hub.unregister(c)
 		a.detach(c)
 		c.shut()
 	}()
@@ -640,7 +642,7 @@ func (c *conn) serve(a *Agent) {
 			continue
 		}
 		if m.method() == "initialize" && m.isRequest() {
-			c.side.Store(wantsSide(m["params"])) // sidebar.go
+			hub.register(c, sideTopics(m["params"]))
 			ctx, cancel := context.WithTimeout(context.Background(), initTimeout+5*time.Second)
 			res, err := a.initialize(ctx, c, m["params"])
 			cancel()

@@ -34,21 +34,20 @@ const (
 	capSessions  = "dunacp/sessions"
 )
 
-// wantsSide: initialize's params ask for the pushes.
-func wantsSide(params json.RawMessage) bool {
+// sideTopics is what initialize's params ask the hub for (hub.go): every
+// host-wide push when they set _meta["dunacp/sessions"], else none.
+func sideTopics(params json.RawMessage) hubTopic {
 	var p struct {
 		Caps struct {
 			Meta map[string]any `json:"_meta"`
 		} `json:"clientCapabilities"`
 	}
 	_ = json.Unmarshal(params, &p)
-	return p.Caps.Meta[capSessions] == true
+	if p.Caps.Meta[capSessions] == true {
+		return topicsSide
+	}
+	return 0
 }
-
-// sidePeer is a desk that may want the pushes (conn).
-type sidePeer interface{ wantsSide() bool }
-
-func (c *conn) wantsSide() bool { return c.side.Load() }
 
 // The activities (Carl 2026-12-15, the mockup's legend: "Waiting on you ·
 // Working · Working on a plan · Scheduled · Done · Your turn · Stopped").
@@ -354,7 +353,7 @@ func (h *sideHub) armLocked(s *Server) {
 	}
 }
 
-// pushSide sends what changed to every desk on every agent.
+// pushSide sends what changed to every desk that asked (the hub, hub.go).
 func (s *Server) pushSide(ctx context.Context) {
 	h := &s.side
 	h.mu.Lock()
@@ -391,16 +390,7 @@ func (s *Server) pushSide(ctx context.Context) {
 	if loops {
 		p["loops"] = all
 	}
-	n := notification(noteSessions, p)
-	for _, a := range s.agentList() {
-		a.mu.Lock()
-		for c := range a.peers {
-			if w, ok := c.(sidePeer); ok && w.wantsSide() {
-				c.send(n)
-			}
-		}
-		a.mu.Unlock()
-	}
+	s.pushes.publish(topicSessions, notification(noteSessions, p))
 }
 
 // livePatch is held session ss's row. a.mu is held.

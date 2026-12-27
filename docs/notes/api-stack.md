@@ -304,9 +304,11 @@ app is a static, versioned bundle: relay.md "Where the desk's code comes
 from"), a new desk on an old gateway, a desk reaching `/h/<host>/` of an
 older host or through an older gateway, an old dund peer.
 
-- **a. The host-event hub.** In acpgw: the three pushes publish to it;
-  ACP desk connections register at initialize. No wire change: the same
-  messages to the same desks. Needed by every option. No gwag change.
+- **a. The host-event hub.** Built 2026-12-27 (internal/acpgw hub.go;
+  docs/dun-acp.md "Host-wide pushes"; decisions.md "The host-event hub"):
+  the three pushes publish to it; ACP desk connections register at
+  initialize. No wire change: the same messages to the same desks. No
+  gwag change.
 - **b. gat in the gateway: `model(since, epoch)`.** `/api/` mounted;
   every op registered in NewServer, with a test that counts them (gat
   drops a late Register without an error: gwag request 3 makes that

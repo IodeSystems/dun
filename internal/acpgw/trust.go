@@ -221,16 +221,7 @@ func (s *Server) serveTrust(w http.ResponseWriter, r *http.Request) {
 // the desks that asked for the pushes (as noteSessions).
 const noteTrust = "_dunacp/trust"
 
-// PushTrust sends ev to every desk on every agent that asked for pushes.
+// PushTrust sends ev to every desk that asked for the pushes (hub.go).
 func (s *Server) PushTrust(ev any) {
-	n := notification(noteTrust, map[string]any{"host": s.Name, "event": ev})
-	for _, a := range s.agentList() {
-		a.mu.Lock()
-		for c := range a.peers {
-			if w, ok := c.(sidePeer); ok && w.wantsSide() {
-				c.send(n)
-			}
-		}
-		a.mu.Unlock()
-	}
+	s.pushes.publish(topicTrust, notification(noteTrust, map[string]any{"host": s.Name, "event": ev}))
 }

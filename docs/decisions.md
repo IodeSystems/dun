@@ -12126,3 +12126,35 @@ The architecture review (ARC-2) found 11 faults; Carl, on the review:
   frames on a link stream. Revisit gat in dund when dund is its own binary
   or its cost is measured; a light gat core (about 60 packages over dun's)
   makes it cheaper.
+
+## The host-event hub (Carl 2026-12-27)
+
+The review of the API stack (ARC-2, finding 3; "The API stack: gat's read
+surface is the model", above): pushSide, pushModel and PushTrust each
+walked every agent's ACP peers and sent to those whose initialize asked
+(`wantsSide`). The list of who gets a host-wide push was worked out again
+at each call, and a gat subscription would have been a fourth walk.
+
+- **One hub** (internal/acpgw hub.go, Server.pushes): the three publish
+  once, under a topic; subscribers register with the topics they asked
+  for. `conn.side` and `wantsSide` are gone: what a connection asked is
+  its registration.
+- **Who gets what is unchanged.** An ACP connection registers at
+  initialize, just before `Agent.initialize` adds it to the agent's peers
+  (where the walk found it), and unregisters in the same deferred step
+  that detaches it. Its initialize's `_meta["dunacp/sessions"]` asks for
+  all three topics, as the one flag did. The same notes, in the order
+  each was published.
+- **Order across desks is now one order.** Publishes are serialized by
+  the hub's lock; before, two pushes from two goroutines could reach two
+  desks in different orders. Per desk the order is publish order, as
+  before.
+- **The slow-desk policy is kept**: send only queues (conn.send), a desk
+  past connQueueBytes is dropped, a closed one's send does nothing, so a
+  slow or closed subscriber blocks no publish. A future subscriber kind
+  must keep send non-blocking: the hub calls it under its lock.
+- **Tests**: the push tests (TestSidePushedAndListed, the model tests)
+  unchanged; hub_test.go: register and the per-subscriber filter, a
+  stalled desk dropped while another gets every publish, and through the
+  gateway a desk registered at initialize, sent PushTrust's note, and
+  unregistered on close, with a desk that did not ask sent nothing.

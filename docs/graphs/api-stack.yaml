@@ -65,7 +65,7 @@ nodes:
       - {file: desk/src/acp.ts, symbol: AcpConn}
       - {file: desk/src/acp.ts, symbol: agentURL}
     artifacts:
-      - {type: code, target: "internal/acpgw/sidebar.go#wantsSide", title: "wantsSide: a connection gets the pushes only if it asked",
+      - {type: code, target: "internal/acpgw/sidebar.go#sideTopics", title: "sideTopics: a connection gets the pushes only if it asked",
          relevance: "the pushes are opt-in per connection", implies: "a desk with working subscriptions stops asking; one whose subscription fails asks again on initialize; an old desk keeps asking: no version check needed"}
   - id: deskSockets
     kind: component
@@ -263,7 +263,7 @@ nodes:
       by pushSide, _dun/model, _dunacp/trust) and per session (prompt_*,
       form*, window, loop, browser, session_mark, agent_exited). Change:
       the host-wide notes are published to the host-event hub (a), which
-      gat's subscriptions also read (d); the session-admin methods that
+      gat's subscriptions also register on (d); the session-admin methods that
       use the connection only to answer become mutations (e); leave and
       close_empty stay: they read the calling connection. ACP's copies
       stay served for an old desk until h.
@@ -505,8 +505,7 @@ nodes:
   # ---- proposed
   - id: hostHub
     kind: service
-    status: added
-    phase: a
+    status: current
     group: dun-acp gateway
     title: "The host-event hub: one list of who gets the host-wide pushes"
     summary: >-
@@ -516,9 +515,13 @@ nodes:
       initialize asked for and unregisters when it closes; gat's
       subscriptions register as a second kind (d). A subscriber's send
       does not block (conn.send queues; a desk past connQueueBytes is
-      dropped), as today.
+      dropped). Built 2026-12-27 (increment a).
+    source:
+      - {file: internal/acpgw/hub.go, symbol: hostHub}
+      - {file: internal/acpgw/hub.go, symbol: publish}
+      - {file: internal/acpgw/server.go, text: "hub.register(c, sideTopics(m[\"params\"]))"}
     artifacts:
-      - {type: doc, target: "docs/notes/api-stack.md#proposed", title: "One host-event hub",
+      - {type: decision, target: "docs/decisions.md#the-host-event-hub-carl-2026-12-27", title: "The host-event hub",
          relevance: "three functions each walked every agent's peers to send a host-wide push", implies: "a second kind of subscriber is one registration, and h removes one kind, not three loops"}
   - id: gatApi
     kind: endpoint
@@ -791,8 +794,22 @@ edges:
       - {file: internal/dundrelay/relay.go, text: "dundpeer.Open(dundpeer.Config{"}
       - {file: internal/dundpeer/link.go, symbol: Call}
   # proposed
-  - {from: gwAcp, to: hostHub, kind: uses, status: added, phase: a, label: "an ACP desk registers at initialize; pushSide, pushModel, PushTrust publish"}
-  - {from: trust, to: hostHub, kind: uses, status: added, phase: a, label: "PushTrust publishes"}
+  - from: gwAcp
+    to: hostHub
+    kind: uses
+    status: current
+    label: "an ACP desk registers at initialize; pushSide and pushModel publish"
+    wire:
+      - {file: internal/acpgw/server.go, text: "hub.register(c, sideTopics(m[\"params\"]))"}
+      - {file: internal/acpgw/sidebar.go, text: "s.pushes.publish(topicSessions"}
+  - from: gwRoutes
+    to: hostHub
+    kind: uses
+    status: current
+    label: "PushTrust (trust.go) publishes"
+    wire:
+      - {file: internal/acpgw/trust.go, text: "s.pushes.publish(topicTrust"}
+      - {file: internal/acpgw/hub.go, symbol: publish}
   - {from: gwMux, to: gatApi, kind: calls, status: added, phase: b, label: "/api/ (a host-scoped route, behind s.gate)"}
   - {from: gatApi, to: gwRoutes, kind: calls, status: added, phase: b, label: "model(since, epoch): /model's function; e: usage, setup, updates, writes"}
   - {from: gatApi, to: gatSchema, kind: reads, status: added, phase: b}
