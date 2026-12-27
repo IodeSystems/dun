@@ -4069,7 +4069,7 @@ gateway's (The side bar's data, below).
   A click on it opens or shuts the section; each section's state is kept
   in this browser (`dun-acp.navFold`) and **nothing opens by itself**: a
   section that appears or fills is as it was left, else as it starts
-  (open: Waiting on you, Tasks, Pinned, Active, Background, Hosts;
+  (open: Needs you, Pinned, Working, Waiting on others, Your asks, Tasks, Background, Hosts;
   shut: Scheduled, Windows). Recent is no fold (a pane, below); a fold
   kept for it before is ignored.
 - **The top row**: the hide toggle (Ctrl/Cmd+B as before; the edge still
@@ -4091,7 +4091,7 @@ gateway's (The side bar's data, below).
   desk's own surfaces: an ask's tree under its row (phase c, above); the
   title bar's ask line (phase d, above; docs/notes/desk-asks.md
   phases d and g).
-- **Usage & Cost**: above Waiting on you, beside **Overview**, a single
+- **Usage & Cost**: above Needs you, beside **Overview**, a single
   row that is one click from the window in both places the side bar is
   drawn (the rail and the phone's drawer, which closes on the click):
   `store.openUsage` (`usage/UsageWin.tsx`, one window per host,
@@ -4105,28 +4105,39 @@ gateway's (The side bar's data, below).
   tokens and cost as the ledger reported them — a figure with no costed
   round reads "not reported", and a token count the route did not send
   has no row.
-- **The sessions, at the top** (`navModel`; each session once):
-  - **Waiting on you** (always shown; "Nav" above): the
-    asks, proposals and stale ask steps a row each, then the sessions a question waits
-    on, the agent's or the gateway's (the row's `activity` waiting; the
-    desk's own `ask` first). A waiting session shows only here, a pinned
-    one too, until it is answered; then it is back in its place. Its
-    heading is amber while anything waits, a quiet 0 when nothing does.
+- **The sessions, at the top**, grouped by responsibility, the folder on
+  each row (docs/product.md principle 12; docs/decisions.md "The side bar
+  groups by responsibility"; `navModel`, `grouped.ts` `groupedNav`). One
+  layout, no setting; each section a quiet tinted container (the theme's
+  `--bar`; Needs you warmer while it holds anything), its name small text
+  inside it, its rows flush with its padding, no border or indent:
+  - **Needs you** (always shown): each session waiting on the person
+    (its `activity` waiting: the agent's or the gateway's question) and
+    each the ask layer says needs them (its AskView, or a queue item for
+    it), in the order first seen, each with its act at the right
+    (Review, Answer); then the queue's items (asks, proposals, stale ask
+    steps) whose session has no row there. Never capped. Its name is
+    amber while anything waits.
   - **Pinned**: the person's favorites (kept on the gateway, as before),
     in their order, whatever their state; not drawn when there are none.
-    A row's pin (on hover) or its menu's **Pin** / **Unpin** puts one in
-    or takes it out; **Move up** / **Move down** order them.
-  - **Active** and **Recent** (docs/product.md principle 12, "Pinned,
-    active, recent"; Carl 2026-12-26; `tiered`, `tiers.ts`), in place of
-    Today and Earlier. Every other row is in one of the two:
-    - **Active**: every row that needs the person (with the layer off
-      shown in Waiting on you), plus the latest others not cleared,
-      Active's count of them: 10 by default, a setting beside the
-      others ("Active: the latest N sessions", `dun-acp.navActive`).
-      The heading's + (on hover) starts a session.
-    - **Active's two sorts**, the person's pick: a quiet word after its
-      name, "Active · **last seen**" (the default) or "Active · **last
-      activity**", the count at the right; a click
+    A pinned row that needs the person is in Needs you as well; every
+    other row is in one section. A row's pin (on hover) or its menu's
+    **Pin** / **Unpin** puts one in or takes it out; **Move up** /
+    **Move down** order them.
+  - **Working** and **Waiting on others** are Active (principle 12,
+    "Pinned, active, recent"; `tiered`, `tiers.ts`): every row that
+    needs the person (shown in Needs you) plus the latest others not
+    cleared, Active's count of them: 10 by default, a setting ("Active:
+    the latest N sessions", `dun-acp.navActive`), one count for both.
+    Waiting on others holds the rows that wait on another session, ask
+    or step ("waiting on fix-login": the ask's wait, plans/askwait.ts,
+    for an ask whose own run is idle; else dund's plan `waitingOn`), and
+    shows only with rows; Working the rest (dun's move), always shown,
+    its + (on hover) starting a session. While the bar is in use a row
+    keeps its side of the two (`SplitHold`).
+    - **Active's two sorts**, the person's pick: a quiet word after
+      Working's name, "Working · **last seen**" (the default) or
+      "Working · **last activity**", ordering both sections; a click
       picks the other, kept in this browser (`dun-acp.navSort`). Last
       seen is when the person last looked at the row: opened it, or had
       it as the focused window while the page was visible (`seen.ts`,
@@ -4138,58 +4149,43 @@ gateway's (The side bar's data, below).
       rest (below), or at once when the person picks the other sort; in
       use, arrivals take the top and one back from Recent by the count
       the end.
-    - **Recent**: the rest, cleared (done; closed with Close…, which
-      before was in no section; with the layer on, an ask done) or past
-      Active's count. **Not a fold but a pane**: the session area is
-      split, what is above Recent (Waiting on you or Needs you,
-      Pinned, Active) as tall as it is up to 60% of the
-      area, scrolling past that, and Recent the rest, never under 40%
-      while it has rows; its heading and search stay at its top while
-      its rows scroll. Each part fades at its foot while it has more
-      below, so no row ends on a hard edge. Under its heading **a
-      search over the bar's rows** (a quiet underlined field, no box):
-      while a query is typed the pane lists every row on the bar it
-      finds, those above Recent first (marked as they are there), then
-      Recent's, dimmed; by title or line (the ask layer's, with the
-      layer on), case aside, and by folder (name or path) too with
-      grouping off; Escape or its × clears it (the drawer stays open),
-      "None match." when none does. Shown
-      whole, no cap, newest first by last update or the person's last
-      use, dimmed (whole again under the pointer). A row there opens,
-      pins and is reviewed as any row. It ends with **All sessions · N**
-      (every session known: the desk's, the hosts' logs, the pinned),
-      the switcher on sessions.
+    - **Recent**: the rest, cleared (done; closed with Close…; an ask
+      done) or past Active's count. **Not a fold but a pane**: the
+      session area is split, what is above Recent as tall as it is up to
+      60% of the area, scrolling past that, and Recent the rest, never
+      under 40% while it has rows; its heading and search stay at its
+      top while its rows scroll. Each part fades at its foot while it
+      has more below, so no row ends on a hard edge. Under its heading
+      **a search over the bar's rows** (a quiet underlined field, no
+      box): while a query is typed the pane lists every row on the bar
+      it finds, those above Recent first (marked as they are there),
+      then Recent's, dimmed; by title, line (the ask layer's too) or
+      folder (name or path: "horizon" finds homelab-horizon), case
+      aside; Escape or its × clears it (the drawer stays open), "None
+      match." when none does. Shown whole, no cap, newest first by last
+      update or the person's last use, dimmed (whole again under the
+      pointer). A row there opens, pins and is reviewed as any row. It
+      ends with **All sessions · N** (every session known: the desk's,
+      the hosts' logs, the pinned), the switcher on sessions.
     - **Using a row** (opening it from anywhere, sending in it, answering
-      its permission, or answering or withdrawing its ask from Waiting on
-      you or a proposal's card: the answer's ask id is mapped to the
-      ask's session, `plans.ts` askUsed) brings it back to Active as the
+      its permission, or answering or withdrawing its ask from Needs you
+      or a proposal's card: the answer's ask id is mapped to the ask's
+      session, `plans.ts` askUsed) brings it back to Active as the
       newest; the oldest of the count goes to Recent. A closed one opened
       again is Active until it is cleared again.
     - **Nothing moves under the finger**: while the side bar is in use
       (under the pointer, or touched less than 10 s ago) a row stays
       where it is, but one that comes to need the person and one the
-      person just used. Cleared rows, the count's moves and the sort wait
-      until it rests; drawn fresh (the drawer opened, the rail shown) it
-      is at rest. The places are kept for the page's life.
+      person just used. Cleared rows, the count's moves, the split
+      between Working and Waiting on others and the sort wait until it
+      rests; drawn fresh (the drawer opened, the rail shown) it is at
+      rest. The places are kept for the page's life.
     - An ended one (its log gone) is listed only when pinned. A closed
       pinned one is in Recent, not Pinned. Only the person's Remove or
       Delete takes a row off the bar.
-  - **Grouped by what was asked** (the setting, `grouping.ts`): Needs
-    you, Pinned, then Active, a section as the flat
-    bar's (its sort after its name), holding each folder under its
-    header with its active rows (a folder with none is drawn only when
-    pinned; its + starts a session there); then Recent's one pane, each
-    folder's recent rows under the folder's name, dimmed, and All
-    sessions · N at its end. Folder headers are set apart by weight and
-    space, their names at the rows' titles' edge, in Active and in
-    Recent alike. Under its folder's header a row's name is its title
-    (else what it was asked) alone; one with neither shows its line in
-    its place, else a dimmed "session". The search lists what it finds
-    with each row's whole name. Active's count is for the whole folder
-    set, not each folder. There is no Earlier.
 - **A session's row**: its status icon (11px; 13px on the phone) in the
-  heading chevron's column; its name, its folder (faint) then its title
-  in three words at most; its cost at the right ("$1.84"; an estimate
+  heading chevron's column; its name, its title (cut by the row's width);
+  its cost at the right ("$1.84"; an estimate
   says so in the tooltip). A row with no title of its own (an older
   session, an agent that skipped the rename, one read only from its
   host's log) is named by what it was asked: the three most telling
@@ -4197,18 +4193,24 @@ gateway's (The side bar's data, below).
   auxiliaries, articles, pronouns, prepositions and "please" dropped
   (its first three words when that leaves none; dun's notices, the
   rename nudge, instructions and anything tagged `[dun-acp]` skipped),
-  or, with the ask layer on, its ask's title; a real title wins, and the
+  or its ask's title; a real title wins, and the
   folder alone is the last fallback (nav/model.ts askedOf, askedShort,
   askrows.ts name); a row so named shows no line that only says that
   message again (the message itself, or a reply opening "You said
   “…”"; echoesAsked). Under them,
   from the icon's left edge, its
-  line: what it asks while it waits, "next run 09:00 · …" while
-  scheduled, else the last tool call's `title_for_user`, else that call
-  in plain words ("Edited tools.go", "Ran go test", "Searched for
+  line: its state first (nav/rowstate.ts: "asks you to approve",
+  "question", "needs you", "waiting on fix-login", "running 4m",
+  "scheduled", "idle", "done 2h", "stopped", "reconnecting"), then the
+  ask's signal, else what it asks while it waits, "next run 09:00 · …"
+  while scheduled, else the last tool call's `title_for_user`, else that
+  call in plain words ("Edited tools.go", "Ran go test", "Searched for
   budget", "Read go.dev", "Updated the plan"; an unknown tool its name
   with spaces for underscores; tools/plain.ts), else its last
-  message. The search finds a row by this name too. On hover or focus **pin** and **⋯** (the menu) take the cost's
+  message; and its folder last, at the right, muted, cut first with an
+  end ellipsis (12 characters at most on the phone), "~" for the host's
+  home, "dun · hz" where two hosts have a folder of that name (the host
+  cut first); its hover title is the path and host. message. The search finds a row by this name too. On hover or focus **pin** and **⋯** (the menu) take the cost's
   place. The icons, by `activity`: amber ! waiting on you, an amber arc
   working (it turns; still with reduced motion), a part-drawn ring on
   a plan, a clock scheduled, a green check done, a plain ring your turn,
@@ -4220,8 +4222,9 @@ gateway's (The side bar's data, below).
   bar's dot says they work"). Done and your-turn
   names are quieter; the current one's row is the selection colour; a
   pinned one that no longer runs is dimmed. The side bar's setting
-  (`nav/snippet.ts`) still says whether the line shows: **Always** (now
-  the default), **While active**, **Names only**. Remove from list is in
+  (`nav/snippet.ts`) says whether what it last did shows after its
+  state: **Always** (the default), **While active**, **Never**; the
+  state and the folder always show. Remove from list is in
   the menu and the swipe (no × on hover now).
 - **The line that drags** (`split.ts`): under the sessions, a 1px line;
   dragged, the bottom is that tall (kept in this browser,

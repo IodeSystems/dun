@@ -11715,6 +11715,66 @@ building, listed for veto:
 
 Above the line they filled the phone's upper part and Active was out of view; they are now the docked part's first sections, before Scheduled, in both bars (grouping off and on), their content, counts and folds unchanged (docs/dun-acp.md "The side bar (as built)").
 
+## The side bar groups by responsibility, the folder on each row (Carl 2026-12-26)
+
+Carl: "We want to group by responsibility then by context, right? So I
+don't have super headers per context folder." docs/product.md principle
+12, "Grouped by responsibility, the folder as context"; docs/dun-acp.md
+"The side bar (as built)"; docs/notes/desk-asks.md "Grouped by
+responsibility, as built". One layout, top to bottom: Needs you, Pinned,
+Working, Waiting on others, Recent (a pane with its search). The setting
+"Group by what was asked" and its folder groups are gone, and the flat
+bar (Waiting on you, Pinned, Active) with them. Carl approved the rows'
+second line (state first, folder last, at the right, muted, cut first)
+and sections as tinted containers, not indents. Decided while building,
+listed for veto:
+
+- **A pinned row that needs the person is in Pinned and in Needs you.**
+  Pinned is the person's own list in their order, and a row leaving it
+  while it waits would be a pinned row moving by state; Needs you must
+  hold everything that waits on them. Any other row is in one section.
+- **Needs you and Working always show; Waiting on others only with
+  rows.** Needs you empty is its name and no count (as Waiting on you
+  was); Working holds the + and Active's sort, and "No sessions yet"
+  when there are none. An empty Waiting on others says nothing worth its
+  room.
+- **Active's sort is on Working's heading** and orders both Working and
+  Waiting on others; they share Active's count.
+- **While the bar is in use a row keeps its side of Working and Waiting
+  on others**, as the tiers hold Active: it moves once the bar rests.
+  Needs you still takes a row at once (what needs the person is never
+  held back).
+- **Waits on another** is the ask layer's wait (the deepest open node it
+  started) for an ask whose own run is idle, else dund's plan
+  `waitingOn`. An ask that runs itself is Working even when a sub-agent
+  also works.
+- **The row's title is its whole title**, cut by the row's width: the
+  folder left the first line, so the three-word cut is only for a name
+  taken from what was asked.
+- **The second line's state words**: "asks you to approve" (a proposal),
+  "question" (a question), "needs you" (a permission), "waiting on
+  <name>", "running" with the ask's age ("running 4m"), "scheduled",
+  "idle", "done 2h", "stopped", "reconnecting"; then the ask's signal,
+  else what it last did, as the "under each session's name" setting
+  says. That setting now says only whether what it last did shows
+  (Never, While active, Always): the state and the folder always do.
+- **The folder** is the folder's name, "~" for the host's home, the host
+  after it ("dun · hz") only where two hosts on the bar have a folder of
+  that name; capped at 12 characters on the phone, cut first on the
+  desktop. Its hover title is the whole path and host.
+- **Folder pins are gone from the side bar** (the search finds a
+  folder). The gateway's `nav-folders` section of pinned.json is left as
+  it is: the desk no longer reads or writes it. `dun-acp.navGroupByAsk`
+  and `folder:` folds in `dun-acp.navFold` are ignored.
+- **The ask's tree under its row and the title bar's ask line** were
+  behind the same setting; both are on for every ask, each still through
+  askSafe and AskLayer, today's tree and count the fallback.
+- **The containers**: each section a surface of the theme's `--bar`
+  (Needs you mixed with a little of `--wait` while it holds anything), a
+  small radius, a few pixels apart; the rows inside keep their own
+  padding and hover. No border, divider, chip or pill. The themes are
+  all dark today, so the tokens are the whole of light and dark.
+
 ## The Asks view goes ahead of c and d: no mode, its benefits on the desk (Carl 2026-12-26)
 
 Carl, on the side bar's Asks entry: "Clicking on asks gets me to a bad state - is this the asks mode or is it a window to active asks? It looks like a mode switch that makes back confusing." And: "I don't want the mode. I want the benefits of the mode to be tastefully folded into the desk." So phase g of docs/notes/desk-asks.md moves ahead of c and d: the Asks view, its switch (`dun-acp.asksView`, now ignored), its phone layout, the side bar's Asks entry and the empty desk's Switch to Asks are removed, with the goals' Asks scripts, its walks and its flow graphs. The ask layer the desk reads (askSafe, AskLayer, the grouping, Needs you, the asks' model) stays. c (the ask's tree under its row) and d (the title bar's waiting line) go on, on the desk alone, with the inventory's other rows not yet done (docs/notes/desk-asks.md "Phase g, ahead of c and d"). The principle is docs/product.md 12: the desk is the base; asks enhance it.

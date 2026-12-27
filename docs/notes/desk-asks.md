@@ -17,14 +17,15 @@ Carl's of 2026-12-25:
   leaves Active for Recent only by being cleared or by Active's count,
   never off the bar; Recent is a list shown whole, newest first, not a
   tail or a fold. Built in both layer states (phase e, as built, below).
-- **Grouping labels, it does not move.** With the ask layer on, the side
-  bar's rows are grouped by folder in a fixed order, pinned folders first,
-  and carry state, line and action. An ask that needs the person is in
-  Needs you and in its folder. Group headers are context headers without
-  indent: the rows under them sit at the same edge, and only an ask's tree
-  indents. Each folder holds its own active and recent, and Active's
-  count is for the whole folder set. With the layer off it is one Pinned,
-  Active, Recent for the whole bar.
+- **Grouping labels, it does not move.** Since 2026-12-26 this is
+  **grouped by responsibility, the folder as context** (Carl: "We want
+  to group by responsibility then by context, right? So I don't have
+  super headers per context folder."): one layout, no setting. Needs
+  you, Pinned, Working, Waiting on others, Recent, each a quiet tinted
+  container; the folder is at the right of each row's second line, not
+  a header. A row changes section only when its state does. See
+  "Grouped by responsibility, as built" below; the folder groups of
+  phase b are gone.
 
 This note maps the Asks view (desk/src/asks/, its switch asks/toggle.ts,
 App.tsx's branch) onto the desk. Phase a (the boundary and its proof),
@@ -377,7 +378,38 @@ first:
   alone; and the inventory's rows not done (above). No blind walk of the desk at both
   widths was run for g.
 
-**Phase b, as built.** The setting is the side bar's "Group by what was
+**Grouped by responsibility, as built** (Carl 2026-12-26; docs/product.md
+principle 12, "Grouped by responsibility, the folder as context";
+docs/decisions.md "The side bar groups by responsibility"). It replaces
+phase b's folder groups and the setting below, which are gone.
+- nav/grouped.ts `groupedNav` over navModel and the tiers: Needs you
+  (each session waiting on the person, and each the ask layer says needs
+  them, held in the order first seen; then the queue's items whose
+  session has no row there), Pinned (every favorite, in its order),
+  Working and Waiting on others (Active's rows that do not need the
+  person, split by whether each waits on another; one count for both),
+  then Recent's pane.
+- Waits on another: the ask layer's wait (plans/askwait.ts `askWait`,
+  `on: "node"`) for an ask whose own run is not working, else dund's
+  plan `waitingOn`. Its words: "waiting on fix-login". While the bar is
+  in use a row keeps its side of that split (`SplitHold`), as the tiers
+  hold Active.
+- A row's second line: its state (nav/rowstate.ts), then the ask's
+  signal or what it last did, then its folder at the right, muted, cut
+  first; "~" for the host's home; the host after the folder where two
+  hosts have a folder of that name.
+- Gone: nav/grouping.ts and its key `dun-acp.navGroupByAsk` (a browser
+  that kept it on gets the one layout; the key is ignored), the folder
+  headers, their folds (`folder:…` in `dun-acp.navFold`, ignored on
+  read) and folder pins: the gateway's `nav-folders` section of
+  pinned.json is no longer read or written by the desk, and is left as
+  it is. The search finds a folder instead.
+- The title bar's ask line (phase d) and the ask's tree (phase c) were
+  behind the same setting; they are on for every chat that is an ask,
+  each still through askSafe and AskLayer with today's slot and tree as
+  the fallback.
+
+**Phase b, as built (superseded 2026-12-26, above).** The setting is the side bar's "Group by what was
 asked" (nav/grouping.ts, localStorage `dun-acp.navGroupByAsk`, off by
 default), in the keyboard and side bar settings beside "under each
 session's name". Off draws today's sections, and reads no model.

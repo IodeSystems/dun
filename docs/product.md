@@ -86,6 +86,7 @@ person is, at any moment, of what is moving and what needs them.
      person's order; Active, every row that needs the person plus the
      latest others not yet cleared, 10 by default (a setting); Recent,
      the rest: cleared (done, answered, closed) or past Active's count.
+     Active is drawn as Working and Waiting on others (below).
      Nothing disappears (Carl 2026-12-25: "having something I want to
      click on gone forever is bad"): a row leaves Active for Recent,
      never off the bar; only the person's remove or delete takes it off.
@@ -103,22 +104,47 @@ person is, at any moment, of what is moving and what needs them.
        pull out). Within one, a state change changes its mark, not its
        place, except where the sort is that change (last activity); a
        row never moves under the pointer.
-   - **Grouping labels, it does not move** (Carl 2026-12-25). With the
-     ask layer on, the side bar's rows are grouped by folder, in a fixed
-     order (pinned folders first), and carry state, line and action; an
-     ask that needs the person is in Needs you and in its folder. Group
-     headers are context headers without indent: the rows under them
-     sit at the same edge, and only an ask's tree indents; each folder
-     holds its own active and recent, and Active's count is for the whole
-     folder set, not each folder (Carl 2026-12-26). With the layer off it is one
-     Pinned, Active, Recent for the whole bar.
+   - **Grouped by responsibility, the folder as context** (Carl
+     2026-12-26: "We want to group by responsibility then by context,
+     right? So I don't have super headers per context folder."). The
+     side bar has one layout, no setting: **Needs you** (what waits on
+     the person: a session waiting on them and what the ask layer says
+     needs them; never capped), **Pinned**, **Working** (dun's move: it
+     runs, or is idle and waits on nothing), **Waiting on others** (it
+     waits on another session, ask or step: "waiting on fix-login"),
+     then **Recent**. Working and Waiting on others are Active, split by
+     whose move it is, and share Active's one count. A row is in one
+     section only; a pinned one that needs the person is in Pinned and
+     in Needs you. A row changes section only when its state does (it
+     comes to need the person, starts or stops waiting on another, is
+     cleared), never on a turn's activity, and not under the pointer.
+     - **The folder is on the row, not a header** above it. A row's
+       second line is its state first ("running 4m · step 2 of 5",
+       "asks you to approve", "waiting on fix-login", "done 2h"), its
+       folder last, at the right and muted, the folder cut first with
+       an end ellipsis (about 12 characters on a phone, whole where the
+       desktop has room): `running 4m · step 2 of 5   homelab-hor…`.
+       The whole folder is in the chat's details and a desktop's hover
+       title, and the search finds a row by it ("horizon"). Two hosts
+       with a folder of the same name read `dun · hz`, the host cut
+       first. No abbreviations, no middle ellipsis, no aliases.
+     - **Sections are containers, not indents** (Carl 2026-12-26: "I
+       don't want it to be too indent based, too much wasted space, but
+       I don't mind background/container based"): each section is a
+       quiet tinted surface from the theme's own colours, its rows flush
+       with its own padding, its name small text inside it, with no
+       borders, dividers, chips or pills.
+     - With the ask layer absent or failing, Needs you is the sessions
+       waiting on the person, and Waiting on others is what dund's own
+       plans say waits on another; the rest is as above.
    - **A row's name and line say what it is** (Carl 2026-12-26: "Yes").
      A row is named by its title, else what it was asked (the three most
      telling words of the person's first message, filler dropped: "What
      are the three oldest notes?" is "three oldest notes"; or the ask
-     layer's title for it), else its folder; its line says in plain words
-     what it last did ("Edited tools.go", "Ran go test"), never a tool's
-     id, and is empty when it would only repeat what was asked.
+     layer's title for it), else its folder; its line says its state,
+     then in plain words what it last did ("Edited tools.go", "Ran go
+     test"), never a tool's id, and leaves that out when it would only
+     repeat what was asked; its folder ends the line.
 
 ## Model
 
