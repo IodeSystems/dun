@@ -138,6 +138,7 @@ func mergeSessions(inputs map[string]proto.ModelInput) (map[string]*proto.ModelS
 				m.Attached, m.Cost, m.Line, m.Next, m.Activity = true, r.Cost, r.Line, r.Next, r.Activity
 			}
 			m.Listed = m.Listed || r.Listed
+			m.FactsOnly = m.FactsOnly && r.FactsOnly // another source's row of it decides
 			m.Starting = m.Starting || r.Starting
 		}
 	}
@@ -664,6 +665,9 @@ func Derive(inputs map[string]proto.ModelInput, o Options) []proto.Record {
 				needs = append(needs, nd)
 				ownNeeds[yours[i].Session] = append(ownNeeds[yours[i].Session], nd)
 			}
+		}
+		if root.row != nil && root.row.FactsOnly {
+			continue // a chat for its side bar facts only: no ask (proto.ModelSession.FactsOnly)
 		}
 		if len(tree) == 1 && notAsked(root, needs) {
 			continue // no ask until its first message (docs/product.md: an ask is a session "from its first message")

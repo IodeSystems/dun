@@ -170,7 +170,10 @@ cost is bookkeeping, and a dund restart is a new epoch and a snapshot.
   sessions it has attached (`ModelSession.Attached`, `Cost`, `Line`,
   `Activity`, `Next`: they come whole from the attached row, over any
   other source's) and the host's loops (`ModelInput.Loops`, each by its
-  session's id). Two sources' rows of one session merge
+  session's id). A session the gateway has attached, or a loop names,
+  that no listing of its has (a review, a log past the 200 newest) comes
+  as a `FactsOnly` row: a chat record and no ask, unless another
+  source's row of it makes one. Two sources' rows of one session merge
   field by field; the run state is the one of the source that runs it
   (`Runs`), so a lagging source never moves an ask's state.
 - **Derivation** (internal/hostmodel `Derive`) is the desk's former asksOf

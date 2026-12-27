@@ -12216,10 +12216,24 @@ Decided in building it, where the plan left it open:
   nothing, and its row keeps `/sessions`' values (a log's end). Without
   the flag the desk could not tell "none" from "not known".
 - **Loops go on the chat they name, attached or not.** The host's list is
-  every chat's `loops`. A loop whose session has no chat record (a
-  listed or review session, a log past the 200 newest) is in no record;
-  a record type for loops alone would be a second shape for the same
-  fact.
+  every chat's `loops`.
+- **A session no listing names gets a chat record for its facts
+  (`FactsOnly`).** An attached session whose row the gateway skips (a
+  review, a log past the newest `maxListed`, 200) and a loop's session
+  with no row: the gateway source puts a row with
+  `ModelSession.FactsOnly`, its facts on it. Such a row makes a chat
+  record and no ask; another source's row of the session, not
+  FactsOnly, decides as before (merged with AND). Without it the desk,
+  which ignores `_dunacp/sessions` on a sidebar host, would lose what the
+  side bar shows today. Not a host-level record of loops: the attached
+  session's cost and line are a chat's facts, and a host record would
+  hold one fact (a loop) in two shapes, the host's list and the chat's
+  `loops`. Not `Listed`: a Listed row makes no chat at all, and it merges
+  with OR, so it would take the ask from a session dund lists.
+- **An older dund does not know `FactsOnly`**: on a new gateway with an
+  old dund, such a row derives as any row, so an attached review session
+  that works can show as an ask until dund is restarted on the new
+  build. Nothing is lost; something may be added.
 - **The desk's signal is the model answer's `sidebar: true`.** Set by the
   host's own gateway on every answer it makes from dund's (answerOf), so
   GET `/model`, the query model and the delta pushes carry it; relays

@@ -334,7 +334,8 @@ older host or through an older gateway, an old dund peer.
   decisions.md "The side bar's facts in the model"). Fields of the chat
   record, no new record type: `attached`, and on an attached chat `cost`,
   `line`, `activity`, `next`; on any chat a loop names, its `loops`. The
-  gateway source puts them (`ModelSession` and `ModelInput.Loops`). The
+  gateway source puts them (`ModelSession` and `ModelInput.Loops`); a
+  session no listing names gets a `FactsOnly` row: a chat, no ask. The
   model's answer says `sidebar: true` (GET `/model`, the query model and
   the `_dun/model` deltas): the desk's per-host signal. On such a host the
   side bar's rows take an attached chat's facts and the loops are the

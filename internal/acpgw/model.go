@@ -645,17 +645,57 @@ func (s *Server) modelSource(ctx context.Context) proto.ModelInput {
 			in.Sessions[st.i].SpawnedBy = id
 		}
 	}
+	// An attached session no row above names (a review, a log past the
+	// newest maxListed): a row for its side bar facts only (FactsOnly), so
+	// the side bar keeps showing it.
+	for _, a := range s.agentList() {
+		type facts struct {
+			sid string
+			ms  proto.ModelSession
+		}
+		var add []facts
+		a.mu.Lock()
+		for sid, ss := range a.sessions {
+			if idOf[[2]string{a.Name, sid}] != "" {
+				continue
+			}
+			ms := proto.ModelSession{ID: a.Name + ":" + sid, OpenID: sid, Agent: a.Name, Workspace: ss.cwd, FactsOnly: true}
+			switch {
+			case dun[a.Name] && ss.agentID != "":
+				ms.ID = ss.agentID
+			case dun[a.Name]:
+				ms.ID, ms.OpenID = sid, ""
+			}
+			p := s.livePatch(a, ss, dundNext)
+			ms.Attached, ms.Cost, ms.Line, ms.Activity, ms.Next = true, p.Cost, p.Line, p.Activity, p.Next
+			add = append(add, facts{sid, ms})
+		}
+		a.mu.Unlock()
+		for _, f := range add {
+			if !dun[a.Name] {
+				if o := s.tasks.ownerBySession(a.Name, f.sid); o != "" {
+					f.ms.ID = o
+				}
+			}
+			idOf[[2]string{a.Name, f.sid}] = f.ms.ID
+			in.Sessions = append(in.Sessions, f.ms)
+		}
+	}
 	// The loops, each by its session's model id: a row's, else dund's id
 	// (a dund entry on a session the gateway has no row of) or what a row
-	// of it would be.
+	// of it would be. A loop whose session no row names gets a FactsOnly
+	// row, so it is on a chat (dund's own row of a dund session, when it
+	// has one, makes that chat what it is).
 	for _, l := range loops {
-		id := idOf[[2]string{l.Agent, l.SessionID}]
-		switch {
-		case id != "":
-		case l.From == "dund" || dun[l.Agent]:
-			id = l.SessionID
-		default:
-			id = l.Agent + ":" + l.SessionID
+		k := [2]string{l.Agent, l.SessionID}
+		id := idOf[k]
+		if id == "" {
+			ms := proto.ModelSession{ID: l.Agent + ":" + l.SessionID, OpenID: l.SessionID, Agent: l.Agent, FactsOnly: true}
+			if l.From == "dund" || dun[l.Agent] {
+				ms.ID, ms.OpenID = l.SessionID, ""
+			}
+			id, idOf[k] = ms.ID, ms.ID
+			in.Sessions = append(in.Sessions, ms)
 		}
 		in.Loops = append(in.Loops, proto.ModelLoop{Session: id, ChatLoop: l.ChatLoop})
 	}

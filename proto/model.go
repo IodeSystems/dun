@@ -570,8 +570,8 @@ type ModelInput struct {
 	// gateway's dun agent).
 	Agent string `json:"agent,omitempty"`
 	// Loops are the host's loops and scheduled messages, each by its
-	// session's id: the gateway's. A loop whose session is no chat is
-	// not in the model.
+	// session's id: the gateway's. A loop whose session no listing names
+	// comes with a FactsOnly row of that session, so it is on a chat.
 	Loops []ModelLoop `json:"loops,omitempty"`
 }
 
@@ -623,6 +623,12 @@ type ModelSession struct {
 	Archived   *ChatClosed `json:"archived,omitempty"`
 	// Listed: not one of the host's asks (an agent's own list, a review).
 	Listed bool `json:"listed,omitempty"`
+	// FactsOnly: this source names the session only for the side bar's
+	// facts (Attached) or a loop of it (ModelInput.Loops), because no
+	// listing of its has it (a review, a log past the gateway's 200
+	// newest). Unlike Listed, the session is a chat record; it is no ask
+	// unless another source's row of it, not FactsOnly, makes it one.
+	FactsOnly bool `json:"facts_only,omitempty"`
 	// Starting: its engine is starting and has said nothing yet (the
 	// source that runs it says so): its chat is loading.
 	Starting bool `json:"starting,omitempty"`

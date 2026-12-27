@@ -491,3 +491,32 @@ func TestTheSideBarsFactsAreOnTheChats(t *testing.T) {
 		}
 	}
 }
+
+// A row a source puts only for the side bar's facts or a loop
+// (FactsOnly) makes a chat record and no ask; another source's row of the
+// same session, not FactsOnly, decides as before.
+func TestAFactsOnlyRowIsAChatAndNoAsk(t *testing.T) {
+	facts := func(r *proto.ModelSession) {
+		r.FactsOnly, r.Attached, r.Activity, r.Line = true, true, "working", "Reviewing the diff"
+	}
+	in := map[string]proto.ModelInput{"gateway": {Sessions: []proto.ModelSession{row("fake:rev", greet, facts)}}}
+	recs := Derive(in, Options{})
+	if len(asks(t, recs)) != 0 {
+		t.Fatalf("a FactsOnly row made an ask: %+v", asks(t, recs))
+	}
+	var c *proto.Chat
+	for _, r := range recs {
+		if r.ID == "fake:rev" {
+			c, _ = r.Chat()
+		}
+	}
+	if c == nil || !c.Attached || c.Line != "Reviewing the diff" || c.Activity != "working" {
+		t.Fatalf("its chat: %+v", c)
+	}
+	// dund lists it as an ask: an ask still, with the facts.
+	in["dund"] = proto.ModelInput{Sessions: []proto.ModelSession{row("fake:rev", greet, func(r *proto.ModelSession) { r.Title, r.Prompt = "Review it", "review the diff" })}}
+	as := asks(t, Derive(in, Options{}))
+	if a, ok := as["Review it"]; !ok || !a.Attached || a.Line != "Reviewing the diff" {
+		t.Fatalf("another source's row decides: %+v", as)
+	}
+}

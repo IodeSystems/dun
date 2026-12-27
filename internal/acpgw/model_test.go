@@ -15,6 +15,7 @@ import (
 	"github.com/fsnotify/fsnotify"
 
 	"github.com/iodesystems/dun/internal/dund"
+	"github.com/iodesystems/dun/internal/hostmodel"
 	"github.com/iodesystems/dun/proto"
 	"github.com/iodesystems/std/testwait"
 )
@@ -478,4 +479,51 @@ func TestSideFactsInTheModel(t *testing.T) {
 		}
 	}
 	modelNote(t, d, func(x modelPush) bool { c := chatPut(x, id); return x.Epoch == reset.Epoch && looped(c) && c.Attached })
+}
+
+// What the side bar shows of a session no listing names stays in the
+// model: an attached session whose log is past the newest maxListed, and
+// a loop on a session with no log, each get a FactsOnly row, so a chat
+// record with the facts and no ask.
+func TestSideFactsOfSessionsNoListingNames(t *testing.T) {
+	old := maxListed
+	maxListed = 1
+	t.Cleanup(func() { maxListed = old })
+	s, hs := newTestServer(t)
+	s.Home = t.TempDir()
+	d := dial(t, hs)
+	d.init()
+	older := d.newSession()
+	d.promptAll(older, "spend max_turn_requests")
+	newer := d.newSession()
+	d.promptAll(newer, "hello there")
+	// The newer log is the one listed; make the order certain.
+	future := time.Now().Add(time.Hour)
+	if err := os.Chtimes(filepath.Join(s.Home, "logs", "fake", logFileName(newer)), future, future); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.loops.set("fake", "ghost", "check CI", "10m", 0); err != nil {
+		t.Fatal(err)
+	}
+	rows, _ := s.loggedSessions()
+	if len(rows) != 1 || rows[0].SessionID != newer {
+		t.Fatalf("the listing: %+v", rows)
+	}
+	chats := map[string]*proto.Chat{}
+	for _, r := range hostmodel.Derive(map[string]proto.ModelInput{"gateway": s.modelSource(t.Context())}, hostmodel.Options{}) {
+		if r.Type == proto.RecChat {
+			chats[r.ID], _ = r.Chat()
+		}
+	}
+	o := chats["fake:"+older]
+	if o == nil || !o.Attached || o.Ask != nil || o.Activity != actStopped || o.Cost == nil || o.Cost.Amount != 1.84 || o.OpenID != older || o.Agent != "fake" {
+		t.Fatalf("the attached session past the listing: %+v", o)
+	}
+	if n := chats["fake:"+newer]; n == nil || n.Ask == nil {
+		t.Fatalf("the listed one is an ask, as before: %+v", n)
+	}
+	g := chats["fake:ghost"]
+	if g == nil || g.Ask != nil || g.Attached || len(g.Loops) != 1 || g.Loops[0].Prompt != "check CI" || g.OpenID != "ghost" {
+		t.Fatalf("the loop's session: %+v", g)
+	}
 }

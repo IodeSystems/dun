@@ -8035,15 +8035,17 @@ gh run fails"). The data is the gateway's; the desk only draws it. Code:
   - each loop of `loops` (above) goes on its session's chat, as `loops`
     (soonest first, the idle ones last), attached or not; `agent` and
     `sessionId` are left out, since the chat names them (its `agent`, and
-    its `open_id`, else its id). A loop whose session is no chat (a
-    listed or review session) is in no record.
+    its `open_id`, else its id).
+  - A session no listing of the gateway's names (a review, a log past
+    `maxListed`, the 200 newest), when attached or named by a loop, gets
+    a row of its own (`ModelSession.FactsOnly`): a chat record with its
+    facts and loops, never an ask by itself. So nothing the push shows
+    is missing from the model.
   - They change when the gateway source is put: `modelPutDelay` (1 s)
     after a mark (pushSide marks it, as does a log written), so up to
     about 1 s after the push.
   - After a dund restart (a new epoch) the gateway puts its source again
     on the new dund's first reply, so the facts are back with it.
-  - A session attached but with no log row in the gateway's listing (past
-    `maxListed`, 200 newest logs) has no facts in the model.
 - **The desk's choice, per host: the model answer's `sidebar`.** A new
   gateway's model answer has `sidebar: true` (GET `/model`, the query
   model, the `_dun/model` deltas; not a reset). The desk keeps the last

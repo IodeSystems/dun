@@ -625,7 +625,8 @@ nodes:
       gateway) cost, line, activity and next firing, and every loop on the
       chat it names, put by the gateway source (modelSource) into dund's
       model, so they have dund's epoch and seq: one log. proto.Chat
-      attached, cost, line, activity, next, loops; no new record type. The
+      attached, cost, line, activity, next, loops; no new record type. A
+      session no listing names gets a FactsOnly row: a chat, no ask. The
       model's answer says sidebar: true, the desk's per-host signal; the
       side bar reads the chats there, and _dunacp/sessions stays a copy
       for an old desk. Built 2026-12-27 (increment c).
@@ -635,6 +636,7 @@ nodes:
       - {file: internal/acpgw/model.go, text: "ms.Attached, ms.Cost, ms.Line, ms.Activity, ms.Next = true, p.Cost, p.Line, p.Activity, p.Next"}
       - {file: internal/acpgw/model.go, text: "Sidebar bool `json:\"sidebar,omitempty\"`"}
       - {file: internal/hostmodel/derive.go, text: "c.Loops = loops[id]"}
+      - {file: proto/model.go, text: "FactsOnly bool `json:\"facts_only,omitempty\"`"}
     artifacts:
       - {type: decision, target: "docs/decisions.md#the-side-bars-facts-in-the-model-2026-12-27", title: "The side bar's facts in the model",
          relevance: "the plan left the record shape and the desk's signal open", implies: "chat fields with an attached flag; the model answer's sidebar decides per host; the facts lag the push by up to modelPutDelay"}
