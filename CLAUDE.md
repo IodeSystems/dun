@@ -26,7 +26,7 @@ this overrides the global Planning rule.
   or dunctl runs its own test binary as it, and fetches the pinned old
   releases it runs itself (internal/testfixture, the user cache). No time.Sleep
   and no go tool in a test, and no wall-clock deadline but the test's own
-  (tools/testlint fails on each; wait with internal/testwait, which ends
+  (tools/testlint fails on each; wait with github.com/iodesystems/std/testwait, which ends
   at go test's -timeout: busy boxes are allowed to be sluggish). Timings:
   docs/notes/test-times.md.
 - Branches (Carl 2026-12-17; AGENTS.md has them for any agent): development lands on `dev` (never on main).
