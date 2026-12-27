@@ -96,11 +96,8 @@ func TestStaleLinkIDDoesNotReuseThePeersRepliesByID(t *testing.T) {
 	a, b := newDund(t, "a"), newDund(t, "b")
 	b.m.Handle("test.echo", func(_ context.Context, _ *Link, body json.RawMessage) (any, error) { return body, nil })
 	pair(t, a, b)
-	eventually(t, "the link is up both ways with b's caps", func() bool {
-		l := linkOf(a.m, "b")
-		return l != nil && l.Serves("test.echo") && linkOf(b.m, "a") != nil
-	})
-	l := a.m.Link("b")
+	l := readyLink(t, a.m, "b")
+	readyLink(t, b.m, "a")
 	for i := 0; i < 8; i++ { // b keeps these replies by id
 		if _, err := l.Call(context.Background(), "test.echo", "old"); err != nil {
 			t.Fatal(err)

@@ -12042,3 +12042,30 @@ docs/graphs/peer-link.yaml.
 - **No wire change.** peer.hello stays an ordinary request after hs.link,
   so a deployed dund links with a new one either way. Folding hello into
   hs.link would need a protocol bump; not done.
+  TestPeerOnTheUnchangedWireLinks is the proof: the test plays a peer of
+  the old behaviour on a sealed path (a request before its hello, a hello
+  with no gen) and b links, answers, becomes Ready and calls it.
+- **Tests wait on Ready and on their own calls.** readyLink waits for a
+  link's Ready event; TestInflightCap counts its handler's own runs and
+  keeps each call's error, failing with the first that ends early;
+  TestNetworkChangeLosesNoRequest knows its request's frame by size in the
+  hole, not by the link's calls table or a count of every write. No test
+  reads a link's tables to decide it is linked.
+- **Where the review was wrong.** Checked against the code, its mechanism
+  holds, with three corrections. (1) The slot the peer's hello held was
+  not always a disk write: gotHello writes peers.json only when the
+  candidates changed, and in TestInflightCap they do not. The slot was
+  held for m.mu (which linkUp holds while it writes peers.json) and the
+  wakes, and for scheduling under load. (2) e1fc3ba9's echo answered with
+  a hello body was caused by a link id used again (errLinkIDRetired fixed
+  it); a shared reply cache only made the wrong reply a hello. (3)
+  helloAll is not the only way a new candidate reaches the peer: each
+  answer to the peer's hello carries this side's hello as it is then. And
+  fwd.open and st.open need the reply cache (above).
+- **Found, not changed here.** linkUp builds a new link for any path whose
+  peer sid differs from the live link's, so a handshake that finishes late
+  (the pairing path's, after a newer one from the same peer) replaces the
+  newer link and closes its path. The tests met it as a test race
+  (pairLinked). In use the peer redials and links again; whether a stale
+  handshake should be refused (as errLinkIDRetired refuses this side's
+  old sid) is open.

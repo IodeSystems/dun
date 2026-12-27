@@ -11,6 +11,7 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -474,7 +475,12 @@ func TestInflightCap(t *testing.T) {
 	release := make(chan struct{})
 	var once sync.Once
 	defer once.Do(func() { close(release) })
+	var running atomic.Int32
+	all := make(chan struct{}) // closed when b runs inflightMax at once
 	b.m.Handle("test.block", func(ctx context.Context, _ *Link, _ json.RawMessage) (any, error) {
+		if running.Add(1) == inflightMax {
+			close(all)
+		}
 		select {
 		case <-release:
 		case <-ctx.Done():
@@ -482,20 +488,21 @@ func TestInflightCap(t *testing.T) {
 		return nil, nil
 	})
 	pair(t, a, b)
-	var l *Link
-	eventually(t, "b serves test.block", func() bool { l = linkOf(a.m, "basalt"); return l != nil && l.Serves("test.block") })
-	for range inflightMax {
-		go l.Call(context.Background(), "test.block", nil)
+	l := readyLink(t, a.m, "basalt")
+	if !l.Serves("test.block") {
+		t.Fatal("ready, and b does not serve test.block")
 	}
-	eventually(t, "b runs them all", func() bool {
-		bl := linkOf(b.m, "anvil")
-		if bl == nil {
-			return false
-		}
-		bl.mu.Lock()
-		defer bl.mu.Unlock()
-		return len(bl.inflight) == inflightMax
-	})
+	errs := make(chan error, inflightMax)
+	for range inflightMax {
+		go func() { _, err := l.Call(context.Background(), "test.block", nil); errs <- err }()
+	}
+	select {
+	case <-all:
+	case err := <-errs: // one ended before b ran them all: refused, or the link broke
+		t.Fatalf("a call of the %d ended before b ran them all (%d running): %v", inflightMax, running.Load(), err)
+	case <-testwait.After(t):
+		t.Fatalf("b runs %d of %d", running.Load(), inflightMax)
+	}
 	if _, err := l.Call(context.Background(), "test.block", nil); err == nil || !strings.Contains(err.Error(), "running here") {
 		t.Fatalf("one past the cap: %v", err)
 	}
@@ -507,6 +514,16 @@ func TestInflightCap(t *testing.T) {
 		t.Fatalf("a ping with the work cap full: %v", err)
 	}
 	once.Do(func() { close(release) })
+	for range inflightMax {
+		select {
+		case err := <-errs:
+			if err != nil {
+				t.Fatalf("a call within the cap: %v", err)
+			}
+		case <-testwait.After(t):
+			t.Fatal("the calls within the cap did not end after their release")
+		}
+	}
 }
 
 // The key file is refused when group or others can read it; a state dir

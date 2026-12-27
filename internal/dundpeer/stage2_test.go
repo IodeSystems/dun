@@ -354,6 +354,94 @@ func TestRefusedHelloIsSaidAgain(t *testing.T) {
 	}
 }
 
+// A dund of this build links with a peer that speaks the wire as it was
+// before Ready, a control plane and the helloer (docs/decisions.md "The
+// peer link: Ready, a control plane, one hello sender"): the test is that
+// peer, by hand on a sealed path. It sends a request before its hello (an
+// older build does not wait), then a hello with no gen; it answers b's
+// hello, a plain peer.hello request, with a gen-less hello, and serves b's
+// call. b answers the early request once the hello is in, becomes Ready,
+// and its call reaches the test. Every frame b sends is one the old wire
+// has: a reply, peer.hello, link.ping, or the call.
+func TestPeerOnTheUnchangedWireLinks(t *testing.T) {
+	a, b := newDund(t, "anvil"), newDund(t, "basalt")
+	pairLinked(t, a, b)
+	a.m.Close()
+	c, h := sealedDial(t, a, b)
+	old := a.m.hello()
+	old.Gen = 0
+	old.Caps = append(old.Caps, "test.echo")
+	send := func(e Envelope) {
+		t.Helper()
+		f, _ := json.Marshal(e)
+		if err := c.WriteMsg(h.path.tx.seal(f)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	hello, _ := json.Marshal(old)
+	send(Envelope{ID: 1, Type: ReqPing})
+	send(Envelope{ID: 2, Type: ReqHello, Body: hello})
+
+	res := make(chan error, 1)
+	var pong, helloed, answered, served bool
+	for !(pong && helloed && answered && served) {
+		_ = c.SetReadDeadline(testwait.Deadline(t))
+		f, err := c.ReadMsg()
+		if err != nil {
+			t.Fatalf("b's frames ended (pong %v, hello %v, b's hello answered %v, call served %v): %v", pong, helloed, answered, served, err)
+		}
+		pt, err := h.path.rx.open(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var e Envelope
+		if err := json.Unmarshal(pt, &e); err != nil {
+			t.Fatal(err)
+		}
+		switch {
+		case e.Re == 1:
+			if e.Error != "" || !strings.Contains(string(e.Body), "pong") {
+				t.Fatalf("the ping sent before the hello: %s", pt)
+			}
+			pong = true
+		case e.Re == 2:
+			var bh Hello
+			if e.Error != "" || json.Unmarshal(e.Body, &bh) != nil || bh.Name != "basalt" {
+				t.Fatalf("the gen-less hello: %s", pt)
+			}
+			helloed = true
+		case e.Re != 0:
+			t.Fatalf("a reply to nothing the test sent: %s", pt)
+		case e.Type == ReqHello && e.ID != 0:
+			l := b.m.Link("anvil")
+			if l == nil || l.isReady() {
+				t.Fatalf("b's link before its hello is answered: %v", l)
+			}
+			go func() {
+				body, err := l.Call(context.Background(), "test.echo", "hi")
+				if err == nil && string(body) != `"hi"` {
+					err = errors.New("reply " + string(body))
+				}
+				res <- err
+			}()
+			send(Envelope{Re: e.ID, Body: hello})
+			answered = true
+		case e.Type == "test.echo" && e.ID != 0:
+			if !answered {
+				t.Fatal("b called before its hello was answered")
+			}
+			send(Envelope{Re: e.ID, Body: e.Body})
+			served = true
+		case e.Type == linkPing && e.ID == 0:
+		default:
+			t.Fatalf("a frame the old wire does not have: %s", pt)
+		}
+	}
+	if err := recvErr(t, res); err != nil {
+		t.Fatalf("b's call to the old peer: %v", err)
+	}
+}
+
 // x25519Of is the X25519 key an ed25519 private key converts to (what an
 // attacker holding the identity key would try).
 func x25519Of(k ed25519.PrivateKey) *ecdh.PrivateKey {
@@ -415,12 +503,12 @@ func hubTrio(t *testing.T) (a, hub, c *testDund) {
 	a, hub, c = newDund(t, "anvil"), newDund(t, "hub"), newDund(t, "cobalt")
 	pair(t, a, hub)
 	pair(t, c, hub)
-	eventually(t, "both linked to the hub, hellos said", func() bool {
-		la, lc := linkOf(a.m, "hub"), linkOf(c.m, "hub")
-		return la != nil && lc != nil && la.Serves(ReqFwdOpen) && lc.Remote() != nil &&
-			linkOf(hub.m, "anvil") != nil && linkOf(hub.m, "cobalt") != nil &&
-			linkOf(hub.m, "cobalt").Serves(ReqFwdOpen)
-	})
+	la := readyLink(t, a.m, "hub")
+	readyLink(t, c.m, "hub")
+	readyLink(t, hub.m, "anvil")
+	if lc := readyLink(t, hub.m, "cobalt"); !la.Serves(ReqFwdOpen) || !lc.Serves(ReqFwdOpen) {
+		t.Fatal("ready, and the hub or cobalt does not serve fwd.open")
+	}
 	return a, hub, c
 }
 
@@ -449,11 +537,11 @@ func TestPairThroughHub(t *testing.T) {
 	if p.Name != "cobalt" || shown.Fingerprint != c.m.Fingerprint() {
 		t.Fatalf("a recorded %+v, shown %+v", p, shown)
 	}
-	var l *Link
-	eventually(t, "a–cobalt linked through the hub", func() bool {
-		l = linkOf(a.m, "cobalt")
-		return l != nil && l.Serves("test.echo") && linkOf(c.m, "anvil") != nil
-	})
+	l := readyLink(t, a.m, "cobalt")
+	readyLink(t, c.m, "anvil")
+	if !l.Serves("test.echo") {
+		t.Fatal("ready, and cobalt does not serve test.echo")
+	}
 	if k := l.PathKind(); k != KindHub {
 		t.Fatalf("path %q", k)
 	}
@@ -711,38 +799,44 @@ func TestBothDialOneLinkRemains(t *testing.T) {
 }
 
 // holeTransport is the WebSocket transport with a switch that drops
-// everything this side writes (a path that died without a word); dropped
-// counts the writes it dropped.
+// everything this side writes (a path that died without a word). big is
+// closed at the first frame it drops of more than bigFrame bytes: the
+// test's request, whose body makes it the one frame that large (a ping, a
+// hello or a reply is under it).
 type holeTransport struct {
-	drop    *atomic.Bool
-	dropped *atomic.Int32
+	drop *atomic.Bool
+	big  chan struct{}
+	once *sync.Once
 }
+
+const bigFrame = 8 << 10
 
 func (h holeTransport) Dial(ctx context.Context, c Candidate, to ed25519.PublicKey) (Conn, error) {
 	conn, err := wsTransport{}.Dial(ctx, c, to)
 	if err != nil {
 		return nil, err
 	}
-	return &holeConn{Conn: conn, drop: h.drop, dropped: h.dropped}, nil
+	return &holeConn{Conn: conn, h: h}, nil
 }
 
 type holeConn struct {
 	Conn
-	drop    *atomic.Bool
-	dropped *atomic.Int32
+	h holeTransport
 }
 
 func (h *holeConn) WriteMsg(b []byte) error {
-	if h.drop.Load() {
-		h.dropped.Add(1)
+	if h.h.drop.Load() {
+		if len(b) > bigFrame {
+			h.h.once.Do(func() { close(h.h.big) })
+		}
 		return nil
 	}
 	return h.Conn.WriteMsg(b)
 }
 
 func TestNetworkChangeLosesNoRequest(t *testing.T) {
-	drop, dropped := &atomic.Bool{}, &atomic.Int32{}
-	a := &testDund{t: t, dir: t.TempDir(), trs: map[string]Transport{KindTunnel: holeTransport{drop, dropped}}}
+	hole := holeTransport{drop: &atomic.Bool{}, big: make(chan struct{}), once: &sync.Once{}}
+	a := &testDund{t: t, dir: t.TempDir(), trs: map[string]Transport{KindTunnel: hole}}
 	WriteName(a.dir, "anvil")
 	a.open()
 	a.listen("127.0.0.1:0")
@@ -755,36 +849,30 @@ func TestNetworkChangeLosesNoRequest(t *testing.T) {
 		return "done", nil
 	})
 	pair(t, a, b)
-	var l *Link
-	eventually(t, "linked", func() bool { l = linkOf(a.m, "basalt"); return l != nil && l.Serves("test.slow") })
+	l := readyLink(t, a.m, "basalt")
+	if !l.Serves("test.slow") {
+		t.Fatal("ready, and b does not serve test.slow")
+	}
 
-	// The tunnel dies silently: a's request goes nowhere.
-	drop.Store(true)
+	// The tunnel dies silently: a's request goes nowhere. Its body makes
+	// its frame the one past bigFrame, so the hole knows it.
+	hole.drop.Store(true)
 	res := make(chan error, 1)
 	go func() {
-		body, err := l.Call(context.Background(), "test.slow", nil)
+		body, err := l.Call(context.Background(), "test.slow", strings.Repeat("x", 2*bigFrame))
 		if err == nil && !strings.Contains(string(body), "done") {
 			err = errors.New("reply " + string(body))
 		}
 		res <- err
 	}()
-	// The call goes on record, then its frame into the hole: the first
-	// write dropped after that is it (pings come each 30s). Past it the
-	// request has been sent, and the dead path did not carry it.
-	n0 := int32(-1)
-	eventually(t, "the request sent into the hole", func() bool {
-		if n0 < 0 {
-			l.mu.Lock()
-			if len(l.calls) == 1 {
-				n0 = dropped.Load()
-			}
-			l.mu.Unlock()
-			return false
-		}
-		return dropped.Load() > n0
-	})
+	select {
+	case <-hole.big: // the request has been sent, and the dead path did not carry it
+	case err := <-res:
+		t.Fatalf("the call ended before its frame went into the hole: %v", err)
+	case <-testwait.After(t):
+		t.Fatal("the request's frame did not reach the hole")
+	}
 	if runs.Load() != 0 {
-
 		t.Fatal("the request got through a dead path")
 	}
 	// b's network changes: it has a LAN address now, and says so.

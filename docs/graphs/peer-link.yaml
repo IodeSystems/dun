@@ -203,8 +203,9 @@ nodes:
       hostshare received and linkTo (Up, then Serves(peer.list)), dialCands
       (a hub: Up and Serves(fwd.open)), fwdOpenHandler and fwdTransport
       (the far link Up), connectVia (the hub Up), peerListHandler,
-      Manager.Peers ("connected"). Today hostshare can say "does not share
-      (an older build)" in the window before the hello.
+      Manager.Peers ("connected"). They read Up and Serves, which wait for
+      Ready (phase a), so none of them changed. Before, hostshare could say
+      "does not share (an older build)" in the window before the hello.
     source:
       - {file: internal/hostshare/user.go, symbol: received}
       - {file: internal/dundpeer/dial.go, symbol: dialCands}

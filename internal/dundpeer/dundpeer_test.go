@@ -606,8 +606,7 @@ func TestVersionRangeOverlap(t *testing.T) {
 	b.open()
 	b.listen("127.0.0.1:0")
 	pair(t, a, b)
-	var l *Link
-	eventually(t, "linked", func() bool { l = a.m.Link("basalt"); return l != nil && l.Remote() != nil })
+	l := readyLink(t, a.m, "basalt")
 	if v := l.Version(); v != 3 {
 		t.Fatalf("version %d, want 3 (the highest shared)", v)
 	}
@@ -640,8 +639,7 @@ func TestCaps(t *testing.T) {
 	a, b := newDund(t, "anvil"), newDund(t, "basalt")
 	b.m.Handle("test.echo", func(_ context.Context, _ *Link, body json.RawMessage) (any, error) { return body, nil })
 	pair(t, a, b)
-	var l *Link
-	eventually(t, "the link is ready", func() bool { l = a.m.Link("basalt"); return l != nil && l.isReady() })
+	l := readyLink(t, a.m, "basalt")
 	if !l.Serves("test.echo") || !l.Serves(ReqPing) || !l.Serves(ReqFwdOpen) {
 		t.Fatalf("caps %v", l.Remote().Caps)
 	}

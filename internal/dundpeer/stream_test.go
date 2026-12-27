@@ -15,11 +15,11 @@ import (
 func linked(t *testing.T, a, b *testDund) *Link {
 	t.Helper()
 	pair(t, a, b)
-	eventually(t, "the link is up both ways", func() bool {
-		return state(a.m, "b") == StateConnected && state(b.m, "a") == StateConnected
-	})
-	l := a.m.Link("b")
-	eventually(t, "b's hello says its streams", func() bool { return l.Serves("echo") })
+	l := readyLink(t, a.m, "b")
+	readyLink(t, b.m, "a")
+	if !l.Serves("echo") {
+		t.Fatal("ready, and b's hello does not say its echo streams")
+	}
 	return l
 }
 
