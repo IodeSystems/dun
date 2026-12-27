@@ -115,17 +115,6 @@ button.plAskHead:hover { background: transparent; color: var(--text); }
 .plStep.here .plTitle, .plStep.here .plId { color: var(--text); font-weight: 600; } /* the step the side bar opened */
 .plStep.go:hover .plTitle { text-decoration: underline; }
 
-/* the phone's compact rows: the question, its kind and plan; a tap opens it */
-.plRows { list-style: none; margin: 0; padding: 0; }
-.plRow { width: 100%; min-height: 44px; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: var(--sp-2) 0; border: 0; border-radius: 0; background: transparent; text-align: left; color: var(--text); cursor: pointer; }
-.plRow:hover { background: transparent; }
-.plRowQ { font-size: var(--fs-body); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
-.plRowM { font-size: var(--fs-sm); color: var(--muted); }
-/* Waiting on you's filter: two quiet words, the pressed one in the text's colour */
-.plFilter { display: flex; gap: var(--sp-3); margin: 0 0 var(--sp-2); font-size: var(--fs-sm); }
-.plFilterBtn { border: 0; padding: 0; background: transparent; color: var(--muted); cursor: pointer; font: inherit; }
-.plFilterBtn:hover { background: transparent; color: var(--text); }
-.plFilterBtn[aria-pressed="true"] { color: var(--text); text-decoration: underline; text-underline-offset: 3px; }
 
 /* a proposal (ProposalDoc.tsx): its artifacts as plain lines, a text opened only when asked */
 .obArts { list-style: none; margin: 0 0 var(--sp-2); padding: 0; }
@@ -181,12 +170,6 @@ div.obTextArt { display: block; }
 .phone .plNote textarea, .phone .plNote input, .phone .allDunSearch, .phone .artCompose textarea { font-size: var(--fs-input); }
 .phone .plStep { min-height: 44px; align-items: center; }
 
-/* The Tasks view (TasksView.tsx): the summary, then each plan's row and its tracked work, as the side bar draws them. */
-.tkSummary { margin: 0 0 var(--sp-3); color: var(--muted); }
-.tkList { max-width: 640px; }
-.phone .tkList .navB { min-height: 44px; font-size: var(--fs-ui); }
-.phone .tkList .navTreeBtn { top: 0; bottom: 0; height: auto; min-width: 44px; justify-content: center; font-size: var(--fs-sm); }
-.phone .tkList .navTreeLine:has(> .navTreeBtn) > .navB { padding-right: 48px; }
 
 /* Waiting on you, one at a time (QueueView.tsx): the briefing on top of the owner's chat */
 .plQueue { display: flex; flex-direction: column; gap: var(--sp-2); max-width: none; height: 100%; box-sizing: border-box; }

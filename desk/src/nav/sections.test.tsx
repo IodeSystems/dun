@@ -24,9 +24,9 @@ globalThis.fetch = async () => new Response("", { status: 404 });
 describe("folding", () => {
   beforeEach(() => resetFolds());
 
-  it("starts as the mockup opens: Needs you, Your asks, Tasks, Pinned, Working, Waiting on others, Background jobs and Hosts open; Scheduled and Windows shut; Recent is no fold (a pane)", () => {
+  it("starts as the mockup opens: Needs you, Pinned, Working, Waiting on others and Background jobs open; Scheduled, Windows and Hosts shut (Hosts its one line, phase h); Recent is no fold (a pane)", () => {
     const open = (Object.keys(FOLD_DEFAULTS) as (keyof typeof FOLD_DEFAULTS)[]).filter((id) => isOpen({}, id));
-    expect(open).toEqual(["needs", "yours", "plans", "pinned", "working", "waiting", "jobs", "hosts"]);
+    expect(open).toEqual(["needs", "pinned", "working", "waiting", "jobs"]);
   });
 
   it("remembers each section's open or shut, in this browser, apart from the others", () => {
@@ -42,7 +42,7 @@ describe("folding", () => {
   });
 
   it("reads only known sections and booleans back", () => {
-    expect(parseFolds('{"recent":false,"working":true,"active":true,"asks":false,"earlier":true,"inbox":true,"hosts":"no","folder:hz\\n/w/api":false}')).toEqual({ working: true }); // Earlier, Today, Active, Waiting on you and the folder groups are gone; Recent's old fold is ignored
+    expect(parseFolds('{"recent":false,"working":true,"active":true,"asks":false,"earlier":true,"inbox":true,"yours":false,"plans":false,"hosts":"no","folder:hz\\n/w/api":false}')).toEqual({ working: true }); // Earlier, Today, Active, Waiting on you, Your asks, Tasks and the folder groups are gone; Recent's old fold is ignored
     expect(parseFolds("not json")).toEqual({});
     expect(parseFolds(null)).toEqual({});
   });
@@ -157,13 +157,20 @@ describe("the side bar's sections, drawn", () => {
     expect(closed).toBe(1);
   });
 
-  it("docks Your asks and Tasks first, Background (a gateway with no /background: the held sessions' jobs) and Hosts below the line, and the last line under them", () => {
+  it("docks Background (a gateway with no /background: the held sessions' jobs) and Hosts below the line, and the last line under them; no Your asks or Tasks (phase h)", () => {
     desk(false);
     act(() => root.render(<SideNav variant="rail" />));
     const bottom = host.querySelector(".navBottom")!;
-    expect([...bottom.querySelectorAll(".navSecBtn > span[id]")].map((e) => e.textContent)).toEqual(["Your asks", "Tasks", "Background", "Hosts"]); // Your asks and Tasks first (Carl 2026-12-26); no loops, no windows: those sections are not drawn
+    expect([...bottom.querySelectorAll(".navSecBtn > span[id]")].map((e) => e.textContent)).toEqual(["Background", "Hosts"]); // no loops, no windows: those sections are not drawn; Your asks and Tasks went (docs/notes/desk-asks.md phase h)
     expect(sec("jobs")!.querySelector(".navT")!.textContent).toBe("make e2e");
     expect(sec("jobs")!.querySelector(".navM")!.textContent).toMatch(/^dun/);
+    // Hosts starts shut, one line: each host's name and dot, in its count's place (phase h: its rows took a short screen's sessions' room).
+    expect(sec("hosts")!.querySelector(".navSecBtn")!.getAttribute("aria-expanded")).toBe("false");
+    expect(sec("hosts")!.querySelector(".navSecLine")!.textContent).toBe("box");
+    expect(sec("hosts")!.querySelector(".navSecLine .navDot")!.getAttribute("class")).toBe("navDot up");
+    expect(sec("hosts")!.querySelector(".navSecCount")).toBeNull();
+    act(() => sec("hosts")!.querySelector<HTMLButtonElement>(".navSecBtn")!.click());
+    expect(sec("hosts")!.querySelector(".navSecLine")).toBeNull();
     expect(sec("hosts")!.querySelector(".navHostName")!.textContent).toBe("box");
     expect(sec("hosts")!.querySelector(".navHostHead .navM")!.textContent).toBe("v0.24.3");
     expect(host.querySelector(".navSplit")!.getAttribute("role")).toBe("separator");

@@ -27,7 +27,8 @@ export function textOf(s: Session): SessionText {
  * asks with the desk's own changes laid over them (model/changes.ts): an
  * ask whose chat, or one of whose questions, a change of this desk names
  * is pending on it (what was asked; failed, why, and its Retry), over
- * whatever its host's record says.
+ * whatever its host's record says. The side bar's rows draw it
+ * (nav/askrows.ts pending).
  */
 export function overlayChanges(asks: Ask[], changes: Change[]): Ask[] {
   const mine = changes;

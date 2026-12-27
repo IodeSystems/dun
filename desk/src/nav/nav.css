@@ -106,6 +106,9 @@
 .navSecAct .navIconBtn svg { width: 13px; height: 13px; }
 .navSecAct .cIcon { width: 20px; height: 20px; min-width: 20px; min-height: 20px; }
 .navSecAct .cIcon svg { width: 13px; height: 13px; fill: currentColor; stroke: none; }
+/* A shut section's one line in its heading, after its name (Hosts: "Hosts  laptop ●"), cut at the end. */
+.navSecLine { flex: 0 1 auto; min-width: 0; display: flex; gap: 10px; margin-left: 6px; overflow: hidden; white-space: nowrap; color: var(--muted); }
+.navHostMark { display: inline-flex; align-items: center; gap: 4px; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .navSecCount { flex: none; min-width: 1.5em; text-align: right; font-variant-numeric: tabular-nums; }
 /* the older h2 headings: the Projects view's */
 .navSec h2 { display: flex; align-items: center; gap: 6px; margin: 0 0 0 var(--sp-2); min-height: 22px; font-size: var(--fs-sm); font-weight: 600; color: var(--faint); }
@@ -156,6 +159,9 @@
 .navState.waiting { color: var(--wait); }
 .navSess .navSnip { flex: 0 100000 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--faint); }
 .navSess .navSnip::before { content: "· "; }
+/* A change not confirmed yet (askrows.ts pending): quieter, italic; refused, plain, its Retry the row's act. */
+.navSess .navSnip.navPending { font-style: italic; }
+.navSess .navSnip.navPending.failed { color: var(--muted); font-style: normal; }
 .navCtx { flex: 0 1000 auto; min-width: 5ch; margin-left: auto; padding-left: 1ch; text-align: right; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--faint); }
 .navRow.gone .navLabel, .navRow.ended .navLabel { color: var(--faint); opacity: .7; } /* gone: a pinned one that does not run; opening it resumes it */
 /* Recent (principle 12, "Pinned, active, recent"): dimmed, whole again under the pointer */
@@ -353,17 +359,13 @@ button.navB:hover { background: var(--hover); }
 .navTreeRow .navM.navPast { color: var(--wait); }
 /* A step's retarget: a quiet line under its row, its text aligned with the title. */
 .navTreeNote { padding: 0 8px 3px calc(8px + var(--depth, 1) * 12px + 16px); font-size: var(--fs-xs); color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.navSummary .navT { color: var(--muted); white-space: normal; } /* the whole summary, on two lines when the rail is narrow */
-.navSummary:hover .navT { color: var(--text); }
-.tkPlan { list-style: none; }
 .pDrawer .navTreeBtn { top: 0; bottom: 0; height: auto; min-width: 44px; justify-content: center; font-size: var(--fs-sm); }
 .pDrawer .navSessItem.hasTree .navSess, .pDrawer .navTreeLine:has(> .navTreeBtn) > .navTreeRow { padding-right: 48px; }
 .pDrawer .navTreeItem .navTreeRow { min-height: 40px; padding-left: calc(10px + var(--depth, 1) * 14px); font-size: var(--fs-ui); }
-/* Waiting on you's rows (SideNav.tsx QueueRow): the pin on hover, as Background's */
+/* Needs you's queue rows (SideNav.tsx QueueRow): the pin on hover, as Background's */
 .navQItem { position: relative; }
 .navQItem:hover .navActs, .navQItem:focus-within .navActs { display: inline-flex; }
 .navQItem:hover .navM, .navQItem:focus-within .navM { visibility: hidden; }
-.navB.navYours { padding-left: 26px; }
 /* The sessions' sections (principle 12, "Grouped by responsibility"):
    each a quiet container of the theme's own surface, its name small text
    inside it, its rows flush with its padding; Needs you warmer while it

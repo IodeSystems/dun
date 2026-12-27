@@ -3,13 +3,15 @@
 // built from the plans' tracked steps (nested by parent, across plans) and
 // the session's sub-agents, the row's quiet count, shut until clicked; a
 // click opening the chat of whoever works an item, or a step's place in its
-// plan; the Tasks heading's summary and the Tasks view it opens; sub-agent
-// rows nested under their parent's in the side bar and the session list.
+// plan, marked there; a plan whose session no row holds found in the
+// switcher (the Tasks section and view went: docs/notes/desk-asks.md phase
+// h); sub-agent rows nested under their parent's in the side bar and the
+// session list.
 
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { newSession, type Session } from "../session";
+import { newSession } from "../session";
 import * as store from "../store";
 import * as wm from "../wm";
 import { resetFolds } from "./fold";
@@ -17,11 +19,12 @@ import { setFavoritesForTest } from "./favorites";
 import { navModel, type NavSession } from "./model";
 import { SideNav } from "./SideNav";
 import { resetTreesForTest } from "./TreeRows";
-import { dundIds, moveWord, sessionTree, stepActivity, subParent, summaryText, taskCounts, treeCount, treeOpens, type TreeItem } from "./tree";
+import { dundIds, moveWord, sessionTree, stepActivity, subParent, treeCount, treeOpens, type TreeItem } from "./tree";
 import { PlansWin } from "../plans/PlansWin";
-import { resetPlansForTest, setPlansForTest, toPlan, toAsk, type Plan } from "../plans/plans";
+import { resetPlansForTest, setPlansForTest, toPlan } from "../plans/plans";
 import { setLoggedForTest, type Logged } from "../recent";
 import { nestSubs } from "../sessions";
+import { askRows } from "../Switcher";
 
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
 globalThis.fetch = (async () => new Response("", { status: 404 })) as any;
@@ -110,38 +113,6 @@ describe("sessionTree", () => {
     expect(subParent("20261217-010203.12")).toBe("20261217-010203");
     expect(subParent("d1")).toBeUndefined();
     expect(subParent("d1.0")).toBeUndefined();
-  });
-});
-
-describe("taskCounts", () => {
-  const idle = { activity: "your-turn" as const, subagents: 0, s: newSession("x", "dun", "/w", "hz") };
-  it("counts the owners running: in a turn, with sub-agents or shells, queued; and what waits on the person", () => {
-    const ps: Plan[] = [
-      plan("a", []),
-      plan("b", []),
-      plan("c", [], { queued: true }),
-      plan("d", []),
-      plan("e", []),
-      plan("f", [tr("1", "Pick", { move: "you" }), tr("2", "Approve copy", { move: "you" }), tr("3", "Done", { move: "agent" })]),
-    ];
-    const owners: Record<string, Pick<NavSession, "activity" | "subagents" | "s">> = {
-      a: { ...idle, activity: "working" },
-      b: { ...idle, subagents: 2 },
-      d: { ...idle, s: { ...idle.s, jobs: [{ id: 1, owner: "main", cmd: "make", state: "running" }] } as Session },
-      e: idle,
-    };
-    const asks = [toAsk("hz", { id: "pa1", session: "f", agent: "dun", sessionId: "f", cwd: "/w", step: "1", kind: "choose", question: "Which?" })!];
-    expect(taskCounts(ps, asks, (p) => owners[p.session])).toEqual({ running: 4, waiting: 2 }); // step 1's ask counts once
-    // A sub-agent running counts its owner.
-    expect(taskCounts([plan("e", [])], [], () => idle, () => [{ ...idle, activity: "working" }])).toEqual({ running: 1, waiting: 0 });
-  });
-
-  it("says it in plain words", () => {
-    expect(summaryText({ running: 2, waiting: 1, total: 5 })).toBe("5 tasks · 2 running · 1 waiting on you");
-    expect(summaryText({ running: 1, waiting: 0, total: 1 })).toBe("1 task · 1 running");
-    expect(summaryText({ running: 0, waiting: 3, total: 2 })).toBe("2 tasks · 3 waiting on you");
-    expect(summaryText({ running: 0, waiting: 0, total: 4 })).toBe("4 tasks");
-    expect(summaryText({ running: 0, waiting: 0, total: 0 })).toBe("No tasks");
   });
 });
 
@@ -244,18 +215,10 @@ describe("the side bar's tree", () => {
     expect(store.get().wins[store.PLANS_WIN]).toMatchObject({ view: { host: "hz", session: "d1", step: "5" } });
   });
 
-  it("puts the summary at the top of Tasks; a click opens the Tasks view", () => {
+  it("has no Tasks section (phase h): each session's work is its row's tree", () => {
     act(() => root.render(<SideNav variant="rail" />));
-    const sum = host.querySelector<HTMLButtonElement>('[data-sec="plans"] .navSummary')!;
-    expect(sum.textContent).toBe("3 tasks · 1 waiting on you"); // step 5's move is the person's; no owner runs
-    act(() => sum.click());
-    expect(store.get().wins[store.PLANS_WIN]).toMatchObject({ view: "tasks" });
-  });
-
-  it("shows the summary in the phone's drawer too", () => {
-    store.set({ phone: true });
-    act(() => root.render(<SideNav variant="drawer" />));
-    expect(host.querySelector('[data-sec="plans"] .navSummary')!.textContent).toBe("3 tasks · 1 waiting on you");
+    expect(host.querySelector('[data-sec="plans"], .navSummary, .navPlan')).toBeNull();
+    expect(sessItem().querySelector(".navTreeBtn")).not.toBeNull();
   });
 
   it("nests a sub-agent's session row in its parent's tree", () => {
@@ -270,15 +233,13 @@ describe("the side bar's tree", () => {
   });
 });
 
-describe("the Tasks view and a step's place", () => {
-  it("lists every plan with its count and the summary; a step opened from the tree is marked", () => {
-    setPlansForTest("hz", { plans: [planRow("d1", d1Tracked)], asks: [] });
-    act(() => root.render(<PlansWin view="tasks" />));
-    expect(host.querySelector(".plHead")!.textContent).toBe("Tasks");
-    expect(host.querySelector(".tkSummary")!.textContent).toBe("1 task · 1 waiting on you");
-    expect(host.querySelector(".tkPlan .navT")!.textContent).toBe("site Launch the beta");
-    expect(host.querySelector(".tkPlan .navTreeBtn")!.textContent).toBe("4"); // d7's and d1.1's plans are not listed here
-    expect(host.querySelector(".navTreeRow")).toBeNull();
+describe("a plan, found and opened", () => {
+  it("is a switcher row each, also one whose session no row holds; a step opened from the tree is marked", () => {
+    setPlansForTest("hz", { plans: [planRow("d1", d1Tracked), planRow("d42", [], { cwd: "/w/ops", goal: "Rotate the keys" })], asks: [] });
+    const rows = askRows({ plans: [planRow("d1", d1Tracked), planRow("d42", [], { cwd: "/w/ops", goal: "Rotate the keys" })].map((r) => toPlan("hz", r)!), asks: [], askSteps: [] }, 0).filter((r) => r.label.startsWith("Plan: "));
+    expect(rows.map((r) => r.label)).toEqual(["Plan: site Launch the beta", "Plan: ops Rotate the keys"]);
+    act(() => rows[1].run("new"));
+    expect(store.get().wins[store.PLANS_WIN]).toMatchObject({ view: { host: "hz", session: "d42" } });
     setPlansForTest("hz", { plans: [planRow("d1", d1Tracked, { steps: [{ id: "4", title: "Parser", status: "todo" }, { id: "5", title: "Pick a domain", status: "blocked" }] })], asks: [] });
     act(() => root.render(<PlansWin view={{ host: "hz", session: "d1", step: "5" }} />));
     expect([...host.querySelectorAll(".plStep")].map((e) => e.classList.contains("here"))).toEqual([false, true]);

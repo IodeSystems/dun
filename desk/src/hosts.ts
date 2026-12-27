@@ -213,10 +213,8 @@ export function setPlanTitle(f: typeof planTitle, g?: typeof askTitle) {
   if (g) askTitle = g;
 }
 
-/** The Plans window's title: "Waiting on you", or the plan's name (its folder, then its goal's first words). */
+/** The Plans window's title: "Waiting on you" (the queue), or the plan's name (its folder, then its goal's first words). */
 export function plansWinTitle(view: Extract<Win, { kind: "plans" }>["view"]): string {
-  if (view === "asks" || view === "proposals") return "Waiting on you";
-  if (view === "tasks") return "Tasks";
   if ("queue" in view) return "Waiting on you";
   if ("yours" in view) return "Your asks";
   if ("yourAsk" in view) return "Your ask";
@@ -275,7 +273,8 @@ export function migrateWins(wins: Record<string, any>, self: string): Record<str
     if (!w || typeof w !== "object") continue;
     let v = w;
     if (v.kind === "hosts") v = { id: v.id, kind: "host", host: self };
-    if (v.kind === "plans" && v.view !== "asks" && v.view !== "proposals" && v.view !== "tasks" && (typeof v.view?.host !== "string" || (typeof v.view?.session !== "string" && typeof v.view?.ask !== "string" && typeof v.view?.yourAsk !== "string")) && typeof v.view?.yours !== "string") v = { ...v, view: "asks" };
+    // The Plans window's list ("asks", "proposals") and Tasks ("tasks") went (docs/notes/desk-asks.md phase h): one kept, or one this desk cannot read, is the queue.
+    if (v.kind === "plans" && typeof v.view?.queue !== "string" && (typeof v.view?.host !== "string" || (typeof v.view?.session !== "string" && typeof v.view?.ask !== "string" && typeof v.view?.yourAsk !== "string")) && typeof v.view?.yours !== "string") v = { ...v, view: { queue: "" } };
     if (v.kind !== "newhost" && v.kind !== "debug" && v.kind !== "devices" && v.kind !== "plans" && (typeof v.host !== "string" || !v.host)) v = { ...v, host: self };
     if (v.kind === "session" && (typeof v.workspace !== "string" || !v.workspace)) v = { ...v, workspace: v.host };
     out[id] = v as Win;

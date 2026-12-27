@@ -117,8 +117,10 @@
         },
         {
           "wait_for": {
-            "name": "greet asks",
-            "in": "Waiting on you"
+            "name": "Answer",
+            "role": "button",
+            "exact": true,
+            "in": "Needs you"
           },
           "timeout_ms": 90000
         }
@@ -130,10 +132,12 @@
       "actions": [
         {
           "click": {
-            "name": "greet asks",
-            "in": "Waiting on you"
+            "name": "Answer",
+            "role": "button",
+            "exact": true,
+            "in": "Needs you"
           },
-          "say": "opened the question under Waiting on you"
+          "say": "tapped Answer on the greet row under Needs you"
         },
         {
           "wait_for": "Which greeting should Friday's release print?"

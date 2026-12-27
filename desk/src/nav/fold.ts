@@ -11,22 +11,21 @@ import { useSyncExternalStore } from "react";
 /**
  * A section's id. The folder groups' ("folder:…") and the flat bar's
  * Waiting on you and Active ("asks", "active"), gone with grouping by
- * responsibility (grouped.ts), are ignored when read back.
+ * responsibility (grouped.ts), and Your asks and Tasks ("yours", "plans"),
+ * gone in docs/notes/desk-asks.md phase h, are ignored when read back.
  */
-export type SectionId = "needs" | "yours" | "plans" | "pinned" | "working" | "waiting" | "scheduled" | "jobs" | "windows" | "hosts";
+export type SectionId = "needs" | "pinned" | "working" | "waiting" | "scheduled" | "jobs" | "windows" | "hosts";
 
 /** How each section starts, before the person folds it: the mockup's "as it would open". */
 export const FOLD_DEFAULTS: Record<SectionId, boolean> = {
   needs: true,
-  yours: true,
-  plans: true,
   pinned: true,
   working: true,
   waiting: true,
   scheduled: false,
   jobs: true,
   windows: false,
-  hosts: true,
+  hosts: false, // its one line, each host's name and dot (phase h: on a short screen its rows took the sessions' room)
 };
 
 export const FOLD_KEY = "dun-acp.navFold";

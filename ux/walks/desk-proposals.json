@@ -117,8 +117,10 @@
         },
         {
           "wait_for": {
-            "name": "greet proposes",
-            "in": "Waiting on you"
+            "name": "Review",
+            "role": "button",
+            "exact": true,
+            "in": "Needs you"
           },
           "timeout_ms": 90000
         }
@@ -130,10 +132,12 @@
       "actions": [
         {
           "click": {
-            "name": "greet proposes",
-            "in": "Waiting on you"
+            "name": "Review",
+            "role": "button",
+            "exact": true,
+            "in": "Needs you"
           },
-          "say": "opened the note under Waiting on you"
+          "say": "tapped Review on the greet row under Needs you"
         },
         {
           "wait_for": "release-note.md"

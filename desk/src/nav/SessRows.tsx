@@ -217,6 +217,7 @@ export interface RowShow {
   state?: string;
   ctx?: RowCtx;
   act?: ReactNode;
+  pending?: { text: string; failed: boolean }; // a change not confirmed yet, in what it last did's place, whatever the snippet setting
 }
 
 /**
@@ -292,7 +293,7 @@ export function SessRow({ n, onOpen, ask, now = Date.now(), tree, show }: { n: N
           <span className="navCost">{n.cost ? costShort(n.cost) : ""}</span>
           <span className="navLine2">
             <span className={"navState " + activity}>{state}</span>
-            {did && <span className="navSnip">{did}</span>}
+            {show?.pending ? <span className={"navSnip navPending" + (show.pending.failed ? " failed" : "")}>{show.pending.text}</span> : did && <span className="navSnip">{did}</span>}
             {ctx && (
               <span className="navCtx" title={ctx.title}>
                 {ctx.host ? ctx.name + " · " + ctx.host : ctx.name}

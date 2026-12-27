@@ -5,8 +5,8 @@
 // change pending from the click until the host acknowledges it, refused
 // failed in place with a retry; a host's record pending, failed or loading
 // read as such, a loading one in its shape and never as done. (The Asks
-// view's row drew these; the desk's rows do not yet: docs/notes/desk-asks.md
-// phase g.) Nothing
+// view's row drew these; since phase h the side bar's row does:
+// nav/homes.test.tsx.) Nothing
 // here polls: the desk reads the model again only when its connection
 // opens again, from its seq.
 

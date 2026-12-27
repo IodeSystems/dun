@@ -10,8 +10,8 @@
 // container, the folder on each row's second line (rowstate.ts), not a
 // header, each whole; then Recent, a pane, the rest of the session area (180px at
 // least), that scrolls on its own and searches the bar's rows ("Pinned,
-// active, recent"); under a line that drags (split.ts), docked, Your asks,
-// Tasks, Scheduled, Background (background/), Windows and Hosts; then the
+// active, recent"); under a line that drags (split.ts), docked, Scheduled,
+// Background (background/), Windows and Hosts; then the
 // last line, today's spend, Theme and Debug (NavEnds.tsx NavFoot); Report
 // a bug is the floating ReportFab, above any dialog. Each section's open
 // or shut is remembered (fold.ts); nothing opens by itself. One component
@@ -20,7 +20,9 @@
 // (Drawer.tsx), where every action also closes the drawer. The ask
 // layer's parts (askrows.ts, asktree.ts, askwait.ts) are each read through
 // askSafe and drawn inside AskLayer: without them every session is still
-// a row, Needs you its waiting ones.
+// a row, Needs you its waiting ones. The Your asks and Tasks sections went
+// (docs/notes/desk-asks.md phase h): the Your asks window opens from a
+// chat's title bar and the switcher, a plan from its session's tree.
 
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { openBrowser } from "../browser/open";
@@ -46,15 +48,14 @@ import { clampSplit, setSplit, splitAt, SPLIT_STEP, useSplit } from "./split";
 import { setNavMode, useNavMode } from "./modes";
 import { NavFoot } from "./NavEnds";
 import { AskLayer, askSafe } from "../asklayer";
-import { dundIds, sessionTree, summaryText, tasksOf, type TreeItem } from "./tree";
+import { dundIds, sessionTree, type TreeItem } from "./tree";
 import { askTreeKey, openItem, SessTree, TreeToggle } from "./TreeRows";
 import { askTree } from "./asktree";
 import { ProjectsView } from "../projects/ProjectsView";
 import { BackgroundSection } from "../background/Background";
 import "./nav.css";
-import { asksText, planName, progressText, runText, shortGoal, spendText, usePlans, type Plan } from "../plans/plans";
+import { shortGoal, usePlans } from "../plans/plans";
 import { ownedItems } from "../overview/overview";
-import { bySession, groupSkey, useYours } from "../yourasks/yourasks";
 import "../plans/plans.css";
 import { focusedOf } from "../phone/model";
 import { itemLabel, itemState, PIN_SECTION, queueOf, type QueueItem } from "../plans/waitqueue";
@@ -66,6 +67,7 @@ import { askOfRow, asksByChat, rowAsk, type RowAsk } from "./askrows";
 import { rowCtxs, stateWords } from "./rowstate";
 import { askWait } from "../plans/askwait";
 import { useModels } from "../model/store";
+import { useChanges } from "../model/changes";
 import { askName } from "../artifact/res";
 import { sessionKey } from "../hosts";
 import * as hostless from "../relay/app";
@@ -147,7 +149,6 @@ export function SideNav({ variant, onDone }: SideNavProps) {
   const focusKey = focusW?.kind === "session" ? sessionKey(focusW.host, focusW.agent, focusW.sessionId) : "";
   useEffect(() => void (focusKey && touch(focusKey)), [focusKey]);
   const plans = usePlans(st); // every reachable host's open plans and asks (plans/plans.ts)
-  const yoursOpen = useYours(st).filter((it) => !it.archived); // what the person asked (yourasks/yourasks.ts)
   // Needs you's own rows beyond the sessions' (Carl 2026-12-17: asks and
   // proposals are one list): each ask, proposal and ask step whose owner
   // stopped or ended, in the queue's order (plans/waitqueue.ts); a click
@@ -171,7 +172,8 @@ export function SideNav({ variant, onDone }: SideNavProps) {
   // grouping, with the ask layer's parts (askrows.ts, askwait.ts) each
   // through askSafe and its acts inside AskLayer.
   const models = useModels(st.hosts.filter((h) => h.reachable).map((h) => h.name));
-  const byChat = useMemo(() => askSafe("side bar: the rows' asks", () => asksByChat(models), new Map()), [models]);
+  const changes = useChanges(); // the person's changes not confirmed yet: on their rows (askrows.ts pending)
+  const byChat = useMemo(() => askSafe("side bar: the rows' asks", () => asksByChat(models, changes), new Map()), [models, changes]);
   const rowAsks = new Map<string, RowAsk | undefined>();
   const askOf = (n: NavSession): RowAsk | undefined => {
     if (!rowAsks.has(n.key)) rowAsks.set(n.key, askSafe("side bar: a row's ask", () => rowAsk(n, askOfRow(byChat, n), queue, now), undefined));
@@ -216,11 +218,21 @@ export function SideNav({ variant, onDone }: SideNavProps) {
         </button>
       </AskLayer>
     ) : undefined;
-  // A row as the bar draws it: its ask's mark, line and name, its state in words, its folder, its act while it needs the person; dim in Recent.
+  // A change of the person's on the row, not confirmed yet: its line says so; refused, Retry is its act (the Asks view's row did this).
+  const retryOf = (a: RowAsk | undefined) =>
+    a?.pending?.failed && a.pending.retry ? (
+      <AskLayer where="side bar: a row's retry">
+        <button type="button" className="navLink navActBtn" title={a.pending.text} onClick={a.pending.retry}>
+          Retry
+        </button>
+      </AskLayer>
+    ) : undefined;
+  // A row as the bar draws it: its ask's mark, line and name, its state in words, its folder, its act while it needs the person (Retry for a refused change, anywhere); dim in Recent.
   const showOf = (n: NavSession, dim = false): RowShow => {
     const a = askOf(n);
     const need = needKeys.has(n.key);
-    return { mark: a?.mark, line: a?.line, name: a?.name, state: stateWords(n, a, need ? undefined : waitWord.get(n.key), need, now), ctx: ctxs.get(n.key), act: need ? actOf(n, a) : undefined, on: need && n.key === handKey, dim };
+    const pending = a?.pending ? { text: a.pending.text, failed: a.pending.failed } : undefined;
+    return { mark: a?.mark, line: a?.line, name: a?.name, state: stateWords(n, a, need ? undefined : waitWord.get(n.key), need, now), ctx: ctxs.get(n.key), act: retryOf(a) ?? (need && !a?.pending ? actOf(n, a) : undefined), on: need && n.key === handKey, dim, pending };
   };
   const listed = [...gr.needs, ...gr.pinned, ...gr.working, ...gr.waiting, ...gr.recent];
   const menu = <SessMenu sessions={[...listed, ...m.sessions.filter((n) => !listed.includes(n))]} onOpen={(n) => openSession(n)()} />;
@@ -284,64 +296,10 @@ export function SideNav({ variant, onDone }: SideNavProps) {
       })}
     </ul>
   );
-  const sec = (id: SectionId, name: string, count: number, body: ReactNode, act?: ReactNode, cls = "", extra?: ReactNode) => (
-    <Section id={id} name={name} count={count} open={isOpen(folds, id)} act={act} cls={cls} extra={extra}>
+  const sec = (id: SectionId, name: string, count: number, body: ReactNode, act?: ReactNode, cls = "", extra?: ReactNode, shut?: ReactNode) => (
+    <Section id={id} name={name} count={count} open={isOpen(folds, id)} act={act} cls={cls} extra={extra} shut={shut}>
       {body}
     </Section>
-  );
-  // Your asks (docs/asks.md "Your questions and requests"): what you
-  // asked, beside what waits on you; a row per session with open items,
-  // its count; the journal below.
-  const yoursSec = (
-    <AskLayer where="side bar: Your asks">
-      {() =>
-        sec(
-          "yours",
-          "Your asks",
-          yoursOpen.length,
-          <ul className="navList">
-            {bySession(yoursOpen).map((g) => (
-              <li key={g.key}>
-                <button className="navB navYours" onClick={done(() => store.openYourAsks("open", how, groupSkey(g)))} title={`What you asked in ${g.label}`}>
-                  <span className="navT">{g.label}</span>
-                  <span className="navM">{g.items.length}</span>
-                </button>
-              </li>
-            ))}
-            <li>
-              <button className="navB navSummary navYours" onClick={done(() => store.openYourAsks(yoursOpen.length ? "open" : "archived", how))} title="Every session's asks; Archived is the journal">
-                <span className="navT">{yoursOpen.length ? "All your asks" : "The journal"}</span>
-              </button>
-            </li>
-          </ul>,
-        )
-      }
-    </AskLayer>
-  );
-  const tasksSec = (
-    <AskLayer where="side bar: Tasks">
-      {() =>
-        sec(
-          "plans",
-          "Tasks",
-          plans.plans.length,
-          plans.plans.length > 0 ? (
-            <ul className="navList">
-              <li>
-                <button className="navB navSummary" onClick={done(() => store.openTasks(how))} title="Every task and its tracked work">
-                  <span className="navT">{summaryText(tasksOf(m, plans.plans, plans.asks))}</span>
-                </button>
-              </li>
-              {plans.plans.map((p) => (
-                <PlanRow key={p.host + "\n" + p.session} p={p} on={hand.plan === p.host + "\n" + p.session} onOpen={done(() => store.openPlan(p.host, p.session, how))} />
-              ))}
-            </ul>
-          ) : (
-            <p className="navNone">No tasks.</p>
-          ),
-        )
-      }
-    </AskLayer>
   );
   const plus = (
     <button className="navIconBtn" aria-label="New session" title="New session" onClick={done(() => newSession(how))}>
@@ -436,7 +394,7 @@ export function SideNav({ variant, onDone }: SideNavProps) {
           />
         )}
       </div>
-      <Docked m={m} how={how} done={done} now={now} sec={sec} lead={view === "projects" ? null : <>{yoursSec}{tasksSec}</>} />
+      <Docked m={m} how={how} done={done} now={now} sec={sec} />
       <NavFoot spent={m.spent} onDone={onDone} />
       {menu}
     </div>
@@ -581,21 +539,24 @@ function useMoreBelow(ref: RefObject<HTMLElement | null>) {
   }, [ref]);
 }
 
-type Sec = (id: SectionId, name: string, count: number, body: ReactNode, act?: ReactNode, cls?: string, extra?: ReactNode) => ReactNode;
+type Sec = (id: SectionId, name: string, count: number, body: ReactNode, act?: ReactNode, cls?: string, extra?: ReactNode, shut?: ReactNode) => ReactNode;
 
 /**
  * A section: its heading folds it (the chevron turns), its actions show on
  * hover, its count at the right (none at 0). A quiet control (extra, Active's
  * sort) sits after its name, "Active · last seen", apart from the count and
- * the actions.
+ * the actions. Shut, a section may say its one line after its name, in
+ * place of its count (shut: Hosts' "laptop ●"), part of the heading's button.
  */
-function Section({ id, name, count, open, act, cls, extra, children }: { id: SectionId; name: string; count: number; open: boolean; act?: ReactNode; cls: string; extra?: ReactNode; children: ReactNode }) {
+function Section({ id, name, count, open, act, cls, extra, shut, children }: { id: SectionId; name: string; count: number; open: boolean; act?: ReactNode; cls: string; extra?: ReactNode; shut?: ReactNode; children: ReactNode }) {
+  const line = !open && shut ? shut : null;
   return (
     <section className={"navSec" + (open ? " open" : "") + cls} aria-labelledby={"navSec-" + id} data-sec={id}>
       <div className={"navSecHead" + (extra ? " hasExtra" : "")}>
         <button className="navSecBtn" aria-expanded={open} aria-controls={"navSecBody-" + id} onClick={() => toggle(id)}>
           <IconChevron />
           <span id={"navSec-" + id}>{name}</span>
+          {line && <span className="navSecLine">{line}</span>}
         </button>
         {extra && (
           <>
@@ -608,7 +569,7 @@ function Section({ id, name, count, open, act, cls, extra, children }: { id: Sec
         )}
         {act && <span className="navSecAct">{act}</span>}
         {/* Only a count of something: a 0 is noise beside an empty section (Carl 2026-12-20, "What opens"). */}
-        {count > 0 && (
+        {count > 0 && !line && (
           <span className="navSecCount" aria-label={`${count}`}>
             {count}
           </span>
@@ -623,8 +584,8 @@ function Section({ id, name, count, open, act, cls, extra, children }: { id: Sec
   );
 }
 
-/** The bottom, under the line that drags: Your asks and Tasks (lead; Carl 2026-12-26: above, they pushed Active out of view on the phone), Scheduled, Background (background/Background.tsx), Windows (each when it has any) and Hosts. */
-function Docked({ m, how, done, now, sec, lead }: { m: ReturnType<typeof navModel>; how: How; done: (f: () => void) => () => void; now: number; sec: Sec; lead: ReactNode }) {
+/** The bottom, under the line that drags: Scheduled, Background (background/Background.tsx), Windows (each when it has any) and Hosts. */
+function Docked({ m, how, done, now, sec }: { m: ReturnType<typeof navModel>; how: How; done: (f: () => void) => () => void; now: number; sec: Sec }) {
   const split = useSplit();
   const box = useRef<HTMLDivElement>(null);
   const topEl = () => box.current?.parentElement?.querySelector<HTMLElement>(":scope > .navTop") ?? null;
@@ -669,7 +630,6 @@ function Docked({ m, how, done, now, sec, lead }: { m: ReturnType<typeof navMode
         }}
       />
       <div ref={box} className={"navBottom" + (split === null ? "" : " sized")} style={split === null ? undefined : { flexBasis: split + "px" }}>
-        {lead}
         {m.scheduled.length > 0 && sec("scheduled", "Scheduled", m.scheduled.length, <ul className="navList">{m.scheduled.map((r) => <LoopRow key={r.key} r={r} now={now} onOpen={r.n ? openSession(r.n) : undefined} />)}</ul>)}
         <BackgroundSection sec={sec} how={how} done={done} sessions={m.every} />
         {m.windows.length > 0 && sec("windows", "Windows", m.windows.length, <ul className="navList">{m.windows.map((w) => <WinRow key={w.id} w={w} onOpen={done(() => store.focusWin(w.id))} />)}</ul>)}
@@ -690,6 +650,10 @@ function Docked({ m, how, done, now, sec, lead }: { m: ReturnType<typeof navMode
               <IconGear />
             </button>
           </>,
+          undefined,
+          undefined,
+          // Shut by default (docs/notes/desk-asks.md phase h: on a short screen its rows took the sessions' room), it is one line: each host's name and dot.
+          m.hosts.length > 0 ? m.hosts.map((h) => <HostMark key={h.name} h={h} />) : undefined,
         )}
       </div>
     </>
@@ -720,44 +684,20 @@ function Row({ icon, text, meta, tip, onClick, cls = "", label }: { icon: ReactN
   );
 }
 
-/** A plan: its folder and its goal's first words, its progress, and its open asks in the wait colour. */
 /**
  * What the person is in, for the side bar to mark (Carl 2026-12-17: the
  * item in hand is highlighted): the focused window's queue item or ask in
- * full (its queue key), or its plan. A session's row is marked by its
+ * full (its queue key). A session's row is marked by its
  * window (nav/model.ts current).
  */
-export function inHand(st: Pick<store.State, "layout" | "wins">): { item?: string; plan?: string } {
+export function inHand(st: Pick<store.State, "layout" | "wins">): { item?: string } {
   const id = focusedOf(st.layout);
   const w = id ? st.wins[id] : undefined;
   if (w?.kind !== "plans" || typeof w.view !== "object") return {};
   const v = w.view;
   if ("queue" in v) return v.queue ? { item: v.queue } : {};
   if ("ask" in v) return { item: v.host + "\n" + v.ask };
-  if ("yours" in v || "yourAsk" in v) return {};
-  return { plan: v.host + "\n" + v.session };
-}
-
-function PlanRow({ p, on, onOpen }: { p: Plan; on?: boolean; onOpen: () => void }) {
-  const n = planName(p);
-  const run = runText(p);
-  const tip = [p.goal, `${p.closed} of ${p.total} steps`, run, p.waitingOn && `waiting on ${p.waitingOn}`, spendText(p), p.asks ? asksText(p.asks) + " waiting on you" : "", p.host].filter(Boolean).join(" · ");
-  return (
-    <li>
-      <button className={"navB navPlan" + (on ? " on" : "")} onClick={onOpen} title={tip} aria-current={on ? "true" : undefined}>
-        <span className="navT">
-          <span className="navFolder">{n.folder}</span>
-          {n.short && " " + n.short}
-        </span>
-        <span className="navM">
-          {progressText(p)}
-          {run && " · " + run}
-          {p.waitingOn && " · waiting on " + shortGoal(p.waitingOn)}
-          {p.asks > 0 && <span className="navAsks"> · {asksText(p.asks)}</span>}
-        </span>
-      </button>
-    </li>
-  );
+  return {};
 }
 
 function LoopRow({ r, now, onOpen }: { r: NavLoop; now: number; onOpen?: () => void }) {
@@ -777,6 +717,20 @@ function WinRow({ w, onOpen }: { w: NavWin; onOpen: () => void }) {
         {host && <span className="navM">{host}</span>}
       </button>
     </li>
+  );
+}
+
+/** A host in Hosts' shut line: its name and its dot (green up, amber with an update, grey offline), as its block's head says it. */
+function HostMark({ h }: { h: NavHost }) {
+  const st = useHostStatus(h.name);
+  const up = h.reachable && !st?.down;
+  const upd = up && hasUpdate(h.info.updates);
+  const word = !up ? "offline" : upd ? "update ready" : "reachable";
+  return (
+    <span className="navHostMark" title={`${h.name}: ${word}`}>
+      {h.name}
+      <span className={"navDot " + (!up ? "off" : upd ? "upd" : "up")} role="img" aria-label={word} />
+    </span>
   );
 }
 

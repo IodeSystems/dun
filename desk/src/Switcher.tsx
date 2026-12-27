@@ -27,6 +27,9 @@ import { openHost } from "./relay/hoststatus";
 import { known, switchTo } from "./shell/systems";
 import { openCloseDialog, reasonLabel } from "./close/close";
 import type { Logged } from "./recent";
+import { askSafe } from "./asklayer";
+import { planName, usePlans } from "./plans/plans";
+import { useYours } from "./yourasks/yourasks";
 import type { State } from "./store";
 
 /**
@@ -62,6 +65,26 @@ interface Row {
   help?: boolean; // the Keyboard shortcuts row: ? alone finds it
   dim?: boolean; // an archived session (Close…): after the others, dimmed
   run: (how: "new" | "tab" | "right" | "down") => void;
+}
+
+/**
+ * The ask layer's windows as switcher rows: Your asks (what the person
+ * asked, with Accept, Drop and Reopen) and its journal; Waiting on you one
+ * at a time (the queue), first among the windows while anything waits;
+ * each open plan, by its folder and goal, its progress beside it.
+ */
+export function askRows(p: Pick<ReturnType<typeof usePlans>, "plans" | "asks" | "askSteps">, yoursOpen: number): Row[] {
+  const waiting = p.asks.length + p.askSteps.length;
+  const rows: Row[] = [
+    { kind: "window", label: "Your asks", detail: yoursOpen ? `${yoursOpen} open: what you asked, to accept, drop or reopen` : "what you asked, to accept, drop or reopen", rank: yoursOpen ? 5.3 : 7.2, run: (how) => store.openYourAsks(yoursOpen ? "open" : "all", how) },
+    { kind: "window", label: "Your asks: the journal", detail: "what you asked, done: search the words and how each ended", rank: 7.25, run: (how) => store.openYourAsks("archived", how) },
+    { kind: "window", label: "Waiting on you, one at a time", detail: waiting ? `${waiting} waiting: each with its briefing, Later and Next` : "nothing waits on you", rank: waiting ? 4.4 : 7.26, run: (how) => store.openQueue("", how) },
+  ];
+  for (const pl of p.plans) {
+    const n = planName(pl);
+    rows.push({ kind: "window", host: pl.host, label: `Plan: ${n.folder}${n.short ? " " + n.short : ""}`, detail: [`${pl.closed} of ${pl.total} steps`, pl.goal, pl.host].filter(Boolean).join(" · "), rank: 5.6, run: (how) => store.openPlan(pl.host, pl.session, how) });
+  }
+  return rows;
 }
 
 /** A session row's rank: waiting on the person, then working, then the rest; the desk's before its hosts' earlier ones. */
@@ -100,6 +123,11 @@ export function Switcher() {
   useEffect(() => keys.setPaletteQuery(q), [q]);
   useEffect(() => () => keys.setPaletteQuery(""), []);
   prefs.usePrefs();
+  // The ask layer's windows, found by name (docs/notes/desk-asks.md phase h:
+  // the side bar's Your asks and Tasks went): Your asks and its journal, the
+  // queue, and each open plan, also one whose session no row on the bar holds.
+  const plans = usePlans(st);
+  const yours = useYours(st);
 
   const all = useMemo<Row[]>(() => {
     const rows: Row[] = [];
@@ -197,6 +225,7 @@ export function Switcher() {
         });
       }
     }
+    rows.push(...askSafe("switcher: the asks' windows", () => askRows(plans, yours.filter((it) => !it.archived).length), []));
     const cmd = (label: string, run: () => void) => rows.push({ kind: "command", label: "> " + label, detail: "", rank: 7, run });
     const mac = prefs.mac;
     cmd(`Find a file (${mac ? "⌘P" : "Ctrl P"})`, () => editor.setFinder(true));
@@ -234,7 +263,7 @@ export function Switcher() {
       }
     }
     return rows;
-  }, [st, logged, only]);
+  }, [st, logged, only, plans, yours]);
 
   let query = q.trim().toLowerCase();
   let rows = only ? all.filter((r) => r.kind === "session") : all;

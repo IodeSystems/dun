@@ -14,6 +14,8 @@ import * as store from "../store";
 import * as wm from "../wm";
 import { PlansWin } from "../plans/PlansWin";
 import { SideNav } from "../nav/SideNav";
+import { YourAsksLink } from "../plans/ChatAsks";
+import { askRows } from "../Switcher";
 import { resetFolds } from "../nav/fold";
 import { resetPlansForTest } from "../plans/plans";
 import { applyNotes, newSession } from "../session";
@@ -176,11 +178,24 @@ describe("the list", () => {
     expect(host.querySelector(".yaSearch .yaMeta")!.textContent).toBe("1 of 3 archived match");
     expect(host.querySelector(".yaRow mark")!.textContent).toBe("VPS");
   });
-  it("the side bar: Your asks beside Waiting on you, a row and a count per session", () => {
+  it("is no section of the side bar (phase h): it opens from a chat's title bar, filtered to the chat, and from the switcher, with its journal", () => {
     act(() => root.render(<SideNav variant="rail" />));
-    const sec = host.querySelector('[data-sec="yours"]')!;
-    expect(sec.textContent).toContain("Your asks");
-    expect([...sec.querySelectorAll(".navB")].map((b) => b.textContent)).toEqual(["api · Write the parser4", "desk · Plan sheet1", "All your asks"]);
+    expect(host.querySelector('[data-sec="yours"]')).toBeNull();
+    expect(host.querySelector(".navBottom")!.textContent).not.toContain("Your asks");
+    // A chat's title bar: its open items and its sub-agents', to the window filtered to it.
+    act(() => root.render(<YourAsksLink skey="hz/dun/d1" />));
+    const link = host.querySelector<HTMLButtonElement>(".waitLink")!;
+    expect(link.textContent).toBe("Your asks 4");
+    act(() => link.click());
+    expect((store.get().wins[store.PLANS_WIN] as any).view).toEqual({ yours: "open", of: "hz/dun/d1" });
+    // The switcher: Your asks, its count of open items, and the journal.
+    const rows = askRows({ plans: [], asks: [], askSteps: [] }, inView(items(), "open").length);
+    const mine = rows.find((r) => r.label === "Your asks")!;
+    expect(mine.detail).toBe("5 open: what you asked, to accept, drop or reopen");
+    act(() => mine.run("new"));
+    expect((store.get().wins[store.PLANS_WIN] as any).view).toEqual({ yours: "open" });
+    act(() => rows.find((r) => r.label === "Your asks: the journal")!.run("new"));
+    expect((store.get().wins[store.PLANS_WIN] as any).view).toEqual({ yours: "archived" });
   });
 });
 

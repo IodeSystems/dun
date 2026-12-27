@@ -18,7 +18,7 @@ const boom = () => {
 vi.mock("./plans/ChatAsks", async (orig) => ({ ...(await orig<object>()), WaitingLink: boom, YourAsksLink: boom, AskLine: boom, callOutcomes: boom, resolvedAsks: boom, answerNotice: boom, callToPerson: boom, changesPlans: boom }));
 vi.mock("./plans/AskCard", async (orig) => ({ ...(await orig<object>()), AskCard: boom }));
 vi.mock("./artifact/ResourceWin", async (orig) => ({ ...(await orig<object>()), resDot: boom }));
-vi.mock("./nav/tree", async (orig) => ({ ...(await orig<object>()), sessionTree: boom, tasksOf: boom, summaryText: boom }));
+vi.mock("./nav/tree", async (orig) => ({ ...(await orig<object>()), sessionTree: boom }));
 vi.mock("./plans/waitqueue", async (orig) => ({ ...(await orig<object>()), queueOf: boom }));
 vi.mock("./overview/overview", async (orig) => ({ ...(await orig<object>()), ownedItems: boom }));
 vi.mock("./plans/plans", async (orig) => ({ ...(await orig<object>()), asksOfSession: boom, liveAskOf: boom }));
@@ -33,8 +33,8 @@ const { resetAskSafeForTest } = await import("./asklayer");
 const held = () => [...new Set(rec.errors.items().map((e) => /^ask layer: (.+?): the ask layer throws/.exec(e.message)?.[1]).filter(Boolean))];
 
 // Where each throw was held, on a laptop and on a phone.
-const LAPTOP = ["details: what needs you", "chat: a call to the person", "chat: a plan call", "chat: its ask lines", "chat: the answered asks", "chat: the calls' outcomes", "chat: the live request", "side bar: Overview", "side bar: Needs you", "side bar: Your asks", "side bar: a session's tree", "tab head"];
-const PHONE = ["details: what needs you", "chat: its asks' links", "chat: the live request", "phone: Waiting on you's count", "side bar: Your asks"];
+const LAPTOP = ["details: what needs you", "chat: a call to the person", "chat: a plan call", "chat: its ask lines", "chat: the answered asks", "chat: the calls' outcomes", "chat: the live request", "side bar: Overview", "side bar: Needs you", "side bar: a session's tree", "tab head"];
+const PHONE = ["details: what needs you", "chat: its asks' links", "chat: the live request", "phone: Waiting on you's count"];
 
 // Every gateway request: not here.
 globalThis.fetch = (async () => new Response("", { status: 404 })) as any;

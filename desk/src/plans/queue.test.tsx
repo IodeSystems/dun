@@ -213,7 +213,7 @@ describe("the side bar's rows", () => {
 });
 
 describe("the item in hand", () => {
-  it("is marked in the side bar, and the mark follows Next; a plan open is marked under Tasks", () => {
+  it("is marked in the side bar, and the mark follows Next; a plan open marks no item", () => {
     setPlansForTest("hz", {
       plans: [{ session: "d1", agent: "dun", sessionId: "d1", cwd: "/w/site", goal: "Launch", closed: 0, total: 2, asks: 2, steps: [] }],
       asks: [keptAsk("a", { sessionId: "x1", plan: "p1", blocks: 2, question: "First?", goal: "Launch", step: "2" }), keptAsk("b", { sessionId: "x2", plan: "p2", question: "Second?" })],
@@ -234,10 +234,8 @@ describe("the item in hand", () => {
     expect(on()).toEqual(["hz/dun/x1"]);
     click(".plQBar button", "Next");
     expect(on()).toEqual(["hz/dun/x2"]);
-    expect(side.querySelector(".navPlan.on")).toBeNull();
     act(() => store.openPlan("hz", "d1"));
-    expect(on()).toEqual([]);
-    expect(side.querySelector(".navPlan.on")).not.toBeNull();
+    expect(on()).toEqual([]); // Tasks, which marked the plan's row, went (docs/notes/desk-asks.md phase h)
     act(() => sr.unmount());
     side.remove();
   });

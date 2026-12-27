@@ -50,7 +50,7 @@ export type Win =
   | { id: string; kind: "newhost" } // tiles/NewHost.tsx: setting up a host, the same window as a setup
   | { id: string; kind: "hostsec"; host: string } // tiles/HostSecurity.tsx: a host's user, folders, sandbox and trust runs
   | { id: string; kind: "devices" } // tiles/Devices.tsx: the system's devices, the lock, History, Prove isolation
-  | { id: string; kind: "plans"; view: PlansView } // plans/PlansWin.tsx: the Asks inbox, the Proposals, or one plan (one window per desk)
+  | { id: string; kind: "plans"; view: PlansView } // plans/PlansWin.tsx: the queue, an ask in full, Your asks, or one plan (one window per desk)
   | { id: string; kind: "artifact"; host: string; ask: string; n: number; name: string; /** A chat's resource as a tab (artifact/ResourceWin.tsx, openResource): the chat's session key; the resource on top, its own chat under it. */ of?: string; /** A file's absolute path (ask "", n -1), whether the chat wrote it or names it, and its plan step. */ path?: string; made?: "wrote" | "refers to"; step?: string; /** Its own chat's session key, once there is one; and how many of its messages were on screen when the tab last showed (its "N new"). */ chat?: string; seen?: number } // artifact/ArtifactWin.tsx: an ask's artifact on its own, beside the discussion (n: the proposal's artifact, -1 the ask's document)
   | { id: string; kind: "overview" } // overview/OverviewWin.tsx: the responsibility-first view — what the person owns, across every plan and host
   | { id: string; kind: "usage"; host: string } // usage/UsageWin.tsx: a session's, a run's or a period's tokens and cost, from the host's /usage route (one per host)
@@ -1776,11 +1776,8 @@ export function openNewHost(how: wm.How = "new") {
   set((st) => ({ wins: { ...st.wins, [NEWHOST_WIN]: w }, layout: placed(st, NEWHOST_WIN, how) }));
 }
 
-/** What the Plans window shows: Waiting on you ("asks"; "proposals" is it with only the proposals shown), its queue at one item (plans/QueueView.tsx; "" the first; of: only a session's and its sub-agents', by its key), the Tasks (every open plan), or the plan of host's dund session (at one of its steps). */
+/** What the Plans window shows: Waiting on you as a queue at one item (plans/QueueView.tsx; "" the first; of: only a session's and its sub-agents', by its key), one ask in full, Your asks, or the plan of host's dund session (at one of its steps). Its list ("asks", "proposals") and the Tasks ("tasks") went (docs/notes/desk-asks.md phase h): a saved one opens the queue (hosts.ts migrateWins). */
 export type PlansView =
-  | "asks"
-  | "proposals"
-  | "tasks"
   | { host: string; session: string; step?: string }
   | { host: string; ask: string }
   | { queue: string; of?: string }
@@ -1970,20 +1967,11 @@ export function backToChat(key: string) {
   reopenSession(key, state.phone ? "tab" : "new");
 }
 
-/** Waiting on you: the asks and proposals, everything a session cannot finish without the person. */
-export const openAsks = (how: wm.How = "new") => openPlans("asks", how);
-
-/** The Tasks: every open plan with its tracked work, the summary at the top. */
-export const openTasks = (how: wm.How = "new") => openPlans("tasks", how);
-
 /** Opens Your asks (yourasks/YourAsksView.tsx): the open items, the journal or all; of: one chat's and its sub-agents'. */
 export const openYourAsks = (view: "open" | "archived" | "all" = "open", how: wm.How = "new", of?: string) => openPlans(of ? { yours: view, of } : { yours: view }, how);
 
 /** Opens one of your asks (yourasks/AskItemView.tsx). */
 export const openYourAsk = (host: string, id: string, how: wm.How = "new") => openPlans({ host, yourAsk: id }, how);
-
-/** Waiting on you showing only the proposals (artifacts for a use, waiting on the person's approval): where a link or a notification of a proposal lands. */
-export const openProposals = (how: wm.How = "new") => openPlans("proposals", how);
 
 // ---- a sub-agent's chat (agents/child.ts, agents/ChildTile.tsx)
 

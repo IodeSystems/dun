@@ -98,8 +98,8 @@
    "kind": "component",
    "status": "current",
    "group": "Side bar",
-   "title": "The side bar: entries, Waiting on you, Your asks, Tasks, Today, Earlier",
-   "summary": "From the top: Asks (the switch, with \"N need you\"), Overview, Usage & Cost; Waiting on you (the queue's rows and waiting sessions), Your asks (by session), Tasks (every plan); Pinned, Today, Earlier (the sessions); docked below: Scheduled, Background, Windows, Hosts.",
+   "title": "The side bar: Overview, Usage & Cost, Needs you, Pinned, Working, Waiting on others, Recent, Hosts",
+   "summary": "From the top: Overview and Usage & Cost; Needs you (each session waiting on the person, with its act; the queue's items no row holds, each with its pin), Pinned, Working and Waiting on others (Active), Recent (a pane with a search); docked below: Scheduled, Background, Windows, Hosts (shut, one line: each host's name and dot). The Asks entry went in phase g; Waiting on you became Needs you, and Your asks and Tasks went in phase h (Carl 2026-12-26).",
    "source": [
     {
      "file": "desk/src/nav/SideNav.tsx",
@@ -108,10 +108,6 @@
     {
      "file": "desk/src/nav/SideNav.tsx",
      "symbol": "QueueRow"
-    },
-    {
-     "file": "desk/src/nav/SideNav.tsx",
-     "symbol": "PlanRow"
     }
    ],
    "artifacts": [
@@ -360,7 +356,7 @@
    "status": "current",
    "group": "Windows",
    "title": "A resource as a tab, with its own chat",
-   "summary": "The resource on top, its version line, its own chat below (Ask about <name>…); the tab's dot says working, waits on you, done.",
+   "summary": "The resource on top, its version line, its own chat below (Ask about <name>\u2026); the tab's dot says working, waits on you, done.",
    "source": [
     {
      "file": "desk/src/artifact/ResourceWin.tsx",
@@ -409,8 +405,8 @@
    "kind": "component",
    "status": "current",
    "group": "Windows",
-   "title": "The Plans window: Waiting on you, Tasks, one plan",
-   "summary": "Waiting on you as a list and a queue (one item at a time, its briefing and answer, its owner's chat), Tasks (every open plan), or one plan's steps.",
+   "title": "The Plans window: the queue, an ask in full, Your asks, one plan",
+   "summary": "Waiting on you as a queue (one item at a time, its briefing and answer, its owner's chat), one ask in full, Your asks and one of them, or one plan's steps. Its list of what waits on the person and the Tasks view went in phase h: a window kept on either opens the queue.",
    "source": [
     {
      "file": "desk/src/plans/PlansWin.tsx",
@@ -419,10 +415,6 @@
     {
      "file": "desk/src/plans/QueueView.tsx",
      "symbol": "QueueView"
-    },
-    {
-     "file": "desk/src/plans/TasksView.tsx",
-     "symbol": "TasksView"
     }
    ],
    "artifacts": [
@@ -663,12 +655,6 @@
   },
   {
    "from": "SideNav",
-   "to": "YourAsksView",
-   "kind": "reads",
-   "status": "current"
-  },
-  {
-   "from": "SideNav",
    "to": "logged",
    "kind": "reads",
    "status": "current"
@@ -755,12 +741,6 @@
    "from": "PlansWin",
    "to": "plansStore",
    "kind": "reads",
-   "status": "current"
-  },
-  {
-   "from": "PlansWin",
-   "to": "TreeRows",
-   "kind": "uses",
    "status": "current"
   },
   {

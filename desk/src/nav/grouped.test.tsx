@@ -109,7 +109,7 @@ describe("the side bar grouped by responsibility", () => {
     records();
     act(() => root.render(<SideNav variant="rail" />));
     await flush();
-    expect(headings()).toEqual(["Needs you", "Working", "Your asks", "Tasks", "Hosts"]); // no Pinned (none), no Waiting on others (none): Recent is a pane
+    expect(headings()).toEqual(["Needs you", "Working", "Hosts"]); // no Pinned (none), no Waiting on others (none): Recent is a pane; no Your asks or Tasks (phase h)
     expect(el.querySelector(".navGroup, .navPaneFolder")).toBeNull();
     expect(sec("needs")!.querySelector(".navSecCount")?.textContent).toBe("2");
     expect(rowsOf(sec("needs"))).toEqual([
@@ -136,7 +136,7 @@ describe("the side bar grouped by responsibility", () => {
     records({ state: "working", signal: "waiting on its stream", tree: ["s-login", "s-fix"], waits: ["s-fix"] });
     act(() => root.render(<SideNav variant="rail" />));
     await flush();
-    expect(headings()).toEqual(["Needs you", "Working", "Waiting on others", "Your asks", "Tasks", "Hosts"]);
+    expect(headings()).toEqual(["Needs you", "Working", "Waiting on others", "Hosts"]);
     expect(rowsOf(sec("waiting"))).toEqual([{ name: "Fix the login", mark: "working", state: "waiting on fix-login · waiting on its stream", ctx: "api", act: "" }]);
     expect(names("working")).not.toContain("Fix the login");
     // Its own run starts: Working (a state change, at rest).

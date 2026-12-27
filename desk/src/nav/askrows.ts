@@ -7,6 +7,8 @@
 // the act inside AskLayer.
 
 import { asksFromModels } from "../model/asks";
+import { overlayChanges } from "../asks/data";
+import type { Change } from "../model/changes";
 import type { HostModel } from "../model/store";
 import type { Ask } from "../asks/model";
 import type { PlanAsk } from "../plans/plans";
@@ -24,12 +26,18 @@ export interface RowAsk {
   at?: number; // its ask's last update (ms): when it was done, for "done 2h"
   needs: boolean; // in Needs you
   act?: { label: string; ask: PlanAsk; key: string }; // Review, Answer: what it needs, opened
+  pending?: { text: string; failed: boolean; retry?: () => void }; // a change of the person's its host has not confirmed: "Approve · sending…"; refused, "Not done: approve · why" and its Retry
 }
 
-/** Every ask on the hosts' models, by host and chat id (its record's and the id the desk opens it by). */
-export function asksByChat(models: Record<string, HostModel>): Map<string, Ask> {
+/** The quiet line of a change not confirmed yet: what was asked, sending; refused, why (the Asks view's row said it so). */
+export function pendingLine(p: NonNullable<Ask["pending"]>): string {
+  return p.error ? `Not done: ${p.what} · ${p.error}` : `${p.what[0]?.toUpperCase() ?? ""}${p.what.slice(1)} · sending…`;
+}
+
+/** Every ask on the hosts' models, by host and chat id (its record's and the id the desk opens it by), the desk's own changes laid over them (model/changes.ts). */
+export function asksByChat(models: Record<string, HostModel>, changes: Change[] = []): Map<string, Ask> {
   const out = new Map<string, Ask>();
-  for (const a of asksFromModels([], models)) {
+  for (const a of overlayChanges(asksFromModels([], models), changes)) {
     out.set(a.host + "\n" + a.root.id, a);
     out.set(a.host + "\n" + a.root.open.sessionId, a);
   }
@@ -67,6 +75,7 @@ export function rowAsk(n: Pick<NavSession, "key" | "titled" | "folder">, a: Ask 
     if (a.signal) out.line = a.signal;
     const name = !n.titled && a.title !== a.root.cwd ? shortTitle(a.title, n.folder) : ""; // an ask with no title of its own is titled by its folder
     if (name) out.name = name;
+    if (a.pending) out.pending = { text: pendingLine(a.pending), failed: !!a.pending.error, ...(a.pending.retry ? { retry: a.pending.retry } : {}) };
   } else if (needs) out.mark = "waiting";
   if (needs) out.meta = "needs you";
   else if (a && (a.state === "working" || a.state === "planning")) out.meta = ageText(a.updated, now);

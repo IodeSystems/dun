@@ -3,7 +3,7 @@
  "name": "desk-asks",
  "kind": "structure",
  "title": "The ask layer on the desk: the proposed change",
- "summary": "The proposal on today's graph (desk-asks-today), in phases, each a working desk: a, the boundary and its proof (built); b, the session rows grouped by folder (pinned folders first, indentless headers), each row's mark, line and act from the ask's state, Needs you above repeating what needs the person, a state change changing the mark and never the place; c, an ask's tree under its row, the only indent, shown when done (built); d, the title bar's ask line (built): what the chat's ask waits on, the person's first item with Review or Answer, or the deepest node with its state and Open; e, Pinned, active, recent (built): Active, all that need the person plus the latest 10, sorted by last seen or last activity (the person's pick), and Recent, the rest, a pane with a search, whole and dimmed, in both layer states; f, the phone through the same drawer; g, the Asks view removed (done 2026-12-26, ahead of c and d at Carl's word); h, Your asks' section, the Plans window's list and Overview removed. docs/notes/desk-asks.md has the inventory, the increments and their rollback; docs/product.md principle 12 the rules (2499e892).",
+ "summary": "The proposal on today's graph (desk-asks-today), in phases, each a working desk: a, the boundary and its proof (built); b, the session rows grouped by folder (pinned folders first, indentless headers), each row's mark, line and act from the ask's state, Needs you above repeating what needs the person, a state change changing the mark and never the place; c, an ask's tree under its row, the only indent, shown when done (built); d, the title bar's ask line (built): what the chat's ask waits on, the person's first item with Review or Answer, or the deepest node with its state and Open; e, Pinned, active, recent (built): Active, all that need the person plus the latest 10, sorted by last seen or last activity (the person's pick), and Recent, the rest, a pane with a search, whole and dimmed, in both layer states; f, the phone through the same drawer; g, the Asks view removed (done 2026-12-26, ahead of c and d at Carl's word); h, the duplicates removed (built 2026-12-26): the side bar's Your asks and Tasks and the Plans window's list, their parts homed (the switcher, Needs you, the title bar), a pending change on its row, Hosts shut to one line; Overview kept until a node's waits show on its tree. docs/notes/desk-asks.md has the inventory, the increments and their rollback; docs/product.md principle 12 the rules (2499e892).",
  "nodes": [
   {
    "id": "App",
@@ -98,8 +98,8 @@
    "kind": "component",
    "status": "changed",
    "group": "Side bar",
-   "title": "The side bar: entries, Needs you, Pinned, Working, Waiting on others, Recent, Your asks, Tasks",
-   "summary": "Grouped by responsibility, the folder as context (docs/product.md principle 12; docs/decisions.md, Carl 2026-12-26; built 2026-12-26, replacing phase b's setting Group by what was asked and its folder groups). Needs you (each session that needs the person, its act on the right: Review for a proposal, Answer for a question; then the queue's items with no such row; never capped), Pinned (favorites, in their order; a pinned row that needs the person is in both), Working (dun's move; the + and Active's sort, last seen or last activity, in its heading), Waiting on others (a run idle while its ask or dund plan waits on another session or step, \"waiting on fix-login\"; shown only with rows); Working and Waiting share Active's one count, and while the bar is in use a row keeps its side (SplitHold) and Needs you its order (HeldOrder). Each section a quiet tinted container, its header small text inside, rows flush. Each row's second line: its state in words first (rowstate.ts stateWords), what it last did, and its folder last, right-aligned, muted, cut first with an end ellipsis (12 characters at most on the phone), the host after it only where two hosts share a folder name; the full folder in its hover title and the details drawer. Recent: one pane, newest first, dimmed, one search over title, line and folder. Each ask part through askSafe or inside AskLayer: absent or throwing, every session is still a row and Needs you its waiting ones.",
+   "title": "The side bar: entries, Needs you, Pinned, Working, Waiting on others, Recent",
+   "summary": "Grouped by responsibility, the folder as context (docs/product.md principle 12; docs/decisions.md, Carl 2026-12-26; built 2026-12-26, replacing phase b's setting Group by what was asked and its folder groups). Needs you (each session that needs the person, its act on the right: Review for a proposal, Answer for a question; then the queue's items with no such row; never capped), Pinned (favorites, in their order; a pinned row that needs the person is in both), Working (dun's move; the + and Active's sort, last seen or last activity, in its heading), Waiting on others (a run idle while its ask or dund plan waits on another session or step, \"waiting on fix-login\"; shown only with rows); Working and Waiting share Active's one count, and while the bar is in use a row keeps its side (SplitHold) and Needs you its order (HeldOrder). Each section a quiet tinted container, its header small text inside, rows flush. Each row's second line: its state in words first (rowstate.ts stateWords), what it last did, and its folder last, right-aligned, muted, cut first with an end ellipsis (12 characters at most on the phone), the host after it only where two hosts share a folder name; the full folder in its hover title and the details drawer. Recent: one pane, newest first, dimmed, one search over title, line and folder. Each ask part through askSafe or inside AskLayer: absent or throwing, every session is still a row and Needs you its waiting ones. Phase h (built 2026-12-26): no Your asks or Tasks section (the Your asks window from a chat's title bar and the switcher; each plan from its session's tree, the chat's details and the switcher); Hosts starts shut, one line, each host's name and dot; a change the person made that its host has not confirmed is on its row, \"Approve \u00b7 sending\u2026\", refused \"Not done: approve \u00b7 why\" with Retry.",
    "source": [
     {
      "file": "desk/src/nav/SideNav.tsx",
@@ -108,10 +108,6 @@
     {
      "file": "desk/src/nav/SideNav.tsx",
      "symbol": "QueueRow"
-    },
-    {
-     "file": "desk/src/nav/SideNav.tsx",
-     "symbol": "PlanRow"
     },
     {
      "file": "desk/src/nav/SideNav.tsx",
@@ -548,8 +544,8 @@
    "kind": "component",
    "status": "changed",
    "group": "Windows",
-   "title": "The Plans window: Waiting on you, Tasks, one plan",
-   "summary": "Waiting on you's list goes (the rows rank it); the queue stays, one item at a time with its briefing and answer, opened from a row's Review; Tasks folds into the rows' trees.",
+   "title": "The Plans window: the queue, an ask in full, Your asks, one plan",
+   "summary": "Built in phase h: Waiting on you's list and its kind filter went (Needs you's rows rank it), and the Tasks view (the rows' trees, and a switcher row per plan); the queue stays, one item at a time with its briefing and answer, opened from a row's act, the title bar and the switcher. A window kept on the list or Tasks opens the queue.",
    "source": [
     {
      "file": "desk/src/plans/PlansWin.tsx",
@@ -558,10 +554,6 @@
     {
      "file": "desk/src/plans/QueueView.tsx",
      "symbol": "QueueView"
-    },
-    {
-     "file": "desk/src/plans/TasksView.tsx",
-     "symbol": "TasksView"
     }
    ],
    "artifacts": [
@@ -581,7 +573,7 @@
    "status": "changed",
    "group": "Windows",
    "title": "Your asks: what the person asked",
-   "summary": "Leaves the side bar (its per-session counts are the rows' now); the window stays for what only it does: the person's own requests with Accept, Drop and Reopen, and the journal, opened from a chat's title bar and the switcher.",
+   "summary": "Built in phase h: it left the side bar (its per-session counts were the rows'); the window stays for what only it does: the person's own requests with Accept, Drop and Reopen, and the journal, opened from a chat's title bar (\"Your asks N\") and the switcher (\"Your asks\", \"Your asks: the journal\").",
    "source": [
     {
      "file": "desk/src/yourasks/YourAsksView.tsx",
@@ -609,7 +601,7 @@
    "status": "removed",
    "group": "Windows",
    "title": "Overview: what the person owns",
-   "summary": "Removed once its watches and unmet needs have a home on the ask's tree (a node waits on a process or another plan's step); its owned items are the Needs you rows.",
+   "summary": "Kept in phase h: removed once its watches and unmet needs have a home on the ask's tree (a node waits on a process or another plan's step); phase c's tree shows neither yet. Its owned items are the Needs you rows.",
    "source": [
     {
      "file": "desk/src/overview/OverviewWin.tsx",
@@ -913,13 +905,6 @@
   },
   {
    "from": "SideNav",
-   "to": "YourAsksView",
-   "kind": "reads",
-   "status": "removed",
-   "phase": "h"
-  },
-  {
-   "from": "SideNav",
    "to": "logged",
    "kind": "reads",
    "status": "current"
@@ -1007,12 +992,6 @@
    "from": "PlansWin",
    "to": "plansStore",
    "kind": "reads",
-   "status": "current"
-  },
-  {
-   "from": "PlansWin",
-   "to": "TreeRows",
-   "kind": "uses",
    "status": "current"
   },
   {

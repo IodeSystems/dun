@@ -109,25 +109,24 @@
       "actions": [
         {
           "click": {
-            "name": "Menu",
+            "name": "This chat's details",
             "role": "button"
           },
-          "if": "phone",
-          "say": "opened the menu"
+          "say": "opened the chat's details (the side bar's Tasks went: the plan is in the chat's details)"
         },
         {
           "wait_for": {
-            "name": "greet",
-            "in": "Tasks"
+            "role": "button",
+            "in": "Plan"
           },
           "timeout_ms": 45000
         },
         {
           "click": {
-            "name": "greet",
-            "in": "Tasks"
+            "role": "button",
+            "in": "Plan"
           },
-          "say": "opened greet's plan under Tasks"
+          "say": "opened greet's plan from the chat's details"
         },
         {
           "wait_for": "whats-going-out.md",

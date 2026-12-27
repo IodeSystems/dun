@@ -63,6 +63,13 @@ describe("a saved desk", () => {
     expect(winSessionKey(moved)).toBe(sessionKey("gpu", "dun", "s")); // its ACP connection is the agent host's
   });
 
+  it("opens a Plans window kept on its list or Tasks, both gone (docs/notes/desk-asks.md phase h), on the queue; the rest as kept", () => {
+    const kept = (view: unknown) => migrateWins({ plans: { id: "plans", kind: "plans", view } }, "desk").plans as any;
+    for (const v of ["asks", "proposals", "tasks", 7, null]) expect(kept(v).view).toEqual({ queue: "" });
+    for (const v of [{ queue: "hz\na" }, { queue: "", of: "hz/dun/d1" }, { host: "hz", session: "d1" }, { host: "hz", ask: "a" }, { yours: "open" }, { host: "hz", yourAsk: "y" }]) expect(kept(v).view).toEqual(v);
+    expect(winTitle(kept("tasks"), "desk")).toBe("Waiting on you");
+  });
+
   it("drops what is not a window", () => {
     expect(migrateWins({ x: null, y: 3 } as any, "desk")).toEqual({});
     expect(migrateWins(undefined as any, "desk")).toEqual({});

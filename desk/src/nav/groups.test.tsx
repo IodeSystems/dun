@@ -105,7 +105,7 @@ describe("the side bar at scale", () => {
     act(() => root.render(<SideNav variant="rail" />));
     await flush();
     await flush();
-    expect(headings()).toEqual(["Needs you", "Pinned", "Working", "Your asks", "Tasks", "Hosts"]); // Needs you, Working, Your asks and Tasks always show (the last two docked, first under the line); Waiting on others only with rows; Recent is a pane, no fold
+    expect(headings()).toEqual(["Needs you", "Pinned", "Working", "Hosts"]); // Needs you and Working always show; Waiting on others only with rows; Recent is a pane, no fold; Your asks and Tasks went (phase h)
     expect(host.querySelector('[data-sec="recent"] .navSecBtn')).toBeNull();
     expect(host.querySelector('[data-sec="recent"] .navPaneName')?.textContent).toBe("Recent");
     expect(names("needs")).toEqual(["ask"]);
