@@ -364,7 +364,7 @@ func storeOf(t *testing.T, h *Host, name string) *raglit.Store {
 func waitNoMissing(t *testing.T, st *raglit.Store) {
 	t.Helper()
 	n := 0
-	if !testwait.Within(20*time.Second, func() bool {
+	if !testwait.Eventually(t, func() bool {
 		var err error
 		if n, err = st.MissingVectors(); err != nil {
 			t.Fatal(err)
@@ -517,7 +517,7 @@ func TestReembedWhileAJobRuns(t *testing.T) {
 	// No runner (openWith): a drain on its own goroutine runs the job.
 	drained := make(chan error, 1)
 	go func() { drained <- drainAll(h) }()
-	if !testwait.Within(20*time.Second, func() bool {
+	if !testwait.Eventually(t, func() bool {
 		js, err := h.Jobs(proto.RagJobs{Project: "p", Index: "docs", State: "running"})
 		if err != nil {
 			close(release)

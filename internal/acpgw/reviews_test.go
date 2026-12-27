@@ -233,7 +233,7 @@ func TestReviewCloseIsInstant(t *testing.T) {
 		t.Fatalf("Background does not list the review: %+v", bg.Items)
 	}
 	release.Do(func() { close(hold) })
-	testwait.Until(t, "the reviews to end", 20*time.Second, func() bool {
+	testwait.Until(t, "the reviews to end", 0, func() bool {
 		mu.Lock()
 		defer mu.Unlock()
 		return len(pids) == 2 && len(r.s.reviews.running()) == 0
@@ -267,8 +267,8 @@ func TestReviewDeniesAndReachesNoDesk(t *testing.T) {
 		}
 	}
 	r.d.archive(map[string]any{"sessionId": sid, "reason": "done", "review": true})
-	testwait.Recv(t, "a review's end", 20*time.Second, done)
-	testwait.Recv(t, "the other review's end", 20*time.Second, done)
+	testwait.Recv(t, "a review's end", 0, done)
+	testwait.Recv(t, "the other review's end", 0, done)
 	for _, kind := range reviewKinds {
 		r.checkProbes(t, kind)
 	}
@@ -367,8 +367,8 @@ func TestReviewTwoKinds(t *testing.T) {
 		}
 	}
 	r.d.archive(map[string]any{"sessionId": sid, "reason": "done", "review": true})
-	testwait.Recv(t, "a review's end", 20*time.Second, done)
-	testwait.Recv(t, "the other review's end", 20*time.Second, done)
+	testwait.Recv(t, "a review's end", 0, done)
+	testwait.Recv(t, "the other review's end", 0, done)
 
 	hp, _ := os.ReadFile(filepath.Join(r.dir, reviewHarness+".prompt"))
 	pp, _ := os.ReadFile(filepath.Join(r.dir, reviewProject+".prompt"))
@@ -430,8 +430,8 @@ func (r *reviewSetup) closeAndReview(t *testing.T, sid string, out map[string]st
 		}
 	}
 	r.d.archive(map[string]any{"sessionId": sid, "reason": "done", "review": true})
-	testwait.Recv(t, "a review's end", 20*time.Second, done)
-	testwait.Recv(t, "the other review's end", 20*time.Second, done)
+	testwait.Recv(t, "a review's end", 0, done)
+	testwait.Recv(t, "the other review's end", 0, done)
 }
 
 // reviewAskOf is the pending proposal of review kind in /plans.
@@ -773,7 +773,7 @@ func TestReviewProjectApplyAndTracker(t *testing.T) {
 	if code, b := postJSON(t, r.hs.URL+"/plans/answer", `{"id":"`+pa.ID+`","approve":true}`); code != 200 {
 		t.Fatalf("approve: %d %s", code, b)
 	}
-	testwait.Recv(t, "the submission", 20*time.Second, submitted)
+	testwait.Recv(t, "the submission", 0, submitted)
 	p, _ := r.s.reviews.props.get(pa.ID)
 	if p.Applier == "" || !gwHolds(r.s, p.Applier) || !strings.HasPrefix(p.Branch, "review/users-migration-") || p.Items[0].Outcome != "branch "+p.Branch {
 		t.Fatalf("the apply: %+v", p)
@@ -836,7 +836,7 @@ func TestReviewProjectApplyAndTracker(t *testing.T) {
 	if code, _ := postJSON(t, r.hs.URL+"/plans/answer", `{"id":"`+pb.ID+`","approve":true}`); code != 200 {
 		t.Fatalf("approve: %d", code)
 	}
-	testwait.Recv(t, "the submission", 20*time.Second, submitted)
+	testwait.Recv(t, "the submission", 0, submitted)
 	if b, _ := os.ReadFile(marks); string(b) != "Tracked thing\n" {
 		t.Fatalf("the project's tracker got: %q", b)
 	}

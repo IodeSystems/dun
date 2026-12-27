@@ -147,7 +147,7 @@ func TestPolyLspSwitchSequenceUnderRealDund(t *testing.T) {
 		}
 		digestTrace(t, scratch)
 		var err error
-		if !testwait.Within(15*time.Second, func() bool { err = os.RemoveAll(scratch); return err == nil }) {
+		if !testwait.Eventually(t, func() bool { err = os.RemoveAll(scratch); return err == nil }) {
 			t.Errorf("scratch %s not removed: %v", scratch, err)
 		}
 	})
@@ -639,9 +639,9 @@ func stopScratchProcs(t *testing.T, scratch string) {
 		}
 	}
 	signal(syscall.SIGTERM)
-	if !testwait.Within(10*time.Second, func() bool { return len(find()) == 0 }) {
+	if !testwait.Eventually(t, func() bool { return len(find()) == 0 }) {
 		signal(syscall.SIGKILL)
-		if !testwait.Within(5*time.Second, func() bool { return len(find()) == 0 }) {
+		if !testwait.Eventually(t, func() bool { return len(find()) == 0 }) {
 			t.Errorf("processes of %s still running: %v", scratch, find())
 		}
 	}

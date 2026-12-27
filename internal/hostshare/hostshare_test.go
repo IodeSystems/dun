@@ -216,7 +216,7 @@ func (n *node) stop() {
 // pair links a (the dialler) and b.
 func pairNodes(t *testing.T, a, b *node) {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	ctx, cancel := context.WithDeadline(context.Background(), testwait.Deadline(t))
 	defer cancel()
 	done := make(chan error, 1)
 	if _, err := a.m.Connect(ctx, b.addr, func(c dundpeer.Code) {
@@ -227,7 +227,7 @@ func pairNodes(t *testing.T, a, b *node) {
 	if err := <-done; err != nil {
 		t.Fatal(err)
 	}
-	testwait.Until(t, "the link serves sharing both ways", 10*time.Second, func() bool {
+	testwait.Until(t, "the link serves sharing both ways", 0, func() bool {
 		la, lb := a.m.Link(b.name), b.m.Link(a.name)
 		return la != nil && lb != nil && la.Up() && lb.Up() && la.Serves(StreamHTTP) && lb.Serves(StreamHTTP)
 	})
@@ -554,7 +554,7 @@ func TestNotOfferedAndOffline(t *testing.T) {
 	// The owner goes away: the call says so, and nothing else answers it.
 	w.offer(t, Offer{Kind: KindProvider, Name: "corrallm", Hosts: []string{"hz"}, CapUSD: 5})
 	w.desktop.stop()
-	testwait.Until(t, "hz sees desktop offline", 10*time.Second, func() bool {
+	testwait.Until(t, "hz sees desktop offline", 0, func() bool {
 		l := w.hz.m.Link("desktop")
 		return l == nil || !l.Up()
 	})
@@ -575,13 +575,13 @@ func startMCP(t *testing.T, w *world, id string) *mcpmgr.Manager {
 	rt := w.hz.h.Route()
 	mm := mcpmgr.NewManager()
 	t.Cleanup(mm.Close)
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	ctx, cancel := context.WithDeadline(context.Background(), testwait.Deadline(t))
 	defer cancel()
 	if err := mm.StartServer(ctx, mcpmgr.MCPConfig{ID: id, URL: "http://" + rt.Addr + "/m/desktop/" + id,
 		Headers: map[string]string{"Authorization": "Bearer " + rt.Token}, Timeout: 15}); err != nil {
 		t.Fatalf("start %s: %v", id, err)
 	}
-	testwait.Until(t, id+"'s tools are found", 20*time.Second, func() bool { return mm.ServerReady(id) || mm.ServerReadyErr(id) != nil })
+	testwait.Until(t, id+"'s tools are found", 0, func() bool { return mm.ServerReady(id) || mm.ServerReadyErr(id) != nil })
 	if err := mm.ServerReadyErr(id); err != nil {
 		t.Fatalf("%s: %v", id, err)
 	}
@@ -592,7 +592,7 @@ func TestMCPServersRunOnTheOwner(t *testing.T) {
 	w := newWorld(t, 0)
 	w.offer(t, Offer{Kind: KindMCP, Name: "github", Hosts: []string{"hz"}})
 	w.offer(t, Offer{Kind: KindMCP, Name: "notes", Hosts: []string{"hz"}})
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	ctx, cancel := context.WithDeadline(context.Background(), testwait.Deadline(t))
 	defer cancel()
 	for _, id := range []string{"github", "notes"} {
 		mm := startMCP(t, w, id)
@@ -612,7 +612,7 @@ func TestWithdrawEndsTheSession(t *testing.T) {
 	w := newWorld(t, 0)
 	w.offer(t, Offer{Kind: KindMCP, Name: "notes", Hosts: []string{"hz"}})
 	mm := startMCP(t, w, "notes")
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	ctx, cancel := context.WithDeadline(context.Background(), testwait.Deadline(t))
 	defer cancel()
 	if _, err := mm.CallTool(ctx, "notes", "whoami", map[string]any{}); err != nil {
 		t.Fatal(err)
@@ -795,7 +795,7 @@ func TestOffersComeFromTheSystemLog(t *testing.T) {
 		t.Fatalf("approved: %s", b)
 	}
 	mm := startMCP(t, w, "notes")
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	ctx, cancel := context.WithDeadline(context.Background(), testwait.Deadline(t))
 	defer cancel()
 	if _, err := mm.CallTool(ctx, "notes", "whoami", map[string]any{}); err != nil {
 		t.Fatal(err)

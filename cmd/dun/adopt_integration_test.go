@@ -227,7 +227,7 @@ func adoptAcrossRestart(t *testing.T, viaManager, from string) {
 				select {
 				case <-stopCh:
 					return
-				case <-time.After(3 * time.Second):
+				case <-time.After(3 * time.Second): // testlint:timer the service manager's ThrottleInterval, played as it is
 				}
 				mu.Lock()
 				running = proc()
@@ -250,7 +250,7 @@ func adoptAcrossRestart(t *testing.T, viaManager, from string) {
 				// The manager's goroutine owns p.Wait() and stops relaunching
 				// once stopCh is closed; give it a bounded moment to end, the
 				// leftover engines are killed by pid in the deferred cleanup.
-				<-time.After(500 * time.Millisecond)
+				<-time.After(500 * time.Millisecond) // testlint:timer a bounded moment for the fake manager to end; the cleanup kills by pid
 			}
 		}
 	} else {
@@ -268,7 +268,7 @@ func adoptAcrossRestart(t *testing.T, viaManager, from string) {
 			go func() { _ = dund.Wait(); close(exited) }()
 			select {
 			case <-exited:
-			case <-time.After(30 * time.Second):
+			case <-time.After(30 * time.Second): // testlint:timer a stop grace before a kill in cleanup, not a failure
 				_ = dund.Process.Kill()
 			}
 		}
@@ -395,7 +395,7 @@ func adoptAcrossRestart(t *testing.T, viaManager, from string) {
 
 	// Idle now: the v1 engine moves to v2.
 	var infos []proto.EngineInfo
-	if !testwait.Within(60*time.Second, func() bool {
+	if !testwait.Eventually(t, func() bool {
 		infos = engineInfos(engines)
 		return len(infos) == 1 && infos[0].Version == newBuild && infos[0].Session == id && infos[0].Pid != enginePid
 	}) {
@@ -461,7 +461,7 @@ func dialAdoptDund(t *testing.T, sock string) *adoptConn {
 	t.Helper()
 	var c net.Conn
 	var err error
-	if !testwait.Within(60*time.Second, func() bool {
+	if !testwait.Eventually(t, func() bool {
 		c, err = net.Dial("unix", sock)
 		return err == nil
 	}) {
@@ -485,7 +485,7 @@ func (d *adoptConn) send(cid, session string, payload any) {
 
 // read is the next event, false at the socket's end.
 func (d *adoptConn) read() (proto.Event, bool) {
-	_ = d.c.SetReadDeadline(time.Now().Add(60 * time.Second))
+	_ = d.c.SetReadDeadline(testwait.Deadline(d.t))
 	for d.sc.Scan() {
 		var ev proto.Event
 		if json.Unmarshal(d.sc.Bytes(), &ev) == nil {

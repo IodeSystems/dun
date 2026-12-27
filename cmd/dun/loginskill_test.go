@@ -302,7 +302,7 @@ func (g *loginRig) send(payload any) {
 
 func (g *loginRig) waitFor(what string, match func(map[string]any) bool) map[string]any {
 	g.t.Helper()
-	deadline := time.After(10 * time.Second)
+	deadline := testwait.After(g.t)
 	for {
 		select {
 		case ev := <-g.events:
@@ -371,7 +371,7 @@ func TestEngineLoginForm_KeyStaysOut(t *testing.T) {
 	// The session's appends land after the replies: wait for them, not a
 	// fixed time (a loaded box took longer than 200ms).
 	var sess []byte
-	testwait.Within(10*time.Second, func() bool { // at the limit, the checks below say what is missing
+	testwait.Eventually(t, func() bool { // at the limit, the checks below say what is missing
 		var err error
 		sess, err = os.ReadFile(filepath.Join(g.home, "s.jsonl"))
 		return err == nil && strings.Contains(string(sess), "logged in to gw") && strings.Contains(string(sess), "cancelled")

@@ -11,7 +11,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/iodesystems/dun/internal/dund"
 	"github.com/iodesystems/dun/internal/testwait"
@@ -138,7 +137,7 @@ func TestAskBuilds(t *testing.T) {
 	enc := json.NewEncoder(nc)
 	sc := bufio.NewScanner(nc)
 	sc.Buffer(make([]byte, 0, 64<<10), 16<<20)
-	_ = nc.SetReadDeadline(time.Now().Add(20 * time.Second))
+	_ = nc.SetReadDeadline(testwait.Deadline(t))
 	until := func(cid string) proto.Event {
 		t.Helper()
 		for sc.Scan() {
@@ -167,7 +166,7 @@ func TestAskBuilds(t *testing.T) {
 	// create's ack: the list may come before it (test-pinned, 2026-12-10).
 	var hello *proto.HelloReply
 	var list []proto.SessionSummary
-	testwait.Within(10*time.Second, func() bool {
+	testwait.Eventually(t, func() bool {
 		hello, list, err = askBuilds(l.socket())
 		if err != nil {
 			t.Fatal(err)

@@ -24,7 +24,7 @@ func TestExec_JobFinishCutsAWaitingExec(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if el := time.Since(start); el > 5*time.Second {
+	if el := time.Since(start); el > 20*time.Second { // a bound well under sleep 30 it proves is skipped (busy boxes are slow: docs/notes/test-times.md)
 		t.Fatalf("job #1 finishing must end the wait: %s", el)
 	}
 	for _, want := range []string{"background job 2", "other background work finished",

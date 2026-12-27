@@ -143,9 +143,9 @@ func TestWalkProps_AsksTheCandidatesAtOnce(t *testing.T) {
 	}
 	done := make(chan propsResult, 1)
 	go func() { done <- walkProps(context.Background(), Endpoint{URL: f.srv.URL, Model: "m"}) }()
-	testwait.Until(t, "all four candidates asked", 5*time.Second, func() bool { return f.total() == 4 })
+	testwait.Until(t, "all four candidates asked", 0, func() bool { return f.total() == 4 })
 	close(all)
-	if r := testwait.Recv(t, "the walk", 5*time.Second, done); r.window != 131072 || r.from != f.srv.URL+propsD {
+	if r := testwait.Recv(t, "the walk", 0, done); r.window != 131072 || r.from != f.srv.URL+propsD {
 		t.Errorf("window %d from %q", r.window, r.from)
 	}
 }
@@ -162,10 +162,10 @@ func TestWalkProps_FirstInOrderWins(t *testing.T) {
 	f.gate[propsA] = holdA
 	done := make(chan propsResult, 1)
 	go func() { done <- walkProps(context.Background(), Endpoint{URL: f.srv.URL, Model: "m"}) }()
-	for testwait.Recv(t, "the bare /props answered", 5*time.Second, f.served) != propsD {
+	for testwait.Recv(t, "the bare /props answered", 0, f.served) != propsD {
 	}
 	close(holdA)
-	if r := testwait.Recv(t, "the walk", 5*time.Second, done); r.window != 1000 || r.tmpl != "first" {
+	if r := testwait.Recv(t, "the walk", 0, done); r.window != 1000 || r.tmpl != "first" {
 		t.Errorf("window %d template %q: a later candidate won", r.window, r.tmpl)
 	}
 }
@@ -186,12 +186,12 @@ func TestEndpointProps_OneWalkAProcess(t *testing.T) {
 	tmpl := make(chan string, 1)
 	go func() { n, _ := h.askWindow(context.Background(), c); win <- n }()
 	go func() { t, _, _, _ := templateFor(context.Background(), e); tmpl <- t }()
-	testwait.Until(t, "both callers waiting on one walk", 5*time.Second, func() bool { return f.count(propsA) == 1 })
+	testwait.Until(t, "both callers waiting on one walk", 0, func() bool { return f.count(propsA) == 1 })
 	close(hold)
-	if n := testwait.Recv(t, "the window", 5*time.Second, win); n != 65536 {
+	if n := testwait.Recv(t, "the window", 0, win); n != 65536 {
 		t.Errorf("window %d", n)
 	}
-	if got := testwait.Recv(t, "the template", 5*time.Second, tmpl); !templateRendersReasoning(got) {
+	if got := testwait.Recv(t, "the template", 0, tmpl); !templateRendersReasoning(got) {
 		t.Errorf("template %q", got)
 	}
 	// A child's start, later: kept, nothing asked.
@@ -266,13 +266,13 @@ func TestWindowRule_AgreesWithAgentkit(t *testing.T) {
 			// contextWindowTimeout, so each candidate gets the same
 			// allowance as dun's per-request bound. Neither probe
 			// retries, and the comparison below stays strict.
-			dunCtx, dunCancel := context.WithTimeout(context.Background(), contextWindowTimeout)
+			dunCtx, dunCancel := context.WithTimeout(context.Background(), contextWindowTimeout) // testlint:timer the product bound both probes are compared under
 			r := walkProps(dunCtx, e)
 			dunCancel()
 			ak := llm.NewClient(e.URL, e.Key, e.Model)
 			ak.FirstByteTimeout = contextWindowTimeout
 			ak.StallTimeout = contextWindowTimeout
-			akCtx, akCancel := context.WithTimeout(context.Background(), 4*contextWindowTimeout)
+			akCtx, akCancel := context.WithTimeout(context.Background(), 4*contextWindowTimeout) // testlint:timer the product bound both probes are compared under
 			p, okAK := ak.EndpointProps(akCtx)
 			akCancel()
 			if r.read != okAK || r.window != p.ContextWindow {

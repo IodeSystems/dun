@@ -3,7 +3,6 @@ package acp
 import (
 	"context"
 	"testing"
-	"time"
 
 	sdk "github.com/coder/acp-go-sdk"
 
@@ -71,7 +70,7 @@ func TestSetMode(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-	case <-time.After(5 * time.Second):
+	case <-testwait.After(t):
 		t.Fatal("set_mode not answered")
 	}
 	if u := modeUpdates(r); len(u) != 0 {
@@ -87,7 +86,7 @@ func TestModeUpdateFromModel(t *testing.T) {
 	r.d.emit(&proto.Settings{Model: "m1", URL: "http://a", Provider: "a", Profile: "task-driver", Mode: "research"})
 	r.d.emit(&proto.Settings{Model: "m1", URL: "http://a", Provider: "a", Profile: "task-driver", Mode: "grilling"})
 	var got []string
-	testwait.Within(0, func() bool {
+	testwait.Eventually(t, func() bool {
 		got = append(got, modeUpdates(r)...)
 		return len(got) >= 1
 	})

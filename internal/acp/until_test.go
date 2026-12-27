@@ -28,7 +28,7 @@ func answered(t *testing.T, ch chan sdk.SetSessionConfigOptionResponse) []sdk.Se
 	select {
 	case out := <-ch:
 		return out.ConfigOptions
-	case <-time.After(5 * time.Second):
+	case <-testwait.After(t):
 		t.Fatal("set_config_option not answered")
 	}
 	return nil
@@ -109,7 +109,7 @@ func TestUntilGoalFromPrompt(t *testing.T) {
 	select {
 	case c := <-r.d.cmds:
 		t.Fatalf("sent %s at the set", c.Type)
-	case <-time.After(100 * time.Millisecond):
+	case <-time.After(100 * time.Millisecond): // testlint:timer a window: nothing happens within it
 	}
 	ch := r.prompt(sid, `make "it" pass`)
 	untilCmdSent(t, r, `goal "make \"it\" pass"`)

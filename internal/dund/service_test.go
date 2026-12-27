@@ -34,7 +34,7 @@ func newSvc(t *testing.T) (*Service, *fakeSpawner, string) {
 // (testwait.Limit: a deadline, generous for a loaded box).
 func next(t *testing.T, sub *proto.Subscription, typ string) proto.Event {
 	t.Helper()
-	timeout := time.After(testwait.Limit)
+	timeout := testwait.After(t)
 	for {
 		select {
 		case ev, ok := <-sub.C():

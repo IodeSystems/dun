@@ -69,7 +69,7 @@ func dialLink(t *testing.T, l *engineLink) (*linkDialer, proto.LinkHello) {
 
 func (d *linkDialer) line() string {
 	d.t.Helper()
-	_ = d.c.SetReadDeadline(time.Now().Add(5 * time.Second))
+	_ = d.c.SetReadDeadline(testwait.Deadline(d.t))
 	if !d.sc.Scan() {
 		d.t.Fatalf("link: no line: %v", d.sc.Err())
 	}
@@ -125,7 +125,7 @@ func wantTokens(t *testing.T, got []string, from, to int) {
 // waitDetached waits until the engine saw the dialer go.
 func waitDetached(t *testing.T, l *engineLink) {
 	t.Helper()
-	testwait.Until(t, "the link to detach", 5*time.Second, func() bool { return !l.connected() })
+	testwait.Until(t, "the link to detach", 0, func() bool { return !l.connected() })
 }
 
 // A resume after seq N sends N+1 on, each once: what the first dund acked
@@ -232,7 +232,7 @@ func TestLinkRefusesADialerWithoutTheToken(t *testing.T) {
 	l := testLink(t)
 	bad, _ := dialLink(t, l)
 	bad.send(proto.LinkResume{Type: proto.LinkResumeType, Token: strings.Repeat("0", 64)})
-	_ = bad.c.SetReadDeadline(time.Now().Add(5 * time.Second))
+	_ = bad.c.SetReadDeadline(testwait.Deadline(t))
 	if bad.sc.Scan() {
 		t.Fatalf("a wrong token got %q", bad.sc.Text())
 	}
@@ -254,7 +254,7 @@ func TestLinkRefusesADialerWithoutTheToken(t *testing.T) {
 		if ln != `{"type":"stop"}` {
 			t.Fatalf("input = %q", ln)
 		}
-	case <-time.After(5 * time.Second):
+	case <-testwait.After(t):
 		t.Fatal("an unauthenticated dialer held off the orphan stop")
 	}
 }
@@ -281,7 +281,7 @@ func TestLinkStopsWhenARunningDundDoesNotAttach(t *testing.T) {
 		if ln != `{"type":"stop"}` {
 			t.Fatalf("input = %q", ln)
 		}
-	case <-time.After(5 * time.Second):
+	case <-testwait.After(t):
 		t.Fatal("no stop")
 	}
 }
@@ -319,7 +319,7 @@ func TestLinkOrphanStops(t *testing.T) {
 		if ln != `{"type":"stop"}` {
 			t.Fatalf("input = %q", ln)
 		}
-	case <-time.After(5 * time.Second):
+	case <-testwait.After(t):
 		t.Fatal("no stop")
 	}
 }
@@ -345,7 +345,7 @@ func TestLinkCloseFlushesAndCleansUp(t *testing.T) {
 	_, _ = l.Write([]byte(`{"v":1,"type":"done"}`))
 	l.Close()
 	var lines []string
-	_ = d.c.SetReadDeadline(time.Now().Add(5 * time.Second))
+	_ = d.c.SetReadDeadline(testwait.Deadline(t))
 	for d.sc.Scan() {
 		lines = append(lines, d.sc.Text())
 	}
@@ -395,7 +395,7 @@ func TestLinkBackpressureWhileAttached(t *testing.T) {
 func waitAcked(t *testing.T, l *engineLink, seq uint64) {
 	t.Helper()
 	var a uint64
-	if !testwait.Within(5*time.Second, func() bool {
+	if !testwait.Eventually(t, func() bool {
 		l.mu.Lock()
 		a = l.acked
 		l.mu.Unlock()

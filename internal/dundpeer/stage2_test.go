@@ -107,9 +107,9 @@ func sealedReq(p *path, id uint64, typ string, body any) []byte {
 
 // readReply reads sealed frames until the reply to id; an error when the
 // other side closes first.
-func readReply(c Conn, p *path, id uint64) (Envelope, error) {
+func readReply(t testing.TB, c Conn, p *path, id uint64) (Envelope, error) {
 	for {
-		_ = c.SetReadDeadline(time.Now().Add(5 * time.Second))
+		_ = c.SetReadDeadline(testwait.Deadline(t))
 		f, err := c.ReadMsg()
 		if err != nil {
 			return Envelope{}, err
@@ -139,14 +139,14 @@ func TestSealedLinkRefusesBadFrames(t *testing.T) {
 	if err := c.WriteMsg(sealedReq(h.path, 1, ReqHello, hello)); err != nil {
 		t.Fatal(err)
 	}
-	if r, err := readReply(c, h.path, 1); err != nil || r.Error != "" {
+	if r, err := readReply(t, c, h.path, 1); err != nil || r.Error != "" {
 		t.Fatalf("a sealed hello: %+v %v", r, err)
 	}
 	ping := sealedReq(h.path, 2, ReqPing, nil)
 	if err := c.WriteMsg(ping); err != nil {
 		t.Fatal(err)
 	}
-	if r, err := readReply(c, h.path, 2); err != nil || !strings.Contains(string(r.Body), "pong") {
+	if r, err := readReply(t, c, h.path, 2); err != nil || !strings.Contains(string(r.Body), "pong") {
 		t.Fatalf("a sealed ping: %+v %v", r, err)
 	}
 
@@ -163,7 +163,7 @@ func TestSealedLinkRefusesBadFrames(t *testing.T) {
 		"replayed": func(c Conn, p *path) {
 			f := sealedReq(p, 2, ReqPing, nil)
 			c.WriteMsg(f)
-			if r, err := readReply(c, p, 2); err != nil || r.Error != "" {
+			if r, err := readReply(t, c, p, 2); err != nil || r.Error != "" {
 				t.Errorf("the first copy: %+v %v", r, err)
 			}
 			c.WriteMsg(f)
@@ -187,13 +187,13 @@ func TestSealedLinkRefusesBadFrames(t *testing.T) {
 			if err := c.WriteMsg(sealedReq(h.path, 1, ReqHello, hello)); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := readReply(c, h.path, 1); err != nil {
+			if _, err := readReply(t, c, h.path, 1); err != nil {
 				t.Fatal(err)
 			}
 			bad(c, h.path)
 			// b closes the path; no reply to the bad frame comes.
 			for {
-				_ = c.SetReadDeadline(time.Now().Add(5 * time.Second))
+				_ = c.SetReadDeadline(testwait.Deadline(t))
 				f, err := c.ReadMsg()
 				if err != nil {
 					if strings.Contains(err.Error(), "deadline") || strings.Contains(err.Error(), "timeout") {
@@ -459,7 +459,7 @@ func TestHubRefusesUnpaired(t *testing.T) {
 	}
 	// A dund the hub is not paired with cannot link to it to ask: it gets
 	// only the pairing, which waits for a code typed on the hub.
-	sctx, cancel := context.WithTimeout(ctx, time.Second)
+	sctx, cancel := context.WithTimeout(ctx, time.Second) // testlint:timer the connect must fail: a slow one fails too, so load cannot fail the test
 	defer cancel()
 	if _, err := stranger.m.Connect(sctx, hub.addr, nil); err == nil {
 		t.Fatal("a stranger linked to the hub without a code")
@@ -542,15 +542,14 @@ func TestBothDialOneLinkRemains(t *testing.T) {
 		// bounds the whole thing: a link that never settles, or loses
 		// its path for good, fails here. A Ping error is fatal, not
 		// retried.
-		deadline := time.Now().Add(testwait.Limit)
+		deadline := testwait.Deadline(t)
 		for {
-			remaining := time.Until(deadline)
-			if remaining <= 0 {
-				t.Fatalf("timed out after %s waiting for one link, one path, the same on both sides", testwait.Limit)
+			if time.Now().After(deadline) {
+				t.Fatalf("no one link, one path, the same on both sides by the test's deadline")
 			}
 			var la, lb *Link
 			var pa, pb *path
-			if !testwait.Within(remaining, func() bool {
+			if !testwait.Eventually(t, func() bool {
 				la, lb = linkOf(a.m, "basalt"), linkOf(b.m, "anvil")
 				if la == nil || lb == nil || pathCount(la) != 1 || pathCount(lb) != 1 {
 					return false
@@ -663,7 +662,7 @@ func TestNetworkChangeLosesNoRequest(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-	case <-time.After(10 * time.Second):
+	case <-testwait.After(t):
 		t.Fatal("the request was lost")
 	}
 	if n := runs.Load(); n != 1 {

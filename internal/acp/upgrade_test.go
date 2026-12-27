@@ -17,6 +17,8 @@ import (
 
 	"github.com/iodesystems/dun/internal/dund"
 	"github.com/iodesystems/dun/proto"
+
+	"github.com/iodesystems/dun/internal/testwait"
 )
 
 func init() { exitSettle = 20 * time.Millisecond }
@@ -41,7 +43,7 @@ func TestHelloSentOnEachLink(t *testing.T) {
 		if h.Version != "test" {
 			t.Errorf("reconnect hello: %+v", h)
 		}
-	case <-time.After(5 * time.Second):
+	case <-testwait.After(t):
 		t.Fatal("no hello on the reconnect")
 	}
 }
@@ -109,12 +111,17 @@ func TestIncompatibleAfterRestart(t *testing.T) {
 	}
 }
 
-// served reports whether Serve returned within d.
-func served(r *rig, d time.Duration) bool {
+// served reports whether Serve returned within d (a window: 0 waits to the
+// test's deadline instead).
+func served(t *testing.T, r *rig, d time.Duration) bool {
+	end := testwait.After(t)
+	if d > 0 {
+		end = time.After(d) // testlint:timer a window: Serve does not return within it
+	}
 	select {
 	case <-r.served:
 		return true
-	case <-time.After(d):
+	case <-end:
 		return false
 	}
 }
@@ -130,7 +137,7 @@ func TestUpgradeNoteWithoutExit(t *testing.T) {
 	r.d.set(func(f *fakeDund) { f.build = "v2" })
 	r.d.restart("e2", nil)
 	resubscribed(t, r)
-	if served(r, 200*time.Millisecond) {
+	if served(t, r, 200*time.Millisecond) {
 		t.Fatal("the bridge exited without --exit-on-upgrade")
 	}
 	ch := r.prompt(sid, "hi")
@@ -149,7 +156,7 @@ func TestUpgradeExitsWhenIdle(t *testing.T) {
 	<-r.d.subscribes
 	r.barrier() // the snapshot is handled
 	r.d.broadcast(&proto.UpgradeStatus{State: "restarting", Version: "v2"})
-	if !served(r, 2*time.Second) {
+	if !served(t, r, 0) {
 		t.Fatal("the idle bridge did not exit on dund's upgrade")
 	}
 }
@@ -164,7 +171,7 @@ func TestUpgradeToOwnBuildStays(t *testing.T) {
 	r.barrier() // the snapshot is handled
 	r.d.broadcast(&proto.UpgradeStatus{State: "pending", Version: "v2"})
 	r.d.broadcast(&proto.UpgradeStatus{State: "restarting", Version: "test"})
-	if served(r, 300*time.Millisecond) {
+	if served(t, r, 300*time.Millisecond) {
 		t.Fatal("the bridge exited")
 	}
 }
@@ -181,14 +188,14 @@ func TestUpgradeExitWaitsForPrompt(t *testing.T) {
 	r.d.emit(&proto.UserEcho{ID: "m1", Content: "go"}, &proto.Turn{Kind: "user"}, &proto.Token{Text: "working"})
 	r.d.broadcast(&proto.UpgradeStatus{State: "restarting", Version: "v2"})
 	r.ed.waitSaid(t, "exits by itself once no prompt is running")
-	if served(r, 300*time.Millisecond) {
+	if served(t, r, 300*time.Millisecond) {
 		t.Fatal("the bridge exited with a prompt running")
 	}
 	r.d.emit(&proto.Done{})
 	if res := waitPrompt(t, ch); res.err != nil || res.stop != sdk.StopReasonEndTurn {
 		t.Fatalf("prompt: %+v", res)
 	}
-	if !served(r, 2*time.Second) {
+	if !served(t, r, 0) {
 		t.Fatal("the bridge did not exit once the prompt was answered")
 	}
 }
@@ -231,7 +238,7 @@ func TestHelloAgainstDund(t *testing.T) {
 	if _, err := raw.Write(append(cmd, '\n')); err != nil {
 		t.Fatal(err)
 	}
-	_ = raw.SetReadDeadline(time.Now().Add(5 * time.Second))
+	_ = raw.SetReadDeadline(testwait.Deadline(t))
 	sc := bufio.NewScanner(raw)
 	for sc.Scan() {
 		var m map[string]json.RawMessage

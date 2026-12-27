@@ -103,7 +103,7 @@ func (f *liveFix) file(name string) string {
 
 func (f *liveFix) poke(key string) LiveRun {
 	f.t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithDeadline(context.Background(), testwait.Deadline(f.t))
 	defer cancel()
 	r, err := f.l.Poke(ctx, "p", key, true)
 	if err != nil {
@@ -139,8 +139,8 @@ func TestLive_WatchWakesOnChange(t *testing.T) {
 	f.out("ci-log", "log 1\n")
 	f.out("./status.sh", "# Status\n")
 	f.l.Load("p")
-	testwait.Until(t, "the baseline ran", 5*time.Second, func() bool { return f.ran("ci-state") == 1 })
-	testwait.Until(t, "status.md rendered", 5*time.Second, func() bool { return f.file("status.md") == "# Status\n" })
+	testwait.Until(t, "the baseline ran", 0, func() bool { return f.ran("ci-state") == 1 })
+	testwait.Until(t, "status.md rendered", 0, func() bool { return f.file("status.md") == "# Status\n" })
 	if n := f.notices(); len(n) != 0 {
 		t.Fatalf("the baseline told %v", n)
 	}
@@ -159,7 +159,7 @@ func TestLive_WatchWakesOnChange(t *testing.T) {
 			t.Errorf("the notice lacks %q:\n%s", want, text)
 		}
 	}
-	testwait.Until(t, "ci.md rendered on the watch", 5*time.Second, func() bool { return f.file("ci.md") == "log 1\n" })
+	testwait.Until(t, "ci.md rendered on the watch", 0, func() bool { return f.file("ci.md") == "log 1\n" })
 	f.poke("step-1")
 	if n := f.notices(); len(n) != 1 {
 		t.Errorf("the same output told again: %v", n)
@@ -187,8 +187,8 @@ func TestLive_ScriptedAndDerived(t *testing.T) {
 	f.outs["./status.sh"] = ExecResult{Output: "noise\n# Status\n", Streams: true, Stdout: "# Status\n", Stderr: "noise\n"}
 	f.mu.Unlock()
 	f.l.Load("p")
-	testwait.Until(t, "status.md rendered", 5*time.Second, func() bool { return f.file("status.md") == "# Status\n" })
-	testwait.Until(t, "plan.mmd written", 5*time.Second, func() bool { return strings.Contains(f.file("plan.mmd"), "flowchart TD") })
+	testwait.Until(t, "status.md rendered", 0, func() bool { return f.file("status.md") == "# Status\n" })
+	testwait.Until(t, "plan.mmd written", 0, func() bool { return strings.Contains(f.file("plan.mmd"), "flowchart TD") })
 	mmd := f.file("plan.mmd")
 	for _, want := range []string{`s1["1 · wait for CI"]:::something`, `s2["2 · write it up"]:::something`, "s1 --> s2", "classDef you"} {
 		if !strings.Contains(mmd, want) {
@@ -198,7 +198,7 @@ func TestLive_ScriptedAndDerived(t *testing.T) {
 	// The load can start a second render (plan.mmd's write is no plan
 	// change, but the load's own sync may be); a render still running when
 	// the hand edit lands would write over it and record its own version.
-	testwait.Until(t, "no render running", 5*time.Second, func() bool {
+	testwait.Until(t, "no render running", 0, func() bool {
 		it, _ := f.l.Item("p", "status.md")
 		return !it.Running
 	})
@@ -214,9 +214,9 @@ func TestLive_ScriptedAndDerived(t *testing.T) {
 	before := f.ran("./status.sh")
 	f.setText(strings.Replace(livePlanText, "## 1 [!] wait for CI\nblocked by: CI · reason: the build runs", "## 1 [!] wait for CI\nblocked by: you · reason: the build runs\nask: is it green?", 1))
 	f.l.Sync("p")
-	testwait.Until(t, "rendered again on the plan's change", 5*time.Second, func() bool { return f.ran("./status.sh") > before && f.file("status.md") == "# Status\n" })
-	testwait.Until(t, "plan.mmd again", 5*time.Second, func() bool { return strings.Contains(f.file("plan.mmd"), `s1["1 · wait for CI"]:::you`) })
-	testwait.Until(t, "plan.mmd's second render kept", 5*time.Second, func() bool { r, _ := f.l.Runs("p", "plan.mmd"); return len(r) == 2 })
+	testwait.Until(t, "rendered again on the plan's change", 0, func() bool { return f.ran("./status.sh") > before && f.file("status.md") == "# Status\n" })
+	testwait.Until(t, "plan.mmd again", 0, func() bool { return strings.Contains(f.file("plan.mmd"), `s1["1 · wait for CI"]:::you`) })
+	testwait.Until(t, "plan.mmd's second render kept", 0, func() bool { r, _ := f.l.Runs("p", "plan.mmd"); return len(r) == 2 })
 	if r, _ := f.l.Runs("p", "status.md"); len(r) == 0 || r[0].Stderr != "noise" {
 		t.Errorf("the stderr tail: %+v", r)
 	}
@@ -230,14 +230,14 @@ func TestLive_RendersStartNoTurn(t *testing.T) {
 	f := newLiveFix(t, "# Plan: x\nartifact: status.md · render: ./status.sh · on: plan change\n\n## 1 [ ] write it\nartifact: notes.md\ndone when: it reads well\n")
 	f.out("./status.sh", "# Status\n")
 	f.l.Load("p")
-	testwait.Until(t, "status.md rendered", 5*time.Second, func() bool { return f.file("status.md") == "# Status\n" })
-	testwait.Until(t, "plan.mmd written", 5*time.Second, func() bool { return strings.Contains(f.file("plan.mmd"), "flowchart TD") })
+	testwait.Until(t, "status.md rendered", 0, func() bool { return f.file("status.md") == "# Status\n" })
+	testwait.Until(t, "plan.mmd written", 0, func() bool { return strings.Contains(f.file("plan.mmd"), "flowchart TD") })
 	if n := f.notices(); len(n) != 0 {
 		t.Errorf("the load's renders told: %+v", n)
 	}
 	before := f.ran("./status.sh")
 	f.l.Sync("p")
-	testwait.Until(t, "the plan change rendered again", 5*time.Second, func() bool { return f.ran("./status.sh") > before })
+	testwait.Until(t, "the plan change rendered again", 0, func() bool { return f.ran("./status.sh") > before })
 	if n := f.notices(); len(n) != 0 {
 		t.Errorf("the plan change's renders told: %+v", n)
 	}
@@ -299,7 +299,7 @@ func TestLive_BackoffAndPause(t *testing.T) {
 	}
 	f := newLiveFix(t, "# Plan: x\nartifact: a.md · render: broken · on: plan change\n\n## 1 [ ] a\ndone when: it is\n")
 	f.l.Load("p")
-	testwait.Until(t, "the first run", 5*time.Second, func() bool { return f.ran("broken") == 1 })
+	testwait.Until(t, "the first run", 0, func() bool { return f.ran("broken") == 1 })
 	if r := f.poke("a.md"); r.OK() || r.Error != "exited 127" || r.Stderr != "not found: broken" {
 		t.Errorf("a failed run: %+v", r)
 	}
@@ -339,7 +339,7 @@ func TestLive_BackoffAndPause(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.l.Sync("p")
-	testwait.Until(t, "resumed, it renders", 5*time.Second, func() bool { return f.file("a.md") == "fixed" })
+	testwait.Until(t, "resumed, it renders", 0, func() bool { return f.file("a.md") == "fixed" })
 }
 
 // A script in a file is edited as the file; an inline one as the field,
@@ -379,7 +379,7 @@ func TestLive_EditScript(t *testing.T) {
 	if err := f.l.EditScript(context.Background(), "p", "step-1", "ci-state 2", "you"); err != nil {
 		t.Fatal(err)
 	}
-	testwait.Until(t, "the new command ran", 5*time.Second, func() bool { return f.ran("ci-state 2") >= 1 })
+	testwait.Until(t, "the new command ran", 0, func() bool { return f.ran("ci-state 2") >= 1 })
 	f.mu.Lock()
 	fields := strings.Join(f.fields, "; ")
 	f.mu.Unlock()
@@ -417,7 +417,7 @@ func TestShellRunner_Streams(t *testing.T) {
 	if !r.Streams || r.Stdout != "out\n" || !strings.HasPrefix(r.Stderr, "err\n") || !strings.Contains(r.Stderr, dir) || r.Code != 3 || !r.Failed {
 		t.Errorf("%+v", r)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond) // testlint:timer the deadline the runner must honour (kill sleep 30) is what is tested
 	defer cancel()
 	if r := ShellRunner(dir).Run(ctx, "exec sleep 30"); !r.Failed || r.Code != -1 {
 		t.Errorf("killed: %+v", r)

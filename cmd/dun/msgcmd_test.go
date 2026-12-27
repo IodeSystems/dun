@@ -46,7 +46,7 @@ func (m *msgBuf) String() string {
 
 func waitFor(t *testing.T, b *msgBuf, s string) {
 	t.Helper()
-	if !testwait.Within(10*time.Second, func() bool { return strings.Contains(b.String(), s) }) {
+	if !testwait.Eventually(t, func() bool { return strings.Contains(b.String(), s) }) {
 		t.Fatalf("no %q in %q", s, b.String())
 	}
 }
@@ -105,7 +105,7 @@ func TestMsgListen_ReconnectsAcrossARestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
-		if !testwait.Within(10*time.Second, func() bool { return os.RemoveAll(dir) == nil }) {
+		if !testwait.Eventually(t, func() bool { return os.RemoveAll(dir) == nil }) {
 			t.Errorf("could not remove %s", dir)
 		}
 	})

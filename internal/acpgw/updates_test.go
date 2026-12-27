@@ -162,7 +162,7 @@ func TestUpdatesRoutes(t *testing.T) {
 		t.Fatalf("run: %d %s", code, raw)
 	}
 	var r InstallUpdate
-	testwait.Within(0, func() bool {
+	testwait.Eventually(t, func() bool {
 		ans, _, _ = upd("GET", "/updates", "")
 		r = byOrigin(ans)[OriginRelease]
 		return r.Run != nil && r.Run.State != "running"
@@ -173,7 +173,7 @@ func TestUpdatesRoutes(t *testing.T) {
 	if b, _ := os.ReadFile(relDun + ".runs"); strings.TrimSpace(string(b)) != "update --json" {
 		t.Fatalf("invoked as %q", b)
 	}
-	testwait.Within(0, func() bool { // the refresh after it
+	testwait.Eventually(t, func() bool { // the refresh after it
 		if r.State == "current" {
 			return true
 		}

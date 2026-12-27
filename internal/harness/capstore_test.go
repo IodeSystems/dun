@@ -63,7 +63,7 @@ func TestCaps_LearnStoreSeed(t *testing.T) {
 	}
 	// Stored in the background: wait for the file.
 	snap := c.Capabilities()
-	testwait.Until(t, "the learned fact stored in DUN_HOME", 2*time.Second, func() bool {
+	testwait.Until(t, "the learned fact stored in DUN_HOME", 0, func() bool {
 		_, ok := LoadCaps(snap.Endpoint, snap.Model).Facts[llm.CapReasoningThinkingOnly]
 		return ok
 	})

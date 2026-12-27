@@ -17,7 +17,7 @@ func TestResetMarksTheClear(t *testing.T) {
 	r.d.emit(&proto.ResetEvent{})
 	var text string
 	var ext []string
-	testwait.Within(0, func() bool {
+	testwait.Eventually(t, func() bool {
 		for _, u := range r.ed.take() {
 			if u.AgentMessageChunk != nil && u.AgentMessageChunk.Content.Text != nil {
 				text += u.AgentMessageChunk.Content.Text.Text

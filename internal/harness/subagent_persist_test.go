@@ -5,7 +5,6 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"time"
 
 	"github.com/iodesystems/agentkit/llm"
 	"github.com/iodesystems/dun/internal/mcpserver"
@@ -80,7 +79,7 @@ func spawnKidOn(t *testing.T, h *Harness, prompt, model string) *subAgent {
 // waitRunning waits until r has been asked for a round.
 func waitRunning(t *testing.T, r *scriptRunner) {
 	t.Helper()
-	testwait.Until(t, "the child to ask its model", 10*time.Second, func() bool { return r.calls() > 0 })
+	testwait.Until(t, "the child to ask its model", 0, func() bool { return r.calls() > 0 })
 }
 
 func agentStates(h *Harness) map[int]string {

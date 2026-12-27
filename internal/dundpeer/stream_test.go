@@ -7,7 +7,8 @@ import (
 	"io"
 	"strings"
 	"testing"
-	"time"
+
+	"github.com/iodesystems/dun/internal/testwait"
 )
 
 // linked pairs a to b and waits until both see the link up with b's hello.
@@ -48,7 +49,7 @@ func TestStreamEchoAndCleanEnd(t *testing.T) {
 		}
 	})
 	l := linked(t, a, b)
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithDeadline(context.Background(), testwait.Deadline(t))
 	defer cancel()
 
 	s, err := l.OpenStream(ctx, "echo", map[string]string{"hi": "there"})
@@ -96,7 +97,7 @@ func TestStreamEndsWithItsLink(t *testing.T) {
 		return nil
 	})
 	l := linked(t, a, b)
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithDeadline(context.Background(), testwait.Deadline(t))
 	defer cancel()
 	s, err := l.OpenStream(ctx, "echo", nil)
 	if err != nil {
@@ -109,7 +110,7 @@ func TestStreamEndsWithItsLink(t *testing.T) {
 	}
 	select {
 	case <-far.Done():
-	case <-time.After(10 * time.Second):
+	case <-testwait.After(t):
 		t.Fatal("the far end's stream stayed open after the link went")
 	}
 }

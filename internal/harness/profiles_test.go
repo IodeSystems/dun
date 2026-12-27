@@ -8,7 +8,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/iodesystems/agentkit/taskgraph"
 	"github.com/iodesystems/dun/internal/ctl"
@@ -268,7 +267,7 @@ func Test_SocketSecurity(t *testing.T) {
 	}
 	// The child's report arrives as a notice; the step is not closed by it.
 	var queued string
-	testwait.Within(10*time.Second, func() bool {
+	testwait.Eventually(t, func() bool {
 		queued = queuedText(h)
 		return strings.Contains(queued, "step 1: child 1 done")
 	})
@@ -368,11 +367,11 @@ func Test_Jobs(t *testing.T) {
 	if err := exec.Command("sh", "-c", "echo hello > "+filepath.Join(dir, "1.in")).Run(); err != nil {
 		t.Fatal(err)
 	}
-	testwait.Until(t, "the job's answer", 10*time.Second, func() bool {
+	testwait.Until(t, "the job's answer", 0, func() bool {
 		b, _ := os.ReadFile(filepath.Join(dir, "1.out"))
 		return strings.Contains(string(b), "got hello")
 	})
-	testwait.Until(t, "the job's end", 10*time.Second, func() bool { return h.BackgroundRunning() == 0 })
+	testwait.Until(t, "the job's end", 0, func() bool { return h.BackgroundRunning() == 0 })
 	out = fileCall(t, h, "bash", map[string]any{"command": "true"})
 	if !strings.Contains(out, "background job 1 succeeded") && !strings.Contains(out, "background job 1 ") {
 		t.Errorf("end notice not lifted into the next result: %s", out)

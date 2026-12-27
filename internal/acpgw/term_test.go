@@ -254,7 +254,7 @@ func TestTerminalKillRelease(t *testing.T) {
 	d.request("session/prompt", prompt(sid, "exit"))
 	select {
 	case <-tm.done:
-	case <-time.After(5 * time.Second):
+	case <-testwait.After(t):
 		t.Fatal("the agent exited and its terminal still runs")
 	}
 	// And Close kills whatever is left.
@@ -290,7 +290,7 @@ func termText(t *testing.T, ws *websocket.Conn) (string, string) {
 	t.Helper()
 	var b strings.Builder
 	for {
-		_ = ws.SetReadDeadline(time.Now().Add(10 * time.Second))
+		_ = ws.SetReadDeadline(testwait.Deadline(t))
 		var g got
 		if err := ws.ReadJSON(&g); err != nil {
 			t.Fatalf("watch: %v (so far %q)", err, b.String())
@@ -367,7 +367,7 @@ type shellWS struct {
 func dialShell(t *testing.T, hs *httptest.Server, path string) (*shellWS, map[string]any) {
 	t.Helper()
 	ws := watchTerm(t, hs, path)
-	_ = ws.SetReadDeadline(time.Now().Add(5 * time.Second))
+	_ = ws.SetReadDeadline(testwait.Deadline(t))
 	typ, b, err := ws.ReadMessage()
 	var hello struct {
 		Method string         `json:"method"`
@@ -393,7 +393,7 @@ func (s *shellWS) resize(cols, rows int) {
 func (s *shellWS) until(want string) string {
 	s.t.Helper()
 	for !strings.Contains(s.out.String(), want) || want == "" {
-		_ = s.ws.SetReadDeadline(time.Now().Add(10 * time.Second))
+		_ = s.ws.SetReadDeadline(testwait.Deadline(s.t))
 		typ, b, err := s.ws.ReadMessage()
 		if err != nil {
 			s.t.Fatalf("waiting on %q: %v; got %q", want, err, s.out.String())
@@ -483,7 +483,7 @@ func TestShell(t *testing.T) {
 	call(t, hs, "DELETE", "/term/shell?id="+sh.id, nil)
 	select {
 	case <-sh.done:
-	case <-time.After(5 * time.Second):
+	case <-testwait.After(t):
 		t.Fatal("a deleted shell still runs")
 	}
 	_, res = call(t, hs, "POST", "/term/shell", map[string]any{"cwd": root})
@@ -491,7 +491,7 @@ func TestShell(t *testing.T) {
 	s.terms.close()
 	select {
 	case <-sh.done:
-	case <-time.After(5 * time.Second):
+	case <-testwait.After(t):
 		t.Fatal("Close left a shell running")
 	}
 }

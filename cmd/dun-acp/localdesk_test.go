@@ -18,6 +18,8 @@ import (
 	"github.com/gorilla/websocket"
 
 	"github.com/iodesystems/dun/internal/dund"
+
+	"github.com/iodesystems/dun/internal/testwait"
 )
 
 // The desk on a plain local origin: dun-acp serve with no relay, no
@@ -230,7 +232,7 @@ func startLocalDesk(t *testing.T, addr string) (string, string, func()) {
 	}
 	cleanup := func() {
 		cancel()
-		sctx, ccancel := context.WithTimeout(context.Background(), 5*time.Second)
+		sctx, ccancel := context.WithTimeout(context.Background(), 5*time.Second) // testlint:timer a shutdown grace in cleanup, not a failure
 		_ = srv.Shutdown(sctx)
 		ccancel()
 		s.Close()
@@ -377,7 +379,7 @@ func checkLocalDesk(t *testing.T, base, token string) {
 	next := func() rpcMsg {
 		t.Helper()
 		var got rpcMsg // fresh: a reused struct keeps the last message's Error
-		_ = ws.SetReadDeadline(time.Now().Add(10 * time.Second))
+		_ = ws.SetReadDeadline(testwait.Deadline(t))
 		if err := ws.ReadJSON(&got); err != nil {
 			t.Fatalf("read: %v", err)
 		}

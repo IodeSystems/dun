@@ -3,7 +3,6 @@ package harness
 import (
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/iodesystems/dun/internal/testwait"
 )
@@ -22,7 +21,7 @@ func queuedText(h *Harness) string {
 // wait polls f for up to 10s.
 func wait(t *testing.T, what string, f func() bool) {
 	t.Helper()
-	testwait.Until(t, what, 10*time.Second, f)
+	testwait.Until(t, what, 0, f)
 }
 
 // dunctl bash ls and monitor through the socket: the line, the jobs tool's

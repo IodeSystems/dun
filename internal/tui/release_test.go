@@ -16,12 +16,13 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/iodesystems/dun/internal/dunconfig"
 	"github.com/iodesystems/dun/internal/dund"
 	"github.com/iodesystems/dun/internal/dundcli"
 	"github.com/iodesystems/dun/internal/update"
+
+	"github.com/iodesystems/dun/internal/testwait"
 )
 
 func TestStagedLine(t *testing.T) {
@@ -124,7 +125,7 @@ func TestReleaseUpdate_StagesAndAsksDund(t *testing.T) {
 		if a.exe != exe || a.ver != "v0.4.0" {
 			t.Fatalf("dund asked for %+v", a)
 		}
-	case <-time.After(5 * time.Second):
+	case <-testwait.After(t):
 		t.Fatal("dund was not asked to upgrade")
 	}
 	// Within the day: nothing more.

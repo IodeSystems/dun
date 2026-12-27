@@ -4,11 +4,12 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	sdk "github.com/coder/acp-go-sdk"
 
 	"github.com/iodesystems/dun/proto"
+
+	"github.com/iodesystems/dun/internal/testwait"
 )
 
 // dunctlAsk is a session's `dunctl ask`: a bash (exec) call c1 and
@@ -38,7 +39,7 @@ func TestDunctlAsk_Permission(t *testing.T) {
 	var q sdk.RequestPermissionRequest
 	select {
 	case q = <-r.ed.asked:
-	case <-time.After(5 * time.Second):
+	case <-testwait.After(t):
 		t.Fatal("no session/request_permission")
 	}
 	var names []string
@@ -80,7 +81,7 @@ func TestDunctlAsk_Elicitation(t *testing.T) {
 		var q sdk.CreateElicitationRequest
 		select {
 		case q = <-r.ed.elicited:
-		case <-time.After(5 * time.Second):
+		case <-testwait.After(t):
 			t.Fatal("no elicitation/create")
 		}
 		f := q.Form
@@ -124,7 +125,7 @@ func TestDunctlAsk_CarlsCall(t *testing.T) {
 	var got sdk.CreateElicitationRequest
 	select {
 	case got = <-r.ed.elicited:
-	case <-time.After(5 * time.Second):
+	case <-testwait.After(t):
 		t.Fatal("no elicitation/create")
 	}
 	s := got.Form.RequestedSchema.Properties[fieldAnswer].String

@@ -22,7 +22,7 @@ func TestExec_SayDuringWaitHandsOverAtOnce(t *testing.T) {
 	// The exec takes its wake channel before it starts the job, so once
 	// the job is live a message ends its wait.
 	go func() {
-		if testwait.Within(5*time.Second, func() bool { return len(h.liveJobs()) == 1 }) {
+		if testwait.Eventually(t, func() bool { return len(h.liveJobs()) == 1 }) {
 			h.Say("how far along is it?")
 		}
 	}()
@@ -31,7 +31,7 @@ func TestExec_SayDuringWaitHandsOverAtOnce(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if el := time.Since(start); el > 3*time.Second {
+	if el := time.Since(start); el > 20*time.Second { // a bound well under sleep 30 it proves is skipped (busy boxes are slow: docs/notes/test-times.md)
 		t.Fatalf("the message must end the wait, not the timeout: %s", el)
 	}
 	for _, want := range []string{"still running", "background job 1,", "user wrote"} {
@@ -62,7 +62,7 @@ func TestExec_MessageQueuedBeforeTheCallReleasesIt(t *testing.T) {
 	h.Say("stop and look")
 	start := time.Now()
 	out, _ := d(context.Background(), execCall(`{"command":"sleep 30","timeout":600}`))
-	if el := time.Since(start); el > 3*time.Second {
+	if el := time.Since(start); el > 20*time.Second { // a bound well under sleep 30 it proves is skipped (busy boxes are slow: docs/notes/test-times.md)
 		t.Fatalf("a queued message must not wait out the grace: %s", el)
 	}
 	if !strings.Contains(out.Text, "background job 1,") || !slices.Contains(liftedTexts(h), "stop and look") {
@@ -145,7 +145,7 @@ func TestExec_SayReleasesEveryWait(t *testing.T) {
 			if !strings.Contains(out, "still running") {
 				t.Errorf("want a handoff: %q", out)
 			}
-		case <-time.After(3 * time.Second):
+		case <-testwait.After(t):
 			t.Fatal("a wait was not released")
 		}
 	}

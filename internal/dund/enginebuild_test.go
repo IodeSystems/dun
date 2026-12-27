@@ -5,9 +5,10 @@ import (
 	"strconv"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/iodesystems/dun/proto"
+
+	"github.com/iodesystems/dun/internal/testwait"
 )
 
 // upgradeIdle is Carl's sequence up to the new dund: a session whose
@@ -53,7 +54,7 @@ func upgradeIdle(t *testing.T, before ...string) (sp2 *linkSpawner, ses *session
 	}
 	select {
 	case <-svc.UpgradeReady():
-	case <-time.After(5 * time.Second):
+	case <-testwait.After(t):
 		t.Fatal("the upgrade waited")
 	}
 	// The new dund starts at once: it may dial while the engine has not yet
@@ -85,8 +86,9 @@ func isMoving(ses *session) bool {
 }
 
 // readyBuilds is the builds the ready events a client attaching now gets
-// say, in order: the snapshot's, then the live ones until want or d.
-func readyBuilds(t *testing.T, ses *session, want string, d time.Duration) []string {
+// say, in order: the snapshot's, then (live) the live ones until want or
+// the test's deadline.
+func readyBuilds(t *testing.T, ses *session, want string, live bool) []string {
 	t.Helper()
 	snap, replay, sub, err := ses.subscribe(5, "another dund's epoch")
 	if err != nil {
@@ -113,7 +115,10 @@ func readyBuilds(t *testing.T, ses *session, want string, d time.Duration) []str
 			return got
 		}
 	}
-	end := time.After(d)
+	if !live {
+		return got
+	}
+	end := testwait.After(t)
 	for {
 		select {
 		case ev, ok := <-sub.C():
@@ -139,7 +144,7 @@ func TestUpgradeNowIdleEngineStopsThenClientsSeeTheNewBuild(t *testing.T) {
 	if err := ses.ensureRunning(); err != nil { // a client's subscribe starts it
 		t.Fatal(err)
 	}
-	got := readyBuilds(t, ses, "v2", 5*time.Second)
+	got := readyBuilds(t, ses, "v2", true)
 	if len(got) == 0 || got[len(got)-1] != "v2" {
 		t.Fatalf("ready builds a client saw: %q", got)
 	}
@@ -163,7 +168,7 @@ func heldAfterUpgrade(t *testing.T) (*linkSpawner, *session, string) {
 	if isMoving(ses) || len(sp2.spawnArgs()) != 0 {
 		t.Fatalf("moved with a job running: %v", sp2.spawnArgs())
 	}
-	if got := readyBuilds(t, ses, "v2", 0); len(got) != 1 || got[0] != "v1" {
+	if got := readyBuilds(t, ses, "v2", false); len(got) != 1 || got[0] != "v1" {
 		t.Fatalf("before the move a client saw %q", got)
 	}
 	return sp2, ses, id
@@ -184,7 +189,7 @@ func TestMoveEngineBusyWaitsAndSaysWhy(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitFor(t, func() bool { return len(sp2.spawnArgs()) == 1 })
-	if got := readyBuilds(t, ses, "v2", 5*time.Second); got[len(got)-1] != "v2" {
+	if got := readyBuilds(t, ses, "v2", true); got[len(got)-1] != "v2" {
 		t.Fatalf("after the job a client saw %q", got)
 	}
 }
@@ -196,7 +201,7 @@ func TestMoveEngineForceMovesNow(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitFor(t, func() bool { return len(sp2.spawnArgs()) == 1 })
-	if got := readyBuilds(t, ses, "v2", 5*time.Second); got[len(got)-1] != "v2" {
+	if got := readyBuilds(t, ses, "v2", true); got[len(got)-1] != "v2" {
 		t.Fatalf("after --force a client saw %q", got)
 	}
 }

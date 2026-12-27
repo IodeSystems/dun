@@ -7,13 +7,15 @@ import (
 	sdk "github.com/coder/acp-go-sdk"
 
 	"github.com/iodesystems/dun/proto"
+
+	"github.com/iodesystems/dun/internal/testwait"
 )
 
 func waitPresence(t *testing.T, r *rig, what string) {
 	t.Helper()
 	select {
 	case <-r.d.presence:
-	case <-time.After(5 * time.Second):
+	case <-testwait.After(t):
 		t.Fatalf("%s sent no presence", what)
 	}
 }
@@ -23,7 +25,7 @@ func noPresence(t *testing.T, r *rig, what string) {
 	select {
 	case <-r.d.presence:
 		t.Fatalf("%s sent presence within presencePing of the last", what)
-	case <-time.After(100 * time.Millisecond):
+	case <-time.After(100 * time.Millisecond): // testlint:timer a window: nothing happens within it
 	}
 }
 

@@ -9,6 +9,8 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+
+	"github.com/iodesystems/dun/internal/testwait"
 )
 
 func writeTrace(t *testing.T, entries ...traceEntry) string {
@@ -46,7 +48,7 @@ func TestReplayProc_EmitsEventsInOrder(t *testing.T) {
 			case eofMsg:
 				got = append(got, "eof")
 			}
-		case <-time.After(2 * time.Second):
+		case <-testwait.After(t):
 			t.Fatalf("timed out after %v", got)
 		}
 	}

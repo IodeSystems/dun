@@ -5,12 +5,13 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	sdk "github.com/coder/acp-go-sdk"
 
 	"github.com/iodesystems/dun/internal/fileperm"
 	"github.com/iodesystems/dun/proto"
+
+	"github.com/iodesystems/dun/internal/testwait"
 )
 
 var formCaps = sdk.ClientCapabilities{Elicitation: &sdk.ElicitationCapabilities{Form: &sdk.ElicitationFormCapabilities{}}}
@@ -30,7 +31,7 @@ func askVia(t *testing.T, r *rig, a *proto.Ask) sdk.CreateElicitationRequest {
 	select {
 	case q := <-r.ed.elicited:
 		return q
-	case <-time.After(5 * time.Second):
+	case <-testwait.After(t):
 		t.Fatal("no elicitation/create")
 	}
 	return sdk.CreateElicitationRequest{}
@@ -164,7 +165,7 @@ func TestElicitWithdrawn(t *testing.T) {
 	r.d.emit(&proto.Answered{AskID: "a1", Value: "x"})
 	select {
 	case <-r.ed.withdrawn:
-	case <-time.After(5 * time.Second):
+	case <-testwait.After(t):
 		t.Fatal("the form was not withdrawn")
 	}
 }

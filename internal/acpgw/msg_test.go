@@ -240,7 +240,7 @@ func TestMsgToolsAndSocket(t *testing.T) {
 		t.Fatalf("msg.send: %s %+v", rep.Result, rep.Error)
 	}
 	// The message arrives as s2's.
-	if !testwait.Within(0, func() bool {
+	if !testwait.Eventually(t, func() bool {
 		var from msgFrom
 		for _, m := range sessionLog(s, "fake", s1) {
 			if f, text, ok := msgFromOf(m); ok && strings.HasSuffix(text, "reply from bash") {

@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"github.com/iodesystems/dun/proto"
+
+	"github.com/iodesystems/dun/internal/testwait"
 )
 
 // The drain gate and the durable resume (USER 2026-11-17).
@@ -19,7 +21,7 @@ func restartInto(t *testing.T, svc *Service, dir string, sp2 *fakeSpawner) *Serv
 	t.Helper()
 	select {
 	case <-svc.UpgradeReady():
-	case <-time.After(5 * time.Second):
+	case <-testwait.After(t):
 		t.Fatal("never ready")
 	}
 	svc.Close()
@@ -190,7 +192,7 @@ func TestUpgradeRecordFailureAborts(t *testing.T) {
 	full.Store(false) // the write works again
 	select {
 	case <-svc.UpgradeReady():
-	case <-time.After(5 * time.Second):
+	case <-testwait.After(t):
 		t.Fatal("never ready once the write works")
 	}
 	waitRecord(t, sp, "interrupt "+busy)
@@ -432,7 +434,7 @@ func TestDunMsgIsHuman(t *testing.T) {
 	_ = svc.Send(alice, busy, proto.NewCommand("", &proto.User{Content: "finish"}))
 	select { // the upgrade's loop must not outlive the test
 	case <-svc.UpgradeReady():
-	case <-time.After(5 * time.Second):
+	case <-testwait.After(t):
 		t.Fatal("never ready")
 	}
 }

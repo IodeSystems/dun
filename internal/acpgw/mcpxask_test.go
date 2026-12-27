@@ -8,7 +8,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/iodesystems/agentkit/taskgraph"
 
@@ -120,14 +119,14 @@ func TestMCPXAsk_AskStepOwnerSurvivesPrune(t *testing.T) {
 	id := "fake:" + sid
 	path := filepath.Join(plansvc.SessionDir(s.SessionRoot, "fake", sid), plansvc.PlanName)
 	s.tasks.ensureFile(id)
-	testwait.Until(t, "the plan file", 5*time.Second, func() bool { _, err := os.Stat(path); return err == nil })
+	testwait.Until(t, "the plan file", 0, func() bool { _, err := os.Stat(path); return err == nil })
 	// An ask step's owner's plan as DelegatedPlan makes it: root `## 1 [ ]`,
 	// done when the person decided — not blocked yet.
 	plan := "# Plan: Cache store\n\n## 1 [ ] Cache store\ndone when: " + planfile.AskStepDoneWhen + "\n"
 	if err := os.WriteFile(path, []byte(plan), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	testwait.Until(t, "the plan in the store", 5*time.Second, func() bool {
+	testwait.Until(t, "the plan in the store", 0, func() bool {
 		dd, err := s.tasks.store.Load(context.Background(), id)
 		return err == nil && len(dd.Graph.Nodes) == 1 && dd.Graph.Get("1").Status == taskgraph.Todo
 	})
@@ -157,12 +156,12 @@ func TestMCPXAsk_PlannedSessionIsToldToRaiseAStep(t *testing.T) {
 	id := "fake:" + sid
 	path := filepath.Join(plansvc.SessionDir(s.SessionRoot, "fake", sid), plansvc.PlanName)
 	s.tasks.ensureFile(id)
-	testwait.Until(t, "the plan file", 5*time.Second, func() bool { _, err := os.Stat(path); return err == nil })
+	testwait.Until(t, "the plan file", 0, func() bool { _, err := os.Stat(path); return err == nil })
 	plan := "# Plan: notes\n\n## 1 [ ] Write the notes\naccount: not yet\ndone when: `true`\n"
 	if err := os.WriteFile(path, []byte(plan), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	testwait.Until(t, "the plan in the store", 5*time.Second, func() bool {
+	testwait.Until(t, "the plan in the store", 0, func() bool {
 		dd, err := s.tasks.store.Load(context.Background(), id)
 		return err == nil && len(dd.Graph.Nodes) == 1
 	})

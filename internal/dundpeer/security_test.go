@@ -15,6 +15,8 @@ import (
 	"time"
 
 	"github.com/gorilla/websocket"
+
+	"github.com/iodesystems/dun/internal/testwait"
 )
 
 // Regression tests for the security review of stage 2a (docs/decisions.md,
@@ -49,7 +51,7 @@ func recvErr(t *testing.T, ch <-chan error) error {
 	select {
 	case err := <-ch:
 		return err
-	case <-time.After(15 * time.Second):
+	case <-testwait.After(t):
 		t.Fatal("the handshake did not end")
 		return nil
 	}
@@ -291,7 +293,7 @@ func TestHandshakeSizeAndCaps(t *testing.T) {
 	}
 	// b closes on the frame's header: the write may not even finish.
 	if err := ws.WriteMessage(websocket.BinaryMessage, bytes.Repeat([]byte("x"), 1<<20)); err == nil {
-		_ = ws.SetReadDeadline(time.Now().Add(5 * time.Second))
+		_ = ws.SetReadDeadline(testwait.Deadline(t))
 		_, msg, err := ws.ReadMessage()
 		var ne interface{ Timeout() bool }
 		if err == nil || (errors.As(err, &ne) && ne.Timeout()) {

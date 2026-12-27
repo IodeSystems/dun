@@ -11,12 +11,13 @@ import (
 	"slices"
 	"sync"
 	"testing"
-	"time"
 
 	"github.com/iodesystems/dun/internal/dunconfig"
 	"github.com/iodesystems/dun/internal/dund"
 	"github.com/iodesystems/dun/internal/dundcli"
 	"github.com/iodesystems/dun/proto"
+
+	"github.com/iodesystems/dun/internal/testwait"
 )
 
 // A dund restart, end to end over the socket: the real service and server,
@@ -140,7 +141,7 @@ func (d *testDund) stop() {
 func waitFor(t *testing.T, p *dunProc, typ string) []string {
 	t.Helper()
 	var seen []string
-	timeout := time.After(3 * time.Second)
+	timeout := testwait.After(t)
 	for {
 		select {
 		case msg := <-p.ch:

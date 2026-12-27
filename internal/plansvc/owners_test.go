@@ -101,7 +101,7 @@ func TestQueue_AdmitsOldestFirstUnderTheCapAndTheFolderLock(t *testing.T) {
 	f.add("g", "/w0", true)  // a's folder, in a worktree of its own
 	q.Load([]string{"a", "b", "c", "d", "e", "g"})
 	q.Kick()
-	if !testwait.Within(5*time.Second, func() bool { return len(f.startedNow()) == 2 }) {
+	if !testwait.Eventually(t, func() bool { return len(f.startedNow()) == 2 }) {
 		t.Fatalf("started %v", f.startedNow())
 	}
 	got := f.startedNow()
@@ -116,7 +116,7 @@ func TestQueue_AdmitsOldestFirstUnderTheCapAndTheFolderLock(t *testing.T) {
 	// Room for more: c and d start; e waits on a's folder, g does not.
 	q.Running = func() int { return 6 }
 	q.Kick()
-	if !testwait.Within(5*time.Second, func() bool { return len(f.startedNow()) == 5 }) {
+	if !testwait.Eventually(t, func() bool { return len(f.startedNow()) == 5 }) {
 		t.Fatalf("started %v; %s", f.startedNow(), q)
 	}
 	if !q.Queued("e") || q.Queued("g") || !strings.Contains(q.WaitNote("e", "/w0"), "another plan owner works in /w0") {
@@ -127,7 +127,7 @@ func TestQueue_AdmitsOldestFirstUnderTheCapAndTheFolderLock(t *testing.T) {
 	f.set("a", func(o *OwnerNow) { o.Loaded = false })
 	q.Held("a", false, false)
 	q.Kick()
-	if !testwait.Within(5*time.Second, func() bool { return slices.Contains(f.startedNow(), "e") }) {
+	if !testwait.Eventually(t, func() bool { return slices.Contains(f.startedNow(), "e") }) {
 		t.Fatalf("e did not start: %s", q)
 	}
 }
@@ -141,7 +141,7 @@ func TestQueue_YieldRule(t *testing.T) {
 	f.add("b", "/b", false)
 	q.Load([]string{"a"})
 	q.Kick()
-	if !testwait.Within(5*time.Second, func() bool { return len(f.startedNow()) == 1 }) {
+	if !testwait.Eventually(t, func() bool { return len(f.startedNow()) == 1 }) {
 		t.Fatal("a did not start")
 	}
 	// a idle, nobody waits: it keeps its slot.
@@ -153,7 +153,7 @@ func TestQueue_YieldRule(t *testing.T) {
 	// b waits: a yields.
 	q.Wait("b")
 	q.Kick()
-	if !testwait.Within(5*time.Second, func() bool { return f.stoppedNow("a") == YieldQueued }) {
+	if !testwait.Eventually(t, func() bool { return f.stoppedNow("a") == YieldQueued }) {
 		t.Fatalf("a did not yield: %q", f.stoppedNow("a"))
 	}
 
@@ -163,12 +163,12 @@ func TestQueue_YieldRule(t *testing.T) {
 	g.add("c", "/c", false)
 	p.Load([]string{"c"})
 	p.Kick()
-	if !testwait.Within(5*time.Second, func() bool { return len(g.startedNow()) == 1 }) {
+	if !testwait.Eventually(t, func() bool { return len(g.startedNow()) == 1 }) {
 		t.Fatal("c did not start")
 	}
 	g.set("c", func(o *OwnerNow) { o.Idle, o.Paused = true, true })
 	p.Kick()
-	if !testwait.Within(5*time.Second, func() bool { return g.stoppedNow("c") == YieldPaused }) {
+	if !testwait.Eventually(t, func() bool { return g.stoppedNow("c") == YieldPaused }) {
 		t.Fatalf("paused c did not yield: %q", g.stoppedNow("c"))
 	}
 
@@ -180,7 +180,7 @@ func TestQueue_YieldRule(t *testing.T) {
 	h.add("e", "/e", false)
 	r.Load([]string{"d"})
 	r.Kick()
-	if !testwait.Within(5*time.Second, func() bool { return len(h.startedNow()) == 1 }) {
+	if !testwait.Eventually(t, func() bool { return len(h.startedNow()) == 1 }) {
 		t.Fatal("d did not start")
 	}
 	h.set("d", func(o *OwnerNow) { o.Idle, o.IdleFor = true, time.Minute })
@@ -204,7 +204,7 @@ func TestQueue_PausedWaitsAndAFailedStartFrees(t *testing.T) {
 	f.fail["b"] = true
 	q.Load([]string{"a", "b"})
 	q.Kick()
-	if !testwait.Within(5*time.Second, func() bool {
+	if !testwait.Eventually(t, func() bool {
 		q.mu.Lock()
 		defer q.mu.Unlock()
 		return len(q.held) == 0 && !q.held["b"]

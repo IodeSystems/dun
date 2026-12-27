@@ -15,6 +15,8 @@ import (
 	"github.com/iodesystems/dun/internal/harness"
 	"github.com/iodesystems/dun/internal/mcpserver"
 	"github.com/iodesystems/dun/proto"
+
+	"github.com/iodesystems/dun/internal/testwait"
 )
 
 // refusingRunner fails every request as a provider's 400 does.
@@ -85,7 +87,7 @@ func runOneShot(t *testing.T, r interface {
 	inW.Close()
 	select {
 	case <-done:
-	case <-time.After(10 * time.Second):
+	case <-testwait.After(t):
 		t.Fatal("the engine did not end after its input closed")
 	}
 	evW.Close()

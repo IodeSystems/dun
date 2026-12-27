@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/iodesystems/agentkit/agent"
 	"github.com/iodesystems/dun/internal/mcpserver"
@@ -94,7 +93,7 @@ func startRagSetup(t *testing.T, mode string, client agent.LLMRunner) (*Harness,
 func docsSetup(t *testing.T, h *Harness) *SetupReport {
 	t.Helper()
 	var r *SetupReport
-	testwait.Until(t, "the setup report", 15*time.Second, func() bool {
+	testwait.Until(t, "the setup report", 0, func() bool {
 		for _, st := range h.Servers() {
 			if st.ID == mcpserver.ServerDocs && st.Setup != nil {
 				r = st.Setup
@@ -116,7 +115,7 @@ func TestRagSetup_SemanticOffIsSaidOnce(t *testing.T) {
 		if want := "rag: semantic search is off — /rag setup picks an embedding model from your providers"; l != want {
 			t.Errorf("line:\n got %q\nwant %q", l, want)
 		}
-	case <-time.After(15 * time.Second):
+	case <-testwait.After(t):
 		t.Fatal("nothing said")
 	}
 	r := docsSetup(t, h)

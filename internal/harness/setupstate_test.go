@@ -35,7 +35,7 @@ func startSetup(t *testing.T, mode string) (*Harness, chan string) {
 func waitSetup(t *testing.T, h *Harness) *SetupReport {
 	t.Helper()
 	var r *SetupReport
-	testwait.Until(t, "the setup report", 15*time.Second, func() bool {
+	testwait.Until(t, "the setup report", 0, func() bool {
 		r = codeState(h).Setup
 		return r != nil
 	})
@@ -47,7 +47,7 @@ func noLine(t *testing.T, lines chan string) {
 	select {
 	case l := <-lines:
 		t.Errorf("said %q", l)
-	case <-time.After(300 * time.Millisecond):
+	case <-time.After(300 * time.Millisecond): // testlint:timer a window: nothing happens within it
 	}
 }
 
@@ -81,7 +81,7 @@ func TestSetup_MissingServerInAHeavyLanguageIsSaid(t *testing.T) {
 		if got != want {
 			t.Errorf("line:\n got %q\nwant %q", got, want)
 		}
-	case <-time.After(15 * time.Second):
+	case <-testwait.After(t):
 		t.Fatal("no line")
 	}
 	// A second report in the same session is kept, and not said again.
@@ -130,7 +130,7 @@ func TestSetup_OlderServerChangesNothing(t *testing.T) {
 	// The fake sends its setup report right after the handshake, before
 	// it answers tools/list: once the start has ended (its tools listed),
 	// one would have been read.
-	testwait.Until(t, "the start to end", 15*time.Second, func() bool {
+	testwait.Until(t, "the start to end", 0, func() bool {
 		return codeState(h).Running && !h.isStarting(mcpserver.ServerCode)
 	})
 	if st := codeState(h); st.Setup != nil || !st.Running {

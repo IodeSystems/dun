@@ -116,7 +116,7 @@ func TestGatewayStartResumesACutTurnWithNoDesk(t *testing.T) {
 
 	// dund stopped as its cgroup's restart stops it: the turn is cut.
 	stopDund(t, home, pid)
-	testwait.Until(t, "the stop to cut the turn's request", time.Minute, work.cut)
+	testwait.Until(t, "the stop to cut the turn's request", 0, work.cut)
 
 	// A new gateway, no desk: its start starts dund, which continues the
 	// cut turn once.
@@ -133,11 +133,11 @@ func TestGatewayStartResumesACutTurnWithNoDesk(t *testing.T) {
 	// Cut again, mid-continue: the next start leaves a quiet note and
 	// wakes nothing.
 	stopDund(t, home, dundPid(t, home))
-	testwait.Until(t, "the second stop to cut the continue", time.Minute, cont.cut)
+	testwait.Until(t, "the second stop to cut the continue", 0, cont.cut)
 	if line := gw2.WakeDund(context.Background()); !strings.Contains(line, "started dund: 1 session(s)") {
 		t.Fatalf("the second wake: %q", line)
 	}
-	testwait.Until(t, "the quiet note to clear the session's resume", time.Minute, func() bool {
+	testwait.Until(t, "the quiet note to clear the session's resume", 0, func() bool {
 		r, ok := registryRecord(home, ns.SessionID)
 		return ok && r.Resume == "" && !r.ResumeQuiet
 	})
@@ -231,7 +231,7 @@ func (l *slowLLM) next(t *testing.T, what string) *slowReq {
 	select {
 	case r := <-l.got:
 		return r
-	case <-time.After(time.Minute):
+	case <-testwait.After(t):
 		t.Fatalf("no %s", what)
 		return nil
 	}
@@ -252,7 +252,7 @@ func (l *slowLLM) counts() (n, autos int) {
 func dundPid(t *testing.T, home string) int {
 	t.Helper()
 	var pid int
-	testwait.Until(t, "dund's pidfile", 30*time.Second, func() bool {
+	testwait.Until(t, "dund's pidfile", 0, func() bool {
 		p, up := dundcli.Running(home)
 		pid = p
 		return up
@@ -267,7 +267,7 @@ func stopDund(t *testing.T, home string, pid int) {
 	if err := syscall.Kill(pid, syscall.SIGTERM); err != nil {
 		t.Fatal(err)
 	}
-	testwait.Until(t, "dund to stop", time.Minute, func() bool {
+	testwait.Until(t, "dund to stop", 0, func() bool {
 		_, up := dundcli.Running(home)
 		return !up
 	})
@@ -381,7 +381,7 @@ func TestGatewayRestartLeavesDund(t *testing.T) {
 	if out, err := mgr("systemctl", "--user", "restart", unit+".service").CombinedOutput(); err != nil {
 		t.Fatalf("restart: %v\n%s", err, out)
 	}
-	testwait.Until(t, "the service to run again", 30*time.Second, func() bool {
+	testwait.Until(t, "the service to run again", 0, func() bool {
 		p := mainPid()
 		return p != "" && p != "0" && p != was
 	})

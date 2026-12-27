@@ -7,7 +7,6 @@ import (
 	"strconv"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/gorilla/websocket"
 	"github.com/iodesystems/dun/internal/testwait"
@@ -41,7 +40,7 @@ func dialDirect(t *testing.T, u, origin string) (*websocket.Conn, *http.Response
 // waitPublic waits until the host has learnt the relay's public URL.
 func (w *world) waitPublic(t *testing.T) {
 	t.Helper()
-	testwait.Until(t, "the host to learn the relay's public URL", 5*time.Second, func() bool {
+	testwait.Until(t, "the host to learn the relay's public URL", 0, func() bool {
 		d := w.link.directPath()
 		d.mu.Lock()
 		defer d.mu.Unlock()
@@ -91,7 +90,7 @@ func TestDirectMembersOnly(t *testing.T) {
 		t.Fatal(err)
 	}
 	_ = ws.WriteMessage(websocket.BinaryMessage, bytes.Repeat([]byte{0x42}, 200))
-	_ = ws.SetReadDeadline(time.Now().Add(5 * time.Second))
+	_ = ws.SetReadDeadline(testwait.Deadline(t))
 	if _, _, err := ws.ReadMessage(); err == nil {
 		t.Fatal("garbage got an answer")
 	} else if ne, ok := err.(interface{ Timeout() bool }); ok && ne.Timeout() {
@@ -100,7 +99,7 @@ func TestDirectMembersOnly(t *testing.T) {
 	// Text instead of a handshake, likewise.
 	ws, _, _ = dialDirect(t, u, "")
 	_ = ws.WriteMessage(websocket.TextMessage, []byte(`{"hello":1}`))
-	_ = ws.SetReadDeadline(time.Now().Add(5 * time.Second))
+	_ = ws.SetReadDeadline(testwait.Deadline(t))
 	if _, _, err := ws.ReadMessage(); err == nil {
 		t.Fatal("text got an answer")
 	}

@@ -6,7 +6,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"time"
+
+	"github.com/iodesystems/dun/internal/testwait"
 )
 
 // Under systemd each engine starts in a scope of its own (USER 2026-11-17):
@@ -72,7 +73,7 @@ func TestWaitPidReapsAChild(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), "exit status 3") {
 			t.Fatalf("waitPid: %v", err)
 		}
-	case <-time.After(5 * time.Second):
+	case <-testwait.After(t):
 		t.Fatal("waitPid did not return")
 	}
 }

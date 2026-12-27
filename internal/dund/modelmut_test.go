@@ -9,7 +9,6 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"time"
 
 	"github.com/iodesystems/dun/internal/harness"
 	"github.com/iodesystems/dun/internal/hostmodel"
@@ -63,7 +62,7 @@ func (st *stream) apply(rep proto.ModelReply) {
 // until applies batches until ok holds of the records.
 func (st *stream) until(what string, ok func(map[string]proto.Record) bool) {
 	st.t.Helper()
-	deadline := time.After(testwait.Limit)
+	deadline := testwait.After(st.t)
 	for !ok(st.recs) {
 		select {
 		case b, open := <-st.sub.C():
@@ -457,7 +456,7 @@ func TestModelPokeAfterItsMarkWasReadDerivesNothing(t *testing.T) {
 	watchModel(t, svc)
 	r := &svc.models.reads
 	// The session's start is in: its events marked what they change.
-	testwait.Until(t, "the model settled", testwait.Limit, func() bool { svc.models.deriveAll(); return !r.stale() })
+	testwait.Until(t, "the model settled", 0, func() bool { svc.models.deriveAll(); return !r.stale() })
 	r.dirtyPlan(id) // the watch's mark, before the derivation reads the plan
 	svc.models.deriveAll()
 	if r.stale() {

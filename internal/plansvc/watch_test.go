@@ -9,7 +9,6 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"time"
 
 	"github.com/iodesystems/agentkit/taskgraph"
 	"github.com/iodesystems/dun/internal/planfile"
@@ -82,15 +81,15 @@ func TestWatcher_SaveAppliesOrErrors(t *testing.T) {
 		t.Fatalf("a new plan's file: %q", got)
 	}
 	save(t, path, watchPlan)
-	testwait.Until(t, "the save applied", 5*time.Second, func() bool { return len(s.Plan("p", "").Stored().Nodes) == 2 })
-	testwait.Until(t, "the block written", 5*time.Second, func() bool { return strings.Contains(read(t, path), "| 2 | todo | test | 1 |") })
+	testwait.Until(t, "the save applied", 0, func() bool { return len(s.Plan("p", "").Stored().Nodes) == 2 })
+	testwait.Until(t, "the block written", 0, func() bool { return strings.Contains(read(t, path), "| 2 | todo | test | 1 |") })
 	if got := read(t, path); !strings.Contains(got, "ready: 1 · errors: 0") {
 		t.Errorf("block: %s", got)
 	}
 
 	bad := strings.Replace(read(t, path), "needs: 1\ndone when: `echo", "needs: 9\ndone when: `echo", 1)
 	save(t, path, bad)
-	testwait.Until(t, "the error listed", 5*time.Second, func() bool { return strings.Contains(read(t, path), "errors: 1") })
+	testwait.Until(t, "the error listed", 0, func() bool { return strings.Contains(read(t, path), "errors: 1") })
 	got := read(t, path)
 	if !strings.Contains(got, "needs: 9") {
 		t.Errorf("the invalid text was not kept as written: %s", got)
@@ -111,7 +110,7 @@ func TestWatcher_SaveAppliesOrErrors(t *testing.T) {
 		t.Errorf("the invalid edit applied: %v", st)
 	}
 	// The host is told after the block is written: wait for it.
-	testwait.Until(t, "the host told the error", 5*time.Second, func() bool { mu.Lock(); defer mu.Unlock(); return len(told) == 1 })
+	testwait.Until(t, "the host told the error", 0, func() bool { mu.Lock(); defer mu.Unlock(); return len(told) == 1 })
 }
 
 // A save written in place (os.WriteFile: the file truncated, then
@@ -138,7 +137,7 @@ func TestWatcher_SaveInPlaceSeenEmptyIsNotLost(t *testing.T) {
 	if err := f.Close(); err != nil {
 		t.Fatal(err)
 	}
-	testwait.Until(t, "the save's error listed", 5*time.Second, func() bool {
+	testwait.Until(t, "the save's error listed", 0, func() bool {
 		got := read(t, path)
 		return strings.Contains(got, "needs: 9") && strings.Contains(got, "errors: 1")
 	})
@@ -161,10 +160,10 @@ func TestWatcher_CloseRunsChecks(t *testing.T) {
 	text = strings.Replace(text, "## 2 [ ] test\n", "## 2 [x] test\naccount: it passes\n", 1)
 	save(t, path, text)
 	_ = w
-	testwait.Until(t, "step 1 closed", 5*time.Second, func() bool { return s.Plan("p", "").Stored().Get("1").Status == taskgraph.Done })
+	testwait.Until(t, "step 1 closed", 0, func() bool { return s.Plan("p", "").Stored().Get("1").Status == taskgraph.Done })
 	// The note is in the file as the apply's change writes it, before the
 	// look writes the block with the check's error: wait for both.
-	testwait.Until(t, "step 2's note and its error in the file", 5*time.Second, func() bool {
+	testwait.Until(t, "step 2's note and its error in the file", 0, func() bool {
 		got := read(t, path)
 		return strings.Contains(got, "Note from step 2 (done-when check)") && strings.Contains(got, "errors: 1")
 	})
@@ -190,7 +189,7 @@ func TestWatcher_AskAndAnswer(t *testing.T) {
 	w, path := watched(t, s)
 	text := strings.Replace(read(t, path), "## 1 [ ] pick\n", "## 1 [!] pick\nreason: which color?\nblocked by: you\nask: which color?\noptions: red, blue\nrecommend: blue\n", 1)
 	save(t, path, text)
-	testwait.Until(t, "the ask kept", 5*time.Second, func() bool { return len(w.Problems("p")) == 0 && k.count() == 1 })
+	testwait.Until(t, "the ask kept", 0, func() bool { return len(w.Problems("p")) == 0 && k.count() == 1 })
 	k.mu.Lock()
 	a := k.asks[0]
 	k.mu.Unlock()
@@ -226,7 +225,7 @@ func TestWatcher_ClarifyAndNoFileProposal(t *testing.T) {
 	text := strings.Replace(read(t, path), "## 2 [ ] which\ndone when: known\n", "## 2 [!] which\ndone when: known\nreason: ambiguous\n"+
 		"blocked by: you · ask: Which archive? · kind: clarify · readings: delete: drops rows; cold: moves rows · recommend: cold · decides: requester: only Dana knows\n", 1)
 	save(t, path, text)
-	testwait.Until(t, "the ask kept", 5*time.Second, func() bool { return len(w.Problems("p")) == 0 && k.count() == 1 })
+	testwait.Until(t, "the ask kept", 0, func() bool { return len(w.Problems("p")) == 0 && k.count() == 1 })
 	k.mu.Lock()
 	cl := k.asks[0]
 	k.mu.Unlock()
@@ -244,7 +243,7 @@ func TestWatcher_ClarifyAndNoFileProposal(t *testing.T) {
 	if n := d.Graph.Get("2"); n.Status != taskgraph.Blocked || planfile.BlockedBy(n) != "Dana" || planfile.Ask(n) != "" || planfile.Meta(n, planfile.MetaKind) != "" {
 		t.Errorf("asked of Dana: %s %+v", n.Status, n.Meta)
 	}
-	testwait.Until(t, "the file shows it", 5*time.Second, func() bool { return strings.Contains(read(t, path), "blocked by: Dana") })
+	testwait.Until(t, "the file shows it", 0, func() bool { return strings.Contains(read(t, path), "blocked by: Dana") })
 	res := s.ApplyText(ctx, "p", "", strings.Replace(read(t, path), "## 1 [ ] reply\ndone when: sent\n", "## 1 [!] reply\ndone when: sent\nreason: r\n"+
 		"blocked by: you · propose: text · use: reply in #eng · why: w\n\n```text\nhi\n```\n", 1), false)
 	if !strings.Contains(fmt.Sprint(res.All()), "made with the propose tool") || k.count() != 1 {
@@ -270,14 +269,14 @@ func TestWatcher_Delegate(t *testing.T) {
 	})
 	_, path := watched(t, s)
 	save(t, path, "# Plan: x\n\n## 1 [ ] port it\ndelegate: spawn\nagent: codex\ndone when: `true` passes\n")
-	testwait.Until(t, "the owner made", 5*time.Second, func() bool {
+	testwait.Until(t, "the owner made", 0, func() bool {
 		n := s.Plan("p", "").Stored().Get("1")
 		return n != nil && planfile.Delegate(n) == "owner-1"
 	})
 	if len(made) != 1 || made[0] != "port it@codex" {
 		t.Errorf("made: %v", made)
 	}
-	testwait.Until(t, "the file shows the need", 5*time.Second, func() bool {
+	testwait.Until(t, "the file shows the need", 0, func() bool {
 		got := read(t, path)
 		return strings.Contains(got, "owner-1#1") && strings.Contains(got, "delegate: owner-1")
 	})
@@ -333,7 +332,7 @@ func TestWatcher_AskStepIsDelegatedNotKept(t *testing.T) {
 	_, path := watched(t, s)
 	save(t, path, "# Plan: x\n\n## 1 [!] Cache store\nreason: the person decides; its owner briefs them\nask: SQLite or Postgres?\n"+
 		"delegate: spawn\ndone when: "+planfile.AskStepDoneWhen+"\n\nThe cache is internal/cache.\n")
-	testwait.Until(t, "the owner made", 5*time.Second, func() bool {
+	testwait.Until(t, "the owner made", 0, func() bool {
 		n := s.Plan("p", "").Stored().Get("1")
 		return n != nil && planfile.Delegate(n) == "owner-1"
 	})

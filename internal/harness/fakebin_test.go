@@ -153,7 +153,7 @@ func fakesGone(t *testing.T, logPath string) {
 		if err != nil || pid <= 0 {
 			continue
 		}
-		if !testwait.Within(10*time.Second, func() bool { return !procAlive(pid) }) {
+		if !testwait.Eventually(t, func() bool { return !procAlive(pid) }) {
 			_ = syscall.Kill(pid, syscall.SIGKILL)
 			t.Errorf("fake server %d outlived its session's Close", pid)
 		}

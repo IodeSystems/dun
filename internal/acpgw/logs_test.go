@@ -462,7 +462,7 @@ func TestColdLoadWaiterWindowed(t *testing.T) {
 	a := g2.s.agent("fake")
 	id1 := d1.requestMeta("session/load", map[string]any{"sessionId": sid, "cwd": cwd, "mcpServers": []any{}},
 		map[string]any{windowMetaKey: 4})
-	testwait.Until(t, "the restore to start", 5*time.Second, func() bool {
+	testwait.Until(t, "the restore to start", 0, func() bool {
 		a.mu.Lock()
 		defer a.mu.Unlock()
 		sess := a.sessions[sid]
@@ -470,7 +470,7 @@ func TestColdLoadWaiterWindowed(t *testing.T) {
 	})
 	id2 := d2.requestMeta("session/load", map[string]any{"sessionId": sid, "cwd": cwd, "mcpServers": []any{}},
 		map[string]any{windowMetaKey: 6})
-	testwait.Until(t, "the second load to queue as a waiter with its window", 5*time.Second, func() bool {
+	testwait.Until(t, "the second load to queue as a waiter with its window", 0, func() bool {
 		a.mu.Lock()
 		defer a.mu.Unlock()
 		sess := a.sessions[sid]

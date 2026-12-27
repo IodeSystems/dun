@@ -4,7 +4,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/iodesystems/dun/internal/testwait"
 )
@@ -12,7 +11,7 @@ import (
 // waitDetached waits until dund counts no client in session id.
 func waitDetached(t *testing.T, id string) {
 	t.Helper()
-	testwait.Until(t, "session "+id+" to have no client attached", 3*time.Second, func() bool {
+	testwait.Until(t, "session "+id+" to have no client attached", 0, func() bool {
 		list, err := dundSessions()
 		if err != nil {
 			t.Fatal(err)

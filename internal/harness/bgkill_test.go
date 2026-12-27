@@ -31,7 +31,7 @@ func treeCommand(pidFile string) string {
 func readPids(t *testing.T, pidFile string) []int {
 	t.Helper()
 	var f []string
-	testwait.Until(t, "the command's pids", 5*time.Second, func() bool {
+	testwait.Until(t, "the command's pids", 0, func() bool {
 		b, _ := os.ReadFile(pidFile)
 		f = strings.Fields(string(b))
 		return len(f) == 2
@@ -63,7 +63,7 @@ func alive(pid int) bool { return syscall.Kill(pid, 0) == nil }
 // and reaped by init, which can take a moment.
 func waitGone(t *testing.T, pids []int) {
 	t.Helper()
-	if testwait.Within(3*time.Second, func() bool {
+	if testwait.Eventually(t, func() bool {
 		for _, p := range pids {
 			if alive(p) {
 				return false
@@ -175,11 +175,11 @@ func TestKillJob_Docker(t *testing.T) {
 	}
 	h := testHarness(t)
 	j := h.newJobStarted(DockerExec{Dir: t.TempDir(), Image: "alpine:latest"}, "sh -c 'sleep 300 & sleep 301'")
-	testwait.Until(t, "the container to start", 30*time.Second, func() bool { return containers() != "" })
+	testwait.Until(t, "the container to start", 0, func() bool { return containers() != "" })
 	if msg, _ := h.KillJob(j.id, "user"); !strings.Contains(msg, "killed by the user") {
 		t.Errorf("answer: %q", msg)
 	}
-	if !testwait.Within(5*time.Second, func() bool { return containers() == "" }) {
+	if !testwait.Eventually(t, func() bool { return containers() == "" }) {
 		t.Fatalf("container still there after the kill: %s", containers())
 	}
 }
@@ -217,7 +217,7 @@ func TestKillJob_DuringGrace(t *testing.T) {
 		if strings.Contains(r.out, "background job") {
 			t.Errorf("a job killed in its grace must not be handed over: %q", r.out)
 		}
-	case <-time.After(jobKillWait):
+	case <-testwait.After(t):
 		t.Fatal("the exec call did not return after the kill")
 	}
 	waitGone(t, pids)
@@ -286,11 +286,11 @@ func TestInterrupt_ListsRunningJobs(t *testing.T) {
 	t.Cleanup(func() { h.KillAllJobs("user") })
 
 	done := askAsync(h, "run the tests")
-	testwait.Until(t, "the exec to start", 5*time.Second, func() bool { return len(h.liveJobs()) == 1 })
+	testwait.Until(t, "the exec to start", 0, func() bool { return len(h.liveJobs()) == 1 })
 	// The command is running in its grace: the shell has reported its
 	// process group.
 	j := h.liveJobs()[0]
-	testwait.Until(t, "the command's process group", 5*time.Second, func() bool { return isClosed(j.pgidCh) })
+	testwait.Until(t, "the command's process group", 0, func() bool { return isClosed(j.pgidCh) })
 	h.Interrupt("")
 	if err := waitErr(t, done); !errors.Is(err, ErrInterrupted) {
 		t.Fatalf("err = %v", err)

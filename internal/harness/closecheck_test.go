@@ -31,7 +31,7 @@ func Test_CloseCheckTimeout(t *testing.T) {
 	closeCheckStep(t, h, "`sleep 20` exits 0")
 	start := time.Now()
 	_, msg := planDo(t, h, "plan.close", map[string]any{"id": "1", "account": "x"})
-	if time.Since(start) > 10*time.Second {
+	if time.Since(start) > 15*time.Second { // a bound well under sleep 20 it proves is skipped (busy boxes are slow: docs/notes/test-times.md)
 		t.Errorf("took %s", time.Since(start))
 	}
 	for _, want := range []string{"`sleep 20`", "timed out after 1s", "stays open", "faster or narrower"} {

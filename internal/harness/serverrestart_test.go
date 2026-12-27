@@ -139,7 +139,7 @@ func TestRestart_DuringInFlightStart(t *testing.T) {
 	ctx := context.Background()
 	// The window: running, tools not listed (the in-flight start is in
 	// waitServerTools, and stays there while the gate is shut).
-	testwait.Until(t, "the server to come up", 30*time.Second, func() bool {
+	testwait.Until(t, "the server to come up", 0, func() bool {
 		return h.mgr.ServerStarted(mcpserver.ServerCode) && h.isStarting(mcpserver.ServerCode)
 	})
 	// The old start says why it stopped: the restart, not its timeout.

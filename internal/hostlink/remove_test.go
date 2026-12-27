@@ -25,7 +25,7 @@ type hourGate struct {
 
 func (g *hourGate) after(d time.Duration) <-chan time.Time {
 	if d < time.Hour {
-		return time.After(d)
+		return time.After(d) // testlint:timer the fake clock passes short waits through
 	}
 	c := make(chan time.Time, 1)
 	g.mu.Lock()
@@ -75,8 +75,8 @@ func TestRemovedByTheListStopsDialing(t *testing.T) {
 	if status != 200 || !strings.Contains(string(body), `"entries"`) {
 		t.Fatalf("the removal: %d %s", status, body)
 	}
-	testwait.Until(t, "the device's session to close", 5*time.Second, func() bool { c, _ := cl.S.Closed(); return c })
-	testwait.Until(t, "the host to leave the relay and wait an hour", 5*time.Second, func() bool { return !w.link.Up() && g.waiting() == 1 })
+	testwait.Until(t, "the device's session to close", 0, func() bool { c, _ := cl.S.Closed(); return c })
+	testwait.Until(t, "the host to leave the relay and wait an hour", 0, func() bool { return !w.link.Up() && g.waiting() == 1 })
 	if lastWait(w.link) != time.Hour {
 		t.Fatalf("waits: %v", w.link.Waits())
 	}
@@ -92,7 +92,7 @@ func TestRemovedByTheListStopsDialing(t *testing.T) {
 	}
 	// An hour on: still removed, still not dialing.
 	g.open()
-	testwait.Until(t, "the next hour's wait", 5*time.Second, func() bool { return g.waiting() == 2 })
+	testwait.Until(t, "the next hour's wait", 0, func() bool { return g.waiting() == 2 })
 	if n := strings.Count(w.rlog.all(), "connected"); n != 1 {
 		t.Fatalf("the removed host dialed:\n%s", w.rlog.all())
 	}
@@ -133,7 +133,7 @@ func TestRemovedByTheRelayBacksOffHourly(t *testing.T) {
 	signed("/relay/drop", func(by []byte, at int64) []byte {
 		return relay.DropBytes(sys, by, at, [][]byte{w.host.Keys.SignPub()})
 	})
-	testwait.Until(t, "the host to be refused and wait an hour", 5*time.Second, func() bool { return !w.link.Up() && g.waiting() == 1 })
+	testwait.Until(t, "the host to be refused and wait an hour", 0, func() bool { return !w.link.Up() && g.waiting() == 1 })
 	if lastWait(w.link) != time.Hour {
 		t.Fatalf("waits: %v", w.link.Waits())
 	}
@@ -152,7 +152,7 @@ func TestRemovedByTheRelayBacksOffHourly(t *testing.T) {
 		return relay.VouchBytes(sys, by, at, [][]byte{w.host.Keys.SignPub()})
 	})
 	g.open()
-	testwait.Until(t, "the host back on the relay", 5*time.Second, w.link.Up)
+	testwait.Until(t, "the host back on the relay", 0, w.link.Up)
 }
 
 func post(t *testing.T, u string, v any) {

@@ -5,7 +5,6 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"time"
 
 	"github.com/iodesystems/agentkit/llm"
 	"github.com/iodesystems/agentkit/taskgraph"
@@ -36,7 +35,7 @@ func runningChild(t *testing.T) (h *Harness, release chan struct{}, second *[]ll
 	}
 	select {
 	case <-started:
-	case <-time.After(10 * time.Second):
+	case <-testwait.After(t):
 		t.Fatal("the child did not start")
 	}
 	return h, release, second, mu
@@ -45,7 +44,7 @@ func runningChild(t *testing.T) (h *Harness, release chan struct{}, second *[]ll
 func secondText(t *testing.T, h *Harness, mu *sync.Mutex, second *[]llm.Message) string {
 	t.Helper()
 	var got string
-	testwait.Until(t, "the child's second round", 5*time.Second, func() bool {
+	testwait.Until(t, "the child's second round", 0, func() bool {
 		mu.Lock()
 		defer mu.Unlock()
 		got = llmText(*second)

@@ -15,6 +15,8 @@ import (
 	"github.com/iodesystems/dun/internal/enginecmd"
 	"github.com/iodesystems/dun/internal/harness"
 	"github.com/iodesystems/dun/internal/mcpserver"
+
+	"github.com/iodesystems/dun/internal/testwait"
 )
 
 // --rag=false (force off for this run) must be distinguishable from not passing
@@ -92,7 +94,7 @@ func TestBeginTurn_BoundsTheTurnNotTheSession(t *testing.T) {
 	defer end()
 	select {
 	case <-tctx.Done():
-	case <-time.After(2 * time.Second):
+	case <-testwait.After(t):
 		t.Fatal("turn context never expired")
 	}
 	if sessionCtx.Err() != nil {
@@ -122,7 +124,7 @@ func TestBeginTurn_NoTimeoutFollowsTheSession(t *testing.T) {
 	run.Stop()
 	select {
 	case <-tctx.Done():
-	case <-time.After(time.Second):
+	case <-testwait.After(t):
 		t.Fatal("ctrl-C did not reach the turn")
 	}
 }

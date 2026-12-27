@@ -245,7 +245,7 @@ func TestModelALogWrittenOutsideIsWatched(t *testing.T) {
 	if err := logsWatchErr(s); err != nil {
 		t.Fatalf("the logs are not watched on this box (%v): this test is of the watch, not of its stand-in", err)
 	}
-	testwait.Until(t, "the gateway source's first put", testwait.Limit, func() bool {
+	testwait.Until(t, "the gateway source's first put", 0, func() bool {
 		s.model.mu.Lock()
 		defer s.model.mu.Unlock()
 		return s.model.lastPut != ""

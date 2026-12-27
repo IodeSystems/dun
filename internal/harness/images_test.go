@@ -13,11 +13,12 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"time"
 
 	"github.com/iodesystems/agentkit/agent"
 	"github.com/iodesystems/agentkit/llm"
 	"github.com/iodesystems/dun/internal/mcpserver"
+
+	"github.com/iodesystems/dun/internal/testwait"
 )
 
 // writePNG writes a w×h PNG; noisy fills it with random pixels so it does
@@ -426,7 +427,7 @@ func TestAskImages_DescribeInterruptible(t *testing.T) {
 		if !errors.Is(err, ErrInterrupted) {
 			t.Fatalf("err %v", err)
 		}
-	case <-time.After(5 * time.Second):
+	case <-testwait.After(t):
 		t.Fatal("the describe was not cancelled")
 	}
 }

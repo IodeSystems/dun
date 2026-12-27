@@ -262,7 +262,7 @@ func TestGateway_RestartWaitsForGraceStop(t *testing.T) {
 	select {
 	case err := <-done:
 		t.Fatalf("the new start did not wait for the old stop: %v", err)
-	case <-time.After(50 * time.Millisecond):
+	case <-time.After(50 * time.Millisecond): // testlint:timer a window: nothing happens within it
 	}
 	stop()
 	if err := <-done; err != nil {
@@ -326,7 +326,7 @@ func TestGateway_NotificationFanOut(t *testing.T) {
 	share("e1") // a second client of the same engine: still one notification
 	share("e2")
 	g.notify(mcpmgr.Notification{ServerID: gr.Key, Method: "notifications/message", Params: map[string]any{"data": "hi"}})
-	testwait.Within(2*time.Second, func() bool {
+	testwait.Eventually(t, func() bool {
 		mu.Lock()
 		defer mu.Unlock()
 		return len(got) == 2

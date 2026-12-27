@@ -231,7 +231,7 @@ func startCrossDund(t *testing.T, exe, llmURL string, args ...string) *crossDund
 		_ = dund.Process.Signal(syscall.SIGTERM)
 		select {
 		case <-exited:
-		case <-time.After(30 * time.Second):
+		case <-time.After(30 * time.Second): // testlint:timer a stop grace before a kill in cleanup, not a failure
 			_ = dund.Process.Kill()
 			<-exited
 		}
@@ -256,7 +256,7 @@ func startCrossDund(t *testing.T, exe, llmURL string, args ...string) *crossDund
 		os.RemoveAll(home)
 	})
 	sock := dundcli.Socket(home)
-	testwait.Until(t, "dund to listen at "+sock, 30*time.Second, func() bool {
+	testwait.Until(t, "dund to listen at "+sock, 0, func() bool {
 		if c, err := net.Dial("unix", sock); err == nil {
 			c.Close()
 			return true
@@ -299,7 +299,7 @@ func (d *crossDund) bridge(t *testing.T, exe string) error {
 		stdin.Close()
 		select {
 		case <-exited:
-		case <-time.After(10 * time.Second):
+		case <-time.After(10 * time.Second): // testlint:timer a stop grace before a kill in cleanup, not a failure
 			_ = cmd.Process.Kill()
 			<-exited
 		}
@@ -309,7 +309,7 @@ func (d *crossDund) bridge(t *testing.T, exe string) error {
 	}()
 	cc := sdk.NewClientSideConnection(crossEditor{}, stdin, stdout)
 	cc.SetLogger(slog.New(slog.NewTextHandler(io.Discard, nil)))
-	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	ctx, cancel := context.WithDeadline(context.Background(), testwait.Deadline(t))
 	defer cancel()
 	if _, err := cc.Initialize(ctx, sdk.InitializeRequest{ProtocolVersion: sdk.ProtocolVersionNumber}); err != nil {
 		t.Fatalf("%s acp: initialize: %v", exe, err)

@@ -8,6 +8,8 @@ import (
 	"time"
 
 	"github.com/iodesystems/dun/internal/oauth/oauthtest"
+
+	"github.com/iodesystems/dun/internal/testwait"
 )
 
 // Relay mode: a login whose redirect goes to a public URL completes when the
@@ -50,7 +52,7 @@ func TestOAuth_RelayLoginDelivers(t *testing.T) {
 	go func() { errc <- oc.Login(context.Background(), "") }()
 	select {
 	case <-shown:
-	case <-time.After(2 * time.Second):
+	case <-testwait.After(t):
 		t.Fatal("the login URL was never shown")
 	}
 
@@ -66,7 +68,7 @@ func TestOAuth_RelayLoginDelivers(t *testing.T) {
 		if err != nil {
 			t.Fatalf("login after delivery: %v", err)
 		}
-	case <-time.After(3 * time.Second):
+	case <-testwait.After(t):
 		t.Fatal("login did not finish within 3s of the code being delivered")
 	}
 	select {
@@ -74,7 +76,7 @@ func TestOAuth_RelayLoginDelivers(t *testing.T) {
 		if !got {
 			t.Fatal("Deliver refused this login's own state")
 		}
-	case <-time.After(1 * time.Second):
+	case <-testwait.After(t):
 		t.Fatal("Deliver with the login's state did not return")
 	}
 	select {
@@ -82,7 +84,7 @@ func TestOAuth_RelayLoginDelivers(t *testing.T) {
 		if got {
 			t.Fatal("Deliver accepted a state that is not this login's")
 		}
-	case <-time.After(1 * time.Second):
+	case <-testwait.After(t):
 		t.Fatal("Deliver with a stale state did not return")
 	}
 	oc.mu.Lock()

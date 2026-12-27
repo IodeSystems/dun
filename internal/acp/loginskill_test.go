@@ -13,13 +13,15 @@ import (
 
 	"github.com/iodesystems/dun/internal/harness"
 	"github.com/iodesystems/dun/proto"
+
+	"github.com/iodesystems/dun/internal/testwait"
 )
 
 // sentNoLine fails when the bridge sends dun a slash line, a message or an
 // answer within a short wait.
 func sentNoLine(t *testing.T, r *rig, what string) {
 	t.Helper()
-	deadline := time.After(200 * time.Millisecond)
+	deadline := time.After(200 * time.Millisecond) // testlint:timer a window: nothing sent within it
 	for {
 		select {
 		case c := <-r.d.cmds:
@@ -151,7 +153,7 @@ func TestSlashLoginForm(t *testing.T) {
 	var q sdk.CreateElicitationRequest
 	select {
 	case q = <-r.ed.elicited:
-	case <-time.After(5 * time.Second):
+	case <-testwait.After(t):
 		t.Fatal("no form")
 	}
 	props := q.Form.RequestedSchema.Properties

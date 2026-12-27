@@ -338,7 +338,7 @@ func (f *fakeDund) next() proto.Command {
 				continue
 			}
 			return c
-		case <-time.After(5 * time.Second):
+		case <-testwait.After(f.t):
 			f.t.Fatal("no command from the bridge")
 		}
 	}
@@ -409,7 +409,7 @@ func (e *fakeEditor) RequestPermission(ctx context.Context, r sdk.RequestPermiss
 func (e *fakeEditor) waitSaid(t *testing.T, sub string) string {
 	t.Helper()
 	var said string
-	if !testwait.Within(0, func() bool {
+	if !testwait.Eventually(t, func() bool {
 		for _, u := range e.take() {
 			if u.AgentMessageChunk != nil && u.AgentMessageChunk.Content.Text != nil {
 				said += u.AgentMessageChunk.Content.Text.Text
@@ -607,7 +607,7 @@ func waitPrompt(t *testing.T, ch chan promptResult) promptResult {
 	select {
 	case r := <-ch:
 		return r
-	case <-time.After(5 * time.Second):
+	case <-testwait.After(t):
 		t.Fatal("the prompt was not answered")
 	}
 	return promptResult{}
@@ -619,6 +619,6 @@ func pending(t *testing.T, ch chan promptResult, what string) {
 	select {
 	case r := <-ch:
 		t.Fatalf("%s: answered early: %+v", what, r)
-	case <-time.After(100 * time.Millisecond):
+	case <-time.After(100 * time.Millisecond): // testlint:timer a window: nothing happens within it
 	}
 }

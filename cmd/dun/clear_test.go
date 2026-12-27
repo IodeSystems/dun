@@ -17,6 +17,8 @@ import (
 	"github.com/iodesystems/dun/internal/harness"
 	"github.com/iodesystems/dun/internal/mcpserver"
 	"github.com/iodesystems/dun/proto"
+
+	"github.com/iodesystems/dun/internal/testwait"
 )
 
 // slowStopRunner streams a partial reply on the first call and, cancelled,
@@ -48,7 +50,7 @@ func (r *slowStopRunner) ChatStream(ctx context.Context, msgs []llm.Message, _ [
 		time.Sleep(r.stopIn)
 		select {
 		case out <- llm.StreamChunk{Error: ctx.Err().Error()}:
-		case <-time.After(time.Second):
+		case <-time.After(time.Second): // testlint:timer the fake stream stops offering its error; not a deadline
 		}
 	}()
 	return out, nil
@@ -123,7 +125,7 @@ func (g *engineRig) send(payload any) {
 
 func (g *engineRig) waitFor(what string, match func(map[string]any) bool) map[string]any {
 	g.t.Helper()
-	deadline := time.After(5 * time.Second)
+	deadline := testwait.After(g.t)
 	for {
 		select {
 		case ev := <-g.events:

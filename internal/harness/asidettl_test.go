@@ -49,7 +49,7 @@ func TestAside_EscalatesAndWakes(t *testing.T) {
 	}
 	select {
 	case <-h.wake:
-	case <-time.After(5 * time.Second):
+	case <-testwait.After(t):
 		t.Fatal("the escalated aside did not wake the driver")
 	}
 	if _, n := kinds(h); len(n) != 1 || h.Pending() != 1 {
@@ -72,7 +72,7 @@ func TestAside_DeliveredNeverEscalates(t *testing.T) {
 	select {
 	case <-h.wake:
 		t.Error("a delivered aside still woke the driver")
-	case <-time.After(600 * time.Millisecond):
+	case <-time.After(600 * time.Millisecond): // testlint:timer a window: nothing wakes within it
 	}
 }
 
@@ -85,7 +85,7 @@ func TestAside_ReplacementKeepsEarlierEscalation(t *testing.T) {
 	h.AsideWith("quiet 5m", AsideOpts{Key: "k", EscalateAfter: time.Hour})
 	select {
 	case <-h.wake:
-	case <-time.After(2 * time.Second):
+	case <-testwait.After(t):
 		t.Fatal("the replacement postponed the escalation")
 	}
 	if _, n := kinds(h); len(n) != 1 || n[0] != "quiet 5m" {
@@ -147,7 +147,7 @@ func TestHeartbeat_EscalationCappedAtThree(t *testing.T) {
 		h.AsideWith("exec #1 quiet", h.heartbeatOpts("job:1:quiet", &n, true))
 		select {
 		case <-h.wake:
-		case <-time.After(2 * time.Second):
+		case <-testwait.After(t):
 			t.Fatalf("escalation %d did not wake", i)
 		}
 		waitFor(t, 2*time.Second, func() bool { return n.Load() == int32(i) })
@@ -161,7 +161,7 @@ func TestHeartbeat_EscalationCappedAtThree(t *testing.T) {
 	select {
 	case <-h.wake:
 		t.Error("a fourth escalation woke the agent")
-	case <-time.After(60 * time.Millisecond):
+	case <-time.After(60 * time.Millisecond): // testlint:timer a window: nothing wakes within it
 	}
 	if a, notes := kinds(h); len(a) != 1 || len(notes) != 0 {
 		t.Errorf("want one aside, got asides %q notes %q", a, notes)
@@ -179,7 +179,7 @@ func TestHeartbeat_DeliveredDoesNotCount(t *testing.T) {
 	h.liftQueued("r")
 	// Past its escalation time, the escalation pass (the one its timer
 	// runs) would count it, were it still queued.
-	testwait.Until(t, "the escalation time", time.Second, func() bool { return time.Now().After(due) })
+	testwait.Until(t, "the escalation time", 0, func() bool { return time.Now().After(due) })
 	h.escalateDue()
 	if n.Load() != 0 {
 		t.Errorf("a delivered heartbeat counted as an escalation: %d", n.Load())
@@ -206,7 +206,7 @@ func TestSubAgent_IdleHeartbeatNeverEscalates(t *testing.T) {
 	select {
 	case <-h.wake:
 		t.Error("an idle child's heartbeat woke the parent")
-	case <-time.After(100 * time.Millisecond):
+	case <-time.After(100 * time.Millisecond): // testlint:timer a window: nothing wakes within it
 	}
 	if _, notes := kinds(h); len(notes) != 0 || sa.escalations.Load() != 0 {
 		t.Errorf("idle child escalated: notes %q, count %d", notes, sa.escalations.Load())
@@ -224,7 +224,7 @@ func TestSubAgent_RunningHeartbeatEscalates(t *testing.T) {
 	defer sa.settle(agentDismissed)
 	select {
 	case <-h.wake:
-	case <-time.After(3 * time.Second):
+	case <-testwait.After(t):
 		t.Fatal("a running, silent child's heartbeat did not escalate")
 	}
 	waitFor(t, 2*time.Second, func() bool { return sa.escalations.Load() >= 1 })

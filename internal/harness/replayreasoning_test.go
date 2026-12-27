@@ -281,7 +281,7 @@ func TestReplay_RefusalLearnedStoredAndTurnedOff(t *testing.T) {
 		t.Error("the session kept replaying after the refusal")
 	}
 	snap := c.Capabilities()
-	testwait.Until(t, "the refusal stored", 2*time.Second, func() bool {
+	testwait.Until(t, "the refusal stored", 0, func() bool {
 		return LoadCaps(snap.Endpoint, snap.Model).Facts[llm.CapReasoningReplay].Value == replayRefused
 	})
 	// A new client is seeded with it, and the decision says learned.

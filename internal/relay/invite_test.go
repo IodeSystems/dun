@@ -17,6 +17,8 @@ import (
 
 	"github.com/gorilla/websocket"
 	"github.com/iodesystems/dun/internal/acpsys"
+
+	"github.com/iodesystems/dun/internal/testwait"
 )
 
 func newKey(t *testing.T) ed25519.PrivateKey {
@@ -230,15 +232,20 @@ func (r *inviteRelay) claim(n int) string {
 }
 
 // device dials mailbox mb; it returns the close code the relay ends it
-// with at once (0: it stayed open).
-func (r *inviteRelay) device(mb string) int {
+// with (0: it stayed open). open is what the caller expects: an open
+// mailbox is read for a window, a closed one until the close comes.
+func (r *inviteRelay) device(mb string, open bool) int {
 	r.t.Helper()
 	ws, _, err := websocket.DefaultDialer.Dial(wsURL(r.srv, "/relay/dev/"+mb), nil)
 	if err != nil {
 		r.t.Fatal(err)
 	}
 	defer ws.Close()
-	_ = ws.SetReadDeadline(time.Now().Add(300 * time.Millisecond))
+	end := testwait.Deadline(r.t)
+	if open {
+		end = time.Now().Add(300 * time.Millisecond) // testlint:timer a window: no close within it
+	}
+	_ = ws.SetReadDeadline(end)
 	_, _, err = ws.ReadMessage()
 	var ce *websocket.CloseError
 	if errors.As(err, &ce) {
@@ -281,7 +288,7 @@ func TestInviteOnly(t *testing.T) {
 	if _, err := r.host(host); !errors.Is(err, ErrNotAdmitted) {
 		t.Fatalf("host before admission: %v", err)
 	}
-	if c := r.device(acpsys.MailboxID(pubOf(host))); c != CloseNotAdmitted {
+	if c := r.device(acpsys.MailboxID(pubOf(host)), false); c != CloseNotAdmitted {
 		t.Fatalf("device before admission: close %d", c)
 	}
 	if e, _ := r.allocate(nil); !strings.Contains(e, "invite-only") {
@@ -336,14 +343,14 @@ func TestInviteOnly(t *testing.T) {
 		t.Fatal("vouched host:", err)
 	}
 	defer h.Close()
-	if c := r.device(h.Mailbox); c != 0 {
+	if c := r.device(h.Mailbox, true); c != 0 {
 		t.Fatalf("device to an admitted host: close %d", c)
 	}
 	// A host of the system that is offline: "host offline", not refused.
 	if c, _ := r.vouch(sys, dev, pubOf(host2)); c != 200 {
 		t.Fatal("vouch host2")
 	}
-	if c := r.device(acpsys.MailboxID(pubOf(host2))); c != 4404 {
+	if c := r.device(acpsys.MailboxID(pubOf(host2)), false); c != 4404 {
 		t.Fatalf("offline admitted host: close %d", c)
 	}
 	// A second device, added by the first: it opens codes with no invite.
@@ -468,7 +475,7 @@ func TestInviteRevokeAndRestart(t *testing.T) {
 	}
 	select {
 	case <-h.Done():
-	case <-time.After(3 * time.Second):
+	case <-testwait.After(t):
 		t.Fatal("the revoked system's host stayed on")
 	}
 	if _, err := r2.host(host); !errors.Is(err, ErrNotAdmitted) {
@@ -565,7 +572,7 @@ func TestOpenRelayUnchanged(t *testing.T) {
 	} else {
 		ws.Close()
 	}
-	if c := r.device("00112233445566778899aabbccddeeff"); c != 4404 {
+	if c := r.device("00112233445566778899aabbccddeeff", false); c != 4404 {
 		t.Fatalf("open relay, no host: %d", c)
 	}
 	if c, m := r.vouch(newSys(), newKey(t), pubOf(newKey(t))); c != 200 || m["open"] != true {

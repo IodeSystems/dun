@@ -7,7 +7,6 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"time"
 
 	"github.com/iodesystems/agentkit/agent"
 
@@ -68,7 +67,7 @@ func (s *stepRec) last(kind string) (PlanStepNote, bool) {
 // waitUntil polls f for up to 10s.
 func waitUntil(t *testing.T, what string, f func() bool) {
 	t.Helper()
-	testwait.Until(t, what, 10*time.Second, f)
+	testwait.Until(t, what, 0, f)
 }
 
 // Import: every problem at once with its line; a plan with steps is kept

@@ -6,7 +6,6 @@ import (
 	"github.com/iodesystems/dun/internal/planfile"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/iodesystems/agentkit/taskgraph"
 
@@ -80,13 +79,13 @@ func TestProposals_ProposeAnswerStatus(t *testing.T) {
 	if c, out := call(t, hs, "POST", "/plans/answer", map[string]any{"id": p.ID, "approve": true}); c != 200 {
 		t.Fatalf("approve: %d %v", c, out)
 	}
-	testwait.Until(t, "approved", 5*time.Second, func() bool {
+	testwait.Until(t, "approved", 0, func() bool {
 		return strings.Contains(tool("proposal_status", map[string]any{"id": p.ID}), `"status":"approved"`)
 	})
 	if out := tool("proposal_status", map[string]any{"id": p.ID, "artifacts": []any{map[string]any{"text": "Thursday.", "name": "reply"}}}); !strings.Contains(out, `"status":"changed"`) {
 		t.Fatalf("changed: %s", out)
 	}
-	testwait.Until(t, "the step closed", 5*time.Second, func() bool {
+	testwait.Until(t, "the step closed", 0, func() bool {
 		dd, _ := s.tasks.store.Load(context.Background(), plan)
 		n := dd.Graph.Get("1")
 		return n != nil && n.Status == taskgraph.Done

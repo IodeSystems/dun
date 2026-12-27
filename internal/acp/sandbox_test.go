@@ -5,12 +5,13 @@ import (
 	"encoding/json"
 	"slices"
 	"testing"
-	"time"
 
 	sdk "github.com/coder/acp-go-sdk"
 
 	"github.com/iodesystems/dun/internal/sandbox"
 	"github.com/iodesystems/dun/proto"
+
+	"github.com/iodesystems/dun/internal/testwait"
 )
 
 // A session/new's _meta.dun.sandbox is its engine's --sandbox; the sandbox
@@ -32,7 +33,7 @@ func TestSandboxFromNewSessionToTheOption(t *testing.T) {
 		if i := slices.Index(c.Args, "--sandbox"); i < 0 || i+1 >= len(c.Args) || c.Args[i+1] != "secure" {
 			t.Fatalf("create args %q", c.Args)
 		}
-	case <-time.After(5 * time.Second):
+	case <-testwait.After(t):
 		t.Fatal("no create")
 	}
 	if current(res.ConfigOptions, optSandbox) != "secure" {
@@ -70,7 +71,7 @@ func TestSandboxFromNewSessionToTheOption(t *testing.T) {
 		if got != "paranoid" {
 			t.Fatalf("answer %q", got)
 		}
-	case <-time.After(5 * time.Second):
+	case <-testwait.After(t):
 		t.Fatal("set_config_option not answered")
 	}
 	if _, err := set(r, res.SessionId, optSandbox, "strict"); err == nil {

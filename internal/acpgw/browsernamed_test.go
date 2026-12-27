@@ -267,7 +267,7 @@ func TestNamedBrowsers(t *testing.T) {
 	}
 	select {
 	case <-p.exited:
-	case <-time.After(15 * time.Second):
+	case <-testwait.After(t):
 		t.Fatal("the profile's browser outlived its last window")
 	}
 	if syscall.Kill(pid, 0) == nil {
@@ -592,20 +592,25 @@ func (m rawMsg) kind() byte {
 	return m.b[0]
 }
 
+// next is the next message within d (a window), or by the test's deadline
+// when d is 0.
 func (v *rawViewer) next(d time.Duration) (rawMsg, bool) {
+	end := testwait.After(v.t)
+	if d > 0 {
+		end = time.After(d) // testlint:timer a window: what comes within d
+	}
 	select {
 	case m, ok := <-v.in:
 		return m, ok
-	case <-time.After(d):
+	case <-end:
 		return rawMsg{}, false
 	}
 }
 
 func (v *rawViewer) until(what string, f func(rawMsg) bool) rawMsg {
 	v.t.Helper()
-	deadline := time.Now().Add(30 * time.Second)
-	for time.Now().Before(deadline) {
-		m, ok := v.next(time.Until(deadline))
+	for {
+		m, ok := v.next(0)
 		if !ok {
 			break
 		}
@@ -721,7 +726,7 @@ func TestBrowserVideo(t *testing.T) {
 	// hold it before the count moves: wait for the count, not a moment
 	// (CastSent read 0 under load, 2026-12-11).
 	var st winStats
-	testwait.Within(0, func() bool {
+	testwait.Eventually(t, func() bool {
 		bw.mu.Lock()
 		st = bw.stats
 		bw.mu.Unlock()

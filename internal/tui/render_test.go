@@ -4,7 +4,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"time"
+
+	"github.com/iodesystems/dun/internal/testwait"
 )
 
 func TestIsDiff(t *testing.T) {
@@ -64,7 +65,7 @@ func TestMarkdownStyle_NoQueryInAMultiplexer(t *testing.T) {
 		if got != "dark" {
 			t.Errorf("inside a multiplexer the style should default without querying, got %q", got)
 		}
-	case <-time.After(2 * time.Second):
+	case <-testwait.After(t):
 		t.Fatal("initMarkdownStyle queried the terminal inside a multiplexer")
 	}
 }

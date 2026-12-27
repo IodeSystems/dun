@@ -8,7 +8,6 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
-	"time"
 
 	"github.com/iodesystems/dun/internal/harness"
 	"github.com/iodesystems/dun/internal/mcpserver"
@@ -91,7 +90,7 @@ func TestMcpShare_TwoEnginesOneUpstream(t *testing.T) {
 	}
 	// a1's engine exits: its client is released, a2's stays.
 	_ = svc.Send(alice, a1, proto.NewCommand("", &proto.User{Content: "crash"}))
-	testwait.Within(3*time.Second, func() bool { return gw.Clients(g1.Key) == 1 })
+	testwait.Eventually(t, func() bool { return gw.Clients(g1.Key) == 1 })
 	if gw.Clients(g1.Key) != 1 || post(g1.Bearer) != http.StatusNotFound || post(g2.Bearer) != http.StatusOK {
 		t.Errorf("after a1's exit: %d clients", gw.Clients(g1.Key))
 	}

@@ -128,7 +128,7 @@ func TestHostShell_DonationFreesTheShellForTheNextCommand(t *testing.T) {
 	go func() {
 		done <- hs.RunPromotable(ctx, "sleep 3; echo slow-done", nil, promote)
 	}()
-	testwait.Recv(t, "the command in the shell", 10*time.Second, holding)
+	testwait.Recv(t, "the command in the shell", 0, holding)
 	close(promote)
 
 	start := time.Now()
@@ -152,7 +152,7 @@ func TestHostShell_DonationFreesTheShellForTheNextCommand(t *testing.T) {
 		if !strings.Contains(res.Output, "slow-done") {
 			t.Errorf("the donated command must still finish and report: %q", res.Output)
 		}
-	case <-time.After(10 * time.Second):
+	case <-testwait.After(t):
 		t.Fatal("the donated command never finished")
 	}
 }
@@ -214,7 +214,7 @@ func TestExec_TimeoutIsCapped(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if el := time.Since(start); el > 5*time.Second {
+	if el := time.Since(start); el > 20*time.Second { // a bound well under sleep 30 it proves is skipped (busy boxes are slow: docs/notes/test-times.md)
 		t.Fatalf("the wait must stop at the cap: %s", el)
 	}
 	if !strings.Contains(out.Text, "background job 1,") || !strings.Contains(out.Text, "timeout of 900s was capped at 1s") {

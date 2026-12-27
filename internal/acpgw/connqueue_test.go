@@ -7,7 +7,6 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/gorilla/websocket"
 
@@ -32,7 +31,7 @@ func connPair(t *testing.T) (*conn, *websocket.Conn) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = desk.Close() })
-	c := testwait.Recv(t, "the gateway's conn", 5*time.Second, got)
+	c := testwait.Recv(t, "the gateway's conn", 0, got)
 	t.Cleanup(c.shut)
 	return c, desk
 }
@@ -47,7 +46,7 @@ func TestALongReplayIsNotDropped(t *testing.T) {
 	}
 	go c.write()
 	for i := range n {
-		_ = desk.SetReadDeadline(time.Now().Add(10 * time.Second))
+		_ = desk.SetReadDeadline(testwait.Deadline(t))
 		_, b, err := desk.ReadMessage()
 		if err != nil {
 			t.Fatalf("message %d: %v", i, err)
@@ -75,7 +74,7 @@ func TestADeskTooFarBehindIsDropped(t *testing.T) {
 	for i := range 100 { // ~4 KiB, nobody writing
 		c.send(notification("session/update", map[string]string{"pad": fmt.Sprint(i, strings.Repeat("x", 16))}))
 	}
-	testwait.Until(t, "the drop", 5*time.Second, func() bool {
+	testwait.Until(t, "the drop", 0, func() bool {
 		select {
 		case <-c.done:
 			return true

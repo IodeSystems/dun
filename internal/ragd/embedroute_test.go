@@ -79,20 +79,20 @@ func TestSearchDoesNotWaitForIngestAdmission(t *testing.T) {
 		}
 		return false
 	}
-	if !testwait.Within(20*time.Second, full) {
+	if !testwait.Eventually(t, full) {
 		t.Fatalf("ingest admission never filled with held calls: held %d, channels %+v", held.Load(), h.models.Channels.Stats())
 	}
 	// The admission is full: an ingest-path embed call waits for a slot and
 	// never reaches the model.
 	before := held.Load()
-	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond) // testlint:timer a window: the probe must fail while admission is full
 	_, err := h.embed.EmbedDocs(ctx, []string{"probe"})
 	cancel()
 	if err == nil || held.Load() != before {
 		t.Fatalf("ingest admission not full: probe err %v, held %d → %d", err, before, held.Load())
 	}
 
-	ctx, cancel = context.WithTimeout(context.Background(), 2*time.Second)
+	ctx, cancel = context.WithDeadline(context.Background(), testwait.Deadline(t))
 	defer cancel()
 	start := time.Now()
 	got, err := h.Search(ctx, proto.RagSearch{Project: "p", Index: "docs", Query: "zeppelin"})
@@ -100,8 +100,8 @@ func TestSearchDoesNotWaitForIngestAdmission(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.Mode != "hybrid" || len(got.Hits) == 0 || took > time.Second {
-		t.Fatalf("search with ingest admission full: mode %s, note %q, %d hits, %v; want hybrid with hits in under 1s",
+	if got.Mode != "hybrid" || len(got.Hits) == 0 { // a search that waited on admission ends at the test's deadline
+		t.Fatalf("search with ingest admission full: mode %s, note %q, %d hits, %v; want hybrid with hits",
 			got.Mode, got.Note, len(got.Hits), took)
 	}
 	free()

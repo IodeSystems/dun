@@ -144,9 +144,9 @@ func TestStopAll_TurnAndItsCommand(t *testing.T) {
 	t.Cleanup(h.Close)
 	t.Cleanup(func() { h.KillAllJobs("user") })
 	done := askAsync(h, "run the tests")
-	testwait.Until(t, "the exec to start", 5*time.Second, func() bool { return len(h.liveJobs()) == 1 })
+	testwait.Until(t, "the exec to start", 0, func() bool { return len(h.liveJobs()) == 1 })
 	j := h.liveJobs()[0]
-	testwait.Until(t, "the command's process group", 5*time.Second, func() bool { return isClosed(j.pgidCh) })
+	testwait.Until(t, "the command's process group", 0, func() bool { return isClosed(j.pgidCh) })
 	res := h.StopAll()
 	if err := waitErr(t, done); !errors.Is(err, ErrInterrupted) {
 		t.Fatalf("err = %v", err)

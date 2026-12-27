@@ -3,7 +3,6 @@ package harness
 import (
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/iodesystems/dun/internal/testwait"
 )
@@ -24,7 +23,7 @@ func TestJobs_ProgressSaysHowMuchNotWhat(t *testing.T) {
 	j.mon.EverySecs = 1
 	j.mu.Unlock()
 	var got string
-	testwait.Within(4*time.Second, func() bool {
+	testwait.Eventually(t, func() bool {
 		for _, n := range h.notes() {
 			if strings.Contains(n, "since the last report") {
 				got = n

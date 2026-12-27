@@ -4,10 +4,11 @@ import (
 	"encoding/json"
 	"io"
 	"testing"
-	"time"
 
 	"github.com/iodesystems/dun/internal/harness"
 	"github.com/iodesystems/dun/proto"
+
+	"github.com/iodesystems/dun/internal/testwait"
 )
 
 // The stop-all control (Stop all; harness stopall.go): answered on the
@@ -57,7 +58,7 @@ func TestStopAllControl_ChildFrame(t *testing.T) {
 		}
 	case id := <-ctl:
 		t.Fatalf("the child's stop-all reached the session's controls: %s", id)
-	case <-time.After(10 * time.Second):
+	case <-testwait.After(t):
 		t.Fatal("no frame")
 	}
 }

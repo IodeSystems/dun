@@ -9,7 +9,6 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"time"
 
 	"github.com/iodesystems/dun/internal/testfixture"
 	"github.com/iodesystems/dun/internal/testwait"
@@ -131,7 +130,7 @@ func TestReleaseInstallOverAnOldDun(t *testing.T) {
 		ran:     func(_ string, r SelfUpdateRun) { ran <- r }})
 	wait := func() SelfUpdateRun {
 		t.Helper()
-		return testwait.Recv(t, "the update's end", 60*time.Second, ran)
+		return testwait.Recv(t, "the update's end", 0, ran)
 	}
 
 	ans, code, raw := updatesOf(t, g, "POST", "/updates/check", "")

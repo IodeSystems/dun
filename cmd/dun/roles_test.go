@@ -15,6 +15,8 @@ import (
 	"github.com/iodesystems/dun/internal/harness"
 	"github.com/iodesystems/dun/internal/mcpserver"
 	"github.com/iodesystems/dun/proto"
+
+	"github.com/iodesystems/dun/internal/testwait"
 )
 
 // The effort layers: main's on the scale (lowest is 1.0; a provider word
@@ -182,7 +184,7 @@ func TestRolesResend_OnTranslate(t *testing.T) {
 	select {
 	case s := <-sent:
 		t.Fatalf("sent with no change: %+v", s)
-	case <-time.After(200 * time.Millisecond):
+	case <-time.After(200 * time.Millisecond): // testlint:timer a window: nothing sent within it
 	}
 	// The record learns the model cannot stop thinking: fold now sends minimal.
 	caps := c.Capabilities()
@@ -194,7 +196,7 @@ func TestRolesResend_OnTranslate(t *testing.T) {
 		if r := fold(s); r.Effective != harness.EffortMinimal || r.Reason == "" {
 			t.Errorf("fold after: %+v", r)
 		}
-	case <-time.After(5 * time.Second):
+	case <-testwait.After(t):
 		t.Fatal("not sent again after the translation")
 	}
 }

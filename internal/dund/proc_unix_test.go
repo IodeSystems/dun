@@ -8,7 +8,6 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
-	"time"
 
 	"github.com/iodesystems/dun/internal/testwait"
 )
@@ -40,7 +39,7 @@ func TestKillReachesTheEnginesChildren(t *testing.T) {
 	eng.Kill()
 	select {
 	case <-eof:
-	case <-time.After(5 * time.Second):
+	case <-testwait.After(t):
 		t.Fatal("stdout still open after Kill: a child outlived the engine")
 	}
 	_ = eng.Wait()

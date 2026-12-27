@@ -32,7 +32,7 @@ func TestDelegatedOwner_Spawn(t *testing.T) {
 		t.Fatalf("%+v", rep)
 	}
 	id := rep.ID
-	if !testwait.Within(10*time.Second, func() bool {
+	if !testwait.Eventually(t, func() bool {
 		return slices.ContainsFunc(sp.received(), func(r string) bool {
 			return strings.HasPrefix(r, "user "+id+": [dun] your plan step 1: delegated to you")
 		})
@@ -64,7 +64,7 @@ func TestPlanHost_RealTypes(t *testing.T) {
 	svc, sp, from := planSvc(t)
 	h := planHost{svc}
 	rep := spawnOwner(t, svc, from, proto.PlanSpawnReq{Folder: t.TempDir()})
-	if !testwait.Within(10*time.Second, func() bool { return kickedOff(sp, rep.ID) }) {
+	if !testwait.Eventually(t, func() bool { return kickedOff(sp, rep.ID) }) {
 		t.Fatal("no kickoff")
 	}
 	var found bool
@@ -94,7 +94,7 @@ func TestPlanHost_RealTypes(t *testing.T) {
 		t.Fatal("a session that is gone")
 	}
 	h.StopOwner(rep.ID, plansvc.YieldQueued)
-	if !testwait.Within(10*time.Second, func() bool { ses, _ := svc.Get(alice, rep.ID); return !ses.loaded() }) {
+	if !testwait.Eventually(t, func() bool { ses, _ := svc.Get(alice, rep.ID); return !ses.loaded() }) {
 		t.Fatal("not stopped")
 	}
 	if err := h.StartOwner(rep.ID); err != nil {

@@ -11,6 +11,8 @@ import (
 
 	"github.com/iodesystems/agentkit/mcpmgr"
 	"github.com/iodesystems/dun/internal/mcpserver"
+
+	"github.com/iodesystems/dun/internal/testwait"
 )
 
 // A server that refuses to run must cost you that tool family and nothing else.
@@ -356,7 +358,7 @@ func TestStart_AddedServerStartsInTheBackground(t *testing.T) {
 		if err == nil {
 			t.Error("a server that never spoke MCP was reported up")
 		}
-	case <-time.After(10 * time.Second):
+	case <-testwait.After(t):
 		t.Fatal("no report for the background server")
 	}
 }

@@ -8,7 +8,6 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"time"
 
 	"github.com/iodesystems/agentkit/agent"
 	"github.com/iodesystems/agentkit/llm"
@@ -369,7 +368,7 @@ func TestChildHost_InterruptParks(t *testing.T) {
 	defer h.Close()
 	sa := spawnKidOn(t, h, "read the whole log", "c")
 	waitRunning(t, runners["c"])
-	testwait.Until(t, "the child's turn to be interruptible", 10*time.Second, func() bool { return h.AgentInterrupt(1) })
+	testwait.Until(t, "the child's turn to be interruptible", 0, func() bool { return h.AgentInterrupt(1) })
 	waitIdle(t, sa)
 	if rec := loadAgentState(sa.transcript()); rec.Stop != StopStopped {
 		t.Errorf("interrupted: stop %q, want %q", rec.Stop, StopStopped)
@@ -470,13 +469,13 @@ func TestChildHost_BudgetStops(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	testwait.Until(t, "the budget to stop it", 10*time.Second, func() bool {
+	testwait.Until(t, "the budget to stop it", 0, func() bool {
 		st, _, _, _ := sa.snapshot()
 		return st == agentDismissed
 	})
 	// The sidecar is written after the state turns (settleThen): wait for
 	// it, not the moment the state is seen.
-	if !testwait.Within(10*time.Second, func() bool { return loadAgentState(sa.transcript()).Stop == StopBudget }) {
+	if !testwait.Eventually(t, func() bool { return loadAgentState(sa.transcript()).Stop == StopBudget }) {
 		t.Errorf("stop %q, want %q", loadAgentState(sa.transcript()).Stop, StopBudget)
 	}
 }

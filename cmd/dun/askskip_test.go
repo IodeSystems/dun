@@ -8,7 +8,6 @@ import (
 	"io"
 	"slices"
 	"testing"
-	"time"
 
 	"github.com/iodesystems/dun/internal/harness"
 	"github.com/iodesystems/dun/internal/testwait"
@@ -38,7 +37,7 @@ func TestEngineAsk_DetailsAndSkip(t *testing.T) {
 	}()
 	next := func(typ string) map[string]any {
 		t.Helper()
-		deadline := time.After(10 * time.Second)
+		deadline := testwait.After(t)
 		for {
 			select {
 			case ev := <-events:
@@ -72,7 +71,7 @@ func TestEngineAsk_DetailsAndSkip(t *testing.T) {
 		if !errors.Is(err, harness.ErrAskSkipped) {
 			t.Fatalf("err %v", err)
 		}
-	case <-time.After(10 * time.Second):
+	case <-testwait.After(t):
 		t.Fatal("the skip did not end the question")
 	}
 	if done := next("answered"); done["value"] != askSkipped || done["ask_id"] != a.AskID {
@@ -104,7 +103,7 @@ func TestEngineAsk_Ended(t *testing.T) {
 		errc <- err
 	}()
 	var askID string
-	for deadline := time.After(10 * time.Second); ; {
+	for deadline := testwait.After(t); ; {
 		select {
 		case ev := <-events:
 			if ev["type"] == "ask" {
@@ -151,7 +150,7 @@ func TestEngineAsk_WaitingQuestionEndsWithItsCtx(t *testing.T) {
 	open, stop := context.WithCancel(context.Background())
 	defer stop()
 	go func() { _, _ = ask(open, "the open one", nil, false, false, nil) }()
-	if q := testwait.Recv(t, "the open question", 10*time.Second, asks); q != "the open one" {
+	if q := testwait.Recv(t, "the open question", 0, asks); q != "the open one" {
 		t.Fatalf("asked %q", q)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
@@ -161,7 +160,7 @@ func TestEngineAsk_WaitingQuestionEndsWithItsCtx(t *testing.T) {
 		errc <- err
 	}()
 	cancel()
-	if err := testwait.Recv(t, "the waiting question's end", 10*time.Second, errc); !errors.Is(err, context.Canceled) {
+	if err := testwait.Recv(t, "the waiting question's end", 0, errc); !errors.Is(err, context.Canceled) {
 		t.Fatalf("err %v", err)
 	}
 	select {

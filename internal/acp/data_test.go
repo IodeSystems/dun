@@ -6,11 +6,12 @@ import (
 	"errors"
 	"strings"
 	"testing"
-	"time"
 
 	sdk "github.com/coder/acp-go-sdk"
 
 	"github.com/iodesystems/dun/proto"
+
+	"github.com/iodesystems/dun/internal/testwait"
 )
 
 // Zero data retention (data.go): models of a provider that cannot honour it
@@ -128,7 +129,7 @@ func TestZDR_SwitchConfirmedRunsWithout(t *testing.T) {
 		if got := string(modelOpt(out.ConfigOptions).Meta["dun"]); got != `{"data":"off"}` {
 			t.Errorf("the session's state after: %s", got)
 		}
-	case <-time.After(5 * time.Second):
+	case <-testwait.After(t):
 		t.Fatal("set_config_option not answered")
 	}
 }
@@ -205,7 +206,7 @@ func TestZDR_BlessedMarkedAndSwitchedUnasked(t *testing.T) {
 		if got := string(modelOpt(out.ConfigOptions).Meta["dun"]); got != `{"data":"off","blessed":true}` {
 			t.Errorf("the session's state after: %s", got)
 		}
-	case <-time.After(5 * time.Second):
+	case <-testwait.After(t):
 		t.Fatal("set_config_option not answered")
 	}
 	_, err = set(r, res.SessionId, optModel, "free/g")

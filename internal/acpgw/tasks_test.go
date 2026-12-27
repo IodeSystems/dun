@@ -116,12 +116,12 @@ func TestSysServer_OfferedWithPlanTools(t *testing.T) {
 	}
 	// The plan is the file: a save applies, and its done-when check runs
 	// in the session's folder.
-	testwait.Until(t, "the plan file", 5*time.Second, func() bool { _, err := os.Stat(path); return err == nil })
+	testwait.Until(t, "the plan file", 0, func() bool { _, err := os.Stat(path); return err == nil })
 	plan := "# Plan: notes\n\n## 1 [x] Write the notes\naccount: wrote it\ndone when: `test -f notes.txt` passes\n"
 	if err := os.WriteFile(path, []byte(plan), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	testwait.Until(t, "the failing check's note", 5*time.Second, func() bool {
+	testwait.Until(t, "the failing check's note", 0, func() bool {
 		b, _ := os.ReadFile(path)
 		return strings.Contains(string(b), "Note from step 1 (done-when check)") && strings.Contains(string(b), "errors: 1")
 	})
@@ -132,7 +132,7 @@ func TestSysServer_OfferedWithPlanTools(t *testing.T) {
 	if err := os.WriteFile(path, []byte(strings.Replace(string(b0), "## 1 [ ] Write the notes", "## 1 [x] Write the notes\naccount: wrote notes.txt", 1)), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	testwait.Until(t, "closed", 5*time.Second, func() bool {
+	testwait.Until(t, "closed", 0, func() bool {
 		d, _ := s.tasks.store.Load(context.Background(), id)
 		return len(d.Graph.Nodes) == 1 && d.Graph.Nodes[0].Status == "done"
 	})
@@ -331,7 +331,7 @@ func TestTasks_AskAnswerThroughDesk(t *testing.T) {
 	if err := os.WriteFile(owned, []byte(asked), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	testwait.Until(t, "the ask kept", 5*time.Second, func() bool { return len(h.listing().Asks) == 1 })
+	testwait.Until(t, "the ask kept", 0, func() bool { return len(h.listing().Asks) == 1 })
 	get := func() (rows struct {
 		Plans []planRow `json:"plans"`
 		Asks  []askRow  `json:"asks"`
@@ -462,7 +462,7 @@ func TestRunCheck(t *testing.T) {
 	if r := runCheck(context.Background(), dir, "echo no; exit 3"); !r.Failed || r.Code != 3 || !strings.Contains(r.Output, "no") {
 		t.Fatalf("%+v", r)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond) // testlint:timer the deadline runCheck must honour (kill sleep 30) is what is tested
 	defer cancel()
 	if r := runCheck(ctx, dir, "sleep 30"); !r.Failed || r.Code != -1 {
 		t.Fatalf("%+v", r)

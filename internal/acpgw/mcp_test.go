@@ -362,7 +362,7 @@ func TestMCPXSocket(t *testing.T) {
 	}
 	// A token is gone with its process.
 	d.request("session/close", map[string]any{"sessionId": s1})
-	if !testwait.Within(0, func() bool {
+	if !testwait.Eventually(t, func() bool {
 		rep := call(tok1, "", protocol.MethodServers, nil)
 		return rep.Error != nil && rep.Error.Code == ctl.CodeNotAllowed
 	}) {
@@ -547,7 +547,7 @@ func TestIdleStopAndWake(t *testing.T) {
 	sid := d.newSessionIn(t.TempDir())
 	d.promptAll(sid, "hello")
 	a := s.agents["fake"]
-	if !testwait.Within(0, func() bool { return a.running() == 0 }) {
+	if !testwait.Eventually(t, func() bool { return a.running() == 0 }) {
 		t.Fatalf("%d processes still run", a.running())
 	}
 	seen := d.promptAll(sid, "hello")

@@ -108,7 +108,7 @@ func waitDone(t *testing.T, h *Host, project, index string, id int64) {
 		}
 		return false
 	}
-	if !testwait.Within(30*time.Second, done) {
+	if !testwait.Eventually(t, done) {
 		t.Fatalf("job %d not done after 30s: %+v", id, last)
 	}
 }
@@ -370,7 +370,7 @@ func TestResolveFacets(t *testing.T) {
 func waitIdle(t *testing.T, h *Host, project, index string) {
 	t.Helper()
 	drainNow(t, h)
-	testwait.Until(t, project+"/"+index+"'s queued jobs to end", 30*time.Second, func() bool {
+	testwait.Until(t, project+"/"+index+"'s queued jobs to end", 0, func() bool {
 		busy := 0
 		for _, s := range []string{"pending", "running"} {
 			js, err := h.Jobs(proto.RagJobs{Project: project, Index: index, State: s})
@@ -581,7 +581,7 @@ func TestTwoRunners(t *testing.T) {
 	// Close has begun, so Close drains a running job.
 	testwait.Recv(t, "the slow docs fetch", 0, fetching)
 	go func() {
-		testwait.Within(0, func() bool {
+		testwait.Eventually(t, func() bool {
 			h.mu.Lock()
 			defer h.mu.Unlock()
 			return h.closed

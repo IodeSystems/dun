@@ -309,7 +309,7 @@ func TestShell(t *testing.T) {
 	if r := Shell(context.Background(), dir, "printf 0123456789", ShellOpts{Max: 4}); r.Output != "0123" || r.Dropped != 6 {
 		t.Fatalf("capped: %+v", r)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond) // testlint:timer the deadline Shell must honour (kill sleep 60) is what is tested
 	defer cancel()
 	r = Shell(ctx, dir, "sleep 60 & echo $! > pid; wait", ShellOpts{Max: 1 << 10})
 	if !r.Killed || r.Code != -1 {

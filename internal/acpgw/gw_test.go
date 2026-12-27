@@ -19,6 +19,8 @@ import (
 	"github.com/gorilla/websocket"
 
 	"github.com/iodesystems/dun/internal/update/updatetest"
+
+	"github.com/iodesystems/dun/internal/testwait"
 )
 
 const (
@@ -594,7 +596,7 @@ type got struct {
 
 func (d *desk) next() got {
 	d.t.Helper()
-	_ = d.ws.SetReadDeadline(time.Now().Add(10 * time.Second))
+	_ = d.ws.SetReadDeadline(testwait.Deadline(d.t))
 	var g got
 	if err := d.ws.ReadJSON(&g); err != nil {
 		d.t.Fatalf("read: %v", err)
@@ -845,7 +847,7 @@ func TestApprovalOnAnotherDeviceCompletesOverTheOpaqueFlow(t *testing.T) {
 // is never read again after this.
 func noMore(t *testing.T, d *desk, what string) {
 	t.Helper()
-	_ = d.ws.SetReadDeadline(time.Now().Add(300 * time.Millisecond))
+	_ = d.ws.SetReadDeadline(time.Now().Add(300 * time.Millisecond)) // testlint:timer a window: nothing more within it
 	defer d.ws.SetReadDeadline(time.Time{})
 	var g got
 	if err := d.ws.ReadJSON(&g); err == nil {

@@ -66,7 +66,7 @@ func logHas(t *testing.T, logPath, prefix string, parts ...string) string {
 		}
 		return found != ""
 	}
-	if !testwait.Within(10*time.Second, look) {
+	if !testwait.Eventually(t, look) {
 		t.Fatalf("no %q line with %q in the log:\n%s", prefix, parts, strings.Join(fakeLog(logPath), "\n"))
 	}
 	return found

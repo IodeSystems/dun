@@ -40,7 +40,7 @@ func TestSample_BusyAndIdle(t *testing.T) {
 	// poll until the group is rated with CPU, so a slow start is waited for.
 	s.Sample(busy)
 	var u Usage
-	testwait.Within(10*time.Second, func() bool {
+	testwait.Eventually(t, func() bool {
 		u = s.Sample(busy)
 		return len(u.Procs) == 3 && u.Rated && u.CPU > 0
 	})
@@ -62,7 +62,7 @@ func TestSample_BusyAndIdle(t *testing.T) {
 	// Once sh has exec'd sleep, a rate between two samples is the sleep's
 	// alone: asleep, it gets no CPU however short the interval.
 	idle := group(t, "exec sleep 30")
-	testwait.Until(t, "the group to be sleep, asleep", 10*time.Second, func() bool {
+	testwait.Until(t, "the group to be sleep, asleep", 0, func() bool {
 		u = s.Sample(idle)
 		return len(u.Procs) == 1 && strings.HasSuffix(u.Procs[0].Name, "sleep") && u.Procs[0].State == "S"
 	})

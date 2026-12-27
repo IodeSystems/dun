@@ -12,6 +12,8 @@ import (
 
 	"github.com/iodesystems/dun/internal/harness"
 	"github.com/iodesystems/dun/proto"
+
+	"github.com/iodesystems/dun/internal/testwait"
 )
 
 // engDir is a short directory for engine sockets (sun_path is ~104 bytes).
@@ -120,7 +122,7 @@ func upgradeWorking(t *testing.T) (dir string, sp *linkSpawner, id string, l *fa
 	}
 	select {
 	case <-svc.UpgradeReady():
-	case <-time.After(5 * time.Second):
+	case <-testwait.After(t):
 		t.Fatal("the upgrade waited for an adoptable engine")
 	}
 	for _, g := range sp.received() {

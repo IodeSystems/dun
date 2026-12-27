@@ -26,10 +26,14 @@
 # than GOTEST_BUDGET (default 30s, 90s with -race) unless
 # tools/testbudget/allow.txt names it with a reason, when
 # GOTEST_BUDGET_STRICT=1; otherwise the overs are reported, not failed. GOTEST_BUDGET= turns
-# it off; so does a caller's own -json (the caller reads the JSON).
+# it off; so does a caller's own -json (the caller reads the JSON). The
+# report names the load average at the start and the end: an over on a busy
+# box is read against it (Carl, 2026-12-26: "we need to be reasonable about
+# loaded systems").
 set -uo pipefail
 
 cd "$(dirname "$0")/.."
+load_start=$(cut -d' ' -f1-3 /proc/loadavg 2>/dev/null || true)
 shards=${SHARDS-./internal/harness:4 ./internal/acpgw:3}
 read -ra pkgs <<<"${PKGS:-./...}"
 
@@ -93,7 +97,7 @@ finish() {
 		# the builders, and at load ~50 three tests passed 30s on two runs in
 		# a row with no slowdown of their own (2026-12-23); a wall-time gate
 		# there fails for the box's load, not the test's.
-		if ! "$tmp/testbudget" report -budget "$budget" -allow tools/testbudget/allow.txt "$tmp"/*.json; then
+		if ! "$tmp/testbudget" report -budget "$budget" -allow tools/testbudget/allow.txt -load-start "$load_start" "$tmp"/*.json; then
 			[ "${GOTEST_BUDGET_STRICT:-}" != 1 ] || status=1
 		fi
 	fi

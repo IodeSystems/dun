@@ -100,7 +100,7 @@ func TestBackgroundListsEachKind(t *testing.T) {
 
 	d.request("session/prompt", prompt(sid, "background"))
 	var a bgGot
-	testwait.Until(t, "the jobs and the sub-agent", 10*time.Second, func() bool {
+	testwait.Until(t, "the jobs and the sub-agent", 0, func() bool {
 		a = getBackground(t, hs)
 		_, j := itemOf(a, "job:fake:"+sid+":main:3")
 		_, g := itemOf(a, "agent:fake:"+sid+":c2")

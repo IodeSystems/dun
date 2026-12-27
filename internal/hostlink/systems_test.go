@@ -89,7 +89,7 @@ func TestTwoHostsGossipThroughTheRelay(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
 	go func() { _ = l2.Run(ctx) }()
-	testwait.Until(t, "the second host on the relay", 5*time.Second, l2.Up)
+	testwait.Until(t, "the second host on the relay", 0, l2.Up)
 	// The legacy list's state: both hosts have the same, made from it.
 	var st acpsys.SystemView
 	if s := jsonCall(t, cl, "GET", "/_sys/state", nil, &st); s != 200 || len(st.Members) != 3 || !st.Legacy {
@@ -101,12 +101,12 @@ func TestTwoHostsGossipThroughTheRelay(t *testing.T) {
 	if ap.Fate.Status != acpsys.Applied {
 		t.Fatalf("rename: %+v", ap)
 	}
-	testwait.Until(t, "the rename to reach the second host", 5*time.Second, func() bool {
+	testwait.Until(t, "the rename to reach the second host", 0, func() bool {
 		s := h2.State()
 		return s != nil && s.Name == "Home"
 	})
 	// The second host acknowledges; the first learns it.
-	testwait.Until(t, "the second host's ack to come back", 5*time.Second, func() bool {
+	testwait.Until(t, "the second host's ack to come back", 0, func() bool {
 		lc := w.host.LogCopy()
 		for _, c := range lc.Entries {
 			if c.Op == acpsys.OpAck && string(c.By) == string(h2.Keys.SignPub()) {
@@ -171,7 +171,7 @@ func TestLockedDevice(t *testing.T) {
 	if s := jsonCall(t, cl, "POST", "/_sys/lock", map[string]any{}, nil); s != 200 {
 		t.Fatalf("lock: %d", s)
 	}
-	testwait.Until(t, "the locked device's session to close", 5*time.Second, func() bool {
+	testwait.Until(t, "the locked device's session to close", 0, func() bool {
 		closed, _ := cl.S.Closed()
 		return closed
 	})

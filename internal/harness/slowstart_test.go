@@ -8,6 +8,8 @@ import (
 	"time"
 
 	"github.com/iodesystems/dun/internal/mcpserver"
+
+	"github.com/iodesystems/dun/internal/testwait"
 )
 
 // A server that takes its time to answer (poly-lsp indexing a big repo took
@@ -81,7 +83,7 @@ func TestStart_SlowServerJoinsAfterReady(t *testing.T) {
 		if err != nil {
 			t.Fatalf("the slow server did not start: %v", err)
 		}
-	case <-time.After(15 * time.Second):
+	case <-testwait.After(t):
 		t.Fatal("no report for the slow server")
 	}
 	if st := state(); st.Starting || !st.Running {
@@ -115,7 +117,7 @@ func TestWaitServers_WaitsForTheStartInFlight(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer h.Close()
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithDeadline(context.Background(), testwait.Deadline(t))
 	defer cancel()
 	h.WaitServers(ctx)
 	if ctx.Err() != nil {

@@ -4,9 +4,10 @@ import (
 	"fmt"
 	"strings"
 	"testing"
-	"time"
 
 	tea "charm.land/bubbletea/v2"
+
+	"github.com/iodesystems/dun/internal/testwait"
 )
 
 // teaRuntime is a small stand-in for Bubble Tea's: Update on one goroutine, every
@@ -40,7 +41,7 @@ func (r *teaRuntime) send(msg tea.Msg) { r.msgs <- msg }
 // until applies messages until done says so, or fails after a while.
 func (r *teaRuntime) until(t *testing.T, done func(tuiModel) bool) {
 	t.Helper()
-	deadline := time.After(5 * time.Second)
+	deadline := testwait.After(t)
 	for !done(r.m) {
 		select {
 		case msg := <-r.msgs:

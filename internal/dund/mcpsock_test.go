@@ -144,7 +144,7 @@ func newMCPSock(t *testing.T) *mcpSockEnv {
 func (e *mcpSockEnv) call(t *testing.T, method string, params any) protocol.Reply {
 	t.Helper()
 	p, _ := json.Marshal(params)
-	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	ctx, cancel := context.WithDeadline(context.Background(), testwait.Deadline(t))
 	defer cancel()
 	rep, err := ctl.Call(ctx, e.sock.Path(), ctl.Request{ID: 1, Method: method, Token: e.token, Params: p})
 	if err != nil {

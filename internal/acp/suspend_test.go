@@ -7,6 +7,8 @@ import (
 	sdk "github.com/coder/acp-go-sdk"
 
 	"github.com/iodesystems/dun/proto"
+
+	"github.com/iodesystems/dun/internal/testwait"
 )
 
 // The engine's stop with a question open (done suspended, a restart or a
@@ -38,7 +40,7 @@ func TestSuspendedKeepsPromptAndForm(t *testing.T) {
 	select {
 	case <-r.ed.elicited:
 		t.Fatal("a second form for the same question")
-	case <-time.After(200 * time.Millisecond):
+	case <-time.After(200 * time.Millisecond): // testlint:timer a window: nothing happens within it
 	}
 	pending(t, ch, "asked again")
 
@@ -83,7 +85,7 @@ func TestSuspendedAnsweredInTheGap(t *testing.T) {
 	select {
 	case <-r.ed.elicited:
 		t.Fatal("a second form for the question answered")
-	case <-time.After(200 * time.Millisecond):
+	case <-time.After(200 * time.Millisecond): // testlint:timer a window: nothing happens within it
 	}
 	pending(t, ch, "asked again, answered already")
 	r.d.emit(&proto.Answered{Value: "x", AskID: "a1"}, &proto.Done{})
@@ -114,7 +116,7 @@ func TestSuspendedUsageSums(t *testing.T) {
 	select {
 	case <-done:
 		t.Fatal("suspended answered the prompt")
-	case <-time.After(150 * time.Millisecond):
+	case <-time.After(150 * time.Millisecond): // testlint:timer a window: nothing happens within it
 	}
 	r.d.emit(&proto.Turn{Kind: "continue"}, ask)
 	<-r.ed.asked
@@ -127,7 +129,7 @@ func TestSuspendedUsageSums(t *testing.T) {
 		if res.StopReason != sdk.StopReasonEndTurn || res.Usage == nil || res.Usage.InputTokens != 3000 || res.Usage.OutputTokens != 400 {
 			t.Fatalf("response %+v usage %+v", res, res.Usage)
 		}
-	case <-time.After(5 * time.Second):
+	case <-testwait.After(t):
 		t.Fatal("the prompt was not answered")
 	}
 	select {
@@ -162,7 +164,7 @@ func TestSuspendedReaskAfterDrop(t *testing.T) {
 	r.d.emit(&proto.Turn{Kind: "continue"}, ask)
 	select {
 	case <-r.ed.asked:
-	case <-time.After(5 * time.Second):
+	case <-testwait.After(t):
 		t.Fatal("the dropped question was not raised again")
 	}
 	if a := answerSent(t, r); a.Value != "y" || a.AskID != "a1" {
@@ -215,7 +217,7 @@ func TestSetModelWithOpenQuestion(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-	case <-time.After(5 * time.Second):
+	case <-testwait.After(t):
 		t.Fatal("the switch was not answered")
 	}
 	pending(t, ch, "the switch suspends, it does not end the prompt")

@@ -115,7 +115,7 @@ func TestConnectAndPairCommands(t *testing.T) {
 	go func() { done <- peerAsk(la, out, proto.DundPeer{Op: "connect", Arg: bAddr}, nil) }()
 	codeRE := regexp.MustCompile(`code: ([A-Z0-9]{3}-[A-Z0-9]{3}-[A-Z0-9]{4})`)
 	var code string
-	if !testwait.Within(0, func() bool {
+	if !testwait.Eventually(t, func() bool {
 		if m := codeRE.FindStringSubmatch(out.String()); m != nil {
 			code = m[1]
 		}
@@ -128,7 +128,7 @@ func TestConnectAndPairCommands(t *testing.T) {
 		if !strings.Contains(n, "anvil") || !strings.Contains(n, "dun dund pair") {
 			t.Fatalf("notice: %s", n)
 		}
-	case <-time.After(testwait.Limit):
+	case <-testwait.After(t):
 		t.Fatal("b's client was not told")
 	}
 	bOut := &syncBuf{}
@@ -146,7 +146,7 @@ func TestConnectAndPairCommands(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-	case <-time.After(testwait.Limit):
+	case <-testwait.After(t):
 		t.Fatal("connect did not end")
 	}
 	if !strings.Contains(out.String(), "linked with basalt") {
@@ -158,7 +158,7 @@ func TestConnectAndPairCommands(t *testing.T) {
 	}{{la, "basalt"}, {lb, "anvil"}} {
 		var s string
 		connected := regexp.MustCompile(c.peer + `\s+\S+\s+connected`)
-		if !testwait.Within(0, func() bool {
+		if !testwait.Eventually(t, func() bool {
 			o := &syncBuf{}
 			if err := peerAsk(c.l, o, proto.DundPeer{Op: "peers"}, nil); err != nil {
 				t.Fatal(err)
@@ -213,7 +213,7 @@ func TestDundSlashCommandConnect(t *testing.T) {
 	run := func(cid, line string) string {
 		t.Helper()
 		_ = json.NewEncoder(nc).Encode(proto.NewCommand(cid, &proto.DundCommand{Line: line}))
-		_ = nc.SetReadDeadline(time.Now().Add(20 * time.Second))
+		_ = nc.SetReadDeadline(testwait.Deadline(t))
 		for sc.Scan() {
 			var ev proto.Event
 			if json.Unmarshal(sc.Bytes(), &ev) != nil || ev.Re != cid {
@@ -244,7 +244,7 @@ func TestDundSlashCommandConnect(t *testing.T) {
 		t.Fatal(err)
 	}
 	var peers string
-	if testwait.Within(10*time.Second, func() bool {
+	if testwait.Eventually(t, func() bool {
 		peers = run(fmt.Sprintf("p%d", time.Now().UnixNano()), "dund peers")
 		return regexp.MustCompile(`basalt\s+\S+\s+connected`).MatchString(peers)
 	}) {

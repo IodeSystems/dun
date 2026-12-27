@@ -127,7 +127,7 @@ func recvData(t *testing.T, st *Stream) []byte {
 			t.Fatalf("got %+v %v, want data", in, ok)
 		}
 		return in.Body
-	case <-time.After(5 * time.Second):
+	case <-testwait.After(t):
 		t.Fatal("timed out")
 	}
 	return nil
@@ -211,7 +211,7 @@ func TestHostRestartStartsNewSession(t *testing.T) {
 		if in.Op != OpClose {
 			t.Fatalf("the old stream got %+v, want close", in)
 		}
-	case <-time.After(2 * time.Second):
+	case <-testwait.After(t):
 		t.Fatal("the old session's stream was not closed")
 	}
 }
@@ -228,7 +228,7 @@ func TestCloseWhereEndsSessions(t *testing.T) {
 		if in.Op != OpClose {
 			t.Fatalf("got %+v", in)
 		}
-	case <-time.After(2 * time.Second):
+	case <-testwait.After(t):
 		t.Fatal("the device's stream stayed open")
 	}
 	if closed, _ := cl.S.Closed(); !closed {

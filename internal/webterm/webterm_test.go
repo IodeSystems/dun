@@ -9,7 +9,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/gorilla/websocket"
 
@@ -41,7 +40,7 @@ func TestTermRunsAndKillAll(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer c.Close()
-	_ = c.SetReadDeadline(time.Now().Add(5 * time.Second))
+	_ = c.SetReadDeadline(testwait.Deadline(t))
 	var got string
 	for !strings.Contains(got, "hello-pty") {
 		_, b, err := c.ReadMessage()
@@ -59,7 +58,7 @@ func TestTermRunsAndKillAll(t *testing.T) {
 			break
 		}
 	}
-	if !testwait.Within(0, func() bool { return h.Active() == 0 }) {
+	if !testwait.Eventually(t, func() bool { return h.Active() == 0 }) {
 		n := h.Active()
 		t.Fatalf("active after KillAll: %d", n)
 	}

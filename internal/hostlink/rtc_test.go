@@ -7,7 +7,6 @@ import (
 	"regexp"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/iodesystems/dun/internal/rtcpath"
 	"github.com/iodesystems/dun/internal/testwait"
@@ -33,7 +32,7 @@ func signalThrough(t *testing.T, cl *tunnel.Client) func(context.Context, rtcpat
 
 func dialRTC(t *testing.T, cl *tunnel.Client) (*rtcpath.Conn, rtcpath.Answer) {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	ctx, cancel := context.WithDeadline(context.Background(), testwait.Deadline(t))
 	defer cancel()
 	c, a, err := rtcpath.Dial(ctx, rtcpath.Config{Loopback: true}, signalThrough(t, cl))
 	if err != nil {
@@ -111,7 +110,7 @@ func TestRTCMovesTheSession(t *testing.T) {
 	if after := len(w.sniffed()); after != before {
 		t.Fatalf("%d bytes crossed the relay while the session was on WebRTC", after-before)
 	}
-	testwait.Until(t, "the host to log the path", 5*time.Second, func() bool {
+	testwait.Until(t, "the host to log the path", 0, func() bool {
 		return regexp.MustCompile(`on the direct path over WebRTC \((loopback|lan|vpn)\)`).MatchString(w.hlog.all())
 	})
 
@@ -149,12 +148,12 @@ func TestRTCMembersOnly(t *testing.T) {
 	if err := sc.Connect(c); err == nil {
 		t.Fatal("a device outside the system got in on a data channel")
 	}
-	testwait.Until(t, "the host to log the refusal", 5*time.Second, func() bool {
+	testwait.Until(t, "the host to log the refusal", 0, func() bool {
 		return strings.Contains(w.hlog.all(), "direct (WebRTC) tunnel handshake failed")
 	})
 	select {
 	case <-c.Done():
-	case <-time.After(15 * time.Second):
+	case <-testwait.After(t):
 		t.Fatal("the host kept a refused channel open")
 	}
 	// The member is still on the relay, unharmed.

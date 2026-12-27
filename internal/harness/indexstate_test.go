@@ -6,7 +6,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/iodesystems/dun/internal/mcpserver"
 	"github.com/iodesystems/dun/internal/project"
@@ -37,7 +36,7 @@ func nextMsg(t *testing.T, msgs chan string) string {
 	select {
 	case m := <-msgs:
 		return m
-	case <-time.After(15 * time.Second):
+	case <-testwait.After(t):
 		t.Fatal("no index report")
 	}
 	return ""
@@ -56,7 +55,7 @@ func codeState(h *Harness) ServerState {
 func waitIndex(t *testing.T, h *Harness, state string) ServerState {
 	t.Helper()
 	var st ServerState
-	if !testwait.Within(15*time.Second, func() bool {
+	if !testwait.Eventually(t, func() bool {
 		st = codeState(h)
 		return st.Index == state
 	}) {

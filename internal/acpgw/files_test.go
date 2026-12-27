@@ -291,12 +291,6 @@ func (f *fsDesk) note(method string, params any) {
 	}
 }
 
-// changeWait is how long a proof waits for the change event it names. The
-// gateway reports a disk change settle after the event (fshub.go's settle),
-// and a loaded box can be slow to run the watcher, so the bound is generous:
-// a deadline is a failure, never a pass.
-const changeWait = 10 * time.Second
-
 // next is the desk's next notification, whether a wait passed it over or it
 // is still on the channel.
 func (f *fsDesk) next(what string) got {
@@ -306,26 +300,22 @@ func (f *fsDesk) next(what string) got {
 		f.skipped = f.skipped[1:]
 		return g
 	}
-	return testwait.Recv(f.t, what, changeWait, f.got)
+	return testwait.Recv(f.t, what, 0, f.got)
 }
 
-// changedFor waits for the changed notification for path within bound and
-// returns it. It does not take the head of the shared channel: every
+// changedFor waits for the changed notification for path and returns it
+// (by the test's deadline: the gateway reports a disk change a settle after
+// the event, and a loaded box is slow to run the watcher). It does not take the head of the shared channel: every
 // notification the desk gets lands on f.got, so the head is not necessarily
 // this file's change, and judging it as such is how the proof came to depend
 // on what else the package was running. What the event says is judged where
 // it is read, not here, so a change that arrives without the content still
 // fails the proof. The notifications it passes over are kept for the next
 // reader rather than dropped.
-func (f *fsDesk) changedFor(path, what string, bound time.Duration) changedParams {
+func (f *fsDesk) changedFor(path, what string) changedParams {
 	f.t.Helper()
-	deadline := time.Now().Add(bound)
 	for {
-		left := time.Until(deadline)
-		if left <= 0 {
-			f.t.Fatalf("no %s for %s within %s", what, path, bound)
-		}
-		g := testwait.Recv(f.t, what, left, f.got)
+		g := testwait.Recv(f.t, what+" for "+path, 0, f.got)
 		var p changedParams
 		if g.Method == "changed" && json.Unmarshal(g.Params, &p) == nil && p.Path == path {
 			return p
@@ -345,7 +335,7 @@ func (f *fsDesk) extra(d time.Duration) {
 	select {
 	case g := <-f.got:
 		f.t.Fatalf("an extra message: %s %s", g.Method, g.Params)
-	case <-time.After(d):
+	case <-time.After(d): // testlint:timer a window: no extra message within it
 	}
 }
 
@@ -389,7 +379,7 @@ func TestFsDeskChangedFor(t *testing.T) {
 	// A notification that is not this file's change sits at the head.
 	f.got <- got{Method: "error", Params: json.RawMessage(`{"path":"other","message":"x"}`)}
 	f.got <- changed("from outside\n")
-	p := f.changedFor(a, "the outside change", changeWait)
+	p := f.changedFor(a, "the outside change")
 	if p.Content != "from outside\n" || p.By != "disk" {
 		t.Fatalf("the head was judged as the proof: %+v", p)
 	}
@@ -404,7 +394,7 @@ func TestFsDeskChangedFor(t *testing.T) {
 	// the proof fails on its content assertion, which is what the gateway's
 	// mid-write read (i_1ma5qdh4k23px6gjg1v9sh) produces.
 	f.got <- changed("")
-	if p := f.changedFor(a, "the outside change", changeWait); p.Content != "" {
+	if p := f.changedFor(a, "the outside change"); p.Content != "" {
 		t.Fatalf("the empty-content change was waited past: %+v", p)
 	}
 }
@@ -471,7 +461,7 @@ func TestFsProxy(t *testing.T) {
 	}
 	// The wait is keyed on the path the desk opened; what the event says is
 	// judged here.
-	ch := f.changedFor(alias, "the agent's write", changeWait)
+	ch := f.changedFor(alias, "the agent's write")
 	if ch.Content != "written\n" || ch.By != "agent" || ch.SessionID != sid || ch.Version != version([]byte("written\n")) {
 		t.Fatalf("changed: %+v", ch)
 	}
@@ -493,12 +483,12 @@ func TestFsProxy(t *testing.T) {
 	// The proof waits for this file's change event within a bound, and what
 	// the event carries is judged here: a change that arrives without the
 	// content fails the proof rather than being waited past.
-	ch = f.changedFor(alias, "the outside change", changeWait)
+	ch = f.changedFor(alias, "the outside change")
 	if ch.Content != "from outside\n" || ch.By != "disk" {
 		t.Fatalf("outside change: %+v", ch)
 	}
 	_ = os.Remove(a)
-	if ch = f.changedFor(alias, "the removal", changeWait); ch.Exists {
+	if ch = f.changedFor(alias, "the removal"); ch.Exists {
 		t.Fatalf("removal: %+v", ch)
 	}
 	f.extra(300 * time.Millisecond)
@@ -532,7 +522,7 @@ func TestFsReadSilentDesk(t *testing.T) {
 	// The hub reads a desk's messages in order: once an open of a
 	// relative path is refused, the open and the dirty before it are held.
 	_ = ws.WriteJSON(map[string]any{"jsonrpc": "2.0", "method": "open", "params": map[string]string{"path": "outside"}})
-	_ = ws.SetReadDeadline(time.Now().Add(testwait.Limit))
+	_ = ws.SetReadDeadline(testwait.Deadline(t))
 	for {
 		var m struct{ Method string }
 		if err := ws.ReadJSON(&m); err != nil {

@@ -3,7 +3,6 @@ package harness
 import (
 	"sync"
 	"testing"
-	"time"
 
 	"github.com/iodesystems/dun/internal/testwait"
 )
@@ -43,7 +42,7 @@ func runStep(t *testing.T, h *Harness, effort string, extra map[string]any) {
 
 func askedOnce(t *testing.T, asked *[]askedFor, mu *sync.Mutex) []askedFor {
 	t.Helper()
-	testwait.Within(5*time.Second, func() bool {
+	testwait.Eventually(t, func() bool {
 		mu.Lock()
 		defer mu.Unlock()
 		return len(*asked) > 0
@@ -72,7 +71,7 @@ func TestTier_NoTiersUnchanged(t *testing.T) {
 	runStep(t, h, "high", nil)
 	// The child's report saved: whatever it asked for is asked by then (it
 	// may ask nothing: askedOnce would wait out its limit for it).
-	testwait.Until(t, "the child's report saved", 10*time.Second, func() bool { return h.currentPlan().Get("1").Result != "" })
+	testwait.Until(t, "the child's report saved", 0, func() bool { return h.currentPlan().Get("1").Result != "" })
 	mu.Lock()
 	got := append([]askedFor(nil), *asked...)
 	mu.Unlock()

@@ -22,7 +22,7 @@ var idleState = &proto.TurnState{Phase: proto.PhaseIdle, Queued: []proto.QueuedM
 func noPrompts(t *testing.T, r *rig) {
 	t.Helper()
 	last := proto.ClientState{Pending: -1}
-	if !testwait.Within(0, func() bool {
+	if !testwait.Eventually(t, func() bool {
 		for {
 			select {
 			case c := <-r.d.clients:

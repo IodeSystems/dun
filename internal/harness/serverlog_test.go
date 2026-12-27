@@ -46,7 +46,7 @@ func TestServerLog_AStartSaysEachStep(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer h.Close()
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithDeadline(context.Background(), testwait.Deadline(t))
 	defer cancel()
 	h.WaitServers(ctx)
 	st, _ := serverState(h, mcpserver.ServerCode)
@@ -77,7 +77,7 @@ func TestServerLog_AFailedStartSaysWhy(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer h.Close()
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithDeadline(context.Background(), testwait.Deadline(t))
 	defer cancel()
 	h.WaitServers(ctx)
 	st, _ := serverState(h, mcpserver.ServerDocs)
@@ -106,7 +106,7 @@ func TestServerLog_StderrAsItComes(t *testing.T) {
 	// The line is in the log while the start is in flight: the marker is
 	// read before the log, so a line seen then was there during the start.
 	var during bool
-	if testwait.Within(10*time.Second, func() bool {
+	if testwait.Eventually(t, func() bool {
 		starting := h.isStarting(mcpserver.ServerDocs)
 		st, _ := serverState(h, mcpserver.ServerDocs)
 		for _, l := range st.Log {
@@ -138,10 +138,10 @@ func TestServerLog_ASlowStartSaysItIsStillAtIt(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer h.Close()
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithDeadline(context.Background(), testwait.Deadline(t))
 	defer cancel()
 	var log string
-	if !testwait.Within(15*time.Second, func() bool {
+	if !testwait.Eventually(t, func() bool {
 		st, _ := serverState(h, mcpserver.ServerCode)
 		log = logText(st)
 		return strings.Contains(log, "still waiting for") && strings.Contains(log, "of the 20s timeout")
@@ -170,13 +170,13 @@ func TestServerLog_OffWhileStartingStopsTheStart(t *testing.T) {
 		_, err := h.AddServer(context.Background(), mcpserver.Spec{ID: "slow", Command: slow, Args: []string{"mcp", "--root", ws}, Timeout: 30})
 		added <- err
 	}()
-	testwait.Until(t, "the start to begin", 5*time.Second, func() bool { return h.isStarting("slow") })
+	testwait.Until(t, "the start to begin", 0, func() bool { return h.isStarting("slow") })
 	off := false
 	t0 := time.Now()
 	if _, err := h.SetServerOn(context.Background(), "slow", mcpserver.ScopeGlobal, &off); err != nil {
 		t.Fatalf("off: %v", err)
 	}
-	if d := time.Since(t0); d > 3*time.Second {
+	if d := time.Since(t0); d > 20*time.Second { // a bound well under the gated start it proves is skipped (busy boxes are slow: docs/notes/test-times.md)
 		t.Errorf("off took %s: it waited behind the start", d)
 	}
 	select {
@@ -184,7 +184,7 @@ func TestServerLog_OffWhileStartingStopsTheStart(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), "switched off while it started") {
 			t.Errorf("the add's start: %v", err)
 		}
-	case <-time.After(5 * time.Second):
+	case <-testwait.After(t):
 		t.Fatal("the start did not stop")
 	}
 	st, _ := serverState(h, "slow")

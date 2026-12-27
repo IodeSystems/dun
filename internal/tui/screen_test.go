@@ -85,7 +85,7 @@ func startScreen(t *testing.T, m tuiModel, w, h int) *screenRun {
 		r.p.Quit()
 		select {
 		case <-r.done:
-		case <-time.After(5 * time.Second):
+		case <-testwait.After(t):
 			t.Error("program did not quit")
 		}
 	})
@@ -158,7 +158,7 @@ func (r *screenRun) peek() snapshot {
 	select {
 	case s := <-ch:
 		return s
-	case <-time.After(5 * time.Second):
+	case <-testwait.After(r.t):
 		r.t.Fatal("no answer from the program")
 	}
 	return snapshot{}

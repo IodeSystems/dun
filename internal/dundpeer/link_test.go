@@ -73,7 +73,7 @@ func TestStaleLinkIDDoesNotReuseThePeersRepliesByID(t *testing.T) {
 
 	err := a.m.linkUp(h)
 	if err == nil { // what the refusal prevents: the new link's echo answered with an old reply
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second) // testlint:timer a diagnostic call after the failure, for its message
 		defer cancel()
 		body, cerr := a.m.Link("b").Call(ctx, "test.echo", "new")
 		t.Fatalf("a path handshaken on a closed link's id was put on a new link; its echo: %s %v", body, cerr)

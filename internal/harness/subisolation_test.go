@@ -33,7 +33,7 @@ const childSettleLimit = 90 * time.Second
 
 func waitIdle(t *testing.T, sa *subAgent) {
 	t.Helper()
-	testwait.Until(t, "the child to settle", childSettleLimit, func() bool {
+	testwait.Until(t, "the child to settle", 0, func() bool {
 		select {
 		case <-sa.waitCh():
 			return true

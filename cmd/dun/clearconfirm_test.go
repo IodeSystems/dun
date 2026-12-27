@@ -107,7 +107,7 @@ func (g *engineRig) slash(line string) { g.send(&proto.ControlCmd{ID: "slash", A
 // noReset fails if a reset comes within a moment.
 func (g *engineRig) noReset(why string) {
 	g.t.Helper()
-	deadline := time.After(300 * time.Millisecond)
+	deadline := time.After(300 * time.Millisecond) // testlint:timer a window: no reset within it
 	for {
 		select {
 		case ev := <-g.events:
@@ -193,7 +193,7 @@ func TestEngineClearStopAndDrop(t *testing.T) {
 	}
 	select {
 	case <-done:
-	case <-time.After(5 * time.Second):
+	case <-testwait.After(t):
 		t.Fatal("a stopped job still runs")
 	}
 	if items := g.h.ClearItems(); len(items) != 0 {

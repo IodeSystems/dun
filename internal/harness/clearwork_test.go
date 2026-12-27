@@ -7,6 +7,8 @@ import (
 	"time"
 
 	"github.com/iodesystems/agentkit/taskgraph"
+
+	"github.com/iodesystems/dun/internal/testwait"
 )
 
 // ClearItems lists the open plan steps; closed ones are not listed.
@@ -48,7 +50,7 @@ func TestStopJobsForClear(t *testing.T) {
 	}
 	select {
 	case <-j.doneCh:
-	case <-time.After(5 * time.Second):
+	case <-testwait.After(t):
 		t.Fatal("the job did not stop")
 	}
 	if info := j.info(); info.State != "killed" || !info.Muted {

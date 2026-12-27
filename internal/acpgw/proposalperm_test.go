@@ -105,8 +105,8 @@ func TestProposalRequest(t *testing.T) {
 	}
 	pick(d2, q2, "approve")
 	withdrawnOn(d1, q1.ID)
-	testwait.Until(t, "approved", 5*time.Second, func() bool { return status(id) == proto.ProposalApproved })
-	testwait.Until(t, "the step closed", 5*time.Second, func() bool {
+	testwait.Until(t, "approved", 0, func() bool { return status(id) == proto.ProposalApproved })
+	testwait.Until(t, "the step closed", 0, func() bool {
 		dd, _ := s.tasks.store.Load(context.Background(), "fake:"+sid)
 		n := dd.Graph.Get("1")
 		return n != nil && n.Status == taskgraph.Done
@@ -148,7 +148,7 @@ func TestProposalRequest(t *testing.T) {
 // request). Like noMore, it leaves d's connection unreadable after.
 func noProposalRequest(t *testing.T, d *desk) {
 	t.Helper()
-	_ = d.ws.SetReadDeadline(time.Now().Add(300 * time.Millisecond))
+	_ = d.ws.SetReadDeadline(time.Now().Add(300 * time.Millisecond)) // testlint:timer a window: no proposal request within it
 	defer d.ws.SetReadDeadline(time.Time{})
 	for {
 		var g got

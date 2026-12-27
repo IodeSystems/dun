@@ -133,12 +133,12 @@ func TestClose_StopsAServerStillStarting(t *testing.T) {
 		t.Fatal(err)
 	}
 	running := func() bool { return len(procsWithArg(ws)) > 0 }
-	if !testwait.Within(10*time.Second, running) {
+	if !testwait.Eventually(t, running) {
 		h.Close()
 		t.Fatal("the slow server never ran")
 	}
 	h.Close()
-	if !testwait.Within(5*time.Second, func() bool { return !running() }) {
+	if !testwait.Eventually(t, func() bool { return !running() }) {
 		t.Fatalf("after Close, the starting server still runs: pids %v", procsWithArg(ws))
 	}
 	// A start asked for after Close is refused, not spawned.

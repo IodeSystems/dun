@@ -11,6 +11,8 @@ import (
 
 	"github.com/iodesystems/dun/internal/fileperm"
 	"github.com/iodesystems/dun/proto"
+
+	"github.com/iodesystems/dun/internal/testwait"
 )
 
 // The ask contract (docs/dun-acp.md "The ask contract"): one test per row
@@ -149,7 +151,7 @@ func TestAskContract_Sequence(t *testing.T) {
 		if m := metaOf(t, q2); m.Seq != 2 || m.Question != "second?" || q2.Form.Message != "Question 2: second?" {
 			t.Fatalf("second: %+v %q", m, q2.Form.Message)
 		}
-	case <-time.After(5 * time.Second):
+	case <-testwait.After(t):
 		t.Fatal("no second elicitation/create")
 	}
 }

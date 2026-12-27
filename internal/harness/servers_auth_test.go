@@ -72,17 +72,17 @@ func TestServersAuth_OncePerServerConcurrentUnlocked(t *testing.T) {
 	// Every Status is in flight at once: none answers until release, so
 	// asked one after the other only the first would start.
 	for i := 0; i < n; i++ {
-		testwait.Recv(t, fmt.Sprintf("auth state %d of %d asked while the others are in flight", i+1, n), 10*time.Second, started)
+		testwait.Recv(t, fmt.Sprintf("auth state %d of %d asked while the others are in flight", i+1, n), 0, started)
 	}
 	lock := make(chan struct{})
 	go func() { h.HasOAuth("s0"); close(lock) }() // takes srvMu
 	select {
 	case <-lock:
-	case <-time.After(10 * time.Second):
+	case <-testwait.After(t):
 		t.Error("srvMu is held while the auth state is asked")
 	}
 	close(release)
-	got := testwait.Recv(t, "Servers to return", 10*time.Second, done)
+	got := testwait.Recv(t, "Servers to return", 0, done)
 	t1 := time.Now()
 	for i := 0; i < 3; i++ {
 		h.Servers()

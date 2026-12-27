@@ -58,7 +58,7 @@ func TestHostClaimAndDeviceFrames(t *testing.T) {
 	dev2, _, _ := websocket.DefaultDialer.Dial(wsURL(s, "/relay/dev/"+h.Mailbox), nil)
 	_, _ = h.Accept()
 	_ = dev2.WriteMessage(websocket.BinaryMessage, make([]byte, MaxFrame+1))
-	_ = dev2.SetReadDeadline(time.Now().Add(3 * time.Second))
+	_ = dev2.SetReadDeadline(testwait.Deadline(t))
 	if _, _, err := dev2.ReadMessage(); err == nil {
 		t.Fatal("an oversize frame was accepted")
 	}

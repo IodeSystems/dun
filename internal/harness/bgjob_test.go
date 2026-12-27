@@ -346,7 +346,7 @@ func TestStartBackground_LogsAndReportsTheExitCode(t *testing.T) {
 	// The status turns FAILED a moment before the notice is posted; doneCh
 	// closes last, after it (finish): every notice the end makes is queued
 	// by then.
-	testwait.Until(t, "the job's end", 10*time.Second, func() bool { return isClosed(j.doneCh) })
+	testwait.Until(t, "the job's end", 0, func() bool { return isClosed(j.doneCh) })
 	notes := h.notes()
 	if len(notes) != 1 {
 		t.Fatalf("want one completion notice, got %q", notes)
@@ -390,7 +390,7 @@ func TestBgJob_HeartbeatSaysStillRunning(t *testing.T) {
 	// And it stops with the job, rather than reminding forever about something
 	// that finished.
 	j.finish(ExecResult{})
-	testwait.Until(t, "the heartbeat to stop", 3*time.Second, func() bool { return isClosed(stopped) })
+	testwait.Until(t, "the heartbeat to stop", 0, func() bool { return isClosed(stopped) })
 	h.notes() // drain whatever was in flight as it exited
 	if n := h.notes(); len(n) != 0 {
 		t.Errorf("a finished job must stop reminding: %q", n)
@@ -473,7 +473,7 @@ func steppedHeartbeat() (b *heartbeat.Beat, step func(), stepUntil func(stopped 
 
 func waitFor(t *testing.T, limit time.Duration, ok func() bool) {
 	t.Helper()
-	testwait.Until(t, "the condition", limit, ok)
+	testwait.Until(t, "the condition", 0, ok)
 }
 
 // The human's view of a job is pushed, not polled: once on start (so a running
@@ -710,12 +710,7 @@ func (c *stepClock) add(d time.Duration) {
 
 // slept waits for the beat to sleep and returns for how long.
 func (c *stepClock) slept() time.Duration {
-	select {
-	case d := <-c.sleep:
-		return d
-	case <-time.After(10 * time.Second):
-		panic("the heartbeat never slept")
-	}
+	return <-c.sleep // a hang is bounded by go test -timeout, which prints this stack
 }
 
 // step wakes the beat and waits for its next sleep: whatever it fired in

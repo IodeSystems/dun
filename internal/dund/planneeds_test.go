@@ -7,7 +7,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/iodesystems/agentkit/taskgraph"
 
@@ -57,7 +56,7 @@ func TestPlanNeeds_ResolveAndWake(t *testing.T) {
 	// goal is "ship it").
 	folder := t.TempDir()
 	rep := spawnOwner(t, svc, from, proto.PlanSpawnReq{Folder: folder})
-	if !testwait.Within(10*time.Second, func() bool { return kickedOff(sp, rep.ID) }) {
+	if !testwait.Eventually(t, func() bool { return kickedOff(sp, rep.ID) }) {
 		t.Fatal("no kickoff")
 	}
 	planOpen(t, folder, rep.ID)
@@ -102,7 +101,7 @@ func TestPlanNeeds_ResolveAndWake(t *testing.T) {
 		t.Fatalf("word: %q", word)
 	}
 	svc.planXSync(alice)
-	if !testwait.Within(5*time.Second, func() bool {
+	if !testwait.Eventually(t, func() bool {
 		b, _ := svc.xneeds.State.ReadState(plansvc.XNeedsState)
 		return strings.Contains(string(b), "met")
 	}) {

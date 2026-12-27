@@ -4,7 +4,8 @@ import (
 	"io"
 	"strings"
 	"testing"
-	"time"
+
+	"github.com/iodesystems/dun/internal/testwait"
 )
 
 // drain reads users to completion so the scanner goroutine can finish and close
@@ -19,7 +20,7 @@ func drain(t *testing.T, s *inputStream) []string {
 				return got
 			}
 			got = append(got, c.content)
-		case <-time.After(2 * time.Second):
+		case <-testwait.After(t):
 			t.Fatal("timed out waiting for the input stream to close")
 		}
 	}
@@ -75,7 +76,7 @@ func TestInputStreamRoutesAnswers(t *testing.T) {
 		if v.Value != "yes" {
 			t.Fatalf("answer = %+v, want yes", v)
 		}
-	case <-time.After(2 * time.Second):
+	case <-testwait.After(t):
 		t.Fatal("timed out waiting for the answer event")
 	}
 	if got := drain(t, s); len(got) != 1 || got[0] != "hi" {
@@ -127,7 +128,7 @@ func TestInputStreamResetCallback(t *testing.T) {
 	}()
 	select {
 	case <-called:
-	case <-time.After(5 * time.Second):
+	case <-testwait.After(t):
 		t.Fatal("reset callback not invoked")
 	}
 	if got := drain(t, s); len(got) != 1 || got[0] != "after" {

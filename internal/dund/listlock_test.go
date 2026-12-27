@@ -39,7 +39,7 @@ func TestListAnswersWhileASessionsLockIsHeld(t *testing.T) {
 		}
 		got := make(chan int, 1)
 		go func() { got <- len(svc.List(alice)) }()
-		n := testwait.Recv(t, "the list with "+lock+" held", 5*time.Second, got)
+		n := testwait.Recv(t, "the list with "+lock+" held", 0, got)
 		if n != 2 {
 			t.Errorf("%s held: %d sessions listed", lock, n)
 		}
@@ -49,7 +49,7 @@ func TestListAnswersWhileASessionsLockIsHeld(t *testing.T) {
 			t.Errorf("%s held: the other session's summary is not in", lock)
 		}
 		unlock()
-		testwait.Until(t, "the held session's summary after the release", 5*time.Second, func() bool {
+		testwait.Until(t, "the held session's summary after the release", 0, func() bool {
 			for _, s := range svc.List(alice) {
 				if s.ID == a && s.Running {
 					return true
@@ -95,7 +95,7 @@ func TestHeldSessionLockDumpsStacks(t *testing.T) {
 	ses, _ := svc.Get(alice, id)
 	ses.actMu.Lock()
 	svc.List(alice)
-	testwait.Until(t, "the stacks in the log", 5*time.Second, func() bool {
+	testwait.Until(t, "the stacks in the log", 0, func() bool {
 		return strings.Contains(buf.String(), "end of stacks")
 	})
 	ses.actMu.Unlock()

@@ -62,7 +62,7 @@ func TestReport(t *testing.T) {
 		}, []string{"FAIL", "TestGone"}},
 	} {
 		var out bytes.Buffer
-		ok := report(&out, evs, 20*time.Second, c.allow, 10)
+		ok := report(&out, evs, 20*time.Second, c.allow, 10, "")
 		if ok != c.ok {
 			t.Errorf("%s: ok = %v, want %v\n%s", c.name, ok, c.ok, out.String())
 		}
@@ -99,3 +99,28 @@ func TestReadAllowWantsAReason(t *testing.T) {
 }
 
 func writeFile(path, body string) error { return os.WriteFile(path, []byte(body), 0o644) }
+
+// The report names the load at the start and the end beside the slowest
+// tests, so an over is read against a busy box.
+func TestReportLoad(t *testing.T) {
+	t.Parallel()
+	f := t.TempDir() + "/loadavg"
+	if err := os.WriteFile(f, []byte("41.50 38.20 30.00 3/900 12345\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	old := loadavgFile
+	loadavgFile = f
+	got := loadavg()
+	loadavgFile = old
+	if got != "41.50 38.20 30.00" {
+		t.Fatalf("loadavg = %q", got)
+	}
+	var out bytes.Buffer
+	report(&out, parse(strings.NewReader(sample)), time.Minute, nil, 10, loadLine("1.00 2.00 3.00", got))
+	if want := "load average (1, 5, 15 min) at the start 1.00 2.00 3.00, at the end 41.50 38.20 30.00"; !strings.Contains(out.String(), want) {
+		t.Fatalf("report:\n%s\nwant %q", out.String(), want)
+	}
+	if loadLine("", "") != "" {
+		t.Fatal("no load known: a line anyway")
+	}
+}

@@ -10,6 +10,8 @@ import (
 
 	"github.com/iodesystems/dun/internal/fileperm"
 	"github.com/iodesystems/dun/proto"
+
+	"github.com/iodesystems/dun/internal/testwait"
 )
 
 // The file-access question's two stages are two permission requests on the
@@ -148,7 +150,7 @@ func askAllowForm(t *testing.T, r *rig) sdk.CreateElicitationRequest {
 		return f
 	case q := <-r.ed.asked:
 		t.Fatalf("the allow question was a permission request: %+v", q)
-	case <-time.After(5 * time.Second):
+	case <-testwait.After(t):
 		t.Fatal("no allow form")
 	}
 	return sdk.CreateElicitationRequest{}
@@ -175,7 +177,7 @@ func askAllow(t *testing.T, r *rig, pick string) sdk.RequestPermissionRequest {
 	case q = <-r.ed.asked:
 	case f := <-r.ed.elicited:
 		t.Fatalf("the permission was a form: %+v", f)
-	case <-time.After(5 * time.Second):
+	case <-testwait.After(t):
 		t.Fatal("no request_permission")
 	}
 	if q.ToolCall.ToolCallId != "c1" || len(q.Options) != 3 || q.Options[0].Kind != sdk.PermissionOptionKindRejectOnce {
@@ -262,7 +264,7 @@ func TestFollowupForm(t *testing.T) {
 			var f sdk.CreateElicitationRequest
 			select {
 			case f = <-r.ed.elicited:
-			case <-time.After(5 * time.Second):
+			case <-testwait.After(t):
 				t.Fatal("no expand form")
 			}
 			props := f.Form.RequestedSchema.Properties
@@ -295,12 +297,12 @@ func TestAllowForm_Withdrawn(t *testing.T) {
 	r.d.emit(&proto.Answered{AskID: "a1", Value: "no"})
 	select {
 	case <-r.ed.withdrawn:
-	case <-time.After(5 * time.Second):
+	case <-testwait.After(t):
 		t.Fatal("the allow form was not withdrawn")
 	}
 	select {
 	case c := <-r.d.cmds:
 		t.Fatalf("sent %s %+v after the answer elsewhere", c.Type, c.Payload)
-	case <-time.After(200 * time.Millisecond):
+	case <-time.After(200 * time.Millisecond): // testlint:timer a window: nothing happens within it
 	}
 }

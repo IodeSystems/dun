@@ -11,6 +11,8 @@ import (
 
 	"github.com/iodesystems/dun/internal/harness"
 	"github.com/iodesystems/dun/proto"
+
+	"github.com/iodesystems/dun/internal/testwait"
 )
 
 func TestUnderDundUnsetsItself(t *testing.T) {
@@ -43,7 +45,7 @@ func TestInputStreamRoutesPeerFrames(t *testing.T) {
 		if u.content != "after" {
 			t.Fatalf("user %q", u)
 		}
-	case <-time.After(2 * time.Second):
+	case <-testwait.After(t):
 		t.Fatal("no user message")
 	}
 	mu.Lock()

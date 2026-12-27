@@ -85,11 +85,11 @@ func TestSpawnStart_DeadlineFreesSlot(t *testing.T) {
 	}
 	h.spawnQ.mu.Unlock()
 	first := runAsync(h, "1")
-	testwait.Recv(t, "step 1's start", 10*time.Second, entered)
+	testwait.Recv(t, "step 1's start", 0, entered)
 	if out, msg := ctlCall(t, h, h.control.token, "agent.run", map[string]any{"step": "2"}); msg != "" || !strings.Contains(out, "queued: 1 running (limit 1)") {
 		t.Fatalf("step 2: %q %q", out, msg)
 	}
-	got := testwait.Recv(t, "step 1's answer", 30*time.Second, first)
+	got := testwait.Recv(t, "step 1's answer", 0, first)
 	if !strings.Contains(got, "error: it did not start within 1s (it was starting its session (child 1))") {
 		t.Fatalf("step 1's answer: %q", got)
 	}
@@ -164,7 +164,7 @@ func TestSpawnStart_StopCancelsStarting(t *testing.T) {
 	}
 	h.spawnQ.mu.Unlock()
 	first := runAsync(h, "1")
-	testwait.Recv(t, "step 1's start", 10*time.Second, entered)
+	testwait.Recv(t, "step 1's start", 0, entered)
 	ls, _ := ctlCall(t, h, h.control.token, "agent.ls", nil)
 	if !strings.Contains(ls, "step 1: starting since ") || !strings.Contains(ls, "starting its session (child 1)") ||
 		!strings.Contains(ls, "dunctl agent stop 1 cancels it") {
@@ -183,7 +183,7 @@ func TestSpawnStart_StopCancelsStarting(t *testing.T) {
 	if msg != "" || !strings.Contains(out, "its start is stopped and its slot freed") {
 		t.Fatalf("stop: %q %q", out, msg)
 	}
-	if got := testwait.Recv(t, "step 1's answer", 10*time.Second, first); !strings.Contains(got, "error: stopped while it started (dunctl agent stop 1)") {
+	if got := testwait.Recv(t, "step 1's answer", 0, first); !strings.Contains(got, "error: stopped while it started (dunctl agent stop 1)") {
 		t.Errorf("step 1's answer: %q", got)
 	}
 	waitUntil(t, "step 2 to start from the queue", func() bool {

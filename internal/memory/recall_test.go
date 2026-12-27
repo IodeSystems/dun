@@ -313,7 +313,7 @@ func TestMemRecall_SessionScope(t *testing.T) {
 
 func waitFor(t *testing.T, limit time.Duration, ok func() bool) {
 	t.Helper()
-	testwait.Until(t, "the condition", limit, ok)
+	testwait.Until(t, "the condition", 0, ok)
 }
 
 // fakeRaglitClient records the layer a document went to and serves forgets;

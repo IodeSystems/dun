@@ -190,7 +190,7 @@ func TestGatePersists(t *testing.T) {
 func waitGate(t *testing.T, svc *Service, id int) schedEntry {
 	t.Helper()
 	var e schedEntry
-	if !testwait.Within(5*time.Second, func() bool {
+	if !testwait.Eventually(t, func() bool {
 		got, err := svc.sched.get(alice, id)
 		e = got
 		return err == nil && got.GateLast != nil
@@ -324,7 +324,7 @@ func TestGateTimeout(t *testing.T) {
 	if !run.TimedOut || run.Passed() || !strings.Contains(out, "started") || !strings.Contains(run.First, "timed out") {
 		t.Errorf("run %+v out %q", run, out)
 	}
-	if d := time.Since(start); d > 4*time.Second {
+	if d := time.Since(start); d > 20*time.Second { // a bound well under sleep 30 it proves is skipped (busy boxes are slow: docs/notes/test-times.md)
 		t.Errorf("took %s", d)
 	}
 	gateTimeoutMax = 5 * time.Minute

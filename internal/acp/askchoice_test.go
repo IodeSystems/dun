@@ -10,6 +10,8 @@ import (
 	sdk "github.com/coder/acp-go-sdk"
 
 	"github.com/iodesystems/dun/proto"
+
+	"github.com/iodesystems/dun/internal/testwait"
 )
 
 // The one choice list (docs/acp.md "The choice list"): the keys the desk
@@ -128,7 +130,7 @@ func TestPermission_Skip(t *testing.T) {
 		if !strings.EqualFold(q.Options[len(q.Options)-1].Name, "skip") {
 			t.Fatalf("request %+v", q)
 		}
-	case <-time.After(5 * time.Second):
+	case <-testwait.After(t):
 		t.Fatal("no session/request_permission")
 	}
 	if got := answerSent(t, r); !got.Skip || got.AskID != "a1" {

@@ -4,7 +4,6 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
-	"time"
 
 	"github.com/iodesystems/dun/internal/plansvc"
 	"github.com/iodesystems/dun/internal/testwait"
@@ -19,7 +18,7 @@ func TestSelfAllowed_OwnSessionDirOnly(t *testing.T) {
 	d.init()
 	sid := d.newSessionIn(t.TempDir())
 	own := plansvc.SessionDir(s.SessionRoot, "fake", sid)
-	testwait.Until(t, "the session's directory", 5*time.Second, func() bool {
+	testwait.Until(t, "the session's directory", 0, func() bool {
 		s.tasks.ensureFile("fake:" + sid)
 		_, err := os.Stat(own)
 		return err == nil

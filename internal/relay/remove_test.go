@@ -92,14 +92,14 @@ func TestDropRemovedHost(t *testing.T) {
 	if c, m := r.drop(sys, dev, pubOf(host)); c != 200 || m["dropped"] != float64(1) {
 		t.Fatalf("drop: %d %v", c, m)
 	}
-	testwait.Until(t, "the dropped host's link to close", 5*time.Second, func() bool { return closed(hl.Done()) })
+	testwait.Until(t, "the dropped host's link to close", 0, func() bool { return closed(hl.Done()) })
 	if !IsRemoved(hl.Err()) {
 		t.Fatalf("the link closed with %v, not as removed", hl.Err())
 	}
 	if _, err := r.host(host); !errors.Is(err, ErrRemoved) || !IsRemoved(err) {
 		t.Fatalf("a removed host's claim: %v", err)
 	}
-	if code := r.device(mb); code != CloseRemoved {
+	if code := r.device(mb, false); code != CloseRemoved {
 		t.Fatalf("a device dialing a removed host: close %d", code)
 	}
 	// The others are untouched; a host never admitted is still "not admitted".
@@ -191,7 +191,7 @@ func TestOpenRelaySeen(t *testing.T) {
 	}
 	off.Store(int64(time.Hour))
 	hl.Close()
-	testwait.Until(t, "the relay to see the host go", 5*time.Second, func() bool {
+	testwait.Until(t, "the relay to see the host go", 0, func() bool {
 		_, m := r.seen("", nil, mb)
 		return seenOf(t, m, mb)["seen"] == float64(start.Add(time.Hour).UnixMilli())
 	})

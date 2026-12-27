@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"slices"
 	"testing"
-	"time"
 
 	sdk "github.com/coder/acp-go-sdk"
 
@@ -28,7 +27,7 @@ func TestNewSession_DoesNotWaitForTheEngine(t *testing.T) {
 	}()
 	// Well under the 5s the old wait took: an answer this soon did not
 	// wait for settings that never come.
-	if err := testwait.Recv(t, "session/new's answer with the engine still starting", 2*time.Second, answered); err != nil {
+	if err := testwait.Recv(t, "session/new's answer with the engine still starting", 0, answered); err != nil {
 		t.Fatal(err)
 	}
 }

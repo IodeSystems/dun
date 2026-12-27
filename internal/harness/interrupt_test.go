@@ -11,6 +11,8 @@ import (
 	"github.com/iodesystems/agentkit/agent"
 	"github.com/iodesystems/agentkit/llm"
 	"github.com/iodesystems/dun/internal/mcpserver"
+
+	"github.com/iodesystems/dun/internal/testwait"
 )
 
 // roundFn is one round of a scripted model: it writes chunks to out and
@@ -71,7 +73,7 @@ func thinkThenHang(reasoning, content string, started chan<- struct{}) roundFn {
 		<-ctx.Done()
 		select {
 		case out <- llm.StreamChunk{Error: ctx.Err().Error()}:
-		case <-time.After(time.Second):
+		case <-time.After(time.Second): // testlint:timer the fake stream stops offering its error; not a deadline
 		}
 	}
 }
@@ -120,7 +122,7 @@ func waitErr(t *testing.T, ch <-chan error) error {
 	select {
 	case err := <-ch:
 		return err
-	case <-time.After(5 * time.Second):
+	case <-testwait.After(t):
 		t.Fatal("the turn did not end after the interrupt")
 		return nil
 	}

@@ -19,6 +19,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/iodesystems/dun/internal/testwait"
 )
 
 // fakeDNS: example.com and example.org take mail (MX); a.example.net has
@@ -244,7 +246,7 @@ func TestRedeemBindsUserAndRevokeUser(t *testing.T) {
 	// carl's host was dropped; a later invite for carl admits nothing.
 	select {
 	case <-h.Done():
-	case <-time.After(3 * time.Second):
+	case <-testwait.After(t):
 		t.Fatal("a revoked user's host stayed on")
 	}
 	if _, err := r.host(devA); !errors.Is(err, ErrNotAdmitted) {

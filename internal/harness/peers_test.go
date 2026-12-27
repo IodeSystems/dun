@@ -4,7 +4,8 @@ import (
 	"context"
 	"strings"
 	"testing"
-	"time"
+
+	"github.com/iodesystems/dun/internal/testwait"
 )
 
 type fakePeers struct {
@@ -31,7 +32,7 @@ func TestPeerMessage_BusyLiftsAndFreesAWait(t *testing.T) {
 	h.PeerMessage("20261021-230000", "raglit:230000", "is the index rebuilt?", true)
 	select {
 	case <-wait:
-	case <-time.After(time.Second):
+	case <-testwait.After(t):
 		t.Fatal("a peer message must free a wait")
 	}
 	out := h.liftQueued("tool output")

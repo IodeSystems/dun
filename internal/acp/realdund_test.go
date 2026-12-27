@@ -228,7 +228,7 @@ func waitPromptFor(t *testing.T, ch chan promptResult, d time.Duration) promptRe
 	select {
 	case r := <-ch:
 		return r
-	case <-time.After(d):
+	case <-testwait.After(t):
 		t.Fatal("the prompt was not answered")
 	}
 	return promptResult{}
@@ -257,7 +257,7 @@ func TestRealDundPendingUpgrade(t *testing.T) {
 	if err := d1.svc.RequestUpgrade("/x/dun", "v2"); err != nil {
 		t.Fatal(err)
 	}
-	if !testwait.Within(0, func() bool {
+	if !testwait.Eventually(t, func() bool {
 		st := d1.svc.UpgradeStatus()
 		return st != nil && len(st.Waiting) == 1
 	}) {
@@ -273,7 +273,7 @@ func TestRealDundPendingUpgrade(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if took := time.Since(start); took > 3*time.Second {
+	if took := time.Since(start); took > 20*time.Second { // waiting on the other turn would hang: well under that, and a busy box is slow
 		t.Errorf("session/new took %s", took)
 	}
 	if !hasOption(res.ConfigOptions, optModel) || !hasOption(res.ConfigOptions, optEffort) {
@@ -298,7 +298,7 @@ func TestRealDundPendingUpgrade(t *testing.T) {
 	}
 	select {
 	case <-d1.svc.UpgradeReady():
-	case <-time.After(15 * time.Second):
+	case <-testwait.After(t):
 		t.Fatal("dund never restarted")
 	}
 	d1.stop()
@@ -336,7 +336,7 @@ func TestRealDundIdleUpgradeWaitsForNothing(t *testing.T) {
 	}
 	select {
 	case <-d1.svc.UpgradeReady():
-	case <-time.After(5 * time.Second):
+	case <-testwait.After(t):
 		t.Fatalf("an idle dund's upgrade waits: %+v", d1.svc.UpgradeStatus())
 	}
 }

@@ -21,7 +21,7 @@ func woken(t *testing.T, sw *sockWatch, what string) {
 	t.Helper()
 	select {
 	case <-sw.wake():
-	case <-time.After(testwait.Limit):
+	case <-testwait.After(t):
 		t.Fatalf("no wake: %s", what)
 	}
 }

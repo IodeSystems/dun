@@ -39,7 +39,7 @@ func TestHostShell_CloseLeavesBackgroundedProcess(t *testing.T) {
 	// and kill(pid, 0) succeeds on a zombie: read its state instead.
 	// The shell's end is the sync point: a kill that reached the background
 	// process too came with it.
-	if !testwait.Within(2*time.Second, func() bool { return !running(shPid) }) {
+	if !testwait.Eventually(t, func() bool { return !running(shPid) }) {
 		t.Fatalf("shell pid %d still alive after Close", shPid)
 	}
 	testwait.Never(t, fmt.Sprintf("backgrounded pid %d killed by Close", bg), 100*time.Millisecond, func() bool { return !running(bg) })

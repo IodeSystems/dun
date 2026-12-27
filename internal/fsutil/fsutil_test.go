@@ -17,7 +17,7 @@ func TestLockFileContext(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 250*time.Millisecond)
+	ctx, cancel := context.WithTimeout(context.Background(), 250*time.Millisecond) // testlint:timer the deadline LockFileContext must honour is what is tested
 	defer cancel()
 	if _, err := LockFileContext(ctx, p); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("held: %v", err)

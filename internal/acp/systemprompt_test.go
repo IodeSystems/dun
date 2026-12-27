@@ -162,11 +162,11 @@ func TestSystemPromptHeldBeforeOpen(t *testing.T) {
 	if got := r.waitRulesText(); got != "be brief" {
 		t.Fatalf("rules-text = %q", got)
 	}
-	testwait.Recv(t, "session/new waiting for the engine to hold the instructions", 5*time.Second, waiting)
+	testwait.Recv(t, "session/new waiting for the engine to hold the instructions", 0, waiting)
 	testwait.Never(t, "session/new answering before the engine held the instructions", 300*time.Millisecond,
 		func() bool { return len(done) > 0 })
 	close(hold)
-	o := testwait.Recv(t, "session/new", 5*time.Second, done)
+	o := testwait.Recv(t, "session/new", 0, done)
 	if o.err != nil {
 		t.Fatal(o.err)
 	}

@@ -22,7 +22,7 @@ func slowDundHarness(t *testing.T, hold time.Duration, calls *atomic.Int32) *Har
 	h.cfg.OAuthBroker = func(ctx context.Context, req oauth.Request) (oauth.Result, error) {
 		calls.Add(1)
 		select {
-		case <-time.After(hold):
+		case <-time.After(hold): // testlint:timer the fake auth status's latency, what the benchmark measures
 		case <-ctx.Done():
 		}
 		return oauth.Result{Status: oauth.Status{LoggedIn: true, Fresh: true}}, nil
@@ -58,7 +58,7 @@ func TestServers_AuthDoesNotBlockOnSlowDund(t *testing.T) {
 			t.Errorf("%s: first call %q", s.ID, s.Auth)
 		}
 	}
-	testwait.Until(t, "the auth refreshes", 10*time.Second, func() bool { return authSettled(h, 2) })
+	testwait.Until(t, "the auth refreshes", 0, func() bool { return authSettled(h, 2) })
 	for _, s := range h.Servers() {
 		if s.Auth != "oauth: logged in" {
 			t.Errorf("%s: later call %q", s.ID, s.Auth)
@@ -82,7 +82,7 @@ func TestServers_AuthRefreshShared(t *testing.T) {
 	}
 	// The callers' refreshes go on after they return: once none is in
 	// flight, every dund call they made is counted.
-	testwait.Until(t, "the auth refreshes", 10*time.Second, func() bool { return authSettled(h, 2) })
+	testwait.Until(t, "the auth refreshes", 0, func() bool { return authSettled(h, 2) })
 	if n := calls.Load(); n != 2 {
 		t.Errorf("dund asked %d times for 2 servers by 5 callers", n)
 	}

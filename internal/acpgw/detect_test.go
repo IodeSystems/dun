@@ -116,7 +116,7 @@ func TestDetect(t *testing.T) {
 	d.NeedsModel = func() string { return "dun needs a model: run `dun --setup` on the host" }
 	t0 := time.Now()
 	rows := d.Detect(context.Background(), Config{}, false)
-	if el := time.Since(t0); el > 8*time.Second {
+	if el := time.Since(t0); el > 30*time.Second { // the hanging agent hangs for ever: well under that, and a busy box is slow
 		t.Fatalf("detection took %s: the hanging agent was not cut off", el)
 	}
 	m := byID(rows)
@@ -158,7 +158,7 @@ func TestDetect(t *testing.T) {
 	for _, line := range strings.Split(strings.TrimSpace(readFile(t, log)), "\n") {
 		pid := strings.Fields(line)[0]
 		var out []byte
-		if !testwait.Within(0, func() bool {
+		if !testwait.Eventually(t, func() bool {
 			out, _ = exec.Command("ps", "-o", "stat=", "-p", pid).Output()
 			st := strings.TrimSpace(string(out))
 			return st == "" || strings.HasPrefix(st, "Z")

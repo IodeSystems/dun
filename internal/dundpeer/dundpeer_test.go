@@ -78,7 +78,7 @@ func (d *testDund) listen(addr string) {
 	var ln net.Listener
 	var err error
 	// A port just let go may take a moment to bind again.
-	if !testwait.Within(5*time.Second, func() bool { ln, err = net.Listen("tcp", addr); return err == nil }) {
+	if !testwait.Eventually(d.t, func() bool { ln, err = net.Listen("tcp", addr); return err == nil }) {
 		d.t.Fatal(err)
 	}
 	mux := http.NewServeMux()
@@ -100,7 +100,7 @@ func (d *testDund) restart() {
 
 func eventually(t *testing.T, what string, f func() bool) {
 	t.Helper()
-	testwait.Until(t, what, 10*time.Second, f)
+	testwait.Until(t, what, 0, f)
 }
 
 func state(m *Manager, name string) string {
@@ -335,7 +335,7 @@ func rawHS(t *testing.T, c Conn, name string, k ed25519.PrivateKey) (Conn, trans
 		Commit: commitment(hsVersion, hsOffer, name, pub, tr.dNonce, tr.dEph)}); err != nil {
 		t.Fatal(err)
 	}
-	_ = c.SetReadDeadline(time.Now().Add(hsWait))
+	_ = c.SetReadDeadline(testwait.Deadline(t))
 	b, err := c.ReadMsg()
 	if err != nil {
 		t.Fatal(err)
@@ -485,7 +485,7 @@ func TestUnpairClosesLink(t *testing.T) {
 	}
 	select {
 	case <-l.Done():
-	case <-time.After(5 * time.Second):
+	case <-testwait.After(t):
 		t.Fatal("the link stayed up")
 	}
 	if len(b.m.Peers()) != 0 {

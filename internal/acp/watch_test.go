@@ -14,6 +14,8 @@ import (
 	sdk "github.com/coder/acp-go-sdk"
 
 	"github.com/iodesystems/dun/proto"
+
+	"github.com/iodesystems/dun/internal/testwait"
 )
 
 // nextClient is the next client_state the bridge sent dund.
@@ -22,7 +24,7 @@ func (f *fakeDund) nextClient() proto.ClientState {
 	select {
 	case c := <-f.clients:
 		return c
-	case <-time.After(5 * time.Second):
+	case <-testwait.After(f.t):
 		f.t.Fatal("no client_state from the bridge")
 	}
 	return proto.ClientState{}

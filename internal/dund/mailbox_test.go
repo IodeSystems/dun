@@ -9,12 +9,14 @@ import (
 	"time"
 
 	"github.com/iodesystems/dun/proto"
+
+	"github.com/iodesystems/dun/internal/testwait"
 )
 
 // recv is b's next message, as the server's listener loop takes it.
 func recv(t *testing.T, b *mailbox) proto.MsgIn {
 	t.Helper()
-	deadline := time.After(2 * time.Second)
+	deadline := testwait.After(t)
 	for {
 		b.mu.Lock()
 		for i, m := range b.msgs {

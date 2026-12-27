@@ -7,11 +7,12 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"time"
 
 	sdk "github.com/coder/acp-go-sdk"
 
 	"github.com/iodesystems/dun/proto"
+
+	"github.com/iodesystems/dun/internal/testwait"
 )
 
 // nextOffer is the next offer the bridge sent its engine.
@@ -28,7 +29,7 @@ func (f *fakeDund) nextOffer() proto.EditorOffer {
 			f.t.Fatal(err)
 		}
 		return o
-	case <-time.After(5 * time.Second):
+	case <-testwait.After(f.t):
 		f.t.Fatal("no editor offer")
 	}
 	return proto.EditorOffer{}
@@ -82,7 +83,7 @@ func (f *fakeDund) nextFsReply() proto.EditorFsReply {
 				f.t.Fatal(err)
 			}
 			return r
-		case <-time.After(5 * time.Second):
+		case <-testwait.After(f.t):
 			f.t.Fatal("no fs reply")
 		}
 	}

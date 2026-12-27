@@ -166,7 +166,7 @@ func limitsPhase1(t *testing.T) {
 			failed := false
 			payload := strings.Repeat("x", tc.size)
 			for i := 0; i < tc.calls && !failed; i++ {
-				ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+				ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second) // testlint:timer a call over the limit must fail: a slow one fails too, so load cannot fail the test
 				_, err := l.Call(ctx, "test.echo", payload)
 				cancel()
 				if err != nil {
@@ -312,7 +312,7 @@ func eventuallyLink(t *testing.T, h *host, name string) *dundpeer.Link {
 
 func eventually(t *testing.T, what string, f func() bool) {
 	t.Helper()
-	testwait.Until(t, what, 10*time.Second, f)
+	testwait.Until(t, what, 0, f)
 }
 
 func contains(ss []string, s string) bool {

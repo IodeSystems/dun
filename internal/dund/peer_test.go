@@ -21,7 +21,7 @@ func init() {
 func waitRecord(t *testing.T, sp *fakeSpawner, prefix string) string {
 	t.Helper()
 	var got string
-	if !testwait.Within(0, func() bool {
+	if !testwait.Eventually(t, func() bool {
 		for _, r := range sp.received() {
 			if strings.HasPrefix(r, prefix) {
 				got = r

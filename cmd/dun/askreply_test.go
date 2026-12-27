@@ -6,10 +6,11 @@ import (
 	"encoding/json"
 	"io"
 	"testing"
-	"time"
 
 	"github.com/iodesystems/dun/internal/harness"
 	"github.com/iodesystems/dun/proto"
+
+	"github.com/iodesystems/dun/internal/testwait"
 )
 
 // askRig is engineAsk over an input stream the test writes and an
@@ -52,7 +53,7 @@ func (r *askRig) write(cmd any) {
 
 func (r *askRig) next(typ string) map[string]any {
 	r.t.Helper()
-	deadline := time.After(10 * time.Second)
+	deadline := testwait.After(r.t)
 	for {
 		select {
 		case ev := <-r.events:
@@ -88,7 +89,7 @@ func TestEngineAsk_ChatReplyAnswers(t *testing.T) {
 		if g.err != nil || g.out != harness.AskReplied+"what would Postgres cost us?" {
 			t.Fatalf("answer %q %v", g.out, g.err)
 		}
-	case <-time.After(10 * time.Second):
+	case <-testwait.After(t):
 		t.Fatal("the message did not answer the question")
 	}
 	if e := r.next("user"); e["content"] != "what would Postgres cost us?" || e["queued"] == true {

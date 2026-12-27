@@ -169,7 +169,7 @@ func TestProjectsMark(t *testing.T) {
 func waitLog(t *testing.T, s *Server, sid string, what string, f func(m msg) bool) msg {
 	t.Helper()
 	var found msg
-	if !testwait.Within(0, func() bool {
+	if !testwait.Eventually(t, func() bool {
 		a := s.agents["fake"]
 		a.mu.Lock()
 		var log []msg
@@ -385,7 +385,7 @@ func TestStartupAndTeardown(t *testing.T) {
 		t.Fatalf("finishing: %+v", n)
 	}
 	waitLog(t, s, r.SessionID, "the teardown block", func(m msg) bool { c, _ := chunkOf(m); return c.Instr["kind"] == "teardown" })
-	if !testwait.Within(0, func() bool { return nodeAt(projectTree(t, hs), r.Path).Sessions[0].State == "asking" }) {
+	if !testwait.Eventually(t, func() bool { return nodeAt(projectTree(t, hs), r.Path).Sessions[0].State == "asking" }) {
 		t.Fatalf("not asking: %+v", nodeAt(projectTree(t, hs), r.Path).Sessions)
 	}
 	// A desk opens the session, gets the question, answers it.
@@ -419,7 +419,7 @@ func TestStartupAndTeardown(t *testing.T) {
 	projectCall(t, hs, "POST", "/projects/status", map[string]string{"path": r3.Path, "action": "done"})
 	waitLog(t, s, r3.SessionID, "the overriding teardown", func(m msg) bool { c, _ := chunkOf(m); return c.Text == "tidied" })
 	var stalled *ProjectNode
-	if !testwait.Within(0, func() bool {
+	if !testwait.Eventually(t, func() bool {
 		stalled = nodeAt(projectTree(t, hs), r3.Path)
 		n := stalled
 		return n.Status == statusFinishing && n.Teardown != nil && n.Teardown.Stalled && strings.HasSuffix(n.Teardown.From, "two/AGENTS.md")

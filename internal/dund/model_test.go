@@ -5,7 +5,6 @@ import (
 	"path/filepath"
 	"slices"
 	"testing"
-	"time"
 
 	"github.com/iodesystems/dun/internal/hostmodel"
 	"github.com/iodesystems/dun/internal/testwait"
@@ -59,7 +58,7 @@ func (f *follower) apply(rep proto.ModelReply) {
 // until applies batches until ok holds.
 func (f *follower) until(what string, ok func(*proto.AskView) bool) {
 	f.t.Helper()
-	deadline := time.After(testwait.Limit)
+	deadline := testwait.After(f.t)
 	for !ok(askOf(f.t, f.recs, f.id)) {
 		select {
 		case b, open := <-f.sub.C():
@@ -126,7 +125,7 @@ func TestModelGapOrNewEpochGivesASnapshot(t *testing.T) {
 	}
 	writePlan(t, ws, id, "doing") // on disk, no event of its own: the file watch sees it
 	var rep proto.ModelReply
-	testwait.Until(t, "the plan's changes", testwait.Limit, func() bool {
+	testwait.Until(t, "the plan's changes", 0, func() bool {
 		rep = svc.ModelGet(alice, proto.ModelGet{Since: first.Seq, Epoch: first.Epoch})
 		return !rep.Snapshot && len(rep.Deltas) > 0
 	})

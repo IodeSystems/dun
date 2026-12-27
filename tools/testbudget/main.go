@@ -4,7 +4,7 @@
 // numbers it was set from.
 //
 //	testbudget text < go-test.json
-//	testbudget report [-budget 20s] [-allow FILE] [-top 10] FILE...
+//	testbudget report [-budget 20s] [-allow FILE] [-top 10] [-load-start "1.0 2.0 3.0"] FILE...
 //
 // text prints what go test would have printed without -json: each event's
 // Output, and any line that is not JSON as it came. So a caller can run
@@ -18,6 +18,13 @@
 // a reason, which is required; a line naming a test that no longer goes
 // over the budget is said, so the list does not outlive its reasons. A
 // cached result (elapsed 0) is never over.
+//
+// Beside the slowest tests it prints the box's load average at the start
+// of the run (-load-start, as gotest.sh read /proc/loadavg) and at the end
+// (/proc/loadavg now), so an over is read against load (Carl, 2026-12-26:
+// "We want fast tests and fast build/gen steps, but we need to be
+// reasonable about loaded systems"): speed is measured, not a pass/fail on
+// a busy box.
 package main
 
 import (
@@ -57,6 +64,7 @@ func main() {
 		budget := fs.Duration("budget", 30*time.Second, "the most one top-level test may take")
 		allow := fs.String("allow", "", "allowlist file: \"pkg Test  # why\" a line")
 		top := fs.Int("top", 10, "how many packages and tests to list")
+		loadStart := fs.String("load-start", "", "the load average at the run's start (/proc/loadavg's first three fields)")
 		_ = fs.Parse(os.Args[2:])
 		var al map[string]string
 		if *allow != "" {
@@ -76,7 +84,7 @@ func main() {
 			evs = append(evs, parse(fh)...)
 			fh.Close()
 		}
-		if !report(os.Stdout, evs, *budget, al, *top) {
+		if !report(os.Stdout, evs, *budget, al, *top, loadLine(*loadStart, loadavg())) {
 			os.Exit(1)
 		}
 	default:
@@ -214,7 +222,38 @@ type timing struct {
 
 // report prints the slowest packages and top-level tests and says whether
 // every test kept to the budget.
-func report(w io.Writer, evs []event, budget time.Duration, allow map[string]string, top int) bool {
+// loadavgFile is where the load average is read (Linux; elsewhere none).
+var loadavgFile = "/proc/loadavg"
+
+// loadavg is the 1, 5 and 15 minute load averages now, "" when unknown.
+func loadavg() string {
+	b, err := os.ReadFile(loadavgFile)
+	if err != nil {
+		return ""
+	}
+	f := strings.Fields(string(b))
+	if len(f) < 3 {
+		return ""
+	}
+	return strings.Join(f[:3], " ")
+}
+
+// loadLine says the load at the start and the end, "" when neither is known.
+func loadLine(start, end string) string {
+	if start == "" && end == "" {
+		return ""
+	}
+	return fmt.Sprintf("load average (1, 5, 15 min) at the start %s, at the end %s", or(start, "unknown"), or(end, "unknown"))
+}
+
+func or(a, b string) string {
+	if a != "" {
+		return a
+	}
+	return b
+}
+
+func report(w io.Writer, evs []event, budget time.Duration, allow map[string]string, top int, load string) bool {
 	// A sharded package ends several times: its time is its slowest shard.
 	pkgs := map[string]float64{}
 	var tests []timing
@@ -250,6 +289,9 @@ func report(w io.Writer, evs []event, budget time.Duration, allow map[string]str
 		fmt.Fprintf(w, "  %7.1fs  %s\n", p.secs, p.pkg)
 	}
 	fmt.Fprintf(w, "testbudget: the %d slowest tests\n", min(top, len(tests)))
+	if load != "" {
+		fmt.Fprintf(w, "testbudget: %s: read a slow test against it\n", load)
+	}
 	for _, t := range tests[:min(top, len(tests))] {
 		fmt.Fprintf(w, "  %7.2fs  %s %s\n", t.secs, t.pkg, t.test)
 	}

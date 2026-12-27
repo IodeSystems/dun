@@ -547,7 +547,7 @@ func TestFormErrorWaitsForAnotherDesk(t *testing.T) {
 	refuse(d1, q1.ID)
 	refuse(d2, q2.ID)
 	var asks []askRow
-	testwait.Until(t, "the refused form listed as a live ask", 5*time.Second, func() bool {
+	testwait.Until(t, "the refused form listed as a live ask", 0, func() bool {
 		_, out := call(t, hs, "GET", "/plans", nil)
 		b, _ := json.Marshal(out)
 		var got struct {

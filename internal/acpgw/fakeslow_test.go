@@ -70,7 +70,7 @@ func (f *fakeSlow) start(id json.RawMessage, sid string, secs int) {
 		reason := "end_turn"
 		tick := time.NewTicker(250 * time.Millisecond)
 		defer tick.Stop()
-		end := time.After(time.Duration(secs) * time.Second)
+		end := time.After(time.Duration(secs) * time.Second) // testlint:timer the fake agent's own run length
 	run:
 		for i := 1; ; i++ {
 			select {

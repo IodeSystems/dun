@@ -50,7 +50,7 @@ func TestFirstFrame_DrawsBeforeTheAttachAnswers(t *testing.T) {
 	e := newEmu(w, h)
 	fed := 0
 	var screen string
-	testwait.Within(3*time.Second, func() bool {
+	testwait.Eventually(t, func() bool {
 		b := out.bytes()
 		if len(b) > fed {
 			e.feed(t, b[fed:])
@@ -78,7 +78,7 @@ func TestFirstFrame_DrawsBeforeTheAttachAnswers(t *testing.T) {
 	p.Send(tea.KeyPressMsg{Code: 'c', Mod: tea.ModCtrl})
 	select {
 	case <-done:
-	case <-time.After(3 * time.Second):
+	case <-testwait.After(t):
 		t.Fatal("ctrl+c did not quit while the attach was waiting")
 	}
 }

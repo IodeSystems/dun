@@ -120,7 +120,7 @@ func TestSetEffort(t *testing.T) {
 		if current(out.ConfigOptions, optEffort) != "1.0" || current(out.ConfigOptions, optModel) != "a/m1" {
 			t.Fatalf("answer %+v", out.ConfigOptions)
 		}
-	case <-time.After(5 * time.Second):
+	case <-testwait.After(t):
 		t.Fatal("set_config_option not answered")
 	}
 	if u := configUpdates(r); len(u) != 0 {
@@ -150,7 +150,7 @@ func TestSetModel(t *testing.T) {
 		if current(out.ConfigOptions, optModel) != "b/x" {
 			t.Fatalf("answer %+v", out.ConfigOptions)
 		}
-	case <-time.After(5 * time.Second):
+	case <-testwait.After(t):
 		t.Fatal("set_config_option not answered")
 	}
 }
@@ -165,7 +165,7 @@ func TestConfigUpdateFromElsewhere(t *testing.T) {
 	r.d.emit(effortCommands("default"))
 	r.d.emit(&proto.Settings{Model: "org/m2", URL: "http://a", Provider: "a", Effort: "default"})
 	var got [][]sdk.SessionConfigOption
-	testwait.Within(0, func() bool {
+	testwait.Eventually(t, func() bool {
 		got = append(got, configUpdates(r)...)
 		return len(got) >= 2
 	})
@@ -211,7 +211,7 @@ func TestSetConfigSameValue(t *testing.T) {
 	select {
 	case c := <-r.d.cmds:
 		t.Errorf("sent %s", c.Type)
-	case <-time.After(100 * time.Millisecond):
+	case <-time.After(100 * time.Millisecond): // testlint:timer a window: nothing happens within it
 	}
 }
 
@@ -237,7 +237,7 @@ func TestSetModelRefusedByDund(t *testing.T) {
 		if !errors.As(err, &re) || re.Code != -32603 {
 			t.Fatalf("want -32603, got %v", err)
 		}
-	case <-time.After(5 * time.Second):
+	case <-testwait.After(t):
 		t.Fatal("not answered")
 	}
 }

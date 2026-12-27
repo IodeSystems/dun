@@ -6,7 +6,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/iodesystems/dun/internal/harness"
 	"github.com/iodesystems/dun/internal/planfile"
@@ -65,12 +64,12 @@ func TestLive_DundHost(t *testing.T) {
 	if err := json.Unmarshal(op(proto.PlanLive{Op: proto.LiveList}).JSON, &list); err != nil || len(list.Items) != 4 {
 		t.Fatalf("items %+v %v", list.Items, err)
 	}
-	if !testwait.Within(5*time.Second, func() bool { return read("status.txt") == "red\n" }) {
+	if !testwait.Eventually(t, func() bool { return read("status.txt") == "red\n" }) {
 		r := op(proto.PlanLive{Op: proto.LiveRuns, Key: "status.txt"})
 		t.Fatalf("status.txt not rendered: %q; runs %s; items %+v", read("status.txt"), r.JSON, list.Items)
 	}
-	testwait.Until(t, "plan.mmd", 5*time.Second, func() bool { return strings.Contains(read("plan.mmd"), "wait for green") })
-	testwait.Until(t, "the watch's baseline", 5*time.Second, func() bool {
+	testwait.Until(t, "plan.mmd", 0, func() bool { return strings.Contains(read("plan.mmd"), "wait for green") })
+	testwait.Until(t, "the watch's baseline", 0, func() bool {
 		var it plansvc.LiveItem
 		_ = json.Unmarshal(op(proto.PlanLive{Op: proto.LiveItem, Key: "step-1"}).JSON, &it)
 		return it.Checked != "" && !it.Running
@@ -79,18 +78,18 @@ func TestLive_DundHost(t *testing.T) {
 		t.Fatal(err)
 	}
 	op(proto.PlanLive{Op: proto.LivePoke, Key: "step-1"})
-	testwait.Until(t, "the session woken", 10*time.Second, func() bool {
+	testwait.Until(t, "the session woken", 0, func() bool {
 		return hasReceived(sp, "waking notice "+from.id, "watch changed") && hasReceived(sp, "waking notice "+from.id, "close it when green")
 	})
 	op(proto.PlanLive{Op: proto.LiveEditScript, Key: "step-1", Text: "cat state.txt | wc -c"})
-	testwait.Until(t, "the control to the engine", 5*time.Second, func() bool {
+	testwait.Until(t, "the control to the engine", 0, func() bool {
 		return hasReceived(sp, "control "+from.id+": plan-field", `"value":"cat state.txt | wc -c"`)
 	})
 	op(proto.PlanLive{Op: proto.LiveRaw, Key: "notes.md", Text: "mine\n"})
 	if read("notes.md") != "mine\n" {
 		t.Fatalf("notes.md: %q", read("notes.md"))
 	}
-	testwait.Until(t, "the raw edit told", 5*time.Second, func() bool { return hasReceived(sp, "", "artifact notes.md edited by you") })
+	testwait.Until(t, "the raw edit told", 0, func() bool { return hasReceived(sp, "", "artifact notes.md edited by you") })
 	if r := op(proto.PlanLive{Op: proto.LiveFile, Key: "plan.mmd"}); !strings.HasPrefix(string(r.Data), "flowchart TD") {
 		t.Fatalf("plan.mmd: %q", r.Data)
 	}

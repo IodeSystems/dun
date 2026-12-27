@@ -195,7 +195,7 @@ func TestSettle_PresenceRestartsTimer(t *testing.T) {
 		}
 	}
 	fireSettle(h) // the last start's delay ends
-	testwait.Recv(t, "the wake after the pings stopped", 2*time.Second, h.Wake())
+	testwait.Recv(t, "the wake after the pings stopped", 0, h.Wake())
 	if n := settleQueued(h); n != 1 {
 		t.Errorf("queued %d settle prompts, want 1", n)
 	}
@@ -213,7 +213,7 @@ func TestSettle_FiresOnceAndDoesNotRearm(t *testing.T) {
 	}
 	select {
 	case <-h.Wake():
-	case <-time.After(2 * time.Second):
+	case <-testwait.After(t):
 		t.Fatal("no wake")
 	}
 	if n := settleQueued(h); n != 1 {
@@ -316,7 +316,7 @@ func TestSettle_MessageDuringSettleTurnRearms(t *testing.T) {
 	}
 	select {
 	case <-h.Wake():
-	case <-time.After(2 * time.Second):
+	case <-testwait.After(t):
 		t.Fatal("no wake")
 	}
 	h.settle.mu.Lock()

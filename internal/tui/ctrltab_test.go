@@ -6,10 +6,11 @@ import (
 	"io"
 	"strings"
 	"testing"
-	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+
+	"github.com/iodesystems/dun/internal/testwait"
 )
 
 // ctrl+tab types a tab, plain tab moves between zones (USER 2026-10-23).
@@ -36,7 +37,7 @@ func (k *keyRec) View() tea.View { return tea.NewView("") }
 // decodeKeys runs raw terminal bytes through Bubble Tea's own decoder.
 func decodeKeys(t *testing.T, in string) []tea.Msg {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithDeadline(context.Background(), testwait.Deadline(t))
 	defer cancel()
 	rec := &keyRec{}
 	p := tea.NewProgram(rec, tea.WithInput(strings.NewReader(in+"\x11")), // ctrl+q ends it

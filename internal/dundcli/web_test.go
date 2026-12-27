@@ -40,7 +40,7 @@ func runDund(t *testing.T, l *loader, flagAddr string) (stop func()) {
 	go func() { done <- serve(ctx, l, "/bin/true", flagAddr) }()
 	// An answer, not a connect: the socket is bound before the web
 	// listener starts, and answered only after.
-	if !testwait.Within(10*time.Second, func() bool {
+	if !testwait.Eventually(t, func() bool {
 		_, err := webSetLive(l.socket(), proto.WebSet{})
 		return err == nil
 	}) {
@@ -59,7 +59,7 @@ func runDund(t *testing.T, l *loader, flagAddr string) (stop func()) {
 			if err != nil {
 				t.Errorf("serve: %v", err)
 			}
-		case <-time.After(20 * time.Second):
+		case <-testwait.After(t):
 			t.Error("dund did not stop")
 		}
 	}

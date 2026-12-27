@@ -8,6 +8,8 @@ import (
 	sdk "github.com/coder/acp-go-sdk"
 
 	"github.com/iodesystems/dun/proto"
+
+	"github.com/iodesystems/dun/internal/testwait"
 )
 
 // restartRig is a rig with a session whose prompt "go" is mid-turn, on a
@@ -33,7 +35,7 @@ func resubscribed(t *testing.T, r *rig) proto.Subscribe {
 	case s := <-r.d.subscribes:
 		r.barrier() // the snapshot, written before it, is handled
 		return s
-	case <-time.After(5 * time.Second):
+	case <-testwait.After(t):
 		t.Fatal("the bridge did not subscribe again")
 	}
 	return proto.Subscribe{}
@@ -200,7 +202,7 @@ func TestCancelHeldPrompt(t *testing.T) {
 			if res.stop != sdk.StopReasonCancelled || res.err != nil {
 				t.Fatalf("prompt: %+v", res)
 			}
-		case <-time.After(within):
+		case <-testwait.After(t):
 			t.Fatal("the cancel was not answered")
 		}
 	}

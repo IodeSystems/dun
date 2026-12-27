@@ -11,7 +11,6 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"time"
 
 	"github.com/iodesystems/dun/internal/acpgw"
 	"github.com/iodesystems/dun/internal/testwait"
@@ -68,7 +67,7 @@ func TestReviewWritesNothingInTheFolder(t *testing.T) {
 
 	harnessLog := filepath.Join(gw.Home, "reviews", "harness.log")
 	projectLog := filepath.Join(cwd, ".dun", "reviews.log")
-	testwait.Until(t, "both reviews' log lines", 3*time.Minute, func() bool {
+	testwait.Until(t, "both reviews' log lines", 0, func() bool {
 		h, _ := os.ReadFile(harnessLog)
 		p, _ := os.ReadFile(projectLog)
 		return len(h) > 0 && len(p) > 0

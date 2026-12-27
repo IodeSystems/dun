@@ -100,7 +100,7 @@ func TestPlanSlots_SixteenOwnersRunThreeAtOnce(t *testing.T) {
 	if d := time.Since(t0); d > 10*time.Second {
 		t.Fatalf("16 spawns took %s", d)
 	}
-	if !testwait.Within(10*time.Second, func() bool {
+	if !testwait.Eventually(t, func() bool {
 		for _, id := range ids {
 			if !kickedOff(sp, id) {
 				return false
@@ -148,7 +148,7 @@ func TestPlanSlots_QueuedBehindAWorkingOwnerAndItsFolder(t *testing.T) {
 	sp.untilRuns.Store(true)
 	folder := t.TempDir()
 	a := spawnOwner(t, svc, from, proto.PlanSpawnReq{Folder: folder}).ID
-	testwait.Until(t, "a's kickoff", 5*time.Second, func() bool { return kickedOff(sp, a) })
+	testwait.Until(t, "a's kickoff", 0, func() bool { return kickedOff(sp, a) })
 	b := spawnOwner(t, svc, from, proto.PlanSpawnReq{Folder: folder})
 	if !strings.Contains(b.Sent, "It is queued: another plan owner works in "+folder) {
 		t.Fatalf("b's note: %q", b.Sent)
@@ -158,7 +158,7 @@ func TestPlanSlots_QueuedBehindAWorkingOwnerAndItsFolder(t *testing.T) {
 	}
 	// Its own worktree: not held to the folder rule.
 	w := spawnOwner(t, svc, from, proto.PlanSpawnReq{Folder: folder, Args: []string{"--worktree"}}).ID
-	testwait.Until(t, "the worktree owner's kickoff", 5*time.Second, func() bool { return kickedOff(sp, w) })
+	testwait.Until(t, "the worktree owner's kickoff", 0, func() bool { return kickedOff(sp, w) })
 	// The cap: a and w run; c waits too.
 	c := spawnOwner(t, svc, from, proto.PlanSpawnReq{Folder: t.TempDir()}).ID
 	if !strings.Contains(spawnOwner(t, svc, from, proto.PlanSpawnReq{Folder: t.TempDir()}).Sent, "It is queued: 2 plan owners are running (plans.running 2)") {
@@ -179,15 +179,15 @@ func TestPlanSlots_QueuedBehindAWorkingOwnerAndItsFolder(t *testing.T) {
 	if err := svc.Send(alice, a, proto.NewCommand("", &proto.User{Content: "untildone"})); err != nil {
 		t.Fatal(err)
 	}
-	testwait.Until(t, "b's kickoff", 5*time.Second, func() bool { return kickedOff(sp, b.ID) })
+	testwait.Until(t, "b's kickoff", 0, func() bool { return kickedOff(sp, b.ID) })
 	planOpen(t, folder, b.ID)
 	if ses, _ := svc.Get(alice, a); ses.loaded() {
-		testwait.Until(t, "a's engine stopped", 5*time.Second, func() bool { return !ses.loaded() })
+		testwait.Until(t, "a's engine stopped", 0, func() bool { return !ses.loaded() })
 	}
 	if p, ok := openPlan(svc, b.ID); !ok || p.Queued {
 		t.Fatalf("b's plan row once it runs: %+v", p)
 	}
-	if !testwait.Within(200*time.Millisecond, func() bool { return !kickedOff(sp, c) }) {
+	if !testwait.Eventually(t, func() bool { return !kickedOff(sp, c) }) {
 		t.Fatal("c started past the cap")
 	}
 }
@@ -199,7 +199,7 @@ func TestPlanSlots_QueueOutlivesARestart(t *testing.T) {
 	svc, sp, from := planSvc(t)
 	sp.untilRuns.Store(true)
 	a := spawnOwner(t, svc, from, proto.PlanSpawnReq{Folder: t.TempDir()}).ID
-	testwait.Until(t, "a's kickoff", 5*time.Second, func() bool { return kickedOff(sp, a) })
+	testwait.Until(t, "a's kickoff", 0, func() bool { return kickedOff(sp, a) })
 	b := spawnOwner(t, svc, from, proto.PlanSpawnReq{Folder: t.TempDir()}).ID
 	dir := svc.dir
 	svc.Close()
@@ -209,7 +209,7 @@ func TestPlanSlots_QueueOutlivesARestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(svc2.Close)
-	testwait.Until(t, "b's kickoff after the restart", 5*time.Second, func() bool { return kickedOff(sp2, b) })
+	testwait.Until(t, "b's kickoff after the restart", 0, func() bool { return kickedOff(sp2, b) })
 	got := slices.DeleteFunc(sp2.received(), func(r string) bool { return !strings.Contains(r, " "+b+": ") })
 	if len(got) != 4 || !strings.HasPrefix(got[0], "control "+b+": plan-owner") || !strings.HasPrefix(got[2], "control "+b+": until plan turns 20") {
 		t.Fatalf("b got: %q", got)
@@ -231,7 +231,7 @@ func TestPlanSlots_BudgetPausesAndAsks(t *testing.T) {
 		t.Fatalf("note: %q", rep.Sent)
 	}
 	id := rep.ID
-	testwait.Until(t, "the kickoff", 5*time.Second, func() bool { return kickedOff(sp, id) })
+	testwait.Until(t, "the kickoff", 0, func() bool { return kickedOff(sp, id) })
 	planOpen(t, folder, id)
 	ses, _ := svc.Get(alice, id)
 	if err := svc.Send(alice, id, proto.NewCommand("", &proto.User{Content: "spend 1.5"})); err != nil {
@@ -239,7 +239,7 @@ func TestPlanSlots_BudgetPausesAndAsks(t *testing.T) {
 	}
 	waitRecord(t, sp, "control "+id+": until off")
 	var ask proto.StepAsk
-	testwait.Until(t, "the budget ask", 5*time.Second, func() bool {
+	testwait.Until(t, "the budget ask", 0, func() bool {
 		for _, a := range svc.PlanList(alice).Asks {
 			if a.Session == id && a.Budget {
 				ask = a
@@ -255,7 +255,7 @@ func TestPlanSlots_BudgetPausesAndAsks(t *testing.T) {
 	if p, _ := openPlan(svc, id); p.Paused != "budget" || p.Spend == nil || *p.Spend != 1.5 || p.Budget != 1 || p.Asks != 1 {
 		t.Fatalf("the row: %+v", p)
 	}
-	testwait.Until(t, "the paused owner's engine stopped", 5*time.Second, func() bool { return !ses.loaded() })
+	testwait.Until(t, "the paused owner's engine stopped", 0, func() bool { return !ses.loaded() })
 	// dund's deliveries wait while it is paused.
 	if err := ses.send(proto.NewCommand("", &proto.User{Content: "[scheduled] later"})); err != nil {
 		t.Fatal(err)
@@ -282,7 +282,7 @@ func TestPlanSlots_BudgetPausesAndAsks(t *testing.T) {
 	if err := svc.Send(alice, id, proto.NewCommand("", &proto.User{Content: "spend 2.5"})); err != nil {
 		t.Fatal(err)
 	}
-	testwait.Until(t, "the second budget ask", 5*time.Second, func() bool {
+	testwait.Until(t, "the second budget ask", 0, func() bool {
 		for _, a := range svc.PlanList(alice).Asks {
 			if a.Session == id && a.Budget && a.ID != ask.ID {
 				ask = a
@@ -304,12 +304,12 @@ func TestPlanSlots_BudgetPausesAndAsks(t *testing.T) {
 	// No cost reported: it cannot trip, and says so.
 	folder2 := t.TempDir()
 	other := spawnOwner(t, svc, from, proto.PlanSpawnReq{Folder: folder2, Budget: &one}).ID
-	testwait.Until(t, "the other's kickoff", 5*time.Second, func() bool { return kickedOff(sp, other) })
+	testwait.Until(t, "the other's kickoff", 0, func() bool { return kickedOff(sp, other) })
 	planOpen(t, folder2, other)
 	if err := svc.Send(alice, other, proto.NewCommand("", &proto.User{Content: "spend none"})); err != nil {
 		t.Fatal(err)
 	}
-	testwait.Until(t, "spend unknown", 5*time.Second, func() bool {
+	testwait.Until(t, "spend unknown", 0, func() bool {
 		p, _ := openPlan(svc, other)
 		return p.SpendUnknown
 	})
@@ -325,10 +325,10 @@ func TestPlanSlots_BudgetOnce(t *testing.T) {
 	svc, sp, from := planSvc(t)
 	one := 1.0
 	id := spawnOwner(t, svc, from, proto.PlanSpawnReq{Folder: t.TempDir(), Budget: &one}).ID
-	testwait.Until(t, "the kickoff", 5*time.Second, func() bool { return kickedOff(sp, id) })
+	testwait.Until(t, "the kickoff", 0, func() bool { return kickedOff(sp, id) })
 	budgetAsk := func(not string) proto.StepAsk {
 		var ask proto.StepAsk
-		testwait.Until(t, "a budget ask", 5*time.Second, func() bool {
+		testwait.Until(t, "a budget ask", 0, func() bool {
 			for _, a := range svc.PlanList(alice).Asks {
 				if a.Session == id && a.Budget && a.ID != not {
 					ask = a

@@ -91,7 +91,7 @@ func indexAt(t *testing.T, h *Host, root string) *proto.RagIndexed {
 func waitStore(t *testing.T, h *Host, st *raglit.Store) {
 	t.Helper()
 	drainNow(t, h)
-	testwait.Until(t, "the store's queued jobs to end", 30*time.Second, func() bool {
+	testwait.Until(t, "the store's queued jobs to end", 0, func() bool {
 		busy := 0
 		for _, s := range []raglit.JobState{raglit.JobPending, raglit.JobRunning} {
 			js, err := st.Jobs(string(s), 100)

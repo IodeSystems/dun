@@ -59,7 +59,7 @@ func working(t *testing.T, svc *Service, job bool) string {
 
 func waitFor(t *testing.T, ok func() bool) {
 	t.Helper()
-	testwait.Until(t, "the condition", 5*time.Second, ok)
+	testwait.Until(t, "the condition", 0, ok)
 }
 
 // upgradePasses waits until the upgrade loop has made n whole passes
@@ -167,7 +167,7 @@ func TestUpgradePendingIsBroadcastAndFollowsTheWork(t *testing.T) {
 		if exe != "/x/dun" {
 			t.Fatalf("ready with %q", exe)
 		}
-	case <-time.After(5 * time.Second):
+	case <-testwait.After(t):
 		t.Fatal("never ready")
 	}
 	// Nothing was cut short. The session was told the upgrade was coming,
@@ -242,7 +242,7 @@ func TestUpgradeRequestWhilePendingRetargets(t *testing.T) {
 		if exe != "/y/dun" {
 			t.Fatalf("ready with %q", exe)
 		}
-	case <-time.After(5 * time.Second):
+	case <-testwait.After(t):
 		t.Fatal("never ready")
 	}
 	if err := svc.RequestUpgrade("/z/dun", "v4"); err == nil {
@@ -264,7 +264,7 @@ func TestUpgradeNowInterruptsRecordsAndResumes(t *testing.T) {
 	}
 	select {
 	case <-svc.UpgradeReady():
-	case <-time.After(5 * time.Second):
+	case <-testwait.After(t):
 		t.Fatal("never ready")
 	}
 	if !slices.Contains(sp.received(), "interrupt "+busy+": dund restarted into build v2 while this turn was running") {
@@ -329,7 +329,7 @@ func TestUpgradeGraceRestartsAnyway(t *testing.T) {
 	_ = svc.RequestUpgrade("/x/dun", "")
 	select {
 	case <-svc.UpgradeReady():
-	case <-time.After(5 * time.Second):
+	case <-testwait.After(t):
 		t.Fatal("the grace period did not restart it")
 	}
 	if !slices.Contains(sp.received(), "interrupt "+busy+": dund restarted into a new build while this turn was running") {
@@ -437,7 +437,7 @@ func TestUpgradeInstallRunsAtTheQuietPointAndCanFail(t *testing.T) {
 	}
 	select {
 	case <-svc.UpgradeReady():
-	case <-time.After(5 * time.Second):
+	case <-testwait.After(t):
 		t.Fatal("never ready")
 	}
 	if installs.Load() != 2 {
@@ -532,7 +532,7 @@ func TestUpgradeHoldsSchedAcrossTheRestart(t *testing.T) {
 	_ = svc.Send(alice, busy, proto.NewCommand("", &proto.User{Content: "finish"}))
 	select {
 	case <-svc.UpgradeReady():
-	case <-time.After(5 * time.Second):
+	case <-testwait.After(t):
 		t.Fatal("never ready")
 	}
 	svc.Close()
@@ -596,7 +596,7 @@ func TestUpgradeNoticeWakesOnlyIdleJobSessionsOnce(t *testing.T) {
 	_ = svc.Send(alice, id, proto.NewCommand("", &proto.User{Content: "endjob"}))
 	select {
 	case <-svc.UpgradeReady():
-	case <-time.After(5 * time.Second):
+	case <-testwait.After(t):
 		t.Fatal("never ready")
 	}
 }
@@ -628,7 +628,7 @@ func restartWithAsk(t *testing.T) (svc2 *Service, sp2 *fakeSpawner, id, dir stri
 	_ = svc.RequestUpgrade("/x/dun", "v2")
 	select {
 	case <-svc.UpgradeReady():
-	case <-time.After(5 * time.Second):
+	case <-testwait.After(t):
 		t.Fatal("an open question held the upgrade")
 	}
 	if !slices.Contains(sp.received(), "interrupt "+id+": dund restarted into build v2 while this turn was running") {
@@ -670,7 +670,7 @@ func TestUpgradeQuestionDoesNotHold(t *testing.T) {
 	_ = svc.Send(alice, both, proto.NewCommand("", &proto.User{Content: "endjob"}))
 	select {
 	case <-svc.UpgradeReady():
-	case <-time.After(5 * time.Second):
+	case <-testwait.After(t):
 		t.Fatal("never ready")
 	}
 	svc.Close()

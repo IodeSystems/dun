@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/iodesystems/agentkit/taskgraph"
 
@@ -64,7 +63,7 @@ func TestProposals_PersonWithdraws(t *testing.T) {
 		t.Fatalf("the desk's note: %s", note.Params)
 	}
 	plan := "fake:" + sid
-	testwait.Until(t, "the step dropped as withdrawn", 5*time.Second, func() bool {
+	testwait.Until(t, "the step dropped as withdrawn", 0, func() bool {
 		dd, _ := s.tasks.store.Load(context.Background(), plan)
 		x := dd.Graph.Get(p.Step)
 		return x != nil && x.Status == taskgraph.Dropped && strings.HasPrefix(x.Why, plansvc.WithdrawnPrefix+"Dana answered it herself")

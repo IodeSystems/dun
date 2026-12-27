@@ -11,6 +11,8 @@ import (
 
 	"github.com/iodesystems/agentkit/agent"
 	"github.com/iodesystems/agentkit/llm"
+
+	"github.com/iodesystems/dun/internal/testwait"
 )
 
 func addEntry(t *testing.T, h *Harness, kind agent.EntryKind, text string, at time.Time) {
@@ -129,7 +131,7 @@ func TestPlanSummary_BesideARunningTurn(t *testing.T) {
 	go func() { _, err := h.SummarizePlan(context.Background()); done <- err }()
 	select {
 	case <-b.started:
-	case <-time.After(5 * time.Second):
+	case <-testwait.After(t):
 		t.Fatal("the summary waited for the turn")
 	}
 	if !h.PlanSummaryNow().Running {
@@ -144,7 +146,7 @@ func TestPlanSummary_BesideARunningTurn(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-	case <-time.After(5 * time.Second):
+	case <-testwait.After(t):
 		t.Fatal("the summary did not finish")
 	}
 	if turnCtx.Err() != nil {

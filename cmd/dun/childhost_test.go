@@ -13,7 +13,6 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"time"
 
 	"github.com/iodesystems/agentkit/agent"
 	"github.com/iodesystems/agentkit/llm"
@@ -48,7 +47,7 @@ func TestChildHost_TagsEventsAndRoutesCommands(t *testing.T) {
 	}()
 	next := func(typ string) proto.Event {
 		t.Helper()
-		deadline := time.After(10 * time.Second)
+		deadline := testwait.After(t)
 		for {
 			select {
 			case ev := <-events:
@@ -132,7 +131,7 @@ func TestChildHost_TagsEventsAndRoutesCommands(t *testing.T) {
 		}
 	case m := <-in.users:
 		t.Fatalf("the child's message reached the session's input: %+v", m)
-	case <-time.After(10 * time.Second):
+	case <-testwait.After(t):
 		t.Fatal("no frame")
 	}
 
@@ -153,7 +152,7 @@ func TestChildHost_TagsEventsAndRoutesCommands(t *testing.T) {
 		if v != "b" {
 			t.Errorf("answer %q", v)
 		}
-	case <-time.After(10 * time.Second):
+	case <-testwait.After(t):
 		t.Fatal("the child's question got no answer")
 	}
 }
@@ -378,7 +377,7 @@ func TestChildHost_PlanViewThroughCommandIsChildScoped(t *testing.T) {
 	}()
 	next := func(typ string) proto.Event {
 		t.Helper()
-		deadline := time.After(15 * time.Second)
+		deadline := testwait.After(t)
 		for {
 			select {
 			case ev := <-events:
@@ -422,7 +421,7 @@ func TestChildHost_PlanViewThroughCommandIsChildScoped(t *testing.T) {
 	go func() { _, err := h.Ask(context.Background(), "plan it"); askDone <- err }()
 	// The spawn registers the child before dunctl's call returns, and
 	// the parent's turn ends after it: the turn's end is the child's.
-	if err := testwait.Recv(t, "the parent's turn", 15*time.Second, askDone); err != nil {
+	if err := testwait.Recv(t, "the parent's turn", 0, askDone); err != nil {
 		t.Fatalf("parent turn: %v", err)
 	}
 	if _, ok := h.ChildPlan(1); !ok {

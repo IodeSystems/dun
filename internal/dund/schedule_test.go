@@ -596,7 +596,7 @@ func schedReq(t *testing.T, svc *Service, sp *fakeSpawner, from string, req prot
 		t.Fatal(err)
 	}
 	var rep proto.PeerReply
-	if !testwait.Within(3*time.Second, func() bool {
+	if !testwait.Eventually(t, func() bool {
 		for _, r := range sp.received()[before:] {
 			if b, ok := strings.CutPrefix(r, "reply "+from+": "); ok {
 				_ = json.Unmarshal([]byte(b), &rep)

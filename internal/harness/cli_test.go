@@ -72,7 +72,7 @@ func Test_CLIThroughBash_Docker(t *testing.T) {
 	if _, err := exec.LookPath("docker"); err != nil {
 		t.Skip("no docker")
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second) // testlint:timer a probe: a slow docker skips, never fails
 	defer cancel()
 	if err := exec.CommandContext(ctx, "docker", "image", "inspect", "alpine:latest").Run(); err != nil {
 		t.Skip("no alpine:latest image")

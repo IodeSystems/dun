@@ -15,7 +15,7 @@ import (
 func (e *fakeEditor) waitExt(t *testing.T, n int) []string {
 	t.Helper()
 	var got []string
-	if !testwait.Within(0, func() bool {
+	if !testwait.Eventually(t, func() bool {
 		got = append(got, e.takeExt()...)
 		return len(got) >= n
 	}) {

@@ -15,6 +15,8 @@ import (
 	"github.com/iodesystems/dun/internal/harness"
 	"github.com/iodesystems/dun/internal/mcpserver"
 	"github.com/iodesystems/dun/proto"
+
+	"github.com/iodesystems/dun/internal/testwait"
 )
 
 // hangRunner thinks, then waits for its context to be cancelled on the first
@@ -44,7 +46,7 @@ func (r *hangRunner) ChatStream(ctx context.Context, msgs []llm.Message, _ []llm
 		<-ctx.Done()
 		select {
 		case out <- llm.StreamChunk{Error: ctx.Err().Error()}:
-		case <-time.After(time.Second):
+		case <-time.After(time.Second): // testlint:timer the fake stream stops offering its error; not a deadline
 		}
 	}()
 	return out, nil
@@ -92,7 +94,7 @@ func TestEngineInterrupt(t *testing.T) {
 	}()
 	waitFor := func(match func(map[string]any) bool, what string) map[string]any {
 		t.Helper()
-		deadline := time.After(5 * time.Second)
+		deadline := testwait.After(t)
 		for {
 			select {
 			case ev := <-events:

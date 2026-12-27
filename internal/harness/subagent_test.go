@@ -50,7 +50,7 @@ func TestSubAgent_EachRunHasItsOwnClock(t *testing.T) {
 		t.Fatalf("a finished run must have a duration, got %s", first)
 	}
 	// Once the clock has moved on, a duration still measured to now differs.
-	testwait.Until(t, "the clock to move on", time.Second, func() bool { return time.Now().After(settled) })
+	testwait.Until(t, "the clock to move on", 0, func() bool { return time.Now().After(settled) })
 	if _, _, _, again := sa.snapshot(); again != first {
 		t.Errorf("a settled run's duration must not keep growing: %s then %s", first, again)
 	}
@@ -180,7 +180,7 @@ func TestClearedConversationsSubAgentReportsToItsOwnConversation(t *testing.T) {
 	}
 	select {
 	case <-run.started:
-	case <-time.After(10 * time.Second):
+	case <-testwait.After(t):
 		t.Fatal("the child never called the model")
 	}
 	if got := h.Reset(); got != "s.c2" {
@@ -229,7 +229,7 @@ func TestSubAgent_HeartbeatStopsWhenDismissed(t *testing.T) {
 	waitFor(t, 3*time.Second, func() bool { return len(h.notes()) > 0 })
 	sa.settle(agentDismissed)
 
-	testwait.Until(t, "the heartbeat to stop", 3*time.Second, func() bool { return isClosed(stopped) })
+	testwait.Until(t, "the heartbeat to stop", 0, func() bool { return isClosed(stopped) })
 	h.notes() // drain whatever was in flight as it stopped
 	if n := h.notes(); len(n) != 0 {
 		t.Errorf("a dismissed child must stop reminding: %q", n)

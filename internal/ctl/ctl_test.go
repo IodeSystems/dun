@@ -13,6 +13,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/iodesystems/dun/internal/testwait"
 )
 
 func testServer(t *testing.T) (*Server, string) {
@@ -285,7 +287,7 @@ func TestCancelOnDisconnect(t *testing.T) {
 		select {
 		case <-ctx.Done():
 			seen <- ctx.Err()
-		case <-time.After(5 * time.Second):
+		case <-time.After(5 * time.Second): // testlint:timer the fake handler reports whether it was cancelled; nil is the failure the test names
 			seen <- nil
 		}
 		return Text{}, nil
@@ -313,7 +315,7 @@ func TestCancelOnClose(t *testing.T) {
 	s.Close()
 	select {
 	case <-seen:
-	case <-time.After(3 * time.Second):
+	case <-testwait.After(t):
 		t.Fatal("no cancel on Close")
 	}
 }
@@ -419,7 +421,7 @@ func TestHalfCloseIsNotDisconnect(t *testing.T) {
 		select {
 		case <-ctx.Done():
 			return nil, ctx.Err()
-		case <-time.After(700 * time.Millisecond):
+		case <-time.After(700 * time.Millisecond): // testlint:timer the fake handler's own run length
 			return Text{Text: "done"}, nil
 		}
 	})
@@ -435,7 +437,7 @@ func TestHalfCloseIsNotDisconnect(t *testing.T) {
 	if err := c.(*net.UnixConn).CloseWrite(); err != nil {
 		t.Fatal(err)
 	}
-	_ = c.SetReadDeadline(time.Now().Add(5 * time.Second))
+	_ = c.SetReadDeadline(testwait.Deadline(t))
 	line, err := bufio.NewReader(c).ReadBytes('\n')
 	if err != nil {
 		t.Fatal(err)

@@ -308,7 +308,7 @@ func TestReqMeter_TeeCancelled(t *testing.T) {
 	close(src)
 	for range out {
 	}
-	testwait.Until(t, "the done event", 2*time.Second, func() bool {
+	testwait.Until(t, "the done event", 0, func() bool {
 		evs := log.all()
 		return len(evs) > 0 && evs[len(evs)-1].Phase == "done"
 	})

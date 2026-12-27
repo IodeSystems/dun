@@ -6,16 +6,17 @@ import (
 	"net"
 	"sync/atomic"
 	"testing"
-	"time"
 
 	"github.com/pion/stun/v4"
+
+	"github.com/iodesystems/dun/internal/testwait"
 )
 
 // Two pion peers in one process: the offer and answer go through a plain
 // call here (inside the tunnel in hostlink's tests).
 func pair(t *testing.T, a *Answerer) (*Conn, *Conn) {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	ctx, cancel := context.WithDeadline(context.Background(), testwait.Deadline(t))
 	defer cancel()
 	got := make(chan *Conn, 1)
 	dev, ans, err := Dial(ctx, Config{Loopback: true}, func(ctx context.Context, o Offer) (Answer, error) {
@@ -65,7 +66,7 @@ func TestChannelCarriesMessages(t *testing.T) {
 	_ = dev.Close()
 	select {
 	case <-host.Done():
-	case <-time.After(15 * time.Second):
+	case <-testwait.After(t):
 		t.Fatal("the host's end did not see the close")
 	}
 	if _, err := host.ReadMessage(); err == nil {
@@ -134,7 +135,7 @@ func TestSTUNAnswersABindingRequest(t *testing.T) {
 	if _, err := cl.WriteTo(req.Raw, pc.LocalAddr()); err != nil {
 		t.Fatal(err)
 	}
-	_ = cl.SetReadDeadline(time.Now().Add(5 * time.Second))
+	_ = cl.SetReadDeadline(testwait.Deadline(t))
 	buf := make([]byte, 1500)
 	n, _, err := cl.ReadFrom(buf)
 	if err != nil {

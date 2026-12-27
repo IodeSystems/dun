@@ -204,6 +204,6 @@ func TestHostUpgradeWaitsForTurns(t *testing.T) {
 	a.mu.Lock()
 	ss.prompting = false
 	a.mu.Unlock()
-	testwait.Recv(t, "the upgrade, once the turn ended", 5*time.Second, ran)
-	testwait.Until(t, "it says it started", 5*time.Second, func() bool { return s.hostAnswer().Upgrade.State == "started" })
+	testwait.Recv(t, "the upgrade, once the turn ended", 0, ran)
+	testwait.Until(t, "it says it started", 0, func() bool { return s.hostAnswer().Upgrade.State == "started" })
 }

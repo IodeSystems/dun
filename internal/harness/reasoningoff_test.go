@@ -170,7 +170,7 @@ func TestReasoningOff_RescueFoldOnMandatoryReasoning(t *testing.T) {
 func waitThinkingOnly(t *testing.T, c *llm.Client) {
 	t.Helper()
 	snap := c.Capabilities()
-	testwait.Until(t, "reasoning.thinking_only stored", 2*time.Second, func() bool {
+	testwait.Until(t, "reasoning.thinking_only stored", 0, func() bool {
 		f, ok := LoadCaps(snap.Endpoint, snap.Model).Facts[llm.CapReasoningThinkingOnly]
 		return ok && f.Value == "true"
 	})

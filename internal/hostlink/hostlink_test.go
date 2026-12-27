@@ -158,7 +158,7 @@ func setupRelay(t *testing.T, mk func(logf func(string, ...any)) *relay.Server, 
 		o(w, l)
 	}
 	go func() { _ = l.Run(ctx) }()
-	testwait.Until(t, "the host to come up on the relay", 5*time.Second, l.Up)
+	testwait.Until(t, "the host to come up on the relay", 0, l.Up)
 	return w
 }
 
@@ -204,7 +204,7 @@ func next(t *testing.T, st *tunnel.Stream) tunnel.In {
 			t.Fatal("the stream closed")
 		}
 		return in
-	case <-time.After(5 * time.Second):
+	case <-testwait.After(t):
 		t.Fatal("timed out")
 	}
 	return tunnel.In{}
@@ -356,7 +356,7 @@ func TestSystemChangeThroughTunnel(t *testing.T) {
 	if status, body := req(acpsys.HOTP(secret, acpsys.TOTPCounter(w.now))); status != 200 {
 		t.Fatalf("remove: %d %s", status, body)
 	}
-	testwait.Until(t, "the removed device's session to close", 3*time.Second, func() bool {
+	testwait.Until(t, "the removed device's session to close", 0, func() bool {
 		closed, _ := cl2.S.Closed()
 		return closed
 	})

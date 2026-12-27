@@ -17,7 +17,7 @@ import (
 func lastCommands(t *testing.T, r *rig, want string) []string {
 	t.Helper()
 	var names []string
-	if !testwait.Within(0, func() bool {
+	if !testwait.Eventually(t, func() bool {
 		for _, u := range r.ed.take() {
 			if u.AvailableCommandsUpdate == nil {
 				continue

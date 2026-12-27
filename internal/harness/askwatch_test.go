@@ -90,7 +90,7 @@ func TestWatchOnABlockedStepSurfacesChangedOutputAndCheckNowRunsIt(t *testing.T)
 		t.Fatal(err)
 	}
 	live.Load(id)
-	testwait.Until(t, "the watch's baseline", 10*time.Second, func() bool {
+	testwait.Until(t, "the watch's baseline", 0, func() bool {
 		it, err := live.Item(id, "step-1")
 		return err == nil && it.Checked != "" && !it.Running
 	})
@@ -105,7 +105,7 @@ func TestWatchOnABlockedStepSurfacesChangedOutputAndCheckNowRunsIt(t *testing.T)
 	if err := os.WriteFile(filepath.Join(ws, "state.txt"), []byte("green\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	ctx, cancel := context.WithDeadline(context.Background(), testwait.Deadline(t))
 	defer cancel()
 	r, err := live.Poke(ctx, id, "step-1", true)
 	if err != nil {

@@ -4,7 +4,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
+
+	"github.com/iodesystems/dun/internal/testwait"
 )
 
 // An engine that keeps its question (harness replay.go): dund's stop does
@@ -22,7 +23,7 @@ func TestUpgradeKeptQuestionStartsEngine(t *testing.T) {
 	_ = svc.RequestUpgrade("/x/dun", "v2")
 	select {
 	case <-svc.UpgradeReady():
-	case <-time.After(5 * time.Second):
+	case <-testwait.After(t):
 		t.Fatal("an open question held the upgrade")
 	}
 	for _, r := range sp.received() {

@@ -76,7 +76,7 @@ func (d *dundRag) find(project, query, want string, tags ...string) {
 func (d *dundRag) findIn(index, project, query, want string, tags ...string) {
 	d.t.Helper()
 	var hits []proto.RagHit
-	if testwait.Within(30*time.Second, func() bool {
+	if testwait.Eventually(d.t, func() bool {
 		r, err := d.host.Search(context.Background(), proto.RagSearch{Project: project, Index: index, Query: query, Mode: "fts",
 			Filter: proto.RagFilter{Tags: tags}})
 		if err != nil {
@@ -164,7 +164,7 @@ func TestMemoryNotesGoToDund(t *testing.T) {
 	d.find(proj, "narwhal", "narwhal")
 	d.find(proj, "otter", "otter")
 	var hits []proto.RagHit
-	if !testwait.Within(30*time.Second, func() bool {
+	if !testwait.Eventually(t, func() bool {
 		r, _ := d.host.Search(context.Background(), proto.RagSearch{Project: proj, Index: "memories", Query: "zebra", Mode: "fts"})
 		hits = r.Hits
 		return len(r.Hits) == 0

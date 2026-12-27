@@ -29,7 +29,7 @@ func TestWatchdogQuietWhileAnswered(t *testing.T) {
 	clk, results, wedges := watched(t, func() error { return nil })
 	for i := 0; i < 30; i++ { // 5 minutes
 		clk.Advance(10 * time.Second)
-		if err := testwait.Recv(t, "a probe", 5*time.Second, results); err != nil {
+		if err := testwait.Recv(t, "a probe", 0, results); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -54,7 +54,7 @@ func TestWatchdogFiresWhenTheProbeHangs(t *testing.T) {
 	default:
 	}
 	clk.Advance(10 * time.Second)
-	why := testwait.Recv(t, "the wedge", 5*time.Second, wedges)
+	why := testwait.Recv(t, "the wedge", 0, wedges)
 	if !strings.Contains(why, "no answer from dund's own socket for 1m") {
 		t.Errorf("reason: %q", why)
 	}
@@ -79,7 +79,7 @@ func TestWatchdogFailuresCountFromTheFirst(t *testing.T) {
 	})
 	step := func() error {
 		clk.Advance(10 * time.Second)
-		return testwait.Recv(t, "a probe", 5*time.Second, results)
+		return testwait.Recv(t, "a probe", 0, results)
 	}
 	answer = false
 	for i := 0; i < 5; i++ { // failing 10s .. 50s
@@ -101,7 +101,7 @@ func TestWatchdogFailuresCountFromTheFirst(t *testing.T) {
 	default:
 	}
 	clk.Advance(10 * time.Second) // 130s: 60s since the first failure after it
-	why := testwait.Recv(t, "the wedge", 5*time.Second, wedges)
+	why := testwait.Recv(t, "the wedge", 0, wedges)
 	if !strings.Contains(why, "no such file") || !strings.Contains(why, "last answered") {
 		t.Errorf("reason: %q", why)
 	}

@@ -311,7 +311,7 @@ func TestNameDoesNotHoldThePersonsTurn(t *testing.T) {
 	d.init()
 	sid := d.newSessionIn(t.TempDir())
 	d.promptAll(sid, "hello")
-	testwait.Until(t, "the name asked for", 10*time.Second, func() bool {
+	testwait.Until(t, "the name asked for", 0, func() bool {
 		_, err := os.Stat(filepath.Join(dir, "name.log"))
 		return err == nil
 	})

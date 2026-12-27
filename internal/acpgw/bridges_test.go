@@ -231,7 +231,7 @@ func TestBridgesFollowCarriesTheGatewaysQuestion(t *testing.T) {
 		if !ok {
 			t.Fatal("the answer was not the person's allow")
 		}
-	case <-time.After(10 * time.Second):
+	case <-testwait.After(t):
 		t.Fatal("the answer was not taken")
 	}
 	d.promptAll(sid, "hello")

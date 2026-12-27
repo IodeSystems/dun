@@ -68,7 +68,7 @@ func probeBrowser(bin string) error {
 		return err
 	}
 	defer os.RemoveAll(dir)
-	ctx, cancel := context.WithTimeout(context.Background(), browserStartTimeout)
+	ctx, cancel := context.WithTimeout(context.Background(), browserStartTimeout) // testlint:timer a probe: a browser that does not start in time is skipped, never a failure
 	defer cancel()
 	cmd := exec.CommandContext(ctx, bin, "--headless", "--disable-gpu", "--no-first-run",
 		"--no-default-browser-check", "--user-data-dir="+dir, "--dump-dom", "about:blank")
@@ -173,9 +173,8 @@ func (v *viewer) send(m map[string]any) {
 
 func (v *viewer) until(what string, f func(viewerOut) bool) viewerOut {
 	v.t.Helper()
-	deadline := time.Now().Add(20 * time.Second)
-	for time.Now().Before(deadline) {
-		_ = v.ws.SetReadDeadline(deadline)
+	for {
+		_ = v.ws.SetReadDeadline(testwait.Deadline(v.t))
 		var m viewerOut
 		if err := v.ws.ReadJSON(&m); err != nil {
 			v.t.Fatalf("waiting for %s: %v", what, err)
@@ -184,16 +183,14 @@ func (v *viewer) until(what string, f func(viewerOut) bool) viewerOut {
 			return m
 		}
 	}
-	v.t.Fatalf("no %s", what)
-	return viewerOut{}
 }
 
 // poll waits for the page's expression to be want.
 func poll(t *testing.T, w *bwin, expr, want string) {
 	t.Helper()
 	var last string
-	if !testwait.Within(0, func() bool {
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	if !testwait.Eventually(t, func() bool {
+		ctx, cancel := context.WithDeadline(context.Background(), testwait.Deadline(t))
 		defer cancel()
 		v, err := w.eval(ctx, expr)
 		if err == nil {
@@ -297,7 +294,7 @@ func TestBrowserWindow(t *testing.T) {
 	s.browsers.closeAll()
 	select {
 	case <-proc.exited:
-	case <-time.After(10 * time.Second):
+	case <-testwait.After(t):
 		t.Fatal("the browser outlived the gateway")
 	}
 	if err := syscall.Kill(pid, 0); err == nil {
@@ -925,13 +922,13 @@ func stillMeta() map[string]any {
 	return map[string]any{"offsetTop": 0, "deviceWidth": 800, "deviceHeight": 600, "pageScaleFactor": 1}
 }
 
-// jsonFrame is the desk's next screencast frame within d.
-func jsonFrame(t *testing.T, v *rawViewer, d time.Duration) viewerOut {
+// jsonFrame is the desk's next screencast frame.
+func jsonFrame(t *testing.T, v *rawViewer) viewerOut {
 	t.Helper()
 	for {
-		m, ok := v.next(d)
+		m, ok := v.next(0)
 		if !ok {
-			t.Fatalf("no screencast frame within %s", d)
+			t.Fatalf("no screencast frame")
 		}
 		var out viewerOut
 		if err := json.Unmarshal(m.b, &out); err != nil || out.T != "frame" {
@@ -972,7 +969,7 @@ func TestScreencastStillPageSendsOnePicture(t *testing.T) {
 	v := dialRaw(t, hs.URL, info.ID, "json") // a desk from before binary frames: JSON frames
 	data := []byte{0xff, 0xd8, 0x01, 0x02, 0x03, 0xff, 0xd9}
 	f.push("Page.screencastFrame", castEvent(data, stillMeta()))
-	got := jsonFrame(t, v, 10*time.Second)
+	got := jsonFrame(t, v)
 	if got.Data != base64.StdEncoding.EncodeToString(data) {
 		t.Fatalf("the first picture: %q", got.Data)
 	}
@@ -998,7 +995,7 @@ func TestScreencastStillPageSendsOnePicture(t *testing.T) {
 	// A desk joining late still gets a real picture: the last accepted
 	// one.
 	late := dialRaw(t, hs.URL, info.ID, "json")
-	got2 := jsonFrame(t, late, 10*time.Second)
+	got2 := jsonFrame(t, late)
 	if got2.Data != got.Data {
 		t.Errorf("the late desk's picture: %q, want the one the first desk holds", got2.Data)
 	}
@@ -1016,7 +1013,7 @@ func TestScreencastChangedPictureIsNeverHeld(t *testing.T) {
 	v := dialRaw(t, hs.URL, info.ID, "json")
 	data := []byte{0xff, 0xd8, 0x01, 0x02, 0x03, 0xff, 0xd9}
 	f.push("Page.screencastFrame", castEvent(data, stillMeta()))
-	jsonFrame(t, v, 10*time.Second)
+	jsonFrame(t, v)
 	for range 3 {
 		f.push("Page.screencastFrame", castEvent(data, stillMeta()))
 	}
@@ -1027,7 +1024,7 @@ func TestScreencastChangedPictureIsNeverHeld(t *testing.T) {
 	changed := append([]byte(nil), data...)
 	changed[3] = 0x99
 	f.push("Page.screencastFrame", castEvent(changed, stillMeta()))
-	got := jsonFrame(t, v, time.Second)
+	got := jsonFrame(t, v)
 	if got.Data != base64.StdEncoding.EncodeToString(changed) {
 		t.Errorf("the changed picture: %q, want %q", got.Data, base64.StdEncoding.EncodeToString(changed))
 	}
@@ -1035,7 +1032,7 @@ func TestScreencastChangedPictureIsNeverHeld(t *testing.T) {
 	meta := stillMeta()
 	meta["offsetTop"] = 4
 	f.push("Page.screencastFrame", castEvent(data, meta))
-	got = jsonFrame(t, v, time.Second)
+	got = jsonFrame(t, v)
 	if got.Data != base64.StdEncoding.EncodeToString(data) {
 		t.Errorf("the metadata change's picture: %q, want %q", got.Data, base64.StdEncoding.EncodeToString(data))
 	}

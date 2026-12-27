@@ -187,7 +187,7 @@ func TestProvisionalModelOption(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-	case <-time.After(5 * time.Second):
+	case <-testwait.After(t):
 		t.Fatal("set_config_option not answered")
 	}
 }

@@ -181,7 +181,7 @@ func (w *world) start(s *system, x *host, ctx context.Context) {
 	x.link = &hostlink.Link{Host: x.h, Relay: w.relay.URL, Gateway: x.gw.URL, Token: "tok-" + s.name, Logf: s.rec.logf,
 		DirectPort: 0, NoWebRTC: true, GossipEvery: time.Hour, Record: s.rec.add}
 	go func() { _ = x.link.Run(ctx) }()
-	testwait.Until(w.t, s.name+"'s host on the relay", 5*time.Second, x.link.Up)
+	testwait.Until(w.t, s.name+"'s host on the relay", 0, x.link.Up)
 }
 
 // newSystem makes a system of two hosts, its device, seeded with canaries.
@@ -295,7 +295,7 @@ func (w *world) call(s *system, x *host, method, path string, in any) (int, []by
 				s.rec.add("device answer "+path, out)
 				return status, out
 			}
-		case <-time.After(10 * time.Second):
+		case <-testwait.After(w.t):
 			w.t.Fatalf("%s: timed out", path)
 		}
 	}
@@ -339,7 +339,7 @@ func (w *world) seed(s *system) {
 		}
 	}
 	// Every change is at the second host too (gossip).
-	testwait.Until(w.t, s.name+"'s changes to reach its second host", 5*time.Second, func() bool {
+	testwait.Until(w.t, s.name+"'s changes to reach its second host", 0, func() bool {
 		ls := s.hosts[1].h.LogState()
 		return ls != nil && len(ls.Offers) == 2 && len(ls.Settings) == 1
 	})

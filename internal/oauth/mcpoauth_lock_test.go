@@ -120,7 +120,7 @@ func TestOAuth_TwoProcessesRefreshOnce(t *testing.T) {
 	// the lock: without the lock, the second would present the spent
 	// refresh token meanwhile.
 	go func() {
-		testwait.Within(0, func() bool {
+		testwait.Eventually(t, func() bool {
 			m, _ := filepath.Glob(filepath.Join(dir, "waiting-*"))
 			return len(m) > 0
 		})
@@ -187,7 +187,7 @@ func lockChild(t *testing.T, dir, n string) {
 		_ = os.WriteFile(filepath.Join(dir, "login-"+n), nil, 0o600)
 	}
 	c := NewClient("srv", "http://127.0.0.1:1/mcp", Spec{ClientID: "c"}, login, nil)
-	ctx, cancel := context.WithTimeout(context.Background(), testwait.Limit)
+	ctx, cancel := context.WithDeadline(context.Background(), testwait.Deadline(t))
 	defer cancel()
 	v, err := c.Authorization(ctx)
 	if err != nil || v == "" {
@@ -228,7 +228,7 @@ func TestOAuth_OneLoginServesTheWaiter(t *testing.T) {
 	spec := Spec{ClientID: w.ClientID, RedirectPort: oauthtest.FreePort(t)}
 	a := NewClient("snow", w.MCPURL(), spec, notify, nil)
 	c := NewClient("snow", w.MCPURL(), spec, notify, nil)
-	ctx, cancel := context.WithTimeout(context.Background(), testwait.Limit)
+	ctx, cancel := context.WithDeadline(context.Background(), testwait.Deadline(t))
 	defer cancel()
 	errs := make(chan error, 2)
 	for _, oc := range []*Client{a, c} {

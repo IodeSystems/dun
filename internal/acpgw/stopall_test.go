@@ -98,7 +98,7 @@ func TestStopAllDownstream(t *testing.T) {
 		return g
 	}
 	var ds downstream
-	testwait.Until(t, "the jobs and the calls", 10*time.Second, func() bool {
+	testwait.Until(t, "the jobs and the calls", 0, func() bool {
 		_ = json.Unmarshal(ask(methodDownstream, sid).Result, &ds)
 		return ds.Commands == 2 && ds.Calls == 1
 	})

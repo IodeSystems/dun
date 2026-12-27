@@ -15,6 +15,8 @@ import (
 	"github.com/iodesystems/agentkit/agent"
 	"github.com/iodesystems/agentkit/llm"
 	"github.com/iodesystems/dun/internal/spendmeter"
+
+	"github.com/iodesystems/dun/internal/testwait"
 )
 
 // traceServer answers each chat request with reply (an SSE body) and keeps
@@ -179,7 +181,7 @@ func TestTrace_UnclaimedRoundWritten(t *testing.T) {
 		if r.Trace != "" {
 			t.Errorf("trace %q", r.Trace)
 		}
-	case <-time.After(parkFor + 2*time.Second):
+	case <-testwait.After(t):
 		t.Fatal("never written")
 	}
 	hub.end()

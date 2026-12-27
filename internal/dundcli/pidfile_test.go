@@ -124,7 +124,7 @@ func TestPidfileReusedOrZombiePid(t *testing.T) {
 	zpid := cmd.Process.Pid
 	defer cmd.Wait()
 	// Not reaped until the deferred Wait: a zombie meanwhile.
-	testwait.Until(t, "the child is a zombie", 10*time.Second, func() bool {
+	testwait.Until(t, "the child is a zombie", 0, func() bool {
 		st, _, ok := procState(zpid)
 		return ok && strings.HasPrefix(st, "Z")
 	})

@@ -192,7 +192,7 @@ func TestPlanOwner_ReportsBlockedAndDone(t *testing.T) {
 	if _, msg := planDo(t, h, "plan.block", map[string]any{"id": "1", "reason": "needs the DNS key", "blocked_by": "you", "ready_when": "the key is in .env", "ask": "The DNS key?"}); msg != "" {
 		t.Fatal(msg)
 	}
-	testwait.Until(t, "the blocked word", 5*time.Second, func() bool { _, r := link.got(); return len(r) == 1 })
+	testwait.Until(t, "the blocked word", 0, func() bool { _, r := link.got(); return len(r) == 1 })
 	_, reports := link.got()
 	if !strings.Contains(reports[0], "step 1 is blocked on the person: Build it — needs the DNS key (ready when: the key is in .env)") ||
 		!strings.Contains(reports[0], "ship the site · 0 of 2 steps closed") {
@@ -208,7 +208,7 @@ func TestPlanOwner_ReportsBlockedAndDone(t *testing.T) {
 	if _, msg := planDo(t, h, "plan.close", map[string]any{"id": "1", "account": "built"}); msg != "" {
 		t.Fatal(msg)
 	}
-	testwait.Until(t, "the done word", 5*time.Second, func() bool { _, r := link.got(); return len(r) == 2 })
+	testwait.Until(t, "the done word", 0, func() bool { _, r := link.got(); return len(r) == 2 })
 	_, reports = link.got()
 	if reports[1] != "[plan] done: ship the site · 2 of 2 steps closed" {
 		t.Fatalf("done: %q", reports[1])
@@ -236,7 +236,7 @@ func TestPlanOwner_StoppedShort(t *testing.T) {
 	}
 	h.PlanOwnerStopped("interrupted (after until step 2 of 20)")
 	h.PlanOwnerStopped("no progress in 2 turns (until step 4 of 20)")
-	testwait.Until(t, "the stop word", 5*time.Second, func() bool { _, r := link.got(); return len(r) == 1 })
+	testwait.Until(t, "the stop word", 0, func() bool { _, r := link.got(); return len(r) == 1 })
 	_, reports := link.got()
 	if reports[0] != "[plan] my run stopped before the plan was done: no progress in 2 turns (until step 4 of 20) · ship the site · 0 of 2 steps closed" {
 		t.Fatalf("%q", reports[0])
@@ -308,7 +308,7 @@ func TestDelegatedOwner_SpawnPromptAndRootRule(t *testing.T) {
 	if !strings.Contains(h.system(), want) {
 		t.Fatalf("the owner's section is not in the prompt:\n%s", h.system())
 	}
-	testwait.Until(t, "the rebuilt prompt", 5*time.Second, func() bool {
+	testwait.Until(t, "the rebuilt prompt", 0, func() bool {
 		h.turnMu.Lock()
 		defer h.turnMu.Unlock()
 		return strings.Contains(h.Session.System, want)

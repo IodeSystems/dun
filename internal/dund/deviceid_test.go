@@ -161,7 +161,7 @@ func TestAMessageBeforeTheEngineListensIsDeliveredOnce(t *testing.T) {
 	})
 	select {
 	case <-written: // dund is handing it to the engine, which does not read yet
-	case <-time.After(testwait.Limit):
+	case <-testwait.After(t):
 		t.Fatal("dund wrote nothing to the held engine")
 	}
 	if r := sp.received(); len(r) != 0 {

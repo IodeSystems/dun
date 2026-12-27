@@ -32,7 +32,7 @@ func waitBuild(t *testing.T, svc *Service, id string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	testwait.Until(t, "a ready with a build", 3*time.Second, func() bool { return engineBuild(ses) != "" })
+	testwait.Until(t, "a ready with a build", 0, func() bool { return engineBuild(ses) != "" })
 }
 
 // stubUpgrade replaces /upgrade's outside world for a test.
@@ -200,7 +200,7 @@ func TestDundCommand_UpgradeNow(t *testing.T) {
 		select {
 		case <-read:
 			called <- true
-		case <-time.After(2 * time.Second):
+		case <-time.After(2 * time.Second): // testlint:timer the fake command reports whether it was cancelled within the window
 			called <- false
 		}
 		return nil
@@ -215,7 +215,7 @@ func TestDundCommand_UpgradeNow(t *testing.T) {
 		if !ok {
 			t.Error("the restart was asked for before the reply went out")
 		}
-	case <-time.After(3 * time.Second):
+	case <-testwait.After(t):
 		t.Fatal("the restart was never asked for")
 	}
 }

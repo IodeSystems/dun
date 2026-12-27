@@ -11,6 +11,8 @@ import (
 	"time"
 
 	sdk "github.com/coder/acp-go-sdk"
+
+	"github.com/iodesystems/dun/internal/testwait"
 )
 
 // A dund that takes the connection and never answers the hello (the
@@ -47,7 +49,7 @@ func TestNewSessionSaysDundDoesNotAnswer(t *testing.T) {
 	if _, err := cc.Initialize(context.Background(), sdk.InitializeRequest{ProtocolVersion: sdk.ProtocolVersionNumber}); err != nil {
 		t.Fatal(err)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	ctx, cancel := context.WithDeadline(context.Background(), testwait.Deadline(t))
 	defer cancel()
 	_, err := cc.NewSession(ctx, sdk.NewSessionRequest{Cwd: t.TempDir(), McpServers: []sdk.McpServer{}})
 	if err == nil {

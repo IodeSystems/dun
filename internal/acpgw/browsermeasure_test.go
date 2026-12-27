@@ -48,8 +48,8 @@ func TestBrowserTransportMeasure(t *testing.T) {
 		v.until("the first frame", func(m rawMsg) bool { return m.kind() == want || (want == 1 && isFrame(m)) })
 		drain := func(d time.Duration) (bytes, msgs int) {
 			end := time.Now().Add(d)
-			for time.Now().Before(end) {
-				m, ok := v.next(time.Until(end))
+			for left := time.Until(end); left > 0; left = time.Until(end) {
+				m, ok := v.next(left)
 				if !ok {
 					break
 				}
@@ -92,7 +92,7 @@ func TestBrowserTransportMeasure(t *testing.T) {
 			_ = v.ws.WriteJSON(map[string]any{"t": "mouse", "type": "mousePressed", "x": 640, "y": 400, "button": "left", "buttons": 1, "clickCount": 1})
 			_ = v.ws.WriteJSON(map[string]any{"t": "mouse", "type": "mouseReleased", "x": 640, "y": 400, "button": "left", "buttons": 0, "clickCount": 1})
 			for {
-				m, ok := v.next(3 * time.Second)
+				m, ok := v.next(0)
 				if !ok {
 					t.Fatalf("%s: nothing after a click", name)
 				}

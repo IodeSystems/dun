@@ -46,7 +46,7 @@ func TestChildMon_QuietJobKeepsChildWaiting(t *testing.T) {
 	// Polled every 50ms for as long as the job runs, the child stays
 	// running. The state is read before the job: a child settled while the
 	// job was still running after that is a quiet job that settled it.
-	testwait.Until(t, "the job's end", 15*time.Second, func() bool {
+	testwait.Until(t, "the job's end", 0, func() bool {
 		st, _, _, _ := sa.snapshot()
 		live := ch.BackgroundRunning() > 0
 		if live && st != agentRunning {

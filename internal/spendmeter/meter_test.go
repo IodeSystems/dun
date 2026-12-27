@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"github.com/iodesystems/agentkit/llm"
+
+	"github.com/iodesystems/dun/internal/testwait"
 )
 
 func costed(amount float64, cur string) llm.Usage {
@@ -105,7 +107,7 @@ func TestPollBudgetStopsWhenUnsupported(t *testing.T) {
 	go func() { m.PollBudget(context.Background(), src, time.Millisecond, 0, nil); close(done) }()
 	select {
 	case <-done:
-	case <-time.After(2 * time.Second):
+	case <-testwait.After(t):
 		t.Fatal("poller kept running against an endpoint with no budget")
 	}
 	if src.calls.Load() != 1 || !m.Snapshot().BudgetUnsupported {
@@ -127,7 +129,7 @@ func TestPollBudgetPokeHonoursGap(t *testing.T) {
 	select {
 	case <-changed:
 		t.Fatal("a poke inside the gap read again")
-	case <-time.After(50 * time.Millisecond):
+	case <-time.After(50 * time.Millisecond): // testlint:timer a window: nothing happens within it
 	}
 	if src.calls.Load() != 1 {
 		t.Errorf("calls = %d", src.calls.Load())
@@ -141,7 +143,7 @@ func TestPollBudgetPokeHonoursGap(t *testing.T) {
 	m2.EndTurn() // pokes
 	select {
 	case <-changed2:
-	case <-time.After(2 * time.Second):
+	case <-testwait.After(t):
 		t.Fatal("a turn's end did not trigger a read")
 	}
 	if got := m2.Snapshot().Budget.Spend; got != 2 {

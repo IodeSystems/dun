@@ -56,7 +56,7 @@ func TestEngineStartsAreCapped(t *testing.T) {
 			ids <- id
 		}()
 	}
-	testwait.Until(t, "the first starts under way", 5*time.Second, func() bool { return g.cur.Load() == int32(maxEngineStarts) })
+	testwait.Until(t, "the first starts under way", 0, func() bool { return g.cur.Load() == int32(maxEngineStarts) })
 	testwait.Never(t, "a start past the cap", 100*time.Millisecond, func() bool { return g.cur.Load() > int32(maxEngineStarts) })
 	if w := svc.startWaiting.Load(); w != n-int32(maxEngineStarts) {
 		t.Errorf("%d waiting, want %d", w, n-maxEngineStarts)

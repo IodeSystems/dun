@@ -8,9 +8,10 @@ import (
 	"strconv"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/gorilla/websocket"
+
+	"github.com/iodesystems/dun/internal/testwait"
 )
 
 // echoPort is a loopback port that answers each line with "echo: <line>".
@@ -60,7 +61,7 @@ func wsDial(t *testing.T, hs *httptest.Server, path string) (*websocket.Conn, in
 		return nil, code
 	}
 	t.Cleanup(func() { ws.Close() })
-	_ = ws.SetReadDeadline(time.Now().Add(10 * time.Second))
+	_ = ws.SetReadDeadline(testwait.Deadline(t))
 	return ws, 101
 }
 
@@ -131,7 +132,7 @@ func TestForwardListen(t *testing.T) {
 	if err := cw.WriteMessage(websocket.BinaryMessage, []byte("200 ok\n")); err != nil {
 		t.Fatal(err)
 	}
-	_ = app.SetReadDeadline(time.Now().Add(10 * time.Second))
+	_ = app.SetReadDeadline(testwait.Deadline(t))
 	line, err := bufio.NewReader(app).ReadString('\n')
 	if err != nil || line != "200 ok\n" {
 		t.Errorf("to the app: %q %v", line, err)
@@ -151,7 +152,7 @@ func TestForwardListen(t *testing.T) {
 	}
 	// Closing the listener's socket closes the port and its connections.
 	lw.Close()
-	_ = app.SetReadDeadline(time.Now().Add(10 * time.Second))
+	_ = app.SetReadDeadline(testwait.Deadline(t))
 	if _, err := app.Read(make([]byte, 1)); err == nil {
 		t.Error("the app's connection outlived its forward")
 	}

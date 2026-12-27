@@ -56,7 +56,7 @@ func TestRagCommandsOverTheSocket(t *testing.T) {
 	if p, ok := a.until(func(ev proto.Event) bool { return ev.Re == "r2" }).Payload.(*proto.Ack); !ok || p.Error == "" {
 		t.Fatal("an unknown index was not refused")
 	}
-	testwait.Until(t, "hits for narwhal", 20*time.Second, func() bool {
+	testwait.Until(t, "hits for narwhal", 0, func() bool {
 		a.send("r3", "", &proto.RagSearch{Project: "dun", Index: "docs", Query: "narwhal"})
 		ev := a.until(func(ev proto.Event) bool { return ev.Re == "r3" })
 		hits, ok := ev.Payload.(*proto.RagHits)

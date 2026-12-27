@@ -16,6 +16,8 @@ import (
 	"github.com/iodesystems/dun/internal/harness"
 	"github.com/iodesystems/dun/internal/mcpserver"
 	"github.com/iodesystems/dun/proto"
+
+	"github.com/iodesystems/dun/internal/testwait"
 )
 
 // failContinueRunner: call 1 hangs until interrupted; call 2 (the continue
@@ -52,7 +54,7 @@ func (r *failContinueRunner) ChatStream(ctx context.Context, msgs []llm.Message,
 		<-ctx.Done()
 		select {
 		case out <- llm.StreamChunk{Error: ctx.Err().Error()}:
-		case <-time.After(time.Second):
+		case <-time.After(time.Second): // testlint:timer the fake stream stops offering its error; not a deadline
 		}
 	}()
 	return out, nil
@@ -98,7 +100,7 @@ func TestFailedContinueDeliversQueued(t *testing.T) {
 	}()
 	waitFor := func(match func(map[string]any) bool, what string) {
 		t.Helper()
-		deadline := time.After(5 * time.Second)
+		deadline := testwait.After(t)
 		for {
 			select {
 			case ev := <-events:
@@ -133,7 +135,7 @@ func TestFailedContinueDeliversQueued(t *testing.T) {
 	waitFor(func(ev map[string]any) bool { return ev["type"] == "done" && ev["reason"] == "interrupted" }, "done{interrupted}")
 	select {
 	case <-r.second:
-	case <-time.After(5 * time.Second):
+	case <-testwait.After(t):
 		t.Fatal("the continue turn never started")
 	}
 	send(&proto.User{Content: "queued behind the failing turn"})

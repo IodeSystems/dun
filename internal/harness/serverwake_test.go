@@ -6,6 +6,7 @@ import (
 
 	"github.com/iodesystems/agentkit/mcpmgr"
 	"github.com/iodesystems/dun/internal/mcpserver"
+	"github.com/iodesystems/dun/internal/testwait"
 )
 
 func wakeHarness(wake bool) *Harness {
@@ -13,11 +14,21 @@ func wakeHarness(wake bool) *Harness {
 		specs: []mcpserver.Server{{ID: "para", Command: "para", Wake: wake}}}
 }
 
+// woke reports whether h woke within a window; wokeBy waits for it to.
 func woke(h *Harness) bool {
 	select {
 	case <-h.wake:
 		return true
-	case <-time.After(300 * time.Millisecond):
+	case <-time.After(300 * time.Millisecond): // testlint:timer a window: no wake within it
+		return false
+	}
+}
+
+func wokeBy(t *testing.T, h *Harness) bool {
+	select {
+	case <-h.wake:
+		return true
+	case <-testwait.After(t):
 		return false
 	}
 }
@@ -31,7 +42,7 @@ func TestServerWake(t *testing.T) {
 	parallel(t)
 	h := wakeHarness(true)
 	say(h, map[string]any{"data": "proposal p1 was decided: call para_read"})
-	if !woke(h) {
+	if !wokeBy(t, h) {
 		t.Error("a wake server did not wake the session")
 	}
 	h = wakeHarness(false)

@@ -180,7 +180,7 @@ func TestTmuxCoalesces(t *testing.T) {
 	close(f.gate)
 	// The worker has applied the latest state and holds none pending: with
 	// no show after it, no third call can follow.
-	testwait.Until(t, "the latest state applied", 2*time.Second, func() bool {
+	testwait.Until(t, "the latest state applied", 0, func() bool {
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		return s.applied == attnDone && !s.has
@@ -214,7 +214,7 @@ func TestTmuxIdleUnsetsIcon(t *testing.T) {
 	s := newTmuxSync(tmuxEnv(map[string]string{"TMUX": "x", "TMUX_PANE": "%2"}), f.run)
 	defer s.close()
 	s.show(attnIdle)
-	testwait.Until(t, "a tmux call", 2*time.Second, func() bool { return len(f.snapshot()) >= 1 })
+	testwait.Until(t, "a tmux call", 0, func() bool { return len(f.snapshot()) >= 1 })
 	got := f.snapshot()[0]
 	want := []string{"set-option", "-wu", "-t", "%2", "@dun_icon", ";", "set-option", "-w", "-t", "%2", "@dun_state", "idle"}
 	if !slices.Equal(got, want) {

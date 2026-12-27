@@ -229,7 +229,7 @@ func TestSlashBeforeTheCommandList(t *testing.T) {
 	sid := r.newSession()
 	r.ed.take()
 	ch := r.prompt(sid, "/file mode . read")
-	testwait.Recv(t, "the prompt to wait for the list", 5*time.Second, waiting)
+	testwait.Recv(t, "the prompt to wait for the list", 0, waiting)
 	r.d.emit(&proto.Commands{Items: []proto.CommandSpec{{Name: "file"}}})
 	sentSlash(t, r, "file mode . read")
 	r.d.emit(&proto.ControlEvent{ID: "slash", Message: "files: the workspace . is read only"})

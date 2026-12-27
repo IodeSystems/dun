@@ -152,7 +152,7 @@ func TestMainAskNodeOutlivesAConfigEdit(t *testing.T) {
 	if sent := dundAnswer(t, home, proto.PlanAnswer{ID: a.ID, Choice: "red"}); sent != `step 1: you chose "red"` {
 		t.Fatalf("the answer: %q", sent)
 	}
-	if !testwait.Within(time.Minute, func() bool { return len(llm.woken()) > 0 }) {
+	if !testwait.Eventually(t, func() bool { return len(llm.woken()) > 0 }) {
 		t.Fatal("the main agent was not woken by the answer")
 	}
 	w := llm.woken()
@@ -204,7 +204,7 @@ func dundOne(t *testing.T, home string, cmd any, done func(any) bool) {
 	if err := json.NewEncoder(c).Encode(proto.NewCommand("q", cmd)); err != nil {
 		t.Fatal(err)
 	}
-	_ = c.SetReadDeadline(time.Now().Add(30 * time.Second))
+	_ = c.SetReadDeadline(testwait.Deadline(t))
 	dec := json.NewDecoder(c)
 	for {
 		var ev proto.Event
@@ -279,7 +279,7 @@ func newReloadRig(t *testing.T, prompt string) *reloadRig {
 	k.until("the main turn's end", func(m deskMsg) bool { return m.Method == "" && string(m.ID) == fmt.Sprint(r.turn) })
 	// The owner dund spawned for the ask step: the plan it spawned.
 	owner := ""
-	if !testwait.Within(time.Minute, func() bool {
+	if !testwait.Eventually(t, func() bool {
 		for _, p := range dundPlans(t, d.home).Plans {
 			if p.SpawnedBy == ns.SessionID {
 				owner = p.Session
@@ -522,13 +522,12 @@ func (k *deskConn) call(method string, params any) json.RawMessage {
 	return m.Result
 }
 
-// until reads until want takes a message, within a minute (an engine's
-// start is in it).
+// until reads until want takes a message, by the test's deadline (an
+// engine's start is in it).
 func (k *deskConn) until(what string, want func(deskMsg) bool) deskMsg {
 	k.t.Helper()
-	deadline := time.Now().Add(time.Minute)
 	for {
-		_ = k.ws.SetReadDeadline(deadline)
+		_ = k.ws.SetReadDeadline(testwait.Deadline(k.t))
 		var m deskMsg
 		if err := k.ws.ReadJSON(&m); err != nil {
 			k.t.Fatalf("waiting for %s: %v", what, err)

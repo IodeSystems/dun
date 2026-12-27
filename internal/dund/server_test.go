@@ -45,7 +45,7 @@ func (c *client) send(cid, session string, payload any) {
 // until reads events until one matches.
 func (c *client) until(match func(proto.Event) bool) proto.Event {
 	c.t.Helper()
-	_ = c.c.SetReadDeadline(time.Now().Add(30 * time.Second)) // generous: the full suite runs in parallel
+	_ = c.c.SetReadDeadline(testwait.Deadline(c.t))
 	for c.sc.Scan() {
 		var ev proto.Event
 		if json.Unmarshal(c.sc.Bytes(), &ev) == nil && match(ev) {
@@ -174,7 +174,7 @@ func TestServerOverAUnixSocket(t *testing.T) {
 	b.until(ackOf("c10"))
 	a.send("c11", id, &proto.User{Content: "again"})
 	a.until(typed("message"))
-	_ = b.c.SetReadDeadline(time.Now().Add(300 * time.Millisecond))
+	_ = b.c.SetReadDeadline(time.Now().Add(300 * time.Millisecond)) // testlint:timer a window: a detached client hears nothing within it
 	for b.sc.Scan() {
 		var ev proto.Event
 		if json.Unmarshal(b.sc.Bytes(), &ev) == nil && ev.Type == "message" {
@@ -370,7 +370,7 @@ func TestServerLeavesTheViewsOfAClientThatWent(t *testing.T) {
 
 	want := []string{"agent " + id + ": view 1", "agent " + id + ": leave 1", "agent " + id + ": view 2", "agent " + id + ": leave 2"}
 	var got []string
-	testwait.Within(5*time.Second, func() bool {
+	testwait.Eventually(t, func() bool {
 		got = got[:0]
 		for _, r := range sp.received() {
 			if strings.HasPrefix(r, "agent ") {
@@ -418,7 +418,7 @@ func TestServerOAuthCommand(t *testing.T) {
 	req, _ := json.Marshal(proto.PeerRequest{RID: "r1", Op: "oauth", OAuth: &proto.OAuthReq{Op: "status", ID: "eleven", URL: "https://x.example/mcp", Spec: spec}})
 	a.send("c3", id, &proto.User{Content: "peer-request " + string(req)})
 	var g string
-	if !testwait.Within(5*time.Second, func() bool {
+	if !testwait.Eventually(t, func() bool {
 		for _, g = range sp.received() {
 			if strings.HasPrefix(g, "reply "+id+": ") && strings.Contains(g, `"rid":"r1"`) {
 				return true

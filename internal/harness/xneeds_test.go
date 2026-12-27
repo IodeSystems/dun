@@ -8,7 +8,6 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"time"
 
 	"github.com/iodesystems/agentkit/taskgraph"
 
@@ -179,7 +178,7 @@ func TestXNeeds_FileEditResolvedAfter(t *testing.T) {
 	if _, err := h.PlanImport(text, "", false); err != nil {
 		t.Fatal(err)
 	}
-	if !testwait.Within(10*time.Second, func() bool {
+	if !testwait.Eventually(t, func() bool {
 		st, ok := planfile.XStateOf(h.currentPlan().Get("2"), "20261217-150405#2")
 		return ok && st.State == planfile.XMet
 	}) {
@@ -188,7 +187,7 @@ func TestXNeeds_FileEditResolvedAfter(t *testing.T) {
 	if d := h.currentPlan().Get("2").Details; !strings.Contains(d, "it parses") {
 		t.Fatalf("note: %q", d)
 	}
-	if !testwait.Within(10*time.Second, func() bool {
+	if !testwait.Eventually(t, func() bool {
 		b, _ := os.ReadFile(h.planPath())
 		return strings.Contains(string(b), "needs: 1, 20261217-150405#2\n")
 	}) {
@@ -199,12 +198,12 @@ func TestXNeeds_FileEditResolvedAfter(t *testing.T) {
 	if err := h.planWrite(strings.Replace(string(b), "needs: 1, 20261217-150405#2", "needs: 1, 20261217-150405#2, nope#4", 1)); err != nil {
 		t.Fatal(err)
 	}
-	if !testwait.Within(10*time.Second, func() bool {
+	if !testwait.Eventually(t, func() bool {
 		return !slices.Contains(planfile.XNeeds(h.currentPlan().Get("2")), "nope#4")
 	}) {
 		t.Fatalf("a bad need kept: %v", planfile.XNeeds(h.currentPlan().Get("2")))
 	}
-	if !testwait.Within(10*time.Second, func() bool {
+	if !testwait.Eventually(t, func() bool {
 		a, _ := kinds(h)
 		return slices.ContainsFunc(a, func(s string) bool {
 			return strings.Contains(s, "was taken out") && strings.Contains(s, `no plan "nope"`)
@@ -257,7 +256,7 @@ func TestXNeeds_AdvancePassesItOver(t *testing.T) {
 	if _, err := h.PlanImport(text, "", false); err != nil {
 		t.Fatal(err)
 	}
-	if !testwait.Within(10*time.Second, func() bool {
+	if !testwait.Eventually(t, func() bool {
 		return len(planfile.Unresolved(h.currentPlan())) == 0 && h.currentPlan().Get("2").Status == taskgraph.Doing
 	}) {
 		t.Fatalf("the sibling is not the parent's: %s", planfile.Show(h.currentPlan()))
