@@ -33,6 +33,9 @@ func (s *Server) newAPI() http.Handler {
 	mux := http.NewServeMux()
 	conf := huma.DefaultConfig("dun", "1")                         // the GraphQL namespace: dun { v1 { … } }
 	conf.DocsPath, conf.OpenAPIPath, conf.SchemasPath = "", "", "" // gat serves the schema views under /api/schema/
+	// No $schema links: no REST op is served, and the link transformer
+	// cannot add its field to a body with a field named Schema (ModelAnswer).
+	conf.CreateHooks = nil
 	api := humago.New(mux, conf)
 	api.UseMiddleware(s.setupPolicy(api))
 	g, err := gat.New()
@@ -50,6 +53,7 @@ func (s *Server) newAPI() http.Handler {
 		Path:        "/model",
 		Summary:     "The host's model: a snapshot, or the deltas after since in epoch (GET /model's answer).",
 	}, s.apiModel)
+	s.registerSubs(api, g) // apisubs.go: modelDeltas, trustEvents
 
 	if err := gat.RegisterHuma(api, g, "/api"); err != nil {
 		panic("acpgw: gat.RegisterHuma: " + err.Error()) // the ops above are this package's: a test builds them
@@ -87,7 +91,7 @@ type modelIn struct {
 }
 
 type modelOut struct {
-	Body modelAnswer
+	Body ModelAnswer
 }
 
 // apiModel is the query model(since, epoch): what GET /model answers,

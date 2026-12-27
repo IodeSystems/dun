@@ -12171,8 +12171,8 @@ where the plan left it open:
   bundle that may be older than the host: it names the version it was
   built against, so a later version changes nothing it reads. One way.
 - **The query answers no `reset` and no `setup`.** They were fields of
-  modelAnswer that `/model` never sent; they are the push's
-  (`modelPush` embeds modelAnswer: the push's JSON is unchanged), so the
+  ModelAnswer that `/model` never sent; they are the push's
+  (`modelPush` embeds ModelAnswer: the push's JSON is unchanged), so the
   schema says what the query answers.
 - **No REST op.** huma gives each op a REST path; `/api/` passes the
   API's mux only paths under `/api/`, where no op path is, so `/model` is
@@ -12264,3 +12264,33 @@ Decided in building it, where the plan left it open:
   (`modelPutDelay`) after a mark. Putting it on each push would build the
   source (the logs' listing, dund's list) up to three times a second in a
   turn. Left at 1 s; measure before moving it.
+
+## The subscriptions and the desk's fallback (2026-12-27)
+
+docs/notes/api-stack.md increment d; docs/dun-acp.md "The subscriptions
+(as built)". The plan left these open:
+
+- **modelDeltas' first message is the query's answer**, a snapshot or
+  the deltas after `since`, from the same read. Not a reset on a
+  snapshot: the desk would ask for the same snapshot again. After it,
+  only what the push sends (deltas, reset, setup).
+- **The gateway drops deltas it sent and resets on a gap.** The first
+  read can be ahead of the follower's pushes, so a push can repeat seqs
+  already sent. The desk's seq rule would skip them too; the gateway
+  does not send what it knows is stale.
+- **trustEvents' snapshot is JSON**, GET `/host/trust`'s body as that
+  route sends it. One decoder for both (desk/src/tiles/hostsec.ts
+  toTrust). Typing it would put the run, signed and sandbox views in the
+  schema twice over with the route. The event is typed (keypart.Event).
+  Revisit when e moves `/host/trust` to a query.
+- **Neither is served in setup mode**, as `/model` and `/host/` are not.
+  A desk in setup mode keeps ACP's pushes, which carry the setup note.
+- **gat's deadlines are `readWait` (90 s)**, the ACP socket's write
+  deadline: one number for a desk's sockets. gat's 3 s and 5 s are missed
+  on the relay and WebRTC paths.
+- **A stream is cut at 16 MiB behind**, not the ACP socket's 256 MiB: no
+  replay goes on a stream, and the desk resubscribes from its seq.
+- **`ModelAnswer` is exported**: huma skips an unexported embedded
+  struct, so `modelPush`'s schema had no answer fields. The JSON is
+  unchanged. huma's `$schema` link hook is off in newAPI: no REST op is
+  served, and it cannot add its field beside ModelAnswer's `Schema`.

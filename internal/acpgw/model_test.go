@@ -129,7 +129,7 @@ func TestModelServedPushedAndTheGatewaySource(t *testing.T) {
 	if code != 200 {
 		t.Fatalf("/model: %d %s", code, body)
 	}
-	var snap modelAnswer
+	var snap ModelAnswer
 	if err := json.Unmarshal([]byte(body), &snap); err != nil {
 		t.Fatal(err)
 	}
@@ -141,7 +141,7 @@ func TestModelServedPushedAndTheGatewaySource(t *testing.T) {
 		t.Fatalf("/model: %s", body)
 	}
 	code, _, body = get(t, hs, "/model?since="+itoa(snap.Seq)+"&epoch="+snap.Epoch, nil)
-	var since modelAnswer
+	var since ModelAnswer
 	if code != 200 || json.Unmarshal([]byte(body), &since) != nil || since.Snapshot || since.Seq != snap.Seq {
 		t.Fatalf("/model since: %d %s", code, body)
 	}
@@ -161,7 +161,7 @@ func TestModelServedPushedAndTheGatewaySource(t *testing.T) {
 		t.Fatalf("a restarted dund keeps its epoch: %+v", r)
 	}
 	code, _, body = get(t, hs, "/model", nil)
-	var again modelAnswer
+	var again ModelAnswer
 	if code != 200 || json.Unmarshal([]byte(body), &again) != nil || !again.Snapshot || again.Epoch != r.Epoch {
 		t.Fatalf("/model after the reset: %d %s", code, body)
 	}
@@ -456,7 +456,7 @@ func TestSideFactsInTheModel(t *testing.T) {
 	}
 
 	code, _, body := get(t, hs, "/model", nil)
-	var snap modelAnswer
+	var snap ModelAnswer
 	if code != 200 || json.Unmarshal([]byte(body), &snap) != nil || !snap.Snapshot || !snap.Sidebar {
 		t.Fatalf("/model: %d %s", code, body)
 	}
@@ -468,7 +468,7 @@ func TestSideFactsInTheModel(t *testing.T) {
 	realDund(t, sock)
 	reset := modelNote(t, d, func(a modelPush) bool { return a.Reset })
 	code, _, body = get(t, hs, "/model", nil)
-	var again modelAnswer
+	var again ModelAnswer
 	if code != 200 || json.Unmarshal([]byte(body), &again) != nil || !again.Snapshot || again.Epoch != reset.Epoch || !again.Sidebar {
 		t.Fatalf("/model after the reset: %d %s", code, body)
 	}
@@ -634,7 +634,7 @@ func TestSideFactsAnOlderDundGetsNone(t *testing.T) {
 		}
 	}
 	code, _, body := get(t, hs, "/model", nil)
-	var a modelAnswer
+	var a ModelAnswer
 	if code != 200 || json.Unmarshal([]byte(body), &a) != nil || a.Sidebar {
 		t.Fatalf("/model of an older dund: %d %s", code, body)
 	}

@@ -668,7 +668,7 @@ func (s *Server) noteSetup(up bool) {
 	if up {
 		st = &DundStatus{Up: true, Host: s.Name}
 	}
-	s.pushModel(modelPush{modelAnswer: modelAnswer{Host: s.Name}, Setup: st})
+	s.pushModel(modelPush{ModelAnswer: ModelAnswer{Host: s.Name}, Setup: st})
 }
 
 // unlessSetup is h, refused in setup mode.

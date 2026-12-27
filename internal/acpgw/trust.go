@@ -20,6 +20,7 @@ package acpgw
 // hosttrust.RunView.
 
 import (
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -99,7 +100,12 @@ type trustAnswer struct {
 
 // queryDevice is ?device=, base64 (standard or URL-safe; nil when absent).
 func queryDevice(r *http.Request) ([]byte, error) {
-	q := r.URL.Query().Get("device")
+	return decodeDevice(r.URL.Query().Get("device"))
+}
+
+// decodeDevice is a device's key in base64, standard or URL-safe; nil
+// for "".
+func decodeDevice(q string) ([]byte, error) {
 	if q == "" {
 		return nil, nil
 	}
@@ -109,7 +115,7 @@ func queryDevice(r *http.Request) ([]byte, error) {
 	return base64.RawURLEncoding.DecodeString(q)
 }
 
-func (s *Server) trustState(r *http.Request, device []byte) trustAnswer {
+func (s *Server) trustState(ctx context.Context, device []byte) trustAnswer {
 	a := trustAnswer{Isolation: s.isolation(), Steps: []string{}, Scripts: []hosttrust.Script{}, Runs: []hosttrust.RunView{}, Signed: []hosttrust.SignedView{}, Sandboxes: s.sandboxesState()}
 	if s.trust == nil {
 		a.Machine = hosttrust.Machine{Folders: []string{}, Hardening: []string{}}
@@ -128,10 +134,10 @@ func (s *Server) trustState(r *http.Request, device []byte) trustAnswer {
 		}
 	}
 	a.Machine = hosttrust.ReadMachine(s.TrustRoot, st.Unit)
-	if runs, err := s.trust.Runs(r.Context(), device); err == nil {
+	if runs, err := s.trust.Runs(ctx, device); err == nil {
 		a.Runs = runs
 	}
-	if signed, err := s.trust.Signed(r.Context()); err == nil {
+	if signed, err := s.trust.Signed(ctx); err == nil {
 		a.Signed = signed
 	}
 	return a
@@ -158,7 +164,7 @@ func (s *Server) serveTrust(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "device: a key in base64", http.StatusBadRequest)
 			return
 		}
-		writeJSON(w, http.StatusOK, s.trustState(r, dev))
+		writeJSON(w, http.StatusOK, s.trustState(r.Context(), dev))
 		return
 	}
 	if r.Method != http.MethodPost {

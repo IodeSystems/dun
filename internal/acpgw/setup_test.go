@@ -289,6 +289,15 @@ func inSetupMode(t *testing.T, hs *httptest.Server, problem string) DundStatus {
 	if g := gql(t, hs, "/api/graphql", modelVars(0, ""))[0]; len(g.Errors) != 1 || g.Errors[0].Extensions["status"] != float64(http.StatusServiceUnavailable) || !strings.Contains(g.Errors[0].Message, "setup mode") {
 		t.Fatalf("the query model in setup mode: %+v", g)
 	}
+	// The subscriptions too: refused at subscribe, so the desk keeps
+	// ACP's pushes (apisubs.go).
+	c := dialSub(t, hs, "/api/graphql", nil)
+	for _, doc := range []string{deltasDoc, trustDoc} {
+		id := c.subscribe(doc, nil)
+		if f := c.read(); f.ID != id || f.Type != "error" || !strings.Contains(string(f.Payload), "setup mode") {
+			t.Fatalf("a subscription in setup mode: %+v %s", f, f.Payload)
+		}
+	}
 	return *a.Dund
 }
 
@@ -380,7 +389,7 @@ func TestSetupModeTransitions(t *testing.T) {
 		t.Fatalf("/agents with dund: %+v %+v", a.Agents, a.Dund)
 	}
 	code, _, body := get(t, hs, "/model", nil)
-	var snap modelAnswer
+	var snap ModelAnswer
 	if code != 200 || json.Unmarshal([]byte(body), &snap) != nil || !snap.Snapshot || snap.Epoch == "" {
 		t.Fatalf("/model with dund: %d %s", code, body)
 	}

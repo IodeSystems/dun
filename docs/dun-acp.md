@@ -8096,8 +8096,11 @@ Three notes go to every desk that asked, not to one session's desks:
   and reattaches with session/load; a closed one's send does nothing.
   This is the policy the three loops had (they sent under each agent's
   lock).
-- **The next kind of subscriber** (a gat subscription,
-  docs/notes/api-stack.md increment d) registers on the same hub.
+- **The second kind of subscriber**: a gat subscription (apisubs.go
+  hubStream; "The subscriptions" below). It registers when the desk
+  subscribes and unregisters when the desk completes it or its socket
+  ends. Its send queues too; past `streamQueueBytes` (16 MiB) the stream
+  ends and the desk subscribes again from its seq.
 
 ## The typed API (as built)
 
@@ -8113,8 +8116,9 @@ internal/acpgw/api.go.
   is relayed to that host's gateway by the host routing, as every
   host-scoped route; an older gateway, or an older one on the path,
   answers 404 (it relays only the routes it registered).
-- **The ops.** One so far: the query `dun { v1 { model(since: Long,
-  epoch: String) } }`, the answer GET `/model?since=&epoch=` gives, from
+- **The ops.** The query `dun { v1 { model(since: Long,
+  epoch: String) } }` and two subscriptions ("The subscriptions" below).
+  The query is the answer GET `/model?since=&epoch=` gives, from
   the same read of dund (`modelRead`), `sidebar` too ("The side bar's
   data" above). `seq`, `schema` and a record's
   `version` are `Long`: a decimal string. A record's `body` and a
@@ -8175,6 +8179,65 @@ internal/acpgw/api.go.
   remembered until the version changes, a field's error, a 502),
   gql/gen.test.ts (the documents are current), model/changes.test.tsx
   (the model read on each path).
+
+## The subscriptions (as built)
+
+docs/notes/api-stack.md increment d, 2026-12-27; decisions.md "The
+subscriptions and the desk's fallback"; code internal/acpgw/apisubs.go.
+
+- **Two ops**, each `gat.RegisterSSE` in `newAPI`: GraphQL
+  `Subscription.dun_v1_modelDeltas(since: Long, epoch: String)` and
+  `Subscription.dun_v1_trustEvents(device: String)`, over
+  graphql-transport-ws: `GET /api/graphql` upgraded, subprotocol
+  `graphql-transport-ws`. `/h/<host>/api/graphql` is relayed as every
+  host-scoped WebSocket; the tunnel carries it.
+- **Auth is s.gate's**, before gat: the cookie, `Authorization: Bearer`
+  or the token subprotocol (the relay and hostlink drop it and send their
+  Bearer). gat's own origin check (Origin == Host) is off
+  (`WSSkipOriginCheck`): s.gate checked the origin, and allows origins
+  gat would refuse. `connection_init` carries no token.
+- **gat's deadlines: 90 s** (`wsDeadline` = `readWait`, the ACP socket's
+  write deadline) for `connection_init` (`WSInitTimeout`) and for each
+  write (`WSWriteTimeout`). gat's defaults, 3 s and 5 s, are missed on
+  the relay and WebRTC paths and by a phone's tunnel waking.
+- **gat sends no ping and sets no read deadline.** The desk pings; a
+  desk that vanished is found when a write misses 90 s, or by TCP. Its
+  stream stays in the hub until then, its queue bounded.
+- **Hub subscribers.** Each subscription registers with the hub for its
+  topic before it reads, so a push published while it reads is queued,
+  not missed. It unregisters when gat cancels its context: the desk
+  sent `complete`, or the socket ended.
+- **`modelDeltas(since, epoch)`.** First: what the query `model(since,
+  epoch)` answers (a snapshot, or the deltas after `since`; the same
+  `modelRead`). Then each `_dun/model` push (`modelPush`, the same type),
+  as pushModel made it:
+  - A reset (dund restarted: a new epoch) and a setup note pass as they
+    are.
+  - Deltas at or below the seq sent are dropped (the first read can be
+    past the follower's pushes).
+  - Deltas that do not follow the seq sent, or in another epoch, become
+    a reset: the desk reads the model again.
+  - A failed first read ends the stream with nothing sent.
+- **`trustEvents(device)`.** First: `{host, snapshot}`, the snapshot GET
+  `/host/trust?device=` answers (`trustState`), as JSON. Then `{host,
+  event}` per `_dunacp/trust` push, the event typed (keypart.Event: kind,
+  at, ceremony, sub, name, keyId, request, detail). No cursor; a new
+  subscription gets the snapshot again.
+- **Setup mode**: neither is served (`setupPolicy`, as `/model` and
+  `/host/` are not): the subscribe gets an `error` frame. One that runs
+  when setup mode starts goes on, and `modelDeltas` carries the setup
+  note.
+- **ACP's pushes are unchanged.** An `initialize` with
+  `_meta["dunacp/sessions"]` still gets `_dunacp/sessions`, `_dun/model`
+  and `_dunacp/trust`: an older desk is served as before.
+- **Tests** (apisubs_test.go): modelDeltas' first message (deltas from a
+  seq; a snapshot with none), a change, a dund restart as a reset, the
+  ACP push beside it, the stream leaving the hub; `after` (follows,
+  overlaps, sent, a gap, another epoch); trustEvents here, relayed
+  (`/h/remote/api/graphql`) and by this host's name: the snapshot equals
+  GET `/host/trust`, an event, the snapshot again on a resubscribe;
+  gated (no token, an origin s.gate refuses, one it allows); a stream cut
+  past its queue. setup_test.go inSetupMode: both refused in setup mode.
 
 ## Claude's sessions in the desk (as built)
 

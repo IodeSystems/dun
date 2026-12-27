@@ -1,5 +1,6 @@
 schema {
   query: Query
+  subscription: Subscription
 }
 
 directive @export(as: String!) on FIELD
@@ -29,6 +30,53 @@ type Query {
   dun: DunQueryNamespace!
 }
 
+type Subscription {
+  dun_v1_modelDeltas(
+    """The epoch the desk's seq is in; another one gets a snapshot."""
+    epoch: String
+    """The seq the desk has; 0 (or none) for a snapshot."""
+    since: Long
+  ): dun_ModelPush! @derived(operationId: "modelDeltas")
+  dun_v1_trustEvents(
+    """A device's key (base64): the snapshot carries each pending run's draft for it, as GET /host/trust?device= does."""
+    device: String
+  ): dun_TrustNote! @derived(operationId: "trustEvents")
+}
+
+type dun_DundStatus {
+  action: String
+  detail: String
+  error: String
+  host: String!
+  install: dun_InstallStatus
+  key: String
+  problem: String
+  say: String
+  state: String
+  up: Boolean!
+}
+
+type dun_Event {
+  at: String!
+  ceremony: String
+  detail: String
+  keyId: String
+  kind: String!
+  name: String
+  request: String
+  sub: String
+}
+
+type dun_InstallStatus {
+  at: String
+  done: Long
+  error: String
+  kind: String
+  state: String
+  total: Long
+  version: String
+}
+
 type dun_ModelAnswer {
   deltas: [dun_ModelDelta!]
   epoch: String!
@@ -44,6 +92,19 @@ type dun_ModelDelta {
   gone: String
   put: dun_Record
   seq: Long!
+}
+
+type dun_ModelPush {
+  deltas: [dun_ModelDelta!]
+  epoch: String!
+  host: String!
+  records: [dun_Record!]
+  reset: Boolean
+  schema: Long
+  seq: Long!
+  setup: dun_DundStatus
+  sidebar: Boolean
+  snapshot: Boolean
 }
 
 type dun_Pending {
@@ -76,4 +137,10 @@ type dun_Record {
   state: String
   type: String!
   version: Long!
+}
+
+type dun_TrustNote {
+  event: dun_Event
+  host: String!
+  snapshot: JSON
 }

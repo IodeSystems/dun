@@ -66,7 +66,7 @@ export interface Answer {
   reset?: boolean;
   records?: Rec[];
   deltas?: Delta[];
-  /** The host's gateway puts the side bar's facts in its chats (internal/acpgw/model.go modelAnswer.Sidebar); an older one's answer has none. */
+  /** The host's gateway puts the side bar's facts in its chats (internal/acpgw/model.go ModelAnswer.Sidebar); an older one's answer has none. */
   sidebar?: boolean;
 }
 

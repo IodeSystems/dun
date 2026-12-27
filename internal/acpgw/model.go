@@ -84,8 +84,8 @@ type modelDelta struct {
 	Gone string        `json:"gone,omitempty"`
 }
 
-// modelAnswer is /model's answer and the gat query model's (api.go).
-type modelAnswer struct {
+// ModelAnswer is /model's answer and the gat query model's (api.go).
+type ModelAnswer struct {
 	Host     string         `json:"host"`
 	Schema   int            `json:"schema,omitempty"`
 	Epoch    string         `json:"epoch"`
@@ -104,7 +104,7 @@ type modelAnswer struct {
 
 // modelPush is the _dun/model push's body: an answer, a reset, or setup.
 type modelPush struct {
-	modelAnswer
+	ModelAnswer
 	// Reset: the desk reads the model again (dund restarted: a new epoch).
 	Reset bool `json:"reset,omitempty"`
 	// Setup is pushed when the host enters setup mode (not up: what the
@@ -115,8 +115,8 @@ type modelPush struct {
 
 // answerOf is dund's reply as the desk reads it, each record stamped with
 // this host's name.
-func (s *Server) answerOf(r proto.ModelReply) modelAnswer {
-	a := modelAnswer{Host: s.Name, Schema: r.Schema, Epoch: r.Epoch, Seq: r.Seq, Snapshot: r.Snapshot, Sidebar: r.ReadsFactsOnly}
+func (s *Server) answerOf(r proto.ModelReply) ModelAnswer {
+	a := ModelAnswer{Host: s.Name, Schema: r.Schema, Epoch: r.Epoch, Seq: r.Seq, Snapshot: r.Snapshot, Sidebar: r.ReadsFactsOnly}
 	for _, rec := range r.Records {
 		rec.Host = s.Name
 		a.Records = append(a.Records, rec)
@@ -166,20 +166,20 @@ func (e *modelErr) Error() string { return e.msg }
 // modelRead asks dund for the model: a snapshot (since 0, or epoch not
 // dund's), or the deltas after since in epoch. GET /model and the gat
 // query model (api.go) both answer with it.
-func (s *Server) modelRead(ctx context.Context, since uint64, epoch string) (modelAnswer, *modelErr) {
+func (s *Server) modelRead(ctx context.Context, since uint64, epoch string) (ModelAnswer, *modelErr) {
 	sock := s.msg.dund()
 	if sock == "" {
-		return modelAnswer{}, &modelErr{http.StatusServiceUnavailable, "the host's model is dund's, and dund is not running"}
+		return ModelAnswer{}, &modelErr{http.StatusServiceUnavailable, "the host's model is dund's, and dund is not running"}
 	}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	ev, err := dundAsk(ctx, sock, &proto.ModelGet{Since: since, Epoch: epoch})
 	if err != nil {
-		return modelAnswer{}, &modelErr{http.StatusBadGateway, "dund: " + err.Error()}
+		return ModelAnswer{}, &modelErr{http.StatusBadGateway, "dund: " + err.Error()}
 	}
 	rep, ok := ev.Payload.(*proto.ModelReply)
 	if !ok {
-		return modelAnswer{}, &modelErr{http.StatusBadGateway, "dund does not keep the host's model (an older dund)"}
+		return ModelAnswer{}, &modelErr{http.StatusBadGateway, "dund does not keep the host's model (an older dund)"}
 	}
 	return s.answerOf(*rep), nil
 }
@@ -494,11 +494,11 @@ func (s *Server) followOnce(sock string, stop <-chan struct{}) error {
 			h.mu.Unlock()
 			switch {
 			case reset:
-				s.pushModel(modelPush{modelAnswer: modelAnswer{Host: s.Name, Schema: rep.Schema, Epoch: rep.Epoch, Seq: rep.Seq}, Reset: true})
+				s.pushModel(modelPush{ModelAnswer: ModelAnswer{Host: s.Name, Schema: rep.Schema, Epoch: rep.Epoch, Seq: rep.Seq}, Reset: true})
 			case len(rep.Deltas) > 0:
 				a := s.answerOf(*rep)
 				a.Records = nil
-				s.pushModel(modelPush{modelAnswer: a})
+				s.pushModel(modelPush{ModelAnswer: a})
 			}
 			if first {
 				s.setup.setLive(true)
