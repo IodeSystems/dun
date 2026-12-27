@@ -114,14 +114,16 @@ func TestIncompatibleAfterRestart(t *testing.T) {
 // served reports whether Serve returned within d (a window: 0 waits to the
 // test's deadline instead).
 func served(t *testing.T, r *rig, d time.Duration) bool {
-	end := testwait.After(t)
+	var window <-chan time.Time
 	if d > 0 {
-		end = time.After(d) // testlint:timer a window: Serve does not return within it
+		window = time.After(d) // testlint:timer a window: Serve does not return within it
 	}
 	select {
 	case <-r.served:
 		return true
-	case <-end:
+	case <-window:
+		return false
+	case <-testwait.After(t):
 		return false
 	}
 }

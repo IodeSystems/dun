@@ -43,6 +43,7 @@ package testwait
 
 import (
 	"context"
+	"sync"
 	"testing"
 	"time"
 )
@@ -79,14 +80,28 @@ func Deadline(t testing.TB) time.Time {
 	return time.Now().Add(NoDeadline)
 }
 
-// After is a channel that fires at Deadline(t): the failure case of a
-// select that waits for an event (case <-testwait.After(t): t.Fatal(...)).
-// Its timer is stopped when t ends.
-func After(t testing.TB) <-chan time.Time {
-	tm := time.NewTimer(time.Until(Deadline(t)))
-	t.Cleanup(func() { tm.Stop() })
-	return tm.C
+// After is a channel closed at Deadline(t): the failure case of a select
+// that waits for an event (case <-testwait.After(t): t.Fatal(...)). It is
+// one channel and one timer per test, however often it is called (a read
+// loop calls it per message), stopped when t ends.
+func After(t testing.TB) <-chan struct{} {
+	if ch, ok := afters.Load(t); ok {
+		return ch.(chan struct{})
+	}
+	ch := make(chan struct{})
+	if prev, loaded := afters.LoadOrStore(t, ch); loaded {
+		return prev.(chan struct{})
+	}
+	tm := time.AfterFunc(time.Until(Deadline(t)), func() { close(ch) })
+	t.Cleanup(func() {
+		tm.Stop()
+		afters.Delete(t)
+	})
+	return ch
 }
+
+// afters is each running test's After channel.
+var afters sync.Map
 
 // Ctx is a context that ends at Deadline(t), or when t ends: the deadline
 // for a call that takes a context.

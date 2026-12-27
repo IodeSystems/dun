@@ -595,14 +595,16 @@ func (m rawMsg) kind() byte {
 // next is the next message within d (a window), or by the test's deadline
 // when d is 0.
 func (v *rawViewer) next(d time.Duration) (rawMsg, bool) {
-	end := testwait.After(v.t)
+	var window <-chan time.Time
 	if d > 0 {
-		end = time.After(d) // testlint:timer a window: what comes within d
+		window = time.After(d) // testlint:timer a window: what comes within d
 	}
 	select {
 	case m, ok := <-v.in:
 		return m, ok
-	case <-end:
+	case <-window:
+		return rawMsg{}, false
+	case <-testwait.After(v.t):
 		return rawMsg{}, false
 	}
 }

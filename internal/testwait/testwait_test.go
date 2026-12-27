@@ -81,6 +81,9 @@ func TestRecvAndAfter_AtTheDeadline(t *testing.T) {
 			t.Fatal("Ctx has no deadline")
 		}
 	}
+	if After(f) != After(f) {
+		t.Fatal("After made a second channel for the same test")
+	}
 	if len(f.cleanups) != 2 {
 		t.Fatalf("%d cleanups, want After's and Ctx's", len(f.cleanups))
 	}
