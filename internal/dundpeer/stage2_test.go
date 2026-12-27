@@ -131,7 +131,7 @@ func readReply(t testing.TB, c Conn, p *path, id uint64) (Envelope, error) {
 
 func TestSealedLinkRefusesBadFrames(t *testing.T) {
 	a, b := newDund(t, "anvil"), newDund(t, "basalt")
-	pair(t, a, b)
+	pairLinked(t, a, b)
 	a.m.Close()
 	hello := a.m.hello()
 
@@ -221,7 +221,7 @@ func TestSealedLinkRefusesBadFrames(t *testing.T) {
 // reply kept for the first (e1fc3ba9's echo got a kept hello reply).
 func TestHelloReplyIsNotKept(t *testing.T) {
 	a, b := newDund(t, "anvil"), newDund(t, "basalt")
-	pair(t, a, b)
+	pairLinked(t, a, b)
 	a.m.Close()
 	c, h := sealedDial(t, a, b)
 	var gens []uint64
@@ -244,13 +244,67 @@ func TestHelloReplyIsNotKept(t *testing.T) {
 	}
 }
 
+// A change while a hello is in flight drops that one and says the newer at
+// once, without waiting for an answer that may be lost with a dead path
+// (TestNetworkChangeLosesNoRequest: the hello that names the new path must
+// not wait behind one whose answer went into the hole). The test is the
+// peer, on a sealed path by hand, and never answers b's first hello.
+func TestNewerHelloSupersedesOneInFlight(t *testing.T) {
+	a, b := newDund(t, "anvil"), newDund(t, "basalt")
+	pairLinked(t, a, b)
+	a.m.Close()
+	c, h := sealedDial(t, a, b)
+	next := func() (Envelope, Hello) { // b's next hello request
+		t.Helper()
+		for {
+			_ = c.SetReadDeadline(testwait.Deadline(t))
+			f, err := c.ReadMsg()
+			if err != nil {
+				t.Fatal(err)
+			}
+			pt, err := h.path.rx.open(f)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var e Envelope
+			_ = json.Unmarshal(pt, &e)
+			if e.Type == ReqHello && e.ID != 0 {
+				var bh Hello
+				_ = json.Unmarshal(e.Body, &bh)
+				return e, bh
+			}
+		}
+	}
+	first, _ := next()
+	if err := b.m.SetName("basalt-2"); err != nil {
+		t.Fatal(err)
+	}
+	again, bh := next()
+	if again.ID == first.ID || bh.Name != "basalt-2" {
+		t.Fatalf("after the change b said hello %d as %q; the first was %d", again.ID, bh.Name, first.ID)
+	}
+	l := b.m.Link("anvil")
+	body, _ := json.Marshal(a.m.hello())
+	f, _ := json.Marshal(Envelope{Re: again.ID, Body: body})
+	if err := c.WriteMsg(h.path.tx.seal(f)); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-l.Ready():
+	case <-l.Done():
+		t.Fatal("b's link closed")
+	case <-testwait.After(t):
+		t.Fatal("b's link did not become ready with its newer hello answered")
+	}
+}
+
 // A hello the peer refuses is said again (after the backoff, its reason
 // logged), and the link is Ready only once one is answered. The test is
 // the peer, on a sealed path by hand: it refuses b's first hello as an
 // older build with its inflight cap full would.
 func TestRefusedHelloIsSaidAgain(t *testing.T) {
 	a, b := newDund(t, "anvil"), newDund(t, "basalt")
-	pair(t, a, b)
+	pairLinked(t, a, b)
 	a.m.Close()
 	c, h := sealedDial(t, a, b)
 	next := func() Envelope { // b's next hello request
@@ -313,7 +367,7 @@ func x25519Of(k ed25519.PrivateKey) *ecdh.PrivateKey {
 // everything public about the handshake.
 func TestForwardSecrecy(t *testing.T) {
 	a, b := newDund(t, "anvil"), newDund(t, "basalt")
-	pair(t, a, b)
+	pairLinked(t, a, b)
 	a.m.Close()
 	c, h := sealedDial(t, a, b)
 	_ = c

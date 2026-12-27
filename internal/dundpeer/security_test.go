@@ -133,7 +133,7 @@ func TestMiddlemanCannotSteerTheCode(t *testing.T) {
 // refused.
 func TestLinkValuesAreChecked(t *testing.T) {
 	a, b := newDund(t, "anvil"), newDund(t, "basalt")
-	pair(t, a, b)
+	pairLinked(t, a, b)
 	a.m.Close()
 	k := a.m.id.Key
 	for name, lb := range map[string]hsLinkBody{

@@ -672,8 +672,8 @@ func (l *Link) Call(ctx context.Context, typ string, body any) (json.RawMessage,
 
 // sayHello has the link's helloer say this side's hello as it is now.
 // One hello is in flight per link at a time: asked while one is, the
-// helloer says the newer one after it. Asked before the first attach, it
-// is said then.
+// helloer drops that one and says the newer at once. Asked before the
+// first attach, it is said then.
 func (l *Link) sayHello() {
 	select {
 	case l.helloDue <- struct{}{}:
@@ -681,48 +681,78 @@ func (l *Link) sayHello() {
 	}
 }
 
+// errSuperseded: a newer hello is due; the one in flight was dropped.
+var errSuperseded = errors.New("a newer hello is due")
+
 // helloer is the link's one hello sender, from its first attach until it
-// closes. The first answer makes the link Ready. A hello refused or
-// failed (the peer's error, a bad answer) is logged and said again after
-// the manager's backoff: until it is answered the peer has an old name or
-// old candidates, and the link is not Ready.
+// closes. The first answer makes the link Ready. A hello asked for while
+// one is in flight supersedes it at once, without waiting for its answer:
+// that answer may be lost with a dead path, and the newer hello may be
+// what names the path to move to. A hello refused or failed (the peer's
+// error, a bad answer) is logged and said again after the manager's
+// backoff, or at once when a newer is asked for: until one is answered the
+// peer has an old name or old candidates, and the link is not Ready.
 func (l *Link) helloer() {
+	var retry <-chan time.Time
+	var t *time.Timer
 	for n := 0; ; {
 		select {
 		case <-l.helloDue:
+		case <-retry:
 		case <-l.ctx.Done():
 			return
+		}
+		if t != nil {
+			t.Stop()
+			t, retry = nil, nil
 		}
 		err := l.helloOnce()
-		if err == nil {
+		switch {
+		case err == nil:
 			n = 0
-			continue
-		}
-		if l.ctx.Err() != nil {
+		case errors.Is(err, errSuperseded):
+			l.sayHello()
+		case l.ctx.Err() != nil:
 			return
+		default:
+			d := l.m.backoff(n)
+			n++
+			l.m.logf("peer %s: hello: %v; said again in %s", l.Peer().Name, err, d)
+			t = time.NewTimer(d) // the retry's pace, not a wait for an event
+			retry = t.C
 		}
-		d := l.m.backoff(n)
-		n++
-		l.m.logf("peer %s: hello: %v; said again in %s", l.Peer().Name, err, d)
-		t := time.NewTimer(d) // the retry's pace, not a wait for an event
-		select {
-		case <-t.C:
-		case <-l.ctx.Done():
-			t.Stop()
-			return
-		}
-		l.sayHello()
 	}
 }
 
 // helloOnce says this side's hello and keeps the answer, the peer's hello.
+// A newer hello asked for meanwhile drops this one (errSuperseded): its
+// call leaves l.calls before the next is made, and a late answer to it
+// finds no call.
 func (l *Link) helloOnce() error {
-	b, err := l.Call(l.ctx, ReqHello, l.m.hello())
-	if err != nil {
-		return err
+	ctx, cancel := context.WithCancel(l.ctx)
+	defer cancel()
+	type result struct {
+		b   json.RawMessage
+		err error
+	}
+	ch := make(chan result, 1)
+	go func() {
+		b, err := l.Call(ctx, ReqHello, l.m.hello())
+		ch <- result{b, err}
+	}()
+	var r result
+	select {
+	case r = <-ch:
+	case <-l.helloDue:
+		cancel()
+		<-ch
+		return errSuperseded
+	}
+	if r.err != nil {
+		return r.err
 	}
 	var h Hello
-	if err := json.Unmarshal(b, &h); err != nil {
+	if err := json.Unmarshal(r.b, &h); err != nil {
 		return fmt.Errorf("its answer: %w", err)
 	}
 	if l.setHello(h) {

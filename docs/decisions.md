@@ -12030,9 +12030,15 @@ docs/graphs/peer-link.yaml.
   "that stream id is open" and the opener loses its stream. hello,
   peer.ping and peer.list run again instead (runsAgain).
 - **c. One hello sender per link, newest wins.** A change while a hello is
-  in flight sends again after it; a refused or failed hello is sent again,
-  its reason logged. The peer's record is written from the link's newest
-  hello under m.mu.
+  in flight drops that one (its call leaves l.calls; a late answer finds
+  no call) and says the newer at once. Not the review's "send again on
+  completion": that waits for an answer that may be lost with a dead path,
+  while the newer hello is what names the path to move to. Built that way
+  first, TestNetworkChangeLosesNoRequest hung in both of two -count=100 runs:
+  b's first hello was answered into a's hole, and b's hello with its LAN
+  address waited behind it. A refused or failed hello is said again after
+  the backoff, or at once when a newer is asked for, its reason logged.
+  The peer's record is written from the link's newest hello under m.mu.
 - **No wire change.** peer.hello stays an ordinary request after hs.link,
   so a deployed dund links with a new one either way. Folding hello into
   hs.link would need a protocol bump; not done.

@@ -161,6 +161,17 @@ func pair(t *testing.T, a, b *testDund) Peer {
 	return p
 }
 
+// pairLinked pairs a with b and waits until each side's link is Ready, so
+// b's own linkUp of the pairing path is done: a test that then closes a and
+// dials b by hand does not race it (a late linkUp of the pairing path made
+// a new link on b that replaced the hand-dialled one, closing its path).
+func pairLinked(t *testing.T, a, b *testDund) {
+	t.Helper()
+	p := pair(t, a, b)
+	readyLink(t, a.m, p.Name)
+	readyLink(t, b.m, a.m.Name())
+}
+
 func TestPairEndToEnd(t *testing.T) {
 	a, b := newDund(t, "anvil"), newDund(t, "basalt")
 	var shown Code
@@ -374,7 +385,7 @@ func rawHS(t *testing.T, c Conn, name string, k ed25519.PrivateKey) (Conn, trans
 
 func TestReplayedSignatureFails(t *testing.T) {
 	a, b := newDund(t, "anvil"), newDund(t, "basalt")
-	pair(t, a, b)
+	pairLinked(t, a, b)
 	a.m.Close() // a's own link and redials out of the way
 	k := a.m.id.Key
 
@@ -417,7 +428,7 @@ func TestReplayedSignatureFails(t *testing.T) {
 // answer), and leaves no state.
 func TestUnpairedKeyGetsOnlyPairing(t *testing.T) {
 	a, b := newDund(t, "anvil"), newDund(t, "basalt")
-	pair(t, a, b)
+	pairLinked(t, a, b)
 	a.m.Close()
 	_, k, _ := ed25519.GenerateKey(rand.Reader)
 	answer := func(k ed25519.PrivateKey, name string, sign func(transcript) []byte) string {

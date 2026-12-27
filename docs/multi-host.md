@@ -417,11 +417,13 @@ any version.
   timer: the 5 s `helloWait` is gone.
 
 - One hello is in flight per link (2026-12-27): the link's helloer says
-  it at the first attach and at a name or candidates change; a change
-  while one is in flight is said after it, as it is then. A hello refused
-  or failed is logged and said again after the backoff (1 s doubling to
-  a minute); before, its error was dropped and the change lost until the
-  next.
+  it at the first attach and at a name or candidates change. A change
+  while one is in flight drops that one and says the newer at once: the
+  answer to the one in flight may be lost with a dead path, and the newer
+  may be what names the path to move to. A hello refused or failed is
+  logged and said again after the backoff (1 s doubling to a minute), or
+  at once when a newer is asked for; before, its error was dropped and the
+  change lost until the next.
 - `gen` counts the hellos the sender has made. A hello and the reply to
   the peer's (each a hello) can still cross, and an older build sends
   several at once, so one made before the candidates changed can land
