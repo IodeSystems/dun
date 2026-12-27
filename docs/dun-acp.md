@@ -4119,9 +4119,15 @@ gateway's (The side bar's data, below).
     (its `activity` waiting: the agent's or the gateway's question) and
     each the ask layer says needs them (its AskView, or a queue item for
     it), in the order first seen, each with its act at the right
-    (Review, Answer); then the queue's items (asks, proposals, stale ask
-    steps) whose session has no row there. Never capped. Its name is
-    amber while anything waits.
+    (Review, Answer); each session whose plan has a tracked step on the
+    person's move with no ask (dund's /plans, `move: "you"`;
+    nav/waitsteps.ts), its line "step 3 waits on you · Pick the logo"
+    and Open (the plan at that step) at the right; then the queue's
+    items (asks, proposals, stale ask steps) whose session has no row
+    there, then such steps whose session has no row ("site: Pick the
+    logo", "step 3 waits on you"; a click opens the plan at it). An
+    answered or unblocked item leaves at once (Carl 2026-12-27). Never
+    capped. Its name is amber while anything waits.
   - **Pinned**: the person's favorites (kept on the gateway, as before),
     in their order, whatever their state; not drawn when there are none.
     A pinned row that needs the person is in Needs you as well; every

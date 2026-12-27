@@ -11980,3 +11980,25 @@ openProposals. What only they did is homed (docs/notes/desk-asks.md
   one's own is still wanted is Carl's call.
 - **An answered queue item still leaves Needs you at once** (it is an
   ask, not a row); the reverse list's "dimmed tail" for it is not built.
+
+## A step that waits on the person is in Needs you; answered, it leaves at once (Carl 2026-12-27)
+
+Phase h left a gap: a tracked step whose move is the person's with no
+ask on it showed only on its session's tree, in the wait colour. Carl:
+anything waiting on the person belongs in Needs you. He also settled the
+answered item: it leaves Needs you at once, with no dimmed tail
+(docs/product.md principle 12; docs/notes/desk-asks.md "Phase h, as
+built"). Decided while building, listed for veto:
+
+- **The source is dund's /plans**, not the host's model: each open
+  plan's tracked steps with `move: "you"`, less those with an ask open
+  on them, whose ask is in Needs you already. So it holds with no
+  AskView on the host. It is computed through askSafe, as the queue is.
+- **The step's row is its plan's session's**, the same one whose tree
+  shows the step. Its line is "step 3 waits on you · Pick the logo"
+  and its act Open, the plan at that step. A row that needs the person
+  for its own ask or permission keeps that ask's line and act: one act
+  per row.
+- **A step no row holds is its own row**, after the queue's, "site:
+  Pick the logo" with "step 3 waits on you", held in the order first
+  seen. It has no pin: the queue's pin orders asks.

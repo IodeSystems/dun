@@ -317,7 +317,7 @@ before the surface goes.
 | the Your asks window (YourAsksView, AskItemView) | partly, the Done rows | the person's own requests with Accept, Drop and Reopen; the journal; search over words and resolutions | **kept**, opened from a chat's title bar ("Your asks N", the chat's and its sub-agents') and the switcher ("Your asks", with its count, and "Your asks: the journal") |
 | the Plans window's list of asks (Waiting on you as a list) | Needs you rows | the filter to one kind | **removed** (h); the filter has no home (Needs you's acts say the kind: Review, Answer). A window kept on it opens the queue |
 | the queue (QueueView) | nothing | one at a time with its briefing, Later and Next | **kept** until phase 4's question artifact; opened from a Needs you row's act or queue row, the title bar's line, the empty desk and the switcher ("Waiting on you, one at a time") |
-| the side bar's Tasks section and TasksView | the rows' trees | "N tasks running · M waiting" across every plan, and plans whose session is not in Today | **removed** (h). The counts are the Needs you and Working headings'; a plan opens from its session's tree, the chat's details (Plan) and the switcher ("Plan: site Launch the beta", every open plan, also one whose session no row holds). A tracked step whose move is the person's with no ask is on its session's tree in the wait colour, not in Needs you |
+| the side bar's Tasks section and TasksView | the rows' trees | "N tasks running · M waiting" across every plan, and plans whose session is not in Today | **removed** (h). The counts are the Needs you and Working headings'; a plan opens from its session's tree, the chat's details (Plan) and the switcher ("Plan: site Launch the beta", every open plan, also one whose session no row holds). A tracked step whose move is the person's with no ask is on its session's tree in the wait colour, and in Needs you (2026-12-27, "Phase h, as built") |
 | Overview (OverviewWin) | Needs you rows, for owned items | watches and unmet cross-plan needs ("checked on their behalf") | **kept** (h): a node's waits do not show on its tree yet (below, "Phase h, as built") |
 
 ## The increments, in order
@@ -655,6 +655,26 @@ below Needs you, Pinned, Working and Recent.
   "Being checked" (each plan's watches from /plans/living, each not-met
   need on another plan's step with its state) has no other home. It goes
   when a node's waits show on its tree.
+- **A tracked step that waits on the person with no ask is in Needs
+  you** (Carl 2026-12-27: anything waiting on the person belongs
+  there; was a gap of h's: it showed only on its session's tree, in the
+  wait colour). The source is dund's /plans (usePlans): each open
+  plan's tracked steps whose move is "you" (plansvc.StepMove: blocked on
+  the person, or blocked with no one named), less those with an ask
+  open on them (the plan step's ask, an ask or stale ask step for that
+  step, a delegated owner's ask on it), whose ask is in Needs you
+  already. nav/waitsteps.ts stepsOnYou, through askSafe; no model is
+  read, so it holds with no AskView on the host. Its plan's session's
+  row is in Needs you, its line "step 3 waits on you · Pick the logo"
+  ("2 steps wait on you" for more), Open at the right opening the plan
+  at that step; a row that needs the person for its own ask or
+  permission keeps that ask's line and act. A step whose session has no
+  row is a row of its own after the queue's, "site: Pick the logo",
+  "step 3 waits on you", held in the order first seen, a click opening
+  the plan at it; it has no pin (the queue's pin is for asks).
+- **An answered item leaves Needs you at once** (Carl 2026-12-27,
+  decided: no dimmed tail): an answered ask, a withdrawn proposal, a
+  step unblocked or closed; a session row goes back to its section.
 - **Hosts starts shut, one line:** each host's name and its dot (green
   up, amber with an update, grey offline) after the heading's name, no
   count, "Hosts  laptop ●"; the heading opens it, and a fold the person set is kept.
@@ -679,7 +699,10 @@ below Needs you, Pinned, Working and Recent.
   or Tasks view opens the queue), nav/sections.test.tsx (Hosts shut, its
   line, opened), plans.test.tsx (each kind of ask answered on its card,
   as the queue, a plan and a chat draw it; Back from an ask in full to
-  the queue).
+  the queue), nav/waitsteps.test.tsx (a step waiting on the person on
+  its session's row and as its own row, each opening the plan at it;
+  unblocked or done, out of Needs you at once; not twice with an ask on
+  it; no model on the host throughout).
 - **Walks:** sidebar-layout at 390x844, 1440x900 and 1440x600 (the
   bar); desk-asks and desk-proposals now take the row's act (Answer,
   Review) in Needs you, desk-artifacts the plan from the chat's details
@@ -717,7 +740,7 @@ call (below).
 - A folder's header has no "N need you": Needs you above the folders
   has the count, and each such row is in its folder with its mark.
 - What a section clears: in Needs you, an item once answered or
-  withdrawn; in a folder, an ask once done; in today's Waiting on you
+  withdrawn, at once, with no dimmed tail (Carl 2026-12-27); in a folder, an ask once done; in today's Waiting on you
   and Tasks (the layer off), an answered item and a finished plan.
 - Pinned, active, recent is in both layer states (was the Recently
   cleared tail). Nothing disappears is the desk's rule, not only the

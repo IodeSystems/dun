@@ -108,8 +108,9 @@ person is, at any moment, of what is moving and what needs them.
      2026-12-26: "We want to group by responsibility then by context,
      right? So I don't have super headers per context folder."). The
      side bar has one layout, no setting: **Needs you** (what waits on
-     the person: a session waiting on them and what the ask layer says
-     needs them; never capped), **Pinned**, **Working** (dun's move: it
+     the person: a session waiting on them, what the ask layer says
+     needs them, and a tracked step that waits on them with no ask;
+     never capped), **Pinned**, **Working** (dun's move: it
      runs, or is idle and waits on nothing), **Waiting on others** (it
      waits on another session, ask or step: "waiting on fix-login"),
      then **Recent**. Working and Waiting on others are Active, split by
@@ -137,6 +138,9 @@ person is, at any moment, of what is moving and what needs them.
      - With the ask layer absent or failing, Needs you is the sessions
        waiting on the person, and Waiting on others is what dund's own
        plans say waits on another; the rest is as above.
+     - **An answered item leaves Needs you at once** (Carl 2026-12-27):
+       no dimmed tail there. Its row, if it has one, goes back to its
+       section.
    - **A row's name and line say what it is** (Carl 2026-12-26: "Yes").
      A row is named by its title, else what it was asked (the three most
      telling words of the person's first message, filler dropped: "What
