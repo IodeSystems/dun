@@ -11,6 +11,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/iodesystems/dun/internal/fsutil"
 	"github.com/iodesystems/dun/internal/planfile"
 	"github.com/iodesystems/dun/internal/plansvc"
 	"github.com/iodesystems/dun/proto"
@@ -81,8 +82,10 @@ func TestLiving_GatewayRoutes(t *testing.T) {
 	}
 	testwait.Until(t, "the watch's baseline", 0, func() bool { return list()["step-1"].Checked != "" })
 
-	// Poke the watch after the state changed: the session is woken.
-	if err := os.WriteFile(filepath.Join(folder, "state.txt"), []byte("green\n"), 0o644); err != nil {
+	// Poke the watch after the state changed: the session is woken. The
+	// write is atomic, as an editor saves: a render's cat never reads a
+	// half-written state.txt.
+	if err := fsutil.WriteAtomic(filepath.Join(folder, "state.txt"), []byte("green\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if c, out := call(t, hs, "POST", "/plans/living/poke", map[string]string{"session": id, "key": "step-1"}); c != 200 || out["key"] != "step-1" {
