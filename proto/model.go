@@ -230,6 +230,56 @@ type Chat struct {
 	Ask      *AskView    `json:"ask,omitempty"`
 	Updated  time.Time   `json:"updated,omitzero"`
 	Archived *ChatClosed `json:"archived,omitempty"`
+	// The side bar's facts (docs/dun-acp.md "The side bar's data"), the
+	// gateway source's. Attached: the gateway has the session attached
+	// (its agent's process runs it through the gateway), and Cost, Line,
+	// Activity and Next are what the gateway knows of it now: one absent
+	// is none (a loop stopped: no Next). Not attached: the four are
+	// absent, and say nothing (the gateway's /sessions row has what the
+	// log's end says).
+	Attached bool      `json:"attached,omitempty"`
+	Cost     *ChatCost `json:"cost,omitempty"`
+	Line     string    `json:"line,omitempty"`     // the last tool call's title_for_user (else its title), on one line
+	Activity string    `json:"activity,omitempty"` // waiting, working, plan-working, scheduled, done, your-turn, stopped
+	Next     *Firing   `json:"next,omitempty"`
+	// Loops are its loops and scheduled messages, the gateway's and
+	// dund's, soonest first, the idle ones last; on any chat a loop names,
+	// attached or not. Every chat's Loops together are the host's.
+	Loops []ChatLoop `json:"loops,omitempty"`
+}
+
+// ChatCost is a session's spend so far: its last usage_update's cost.
+// Estimate: the agent priced it itself (the cost's _meta.estimate, dun's).
+type ChatCost struct {
+	Amount   float64 `json:"amount"`
+	Currency string  `json:"currency,omitempty"`
+	Estimate bool    `json:"estimate,omitempty"`
+}
+
+// Firing is a session's next scheduled firing, or a loop's. At is when;
+// zero with Idle: a self-paced loop that fires when the session's turn
+// ends, or an idle loop that fires when it goes quiet. Every is the pace:
+// "5m", "self", "cron <expr>", "idle [after]"; "" for a message scheduled
+// once. Gate is the command that must exit 0 first. From says whose:
+// "gateway" (dun_loop) or "dund" (/loop and /schedule, dund's scheduler).
+type Firing struct {
+	From   string    `json:"from"`
+	At     time.Time `json:"at,omitzero"`
+	Idle   bool      `json:"idle,omitempty"`
+	Every  string    `json:"every,omitempty"`
+	Gate   string    `json:"gate,omitempty"`
+	Prompt string    `json:"prompt,omitempty"`
+}
+
+// ChatLoop is one loop or scheduled message of a chat: its firing, dund's
+// entry id and the session's name there for one of dund's, runs so far,
+// and for a gateway loop with a count the firings left.
+type ChatLoop struct {
+	Firing
+	ID   int    `json:"id,omitempty"`
+	Name string `json:"name,omitempty"`
+	Runs int    `json:"runs,omitempty"`
+	Left int    `json:"left,omitempty"`
 }
 
 // ChatClosed is a chat closed by the person: why, a note, when.
@@ -519,6 +569,16 @@ type ModelInput struct {
 	// Agent is the agent a session with none is opened with (the
 	// gateway's dun agent).
 	Agent string `json:"agent,omitempty"`
+	// Loops are the host's loops and scheduled messages, each by its
+	// session's id: the gateway's. A loop whose session is no chat is
+	// not in the model.
+	Loops []ModelLoop `json:"loops,omitempty"`
+}
+
+// ModelLoop is one loop of session Session's (Chat.Loops).
+type ModelLoop struct {
+	Session string `json:"session"`
+	ChatLoop
 }
 
 // ModelLive is one request a running turn waits on: its id, its session,
@@ -547,9 +607,15 @@ type ModelSession struct {
 	Prompt    string `json:"prompt,omitempty"`
 	Last      string `json:"last,omitempty"`
 	// Runs: this source runs it, so its State is the truth.
-	Runs       bool        `json:"runs,omitempty"`
-	State      string      `json:"state,omitempty"`       // SessionBusy, SessionAsking, SessionIdle
-	Activity   string      `json:"activity,omitempty"`    // the side bar's (waiting, working, done, stopped, …)
+	Runs     bool   `json:"runs,omitempty"`
+	State    string `json:"state,omitempty"`    // SessionBusy, SessionAsking, SessionIdle
+	Activity string `json:"activity,omitempty"` // the side bar's (waiting, working, done, stopped, …)
+	// Attached: this source (the gateway) has the session attached, and
+	// Cost, Line, Activity and Next are its current ones (Chat.Attached).
+	Attached   bool        `json:"attached,omitempty"`
+	Cost       *ChatCost   `json:"cost,omitempty"`
+	Line       string      `json:"line,omitempty"`
+	Next       *Firing     `json:"next,omitempty"`
 	AgentState string      `json:"agent_state,omitempty"` // a hosted sub-agent's, as its parent said it
 	Parent     string      `json:"parent,omitempty"`
 	SpawnedBy  string      `json:"spawned_by,omitempty"`

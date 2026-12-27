@@ -132,6 +132,11 @@ func mergeSessions(inputs map[string]proto.ModelInput) (map[string]*proto.ModelS
 			if m.Archived == nil {
 				m.Archived = r.Archived
 			}
+			if r.Attached && !m.Attached {
+				// The side bar's facts come whole from the source that has
+				// the session attached: an absent one there is none.
+				m.Attached, m.Cost, m.Line, m.Next, m.Activity = true, r.Cost, r.Line, r.Next, r.Activity
+			}
 			m.Listed = m.Listed || r.Listed
 			m.Starting = m.Starting || r.Starting
 		}
@@ -546,7 +551,8 @@ func Derive(inputs map[string]proto.ModelInput, o Options) []proto.Record {
 	var asks, closed []proto.StepAsk
 	var yours []proto.YourAsk
 	var live []proto.ModelLive
-	srcOf := map[string]string{} // a session's source, for its records
+	loops := map[string][]proto.ChatLoop{} // by session
+	srcOf := map[string]string{}           // a session's source, for its records
 	agent := ""
 	for _, src := range sortedKeys(inputs) {
 		in := inputs[src]
@@ -577,6 +583,9 @@ func Derive(inputs map[string]proto.ModelInput, o Options) []proto.Record {
 		closed = append(closed, in.Listing.Closed...)
 		yours = append(yours, in.Yours...)
 		live = append(live, in.Live...)
+		for _, l := range in.Loops {
+			loops[l.Session] = append(loops[l.Session], l.ChatLoop)
+		}
 	}
 	asks = uniqAsks(asks)
 	closed = slices.DeleteFunc(uniqAsks(closed), func(c proto.StepAsk) bool {
@@ -686,7 +695,11 @@ func Derive(inputs map[string]proto.ModelInput, o Options) []proto.Record {
 			if c.OpenID == id {
 				c.OpenID = ""
 			}
+			if r.Attached {
+				c.Attached, c.Cost, c.Line, c.Activity, c.Next = true, r.Cost, r.Line, r.Activity, r.Next
+			}
 		}
+		c.Loops = loops[id]
 		if c.Agent == "" {
 			c.Agent = agent
 		}

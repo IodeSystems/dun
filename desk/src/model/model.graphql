@@ -9,6 +9,7 @@ query Model($since: Long, $epoch: String) {
         epoch
         seq
         snapshot
+        sidebar
         records {
           ...ModelRecord
         }

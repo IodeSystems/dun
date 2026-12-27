@@ -597,18 +597,47 @@ nodes:
          relevance: "one answer waits for its slowest field", implies: "batch what is made in the same tick, not one central first-load document: each module keeps one loader"}
       - {type: code, target: "internal/acpgw/hosts.go#serveHost", title: "serveHost relays only the routes this gateway registered",
          relevance: "an old gateway on the path answers 404 for /api/", implies: "the capability is the path's: the desk asks the path, not a field a gateway copies"}
+  - id: deskSide
+    kind: store
+    status: current
+    group: Desk
+    title: "The side bar's rows and loops (recent.ts)"
+    summary: >-
+      /sessions' rows and loops, kept current by _dunacp/sessions
+      (applySessionsNote). Since c (built 2026-12-27): on a host whose
+      model answer says sidebar (HostModel.sidebar), withModel lays each
+      attached chat's facts over its row and takes the loops from the
+      chats; the push is not applied there. Another host: as before.
+    source:
+      - {file: desk/src/recent.ts, symbol: withModel}
+      - {file: desk/src/recent.ts, symbol: applySessionsNote}
+      - {file: desk/src/model/store.ts, text: "sidebar: boolean;"}
+    artifacts:
+      - {type: doc, target: "docs/dun-acp.md#the-side-bars-data-as-built", title: "The side bar's data: the desk's choice, per host",
+         relevance: "a new desk meets old and new gateways", implies: "the model answer's sidebar picks the model or the push per host; an older gateway's host reads /sessions and the push as before"}
   - id: sideRecords
     kind: store
-    status: added
-    phase: c
-    group: Proposed
-    title: "The side bar's facts as model records"
+    status: current
+    group: dun-acp gateway
+    title: "The side bar's facts as fields of the chat records"
     summary: >-
-      A held session's cost, line, activity and next firing, and the
-      host's loops, put by the gateway source into dund's model, so they
-      have dund's epoch and seq: one log. The side bar reads the model
-      store; _dunacp/sessions stays a copy for an old desk.
+      An attached session's (its agent's process runs it through the
+      gateway) cost, line, activity and next firing, and every loop on the
+      chat it names, put by the gateway source (modelSource) into dund's
+      model, so they have dund's epoch and seq: one log. proto.Chat
+      attached, cost, line, activity, next, loops; no new record type. The
+      model's answer says sidebar: true, the desk's per-host signal; the
+      side bar reads the chats there, and _dunacp/sessions stays a copy
+      for an old desk. Built 2026-12-27 (increment c).
+    source:
+      - {file: proto/model.go, symbol: ChatLoop}
+      - {file: proto/model.go, text: "Attached bool      `json:\"attached,omitempty\"`"}
+      - {file: internal/acpgw/model.go, text: "ms.Attached, ms.Cost, ms.Line, ms.Activity, ms.Next = true, p.Cost, p.Line, p.Activity, p.Next"}
+      - {file: internal/acpgw/model.go, text: "Sidebar bool `json:\"sidebar,omitempty\"`"}
+      - {file: internal/hostmodel/derive.go, text: "c.Loops = loops[id]"}
     artifacts:
+      - {type: decision, target: "docs/decisions.md#the-side-bars-facts-in-the-model-2026-12-27", title: "The side bar's facts in the model",
+         relevance: "the plan left the record shape and the desk's signal open", implies: "chat fields with an attached flag; the model answer's sidebar decides per host; the facts lag the push by up to modelPutDelay"}
       - {type: code, target: "internal/acpgw/sidebar.go#pushSide", title: "pushSide marks the gateway's model source",
          relevance: "what the side bar is sent is the gateway source's already", implies: "the records come from the same place; the push becomes a copy"}
   - id: gatEvents
@@ -871,7 +900,28 @@ edges:
     label: "the model read, when the path to the host serves /api/"
     wire:
       - {file: desk/src/model/store.ts, text: "gql(host, ModelDocument"}
-  - {from: gwAcp, to: sideRecords, kind: uses, status: added, phase: c, label: "the gateway source puts the side bar's facts"}
+  - from: gwAcp
+    to: sideRecords
+    kind: uses
+    status: current
+    label: "pushSide marks the gateway source; modelSource puts the side bar's facts"
+    wire:
+      - {file: internal/acpgw/sidebar.go, text: "s.modelMark() // what it sends is the gateway source's too (model.go)"}
+      - {file: internal/acpgw/model.go, text: "loops, dundNext := s.sideLoops(ctx)"}
+  - from: deskSide
+    to: sideRecords
+    kind: reads
+    status: current
+    label: "the chats' facts, where the host's answer says sidebar"
+    wire:
+      - {file: desk/src/recent.ts, text: "if (!m?.sidebar) return { rows, loops: hostLoops };"}
+  - from: deskCalls
+    to: deskSide
+    kind: calls
+    status: current
+    label: "the _dunacp/sessions push (deskAcp), applied where the host's answer has no sidebar (an older gateway)"
+    wire:
+      - {file: desk/src/store.ts, text: "if (method === \"_dunacp/sessions\") return applySessionsNote(host, p);"}
   - {from: gatApi, to: gatEvents, kind: uses, status: added, phase: d}
   - {from: gatEvents, to: hostHub, kind: uses, status: added, phase: d, label: "a second kind of subscriber"}
   - {from: peerLink, to: peerRegistry, kind: reads, status: added, phase: f, label: "dispatch: class and resend rule by type"}

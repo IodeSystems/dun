@@ -8,9 +8,13 @@ package acpgw
 // — and the answer carries the host's loops (loops: the gateway's
 // dun_loop's and dund's /loop and /schedule entries) for its Scheduled
 // section. As they change, the gateway pushes the rows of the sessions it
-// holds, and the loops, to every desk connected to any of its agents: a
-// _dunacp/sessions note (pushSide). A desk with no connection to a host
-// reads them on its next /sessions.
+// has attached (their agent's process runs them through the gateway), and
+// the loops, to every desk connected to any of its agents: a
+// _dunacp/sessions note (pushSide). The same facts are fields of the chat
+// records in the host's model, put by the gateway source (model.go
+// modelSource); a desk reads them there when the model's answer says
+// sidebar. A desk with no connection to a host reads them on its next
+// /sessions.
 
 import (
 	"bytes"
@@ -73,62 +77,37 @@ var (
 	sideDundTTL = 5 * time.Second
 )
 
-// sideCost is a session's spend so far: the last usage_update's cost.
-// Estimate: the agent priced it itself (the cost's _meta.estimate, dun's).
-type sideCost struct {
-	Amount   float64 `json:"amount"`
-	Currency string  `json:"currency,omitempty"`
-	Estimate bool    `json:"estimate,omitempty"`
-}
-
-// sideNext is a session's next scheduled firing, or one loop of the
-// host's. At is when; zero with Idle, a self-paced loop that fires when
-// the session's turn ends, or an idle loop that fires when it goes quiet.
-// Every is the loop's pace: "5m", "self", "cron <expr>", "idle [after]";
-// "" for a message scheduled once. Gate is the command that must exit 0
-// first ("idle, if gh run fails"). From says whose: "gateway" (dun_loop,
-// loops.go) or "dund" (/loop and /schedule, dund's scheduler).
-type sideNext struct {
-	From   string    `json:"from"`
-	At     time.Time `json:"at,omitzero"`
-	Idle   bool      `json:"idle,omitempty"`
-	Every  string    `json:"every,omitempty"`
-	Gate   string    `json:"gate,omitempty"`
-	Prompt string    `json:"prompt,omitempty"`
-}
+// A session's cost and next firing are the model's types (proto.ChatCost,
+// proto.Firing): the push, /sessions' rows and the chat records
+// (model.go modelSource) say them the same way.
 
 // sideLoop is one of the host's loops (or scheduled messages), for the
-// Scheduled section: its session as the rows name it (Agent, SessionID),
-// dund's entry id and session name for one of dund's, runs so far, and
-// for a gateway loop with a count the firings left.
+// Scheduled section: proto.ChatLoop, and its session as the rows name it
+// (Agent, SessionID).
 type sideLoop struct {
-	sideNext
+	proto.ChatLoop
 	Agent     string `json:"agent"`
 	SessionID string `json:"sessionId"`
-	ID        int    `json:"id,omitempty"`
-	Name      string `json:"name,omitempty"`
-	Runs      int    `json:"runs,omitempty"`
-	Left      int    `json:"left,omitempty"`
 }
 
 // sidePatch is a pushed row: a session's side bar fields. Each replaces
 // the desk's (absent: none).
 type sidePatch struct {
-	Agent     string    `json:"agent"`
-	SessionID string    `json:"sessionId"`
-	Live      bool      `json:"live"`
-	Updated   time.Time `json:"updated"`
-	Cost      *sideCost `json:"cost,omitempty"`
-	Line      string    `json:"line,omitempty"`
-	Activity  string    `json:"activity,omitempty"`
-	Next      *sideNext `json:"next,omitempty"`
+	Agent     string          `json:"agent"`
+	SessionID string          `json:"sessionId"`
+	Live      bool            `json:"live"`
+	Updated   time.Time       `json:"updated"`
+	Cost      *proto.ChatCost `json:"cost,omitempty"`
+	Line      string          `json:"line,omitempty"`
+	Activity  string          `json:"activity,omitempty"`
+	Next      *proto.Firing   `json:"next,omitempty"`
 }
 
 // sideTrack is what a session's messages say of it, applied in order:
 // every field is its latest value, so a message applied twice in order
 // (a seed over what was applied already) changes nothing.
 type sideTrack struct {
-	cost     *sideCost
+	cost     *proto.ChatCost
 	line     string
 	plan     int             // entries in the last plan
 	planOpen int             // of those, not completed
@@ -187,7 +166,7 @@ func (t *sideTrack) apply(m msg) bool {
 		if u.Cost == nil || u.Cost.Amount == nil {
 			return false
 		}
-		c := &sideCost{Amount: *u.Cost.Amount, Currency: u.Cost.Currency, Estimate: u.Cost.Meta.Estimate}
+		c := &proto.ChatCost{Amount: *u.Cost.Amount, Currency: u.Cost.Currency, Estimate: u.Cost.Meta.Estimate}
 		if t.cost != nil && *t.cost == *c {
 			return false
 		}
@@ -394,7 +373,7 @@ func (s *Server) pushSide(ctx context.Context) {
 }
 
 // livePatch is held session ss's row. a.mu is held.
-func (s *Server) livePatch(a *Agent, ss *session, dund map[string]*sideNext) sidePatch {
+func (s *Server) livePatch(a *Agent, ss *session, dund map[string]*proto.Firing) sidePatch {
 	ss.sideSeed()
 	asking := false
 	for _, r := range a.in {
@@ -413,9 +392,9 @@ func (s *Server) livePatch(a *Agent, ss *session, dund map[string]*sideNext) sid
 // nextOf is session (agent, sid)'s next firing: its gateway loop's, else
 // the soonest of dund's entries for any of ids (dund knows a gateway's
 // dun session by its agent id).
-func (s *Server) nextOf(agent, sid string, dund map[string]*sideNext, ids ...string) *sideNext {
+func (s *Server) nextOf(agent, sid string, dund map[string]*proto.Firing, ids ...string) *proto.Firing {
 	if in := s.loops.info(agent, sid); in != nil {
-		return &sideNext{From: "gateway", At: in.Next.UTC(), Every: in.Every, Gate: in.Gate, Prompt: in.Prompt}
+		return &proto.Firing{From: "gateway", At: in.Next.UTC(), Every: in.Every, Gate: in.Gate, Prompt: in.Prompt}
 	}
 	for _, id := range ids {
 		if n := dund[id]; id != "" && n != nil {
@@ -428,13 +407,13 @@ func (s *Server) nextOf(agent, sid string, dund map[string]*sideNext, ids ...str
 // sideLoops is every loop on the host: the gateway's, then dund's, each
 // by when it fires (an idle one last); and dund's soonest per dund session
 // id.
-func (s *Server) sideLoops(ctx context.Context) ([]sideLoop, map[string]*sideNext) {
+func (s *Server) sideLoops(ctx context.Context) ([]sideLoop, map[string]*proto.Firing) {
 	out := []sideLoop{}
 	for _, e := range s.loops.all() {
-		out = append(out, sideLoop{sideNext: sideNext{From: "gateway", At: e.At.UTC(), Every: shortDuration(e.Every), Gate: e.Gate, Prompt: e.Prompt},
-			Agent: e.Agent, SessionID: e.SID, Left: e.Left})
+		out = append(out, sideLoop{ChatLoop: proto.ChatLoop{Firing: proto.Firing{From: "gateway", At: e.At.UTC(), Every: shortDuration(e.Every), Gate: e.Gate, Prompt: e.Prompt}, Left: e.Left},
+			Agent: e.Agent, SessionID: e.SID})
 	}
-	soonest := map[string]*sideNext{}
+	soonest := map[string]*proto.Firing{}
 	es := s.dundSched(ctx)
 	if len(es) > 0 {
 		dunAgent := ""
@@ -443,7 +422,7 @@ func (s *Server) sideLoops(ctx context.Context) ([]sideLoop, map[string]*sideNex
 		}
 		gw := s.dundHeld() // dund id -> the gateway's (agent, sid)
 		for _, e := range es {
-			n := sideNext{From: "dund", At: e.At.UTC(), Idle: e.At.IsZero(), Gate: e.Gate, Prompt: e.Text}
+			n := proto.Firing{From: "dund", At: e.At.UTC(), Idle: e.At.IsZero(), Gate: e.Gate, Prompt: e.Text}
 			switch {
 			case e.Cron != "":
 				n.Every = "cron " + e.Cron
@@ -459,7 +438,7 @@ func (s *Server) sideLoops(ctx context.Context) ([]sideLoop, map[string]*sideNex
 			case e.Every > 0:
 				n.Every = shortDuration(e.Every)
 			}
-			l := sideLoop{sideNext: n, Agent: dunAgent, SessionID: e.Session, ID: e.ID, Name: e.Name, Runs: e.Iteration}
+			l := sideLoop{ChatLoop: proto.ChatLoop{Firing: n, ID: e.ID, Name: e.Name, Runs: e.Iteration}, Agent: dunAgent, SessionID: e.Session}
 			if k, ok := gw[e.Session]; ok {
 				l.Agent, l.SessionID = k[0], k[1]
 			}
@@ -470,12 +449,12 @@ func (s *Server) sideLoops(ctx context.Context) ([]sideLoop, map[string]*sideNex
 			}
 		}
 	}
-	sort.SliceStable(out, func(i, j int) bool { return soonerNext(&out[i].sideNext, &out[j].sideNext) })
+	sort.SliceStable(out, func(i, j int) bool { return soonerNext(&out[i].Firing, &out[j].Firing) })
 	return out, soonest
 }
 
 // soonerNext: x fires before y; one with no time (idle) after every timed one.
-func soonerNext(x, y *sideNext) bool {
+func soonerNext(x, y *proto.Firing) bool {
 	if x.At.IsZero() != y.At.IsZero() {
 		return y.At.IsZero()
 	}

@@ -66,6 +66,8 @@ export interface Answer {
   reset?: boolean;
   records?: Rec[];
   deltas?: Delta[];
+  /** The host's gateway puts the side bar's facts in its chats (internal/acpgw/model.go modelAnswer.Sidebar); an older one's answer has none. */
+  sidebar?: boolean;
 }
 
 /** One host's model as the desk holds it. */
@@ -73,6 +75,12 @@ export interface HostModel {
   epoch: string;
   seq: number;
   recs: Map<string, Rec>;
+  /**
+   * The host's last applied answer said sidebar: its chats carry the side
+   * bar's facts, and the desk reads them there, not from _dunacp/sessions
+   * (recent.ts).
+   */
+  sidebar: boolean;
 }
 
 /** The schema this desk reads (proto.ModelSchema): another one reads a snapshot. */
@@ -87,20 +95,22 @@ export function applyAnswer(m: HostModel | undefined, a: Answer): { model: HostM
   if (a.snapshot) {
     const recs = new Map<string, Rec>();
     for (const r of a.records ?? []) recs.set(r.id, r);
-    return { model: { epoch: a.epoch, seq: a.seq, recs }, snapshot: false };
+    return { model: { epoch: a.epoch, seq: a.seq, recs, sidebar: a.sidebar === true }, snapshot: false };
   }
   if (a.reset || !m || a.epoch !== m.epoch || (a.schema !== undefined && a.schema !== SCHEMA)) return { model: m, snapshot: true };
   let recs: Map<string, Rec> | undefined;
   let seq = m.seq;
+  const sidebar = a.sidebar === true;
+  const next = () => (recs || sidebar !== m.sidebar ? { epoch: m.epoch, seq, recs: recs ?? m.recs, sidebar } : m);
   for (const d of a.deltas ?? []) {
     if (d.seq <= seq) continue; // stale: applied already
-    if (d.seq !== seq + 1) return { model: recs ? { epoch: m.epoch, seq, recs } : m, snapshot: true };
+    if (d.seq !== seq + 1) return { model: next(), snapshot: true };
     recs ??= new Map(m.recs);
     if (d.put) recs.set(d.put.id, d.put);
     else if (d.gone) recs.delete(d.gone);
     seq = d.seq;
   }
-  return { model: recs ? { epoch: m.epoch, seq, recs } : m, snapshot: false };
+  return { model: next(), snapshot: false };
 }
 
 // ---- the hosts' models, kept current
@@ -208,6 +218,7 @@ export function answerOfQuery(a: QueryModel): Answer {
   out.host = a.host;
   if (a.schema != null) out.schema = Number(a.schema);
   if (a.snapshot != null) out.snapshot = a.snapshot;
+  if (a.sidebar != null) out.sidebar = a.sidebar;
   if (a.records) out.records = a.records.map(recOf);
   if (a.deltas)
     out.deltas = a.deltas.map((d) => {

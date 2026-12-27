@@ -89,6 +89,12 @@ type modelAnswer struct {
 	Snapshot bool           `json:"snapshot,omitempty"`
 	Records  []proto.Record `json:"records,omitempty"`
 	Deltas   []modelDelta   `json:"deltas,omitempty"`
+	// Sidebar: this gateway puts the side bar's facts into the host's
+	// model (proto.Chat Attached, Cost, Line, Activity, Next, Loops), so a
+	// desk reads them from the chats and not from _dunacp/sessions. An
+	// older gateway's answer has no sidebar (docs/dun-acp.md "The side
+	// bar's data").
+	Sidebar bool `json:"sidebar,omitempty"`
 }
 
 // modelPush is the _dun/model push's body: an answer, a reset, or setup.
@@ -105,7 +111,7 @@ type modelPush struct {
 // answerOf is dund's reply as the desk reads it, each record stamped with
 // this host's name.
 func (s *Server) answerOf(r proto.ModelReply) modelAnswer {
-	a := modelAnswer{Host: s.Name, Schema: r.Schema, Epoch: r.Epoch, Seq: r.Seq, Snapshot: r.Snapshot}
+	a := modelAnswer{Host: s.Name, Schema: r.Schema, Epoch: r.Epoch, Seq: r.Seq, Snapshot: r.Snapshot, Sidebar: true}
 	for _, rec := range r.Records {
 		rec.Host = s.Name
 		a.Records = append(a.Records, rec)
@@ -557,8 +563,9 @@ func (s *Server) putModelSource(force bool) {
 // modelSource is the gateway source (proto.ModelInput): the sessions it has
 // logs of (by the id dund knows a dun session by, else as its tasks name
 // them, "<agent>:<session>" or the owner's id), with their titles, words,
-// closes and, for the ones it holds, where they stand; its own tasks; the
-// live requests it holds open.
+// closes and, for the ones it has attached, the side bar's facts (cost,
+// line, activity, next firing); the host's loops; its own tasks; the
+// live requests it has open.
 func (s *Server) modelSource(ctx context.Context) proto.ModelInput {
 	// The agents first: detection may add one (a managed dun no
 	// agents.json names, as the installer leaves it), and the logs read
@@ -571,6 +578,7 @@ func (s *Server) modelSource(ctx context.Context) proto.ModelInput {
 		rows = append(rows, more...)
 	}
 	s.markRows(rows)
+	loops, dundNext := s.sideLoops(ctx) // the side bar's (sidebar.go): the host's loops, dund's soonest per session
 	in := proto.ModelInput{}
 	if dunA != nil {
 		in.Agent = dunA.Name
@@ -610,7 +618,9 @@ func (s *Server) modelSource(ctx context.Context) proto.ModelInput {
 		if a := s.agent(r.Agent); a != nil && !r.Dund {
 			a.mu.Lock()
 			if ss := a.sessions[r.SessionID]; ss != nil {
-				ms.Activity = s.livePatch(a, ss, nil).Activity
+				// Attached: the side bar's facts, as pushSide sends them.
+				p := s.livePatch(a, ss, dundNext)
+				ms.Attached, ms.Cost, ms.Line, ms.Activity, ms.Next = true, p.Cost, p.Line, p.Activity, p.Next
 			}
 			a.mu.Unlock()
 		}
@@ -634,6 +644,20 @@ func (s *Server) modelSource(ctx context.Context) proto.ModelInput {
 		if id := idOf[[2]string{agent, sid}]; id != "" && id != in.Sessions[st.i].ID {
 			in.Sessions[st.i].SpawnedBy = id
 		}
+	}
+	// The loops, each by its session's model id: a row's, else dund's id
+	// (a dund entry on a session the gateway has no row of) or what a row
+	// of it would be.
+	for _, l := range loops {
+		id := idOf[[2]string{l.Agent, l.SessionID}]
+		switch {
+		case id != "":
+		case l.From == "dund" || dun[l.Agent]:
+			id = l.SessionID
+		default:
+			id = l.Agent + ":" + l.SessionID
+		}
+		in.Loops = append(in.Loops, proto.ModelLoop{Session: id, ChatLoop: l.ChatLoop})
 	}
 	in.Listing = s.tasks.listing()
 	for _, l := range s.liveAsks() {

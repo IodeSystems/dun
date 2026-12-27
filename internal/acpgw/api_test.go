@@ -93,7 +93,7 @@ type gqlAnswer struct {
 // modelDoc is the desk's document (desk/src/model/model.graphql), every
 // field of the answer.
 const modelDoc = `query Model($since: Long, $epoch: String) { dun { v1 { model(since: $since, epoch: $epoch) {
-  host schema epoch seq snapshot
+  host schema epoch seq snapshot sidebar
   records { ...Rec }
   deltas { seq gone put { ...Rec } }
 } } } }

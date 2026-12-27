@@ -10,7 +10,7 @@ import { hostPath, sessionKey } from "./hosts";
 import type { State } from "./store";
 import { gwFetch } from "./net";
 import { track } from "./model/changes";
-import { followModel, onModelChange } from "./model/store";
+import { followModel, modelOf, onModelChange, type HostModel } from "./model/store";
 import type { Archived } from "./close/close";
 
 export interface Logged {
@@ -53,7 +53,9 @@ export interface Logged {
   /** The agent's id when a rebuilt log gave it another: a dun session's dund id. */
   agentSessionId?: string;
   // The side bar's (internal/acpgw/sidebar.go; docs/dun-acp.md "The side
-  // bar's data"): kept current by the host's _dunacp/sessions pushes.
+  // bar's data"): kept current by the host's model, on a host whose model
+  // answer says sidebar (its attached chats' facts, withModel), else by its
+  // _dunacp/sessions pushes.
   /** Its spend so far: the last usage_update's cost. None for one of dund's. */
   cost?: SideCost;
   /** The last tool call's title_for_user (else its title), on one line. */
@@ -192,6 +194,39 @@ export function patchRows(rows: Logged[], patches: unknown): { rows: Logged[]; m
   return { rows: out, missing };
 }
 
+/**
+ * The rows and loops as host's model says them (docs/dun-acp.md "The side
+ * bar's data"), on a host whose model answer says sidebar: a row whose
+ * chat is attached (the chat's agent, and its open_id or else its id, name
+ * the row's agent and sessionId) takes the chat's cost, line, activity
+ * and next (absent: none), is live, and is as new as the chat; another row
+ * is as /sessions said it. The loops are every chat's, each naming its
+ * chat's row, soonest first, the idle ones last. Another host's are rows
+ * and loops as they are.
+ */
+export function withModel(rows: Logged[], hostLoops: HostLoop[], m: HostModel | undefined): { rows: Logged[]; loops: HostLoop[] } {
+  if (!m?.sidebar) return { rows, loops: hostLoops };
+  const attached = new Map<string, any>();
+  const all: any[] = [];
+  for (const r of m.recs.values()) {
+    const c = r.type === "chat" ? r.body : undefined;
+    if (!c || typeof c !== "object" || typeof c.agent !== "string") continue;
+    const sessionId = typeof c.open_id === "string" && c.open_id ? c.open_id : r.id;
+    if (c.attached === true) attached.set(c.agent + "\n" + sessionId, c);
+    if (Array.isArray(c.loops)) for (const l of c.loops) all.push({ ...l, agent: c.agent, sessionId });
+  }
+  const out = rows.map((r) => {
+    const c = attached.get(r.agent + "\n" + r.sessionId);
+    if (!c) return r;
+    const { cost: _c, line: _l, activity: _a, next: _n, ...rest } = r;
+    const n: Logged = { ...rest, ...sideOf(c), live: true };
+    if (typeof c.updated === "string" && Date.parse(c.updated) > Date.parse(r.updated)) n.updated = c.updated;
+    return n;
+  });
+  const at = (l: HostLoop) => (l.at ? Date.parse(l.at) : Infinity);
+  return { rows: out, loops: toLoops(all).sort((x, y) => (at(x) === at(y) ? 0 : at(x) < at(y) ? -1 : 1)) };
+}
+
 /** What a host's gateway says of an agent's own list. */
 export interface ListedInfo {
   shown: number;
@@ -227,6 +262,38 @@ const FRESH_MS = 20_000;
 
 function emit() {
   for (const f of subs) f();
+}
+
+// The rows and loops as the views read them: each host's withModel,
+// made again only when its rows, its loops or its model changed, so a
+// read with nothing changed gives the same object.
+let shown: { logged: Record<string, Logged[]>; loops: Record<string, HostLoop[]> } = { logged: {}, loops: {} };
+let shownFrom: Record<string, { rows?: Logged[]; loops?: HostLoop[]; model?: HostModel }> = {};
+
+function shownNow() {
+  const hosts = new Set([...Object.keys(logged), ...Object.keys(loops)]);
+  let changed = hosts.size !== Object.keys(shownFrom).length;
+  const from: typeof shownFrom = {};
+  const next: typeof shown = { logged: {}, loops: {} };
+  for (const h of hosts) {
+    const m = modelOf(h);
+    const f = { rows: logged[h], loops: loops[h], model: m?.sidebar ? m : undefined };
+    from[h] = f;
+    const was = shownFrom[h];
+    if (was && was.rows === f.rows && was.loops === f.loops && was.model === f.model) {
+      if (h in shown.logged) next.logged[h] = shown.logged[h];
+      if (h in shown.loops) next.loops[h] = shown.loops[h];
+      continue;
+    }
+    changed = true;
+    const v = withModel(f.rows ?? [], f.loops ?? [], f.model);
+    if (f.rows) next.logged[h] = v.rows;
+    if (f.loops || f.model) next.loops[h] = v.loops;
+  }
+  if (!changed) return shown;
+  shownFrom = from;
+  shown = next;
+  return shown;
 }
 
 /** Asks host's gateway for its logged sessions (again, once they are a while old; forced, always: after the read under way, when one is, so an older answer never lands last). */
@@ -272,7 +339,10 @@ async function readLogged(host: string): Promise<void> {
 // A host whose sessions were read reads them again when its model changes
 // (model/store.ts: a push, an event; nothing on a clock): a session made,
 // its turn, its title, its close are changes of its chat record.
-onModelChange((h) => void (fetched[h] && refreshLogged(h, true)));
+onModelChange((h) => {
+  emit(); // the side bar's facts, where the host's model has them (withModel)
+  if (fetched[h]) void refreshLogged(h, true);
+});
 
 /**
  * The logged sessions of the reachable hosts (with dund's), fetched as
@@ -286,7 +356,7 @@ export function useLogged(st: Pick<State, "hosts">, fresh = false): Record<strin
       subs.add(f);
       return () => subs.delete(f);
     },
-    () => logged,
+    () => shownNow().logged,
   );
   const names = st.hosts.filter((h) => h.reachable).map((h) => h.name).join("\n");
   useEffect(() => {
@@ -303,9 +373,12 @@ export function useLogged(st: Pick<State, "hosts">, fresh = false): Record<strin
  * A host's _dunacp/sessions push ({host, rows, loops?}; it comes on every
  * agent connection the desk has there, so twice is the same as once): the
  * rows it names are patched, and loops, when sent, replace the host's.
- * A row the desk has not listed yet has it read the list again.
+ * A row the desk has not listed yet has it read the list again. Not
+ * applied on a host whose model answer says sidebar: its model has the
+ * same facts (withModel).
  */
 export function applySessionsNote(host: string, p: any) {
+  if (modelOf(host)?.sidebar) return;
   const { rows, missing } = patchRows(logged[host] ?? [], p?.rows);
   let changed = rows !== logged[host];
   if (changed) logged = { ...logged, [host]: rows };
@@ -324,12 +397,12 @@ export function useHostLoops(): Record<string, HostLoop[]> {
       subs.add(f);
       return () => subs.delete(f);
     },
-    () => loops,
+    () => shownNow().loops,
   );
 }
 
 export function loopsNow(): Record<string, HostLoop[]> {
-  return loops;
+  return shownNow().loops;
 }
 
 /** What host's gateway said of dund's list. */
@@ -416,7 +489,7 @@ export function setLoggedForTest(host: string, rows: Logged[]) {
   logged = { ...logged, [host]: rows };
 }
 export function loggedNow(): Record<string, Logged[]> {
-  return logged;
+  return shownNow().logged;
 }
 
 /** Calls f after every change of the logged rows; returns the unsubscribe. */

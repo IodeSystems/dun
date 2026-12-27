@@ -12,7 +12,7 @@ export type ModelQueryVariables = Exact<{
 }>;
 
 
-export type ModelQuery = { dun: { v1: { model: { host: string, schema: string | null, epoch: string, seq: string, snapshot: boolean | null, records: Array<{ id: string, host: string | null, type: string, kind: string | null, version: string, at: string, source: string | null, body: unknown, state: string | null, owner: { kind: string, id: string, host: string | null, name: string | null }, by: { kind: string, id: string, host: string | null, name: string | null }, access: Array<{ kind: string, id: string, host: string | null, name: string | null }> | null, pending: { kind: string, what: string | null, at: string, op: unknown, error: string | null, by: { kind: string, id: string, host: string | null, name: string | null } } | null }> | null, deltas: Array<{ seq: string, gone: string | null, put: { id: string, host: string | null, type: string, kind: string | null, version: string, at: string, source: string | null, body: unknown, state: string | null, owner: { kind: string, id: string, host: string | null, name: string | null }, by: { kind: string, id: string, host: string | null, name: string | null }, access: Array<{ kind: string, id: string, host: string | null, name: string | null }> | null, pending: { kind: string, what: string | null, at: string, op: unknown, error: string | null, by: { kind: string, id: string, host: string | null, name: string | null } } | null } | null }> | null } | null } } };
+export type ModelQuery = { dun: { v1: { model: { host: string, schema: string | null, epoch: string, seq: string, snapshot: boolean | null, sidebar: boolean | null, records: Array<{ id: string, host: string | null, type: string, kind: string | null, version: string, at: string, source: string | null, body: unknown, state: string | null, owner: { kind: string, id: string, host: string | null, name: string | null }, by: { kind: string, id: string, host: string | null, name: string | null }, access: Array<{ kind: string, id: string, host: string | null, name: string | null }> | null, pending: { kind: string, what: string | null, at: string, op: unknown, error: string | null, by: { kind: string, id: string, host: string | null, name: string | null } } | null }> | null, deltas: Array<{ seq: string, gone: string | null, put: { id: string, host: string | null, type: string, kind: string | null, version: string, at: string, source: string | null, body: unknown, state: string | null, owner: { kind: string, id: string, host: string | null, name: string | null }, by: { kind: string, id: string, host: string | null, name: string | null }, access: Array<{ kind: string, id: string, host: string | null, name: string | null }> | null, pending: { kind: string, what: string | null, at: string, op: unknown, error: string | null, by: { kind: string, id: string, host: string | null, name: string | null } } | null } | null }> | null } | null } } };
 
 export type ModelPrincipalFragment = { kind: string, id: string, host: string | null, name: string | null };
 
@@ -91,6 +91,7 @@ export const ModelDocument = new TypedDocumentString(`
         epoch
         seq
         snapshot
+        sidebar
         records {
           ...ModelRecord
         }

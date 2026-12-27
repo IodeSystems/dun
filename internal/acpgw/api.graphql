@@ -36,6 +36,7 @@ type dun_ModelAnswer {
   records: [dun_Record!]
   schema: Long
   seq: Long!
+  sidebar: Boolean
   snapshot: Boolean
 }
 

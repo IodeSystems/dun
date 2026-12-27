@@ -12198,3 +12198,44 @@ where the plan left it open:
 - **A desk's node_modules from before needs `pnpm install`**: the
   generator test imports the new dev dependencies, and bin/pre-commit.sh
   installs only when node_modules is missing.
+
+## The side bar's facts in the model (2026-12-27)
+
+Increment c of docs/notes/api-stack.md ("One log for the side bar").
+Decided in building it, where the plan left it open:
+
+- **Fields of the chat record, no new record type.** A session's cost,
+  line, activity and next firing are facts of its chat; its loops are
+  too (each fires into one chat). proto.Chat gains `attached`, `cost`,
+  `line`, `activity`, `next` and `loops`; the push's own types are the
+  model's (proto.ChatCost, proto.Firing, proto.ChatLoop), so the push,
+  `/sessions` and the records say them one way.
+- **`attached` says whether the four are said.** The gateway knows them
+  live only for a session it has attached (pushSide's rows). A chat with
+  `attached` and no `next` has none; a chat without `attached` says
+  nothing, and its row keeps `/sessions`' values (a log's end). Without
+  the flag the desk could not tell "none" from "not known".
+- **Loops go on the chat they name, attached or not.** The host's list is
+  every chat's `loops`. A loop whose session has no chat record (a
+  listed or review session, a log past the 200 newest) is in no record;
+  a record type for loops alone would be a second shape for the same
+  fact.
+- **The desk's signal is the model answer's `sidebar: true`.** Set by the
+  host's own gateway on every answer it makes from dund's (answerOf), so
+  GET `/model`, the query model and the delta pushes carry it; relays
+  pass the body through. A per-chat test (any chat `attached`) would read
+  "older gateway" on a host with no attached session, and flip as one
+  attaches. The schema gains `sidebar: Boolean`; the chat's fields are
+  inside `body` (`JSON`), no schema change.
+- **The desk keeps the last applied answer's value per host.** A gateway
+  rolled back answers without it, and the desk applies the pushes again
+  from its next answer. A reset keeps it until the snapshot.
+- **The desk still asks for the pushes.** One flag
+  (`_meta["dunacp/sessions"]`) asks for all three host-wide pushes; the
+  desk needs `_dun/model` and `_dunacp/trust`. It ignores
+  `_dunacp/sessions` where `sidebar` is set; d stops the asking.
+- **The model's facts lag the push.** pushSide sends after 300 ms
+  (`sideDelay`) and marks the gateway source, which is put 1 s
+  (`modelPutDelay`) after a mark. Putting it on each push would build the
+  source (the logs' listing, dund's list) up to three times a second in a
+  turn. Left at 1 s; measure before moving it.

@@ -5430,8 +5430,9 @@ checked each row and setting on 2026-12-11.
 
 Carl 2026-12-11: "Forms in markdown! See flowdown?" An agent that writes
 Markdown can ask with a form in its reply, without the protocol:
-[flowdown](https://github.com/localixai/flowdown)'s ```` ```ask ```` and
-```` ```quiz ```` fences, and its Generative Markdown widgets. Agents may
+[flowdown](https://github.com/localixai/flowdown)'s fences, the
+`ask` one (```` ```ask ````) and the `quiz` one (```` ```quiz ````), and
+its Generative Markdown widgets. Agents may
 use them in any session on the desk (a client that is not the desk shows
 the fence as code, which still reads as a list of choices).
 
@@ -7898,8 +7899,9 @@ the spend so far and, under it, the last tool call's `title_for_user`;
 and a Scheduled section of the host's loops ("09:00", "Fri", "idle, if
 gh run fails"). The data is the gateway's; the desk only draws it. Code:
 `internal/acpgw/sidebar.go`, dund's `sched_list` (`proto/schedule.go`,
-`internal/dund/schedule.go` `SchedList`), the desk's `recent.ts`
-(`toLogged`, `toLoops`, `patchRows`, `applySessionsNote`,
+`internal/dund/schedule.go` `SchedList`), the gateway source
+(`internal/acpgw/model.go` `modelSource`), the desk's `recent.ts`
+(`toLogged`, `toLoops`, `patchRows`, `applySessionsNote`, `withModel`,
 `useHostLoops`).
 
 - **In `GET /h/<host>/sessions`.** Each row may carry four more keys, each
@@ -8021,6 +8023,43 @@ gh run fails"). The data is the gateway's; the desk only draws it. Code:
     changes only there too; its `next` can be read from the pushed
     `loops` by (agent, sessionId).
   - An editor's ACP client and other clients that do not ask get nothing.
+- **In the host's model** (2026-12-27, docs/notes/api-stack.md increment
+  c). The gateway source (`modelSource`) puts the same facts into dund's
+  model, as fields of the chat records (proto.Chat; docs/model.md "The
+  bodies"):
+  - a session the gateway has attached (its agent's process runs it
+    through the gateway: pushSide's rows) is `attached: true`, with
+    `cost`, `line`, `activity` and `next` as the push sends them; one
+    absent is none. A chat not attached has none of the four: its row's
+    are `/sessions`'.
+  - each loop of `loops` (above) goes on its session's chat, as `loops`
+    (soonest first, the idle ones last), attached or not; `agent` and
+    `sessionId` are left out, since the chat names them (its `agent`, and
+    its `open_id`, else its id). A loop whose session is no chat (a
+    listed or review session) is in no record.
+  - They change when the gateway source is put: `modelPutDelay` (1 s)
+    after a mark (pushSide marks it, as does a log written), so up to
+    about 1 s after the push.
+  - After a dund restart (a new epoch) the gateway puts its source again
+    on the new dund's first reply, so the facts are back with it.
+  - A session attached but with no log row in the gateway's listing (past
+    `maxListed`, 200 newest logs) has no facts in the model.
+- **The desk's choice, per host: the model answer's `sidebar`.** A new
+  gateway's model answer has `sidebar: true` (GET `/model`, the query
+  model, the `_dun/model` deltas; not a reset). The desk keeps the last
+  applied answer's value per host (model/store.ts `HostModel.sidebar`).
+  - `sidebar` true: the side bar's rows are `/sessions`' with each
+    attached chat's facts laid over its row (live, and as new as the
+    chat), and the host's loops are its chats' (`withModel`).
+    `_dunacp/sessions` is not applied (`applySessionsNote`).
+  - Absent (an older gateway, or one rolled back: its next answer has
+    none): `/sessions` and `_dunacp/sessions`, as above.
+  - The signal is the host's own gateway's answer. A gateway that relays
+    `/h/<host>/model` or `/h/<host>/api/` passes the body through; no
+    other answer copies the field.
+  - The desk still asks for the pushes (`_meta["dunacp/sessions"]`): the
+    same flag asks for `_dun/model` and `_dunacp/trust`, and an older
+    desk reads `_dunacp/sessions` as before.
 
 ### Host-wide pushes (as built)
 
@@ -8064,7 +8103,8 @@ internal/acpgw/api.go.
   answers 404 (it relays only the routes it registered).
 - **The ops.** One so far: the query `dun { v1 { model(since: Long,
   epoch: String) } }`, the answer GET `/model?since=&epoch=` gives, from
-  the same read of dund (`modelRead`). `seq`, `schema` and a record's
+  the same read of dund (`modelRead`), `sidebar` too ("The side bar's
+  data" above). `seq`, `schema` and a record's
   `version` are `Long`: a decimal string. A record's `body` and a
   pending's `op` are `JSON`. The query answers no `reset` and no `setup`:
   those are the `_dun/model` push's (`modelPush`).

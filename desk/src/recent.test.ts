@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { sessionKey } from "./hosts";
-import { applySessionsNote, hasMoreDund, loggedNow, loopsNow, patchRows, previousOf, setLoggedForTest, sourceText, toLogged, toLoops, type Logged } from "./recent";
+import { applyAnswer, applyTo, type Rec } from "./model/store";
+import { applySessionsNote, hasMoreDund, loggedNow, loopsNow, patchRows, previousOf, setLoggedForTest, sourceText, toLogged, toLoops, withModel, type Logged } from "./recent";
 import { newSession } from "./session";
 
 const row = (o: Partial<Logged>): Logged => ({ host: "box", agent: "dun", sessionId: "x", cwd: "/w", updated: "2026-12-11T10:00:00Z", size: 0, live: false, ...o });
@@ -121,5 +122,72 @@ describe("the side bar's data (internal/acpgw/sidebar.go)", () => {
     applySessionsNote("box", { host: "box", rows: [], loops: [{ from: "gateway", at: "2026-12-15T13:00:00Z", every: "1h", agent: "dun", sessionId: "a" }] });
     expect(loopsNow().box).toHaveLength(1);
     expect(loggedNow().box[0].line).toBe("Moving the jobs"); // no rows: the rows stay
+  });
+});
+
+// The side bar's facts from the host's model (docs/notes/api-stack.md
+// increment c; docs/dun-acp.md "The side bar's data"): on a host whose
+// model answer says sidebar, the attached chats' facts and every chat's
+// loops; on an older gateway's host, the pushes as before.
+describe("the side bar's facts in the model", () => {
+  const chat = (id: string, body: any): Rec => ({ id, type: "chat", version: 1, owner: { kind: "person", id: "you" }, by: { kind: "agent", id }, at: "2026-12-27T10:00:00Z", body: { cwd: "/w", light: { run: "idle" }, ...body } });
+  const recs = [
+    chat("fake:a", {
+      agent: "dun",
+      open_id: "a",
+      attached: true,
+      cost: { amount: 1.84, currency: "USD", estimate: true },
+      line: "Running the e2e suite",
+      activity: "stopped",
+      updated: "2026-12-27T12:00:00Z",
+      loops: [{ from: "gateway", at: "2026-12-27T15:00:00Z", every: "10m", prompt: "check CI", left: 3 }],
+    }),
+    chat("d7", { agent: "dun", loops: [{ from: "dund", idle: true, every: "self", prompt: "watch CI", id: 5 }, { from: "dund", at: "2026-12-27T13:00:00Z", every: "1h", id: 4 }] }),
+    chat("b", { agent: "dun", activity: "working" }), // not attached: says nothing of the row
+  ];
+  const snap = (sidebar?: boolean) => applyAnswer(undefined, { epoch: "e1", seq: 1, snapshot: true, records: recs, ...(sidebar === undefined ? {} : { sidebar }) }).model!;
+
+  it("lays an attached chat's facts over its row, and lists every chat's loops", () => {
+    const rows = [row({ sessionId: "a", line: "old", next: { from: "gateway", at: "2026-12-27T11:00:00Z" } }), row({ sessionId: "b", line: "kept", activity: "your-turn" })];
+    const { rows: out, loops } = withModel(rows, [], snap(true));
+    expect(out[0]).toMatchObject({ sessionId: "a", live: true, updated: "2026-12-27T12:00:00Z", cost: { amount: 1.84, currency: "USD", estimate: true }, line: "Running the e2e suite", activity: "stopped" });
+    expect(out[0].next).toBeUndefined(); // the chat says none
+    expect(out[1]).toBe(rows[1]);
+    expect(loops.map((l) => [l.agent, l.sessionId, l.prompt ?? l.id])).toEqual([
+      ["dun", "d7", 4],
+      ["dun", "a", "check CI"],
+      ["dun", "d7", "watch CI"], // idle: last
+    ]);
+    expect(loops[1].left).toBe(3);
+  });
+
+  it("leaves an older gateway's host as /sessions and the pushes say", () => {
+    const rows = [row({ sessionId: "a", line: "old" })];
+    const own = [{ from: "gateway", at: "2026-12-27T15:00:00Z", agent: "dun", sessionId: "a" }];
+    const v = withModel(rows, own, snap());
+    expect(v.rows).toBe(rows);
+    expect(v.loops).toBe(own);
+    expect(withModel(rows, own, undefined).rows).toBe(rows);
+  });
+
+  it("reads the model, not the push, on a host whose answer says sidebar", () => {
+    applyTo("nb", { epoch: "e1", seq: 1, snapshot: true, sidebar: true, records: recs });
+    setLoggedForTest("nb", [row({ host: "nb", sessionId: "a" })]);
+    expect(loggedNow().nb[0]).toMatchObject({ line: "Running the e2e suite", activity: "stopped", live: true });
+    expect(loggedNow()).toBe(loggedNow()); // nothing changed: the same object
+    applySessionsNote("nb", { host: "nb", rows: [{ agent: "dun", sessionId: "a", live: true, updated: "2026-12-27T12:00:01Z", line: "pushed", activity: "working" }], loops: [] });
+    expect(loggedNow().nb[0].line).toBe("Running the e2e suite");
+    expect(loopsNow().nb).toHaveLength(3);
+    // A delta's answer from a gateway rolled back (no sidebar): the pushes again.
+    applyTo("nb", { epoch: "e1", seq: 1, deltas: [] });
+    expect(loggedNow().nb[0].line).toBeUndefined(); // the row as /sessions said it
+    applySessionsNote("nb", { host: "nb", rows: [{ agent: "dun", sessionId: "a", live: true, updated: "2026-12-27T12:00:01Z", line: "pushed", activity: "working" }] });
+    expect(loggedNow().nb[0].line).toBe("pushed");
+  });
+
+  it("keeps sidebar across a reset until the next answer", () => {
+    const m = snap(true);
+    expect(applyAnswer(m, { epoch: "e2", seq: 0, reset: true })).toEqual({ model: m, snapshot: true });
+    expect(applyAnswer(m, { epoch: "e1", seq: 1, sidebar: true, deltas: [] }).model).toBe(m);
   });
 });

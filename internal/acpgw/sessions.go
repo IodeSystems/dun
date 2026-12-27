@@ -18,6 +18,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/iodesystems/dun/proto"
 )
 
 // maxListed bounds /sessions' answer; maxScan, how much of each log is
@@ -86,10 +88,10 @@ type loggedSession struct {
 	// the spend so far, the last tool call's title_for_user (else its
 	// title) on one line, where it stands, and its next scheduled firing.
 	// Activity is not State: State is dund's engine's (busy, asking, idle).
-	Cost     *sideCost `json:"cost,omitempty"`
-	Line     string    `json:"line,omitempty"`
-	Activity string    `json:"activity,omitempty"`
-	Next     *sideNext `json:"next,omitempty"`
+	Cost     *proto.ChatCost `json:"cost,omitempty"`
+	Line     string          `json:"line,omitempty"`
+	Activity string          `json:"activity,omitempty"`
+	Next     *proto.Firing   `json:"next,omitempty"`
 
 	// empty: the log holds no message (no prompt, no replayed one) and is
 	// small enough to have been read whole; with no session behind it,

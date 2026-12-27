@@ -427,3 +427,67 @@ func TestATaskCarriesItsClock(t *testing.T) {
 		t.Fatalf("tasks: %d", n)
 	}
 }
+
+// The side bar's facts (proto.Chat Attached, Cost, Line, Activity, Next,
+// Loops) are the gateway source's: an attached session's come whole from
+// the source that has it attached, over dund's row of it; a session not
+// attached says none; a loop lands on the chat it names, attached or not,
+// and one that names no chat is in no record.
+func TestTheSideBarsFactsAreOnTheChats(t *testing.T) {
+	at := t0.Add(time.Hour)
+	next := &proto.Firing{From: "gateway", At: at, Every: "10m", Prompt: "check CI"}
+	in := map[string]proto.ModelInput{
+		"dund": {Sessions: []proto.ModelSession{
+			row("s1", greet, func(r *proto.ModelSession) { r.Title, r.Runs, r.State = "Fix the login", true, proto.SessionIdle }),
+			row("s2", site, func(r *proto.ModelSession) { r.Title, r.Runs = "Tidy the site", true }),
+		}},
+		"gateway": {
+			Sessions: []proto.ModelSession{
+				row("s1", greet, func(r *proto.ModelSession) {
+					r.Attached, r.Cost, r.Line, r.Activity, r.Next = true, &proto.ChatCost{Amount: 1.84, Currency: "USD", Estimate: true}, "Running the e2e suite", "stopped", next
+				}),
+				row("s2", site, nil),
+			},
+			Loops: []proto.ModelLoop{
+				{Session: "s1", ChatLoop: proto.ChatLoop{Firing: *next, Left: 3}},
+				{Session: "s2", ChatLoop: proto.ChatLoop{Firing: proto.Firing{From: "dund", Idle: true, Every: "self", Prompt: "watch CI"}, ID: 5, Name: "watch CI"}},
+				{Session: "nobody", ChatLoop: proto.ChatLoop{Firing: proto.Firing{From: "dund", At: at}, ID: 6}},
+			},
+		},
+	}
+	chats := map[string]proto.Chat{}
+	for _, r := range Derive(in, Options{}) {
+		if r.Type == proto.RecChat {
+			c, err := r.Chat()
+			if err != nil {
+				t.Fatal(err)
+			}
+			chats[r.ID] = *c
+		}
+		if r.ID == "nobody" {
+			t.Fatalf("a loop made a record: %+v", r)
+		}
+	}
+	s1 := chats["s1"]
+	if !s1.Attached || s1.Cost == nil || s1.Cost.Amount != 1.84 || !s1.Cost.Estimate || s1.Line != "Running the e2e suite" || s1.Activity != "stopped" ||
+		s1.Next == nil || !s1.Next.At.Equal(at) || len(s1.Loops) != 1 || s1.Loops[0].Left != 3 || s1.Loops[0].Prompt != "check CI" {
+		t.Fatalf("the attached chat: %+v", s1)
+	}
+	s2 := chats["s2"]
+	if s2.Attached || s2.Cost != nil || s2.Line != "" || s2.Activity != "" || s2.Next != nil {
+		t.Fatalf("a chat not attached says no facts: %+v", s2)
+	}
+	if len(s2.Loops) != 1 || s2.Loops[0].ID != 5 || !s2.Loops[0].Idle || s2.Loops[0].Every != "self" {
+		t.Fatalf("a loop of a chat not attached: %+v", s2.Loops)
+	}
+	// A gateway from before puts none of it: the chats are as they were.
+	gw := in["gateway"]
+	gw.Loops = nil
+	gw.Sessions[0] = row("s1", greet, nil)
+	in["gateway"] = gw
+	for _, r := range Derive(in, Options{}) {
+		if c, _ := r.Chat(); r.Type == proto.RecChat && (c.Attached || c.Loops != nil || c.Cost != nil) {
+			t.Fatalf("no facts from an older gateway: %s %+v", r.ID, c)
+		}
+	}
+}

@@ -344,3 +344,138 @@ func TestModelLogsWithNoWatchStillSeen(t *testing.T) {
 	can.Store(true)
 	testwait.Until(t, "the logs watched once a watch can be made", 0, func() bool { return logsWatchErr(s) == nil })
 }
+
+// chatPut is the chat record id's body in a's deltas, nil when a puts none.
+func chatPut(a modelPush, id string) *proto.Chat {
+	for _, d := range a.Deltas {
+		if d.Put != nil && d.Put.ID == id {
+			c, _ := d.Put.Chat()
+			return c
+		}
+	}
+	return nil
+}
+
+// bothNotes reads the desk's messages until a _dunacp/sessions row for sid
+// that side accepts and a _dun/model push that model accepts have come, in
+// either order: the gateway source can be put (a log's write marks it)
+// before pushSide sends.
+func bothNotes(t *testing.T, d *desk, sid string, side func(sidePatch, []sideLoop) bool, model func(modelPush) bool) (sidePatch, modelPush) {
+	t.Helper()
+	var r *sidePatch
+	var m *modelPush
+	for range 400 {
+		g := d.next()
+		switch g.Method {
+		case noteSessions:
+			var p struct {
+				Rows  []sidePatch `json:"rows"`
+				Loops []sideLoop  `json:"loops"`
+			}
+			if err := json.Unmarshal(g.Params, &p); err != nil {
+				t.Fatal(err)
+			}
+			for _, x := range p.Rows {
+				if x.SessionID == sid && r == nil && side(x, p.Loops) {
+					r = &x
+				}
+			}
+		case noteModel:
+			var a modelPush
+			if err := json.Unmarshal(g.Params, &a); err != nil {
+				t.Fatal(err)
+			}
+			if m == nil && model(a) {
+				m = &a
+			}
+		}
+		if r != nil && m != nil {
+			return *r, *m
+		}
+	}
+	t.Fatalf("no %s and %s for %s (side %v, model %v)", noteSessions, noteModel, sid, r != nil, m != nil)
+	return sidePatch{}, modelPush{}
+}
+
+// The side bar's facts are the gateway source's chat records (increment c
+// of docs/notes/api-stack.md): an attached session's cost, line, activity
+// and next firing, and its loops, reach the host's model and its pushes;
+// /model answers sidebar: true; _dunacp/sessions still goes, as before, to
+// a desk that asked (an old desk); and after a dund restart (a new epoch)
+// the gateway puts them again.
+func TestSideFactsInTheModel(t *testing.T) {
+	oldPut, oldSide := modelPutDelay, sideDelay
+	modelPutDelay, sideDelay = 10*time.Millisecond, time.Millisecond
+	t.Cleanup(func() { modelPutDelay, sideDelay = oldPut, oldSide })
+	dir, err := os.MkdirTemp("", "dund")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(dir) })
+	sock := filepath.Join(dir, "dund.sock")
+	stop := realDund(t, sock)
+
+	s, hs := newTestServer(t)
+	s.Home = t.TempDir()
+	s.msg.dund = func() string { return sock }
+	d := dial(t, hs)
+	g, _ := d.until("initialize answer", isResponse(d.request("initialize", map[string]any{"protocolVersion": 1,
+		"clientCapabilities": map[string]any{"_meta": map[string]any{capSessions: true}}})))
+	if g.Error != nil {
+		t.Fatalf("initialize: %s", g.Error)
+	}
+	s.startModel()
+	sid := d.newSession()
+	id := "fake:" + sid
+
+	d.request("session/prompt", prompt(sid, "spend max_turn_requests"))
+	stopped := func(c *proto.Chat) bool { return c != nil && c.Attached && c.Activity == actStopped }
+	r, a := bothNotes(t, d, sid, func(r sidePatch, _ []sideLoop) bool { return r.Activity == actStopped },
+		func(a modelPush) bool { return stopped(chatPut(a, id)) })
+	if r.Cost == nil || r.Cost.Amount != 1.84 || r.Line != "Running the e2e suite" {
+		t.Errorf("the push, unchanged: %+v", r)
+	}
+	c := chatPut(a, id)
+	if c.Cost == nil || *c.Cost != *r.Cost || c.Line != r.Line || c.Next != nil || len(c.Loops) != 0 {
+		t.Errorf("the chat's facts: %+v %+v", c, c.Cost)
+	}
+
+	// A loop: the chat's next firing and its loops.
+	if _, err := s.loops.set("fake", sid, "check CI", "10m", 0); err != nil {
+		t.Fatal(err)
+	}
+	looped := func(c *proto.Chat) bool {
+		return c != nil && c.Next != nil && len(c.Loops) == 1 && c.Loops[0].Prompt == "check CI" && c.Loops[0].From == "gateway"
+	}
+	_, a = bothNotes(t, d, sid, func(r sidePatch, loops []sideLoop) bool { return r.Next != nil && len(loops) == 1 },
+		func(a modelPush) bool { return looped(chatPut(a, id)) })
+	if c := chatPut(a, id); c.Next.Every != "10m" || c.Next.At.IsZero() || !c.Next.At.Equal(c.Loops[0].At) || c.Activity != actStopped {
+		t.Errorf("the loop on the chat: %+v %+v", c.Next, c.Loops)
+	}
+
+	code, _, body := get(t, hs, "/model", nil)
+	var snap modelAnswer
+	if code != 200 || json.Unmarshal([]byte(body), &snap) != nil || !snap.Snapshot || !snap.Sidebar {
+		t.Fatalf("/model: %d %s", code, body)
+	}
+
+	// dund restarts: a new epoch, a reset; the gateway puts its source
+	// again, so the facts are in the snapshot read after it or in a push
+	// after that (TestModelServedPushedAndTheGatewaySource says why).
+	stop()
+	realDund(t, sock)
+	reset := modelNote(t, d, func(a modelPush) bool { return a.Reset })
+	code, _, body = get(t, hs, "/model", nil)
+	var again modelAnswer
+	if code != 200 || json.Unmarshal([]byte(body), &again) != nil || !again.Snapshot || again.Epoch != reset.Epoch || !again.Sidebar {
+		t.Fatalf("/model after the reset: %d %s", code, body)
+	}
+	for _, x := range again.Records {
+		if x.ID == id {
+			if c, _ := x.Chat(); looped(c) && c.Attached {
+				return
+			}
+		}
+	}
+	modelNote(t, d, func(x modelPush) bool { c := chatPut(x, id); return x.Epoch == reset.Epoch && looped(c) && c.Attached })
+}

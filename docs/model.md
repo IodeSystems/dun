@@ -119,6 +119,13 @@ is a new kind first, the old one dropped once nothing reads it.
   on an ask's chat (a chat with no parent) the **AskView**: state (needs,
   working, planning, done), the signal line, what it needs in a few words,
   the records that wait on the person, and the tree of chats under it.
+  The side bar's facts, the gateway source's (docs/dun-acp.md "The side
+  bar's data"): `attached` when the gateway has the session attached (its
+  agent's process runs it through the gateway), and then its cost, line,
+  activity and next firing, one absent being none; a chat not attached
+  has none of the four. `loops`: its loops and scheduled messages
+  (proto.ChatLoop), on any chat a loop names; every chat's together are
+  the host's.
 - **Light**: `run` (working, asking, idle, stopped: the ring), `subs`
   (working, idle, none: the centre dot), `outcome` (done, failed, blocked on
   you, blocked on another: the colour).
@@ -157,9 +164,13 @@ cost is bookkeeping, and a dund restart is a new epoch and a snapshot.
   (`PlanListing`), the person's asks. dund's own data is the source `dund`
   (its sessions, `PlanList`, its your-asks). The gateway registers its own
   (`model_put`, source `gateway`): the tasks of agents that are not dun
-  (internal/acpgw/tasks.go), the live requests of the sessions it holds,
-  and what it alone knows of a session (its title and words from the log,
-  its close, how the desk opens it). Two sources' rows of one session merge
+  (internal/acpgw/tasks.go), the live requests of the sessions it has
+  attached, what it alone knows of a session (its title and words from the
+  log, its close, how the desk opens it), the side bar's facts of the
+  sessions it has attached (`ModelSession.Attached`, `Cost`, `Line`,
+  `Activity`, `Next`: they come whole from the attached row, over any
+  other source's) and the host's loops (`ModelInput.Loops`, each by its
+  session's id). Two sources' rows of one session merge
   field by field; the run state is the one of the source that runs it
   (`Runs`), so a lagging source never moves an ask's state.
 - **Derivation** (internal/hostmodel `Derive`) is the desk's former asksOf
@@ -218,6 +229,11 @@ The gateway's gat API answers the same read as the query
 (docs/dun-acp.md "The typed API (as built)"): one read of dund
 (acpgw modelRead) for both, so no second copy of the model's state.
 
+The answer (and each delta push) has `sidebar: true` from a gateway that
+puts the side bar's facts in the chats (2026-12-27): the desk reads them
+there on that host, and from `_dunacp/sessions` on one whose answer has
+no `sidebar` (docs/dun-acp.md "The side bar's data").
+
 ## The desk's store
 
 desk/src/model/store.ts keeps records by id, per host, with the host's
@@ -242,6 +258,10 @@ files and report it declares, its asks), until phase 1 draws tasks and
 artifacts from their records. A new ask not yet in the model (its first
 message sent, the host not yet listing it) shows from the device's own
 row, with the time it was started (model/asks.ts freshAskOf).
+
+The side bar's facts of a host whose answer says `sidebar` are its
+chats' (recent.ts `withModel`): an attached chat's cost, line, activity
+and next over its `/sessions` row, and the chats' loops as the host's.
 
 The lists the other views still read (`/plans`, `/sessions`,
 `/asks/yours`, `/projects`: the Sessions view's side bar, Waiting on you,
