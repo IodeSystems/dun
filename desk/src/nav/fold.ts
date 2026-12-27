@@ -8,25 +8,21 @@
 
 import { useSyncExternalStore } from "react";
 
-export type FixedId = "asks" | "yours" | "plans" | "pinned" | "active" | "scheduled" | "jobs" | "windows" | "hosts";
-
 /**
- * A section's id: a fixed one; or, with the side bar grouped by what was
- * asked (grouping.ts), Needs you or a folder's group ("folder:<host>\n<cwd>",
- * grouped.ts folderId), each open until the person folds it.
+ * A section's id. The folder groups' ("folder:…") and the flat bar's
+ * Waiting on you and Active ("asks", "active"), gone with grouping by
+ * responsibility (grouped.ts), are ignored when read back.
  */
-export type SectionId = FixedId | GroupedId;
-export type GroupedId = "needs" | `folder:${string}`;
-
-const isGrouped = (k: string): k is GroupedId => k === "needs" || k.startsWith("folder:");
+export type SectionId = "needs" | "yours" | "plans" | "pinned" | "working" | "waiting" | "scheduled" | "jobs" | "windows" | "hosts";
 
 /** How each section starts, before the person folds it: the mockup's "as it would open". */
-export const FOLD_DEFAULTS: Record<FixedId, boolean> = {
-  asks: true,
+export const FOLD_DEFAULTS: Record<SectionId, boolean> = {
+  needs: true,
   yours: true,
   plans: true,
   pinned: true,
-  active: true,
+  working: true,
+  waiting: true,
   scheduled: false,
   jobs: true,
   windows: false,
@@ -42,7 +38,7 @@ export function parseFolds(raw: string | null): Partial<Record<SectionId, boolea
     const v = JSON.parse(raw);
     const out: Partial<Record<SectionId, boolean>> = {};
     if (!v || typeof v !== "object") return out;
-    for (const k of Object.keys(v)) if ((Object.hasOwn(FOLD_DEFAULTS, k) || isGrouped(k)) && typeof v[k] === "boolean") out[k as SectionId] = v[k];
+    for (const k of Object.keys(v)) if (Object.hasOwn(FOLD_DEFAULTS, k) && typeof v[k] === "boolean") out[k as SectionId] = v[k];
     return out;
   } catch {
     return {};
@@ -51,7 +47,7 @@ export function parseFolds(raw: string | null): Partial<Record<SectionId, boolea
 
 /** Whether a section is open: as the person left it, else as it starts. */
 export function isOpen(folds: Partial<Record<SectionId, boolean>>, id: SectionId): boolean {
-  return folds[id] ?? (isGrouped(id) ? true : FOLD_DEFAULTS[id]);
+  return folds[id] ?? FOLD_DEFAULTS[id];
 }
 
 let folds: Partial<Record<SectionId, boolean>> = (() => {

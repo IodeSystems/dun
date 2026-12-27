@@ -20,7 +20,6 @@ import { SideNav } from "./SideNav";
 import { SideBarSettings } from "./SideBarSettings";
 import { ACTIVE_KEY, activeCount, activeSort, REST_MS, setActiveCount, setActiveSort, SORT_KEY, tiers } from "./tiers";
 import { markSeen, resetSeen } from "./seen";
-import { setGrouping } from "./grouping";
 import { setLoggedForTest, type Logged } from "../recent";
 import { answerAsk, resetPlansForTest, setPlansForTest } from "../plans/plans";
 
@@ -56,7 +55,6 @@ afterEach(() => {
   el.remove();
   setActiveCount(10);
   setActiveSort("seen");
-  setGrouping(false);
   resetPlansForTest();
   vi.useRealTimers();
 });
@@ -69,7 +67,7 @@ describe("Pinned, active, recent, drawn", () => {
   it("Active holds the latest, Active's count of them; Recent the rest", () => {
     desk();
     act(() => root.render(<SideNav variant="rail" />));
-    expect(names("active")).toEqual(["a", "b"]);
+    expect(names("working")).toEqual(["a", "b"]);
     expect(names("recent")).toEqual(["c"]);
   });
 
@@ -78,13 +76,13 @@ describe("Pinned, active, recent, drawn", () => {
     act(() => root.render(<SideNav variant="rail" />));
     pointer("pointerover"); // the pointer is on the bar
     act(() => desk({ b: done }));
-    expect(names("active")).toEqual(["a", "b"]); // under the finger: not moved
-    expect(el.querySelector('[data-sec="active"] .navSessItem[data-skey="box/fake/b"] .navSt')?.getAttribute("class")).toBe("navSt done");
+    expect(names("working")).toEqual(["a", "b"]); // under the finger: not moved
+    expect(el.querySelector('[data-sec="working"] .navSessItem[data-skey="box/fake/b"] .navSt')?.getAttribute("class")).toBe("navSt done");
     pointer("pointerout");
     act(() => vi.advanceTimersByTime(REST_MS - 1));
-    expect(names("active")).toEqual(["a", "b"]);
+    expect(names("working")).toEqual(["a", "b"]);
     act(() => vi.advanceTimersByTime(1));
-    expect(names("active")).toEqual(["a", "c"]); // c back from Recent, at Active's end
+    expect(names("working")).toEqual(["a", "c"]); // c back from Recent, at Active's end
     expect(names("recent")).toEqual(["b"]);
   });
 
@@ -97,13 +95,13 @@ describe("Pinned, active, recent, drawn", () => {
     act(() => vi.advanceTimersByTime(REST_MS / 2));
     pointer("pointerover");
     act(() => vi.advanceTimersByTime(REST_MS * 2));
-    expect(names("active")).toEqual(["a", "b"]);
+    expect(names("working")).toEqual(["a", "b"]);
   });
 
   it("a cleared row drawn from rest is in Recent at once", () => {
     desk({ b: done });
     act(() => root.render(<SideNav variant="rail" />));
-    expect(names("active")).toEqual(["a", "c"]);
+    expect(names("working")).toEqual(["a", "c"]);
     expect(names("recent")).toEqual(["b"]);
   });
 
@@ -112,10 +110,10 @@ describe("Pinned, active, recent, drawn", () => {
     act(() => root.render(<SideNav variant="rail" />));
     pointer("pointerover");
     act(() => el.querySelector<HTMLButtonElement>('[data-sec="recent"] .navSess')!.click());
-    expect(names("active")).toEqual(["c", "a", "b"]); // in use: c at the top, none pushed out under the finger
+    expect(names("working")).toEqual(["c", "a", "b"]); // in use: c at the top, none pushed out under the finger
     pointer("pointerout");
     act(() => vi.advanceTimersByTime(REST_MS));
-    expect(names("active")).toEqual(["c", "a"]);
+    expect(names("working")).toEqual(["c", "a"]);
     expect(names("recent")).toEqual(["b"]);
   });
 });
@@ -140,10 +138,10 @@ describe("Active's count, a setting", () => {
 });
 
 describe("Active's sort", () => {
-  const sortBtn = () => el.querySelector<HTMLButtonElement>('[data-sec="active"] .navSort')!;
+  const sortBtn = () => el.querySelector<HTMLButtonElement>('[data-sec="working"] .navSort')!;
   const log = (id: string, at: number): Logged => ({ host: H, agent: "fake", sessionId: id, cwd: "/w/" + id, updated: new Date(at).toISOString(), size: 1, live: true });
 
-  it("is last seen by default, a quiet word in Active's heading; a click picks last activity, kept in this browser, and again last seen", () => {
+  it("is last seen by default, a quiet word in Working's heading; a click picks last activity, kept in this browser, and again last seen", () => {
     desk();
     act(() => root.render(<SideNav variant="rail" />));
     expect(sortBtn().textContent).toBe("last seen");
@@ -159,14 +157,14 @@ describe("Active's sort", () => {
     setActiveCount(3);
     desk();
     act(() => root.render(<SideNav variant="rail" />));
-    expect(names("active")).toEqual(["a", "b", "c"]);
+    expect(names("working")).toEqual(["a", "b", "c"]);
     pointer("pointerover");
     act(() => vi.advanceTimersByTime(1000));
     act(() => markSeen("box/fake/c"));
-    expect(names("active")).toEqual(["a", "b", "c"]);
+    expect(names("working")).toEqual(["a", "b", "c"]);
     pointer("pointerout");
     act(() => vi.advanceTimersByTime(REST_MS));
-    expect(names("active")).toEqual(["c", "a", "b"]);
+    expect(names("working")).toEqual(["c", "a", "b"]);
   });
 
   it("by last activity: a row that works moves to the top, never under the pointer", () => {
@@ -176,37 +174,36 @@ describe("Active's sort", () => {
     setLoggedForTest(H, [log("a", t0 - 1000), log("b", t0 - 2000), log("c", t0 - 3000)]);
     desk();
     act(() => root.render(<SideNav variant="rail" />));
-    expect(names("active")).toEqual(["a", "b", "c"]);
+    expect(names("working")).toEqual(["a", "b", "c"]);
     pointer("pointerover");
     setLoggedForTest(H, [log("a", t0 - 1000), log("b", t0 - 2000), log("c", t0)]); // c did something
     act(() => desk());
-    expect(names("active")).toEqual(["a", "b", "c"]); // under the pointer: held
+    expect(names("working")).toEqual(["a", "b", "c"]); // under the pointer: held
     pointer("pointerout");
     act(() => vi.advanceTimersByTime(REST_MS - 1));
-    expect(names("active")).toEqual(["a", "b", "c"]);
+    expect(names("working")).toEqual(["a", "b", "c"]);
     act(() => vi.advanceTimersByTime(1));
-    expect(names("active")).toEqual(["c", "a", "b"]);
+    expect(names("working")).toEqual(["c", "a", "b"]);
   });
 });
 
-describe("Recent, grouped by what was asked", () => {
-  it("a row cleared while the bar is in use stays in its folder, marked; at rest it is in Recent's pane", () => {
+describe("Recent, with the rows grouped by responsibility", () => {
+  it("a row cleared while the bar is in use stays in Working, marked; at rest it is in Recent's pane, its folder on its row", () => {
     setActiveCount(3);
-    setGrouping(true);
     desk();
     act(() => root.render(<SideNav variant="rail" />));
-    const inGroups = () => [...el.querySelectorAll(".navGroup .navLabel")].map((e) => e.textContent);
-    const inRecent = () => names("recent");
-    expect(inRecent()).toEqual([]);
+    expect(names("recent")).toEqual([]);
     pointer("pointerover");
     act(() => desk({ b: done }));
-    expect(el.querySelector('.navGroup[data-folder="box\n/w/b"] .navSt')?.getAttribute("class")).toBe("navSt done");
-    expect(inRecent()).toEqual([]);
+    expect(el.querySelector('[data-sec="working"] [data-skey="box/fake/b"] .navSt')?.getAttribute("class")).toBe("navSt done");
+    expect(names("recent")).toEqual([]);
     pointer("pointerout");
     act(() => vi.advanceTimersByTime(REST_MS));
-    expect(inGroups()).not.toContain("b");
-    expect(inRecent()).toEqual(["session"]); // under its folder's name: a title that is only the folder's says nothing, no line either
-    expect(el.querySelector('[data-sec="recent"] .navPaneFolder')?.textContent).toBe("b");
+    expect(names("working")).not.toContain("b");
+    expect(names("recent")).toEqual(["b"]);
+    expect(el.querySelector('[data-sec="recent"] .navCtx')?.textContent).toBe("b");
+    expect(el.querySelector('[data-sec="recent"] .navState')?.textContent).toMatch(/^done/);
+    expect(el.querySelector(".navPaneFolder, .navGroup")).toBeNull();
   });
 });
 
@@ -217,10 +214,10 @@ describe("an answer from Waiting on you or a proposal's card", () => {
     expect(names("recent")).toEqual(["c"]);
     await answerAsk(H, { id: "q1", choice: "A" }, { agent: "fake", sessionId: "c", cwd: "/w/c" }).catch(() => {}); // the host has no such ask: still used
     act(() => desk());
-    expect(names("active")).toEqual(["c", "a"]);
+    expect(names("working")).toEqual(["c", "a"]);
     setPlansForTest(H, { asks: [{ id: "q2", session: "d1", agent: "fake", sessionId: "b", cwd: "/w/b", step: "1", kind: "choose", question: "Which?", options: [{ label: "A" }] }] });
     await answerAsk(H, { id: "q2", choice: "A" }).catch(() => {}); // the answer carries only the ask's id: its session is the ask's
     act(() => desk());
-    expect(names("active")).toEqual(["b", "c"]);
+    expect(names("working")).toEqual(["b", "c"]);
   });
 });

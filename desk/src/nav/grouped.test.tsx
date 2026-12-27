@@ -1,14 +1,13 @@
 // @vitest-environment happy-dom
-// The side bar grouped by what was asked (grouping.ts, grouped.ts,
-// askrows.ts, SideNav.tsx; docs/product.md principle 12, "Grouping labels,
-// it does not move"; docs/notes/desk-asks.md phase b): off, today's
-// sections; on, Needs you, Pinned, a group per folder (pinned folders
-// first, then by name) with its active rows (Active's count across the
-// whole folder set), then Recent's one pane, each folder's recent rows
-// under its name, one search over all. A row's mark, line and act are the host's
-// AskView's; a state change changes the mark, never the row's place; an
-// ask that needs the person is in Needs you with its act and in its folder
-// as its name alone. Folder headers fold at a click, and are remembered.
+// The side bar grouped by responsibility (grouped.ts, rowstate.ts,
+// askrows.ts, SideNav.tsx; docs/product.md principle 12, "Grouped by
+// responsibility, the folder as context"; Carl 2026-12-26): Needs you,
+// Pinned, Working, Waiting on others, then Recent's pane; no header per
+// folder: each row's folder is at the right of its second line, after its
+// state. A row is in one section (a pinned one that needs the person in
+// Pinned and Needs you); it changes section only when its state does, and
+// keeps its side of Working and Waiting on others while the bar is in use.
+// One search over every row, by title, line or folder.
 
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -19,12 +18,13 @@ import * as wm from "../wm";
 import { applyTo, resetModels } from "../model/store";
 import { chatRec, questionRec } from "../model/testrecs";
 import { setPinnedForTest } from "../pinned";
-import { FOLD_KEY, resetFolds } from "./fold";
+import { resetPlansForTest, setPlansForTest } from "../plans/plans";
+import { resetFolds } from "./fold";
 import { setFavoritesForTest } from "./favorites";
-import { GROUPING_KEY, setGrouping } from "./grouping";
-import { FOLDER_PINS, groupedNav, HeldOrder } from "./grouped";
-import { setActiveCount, Tiers } from "./tiers";
-import { navModel } from "./model";
+import { groupedNav, HeldOrder, splitHold, SplitHold } from "./grouped";
+import { agoText, rowCtxs, stateWords } from "./rowstate";
+import { setActiveCount, tiers, Tiers } from "./tiers";
+import { navModel, type NavSession } from "./model";
 import { SideNav } from "./SideNav";
 
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
@@ -35,12 +35,12 @@ vi.setSystemTime(new Date("2026-12-21T12:00:00Z"));
 const H = "hz";
 const sess = (id: string, cwd: string, title: string, more: Partial<Session> = {}): Session => ({ ...newSession(id, "dun", cwd, H), title, ...more });
 
-/** The desk: three asks in two folders (one needs the person, one works), a plain session, and one pinned folder with no session today. */
+/** The desk: three asks in two folders (one needs the person, one works), a plain session, and a session in a long folder. */
 function desk() {
-  const ss = [sess("s-web", "/w/web", "Summarize the work"), sess("s-rate", "/w/api", "Add rate limits"), sess("s-login", "/w/api", "Fix the login"), sess("s-log", "/w/build", "build log")];
+  const ss = [sess("s-web", "/w/web", "Summarize the work"), sess("s-rate", "/w/api", "Add rate limits"), sess("s-login", "/w/api", "Fix the login"), sess("s-log", "/w/build", "build log"), sess("s-hz", "/w/homelab-horizon", "Port testwait to std")];
   store.set({
     host: H,
-    hosts: [{ name: H, self: true, reachable: true, agents: [{ name: "dun", running: true }] } as any],
+    hosts: [{ name: H, self: true, reachable: true, home: "/home/me", agents: [{ name: "dun", running: true }] } as any],
     conns: {},
     sessions: Object.fromEntries(ss.map((s) => [s.key, s])),
     wins: {},
@@ -53,8 +53,8 @@ function desk() {
   });
 }
 
-/** The host's records: s-web needs the person (a proposal), s-rate too (a question), s-login works. */
-function records(loginState = "working", seq = 1) {
+/** The host's records: s-web needs the person (a proposal), s-rate too (a question), s-login as loginView says. */
+function records(loginView: Record<string, any> = { state: "working", signal: "Step 2 of 3 · the form", tree: ["s-login"] }, seq = 1) {
   applyTo(H, {
     epoch: "e1",
     seq,
@@ -64,7 +64,8 @@ function records(loginState = "working", seq = 1) {
       questionRec({ id: "p1", session: "s-web", step: "1", kind: "approve", question: "the post for #team" }),
       chatRec("s-rate", "/w/api", { title: "Add rate limits", ask: { state: "needs", signal: "Which limit?", need: "answer", needs: ["q:q2"], tree: ["s-rate"] } }),
       questionRec({ id: "q2", session: "s-rate", step: "1", kind: "choose", question: "Which limit?" }),
-      chatRec("s-login", "/w/api", { title: "Fix the login", updated: "2026-12-21T11:48:00Z", ask: { state: loginState, signal: loginState === "done" ? "Done: the form posts" : "Step 2 of 3 · the form", tree: ["s-login"] } }),
+      chatRec("s-login", "/w/api", { title: "Fix the login", updated: "2026-12-21T11:48:00Z", ask: loginView }),
+      chatRec("s-fix", "/w/fix-login", { title: "Trim the password", parent: { id: "s-login" }, spawned: true, light: { run: "working" } }),
     ],
   });
 }
@@ -75,6 +76,9 @@ const flush = () => act(async () => {});
 beforeEach(() => {
   resetFolds();
   resetModels();
+  resetPlansForTest();
+  tiers.reset();
+  splitHold.reset();
   setFavoritesForTest([]);
   setPinnedForTest([]);
   el = document.createElement("div");
@@ -84,166 +88,205 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount());
   el.remove();
-  setGrouping(false);
   setActiveCount(10);
 });
 
-const headings = () => [...el.querySelectorAll(".navSecBtn > span[id], .navGroupBtn")].map((e) => e.textContent);
-const group = (name: string) => [...el.querySelectorAll<HTMLElement>(".navGroup")].find((g) => g.querySelector(".navGroupBtn")?.textContent === name);
+const headings = () => [...el.querySelectorAll(".navSecBtn > span[id]")].map((e) => e.textContent);
+const sec = (id: string) => el.querySelector(`[data-sec="${id}"]`);
 const rowsOf = (box: Element | null | undefined) =>
   [...(box?.querySelectorAll<HTMLElement>(".navSessItem") ?? [])].map((li) => ({
     name: li.querySelector(".navLabel")?.textContent,
     mark: li.querySelector(".navSt")?.getAttribute("class")?.replace("navSt ", ""),
-    line: li.querySelector(".navSnip")?.textContent ?? "",
-    meta: li.querySelector(".navCost")?.textContent ?? "",
+    state: [li.querySelector(".navState")?.textContent, li.querySelector(".navSnip")?.textContent].filter(Boolean).join(" · "),
+    ctx: li.querySelector(".navCtx")?.textContent ?? "",
     act: li.querySelector(".navRowAct")?.textContent ?? "",
   }));
+const names = (id: string) => rowsOf(sec(id)).map((r) => r.name);
 
-describe("the side bar grouped by what was asked", () => {
-  it("off (the default): today's sections, nothing grouped", async () => {
+describe("the side bar grouped by responsibility", () => {
+  it("Needs you, then Working; no folder header; each row's state first and its folder last; Review opens the proposal", async () => {
     desk();
     records();
     act(() => root.render(<SideNav variant="rail" />));
     await flush();
-    expect(localStorage.getItem(GROUPING_KEY)).toBeNull();
-    expect(headings()).toEqual(["Waiting on you", "Active", "Your asks", "Tasks", "Hosts"]); // Recent: a pane, below; Your asks and Tasks docked, first under the line
-    expect(el.querySelector(".navGroup")).toBeNull();
-  });
-
-  it("on: Needs you, then a group per folder by name, a pinned folder first; each row's mark, line and act", async () => {
-    desk();
-    records();
-    setPinnedForTest([{ section: FOLDER_PINS, key: H + "\n/w/docs", host: H, title: "docs" }]);
-    setGrouping(true);
-    act(() => root.render(<SideNav variant="rail" />));
-    await flush();
-    expect(headings()).toEqual(["Needs you", "Active", "docs", "api", "build", "web", "Your asks", "Tasks", "Hosts"]); // the folders under Active, Your asks and Tasks docked, first under the line; no Earlier: each folder's recent rows are in Recent's pane
-    expect([...el.querySelectorAll('.navBottom > [data-sec]')].slice(0, 2).map((e) => e.getAttribute("data-sec"))).toEqual(["yours", "plans"]); // docked, first under the line
-    expect(el.querySelector('[data-sec="needs"] .navSecCount')?.textContent).toBe("2");
-    // Needs you: each with its folder, the host's signal, and its act on the right; in the order first seen.
-    expect(rowsOf(el.querySelector('[data-sec="needs"]'))).toEqual([
-      { name: "web · Summarize the work", mark: "waiting", line: "Proposal: the post for #team", meta: "", act: "Review" },
-      { name: "api · Add rate limits", mark: "waiting", line: "Which limit?", meta: "", act: "Answer" },
+    expect(headings()).toEqual(["Needs you", "Working", "Your asks", "Tasks", "Hosts"]); // no Pinned (none), no Waiting on others (none): Recent is a pane
+    expect(el.querySelector(".navGroup, .navPaneFolder")).toBeNull();
+    expect(sec("needs")!.querySelector(".navSecCount")?.textContent).toBe("2");
+    expect(rowsOf(sec("needs"))).toEqual([
+      { name: "Summarize the work", mark: "waiting", state: "asks you to approve · Proposal: the post for #team", ctx: "web", act: "Review" },
+      { name: "Add rate limits", mark: "waiting", state: "question · Which limit?", ctx: "api", act: "Answer" },
     ]);
-    // In its folder: its name alone, its mark, a word on the right; one that needs the person has no line (it is in Needs you).
-    expect(rowsOf(group("api"))).toEqual([
-      { name: "Add rate limits", mark: "waiting", line: "", meta: "needs you", act: "" },
-      { name: "Fix the login", mark: "working", line: "Step 2 of 3 · the form", meta: "12m", act: "" },
+    // Working: dun's move; a row in Needs you is not repeated here.
+    expect(rowsOf(sec("working"))).toEqual([
+      { name: "Fix the login", mark: "working", state: "running 12m · Step 2 of 3 · the form", ctx: "api", act: "" },
+      { name: "build log", mark: "your-turn", state: "idle", ctx: "build", act: "" },
+      { name: "Port testwait to std", mark: "your-turn", state: "idle", ctx: "homelab-horizon", act: "" },
     ]);
-    expect(rowsOf(group("build"))).toEqual([{ name: "build log", mark: "your-turn", line: "", meta: "", act: "" }]);
-    expect(rowsOf(group("docs"))).toEqual([]); // pinned, nothing today: its header and its +
-    // A context header: no chevron, its rows at its edge.
-    expect(group("api")!.querySelector(".navChev")).toBeNull();
-    // Review opens the proposal's tab beside its chat.
+    // Its folder's whole path and host in its hover title.
+    expect(sec("working")!.querySelector('[data-skey="hz/dun/s-hz"] .navCtx')!.getAttribute("title")).toBe("/w/homelab-horizon @ hz");
+    // Each section a quiet container; Needs you warmer while it holds anything.
+    expect(sec("needs")!.className).toContain("navBox");
+    expect(sec("needs")!.className).toContain("wait");
     await act(async () => [...el.querySelectorAll<HTMLButtonElement>(".navRowAct button")].find((b) => b.textContent === "Review")!.click());
     expect(Object.values(store.get().wins).some((w) => w.kind === "artifact" && w.ask === "p1")).toBe(true);
   });
 
-  it("a state change changes the row's mark, never its place", async () => {
+  it("Waiting on others: an ask idle on what it started, in the ask layer's words; back in Working when it runs again", async () => {
     desk();
-    records("working");
-    setGrouping(true);
+    records({ state: "working", signal: "waiting on its stream", tree: ["s-login", "s-fix"], waits: ["s-fix"] });
     act(() => root.render(<SideNav variant="rail" />));
     await flush();
-    const before = rowsOf(group("api")).map((r) => r.name);
-    act(() => records("needs", 2));
-    expect(rowsOf(group("api")).map((r) => r.name)).toEqual(before);
-    expect(rowsOf(group("api"))[1]).toMatchObject({ name: "Fix the login", mark: "waiting", meta: "needs you" });
-    expect(rowsOf(el.querySelector('[data-sec="needs"]')).map((r) => r.name)).toContain("api · Fix the login");
-    // A turn's activity on the base side (the session working) does not move it either.
-    act(() => store.set({ sessions: { ...store.get().sessions, [sess("s-rate", "/w/api", "").key]: { ...store.get().sessions[sess("s-rate", "/w/api", "").key], working: true } } }));
-    expect(rowsOf(group("api")).map((r) => r.name)).toEqual(before);
-    // Done is cleared: at rest it goes to Recent's pane, under its folder's name (held while in use: tiers.test.tsx).
-    act(() => records("done", 3));
-    expect(rowsOf(group("api")).map((r) => r.name)).toEqual(["Add rate limits"]);
-    expect(rowsOf(el.querySelector('[data-sec="recent"]'))).toEqual([{ name: "Fix the login", mark: "done", line: "Done: the form posts", meta: "", act: "" }]);
+    expect(headings()).toEqual(["Needs you", "Working", "Waiting on others", "Your asks", "Tasks", "Hosts"]);
+    expect(rowsOf(sec("waiting"))).toEqual([{ name: "Fix the login", mark: "working", state: "waiting on fix-login · waiting on its stream", ctx: "api", act: "" }]);
+    expect(names("working")).not.toContain("Fix the login");
+    // Its own run starts: Working (a state change, at rest).
+    const k = sess("s-login", "/w/api", "").key;
+    act(() => store.set({ sessions: { ...store.get().sessions, [k]: { ...store.get().sessions[k], working: true } } }));
+    expect(names("working")).toContain("Fix the login");
+    expect(sec("waiting")).toBeNull();
   });
 
-  it("a folder's header folds at a click, remembered; nothing folds it by itself", async () => {
+  it("Waiting on others with the ask layer absent: what dund's plan waits on", async () => {
+    desk();
+    setPlansForTest(H, { plans: [{ session: "d1", agent: "dun", sessionId: "s-log", cwd: "/w/build", goal: "Ship the build", waitingOn: "Fix the login form", closed: 1, total: 3, asks: 0, steps: [] }] as any });
+    act(() => root.render(<SideNav variant="rail" />));
+    await flush();
+    expect(rowsOf(sec("waiting"))).toEqual([{ name: "build log", mark: "your-turn", state: "waiting on Fix the login", ctx: "build", act: "" }]);
+    expect(names("needs")).toEqual([]);
+  });
+
+  it("a state change moves a row between sections, and only that: needs you, back to Working, done to Recent", async () => {
     desk();
     records();
-    setGrouping(true);
     act(() => root.render(<SideNav variant="rail" />));
     await flush();
-    const btn = group("api")!.querySelector<HTMLButtonElement>(".navGroupBtn")!;
-    expect(btn.getAttribute("aria-expanded")).toBe("true");
-    act(() => btn.click());
-    expect(rowsOf(group("api"))).toEqual([]);
-    expect(JSON.parse(localStorage.getItem(FOLD_KEY)!)).toEqual({ ["folder:" + H + "\n/w/api"]: false });
-    act(() => records("needs", 2)); // a state change: still folded
-    expect(rowsOf(group("api"))).toEqual([]);
-    act(() => group("api")!.querySelector<HTMLButtonElement>(".navGroupBtn")!.click());
-    expect(rowsOf(group("api")).length).toBe(2);
-  });
-});
-
-describe("groupedNav", () => {
-  const st = () => store.get();
-  it("holds each row's place: a row seen first takes the top, then keeps its rank", () => {
-    desk();
-    const held = new HeldOrder();
-    const tiers = new Tiers();
-    const m = navModel(st(), {}, [], {}, Date.now());
-    const first = groupedNav(m, new Set(), [], held, { tiers }).folders.find((f) => f.cwd === "/w/api")!.rows.map((n) => n.s.id);
-    // The other session works now (its log says so, newer): its place holds.
-    const logged = { [H]: [{ host: H, agent: "dun", sessionId: first[1], cwd: "/w/api", updated: new Date().toISOString(), size: 1, live: true, state: "busy" as const }] };
-    const again = groupedNav(navModel(st(), logged, [], {}, Date.now()), new Set(), [], held, { tiers }).folders.find((f) => f.cwd === "/w/api")!.rows.map((n) => n.s.id);
-    expect(again).toEqual(first);
+    const working = names("working");
+    act(() => records({ state: "needs", signal: "Which form?", tree: ["s-login"] }, 2));
+    expect(names("needs")).toEqual(["Fix the login", "Summarize the work", "Add rate limits"]); // new to Needs you: its top
+    expect(names("working")).toEqual(working.filter((n) => n !== "Fix the login"));
+    // A turn's activity (the session working while it needs the person) does not move it.
+    const k = sess("s-rate", "/w/api", "").key;
+    act(() => store.set({ sessions: { ...store.get().sessions, [k]: { ...store.get().sessions[k], working: true } } }));
+    expect(names("needs")).toContain("Add rate limits");
+    act(() => records(undefined, 3));
+    expect(names("working")).toEqual(working);
+    // Done is cleared: at rest it goes to Recent's pane (held while in use: tiers.test.tsx).
+    act(() => records({ state: "done", signal: "Done: the form posts", tree: ["s-login"] }, 4));
+    expect(names("working")).not.toContain("Fix the login");
+    expect(rowsOf(sec("recent"))).toEqual([{ name: "Fix the login", mark: "done", state: "done 12m · Done: the form posts", ctx: "api", act: "" }]);
   });
 
-  it("names two hosts' folders of one name apart", () => {
-    desk();
-    const x = newSession("s-x", "dun", "/other/web", "box");
-    store.set({ sessions: { ...st().sessions, [x.key]: x } });
-    const g = groupedNav(navModel(st(), {}, [], {}, Date.now()), new Set(), [], new HeldOrder());
-    expect(g.folders.map((f) => f.label)).toEqual(["api", "build", "web · box", "web · hz"]);
-  });
-
-  it("counts Active across the whole folder set, not each folder; the rest in its folder's recent, newest first", () => {
-    desk();
-    const ago = (m: number) => new Date(Date.now() - m * 60_000).toISOString();
-    const log = (id: string, cwd: string, m: number) => ({ host: H, agent: "dun", sessionId: id, cwd, updated: ago(m), size: 1, live: false });
-    const logged = { [H]: [log("s-web", "/w/web", 1), log("s-rate", "/w/api", 2), log("s-login", "/w/api", 3), log("s-log", "/w/build", 4), log("old-api", "/w/api", 50), log("old-web", "/w/web", 40)] };
-    const g = groupedNav(navModel(st(), logged, [], {}, Date.now()), new Set(), [], new HeldOrder(), { tiers: new Tiers(), count: 3 });
-    const by = (cwd: string) => g.folders.find((f) => f.cwd === cwd)!;
-    const ids = (ns: { s: Session }[]) => ns.map((n) => n.s.id);
-    expect([ids(by("/w/web").rows), ids(by("/w/web").recent)]).toEqual([["s-web"], ["old-web"]]);
-    expect([ids(by("/w/api").rows), ids(by("/w/api").recent)]).toEqual([["s-rate", "s-login"], ["old-api"]]);
-    expect([ids(by("/w/build").rows), ids(by("/w/build").recent)]).toEqual([[], ["s-log"]]); // past the count: its folder stays, its row in Recent
-  });
-});
-
-describe("the grouped bar's Recent", () => {
-  it("is one pane after the folders: each folder's recent rows under its name, dimmed; one search over every row on the bar", async () => {
+  it("a pinned row that needs the person is in Pinned and in Needs you; every other row in one section", async () => {
     desk();
     records();
-    setActiveCount(0); // only what needs the person is Active: the ask layer's two
-    setGrouping(true);
+    setFavoritesForTest([{ host: H, agent: "dun", sessionId: "s-rate", cwd: "/w/api" }]);
     act(() => root.render(<SideNav variant="rail" />));
     await flush();
-    expect(rowsOf(group("api")).map((r) => r.name)).toEqual(["Add rate limits"]);
-    expect(group("build")).toBeUndefined(); // no active rows, not pinned: only in Recent
-    const pane = el.querySelector<HTMLElement>('[data-sec="recent"]')!;
+    expect(headings().slice(0, 3)).toEqual(["Needs you", "Pinned", "Working"]);
+    expect(names("pinned")).toEqual(["Add rate limits"]);
+    expect(names("needs")).toContain("Add rate limits");
+    expect(names("working")).not.toContain("Add rate limits");
+    const every = [...el.querySelectorAll<HTMLElement>(".navTop .navSessItem")].map((li) => li.dataset.skey);
+    expect(every.filter((k) => k === "hz/dun/s-rate")).toHaveLength(2);
+    expect(every.filter((k) => k === "hz/dun/s-web")).toHaveLength(1);
+  });
+
+  it("one search over every row on the bar: by title, line or folder, case aside; Escape clears it", async () => {
+    desk();
+    records();
+    setActiveCount(0); // only what needs the person is Active: the rest in Recent
+    act(() => root.render(<SideNav variant="rail" />));
+    await flush();
+    const pane = sec("recent")!;
+    expect(pane.className).toContain("navBox");
     expect(pane.querySelector(".navSecBtn")).toBeNull(); // no fold
-    const lines = () => [...pane.querySelectorAll(".navPaneFolder, .navSessItem")].map((e) => (e.classList.contains("navPaneFolder") ? "# " + e.textContent : e.querySelector(".navLabel")?.textContent));
-    expect(lines()).toEqual(["# api", "Fix the login", "# build", "build log"]);
-    expect([...pane.querySelectorAll(".navSess")].every((b) => b.classList.contains("dim"))).toBe(true);
     const q = pane.querySelector<HTMLInputElement>("input.navSearch")!;
     const type = (v: string) =>
       act(() => {
         Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(q, v);
         q.dispatchEvent(new Event("input", { bubbles: true }));
       });
-    type("API"); // a folder's name: its group's header, not searched while grouped
-    expect(lines()).toEqual([]);
-    expect(pane.textContent).toContain("None match.");
-    type("the form"); // its line: the whole name, no folder's header above it
-    expect(lines()).toEqual(["api Fix the login"]);
-    type("RATE"); // every row on the bar: an active one too, first, not dimmed
-    expect(lines()).toEqual(["api Add rate limits"]);
-    expect(pane.querySelector(".navSess.dim")).toBeNull();
+    const found = () => rowsOf(pane).map((r) => r.name);
+    expect(found()).toEqual(["Fix the login", "build log", "Port testwait to std"]);
+    type("HORIZON"); // a folder's name
+    expect(found()).toEqual(["Port testwait to std"]);
+    type("the form"); // the ask's line
+    expect(found()).toEqual(["Fix the login"]);
+    type("api"); // a folder: a row above Recent first, not dimmed, then Recent's
+    expect(found()).toEqual(["Add rate limits", "Fix the login"]);
+    expect(pane.querySelector('[data-skey="hz/dun/s-rate"] .navSess.dim')).toBeNull();
     act(() => void q.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
     expect(q.value).toBe("");
-    expect(lines()).toEqual(["# api", "Fix the login", "# build", "build log"]);
+    expect(found()).toEqual(["Fix the login", "build log", "Port testwait to std"]);
+  });
+});
+
+describe("groupedNav", () => {
+  const st = () => store.get();
+  it("holds Needs you's order: a row seen first takes the top, then keeps its rank", () => {
+    desk();
+    const held = new HeldOrder();
+    const needs = new Set(["hz/dun/s-web", "hz/dun/s-rate"]);
+    const first = groupedNav(navModel(st(), {}, [], {}, Date.now()), needs, new Set(), { held, tiers: new Tiers() }).needs.map((n) => n.s.id);
+    const logged = { [H]: [{ host: H, agent: "dun", sessionId: first[1], cwd: "/w/api", updated: new Date().toISOString(), size: 1, live: true, state: "busy" as const }] };
+    const again = groupedNav(navModel(st(), logged, [], {}, Date.now()), needs, new Set(), { held, tiers: new Tiers() }).needs.map((n) => n.s.id);
+    expect(again).toEqual(first);
+  });
+
+  it("one count for Working and Waiting on others; the rest in Recent, newest first", () => {
+    desk();
+    const ago = (m: number) => new Date(Date.now() - m * 60_000).toISOString();
+    const log = (id: string, cwd: string, m: number) => ({ host: H, agent: "dun", sessionId: id, cwd, updated: ago(m), size: 1, live: false });
+    const logged = { [H]: [log("s-web", "/w/web", 1), log("s-rate", "/w/api", 2), log("s-login", "/w/api", 3), log("s-log", "/w/build", 4), log("s-hz", "/w/homelab-horizon", 5)] };
+    const g = groupedNav(navModel(st(), logged, [], {}, Date.now()), new Set(["hz/dun/s-web"]), new Set(["hz/dun/s-rate"]), { tiers: new Tiers(), split: new SplitHold(), count: 2 });
+    const ids = (ns: NavSession[]) => ns.map((n) => n.s.id);
+    expect([ids(g.needs), ids(g.waiting), ids(g.working), ids(g.recent)]).toEqual([["s-web"], ["s-rate"], ["s-login"], ["s-log", "s-hz"]]);
+  });
+
+  it("while the bar is in use a row keeps its side of Working and Waiting on others; at rest it moves", () => {
+    desk();
+    const split = new SplitHold();
+    const t = new Tiers();
+    const m = () => navModel(st(), {}, [], {}, Date.now());
+    const side = (waits: string[], inUse: boolean) => {
+      const g = groupedNav(m(), new Set(), new Set(waits), { tiers: t, split, inUse });
+      return { working: g.working.map((n) => n.s.id).sort(), waiting: g.waiting.map((n) => n.s.id) };
+    };
+    expect(side([], false).waiting).toEqual([]);
+    expect(side(["hz/dun/s-log"], true).waiting).toEqual([]); // under the pointer: held in Working
+    expect(side(["hz/dun/s-log"], false).waiting).toEqual(["s-log"]); // at rest: moved
+    expect(side([], true).waiting).toEqual(["s-log"]); // held again, now in Waiting
+    expect(side([], false).waiting).toEqual([]);
+  });
+});
+
+describe("a row's second line", () => {
+  const now = Date.parse("2026-12-21T12:00:00Z");
+  const n = (activity: NavSession["activity"], more: Partial<NavSession> = {}) => ({ activity, status: "idle" as const, at: now - 2 * 3600_000, ...more });
+  it("its state in a few plain words", () => {
+    const approve = { needs: true, act: { label: "Review", ask: { kind: "approve" } as any, key: "k" } };
+    const question = { needs: true, act: { label: "Answer", ask: { kind: "choose" } as any, key: "k" } };
+    expect(stateWords(n("waiting"), approve, undefined, true, now)).toBe("asks you to approve");
+    expect(stateWords(n("your-turn"), question, undefined, true, now)).toBe("question");
+    expect(stateWords(n("waiting"), undefined, undefined, true, now)).toBe("needs you"); // a permission: no ask
+    expect(stateWords(n("your-turn"), undefined, "fix-login", false, now)).toBe("waiting on fix-login");
+    expect(stateWords(n("working"), { needs: false, mark: "working", meta: "4m" }, undefined, false, now)).toBe("running 4m");
+    expect(stateWords(n("working"), undefined, undefined, false, now)).toBe("running");
+    expect(stateWords(n("done"), undefined, undefined, false, now)).toBe("done 2h");
+    expect(stateWords(n("your-turn"), { needs: false, mark: "done" }, undefined, false, now)).toBe("done 2h"); // the ask is done
+    expect(stateWords(n("scheduled"), undefined, undefined, false, now)).toBe("scheduled");
+    expect(stateWords(n("stopped"), undefined, undefined, false, now)).toBe("stopped");
+    expect(stateWords(n("your-turn"), undefined, undefined, false, now)).toBe("idle");
+    expect(stateWords(n("working", { status: "disconnected" }), undefined, undefined, false, now)).toBe("reconnecting");
+    expect([agoText(now - 20_000, now), agoText(now - 5 * 60_000, now), agoText(now - 3 * 86400_000, now), agoText(undefined, now)]).toEqual(["", "5m", "3d", ""]);
+  });
+
+  it("its folder: its name, ~ for the host's home, the host after it only where two hosts share the name", () => {
+    const r = (key: string, host: string, cwd: string) => ({ key, s: { host, cwd } as Session });
+    const c = rowCtxs([r("a", "hz", "/w/dun"), r("b", "box", "/src/dun"), r("c", "hz", "/home/me"), r("d", "hz", "/w/openai-claude-api-shim/")], (h) => (h === "hz" ? "/home/me" : undefined));
+    expect(c.get("a")).toEqual({ name: "dun", host: "hz", title: "/w/dun @ hz" });
+    expect(c.get("b")).toEqual({ name: "dun", host: "box", title: "/src/dun @ box" });
+    expect(c.get("c")).toEqual({ name: "~", title: "/home/me @ hz" });
+    expect(c.get("d")).toEqual({ name: "openai-claude-api-shim", title: "/w/openai-claude-api-shim/ @ hz" }); // whole: the row's width cuts it, with an end ellipsis
   });
 });

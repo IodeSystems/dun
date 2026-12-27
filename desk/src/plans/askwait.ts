@@ -1,7 +1,6 @@
 // What a chat's ask waits on, for its title bar (docs/product.md principle
-// 12; docs/notes/desk-asks.md phase d): with the side bar grouped by what
-// was asked, the slot that read "N waiting on you" says it, from the
-// host's model (model/asks.ts asksFromModels: the AskView's waits, the
+// 12; docs/notes/desk-asks.md phase d): the slot that read "N waiting on
+// you" says it, from the host's model (model/asks.ts asksFromModels: the AskView's waits, the
 // path down to the deepest open node, and its state) and the queue's items
 // in the chat's scope (the ones today's count counts). Pure, so it is
 // tested; ChatAsks.tsx AskWaitLine calls it through askSafe and draws it

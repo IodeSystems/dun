@@ -218,11 +218,11 @@ const flush = () => act(async () => void (await new Promise((r) => setTimeout(r,
 const openRows = () => act(() => host.querySelectorAll<HTMLButtonElement>(".plWait .plRow").forEach((b) => b.click()));
 
 describe("the side bar", () => {
-  it("shows Waiting on you with the count, and a row per plan: folder, short goal, 4/9 · 2 asks", () => {
+  it("shows Needs you with the count, and a row per plan: folder, short goal, 4/9 · 2 asks", () => {
     setPlansForTest("hz", { plans: [planRow], asks: [askRow("choose", { picks: ["/w/site/a.png"] }), askRow("text", { id: "pa_t" })] });
     act(() => root.render(<SideNav variant="rail" />));
-    const asks = host.querySelector('[data-sec="asks"]')!;
-    expect(asks.querySelector(".navSecBtn")!.textContent).toBe("Waiting on you");
+    const asks = host.querySelector('[data-sec="needs"]')!;
+    expect(asks.querySelector(".navSecBtn")!.textContent).toBe("Needs you");
     expect(asks.querySelector(".navSecCount")!.textContent).toBe("2");
     expect([...asks.querySelectorAll(".navQ .navT")].map((t) => t.textContent)).toEqual(["site asks: Q choose", "site asks: Q text"]);
     const row = host.querySelector('[data-sec="plans"] .navPlan')!;
@@ -251,10 +251,10 @@ describe("the side bar", () => {
     expect(row.getAttribute("title")).toContain("waiting on Write the parser for the config");
   });
 
-  it("shows Waiting on you and Tasks with no plans: Waiting on you its heading alone (no 0, no sentence)", () => {
+  it("shows Needs you and Tasks with no plans: Needs you its heading alone (no 0, no sentence)", () => {
     act(() => root.render(<SideNav variant="rail" />));
-    const w = host.querySelector('[data-sec="asks"]')!;
-    expect(w.querySelector(".navSecHead")!.textContent).toBe("Waiting on you");
+    const w = host.querySelector('[data-sec="needs"]')!;
+    expect(w.querySelector(".navSecHead")!.textContent).toBe("Needs you");
     expect(w.querySelector(".navSecBody")).toBeNull(); // nothing under it
     expect(w.classList.contains("wait")).toBe(false); // nothing waits: the heading's quiet colour
     expect(host.querySelector('[data-sec="proposals"]')).toBeNull();
@@ -267,8 +267,8 @@ describe("the side bar", () => {
     setPlansForTest("hz", { plans: [planRow], asks: [askRow("text"), askRow("approve", { id: "pa_o", use: "reply in #eng", artifacts: [{ label: "reply", text: "hi" }] })] });
     act(() => root.render(<SideNav variant="rail" />));
     expect([...host.querySelectorAll(".navSecBtn")].map((b) => b.textContent)).not.toContain("Proposals");
-    expect(host.querySelector('[data-sec="asks"] .navSecCount')!.textContent).toBe("2");
-    const rows = [...host.querySelectorAll<HTMLButtonElement>('[data-sec="asks"] .navQ')];
+    expect(host.querySelector('[data-sec="needs"] .navSecCount')!.textContent).toBe("2");
+    const rows = [...host.querySelectorAll<HTMLButtonElement>('[data-sec="needs"] .navQ')];
     expect(rows.map((b) => b.querySelector(".navT")!.textContent)).toEqual(["site asks: Q text", "site proposes: Q approve"]);
     act(() => rows[1].click());
     expect(store.get().wins[store.PLANS_WIN]).toMatchObject({ view: { queue: "hz\npa_o" } });

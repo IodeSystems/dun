@@ -3,16 +3,15 @@
 // "Two layers"): a gateway with no /plans, no /asks/yours and no model, so
 // no ask record anywhere; the desk is whole, on a laptop and a phone
 // (testdesk.tsx). baseproof.throw.test.tsx is the same desk with every ask
-// part throwing. Each also draws the side bar grouped by what was asked
-// (nav/grouping.ts on): every session still a plain row in its folder.
-// Off, the side bar's Pinned, Active and Recent hold, and Recent's search works (testdesk.tsx tiersWork).
+// part throwing. Each checks the side bar grouped by responsibility (testdesk.tsx
+// barWorks), also in a browser that kept the removed "Group by what was
+// asked" setting on (dun-acp.navGroupByAsk): the same one layout.
 // A browser that kept the removed Asks view's switch on (localStorage
 // dun-acp.asksView, docs/notes/desk-asks.md phase g) just gets the desk.
 
 import { afterEach, describe, expect, it } from "vitest";
 import { askMissing, refreshPlans } from "./plans/plans";
-import { GROUPING_KEY } from "./nav/grouping";
-import { baseWorks, cleanup, drawn, groupedWorks, seed, tiersWork } from "./testdesk";
+import { barWorks, baseWorks, cleanup, drawn, seed } from "./testdesk";
 
 // Every gateway request: not here (an old host; no ask data at all).
 globalThis.fetch = (async () => new Response("", { status: 404 })) as any;
@@ -21,20 +20,20 @@ afterEach(cleanup);
 
 describe("the base desk, with the ask layer absent", () => {
   for (const phone of [false, true])
-    it(`is whole: its session's row, tab, chat, composer and permission; the side bar's Active and Recent (${phone ? "phone" : "laptop"})`, async () => {
+    it(`is whole: its session's row, tab, chat, composer and permission; the side bar's Needs you, Working and Recent (${phone ? "phone" : "laptop"})`, async () => {
       seed(phone);
       await baseWorks(await drawn(), phone);
-      await tiersWork();
+      await barWorks();
     });
 });
 
-describe("the base desk grouped by what was asked, with the ask layer absent", () => {
+describe("the base desk, with the removed grouping setting still on in this browser", () => {
   for (const phone of [false, true])
-    it(`is whole, every session a plain row in its folder, its recent ones under Recent (${phone ? "phone" : "laptop"})`, async () => {
+    it(`is whole, the side bar its one layout (${phone ? "phone" : "laptop"})`, async () => {
       seed(phone);
-      localStorage.setItem(GROUPING_KEY, "on");
+      localStorage.setItem("dun-acp.navGroupByAsk", "on");
       await baseWorks(await drawn(), phone);
-      await groupedWorks();
+      await barWorks();
     });
 });
 
@@ -46,7 +45,7 @@ describe("the base desk, with the removed Asks view's switch still on in this br
       const el = await drawn();
       expect(el.querySelector(".asksDesk, .asksPhone")).toBeNull();
       await baseWorks(el, phone);
-      await tiersWork();
+      await barWorks();
     });
 });
 

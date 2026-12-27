@@ -31,7 +31,6 @@ const { setLoggedForTest } = await import("../recent");
 const { setPinnedForTest } = await import("../pinned");
 const { resetFolds } = await import("./fold");
 const { setFavoritesForTest } = await import("./favorites");
-const { setGrouping } = await import("./grouping");
 const { SideNav } = await import("./SideNav");
 const { resetTreesForTest } = await import("./TreeRows");
 const { rec } = await import("../debug/recorder");
@@ -82,7 +81,6 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount());
   el.remove();
-  setGrouping(false);
   store.setConnForTest(H, "dun", null);
   fail.tree = fail.box = false;
 });
@@ -98,7 +96,6 @@ async function draw() {
       planRec("s1", "/w/api", [{ id: "1", title: "Fix the password check", status: "doing", started: "2026-12-21T11:48:00Z", box_at: "2026-12-21T12:08:00Z" }]),
     ],
   });
-  setGrouping(true);
   act(() => root.render(<SideNav variant="rail" />));
   await flush();
   act(() =>

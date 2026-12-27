@@ -1,27 +1,26 @@
 // The side bar (docs/dun-acp.md "The side bar (as built)"; Carl's mockup,
 // docs/mockups/sidebar.html "Proposed"): named sections that fold, as
-// IntelliJ's do. At the top Waiting on you (each ask, proposal and stale
-// ask step a row, in the queue's order, then the sessions waiting on the
-// person); above it, Overview and Usage & Cost, one click
-// each (Usage & Cost opens the Usage & Cost window, usage/UsageWin.tsx);
-// then the
-// sessions: Pinned, Active (sorted by last seen or last activity, the
-// person's pick), then Recent, a pane, the rest of the session area (40%
-// at least), that scrolls on its own and searches the bar's rows (tiers.ts; docs/product.md
-// principle 12, "Pinned, active, recent"); under a line that drags
-// (split.ts), docked, Your asks, Tasks, Scheduled,
-// Background (background/), Windows and Hosts; then the last line, today's spend,
-// Theme and Debug (NavEnds.tsx NavFoot); Report a bug is the floating
-// ReportFab, above any dialog. Each section's open
+// IntelliJ's do. At the top Overview and Usage & Cost, one click each
+// (Usage & Cost opens the Usage & Cost window, usage/UsageWin.tsx); then
+// the sessions grouped by responsibility (docs/product.md principle 12,
+// "Grouped by responsibility, the folder as context"; grouped.ts): Needs
+// you (the sessions and items waiting on the person, each with its act),
+// Pinned, Working and Waiting on others (Active, tiers.ts: sorted by last
+// seen or last activity, the person's pick), each a quiet tinted
+// container, the folder on each row's second line (rowstate.ts), not a
+// header; then Recent, a pane, the rest of the session area (40% at
+// least), that scrolls on its own and searches the bar's rows ("Pinned,
+// active, recent"); under a line that drags (split.ts), docked, Your asks,
+// Tasks, Scheduled, Background (background/), Windows and Hosts; then the
+// last line, today's spend, Theme and Debug (NavEnds.tsx NavFoot); Report
+// a bug is the floating ReportFab, above any dialog. Each section's open
 // or shut is remembered (fold.ts); nothing opens by itself. One component
 // in two places: the desktop's side bar beside the tiles (hidden or shown,
 // Ctrl/Cmd+B; NavResize.tsx drags it wider) and the phone's drawer
-// (Drawer.tsx), where every action also closes the drawer. With the
-// setting Group by what was asked on (grouping.ts; docs/notes/desk-asks.md
-// phase b) the sessions are Needs you, Pinned and Active
-// holding a group per folder with its active rows, instead
-// (GroupedSessions); Recent's pane then has each folder's recent rows
-// under the folder's name.
+// (Drawer.tsx), where every action also closes the drawer. The ask
+// layer's parts (askrows.ts, asktree.ts, askwait.ts) are each read through
+// askSafe and drawn inside AskLayer: without them every session is still
+// a row, Needs you its waiting ones.
 
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { openBrowser } from "../browser/open";
@@ -37,7 +36,7 @@ import { MoreMenu } from "../tiles/CBar";
 import { openShareMap } from "../tiles/Shares";
 import { NoAgents } from "../agents/Agents";
 import { hasUpdate } from "../updates";
-import { barMatch, navModel, newSessionTarget, paceText, tiered, whenText, type NavHost, type NavLoop, type NavSession, type NavWin } from "./model";
+import { barMatch, navModel, newSessionTarget, paceText, whenText, type NavHost, type NavLoop, type NavSession, type NavWin } from "./model";
 import { setActiveSort, tiers, touch, useActiveCount, useActiveSort, useInUse, useTouches } from "./tiers";
 import { markSeen, seenAt, useSeen } from "./seen";
 import { SessMenu, SessRow, StatusIcon, useUi, type RowShow } from "./SessRows";
@@ -53,21 +52,22 @@ import { askTree } from "./asktree";
 import { ProjectsView } from "../projects/ProjectsView";
 import { BackgroundSection } from "../background/Background";
 import "./nav.css";
-import { asksOfSession, asksText, planName, progressText, runText, shortGoal, spendText, usePlans, type Plan } from "../plans/plans";
+import { asksText, planName, progressText, runText, shortGoal, spendText, usePlans, type Plan } from "../plans/plans";
 import { ownedItems } from "../overview/overview";
 import { bySession, groupSkey, useYours } from "../yourasks/yourasks";
 import "../plans/plans.css";
 import { focusedOf } from "../phone/model";
 import { itemLabel, itemState, PIN_SECTION, queueOf, type QueueItem } from "../plans/waitqueue";
-import { isPinned, loadPinned, togglePin, usePinned, type Pin } from "../pinned";
+import { isPinned, loadPinned, togglePin, usePinned } from "../pinned";
 import { PinIcon } from "../background/Background";
 import "../projects/projects.css";
-import { useGrouping } from "./grouping";
-import { FOLDER_PINS, folderPinKey, groupedNav, type FolderGroup, type Grouped } from "./grouped";
+import { groupedNav } from "./grouped";
 import { askOfRow, asksByChat, rowAsk, type RowAsk } from "./askrows";
+import { rowCtxs, stateWords } from "./rowstate";
+import { askWait } from "../plans/askwait";
 import { useModels } from "../model/store";
 import { askName } from "../artifact/res";
-import { defaultAgentOf, sessionKey } from "../hosts";
+import { sessionKey } from "../hosts";
 import * as hostless from "../relay/app";
 import { SystemNav } from "../relay/ui";
 import { PathBadge } from "../relay/path";
@@ -148,21 +148,16 @@ export function SideNav({ variant, onDone }: SideNavProps) {
   useEffect(() => void (focusKey && touch(focusKey)), [focusKey]);
   const plans = usePlans(st); // every reachable host's open plans and asks (plans/plans.ts)
   const yoursOpen = useYours(st).filter((it) => !it.archived); // what the person asked (yourasks/yourasks.ts)
-  // Waiting on you's count (Carl 2026-12-17: asks and proposals are one
-  // list): the open asks, proposals among them, plus the sessions waiting
-  // on the person none of those asks is the reason for (as the badge
-  // counts, notify.ts badgeCount).
-  // Each ask, proposal and ask step whose owner stopped or ended is a row,
-  // in the queue's order (plans/waitqueue.ts); a click opens the queue
-  // there, one at a time.
+  // Needs you's own rows beyond the sessions' (Carl 2026-12-17: asks and
+  // proposals are one list): each ask, proposal and ask step whose owner
+  // stopped or ended, in the queue's order (plans/waitqueue.ts); a click
+  // opens the queue there, one at a time.
   const asksPins = usePinned(PIN_SECTION);
-  // The ask parts are the ask layer's (asklayer.tsx): a throw in them leaves the sessions' rows, Waiting on you's waiting sessions among them.
-  const queue = askSafe("side bar: Waiting on you", () => queueOf(plans.asks, plans.askSteps, [], asksPins.map((p) => p.key), plans.answered), []);
+  // The ask parts are the ask layer's (asklayer.tsx): a throw in them leaves the sessions' rows, Needs you's waiting sessions among them.
+  const queue = askSafe("side bar: Needs you", () => queueOf(plans.asks, plans.askSteps, [], asksPins.map((p) => p.key), plans.answered), []);
   const hasQueue = queue.length > 0;
   useEffect(() => void (hasQueue && loadPinned()), [hasQueue]);
-  const asksN = queue.length;
   const hand = inHand(st);
-  const waitN = asksN + askSafe("side bar: Waiting on you", () => m.waiting.filter((n) => asksOfSession(plans.asks, n.key).length === 0).length, m.waiting.length);
   const overviewN = askSafe("side bar: Overview", () => ownedItems(plans.asks).length, 0); // the overview's count: asks and outbox items across every plan and host
   const ui = useUi();
   const folds = useFolds();
@@ -172,38 +167,73 @@ export function SideNav({ variant, onDone }: SideNavProps) {
     onDone?.();
   };
   const openSession = (n: NavSession) => done(() => openNav(n, how));
-  // Grouped by what was asked (grouping.ts, grouped.ts; principle 12): the
-  // base's grouping, with the ask layer's parts (askrows.ts) each through
-  // askSafe and its acts inside AskLayer; off, nothing of it is read.
-  const grouping = useGrouping();
-  const models = useModels(grouping ? st.hosts.filter((h) => h.reachable).map((h) => h.name) : []);
-  const folderPins = usePinned(FOLDER_PINS);
-  useEffect(() => void (grouping && loadPinned()), [grouping]);
-  const byChat = useMemo(() => (grouping ? askSafe("side bar: the rows' asks", () => asksByChat(models), new Map()) : undefined), [grouping, models]);
+  // Grouped by responsibility (grouped.ts; principle 12): the base's
+  // grouping, with the ask layer's parts (askrows.ts, askwait.ts) each
+  // through askSafe and its acts inside AskLayer.
+  const models = useModels(st.hosts.filter((h) => h.reachable).map((h) => h.name));
+  const byChat = useMemo(() => askSafe("side bar: the rows' asks", () => asksByChat(models), new Map()), [models]);
   const rowAsks = new Map<string, RowAsk | undefined>();
   const askOf = (n: NavSession): RowAsk | undefined => {
-    if (!byChat) return undefined;
     if (!rowAsks.has(n.key)) rowAsks.set(n.key, askSafe("side bar: a row's ask", () => rowAsk(n, askOfRow(byChat, n), queue, now), undefined));
     return rowAsks.get(n.key);
   };
+  // What a row waits on, by key: its ask's wait (the deepest node it
+  // started) while its own run is idle, else dund's plan's (waitingOn).
+  const waitWord = new Map<string, string>();
+  for (const n of m.every) {
+    if (waitWord.has(n.key) || n.activity === "working" || n.activity === "plan-working") continue;
+    const w = askSafe("side bar: what a row waits on", () => {
+      const a = askOfRow(byChat, n);
+      const aw = a ? askWait(a, [], byChat) : undefined;
+      return aw?.on === "node" ? aw.name : undefined;
+    }, undefined) ?? plans.plans.find((p) => !p.finished && p.waitingOn && sessionKey(p.host, p.agent, p.sessionId) === n.key)?.waitingOn;
+    if (w) waitWord.set(n.key, shortGoal(w));
+  }
   const tierOpts = { count, tiers, inUse: use.inUse, sort, seen: seenAt, now: Date.now() };
-  const gr = grouping
-    ? groupedNav(m, new Set(m.every.filter((n) => askOf(n)?.needs).map((n) => n.key)), folderPins.map((p) => p.key), undefined, { ...tierOpts, cleared: new Set(m.every.filter((n) => askOf(n)?.mark === "done").map((n) => n.key)) })
-    : undefined;
-  const tr = gr ? undefined : tiered(m, tierOpts);
-  const active = tr ? tr.active.filter((n) => n.activity !== "waiting") : []; // one waiting on the person is in Waiting on you
-  const listed = gr ? [...gr.needs, ...gr.pinned, ...gr.folders.flatMap((f) => [...f.rows, ...f.recent])] : [...m.waiting, ...m.pinned, ...active, ...tr!.recent];
+  const gr = groupedNav(m, new Set(m.every.filter((n) => askOf(n)?.needs).map((n) => n.key)), new Set(waitWord.keys()), { ...tierOpts, cleared: new Set(m.every.filter((n) => askOf(n)?.mark === "done").map((n) => n.key)) });
+  const needKeys = new Set(gr.needs.map((n) => n.key));
+  // The queue's item in hand (inHand): its session's row is marked too, as its own row is (Carl 2026-12-17).
+  const handKey = askSafe("side bar: the item in hand", () => {
+    const it = hand.item ? queue.find((x) => x.key === hand.item) : undefined;
+    return it?.kind === "ask" ? sessionKey(it.a.host, it.a.agent, it.a.sessionId) : "";
+  }, "");
+  const ctxs = rowCtxs(m.every, (h) => store.hostInfo(h)?.home);
+  // Its act, primary on the right of its line: the proposal's tab (or its question's), else the queue on it.
+  const actOf = (n: NavSession, a: RowAsk | undefined) =>
+    a?.act ? (
+      <AskLayer where="side bar: a row's act">
+        <button
+          type="button"
+          className="navLink navActBtn"
+          title={`${a.act.label}: ${askName(a.act.ask)}`}
+          onClick={done(() =>
+            n.held
+              ? store.openResource(n.key, { key: "ask:" + a.act!.ask.id, kind: a.act!.ask.kind === "approve" ? "proposal" : "question", name: askName(a.act!.ask), ask: a.act!.ask })
+              : store.openQueue(a.act!.key, how, n.key),
+          )}
+        >
+          {a.act.label}
+        </button>
+      </AskLayer>
+    ) : undefined;
+  // A row as the bar draws it: its ask's mark, line and name, its state in words, its folder, its act while it needs the person; dim in Recent.
+  const showOf = (n: NavSession, dim = false): RowShow => {
+    const a = askOf(n);
+    const need = needKeys.has(n.key);
+    return { mark: a?.mark, line: a?.line, name: a?.name, state: stateWords(n, a, need ? undefined : waitWord.get(n.key), need, now), ctx: ctxs.get(n.key), act: need ? actOf(n, a) : undefined, on: need && n.key === handKey, dim };
+  };
+  const listed = [...gr.needs, ...gr.pinned, ...gr.working, ...gr.waiting, ...gr.recent];
   const menu = <SessMenu sessions={[...listed, ...m.sessions.filter((n) => !listed.includes(n))]} onOpen={(n) => openSession(n)()} />;
   // Each session's tracked work (tree.ts): its plans' tracked steps and its sub-agents, shut until its count is clicked.
   const treeOf = (n: NavSession): TreeItem[] => askSafe("side bar: a session's tree", () => sessionTree(n.s.host, dundIds(n, plans.plans), plans.plans, m.subsOf[n.key] ?? []), []);
-  // Grouped by what was asked, an ask's row has the ask's tree from the
+  // An ask's row has the ask's tree from the
   // model in its place (asktree.ts; phase c), shown until the person folds
   // it; with nothing there, or a throw computing or drawing it, today's.
   const [brokenTrees, setBrokenTrees] = useState<ReadonlySet<string>>(() => new Set());
-  const askTreeOf = (n: NavSession): TreeItem[] => (byChat ? askSafe("side bar: an ask's tree", () => {
+  const askTreeOf = (n: NavSession): TreeItem[] => askSafe("side bar: an ask's tree", () => {
     const a = askOfRow(byChat, n);
     return a ? askTree(a, byChat) : [];
-  }, []) : []);
+  }, []);
   const openTree = (it: TreeItem) => done(() => openItem(it, how))();
   const baseTree = (n: NavSession, items: TreeItem[], tkey: string) => ({
     toggle: items.length ? (
@@ -217,7 +247,7 @@ export function SideNav({ variant, onDone }: SideNavProps) {
       </AskLayer>
     ),
   });
-  // repeat: a row Needs you repeats from its folder; an ask's tree is drawn once, in the folder.
+  // repeat: a pinned row in Needs you, also in Pinned; an ask's tree is drawn once, in Pinned.
   // A row whose ask's tree threw drawing has today's tree, its count and its rows both, for the page's life.
   const treeBroke = (key: string) => () => setBrokenTrees((b) => (b.has(key) ? b : new Set(b).add(key)));
   const treeParts = (n: NavSession, repeat: boolean) => {
@@ -241,13 +271,13 @@ export function SideNav({ variant, onDone }: SideNavProps) {
       ),
     };
   };
-  const rows = (ns: NavSession[], showOf?: (n: NavSession) => RowShow, repeat = false) => (
+  const rows = (ns: NavSession[], show: (n: NavSession) => RowShow = (n) => showOf(n), repeat: (n: NavSession) => boolean = () => false) => (
     <ul className="navList">
       {ns.map((n) => {
-        const t = treeParts(n, repeat);
+        const t = treeParts(n, repeat(n));
         return (
           <Fragment key={n.key}>
-            <SessRow n={n} onOpen={openSession(n)} ask={ui.ask} now={now} show={showOf?.(n)} tree={t.toggle} />
+            <SessRow n={n} onOpen={openSession(n)} ask={ui.ask} now={now} show={show(n)} tree={t.toggle} />
             {t.list}
           </Fragment>
         );
@@ -320,7 +350,10 @@ export function SideNav({ variant, onDone }: SideNavProps) {
   );
 
   // The session area's split (nav.css): what is above Recent takes 60% at most while Recent has rows; each fades at its foot while it has more below.
-  const recentN = view === "projects" || m.all === 0 ? 0 : gr ? gr.folders.reduce((t, f) => t + f.recent.length, 0) : tr!.recent.length;
+  const recentN = view === "projects" || m.all === 0 ? 0 : gr.recent.length;
+  // The queue's items whose session has no row in Needs you: their own rows there.
+  const rest = askSafe("side bar: Needs you", () => queue.filter((it) => it.kind !== "ask" || !needKeys.has(sessionKey(it.a.host, it.a.agent, it.a.sessionId))), []);
+  const needsN = gr.needs.length + rest.length;
   const upper = useRef<HTMLDivElement>(null);
   useMoreBelow(upper);
 
@@ -360,52 +393,44 @@ export function SideNav({ variant, onDone }: SideNavProps) {
                   </button>
                 </li>
               </ul>
-              {gr ? (
-                <GroupedSessions gr={gr} rows={rows} sec={sec} askOf={askOf} queue={queue} asksPins={asksPins} hand={hand} how={how} done={done} all={m.all} sort={<SortBtn sort={sort} />} plus={plus} />
-              ) : (
-                <>
-                  {/* Waiting on you and Tasks always show (Carl 2026-12-17: hidden
-                      when empty, nothing said they exist); Waiting on you empty is
-                      its heading and a 0, no sentence. */}
-                  {sec(
-                    "asks",
-                    "Waiting on you",
-                    waitN,
-                    waitN > 0 ? (
-                      <>
-                        {asksN > 0 && (
-                          <AskLayer where="side bar: Waiting on you">
-                            {() => (
-                              <ul className="navList">
-                                {queue.map((it) => (
-                                  <QueueRow key={it.key} it={it} on={hand.item === it.key} pinned={isPinned(PIN_SECTION, it.key, asksPins)} onOpen={done(() => store.openQueue(it.key, how))} />
-                                ))}
-                              </ul>
-                            )}
-                          </AskLayer>
+              {/* Needs you always shows (Carl 2026-12-17: hidden when empty,
+                  nothing said it exists); empty, its name and no count. */}
+              {sec(
+                "needs",
+                "Needs you",
+                needsN,
+                needsN > 0 ? (
+                  <>
+                    {gr.needs.length > 0 && rows(gr.needs, undefined, (n) => n.fav)}
+                    {rest.length > 0 && (
+                      <AskLayer where="side bar: Needs you">
+                        {() => (
+                          <ul className="navList">
+                            {rest.map((it) => (
+                              <QueueRow key={it.key} it={it} on={hand.item === it.key} pinned={isPinned(PIN_SECTION, it.key, asksPins)} onOpen={done(() => store.openQueue(it.key, how))} />
+                            ))}
+                          </ul>
                         )}
-                        {m.waiting.length > 0 && rows(m.waiting)}
-                      </>
-                    ) : null,
-                    undefined,
-                    waitN > 0 ? " wait" : "",
-                  )}
-                  {m.pinned.length > 0 && sec("pinned", "Pinned", m.pinned.length, rows(m.pinned))}
-                  {sec("active", "Active", active.length, m.all === 0 ? <p className="navNone">No sessions yet. Start one with +, or with an agent under Hosts.</p> : rows(active), plus, "", <SortBtn sort={sort} />)}
-                </>
+                      </AskLayer>
+                    )}
+                  </>
+                ) : null,
+                undefined,
+                " navBox navBoxNeeds" + (needsN > 0 ? " wait" : ""),
               )}
+              {gr.pinned.length > 0 && sec("pinned", "Pinned", gr.pinned.length, rows(gr.pinned), undefined, " navBox")}
+              {sec("working", "Working", gr.working.length, m.all === 0 ? <p className="navNone">No sessions yet. Start one with +, or with an agent under Hosts.</p> : gr.working.length > 0 ? rows(gr.working) : null, plus, " navBox", <SortBtn sort={sort} />)}
+              {gr.waiting.length > 0 && sec("waiting", "Waiting on others", gr.waiting.length, rows(gr.waiting), undefined, " navBox")}
             </>
           )}
         </div>
         {view !== "projects" && m.all > 0 && (
           <RecentPane
-            groups={gr ? gr.folders.filter((f) => f.recent.length > 0).map((f) => ({ key: f.id, label: f.label, title: `${f.cwd} @ ${f.host}`, rows: f.recent })) : [{ key: "", rows: tr!.recent }]}
-            bar={gr ? [...gr.needs, ...gr.pinned, ...gr.folders.flatMap((f) => f.rows)] : [...m.waiting, ...m.pinned, ...active]}
+            recent={gr.recent}
+            bar={[...gr.needs, ...gr.pinned, ...gr.working, ...gr.waiting]}
             rows={rows}
-            showOf={gr ? recentGroupedShow(gr, askOf) : dimShow}
-            foundShow={gr ? foundGroupedShow(gr, askOf) : (_n, recent) => (recent ? { dim: true } : {})}
-            lineOf={gr ? (n) => [askOf(n)?.line, askOf(n)?.name].filter(Boolean).join("\n") : undefined}
-            folders={!gr}
+            showOf={(n, recent) => showOf(n, recent)}
+            lineOf={(n) => [askOf(n)?.line, askOf(n)?.name, waitWord.get(n.key), ctxs.get(n.key)?.host].filter(Boolean).join("\n")}
             all={m.all}
             done={done}
           />
@@ -418,28 +443,7 @@ export function SideNav({ variant, onDone }: SideNavProps) {
   );
 }
 
-/** A row in Recent: dimmed, otherwise as any (opens, pins, reviews). */
-const dimShow = (): RowShow => ({ dim: true });
-
-/** A row in Recent's pane, grouped: under its folder's name, so its name alone (as in its folder), its ask's mark and line, dimmed. */
-function recentGroupedShow(gr: Grouped, askOf: (n: NavSession) => RowAsk | undefined) {
-  const needs = new Set(gr.needs.map((n) => n.key));
-  return (n: NavSession): RowShow => {
-    const a = askOf(n);
-    return { label: "short", mark: a?.mark, line: a?.line, name: a?.name, meta: a?.meta ?? (needs.has(n.key) ? "needs you" : undefined), brief: needs.has(n.key), dim: true };
-  };
-}
-
-/** A row the grouped bar's search found: its whole name (no folder's header above it), its ask's mark, line and word; a recent one dimmed. */
-function foundGroupedShow(gr: Grouped, askOf: (n: NavSession) => RowAsk | undefined) {
-  const needs = new Set(gr.needs.map((n) => n.key));
-  return (n: NavSession, recent: boolean): RowShow => {
-    const a = askOf(n);
-    return { mark: a?.mark, line: a?.line, name: a?.name, meta: a?.meta ?? (needs.has(n.key) ? "needs you" : undefined), dim: recent };
-  };
-}
-
-/** Active's sort, in its heading: a quiet word, last seen or last activity; a click picks the other (tiers.ts, kept in this browser). */
+/** Active's sort, in Working's heading (it orders Waiting on others too): a quiet word, last seen or last activity; a click picks the other (tiers.ts, kept in this browser). */
 function SortBtn({ sort }: { sort: "seen" | "activity" }) {
   const seen = sort === "seen";
   return (
@@ -448,7 +452,7 @@ function SortBtn({ sort }: { sort: "seen" | "activity" }) {
       className="navSort"
       onClick={() => setActiveSort(seen ? "activity" : "seen")}
       title={seen ? "Sorted by when you last looked at each. Click: by when each last did something." : "Sorted by when each last did something. Click: by when you last looked at each."}
-      aria-label={seen ? "Active sorted by last seen; sort by last activity" : "Active sorted by last activity; sort by last seen"}
+      aria-label={seen ? "Working sorted by last seen; sort by last activity" : "Working sorted by last activity; sort by last seen"}
     >
       {seen ? "last seen" : "last activity"}
     </button>
@@ -460,35 +464,33 @@ function SortBtn({ sort }: { sort: "seen" | "activity" }) {
  * fold, pane and search"): not a fold but a pane, the lower part of the
  * session area (what is above it takes 60% of it at most and scrolls, so
  * Recent always shows rows), its heading and search staying while its rows
- * scroll. Grouped, each folder's recent rows are under the folder's name.
- * Its search is a search over the bar's rows: while a query is typed the
- * pane lists every row on the bar it finds (Waiting on you, Pinned and
- * Active ones first, as they show there, then Recent's, dimmed), by title
- * or line, case aside, and by folder too with grouping off; Escape clears
- * it. It ends with All sessions · N.
+ * scroll, a tinted container as the sections above are. Its search is a
+ * search over the bar's rows: while a query is typed the pane lists every
+ * row on the bar it finds (Needs you, Pinned, Working and Waiting on
+ * others first, as they show there, then Recent's, dimmed), by title,
+ * line or folder (name or path), case aside; Escape clears it. It ends
+ * with All sessions · N.
  */
-function RecentPane({ groups, bar, rows, showOf, foundShow, lineOf, folders, all, done }: {
-  groups: { key: string; label?: string; title?: string; rows: NavSession[] }[];
+function RecentPane({ recent, bar, rows, showOf, lineOf, all, done }: {
+  recent: NavSession[];
   bar: NavSession[]; // every row above Recent's, in the bar's order: the search's first
   rows: (ns: NavSession[], showOf?: (n: NavSession) => RowShow) => ReactNode;
-  showOf: (n: NavSession) => RowShow;
-  foundShow: (n: NavSession, recent: boolean) => RowShow; // a row the search found
-  lineOf?: (n: NavSession) => string; // the line and name a row shows beyond its own (the ask layer's), for the search
-  folders: boolean; // the search finds a folder's name too (grouping off)
+  showOf: (n: NavSession, recent: boolean) => RowShow;
+  lineOf: (n: NavSession) => string; // the words a row shows beyond its own (the ask layer's, what it waits on, its host), for the search
   all: number;
   done: (f: () => void) => () => void;
 }) {
   const [q, setQ] = useState("");
   const body = useRef<HTMLDivElement>(null);
   useMoreBelow(body);
-  const mine = groups.flatMap((g) => g.rows);
+  const mine = recent;
   const total = mine.length;
   const recentKeys = new Set(mine.map((n) => n.key));
-  const found = q.trim() ? uniq([...bar.filter((n) => !recentKeys.has(n.key)), ...mine]).filter((n) => barMatch(n, q, lineOf?.(n), folders)) : [];
+  const found = q.trim() ? uniq([...bar.filter((n) => !recentKeys.has(n.key)), ...mine]).filter((n) => barMatch(n, q, lineOf(n))) : [];
   const shown = q.trim() ? found.length : total;
   const clear = () => setQ("");
   return (
-    <section className="navRecent" aria-labelledby="navSec-recent" data-sec="recent">
+    <section className="navRecent navBox" aria-labelledby="navSec-recent" data-sec="recent">
       {/* Its heading and search: one block, stuck at the top of the phone drawer's one column while its rows scroll by (nav.css); no box elsewhere. */}
       <div className="navPaneTop">
         <div className="navSecHead navPaneHead">
@@ -507,7 +509,7 @@ function RecentPane({ groups, bar, rows, showOf, foundShow, lineOf, folders, all
               type="search"
               className="navSearch"
               placeholder="Search"
-              aria-label={folders ? "Search the side bar: title, line or folder" : "Search the side bar: title or line"}
+              aria-label="Search the side bar: title, line or folder"
               value={q}
               onChange={(e) => setQ(e.currentTarget.value)}
               onKeyDown={(e) => {
@@ -528,20 +530,11 @@ function RecentPane({ groups, bar, rows, showOf, foundShow, lineOf, folders, all
       <div className="navRecentBody" ref={body}>
         {q.trim() ? (
           <>
-            {found.length > 0 && rows(found, (n) => foundShow(n, recentKeys.has(n.key)))}
+            {found.length > 0 && rows(found, (n) => showOf(n, recentKeys.has(n.key)))}
             {found.length === 0 && <p className="navNone">None match.</p>}
           </>
         ) : (
-          groups.map((g) => (
-            <Fragment key={g.key}>
-              {g.label && (
-                <p className="navPaneFolder" title={g.title}>
-                  {g.label}
-                </p>
-              )}
-              {g.rows.length > 0 && rows(g.rows, showOf)}
-            </Fragment>
-          ))
+          total > 0 && rows(mine, (n) => showOf(n, true))
         )}
         <button className="navMore" onClick={done(openAll)} title="Every session, the desk's and its hosts': the switcher, on sessions">
           All sessions · {all}
@@ -626,154 +619,6 @@ function Section({ id, name, count, open, act, cls, extra, children }: { id: Sec
           {children}
         </div>
       )}
-    </section>
-  );
-}
-
-/**
- * The sessions grouped by what was asked (grouping.ts on; grouped.ts;
- * docs/product.md principle 12, "Grouping labels, it does not move"):
- * Needs you (Your asks and Tasks are docked, below the line), Pinned, then
- * Active, a section as the flat bar's (its sort after its name), a group
- * per folder under its header, its active rows (a folder with none is
- * drawn only when pinned; its recent rows are in Recent's pane, under its
- * name). A row needing the person is in
- * Needs you with its line and act, and in its folder as its name alone;
- * a state change changes its mark, never its place. The ask layer's parts
- * (askOf, the acts, the queue's own rows) are each held by askSafe or
- * AskLayer: without them every session is still a plain row in its folder.
- */
-function GroupedSessions({ gr, rows, sec, askOf, queue, asksPins, hand, how, done, all, sort, plus }: {
-  gr: Grouped;
-  rows: (ns: NavSession[], showOf?: (n: NavSession) => RowShow, repeat?: boolean) => ReactNode;
-  sec: Sec;
-  askOf: (n: NavSession) => RowAsk | undefined;
-  queue: QueueItem[];
-  asksPins: Pin[];
-  hand: { item?: string };
-  how: How;
-  done: (f: () => void) => () => void;
-  all: number;
-  sort: ReactNode;
-  plus: ReactNode;
-}) {
-  const folds = useFolds();
-  const needs = new Set(gr.needs.map((n) => n.key));
-  // Its act, primary on the right of its line: the proposal's tab (or its question's), else the queue on it.
-  const act = (n: NavSession, a: RowAsk | undefined) =>
-    a?.act ? (
-      <AskLayer where="side bar: a row's act">
-        <button
-          type="button"
-          className="navLink navActBtn"
-          title={`${a.act.label}: ${askName(a.act.ask)}`}
-          onClick={done(() =>
-            n.held
-              ? store.openResource(n.key, { key: "ask:" + a.act!.ask.id, kind: a.act!.ask.kind === "approve" ? "proposal" : "question", name: askName(a.act!.ask), ask: a.act!.ask })
-              : store.openQueue(a.act!.key, how, n.key),
-          )}
-        >
-          {a.act.label}
-        </button>
-      </AskLayer>
-    ) : undefined;
-  const base = (n: NavSession, a: RowAsk | undefined): RowShow => {
-    const need = needs.has(n.key);
-    return { mark: a?.mark, line: a?.line, name: a?.name, meta: a?.meta ?? (need ? "needs you" : undefined), brief: need };
-  };
-  const needsShow = (n: NavSession): RowShow => {
-    const a = askOf(n);
-    return { label: "dot", mark: a?.mark, line: a?.line, name: a?.name, act: act(n, a) };
-  };
-  const folderShow = (n: NavSession): RowShow => ({ ...base(n, askOf(n)), label: "short" });
-  const shownFolders = gr.folders.filter((f) => f.pinned || f.rows.length > 0);
-  const plainShow = (n: NavSession): RowShow => base(n, askOf(n));
-  // The queue's items whose session has no row in Needs you: their own rows, as Waiting on you's.
-  const rest = askSafe("side bar: Needs you", () => queue.filter((it) => it.kind !== "ask" || !needs.has(sessionKey(it.a.host, it.a.agent, it.a.sessionId))), []);
-  const count = gr.needs.length + rest.length;
-  return (
-    <>
-      {sec(
-        "needs",
-        "Needs you",
-        count,
-        count > 0 ? (
-          <>
-            {gr.needs.length > 0 && rows(gr.needs, needsShow, true)}
-            {rest.length > 0 && (
-              <AskLayer where="side bar: Needs you">
-                {() => (
-                  <ul className="navList">
-                    {rest.map((it) => (
-                      <QueueRow key={it.key} it={it} on={hand.item === it.key} pinned={isPinned(PIN_SECTION, it.key, asksPins)} onOpen={done(() => store.openQueue(it.key, how))} />
-                    ))}
-                  </ul>
-                )}
-              </AskLayer>
-            )}
-          </>
-        ) : null,
-        undefined,
-        count > 0 ? " wait" : "",
-      )}
-      {gr.pinned.length > 0 && sec("pinned", "Pinned", gr.pinned.length, rows(gr.pinned, plainShow))}
-      {/* Active: the folders, under a heading as the flat bar's, its sort after its name; a folder's + starts a session in it. */}
-      {sec(
-        "active",
-        "Active",
-        shownFolders.reduce((t, f) => t + f.rows.length, 0),
-        all === 0 ? (
-          <p className="navNone">No sessions yet. Start one with +, or with an agent under Hosts.</p>
-        ) : (
-          shownFolders.map((f) => (
-            <FolderGroupView key={f.id} f={f} open={isOpen(folds, f.id)} how={how} done={done}>
-              {rows(f.rows, folderShow)}
-            </FolderGroupView>
-          ))
-        ),
-        plus,
-        "",
-        sort,
-      )}
-    </>
-  );
-}
-
-/**
- * A folder's group: its header a context header, flush left, set apart by
- * weight and space, with no chevron; a click folds it (fold.ts, kept), and
- * nothing folds or opens it by itself. Its rows (its active ones) sit at
- * the header's edge.
- * Pin keeps the folder first (pinned.ts, on the gateway); + starts a
- * session there.
- */
-function FolderGroupView({ f, open, how, done, children }: { f: FolderGroup; open: boolean; how: How; done: (fn: () => void) => () => void; children: ReactNode }) {
-  usePinned(FOLDER_PINS); // the pin follows the list
-  const key = folderPinKey(f.host, f.cwd);
-  const pinned = isPinned(FOLDER_PINS, key);
-  const agent = (f.rows[0] ?? f.recent[0])?.s.agent;
-  const start = done(() => {
-    const a = agent || defaultAgentOf(store.hostInfo(f.host))?.name || "";
-    store.rememberCwd(f.host, a, f.cwd);
-    void store.startSession(f.host, a, f.cwd, how);
-  });
-  const hid = "navGroup-" + f.id;
-  return (
-    <section className={"navGroup" + (open ? " open" : "")} aria-labelledby={hid} data-folder={key}>
-      <div className="navGroupHead">
-        <button className="navGroupBtn" id={hid} aria-expanded={open} onClick={() => toggle(f.id)} title={`${f.cwd} @ ${f.host}: ${open ? "fold" : "unfold"}`}>
-          {f.label}
-        </button>
-        <span className={"navSecAct" + (pinned ? " pinned" : "")}>
-          <button className={"navIconBtn navPin" + (pinned ? " on" : "")} aria-label={pinned ? `Unpin ${f.label}` : `Pin ${f.label}`} aria-pressed={pinned} title={pinned ? "Unpin: back in name order" : "Pin: this folder first"} onClick={() => void togglePin({ section: FOLDER_PINS, key, host: f.host, title: f.label })}>
-            <PinIcon on={pinned} />
-          </button>
-          <button className="navIconBtn" aria-label={`New session in ${f.label}`} title={`New session in ${f.cwd} @ ${f.host}`} onClick={start}>
-            <IconPlus />
-          </button>
-        </span>
-      </div>
-      {open && f.rows.length > 0 && children}
     </section>
   );
 }

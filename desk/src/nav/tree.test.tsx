@@ -200,8 +200,8 @@ afterEach(() => {
   store.setConnForTest("hz", "dun", null);
 });
 
-const sessItem = () => host.querySelector<HTMLElement>(`[data-sec="active"] .navSessItem[data-skey="${owner.key}"]`)!;
-const treeRows = () => [...host.querySelectorAll<HTMLButtonElement>('[data-sec="active"] .navTreeRow')];
+const sessItem = () => host.querySelector<HTMLElement>(`[data-sec="working"] .navSessItem[data-skey="${owner.key}"]`)!;
+const treeRows = () => [...host.querySelectorAll<HTMLButtonElement>('[data-sec="working"] .navTreeRow')];
 
 describe("the side bar's tree", () => {
   beforeEach(() => setPlansForTest("hz", { plans: [planRow("d1", d1Tracked), planRow("d7", d7Tracked, { cwd: "/w/parser" }), planRow("d1.1", subTracked)], asks: [] }));
@@ -217,7 +217,7 @@ describe("the side bar's tree", () => {
     expect(treeRows().map((b) => b.querySelector(".navT")!.textContent)).toEqual(["Hero copy for", "Parser", "Pick a domain"]);
     expect(treeRows()[2].querySelector(".navM")!.textContent).toBe("you");
     // A nested item's own tree is shut too.
-    const inner = host.querySelector<HTMLButtonElement>('[data-sec="active"] .navTreeItem .navTreeBtn')!;
+    const inner = host.querySelector<HTMLButtonElement>('[data-sec="working"] .navTreeItem .navTreeBtn')!;
     expect(inner.textContent).toBe("2");
     act(() => inner.click());
     expect(treeRows().map((b) => b.querySelector(".navT")!.textContent)).toEqual(["Hero copy for", "Pricing table", "Draft three headlines", "Parser", "Pick a domain"]);
@@ -229,7 +229,7 @@ describe("the side bar's tree", () => {
     setPlansForTest("hz", { plans: [planRow("d1", [tr("4", "Fix landed via PR 230", { worker: "d7", move: "checking", was: "PR 212", retargeted: { from: "gh pr view 212", to: "gh pr view 230", at: "2026-12-17T09:30:00Z" } }), tr("5", "Pick a domain")])], asks: [] });
     act(() => root.render(<SideNav variant="rail" />));
     act(() => sessItem().querySelector<HTMLButtonElement>(".navTreeBtn")!.click());
-    const notes = [...host.querySelectorAll('[data-sec="active"] .navTreeNote')].map((n) => n.textContent);
+    const notes = [...host.querySelectorAll('[data-sec="working"] .navTreeNote')].map((n) => n.textContent);
     expect(notes).toEqual(["retargeted from gh pr view 212"]); // the other step has none
     expect(treeRows()[0].title).toContain("was PR 212");
     expect(treeRows()[0].title).toContain("retargeted from gh pr view 212");
@@ -262,7 +262,7 @@ describe("the side bar's tree", () => {
     setPlansForTest("hz", { plans: [], asks: [] });
     setLoggedForTest("hz", [{ host: "hz", agent: "dun", sessionId: "d1.4", parent: "d1", title: "Audit the old site", cwd: "/w/site", updated: new Date().toISOString(), size: 1, live: false, dund: true }]);
     act(() => root.render(<SideNav variant="rail" />));
-    expect([...host.querySelectorAll('[data-sec="active"] .navSessItem')].map((e) => e.getAttribute("data-skey"))).toEqual([owner.key]);
+    expect([...host.querySelectorAll('[data-sec="working"] .navSessItem')].map((e) => e.getAttribute("data-skey"))).toEqual([owner.key]);
     act(() => sessItem().querySelector<HTMLButtonElement>(".navTreeBtn")!.click());
     expect(treeRows().map((b) => b.querySelector(".navT")!.textContent)).toEqual(["Audit the old"]);
     act(() => treeRows()[0].click());

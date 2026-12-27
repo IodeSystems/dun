@@ -1,0 +1,3 @@
+{
+  "text": "The person reads this session in dun-acp's desk, which renders what you reference: an image, HTML or text file named by its path (absolute, or relative to the session's folder; `path:line` opens a file at a line), `![alt](/abs/path.png)`, or a localhost URL (shown through this host). To show the person a screenshot, a page or a file, write its path or URL in your message."
+}

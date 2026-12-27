@@ -5,21 +5,21 @@
  "scenario": "asks-chat-first",
  "fixtures": [
   "many",
-  "site",
-  "perf"
+  "horizon",
+  "shim"
  ],
- "role": "the owner of the folders notes, site and work, at the desk in your browser; you have used it before",
- "goal": "Look over the side bar: Pinned, Active, Recent, its search, Active's sort, and grouped by what was asked.",
+ "role": "the owner of the folders notes, homelab-horizon and openai-claude-api-shim, at the desk in your browser; you have used it before",
+ "goal": "Look over the side bar: Needs you, Pinned, Working, Waiting on others, Recent and its search, each row's state and folder, Working's sort.",
  "sizes": [
   "390x844",
   "1440x900",
   "1440x600"
  ],
- "about": "Layout check of the side bar: the session area split, Recent and its search, Active's sort, grouped; at the phone, the desktop and a short desktop.",
+ "about": "Layout check of the side bar grouped by responsibility, the folder on each row (long folder names cut at the row's end), Recent and its search, Working's sort; at the phone, the desktop and a short desktop, in the default theme and the darkest.",
  "steps": [
   {
-   "id": "flat",
-   "promise": "The side bar, grouping off; on the phone, the drawer as it opens.",
+   "id": "bar",
+   "promise": "The side bar grouped by responsibility, each row's folder at its second line's end; on the phone, the drawer as it opens.",
    "actions": [
     {
      "open": "/"
@@ -65,11 +65,11 @@
   },
   {
    "id": "sort-toggled",
-   "promise": "Active's sort switched.",
+   "promise": "Working's sort switched.",
    "actions": [
     {
      "click": {
-      "name": "Active sorted by",
+      "name": "Working sorted by",
       "role": "button"
      },
      "optional": true
@@ -78,7 +78,7 @@
   },
   {
    "id": "search",
-   "promise": "Recent's search with text in it.",
+   "promise": "Recent's search with a folder's word in it: the rows in homelab-horizon.",
    "actions": [
     {
      "click": {
@@ -87,7 +87,34 @@
      }
     },
     {
-     "type": "launch"
+     "type": "horizon"
+    }
+   ]
+  },
+  {
+   "id": "theme-contrast",
+   "promise": "The same side bar in the darkest theme (Theme, three times: contrast), the search cleared.",
+   "actions": [
+    {
+     "key": "Escape"
+    },
+    {
+     "click": {
+      "name": "Theme",
+      "role": "button"
+     }
+    },
+    {
+     "click": {
+      "name": "Theme",
+      "role": "button"
+     }
+    },
+    {
+     "click": {
+      "name": "Theme",
+      "role": "button"
+     }
     }
    ]
   },
@@ -149,67 +176,6 @@
     },
     {
      "type": "Keyboard"
-    }
-   ]
-  },
-  {
-   "id": "grouped",
-   "promise": "The side bar, grouped by what was asked.",
-   "actions": [
-    {
-     "click": {
-      "name": "Keyboard shortcuts",
-      "role": "option"
-     }
-    },
-    {
-     "wait_for": "Group by what was asked"
-    },
-    {
-     "click": {
-      "name": "Group by what was asked",
-      "role": "checkbox"
-     }
-    },
-    {
-     "click": {
-      "name": "Done",
-      "role": "button",
-      "exact": true
-     },
-     "optional": true
-    },
-    {
-     "key": "Escape"
-    },
-    {
-     "click": {
-      "name": "Menu",
-      "role": "button"
-     },
-     "if": "phone",
-     "optional": true
-    },
-    {
-     "wait_for": "Pinned",
-     "optional": true,
-     "timeout_ms": 5000
-    }
-   ]
-  },
-  {
-   "id": "grouped-search",
-   "promise": "Grouped, Recent's search with text in it.",
-   "actions": [
-    {
-     "click": {
-      "name": "Search the side bar",
-      "role": "searchbox"
-     },
-     "optional": true
-    },
-    {
-     "type": "note"
     }
    ]
   }

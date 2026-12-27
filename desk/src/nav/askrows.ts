@@ -1,7 +1,6 @@
-// What the ask layer puts on a session's row with the side bar grouped by
-// what was asked (docs/product.md principle 12; docs/notes/desk-asks.md
-// phase b; grouping.ts): its mark, its line and its act, read from the
-// host's AskView on the session's chat record (model/asks.ts asksFromModels)
+// What the ask layer puts on a session's row in the side bar
+// (docs/product.md principle 12; docs/notes/desk-asks.md phase b): its
+// mark, its line and its act, read from the host's AskView on the session's chat record (model/asks.ts asksFromModels)
 // and from the queue's items (plans/waitqueue.ts), derived from nothing
 // else. A session that is not an ask, or a host with no model, gives none,
 // and the row is the base's. SideNav calls these through askSafe, and draws
@@ -21,7 +20,8 @@ export interface RowAsk {
   mark?: Activity; // its state as the row's icon: needs you, working, done
   line?: string; // the host's signal
   name?: string; // the ask's title, three words at most, for a row with no title of its own (what it was asked, as the ask layer has it)
-  meta?: string; // the folder row's right: "needs you", how long it has worked
+  meta?: string; // "needs you", or how long it has worked ("12m"): the row's state words take it (rowstate.ts)
+  at?: number; // its ask's last update (ms): when it was done, for "done 2h"
   needs: boolean; // in Needs you
   act?: { label: string; ask: PlanAsk; key: string }; // Review, Answer: what it needs, opened
 }
@@ -47,6 +47,7 @@ const markOf: Record<Ask["state"], Activity> = { needs: "waiting", working: "wor
 export function ageText(updated: number, now: number): string {
   if (!updated) return "";
   const m = Math.max(0, Math.round((now - updated) / 60000));
+  if (m < 1) return ""; // just now: no "0m"
   return m < 60 ? `${m}m` : m < 1440 ? `${Math.round(m / 60)}h` : "";
 }
 
@@ -62,6 +63,7 @@ export function rowAsk(n: Pick<NavSession, "key" | "titled" | "folder">, a: Ask 
   const out: RowAsk = { needs, ...(act ? { act } : {}) };
   if (a) {
     out.mark = markOf[a.state];
+    if (a.updated) out.at = a.updated;
     if (a.signal) out.line = a.signal;
     const name = !n.titled && a.title !== a.root.cwd ? shortTitle(a.title, n.folder) : ""; // an ask with no title of its own is titled by its folder
     if (name) out.name = name;

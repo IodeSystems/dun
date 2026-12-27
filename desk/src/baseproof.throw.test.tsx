@@ -4,10 +4,9 @@
 // the side bar's ask sections, a session's tree, the tab head's links,
 // the chat's ask lines and its live request's card, the chat's details'
 // Needs you and its button's dot, the phone's count; the desk is whole all the same, on a laptop and a phone
-// (testdesk.tsx, as baseproof.test.tsx with the layer absent). Grouped by
-// what was asked (nav/grouping.ts), the same: every session still a plain
-// row in its folder. A browser that kept the removed Asks view's switch on
-// (dun-acp.asksView) gets the desk too.
+// (testdesk.tsx, as baseproof.test.tsx with the layer absent): every
+// session still a row, Needs you its waiting one. A browser that kept the
+// removed Asks view's switch on (dun-acp.asksView) gets the desk too.
 
 import { act } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -26,8 +25,7 @@ vi.mock("./plans/plans", async (orig) => ({ ...(await orig<object>()), asksOfSes
 vi.mock("./yourasks/yourasks", async (orig) => ({ ...(await orig<object>()), bySession: boom }));
 vi.mock("./nav/askrows", async (orig) => ({ ...(await orig<object>()), asksByChat: boom, askOfRow: boom, rowAsk: boom }));
 
-const { baseWorks, cleanup, drawn, groupedWorks, seed, tiersWork } = await import("./testdesk");
-const { GROUPING_KEY } = await import("./nav/grouping");
+const { barWorks, baseWorks, cleanup, drawn, seed } = await import("./testdesk");
 const { rec } = await import("./debug/recorder");
 const { resetAskSafeForTest } = await import("./asklayer");
 
@@ -35,7 +33,7 @@ const { resetAskSafeForTest } = await import("./asklayer");
 const held = () => [...new Set(rec.errors.items().map((e) => /^ask layer: (.+?): the ask layer throws/.exec(e.message)?.[1]).filter(Boolean))];
 
 // Where each throw was held, on a laptop and on a phone.
-const LAPTOP = ["details: what needs you", "chat: a call to the person", "chat: a plan call", "chat: its ask lines", "chat: the answered asks", "chat: the calls' outcomes", "chat: the live request", "side bar: Overview", "side bar: Waiting on you", "side bar: Your asks", "side bar: a session's tree", "tab head"];
+const LAPTOP = ["details: what needs you", "chat: a call to the person", "chat: a plan call", "chat: its ask lines", "chat: the answered asks", "chat: the calls' outcomes", "chat: the live request", "side bar: Overview", "side bar: Needs you", "side bar: Your asks", "side bar: a session's tree", "tab head"];
 const PHONE = ["details: what needs you", "chat: its asks' links", "chat: the live request", "phone: Waiting on you's count", "side bar: Your asks"];
 
 // Every gateway request: not here.
@@ -49,20 +47,11 @@ afterEach(() => {
 
 describe("the base desk, with the ask layer throwing", () => {
   for (const phone of [false, true])
-    it(`is whole: its session's row, tab, chat, composer and permission; the side bar's Active and Recent (${phone ? "phone" : "laptop"})`, async () => {
+    it(`is whole: its session's row, tab, chat, composer and permission; the side bar's Needs you, Working and Recent (${phone ? "phone" : "laptop"})`, async () => {
       seed(phone);
       await baseWorks(await drawn(), phone);
-      await tiersWork();
-      expect(held()).toEqual(expect.arrayContaining(phone ? PHONE : LAPTOP)); // each threw, and was held there
-    });
-
-  for (const phone of [false, true])
-    it(`grouped by what was asked, is whole, every session a plain row in its folder, its recent ones under Recent (${phone ? "phone" : "laptop"})`, async () => {
-      seed(phone);
-      localStorage.setItem(GROUPING_KEY, "on");
-      await baseWorks(await drawn(), phone);
-      await groupedWorks();
-      expect(held()).toEqual(expect.arrayContaining([...(phone ? PHONE : LAPTOP), "side bar: the rows' asks", "side bar: a row's ask"]));
+      await barWorks();
+      expect(held()).toEqual(expect.arrayContaining([...(phone ? PHONE : LAPTOP), "side bar: the rows' asks", "side bar: a row's ask"])); // each threw, and was held there
     });
 
   for (const phone of [false, true])

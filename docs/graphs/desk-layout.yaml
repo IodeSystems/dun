@@ -12,7 +12,6 @@ seams:
     contract:
       - {op: 'SessionTile', file: desk/src/tiles/SessionTile.tsx, symbol: SessionTile}
       - {op: 'WaitingLink', file: desk/src/plans/ChatAsks.tsx, symbol: WaitingLink}
-      - {op: 'startSession', file: desk/src/store.ts, symbol: startSession}
       - {op: 'resumeSession', file: desk/src/store.ts, symbol: resumeSession}
       - {op: 'useLogged', file: desk/src/recent.ts, symbol: useLogged}
   - to: desk-items

@@ -151,7 +151,7 @@ export function useTouches(): number {
 /** The person used row key: tiers.touch. */
 export const touch = (key: string, at?: number) => tiers.touch(key, at);
 
-// ---- Active's count: a setting, kept in this browser (as grouping.ts).
+// ---- Active's count: a setting, kept in this browser (as snippet.ts).
 
 export const ACTIVE_KEY = "dun-acp.navActive";
 export const ACTIVE_DEFAULT = 10;

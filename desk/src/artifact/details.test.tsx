@@ -319,4 +319,11 @@ describe("the phone", () => {
     act(() => button().click());
     expect([...host.querySelectorAll(".pDetails .cdOpt")].map((b) => b.textContent)).toContain("Report a bug");
   });
+
+  it("says the chat's folder in full, its host after it (the side bar's row cuts it)", () => {
+    seed(true);
+    act(() => root.render(<Phone />));
+    act(() => button().click());
+    expect(host.querySelector(".pDetails .cdFolder")!.textContent).toBe("/w/site @ hz");
+  });
 });

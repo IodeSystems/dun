@@ -94,7 +94,7 @@ describe("the side bar at scale", () => {
   const names = (id: string) => [...(host.querySelector(`[data-sec="${id}"]`)?.querySelectorAll(".navLabel") ?? [])].map((e) => e.textContent);
   const count = (id: string) => host.querySelector(`[data-sec="${id}"] .navSecCount`)?.textContent;
 
-  it("lists Waiting on you, Pinned, Active (the latest 10) and Recent (the rest, whole, dimmed), then All sessions · N, which opens the switcher on sessions", async () => {
+  it("lists Needs you, Pinned, Working (Active: the latest 10) and Recent (the rest, whole, dimmed), then All sessions · N, which opens the switcher on sessions", async () => {
     resetFolds();
     desk();
     kept = [
@@ -105,14 +105,14 @@ describe("the side bar at scale", () => {
     act(() => root.render(<SideNav variant="rail" />));
     await flush();
     await flush();
-    expect(headings()).toEqual(["Waiting on you", "Pinned", "Active", "Your asks", "Tasks", "Hosts"]); // Waiting on you, Your asks and Tasks always show (the last two docked, first under the line); Recent is a pane, no fold
+    expect(headings()).toEqual(["Needs you", "Pinned", "Working", "Your asks", "Tasks", "Hosts"]); // Needs you, Working, Your asks and Tasks always show (the last two docked, first under the line); Waiting on others only with rows; Recent is a pane, no fold
     expect(host.querySelector('[data-sec="recent"] .navSecBtn')).toBeNull();
     expect(host.querySelector('[data-sec="recent"] .navPaneName')?.textContent).toBe("Recent");
-    expect(names("asks")).toEqual(["ask"]);
+    expect(names("needs")).toEqual(["ask"]);
     expect(names("pinned")).toEqual(["l5", "p90", "lost"]);
     // Sorted by last seen: open (the focused window) first; busy has no log yet, just started; then the latest (l5 is pinned): 10 of them.
-    expect(names("active")).toEqual(["open", "busy", "l0", "l1", "l2", "l3", "l4", "l6", "l7", "l8"]);
-    expect(count("active")).toBe("10");
+    expect(names("working")).toEqual(["open", "busy", "l0", "l1", "l2", "l3", "l4", "l6", "l7", "l8"]);
+    expect(count("working")).toBe("10");
     const pinned = [...host.querySelectorAll<HTMLElement>('[data-sec="pinned"] .navSess')].map((b) => b.classList.contains("gone"));
     expect(pinned).toEqual([false, true, true]); // held (closed, idle) / its log only / nothing: dimmed, still listed
     // Recent: open, every row, newest first, dimmed; then All sessions · N (the desk's 33 and the host's 100, 30 shared, and "lost": 104).
@@ -120,7 +120,10 @@ describe("the side bar at scale", () => {
     expect(names("recent").slice(0, 3)).toEqual(["l9", "l10", "l11"]);
     expect(count("recent")).toBe("90"); // l9 … l99, less l90 (pinned): 1 + 3 + 10 + 90 = 104
     expect([...host.querySelectorAll('[data-sec="recent"] .navSess')].every((b) => b.classList.contains("dim"))).toBe(true);
-    expect(host.querySelector('[data-sec="active"] .navSess.dim')).toBeNull();
+    expect(host.querySelector('[data-sec="working"] .navSess.dim')).toBeNull();
+    // Each section a container (no indent, no header per folder); each row's folder on its second line.
+    expect([...host.querySelectorAll(".navTop .navBox")].map((e) => e.getAttribute("data-sec"))).toEqual(["needs", "pinned", "working", "recent"]);
+    expect(host.querySelector('[data-sec="working"] .navSessItem .navCtx')?.textContent).toBe("open");
     const all = [...host.querySelectorAll<HTMLButtonElement>(".navMore")].find((b) => b.textContent?.startsWith("All sessions"))!;
     expect(all.textContent).toBe("All sessions · 104");
     act(() => all.click());

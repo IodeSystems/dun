@@ -14,7 +14,7 @@
 //   first, each opening as a tab (store.openResource), a quiet Remove;
 // - Sub-agents and jobs: what the chat started, each opening its window;
 // - Favorites: the chats favorited to this one;
-// - Options: rename, pin to the side bar, favorite in its parent.
+// - Options: its folder in full, rename, pin to the side bar, favorite in its parent.
 // Rows never move under the pointer: the order is when each was first
 // opened, and a removed row stays in place as "Removed · Undo" while the
 // details show.
@@ -309,6 +309,10 @@ function Options({ skey, phone, onDone }: { skey: string; phone?: boolean; onDon
   return (
     <section className="cdGroup cdOptions" aria-label="Options">
       <h3 className="cdH">Options</h3>
+      {/* Its folder in full (the side bar's row cuts it; docs/product.md principle 12, "the folder as context"). */}
+      <p className="cdFolder" title={`${s.cwd} @ ${s.host}`}>
+        {s.cwd} <span className="cdFolderHost">@ {s.host}</span>
+      </p>
       {renaming ? (
         <input
           className="cdSearch"

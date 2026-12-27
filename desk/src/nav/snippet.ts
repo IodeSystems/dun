@@ -1,6 +1,7 @@
-// Whether the side bar shows a line under a session's name (Carl
-// 2026-12-12, on the side bar's snippet: "Make a configuration for both"):
-// names only; while active (under a session that waits on the person or
+// Whether the side bar shows what a session last did, after its state on
+// the line under its name (Carl 2026-12-12, on the side bar's snippet:
+// "Make a configuration for both"; the state and the folder always show,
+// docs/product.md principle 12): never; while active (under a session that waits on the person or
 // works, its line; an idle one is its name alone); or always (the default
 // since the folding side bar, whose mockup draws a line under every row:
 // SessRows.tsx rowLine). Kept in this browser, as the keyboard's settings
@@ -13,7 +14,7 @@ export type SnippetMode = "names" | "active" | "always";
 
 export const SNIPPET_KEY = "dun-acp.navSnippet";
 export const snippetModes: { id: SnippetMode; label: string; tip: string }[] = [
-  { id: "names", label: "Names only", tip: "each session's name, nothing under it" },
+  { id: "names", label: "Never", tip: "under each session's name, its state and folder only" },
   { id: "active", label: "While active", tip: "what a session asks, or what it last did, while it waits on you or works" },
   { id: "always", label: "Always", tip: "what every session last did, under its name" },
 ];

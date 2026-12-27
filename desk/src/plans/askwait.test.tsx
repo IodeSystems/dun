@@ -1,11 +1,10 @@
 // @vitest-environment happy-dom
 // The title bar's ask line (docs/product.md principle 12; docs/notes/
-// desk-asks.md phase d): with the side bar grouped by what was asked, a
-// chat that is an ask says in its "N waiting on you" slot what the ask
+// desk-asks.md phase d): a chat that is an ask says in its "N waiting on you" slot what the ask
 // waits on, from the host's model: the deepest node with its state and
 // Open on its chat, or the person's first item with Review or Answer;
-// hidden when nothing waits. Off, a chat that is no ask, or a throw
-// computing or drawing it: today's "N waiting on you".
+// hidden when nothing waits. A chat that is no ask, or a throw computing
+// or drawing it: today's "N waiting on you".
 
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -34,7 +33,6 @@ const wm = await import("../wm");
 const { applyTo, resetModels } = await import("../model/store");
 const { chatRec } = await import("../model/testrecs");
 const { resetPlansForTest, setPlansForTest } = await import("./plans");
-const { setGrouping } = await import("../nav/grouping");
 const { WaitingLink, resetChatAsksForTest } = await import("./ChatAsks");
 const { rec } = await import("../debug/recorder");
 const { resetAskSafeForTest } = await import("../asklayer");
@@ -79,7 +77,6 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount());
   el.remove();
-  setGrouping(false);
   fail.wait = fail.draw = false;
 });
 
@@ -99,8 +96,7 @@ function model(askView: Record<string, any> = { state: "working", tree: ["s1", "
 
 const proposal = (id: string, question: string) => ({ id, session: "s1", agent: "dun", sessionId: "s1", cwd: "/w/api", step: "2", stepTitle: "Merge", goal: "Fix the login", kind: "approve", question, use: "merge", artifacts: [{ label: "PR #41", link: "https://example.com/pr/41" }], at: "2026-12-21T10:01:00Z" });
 
-const draw = (grouped = true) => {
-  setGrouping(grouped);
+const draw = () => {
   act(() => root.render(<WaitingLink skey={ask.key} />));
 };
 const act$ = () => el.querySelector<HTMLButtonElement>(".waitAct");
@@ -147,14 +143,6 @@ describe("the title bar's ask line", () => {
     setPlansForTest(H, { asks: [] });
     draw();
     expect(el.textContent).toBe("");
-  });
-
-  it("the layer off: today's slot, the model not read", () => {
-    model();
-    setPlansForTest(H, { asks: [proposal("p1", "Approve PR #41 for merge")] as any });
-    draw(false);
-    expect(el.textContent).toBe("1 waiting on you");
-    expect(el.querySelector(".waitLink")).not.toBeNull();
   });
 
   it("a chat that is no ask (no AskView, no model): today's slot", () => {

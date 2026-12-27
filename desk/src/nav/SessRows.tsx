@@ -16,6 +16,8 @@ import { loopTip } from "../session";
 import { useWork, type Work } from "../background/subwork";
 import * as store from "../store";
 import { costShort, rowLine, sessionTip, type NavSession } from "./model";
+import { stateWords, type RowCtx } from "./rowstate";
+import { folderName } from "../hosts";
 import { showsSnippet, useSnippetMode } from "./snippet";
 import { addFavorite, favKey, favorites, moveFavorite, removeFavorite, useFavorites } from "./favorites";
 import { ACTION_W, claims, lockAxis, rowOffset, rowSettle, type Axis } from "./swipe";
@@ -196,51 +198,50 @@ const activityWords: Record<Activity, string> = {
 };
 
 /**
- * How a row shows with the side bar grouped by what was asked (grouping.ts,
- * SideNav.tsx); none: today's row. label: "short" under its folder's header
- * (its title alone; one whose title is only the folder's name, its line,
- * else a dimmed "session"), "dot" in Needs you ("web · Summarize the work"); brief:
- * no line (a row that needs the person, in its folder: its line is in Needs
- * you); mark, line, meta and act are the ask layer's (askrows.ts): its
- * state's icon, the host's signal, a word at the right in the cost's place,
- * and its act at the line's right (primary on the right). dim: a row in
- * Recent (docs/product.md principle 12, "Pinned, active, recent"), with
- * the layer on or off.
+ * How a row shows in the side bar (SideNav.tsx; docs/product.md principle
+ * 12, "Grouped by responsibility, the folder as context"); each part
+ * absent is the row's own. mark, line, name and act are the ask layer's
+ * (askrows.ts): its state's icon, the host's signal (in place of what it
+ * last did), its title for a row with none of its own, and its act at the
+ * line's right (primary on the right). state: its state in words
+ * (rowstate.ts stateWords); ctx: its folder at the line's right
+ * (rowstate.ts rowCtxs). dim: a row in Recent ("Pinned, active, recent");
+ * on: marked as the item in hand (its ask open in the queue).
  */
 export interface RowShow {
-  label?: "short" | "dot";
-  brief?: boolean;
   dim?: boolean;
+  on?: boolean;
   mark?: Activity;
   line?: string;
   name?: string;
-  meta?: string;
+  state?: string;
+  ctx?: RowCtx;
   act?: ReactNode;
 }
 
 /**
- * A session's row (Carl's mockup, docs/mockups/sidebar.html "Proposed"):
- * its status icon in the section chevron's column, its name (its folder,
- * then its title in three words at most), its cost at the right; under it,
- * from the icon's left edge, what it last did (rowLine). On hover or focus
- * pin and ⋯ (its menu) take the cost's place, so the row never widens.
- * Nothing else is drawn (docs/decisions.md "The side bar shows only
- * signals"): its agent and host are in its tooltip and label, Remove is in
- * its menu and its swipe.
+ * A session's row (Carl's mockup, docs/mockups/sidebar.html "Proposed";
+ * Carl 2026-12-26 on its second line): its status icon in the section
+ * chevron's column, its title (else what it was asked, three words at
+ * most, else its folder), its cost at the right; under it, from the
+ * icon's left edge, its state first, then what it last did (rowLine, as
+ * the snippet setting says), and its folder last, at the right, muted,
+ * cut first. On hover or focus pin and ⋯ (its menu) take the cost's place,
+ * so the row never widens. Nothing else is drawn (docs/decisions.md "The
+ * side bar shows only signals"): its agent and host are in its tooltip and
+ * label, Remove is in its menu and its swipe.
  */
 export function SessRow({ n, onOpen, ask, now = Date.now(), tree, show }: { n: NavSession; onOpen: () => void; ask: RowUi["ask"]; now?: number; tree?: ReactNode; show?: RowShow }) {
   const u = useUi();
   const mode = useSnippetMode();
   useFavorites(); // the pin follows the list
   const activity = show?.mark ?? n.activity;
-  // Under its folder's header (label short) a row whose title is only the
-  // folder's name says nothing by it: its line is its name, on one line,
-  // else a dimmed "session".
-  const short = (!n.titled && show?.name) || n.short; // a title of its own, else the ask layer's, else what it was asked
-  const bare = show?.label === "short" && !short;
+  // Its title whole when it has one, else the ask layer's name, else what it was asked, else its folder.
+  const name = n.titled ? n.title : show?.name || n.short || n.title;
   const asked = show?.name ? "" : undefined; // named by the ask layer: not by what it was asked
-  const own = bare ? (show?.line ?? rowLine(n, now, asked)) : "";
-  const line = show?.brief || own ? "" : showsSnippet(mode, activity === "waiting" ? "waiting" : n.status) ? (show?.line ?? rowLine(n, now, asked)) : "";
+  const did = showsSnippet(mode, activity === "waiting" ? "waiting" : n.status) ? (show?.line ?? rowLine(n, now, asked)) : "";
+  const state = show?.state ?? stateWords(n, undefined, undefined, false, now);
+  const ctx = show?.ctx ?? (n.s.cwd ? { name: folderName(n.s.cwd), title: `${n.s.cwd} @ ${n.s.host}` } : undefined);
   const { handlers, dx } = useRowTouch(n.key, n.held); // one the desk does not hold is not in its list to remove
   const open = u.swiped === n.key;
   const offset = dx !== null ? rowOffset(dx, open) : open ? -ACTION_W : 0;
@@ -271,9 +272,9 @@ export function SessRow({ n, onOpen, ask, now = Date.now(), tree, show }: { n: N
           <RenameField n={n} />
         ) : (
         <button
-          className={"navRow navSess " + n.status + (quiet ? " quiet" : "") + (n.current ? " on" : "") + (n.win ? "" : " closed") + (n.fav && !n.running ? " gone" : "") + (show?.dim ? " dim" : "")}
+          className={"navRow navSess " + n.status + (quiet ? " quiet" : "") + (n.current || show?.on ? " on" : "") + (n.win ? "" : " closed") + (n.fav && !n.running ? " gone" : "") + (show?.dim ? " dim" : "")}
           onClick={() => (open ? setUi({ swiped: null }) : onOpen())}
-          aria-current={n.current ? "true" : undefined}
+          aria-current={n.current || show?.on ? "true" : undefined}
           aria-label={tip}
           aria-haspopup="menu"
           title={tip}
@@ -281,22 +282,23 @@ export function SessRow({ n, onOpen, ask, now = Date.now(), tree, show }: { n: N
         >
           <StatusIcon activity={activity} bad={n.status === "disconnected"} sub={sub} />
           <span className="navName">
-            {show?.label === "short" ? (
-              <span className="navLabel">{bare ? own || <span className="navFolder">session</span> : short}</span>
-            ) : (
-              <span className="navLabel">
-                <span className="navFolder">{n.folder}</span>
-                {short && (show?.label === "dot" ? " · " : " ") + short}
-              </span>
-            )}
+            <span className="navLabel">{name}</span>
             {n.subagents > 0 && (
               <span className="navSubs" role="img" aria-label={`${n.subagents} subagent${n.subagents === 1 ? "" : "s"} running`} title={`${n.subagents} subagent${n.subagents === 1 ? "" : "s"} running`}>
                 ·{n.subagents}
               </span>
             )}
           </span>
-          <span className={"navCost" + (show?.meta ? " navMeta " + activity : "")}>{show?.meta ?? (n.cost ? costShort(n.cost) : "")}</span>
-          {line && <span className="navSnip">{line}</span>}
+          <span className="navCost">{n.cost ? costShort(n.cost) : ""}</span>
+          <span className="navLine2">
+            <span className={"navState " + activity}>{state}</span>
+            {did && <span className="navSnip">{did}</span>}
+            {ctx && (
+              <span className="navCtx" title={ctx.title}>
+                {ctx.host ? ctx.name + " · " + ctx.host : ctx.name}
+              </span>
+            )}
+          </span>
         </button>
         )}
         {show?.act && <span className="navRowAct">{show.act}</span>}

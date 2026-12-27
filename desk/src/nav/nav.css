@@ -2,8 +2,10 @@
    "Proposed"): the desktop's beside the tiles and the phone's drawer
    (nav/Drawer.tsx). It draws signals only (docs/decisions.md "The side bar
    shows only signals"): names, a status icon, a cost, a quiet line. No
-   borders, boxes, chips or dividers but the one line that drags between
-   the sessions and what is docked below: spacing and type group it.
+   borders, chips or dividers but the one line that drags between the
+   sessions and what is docked below: spacing and type group it, and the
+   sessions' sections are quiet tinted containers (.navBox; Carl
+   2026-12-26: "I don't mind background/container based"), not indents.
    Sections fold under their headings; a session's status icon sits in the
    heading chevron's column, its second line starts at the icon's left edge;
    its actions take its cost's place on hover or focus (on touch, the swipe
@@ -64,7 +66,6 @@
 .navSearch::-webkit-search-cancel-button { display: none; }
 .navSearchClear { flex: none; padding: 0 2px; border: 0; background: transparent; color: var(--faint); font-size: var(--fs-sm); line-height: 1; cursor: pointer; }
 .navSearchClear:hover, .navSearchClear:focus-visible { outline: none; color: var(--text); }
-.navPaneFolder { margin: 0; padding: 10px 10px 1px 26px; font-weight: 600; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* Active's sort: a quiet word after its name, "Active · last seen" */
 .navSecHead.hasExtra .navSecBtn { flex: 0 1 auto; }
 .navSecDot { flex: none; padding: 0 5px; }
@@ -146,7 +147,16 @@
 .navSess.on .navLabel { color: var(--text); }
 .navSubs { flex: 0 0 auto; font-size: var(--fs-xs); color: var(--muted); } /* subagents running: a count, quiet */
 .navCost { grid-row: 1; grid-column: 3; font-size: var(--fs-xs); color: var(--faint); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.navSess .navSnip { grid-row: 2; grid-column: 1 / 4; font-size: var(--fs-xs); color: var(--faint); }
+/* Its second line (rowstate.ts; principle 12, "the folder as context"):
+   its state, then what it last did, then its folder at the right, muted.
+   What it last did gives way first, then the folder (an end ellipsis,
+   12 characters at most on the phone), the state last. */
+.navSess .navLine2 { grid-row: 2; grid-column: 1 / 4; display: flex; align-items: baseline; gap: 0.6ch; min-width: 0; font-size: var(--fs-xs); color: var(--muted); }
+.navState { flex: 0 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.navState.waiting { color: var(--wait); }
+.navSess .navSnip { flex: 0 100000 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--faint); }
+.navSess .navSnip::before { content: "· "; }
+.navCtx { flex: 0 1000 auto; min-width: 5ch; margin-left: auto; padding-left: 1ch; text-align: right; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--faint); }
 .navRow.gone .navLabel, .navRow.ended .navLabel { color: var(--faint); opacity: .7; } /* gone: a pinned one that does not run; opening it resumes it */
 /* Recent (principle 12, "Pinned, active, recent"): dimmed, whole again under the pointer */
 .navSess.dim { opacity: .6; }
@@ -222,7 +232,8 @@ button.navB:hover { background: var(--hover); }
 .pDrawer .navSecHead { min-height: 36px; padding: 11px 14px 5px 10px; font-size: var(--fs-sm); }
 .pDrawer .navSessItem .navSess { grid-template-columns: 14px minmax(0, 1fr) auto; min-height: 52px; padding: 7px 14px 7px 10px; }
 .pDrawer .navSt { width: 13px; height: 13px; }
-.pDrawer .navSess .navSnip { font-size: var(--fs-sm); }
+.pDrawer .navSess .navLine2 { font-size: var(--fs-sm); }
+.pDrawer .navCtx { max-width: 12ch; }
 .pDrawer .navCost { font-size: var(--fs-sm); }
 .pDrawer .navB { min-height: 40px; padding: 7px 14px 7px 10px; font-size: var(--fs-ui); }
 .pDrawer .navB.sub { padding-left: 30px; }
@@ -353,28 +364,26 @@ button.navB:hover { background: var(--hover); }
 .navQItem:hover .navActs, .navQItem:focus-within .navActs { display: inline-flex; }
 .navQItem:hover .navM, .navQItem:focus-within .navM { visibility: hidden; }
 .navB.navYours { padding-left: 26px; }
-/* Grouped by what was asked (grouping.ts; principle 12): a folder's header
-   is a context header, flush at its rows' edge (the status icon's), set
-   apart by weight and space, with no chevron; a click folds it. A row's
-   act sits at its line's right; its word (needs you, 12m) in the cost's place. */
-.navGroup { display: flex; flex-direction: column; }
-.navGroupHead { display: flex; align-items: center; gap: 2px; min-height: 26px; padding: 10px 10px 1px 26px; }
-.navGroupBtn { flex: 1 1 auto; min-width: 0; padding: 0; border: 0; background: transparent; font: inherit; font-weight: 600; color: var(--text-2); text-align: left; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.navGroupBtn:hover, .navGroupBtn:focus-visible { outline: none; color: var(--text); }
-.navGroup:not(.open) .navGroupBtn { color: var(--muted); }
-.navGroupHead:hover .navSecAct, .navGroupHead:focus-within .navSecAct, .navSecAct.pinned { opacity: 1; }
-.navSecAct.pinned > :not(.navPin) { visibility: hidden; }
-.navGroupHead:hover .navSecAct.pinned > *, .navGroupHead:focus-within .navSecAct.pinned > * { visibility: visible; }
-.navCost.navMeta.waiting { color: var(--wait); }
-.navRowAct { position: absolute; right: 10px; bottom: 4px; z-index: 2; display: inline-flex; }
-.navSessItem.hasAct .navSess .navSnip { padding-right: 56px; }
+/* The sessions' sections (principle 12, "Grouped by responsibility"):
+   each a quiet container of the theme's own surface, its name small text
+   inside it, its rows flush with its padding; Needs you warmer while it
+   holds anything. --sidebg is the rows' own ground (their swipe layer). */
+.navBox { --sidebg: var(--bar); background: var(--sidebg); margin: 4px 6px 0; padding-bottom: 4px; border-radius: var(--r-2); }
+.navBoxNeeds.wait { --sidebg: color-mix(in srgb, var(--wait) 7%, var(--bar)); }
+.navBox .navSecHead { padding-top: 5px; }
+.navRecent.navBox { margin-bottom: 6px; }
+.pDrawer .navBox { margin: 6px 8px 0; }
+.navRowAct { position: absolute; right: 10px; top: 3px; z-index: 2; display: inline-flex; }
+/* A row with an act (Review, Answer): the act on its first line, in the cost's place, so its second line keeps the room for its state and folder; its pin and ⋯ on hover go to its second line's end. */
+.navSessItem.hasAct .navCost { visibility: hidden; }
+.navSessItem.hasAct .navSess .navName { padding-right: 56px; }
+.navSessItem.hasAct .navActs { top: auto; bottom: 2px; }
 .navActBtn { font-size: var(--fs-xs); font-weight: 600; }
-.pDrawer .navPaneFolder { padding: 14px 14px 3px 28px; }
 .pDrawer .navSearchLine { margin: 2px 14px 6px 28px; }
 .phone .pDrawer .navSearch { min-height: 0; padding: 6px 0; font-size: var(--fs-input); }
 .pDrawer .navSearchClear { min-width: 32px; min-height: 32px; font-size: var(--fs-ui); }
-.pDrawer .navGroupHead { min-height: 36px; padding: 14px 14px 5px 28px; }
-.pDrawer .navRowAct { right: 14px; bottom: 7px; }
+.pDrawer .navRowAct { right: 14px; top: 5px; }
+.pDrawer .navSessItem.hasAct .navSess .navName { padding-right: 72px; }
 .pDrawer .navActBtn { min-height: 32px; padding: 0 4px; font-size: var(--fs-sm); }
-.pDrawer .navSessItem.hasAct .navSess .navSnip { padding-right: 72px; }
 .navSessItem.hasTree.hasAct .navRowAct { right: 34px; }
+.pDrawer .navSessItem.hasTree.hasAct .navRowAct { right: 52px; }

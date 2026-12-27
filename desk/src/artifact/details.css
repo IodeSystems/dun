@@ -41,6 +41,8 @@
 .cdMore:hover { color: var(--text); }
 .cdPlan .cdOpen { cursor: default; }
 .cdOptions { padding-top: var(--sp-3); }
+.cdFolder { margin: 0; padding: 4px var(--sp-4) 2px; font-size: var(--fs-sm); color: var(--muted); overflow-wrap: anywhere; }
+.cdFolderHost { color: var(--faint); }
 .cdOpt { align-self: stretch; border: 0; background: none; padding: 6px var(--sp-4); color: var(--text-2); font: inherit; text-align: left; cursor: pointer; }
 .cdOpt:hover { background: var(--hover); color: var(--text); }
 .cdOptions .cdSearch { margin-top: 4px; }

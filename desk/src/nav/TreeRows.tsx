@@ -2,7 +2,7 @@
 // its row that opens and shuts the tree, and the tree's rows under it,
 // each indented by its depth. Today's tree starts shut and nothing opens
 // one by itself (docs/decisions.md "The side bar shows only signals"). An
-// ask's tree (asktree.ts, the side bar grouped by what was asked) starts
+// ask's tree (asktree.ts) starts
 // shown under its row, its nested levels shut, and only the person folds
 // or opens it: a state change, the ask done among them, leaves it as it is
 // (docs/notes/desk-asks.md phase c). A click on an item opens the chat of

@@ -1,0 +1,14 @@
+{
+  "homes": {
+    "openai-claude-api-shim-25c4be": "@HOME@/openai-claude-api-shim"
+  },
+  "keys": {
+    "git:13a8c4c09abf30232ec1d9a88c5eee3f8094a34b": "openai-claude-api-shim-25c4be"
+  },
+  "projects": {
+    "@HOME@/openai-claude-api-shim": "openai-claude-api-shim-25c4be"
+  },
+  "roots": {
+    "@HOME@/openai-claude-api-shim": "13a8c4c09abf30232ec1d9a88c5eee3f8094a34b"
+  }
+}

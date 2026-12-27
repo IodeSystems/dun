@@ -1,43 +1,32 @@
-// The side bar grouped by what was asked (docs/product.md principle 12,
-// "Grouping labels, it does not move" and "Pinned, active, recent";
-// docs/notes/desk-asks.md phase b), with the setting on (grouping.ts):
-// Needs you, Pinned, a group per folder, each with its active rows and its
-// recent ones (drawn in Recent's one pane, under the folder's name). Pure, from the side bar's own model (model.ts navModel,
-// tiered), so it is tested. What needs the person beyond a session waiting
-// on it, and what is cleared beyond a done or closed session, are the ask
-// layer's, given here as keys (askrows.ts, computed through askSafe): with
-// the layer absent or throwing every session is still a row in its folder.
+// The side bar grouped by responsibility (docs/product.md principle 12,
+// "Grouped by responsibility, the folder as context" and "Pinned, active,
+// recent"; Carl 2026-12-26: "We want to group by responsibility then by
+// context, right? So I don't have super headers per context folder."):
+// Needs you, Pinned, Working, Waiting on others, then Recent; the folder
+// is on each row (rowstate.ts), not a header. Pure, from the side bar's
+// own model (model.ts navModel, tiered), so it is tested. What needs the
+// person beyond a session waiting on it, what is cleared beyond a done or
+// closed session, and what waits on another are the ask layer's and
+// dund's, given here as keys (askrows.ts, askwait.ts, plans' waitingOn,
+// computed through askSafe): with the layer absent or throwing every
+// session is still a row, Needs you its waiting ones.
 //
-// Active's count is for the whole folder set, not each folder (Carl
-// 2026-12-26). A row's place holds (tiers.ts): it moves only by being
-// cleared, by needing the person, by Active's count or by the person's
-// act. A row that needs the person is in Needs you and in its folder.
+// Working and Waiting on others are Active (tiers.ts), split by whose move
+// it is, one count for both. A row's place holds: it changes section only
+// when its state does (it comes to need the person, starts or stops
+// waiting on another, is cleared), never on a turn's activity, and while
+// the bar is in use it keeps its side of Working and Waiting (SplitHold).
+// A row is in one section, but a pinned one that needs the person is in
+// Pinned and in Needs you.
 
-import { folderName } from "../hosts";
 import { tiered, type NavModel, type NavSession, type TierOpts } from "./model";
 
-/** A folder's group's fold id (fold.ts): its host and its path. */
-export const folderId = (host: string, cwd: string) => `folder:${host}\n${cwd}` as const;
-
-/** The pins' section a pinned folder is kept in (pinned.ts, on the gateway), its key host, a new line, the path. */
-export const FOLDER_PINS = "nav-folders";
-export const folderPinKey = (host: string, cwd: string) => host + "\n" + cwd;
-
-export interface FolderGroup {
-  id: ReturnType<typeof folderId>;
-  host: string;
-  cwd: string;
-  /** Its header: the folder's name, its host after it where two hosts have a folder of that name. */
-  label: string;
-  pinned: boolean;
-  rows: NavSession[]; // its active rows, in their held order
-  recent: NavSession[]; // its recent rows, newest first: in Recent's pane, under the folder's name (SideNav.tsx RecentPane)
-}
-
 export interface Grouped {
-  needs: NavSession[]; // each session that needs the person, also in its folder (or Pinned)
+  needs: NavSession[]; // each session that needs the person, in the order first seen; a pinned one also in Pinned
   pinned: NavSession[]; // the person's favorites, in their order, whatever their state
-  folders: FolderGroup[]; // every other row by folder: pinned folders first, in their pin order, then by name, then host
+  working: NavSession[]; // Active's rows that are dun's move, in Active's order
+  waiting: NavSession[]; // Active's rows that wait on another session, ask or step, in Active's order
+  recent: NavSession[]; // the rest, newest first
 }
 
 const newest = (a: NavSession, b: NavSession) => (b.at ?? Infinity) - (a.at ?? Infinity);
@@ -59,47 +48,58 @@ export class HeldOrder {
   }
 }
 
-/** The side bar's held order, for the page's life (a reload starts it newest first again). */
+/** The side bar's held order of Needs you, for the page's life (a reload starts it newest first again). */
 export const heldOrder = new HeldOrder();
+
+/**
+ * Each Active row's side, Working or Waiting on others, held while the bar
+ * is in use: a row keeps the side it had until the bar rests, as
+ * tiers.ts holds Active.
+ */
+export class SplitHold {
+  private side = new Map<string, boolean>();
+  waits(key: string, now: boolean, inUse: boolean): boolean {
+    const was = this.side.get(key);
+    const w = inUse && was !== undefined ? was : now;
+    this.side.set(key, w);
+    return w;
+  }
+  reset() {
+    this.side.clear();
+  }
+}
+
+/** The side bar's split, for the page's life. */
+export const splitHold = new SplitHold();
+
+export interface GroupOpts extends Omit<TierOpts, "needs"> {
+  held?: HeldOrder;
+  split?: SplitHold;
+}
 
 /**
  * m grouped: needs are the keys of the rows the ask layer says need the
  * person (a session waiting on the person needs it whatever the layer
- * says); pinnedFolders the pinned folders' keys (folderPinKey), in their
- * pin order; o the tiers' (model.ts tiered), its needs the same.
+ * says); waits, the keys of those that wait on another (the ask layer's
+ * wait, dund's plan); o the tiers' (model.ts tiered).
  */
-export function groupedNav(m: NavModel, needs: ReadonlySet<string>, pinnedFolders: string[], held: HeldOrder = heldOrder, o: Omit<TierOpts, "needs"> = {}): Grouped {
+export function groupedNav(m: NavModel, needs: ReadonlySet<string>, waits: ReadonlySet<string> = new Set(), o: GroupOpts = {}): Grouped {
+  const { held = heldOrder, split = splitHold, ...to } = o;
   const seen = new Set<string>();
   const every = m.every.filter((n) => !seen.has(n.key) && !!seen.add(n.key));
-  const { active, recent } = tiered(m, { ...o, needs });
-
-  const groups = new Map<string, FolderGroup>();
-  const group = (host: string, cwd: string, pinned: boolean) => {
-    const k = folderPinKey(host, cwd);
-    let g = groups.get(k);
-    if (!g) groups.set(k, (g = { id: folderId(host, cwd), host, cwd, label: folderName(cwd) || cwd, pinned, rows: [], recent: [] }));
-    return g;
-  };
-  for (const k of pinnedFolders) {
-    const i = k.indexOf("\n");
-    if (i > 0) group(k.slice(0, i), k.slice(i + 1), true);
+  const { active, recent } = tiered(m, { ...to, needs });
+  const need = (n: NavSession) => n.activity === "waiting" || needs.has(n.key);
+  const working: NavSession[] = [];
+  const waiting: NavSession[] = [];
+  for (const n of active) {
+    if (need(n)) continue; // in Needs you
+    (split.waits(n.key, waits.has(n.key), !!to.inUse) ? waiting : working).push(n);
   }
-  for (const n of active) group(n.s.host, n.s.cwd, false).rows.push(n);
-  for (const n of recent) group(n.s.host, n.s.cwd, false).recent.push(n);
-  const pinnedOrder = new Map(pinnedFolders.map((k, i) => [k, i]));
-  const folders = [...groups.values()].sort((a, b) => {
-    const pa = pinnedOrder.get(folderPinKey(a.host, a.cwd));
-    const pb = pinnedOrder.get(folderPinKey(b.host, b.cwd));
-    if (pa !== undefined || pb !== undefined) return (pa ?? Infinity) - (pb ?? Infinity);
-    return a.label.localeCompare(b.label) || a.host.localeCompare(b.host) || a.cwd.localeCompare(b.cwd);
-  });
-  const hostsOf = new Map<string, Set<string>>();
-  for (const g of folders) (hostsOf.get(g.label) ?? hostsOf.set(g.label, new Set()).get(g.label)!).add(g.host);
-  for (const g of folders) if (hostsOf.get(g.label)!.size > 1) g.label += " · " + g.host;
-
   return {
-    needs: held.order(every.filter((n) => n.activity === "waiting" || needs.has(n.key))),
+    needs: held.order(every.filter(need)),
     pinned: m.favorites,
-    folders,
+    working,
+    waiting,
+    recent,
   };
 }

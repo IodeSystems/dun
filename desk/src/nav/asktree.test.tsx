@@ -1,10 +1,10 @@
 // @vitest-environment happy-dom
 // An ask's tree under its row (asktree.ts, TreeRows.tsx, SideNav.tsx;
-// docs/notes/desk-asks.md phase c): grouped by what was asked, the ask's
-// tree from the host's model, its steps and their owners at any depth and
-// the streams it started named by folder, each with its own signal; shown
-// under the row until the person folds it, a state change (done among
-// them) leaving it as it is; off, today's tree from /plans, as it was.
+// docs/notes/desk-asks.md phase c): the ask's tree from the host's model,
+// its steps and their owners at any depth and the streams it started named
+// by folder, each with its own signal; shown under the row until the
+// person folds it, a state change (done among them) leaving it as it is;
+// with nothing there, today's tree from /plans, as it was.
 
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -19,7 +19,6 @@ import { setLoggedForTest } from "../recent";
 import { setPinnedForTest } from "../pinned";
 import { resetFolds } from "./fold";
 import { setFavoritesForTest } from "./favorites";
-import { setGrouping } from "./grouping";
 import { SideNav } from "./SideNav";
 import { resetTreesForTest } from "./TreeRows";
 import { askTree, nodeActivity } from "./asktree";
@@ -192,19 +191,17 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount());
   el.remove();
-  setGrouping(false);
   store.setConnForTest(H, "dun", null);
 });
 
 const model = (state = "working", seq = 1) => applyTo(H, { epoch: "e1", seq, snapshot: true, records: recs(state) });
-const rowItem = () => [...el.querySelectorAll<HTMLElement>(`.navSessItem[data-skey="${owner.key}"]`)].pop()!; // in its folder (Needs you repeats it first)
+const rowItem = () => [...el.querySelectorAll<HTMLElement>(`.navSessItem[data-skey="${owner.key}"]`)].pop()!; // its row (a pinned one in Needs you is in Pinned last)
 const toggle = () => rowItem().querySelector<HTMLButtonElement>(".navTreeBtn")!;
 const shown = () => [...el.querySelectorAll<HTMLButtonElement>(".navTreeRow")].map((b) => b.querySelector(".navT")!.textContent);
 
-describe("the side bar, grouped by what was asked", () => {
+describe("the side bar's ask trees", () => {
   it("shows the ask's tree under its row, its nested levels shut; each item its own signal", async () => {
     model();
-    setGrouping(true);
     act(() => root.render(<SideNav variant="rail" />));
     await flush();
     act(() => todayPlans()); // today's tree is there too, and not drawn
@@ -232,20 +229,8 @@ describe("the side bar, grouped by what was asked", () => {
     expect(shown()).toEqual(["Read the sign-in", "List the handlers", "Fix the password", "docs Update the sign-in", "Post to the", "fix-login Trim the password"]);
   });
 
-  it("off: today's tree from /plans, shut, as it was", async () => {
-    model();
-    act(() => root.render(<SideNav variant="rail" />));
-    await flush();
-    act(() => todayPlans()); // after the read the model's change starts
-    expect(toggle().getAttribute("aria-expanded")).toBe("false");
-    expect(toggle().textContent).toBe("1");
-    act(() => toggle().click());
-    expect(shown()).toEqual(["Today's tracked step"]);
-  });
-
   it("an ask with nothing in its tree keeps today's", async () => {
     applyTo(H, { epoch: "e1", seq: 1, snapshot: true, records: [chatRec("s1", "/w/api", { title: "Fix the login bug in api", ask: { state: "working", tree: ["s1"] } })] });
-    setGrouping(true);
     act(() => root.render(<SideNav variant="rail" />));
     await flush();
     act(() => todayPlans());
@@ -256,7 +241,6 @@ describe("the side bar, grouped by what was asked", () => {
 
   it("is folded and unfolded only by the person: a state change, done among them, leaves it as it is", async () => {
     model();
-    setGrouping(true);
     act(() => root.render(<SideNav variant="rail" />));
     await flush();
     act(() => toggle().click()); // the person folds it
@@ -276,7 +260,6 @@ describe("the side bar, grouped by what was asked", () => {
 
   it("stays shown when the ask is done", async () => {
     model("done");
-    setGrouping(true);
     act(() => root.render(<SideNav variant="rail" />));
     await flush();
     expect(rowItem()).not.toBeNull();
@@ -284,14 +267,24 @@ describe("the side bar, grouped by what was asked", () => {
     expect(shown()).toEqual(["Read the sign-in", "Fix the password", "docs Update the sign-in", "Post to the", "fix-login Trim the password"]);
   });
 
-  it("is drawn once: not again under the row's repeat in Needs you", async () => {
+  it("is drawn once: a pinned row that needs the person is in Needs you and in Pinned, its tree under Pinned's", async () => {
     model("needs");
-    setGrouping(true);
+    setFavoritesForTest([{ host: H, agent: "dun", sessionId: owner.id, cwd: owner.cwd }]);
     act(() => root.render(<SideNav variant="rail" />));
     await flush();
-    expect(el.querySelectorAll(`.navSessItem[data-skey="${owner.key}"]`).length).toBe(2); // in Needs you and in its folder
+    expect(el.querySelectorAll(`[data-sec="needs"] .navSessItem[data-skey="${owner.key}"]`).length).toBe(1);
+    expect(el.querySelectorAll(`[data-sec="pinned"] .navSessItem[data-skey="${owner.key}"]`).length).toBe(1);
     expect(el.querySelectorAll(".navTreeWrap").length).toBe(1);
     expect(el.querySelector('[data-sec="needs"] .navTreeWrap')).toBeNull();
+    setFavoritesForTest([]);
+  });
+
+  it("not pinned, a row that needs the person is in Needs you alone, its tree with it", async () => {
+    model("needs");
+    act(() => root.render(<SideNav variant="rail" />));
+    await flush();
+    expect(el.querySelectorAll(`.navSessItem[data-skey="${owner.key}"]`).length).toBe(1);
+    expect(el.querySelectorAll('[data-sec="needs"] .navTreeWrap').length).toBe(1);
   });
 });
 

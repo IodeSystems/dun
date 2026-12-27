@@ -3,10 +3,10 @@
 // a tool call and a tool's live permission, drawn by the whole App on a
 // laptop and on a phone; baseproof.test.tsx draws it with the ask layer
 // absent, baseproof.throw.test.tsx with every ask part throwing, and each
-// checks the same base desk, and the side bar's Pinned, Active and Recent (a pane, searched)
-// (tiersWork: two more sessions, one plain and one closed). With the side
-// bar grouped by what was asked (nav/grouping.ts) each also checks the
-// grouped bar (groupedWorks).
+// checks the same base desk, and the side bar grouped by responsibility:
+// Needs you, Working and Recent (a pane, searched), the folder on each row
+// (barWorks: two more sessions, one plain in another folder and one
+// closed).
 
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -20,7 +20,8 @@ import * as wm from "./wm";
 
 export const H = "hz";
 export const TITLE = "fix the login";
-export const PLAIN = "write the docs"; // a session not waiting: Active
+export const PLAIN = "write the docs"; // a session not waiting: Working, in a long folder
+export const PLAIN_CWD = "/w/homelab-horizon";
 export const CLOSED = "ship the fix"; // a closed one (Close…): Recent
 
 /** What the chat's permission request answered with, and the prompts sent. */
@@ -46,7 +47,7 @@ export function seed(phone: boolean) {
       answer: (r: unknown) => sent.answers.push(r),
     },
   };
-  const plain: Session = { ...newSession("s2", "dun", "/w/login", H), title: PLAIN };
+  const plain: Session = { ...newSession("s2", "dun", PLAIN_CWD, H), title: PLAIN };
   const closed: Session = { ...newSession("s3", "dun", "/w/login", H), title: CLOSED, archived: { reason: "done", at: "2026-12-25T10:00:00Z" } as any };
   const w = { id: "w1", kind: "session" as const, host: H, workspace: H, agent: "dun", sessionId: "s1", cwd: "/w/login" };
   store.set({
@@ -143,51 +144,31 @@ export async function baseWorks(el: HTMLElement, phone: boolean) {
 const labels = (box: Element | null) => [...(box?.querySelectorAll(".navSessItem") ?? [])].map((li) => li.querySelector(".navSess")?.textContent ?? "");
 
 /**
- * The side bar's sessions with the layer off, after baseWorks
- * (docs/product.md principle 12, "Pinned, active, recent"): the waiting
- * session in Waiting on you, the plain one in Active, the closed one in
- * Recent, a pane (no fold), dimmed; no Today or Earlier. Recent's search
- * works (recentSearchWorks).
+ * The side bar grouped by responsibility, after baseWorks (docs/product.md
+ * principle 12, "Grouped by responsibility, the folder as context" and
+ * "Pinned, active, recent"): the waiting session in Needs you only, the
+ * plain one in Working, the closed one in Recent, a pane (no fold),
+ * dimmed; each row's folder at the right of its second line, no folder
+ * header; Working's sort. Recent's search works, by title and by folder
+ * (recentSearchWorks).
  */
-export async function tiersWork() {
+export async function barWorks() {
   const nav = document.querySelector(".navBody")!;
-  expect(nav.querySelector('[data-sec="today"]')).toBeNull();
-  expect(nav.querySelector('[data-sec="earlier"]')).toBeNull();
-  expect(labels(nav.querySelector('[data-sec="asks"]')).join("\n")).toContain(TITLE);
-  const active = labels(nav.querySelector('[data-sec="active"]'));
-  expect(active.some((t) => t.includes(PLAIN))).toBe(true);
-  expect(active.some((t) => t.includes(TITLE) || t.includes(CLOSED))).toBe(false);
-  expect(nav.querySelector('[data-sec="active"] .navSort')?.textContent).toBe("last seen");
+  expect(nav.querySelector(".navGroup, .navPaneFolder"), "no folder header").toBeNull();
+  for (const gone of ["today", "earlier", "asks", "active"]) expect(nav.querySelector(`[data-sec="${gone}"]`)).toBeNull();
+  const needs = labels(nav.querySelector('[data-sec="needs"]'));
+  expect(needs.join("\n")).toContain(TITLE);
+  const working = labels(nav.querySelector('[data-sec="working"]'));
+  expect(working.some((t) => t.includes(PLAIN))).toBe(true);
+  expect(working.some((t) => t.includes(TITLE) || t.includes(CLOSED))).toBe(false);
+  expect(nav.querySelector('[data-sec="working"] .navSort')?.textContent).toBe("last seen");
+  const ctx = (title: string) => [...nav.querySelectorAll(".navSessItem")].find((li) => li.textContent?.includes(title))?.querySelector(".navCtx");
+  expect(ctx(TITLE)?.textContent).toBe("login");
+  expect(ctx(PLAIN)?.textContent).toBe("homelab-horizon");
+  expect(ctx(PLAIN)?.getAttribute("title")).toBe(PLAIN_CWD + " @ " + H);
   const recent = nav.querySelector('[data-sec="recent"]');
   expect(labels(recent).some((t) => t.includes(CLOSED))).toBe(true);
   expect(recent?.querySelector(".navSess.dim")).toBeTruthy();
-  await recentSearchWorks();
-}
-
-/**
- * The side bar grouped by what was asked (nav/grouping.ts), after
- * baseWorks: the session's row in Needs you (its permission waits on the
- * person) and in its folder's group, under the folder's header, the plain
- * one after it; the closed one in Recent's pane, under the folder's name;
- * no Today or Earlier. Recent's search works (recentSearchWorks).
- */
-export async function groupedWorks() {
-  const nav = document.querySelector(".navBody")!;
-  expect(nav.querySelector('[data-sec="needs"]')?.textContent).toContain(TITLE);
-  expect(nav.querySelector('[data-sec="today"]')).toBeNull();
-  const g = [...nav.querySelectorAll<HTMLElement>(".navGroup")].find((e) => e.dataset.folder === H + "\n/w/login");
-  expect(g, "the folder's group").toBeTruthy();
-  expect(g!.querySelector(".navGroupBtn")?.textContent).toBe("login");
-  expect(g!.querySelector(".navSess")?.textContent).toContain(TITLE);
-  expect(nav.querySelector('[data-sec="earlier"]')).toBeNull();
-  const rows = labels(g!);
-  expect(rows.findIndex((t) => t.includes(PLAIN))).toBeGreaterThan(0);
-  expect(rows.some((t) => t.includes(CLOSED))).toBe(false);
-  expect(nav.querySelector('[data-sec="active"] .navSort')?.textContent).toBe("last seen");
-  const recent = nav.querySelector('[data-sec="recent"]')!;
-  expect(recent.querySelector(".navPaneFolder")?.textContent).toBe("login");
-  expect(labels(recent).some((t) => t.includes(CLOSED))).toBe(true);
-  expect(recent.querySelector(".navSess.dim")).toBeTruthy();
   await recentSearchWorks();
 }
 
@@ -207,6 +188,8 @@ async function recentSearchWorks() {
   expect(recent.textContent).toContain("None match.");
   await type(CLOSED.split(" ")[1].toUpperCase());
   expect(labels(recent).some((t) => t.includes(CLOSED))).toBe(true);
+  await type("horizon"); // a folder's name: the row in it
+  expect(labels(recent).map((t) => t.includes(PLAIN))).toEqual([true]);
   await act(async () => void q.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
   expect(q.value).toBe("");
   expect(labels(recent).some((t) => t.includes(CLOSED))).toBe(true);

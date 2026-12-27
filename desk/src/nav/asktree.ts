@@ -1,6 +1,5 @@
 // An ask's tree under its row (docs/product.md principle 12; docs/notes/
-// desk-asks.md phase c), with the side bar grouped by what was asked
-// (grouping.ts): the ask's tree from the host's model (model/asks.ts
+// desk-asks.md phase c): the ask's tree from the host's model (model/asks.ts
 // asksFromModels: its AskView's nodes, their plans), drawn by TreeRows.tsx
 // as today's tree is. Under a node: its plan's steps, each with the
 // owner that runs it (a step run in another folder named by that folder,

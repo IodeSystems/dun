@@ -155,13 +155,17 @@ const key = (el: Element, k: string, shift = false) => act(() => void el.dispatc
 const click = (el: Element) => act(() => (el as HTMLElement).click());
 
 describe("a row shows signals only", () => {
-  it("its status icon, its name (its folder, then its title), its cost at the right; its last message under it", () => {
+  it("its status icon, its title, its cost at the right; under it its state, its last message, and its folder at the right", () => {
     act(() => root.render(<Rows />));
-    expect(rowBtn("s3").querySelector(".navLabel")!.textContent).toBe("gamma fix build"); // no title: named by what it was asked
-    expect(rowBtn("s1").querySelector(".navLabel")!.textContent).toBe("alpha Alpha");
-    expect(rowBtn("s1").querySelector(".navFolder")!.textContent).toBe("alpha");
+    expect(rowBtn("s3").querySelector(".navLabel")!.textContent).toBe("fix build"); // no title: named by what it was asked
+    expect(rowBtn("s1").querySelector(".navLabel")!.textContent).toBe("Alpha");
+    expect(rowBtn("s1").querySelector(".navCtx")!.textContent).toBe("alpha"); // its folder: on its second line, not in its name
+    expect(rowBtn("s1").querySelector(".navCtx")!.getAttribute("title")).toBe("/w/alpha @ box");
+    expect(rowBtn("s3").querySelector(".navState")!.textContent).toBe("idle");
     expect(rowBtn("s3").querySelector(".navSnip")!.textContent).toBe("on it");
-    expect([...rowBtn("s2").children].map((e) => e.getAttribute("class"))).toEqual(["navSt working", "navName", "navCost", "navSnip"]); // the icon first, in the chevron's column
+    expect(rowBtn("s2").querySelector(".navLine2")!.textContent).toBe("runningon itbeta");
+    expect([...rowBtn("s2").children].map((e) => e.getAttribute("class"))).toEqual(["navSt working", "navName", "navCost", "navLine2"]); // the icon first, in the chevron's column
+    expect([...rowBtn("s2").querySelector(".navLine2")!.children].map((e) => e.getAttribute("class"))).toEqual(["navState working", "navSnip", "navCtx"]); // the state first, what it last did, the folder last
     expect(rowBtn("s3").querySelector(".navSt")!.getAttribute("class")).toBe("navSt your-turn");
     expect(rowBtn("s3").className).toContain("quiet");
     expect(rowBtn("s3").querySelector(".navSub, svg.ident, .navSpin, .navWait, .navDot")).toBeNull(); // no agent · path line, no identicon, no badge
@@ -198,7 +202,7 @@ describe("a row shows signals only", () => {
     globalThis.fetch = was;
   });
 
-  it("shows the line under the name as the setting says: always (the default), while active, names only", () => {
+  it("shows what it last did after its state as the setting says: always (the default), while active, never; the state and folder always", () => {
     const snips = () => ["s1", "s2", "s3"].map((id) => rowBtn(id).querySelector(".navSnip")?.textContent ?? null);
     act(() => root.render(<Rows />));
     expect(snips()).toEqual(["on it", "on it", "on it"]);
@@ -206,6 +210,7 @@ describe("a row shows signals only", () => {
     expect(snips()).toEqual([null, "on it", null]); // s2 works; s1 and s3 are idle
     act(() => setSnippetMode("names"));
     expect(snips()).toEqual([null, null, null]);
+    expect(rowBtn("s1").querySelector(".navLine2")!.textContent).toBe("idlealpha"); // its state and its folder still
     expect(localStorage.getItem("dun-acp.navSnippet")).toBe("names");
     act(() => setSnippetMode("always"));
     expect(localStorage.getItem("dun-acp.navSnippet")).toBeNull(); // the default is not stored

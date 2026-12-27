@@ -17,7 +17,6 @@
 
 import { useMemo } from "react";
 import { AskLayer, askSafe } from "../asklayer";
-import { useGrouping } from "../nav/grouping";
 import { asksByChat } from "../nav/askrows";
 import { useModels } from "../model/store";
 import { askWait, itemWhat, type AskWait } from "./askwait";
@@ -117,13 +116,11 @@ export function openLiveQuestion(skey: string) {
 }
 
 /**
- * The session window's slot for what waits: with the side bar grouped by
- * what was asked, a chat that is an ask has its ask line (AskWaitLine);
- * off, a chat that is no ask, or a throw there, today's count (CountLink).
+ * The session window's slot for what waits: a chat that is an ask has its
+ * ask line (AskWaitLine); a chat that is no ask, or a throw there, today's
+ * count (CountLink).
  */
 export function WaitingLink({ skey }: { skey: string }) {
-  const grouping = useGrouping();
-  if (!grouping) return <CountLink skey={skey} />;
   return (
     <AskLayer where="title bar: what the ask waits on" fallback={<CountLink skey={skey} />}>
       <AskWaitLine skey={skey} />

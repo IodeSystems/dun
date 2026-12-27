@@ -24,9 +24,9 @@ globalThis.fetch = async () => new Response("", { status: 404 });
 describe("folding", () => {
   beforeEach(() => resetFolds());
 
-  it("starts as the mockup opens: Waiting on you, Tasks, Pinned, Active, Background jobs and Hosts open; Scheduled and Windows shut; Recent is no fold (a pane)", () => {
+  it("starts as the mockup opens: Needs you, Your asks, Tasks, Pinned, Working, Waiting on others, Background jobs and Hosts open; Scheduled and Windows shut; Recent is no fold (a pane)", () => {
     const open = (Object.keys(FOLD_DEFAULTS) as (keyof typeof FOLD_DEFAULTS)[]).filter((id) => isOpen({}, id));
-    expect(open).toEqual(["asks", "yours", "plans", "pinned", "active", "jobs", "hosts"]);
+    expect(open).toEqual(["needs", "yours", "plans", "pinned", "working", "waiting", "jobs", "hosts"]);
   });
 
   it("remembers each section's open or shut, in this browser, apart from the others", () => {
@@ -34,7 +34,7 @@ describe("folding", () => {
     setOpen("hosts", false);
     expect(isOpen(foldsNow(), "windows")).toBe(true);
     expect(isOpen(foldsNow(), "hosts")).toBe(false);
-    expect(isOpen(foldsNow(), "active")).toBe(true); // untouched: as it starts
+    expect(isOpen(foldsNow(), "working")).toBe(true); // untouched: as it starts
     const kept = localStorage.getItem(FOLD_KEY);
     expect(parseFolds(kept)).toEqual({ windows: true, hosts: false });
     toggle("windows");
@@ -42,7 +42,7 @@ describe("folding", () => {
   });
 
   it("reads only known sections and booleans back", () => {
-    expect(parseFolds('{"recent":false,"active":true,"earlier":true,"inbox":true,"hosts":"no"}')).toEqual({ active: true }); // Earlier and Today are gone; Recent's old fold is ignored
+    expect(parseFolds('{"recent":false,"working":true,"active":true,"asks":false,"earlier":true,"inbox":true,"hosts":"no","folder:hz\\n/w/api":false}')).toEqual({ working: true }); // Earlier, Today, Active, Waiting on you and the folder groups are gone; Recent's old fold is ignored
     expect(parseFolds("not json")).toEqual({});
     expect(parseFolds(null)).toEqual({});
   });
@@ -119,23 +119,23 @@ describe("the side bar's sections, drawn", () => {
   const sec = (id: string) => host.querySelector<HTMLElement>(`[data-sec="${id}"]`);
   const btn = (id: string) => sec(id)!.querySelector<HTMLButtonElement>(".navSecBtn")!;
 
-  it("Waiting on you holds the waiting sessions; its heading folds it, and it stays as it was left: nothing opens by itself", () => {
+  it("Needs you holds the waiting sessions; its heading folds it, and it stays as it was left: nothing opens by itself", () => {
     desk(true);
     act(() => root.render(<SideNav variant="rail" />));
-    expect(btn("asks").getAttribute("aria-expanded")).toBe("true");
-    expect(sec("asks")!.querySelector(".navSecCount")!.textContent).toBe("1");
-    expect(sec("asks")!.querySelectorAll(".navSess")).toHaveLength(1);
-    expect(sec("active")!.querySelector(".navSess")).toBeNull(); // only under Waiting on you
-    act(() => btn("asks").click());
-    expect(btn("asks").getAttribute("aria-expanded")).toBe("false");
-    expect(sec("asks")!.querySelector(".navSess")).toBeNull();
-    // Answered, it shows no count (a 0 is noise) and the session is under Active; asked again, it is still shut, as it was left.
+    expect(btn("needs").getAttribute("aria-expanded")).toBe("true");
+    expect(sec("needs")!.querySelector(".navSecCount")!.textContent).toBe("1");
+    expect(sec("needs")!.querySelectorAll(".navSess")).toHaveLength(1);
+    expect(sec("working")!.querySelector(".navSess")).toBeNull(); // only under Needs you
+    act(() => btn("needs").click());
+    expect(btn("needs").getAttribute("aria-expanded")).toBe("false");
+    expect(sec("needs")!.querySelector(".navSess")).toBeNull();
+    // Answered, it shows no count (a 0 is noise) and the session is under Working; asked again, it is still shut, as it was left.
     act(() => desk(false));
-    expect(sec("asks")!.querySelector(".navSecCount")).toBeNull();
-    expect(sec("active")!.querySelectorAll(".navSess")).toHaveLength(1);
+    expect(sec("needs")!.querySelector(".navSecCount")).toBeNull();
+    expect(sec("working")!.querySelectorAll(".navSess")).toHaveLength(1);
     act(() => desk(true));
-    expect(btn("asks").getAttribute("aria-expanded")).toBe("false");
-    expect(sec("active")!.querySelector(".navSess")).toBeNull(); // only under Waiting on you, shut or not
+    expect(btn("needs").getAttribute("aria-expanded")).toBe("false");
+    expect(sec("working")!.querySelector(".navSess")).toBeNull(); // only under Needs you, shut or not
   });
 
   it("offers Usage & Cost in one click in the rail and in the drawer, opening the Usage & Cost window", () => {

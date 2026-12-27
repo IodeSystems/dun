@@ -200,11 +200,11 @@ describe("a session review's proposal", () => {
 });
 
 describe("the side bar's rows", () => {
-  it("lists each item with its pin, the pinned on top", () => {
+  it("lists each item of a session with no row of its own in Needs you, with its pin, the pinned on top", () => {
     setPinnedForTest([{ section: "asks", key: "hz\nb", host: "hz" }]);
-    setPlansForTest("hz", { asks: [keptAsk("a", { blocks: 2, question: "First?" }), keptAsk("b", { question: "Second?" })] });
+    setPlansForTest("hz", { asks: [keptAsk("a", { sessionId: "x1", blocks: 2, question: "First?" }), keptAsk("b", { sessionId: "x2", question: "Second?" })] });
     act(() => root.render(<SideNav variant="rail" />));
-    const rows = [...host.querySelectorAll('[data-sec="asks"] .navQItem')];
+    const rows = [...host.querySelectorAll('[data-sec="needs"] .navQItem')];
     expect(rows.map((r) => r.querySelector(".navT")!.textContent)).toEqual(["site asks: Second?", "site asks: First?"]);
     expect(rows[0].querySelector(".navPin")!.getAttribute("aria-pressed")).toBe("true");
     expect(rows[1].querySelector(".navPin")!.getAttribute("aria-label")).toBe("Pin site asks: First?");
@@ -216,20 +216,24 @@ describe("the item in hand", () => {
   it("is marked in the side bar, and the mark follows Next; a plan open is marked under Tasks", () => {
     setPlansForTest("hz", {
       plans: [{ session: "d1", agent: "dun", sessionId: "d1", cwd: "/w/site", goal: "Launch", closed: 0, total: 2, asks: 2, steps: [] }],
-      asks: [keptAsk("a", { plan: "p1", blocks: 2, question: "First?", goal: "Launch", step: "2" }), keptAsk("b", { plan: "p2", question: "Second?" })],
+      asks: [keptAsk("a", { sessionId: "x1", plan: "p1", blocks: 2, question: "First?", goal: "Launch", step: "2" }), keptAsk("b", { sessionId: "x2", plan: "p2", question: "Second?" })],
     });
     act(() => store.openQueue("hz\na"));
     const side = document.createElement("div");
     document.body.appendChild(side);
     const sr = createRoot(side);
     act(() => sr.render(<SideNav variant="rail" />));
-    view("hz\na");
-    const on = () => [...side.querySelectorAll('[data-sec="asks"] .navQ.on')].map((b) => b.querySelector(".navT")!.textContent);
-    expect(on()).toEqual(["site asks: First?"]);
     // The row names its plan and step in its tip: one ask, where it sits.
-    expect(side.querySelector('[data-sec="asks"] .navQ')!.getAttribute("title")).toBe("site asks: First? · Launch · step 2");
+    expect(side.querySelector('[data-sec="needs"] .navQ')!.getAttribute("title")).toBe("site asks: First? · Launch · step 2");
+    view("hz\na");
+    // Marked: the item's own row, or its session's once the desk holds that session (its row in Needs you carries the item).
+    const on = () => [
+      ...[...side.querySelectorAll('[data-sec="needs"] .navQ.on')].map((b) => b.querySelector(".navT")!.textContent),
+      ...[...side.querySelectorAll<HTMLElement>('[data-sec="needs"] .navSessItem')].filter((li) => li.querySelector(".navSess.on")).map((li) => li.dataset.skey),
+    ];
+    expect(on()).toEqual(["hz/dun/x1"]);
     click(".plQBar button", "Next");
-    expect(on()).toEqual(["site asks: Second?"]);
+    expect(on()).toEqual(["hz/dun/x2"]);
     expect(side.querySelector(".navPlan.on")).toBeNull();
     act(() => store.openPlan("hz", "d1"));
     expect(on()).toEqual([]);
@@ -323,10 +327,14 @@ describe("answering from the queue", () => {
   it("leaves the side bar's rows at once too", () => {
     setPlansForTest("hz", { plans: [parentPlan("blocked")], asks: [liveAsk, other] });
     act(() => root.render(<SideNav variant="rail" />));
-    expect(host.querySelectorAll('[data-sec="asks"] .navQItem')).toHaveLength(2);
+    // The owner's ask is its session's row in Needs you; the other's session has no row: its item is one.
+    const items = () => [...host.querySelectorAll('[data-sec="needs"] .navQItem')].map((r) => r.querySelector(".navT")!.textContent);
+    const sessions = () => [...host.querySelectorAll<HTMLElement>('[data-sec="needs"] .navSessItem')].map((r) => r.dataset.skey);
+    expect(items()).toEqual(["site asks: Second?"]);
+    expect(sessions()).toEqual(["hz/dun/d7"]);
     act(() => markAnswered("hz", liveAsk.id));
-    const rows = [...host.querySelectorAll('[data-sec="asks"] .navQItem')];
-    expect(rows.map((r) => r.querySelector(".navT")!.textContent)).toEqual(["site asks: Second?"]);
+    expect(items()).toEqual(["site asks: Second?"]);
+    expect(sessions()).toEqual([]);
   });
 
   it("shows the answered item itself when nothing else waits", () => {
