@@ -24,6 +24,7 @@ vi.mock("../net", () => ({
     throw new Error("no sockets here");
   },
   gwFetch: async (path: string, init?: RequestInit) => {
+    if (String(path).endsWith("/api/graphql")) return new Response("404", { status: 404 }); // an older host: the old routes (gql/client.ts)
     const method = init?.method ?? "GET";
     const body = init?.body ? JSON.parse(String(init.body)) : undefined;
     if (method !== "GET") calls.push([method, path, body]);

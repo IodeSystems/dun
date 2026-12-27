@@ -12184,3 +12184,17 @@ where the plan left it open:
   `rfdRevision` and `home` (empty for a host not reached). The hostless
   app's `/hosts` spreads the answer the same way, so it also passes
   `os`, which it dropped.
+- **The desk generates with graphql-codegen's core, not its CLI**:
+  `@graphql-codegen/core`, `typescript-operations` and
+  `typed-document-node` (dev dependencies, about 45 packages), run by a
+  vitest test over the committed SDL and the desk's `.graphql` files. The
+  test is the generator and the staleness check, so there is one command
+  and no config file. The CLI's loaders and watch add more packages for
+  nothing the desk needs. `documentMode: "string"`: no graphql runtime in
+  the bundle.
+- **"The same tick" is one microtask checkpoint** (queueMicrotask): no
+  timer, so no delay is added to a call; calls made after an await in
+  another task go in another POST.
+- **A desk's node_modules from before needs `pnpm install`**: the
+  generator test imports the new dev dependencies, and bin/pre-commit.sh
+  installs only when node_modules is missing.

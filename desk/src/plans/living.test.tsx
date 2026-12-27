@@ -33,6 +33,7 @@ let rawStatus = 200;
 let statusFile = "# All green\n";
 let statusRunning = false;
 globalThis.fetch = (async (url: string, init?: RequestInit) => {
+  if (String(url).endsWith("/api/graphql")) return new Response("404", { status: 404 }); // an older host: the old routes (gql/client.ts)
   const u = String(url);
   if (init?.method === "POST") {
     const body = JSON.parse(String(init.body));

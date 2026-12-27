@@ -34,6 +34,7 @@ let answer: { status: number; body: string } = { status: 200, body: '{"sent":"st
 let listed: { plans: unknown[]; asks: unknown[] } | null = null; // GET /plans: null answers 404
 let gets = 0;
 globalThis.fetch = (async (url: string, init?: RequestInit) => {
+  if (String(url).endsWith("/api/graphql")) return new Response("404", { status: 404 }); // an older host: the old routes (gql/client.ts)
   if (init?.method === "POST") {
     posts.push({ url, body: JSON.parse(String(init.body)) });
     return new Response(answer.body, { status: answer.status });

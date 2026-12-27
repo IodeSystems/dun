@@ -29,6 +29,7 @@ import { resetFolds } from "../nav/fold";
 
 let posts: { url: string; body: any }[] = [];
 globalThis.fetch = (async (url: string, init?: RequestInit) => {
+  if (String(url).endsWith("/api/graphql")) return new Response("404", { status: 404 }); // an older host: the old routes (gql/client.ts)
   if (init?.method === "POST") {
     posts.push({ url: String(url), body: JSON.parse(String(init.body)) });
     return new Response('{"sent":"step 4: you chose \\"Postgres\\""}', { status: 200 });

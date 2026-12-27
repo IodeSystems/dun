@@ -12,8 +12,13 @@
 // carry every change, and when the connection that carries them opens
 // again the desk reads what it missed, the changes after its seq (a
 // snapshot on a gap), then follows the pushes (modelReconnected).
+//
+// The read is the gat query model (model.graphql, gql/client.ts) on a
+// host whose path serves /api/, else GET /model: the same answer.
 
 import { useEffect, useSyncExternalStore } from "react";
+import { apiAbsent, gql, NoAPI } from "../gql/client";
+import { ModelDocument, type ModelQuery, type ModelRecordFragment } from "../gql/graphql";
 import { hostPath } from "../hosts";
 import { gwFetch } from "../net";
 
@@ -37,6 +42,8 @@ export interface Rec {
   at: string;
   source?: string;
   body?: any;
+  /** Who may see and change it (proto.Record.Access): none yet. */
+  access?: Principal[];
   /** How far it holds (proto.Record.State): "" confirmed, "pending", "failed", "loading"; another word reads as confirmed. */
   state?: string;
   /** The change asked for while pending or failed (proto.Pending). */
@@ -152,10 +159,8 @@ export function readModel(host: string, fresh = false): Promise<void> {
   let p: Promise<void> | undefined = undefined;
   p = (async () => {
     try {
-      const r = await gwFetch(hostPath(host, "model") + q, { credentials: "same-origin" });
-      if (!r.ok) return; // an older gateway, or no dund: setup mode (docs/product.md phase 0 step 9)
-      const a = (await r.json()) as Answer;
-      if (typeof a?.epoch !== "string") return; // not a model's answer
+      const a = await fetchModel(host, m, q);
+      if (typeof a?.epoch !== "string") return; // no answer, or not a model's
       const { model, snapshot } = applyAnswer(models[host], a);
       if (model && model !== models[host]) {
         models = { ...models, [host]: model };
@@ -173,6 +178,70 @@ export function readModel(host: string, fresh = false): Promise<void> {
   })();
   reading[host] = p;
   return p;
+}
+
+/**
+ * host's model after m: the query model when the path to host serves
+ * /api/, else GET /model (q: its query). Undefined when the host does not
+ * answer with one: an older gateway, or no dund (setup mode: docs/product.md
+ * phase 0 step 9).
+ */
+async function fetchModel(host: string, m: HostModel | undefined, q: string): Promise<Answer | undefined> {
+  if (!apiAbsent(host)) {
+    try {
+      const d = await gql(host, ModelDocument, m ? { since: m.seq, epoch: m.epoch } : {});
+      return d.dun.v1.model ? answerOfQuery(d.dun.v1.model) : undefined;
+    } catch (e) {
+      if (!(e instanceof NoAPI)) return undefined; // the host answered with an error, or was not reached
+    }
+  }
+  const r = await gwFetch(hostPath(host, "model") + q, { credentials: "same-origin" });
+  if (!r.ok) return undefined;
+  return (await r.json()) as Answer;
+}
+
+type QueryModel = NonNullable<ModelQuery["dun"]["v1"]["model"]>;
+
+/** The query's answer as GET /model's: a Long (a decimal string) as a number, a null as absent. */
+export function answerOfQuery(a: QueryModel): Answer {
+  const out: Answer = { epoch: a.epoch, seq: Number(a.seq) };
+  out.host = a.host;
+  if (a.schema != null) out.schema = Number(a.schema);
+  if (a.snapshot != null) out.snapshot = a.snapshot;
+  if (a.records) out.records = a.records.map(recOf);
+  if (a.deltas)
+    out.deltas = a.deltas.map((d) => {
+      const x: Delta = { seq: Number(d.seq) };
+      if (d.put) x.put = recOf(d.put);
+      if (d.gone != null) x.gone = d.gone;
+      return x;
+    });
+  return out;
+}
+
+function principalOf(p: ModelRecordFragment["owner"]): Principal {
+  const out: Principal = { kind: p.kind, id: p.id };
+  if (p.host != null) out.host = p.host;
+  if (p.name != null) out.name = p.name;
+  return out;
+}
+
+function recOf(r: ModelRecordFragment): Rec {
+  const out: Rec = { id: r.id, type: r.type, version: Number(r.version), owner: principalOf(r.owner), by: principalOf(r.by), at: r.at };
+  if (r.host != null) out.host = r.host;
+  if (r.kind != null) out.kind = r.kind;
+  if (r.source != null) out.source = r.source;
+  if (r.body != null) out.body = r.body;
+  if (r.access) out.access = r.access.map(principalOf);
+  if (r.state != null) out.state = r.state;
+  if (r.pending) {
+    const p = r.pending;
+    out.pending = { kind: p.kind, by: principalOf(p.by), at: p.at };
+    if (p.what != null) out.pending.what = p.what;
+    if (p.op != null) out.pending.op = p.op;
+    if (p.error != null) out.pending.error = p.error;
+  }
+  return out;
 }
 
 /**

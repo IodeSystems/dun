@@ -38,6 +38,7 @@ beforeEach(() => {
   asked = [];
   answer = () => undefined;
   globalThis.fetch = (async (url: string) => {
+    if (String(url).endsWith("/api/graphql")) return new Response("404", { status: 404 }); // an older host: the old routes (gql/client.ts)
     const u = new URL(String(url), "http://x");
     if (u.pathname.endsWith("/model")) return new Response("no", { status: 404 }); // the window's chain up (model/chain.ts): no model here
     asked.push(u.search.slice(1));

@@ -10,6 +10,7 @@ import { focusedOf, phoneNow, syncMru } from "./phone/model";
 import { onBrowserNote } from "./browser/open";
 import { applySessionsNote, dropLogged, noteLocation, patchLogged, refreshLogged } from "./recent";
 import { modelReconnected, onModelNote, readModel } from "./model/store";
+import { hostVersions } from "./gql/client";
 import { isFavorite, removeFavorite } from "./nav/favorites";
 import { touch } from "./nav/tiers";
 import * as drafts from "./drafts";
@@ -312,6 +313,7 @@ export async function refreshHosts(fresh = false): Promise<void> {
   const j = await r.json();
   const hosts: HostInfo[] = j.hosts ?? [];
   for (const h of hosts) if (h.os) localStorage.setItem(HOST_OS_KEY + h.name, h.os); // for the restart line while it is down
+  hostVersions(hosts); // a host whose version changed is asked for /api/ again (gql/client.ts)
   set({ authed: true, hosts, host: j.self || location.host });
 }
 

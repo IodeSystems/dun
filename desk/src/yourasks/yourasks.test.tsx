@@ -116,6 +116,7 @@ beforeEach(() => {
   resetFolds();
   posts = [];
   globalThis.fetch = (async (url: string, init?: RequestInit) => {
+    if (String(url).endsWith("/api/graphql")) return new Response("404", { status: 404 }); // an older host: the old routes (gql/client.ts)
     if (init?.method === "POST") {
       const body = JSON.parse(String(init.body));
       posts.push({ url: String(url), body });

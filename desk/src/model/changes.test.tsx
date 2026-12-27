@@ -17,6 +17,8 @@ import { changesNow, resetChanges } from "./changes";
 import { applyAnswer, modelOf, modelReconnected, readModel, resetModels, type Rec } from "./store";
 import { overlayChanges } from "../asks/data";
 import { answerAsk } from "../plans/plans";
+import { resetGql } from "../gql/client";
+import { gatModel } from "../gql/testgat";
 import type { Ask, Context } from "../asks/model";
 
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
@@ -76,6 +78,7 @@ beforeEach(() => {
 afterEach(() => {
   resetChanges();
   resetModels();
+  resetGql();
   vi.unstubAllGlobals();
   vi.useRealTimers();
 });
@@ -161,21 +164,41 @@ describe("the host's record states", () => {
 });
 
 describe("reading the model again", () => {
-  it("only when the connection opens again, and from the desk's seq", async () => {
+  const snap = { epoch: "e1", seq: 7, snapshot: true, records: [chat("s1", { state: "working" })] };
+  const after7 = { epoch: "e1", seq: 8, deltas: [{ seq: 8, put: chat("s1", { state: "done" }, { version: 2 }) }] };
+
+  it("only when the connection opens again, and from the desk's seq: the query model where the path serves /api/", async () => {
+    const asked: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init?: RequestInit) => {
+        const b = JSON.parse(String(init?.body));
+        asked.push(`${init?.method} ${url} ${JSON.stringify(b.variables)}`);
+        return new Response(JSON.stringify({ data: { dun: { v1: { model: gatModel(b.variables.since ? after7 : snap) } } } }), { status: 200 });
+      }),
+    );
+    await modelReconnected(H); // not read yet: nothing to resume
+    expect(asked).toEqual([]);
+    await readModel(H);
+    await modelReconnected(H);
+    expect(asked).toEqual(["POST /h/laptop/api/graphql {}", 'POST /h/laptop/api/graphql {"since":7,"epoch":"e1"}']);
+    expect(modelOf(H)!.seq).toBe(8);
+    expect(modelOf(H)!.recs.get("s1")).toEqual(chat("s1", { state: "done" }, { version: 2 }));
+  });
+
+  it("GET /model where the path answers /api/ with 404 (an older host or gateway), and /api/ is not asked again", async () => {
     const urls: string[] = [];
     vi.stubGlobal(
       "fetch",
       vi.fn(async (url: string) => {
         urls.push(url);
-        const snap = !url.includes("since=");
-        return new Response(JSON.stringify(snap ? { epoch: "e1", seq: 7, snapshot: true, records: [chat("s1", { state: "working" })] } : { epoch: "e1", seq: 8, deltas: [{ seq: 8, put: chat("s1", { state: "done" }, { version: 2 }) }] }), { status: 200 });
+        if (url.endsWith("/api/graphql")) return new Response("404 page not found", { status: 404 });
+        return new Response(JSON.stringify(url.includes("since=") ? after7 : snap), { status: 200 });
       }),
     );
-    await modelReconnected(H); // not read yet: nothing to resume
-    expect(urls).toEqual([]);
     await readModel(H);
     await modelReconnected(H);
-    expect(urls).toEqual(["/h/laptop/model", "/h/laptop/model?since=7&epoch=e1"]);
+    expect(urls).toEqual(["/h/laptop/api/graphql", "/h/laptop/model", "/h/laptop/model?since=7&epoch=e1"]);
     expect(modelOf(H)!.seq).toBe(8);
   });
 });

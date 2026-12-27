@@ -19,7 +19,7 @@ import (
 )
 
 // apiSchemaFile is the committed SDL of the gateway's gat API. The desk
-// generates its typed documents from it (desk/codegen.ts).
+// generates its typed documents from it (desk/src/gql/gen.test.ts).
 const apiSchemaFile = "api.graphql"
 
 func apiCall(t *testing.T, s *Server, method, path, body string) (int, []byte) {
@@ -57,7 +57,7 @@ func TestAPISchemaCommitted(t *testing.T) {
 	if !bytes.Equal(want, sdl) {
 		t.Fatalf("internal/acpgw/%s is not the build's SDL. Regenerate it, then the desk's documents:\n"+
 			"  DUN_UPDATE_GOLDEN=1 go test ./internal/acpgw/ -run TestAPISchemaCommitted\n"+
-			"  cd desk && npx graphql-codegen --config codegen.ts\n"+
+			"  cd desk && DUN_UPDATE_GOLDEN=1 TZ=UTC npx vitest run src/gql/gen.test.ts\n"+
 			"the build's:\n%s", apiSchemaFile, sdl)
 	}
 }

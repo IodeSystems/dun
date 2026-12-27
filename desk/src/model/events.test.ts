@@ -35,6 +35,7 @@ describe("a host's model changing", () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async (url: string) => {
+        if (String(url).endsWith("/api/graphql")) return new Response("404", { status: 404 }); // an older host: the old routes (gql/client.ts)
         reads.push(String(url).replace(/^.*\/h\/[^/]+\//, ""));
         if (String(url).includes("/model")) return new Response(JSON.stringify({ epoch: "e1", seq: 1, snapshot: true, records: [] }), { status: 200 });
         return new Response(JSON.stringify({ plans: [], asks: [] }), { status: 200 });

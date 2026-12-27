@@ -1,0 +1,63 @@
+# The host's model (model/store.ts readModel): GET /model's answer, as the
+# gat query dun.v1.model (internal/acpgw/api.go). Every field of it.
+query Model($since: Long, $epoch: String) {
+  dun {
+    v1 {
+      model(since: $since, epoch: $epoch) {
+        host
+        schema
+        epoch
+        seq
+        snapshot
+        records {
+          ...ModelRecord
+        }
+        deltas {
+          seq
+          gone
+          put {
+            ...ModelRecord
+          }
+        }
+      }
+    }
+  }
+}
+
+fragment ModelPrincipal on dun_Principal {
+  kind
+  id
+  host
+  name
+}
+
+fragment ModelRecord on dun_Record {
+  id
+  host
+  type
+  kind
+  version
+  owner {
+    ...ModelPrincipal
+  }
+  by {
+    ...ModelPrincipal
+  }
+  at
+  source
+  body
+  access {
+    ...ModelPrincipal
+  }
+  state
+  pending {
+    kind
+    what
+    by {
+      ...ModelPrincipal
+    }
+    at
+    op
+    error
+  }
+}

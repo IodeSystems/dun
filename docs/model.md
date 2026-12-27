@@ -223,7 +223,10 @@ The gateway's gat API answers the same read as the query
 desk/src/model/store.ts keeps records by id, per host, with the host's
 epoch and seq: a snapshot replaces, a delta applies only if it is the next
 seq, a stale one is ignored, a gap, another epoch, a reset or another
-schema reads a snapshot. One push is one change on the host and is applied
+schema reads a snapshot. It reads the gat query model where the path to
+the host serves `/api/`, else GET `/model` (a 404 to `/api/graphql` is
+remembered until the host's version changes: desk/src/gql/client.ts).
+One push is one change on the host and is applied
 whole before the view is told, so nothing is drawn half-changed (a chat
 whose needs name a question not yet arrived still reads "needs you": the
 state is the chat record's). A host out of reach keeps its records.

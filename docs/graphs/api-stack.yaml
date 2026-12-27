@@ -31,8 +31,9 @@ nodes:
       api() in store.ts and 32 other files call gwFetch 58 times, mostly
       at hostPath(host, route): /h/<host>/agents, sessions, model, plans,
       usage, …; each answer is typed by hand (hosts.ts AgentInfo and the
-      rest). No codegen anywhere in desk/. Change: views read the model
-      store (model/store.ts), fed by model(since, epoch); a module whose
+      rest). Change: views read the model store (model/store.ts), fed by
+      model(since, epoch) (b, built 2026-12-27: readModel asks it where
+      the path serves /api/, else GET /model); a module whose
       state is not in the model owns its own typed query (deskApi) when the
       path to the host serves /api/, else the old route (b, e).
       pinned, opened and favorites stay top-level routes.
@@ -572,19 +573,25 @@ nodes:
          relevance: "a schema change must be seen", implies: "the committed SDL is the frozen spec; the test is the check"}
   - id: deskApi
     kind: component
-    status: added
-    phase: b
-    group: Proposed
+    status: current
+    group: Desk
     title: "The desk's typed documents, fetcher and coalescing batcher"
     summary: >-
       graphql-codegen's typed documents over the committed SDL, each
-      module owning its own query; a small fetcher on gwFetch whose
-      batcher sends the calls made in one tick to one host as gat's
-      JSON-array batch (a slow read goes alone); a graphql-transport-ws
-      client written here, on gwSocket. Per host, the first POST to
-      /h/<host>/api/graphql decides: a 404 means the old routes, until that
-      host's version changes. Generated files committed; a desk test fails
-      when they are stale.
+      module owning its own query (model/model.graphql); a small fetcher
+      on gwFetch (gql/client.ts gql) whose batcher sends the calls made in
+      one tick (one microtask checkpoint) to one host as gat's JSON-array
+      batch (a call marked alone goes by itself). Per host, the first POST
+      to /h/<host>/api/graphql decides: a 404 means the old routes, until
+      that host's version changes (hostVersions). Generated graphql.ts
+      committed; gen.test.ts fails when it is stale. Built 2026-12-27
+      (increment b). Later: a graphql-transport-ws client written here,
+      on gwSocket (d).
+    source:
+      - {file: desk/src/gql/client.ts, symbol: gql}
+      - {file: desk/src/gql/client.ts, symbol: hostVersions}
+      - {file: desk/src/gql/gen.test.ts, text: "graphql.ts is what codegen makes"}
+      - {file: desk/src/model/model.graphql, text: "query Model($since: Long, $epoch: String)"}
     artifacts:
       - {type: ref, target: "~/local/src/iodesystems/gwag/gw/gat/gat.go", title: "decodeBatch, serveBatch: a JSON array of requests",
          relevance: "one answer waits for its slowest field", implies: "batch what is made in the same tick, not one central first-load document: each module keeps one loader"}
@@ -843,9 +850,27 @@ edges:
     wire:
       - {file: internal/acpgw/api.go, text: "api.graphql; api_test.go compares it"}
       - {file: internal/acpgw/api_test.go, text: "os.ReadFile(apiSchemaFile)"}
-  - {from: deskApi, to: gatSchema, kind: reads, status: added, phase: b, label: "generated from the committed SDL"}
-  - {from: deskApi, to: deskNet, kind: calls, status: added, phase: b, label: "one JSON-array batch per host per tick"}
-  - {from: deskCalls, to: deskApi, kind: calls, status: added, phase: b, label: "when the path to the host serves /api/"}
+  - from: deskApi
+    to: gatSchema
+    kind: reads
+    status: current
+    label: "generated from the committed SDL"
+    wire:
+      - {file: desk/src/gql/gen.test.ts, text: "internal/acpgw/api.graphql"}
+  - from: deskApi
+    to: deskNet
+    kind: calls
+    status: current
+    label: "one JSON-array batch per host per tick"
+    wire:
+      - {file: desk/src/gql/client.ts, text: "gwFetch(hostPath(host, \"api/graphql\")"}
+  - from: deskCalls
+    to: deskApi
+    kind: calls
+    status: current
+    label: "the model read, when the path to the host serves /api/"
+    wire:
+      - {file: desk/src/model/store.ts, text: "gql(host, ModelDocument"}
   - {from: gwAcp, to: sideRecords, kind: uses, status: added, phase: c, label: "the gateway source puts the side bar's facts"}
   - {from: gatApi, to: gatEvents, kind: uses, status: added, phase: d}
   - {from: gatEvents, to: hostHub, kind: uses, status: added, phase: d, label: "a second kind of subscriber"}
