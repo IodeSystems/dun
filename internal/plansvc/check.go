@@ -208,6 +208,18 @@ func (f *Flights) Running(key string) (start time.Time, ok bool) {
 	return time.Time{}, false
 }
 
+// Waiters is how many closes wait on checks in flight, all keys together
+// (a test sees a second close attach before it lets the check end).
+func (f *Flights) Waiters() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	n := 0
+	for _, fl := range f.m {
+		n += fl.refs
+	}
+	return n
+}
+
 // Len is how many checks are in flight.
 func (f *Flights) Len() int {
 	f.mu.Lock()

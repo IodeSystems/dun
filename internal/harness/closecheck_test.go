@@ -82,8 +82,11 @@ func Test_CloseCheckClientGone(t *testing.T) {
 func Test_CloseCheckSingleFlight(t *testing.T) {
 	parallel(t)
 	h, ws := harness(t, func(c *Config) { c.NoPlanAdvance = true })
-	count := filepath.Join(ws, "count")
-	closeCheckStep(t, h, "`echo x >> "+count+"; sleep 2` exits 0")
+	count, gate := filepath.Join(ws, "count"), filepath.Join(ws, "gate")
+	// The check runs until the test opens the gate, after the second close
+	// has attached: a fixed sleep as the overlap let a loaded box finish the
+	// first check before the second close came (CI: "check ran 2 times").
+	closeCheckStep(t, h, "`echo x >> "+count+"; while [ ! -e "+gate+" ]; do sleep 0.01; done` exits 0")
 	var wg sync.WaitGroup
 	msgs := make([]string, 2)
 	for i := range msgs {
@@ -95,6 +98,10 @@ func Test_CloseCheckSingleFlight(t *testing.T) {
 		if i == 0 {
 			waitUntil(t, "first check start", func() bool { _, err := os.Stat(count); return err == nil })
 		}
+	}
+	waitUntil(t, "the second close attached", func() bool { return h.control.checks.Waiters() == 2 })
+	if err := os.WriteFile(gate, nil, 0o644); err != nil {
+		t.Fatal(err)
 	}
 	wg.Wait()
 	b, _ := os.ReadFile(count)
