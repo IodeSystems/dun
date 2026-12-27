@@ -52,7 +52,7 @@ func recvErr(t *testing.T, ch <-chan error) error {
 	case err := <-ch:
 		return err
 	case <-testwait.After(t):
-		t.Fatal("the handshake did not end")
+		t.Fatal("no result before the test's deadline")
 		return nil
 	}
 }

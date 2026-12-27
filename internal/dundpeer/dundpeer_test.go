@@ -611,7 +611,7 @@ func TestCaps(t *testing.T) {
 	b.m.Handle("test.echo", func(_ context.Context, _ *Link, body json.RawMessage) (any, error) { return body, nil })
 	pair(t, a, b)
 	var l *Link
-	eventually(t, "b's hello", func() bool { l = a.m.Link("basalt"); return l != nil && l.Remote() != nil })
+	eventually(t, "the link is ready", func() bool { l = a.m.Link("basalt"); return l != nil && l.isReady() })
 	if !l.Serves("test.echo") || !l.Serves(ReqPing) || !l.Serves(ReqFwdOpen) {
 		t.Fatalf("caps %v", l.Remote().Caps)
 	}

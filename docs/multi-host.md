@@ -396,6 +396,20 @@ connection of it. At most one path is current.
 on a link, again when the name or the candidates change, and answered at
 any version.
 
+- **Ready** (2026-12-27): a link is usable once the peer answered this
+  side's hello. The answer is the peer's hello, so from then on each side
+  has the other's. `Up` is Ready and a current path; `Serves` is Ready and
+  the cap; `Call` (but hello) and `OpenStream` wait for Ready, the link's
+  close or ctx. Ready stays closed across path changes. The keeper's "has a
+  path" and `LinkedKeys` do not wait for it. Before, `Up` was true at
+  attach and `Serves` at the peer's hello alone, so this side sent work
+  while its own hello still ran on the peer (docs/decisions.md, "The peer
+  link: Ready, a control plane, one hello sender").
+- A request from the peer handled before the peer's hello (each is
+  answered on its own goroutine; an older build does not wait for Ready)
+  waits for that hello until the link closes. No timer: the 5 s
+  `helloWait` is gone.
+
 - `gen` counts the hellos the sender has made. Hellos (and their replies,
   each a hello too) are answered on their own goroutines, so one made
   before the candidates changed can land after the one that says the

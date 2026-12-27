@@ -51,15 +51,15 @@ nodes:
   - id: attach
     kind: service
     status: changed
-    phase: a
+    phase: c
     group: Setup
     title: "attach: the path becomes current"
     summary: >-
       Link.attach: l.paths, l.cur; every entry of l.calls is sent again on
-      a new current path; the loser is drained. Today: Up() is true here,
-      and the first attach starts go sayHello() (l.helloed). Proposed (a):
-      a path here is not Ready; Up waits for Ready. (c): the first attach
-      starts the helloer.
+      a new current path; the loser is drained; the first attach starts
+      go sayHello() (l.helloed). A path here is not Ready: Up waits for
+      Ready (phase a; before, Up was true here). Proposed (c): the first
+      attach starts the helloer.
     source:
       - {file: internal/dundpeer/link.go, symbol: attach}
       - {file: internal/dundpeer/link.go, text: "go l.sayHello()"}
@@ -127,7 +127,9 @@ nodes:
     summary: >-
       Link.setHello keeps the hello with the highest Gen (0, an older
       build: always kept); heard is closed at the first. Remote, Version,
-      NeedsUpgrade and Serves read it.
+      NeedsUpgrade and Serves read it. A request from the peer handled
+      before its hello waits on heard until the link closes (phase a; it
+      was helloWait, 5 s of wall clock, then refused).
     source:
       - {file: internal/dundpeer/link.go, symbol: setHello}
       - {file: internal/dundpeer/link.go, symbol: Remote}
@@ -156,34 +158,38 @@ nodes:
   # ---- ready
   - id: ready
     kind: service
-    status: added
-    phase: a
+    status: current
     group: Ready
     title: "Ready: this side's hello answered"
     summary: >-
       A channel per Link, closed once the peer answered this side's hello.
       The answer is the peer's hello, so Ready means both: the peer has
       this side's hello, and this side has the peer's. A path change keeps
-      it. Up, Serves, Call (but hello) and OpenStream wait for it.
+      it. Up, Serves, Call (but hello) and OpenStream wait for it. Built
+      (phase a).
+    source:
+      - {file: internal/dundpeer/link.go, symbol: Ready}
+      - {file: internal/dundpeer/link.go, symbol: markReady}
+      - {file: internal/dundpeer/link.go, symbol: waitReady}
     artifacts:
       - {type: decision, target: "docs/decisions.md#the-peer-link-ready-a-control-plane-one-hello-sender-carl-2026-12-27", title: "The peer link, a: Ready",
          relevance: "one event that says the link is usable, owned by the link", implies: "callers wait on it, not on a table or a timer; a waiter selects on Done as well"}
   - id: upServes
     kind: component
-    status: changed
-    phase: a
+    status: current
     group: Ready
     title: "Up, Serves, Call: what callers ask"
     summary: >-
-      Today: Up is l.cur != nil; Serves is the peer's hello alone; Call
-      sends at once. Proposed (a): Up is a current path and Ready; Serves
-      is Ready and the cap; Call and OpenStream wait for Ready (or the
-      link's close, or ctx). The keeper's "has a path" (linkUp2) and
-      LinkedKeys stay on the path alone.
+      Up is a current path and Ready; Serves is Ready and the cap; Call
+      and OpenStream wait for Ready (or the link's close, or ctx). The
+      keeper's "has a path" (linkUp2, hasPath) and LinkedKeys stay on the
+      path alone. Before phase a: Up was l.cur != nil, Serves the peer's
+      hello alone, and Call sent at once.
     source:
       - {file: internal/dundpeer/link.go, symbol: Up}
       - {file: internal/dundpeer/link.go, symbol: Serves}
       - {file: internal/dundpeer/link.go, symbol: Call}
+      - {file: internal/dundpeer/link.go, symbol: hasPath}
     artifacts:
       - {type: issue, target: "i_1maw5dd7s9yk0ast3hs686", title: "Architecture review, Finding 1",
          relevance: "Up and Serves were true before this side's hello was answered", implies: "both key off Ready; the keeper keeps its own \"has a path\""}
@@ -205,22 +211,6 @@ nodes:
     artifacts:
       - {type: code, target: "internal/hostshare/user.go#received", title: "hostshare received: Up, then Serves(peer.list)",
          relevance: "the false \"does not share (an older build)\" in the window before the hello", implies: "with Up on Ready, Serves is read only once the peer's caps are known"}
-  - id: helloWait
-    kind: service
-    status: removed
-    phase: a
-    group: Ready
-    title: "helloWait: a request before the peer's hello waits 5 s"
-    summary: >-
-      Link.handle: a request handled before the peer's hello waits on heard
-      for at most 5 s, then is refused "say peer.hello first". A wall-clock
-      wait standing in for an event (e11743ff). Proposed (a): the request
-      waits on heard until the link closes, no timer.
-    source:
-      - {file: internal/dundpeer/link.go, symbol: helloWait}
-    artifacts:
-      - {type: issue, target: "i_1maw5dd7s9yk0ast3hs686", title: "Architecture review, Load",
-         relevance: "the one timer standing in for a missing event (the e11743ff fix)", implies: "removed: a request waits on heard, which the peer's hello closes, or on the link's close"}
   # ---- requests
   - id: calls
     kind: store
@@ -336,15 +326,14 @@ edges:
   - {from: helloer, to: calls, kind: uses, status: added, phase: c}
   - {from: helloer, to: remoteHello, kind: calls, status: added, phase: c}
   - {from: helloer, to: peerRecord, kind: calls, status: added, phase: c}
-  - {from: sayHello, to: ready, kind: calls, status: added, phase: a}
+  - {from: sayHello, to: ready, kind: calls, status: current}
   - {from: helloer, to: ready, kind: calls, status: added, phase: c}
   - {from: handleHello, to: inflight, kind: uses, status: removed, phase: b}
   - {from: handleHello, to: answered, kind: uses, status: removed, phase: b}
   - {from: handleHello, to: remoteHello, kind: calls, status: current}
   - {from: handleHello, to: peerRecord, kind: calls, status: current}
-  - {from: helloWait, to: remoteHello, kind: reads, status: removed, phase: a}
   - {from: upServes, to: remoteHello, kind: reads, status: current}
-  - {from: upServes, to: ready, kind: reads, status: added, phase: a}
+  - {from: upServes, to: ready, kind: reads, status: current}
   - {from: upServes, to: calls, kind: uses, status: current}
   - {from: callers, to: upServes, kind: calls, status: current}
   - {from: peerRecord, to: keeper, kind: calls, status: current}

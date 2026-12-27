@@ -870,13 +870,14 @@ func (m *Manager) hsAcquire(host string) bool {
 // allowlist holds.
 func (m *Manager) Pub() ed25519.PublicKey { return m.id.Pub() }
 
-// LinkedKeys lists the keys of the peers linked here now.
+// LinkedKeys lists the keys of the peers a path links here now, ready or
+// not (a relay's sweep closes a link mid-setup too).
 func (m *Manager) LinkedKeys() []string {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	var out []string
 	for k, l := range m.links {
-		if l.Up() {
+		if l.hasPath() {
 			out = append(out, k)
 		}
 	}

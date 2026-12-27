@@ -380,7 +380,7 @@ func (m *Manager) linkUp2(key string) bool {
 	m.mu.Lock()
 	l := m.links[key]
 	m.mu.Unlock()
-	return l != nil && l.Up()
+	return l != nil && l.hasPath()
 }
 
 // wake has the peer's keeper look again.

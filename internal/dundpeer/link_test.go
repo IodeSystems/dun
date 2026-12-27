@@ -6,34 +6,82 @@ import (
 	"crypto/ed25519"
 	"encoding/json"
 	"errors"
-	"strings"
+	"sync"
 	"testing"
 	"time"
+
+	"github.com/iodesystems/std/testwait"
 )
 
 // A request handled before the peer's hello (each is answered on its own
-// goroutine) waits for that hello instead of being refused; with no hello
-// it is refused once helloWait passes.
+// goroutine, and an older build sends requests without waiting for its
+// hello's answer) waits for that hello instead of being refused; with no
+// hello it ends when the link closes. No timer bounds the wait.
 func TestRequestWaitsForHello(t *testing.T) {
 	d := newDund(t, "anvil")
 	pub, _, err := ed25519.GenerateKey(nil)
 	if err != nil {
 		t.Fatal(err)
 	}
+	res := make(chan error, 1)
 	l := newLink(d.m, pub, []byte("sid"), []byte("peer"))
-	// The hello comes late: a peer's, 50ms after the request.
-	late := time.AfterFunc(50*time.Millisecond, func() { l.setHello(d.m.hello()) })
-	defer late.Stop()
-	if _, err := l.handle(Envelope{Type: ReqPing}); err != nil {
+	go func() { _, err := l.handle(Envelope{Type: ReqPing}); res <- err }()
+	l.setHello(d.m.hello())
+	if err := recvErr(t, res); err != nil {
 		t.Fatalf("ping before hello: %v", err)
 	}
 
-	old := helloWait
-	helloWait = 20 * time.Millisecond
-	defer func() { helloWait = old }()
 	l2 := newLink(d.m, pub, []byte("sid2"), []byte("peer2"))
-	if _, err := l2.handle(Envelope{Type: ReqPing}); err == nil || !strings.Contains(err.Error(), "hello first") {
-		t.Fatalf("ping with no hello: %v", err)
+	go func() { _, err := l2.handle(Envelope{Type: ReqPing}); res <- err }()
+	l2.Close()
+	if err := recvErr(t, res); err == nil {
+		t.Fatal("ping with no hello was answered after the link closed")
+	}
+}
+
+// The link is not usable until the peer answered this side's hello: with
+// b's hello on a but a's hello held on b (b's tap stops b's read loop at
+// it), a's link has the peer's hello and a path, and still is not Up, does
+// not Serve and is not Ready; a Call waits. Once b reads a's hello, a is
+// Ready and the Call is answered.
+func TestReadyWaitsForThisSidesHello(t *testing.T) {
+	a, b := newDund(t, "anvil"), newDund(t, "basalt")
+	release := make(chan struct{})
+	var once sync.Once
+	defer once.Do(func() { close(release) })
+	tap := func(pt []byte) {
+		var e Envelope
+		if json.Unmarshal(pt, &e) == nil && e.Type == ReqHello && e.ID != 0 {
+			<-release
+		}
+	}
+	b.m.tap.Store(&tap)
+	pair(t, a, b)
+	var l *Link
+	eventually(t, "a has a link to b", func() bool { l = a.m.Link("basalt"); return l != nil })
+	select {
+	case <-l.heard:
+	case <-l.Done():
+		t.Fatal("the link closed before b's hello reached a")
+	case <-testwait.After(t):
+		t.Fatal("b's hello did not reach a")
+	}
+	if l.Up() || l.Serves(ReqPing) || l.isReady() {
+		t.Fatalf("usable before b answered a's hello: up %v, serves %v, ready %v", l.Up(), l.Serves(ReqPing), l.isReady())
+	}
+	res := make(chan error, 1)
+	go func() { _, err := l.Call(context.Background(), ReqPing, nil); res <- err }()
+	once.Do(func() { close(release) })
+	select {
+	case <-l.Ready():
+	case <-testwait.After(t):
+		t.Fatal("a's link did not become ready")
+	}
+	if err := recvErr(t, res); err != nil {
+		t.Fatalf("the call made before ready: %v", err)
+	}
+	if !l.Up() || !l.Serves(ReqPing) {
+		t.Fatalf("ready, and up %v, serves %v", l.Up(), l.Serves(ReqPing))
 	}
 }
 

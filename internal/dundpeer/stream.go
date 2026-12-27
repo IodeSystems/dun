@@ -153,6 +153,9 @@ func (m *Manager) streamHandler(typ string) StreamHandler {
 // OpenStream opens a stream of typ to the peer, sending head; it returns
 // once the peer took it (or refused: its error).
 func (l *Link) OpenStream(ctx context.Context, typ string, head any) (*Stream, error) {
+	if err := l.waitReady(ctx); err != nil {
+		return nil, err
+	}
 	if h := l.Remote(); h != nil && !slices.Contains(h.Caps, typ) {
 		return nil, fmt.Errorf("%w: %s does not take %s streams (build %s)", ErrNotServed, l.Peer().Name, typ, h.Build)
 	}

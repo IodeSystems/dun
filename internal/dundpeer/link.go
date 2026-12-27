@@ -191,6 +191,7 @@ type Link struct {
 	floor    uint64 // ids up to here are forgotten
 	hello    *Hello
 	heard    chan struct{} // closed at the peer's first hello
+	ready    chan struct{} // closed when the peer answered this side's hello (Ready)
 	helloed  bool          // this side has said hello
 	linger   *time.Timer
 	err      error
@@ -205,7 +206,7 @@ func newLink(m *Manager, pub ed25519.PublicKey, sid, peerSID []byte) *Link {
 	ctx, cancel := context.WithCancel(m.ctx)
 	return &Link{m: m, key: keyString(pub), pub: pub, sid: sid, peerSID: peerSID,
 		paths: map[*path]bool{}, calls: map[uint64]*call{}, inflight: map[uint64]bool{}, answered: map[uint64]Envelope{},
-		ctx: ctx, cancel: cancel, done: make(chan struct{}), heard: make(chan struct{})}
+		ctx: ctx, cancel: cancel, done: make(chan struct{}), heard: make(chan struct{}), ready: make(chan struct{})}
 }
 
 // Done is closed when the link goes down for good.
@@ -224,8 +225,51 @@ func (l *Link) Remote() *Hello {
 	return l.hello
 }
 
-// Up: a path carries the link now.
-func (l *Link) Up() bool {
+// Ready is closed when the link is usable: the peer answered this side's
+// hello. The answer is the peer's hello, so from then on each side has the
+// other's. It stays closed across path changes; a link that closes before
+// it is ready leaves it open, so a waiter selects on Done as well.
+func (l *Link) Ready() <-chan struct{} { return l.ready }
+
+func (l *Link) isReady() bool {
+	select {
+	case <-l.ready:
+		return true
+	default:
+		return false
+	}
+}
+
+// waitReady returns when the link is ready; an error when it closes first
+// or ctx ends.
+func (l *Link) waitReady(ctx context.Context) error {
+	select {
+	case <-l.ready:
+		return nil
+	case <-l.done:
+		return ErrLinkClosed
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+// markReady closes Ready, once; true the first time.
+func (l *Link) markReady() bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.isReady() {
+		return false
+	}
+	close(l.ready)
+	return true
+}
+
+// Up: the link is ready and a path carries it now.
+func (l *Link) Up() bool { return l.isReady() && l.hasPath() }
+
+// hasPath: a path carries the link now, ready or not (the keeper's
+// question: is there a path to better).
+func (l *Link) hasPath() bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	return l.cur != nil
@@ -273,8 +317,11 @@ func (l *Link) upgradeErr() error {
 	return nil
 }
 
-// Serves: the peer said it serves typ.
+// Serves: the link is ready and the peer said it serves typ.
 func (l *Link) Serves(typ string) bool {
+	if !l.isReady() {
+		return false
+	}
 	h := l.Remote()
 	return h != nil && slices.Contains(h.Caps, typ)
 }
@@ -532,10 +579,14 @@ func (l *Link) notify(typ string, body any) error {
 
 // Call sends a request and waits for its reply's body. The request stays
 // the link's until answered: a path that drops loses nothing, since the
-// next path sends it again with the same id. Only hello goes to a peer
-// that shares no version, and only what it serves goes once it said hello.
+// next path sends it again with the same id. Every request but hello
+// waits for Ready; then only what the peer serves goes, and nothing goes
+// to a peer that shares no version.
 func (l *Link) Call(ctx context.Context, typ string, body any) (json.RawMessage, error) {
 	if typ != ReqHello {
+		if err := l.waitReady(ctx); err != nil {
+			return nil, err
+		}
 		if err := l.upgradeErr(); err != nil {
 			return nil, err
 		}
@@ -586,16 +637,27 @@ func (l *Link) Call(ctx context.Context, typ string, body any) (json.RawMessage,
 	}
 }
 
+// sayHello sends this side's hello; the first answer makes the link
+// Ready.
 func (l *Link) sayHello() {
 	b, err := l.Call(l.ctx, ReqHello, l.m.hello())
 	if err != nil {
+		if l.ctx.Err() == nil {
+			l.m.logf("peer %s: hello: %v", l.Peer().Name, err)
+		}
 		return
 	}
 	var h Hello
-	if json.Unmarshal(b, &h) == nil {
-		if l.setHello(h) {
-			l.m.gotHello(l, h)
-		}
+	if err := json.Unmarshal(b, &h); err != nil {
+		l.m.logf("peer %s: hello's answer: %v", l.Peer().Name, err)
+		return
+	}
+	if l.setHello(h) {
+		l.m.gotHello(l, h)
+	}
+	if l.markReady() {
+		l.m.changed()
+		l.m.wakeAll() // a ready link may be a hub to a peer that had none
 	}
 }
 
@@ -631,10 +693,6 @@ func maxU(a, b uint64) uint64 {
 	return b
 }
 
-// helloWait is how long a request that came before the peer's hello waits
-// for it.
-var helloWait = 5 * time.Second
-
 // handle: until the peer has said hello, and while the two share no
 // version, only hello is answered.
 func (l *Link) handle(e Envelope) (any, error) {
@@ -648,20 +706,16 @@ func (l *Link) handle(e Envelope) (any, error) {
 		}
 		return l.m.hello(), nil
 	}
-	if l.Remote() == nil {
-		// Each request is answered on its own goroutine, so a request
-		// the peer sent after its hello (it had our reply) can be
-		// handled before that hello is: wait for it a moment rather
-		// than refuse (seen as a flaky "say peer.hello first" under load).
-		t := time.NewTimer(helloWait)
-		defer t.Stop()
-		select {
-		case <-l.heard:
-		case <-l.ctx.Done():
-			return nil, l.ctx.Err()
-		case <-t.C:
-			return nil, errors.New("say peer.hello first")
-		}
+	// Each request is answered on its own goroutine, so one the peer sent
+	// after its hello can be handled before that hello is, and an older
+	// build sends requests without waiting for its hello's answer: wait
+	// for the peer's hello, until the link closes. Only the peer's hello
+	// is needed here (its version and caps), not Ready, which is this
+	// side's hello answered.
+	select {
+	case <-l.heard:
+	case <-l.ctx.Done():
+		return nil, l.ctx.Err()
 	}
 	if err := l.upgradeErr(); err != nil {
 		return nil, err
