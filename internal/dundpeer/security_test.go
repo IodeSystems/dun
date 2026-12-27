@@ -467,7 +467,8 @@ func TestApproveRecordsOnlyAfterSignature(t *testing.T) {
 }
 
 // Finding 7 (the cheap half): a link runs at most inflightMax of the
-// peer's requests at once; one more is refused, not queued or run.
+// peer's work at once; one more is refused, not queued or run. A hello
+// and a ping still run: control is not the peer's work.
 func TestInflightCap(t *testing.T) {
 	a, b := newDund(t, "anvil"), newDund(t, "basalt")
 	release := make(chan struct{})
@@ -497,6 +498,13 @@ func TestInflightCap(t *testing.T) {
 	})
 	if _, err := l.Call(context.Background(), "test.block", nil); err == nil || !strings.Contains(err.Error(), "running here") {
 		t.Fatalf("one past the cap: %v", err)
+	}
+	// The cap is the peer's work: the link's own requests still run.
+	if _, err := l.Call(context.Background(), ReqHello, a.m.hello()); err != nil {
+		t.Fatalf("a hello with the work cap full: %v", err)
+	}
+	if _, err := l.Call(context.Background(), ReqPing, nil); err != nil {
+		t.Fatalf("a ping with the work cap full: %v", err)
 	}
 	once.Do(func() { close(release) })
 }

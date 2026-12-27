@@ -335,8 +335,11 @@ dialled → hs.link {sid}
   upgrade.
 - Pairings waiting: 16 at once, 4 per host; 5 attempts per host per 5
   minutes.
-- On a link, 64 of the peer's requests run at once; one more is answered
-  with an error and not run.
+- On a link, 64 of the peer's work (what `Manager.Handle` serves) run at
+  once; one more is answered with an error and not run. The link's own
+  requests (peer.ping, peer.list, fwd.open, st.open) have a cap of 16 apart
+  from it, so a full work cap refuses none of them; fwd.open and st.open
+  have their own stream caps too. A hello takes no slot (2026-12-27).
 
 ### Sealing
 
@@ -377,7 +380,9 @@ connection of it. At most one path is current.
   Every request still unanswered is sent again, with its id, on a new
   current path; the receiver runs an id once (one in flight is not run
   again; one answered gets its kept reply, of the last 1024), so a request
-  is neither lost nor run twice. Replies go on whatever path is current
+  is neither lost nor run twice. hello, peer.ping and peer.list are not
+  kept: each answers the state now and changes nothing, so one sent again
+  runs again (a kept hello reply would say the old candidates). Replies go on whatever path is current
   when they are written.
 - **A link id is never used again**: since ids count from 1 on each new
   link, and the peer keeps its replies by id, a handshake whose `sid` is
@@ -405,10 +410,11 @@ any version.
   attach and `Serves` at the peer's hello alone, so this side sent work
   while its own hello still ran on the peer (docs/decisions.md, "The peer
   link: Ready, a control plane, one hello sender").
-- A request from the peer handled before the peer's hello (each is
-  answered on its own goroutine; an older build does not wait for Ready)
-  waits for that hello until the link closes. No timer: the 5 s
-  `helloWait` is gone.
+- The peer's hello is kept in the read loop, before the next frame is
+  read; its reply goes from a goroutine. So a request the peer sends after
+  its hello finds it. One from an older build, which does not wait for
+  Ready, can come first: it waits for the hello until the link closes. No
+  timer: the 5 s `helloWait` is gone.
 
 - `gen` counts the hellos the sender has made. Hellos (and their replies,
   each a hello too) are answered on their own goroutines, so one made

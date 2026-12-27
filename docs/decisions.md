@@ -12020,8 +12020,15 @@ docs/graphs/peer-link.yaml.
   hello. The answer is the peer's hello, so both sides then hold each
   other's. Up, Serves, Call and OpenStream wait for it. helloWait goes.
 - **b. Control requests are not the peer's work.** hello takes no inflight
-  slot and no reply cache entry; the link's other requests have their own
-  cap apart from the 64 of work.
+  slot and no reply cache entry: dispatch keeps it in the read loop's
+  order and replies from a goroutine. peer.ping, peer.list, fwd.open and
+  st.open count against a cap of 16 apart from the 64 of work (the review
+  listed hello, fwd.open, st.open and peer.list; peer.ping is the link's
+  too, and hostshare times the link with it). Not as the review had it:
+  fwd.open and st.open keep the reply cache. They are not idempotent: run
+  a second time on a request sent again after a path change, each answers
+  "that stream id is open" and the opener loses its stream. hello,
+  peer.ping and peer.list run again instead (runsAgain).
 - **c. One hello sender per link, newest wins.** A change while a hello is
   in flight sends again after it; a refused or failed hello is sent again,
   its reason logged. The peer's record is written from the link's newest

@@ -215,6 +215,34 @@ func TestSealedLinkRefusesBadFrames(t *testing.T) {
 	}
 }
 
+// A hello's reply is not kept: the same id sent again (as after a path
+// change) is answered with the hello as it is then, a newer gen, not the
+// reply kept for the first (e1fc3ba9's echo got a kept hello reply).
+func TestHelloReplyIsNotKept(t *testing.T) {
+	a, b := newDund(t, "anvil"), newDund(t, "basalt")
+	pair(t, a, b)
+	a.m.Close()
+	c, h := sealedDial(t, a, b)
+	var gens []uint64
+	for range 2 {
+		if err := c.WriteMsg(sealedReq(h.path, 1, ReqHello, a.m.hello())); err != nil {
+			t.Fatal(err)
+		}
+		r, err := readReply(t, c, h.path, 1)
+		if err != nil || r.Error != "" {
+			t.Fatalf("hello: %+v %v", r, err)
+		}
+		var bh Hello
+		if err := json.Unmarshal(r.Body, &bh); err != nil {
+			t.Fatal(err)
+		}
+		gens = append(gens, bh.Gen)
+	}
+	if gens[1] <= gens[0] {
+		t.Fatalf("the second hello of id 1 got gen %d after %d: a kept reply", gens[1], gens[0])
+	}
+}
+
 // x25519Of is the X25519 key an ed25519 private key converts to (what an
 // attacker holding the identity key would try).
 func x25519Of(k ed25519.PrivateKey) *ecdh.PrivateKey {

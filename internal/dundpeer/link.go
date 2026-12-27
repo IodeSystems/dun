@@ -158,9 +158,25 @@ func better(a, b *path) bool {
 // request sent again (after a path change) without running it twice.
 const replyKeep = 1024
 
-// inflightMax requests from the peer run at once on a link; one more is
-// answered with an error and not run.
+// inflightMax of the peer's requests (its work: what Manager.Handle
+// serves) run at once on a link; one more is answered with an error and
+// not run.
 const inflightMax = 64
+
+// controlMax of the link's own requests from the peer (control) run at
+// once, apart from the peer's work, so 64 of its work running here do not
+// refuse a ping, a peer list or a stream open. hello takes no slot.
+const controlMax = 16
+
+// control is the link's own request types: they count against controlMax,
+// not inflightMax.
+var control = map[string]bool{ReqPing: true, ReqPeerList: true, ReqFwdOpen: true, ReqStreamOpen: true}
+
+// runsAgain: a request of this type sent again (after a path change) is
+// run again rather than answered from the reply cache; it answers the
+// state now and changes nothing. fwd.open, st.open and the peer's work
+// must not run twice, so their replies are kept.
+func runsAgain(typ string) bool { return typ == ReqHello || typ == ReqPing || typ == ReqPeerList }
 
 type call struct {
 	frame []byte
@@ -185,7 +201,9 @@ type Link struct {
 	lost     []byte // the id of the last current path that dropped
 	next     uint64
 	calls    map[uint64]*call
-	inflight map[uint64]bool
+	inflight map[uint64]bool // the peer's requests running here: true for control
+	work     int             // of inflight, the peer's work (inflightMax)
+	ctl      int             // of inflight, control (controlMax)
 	answered map[uint64]Envelope
 	order    []uint64
 	floor    uint64 // ids up to here are forgotten
@@ -495,9 +513,12 @@ func (l *Link) dispatch(p *path, e Envelope) {
 			default:
 			}
 		}
+	case e.ID != 0 && e.Type == ReqHello:
+		l.helloReq(e)
 	case e.ID != 0:
+		ctl := control[e.Type]
 		l.mu.Lock()
-		if l.inflight[e.ID] { // sent again on a new path: it is being answered
+		if _, ok := l.inflight[e.ID]; ok { // sent again on a new path: it is being answered
 			l.mu.Unlock()
 			return
 		}
@@ -506,17 +527,27 @@ func (l *Link) dispatch(p *path, e Envelope) {
 			_ = l.writeEnv(r)
 			return
 		}
-		if e.ID <= l.floor {
+		if e.ID <= l.floor && !runsAgain(e.Type) {
 			l.mu.Unlock()
 			_ = l.writeEnv(Envelope{Re: e.ID, Error: "this request's reply is no longer kept"})
 			return
 		}
-		if len(l.inflight) >= inflightMax { // refused, not run: not kept as answered
+		switch { // refused, not run: not kept as answered
+		case ctl && l.ctl >= controlMax:
+			l.mu.Unlock()
+			_ = l.writeEnv(Envelope{Re: e.ID, Error: fmt.Sprintf("%d of your link requests (ping, peer list, opens) are running here: try again when one is done", controlMax)})
+			return
+		case !ctl && l.work >= inflightMax:
 			l.mu.Unlock()
 			_ = l.writeEnv(Envelope{Re: e.ID, Error: fmt.Sprintf("%d requests from you are running here: try again when one is done", inflightMax)})
 			return
 		}
-		l.inflight[e.ID] = true
+		l.inflight[e.ID] = ctl
+		if ctl {
+			l.ctl++
+		} else {
+			l.work++
+		}
 		l.mu.Unlock()
 		go l.answer(e)
 	default:
@@ -661,8 +692,30 @@ func (l *Link) sayHello() {
 	}
 }
 
+// helloReq is the peer's hello, in the read loop: it is kept before the
+// next frame is read, so a request the peer sent after it finds it. The
+// reply goes from a goroutine. A hello takes no inflight slot and its
+// reply is not kept: one sent again is answered with the hello as it is
+// then.
+func (l *Link) helloReq(e Envelope) {
+	var h Hello
+	if err := json.Unmarshal(e.Body, &h); err != nil {
+		go func() { _ = l.writeEnv(Envelope{Re: e.ID, Error: "hello: " + err.Error()}) }()
+		return
+	}
+	kept := l.setHello(h)
+	go func() {
+		r := Envelope{Re: e.ID}
+		r.Body, _ = json.Marshal(l.m.hello())
+		_ = l.writeEnv(r) // no path: the peer sends it again on the next
+		if kept {
+			l.m.gotHello(l, h)
+		}
+	}()
+}
+
 // answer runs a request's handler and replies; the reply is kept for a
-// request sent again.
+// request sent again, unless its type runs again (runsAgain).
 func (l *Link) answer(e Envelope) {
 	r := Envelope{Re: e.ID}
 	res, err := l.handle(e)
@@ -673,17 +726,24 @@ func (l *Link) answer(e Envelope) {
 		r.Body, r.Error = nil, err.Error()
 	}
 	l.mu.Lock()
+	if l.inflight[e.ID] {
+		l.ctl--
+	} else {
+		l.work--
+	}
 	delete(l.inflight, e.ID)
-	l.answered[e.ID] = r
-	l.order = append(l.order, e.ID)
-	for len(l.order) > replyKeep {
-		old := l.order[0]
-		l.order = l.order[1:]
-		delete(l.answered, old)
-		l.floor = maxU(l.floor, old)
+	if !runsAgain(e.Type) {
+		l.answered[e.ID] = r
+		l.order = append(l.order, e.ID)
+		for len(l.order) > replyKeep {
+			old := l.order[0]
+			l.order = l.order[1:]
+			delete(l.answered, old)
+			l.floor = maxU(l.floor, old)
+		}
 	}
 	l.mu.Unlock()
-	_ = l.writeEnv(r) // no path: kept, and sent when the request comes again
+	_ = l.writeEnv(r) // no path: kept (or run again), and sent when the request comes again
 }
 
 func maxU(a, b uint64) uint64 {
@@ -693,19 +753,9 @@ func maxU(a, b uint64) uint64 {
 	return b
 }
 
-// handle: until the peer has said hello, and while the two share no
-// version, only hello is answered.
+// handle runs a request but hello (helloReq): until the peer has said
+// hello it waits, and while the two share no version it is refused.
 func (l *Link) handle(e Envelope) (any, error) {
-	if e.Type == ReqHello {
-		var h Hello
-		if err := json.Unmarshal(e.Body, &h); err != nil {
-			return nil, fmt.Errorf("hello: %w", err)
-		}
-		if l.setHello(h) {
-			l.m.gotHello(l, h)
-		}
-		return l.m.hello(), nil
-	}
 	// Each request is answered on its own goroutine, so one the peer sent
 	// after its hello can be handled before that hello is, and an older
 	// build sends requests without waiting for its hello's answer: wait

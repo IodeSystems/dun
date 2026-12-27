@@ -103,18 +103,17 @@ nodes:
          relevance: "a hello per change, any number at once, let an older one land last and a refused one be lost", implies: "one in flight per link; a change while one is in flight sends again after it; a refused one is sent again"}
   - id: handleHello
     kind: service
-    status: changed
-    phase: b
+    status: current
     group: Hello
     title: "The peer's hello, received"
     summary: >-
-      Today: Link.handle(ReqHello) on its own goroutine, like any request:
-      a slot of inflight while setHello and gotHello (a peers.json write)
-      run, the reply kept in answered. Proposed (b): dispatch keeps it in
-      the read loop's order (setHello before the next frame is read), then
-      replies on a goroutine: no inflight slot, no answered entry.
+      Link.helloReq, from dispatch in the read loop: setHello before the
+      next frame is read, then the reply and gotHello on a goroutine. No
+      inflight slot, no answered entry (phase b). Before: Link.handle on its
+      own goroutine like any request, a slot of inflight while setHello and
+      gotHello (a peers.json write) ran, the reply kept in answered.
     source:
-      - {file: internal/dundpeer/link.go, symbol: handle}
+      - {file: internal/dundpeer/link.go, symbol: helloReq}
       - {file: internal/dundpeer/link.go, symbol: dispatch}
     artifacts:
       - {type: issue, target: "i_1maw5dd7s9yk0ast3hs686", title: "Architecture review, Finding 1",
@@ -229,38 +228,38 @@ nodes:
          relevance: "every entry is sent again on a new current path", implies: "a test that counts l.calls sees the link's own hello too: tests wait on their own calls instead"}
   - id: inflight
     kind: store
-    status: changed
-    phase: b
+    status: current
     group: Requests
     title: "l.inflight: the peer's requests running here"
     summary: >-
-      dispatch: an id in flight is not run again; past 64 a request is
-      refused "64 requests from you are running here". Today one cap for
-      every type, hello included. Proposed (b): two caps by type: 64 for
-      the peer's work, 16 for the link's control requests (peer.ping,
-      peer.list, fwd.open, st.open); hello takes no slot.
+      dispatch: an id in flight is not run again. Two caps by type (phase
+      b): 64 of the peer's work, 16 of the link's control requests
+      (peer.ping, peer.list, fwd.open, st.open); past one a request is
+      refused, not run. hello takes no slot. Before: one cap of 64 for
+      every type, hello included.
     source:
       - {file: internal/dundpeer/link.go, symbol: inflightMax}
+      - {file: internal/dundpeer/link.go, symbol: controlMax}
       - {file: internal/dundpeer/link.go, symbol: dispatch}
     artifacts:
       - {type: doc, target: "docs/multi-host.md#limits-before-and-after-authentication", title: "Limits before and after authentication",
          relevance: "\"On a link, 64 of the peer's requests run at once\"", implies: "the 64 are the peer's work; control has its own 16; hello has none"}
   - id: answered
     kind: store
-    status: changed
-    phase: b
+    status: current
     group: Requests
     title: "l.answered: the reply cache"
     summary: >-
       answer keeps each reply by id (the last 1024), so a request sent
-      again on a new path gets its reply and does not run twice. Today
-      hello's replies are kept too. Proposed (b): kept only for requests
-      that must not run twice: hello, peer.ping and peer.list run again
-      instead (each answers the state now); fwd.open, st.open and the
-      peer's work stay kept.
+      again on a new path gets its reply and does not run twice. Kept only
+      for requests that must not run twice (phase b, runsAgain): hello,
+      peer.ping and peer.list run again instead, each answering the state
+      now; fwd.open, st.open and the peer's work stay kept. Before: every
+      reply was kept, hello's too.
     source:
       - {file: internal/dundpeer/link.go, symbol: answer}
       - {file: internal/dundpeer/link.go, symbol: replyKeep}
+      - {file: internal/dundpeer/link.go, symbol: runsAgain}
     artifacts:
       - {type: issue, target: "i_1maw5dd7s9yk0ast3hs686", title: "Architecture review, Finding 1 (e1fc3ba9)",
          relevance: "a test.echo got a kept hello reply (the link id half is fixed by errLinkIDRetired)", implies: "the cache keeps replies of requests that must not run twice, and no hello"}
@@ -328,8 +327,6 @@ edges:
   - {from: helloer, to: peerRecord, kind: calls, status: added, phase: c}
   - {from: sayHello, to: ready, kind: calls, status: current}
   - {from: helloer, to: ready, kind: calls, status: added, phase: c}
-  - {from: handleHello, to: inflight, kind: uses, status: removed, phase: b}
-  - {from: handleHello, to: answered, kind: uses, status: removed, phase: b}
   - {from: handleHello, to: remoteHello, kind: calls, status: current}
   - {from: handleHello, to: peerRecord, kind: calls, status: current}
   - {from: upServes, to: remoteHello, kind: reads, status: current}
