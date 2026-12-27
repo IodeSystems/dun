@@ -6,6 +6,19 @@ import type { DocumentTypeDecoration } from '@graphql-typed-document-node/core';
 type Exact<T extends { [key: string]: unknown }> = { [K in keyof T]: T[K] };
 /** Internal type. DO NOT USE DIRECTLY. */
 export type Incremental<T> = T | { [P in keyof T]?: P extends ' $fragmentName' | '__typename' ? T[P] : never };
+export type ModelDeltasSubscriptionVariables = Exact<{
+  since?: string | number | null | undefined;
+  epoch?: string | null | undefined;
+}>;
+
+
+export type ModelDeltasSubscription = { dun_v1_modelDeltas: { host: string, schema: string | null, epoch: string, seq: string, snapshot: boolean | null, sidebar: boolean | null, reset: boolean | null, records: Array<{ id: string, host: string | null, type: string, kind: string | null, version: string, at: string, source: string | null, body: unknown, state: string | null, owner: { kind: string, id: string, host: string | null, name: string | null }, by: { kind: string, id: string, host: string | null, name: string | null }, access: Array<{ kind: string, id: string, host: string | null, name: string | null }> | null, pending: { kind: string, what: string | null, at: string, op: unknown, error: string | null, by: { kind: string, id: string, host: string | null, name: string | null } } | null }> | null, deltas: Array<{ seq: string, gone: string | null, put: { id: string, host: string | null, type: string, kind: string | null, version: string, at: string, source: string | null, body: unknown, state: string | null, owner: { kind: string, id: string, host: string | null, name: string | null }, by: { kind: string, id: string, host: string | null, name: string | null }, access: Array<{ kind: string, id: string, host: string | null, name: string | null }> | null, pending: { kind: string, what: string | null, at: string, op: unknown, error: string | null, by: { kind: string, id: string, host: string | null, name: string | null } } | null } | null }> | null, setup: { up: boolean, host: string, problem: string | null, say: string | null, detail: string | null, error: string | null, action: string | null, state: string | null, key: string | null, install: { kind: string | null, state: string | null, version: string | null, done: string | null, total: string | null, error: string | null, at: string | null } | null } | null } };
+
+export type TrustEventsSubscriptionVariables = Exact<{ [key: string]: never; }>;
+
+
+export type TrustEventsSubscription = { dun_v1_trustEvents: { host: string, snapshot: unknown, event: { kind: string, at: string, ceremony: string | null, sub: string | null, name: string | null, keyId: string | null, request: string | null, detail: string | null } | null } };
+
 export type ModelQueryVariables = Exact<{
   since?: string | number | null | undefined;
   epoch?: string | null | undefined;
@@ -81,6 +94,102 @@ export const ModelRecordFragmentDoc = new TypedDocumentString(`
   host
   name
 }`, {"fragmentName":"ModelRecord"}) as unknown as TypedDocumentString<ModelRecordFragment, unknown>;
+export const ModelDeltasDocument = new TypedDocumentString(`
+    subscription ModelDeltas($since: Long, $epoch: String) {
+  dun_v1_modelDeltas(since: $since, epoch: $epoch) {
+    host
+    schema
+    epoch
+    seq
+    snapshot
+    sidebar
+    reset
+    records {
+      ...ModelRecord
+    }
+    deltas {
+      seq
+      gone
+      put {
+        ...ModelRecord
+      }
+    }
+    setup {
+      up
+      host
+      problem
+      say
+      detail
+      error
+      action
+      state
+      key
+      install {
+        kind
+        state
+        version
+        done
+        total
+        error
+        at
+      }
+    }
+  }
+}
+    fragment ModelPrincipal on dun_Principal {
+  kind
+  id
+  host
+  name
+}
+fragment ModelRecord on dun_Record {
+  id
+  host
+  type
+  kind
+  version
+  owner {
+    ...ModelPrincipal
+  }
+  by {
+    ...ModelPrincipal
+  }
+  at
+  source
+  body
+  access {
+    ...ModelPrincipal
+  }
+  state
+  pending {
+    kind
+    what
+    by {
+      ...ModelPrincipal
+    }
+    at
+    op
+    error
+  }
+}`) as unknown as TypedDocumentString<ModelDeltasSubscription, ModelDeltasSubscriptionVariables>;
+export const TrustEventsDocument = new TypedDocumentString(`
+    subscription TrustEvents {
+  dun_v1_trustEvents {
+    host
+    snapshot
+    event {
+      kind
+      at
+      ceremony
+      sub
+      name
+      keyId
+      request
+      detail
+    }
+  }
+}
+    `) as unknown as TypedDocumentString<TrustEventsSubscription, TrustEventsSubscriptionVariables>;
 export const ModelDocument = new TypedDocumentString(`
     query Model($since: Long, $epoch: String) {
   dun {

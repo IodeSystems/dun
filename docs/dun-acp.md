@@ -8069,9 +8069,11 @@ gh run fails"). The data is the gateway's; the desk only draws it. Code:
   - The signal is the host's own gateway's answer. A gateway that relays
     `/h/<host>/model` or `/h/<host>/api/` passes the body through; no
     other answer copies the field.
-  - The desk still asks for the pushes (`_meta["dunacp/sessions"]`): the
-    same flag asks for `_dun/model` and `_dunacp/trust`, and an older
-    desk reads `_dunacp/sessions` as before.
+  - The desk asks for the pushes (`_meta["dunacp/sessions"]`) unless its
+    subscriptions to the host are live and the host's model says
+    `sidebar` ("The subscriptions" below): the same flag asks for
+    `_dun/model` and `_dunacp/trust`, and an older desk reads
+    `_dunacp/sessions` as before.
 
 ### Host-wide pushes (as built)
 
@@ -8230,6 +8232,46 @@ subscriptions and the desk's fallback"; code internal/acpgw/apisubs.go.
 - **ACP's pushes are unchanged.** An `initialize` with
   `_meta["dunacp/sessions"]` still gets `_dunacp/sessions`, `_dun/model`
   and `_dunacp/trust`: an older desk is served as before.
+- **The desk** (desk/src/gql/ws.ts, desk/src/model/live.ts; desk/src/model/live.graphql):
+  - **Its own graphql-transport-ws client** on `gwSocket`, so the tunnel
+    carries it in the hostless app; no graphql-ws dependency. One socket
+    per host, both subscriptions on it. It pings every 30 s (`PING_MS`)
+    after the ack; a socket that sent nothing since the last ping, or was
+    not acknowledged by the first, is closed. A dial that does not open in
+    8 s (`DIAL_TIMEOUT_MS`, as an ACP socket) is closed.
+  - **When**: after the desk read the host's model through the query (the
+    path serves `/api/`; a 404 means the old routes: no socket).
+    `modelDeltas` from the desk's seq and epoch; `trustEvents` with no
+    device.
+  - **A stream is live from its first message.** The desk's ACP
+    connections to the host ask for the pushes unless both are live and
+    the model says `sidebar` (`wantsPushes`). The flag brings
+    `_dunacp/sessions` too, which a host without `sidebar` (an older dund)
+    still needs: there the flag stays, and the pushes and the streams both
+    come.
+  - **Asking or not is an initialize**: on a change each open connection
+    to the host initializes again with the flag set or not
+    (`AcpConn.askPushes`); the gateway answers from its cached initialize,
+    and the hub's register replaces what the connection asked. A
+    connection that opens asks what `wantsPushes` says then.
+  - **A stream that ends** (an `error` frame, a `complete`, the socket
+    closed or silent): the flag again on every connection, then, once
+    they are answered, the model read from the desk's seq (as on a gap)
+    and the trust listeners told. One resubscribe at once. After that
+    only on an event: an ACP connection to the host opens, setup mode
+    ends, the desk wakes (`onWake`: the tab shown, the window focused,
+    the network back). No timer.
+  - **Once each.** A delta by its seq: `applyAnswer` skips one applied
+    and reads a snapshot on a gap, whichever path brought it. A trust
+    event by its fields (kind, at to the ms, ceremony, sub, name, key,
+    request, detail; `key_id` on ACP, `keyId` on gat); the newest 64 per
+    host are kept. `_dunacp/trust` on ACP goes to the same function.
+  - **The trust listener**: the host's Security window reads GET
+    `/host/trust` again on a trust event (`onTrust`); its 10 s look
+    stays, since a run's state changes without an event.
+  - **Rollback while the desk runs**: a gateway rolled back closes the
+    socket, the desk asks for the pushes, the resubscribe fails, and the
+    next query's 404 marks the path.
 - **Tests** (apisubs_test.go): modelDeltas' first message (deltas from a
   seq; a snapshot with none), a change, a dund restart as a reset, the
   ACP push beside it, the stream leaving the hub; `after` (follows,
@@ -8238,6 +8280,14 @@ subscriptions and the desk's fallback"; code internal/acpgw/apisubs.go.
   GET `/host/trust`, an event, the snapshot again on a resubscribe;
   gated (no token, an origin s.gate refuses, one it allows); a stream cut
   past its queue. setup_test.go inSetupMode: both refused in setup mode.
+  Desk: model/live.test.ts (subscribed after the read; the flag dropped
+  with both live and sidebar; a delta on both paths applied once; a
+  stream failing mid-run: the flag again, the model from its seq, nothing
+  lost or doubled, one resubscribe; a second failure waits for an event; a
+  silent socket closed at the next ping; a reset on the stream; no sidebar:
+  the flag stays; a 404: no socket; setup mode's error frame; a trust
+  event once from either path), reconnect.test.ts (initialize asks as
+  `wantsPushes` says; `askPushes` asks again on a change).
 
 ## Claude's sessions in the desk (as built)
 

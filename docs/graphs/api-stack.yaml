@@ -585,8 +585,7 @@ nodes:
       to /h/<host>/api/graphql decides: a 404 means the old routes, until
       that host's version changes (hostVersions). Generated graphql.ts
       committed; gen.test.ts fails when it is stale. Built 2026-12-27
-      (increment b). Later: a graphql-transport-ws client written here,
-      on gwSocket (d).
+      (increment b). The subscriptions' client is deskLive's (d).
     source:
       - {file: desk/src/gql/client.ts, symbol: gql}
       - {file: desk/src/gql/client.ts, symbol: hostVersions}
@@ -647,9 +646,8 @@ nodes:
          relevance: "what the side bar is sent is the gateway source's already", implies: "the records come from the same place; the push becomes a copy"}
   - id: gatEvents
     kind: endpoint
-    status: added
-    phase: d
-    group: Proposed
+    status: current
+    group: dun-acp gateway
     title: "modelDeltas and trustEvents: the subscriptions"
     summary: >-
       gat.RegisterSSE ops in newAPI, served over graphql-transport-ws at
@@ -664,7 +662,14 @@ nodes:
       _dunacp/trust event (keypart.Event, typed); no shared cursor. Not
       served in setup mode, as /model and /host/ are not. gat's
       WSInitTimeout and WSWriteTimeout are readWait (90 s), the ACP
-      socket's; WSSkipOriginCheck: s.gate checked the origin.
+      socket's; WSSkipOriginCheck: s.gate checked the origin. Built
+      2026-12-27 (increment d).
+    source:
+      - {file: internal/acpgw/apisubs.go, symbol: subModelDeltas}
+      - {file: internal/acpgw/apisubs.go, symbol: subTrustEvents}
+      - {file: internal/acpgw/apisubs.go, symbol: hubStream}
+      - {file: internal/acpgw/apisubs.go, text: "g.WSSkipOriginCheck(true)"}
+      - {file: internal/acpgw/api.graphql, text: "dun_v1_modelDeltas("}
     artifacts:
       - {type: ref, target: "~/local/src/iodesystems/gwag/gw/gat/graphql_ws.go", title: "graphql_ws.go: WSInitTimeout, WSWriteTimeout, WSSkipOriginCheck (v2.12.0)",
          relevance: "the relay and WebRTC paths are slower than a LAN; s.gate allows other origins", implies: "the embedder sets the deadlines and owns the origin check; gat sends no pings and sets no read deadline: the desk pings"}
@@ -674,14 +679,13 @@ nodes:
          relevance: "a slow desk loses events silently", implies: "the hub publishes, not PubSub: a gap is seen by seq and answered with a reset"}
   - id: deskLive
     kind: component
-    status: added
-    phase: d
+    status: current
     group: Desk
     title: "The desk's subscriptions per host, and the ACP fallback"
     summary: >-
       gql/ws.ts: a graphql-transport-ws client written here, on gwSocket
       (no graphql-ws dependency); the desk pings every 30 s and closes a
-      socket whose pong did not come by the next. model/live.ts: per host
+      socket that sent nothing by the next. model/live.ts: per host
       whose path serves /api/, after its first model read, modelDeltas from
       the desk's seq and trustEvents. A stream is live at its first
       message. The desk asks for ACP's pushes (_meta["dunacp/sessions"])
@@ -691,7 +695,14 @@ nodes:
       stream that ends: the flag again, then the model read from its seq
       and the trust listeners told; one resubscribe at once, the next on
       an event (an ACP connection opens, setup ends, the tab wakes). Deltas
-      apply once by seq; trust events once by their JSON.
+      apply once by seq; trust events once by their fields. Built
+      2026-12-27 (increment d).
+    source:
+      - {file: desk/src/gql/ws.ts, symbol: GqlSocket}
+      - {file: desk/src/model/live.ts, symbol: wantsPushes}
+      - {file: desk/src/model/live.ts, symbol: trustNote}
+      - {file: desk/src/acp.ts, text: "async askPushes(): Promise<void>"}
+      - {file: desk/src/model/live.graphql, text: "subscription ModelDeltas($since: Long, $epoch: String)"}
     artifacts:
       - {type: code, target: "internal/acpgw/sidebar.go#sideTopics", title: "sideTopics: one flag asks for all three pushes",
          relevance: "_meta[\"dunacp/sessions\"] brings _dunacp/sessions, _dun/model and _dunacp/trust, nothing else", implies: "the subscriptions replace two; the third is the side bar's, so the flag goes only where the model says sidebar"}
@@ -961,11 +972,29 @@ edges:
     label: "the _dunacp/sessions push (deskAcp), applied where the host's answer has no sidebar (an older gateway)"
     wire:
       - {file: desk/src/store.ts, text: "if (method === \"_dunacp/sessions\") return applySessionsNote(host, p);"}
-  - {from: gatApi, to: gatEvents, kind: uses, status: added, phase: d}
-  - {from: gatEvents, to: hostHub, kind: uses, status: added, phase: d, label: "a second kind of subscriber"}
-  - {from: deskLive, to: deskNet, kind: calls, status: added, phase: d, label: "gwSocket: WS /h/<host>/api/graphql"}
-  - {from: deskLive, to: gatEvents, kind: calls, status: added, phase: d, label: "subscribe modelDeltas(since, epoch), trustEvents"}
-  - {from: deskLive, to: deskAcp, kind: calls, status: added, phase: d, label: "initialize again, with or without _meta[\"dunacp/sessions\"]"}
+  - from: gatApi
+    to: gatEvents
+    kind: uses
+    status: current
+    wire:
+      - {file: internal/acpgw/api.go, text: "s.registerSubs(api, g)"}
+  - from: gatEvents
+    to: hostHub
+    kind: uses
+    status: current
+    label: "a second kind of subscriber"
+    wire:
+      - {file: internal/acpgw/apisubs.go, text: "s.pushes.register(h, topic)"}
+  - {from: deskLive, to: deskNet, kind: calls, status: current, label: "gwSocket: WS /h/<host>/api/graphql"}
+  - from: deskLive
+    to: gatEvents
+    kind: calls
+    status: current
+    label: "subscribe modelDeltas(since, epoch), trustEvents"
+    wire:
+      - {file: desk/src/model/live.ts, text: "sock.subscribe(ModelDeltasDocument"}
+      - {file: desk/src/model/live.ts, text: "sock.subscribe(TrustEventsDocument"}
+  - {from: deskLive, to: deskAcp, kind: calls, status: current, label: "initialize again, with or without _meta[\"dunacp/sessions\"]"}
   - {from: peerLink, to: peerRegistry, kind: reads, status: added, phase: f, label: "dispatch: class and resend rule by type"}
   - {from: peerRegistry, to: peerReqs, kind: uses, status: added, phase: f, label: "declares each type"}
   - {from: peerLink, to: peerProto, kind: calls, status: added, phase: g, label: "OpenStream: proto frames"}

@@ -17,6 +17,7 @@ import { approvalAsk, approveRun, approveSplitRun, askRun, denyRun, hardeningLin
 import { setUpSplit, type Made } from "../relay/keypartflow";
 import type { KPRecord } from "../relay/keypart";
 import { NAMES, NONE, nameOf, minimumAsk, type Sandboxes } from "../sandbox";
+import { onTrust } from "../model/live";
 import "./hostwin.css";
 
 const RUNS = 8;
@@ -60,8 +61,12 @@ export function HostSecurity({ host }: { host: string }) {
   useEffect(() => {
     reload();
     const i = setInterval(() => document.visibilityState === "visible" && reload(), 10_000);
-    return () => clearInterval(i);
-  }, [reload]);
+    const off = onTrust(host, reload); // a trust event, or the state read again (model/live.ts)
+    return () => {
+      clearInterval(i);
+      off();
+    };
+  }, [reload, host]);
 
   if (t === undefined) return <div className="pane hw muted">{err || `Asking ${host} about its security…`}</div>;
   if (t === null) return <div className="pane hw muted">{host}'s dun-acp is older than its security view: upgrade it, then look again.</div>;

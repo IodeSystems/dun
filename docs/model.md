@@ -232,6 +232,12 @@ The gateway's gat API answers the same read as the query
 (docs/dun-acp.md "The typed API (as built)"): one read of dund
 (acpgw modelRead) for both, so no second copy of the model's state.
 
+The subscription `modelDeltas(since, epoch)` (2026-12-27; docs/dun-acp.md
+"The subscriptions (as built)") sends that read first, then each push
+the ACP desks get. A desk with it and `trustEvents` live, on a host whose
+answer says `sidebar`, stops asking ACP for the pushes; when a stream
+ends it asks again and reads the model from its seq.
+
 The answer (and each delta push) has `sidebar: true` from a gateway that
 puts the side bar's facts in the chats, made from a dund reply that says
 `reads_facts_only` (2026-12-27): the desk reads them

@@ -11,7 +11,6 @@ class FakeWS {
   readyState = 0;
   onopen: any;
   onclose: any;
-  onmessage: any;
   private ls: Record<string, (() => void)[]> = {};
   constructor(public url: string) {
     FakeWS.all.push(this);
@@ -19,7 +18,11 @@ class FakeWS {
   addEventListener(t: string, f: () => void) {
     (this.ls[t] ??= []).push(f);
   }
-  send() {}
+  sent: any[] = [];
+  onmessage: any;
+  send(s: string) {
+    this.sent.push(JSON.parse(s));
+  }
   close() {
     this.readyState = 3;
     for (const f of this.ls.close ?? []) f();
@@ -59,6 +62,34 @@ describe("reconnect", () => {
     expect(FakeWS.all.length).toBe(2);
     window.dispatchEvent(new Event("online")); // the network came back: now
     expect(FakeWS.all.length).toBe(3);
+    c.stop();
+  });
+
+  it("initialize asks for the host-wide pushes as pushes() says; askPushes asks again when it changes (model/live.ts)", async () => {
+    let want = true;
+    const c = new AcpConn("fake @ box", { state: () => {}, notify: () => {}, request: async () => null } as any, "ws://x/acp", () => want);
+    c.start();
+    const ws = FakeWS.all[0];
+    const answer = async () => {
+      const m = ws.sent.at(-1);
+      ws.onmessage({ data: JSON.stringify({ jsonrpc: "2.0", id: m.id, result: { protocolVersion: 1 } }) });
+      for (let i = 0; i < 5; i++) await Promise.resolve();
+      return m;
+    };
+    ws.readyState = 1;
+    ws.onopen();
+    const first = await answer();
+    expect(first.method).toBe("initialize");
+    expect(first.params.clientCapabilities._meta).toEqual({ "dunacp/sessions": true });
+    expect(c.state).toBe("open");
+    await c.askPushes(); // nothing changed: nothing sent
+    expect(ws.sent).toHaveLength(1);
+    want = false;
+    const asked = c.askPushes();
+    const second = await answer();
+    await asked;
+    expect(second.method).toBe("initialize");
+    expect(second.params.clientCapabilities._meta).toEqual({});
     c.stop();
   });
 });

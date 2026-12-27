@@ -3,13 +3,14 @@
 // it with useSyncExternalStore.
 
 import { useSyncExternalStore } from "react";
-import { AcpConn, AcpError, agentURL, type ConnState } from "./acp";
+import { AcpConn, AcpError, agentURL, onWake, type ConnState } from "./acp";
 import { agentOn, connKey, cwdKey, defaultAgentOf, hostPath, migrateWins, sessionKey, sessionName, type AgentInfo, type DundStatus, type HostInfo } from "./hosts";
 import { sessionYes, startAsks } from "./agents/zdr";
 import { focusedOf, phoneNow, syncMru } from "./phone/model";
 import { onBrowserNote } from "./browser/open";
 import { applySessionsNote, dropLogged, noteLocation, patchLogged, refreshLogged } from "./recent";
 import { modelReconnected, onModelNote, readModel } from "./model/store";
+import { liveHooks, liveRetry, liveWake, trustNote, wantsPushes } from "./model/live";
 import { hostVersions } from "./gql/client";
 import { isFavorite, removeFavorite } from "./nav/favorites";
 import { touch } from "./nav/tiers";
@@ -403,6 +404,7 @@ function patchDund(host: string, d: DundStatus) {
 async function leftSetup(host: string) {
   await refreshHosts(true).catch(() => {});
   await readModel(host, true);
+  liveRetry(host); // its subscriptions, refused in setup mode (model/live.ts)
 }
 
 /** A _dun/model push with "setup": the host entered setup mode, or left it. */
@@ -643,11 +645,21 @@ function conn(host: string, agent: string): AcpConn {
     notify: (method, p) => onNotify(host, agent, method, p),
     request: (method, p, id) => onRequest(host, agent, method, p, id),
     state: (s) => onConnState(host, agent, s),
-  }, agentURL(host, agent));
+  }, agentURL(host, agent), () => wantsPushes(host));
   conns.set(key, c);
   c.start();
   return c;
 }
+
+// The subscriptions (model/live.ts) set whether host's connections ask for
+// ACP's host-wide pushes, and carry the setup note as the push does.
+liveHooks({
+  pushes: async (host) => {
+    await Promise.all([...conns].filter(([k]) => k.startsWith(host + "/")).map(([, c]) => c.askPushes?.()));
+  },
+  setup: (host, d) => onSetupNote(host, d),
+});
+onWake(liveWake);
 
 /** Tests only: host's agent's connection went s (closed, or open again). */
 export function connStateForTest(host: string, agent: string, s: ConnState) {
@@ -702,7 +714,7 @@ function onConnState(host: string, agent: string, s: ConnState) {
     for (const k of pendingAsks.keys()) if (k.startsWith(connKey(host, agent) + " ")) pendingAsks.delete(k); // asked again on reattach
   }
   if (s === "open") {
-    void modelReconnected(host); // the host's model's changes missed while it was down (model/store.ts)
+    void modelReconnected(host).then(() => liveRetry(host)); // the host's model's changes missed while it was down (model/store.ts); then its subscriptions, if they are down (model/live.ts)
     noSteer.delete(connKey(host, agent)); // maybe another agent now: try again
     // Reattach: the gateway replays what we missed and re-asks open
     // questions. Only what a window shows and what is busy, a few at a
@@ -795,6 +807,7 @@ function onNotify(host: string, agent: string, method: string, p: any) {
   if (method === "_dunacp/sessions") return applySessionsNote(host, p); // the side bar's rows and loops (recent.ts)
   if (method === "_dun/model" && p?.setup) return onSetupNote(host, p.setup); // the host entered or left setup mode
   if (method === "_dun/model") return onModelNote(host, p); // the host's model's changes (model/store.ts)
+  if (method === "_dunacp/trust") return trustNote(host, p?.event); // the host's trust changed (model/live.ts: once, whichever path brought it)
   // A proposal revised or withdrawn (internal/acp/proposaledit.go): the asks are read again now, so the card shows the new version, or goes.
   if (method === "_dun/proposal_edit") return void refreshPlans(host, true);
   if (!p?.sessionId) return;

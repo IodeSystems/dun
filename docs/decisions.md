@@ -12294,3 +12294,22 @@ docs/notes/api-stack.md increment d; docs/dun-acp.md "The subscriptions
   struct, so `modelPush`'s schema had no answer fields. The JSON is
   unchanged. huma's `$schema` link hook is off in newAPI: no REST op is
   served, and it cannot add its field beside ModelAnswer's `Schema`.
+- **The flag stays on a host without `sidebar`.** `_meta["dunacp/sessions"]`
+  brings exactly three pushes (sideTopics): `_dun/model` and
+  `_dunacp/trust` have streams; `_dunacp/sessions` has none, and a host
+  behind an older dund still needs it for the side bar. A second flag per
+  topic would be a wire change for one case; the flag, kept there, is
+  none.
+- **A stream ends: the pushes at once.** Not after a wait to see whether
+  it comes back: each moment without either is a moment a delta can be
+  missed, and the read from the desk's seq closes it only once the
+  pushes are asked. One resubscribe at once; then the events that can
+  bring it back (an ACP connection opening, setup ending, a wake), no
+  timer.
+- **Trust events once, by their fields.** The push carries no seq, and a
+  counter of the gateway's would reset with it. An event's fields name
+  it: kind, at, ceremony, sub, name, key, request, detail.
+- **The desk never read `_dunacp/trust` before d.** It does now, on both
+  paths, for one consumer: the Security window reads its state again on
+  an event.
+

@@ -1,0 +1,63 @@
+# The host's subscriptions (model/live.ts; internal/acpgw/apisubs.go).
+# modelDeltas: first what the query model(since, epoch) answers, then each
+# _dun/model push (deltas, a reset, a setup note). Every field of it.
+subscription ModelDeltas($since: Long, $epoch: String) {
+  dun_v1_modelDeltas(since: $since, epoch: $epoch) {
+    host
+    schema
+    epoch
+    seq
+    snapshot
+    sidebar
+    reset
+    records {
+      ...ModelRecord
+    }
+    deltas {
+      seq
+      gone
+      put {
+        ...ModelRecord
+      }
+    }
+    setup {
+      up
+      host
+      problem
+      say
+      detail
+      error
+      action
+      state
+      key
+      install {
+        kind
+        state
+        version
+        done
+        total
+        error
+        at
+      }
+    }
+  }
+}
+
+# trustEvents: GET /host/trust's answer (snapshot, JSON) first, then each
+# _dunacp/trust event.
+subscription TrustEvents {
+  dun_v1_trustEvents {
+    host
+    snapshot
+    event {
+      kind
+      at
+      ceremony
+      sub
+      name
+      keyId
+      request
+      detail
+    }
+  }
+}

@@ -2,8 +2,8 @@
 
 source: Carl 2026-12-27, the brief for the architecture review of the API
 stack; the review (ARC-2, 11 findings) and Carl's answer to it. Read on
-dev at 98bfe962; gwag read at 903fdd7b. Increments a, b and c are
-built (below).
+dev at 98bfe962; gwag read at 903fdd7b. Increments a to d are built
+(below).
 
 Carl: "We have a client server API, and we love typed and batched API
 calls - I figured we would use trust link for transport and gwag/gat for
@@ -348,12 +348,23 @@ older host or through an older gateway, an old dund peer.
   schema gains `sidebar: Boolean` (api.graphql and the desk's documents
   regenerated); a record's `body` is `JSON`, so the chat's new fields are
   no schema change. No gwag change.
-- **d. The subscriptions: `modelDeltas` and `trustEvents`.** Both
-  subscribers of the hub. A desk with both working stops asking for ACP's
-  pushes, and asks again when they fail. Needs gwag requests 1 (settable
-  WebSocket deadlines: the relay and WebRTC paths miss 3 s and 5 s) and 2
-  (the embedder's origin check: a page from an allowed other origin
-  passes s.gate and is refused by gat).
+- **d. The subscriptions: `modelDeltas` and `trustEvents`.** Built
+  2026-12-27 (internal/acpgw apisubs.go; desk/src/gql/ws.ts,
+  desk/src/model/live.ts; docs/dun-acp.md "The subscriptions";
+  decisions.md "The subscriptions and the desk's fallback"). Both
+  `gat.RegisterSSE` ops and hub subscribers, registered before they
+  read. `modelDeltas` sends what the query model(since, epoch) answers,
+  then each `_dun/model` push (deltas sent once, a gap or another epoch
+  as a reset); `trustEvents` sends GET `/host/trust`'s body, then each
+  event. gat's deadlines 90 s (readWait); `WSSkipOriginCheck` behind
+  s.gate (gwag requests 1 and 2). The desk's own graphql-transport-ws
+  client on `gwSocket`. A desk with both live, on a host whose model says
+  `sidebar`, initializes its ACP connections without
+  `_meta["dunacp/sessions"]`; the flag also brings `_dunacp/sessions`,
+  which a host without `sidebar` still needs, so there it stays. A
+  stream that ends: the flag again, then the model read from its seq.
+  Not served in setup mode. The schema gains the Subscription type
+  (api.graphql and the desk's documents regenerated). No gwag change.
 - **e. Mutations, and the reads the model will not hold.** The write
   routes and the session-admin methods listed above become mutations;
   usage, setup and updates become queries. Old routes and methods stay

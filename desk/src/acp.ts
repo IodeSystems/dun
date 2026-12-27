@@ -71,9 +71,15 @@ export function nextRetry(ms: number): number {
   return Math.min(ms * 2, RETRY_MAX_MS);
 }
 const live = new Set<AcpConn>();
-/** Dials every waiting connection now (wake on each). */
+const wakers = new Set<() => void>();
+/** Calls f each time the desk wakes (wakeAll): the tab shown, the window focused, the network back. */
+export function onWake(f: () => void) {
+  wakers.add(f);
+}
+/** Dials every waiting connection now (wake on each), and tells the others that wait on a wake (onWake). */
 export function wakeAll() {
   for (const c of live) c.wake();
+  for (const f of wakers) f();
 }
 if (typeof window !== "undefined") {
   window.addEventListener("online", wakeAll);
@@ -91,13 +97,48 @@ export class AcpConn {
   private timer: ReturnType<typeof setTimeout> | undefined;
   init: any = null;
   state: ConnState = "closed";
+  /** What the last initialize sent asked: ACP's host-wide pushes or not. */
+  private asked: boolean | undefined;
 
   constructor(
     /** Names it in errors: "agent @ host". */
     readonly agent: string,
     private h: Handlers,
     private url: string,
+    /**
+     * Whether initialize asks for the host-wide pushes
+     * (_meta["dunacp/sessions"]: _dunacp/sessions, _dun/model,
+     * _dunacp/trust); model/live.ts says, per host. Yes by default.
+     */
+    private pushes: () => boolean = () => true,
   ) {}
+
+  private initialize(): Promise<any> {
+    const ask = this.pushes();
+    this.asked = ask;
+    return this.request("initialize", {
+      protocolVersion: PROTOCOL_VERSION,
+      // _meta: the host-wide pushes (internal/acpgw/sidebar.go sideTopics), unless the subscriptions carry them (model/live.ts).
+      clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false, elicitation: { form: {} }, _meta: ask ? { "dunacp/sessions": true } : {} },
+      clientInfo: { name: "dun-acp-desk", title: "dun-acp desk" },
+    });
+  }
+
+  /**
+   * Initializes again when what it asked differs from pushes() now: the
+   * gateway's hub replaces what this connection asked before. Resolves
+   * when it is answered, at once when there is nothing to send or it is
+   * not open (its next initialize asks what pushes() says then).
+   */
+  async askPushes(): Promise<void> {
+    if (this.state !== "open" || this.asked === this.pushes()) return;
+    try {
+      this.init = await this.initialize();
+    } catch {
+      /* closed meanwhile: its next initialize asks */
+    }
+    if (this.state === "open" && this.asked !== this.pushes()) return this.askPushes();
+  }
 
   /** Connects, initializes, and reconnects with backoff when dropped. */
   start() {
@@ -140,14 +181,10 @@ export class AcpConn {
     ws.addEventListener("close", () => clearTimeout(dial));
     ws.onopen = async () => {
       try {
-        this.init = await this.request("initialize", {
-          protocolVersion: PROTOCOL_VERSION,
-          // _meta: the side bar's pushes (_dunacp/sessions; recent.ts applySessionsNote).
-          clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false, elicitation: { form: {} }, _meta: { "dunacp/sessions": true } },
-          clientInfo: { name: "dun-acp-desk", title: "dun-acp desk" },
-        });
+        this.init = await this.initialize();
         this.retry = RETRY_FIRST_MS;
         this.setState("open");
+        void this.askPushes(); // pushes() changed while it was asked
       } catch {
         ws.close();
       }
