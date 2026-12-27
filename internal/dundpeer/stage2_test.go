@@ -9,6 +9,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/netip"
 	"strings"
 	"sync"
@@ -240,6 +241,62 @@ func TestHelloReplyIsNotKept(t *testing.T) {
 	}
 	if gens[1] <= gens[0] {
 		t.Fatalf("the second hello of id 1 got gen %d after %d: a kept reply", gens[1], gens[0])
+	}
+}
+
+// A hello the peer refuses is said again (after the backoff, its reason
+// logged), and the link is Ready only once one is answered. The test is
+// the peer, on a sealed path by hand: it refuses b's first hello as an
+// older build with its inflight cap full would.
+func TestRefusedHelloIsSaidAgain(t *testing.T) {
+	a, b := newDund(t, "anvil"), newDund(t, "basalt")
+	pair(t, a, b)
+	a.m.Close()
+	c, h := sealedDial(t, a, b)
+	next := func() Envelope { // b's next hello request
+		t.Helper()
+		for {
+			_ = c.SetReadDeadline(testwait.Deadline(t))
+			f, err := c.ReadMsg()
+			if err != nil {
+				t.Fatal(err)
+			}
+			pt, err := h.path.rx.open(f)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var e Envelope
+			_ = json.Unmarshal(pt, &e)
+			if e.Type == ReqHello && e.ID != 0 {
+				return e
+			}
+		}
+	}
+	reply := func(e Envelope) {
+		t.Helper()
+		b, _ := json.Marshal(e)
+		if err := c.WriteMsg(h.path.tx.seal(b)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	first := next()
+	reply(Envelope{Re: first.ID, Error: fmt.Sprintf("%d requests from you are running here: try again when one is done", inflightMax)})
+	again := next()
+	if again.ID == first.ID {
+		t.Fatalf("the hello said again has the refused one's id %d", first.ID)
+	}
+	l := b.m.Link("anvil")
+	if l == nil || l.isReady() {
+		t.Fatalf("b's link is ready with its hello refused: %v", l)
+	}
+	body, _ := json.Marshal(a.m.hello())
+	reply(Envelope{Re: again.ID, Body: body})
+	select {
+	case <-l.Ready():
+	case <-l.Done():
+		t.Fatal("b's link closed")
+	case <-testwait.After(t):
+		t.Fatal("b's link did not become ready after its hello was answered")
 	}
 }
 

@@ -103,6 +103,25 @@ func eventually(t *testing.T, what string, f func() bool) {
 	testwait.Until(t, what, 0, f)
 }
 
+// readyLink is m's link to name once it is Ready, its own event. A link
+// that closes first is passed over for the one that replaces it.
+func readyLink(t *testing.T, m *Manager, name string) *Link {
+	t.Helper()
+	var prev *Link
+	for {
+		var l *Link
+		eventually(t, "a link to "+name, func() bool { l = m.Link(name); return l != nil && l != prev })
+		select {
+		case <-l.Ready():
+			return l
+		case <-l.Done():
+			prev = l
+		case <-testwait.After(t):
+			t.Fatalf("the link to %s did not become ready", name)
+		}
+	}
+}
+
 func state(m *Manager, name string) string {
 	for _, p := range m.Peers() {
 		if p.Name == name {

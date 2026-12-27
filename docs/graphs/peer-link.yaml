@@ -1,6 +1,6 @@
 name: peer-link
 kind: structure
-title: "A peer link's lifecycle: handshake to close (today, and the proposal)"
+title: "A peer link's lifecycle: handshake to close"
 summary: >-
   One Link (internal/dundpeer) from the handshake to its close: hs.link,
   linkUp, attach, the hello each way, ready, a path lost, linger, closed.
@@ -11,9 +11,10 @@ summary: >-
   (aw4 i_1maw5dd7s9yk0ast3hs686) found the link usable before its own setup
   is done: Up is true at attach, Serves at the peer's hello alone, and the
   hellos run as ordinary requests in the peer's inflight cap and reply
-  cache. The proposal, three phases, no wire change (peer.hello stays as it
-  is): a, one Ready per link; b, control requests are not the peer's work;
-  c, one hello sender per link, newest wins, one writer of the record.
+  cache. The change, three phases, built 2026-12-27, no wire change
+  (peer.hello stays as it is): a, one Ready per link; b, control requests
+  are not the peer's work; c, one hello sender per link, newest wins, one
+  writer of the record. Each node says what it was before.
 
 nodes:
   # ---- setup
@@ -50,54 +51,53 @@ nodes:
          relevance: "link ids, paths, requests surviving a path change", implies: "Ready is the Link's, not the path's: a path change keeps it"}
   - id: attach
     kind: service
-    status: changed
-    phase: c
+    status: current
     group: Setup
     title: "attach: the path becomes current"
     summary: >-
       Link.attach: l.paths, l.cur; every entry of l.calls is sent again on
-      a new current path; the loser is drained; the first attach starts
-      go sayHello() (l.helloed). A path here is not Ready: Up waits for
-      Ready (phase a; before, Up was true here). Proposed (c): the first
-      attach starts the helloer.
+      a new current path; the loser is drained; the first attach starts the
+      helloer (l.helloed) and asks it for a hello (phase c; before, go
+      sayHello()). A path here is not Ready: Up waits for Ready (phase a;
+      before, Up was true here).
     source:
       - {file: internal/dundpeer/link.go, symbol: attach}
-      - {file: internal/dundpeer/link.go, text: "go l.sayHello()"}
+      - {file: internal/dundpeer/link.go, text: "go l.helloer()"}
     artifacts:
-      - {type: sequence, target: docs/graphs/seq/peer-link-setup.mmd, title: "Link setup: today and proposed",
+      - {type: sequence, target: docs/graphs/seq/peer-link-setup.mmd, title: "Link setup: before and after Ready",
          relevance: "the window between attach and the hello exchange", implies: "nothing may count a link usable from attach alone"}
   # ---- hello
   - id: sayHello
     kind: service
-    status: changed
-    phase: c
+    status: current
     group: Hello
-    title: "sayHello: this side's hello, a request"
+    title: "sayHello: a hello is due"
     summary: >-
-      Today: go sayHello() at the first attach and again per name or
-      candidates change (helloAll), any number at once. Each is Link.Call
-      (ReqHello): an entry in this side's l.calls; on the peer a slot of its
-      64 inflight and an entry in its answered. Its error is dropped: a
-      refused hello is lost until the next change. Proposed (c): replaced
-      by the helloer.
+      Link.sayHello puts a wake in helloDue (cap 1); a second while one is
+      due adds nothing. The first attach and helloAll (a name or
+      candidates change) ask. Before phase c: go sayHello() per change, any
+      number at once, each a Link.Call of its own, its error dropped.
     source:
       - {file: internal/dundpeer/link.go, symbol: sayHello}
       - {file: internal/dundpeer/manager.go, symbol: helloAll}
     artifacts:
       - {type: issue, target: i_1maw5dd7s9yk0ast3hs686, title: "Architecture review: dundpeer, Findings 1 to 3",
-         relevance: "the hello runs as ordinary work and drops its error", implies: "one sender per link; a refused hello is sent again"}
+         relevance: "the hello ran as ordinary work and dropped its error", implies: "one sender per link; a refused hello is said again"}
   - id: helloer
     kind: service
-    status: added
-    phase: c
+    status: current
     group: Hello
     title: "The helloer: one hello in flight per link, newest wins"
     summary: >-
-      One goroutine per Link from its first attach. A change (name,
-      candidates) marks it dirty; idle, it sends the hello as it is now; a
-      change while one is in flight sends again after it. A refused or
-      failed hello is logged and sent again after the manager's backoff.
-      Tables: one entry in l.calls at a time.
+      Link.helloer, one goroutine per Link from its first attach to its
+      close. At a wake it makes the hello as it is now and calls; a change
+      while one is in flight is said after it. The first answer makes the
+      link Ready. A refused or failed hello is logged and said again after
+      the manager's backoff. Tables: one entry in l.calls at a time; the
+      peer's hello; the record (gotHello).
+    source:
+      - {file: internal/dundpeer/link.go, symbol: helloer}
+      - {file: internal/dundpeer/link.go, symbol: helloOnce}
     artifacts:
       - {type: decision, target: "docs/decisions.md#the-peer-link-ready-a-control-plane-one-hello-sender-carl-2026-12-27", title: "The peer link, c: one hello sender",
          relevance: "a hello per change, any number at once, let an older one land last and a refused one be lost", implies: "one in flight per link; a change while one is in flight sends again after it; a refused one is sent again"}
@@ -137,17 +137,17 @@ nodes:
          relevance: "gen and the newest hello kept", implies: "a Gen-0 hello (an older build) is always kept: a deployed dund links unchanged"}
   - id: peerRecord
     kind: store
-    status: changed
-    phase: c
+    status: current
     group: Hello
     title: "The peer's record and peers.json"
     summary: >-
       gotHello writes the hello's candidates (but hubs, this side's
       finding) into m.peers and peers.json under m.mu, then wakes the
-      keepers. Today: from the hello it was called with, after setHello
-      under l.mu, a second critical section: two hellos can write in the
-      other order and leave the older candidates. Proposed (c): gotHello
-      reads l.hello under m.mu, so the last write is the newest hello.
+      keepers. It reads l.hello under m.mu (phase c), so of two writers the
+      last writes the newest hello. Before: it wrote the hello it was
+      called with, after setHello under l.mu, a second critical section,
+      so two hellos could write in the other order and leave the older
+      candidates.
     source:
       - {file: internal/dundpeer/manager.go, symbol: gotHello}
       - {file: internal/dundpeer/store.go, symbol: SavePeers}
@@ -218,9 +218,8 @@ nodes:
     title: "l.calls: this side's requests not yet answered"
     summary: >-
       Link.Call puts the request's frame here under a new id; attach sends
-      every entry again on a new current path; a reply removes it. Today
-      this side's hello is an entry like any call; proposed (c) the
-      helloer's one hello at a time.
+      every entry again on a new current path; a reply removes it. This
+      side's hello is one entry at a time, the helloer's (phase c).
     source:
       - {file: internal/dundpeer/link.go, symbol: Call}
     artifacts:
@@ -272,7 +271,7 @@ nodes:
     summary: >-
       Link.pathDown: l.paths, l.cur nil, l.lost; with no current path the
       linger timer (30 s) starts; wakes the keeper. l.calls stays: the next
-      path sends them again. Ready stays (proposed): Up is false while no
+      path sends them again. Ready stays closed: Up is false while no
       path carries the link.
     source:
       - {file: internal/dundpeer/link.go, symbol: pathDown}
@@ -317,16 +316,13 @@ edges:
   - {from: linkUp, to: attach, kind: calls, status: current}
   - {from: linkUp, to: keeper, kind: calls, status: current}
   - {from: attach, to: calls, kind: reads, status: current}
-  - {from: attach, to: sayHello, kind: calls, status: removed, phase: c}
-  - {from: attach, to: helloer, kind: calls, status: added, phase: c}
-  - {from: sayHello, to: calls, kind: uses, status: current}
-  - {from: sayHello, to: remoteHello, kind: calls, status: current}
-  - {from: sayHello, to: peerRecord, kind: calls, status: current}
-  - {from: helloer, to: calls, kind: uses, status: added, phase: c}
-  - {from: helloer, to: remoteHello, kind: calls, status: added, phase: c}
-  - {from: helloer, to: peerRecord, kind: calls, status: added, phase: c}
-  - {from: sayHello, to: ready, kind: calls, status: current}
-  - {from: helloer, to: ready, kind: calls, status: added, phase: c}
+  - {from: attach, to: sayHello, kind: calls, status: current}
+  - {from: attach, to: helloer, kind: calls, status: current}
+  - {from: sayHello, to: helloer, kind: uses, status: current}
+  - {from: helloer, to: calls, kind: uses, status: current}
+  - {from: helloer, to: remoteHello, kind: calls, status: current}
+  - {from: helloer, to: peerRecord, kind: calls, status: current}
+  - {from: helloer, to: ready, kind: calls, status: current}
   - {from: handleHello, to: remoteHello, kind: calls, status: current}
   - {from: handleHello, to: peerRecord, kind: calls, status: current}
   - {from: upServes, to: remoteHello, kind: reads, status: current}

@@ -360,7 +360,7 @@ func (m *Manager) helloAll() {
 	links := m.linkList()
 	m.mu.Unlock()
 	for _, l := range links {
-		go l.sayHello()
+		l.sayHello()
 	}
 }
 
@@ -380,11 +380,16 @@ func (m *Manager) hello() Hello {
 		Candidates: append([]Candidate(nil), m.cands...), Gen: m.helloGen}
 }
 
-// gotHello keeps the peer's announced candidates (the hubs this side
-// found stay).
-func (m *Manager) gotHello(l *Link, h Hello) {
+// gotHello writes the peer's announced candidates into its record and
+// peers.json (the hubs this side found stay). It is the record's one
+// writer for a hello: it reads the link's newest hello (setHello keeps it
+// by Gen) under m.mu, not the hello its caller had, so of two hellos
+// handled at once the last write is the newer one's, whichever order the
+// two calls run in.
+func (m *Manager) gotHello(l *Link) {
 	m.mu.Lock()
-	if i := m.indexLocked(l.key); i >= 0 {
+	h := l.Remote()
+	if i := m.indexLocked(l.key); i >= 0 && h != nil {
 		var cs []Candidate
 		for _, c := range h.Candidates {
 			if c.Kind != KindHub { // a hub is this side's finding, never the peer's word

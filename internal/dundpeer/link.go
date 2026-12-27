@@ -210,7 +210,8 @@ type Link struct {
 	hello    *Hello
 	heard    chan struct{} // closed at the peer's first hello
 	ready    chan struct{} // closed when the peer answered this side's hello (Ready)
-	helloed  bool          // this side has said hello
+	helloed  bool          // the helloer runs (from the first attach)
+	helloDue chan struct{} // a hello to say (cap 1): the helloer's wake
 	linger   *time.Timer
 	err      error
 
@@ -224,7 +225,7 @@ func newLink(m *Manager, pub ed25519.PublicKey, sid, peerSID []byte) *Link {
 	ctx, cancel := context.WithCancel(m.ctx)
 	return &Link{m: m, key: keyString(pub), pub: pub, sid: sid, peerSID: peerSID,
 		paths: map[*path]bool{}, calls: map[uint64]*call{}, inflight: map[uint64]bool{}, answered: map[uint64]Envelope{},
-		ctx: ctx, cancel: cancel, done: make(chan struct{}), heard: make(chan struct{}), ready: make(chan struct{})}
+		ctx: ctx, cancel: cancel, done: make(chan struct{}), heard: make(chan struct{}), ready: make(chan struct{}), helloDue: make(chan struct{}, 1)}
 }
 
 // Done is closed when the link goes down for good.
@@ -405,7 +406,8 @@ func (l *Link) attach(p *path) bool {
 		l.retire(p)
 	}
 	if hello {
-		go l.sayHello()
+		go l.helloer()
+		l.sayHello()
 	}
 	l.m.changed()
 	return true
@@ -668,28 +670,69 @@ func (l *Link) Call(ctx context.Context, typ string, body any) (json.RawMessage,
 	}
 }
 
-// sayHello sends this side's hello; the first answer makes the link
-// Ready.
+// sayHello has the link's helloer say this side's hello as it is now.
+// One hello is in flight per link at a time: asked while one is, the
+// helloer says the newer one after it. Asked before the first attach, it
+// is said then.
 func (l *Link) sayHello() {
+	select {
+	case l.helloDue <- struct{}{}:
+	default: // one is due already: it is made when it is sent
+	}
+}
+
+// helloer is the link's one hello sender, from its first attach until it
+// closes. The first answer makes the link Ready. A hello refused or
+// failed (the peer's error, a bad answer) is logged and said again after
+// the manager's backoff: until it is answered the peer has an old name or
+// old candidates, and the link is not Ready.
+func (l *Link) helloer() {
+	for n := 0; ; {
+		select {
+		case <-l.helloDue:
+		case <-l.ctx.Done():
+			return
+		}
+		err := l.helloOnce()
+		if err == nil {
+			n = 0
+			continue
+		}
+		if l.ctx.Err() != nil {
+			return
+		}
+		d := l.m.backoff(n)
+		n++
+		l.m.logf("peer %s: hello: %v; said again in %s", l.Peer().Name, err, d)
+		t := time.NewTimer(d) // the retry's pace, not a wait for an event
+		select {
+		case <-t.C:
+		case <-l.ctx.Done():
+			t.Stop()
+			return
+		}
+		l.sayHello()
+	}
+}
+
+// helloOnce says this side's hello and keeps the answer, the peer's hello.
+func (l *Link) helloOnce() error {
 	b, err := l.Call(l.ctx, ReqHello, l.m.hello())
 	if err != nil {
-		if l.ctx.Err() == nil {
-			l.m.logf("peer %s: hello: %v", l.Peer().Name, err)
-		}
-		return
+		return err
 	}
 	var h Hello
 	if err := json.Unmarshal(b, &h); err != nil {
-		l.m.logf("peer %s: hello's answer: %v", l.Peer().Name, err)
-		return
+		return fmt.Errorf("its answer: %w", err)
 	}
 	if l.setHello(h) {
-		l.m.gotHello(l, h)
+		l.m.gotHello(l)
 	}
 	if l.markReady() {
 		l.m.changed()
 		l.m.wakeAll() // a ready link may be a hub to a peer that had none
 	}
+	return nil
 }
 
 // helloReq is the peer's hello, in the read loop: it is kept before the
@@ -709,7 +752,7 @@ func (l *Link) helloReq(e Envelope) {
 		r.Body, _ = json.Marshal(l.m.hello())
 		_ = l.writeEnv(r) // no path: the peer sends it again on the next
 		if kept {
-			l.m.gotHello(l, h)
+			l.m.gotHello(l)
 		}
 	}()
 }

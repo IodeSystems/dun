@@ -416,11 +416,19 @@ any version.
   Ready, can come first: it waits for the hello until the link closes. No
   timer: the 5 s `helloWait` is gone.
 
-- `gen` counts the hellos the sender has made. Hellos (and their replies,
-  each a hello too) are answered on their own goroutines, so one made
-  before the candidates changed can land after the one that says the
-  change; a link keeps the hello with the highest `gen`, and only a kept
-  one updates the peer's record. No `gen` (an older build): always kept.
+- One hello is in flight per link (2026-12-27): the link's helloer says
+  it at the first attach and at a name or candidates change; a change
+  while one is in flight is said after it, as it is then. A hello refused
+  or failed is logged and said again after the backoff (1 s doubling to
+  a minute); before, its error was dropped and the change lost until the
+  next.
+- `gen` counts the hellos the sender has made. A hello and the reply to
+  the peer's (each a hello) can still cross, and an older build sends
+  several at once, so one made before the candidates changed can land
+  after the one that says the change; a link keeps the hello with the
+  highest `gen`. The peer's record and peers.json are written from the
+  link's kept hello under the manager's lock, so the last write is the
+  newest. No `gen` (an older build): always kept.
 
 - The two use the highest version both ranges hold (this build: 2..2).
   With none, the link is up for hello only ("linked, needs upgrade"), and

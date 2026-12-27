@@ -3,21 +3,21 @@ sequenceDiagram
   participant A as a (Link, link.go)
   participant B as b (Link, link.go)
   rect rgb(251, 227, 225)
-  Note over A,B: Today: Up at attach; each hello an ordinary request, in any order
+  Note over A,B: Before (to 2026-12-27): Up at attach; each hello an ordinary request, in any order
   A->>A: attach: l.cur set, Up() true; go sayHello()
   B->>B: attach: Up() true; go sayHello()
   B->>A: peer.hello id 1 (b's calls; a slot in a's inflight)
   A->>A: setHello: Serves() true, Remote() set
   A-->>B: reply (kept in a's answered)
   Note over A: a's callers see Up and Serves: a sends work now
+  A->>B: peer.hello id 1 (a's goroutine)
+  Note over B: a's hello in b's handler: one of b's 64 inflight slots while gotHello writes peers.json
   A->>B: test.block x64 (a's calls)
-  Note over B: a's hello still in b's handler, in one of b's 64 inflight slots (gotHello writes peers.json)
   B-->>A: the 64th: "64 requests from you are running here"
-  A->>B: peer.hello id 1 (late: a's own goroutine)
-  B-->>A: reply
+  B-->>A: the hello's reply: b runs 63, the test waits for 64
   end
   rect rgb(223, 245, 227)
-  Note over A,B: Proposed: Ready when a's hello is answered; hello takes no slot and no cache
+  Note over A,B: Now: Ready when a's hello is answered; hello takes no slot and no cache
   A->>A: attach: a path, not Ready; the helloer sends
   A->>B: peer.hello (the helloer: one in flight per link)
   B->>B: read loop: setHello (before the next frame); reply on a goroutine, no slot
