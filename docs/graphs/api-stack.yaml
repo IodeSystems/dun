@@ -1,0 +1,759 @@
+name: api-stack
+kind: structure
+title: "dun's API stack: today, and the move to gat"
+summary: >-
+  Every hop a call crosses, desk to gateway to dund to engine and dund to
+  dund, with its protocol, transport, auth and typing (docs/notes/api-stack.md
+  has the table). Today: ACP JSON-RPC over a WebSocket per agent, 51
+  host-scoped and 9 top-level hand-written HTTP routes in internal/acpgw
+  with hand-written TS types, five plain WebSockets, host-wide pushes on the
+  ACP socket, /_sys/* inside the tunnel, NDJSON proto on dund's unix
+  socket, and dundpeer's sealed envelope with a request type per call. The
+  change (Carl 2026-12-27: "trust link for transport and gwag/gat for
+  API"; "Dunpeer should follow"): the trust link carries bytes and stays as
+  it is; the gateway's own API moves to gat (one schema, a generated TS
+  client, batched queries, one subscription); ACP keeps the conversation;
+  dundpeer keeps its link layer and carries gat's Connect calls in one
+  request type, peer.rpc. Phases a to g, each releasable alone, old beside
+  new.
+
+nodes:
+  # ---- desk (browser)
+  - id: deskCalls
+    kind: component
+    status: changed
+    phase: b
+    group: Desk
+    title: "The desk's fetch callers and their hand-written types"
+    summary: >-
+      api() in store.ts and 34 other files call gwFetch 59 times, mostly
+      at hostPath(host, route): /h/<host>/agents, sessions, model, plans,
+      usage, …; each answer is typed by hand (hosts.ts AgentInfo and the
+      rest). No codegen anywhere in desk/. Change: route by route, the
+      caller uses the generated client (deskApi) when the host serves
+      /api/, else the old route (phases b, d).
+    source:
+      - {file: desk/src/store.ts, text: "async function api(path: string, init?: RequestInit)"}
+      - {file: desk/src/store.ts, text: "import { gwFetch } from \"./net\""}
+      - {file: desk/src/hosts.ts, symbol: hostPath}
+      - {file: desk/src/hosts.ts, text: "export interface AgentInfo"}
+      - {file: desk/src/net.ts, symbol: gwFetch}
+    artifacts:
+      - {type: code, target: "internal/acpgw/server.go#AgentInfo", title: "AgentInfo: the Go struct the TS interface copies by hand",
+         relevance: "every answer has a Go struct and a TS copy that nothing checks against it", implies: "a generated client removes the copy; until then a field renamed in Go breaks the desk silently"}
+      - {type: doc, target: "docs/product.md#tenets", title: "Tenet 9, Instant",
+         relevance: "the first load is a fetch per route per host", implies: "one batched document per host is the change's measurable gain: time to first screen"}
+  - id: deskAcp
+    kind: component
+    status: current
+    group: Desk
+    title: "AcpConn: ACP JSON-RPC over a WebSocket"
+    summary: >-
+      One connection per agent per host, /h/<host>/a/<agent>/acp, one
+      JSON-RPC message per text frame, initialize first; hand-written
+      types. It carries the conversation (session/*), dun's own extensions
+      (_dun/*, 18 names) and the gateway's (_dunacp/*, 23 names), among them
+      host-wide pushes: _dunacp/sessions, _dun/model, _dunacp/trust, sent to
+      a connection whose initialize set _meta["dunacp/sessions"].
+    source:
+      - {file: desk/src/acp.ts, symbol: AcpConn}
+      - {file: desk/src/acp.ts, symbol: agentURL}
+    artifacts:
+      - {type: code, target: "internal/acpgw/sidebar.go#wantsSide", title: "wantsSide: a connection gets the pushes only if it asked",
+         relevance: "the pushes are opt-in per connection", implies: "a new desk stops asking and subscribes on gat instead; an old desk keeps asking and keeps getting them: no version check needed"}
+  - id: deskSockets
+    kind: component
+    status: current
+    group: Desk
+    title: "The desk's other WebSockets"
+    summary: >-
+      /term/ws and /term/shell/ws (terminal output, JSON-RPC notes and
+      bytes), /fs/ws (the file hub: JSON-RPC both ways, the gateway asks a
+      desk for its buffer), /browser/windows/<id>/ws (cobrowsing frames),
+      /forward/ (port-forward bytes). Each its own framing, typed by hand.
+      These stay: gat has no raw byte streams and no server-to-client
+      request.
+    source:
+      - {file: desk/src/term/AgentTerm.tsx, text: "import { gwSocket } from \"../net\""}
+      - {file: desk/src/editor/buffers.ts, text: "import { gwSocket } from \"../net\""}
+      - {file: desk/src/browser/BrowserTile.tsx, text: "gwSocket"}
+      - {file: desk/src/preview/forward.ts, text: "gwSocket"}
+    artifacts:
+      - {type: ref, target: "~/local/src/iodesystems/gwag/docs/gat.md", title: "gat: typed messages only; client-streaming and bidi refused",
+         relevance: "terminals, forwards and cobrowsing are byte streams; the file hub's gateway asks the desk", implies: "they stay plain WebSockets on the same trust link; only their open/list calls (POST /term/shell, GET /browser/windows) can move"}
+  - id: deskNet
+    kind: component
+    status: current
+    group: Desk
+    title: "gwFetch and gwSocket: every call's one door"
+    summary: >-
+      net.ts: on the host's own desk, fetch and WebSocket to the origin;
+      in the hostless app, hfetch and hsocket through the tunnel to the
+      host. Every desk call passes here, so anything layered on these two
+      (a GraphQL POST, a graphql-transport-ws socket) rides every path
+      unchanged.
+    source:
+      - {file: desk/src/net.ts, symbol: gwFetch}
+      - {file: desk/src/net.ts, symbol: gwSocket}
+    artifacts:
+      - {type: doc, target: "docs/relay.md#the-tunnel", title: "The tunnel",
+         relevance: "the hostless desk's calls are HTTP and WS streams in the tunnel", implies: "the API on gat needs no transport work: its POST and its socket are a stream like any other"}
+  - id: deskTunnel
+    kind: component
+    status: current
+    group: Trust link
+    title: "The desk's tunnel: Noise_IK over relay, loopback or WebRTC"
+    summary: >-
+      relay/app.ts hfetch and hsocket open tunnel streams (kind http or
+      ws) on a HostTunnel: securelink's Noise_IK session, resumed across a
+      path change; paths relay, direct (loopback) and webrtc (rtc.ts, the
+      offer sent as POST /_sys/rtc inside the tunnel). Auth: the device's
+      static key, on the system's signed list.
+    source:
+      - {file: desk/src/relay/app.ts, symbol: hfetch}
+      - {file: desk/src/relay/app.ts, symbol: hsocket}
+      - {file: desk/src/relay/tunnel.ts, symbol: HostTunnel}
+      - {file: desk/src/relay/pair.ts, symbol: pairContext}
+    artifacts:
+      - {type: doc, target: "docs/relay.md#where-the-desks-code-comes-from", title: "Where the desk's code comes from",
+         relevance: "the hostless desk is a static, versioned bundle that talks to gateways of any version", implies: "an old desk meets a new gateway and a new desk an old one: every phase works both ways"}
+  # ---- trust link (host side)
+  - id: relay
+    kind: service
+    status: current
+    group: Trust link
+    title: "The relay: mailboxes, opaque frames"
+    summary: >-
+      internal/relay: WebSocket mailboxes; a host claims its mailbox by
+      signing a challenge (Ed25519); devices connect by mailbox id; frames
+      forwarded unread (Noise, or CPace under pairing). Also matches a
+      pairing's two sides by nameplate.
+    source:
+      - {file: internal/relay/relay.go, symbol: New}
+      - {file: internal/relay/relay.go, symbol: Handles}
+      - {file: internal/pairing/pairing.go, symbol: ClaimerExchange}
+    artifacts:
+      - {type: doc, target: "docs/relay.md#the-tunnel", title: "The tunnel",
+         relevance: "the relay sees no content", implies: "nothing of the API change touches it"}
+  - id: hostlink
+    kind: service
+    status: current
+    group: Trust link
+    title: "hostlink: the host's side of the tunnel"
+    summary: >-
+      Link.handle: a device's stream of kind http goes to /_sys/* here or
+      to the local gateway with the gateway's token (proxyHTTP); kind ws to
+      proxyWS (the token subprotocol becomes a Bearer header). Another host
+      may only POST /_sys/gossip. The WebRTC answerer (rtcpath) and the
+      loopback listener feed the same tunnel.Server.
+    source:
+      - {file: internal/hostlink/hostlink.go, text: "func (l *Link) handle(st *tunnel.Stream, peer []byte)"}
+      - {file: internal/hostlink/hostlink.go, text: "\"Authorization\": {\"Bearer \" + l.Token}"}
+      - {file: internal/hostlink/rtc.go, text: "func (l *Link) newAnswerer() *rtcpath.Answerer"}
+      - {file: internal/tunnel/mux.go, symbol: OpenMsg}
+    artifacts:
+      - {type: code, target: "internal/tunnel/mux.go#OpenMsg", title: "OpenMsg: kind http or ws, method, path, headers",
+         relevance: "the tunnel carries HTTP requests and WebSockets, not an API", implies: "it is the trust link's transport as Carl means it: gat's POST and socket pass through it unchanged"}
+  - id: sysApi
+    kind: endpoint
+    status: current
+    group: Trust link
+    title: "/_sys/*: the system's calls, inside the tunnel"
+    summary: >-
+      About 20 hand-written routes served by hostlink itself, not the
+      gateway: list, paths, rtc, change (TOTP), sync, gossip, state,
+      history, draft, revoke, rename, propose, approve, challenge,
+      passkey/register, unlock, lock, isolation, keypart/*. JSON over the
+      tunnel stream; desk/src/relay/syscalls.ts types them by hand.
+    source:
+      - {file: internal/hostlink/hostlink.go, symbol: serveSys}
+      - {file: internal/hostlink/sys.go, text: "\"/_sys/approve\""}
+    artifacts:
+      - {type: doc, target: "docs/notes/api-stack.md#open-questions", title: "Open question: /_sys/* on gat",
+         relevance: "a second hand-written API, below the gateway, answered before the gateway's auth", implies: "out of the first increments; it could be a second gat service in hostlink later, kept apart from the gateway's"}
+  - id: trust
+    kind: service
+    status: current
+    group: Trust link
+    title: "Host trust: trust runs and the split key"
+    summary: >-
+      hosttrust: the gateway embeds agentkit's trust Authority; a
+      privileged step is a trust run of a pinned script, approved in the
+      desk and signed by the device. trustkp: the split key's ceremonies
+      (keypart). Their HTTP is /host/trust, /host/trust/{ask,approve,deny} and /_sys/keypart/*;
+      their events are the _dunacp/trust push.
+    source:
+      - {file: internal/hosttrust/service.go, symbol: OpenWith}
+      - {file: internal/trustkp/trustkp.go, symbol: Setting}
+    artifacts:
+      - {type: decision, target: "docs/decisions.md#the-web-client-dunds-remote-access-and-the-native-app-are-removed-carl-2026-12-12", title: "dundapi removed (2026-12-12)",
+         relevance: "trust's routes were built after dundapi was gone, on hand-written HTTP", implies: "its desk-facing reads and the trust event move with the gateway's (phases b, c); its root-side protocol (agentkit trust exec) does not"}
+  # ---- the gateway (dun-acp)
+  - id: gwMux
+    kind: route
+    status: current
+    group: dun-acp gateway
+    title: "Server.ServeHTTP: routes, /h/<host>/, the gate"
+    summary: >-
+      hostRoute and setupRoute register 51 host-scoped routes (served bare,
+      at /h/<self>/, relayed at /h/<other>/); 9 more top-level (/hosts,
+      /login, /auth/, /desks, /favorites, /pinned, /opened, /debug/, the
+      desk). Each handler calls s.gate: origin check, then the token
+      (Bearer, the dun-acp.token. subprotocol, the dun_acp_token cookie) or
+      an OIDC session cookie (dun_acp_session).
+    source:
+      - {file: internal/acpgw/server.go, text: "func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request)"}
+      - {file: internal/acpgw/server.go, symbol: gate}
+      - {file: internal/acpgw/hosts.go, text: "func (s *Server) hostRoute(pattern string, serve http.HandlerFunc)"}
+      - {file: internal/acpgw/hosts.go, symbol: serveHost}
+      - {file: internal/acpgw/signin.go, symbol: sessionOf}
+    artifacts:
+      - {type: doc, target: "docs/dun-acp.md#adding-a-host-scoped-route", title: "Adding a host-scoped route",
+         relevance: "a route is one line in NewServer and is relayed to other hosts for free", implies: "gat mounts as one host-scoped route, /api/: /h/<host>/api/graphql relays to that host's gat with no new relay code"}
+  - id: gwRoutes
+    kind: endpoint
+    status: changed
+    phase: b
+    group: dun-acp gateway
+    title: "The hand-written routes (JSON over HTTP)"
+    summary: >-
+      agents, sessions, plans, plans/living/*, model, usage, host, shares,
+      projects, reviews, asks/yours, push, background, updates, setup,
+      models, … Each parses its query or body by hand and writes JSON
+      (writeJSON). No schema, no batching, no generated client. Change:
+      each becomes a gat operation whose handler is the function the route
+      calls, both mounted until phase g (reads b, writes d).
+    source:
+      - {file: internal/acpgw/sessions.go, symbol: serveSessions}
+      - {file: internal/acpgw/plans.go, symbol: servePlans}
+      - {file: internal/acpgw/model.go, symbol: serveModel}
+      - {file: internal/acpgw/hostinfo.go, symbol: serveHostInfo}
+      - {file: internal/acpgw/living.go, symbol: liveRoutes}
+      - {file: internal/acpgw/shares.go, symbol: relayShare}
+      - {file: internal/acpgw/trust.go, text: "s.trust.Run(ctx, body.ID, nil)"}
+    artifacts:
+      - {type: ref, target: "~/local/src/iodesystems/gwag/gw/gat/register.go", title: "gat.Register: huma.Register plus in-process dispatch",
+         relevance: "an op is a huma operation with Go input and output types", implies: "a route's handler splits into a typed function (the op) and the old route's parse-and-write around it; one function, two mounts"}
+  - id: gwAcp
+    kind: endpoint
+    status: changed
+    phase: c
+    group: dun-acp gateway
+    title: "/a/<agent>/acp: ACP to the desk, with the gateway's extensions"
+    summary: >-
+      serveACP upgrades to a WebSocket and joins it to the agent's process.
+      The gateway adds desk-only methods (_dunacp/session/archive,
+      unarchive, delete, close_empty, leave, stop_all, downstream,
+      restart_engine, stop_engine) and notes, host-wide (_dunacp/sessions
+      by pushSide, _dun/model, _dunacp/trust) and per session (prompt_*,
+      form*, window, loop, browser, session_mark, agent_exited). Change:
+      the host-wide notes go to the hostEvents subscription (c) and the
+      session-admin methods become mutations (d); both stay served on ACP
+      for an old desk until g. The conversation and the per-session notes
+      stay on ACP.
+    source:
+      - {file: internal/acpgw/server.go, symbol: serveACP}
+      - {file: internal/acpgw/sidebar.go, symbol: pushSide}
+      - {file: internal/acpgw/model.go, text: "const noteModel = \"_dun/model\""}
+      - {file: internal/acpgw/archive.go, text: "methodArchive   = \"_dunacp/session/archive\""}
+      - {file: internal/acpgw/trust.go, text: "const noteTrust = \"_dunacp/trust\""}
+    artifacts:
+      - {type: sequence, target: docs/graphs/seq/api-stack-desk.mmd, title: "The desk's first load and pushes, today and proposed",
+         relevance: "the host-wide pushes ride every ACP socket the desk opens", implies: "the subscription replaces them for a desk that asks; ACP is then the conversation and nothing else of the desk's"}
+  - id: gwSockets
+    kind: endpoint
+    status: current
+    group: dun-acp gateway
+    title: "Terminals, the file hub, cobrowsing, forwards, previews"
+    summary: >-
+      serveTerm (/term/ws, /term/shell/ws), the file hub (/fs/ws), the
+      browser (/browser/…/ws, video, CDP), serveForward (/forward/), and
+      /preview/ content. gorilla WebSockets, each with its own framing.
+      They stay: byte streams and a hub that asks the desk.
+    source:
+      - {file: internal/acpgw/term.go, symbol: serveTerm}
+      - {file: internal/acpgw/fshub.go, text: "The hub behind /fs/ws"}
+      - {file: internal/acpgw/browserhttp.go, symbol: serveBrowser}
+      - {file: internal/acpgw/forward.go, symbol: serveForward}
+    artifacts:
+      - {type: ref, target: "~/local/src/iodesystems/gwag/gw/gat/huma_middleware.go", title: "gat in-process calls get no body reader or multipart",
+         relevance: "an op that streams a raw body does not work through GraphQL or gRPC", implies: "/fs/ file bytes, images and uploads stay plain HTTP routes beside gat"}
+  - id: agentProc
+    kind: service
+    status: current
+    group: dun-acp gateway
+    title: "The agent's process: ACP over stdio"
+    summary: >-
+      Agent.spawnExe runs the agent's command (dun acp, or another ACP
+      agent) with ACP JSON-RPC on its stdin and stdout; the gateway
+      multiplexes the desk's connections onto it. For an agent that is not
+      dun it grants an mcpx token and socket (DUN_CTL).
+    source:
+      - {file: internal/acpgw/agent.go, symbol: spawnExe}
+      - {file: internal/acpgw/agent.go, text: "cmd := exec.Command(command, args...)"}
+    artifacts:
+      - {type: doc, target: "docs/product.md#known-future-design-for-it-now", title: "Agents that are not dun",
+         relevance: "the gateway speaks ACP to any agent", implies: "ACP stays the agent protocol; gat is only the gateway's own API"}
+  - id: gwMcp
+    kind: endpoint
+    status: current
+    group: dun-acp gateway
+    title: "The gateway's MCP for agents: /sys/mcp, /msg/mcp, mcpx"
+    summary: >-
+      Streamable HTTP MCP servers at /sys/mcp, /sys/structure/mcp and
+      /msg/mcp, bound to a session by a per-session secret (Bearer); the
+      mcpx socket answers dunctl mcp with a per-process token. Standard
+      MCP: stays.
+    source:
+      - {file: internal/acpgw/sysmcp.go, symbol: serveSysMCP}
+      - {file: internal/acpgw/mcpx.go, text: "func (h *mcpxHub) listen() string"}
+    artifacts:
+      - {type: doc, target: "docs/notes/api-stack.md", title: "Inventory: dund and the gateway to tools",
+         relevance: "MCP is the agents' tool protocol", implies: "not an API of dun's own: out of the change"}
+  - id: gwDund
+    kind: service
+    status: current
+    group: dun-acp gateway
+    title: "The gateway to dund: a dial per command"
+    summary: >-
+      dundAsk dials dund's unix socket per call, writes one proto Command
+      (NDJSON, v1) and reads Events to the ack; followModel holds one open
+      for model_subscribe; listDund runs `dun sessions --all --json`; the
+      share control API is HTTP on dund's loopback listener (shareroute).
+      Auth: the socket's 0600 mode and the peer's uid.
+    source:
+      - {file: internal/acpgw/msg.go, symbol: dundAsk}
+      - {file: internal/acpgw/model.go, symbol: startModel}
+      - {file: internal/acpgw/dundsessions.go, symbol: listDund}
+    artifacts:
+      - {type: doc, target: "docs/notes/api-stack.md#open-questions", title: "Open question: dund's socket on gat",
+         relevance: "the gateway's dundAsk calls are RPCs on an event protocol", implies: "left as it is: same machine, same build pair, versioned by proto.Version; revisit after phase g"}
+  # ---- dund and the engine
+  - id: acpBridge
+    kind: service
+    status: current
+    group: dund
+    title: "dun acp: ACP on stdio to proto on dund's socket"
+    summary: >-
+      internal/acp Serve: ACP from the gateway or an editor on stdio; for
+      each session a link to dund over its unix socket, proto commands and
+      events (seq, epoch, resume by Subscribe). _dun/* extensions are
+      dund's commands surfaced in ACP.
+    source:
+      - {file: internal/acp/server.go, text: "func Serve(in io.Reader, out io.Writer, dial func() (net.Conn, error)"}
+    artifacts:
+      - {type: doc, target: "docs/notes/api-stack.md", title: "ACP: what stays",
+         relevance: "ACP is the standard other clients speak to dun acp", implies: "nothing moves out of it below the gateway"}
+  - id: dundSock
+    kind: service
+    status: current
+    group: dund
+    title: "dund's unix socket: proto NDJSON"
+    summary: >-
+      One protocol on every local hop: a Command {v, cid, session, type,
+      …} and Events {v, session, seq, epoch, ts, type, re?, …}; 170 frame
+      types registered in proto/; an unknown type decodes to a map; a v
+      mismatch is refused. Clients: dun acp, the TUI, the gateway, dunctl's
+      dund commands.
+    source:
+      - {file: internal/dundcli/cli.go, text: "net.Listen(\"unix\", sock)"}
+      - {file: proto/proto.go, symbol: CheckVersion}
+    artifacts:
+      - {type: code, target: "proto/proto.go#Version", title: "proto.Version: when to bump",
+         relevance: "the local protocol's compatibility rule", implies: "gat does not replace it: it is an event log with resume, not request and reply"}
+  - id: engineLink
+    kind: service
+    status: current
+    group: dund
+    title: "dund to its engines; the engine's ctl socket"
+    summary: >-
+      dund dials an engine's own unix socket (--listen) and carries the
+      same proto frames, acked every 64 events or 1 MiB; the engine
+      outlives dund's restart and is adopted. The engine's harness serves
+      internal/ctl (one JSON line each way: {id, method, token, params}) to
+      dunctl in the model's bash.
+    source:
+      - {file: internal/dund/enginelink.go, text: "dund's half of the engine link"}
+      - {file: internal/ctl/ctl.go, symbol: Listen}
+    artifacts:
+      - {type: doc, target: "docs/notes/api-stack.md", title: "Inventory",
+         relevance: "local, same-build process links", implies: "out of the change"}
+  - id: dundMcp
+    kind: service
+    status: current
+    group: dund
+    title: "dund to tools: MCP gateway, mcp socket, mcpx"
+    summary: >-
+      dund's MCP gateway shares one connection per server across engines
+      (mcp_share); the mcp socket serves mcp.* for a shell (named API
+      token, SO_PEERCRED); the mcpx daemon keeps each server's auth.
+    source:
+      - {file: internal/dund/mcpsock.go, text: "dund's mcp socket"}
+      - {file: internal/mcpx/daemon.go, symbol: New}
+    artifacts:
+      - {type: doc, target: "docs/notes/api-stack.md", title: "Inventory",
+         relevance: "MCP is the tools' protocol", implies: "out of the change"}
+  - id: hostshare
+    kind: service
+    status: current
+    group: dund
+    title: "hostshare: providers and MCP servers shared over the peer link"
+    summary: >-
+      share.list (a request) and share.http (a stream: one HTTP exchange,
+      tagged H, B, E messages) on the peer link; a loopback listener for
+      this host's processes (/p/, /m/) and the gateway's control API
+      (/share/).
+    source:
+      - {file: internal/hostshare/host.go, text: "c.Peers.Handle(ReqList, h.listHandler)"}
+      - {file: internal/hostshare/wire.go, text: "StreamHTTP = \"share.http\""}
+      - {file: internal/hostshare/user.go, text: "/share/…"}
+    artifacts:
+      - {type: doc, target: "docs/multi-host.md#sharing-providers-and-mcp-servers-built-2026-12-15", title: "Sharing providers and MCP servers",
+         relevance: "share.http already carries HTTP over a peer stream", implies: "the precedent for peer.rpc: an http.Handler served through the link"}
+  # ---- dund to dund
+  - id: dundWeb
+    kind: route
+    status: current
+    group: dund to dund
+    title: "dund's HTTP listener: /peer and /healthz"
+    summary: >-
+      The WebSocket transport's listener (ws, wss through a TLS proxy). No
+      token: the handshake is the authentication.
+    source:
+      - {file: internal/dundcli/web.go, symbol: webHandler}
+      - {file: internal/dundcli/web.go, text: "mux.Handle(\"GET \"+peerPath, peer)"}
+    artifacts:
+      - {type: doc, target: "docs/multi-host.md#transports", title: "Transports",
+         relevance: "ws, hub-forwarded and relay transports carry the same sealed frames", implies: "the trust link for dunds is this layer; gat sits above the envelope, never on /peer"}
+  - id: peerLink
+    kind: service
+    status: current
+    group: dund to dund
+    title: "dundpeer's link layer"
+    summary: >-
+      Identity (ed25519), pairing (a short code), the handshake (hs.*,
+      version 3), sealing (ChaCha20-Poly1305 per direction), the Envelope
+      {id, re, type, body, error, more}, paths and candidates, the keeper,
+      Ready, peer.hello (caps, versions, gen), peer.ping, the inflight and
+      control caps, the reply cache, Link.Call (sent again on a new path,
+      same id) and streams (st.*, closed on a lost path). Stays whole.
+    source:
+      - {file: internal/dundpeer/link.go, symbol: Call}
+      - {file: internal/dundpeer/link.go, symbol: Ready}
+      - {file: internal/dundpeer/link.go, symbol: Serves}
+      - {file: internal/dundpeer/link.go, symbol: dispatch}
+      - {file: internal/dundpeer/manager.go, text: "func (m *Manager) ServeHTTP("}
+      - {file: internal/dundpeer/manager.go, text: "func (m *Manager) Handle(typ string, h Handler)"}
+    artifacts:
+      - {type: decision, target: "docs/decisions.md#the-peer-link-ready-a-control-plane-one-hello-sender-carl-2026-12-27", title: "The peer link: Ready, a control plane, one hello sender",
+         relevance: "the link's own setup and control requests were just separated from the peer's work", implies: "peer.rpc is the peer's work: it takes the 64 work slots and the reply cache, never the control cap"}
+      - {type: sequence, target: docs/graphs/seq/api-stack-peer.mmd, title: "A peer call: today, and as peer.rpc",
+         relevance: "how a gat call rides Link.Call and a stream", implies: "a unary call keeps the link's resend and reply cache; a streaming call has a stream's limits"}
+  - id: peerReqs
+    kind: service
+    status: changed
+    phase: f
+    group: dund to dund
+    title: "The peer's request types"
+    summary: >-
+      peer.list and fwd.open (a hub), st.open (a stream), share.list and
+      share.http (hostshare), test.*; Stage 2b's session and engine calls
+      are planned. Each a string type and a Go struct body, registered by
+      Manager.Handle. Change: share.list, peer.list and every new call
+      become gat operations reached by peer.rpc (f); fwd.open, st.open and
+      share.http stay: they are carriers (a forwarded transport, a stream,
+      a foreign HTTP exchange), not API.
+    source:
+      - {file: internal/dundpeer/forward.go, text: "ReqFwdOpen  = \"fwd.open\""}
+      - {file: internal/dundpeer/forward.go, text: "ReqPeerList = \"peer.list\""}
+      - {file: internal/dundpeer/stream.go, text: "ReqStreamOpen = \"st.open\""}
+      - {file: internal/hostshare/wire.go, text: "ReqList    = \"share.list\""}
+    artifacts:
+      - {type: doc, target: "docs/multi-host.md#stage-2b-planned-addressing-and-forwarding-sessions", title: "Stage 2b: addressing and forwarding sessions",
+         relevance: "the calls that would grow the peer API most are not built yet", implies: "they are written as gat ops from the start: no old type to keep"}
+  - id: dundrelay
+    kind: service
+    status: current
+    group: dund to dund
+    title: "The dund relay: forwards sealed streams"
+    summary: >-
+      A dund-like process that admits invited dunds by key and forwards
+      already-sealed frames with the hub's fwd.* framing. It reads no
+      body: peer.rpc passes it like any request.
+    source:
+      - {file: internal/dundrelay/relay.go, text: "dundpeer.Open(dundpeer.Config{"}
+    artifacts:
+      - {type: doc, target: "docs/multi-host.md#relay-the-dund-relay-built-2026-12-11-landed-2026-12-18", title: "Relay (the dund relay)",
+         relevance: "a transport below the envelope", implies: "unchanged by the move"}
+  # ---- proposed
+  - id: gatApi
+    kind: endpoint
+    status: added
+    phase: a
+    group: Proposed
+    title: "The gateway's API on gat, at /api/"
+    summary: >-
+      One huma API and one gat.Gateway in acpgw, mounted with
+      gat.RegisterHuma under the host-scoped route /api/ (so /h/<host>/api/
+      relays, and the tunnel carries it): POST and GET /api/graphql (GET
+      upgrades to graphql-transport-ws), /api/schema/{graphql,openapi,proto},
+      and the REST paths huma gives each op. s.gate runs first, as for
+      every route; huma middleware reads the caller from the context.
+      ParallelQueries on, MaxOperations kept at 64. Phase a: one op (host
+      info) and the schema; b: the reads; d: the writes.
+    artifacts:
+      - {type: ref, target: "~/local/src/iodesystems/gwag/gw/gat/register.go", title: "gat.Register and gat.RegisterHuma",
+         relevance: "how an op registers and how the gateway mounts", implies: "gat opens no listener: every surface is an http.Handler on acpgw's mux, behind s.gate"}
+      - {type: ref, target: "~/local/src/iodesystems/gwag/gw/gat/gat.go", title: "decodeBatch, serveBatch: a JSON array of requests, @export between them",
+         relevance: "batching is one document with many fields, or an array of documents", implies: "the desk's first load per host is one POST"}
+      - {type: decision, target: "docs/decisions.md#the-web-client-dunds-remote-access-and-the-native-app-are-removed-carl-2026-12-12", title: "dundapi (huma + gat) removed with the web client",
+         relevance: "dund ran this stack from 2026-10-21 to 2026-12-12 (130aaca8 to 08e29b1f)", implies: "it is known to work in this repo; it went with its client, not for a fault of gat's"}
+  - id: gatSchema
+    kind: store
+    status: added
+    phase: a
+    group: Proposed
+    title: "The schema, committed; its diff checked"
+    summary: >-
+      The gateway's GraphQL SDL (g.GraphQLSDL) committed in the repo; a Go
+      test fails when the build's SDL differs from the file, so a schema
+      change is a reviewed diff. A field removed or retyped needs a new
+      version (RegisterHumaVersion) while a supported desk reads it. The
+      same for dund's peer schema (proto descriptors), frozen per version.
+    artifacts:
+      - {type: ref, target: "~/local/src/iodesystems/gwag/docs/versioning.md", title: "gwag: freeze each version's spec",
+         relevance: "synthesized proto field numbers follow declaration order (gw/ir/render_proto.go)", implies: "a field inserted renumbers the rest: the peer schema is frozen per version and new fields go last, or peer.rpc uses Connect's JSON codec"}
+  - id: deskApi
+    kind: component
+    status: added
+    phase: a
+    group: Proposed
+    title: "The desk's generated client"
+    summary: >-
+      graphql-codegen's client preset over the committed SDL and the desk's
+      documents: typed documents, sent by gwFetch (POST) and a
+      graphql-transport-ws client on gwSocket, so it rides the tunnel. The
+      generated files are committed and a desk test fails when they are
+      stale. Per host: used when the host's answer says it serves /api/;
+      else the old route.
+    artifacts:
+      - {type: ref, target: "~/local/src/iodesystems/gwag/examples/gat/ui/codegen.ts", title: "gat's example UI: graphql-codegen client preset",
+         relevance: "gat ships no client generator; the example uses graphql-codegen against /schema/graphql", implies: "the desk gains dev dependencies (graphql-codegen) and a small runtime (a graphql-ws client, or one written here)"}
+  - id: gatEvents
+    kind: endpoint
+    status: added
+    phase: c
+    group: Proposed
+    title: "hostEvents: one subscription per host"
+    summary: >-
+      gat.RegisterSSE: one handler serves SSE, a GraphQL subscription and a
+      gRPC server stream. Events: the side bar's rows (pushSide), the
+      model's deltas with epoch and seq (and reset), trust events. The
+      handler subscribes to the gateway's own publisher and starts from the
+      desk's (epoch, seq): gat's PubSub keeps 64 per subscriber, drops the
+      oldest and has no history, so replay is the gateway's, as /model's is
+      today.
+    artifacts:
+      - {type: ref, target: "~/local/src/iodesystems/gwag/gw/gat/sse.go", title: "RegisterSSE: one stream, three surfaces",
+         relevance: "the subscription is an op like the others", implies: "the gateway keeps its own ordering and resume (epoch, seq); gat carries the frames"}
+      - {type: ref, target: "~/local/src/iodesystems/gwag/gw/gat/pubsub.go", title: "PubSub: best effort, 64 deep, drop oldest",
+         relevance: "a slow desk loses events silently", implies: "do not put model deltas through PubSub alone: a gap must be seen (seq) and answered with a reset"}
+  - id: peerRpc
+    kind: service
+    status: added
+    phase: e
+    group: Proposed
+    title: "peer.rpc: gat's Connect calls over the link"
+    summary: >-
+      One request type: body {procedure, header, body}; the far dund runs
+      its gat Connect handler in process on a recorded request and replies
+      {status, header, body}. Unary calls ride Link.Call (Ready, resend on
+      a new path, the reply cache, the 64 work slots); server-streaming
+      calls ride OpenStream("peer.rpc"), Connect's enveloped messages in
+      st.data. Announced in hello caps; Serves("peer.rpc") picks it, else
+      the old types. Not HTTP/2 over a stream: a stream dies with its path,
+      and a call must not.
+    artifacts:
+      - {type: ref, target: "~/local/src/iodesystems/gwag/gw/gat/grpc_ingress.go", title: "RegisterGRPC: a connect-go handler per op",
+         relevance: "gat's gRPC is Connect, gRPC and gRPC-Web on an http.Handler", implies: "the Connect protocol needs no HTTP/2, so one call maps onto one Link.Call; native gRPC framing is not needed between dunds"}
+      - {type: doc, target: "docs/multi-host.md#streams-on-a-link-built-2026-12-15", title: "Streams on a link",
+         relevance: "a frame lost with a path closes the stream", implies: "a streaming RPC fails on a path change and the caller calls again with its resume point"}
+  - id: peerGat
+    kind: service
+    status: added
+    phase: f
+    group: Proposed
+    title: "dund's peer API on gat"
+    summary: >-
+      A second gat.Gateway, in dund, for peers only: share.list, peer.list,
+      and Stage 2b's session and engine calls, as huma ops. The caller is
+      the link's peer (its key and name), put in the context by peer.rpc's
+      dispatch; each op checks it as the handlers do today (hostshare's
+      offer check). Not mounted on any listener: reached only by peer.rpc.
+    artifacts:
+      - {type: doc, target: "docs/multi-host.md#hello-caps-and-versions", title: "Hello, caps and versions",
+         relevance: "caps say what a peer serves; an older dund serves no peer.rpc", implies: "the old request types stay served while a supported release calls them (phase g ends them)"}
+
+edges:
+  # desk
+  - {from: deskCalls, to: deskNet, kind: calls, status: current}
+  - {from: deskAcp, to: deskNet, kind: calls, status: current}
+  - {from: deskSockets, to: deskNet, kind: calls, status: current}
+  - {from: deskNet, to: deskTunnel, kind: calls, status: current}
+  - from: deskNet
+    to: gwMux
+    kind: calls
+    status: current
+    wire:
+      - {file: desk/src/net.ts, text: "fetch(path, init)"}
+      - {file: internal/acpgw/server.go, text: "func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request)"}
+  # trust link
+  - from: deskTunnel
+    to: relay
+    kind: calls
+    status: current
+    wire:
+      - {file: desk/src/relay/tunnel.ts, text: "The relay's WebSocket URL for the host's mailbox"}
+      - {file: internal/relay/relay.go, text: "strings.HasPrefix(path, \"/relay/\")"}
+  - from: relay
+    to: hostlink
+    kind: calls
+    status: current
+    wire:
+      - {file: internal/relay/relay.go, text: "strings.HasPrefix(path, \"/relay/\")"}
+      - {file: internal/hostlink/hostlink.go, text: "dun-acp: on the relay %s as mailbox %s"}
+  - from: deskTunnel
+    to: sysApi
+    kind: calls
+    status: current
+    wire:
+      - {file: desk/src/relay/app.ts, text: "tunnelFetch(t, \"/_sys/rtc\""}
+      - {file: internal/hostlink/hostlink.go, text: "st.Open.Path == \"/_sys/rtc\" && st.Open.Method == http.MethodPost"}
+  - {from: hostlink, to: sysApi, kind: calls, status: current}
+  - from: hostlink
+    to: gwMux
+    kind: calls
+    status: current
+    wire:
+      - {file: internal/hostlink/hostlink.go, text: "\"Authorization\": {\"Bearer \" + l.Token}"}
+      - {file: internal/acpgw/server.go, text: "func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request)"}
+  # gateway
+  - {from: gwMux, to: gwRoutes, kind: calls, status: current}
+  - {from: gwMux, to: gwAcp, kind: calls, status: current}
+  - {from: gwMux, to: gwSockets, kind: calls, status: current}
+  - {from: gwMux, to: gwMcp, kind: calls, status: current}
+  - from: gwMux
+    to: gwMux
+    kind: calls
+    status: current
+    label: "/h/<other host>/: relayed to that gateway"
+    wire:
+      - {file: internal/acpgw/hosts.go, text: "rm.relay(w, r, route, proto)"}
+      - {file: internal/acpgw/server.go, text: "func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request)"}
+  - from: gwAcp
+    to: agentProc
+    kind: calls
+    status: current
+    wire:
+      - {file: internal/acpgw/server.go, text: "func (s *Server) serveACP(w http.ResponseWriter, r *http.Request, name string)"}
+      - {file: internal/acpgw/agent.go, text: "cmd := exec.Command(command, args...)"}
+  - from: gwRoutes
+    to: trust
+    kind: calls
+    status: current
+    wire:
+      - {file: internal/acpgw/trust.go, text: "s.trust.Run(ctx, body.ID, nil)"}
+      - {file: internal/hosttrust/service.go, symbol: OpenWith}
+  - {from: gwRoutes, to: gwDund, kind: calls, status: current}
+  - from: gwRoutes
+    to: hostshare
+    kind: calls
+    status: current
+    wire:
+      - {file: internal/acpgw/shares.go, text: "f.ControlURL(path)"}
+      - {file: internal/hostshare/user.go, text: "/share/…"}
+  - from: agentProc
+    to: acpBridge
+    kind: calls
+    status: current
+    wire:
+      - {file: internal/acpgw/agent.go, text: "cmd := exec.Command(command, args...)"}
+      - {file: internal/acp/server.go, text: "func Serve(in io.Reader, out io.Writer, dial func() (net.Conn, error)"}
+  - from: agentProc
+    to: gwMcp
+    kind: calls
+    status: current
+    wire:
+      - {file: internal/acpgw/agent.go, text: "sock = a.mcpx.listen()"}
+      - {file: internal/acpgw/mcpx.go, text: "func (h *mcpxHub) listen() string"}
+  - from: gwDund
+    to: dundSock
+    kind: calls
+    status: current
+    wire:
+      - {file: internal/acpgw/msg.go, text: "d.DialContext(ctx, \"unix\", sock)"}
+      - {file: internal/dundcli/cli.go, text: "net.Listen(\"unix\", sock)"}
+  # dund
+  - from: acpBridge
+    to: dundSock
+    kind: calls
+    status: current
+    wire:
+      - {file: internal/acp/server.go, text: "dial func() (net.Conn, error)"}
+      - {file: internal/dundcli/cli.go, text: "net.Listen(\"unix\", sock)"}
+  - from: dundSock
+    to: engineLink
+    kind: calls
+    status: current
+    wire:
+      - {file: internal/dundcli/cli.go, text: "net.Listen(\"unix\", sock)"}
+      - {file: internal/dund/enginelink.go, text: "dund dials it"}
+  - from: dundSock
+    to: dundMcp
+    kind: calls
+    status: current
+    wire:
+      - {file: internal/dundcli/cli.go, text: "net.Listen(\"unix\", sock)"}
+      - {file: internal/dund/mcpsock.go, text: "dund's mcp socket"}
+  - from: hostshare
+    to: peerLink
+    kind: calls
+    status: current
+    wire:
+      - {file: internal/hostshare/host.go, text: "c.Peers.Handle(ReqList, h.listHandler)"}
+      - {file: internal/dundpeer/manager.go, text: "func (m *Manager) Handle(typ string, h Handler)"}
+  # dund to dund
+  - from: dundWeb
+    to: peerLink
+    kind: calls
+    status: current
+    wire:
+      - {file: internal/dundcli/web.go, text: "mux.Handle(\"GET \"+peerPath, peer)"}
+      - {file: internal/dundpeer/manager.go, text: "func (m *Manager) ServeHTTP("}
+  - from: peerLink
+    to: peerReqs
+    kind: calls
+    status: current
+    wire:
+      - {file: internal/dundpeer/link.go, symbol: dispatch}
+      - {file: internal/dundpeer/forward.go, text: "ReqFwdOpen  = \"fwd.open\""}
+  - from: dundrelay
+    to: peerLink
+    kind: uses
+    status: current
+    wire:
+      - {file: internal/dundrelay/relay.go, text: "dundpeer.Open(dundpeer.Config{"}
+      - {file: internal/dundpeer/link.go, symbol: Call}
+  # proposed
+  - {from: gwMux, to: gatApi, kind: calls, status: added, phase: a, label: "/api/ (a host-scoped route, behind s.gate)"}
+  - {from: gatApi, to: gwRoutes, kind: calls, status: added, phase: b, label: "each op calls the route's function"}
+  - {from: gatApi, to: gatSchema, kind: reads, status: added, phase: a}
+  - {from: deskApi, to: gatSchema, kind: reads, status: added, phase: a, label: "generated from the committed SDL"}
+  - {from: deskApi, to: deskNet, kind: calls, status: added, phase: a}
+  - {from: deskCalls, to: deskApi, kind: calls, status: added, phase: b, label: "route by route, when the host serves /api/"}
+  - {from: gatApi, to: gatEvents, kind: uses, status: added, phase: c}
+  - {from: gwAcp, to: gatEvents, kind: calls, status: added, phase: c, label: "pushSide, the model's deltas and trust events publish here too"}
+  - {from: peerLink, to: peerRpc, kind: calls, status: added, phase: e, label: "dispatch: type peer.rpc"}
+  - {from: peerRpc, to: peerGat, kind: calls, status: added, phase: f}
+  - {from: peerGat, to: peerReqs, kind: calls, status: added, phase: f, label: "share.list, peer.list: the same functions"}
+  - {from: peerGat, to: gatSchema, kind: reads, status: added, phase: f}

@@ -1,0 +1,31 @@
+sequenceDiagram
+  autonumber
+  participant D as desk (store.ts, acp.ts)
+  participant T as trust link (tunnel, relay or WebRTC; or none on the host's own desk)
+  participant G as dun-acp (acpgw)
+  participant R as another host's dun-acp (/h/<host>/)
+  rect rgb(251, 227, 225)
+  Note over D,R: Today: a fetch per route, hand-written types, host-wide pushes on each ACP socket
+  D->>T: GET /hosts
+  T->>G: the same HTTP request (hostlink proxyHTTP adds the gateway's token)
+  G-->>D: hosts
+  loop each host
+    D->>G: GET /h/<host>/agents
+    G->>R: relayed with that host's token (hosts.go remote.relay)
+    R-->>D: agents (AgentInfo, typed by hand in hosts.ts)
+    D->>G: GET /h/<host>/sessions, /model, /plans, /pinned, … (one request each)
+    D->>G: WS /h/<host>/a/<agent>/acp, initialize with _meta["dunacp/sessions"]: true
+    G-->>D: _dunacp/sessions, _dun/model, _dunacp/trust on that ACP socket
+  end
+  end
+  rect rgb(223, 245, 227)
+  Note over D,R: Proposed: one batched query per host, one subscription per host, a generated client
+  D->>T: POST /h/<host>/api/graphql [agents, sessions, model, plans, pinned, …] (one document)
+  T->>G: the same HTTP request (unchanged: the trust link carries bytes)
+  G->>G: s.gate, then gat runs each field (ParallelQueries)
+  G-->>D: one answer, typed by the generated client
+  D->>G: WS /h/<host>/api/graphql (graphql-transport-ws), subscription hostEvents(epoch, seq)
+  G-->>D: rows, model deltas, trust events; reset when the epoch changed
+  D->>G: WS /h/<host>/a/<agent>/acp, initialize without _meta["dunacp/sessions"]
+  Note over D,G: ACP carries the conversation only; an older desk still asks for the pushes there
+  end
