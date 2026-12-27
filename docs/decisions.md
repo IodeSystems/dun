@@ -12002,3 +12002,30 @@ built"). Decided while building, listed for veto:
 - **A step no row holds is its own row**, after the queue's, "site:
   Pick the logo" with "step 3 waits on you", held in the order first
   seen. It has no pin: the queue's pin orders asks.
+
+## The peer link: Ready, a control plane, one hello sender (Carl 2026-12-27)
+
+An architecture review of internal/dundpeer (aw4 i_1maw5dd7s9yk0ast3hs686)
+named the shared cause of TestInflightCap's hang, TestNetworkChangeLosesNoRequest's
+hang, e11743ff (helloWait) and both halves of e1fc3ba9: a link says it is
+usable before its own setup is done, and that setup runs as ordinary
+requests in the tables the peer's work uses. Up is true at attach; Serves
+is true at the peer's hello alone, before this side's hello is answered;
+each hello takes a slot of the peer's 64 inflight and an entry in its
+reply cache, and writes peers.json inside that slot. Carl approved the
+review's recommendation, in this order ("Yes"). The graph:
+docs/graphs/peer-link.yaml.
+
+- **a. Ready.** One per link, closed when the peer answers this side's
+  hello. The answer is the peer's hello, so both sides then hold each
+  other's. Up, Serves, Call and OpenStream wait for it. helloWait goes.
+- **b. Control requests are not the peer's work.** hello takes no inflight
+  slot and no reply cache entry; the link's other requests have their own
+  cap apart from the 64 of work.
+- **c. One hello sender per link, newest wins.** A change while a hello is
+  in flight sends again after it; a refused or failed hello is sent again,
+  its reason logged. The peer's record is written from the link's newest
+  hello under m.mu.
+- **No wire change.** peer.hello stays an ordinary request after hs.link,
+  so a deployed dund links with a new one either way. Folding hello into
+  hs.link would need a protocol bump; not done.

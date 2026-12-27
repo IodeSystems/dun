@@ -570,6 +570,7 @@ issue; work that serves no flow waits.
 | F15 | Keep what matters | from a chat's panel, the person favorites an item to the chat and another globally, renames the chat, and finds all three again from the menu and the panel |
 | F16 | Instant | opening a chat, making an ask and adding a context each show their screen at once; a message typed before the session is ready is sent when it is |
 | F17 | What is happening | from the menu the person finds what is working now, what is blocked and on what, and what finished recently, and opens any of them |
+| F18 | Another host | the person pairs a second host by its code; once it shows connected, a call to it (a shared provider) works; a call under way survives a network change or a move to a relay; a host out of reach shows offline |
 
 ## What exists, and the gaps (as of 2026-12-23)
 

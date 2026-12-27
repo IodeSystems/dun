@@ -1,0 +1,352 @@
+name: peer-link
+kind: structure
+title: "A peer link's lifecycle: handshake to close (today, and the proposal)"
+summary: >-
+  One Link (internal/dundpeer) from the handshake to its close: hs.link,
+  linkUp, attach, the hello each way, ready, a path lost, linger, closed.
+  Each step's node names the tables it reads and writes: the link's calls
+  (this side's requests not yet answered), inflight (the peer's requests
+  running here), answered (the reply cache, the last 1024), the link's
+  hello, and the peer's record in peers.json. The architecture review
+  (aw4 i_1maw5dd7s9yk0ast3hs686) found the link usable before its own setup
+  is done: Up is true at attach, Serves at the peer's hello alone, and the
+  hellos run as ordinary requests in the peer's inflight cap and reply
+  cache. The proposal, three phases, no wire change (peer.hello stays as it
+  is): a, one Ready per link; b, control requests are not the peer's work;
+  c, one hello sender per link, newest wins, one writer of the record.
+
+nodes:
+  # ---- setup
+  - id: handshake
+    kind: service
+    status: current
+    group: Setup
+    title: "Handshake (hs.open … hs.link)"
+    summary: >-
+      dialHS on the dialler, serve on the dialled side: keys, transcript,
+      the sealed hs.link with sid, path id, seq, replaces. Tables: m.conns
+      and the handshake caps (hsAcquire); none of the link's. The wire stays
+      hs: 3, proto 2..2.
+    source:
+      - {file: internal/dundpeer/handshake.go, symbol: dialHS}
+      - {file: internal/dundpeer/manager.go, symbol: serve}
+    artifacts:
+      - {type: doc, target: "docs/multi-host.md#the-handshake-version-3", title: "The handshake (version 3)",
+         relevance: "the protocol up to hs.link", implies: "nothing here changes: hello stays a request after hs.link, so a deployed dund links with a new one"}
+  - id: linkUp
+    kind: service
+    status: current
+    group: Setup
+    title: "linkUp: the path joins the peer's Link"
+    summary: >-
+      Manager.linkUp: refuses a retired sid; finds or makes the Link (a new
+      sid pair replaces the old); writes the record's LastSeen and Addr to
+      peers.json; attaches; starts the keeper. Tables: m.links, m.sids, the
+      peer record, peers.json.
+    source:
+      - {file: internal/dundpeer/manager.go, symbol: linkUp}
+    artifacts:
+      - {type: doc, target: "docs/multi-host.md#the-link-and-its-paths", title: "The link and its paths",
+         relevance: "link ids, paths, requests surviving a path change", implies: "Ready is the Link's, not the path's: a path change keeps it"}
+  - id: attach
+    kind: service
+    status: changed
+    phase: a
+    group: Setup
+    title: "attach: the path becomes current"
+    summary: >-
+      Link.attach: l.paths, l.cur; every entry of l.calls is sent again on
+      a new current path; the loser is drained. Today: Up() is true here,
+      and the first attach starts go sayHello() (l.helloed). Proposed (a):
+      a path here is not Ready; Up waits for Ready. (c): the first attach
+      starts the helloer.
+    source:
+      - {file: internal/dundpeer/link.go, symbol: attach}
+      - {file: internal/dundpeer/link.go, text: "go l.sayHello()"}
+    artifacts:
+      - {type: sequence, target: docs/graphs/seq/peer-link-setup.mmd, title: "Link setup: today and proposed",
+         relevance: "the window between attach and the hello exchange", implies: "nothing may count a link usable from attach alone"}
+  # ---- hello
+  - id: sayHello
+    kind: service
+    status: changed
+    phase: c
+    group: Hello
+    title: "sayHello: this side's hello, a request"
+    summary: >-
+      Today: go sayHello() at the first attach and again per name or
+      candidates change (helloAll), any number at once. Each is Link.Call
+      (ReqHello): an entry in this side's l.calls; on the peer a slot of its
+      64 inflight and an entry in its answered. Its error is dropped: a
+      refused hello is lost until the next change. Proposed (c): replaced
+      by the helloer.
+    source:
+      - {file: internal/dundpeer/link.go, symbol: sayHello}
+      - {file: internal/dundpeer/manager.go, symbol: helloAll}
+    artifacts:
+      - {type: issue, target: i_1maw5dd7s9yk0ast3hs686, title: "Architecture review: dundpeer, Findings 1 to 3",
+         relevance: "the hello runs as ordinary work and drops its error", implies: "one sender per link; a refused hello is sent again"}
+  - id: helloer
+    kind: service
+    status: added
+    phase: c
+    group: Hello
+    title: "The helloer: one hello in flight per link, newest wins"
+    summary: >-
+      One goroutine per Link from its first attach. A change (name,
+      candidates) marks it dirty; idle, it sends the hello as it is now; a
+      change while one is in flight sends again after it. A refused or
+      failed hello is logged and sent again after the manager's backoff.
+      Tables: one entry in l.calls at a time.
+    artifacts:
+      - {type: decision, target: "docs/decisions.md#the-peer-link-ready-a-control-plane-one-hello-sender-carl-2026-12-27", title: "The peer link, c: one hello sender",
+         relevance: "a hello per change, any number at once, let an older one land last and a refused one be lost", implies: "one in flight per link; a change while one is in flight sends again after it; a refused one is sent again"}
+  - id: handleHello
+    kind: service
+    status: changed
+    phase: b
+    group: Hello
+    title: "The peer's hello, received"
+    summary: >-
+      Today: Link.handle(ReqHello) on its own goroutine, like any request:
+      a slot of inflight while setHello and gotHello (a peers.json write)
+      run, the reply kept in answered. Proposed (b): dispatch keeps it in
+      the read loop's order (setHello before the next frame is read), then
+      replies on a goroutine: no inflight slot, no answered entry.
+    source:
+      - {file: internal/dundpeer/link.go, symbol: handle}
+      - {file: internal/dundpeer/link.go, symbol: dispatch}
+    artifacts:
+      - {type: issue, target: "i_1maw5dd7s9yk0ast3hs686", title: "Architecture review, Finding 1",
+         relevance: "the peer's hello held one of 64 slots while it wrote peers.json: TestInflightCap's 64th call was refused", implies: "hello takes no slot: the peer's 64 are all its work"}
+  - id: remoteHello
+    kind: store
+    status: current
+    group: Hello
+    title: "l.hello and heard: the peer's newest hello"
+    summary: >-
+      Link.setHello keeps the hello with the highest Gen (0, an older
+      build: always kept); heard is closed at the first. Remote, Version,
+      NeedsUpgrade and Serves read it.
+    source:
+      - {file: internal/dundpeer/link.go, symbol: setHello}
+      - {file: internal/dundpeer/link.go, symbol: Remote}
+    artifacts:
+      - {type: doc, target: "docs/multi-host.md#hello-caps-and-versions", title: "Hello, caps and versions",
+         relevance: "gen and the newest hello kept", implies: "a Gen-0 hello (an older build) is always kept: a deployed dund links unchanged"}
+  - id: peerRecord
+    kind: store
+    status: changed
+    phase: c
+    group: Hello
+    title: "The peer's record and peers.json"
+    summary: >-
+      gotHello writes the hello's candidates (but hubs, this side's
+      finding) into m.peers and peers.json under m.mu, then wakes the
+      keepers. Today: from the hello it was called with, after setHello
+      under l.mu, a second critical section: two hellos can write in the
+      other order and leave the older candidates. Proposed (c): gotHello
+      reads l.hello under m.mu, so the last write is the newest hello.
+    source:
+      - {file: internal/dundpeer/manager.go, symbol: gotHello}
+      - {file: internal/dundpeer/store.go, symbol: SavePeers}
+    artifacts:
+      - {type: issue, target: "i_1maw5dd7s9yk0ast3hs686", title: "Architecture review, Finding 3",
+         relevance: "setHello and gotHello are two critical sections: two hellos can write the record in the other order", implies: "one writer: the record comes from l.hello, read under m.mu"}
+  # ---- ready
+  - id: ready
+    kind: service
+    status: added
+    phase: a
+    group: Ready
+    title: "Ready: this side's hello answered"
+    summary: >-
+      A channel per Link, closed once the peer answered this side's hello.
+      The answer is the peer's hello, so Ready means both: the peer has
+      this side's hello, and this side has the peer's. A path change keeps
+      it. Up, Serves, Call (but hello) and OpenStream wait for it.
+    artifacts:
+      - {type: decision, target: "docs/decisions.md#the-peer-link-ready-a-control-plane-one-hello-sender-carl-2026-12-27", title: "The peer link, a: Ready",
+         relevance: "one event that says the link is usable, owned by the link", implies: "callers wait on it, not on a table or a timer; a waiter selects on Done as well"}
+  - id: upServes
+    kind: component
+    status: changed
+    phase: a
+    group: Ready
+    title: "Up, Serves, Call: what callers ask"
+    summary: >-
+      Today: Up is l.cur != nil; Serves is the peer's hello alone; Call
+      sends at once. Proposed (a): Up is a current path and Ready; Serves
+      is Ready and the cap; Call and OpenStream wait for Ready (or the
+      link's close, or ctx). The keeper's "has a path" (linkUp2) and
+      LinkedKeys stay on the path alone.
+    source:
+      - {file: internal/dundpeer/link.go, symbol: Up}
+      - {file: internal/dundpeer/link.go, symbol: Serves}
+      - {file: internal/dundpeer/link.go, symbol: Call}
+    artifacts:
+      - {type: issue, target: "i_1maw5dd7s9yk0ast3hs686", title: "Architecture review, Finding 1",
+         relevance: "Up and Serves were true before this side's hello was answered", implies: "both key off Ready; the keeper keeps its own \"has a path\""}
+  - id: callers
+    kind: component
+    status: current
+    group: Ready
+    title: "Callers that mean usable"
+    summary: >-
+      hostshare received and linkTo (Up, then Serves(peer.list)), dialCands
+      (a hub: Up and Serves(fwd.open)), fwdOpenHandler and fwdTransport
+      (the far link Up), connectVia (the hub Up), peerListHandler,
+      Manager.Peers ("connected"). Today hostshare can say "does not share
+      (an older build)" in the window before the hello.
+    source:
+      - {file: internal/hostshare/user.go, symbol: received}
+      - {file: internal/dundpeer/dial.go, symbol: dialCands}
+      - {file: internal/dundpeer/forward.go, symbol: fwdOpenHandler}
+    artifacts:
+      - {type: code, target: "internal/hostshare/user.go#received", title: "hostshare received: Up, then Serves(peer.list)",
+         relevance: "the false \"does not share (an older build)\" in the window before the hello", implies: "with Up on Ready, Serves is read only once the peer's caps are known"}
+  - id: helloWait
+    kind: service
+    status: removed
+    phase: a
+    group: Ready
+    title: "helloWait: a request before the peer's hello waits 5 s"
+    summary: >-
+      Link.handle: a request handled before the peer's hello waits on heard
+      for at most 5 s, then is refused "say peer.hello first". A wall-clock
+      wait standing in for an event (e11743ff). Proposed (a): the request
+      waits on heard until the link closes, no timer.
+    source:
+      - {file: internal/dundpeer/link.go, symbol: helloWait}
+    artifacts:
+      - {type: issue, target: "i_1maw5dd7s9yk0ast3hs686", title: "Architecture review, Load",
+         relevance: "the one timer standing in for a missing event (the e11743ff fix)", implies: "removed: a request waits on heard, which the peer's hello closes, or on the link's close"}
+  # ---- requests
+  - id: calls
+    kind: store
+    status: current
+    group: Requests
+    title: "l.calls: this side's requests not yet answered"
+    summary: >-
+      Link.Call puts the request's frame here under a new id; attach sends
+      every entry again on a new current path; a reply removes it. Today
+      this side's hello is an entry like any call; proposed (c) the
+      helloer's one hello at a time.
+    source:
+      - {file: internal/dundpeer/link.go, symbol: Call}
+    artifacts:
+      - {type: doc, target: "docs/multi-host.md#the-link-and-its-paths", title: "Requests survive a path change",
+         relevance: "every entry is sent again on a new current path", implies: "a test that counts l.calls sees the link's own hello too: tests wait on their own calls instead"}
+  - id: inflight
+    kind: store
+    status: changed
+    phase: b
+    group: Requests
+    title: "l.inflight: the peer's requests running here"
+    summary: >-
+      dispatch: an id in flight is not run again; past 64 a request is
+      refused "64 requests from you are running here". Today one cap for
+      every type, hello included. Proposed (b): two caps by type: 64 for
+      the peer's work, 16 for the link's control requests (peer.ping,
+      peer.list, fwd.open, st.open); hello takes no slot.
+    source:
+      - {file: internal/dundpeer/link.go, symbol: inflightMax}
+      - {file: internal/dundpeer/link.go, symbol: dispatch}
+    artifacts:
+      - {type: doc, target: "docs/multi-host.md#limits-before-and-after-authentication", title: "Limits before and after authentication",
+         relevance: "\"On a link, 64 of the peer's requests run at once\"", implies: "the 64 are the peer's work; control has its own 16; hello has none"}
+  - id: answered
+    kind: store
+    status: changed
+    phase: b
+    group: Requests
+    title: "l.answered: the reply cache"
+    summary: >-
+      answer keeps each reply by id (the last 1024), so a request sent
+      again on a new path gets its reply and does not run twice. Today
+      hello's replies are kept too. Proposed (b): kept only for requests
+      that must not run twice: hello, peer.ping and peer.list run again
+      instead (each answers the state now); fwd.open, st.open and the
+      peer's work stay kept.
+    source:
+      - {file: internal/dundpeer/link.go, symbol: answer}
+      - {file: internal/dundpeer/link.go, symbol: replyKeep}
+    artifacts:
+      - {type: issue, target: "i_1maw5dd7s9yk0ast3hs686", title: "Architecture review, Finding 1 (e1fc3ba9)",
+         relevance: "a test.echo got a kept hello reply (the link id half is fixed by errLinkIDRetired)", implies: "the cache keeps replies of requests that must not run twice, and no hello"}
+  # ---- down
+  - id: pathDown
+    kind: service
+    status: current
+    group: Down
+    title: "A path lost, and linger"
+    summary: >-
+      Link.pathDown: l.paths, l.cur nil, l.lost; with no current path the
+      linger timer (30 s) starts; wakes the keeper. l.calls stays: the next
+      path sends them again. Ready stays (proposed): Up is false while no
+      path carries the link.
+    source:
+      - {file: internal/dundpeer/link.go, symbol: pathDown}
+    artifacts:
+      - {type: doc, target: "docs/multi-host.md#the-link-and-its-paths", title: "Lingering",
+         relevance: "30 s for a redial before the requests fail", implies: "Ready is the link's: a new path does not make it wait for a hello again"}
+  - id: keeper
+    kind: service
+    status: current
+    group: Down
+    title: "The keeper: redials"
+    summary: >-
+      keepLocked: dials a better candidate, or any with no path; linkUp2 is
+      "a path carries the link", not Ready. Woken by a path lost, a hello's
+      candidates, a network change.
+    source:
+      - {file: internal/dundpeer/dial.go, symbol: keepLocked}
+      - {file: internal/dundpeer/dial.go, symbol: linkUp2}
+      - {file: internal/dundpeer/dial.go, symbol: wake}
+    artifacts:
+      - {type: code, target: "internal/dundpeer/dial.go#linkUp2", title: "linkUp2: the peer key has a live path now",
+         relevance: "the keeper asks for a path, not for Ready", implies: "it stays on the path alone, or a link mid-setup would be dialled again"}
+  - id: closed
+    kind: service
+    status: current
+    group: Down
+    title: "Closed"
+    summary: >-
+      Link.close: every path closed, l.done closed (each waiting Call fails
+      ErrLinkClosed), forwarded streams and streams down, linkDown deletes
+      m.links and m.sids and writes LastSeen to peers.json. A Link not yet
+      Ready that closes leaves Ready open: a waiter ends on Done.
+    source:
+      - {file: internal/dundpeer/link.go, symbol: close}
+      - {file: internal/dundpeer/manager.go, symbol: linkDown}
+    artifacts:
+      - {type: decision, target: "docs/decisions.md#the-peer-link-ready-a-control-plane-one-hello-sender-carl-2026-12-27", title: "The peer link: Ready, a control plane, one hello sender (Carl 2026-12-27)",
+         relevance: "the change this graph proposes, and why", implies: "a waiter on Ready selects on Done too"}
+
+edges:
+  - {from: handshake, to: linkUp, kind: calls, status: current}
+  - {from: linkUp, to: attach, kind: calls, status: current}
+  - {from: linkUp, to: keeper, kind: calls, status: current}
+  - {from: attach, to: calls, kind: reads, status: current}
+  - {from: attach, to: sayHello, kind: calls, status: removed, phase: c}
+  - {from: attach, to: helloer, kind: calls, status: added, phase: c}
+  - {from: sayHello, to: calls, kind: uses, status: current}
+  - {from: sayHello, to: remoteHello, kind: calls, status: current}
+  - {from: sayHello, to: peerRecord, kind: calls, status: current}
+  - {from: helloer, to: calls, kind: uses, status: added, phase: c}
+  - {from: helloer, to: remoteHello, kind: calls, status: added, phase: c}
+  - {from: helloer, to: peerRecord, kind: calls, status: added, phase: c}
+  - {from: sayHello, to: ready, kind: calls, status: added, phase: a}
+  - {from: helloer, to: ready, kind: calls, status: added, phase: c}
+  - {from: handleHello, to: inflight, kind: uses, status: removed, phase: b}
+  - {from: handleHello, to: answered, kind: uses, status: removed, phase: b}
+  - {from: handleHello, to: remoteHello, kind: calls, status: current}
+  - {from: handleHello, to: peerRecord, kind: calls, status: current}
+  - {from: helloWait, to: remoteHello, kind: reads, status: removed, phase: a}
+  - {from: upServes, to: remoteHello, kind: reads, status: current}
+  - {from: upServes, to: ready, kind: reads, status: added, phase: a}
+  - {from: upServes, to: calls, kind: uses, status: current}
+  - {from: callers, to: upServes, kind: calls, status: current}
+  - {from: peerRecord, to: keeper, kind: calls, status: current}
+  - {from: pathDown, to: keeper, kind: calls, status: current}
+  - {from: pathDown, to: closed, kind: calls, status: current}
