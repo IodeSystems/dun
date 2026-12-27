@@ -652,17 +652,51 @@ nodes:
     group: Proposed
     title: "modelDeltas and trustEvents: the subscriptions"
     summary: >-
-      modelDeltas(since, epoch): dund's deltas, a reset on a gap or a new
-      epoch. trustEvents: trust's state as GET /host/trust answers it, then
-      each event; no shared cursor. Both are hub subscribers. A desk with
-      both working initializes ACP without _meta["dunacp/sessions"]; one
-      whose subscription fails asks for the pushes again. Needs gwag
-      requests 1 (settable deadlines) and 2 (the embedder's origin check).
+      gat.RegisterSSE ops in newAPI, served over graphql-transport-ws at
+      /api/graphql (GET upgrade), so /h/<host>/ relays it and the tunnel
+      carries it. Each is a second kind of hub subscriber (hubStream: a
+      queue that never blocks the hub; cut past 16 MiB, the desk
+      resubscribes from its seq). modelDeltas(since, epoch): registers,
+      then sends what the query model(since, epoch) answers, then each
+      _dun/model push (deltas, reset, setup), deltas at or below the seq
+      sent dropped, a reset when the rest does not follow. trustEvents:
+      registers, then GET /host/trust's body as JSON, then each
+      _dunacp/trust event (keypart.Event, typed); no shared cursor. Not
+      served in setup mode, as /model and /host/ are not. gat's
+      WSInitTimeout and WSWriteTimeout are readWait (90 s), the ACP
+      socket's; WSSkipOriginCheck: s.gate checked the origin.
     artifacts:
-      - {type: ref, target: "~/local/src/iodesystems/gwag/gw/gat/graphql_ws.go", title: "graphql_ws.go: 3 s for connection_init, 5 s per write, nhooyr's origin check",
-         relevance: "the relay and WebRTC paths are slower than a LAN; s.gate allows other origins", implies: "the subscription waits on gwag: deadlines and the origin check set by the embedder"}
+      - {type: ref, target: "~/local/src/iodesystems/gwag/gw/gat/graphql_ws.go", title: "graphql_ws.go: WSInitTimeout, WSWriteTimeout, WSSkipOriginCheck (v2.12.0)",
+         relevance: "the relay and WebRTC paths are slower than a LAN; s.gate allows other origins", implies: "the embedder sets the deadlines and owns the origin check; gat sends no pings and sets no read deadline: the desk pings"}
+      - {type: ref, target: "~/local/src/iodesystems/gwag/gw/gat/sse.go", title: "RegisterSSE: one handler, a GraphQL subscription",
+         relevance: "f(ctx, in, send) runs per subscription; ctx ends when the desk completes or goes", implies: "f registers with the hub and unregisters when ctx ends"}
       - {type: ref, target: "~/local/src/iodesystems/gwag/gw/gat/pubsub.go", title: "PubSub: best effort, 64 deep, drop oldest",
          relevance: "a slow desk loses events silently", implies: "the hub publishes, not PubSub: a gap is seen by seq and answered with a reset"}
+  - id: deskLive
+    kind: component
+    status: added
+    phase: d
+    group: Desk
+    title: "The desk's subscriptions per host, and the ACP fallback"
+    summary: >-
+      gql/ws.ts: a graphql-transport-ws client written here, on gwSocket
+      (no graphql-ws dependency); the desk pings every 30 s and closes a
+      socket whose pong did not come by the next. model/live.ts: per host
+      whose path serves /api/, after its first model read, modelDeltas from
+      the desk's seq and trustEvents. A stream is live at its first
+      message. The desk asks for ACP's pushes (_meta["dunacp/sessions"])
+      unless both are live and the host's model says sidebar: the flag
+      also brings _dunacp/sessions, which a host without sidebar still
+      needs. A change re-initializes that host's open ACP connections. A
+      stream that ends: the flag again, then the model read from its seq
+      and the trust listeners told; one resubscribe at once, the next on
+      an event (an ACP connection opens, setup ends, the tab wakes). Deltas
+      apply once by seq; trust events once by their JSON.
+    artifacts:
+      - {type: code, target: "internal/acpgw/sidebar.go#sideTopics", title: "sideTopics: one flag asks for all three pushes",
+         relevance: "_meta[\"dunacp/sessions\"] brings _dunacp/sessions, _dun/model and _dunacp/trust, nothing else", implies: "the subscriptions replace two; the third is the side bar's, so the flag goes only where the model says sidebar"}
+      - {type: code, target: "desk/src/model/store.ts#applyAnswer", title: "applyAnswer skips a stale delta and reads a snapshot on a gap",
+         relevance: "a delta can come on a push and on a stream while the desk switches", implies: "no second dedup for the model: seq is the one rule"}
   - id: peerRegistry
     kind: service
     status: added
@@ -929,6 +963,9 @@ edges:
       - {file: desk/src/store.ts, text: "if (method === \"_dunacp/sessions\") return applySessionsNote(host, p);"}
   - {from: gatApi, to: gatEvents, kind: uses, status: added, phase: d}
   - {from: gatEvents, to: hostHub, kind: uses, status: added, phase: d, label: "a second kind of subscriber"}
+  - {from: deskLive, to: deskNet, kind: calls, status: added, phase: d, label: "gwSocket: WS /h/<host>/api/graphql"}
+  - {from: deskLive, to: gatEvents, kind: calls, status: added, phase: d, label: "subscribe modelDeltas(since, epoch), trustEvents"}
+  - {from: deskLive, to: deskAcp, kind: calls, status: added, phase: d, label: "initialize again, with or without _meta[\"dunacp/sessions\"]"}
   - {from: peerLink, to: peerRegistry, kind: reads, status: added, phase: f, label: "dispatch: class and resend rule by type"}
   - {from: peerRegistry, to: peerReqs, kind: uses, status: added, phase: f, label: "declares each type"}
   - {from: peerLink, to: peerProto, kind: calls, status: added, phase: g, label: "OpenStream: proto frames"}

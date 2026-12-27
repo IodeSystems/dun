@@ -26,10 +26,18 @@ sequenceDiagram
   alt the path serves /api/ (every gateway on it is new)
     G->>G: s.gate, the setup-mode middleware (op metadata), then the op
     G-->>D: the model snapshot (or the deltas after since), typed by the generated documents
-    D->>G: WS /h/<host>/api/graphql: modelDeltas(since, epoch), trustEvents
-    G-->>D: model deltas (the side bar's facts are records); trust: its state, then each event
-    D->>G: WS /h/<host>/a/<agent>/acp, initialize without _meta["dunacp/sessions"]
-    Note over D,G: the subscription fails and does not come back: initialize again with _meta["dunacp/sessions"], read the model as on a gap
+    D->>G: WS /h/<host>/api/graphql (graphql-transport-ws; cookie or Bearer, s.gate): connection_init
+    G-->>D: connection_ack
+    D->>G: subscribe modelDeltas(since, epoch), subscribe trustEvents
+    G->>G: each registers with the hub, then reads
+    G-->>D: modelDeltas: what model(since, epoch) answers, then each _dun/model push (deltas past the seq sent; reset; setup)
+    G-->>D: trustEvents: GET /host/trust's body, then each _dunacp/trust event
+    alt both live and the model says sidebar
+      D->>G: initialize again on each ACP socket to the host, without _meta["dunacp/sessions"] (the hub's register replaces)
+    else no sidebar (an older dund): _dunacp/sessions is still needed
+      Note over D,G: the flag stays: pushes and streams both; deltas once by seq, trust events once
+    end
+    Note over D,G: a stream ends (error, complete, socket closed, no pong): initialize again with _meta["dunacp/sessions"], read the model from its seq, tell the trust listeners; resubscribe once, then on an event
   else 404 (an old host, or an old gateway on the path)
     G-->>D: 404: the desk uses the old routes and ACP pushes for this host until its version changes
   end
