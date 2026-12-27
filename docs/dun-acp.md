@@ -2055,15 +2055,15 @@ across hosts as it does sessions.
   parent. One waiting on the person stays under Waiting on you, and a pinned
   one in Pinned. In the session list's Previous it follows its parent's
   row, indented.
-- **The Tasks summary.** The Tasks section starts with one line, "N tasks
-  running · M waiting on you" in plain text, in the rail and in the
-  phone's drawer. A part that is none is left out; "Nothing running" when
-  both are. Running counts the plans whose owner is in a turn, has
-  sub-agents or shells running, or is queued. Waiting counts the open
-  asks, plus the tracked steps whose move is `you` that no ask counts
-  already. A click opens the Tasks view (the Plans window's "tasks"): the
-  summary, then each plan's row with its tracked work under its count.
-- **Nav.** "Waiting on you" and "Tasks" always show (Carl 2026-12-17:
+- **The Tasks summary and the Tasks view went** (2026-12-26,
+  docs/notes/desk-asks.md phase h): what runs is Working's count, what
+  waits on the person Needs you's; each plan's tracked work is its
+  session's tree; each open plan is a switcher row, "Plan: <folder>
+  <goal>", its progress beside it, also one whose session no row holds.
+  A Plans window kept on the Tasks view opens the queue.
+- **Nav** (as it was until 2026-12-26: Waiting on you became Needs you,
+  and Tasks went in phase h; the side bar as built is "The side bar (as
+  built)"). "Waiting on you" and "Tasks" always show (Carl 2026-12-17:
   hidden when empty, nothing said they exist). Asks and proposals are one
   section and one list (Carl 2026-12-17: both are things a session cannot
   finish without the person; docs/decisions.md "Asks and proposals are
@@ -2107,7 +2107,10 @@ across hosts as it does sessions.
   row is `stale` when its owner's parent plan or step is no longer open:
   "Reopen with <main session>" sends it to that session.
   (internal/acpgw/askqueue.go `joinAsks`.)
-- **Waiting on you, the view** (the Plans window's "asks";
+- **Waiting on you, the view** (gone 2026-12-26, docs/notes/desk-asks.md
+  phase h: Needs you's rows are the list, the queue answers one at a
+  time, and a window kept on it opens the queue; as it was:
+  the Plans window's "asks";
   `store.openProposals` opens it as "proposals", the same view with the
   proposals filter on, so a link to a proposal lands right): one list,
   the longest waiting first, asks and proposals mixed, each row naming
@@ -4069,9 +4072,10 @@ gateway's (The side bar's data, below).
   A click on it opens or shuts the section; each section's state is kept
   in this browser (`dun-acp.navFold`) and **nothing opens by itself**: a
   section that appears or fills is as it was left, else as it starts
-  (open: Needs you, Pinned, Working, Waiting on others, Your asks, Tasks, Background, Hosts;
-  shut: Scheduled, Windows). Recent is no fold (a pane, below); a fold
-  kept for it before is ignored.
+  (open: Needs you, Pinned, Working, Waiting on others, Background;
+  shut: Scheduled, Windows, Hosts). Recent is no fold (a pane, below); a fold
+  kept for it before is ignored, and so are Your asks' and Tasks'
+  (`yours`, `plans`: the sections went, docs/notes/desk-asks.md phase h).
 - **The top row**: the hide toggle (Ctrl/Cmd+B as before; the edge still
   drags it wider, NavResize.tsx), **Switch to…** with the palette's key,
   and **+** (a new session like the focused one). The phone's drawer has
@@ -4208,7 +4212,11 @@ gateway's (The side bar's data, below).
   call in plain words ("Edited tools.go", "Ran go test", "Searched for
   budget", "Read go.dev", "Updated the plan"; an unknown tool its name
   with spaces for underscores; tools/plain.ts), else its last
-  message; and its folder last, at the right, muted, cut first with an
+  message (a change of the person's its host has not confirmed takes
+  that place, whatever the setting: "Approve · sending…" in italics, no
+  act while it sends; refused, "Not done: approve · the step is closed"
+  with **Retry** as the row's act; askrows.ts pending, from the desk's
+  changes, model/changes.ts); and its folder last, at the right, muted, cut first with an
   end ellipsis (12 characters at most on the phone), "~" for the host's
   home, "dun · hz" where two hosts have a folder of that name (the host
   cut first); its hover title is the path and host. message. The search finds a row by this name too. On hover or focus **pin** and **⋯** (the menu) take the cost's
@@ -4234,13 +4242,16 @@ gateway's (The side bar's data, below).
   bottom back to its content (as tall as what it holds, half the side
   bar at most). Each half scrolls.
 - **Docked below** (each section drawn only when it has rows, but
-  Your asks, Tasks and Hosts, always):
-  - **Your asks** and **Tasks** first, in both layer states, with their
-    rows, counts and folds as before (Carl 2026-12-26: above the line
-    they filled the phone's upper part and pushed Active out of view).
-    One of your asks opens as a chat: the ask the first item of its
-    discussion's log, the one scroll, its words a line in the bar once
-    read past (docs/asks.md "The ask's page is a chat").
+  Hosts, always). **No Your asks or Tasks** (Carl 2026-12-26, "Yes", to
+  docs/notes/desk-asks.md phase h: at 1440x600 they and Hosts took half
+  the bar): what the person asked is the Your asks window, opened from a
+  chat's title bar ("Your asks N") and the switcher ("Your asks", "Your
+  asks: the journal"); one of your asks opens as a chat, the ask the
+  first item of its discussion's log (docs/asks.md "The ask's page is a
+  chat"). A plan opens from its session's tree, the chat's details
+  (Plan) and the switcher ("Plan: site Launch the beta", every open
+  plan); the queue from Needs you, the title bar and the switcher
+  ("Waiting on you, one at a time").
   - **Scheduled**: the hosts' `loops` (`useHostLoops`), as each host
     sent them: a clock, the session's name as its row names it (else
     dund's name, else what it sends), and when ("09:00", "Fri", "Dec 20",
@@ -4256,7 +4267,10 @@ gateway's (The side bar's data, below).
     name, a quiet word (its version, "update ready" which opens the Hosts
     window, "offline" whose why is the tooltip); its Terminal, Browser and
     MCP buttons (a down one's fixes) take the word's place on hover; its
-    agents under it, "new session" on hover. The heading's gear opens the
+    agents under it, "new session" on hover. It starts shut, as one
+    line: each host's name and dot after the heading's name, "Hosts
+    laptop ●", no count (phase h); the heading opens it, and
+    the person's fold is kept. The heading's gear opens the
     Hosts & agents window (`store.openHosts`). The hosts are asked again
     every 15 s while the side bar shows; the ↻ went (the window has it).
 - **The last line**: today's spend ("$6.05 today": the cost so far of
@@ -4272,7 +4286,7 @@ gateway's (The side bar's data, below).
   (`nav.css`, `.phone .pDrawer`): Overview, Usage & Cost, Waiting
   on you (Needs you), Pinned, Active, then Recent, its heading and
   search stuck at the column's top while its rows go by, then the docked
-  sections (Your asks, Tasks, Scheduled, Background, Windows, Hosts),
+  sections (Scheduled, Background, Windows, Hosts),
   then the last line. Folds are as on the desktop; nothing folds by
   itself. A split dragged on the desktop is kept but not used here.
 - **Colours**: the side bar is the desk's `--panel` (it was a cool grey

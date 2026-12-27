@@ -31,8 +31,9 @@ This note maps the Asks view (desk/src/asks/, its switch asks/toggle.ts,
 App.tsx's branch) onto the desk. Phase a (the boundary and its proof),
 phase b (the rows grouped by folder, behind a setting), phase c (the
 ask's tree under its row, behind the same setting), phase e (Pinned,
-active, recent) and phase g (the Asks view removed, moved ahead of c and
-d at Carl's word on 2026-12-26) are built (below); the rest is design.
+active, recent), phase g (the Asks view removed, moved ahead of c and
+d at Carl's word on 2026-12-26) and phase h (the duplicates removed,
+Carl's "Yes" of 2026-12-26) are built (below); the rest is design.
 
 - **Today:** docs/graphs/desk-asks/desk-asks-today.yaml. These were the
   30 nodes the Asks view and the desk surfaces it overlaps were made of;
@@ -291,15 +292,15 @@ at both widths before the Asks-view piece is removed.
 | the ask's needs bar: Approve, Send back, Withdraw (NeedsBar) | a proposal's resource tab (ResourceWin with AskAnswerBar), the queue (QueueView) | the answer bar on the proposal's tab; the queue one at a time | nothing; the row's Review opens the tab | **done** | approve-proposal old, revise-proposal old, withdraw-proposal old |
 | the artifacts list (artifactsOf) | the In this chat row | the chat's files, proposals, questions, jobs | nothing | **done** | discuss-artifact old |
 
-| a pending change on its row: "Approve · sending…", refused "Not done: approve · why" with Retry (AskRow, asks/data.ts overlayChanges) | the row's line (SessRow, nav/askrows.ts) | nothing: the queue and the answer bar say a refusal where it was made | the row's line from overlayChanges (kept, tested in model/changes.test.tsx) | no | approve-proposal old |
+| a pending change on its row: "Approve · sending…", refused "Not done: approve · why" with Retry (AskRow, asks/data.ts overlayChanges) | the row's line (SessRow, nav/askrows.ts) | the row's line: "Approve · sending…", refused "Not done: approve · why" with Retry as its act | the row's line from overlayChanges (askrows.ts pending, asksByChat over the desk's changes) | **built** (h) | approve-proposal old |
 | a running step's time against its box, "12m of 20m", "over 20m" (box.tsx BoxTime) | the row's word in the cost's place (askrows.ts) | how long the ask has worked ("12m") | on the running step's row in the ask's tree, at its right, from the step's started and boxAt (nav/box.ts; no gateway change); the row's own word is still how long it has worked | **built** on the tree (c) | budgets |
-| "+ artifacts" on a file or link a chat names, kept per ask on the gateway's pins (refs/adder.ts, asks/data.ts useAdded) | In this chat | the chat's files, as it names them | a pin from In this chat, if it is still wanted | no | discuss-artifact old |
+| "+ artifacts" on a file or link a chat names, kept per ask on the gateway's pins (refs/adder.ts, asks/data.ts useAdded) | the chat's details drawer (artifact/ChatDetails.tsx: what you opened from it, what it started, its plan) | what the person opened from the chat, what it started; no pin of one's own | a pin from the details drawer, if it is still wanted: **Carl's call**, not built (h) | no | discuss-artifact old |
 
 Eight of sixteen were done on the desk before b; b, c and e built three
 more (and the box's time, on the tree), and d the title bar's line; the
 last three rows were found when the Asks view went (g), being only its
-own. What is left is a pending change on its row and the "+ artifacts"
-pin. Each relabels or regroups something the desk already draws.
+own. h built the pending change on its row. What is left is the "+
+artifacts" pin, which waits on Carl's word that it is still wanted.
 
 ## What the Asks view's arrival duplicated: the reverse list
 
@@ -311,13 +312,13 @@ before the surface goes.
 |---|---|---|---|
 | the Asks view (and its switch, the side bar's Asks entry, EmptyDesk's Switch to Asks) | b to f | what c and d bring, and the rows the inventory still lists as not done | **removed** (g, 2026-12-26, ahead of c and d) |
 | AsksPhone, the separate phone layout | the phone's drawer (f) | nothing | **removed** (g, 2026-12-26) |
-| the side bar's Waiting on you section | Needs you rows | a pinned queue item; a live permission request of a session that is not an ask | the permission request is its session's row (waiting) in Needs you, and in its folder; pins become the row's pin; an answered item is Needs you's dimmed tail, not gone; removed in h |
-| the side bar's Your asks section | an ask's row | none in the section | removed in h |
-| the Your asks window (YourAsksView, AskItemView) | partly, the Done rows | the person's own requests with Accept, Drop and Reopen; the journal; search over words and resolutions | **kept**, opened from a chat's title bar and the switcher |
-| the Plans window's list of asks (Waiting on you as a list) | Needs you rows | the filter to one kind | removed in h |
-| the queue (QueueView) | nothing | one at a time with its briefing, Later and Next | **kept** until phase 4's question artifact |
-| the side bar's Tasks section and TasksView | the rows' trees | "N tasks running · M waiting" across every plan, and plans whose session is not in Today | the summary moves to the Needs you and Working headings' counts; removed in h |
-| Overview (OverviewWin) | Needs you rows, for owned items | watches and unmet cross-plan needs ("checked on their behalf") | removed in h only once a node's waits show on its tree; until then kept |
+| the side bar's Waiting on you section | Needs you rows | a pinned queue item; a live permission request of a session that is not an ask | **removed** (Needs you took its place, 2026-12-26). The permission request is its session's row (waiting) in Needs you; a queue item no row holds is a row of its own there, with its pin, the pinned first; an item whose session has a row is that row, whose pin is the row's (Pinned). An answered item still leaves Needs you at once (it is an ask, not a row): no dimmed tail, as before |
+| the side bar's Your asks section | an ask's row | none in the section | **removed** (h) |
+| the Your asks window (YourAsksView, AskItemView) | partly, the Done rows | the person's own requests with Accept, Drop and Reopen; the journal; search over words and resolutions | **kept**, opened from a chat's title bar ("Your asks N", the chat's and its sub-agents') and the switcher ("Your asks", with its count, and "Your asks: the journal") |
+| the Plans window's list of asks (Waiting on you as a list) | Needs you rows | the filter to one kind | **removed** (h); the filter has no home (Needs you's acts say the kind: Review, Answer). A window kept on it opens the queue |
+| the queue (QueueView) | nothing | one at a time with its briefing, Later and Next | **kept** until phase 4's question artifact; opened from a Needs you row's act or queue row, the title bar's line, the empty desk and the switcher ("Waiting on you, one at a time") |
+| the side bar's Tasks section and TasksView | the rows' trees | "N tasks running · M waiting" across every plan, and plans whose session is not in Today | **removed** (h). The counts are the Needs you and Working headings'; a plan opens from its session's tree, the chat's details (Plan) and the switcher ("Plan: site Launch the beta", every open plan, also one whose session no row holds). A tracked step whose move is the person's with no ask is on its session's tree in the wait colour, not in Needs you |
+| Overview (OverviewWin) | Needs you rows, for owned items | watches and unmet cross-plan needs ("checked on their behalf") | **kept** (h): a node's waits do not show on its tree yet (below, "Phase h, as built") |
 
 ## The increments, in order
 
@@ -341,7 +342,7 @@ setting is in localStorage.
 | *flip* | the setting defaults on | b to e passed blind | the old scripts again with the default | default off again |
 | **f. The phone** | nothing new: the drawer carries b to e; a boundary per window from a (built) | | every flow above at 390x844, blind | the setting |
 | **g. The Asks view goes** (built 2026-12-26, ahead of c and d) | AsksView, AskPane, toggle.ts, App's branch, the Asks entry, EmptyDesk's Switch to Asks; the asks scripts retire to the old (desk) ones | the desk never depended on it; what it did that the desk does not yet (c, d, and the rows below) is listed to fold in | baseproof with the key on; graphview with the asks flows' graphs retired; the blind set on the desk still to walk | revert; a browser with dun-acp.asksView=on just gets the desk (the key is ignored) |
-| **h. The duplicates go** | Waiting on you and Your asks sections, the Plans window's list, Tasks; Overview only once a node's waits show on its tree | their unique parts are homed (the reverse list) | the queue and Your asks window still reachable; F3 and F17's flows | revert |
+| **h. The duplicates go** (built 2026-12-26) | Waiting on you and Your asks sections, the Plans window's list, Tasks; Overview only once a node's waits show on its tree (kept: they do not yet) | their unique parts are homed (the reverse list) | the queue and Your asks window still reachable; F3 and F17's flows | revert |
 
 **Phase g, ahead of c and d (Carl 2026-12-26, about 11:30 PST).** The
 order was c and d first, then g once every inventory row passed. Carl, on
@@ -621,6 +622,69 @@ the laptop's tab head and at the top of the phone's chat alike.
   - A chat that is no ask keeps today's count with the layer on, so a
     plain session's sub-agents' asks still show.
 
+**Phase h, as built** (Carl 2026-12-26, "Yes"; docs/product.md principle
+12, "One surface for each thing"; docs/decisions.md "The duplicates go").
+At 1440x600 the docked Your asks, Tasks and Hosts took half the bar
+below Needs you, Pinned, Working and Recent.
+- **Gone:** the side bar's Your asks and Tasks sections (SideNav's
+  yoursSec, tasksSec, PlanRow; their folds `yours` and `plans`, ignored
+  when read back), the Plans window's list of what waits on the person
+  and its kind filter (PlansWin's WaitingList; the views `"asks"`,
+  `"proposals"`), the Tasks view (plans/TasksView.tsx, the view
+  `"tasks"`), store.openAsks, openTasks and openProposals, and tree.ts's
+  summary (taskCounts, summaryText, tasksOf, planTree). A Plans window
+  kept on one of those views opens the queue (hosts.ts migrateWins).
+  Waiting on you's section had gone already, Needs you in its place.
+- **Where each unique part went** (the reverse list, above):
+  - a live permission of a session that is no ask: its row in Needs you
+    (base, before h too);
+  - a queue item no row holds: its own row in Needs you, its pin there,
+    the pinned first; one whose session has a row is that row;
+  - Your asks: the window, from a chat's title bar ("Your asks N") and
+    the switcher ("Your asks" with its open count, "Your asks: the
+    journal");
+  - the queue: a Needs you row's act or queue row, the title bar's line,
+    the empty desk, and the switcher ("Waiting on you, one at a time",
+    first among the windows while anything waits);
+  - Tasks' summary: the Needs you and Working counts; each plan: its
+    session's tree, the chat's details (Plan), and the switcher ("Plan:
+    <folder> <goal>", every open plan, also one whose session no row on
+    the bar holds).
+- **Overview is kept.** Phase c's tree shows a step another plan blocks
+  as the other's move ("someone") and nothing of its watches; Overview's
+  "Being checked" (each plan's watches from /plans/living, each not-met
+  need on another plan's step with its state) has no other home. It goes
+  when a node's waits show on its tree.
+- **Hosts starts shut, one line:** each host's name and its dot (green
+  up, amber with an update, grey offline) after the heading's name, no
+  count, "Hosts  laptop ●"; the heading opens it, and a fold the person set is kept.
+  Open at 1440x600, its host and agent rows took the room Recent's
+  heading and search needed.
+- **A change not confirmed yet is on its row** (the Asks view's AskRow
+  did this): askrows.ts asksByChat lays the desk's changes over the asks
+  (asks/data.ts overlayChanges), and the row's line says "Approve ·
+  sending…" in what it last did's place (whatever the snippet setting),
+  with no act while it sends; refused, "Not done: approve · the step is
+  closed" with Retry as its act, on any row; settled, the row is as
+  before.
+- **"+ artifacts"** is not rebuilt: the chat's details drawer lists what
+  the person opened from the chat and what it started; a pin of one's
+  own is Carl's call.
+- **Proof:** nav/homes.test.tsx (no Your asks or Tasks in either bar; a
+  live permission's row in Needs you; a queue item's row, its pin, the
+  queue at it; the queue's switcher row; the pending line, Retry,
+  settled), yourasks.test.tsx (the title bar's link and the switcher's
+  two rows open the window), nav/tree.test.tsx (no Tasks; each plan a
+  switcher row, one no row holds among them), hosts.test.ts (a kept list
+  or Tasks view opens the queue), nav/sections.test.tsx (Hosts shut, its
+  line, opened), plans.test.tsx (each kind of ask answered on its card,
+  as the queue, a plan and a chat draw it; Back from an ask in full to
+  the queue).
+- **Walks:** sidebar-layout at 390x844, 1440x900 and 1440x600 (the
+  bar); desk-asks and desk-proposals now take the row's act (Answer,
+  Review) in Needs you, desk-artifacts the plan from the chat's details
+  (Tasks went); those three need the model and were not run here.
+
 The goal files' "## Script: asks" sections and their flow graphs retire
 in g. Their "old" scripts become the desk's, renamed by the coordinator's
 call (below).
@@ -642,7 +706,7 @@ call (below).
 - The act sits at the right of the row's line (primary on the right):
   Review for a proposal, Open for the deepest open node.
 - The queue and the Your asks window are kept. Only their side bar
-  sections and the Plans window's list go.
+  sections and the Plans window's list go (gone in h).
 - Mockups are the desk's captured markup regrouped, not hand-drawn
   boxes. The scratch capture was not committed. The mockups on the
   graph's nodes predate 2499e892: they show a row moved into Needs you
@@ -716,8 +780,9 @@ call (below).
    - *Risks:* a flow only the Asks view passed. The inventory says none.
    - *Confidence:* 75%.
 4. **Overview: remove in h, or keep until a node's waits are drawn?**
-   Recommend keeping it until then. Its watches and unmet needs have no
-   other home.
+   *Settled in h (2026-12-26): kept, its watches and unmet needs not yet
+   on the tree.* Recommend keeping it until then. Its watches and unmet
+   needs have no other home.
    - *Confidence:* 70%.
 5. **Rename the goals' "old" scripts to "desk" in g?** Recommend yes,
    with graphview's `view: old | asks` becoming `desk`.

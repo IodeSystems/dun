@@ -11941,3 +11941,42 @@ packages as its first, rule X-TEST, at v0.1.0. dun is the first adopter:
   rule is a std release first, then `go get` here; a fix made in dun's copy
   no longer stays in dun.
 
+## The duplicates go: no Your asks or Tasks in the side bar, no list in the Plans window (Carl 2026-12-26)
+
+The side bar now groups by responsibility, and below those sections, on
+a laptop, the docked Your asks, Tasks and Hosts took half the bar at
+1440x600. Phase h of docs/notes/desk-asks.md proposed removing the
+duplicates, and Carl said "Yes". docs/product.md principle 12, "One
+surface for each thing". Gone: the side bar's Your asks and Tasks
+sections, the Plans window's list of what waits on the person (and its
+kind filter), the Tasks view, and store.openAsks, openTasks and
+openProposals. What only they did is homed (docs/notes/desk-asks.md
+"Phase h, as built"). Decided while building, listed for veto:
+
+- **The switcher holds what no section lists now.** "Your asks" (its
+  open count), "Your asks: the journal", "Waiting on you, one at a time"
+  (the queue, first among the windows while anything waits) and a row
+  per open plan, "Plan: site Launch the beta", one whose session no row
+  holds among them. The title bar's "Your asks N" stays for a chat's own.
+- **A Plans window kept on the list or Tasks opens the queue**, not an
+  empty pane (hosts.ts migrateWins).
+- **The list's kind filter has no home.** Needs you's acts say the kind
+  (Review, Answer); a filter over a handful of rows is noise.
+- **Overview stays.** Phase c's tree does not show a node's watches or
+  its needs on other plans with their state; Overview's "Being checked"
+  does. It goes when the tree does (contested 4, settled so).
+- **Hosts starts shut, one line**: "Hosts  laptop ●", each host's name
+  and dot after the heading's name. Open at 1440x600 its host and agent
+  rows took the room of Recent's heading and search. The person's fold
+  is kept; the empty bar's "start one with an agent under Hosts" still
+  holds, a click away.
+- **A change not confirmed yet is on its row** (the Asks view's row did
+  it; the inventory's last row but one): "Approve · sending…" in the
+  line, no act while it sends; refused, "Not done: approve · why" and
+  Retry as the row's act, on any row; shown whatever the snippet
+  setting, since it is the person's own act in flight.
+- **"+ artifacts" is not rebuilt.** The chat's details drawer lists what
+  the person opened from the chat and what it started; whether a pin of
+  one's own is still wanted is Carl's call.
+- **An answered queue item still leaves Needs you at once** (it is an
+  ask, not a row); the reverse list's "dimmed tail" for it is not built.
