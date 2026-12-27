@@ -145,12 +145,28 @@ func TestModelServedPushedAndTheGatewaySource(t *testing.T) {
 	}
 
 	// dund restarts: a new epoch, pushed as a reset; the gateway puts its
-	// source again, so its tasks are back.
+	// source again, so its tasks are back. On a reset a desk reads /model
+	// again (desk/src/model/store.ts) and applies the pushes after it, and
+	// so does this: the tasks are in that snapshot or in a push after it.
+	// Only a push would miss them: a put on modelMark's timer may reach the
+	// new dund before the follower subscribes, so they are in the
+	// subscription's snapshot, and the follower's own put after it changes
+	// nothing and pushes nothing.
 	stop()
 	realDund(t, sock)
 	r := modelNote(t, d, func(a modelAnswer) bool { return a.Reset })
 	if r.Epoch == a.Epoch {
 		t.Fatalf("a restarted dund keeps its epoch: %+v", r)
+	}
+	code, _, body = get(t, hs, "/model", nil)
+	var again modelAnswer
+	if code != 200 || json.Unmarshal([]byte(body), &again) != nil || !again.Snapshot || again.Epoch != r.Epoch {
+		t.Fatalf("/model after the reset: %d %s", code, body)
+	}
+	for _, x := range again.Records {
+		if x.ID == "owner-1" && x.Source == "gateway" {
+			return
+		}
 	}
 	modelNote(t, d, func(x modelAnswer) bool { return x.Epoch == r.Epoch && putsChat(x, "owner-1", "") })
 }
