@@ -1035,8 +1035,8 @@ proposal or a question, and its own chat.
   wide and tall enough for both, and a desktop tile is resized by the
   person.
 - **Phone, a file** (the phone shell, below): through the shell. The bar
-  has the main chat's light and name (a tap goes up) before the file's
-  name. Two views, Page (File for a text file) and Chat; Chat says "1
+  has the main chat's light (its name too on a wide screen; a tap goes
+  up) before the file's name. Two views, Page (File for a text file) and Chat; Chat says "1
   new" when its chat said something unread. Page's content is the
   version line, then the file: an HTML file is its preview, which fills
   the content once the line has scrolled away. Chat's content is the
@@ -1076,17 +1076,33 @@ architect's review then set the seam (docs/decisions.md "The phone shell
 `desk/src/frame/` (the contract), `desk/src/phone/Shell.tsx`,
 `desk/src/phone/shell.css`.
 
-- **One view contract.** A window fills one view: title, parent (its
-  light, its name, up), mark (Info's dot), Info rows (cbar.ts `Row`), two
-  or three views, content, foot. It renders its frame in its own scope,
+- **One view contract** (`frame/frame.tsx` `WinView`). A window fills
+  one view: title, parent (its light, its name, up), panel (the chat
+  whose details the bar's far right opens), mark (Info's dot), Info rows
+  (cbar.ts `Row`), two or three views (`View`: id, label, a note such as
+  "1 new", body) and the one first shown, content (when no views), foot.
+  `onView` tells the window which view is shown (a chat is read only
+  while its view is). It renders its frame in its own scope,
   `<Frame …>{content}</Frame>`; `useFrame()` gives the frame from context:
   the phone's Shell now, the desktop's Tile later. With no frame the
   window draws as before.
+- **ViewTabs** (`frame/ViewTabs.tsx`): the tabs and the views apart, so a
+  frame puts the tabs in its tabs region and the views in its content. ←
+  → Home End move between the tabs, as the weight popover's do. Every
+  view stays mounted in one cell, the hidden ones unseen: a page's frame
+  and each view's scroll stay as they were.
+- **The chat is its log and its composer** (`tiles/SessionTile.tsx`
+  `ChatLog`, `tiles/ChatComposer.tsx`): SessionTile is the two, one over
+  the other; a frame places them apart. The draft (text and attachments)
+  is `drafts.ts`'s alone: every composer on one chat shows the same
+  draft, and a send clears it in all. A chat not made yet has its draft
+  under `pending:<host>:<item>`.
 - **`framed`** (`frame/kinds.ts`): a `Record<Win["kind"], …>` saying
   which kinds draw through the frame. A kind added to `Win` without an
   entry fails tsc. Built: an artifact window on a file.
 - **Phone keeps the fixed parts**: the menu, search, the panel, the swipe
-  along the bar, Back. It hands them to the Shell through context. A
+  along the bar, the slide as windows switch, Back. It hands them to the
+  Shell through context (`ShellPartsProvider`). A
   framed window's screen is the Shell's; an unframed one keeps the old bar
   and body (below, "The phone view as built"). A framed window that
   fails to draw shows its error inside a Shell with its title: the menu
@@ -1099,7 +1115,7 @@ architect's review then set the seam (docs/decisions.md "The phone shell
 
 | Region | Size | Holds | Never |
 | --- | --- | --- | --- |
-| Bar | `--ph-bar` 44px + safe-area top | Left: the menu. Middle: the parent's light, then its name if room is left (a tap on either goes up), then the title on one line, cut with an end ellipsis; the parent's name gives way first. Right, in order: search, Info, the panel; an absent icon leaves no gap. | A second line. A fifth icon. Text buttons. A status word. |
+| Bar | `--ph-bar` 44px + safe-area top | Left: the menu. Middle: the parent's light, then its name where 280px or more is left for the two (a tap on either goes up), then the title on one line, cut with an end ellipsis; the parent's name gives way first, and below 280px it is not drawn (a phone held upright shows the light alone). Right, in order: search, Info, the panel; an absent icon leaves no gap. | A second line. A fifth icon. Text buttons. A status word. |
 | Tabs | `--ph-tabs` 40px, one row | Two or three views of the one thing on screen (Page · Chat). Plain words; the chosen one in text colour and 600; "1 new" after a label. | Window switching. The screen's own name. A fourth tab. Underlines, pills, boxes. |
 | Content | the rest | Exactly one scroll owner: the log, the document, the page's frame, a list. Its first line may be quiet meta (the version line); it scrolls away. | A pinned row. A nested scroll. A header or toolbar of its own. |
 | Foot | composer: field + `--ph-crow` 44px; action bar: `--ph-act` 56px | The composer on anything the person can chat with; an action bar when the screen asks for a verdict, the primary filled at the right. | A composer and an action bar on one view. More than two buttons and ⋯. |

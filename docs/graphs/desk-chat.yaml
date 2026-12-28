@@ -60,9 +60,10 @@ nodes:
       The message box ("Message <name>") and under it This computer, Tool
       calls, Servers and rules, Done when, Model and thinking, Send. This computer opens Files, Terminal, Browser for the folder.
     source:
-      - {file: desk/src/tiles/SessionTile.tsx, symbol: ComposerBar}
+      - {file: desk/src/tiles/ChatComposer.tsx, symbol: ChatComposer}
+      - {file: desk/src/tiles/ChatComposer.tsx, symbol: ComposerBar}
       - {file: desk/src/tiles/Composer.tsx, symbol: PcMenu}
-      - {file: desk/src/tiles/SessionTile.tsx, text: "Ask about this item"}
+      - {file: desk/src/tiles/ChatComposer.tsx, text: "Ask about this item"}
     artifacts:
       - {type: "doc", target: "docs/dun-acp.md#the-message-bar", title: "docs/dun-acp.md: The message bar", relevance: "The composer and its bar: the message box, the This computer menu, tools, model, Send.", implies: "The bar's controls are icons with names; the box keeps the cursor when the session opens."}
       - {type: "doc", target: "docs/dun-acp.md#the-composers-bar", title: "docs/dun-acp.md: The composer's bar", relevance: "What the composer's bar holds and in what order, including This computer (files, terminal, browser).", implies: "Files are reached from the bar's This computer menu, one click deeper than the chat."}

@@ -22,6 +22,14 @@
 //   {"wait_for": "text", "count": 2}              until it is on screen twice
 //   {"wait_gone": "text"}                         until it is not
 //   {"scroll": "text"}                            swiped up until the text is at the screen's top
+//   {"keyboard": "up"}                            the on-screen keyboard up (the view 336px shorter); "down"
+//   {"measure": "shell", "chrome_max": 84}        the phone shell's regions (docs/dun-acp.md "The phone
+//                                                 shell"): chrome above the content, each region's
+//                                                 height, into measure-<label>.json; a fail above
+//                                                 chrome_max. "content": the content's selector on a
+//                                                 screen not in the shell; "title_chars": N, the
+//                                                 bar's title N characters first (a layout probe);
+//                                                 "label": the file's name
 //   (any wait: "timeout_ms", default 20000)
 //   "if": "phone" | "desktop"   the action is for that screen only
 //   "optional": true            (a click) tapped only when it is there now;

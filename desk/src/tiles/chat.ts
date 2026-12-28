@@ -1,0 +1,48 @@
+// What a chat's log (SessionTile.tsx ChatLog) and its composer
+// (ChatComposer.tsx) share, apart or together: the session they draw (a
+// held one, or a stand-in for a chat not made yet), and the log's "back
+// to the newest", which a send asks for wherever the composer is (under
+// the log in a tile; in a phone screen's foot).
+
+import { useMemo } from "react";
+import { newSession, type Session } from "../session";
+import * as store from "../store";
+
+/** A chat that does not exist yet (a resource's chat before its first message, artifact/ResourceWin.tsx): its host, agent and folder, and what its first send does (start the chat with the words). */
+export interface Pending {
+  host: string;
+  agent: string;
+  cwd: string;
+  onSend: (text: string) => void;
+}
+
+/** Chat skey's session as held, else, for a pending chat, an empty stand-in under the same key; undefined while neither. */
+export function useChatSession(skey: string, pending?: Pending): Session | undefined {
+  const held = store.useStore((st) => st.sessions[skey]);
+  const host = pending?.host ?? "", agent = pending?.agent ?? "", cwd = pending?.cwd ?? "";
+  const stand = useMemo(() => (pending ? { ...newSession("", agent, cwd, host), key: skey } : undefined), [!!pending, skey, host, agent, cwd]); // eslint-disable-line react-hooks/exhaustive-deps
+  return held ?? stand;
+}
+
+const latest = new Map<string, Set<(behavior: ScrollBehavior) => void>>();
+
+/** A log of chat skey says how it goes back to its newest entry; the returned function stops it. */
+export function onLatest(skey: string, f: (behavior: ScrollBehavior) => void): () => void {
+  let s = latest.get(skey);
+  if (!s) latest.set(skey, (s = new Set()));
+  s.add(f);
+  return () => {
+    s.delete(f);
+    if (!s.size) latest.delete(skey);
+  };
+}
+
+/** Every log of chat skey on screen goes back to its newest entry (a send: aw4 i_1ma5cn4z63c0g8zeccvr6x). */
+export function toLatest(skey: string, behavior: ScrollBehavior) {
+  for (const f of latest.get(skey) ?? []) f(behavior);
+}
+
+/** Puts the caret in chat skey's composer (a queued message taken back into it). */
+export function focusComposer(skey: string) {
+  document.getElementById("p-" + skey)?.focus();
+}

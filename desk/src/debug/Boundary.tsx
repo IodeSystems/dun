@@ -18,6 +18,8 @@ interface Props {
   onError?: (e: Error) => void;
   /** Run by Try again, before it draws again. */
   onReset?: () => void;
+  /** What the failure is drawn in (a phone's framed window: a shell with its title, so the menu stays). */
+  wrap?: (failed: ReactNode) => ReactNode;
 }
 
 export class Boundary extends Component<Props, { error: Error | null }> {
@@ -36,7 +38,7 @@ export class Boundary extends Component<Props, { error: Error | null }> {
   render() {
     if (!this.state.error) return this.props.children;
     if (this.props.fallback !== undefined) return this.props.fallback;
-    return (
+    const failed = (
       <div className="pane boundary" role="alert">
         <p>
           <strong>This part of the desk failed to show.</strong>
@@ -54,5 +56,6 @@ export class Boundary extends Component<Props, { error: Error | null }> {
         </button>
       </div>
     );
+    return this.props.wrap ? this.props.wrap(failed) : failed;
   }
 }

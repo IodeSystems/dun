@@ -13,6 +13,7 @@ import { EventEmitter } from "node:events";
 export async function openBrowser(opt) {
   const QUIET_MS = 600; // a step's picture waits for this long with no change
   const QUIET_MAX_MS = 8000; // and no longer: a clock that ticks never goes quiet
+  const KEYBOARD_PX = 336; // "keyboard": "up": a phone's on-screen keyboard, the view this much shorter
 
     const [W, H] = opt.size.split("x").map(Number);
     const phone = W <= 700;
@@ -554,6 +555,58 @@ export async function openBrowser(opt) {
         },
         `"${subst(a.scroll)}"`,
       );
+    }
+    if (a.keyboard !== undefined) {
+      // "keyboard": the on-screen keyboard up (the view 336px shorter, as a phone's) or down
+      if (a.keyboard !== "up" && a.keyboard !== "down") throw new Error(`"keyboard": "up" or "down", not ${JSON.stringify(a.keyboard)}`);
+      const h = a.keyboard === "up" ? H - KEYBOARD_PX : H;
+      await cdp("Emulation.setDeviceMetricsOverride", { width: W, height: h, deviceScaleFactor: phone ? 2 : 1, mobile: phone });
+      // until the page's view is that tall and it has drawn twice since (its resize handlers ran, then React's render)
+      await until(() => evaluate(`Math.round(window.visualViewport ? visualViewport.height : innerHeight) === ${h}`), ms, `the view to be ${h}px tall`);
+      await evaluate(`new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(true))))`);
+      await quiet();
+      return said(a, a.keyboard === "up" ? "the keyboard came up" : "the keyboard went down");
+    }
+    if (a.measure !== undefined) {
+      // "measure": the phone shell's regions, in CSS pixels (docs/dun-acp.md "The phone shell"):
+      // the chrome above the content and each region's height; a fail when the
+      // chrome is above "chrome_max". "content": a selector for the content's
+      // top on a screen not in the shell (a before). "title_chars": the bar's
+      // title replaced by that many characters first (a layout probe), to
+      // check it stays one line and the icons stay.
+      const m = await evaluate(`(() => {
+        const box = (e) => e ? e.getBoundingClientRect() : null;
+        const shell = document.querySelector("[data-shell]");
+        const n = ${JSON.stringify(a.title_chars || 0)};
+        const t = shell && shell.querySelector(".shTitle");
+        if (n && t) t.textContent = "x".repeat(n);
+        const r = {};
+        for (const k of ["bar", "tabs", "content", "foot"]) {
+          const e = shell && shell.querySelector("[data-region=" + k + "]");
+          const b = box(e);
+          r[k] = b && getComputedStyle(e).display !== "none" ? Math.round(b.height) : 0;
+        }
+        const top = shell ? box(shell.querySelector("[data-region=content]")) : box(document.querySelector(${JSON.stringify(a.content || "")} || "main"));
+        r.chrome = top ? Math.round(top.top) : -1;
+        r.view = Math.round(window.visualViewport ? visualViewport.height : innerHeight);
+        r.shell = !!shell;
+        if (t) {
+          const lh = parseFloat(getComputedStyle(t).lineHeight) || 20;
+          r.titleLines = Math.round(t.getBoundingClientRect().height / lh);
+          const bar = shell.querySelector("[data-region=bar]");
+          const bs = [...bar.querySelectorAll("button")];
+          r.barButtons = bs.length;
+          const on = (b) => { const x = b.getBoundingClientRect(); return Math.min(x.right, innerWidth) - Math.max(x.left, 0) >= 16; }; // at least 16px of it on screen
+          r.barShown = bs.filter(on).length;
+          r.barOff = bs.filter((b) => !on(b)).map((b) => { const x = b.getBoundingClientRect(); return (b.getAttribute("aria-label") || b.textContent) + " " + Math.round(x.left) + "-" + Math.round(x.right); });
+        }
+        return r;
+      })()`);
+      writeFileSync(path.join(opt.out, `measure-${(a.label || "shell").replace(/[^\w-]/g, "_")}.json`), JSON.stringify(m, null, 2) + "\n");
+      const said1 = `measured: chrome above the content ${m.chrome}px (bar ${m.bar}, tabs ${m.tabs}), content ${m.content}px, foot ${m.foot}px, view ${m.view}px` + (m.titleLines !== undefined ? `; title ${m.titleLines} line(s), ${m.barShown} of ${m.barButtons} bar buttons on screen` : "");
+      if (a.chrome_max !== undefined && (m.chrome < 0 || m.chrome > a.chrome_max)) throw new Error(`${said1}: above ${a.chrome_max}px`);
+      if (a.title_chars && (m.titleLines !== 1 || m.barShown < m.barButtons)) throw new Error(`${said1}: the title is not one line, or it pushed a button off`);
+      return said1;
     }
     if (a.wait_gone !== undefined) {
       const want = subst(a.wait_gone).toLowerCase();

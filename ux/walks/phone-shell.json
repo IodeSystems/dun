@@ -1,0 +1,201 @@
+{
+  "name": "phone-shell",
+  "kind": "desk",
+  "scenario": "desk-page-chat",
+  "role": "the owner of a small project, on your phone; you have used the desk before",
+  "goal": "When the assistant draws a page for my project, I want to see it and ask about it on one screen, with the most room for the page.",
+  "sizes": [
+    "390x844",
+    "360x780"
+  ],
+  "about": "The phone shell's walk (docs/dun-acp.md \"The phone shell\", Carl 2026-12-27): a file's window on a phone, its regions measured in a real browser. The agent writes start-page.html (the stub's page walks, tools/ux deskflows.go); the person opens it from the reply's link: Page and Chat, the composer under both, with the keyboard down and up; a 120-character title as a layout probe. Each measure writes measure-<label>.json and fails when the chrome above the content is over 84px.",
+  "steps": [
+    {
+      "id": "the-desk",
+      "promise": "The desk opens and shows me where to start work on my project.",
+      "actions": [
+        {
+          "open": "/",
+          "say": "opened the desk on my phone, as I do most days"
+        },
+        {
+          "wait_for": "Nothing open"
+        },
+        {
+          "click": {
+            "name": "Skip",
+            "role": "button"
+          },
+          "optional": true,
+          "say": "closed the tips (Skip)"
+        }
+      ]
+    },
+    {
+      "id": "choosing-the-folder",
+      "promise": "I can start a session in my project's folder.",
+      "actions": [
+        {
+          "click": {
+            "name": "New session",
+            "role": "button"
+          }
+        },
+        {
+          "wait_for": {
+            "role": "button",
+            "name": "Start session here"
+          }
+        },
+        {
+          "click": "greet",
+          "say": "picked my project's folder, greet"
+        }
+      ]
+    },
+    {
+      "id": "a-session-in-greet",
+      "promise": "The session starts in my project and waits for what I want.",
+      "actions": [
+        {
+          "click": {
+            "name": "Start session here",
+            "role": "button"
+          }
+        },
+        {
+          "wait_for": {
+            "role": "textbox",
+            "name": "Message"
+          },
+          "timeout_ms": 30000
+        }
+      ]
+    },
+    {
+      "id": "asking-for-the-page",
+      "promise": "When I ask for the page, the assistant draws it and shows me where it is.",
+      "actions": [
+        {
+          "click": {
+            "role": "textbox",
+            "name": "Message"
+          }
+        },
+        {
+          "type": "Show me a mockup of greet's start page"
+        },
+        {
+          "click": {
+            "role": "button",
+            "name": "Send"
+          },
+          "say": "tapped Send"
+        },
+        {
+          "wait_for": "Here is greet's start page",
+          "timeout_ms": 60000
+        }
+      ]
+    },
+    {
+      "id": "the-file",
+      "promise": "The page I asked for opens as one screen: its chat's name over it, the page and its chat as two tabs, the box to ask about it at the bottom.",
+      "actions": [
+        {
+          "click": {
+            "role": "link",
+            "name": "start-page.html"
+          },
+          "say": "tapped start-page.html in the assistant's reply"
+        },
+        {
+          "wait_for": {
+            "role": "tab",
+            "name": "Page"
+          },
+          "timeout_ms": 30000
+        },
+        {
+          "wait_for": {
+            "role": "textbox",
+            "name": "Ask about start-page.html"
+          },
+          "timeout_ms": 30000
+        },
+        {
+          "measure": "shell",
+          "chrome_max": 84,
+          "label": "page"
+        }
+      ]
+    },
+    {
+      "id": "its-chat",
+      "promise": "Its chat is the other tab; the box stays where it was.",
+      "actions": [
+        {
+          "click": {
+            "role": "tab",
+            "name": "Chat"
+          }
+        },
+        {
+          "measure": "shell",
+          "chrome_max": 84,
+          "label": "chat"
+        }
+      ]
+    },
+    {
+      "id": "typing",
+      "promise": "With the keyboard up I see what I type and what it is about, and nothing else takes the room.",
+      "actions": [
+        {
+          "click": {
+            "role": "textbox",
+            "name": "Ask about start-page.html"
+          }
+        },
+        {
+          "keyboard": "up"
+        },
+        {
+          "type": "make it dark"
+        },
+        {
+          "measure": "shell",
+          "chrome_max": 84,
+          "label": "keyboard-up"
+        }
+      ]
+    },
+    {
+      "id": "keyboard-down",
+      "promise": "With the keyboard down the tabs are back and my words wait in the box.",
+      "actions": [
+        {
+          "keyboard": "down"
+        },
+        {
+          "measure": "shell",
+          "chrome_max": 84,
+          "label": "keyboard-down"
+        }
+      ]
+    },
+    {
+      "id": "a-long-name",
+      "promise": "A long name stays on one line, and the buttons beside it stay.",
+      "actions": [
+        {
+          "measure": "shell",
+          "chrome_max": 84,
+          "title_chars": 120,
+          "label": "title-120",
+          "say": "(a layout probe: the title set to 120 characters)"
+        }
+      ]
+    }
+  ]
+}

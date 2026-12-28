@@ -8,7 +8,9 @@
 // version line and its own chat, whose composer ("Ask about <name>…")
 // talks to that chat and never to the main one; the tabs carry a status
 // dot and "1 new"; closing one closes only the view; the phone shows one
-// screen, the tabs a strip under the title bar.
+// screen: a file through the shell (phone/Shell.tsx), the main chat's
+// panel its tabs; a proposal its old screen, the tabs a strip under the
+// title bar.
 
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -28,6 +30,8 @@ import { fileVersion, newText, saidCount } from "./res";
 import { ChatDetails } from "./ChatDetails";
 import { setOpenedForTest } from "./opened";
 import { askVersion, fileVersionLine, resDot, resNew } from "./ResourceWin";
+import { FrameProvider } from "../frame/frame";
+import { Shell, ShellPartsProvider } from "../phone/Shell";
 
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -139,6 +143,16 @@ const shown = (id: string) => {
   const l = leafOf(id);
   return !!l && l.tabs[l.active] === id;
 };
+/** Window w as the phone draws a framed one: through the shell, its parts Phone's. */
+const framed = (w: store.Win) => (
+  <div className="phone">
+    <ShellPartsProvider parts={{ menu: <button aria-label="Menu" />, search: <button aria-label="Search" />, panel: (k) => <button aria-label={"Panel " + k} /> }}>
+      <FrameProvider frame={Shell}>
+        <ArtifactWin win={w as any} />
+      </FrameProvider>
+    </ShellPartsProvider>
+  </div>
+);
 const type = (el: HTMLTextAreaElement, v: string) => {
   Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(el, v);
   el.dispatchEvent(new Event("input", { bubbles: true }));
@@ -237,31 +251,56 @@ describe("the resource tab", () => {
     expect(host.querySelector<HTMLTextAreaElement>(".resChat .composer textarea")!.placeholder).toBe("Ask about links.json… (queued while it replies)");
   });
 
-  it("on a phone: two tabs, the resource first, each the whole height; one quiet line over the resource (Carl 2026-12-27)", async () => {
+  it("on a phone: the shell; the main chat in the bar, File · Chat, the version line first, the composer in the foot under both (Carl 2026-12-27)", async () => {
     store.set({ phone: true });
-    await openFile();
-    const tabs = [...host.querySelectorAll<HTMLButtonElement>(".resPhone .artTabs [role=tab]")];
-    expect(tabs.map((t) => [t.textContent, t.getAttribute("aria-selected")])).toEqual([["links.json", "true"], ["Chat", "false"]]);
-    expect(host.querySelector(".resLine .resUp")!.textContent).toBe("Release note");
-    expect(host.querySelector(".resLineText")!.textContent).toBe("links.json · named in the main chat · read-only until you ask about it");
-    expect(host.querySelector(".resLine button[aria-label=Reload]")).toBeTruthy();
-    expect(host.querySelector(".resHead, .resVer")).toBeNull(); // collapsed into the line
-    expect(host.querySelector(".resArt .resTop .docPane")).toBeTruthy();
-    expect(host.querySelector(".resChat")!.className).toContain("off");
-    expect(host.querySelectorAll(".resChat textarea")).toHaveLength(1); // mounted under its tab: a draft stays
+    store.openResource(MAIN, { key: "file:/w/site/links.json", kind: "file", name: "links.json", path: "/w/site/links.json", made: "refers to" });
+    const w = resWins()[0];
+    await act(async () => root.render(framed(store.get().wins[w.id])));
+    expect(host.querySelector(".shUp")!.textContent).toBe("Release note");
+    expect(host.querySelector(".shTitle")!.textContent).toBe("links.json");
+    expect(host.querySelector("[data-region=bar] button[aria-label='Panel " + MAIN + "']")).toBeTruthy(); // the main chat's panel: its resources
+    const tabs = [...host.querySelectorAll<HTMLButtonElement>(".shTabs [role=tab]")];
+    expect(tabs.map((t) => [t.textContent, t.getAttribute("aria-selected")])).toEqual([["File", "true"], ["Chat", "false"]]);
+    expect(host.querySelector("[data-view=page] .shScroll > .shMeta")!.textContent).toBe("named in the main chat · read-only until you ask about it");
+    expect(host.querySelector("[data-view=page] .docPane")).toBeTruthy();
+    expect(host.querySelector(".resLine, .resTabs, .artTabs, .resHead, .resVer")).toBeNull(); // the old screen's parts: none
+    const box = host.querySelector<HTMLTextAreaElement>("[data-region=foot] textarea")!;
+    expect(host.querySelectorAll("textarea")).toHaveLength(1); // one composer, outside both views
+    expect(box.placeholder).toBe("Ask about links.json…");
     act(() => tabs[1].click());
-    expect(host.querySelector(".resArt")!.className).toContain("off");
-    expect(host.querySelector(".resChat")!.className).not.toContain("off");
+    expect(host.querySelector<HTMLElement>("[data-view=page]")!.hidden).toBe(true);
+    expect(host.querySelector<HTMLElement>("[data-view=chat]")!.hidden).toBe(false);
+    expect(host.querySelector("[data-region=foot] textarea")).toBe(box);
+    // Its first message starts its own chat, never the main one.
+    act(() => type(box, "is any link dead?"));
+    await act(async () => host.querySelector<HTMLButtonElement>("[data-region=foot] button.cSend, [data-region=foot] button[aria-label^=Send]")!.click());
+    expect(reqs.filter(([m]) => m === "_dun/discuss").at(-1)![1]).toMatchObject({ step: "item:/w/site/links.json", start: true });
+    expect(store.get().sessions[MAIN].queued).toEqual([]);
+    expect((store.get().wins[w.id] as any).chat).toBe("hz/dun/d0.2");
+    await act(async () => root.render(framed(store.get().wins[w.id])));
+    expect(host.querySelector<HTMLTextAreaElement>("[data-region=foot] textarea")!.placeholder).toBe("Ask about links.json…");
+    // Back on File, its chat's answer is "1 new" on Chat; shown, it is read.
+    act(() => host.querySelectorAll<HTMLButtonElement>(".shTabs [role=tab]")[0].click());
+    await act(async () => store.set((st) => ({ sessions: { ...st.sessions, ["hz/dun/d0.2"]: { ...st.sessions["hz/dun/d0.2"], items: [...st.sessions["hz/dun/d0.2"].items, { kind: "agent", text: "none are dead" }] } } })));
+    await act(async () => root.render(framed(store.get().wins[w.id])));
+    expect(host.querySelectorAll(".shTabs [role=tab]")[1].textContent).toBe("Chat1 new");
+    act(() => host.querySelectorAll<HTMLButtonElement>(".shTabs [role=tab]")[1].click());
+    await act(async () => root.render(framed(store.get().wins[w.id])));
+    expect(host.querySelectorAll(".shTabs [role=tab]")[1].textContent).toBe("Chat");
   });
 
-  it("on a phone an HTML file is its preview with no bar of its own: the line has the reload", async () => {
+  it("on a phone an HTML file is Page, its preview with no bar of its own; Reload and the path are Info's", async () => {
     store.set({ phone: true });
     store.openResource(MAIN, { key: "file:/w/site/page.html", kind: "file", name: "page.html", path: "/w/site/page.html", made: "refers to" });
     const w = resWins()[0];
-    await act(async () => root.render(<ArtifactWin win={store.get().wins[w.id] as any} />));
-    expect(host.querySelector(".resArt .resTop .pane.preview")).toBeTruthy();
+    await act(async () => root.render(framed(store.get().wins[w.id])));
+    expect([...host.querySelectorAll(".shTabs [role=tab]")].map((t) => t.textContent)).toEqual(["Page", "Chat"]);
+    expect(host.querySelector("[data-view=page] .shScroll > .pane.preview")).toBeTruthy();
     expect(host.querySelector(".pvBar, .pvNote")).toBeNull();
-    expect(host.querySelector(".resLine button[aria-label=Reload]")).toBeTruthy();
+    await act(async () => host.querySelector<HTMLButtonElement>("[data-region=bar] button[aria-label^=Info]")!.click());
+    const menu = document.querySelector("[role=menu]")!;
+    expect(menu.textContent).toContain("/w/site/page.html");
+    expect(menu.textContent).toContain("Reload");
   });
 
   it("an agent with no item chats: a word, never the main chat in its place", async () => {

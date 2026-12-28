@@ -185,6 +185,13 @@
           "say": "tapped Send"
         },
         {
+          "click": {
+            "role": "tab",
+            "name": "Chat"
+          },
+          "say": "tapped Chat, over the page, to read the page's chat's answer"
+        },
+        {
           "wait_for": "the page stays as it is until you approve it",
           "timeout_ms": 60000
         },
@@ -275,8 +282,8 @@
         },
         {
           "wait_for": {
-            "role": "button",
-            "name": "Reload"
+            "role": "tab",
+            "name": "Page"
           },
           "timeout_ms": 30000
         }

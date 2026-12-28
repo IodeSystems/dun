@@ -6,17 +6,25 @@
 // chat, a sub-agent of the main chat for this resource alone (the item
 // discussion, plans/Discussion.tsx: `_dun/discuss`), never to the main
 // chat. A file no chat has yet is read-only until the first message, which
-// starts its chat. The phone's is one screen, the chat's resource tabs a
-// strip under the title bar (ResTabs), then two tabs, the resource's name
-// and Chat, each the whole height; over the resource one quiet line
-// (docs/dun-acp.md "A resource's tab", Carl 2026-12-27).
+// starts its chat. On a phone a file draws through the shell (FileRes;
+// docs/dun-acp.md "The phone shell", "A resource's tab"): the main chat in
+// the bar, Page · Chat, the version line as the content's first line,
+// the chat's composer in the foot under both. A proposal or a question
+// keeps the phone's old screen until it moves (phase b): the chat's
+// resource tabs a strip under the title bar (ResTabs), then two tabs, the
+// resource's name and Chat, each the whole height; over the resource one
+// quiet line (Carl 2026-12-27).
 
 import { useEffect, useRef, useState } from "react";
+import { useFrame, type Frame, type View } from "../frame/frame";
+import { ChatComposer } from "../tiles/ChatComposer";
+import { ChatLog } from "../tiles/SessionTile";
+import type { Row } from "../tiles/cbar";
 import { readFile } from "../editor/open";
 import { sessionKey, sessionName, winTitle } from "../hosts";
 import { AskAnswerBar } from "../plans/AskAnswerBar";
 import { askCopy } from "../plans/askcopy";
-import { ItemDiscussion } from "../plans/Discussion";
+import { ItemDiscussion, useItemChat } from "../plans/Discussion";
 import { ProposalDoc } from "../plans/ProposalDoc";
 import { closedLine } from "../plans/ProposalEdits";
 import { askMissing, editChanges, isProposal, picksImages, usePlans, type PlanAsk, type PlanSession } from "../plans/plans";
@@ -57,7 +65,30 @@ export function fileVersionLine(v: ReturnType<typeof fileVersion>, made: string 
   return [`v${v.n}`, "changed by " + v.who, v.at ? ago(v.at, now) : ""].filter(Boolean).join(" · ");
 }
 
+/** Now, again each half minute while shown: a version line's "1 min ago" advances. */
+export function useNow(): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 30_000); // a clock on screen, not a wait
+    return () => clearInterval(t);
+  }, []);
+  return now;
+}
+
+/** File path's version as written by the main chat (of) and the resource's own chat: its count and its last write, a string that changes only when they do. */
+function useFileVersion(path: string, of: string, chat: string | undefined): ReturnType<typeof fileVersion> {
+  const k = store.useStore((st) => JSON.stringify(fileVersion(path, [{ who: "the main chat", s: st.sessions[of] }, { who: "its chat", s: chat ? st.sessions[chat] : undefined }])));
+  return JSON.parse(k);
+}
+
 export function ResourceWin({ win }: { win: ResWin }) {
+  const Frame = useFrame();
+  // A file through the frame (the phone's shell); anything else as before.
+  if (Frame && win.path) return <FileRes win={{ ...win, path: win.path }} Frame={Frame} />;
+  return <ResourceTab win={win} />;
+}
+
+function ResourceTab({ win }: { win: ResWin }) {
   const owner = store.useStore((st) => st.sessions[win.of]);
   const hosts = store.useStore((st) => st.hosts);
   const { asks, answered, closed } = usePlans({ hosts });
@@ -75,12 +106,13 @@ export function ResourceWin({ win }: { win: ResWin }) {
   const [tab, setTab] = useState<"res" | "chat">("res");
   const [n, setN] = useState(0); // the phone's ↻: read the file again
   const name = win.name || (a ? askName(a) : win.path ? baseName(win.path) : "Resource");
-  const now = Date.now();
+  const now = useNow();
+  const fv = useFileVersion(win.path ?? "", win.of, win.chat);
   let top: React.ReactNode;
   let ver = "";
   if (win.path) {
-    top = <FileTop host={owner?.workspace ?? win.host} path={win.path} cwd={owner?.cwd ?? ""} id={win.id} n={n} bare={phone} />;
-    ver = fileVersionLine(fileVersion(win.path, [{ who: "the main chat", s: owner }, { who: "its chat", s: chat }]), win.made, now);
+    top = <FileTop host={owner?.workspace ?? win.host} path={win.path} cwd={owner?.cwd ?? ""} id={win.id} rev={fv.n + ":" + n} bare={phone} />;
+    ver = fileVersionLine(fv, win.made, now);
   } else if (a) {
     top = <AskTop a={a} answered={answeredNow} />;
     ver = askVersion(a, now) + (answeredNow && !a.status ? " · answered" : "");
@@ -148,6 +180,106 @@ export function ResourceWin({ win }: { win: ResWin }) {
   );
 }
 
+/**
+ * A file and its own chat through the frame (the phone's shell;
+ * docs/dun-acp.md "A resource's tab"): the main chat in the bar (up),
+ * Page · Chat, the version line the content's first line on both, the
+ * path, Reload and the relay's note in Info, the main chat's panel at the
+ * far right (its Resources switch between its resources: no strip), and
+ * the chat's composer in the foot under both views, one draft. Before the
+ * chat exists the composer's first send starts it.
+ */
+function FileRes({ win, Frame }: { win: ResWin & { path: string }; Frame: Frame }) {
+  const name = win.name || baseName(win.path);
+  const held = store.useStore((st) => !!st.sessions[win.of]);
+  if (!held) return <Frame title={name}><p className="shNote muted">Opening…</p></Frame>;
+  return <FileResIn win={win} name={name} Frame={Frame} />;
+}
+
+function FileResIn({ win, name, Frame }: { win: ResWin & { path: string }; name: string; Frame: Frame }) {
+  // The main chat's parts this draws, each its own answer: its streaming does not draw the file again.
+  const ownerName = store.useStore((st) => (st.sessions[win.of] ? sessionName(st.sessions[win.of]!) : ""));
+  const ownerDot = store.useStore((st) => (st.sessions[win.of] ? status(st.sessions[win.of]!) : "none"));
+  const where = store.useStore((st) => {
+    const o = st.sessions[win.of];
+    return JSON.stringify({ host: o?.workspace ?? win.host, cwd: o?.cwd ?? "", agent: o?.agent ?? "", id: o?.id ?? "" });
+  });
+  const o = JSON.parse(where) as { host: string; cwd: string; agent: string; id: string };
+  const said = store.useStore((st) => saidCount(win.chat ? st.sessions[win.chat] : undefined));
+  const [view, setView] = useState("page");
+  // The chat is read while Chat is shown; on Page its tab says what came
+  // since. Opened on Page, what it had said is read: "1 new" counts from here.
+  useEffect(() => {
+    if (view === "chat" || win.seen === undefined) store.noteResource(win.id, { seen: said });
+  }, [win.id, win.seen, said, view]);
+  const [n, setN] = useState(0); // Info's Reload
+  const now = useNow();
+  const fv = useFileVersion(win.path, win.of, win.chat);
+  const ver = fileVersionLine(fv, win.made, now);
+  const html = textKind(win.path) === "html";
+  const once = html && hostless.active();
+  const of = { item: win.path, made: win.made ?? "refers to", underStep: win.step ?? "" };
+  const chat = useItemChat(win.host, { agent: o.agent, sessionId: o.id, cwd: o.cwd }, win.of, of, (k) => k && store.noteResource(win.id, { chat: k }));
+  const childHeld = store.useStore((st) => !!chat.child && !!st.sessions[chat.child]);
+  const pendingKey = "pending:" + win.host + ":" + chat.ofKey;
+  const pending = { host: win.host, agent: chat.owner.agent, cwd: chat.owner.cwd, onSend: (v: string) => void chat.start(v) };
+  const meta = <p className="shMeta">{ver}</p>;
+  const head = (
+    <>
+      {meta}
+      {chat.err && (
+        <p className="plSaid" role="status">
+          {chat.err}
+        </p>
+      )}
+    </>
+  );
+  const info: Row[] = [
+    { kind: "info", label: "", node: <span className="pAboutLine mono">{win.path}</span> },
+    { kind: "action", label: "Reload", hint: "Read it again", onSelect: () => setN((x) => x + 1) },
+    ...(once ? [{ kind: "info" as const, label: "", node: <span className="pAboutLine">A snapshot through the relay: what it fetches later does not load.</span> }] : []),
+  ];
+  const views: View[] = [
+    {
+      id: "page",
+      label: html ? "Page" : "File",
+      body: (
+        <div className="shScroll">
+          {meta}
+          {html ? <FileTop host={o.host} path={win.path} cwd={o.cwd} id={win.id} rev={fv.n + ":" + n} bare /> : <div className="shDoc"><FileTop host={o.host} path={win.path} cwd={o.cwd} id={win.id} rev={fv.n + ":" + n} bare /></div>}
+        </div>
+      ),
+    },
+    {
+      id: "chat",
+      label: "Chat",
+      note: view === "chat" ? undefined : newText(said, win.seen) || undefined,
+      body:
+        chat.n === null ? (
+          <p className="shNote muted resNoChat">This chat's agent cannot hold a chat about {name}. Ask about it in the main chat.</p>
+        ) : chat.child && childHeld ? (
+          <ChatLog skey={chat.child} discussion head={head} />
+        ) : chat.child ? (
+          <p className="shNote muted">Opening the discussion…</p>
+        ) : (
+          <ChatLog skey={pendingKey} discussion head={head} pending={pending} />
+        ),
+    },
+  ];
+  const foot = chat.n === null ? undefined : chat.child ? childHeld ? <ChatComposer skey={chat.child} discussion about={name} /> : undefined : <ChatComposer skey={pendingKey} discussion about={name} pending={pending} />;
+  return (
+    <Frame
+      title={name}
+      parent={{ name: ownerName, dot: ownerDot, up: () => store.reopenSession(win.of, "tab") }}
+      panel={win.of}
+      info={info}
+      views={views}
+      onView={setView}
+      foot={foot}
+    />
+  );
+}
+
 /** The resource's own chat: its item discussion on the main chat's session, never the main chat. */
 function ResChat({ win, a, name }: { win: ResWin; a?: PlanAsk; name: string }) {
   const owner = store.useStore((st) => st.sessions[win.of]);
@@ -195,11 +327,9 @@ function AskTop({ a, answered }: { a: PlanAsk; answered: boolean }) {
 }
 
 /** A file, read-only: an HTML page drawn (the preview), any other its text. */
-function FileTop({ host, path, cwd, id, n, bare }: { host: string; path: string; cwd: string; id: string; /** Read again when it changes. */ n: number; /** The preview without its bar (the phone's line has the reload). */ bare: boolean }) {
+function FileTop({ host, path, cwd, id, rev, bare }: { host: string; path: string; cwd: string; id: string; /** Read again when it changes: a new version written (its main chat's or its own chat's write), a reload asked. */ rev: string; /** The preview without its bar (the phone's line has the reload). */ bare: boolean }) {
   const html = textKind(path) === "html";
   const [doc, setDoc] = useState<WorkingCopy | null | undefined>(undefined);
-  // Read again as its chat writes it (a new version).
-  const writes = store.useStore((st) => Object.values(st.sessions).reduce((n, s) => n + Object.values(s.tools).filter((t) => t.status === "completed" && t.locations.some((l) => l.path === path)).length, 0));
   useEffect(() => {
     if (html) return;
     let live = true;
@@ -208,8 +338,8 @@ function FileTop({ host, path, cwd, id, n, bare }: { host: string; path: string;
       () => live && setDoc(null),
     );
     return () => void (live = false);
-  }, [host, path, writes, n]);
-  if (html) return <PreviewTile key={writes + ":" + n} bare={bare} win={{ id: id + ":page", kind: "preview", host, path }} />;
+  }, [host, path, rev]);
+  if (html) return <PreviewTile rev={rev} bare={bare} win={{ id: id + ":page", kind: "preview", host, path }} />;
   if (doc === undefined) return <p className="muted">Reading {baseName(path)}…</p>;
   if (doc === null) return <p className="muted">{baseName(path)} cannot be read from here.</p>;
   return <DocumentPane doc={doc} host={host} cwd={cwd} />;
@@ -236,26 +366,25 @@ export function resNew(w: Win, st: Pick<store.State, "sessions">): string {
   return newText(saidCount(st.sessions[w.chat]), w.seen);
 }
 
-/** The phone's: the chat's resource tabs as a strip under the title bar, each its dot, its name and "N new". */
+/** The phone's old screen's (a proposal's, a question's): the chat's resource tabs as a strip under the title bar, each its dot, its name and "N new". */
 export function ResTabs({ of, cur }: { of: string; cur: string }) {
   const phone = store.useStore((st) => st.phone);
-  const st = store.useStore((x) => x);
-  const { asks } = usePlans({ hosts: st.hosts });
+  const hosts = store.useStore((st) => st.hosts);
+  const { asks } = usePlans({ hosts });
+  // What the strip shows, as one string: the strip draws again only when a tab's dot, name or "N new" changes.
+  const k = store.useStore((st) => (phone ? JSON.stringify(store.resourceWins(st, of).map((w) => ({ id: w.id, dot: resDot(w, st, asks), name: winTitle(w, st.host, st.sessions), n: resNew(w, st) }))) : "[]"));
+  const tabs = JSON.parse(k) as { id: string; dot: string; name: string; n: string }[];
   if (!phone) return null; // the desk's tabs are its tile's
-  const wins = store.resourceWins(st, of);
-  if (wins.length < 2) return null;
+  if (tabs.length < 2) return null;
   return (
     <div className="resTabs" role="tablist" aria-label="This chat's open resources">
-      {wins.map((w) => {
-        const n = resNew(w, st);
-        return (
-          <button key={w.id} type="button" role="tab" aria-selected={w.id === cur} className={"resTab" + (w.id === cur ? " on" : "")} onClick={() => store.focusWin(w.id)}>
-            <span className={"dot " + resDot(w, st, asks)} />
-            <span className="tabName">{winTitle(w, st.host, st.sessions)}</span>
-            {n && w.id !== cur && <span className="tabNew">{n}</span>}
-          </button>
-        );
-      })}
+      {tabs.map((w) => (
+        <button key={w.id} type="button" role="tab" aria-selected={w.id === cur} className={"resTab" + (w.id === cur ? " on" : "")} onClick={() => store.focusWin(w.id)}>
+          <span className={"dot " + w.dot} />
+          <span className="tabName">{w.name}</span>
+          {w.n && w.id !== cur && <span className="tabNew">{w.n}</span>}
+        </button>
+      ))}
     </div>
   );
 }

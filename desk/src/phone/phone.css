@@ -13,7 +13,11 @@
   --fs-xs: 12px; --fs-sm: 13px; --fs-ui: 14px; --fs-md: 15px; --fs-body: 15px; --fs-mono: 14px;
   font-size: var(--fs-md);
 }
-.phone button { min-height: 44px; min-width: 44px; }
+/* The global floor, for the screens not yet in the shell: a framed
+   screen ([data-shell], Shell.tsx) is outside it and says its own sizes
+   (shell.css). Deleted when every kind is framed (docs/dun-acp.md "The
+   phone shell"). */
+.phone button:not(:where([data-shell] *)) { min-height: 44px; min-width: 44px; }
 .phone button:hover { background: transparent; }
 .phone button.primary:hover { background: var(--primary); }
 /* A chosen row keeps its mark: a tap leaves :hover on a touch screen, and
@@ -76,6 +80,11 @@
 .pWin.older { animation: pFromLeft .16s ease-out; }
 .pWin.newer { animation: pFromRight .16s ease-out; }
 .pWin.fade { animation: pFade .14s ease-out; }
+/* a framed window: the bar stays, its content slides (Shell.tsx) */
+.pWin.pFramed { flex-direction: column; }
+.shContent.older { animation: pFromLeft .16s ease-out; }
+.shContent.newer { animation: pFromRight .16s ease-out; }
+.shContent.fade { animation: pFade .14s ease-out; }
 @keyframes pFromLeft { from { transform: translateX(-24%); opacity: .4; } }
 @keyframes pFromRight { from { transform: translateX(24%); opacity: .4; } }
 @keyframes pFade { from { transform: scale(.94); opacity: .3; } }
@@ -146,7 +155,7 @@
 .phone .toast { bottom: calc(env(safe-area-inset-bottom) + 96px); max-width: 90%; } /* above the composer */
 
 @media (prefers-reduced-motion: reduce) {
-  .pWin.older, .pWin.newer, .pWin.fade { animation: none; }
+  .pWin.older, .pWin.newer, .pWin.fade, .shContent.older, .shContent.newer, .shContent.fade { animation: none; }
   .pCard { transition: none; }
 }
 

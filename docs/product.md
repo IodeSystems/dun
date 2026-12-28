@@ -507,8 +507,8 @@ and the composer.
   At most 84px sit above the content. A screen adds no row of its own:
   each kind of extra has one place (the version line is the content's
   first line; who, where and reload are Info; what waits is the panel).
-  The bar: the menu, the parent's light and name (a tap goes up), the
-  title, search, Info, the panel. + is the menu's (Q2). The keyboard up
+  The bar: the menu, the parent's light and, where there is room, its
+  name (a tap goes up), the title, search, Info, the panel. + is the menu's (Q2). The keyboard up
   hides the tabs; a phone on its side shows the bar and the foot only.
   Built for a file's screen first; the other screens move to it one at
   a time, the old bar beside it until then.

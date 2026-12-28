@@ -7,7 +7,10 @@
 // artifact/ChatDetails.tsx);
 // the overview is the menu's Windows · N. A swipe along the bar flicks to
 // the previous or next window. No bottom bar: the phone's own Back closes a layer. The windows are the desk's
-// own; the tiles' tree is kept for the desktop.
+// own; the tiles' tree is kept for the desktop. A framed window
+// (frame/kinds.ts) draws its whole screen through the shell (Shell.tsx,
+// docs/dun-acp.md "The phone shell"): this keeps the bar's fixed parts
+// (the menu, search, the panel's button, the swipe) and gives them to it.
 
 import { Toast } from "../Toast";
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -17,6 +20,9 @@ import { Finder } from "../editor/Finder";
 import * as editor from "../editor/state";
 import { agentLabel, agentTitle, connKey, defaultAgentOf, filesHostOf, sessionName, winSessionKey, winTitle } from "../hosts";
 import { resDot } from "../artifact/ResourceWin";
+import { FrameProvider } from "../frame/frame";
+import { isFramed } from "../frame/kinds";
+import { IconAbout, Shell, ShellPartsProvider, type ShellParts } from "./Shell";
 import { EmptyDesk } from "../EmptyDesk";
 import { FolderPicker, pickFolder } from "../FolderPicker";
 import { MCPPanel } from "../mcp/MCPPanel";
@@ -118,13 +124,24 @@ function waitingOf(st: store.State): string[] {
   });
 }
 
+/** A look as one string, so a selector's answer compares equal while nothing it shows changed. */
+const lookKey = (l: Look) => [l.title, l.sub, l.dot].join("\u0000");
+const lookOf = (k: string): Look => {
+  const [title, sub, dot] = k.split("\u0000");
+  return { title, sub, dot: dot as Look["dot"] };
+};
+
 export function Phone() {
-  const st = store.useStore((s) => s);
+  // Each a part of the store this draws, not the whole store: a streamed
+  // chunk in another chat does not draw the phone again.
+  const switcher = store.useStore((s) => s.switcher);
+  const layout = store.useStore((s) => s.layout);
+  const mru = store.useStore((s) => s.mru);
   editor.useTick(); // editors' unsaved marks
   const finder = editor.useFinder();
   const [overview, setOverview] = useState(false);
   const [drawer, setDrawer] = useState(false);
-  const [details, setDetails] = useState(false); // the chat's details, from the right
+  const [details, setDetails] = useState(""); // the chat whose details are open, from the right
   const [settings, setSettings] = useState(false); // the session's settings sheet (forms/Settings.tsx)
   const [streak, setStreak] = useState<{ order: string[]; at: number } | null>(null);
   const [anim, setAnim] = useState<"older" | "newer" | "fade" | "">("");
@@ -132,10 +149,10 @@ export function Phone() {
   const root = useRef<HTMLDivElement>(null);
   const kb = useVisualViewport(root);
 
-  const cur = streak ? streak.order[streak.at] : (focusedOf(st.layout) ?? st.mru[0]);
-  const win = cur ? st.wins[cur] : undefined;
+  const cur = streak ? streak.order[streak.at] : (focusedOf(layout) ?? mru[0]);
+  const win = store.useStore((s) => (cur ? s.wins[cur] : undefined));
   const ident = identStyle(useWinIdent(win)); // the session's colour (Ident.tsx)
-  const waiting = waitingOf(st);
+  const waiting = store.useStore((s) => waitingOf(s).length);
 
   // The back stack follows the window shown; a run of swipes counts once,
   // when it settles.
@@ -145,7 +162,7 @@ export function Phone() {
     visited(shown.current, cur);
     shown.current = cur;
   }, [cur, streak]);
-  const dialog = st.switcher || finder;
+  const dialog = switcher || finder;
 
   // A run of swipes along the bar holds the order it started with; it ends
   // after a pause, or at any other touch, and the window shown becomes the
@@ -164,7 +181,7 @@ export function Phone() {
   useEffect(() => () => clearTimeout(timer.current), []);
 
   const closeDialogs = () => {
-    if (st.switcher) store.set({ switcher: false });
+    if (store.get().switcher) store.set({ switcher: false });
     if (finder) editor.setFinder(false);
   };
   const showOverview = (on: boolean) => {
@@ -182,7 +199,7 @@ export function Phone() {
     settle();
     setOverview(false);
     if (finder) editor.setFinder(false);
-    store.set({ switcher: !st.switcher, mode: null });
+    store.set({ switcher: !store.get().switcher, mode: null });
   };
   // + starts a session like the one shown (its agent, its directory), or
   // with the host's default agent; with no agent at all it is the switcher.
@@ -190,6 +207,7 @@ export function Phone() {
     settle();
     closeDialogs();
     setOverview(false);
+    const st = store.get();
     const w = cur ? st.wins[cur] : undefined;
     // A terminal's + is another terminal beside it (term/open.ts).
     if (w?.kind === "terminal") return newTab(w.id);
@@ -224,13 +242,13 @@ export function Phone() {
   };
   const closeDrawer = useCallback(() => setDrawer(false), []);
   // The chat's details (artifact/ChatDetails.tsx): the title bar's far right, a drawer from the right.
-  const openDetails = (on: boolean) => {
+  const openDetails = (skey: string) => {
     settle();
     closeDialogs();
     setOverview(false);
-    setDetails(on);
+    setDetails(skey);
   };
-  const closeDetails = useCallback(() => setDetails(false), []);
+  const closeDetails = useCallback(() => setDetails(""), []);
 
   // The system's Back (Android's gesture or button) closes the overview,
   // the drawer or a dialog, then goes to the window shown before, and only
@@ -238,7 +256,7 @@ export function Phone() {
   useDeskLayers(false);
   useBackLayer(overview, () => setOverview(false));
   useBackLayer(drawer, closeDrawer);
-  useBackLayer(details, closeDetails);
+  useBackLayer(!!details, closeDetails);
   useBackLayer(settings, () => setSettings(false));
   useBackLayer(kui.useUI((u) => u.help), () => kui.openHelp(false)); // the Keyboard shortcuts table, the side bar's settings in it (the switcher's Keyboard shortcuts, as on the desktop)
   useEffect(() => {
@@ -290,39 +308,31 @@ export function Phone() {
   };
 
   const plans = usePlansNow();
-  const cl = look(st, cur ?? "", askSafe("phone: Waiting on you's count", () => queueOf(plans.asks, plans.askSteps, [], [], plans.answered).length, 0));
-  return (
-    <div ref={root} className={"phone" + (kb ? " kb" : "")}>
-      <header className={"pHead" + ident.className} style={ident.style} {...bar}>
-        <button className={"pIcon pMenu" + (drawer ? " on" : "")} aria-label="Menu: sessions, windows, hosts" aria-expanded={drawer} aria-haspopup="dialog" onClick={openDrawer}>
-          <IconMenu />
-        </button>
-        {win?.kind === "session" ? (
-          // The session's settings and usage: its sheet (forms/Settings.tsx).
-          <button className="pTitle pTitleBtn" aria-label={`${cl.title}: settings and usage`} aria-haspopup="dialog" onClick={() => setSettings(true)}>
-            <strong>{cl.title}</strong>
-          </button>
-        ) : (
-          <strong className="pTitle">{win ? cl.title : "dun-acp"}</strong>
-        )}
-        <button className={"pIcon" + (st.switcher ? " on" : "")} aria-label="Search windows and sessions" aria-pressed={st.switcher} onClick={search}>
-          <IconSearch />
-        </button>
-        <button className="pIcon" aria-label={win?.kind === "terminal" ? "New terminal" : "New session"} onClick={plus}>
-          <IconPlus />
-        </button>
-        {/* What the bar's second line and the rows under it said, behind one icon left of the details. */}
-        {win && <About st={st} win={win} l={cl} />}
-        {/* The chat's details (artifact/ChatDetails.tsx), at the far right: a drawer from the right. The windows are the menu's (Windows · N). */}
-        {win?.kind === "session" && <DetailsButton skey={winSessionKey(win)} open={details} onClick={() => openDetails(!details)} className="pIcon pDetailsBtn" />}
-      </header>
-      <main className="pBody" onPointerDownCapture={() => streak && settle()}>
-        {!win ? (
-          <EmptyDesk />
-        ) : (
-          <div key={cur} className={"pWin " + (pull ? "" : anim)} style={pull ? { transform: `translateX(${pull / 4}px)` } : undefined} onAnimationEnd={() => setAnim("")}>
-            {/* One window's failure is its own, as a tile's on the desk (App.tsx): the head, the drawer and the rest stay. */}
-            <Boundary key={cur} where={win.kind}>
+  const queued = askSafe("phone: Waiting on you's count", () => queueOf(plans.asks, plans.askSteps, [], [], plans.answered).length, 0);
+  const cl = lookOf(store.useStore((s) => lookKey(look(s, cur ?? "", queued))));
+  const menu = (
+    <button className={"pIcon pMenu" + (drawer ? " on" : "")} aria-label="Menu: sessions, windows, hosts" aria-expanded={drawer} aria-haspopup="dialog" onClick={openDrawer}>
+      <IconMenu />
+    </button>
+  );
+  const searchBtn = (
+    <button className={"pIcon" + (switcher ? " on" : "")} aria-label="Search windows and sessions" aria-pressed={switcher} onClick={search}>
+      <IconSearch />
+    </button>
+  );
+  const framed = isFramed(win);
+  const slide = { className: pull ? "" : anim, style: pull ? { transform: `translateX(${pull / 4}px)` } : undefined, onAnimationEnd: () => setAnim("") };
+  // The shell's parts (Shell.tsx): the bar's fixed ones and the slide, for a framed window.
+  const parts: ShellParts = {
+    menu,
+    search: searchBtn,
+    panel: (skey) => <DetailsButton skey={skey} open={details === skey} onClick={() => openDetails(details === skey ? "" : skey)} className="pIcon pDetailsBtn" />,
+    bar: { className: ident.className.trim(), style: ident.style, ...bar },
+    slide,
+  };
+  // The window itself, by its kind (as App.tsx's Tile on the desk).
+  const drawWin = (win: store.Win) => (
+    <>
             {win.kind === "host" ? (
               <HostWindow host={win.host} />
             ) : win.kind === "newhost" ? (
@@ -364,12 +374,56 @@ export function Phone() {
             ) : (
               <SessionTile skey={winSessionKey(win)} />
             )}
+    </>
+  );
+  return (
+    <div ref={root} className={"phone" + (kb ? " kb" : "")}>
+      {!(win && framed) && (
+      <header className={"pHead" + ident.className} style={ident.style} {...bar}>
+        {menu}
+        {win?.kind === "session" ? (
+          // The session's settings and usage: its sheet (forms/Settings.tsx).
+          <button className="pTitle pTitleBtn" aria-label={`${cl.title}: settings and usage`} aria-haspopup="dialog" onClick={() => setSettings(true)}>
+            <strong>{cl.title}</strong>
+          </button>
+        ) : (
+          <strong className="pTitle">{win ? cl.title : "dun-acp"}</strong>
+        )}
+        {searchBtn}
+        <button className="pIcon" aria-label={win?.kind === "terminal" ? "New terminal" : "New session"} onClick={plus}>
+          <IconPlus />
+        </button>
+        {/* What the bar's second line and the rows under it said, behind one icon left of the details. */}
+        {win && <About win={win} l={cl} />}
+        {/* The chat's details (artifact/ChatDetails.tsx), at the far right: a drawer from the right. The windows are the menu's (Windows · N). */}
+        {win?.kind === "session" && parts.panel(winSessionKey(win))}
+      </header>
+      )}
+      <main className="pBody" onPointerDownCapture={() => streak && settle()}>
+        {!win ? (
+          <EmptyDesk />
+        ) : framed ? (
+          // A framed window draws its whole screen through the shell; a failure draws in a shell with its title, so the menu stays.
+          <div key={cur} className="pWin pFramed">
+            <ShellPartsProvider parts={parts}>
+              <FrameProvider frame={Shell}>
+                <Boundary key={cur} where={win.kind} wrap={(n) => <Shell title={cl.title}>{n}</Shell>}>
+                  {drawWin(win)}
+                </Boundary>
+              </FrameProvider>
+            </ShellPartsProvider>
+          </div>
+        ) : (
+          <div key={cur} className={"pWin " + slide.className} style={slide.style} onAnimationEnd={slide.onAnimationEnd}>
+            {/* One window's failure is its own, as a tile's on the desk (App.tsx): the head, the drawer and the rest stay. */}
+            <Boundary key={cur} where={win.kind}>
+            {drawWin(win)}
             </Boundary>
           </div>
         )}
       </main>
-      {overview && <Overview st={st} cur={cur} onPick={pick} onClose={closeOnPhone} onDone={() => setOverview(false)} />}
-      {st.switcher && <Switcher />}
+      {overview && <Overview cur={cur} onPick={pick} onClose={closeOnPhone} onDone={() => setOverview(false)} />}
+      {switcher && <Switcher />}
       <Finder />
       <FolderPicker />
       <NewSubprojectDialog />
@@ -377,8 +431,8 @@ export function Phone() {
       <MCPPanel />
       <ShareDialogs />
       <KeysHelp />
-      <Drawer open={drawer} onOpen={openDrawer} onClose={closeDrawer} windows={{ n: st.mru.length, waiting: waiting.length, onOpen: () => showOverview(true) }} />
-      {details && win?.kind === "session" && <DetailsDrawer skey={winSessionKey(win)} onClose={closeDetails} />}
+      <Drawer open={drawer} onOpen={openDrawer} onClose={closeDrawer} windows={{ n: mru.length, waiting, onOpen: () => showOverview(true) }} />
+      {details && <DetailsDrawer skey={details} onClose={closeDetails} />}
       <SessionSheet />
       {settings && win?.kind === "session" && <SettingsSheet skey={winSessionKey(win)} onClose={() => setSettings(false)} />}
       {dialog && (
@@ -412,7 +466,7 @@ function Mark({ dot }: { dot: Look["dot"] }) {
  * person (not the wait dot the details button already carries), the open
  * asks' count.
  */
-function About({ st, win, l }: { st: store.State; win: store.Win; l: Look }) {
+function About({ win, l }: { win: store.Win; l: Look }) {
   if (win.kind !== "session") {
     if (!l.sub) return null;
     return <MoreMenu rows={[{ kind: "info", label: "", node: <span className="pAboutLine">{l.sub}</span> }]} icon={<IconAbout />} label={`About ${l.title}: ${l.sub}`} title={l.sub} name="About" badge={<Mark dot={l.dot} />} right />;
@@ -420,7 +474,7 @@ function About({ st, win, l }: { st: store.State; win: store.Win; l: Look }) {
   const skey = winSessionKey(win);
   const word = l.dot in statusWord ? statusWord[l.dot as Status] : "";
   // One line: the agent's short name @ host · state; its full label (version, where it is installed) is the line's title.
-  const info = st.hosts.find((h) => h.name === win.host)?.agents?.find((a) => a.name === win.agent);
+  const info = store.useStore((st) => st.hosts.find((h) => h.name === win.host)?.agents?.find((a) => a.name === win.agent));
   const agent = agentTitle(info, win.agent);
   const full = agentLabel(info, win.agent);
   const rows: Row[] = [
@@ -484,7 +538,8 @@ function ChatMarks({ skey, dot }: { skey: string; dot: Look["dot"] }) {
 
 // ---- the overview
 
-function Overview({ st, cur, onPick, onClose, onDone }: { st: store.State; cur?: string; onPick: (id: string) => void; onClose: (id: string) => void; onDone: () => void }) {
+function Overview({ cur, onPick, onClose, onDone }: { cur?: string; onPick: (id: string) => void; onClose: (id: string) => void; onDone: () => void }) {
+  const st = store.useStore((s) => s); // open only while the person looks at the cards
   const strip = useRef<HTMLDivElement>(null);
   const ids = cards(st.mru);
   const closed = closedRows(st);
@@ -691,15 +746,6 @@ function IconSearch() {
     <svg {...svg}>
       <circle cx="10.5" cy="10.5" r="6" />
       <path d="m15 15 5 5" />
-    </svg>
-  );
-}
-
-function IconAbout() {
-  return (
-    <svg {...svg}>
-      <circle cx="12" cy="12" r="9" />
-      <path d="M12 11v5M12 7.5v.01" />
     </svg>
   );
 }

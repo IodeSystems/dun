@@ -26,16 +26,10 @@ nodes:
   # ---- the frame
   - id: Phone
     kind: component
-    status: changed
-    phase: a
+    status: current
     group: Frame
     title: "Phone"
-    summary: >-
-      Today: draws the bar (menu, title, search, +, About, the chat's
-      details) and the window under it. Proposed: keeps the bar's fixed
-      parts and the swipe, gives them to the frame through context, and
-      draws a framed window's whole screen through its Shell; an unframed
-      window keeps the old bar and body (old beside new).
+    summary: "Draws the bar (menu, title, search, +, About, the chat's details) and the window under it, for a window not framed. For a framed one (frame/kinds.ts) it draws no bar: it gives the bar's fixed parts (menu, search, the panel's button, the swipe, the slide) to the Shell through ShellPartsProvider and draws the window's whole screen through FrameProvider(Shell). Built in phase a (2026-12-28); each part of the store it draws is its own selector."
     source:
       - {file: desk/src/phone/Phone.tsx, symbol: Phone}
     artifacts:
@@ -57,8 +51,7 @@ nodes:
       - {type: "doc", target: "docs/dun-acp.md#the-phone-view-as-built", title: "docs/dun-acp.md: The phone view as built (About)", relevance: "What About lists today.", implies: "Each line moves to one place: who and where to Info, waits to the panel."}
   - id: WinView
     kind: component
-    status: added
-    phase: a
+    status: current
     group: Frame
     title: "The window view contract and its frame (frame/)"
     summary: >-
@@ -68,14 +61,17 @@ nodes:
       context: the phone's Shell, later the desktop's Tile; with none the
       window draws as before. framed, typed Record<Win["kind"], …>, says
       which kinds draw through it, so a new kind without an entry fails tsc.
+    source:
+      - {file: desk/src/frame/frame.tsx, symbol: WinView}
+      - {file: desk/src/frame/frame.tsx, symbol: useFrame}
+      - {file: desk/src/frame/frame.tsx, symbol: FrameProvider}
     artifacts:
       - {type: "decision", target: "docs/decisions.md#the-phone-shell-carl-2026-12-27", title: "The phone shell (Carl 2026-12-27)", relevance: "The architect's first change: one contract, two frames, the frame from context.", implies: "A window renders no header of its own; a kind left out of framed fails tsc."}
       - {type: "doc", target: "docs/dun-acp.md#the-phone-shell", title: "docs/dun-acp.md: The phone shell", relevance: "The rules, the regions in tokens, where each extra goes, the overlays' fates.", implies: "A change to the phone's screens is checked against these rules first."}
       - {type: "doc", target: "docs/product.md#what-the-person-sees", title: "docs/product.md: What the person sees", relevance: "A chat screen is a title bar, the conversation and the composer; every screen is designed for a phone first.", implies: "The contract has those regions and no other: a window has no header of its own."}
   - id: Shell
     kind: component
-    status: added
-    phase: a
+    status: current
     group: Frame
     title: "Shell (phone/Shell.tsx)"
     summary: >-
@@ -85,26 +81,30 @@ nodes:
       composer, or the action bar). Chrome above the content is at most
       84px. Its root is marked data-shell, which the 44px floor skips.
       Keyboard up: no tabs. A phone on its side: bar and foot only.
+    source:
+      - {file: desk/src/phone/Shell.tsx, symbol: Shell}
+      - {file: desk/src/phone/Shell.tsx, symbol: ShellPartsProvider}
     artifacts:
       - {type: "decision", target: "docs/decisions.md#the-phone-shell-carl-2026-12-27", title: "The phone shell (Carl 2026-12-27)", relevance: "Q1-Q9 and the regions this frame draws.", implies: "At most 84px above the content; no region but bar, tabs, content and foot."}
       - {type: "doc", target: "docs/dun-acp.md#the-phone-shell", title: "docs/dun-acp.md: The phone shell", relevance: "The rules, the regions in tokens, where each extra goes, the overlays' fates.", implies: "A change to the phone's screens is checked against these rules first."}
       - {type: "doc", target: "docs/dun-acp.md#the-phone-view-as-built", title: "docs/dun-acp.md: The phone view as built", relevance: "The bar's 44px row and the touch rules it keeps.", implies: "The bar's height and the 44px targets stay; the list rows lose the floor."}
   - id: kinds
     kind: component
-    status: added
-    phase: a
+    status: current
     group: Frame
     title: "framed: which window kinds draw through the frame"
     summary: >-
       A Record over every window kind. Phase a: an artifact window on a
       file. Each later phase turns on its kinds; phase f ends with every
       kind framed.
+    source:
+      - {file: desk/src/frame/kinds.ts, symbol: framed}
+      - {file: desk/src/frame/kinds.ts, symbol: isFramed}
     artifacts:
       - {type: "code", target: "desk/src/store.ts#Win", title: "store.ts: Win", relevance: "The window kinds.", implies: "A new kind is added here too, or tsc fails."}
   - id: ViewTabs
     kind: component
-    status: added
-    phase: a
+    status: current
     group: Frame
     title: "ViewTabs (frame/ViewTabs.tsx)"
     summary: >-
@@ -112,6 +112,9 @@ nodes:
       Thinking · Sandbox): roving ← → Home End as WeightTabs, every panel
       mounted and kept where it was scrolled, one shown. The Shell's tabs
       and a Sheet's head; later MCP and Debug. Never window switching.
+    source:
+      - {file: desk/src/frame/ViewTabs.tsx, symbol: ViewTabs}
+      - {file: desk/src/frame/ViewTabs.tsx, symbol: ViewPanels}
     artifacts:
       - {type: "code", target: "desk/src/tiles/Composer.tsx#WeightPop", title: "Composer.tsx: WeightPop's tabs", relevance: "WeightTabs is the one built today: roving keys, both panels in one cell.", implies: "ViewTabs is that, made the one component; WeightTabs moves onto it in phase c."}
   - id: Sheet
@@ -181,14 +184,16 @@ nodes:
   - id: DetailsDrawer
     kind: component
     status: changed
-    phase: a
+    phase: d
     group: Overlays
     title: "The panel (the chat's details, from the right)"
     summary: >-
-      Today: on a chat only. Proposed: the bar's far right on a resource
-      window too, its owner chat's details, so Resources (what was opened
-      here) switches between a chat's resources and the strip of resource
-      tabs goes (Q1). Phase d: Needs you is the one place for what waits.
+      The bar's far right on a chat and, since phase a, on a file's
+      window: its main chat's details, so Resources (what was opened
+      here) switches between a chat's resources and the file's window has
+      no strip of resource tabs (Q1). Phase b: a proposal's and a
+      question's window too. Phase d: Needs you is the one place for what
+      waits.
     source:
       - {file: desk/src/artifact/DetailsDrawer.tsx, symbol: DetailsDrawer}
       - {file: desk/src/artifact/ChatDetails.tsx, symbol: DetailsButton}
@@ -209,19 +214,19 @@ nodes:
   - id: ResourceWin
     kind: component
     status: changed
-    phase: a
+    phase: b
     group: Windows
     title: "ResourceWin: the one owner of a resource and its chat"
     summary: >-
-      Today: on the phone it stacks the resource tabs' strip, two tabs, a
-      line (parent › name · version, ↻) and the resource; the desktop's
-      stacks a head, the resource, the version line and the chat. Proposed,
-      phase a for a file: through the frame, the parent in the bar, Page ·
-      Chat as ViewTabs, the version line as the content's first line, the
-      reload and "loaded once" as Info rows, the chat's composer in the
-      foot on both tabs. Phase b: a proposal and a question (Proposal ·
-      Source · Chat, the action bar). Later ArtifactView and AskFullView
-      fold into it.
+      On the phone a file draws through the frame (FileRes, built in phase
+      a): the main chat in the bar, Page or File · Chat as ViewTabs, the
+      version line as the content's first line, the path, Reload and the
+      relay's note as Info rows, the main chat's panel at the far right,
+      the chat's composer in the foot on both tabs. A proposal and a
+      question keep the old phone screen (the strip, two tabs, a line);
+      phase b moves them (Proposal · Source · Chat, the action bar). The
+      desktop's stacks a head, the resource, the version line and the
+      chat. Later ArtifactView and AskFullView fold into it.
     source:
       - {file: desk/src/artifact/ResourceWin.tsx, symbol: ResourceWin}
       - {file: desk/src/artifact/ArtifactWin.tsx, symbol: ArtifactWin}
@@ -252,11 +257,10 @@ nodes:
       - {type: "code", target: "desk/src/plans/AskFullView.tsx#AskFullView", title: "AskFullView.tsx: AskFullView", relevance: "A second composer of its own beside the chat's.", implies: "One composer per chat: it goes when the window migrates."}
   - id: PreviewTile
     kind: component
-    status: changed
-    phase: a
+    status: current
     group: Windows
     title: "PreviewTile (an HTML page in a sandboxed frame)"
-    summary: "Today: bare on a phone's resource window; read again by a key that remounts it. Proposed: its reload is a prop, the frame read again without a remount of the tile; its bar's parts are Info rows on the phone."
+    summary: "An HTML page in a sandboxed frame. rev (built in phase a): read again when a new version is written or a reload asked, the frame redrawn without a remount of the tile. Bare on a phone's file window: its reload is an Info row."
     source:
       - {file: desk/src/preview/PreviewTile.tsx, symbol: PreviewTile}
     artifacts:
@@ -264,55 +268,57 @@ nodes:
   # ---- the chat
   - id: SessionTile
     kind: component
-    status: changed
-    phase: a
+    status: current
     group: Chat
     title: "SessionTile → ChatLog + ChatComposer"
-    summary: "Today: the log and the composer in one component, the draft in its state. Proposed: SessionTile is ChatLog over ChatComposer, unchanged on screen; a frame places the two apart (the log in the content, the composer in the foot)."
+    summary: "ChatLog over ChatComposer (split in phase a), unchanged on screen; the tile's caret focus and drop. A frame places the two apart (the log in the content, the composer in the foot)."
     source:
       - {file: desk/src/tiles/SessionTile.tsx, symbol: SessionTile}
     artifacts:
       - {type: "doc", target: "docs/product.md#what-the-person-sees", title: "docs/product.md: The composer is one component", relevance: "The same composer on everything the person can chat with.", implies: "ChatComposer is that one component; no window draws a box of its own."}
   - id: ChatLog
     kind: component
-    status: added
-    phase: a
+    status: current
     group: Chat
     title: "ChatLog(skey)"
     summary: "The conversation: its rows, its scroll (the content's one scroll owner), its head (a version line scrolls away with it)."
+    source:
+      - {file: desk/src/tiles/SessionTile.tsx, symbol: ChatLog}
     artifacts:
       - {type: "code", target: "desk/src/tiles/SessionTile.tsx#SessionTile", title: "SessionTile.tsx: SessionTile", relevance: "Where the log is today.", implies: "Moved, not rewritten: the same rows, scroll and paging."}
   - id: ChatComposer
     kind: component
-    status: added
-    phase: a
+    status: current
     group: Chat
     title: "ChatComposer(skey | pending)"
     summary: "The field and its row, bound to a chat, or to one not made yet (its send starts it). Two mounts on one chat show one draft."
+    source:
+      - {file: desk/src/tiles/ChatComposer.tsx, symbol: ChatComposer}
+      - {file: desk/src/tiles/chat.ts, symbol: useChatSession}
     artifacts:
       - {type: "decision", target: "docs/decisions.md#the-phone-shell-carl-2026-12-27", title: "The phone shell (Carl 2026-12-27)", relevance: "The architect's second change: the chat split, the draft in drafts.ts alone.", implies: "Two composers on one chat show one draft; no window keeps a draft of its own."}
       - {type: "doc", target: "docs/dun-acp.md#the-phone-shell", title: "docs/dun-acp.md: The phone shell", relevance: "The rules, the regions in tokens, where each extra goes, the overlays' fates.", implies: "A change to the phone's screens is checked against these rules first."}
       - {type: "code", target: "desk/src/tiles/SessionTile.tsx#SessionTile", title: "SessionTile.tsx: SessionTile", relevance: "Where the composer is today.", implies: "The draft leaves the component's state for drafts.ts."}
   - id: drafts
     kind: store
-    status: changed
-    phase: a
+    status: current
     group: Chat
     title: "drafts.ts: a chat's unsent text and attachments"
-    summary: "Today: a copy of the tile's state, kept for a reload; the tile is the writer. Proposed: the one writer of a chat's draft (text and attachments), read by every composer bound to it."
+    summary: "The one writer of a chat's draft (text and attachments), in memory and in localStorage for a reload, read by every composer bound to the chat (useDraft). Built in phase a."
     source:
+      - {file: desk/src/drafts.ts, symbol: useDraft}
       - {file: desk/src/drafts.ts, symbol: setDraft}
       - {file: desk/src/drafts.ts, symbol: hasDraft}
     artifacts:
       - {type: "code", target: "desk/src/drafts.ts#setDraft", title: "drafts.ts: setDraft", relevance: "Called by the tile on every keystroke today.", implies: "Every composer writes through it and reads from it; no second copy."}
   - id: ItemDiscussion
     kind: component
-    status: changed
-    phase: a
+    status: current
     group: Chat
     title: "ItemDiscussion (an item's chat, found or started)"
-    summary: "Today: looks the chat up and draws it, its composer inside. Proposed: the lookup is a hook the window reads; the window places the log and the composer."
+    summary: "An item's chat, found or started. The lookup is useItemChat (phase a), read by ItemDiscussion on the desk and by ResourceWin's file on the phone, which places the log and the composer apart."
     source:
+      - {file: desk/src/plans/Discussion.tsx, symbol: useItemChat}
       - {file: desk/src/plans/Discussion.tsx, symbol: ItemDiscussion}
     artifacts:
       - {type: "code", target: "desk/src/plans/Discussion.tsx#ItemDiscussion", title: "Discussion.tsx: ItemDiscussion", relevance: "The first message starts the chat; a resource's words go to its chat or nowhere.", implies: "The hook keeps both rules."}
@@ -325,43 +331,48 @@ nodes:
     title: "The global 44px floor and its exemptions (phone.css)"
     summary: "Today: every .phone button is 44px tall, then rule by rule exempted. Proposed: a framed root (data-shell) is outside it from phase a; it is deleted in phase g, when every kind is framed."
     source:
-      - {file: desk/src/phone/phone.css, text: ".phone button { min-height: 44px; min-width: 44px; }"}
+      - {file: desk/src/phone/phone.css, text: ".phone button:not(:where([data-shell] *)) { min-height: 44px; min-width: 44px; }"}
     artifacts:
       - {type: "doc", target: "docs/dun-acp.md#the-phone-view-as-built", title: "docs/dun-acp.md: The phone view as built (Touch)", relevance: "44px targets, but rows as tall as their text.", implies: "The 44px target is --hit on isolated buttons; a row is the target, not a floor."}
   - id: shellCss
     kind: component
-    status: added
-    phase: a
+    status: current
     group: Rules
     title: "phone/shell.css: the regions' sizes"
     summary: "--ph-bar 44px, --ph-tabs 40px, --ph-crow 44px, --ph-act 56px, --row-1 28px, --row-2 40px, --hit 44px; the regions' rules."
+    source:
+      - {file: desk/src/phone/shell.css, text: "--ph-bar: 44px; --ph-tabs: 40px; --ph-crow: 44px; --ph-act: 56px;"}
     artifacts:
       - {type: "doc", target: "docs/dun-acp.md#the-look-as-built", title: "docs/dun-acp.md: The look (as built)", relevance: "The desk's tokens and no boxes.", implies: "Sizes are tokens; no border, dash or chip on the phone."}
   - id: cssLint
     kind: component
-    status: added
-    phase: a
+    status: current
     group: Rules
     title: "The CSS ratchet (desk/src/phone/csslint.test.ts)"
     summary: "Counts what text decides: dashed borders, raw colours in components, sticky/fixed outside the shell, .phone selectors outside shell.css, store.phone reads outside the frames. Fails when a count rises; phase g turns the ratchet into a fail."
+    source:
+      - {file: desk/src/phone/csslint.test.ts, symbol: measure}
+      - {file: desk/src/phone/ratchet.json, text: "phoneSel"}
     artifacts:
       - {type: "doc", target: "docs/dun-acp.md#the-look-as-built", title: "docs/dun-acp.md: The look (as built)", relevance: "The rules the counts stand for.", implies: "A count only goes down; a rise fails the test."}
   - id: regionTest
     kind: component
-    status: added
-    phase: a
+    status: current
     group: Rules
     title: "The region test (desk/src/phone/shell.test.tsx)"
     summary: "Renders the Shell with a framed kind's view: the root's children are bar, tabs?, content, foot?; the bar's right icons in order; one tablist of 2-3, none named the title; no header or second scroll in the content."
+    source:
+      - {file: desk/src/phone/shell.test.tsx, text: "a framed screen"}
     artifacts:
       - {type: "code", target: "desk/src/phone/header.test.tsx", title: "header.test.tsx", relevance: "Today's bar test.", implies: "The region test covers the framed kinds; the bar test the rest until they migrate."}
   - id: shellWalk
     kind: component
-    status: added
-    phase: a
+    status: current
     group: Rules
     title: "The shell's walk (ux/walks/phone-shell.json)"
     summary: "390x844 in a real browser: each region's box, chrome above the content at most 84px, one scroll owner, the keyboard up and down, 360 wide, a 120-character title."
+    source:
+      - {file: ux/walks/phone-shell.json, text: "chrome_max"}
     artifacts:
       - {type: "doc", target: "docs/ux-desk.md#the-phone-review-walks-carl-2026-12-27", title: "docs/ux-desk.md: The phone review walks", relevance: "The four phone walks the review read.", implies: "The shell's walk measures what those pictures showed."}
   - id: Tile
@@ -387,25 +398,25 @@ edges:
   - {from: ResourceWin, to: ResTabs, kind: uses, status: removed, phase: b}
   - {from: ResourceWin, to: PreviewTile, kind: uses, status: current}
   - {from: ResourceWin, to: ItemDiscussion, kind: uses, status: current}
-  - {from: ItemDiscussion, to: SessionTile, kind: uses, status: changed, phase: a}
-  - {from: SessionTile, to: drafts, kind: calls, status: changed, phase: a}
-  - {from: SessionTile, to: ComposerPop, kind: uses, status: current}
-  - {from: Phone, to: WinView, kind: uses, status: added, phase: a}
-  - {from: WinView, to: Shell, kind: uses, status: added, phase: a}
-  - {from: WinView, to: kinds, kind: reads, status: added, phase: a}
-  - {from: Shell, to: ViewTabs, kind: uses, status: added, phase: a}
-  - {from: Shell, to: DetailsDrawer, kind: uses, status: added, phase: a}
-  - {from: ResourceWin, to: WinView, kind: uses, status: added, phase: a}
-  - {from: ResourceWin, to: ChatLog, kind: uses, status: added, phase: a}
-  - {from: ResourceWin, to: ChatComposer, kind: uses, status: added, phase: a}
-  - {from: SessionTile, to: ChatLog, kind: uses, status: added, phase: a}
-  - {from: SessionTile, to: ChatComposer, kind: uses, status: added, phase: a}
-  - {from: ChatComposer, to: drafts, kind: calls, status: added, phase: a}
-  - {from: Shell, to: shellCss, kind: uses, status: added, phase: a}
-  - {from: cssLint, to: shellCss, kind: reads, status: added, phase: a}
-  - {from: cssLint, to: phoneFloor, kind: reads, status: added, phase: a}
-  - {from: regionTest, to: Shell, kind: uses, status: added, phase: a}
-  - {from: shellWalk, to: Shell, kind: reads, status: added, phase: a}
+  - {from: ItemDiscussion, to: SessionTile, kind: uses, status: current}
+  - {from: ChatLog, to: drafts, kind: calls, status: current}
+  - {from: ChatComposer, to: ComposerPop, kind: uses, status: current}
+  - {from: Phone, to: WinView, kind: uses, status: current}
+  - {from: Phone, to: Shell, kind: uses, status: current}
+  - {from: Phone, to: kinds, kind: reads, status: current}
+  - {from: Shell, to: WinView, kind: reads, status: current}
+  - {from: Shell, to: ViewTabs, kind: uses, status: current}
+  - {from: ResourceWin, to: WinView, kind: uses, status: current}
+  - {from: ResourceWin, to: ChatLog, kind: uses, status: current}
+  - {from: ResourceWin, to: ChatComposer, kind: uses, status: current}
+  - {from: SessionTile, to: ChatLog, kind: uses, status: current}
+  - {from: SessionTile, to: ChatComposer, kind: uses, status: current}
+  - {from: ChatComposer, to: drafts, kind: calls, status: current}
+  - {from: Shell, to: shellCss, kind: uses, status: current, wire: [{file: desk/src/phone/Shell.tsx, text: 'import "./shell.css";'}]}
+  - {from: cssLint, to: shellCss, kind: reads, status: current, wire: [{file: desk/src/phone/csslint.test.ts, text: 'base !== "shell.css"'}]}
+  - {from: cssLint, to: phoneFloor, kind: reads, status: current, wire: [{file: desk/src/phone/csslint.test.ts, text: 'add("phoneSel", f'}]}
+  - {from: regionTest, to: Shell, kind: uses, status: current}
+  - {from: shellWalk, to: Shell, kind: reads, status: current, wire: [{file: ux/walks/phone-shell.json, text: '"measure": "shell"'}, {file: tools/uxdesk/browser.mjs, text: 'document.querySelector("[data-shell]")'}]}
   - {from: Sheet, to: ViewTabs, kind: uses, status: added, phase: c}
   - {from: ComposerPop, to: Sheet, kind: uses, status: added, phase: c}
   - {from: MoreMenu, to: Sheet, kind: uses, status: added, phase: d}

@@ -185,7 +185,7 @@ nodes:
     source:
       - {file: desk/src/phone/Phone.tsx, symbol: Phone}
       - {file: desk/src/phone/Phone.tsx, symbol: About}
-      - {file: desk/src/phone/phone.css, text: ".phone button { min-height: 44px; min-width: 44px; }"}
+      - {file: desk/src/phone/phone.css, text: ".phone button:not(:where([data-shell] *)) { min-height: 44px; min-width: 44px; }"}
     artifacts:
       - {type: "doc", target: "docs/dun-acp.md#the-phone-view-as-built", title: "docs/dun-acp.md: The phone view as built", relevance: "The phone's bar, its About, the overview, Back, the swipe and the touch rules, as built.", implies: "What a window shows above its content is the window's own today; nothing owns the regions, so each new window can add a row."}
       - {type: "decision", target: "docs/decisions.md#dun-acps-phone-view-one-window-recents-no-tiles-2026-12-10", title: "dun-acp's phone view: one window, recents, no tiles (2026-12-10)", relevance: "Why the phone shows one window and its recents, not the tiles.", implies: "A change keeps one window at a time; the tiles' tree stays the desktop's."}

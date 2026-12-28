@@ -25,8 +25,8 @@ import "./preview.css";
 type Shown = { url: string; doc?: undefined } | { doc: string; url?: undefined };
 
 
-/** bare: no bar (a resource tab on a phone, whose own line has the reload). */
-export function PreviewTile({ win, bare }: { win: PreviewWin; bare?: boolean }) {
+/** bare: no bar (a resource tab on a phone: its reload is Info's). rev: read the page again when it changes (a new version written, a reload asked), the tile kept as it is. */
+export function PreviewTile({ win, bare, rev = "" }: { win: PreviewWin; bare?: boolean; rev?: string }) {
   const [allowed, setAllowed] = useState(() => !win.port || portAllowed(win.host, win.port));
   const [shown, setShown] = useState<Shown | null>(null);
   const [err, setErr] = useState("");
@@ -60,7 +60,7 @@ export function PreviewTile({ win, bare }: { win: PreviewWin; bare?: boolean }) 
     return () => {
       live = false;
     };
-  }, [allowed, n, win.host, win.path, win.port, win.urlPath, bundled]);
+  }, [allowed, n, rev, win.host, win.path, win.port, win.urlPath, bundled]);
 
   const where = win.port ? portURL(win.port, win.urlPath) : (win.path ?? "");
   if (!allowed && win.port) {
@@ -126,7 +126,7 @@ export function PreviewTile({ win, bare }: { win: PreviewWin; bare?: boolean }) 
       ) : !shown ? (
         <div className="center muted">Opening…</div>
       ) : (
-        <SandboxFrame key={n} title={where} url={shown.url} doc={shown.doc} />
+        <SandboxFrame key={n + ":" + rev} title={where} url={shown.url} doc={shown.doc} />
       )}
     </div>
   );

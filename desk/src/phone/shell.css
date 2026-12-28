@@ -1,0 +1,56 @@
+/* The phone's shell (Shell.tsx; docs/dun-acp.md "The phone shell"): the
+   regions' sizes and rules. A framed screen's root is [data-shell]; the
+   global .phone button floor (phone.css) does not reach under it, so a
+   44px target is said here, on what is a button on its own (--hit), and a
+   row is as tall as its kind (--row-1 scanned, --row-2 picked). No
+   borders, dashes or chips. */
+.phone [data-shell] {
+  --ph-bar: 44px; --ph-tabs: 40px; --ph-crow: 44px; --ph-act: 56px;
+  --row-1: 28px; --row-2: 40px; --hit: 44px;
+}
+.phShell { flex: 1 1 auto; min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden; background: var(--panel); }
+
+/* bar: the menu; the parent's light and name, the title; search, Info, the panel */
+.phShell .shBar { flex: 0 0 auto; height: calc(var(--ph-bar) + env(safe-area-inset-top)); }
+.phShell .shBar .pIcon, .phShell .shBar .detailsBtn, .phShell .shBar .tmenuBox .cIcon { min-width: var(--hit); min-height: var(--hit); }
+.shMid { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 6px; padding: 0 4px; container: shmid / inline-size; }
+/* the parent's name gives way first, and is not drawn at all where less
+   than 280px is left for the two (no cut-off letter beside the light);
+   its light stays, 22px wide at least; the title is cut last */
+.shUp { flex: 0 1000 auto; min-width: 22px; min-height: var(--hit); display: inline-flex; align-items: center; gap: 6px; border: 0; padding: 0; background: transparent; color: var(--faint); font: inherit; font-size: var(--fs-sm); cursor: pointer; }
+.shUp .dot { flex: none; }
+.shUpName { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@container shmid (max-width: 279px) { .shUpName { display: none; } }
+.shTitle { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* tabs: two or three views of the one thing on screen */
+.shTabs { flex: 0 0 var(--ph-tabs); display: flex; align-items: stretch; background: var(--field); }
+.viewTabs { display: flex; gap: var(--sp-4); padding: 0 var(--sp-3); }
+.viewTab { min-height: var(--ph-tabs, 40px); border: 0; border-radius: 0; padding: 0 var(--sp-1); background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-md); display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+.viewTab.on { color: var(--text); font-weight: 600; }
+.viewTab:focus-visible { outline: 0; color: var(--text); text-decoration: underline; }
+.viewNote { color: var(--wait); font-size: var(--fs-xs); font-weight: 400; }
+
+/* content: the rest of the height; each view its one scroll owner */
+.shContent { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+.viewPanels { flex: 1 1 auto; min-height: 0; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); }
+.viewPanel { grid-area: 1 / 1; min-height: 0; min-width: 0; display: flex; flex-direction: column; }
+.viewPanel[hidden] { display: flex; visibility: hidden; }
+/* a view's one scroll: its first line (the version line) scrolls away, then the document, or the page's frame filling the height */
+.shScroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; }
+.shMeta { margin: 0; padding: 0 var(--sp-3); min-height: var(--row-1); display: flex; align-items: center; font-size: var(--fs-sm); color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.shDoc { padding: var(--sp-2) var(--sp-3) var(--sp-4); }
+.shScroll > .pane.preview { height: 100%; overflow: hidden; }
+.phShell .log .logHead .shMeta { padding: 0; }
+.shNote { margin: 0; padding: var(--sp-4) var(--sp-3); color: var(--muted); }
+
+/* foot: the composer (its field and its 44px row), or an action bar */
+.shFoot { flex: 0 0 auto; background: var(--panel); container: session / inline-size; }
+.shFoot .composer { padding: 0; }
+
+/* the keyboard up: no tabs */
+.phone.kb .shTabs { display: none; }
+/* a phone on its side: the bar and the foot only around the content */
+@media (orientation: landscape) and (max-height: 500px) {
+  .shTabs { display: none; }
+}

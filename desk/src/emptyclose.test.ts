@@ -112,7 +112,7 @@ describe("drafts", () => {
   });
 
   it("an attachment alone is a draft", () => {
-    drafts.setDraft("k1", "", 1);
+    drafts.setDraft("k1", "", [{ id: "a1", name: "a.png" } as any]);
     expect(drafts.hasDraft("k1")).toBe(true);
     drafts.dropDraft("k1");
     expect(drafts.hasDraft("k1")).toBe(false);

@@ -34,35 +34,19 @@ async function lookUp(host: string, s: PlanSession, parent: string, of: store.Di
   return typeof r === "number" ? { n: r, s } : r;
 }
 
-export function ItemDiscussion({
-  host,
-  s,
-  parent,
-  of,
-  placeholder: given,
-  onAgent,
-  title,
-  about,
-  head,
-}: {
-  host: string;
-  s: PlanSession;
-  parent: string;
-  of: store.DiscussOf;
-  placeholder?: string;
-  onAgent?: (key: string | undefined) => void;
-  /** The line over its chat: what it is about. */
-  title?: string;
-  /** A resource tab's (artifact/ResourceWin.tsx): what it is about, for its composer ("Ask about <about>…"), the chat's own composer before the chat exists too; never the owner's chat in its place. */
-  about?: string;
-  /** The item itself as the first entry of its conversation, in the chat's one scroll (an ask's page, yourasks/AskItemView.tsx); its title line under it. Without one, the title is a line over the chat. */
-  head?: React.ReactNode;
-}) {
-  const placeholder = given ?? (about !== undefined ? `Ask about ${about}…` : "Ask about this item");
+/**
+ * Item of's chat on its owner s (the session parent), found or started:
+ * n is undefined while looking, null when the owner has no item chats, else
+ * its sub-agent; child is that chat's session key, held. start(first)
+ * makes the chat and sends first to it once (not connected yet: it waits
+ * in its queue). A window that places the chat's log and composer apart
+ * (artifact/ResourceWin.tsx on a phone) reads this; ItemDiscussion draws
+ * it whole.
+ */
+export function useItemChat(host: string, s: PlanSession, parent: string, of: store.DiscussOf, onAgent?: (key: string | undefined) => void) {
   const [n, setN] = useState<number | null | undefined>(undefined); // undefined: looking; null: not offered
   const [owner, setOwner] = useState(s);
   const [err, setErr] = useState("");
-  const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const ofKey = JSON.stringify(of);
   // The owner's session, loaded: the request goes through it. Looked up
@@ -111,6 +95,36 @@ export function ItemDiscussion({
       }
     }
   };
+  return { n, child, owner, err, busy, start, ofKey };
+}
+
+export function ItemDiscussion({
+  host,
+  s,
+  parent,
+  of,
+  placeholder: given,
+  onAgent,
+  title,
+  about,
+  head,
+}: {
+  host: string;
+  s: PlanSession;
+  parent: string;
+  of: store.DiscussOf;
+  placeholder?: string;
+  onAgent?: (key: string | undefined) => void;
+  /** The line over its chat: what it is about. */
+  title?: string;
+  /** A resource tab's (artifact/ResourceWin.tsx): what it is about, for its composer ("Ask about <about>…"), the chat's own composer before the chat exists too; never the owner's chat in its place. */
+  about?: string;
+  /** The item itself as the first entry of its conversation, in the chat's one scroll (an ask's page, yourasks/AskItemView.tsx); its title line under it. Without one, the title is a line over the chat. */
+  head?: React.ReactNode;
+}) {
+  const placeholder = given ?? (about !== undefined ? `Ask about ${about}…` : "Ask about this item");
+  const [text, setText] = useState("");
+  const { n, child, owner, err, busy, start, ofKey } = useItemChat(host, s, parent, of, onAgent);
   // A resource tab's words go to its own chat or nowhere: never the owner's.
   const noChat = <p className="chatWait muted resNoChat">This chat's agent cannot hold a chat about {about}. Ask about it in the main chat.</p>;
   if (n === null && about !== undefined)
