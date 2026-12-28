@@ -13132,3 +13132,40 @@ building, listed for veto:
 - **Not offered**: a pop-out's own tab, the phone's recents (cards, not
   tabs). Clearing a label: rename it to its old title; no "Reset name"
   item yet.
+
+## Scrollback loads and lets go both ways (Carl 2026-12-28)
+
+Carl: "Why can't I scroll back -- dun seems to cap my back scrolling (it
+should dynamically load (and unload))". docs/dun-acp.md "Long sessions"
+and "Session logs as built".
+
+- **The cap was the reload.** A gateway restart, or dun's process exiting
+  (an upgrade moves sessions), brings a session back by `session/load`;
+  the gateway took dun's replay as the log and started its file over with
+  it. dun replays its store, and a compaction drops the turns it folds
+  from the store (decisions.md "Compaction is always reported"). After a
+  compaction and a reload, the earlier turns were gone from the gateway's
+  log, so the desk's "earlier" had nothing to page. The desk's paging,
+  its observers and the phone shell's scroll were sound: on the code
+  before this change, `tiles/scrollback.test.tsx` walks a 600-entry
+  session to its first item in each frame, all 600 rows rendered.
+- **A reload no longer drops the gateway's log** (`internal/acpgw`
+  `earlier.go`): the saved log up to the newest tool call (by id), else
+  person's message (by text), that dun's replay also has, then the replay
+  from there. What the gateway saw stays; what dun did while it was away
+  comes from dun. Not in dun: its store is the model's context, and the
+  folded spans it writes (`<session>.folds/*.md`) are text, not replayable
+  items. No "N turns were compacted" line: the turns are shown.
+- **The desk renders a bounded window both ways** (`logwin.ts`): past 240
+  rows, the far end goes, a "N later" line brings the bottom back. A line
+  pages in only from the way the person scrolls, so letting go at one end
+  cannot loop with the other (the 2026-12-11 flashing).
+- **The desk lets go of older pages** at the newest (`store.ts`
+  `letGoOlder`): whole pages, never past a /clear. Its items are bounded
+  except while the person reads far back: the live tail is never let go
+  (a streamed chunk extends it), and `_dun/session_window` pages only
+  older entries.
+- **Left as is:** the gateway's cap (50,000 entries or 64 MiB per
+  session), and a reconnect's windowed replay resetting a person who was
+  reading far back to the newest window (the view's distance is restored
+  as far as the window reaches; "earlier" pages from there).

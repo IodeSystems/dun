@@ -1112,20 +1112,47 @@ export async function loadOlder(s: Session): Promise<void> {
     setSession(key, (v) => ({
       ...v,
       items: [...older.items, ...v.items],
+      // The page's calls: its rows draw them. One the newer items also
+      // have (its end came after the window's start) is theirs.
+      tools: { ...older.tools, ...v.tools },
       clearedAt: v.clearedAt !== undefined ? v.clearedAt + n : undefined,
       firstSeq: typeof res.first === "number" ? res.first : v.firstSeq,
       hasOlder: !!res.hasOlder,
+      pages: v.firstSeq != null ? [{ seq: v.firstSeq, n }, ...(v.pages ?? [])] : v.pages,
       // The page landed: the tile restores the view to where it was when
       // "earlier" was asked for (SessionTile's olderAnchor). This is the
       // only event that means the page's items are in — an item count is
       // not, since a streamed chunk arriving meanwhile also changes it.
-      pageLanded: { seq: typeof res.first === "number" ? res.first : -1, at: Date.now() },
+      pageLanded: { seq: typeof res.first === "number" ? res.first : -1, at: Date.now(), n },
     }));
   } catch {
     // The page stays as it is; the next scroll up tries again.
   } finally {
     olderLoading.delete(key);
   }
+}
+
+/** Lets go of the older pages held above item index keep (loadOlder's,
+ *  whole pages, oldest first), so a long session read back to its start
+ *  and then followed again does not hold all of it. "earlier" pages them
+ *  in again from the gateway. Nothing before the last /clear's index goes
+ *  past it: its fold counts from there. */
+export function letGoOlder(key: string, keep: number): void {
+  const v = state.sessions[key];
+  if (!v?.pages?.length) return;
+  let m = 0;
+  let drop = 0;
+  const limit = Math.min(keep, v.clearedAt ?? Infinity);
+  while (m < v.pages.length && drop + v.pages[m].n <= limit) drop += v.pages[m++].n;
+  if (m === 0) return;
+  setSession(key, (s) => ({
+    ...s,
+    items: s.items.slice(drop),
+    clearedAt: s.clearedAt !== undefined ? s.clearedAt - drop : undefined,
+    firstSeq: v.pages![m - 1].seq,
+    hasOlder: true,
+    pages: v.pages!.slice(m),
+  }));
 }
 
 /** The session's install is gone or changed: what the gateway said. */

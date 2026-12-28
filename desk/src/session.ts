@@ -373,10 +373,15 @@ export interface Session {
   // client-side window has reached its top.
   firstSeq?: number;
   hasOlder?: boolean;
-  // An older window landed (store.ts loadOlder): its first seq and when.
-  // The tile restores the view to where "earlier" was asked for — on this,
-  // not on an item count, which a streamed chunk changes too (SessionTile).
-  pageLanded?: { seq: number; at: number };
+  // An older window landed (store.ts loadOlder): its first seq, its items
+  // and when. The tile restores the view to where "earlier" was asked for —
+  // on this, not on an item count, which a streamed chunk changes too
+  // (SessionTile).
+  pageLanded?: { seq: number; at: number; n: number };
+  // The older pages above the newest window, oldest first: each one's item
+  // count and the seq the items below it start at. Back at the newest, the
+  // tile lets go of them (store.ts letGoOlder); "earlier" pages them in again.
+  pages?: { seq: number; n: number }[];
   // The log was replaced wholesale (a reattach's windowed replay, store.ts
   // load): when. The tile keeps the person's view across it (SessionTile).
   replacedAt?: number;

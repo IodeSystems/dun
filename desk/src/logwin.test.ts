@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { earlier, grown, nextFrom, type Win } from "./logwin";
+import { earlier, endOf, grown, later, nextFrom, nextWin, shifted, trimmed, type Win } from "./logwin";
 
 describe("logwin", () => {
   it("starts at the tail of a log that was empty or rebuilt shorter", () => {
@@ -77,5 +77,28 @@ describe("logwin", () => {
   it("steps up a page at a time, down to the first", () => {
     expect(earlier(130, 60)).toBe(70);
     expect(earlier(30, 60)).toBe(0);
+  });
+
+  // Carl 2026-12-28: "it should dynamically load (and unload)". Scrolled
+  // far up, the rows far below go; they come back on the way down.
+  it("lets go of the far end past the most rows, and brings it back", () => {
+    const w: Win = { len: 1000, from: 500 };
+    expect(trimmed(w, true, false, 100)).toEqual({ len: 1000, from: 500, to: 600 }); // after a step up: the bottom goes
+    expect(trimmed(w, true, true, 100)).toBe(w); // at the newest: nextFrom's, not this
+    expect(trimmed({ len: 1000, from: 950 }, true, false, 100)).toEqual({ len: 1000, from: 950 }); // under the most: nothing
+    const up = { len: 1000, from: 500, to: 600 };
+    expect(endOf(up)).toBe(600);
+    expect(later(up, 60)).toEqual({ len: 1000, from: 500, to: 660 });
+    expect(trimmed(later(up, 60), false, false, 100)).toEqual({ len: 1000, from: 560, to: 660 }); // after a step down: the top goes
+    expect(later({ len: 1000, from: 500, to: 960 }, 60)).toEqual({ len: 1000, from: 500, to: undefined }); // the newest again
+  });
+
+  it("keeps a let-go end still as items come, and drops it when the log is rebuilt", () => {
+    const w: Win = { len: 1000, from: 500, to: 600 };
+    expect(nextWin(w, 1010, false)).toEqual({ len: 1010, from: 500, to: 600 });
+    expect(nextWin(w, 1010, true)).toEqual({ len: 1010, from: 500, to: 600 }); // even at its own bottom
+    expect(nextWin(w, 400, false).to).toBeUndefined(); // rebuilt shorter: the tail
+    expect(shifted(w, 50)).toEqual({ len: 1000, from: 500, to: 650 }); // a page landed above
+    expect(shifted({ len: 1000, from: 0 }, 50)).toEqual({ len: 1000, from: 0 });
   });
 });

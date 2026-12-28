@@ -1649,6 +1649,32 @@ and a render of every item, per notification.
   cycling 194 → 134 → 74. Now a step up while at the bottom records the
   window as the tail the log needs (`logwin.ts` `grown`, `Win.tail`), and
   `nextFrom` lets go only on growth, down to that tail.
+- **Scrollback loads and lets go both ways** (Carl 2026-12-28: "Why can't
+  I scroll back -- dun seems to cap my back scrolling (it should
+  dynamically load (and unload))"; `logwin.ts`, `SessionTile.tsx`,
+  `store.ts` `letGoOlder`). The cap was the host's, not the desk's (see
+  the reload bullet of Session logs as built): the desk paged back to the
+  first entry the gateway had. Now:
+  - Scrolled up past `MOST` rows (240), the rows at the bottom go
+    (`trimmed`; `Win.to`, the window's end). A "N later" line takes their
+    place, observed 400px ahead, and renders 60 more as the person scrolls
+    down; past `MOST` again the top goes. While the newest are let go the
+    log is not at the bottom: new items wait below, the ↓ button counts
+    them, and ↓ or sending renders the tail again first.
+  - An older page that lands renders whole, then past `MOST` the bottom
+    goes the same way.
+  - A line pages in only from the way the person last scrolled (or, at the
+    newest, the top while the tail fills the log): rows let go at one end
+    cannot bring the other end's line into view and start a loop (the
+    flashing of 2026-12-11). The desk's own `scrollTop` writes are not
+    the person's.
+  - Back at the newest, as items come, the older pages held more than a
+    page above what is rendered are let go from the desk's items, whole
+    pages, never past the last /clear's index (`letGoOlder`, by
+    `Session.pages`: each page's item count and the seq below it).
+    "earlier" asks the gateway for them again.
+  - A page's tool calls come with its items (`loadOlder` merges its
+    `tools`); before, an older page's calls drew without their call.
 - **Rows are memoized** on their item: an item is a new object only when
   it changes, so a streamed chunk renders the last row, not the log.
   Markdown and code colouring run only for rendered rows (a code block is
@@ -1685,7 +1711,11 @@ and a render of every item, per notification.
     344, 321 ms, 61 rows rendered. Scrolling to the top renders 60 more
     a step, the view staying where it was, down to all 2000.
 - Tests: `logwin.test.ts`, `queue.test.ts` (a folded replay equals one
-  update at a time; an unchanged item keeps its identity).
+  update at a time; an unchanged item keeps its identity),
+  `tiles/scrollback.test.tsx` (a 600-entry session in the desk's tile,
+  the phone and a phone shell's view: up to the first item, the bottom let
+  go and back, the pages let go at the newest), `internal/acpgw`
+  `earlier_test.go` (after a reload the log still has the turns dun's compaction folded).
 
 ### Agent messages as Markdown
 
@@ -3838,8 +3868,17 @@ decision it builds toward: decisions.md, "dun-acp: moving a session".
   sessions), `session/load` for a session the gateway does not hold but
   has a log of:
   - **An agent with `loadSession`** (dun) is asked to load it, by its own
-    id. Its replay is the log from then on: the file is started over with
-    it, so the history is not doubled. If it fails, the gateway rebuilds.
+    id. Its replay is the log from then on, with the saved log's older
+    entries above it (`earlier.go`): dun replays its own store, which has
+    what its last compaction left, and the turns it folded were then
+    gone from the desk (Carl 2026-12-28: "Why can't I scroll back"). The
+    two are cut at one entry both have: the newest tool call of the saved
+    log the replay has (by `toolCallId`), else its newest person's message
+    the replay has (by text); the saved log up to it, the replay from it.
+    With neither (an agent whose replay shares nothing), the replay alone,
+    as before. The file is started over with the result, seqs from 1, so
+    the history is not doubled. If the load fails, the gateway rebuilds.
+    The gateway's own cap (the window, below) still drops the oldest entries.
   - **An agent without** (or that failed) gets a **rebuild** (Carl: "We
     rebuild the session with our message log"): the desk is sent the
     logged entries, the agent gets a `session/new` in the session's

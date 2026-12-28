@@ -109,7 +109,10 @@ func TestMain(m *testing.M) {
 // {"status":"queued"} and its text comes back at the turn's next tick as
 // "steered: TEXT. ", with dun's _dun/steering notifications
 // (fakeslow_test.go); with $ACPGW_FAKE_NOSTEER it is -32601, as is any
-// request the fake does not know. "toolrun N [MS]" sends a run of N tool
+// request the fake does not know. "call ID" makes one tool call of that id
+// and says "did ID"; with $ACPGW_FAKE_LOAD "compacted" a load replays a
+// summary and only the "call c2" turn, as dun's store does after a
+// compaction (earlier_test.go). "toolrun N [MS]" sends a run of N tool
 // calls (faketoolrun_test.go). "flood N" sends N
 // items of a session's log, in turn an agent message (in ten chunks), a
 // command with its output, a thought and an edit, then "flood done".
@@ -197,6 +200,13 @@ func fakeAgent() {
 				forms.load(m.ID, p.SessionID, how)
 				break
 			}
+			if os.Getenv(fakeLoadEnv) == "compacted" { // earlier_test.go: a store whose compaction folded all but the last turn
+				update(p.SessionID, "summary of the earlier turns")
+				fakeOneCall(send, p.SessionID, "call c2", "c2")
+				send(map[string]any{"id": m.ID, "result": map[string]any{
+					"modes": map[string]any{"currentModeId": "code", "availableModes": []any{map[string]any{"id": "code", "name": "Code"}}}}})
+				break
+			}
 			if os.Getenv(fakeLoadEnv) == "1" { // logs_test.go: a replay of one update
 				update(p.SessionID, "replayed")
 				send(map[string]any{"id": m.ID, "result": map[string]any{
@@ -269,6 +279,11 @@ func fakeAgent() {
 				break
 			}
 			if forms.prompt(m.ID, p.SessionID, text) {
+				break
+			}
+			if cid, ok := strings.CutPrefix(text, "call "); ok { // one tool call by its id (earlier_test.go)
+				fakeOneCall(send, p.SessionID, "", cid)
+				send(map[string]any{"id": m.ID, "result": map[string]any{"stopReason": "end_turn"}})
 				break
 			}
 			if args, ok := strings.CutPrefix(text, "toolrun "); ok { // a run of tool calls (faketoolrun_test.go)

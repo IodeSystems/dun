@@ -132,8 +132,9 @@ func (a *Agent) restore(c peer, m msg) bool {
 			a.rebuild(proc, c, m["id"], s)
 			return
 		}
-		// The agent's replay is the log from here; the saved one is kept
-		// for a rebuild if the agent cannot load it.
+		// The agent's replay is the log from here, the saved entries older
+		// than it put back above it when it answers (earlier.go); the saved
+		// log is kept for that, and for a rebuild if the agent cannot load it.
 		s.log, s.logSizes, s.logSeqs, s.logBytes = nil, nil, nil, 0
 		s.sideSeeded = false // the agent's replay is its log now (sidebar.go)
 		as := saved.hdr.AgentSessionID
@@ -216,6 +217,7 @@ func (a *Agent) restored(o *outReq, m msg) {
 			a.rebuild(o.proc, o.from, o.id, s)
 			return
 		}
+		s.keepEarlier(s.restoring.saved.log)
 	} else {
 		if failed {
 			if o.proc != nil && o.proc != a.proc {

@@ -1,14 +1,20 @@
 // Which of a session's log items are rendered (docs/dun-acp.md, "Long
 // sessions"): the tail, about two screens of it, and more as the person
-// scrolls up. `from` is the first rendered item's index; the rest render
-// below it. Pure, so it can be tested.
+// scrolls up. `from` is the first rendered item's index; `to`, when set,
+// is the end (exclusive): scrolled far up, the rows far below are let go
+// and come back as the person scrolls down. Unset, the window runs to the
+// newest. Pure, so it can be tested.
 
-/** Items rendered at first, and added per step up. */
+/** Items rendered at first, and added per step up or down. */
 export const PAGE = 60;
+
+/** The most rows rendered while scrolled up: past it, the far end is let go. */
+export const MOST = 4 * PAGE;
 
 export interface Win {
   len: number; // the items there were
   from: number | null; // the first rendered; null before there were any
+  to?: number; // the end, exclusive, when the newest are let go; unset: len
   // The items the tail needed to fill the log: rendered from the bottom,
   // its top came into view and more were rendered (see grown). A short
   // tail (a run of tool calls folded to a line) can need more than a page.
@@ -28,13 +34,33 @@ export interface Win {
 export function nextFrom(prev: Win, len: number, stuck: boolean, n = PAGE): number {
   const tail = Math.max(n, prev.tail ?? 0);
   if (prev.from === null || prev.len === 0 || len < prev.len) return Math.max(0, len - tail);
+  if (prev.to !== undefined) return Math.min(prev.from, len); // scrolled far up: nothing moves
   if (stuck && len > prev.len && len - prev.from > 2 * tail) return len - tail;
   return Math.min(prev.from, len);
+}
+
+/** The window now there are len items: nextFrom's top, and `to` kept
+ *  unless the log was rebuilt (empty before, or shorter). */
+export function nextWin(prev: Win, len: number, stuck: boolean, n = PAGE): Win {
+  const from = nextFrom(prev, len, stuck, n);
+  const rebuilt = prev.from === null || prev.len === 0 || len < prev.len;
+  return { ...prev, len, from, to: rebuilt ? undefined : prev.to };
+}
+
+/** n items were put above the log (an older page landed): what is
+ *  rendered below stays the same rows. */
+export function shifted(w: Win, n: number): Win {
+  return w.to === undefined ? w : { ...w, to: w.to + n };
 }
 
 /** One step further up. */
 export function earlier(from: number, n = PAGE): number {
   return Math.max(0, from - n);
+}
+
+/** The end of what is rendered. */
+export function endOf(w: Win): number {
+  return w.to === undefined ? w.len : Math.min(w.to, w.len);
 }
 
 /** The window after a step up: at the bottom (stuck), what is rendered is
@@ -44,4 +70,21 @@ export function grown(w: Win, stuck: boolean, n = PAGE): Win {
   if (w.from === null || w.from === 0) return w;
   const from = earlier(w.from, n);
   return stuck ? { ...w, from, tail: Math.max(w.tail ?? 0, w.len - from) } : { ...w, from };
+}
+
+/** One step down, toward the newest: to the newest again, `to` is unset. */
+export function later(w: Win, n = PAGE): Win {
+  if (w.to === undefined) return w;
+  const to = w.to + n;
+  return to >= w.len ? { ...w, to: undefined } : { ...w, to };
+}
+
+/** Past MOST rows, the far end goes: the bottom after a step up (`to`
+ *  set), the top after a step down. At the newest (stuck) nothing goes
+ *  here: nextFrom lets go of the top as items come. */
+export function trimmed(w: Win, up: boolean, stuck: boolean, most = MOST): Win {
+  if (w.from === null || stuck) return w;
+  const end = endOf(w);
+  if (end - w.from <= most) return w;
+  return up ? { ...w, to: w.from + most } : { ...w, from: end - most };
 }

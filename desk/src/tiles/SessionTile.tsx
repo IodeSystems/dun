@@ -25,7 +25,7 @@ import * as store from "../store";
 import * as drafts from "../drafts";
 import { ChatComposer, attachTo, nowKeys } from "./ChatComposer";
 import { focusComposer, onLatest, useChatSession, type Pending } from "./chat";
-import { grown, nextFrom, type Win } from "../logwin";
+import { endOf, grown, later, nextWin, PAGE, shifted, trimmed, type Win } from "../logwin";
 import { blocksOf, preview, undelivered, type Queued } from "../queue";
 import { FormCard } from "../forms/FormCard";
 import { Answered, ChoiceList } from "../forms/ChoiceList";
@@ -346,6 +346,22 @@ export function ChatLog({ skey, discussion, head, pending }: { skey: string; dis
   // keeping what is on screen where it is.
   const win = useRef<Win>(was?.win ?? { len: 0, from: null });
   const anchor = useRef<number | null>(null); // distance from the bottom before "earlier"
+  const topAnchor = useRef<number | null>(null); // distance from the top before rows below change ("later", a trim)
+  // After a step, the far end to let go of past MOST rows (logwin.ts trimmed):
+  // a render of its own, anchored at the other end.
+  const trim = useRef<"up" | "down" | null>(null);
+  const bottom = useRef<HTMLDivElement>(null); // the "later" line, when the newest are let go
+  // Which way the person last scrolled. A line pages in only from the way
+  // they are going (or, at the newest, the top as the tail fills): rows let
+  // go at one end cannot bring the line at the other into view and turn the
+  // two into a loop (the flashing of Carl 2026-12-11). Our own scrollTop
+  // writes (put) are not the person's.
+  const [dir, setDir] = useState<"up" | "down" | null>(null);
+  const ours = useRef<number | null>(null);
+  const put = (el: HTMLElement, top: number) => {
+    el.scrollTop = top;
+    ours.current = el.scrollTop;
+  };
   const lastTop = useRef(was?.top ?? 0);
   const top = useRef<HTMLDivElement>(null);
   const [, redraw] = useState(0);
@@ -353,8 +369,16 @@ export function ChatLog({ skey, discussion, head, pending }: { skey: string; dis
   // Scrolled up: the item count when the person left the bottom (the ↓
   // button says how many came since); null at the bottom.
   const [away, setAway] = useState<number | null>(was && !was.stick ? (was.win?.len ?? null) : null);
-  const winFrom = nextFrom(win.current, len, stick.current);
-  win.current = { ...win.current, len, from: winFrom };
+  // An older page landed above: the rows below are the same rows, further down.
+  const shiftedAt = useRef(s?.pageLanded?.at);
+  if (s?.pageLanded && s.pageLanded.at !== shiftedAt.current) {
+    shiftedAt.current = s.pageLanded.at;
+    win.current = shifted(win.current, s.pageLanded.n);
+  }
+  win.current = nextWin(win.current, len, stick.current);
+  const winFrom = win.current.from ?? 0;
+  const end = endOf(win.current);
+  const cut = end < len; // scrolled far up: the newest rows are let go
   // What came before dun's last /clear stays folded until asked for.
   const [preClear, setPreClear] = useState<number | undefined>(was?.preClear);
   const foldAt = s?.clearedAt;
@@ -380,16 +404,61 @@ export function ChatLog({ skey, discussion, head, pending }: { skey: string; dis
     if (win.current.from === null || win.current.from === 0) return;
     anchor.current = -el.scrollTop;
     win.current = grown(win.current, stick.current);
+    trim.current = "up";
+    redraw((n) => n + 1);
+  };
+  // The "later" line came near: the rows below it render again.
+  const showLater = () => {
+    const el = log.current;
+    if (!el || win.current.to === undefined) return;
+    topAnchor.current = el.scrollHeight - el.clientHeight + el.scrollTop;
+    win.current = later(win.current);
+    trim.current = "down";
     redraw((n) => n + 1);
   };
   useLayoutEffect(() => {
     const el = log.current;
-    if (el && anchor.current !== null) {
+    if (!el) return;
+    if (anchor.current !== null) {
       rec.scroll("earlier", -anchor.current, el.scrollTop);
-      el.scrollTop = -anchor.current;
+      put(el, -anchor.current);
       anchor.current = null;
     }
+    if (topAnchor.current !== null) {
+      // column-reverse: the top is at -(scrollHeight - clientHeight).
+      const to = topAnchor.current - (el.scrollHeight - el.clientHeight);
+      rec.scroll("later", to, el.scrollTop);
+      put(el, to);
+      topAnchor.current = null;
+    }
+    const up = trim.current;
+    trim.current = null;
+    if (up) trimFar(el, up);
   });
+  // Past MOST rows the far end goes, anchored at the end that stays.
+  const trimFar = (el: HTMLElement, up: "up" | "down") => {
+    const t = trimmed(win.current, up === "up", stick.current);
+    if (t === win.current) return;
+    if (up === "up") topAnchor.current = el.scrollHeight - el.clientHeight + el.scrollTop;
+    else anchor.current = -el.scrollTop;
+    win.current = t;
+    redraw((n) => n + 1);
+  };
+  // Back at the newest, the older pages held far above are let go
+  // (store.ts letGoOlder); "earlier" asks the gateway for them again.
+  const pagesHeld = s?.pages?.length ?? 0;
+  useEffect(() => {
+    if (stick.current && !cut && pagesHeld > 0 && win.current.from !== null) store.letGoOlder(skey, win.current.from - PAGE);
+  }, [skey, len, winFrom, pagesHeld, cut]);
+  // The newest let go: the "later" line, observed 400px ahead below.
+  useEffect(() => {
+    const el = bottom.current;
+    if (!el || !log.current || !cut) return;
+    if (dir !== "down") return;
+    const io = new IntersectionObserver((es) => es.some((x) => x.isIntersecting) && showLater(), { root: log.current, rootMargin: "0px 0px 400px 0px" });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [cut, end, dir]);
   // An older page's items: the view goes back where it was when the page
   // lands (the anchor is taken at the click). The signal is the page
   // landing (s.pageLanded, set by store.loadOlder), not the item count: a
@@ -403,9 +472,10 @@ export function ChatLog({ skey, discussion, head, pending }: { skey: string; dis
     if (!el || olderAnchor.current === null || !landed || landed.at === lastPage.current) return;
     lastPage.current = landed.at;
     rec.scroll("older-page", -olderAnchor.current, el.scrollTop);
-    el.scrollTop = -olderAnchor.current;
+    put(el, -olderAnchor.current);
     olderAnchor.current = null;
     restoredTop.current = el.scrollTop; // the IO must not page on this restore
+    trimFar(el, "up");
   });
   // A reattach replaced the log wholesale (a reconnect's windowed replay):
   // keep the person's view — the distance from the bottom they were at —
@@ -420,7 +490,7 @@ export function ChatLog({ skey, discussion, head, pending }: { skey: string; dis
     lastReplaced.current = at;
     if (stick.current) return; // at the bottom: native anchoring keeps it
     rec.scroll("reattach", lastTop.current, el.scrollTop);
-    el.scrollTop = lastTop.current;
+    put(el, lastTop.current);
   }, [s?.replacedAt]);
   // More renders as the top comes near (or while the tail does not fill
   // the log); observed again whenever it moves. An older page landing
@@ -433,6 +503,7 @@ export function ChatLog({ skey, discussion, head, pending }: { skey: string; dis
   useEffect(() => {
     const el = top.current;
     if (!el || !log.current || (from === 0 && !s?.hasOlder)) return;
+    if (dir === "down" && !stick.current) return; // going down: the top waits
     const io = new IntersectionObserver(
       (es) => {
         const e = es.find((x) => x.isIntersecting);
@@ -452,7 +523,7 @@ export function ChatLog({ skey, discussion, head, pending }: { skey: string; dis
     // line that was in view before the page and is after would wait for a
     // scroll the top of the log cannot make (Carl 2026-12-15: "Scrolling to
     // the top doesn't load previous messages").
-  }, [from, s?.hasOlder, s?.pageLanded?.at]);
+  }, [from, s?.hasOlder, s?.pageLanded?.at, dir]);
 
   // Kept as it changes (Kept, above), for the next tile of this session:
   // that one renders before this one goes, so it cannot wait for the unmount.
@@ -460,7 +531,7 @@ export function ChatLog({ skey, discussion, head, pending }: { skey: string; dis
     const el = log.current;
     if (el && was && !was.stick) {
       rec.scroll("kept", was.top, el.scrollTop);
-      el.scrollTop = was.top;
+      put(el, was.top);
     }
   }, []);
   useLayoutEffect(() => {
@@ -473,6 +544,11 @@ export function ChatLog({ skey, discussion, head, pending }: { skey: string; dis
   const latest = useRef<(behavior: ScrollBehavior) => void>(() => {});
   latest.current = (behavior: ScrollBehavior) => {
     stick.current = true;
+    if (win.current.to !== undefined) {
+      // The newest were let go: the tail again, rendered before the scroll.
+      win.current = { ...win.current, to: undefined, from: null };
+      redraw((n) => n + 1);
+    }
     setAway(null);
     const k = kept.get(skey);
     if (k) Object.assign(k, { stick: true, top: 0 });
@@ -548,7 +624,12 @@ export function ChatLog({ skey, discussion, head, pending }: { skey: string; dis
             const el = e.currentTarget;
             // column-reverse: scrollTop 0 is the bottom (newest); scrolled up
             // toward older goes negative. At the bottom means near 0.
-            stick.current = el.scrollTop > -40;
+            stick.current = !cut && el.scrollTop > -40; // the newest let go: not at the newest
+            if (ours.current !== null && Math.abs(el.scrollTop - ours.current) < 2) ours.current = null;
+            else if (el.scrollTop !== lastTop.current) {
+              const d = el.scrollTop < lastTop.current ? "up" : "down"; // column-reverse: up is negative
+              if (d !== dir) setDir(d);
+            }
             lastTop.current = el.scrollTop;
             if (stick.current !== !away) setAway(stick.current ? null : len);
             const k = kept.get(skey);
@@ -570,6 +651,14 @@ export function ChatLog({ skey, discussion, head, pending }: { skey: string; dis
           {/* column-reverse: the log's children run newest (visual bottom)
               first, so this is the visual order reversed — the status notes
               and plan sit at the bottom, the "earlier" line at the top. */}
+          {cut && (
+            <div ref={bottom} className="earlier">
+              <button type="button" className="linkish" onClick={showLater}>
+                {len - end} later
+              </button>
+            </div>
+          )}
+          {!cut && <>
           {!s.ended && s.starting && (
             <div className="msg note reconnecting" role="status">
               {s.starting.error ? (
@@ -625,6 +714,7 @@ export function ChatLog({ skey, discussion, head, pending }: { skey: string; dis
                 {() => <AskCard a={liveAskOf(s, s.ask!)} ask={s.ask!} chat />}
               </AskLayer>
             ))}
+          </>}
           {(() => {
             // The turn running now: its blocks are held (tools/hold.ts), no bounce.
             // Rendered newest first: the log is column-reverse.
@@ -670,7 +760,7 @@ export function ChatLog({ skey, discussion, head, pending }: { skey: string; dis
                 for (; k < ls.length && ls[k].anchor <= at; k++) out.push(line(ls[k]));
                 out.push(el);
               }
-              for (; k < ls.length; k++) out.push(line(ls[k]));
+              for (; k < ls.length && (!cut || ls[k].anchor < end); k++) out.push(line(ls[k])); // one below the let-go end comes back with its rows
               return out;
             };
             // What is queued comes last, in queue order, as the person's
@@ -696,13 +786,15 @@ export function ChatLog({ skey, discussion, head, pending }: { skey: string; dis
               return <Row key={q.id} at={s.items.length + i} it={it} cwd={s.cwd} host={s.workspace} skey={skey} q={qr} />;
             });
             qrows.reverse();
-            if (view === "expanded" || !grouping.current.g) return [...qrows, ...withLines(s.items.slice(from).map((_, i): [number, ReactElement] => [from + i, row(from + i)])).reverse()];
+            if (cut) qrows.length = 0; // the newest let go: what is queued comes back with them
+            if (view === "expanded" || !grouping.current.g) return [...qrows, ...withLines(s.items.slice(from, end).map((_, i): [number, ReactElement] => [from + i, row(from + i)])).reverse()];
             // A run that begins above the window is drawn whole.
             const bs = grouping.current.g.blocks;
             const askId = s.ask?.method === "session/request_permission" ? s.ask.params?.toolCall?.toolCallId : undefined;
             const out: [number, ReactElement][] = [];
             for (let k = blockAt(bs, from); k < bs.length; k++) {
               const b = bs[k];
+              if ((b.kind === "item" ? b.at : b.start) >= end) break; // let go below (a run across the end is drawn whole)
               if (b.kind === "item") {
                 const x = s.items[b.at];
                 if (x.kind === "user" && x.auto) continue; // dun's own message to the model: process, shown when the log is expanded
