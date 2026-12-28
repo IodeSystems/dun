@@ -583,7 +583,7 @@ func unaskedSessionIDs(root string, cutoff time.Time) []string {
 
 // pruneTranscript is what an AUTOMATIC cleanup removes: the transcript and the
 // small files derived from it (metadata, stats). Never the sidecars — the
-// transcript /clear set aside, recap and re-heading archives, children, the
+// transcript /clear set aside, recap and re-heading archives, the record, children, the
 // folded spans (<id>.folds) — nor the shell's saved output. A prune decides by a rule, not a person, and a
 // rule that misjudged (/clear's notices-only transcript, 2026-11-14) must not
 // cost the archives. Only /close (ForgetSession) removes those. It reports
@@ -642,7 +642,8 @@ func forgetSession(root, id string, keepFolds bool) {
 
 // removeSidecars deletes what belongs to a session besides its transcript:
 // children ("<id>.subN.jsonl") and the archives recap and re-heading write
-// ("<id>.recapN.jsonl", "<id>.reheadN.jsonl"), and the harness records
+// ("<id>.recapN.jsonl", "<id>.reheadN.jsonl"), the record and its segments
+// ("<id>.record.jsonl", "<id>.record.N.jsonl", record.go), and the harness records
 // ("<id>.harness.json", "<id>.subN.harness.json": dun session attribution
 // would answer from a stale one). Only ".sub*" used to go, which
 // left the archives behind with no session to explain them.

@@ -25,6 +25,10 @@ import (
 // by the workspace ROOT (see session.go), à la ~/.claude. Path "" = in-memory
 // only (no persistence).
 //
+// The transcript is the model's context, not the session's history: what
+// entered the store goes to the record too (record.go, enterLocked), which
+// nothing rewrites.
+//
 // A new entry at the end is APPENDED to the file (one line, O_APPEND); any
 // other change (a fold, a recap, a drop, an edit of an entry in place, Reset)
 // rewrites the file wholesale, atomically (temp file + rename). The rewrite
@@ -81,6 +85,9 @@ type sessionStore struct {
 	// onToolResult sees each tool result once it is stored, outside mu:
 	// what records the messages it carried after it (delivery.go).
 	onToolResult func(agent.Entry)
+	// rec writes the session's record (record.go); nil in a store no
+	// engine opened it for (openRecord): a reader of the transcript.
+	rec *sessionRecord
 }
 
 // openSessionStore opens (loading any existing) session file at path; path ""
@@ -297,10 +304,10 @@ func (s *sessionStore) encodeLocked(enc *json.Encoder, e agent.Entry) {
 	_ = enc.Encode(e)
 }
 
-// appendLocked persists the entry just appended to entries: one line added
-// to the file when it holds exactly the entries before it (onDisk), else
-// the full rewrite. Caller holds mu.
-func (s *sessionStore) appendLocked() {
+// appendLocked persists the entry just appended to entries, whose line
+// (enterLocked's) is line: added to the file when it holds exactly the
+// entries before it (onDisk), else the full rewrite. Caller holds mu.
+func (s *sessionStore) appendLocked(line []byte) {
 	if s.path == "" {
 		return
 	}
@@ -309,8 +316,7 @@ func (s *sessionStore) appendLocked() {
 		s.flushLocked()
 		return
 	}
-	var b bytes.Buffer
-	s.encodeLocked(json.NewEncoder(&b), s.entries[n-1])
+	b := bytes.NewBuffer(line)
 	// No O_CREATE: a missing file does not hold entries[:n-1].
 	f, err := os.OpenFile(s.path, os.O_WRONLY|os.O_APPEND, 0)
 	if err != nil {
@@ -355,7 +361,7 @@ func (s *sessionStore) Append(_ context.Context, _ string, e agent.Entry) error 
 	if e.Kind == agent.KindToolCall {
 		s.toolCalls++
 	}
-	s.appendLocked()
+	s.appendLocked(s.enterLocked(e))
 	cb := s.onNotify
 	mn := s.onMetaNote
 	s.seq++
@@ -529,6 +535,8 @@ func (s *sessionStore) recap(subsumes []agent.Entry, replacement, citation agent
 		kept = append(kept, replacement, citation)
 	}
 	s.entries = kept
+	s.enterLocked(replacement)
+	s.enterLocked(citation)
 	s.flushLocked()
 }
 
@@ -546,6 +554,7 @@ func (s *sessionStore) Compact(_ context.Context, _ string, c agent.Compaction) 
 		}
 	}
 	s.entries = append(kept, c.Marker)
+	s.enterLocked(c.Marker)
 	s.flushLocked()
 	return nil
 }
@@ -569,6 +578,7 @@ func (s *sessionStore) reRoot(_ context.Context, subsumes []agent.Entry, marker 
 		}
 	}
 	s.entries = append([]agent.Entry{marker}, kept...)
+	s.enterLocked(marker)
 	s.flushLocked()
 	return nil
 }
@@ -645,7 +655,8 @@ func (s *sessionStore) setText(id, content string) {
 }
 
 // dropEntry removes one entry: a message that turned out not to be
-// sendable, which the user gets back instead.
+// sendable, which the user gets back instead. The record gets a drop line:
+// the entry is not the session's.
 func (s *sessionStore) dropEntry(id string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -654,6 +665,9 @@ func (s *sessionStore) dropEntry(id string) {
 		if e.ID != id {
 			kept = append(kept, e)
 		}
+	}
+	if len(kept) < len(s.entries) {
+		s.markLocked(recordMark{Mark: markDrop, Entry: id})
 	}
 	s.entries = kept
 	s.flushLocked()
@@ -680,6 +694,7 @@ func (s *sessionStore) docsEntries() []string {
 // "<id>.cleared.<time>.jsonl" (USER 2026-11-04) — a sidecar, so it is not
 // listed as a session and goes with the session when that is removed. Blobs
 // are content-addressed and never collected, so its refs stay readable.
+// The record gets a cleared line naming it, and goes on (record.go).
 func (s *sessionStore) Reset() string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -688,6 +703,11 @@ func (s *sessionStore) Reset() string {
 		cleared = clearedPath(s.path, time.Now())
 		_ = os.Rename(s.path, cleared)
 	}
+	name := ""
+	if cleared != "" {
+		name = filepath.Base(cleared)
+	}
+	s.markLocked(recordMark{Mark: markCleared, File: name})
 	if p := s.editsPath(); p != "" {
 		_ = os.Remove(p) // its calls went with the transcript (fileedits.go)
 	}
@@ -711,7 +731,7 @@ func (s *sessionStore) publish(e agent.Entry) {
 	s.mu.Lock()
 	s.entries = append(s.entries, e)
 	s.unclaimed++
-	s.appendLocked()
+	s.appendLocked(s.enterLocked(e))
 	s.seq++
 	seq, onEntry, onResult := s.seq, s.onEntry, s.onToolResult
 	s.mu.Unlock()
@@ -731,7 +751,7 @@ func (s *sessionStore) publish(e agent.Entry) {
 func (s *sessionStore) appendSilent(e agent.Entry) {
 	s.mu.Lock()
 	s.entries = append(s.entries, e)
-	s.appendLocked()
+	s.appendLocked(s.enterLocked(e))
 	s.seq++
 	seq, onEntry := s.seq, s.onEntry
 	s.mu.Unlock()

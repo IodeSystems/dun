@@ -13230,6 +13230,42 @@ Increments, a working system at each:
    below its log from dun.
 4. The splice (`earlier.go`) goes for those agents.
 
+Built in increment 1, decided while building, listed for veto:
+
+- **Seed and reconcile are one pass** (`record.go catchUp`), at every
+  engine open. An entry the record holds (by id, else kind and time; a
+  dropped one too) is skipped. Order: the cleared transcripts by the time
+  in their name, each with its cleared line, then the transcript. A recap
+  citation places its sidecar's entries before the replacement (the
+  citation never leaves the transcript: Context leaves it out, so no fold
+  takes it). A rehead stub is written as its original, by id. A fold
+  marker the record lacks gets a gap line, naming `<id>.folds/fold-<id>.md`
+  when it is there. A sidecar entry no file places goes before the first
+  newer fold marker (that fold took it), else at the end.
+- **Not recoverable, seeded as the transcript has them**: a clipped entry
+  (its whole text is in the isolation tmp), a setText's images, what a
+  fold took (text only). An old engine's entries it appended and then
+  folded are a gap.
+- **Only the engine writes the record** (Harness New, `openRecord`).
+  Readers of the transcript (SessionHistory, EndedMidTurn) open none.
+- **dropTagged writes no drop line.** It removes machinery hints that
+  expire (an overflow hint); the record keeps them as it keeps folded
+  entries.
+- **/close removes the record**, with the other sidecars
+  (`removeSidecars`, `<id>.*.jsonl`). /close is the person forgetting the
+  session; a record kept after it is up to 64 MiB nobody can open. A prune
+  keeps it, as it keeps the archives (`pruneTranscript`).
+- **An engine from before the record ignores it**: a session id has no
+  dot (`scanIDsIn`), and `<id>.subN.record.jsonl` is no child
+  (`subNumFromPath`: N is a number). v0.22.0 resumes a session with the
+  record present (`cmd/dun record_oldengine_test.go`).
+- **The open reads the whole record once**, for the ids it holds (at
+  most 64 MiB, a decode of id, kind and time per line), and the
+  transcript again; the sidecars only when an entry is missing.
+- **The cap keeps what it took out of the reconcile**: past a dropped
+  segment, an entry older than the record's oldest is the cap's, not
+  missing.
+
 ## A session's name, one order everywhere (Carl 2026-12-28)
 
 Carl: "left bar not showing the set name of a session (it's showing some

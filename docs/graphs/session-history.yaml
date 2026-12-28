@@ -153,6 +153,10 @@ nodes:
       and the reader says where history now starts. A torn last line is
       dropped on read and cut off at the engine's open. Only the engine
       writes it; old engines skip dotted names; /close removes it.
+    source:
+      - {file: internal/harness/record.go, symbol: sessionRecord}
+      - {file: internal/harness/record.go, symbol: enterLocked}
+      - {file: internal/harness/record.go, symbol: readRecord}
     artifacts:
       - {type: decision, target: "docs/decisions.md#dun-owns-a-sessions-full-history-one-append-only-record-carl-2026-12-28", title: "dun owns a session's full history",
          relevance: "the decision this node is", implies: "nothing reads it until phase 2; phase 1 is proven by the file alone"}
@@ -171,6 +175,9 @@ nodes:
       transcript (or of a cleared file with no cleared line) the record does
       not have, by id, is appended the same way: what an older engine wrote
       after a rollback.
+    source:
+      - {file: internal/harness/record.go, symbol: openRecord}
+      - {file: internal/harness/record.go, symbol: catchUp}
     artifacts:
       - {type: decision, target: "docs/decisions.md#dun-owns-a-sessions-full-history-one-append-only-record-carl-2026-12-28", title: "dun owns a session's full history",
          relevance: "working system at every step: an old engine beside a record", implies: "an old engine's writes reach the record at the next new open; a fold it made is a gap, never a guess"}

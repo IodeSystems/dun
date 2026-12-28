@@ -43,6 +43,7 @@ or partition the rows below; nothing re-keys itself.
 | Transcript | `<root>/<id>.jsonl`; `sessionFileName(id)` | `internal/harness/session.go`, `store.go` |
 | Cleared transcripts | `<id>.cleared.<time>.jsonl` | `store.go: clearedPath` |
 | Recap / rehead archives | `<id>.recapN.jsonl`, `<id>.reheadN.jsonl` (excluded from session listing by `scanIDsIn`) | `session.go` |
+| Record (full history, append-only) | `<id>.record.jsonl`, older segments `<id>.record.N.jsonl`; a cleared line at each /clear, same id | `internal/harness/record.go` |
 | Plan sidecar | `<session>.plan.json` (`plansvc.SessionFile`) — graph, mode, archived ids, `by` | `internal/plansvc/data.go:140`, `internal/harness/plan.go: planNow/savePlan` |
 | Plan file / session directory | `~/.dun/acp/dun-<sid>/plan.md` (`DunSessionDir`), `.store` pointer to the plan sidecar | `internal/plansvc/sessdir.go` |
 | Living artifacts & watches | files in that session directory, named by the plan (`artifact: <file>`); run outputs under `.runs/<Key>/` | `internal/planfile/living.go` |

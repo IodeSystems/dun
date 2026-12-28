@@ -1105,6 +1105,9 @@ func Start(ctx context.Context, cfg Config) (*Harness, error) {
 	}
 	store.onNotify = cfg.OnNotify
 	store.onMetaNote = cfg.OnMetaNote
+	// The engine writes the session's record (record.go): seeded or caught
+	// up with the transcript here, before anything is appended.
+	store.openRecord()
 	h := &Harness{mgr: mgr, store: store, client: cfg.Client,
 		onRetry: cfg.OnRetry, wake: make(chan struct{}, 16),
 		cfg: cfg, specs: servers, sessSw: sessSw, exts: exts, extErrs: extErrs, lastErr: map[string]string{}, lastStart: map[string]time.Duration{}, starting: map[string]startMark{}, closed: make(chan struct{}),
