@@ -373,7 +373,8 @@ box wherever it appears. The session's deadline stays the hard stop.
     its chat said something unread. Opening one already open focuses it;
     closing a tab closes nothing but the view.
   - Phone: one screen at a time; the tabs are a strip under the title
-    bar.
+    bar. A resource's tab is two tabs, its name (the resource, full
+    screen) and Chat (docs/dun-acp.md "A resource's tab").
 - **A proposal's answer is read by its own chat** (Carl 2026-12-24). What
   the person says about a pending proposal (go, a change, a new target,
   icebox it) is interpreted by the proposal's sub-agent, not by the main

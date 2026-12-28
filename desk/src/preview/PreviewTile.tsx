@@ -25,7 +25,8 @@ import "./preview.css";
 type Shown = { url: string; doc?: undefined } | { doc: string; url?: undefined };
 
 
-export function PreviewTile({ win }: { win: PreviewWin }) {
+/** bare: no bar (a resource tab on a phone, whose own line has the reload). */
+export function PreviewTile({ win, bare }: { win: PreviewWin; bare?: boolean }) {
   const [allowed, setAllowed] = useState(() => !win.port || portAllowed(win.host, win.port));
   const [shown, setShown] = useState<Shown | null>(null);
   const [err, setErr] = useState("");
@@ -91,6 +92,7 @@ export function PreviewTile({ win }: { win: PreviewWin }) {
   }
   return (
     <div className="pane preview" aria-label={"Preview of " + where}>
+      {!bare && (
       <div className="bBar pvBar">
         <button className="tbtn" title="Reload" aria-label="Reload" onClick={() => setN((x) => x + 1)}>
           ↻
@@ -115,6 +117,7 @@ export function PreviewTile({ win }: { win: PreviewWin }) {
           </a>
         )}
       </div>
+      )}
       {err ? (
         <div className="center muted pvErr">
           <p>{err}</p>

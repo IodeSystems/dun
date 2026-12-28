@@ -12682,3 +12682,28 @@ desk's proposals".
   "Page" (an SVG: "Image") draws it again. Drawn is the default.
 - **The diff is the source's.** "Changed" and "The version before" stay
   text: a diff is of the text.
+
+## A resource's tab on a phone: the resource or its chat (Carl 2026-12-27)
+
+Carl, with a phone screenshot of 3col-mockup.html's tab: "I can't get a
+full screen viewing of the artifact ... I can't enlarge it so it's stuck
+tiny. Header has way too much padding, perhaps tabs of artifact or
+chat." At 390 wide the tab stacked the name line, the preview's bar
+(reload, path, a dashed "snapshot" chip), the page in a ~30px strip, the
+version line and "Chat about", then the chat. docs/dun-acp.md "A
+resource's tab"; docs/product.md "Every resource is a node".
+
+- **Two tabs, the resource first**: its name and Chat, as the ask's
+  phone view has Artifact and Chat (ArtifactView PhoneArtifact; the same
+  `artTabs` look). The resource fills the height under them.
+- **One line over it**: the main chat's name › name · version line, ↻ at
+  the right for a file. Four rows became one.
+- **No "snapshot" chip** (no chips): its fact, the relay's page loaded
+  once, is the line's "loaded once" and ↻'s title.
+- **The page's viewport is not rewritten.** A frame's viewport meta is
+  not applied by a phone's browser, and the desk allows pinch-zoom, which
+  zooms the desk with the frame in it. Rewriting the page would change
+  what was proposed or written.
+- **The desktop is unchanged**: its tile is resized by the person, and
+  the resource and the chat fit one above the other.
+

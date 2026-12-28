@@ -237,6 +237,33 @@ describe("the resource tab", () => {
     expect(host.querySelector<HTMLTextAreaElement>(".resChat .composer textarea")!.placeholder).toBe("Ask about links.json… (queued while it replies)");
   });
 
+  it("on a phone: two tabs, the resource first, each the whole height; one quiet line over the resource (Carl 2026-12-27)", async () => {
+    store.set({ phone: true });
+    await openFile();
+    const tabs = [...host.querySelectorAll<HTMLButtonElement>(".resPhone .artTabs [role=tab]")];
+    expect(tabs.map((t) => [t.textContent, t.getAttribute("aria-selected")])).toEqual([["links.json", "true"], ["Chat", "false"]]);
+    expect(host.querySelector(".resLine .resUp")!.textContent).toBe("Release note");
+    expect(host.querySelector(".resLineText")!.textContent).toBe("links.json · named in the main chat · read-only until you ask about it");
+    expect(host.querySelector(".resLine button[aria-label=Reload]")).toBeTruthy();
+    expect(host.querySelector(".resHead, .resVer")).toBeNull(); // collapsed into the line
+    expect(host.querySelector(".resArt .resTop .docPane")).toBeTruthy();
+    expect(host.querySelector(".resChat")!.className).toContain("off");
+    expect(host.querySelectorAll(".resChat textarea")).toHaveLength(1); // mounted under its tab: a draft stays
+    act(() => tabs[1].click());
+    expect(host.querySelector(".resArt")!.className).toContain("off");
+    expect(host.querySelector(".resChat")!.className).not.toContain("off");
+  });
+
+  it("on a phone an HTML file is its preview with no bar of its own: the line has the reload", async () => {
+    store.set({ phone: true });
+    store.openResource(MAIN, { key: "file:/w/site/page.html", kind: "file", name: "page.html", path: "/w/site/page.html", made: "refers to" });
+    const w = resWins()[0];
+    await act(async () => root.render(<ArtifactWin win={store.get().wins[w.id] as any} />));
+    expect(host.querySelector(".resArt .resTop .pane.preview")).toBeTruthy();
+    expect(host.querySelector(".pvBar, .pvNote")).toBeNull();
+    expect(host.querySelector(".resLine button[aria-label=Reload]")).toBeTruthy();
+  });
+
   it("an agent with no item chats: a word, never the main chat in its place", async () => {
     store.setConnForTest("hz", "dun", { state: "open", init: { agentCapabilities: {} }, request: async () => ({}) } as any);
     await openFile();
@@ -334,7 +361,7 @@ describe("the phone", () => {
     })(), seen: 0 });
     await act(async () => root.render(<ArtifactWin win={store.get().wins[b.id] as any} />));
     const strip = host.querySelector(".resTabs")!;
-    expect(strip.compareDocumentPosition(host.querySelector(".resHead")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy(); // first, under the title bar
+    expect(strip.compareDocumentPosition(host.querySelector(".resPhone .artTabs")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy(); // first, under the title bar
     const tabs = [...strip.querySelectorAll<HTMLButtonElement>(".resTab")];
     expect(tabs.map((t) => t.textContent)).toEqual(["announce.md1 new", "the post"]);
     expect(tabs[1].getAttribute("aria-selected")).toBe("true");

@@ -7,7 +7,9 @@
 // discussion, plans/Discussion.tsx: `_dun/discuss`), never to the main
 // chat. A file no chat has yet is read-only until the first message, which
 // starts its chat. The phone's is one screen, the chat's resource tabs a
-// strip under the title bar (ResTabs).
+// strip under the title bar (ResTabs), then two tabs, the resource's name
+// and Chat, each the whole height; over the resource one quiet line
+// (docs/dun-acp.md "A resource's tab", Carl 2026-12-27).
 
 import { useEffect, useRef, useState } from "react";
 import { readFile } from "../editor/open";
@@ -21,6 +23,7 @@ import { askMissing, editChanges, isProposal, picksImages, usePlans, type PlanAs
 import { PreviewTile } from "../preview/PreviewTile";
 import { ago } from "../recent";
 import { status } from "../session";
+import * as hostless from "../relay/app";
 import * as store from "../store";
 import type { Win } from "../store";
 import { DocumentPane, type WorkingCopy } from "./DocumentPane";
@@ -68,12 +71,15 @@ export function ResourceWin({ win }: { win: ResWin }) {
   // On screen, so what its chat said is read.
   useEffect(() => store.noteResource(win.id, { seen: said }), [win.id, said]);
 
+  const phone = store.useStore((st) => st.phone);
+  const [tab, setTab] = useState<"res" | "chat">("res");
+  const [n, setN] = useState(0); // the phone's ↻: read the file again
   const name = win.name || (a ? askName(a) : win.path ? baseName(win.path) : "Resource");
   const now = Date.now();
   let top: React.ReactNode;
   let ver = "";
   if (win.path) {
-    top = <FileTop host={owner?.workspace ?? win.host} path={win.path} cwd={owner?.cwd ?? ""} id={win.id} />;
+    top = <FileTop host={owner?.workspace ?? win.host} path={win.path} cwd={owner?.cwd ?? ""} id={win.id} n={n} bare={phone} />;
     ver = fileVersionLine(fileVersion(win.path, [{ who: "the main chat", s: owner }, { who: "its chat", s: chat }]), win.made, now);
   } else if (a) {
     top = <AskTop a={a} answered={answeredNow} />;
@@ -83,15 +89,54 @@ export function ResourceWin({ win }: { win: ResWin }) {
     top = <p className="muted resGone">{why === "gone" ? "This is answered or withdrawn." : why === "unread" ? "It can't be read now: its host is not reachable, or does not list asks." : "Reading it…"}</p>;
   }
 
+  const up = owner && (
+    <button type="button" className="linkish resUp" title="Back to the main chat" onClick={() => store.reopenSession(win.of, store.get().phone ? "tab" : "new")}>
+      {sessionName(owner)}
+    </button>
+  );
+  if (phone) {
+    // Two tabs, the resource first, each the whole height (docs/dun-acp.md "A resource's tab").
+    const once = win.path && textKind(win.path) === "html" && hostless.active();
+    return (
+      <div className="pane resWin resPhone" aria-label={name}>
+        <ResTabs of={win.of} cur={win.id} />
+        <div className="artTabs" role="tablist" aria-label="The resource or its chat">
+          {(["res", "chat"] as const).map((t) => (
+            <button key={t} type="button" role="tab" aria-selected={tab === t} className={"artTab" + (tab === t ? " on" : "")} onClick={() => setTab(t)}>
+              {t === "res" ? name : "Chat"}
+            </button>
+          ))}
+        </div>
+        <div className={"resPane resArt" + (tab === "res" ? "" : " off")} role="tabpanel" aria-label={name} aria-hidden={tab !== "res"}>
+          <p className="resLine">
+            {up}
+            <span className="resLineText">{[name, ver, once ? "loaded once" : ""].filter(Boolean).join(" · ")}</span>
+            {win.path && (
+              <button
+                type="button"
+                className="tbtn resReload"
+                aria-label="Reload"
+                title={once ? "Read it again. Through the relay the host inlines the page's CSS, scripts and images and it loads once; what it fetches later does not load" : "Read it again"}
+                onClick={() => setN((x) => x + 1)}
+              >
+                ↻
+              </button>
+            )}
+          </p>
+          <div className="resTop">{top}</div>
+        </div>
+        <div className={"resPane resChat" + (tab === "chat" ? "" : " off")} role="tabpanel" aria-label="Chat" aria-hidden={tab !== "chat"}>
+          <ResChat win={win} a={a} name={name} />
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="pane resWin" aria-label={name}>
       <ResTabs of={win.of} cur={win.id} />
       <p className="resHead">
-        {owner && (
-          <button type="button" className="linkish resUp" title="Back to the main chat" onClick={() => store.reopenSession(win.of, store.get().phone ? "tab" : "new")}>
-            {sessionName(owner)}
-          </button>
-        )}
+        {up}
         <strong className="resName">{name}</strong>
       </p>
       <div className="resTop">{top}</div>
@@ -150,7 +195,7 @@ function AskTop({ a, answered }: { a: PlanAsk; answered: boolean }) {
 }
 
 /** A file, read-only: an HTML page drawn (the preview), any other its text. */
-function FileTop({ host, path, cwd, id }: { host: string; path: string; cwd: string; id: string }) {
+function FileTop({ host, path, cwd, id, n, bare }: { host: string; path: string; cwd: string; id: string; /** Read again when it changes. */ n: number; /** The preview without its bar (the phone's line has the reload). */ bare: boolean }) {
   const html = textKind(path) === "html";
   const [doc, setDoc] = useState<WorkingCopy | null | undefined>(undefined);
   // Read again as its chat writes it (a new version).
@@ -163,8 +208,8 @@ function FileTop({ host, path, cwd, id }: { host: string; path: string; cwd: str
       () => live && setDoc(null),
     );
     return () => void (live = false);
-  }, [host, path, writes]);
-  if (html) return <PreviewTile key={writes} win={{ id: id + ":page", kind: "preview", host, path }} />;
+  }, [host, path, writes, n]);
+  if (html) return <PreviewTile key={writes + ":" + n} bare={bare} win={{ id: id + ":page", kind: "preview", host, path }} />;
   if (doc === undefined) return <p className="muted">Reading {baseName(path)}…</p>;
   if (doc === null) return <p className="muted">{baseName(path)} cannot be read from here.</p>;
   return <DocumentPane doc={doc} host={host} cwd={cwd} />;

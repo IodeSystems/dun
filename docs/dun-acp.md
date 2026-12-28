@@ -1023,6 +1023,36 @@ why: docs/decisions.md "The chat's details drawer". Code:
 - **Tests**: `desk/src/artifact/details.test.tsx`;
   `internal/acpgw/opened_test.go`.
 
+## A resource's tab
+
+A chat's resource opens as a tab (docs/product.md "Every resource is a
+node with its own chat"; `desk/src/artifact/ResourceWin.tsx`): a file, a
+proposal or a question, and its own chat.
+
+- **Desktop**: a line with the main chat's name › the resource's name;
+  the resource; its version line ("v1 · changed by the main chat · 1 min
+  ago"); its chat under it, with its composer. Unchanged: the tile is
+  wide and tall enough for both, and a desktop tile is resized by the
+  person.
+- **Phone** (Carl 2026-12-27, a screenshot of 3col-mockup.html squeezed
+  to a strip over its chat: "I can't get a full screen viewing of the
+  artifact"): two tabs at the window's top, the resource's name and
+  Chat, opening on the resource. The resource tab is the resource alone,
+  the whole height under the tabs; an HTML file is its preview, filling
+  it. Over it one quiet line: the main chat's name › the name · the
+  version line, and for a file ↻ at its right, which reads it again. The
+  preview's own bar (its reload, path and "snapshot") is not shown there.
+  Chat is the resource's chat as on the desktop, the whole height, with
+  its composer. Both stay mounted: a draft stays as the tabs switch.
+- **"snapshot"** said the page came through the relay: the host inlined
+  its CSS, scripts and images and it loaded once; what it fetches later
+  does not load. On the phone's line that is "loaded once" after the
+  version, and ↻'s title says the rest.
+- **Zoom**: the desk's viewport allows pinch-zoom, and nothing in a frame
+  stops it; a phone's browser zooms the page with the frame in it, not
+  the frame alone. A page's own viewport meta is left as it is: in a
+  frame the browser does not apply it.
+
 ## The phone view as built
 
 Carl 2026-12-10: "The mobile view should be less of a tiling manager and
