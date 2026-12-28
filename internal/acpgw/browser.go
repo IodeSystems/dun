@@ -30,7 +30,9 @@ type browserHub struct {
 
 	openMu     sync.Mutex // one window opened at a time (a session's is made once)
 	namedMu    sync.Mutex // profile.json files (browsernamed.go)
-	settingsMu sync.Mutex // browser.json's writes (browserscript.go)
+	settingsMu sync.Mutex // off, offRead and browser-scripts.json (browserscript.go)
+	off        string     // the script grant turned off (its request id)
+	offRead    bool       // off was read from browser-scripts.json
 
 	mu        sync.Mutex
 	cfg       *BrowserConfig          // nil: browser.json, read when a browser starts

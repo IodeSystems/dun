@@ -5,10 +5,11 @@ package acpgw
 // It runs without asking on a loopback origin, on an origin allowed for
 // the site in the window (bwin.scriptOK), for the session the person let
 // run script on every origin in the window (bwin.scriptAll), and with the
-// setting "Agents may run scripts on any site" on (browser.json's
-// scripts_any_site). Run unasked by the window's grant or the setting
-// with a filled guarded field on the page, the window's strip says so
-// (bwin.scriptNote).
+// setting "Agents may run scripts on any site" on (scriptsAnySite: the
+// person's approved system change, unless turned off since; docs/
+// decisions.md "Only the person turns on scripts on any site"). Run
+// unasked by the window's grant or the setting with a filled guarded
+// field on the page, the window's strip says so (bwin.scriptNote).
 
 import (
 	"context"
@@ -47,7 +48,7 @@ func (w *bwin) scriptUnasked(b mcpBinding) (string, scriptWhy) {
 	case all:
 		return origin, scriptByWindow
 	}
-	if cfg, err := w.h.config(); err == nil && cfg.ScriptsAnySite {
+	if on, _ := w.h.scriptsAnySite(); on {
 		return origin, scriptBySetting
 	}
 	return origin, scriptAsk
@@ -76,26 +77,118 @@ func (w *bwin) noteScript(ctx context.Context, origin string) {
 	w.changed()
 }
 
-var errNoSettingsHome = errors.New("this gateway has no home directory, so it keeps no settings")
+// scriptsSubject is the system setting "Agents may run scripts on any
+// site" of the host hostID: an OpSet change whose value is a scriptsGrant,
+// signed by the person's device and approved with the passkey or the code.
+func scriptsSubject(hostID string) string {
+	if len(hostID) > 16 {
+		hostID = hostID[:16]
+	}
+	return "browser.scripts." + hostID
+}
 
-// scriptSettings is GET and PATCH /browser/settings' body.
+// scriptsGrant is scriptsSubject's value: on, and the desk's request id,
+// which names this grant (a later one has a new id).
+type scriptsGrant struct {
+	On      bool   `json:"on"`
+	Request string `json:"request"`
+	Summary string `json:"summary,omitempty"`
+}
+
+// scriptsOff is browser-scripts.json in the gateway's home: the grant
+// turned off (its request id). A state file: the gateway's record.
+type scriptsOff struct {
+	Off string `json:"off"`
+}
+
+// errScriptsByPerson is a request to turn the setting on that is not the
+// person's approved change.
+var errScriptsByPerson = errors.New("the person turns this on in the desk's settings, with a passkey or the code: a request with the gateway's token alone cannot")
+
+// scriptsAnySite is the setting now, and the grant in the log ("" none):
+// on when the system's log has the person's grant and it was not turned
+// off since.
+func (h *browserHub) scriptsAnySite() (on bool, grant string) {
+	log, host := h.s.systemLog()
+	if log == nil {
+		return false, ""
+	}
+	st := log.LogState()
+	if st == nil {
+		return false, ""
+	}
+	var g scriptsGrant
+	if json.Unmarshal(st.Settings[scriptsSubject(host)], &g) != nil || g.Request == "" {
+		return false, ""
+	}
+	return g.On && g.Request != h.offGrant(), g.Request
+}
+
+// offGrant is the grant turned off, read from browser-scripts.json once;
+// later the gateway's memory is the record, so a file deleted under it
+// changes nothing until a restart.
+func (h *browserHub) offGrant() string {
+	h.settingsMu.Lock()
+	defer h.settingsMu.Unlock()
+	if !h.offRead {
+		h.offRead = true
+		if h.s.Home != "" {
+			var o scriptsOff
+			if b, err := os.ReadFile(filepath.Join(h.s.Home, "browser-scripts.json")); err == nil && json.Unmarshal(b, &o) == nil {
+				h.off = o.Off
+			}
+		}
+	}
+	return h.off
+}
+
+// turnOff records grant off, in memory and in browser-scripts.json.
+func (h *browserHub) turnOff(grant string) error {
+	h.offGrant() // read the file first, so it is not read over this
+	h.settingsMu.Lock()
+	defer h.settingsMu.Unlock()
+	h.off = grant
+	if h.s.Home == "" {
+		return nil
+	}
+	p := filepath.Join(h.s.Home, "browser-scripts.json")
+	out, _ := json.MarshalIndent(scriptsOff{grant}, "", "  ")
+	tmp := p + ".tmp"
+	if err := os.WriteFile(tmp, append(out, '\n'), 0o600); err != nil {
+		return err
+	}
+	return os.Rename(tmp, p)
+}
+
+// scriptSettings is GET and PATCH /browser/settings' answer.
 type scriptSettings struct {
 	ScriptsAnySite bool `json:"scriptsAnySite"`
+	// Subject is the system change that turns it on (scriptsSubject);
+	// System: this host is in a system, so the person can.
+	Subject string `json:"subject,omitempty"`
+	System  bool   `json:"system"`
+}
+
+func (h *browserHub) settingsNow() scriptSettings {
+	on, _ := h.scriptsAnySite()
+	out := scriptSettings{ScriptsAnySite: on}
+	if log, host := h.s.systemLog(); log != nil && log.LogState() != nil {
+		out.Subject, out.System = scriptsSubject(host), true
+	}
+	return out
 }
 
 // serveSettings is /browser/settings:
 //
-//	GET    {scriptsAnySite}
-//	PATCH  {scriptsAnySite}: browser.json's scripts_any_site
+//	GET    scriptSettings
+//	PATCH  {"scriptsAnySite": false}: off, by anyone
+//	PATCH  {"scriptsAnySite": true}: changes nothing; 403 unless the
+//	       person's grant is on (only the approved system change turns
+//	       it on)
 func (h *browserHub) serveSettings(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet:
-		cfg, err := h.config()
-		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
-			return
-		}
-		writeJSON(w, http.StatusOK, scriptSettings{cfg.ScriptsAnySite})
+		writeJSON(w, http.StatusOK, h.settingsNow())
 	case http.MethodPatch:
 		var req struct {
 			ScriptsAnySite *bool `json:"scriptsAnySite"`
@@ -105,57 +198,20 @@ func (h *browserHub) serveSettings(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, `a JSON object: {"scriptsAnySite": true|false}`, http.StatusBadRequest)
 			return
 		}
-		if err := h.setScriptsAnySite(*req.ScriptsAnySite); err != nil {
-			code := http.StatusInternalServerError
-			if errors.Is(err, errNoSettingsHome) {
-				code = http.StatusServiceUnavailable
-			}
-			http.Error(w, err.Error(), code)
+		on, grant := h.scriptsAnySite()
+		switch {
+		case *req.ScriptsAnySite && !on:
+			http.Error(w, errScriptsByPerson.Error(), http.StatusForbidden)
 			return
+		case !*req.ScriptsAnySite && on:
+			if err := h.turnOff(grant); err != nil {
+				http.Error(w, err.Error(), http.StatusInternalServerError)
+				return
+			}
 		}
-		writeJSON(w, http.StatusOK, scriptSettings{*req.ScriptsAnySite})
+		writeJSON(w, http.StatusOK, h.settingsNow())
 	default:
 		w.Header().Set("Allow", "GET, PATCH")
 		http.Error(w, "GET or PATCH", http.StatusMethodNotAllowed)
 	}
-}
-
-// setScriptsAnySite writes scripts_any_site to browser.json, keeping its
-// other keys as they are (SetBrowserConfig's config, in memory, when set).
-func (h *browserHub) setScriptsAnySite(on bool) error {
-	h.settingsMu.Lock()
-	defer h.settingsMu.Unlock()
-	h.mu.Lock()
-	if h.cfg != nil {
-		h.cfg.ScriptsAnySite = on
-		h.mu.Unlock()
-		return nil
-	}
-	h.mu.Unlock()
-	if h.s.Home == "" {
-		return errNoSettingsHome
-	}
-	p := filepath.Join(h.s.Home, "browser.json")
-	raw := map[string]json.RawMessage{}
-	b, err := os.ReadFile(p)
-	switch {
-	case os.IsNotExist(err):
-	case err != nil:
-		return err
-	default:
-		if err := json.Unmarshal(b, &raw); err != nil {
-			return errors.New(p + ": " + err.Error())
-		}
-	}
-	if on {
-		raw["scripts_any_site"] = json.RawMessage("true")
-	} else {
-		delete(raw, "scripts_any_site")
-	}
-	out, _ := json.MarshalIndent(raw, "", "  ")
-	tmp := p + ".tmp"
-	if err := os.WriteFile(tmp, append(out, '\n'), 0o600); err != nil {
-		return err
-	}
-	return os.Rename(tmp, p)
 }

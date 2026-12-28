@@ -80,6 +80,16 @@ func (s *Server) EnableSandboxes(log SystemLog, hostSignPub []byte) {
 	s.amu.Unlock()
 }
 
+// systemLog is the system's log and this host's id, as EnableSandboxes
+// gave them; nil: none. The browser's setting "Agents may run scripts on
+// any site" reads it too (browserscript.go).
+func (s *Server) systemLog() (SystemLog, string) {
+	if s.sandboxes == nil {
+		return nil, ""
+	}
+	return s.sandboxes.log, s.sandboxes.hostID
+}
+
 // minimum is the minimums in force now (none without a system).
 func (g *sandboxGate) minimum() sandbox.Minimum {
 	st := g.log.LogState()

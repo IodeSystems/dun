@@ -12912,11 +12912,11 @@ for the site, so an agent working across sites asked again at each one.
   to later is asked; another window is asked. In gateway memory, like
   "Allow for this site" (`bwin.scriptOK`).
 - **Always.** A setting, "Agents may run scripts on any site", off by
-  default: `scripts_any_site` in the gateway's `browser.json`, the file
-  that already holds its browsers' settings (`BrowserConfig`). Not
-  config.json (dun's), not a state file: it is the person's setting.
-  The desk shows it in its settings (Keyboard shortcuts, System…), a
-  row per host, with one line on what it exposes.
+  default. The desk shows it in its settings (Keyboard shortcuts,
+  System…), a row per host, with one line on what it exposes. Where it
+  is stored: superseded the same day by "Only the person turns on
+  scripts on any site" (below); it was `scripts_any_site` in the
+  gateway's `browser.json`, which anything with the token could write.
 - **Loopback** origins are not asked: the agent's own dev server is the
   common case, and an agent able to run a dev server already runs code
   as the person there.
@@ -12930,3 +12930,43 @@ for the site, so an agent working across sites asked again at each one.
   once, Allow for this site, Allow all sites in this window, Refuse. No
   "More": no ask hides answers behind one today. The old doc text
   ("Refuse on the left") described the buttons before ChoiceList.
+
+## Only the person turns on scripts on any site (Carl 2026-12-28)
+
+Carl: "Yes". Anything with the gateway's token could `PATCH
+/browser/settings {"scriptsAnySite": true}`, and an agent runs as the
+gateway's user, so it can read the token: it could turn off the
+`browser_eval` ask for itself. AGENTS.md "Approvals are the person's":
+turning it on is the person's act, provable as such; turning it off is
+anyone's.
+
+- **The person's proof is the system change**, the owner sandbox
+  loosenings and minimums already use (docs/relay.md "Every change is
+  approved"): op `set`, subject `browser.scripts.<HostID[:16]>`, value
+  `{"on": true, "request", "summary"}`, signed by the desk's device key
+  and approved at that host with the passkey or the code. A device key
+  never leaves the desk, and the code or passkey is the person's, so no
+  token, host key or agent can make one. No second approval system.
+- **On is read from the log, not a file.** The gateway's setting is the
+  log's folded value (`LogState.Settings`: only device-signed,
+  host-approved changes reach it). `browser.json` no longer holds it, so
+  writing that file turns nothing on.
+- **Off is a local record.** `PATCH {"scriptsAnySite": false}` writes the
+  grant's request id to `browser-scripts.json` in the gateway's home (a
+  state file: dun's record, not the person's setting) and to memory. A
+  later grant has a new request id, so it is on. Off by a system change
+  instead would make an agent unable to turn it off.
+- **What stays open** (docs/security.md "Known gaps"): a same-user
+  process that deletes `browser-scripts.json` and restarts the gateway
+  turns a grant the person gave and turned off back on. It cannot make a
+  grant. A same-user process can also replace the gateway's binary; that
+  ends only with exec in a sandbox. The window's own asks (once, site,
+  window) are answered over the window's connection with the token: a
+  separate gap, not closed here.
+- **Not the trust run's fingerprint.** The fingerprint binds a request
+  the gateway filed to the person's approval of it. Here the desk drafts
+  the change itself, as with a sandbox loosening, so there is no
+  gateway-filed request to bind.
+- **No system, no on.** A host in no system has no log to prove the
+  person's word: its row is shown off and cannot be turned on. "Allow
+  all sites in this window" still works there.

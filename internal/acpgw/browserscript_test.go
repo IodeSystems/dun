@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/iodesystems/dun/internal/acpsys"
 	"github.com/iodesystems/std/testwait"
 )
 
@@ -78,6 +79,7 @@ func evalAsked(t *testing.T, w *bwin, endpoint, auth, script, choice string) (as
 // a post to a new origin is asked under all of them.
 func TestBrowserScriptGrants(t *testing.T) {
 	s, hs := browserGateway(t)
+	log, hostKey := scriptsLog(s)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html")
 		switch r.URL.Path {
@@ -147,10 +149,12 @@ func TestBrowserScriptGrants(t *testing.T) {
 		t.Errorf("allowed once: %+v", r)
 	}
 
-	// The setting: on, never asked; off, asked again.
-	if code, b := doJSON(t, http.MethodPatch, hs.URL+"/browser/settings", `{"scriptsAnySite":true}`); code != http.StatusOK || !strings.Contains(string(b), `"scriptsAnySite":true`) {
-		t.Fatalf("setting on: %d %s", code, b)
+	// The setting: the token cannot turn it on; the person's approved
+	// change does, never asked; off, asked again.
+	if code, b := doJSON(t, http.MethodPatch, hs.URL+"/browser/settings", `{"scriptsAnySite":true}`); code != http.StatusForbidden {
+		t.Fatalf("the token turning it on: %d %s", code, b)
 	}
+	log.set(scriptsSubject(acpsys.HostID(hostKey)), scriptsGrant{On: true, Request: "r1"})
 	if code, b := doJSON(t, http.MethodGet, hs.URL+"/browser/settings", ""); code != http.StatusOK || !strings.Contains(string(b), `"scriptsAnySite":true`) {
 		t.Errorf("setting read: %d %s", code, b)
 	}
@@ -183,28 +187,95 @@ func TestBrowserScriptGrants(t *testing.T) {
 	}
 }
 
-// The setting is written to browser.json, its other keys kept.
-func TestScriptsAnySiteFile(t *testing.T) {
+// scriptsLog gives s a system's log the test writes, as dun-acp gives
+// it one (EnableSandboxes).
+func scriptsLog(s *Server) (*fakeSysLog, []byte) {
+	log := &fakeSysLog{st: &acpsys.LogState{Settings: map[string][]byte{},
+		Members: []acpsys.Member{{Kind: acpsys.KindDevice, Key: []byte("device-key"), Name: "laptop"}}}}
+	hostKey := []byte("0123456789abcdef0123456789abcdef")
+	s.EnableSandboxes(log, hostKey)
+	return log, hostKey
+}
+
+// settingsNow is GET /browser/settings.
+func settingsNow(t *testing.T, base string) scriptSettings {
+	t.Helper()
+	code, b := doJSON(t, http.MethodGet, base+"/browser/settings", "")
+	var out scriptSettings
+	if code != http.StatusOK || json.Unmarshal(b, &out) != nil {
+		t.Fatalf("GET /browser/settings: %d %s", code, b)
+	}
+	return out
+}
+
+// Only the person's approved system change turns the setting on: a
+// PATCH with the token alone is refused, browser.json is ignored. Anyone
+// turns it off; the off outlives a restart, and the person's next grant
+// is on again. A host in no system cannot turn it on.
+func TestScriptsAnySiteIsThePersons(t *testing.T) {
 	s, hs := newTestServer(t)
 	s.Home = t.TempDir()
-	p := filepath.Join(s.Home, "browser.json")
-	if err := os.WriteFile(p, []byte(`{"default":"chrome","args":["--x"]}`), 0o600); err != nil {
+	log, hostKey := scriptsLog(s)
+	subject := scriptsSubject(acpsys.HostID(hostKey))
+	if g := settingsNow(t, hs.URL); g.ScriptsAnySite || g.Subject != subject || !g.System {
+		t.Fatalf("at first: %+v, want off, subject %s", g, subject)
+	}
+	if err := os.WriteFile(filepath.Join(s.Home, "browser.json"), []byte(`{"scripts_any_site":true}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if code, b := doJSON(t, http.MethodPatch, hs.URL+"/browser/settings", `{"scriptsAnySite":true}`); code != http.StatusOK {
-		t.Fatalf("on: %d %s", code, b)
+	code, b := doJSON(t, http.MethodPatch, hs.URL+"/browser/settings", `{"scriptsAnySite":true}`)
+	if code != http.StatusForbidden || !strings.Contains(string(b), "the person turns this on") {
+		t.Fatalf("the token turning it on: %d %s", code, b)
 	}
-	c, err := LoadBrowserConfig(p)
-	if err != nil || !c.ScriptsAnySite || c.Default != "chrome" || len(c.Args) != 1 {
-		t.Fatalf("browser.json: %+v %v", c, err)
+	if on, _ := s.browsers.scriptsAnySite(); on || settingsNow(t, hs.URL).ScriptsAnySite {
+		t.Fatal("on after a refused PATCH and browser.json's scripts_any_site")
 	}
-	if code, _ := doJSON(t, http.MethodPatch, hs.URL+"/browser/settings", `{"scriptsAnySite":false}`); code != http.StatusOK {
-		t.Fatal("off")
+	// A grant naming no request: off.
+	log.set(subject, map[string]any{"on": true})
+	if settingsNow(t, hs.URL).ScriptsAnySite {
+		t.Fatal("on with a grant naming no request")
 	}
-	b, _ := os.ReadFile(p)
-	var raw map[string]json.RawMessage
-	if json.Unmarshal(b, &raw) != nil || raw["scripts_any_site"] != nil || string(raw["default"]) != `"chrome"` {
-		t.Errorf("browser.json off: %s", b)
+
+	log.set(subject, scriptsGrant{On: true, Request: "r1"})
+	if !settingsNow(t, hs.URL).ScriptsAnySite {
+		t.Fatal("the person's grant: off")
+	}
+	if code, _ := doJSON(t, http.MethodPatch, hs.URL+"/browser/settings", `{"scriptsAnySite":true}`); code != http.StatusOK {
+		t.Errorf("on, a PATCH on: %d", code)
+	}
+	if code, b := doJSON(t, http.MethodPatch, hs.URL+"/browser/settings", `{"scriptsAnySite":false}`); code != http.StatusOK || strings.Contains(string(b), `"scriptsAnySite":true`) {
+		t.Fatalf("off, by the token: %d %s", code, b)
+	}
+	if code, _ := doJSON(t, http.MethodPatch, hs.URL+"/browser/settings", `{"scriptsAnySite":true}`); code != http.StatusForbidden {
+		t.Errorf("the token turning the same grant on again: %d", code)
+	}
+	b, _ = os.ReadFile(filepath.Join(s.Home, "browser-scripts.json"))
+	if !strings.Contains(string(b), `"off": "r1"`) {
+		t.Errorf("browser-scripts.json: %s", b)
+	}
+
+	// A restart reads the off record.
+	s2, hs2 := newTestServer(t)
+	s2.Home = s.Home
+	s2.EnableSandboxes(log, hostKey)
+	if settingsNow(t, hs2.URL).ScriptsAnySite {
+		t.Fatal("on after a restart over an off grant")
+	}
+	log.set(subject, scriptsGrant{On: true, Request: "r2"})
+	if !settingsNow(t, hs2.URL).ScriptsAnySite {
+		t.Fatal("the person's next grant: off")
+	}
+
+	// No system: never on; off still answers.
+	_, hs3 := newTestServer(t)
+	if g := settingsNow(t, hs3.URL); g.ScriptsAnySite || g.System || g.Subject != "" {
+		t.Errorf("no system: %+v", g)
+	}
+	if code, _ := doJSON(t, http.MethodPatch, hs3.URL+"/browser/settings", `{"scriptsAnySite":true}`); code != http.StatusForbidden {
+		t.Errorf("no system, on: %d", code)
+	}
+	if code, _ := doJSON(t, http.MethodPatch, hs3.URL+"/browser/settings", `{"scriptsAnySite":false}`); code != http.StatusOK {
+		t.Errorf("no system, off: %d", code)
 	}
 	if code, _ := doJSON(t, http.MethodPatch, hs.URL+"/browser/settings", `{}`); code != http.StatusBadRequest {
 		t.Errorf("a patch naming nothing: %d", code)

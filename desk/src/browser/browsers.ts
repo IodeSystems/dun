@@ -6,6 +6,8 @@
 
 import { hostPath } from "../hosts";
 import { gwFetch } from "../net";
+import { b64, utf8 } from "../relay/bytes";
+import type { Ask } from "../relay/log";
 
 export interface NamedBrowser {
   name: string;
@@ -67,16 +69,27 @@ export function agentChoices(hostAgents: string[], allowed: string[]): { name: s
   return names.map((name) => ({ name, allowed: allowed.includes(name) }));
 }
 
-/** A host's browser settings (internal/acpgw/browserscript.go, /browser/settings); null from a host from before 2026-12-28. */
-export async function getBrowserSettings(host: string): Promise<{ scriptsAnySite: boolean } | null> {
+/** A host's browser settings (internal/acpgw/browserscript.go, /browser/settings): subject is the system change that turns scripts on (none: the host is in no system, or is from before the person's approval). null from a host from before 2026-12-28. */
+export interface BrowserSettings {
+  scriptsAnySite: boolean;
+  subject?: string;
+  system?: boolean;
+}
+
+export async function getBrowserSettings(host: string): Promise<BrowserSettings | null> {
   const r = await gwFetch(hostPath(host, "browser/settings"), { credentials: "same-origin" });
   if (r.status === 404) return null;
   if (!r.ok) throw new Error((await r.text()).trim() || `${r.status}`);
   return r.json();
 }
 
-/** Sets a host's "Agents may run scripts on any site". */
-export async function setScriptsAnySite(host: string, on: boolean): Promise<void> {
-  const r = await gwFetch(hostPath(host, "browser/settings"), { method: "PATCH", credentials: "same-origin", body: JSON.stringify({ scriptsAnySite: on }) });
+/** Turns a host's "Agents may run scripts on any site" off. On is the person's approved system change (scriptsAsk), never a PATCH. */
+export async function scriptsOff(host: string): Promise<void> {
+  const r = await gwFetch(hostPath(host, "browser/settings"), { method: "PATCH", credentials: "same-origin", body: JSON.stringify({ scriptsAnySite: false }) });
   if (!r.ok) throw new Error((await r.text()).trim() || `${r.status}`);
+}
+
+/** The system change that turns "Agents may run scripts on any site" on at a host (op set of its subject; request names this grant). */
+export function scriptsAsk(subject: string, request: string, summary: string): Ask {
+  return { op: "set", subject, value: b64(utf8(JSON.stringify({ on: true, request, summary }))) };
 }

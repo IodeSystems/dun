@@ -3412,11 +3412,29 @@ design's first way, CDP; the proxied iframe is not built.
       `browser_eval` of the session that asked, on any origin, in this
       window, until the window closes. Another window, and another
       session given this window, are asked;
-    - the gateway's setting "Agents may run scripts on any site" is on
-      (`scripts_any_site` in the gateway's `browser.json`; off by
-      default; a row per host in the desk's settings (Keyboard shortcuts,
-      System…),
-      `GET`/`PATCH /browser/settings` `{scriptsAnySite}`).
+    - the host's setting "Agents may run scripts on any site" is on (off
+      by default; a row per host in the desk's settings (Keyboard
+      shortcuts, System…); docs/decisions.md "Only the person turns on
+      scripts on any site"):
+      - **On** is a system change, op `set`, subject
+        `browser.scripts.<HostID[:16]>`, value `{"on": true, "request",
+        "summary"}`: the desk makes the request id, its device signs the
+        change, and the person approves it at that host with the passkey
+        or the code (`Approve`, as a sandbox loosening is). The gateway
+        reads the setting from the system's log (`LogState.Settings`,
+        device-signed and host-approved by the fold), never from a file.
+        A host in no system cannot turn it on.
+      - **Off** is anyone's: `PATCH /browser/settings
+        {"scriptsAnySite": false}` records the grant's request id as off
+        (`browser-scripts.json` in the gateway's home, a state file). The
+        log's grant stays; a new grant (a new request) is on again.
+      - `GET /browser/settings` is `{scriptsAnySite, subject, system}`.
+        `PATCH {"scriptsAnySite": true}` changes nothing: 200 when the
+        setting is on, else 403 "the person turns this on in the desk's
+        settings, with a passkey or the code", so a caller with the
+        gateway's token alone (an agent can read it) cannot.
+      - `scripts_any_site` in `browser.json`, the setting before
+        2026-12-28, is ignored.
 
     Asked, the question warns when a filled guarded field is on the
     page. Unasked by the window's grant or the setting, with a filled
@@ -3462,12 +3480,13 @@ design's first way, CDP; the proxied iframe is not built.
   through the relay. `browserscript_test.go`: script unasked on loopback,
   "Allow all sites in this window" covering another origin in that window
   for that session only, not another window, the strip's note over a
-  filled password field, the setting on (unasked) and off (asked), its
-  write to `browser.json`, and the post ask under all of them (the tests
+  filled password field, the setting on (unasked, from the log) and off
+  (asked), a token's PATCH to turn it on refused, `browser.json` ignored,
+  the off record kept across a restart, and the post ask under all of them (the tests
   map `*.test` to 127.0.0.1, so their pages are not loopback).
   `desk/src/browser/input.test.ts`: the coordinates and keys;
   `BrowserTile.test.tsx`: the asks' answers and the strip's note;
-  `scriptsettings.test.tsx`: the setting's row. Checked end to end in headless Chrome (a gateway with the fake
+  `scriptsettings.test.tsx`: the setting's row, on through the approval, off by a click. Checked end to end in headless Chrome (a gateway with the fake
   agent): a browser from the hosts window, the URL bar, a click and typed
   and IME text reaching the page, the palette's key from the page,
   Back, the switcher's rows, an agent's first `browse` opening its window

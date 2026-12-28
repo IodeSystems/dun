@@ -36,6 +36,8 @@ elevation") and docs/decisions.md.
   - **Allow for this site:** that origin, in that window, until it closes.
   - **Allow all sites in this window:** every origin the session's agent reaches in that window, until it closes. A link or redirect to your bank in that window is covered.
   - **Setting "Agents may run scripts on any site"** (off by default), per host: every window of every session on that host, never asked. The window's strip says when a script ran with a filled password field on the page.
+    - Only you turn it on: a system change (`browser.scripts.<host>`) your device signs and you approve with your passkey or code, as a sandbox loosening is. The gateway reads "on" from the system's log, never from a file. A call with the gateway's token alone is refused (403).
+    - Anyone turns it off, an agent too: off is never a loosening.
   - **Loopback pages** (`localhost`, `127.0.0.1`, `[::1]`, `*.localhost`) are never asked: a local app's logins there are exposed too.
   - Posting a form to a site the window has not been to is still asked under all of these.
 - **The dev (unstable) channel is unsigned today.** A dev build is checked against its manifest's hashes, but that manifest is not signed, so you trust GitHub and dun's CI runner.
@@ -49,6 +51,8 @@ Each has an issue or a plan, and moves up when closed.
 - **A host accepts any port on `<id>.localhost`** as its own desk's origin. Passkeys do not tell ports apart, so another local program could pass that check (aw4 i_1ma6aczrf734jadq429qay).
 - **Dev builds are not signed.** The plan is a CI key, certified by the trust key and good for the dev channel only. rc and release clients never accept it.
 - **hz's DNS write scope is not reviewed.** It should be able to write only its certificate challenge records.
+- **The gateway's token is an agent's too.** An agent runs as the gateway's user, so it can read the token (`token` in the gateway's home) and call the gateway as the desk does. What the token alone cannot do: turn on "Agents may run scripts on any site" (above), approve a system change or a trust run. What it can do today: answer a browser window's own asks (Allow once, for this site, all sites in this window), which come over the window's connection with the token.
+- **A same-user process can edit the gateway's files.** "Agents may run scripts on any site" is on when the system's log has your approved change and the gateway has not recorded it off since. The off is a record in the gateway's home (`browser-scripts.json`, the grant's request id): deleting it and restarting the gateway turns a grant you gave and turned off back on. It cannot make a grant you never gave. `scripts_any_site` in `browser.json` (the setting before 2026-12-28) is ignored. Beyond this setting, a process running as the gateway's user can replace the gateway's binary or any file in its home. A separate user does not change that: the gateway's agents run as that user too. Nothing stops it until exec runs in a sandbox.
 - **A phished TOTP code typed into a hostile hosted desk can add a device.** Use a passkey, use your own desk, and never type a code into a prompt you did not start.
 
 ## What a security-conscious user does
