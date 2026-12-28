@@ -27,7 +27,7 @@ const triggerTimeout = 2 * time.Minute
 func (h *Harness) checkMemoryTriggers(ctx context.Context) string {
 	// A child's "user" is its parent: the parent's words are not the
 	// person's, and the parent runs its own triggers.
-	if h.cfg.DisableMemoryTriggers || h.isChild() || h.memoryStore() == nil || h.store == nil {
+	if h.memoryTriggersOff() || h.isChild() || h.memoryStore() == nil || h.store == nil {
 		h.markTriggerScan()
 		return ""
 	}
@@ -77,4 +77,14 @@ func (h *Harness) markTriggerScan() {
 	if h.store != nil {
 		h.entriesSinceTriggerScan()
 	}
+}
+
+// memoryTriggersOff: the memory fork does not run on a turn's words. With
+// config.json read live (Config.Live), the memory-trigger nudge as the file
+// says now; else Config.DisableMemoryTriggers, set at start.
+func (h *Harness) memoryTriggersOff() bool {
+	if h.cfg.Live != nil {
+		return !MemoryTriggersOn(h.cfg.Live.Config().Nudges)
+	}
+	return h.cfg.DisableMemoryTriggers
 }

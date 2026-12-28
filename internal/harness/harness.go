@@ -315,8 +315,13 @@ type Config struct {
 	Waits Waits
 	// Nudges is config.json's "nudges": each nudge's on and knob values
 	// (nudges.go, docs/nudges.md). The flags above and the env vars win
-	// over it. A child inherits it.
+	// over it. A child inherits it. Used only when Live is nil (a test, an
+	// embedder with no file).
 	Nudges map[string]dunconfig.NudgeSetting
+	// Live is config.json as it is now (dunconfig live.go): nudgeAt reads
+	// its "nudges" at each check, so an edit applies to a running session.
+	// nil: Nudges. A child inherits it.
+	Live *dunconfig.Live
 	// OnNudge fires when a cue or notice in the registry is given (nudges.go
 	// fired), with the agent it was given to (0: the root). A child inherits
 	// it: --engine's "nudge" event counts every agent's.
@@ -362,7 +367,9 @@ type Config struct {
 	// (memtrigger.go), with the line for the user.
 	OnMemoryTrigger func(msg string)
 	// DisableMemoryTriggers stops that fork from running on its own;
-	// /remember and the memory tool still work.
+	// /remember and the memory tool still work. Used only when Live is nil:
+	// with Live, the memory-trigger nudge in the file as it is now decides
+	// (memoryTriggersOff).
 	DisableMemoryTriggers bool
 	// OnCompaction fires when the Shaper folds history into a summary. Wired
 	// because compaction is otherwise INVISIBLE: it is the one operation that

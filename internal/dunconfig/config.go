@@ -864,16 +864,24 @@ func (c DunConfig) unadopt() DunConfig {
 
 // LoadConfigFile is LoadConfig for the config at path (dund serve --home).
 func LoadConfigFile(path string) DunConfig {
-	var c DunConfig
 	migrateState(path) // state an older dun wrote here goes to state.json
-	if b, err := os.ReadFile(path); err == nil {
-		_ = json.Unmarshal(b, &c)
+	b, _ := os.ReadFile(path)
+	c, _ := decodeConfig(b, path)
+	return c
+}
+
+// decodeConfig is config.json's bytes b, read from path, as a DunConfig:
+// LoadConfigFile and Live (live.go) read the file one way. err is the
+// JSON's; c is what was read up to it. Empty b is no config, not an error.
+func decodeConfig(b []byte, path string) (c DunConfig, err error) {
+	if len(b) > 0 {
+		err = json.Unmarshal(b, &c)
 	}
 	c.adoptGlobalModel(homeOf(path))
 	c.canonTiers()      // old tier names (fast, work, think) as the new
 	c.canonMainEffort() // a legacy facets.main.effort word as a scale point (tiers.go)
 	c.resolvePeers(homeOf(path))
-	return c
+	return c, err
 }
 
 // BlessedModel says the person blessed model on p, or all of p.

@@ -158,7 +158,8 @@ build must not cut work short, and no one should have to coordinate it.
 
 ## Config edits (Carl 2026-12-18)
 
-An engine reads its config once, at start. Asked "Does dun reload when
+An engine reads its config at start, but for config.json's live keys
+(`nudges`), which it reads in place. Asked "Does dun reload when
 its config.json is edited?", Carl chose: dund watches the file and
 restarts idle engines when it changes; a busy one restarts once it goes
 idle (`internal/dund/configwatch.go`; decisions.md "dund applies
@@ -176,7 +177,10 @@ config.json edits").
   is often a rename); a burst is looked at once, 500 ms after its last
   event (`cfgDebounce`). The look compares each file's parse, its JSON
   re-encoded, with the last: spacing and key order do not count, so a
-  touch or a save with nothing changed restarts nothing. An empty file
+  touch or a save with nothing changed restarts nothing. config.json's
+  live keys (`dunconfig.LiveKeys`: `nudges`) are left out of the
+  compare: the engine reads them in place (`dunconfig.Live`;
+  docs/nudges.md "Config"), so an edit to them alone restarts nothing. An empty file
   (an editor's truncate before its write) is taken as none.
 - **What restarts when:** each running engine that read a changed file is
   marked. An idle one restarts at once, through restart_engine's path

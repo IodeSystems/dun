@@ -34,8 +34,19 @@ flat object per nudge: `on` and the knob values. Example:
   `dun nudges` lists them under "not used". A save of config.json by dun
   (/model, /login) drops a value it could not read.
 - Read when the nudge is checked, not once at start: an env var keeps the
-  timing it had. A change to the file takes effect in a new session (the
-  engine reads config.json at start).
+  timing it had. The file is read live (`dunconfig.Live`,
+  `internal/dunconfig/live.go`): at a check, dun stats config.json at
+  most once a second and, when its mtime or size changed, reads the whole
+  file and swaps it in. An edit applies to a running session within a
+  second, mid-turn included; memory-trigger too. Cost: ~0.1 µs a check,
+  ~2.6 µs with the stat.
+- A file dun cannot read or parse, or an empty one, keeps the last good
+  values; dun logs it once. A missing file is no file, as at start.
+- dund restarts no engine for an edit to `nudges` alone
+  (`dunconfig.LiveKeys`; docs/sessions-and-dund.md "Config edits"); an
+  edit to any other key restarts each engine at idle. An engine older
+  than this reads the file at start only, so it sees the edit at its next
+  restart.
 
 ## Precedence
 
@@ -64,7 +75,9 @@ internal/harness/agentlimits.go; docs/sessions.md "One level, and limits".
 ```
 
 - `agents.max` (2, `DUN_AGENTS_MAX`): sub-agents running at once; over it a
-  spawn is queued and its start is a notice. 0 is read as 1. `conduct.max`
+  spawn is queued and its start is a notice. Raised in the file, the
+  queued ones start within a second (the queue's poll, `queuePoll`);
+  lowered, none stops: the running ones finish, new spawns queue. 0 is read as 1. `conduct.max`
   is clamped to it. A session holds at most twice it (running, idle and
   queued); a spawn there is refused, with the count and the way out.
   The desk's settings set it per host: "Sub-agents at once", 1 to 16

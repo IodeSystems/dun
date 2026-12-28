@@ -19,8 +19,9 @@ import (
 )
 
 // dund applies config edits (Carl 2026-12-18; docs/sessions-and-dund.md
-// "Config edits"). An engine reads its config once, at start: dund watches
-// the files it reads there and, when one changes, restarts each idle
+// "Config edits"). An engine reads its config at start, its live keys
+// aside: dund watches the files it reads there and, when one changes,
+// restarts each idle
 // engine on its conversation, as restart_engine does (moveEngine). A busy
 // one is marked and restarts when it next goes idle: a turn is never cut,
 // and an open question is carried across, or waited on (configIdle).
@@ -34,7 +35,10 @@ import (
 // A burst of events (an editor's save is several writes) is looked at
 // once, cfgDebounce after the last. A look compares each file's parse (its
 // JSON, re-encoded: spacing and key order do not count) with the last, so
-// a touch restarts nothing. A file that does not parse restarts nothing,
+// a touch restarts nothing. config.json's live keys (dunconfig.LiveKeys)
+// are not in the parse (dunconfig.RestartJSON): the engine reads them in
+// place (dunconfig.Live), so an edit to them alone restarts nothing. A
+// file that does not parse restarts nothing,
 // and the marks waiting are dropped: the sessions keep their config, and
 // are told so (proto.ConfigReload's Error), as dund's log is.
 //
@@ -437,7 +441,8 @@ func reloadOff(home string) bool {
 // parseFiles is the parse of dir's files names, as one string: each file's
 // JSON re-encoded (maps encode with their keys sorted, so spacing and key
 // order do not count), config.json's less its state keys
-// (dunconfig.StateKeys), a missing one as none. A file that does not parse
+// (dunconfig.StateKeys) and its live keys (dunconfig.LiveKeys), a missing
+// one as none. A file that does not parse
 // is the error, naming it.
 func parseFiles(dir string, names []string) (string, error) {
 	var b bytes.Buffer
@@ -458,8 +463,9 @@ func parseFiles(dir string, names []string) (string, error) {
 			continue
 		}
 		// config.json's state keys (an older dun's, moved out on load)
-		// are not settings: their move restarts nothing.
-		enc, err := dunconfig.SettingsJSON(raw)
+		// are not settings: their move restarts nothing. Its live keys
+		// apply in place: their edit restarts nothing.
+		enc, err := dunconfig.RestartJSON(raw)
 		if n != "config.json" {
 			var v any
 			if err = json.Unmarshal(raw, &v); err == nil {

@@ -21,7 +21,8 @@ var nudgeEditMu sync.Mutex
 // EditNudge is dun nudges set|reset: verb "set" or "reset", args as the
 // CLI takes them. It sets one knob (or "on") of one registry entry in
 // config.json. reset removes the key, and the entry when it is
-// left empty. A change takes effect in a new session (as the file's do).
+// left empty. A running session reads the change within a second
+// (Config.Live, dunconfig live.go); dund restarts no engine for it.
 func EditNudge(verb string, args []string) (string, error) {
 	nudgeEditMu.Lock()
 	defer nudgeEditMu.Unlock()
@@ -79,7 +80,7 @@ func EditNudge(verb string, args []string) (string, error) {
 		if err := dunconfig.SaveConfig(cfg); err != nil {
 			return "", err
 		}
-		return fmt.Sprintf("removed %s from %s; a new session uses the env or the default", args[0], path), nil
+		return fmt.Sprintf("removed %s from %s; sessions use the env or the default within a second", args[0], path), nil
 	}
 	v := strings.ToLower(strings.TrimSpace(args[1]))
 	if knob == "on" {
@@ -116,5 +117,5 @@ func EditNudge(verb string, args []string) (string, error) {
 	if err := dunconfig.SaveConfig(cfg); err != nil {
 		return "", err
 	}
-	return fmt.Sprintf("saved %s = %s in %s; a new session uses it (an env var or a flag still wins; /limits sets the session)", args[0], v, path), nil
+	return fmt.Sprintf("saved %s = %s in %s; sessions use it within a second (an env var or a flag still wins; /limits sets one session)", args[0], v, path), nil
 }

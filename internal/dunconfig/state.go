@@ -210,16 +210,20 @@ func dropKeys(raw []byte, drop []string) ([]byte, error) {
 	return out, nil
 }
 
-// SettingsJSON is config.json's parse less its state keys, re-encoded
-// (maps sorted): what dund's config watch compares. Not an object: raw's
-// own parse, re-encoded.
-func SettingsJSON(raw []byte) ([]byte, error) {
+// RestartJSON is config.json's parse less its state keys and its live
+// keys (LiveKeys, live.go), re-encoded (maps sorted): what dund's config
+// watch compares, so an edit to a live key alone restarts no engine. Not
+// an object: raw's own parse, re-encoded.
+func RestartJSON(raw []byte) ([]byte, error) {
 	var v any
 	if err := json.Unmarshal(raw, &v); err != nil {
 		return nil, err
 	}
 	if m, ok := v.(map[string]any); ok {
 		for _, k := range StateKeys {
+			delete(m, k)
+		}
+		for _, k := range LiveKeys {
 			delete(m, k)
 		}
 	}

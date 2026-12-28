@@ -7605,13 +7605,14 @@ internal/acpgw nudges.go, desk/src/agents/SubAgentsSettings.tsx.
 
 - **The row.** "Sub-agents at once" in the settings (Keyboard shortcuts,
   System…), one per reachable host, named when there are several. It
-  shows dun's `agents.max` as a new session there reads it, and where it
+  shows dun's `agents.max` as a session there reads it now, and where it
   comes from: "Default.", "Set here (default 2).", or "Set by
   DUN_AGENTS_MAX=N in this host's environment, which wins over this
   setting." (the number read-only, no buttons). A number 1 to 16; Save
   (right) when it differs; Reset to default when it is set here. One
-  line under it: "New sessions use it. In a running session, /limits
-  agents N." A host that answers no `/nudges` is left out.
+  line under it: "Running sessions use it within a second. One session:
+  /limits agents N." (dun reads config.json's nudges live; docs/nudges.md
+  "Config".) A host that answers no `/nudges` is left out.
 - **The route.** `GET /nudges` answers `{settings: [{key, value,
   default, source, env, min, max}]}`, `agents.max` only. `POST /nudges
   {"key": "agents.max", "value": N}` saves it, `{"key": "agents.max",
@@ -7621,8 +7622,10 @@ internal/acpgw nudges.go, desk/src/agents/SubAgentsSettings.tsx.
   key, or a value outside 1 to 16. 409: the env var is set (read from
   the gateway's environment, which the dun it starts inherits); a reset
   is let through. Gated as every host route; not served in setup mode.
-- **Running sessions** keep the value they started with: dun reads
-  config.json at its start.
+- **Running sessions** read a saved value within a second, mid-turn;
+  none restarts (docs/nudges.md "Config"). A raise starts the queued
+  sub-agents; a lower stops none: the running ones finish, new spawns
+  queue. A session's `/limits agents N` wins there.
 
 ### Updates of the duns found
 

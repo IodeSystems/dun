@@ -1,14 +1,14 @@
 // A host's dun knobs the settings set (docs/dun-acp.md "Sub-agents at
 // once"): GET and POST /nudges, the ops nudges and setNudge where the path
 // serves /api/. The gateway writes dun's config.json through `dun nudges
-// set|reset`'s code; a value reaches new sessions.
+// set|reset`'s code; running sessions read a value within a second.
 
 import { gwFetch } from "../net";
 import { hostPath } from "../hosts";
 import { gql, orOld, routeShape, toLong } from "../gql/client";
 import { NudgesDocument, SetNudgeDocument } from "../gql/graphql";
 
-/** One knob as a new session on the host reads it. */
+/** One knob as a session on the host reads it now. */
 export interface NudgeSetting {
   key: string;
   value: number;

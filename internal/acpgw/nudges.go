@@ -24,9 +24,9 @@ import (
 // The env var (DUN_AGENTS_MAX) is read from this gateway's environment,
 // which the dun it starts inherits; set, it wins over the file, and a set
 // is refused (409) with that reason. A reset is let through: it only
-// clears the file. A change reaches a new session; a running one keeps the
-// value it started with (dun reads config.json at its start), and its
-// /limits agents N changes it there.
+// clears the file. A change reaches each session, running ones within a
+// second (dun reads config.json's nudges live: dunconfig live.go), and
+// restarts none; a session's /limits agents N wins there.
 
 // deskNudges are the knobs the desk may set, with the range it may set.
 // agents.max has no bound in the registry (0 is read as 1); 16 here: each
@@ -40,7 +40,7 @@ var deskNudges = map[string]struct{ min, max int }{
 // nudgeSetting is one knob as the desk shows it.
 type nudgeSetting struct {
 	Key     string `json:"key" doc:"<entry>.<knob>, e.g. agents.max."`
-	Value   int    `json:"value" doc:"In force for a new session."`
+	Value   int    `json:"value" doc:"In force: running sessions read it within a second."`
 	Default int    `json:"default"`
 	Source  string `json:"source" doc:"default, file (set here or by dun nudges set) or env."`
 	Env     string `json:"env" doc:"The env var that sets it, which wins over the file."`
@@ -86,7 +86,7 @@ func (s *Server) serveNudges(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// nudgesNow is every desk knob as a new session would read it.
+// nudgesNow is every desk knob as a session reads it now.
 func nudgesNow(msg string) nudgesAnswer {
 	file := dunconfig.LoadConfigFile(dunconfig.ConfigPath()).Nudges
 	ans := nudgesAnswer{Settings: []nudgeSetting{}, Message: msg}

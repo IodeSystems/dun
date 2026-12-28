@@ -1,8 +1,9 @@
 // The settings' row "Sub-agents at once" (docs/dun-acp.md "Sub-agents at
 // once"; docs/nudges.md "Limits"): per reachable host, dun's agents.max,
 // where it comes from, a number to save and Reset to default. The host's
-// env var wins: then the row shows it, read-only, and why. A value reaches
-// new sessions; a running one keeps its own (/limits agents N there). A
+// env var wins: then the row shows it, read-only, and why. Running
+// sessions read a value within a second; /limits agents N in a session
+// wins there. A
 // host that does not answer /nudges is not shown.
 
 import { useEffect, useState } from "react";
@@ -11,7 +12,7 @@ import { getNudges, setNudge, type NudgeSetting } from "./nudges";
 import "./agents.css";
 
 export const SUBAGENTS_LABEL = "Sub-agents at once";
-export const SUBAGENTS_NOTE = "New sessions use it. In a running session, /limits agents N.";
+export const SUBAGENTS_NOTE = "Running sessions use it within a second. One session: /limits agents N.";
 const KEY = "agents.max";
 
 /** Where the value comes from, in plain words. */

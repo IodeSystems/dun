@@ -112,18 +112,22 @@ func TestStateMigrationLeavesOthers(t *testing.T) {
 	}
 }
 
-// SettingsJSON, the watch's compare, is the same with and without the
-// state keys.
-func TestSettingsJSONLeavesStateOut(t *testing.T) {
-	a, err := SettingsJSON([]byte(`{"model": "m", "spend_known": {"usd": 1}}`))
+// RestartJSON, the watch's compare, is the same with and without the
+// state keys, and with and without the live keys.
+func TestRestartJSONLeavesStateOut(t *testing.T) {
+	a, err := RestartJSON([]byte(`{"model": "m", "spend_known": {"usd": 1}}`))
 	if err != nil {
 		t.Fatal(err)
 	}
-	b, _ := SettingsJSON([]byte("{\n  \"model\": \"m\"\n}"))
+	b, _ := RestartJSON([]byte("{\n  \"model\": \"m\"\n}"))
 	if string(a) != string(b) {
 		t.Fatalf("%s != %s", a, b)
 	}
-	if _, err := SettingsJSON([]byte(`{`)); err == nil {
+	c, _ := RestartJSON([]byte(`{"model": "m", "nudges": {"agents": {"max": 5}}}`))
+	if string(c) != string(b) {
+		t.Fatalf("a live key counted: %s != %s", c, b)
+	}
+	if _, err := RestartJSON([]byte(`{`)); err == nil {
 		t.Error("a bad parse was taken")
 	}
 }

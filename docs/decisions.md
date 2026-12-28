@@ -13502,3 +13502,45 @@ Contracts:
 - **A `signal_state` run starts over each turn** (`turnBegin`,
   `resetSignal`). Another tool's run goes on across turns, as before: a
   call repeated turn after turn is still caught.
+
+## config.json's nudges apply to a running session (Carl 2026-12-28)
+
+"Any reason why agents.max requires a restart of the session?" None: each
+nudge was read at its check, but from the file as it was at start
+(`Config.Nudges`), and dund restarted every engine at idle for any edit
+(configwatch.go). Now one reader of the whole file, `dunconfig.Live`
+(internal/dunconfig/live.go), and a list of the keys it serves,
+`dunconfig.LiveKeys` (`nudges`). This replaces the "New sessions" bullet
+of "agents.max in the desk's settings" and narrows "dund applies
+config.json edits".
+
+- **One reader, the whole file.** `Live.Config` stats config.json at
+  most once a second; on a new mtime or size it reads and decodes the
+  whole file (`decodeConfig`, as `LoadConfigFile`, without the state
+  move) and swaps it in by an atomic pointer: no lock on the read. Other
+  settings move onto it later, one by one, each by reading `Live.Config`
+  where it is used; Carl takes an inventory first. Not one reader per
+  setting.
+- **Cost.** ~0.1 µs a check, ~2.6 µs with the stat (BenchmarkLiveConfig,
+  Ryzen 3900X). A stat per check was 25x the throttled read; once a
+  second is the delay a person sees. Linux mtime is coarse: two same-size
+  writes a few ms apart read as one.
+- **A failure keeps the last good values.** Unreadable, unparsable or
+  empty (a write between its truncate and its write: seen in the race
+  test), logged once until a read succeeds. Missing is no file, as at
+  start.
+- **dund restarts none for a live key.** `RestartJSON` (was
+  `SettingsJSON`) leaves `LiveKeys` out of the watch's compare: an edit to
+  `nudges` alone restarts no engine; any other key restarts at idle as
+  before. An engine older than this reads nudges at start only: it takes
+  the edit at its next restart for another reason.
+- **agents.max.** A raise starts queued spawns within a second: a
+  session with spawns queued and a live file polls the queue
+  (`queuePoll`, 1 s), since nothing else drains it while its children
+  are busy. A lower stops nothing: the running sub-agents finish, new
+  spawns queue. `/limits agents N` still wins for its session.
+- **memory-trigger** reads the live file too (`memoryTriggersOff`);
+  `Config.DisableMemoryTriggers` and `Config.Nudges` are the values only
+  where `Config.Live` is nil (tests, an embedder with no file).
+- **Env vars and flags** keep precedence: they win over the file, live
+  or not.

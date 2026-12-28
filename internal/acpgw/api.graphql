@@ -596,7 +596,7 @@ type dun_NudgeSetting {
   min: Long!
   """default, file (set here or by dun nudges set) or env."""
   source: String!
-  """In force for a new session."""
+  """In force: running sessions read it within a second."""
   value: Long!
 }
 

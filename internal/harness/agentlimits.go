@@ -141,6 +141,9 @@ type spawnQueue struct {
 	inflight []*spawnStart // the starts under way, oldest first
 	waiting  []*queuedSpawn
 	closed   bool
+	// polling: queuePoller runs; stop is closed by spawnQueueClose to end it.
+	polling bool
+	stop    chan struct{}
 	// Tests only: a start's bound by what it starts (0: spawnStartTimeout),
 	// and a hook each start runs where its child's session is about to
 	// start (a start that blocks, or panics, is made with it).
@@ -590,6 +593,7 @@ func (h *Harness) spawnGated(e *queuedSpawn) (string, bool, error) {
 	pos := len(q.waiting)
 	q.mu.Unlock()
 	h.agentsChanged()
+	h.pollQueue()
 	h.spawnDrain() // a slot freed meanwhile
 	return fmt.Sprintf("queued: %d running (limit %d); it starts when one finishes (%s, %s in the queue). "+
 		"Its start arrives as a notice. Meanwhile do other work, or end your turn.", live, lim, e.what, ordinal(pos)), true, nil
@@ -616,6 +620,60 @@ func (h *Harness) spawnDrain() {
 		if !h.spawnWork.Go(func() { h.startQueued(st) }) {
 			h.finishStart(st, &startFailure{"the session is ending"})
 		}
+	}
+}
+
+// queuePoll is how often a session with queued spawns rereads
+// config.json's agents.max: nothing else calls spawnDrain while the parent
+// is idle and its children are busy, so a raise in the file would wait for
+// a child to settle. Each tick is spawnDrain (a stat at most, dunconfig
+// live.go).
+const queuePoll = time.Second
+
+// pollQueue starts queuePoller once spawns wait and config.json is read
+// live (Config.Live); it ends when the queue is empty or closed.
+func (h *Harness) pollQueue() {
+	if h.cfg.Live == nil {
+		return
+	}
+	q := &h.spawnQ
+	q.mu.Lock()
+	if q.polling || q.closed || len(q.waiting) == 0 {
+		q.mu.Unlock()
+		return
+	}
+	q.polling = true
+	if q.stop == nil {
+		q.stop = make(chan struct{})
+	}
+	stop := q.stop
+	q.mu.Unlock()
+	if !h.spawnWork.Go(func() { h.queuePoller(stop) }) {
+		q.mu.Lock()
+		q.polling = false
+		q.mu.Unlock()
+	}
+}
+
+func (h *Harness) queuePoller(stop <-chan struct{}) {
+	defer RecoverSide("spawn_queue_poll")
+	t := time.NewTicker(orDefault(h.cfg.Waits.QueuePoll, queuePoll))
+	defer t.Stop()
+	q := &h.spawnQ
+	for {
+		select {
+		case <-stop:
+			return
+		case <-t.C:
+		}
+		q.mu.Lock()
+		if q.closed || len(q.waiting) == 0 {
+			q.polling = false
+			q.mu.Unlock()
+			return
+		}
+		q.mu.Unlock()
+		h.spawnDrain() // a higher agents.max in the file starts what waits
 	}
 }
 
@@ -680,6 +738,9 @@ func (h *Harness) unqueueStep(step string) bool {
 // Starts under way are given up.
 func (h *Harness) spawnQueueClose() {
 	h.spawnQ.mu.Lock()
+	if h.spawnQ.stop != nil && !h.spawnQ.closed {
+		close(h.spawnQ.stop) // the queue's poller ends
+	}
 	h.spawnQ.closed, h.spawnQ.waiting = true, nil
 	list := slices.Clone(h.spawnQ.inflight)
 	h.spawnQ.mu.Unlock()

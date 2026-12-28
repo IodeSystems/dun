@@ -993,6 +993,10 @@ func main() {
 		// from allowed triggers (user message, dun message, MCP out-of-band).
 		DisableMemoryTriggers: !harness.MemoryTriggersOn(fc.Nudges),
 		Nudges:                fc.Nudges,
+		// config.json as it is now: the nudges (and memory-trigger) apply
+		// mid-session, and dund restarts no engine for them
+		// (dunconfig.LiveKeys, docs/nudges.md "Config").
+		Live: dunconfig.NewLive(dunconfig.ConfigPath(), fc),
 		// The workspace's own checkout, not the worktree: /rag auto is a fact
 		// about this machine and this project, and must outlive the throwaway
 		// worktree this session works in.

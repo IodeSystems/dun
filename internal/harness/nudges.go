@@ -37,7 +37,8 @@ import (
 //
 // Each cue's state is resolved at the call (nudgeAt), not once at Start: an
 // env var is read where it was read before the registry, so nothing that
-// set one mid-session (a test) sees a change.
+// set one mid-session (a test) sees a change; the file is read as it is
+// now (Config.Live), so an edit applies to a running session.
 
 // The sources of a value, as dun nudges prints them.
 const (
@@ -553,13 +554,22 @@ func (h *Harness) nudgeAt(name string) NudgeStatus {
 	}
 	in := NudgeInput{Cfg: cfg}
 	if cfg != nil {
-		in.File, in.DefaultPreset, in.Getenv = cfg.Nudges, true, cfg.Getenv
+		in.File, in.DefaultPreset, in.Getenv = cfg.nudgeFile(), true, cfg.Getenv
 	}
 	st := ResolveNudge(d, in)
 	if h != nil {
 		h.root().limits.apply(&st) // /limits, this session (agentlimits.go)
 	}
 	return st
+}
+
+// nudgeFile is config.json's "nudges" in force: the file as it is now
+// (Live), else the start value (Nudges).
+func (cfg *Config) nudgeFile() map[string]dunconfig.NudgeSetting {
+	if cfg.Live != nil {
+		return cfg.Live.Config().Nudges
+	}
+	return cfg.Nudges
 }
 
 // nudgeOn reports whether nudge name is on.

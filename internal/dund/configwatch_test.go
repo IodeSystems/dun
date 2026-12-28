@@ -529,3 +529,27 @@ func TestConfigStateMoveRestartsNone(t *testing.T) {
 		t.Fatalf("spawns %v", f.sp.spawnArgs())
 	}
 }
+
+// An edit to a live key (dunconfig.LiveKeys: nudges) restarts no engine:
+// the engine reads it in place (dunconfig.Live, harness nudgeAt). An edit
+// to model still restarts.
+func TestConfigLiveKeyEditRestartsNone(t *testing.T) {
+	f := newCfg(t)
+	cfg := filepath.Join(f.home, "config.json")
+	live := dunconfig.NewLiveEvery(cfg, dunconfig.LoadConfigFile(cfg), 0)
+	id, ses, sub := f.session(t, t.TempDir())
+	f.edit(t, cfg, `{"model": "a", "nudges": {"agents": {"max": 5}}}`)
+	if w, m := cfgState(ses); w || m || spawnsOf(f.sp, id) != 0 {
+		t.Fatalf("a nudges edit restarted an engine: wait %v moving %v spawns %v", w, m, f.sp.spawnArgs())
+	}
+	if got := live.Config().Nudges["agents"].Knobs["max"]; got != 5 {
+		t.Fatalf("the live read: agents.max %d, want 5", got)
+	}
+	f.edit(t, cfg, `{"model": "b", "nudges": {"agents": {"max": 5}}}`)
+	if r := reloadEv(t, sub); !r.Restarted {
+		t.Fatalf("a model edit: config_reload %+v, want restarted", r)
+	}
+	if spawnsOf(f.sp, id) != 1 {
+		t.Fatalf("spawns %v", f.sp.spawnArgs())
+	}
+}
