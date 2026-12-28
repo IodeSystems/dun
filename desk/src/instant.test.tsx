@@ -7,7 +7,7 @@
 
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AcpError } from "./acp";
 import { readKept, writeKept } from "./keptqueue";
 import { isDeviceSessionId, newSessionId } from "./sessionid";
@@ -190,21 +190,27 @@ describe("a start that fails", () => {
 
 describe("adding a context", () => {
   it("lists the folder at once, before the host answers; a refusal takes it out again", async () => {
-    const pending: ((r: Response) => void)[] = [];
+    // The host's path serves /api/: the mark is the mutation markProject.
+    const pending: ((r: unknown) => void)[] = [];
     const was = globalThis.fetch;
-    globalThis.fetch = ((url: string) => {
-      if (String(url).endsWith("projects/mark")) return new Promise<Response>((r) => pending.push(r));
+    globalThis.fetch = ((url: string, init?: RequestInit) => {
+      if (String(url).endsWith("/api/graphql")) {
+        const batch = Array.isArray(JSON.parse(String(init?.body)));
+        return new Promise<Response>((r) => pending.push((v) => r(new Response(JSON.stringify(batch ? [v] : v)))));
+      }
       return Promise.resolve(new Response(JSON.stringify({ home: "/w", projects: [], stored: true }), { headers: { "Content-Type": "application/json" } }));
     }) as any;
     try {
       await projects.refreshProjects(H, true);
       const marked = projects.markProject(H, "/w/recipes");
       expect(projects.projectsOf(H)?.projects.map((n) => n.title)).toEqual(["recipes"]); // shown now
-      pending[0](new Response("no such folder", { status: 400 }));
+      await vi.waitFor(() => expect(pending).toHaveLength(1));
+      pending[0]({ errors: [{ message: "no such folder", extensions: { status: 400 } }] });
       await expect(marked).rejects.toThrow("no such folder");
       expect(projects.projectsOf(H)?.projects).toEqual([]);
       const again = projects.markProject(H, "/w/recipes");
-      pending[1](new Response(JSON.stringify({ home: "/w", projects: [{ path: "/w/recipes", name: "recipes", title: "recipes", status: "active", created: "" }], stored: true }), { headers: { "Content-Type": "application/json" } }));
+      await vi.waitFor(() => expect(pending).toHaveLength(2));
+      pending[1]({ data: { dun: { v1: { markProject: { home: "/w", projects: [{ path: "/w/recipes", name: "recipes", title: "recipes", status: "active", created: "" }], stored: true } } } } });
       await again;
       expect(projects.projectsOf(H)?.projects.map((n) => n.path)).toEqual(["/w/recipes"]);
     } finally {

@@ -7,6 +7,8 @@
 
 import { hostPath } from "../hosts";
 import { gwFetch } from "../net";
+import { gql, orOld, toLong } from "../gql/client";
+import { SetMcpGlobalDocument, SetMcpProjectDocument, SetMcpSessionDocument } from "../gql/graphql";
 
 export const MASK = "••••••••";
 
@@ -84,14 +86,29 @@ export function saveRoute(scope: Scope, t: Target, projectPath?: string): string
   return "mcp/session?" + new URLSearchParams({ agent: t.agent ?? "", session: t.sessionId ?? "" }).toString();
 }
 
-export async function saveScope(host: string, route: string, c: ScopeConfig): Promise<void> {
-  await check(
-    await gwFetch(hostPath(host, route), {
-      method: "PUT",
-      credentials: "same-origin",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ servers: c.servers ?? [], rules: c.rules ?? "" }),
-    }),
+/** Saves scope's servers and rules: the mutation setMCPGlobal, setMCPProject or setMCPSession where the path serves /api/, else PUT saveRoute. */
+export async function saveScope(host: string, scope: Scope, t: Target, projectPath: string | undefined, c: ScopeConfig): Promise<void> {
+  const servers = c.servers ?? [];
+  const rules = c.rules ?? "";
+  // timeout is a Long: a string on the way in.
+  const typed = servers.map(({ timeout, ...e }) => (timeout === undefined ? e : { ...e, timeout: toLong(timeout) }));
+  await orOld(
+    host,
+    async () => {
+      if (scope === "global") await gql(host, SetMcpGlobalDocument, { body: { servers: typed, rules } });
+      else if (scope === "project") await gql(host, SetMcpProjectDocument, { body: { servers: typed, rules, path: projectPath ?? "" } });
+      else await gql(host, SetMcpSessionDocument, { body: { servers: typed, rules, agent: t.agent ?? "", session: t.sessionId ?? "" } });
+    },
+    async () => {
+      await check(
+        await gwFetch(hostPath(host, saveRoute(scope, t, projectPath)), {
+          method: "PUT",
+          credentials: "same-origin",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ servers, rules }),
+        }),
+      );
+    },
   );
 }
 

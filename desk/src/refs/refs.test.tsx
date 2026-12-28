@@ -11,6 +11,7 @@ const mem = new Map<string, string>();
 };
 const { Markdown } = await import("../markdown/Markdown");
 const { putAnswer, resetAnswers, answerOf, want } = await import("./resolve");
+const { resetGql } = await import("../gql/client");
 const { RefStrip, settled } = await import("./RefStrip");
 const { act, rootFor } = await import("./act");
 const store = await import("../store");
@@ -77,10 +78,28 @@ describe("detection in a tool's output", () => {
 
 describe("resolution", () => {
   beforeEach(() => resetAnswers());
-  afterEach(() => vi.unstubAllGlobals());
-  it("asks the host once per batch and keeps the answers", async () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    resetGql();
+  });
+  it("asks the mutation resolveRefs where the path serves /api/: the route's answer, a Long a number", async () => {
     const calls: any[] = [];
     vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+      calls.push({ url, body: JSON.parse(String(init.body)) });
+      return new Response(JSON.stringify({ data: { dun: { v1: { resolveRefs: { items: [{ ok: true, kind: "app", port: "5173", urlPath: "/", size: null }] } } } } }));
+    });
+    const c = parseCand("localhost:5173")!;
+    want("box", "/w/p", [c]);
+    await new Promise((r) => setTimeout(r, 60));
+    expect(calls.map((x) => x.url)).toEqual(["/h/box/api/graphql"]);
+    expect(calls[0].body.query).toContain("resolveRefs(body: $body)");
+    expect(calls[0].body.variables).toEqual({ body: { cwd: "/w/p", items: [{ url: "http://localhost:5173/" }] } });
+    expect(answerOf("box", "/w/p", c)).toEqual({ ok: true, kind: "app", port: 5173, urlPath: "/" });
+  });
+  it("asks the host once per batch and keeps the answers; an older host (404) POST /resolve", async () => {
+    const calls: any[] = [];
+    vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+      if (url.endsWith("/api/graphql")) return new Response("404 page not found", { status: 404 });
       calls.push({ url, body: JSON.parse(String(init.body)) });
       return new Response(JSON.stringify({ items: [{ ok: true, kind: "image", path: "/w/p/a.png" }, { ok: false, why: "not found" }, { ok: true, kind: "app", port: 5173, urlPath: "/" }] }));
     });

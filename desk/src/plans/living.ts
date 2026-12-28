@@ -9,6 +9,8 @@
 import { useEffect, useState } from "react";
 import { hostPath } from "../hosts";
 import { gwFetch } from "../net";
+import { GqlError, gql, orOld, routeShape } from "../gql/client";
+import { EditLivingScriptDocument, PauseLivingDocument, PokeLivingDocument, WriteLivingRawDocument } from "../gql/graphql";
 
 export type LiveMode = "watch" | "scripted" | "raw" | "derived";
 export type LiveFormat = "markdown" | "mermaid" | "image" | "text";
@@ -189,19 +191,54 @@ export async function readText(url: string): Promise<string> {
   return r.text();
 }
 
-async function post(host: string, route: string, body: object): Promise<LiveItem | undefined> {
-  const r = await gwFetch(hostPath(host, route), { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-  if (r.status === 409) throw new ConflictError((await r.text().catch(() => "")).trim());
-  return toItem(await asJSON(r));
+/** The Longs in a living item (plansvc.LiveItem), as numbers (gql/client.ts routeShape). */
+const ITEM_LONGS = ["bytes", "exit", "fails", "ms", "n"] as const;
+
+type LiveBody = { session: string; key: string; text?: string; version?: string; paused?: boolean };
+type LiveAct = "poke" | "pause" | "script" | "raw";
+
+/** POST /plans/living/<act>'s mutation (apiops.go registerConfigOps). */
+async function liveOp(host: string, act: LiveAct, body: LiveBody): Promise<unknown> {
+  const v = { body };
+  switch (act) {
+    case "poke":
+      return (await gql(host, PokeLivingDocument, v)).dun.v1.pokeLiving;
+    case "pause":
+      return (await gql(host, PauseLivingDocument, v)).dun.v1.pauseLiving;
+    case "script":
+      return (await gql(host, EditLivingScriptDocument, v)).dun.v1.editLivingScript;
+    default:
+      return (await gql(host, WriteLivingRawDocument, v)).dun.v1.writeLivingRaw;
+  }
+}
+
+/** POST /plans/living/<act>: the mutation where the path serves /api/, else the route. A 409 either way is a ConflictError. */
+async function post(host: string, act: LiveAct, body: LiveBody): Promise<LiveItem | undefined> {
+  return orOld(
+    host,
+    async () => {
+      try {
+        return toItem(routeShape(await liveOp(host, act, body), ITEM_LONGS));
+      } catch (e) {
+        if (e instanceof GqlError && e.status === 409) throw new ConflictError(e.message);
+        throw e;
+      }
+    },
+    async () => {
+      const r = await gwFetch(hostPath(host, "plans/living/" + act), { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      if (r.status === 409) throw new ConflictError((await r.text().catch(() => "")).trim());
+      return toItem(await asJSON(r));
+    },
+  );
 }
 
 /** An edit made from a version the file has moved on from. */
 export class ConflictError extends Error {}
 
-export const poke = (host: string, session: string, key: string) => post(host, "plans/living/poke", { session, key });
-export const pause = (host: string, session: string, key: string, paused: boolean) => post(host, "plans/living/pause", { session, key, paused });
-export const editScript = (host: string, session: string, key: string, text: string) => post(host, "plans/living/script", { session, key, text });
-export const writeRaw = (host: string, session: string, key: string, text: string, version?: string) => post(host, "plans/living/raw", { session, key, text, version: version ?? "" });
+export const poke = (host: string, session: string, key: string) => post(host, "poke", { session, key });
+export const pause = (host: string, session: string, key: string, paused: boolean) => post(host, "pause", { session, key, paused });
+export const editScript = (host: string, session: string, key: string, text: string) => post(host, "script", { session, key, text });
+export const writeRaw = (host: string, session: string, key: string, text: string, version?: string) => post(host, "raw", { session, key, text, version: version ?? "" });
 
 export async function getScript(host: string, session: string, key: string): Promise<LiveScript> {
   const j = await asJSON(await gwFetch(hostPath(host, `plans/living/script?${q(session, key)}`), { credentials: "same-origin" }));

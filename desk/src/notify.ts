@@ -24,6 +24,8 @@
 import { useSyncExternalStore } from "react";
 import { hostPath, sessionKey } from "./hosts";
 import { gwFetch } from "./net";
+import { GqlError, gql, orOld } from "./gql/client";
+import { SubscribePushDocument, UnsubscribePushDocument } from "./gql/graphql";
 import { onPlans, plansLoaded, plansNow, refreshPlans, type PlanAsk } from "./plans/plans";
 import { loggedNow, onLogged, refreshLogged, type Logged } from "./recent";
 import { askTitle, status, type Session } from "./session";
@@ -244,13 +246,27 @@ async function subscribeHost(host: string): Promise<boolean> {
   }
   sub ??= await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
   const j = sub.toJSON();
-  const p = await gwFetch(hostPath(host, "push/subscriptions"), {
-    method: "POST",
-    credentials: "same-origin",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ endpoint: j.endpoint, keys: j.keys, host, titles: prefs.titles }),
-  });
-  if (!p.ok) return false;
+  const body = { endpoint: j.endpoint ?? "", keys: { p256dh: j.keys?.p256dh ?? "", auth: j.keys?.auth ?? "" }, host, titles: prefs.titles };
+  const ok = await orOld(
+    host,
+    () => gql(host, SubscribePushDocument, { body }).then(
+      () => true,
+      (e) => {
+        if (e instanceof GqlError) return false;
+        throw e;
+      },
+    ),
+    async () => {
+      const p = await gwFetch(hostPath(host, "push/subscriptions"), {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ endpoint: j.endpoint, keys: j.keys, host, titles: prefs.titles }),
+      });
+      return p.ok;
+    },
+  );
+  if (!ok) return false;
   savePushed({ ...pushed, [host]: sub.endpoint });
   return true;
 }
@@ -261,7 +277,11 @@ async function unsubscribeHost(host: string): Promise<void> {
   savePushed(rest);
   try {
     if (endpoint)
-      await gwFetch(hostPath(host, "push/subscriptions"), { method: "DELETE", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ endpoint }) });
+      await orOld(
+        host,
+        async () => void (await gql(host, UnsubscribePushDocument, { body: { endpoint } })),
+        async () => void (await gwFetch(hostPath(host, "push/subscriptions"), { method: "DELETE", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ endpoint }) })),
+      );
   } catch {
     /* unreachable: its gateway drops it at its first 410 */
   }

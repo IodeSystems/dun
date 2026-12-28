@@ -12,6 +12,8 @@ import type { KPRecord } from "../relay/keypart";
 import { approveWithSplit, type FlowDeps } from "../relay/keypartflow";
 import { gwFetch } from "../net";
 import { hostPath } from "../hosts";
+import { gql, orOld, routeShape } from "../gql/client";
+import { ApproveTrustDocument, AskTrustDocument, DenyTrustDocument } from "../gql/graphql";
 import { b64, fromB64, utf8 } from "../relay/bytes";
 import type { Ask } from "../relay/log";
 import type { HostFacts } from "./hostwin";
@@ -129,6 +131,26 @@ async function call(host: string, route: string, body?: unknown): Promise<any> {
   return r.json();
 }
 
+/**
+ * POST /host/trust/<act>: the mutation askTrust, approveTrust or denyTrust
+ * where the path serves /api/, else the route. The same body: canon, sig
+ * and device are base64 strings either way.
+ */
+function trustCall(host: string, act: "ask" | "approve" | "deny", body: Record<string, string>): Promise<TrustRun> {
+  const shape = (r: unknown) => routeShape<TrustRun>(r, ["exitCode"]);
+  const typed = (): Promise<TrustRun> => {
+    switch (act) {
+      case "ask":
+        return gql(host, AskTrustDocument, { body: { step: body.step, arg: body.arg, device: body.device } }).then((d) => shape(d.dun.v1.askTrust));
+      case "approve":
+        return gql(host, ApproveTrustDocument, { body: { id: body.id, canon: body.canon, sig: body.sig, device: body.device } }).then((d) => shape(d.dun.v1.approveTrust));
+      default:
+        return gql(host, DenyTrustDocument, { body: { id: body.id, reason: body.reason } }).then((d) => shape(d.dun.v1.denyTrust));
+    }
+  };
+  return orOld(host, typed, async () => (await call(host, "host/trust/" + act, body)) as TrustRun);
+}
+
 /** GET /host/trust, each pending run's draft for device (base64: this device's key); null from a dun-acp before it. */
 export async function trustState(host: string, device?: string): Promise<TrustAnswer | null> {
   const j = await call(host, device ? `host/trust?device=${encodeURIComponent(device)}` : "host/trust");
@@ -137,11 +159,11 @@ export async function trustState(host: string, device?: string): Promise<TrustAn
 
 /** Asks for a step's run (grant, revoke, restart, remove-service, remove-user): pending, with the draft the device signs. */
 export async function askRun(host: string, step: string, arg = ""): Promise<TrustRun> {
-  return (await call(host, "host/trust/ask", { step, arg })) as TrustRun;
+  return trustCall(host, "ask", { step, arg });
 }
 
 export async function denyRun(host: string, id: string, reason: string): Promise<TrustRun> {
-  return (await call(host, "host/trust/deny", { id, reason })) as TrustRun;
+  return trustCall(host, "deny", { id, reason });
 }
 
 /**
@@ -170,7 +192,7 @@ export async function approveRun(host: string, run: TrustRun, sign: (msg: Uint8A
   const { pub, sig } = await sign(signedBytes(run.draft));
   const body: Record<string, string> = { id: run.id, canon: run.draft.canon, sig: b64(sig) };
   if (pub) body.device = pub;
-  return (await call(host, "host/trust/approve", body)) as TrustRun;
+  return trustCall(host, "approve", body);
 }
 
 /** The host window's one line: "runs as dun · 3 folders" or "runs as carl, your user". */
@@ -311,7 +333,7 @@ export async function deliverSigned(host: string, run: TrustRun, sig: string, de
   if (!run.draft) throw new Error("this run has no draft to sign");
   for (let i = 0; ; i++) {
     try {
-      return (await call(host, "host/trust/approve", { id: run.id, canon: run.draft.canon, sig, device })) as TrustRun;
+      return await trustCall(host, "approve", { id: run.id, canon: run.draft.canon, sig, device });
     } catch (e) {
       if (i >= 4 || !/no approval/.test((e as Error).message)) throw e;
       await wait(1000 * (i + 1));

@@ -1,0 +1,22 @@
+# The Web Push subscription (notify.ts): POST and DELETE /push/subscriptions
+# as gat mutations, where the path serves /api/.
+
+mutation SubscribePush($body: dun_PushSubArgsInput!) {
+  dun {
+    v1 {
+      subscribePush(body: $body) {
+        saved
+      }
+    }
+  }
+}
+
+mutation UnsubscribePush($body: dun_PushSubArgsInput!) {
+  dun {
+    v1 {
+      unsubscribePush(body: $body) {
+        saved
+      }
+    }
+  }
+}

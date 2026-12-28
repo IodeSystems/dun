@@ -1,0 +1,27 @@
+# The links' previews (refs/resolve.ts): POST /resolve as a gat mutation (it
+# opens previews), where the path serves /api/.
+
+fragment RefAnswerFields on dun_RefAnswer {
+  cached
+  kind
+  mtime
+  ok
+  path
+  port
+  proxied
+  size
+  urlPath
+  why
+}
+
+mutation ResolveRefs($body: dun_ResolveArgsInput!) {
+  dun {
+    v1 {
+      resolveRefs(body: $body) {
+        items {
+          ...RefAnswerFields
+        }
+      }
+    }
+  }
+}

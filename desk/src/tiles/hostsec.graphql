@@ -1,0 +1,64 @@
+# The trust runs (tiles/hostsec.ts): POST /host/trust/{ask,approve,deny} as
+# gat mutations, where the path serves /api/. canon, sig and device are
+# base64 strings, as the route's JSON carries them.
+
+fragment RunViewFields on dun_RunView {
+  args
+  created
+  decided
+  draft {
+    canon
+    device
+    domain
+    key
+    sha256
+    split
+  }
+  ended
+  host
+  id
+  result {
+    error
+    exitCode
+    finished
+    started
+    stderr
+    stdout
+    truncated
+  }
+  runAs
+  script
+  sha256
+  state
+  summary
+}
+
+mutation AskTrust($body: dun_TrustAskArgsInput!) {
+  dun {
+    v1 {
+      askTrust(body: $body) {
+        ...RunViewFields
+      }
+    }
+  }
+}
+
+mutation ApproveTrust($body: dun_TrustApproveArgsInput!) {
+  dun {
+    v1 {
+      approveTrust(body: $body) {
+        ...RunViewFields
+      }
+    }
+  }
+}
+
+mutation DenyTrust($body: dun_TrustDenyArgsInput!) {
+  dun {
+    v1 {
+      denyTrust(body: $body) {
+        ...RunViewFields
+      }
+    }
+  }
+}

@@ -12,7 +12,22 @@ import { applySessionsNote, dropLogged, noteLocation, patchLogged, refreshLogged
 import { modelReconnected, onModelNote, readModel } from "./model/store";
 import { liveHooks, liveRetry, liveWake, trustNote, wantsPushes } from "./model/live";
 import { GqlError, gql, hostVersions, orOld, routeShape } from "./gql/client";
-import { ArchiveSessionDocument, DeleteSessionDocument, DownstreamDocument, RestartEngineDocument, SetupDocument, StartSetupDocument, StopAllDocument, StopEngineDocument, StopLoopDocument } from "./gql/graphql";
+import {
+  ArchiveSessionDocument,
+  DeleteSessionDocument,
+  DownstreamDocument,
+  FollowAgentDocument,
+  InstallDunDocument,
+  RefreshAgentsDocument,
+  RestartEngineDocument,
+  SetDefaultAgentDocument,
+  SetupDocument,
+  SetupModelDocument,
+  StartSetupDocument,
+  StopAllDocument,
+  StopEngineDocument,
+  StopLoopDocument,
+} from "./gql/graphql";
 import { isFavorite, removeFavorite } from "./nav/favorites";
 import { touch, type RecentSection } from "./nav/tiers";
 import * as drafts from "./drafts";
@@ -274,17 +289,25 @@ export function rememberCwd(host: string, agent: string, cwd: string) {
  * if there was one, null when the setup saved.
  */
 export async function setupModel(host: string, url: string, key: string, model: string): Promise<string | null> {
-  let r: Response;
-  try {
-    r = await api(hostPath(host, "setup-model"), {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ url, key, model }),
-    });
-  } catch (e) {
-    return (e as Error).message;
-  }
-  if (!r.ok) return (await r.text()) || `setup-model: ${r.status}`;
+  const why = await orOld<string | null>(
+    host,
+    () => gql(host, SetupModelDocument, { body: { url, key, model } }).then(
+      () => null,
+      (e) => {
+        if (e instanceof GqlError) return e.message || `setup-model: ${e.status}`;
+        throw e;
+      },
+    ),
+    async () => {
+      const r = await api(hostPath(host, "setup-model"), {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ url, key, model }),
+      });
+      return r.ok ? null : (await r.text()) || `setup-model: ${r.status}`;
+    },
+  ).catch((e) => (e as Error).message);
+  if (why !== null) return why;
   await refreshHosts().catch(() => {});
   return null;
 }
@@ -346,11 +369,34 @@ function patchHost(name: string, a: any) {
   }));
 }
 
-async function agentsCall(host: string, action?: string, body?: unknown): Promise<any> {
-  const init: RequestInit | undefined = action ? { method: "POST", body: JSON.stringify(body ?? {}), headers: { "Content-Type": "application/json" } } : undefined;
-  const r = await api(hostPath(host, action ? `agents/${action}` : "agents"), init);
-  if (!r.ok) throw new Error((await r.text()).trim() || `${r.status}`);
-  const a = await r.json();
+/** The Longs in GET /agents' answer, as numbers (gql/client.ts routeShape). */
+const AGENTS_LONGS = ["available", "done", "older", "total", "waiting"] as const;
+
+/** POST /agents/<act>'s mutation (apiops.go registerHostOps). Slow ones (a detection) go alone. */
+function agentsOp(host: string, action: string, body: { id?: string; kind?: string }): Promise<any> {
+  const vars = { body };
+  const shape = (a: unknown) => routeShape<any>(a, AGENTS_LONGS);
+  const alone = { alone: true };
+  switch (action) {
+    case "refresh":
+      return gql(host, RefreshAgentsDocument, {}, alone).then((d) => shape(d.dun.v1.refreshAgents));
+    case "default":
+      return gql(host, SetDefaultAgentDocument, vars).then((d) => shape(d.dun.v1.setDefaultAgent));
+    case "follow":
+      return gql(host, FollowAgentDocument, vars, alone).then((d) => shape(d.dun.v1.followAgent));
+    default:
+      return gql(host, InstallDunDocument, vars).then((d) => shape(d.dun.v1.installDun));
+  }
+}
+
+async function agentsCall(host: string, action?: string, body?: { id?: string; kind?: string }): Promise<any> {
+  const route = async () => {
+    const init: RequestInit | undefined = action ? { method: "POST", body: JSON.stringify(body ?? {}), headers: { "Content-Type": "application/json" } } : undefined;
+    const r = await api(hostPath(host, action ? `agents/${action}` : "agents"), init);
+    if (!r.ok) throw new Error((await r.text()).trim() || `${r.status}`);
+    return r.json();
+  };
+  const a = action ? await orOld(host, () => agentsOp(host, action, body ?? {}), route) : await route();
   patchHost(host, a);
   return a;
 }

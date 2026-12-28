@@ -1,0 +1,82 @@
+# The host window's writes (tiles/hostwin.ts): POST /host/hide, /host/upgrade
+# and /host/model-check as gat ops, where the path serves /api/.
+
+fragment HostAnswerFields on dun_HostAnswer {
+  hidden
+  host
+  isolation {
+    folders
+    person
+    separate
+    user
+  }
+  mcp {
+    auth
+    description
+    error
+    from
+    id
+    on
+    state
+    tools
+    transport
+    via
+  }
+  mcpError
+  outbox
+  providers {
+    active
+    at
+    blessed
+    blessedModels
+    key
+    kind
+    local
+    name
+    zdr
+  }
+  started
+  turns
+  upgrade {
+    error
+    since
+    state
+  }
+}
+
+mutation HideAgent($body: dun_HideArgsInput!) {
+  dun {
+    v1 {
+      hideAgent(body: $body) {
+        ...HostAnswerFields
+      }
+    }
+  }
+}
+
+mutation UpgradeHost {
+  dun {
+    v1 {
+      upgradeHost {
+        ...HostAnswerFields
+      }
+    }
+  }
+}
+
+fragment ModelCheckFields on dun_ModelCheck {
+  error
+  models
+  ok
+  refused
+}
+
+query ModelCheck($url: String!, $key: String) {
+  dun {
+    v1 {
+      modelCheck(url: $url, key: $key) {
+        ...ModelCheckFields
+      }
+    }
+  }
+}

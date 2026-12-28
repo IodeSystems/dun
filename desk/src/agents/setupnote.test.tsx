@@ -21,6 +21,8 @@ vi.mock("../net", () => ({
   gwFetch: async (path: string, init?: RequestInit) => {
     const method = init?.method ?? "GET";
     const body = init?.body ? JSON.parse(String(init.body)) : undefined;
+    // An older host: no /api/, so the routes (gql/opsrest.test.ts has the ops).
+    if (path.endsWith("/api/graphql")) return new Response("404 page not found", { status: 404 });
     if (method !== "GET") calls.push([method, path, body]);
     const json = (j: unknown, status = 200) => new Response(JSON.stringify(j), { status });
     const m = path.match(/^\/h\/([^/]+)\/(.*)$/);

@@ -1,0 +1,101 @@
+# The projects' writes (projects/api.ts): POST /projects/{mark,unmark,status,new}
+# as gat mutations, where the path serves /api/. projects is the tree as JSON.
+
+fragment ProjectsAnswerFields on dun_ProjectsAnswer {
+  allowOutsideHome
+  home
+  host
+  projects
+  stored
+}
+
+mutation MarkProject($body: dun_ProjectArgsInput!) {
+  dun {
+    v1 {
+      markProject(body: $body) {
+        ...ProjectsAnswerFields
+      }
+    }
+  }
+}
+
+mutation UnmarkProject($body: dun_ProjectArgsInput!) {
+  dun {
+    v1 {
+      unmarkProject(body: $body) {
+        ...ProjectsAnswerFields
+      }
+    }
+  }
+}
+
+mutation SetProjectStatus($body: dun_ProjectArgsInput!) {
+  dun {
+    v1 {
+      setProjectStatus(body: $body) {
+        ...ProjectsAnswerFields
+      }
+    }
+  }
+}
+
+fragment SubprojectResFields on dun_SubprojectRes {
+  agent
+  branch
+  node {
+    agent
+    branch
+    created
+    done
+    git {
+      branch
+      top
+      worktree
+    }
+    missing
+    name
+    outcome {
+      at
+      by
+      reason
+      status
+    }
+    path
+    prompt
+    rel
+    root
+    sessions {
+      agent
+      sessionId
+      state
+    }
+    startupFrom
+    status
+    teardown {
+      from
+      session
+      stalled
+      started
+    }
+    teardownFrom
+    title
+  }
+  path
+  session
+  sessionId
+  slug
+  startup
+  startupFrom
+  title
+  warning
+}
+
+mutation NewSubproject($body: dun_SubprojectReqInput!) {
+  dun {
+    v1 {
+      newSubproject(body: $body) {
+        ...SubprojectResFields
+      }
+    }
+  }
+}

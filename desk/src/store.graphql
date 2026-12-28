@@ -124,3 +124,172 @@ mutation StartSetup {
     }
   }
 }
+
+# The agents' acts and the model setup (store.ts): POST /agents/<act> and
+# /setup-model as gat mutations, where the path serves /api/.
+
+fragment AgentsAnswerFields on dun_AgentsAnswer {
+  agentSetup {
+    docs {
+      kind
+      title
+      url
+    }
+    install
+  }
+  agents {
+    blessed
+    bridges {
+      older
+      running
+      waiting
+    }
+    build
+    default
+    docs
+    dun {
+      blessed
+      configured
+      keySet
+      model
+      provider
+      setup
+      url
+    }
+    error
+    hidden
+    initialize
+    kind
+    label
+    name
+    noZdr
+    path
+    running
+    setup
+    source
+    title
+    version
+    warn
+  }
+  defaultAgent
+  detected
+  dund {
+    action
+    detail
+    error
+    host
+    install {
+      at
+      done
+      error
+      kind
+      state
+      total
+      version
+    }
+    key
+    problem
+    say
+    state
+    up
+  }
+  failed {
+    docs
+    error
+    id
+    kind
+    label
+    path
+    source
+  }
+  home
+  host
+  install {
+    at
+    done
+    error
+    kind
+    state
+    total
+    version
+  }
+  os
+  release
+  rfdRevision
+  updates {
+    available
+    release
+  }
+  version
+}
+
+mutation RefreshAgents {
+  dun {
+    v1 {
+      refreshAgents {
+        ...AgentsAnswerFields
+      }
+    }
+  }
+}
+
+mutation SetDefaultAgent($body: dun_AgentActInput) {
+  dun {
+    v1 {
+      setDefaultAgent(body: $body) {
+        ...AgentsAnswerFields
+      }
+    }
+  }
+}
+
+mutation FollowAgent($body: dun_AgentActInput) {
+  dun {
+    v1 {
+      followAgent(body: $body) {
+        ...AgentsAnswerFields
+      }
+    }
+  }
+}
+
+mutation InstallDun($body: dun_AgentActInput) {
+  dun {
+    v1 {
+      installDun(body: $body) {
+        ...AgentsAnswerFields
+      }
+    }
+  }
+}
+
+fragment SetupModelAnswerFields on dun_SetupModelAnswer {
+  blessed
+  configured
+  gateway
+  keySet
+  model
+  ok
+  provider
+  url
+}
+
+mutation SetupModel($body: dun_SetupModelRequestInput!) {
+  dun {
+    v1 {
+      setupModel(body: $body) {
+        ...SetupModelAnswerFields
+      }
+    }
+  }
+}
+
+mutation EditModel($body: dun_SetupModelRequestInput!) {
+  dun {
+    v1 {
+      editModel(body: $body) {
+        ...SetupModelAnswerFields
+      }
+    }
+  }
+}

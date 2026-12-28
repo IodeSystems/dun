@@ -1,0 +1,81 @@
+# The watches' and artifacts' writes (plans/living.ts): POST
+# /plans/living/{poke,pause,script,raw} as gat mutations, where the path
+# serves /api/.
+
+fragment LiveItemFields on dun_LiveItem {
+  changed
+  checked
+  command
+  every
+  fails
+  fields
+  file
+  format
+  handEdited
+  key
+  kind
+  last {
+    at
+    by
+    bytes
+    changed
+    error
+    exit
+    hash
+    kind
+    ms
+    n
+    stderr
+    trigger
+    truncated
+  }
+  mode
+  next
+  on
+  onChange
+  paused
+  running
+  script
+  step
+  version
+}
+
+mutation PokeLiving($body: dun_LiveWriteArgsInput!) {
+  dun {
+    v1 {
+      pokeLiving(body: $body) {
+        ...LiveItemFields
+      }
+    }
+  }
+}
+
+mutation PauseLiving($body: dun_LiveWriteArgsInput!) {
+  dun {
+    v1 {
+      pauseLiving(body: $body) {
+        ...LiveItemFields
+      }
+    }
+  }
+}
+
+mutation EditLivingScript($body: dun_LiveWriteArgsInput!) {
+  dun {
+    v1 {
+      editLivingScript(body: $body) {
+        ...LiveItemFields
+      }
+    }
+  }
+}
+
+mutation WriteLivingRaw($body: dun_LiveWriteArgsInput!) {
+  dun {
+    v1 {
+      writeLivingRaw(body: $body) {
+        ...LiveItemFields
+      }
+    }
+  }
+}

@@ -16,7 +16,6 @@ import {
   masked,
   MASK,
   resolvedLine,
-  saveRoute,
   saveScope,
   summary,
   toForm,
@@ -124,7 +123,7 @@ function Panel({ t }: { t: Target & { scope?: Scope } }) {
             cfg={cfg}
             disabled={scope === "project" && !projectPath.startsWith("/")}
             onSave={async (c) => {
-              await saveScope(t.host, saveRoute(scope, t, projectPath), c);
+              await saveScope(t.host, scope, t, projectPath, c);
               await load();
               store.toast(scope === "session" ? "Saved: the session reloads if its servers or instructions changed" : "Saved");
             }}

@@ -6,9 +6,45 @@ import type { DocumentTypeDecoration } from '@graphql-typed-document-node/core';
 type Exact<T extends { [key: string]: unknown }> = { [K in keyof T]: T[K] };
 /** Internal type. DO NOT USE DIRECTLY. */
 export type Incremental<T> = T | { [P in keyof T]?: P extends ' $fragmentName' | '__typename' ? T[P] : never };
+export type Dun_AgentActInput = {
+  id?: string | null | undefined;
+  kind?: string | null | undefined;
+};
+
+export type Dun_BlessRequestInput = {
+  agent?: string | null | undefined;
+  blessed: boolean;
+  model?: string | null | undefined;
+  provider?: string | null | undefined;
+};
+
 export type Dun_DiscussReviewRequestInput = {
   id: string;
   start?: boolean | null | undefined;
+};
+
+export type Dun_HideArgsInput = {
+  hidden: boolean;
+  id: string;
+};
+
+export type Dun_LiveWriteArgsInput = {
+  key?: string | null | undefined;
+  paused?: boolean | null | undefined;
+  session?: string | null | undefined;
+  text?: string | null | undefined;
+  version?: string | null | undefined;
+};
+
+export type Dun_McpScopeArgsInput = {
+  /** setMCPSession's. */
+  agent?: string | null | undefined;
+  /** setMCPProject's: the project's absolute folder. */
+  path?: string | null | undefined;
+  rules?: string | null | undefined;
+  servers?: Array<Dun_ServerEntryInput> | null | undefined;
+  /** setMCPSession's. */
+  session?: string | null | undefined;
 };
 
 export type Dun_PlanAnswerInput = {
@@ -25,9 +61,32 @@ export type Dun_PlanAnswerInput = {
   version?: string | null | undefined;
 };
 
+export type Dun_ProjectArgsInput = {
+  /** status's: done, retry, force-done or reopen. */
+  action?: string | null | undefined;
+  path: string;
+};
+
 export type Dun_ProposalWithdrawInput = {
   id: string;
   reason: string;
+};
+
+export type Dun_PushKeysInput = {
+  auth: string;
+  p256dh: string;
+};
+
+export type Dun_PushSubArgsInput = {
+  endpoint: string;
+  host?: string | null | undefined;
+  keys?: Dun_PushKeysInput | null | undefined;
+  titles?: boolean | null | undefined;
+};
+
+export type Dun_RefItemInput = {
+  path?: string | null | undefined;
+  url?: string | null | undefined;
 };
 
 export type Dun_RenameArgsInput = {
@@ -36,9 +95,30 @@ export type Dun_RenameArgsInput = {
   title: string;
 };
 
+export type Dun_ResolveArgsInput = {
+  cwd?: string | null | undefined;
+  items?: Array<Dun_RefItemInput> | null | undefined;
+};
+
 export type Dun_ReviewReportInput = {
   issue: string;
   url?: string | null | undefined;
+};
+
+export type Dun_ServerEntryInput = {
+  args?: Array<string> | null | undefined;
+  bearer?: string | null | undefined;
+  command?: string | null | undefined;
+  description?: string | null | undefined;
+  disabled?: boolean | null | undefined;
+  env?: Array<string> | null | undefined;
+  headers?: unknown;
+  id: string;
+  image?: string | null | undefined;
+  on?: boolean | null | undefined;
+  timeout?: string | null | undefined;
+  url?: string | null | undefined;
+  via?: string | null | undefined;
 };
 
 export type Dun_SessionArchiveInput = {
@@ -59,11 +139,83 @@ export type Dun_SessionRefInput = {
   sessionId: string;
 };
 
+export type Dun_SetupModelRequestInput = {
+  blessed?: boolean | null | undefined;
+  gateway?: string | null | undefined;
+  key?: string | null | undefined;
+  model: string;
+  provider?: string | null | undefined;
+  url?: string | null | undefined;
+};
+
+export type Dun_ShareUseReqInput = {
+  agent?: string | null | undefined;
+  id: string;
+  kind: string;
+  mode?: string | null | undefined;
+  path?: string | null | undefined;
+  scope?: string | null | undefined;
+  session?: string | null | undefined;
+};
+
+export type Dun_SubprojectReqInput = {
+  agent?: string | null | undefined;
+  parent: string;
+  prompt: string;
+  slug?: string | null | undefined;
+  start?: boolean | null | undefined;
+  worktree?: boolean | null | undefined;
+};
+
+export type Dun_TrustApproveArgsInput = {
+  /** The draft's canon, base64, as the run's draft carries it. */
+  canon: string;
+  /** The approving device's key, base64; none: the first pinned. */
+  device?: string | null | undefined;
+  id: string;
+  /** The device's Ed25519 signature over the draft's domain and canon, base64. */
+  sig: string;
+};
+
+export type Dun_TrustAskArgsInput = {
+  arg?: string | null | undefined;
+  /** The asking device's Ed25519 key, base64; none: the first pinned. */
+  device?: string | null | undefined;
+  /** grant, revoke, restart, remove-service or remove-user. */
+  step: string;
+};
+
+export type Dun_TrustDenyArgsInput = {
+  id: string;
+  reason?: string | null | undefined;
+};
+
 export type Dun_UpdateActInput = {
   channel?: string | null | undefined;
   id?: string | null | undefined;
   on?: boolean | null | undefined;
 };
+
+export type SetMcpGlobalMutationVariables = Exact<{
+  body: Dun_McpScopeArgsInput;
+}>;
+
+
+export type SetMcpGlobalMutation = { dun: { v1: { setMCPGlobal: { saved: boolean } | null } } };
+
+export type SetMcpProjectMutationVariables = Exact<{
+  body: Dun_McpScopeArgsInput;
+}>;
+
+
+export type SetMcpProjectMutation = { dun: { v1: { setMCPProject: { saved: boolean } | null } } };
+
+export type SetMcpSessionMutationVariables = Exact<{
+  body: Dun_McpScopeArgsInput;
+}>;
+
+
+export type SetMcpSessionMutation = { dun: { v1: { setMCPSession: { saved: boolean } | null } } };
 
 export type ModelDeltasSubscriptionVariables = Exact<{
   since?: string | null | undefined;
@@ -90,6 +242,50 @@ export type ModelPrincipalFragment = { kind: string, id: string, host: string | 
 
 export type ModelRecordFragment = { id: string, host: string | null, type: string, kind: string | null, version: string, at: string, source: string | null, body: unknown, state: string | null, owner: { kind: string, id: string, host: string | null, name: string | null }, by: { kind: string, id: string, host: string | null, name: string | null }, access: Array<{ kind: string, id: string, host: string | null, name: string | null }> | null, pending: { kind: string, what: string | null, at: string, op: unknown, error: string | null, by: { kind: string, id: string, host: string | null, name: string | null } } | null };
 
+export type SubscribePushMutationVariables = Exact<{
+  body: Dun_PushSubArgsInput;
+}>;
+
+
+export type SubscribePushMutation = { dun: { v1: { subscribePush: { saved: boolean } | null } } };
+
+export type UnsubscribePushMutationVariables = Exact<{
+  body: Dun_PushSubArgsInput;
+}>;
+
+
+export type UnsubscribePushMutation = { dun: { v1: { unsubscribePush: { saved: boolean } | null } } };
+
+export type LiveItemFieldsFragment = { changed: string | null, checked: string | null, command: string | null, every: string | null, fails: string | null, fields: Array<string> | null, file: string | null, format: string | null, handEdited: boolean | null, key: string, kind: string, mode: string, next: string | null, on: string | null, onChange: string | null, paused: boolean | null, running: boolean | null, script: string | null, step: string | null, version: string | null, last: { at: string, by: string, bytes: string, changed: boolean | null, error: string | null, exit: string | null, hash: string | null, kind: string, ms: string, n: string, stderr: string | null, trigger: string | null, truncated: boolean | null } | null };
+
+export type PokeLivingMutationVariables = Exact<{
+  body: Dun_LiveWriteArgsInput;
+}>;
+
+
+export type PokeLivingMutation = { dun: { v1: { pokeLiving: { changed: string | null, checked: string | null, command: string | null, every: string | null, fails: string | null, fields: Array<string> | null, file: string | null, format: string | null, handEdited: boolean | null, key: string, kind: string, mode: string, next: string | null, on: string | null, onChange: string | null, paused: boolean | null, running: boolean | null, script: string | null, step: string | null, version: string | null, last: { at: string, by: string, bytes: string, changed: boolean | null, error: string | null, exit: string | null, hash: string | null, kind: string, ms: string, n: string, stderr: string | null, trigger: string | null, truncated: boolean | null } | null } | null } } };
+
+export type PauseLivingMutationVariables = Exact<{
+  body: Dun_LiveWriteArgsInput;
+}>;
+
+
+export type PauseLivingMutation = { dun: { v1: { pauseLiving: { changed: string | null, checked: string | null, command: string | null, every: string | null, fails: string | null, fields: Array<string> | null, file: string | null, format: string | null, handEdited: boolean | null, key: string, kind: string, mode: string, next: string | null, on: string | null, onChange: string | null, paused: boolean | null, running: boolean | null, script: string | null, step: string | null, version: string | null, last: { at: string, by: string, bytes: string, changed: boolean | null, error: string | null, exit: string | null, hash: string | null, kind: string, ms: string, n: string, stderr: string | null, trigger: string | null, truncated: boolean | null } | null } | null } } };
+
+export type EditLivingScriptMutationVariables = Exact<{
+  body: Dun_LiveWriteArgsInput;
+}>;
+
+
+export type EditLivingScriptMutation = { dun: { v1: { editLivingScript: { changed: string | null, checked: string | null, command: string | null, every: string | null, fails: string | null, fields: Array<string> | null, file: string | null, format: string | null, handEdited: boolean | null, key: string, kind: string, mode: string, next: string | null, on: string | null, onChange: string | null, paused: boolean | null, running: boolean | null, script: string | null, step: string | null, version: string | null, last: { at: string, by: string, bytes: string, changed: boolean | null, error: string | null, exit: string | null, hash: string | null, kind: string, ms: string, n: string, stderr: string | null, trigger: string | null, truncated: boolean | null } | null } | null } } };
+
+export type WriteLivingRawMutationVariables = Exact<{
+  body: Dun_LiveWriteArgsInput;
+}>;
+
+
+export type WriteLivingRawMutation = { dun: { v1: { writeLivingRaw: { changed: string | null, checked: string | null, command: string | null, every: string | null, fails: string | null, fields: Array<string> | null, file: string | null, format: string | null, handEdited: boolean | null, key: string, kind: string, mode: string, next: string | null, on: string | null, onChange: string | null, paused: boolean | null, running: boolean | null, script: string | null, step: string | null, version: string | null, last: { at: string, by: string, bytes: string, changed: boolean | null, error: string | null, exit: string | null, hash: string | null, kind: string, ms: string, n: string, stderr: string | null, trigger: string | null, truncated: boolean | null } | null } | null } } };
+
 export type AnswerPlanMutationVariables = Exact<{
   body: Dun_PlanAnswerInput;
 }>;
@@ -111,6 +307,38 @@ export type DiscussReviewMutationVariables = Exact<{
 
 export type DiscussReviewMutation = { dun: { v1: { discussReview: { n: string, agent: string | null, parent: string | null, name: string | null, cwd: string | null } | null } } };
 
+export type ProjectsAnswerFieldsFragment = { allowOutsideHome: boolean, home: string, host: string, projects: unknown, stored: boolean };
+
+export type MarkProjectMutationVariables = Exact<{
+  body: Dun_ProjectArgsInput;
+}>;
+
+
+export type MarkProjectMutation = { dun: { v1: { markProject: { allowOutsideHome: boolean, home: string, host: string, projects: unknown, stored: boolean } | null } } };
+
+export type UnmarkProjectMutationVariables = Exact<{
+  body: Dun_ProjectArgsInput;
+}>;
+
+
+export type UnmarkProjectMutation = { dun: { v1: { unmarkProject: { allowOutsideHome: boolean, home: string, host: string, projects: unknown, stored: boolean } | null } } };
+
+export type SetProjectStatusMutationVariables = Exact<{
+  body: Dun_ProjectArgsInput;
+}>;
+
+
+export type SetProjectStatusMutation = { dun: { v1: { setProjectStatus: { allowOutsideHome: boolean, home: string, host: string, projects: unknown, stored: boolean } | null } } };
+
+export type SubprojectResFieldsFragment = { agent: string | null, branch: string | null, path: string, session: string | null, sessionId: string | null, slug: string, startup: string | null, startupFrom: string | null, title: string, warning: string | null, node: { agent: string | null, branch: string | null, created: string, done: string | null, missing: boolean | null, name: string, path: string, prompt: string | null, rel: string | null, root: boolean | null, startupFrom: string | null, status: string, teardownFrom: string | null, title: string, git: { branch: string | null, top: string, worktree: boolean | null } | null, outcome: { at: string, by: string | null, reason: string | null, status: string } | null, sessions: Array<{ agent: string, sessionId: string, state: string }> | null, teardown: { from: string, session: string, stalled: boolean | null, started: string } | null } | null };
+
+export type NewSubprojectMutationVariables = Exact<{
+  body: Dun_SubprojectReqInput;
+}>;
+
+
+export type NewSubprojectMutation = { dun: { v1: { newSubproject: { agent: string | null, branch: string | null, path: string, session: string | null, sessionId: string | null, slug: string, startup: string | null, startupFrom: string | null, title: string, warning: string | null, node: { agent: string | null, branch: string | null, created: string, done: string | null, missing: boolean | null, name: string, path: string, prompt: string | null, rel: string | null, root: boolean | null, startupFrom: string | null, status: string, teardownFrom: string | null, title: string, git: { branch: string | null, top: string, worktree: boolean | null } | null, outcome: { at: string, by: string | null, reason: string | null, status: string } | null, sessions: Array<{ agent: string, sessionId: string, state: string }> | null, teardown: { from: string, session: string, stalled: boolean | null, started: string } | null } | null } | null } } };
+
 export type CleanupSessionsMutationVariables = Exact<{ [key: string]: never; }>;
 
 
@@ -122,6 +350,15 @@ export type RenameSessionMutationVariables = Exact<{
 
 
 export type RenameSessionMutation = { dun: { v1: { renameSession: { title: string } | null } } };
+
+export type RefAnswerFieldsFragment = { cached: boolean | null, kind: string | null, mtime: string | null, ok: boolean, path: string | null, port: string | null, proxied: boolean | null, size: string | null, urlPath: string | null, why: string | null };
+
+export type ResolveRefsMutationVariables = Exact<{
+  body: Dun_ResolveArgsInput;
+}>;
+
+
+export type ResolveRefsMutation = { dun: { v1: { resolveRefs: { items: Array<{ cached: boolean | null, kind: string | null, mtime: string | null, ok: boolean, path: string | null, port: string | null, proxied: boolean | null, size: string | null, urlPath: string | null, why: string | null }> } | null } } };
 
 export type DownstreamQueryVariables = Exact<{
   agent: string;
@@ -187,6 +424,122 @@ export type StartSetupMutationVariables = Exact<{ [key: string]: never; }>;
 
 
 export type StartSetupMutation = { dun: { v1: { startSetup: { up: boolean, host: string, problem: string | null, say: string | null, detail: string | null, error: string | null, action: string | null, state: string | null, key: string | null, install: { kind: string | null, state: string | null, version: string | null, done: string | null, total: string | null, error: string | null, at: string | null } | null } | null } } };
+
+export type AgentsAnswerFieldsFragment = { defaultAgent: string | null, detected: string | null, home: string, host: string, os: string | null, release: boolean | null, rfdRevision: string, version: string | null, agentSetup: { install: Array<string> | null, docs: Array<{ kind: string, title: string, url: string }> | null } | null, agents: Array<{ blessed: boolean | null, build: string | null, default: boolean | null, docs: string | null, error: string | null, hidden: boolean | null, initialize: unknown, kind: string | null, label: string | null, name: string, noZdr: string | null, path: string | null, running: boolean, setup: string | null, source: string | null, title: string | null, version: string | null, warn: string | null, bridges: { older: string, running: string | null, waiting: string | null } | null, dun: { blessed: boolean | null, configured: boolean, keySet: boolean | null, model: string | null, provider: string | null, setup: boolean, url: string | null } | null }>, dund: { action: string | null, detail: string | null, error: string | null, host: string, key: string | null, problem: string | null, say: string | null, state: string | null, up: boolean, install: { at: string | null, done: string | null, error: string | null, kind: string | null, state: string | null, total: string | null, version: string | null } | null } | null, failed: Array<{ docs: string | null, error: string, id: string, kind: string | null, label: string, path: string | null, source: string }> | null, install: { at: string | null, done: string | null, error: string | null, kind: string | null, state: string | null, total: string | null, version: string | null } | null, updates: { available: string, release: string | null } | null };
+
+export type RefreshAgentsMutationVariables = Exact<{ [key: string]: never; }>;
+
+
+export type RefreshAgentsMutation = { dun: { v1: { refreshAgents: { defaultAgent: string | null, detected: string | null, home: string, host: string, os: string | null, release: boolean | null, rfdRevision: string, version: string | null, agentSetup: { install: Array<string> | null, docs: Array<{ kind: string, title: string, url: string }> | null } | null, agents: Array<{ blessed: boolean | null, build: string | null, default: boolean | null, docs: string | null, error: string | null, hidden: boolean | null, initialize: unknown, kind: string | null, label: string | null, name: string, noZdr: string | null, path: string | null, running: boolean, setup: string | null, source: string | null, title: string | null, version: string | null, warn: string | null, bridges: { older: string, running: string | null, waiting: string | null } | null, dun: { blessed: boolean | null, configured: boolean, keySet: boolean | null, model: string | null, provider: string | null, setup: boolean, url: string | null } | null }>, dund: { action: string | null, detail: string | null, error: string | null, host: string, key: string | null, problem: string | null, say: string | null, state: string | null, up: boolean, install: { at: string | null, done: string | null, error: string | null, kind: string | null, state: string | null, total: string | null, version: string | null } | null } | null, failed: Array<{ docs: string | null, error: string, id: string, kind: string | null, label: string, path: string | null, source: string }> | null, install: { at: string | null, done: string | null, error: string | null, kind: string | null, state: string | null, total: string | null, version: string | null } | null, updates: { available: string, release: string | null } | null } | null } } };
+
+export type SetDefaultAgentMutationVariables = Exact<{
+  body?: Dun_AgentActInput | null | undefined;
+}>;
+
+
+export type SetDefaultAgentMutation = { dun: { v1: { setDefaultAgent: { defaultAgent: string | null, detected: string | null, home: string, host: string, os: string | null, release: boolean | null, rfdRevision: string, version: string | null, agentSetup: { install: Array<string> | null, docs: Array<{ kind: string, title: string, url: string }> | null } | null, agents: Array<{ blessed: boolean | null, build: string | null, default: boolean | null, docs: string | null, error: string | null, hidden: boolean | null, initialize: unknown, kind: string | null, label: string | null, name: string, noZdr: string | null, path: string | null, running: boolean, setup: string | null, source: string | null, title: string | null, version: string | null, warn: string | null, bridges: { older: string, running: string | null, waiting: string | null } | null, dun: { blessed: boolean | null, configured: boolean, keySet: boolean | null, model: string | null, provider: string | null, setup: boolean, url: string | null } | null }>, dund: { action: string | null, detail: string | null, error: string | null, host: string, key: string | null, problem: string | null, say: string | null, state: string | null, up: boolean, install: { at: string | null, done: string | null, error: string | null, kind: string | null, state: string | null, total: string | null, version: string | null } | null } | null, failed: Array<{ docs: string | null, error: string, id: string, kind: string | null, label: string, path: string | null, source: string }> | null, install: { at: string | null, done: string | null, error: string | null, kind: string | null, state: string | null, total: string | null, version: string | null } | null, updates: { available: string, release: string | null } | null } | null } } };
+
+export type FollowAgentMutationVariables = Exact<{
+  body?: Dun_AgentActInput | null | undefined;
+}>;
+
+
+export type FollowAgentMutation = { dun: { v1: { followAgent: { defaultAgent: string | null, detected: string | null, home: string, host: string, os: string | null, release: boolean | null, rfdRevision: string, version: string | null, agentSetup: { install: Array<string> | null, docs: Array<{ kind: string, title: string, url: string }> | null } | null, agents: Array<{ blessed: boolean | null, build: string | null, default: boolean | null, docs: string | null, error: string | null, hidden: boolean | null, initialize: unknown, kind: string | null, label: string | null, name: string, noZdr: string | null, path: string | null, running: boolean, setup: string | null, source: string | null, title: string | null, version: string | null, warn: string | null, bridges: { older: string, running: string | null, waiting: string | null } | null, dun: { blessed: boolean | null, configured: boolean, keySet: boolean | null, model: string | null, provider: string | null, setup: boolean, url: string | null } | null }>, dund: { action: string | null, detail: string | null, error: string | null, host: string, key: string | null, problem: string | null, say: string | null, state: string | null, up: boolean, install: { at: string | null, done: string | null, error: string | null, kind: string | null, state: string | null, total: string | null, version: string | null } | null } | null, failed: Array<{ docs: string | null, error: string, id: string, kind: string | null, label: string, path: string | null, source: string }> | null, install: { at: string | null, done: string | null, error: string | null, kind: string | null, state: string | null, total: string | null, version: string | null } | null, updates: { available: string, release: string | null } | null } | null } } };
+
+export type InstallDunMutationVariables = Exact<{
+  body?: Dun_AgentActInput | null | undefined;
+}>;
+
+
+export type InstallDunMutation = { dun: { v1: { installDun: { defaultAgent: string | null, detected: string | null, home: string, host: string, os: string | null, release: boolean | null, rfdRevision: string, version: string | null, agentSetup: { install: Array<string> | null, docs: Array<{ kind: string, title: string, url: string }> | null } | null, agents: Array<{ blessed: boolean | null, build: string | null, default: boolean | null, docs: string | null, error: string | null, hidden: boolean | null, initialize: unknown, kind: string | null, label: string | null, name: string, noZdr: string | null, path: string | null, running: boolean, setup: string | null, source: string | null, title: string | null, version: string | null, warn: string | null, bridges: { older: string, running: string | null, waiting: string | null } | null, dun: { blessed: boolean | null, configured: boolean, keySet: boolean | null, model: string | null, provider: string | null, setup: boolean, url: string | null } | null }>, dund: { action: string | null, detail: string | null, error: string | null, host: string, key: string | null, problem: string | null, say: string | null, state: string | null, up: boolean, install: { at: string | null, done: string | null, error: string | null, kind: string | null, state: string | null, total: string | null, version: string | null } | null } | null, failed: Array<{ docs: string | null, error: string, id: string, kind: string | null, label: string, path: string | null, source: string }> | null, install: { at: string | null, done: string | null, error: string | null, kind: string | null, state: string | null, total: string | null, version: string | null } | null, updates: { available: string, release: string | null } | null } | null } } };
+
+export type SetupModelAnswerFieldsFragment = { blessed: boolean, configured: boolean, gateway: string | null, keySet: boolean, model: string, ok: boolean, provider: string, url: string };
+
+export type SetupModelMutationVariables = Exact<{
+  body: Dun_SetupModelRequestInput;
+}>;
+
+
+export type SetupModelMutation = { dun: { v1: { setupModel: { blessed: boolean, configured: boolean, gateway: string | null, keySet: boolean, model: string, ok: boolean, provider: string, url: string } | null } } };
+
+export type EditModelMutationVariables = Exact<{
+  body: Dun_SetupModelRequestInput;
+}>;
+
+
+export type EditModelMutation = { dun: { v1: { editModel: { blessed: boolean, configured: boolean, gateway: string | null, keySet: boolean, model: string, ok: boolean, provider: string, url: string } | null } } };
+
+export type RunViewFieldsFragment = { args: Array<string>, created: string, decided: string | null, ended: string | null, host: string | null, id: string, runAs: string | null, script: string, sha256: string, state: string, summary: string, draft: { canon: string, device: string | null, domain: string, key: string, sha256: string, split: boolean | null } | null, result: { error: string | null, exitCode: string, finished: string | null, started: string | null, stderr: string, stdout: string, truncated: boolean | null } | null };
+
+export type AskTrustMutationVariables = Exact<{
+  body: Dun_TrustAskArgsInput;
+}>;
+
+
+export type AskTrustMutation = { dun: { v1: { askTrust: { args: Array<string>, created: string, decided: string | null, ended: string | null, host: string | null, id: string, runAs: string | null, script: string, sha256: string, state: string, summary: string, draft: { canon: string, device: string | null, domain: string, key: string, sha256: string, split: boolean | null } | null, result: { error: string | null, exitCode: string, finished: string | null, started: string | null, stderr: string, stdout: string, truncated: boolean | null } | null } | null } } };
+
+export type ApproveTrustMutationVariables = Exact<{
+  body: Dun_TrustApproveArgsInput;
+}>;
+
+
+export type ApproveTrustMutation = { dun: { v1: { approveTrust: { args: Array<string>, created: string, decided: string | null, ended: string | null, host: string | null, id: string, runAs: string | null, script: string, sha256: string, state: string, summary: string, draft: { canon: string, device: string | null, domain: string, key: string, sha256: string, split: boolean | null } | null, result: { error: string | null, exitCode: string, finished: string | null, started: string | null, stderr: string, stdout: string, truncated: boolean | null } | null } | null } } };
+
+export type DenyTrustMutationVariables = Exact<{
+  body: Dun_TrustDenyArgsInput;
+}>;
+
+
+export type DenyTrustMutation = { dun: { v1: { denyTrust: { args: Array<string>, created: string, decided: string | null, ended: string | null, host: string | null, id: string, runAs: string | null, script: string, sha256: string, state: string, summary: string, draft: { canon: string, device: string | null, domain: string, key: string, sha256: string, split: boolean | null } | null, result: { error: string | null, exitCode: string, finished: string | null, started: string | null, stderr: string, stdout: string, truncated: boolean | null } | null } | null } } };
+
+export type HostAnswerFieldsFragment = { hidden: Array<string>, host: string, mcpError: string | null, outbox: boolean, started: string, turns: string, isolation: { folders: string, person: string | null, separate: boolean, user: string }, mcp: Array<{ auth: string | null, description: string | null, error: string | null, from: string | null, id: string, on: boolean, state: string, tools: string | null, transport: string, via: string }>, providers: Array<{ active: boolean | null, at: string | null, blessed: boolean | null, blessedModels: Array<string> | null, key: boolean | null, kind: string | null, local: boolean | null, name: string, zdr: string | null }>, upgrade: { error: string | null, since: string, state: string } | null };
+
+export type HideAgentMutationVariables = Exact<{
+  body: Dun_HideArgsInput;
+}>;
+
+
+export type HideAgentMutation = { dun: { v1: { hideAgent: { hidden: Array<string>, host: string, mcpError: string | null, outbox: boolean, started: string, turns: string, isolation: { folders: string, person: string | null, separate: boolean, user: string }, mcp: Array<{ auth: string | null, description: string | null, error: string | null, from: string | null, id: string, on: boolean, state: string, tools: string | null, transport: string, via: string }>, providers: Array<{ active: boolean | null, at: string | null, blessed: boolean | null, blessedModels: Array<string> | null, key: boolean | null, kind: string | null, local: boolean | null, name: string, zdr: string | null }>, upgrade: { error: string | null, since: string, state: string } | null } | null } } };
+
+export type UpgradeHostMutationVariables = Exact<{ [key: string]: never; }>;
+
+
+export type UpgradeHostMutation = { dun: { v1: { upgradeHost: { hidden: Array<string>, host: string, mcpError: string | null, outbox: boolean, started: string, turns: string, isolation: { folders: string, person: string | null, separate: boolean, user: string }, mcp: Array<{ auth: string | null, description: string | null, error: string | null, from: string | null, id: string, on: boolean, state: string, tools: string | null, transport: string, via: string }>, providers: Array<{ active: boolean | null, at: string | null, blessed: boolean | null, blessedModels: Array<string> | null, key: boolean | null, kind: string | null, local: boolean | null, name: string, zdr: string | null }>, upgrade: { error: string | null, since: string, state: string } | null } | null } } };
+
+export type ModelCheckFieldsFragment = { error: string | null, models: Array<string> | null, ok: boolean, refused: boolean | null };
+
+export type ModelCheckQueryVariables = Exact<{
+  url: string;
+  key?: string | null | undefined;
+}>;
+
+
+export type ModelCheckQuery = { dun: { v1: { modelCheck: { error: string | null, models: Array<string> | null, ok: boolean, refused: boolean | null } | null } } };
+
+export type BlessAnswerFieldsFragment = { message: string, agent: { blessed: boolean, name: string, noZdr: string } | null, provider: { active: boolean | null, at: string | null, blessed: boolean | null, blessedModels: Array<string> | null, key: boolean | null, kind: string | null, local: boolean | null, name: string, zdr: string | null } | null };
+
+export type BlessProviderMutationVariables = Exact<{
+  body: Dun_BlessRequestInput;
+}>;
+
+
+export type BlessProviderMutation = { dun: { v1: { blessProvider: { message: string, agent: { blessed: boolean, name: string, noZdr: string } | null, provider: { active: boolean | null, at: string | null, blessed: boolean | null, blessedModels: Array<string> | null, key: boolean | null, kind: string | null, local: boolean | null, name: string, zdr: string | null } | null } | null } } };
+
+export type ShareUseFieldsFragment = { agent: string | null, host: string, id: string, kind: string, mode: string | null, name: string, on: boolean, path: string | null, scope: string, session: string | null };
+
+export type UseShareMutationVariables = Exact<{
+  body: Dun_ShareUseReqInput;
+}>;
+
+
+export type UseShareMutation = { dun: { v1: { useShare: { agent: string | null, host: string, id: string, kind: string, mode: string | null, name: string, on: boolean, path: string | null, scope: string, session: string | null } | null } } };
+
+export type StopShareMutationVariables = Exact<{
+  body: Dun_ShareUseReqInput;
+}>;
+
+
+export type StopShareMutation = { dun: { v1: { stopShare: { agent: string | null, host: string, id: string, kind: string, mode: string | null, name: string, on: boolean, path: string | null, scope: string, session: string | null } | null } } };
 
 export type UpdatesFragment = { checked: string | null, next: string | null, error: string | null, release: string | null, beta: string | null, unstable: string | null, noBeta: string | null, noUnstable: string | null, summary: string | null, available: string, self: { current: string, latest: string | null, state: string, auto: boolean, every: string | null, lastCheck: string | null, lastError: string | null, lastLog: string | null, lastLogAt: string | null, command: string | null, note: string | null, canRun: boolean | null, release: boolean, channel: string | null, canChannel: boolean | null }, installs: Array<{ id: string, label: string, path: string | null, origin: string, revision: string | null, modified: boolean | null, srcDir: string | null, current: string | null, latest: string | null, state: string, channel: string | null, canChannel: boolean | null, action: string | null, command: string | null, note: string | null, autoEligible: boolean | null, auto: boolean | null, run: { at: string, state: string, from: string | null, to: string | null, error: string | null, note: string | null, auto: boolean | null, done: string | null, total: string | null, prev: string | null, channel: string | null } | null }> };
 
@@ -337,6 +690,120 @@ export const ModelRecordFragmentDoc = new TypedDocumentString(`
   host
   name
 }`, {"fragmentName":"ModelRecord"}) as unknown as TypedDocumentString<ModelRecordFragment, unknown>;
+export const LiveItemFieldsFragmentDoc = new TypedDocumentString(`
+    fragment LiveItemFields on dun_LiveItem {
+  changed
+  checked
+  command
+  every
+  fails
+  fields
+  file
+  format
+  handEdited
+  key
+  kind
+  last {
+    at
+    by
+    bytes
+    changed
+    error
+    exit
+    hash
+    kind
+    ms
+    n
+    stderr
+    trigger
+    truncated
+  }
+  mode
+  next
+  on
+  onChange
+  paused
+  running
+  script
+  step
+  version
+}
+    `, {"fragmentName":"LiveItemFields"}) as unknown as TypedDocumentString<LiveItemFieldsFragment, unknown>;
+export const ProjectsAnswerFieldsFragmentDoc = new TypedDocumentString(`
+    fragment ProjectsAnswerFields on dun_ProjectsAnswer {
+  allowOutsideHome
+  home
+  host
+  projects
+  stored
+}
+    `, {"fragmentName":"ProjectsAnswerFields"}) as unknown as TypedDocumentString<ProjectsAnswerFieldsFragment, unknown>;
+export const SubprojectResFieldsFragmentDoc = new TypedDocumentString(`
+    fragment SubprojectResFields on dun_SubprojectRes {
+  agent
+  branch
+  node {
+    agent
+    branch
+    created
+    done
+    git {
+      branch
+      top
+      worktree
+    }
+    missing
+    name
+    outcome {
+      at
+      by
+      reason
+      status
+    }
+    path
+    prompt
+    rel
+    root
+    sessions {
+      agent
+      sessionId
+      state
+    }
+    startupFrom
+    status
+    teardown {
+      from
+      session
+      stalled
+      started
+    }
+    teardownFrom
+    title
+  }
+  path
+  session
+  sessionId
+  slug
+  startup
+  startupFrom
+  title
+  warning
+}
+    `, {"fragmentName":"SubprojectResFields"}) as unknown as TypedDocumentString<SubprojectResFieldsFragment, unknown>;
+export const RefAnswerFieldsFragmentDoc = new TypedDocumentString(`
+    fragment RefAnswerFields on dun_RefAnswer {
+  cached
+  kind
+  mtime
+  ok
+  path
+  port
+  proxied
+  size
+  urlPath
+  why
+}
+    `, {"fragmentName":"RefAnswerFields"}) as unknown as TypedDocumentString<RefAnswerFieldsFragment, unknown>;
 export const SetupStatusFragmentDoc = new TypedDocumentString(`
     fragment SetupStatus on dun_DundStatus {
   up
@@ -359,6 +826,233 @@ export const SetupStatusFragmentDoc = new TypedDocumentString(`
   }
 }
     `, {"fragmentName":"SetupStatus"}) as unknown as TypedDocumentString<SetupStatusFragment, unknown>;
+export const AgentsAnswerFieldsFragmentDoc = new TypedDocumentString(`
+    fragment AgentsAnswerFields on dun_AgentsAnswer {
+  agentSetup {
+    docs {
+      kind
+      title
+      url
+    }
+    install
+  }
+  agents {
+    blessed
+    bridges {
+      older
+      running
+      waiting
+    }
+    build
+    default
+    docs
+    dun {
+      blessed
+      configured
+      keySet
+      model
+      provider
+      setup
+      url
+    }
+    error
+    hidden
+    initialize
+    kind
+    label
+    name
+    noZdr
+    path
+    running
+    setup
+    source
+    title
+    version
+    warn
+  }
+  defaultAgent
+  detected
+  dund {
+    action
+    detail
+    error
+    host
+    install {
+      at
+      done
+      error
+      kind
+      state
+      total
+      version
+    }
+    key
+    problem
+    say
+    state
+    up
+  }
+  failed {
+    docs
+    error
+    id
+    kind
+    label
+    path
+    source
+  }
+  home
+  host
+  install {
+    at
+    done
+    error
+    kind
+    state
+    total
+    version
+  }
+  os
+  release
+  rfdRevision
+  updates {
+    available
+    release
+  }
+  version
+}
+    `, {"fragmentName":"AgentsAnswerFields"}) as unknown as TypedDocumentString<AgentsAnswerFieldsFragment, unknown>;
+export const SetupModelAnswerFieldsFragmentDoc = new TypedDocumentString(`
+    fragment SetupModelAnswerFields on dun_SetupModelAnswer {
+  blessed
+  configured
+  gateway
+  keySet
+  model
+  ok
+  provider
+  url
+}
+    `, {"fragmentName":"SetupModelAnswerFields"}) as unknown as TypedDocumentString<SetupModelAnswerFieldsFragment, unknown>;
+export const RunViewFieldsFragmentDoc = new TypedDocumentString(`
+    fragment RunViewFields on dun_RunView {
+  args
+  created
+  decided
+  draft {
+    canon
+    device
+    domain
+    key
+    sha256
+    split
+  }
+  ended
+  host
+  id
+  result {
+    error
+    exitCode
+    finished
+    started
+    stderr
+    stdout
+    truncated
+  }
+  runAs
+  script
+  sha256
+  state
+  summary
+}
+    `, {"fragmentName":"RunViewFields"}) as unknown as TypedDocumentString<RunViewFieldsFragment, unknown>;
+export const HostAnswerFieldsFragmentDoc = new TypedDocumentString(`
+    fragment HostAnswerFields on dun_HostAnswer {
+  hidden
+  host
+  isolation {
+    folders
+    person
+    separate
+    user
+  }
+  mcp {
+    auth
+    description
+    error
+    from
+    id
+    on
+    state
+    tools
+    transport
+    via
+  }
+  mcpError
+  outbox
+  providers {
+    active
+    at
+    blessed
+    blessedModels
+    key
+    kind
+    local
+    name
+    zdr
+  }
+  started
+  turns
+  upgrade {
+    error
+    since
+    state
+  }
+}
+    `, {"fragmentName":"HostAnswerFields"}) as unknown as TypedDocumentString<HostAnswerFieldsFragment, unknown>;
+export const ModelCheckFieldsFragmentDoc = new TypedDocumentString(`
+    fragment ModelCheckFields on dun_ModelCheck {
+  error
+  models
+  ok
+  refused
+}
+    `, {"fragmentName":"ModelCheckFields"}) as unknown as TypedDocumentString<ModelCheckFieldsFragment, unknown>;
+export const BlessAnswerFieldsFragmentDoc = new TypedDocumentString(`
+    fragment BlessAnswerFields on dun_BlessAnswer {
+  agent {
+    blessed
+    name
+    noZdr
+  }
+  message
+  provider {
+    active
+    at
+    blessed
+    blessedModels
+    key
+    kind
+    local
+    name
+    zdr
+  }
+}
+    `, {"fragmentName":"BlessAnswerFields"}) as unknown as TypedDocumentString<BlessAnswerFieldsFragment, unknown>;
+export const ShareUseFieldsFragmentDoc = new TypedDocumentString(`
+    fragment ShareUseFields on dun_ShareUse {
+  agent
+  host
+  id
+  kind
+  mode
+  name
+  on
+  path
+  scope
+  session
+}
+    `, {"fragmentName":"ShareUseFields"}) as unknown as TypedDocumentString<ShareUseFieldsFragment, unknown>;
 export const UpdatesFragmentDoc = new TypedDocumentString(`
     fragment Updates on dun_UpdatesAnswer {
   checked
@@ -467,6 +1161,39 @@ export const SpendChatFigureFragmentDoc = new TypedDocumentString(`
   mixed
   costs
 }`, {"fragmentName":"SpendChatFigure"}) as unknown as TypedDocumentString<SpendChatFigureFragment, unknown>;
+export const SetMcpGlobalDocument = new TypedDocumentString(`
+    mutation SetMcpGlobal($body: dun_McpScopeArgsInput!) {
+  dun {
+    v1 {
+      setMCPGlobal(body: $body) {
+        saved
+      }
+    }
+  }
+}
+    `) as unknown as TypedDocumentString<SetMcpGlobalMutation, SetMcpGlobalMutationVariables>;
+export const SetMcpProjectDocument = new TypedDocumentString(`
+    mutation SetMcpProject($body: dun_McpScopeArgsInput!) {
+  dun {
+    v1 {
+      setMCPProject(body: $body) {
+        saved
+      }
+    }
+  }
+}
+    `) as unknown as TypedDocumentString<SetMcpProjectMutation, SetMcpProjectMutationVariables>;
+export const SetMcpSessionDocument = new TypedDocumentString(`
+    mutation SetMcpSession($body: dun_McpScopeArgsInput!) {
+  dun {
+    v1 {
+      setMCPSession(body: $body) {
+        saved
+      }
+    }
+  }
+}
+    `) as unknown as TypedDocumentString<SetMcpSessionMutation, SetMcpSessionMutationVariables>;
 export const ModelDeltasDocument = new TypedDocumentString(`
     subscription ModelDeltas($since: Long, $epoch: String) {
   dun_v1_modelDeltas(since: $since, epoch: $epoch) {
@@ -624,6 +1351,216 @@ fragment ModelRecord on dun_Record {
     error
   }
 }`) as unknown as TypedDocumentString<ModelQuery, ModelQueryVariables>;
+export const SubscribePushDocument = new TypedDocumentString(`
+    mutation SubscribePush($body: dun_PushSubArgsInput!) {
+  dun {
+    v1 {
+      subscribePush(body: $body) {
+        saved
+      }
+    }
+  }
+}
+    `) as unknown as TypedDocumentString<SubscribePushMutation, SubscribePushMutationVariables>;
+export const UnsubscribePushDocument = new TypedDocumentString(`
+    mutation UnsubscribePush($body: dun_PushSubArgsInput!) {
+  dun {
+    v1 {
+      unsubscribePush(body: $body) {
+        saved
+      }
+    }
+  }
+}
+    `) as unknown as TypedDocumentString<UnsubscribePushMutation, UnsubscribePushMutationVariables>;
+export const PokeLivingDocument = new TypedDocumentString(`
+    mutation PokeLiving($body: dun_LiveWriteArgsInput!) {
+  dun {
+    v1 {
+      pokeLiving(body: $body) {
+        ...LiveItemFields
+      }
+    }
+  }
+}
+    fragment LiveItemFields on dun_LiveItem {
+  changed
+  checked
+  command
+  every
+  fails
+  fields
+  file
+  format
+  handEdited
+  key
+  kind
+  last {
+    at
+    by
+    bytes
+    changed
+    error
+    exit
+    hash
+    kind
+    ms
+    n
+    stderr
+    trigger
+    truncated
+  }
+  mode
+  next
+  on
+  onChange
+  paused
+  running
+  script
+  step
+  version
+}`) as unknown as TypedDocumentString<PokeLivingMutation, PokeLivingMutationVariables>;
+export const PauseLivingDocument = new TypedDocumentString(`
+    mutation PauseLiving($body: dun_LiveWriteArgsInput!) {
+  dun {
+    v1 {
+      pauseLiving(body: $body) {
+        ...LiveItemFields
+      }
+    }
+  }
+}
+    fragment LiveItemFields on dun_LiveItem {
+  changed
+  checked
+  command
+  every
+  fails
+  fields
+  file
+  format
+  handEdited
+  key
+  kind
+  last {
+    at
+    by
+    bytes
+    changed
+    error
+    exit
+    hash
+    kind
+    ms
+    n
+    stderr
+    trigger
+    truncated
+  }
+  mode
+  next
+  on
+  onChange
+  paused
+  running
+  script
+  step
+  version
+}`) as unknown as TypedDocumentString<PauseLivingMutation, PauseLivingMutationVariables>;
+export const EditLivingScriptDocument = new TypedDocumentString(`
+    mutation EditLivingScript($body: dun_LiveWriteArgsInput!) {
+  dun {
+    v1 {
+      editLivingScript(body: $body) {
+        ...LiveItemFields
+      }
+    }
+  }
+}
+    fragment LiveItemFields on dun_LiveItem {
+  changed
+  checked
+  command
+  every
+  fails
+  fields
+  file
+  format
+  handEdited
+  key
+  kind
+  last {
+    at
+    by
+    bytes
+    changed
+    error
+    exit
+    hash
+    kind
+    ms
+    n
+    stderr
+    trigger
+    truncated
+  }
+  mode
+  next
+  on
+  onChange
+  paused
+  running
+  script
+  step
+  version
+}`) as unknown as TypedDocumentString<EditLivingScriptMutation, EditLivingScriptMutationVariables>;
+export const WriteLivingRawDocument = new TypedDocumentString(`
+    mutation WriteLivingRaw($body: dun_LiveWriteArgsInput!) {
+  dun {
+    v1 {
+      writeLivingRaw(body: $body) {
+        ...LiveItemFields
+      }
+    }
+  }
+}
+    fragment LiveItemFields on dun_LiveItem {
+  changed
+  checked
+  command
+  every
+  fails
+  fields
+  file
+  format
+  handEdited
+  key
+  kind
+  last {
+    at
+    by
+    bytes
+    changed
+    error
+    exit
+    hash
+    kind
+    ms
+    n
+    stderr
+    trigger
+    truncated
+  }
+  mode
+  next
+  on
+  onChange
+  paused
+  running
+  script
+  step
+  version
+}`) as unknown as TypedDocumentString<WriteLivingRawMutation, WriteLivingRawMutationVariables>;
 export const AnswerPlanDocument = new TypedDocumentString(`
     mutation AnswerPlan($body: dun_PlanAnswerInput!) {
   dun {
@@ -661,6 +1598,117 @@ export const DiscussReviewDocument = new TypedDocumentString(`
   }
 }
     `) as unknown as TypedDocumentString<DiscussReviewMutation, DiscussReviewMutationVariables>;
+export const MarkProjectDocument = new TypedDocumentString(`
+    mutation MarkProject($body: dun_ProjectArgsInput!) {
+  dun {
+    v1 {
+      markProject(body: $body) {
+        ...ProjectsAnswerFields
+      }
+    }
+  }
+}
+    fragment ProjectsAnswerFields on dun_ProjectsAnswer {
+  allowOutsideHome
+  home
+  host
+  projects
+  stored
+}`) as unknown as TypedDocumentString<MarkProjectMutation, MarkProjectMutationVariables>;
+export const UnmarkProjectDocument = new TypedDocumentString(`
+    mutation UnmarkProject($body: dun_ProjectArgsInput!) {
+  dun {
+    v1 {
+      unmarkProject(body: $body) {
+        ...ProjectsAnswerFields
+      }
+    }
+  }
+}
+    fragment ProjectsAnswerFields on dun_ProjectsAnswer {
+  allowOutsideHome
+  home
+  host
+  projects
+  stored
+}`) as unknown as TypedDocumentString<UnmarkProjectMutation, UnmarkProjectMutationVariables>;
+export const SetProjectStatusDocument = new TypedDocumentString(`
+    mutation SetProjectStatus($body: dun_ProjectArgsInput!) {
+  dun {
+    v1 {
+      setProjectStatus(body: $body) {
+        ...ProjectsAnswerFields
+      }
+    }
+  }
+}
+    fragment ProjectsAnswerFields on dun_ProjectsAnswer {
+  allowOutsideHome
+  home
+  host
+  projects
+  stored
+}`) as unknown as TypedDocumentString<SetProjectStatusMutation, SetProjectStatusMutationVariables>;
+export const NewSubprojectDocument = new TypedDocumentString(`
+    mutation NewSubproject($body: dun_SubprojectReqInput!) {
+  dun {
+    v1 {
+      newSubproject(body: $body) {
+        ...SubprojectResFields
+      }
+    }
+  }
+}
+    fragment SubprojectResFields on dun_SubprojectRes {
+  agent
+  branch
+  node {
+    agent
+    branch
+    created
+    done
+    git {
+      branch
+      top
+      worktree
+    }
+    missing
+    name
+    outcome {
+      at
+      by
+      reason
+      status
+    }
+    path
+    prompt
+    rel
+    root
+    sessions {
+      agent
+      sessionId
+      state
+    }
+    startupFrom
+    status
+    teardown {
+      from
+      session
+      stalled
+      started
+    }
+    teardownFrom
+    title
+  }
+  path
+  session
+  sessionId
+  slug
+  startup
+  startupFrom
+  title
+  warning
+}`) as unknown as TypedDocumentString<NewSubprojectMutation, NewSubprojectMutationVariables>;
 export const CleanupSessionsDocument = new TypedDocumentString(`
     mutation CleanupSessions {
   dun {
@@ -683,6 +1731,30 @@ export const RenameSessionDocument = new TypedDocumentString(`
   }
 }
     `) as unknown as TypedDocumentString<RenameSessionMutation, RenameSessionMutationVariables>;
+export const ResolveRefsDocument = new TypedDocumentString(`
+    mutation ResolveRefs($body: dun_ResolveArgsInput!) {
+  dun {
+    v1 {
+      resolveRefs(body: $body) {
+        items {
+          ...RefAnswerFields
+        }
+      }
+    }
+  }
+}
+    fragment RefAnswerFields on dun_RefAnswer {
+  cached
+  kind
+  mtime
+  ok
+  path
+  port
+  proxied
+  size
+  urlPath
+  why
+}`) as unknown as TypedDocumentString<ResolveRefsMutation, ResolveRefsMutationVariables>;
 export const DownstreamDocument = new TypedDocumentString(`
     query Downstream($agent: String!, $sessionId: String!) {
   dun {
@@ -830,6 +1902,775 @@ export const StartSetupDocument = new TypedDocumentString(`
     at
   }
 }`) as unknown as TypedDocumentString<StartSetupMutation, StartSetupMutationVariables>;
+export const RefreshAgentsDocument = new TypedDocumentString(`
+    mutation RefreshAgents {
+  dun {
+    v1 {
+      refreshAgents {
+        ...AgentsAnswerFields
+      }
+    }
+  }
+}
+    fragment AgentsAnswerFields on dun_AgentsAnswer {
+  agentSetup {
+    docs {
+      kind
+      title
+      url
+    }
+    install
+  }
+  agents {
+    blessed
+    bridges {
+      older
+      running
+      waiting
+    }
+    build
+    default
+    docs
+    dun {
+      blessed
+      configured
+      keySet
+      model
+      provider
+      setup
+      url
+    }
+    error
+    hidden
+    initialize
+    kind
+    label
+    name
+    noZdr
+    path
+    running
+    setup
+    source
+    title
+    version
+    warn
+  }
+  defaultAgent
+  detected
+  dund {
+    action
+    detail
+    error
+    host
+    install {
+      at
+      done
+      error
+      kind
+      state
+      total
+      version
+    }
+    key
+    problem
+    say
+    state
+    up
+  }
+  failed {
+    docs
+    error
+    id
+    kind
+    label
+    path
+    source
+  }
+  home
+  host
+  install {
+    at
+    done
+    error
+    kind
+    state
+    total
+    version
+  }
+  os
+  release
+  rfdRevision
+  updates {
+    available
+    release
+  }
+  version
+}`) as unknown as TypedDocumentString<RefreshAgentsMutation, RefreshAgentsMutationVariables>;
+export const SetDefaultAgentDocument = new TypedDocumentString(`
+    mutation SetDefaultAgent($body: dun_AgentActInput) {
+  dun {
+    v1 {
+      setDefaultAgent(body: $body) {
+        ...AgentsAnswerFields
+      }
+    }
+  }
+}
+    fragment AgentsAnswerFields on dun_AgentsAnswer {
+  agentSetup {
+    docs {
+      kind
+      title
+      url
+    }
+    install
+  }
+  agents {
+    blessed
+    bridges {
+      older
+      running
+      waiting
+    }
+    build
+    default
+    docs
+    dun {
+      blessed
+      configured
+      keySet
+      model
+      provider
+      setup
+      url
+    }
+    error
+    hidden
+    initialize
+    kind
+    label
+    name
+    noZdr
+    path
+    running
+    setup
+    source
+    title
+    version
+    warn
+  }
+  defaultAgent
+  detected
+  dund {
+    action
+    detail
+    error
+    host
+    install {
+      at
+      done
+      error
+      kind
+      state
+      total
+      version
+    }
+    key
+    problem
+    say
+    state
+    up
+  }
+  failed {
+    docs
+    error
+    id
+    kind
+    label
+    path
+    source
+  }
+  home
+  host
+  install {
+    at
+    done
+    error
+    kind
+    state
+    total
+    version
+  }
+  os
+  release
+  rfdRevision
+  updates {
+    available
+    release
+  }
+  version
+}`) as unknown as TypedDocumentString<SetDefaultAgentMutation, SetDefaultAgentMutationVariables>;
+export const FollowAgentDocument = new TypedDocumentString(`
+    mutation FollowAgent($body: dun_AgentActInput) {
+  dun {
+    v1 {
+      followAgent(body: $body) {
+        ...AgentsAnswerFields
+      }
+    }
+  }
+}
+    fragment AgentsAnswerFields on dun_AgentsAnswer {
+  agentSetup {
+    docs {
+      kind
+      title
+      url
+    }
+    install
+  }
+  agents {
+    blessed
+    bridges {
+      older
+      running
+      waiting
+    }
+    build
+    default
+    docs
+    dun {
+      blessed
+      configured
+      keySet
+      model
+      provider
+      setup
+      url
+    }
+    error
+    hidden
+    initialize
+    kind
+    label
+    name
+    noZdr
+    path
+    running
+    setup
+    source
+    title
+    version
+    warn
+  }
+  defaultAgent
+  detected
+  dund {
+    action
+    detail
+    error
+    host
+    install {
+      at
+      done
+      error
+      kind
+      state
+      total
+      version
+    }
+    key
+    problem
+    say
+    state
+    up
+  }
+  failed {
+    docs
+    error
+    id
+    kind
+    label
+    path
+    source
+  }
+  home
+  host
+  install {
+    at
+    done
+    error
+    kind
+    state
+    total
+    version
+  }
+  os
+  release
+  rfdRevision
+  updates {
+    available
+    release
+  }
+  version
+}`) as unknown as TypedDocumentString<FollowAgentMutation, FollowAgentMutationVariables>;
+export const InstallDunDocument = new TypedDocumentString(`
+    mutation InstallDun($body: dun_AgentActInput) {
+  dun {
+    v1 {
+      installDun(body: $body) {
+        ...AgentsAnswerFields
+      }
+    }
+  }
+}
+    fragment AgentsAnswerFields on dun_AgentsAnswer {
+  agentSetup {
+    docs {
+      kind
+      title
+      url
+    }
+    install
+  }
+  agents {
+    blessed
+    bridges {
+      older
+      running
+      waiting
+    }
+    build
+    default
+    docs
+    dun {
+      blessed
+      configured
+      keySet
+      model
+      provider
+      setup
+      url
+    }
+    error
+    hidden
+    initialize
+    kind
+    label
+    name
+    noZdr
+    path
+    running
+    setup
+    source
+    title
+    version
+    warn
+  }
+  defaultAgent
+  detected
+  dund {
+    action
+    detail
+    error
+    host
+    install {
+      at
+      done
+      error
+      kind
+      state
+      total
+      version
+    }
+    key
+    problem
+    say
+    state
+    up
+  }
+  failed {
+    docs
+    error
+    id
+    kind
+    label
+    path
+    source
+  }
+  home
+  host
+  install {
+    at
+    done
+    error
+    kind
+    state
+    total
+    version
+  }
+  os
+  release
+  rfdRevision
+  updates {
+    available
+    release
+  }
+  version
+}`) as unknown as TypedDocumentString<InstallDunMutation, InstallDunMutationVariables>;
+export const SetupModelDocument = new TypedDocumentString(`
+    mutation SetupModel($body: dun_SetupModelRequestInput!) {
+  dun {
+    v1 {
+      setupModel(body: $body) {
+        ...SetupModelAnswerFields
+      }
+    }
+  }
+}
+    fragment SetupModelAnswerFields on dun_SetupModelAnswer {
+  blessed
+  configured
+  gateway
+  keySet
+  model
+  ok
+  provider
+  url
+}`) as unknown as TypedDocumentString<SetupModelMutation, SetupModelMutationVariables>;
+export const EditModelDocument = new TypedDocumentString(`
+    mutation EditModel($body: dun_SetupModelRequestInput!) {
+  dun {
+    v1 {
+      editModel(body: $body) {
+        ...SetupModelAnswerFields
+      }
+    }
+  }
+}
+    fragment SetupModelAnswerFields on dun_SetupModelAnswer {
+  blessed
+  configured
+  gateway
+  keySet
+  model
+  ok
+  provider
+  url
+}`) as unknown as TypedDocumentString<EditModelMutation, EditModelMutationVariables>;
+export const AskTrustDocument = new TypedDocumentString(`
+    mutation AskTrust($body: dun_TrustAskArgsInput!) {
+  dun {
+    v1 {
+      askTrust(body: $body) {
+        ...RunViewFields
+      }
+    }
+  }
+}
+    fragment RunViewFields on dun_RunView {
+  args
+  created
+  decided
+  draft {
+    canon
+    device
+    domain
+    key
+    sha256
+    split
+  }
+  ended
+  host
+  id
+  result {
+    error
+    exitCode
+    finished
+    started
+    stderr
+    stdout
+    truncated
+  }
+  runAs
+  script
+  sha256
+  state
+  summary
+}`) as unknown as TypedDocumentString<AskTrustMutation, AskTrustMutationVariables>;
+export const ApproveTrustDocument = new TypedDocumentString(`
+    mutation ApproveTrust($body: dun_TrustApproveArgsInput!) {
+  dun {
+    v1 {
+      approveTrust(body: $body) {
+        ...RunViewFields
+      }
+    }
+  }
+}
+    fragment RunViewFields on dun_RunView {
+  args
+  created
+  decided
+  draft {
+    canon
+    device
+    domain
+    key
+    sha256
+    split
+  }
+  ended
+  host
+  id
+  result {
+    error
+    exitCode
+    finished
+    started
+    stderr
+    stdout
+    truncated
+  }
+  runAs
+  script
+  sha256
+  state
+  summary
+}`) as unknown as TypedDocumentString<ApproveTrustMutation, ApproveTrustMutationVariables>;
+export const DenyTrustDocument = new TypedDocumentString(`
+    mutation DenyTrust($body: dun_TrustDenyArgsInput!) {
+  dun {
+    v1 {
+      denyTrust(body: $body) {
+        ...RunViewFields
+      }
+    }
+  }
+}
+    fragment RunViewFields on dun_RunView {
+  args
+  created
+  decided
+  draft {
+    canon
+    device
+    domain
+    key
+    sha256
+    split
+  }
+  ended
+  host
+  id
+  result {
+    error
+    exitCode
+    finished
+    started
+    stderr
+    stdout
+    truncated
+  }
+  runAs
+  script
+  sha256
+  state
+  summary
+}`) as unknown as TypedDocumentString<DenyTrustMutation, DenyTrustMutationVariables>;
+export const HideAgentDocument = new TypedDocumentString(`
+    mutation HideAgent($body: dun_HideArgsInput!) {
+  dun {
+    v1 {
+      hideAgent(body: $body) {
+        ...HostAnswerFields
+      }
+    }
+  }
+}
+    fragment HostAnswerFields on dun_HostAnswer {
+  hidden
+  host
+  isolation {
+    folders
+    person
+    separate
+    user
+  }
+  mcp {
+    auth
+    description
+    error
+    from
+    id
+    on
+    state
+    tools
+    transport
+    via
+  }
+  mcpError
+  outbox
+  providers {
+    active
+    at
+    blessed
+    blessedModels
+    key
+    kind
+    local
+    name
+    zdr
+  }
+  started
+  turns
+  upgrade {
+    error
+    since
+    state
+  }
+}`) as unknown as TypedDocumentString<HideAgentMutation, HideAgentMutationVariables>;
+export const UpgradeHostDocument = new TypedDocumentString(`
+    mutation UpgradeHost {
+  dun {
+    v1 {
+      upgradeHost {
+        ...HostAnswerFields
+      }
+    }
+  }
+}
+    fragment HostAnswerFields on dun_HostAnswer {
+  hidden
+  host
+  isolation {
+    folders
+    person
+    separate
+    user
+  }
+  mcp {
+    auth
+    description
+    error
+    from
+    id
+    on
+    state
+    tools
+    transport
+    via
+  }
+  mcpError
+  outbox
+  providers {
+    active
+    at
+    blessed
+    blessedModels
+    key
+    kind
+    local
+    name
+    zdr
+  }
+  started
+  turns
+  upgrade {
+    error
+    since
+    state
+  }
+}`) as unknown as TypedDocumentString<UpgradeHostMutation, UpgradeHostMutationVariables>;
+export const ModelCheckDocument = new TypedDocumentString(`
+    query ModelCheck($url: String!, $key: String) {
+  dun {
+    v1 {
+      modelCheck(url: $url, key: $key) {
+        ...ModelCheckFields
+      }
+    }
+  }
+}
+    fragment ModelCheckFields on dun_ModelCheck {
+  error
+  models
+  ok
+  refused
+}`) as unknown as TypedDocumentString<ModelCheckQuery, ModelCheckQueryVariables>;
+export const BlessProviderDocument = new TypedDocumentString(`
+    mutation BlessProvider($body: dun_BlessRequestInput!) {
+  dun {
+    v1 {
+      blessProvider(body: $body) {
+        ...BlessAnswerFields
+      }
+    }
+  }
+}
+    fragment BlessAnswerFields on dun_BlessAnswer {
+  agent {
+    blessed
+    name
+    noZdr
+  }
+  message
+  provider {
+    active
+    at
+    blessed
+    blessedModels
+    key
+    kind
+    local
+    name
+    zdr
+  }
+}`) as unknown as TypedDocumentString<BlessProviderMutation, BlessProviderMutationVariables>;
+export const UseShareDocument = new TypedDocumentString(`
+    mutation UseShare($body: dun_ShareUseReqInput!) {
+  dun {
+    v1 {
+      useShare(body: $body) {
+        ...ShareUseFields
+      }
+    }
+  }
+}
+    fragment ShareUseFields on dun_ShareUse {
+  agent
+  host
+  id
+  kind
+  mode
+  name
+  on
+  path
+  scope
+  session
+}`) as unknown as TypedDocumentString<UseShareMutation, UseShareMutationVariables>;
+export const StopShareDocument = new TypedDocumentString(`
+    mutation StopShare($body: dun_ShareUseReqInput!) {
+  dun {
+    v1 {
+      stopShare(body: $body) {
+        ...ShareUseFields
+      }
+    }
+  }
+}
+    fragment ShareUseFields on dun_ShareUse {
+  agent
+  host
+  id
+  kind
+  mode
+  name
+  on
+  path
+  scope
+  session
+}`) as unknown as TypedDocumentString<StopShareMutation, StopShareMutationVariables>;
 export const UpdatesDocument = new TypedDocumentString(`
     query Updates {
   dun {

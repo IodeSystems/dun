@@ -8474,6 +8474,18 @@ served in setup mode (503).
   routes: increment e moved the writes.
 - **Setup mode**: none of these is served; each answers 503, as its
   route.
+- **The desk** asks each op where the host's path serves /api/, and the
+  route where `/api/graphql` answers 404 (gql/client.ts `orOld`); the
+  answer is the route's shape (`routeShape`: a Long a number, a null
+  left out). Callers: store.ts (agents' acts, setup-model),
+  tiles/shares.ts (use, stop, edit-model, bless, the shared model's
+  setup), tiles/hostwin.ts (hide, upgrade, model-check), tiles/hostsec.ts
+  (ask, deny, approve: both approve sites), mcp/mcp.ts `saveScope`,
+  projects/api.ts (mark, unmark, status, new), notify.ts (push),
+  plans/living.ts (poke, pause, script, raw: a 409 is a ConflictError
+  either path), refs/resolve.ts. A Long goes as a string (`toLong`: an
+  MCP server's `timeout`). `bindArtifactChat` has no desk caller: POST
+  `/artifacts/chat` has none either. Tests: desk/src/gql/opsrest.test.ts.
 - **Optional fields stay optional**: a field the route takes absent is
   `required:"false"` (setup-model's `url` and `key`, bless's
   `provider`). `DetectAnswer` is exported: huma leaves an unexported

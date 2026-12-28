@@ -4,6 +4,8 @@
 // the side bar's model (nav/model.ts), so they are tested without a page.
 
 import { gwFetch } from "../net";
+import { gql, orOld, routeShape } from "../gql/client";
+import { HideAgentDocument, ModelCheckDocument, UpgradeHostDocument } from "../gql/graphql";
 import { everyAgentOf, hostPath, shortBuild, splitLabel, type AgentInfo, type HostInfo } from "../hosts";
 import { unstableOf } from "../version";
 import { costShort, todaySpend, todayStart, type NavJob, type NavModel, type NavSession } from "../nav/model";
@@ -79,12 +81,27 @@ export async function hostFacts(host: string): Promise<HostFacts | null> {
 
 /** Hides agent id on host from New session and the switcher (or shows it again). */
 export async function hideAgent(host: string, id: string, hidden: boolean): Promise<HostFacts> {
-  return toFacts(await hostCall(host, "host/hide", { id, hidden }));
+  return toFacts(
+    await orOld(
+      host,
+      () => gql(host, HideAgentDocument, { body: { id, hidden } }).then((d) => routeShape(d.dun.v1.hideAgent, HOST_LONGS)),
+      () => hostCall(host, "host/hide", { id, hidden }),
+    ),
+  );
 }
+
+/** The Longs in GET /host's answer, as numbers (gql/client.ts routeShape). */
+const HOST_LONGS = ["folders", "tools", "turns"] as const;
 
 /** Upgrade <host>: dun-acp's update once no turn is in flight there. */
 export async function upgradeHost(host: string): Promise<HostFacts> {
-  return toFacts(await hostCall(host, "host/upgrade", {}));
+  return toFacts(
+    await orOld(
+      host,
+      () => gql(host, UpgradeHostDocument, {}).then((d) => routeShape(d.dun.v1.upgradeHost, HOST_LONGS)),
+      () => hostCall(host, "host/upgrade", {}),
+    ),
+  );
 }
 
 /** What a provider said to a key (POST /host/model-check): refused, the models it lists, or why it did not answer. */
@@ -97,7 +114,12 @@ export interface ModelCheck {
 
 /** null: the host's dun-acp cannot check (older than /host): the setup saves unchecked. */
 export async function checkModel(host: string, url: string, key: string): Promise<ModelCheck | null> {
-  return (await hostCall(host, "host/model-check", { url, key }, true)) as ModelCheck | null;
+  return orOld(
+    host,
+    // Alone: the provider may take up to 10 s.
+    () => gql(host, ModelCheckDocument, { url, key }, { alone: true }).then((d) => routeShape<ModelCheck>(d.dun.v1.modelCheck, [])),
+    async () => (await hostCall(host, "host/model-check", { url, key }, true)) as ModelCheck | null,
+  );
 }
 
 /** A model server listening on the host's loopback (GET /host/local-models). */

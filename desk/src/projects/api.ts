@@ -6,6 +6,8 @@
 import { useEffect, useSyncExternalStore } from "react";
 import { hostPath } from "../hosts";
 import { gwFetch } from "../net";
+import { gql, orOld, routeShape } from "../gql/client";
+import { MarkProjectDocument, NewSubprojectDocument, SetProjectStatusDocument, UnmarkProjectDocument } from "../gql/graphql";
 import { onModelChange } from "../model/store";
 
 export type ProjectStatus = "active" | "finishing" | "done";
@@ -173,6 +175,21 @@ export function projectsOf(host: string): HostProjects | undefined {
   return byHost[host];
 }
 
+/** POST /projects/<act>: the mutation where the path serves /api/, else the route. Both answer GET /projects' answer. */
+function projectWrite(host: string, act: "mark" | "unmark" | "status", body: { path: string; action?: string }): Promise<any> {
+  const typed = async () => {
+    const v = { body };
+    const d =
+      act === "mark"
+        ? (await gql(host, MarkProjectDocument, v)).dun.v1.markProject
+        : act === "unmark"
+          ? (await gql(host, UnmarkProjectDocument, v)).dun.v1.unmarkProject
+          : (await gql(host, SetProjectStatusDocument, v)).dun.v1.setProjectStatus;
+    return routeShape<any>(d, []);
+  };
+  return orOld(host, typed, () => call(host, "projects/" + act, body));
+}
+
 /** Marks path a project. It is listed at once (docs/product.md tenet 9
  *  "Instant": adding a context shows it), as the host will list it, until
  *  the host answers with its own list; a refusal takes it out again, and
@@ -186,7 +203,7 @@ export async function markProject(host: string, path: string): Promise<void> {
     emit();
   }
   try {
-    took(host, await call(host, "projects/mark", { path }));
+    took(host, await projectWrite(host, "mark", { path }));
   } catch (e) {
     const now = byHost[host];
     if (now && !listed) {
@@ -198,12 +215,12 @@ export async function markProject(host: string, path: string): Promise<void> {
 }
 
 export async function unmarkProject(host: string, path: string): Promise<void> {
-  took(host, await call(host, "projects/unmark", { path }));
+  took(host, await projectWrite(host, "unmark", { path }));
 }
 
 /** Done (runs the teardown), retry, force-done, reopen. */
 export async function projectAction(host: string, path: string, action: "done" | "retry" | "force-done" | "reopen"): Promise<void> {
-  took(host, await call(host, "projects/status", { path, action }));
+  took(host, await projectWrite(host, "status", { path, action }));
 }
 
 export function checkSlug(host: string, parent: string, prompt: string, slug: string): Promise<SlugCheck> {
@@ -212,7 +229,11 @@ export function checkSlug(host: string, parent: string, prompt: string, slug: st
 }
 
 export async function newSubproject(host: string, req: SubprojectReq): Promise<SubprojectRes> {
-  const res: SubprojectRes = await call(host, "projects/new", req);
+  const res: SubprojectRes = await orOld(
+    host,
+    () => gql(host, NewSubprojectDocument, { body: req }).then((d) => routeShape<SubprojectRes>(d.dun.v1.newSubproject, [])),
+    () => call(host, "projects/new", req),
+  );
   void refreshProjects(host, true);
   return res;
 }

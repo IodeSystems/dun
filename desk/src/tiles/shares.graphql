@@ -1,0 +1,65 @@
+# The shares and providers writes (tiles/shares.ts): POST /providers/bless
+# and PUT, DELETE /shares/use as gat mutations, where the path serves /api/.
+
+fragment BlessAnswerFields on dun_BlessAnswer {
+  agent {
+    blessed
+    name
+    noZdr
+  }
+  message
+  provider {
+    active
+    at
+    blessed
+    blessedModels
+    key
+    kind
+    local
+    name
+    zdr
+  }
+}
+
+mutation BlessProvider($body: dun_BlessRequestInput!) {
+  dun {
+    v1 {
+      blessProvider(body: $body) {
+        ...BlessAnswerFields
+      }
+    }
+  }
+}
+
+fragment ShareUseFields on dun_ShareUse {
+  agent
+  host
+  id
+  kind
+  mode
+  name
+  on
+  path
+  scope
+  session
+}
+
+mutation UseShare($body: dun_ShareUseReqInput!) {
+  dun {
+    v1 {
+      useShare(body: $body) {
+        ...ShareUseFields
+      }
+    }
+  }
+}
+
+mutation StopShare($body: dun_ShareUseReqInput!) {
+  dun {
+    v1 {
+      stopShare(body: $body) {
+        ...ShareUseFields
+      }
+    }
+  }
+}

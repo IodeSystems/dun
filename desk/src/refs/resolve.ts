@@ -10,6 +10,8 @@
 import { useEffect, useSyncExternalStore } from "react";
 import { hostPath } from "../hosts";
 import { gwFetch } from "../net";
+import { gql, orOld, routeShape } from "../gql/client";
+import { ResolveRefsDocument } from "../gql/graphql";
 import { candKey, type Cand } from "./scan";
 
 export type Kind = "image" | "html" | "text" | "dir" | "other" | "app";
@@ -84,13 +86,20 @@ async function ask(host: string, cwd: string, cands: Cand[]) {
   const items = cands.map((c) => (c.kind === "url" ? { url: c.url } : { path: c.path }));
   let answers: Answer[] = [];
   try {
-    const r = await gwFetch(hostPath(host, "resolve"), {
-      method: "POST",
-      credentials: "same-origin",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ cwd, items }),
-    });
-    if (r.ok) answers = ((await r.json()).items ?? []) as Answer[];
+    // The mutation resolveRefs where the path serves /api/ (it opens previews), else POST /resolve.
+    answers = await orOld(
+      host,
+      () => gql(host, ResolveRefsDocument, { body: { cwd, items } }).then((d) => routeShape<Answer[]>(d.dun.v1.resolveRefs?.items ?? [], ["mtime", "port", "size"])),
+      async () => {
+        const r = await gwFetch(hostPath(host, "resolve"), {
+          method: "POST",
+          credentials: "same-origin",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ cwd, items }),
+        });
+        return r.ok ? (((await r.json()).items ?? []) as Answer[]) : [];
+      },
+    );
   } catch {
     /* the host could not be reached: no, for now */
   }

@@ -16,6 +16,8 @@
 
 import { gwFetch } from "../net";
 import { hostPath, tilde } from "../hosts";
+import { gql, orOld, routeShape } from "../gql/client";
+import { BlessProviderDocument, EditModelDocument, SetupModelDocument, StopShareDocument, UseShareDocument } from "../gql/graphql";
 import type { Ask } from "../relay/log";
 import type { HostMCP } from "./hostwin";
 
@@ -164,8 +166,20 @@ export interface UseBody {
   mode?: "scripted" | "inline";
 }
 
-export const putUse = (host: string, b: UseBody): Promise<ShareUse> => call(host, "shares/use", "PUT", b);
-export const stopUse = (host: string, b: UseBody): Promise<ShareUse> => call(host, "shares/use", "DELETE", b);
+/** PUT /shares/use: the mutation useShare where the path serves /api/, else the route. */
+export const putUse = (host: string, b: UseBody): Promise<ShareUse> =>
+  orOld(
+    host,
+    () => gql(host, UseShareDocument, { body: b }).then((d) => routeShape<ShareUse>(d.dun.v1.useShare, [])),
+    () => call(host, "shares/use", "PUT", b),
+  );
+/** DELETE /shares/use: the mutation stopShare where the path serves /api/, else the route. */
+export const stopUse = (host: string, b: UseBody): Promise<ShareUse> =>
+  orOld(
+    host,
+    () => gql(host, StopShareDocument, { body: b }).then((d) => routeShape<ShareUse>(d.dun.v1.stopShare, [])),
+    () => call(host, "shares/use", "DELETE", b),
+  );
 
 /**
  * A model another host shares, as dun's model on host: the provider is
@@ -174,7 +188,11 @@ export const stopUse = (host: string, b: UseBody): Promise<ShareUse> => call(hos
  */
 export async function adoptSharedModel(host: string, id: string, model: string): Promise<void> {
   await putUse(host, { kind: "provider", id });
-  await call(host, "setup-model", "POST", { provider: id, model });
+  await orOld(
+    host,
+    () => gql(host, SetupModelDocument, { body: { provider: id, model } }),
+    () => call(host, "setup-model", "POST", { provider: id, model }),
+  );
 }
 
 /**
@@ -199,7 +217,11 @@ export interface ModelEdit {
 
 /** POST /edit-model: a saved provider's model, URL or key, made dun's model on host. A refusal throws the gateway's words. The reply echoes no key. */
 export async function editModel(host: string, e: ModelEdit): Promise<{ provider: string; model: string; keySet: boolean }> {
-  return call(host, "edit-model", "POST", e);
+  return orOld(
+    host,
+    () => gql(host, EditModelDocument, { body: e }).then((d) => routeShape<{ provider: string; model: string; keySet: boolean }>(d.dun.v1.editModel, [])),
+    () => call(host, "edit-model", "POST", e),
+  );
 }
 
 // ---- the approval
@@ -375,13 +397,22 @@ export interface HostProvider {
 
 /** POST /providers/bless: the person's blessing of a provider (model "" the whole of it), or unblessing (the whole provider: every blessing of it). */
 export async function bless(host: string, provider: string, blessed: boolean, model = ""): Promise<HostProvider> {
-  const j = await call(host, "providers/bless", "POST", { provider, model, blessed });
+  const j = await blessCall(host, { provider, model, blessed });
   return j?.provider as HostProvider;
+}
+
+/** POST /providers/bless: the mutation blessProvider where the path serves /api/, else the route. */
+function blessCall(host: string, b: { provider?: string; model?: string; agent?: string; blessed: boolean }): Promise<any> {
+  return orOld(
+    host,
+    () => gql(host, BlessProviderDocument, { body: b }).then((d) => routeShape<any>(d.dun.v1.blessProvider, [])),
+    () => call(host, "providers/bless", "POST", b),
+  );
 }
 
 /** POST /providers/bless {agent}: the person's blessing of an agent other than dun (its starts go unasked, "no ZDR · blessed"), or unblessing it (agents/zdr.ts). */
 export async function blessAgent(host: string, agent: string, blessed: boolean): Promise<{ name: string; noZdr: string; blessed: boolean }> {
-  const j = await call(host, "providers/bless", "POST", { agent, blessed });
+  const j = await blessCall(host, { agent, blessed });
   return j?.agent;
 }
 

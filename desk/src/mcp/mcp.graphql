@@ -1,0 +1,32 @@
+# The MCP panel's saves (mcp/mcp.ts): PUT /mcp/{global,project,session} as
+# gat mutations, where the path serves /api/.
+
+mutation SetMcpGlobal($body: dun_McpScopeArgsInput!) {
+  dun {
+    v1 {
+      setMCPGlobal(body: $body) {
+        saved
+      }
+    }
+  }
+}
+
+mutation SetMcpProject($body: dun_McpScopeArgsInput!) {
+  dun {
+    v1 {
+      setMCPProject(body: $body) {
+        saved
+      }
+    }
+  }
+}
+
+mutation SetMcpSession($body: dun_McpScopeArgsInput!) {
+  dun {
+    v1 {
+      setMCPSession(body: $body) {
+        saved
+      }
+    }
+  }
+}
