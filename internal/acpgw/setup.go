@@ -11,8 +11,15 @@ package acpgw
 // start that failed, a socket that does not answer, not running), or the
 // dund that answers is too old to keep the model (its model_subscribe is
 // refused). The action is Set up (install the managed dun when the host
-// has none, then start dund) or, for an old dund, Restart (ask it to move
-// onto the host's dun at its next quiet moment).
+// has none or its dun is too old for this gateway, then start dund with
+// it, or move an old dund onto it) or, for an old dund whose fix is the
+// host's dun, Restart (ask it to move onto the host's dun at its next
+// quiet moment). The host's dun is too old (dunOld) when its `dund wake`
+// has no --start, or when it is the old dund's own version: Restart onto
+// it cannot help. /updates, /updates/… and /term/ are served too, so a
+// person who reached the host can always update the gateway or open a
+// shell (Carl 2026-12-28: "we shouldn't have a connection, upgrade, and
+// then lose the connection").
 //
 // With dun installed and dund not running (stopped, or a socket left that
 // does not answer) the gateway starts dund itself, the start Set up runs
@@ -20,7 +27,8 @@ package acpgw
 // 2026-12-23): once per time dund is down. A start that fails is setup
 // mode "failed" with Try again, and the gateway does not try again by
 // itself until dund has been up. No dun (Set up installs it) and an old
-// dund (Restart) wait for the person.
+// dund (Restart) and a host's dun too old to start it (Set up installs
+// the managed dun) wait for the person.
 //
 // When dund is usable again the gateway leaves setup mode on its own: the
 // model follower subscribes, the desks still connected are pushed the
@@ -48,6 +56,9 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"os"
+	"os/exec"
+	"strings"
 	"sync"
 	"time"
 
@@ -59,9 +70,11 @@ import (
 type DundStatus struct {
 	Up   bool   `json:"up"`
 	Host string `json:"host"`
-	// Problem, when it is not up: "missing" (no dun on the host), "failed"
-	// (the action did not work: Error), "old" (it answers, too old to keep
-	// the model), "unreachable" (its socket is there and does not answer),
+	// Problem, when it is not up: "missing" (no dun on the host), "olddun"
+	// (the host's dun is too old for this gateway: Set up installs the
+	// managed dun), "failed" (the action did not work: Error), "old" (dund
+	// answers, too old to keep the model; Restart moves it onto the host's
+	// dun), "unreachable" (its socket is there and does not answer),
 	// "stopped" (it is not running).
 	Problem string `json:"problem,omitempty"`
 	Say     string `json:"say,omitempty"`    // the headline: "dund isn't running on hz"
@@ -109,6 +122,8 @@ type setupHub struct {
 	// What the follower did, counted for the tests: its looks at dund,
 	// the ones a socket event woke, and the starts of dund run.
 	looks, sockWakes, starts int
+	// probes: `dund wake --help`'s verdict per dun file (dunCanStart).
+	probes map[string]bool
 }
 
 var (
@@ -315,9 +330,12 @@ func (s *Server) setupStatusOf(ctx context.Context) *DundStatus {
 	st.Say = "dund isn't running on " + s.Name
 	st.Action = "setup"
 	st.State = state
+	dun, tooOld := s.setupDun(ctx, old && up)
 	if old && up {
 		st.Say = "dund is older than this gateway on " + s.Name
-		st.Action = "restart"
+		if !tooOld {
+			st.Action = "restart"
+		}
 	}
 	switch {
 	case state == "installing":
@@ -327,13 +345,24 @@ func (s *Server) setupStatusOf(ctx context.Context) *DundStatus {
 		st.Detail = "Starting dund."
 	case state == "restarting":
 		st.Detail = "dund moves onto " + s.dunTarget(ctx) + " once nothing is busy."
+	case tooOld:
+		// Before a failure: what failed was the old dun, and Set up's
+		// install is the fix. A failed install shows as its Error.
+		st.Problem, st.Error = "olddun", lastErr
+		st.Detail = "This host's dun (" + orUnknown(s.dunVersionOf(ctx, dun)) + ") is older than this gateway needs."
+		if s.canInstallDun() {
+			st.Detail += " Set up installs dun for this gateway from its signed release and starts it."
+		} else {
+			st.Action = ""
+			st.Detail += " This gateway has no release to install one from: update dun on " + s.Name + ", then refresh."
+		}
 	case lastErr != "":
 		st.Problem, st.Error = "failed", lastErr
 		st.Detail = map[string]string{"setup": "dund did not start.", "restart": "dund did not restart."}[st.Action]
 	case old && up:
 		st.Problem = "old"
 		st.Detail = "dund " + orUnknown(oldVer) + " does not keep the host's model: restart it onto " + s.dunTarget(ctx) + "."
-	case s.dunAgent(ctx) == nil:
+	case dun == nil:
 		st.Problem = "missing"
 		if s.canInstallDun() {
 			st.Detail = "dun isn't installed here. Set up installs it from its signed release, then starts dund."
@@ -351,9 +380,10 @@ func (s *Server) setupStatusOf(ctx context.Context) *DundStatus {
 	return st
 }
 
-// dunTarget names the host's dun: its version, else "the host's dun".
+// dunTarget names the dun an old dund moves onto (setupDun): its version,
+// else "the host's dun".
 func (s *Server) dunTarget(ctx context.Context) string {
-	if a := s.dunAgent(ctx); a != nil {
+	if a, _ := s.setupDun(ctx, true); a != nil {
 		if v := s.dunVersionOf(ctx, a); v != "" {
 			return "dun " + v
 		}
@@ -370,6 +400,88 @@ func (s *Server) dunVersionOf(ctx context.Context, a *Agent) string {
 		}
 	}
 	return ""
+}
+
+// setupDun is the dun Set up starts dund with (or moves an old dund onto,
+// oldUp): the host's dun (dunAgent), or the managed dun when the host's
+// is too old (dunOld) and the managed one is installed and is not. tooOld:
+// a is too old, and Set up installs the managed dun. nil: no dun.
+func (s *Server) setupDun(ctx context.Context, oldUp bool) (a *Agent, tooOld bool) {
+	a = s.dunAgent(ctx)
+	if a == nil || !s.dunOld(ctx, a, oldUp) {
+		return a, false
+	}
+	if m := s.agent(ManagedDunID); m != nil && !m.isGone() && m != a && !s.dunOld(ctx, m, oldUp) {
+		return m, false
+	}
+	return a, true
+}
+
+// dunOld: the host's dun a is too old for this gateway, so Set up installs
+// the managed dun: its `dund wake` has no --start (every release before
+// the gateway's setup mode), or the dund that answers is old (oldUp) and
+// is a's own version, so Restart onto a would bring back the same dund.
+// The managed dun too old is updated by Set up's install.
+func (s *Server) dunOld(ctx context.Context, a *Agent, oldUp bool) bool {
+	return (oldUp && s.oldDundIs(ctx, a)) || !s.dunCanStart(ctx, a)
+}
+
+// oldDundIs: the old dund that answers is a's version.
+func (s *Server) oldDundIs(ctx context.Context, a *Agent) bool {
+	s.setup.mu.Lock()
+	ov := s.setup.oldVer
+	s.setup.mu.Unlock()
+	v := s.dunVersionOf(ctx, a)
+	return v != "" && strings.TrimPrefix(v, "v") == strings.TrimPrefix(ov, "v")
+}
+
+// dunCanStart: a's `dund wake` takes --start, by its own help (`dun dund
+// wake --help` names the flag), asked once per file. A dun that cannot be
+// asked (it does not run, or its help hangs) is not judged old: the start
+// says what is wrong.
+func (s *Server) dunCanStart(ctx context.Context, a *Agent) bool {
+	a.mu.Lock()
+	command := a.cfg.Command
+	env := cleanEnv(os.Environ())
+	for k, v := range a.cfg.Env {
+		env = append(env, k+"="+v)
+	}
+	a.mu.Unlock()
+	path, err := exec.LookPath(command)
+	if err != nil {
+		return true
+	}
+	key := path + "\x00" + fileState(path)
+	h := &s.setup
+	h.mu.Lock()
+	ok, seen := h.probes[key]
+	h.mu.Unlock()
+	if seen {
+		return ok
+	}
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, path, "dund", "wake", "--help")
+	cmd.Env, cmd.Dir = env, "/"
+	out, err := cmd.CombinedOutput()
+	var ee *exec.ExitError
+	if err != nil && !errors.As(err, &ee) {
+		return true // not run: not a verdict
+	}
+	if ctx.Err() != nil {
+		return true
+	}
+	ok = strings.Contains(string(out), "--start")
+	h.mu.Lock()
+	if h.probes == nil {
+		h.probes = map[string]bool{}
+	}
+	h.probes[key] = ok
+	h.mu.Unlock()
+	if !ok {
+		s.Logf("dun-acp: %s (%s) has no `dund wake --start`: older than this gateway; Set up installs the managed dun", a.Name, path)
+	}
+	return ok
 }
 
 // canInstallDun: Set up can install the managed dun (detection is on and
@@ -492,19 +604,30 @@ func (s *Server) startSetup(ctx context.Context) error {
 	if up && !old {
 		return nil
 	}
+	restart := false
+	if up && old {
+		// Restart onto the host's dun, unless it is too old (dunOld):
+		// then Set up installs the managed dun and moves dund onto it.
+		a, tooOld := s.setupDun(ctx, true)
+		restart = a != nil && !tooOld
+	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if h.state != "" {
 		return nil
 	}
 	h.err = ""
-	if up && old {
+	if restart {
 		h.state = "restarting"
 		go s.runSetup(func(ctx context.Context) error { return s.restartOld(ctx, sock) })
 	} else {
 		h.state = "starting"
 		h.starts++
-		go s.runSetup(s.setupOnce)
+		oldSock := ""
+		if up && old {
+			oldSock = sock
+		}
+		go s.runSetup(func(ctx context.Context) error { return s.setupOnce(ctx, oldSock) })
 	}
 	h.changedLocked()
 	return nil
@@ -525,10 +648,12 @@ func (s *Server) autoStart() {
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	a := s.dunAgent(ctx)
+	a, tooOld := s.setupDun(ctx, false)
 	cancel()
-	if a == nil {
-		return // no dun: Set up installs it, at the person's word
+	if a == nil || tooOld {
+		// No dun, or one too old to start dund: Set up installs the
+		// managed dun, at the person's word.
+		return
 	}
 	h.mu.Lock()
 	if h.state != "" || h.tried || h.old || h.err != "" {
@@ -566,21 +691,43 @@ func (s *Server) runSetup(do func(context.Context) error) {
 	s.setup.kick()
 }
 
-// setupOnce is Set up: install the managed dun when the host has none,
-// then start dund with it and wait for it to answer.
-func (s *Server) setupOnce(ctx context.Context) error {
-	a := s.dunAgent(ctx)
-	if a == nil {
+// setupOnce is Set up: install the managed dun when the host has none or
+// its dun is too old for this gateway (dunOld), then start dund with it
+// and wait for it to answer; with an old dund at oldSock, ask that dund to
+// move onto it instead.
+func (s *Server) setupOnce(ctx context.Context, oldSock string) error {
+	a, tooOld := s.setupDun(ctx, oldSock != "")
+	if a == nil || tooOld {
+		v := ""
+		if a != nil {
+			v = orUnknown(s.dunVersionOf(ctx, a))
+		}
 		if !s.canInstallDun() {
+			if a != nil {
+				return fmt.Errorf("this host's dun (%s) is older than this gateway needs, and this gateway has no release to install one from", v)
+			}
 			return fmt.Errorf("dun isn't installed on %s, and this gateway has no release to install it from", s.Name)
+		}
+		if a != nil {
+			s.Logf("dun-acp: this host's dun %s is older than this gateway needs: installing the managed dun", v)
 		}
 		s.setState("installing")
 		if err := s.installNow(); err != nil {
 			return err
 		}
-		if a = s.dunAgent(ctx); a == nil {
+		if a = s.agent(ManagedDunID); a == nil || a.isGone() {
 			return errors.New("dun was installed, and the gateway does not find it")
 		}
+		if !s.dunCanStart(ctx, a) {
+			return fmt.Errorf("the managed dun %s has no `dund wake --start` either: this gateway is newer than its channel's dun", orUnknown(s.dunVersionOf(ctx, a)))
+		}
+		if oldSock != "" && s.oldDundIs(ctx, a) {
+			return fmt.Errorf("the managed dun %s is the old dund's own version: this gateway is newer than its channel's dun", orUnknown(s.dunVersionOf(ctx, a)))
+		}
+	}
+	if oldSock != "" {
+		s.setState("restarting")
+		return s.restartOld(ctx, oldSock)
 	}
 	return s.startDund(ctx, a)
 }
@@ -595,10 +742,11 @@ func (s *Server) startDund(ctx context.Context, a *Agent) error {
 	return s.waitUsable(ctx, setupStartWait, func(up bool) bool { return up }, "dund did not answer after it was started ("+line+")")
 }
 
-// restartOld is Restart: ask the old dund at sock to move onto the host's
-// dun at its next quiet moment, then wait for the follower to find it new.
+// restartOld is Restart: ask the old dund at sock to move onto the dun
+// Set up uses (setupDun) at its next quiet moment, then wait for the
+// follower to find it new.
 func (s *Server) restartOld(ctx context.Context, sock string) error {
-	a := s.dunAgent(ctx)
+	a, _ := s.setupDun(ctx, true)
 	if a == nil {
 		return fmt.Errorf("no dun on %s to restart dund onto", s.Name)
 	}

@@ -13,6 +13,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -23,6 +25,7 @@ import (
 	"github.com/gorilla/websocket"
 	"github.com/iodesystems/dun/internal/ctl"
 	"github.com/iodesystems/dun/internal/dund"
+	"github.com/iodesystems/dun/internal/update"
 	"github.com/iodesystems/dun/proto"
 	"github.com/iodesystems/std/testwait"
 )
@@ -33,12 +36,15 @@ import (
 // as `dun dund serve` is started; its pid goes beside the socket. The
 // served dund ends when the test that started it lets go of
 // $ACPGW_FAKE_DUND_LOCK (its flock), or is killed. $ACPGW_FAKE_DUND_FAIL
-// makes the wake fail with that message.
+// makes the wake fail with that message. $ACPGW_FAKE_DUN_NOSTART makes it
+// a dun from before --start (every tagged release before setup mode): its
+// help has no --start, and --start is cobra's unknown flag.
 const (
 	fakeDundSockEnv  = "ACPGW_FAKE_DUND_SOCK"
 	fakeDundLockEnv  = "ACPGW_FAKE_DUND_LOCK"
 	fakeDundFailEnv  = "ACPGW_FAKE_DUND_FAIL"
 	fakeDundServeEnv = "ACPGW_FAKE_DUND_SERVE"
+	fakeNoStartEnv   = "ACPGW_FAKE_DUN_NOSTART"
 )
 
 func init() {
@@ -61,8 +67,26 @@ func websocketDial(hs *httptest.Server, agent string) (*websocket.Conn, *http.Re
 	return websocket.DefaultDialer.Dial(u, http.Header{"Authorization": {"Bearer tok"}})
 }
 
-// fakeDundWake is the fake dun's `dund wake --start`.
+// fakeDundWake is the fake dun's `dund wake [--start|--help]`.
 func fakeDundWake(args []string) {
+	if f := os.Getenv(fakeStartsEnv); f != "" { // as TestMain logs the fake agent's starts
+		if fh, err := os.OpenFile(f, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600); err == nil {
+			fmt.Fprintf(fh, "%d dund %s\n", os.Getpid(), strings.Join(args, " "))
+			fh.Close()
+		}
+	}
+	noStart := os.Getenv(fakeNoStartEnv) != ""
+	if slices.Contains(args, "--help") {
+		fmt.Println("start dund when its last stop left work to resume\n\nUsage:\n  dun dund wake [flags]\n\nFlags:\n  -h, --help    help for wake")
+		if !noStart {
+			fmt.Println("      --start   start dund even when nothing waits for it")
+		}
+		return
+	}
+	if noStart && slices.Contains(args, "--start") {
+		fmt.Fprintln(os.Stderr, "Error: unknown flag: --start")
+		os.Exit(1)
+	}
 	if msg := os.Getenv(fakeDundFailEnv); msg != "" {
 		fmt.Fprintln(os.Stderr, msg)
 		os.Exit(1)
@@ -316,7 +340,6 @@ func inSetupMode(t *testing.T, hs *httptest.Server, problem string) DundStatus {
 		`mutation { dun { v1 { cleanupSessions { removed } } } }`,
 		`mutation { dun { v1 { stopLoop(body: {agent: "dun", sessionId: "x"}) { stopped } } } }`,
 		`query { dun { v1 { usageSession(session: "x") { rounds } } } }`,
-		`query { dun { v1 { updates { available } } } }`,
 		`mutation { dun { v1 { upgradeHost { turns } } } }`,
 		`mutation { dun { v1 { refreshAgents { host } } } }`,
 		`mutation { dun { v1 { denyTrust(body: {id: "x"}) { id } } } }`,
@@ -327,6 +350,20 @@ func inSetupMode(t *testing.T, hs *httptest.Server, problem string) DundStatus {
 		if _, msg, code := opFields(t, hs, doc, nil); code != http.StatusServiceUnavailable || !strings.Contains(msg, "setup mode") {
 			t.Fatalf("%s in setup mode: %d %s", doc, code, msg)
 		}
+	}
+	// The way out is served: the updates (404 here: update checks off, as
+	// outside setup mode), the shells (an unknown id's 404), unauthorized
+	// as ever with no token.
+	for _, p := range []string{"/updates", "/term/shell?id=x"} {
+		if code, h, body := get(t, hs, p, nil); code == http.StatusServiceUnavailable || h.Get("X-Dun-Setup") != "" {
+			t.Fatalf("%s in setup mode: %d %s", p, code, body)
+		}
+		if code, _, body := get(t, hs, p, http.Header{"Authorization": {"-"}}); code != http.StatusUnauthorized {
+			t.Fatalf("%s with no token in setup mode: %d %s", p, code, body)
+		}
+	}
+	if _, msg, code := opFields(t, hs, `query { dun { v1 { updates { available } } } }`, nil); code == http.StatusServiceUnavailable || strings.Contains(msg, "setup mode") {
+		t.Fatalf("the query updates in setup mode: %d %s", code, msg)
 	}
 	// The subscriptions too: refused at subscribe, so the desk keeps
 	// ACP's pushes (apisubs.go).
@@ -591,6 +628,7 @@ func TestSetupInstallsDunThenStartsDund(t *testing.T) {
 // answers Hello, takes model_subscribe for a session's command and
 // refuses it, and takes an Upgrade.
 type oldDund struct {
+	ver      string // its build, in Hello
 	ln       net.Listener
 	mu       sync.Mutex
 	subs     int
@@ -599,11 +637,17 @@ type oldDund struct {
 
 func newOldDund(t *testing.T, sock string) *oldDund {
 	t.Helper()
+	return newOldDundOf(t, sock, "v0.25.0-585")
+}
+
+// newOldDundOf is an old dund of build ver.
+func newOldDundOf(t *testing.T, sock, ver string) *oldDund {
+	t.Helper()
 	ln, err := net.Listen("unix", sock)
 	if err != nil {
 		t.Fatal(err)
 	}
-	o := &oldDund{ln: ln, upgrades: make(chan proto.Upgrade, 4)}
+	o := &oldDund{ver: ver, ln: ln, upgrades: make(chan proto.Upgrade, 4)}
 	t.Cleanup(func() { ln.Close() })
 	go func() {
 		for {
@@ -630,7 +674,7 @@ func (o *oldDund) serve(c net.Conn) {
 		var ev proto.Event
 		switch p := cmd.Payload.(type) {
 		case *proto.Hello:
-			ev = proto.NewEvent(&proto.HelloReply{Version: "v0.25.0-585", Coordinated: true, Upgradable: true})
+			ev = proto.NewEvent(&proto.HelloReply{Version: o.ver, Coordinated: true, Upgradable: true})
 		case *proto.Upgrade:
 			o.upgrades <- *p
 			ev = proto.NewEvent(&proto.Ack{})
@@ -712,5 +756,151 @@ func TestNoSetupModeWithoutRequire(t *testing.T) {
 	}
 	if code, _, _ := get(t, hs, "/setup", nil); code != http.StatusNotFound {
 		t.Fatalf("/setup: %d", code)
+	}
+}
+
+// detSetupGW is a gateway with detection on that requires dund at h: its
+// agents.json dun is the test binary at version, from before --start
+// when noStart; the managed dun comes from rel at v0.26.0, its starts
+// logged to the file it returns.
+func detSetupGW(t *testing.T, h *fakeDundHost, version string, noStart bool) (*detGW, *Managed, string) {
+	t.Helper()
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	uh, home := t.TempDir(), t.TempDir()
+	starts := filepath.Join(t.TempDir(), "starts")
+	rel := newRelease(t)
+	rel.publish(t, "v0.26.0", starts, nil)
+	m := rel.managed(t, filepath.Join(home, "agents"), home)
+	env := map[string]string{fakeAgentEnv: "1", fakeNameEnv: "dun", fakeVersionEnv: version}
+	if noStart {
+		env[fakeNoStartEnv] = "1"
+	}
+	yes := true
+	cfg := Config{Agents: map[string]AgentConfig{"dun": {Command: exe, Args: []string{"acp"}, Dun: &yes, Env: env}}}
+	g := newDetGW(t, cfg, home, uh, filepath.Join(uh, "empty"), m)
+	g.s.Name = "hz"
+	g.s.msg.dund = h.dund
+	g.s.msg.dundAt = func() string { return h.sock }
+	g.s.requireDund()
+	g.s.startModel()
+	t.Cleanup(func() { g.s.msg.close(); followerDone(t, g.s) }) // before newDetGW's close
+	return g, m, starts
+}
+
+// The incident of 2026-12-28: a new gateway, the host's dun a release
+// from before `dund wake --start`, dund not running. The gateway does not
+// run a start that cannot work; setup mode names the host's dun as too
+// old and Set up as the fix; Set up installs the managed dun and starts
+// dund with it.
+func TestSetupInstallsDunOverOneTooOld(t *testing.T) {
+	fastModel(t)
+	h := newFakeDundHost(t)
+	g, m, starts := detSetupGW(t, h, "v0.25.0", true)
+
+	var st DundStatus
+	testwait.Until(t, "setup mode for the old dun", 0, func() bool {
+		st = agentsOf(t, g.hs).Dund.orZero()
+		return st.Problem == "olddun"
+	})
+	inSetupMode(t, g.hs, "olddun")
+	if want := "This host's dun (v0.25.0) is older than this gateway needs. Set up installs dun for this gateway from its signed release and starts it."; st.Detail != want || st.Error != "" {
+		t.Fatalf("the old dun's words: %+v, want %q", st, want)
+	}
+	if _, _, n := g.s.counts(); n != 0 {
+		t.Fatalf("starts of dund with a dun that cannot start it: %d, want 0", n)
+	}
+
+	if code, body := post(t, g.hs, "/setup"); code != 200 {
+		t.Fatalf("POST /setup: %d %s", code, body)
+	}
+	waitSetup(t, g.hs, "up", func(st DundStatus) bool { return st.Up })
+	if v, _, ok := m.Current(); !ok || v != "v0.26.0" {
+		t.Fatalf("the managed dun: %q %v", v, ok)
+	}
+	b, _ := os.ReadFile(starts)
+	if !strings.Contains(string(b), "dund wake --start") {
+		t.Fatalf("the managed dun's runs: %q, want its dund wake --start", b)
+	}
+	if code, _, body := get(t, g.hs, "/model", nil); code != 200 {
+		t.Fatalf("/model: %d %s", code, body)
+	}
+}
+
+// A new gateway and an old dund (its model_subscribe refused) of the
+// host's dun's own version: Restart onto that dun cannot help, so it is
+// not offered. Set up installs the managed dun and asks the old dund to
+// move onto it.
+func TestSetupOldDundOfTheHostsDun(t *testing.T) {
+	fastModel(t)
+	h := newFakeDundHost(t)
+	old := newOldDundOf(t, h.sock, "v0.25.0")
+	g, m, _ := detSetupGW(t, h, "v0.25.0", false)
+
+	var st DundStatus
+	testwait.Until(t, "setup mode for the old dund", 0, func() bool {
+		st = agentsOf(t, g.hs).Dund.orZero()
+		return st.Problem == "olddun"
+	})
+	if st.Action != "setup" || st.Say != "dund is older than this gateway on hz" || !strings.Contains(st.Detail, "This host's dun (v0.25.0) is older than this gateway needs. Set up installs dun") {
+		t.Fatalf("an old dund of the host's dun: %+v", st)
+	}
+
+	if code, body := post(t, g.hs, "/setup"); code != 200 {
+		t.Fatalf("POST /setup: %d %s", code, body)
+	}
+	u := testwait.Recv(t, "the upgrade asked of the old dund", 0, old.upgrades)
+	if want := m.DunPath("v0.26.0"); u.Exe != want {
+		t.Fatalf("the old dund moved onto %+v, want %s", u, want)
+	}
+	old.ln.Close()
+	os.Remove(h.sock)
+	realDund(t, h.sock)
+	waitSetup(t, g.hs, "up", func(st DundStatus) bool { return st.Up })
+	if code, _, body := get(t, g.hs, "/model", nil); code != 200 {
+		t.Fatalf("/model after the move: %d %s", code, body)
+	}
+}
+
+// In setup mode the person can still update the gateway and open a shell
+// on the host: /updates, /updates/self and /term/ answer as they do
+// outside it.
+func TestSetupModeServesUpdatesAndShells(t *testing.T) {
+	t.Setenv("SHELL", "/bin/sh")
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	fastModel(t)
+	h := newFakeDundHost(t)
+	t.Setenv(fakeDundFailEnv, "dund: cannot start here")
+	s, hs := setupGW(t, h)
+	waitSetup(t, hs, "failed", func(st DundStatus) bool { return st.Problem == "failed" })
+
+	ran := make(chan struct{}, 2)
+	rel := newRelease(t)
+	rel.publish(t, "v0.26.0", "", nil)
+	c := &update.Checker{ManifestURL: rel.srv.URL + "/dun-manifest.json", Keys: []update.PublicKey{rel.pub}, Home: s.Home, Fetch: &update.Fetcher{AllowHTTP: true}}
+	s.EnableUpdates(&Updates{Checker: c, Platform: update.Platform(runtime.GOOS, runtime.GOARCH), Env: cleanEnv(os.Environ()),
+		RunSelf: func() error { ran <- struct{}{}; return nil }})
+	if code, _, body := get(t, hs, "/updates", nil); code != 200 || !strings.Contains(body, `"self"`) {
+		t.Fatalf("/updates in setup mode: %d %s", code, body)
+	}
+	if a := agentsOf(t, hs); a.Updates == nil || a.Dund.orZero().Up {
+		t.Fatalf("/agents in setup mode carries the updates' summary: %+v %+v", a.Updates, a.Dund)
+	}
+	if code, body := post(t, hs, "/updates/self"); code != 200 {
+		t.Fatalf("POST /updates/self in setup mode: %d %s", code, body)
+	}
+	testwait.Recv(t, "dun-acp's own update, started from setup mode", 0, ran)
+	if _, msg, code := opFields(t, hs, `mutation { dun { v1 { updateSelf { available } } } }`, nil); code != 200 {
+		t.Fatalf("the mutation updateSelf in setup mode: %d %s", code, msg)
+	}
+	testwait.Recv(t, "dun-acp's own update, by the mutation", 0, ran)
+
+	shellTest(t, hs, "", home)
+	shellTest(t, hs, "/h/hz", home)
+	if code, _, _ := get(t, hs, "/sessions", nil); code != http.StatusServiceUnavailable {
+		t.Fatalf("/sessions, still in setup mode: %d", code)
 	}
 }

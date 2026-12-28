@@ -13664,3 +13664,37 @@ the parent." (docs/asks.md "Not done until a step is")
   dun moving the ask when the step ended, and "waiting on step N" desk
   words. A second path for what the parent does with its own tools.
 
+
+## Setup mode always leaves a way out (Carl 2026-12-28)
+
+Carl's remote work Mac updated dun-acp from v0.26.0-rc.2.dev.682 to that
+day's dev build and became unreachable; dun was the only way in. Carl:
+"we shouldn't have a connection, upgrade, and then lose the connection."
+Reproduced on Linux: a new gateway with the host's dun a tagged release
+(no `dund wake --start`) and dund not running is setup mode `failed`
+("unknown flag: --start"), and Set up runs the same start again; with an
+old dund of the host's dun's version running, Restart moves it onto the
+same version. In both, `/sessions`, `/term/` and `/updates` answered 503.
+(docs/dun-acp.md "Setup mode: a gateway needs dund")
+
+- **Replaces** the rule that setup mode serves only `/agents`, `/hosts`,
+  `/setup` and `/api/`'s setup ops. `/updates`, `/updates/…` and `/term/`
+  are served too, gated as ever, with the update ops, and `/agents`
+  carries the updates' summary. None needs dund. The rest still answer
+  503.
+- **A dun too old for the gateway is Set up's to fix**, as no dun is:
+  Set up installs the managed dun (the `agents install dun` path: signed
+  release, same checks) and starts dund with it, or moves the old dund
+  onto it. Too old: its `dund wake --help` does not name `--start`, or
+  the old dund that answers is its own version. Problem `olddun`; Restart
+  is not offered then.
+- **A flag check, not an error match.** The help names the flag; the
+  start's "unknown flag" words are cobra's and not a contract. A dun
+  whose help cannot be run is not judged old: its start says what is
+  wrong.
+- **The gateway does not install by itself.** With the host's dun too
+  old it does not run the start it knows fails; Set up waits for the
+  person, as for no dun.
+- **The words name the version installed only once it is known**: the
+  signed manifest is read at the install, so the row says "installs dun
+  for this gateway from its signed release", not a version.

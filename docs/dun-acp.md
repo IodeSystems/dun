@@ -52,28 +52,54 @@ Code: `internal/acpgw/setup.go`; tests `internal/acpgw/setup_test.go`,
   does not require dund (the package's tests) never is.
 - **What it serves.** `/agents` lists no agent and carries `dund`:
   `{up, host, problem, say, detail, error?, action?, state?, install?,
-  key}`; `problem` is `missing`, `failed`, `old`, `unreachable` or
-  `stopped`. Every other host-scoped route answers 503 with the same
-  words and `X-Dun-Setup: 1`, the ACP route included; no session's
-  process is started (a loop's, an owner's or a review's included). The
-  desk-level routes (`/hosts`, sign-in, the desk's files) are served.
+  key}`, and `updates` (the badge's summary); `problem` is `missing`,
+  `olddun`, `failed`, `old`, `unreachable` or `stopped`. `/updates`,
+  `/updates/…` and `/term/` are served, gated as ever, with their ops
+  (`updates`, `checkUpdates`, `runUpdate`, `setUpdateChannel`,
+  `setUpdateAuto`, `updateSelf`): the person can always update the
+  gateway or dun, or open a shell on the host (Carl 2026-12-28: "we
+  shouldn't have a connection, upgrade, and then lose the connection").
+  None needs dund: a shell is the host user's; an update's ask that dund
+  move is best effort. `/term/ws` watches an agent's terminal, and only
+  one a session's process started before setup mode is there. Every
+  other host-scoped route answers 503 with the same words and
+  `X-Dun-Setup: 1`, the ACP route included; no session's process is
+  started (a loop's, an owner's or a review's included). The desk-level
+  routes (`/hosts`, sign-in, the desk's files) are served.
   Connections a desk already holds are not cut, and a session's process
   already running is not stopped: they are refused new work at the
   routes.
 - **The one action**, `POST /setup`: **Set up** (`action: "setup"`)
   installs the managed dun from its signed release when the host has no
-  dun (as `/agents/install`), then runs `dun dund wake --start` with it
-  (`dund wake` that starts dund whatever waits) and waits for dund to
-  answer. **Restart dund** (`action: "restart"`, an old dund) asks it to
-  move onto the host's dun at its next quiet moment (`dundask.Upgrade`,
-  what `dun update` asks); a dund a service manager runs does not take
-  it, and the error says to run `dun dund service restart` on the host.
-  No dun and no release to install from: no action, and the words say
-  what to do on the host.
+  dun or its dun is too old for this gateway (as `/agents/install`),
+  then runs `dun dund wake --start` with it (`dund wake` that starts dund
+  whatever waits) and waits for dund to answer; with an old dund
+  answering, it asks that dund to move onto the managed dun instead.
+  **Restart dund** (`action: "restart"`, an old dund) asks it to move
+  onto the host's dun at its next quiet moment (`dundask.Upgrade`, what
+  `dun update` asks); a dund a service manager runs does not take it,
+  and the error says to run `dun dund service restart` on the host. No
+  dun and no release to install from: no action, and the words say what
+  to do on the host.
+- **The host's dun is too old** (`problem: "olddun"`, `dunOld`) when its
+  `dund wake` has no `--start` (its `dun dund wake --help` does not name
+  the flag; asked once per file), or when the old dund that answers is
+  the host's dun's own version (Restart onto it would bring back the
+  same dund). Every tagged release before setup mode is too old by the
+  first (Carl's work Mac, 2026-12-28: the gateway's start failed with
+  "unknown flag: --start", and Set up ran it again). Restart is not
+  offered then; Set up installs the managed dun. Once it is installed,
+  Set up and the gateway's own start use it while the host's dun stays
+  too old. The words: "This host's dun (v0.25.0) is older than this
+  gateway needs. Set up installs dun for this gateway from its signed
+  release and starts it." The version installed is the newest on the
+  gateway's channel, known once the signed manifest is read.
 - **The gateway starts dund by itself** when dun is installed and dund is
   not running (`stopped`, or `unreachable`: a socket left that does not
   answer), with the start Set up runs (`dun dund wake --start`), without
-  waiting for a click (Carl 2026-12-23). That is safe on a stale socket:
+  waiting for a click (Carl 2026-12-23), unless that dun is too old to
+  start it (`olddun`: Set up installs the managed dun, at the person's
+  word). That is safe on a stale socket:
   `dund wake` leaves alone a dund whose pidfile is alive (one stopping, or
   stuck: the start then fails after its wait), and a new `dund serve`
   claims the pidfile, then removes the stale socket before it listens.
@@ -3207,6 +3233,10 @@ That gives it:
   WebSocket, the query, the method and body, that host's token added, the
   browser's credentials and Origin removed, one hop only, 404 for an
   unknown host and 502 for one that is down.
+
+A route registered with `s.hostRoute` answers 503 in setup mode; one with
+`s.setupRoute` is served there too (`/agents`, `/setup`, `/updates`,
+`/term/`, `/api/`: "Setup mode: a gateway needs dund").
 
 The handler gates its own requests with `s.gate(w, r)`, as `serveAgents`
 does, and answers a WebSocket with the subprotocol `gate` returns. A

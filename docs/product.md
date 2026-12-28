@@ -755,7 +755,8 @@ side by side; the rest follow 1.
 9. **A gateway needs dund.** A host is useful only with a dund beside its
    gateway; dund holds the model every screen reads. A gateway with no
    dund reachable runs in setup mode only: it says so, and offers to
-   install and start dund, nothing else. A host that runs only other
+   install and start dund. Its updates and a shell on the host stay
+   served, so a host the person reached stays reachable. A host that runs only other
    agents (Claude Code, Codex) still runs dund for them.
 
 Exit: F1 and F16 pass blind; the budgets hold; the Asks view runs on the

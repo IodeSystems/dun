@@ -103,8 +103,9 @@ func (s *Server) registerOps(api huma.API, g *gat.Gateway) {
 			return answerSetup(ctx, st, e)
 		})
 
-	// Updates (GET /updates, POST /updates/<act>).
-	register(api, g, "updates", get, "What may be updated on this host (GET /updates).", false,
+	// Updates (GET /updates, POST /updates/<act>): served in setup mode,
+	// as their routes (an update is a way out of it).
+	register(api, g, "updates", get, "What may be updated on this host (GET /updates).", true,
 		func(ctx context.Context, _ *struct{}) (*out[UpdatesAnswer], error) {
 			ans, on := s.updatesAnswer(ctx)
 			if !on {
@@ -119,7 +120,7 @@ func (s *Server) registerOps(api huma.API, g *gat.Gateway) {
 		{"setUpdateAuto", "auto", "A release dun's update automatically, body.on (POST /updates/auto)."},
 		{"updateSelf", "self", "Start dun-acp's own update (POST /updates/self)."},
 	} {
-		register(api, g, u.id, post, u.summary, false,
+		register(api, g, u.id, post, u.summary, true,
 			func(ctx context.Context, in *struct{ Body *updateAct }) (*out[UpdatesAnswer], error) {
 				var b updateAct
 				if in.Body != nil {

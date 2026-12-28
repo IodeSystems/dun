@@ -181,17 +181,20 @@ func NewServer(cfg Config, token string, logf func(string, ...any)) *Server {
 	}
 	// The host-scoped routes: served here bare and at /h/<s.Name>/…,
 	// relayed to another host at /h/<host>/… (hosts.go). A new one is one
-	// line here (docs/dun-acp.md "Adding a host-scoped route").
+	// line here (docs/dun-acp.md "Adding a host-scoped route"). A
+	// setupRoute is served in setup mode too: /agents and /setup say why
+	// and fix it; /updates and /term/ are the person's way out whatever
+	// dund does (setup.go).
 	s.setupRoute("/agents", s.serveAgents)       // in setup mode: no agent, and why (setup.go)
 	s.setupRoute("/setup", s.serveSetup)         // setup.go
 	s.hostRoute("/agents/", s.serveAgentsAction) // agents.go
-	s.hostRoute("/updates", s.serveUpdates)
-	s.hostRoute("/updates/", s.serveUpdatesAction) // updates.go
-	s.hostRoute("/setup-model", s.serveSetupModel) // dunmodel.go
-	s.hostRoute("/edit-model", s.serveEditModel)   // dunmodel.go
-	s.hostRoute("/models", s.serveModelSearch)     // modelsearch.go
-	s.hostRoute("/providers/bless", s.serveBless)  // bless.go
-	s.hostRoute("/nudges", s.serveNudges)          // nudges.go
+	s.setupRoute("/updates", s.serveUpdates)
+	s.setupRoute("/updates/", s.serveUpdatesAction) // updates.go
+	s.hostRoute("/setup-model", s.serveSetupModel)  // dunmodel.go
+	s.hostRoute("/edit-model", s.serveEditModel)    // dunmodel.go
+	s.hostRoute("/models", s.serveModelSearch)      // modelsearch.go
+	s.hostRoute("/providers/bless", s.serveBless)   // bless.go
+	s.hostRoute("/nudges", s.serveNudges)           // nudges.go
 	s.hostRoute("/a/", s.serveACPRoute)
 	s.hostRoute("/fs/", s.serveFiles)
 	s.hostRoute("/artifacts/chat", s.serveArtifactChat) // artifact.go
@@ -207,7 +210,7 @@ func NewServer(cfg Config, token string, logf func(string, ...any)) *Server {
 	s.hostRoute("/reviews/discuss", s.serveReviews)
 	s.liveRoutes()     // living.go
 	s.yourAsksRoutes() // yourasks.go
-	s.hostRoute("/term/", s.serveTerm)
+	s.setupRoute("/term/", s.serveTerm)
 	s.hostRoute("/browser/", s.serveBrowser) // browserhttp.go
 	s.hostRoute("/mcp/", s.serveMCPConfig)
 	s.hostRoute("/msg/mcp", s.serveMsgMCP) // msg.go   // mcphttp.go
@@ -406,6 +409,7 @@ func (s *Server) agentsAnswer(ctx context.Context) agentsAnswer {
 	out := agentsAnswer{RFDRevision: RFDRevision, Host: s.Name, Home: home, Agents: []AgentInfo{}, Version: s.Version, Release: s.Release, OS: runtime.GOOS}
 	// Setup mode (setup.go): no agent is offered, only why and Set up.
 	if out.Dund = s.setupStatus(ctx); out.Dund != nil && !out.Dund.Up {
+		out.Updates = s.updatesSummary(ctx) // an update is a way out of it
 		return out
 	}
 	// The install's state is read before the agents: an install serves its
