@@ -875,6 +875,8 @@ button.danger:hover { background: #a63b43; }
 /* A question before the start (MissingFolder, the sandbox and ZDR asks): the folder field's edges. */
 .picker > .approve { padding: 0 var(--pk-x, 18px) 12px; }
 .picker > .approve p { margin: 0; }
+/* A long primary ("Create directories and start session here") takes the room on a phone, where the footer's buttons share it. */
+.picker .pkFoot button.primary { flex-grow: var(--pk-primary-grow, 0); }
 .pkPath input { width: 100%; padding: var(--sp-2) var(--sp-3); font-size: var(--fs-md); border-radius: 8px; }
 .pkBody { flex: 1 1 auto; min-height: 260px; display: flex; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
 .pkRecent { flex: 0 0 250px; min-width: 0; overflow: auto; padding: 8px 6px; border-right: 1px solid var(--line); background: var(--wash); }

@@ -182,7 +182,7 @@
 .pClosed { padding: 0 10px 10px; max-height: 38%; overflow: auto; }
 .pClosed h2 { margin: 4px 4px 6px; font-size: var(--fs-xs); font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); display: flex; gap: 8px; align-items: center; }
 .pClosed .sessList { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 4px; }
-.phone .picker { width: 100%; max-width: none; max-height: none; height: 100%; border: 0; border-radius: 0; box-shadow: none; --pk-x: 14px; }
+.phone .picker { width: 100%; max-width: none; max-height: none; height: 100%; border: 0; border-radius: 0; box-shadow: none; --pk-x: 14px; --pk-primary-grow: 2.2; }
 .phone .pkHead { padding: 12px 14px 8px; align-items: center; }
 .phone .pkHead p { display: none; }
 .phone .pkPath { padding: 0 14px 10px; }

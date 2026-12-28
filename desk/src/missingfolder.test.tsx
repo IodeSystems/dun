@@ -1,11 +1,11 @@
 // @vitest-environment happy-dom
 // A new session's folder that is not there (folders.ts, MissingFolder.tsx;
 // Carl 2026-12-28): the picker asks before the start. Missing: "<dir>
-// doesn't exist on <host>." with Create it and start (POST /fs/dirs, then
+// doesn't exist on <host>." with Create directories and start session here (POST /fs/dirs, then
 // the start); a file: "… is a file, not a folder.", no create; a host
 // without the route: the update and the mkdir line with Copy; a read that
 // fails: the host window's failed-read line, and the start goes on. A
-// session whose start failed on its folder offers Create it and retry.
+// session whose start failed on its folder offers Create directories and retry.
 
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -58,6 +58,8 @@ const flush = async () => {
 };
 const button = (text: string) => [...el.querySelectorAll("button")].find((b) => b.textContent?.trim() === text);
 const ask = () => el.querySelector(".approve");
+/** The footer's buttons, left to right. */
+const foot = () => [...el.querySelectorAll(".pkFoot button")].map((b) => (b as HTMLButtonElement).textContent + ((b as HTMLButtonElement).disabled ? " (off)" : ""));
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -86,7 +88,7 @@ const openAt = async (cwd: string) => {
 };
 
 describe("New session in a folder that is not there", () => {
-  it("asks first: Create it and start makes it, then starts there", async () => {
+  it("asks first: Create directories and start session here makes it, then starts there", async () => {
     const start = vi.spyOn(store, "startSession").mockResolvedValue(undefined);
     await openAt("/Users/c/work/new");
     expect(el.querySelector(".fileList")!.textContent).toContain("/Users/c/work/new doesn't exist yet. Start session here offers to create it.");
@@ -94,20 +96,22 @@ describe("New session in a folder that is not there", () => {
     await flush();
     expect(start).not.toHaveBeenCalled();
     expect(ask()!.textContent).toContain("/Users/c/work/new doesn't exist on box.");
-    expect([...ask()!.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["Cancel", "Create it and start"]); // the action on the right
-    await act(async () => button("Create it and start")!.click());
+    expect(ask()!.querySelectorAll("button")).toHaveLength(0); // one Cancel, one primary: the footer's
+    expect(foot()).toEqual(["Mark as project", "Cancel", "Create directories and start session here"]);
+    expect(el.querySelector(".fileList")!.textContent).not.toContain("doesn't exist yet"); // the question says it
+    await act(async () => button("Create directories and start session here")!.click());
     await flush();
     expect(posts).toEqual(["/Users/c/work/new"]);
     expect(start).toHaveBeenCalledWith("box", "dun", "/Users/c/work/new", "new", undefined);
   });
 
-  it("Cancel drops the question and starts nothing", async () => {
+  it("Cancel closes the picker and makes nothing", async () => {
     const start = vi.spyOn(store, "startSession").mockResolvedValue(undefined);
     await openAt("/Users/c/work");
     await act(async () => button("Start session here")!.click());
     await flush();
-    await act(async () => ask()!.querySelector("button")!.click());
-    expect(ask()).toBeNull();
+    await act(async () => button("Cancel")!.click());
+    expect(picker.pickerOpen()).toBe(false);
     expect(posts).toEqual([]);
     expect(start).not.toHaveBeenCalled();
   });
@@ -129,7 +133,8 @@ describe("New session in a folder that is not there", () => {
     await act(async () => button("Start session here")!.click());
     await flush();
     expect(ask()!.textContent).toContain("/Users/c/notes is a file, not a folder.");
-    expect([...ask()!.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["Cancel"]);
+    expect(ask()!.querySelectorAll("button")).toHaveLength(0);
+    expect(foot()).toEqual(["Mark as project", "Cancel", "Start session here (off)"]);
     expect(start).not.toHaveBeenCalled();
   });
 
@@ -141,7 +146,7 @@ describe("New session in a folder that is not there", () => {
     await openAt("/Users/c/work");
     await act(async () => button("Start session here")!.click());
     await flush();
-    await act(async () => button("Create it and start")!.click());
+    await act(async () => button("Create directories and start session here")!.click());
     await flush();
     expect(ask()!.textContent).toContain("This host's dun-acp can't create folders; it needs an update.");
     expect(ask()!.textContent).toContain("Or run:");
@@ -150,9 +155,15 @@ describe("New session in a folder that is not there", () => {
     await flush();
     expect(copied).toEqual(["mkdir -p /Users/c/work"]);
     expect(start).not.toHaveBeenCalled();
-    // Made by hand: Start session here (the ask's primary) checks again and starts.
+    expect(foot()).toEqual(["Mark as project", "Cancel", "Start session here"]);
+    // Still not made: the check keeps the question and its line.
+    await act(async () => button("Start session here")!.click());
+    await flush();
+    expect(ask()!.textContent).toContain("Or run:");
+    expect(start).not.toHaveBeenCalled();
+    // Made by hand: Start session here checks again and starts.
     disk.set("/Users/c/work", "dir");
-    await act(async () => ask()!.querySelector<HTMLButtonElement>("button.primary")!.click());
+    await act(async () => button("Start session here")!.click());
     await flush();
     expect(start).toHaveBeenCalledWith("box", "dun", "/Users/c/work", "new", undefined);
   });
@@ -177,7 +188,7 @@ describe("New session in a folder that is not there", () => {
 });
 
 describe("A session whose start failed on its folder", () => {
-  it("says it doesn't exist, with Create it and retry", async () => {
+  it("says it doesn't exist, with Create directories and retry", async () => {
     const retry = vi.fn();
     await act(async () =>
       root.render(
@@ -189,7 +200,7 @@ describe("A session whose start failed on its folder", () => {
     await flush();
     expect(el.textContent).toContain("/Users/c/work doesn't exist on box.");
     expect(el.textContent).not.toContain("cwd is not a directory");
-    await act(async () => button("Create it and retry")!.click());
+    await act(async () => button("Create directories and retry")!.click());
     await flush();
     expect(posts).toEqual(["/Users/c/work"]);
     expect(retry).toHaveBeenCalledTimes(1);

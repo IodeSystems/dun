@@ -6,7 +6,8 @@
 // the host's home or a session root), its crumbs and its "/" filter; and
 // the path itself, to type or paste. Start session here is the primary
 // action, on the right; Cancel on its left. A folder that is not there is
-// asked about before the start (MissingFolder.tsx): Create it and start.
+// asked about before the start (MissingFolder.tsx): its line above the
+// path, and the footer's primary becomes Create directories and start session here.
 
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { agentOn, agentsOf, defaultAgentOf, hostPath, tilde } from "./hosts";
@@ -23,7 +24,7 @@ import { SandboxConfirm } from "./SandboxConfirm";
 import { HOST_DEFAULT, PROFILES, defaultProfile, profileMeta, setDefaultProfile } from "./profile";
 import { OUTBOX, defaultOutbox, outboxMeta, setDefaultOutbox } from "./outboxSetting";
 import { folderState } from "./folders";
-import { MissingFolder } from "./MissingFolder";
+import { MissingFolder, useMakeFolder } from "./MissingFolder";
 
 export interface PickRequest {
   host: string;
@@ -201,16 +202,16 @@ function Picker({ r }: { r: PickRequest }) {
     const dir = cwd.trim();
     if (!dir || busy || !agent) return;
     const { approval, withoutZdr } = ok;
-    setAbsent(null);
     if (dir.startsWith("/")) {
       setBusy(true);
       const there = await folderState(r.host, dir);
       setBusy(false);
       if (there === "missing" || there === "file") {
-        setAbsent({ cwd: dir, state: there });
+        setAbsent((a) => (a?.cwd === dir && a.state === there ? a : { cwd: dir, state: there })); // the same question keeps its state (an older host's line)
         return;
       }
     }
+    setAbsent(null);
     let dun: store.StartMeta | undefined;
     if (isDun) {
       dun = sbx ? startMeta(sbx, chosen, approval) : undefined;
@@ -237,6 +238,9 @@ function Picker({ r }: { r: PickRequest }) {
     closePicker();
     await store.startSession(r.host, agent, dir, r.how ?? (st.phone ? "tab" : "new"), dun);
   };
+
+  // The create, the footer's primary while the folder is missing.
+  const mk = useMakeFolder(r.host, absent?.cwd ?? "", () => void start(absent?.cwd ?? typed));
 
   // Mark as project (docs/dun-acp.md "Projects"): the folder becomes a
   // project, or a subproject of the project holding it.
@@ -404,18 +408,7 @@ function Picker({ r }: { r: PickRequest }) {
             }}
           />
         )}
-        {absent && (
-          <MissingFolder
-            key={absent.cwd}
-            host={r.host}
-            cwd={absent.cwd}
-            state={absent.state}
-            action="Create it and start"
-            again="Start session here"
-            onCancel={() => setAbsent(null)}
-            onMade={() => void start(absent.cwd)}
-          />
-        )}
+        {absent && <MissingFolder host={r.host} cwd={absent.cwd} state={absent.state} old={mk.old} err={mk.err} />}
         <form
           className="pkPath"
           onSubmit={(e) => {
@@ -502,7 +495,7 @@ function Picker({ r }: { r: PickRequest }) {
                 </button>
               )}
               {listing === null && <p className="muted pad">Reading…</p>}
-              {error && gone && <p className="muted pad">{r.mark ? `${path} doesn't exist yet.` : `${path} doesn't exist yet. Start session here offers to create it.`}</p>}
+              {error && gone && !absent && <p className="muted pad">{r.mark ? `${path} doesn't exist yet.` : `${path} doesn't exist yet. Start session here offers to create it.`}</p>}
               {error && !gone && <p className="muted pad">Cannot list this folder ({error}). A path typed above still works.</p>}
               {listing && !error && rows.length === 0 && <p className="muted pad">{q ? `No folder here matches “${q}”.` : "No folders here."}</p>}
               {rows.map((e, i) => (
@@ -538,8 +531,12 @@ function Picker({ r }: { r: PickRequest }) {
             <button type="button" className="primary" disabled={!typed.trim() || busy} onClick={() => void mark(typed)}>
               Mark as project
             </button>
+          ) : absent?.state === "missing" && !mk.old ? (
+            <button type="button" className="primary" disabled={mk.busy || busy} onClick={() => void mk.create()}>
+              Create directories and start session here
+            </button>
           ) : (
-            <button type="button" className="primary" disabled={!typed.trim() || busy || !agent} onClick={() => void start(typed)}>
+            <button type="button" className="primary" disabled={!typed.trim() || busy || !agent || absent?.state === "file"} onClick={() => void start(typed)}>
               Start session here
             </button>
           )}

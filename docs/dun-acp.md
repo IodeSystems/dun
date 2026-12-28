@@ -4032,16 +4032,19 @@ nice file browser (with search) and have recent locations". Code:
     session should offer to mkdir -p the directory if it doesn't exist";
     `folders.ts`, `MissingFolder.tsx`). Before an absolute path starts,
     the desk reads it with `GET /fs/dirs`: a 404 is missing, a 409 (an
-    older host: a 400 "not a directory") is a file. Missing: "<dir>
-    doesn't exist on <host>." with Cancel and **Create it and start**
-    (primary), which is `POST /fs/dirs?path=<dir>` (mkdir -p, 0755), then
-    the start. The browser, at a folder that is not there, says "<dir>
-    doesn't exist yet. Start session here offers to create it." A file:
-    "<dir> is a file, not a folder.", Cancel only. A
-    host whose POST answers 404 or 405 (dun-acp before this route): "This
-    host's dun-acp can't create folders; it needs an update." and "Or run:
-    mkdir -p <dir>" with Copy; its primary becomes Start session here,
-    which reads the folder again. A read that fails otherwise (no answer,
+    older host: a 400 "not a directory") is a file. The answer is one line
+    above the path, with no buttons of its own: the footer keeps one
+    Cancel and one primary. Missing: "<dir> doesn't exist on <host>.";
+    the footer's primary becomes **Create directories and start session
+    here**: `POST /fs/dirs?path=<dir>` (mkdir -p, 0755), then the start.
+    A file: "<dir> is a file, not a folder."; the primary, Start session
+    here, is off. The browser, at a folder that is not there before
+    Start, says "<dir> doesn't exist yet. Start session here offers to
+    create it."; while the question shows, it says nothing more. A host
+    whose POST answers 404 or 405 (dun-acp before this route): the line,
+    "This host's dun-acp can't create folders; it needs an update." and
+    "Or run: mkdir -p <dir>" with Copy; the primary is Start session
+    here again, which reads the folder again. A read that fails otherwise (no answer,
     a 5xx, no `/fs/` route) is the host window's "Couldn't read folders"
     line (Failed reads) and the start goes on; a 403 (outside the home)
     starts too, and the agent says what it found.
@@ -4049,8 +4052,8 @@ nice file browser (with search) and have recent locations". Code:
     directory", an agent's "no such file or directory": the folder went
     after the pick, or a start from the switcher or a project): the
     session window reads the folder once and, missing, says "<dir>
-    doesn't exist on <host>." with **Create it and retry** (the same POST,
-    then Retry); a file, "<dir> is a file, not a folder."; there after
+    doesn't exist on <host>." with **Create directories and retry** (the
+    same POST, then Retry); a file, "<dir> is a file, not a folder."; there after
     all, the start's own line with Retry.
   - **`POST /fs/dirs?path=DIR`** (gated like every `/fs/` route: the
     desk's token, its origin): makes DIR and its missing parents, mode

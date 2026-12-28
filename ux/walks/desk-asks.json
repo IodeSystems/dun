@@ -80,14 +80,14 @@
         {
           "wait_for": {
             "role": "button",
-            "name": "Create it and start"
+            "name": "Create directories and start session here"
           }
         }
       ]
     },
     {
       "id": "back-to-greet",
-      "promise": "Cancel leaves nothing made, and I can go back to my project's folder.",
+      "promise": "Cancel makes nothing, and I can start again in my project's folder.",
       "actions": [
         {
           "click": {
@@ -98,14 +98,19 @@
         },
         {
           "click": {
-            "name": "~",
+            "name": "New session",
             "role": "button"
-          },
-          "say": "went up to my home folder"
+          }
+        },
+        {
+          "wait_for": {
+            "role": "button",
+            "name": "Start session here"
+          }
         },
         {
           "click": "greet",
-          "say": "picked greet again"
+          "say": "picked greet"
         }
       ]
     },
