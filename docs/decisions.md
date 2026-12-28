@@ -11459,8 +11459,9 @@ something is off or seems churny".
 - **A proposal** (desk/src/plans/ProposalDoc.tsx) leads with What (each
   artifact: a file by its name, a link at its version), On Approve (its
   use), Changed (a revision: the lines added and removed against the
-  version before it), Why and In reply to; then each text in full, open;
-  the version before folded under it. The discussion and the owner's tool
+  version before it), Why and In reply to; then each text in full, open,
+  by its type ("Proposals show a text by its type", below); the version
+  before folded under it. The discussion and the owner's tool
   calls stay where they are, folded. "Changed" compares with the version
   this page saw: a reload shows the revision without it (the gateway
   keeps no earlier text of a revised proposal for the desk to read). A
@@ -12634,3 +12635,50 @@ must carry `Decision.Fingerprint`, the request's, unless the Policy is a
 - **Waits**: call-out 1 dropped `Hooks.PendingTTL`. hosttrust takes
   agentkit's per-kind default; a run waits 30 minutes, as before. No dun
   doc promised a wait.
+
+## Proposals show a text by its type (Carl 2026-12-27)
+
+Carl: "Okay, proposals, I wanted file types, but asking for a html view,
+there are three options, a proxy server, a iframe to the proxy, local
+native browser to the proxy, and on the proposal, why not just the file
+with the mime? I thought we had a way to view the html proposals." An
+agent asked for an HTML view of a proposal offered a server or a
+browser. The text is in the desk already; it was shown as a `<pre>`
+whatever it was. docs/plan-format.md "Proposals"; docs/dun-acp.md "The
+desk's proposals".
+
+- **One mapping, by MIME type, else extension** (`desk/src/artifact/kind.ts`
+  `textKind`): text/html, .html, .htm → html; text/markdown, .md,
+  .markdown → markdown; image/svg+xml, .svg → svg; else text. A
+  proposal's artifact (planfile.Artifact) records name, link, version and
+  text, no MIME type, so the name decides today. The artifact window, a
+  chat's file tab (ResourceWin FileTop) and the proposal read it.
+- **A name with no extension is text.** The artifact window drew it as
+  Markdown before. A text is used word for word; rendering it could hide
+  what is sent. Listed for veto.
+- **A page: the preview's frame, no network.** `preview/frame.tsx`
+  `SandboxFrame` is the one frame (the preview and a proposed page):
+  sandbox `allow-scripts allow-forms allow-popups
+  allow-popups-to-escape-sandbox allow-modals allow-downloads`, no
+  allow-same-origin, so an opaque origin; `referrerpolicy=no-referrer`.
+  A proposed page is srcdoc with, first (after its doctype), `<meta
+  http-equiv="Content-Security-Policy" content="default-src 'none';
+  script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:
+  blob:; font-src data:; media-src data: blob:; form-action 'none';
+  base-uri 'none'">`: its inline scripts and styles run, images, fonts and
+  media load from data: and blob: only, nothing fetches, a form posts
+  nowhere. Not blocked: the page navigating its own frame, and a link the
+  person clicks opening a window (allow-popups, as the preview).
+- **Its height.** A script after the page posts its height to the desk;
+  the desk takes a number only, only from that frame's window. The frame
+  is that tall up to 70vh, then the page scrolls inside it; 24rem before
+  the first message. On a phone a fixed 60dvh: one box scrolls, never a
+  frame that grows with the page under the finger.
+- **An SVG is an image**: an `<img>` of a data: URL, so its scripts do
+  not run and it is never in the desk's DOM. Other images: an artifact
+  carries text, not bytes, so they show as text.
+- **Source and back.** A drawn text has a quiet "Source" at its head's
+  right, before "Open in a window"; it shows the text as before, and
+  "Page" (an SVG: "Image") draws it again. Drawn is the default.
+- **The diff is the source's.** "Changed" and "The version before" stay
+  text: a diff is of the text.

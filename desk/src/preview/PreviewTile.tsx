@@ -18,10 +18,9 @@ import * as store from "../store";
 import { openBrowserAt } from "../browser/open";
 import { allowPort, portAllowed } from "./allow";
 import { portURL, type PreviewWin } from "./open";
+import { SandboxFrame } from "./frame";
 import "./preview.css";
 
-/** What the frame may do: scripts, forms, popups; never the desk's origin, never the top window. */
-export const SANDBOX = "allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals allow-downloads";
 
 type Shown = { url: string; doc?: undefined } | { doc: string; url?: undefined };
 
@@ -123,10 +122,8 @@ export function PreviewTile({ win }: { win: PreviewWin }) {
         </div>
       ) : !shown ? (
         <div className="center muted">Opening…</div>
-      ) : shown.url ? (
-        <iframe key={n} className="pvFrame" title={where} src={shown.url} sandbox={SANDBOX} referrerPolicy="no-referrer" />
       ) : (
-        <iframe key={n} className="pvFrame" title={where} srcDoc={shown.doc} sandbox={SANDBOX} referrerPolicy="no-referrer" />
+        <SandboxFrame key={n} title={where} url={shown.url} doc={shown.doc} />
       )}
     </div>
   );

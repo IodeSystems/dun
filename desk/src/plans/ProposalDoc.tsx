@@ -7,7 +7,9 @@
 // link at its version), On Approve (its use: what approving does), Changed
 // (a revision: the lines that differ from the version before it, as this
 // page saw it), Why, In reply to. Then each text in full, open: it is the
-// thing decided on. Its earlier version is folded under it, one click
+// thing decided on, shown by its type (artifact/TextShown.tsx: a page
+// drawn, Markdown rendered, an SVG as an image, with Source; the rest as
+// it is). Changed and the earlier version are the source's. Its earlier version is folded under it, one click
 // away; how it was made (the owner's tool calls, the discussion) is the
 // chat's and the discussion's, folded there. On a desktop a text has "Open
 // in a window": it alone, large, beside the discussion (store.openArtifact).
@@ -19,6 +21,7 @@ import { lineDiff, type DiffLine } from "../artifact/diff";
 import * as store from "../store";
 import type { ArtifactView, PlanAsk } from "./plans";
 import { ProposalEdits } from "./ProposalEdits";
+import { TextShown } from "../artifact/TextShown";
 
 // The texts this page has seen proposed, by host, session and file, oldest
 // first: a later proposal of the same file is a revision of it. For this
@@ -126,14 +129,15 @@ export function ProposalDoc({ a, showWhy = true, picked, onPick }: { a: PlanAsk;
       </dl>
       {texts.map(({ x, i, was }) => (
         <div key={i} className="obTextArt">
-          <div className="obTextHead">
-            {texts.length > 1 && <span className="obName">{x.name || x.label}</span>}
-            <span className="grow" />
-            {!phone && <OpenInWindow onOpen={() => store.openArtifact(a.host, a.id, i, x.name || x.label)} />}
-          </div>
-          <pre className="obText" aria-label={x.name || x.label}>
-            {x.text}
-          </pre>
+          <TextShown
+            name={x.name || x.label}
+            text={x.text ?? ""}
+            host={a.host}
+            cwd={a.cwd}
+           
+            lead={texts.length > 1 && <span className="obName">{x.name || x.label}</span>}
+            trail={!phone && <OpenInWindow onOpen={() => store.openArtifact(a.host, a.id, i, x.name || x.label)} />}
+          />
           {was !== undefined && (
             <details className="obEarlier">
               <summary>The version before</summary>
@@ -170,7 +174,7 @@ function ReviewDoc({ a, showWhy, picked, onPick }: { a: PlanAsk; showWhy: boolea
               <span className="obTextArt">
                 <details>
                   <summary>{x.label}</summary>
-                  <pre className="obText">{x.text}</pre>
+                  <TextShown name={x.name || x.label} text={x.text ?? ""} host={a.host} cwd={a.cwd} />
                 </details>
                 {!phone && <OpenInWindow onOpen={() => store.openArtifact(a.host, a.id, i, x.name || x.label)} />}
               </span>

@@ -2281,9 +2281,19 @@ across hosts as it does sessions.
   (`artifact/ArtifactWin.tsx`, `store.openArtifact`) split beside the asks,
   which give up being maximized for it, the discussion left where it was;
   opened again it is the same window; its tile's pop-out moves it to a
-  browser window. It shows the ask's head and the text (Markdown unless
-  its name says another format), and keeps it, marked answered, once the
-  ask is. On a phone there is no room beside: the ask in full, whose
+  browser window. It shows the ask's head and the text by its type, and
+  keeps it, marked answered, once the ask is.
+  A text shows by its type (`artifact/kind.ts` `textKind`: a MIME type
+  if the artifact carries one, none does today; else its name's
+  extension), in the proposal, a review's folded texts and the window
+  alike (`artifact/TextShown.tsx`): `.html`/`.htm` is drawn in the
+  preview's sandboxed frame (`preview/frame.tsx`: the preview's sandbox,
+  no allow-same-origin; srcdoc with a CSP that blocks network), as tall
+  as the page up to 70vh, then it scrolls inside; on a phone a fixed
+  60dvh. `.md` is rendered (raw HTML stays text), `.svg` is an `<img>` of
+  a data: URL. Each has Source (the text as it is) and back: Page, or
+  Image. Any other name, or none, is the text as it is. Changed and the
+  version before stay the source's. On a phone there is no room beside: the ask in full, whose
   Artifact and Chat tabs switch between the two. A proposal is an ask like any other (the one card, the
   one route, `POST /plans/answer`); its row has `artifacts` (`label`,
   `name`, `link`, `version`, `text`) and `use`.

@@ -2,6 +2,7 @@
 
 import type { WorkingCopy } from "../artifact/DocumentPane";
 import { baseName } from "../artifact/diff";
+import { textKind } from "../artifact/kind";
 import { folderName } from "../hosts";
 import { pickURL, picksImages, type PlanAsk } from "./plans";
 
@@ -21,7 +22,7 @@ export const askHead = (a: PlanAsk) => [a.goal || folderName(a.cwd) || a.name ||
 
 /**
  * What an artifact window shows (artifact/ArtifactWin.tsx): a proposal's
- * text artifact n, Markdown unless its name says another format; n < 0 is
+ * text artifact n, shown by its name's type (artifact/kind.ts); n < 0 is
  * an approve ask's document (askCopy). None when there is no such text.
  */
 export function artifactCopy(a: PlanAsk, n: number): WorkingCopy | undefined {
@@ -32,6 +33,5 @@ export function artifactCopy(a: PlanAsk, n: number): WorkingCopy | undefined {
   const x = a.artifacts?.[n];
   if (!x || x.text === undefined) return undefined;
   const name = x.name || x.label;
-  const other = /\.[a-z0-9]+$/i.test(x.name ?? "") && !/\.(md|markdown)$/i.test(x.name ?? "");
-  return { kind: other ? "text" : "markdown", name, text: x.text, rev: 0 };
+  return { kind: textKind(name), name, text: x.text, rev: 0 };
 }

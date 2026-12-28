@@ -200,6 +200,14 @@ Friday at noon, with the sign-ups the same day.
 ````
 ```
 
+A text shows in the desk by its type, from its name's extension (an
+artifact records no MIME type): `.html`/`.htm` is drawn as a page in a
+sandboxed frame with no network, `.md`/`.markdown` is rendered, `.svg`
+is an image; each has Source, the text as it is. Any other name, or none,
+shows the text as it is. Name the text for how it should show: an HTML
+view of a proposal is `text page.html`, no server or browser (Carl
+2026-12-27; docs/decisions.md "Proposals show a text by its type").
+
 A plan with no steps gets the goal "Proposals". The person answers in the
 desk (Waiting on you, or the session's chat):
 

@@ -28,3 +28,8 @@ a.refLink code { color: var(--accent); }
 .refText b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .refText span { font-size: var(--fs-xs); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .refLive { color: var(--ok, #3fb950); }
+
+/* A proposed HTML text, drawn (frame.tsx PageFrame): as tall as the page up to 70vh, then it scrolls inside; on a phone a fixed 60dvh, so one box scrolls. */
+.pgBox { margin: var(--sp-1) 0 var(--sp-2); }
+.pgFrame { display: block; width: 100%; height: var(--pg-h, 24rem); max-height: 70vh; border: 0; background: #fff; }
+.phone .pgFrame { height: 60dvh; max-height: none; }

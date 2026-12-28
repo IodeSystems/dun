@@ -469,7 +469,8 @@ describe("an ask's card", () => {
     show(askRow("approve", { use: "the design doc", artifacts: [{ label: "design.md", name: "design.md", text: "# Big\n\nlong" }, { label: "notes.txt", name: "notes.txt", text: "# plain" }] }));
     const opens = [...card().querySelectorAll<HTMLButtonElement>(".obOpen")];
     expect(opens.map((b) => b.textContent)).toEqual(["Open in a window", "Open in a window"]);
-    expect([...card().querySelectorAll(".obText")].map((t) => t.textContent)).toEqual(["# Big\n\nlong", "# plain"]); // the texts, open here
+    expect(card().querySelector(".obMd h1")!.textContent).toBe("Big"); // the texts, open here, each by its type
+    expect([...card().querySelectorAll(".obText")].map((t) => t.textContent)).toEqual(["# plain"]);
     act(() => opens[0].click());
     const st = store.get();
     const w = Object.values(st.wins).find((x) => x.kind === "artifact")!;

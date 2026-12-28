@@ -24,6 +24,7 @@ import { status } from "../session";
 import * as store from "../store";
 import type { Win } from "../store";
 import { DocumentPane, type WorkingCopy } from "./DocumentPane";
+import { textKind } from "./kind";
 import { askName, baseName, fileVersion, newText, saidCount } from "./res";
 import "./artifact.css";
 
@@ -150,7 +151,7 @@ function AskTop({ a, answered }: { a: PlanAsk; answered: boolean }) {
 
 /** A file, read-only: an HTML page drawn (the preview), any other its text. */
 function FileTop({ host, path, cwd, id }: { host: string; path: string; cwd: string; id: string }) {
-  const html = /\.html?$/i.test(path);
+  const html = textKind(path) === "html";
   const [doc, setDoc] = useState<WorkingCopy | null | undefined>(undefined);
   // Read again as its chat writes it (a new version).
   const writes = store.useStore((st) => Object.values(st.sessions).reduce((n, s) => n + Object.values(s.tools).filter((t) => t.status === "completed" && t.locations.some((l) => l.path === path)).length, 0));
@@ -158,7 +159,7 @@ function FileTop({ host, path, cwd, id }: { host: string; path: string; cwd: str
     if (html) return;
     let live = true;
     readFile(host, path).then(
-      (f) => live && setDoc(f.exists ? { kind: /\.(md|markdown)$/i.test(path) ? "markdown" : "text", name: baseName(path), text: f.content, rev: 0 } : null),
+      (f) => live && setDoc(f.exists ? { kind: textKind(path), name: baseName(path), text: f.content, rev: 0 } : null),
       () => live && setDoc(null),
     );
     return () => void (live = false);

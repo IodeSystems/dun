@@ -1,6 +1,7 @@
 // A working copy with revisions, shown large (docs/dun-acp.md "An ask, full
-// screen"; Carl 2026-12-16: "a chat with artifact"): a Markdown or plain
-// text document, or a set of images, as its owner revises it. Live: the
+// screen"; Carl 2026-12-16: "a chat with artifact"): a text shown by its
+// type (TextShown.tsx: a page, Markdown, an SVG, plain text), or a set of
+// images, as its owner revises it. Live: the
 // caller passes each new revision; the pane marks it revised (quietly,
 // "revision N") and shows what changed from the original only when asked.
 // It knows nothing of asks or plans.
@@ -9,10 +10,12 @@ import { useEffect, useState } from "react";
 import { Markdown } from "../markdown/Markdown";
 import { gwFetch } from "../net";
 import { baseName, diffCounts, lineDiff, setDiff } from "./diff";
+import type { TextKind } from "./kind";
+import { TextShown } from "./TextShown";
 import "./artifact.css";
 
 export type WorkingCopy =
-  | { kind: "markdown" | "text"; name?: string; text: string; rev: number; original?: string }
+  | { kind: TextKind; name?: string; text: string; rev: number; original?: string }
   | {
       kind: "images";
       name?: string;
@@ -109,7 +112,7 @@ export function DocumentPane({ doc, host, cwd, selected, onSelect, onQuote, mark
             );
           })}
         </div>
-      ) : onQuote ? (
+      ) : onQuote && (doc.kind === "markdown" || doc.kind === "text") ? (
         <div className={"docBody docPassages" + (doc.kind === "text" ? " docText" : "")}>
           {passagesOf(doc.text).map((p) => {
             const m = marks?.find((k) => k.from <= p.to && k.to >= p.from);
@@ -128,12 +131,8 @@ export function DocumentPane({ doc, host, cwd, selected, onSelect, onQuote, mark
             );
           })}
         </div>
-      ) : doc.kind === "markdown" ? (
-        <div className="docBody">
-          <Markdown text={doc.text} cwd={cwd} host={host} />
-        </div>
       ) : (
-        <pre className="docBody docText">{doc.text}</pre>
+        <TextShown key={doc.name} name={doc.name || "Document"} text={doc.text} host={host} cwd={cwd} kind={doc.kind} preClass="docBody docText" bodyClass="docBody" />
       )}
     </div>
   );
