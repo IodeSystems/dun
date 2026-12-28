@@ -1018,6 +1018,22 @@ func TestDeskAppFiles(t *testing.T) {
 	}
 }
 
+// A POST to a path the gateway does not route is 404, not the desk
+// files' 405: a newer desk reads a 404 as an absent route and uses an
+// older one (Carl 2026-12-28: Approve printed "GET").
+func TestDeskFilesRefuseAPostAs404(t *testing.T) {
+	s, hs := newTestServer(t)
+	s.Desk = fstest.MapFS{"index.html": {Data: []byte("<desk>")}}
+	r, err := http.Post(hs.URL+"/no/such/route", "application/json", strings.NewReader("{}"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.Body.Close()
+	if r.StatusCode != http.StatusNotFound {
+		t.Fatalf("POST to an unrouted path: %d, want 404", r.StatusCode)
+	}
+}
+
 // The gateway never serves a Related Origin Requests list
 // (/.well-known/webauthn): one would let another origin use its desk's
 // rpId (docs/desk-integrity.md). Not even from a --desk directory that

@@ -783,7 +783,10 @@ func (s *Server) serveDesks(w http.ResponseWriter, r *http.Request) {
 // for any path that is not a file, so the desk's own routes load it.
 func (s *Server) serveDesk(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
-		http.Error(w, "GET", http.StatusMethodNotAllowed)
+		// A route this gateway does not serve: 404, not 405 "GET", so a desk
+		// newer than this gateway reads it as an absent route and uses an
+		// older one (desk/src/gql/client.ts).
+		http.NotFound(w, r)
 		return
 	}
 	w.Header().Set("X-Frame-Options", "DENY")

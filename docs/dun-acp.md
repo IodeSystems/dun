@@ -8477,10 +8477,13 @@ internal/acpgw/api.go.
   checkpoint) to one host go in one POST as gat's batch; a call made with
   `{ alone: true }` (a slow read) goes in its own. A field's error rejects
   its own call (`GqlError`, with `extensions.status`).
-- **The desk picks per host by the path.** A 404 to a host's
+- **The desk picks per host by the path.** A 404 or a 405 to a host's
   `/api/graphql` means the old routes for that host (`NoAPI`), remembered
-  until `/hosts` gives that host another version (`hostVersions`). Any
-  other failure is not the old routes.
+  until `/hosts` gives that host another version (`hostVersions`). The
+  405 is a gateway older than `/api/`: its desk files refused the POST with
+  "GET" (Carl 2026-12-28: Approve on another host's proposal printed
+  "GET"). A gateway now answers a POST to a path it does not route with
+  404. Any other failure is not the old routes.
 - **The model read**: `readModel` (model/store.ts) asks the query model
   where the path serves `/api/`, else GET `/model`; `answerOfQuery` gives
   the query's answer `/model`'s shape (a Long as a number, a null as
@@ -8663,7 +8666,7 @@ mutations and the reads"; code internal/acpgw/apiops.go.
   `/sys/mcp`, `/sys/structure/mcp`), ACP (`/a/`).
 - **Old routes and methods**: served, unchanged.
 - **The desk** asks each op where the path to the host serves `/api/`,
-  and the old route or ACP method where `/api/graphql` answers 404
+  and the old route or ACP method where `/api/graphql` answers 404 or 405
   (`orOld` in gql/client.ts; the per-host choice of increment b).
   `routeShape` turns an op's answer into the route's JSON (a null left
   out, a Long a number), so each reader is unchanged. Callers: store.ts

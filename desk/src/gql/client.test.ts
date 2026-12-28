@@ -1,6 +1,6 @@
 // The desk's gat client (gql/client.ts): the calls of one tick to one host
 // go in one POST, gat's JSON-array batch; a call marked alone goes by
-// itself; a 404 means the old routes until the host's version changes; a
+// itself; a 404 or 405 means the old routes until the host's version changes; a
 // field's error is the call's.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -79,6 +79,13 @@ describe("the path decides", () => {
     answer = echo;
     await expect(gql("hz", ModelDocument, { epoch: "e" })).resolves.toEqual(model("e"));
     expect(posts).toHaveLength(2);
+  });
+
+  it("a 405 (an older gateway's desk files refusing the POST with \"GET\") is the old routes, as a 404", async () => {
+    answer = () => new Response("GET", { status: 405 });
+    hostVersions([{ name: "hz", version: "v0.26.0-rc.2.dev.600" }]);
+    await expect(gql("hz", ModelDocument, {})).rejects.toBeInstanceOf(NoAPI);
+    expect(apiAbsent("hz")).toBe(true);
   });
 
   it("a field's error is its call's, with its status; the batch's other call gets its data", async () => {

@@ -104,7 +104,11 @@ async function send(host: string, calls: Call[], batch: boolean) {
       credentials: "same-origin",
       signal: batch ? undefined : calls[0].signal, // a call with a signal goes alone
     });
-    if (r.status === 404) {
+    // No /api/ on the path to host: a 404, or a 405 from an older gateway,
+    // whose desk files answer a POST to a path it does not route with "GET"
+    // (Carl 2026-12-28: Approve printed "GET"). The current gateway's /api/
+    // takes POST, so a 405 here is never its.
+    if (r.status === 404 || r.status === 405) {
       absent.set(host, versions.get(host) ?? "");
       throw new NoAPI(host);
     }
