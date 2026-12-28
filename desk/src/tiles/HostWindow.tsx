@@ -22,7 +22,7 @@ import { openTerminal } from "../term/open";
 import * as relayApp from "../relay/app";
 import { openHost as openHostDetails, useHostStatus } from "../relay/hoststatus";
 import { useFavorites } from "../nav/favorites";
-import { navModel, type NavSession } from "../nav/model";
+import { navModel, navName, type NavSession } from "../nav/model";
 import { StatusIcon } from "../nav/SessRows";
 import { jobTime } from "./composer";
 import { InstallDun } from "../agents/Agents";
@@ -31,7 +31,7 @@ import { ChannelChoice, CopyCommand, InstallLine, useUpdates, type Updates } fro
 import { CHANNELS, newestWord } from "../updates";
 import { ModelSetup } from "./ModelSetup";
 import { ModelEdit } from "./ModelEdit";
-import { addressOf, bridgeLine, hideAgent, hostFacts, hostSections, lastKnown, mcpWhere, mcpWords, reachWords, remember, rowName, sessionMeta, upgradeHost, upgradeWorkLine, uptimeText, type AgentRow, type HostFacts } from "./hostwin";
+import { addressOf, bridgeLine, hideAgent, hostFacts, hostSections, lastKnown, mcpWhere, mcpWords, reachWords, remember, sessionMeta, upgradeHost, upgradeWorkLine, uptimeText, type AgentRow, type HostFacts } from "./hostwin";
 import type { HostInfo } from "../hosts";
 import { openShare, openUse, useShares } from "./Shares";
 import { bless, blessAgent, hostTerms, mcpRows, offeredRows, providerRows, type HostProvider, type ShareRow, type ZdrTerms } from "./shares";
@@ -154,7 +154,7 @@ export function HostWindow({ host }: { host: string }) {
   const meta = [addressOf(h, st.host), reachWords(h, st.host, path), !down && uptimeText(f?.started, now), sec.spend && `${sec.spend} today`].filter(Boolean).join(" · ");
   const phone = st.phone;
   const mine = [...sec.running, ...sec.rest];
-  const names = new Map(mine.map((n) => [`${n.s.agent}/${n.s.id}`, rowName(n)]));
+  const names = new Map(mine.map((n) => [`${n.s.agent}/${n.s.id}`, navName(n)]));
   // dun's model now (the active provider's), to start its edit from, and said on that row.
   const dunNow = h.agents.find((a) => a.dun?.configured)?.dun;
   const prov = providerRows(f?.providers, sh).map((r) => (r.edit?.active && dunNow?.model && dunNow.provider === r.edit.provider ? { ...r, what: [`dun's model: ${dunNow.model}`, r.what].filter(Boolean).join(" · ") } : r));
@@ -186,7 +186,7 @@ export function HostWindow({ host }: { host: string }) {
       offer: r.offered,
       home: h.home,
       folders: [...new Set(mine.map((n) => n.s.cwd).filter(Boolean))],
-      sessions: mine.map((n) => ({ key: `${n.s.agent}/${n.s.id}`, name: rowName(n) })),
+      sessions: mine.map((n) => ({ key: `${n.s.agent}/${n.s.id}`, name: navName(n) })),
       onDone: reloadShares,
     });
 
@@ -219,7 +219,7 @@ export function HostWindow({ host }: { host: string }) {
             <button className="hwR" onClick={() => openRow(j.n)} title={`${j.job.cmd} · ${j.n.title}${j.job.step ? " · " + j.job.step : ""}`}>
               <IconJob />
               <span className="hwT">{j.job.cmd}</span>
-              <span className="hwM">{["job", phone ? "" : rowName(j.n), jobTime(j.job, now)].filter(Boolean).join(" · ")}</span>
+              <span className="hwM">{["job", phone ? "" : navName(j.n), jobTime(j.job, now)].filter(Boolean).join(" · ")}</span>
             </button>
           </li>
         ))}
@@ -415,7 +415,7 @@ function SessionRow({ n, now }: { n: NavSession; now: number }) {
     <li>
       <button className="hwR" onClick={() => openRow(n)} title={[n.title, n.line, `${n.s.agent} @ ${n.s.host}`].filter(Boolean).join(" · ")}>
         <StatusIcon activity={n.activity} />
-        <span className="hwT">{rowName(n)}</span>
+        <span className="hwT">{navName(n)}</span>
         <span className={"hwM" + (n.activity === "waiting" ? " warn" : "")}>{sessionMeta(n, now)}</span>
       </button>
     </li>

@@ -402,8 +402,8 @@ resizing windows.
   - new sessions with any agent on any host;
   - desks and browsers.
 
-  A session's row is its name (its title, else its folder's name:
-  `hosts.ts sessionName`), its folder cut from the left so its end shows
+  A session's row is its name (Session names: its own title, else what
+  it was asked, else its folder's name; `hosts.ts sessionName`), its folder cut from the left so its end shows
   (`…/clients/acme/dun`, `ClipPath.tsx`), and under them one line: what
   it asks while it waits on the person, else its last message (the
   desk's, else its gateway's `/sessions` `last`, read from the log's last
@@ -440,8 +440,8 @@ resizing windows.
   questions (elicitation) open in the window that raised them, with the
   primary action on the right, never in a modal that blocks the other
   windows.
-- **The title bar** shows the session's name (its title, else its
-  folder's name), its working directory cut from the left, and its state:
+- **The title bar** shows the session's name (Session names: its own
+  title, else its folder's name), its working directory cut from the left, and its state:
   working, waiting on you, idle, or disconnected. The browser window's
   title is the name too.
 
@@ -7164,8 +7164,19 @@ loops are the gateway's".
 
 ### Session names
 
-- **By default** a session is shown by its folder's name (the desk's
-  `nav/model.ts`), until the agent or `dun_rename` gives it a title.
+- **A session's name, one order on every surface** (Carl 2026-12-28; the
+  desk's `hosts.ts sessionName`, and `nav/model.ts navName` for a row):
+  1. its own title: the name set by the person's Rename or `dun_rename`,
+     else the agent's own. A name equal to its folder's counts.
+  2. what it was asked: the ask layer's title, else the telling words of
+     its first message.
+  3. its folder's name.
+  A stamp is no name (`hosts.ts stampTitle`): dund's `<folder>:<time>`,
+  the session's id or a prefix of it, dun's `[dun] …` and `[dun-acp] …`.
+  The side bar's row, its trees, the switcher, the title bar, the tab,
+  the host window, Scheduled and the chat's details name it so. The
+  desk takes its own title from its socket, else from its host's
+  `/sessions` row.
 - **`dun_rename {title}`** sets the calling session's title. The title is
   one line, spaces collapsed, at most 40 characters.
   - The gateway makes a `session_info_update` with the title, records it
@@ -7177,8 +7188,9 @@ loops are the gateway's".
     `session/load` replay starts the log over without the gateway's
     update, so the gateway sends the title again after such a load, when
     dun_rename's title is still the latest.
-  - The latest title wins, whoever gave it: an agent's own title after a
-    dun_rename replaces it, in titles.json as well.
+  - The latest title wins between the agent's and dun_rename's: an
+    agent's own title after a dun_rename replaces it, in titles.json as
+    well. The person's name is not replaced (below).
   - `dun_sessions` shows a session's title as its task.
 - **The person's rename** (2026-12-15: "no obvious way to rename
   sessions"). It is the side bar's row menu's Rename…, which makes the
@@ -7190,7 +7202,9 @@ loops are the gateway's".
   - A session only in the logs gets its new title in titles.json, by
     `person`, which `/sessions` reads.
   - It also counts as the latest title, sent again after a load. An
-    agent's own later title still replaces it.
+    agent's own later title does not replace it: the gateway logs and
+    sends the person's in its place (`names.go noteTitle`). A later
+    dun_rename does.
 - **A dun session is named beside its turns** (2026-12-23, aw4
   i_1majer4nm3rk5bvagrk8p1, i_1majka2dvbhwms3we8gg53). When a new
   session's first turn ends with no title and its agent offers

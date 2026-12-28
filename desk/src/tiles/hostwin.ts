@@ -196,8 +196,6 @@ export function sessionMeta(n: NavSession, now: number): string {
   return [word, age, n.cost ? costShort(n.cost) : ""].filter(Boolean).join(" · ");
 }
 
-/** The row's name, as the side bar's: its folder, then its title's first words. */
-export const rowName = (n: NavSession) => (n.short ? `${n.folder} ${n.short}` : n.folder);
 
 const RUNNING = new Set<Activity>(["waiting", "working", "plan-working"]);
 export const isRunning = (n: NavSession) => RUNNING.has(n.activity);

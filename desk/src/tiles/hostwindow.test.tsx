@@ -137,7 +137,7 @@ describe("a host's window", () => {
   });
 
   it("lists what runs, the duns with the star and the switch, the MCP problem with its fix, and the rest", async () => {
-    expect([...sec("Running").querySelectorAll(".hwR")].map((r) => r.textContent)).toEqual(["fix fix e2e nightlywaiting on you · $1.84"]);
+    expect([...sec("Running").querySelectorAll(".hwR")].map((r) => r.textContent)).toEqual(["fix e2e nightlywaiting on you · $1.84"]);
     const duns = [...sec("dun versions").querySelectorAll(".hwAg")];
     expect(duns.map((d) => d.classList.contains("off"))).toEqual([false, true]);
     expect(duns[0].querySelector(".hwStar.on")).toBeTruthy();

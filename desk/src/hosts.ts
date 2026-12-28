@@ -197,13 +197,38 @@ export function folderName(cwd: string): string {
 }
 
 /**
- * A session's name, everywhere the desk names one (Carl 2026-12-12: "It's
- * incredibly hard to tell the sessions apart. They should be the same name
- * as their dir"): its title when it has one, else its folder's name. Not
- * its agent or host, and not its first prompt.
+ * A title that names nothing: dund's stamp ("greet:034445", its folder and
+ * a time), the session's id or a prefix of it, dun's tag ("[dun] …").
  */
-export function sessionName(s: { title?: string; cwd: string }): string {
-  return s.title?.trim() || folderName(s.cwd) || "session";
+export function stampTitle(t: string, s: { cwd: string; id?: string }): boolean {
+  const f = folderName(s.cwd);
+  if (/^[^:\s]*:\d{4,}$/.test(t) && t.startsWith(f + ":")) return true;
+  if (s.id && t.length >= 4 && s.id.startsWith(t)) return true;
+  return /^\[dun(-acp)?\]/.test(t);
+}
+
+/**
+ * A session's own title: the name the person set (Rename) or dun_rename
+ * set, else the agent's own; "" when it has none or only a stamp
+ * (stampTitle). A title equal to its folder's name counts: the person may
+ * name it so (Carl 2026-12-28). The gateway keeps a set name over an
+ * agent's later title (internal/acpgw names.go noteTitle).
+ */
+export function ownTitle(s: { title?: string; cwd: string; id?: string }): string {
+  const t = s.title?.trim() ?? "";
+  return t && !stampTitle(t, s) ? t : "";
+}
+
+/**
+ * A session's name, on every surface (docs/decisions.md "A session's name,
+ * one order everywhere"): its own title (ownTitle: the set name, else the
+ * agent's), else what it was asked (the ask layer's title, else its first
+ * message's words: asked), else its folder's name (Carl 2026-12-12: "They
+ * should be the same name as their dir"). Not its agent or host; never a
+ * stamp.
+ */
+export function sessionName(s: { title?: string; cwd: string; id?: string }, asked?: string): string {
+  return ownTitle(s) || asked?.trim() || folderName(s.cwd) || "session";
 }
 
 /** How the Plans window names a plan (plans/plans.ts sets it: it knows the plans; hosts.ts does not import it). */
@@ -253,7 +278,7 @@ export function winTitle(w: Win | undefined, self: string, sessions?: Record<str
   if (w.kind === "usage") return "Usage & Cost" + (w.host && w.host !== self ? ` @ ${w.host}` : "");
   if (w.kind === "artifact") return w.name || "Artifact";
   if (w.kind === "debug") return "Debug";
-  if (w.kind === "session") return sessionName({ title: sessions?.[winSessionKey(w)]?.title, cwd: w.cwd });
+  if (w.kind === "session") return sessionName({ title: sessions?.[winSessionKey(w)]?.title, cwd: w.cwd, id: w.sessionId });
   if (w.kind === "agent") return `${folderName(w.cwd) || "session"}: sub-agent ${w.child}`;
   if (w.kind === "tool") return toolWinTitle(w);
   const at = w.host && w.host !== self ? ` @ ${w.host}` : "";

@@ -16,7 +16,7 @@ import type { Activity } from "../recent";
 import { loopTip } from "../session";
 import { useWork, type Work } from "../background/subwork";
 import * as store from "../store";
-import { costShort, rowLine, sessionTip, type NavSession } from "./model";
+import { costShort, navName, rowLine, sessionTip, type NavSession } from "./model";
 import { stateWords, type RowCtx } from "./rowstate";
 import { folderName } from "../hosts";
 import { showsSnippet, useSnippetMode } from "./snippet";
@@ -222,8 +222,7 @@ export function SessRow({ n, onOpen, ask, now = Date.now(), tree, show }: { n: N
   const mode = useSnippetMode();
   useFavorites(); // the pin follows the list
   const activity = show?.mark ?? n.activity;
-  // Its title whole when it has one, else the ask layer's name, else what it was asked, else its folder.
-  const name = n.titled ? n.title : show?.name || n.short || n.title;
+  const name = navName(n, show?.name); // its own title, else the ask layer's name, else what it was asked, else its folder
   const asked = show?.name ? "" : undefined; // named by the ask layer: not by what it was asked
   const did = showsSnippet(mode, activity === "waiting" ? "waiting" : n.status) ? (show?.line ?? rowLine(n, now, asked)) : "";
   const state = show?.state ?? stateWords(n, undefined, undefined, false, now);

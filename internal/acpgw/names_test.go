@@ -135,8 +135,8 @@ func TestRename(t *testing.T) {
 
 // The person's rename (POST /sessions/rename, the desk's Rename): a held
 // session's desks see it and /sessions lists it; one only in the logs is
-// renamed in titles.json; it is kept over a restart, and an empty title
-// is refused.
+// renamed in titles.json; it is kept over a restart and over the agent's
+// later title, and an empty title is refused.
 func TestRenameByThePerson(t *testing.T) {
 	home, cwd := t.TempDir(), t.TempDir()
 	env := map[string]string{fakeLoadEnv: "1"}
@@ -175,6 +175,15 @@ func TestRenameByThePerson(t *testing.T) {
 		t.Fatalf("rename back: %d", c)
 	}
 	d.until("the title", isTitle("Login fix"))
+	// The agent's later title does not replace the person's: its update reaches the desk with the person's.
+	for _, x := range d.promptAll(sid, "title Agent Says") {
+		if isTitle("Agent Says")(x) {
+			t.Fatalf("the agent's title reached the desk over the person's: %+v", x)
+		}
+	}
+	if got := rowTitle(t, g1.s, sid); got != "Login fix" {
+		t.Fatalf("/sessions' title after the agent's own: %q", got)
+	}
 	g1.stop()
 
 	g2 := newHomeServer(t, home, env) // the session only in the logs now

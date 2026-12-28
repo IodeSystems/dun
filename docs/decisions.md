@@ -13169,3 +13169,37 @@ and "Session logs as built".
   session), and a reconnect's windowed replay resetting a person who was
   reading far back to the newest window (the view's distance is restored
   as far as the window reaches; "earlier" pages from there).
+
+## A session's name, one order everywhere (Carl 2026-12-28)
+
+Carl: "left bar not showing the set name of a session (it's showing some
+other marker instead)". He renamed a chat "vds-daily-report", in a
+folder of that name. The title bar showed it; the side bar row showed
+"Check email tows", the ask layer's title.
+
+Why: `nav/model.ts shortTitle` returned "" for a title equal to the
+folder's name, so the row counted as untitled and `SessRows.tsx` took
+the ask layer's name (`askrows.ts rowAsk`). The row also read its title
+as `s.title ?? l.title` while its name field read `s.title` alone. The
+host window, Scheduled and the trees named a row a third way, "folder +
+three words".
+
+The rule (docs/dun-acp.md "Session names"): one order, one function.
+`hosts.ts sessionName` names a session: its own title (the set name,
+else the agent's), else what it was asked, else its folder's name.
+`nav/model.ts navName` is the row's, over it. Decided while building,
+listed for veto:
+
+- **A name equal to its folder's is a name.** The desk cannot tell who
+  set a title; no source titles a session by its folder unasked.
+- **Stamps are no name**, by text (`stampTitle`): dund's
+  `<folder>:<time>`, the session's id or a prefix of it, dun's tags.
+- **The person's name wins over the agent's**, at the gateway: an
+  agent's later `session_info_update` title is logged and sent with the
+  person's (`names.go noteTitle`). One title reaches the desks, so the
+  desk needs no source field. dun_rename after the person's still
+  replaces it.
+- **The host window, Scheduled, the trees and the chat's sub-agent rows
+  show the row's name**, not "folder + three words": the host window's
+  "fix fix e2e nightly" reads "fix e2e nightly". A plan's name (the
+  Plans window, the switcher's Plan rows) is a plan's, not changed.

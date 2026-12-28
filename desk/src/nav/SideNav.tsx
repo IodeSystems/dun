@@ -38,7 +38,7 @@ import { MoreMenu } from "../tiles/CBar";
 import { openShareMap } from "../tiles/Shares";
 import { NoAgents } from "../agents/Agents";
 import { hasUpdate } from "../updates";
-import { navModel, newSessionTarget, paceText, whenText, type NavHost, type NavLoop, type NavSession, type NavWin } from "./model";
+import { navModel, navName, newSessionTarget, paceText, whenText, type NavHost, type NavLoop, type NavSession, type NavWin } from "./model";
 import { sectionName, setActiveSort, touch, useInUse, type RecentSection } from "./tiers";
 import { markSeen } from "./seen";
 import { SessMenu, SessRow, StatusIcon, useUi, type RowShow } from "./SessRows";
@@ -202,7 +202,7 @@ export function SideNav({ variant, onDone }: SideNavProps) {
   const baseTree = (n: NavSession, items: TreeItem[], tkey: string) => ({
     toggle: items.length ? (
       <AskLayer key="today" where="side bar: a session's tree">
-        <TreeToggle tkey={tkey} items={items} name={n.short ? `${n.folder} ${n.short}` : n.folder} />
+        <TreeToggle tkey={tkey} items={items} name={navName(n)} />
       </AskLayer>
     ) : undefined,
     list: (
@@ -220,7 +220,7 @@ export function SideNav({ variant, onDone }: SideNavProps) {
     if (!asked.length) return today();
     if (repeat) return { toggle: undefined, list: null };
     const tkey = askTreeKey(n.key);
-    const name = n.short ? `${n.folder} ${n.short}` : n.folder;
+    const name = navName(n);
     return {
       toggle: (
         <AskLayer key="asked" where="side bar: an ask's tree" onError={treeBroke(n.key)}>

@@ -1357,8 +1357,8 @@ func (a *Agent) agentNote(p *process, m msg) {
 		return
 	}
 	if m.method() == "session/update" {
-		s.configUpdated(m) // forms.go
-		a.noteTitle(s, m)  // names.go
+		s.configUpdated(m)    // forms.go
+		m = a.noteTitle(s, m) // names.go
 	}
 	s.record(m)
 	s.broadcast(m, nil)

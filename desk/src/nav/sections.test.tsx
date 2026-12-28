@@ -91,7 +91,7 @@ describe("the bottom's sections", () => {
     ];
     const m = navModel({ host: "box", hosts: [], conns: {}, sessions: { [a.key]: a }, wins: {}, layout: wm.empty }, {}, [], { box: loops }, now);
     expect(m.scheduled.map((r) => [r.key, r.name, !!r.n])).toEqual([
-      ["box/fake/s1#dund:4", "dun release notes draft", true],
+      ["box/fake/s1#dund:4", "release notes draft now", true], // its row's name (navName): its title whole
       ["box/dun/x9#dund:5", "watch CI", false], // no row for it: dund's name
     ]);
   });

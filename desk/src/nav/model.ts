@@ -3,7 +3,7 @@
 // their agents, as the desktop's rail and the phone's drawer list them.
 // Pure, built from the store's state, so it is tested.
 
-import { agentsOf, connKey, defaultAgentOf, folderName, sessionKey, sessionName, splitLabel, winSessionKey, winTitle, type HostInfo } from "../hosts";
+import { agentsOf, connKey, defaultAgentOf, folderName, ownTitle, sessionKey, sessionName, splitLabel, winSessionKey, winTitle, type HostInfo } from "../hosts";
 import { focusedOf } from "../phone/model";
 import { newSession, sessionState, status, subagents, type SessState, type Session, type Status } from "../session";
 import type { State, Win } from "../store";
@@ -21,7 +21,7 @@ export interface NavSession {
   key: string;
   s: Session;
   status: Status;
-  title: string; // its name: its title, else its folder's name (hosts.ts sessionName)
+  title: string; // its own title (hosts.ts ownTitle: the desk's, else its host's row's), else its folder's name (sessionName); a row's name is navName
   snippet: string; // what it asks, else its last message (sessions.ts sessionSnippet); "" when unknown
   win?: string; // its window, if it has one on the desk; none: closed, still running
   current: boolean; // its window is the focused one
@@ -35,8 +35,8 @@ export interface NavSession {
   // The side bar's row (docs/mockups/sidebar.html "Proposed"; recent.ts's side fields):
   activity: Activity; // its status icon, and Waiting on you
   folder: string; // the name's first word: its folder's name
-  short: string; // the rest of the name: its title, else what it was asked (askedOf), three words at most; "" when it has neither
-  titled: boolean; // short is its own title (the ask layer's title does not replace it)
+  short: string; // its title's first three words ("" when the title is its folder's name), else what it was asked (askedOf) in three words; "" when it has neither
+  titled: boolean; // it has its own title (ownTitle), even one equal to its folder's name: the ask layer's title does not replace it
   asked?: string; // what it was asked (askedOf), when short is taken from it: a line that only says it again is not shown (echoesAsked)
   cost?: SideCost; // its spend so far
   line: string; // under the name: its last tool call's title_for_user, else the call in plain words (tools/plain.ts); "" when unknown
@@ -109,6 +109,17 @@ export interface NavModel {
 
 type NavState = Pick<State, "wins" | "layout" | "sessions" | "hosts" | "conns" | "host">;
 
+
+/**
+ * A row's name (hosts.ts sessionName's order): its own title whole, else
+ * what it was asked (the ask layer's title, askName, then its first
+ * message's telling words), else its folder's name. Every surface that
+ * names a row calls this: the side bar, its trees, the host window, the
+ * loops.
+ */
+export function navName(n: Pick<NavSession, "titled" | "title" | "short" | "s">, askName?: string): string {
+  return sessionName({ title: n.titled ? n.title : undefined, cwd: n.s.cwd }, askName || n.short);
+}
 
 /** A name's title part: its first three words (the mockup's "fix e2e nightly"). */
 export function shortTitle(title: string | undefined, folder: string): string {
@@ -373,20 +384,23 @@ export function navModel(st: NavState, logged: Record<string, Logged[]> = {}, fa
   // The side bar's fields, from what the desk holds and its host's row.
   const side = (n: Omit<NavSession, "activity" | "folder" | "short" | "titled" | "asked" | "cost" | "line" | "next" | "parent">): NavSession => {
     const folder = folderName(n.s.cwd) || n.title;
-    const titled = shortTitle(n.s.title ?? n.l?.title, folder);
-    const asked = titled ? "" : askedOf(n.held ? n.s : undefined, n.l);
-    const own = n.held && n.s.connected;
+    // Its own title: the desk's (its socket's latest) when it has one, else its host's row's (titles.json, the log's).
+    const own = ownTitle(n.s) || ownTitle({ title: n.l?.title, cwd: n.s.cwd, id: n.s.id });
+    const titled = shortTitle(own, folder);
+    const asked = own ? "" : askedOf(n.held ? n.s : undefined, n.l);
+    const connected = n.held && n.s.connected;
     const parent = n.l?.parent || subParent(n.s.id) || upOf(n.l);
     return {
       ...n,
       ...(parent ? { parent } : {}),
+      title: sessionName({ title: own, cwd: n.s.cwd }),
       activity: activityOf(n),
       folder,
-      short: titled || askedShort(asked, folder),
-      titled: !!titled,
-      ...(!titled && asked ? { asked } : {}),
-      cost: (own ? n.s.usage?.cost : undefined) ?? n.l?.cost ?? n.s.usage?.cost,
-      line: n.held && n.s.items.length > 0 && saidSinceLastTool(n.s) && !live.has(activityOf(n)) ? "" : (own ? lastToolLine(n.s) : "") || (n.l?.line ? plainTitle(oneLine(n.l.line)) : "") || (n.held ? lastToolLine(n.s) : ""),
+      short: own ? titled : askedShort(asked, folder),
+      titled: !!own,
+      ...(!own && asked ? { asked } : {}),
+      cost: (connected ? n.s.usage?.cost : undefined) ?? n.l?.cost ?? n.s.usage?.cost,
+      line: n.held && n.s.items.length > 0 && saidSinceLastTool(n.s) && !live.has(activityOf(n)) ? "" : (connected ? lastToolLine(n.s) : "") || (n.l?.line ? plainTitle(oneLine(n.l.line)) : "") || (n.held ? lastToolLine(n.s) : ""),
       next: n.l?.next ?? (n.s.loop?.next ? { from: "gateway", at: n.s.loop.next, every: n.s.loop.every, prompt: n.s.loop.prompt } : undefined),
     };
   };
@@ -453,7 +467,7 @@ export function navModel(st: NavState, logged: Record<string, Logged[]> = {}, fa
     ls.forEach((loop, i) => {
       const k = sessionKey(host, loop.agent, loop.sessionId);
       const n = every.get(k);
-      scheduled.push({ key: `${k}#${loop.from}:${loop.id ?? i}`, host, loop, n, name: n ? (n.short ? `${n.folder} ${n.short}` : n.folder) : loop.name || oneLine(loop.prompt ?? "") || loop.sessionId });
+      scheduled.push({ key: `${k}#${loop.from}:${loop.id ?? i}`, host, loop, n, name: n ? navName(n) : loop.name || oneLine(loop.prompt ?? "") || loop.sessionId });
     });
   }
   const jobs: NavJob[] = [];

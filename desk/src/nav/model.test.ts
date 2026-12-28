@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
-import type { HostInfo } from "../hosts";
+import { sessionName, stampTitle, winTitle, type HostInfo } from "../hosts";
 import { newSession, sessionState, type Session } from "../session";
 import type { State, Win } from "../store";
 import * as wm from "../wm";
-import { activityOf, askedOf, askedShort, barMatch, costShort, drawerSettle, echoesAsked, lastToolLine, navModel, newSessionTarget, rowLine, paceText, saidSinceLastTool, sessionTip, shortTitle, tiered, todaySpend, whenText, type NavModel, type NavSession, type TierOpts } from "./model";
+import { activityOf, askedOf, askedShort, barMatch, costShort, drawerSettle, echoesAsked, lastToolLine, navModel, navName, newSessionTarget, rowLine, paceText, saidSinceLastTool, sessionTip, shortTitle, tiered, todaySpend, whenText, type NavModel, type NavSession, type TierOpts } from "./model";
 import { Tiers, type TierRow } from "./tiers";
 import type { Logged } from "../recent";
 import { plainCall, plainTitle } from "../tools/plain";
@@ -323,7 +323,8 @@ describe("a row's fields", () => {
     expect(one(desk(), [log("y", { prompt: "Fix it." })], "y").short).toBe("Fix"); // a trailing stop dropped
     const t = one(desk(), [log("z", { title: "Budget notes", prompt: "Which notes mention the budget?" })], "z");
     expect([t.short, t.titled, t.asked]).toEqual(["Budget notes", true, undefined]); // a real title wins
-    expect(one(desk(), [log("w", { title: "dun", prompt: "Which notes?" })], "w").short).toBe("notes"); // a title that is only the folder's is none
+    const w = one(desk(), [log("w", { title: "dun", prompt: "Which notes?" })], "w");
+    expect([w.titled, w.title, navName(w)]).toEqual([true, "dun", "dun"]); // a name equal to its folder's is still its name (Carl 2026-12-28)
     expect(one(desk(), [log("v", { prompt: "[dun-acp] Not from the person: name this session" })], "v").short).toBe(""); // dun's own: its folder alone
     expect(one(desk(), [log("u", { prompt: "[Instructions for this session: be brief]" })], "u").short).toBe("");
   });
@@ -389,6 +390,39 @@ describe("a row's fields", () => {
     expect(rowAsk(n, ask("dun"), [], 0).name).toBeUndefined();
     const t = one(desk(), [log("y", { title: "Budget notes" })], "y");
     expect(rowAsk(t, ask("Weekly notes digest"), [], 0).name).toBeUndefined();
+  });
+
+  it("names a row one way: its set name, over the ask layer's title and what it was asked; a stamp is no name (Carl 2026-12-28)", () => {
+    const ask = (title: string) => ({ title, root: { cwd: "/home/me/vds-daily-report" }, state: "idle", signal: "", needs: [], updated: 0 }) as any;
+    const vds = (title: string | undefined, more: Partial<Logged> = {}) => {
+      const st = desk();
+      st.sessions["box/fake/v"] = { ...st.sessions["box/fake/s3"], id: "v", cwd: "/home/me/vds-daily-report", title, items: [{ kind: "user", text: "Check email tows and the daily repo" }] };
+      return one(st, [log("v", { cwd: "/home/me/vds-daily-report", ...more })], "v");
+    };
+    // Carl's row: renamed "vds-daily-report" in a folder of that name; the ask layer's title is "Check email tows…".
+    const n = vds("vds-daily-report");
+    const a = rowAsk(n, ask("Check email tows daily"), [], 0);
+    expect([navName(n, a.name), a.name]).toEqual(["vds-daily-report", undefined]);
+    expect(winTitle({ id: "w", kind: "session", host: "box", workspace: "box", agent: "fake", sessionId: "v", cwd: "/home/me/vds-daily-report" }, "desk", { "box/fake/v": { title: "vds-daily-report" } })).toBe("vds-daily-report");
+    // A name of any words, set by the person or dun_rename: whole, over the ask layer's.
+    const r = vds("Daily report for Sam and the team");
+    expect(navName(r, rowAsk(r, ask("Check email tows daily"), [], 0).name)).toBe("Daily report for Sam and the team");
+    // The desk holds no title yet (a reload): its host's row's set name, the same on the row and in its title field.
+    const l = vds(undefined, { title: "Morning digest" });
+    expect([l.title, l.titled, navName(l, rowAsk(l, ask("Check email tows daily"), [], 0).name)]).toEqual(["Morning digest", true, "Morning digest"]);
+    // No title: the ask layer's, else what it was asked, else the folder.
+    const u = vds(undefined);
+    expect(navName(u, rowAsk(u, ask("Check email tows daily"), [], 0).name)).toBe("Check email tows");
+    expect(navName(u)).toBe("Check email tows");
+    // Stamps name nothing: dund's "<folder>:<time>", the session's id, dun's tag.
+    for (const stamp of ["vds-daily-report:034445", "[dun] your plan's step 1", "[dun-acp] Not from the person"]) {
+      const x = vds(stamp);
+      expect([x.titled, navName(x)]).toEqual([false, "Check email tows"]);
+    }
+    expect(stampTitle("20261217", { cwd: "/w/dun", id: "20261217-150405" })).toBe(true);
+    expect(stampTitle("other:034445", { cwd: "/w/dun" })).toBe(false);
+    expect(sessionName({ title: "dun:034445", cwd: "/w/dun" })).toBe("dun");
+    expect(sessionName({ cwd: "/w/dun" }, "three oldest notes")).toBe("three oldest notes");
   });
 
   it("search finds a row by the name it was asked by", () => {

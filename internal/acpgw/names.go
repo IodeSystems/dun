@@ -7,6 +7,8 @@ package acpgw
 //
 //   - A session with no title is shown by its folder's name (the desk's
 //     nav/model.ts).
+//   - The person's Rename (renameByPerson) wins over the agent's later
+//     titles: noteTitle sends and logs the person's in their place.
 //   - dun_rename, in dun-acp-msg, sets the calling session's title: a
 //     session_info_update the gateway makes, in the session's log and to
 //     every desk on it, as an agent's own title reaches them. The gateway
@@ -174,16 +176,44 @@ func titleOfUpdate(m msg) (string, bool) {
 	return *p.Update.Title, true
 }
 
-// noteTitle takes an agent's own title of s (agentNote). a.mu is held.
-func (a *Agent) noteTitle(s *session, m msg) {
+// noteTitle takes an agent's own title of s (agentNote) and returns m as
+// the desks and the log get it. A name the person set (Rename) stays: the
+// agent's title is replaced by it (docs/decisions.md "A session's name, one
+// order everywhere"). a.mu is held.
+func (a *Agent) noteTitle(s *session, m msg) msg {
 	t, ok := titleOfUpdate(m)
 	if !ok || strings.TrimSpace(t) == "" {
-		return
+		return m
 	}
-	if t != s.title && a.titles != nil {
-		_ = a.titles.set(a.Name, s.id, t, "agent")
+	if a.titles != nil {
+		if e, set := a.titles.get(a.Name, s.id); set && e.By == "person" {
+			s.title = e.Title
+			return withTitle(m, e.Title)
+		}
+		if t != s.title {
+			_ = a.titles.set(a.Name, s.id, t, "agent")
+		}
 	}
 	s.title = t
+	return m
+}
+
+// withTitle is session_info_update m with its title replaced, its other
+// fields as they were.
+func withTitle(m msg, title string) msg {
+	var p map[string]json.RawMessage
+	var u map[string]json.RawMessage
+	if json.Unmarshal(m["params"], &p) != nil || json.Unmarshal(p["update"], &u) != nil {
+		return m
+	}
+	u["title"], _ = json.Marshal(title)
+	p["update"], _ = json.Marshal(u)
+	out := msg{}
+	for k, v := range m {
+		out[k] = v
+	}
+	out["params"], _ = json.Marshal(p)
+	return out
 }
 
 // rename sets session sid's title (dun_rename): in its log, to its desks,

@@ -26,7 +26,7 @@ import { sessionKey, sessionName } from "../hosts";
 import { useChain } from "../model/chain";
 import { activityWords } from "../nav/asktree";
 import { addFavorite, isFavorite, loadFavorites, removeFavorite, useFavorites } from "../nav/favorites";
-import { navModel, type NavSession } from "../nav/model";
+import { navModel, navName, type NavSession } from "../nav/model";
 import { openNav } from "../nav/SideNav";
 import { dundIds, subParent } from "../nav/tree";
 import { loadPinned, togglePin, usePinned, isPinned } from "../pinned";
@@ -159,7 +159,7 @@ export function ChatDetails({ skey, onDone, onClose, phone }: { skey: string; on
   });
 
   const workRows: Row[] = [
-    ...d.subs.map((n) => ({ key: "sub:" + n.key, text: n.short || n.title || "a sub-agent", meta: activityWords[n.activity], needs: n.activity === "waiting", open: done(() => openNav(n, how)) })),
+    ...d.subs.map((n) => ({ key: "sub:" + n.key, text: navName(n), meta: activityWords[n.activity], needs: n.activity === "waiting", open: done(() => openNav(n, how)) })),
     ...d.jobs.map((j) => {
       const r = { key: `job:${j.owner}:${j.id}`, kind: "job" as const, name: jobName(j), job: j };
       return { key: r.key, text: r.name, title: j.cmd, meta: j.state, open: done(() => store.openResource(skey, r, false)) };
