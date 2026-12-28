@@ -611,6 +611,7 @@ func (v *rawViewer) next(d time.Duration) (rawMsg, bool) {
 
 func (v *rawViewer) until(what string, f func(rawMsg) bool) rawMsg {
 	v.t.Helper()
+	var seen []string // the last messages that did not match, for the failure
 	for {
 		m, ok := v.next(0)
 		if !ok {
@@ -619,8 +620,26 @@ func (v *rawViewer) until(what string, f func(rawMsg) bool) rawMsg {
 		if f(m) {
 			return m
 		}
+		s := fmt.Sprintf("binary %d bytes", len(m.b))
+		if m.text {
+			s = string(m.b)
+			if len(s) > 200 {
+				s = s[:200] + "…"
+			}
+		}
+		if seen = append(seen, s); len(seen) > 8 {
+			seen = seen[1:]
+		}
 	}
-	v.t.Fatalf("no %s", what)
+	why := "the deadline passed"
+	select {
+	case _, open := <-v.in:
+		if !open {
+			why = "the socket closed"
+		}
+	default:
+	}
+	v.t.Fatalf("no %s (%s); the last %d other messages: %q", what, why, len(seen), seen)
 	return rawMsg{}
 }
 
