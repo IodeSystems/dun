@@ -8626,11 +8626,11 @@ served in setup mode (503).
   either path), refs/resolve.ts. A Long goes as a string (`toLong`: an
   MCP server's `timeout`). `bindArtifactChat` has no desk caller: POST
   `/artifacts/chat` has none either. Tests: desk/src/gql/opsrest.test.ts.
-- **An empty required argument is the route's 400**: a query's required
-  string sent as "" (`usageSession(session: "")`) reaches dun's function,
-  which refuses it in the route's words. gwag v2.13.0 answered huma's 422
-  before the function; v2.14.0 binds these ops on its fast path, which
-  leaves the check to dun. Every refusal is the route's.
+- **An empty required argument is huma's 422**: a query's required
+  string sent as "" (`usageSession(session: "")`) is refused before the
+  function, where the route answers 400 in its words. gwag v2.14.0's fast
+  path let it through to dun; v2.14.1 drops an empty query value as huma
+  does. Every other refusal is the route's.
 - **Optional fields stay optional**: a field the route takes absent is
   `required:"false"` (setup-model's `url` and `key`, bless's
   `provider`). `DetectAnswer` is exported: huma leaves an unexported
