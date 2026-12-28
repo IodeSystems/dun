@@ -23,6 +23,11 @@ export function absolute(p: string, dir: string): string {
 // The line a file's editor goes to when it next shows it, by fileKey.
 const lines = new Map<string, number>();
 
+/** Asks for line in host's path: the next view of it moves there (gotoPending). */
+export function lineAsked(host: string, path: string, line: number) {
+  lines.set(fileKey(host, path), line);
+}
+
 export function takeLine(host: string, path: string): number | undefined {
   const k = fileKey(host, path);
   const l = lines.get(k);
@@ -42,7 +47,7 @@ export function editorWins(st = store.get()): EditorWin[] {
  */
 export function openFile(host: string, path: string, opts: { line?: number; how?: "new" | "tab" | "right" | "down" } = {}) {
   const st = store.get();
-  if (opts.line) lines.set(fileKey(host, path), opts.line);
+  if (opts.line) lineAsked(host, path, opts.line);
   const existing = editorWins(st).find((w) => w.host === host && w.path === path);
   if (existing && wm.leafOf(st.layout, existing.id)) {
     store.focusWin(existing.id);

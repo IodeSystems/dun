@@ -273,10 +273,17 @@ export class Buffer {
     }
   }
 
-  /** Moves the cursor to the line the opener asked for, if any. */
+  /**
+   * Moves the cursor to the line the opener asked for, if any, and
+   * scrolls to it. The line stays asked for until a view shows the text:
+   * a file opened in a tab not yet drawn, or not yet read, has none, and a
+   * scroll then would be lost (Carl 2026-12-28: "unsupervised.go:361" opened
+   * the file at its top). The view's mount asks again.
+   */
   gotoPending() {
+    if (!this.state || !this.view) return;
     const line = takeLine(this.host, this.path);
-    if (!line || !this.state) return;
+    if (!line) return;
     const l = this.state.doc.line(Math.max(1, Math.min(line, this.state.doc.lines)));
     this.dispatch({ selection: { anchor: l.from }, effects: EditorView.scrollIntoView(l.from, { y: "center" }) });
   }
