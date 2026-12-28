@@ -2,7 +2,10 @@ package harness
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -65,13 +68,14 @@ func TestExec_SlowCommandBecomesAJob(t *testing.T) {
 	h := testHarness(t)
 	d := execDispatcher(t, h)
 
-	start := time.Now()
-	out, err := d(context.Background(), execCall(`{"command":"echo early; sleep 2; echo late","timeout":1}`))
+	// The command cannot end until the test writes the gate, so the call
+	// returning at all proves it returned at the grace, not at the command.
+	gate := filepath.Join(t.TempDir(), "gate")
+	cmd := fmt.Sprintf(`echo early; until [ -e %q ]; do sleep 0.05; done; echo late`, gate)
+	call, _ := json.Marshal(map[string]any{"command": cmd, "timeout": 1})
+	out, err := d(context.Background(), execCall(string(call)))
 	if err != nil {
 		t.Fatal(err)
-	}
-	if el := time.Since(start); el > 1500*time.Millisecond {
-		t.Fatalf("the call must return at the grace, not at the command: %s", el)
 	}
 	if !strings.Contains(out.Text, "still running") || !strings.Contains(out.Text, "not failed") {
 		t.Fatalf("the notice must say the command is alive: %q", out.Text)
@@ -94,7 +98,10 @@ func TestExec_SlowCommandBecomesAJob(t *testing.T) {
 		t.Errorf("pre-handover output must reach the log: %q", b)
 	}
 
-	// It really keeps running, and it really reports back.
+	// It really keeps running, and it really reports back once let go.
+	if err := os.WriteFile(gate, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
 	waitFor(t, 10*time.Second, func() bool {
 		for _, n := range h.notes() {
 			if strings.Contains(n, "late") {
