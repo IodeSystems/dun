@@ -368,22 +368,36 @@ older host or through an older gateway, an old dund peer.
 - **e. Mutations, and the reads the model will not hold.** The write
   routes and the session-admin methods listed above become mutations;
   usage, setup and updates become queries. Old routes and methods stay
-  served. No gwag change. Built in part 2026-12-27 (internal/acpgw
-  apiops.go; docs/dun-acp.md "The mutations and the reads"; decisions.md
-  "The mutations and the reads"): queries usageSession, usageRun,
+  served. No gwag change. Built 2026-12-27 (internal/acpgw
+  apiops.go; docs/dun-acp.md "The mutations and the reads" and "The other
+  writes (as built)"; decisions.md "The mutations and the reads", "The
+  other writes", "The op input guard"): queries usageSession, usageRun,
   usagePeriod, usageChat, usageSpend, setup, updates, downstream (a
-  read); mutations renameSession, cleanupSessions, answerPlan,
-  withdrawPlan, discussReview, startSetup, checkUpdates, runUpdate,
-  setUpdateChannel, setUpdateAuto, updateSelf, archiveSession,
-  unarchiveSession, deleteSession (an in-process caller: its mark
-  reaches every desk), restartEngine, stopEngine, stopAll, stopLoop.
-  Each op and its old entry call one function. The desk asks each op
-  where the path serves `/api/` (gql/client.ts `orOld`), the old route
-  or method on a 404. Left for e's rest: the other write
-  routes (agents' actions, setup-model, edit-model, providers/bless,
-  host writes and trust, mcp, projects, shares, push subscriptions,
-  living plans' writes, artifacts/chat, resolve). Found: gat leaves an
-  embedded struct's fields of an input unset (inputs are flat).
+  read), modelCheck; mutations renameSession, cleanupSessions,
+  answerPlan, withdrawPlan, discussReview, startSetup, checkUpdates,
+  runUpdate, setUpdateChannel, setUpdateAuto, updateSelf,
+  archiveSession, unarchiveSession, deleteSession (an in-process caller:
+  its mark reaches every desk), restartEngine, stopEngine, stopAll,
+  stopLoop; e's rest: refreshAgents, setDefaultAgent, followAgent,
+  installDun, setupModel, editModel, blessProvider, upgradeHost,
+  hideAgent, askTrust, approveTrust, denyTrust, setMCPGlobal,
+  setMCPProject, setMCPSession, clearMCPProject, markProject,
+  unmarkProject, setProjectStatus, newSubproject, useShare, stopShare,
+  subscribePush, unsubscribePush, pokeLiving, pauseLiving,
+  writeLivingRaw, editLivingScript, bindArtifactChat, resolveRefs (a
+  mutation: it opens previews). Each op and its old entry call one
+  function. The desk asks each op where the path serves `/api/`
+  (gql/client.ts `orOld`), the old route or method on a 404. Stay
+  routes: the offers relay (`/shares/offers` PUT, check, DELETE: the
+  gateway passes dund's bytes unread); `/host/sandboxes` has no write.
+  Found in gat v2.12.0, guarded by TestOpInputsAvoidGatGaps
+  (apiguard_test.go): an input's embedded struct is left unset; a
+  `default:` tag, a header param, int8, uint32, `[]byte` and a custom
+  UnmarshalJSON bind wrong. A Long input sent as a string is exact; as a
+  number, and in every answer, an int64 past 2^53 loses precision
+  (gat's answer goes through float64). huma makes a field without
+  omitempty required: `required:"false"` keeps a route's optional field
+  optional. huma leaves an unexported embed out of the schema.
 - **f. dundpeer's typed request registry.** The registry, the link's
   control map and resend rule read from it, Manager.Handle taking a
   declared type, the schema snapshot test and its committed file. No wire
