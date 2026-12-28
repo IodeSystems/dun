@@ -971,7 +971,7 @@ func (s *Server) startReleaseInstall(u InstallUpdate) error {
 		g.mu.Lock()
 		g.runs[u.ID] = &run
 		g.mu.Unlock()
-		s.RefreshAgents(ctx, false) // the new version, for new sessions
+		s.RefreshAgents(ctx, LookAnswer) // the new version, for new sessions
 		if g.cfg.ran != nil {
 			g.cfg.ran(u.ID, run)
 		}
@@ -1022,7 +1022,7 @@ func (s *Server) startDunUpdate(u InstallUpdate, auto bool, channel string) erro
 		g.mu.Lock()
 		g.runs[u.ID] = &run
 		g.mu.Unlock()
-		s.RefreshAgents(ctx, false) // the new version, for new sessions
+		s.RefreshAgents(ctx, LookAnswer) // the new version, for new sessions
 		if g.cfg.ran != nil {
 			g.cfg.ran(u.ID, run)
 		}

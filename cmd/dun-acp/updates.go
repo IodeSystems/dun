@@ -213,7 +213,7 @@ func checkInstalls(ctx context.Context, dir string) {
 	if err != nil {
 		log.Printf("dun-acp: %v", err)
 	}
-	for _, u := range acpgw.InstallUpdates(d.Detect(ctx, cfg, false), m, latestOn, dir) {
+	for _, u := range acpgw.InstallUpdates(d.Detect(ctx, cfg, acpgw.LookAnswer), m, latestOn, dir) {
 		state := map[string]string{"current": "up to date", "available": "update available: " + u.Latest,
 			"newer": "newer than the " + u.Channel, "source": "can't tell", "unknown": "can't tell"}[u.State]
 		fmt.Printf("dun:    %s [%s] %s", u.Label, u.Origin, state)

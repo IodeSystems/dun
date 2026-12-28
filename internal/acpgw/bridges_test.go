@@ -3,8 +3,13 @@ package acpgw
 import (
 	"encoding/json"
 	"fmt"
+	"io/fs"
+	"net/http"
+	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -194,6 +199,147 @@ func TestBridgesWatcher(t *testing.T) {
 	}
 	waitGone(t, p)
 	d.promptAll(sid, "hello")
+}
+
+// busyStarts is a Detector.Start that refuses the next n starts as busy
+// (ETXTBSY: arm it with set) and, while held, blocks each start until
+// released, telling entered.
+type busyStarts struct {
+	mu      sync.Mutex
+	n       int
+	hold    chan struct{} // nil: no hold
+	entered chan struct{}
+}
+
+func (b *busyStarts) set(n int) { b.mu.Lock(); b.n = n; b.mu.Unlock() }
+
+func (b *busyStarts) left() int { b.mu.Lock(); defer b.mu.Unlock(); return b.n }
+
+func (b *busyStarts) start(cmd *exec.Cmd) error {
+	b.mu.Lock()
+	refuse := b.n > 0
+	if refuse {
+		b.n--
+	}
+	hold, entered := b.hold, b.entered
+	b.mu.Unlock()
+	if refuse {
+		return &fs.PathError{Op: "fork/exec", Path: cmd.Path, Err: syscall.ETXTBSY}
+	}
+	if hold != nil {
+		entered <- struct{}{}
+		<-hold
+	}
+	return cmd.Start()
+}
+
+// A dun rewritten under a running session whose probes fail for this
+// moment's reason, twice (its start refused as busy past busyTries, as
+// under load in CI: aw4 i_1max116n25066sfm27yjr7): the row is a failure
+// and the agent gone, never the file's verdict; the watcher's background
+// look probes the file again, unchanged, each tick, until it verifies, and
+// the session moves.
+func TestBridgesWatcherAfterABusyProbe(t *testing.T) {
+	old := bridgeWatchEvery
+	bridgeWatchEvery = 20 * time.Millisecond
+	t.Cleanup(func() { bridgeWatchEvery = old })
+	uh, home, cwd := t.TempDir(), t.TempDir(), t.TempDir()
+	bin := filepath.Join(uh, ".local", "bin")
+	bridgeDun(t, bin, bridgeOld)
+	var busy busyStarts
+	g := newDetGW(t, Config{}, home, uh, bin, nil, func(d *Detector) { d.Start = busy.start })
+	d := dialAgent(t, g.hs, "dun.local-bin")
+	d.init()
+	sid := d.newSessionIn(cwd)
+	d.promptAll(sid, "hello")
+	p := procOf(g.s.agent("dun.local-bin"), sid)
+	t.Cleanup(func() {
+		if t.Failed() {
+			t.Logf("bridge state:\n%s", bridgeState(g.s, "dun.local-bin"))
+		}
+	})
+	busy.set(2 * (busyTries + 1)) // the new file's first two probes, all their tries
+	bridgeDun(t, bin, bridgeNew)
+	n, _ := d.until("the move", isMethod(noteSessionRestored))
+	if s, m := restoredOf(n); s != sid || !strings.Contains(m, bridgeNew) {
+		t.Fatalf("note: %s", n.Params)
+	}
+	if left := busy.left(); left != 0 {
+		t.Fatalf("%d busy starts not taken: the probes did not fail twice", left)
+	}
+	waitGone(t, p)
+	d.promptAll(sid, "hello")
+}
+
+// A request does not wait on the re-probe of a row that failed
+// transiently: /agents answers the last row while the watcher's background
+// look is in that probe; then the background look verifies it.
+func TestAgentsDoNotWaitOnATransientReprobe(t *testing.T) {
+	old := bridgeWatchEvery
+	bridgeWatchEvery = time.Hour // testlint:timer no tick: the test runs the watcher's look itself
+	t.Cleanup(func() { bridgeWatchEvery = old })
+	uh, home := t.TempDir(), t.TempDir()
+	bin := filepath.Join(uh, ".local", "bin")
+	bridgeDun(t, bin, bridgeOld)
+	var busy busyStarts
+	g := newDetGW(t, Config{}, home, uh, bin, nil, func(d *Detector) { d.Start = busy.start })
+	busy.set(busyTries + 1)
+	bridgeDun(t, bin, bridgeNew)
+	g.agents(t) // sees the file changed; its probe is refused as busy
+	if r, _ := g.s.describe("dun.local-bin"); r.OK() || !r.transient {
+		t.Fatalf("after the busy probe: %+v", r)
+	}
+
+	hold := make(chan struct{})
+	var once sync.Once
+	release := func() { once.Do(func() { close(hold) }) }
+	t.Cleanup(release)
+	busy.mu.Lock()
+	busy.hold, busy.entered = hold, make(chan struct{}, 1)
+	entered := busy.entered
+	busy.mu.Unlock()
+	looked := make(chan struct{})
+	go func() { defer close(looked); g.s.watchLook() }()
+	select {
+	case <-entered:
+	case <-testwait.After(t):
+		t.Fatal("the background look did not probe the transient row")
+	}
+	answered := make(chan int, 1)
+	go func() {
+		req, _ := http.NewRequest("GET", g.hs.URL+"/agents", nil)
+		req.Header.Set("Authorization", "Bearer tok")
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			answered <- 0
+			return
+		}
+		res.Body.Close()
+		answered <- res.StatusCode
+	}()
+	select {
+	case code := <-answered:
+		if code != 200 {
+			t.Fatalf("/agents: %d", code)
+		}
+	case <-testwait.After(t):
+		t.Fatal("/agents waited on the background re-probe")
+	}
+	if r, _ := g.s.describe("dun.local-bin"); r.OK() {
+		t.Fatalf("verified before the probe was let go: %+v", r)
+	}
+	busy.mu.Lock()
+	busy.hold = nil
+	busy.mu.Unlock()
+	release()
+	select {
+	case <-looked:
+	case <-testwait.After(t):
+		t.Fatal("the background look did not end")
+	}
+	if r, _ := g.s.describe("dun.local-bin"); !r.OK() || r.Version != bridgeNew {
+		t.Fatalf("after the background look: %+v", r)
+	}
 }
 
 // The desk's Restart: POST /agents/follow moves that agent's bridges now.

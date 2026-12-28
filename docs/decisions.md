@@ -5980,6 +5980,45 @@ the desk is told", docs/dun-acp.md "Finding agents".)
   gateway watches `updates-settings.json` (where each run's result goes)
   as it watches `managed.json`.
 
+## dun-acp: a transient probe failure is not the file's verdict (2026-12-27)
+
+TestBridgesWatcher hung 268 s in CI (aw4 i_1max116n25066sfm27yjr7): the
+rewritten dun's probe failed, the failure was cached for that file's
+state, the agent went gone, and the watcher stopped looking (no dun
+agent's session ran, by `followsInstall`). Nothing probed the file again
+until it changed: a `dun update` on a loaded box could leave the agent
+unusable and its sessions on the old build. Likely `ETXTBSY` past its
+tries (a fork of another goroutine inherits the write descriptor, Go
+issue 22315) or the 10 s initialize timeout; the start failure was not
+logged, so which is unknown. (docs/dun-acp.md "Finding agents".)
+
+- **Two kinds of failure.** About the file: not an ACP agent, refused
+  initialize, exited before answering, no `protocolVersion`, a start
+  refused for a missing file, permission or format. About the moment:
+  `ETXTBSY` past `busyTries`, `EAGAIN`, `ENOMEM`, `EMFILE`, `ENFILE`, no
+  pipe, no answer within the timeout, the look's ctx ended
+  (`probeResult.Transient`).
+- **A transient failure is never the verdict.** However many times in a
+  row: a box loaded past two looks is slow, not failed.
+- **Background looks probe it again; requests do not wait on it.** A
+  detection says what it is for (`Look`, one knob in place of `retry`):
+  `LookAnswer` (a request: `/agents`, `/updates`, a CLI command, gateway
+  start) reuses every cached failure; `LookBackground` (the bridge
+  watcher's tick) probes the transient ones; `LookRetry` (Refresh) probes
+  every failure. The watcher's tick looks while a dun session's process
+  runs, as before, and also while any row, any agent's (codex, gemini
+  too), failed transiently. Its re-probe runs beside recheckFiles' one
+  look at a time, not in it, so a request never waits on it. A changed
+  file's first probe is still the request's, after its settle, as before.
+- **The cost.** A program that never answers (a hanging codex-acp) is
+  probed once per watcher tick, every 30 s, for as long as the gateway
+  runs: a 10 s probe in the background, killed by its PID. Accepted for
+  not leaving an install unusable on a loaded box.
+- **Every probe failure is logged**, the start's too.
+- **The tests write the fake dun in place.** Written atomically, the temp
+  file's inode is the one renamed over the path, and a fork can hold its
+  write descriptor all the same: the product's rule is the fix.
+
 ## dun-acp installs the release over a release dun from before `dun update` (Carl 2026-12-11)
 
 A v0.19.0 release dun has no `dun update`, so the desk could only explain

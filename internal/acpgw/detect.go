@@ -12,7 +12,12 @@ package acpgw
 // ACP initialize (its agentInfo: name, version; its capabilities), killed
 // by its PID after the answer or the timeout. Results are cached by the
 // file (its resolved path, size and modification time), so detecting again
-// runs only what changed.
+// runs only what changed. A failure that says nothing about the file (it
+// could not start for a moment, it did not answer in time, the look ended:
+// probeResult.Transient) is never the file's verdict: a background look
+// (LookBackground, the bridge watcher's) probes it again, every time; a
+// look that answers a request (LookAnswer) reuses it, so no request waits
+// on it.
 
 import (
 	"bufio"
@@ -100,6 +105,9 @@ type Detected struct {
 	// row whose file is no longer so is detected again (agents.go
 	// recheckFiles). "" for one not found.
 	file string
+	// transient: its failure is not its file's verdict
+	// (probeResult.Transient); the next background look probes it again.
+	transient bool
 }
 
 // OK reports whether it verified.
@@ -127,6 +135,9 @@ type Detector struct {
 	// After waits it (time.After when nil); tests replace it.
 	Settle time.Duration
 	After  func(time.Duration) <-chan time.Time
+	// Start starts a probe's process (cmd.Start when nil); tests replace
+	// it to refuse a start as busy.
+	Start func(*exec.Cmd) error
 
 	mu     sync.Mutex
 	cache  map[string]probeResult
@@ -165,12 +176,27 @@ type candidate struct {
 	err                           string // found but not runnable
 }
 
+// Look is what a detection is for, which says what failed before it
+// probes again. What verified is taken from the cache while its file is
+// unchanged, and a changed file is probed, in every look.
+type Look int
+
+const (
+	// LookAnswer answers a request (/agents, /updates, a CLI command):
+	// every cached failure is reused, so it never waits on a re-probe.
+	LookAnswer Look = iota
+	// LookBackground is the bridge watcher's: it probes again the
+	// failures that were transient (probeResult.Transient).
+	LookBackground
+	// LookRetry is Refresh's: it probes again every failure.
+	LookRetry
+)
+
 // Detect finds the host's agents: agents.json's (cfg) first, then the
 // managed dun, then the table's on PATH and in Dirs, one entry per file
 // (two names for one file are one agent: agents.json's wins), each
-// verified. retry probes again what failed before (the desk's Refresh);
-// what verified is taken from the cache while its file is unchanged.
-func (d *Detector) Detect(ctx context.Context, cfg Config, retry bool) []Detected {
+// verified, the cache's failures probed again as look says.
+func (d *Detector) Detect(ctx context.Context, cfg Config, look Look) []Detected {
 	cands := d.candidates(cfg)
 	out := make([]Detected, len(cands))
 	sem := make(chan struct{}, 4)
@@ -181,7 +207,7 @@ func (d *Detector) Detect(ctx context.Context, cfg Config, retry bool) []Detecte
 			defer wg.Done()
 			sem <- struct{}{}
 			defer func() { <-sem }()
-			out[i] = d.verify(ctx, c, retry)
+			out[i] = d.verify(ctx, c, look)
 		}()
 	}
 	wg.Wait()
@@ -353,6 +379,12 @@ type probeResult struct {
 	Err     string          `json:"err,omitempty"`
 	SrcDir  string          `json:"srcDir,omitempty"`
 	Release bool            `json:"release,omitempty"`
+	// Transient: Err says nothing about the file. It could not start for
+	// a moment (ETXTBSY after busyTries, EAGAIN, ENOMEM, EMFILE, ENFILE,
+	// no pipe), it did not answer initialize within the timeout, or the
+	// look's ctx ended. Never the file's verdict: each LookBackground
+	// probes it again; LookAnswer reuses it (verify).
+	Transient bool `json:"transient,omitempty"`
 }
 
 // fileState is the file at path as it is now: its size, modification time
@@ -485,7 +517,7 @@ func (d *Detector) saveCache() {
 	}
 }
 
-func (d *Detector) verify(ctx context.Context, c candidate, retry bool) Detected {
+func (d *Detector) verify(ctx context.Context, c candidate, look Look) Detected {
 	r := Detected{ID: c.id, Kind: c.kind, Source: c.source, Path: c.real, Found: c.found, Command: c.command, Args: c.args}
 	if c.known != nil {
 		r.Docs = c.known.Docs
@@ -505,7 +537,7 @@ func (d *Detector) verify(ctx context.Context, c candidate, retry bool) Detected
 	cached, hit := d.cache[key]
 	d.mu.Unlock()
 	switch {
-	case ok && hit && (cached.Err == "" || !retry):
+	case ok && hit && (cached.Err == "" || look == LookAnswer || (look == LookBackground && !cached.Transient)):
 		res = cached
 	default:
 		res = d.probe(ctx, c)
@@ -522,6 +554,7 @@ func (d *Detector) verify(ctx context.Context, c candidate, retry bool) Detected
 		}
 	}
 	r.Name, r.Title, r.Version, r.Caps, r.Error = res.Name, res.Title, res.Version, res.Caps, res.Err
+	r.transient = res.Transient
 	switch {
 	case res.SrcDir != "":
 		r.Build = "source build"
@@ -568,6 +601,23 @@ func (d *Detector) probe(ctx context.Context, c candidate) probeResult {
 		}
 		return cmd
 	}
+	start := d.Start
+	if start == nil {
+		start = (*exec.Cmd).Start
+	}
+	// fail is a failure's answer, logged; transient when it says nothing
+	// about the file (probeResult.Transient), or the look's ctx ended.
+	fail := func(pid int, why string, transient bool) probeResult {
+		res.Err, res.Transient = why, transient || ctx.Err() != nil
+		switch {
+		case d.Logf == nil:
+		case pid == 0: // it did not start
+			d.Logf("dun-acp: detect: %s: %s", c.found, why)
+		default:
+			d.Logf("dun-acp: detect: %s (pid %d): %s", c.found, pid, why)
+		}
+		return res
+	}
 	var (
 		cmd            *exec.Cmd
 		stdin          io.WriteCloser
@@ -577,18 +627,15 @@ func (d *Detector) probe(ctx context.Context, c candidate) probeResult {
 		cmd = newCmd()
 		var err error
 		if stdin, err = cmd.StdinPipe(); err != nil {
-			res.Err = err.Error()
-			return res
+			return fail(0, err.Error(), true) // this process's descriptors, not the file
 		}
 		if stdout, err = cmd.StdoutPipe(); err != nil {
-			res.Err = err.Error()
-			return res
+			return fail(0, err.Error(), true)
 		}
 		if stderr, err = cmd.StderrPipe(); err != nil {
-			res.Err = err.Error()
-			return res
+			return fail(0, err.Error(), true)
 		}
-		err = cmd.Start()
+		err = start(cmd)
 		if err == nil {
 			break
 		}
@@ -596,8 +643,9 @@ func (d *Detector) probe(ctx context.Context, c candidate) probeResult {
 		// moment while a fork of another goroutine of this process (a
 		// session's bridge starting) still holds its descriptor (Go issue
 		// 22315; dundcli's probeBuild has it too). Asked again after a
-		// moment: the failure would otherwise be the row's, kept for that
-		// file's state, until the file changes again (TestBridgesWatcher).
+		// moment; past busyTries the failure is transient, not the file's
+		// verdict: the next background look probes it again
+		// (TestBridgesWatcher, aw4 i_1max116n25066sfm27yjr7).
 		if errors.Is(err, syscall.ETXTBSY) && try < busyTries {
 			select {
 			case <-time.After(busyWait):
@@ -605,8 +653,7 @@ func (d *Detector) probe(ctx context.Context, c candidate) probeResult {
 			case <-ctx.Done():
 			}
 		}
-		res.Err = "cannot run it: " + err.Error()
-		return res
+		return fail(0, "cannot run it: "+err.Error(), busyStart(err))
 	}
 	pid := cmd.Process.Pid
 	errTail := &tailBuffer{max: 600}
@@ -656,10 +703,11 @@ func (d *Detector) probe(ctx context.Context, c candidate) probeResult {
 	tctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	var a answer
+	timedOut := false
 	select {
 	case a = <-got:
 	case <-tctx.Done():
-		a.err = fmt.Sprintf("did not answer initialize within %s", timeout)
+		a.err, timedOut = fmt.Sprintf("did not answer initialize within %s", timeout), true
 	}
 	_ = stdin.Close()
 	_ = cmd.Process.Kill() // by its PID; it has answered, or failed
@@ -677,14 +725,10 @@ func (d *Detector) probe(ctx context.Context, c candidate) probeResult {
 		if strings.HasPrefix(why, "exited") && werr != nil {
 			why += " (" + werr.Error() + ")"
 		}
-		if t := strings.TrimSpace(errTail.String()); t != "" && !strings.HasPrefix(why, "did not answer") {
+		if t := strings.TrimSpace(errTail.String()); t != "" && !timedOut {
 			why += ": " + clipTo(lastLine(t), 200)
 		}
-		res.Err = why
-		if d.Logf != nil {
-			d.Logf("dun-acp: detect: %s (pid %d): %s", c.found, pid, why)
-		}
-		return res
+		return fail(pid, why, timedOut)
 	}
 	go func() { <-waited }() // reaped in the background
 	var init2 struct {
@@ -697,14 +741,26 @@ func (d *Detector) probe(ctx context.Context, c candidate) probeResult {
 		ProtocolVersion json.RawMessage `json:"protocolVersion"`
 	}
 	if json.Unmarshal(a.result, &init2) != nil || len(init2.ProtocolVersion) == 0 {
-		res.Err = "not an ACP agent: its initialize answer has no protocolVersion"
-		return res
+		return fail(pid, "not an ACP agent: its initialize answer has no protocolVersion", false)
 	}
 	if init2.Info != nil {
 		res.Name, res.Title, res.Version = init2.Info.Name, init2.Info.Title, init2.Info.Version
 	}
 	res.Caps = init2.Caps
 	return res
+}
+
+// busyStart reports whether a start's error is this moment's, not the
+// file's: busy (ETXTBSY), or this process or the host out of processes,
+// memory or descriptors. A missing file, no permission or a bad format is
+// the file's.
+func busyStart(err error) bool {
+	for _, e := range []syscall.Errno{syscall.ETXTBSY, syscall.EAGAIN, syscall.ENOMEM, syscall.EMFILE, syscall.ENFILE} {
+		if errors.Is(err, e) {
+			return true
+		}
+	}
+	return false
 }
 
 // goBuild reads a Go binary's build information: the checkout a source

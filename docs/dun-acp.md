@@ -4542,7 +4542,9 @@ until dun-acp restarted; Restart engine leaves the bridge as it is
   file once it kept still; a desk-started update and the managed dun's
   install re-detect); every 30 s while a dun session's process runs, which
   is how a `dun update` in a terminal is seen (dun does not tell the
-  gateway); and `POST /h/<host>/agents/follow {"id"}`, which detects and
+  gateway); every 30 s while a row's probe failed transiently, which probes
+  it again (a new dun whose first probe failed: the session moves when it
+  verifies); and `POST /h/<host>/agents/follow {"id"}`, which detects and
   moves that agent's now, answering with `/agents`.
 - **What the desk shows.** `/agents`' row has `bridges: {older, running,
   waiting}` while any of its sessions' processes is older. The host
@@ -6944,7 +6946,23 @@ them.
   soon as it answered or timed out; at most four run at once.
 - **Cached by file.** A result is kept in `<home>/agents-cache.json`,
   keyed by the real path, size, mtime, inode, arguments and environment; a
-  rebuilt binary is probed again. A failure is retried only on Refresh.
+  rebuilt binary is probed again. A failure about the file (not an ACP
+  agent, refused initialize, exited, no `protocolVersion`, not found, no
+  permission) is retried only on Refresh.
+- **A transient failure is probed again in the background.** A start
+  refused as busy (`ETXTBSY` past five tries 50 ms apart) or for want of
+  processes, memory or descriptors (`EAGAIN`, `ENOMEM`, `EMFILE`,
+  `ENFILE`), no initialize answer within the timeout, or the look's
+  context ending say nothing about the file (`probeResult.Transient`), and
+  are never its verdict. The bridge watcher's tick (every 30 s, while any
+  row failed so, any agent's) probes each again, the file unchanged, every
+  tick until it verifies or fails for a reason about the file
+  (`LookBackground`). A look that answers a request (`/agents`, `/updates`,
+  the desk's reads, a `dun-acp agents` command) reuses the failure and
+  does not wait on that probe (`LookAnswer`); Refresh probes every failure
+  (`LookRetry`). The first probe of a changed file is the request's, as
+  above. Every failure is logged (`dun-acp: detect: <file> (pid N): <why>`, no pid for
+  one that did not start).
 - **A file that changed is seen without Refresh.** Each `/agents` and
   `/updates` stats every row's file (its symlinks resolved again): one
   whose size, mtime or inode is not what was probed, whose link now leads

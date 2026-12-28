@@ -26,6 +26,9 @@ package acpgw
 // every bridgeWatchEvery while a dun session's process runs: the watcher
 // is how `dun update` from a terminal is seen (dun does not tell the
 // gateway). POST /agents/follow {"id"} (the desk's Restart) does it now.
+// The watcher's tick is also the one look that probes again a row whose
+// probe failed transiently (LookBackground), any agent's, dun or not: a
+// request's look reuses that failure and does not wait on it.
 
 import (
 	"context"
@@ -208,9 +211,7 @@ func (s *Server) runsDun() bool {
 	return false
 }
 
-// watchBridges looks every bridgeWatchEvery, while a dun session's process
-// runs: the detection notices a changed file (recheckFiles: once it has
-// kept still, probed), and the processes older than it are moved.
+// watchBridges looks every bridgeWatchEvery (watchLook).
 func (s *Server) watchBridges(stop <-chan struct{}) {
 	t := time.NewTicker(bridgeWatchEvery)
 	defer t.Stop()
@@ -219,13 +220,45 @@ func (s *Server) watchBridges(stop <-chan struct{}) {
 		case <-stop:
 			return
 		case <-t.C:
-			if !s.runsDun() {
-				continue
-			}
-			ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
-			s.detected(ctx)
-			cancel()
-			s.followBridges("")
+			s.watchLook()
 		}
 	}
+}
+
+// watchLook is the watcher's look. While a dun session's process runs,
+// the detection notices a changed file (recheckFiles: once it has kept
+// still, probed). While a row's probe failed transiently, its file is
+// probed again (RefreshAgents, LookBackground), outside recheckFiles' one
+// look at a time, so no request waits on it. Then the processes older
+// than their install are moved.
+func (s *Server) watchLook() {
+	dun, again := s.runsDun(), s.transientRows()
+	if !dun && !again {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	if dun {
+		s.detected(ctx)
+	}
+	if again {
+		s.RefreshAgents(ctx, LookBackground)
+	}
+	s.followBridges("")
+}
+
+// transientRows reports whether a row of the last detection failed
+// transiently (Detected.transient).
+func (s *Server) transientRows() bool {
+	s.dmu.Lock()
+	defer s.dmu.Unlock()
+	if s.det == nil {
+		return false
+	}
+	for _, r := range s.det.rows {
+		if r.transient {
+			return true
+		}
+	}
+	return false
 }

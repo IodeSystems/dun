@@ -136,7 +136,7 @@ func (s *Server) EnableDetection(ctx context.Context, d *Detector, m *Managed) {
 	s.det = &detection{d: d}
 	s.managed = m
 	s.dmu.Unlock()
-	s.RefreshAgents(ctx, false)
+	s.RefreshAgents(ctx, LookAnswer)
 	s.bridgeOnce.Do(func() { go s.watchBridges(s.bridgeStop) }) // bridges.go
 }
 
@@ -181,8 +181,8 @@ func SaveDefaultSetting(home, id string, rows []Detected) error {
 // RefreshAgents detects the host's agents again and brings the served set
 // in line: a new one is served, one whose file moved (the managed dun,
 // updated) starts its next sessions from the new file, one no longer found
-// is gone. retry probes again what failed before.
-func (s *Server) RefreshAgents(ctx context.Context, retry bool) []Detected {
+// is gone. look says which failures are probed again (Look).
+func (s *Server) RefreshAgents(ctx context.Context, look Look) []Detected {
 	s.dmu.Lock()
 	det := s.det
 	var seq uint64
@@ -195,7 +195,7 @@ func (s *Server) RefreshAgents(ctx context.Context, retry bool) []Detected {
 		return nil
 	}
 	stamp := s.actionStamp()
-	rows := det.d.Detect(ctx, s.cfg, retry)
+	rows := det.d.Detect(ctx, s.cfg, look)
 	def := DefaultAgent(DefaultSetting(s.Home), rows)
 	sortRows(rows, def)
 
@@ -285,7 +285,7 @@ func (s *Server) detected(ctx context.Context) ([]Detected, string, bool) {
 		return nil, "", false
 	}
 	if stale {
-		s.RefreshAgents(ctx, false)
+		s.RefreshAgents(ctx, LookAnswer)
 	} else {
 		s.recheckFiles(ctx, det)
 	}
@@ -338,7 +338,7 @@ func (s *Server) recheckFiles(ctx context.Context, det *detection) {
 		close(ch)
 	}()
 	if det.d.settle(ctx, changed) {
-		s.RefreshAgents(ctx, false)
+		s.RefreshAgents(ctx, LookAnswer)
 	}
 }
 
@@ -519,7 +519,7 @@ func (s *Server) serveAgentsAction(w http.ResponseWriter, r *http.Request) {
 	case "refresh":
 		ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
 		defer cancel()
-		s.RefreshAgents(ctx, true)
+		s.RefreshAgents(ctx, LookRetry)
 	case "default":
 		if err := s.SetDefaultAgent(body.ID); err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
@@ -609,7 +609,7 @@ func (s *Server) runInstall() {
 	default:
 		s.Logf("dun-acp: installed the managed dun %s at %s (signed manifest verified, sha256 matched)", res.To, s.managed.DunPath(res.To))
 	}
-	s.RefreshAgents(ctx, false)
+	s.RefreshAgents(ctx, LookAnswer)
 	s.dmu.Lock()
 	s.det.install = st
 	s.dmu.Unlock()

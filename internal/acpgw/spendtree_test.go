@@ -115,7 +115,7 @@ func TestUsageWithNoTreeIsAsBeforeAndReadsTheSourceWithNoPut(t *testing.T) {
 	bin := filepath.Join(uh, ".local", "bin")
 	fakeBin(t, bin, "dun", fakeDunEnv("v0.26.0", filepath.Join(t.TempDir(), "starts")))
 	d := testDetector(t, t.TempDir(), uh, bin)
-	rows := d.Detect(context.Background(), Config{}, false)
+	rows := d.Detect(context.Background(), Config{}, LookAnswer)
 	if len(rows) != 1 || !rows[0].OK() {
 		t.Fatalf("detection: %+v", rows)
 	}

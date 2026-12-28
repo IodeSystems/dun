@@ -109,7 +109,7 @@ func agentsCmd(dir string, args []string) error {
 		if len(args) == 2 {
 			id = args[1]
 		}
-		rows := newDetector(dir, m).Detect(ctx, loadConfigOrEmpty(dir), false)
+		rows := newDetector(dir, m).Detect(ctx, loadConfigOrEmpty(dir), acpgw.LookAnswer)
 		if err := acpgw.SaveDefaultSetting(dir, id, rows); err != nil {
 			return err
 		}
@@ -144,7 +144,7 @@ func listAgents(dir string) error {
 	d := newDetector(dir, m)
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	rows := d.Detect(ctx, cfg, true)
+	rows := d.Detect(ctx, cfg, acpgw.LookRetry)
 	def := acpgw.DefaultAgent(acpgw.DefaultSetting(dir), rows)
 	fmt.Printf("agents.json: %s\n", p)
 	if m != nil {

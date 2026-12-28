@@ -2,10 +2,14 @@ package acpgw
 
 import (
 	"context"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
 	"strings"
+	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -34,7 +38,12 @@ func fakeInfo() map[string]any {
 }
 
 // fakeBin writes an executable script at dir/name that runs the test
-// binary as the fake agent with env; it returns its path.
+// binary as the fake agent with env; it returns its path. It writes in
+// place, as some installers do. Written atomically (a temp file renamed
+// over it) the file could still be refused as busy: a fork of another
+// goroutine can inherit the temp file's write descriptor, and the rename
+// keeps that inode (Go issue 22315). The product's answer is that a busy
+// probe is transient (probeResult.Transient), not a different write here.
 func fakeBin(t *testing.T, dir, name string, env map[string]string) string {
 	t.Helper()
 	exe, err := os.Executable()
@@ -115,7 +124,7 @@ func TestDetect(t *testing.T) {
 	d.Timeout = 1500 * time.Millisecond
 	d.NeedsModel = func() string { return "dun needs a model: run `dun --setup` on the host" }
 	t0 := time.Now()
-	rows := d.Detect(context.Background(), Config{}, false)
+	rows := d.Detect(context.Background(), Config{}, LookAnswer)
 	if el := time.Since(t0); el > 30*time.Second { // the hanging agent hangs for ever: well under that, and a busy box is slow
 		t.Fatalf("detection took %s: the hanging agent was not cut off", el)
 	}
@@ -167,31 +176,123 @@ func TestDetect(t *testing.T) {
 		}
 	}
 
-	// Again: the cache answers for what verified; nothing runs but the
-	// failures, and only when asked to retry them.
-	n := starts(t, log)
+	// Again: the cache answers for what verified, and a look that answers
+	// a request reuses every failure; a background look runs the transient
+	// ones, a retry every failure.
+	// Counted as probes begun (d2.Start), not the fakes' log: under load a
+	// fake can be killed at the 1.5 s timeout before it logs its start.
 	d2 := testDetector(t, home, uh, path) // a new gateway: the cache is on disk
 	d2.Timeout = 1500 * time.Millisecond
-	rows2 := d2.Detect(context.Background(), Config{}, false)
-	if starts(t, log) != n {
-		t.Fatalf("a second detection ran %d agents", starts(t, log)-n)
+	var (
+		mu    sync.Mutex
+		begun []string // the files probed since the last ran()
+	)
+	d2.Start = func(cmd *exec.Cmd) error {
+		mu.Lock()
+		begun = append(begun, filepath.Base(filepath.Dir(cmd.Path))+"/"+filepath.Base(cmd.Path))
+		mu.Unlock()
+		return cmd.Start()
+	}
+	ran := func() string {
+		mu.Lock()
+		defer mu.Unlock()
+		sort.Strings(begun)
+		s := strings.Join(begun, " ")
+		begun = nil
+		return s
+	}
+	rows2 := d2.Detect(context.Background(), Config{}, LookAnswer)
+	if got := ran(); got != "" {
+		t.Fatalf("a second detection ran %q", got)
 	}
 	for i := range rows {
 		if rows[i].ID != rows2[i].ID {
 			t.Fatalf("ids moved: %s, then %s", rows[i].ID, rows2[i].ID)
 		}
 	}
-	d2.Detect(context.Background(), Config{}, true)
-	if got := starts(t, log) - n; got != 1 { // the hanging codex (gemini logs nothing)
-		t.Fatalf("a retry ran %d agents, want the one failure", got)
+	// A background look runs the transient failure (the codex's timeout),
+	// not the verdict (gemini's "not an ACP agent").
+	d2.Detect(context.Background(), Config{}, LookBackground)
+	if got := ran(); got != "junk/codex-acp" {
+		t.Fatalf("a background look ran %q, want the hanging codex", got)
+	}
+	d2.Detect(context.Background(), Config{}, LookRetry)
+	if got := ran(); got != "junk/codex-acp junk/gemini" {
+		t.Fatalf("a retry ran %q, want the two failures", got)
 	}
 	// A file that changed is verified again.
-	n = starts(t, log)
 	future := time.Now().Add(time.Minute)
 	_ = os.Chtimes(filepath.Join(optBin, "dun"), future, future)
-	d2.Detect(context.Background(), Config{}, false)
-	if got := starts(t, log) - n; got != 1 {
-		t.Fatalf("a changed file: %d runs, want 1", got)
+	d2.Detect(context.Background(), Config{}, LookAnswer)
+	if got := ran(); got != "bin/dun" {
+		t.Fatalf("a changed file: ran %q, want the changed dun", got)
+	}
+}
+
+// A probe that fails for this moment's reason (here its start refused as
+// busy past busyTries) is never the file's verdict: a look that answers a
+// request reuses it without a probe, and each background look probes it
+// again, the file unchanged, however many times it failed so. A failure
+// about the file (not an ACP agent) is probed again only by a retry.
+func TestDetectTransientFailure(t *testing.T) {
+	uh, home := t.TempDir(), t.TempDir()
+	bin := filepath.Join(uh, "bin")
+	dun := fakeBin(t, bin, "dun", fakeDunEnv("v1", ""))
+	gem := filepath.Join(bin, "gemini")
+	if err := os.WriteFile(gem, []byte("#!/bin/sh\necho 'gemini: unknown flag'\nexit 1\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	d := testDetector(t, home, uh, bin)
+	var (
+		mu     sync.Mutex
+		busy   int // starts of dun still to refuse
+		starts = map[string]int{}
+	)
+	d.Start = func(cmd *exec.Cmd) error {
+		mu.Lock()
+		starts[cmd.Path]++
+		refuse := cmd.Path == dun && busy > 0
+		if refuse {
+			busy--
+		}
+		mu.Unlock()
+		if refuse {
+			return &fs.PathError{Op: "fork/exec", Path: cmd.Path, Err: syscall.ETXTBSY}
+		}
+		return cmd.Start()
+	}
+	// look detects; it answers dun's row and the starts of dun and gemini.
+	look := func(l Look) (Detected, int, int) {
+		t.Helper()
+		mu.Lock()
+		d0, g0 := starts[dun], starts[gem]
+		mu.Unlock()
+		m := byID(d.Detect(context.Background(), Config{}, l))
+		if g := m["gemini.bin"]; g.OK() || g.transient || !strings.Contains(g.Error, "not an ACP agent") {
+			t.Fatalf("gemini: %+v", g)
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		return m["dun.bin"], starts[dun] - d0, starts[gem] - g0
+	}
+
+	mu.Lock()
+	busy = 2 * (busyTries + 1) // two probes' tries
+	mu.Unlock()
+	if r, _, _ := look(LookAnswer); r.OK() || !r.transient || !strings.Contains(r.Error, "cannot run it") {
+		t.Fatalf("the first busy probe: %+v", r)
+	}
+	if r, nd, _ := look(LookAnswer); r.OK() || !r.transient || nd != 0 {
+		t.Fatalf("a request's look: %+v, %d dun starts", r, nd)
+	}
+	if r, nd, ng := look(LookBackground); r.OK() || !r.transient || nd != busyTries+1 || ng != 0 {
+		t.Fatalf("the second busy probe, in the background: %+v; starts dun %d gemini %d", r, nd, ng)
+	}
+	if r, nd, ng := look(LookBackground); !r.OK() || r.Version != "v1" || r.transient || nd != 1 || ng != 0 {
+		t.Fatalf("the next background look: %+v; starts dun %d gemini %d", r, nd, ng)
+	}
+	if r, nd, ng := look(LookRetry); !r.OK() || nd != 0 || ng != 1 {
+		t.Fatalf("a retry: %+v; starts dun %d gemini %d", r, nd, ng)
 	}
 }
 
@@ -213,7 +314,7 @@ func TestDetectAgentsJSON(t *testing.T) {
 		"dun":     {Command: "dun", Args: []string{"acp"}},
 		"missing": {Command: "no-such-agent"},
 	}}
-	rows := testDetector(t, home, uh, bin).Detect(context.Background(), cfg, false)
+	rows := testDetector(t, home, uh, bin).Detect(context.Background(), cfg, LookAnswer)
 	if len(rows) != 2 || rows[0].ID != "dun" || rows[1].ID != "missing" {
 		t.Fatalf("rows: %+v", rows)
 	}
