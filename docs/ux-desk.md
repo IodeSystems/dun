@@ -149,9 +149,11 @@ says `could not: <what>`: an action `{"type": "", "say": "could not:
 
     bin/ux-round [--url URL] [--model M] [--key K] [--only NAME]... <run dir>...
 
-Lenny, George and Ives on the local model: corrallm's `local-qwen4-35b-a3b`
-at http://127.0.0.1:8111/v1 (key `dun`) by default, which reads png and
-jpeg. Each persona is a `dun -p` run (one task, headless, non-interactive:
+Lenny, George and Ives on the local model: corrallm's `coding` lane at
+http://127.0.0.1:8111/v1 (key `dun`) by default. The lane, never a model's
+name: it follows the latest local model, which reads png and jpeg (Carl
+2026-12-27: "use the code lane for the latest"). Personas, sims and their
+judges run there unless the person asks for another model for that run. Each persona is a `dun -p` run (one task, headless, non-interactive:
 there is no one to ask, so every ask is refused) with `--no-exec` (no
 command, no dunctl, no sub-agent; the file tools only), `--no-rag
 --no-lsp`, in its own copy of the run directory as its working folder, so

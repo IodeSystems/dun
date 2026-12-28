@@ -17,8 +17,10 @@
 # .claude/agents/<name>.md with its frontmatter (Claude's tool and model
 # settings) taken off; the persona's text is kept word for word.
 #
-# The model: corrallm's local-qwen4-35b-a3b at http://127.0.0.1:8111/v1 (key
-# "dun") by default; it reads png and jpeg, which the screenshots need. The
+# The model: corrallm's "coding" lane at http://127.0.0.1:8111/v1 (key "dun")
+# by default: the lane, not a model's name, so it follows the latest local
+# model (muse-glimmer-1.5-30b on 2026-12-27), which reads png and jpeg, as the
+# screenshots need. The
 # walk itself (bin/ux, bin/ux-desk) stays on its stub for reproducible runs:
 # only the evaluation uses a real model.
 #
@@ -34,7 +36,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 URL="http://127.0.0.1:8111/v1"
-MODEL="local-qwen4-35b-a3b"
+MODEL="coding"
 KEY="dun"
 ONLY=()
 RUNS=()

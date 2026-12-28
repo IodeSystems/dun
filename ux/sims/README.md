@@ -42,7 +42,7 @@ ux/sims/<name>.md` parses one.
 
 ## Running one
 
-    UX_MODEL_URL=http://127.0.0.1:8111/v1 UX_MODEL=local-qwen4-35b-a3b \
+    UX_MODEL_URL=http://127.0.0.1:8111/v1 UX_MODEL=coding \
       bin/oom-pick-me -- bin/ux-desk sim s1-burst --runs 3
 
 - `UX_MODEL_URL`, `UX_MODEL`: the model gateway (OpenAI-compatible) and the
