@@ -107,7 +107,7 @@ describe("the side bar at scale", () => {
     act(() => root.render(<SideNav variant="rail" />));
     await flush();
     await flush();
-    expect(headings()).toEqual(["Needs you", "Pinned", "Working", "Waiting on others", "Hosts"]); // Needs you, Working and Waiting on others always show, for their Recent (N); Your asks and Tasks went (phase h)
+    expect(headings()).toEqual(["Needs you", "Pinned", "Working", "Hosts"]); // Needs you and Working always show; Waiting on others only with a row or a Recent (none here); Your asks and Tasks went (phase h)
     expect(host.querySelector('[data-sec="recent"], input.navSearch')).toBeNull(); // no Recent pane, no search
     expect(names("needs")).toEqual(["ask"]);
     expect(names("pinned")).toEqual(["l5", "p90", "lost"]);
@@ -117,11 +117,11 @@ describe("the side bar at scale", () => {
     const pinned = [...host.querySelectorAll<HTMLElement>('[data-sec="pinned"] .navSess')].map((b) => b.classList.contains("gone"));
     expect(pinned).toEqual([false, true, true]); // held (closed, idle) / its log only / nothing: dimmed, still listed
     // Each section a container (no indent, no header per folder); each row's folder on its second line.
-    expect([...host.querySelectorAll(".navTop .navBox")].map((e) => e.getAttribute("data-sec"))).toEqual(["needs", "pinned", "working", "waiting"]);
+    expect([...host.querySelectorAll(".navTop .navBox")].map((e) => e.getAttribute("data-sec"))).toEqual(["needs", "pinned", "working"]);
     expect(host.querySelector('[data-sec="working"] .navSessItem .navCtx')?.textContent).toBe("open");
-    // Recent (N): the whole list, no cap; 0 shown too. l9 … l99, less l90 (pinned): 1 + 3 + 10 + 90 = 104 known.
+    // Recent (N): the whole list, no cap; none at 0. l9 … l99, less l90 (pinned): 1 + 3 + 10 + 90 = 104 known.
     const line = (id: string) => host.querySelector<HTMLButtonElement>(`[data-sec="${id}"] .navRecentLine`);
-    expect([line("needs")?.textContent, line("pinned"), line("working")?.textContent, line("waiting")?.textContent]).toEqual(["Recent (0)", null, "Recent (90)", "Recent (0)"]);
+    expect([line("needs")?.textContent, line("pinned"), line("working")?.textContent, line("waiting")?.textContent]).toEqual([undefined, null, "Recent (90)", undefined]);
     expect(host.querySelector(".navMore")?.textContent).not.toMatch(/^All sessions/); // the pane's All sessions · N went with it: Ctrl+K lists every session
     act(() => line("working")!.click());
     const w = Object.values(store.get().wins).find((x) => x.kind === "recent");

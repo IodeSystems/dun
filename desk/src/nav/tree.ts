@@ -40,6 +40,8 @@ export interface TreeItem {
   box?: { started?: string; boxAt?: string };
   /** An ask's tree: more words for its tip and label: how a closed step ended, why, what it wrote. */
   about?: string[];
+  /** When it last changed (ms), as far as the desk knows: a chat's record's update, a step's runner's, else its start. Orders a fold's items (splitTree). */
+  at?: number;
   children: TreeItem[];
 }
 
@@ -70,8 +72,9 @@ const ref = (plan: string, step: string) => plan + "#" + step;
  * sub-agents (subs: the session's, as the side bar rows them) that work no
  * tracked step in it, each with its own plan's top tracked steps.
  */
-export function sessionTree(host: string, ids: Set<string>, plans: Plan[], subs: Pick<NavSession, "s" | "short" | "title" | "activity">[] = []): TreeItem[] {
+export function sessionTree(host: string, ids: Set<string>, plans: Plan[], subs: Pick<NavSession, "s" | "short" | "title" | "activity" | "at">[] = []): TreeItem[] {
   const here = plans.filter((p) => p.host === host);
+  const subAt = new Map(subs.filter((x) => x.at).map((x) => [x.s.id, x.at!]));
   const under = new Map<string, { p: Plan; t: TrackedStep }[]>();
   for (const p of here) for (const t of p.tracked) if (t.parent) under.set(t.parent, [...(under.get(t.parent) ?? []), { p, t }]);
   const seen = new Set<string>();
@@ -84,6 +87,7 @@ export function sessionTree(host: string, ids: Set<string>, plans: Plan[], subs:
     const it: TreeItem = { key, kind: "step", host, title: threeWords(t.title), full: t.title, status: t.status, plan: p.session, step: t.step, children: [] };
     if (t.move) it.move = t.move;
     if (t.worker) it.worker = t.worker;
+    if (t.worker && subAt.has(t.worker)) it.at = subAt.get(t.worker);
     if (t.was) it.was = t.was;
     if (t.retargeted) it.retargeted = shortTarget(t.retargeted.from);
     it.children = (under.get(key) ?? []).map((c) => stepItem(c.p, c.t)).filter((x): x is TreeItem => !!x);
@@ -99,6 +103,7 @@ export function sessionTree(host: string, ids: Set<string>, plans: Plan[], subs:
     if (workers.has(s.s.id)) continue; // the step it works stands for it
     const name = s.short || s.title;
     const it: TreeItem = { key: "agent:" + s.s.id, kind: "agent", host, title: threeWords(name), full: name, worker: s.s.id, activity: s.activity, children: [] };
+    if (s.at) it.at = s.at;
     const own = here.find((p) => p.session === s.s.id);
     if (own) it.children = own.tracked.filter((t) => !t.parent).map((t) => stepItem(own, t)).filter((x): x is TreeItem => !!x);
     out.push(it);
@@ -136,4 +141,25 @@ const moveWords: Partial<Record<Move, string>> = { you: "you", someone: "someone
 export function moveWord(it: Pick<TreeItem, "status" | "move">): string {
   if (!it.move || it.status === "done" || it.status === "dropped") return "";
   return moveWords[it.move] ?? "";
+}
+
+const LIVE: ReadonlySet<Activity> = new Set<Activity>(["waiting", "working", "plan-working"]);
+
+/** An item that shows in its tree: it needs the person or works (its icon says so), or an item under it does. */
+export function isLive(it: TreeItem): boolean {
+  return LIVE.has(stepActivity(it)) || it.children.some(isLive);
+}
+
+/**
+ * A tree level split for the side bar (Carl 2026-12-28; docs/dun-acp.md
+ * "A tree folds its finished items"): shown, its live items in order;
+ * folded, the rest, last update first (an item with no time after those
+ * with one, later in the tree first).
+ */
+export function splitTree(items: TreeItem[]): { shown: TreeItem[]; folded: TreeItem[] } {
+  const shown: TreeItem[] = [];
+  const rest: { it: TreeItem; i: number }[] = [];
+  items.forEach((it, i) => (isLive(it) ? shown.push(it) : rest.push({ it, i })));
+  rest.sort((a, b) => (b.it.at ?? -1) - (a.it.at ?? -1) || b.i - a.i);
+  return { shown, folded: rest.map((r) => r.it) };
 }

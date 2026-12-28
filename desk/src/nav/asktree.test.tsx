@@ -157,7 +157,7 @@ owner.title = "Fix the login bug in api";
 /** Today's tree of s1, from /plans: one tracked step. */
 const todayPlans = () =>
   setPlansForTest(H, {
-    plans: [{ session: "s1", agent: "dun", sessionId: "s1", cwd: "/w/api", goal: "Fix the login", closed: 0, total: 1, asks: 0, spawnedBy: "you", steps: [], tracked: [{ step: "9", title: "Today's tracked step", status: "todo", move: "agent" }] }],
+    plans: [{ session: "s1", agent: "dun", sessionId: "s1", cwd: "/w/api", goal: "Fix the login", closed: 0, total: 1, asks: 0, spawnedBy: "you", steps: [], tracked: [{ step: "9", title: "Today's tracked step", status: "doing", move: "agent" }] }],
     asks: [],
   });
 
@@ -198,6 +198,7 @@ const model = (state = "working", seq = 1) => applyTo(H, { epoch: "e1", seq, sna
 const rowItem = () => [...el.querySelectorAll<HTMLElement>(`.navSessItem[data-skey="${owner.key}"]`)].pop()!; // its row (a pinned one in Needs you is in Pinned last)
 const toggle = () => rowItem().querySelector<HTMLButtonElement>(".navTreeBtn")!;
 const shown = () => [...el.querySelectorAll<HTMLButtonElement>(".navTreeRow")].map((b) => b.querySelector(".navT")!.textContent);
+const moreLine = () => el.querySelector<HTMLButtonElement>(".navTreeFold")!; // the tree's top level's (a nested one is after it)
 
 describe("the side bar's ask trees", () => {
   it("shows the ask's tree under its row, its nested levels shut; each item its own signal", async () => {
@@ -207,26 +208,30 @@ describe("the side bar's ask trees", () => {
     act(() => todayPlans()); // today's tree is there too, and not drawn
     expect(toggle().getAttribute("aria-expanded")).toBe("true"); // shown, nobody clicked
     expect(toggle().textContent).toBe("6"); // everything in it, the nested step too
-    expect(shown()).toEqual(["Read the sign-in", "Fix the password", "docs Update the sign-in", "Post to the", "fix-login Trim the password"]);
+    // What works and what needs the person; the done and the dropped step in the "N more" line, shut.
+    expect(shown()).toEqual(["Fix the password", "docs Update the sign-in", "fix-login Trim the password", "2 more"]);
     expect(shown()).not.toContain("Today's tracked step");
     const marks = [...el.querySelectorAll(".navTreeRow .navSt")].map((s) => s.getAttribute("class")!.replace("navSt ", ""));
-    expect(marks[0]).toContain("done");
-    expect(marks[4]).toContain("waiting"); // the stream needs the person
+    expect(marks[2]).toContain("waiting"); // the stream needs the person
     // The stream: its folder in the folder's quiet colour, before its title.
-    const stream = [...el.querySelectorAll<HTMLButtonElement>(".navTreeRow")][4];
+    const stream = [...el.querySelectorAll<HTMLButtonElement>(".navTreeRow")][2];
     expect(stream.querySelector(".navFolder")!.textContent).toBe("fix-login");
     expect(stream.getAttribute("aria-label")).toBe("fix-login: Trim the password · needs you · opens its chat");
     // The running step's clock, at its right.
-    const running = [...el.querySelectorAll<HTMLButtonElement>(".navTreeRow")][1];
+    const running = [...el.querySelectorAll<HTMLButtonElement>(".navTreeRow")][0];
     expect(running.querySelector(".navM")!.textContent).toBe("12m of 20m");
+    // Opened, the rest in place, last update first: step 1's runner's record, then the dropped step with no time.
+    act(() => moreLine().click());
+    expect(shown()).toEqual(["Fix the password", "docs Update the sign-in", "fix-login Trim the password", "2 more", "Read the sign-in", "Post to the"]);
+    expect([...el.querySelectorAll(".navTreeRow .navSt")].map((s) => s.getAttribute("class")!)[3]).toContain("done");
     // What a closed step did, in its label (the screen reader's and the tip).
-    expect([...el.querySelectorAll(".navTreeRow")][0].getAttribute("aria-label")).toContain("wrote notes.md");
-    expect([...el.querySelectorAll(".navTreeRow")][3].getAttribute("aria-label")).toContain("dropped · Withdrawn by its discussion: drop this · not needed");
-    // A deeper level opens at its own count.
+    expect([...el.querySelectorAll(".navTreeRow")][4].getAttribute("aria-label")).toContain("wrote notes.md");
+    expect([...el.querySelectorAll(".navTreeRow")][5].getAttribute("aria-label")).toContain("dropped · Withdrawn by its discussion: drop this · not needed");
+    // A deeper level opens at its own count, with its own "N more" line: its one step is done.
     const inner = el.querySelector<HTMLButtonElement>(".navTreeItem .navTreeBtn")!;
     expect(inner.getAttribute("aria-expanded")).toBe("false");
     act(() => inner.click());
-    expect(shown()).toEqual(["Read the sign-in", "List the handlers", "Fix the password", "docs Update the sign-in", "Post to the", "fix-login Trim the password"]);
+    expect(shown()).toEqual(["Fix the password", "docs Update the sign-in", "fix-login Trim the password", "2 more", "Read the sign-in", "1 more", "Post to the"]);
   });
 
   it("an ask with nothing in its tree keeps today's", async () => {
@@ -253,10 +258,12 @@ describe("the side bar's ask trees", () => {
     await flush();
     expect(toggle().getAttribute("aria-expanded")).toBe("false"); // done does not open it
     act(() => toggle().click()); // the person opens it
-    expect(shown()).toHaveLength(5);
+    expect(shown()).toHaveLength(4); // three live, the "N more" line
+    act(() => moreLine().click());
+    expect(shown()).toHaveLength(6);
     act(() => model("working", 4));
     await flush();
-    expect(shown()).toHaveLength(5);
+    expect(shown()).toHaveLength(6); // the "N more" line stays open too
   });
 
   it("stays shown when the ask is done (pinned: else it is in Working's Recent window, which draws no trees)", async () => {
@@ -266,7 +273,7 @@ describe("the side bar's ask trees", () => {
     await flush();
     expect(rowItem()).not.toBeNull();
     expect(toggle().getAttribute("aria-expanded")).toBe("true");
-    expect(shown()).toEqual(["Read the sign-in", "Fix the password", "docs Update the sign-in", "Post to the", "fix-login Trim the password"]);
+    expect(shown()).toEqual(["Fix the password", "docs Update the sign-in", "fix-login Trim the password", "2 more"]);
   });
 
   it("is drawn once: a pinned row that needs the person is in Needs you and in Pinned, its tree under Pinned's", async () => {
@@ -295,7 +302,7 @@ describe("a step its own stream works", () => {
     const { TreeList, toggleTree } = await import("./TreeRows");
     const stream: TreeItem = { key: "st", kind: "stream", host: H, title: "Fix the signup", full: "Fix the signup", folder: "fix-signup", children: [] };
     const step: TreeItem = { key: "s1", kind: "step", host: H, title: "Fix signup in", full: "Fix signup in the api", status: "doing", folder: "fix-signup", children: [stream] };
-    const other: TreeItem = { key: "s2", kind: "step", host: H, title: "Update the docs", full: "Update the docs", status: "todo", folder: "docs", children: [] };
+    const other: TreeItem = { key: "s2", kind: "step", host: H, title: "Update the docs", full: "Update the docs", status: "doing", folder: "docs", children: [] };
     act(() => toggleTree("t"));
     act(() => root.render(<TreeList tkey="t" items={[step, other]} onOpen={() => {}} />));
     const rows = [...el.querySelectorAll<HTMLButtonElement>(".navTreeRow")];

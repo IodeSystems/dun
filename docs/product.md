@@ -104,8 +104,8 @@ person is, at any moment, of what is moving and what needs them.
        could click on it which would open a tab window with the recent in
        a searchable manner under that section"). Needs you, Working and
        Waiting on others each end with one line, "Recent (N)": N is that
-       section's whole Recent, no cap, and the line shows at 0 so its
-       place stays. Pinned has none. The bar has no Recent pane and no
+       section's whole Recent, no cap; at 0 there is no line (nothing to
+       open; Carl's coordinator, 2026-12-28). Pinned has none. The bar has no Recent pane and no
        search of its own; Ctrl+K is the search.
      - A click on the line opens a tab window, "Needs you · Recent", with
        a search at the right of its title line: that section's Recent,
@@ -140,7 +140,7 @@ person is, at any moment, of what is moving and what needs them.
      runs, or is idle and waits on nothing), **Waiting on others** (it
      waits on another session, ask or step: "waiting on fix-login"),
      each of Needs you, Working and Waiting on others ending with its
-     "Recent (N)" line. Working and Waiting on others are Active, split by
+     "Recent (N)" line, none at 0. Working and Waiting on others are Active, split by
      whose move it is, and share Active's one count. A row is in one
      section only; a pinned one that needs the person is in Pinned and
      in Needs you. A row changes section only when its state does (it
@@ -168,6 +168,18 @@ person is, at any moment, of what is moving and what needs them.
      - **An answered item leaves Needs you at once** (Carl 2026-12-27):
        no dimmed tail there. Its row, if it has one, goes back to its
        section.
+     - **A session's tree folds its finished items** (Carl 2026-12-28:
+       "I'd prefer if we had a sub fold for recent plan items (x) -- and
+       we always showed the blocked on you and the working ones"). Under
+       a row, its tree shows the items that need the person and the
+       working ones, in the tree's order; every other item (done,
+       dropped, not started, waiting on another, an idle chat) is in one
+       line at the tree's end, "N more" ("2 more"), shut until the person
+       opens it. Opened, its items show in the tree, in place, last
+       update first. An item with a working or needing item under it
+       shows. Each level of the tree has its own line. This line is a
+       fold, not the section's "Recent (N)", which opens a window: its own
+       words, so the two never read alike.
    - **A row's name and line say what it is** (Carl 2026-12-26: "Yes").
      A row is named by its title, else what it was asked (the three most
      telling words of the person's first message, filler dropped: "What

@@ -9,13 +9,13 @@
   "shim"
  ],
  "role": "the owner of the folders notes, homelab-horizon and openai-claude-api-shim, at the desk in your browser; you have used it before",
- "goal": "Look over the side bar: Needs you, Pinned, Working, Waiting on others, each with its Recent (N), each row's state and folder, Working's sort; then Working's Recent window and its search.",
+ "goal": "Look over the side bar: a session's tree and its N more fold, Needs you, Pinned, Working, Waiting on others, each with its Recent (N) (none at 0), each row's state and folder, Working's sort; then Working's Recent window and its search.",
  "sizes": [
   "390x844",
   "1440x900",
   "1440x600"
  ],
- "about": "Layout check of the side bar grouped by responsibility, the folder on each row (long folder names cut at the row's end), each section's Recent (N) line (no Recent pane, no search on the bar), Working's sort, Working's Recent window and its search; at the phone, the desktop and a short desktop, in the default theme and the darkest.",
+ "about": "Layout check of the side bar grouped by responsibility, a session's tree folding its finished steps into N more, the folder on each row (long folder names cut at the row's end), each section's Recent (N) line (no Recent pane, no search on the bar), Working's sort, Working's Recent window and its search; at the phone, the desktop and a short desktop, in the default theme and the darkest.",
  "steps": [
   {
    "id": "bar",
@@ -54,12 +54,25 @@
    ]
   },
   {
-   "id": "recent-lines",
-   "if": "phone",
-   "promise": "The phone's drawer scrolled to Waiting on others: each section ends with its Recent (N).",
+   "id": "tree-recent",
+   "promise": "A session's tree shows its working step and what waits on you; its \"N more\" line (\"2 more\"), opened, shows the done and not-started steps in place under it, last update first.",
    "actions": [
     {
-     "scroll": "Waiting on others"
+     "click": {
+      "name": "more: done, not started or idle",
+      "role": "button"
+     },
+     "optional": true
+    }
+   ]
+  },
+  {
+   "id": "recent-lines",
+   "if": "phone",
+   "promise": "The phone's drawer scrolled to Working: a section with a Recent ends with its line; none at 0.",
+   "actions": [
+    {
+     "scroll": "Working"
     }
    ]
   },

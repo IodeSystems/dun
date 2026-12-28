@@ -168,7 +168,7 @@ export async function barWorks() {
   expect(ctx(PLAIN)?.textContent).toBe("homelab-horizon");
   expect(ctx(PLAIN)?.getAttribute("title")).toBe(PLAIN_CWD + " @ " + H);
   const line = (id: string) => nav.querySelector<HTMLButtonElement>(`[data-sec="${id}"] .navRecentLine`)?.textContent;
-  expect([line("needs"), line("working"), line("waiting")]).toEqual(["Recent (0)", "Recent (1)", "Recent (0)"]);
+  expect([line("needs"), line("working"), line("waiting")]).toEqual([undefined, "Recent (1)", undefined]); // none at 0
   await act(async () => nav.querySelector<HTMLButtonElement>('[data-sec="working"] .navRecentLine')!.click());
   const recent = document.querySelector('[data-sec="recent-working"]');
   expect(recent, "Working's Recent window").toBeTruthy();

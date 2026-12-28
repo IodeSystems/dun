@@ -13049,3 +13049,51 @@ direct path over WebRTC" 104 times in 3 h, every 15 to 70 s.
 - **Proposed, not built:** per-stream flow control in the tunnel's mux, so
   a large replay on a slow path does not hold other streams' frames
   behind up to 16 MiB in flight.
+
+## A session's tree folds its finished items (Carl 2026-12-28)
+
+Carl: "I'm guessing that the working list shows working/recent idle
+sessions, and it shows their plans underneath them? These plans can get
+long, and done items stack up - I'd prefer if we had a sub fold for
+recent plan items (x) -- and we always showed the blocked on you and the
+working ones."
+
+Before: under a row, an ask's tree (`nav/asktree.ts`) listed every step
+of its plan in plan order, done and dropped ones too, then the chats it
+started; today's tree (`nav/tree.ts` `sessionTree`) every tracked step
+and sub-agent. A long plan's finished steps came first and pushed the
+working one down.
+
+The rule (docs/product.md principle 12; docs/dun-acp.md "A tree folds
+its finished items"): a tree shows its live items (needs the person, or
+works), in order; the rest go in "N more" at the level's end, shut,
+opened in place, last update first. Decided while building, listed for
+veto:
+
+- **Live is the icon's word** (`stepActivity`: waiting, working,
+  plan-working). A step blocked on another is not live: it waits on
+  neither the person nor the agent. A finished item with a live item
+  under it shows, so nothing live hides.
+- **One line per level**, not one rolled up at the top. Rolled up, a
+  done sub-step would show at the top level, away from the step it
+  belongs to, and the top line would mix depths. Per level, a nested
+  line draws only once the person opens that level (nested levels start
+  shut), so the open tree has one line.
+- **Last update** is what the desk reads: a chat's record's `updated`, a
+  step's runner's, else its `started`. dund sends no step close time;
+  with no time, later in the plan first. Adding one to `/plans` and the
+  model is a host change, not made here.
+- **Open or shut is page state** (TreeRows.tsx `folds`), as the tree's
+  own is: not config, not a state file, gone on reload.
+- **A step that finishes moves into the line** at once. The bar's
+  in-use hold (`tiers.ts` `useInUse`) does not reach tree items.
+- **"N more", not "Recent (N)"** (the coordinator, 2026-12-28, on the
+  first walk's shot): the tree's "Recent (2)" sat right above the
+  section's "Recent (13)", one word for a fold in place and a window.
+  The tree's line says "2 more".
+- **A section's Recent (N) is not drawn at 0** (same review). It was
+  shown at 0 "so its place stays" (Recent per section, above); a line
+  that opens an empty window is noise. Waiting on others, shown "for
+  its Recent (N)", is not drawn with no row and an empty Recent. This
+  reverses that entry's "Waiting on others always shows"; veto
+  restores both.

@@ -91,13 +91,14 @@ const recents = () => ({ needs: names("recent-needs"), working: names("recent-wo
 const button = (sel: string, id: string, text: string) => [...el.querySelectorAll<HTMLButtonElement>(`[data-sec="${sel}"] [data-skey="${key(id)}"] .navRowAct button`)].find((b) => b.textContent === text)!;
 
 describe("Recent (N) under each section", () => {
-  it("shows under Needs you, Working and Waiting on others, at 0 too; Pinned has none; the bar has no Recent pane and no search", () => {
+  it("shows under Needs you, Working and Waiting on others, none at 0 (nothing to open); Pinned has none; the bar has no Recent pane and no search", () => {
     desk();
     kept = [{ host: H, agent: "fake", sessionId: "d", cwd: "/w/d" }];
     setFavoritesForTest(kept);
     act(() => root.render(<SideNav variant="rail" />));
     expect(names("pinned")).toEqual(["d"]);
-    expect(lines()).toEqual({ needs: "Recent (0)", pinned: null, working: "Recent (0)", waiting: "Recent (0)" });
+    expect(lines()).toEqual({ needs: null, pinned: null, working: null, waiting: null });
+    expect(el.querySelector('[data-sec="waiting"]')).toBeNull(); // nothing waits on another and its Recent is empty: no section
     expect(el.querySelector('[data-sec="recent"], input.navSearch')).toBeNull();
   });
 
@@ -112,9 +113,10 @@ describe("Recent (N) under each section", () => {
   it("opens that section's window as a tab: one per section, named for it", () => {
     desk();
     act(() => root.render(<SideNav variant="rail" />));
-    act(() => el.querySelector<HTMLButtonElement>('[data-sec="needs"] .navRecentLine')!.click());
-    act(() => el.querySelector<HTMLButtonElement>('[data-sec="waiting"] .navRecentLine')!.click());
-    act(() => el.querySelector<HTMLButtonElement>('[data-sec="needs"] .navRecentLine')!.click()); // shown again, not a second one
+    // Both Recents are empty, so the bar has no line for them (none at 0): opened as the line opens them.
+    act(() => store.openRecent("needs"));
+    act(() => store.openRecent("waiting"));
+    act(() => store.openRecent("needs")); // shown again, not a second one
     const wins = Object.values(store.get().wins).filter((w) => w.kind === "recent");
     expect(wins.map((w) => w.id).sort()).toEqual(["recent:needs", "recent:waiting"]);
     expect(wins.map((w) => winTitle(w, H)).sort()).toEqual(["Needs you · Recent", "Waiting on others · Recent"]);

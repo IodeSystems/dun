@@ -121,7 +121,7 @@ describe("the side bar grouped by responsibility", () => {
     records();
     act(() => root.render(<SideNav variant="rail" />));
     await flush();
-    expect(headings()).toEqual(["Needs you", "Working", "Waiting on others", "Hosts"]); // no Pinned (none); Waiting on others for its Recent (0); no Recent pane; no Your asks or Tasks (phase h)
+    expect(headings()).toEqual(["Needs you", "Working", "Hosts"]); // no Pinned (none); no Waiting on others (nothing waits on another, its Recent empty); no Recent pane; no Your asks or Tasks (phase h)
     expect(el.querySelector('[data-sec="recent"], input.navSearch')).toBeNull(); // no pane, no search: Ctrl+K is the search
     expect(el.querySelector(".navGroup, .navPaneFolder")).toBeNull();
     expect(sec("needs")!.querySelector(".navSecCount")?.textContent).toBe("2");

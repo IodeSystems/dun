@@ -259,9 +259,9 @@ export function SideNav({ variant, onDone }: SideNavProps) {
     </button>
   );
 
-  // Each of Needs you, Working and Waiting on others ends with its Recent (N): a click opens that section's Recent window (RecentWin.tsx). Shown at 0 too, so its place stays; none before the first session.
+  // Each of Needs you, Working and Waiting on others ends with its Recent (N): a click opens that section's Recent window (RecentWin.tsx). None at 0 (nothing to open), none before the first session.
   const recentLine = (s: RecentSection) =>
-    m.all > 0 ? (
+    m.all > 0 && gr.recentOf[s].length > 0 ? (
       <button type="button" className="navMore navRecentLine" onClick={done(() => store.openRecent(s, how))} aria-label={`${sectionName[s]}'s Recent, ${gr.recentOf[s].length}: open them, searchable, in a window`} title={`${sectionName[s]}'s recent rows, searchable, in a window`}>
         Recent ({gr.recentOf[s].length})
       </button>
@@ -364,7 +364,8 @@ export function SideNav({ variant, onDone }: SideNavProps) {
                 " navBox",
                 <SortBtn sort={sort} />,
               )}
-              {m.all > 0 &&
+              {/* Waiting on others: only with a row or a Recent (nothing to show else: its line is none at 0) */}
+              {(gr.waiting.length > 0 || gr.recentOf.waiting.length > 0) &&
                 sec(
                   "waiting",
                   "Waiting on others",

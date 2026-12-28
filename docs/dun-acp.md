@@ -2264,6 +2264,28 @@ across hosts as it does sessions.
   plan, nothing started) has today's tree; so does one whose tree throws,
   computed (askSafe) or drawn (AskLayer: today's count and rows both, for
   the page's life). Off, today's tree, unchanged.
+- **A tree folds its finished items** (Carl 2026-12-28; docs/product.md
+  principle 12; desk/src/nav/tree.ts `splitTree`, TreeRows.tsx
+  `TreeList`). The rule is the same for an ask's tree and today's, at
+  each level. An item shows when it is live: its icon says it waits on
+  the person (a step on the person's move, a chat that needs them) or
+  works (a step doing, a chat working or planning), or an item under it
+  is live. Live items keep the tree's order. The rest (done, dropped,
+  todo, blocked on another, an idle or stopped chat) go in one line at
+  the level's end, **N more** ("2 more"), N the items at that level, a
+  chevron before it. It starts shut. A click opens it: its items show
+  under it, at the same depth, last update first (`TreeItem.at`: the
+  chat's record's last update, a step's runner's, else the step's
+  start; with none, later in the plan first, after those with a time).
+  Each line's open or shut is the desk's, by its tree's key
+  (`more:<key>`), for the page's life, as the tree's own (TreeRows.tsx
+  `folds`): not config, not kept across a reload. A tree with nothing
+  live is that one line. A nested level (a step's owner's steps, a
+  sub-agent's chats) has its own line under its item, not one rolled up
+  into the top's: a finished item stays under its parent, and an
+  unopened level draws nothing. The row's count still counts every
+  item. Not the section's **Recent (N)** (below), which opens a
+  searchable window of rows; this one opens in place.
 - **The title bar's ask line** (docs/notes/desk-asks.md phase d;
   desk/src/plans/askwait.ts, ChatAsks.tsx `AskWaitLine`). With the side
   bar grouped by what was asked, a chat that is an ask has, in the title
@@ -4445,7 +4467,7 @@ gateway's (The side bar's data, below).
     Waiting on others holds the rows that wait on another session, ask
     or step ("waiting on fix-login": the ask's wait, plans/askwait.ts,
     for an ask whose own run is idle; else dund's plan `waitingOn`), and
-    always shows, for its Recent (N); Working the rest (dun's move), always shown,
+    shows while it has a row or a Recent; Working the rest (dun's move), always shown,
     its + (on hover) starting a session. While the bar is in use a row
     keeps its side of the two (`SplitHold`).
     - **Active's two sorts**, the person's pick: a quiet word after
@@ -4466,8 +4488,10 @@ gateway's (The side bar's data, below).
       done) or past Active's count, **per section** (Carl 2026-12-27;
       principle 12): Needs you, Working and Waiting on others each end
       with one line, **Recent (N)**, N that section's whole Recent, no
-      cap, shown at 0 too. So Waiting on others always shows now, with
-      its line. Pinned has none. No pane and no search on the bar
+      cap; none at 0 (nothing to open). Waiting on others with no row
+      and an empty Recent is not drawn. Pinned has none. A session's
+      tree has its own line, "N more", a fold in place ("A tree folds its finished items",
+      above), not this window. No pane and no search on the bar
       (Ctrl+K is the search); All sessions · N went with the pane (the
       switcher, Ctrl+K, lists every session). Which Recent a row is in
       is `grouped.ts` `LeftFrom`: the section it was last seen in on the

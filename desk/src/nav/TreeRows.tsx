@@ -7,21 +7,25 @@
 // or opens it: a state change, the ask done among them, leaves it as it is
 // (docs/notes/desk-asks.md phase c). A click on an item opens the chat of
 // whoever works it (store.openAgent), or, a step nobody works, its place
-// in its plan.
+// in its plan. Each level shows its live items (it needs the person, or
+// works) and folds the rest into one "N more" line at its end, shut
+// until the person opens it, its items then in place, last update first
+// (tree.ts splitTree; docs/dun-acp.md "A tree folds its finished items").
+// That line's open or shut is a fold here as the tree's ("more:<key>").
 
 import { useSyncExternalStore } from "react";
 import * as store from "../store";
 import { StatusIcon } from "./SessRows";
 import { boxOf, useBoxNow } from "./box";
-import { moveWord, stepActivity, treeCount, treeOpens, type TreeItem } from "./tree";
+import { moveWord, splitTree, stepActivity, treeCount, treeOpens, type TreeItem } from "./tree";
 
 /** The key of an ask's tree under its row (its row's key after it): shown until the person folds it. */
 export const askTreeKey = (rowKey: string) => "ask:" + rowKey;
 
-// How each tree starts: an ask's tree under its row shown, every other shut.
+// How each tree starts: an ask's tree under its row shown, every other shut (a level's "N more" line too).
 const startsOpen = (key: string) => key.startsWith("ask:");
 
-// The person's folds, by key (a session row's, or a nested item's): none at first, none kept across a reload.
+// The person's folds, by key (a session row's, a nested item's, a level's "N more" line's): none at first, none kept across a reload.
 let folds = new Map<string, boolean>();
 const subs = new Set<() => void>();
 
@@ -89,15 +93,36 @@ export function SessTree({ tkey, items, onOpen }: { tkey: string; items: TreeIte
   );
 }
 
-/** A tree's rows, when its key's tree is open. */
+/** A tree's rows, when its key's tree is open: its live items, then its "N more" line and, opened, the rest. */
 export function TreeList({ tkey, items, depth = 1, onOpen }: { tkey: string; items: TreeItem[]; depth?: number; onOpen: (it: TreeItem) => void }) {
   const open = useTreeOpen(tkey);
+  const rkey = "more:" + tkey;
+  const recentOpen = useTreeOpen(rkey);
   if (!open || !items.length) return null;
+  const { shown, folded } = splitTree(items);
+  const n = folded.length;
   return (
     <ul className="navList navTree" role="group">
-      {items.map((it) => (
+      {shown.map((it) => (
         <TreeRow key={it.key} it={it} depth={depth} onOpen={onOpen} />
       ))}
+      {n > 0 && (
+        <li className="navTreeItem" style={{ ["--depth" as string]: depth }}>
+          <button
+            className={"navB navTreeRow navTreeFold" + (recentOpen ? " open" : "")}
+            aria-expanded={recentOpen}
+            aria-label={`${recentOpen ? "Hide" : "Show"} ${n} more: done, not started or idle`}
+            title={`${n} done, not started or idle, last update first`}
+            onClick={() => toggleTree(rkey)}
+          >
+            <svg className="navChev" width={10} height={10} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+              <path d="M6 4l4 4-4 4" />
+            </svg>
+            <span className="navT">{n} more</span>
+          </button>
+        </li>
+      )}
+      {recentOpen && folded.map((it) => <TreeRow key={it.key} it={it} depth={depth} onOpen={onOpen} />)}
     </ul>
   );
 }

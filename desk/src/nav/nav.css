@@ -346,6 +346,7 @@ button.navB:hover { background: var(--hover); }
 .navTreeBtn:focus-visible { outline: none; box-shadow: inset 0 0 0 1px var(--accent); }
 .navTreeBtn.open { color: var(--text-2); }
 .navTreeBtn.open .navChev { transform: rotate(90deg); }
+.navTreeBtn:not(.open) .navChev { transform: none; } /* not the open section's turn (.navSec.open .navChev) */
 .navSessItem.hasTree .navSess, .hasTree > .navTreeLine > .navB, .navTreeLine:has(> .navTreeBtn) > .navTreeRow { padding-right: 34px; }
 .navSessItem.hasTree .navActs { right: 32px; }
 .navTreeItem .navTreeRow { padding-left: calc(8px + var(--depth, 1) * 12px); min-height: 24px; font-size: var(--fs-sm); }
@@ -353,6 +354,12 @@ button.navB:hover { background: var(--hover); }
 .navTreeRow .navM { flex-shrink: 0; max-width: none; } /* a step's time stays whole; its title gives way */
 .navTreeRow.quiet .navT { color: var(--muted); }
 .navTreeRow .navSt { width: 10px; height: 10px; }
+/* A tree level's "N more" line (TreeRows.tsx TreeList): quiet words, its chevron in the icon's place. */
+.navTreeFold .navT { color: var(--faint); font-size: var(--fs-xs); }
+.navTreeFold:hover .navT { color: var(--text); }
+.navTreeFold .navChev { color: var(--faint); }
+.navTreeFold.open .navChev { transform: rotate(90deg); }
+.navTreeFold:not(.open) .navChev { transform: none; }
 /* A running step's time against its box (box.ts); past it, the waiting colour. */
 .navTreeRow .navM.navPast { color: var(--wait); }
 /* A step's retarget: a quiet line under its row, its text aligned with the title. */

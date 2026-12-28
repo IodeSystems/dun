@@ -100,7 +100,7 @@ async function draw() {
   await flush();
   act(() =>
     setPlansForTest(H, {
-      plans: [{ session: "s1", agent: "dun", sessionId: "s1", cwd: "/w/api", goal: "Fix the login", closed: 0, total: 1, asks: 0, spawnedBy: "you", steps: [], tracked: [{ step: "9", title: "Today's tracked step", status: "todo", move: "agent" }] }],
+      plans: [{ session: "s1", agent: "dun", sessionId: "s1", cwd: "/w/api", goal: "Fix the login", closed: 0, total: 1, asks: 0, spawnedBy: "you", steps: [], tracked: [{ step: "9", title: "Today's tracked step", status: "doing", move: "agent" }] }],
       asks: [],
     }),
   );

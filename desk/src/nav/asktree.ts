@@ -7,7 +7,9 @@
 // the chats it started that no step names (its streams, named by their
 // folder, and its sub-agents), each with its own signal and its own tree,
 // at any depth. Read, not derived: a step's signal is its status, a
-// chat's is its own ask's state, else its record's light. Pure, so it is
+// chat's is its own ask's state, else its record's light. Each item's at
+// is its last update as far as the desk knows (its record's, its runner's,
+// else its start): TreeRows.tsx orders a fold by it. Pure, so it is
 // tested; SideNav calls it through askSafe, and with nothing here (an old
 // host, a throw) the row has today's tree from /plans.
 
@@ -30,6 +32,9 @@ export function nodeActivity(n: Node, own: Ask | undefined): Activity {
   if (n.row?.state === "busy") return "working";
   return "your-turn";
 }
+
+/** An RFC 3339 time in ms; 0 for none or a bad one. */
+const timeOf = (t: string | undefined) => (t && Date.parse(t)) || 0;
 
 /** A chat's signal in a word, as its tree row and the title bar say it. */
 export const activityWords: Record<Activity, string> = {
@@ -89,6 +94,8 @@ export function askTree(a: Ask, asks: ReadonlyMap<string, Ask> = new Map()): Tre
         if (r.cwd && r.cwd !== n.cwd) it.folder = folderName(r.cwd);
         if (!seen.has(r.id)) it.children = under(r);
       }
+      const at = Math.max(r && r.id !== n.id ? timeOf(r.row?.updated) : 0, timeOf(st.started)); // its own session's update is every step's: not this one's
+      if (at > 0) it.at = at;
       out.push(it);
     }
     for (const c of a.tree) if (c.parent === n.id && !named.has(c.id) && !seen.has(c.id)) out.push(chatItem(c, n));
@@ -113,6 +120,8 @@ export function askTree(a: Ask, asks: ReadonlyMap<string, Ask> = new Map()): Tre
       children: [],
     };
     if (folder) it.folder = folder;
+    const at = timeOf(c.row?.updated);
+    if (at > 0) it.at = at;
     it.children = under(c);
     return it;
   };
