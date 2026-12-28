@@ -5435,6 +5435,18 @@ Notes on the rows:
   `config_option_update` (or `current_mode_update`) for the session's
   other desks and its log, and keeps the session's options current, so a
   desk attaching later sees them.
+- **A reopen** (the gateway opens a session again on a new bridge: a
+  restart, a move to a new build, a wake) replaces the session's options
+  with the new bridge's: each key its session/load (or session/new)
+  answer has replaces the saved one, an answer without `configOptions`
+  leaves them. A `config_option_update` the bridge sends before that
+  answer is the newer list and wins over the answer's. When the options
+  changed, every attached desk and the log get one
+  `config_option_update` with them, before the desks' messages that
+  waited for the reopen. A cold engine's answer has the provisional model
+  option; its full list follows as the bridge's `config_option_update`,
+  which goes to the desks as any other. The menu a desk shows is the list
+  the session takes.
 - **Usage** (`usage_update {size, used, cost}`): a context meter (green,
   then amber from 70%, red from 90%) and the cost, "≈" when
   `_meta.estimate`. It is in the message bar just before Send (the percent

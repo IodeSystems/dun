@@ -1084,9 +1084,12 @@ provider: an editor that re-applies a saved model does so only when the
 response has a model option (JetBrains: "the agent has no such control"
 otherwise). A model value the option does not list yet waits, up to 15 s,
 for the engine's model list (control `models`): a pick can come before it,
-from the list an earlier connection sent (the gateway reopens a session and
-the desk keeps the options it has; a cold engine answers `models` late).
-Then it is checked against the list. A value `<saved provider>/<model id>`
+from the menu a desk had before a reopened session's list reached it (the
+gateway sends a reopened session's options to its desks, dun-acp.md "Session
+settings and usage"; a cold engine answers `models` late). session/load
+answers with the options as they are then (a cold engine: the provisional
+model option) and the rest follows as `config_option_update`, as after
+session/new. Then it is checked against the list. A value `<saved provider>/<model id>`
 on a saved provider whose list failed or did not come in time is taken as
 it is, on session/new and session/load alike, and the engine's switch says
 whether the model is served. `session/set_config_option` waits for the engine to
@@ -1097,8 +1100,10 @@ sent again.
 
 Refused: a value not in the option's list, an unknown option id, or a
 boolean value (`-32602`; a model the list does not offer says so and names
-the first ten values offered: "model a/nope is not offered: this session
-offers a/m1, b/x"); a model switch while the model generates for a prompt of the editor's
+the first ten values in it: "model a/nope is not in this session's model
+list, which now has a/m1, b/x"; a menu that follows the session cannot pick
+one, so it is a hand-sent value or a pick sent before a new list reached
+the desk); a model switch while the model generates for a prompt of the editor's
 (`-32600`: the restart would end the turn with no `done`; a switch is
 allowed while every prompt waits on an open question, because the
 restart suspends the question and the new engine asks it again, see "Stop

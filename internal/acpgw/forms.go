@@ -5,6 +5,7 @@ package acpgw
 // current (docs/dun-acp.md "Forms and session settings").
 
 import (
+	"bytes"
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
@@ -349,6 +350,82 @@ func (s *session) configUpdated(m msg) {
 	}
 }
 
+// heldConfig keeps a config_option_update's options in cfgEarly, and
+// reports it, while a session/new or session/load opens s and is
+// unanswered: the answer's options are older (a bridge's session/load
+// answers with the options as they were when it made the answer, and an
+// update can reach the gateway first). opened applies them.
+func (s *session) heldConfig(m msg) bool {
+	if m.method() != "session/update" || !(s.waking || s.restoring != nil || s.info == nil) {
+		return false
+	}
+	var p struct {
+		Update struct {
+			Kind          string          `json:"sessionUpdate"`
+			ConfigOptions json.RawMessage `json:"configOptions"`
+		} `json:"update"`
+	}
+	if json.Unmarshal(m["params"], &p) != nil || p.Update.Kind != "config_option_update" || len(p.Update.ConfigOptions) == 0 {
+		return false
+	}
+	s.cfgEarly = p.Update.ConfigOptions
+	return true
+}
+
+// opened sets s's info from the agent's answer to a session/new or
+// session/load that opens s: on a reopen (a bridge restart, a move to a
+// new build, a wake; s has info) each key the answer has replaces s's, so
+// an answer without configOptions leaves the ones s has. Config options
+// that came before the answer (heldConfig) replace the answer's. It
+// returns the config options when a reopen changed them, nil otherwise:
+// the desks' menus are then out of date.
+func (s *session) opened(res json.RawMessage) json.RawMessage {
+	before := s.configOptions()
+	had := s.info != nil
+	if !had {
+		s.info = infoOf(res)
+	} else {
+		var ans map[string]json.RawMessage
+		_ = json.Unmarshal(infoOf(res), &ans)
+		for k, v := range ans {
+			s.setInfo(k, v)
+		}
+	}
+	if early := s.cfgEarly; early != nil {
+		s.cfgEarly = nil
+		s.setInfo("configOptions", early)
+	}
+	now := s.configOptions()
+	if !had || now == nil || bytes.Equal(before, now) {
+		return nil
+	}
+	return now
+}
+
+// configOptions is the session's config options as its info has them,
+// nil for none.
+func (s *session) configOptions() json.RawMessage {
+	var info struct {
+		ConfigOptions json.RawMessage `json:"configOptions"`
+	}
+	_ = json.Unmarshal(s.info, &info)
+	if string(info.ConfigOptions) == "null" {
+		return nil
+	}
+	return info.ConfigOptions
+}
+
+// configChanged tells a session's desks, and its log, its config options
+// now: a desk's set (settingAnswered) or a reopen (opened). One
+// config_option_update; the session's info has them.
+func (a *Agent) configChanged(s *session, opts json.RawMessage) {
+	n := notification("session/update", map[string]any{"sessionId": s.id,
+		"update": map[string]any{"sessionUpdate": "config_option_update", "configOptions": opts}})
+	s.configUpdated(n)
+	s.record(n)
+	s.broadcast(n, nil)
+}
+
 // setInfo sets one key of the session's info (session/new's result).
 func (s *session) setInfo(key string, v json.RawMessage) {
 	var info map[string]json.RawMessage
@@ -384,25 +461,24 @@ func (a *Agent) settingAnswered(o *outReq, m msg) {
 	if s == nil {
 		return
 	}
-	var u map[string]any
 	switch o.method {
 	case "session/set_config_option":
 		var res struct {
 			ConfigOptions json.RawMessage `json:"configOptions"`
 		}
 		_ = json.Unmarshal(m["result"], &res)
-		if len(res.ConfigOptions) == 0 || string(res.ConfigOptions) == "null" {
-			return
+		if len(res.ConfigOptions) > 0 && string(res.ConfigOptions) != "null" {
+			a.configChanged(s, res.ConfigOptions)
 		}
-		u = map[string]any{"sessionUpdate": "config_option_update", "configOptions": res.ConfigOptions}
+		return
 	case "session/set_mode":
 		if o.modeID == "" {
 			return
 		}
-		u = map[string]any{"sessionUpdate": "current_mode_update", "currentModeId": o.modeID}
 	default:
 		return
 	}
+	u := map[string]any{"sessionUpdate": "current_mode_update", "currentModeId": o.modeID}
 	n := notification("session/update", map[string]any{"sessionId": s.id, "update": u})
 	s.configUpdated(n)
 	s.record(n)

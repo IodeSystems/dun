@@ -331,9 +331,8 @@ func invalidValue(id, value, why string) error {
 
 // pickedModel is what a model value switches to. A value the option does
 // not list yet waits, up to setWait, for the engine's model list: a pick
-// can come before it, from a list an earlier connection sent (the gateway
-// reopens a session and the desk keeps the options it has; a cold engine
-// answers "models" late). Then the value is checked against the list; a
+// can come before it, from the menu a desk had before a reopened session's
+// list reached it (a cold engine answers "models" late). Then the value is checked against the list; a
 // value on a saved provider whose list failed or did not come is taken as
 // it is (savedRef). cfg is the config it was checked against.
 func (s *session) pickedModel(ctx context.Context, value string) (modelRef, config, error) {
@@ -372,8 +371,11 @@ func (s *session) pickedModel(ctx context.Context, value string) (modelRef, conf
 	}
 }
 
-// notOffered says a model value is not among the ones this session offers,
-// and names those (the first ten, and how many more).
+// notOffered says a model value is not in the session's model list as it
+// is now, and names the values in it (the first ten, and how many more).
+// A menu that follows the session (the gateway sends a reopened session's
+// new list, docs/dun-acp.md) cannot pick one: it is a hand-sent value, or
+// a pick sent before the new list reached the desk.
 func notOffered(value string, refs map[string]modelRef) string {
 	vals := slices.Sorted(maps.Keys(refs))
 	more := ""
@@ -382,9 +384,9 @@ func notOffered(value string, refs map[string]modelRef) string {
 		vals = vals[:10]
 	}
 	if len(vals) == 0 {
-		return "model " + value + " is not offered: this session offers no models"
+		return "model " + value + " is not in this session's model list, which is empty now"
 	}
-	return "model " + value + " is not offered: this session offers " + strings.Join(vals, ", ") + more
+	return "model " + value + " is not in this session's model list, which now has " + strings.Join(vals, ", ") + more
 }
 
 // setConfig is set_config_option: the control another client would send,

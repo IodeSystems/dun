@@ -88,7 +88,7 @@ func TestPickModelNotOffered(t *testing.T) {
 	r, res := configRig(t)
 	_, err := set(r, res.SessionId, optModel, "a/nope")
 	var re *sdk.RequestError
-	want := "model a/nope is not offered: this session offers a/m1, a/org/m2, b/x"
+	want := "model a/nope is not in this session's model list, which now has a/m1, a/org/m2, b/x"
 	if !errors.As(err, &re) || re.Code != -32602 || !strings.Contains(string(re.Data), want) {
 		t.Fatalf("want %q, got %v", want, err)
 	}

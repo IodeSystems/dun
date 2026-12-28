@@ -233,7 +233,7 @@ func (a *Agent) restored(o *outReq, m msg) {
 		s.context = transcript(s.log)
 		how, text = "rebuilt", msgRebuilt
 	}
-	s.info = infoOf(m["result"])
+	s.opened(m["result"]) // forms.go: s.info was nil, so the answer's info and any options before it
 	s.proc = o.proc
 	if s.pin == nil {
 		s.pin = a.pinOf(o.proc) // pin.go

@@ -43,6 +43,10 @@ type fakeForms struct {
 	goalPending, usageOn bool
 	used                 int
 	seq                  int // forms asked in this prompt
+	// reopened: a session/load came (load); the local group offers
+	// local/new in place of local/qwen, a list the first connection's
+	// menu did not have.
+	reopened bool
 }
 
 type fakeAsk struct {
@@ -199,13 +203,17 @@ func (f *fakeForms) options() []any {
 		"description": "When dun stops starting turns itself (dun's /until).",
 		"options": []any{desc("off", "off", "one turn per prompt"), desc("goal", "goal", "until the goal (the next prompt) is met"),
 			desc("plan", "plan", "until the plan is drained"), desc("goal+plan", "goal+plan", "until either")}}
+	local := opt("local/qwen", "qwen3")
+	if f.reopened {
+		local = opt("local/new", "new")
+	}
 	if f.goalPending {
 		mode["_meta"] = map[string]any{"dun": map[string]any{"goalPending": true}}
 	}
 	return []any{
 		map[string]any{"id": "model", "name": "Model", "category": "model", "type": "select", "currentValue": f.config["model"], "options": []any{
 			map[string]any{"group": "anthropic", "name": "anthropic", "options": []any{opt("anthropic/opus", "claude-opus"), opt("anthropic/sonnet", "claude-sonnet")}},
-			map[string]any{"group": "local", "name": "local", "options": []any{opt("local/qwen", "qwen3"), opt("local/slow", "slow (3s switch)"), opt("local/broken", "broken (refused)")}},
+			map[string]any{"group": "local", "name": "local", "options": []any{local, opt("local/slow", "slow (3s switch)"), opt("local/broken", "broken (refused)")}},
 		}},
 		map[string]any{"id": "effort", "name": "Thinking", "category": "thought_level", "type": "select", "currentValue": f.config["effort"], "options": []any{
 			desc("default", "default", "nothing sent: the model's own"), desc("1.0", "lowest (1.0)", "thinking off"),
@@ -217,6 +225,42 @@ func (f *fakeForms) options() []any {
 		map[string]any{"id": "fast", "name": "Fast", "type": "boolean", "currentValue": f.config["fast"]},
 		map[string]any{"id": "sandbox", "name": "Sandbox", "category": "_sandbox", "type": "select", "currentValue": f.config["sandbox"],
 			"options": []any{opt("none", "none"), opt("open", "open"), opt("loose", "loose"), opt("balanced", "balanced"), opt("secure", "secure"), opt("paranoid", "paranoid")}},
+	}
+}
+
+// load answers session/load as a reopened dun bridge does
+// ($ACPGW_FAKE_LOAD config…), with a new model list (reopened). "config":
+// the answer has the full list (the engine listed its models first);
+// "config-late": the answer has the provisional list (the current model
+// only) and a config_option_update the full list after it;
+// "config-early": that update before the answer.
+func (f *fakeForms) load(id json.RawMessage, sid, how string) {
+	f.mu.Lock()
+	f.reopened = true
+	f.mu.Unlock()
+	full := f.options()
+	f.mu.Lock()
+	cur := f.config["model"].(string)
+	f.mu.Unlock()
+	provisional := []any{map[string]any{"id": "model", "name": "Model", "category": "model", "type": "select", "currentValue": cur,
+		"options": []any{map[string]any{"value": cur, "name": cur}}}}
+	modes := map[string]any{"currentModeId": "code", "availableModes": []any{map[string]any{"id": "code", "name": "Code"}}}
+	answer := func(opts []any) {
+		f.send(map[string]any{"id": id, "result": map[string]any{"configOptions": opts, "modes": modes}})
+	}
+	update := func() {
+		f.send(map[string]any{"method": "session/update", "params": map[string]any{"sessionId": sid,
+			"update": map[string]any{"sessionUpdate": "config_option_update", "configOptions": full}}})
+	}
+	switch how {
+	case "config-late":
+		answer(provisional)
+		update()
+	case "config-early":
+		update()
+		answer(provisional)
+	default:
+		answer(full)
 	}
 }
 

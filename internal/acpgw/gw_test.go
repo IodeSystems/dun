@@ -102,7 +102,7 @@ func TestMain(m *testing.M) {
 // use the MCP servers session/new gave it (browser_test.go). session/load is not supported, so a
 // reattach that works was the gateway's; with $ACPGW_FAKE_LOAD it is
 // offered, and "1" answers it after replaying one update ("replayed"),
-// anything else fails it. A prompt whose first block is the gateway's
+// "config…" with a new model list (fakeForms.load), anything else fails it. A prompt whose first block is the gateway's
 // transcript (logs_test.go) is answered "transcript:<it>" first.
 // "slow N" streams "tick i. " four times a second for N seconds (ended
 // early, cancelled, by session/cancel); `_session/steering` is answered
@@ -191,6 +191,10 @@ func fakeAgent() {
 					"options": []any{map[string]any{"optionId": "red", "name": "red", "kind": "allow_once"}}}})
 				send(map[string]any{"id": m.ID, "result": map[string]any{
 					"modes": map[string]any{"currentModeId": "code", "availableModes": []any{map[string]any{"id": "code", "name": "Code"}}}}})
+				break
+			}
+			if how := os.Getenv(fakeLoadEnv); strings.HasPrefix(how, "config") { // reopencfg_test.go: a new model list
+				forms.load(m.ID, p.SessionID, how)
 				break
 			}
 			if os.Getenv(fakeLoadEnv) == "1" { // logs_test.go: a replay of one update

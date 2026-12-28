@@ -242,6 +242,11 @@ type session struct {
 	// already has. pending is the desks' messages meanwhile.
 	waking, loading bool
 	pending         []queued
+	// cfgEarly is the config options of a config_option_update that came
+	// while a session/new or session/load opened s and was unanswered
+	// (heldConfig): the answer's options are older, so these replace them
+	// (opened, forms.go).
+	cfgEarly json.RawMessage
 	// What it was opened with: a change to its servers or instructions
 	// reloads it (reloadIfChanged); reloadAfterTurn defers one past a
 	// running turn.
@@ -1337,6 +1342,9 @@ func (a *Agent) agentNote(p *process, m msg) {
 		s = a.sessionLocked(sid) // the shared process's, before its session/new answered
 		s.proc = p
 	}
+	if s.heldConfig(m) {
+		return // forms.go: the open's answer applies it
+	}
 	if s.loading && m.method() == "session/update" && !orphanEnd(m) {
 		return // a wake's session/load replays what the log has
 	}
@@ -1433,7 +1441,7 @@ func (a *Agent) answered(o *outReq, m msg) {
 			break
 		}
 		s := a.sessionLocked(sid)
-		s.info = infoOf(m["result"])
+		s.opened(m["result"]) // forms.go
 		if o.cwd != "" {
 			s.cwd = o.cwd
 		}
@@ -1843,14 +1851,14 @@ func (a *Agent) woke(o *outReq, m msg) {
 		} else if o.why != "" {
 			note = msgReloadedFor + "the agent was restarted and given the earlier conversation."
 		}
-		if info := infoOf(m["result"]); string(info) != "{}" {
-			s.info = info
-		}
 	} else if o.why == whyFollow {
 		note = msgFollowed + followedTo(p) + "."
 	} else if o.why != "" {
 		note = msgReloadedFor + "the agent reloaded the session with them."
 	}
+	// The new bridge's config options replace the session's, and its desks
+	// get them: the menu a desk shows is the list the session takes.
+	cfg := s.opened(m["result"]) // forms.go
 	s.proc, s.waking, s.loading = p, false, false
 	s.inlineHash, s.instrHash = o.setup.inlineHash, hashOf(o.setup.instr)
 	s.instrPending = true
@@ -1878,6 +1886,9 @@ func (a *Agent) woke(o *outReq, m msg) {
 		s.record(n)
 		s.broadcast(n, nil)
 	}
+	if cfg != nil {
+		a.configChanged(s, cfg) // forms.go; before a pick that waited for the wake
+	}
 	pending := s.pending
 	s.pending = nil
 	for _, q := range pending {
@@ -1890,6 +1901,7 @@ func (a *Agent) woke(o *outReq, m msg) {
 // wakeFailed answers what waited on a wake with err. a.mu is held.
 func (a *Agent) wakeFailed(s *session, err error) {
 	s.waking, s.loading = false, false
+	s.cfgEarly = nil
 	a.logf("dun-acp: %s: session %s could not be brought back: %v", a.Name, s.id, err)
 	a.failPendingErr(s, err)
 }
