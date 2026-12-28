@@ -145,6 +145,51 @@ func TestLiving_GatewayRoutes(t *testing.T) {
 	if c, _ := call(t, hs, "GET", "/plans/living/item?session="+id+"&key=nope", nil); c != http.StatusNotFound {
 		t.Fatalf("no such item: %d", c)
 	}
+	// The mutations: the same writes, the item as the route answers it,
+	// the refusals the route's (apiops.go).
+	liveOp := func(name string, b map[string]any) (json.RawMessage, string, int) {
+		return op(t, hs, `mutation($b: dun_LiveWriteArgsInput!) { dun { v1 { `+name+`(body: $b) { key kind mode step file format command script every onChange on fields paused running fails checked changed next version handEdited } } } }`, map[string]any{"b": b}, name)
+	}
+	if v, msg, c := liveOp("pauseLiving", map[string]any{"session": id, "key": "step-1", "paused": false}); c != 200 || !strings.Contains(string(v), `"key":"step-1"`) || !strings.Contains(string(v), `"paused":null`) {
+		t.Fatalf("pauseLiving: %d %s %s", c, msg, v)
+	}
+	if list()["step-1"].Paused {
+		t.Fatal("pauseLiving did not resume it")
+	}
+	if v, msg, c := liveOp("pokeLiving", map[string]any{"session": id, "key": "step-1"}); c != 200 || !strings.Contains(string(v), `"mode":"watch"`) {
+		t.Fatalf("pokeLiving: %d %s %s", c, msg, v)
+	}
+	if _, msg, c := liveOp("editLivingScript", map[string]any{"session": id, "key": "step-1", "text": "cat state.txt"}); c != 200 {
+		t.Fatalf("editLivingScript: %d %s", c, msg)
+	}
+	if n := s.tasks.view(id).Graph.Get("1"); planfile.Meta(n, planfile.MetaWatch) != "cat state.txt" {
+		t.Fatalf("the plan's watch after the op: %+v", n)
+	}
+	v, msg, c := liveOp("writeLivingRaw", map[string]any{"session": id, "key": "notes.md", "text": "op notes\n"})
+	if c != 200 || read("notes.md") != "op notes\n" {
+		t.Fatalf("writeLivingRaw: %d %s %s; notes.md %q", c, msg, v, read("notes.md"))
+	}
+	_, routeItem, _ := getText(t, hs.URL+"/plans/living/item?session="+id+"&key=notes.md")
+	var ri map[string]any
+	_ = json.Unmarshal([]byte(routeItem), &ri)
+	delete(ri, "last") // not selected
+	rb, _ := json.Marshal(ri)
+	sameJSON(t, "writeLivingRaw's item", rb, v)
+	for _, bad := range []struct {
+		body map[string]any
+		path string
+	}{
+		{map[string]any{"session": id, "key": "notes.md", "text": "x", "version": "old"}, "/plans/living/raw"},
+		{map[string]any{"session": id, "key": "status.md", "text": "x"}, "/plans/living/raw"},
+		{map[string]any{"session": "d-own", "key": "a.md", "text": "x"}, "/plans/living/raw"},
+		{map[string]any{"session": id}, "/plans/living/raw"},
+	} {
+		rc, _ := call(t, hs, "POST", bad.path, bad.body)
+		if _, _, oc := liveOp("writeLivingRaw", bad.body); oc != rc || rc == 200 {
+			t.Fatalf("writeLivingRaw %v: op %d, route %d", bad.body, oc, rc)
+		}
+	}
+
 	// At /h/<host>/ too.
 	if c, out := call(t, hs, "GET", "/h/"+s.Name+"/plans/living/item?session="+id+"&key=notes.md", nil); c != 200 || out["mode"] != "raw" {
 		t.Fatalf("/h/: %d %v", c, out)

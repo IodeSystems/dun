@@ -783,8 +783,8 @@ nodes:
       route calls (opErr, the route's status): refreshAgents, setDefaultAgent,
       followAgent, installDun (POST /agents/{refresh,default,follow,install});
       setupModel, editModel (/setup-model, /edit-model); blessProvider
-      (/providers/bless); upgradeHost, hideAgent, checkModel (/host/upgrade,
-      hide, model-check); askTrust, approveTrust, denyTrust (/host/trust/ask,
+      (/providers/bless); upgradeHost, hideAgent (/host/upgrade, hide);
+      askTrust, approveTrust, denyTrust (/host/trust/ask,
       approve, deny: the same hosttrust calls, canon, sig and device as
       base64 strings decoded as encoding/json decodes the route's []byte);
       setMCPGlobal, setMCPProject, setMCPSession, clearMCPProject (/mcp/
@@ -793,7 +793,8 @@ nodes:
       DELETE /shares/use); subscribePush, unsubscribePush
       (/push/subscriptions); pokeLiving, pauseLiving, writeLivingRaw,
       editLivingScript (/plans/living/ writes); bindArtifactChat (POST
-      /artifacts/chat); resolveRefs (/resolve, a read with a list: a query).
+      /artifacts/chat); resolveRefs (/resolve: it opens previews, a
+      mutation). modelCheck is a query (/host/model-check changes nothing).
       Stay routes: /shares/offers PUT, check and DELETE (the gateway relays
       the body to dund and dund's status and bytes back, unread). No
       /host/sandboxes write exists. None served in setup mode. Inputs pass

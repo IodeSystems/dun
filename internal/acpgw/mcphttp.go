@@ -113,67 +113,81 @@ func (s *Server) serveMCPConfig(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "the body is {servers: [...], rules: \"...\"}: "+err.Error(), http.StatusBadRequest)
 			return
 		}
-		if err := next.check(what); err != nil {
-			http.Error(w, err.Error(), http.StatusBadRequest)
+		if e := s.mcpPut(what, next, q.Get("path"), q.Get("agent"), q.Get("session")); e != nil {
+			e.write(w)
 			return
 		}
-		var old *ScopeConfig
-		var path, key string
-		switch what {
-		case "global":
-			old, err = st.global()
-			path, key = st.globalPath(), "global"
-			next.Path = ""
-		case "project":
-			dir := q.Get("path")
-			if !filepath.IsAbs(dir) {
-				http.Error(w, "path: a project's absolute folder", http.StatusBadRequest)
-				return
-			}
-			dir = filepath.Clean(dir)
-			old, err = st.projectAt(dir)
-			path, key = st.projectPath(dir), "project:"+dir
-			next.Path = dir
-		case "session":
-			agent, sid := q.Get("agent"), q.Get("session")
-			if s.agent(agent) == nil || sid == "" {
-				http.Error(w, "agent and session: a session of one of this host's agents", http.StatusBadRequest)
-				return
-			}
-			old, err = st.session(agent, sid)
-			path, key = st.sessionPath(agent, sid), "session:"+agent+"/"+sid
-			next.Path = ""
-		}
-		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
-			return
-		}
-		unmask(&next, old)
-		if what == "project" && len(next.Servers) == 0 && strings.TrimSpace(next.Rules) == "" {
-			next.Path = ""
-		}
-		if err := st.write(path, key, &next); err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
-			return
-		}
-		s.mcpChanged()
 		w.WriteHeader(http.StatusNoContent)
 	case what == "project" && r.Method == http.MethodDelete:
-		dir := q.Get("path")
-		if !filepath.IsAbs(dir) {
-			http.Error(w, "path: a project's absolute folder", http.StatusBadRequest)
+		if e := s.mcpClearProject(q.Get("path")); e != nil {
+			e.write(w)
 			return
 		}
-		dir = filepath.Clean(dir)
-		if err := st.write(st.projectPath(dir), "project:"+dir, &ScopeConfig{}); err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
-			return
-		}
-		s.mcpChanged()
 		w.WriteHeader(http.StatusNoContent)
 	default:
 		http.Error(w, "GET /mcp/config; PUT /mcp/global, /mcp/project?path=, /mcp/session?agent=&session=; DELETE /mcp/project?path=", http.StatusNotFound)
 	}
+}
+
+// mcpPut is PUT /mcp/<what> and the mutations setMCPGlobal, setMCPProject,
+// setMCPSession: next is scope what's file from now on (dir the project's
+// folder, agent and sid the session), a masked value the stored one.
+func (s *Server) mcpPut(what string, next ScopeConfig, dir, agent, sid string) *opErr {
+	st := s.mcpStore
+	if err := next.check(what); err != nil {
+		return &opErr{http.StatusBadRequest, err.Error()}
+	}
+	var old *ScopeConfig
+	var path, key string
+	var err error
+	switch what {
+	case "global":
+		old, err = st.global()
+		path, key = st.globalPath(), "global"
+		next.Path = ""
+	case "project":
+		if !filepath.IsAbs(dir) {
+			return &opErr{http.StatusBadRequest, "path: a project's absolute folder"}
+		}
+		dir = filepath.Clean(dir)
+		old, err = st.projectAt(dir)
+		path, key = st.projectPath(dir), "project:"+dir
+		next.Path = dir
+	case "session":
+		if s.agent(agent) == nil || sid == "" {
+			return &opErr{http.StatusBadRequest, "agent and session: a session of one of this host's agents"}
+		}
+		old, err = st.session(agent, sid)
+		path, key = st.sessionPath(agent, sid), "session:"+agent+"/"+sid
+		next.Path = ""
+	default:
+		return &opErr{http.StatusNotFound, "no scope " + what}
+	}
+	if err != nil {
+		return &opErr{http.StatusInternalServerError, err.Error()}
+	}
+	unmask(&next, old)
+	if what == "project" && len(next.Servers) == 0 && strings.TrimSpace(next.Rules) == "" {
+		next.Path = ""
+	}
+	if err := st.write(path, key, &next); err != nil {
+		return &opErr{http.StatusInternalServerError, err.Error()}
+	}
+	s.mcpChanged()
+	return nil
+}
+
+// mcpClearProject is DELETE /mcp/project and the mutation clearMCPProject.
+func (s *Server) mcpClearProject(dir string) *opErr {
+	if !filepath.IsAbs(dir) {
+		return &opErr{http.StatusBadRequest, "path: a project's absolute folder"}
+	}
+	dir = filepath.Clean(dir)
+	if err := s.mcpStore.write(s.mcpStore.projectPath(dir), "project:"+dir, &ScopeConfig{}); err != nil {
+		return &opErr{http.StatusInternalServerError, err.Error()}
+	}
+	s.mcpChanged()
+	return nil
 }
 
 // mcpChanged reloads the live sessions whose servers or instructions a

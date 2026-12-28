@@ -125,43 +125,54 @@ func (s *Server) serveArtifactChat(w http.ResponseWriter, r *http.Request) {
 
 // artifactBind binds path to a new sub-agent session under parent.
 func (s *Server) artifactBind(w http.ResponseWriter, r *http.Request) {
-	var b struct {
-		Parent  string `json:"parent"`
-		Path    string `json:"path"`
-		Message string `json:"message"`
+	var b artifactBindArgs
+	if json.NewDecoder(io.LimitReader(r.Body, 64<<10)).Decode(&b) != nil {
+		b.Path = ""
 	}
-	if json.NewDecoder(io.LimitReader(r.Body, 64<<10)).Decode(&b) != nil || strings.TrimSpace(b.Path) == "" {
-		http.Error(w, "{parent, path, message?}", http.StatusBadRequest)
+	a, e := s.bindArtifact(b)
+	if e != nil {
+		e.write(w)
 		return
+	}
+	writeJSON(w, http.StatusCreated, a)
+}
+
+// artifactBindArgs is POST /artifacts/chat's body and the mutation
+// bindArtifactChat's.
+type artifactBindArgs struct {
+	Parent  string `json:"parent"`
+	Path    string `json:"path"`
+	Message string `json:"message,omitempty"`
+}
+
+// bindArtifact is POST /artifacts/chat and the mutation bindArtifactChat.
+func (s *Server) bindArtifact(b artifactBindArgs) (artifactChat, *opErr) {
+	if strings.TrimSpace(b.Path) == "" {
+		return artifactChat{}, &opErr{http.StatusBadRequest, "{parent, path, message?}"}
 	}
 	parent := strings.TrimSpace(b.Parent)
 	if parent == "" {
 		// The same refusal as the harness's: without a parent session
 		// there is nothing to own the artifact chat through.
-		http.Error(w, "artifact chat: no parent session: chat with a linked file from a parent session", http.StatusBadRequest)
-		return
+		return artifactChat{}, &opErr{http.StatusBadRequest, "artifact chat: no parent session: chat with a linked file from a parent session"}
 	}
 	if strings.ContainsAny(parent, ".#/") {
 		// A child session id (or an address form) is not a root: the
 		// <parent>.<n> this bind would name would not parse back as
 		// a child id (harness.ParseChildID rejects a dotted, slashed
 		// or '#'-carrying parent), so refuse it like a missing one.
-		http.Error(w, "artifact chat: parent is not a root session id", http.StatusBadRequest)
-		return
+		return artifactChat{}, &opErr{http.StatusBadRequest, "artifact chat: parent is not a root session id"}
 	}
 	real, err := confine(b.Path, s.personRoots())
 	if err != nil {
-		fileError(w, err)
-		return
+		return artifactChat{}, fileErr(err)
 	}
 	content, v, err := readText(real)
 	if err != nil {
-		fileError(w, err)
-		return
+		return artifactChat{}, fileErr(err)
 	}
 	if s.artifacts == nil {
-		http.Error(w, "this gateway keeps no artifact bindings", http.StatusInternalServerError)
-		return
+		return artifactChat{}, &opErr{http.StatusInternalServerError, "this gateway keeps no artifact bindings"}
 	}
 	s.artifacts.mu.Lock()
 	s.artifacts.loadLocked()
@@ -185,10 +196,9 @@ func (s *Server) artifactBind(w http.ResponseWriter, r *http.Request) {
 	}
 	s.artifacts.mu.Unlock()
 	if saveErr != nil {
-		http.Error(w, saveErr.Error(), http.StatusInternalServerError)
-		return
+		return artifactChat{}, &opErr{http.StatusInternalServerError, saveErr.Error()}
 	}
-	writeJSON(w, http.StatusCreated, bindingAnswer(binding, content, v))
+	return bindingAnswer(binding, content, v), nil
 }
 
 // artifactRead re-reads a bound session's file, version-guarded.
@@ -231,14 +241,18 @@ func (s *Server) artifactRead(w http.ResponseWriter, r *http.Request) {
 
 // bindingAnswer is a binding with the file's current content and
 // version beside it.
-func bindingAnswer(b artifactBinding, content, version string) map[string]any {
-	return map[string]any{
-		"parent":  b.Parent,
-		"session": b.Session,
-		"agent":   b.Agent,
-		"file":    b.File,
-		"version": version,
-		"message": b.Message,
-		"content": content,
-	}
+func bindingAnswer(b artifactBinding, content, version string) artifactChat {
+	return artifactChat{Parent: b.Parent, Session: b.Session, Agent: b.Agent, File: b.File, Version: version, Message: b.Message, Content: content}
+}
+
+// artifactChat is /artifacts/chat's answer: a binding, its file's
+// content and version now.
+type artifactChat struct {
+	Parent  string `json:"parent"`
+	Session string `json:"session"`
+	Agent   int    `json:"agent"`
+	File    string `json:"file"`
+	Version string `json:"version"`
+	Message string `json:"message"`
+	Content string `json:"content"`
 }

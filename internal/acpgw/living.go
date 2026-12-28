@@ -167,29 +167,16 @@ func (s *Server) serveLive(op, method string) http.HandlerFunc {
 			q.Session, q.Key = v.Get("session"), v.Get("key")
 			q.N, _ = strconv.Atoi(v.Get("n"))
 		} else {
-			var b struct {
-				Session string `json:"session"`
-				Key     string `json:"key"`
-				Text    string `json:"text"`
-				Version string `json:"version"`
-				Paused  bool   `json:"paused"`
-			}
+			var b liveWriteArgs
 			if json.NewDecoder(io.LimitReader(r.Body, 2<<20)).Decode(&b) != nil {
 				http.Error(w, "{session, key, …}", http.StatusBadRequest)
 				return
 			}
 			q.Session, q.Key, q.Text, q.Version, q.Paused = b.Session, b.Key, b.Text, b.Version, b.Paused
 		}
-		if q.Session == "" || (op != proto.LiveList && q.Key == "") {
-			http.Error(w, "session and key", http.StatusBadRequest)
-			return
-		}
-		got, err := s.liveDo(r.Context(), q)
-		if err != nil {
-			if liveCode(err) == http.StatusBadRequest {
-				log.Printf("dun-acp: living %s %s %s: %v", op, q.Session, q.Key, err)
-			}
-			http.Error(w, err.Error(), liveCode(err))
+		got, e := s.liveAsk(r.Context(), q)
+		if e != nil {
+			e.write(w)
 			return
 		}
 		if op == proto.LiveFile || op == proto.LiveRun {
@@ -200,6 +187,48 @@ func (s *Server) serveLive(op, method string) http.HandlerFunc {
 		w.Header().Set("Cache-Control", "no-store")
 		_, _ = w.Write(got.JSON)
 	}
+}
+
+// liveWriteArgs is a POST /plans/living/<op>'s body, and the mutations':
+// poke's session and key, pause's paused, raw's text and version,
+// script's text.
+type liveWriteArgs struct {
+	// Optional to gat: liveAsk refuses a missing one with the route's 400.
+	Session string `json:"session" required:"false"`
+	Key     string `json:"key" required:"false"`
+	Text    string `json:"text,omitempty"`
+	Version string `json:"version,omitempty"`
+	Paused  bool   `json:"paused,omitempty"`
+}
+
+// liveAsk is one operation on session's plan's items, for a route or a
+// mutation: session and key required (key but for the list), an error
+// the route's status.
+func (s *Server) liveAsk(ctx context.Context, q proto.PlanLive) (proto.PlanLived, *opErr) {
+	if q.Session == "" || (q.Op != proto.LiveList && q.Key == "") {
+		return proto.PlanLived{}, &opErr{http.StatusBadRequest, "session and key"}
+	}
+	got, err := s.liveDo(ctx, q)
+	if err != nil {
+		if liveCode(err) == http.StatusBadRequest {
+			log.Printf("dun-acp: living %s %s %s: %v", q.Op, q.Session, q.Key, err)
+		}
+		return proto.PlanLived{}, &opErr{liveCode(err), err.Error()}
+	}
+	return got, nil
+}
+
+// liveItemDo is a write's answer: the item, as plansvc.LiveOp answers it.
+func (s *Server) liveItemDo(ctx context.Context, op string, b liveWriteArgs) (plansvc.LiveItem, *opErr) {
+	got, e := s.liveAsk(ctx, proto.PlanLive{Op: op, Session: b.Session, Key: b.Key, Text: b.Text, Version: b.Version, Paused: b.Paused})
+	if e != nil {
+		return plansvc.LiveItem{}, e
+	}
+	var it plansvc.LiveItem
+	if err := json.Unmarshal(got.JSON, &it); err != nil {
+		return plansvc.LiveItem{}, &opErr{http.StatusBadGateway, "the item's answer: " + err.Error()}
+	}
+	return it, nil
 }
 
 // serveLiveBytes writes a kept file: an image as its type, anything else

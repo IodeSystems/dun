@@ -842,17 +842,35 @@ func (s *Server) serveResolve(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "POST", http.StatusMethodNotAllowed)
 		return
 	}
-	var req struct {
-		Cwd   string `json:"cwd"`
-		Items []struct {
-			Path string `json:"path"`
-			URL  string `json:"url"`
-		} `json:"items"`
-	}
+	var req resolveArgs
 	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&req); err != nil {
 		http.Error(w, "bad request: "+err.Error(), http.StatusBadRequest)
 		return
 	}
+	writeJSON(w, 200, refAnswers{s.resolveRefs(r.Context(), req)})
+}
+
+// resolveArgs is POST /resolve's body and the mutation resolveRefs': the
+// session's folder, and the links (a path, or a loopback URL).
+type resolveArgs struct {
+	Cwd   string    `json:"cwd,omitempty"`
+	Items []refItem `json:"items"`
+}
+
+type refItem struct {
+	Path string `json:"path,omitempty"`
+	URL  string `json:"url,omitempty"`
+}
+
+// refAnswers is POST /resolve's answer: one per item, in order.
+type refAnswers struct {
+	Items []RefAnswer `json:"items"`
+}
+
+// resolveRefs resolves each link (at most resolveMaxItems): what it is,
+// and a preview of it opened here when one can be. It opens previews, so
+// its op is a mutation.
+func (s *Server) resolveRefs(ctx context.Context, req resolveArgs) []RefAnswer {
 	if len(req.Items) > resolveMaxItems {
 		req.Items = req.Items[:resolveMaxItems]
 	}
@@ -887,7 +905,7 @@ func (s *Server) serveResolve(w http.ResponseWriter, r *http.Request) {
 				up, asked := ports[port]
 				pmu.Unlock()
 				if !asked {
-					ctx, cancel := context.WithTimeout(r.Context(), 400*time.Millisecond)
+					ctx, cancel := context.WithTimeout(ctx, 400*time.Millisecond)
 					c, err := dialLoopback(ctx, port)
 					cancel()
 					up = err == nil
@@ -913,7 +931,7 @@ func (s *Server) serveResolve(w http.ResponseWriter, r *http.Request) {
 		out[i] = s.resolvePath(it.Path, req.Cwd)
 	}
 	wg.Wait()
-	writeJSON(w, 200, map[string]any{"items": out})
+	return out
 }
 
 func (s *Server) resolvePath(p, cwd string) RefAnswer {

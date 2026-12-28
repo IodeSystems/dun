@@ -154,6 +154,12 @@ func TestResolve(t *testing.T) {
 	if got[9].Port != port || got[9].URLPath != "/x?y=1" {
 		t.Errorf("the app: %+v", got[9])
 	}
+	// The mutation resolveRefs answers what the route answers, item for item.
+	again := resolveItems(t, hs.URL+"/resolve", "tok", root, items)
+	v := mustOp(t, hs, `mutation($b: dun_ResolveArgsInput!) { dun { v1 { resolveRefs(body: $b) { items { ok kind path size mtime port urlPath proxied cached why } } } } }`,
+		map[string]any{"b": map[string]any{"cwd": root, "items": items}}, "resolveRefs")
+	rb, _ := json.Marshal(map[string]any{"items": again})
+	sameJSON(t, "resolveRefs", rb, v)
 	// Only the desk's user asks.
 	if code, _ := postAuth(t, hs.URL+"/resolve", "", map[string]any{"items": items}); code != 401 {
 		t.Errorf("unauthenticated resolve: %d", code)

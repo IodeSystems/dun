@@ -21,21 +21,33 @@ type DunV1MutationNamespace {
   approveTrust(body: dun_TrustApproveArgsInput!): dun_RunView @derived(operationId: "approveTrust")
   archiveSession(body: dun_SessionArchiveInput!): dun_ArchiveAnswer @derived(operationId: "archiveSession")
   askTrust(body: dun_TrustAskArgsInput!): dun_RunView @derived(operationId: "askTrust")
+  bindArtifactChat(body: dun_ArtifactBindArgsInput!): dun_ArtifactChat @derived(operationId: "bindArtifactChat")
   blessProvider(body: dun_BlessRequestInput!): dun_BlessAnswer @derived(operationId: "blessProvider")
   checkUpdates(body: dun_UpdateActInput): dun_UpdatesAnswer @derived(operationId: "checkUpdates")
   cleanupSessions: dun_Removed @derived(operationId: "cleanupSessions")
+  clearMCPProject(body: dun_ProjectArgsInput!): dun_Saved @derived(operationId: "clearMCPProject")
   deleteSession(body: dun_SessionRefInput!): dun_Deleted @derived(operationId: "deleteSession")
   denyTrust(body: dun_TrustDenyArgsInput!): dun_RunView @derived(operationId: "denyTrust")
   discussReview(body: dun_DiscussReviewRequestInput!): dun_ReviewDiscussion @derived(operationId: "discussReview")
+  editLivingScript(body: dun_LiveWriteArgsInput!): dun_LiveItem @derived(operationId: "editLivingScript")
   editModel(body: dun_SetupModelRequestInput!): dun_SetupModelAnswer @derived(operationId: "editModel")
   followAgent(body: dun_AgentActInput): dun_AgentsAnswer @derived(operationId: "followAgent")
   hideAgent(body: dun_HideArgsInput!): dun_HostAnswer @derived(operationId: "hideAgent")
   installDun(body: dun_AgentActInput): dun_AgentsAnswer @derived(operationId: "installDun")
+  markProject(body: dun_ProjectArgsInput!): dun_ProjectsAnswer @derived(operationId: "markProject")
+  newSubproject(body: dun_SubprojectReqInput!): dun_SubprojectRes @derived(operationId: "newSubproject")
+  pauseLiving(body: dun_LiveWriteArgsInput!): dun_LiveItem @derived(operationId: "pauseLiving")
+  pokeLiving(body: dun_LiveWriteArgsInput!): dun_LiveItem @derived(operationId: "pokeLiving")
   refreshAgents(body: dun_AgentActInput): dun_AgentsAnswer @derived(operationId: "refreshAgents")
   renameSession(body: dun_RenameArgsInput!): dun_Renamed @derived(operationId: "renameSession")
+  resolveRefs(body: dun_ResolveArgsInput!): dun_RefAnswers @derived(operationId: "resolveRefs")
   restartEngine(body: dun_SessionRefInput!): dun_Restarted @derived(operationId: "restartEngine")
   runUpdate(body: dun_UpdateActInput): dun_UpdatesAnswer @derived(operationId: "runUpdate")
   setDefaultAgent(body: dun_AgentActInput): dun_AgentsAnswer @derived(operationId: "setDefaultAgent")
+  setMCPGlobal(body: dun_McpScopeArgsInput!): dun_Saved @derived(operationId: "setMCPGlobal")
+  setMCPProject(body: dun_McpScopeArgsInput!): dun_Saved @derived(operationId: "setMCPProject")
+  setMCPSession(body: dun_McpScopeArgsInput!): dun_Saved @derived(operationId: "setMCPSession")
+  setProjectStatus(body: dun_ProjectArgsInput!): dun_ProjectsAnswer @derived(operationId: "setProjectStatus")
   setUpdateAuto(body: dun_UpdateActInput): dun_UpdatesAnswer @derived(operationId: "setUpdateAuto")
   setUpdateChannel(body: dun_UpdateActInput): dun_UpdatesAnswer @derived(operationId: "setUpdateChannel")
   setupModel(body: dun_SetupModelRequestInput!): dun_SetupModelAnswer @derived(operationId: "setupModel")
@@ -43,10 +55,16 @@ type DunV1MutationNamespace {
   stopAll(body: dun_SessionRefInput!): dun_StopResult @derived(operationId: "stopAll")
   stopEngine(body: dun_SessionRefInput!): dun_Stopped @derived(operationId: "stopEngine")
   stopLoop(body: dun_SessionRefInput!): dun_LoopStopped @derived(operationId: "stopLoop")
+  stopShare(body: dun_ShareUseReqInput!): dun_ShareUse @derived(operationId: "stopShare")
+  subscribePush(body: dun_PushSubArgsInput!): dun_Saved @derived(operationId: "subscribePush")
   unarchiveSession(body: dun_SessionRefInput!): dun_Unarchived @derived(operationId: "unarchiveSession")
+  unmarkProject(body: dun_ProjectArgsInput!): dun_ProjectsAnswer @derived(operationId: "unmarkProject")
+  unsubscribePush(body: dun_PushSubArgsInput!): dun_Saved @derived(operationId: "unsubscribePush")
   updateSelf(body: dun_UpdateActInput): dun_UpdatesAnswer @derived(operationId: "updateSelf")
   upgradeHost: dun_HostAnswer @derived(operationId: "upgradeHost")
+  useShare(body: dun_ShareUseReqInput!): dun_ShareUse @derived(operationId: "useShare")
   withdrawPlan(body: dun_ProposalWithdrawInput!): dun_PlanSent @derived(operationId: "withdrawPlan")
+  writeLivingRaw(body: dun_LiveWriteArgsInput!): dun_LiveItem @derived(operationId: "writeLivingRaw")
 }
 
 type DunV1QueryNamespace {
@@ -192,6 +210,22 @@ type dun_ArchiveInfo {
   review: String
 }
 
+input dun_ArtifactBindArgsInput {
+  message: String
+  parent: String!
+  path: String!
+}
+
+type dun_ArtifactChat {
+  agent: Long!
+  content: String!
+  file: String!
+  message: String!
+  parent: String!
+  session: String!
+  version: String!
+}
+
 type dun_BgItem {
   agent: String!
   call: dun_BgRefCall
@@ -317,6 +351,12 @@ type dun_Event {
   sub: String
 }
 
+type dun_GitInfo {
+  branch: String
+  top: String!
+  worktree: Boolean
+}
+
 input dun_HideArgsInput {
   hidden: Boolean!
   id: String!
@@ -421,8 +461,67 @@ type dun_LiftResult {
   truncated: Boolean
 }
 
+type dun_LiveItem {
+  changed: String
+  checked: String
+  command: String
+  every: String
+  fails: Long
+  fields: [String!]
+  file: String
+  format: String
+  handEdited: Boolean
+  key: String!
+  kind: String!
+  last: dun_LiveRun
+  mode: String!
+  next: String
+  on: String
+  onChange: String
+  paused: Boolean
+  running: Boolean
+  script: String
+  step: String
+  version: String
+}
+
+type dun_LiveRun {
+  at: String!
+  by: String!
+  bytes: Long!
+  changed: Boolean
+  error: String
+  exit: Long
+  hash: String
+  kind: String!
+  ms: Long!
+  n: Long!
+  stderr: String
+  trigger: String
+  truncated: Boolean
+}
+
+input dun_LiveWriteArgsInput {
+  key: String
+  paused: Boolean
+  session: String
+  text: String
+  version: String
+}
+
 type dun_LoopStopped {
   stopped: Boolean!
+}
+
+input dun_McpScopeArgsInput {
+  """setMCPSession's."""
+  agent: String
+  """setMCPProject's: the project's absolute folder."""
+  path: String
+  rules: String
+  servers: [dun_ServerEntryInput!]
+  """setMCPSession's."""
+  session: String
 }
 
 type dun_ModelAnswer {
@@ -472,6 +571,12 @@ type dun_ModelStatus {
   url: String
 }
 
+type dun_NodeSession {
+  agent: String!
+  sessionId: String!
+  state: String!
+}
+
 type dun_Pending {
   at: String!
   by: dun_Principal!
@@ -506,9 +611,65 @@ type dun_Principal {
   name: String
 }
 
+input dun_ProjectArgsInput {
+  """status's: done, retry, force-done or reopen."""
+  action: String
+  path: String!
+}
+
+type dun_ProjectNode {
+  agent: String
+  branch: String
+  children: [dun_ProjectNode!]
+  created: String!
+  done: String
+  git: dun_GitInfo
+  missing: Boolean
+  name: String!
+  outcome: dun_ProjectOutcome
+  path: String!
+  prompt: String
+  rel: String
+  root: Boolean
+  sessions: [dun_NodeSession!]
+  startupFrom: String
+  status: String!
+  teardown: dun_TeardownState
+  teardownFrom: String
+  title: String!
+}
+
+type dun_ProjectOutcome {
+  at: String!
+  by: String
+  reason: String
+  status: String!
+}
+
+type dun_ProjectsAnswer {
+  allowOutsideHome: Boolean!
+  home: String!
+  host: String!
+  """[ProjectNode], each with its children."""
+  projects: JSON!
+  stored: Boolean!
+}
+
 input dun_ProposalWithdrawInput {
   id: String!
   reason: String!
+}
+
+input dun_PushKeysInput {
+  auth: String!
+  p256dh: String!
+}
+
+input dun_PushSubArgsInput {
+  endpoint: String!
+  host: String
+  keys: dun_PushKeysInput
+  titles: Boolean
 }
 
 type dun_Record {
@@ -527,6 +688,28 @@ type dun_Record {
   version: Long!
 }
 
+type dun_RefAnswer {
+  cached: Boolean
+  kind: String
+  mtime: Long
+  ok: Boolean!
+  path: String
+  port: Long
+  proxied: Boolean
+  size: Long
+  urlPath: String
+  why: String
+}
+
+type dun_RefAnswers {
+  items: [dun_RefAnswer!]!
+}
+
+input dun_RefItemInput {
+  path: String
+  url: String
+}
+
 type dun_Removed {
   removed: Long!
 }
@@ -539,6 +722,11 @@ input dun_RenameArgsInput {
 
 type dun_Renamed {
   title: String!
+}
+
+input dun_ResolveArgsInput {
+  cwd: String
+  items: [dun_RefItemInput!]
 }
 
 type dun_Restarted {
@@ -576,6 +764,10 @@ type dun_RunView {
   summary: String!
 }
 
+type dun_Saved {
+  saved: Boolean!
+}
+
 type dun_SelfStatus {
   auto: Boolean!
   canChannel: Boolean
@@ -606,6 +798,22 @@ type dun_SelfUpdateRun {
   state: String!
   to: String
   total: Long
+}
+
+input dun_ServerEntryInput {
+  args: [String!]
+  bearer: String
+  command: String
+  description: String
+  disabled: Boolean
+  env: [String!]
+  headers: JSON
+  id: String!
+  image: String
+  on: Boolean
+  timeout: Long
+  url: String
+  via: String
 }
 
 input dun_SessionArchiveInput {
@@ -646,6 +854,29 @@ input dun_SetupModelRequestInput {
   url: String
 }
 
+type dun_ShareUse {
+  agent: String
+  host: String!
+  id: String!
+  kind: String!
+  mode: String
+  name: String!
+  on: Boolean!
+  path: String
+  scope: String!
+  session: String
+}
+
+input dun_ShareUseReqInput {
+  agent: String
+  id: String!
+  kind: String!
+  mode: String
+  path: String
+  scope: String
+  session: String
+}
+
 type dun_SpendAsk {
   agent: String
   chats: [dun_SpendChat!]!
@@ -679,6 +910,36 @@ type dun_StopResult {
 
 type dun_Stopped {
   stopped: Boolean!
+}
+
+input dun_SubprojectReqInput {
+  agent: String
+  parent: String!
+  prompt: String!
+  slug: String
+  start: Boolean
+  worktree: Boolean
+}
+
+type dun_SubprojectRes {
+  agent: String
+  branch: String
+  node: dun_ProjectNode
+  path: String!
+  session: String
+  sessionId: String
+  slug: String!
+  startup: String
+  startupFrom: String
+  title: String!
+  warning: String
+}
+
+type dun_TeardownState {
+  from: String!
+  session: String!
+  stalled: Boolean
+  started: String!
 }
 
 input dun_TrustApproveArgsInput {

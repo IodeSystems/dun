@@ -215,7 +215,10 @@ func writeJSON(w http.ResponseWriter, code int, v any) {
 	_ = json.NewEncoder(w).Encode(v)
 }
 
-func fileError(w http.ResponseWriter, err error) {
+func fileError(w http.ResponseWriter, err error) { fileErr(err).write(w) }
+
+// fileErr is err's status for a file route or op.
+func fileErr(err error) *opErr {
 	code := http.StatusBadRequest
 	switch {
 	case errors.Is(err, errOutside):
@@ -227,7 +230,7 @@ func fileError(w http.ResponseWriter, err error) {
 	case errors.Is(err, errTooLarge):
 		code = http.StatusRequestEntityTooLarge
 	}
-	http.Error(w, err.Error(), code)
+	return &opErr{code, err.Error()}
 }
 
 // serveFiles is the file API:

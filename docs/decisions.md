@@ -12396,12 +12396,9 @@ the reads (as built)". The plan left these open:
 - **Inputs are fields, not embedded structs.** gat's in-process call left
   `liveAnswer`'s embedded `PlanAnswer` fields unset: `answerPlan` takes
   `planAnswer`, the same fields flat. To be raised with gwag's owner.
-- **e's rest stays routes for now.** The write routes the person's main
-  flows use moved: rename, clean up, answer, withdraw, discuss, setup,
-  updates, and the session-admin methods. The others (agents' actions,
-  model setup and edit, bless, host writes and trust, MCP config,
-  projects, shares, push subscriptions, living plans' writes, artifacts'
-  chat, resolve) move in later steps of e, each with its desk callers.
+- **e's rest: the other writes moved** (2026-12-27, "The other
+  writes" below). They were routes for a first step; they are ops now,
+  each with its desk callers.
 
 ## Recent per section: a line and a window (Carl 2026-12-27)
 
@@ -12526,3 +12523,47 @@ So:
   types a Long input as `string`, so tsc refuses a number. No dun answer
   carries an int past 2^53 (counts, seqs, tokens).
 - The guard goes when gwag ships parity and dun pins that release.
+
+## The other writes (2026-12-27)
+
+docs/notes/api-stack.md increment e's rest; docs/dun-acp.md "The other
+writes (as built)". Each was checked for what an op cannot carry: bytes,
+an upload, a stream, the calling connection, a body it streams.
+
+- **Moved**: `/agents/{refresh,default,follow,install}`, `/setup-model`,
+  `/edit-model`, `/providers/bless`, `/host/{upgrade,hide,model-check}`,
+  `/host/trust/{ask,approve,deny}`, `/mcp/*` PUT and DELETE,
+  `/projects/{mark,unmark,status,new}`, `/shares/use` PUT and DELETE,
+  `/push/subscriptions` POST and DELETE, `/plans/living/{poke,pause,raw,
+  script}` POST, `/artifacts/chat` POST, `/resolve`. Each reads a small
+  JSON body and answers JSON; one function per route and op.
+- **Trust moved, the check unchanged.** The route and the op call
+  `hosttrust.Service.Approve` with the same `canon`, `sig` and `device`
+  bytes: the system's approval of the draft's sha256 by that device
+  (`Approved`, from the system log), then trust's check of the device's
+  signature by its pinned key and scope. The op carries the bytes as
+  base64 strings, decoded as encoding/json decodes the route's `[]byte`.
+  The gate before either is `s.gate` (origin, token). Nothing the route
+  checks is skipped: a test refuses no approval, an unpinned device,
+  another key's signature and another canon on both paths.
+- **Stay routes: the offers relay** (`/shares/offers` PUT,
+  `/shares/offers/check`, `/shares/offers/<kind>/<name>` DELETE). The
+  gateway passes the body to dund's share listener and its status and
+  bytes back without reading them; an op would declare dund's types in
+  the gateway.
+- **`/host/sandboxes` has no write.** GET only; nothing to move.
+- **modelCheck is a query, resolveRefs a mutation.** model-check asks a
+  provider and changes nothing; resolve opens previews.
+- **Optional stays optional.** huma makes a field without `omitempty`
+  required; a field the route takes absent carries `required:"false"`,
+  so the function behind both refuses it in the route's words (setup-
+  model's `url` and `key`, bless's `provider`, shares/use's `scope`,
+  push's `keys` and `host`, living's `session` and `key`).
+- **An unbounded tree is JSON.** `/projects`' tree has no depth bound and
+  a GraphQL selection has one: the projects ops answer `projects` as
+  JSON, the rest of the answer typed.
+- **A 204 is `{saved: true}`.** An op answers a type; the MCP and push
+  routes' 204 is `saved`.
+- **An exported embed.** huma leaves an unexported embedded struct out of
+  the schema: `detectAnswer` became `DetectAnswer`, so the agents ops'
+  answer has `defaultAgent` and the rest.

@@ -232,9 +232,9 @@ func (s *Server) mcpUses() []shareUse {
 
 // shareUseReq is PUT (use) or DELETE (stop using) /shares/use.
 type shareUseReq struct {
-	Kind    string `json:"kind"` // "mcp" or "provider"
-	ID      string `json:"id"`   // "<host>:<name>"
-	Scope   string `json:"scope"`
+	Kind    string `json:"kind"`                   // "mcp" or "provider"
+	ID      string `json:"id"`                     // "<host>:<name>"
+	Scope   string `json:"scope" required:"false"` // none for a provider
 	Path    string `json:"path,omitempty"`
 	Agent   string `json:"agent,omitempty"`
 	Session string `json:"session,omitempty"`
@@ -247,33 +247,42 @@ func (s *Server) serveShareUse(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "the body is {kind, id, scope, path, agent, session, mode}: "+err.Error(), http.StatusBadRequest)
 		return
 	}
-	host, name, ok := shareroute.Split(q.ID)
-	if !ok {
-		http.Error(w, fmt.Sprintf("id %q: <host>:<name>, a paired host's name and what it shares", q.ID), http.StatusBadRequest)
+	u, e := s.shareUseDo(r.Context(), r.Method == http.MethodPut, q)
+	if e != nil {
+		e.write(w)
 		return
 	}
-	on := r.Method == http.MethodPut
+	writeJSON(w, http.StatusOK, u)
+}
+
+// shareUseDo is PUT (on) or DELETE /shares/use and the mutations useShare
+// and stopShare: a paired host's provider or MCP server used here, or no
+// more.
+func (s *Server) shareUseDo(ctx context.Context, on bool, q shareUseReq) (shareUse, *opErr) {
+	host, name, ok := shareroute.Split(q.ID)
+	if !ok {
+		return shareUse{}, &opErr{http.StatusBadRequest, fmt.Sprintf("id %q: <host>:<name>, a paired host's name and what it shares", q.ID)}
+	}
 	switch q.Kind {
 	case "provider":
 		if q.Scope != "" && q.Scope != useHost {
-			http.Error(w, "a provider is used host-wide (dun's config), not per folder or session", http.StatusBadRequest)
-			return
+			return shareUse{}, &opErr{http.StatusBadRequest, "a provider is used host-wide (dun's config), not per folder or session"}
 		}
-		st, b, err := s.shareCall(r.Context(), r.Method, "providers/"+url.PathEscape(host)+"/"+url.PathEscape(name), nil)
+		method := http.MethodDelete
+		if on {
+			method = http.MethodPut
+		}
+		st, b, err := s.shareCall(ctx, method, "providers/"+url.PathEscape(host)+"/"+url.PathEscape(name), nil)
 		if err != nil {
-			http.Error(w, err.Error(), http.StatusServiceUnavailable)
-			return
+			return shareUse{}, &opErr{http.StatusServiceUnavailable, err.Error()}
 		}
 		if st != http.StatusOK {
-			http.Error(w, strings.TrimSpace(string(b)), st)
-			return
+			return shareUse{}, &opErr{st, strings.TrimSpace(string(b))}
 		}
-		writeJSON(w, http.StatusOK, shareUse{ID: q.ID, Kind: "provider", Host: host, Name: name, Scope: useHost, On: on})
-		return
+		return shareUse{ID: q.ID, Kind: "provider", Host: host, Name: name, Scope: useHost, On: on}, nil
 	case "mcp":
 	default:
-		http.Error(w, "kind: mcp or provider", http.StatusBadRequest)
-		return
+		return shareUse{}, &opErr{http.StatusBadRequest, "kind: mcp or provider"}
 	}
 	via := ""
 	switch q.Mode {
@@ -282,8 +291,7 @@ func (s *Server) serveShareUse(w http.ResponseWriter, r *http.Request) {
 	case modeInline:
 		via = ViaInline
 	default:
-		http.Error(w, "mode: scripted or inline", http.StatusBadRequest)
-		return
+		return shareUse{}, &opErr{http.StatusBadRequest, "mode: scripted or inline"}
 	}
 	st := s.mcpStore
 	var c *ScopeConfig
@@ -295,26 +303,22 @@ func (s *Server) serveShareUse(w http.ResponseWriter, r *http.Request) {
 		path, key = st.globalPath(), "global"
 	case useFolder:
 		if !filepath.IsAbs(q.Path) {
-			http.Error(w, "path: the folder's absolute path", http.StatusBadRequest)
-			return
+			return shareUse{}, &opErr{http.StatusBadRequest, "path: the folder's absolute path"}
 		}
 		dir := filepath.Clean(q.Path)
 		c, err = st.projectAt(dir)
 		path, key = st.projectPath(dir), "project:"+dir
 	case useSession:
 		if s.agent(q.Agent) == nil || q.Session == "" {
-			http.Error(w, "agent and session: a session of one of this host's agents", http.StatusBadRequest)
-			return
+			return shareUse{}, &opErr{http.StatusBadRequest, "agent and session: a session of one of this host's agents"}
 		}
 		c, err = st.session(q.Agent, q.Session)
 		path, key = st.sessionPath(q.Agent, q.Session), "session:"+q.Agent+"/"+q.Session
 	default:
-		http.Error(w, "scope: host, folder or session", http.StatusBadRequest)
-		return
+		return shareUse{}, &opErr{http.StatusBadRequest, "scope: host, folder or session"}
 	}
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
+		return shareUse{}, &opErr{http.StatusInternalServerError, err.Error()}
 	}
 	next := cloneScope(*c)
 	var kept []ServerEntry
@@ -334,12 +338,10 @@ func (s *Server) serveShareUse(w http.ResponseWriter, r *http.Request) {
 		next.Path = filepath.Clean(q.Path)
 	}
 	if err := next.check(q.Scope); err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
-		return
+		return shareUse{}, &opErr{http.StatusBadRequest, err.Error()}
 	}
 	if err := st.write(path, key, &next); err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
+		return shareUse{}, &opErr{http.StatusInternalServerError, err.Error()}
 	}
 	s.mcpChanged()
 	u := shareUse{ID: q.ID, Kind: "mcp", Host: host, Name: name, Scope: q.Scope, Path: q.Path, Agent: q.Agent, Session: q.Session, On: on}
@@ -349,5 +351,5 @@ func (s *Server) serveShareUse(w http.ResponseWriter, r *http.Request) {
 			u.Mode = modeScripted
 		}
 	}
-	writeJSON(w, http.StatusOK, u)
+	return u, nil
 }

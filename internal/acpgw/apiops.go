@@ -22,6 +22,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/iodesystems/dun/internal/harness"
 	"github.com/iodesystems/dun/internal/hosttrust"
+	"github.com/iodesystems/dun/internal/plansvc"
 	"github.com/iodesystems/dun/proto"
 	"github.com/iodesystems/gwag/v2/gw/gat"
 )
@@ -240,6 +241,102 @@ func (s *Server) registerOps(api huma.API, g *gat.Gateway) {
 
 	s.registerHostOps(api, g)
 	s.registerTrustOps(api, g)
+	s.registerConfigOps(api, g)
+}
+
+// registerConfigOps registers the other writes (e's rest): living items,
+// MCP config, projects, shares/use, push subscriptions, artifact chat,
+// resolve.
+func (s *Server) registerConfigOps(api huma.API, g *gat.Gateway) {
+	post := http.MethodPost
+	for _, u := range []struct{ id, op, summary string }{
+		{"pokeLiving", proto.LivePoke, "Run a watch or artifact now (POST /plans/living/poke): the item, running."},
+		{"pauseLiving", proto.LivePause, "Pause (body.paused) or resume an item (POST /plans/living/pause): the item."},
+		{"writeLivingRaw", proto.LiveRaw, "Write a raw artifact's file, from body.version (POST /plans/living/raw): the item; 409 when it changed since."},
+		{"editLivingScript", proto.LiveEditScript, "Edit an item's script to body.text (POST /plans/living/script): the item."},
+	} {
+		register(s, api, g, u.id, post, u.summary, false,
+			func(ctx context.Context, in *struct{ Body liveWriteArgs }) (*out[plansvc.LiveItem], error) {
+				return answer(s.liveItemDo(ctx, u.op, in.Body))
+			})
+	}
+
+	for _, u := range []struct{ id, scope, summary string }{
+		{"setMCPGlobal", "global", "The host's MCP servers and rules (PUT /mcp/global)."},
+		{"setMCPProject", "project", "A project's MCP servers and rules, body.path its folder (PUT /mcp/project?path=)."},
+		{"setMCPSession", "session", "A session's MCP servers and rules, body.agent and body.session (PUT /mcp/session?agent=&session=)."},
+	} {
+		register(s, api, g, u.id, post, u.summary+" A masked value keeps the stored one.", false,
+			func(ctx context.Context, in *struct{ Body mcpScopeArgs }) (*out[saved], error) {
+				b := in.Body
+				return answer(saved{true}, s.mcpPut(u.scope, ScopeConfig{Servers: b.Servers, Rules: b.Rules}, b.Path, b.Agent, b.Session))
+			})
+	}
+	register(s, api, g, "clearMCPProject", post, "Clear a project's MCP servers and rules (DELETE /mcp/project?path=).", false,
+		func(ctx context.Context, in *struct{ Body projectArgs }) (*out[saved], error) {
+			return answer(saved{true}, s.mcpClearProject(in.Body.Path))
+		})
+
+	for _, u := range []struct{ id, act, summary string }{
+		{"markProject", "mark", "A folder is a project, or a subproject of the one holding it (POST /projects/mark)."},
+		{"unmarkProject", "unmark", "Forget a project; nothing on disk changes (POST /projects/unmark)."},
+		{"setProjectStatus", "status", "A project's done (runs the teardown), retry, force-done or reopen (POST /projects/status)."},
+	} {
+		register(s, api, g, u.id, post, u.summary+" Then GET /projects' answer.", false,
+			func(ctx context.Context, in *struct{ Body projectArgs }) (*out[projectsAnswer], error) {
+				return answer(s.projectDo(ctx, u.act, in.Body))
+			})
+	}
+	register(s, api, g, "newSubproject", post, "New subproject from a prompt (POST /projects/new).", false,
+		func(ctx context.Context, in *struct{ Body subprojectReq }) (*out[subprojectRes], error) {
+			res, err := s.newSubproject(ctx, in.Body)
+			if err != nil {
+				return nil, projectErr(err).op()
+			}
+			return &out[subprojectRes]{Body: res}, nil
+		})
+
+	register(s, api, g, "useShare", post, "Use a paired host's provider or MCP server here (PUT /shares/use).", false,
+		func(ctx context.Context, in *struct{ Body shareUseReq }) (*out[shareUse], error) {
+			return answer(s.shareUseDo(ctx, true, in.Body))
+		})
+	register(s, api, g, "stopShare", post, "Stop using a paired host's provider or MCP server (DELETE /shares/use).", false,
+		func(ctx context.Context, in *struct{ Body shareUseReq }) (*out[shareUse], error) {
+			return answer(s.shareUseDo(ctx, false, in.Body))
+		})
+
+	register(s, api, g, "subscribePush", post, "Keep this browser's Web Push subscription (POST /push/subscriptions).", false,
+		func(ctx context.Context, in *struct{ Body pushSubArgs }) (*out[saved], error) {
+			return answer(saved{true}, s.pushSubscribe(true, in.Body))
+		})
+	register(s, api, g, "unsubscribePush", post, "Drop a Web Push subscription, by body.endpoint (DELETE /push/subscriptions).", false,
+		func(ctx context.Context, in *struct{ Body pushSubArgs }) (*out[saved], error) {
+			return answer(saved{true}, s.pushSubscribe(false, in.Body))
+		})
+
+	register(s, api, g, "bindArtifactChat", post, "Bind a file to a new sub-agent session under body.parent (POST /artifacts/chat).", false,
+		func(ctx context.Context, in *struct{ Body artifactBindArgs }) (*out[artifactChat], error) {
+			return answer(s.bindArtifact(in.Body))
+		})
+	register(s, api, g, "resolveRefs", post, "What each link is, a preview opened here where one can be (POST /resolve).", false,
+		func(ctx context.Context, in *struct{ Body resolveArgs }) (*out[refAnswers], error) {
+			return answer(refAnswers{s.resolveRefs(ctx, in.Body)}, nil)
+		})
+}
+
+// saved is the answer of a write whose route answers 204.
+type saved struct {
+	Saved bool `json:"saved"`
+}
+
+// mcpScopeArgs is the MCP mutations' body: PUT /mcp/<scope>'s, with its
+// query's path (project), agent and session (session).
+type mcpScopeArgs struct {
+	Servers []ServerEntry `json:"servers,omitempty"`
+	Rules   string        `json:"rules,omitempty"`
+	Path    string        `json:"path,omitempty" doc:"setMCPProject's: the project's absolute folder."`
+	Agent   string        `json:"agent,omitempty" doc:"setMCPSession's."`
+	Session string        `json:"session,omitempty" doc:"setMCPSession's."`
 }
 
 // registerTrustOps registers POST /host/trust/{ask,approve,deny} as

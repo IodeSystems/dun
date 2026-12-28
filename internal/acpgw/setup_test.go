@@ -320,6 +320,9 @@ func inSetupMode(t *testing.T, hs *httptest.Server, problem string) DundStatus {
 		`mutation { dun { v1 { upgradeHost { turns } } } }`,
 		`mutation { dun { v1 { refreshAgents { host } } } }`,
 		`mutation { dun { v1 { denyTrust(body: {id: "x"}) { id } } } }`,
+		`mutation { dun { v1 { pokeLiving(body: {session: "s", key: "k"}) { key } } } }`,
+		`mutation { dun { v1 { markProject(body: {path: "/x"}) { host } } } }`,
+		`mutation { dun { v1 { resolveRefs(body: {items: []}) { items { ok } } } } }`,
 	} {
 		if _, msg, code := opFields(t, hs, doc, nil); code != http.StatusServiceUnavailable || !strings.Contains(msg, "setup mode") {
 			t.Fatalf("%s in setup mode: %d %s", doc, code, msg)

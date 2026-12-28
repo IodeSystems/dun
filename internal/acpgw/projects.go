@@ -687,11 +687,7 @@ func (s *Server) serveProjects(w http.ResponseWriter, r *http.Request) {
 	}
 	h := s.projects
 	rest := strings.TrimPrefix(strings.TrimPrefix(r.URL.Path, "/projects"), "/")
-	answer := func() {
-		home, _ := os.UserHomeDir()
-		writeJSON(w, http.StatusOK, map[string]any{"host": s.Name, "home": home, "projects": h.trees(s.sessionStates),
-			"allowOutsideHome": h.load().AllowOutsideHome, "stored": h.file() != ""})
-	}
+	answer := func() { writeJSON(w, http.StatusOK, s.projectsState()) }
 	body := func(v any) bool {
 		if r.Method != http.MethodPost {
 			w.Header().Set("Allow", "POST")
@@ -704,10 +700,7 @@ func (s *Server) serveProjects(w http.ResponseWriter, r *http.Request) {
 		}
 		return true
 	}
-	var p struct {
-		Path   string `json:"path"`
-		Action string `json:"action"`
-	}
+	var p projectArgs
 	switch rest {
 	case "":
 		if r.Method != http.MethodGet {
@@ -719,20 +712,22 @@ func (s *Server) serveProjects(w http.ResponseWriter, r *http.Request) {
 		if !body(&p) {
 			return
 		}
-		if _, err := h.mark(p.Path); err != nil {
-			projectError(w, err)
+		ans, e := s.projectDo(r.Context(), "mark", p)
+		if e != nil {
+			e.write(w)
 			return
 		}
-		answer()
+		writeJSON(w, http.StatusOK, ans)
 	case "unmark":
 		if !body(&p) {
 			return
 		}
-		if err := h.unmark(p.Path); err != nil {
-			projectError(w, err)
+		ans, e := s.projectDo(r.Context(), "unmark", p)
+		if e != nil {
+			e.write(w)
 			return
 		}
-		answer()
+		writeJSON(w, http.StatusOK, ans)
 	case "slug":
 		q := r.URL.Query()
 		c, err := h.checkSlug(r.Context(), filepath.Clean(q.Get("parent")), q.Get("prompt"), strings.TrimSpace(q.Get("slug")))
@@ -755,7 +750,7 @@ func (s *Server) serveProjects(w http.ResponseWriter, r *http.Request) {
 		}
 		res, err := s.newSubproject(r.Context(), req)
 		if err != nil {
-			projectError(w, err)
+			projectErr(err).write(w)
 			return
 		}
 		writeJSON(w, http.StatusOK, res)
@@ -763,17 +758,67 @@ func (s *Server) serveProjects(w http.ResponseWriter, r *http.Request) {
 		if !body(&p) {
 			return
 		}
-		if _, err := s.projectAction(r.Context(), filepath.Clean(p.Path), p.Action, "the person"); err != nil {
-			projectError(w, err)
+		ans, e := s.projectDo(r.Context(), "status", p)
+		if e != nil {
+			e.write(w)
 			return
 		}
-		answer()
+		writeJSON(w, http.StatusOK, ans)
 	default:
 		http.NotFound(w, r)
 	}
 }
 
-func projectError(w http.ResponseWriter, err error) {
+// projectsAnswer is GET /projects' answer, and its writes'. Projects is
+// the tree as JSON: its depth has no bound, and a GraphQL selection has
+// one.
+type projectsAnswer struct {
+	Host             string          `json:"host"`
+	Home             string          `json:"home"`
+	Projects         json.RawMessage `json:"projects" doc:"[ProjectNode], each with its children."`
+	AllowOutsideHome bool            `json:"allowOutsideHome"`
+	Stored           bool            `json:"stored"`
+}
+
+func (s *Server) projectsState() projectsAnswer {
+	h := s.projects
+	home, _ := os.UserHomeDir()
+	tree, _ := json.Marshal(h.trees(s.sessionStates))
+	return projectsAnswer{Host: s.Name, Home: home, Projects: tree, AllowOutsideHome: h.load().AllowOutsideHome, Stored: h.file() != ""}
+}
+
+// projectArgs is POST /projects/{mark,unmark,status}'s body and the
+// mutations': the folder, and status's action.
+type projectArgs struct {
+	Path   string `json:"path"`
+	Action string `json:"action,omitempty" doc:"status's: done, retry, force-done or reopen."`
+}
+
+// projectDo is POST /projects/<act> (mark, unmark, status) and its
+// mutation: then the projects.
+func (s *Server) projectDo(ctx context.Context, act string, p projectArgs) (projectsAnswer, *opErr) {
+	h := s.projects
+	var err error
+	switch act {
+	case "mark":
+		_, err = h.mark(p.Path)
+	case "unmark":
+		err = h.unmark(p.Path)
+	case "status":
+		_, err = s.projectAction(ctx, filepath.Clean(p.Path), p.Action, "the person")
+	default:
+		return projectsAnswer{}, &opErr{http.StatusNotFound, "no projects act " + act}
+	}
+	if err != nil {
+		return projectsAnswer{}, projectErr(err)
+	}
+	return s.projectsState(), nil
+}
+
+func projectError(w http.ResponseWriter, err error) { projectErr(err).write(w) }
+
+// projectErr is err's status for a projects route or op.
+func projectErr(err error) *opErr {
 	code := http.StatusBadRequest
 	switch {
 	case errors.Is(err, errOutside), errors.Is(err, errNotProject):
@@ -783,5 +828,5 @@ func projectError(w http.ResponseWriter, err error) {
 	case errors.Is(err, fs.ErrNotExist):
 		code = http.StatusNotFound
 	}
-	http.Error(w, err.Error(), code)
+	return &opErr{code, err.Error()}
 }

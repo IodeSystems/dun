@@ -220,31 +220,46 @@ func (s *Server) servePushSubs(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "POST or DELETE", http.StatusMethodNotAllowed)
 		return
 	}
-	var body struct {
-		Endpoint string `json:"endpoint"`
-		Keys     struct {
-			P256DH string `json:"p256dh"`
-			Auth   string `json:"auth"`
-		} `json:"keys"`
-		Host   string `json:"host"`
-		Titles bool   `json:"titles"`
-	}
+	var body pushSubArgs
 	b, _ := io.ReadAll(io.LimitReader(r.Body, 8192))
 	if err := json.Unmarshal(b, &body); err != nil {
 		http.Error(w, "a subscription is JSON: {endpoint, keys: {p256dh, auth}, host}", http.StatusBadRequest)
 		return
 	}
+	if e := s.pushSubscribe(r.Method == http.MethodPost, body); e != nil {
+		e.write(w)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// pushSubArgs is POST (subscribe) and DELETE /push/subscriptions' body,
+// and the mutations subscribePush's and unsubscribePush's: DELETE's needs
+// only endpoint.
+type pushSubArgs struct {
+	Endpoint string   `json:"endpoint"`
+	Keys     pushKeys `json:"keys" required:"false"`
+	Host     string   `json:"host" required:"false"`
+	Titles   bool     `json:"titles,omitempty"`
+}
+
+// pushKeys are a subscription's keys, base64url.
+type pushKeys struct {
+	P256DH string `json:"p256dh"`
+	Auth   string `json:"auth"`
+}
+
+// pushSubscribe keeps the browser's subscription (on) or drops it.
+func (s *Server) pushSubscribe(on bool, body pushSubArgs) *opErr {
 	u, err := url.Parse(body.Endpoint)
 	if err != nil || u.Scheme != "https" || u.Host == "" || len(body.Endpoint) > 2048 {
-		http.Error(w, "endpoint: a push service's https URL", http.StatusBadRequest)
-		return
+		return &opErr{http.StatusBadRequest, "endpoint: a push service's https URL"}
 	}
 	h := s.push
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if h.home() == "" {
-		http.Error(w, "this gateway keeps no subscriptions", http.StatusNotFound)
-		return
+		return &opErr{http.StatusNotFound, "this gateway keeps no subscriptions"}
 	}
 	h.loadLocked()
 	kept := h.subs[:0:0]
@@ -253,20 +268,17 @@ func (s *Server) servePushSubs(w http.ResponseWriter, r *http.Request) {
 			kept = append(kept, x)
 		}
 	}
-	if r.Method == http.MethodPost {
+	if on {
 		p, err1 := webpush.Decode(body.Keys.P256DH)
 		a, err2 := webpush.Decode(body.Keys.Auth)
 		if err1 != nil || err2 != nil || len(p) != 65 || len(a) != 16 {
-			http.Error(w, "keys: p256dh (65 octets) and auth (16), base64url", http.StatusBadRequest)
-			return
+			return &opErr{http.StatusBadRequest, "keys: p256dh (65 octets) and auth (16), base64url"}
 		}
 		if !ValidName(body.Host) {
-			http.Error(w, "host: this host's name as the desk knows it", http.StatusBadRequest)
-			return
+			return &opErr{http.StatusBadRequest, "host: this host's name as the desk knows it"}
 		}
 		if _, err := h.keyLocked(); err != nil {
-			http.Error(w, err.Error(), http.StatusNotFound)
-			return
+			return &opErr{http.StatusNotFound, err.Error()}
 		}
 		if len(kept) >= maxPushSubs {
 			kept = kept[1:] // the oldest goes
@@ -275,13 +287,12 @@ func (s *Server) servePushSubs(w http.ResponseWriter, r *http.Request) {
 	}
 	h.subs = kept
 	if err := h.writeLocked(pushSubsFile, h.subs); err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
+		return &opErr{http.StatusInternalServerError, err.Error()}
 	}
-	w.WriteHeader(http.StatusNoContent)
-	if r.Method == http.MethodPost {
+	if on {
 		s.StartPush()
 	}
+	return nil
 }
 
 // waitingItems is what waits on the person on this host: the open asks

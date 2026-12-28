@@ -8368,15 +8368,11 @@ mutations and the reads"; code internal/acpgw/apiops.go.
   `archiveSession`'s `sessionArchive`. Outputs may embed (`chatSpend`).
 - **A Go `int` is `Long`**: a decimal string on the wire (usage figures,
   counts). The desk turns the ones it reads into numbers.
-- **The other write routes stay routes for now** (e's rest): `/agents/`
-  actions, `/setup-model`, `/edit-model`, `/providers/bless`, `/host/`
-  writes (upgrade, hide, model-check, sandboxes, trust ask, approve,
-  deny), `/mcp/` writes, `/projects/` writes, `/shares/` writes,
-  `/push/subscriptions`, `/plans/living/` writes, `/artifacts/chat`,
-  `/resolve`. Stay routes for good: file bytes and uploads (`/fs/`),
-  images (`/plans/image`), byte streams (`/term/`, `/browser/`,
-  `/forward/`, `/preview/`), MCP (`/msg/mcp`, `/sys/mcp`,
-  `/sys/structure/mcp`), ACP (`/a/`).
+- **The other write routes** moved in e's rest ("The other writes (as
+  built)" below), but for the offers relay. Stay routes for good: file
+  bytes and uploads (`/fs/`), images (`/plans/image`), byte streams
+  (`/term/`, `/browser/`, `/forward/`, `/preview/`), MCP (`/msg/mcp`,
+  `/sys/mcp`, `/sys/structure/mcp`), ACP (`/a/`).
 - **Old routes and methods**: served, unchanged.
 - **The desk** asks each op where the path to the host serves `/api/`,
   and the old route or ACP method where `/api/graphql` answers 404
@@ -8447,6 +8443,37 @@ served in setup mode (503).
   route's `[]byte` (standard base64); a bad one is 400 `<field>: base64`.
   A draft's `canon` and `device` are answered as base64 strings, as the
   route's JSON carries them.
+- **Living items**: `pokeLiving`, `pauseLiving`, `writeLivingRaw`,
+  `editLivingScript`: POST `/plans/living/{poke,pause,raw,script}`
+  (`liveItemDo` over `liveAsk`, the routes' one path), body `{session,
+  key, text, version, paused}`, each answering the item
+  (plansvc.LiveItem, decoded from the answer the plan's host gives).
+- **MCP**: `setMCPGlobal`, `setMCPProject`, `setMCPSession`,
+  `clearMCPProject`: PUT `/mcp/{global,project,session}` and DELETE
+  `/mcp/project` (`mcpPut`, `mcpClearProject`). The body is the scope's
+  `{servers, rules}` with the route's query (`path`; `agent`,
+  `session`). Each answers `{saved: true}` where the route answers 204.
+- **Projects**: `markProject`, `unmarkProject`, `setProjectStatus`
+  (`projectDo`) answer GET `/projects`' answer; `projects` is the tree as
+  JSON, as its depth has no bound and a GraphQL selection has one.
+  `newSubproject`: POST `/projects/new`.
+- **Shares**: `useShare`, `stopShare`: PUT and DELETE `/shares/use`
+  (`shareUseDo`).
+- **Push**: `subscribePush`, `unsubscribePush`: POST and DELETE
+  `/push/subscriptions` (`pushSubscribe`), `{saved: true}`.
+- **Artifact chat**: `bindArtifactChat`: POST `/artifacts/chat`
+  (`bindArtifact`). `agent` is a Long.
+- **Links**: `resolveRefs`: POST `/resolve` (`resolveRefs`). A mutation:
+  it opens previews.
+- **Stay routes**: `/shares/offers` PUT, `/shares/offers/check` POST,
+  `/shares/offers/<kind>/<name>` DELETE: the gateway relays the body to
+  dund and dund's status and bytes back, unread; an op would declare a
+  type the gateway does not read. `/host/sandboxes` has no write (GET
+  only). The reads (GET `/agents`, `/host`, `/host/trust`, `/mcp/config`,
+  `/projects`, `/shares`, `/plans/living*`, `/artifacts/chat`) stay
+  routes: increment e moved the writes.
+- **Setup mode**: none of these is served; each answers 503, as its
+  route.
 - **Optional fields stay optional**: a field the route takes absent is
   `required:"false"` (setup-model's `url` and `key`, bless's
   `provider`). `DetectAnswer` is exported: huma leaves an unexported
