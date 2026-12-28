@@ -436,6 +436,17 @@ and a proposed API:
 4. A light core: the gRPC/Connect surface and OpenAPI ingest opt-in
    (187 packages to 29, measured with b). Landed in v2.12.0; it also
    makes gat in dund cheaper to revisit.
+5. In-process calls run huma's own request pipeline (defaults, header
+   params, `[]byte`, UnmarshalJSON, range checks, exported embeds, ints
+   past 2^53 on input, uint32 as Long), guarded by gwag's conformance
+   suites (gw/gat/conformance_test.go, stream_conformance_test.go).
+   Landed in v2.13.0, 2026-12-27. dun's schema did not change: no op
+   declares an Int, no input a `default:` or `header:` tag. Open: an
+   answer's int64 past 2^53 still comes back rounded (normalizeJSON in
+   gw/gat/dispatch_inproc.go decodes the answer into float64). No dun
+   answer carries one. With the bump, dun-acp's `go list -deps` is 567
+   packages before and after; go-oidc moved v3.21.0 to v3.22.0 (gwag's
+   requirement).
 
 ## Decided (the first proposal's open questions)
 

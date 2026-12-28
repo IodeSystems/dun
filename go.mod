@@ -14,7 +14,7 @@ require (
 	github.com/charmbracelet/x/ansi v0.11.9
 	github.com/charmbracelet/x/cellbuf v0.0.15
 	github.com/coder/acp-go-sdk v0.20.0
-	github.com/coreos/go-oidc/v3 v3.21.0
+	github.com/coreos/go-oidc/v3 v3.22.0
 	github.com/creack/pty v1.1.24
 	github.com/danielgtaylor/huma/v2 v2.41.0
 	github.com/flynn/noise v1.1.0
@@ -27,7 +27,7 @@ require (
 	github.com/iodesystems/agentkit/adapt v0.1.0
 	github.com/iodesystems/agentkit/trust/keypart v0.54.0
 	github.com/iodesystems/bubbleteandmd v0.8.0
-	github.com/iodesystems/gwag/v2 v2.12.0
+	github.com/iodesystems/gwag/v2 v2.13.0
 	github.com/iodesystems/openai-claude-api-shim v0.8.0
 	github.com/iodesystems/poly-lsp-mcp v0.5.5
 	github.com/iodesystems/raglit v0.11.1

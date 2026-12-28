@@ -153,7 +153,8 @@ query S($session: String!, $since: String, $until: String) { dun { v1 {
 } } }`
 
 // The usage queries answer what /usage answers, kind for kind, from the
-// same functions; a bad argument is the route's 400.
+// same functions; a bad argument is the route's 400, an empty required
+// one huma's 422.
 func TestUsageQueries(t *testing.T) {
 	s, hs := newTestServer(t)
 	dir := t.TempDir()
@@ -216,6 +217,11 @@ func TestUsageQueries(t *testing.T) {
 		}
 	}
 
+	// An empty required argument: huma's own refusal (gwag v2.13.0 runs
+	// huma's pipeline), 422, before the function; the route's is 400.
+	if _, msg, code := op(t, hs, `query($s: String!) { dun { v1 { usageSession(session: $s) { rounds } } } }`, map[string]any{"s": ""}, "usageSession"); code != http.StatusUnprocessableEntity || !strings.Contains(msg, "query.session") {
+		t.Errorf("usageSession with no session: %d %q", code, msg)
+	}
 	// A bad argument: the route's 400, in its words.
 	for _, c := range []struct {
 		doc   string
@@ -223,7 +229,6 @@ func TestUsageQueries(t *testing.T) {
 		field string
 		route string
 	}{
-		{`query($s: String!) { dun { v1 { usageSession(session: $s) { rounds } } } }`, map[string]any{"s": ""}, "usageSession", "kind=session&session="},
 		{`query { dun { v1 { usageRun(session: "a", turn: 0) { rounds } } } }`, nil, "usageRun", "kind=run&session=a&turn=0"},
 		{`query { dun { v1 { usagePeriod(since: "not-a-time") { rounds } } } }`, nil, "usagePeriod", "kind=period&since=not-a-time"},
 		{`query { dun { v1 { usageChat(session: "a", since: "x") { chat } } } }`, nil, "usageChat", "kind=chat&session=a&since=x"},
