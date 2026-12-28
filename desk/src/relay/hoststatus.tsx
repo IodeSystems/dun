@@ -46,7 +46,7 @@ export function useHostStatus(name: string): HostStatus | null {
       admission: adm,
       admissionError,
       inviteOnly,
-      tunnel: { state: view.state, why: view.why, cause: view.cause },
+      tunnel: { state: view.state, why: view.why, cause: view.cause, wasOpen: view.wasOpen, slowMs: view.slowMs },
       direct: view.direct,
       seen,
       relayStarted,

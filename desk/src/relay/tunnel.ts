@@ -69,6 +69,12 @@ export const RESUME_REDIAL_MS = 15000;
 const RELAY_TIMEOUT = 20000;
 /** A WebRTC attempt's bound: the signalling round trip, ICE's checks, DTLS, SCTP and the handshake. */
 export const RTC_TIMEOUT = 15000;
+/**
+ * What the desk sent and the host has not acknowledged, with nothing heard
+ * since, this long: the host is slow to answer (onSlow). The link is kept:
+ * only its end is a loss (docs/relay.md "What counts as lost").
+ */
+export const SLOW_MS = 5000;
 
 export interface TunnelOptions {
   /** The relay's WebSocket URL for the host's mailbox (wss://…/relay/dev/<mailbox>). */
@@ -86,6 +92,8 @@ export interface TunnelOptions {
   onState?: (s: TunnelState, why?: string) => void;
   /** The path changed, or a direct attempt (loopback or WebRTC) ended (ok: it connected; else why not). */
   onPath?: (p: TunnelPath, attempt?: PathAttempt) => void;
+  /** The host has been slow to answer ms (at least SLOW_MS, told each second), or is not any more (0). */
+  onSlow?: (ms: number) => void;
   /** A WebSocket constructor (tests); the browser's by default. */
   WebSocket?: typeof WebSocket;
 }
@@ -99,13 +107,18 @@ export class HostTunnel {
   handshakeMs: Partial<Record<TunnelPath, number>> = {};
   /** Why the relay path last failed ("" once open). */
   cause: TunnelCause = "";
-  private session = new Session();
+  /** It has been open: connecting now is a lost link redialing, not a first dial. */
+  everOpen = false;
+  /** How long the host has been slow to answer (ms, 0: it is not; SLOW_MS). */
+  slowMs = 0;
+  private session = this.watched(new Session());
   private mux = new Mux(this.session);
+  private slowTimer: ReturnType<typeof setTimeout> | undefined;
+  private freshSession = false; // the last handshake started a new session: report open again
   private ws: MsgSocket | null = null; // the attached transport's
   private retry = 500;
   private timer: ReturnType<typeof setTimeout> | undefined;
   private stopped = false;
-  private everOpen = false;
   private connecting = false;
   private probing = false;
   private lostWhileProbing = false;
@@ -171,6 +184,7 @@ export class HostTunnel {
   stop() {
     this.stopped = true;
     clearTimeout(this.timer);
+    clearTimeout(this.slowTimer);
     this.session.close("the desk closed the tunnel");
     this.ws?.close();
     this.setState("closed");
@@ -255,12 +269,38 @@ export class HostTunnel {
     }
   }
 
+  /**
+   * Open on a transport. A move within open (another path, the session
+   * resumed, its streams carrying on) is no new open: the path's change is
+   * onPath's, so the app does not unlock, sync and ask /_sys/paths again.
+   */
   private connected() {
     clearTimeout(this.timer);
     this.retry = 500;
     this.everOpen = true;
     this.cause = "";
-    this.setState("open");
+    const fresh = this.freshSession;
+    this.freshSession = false;
+    if (this.state !== "open" || fresh) this.setState("open");
+  }
+
+  /** Follows s's unacknowledged frames: onSlow once the host is slow to answer. */
+  private watched(s: Session): Session {
+    s.onPending = () => {
+      if (this.slowTimer === undefined && !this.stopped) this.slowTimer = setTimeout(() => this.checkSlow(), 1000);
+    };
+    return s;
+  }
+
+  private checkSlow() {
+    this.slowTimer = undefined;
+    const w = this.state === "open" ? this.session.waiting(Date.now()) : 0;
+    const ms = w >= SLOW_MS ? Math.floor(w / 1000) * 1000 : 0;
+    if (ms !== this.slowMs) {
+      this.slowMs = ms;
+      this.o.onSlow?.(ms);
+    }
+    if (!this.stopped && this.session.waiting(Date.now()) > 0) this.slowTimer = setTimeout(() => this.checkSlow(), 1000);
   }
 
   /** The attached transport dropped. */
@@ -376,10 +416,11 @@ export class HostTunnel {
                 // the old one's streams close, and their owners reconnect.
                 if (this.session.id) {
                   this.session.close("the host restarted", false);
-                  this.session = new Session();
+                  this.session = this.watched(new Session());
                   this.mux = new Mux(this.session);
                 }
                 this.session.id = w.session;
+                this.freshSession = true;
               }
               // This socket is the transport now; the other path's goes.
               const old = this.ws;
@@ -454,6 +495,8 @@ export class HostTunnel {
 
 /** A WebSocket over a tunnel stream, with the parts of WebSocket's API the desk uses. */
 export class TunnelSocket extends EventTarget {
+  /** Inside a host's tunnel: the tunnel says when the host is lost, not a dial bound (acp.ts dialBound). */
+  readonly tunneled = true;
   static readonly CONNECTING = 0;
   static readonly OPEN = 1;
   static readonly CLOSING = 2;

@@ -67,6 +67,17 @@ export function agentURL(host: string, agent: string, base = location.href): str
 export const RETRY_FIRST_MS = 250;
 export const RETRY_MAX_MS = 4000;
 export const DIAL_TIMEOUT_MS = 8000;
+/**
+ * How long a dial may take before it is dropped: DIAL_TIMEOUT_MS for a
+ * WebSocket of its own; none (0) for a stream inside a host's tunnel
+ * (relay/tunnel.ts TunnelSocket), whose tunnel delivers the answer,
+ * however slow, or closes the stream when its session ends. Dropping a
+ * slow one and dialing again made a host slower than 8 s unreachable
+ * (docs/relay.md "What counts as lost").
+ */
+export function dialBound(ws: WebSocket): number {
+  return (ws as { tunneled?: boolean }).tunneled ? 0 : DIAL_TIMEOUT_MS;
+}
 export function nextRetry(ms: number): number {
   return Math.min(ms * 2, RETRY_MAX_MS);
 }
@@ -176,7 +187,8 @@ export class AcpConn {
     this.ws = ws;
     // A dial that neither opens nor fails (a dead route, a sleeping relay)
     // is given up after a while, so the next one starts.
-    const dial = setTimeout(() => ws.readyState === WebSocket.CONNECTING && ws.close(), DIAL_TIMEOUT_MS);
+    const bound = dialBound(ws);
+    const dial = bound ? setTimeout(() => ws.readyState === WebSocket.CONNECTING && ws.close(), bound) : undefined;
     ws.addEventListener("open", () => clearTimeout(dial));
     ws.addEventListener("close", () => clearTimeout(dial));
     ws.onopen = async () => {

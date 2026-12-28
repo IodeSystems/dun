@@ -52,12 +52,15 @@ export class Session {
   private next = 0; // the last seq sent
   recv = 0; // the last seq received in order
   private ackSent = 0;
-  private unacked: { seq: number; data: Bytes }[] = [];
+  private unacked: { seq: number; data: Bytes; at: number }[] = [];
+  private heardAt = 0; // when the host's last frame arrived (Date.now)
   private wire: Wire | null = null;
   private ackTimer: ReturnType<typeof setTimeout> | undefined;
   closed = false;
   onData: (p: Bytes) => void = () => {};
   onClose: (reason: string) => void = () => {};
+  /** A frame now waits for the host's ack, none did before (the tunnel's slow watch starts). */
+  onPending: () => void = () => {};
 
   /** Bytes sent and not yet acknowledged. */
   unackedBytes(): number {
@@ -69,7 +72,8 @@ export class Session {
     if (p.length > MAX_DATA) throw new Error("a frame too large");
     const seq = ++this.next;
     const data = new Uint8Array(p) as Bytes;
-    this.unacked.push({ seq, data });
+    this.unacked.push({ seq, data, at: Date.now() });
+    if (this.unacked.length === 1) this.onPending();
     if (this.wire) {
       this.ackSent = this.recv;
       this.wire.send(encodeFrame(FRAME_DATA, seq, this.recv, data));
@@ -105,6 +109,17 @@ export class Session {
     return this.wire !== null;
   }
 
+  /**
+   * How long the host has been silent on what this side sent: since the
+   * oldest unacknowledged frame, or the host's last frame if later; 0 with
+   * nothing unacknowledged. The host acks within 50 ms of a frame, before
+   * any answer, so this is the link's delay, not the gateway's.
+   */
+  waiting(now: number): number {
+    if (!this.unacked.length) return 0;
+    return Math.max(0, now - Math.max(this.unacked[0].at, this.heardAt));
+  }
+
   private dropAcked(ack: number) {
     let i = 0;
     while (i < this.unacked.length && this.unacked[i].seq <= ack) i++;
@@ -119,6 +134,7 @@ export class Session {
     const seq = readU64(b, 1);
     const ack = readU64(b, 9);
     if (ack > this.next) return this.fail();
+    this.heardAt = Date.now();
     this.dropAcked(ack);
     if (type === FRAME_DATA) {
       if (seq === this.recv + 1) {

@@ -63,7 +63,8 @@ export interface StatusInput {
   admissionError?: string;
   /** The serving relay is invite-only (/relay/info). */
   inviteOnly?: boolean;
-  tunnel?: { state: TunnelState; why: string; cause: TunnelCause };
+  /** wasOpen: it has been open in this page (connecting now is a lost link); slowMs: the host is slow to answer (tunnel.ts SLOW_MS). */
+  tunnel?: { state: TunnelState; why: string; cause: TunnelCause; wasOpen?: boolean; slowMs?: number };
   /** The direct path's state and why ("failed", "blocked", …). */
   direct?: { state: string; why: string };
   /** What the relay says of the host's mailbox. */
@@ -178,9 +179,11 @@ function hostlessStatus(i: StatusInput): HostStatus {
     };
   if (open) {
     const notes: string[] = [];
+    const slow = Math.round((t?.slowMs ?? 0) / 1000);
+    if (slow > 0) notes.push(`slow to answer (${slow} s)`);
     if (i.old) notes.push(`its dun-acp${i.version ? " " + i.version : ""} is older than this app: update it for the direct path and the newest fixes`);
     if (i.direct && (i.direct.state === "failed" || i.direct.state === "blocked")) notes.push(`reached through the relay; the direct path ${i.direct.state === "blocked" ? "is blocked" : "failed"}${i.direct.why ? ": " + i.direct.why : ""}`);
-    return { cause: "ok", down: false, label: "Connected", detail: `${i.name} is connected.`, fixes: i.old ? [{ kind: "update", lines: updateLines(i.os) }] : [], note: notes.join("; ") || undefined };
+    return { cause: "ok", down: false, label: "Connected", detail: slow > 0 ? `${i.name} has not acknowledged what this desk sent ${slow} s ago. The link is kept: a slow host is not a lost one, and only the link's end redials.` : `${i.name} is connected.`, fixes: i.old ? [{ kind: "update", lines: updateLines(i.os) }] : [], note: notes.join("; ") || undefined };
   }
   const seen = lastSeenWords(i);
   switch (t?.cause) {
@@ -218,10 +221,13 @@ function hostlessStatus(i: StatusInput): HostStatus {
       };
   }
   if (t?.state === "closed") return { cause: "offline", down: true, label: "Closed", detail: `The tunnel to ${i.name} is closed.`, fixes: [{ kind: "retry" }] };
+  // A link that was open and ended: one line, its cause after.
+  const lost = t?.wasOpen && t.state === "connecting";
+  const why = t?.why && t.why !== "reconnecting" ? t.why : "";
   return {
     cause: "connecting",
     down: false,
-    label: t?.why ? `Connecting: ${t.why}` : "Connecting…",
+    label: lost ? `Lost: redialing${why ? ` (${why})` : ""}` : t?.why ? `Connecting: ${t.why}` : "Connecting…",
     detail: `Connecting to ${i.name}${t?.why ? ` (${t.why})` : ""}${seen ? `; ${seen}` : ""}.`,
     fixes: [{ kind: "retry" }],
   };

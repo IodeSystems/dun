@@ -62,8 +62,13 @@ export function supported(): boolean {
 
 /** Bytes the channel may buffer before the socket queues instead (Chrome closes a channel whose buffer overflows). */
 const HIGH_WATER = 4 << 20;
-/** How long ICE may stay "disconnected" before the channel counts as gone and the tunnel falls back. */
-const DISCONNECTED_MS = 3000;
+/**
+ * How long ICE may stay "disconnected", with no message received on the
+ * channel meanwhile, before the channel counts as gone and the tunnel
+ * falls back. A channel still delivering is kept, whatever ICE says (a
+ * busy page or host is slow, not lost: docs/relay.md "What counts as lost").
+ */
+export const DISCONNECTED_MS = 3000;
 
 /** A data channel as the tunnel's socket. */
 export class RTCSocket implements MsgSocket {
@@ -78,6 +83,7 @@ export class RTCSocket implements MsgSocket {
   private queue: Uint8Array[] = [];
   private done = false;
   private lostTimer: ReturnType<typeof setTimeout> | undefined;
+  private heardAt = 0; // when the last message arrived (Date.now)
 
   constructor(
     readonly pc: RTCPeerConnection,
@@ -87,6 +93,7 @@ export class RTCSocket implements MsgSocket {
     dc.bufferedAmountLowThreshold = HIGH_WATER / 4;
     dc.onmessage = (ev) => {
       if (typeof ev.data === "string") return this.end("a text message on the tunnel");
+      this.heardAt = Date.now();
       this.onmessage?.(ev);
     };
     dc.onbufferedamountlow = () => this.drain();
@@ -102,8 +109,18 @@ export class RTCSocket implements MsgSocket {
       if (s === "failed" || s === "closed") this.end("the direct connection (WebRTC) stopped answering");
       // A moment without answers may pass (a busy radio); longer, and the
       // tunnel falls back to the relay rather than wait for ICE's own verdict.
-      else if (s === "disconnected") this.lostTimer = setTimeout(() => this.end("the direct connection (WebRTC) stopped answering"), DISCONNECTED_MS);
+      else if (s === "disconnected") this.watchSilence(Date.now());
     });
+  }
+
+  /** ICE says disconnected since since: the channel is gone once nothing has arrived for DISCONNECTED_MS. */
+  private watchSilence(since: number) {
+    const quiet = Date.now() - Math.max(since, this.heardAt);
+    if (quiet < DISCONNECTED_MS) {
+      this.lostTimer = setTimeout(() => this.pc.iceConnectionState === "disconnected" && this.watchSilence(since), DISCONNECTED_MS - quiet);
+      return;
+    }
+    this.end("the direct connection (WebRTC) stopped answering");
   }
 
   get readyState(): number {

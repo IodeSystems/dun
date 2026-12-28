@@ -2,7 +2,7 @@
 // Reconnecting is quick (acp.ts): a short backoff capped at RETRY_MAX_MS,
 // a hung dial dropped, and a dial at once when the tab or network returns.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { AcpConn, DIAL_TIMEOUT_MS, nextRetry, RETRY_FIRST_MS, RETRY_MAX_MS } from "./acp";
+import { AcpConn, DIAL_TIMEOUT_MS, dialBound, nextRetry, RETRY_FIRST_MS, RETRY_MAX_MS } from "./acp";
 
 class FakeWS {
   static all: FakeWS[] = [];
@@ -90,6 +90,36 @@ describe("reconnect", () => {
     await asked;
     expect(second.method).toBe("initialize");
     expect(second.params.clientCapabilities._meta).toEqual({});
+    c.stop();
+  });
+
+  // Carl 2026-12-28, "delayed messages and slowness when reloading
+  // sessions": a host whose gateway answers an ACP WebSocket in 12 s (a
+  // big session replay ahead of it in the tunnel). With the 8 s dial bound
+  // on a tunnel stream it never connected: each dial was dropped at 8 s
+  // and made again, every one more work for the host. Inside a tunnel the
+  // tunnel says when the host is lost; the stream waits for its answer.
+  it("a stream inside a host's tunnel waits for a slow host: one dial, then open", async () => {
+    class TunnelWS extends FakeWS {
+      readonly tunneled = true;
+    }
+    vi.stubGlobal("WebSocket", TunnelWS);
+    expect(dialBound(new TunnelWS("tunnel:/a") as unknown as WebSocket)).toBe(0);
+    expect(dialBound(new FakeWS("ws://x") as unknown as WebSocket)).toBe(DIAL_TIMEOUT_MS);
+    FakeWS.all = [];
+    const states: string[] = [];
+    const c = new AcpConn("fake @ slow", { state: (s: string) => states.push(s), notify: () => {}, request: async () => null } as any, "ws://x/acp");
+    c.start();
+    vi.advanceTimersByTime(12_000); // the host answers at 12 s
+    expect(FakeWS.all).toHaveLength(1);
+    const ws = FakeWS.all[0];
+    ws.readyState = 1;
+    ws.onopen();
+    const m = ws.sent.at(-1);
+    ws.onmessage({ data: JSON.stringify({ jsonrpc: "2.0", id: m.id, result: { protocolVersion: 1 } }) });
+    for (let i = 0; i < 5; i++) await Promise.resolve();
+    expect(c.state).toBe("open");
+    expect(states.filter((s) => s === "closed")).toHaveLength(0); // never dropped: no session reload
     c.stop();
   });
 });

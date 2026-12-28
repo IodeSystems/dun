@@ -36,7 +36,9 @@ order, with what (if anything) times it:
    may be relayed one hop (acpgw/hosts.go:127-151, "gateways relay one
    hop"), then the `initialize` round trip (acp.ts:141-152). A dial that
    neither opens nor fails is dropped after DIAL_TIMEOUT_MS (8 s) and
-   retried with backoff 250 ms → 4 s (acp.ts:67-69, 158-168).
+   retried with backoff 250 ms → 4 s (acp.ts:67-69, 158-168); inside a
+   host's tunnel there is no such bound since 2026-12-28 (`dialBound`,
+   docs/relay.md "What counts as lost").
    **Two things about this segment are not true of any other:** it is not
    measured anywhere on the desk (`timings.newStart()` runs after it,
    store.ts:1010, so `newMs` excludes it), and `whenOpen` has no failure

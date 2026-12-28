@@ -24,7 +24,7 @@ import { usePasskey } from "./passkey";
 import { isSealed, open as openSealed, seal, vaultKey } from "./vault";
 import { HostTunnel, TunnelSocket, tunnelFetch, type TunnelCause, type TunnelPath, type TunnelState } from "./tunnel";
 import { openRTC, supported as rtcSupported, type RTCAnswer, type RTCOffer } from "./rtc";
-import { afterAttempt, afterDrop, afterNetworkChange, freshRTC, idleRTC, rtcBackoff, rtcWhyNot, type NetKind, type RTCView } from "./pathplan";
+import { afterAttempt, afterDrop, afterNetworkChange, connectionChanged, freshRTC, idleRTC, rtcBackoff, rtcWhyNot, type NetKind, type RTCView } from "./pathplan";
 import { watchSocket } from "../debug/instrument";
 
 /** What the app knows of a host's direct path on this machine (docs/relay.md "As built (direct: loopback)"). */
@@ -71,6 +71,10 @@ export interface HostView {
   old: boolean;
   /** When this browser last had its tunnel open (ms; kept), 0 never. */
   lastReached: number;
+  /** Its tunnel has been open in this page: connecting now is a lost link redialing. */
+  wasOpen: boolean;
+  /** How long the host has been slow to answer (ms; 0: it is not; tunnel.ts SLOW_MS). */
+  slowMs: number;
 }
 
 export type Dialog =
@@ -783,7 +787,17 @@ function startProbing() {
     probeAll(true);
   });
   window.addEventListener("online", networkChanged);
-  (navigator as any).connection?.addEventListener?.("change", networkChanged);
+  // Only a change of the connection's type: its rtt and downlink
+  // estimates move every few seconds, and each renegotiated a working
+  // WebRTC channel (docs/relay.md "A network change").
+  const conn = (navigator as any).connection as { type?: string; addEventListener?: (t: string, f: () => void) => void } | undefined;
+  let connType = conn?.type;
+  if (conn?.addEventListener)
+    conn.addEventListener("change", () => {
+      const was = connType;
+      connType = conn.type;
+      if (connectionChanged(was, connType)) networkChanged();
+    });
 }
 
 /** The dialog's "Try direct again": a person's click, so the browser may ask them. */
@@ -871,6 +885,8 @@ async function connectHosts() {
           os: localStorage.getItem(OS_KEY + ref.mailbox) ?? "",
           old: false,
           lastReached: storedNum(REACHED_KEY + ref.mailbox),
+          wasOpen: t?.everOpen ?? false,
+          slowMs: t?.slowMs ?? 0,
         };
     if (!old) Object.assign(view.direct, idleDirect(view));
     if (!t) {
@@ -883,7 +899,7 @@ async function connectHosts() {
         onState: (s, why) => {
           const tt = tunnels.get(mb);
           const was = st.hosts.find((h) => h.ref.mailbox === mb)?.state;
-          patchHost(mb, (h) => ({ state: s, why: why ?? "", cause: tt?.cause ?? h.cause, path: tt?.path ?? h.path, handshakeMs: { ...(tt?.handshakeMs ?? {}) } }));
+          patchHost(mb, (h) => ({ state: s, why: why ?? "", cause: tt?.cause ?? h.cause, path: tt?.path ?? h.path, handshakeMs: { ...(tt?.handshakeMs ?? {}) }, wasOpen: tt?.everOpen ?? h.wasOpen }));
           if (s === "open" || was === "open") reached(mb); // opened, or the last moment it was
           if (s === "open") {
             void unlockAt(mb).then(() => {
@@ -912,6 +928,7 @@ async function connectHosts() {
             scheduleRTC(mb);
           }
         },
+        onSlow: (ms) => patchHost(mb, () => ({ slowMs: ms })),
         onPath: (p, attempt) => {
           const tt = tunnels.get(mb);
           patchHost(mb, () => ({ path: p, handshakeMs: { ...(tt?.handshakeMs ?? {}) } }));

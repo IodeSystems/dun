@@ -39,6 +39,8 @@ function view(p: Partial<HostView> = {}): HostView {
     os: "",
     old: false,
     lastReached: 0,
+    wasOpen: false,
+    slowMs: 0,
     ...p,
   };
 }

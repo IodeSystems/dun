@@ -8656,7 +8656,10 @@ subscriptions and the desk's fallback"; code internal/acpgw/apisubs.go.
     per host, both subscriptions on it. It pings every 30 s (`PING_MS`)
     after the ack; a socket that sent nothing since the last ping, or was
     not acknowledged by the first, is closed. A dial that does not open in
-    8 s (`DIAL_TIMEOUT_MS`, as an ACP socket) is closed.
+    8 s (`DIAL_TIMEOUT_MS`, as an ACP socket) is closed. Neither applies
+    inside a host's tunnel (the hostless app, `dialBound`): the tunnel
+    delivers the answer, however late, or closes the stream (docs/relay.md
+    "What counts as lost").
   - **When**: after the desk read the host's model through the query (the
     path serves `/api/`; a 404 means the old routes: no socket).
     `modelDeltas` from the desk's seq and epoch; `trustEvents` with no

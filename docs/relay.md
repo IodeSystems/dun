@@ -2684,7 +2684,9 @@ the relay.
   path's behaviour, and the same code (`HostTunnel.move`): a WebRTC
   channel is one more `MsgSocket`.
 - **Falling back.** The channel can close, ICE can fail, or ICE can stay
-  "disconnected" for 3 s (a Wi-Fi switch, a sleeping laptop). The
+  "disconnected" for 3 s with no message received on the channel in
+  those 3 s (a Wi-Fi switch, a sleeping laptop; a channel still
+  delivering is kept, whatever ICE says). The
   tunnel then reconnects at once: loopback if it may, else the relay.
   The session resumes there with whatever was sent meanwhile, so nothing
   ends. The relay channel is not kept open beside the direct one. It is
@@ -2692,14 +2694,22 @@ the relay.
   the relay otherwise), and keeping it would cost the relay a channel
   per device.
 - **Trying again.** After a failed attempt or a drop, WebRTC is tried
-  again after 5 s, doubling up to 5 min. It is also tried on the 30 s
-  probe, on "Try direct again" (past the backoff), and when "Always use
-  the relay" is unticked.
-- **A network change** is the `online` event or
-  `navigator.connection`'s `change`. It clears the backoff. On WebRTC it
+  again after 5 s, doubling up to 5 min. A connection counts as a
+  success only once it has stayed up 60 s: a channel that drops sooner
+  adds a failure, so a path that forms and drops backs off (5, 10,
+  20 s, …) rather than re-forming every few seconds. It is also tried
+  on the 30 s probe (within the backoff), on "Try direct again" (past
+  the backoff), and when "Always use the relay" is unticked.
+- **A network change** is the `online` event, or a change of
+  `navigator.connection.type` (an interface change; Chrome reports it
+  on Android and ChromeOS). It clears the backoff. On WebRTC it
   renegotiates: a new peer connection and offer, which replaces the old
   channel once it is up (`tryRTC(…, again)`). On the relay it tries
-  again at once. This is an ICE restart in effect, done as a fresh
+  again at once. `navigator.connection`'s other changes (its `rtt` and
+  `downlink` estimates, which Chrome rounds and reports whenever they
+  move) are not a network change: until 2026-12-28 each one renegotiated
+  a working channel, a new one every 15 to 70 s (a host's log said "a
+  device is on the direct path over WebRTC" 104 times in 3 h). This is an ICE restart in effect, done as a fresh
   negotiation rather than `restartIce()` on the old connection, so there
   is one code path. If the old channel dies first, the tunnel falls back
   and the new attempt moves it up again.
@@ -2739,6 +2749,53 @@ the relay.
   is looked up in the host's `nets`. Failing that, a server-reflexive or
   relay candidate counts as the internet, and a literal address is
   classified by its range.
+
+### What counts as lost (Carl 2026-12-28)
+
+Carl: "delayed messages and slowness when reloading sessions". A slow
+host is not a lost one. The desk replaces a transport, or redials a
+stream, only on its end, never on a late reply to one call.
+
+- **Lost** is one of these, and nothing else:
+  - the transport closes (WebSocket close, the data channel's close or
+    error, ICE "failed");
+  - ICE "disconnected" for 3 s with no message received on the channel
+    meanwhile (above);
+  - the page comes back after 15 s hidden (`RESUME_REDIAL_MS`: a frozen
+    page's socket may be dead though it says open);
+  - a dial or handshake not done in its bound (loopback 2.5 s, WebRTC
+    15 s, the relay 20 s). On a move the current path stays.
+- **Not lost:** a stream inside the tunnel that waits for its answer.
+  An ACP connection or a subscription socket (`gql/ws.ts`) over the
+  tunnel has no dial bound of its own (`dialBound`: 8 s is for a
+  WebSocket of its own) and is not closed for a late pong: the tunnel
+  delivers the answer, however late, or closes the stream when its
+  session ends (the host restarted, or it did not come back within
+  15 min). Until 2026-12-28 a host that took more than 8 s to answer an
+  ACP WebSocket (a big session replay ahead of it in the tunnel) never
+  connected: each try was dropped at 8 s and dialed again, each one
+  more work for the host, and each connection that opened reloaded its
+  sessions.
+- **A move is not a reconnect.** A path switch resumes the session, so
+  its streams carry on (no session reloads). The tunnel reports "open"
+  once, when it opens; a move within open reports only the path
+  (`onPath`), so it does not unlock, sync and ask `/_sys/paths` again.
+- **Slow** is measured on the tunnel: what the desk sent and the host
+  has not acknowledged, with nothing heard from the host since. The
+  host acknowledges within 50 ms of a frame, before any answer, so a
+  slow gateway (a long replay) is not slow here; a stalled host or path
+  is. Past 5 s (`SLOW_MS`) the host's row says "slow to answer (12 s)",
+  counting each second, and the link is kept.
+- **The words** on the host's row: "slow to answer (N s)" while open;
+  "Lost: redialing" (and why) once a tunnel that was open is redialing;
+  "Connecting…" before it first opened.
+- **Not fixed here:** the session is one ordered stream of frames, and
+  the host may have up to 16 MiB unacknowledged in flight
+  (securelink's `MaxUnacked`), every stream's frames in one queue. A
+  replay of many MB on a slow path (a rate-limited relay) puts every
+  other stream's frames behind it, the answer to a new ACP connection
+  included. Per-stream flow control in the mux is the fix: a change of
+  the tunnel's wire, proposed, not built.
 
 ### What the relay sees
 

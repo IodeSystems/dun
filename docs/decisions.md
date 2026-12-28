@@ -13015,3 +13015,37 @@ page's address and no QR: an address Join one I have refused.
   a device on a device already in the system; its link or QR has the
   system's address.
 - **Error words name what to paste**, never "<32 hex>".
+
+## A slow host is not a lost one (Carl 2026-12-28)
+
+Carl: "delayed messages and slowness when reloading sessions": a reconnect
+loop with a host on an older gateway (v0.26.0-rc.2.dev.682), through the
+relay and WebRTC. This machine's gateway logged "a device is on the
+direct path over WebRTC" 104 times in 3 h, every 15 to 70 s.
+
+- **Lost is a transport's end, never a late reply.** docs/relay.md "What
+  counts as lost" lists every case. A stream inside the tunnel (an ACP
+  connection, the subscription socket) has no dial bound and no pong
+  bound of its own: the tunnel delivers its answer or closes it. An 8 s
+  dial bound on a tunnel stream made a host slower than 8 s unreachable,
+  each retry adding a connection, each opened one reloading sessions.
+- **Liveness from bytes.** WebRTC's 3 s "disconnected" rule gives way to
+  any message received meanwhile; the host's acks (within 50 ms of a
+  frame) say the link is up while its answers are slow.
+- **A renegotiation needs a network change.** `navigator.connection`'s
+  `change` fires on every move of Chrome's `rtt`/`downlink` estimate;
+  each renegotiated a working WebRTC channel. Only `online` and a change
+  of `connection.type` count now.
+- **Flapping backs off.** A WebRTC connection counts as a success after
+  60 s up; a shorter one adds a failure, so the retry wait doubles.
+- **A move is not an open.** A path switch resumes the session and
+  reports the path only; the unlock, sync and `/_sys/paths` run when the
+  tunnel opens (or its session is new).
+- **One line on the host:** "slow to answer (N s)" while open and
+  unacknowledged past 5 s; "Lost: redialing" once an open tunnel redials.
+- **Compat.** Desk only; no gateway change. The older gateway acks
+  frames and resumes sessions as dev does (securelink v0.53 and v0.55
+  have the same resume and ack code).
+- **Proposed, not built:** per-stream flow control in the tunnel's mux, so
+  a large replay on a slow path does not hold other streams' frames
+  behind up to 16 MiB in flight.

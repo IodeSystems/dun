@@ -197,6 +197,22 @@ describe("the subscriptions", () => {
     expect(wantsPushes(H)).toBe(true);
   });
 
+  it("a socket inside a host's tunnel is not closed for a late pong: a slow host keeps its subscriptions", async () => {
+    class TunnelWS extends FakeWS {
+      readonly tunneled = true;
+    }
+    vi.stubGlobal("WebSocket", TunnelWS);
+    modelFetch(() => snap);
+    await readModel(H);
+    const ws = FakeWS.all[0];
+    ws.ready({ epoch: "e1", seq: 1 });
+    await settle();
+    vi.advanceTimersByTime(5 * PING_MS); // nothing heard: the tunnel is the judge
+    expect(ws.readyState).toBe(1);
+    expect(FakeWS.all).toHaveLength(1);
+    expect(wantsPushes(H)).toBe(false);
+  });
+
   it("a dund restart on the stream (a reset) reads a snapshot", async () => {
     const calls = modelFetch((v) => (v.since === undefined ? { ...snap, epoch: v.epoch ? "e1" : "e2", seq: 9 } : snap));
     await readModel(H);

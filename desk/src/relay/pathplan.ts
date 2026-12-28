@@ -85,16 +85,36 @@ export function rtcWhyNot(i: RTCInput, asked = false): string | null {
   return null;
 }
 
-/** The view after an attempt ended. */
+/** How long a WebRTC connection stays up before it counts as a success: a shorter one that drops adds a failure. */
+export const STABLE_MS = 60000;
+
+/**
+ * The view after an attempt ended. A connection keeps the failures before
+ * it until it has stayed up STABLE_MS (afterDrop): one that forms and drops
+ * at once backs off like one that never formed.
+ */
 export function afterAttempt(v: RTCView, a: { ok: boolean; why: string; ms: number }, now: number, kind: NetKind = ""): RTCView {
-  return a.ok ? { ...v, state: "connected", why: "", kind: kind || v.kind, at: now, fails: 0, ms: a.ms } : { ...v, state: "failed", why: a.why || "no answer", at: now, fails: v.fails + 1, ms: a.ms };
+  return a.ok ? { ...v, state: "connected", why: "", kind: kind || v.kind, at: now, ms: a.ms } : { ...v, state: "failed", why: a.why || "no answer", at: now, fails: v.fails + 1, ms: a.ms };
 }
 
 /** The view after the WebRTC path dropped under a live session (the tunnel falls back). */
 export function afterDrop(v: RTCView, why: string, now: number): RTCView {
-  // One drop is no failure to back off from: the network may have changed
-  // (a Wi-Fi switch), and the next attempt finds the new pair.
-  return { ...v, state: "failed", why: why || "the direct connection dropped", at: now, fails: Math.max(v.fails, 1) };
+  // A drop after STABLE_MS up is one failure (5 s): the network may have
+  // changed (a Wi-Fi switch), and the next attempt finds the new pair. A
+  // sooner one adds a failure: a path that forms and drops waits longer
+  // each time (5, 10, 20 s, …).
+  const stable = v.state === "connected" && now - v.at >= STABLE_MS;
+  return { ...v, state: "failed", why: why || "the direct connection dropped", at: now, fails: stable ? 1 : v.fails + 1 };
+}
+
+/**
+ * Whether navigator.connection's change is a network change: its type
+ * moved (an interface change; Chrome reports type on Android and
+ * ChromeOS). Its rtt and downlink estimates move all the time and say
+ * nothing about the path: each was a renegotiation until 2026-12-28.
+ */
+export function connectionChanged(was: string | undefined, now: string | undefined): boolean {
+  return now !== undefined && now !== was;
 }
 
 /** On a network change: try again at once, past the backoff. */

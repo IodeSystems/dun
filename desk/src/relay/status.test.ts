@@ -17,6 +17,16 @@ describe("a host's status", () => {
     expect(kinds({ ...base, tunnel: { state: "open", why: "", cause: "" }, old: true })).toEqual(["update"]);
   });
 
+  it("says in one line what the link does: slow to answer while open, lost and redialing once it ended, connecting before it first opened", () => {
+    const slow = hostStatus({ ...base, tunnel: { state: "open", why: "", cause: "", wasOpen: true, slowMs: 12_000 } });
+    expect(slow).toMatchObject({ cause: "ok", down: false, note: "slow to answer (12 s)" });
+    expect(slow.detail).toContain("12 s ago");
+    expect(hostStatus({ ...base, tunnel: { state: "open", why: "", cause: "", slowMs: 0 } }).note).toBeUndefined();
+    expect(hostStatus({ ...base, tunnel: { state: "connecting", why: "reconnecting", cause: "", wasOpen: true } }).label).toBe("Lost: redialing");
+    expect(hostStatus({ ...base, tunnel: { state: "connecting", why: "the direct connection (WebRTC) stopped answering", cause: "", wasOpen: true } }).label).toBe("Lost: redialing (the direct connection (WebRTC) stopped answering)");
+    expect(hostStatus({ ...base, tunnel: { state: "connecting", why: "", cause: "" } }).label).toBe("Connecting…");
+  });
+
   it("puts the system's admission first: not admitted offers the invite, on the host's row", () => {
     const s = hostStatus({ ...base, admission: { invite: true, admitted: false }, tunnel: { state: "offline", why: "", cause: "not_admitted" } });
     expect(s).toMatchObject({ cause: "not_admitted", down: true, label: "Not admitted" });

@@ -8,9 +8,12 @@
 // Liveness: gat sends no ping, so the desk does. A ping every PING_MS
 // after the ack; a socket that sent nothing since the last one (no pong,
 // no message) is dead and closed. One that is not acknowledged by the
-// first ping's time is closed too.
+// first ping's time is closed too. Not a socket inside a host's tunnel
+// (the hostless app): its tunnel says when the host is lost, and a late
+// pong there is a slow host, whose resubscribe would read its model again
+// (docs/relay.md "What counts as lost").
 
-import { DIAL_TIMEOUT_MS } from "../acp";
+import { dialBound } from "../acp";
 import { hostPath, wsURL } from "../hosts";
 import { gwSocket } from "../net";
 import type { TypedDocumentString } from "./graphql";
@@ -43,6 +46,7 @@ export class GqlSocket {
   private heard = false;
   private timer: ReturnType<typeof setInterval> | undefined;
   private done = false;
+  private tunneled = false; // inside a host's tunnel: the tunnel's liveness, not the pong's
 
   constructor(
     url: string,
@@ -51,7 +55,9 @@ export class GqlSocket {
   ) {
     const ws = gwSocket(url, PROTOCOL);
     this.ws = ws;
-    const dial = setTimeout(() => ws.readyState === WebSocket.CONNECTING && this.close("the dial did not open"), DIAL_TIMEOUT_MS);
+    const bound = dialBound(ws);
+    this.tunneled = !bound;
+    const dial = bound ? setTimeout(() => ws.readyState === WebSocket.CONNECTING && this.close("the dial did not open"), bound) : undefined;
     ws.onopen = () => {
       clearTimeout(dial);
       this.send({ type: "connection_init", payload: {} });
@@ -83,7 +89,7 @@ export class GqlSocket {
   }
 
   private tick() {
-    if (!this.acked || !this.heard) return this.close(this.acked ? "no pong" : "not acknowledged");
+    if ((!this.acked || !this.heard) && !this.tunneled) return this.close(this.acked ? "no pong" : "not acknowledged");
     this.heard = false;
     this.send({ type: "ping" });
   }

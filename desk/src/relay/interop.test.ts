@@ -210,7 +210,9 @@ describe.skipIf(!goBin)("live against the Go host", () => {
       hostDH: host.dh,
       device: keys.dh,
       onPath: (p, a) => paths.push(a ? `${p}:${a.path}:${a.ok ? "ok" : "fail"}` : p),
+      onState: (s) => s === "open" && opens++,
     });
+    let opens = 0; // a move is no new open (docs/relay.md "What counts as lost")
     await until(() => t.state === "open");
     const p = await (await tunnelFetch(t, "/_sys/paths")).json();
     expect(p.webrtc).toEqual({ v: 1 });
@@ -246,15 +248,26 @@ describe.skipIf(!goBin)("live against the Go host", () => {
     expect(t.path).toBe("webrtc");
     ws.send("over webrtc");
     await until(() => got.length === 2);
+    expect(opens).toBe(1);
+
+    // A renegotiation (a network change): the new channel replaces the
+    // old, the stream carries on, and it is no new open.
+    const first = carrier!;
+    expect(await t.tryRTC(opened, undefined, true)).toBeNull();
+    expect(carrier).not.toBe(first);
+    ws.send("renegotiated");
+    await until(() => got.length === 3);
+    expect(opens).toBe(1);
 
     // It drops: the session falls back to the relay and resumes.
     carrier!.close();
     ws.send("while falling back");
-    await until(() => got.length === 3 && t.state === "open");
+    await until(() => got.length === 4 && t.state === "open");
     expect(t.path).toBe("relay");
+    expect(opens).toBe(2); // lost, then open again
     ws.send("relayed again");
-    await until(() => got.length === 4);
-    expect(got).toEqual(["relayed", "over webrtc", "while falling back", "relayed again"]);
+    await until(() => got.length === 5);
+    expect(got).toEqual(["relayed", "over webrtc", "renegotiated", "while falling back", "relayed again"]);
     expect(closed).toBe(false);
     expect(paths).toContain("relay:webrtc:fail");
     expect(paths).toContain("webrtc:webrtc:ok");

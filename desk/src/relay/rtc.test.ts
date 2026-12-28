@@ -4,7 +4,7 @@
 // thing runs in the end to end (headless Chrome against a pion host).
 
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { candidates, openRTC, RTCFailure, RTCSocket } from "./rtc";
+import { candidates, DISCONNECTED_MS, openRTC, RTCFailure, RTCSocket } from "./rtc";
 
 const SDP = "v=0\r\na=candidate:1 1 udp 2122260223 abc.local 50000 typ host\r\n";
 const ANSWER = "v=0\r\na=candidate:1 1 udp 2122260223 192.168.1.76 40000 typ host\r\n";
@@ -176,5 +176,22 @@ describe("RTCSocket", () => {
     vi.advanceTimersByTime(3000);
     expect(reason).toMatch(/stopped answering/);
     expect(pc.closed).toBe(true);
+  });
+  it("keeps a channel that still delivers while ICE says disconnected: a busy host is slow, not lost", () => {
+    vi.useFakeTimers();
+    const { pc, dc, s } = open();
+    let reason = "";
+    let got = 0;
+    s.onclose = (ev) => (reason = ev.reason ?? "");
+    s.onmessage = () => got++;
+    pc.setState("connected", "disconnected");
+    for (let i = 0; i < 5; i++) {
+      vi.advanceTimersByTime(2000); // a message every 2 s: inside DISCONNECTED_MS each time
+      dc.onmessage!(new MessageEvent("message", { data: new ArrayBuffer(8) }));
+    }
+    expect(got).toBe(5);
+    expect(reason).toBe("");
+    vi.advanceTimersByTime(DISCONNECTED_MS); // then silence: gone
+    expect(reason).toMatch(/stopped answering/);
   });
 });
