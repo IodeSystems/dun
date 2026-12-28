@@ -26,11 +26,23 @@ func TestUnderDundUnsetsItself(t *testing.T) {
 }
 
 // Peer frames reach the peer handler and never the answer channel: a peer
-// message cannot answer an open ask_user.
+// message cannot answer an open ask_user. A reply reaches the reply
+// handler, which is there before the peer handler: a server's start inside
+// harness.Start waits on one (inputStream.replyFn).
 func TestInputStreamRoutesPeerFrames(t *testing.T) {
 	in := `{"type":"peer","from":"a","from_name":"dun:1","text":"yes","wake":true}` + "\n" +
 		`{"type":"peer_reply","rid":"p1"}` + "\n" + `{"type":"servers"}` + "\n" + `{"type":"service_notice","text":"x"}` + "\n" + `{"type":"user","content":"after"}` + "\n"
 	s := newInputStreamFrom(strings.NewReader(in))
+	replied := make(chan string, 1)
+	s.setReplyFn(func(line []byte) {
+		var rep proto.PeerReply
+		_ = json.Unmarshal(line, &rep)
+		replied <- rep.RID
+	})
+	// The reply is read with no peer handler installed.
+	if rid := testwait.Recv(t, "the reply", 0, replied); rid != "p1" {
+		t.Fatalf("reply rid %q", rid)
+	}
 	var mu sync.Mutex
 	var got []string
 	s.setPeerFn(func(typ string, line []byte) {
@@ -50,7 +62,7 @@ func TestInputStreamRoutesPeerFrames(t *testing.T) {
 	}
 	mu.Lock()
 	defer mu.Unlock()
-	if strings.Join(got, ",") != "peer,peer_reply,servers,service_notice" {
+	if strings.Join(got, ",") != "peer,servers,service_notice" {
 		t.Fatalf("peer frames %v", got)
 	}
 }

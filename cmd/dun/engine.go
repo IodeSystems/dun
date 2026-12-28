@@ -932,7 +932,7 @@ func runProgrammatic(ctx context.Context, h *harness.Harness, em *emitter, in *i
 		// (harness.SetLoopEnd, peers.loopStepDone).
 		h.SetLoopEnd(peers.loopStepDone)
 	}
-	in.setPeerFn(peerIn(peers, h, em))
+	in.setPeerFn(peerIn(h, em))
 	em.mu.Lock()
 	keep := recordReplies(h) // the person's commands, kept in the session
 	em.onReply = func(p any) { keep(p); clock.answered(p) }

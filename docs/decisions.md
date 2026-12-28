@@ -6615,6 +6615,26 @@ app".
   saves one round trip, and would serve a window or template from before a
   model swap for its TTL. Why: `docs/notes/startup-probes.md`.
 
+## Startup: a shared server answers within the grace (2026-12-27)
+
+Opening a chat on Carl's box took 6-11 s, nearly all the engine's start:
+"built-in servers" was 5.00 s on 45 of the 54 starts in his ledgers
+(2026-12-14 to 12-27).
+
+- **dund's replies are read from the peer link's creation.** A shared
+  server's start (`mcp_share`) and an OAuth token wait on a `peer_reply`
+  inside `harness.Start`; the reply waited behind the peer handler, which
+  the engine installs after Start. The server never answered within the
+  grace. Now `peer_reply` goes to `inputStream.replyFn`, installed with the
+  link. An engine under dund with one shared server: 5.12-5.22 s →
+  0.28-0.31 s to ready (`TestEngine_SharedServerAnswersWithinTheGrace`).
+- **The grace still waits for a server the person added.** Asked to stop
+  waiting for them: the grace's reason covers them. The first prompt's
+  MCP section is made once (the prompt cache) and lists every server as
+  it is then (483b6e93, 2026-11-30); a server that misses it is listed
+  "(starting)" and announced later as an aside. A user server that does
+  not answer still costs the 5 s.
+
 ## Tests: no sleeps, no builds; the local gate is the change and the pins (Carl 2026-12-11)
 
 - **No time.Sleep in a test.** "we want to drop out all time.Sleep, right?

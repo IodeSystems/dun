@@ -234,7 +234,12 @@ upstreams, without the HTTP hop.
 
 **The control path** is the engine's stdio to dund (peer op `mcp_share`):
 the engine sends the resolved spec and the instance; dund answers with the
-endpoint's URL and a bearer for this client. dund counts each client
+endpoint's URL and a bearer for this client. The engine reads dund's
+replies from the moment its peer link exists, before `harness.Start`: a
+shared server starts inside Start's server grace and waits on that reply.
+Until 2026-12-27 replies waited behind the handler for dund's other peer
+frames, installed after Start, so a shared server never answered within
+the grace and every start under dund waited all 5 s of it. dund counts each client
 against its session; a client's `DELETE` (the manager's close) and the
 engine's exit release it. The upstream stops a grace period after its last
 client is released, so a server switched off and on, or a session resumed,

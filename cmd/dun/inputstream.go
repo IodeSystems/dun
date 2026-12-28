@@ -63,12 +63,20 @@ type inputStream struct {
 	// ready steps with no model call. Queued until installed, like the others.
 	loopFn      func(proto.LoopFire)
 	loopPending []proto.LoopFire
-	// peerFn handles dund's peer frames (peers.go): a reply to this engine's
-	// dun_list/dun_msg, or another session's message. Inline: a reply is
-	// what a running tool call waits on. Queued until installed, like the
-	// others.
+	// peerFn handles dund's peer frames (peers.go): another session's
+	// message, dund's notices. Queued until installed, like the others.
 	peerFn      func(typ string, line []byte)
 	peerPending []peerFrame
+	// replyFn takes a peer_reply (peerLink.replyLine): a reply to this
+	// engine's own request (dun_list, dun_msg, mcp_share, oauth). Inline: a
+	// reply is what a running call waits on. Installed with the peer link,
+	// before the harness starts: a server's start inside Start waits on one
+	// (a shared server's mcp_share, an OAuth token). Behind peerFn it was read only
+	// after Start, so a shared server never answered within the grace and
+	// every start under dund waited all of it (5 s, 2026-12-27). Queued
+	// until installed, like the others.
+	replyFn      func(line []byte)
+	replyPending [][]byte
 	// childFn takes a command dund sent for a hosted sub-agent's session
 	// (its id <session>.<n>, childhost.go): a message, an interrupt, an
 	// answer. Queued until installed, like the others.
@@ -163,8 +171,13 @@ type peerFrame struct {
 	line []byte
 }
 
-// peerCmd runs the installed peer handler, queueing until one exists.
+// peerCmd runs the installed peer handler, queueing until one exists. A
+// peer_reply goes to replyFn.
 func (s *inputStream) peerCmd(typ string, line []byte) {
+	if typ == "peer_reply" {
+		s.peerReply(line)
+		return
+	}
 	s.mu.Lock()
 	fn := s.peerFn
 	if fn == nil {
@@ -185,6 +198,31 @@ func (s *inputStream) setPeerFn(fn func(typ string, line []byte)) {
 	s.mu.Unlock()
 	for _, p := range pending {
 		fn(p.typ, p.line)
+	}
+}
+
+// peerReply runs replyFn, queueing until it is installed.
+func (s *inputStream) peerReply(line []byte) {
+	s.mu.Lock()
+	fn := s.replyFn
+	if fn == nil {
+		s.replyPending = append(s.replyPending, line)
+	}
+	s.mu.Unlock()
+	if fn != nil {
+		fn(line)
+	}
+}
+
+// setReplyFn installs the peer_reply handler and drains what arrived first.
+func (s *inputStream) setReplyFn(fn func(line []byte)) {
+	s.mu.Lock()
+	s.replyFn = fn
+	pending := s.replyPending
+	s.replyPending = nil
+	s.mu.Unlock()
+	for _, l := range pending {
+		fn(l)
 	}
 }
 

@@ -1077,6 +1077,9 @@ func main() {
 		// (peers.go); standalone, the tools are absent.
 		if underDund() {
 			peers = newPeerLink(em)
+			// Its replies are read from now on: a server's start in
+			// harness.Start waits on one (inputStream.replyFn).
+			in.setReplyFn(peers.replyLine)
 			if link != nil {
 				// Requests open across a dund restart go again to the next
 				// dund; the hello says how many gateway grants are held.

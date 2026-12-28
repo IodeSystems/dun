@@ -189,6 +189,14 @@ func (p *peerLink) callFor(ctx context.Context, req proto.PeerRequest, timeout t
 	}
 }
 
+// replyLine is a peer_reply frame from dund (inputStream.setReplyFn).
+func (p *peerLink) replyLine(line []byte) {
+	var rep proto.PeerReply
+	if json.Unmarshal(line, &rep) == nil {
+		p.reply(rep)
+	}
+}
+
 // reply hands dund's answer to the call waiting for it; a late one is
 // dropped.
 func (p *peerLink) reply(rep proto.PeerReply) {
@@ -224,17 +232,13 @@ func (p *peerLink) Send(ctx context.Context, to, text string, wake bool) (harnes
 	return harness.PeerSent{ID: rep.ID, Name: rep.Name, Busy: rep.Busy, Started: rep.Started, Queued: rep.Queued, Unwoken: rep.Unwoken}, nil
 }
 
-// peerIn routes the peer frames the input reader gets: dund's reply to this
-// engine's request, another session's message, and this session's loop
-// count (schedule.go).
-func peerIn(link *peerLink, h *harness.Harness, em *emitter) func(typ string, line []byte) {
+// peerIn routes the peer frames the input reader gets after Start:
+// another session's message, dund's notices, a shared server's
+// notification. dund's reply to this engine's request is not one of them:
+// it goes to peerLink.replyLine from the link's creation (inputStream.replyFn).
+func peerIn(h *harness.Harness, em *emitter) func(typ string, line []byte) {
 	return func(typ string, line []byte) {
 		switch typ {
-		case "peer_reply":
-			var rep proto.PeerReply
-			if json.Unmarshal(line, &rep) == nil && link != nil {
-				link.reply(rep)
-			}
 		case "peer":
 			var m proto.PeerMsg
 			if json.Unmarshal(line, &m) != nil {
