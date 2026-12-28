@@ -98,7 +98,7 @@ nodes:
     phase: "2"
     group: "Plans and asks"
     title: "Needs on another plan's step: <plan>#<step>"
-    summary: "dund resolves them across the person's plans (planRefs) and tells the engine when the step moves. So a step already waits on another coordinator's step. Phase 2: a need on an ask too; a cancel tells waiters as a move does."
+    summary: "dund resolves them across the person's plans (planRefs) and tells the engine when the step moves. So a step already waits on another coordinator's step. Phase 2: a need by address (ask:, node:) beside it, then replacing it; a cancel tells waiters as a move does."
     source:
       - {file: internal/dund/planneeds.go, symbol: planRefs}
       - {file: internal/harness/xneeds.go, symbol: PlanRefsLink}
@@ -132,6 +132,24 @@ nodes:
          relevance: "what a sub-agent as a session would cost in MCP connections", implies: "none extra; the cost of an engine per agent is its RSS, about 30-34 MB"}
 
   # ---- proposed
+  - id: nodeStore
+    kind: store
+    status: added
+    phase: "1"
+    group: "Proposed"
+    title: "Storage and query: a file per ask and node, addressed kind:id[#path][?query]"
+    summary: >-
+      asks/<id>.json and nodes/<id>.json (text, owner, state, needs,
+      children ids); a write changes one file under its owner; a derived
+      index (reverse edges, per coordinator, per state) rebuilt from the
+      files, never edited. Queries: depth, depsDepth, dir, filter
+      (state, owner, coord). dunctl q '<address>' from increment 1. The
+      desk and Markdown are views of a query result, ids riding in them;
+      an edit is an op on its node, checked by the one-dot rule.
+      Replaces <plan>#<step>.
+    artifacts:
+      - {type: doc, target: "docs/notes/coordinators-and-asks.md#storage-and-query-carl-2026-12-28-approved", title: "Storage and query",
+         relevance: "Carl: a fragmented index structure with a query lang; and &depsDepth=2", implies: "one address form everywhere; a query loads only the files it touches; ids are stable, paths are aliases"}
   - id: coordinator
     kind: service
     status: added
@@ -212,7 +230,7 @@ nodes:
     phase: "1"
     group: Increments
     title: "1: asks as a list, beside session plans"
-    summary: "Your asks gain their root session as owner; nodes may name asks and owner. Nothing reads the new fields."
+    summary: "Your asks gain their root session as owner; asks and nodes written a file each with the derived index; dunctl q reads them. Nothing else reads the new files."
     artifacts:
       - {type: doc, target: "docs/notes/coordinators-and-asks.md#increments-new-beside-old", title: "Increments",
          relevance: "new beside old", implies: "an old engine ignores the new fields"}
@@ -294,6 +312,10 @@ edges:
   - {from: askList, to: dag, kind: uses, status: added, phase: "1"}
   - {from: sessionPlan, to: dag, kind: uses, status: added, phase: "1"}
   - {from: changeRule, to: dag, kind: reads, status: added, phase: "2"}
+  - {from: dag, to: nodeStore, kind: uses, status: added, phase: "1"}
+  - {from: askList, to: nodeStore, kind: uses, status: added, phase: "1"}
+  - {from: changeRule, to: nodeStore, kind: reads, status: added, phase: "2"}
+  - {from: xneeds, to: nodeStore, kind: reads, status: added, phase: "2"}
   - {from: xneeds, to: askList, kind: reads, status: added, phase: "2"}
   - {from: planOwner, to: ownerFirst, kind: calls, status: added, phase: "4"}
   - {from: subAgent, to: ownerFirst, kind: calls, status: added, phase: "4"}

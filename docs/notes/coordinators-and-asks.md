@@ -122,6 +122,59 @@ apply to it. Not the plan's key.
 - the questions of their own root asks (a coordinator's);
 - every approval of an irreversible act.
 
+## Storage and query (Carl 2026-12-28, approved)
+
+Carl: "Perhaps we have a fragmented index structure with a query lang?
+plan.md#root?depth=2&filter=..." then "Yep, and: &depsDepth=2".
+
+**Address.** `kind:id[#path][?query]`.
+
+- One form in chat, the desk, dunctl and agent replies.
+- `.md` is a rendering, not the address.
+- Kinds: `ask`, `node`, `asks` (the list).
+- Ids are stable (`n41`). A `#2.1` path is an alias: accepted in
+  queries, never stored.
+
+**Query params.**
+
+- `depth=N|all`: containment (children).
+- `depsDepth=N|all`: dependency edges (what the selection waits on),
+  followed from every node in the selection.
+- `dir=out|in`: the direction for deps. Default `out`; `in` is what
+  waits on it.
+- `filter=`: named fields: `state` (open, done, waiting, needs-me),
+  `owner`, `coord`. `,` means AND.
+- No expression language until a case needs one.
+
+Examples:
+
+- `ask:ya3?depth=2&depsDepth=2`
+- `node:n41?depsDepth=all&dir=in`
+- `asks?coord=S1&filter=needs-me`
+
+**Storage.**
+
+- One file per ask and per node: `asks/<id>.json`, `nodes/<id>.json`.
+  A node's file has its text, owner, state, needs and children ids.
+- A write changes one file, under its owner.
+- A derived index (reverse edges, per coordinator, per state) is
+  rebuilt from the files, never edited.
+- A query loads only the files it touches.
+
+**Projectional editing.**
+
+- The desk and Markdown renderings are views of a query result.
+- Ids ride in the rendering: hidden anchors in Markdown, attributes in
+  the desk. An edit maps back to its node after a reorder.
+- Each edit becomes an op on its node, checked by the one-dot rule.
+- An agent's edit to a node it does not own becomes a message to that
+  node's owner.
+
+**Surface.** `dunctl q '<address>'`, public for agents from increment 1.
+
+**Replaces** today's `<plan>#<step>` needs, and settles the earlier
+link-notation question (`ask:pa67` and the like).
+
 ## Today (dev@f711ca47)
 
 - **A sub-agent runs in its parent's engine**, a second `Harness`
@@ -172,10 +225,10 @@ apply to it. Not the plan's key.
 |---|---|---|---|
 | agent | two kinds: an in-process sub-agent (no engine, no sub-agents) and a session (root or plan owner) | one kind; owner grants tools and sandbox | owner: the launcher, recorded on the agent. store: dund's session record gets owner, granted tools, sandbox. route: launch through one path for both |
 | ask | a root session is one ask | a root session has many asks; each ask belongs to one root session | store: an ask list in dund (Your asks grows into it), each ask with its root session. route: a new request in a coordinator makes an ask |
-| plan | one per session, keyed by session id | a DAG from asks; a node names the asks it serves | store: a node's asks and owner. Session-keyed plan files stay beside it until nothing reads them |
+| plan | one per session, keyed by session id | a DAG from asks; a node names the asks it serves | store: one file per ask and node, a derived index (Storage and query). Session-keyed plan files stay beside them until nothing reads them |
 | shared node | none; cross-plan needs only | one node in several asks' DAGs, one owner | store: the node's asks list. route: its questions to its owner, naming every ask |
 | read | dund lists every session's plans and asks | open, every coordinator | none (exists) |
-| block yourself | `<plan>#<step>` needs on any of the person's plans; waiters told when the step moves | a need on any node or ask, any coordinator | route: a need on an ask; a cancelled node tells its waiters as a move does |
+| block yourself | `<plan>#<step>` needs on any of the person's plans; waiters told when the step moves | a need on any node or ask, any coordinator | route: a need by address (`ask:`, `node:`), replacing `<plan>#<step>`; a cancelled node tells its waiters as a move does |
 | message | parent↔child only | any agent to any agent | route: a dund op to deliver a message by address (`proto.ParseAddress`); the receiver's owner told when the person sends |
 | change | parent edits child nodes; others refused by plan edit rules | self and direct children only | owner check in dund on every plan edit: the editor is the node's owner or its owner's parent, else refused with "message the owner" |
 | child asks, proposals | in-process: ask to parent, propose refused. Plan owner: straight to the person | every child's to its owner first | route: a plan owner's `propose` and `ask` go to its spawner; the owner answers, refuses, revises or forwards |
@@ -190,10 +243,13 @@ each (AGENTS.md "Working system at every step").
 
 0. This note and its graph. On approval, product.md Model replaced.
 1. Asks as a list beside session-keyed plans: Your asks items gain
-   their root session as owner, plan nodes may name asks. Nothing reads
-   the new fields yet.
-2. The change rule: dund checks the owner on plan edits. Needs on
-   asks; a cancelled node tells its waiters.
+   their root session as owner; asks and nodes are written one file
+   each (`asks/<id>.json`, `nodes/<id>.json`) beside the plan files,
+   with the derived index; `dunctl q '<address>'` reads them. Nothing
+   else reads the new files yet.
+2. The change rule: dund checks the owner on every op. Needs by
+   address (`ask:`, `node:`) beside `<plan>#<step>`; a cancelled node
+   tells its waiters.
 3. Messages by address, anywhere in the tree.
 4. Owner first: a plan owner's asks and proposals go to its spawner.
 5. One agent kind: grants of tools and sandbox recorded and applied
