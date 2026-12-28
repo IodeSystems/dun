@@ -13640,3 +13640,27 @@ is text" in "Proposals show a text by its type" for proposals.
 - **The proposer says it.** The conductor's prompt, `dunctl propose`'s
   help and the tools' schema say to give `--mime` when the text is
   Markdown or HTML and its name has no such extension.
+
+## Not done until more work: the discussion asks its parent (Carl 2026-12-28)
+
+Carl, checking a done ask that needed a plan step with a watch first:
+"the agents seemed confused about how to continue". Then: "shouldn't it
+be that the subagent communicates with the parent in plaintext to get
+that result?", "It's more of a systemprompt solve?", "the parent should
+effectively have full control, so if the child needs something, it asks
+the parent." (docs/asks.md "Not done until a step is")
+
+- **Prompt words only.** The discussion's brief says to tell the parent
+  in plain words with `dunctl agent tell --parent`. The parent's notice of
+  a note from an ask's discussion names the ask by id and words and says
+  what to do: set it working, plan the step and its watch, set it done
+  when the step is.
+- **The parent has full control.** The discussion changes no ask state;
+  its `asks set` stays refused. The parent already had the commands:
+  `asks set --state working` (done back to working), `--step N`, and
+  done refused while a linked step is open.
+- **Rejected** (built first, not landed): `agent tell --parent --needs
+  --watch --every`, `asks set --wait N`, a `waits_on` record on the item,
+  dun moving the ask when the step ended, and "waiting on step N" desk
+  words. A second path for what the parent does with its own tools.
+

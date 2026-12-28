@@ -437,7 +437,7 @@ func (h *Harness) handlers(srv *ctl.Server) {
 		if ch == nil {
 			return nil, errors.New("no session for this token")
 		}
-		out, err := ch.tellParent(p.Message)
+		out, err := ch.tellParent(ctx, p.Message)
 		if err != nil {
 			return nil, err
 		}

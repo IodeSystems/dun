@@ -656,7 +656,7 @@ issue; work that serves no flow waits.
 | F9 | Research, then plan | several agents research in parallel; their findings become a plan the person approves |
 | F10 | Many at once | three asks in two contexts run in parallel; switching keeps each one's state |
 | F11 | A fire | a new urgent ask goes to the top of Needs you and starts at once |
-| F12 | Done | the ask closes when its done-when holds, with its proof and its history |
+| F12 | Done | the ask closes when its done-when holds, with its proof and its history; checking it, the person can say it is not done until more work is (a plan step, watched when they say so): its discussion tells the parent in plain words, the parent moves it back to working, plans the step, and sets it done when the step is (Carl 2026-12-28, docs/asks.md "Not done until a step is") |
 | F13 | Decisions made for me | the ask lists the calls agents made for the person; one opens to its reasoning and is reversed by replying |
 | F14 | Back to an earlier question | after the chat has moved on, the person finds a chat's open questions and decisions from its list, jumps to one in place, and answers or reverses it there |
 | F15 | Keep what matters | from a chat's panel, the person favorites an item to the chat and another globally, renames the chat, and finds all three again from the menu and the panel |

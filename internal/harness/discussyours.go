@@ -112,11 +112,41 @@ func yoursBrief(it proto.YourAsk) string {
 		"- Answer the person's questions about this item alone. Research first: read the sources and evidence, run read-only commands.\n" +
 		"- When the words, the condensed answer or the done when are wrong or could be sharper, suggest the change: dunctl asks suggest " + it.ID +
 		" with --words, --resolution or --done-when, and --why. It is shown on the item; the person applies it or not. Tell them so.\n" +
+		"- When the person says it is not done until more work is (a step, a watch), tell your parent in plain words: dunctl agent tell --parent \"The person says " + it.ID +
+		" isn't done until <the work>, with a watch: <the condition>, every <how often> (their words). Set it working, plan it, and set it done when that is met.\" " +
+		"Your parent plans the step and its watch; you do not. Tell the person it comes back to them to check when the work is done.\n" +
+		"- Anything else your parent should know: dunctl agent tell --parent \"<note>\".\n" +
 		"- Never accept, drop, reopen or close it, and never say it is accepted: that is the person's act on the item. You cannot set it either: your parent works it.\n" +
 		"- Your replies go to the person. When they confirm or correct the item, dun tells your parent; you report nothing.\n" +
 		"- Anything beyond this item, the person takes to your parent.\n\n" +
 		openLine("item", true))
 	return b.String()
+}
+
+// yoursWords is ` ("<the person's words>")` of item id, as dund has it,
+// "" when it is not found.
+func (h *Harness) yoursWords(ctx context.Context, id string) string {
+	link, err := h.yourAsksLink()
+	if err != nil {
+		return ""
+	}
+	open, err := link.RecordAsks(ctx, proto.YoursRecord{List: true})
+	if err != nil {
+		return ""
+	}
+	for _, it := range open {
+		if it.ID == id {
+			return " (" + strconv.Quote(it.Words) + ")"
+		}
+	}
+	return ""
+}
+
+// yoursNoteThen is the parent's line under a note from item id's
+// discussion: what to do when the person says it needs more work.
+func yoursNoteThen(id string) string {
+	return "If it says " + id + " is not done until more work is: set it working (dunctl asks set " + id + " --state working --progress \"<what is left>\"), " +
+		"add the step to your plan (with watch: and every: when the person named a watch), and set " + id + " done when that step is.\n"
 }
 
 func noneYet(s string) string {

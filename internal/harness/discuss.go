@@ -288,7 +288,7 @@ func discussBrief(g *taskgraph.Graph, n *taskgraph.Node, ask string) string {
 // note to its parent now, which wakes it (Carl 2026-12-28: a question's
 // discussion notifies its parent mid-discussion). It waits on no answer;
 // a discussion's report at its end still goes.
-func (h *Harness) tellParent(note string) (string, error) {
+func (h *Harness) tellParent(ctx context.Context, note string) (string, error) {
 	note = strings.TrimSpace(note)
 	if h.self == nil || h.parent == nil {
 		return "", errors.New("--parent is a sub-agent's: this session has no parent")
@@ -296,8 +296,12 @@ func (h *Harness) tellParent(note string) (string, error) {
 	if note == "" {
 		return "", errors.New(`a note: dunctl agent tell --parent "<what changed, what the person said>"`)
 	}
-	who := fmt.Sprintf("child %d", h.self.num)
-	if key, _ := h.self.discussState(); key != "" {
+	who, then := fmt.Sprintf("child %d", h.self.num), ""
+	if key, _ := h.self.discussState(); yoursOf(key) != "" {
+		id := yoursOf(key)
+		who = fmt.Sprintf("agent #%d, the discussion of your ask %s%s,", h.self.num, id, h.yoursWords(ctx, id))
+		then = yoursNoteThen(id)
+	} else if key != "" {
 		if h.parent.currentPlan().Get(key) != nil {
 			key = "your step " + key
 		}
@@ -305,7 +309,7 @@ func (h *Harness) tellParent(note string) (string, error) {
 	} else if h.cfg.Step != "" {
 		who = fmt.Sprintf("step %s: child %d", h.cfg.Step, h.self.num)
 	}
-	h.self.notify(fmt.Sprintf("%s tells you: %s\nA note: it waits on no answer (dunctl agent tell --child %d \"…\" reaches it).", who, note, h.self.num))
+	h.self.notify(fmt.Sprintf("%s tells you: %s\n%sA note: it waits on no answer (dunctl agent tell --child %d \"…\" reaches it).", who, note, then, h.self.num))
 	return "Told your parent; it reads the note in its next turn. Go on.", nil
 }
 

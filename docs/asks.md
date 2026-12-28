@@ -488,6 +488,48 @@ gets notified of the correction or confirmation (if any)".
   before and after, were taken with the desk's own components in the
   phone's shell.
 
+### Not done until a step is (Carl 2026-12-28)
+
+Carl: "I was verifying the ask, and realized it needed to have more
+detailed plan with a watch before I considered the ask closed, but the
+agents seemed confused about how to continue"; then: "shouldn't it be
+that the subagent communicates with the parent in plaintext to get that
+result?", "It's more of a systemprompt solve?", "the parent should
+effectively have full control, so if the child needs something, it asks
+the parent."
+
+**Before.** The item is done ("done · check it"). The person says in its
+discussion that it is not done until more work is. The brief named only
+suggest and a free note; the parent's notice named the ask "yours:ya3",
+not its words, and said nothing to do. The item stayed done.
+
+**Now: prompt words, no new command.** The discussion changes no ask
+state. The parent has the commands it always had.
+
+    person ─"not done until X, watched"─▶ discussion
+    discussion ─dunctl agent tell --parent "The person says ya3 isn't done until X, with a watch: C, every N…"─▶ parent
+    parent: dunctl asks set ya3 --state working --progress "<what is left>"   row: working
+    parent: plan step N (watch: …, every: …); dunctl asks set ya3 --step N
+    step N done ─▶ parent: dunctl asks set ya3 --state done                    row: done · check it
+
+- **The discussion's brief**, beside suggest and the note: when the
+  person says it is not done until more work is, tell the parent in plain
+  words ("The person says ya3 isn't done until <the work>, with a watch:
+  <the condition>, every <how often> (their words). Set it working, plan
+  it, and set it done when that is met."). The parent plans the step and
+  its watch, not the discussion. It tells the person the ask comes back
+  to them to check when the work is done.
+- **The parent's notice** of any note from an ask's discussion names the
+  ask by id and words (`agent #4, the discussion of your ask ya3 ("build
+  the cache"), tells you: …`) and says what to do when the note asks for
+  more work: set it working with `--progress`, add the step (with
+  `watch:` and `every:` when the person named a watch), set it done when
+  the step is.
+- **The commands are the parent's**: `asks set --state working` moves a
+  done item back (an agent state); `--step N` links the step, so `--state
+  done` is refused while the step is open; done when it is.
+- The discussion's own `asks set` stays refused (suggest only).
+
 ## As built (2026-12-17)
 
 Where the build differs from the design above, and why.
