@@ -8437,6 +8437,16 @@ served in setup mode (503).
   - The query `modelCheck(url, key)`: POST `/host/model-check`
     (`modelCheckFor`, up to 10 s). It changes nothing, so a query; the
     key goes only to that URL.
+- **Trust**: `askTrust`, `approveTrust`, `denyTrust`: POST
+  `/host/trust/{ask,approve,deny}` (`trustAsk`, `trustApprove`,
+  `trustDeny`), each answering the run (hosttrust.RunView). The op calls
+  `hosttrust.Service.Approve` with the bytes the route passes: the
+  system's approval of the draft's sha256 by that device, then trust's
+  check of the device's signature by its pinned key. `canon`, `sig` and
+  `device` are base64 strings, decoded as encoding/json decodes the
+  route's `[]byte` (standard base64); a bad one is 400 `<field>: base64`.
+  A draft's `canon` and `device` are answered as base64 strings, as the
+  route's JSON carries them.
 - **Optional fields stay optional**: a field the route takes absent is
   `required:"false"` (setup-model's `url` and `key`, bless's
   `provider`). `DetectAnswer` is exported: huma leaves an unexported

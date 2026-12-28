@@ -14,12 +14,14 @@ package acpgw
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"net/http"
 	"reflect"
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/iodesystems/dun/internal/harness"
+	"github.com/iodesystems/dun/internal/hosttrust"
 	"github.com/iodesystems/dun/proto"
 	"github.com/iodesystems/gwag/v2/gw/gat"
 )
@@ -237,6 +239,77 @@ func (s *Server) registerOps(api huma.API, g *gat.Gateway) {
 		})
 
 	s.registerHostOps(api, g)
+	s.registerTrustOps(api, g)
+}
+
+// registerTrustOps registers POST /host/trust/{ask,approve,deny} as
+// mutations: the same hosttrust calls, with the same bytes. canon, sig
+// and device are base64 strings (gat would take a string into a []byte
+// as its bytes: apiguard_test.go), decoded as encoding/json decodes the
+// route's []byte.
+func (s *Server) registerTrustOps(api huma.API, g *gat.Gateway) {
+	post := http.MethodPost
+	register(s, api, g, "askTrust", post, "Ask for a trust run of step (POST /host/trust/ask): the run, pending, with its draft for device.", false,
+		func(ctx context.Context, in *struct{ Body trustAskArgs }) (*out[hosttrust.RunView], error) {
+			dev, e := base64Arg("device", in.Body.Device)
+			if e != nil {
+				return nil, e.op()
+			}
+			return answer(s.trustAsk(ctx, in.Body.Step, in.Body.Arg, dev))
+		})
+	register(s, api, g, "approveTrust", post, "Approve a pending trust run with the device's signature over its draft (POST /host/trust/approve).", false,
+		func(ctx context.Context, in *struct{ Body trustApproveArgs }) (*out[hosttrust.RunView], error) {
+			var canon, sig, dev []byte
+			var e *opErr
+			for _, f := range []struct {
+				name, v string
+				to      *[]byte
+			}{{"canon", in.Body.Canon, &canon}, {"sig", in.Body.Sig, &sig}, {"device", in.Body.Device, &dev}} {
+				if *f.to, e = base64Arg(f.name, f.v); e != nil {
+					return nil, e.op()
+				}
+			}
+			return answer(s.trustApprove(ctx, in.Body.ID, canon, sig, dev))
+		})
+	register(s, api, g, "denyTrust", post, "Deny a pending trust run (POST /host/trust/deny).", false,
+		func(ctx context.Context, in *struct{ Body trustDenyArgs }) (*out[hosttrust.RunView], error) {
+			return answer(s.trustDeny(ctx, in.Body.ID, in.Body.Reason))
+		})
+}
+
+// trustAskArgs is the mutation askTrust's body: POST /host/trust/ask's.
+type trustAskArgs struct {
+	Step   string `json:"step" doc:"grant, revoke, restart, remove-service or remove-user."`
+	Arg    string `json:"arg,omitempty"`
+	Device string `json:"device,omitempty" doc:"The asking device's Ed25519 key, base64; none: the first pinned."`
+}
+
+// trustApproveArgs is the mutation approveTrust's body: POST
+// /host/trust/approve's, its bytes as base64 strings.
+type trustApproveArgs struct {
+	ID     string `json:"id"`
+	Canon  string `json:"canon" doc:"The draft's canon, base64, as the run's draft carries it."`
+	Sig    string `json:"sig" doc:"The device's Ed25519 signature over the draft's domain and canon, base64."`
+	Device string `json:"device,omitempty" doc:"The approving device's key, base64; none: the first pinned."`
+}
+
+// trustDenyArgs is the mutation denyTrust's body.
+type trustDenyArgs struct {
+	ID     string `json:"id"`
+	Reason string `json:"reason,omitempty"`
+}
+
+// base64Arg is an op's base64 field as bytes: standard base64, as
+// encoding/json reads a []byte; nil for "". A bad one is the route's 400.
+func base64Arg(name, v string) ([]byte, *opErr) {
+	if v == "" {
+		return nil, nil
+	}
+	b, err := base64.StdEncoding.DecodeString(v)
+	if err != nil {
+		return nil, &opErr{http.StatusBadRequest, name + ": base64"}
+	}
+	return b, nil
 }
 
 // registerHostOps registers the host's and its agents' writes (e's rest):

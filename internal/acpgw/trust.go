@@ -173,7 +173,7 @@ func (s *Server) serveTrust(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if s.trust == nil {
-		http.Error(w, "this host runs as its person's own user: no trust here (install it with install.sh --user dun)", http.StatusConflict)
+		noTrust.write(w)
 		return
 	}
 	b, _ := io.ReadAll(io.LimitReader(r.Body, 1<<16))
@@ -191,36 +191,71 @@ func (s *Server) serveTrust(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := r.Context()
+	var v hosttrust.RunView
+	var e *opErr
 	switch r.URL.Path {
 	case "/host/trust/ask":
-		st, err := s.trust.StepFor(body.Step, body.Arg)
-		if err != nil {
-			http.Error(w, err.Error(), http.StatusBadRequest)
-			return
-		}
-		v, err := s.trust.Ask(ctx, st, body.Device)
-		if err != nil {
-			http.Error(w, err.Error(), trustCode(err))
-			return
-		}
-		writeJSON(w, http.StatusOK, v)
+		v, e = s.trustAsk(ctx, body.Step, body.Arg, body.Device)
 	case "/host/trust/approve":
-		if err := s.trust.Approve(ctx, body.ID, body.Canon, body.Sig, body.Device, "the desk"); err != nil {
-			http.Error(w, err.Error(), trustCode(err))
-			return
-		}
-		v, _ := s.trust.Run(ctx, body.ID, body.Device)
-		writeJSON(w, http.StatusOK, v)
+		v, e = s.trustApprove(ctx, body.ID, body.Canon, body.Sig, body.Device)
 	case "/host/trust/deny":
-		if err := s.trust.Deny(ctx, body.ID, body.Reason, "the desk"); err != nil {
-			http.Error(w, err.Error(), trustCode(err))
-			return
-		}
-		v, _ := s.trust.Run(ctx, body.ID, nil)
-		writeJSON(w, http.StatusOK, v)
+		v, e = s.trustDeny(ctx, body.ID, body.Reason)
 	default:
 		http.NotFound(w, r)
+		return
 	}
+	if e != nil {
+		e.write(w)
+		return
+	}
+	writeJSON(w, http.StatusOK, v)
+}
+
+// noTrust is the 409 of a host with no trust.
+var noTrust = &opErr{http.StatusConflict, "this host runs as its person's own user: no trust here (install it with install.sh --user dun)"}
+
+// trustAsk is POST /host/trust/ask and the mutation askTrust: step's run,
+// pending, with its draft for device (nil: the first pinned).
+func (s *Server) trustAsk(ctx context.Context, step, arg string, device []byte) (hosttrust.RunView, *opErr) {
+	if s.trust == nil {
+		return hosttrust.RunView{}, noTrust
+	}
+	st, err := s.trust.StepFor(step, arg)
+	if err != nil {
+		return hosttrust.RunView{}, &opErr{http.StatusBadRequest, err.Error()}
+	}
+	v, err := s.trust.Ask(ctx, st, device)
+	if err != nil {
+		return hosttrust.RunView{}, &opErr{trustCode(err), err.Error()}
+	}
+	return v, nil
+}
+
+// trustApprove is POST /host/trust/approve and the mutation approveTrust:
+// device's signature sig over the run's draft canon, taken by
+// hosttrust.Service.Approve (the system's approval by that device, then
+// trust's check of the signature by its pinned key); then the run.
+func (s *Server) trustApprove(ctx context.Context, id string, canon, sig, device []byte) (hosttrust.RunView, *opErr) {
+	if s.trust == nil {
+		return hosttrust.RunView{}, noTrust
+	}
+	if err := s.trust.Approve(ctx, id, canon, sig, device, "the desk"); err != nil {
+		return hosttrust.RunView{}, &opErr{trustCode(err), err.Error()}
+	}
+	v, _ := s.trust.Run(ctx, id, device)
+	return v, nil
+}
+
+// trustDeny is POST /host/trust/deny and the mutation denyTrust.
+func (s *Server) trustDeny(ctx context.Context, id, reason string) (hosttrust.RunView, *opErr) {
+	if s.trust == nil {
+		return hosttrust.RunView{}, noTrust
+	}
+	if err := s.trust.Deny(ctx, id, reason, "the desk"); err != nil {
+		return hosttrust.RunView{}, &opErr{trustCode(err), err.Error()}
+	}
+	v, _ := s.trust.Run(ctx, id, nil)
+	return v, nil
 }
 
 // noteTrust is the split key's push: {host, event} (keypart.Event), to

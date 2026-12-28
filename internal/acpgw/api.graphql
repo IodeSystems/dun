@@ -18,11 +18,14 @@ type DunQueryNamespace {
 
 type DunV1MutationNamespace {
   answerPlan(body: dun_PlanAnswerInput!): dun_PlanSent @derived(operationId: "answerPlan")
+  approveTrust(body: dun_TrustApproveArgsInput!): dun_RunView @derived(operationId: "approveTrust")
   archiveSession(body: dun_SessionArchiveInput!): dun_ArchiveAnswer @derived(operationId: "archiveSession")
+  askTrust(body: dun_TrustAskArgsInput!): dun_RunView @derived(operationId: "askTrust")
   blessProvider(body: dun_BlessRequestInput!): dun_BlessAnswer @derived(operationId: "blessProvider")
   checkUpdates(body: dun_UpdateActInput): dun_UpdatesAnswer @derived(operationId: "checkUpdates")
   cleanupSessions: dun_Removed @derived(operationId: "cleanupSessions")
   deleteSession(body: dun_SessionRefInput!): dun_Deleted @derived(operationId: "deleteSession")
+  denyTrust(body: dun_TrustDenyArgsInput!): dun_RunView @derived(operationId: "denyTrust")
   discussReview(body: dun_DiscussReviewRequestInput!): dun_ReviewDiscussion @derived(operationId: "discussReview")
   editModel(body: dun_SetupModelRequestInput!): dun_SetupModelAnswer @derived(operationId: "editModel")
   followAgent(body: dun_AgentActInput): dun_AgentsAnswer @derived(operationId: "followAgent")
@@ -281,6 +284,15 @@ type dun_Downstream {
   tasks: Long!
 }
 
+type dun_DraftView {
+  canon: String!
+  device: String
+  domain: String!
+  key: String!
+  sha256: String!
+  split: Boolean
+}
+
 type dun_DundStatus {
   action: String
   detail: String
@@ -397,6 +409,16 @@ type dun_Isolation {
   person: String
   separate: Boolean!
   user: String!
+}
+
+type dun_LiftResult {
+  error: String
+  exitCode: Long!
+  finished: String
+  started: String
+  stderr: String!
+  stdout: String!
+  truncated: Boolean
 }
 
 type dun_LoopStopped {
@@ -538,6 +560,22 @@ input dun_ReviewReportInput {
   url: String
 }
 
+type dun_RunView {
+  args: [String!]!
+  created: String!
+  decided: String
+  draft: dun_DraftView
+  ended: String
+  host: String
+  id: String!
+  result: dun_LiftResult
+  runAs: String
+  script: String!
+  sha256: String!
+  state: String!
+  summary: String!
+}
+
 type dun_SelfStatus {
   auto: Boolean!
   canChannel: Boolean
@@ -641,6 +679,29 @@ type dun_StopResult {
 
 type dun_Stopped {
   stopped: Boolean!
+}
+
+input dun_TrustApproveArgsInput {
+  """The draft's canon, base64, as the run's draft carries it."""
+  canon: String!
+  """The approving device's key, base64; none: the first pinned."""
+  device: String
+  id: String!
+  """The device's Ed25519 signature over the draft's domain and canon, base64."""
+  sig: String!
+}
+
+input dun_TrustAskArgsInput {
+  arg: String
+  """The asking device's Ed25519 key, base64; none: the first pinned."""
+  device: String
+  """grant, revoke, restart, remove-service or remove-user."""
+  step: String!
+}
+
+input dun_TrustDenyArgsInput {
+  id: String!
+  reason: String
 }
 
 type dun_TrustNote {
