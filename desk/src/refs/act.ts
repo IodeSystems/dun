@@ -50,6 +50,26 @@ export function act(host: string, cwd: string, c: Cand, a: Answer): boolean {
   return false;
 }
 
+/**
+ * Why the host will not open a path (an answer's why, internal/acpgw/
+ * preview.go resolvePath), in plain words: "Not found on box", "Outside
+ * this chat's folders".
+ */
+export function whyWords(why: string | undefined, host: string): string {
+  switch (why) {
+    case "not found":
+      return `Not found on ${host}`;
+    case "outside the session's folders":
+    case "outside the session's folders and dun's output":
+      return "Outside this chat's folders";
+    case "a relative path and no session folder":
+      return "This chat has no folder to look in";
+    case "not answered":
+      return `${host} did not answer`;
+  }
+  return why ? `${host} can't open it: ${why}` : `${host} can't open it`;
+}
+
 /** A short description of an answer: "HTML · 2.1 KB", "localhost:5173 · open on box". */
 export function describe(a: Answer, host: string): string {
   const parts: string[] = [];

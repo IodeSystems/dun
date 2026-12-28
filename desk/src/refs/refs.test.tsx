@@ -150,6 +150,20 @@ describe("rendering", () => {
     expect(h).toContain('data-kind="text" title="Edit /w/p/src/a.ts:3 on h"');
     expect(h).toContain('data-kind="app"');
   });
+  it("keeps a path the host will not open as quiet text, with the host's reason", () => {
+    putAnswer("h", "/w/p", parseCand("/gone/a.go:3")!, { ok: false, why: "not found", path: "/gone/a.go" });
+    putAnswer("h", "/w/p", parseCand("/etc/x.conf")!, { ok: false, why: "outside the session's folders", path: "/etc/x.conf" });
+    const h = md("See `/gone/a.go:3` and /etc/x.conf.");
+    expect(h).not.toContain("refLink");
+    expect(h).toContain('class="refNo"');
+    expect(h).toContain("Not found on h</span>");
+    expect(h).toContain("Outside this chat&#x27;s folders</span>");
+    // An explicit link the host refused is quiet text too: nothing opens it.
+    expect(md("[x](/etc/x.conf)")).not.toContain("mdFile");
+    // One the host did not answer (an older host) keeps the editor.
+    putAnswer("h", "/w/p", parseCand("/w/p/b.go")!, { ok: false, why: "not answered" });
+    expect(md("[b](/w/p/b.go)")).toContain("mdFile");
+  });
   it("routes an explicit link to localhost through the host, falling back to a new tab", () => {
     expect(md("[app](http://localhost:3000/)")).toContain('target="_blank"');
     putAnswer("h", "/w/p", parseCand("http://localhost:3000/")!, { ok: true, kind: "app", port: 3000, urlPath: "/" });

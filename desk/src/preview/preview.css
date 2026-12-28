@@ -14,6 +14,10 @@
 .md a.refLink, a.refLink { color: var(--accent); text-decoration: underline dotted; text-underline-offset: 3px; cursor: pointer; }
 a.refLink code { color: var(--accent); }
 .md a.refLink:hover, a.refLink:hover { text-decoration-style: solid; }
+/* A path the host will not open: quiet text, the reason on hover, focus or a long press. */
+.refNo { position: relative; outline-offset: 2px; }
+.refWhy { position: absolute; left: 0; top: 100%; z-index: 20; margin-top: 2px; padding: 3px 8px; border-radius: var(--r-2); background: var(--bar); color: var(--muted); font-family: var(--font-ui); font-size: var(--fs-xs); white-space: nowrap; pointer-events: none; }
+.refWhy[hidden] { display: none; }
 /* The previews under a message (refs/RefStrip.tsx). */
 .refStrip { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; }
 .refCards { display: flex; flex-wrap: wrap; gap: 6px; }

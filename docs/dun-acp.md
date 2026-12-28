@@ -2809,6 +2809,12 @@ resource. Proxied resources have a LRU." Decisions: docs/decisions.md
   next new answer (new output). **A candidate is text until the host says
   yes**: no stat per thumbnail, and a missing or refused file stays as
   written.
+- **A path the host will not open says why** (`refs/RefLink.tsx`
+  `NoOpen`, words in `refs/act.ts` `whyWords`): it stays quiet text, and
+  hover, keyboard focus or a long press on touch shows the host's reason:
+  "Not found on box", "Outside this chat's folders", "This chat has no
+  folder to look in", "box did not answer". Nothing opens it: the
+  session's folders are the only ones a link opens.
 - **How each kind shows** (`refs/RefLink.tsx`, `refs/RefStrip.tsx`,
   `refs/act.ts`): the words become links (dotted underline), and under the
   message:
@@ -2830,7 +2836,8 @@ resource. Proxied resources have a LRU." Decisions: docs/decisions.md
   - **text**: the link opens the editor, at the line when one was given.
   - **dir** and **other**: the link opens the files window there.
   - An explicit `[text](path)` keeps its old meaning (the editor) until
-    the host answers; `[x](http://localhost:3000/)` opens a new tab until
+    the host answers, and when it did not answer (an older host); a no
+    makes it quiet text with the reason, as above; `[x](http://localhost:3000/)` opens a new tab until
     then, and the preview after.
 - **The preview window** (`desk/src/preview/`, window kind `preview`): a
   bar (reload, where, "In box's browser" for a port, and a direct
