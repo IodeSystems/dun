@@ -784,7 +784,17 @@ nodes:
       map and runsAgain read it; Manager.Handle takes a declared type; caps
       stay each handled type. A test renders the registry and compares it
       to a committed file. No wire change. No gat in dund: the dun binary
-      is dund, the engine and dun acp.
+      is dund, the engine and dun acp. As built (f): registry.go,
+      NewRequest[Req, Resp](name, class, resend) and NewStream[Head](name,
+      messages), each a package var; a name declared twice panics at
+      init. peer.hello has a third class, hello: answered in the read
+      loop, no slot. A name the registry lacks is work, its reply cached,
+      as before. A caller sends by the declared type (Request.Call,
+      StreamType.Open); Link.Call, OpenStream and HandleStream go. The
+      snapshot is internal/dundpeer/peerschema's test (it imports each
+      package that declares a type) and its schema.txt. The wire stays:
+      TestWireUnchangedForAnOldPeer and TestWireUnchangedForShares hold
+      the frames of 86dc6b0f as literals.
     artifacts:
       - {type: code, target: "internal/dundpeer/link.go#runsAgain", title: "runsAgain and control: the policy keyed by type",
          relevance: "the link's per-type policy is in two maps beside the handlers", implies: "one declaration per type holds its structs and its policy; the schema test sees a change"}

@@ -265,6 +265,23 @@ nodes:
     artifacts:
       - {type: issue, target: "i_1maw5dd7s9yk0ast3hs686", title: "Architecture review, Finding 1 (e1fc3ba9)",
          relevance: "a test.echo got a kept hello reply (the link id half is fixed by errLinkIDRetired)", implies: "the cache keeps replies of requests that must not run twice, and no hello"}
+  - id: registry
+    kind: store
+    status: added
+    group: Requests
+    title: "The request registry: each type's class and resend rule"
+    summary: >-
+      api-stack increment f: each request and stream type declared once
+      (registry.go), with its structs, its class (hello, control or work)
+      and its resend rule (runs again, or the reply cached). dispatch reads
+      the class (hello to helloReq; control against controlMax; work
+      against inflightMax) and answer the rule, by the frame's type. A type
+      the registry lacks is work, its reply cached. Before: the control map
+      and runsAgain in link.go named the types a second time. No wire
+      change; hello, Ready and the helloer are as they are.
+    artifacts:
+      - {type: doc, target: "docs/notes/api-stack.md#increments", title: "API stack, increment f",
+         relevance: "the per-type policy was two lists beside the handlers", implies: "one declaration per type; dispatch and answer read it, not a second list"}
   # ---- down
   - id: pathDown
     kind: service
@@ -333,5 +350,7 @@ edges:
   - {from: upServes, to: calls, kind: uses, status: current}
   - {from: callers, to: upServes, kind: calls, status: current}
   - {from: peerRecord, to: keeper, kind: calls, status: current}
+  - {from: inflight, to: registry, kind: reads, status: added}
+  - {from: answered, to: registry, kind: reads, status: added}
   - {from: pathDown, to: keeper, kind: calls, status: current}
   - {from: pathDown, to: closed, kind: calls, status: current}
