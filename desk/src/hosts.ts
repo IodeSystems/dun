@@ -321,6 +321,11 @@ export function agentLabel(a: AgentInfo | undefined, fallback = ""): string {
   return a?.label || a?.name || fallback;
 }
 
+/** An agent's short name, no version or install ("dun", "Claude Code"): its title, else its id. */
+export function agentTitle(a: AgentInfo | undefined, fallback = ""): string {
+  return a?.title || a?.name || fallback;
+}
+
 /**
  * A label in two: what it is ("dun v0.19.0-27") and where it is ("~/.local/bin
  * (source build)", "managed").

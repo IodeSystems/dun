@@ -15,7 +15,7 @@ import { BrowserTile } from "../browser/BrowserTile";
 import { PreviewTile } from "../preview/PreviewTile";
 import { Finder } from "../editor/Finder";
 import * as editor from "../editor/state";
-import { agentLabel, connKey, defaultAgentOf, filesHostOf, sessionName, winSessionKey, winTitle } from "../hosts";
+import { agentLabel, agentTitle, connKey, defaultAgentOf, filesHostOf, sessionName, winSessionKey, winTitle } from "../hosts";
 import { resDot } from "../artifact/ResourceWin";
 import { EmptyDesk } from "../EmptyDesk";
 import { FolderPicker, pickFolder } from "../FolderPicker";
@@ -409,7 +409,8 @@ function Mark({ dot }: { dot: Look["dot"] }) {
  * chat: its agent @ host and state, its folder, what waits on you and Your
  * asks N (plans/ChatAsks.tsx, the tab head's links); on another window,
  * its one line. The icon's marks: the state's dot when it needs the
- * person, the open asks' count.
+ * person (not the wait dot the details button already carries), the open
+ * asks' count.
  */
 function About({ st, win, l }: { st: store.State; win: store.Win; l: Look }) {
   if (win.kind !== "session") {
@@ -418,13 +419,16 @@ function About({ st, win, l }: { st: store.State; win: store.Win; l: Look }) {
   }
   const skey = winSessionKey(win);
   const word = l.dot in statusWord ? statusWord[l.dot as Status] : "";
-  const agent = agentLabel(st.hosts.find((h) => h.name === win.host)?.agents?.find((a) => a.name === win.agent), win.agent);
+  // One line: the agent's short name @ host · state; its full label (version, where it is installed) is the line's title.
+  const info = st.hosts.find((h) => h.name === win.host)?.agents?.find((a) => a.name === win.agent);
+  const agent = agentTitle(info, win.agent);
+  const full = agentLabel(info, win.agent);
   const rows: Row[] = [
     {
       kind: "info",
       label: "",
       node: (
-        <span className="pAboutWho">
+        <span className="pAboutWho" title={full}>
           <WinIdentIcon win={win} size={18} />
           <span>
             {agent} @ {win.host} · {word}
@@ -461,14 +465,19 @@ function About({ st, win, l }: { st: store.State; win: store.Win; l: Look }) {
   );
 }
 
-/** A chat's marks on About: the wait colour while anything of its waits on you, else its state's; the count of its open asks. */
+/**
+ * A chat's marks on About: the count of its open asks, and its state's dot.
+ * No wait dot while an item of its waits in Waiting on you: the details
+ * button beside it carries that one (its Needs you lists the same items).
+ * The chat's own question, not in Waiting on you, keeps the wait dot here.
+ */
 function ChatMarks({ skey, dot }: { skey: string; dot: Look["dot"] }) {
   const waits = useWaitingCount(skey);
   const asks = useYourAsksCount(skey);
   return (
     <>
       {asks > 0 && <span className="pAboutN">{asks}</span>}
-      <Mark dot={waits > 0 ? "waiting" : dot} />
+      <Mark dot={waits > 0 && dot === "waiting" ? "none" : dot} />
     </>
   );
 }

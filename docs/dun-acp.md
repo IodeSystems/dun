@@ -1044,14 +1044,17 @@ to." Code: `desk/src/phone/`.
   directory, else the first agent's), the window's **About** icon, and,
   on a chat, at the far right, the chat's details (below, "The chat's
   details"). About opens a menu under the bar of what the bar's second
-  line and the rows under it said: on a chat, the session's icon, its
-  agent @ host and state word, its folder, its ask line or "N waiting on
+  line and the rows under it said: on a chat, the session's icon and, on
+  one line, its agent's short name (its title: dun, Claude Code) @ host
+  and state word ("dun @ laptop · idle"; the agent's full label, its
+  version and where it is installed, is the line's title), its folder, its ask line or "N waiting on
   you" (Review, Answer or Open; desk/src/plans/ChatAsks.tsx), and "Your
   asks N"; on another window, its one line (a path, a host, what the
   window is). A tap on a row's button opens it and closes the menu. The
   icon carries a dot only for a state that needs the person: the wait
-  colour while anything of the chat's waits on you (its question, or an
-  item of its or its sub-agents' in Waiting on you), the state's own dot
+  colour for the chat's own question, but not while an item of its or its
+  sub-agents' waits in Waiting on you (the details button beside it
+  carries that dot; its Needs you lists the same items), the state's own dot
   for reconnecting or ended, an editor's unsaved or conflict mark; and
   the count of the chat's open asks, hidden at 0. Search and + stay on
   the bar at 360 wide: with the status dot and the session's icon off the

@@ -9,12 +9,12 @@
 // starts unasked. The gateway refuses a start that carries no yes
 // (_meta.dun.withoutZdr). Pure but the session's memory.
 
-import type { AgentInfo } from "../hosts";
+import { agentTitle, type AgentInfo } from "../hosts";
 
 /** An agent's no-ZDR mark and the question asked before it starts, or null (dun; a gateway before it). */
 export function agentNoZdr(a: AgentInfo | undefined): { mark: string; warn: string; blessed: boolean } | null {
   if (!a || typeof a.noZdr !== "string" || !a.noZdr) return null;
-  return { mark: a.noZdr, warn: a.warn || `${a.title || a.name} can't honour zero data retention`, blessed: a.blessed === true };
+  return { mark: a.noZdr, warn: a.warn || `${agentTitle(a)} can't honour zero data retention`, blessed: a.blessed === true };
 }
 
 const allowed = new Set<string>();

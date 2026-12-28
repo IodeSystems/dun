@@ -13,12 +13,15 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
+globalThis.fetch = (async () => new Response("", { status: 404 })) as any; // the plans' and the host's reads: none here
 
 vi.mock("../tiles/SessionTile", () => ({
   SessionTile: () => <div className="pComposerProbe">composer</div>,
 }));
 
 const store = await import("../store");
+const { resetPlansForTest, setPlansForTest } = await import("../plans/plans");
+const { resetChatAsksForTest } = await import("../plans/ChatAsks");
 const { newSession } = await import("../session");
 const { Phone } = await import("./Phone");
 
@@ -35,21 +38,23 @@ beforeEach(() => {
 });
 afterEach(() => {
   act(() => root.unmount());
+  resetPlansForTest();
+  resetChatAsksForTest();
   host.remove();
   vi.useRealTimers();
 });
 
 const sessionWin = { id: "w1", kind: "session", host: "hz", workspace: "hz", agent: "dun", sessionId: "s1", cwd: "/home/sam/homelab-horizon" };
 
-function show(asking: boolean) {
+function show(asking: boolean, hosts: any[] = [], agent = "dun") {
   const s = {
-    ...newSession("s1", "dun", "/home/sam/homelab-horizon", "hz"),
+    ...newSession("s1", agent, "/home/sam/homelab-horizon", "hz"),
     title: "Get the site ready for the launch on Friday",
     connected: true,
     items: [{ kind: "agent" as const, text: "hi" }],
     ...(asking ? { ask: { method: "elicitation/create", params: { message: "Pick one" }, answer: () => {} } } : {}),
   };
-  store.set({ host: "hz", hosts: [], conns: {}, sessions: { [s.key]: s } as any, wins: { w1: sessionWin } as any, mru: ["w1"], phone: true, switcher: false });
+  store.set({ host: "hz", hosts, conns: {}, sessions: { [s.key]: s } as any, wins: { w1: { ...sessionWin, agent } } as any, mru: ["w1"], phone: true, switcher: false });
   act(() => root.render(<Phone />));
 }
 
@@ -85,10 +90,26 @@ describe("the phone's top bar", () => {
     expect(menu.textContent).toContain("/home/sam/homelab-horizon");
   });
 
-  it("a chat waiting on you marks About with the wait dot", () => {
+  it("the agent's line is one line: its short name @ host and state; the full label is its title", () => {
+    show(false, [{ name: "hz", reachable: true, agents: [{ name: "dun.managed", title: "dun", running: true, label: "dun v0.26.0-rc.2-684 · managed" }] }], "dun.managed");
+    expect(bar()[4]).toMatch(/^About this chat: dun @ hz, idle, in /);
+    act(() => host.querySelector<HTMLButtonElement>("[aria-label^='About this chat']")!.click());
+    const who = host.querySelector(".pHead .pAboutWho")!;
+    expect(who.textContent).toBe("dun @ hz · idle");
+    expect(who.getAttribute("title")).toBe("dun v0.26.0-rc.2-684 · managed");
+  });
+
+  it("the chat's own question marks About with the wait dot", () => {
     show(true);
     expect(host.querySelector("[aria-label^='About this chat']")!.getAttribute("aria-label")).toContain("waiting on you");
     expect(host.querySelector(".pHead .pMark.dot.waiting")).toBeTruthy();
+  });
+
+  it("an item in Waiting on you: the details button has the wait dot, About has none", () => {
+    setPlansForTest("hz", { asks: [{ id: "pa1", session: "s1", agent: "dun", sessionId: "s1", cwd: "/home/sam/homelab-horizon", step: "1", stepTitle: "Post", goal: "", kind: "approve", question: "Post the note", use: "post it", artifacts: [], options: [], at: "2026-12-27T09:00:00Z" }] as any });
+    show(true);
+    expect(host.querySelector(".pHead .pDetailsBtn .detailsDot")).toBeTruthy();
+    expect(host.querySelector(".pHead .pMark.waiting")).toBeNull();
   });
 
   it("is a 44px row plus the safe-area inset, with no gap and no border", () => {
