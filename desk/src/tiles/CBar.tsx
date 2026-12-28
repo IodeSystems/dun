@@ -314,8 +314,9 @@ export function MoreMenu({
                   </button>
                 );
               case "info":
+                // A button drawn in an info row (the phone bar's About: an ask's Review) closes the menu as a row does.
                 return (
-                  <div key={i} role="none" className="cMoreInfo">
+                  <div key={i} role="none" className="cMoreInfo" onClick={(e) => (e.target as Element).closest("button") && close(false)}>
                     {r.label}
                     {r.node}
                   </div>

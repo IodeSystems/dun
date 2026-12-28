@@ -60,8 +60,7 @@
 .cfgRow .cfg select { max-width: 100%; font-size: var(--fs-input); color: var(--text); border: 1px solid var(--line2); background: var(--field); padding: 8px; }
 .cfgRow .usageBar { width: 120px; height: 7px; }
 .cfgRow .usage { font-size: var(--fs-md); }
-.pTitleBtn { all: unset; display: flex; flex-direction: column; min-width: 0; flex: 1 1 auto; cursor: pointer; }
-.pTitleUsage { margin-top: 1px; }
+.pTitleBtn { all: unset; display: flex; align-items: center; min-width: 0; flex: 1 1 auto; cursor: pointer; }
 
 /* A form in an agent's message (markdown/MdForm.tsx): the same list, in the log. */
 .mdForm { margin: 0 0 .6em; max-width: 40em; white-space: normal; }

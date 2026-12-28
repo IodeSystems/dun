@@ -470,6 +470,15 @@ and the composer.
   drawer from the right, as the menu is from the left (Carl 2026-12-26:
   "a left drawer for nav, and a right drawer for chat details that open
   other windows for those resources").
+- **On a phone the title bar is one 44px row** (Carl 2026-12-27: "The
+  mobile header is dumb, why not use an icon next to the right sidebar
+  icon instead of using two lines of crazy high padding items?"): the
+  menu, the name on one line cut with an end ellipsis, search, +, the
+  chat's own icon, then the panel's button. The chat's icon opens a menu
+  of what was a second line and two rows under the bar: the agent and
+  its state, the folder, what waits on you (Review or Answer), Your asks.
+  The icon carries the state's dot only when the state needs the person
+  (waiting on you, reconnecting, ended) and the count of your open asks.
 - **The chat's panel** holds what the chat has produced and how to work
   with it, top to bottom, each group with its count, folded below its
   first few, with a search once it is long:

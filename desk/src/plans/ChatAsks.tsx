@@ -228,10 +228,15 @@ export function AskLine({ text, outcome, onOpen }: { text: string; outcome?: str
   );
 }
 
+/** How many of your asks in chat skey and its sub-agents are open: Your asks N's number. */
+export function useYourAsksCount(skey: string): number {
+  const hosts = store.useStore((s) => s.hosts);
+  return openCount(useYours({ hosts }), skey);
+}
+
 /** The session window's count of your asks: "Your asks N", this chat's open ones and its sub-agents', hidden at 0; it opens Your asks filtered to them. */
 export function YourAsksLink({ skey }: { skey: string }) {
-  const items = useYours(store.useStore((s) => s));
-  const n = openCount(items, skey);
+  const n = useYourAsksCount(skey);
   if (n === 0) return null;
   return (
     <button type="button" className="waitLink" onClick={() => store.openYourAsks("open", store.get().phone ? "tab" : "new", skey)} title="Open Your asks: what you asked in this chat and its sub-agents">

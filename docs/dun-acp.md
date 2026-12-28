@@ -1035,11 +1035,28 @@ to." Code: `desk/src/phone/`.
   turning (a `matchMedia` listener). Keyboard mode is off on the phone and
   the switcher lists no tiling commands.
 - **One window at a time**, full screen: a session, the hosts list or an
-  editor. The top bar is the window's status dot, its title and working
-  directory, then search (the switcher, full screen), + (a new session
-  with the shown session's agent and directory, else the first agent's)
-  and, on a chat, at the far right, the chat's details (below, "The
-  chat's details"). The count of open windows that opened the overview is
+  editor. The top bar is one 44px row under the safe-area inset (Carl
+  2026-12-27: "The mobile header is dumb, why not use an icon next to the
+  right sidebar icon instead of using two lines of crazy high padding
+  items?"): the menu, the window's title on one line (an end ellipsis; a
+  chat's opens its settings and usage), search (the switcher, full
+  screen), + (a new session with the shown session's agent and
+  directory, else the first agent's), the window's **About** icon, and,
+  on a chat, at the far right, the chat's details (below, "The chat's
+  details"). About opens a menu under the bar of what the bar's second
+  line and the rows under it said: on a chat, the session's icon, its
+  agent @ host and state word, its folder, its ask line or "N waiting on
+  you" (Review, Answer or Open; desk/src/plans/ChatAsks.tsx), and "Your
+  asks N"; on another window, its one line (a path, a host, what the
+  window is). A tap on a row's button opens it and closes the menu. The
+  icon carries a dot only for a state that needs the person: the wait
+  colour while anything of the chat's waits on you (its question, or an
+  item of its or its sub-agents' in Waiting on you), the state's own dot
+  for reconnecting or ended, an editor's unsaved or conflict mark; and
+  the count of the chat's open asks, hidden at 0. Search and + stay on
+  the bar at 360 wide: with the status dot and the session's icon off the
+  row and no gap between the buttons, a chat's title has 146px at 360 and
+  176px at 390 (95px and 128px with the two lines). The count of open windows that opened the overview is
   the menu's **Windows · N** row, under its top row, with how many wait
   on you (Carl 2026-12-26). There is no bottom bar (Carl
   2026-12-10: "Get rid of the mobile nav bar, the upper tabs is great, it
@@ -2042,8 +2059,8 @@ across hosts as it does sessions.
 - **The title bar's ask line** (docs/notes/desk-asks.md phase d;
   desk/src/plans/askwait.ts, ChatAsks.tsx `AskWaitLine`). With the side
   bar grouped by what was asked, a chat that is an ask has, in the title
-  bar's "N waiting on you" slot (the tab head; on the phone the top of
-  the chat), what its ask waits on, from its chat record's AskView: on
+  bar's "N waiting on you" slot (the tab head; on the phone the top
+  bar's About menu), what its ask waits on, from its chat record's AskView: on
   the person, the wait dot and "Waiting on you · Approve PR #41 for
   merge" (the first item of the chat's and its sub-agents', "+2" for
   more) with Review or Answer at the right, opening the queue at it

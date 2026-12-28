@@ -45,10 +45,25 @@
 .phone input, .phone textarea, .phone select { font-size: var(--fs-input); min-height: 44px; }
 .phone kbd { display: none; }
 
-.pHead { display: flex; align-items: center; gap: var(--sp-2); padding: env(safe-area-inset-top) 6px 0 var(--sp-3); min-height: calc(52px + env(safe-area-inset-top)); background: var(--field); border-bottom: 1px solid #262a32; flex: 0 0 auto; }
-.pTitle { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; line-height: 1.25; }
-.pTitle strong, .pTitle span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.pTitle span { font-size: var(--fs-sm); }
+/* The top bar (Carl 2026-12-27, "two lines of crazy high padding items"):
+   one 44px row under the safe-area inset, its buttons the 44px targets
+   side by side with no gap; the title one line between them. */
+.pHead { display: flex; align-items: center; gap: 0; padding: env(safe-area-inset-top) 0 0 0; height: calc(44px + env(safe-area-inset-top)); background: var(--field); flex: 0 0 auto; }
+.pTitle { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; padding: 0 4px; line-height: 1.25; }
+.pTitle strong, strong.pTitle { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* About (Phone.tsx): its icon, the open asks' count, the state's dot when it needs the person; its menu drops under the bar over a dim. */
+.pHead .tmenuBox .cIcon { width: auto; min-width: 44px; padding: 0 8px; gap: 3px; color: var(--text-2); position: relative; }
+.pHead .pAboutN { font-size: var(--fs-sm); font-variant-numeric: tabular-nums; color: var(--faint); }
+.pHead .pMark { position: absolute; top: 9px; right: 4px; width: 7px; height: 7px; flex: none; }
+.phone .pHead .tmenu.cPopMenu { position: fixed; top: calc(44px + env(safe-area-inset-top) + 2px); bottom: auto; left: 8px; right: 8px; width: auto; min-width: 0; max-width: none; z-index: 21; }
+.phone .pHead .cDim { position: fixed; top: calc(44px + env(safe-area-inset-top)); bottom: 0; left: 0; right: 0; height: auto; }
+.pHead .cMoreInfo { white-space: normal; color: var(--text-2); font-size: var(--fs-ui); padding: 8px var(--sp-2); }
+.pHead .cMoreInfo:empty { display: none; }
+.pHead .pAboutWho { display: flex; align-items: center; gap: 8px; }
+.pHead .pAboutLine { overflow-wrap: anywhere; color: var(--muted); }
+.pHead .cMoreInfo .waitLink, .pHead .cMoreInfo .waitLine { display: flex; width: 100%; padding: 0; font-size: var(--fs-ui); }
+.pHead .cMoreInfo .waitWhat { flex: 1 1 auto; }
+.pHead .cMoreInfo .waitAct { width: auto; margin-left: auto; padding: 0 var(--sp-2); } /* not the menu's full-width row button: the act at the right */
 .pIcon { border: 0; border-radius: var(--r-4); display: inline-flex; align-items: center; justify-content: center; position: relative; padding: 0 var(--sp-3); color: var(--text-2); }
 .pIcon.on { color: var(--accent); }
 /* the chat's details at the far right (artifact/ChatDetails.tsx DetailsButton): its icon, a quiet count, the wait dot */
@@ -87,7 +102,7 @@
 .phone .estatus .tbtn { min-height: 40px; }
 
 .pHead { touch-action: pan-y; user-select: none; -webkit-user-select: none; }
-.pHead .pIcon { padding: 0 8px; }
+.pHead .pIcon { padding: 0; min-width: 44px; }
 
 /* the overview */
 .pOverview { position: absolute; left: 0; right: 0; top: 0; bottom: calc(var(--navh) + env(safe-area-inset-bottom)); z-index: 55; display: flex; flex-direction: column; background: #0c0d11; padding-top: env(safe-area-inset-top); }

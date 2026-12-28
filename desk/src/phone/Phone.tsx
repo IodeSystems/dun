@@ -1,8 +1,10 @@
 // The phone view (docs/dun-acp.md "Phone"): one window at a time, full
 // screen; an overview of the open windows as cards, as Android's recents;
-// the top bar holds the menu (the side navigation as a drawer, nav/), search
-// (the switcher), + (a new session like this one) and, on a chat, its
-// details at the far right (a drawer from the right, artifact/ChatDetails.tsx);
+// the top bar is one 44px row: the menu (the side navigation as a drawer,
+// nav/), the title, search (the switcher), + (a new session like this one),
+// About (the window's folder, agent, state and asks, behind one icon) and,
+// on a chat, its details at the far right (a drawer from the right,
+// artifact/ChatDetails.tsx);
 // the overview is the menu's Windows · N. A swipe along the bar flicks to
 // the previous or next window. No bottom bar: the phone's own Back closes a layer. The windows are the desk's
 // own; the tiles' tree is kept for the desktop.
@@ -27,7 +29,7 @@ import { DetailsDrawer } from "../artifact/DetailsDrawer";
 import { NewSubprojectDialog } from "../projects/NewSubproject";
 import { IconMenu } from "../nav/SideNav";
 import { ForkAsk, SessionList, SessionSheet } from "../SessionList";
-import { closedRows } from "../sessions";
+import { closedRows, statusWord } from "../sessions";
 import { setFallback, useBackLayer, useDeskLayers } from "../back";
 import * as store from "../store";
 import { Switcher } from "../Switcher";
@@ -52,7 +54,10 @@ import { ArtifactWin } from "../artifact/ArtifactWin";
 import { PlansWin } from "../plans/PlansWin";
 import { plansNow, usePlansNow } from "../plans/plans";
 import { queueOf } from "../plans/waitqueue";
-import { askSafe } from "../asklayer";
+import { AskLayer, askSafe } from "../asklayer";
+import { MoreMenu } from "../tiles/CBar";
+import type { Row } from "../tiles/cbar";
+import { useWaitingCount, useYourAsksCount, WaitingLink, YourAsksLink } from "../plans/ChatAsks";
 import { Boundary } from "../debug/Boundary";
 import { ChildTile } from "../agents/ChildTile";
 import { ToolWin } from "../tools/ToolWin";
@@ -292,25 +297,13 @@ export function Phone() {
         <button className={"pIcon pMenu" + (drawer ? " on" : "")} aria-label="Menu: sessions, windows, hosts" aria-expanded={drawer} aria-haspopup="dialog" onClick={openDrawer}>
           <IconMenu />
         </button>
-        {win ? (
-          <>
-            <span className={"dot " + cl.dot} aria-label={cl.dot === "none" ? undefined : cl.dot} />
-            <WinIdentIcon win={win} size={22} />
-            {win.kind === "session" ? (
-              // The session's settings and usage: its sheet (forms/Settings.tsx).
-              <button className="pTitle pTitleBtn" aria-label={`${cl.title}: settings and usage`} aria-haspopup="dialog" onClick={() => setSettings(true)}>
-                <strong>{cl.title}</strong>
-                <span className="mono muted">{cl.sub}</span>
-              </button>
-            ) : (
-              <div className="pTitle">
-                <strong>{cl.title}</strong>
-                <span className="mono muted">{cl.sub}</span>
-              </div>
-            )}
-          </>
+        {win?.kind === "session" ? (
+          // The session's settings and usage: its sheet (forms/Settings.tsx).
+          <button className="pTitle pTitleBtn" aria-label={`${cl.title}: settings and usage`} aria-haspopup="dialog" onClick={() => setSettings(true)}>
+            <strong>{cl.title}</strong>
+          </button>
         ) : (
-          <strong className="pTitle">dun-acp</strong>
+          <strong className="pTitle">{win ? cl.title : "dun-acp"}</strong>
         )}
         <button className={"pIcon" + (st.switcher ? " on" : "")} aria-label="Search windows and sessions" aria-pressed={st.switcher} onClick={search}>
           <IconSearch />
@@ -318,6 +311,8 @@ export function Phone() {
         <button className="pIcon" aria-label={win?.kind === "terminal" ? "New terminal" : "New session"} onClick={plus}>
           <IconPlus />
         </button>
+        {/* What the bar's second line and the rows under it said, behind one icon left of the details. */}
+        {win && <About st={st} win={win} l={cl} />}
         {/* The chat's details (artifact/ChatDetails.tsx), at the far right: a drawer from the right. The windows are the menu's (Windows · N). */}
         {win?.kind === "session" && <DetailsButton skey={winSessionKey(win)} open={details} onClick={() => openDetails(!details)} className="pIcon pDetailsBtn" />}
       </header>
@@ -393,6 +388,88 @@ export function Phone() {
       )}
       <Toast />
     </div>
+  );
+}
+
+// ---- the bar's About
+
+// A state that needs the person: its dot is the About icon's mark (an idle
+// or working chat, a clean file, a loading window have none).
+const MARKED = new Set<Look["dot"]>(["waiting", "disconnected", "ended", "dirty", "conflict", "error"]);
+
+function Mark({ dot }: { dot: Look["dot"] }) {
+  return MARKED.has(dot) ? <span className={"pMark dot " + dot} aria-hidden="true" /> : null;
+}
+
+/**
+ * The bar's About (docs/dun-acp.md "Phone"; Carl 2026-12-27: "why not use
+ * an icon next to the right sidebar icon instead of using two lines of
+ * crazy high padding items?"): one icon, left of the chat's details, whose
+ * menu says what the bar's second line and the rows under it said. On a
+ * chat: its agent @ host and state, its folder, what waits on you and Your
+ * asks N (plans/ChatAsks.tsx, the tab head's links); on another window,
+ * its one line. The icon's marks: the state's dot when it needs the
+ * person, the open asks' count.
+ */
+function About({ st, win, l }: { st: store.State; win: store.Win; l: Look }) {
+  if (win.kind !== "session") {
+    if (!l.sub) return null;
+    return <MoreMenu rows={[{ kind: "info", label: "", node: <span className="pAboutLine">{l.sub}</span> }]} icon={<IconAbout />} label={`About ${l.title}: ${l.sub}`} title={l.sub} name="About" badge={<Mark dot={l.dot} />} right />;
+  }
+  const skey = winSessionKey(win);
+  const word = l.dot in statusWord ? statusWord[l.dot as Status] : "";
+  const agent = agentLabel(st.hosts.find((h) => h.name === win.host)?.agents?.find((a) => a.name === win.agent), win.agent);
+  const rows: Row[] = [
+    {
+      kind: "info",
+      label: "",
+      node: (
+        <span className="pAboutWho">
+          <WinIdentIcon win={win} size={18} />
+          <span>
+            {agent} @ {win.host} · {word}
+          </span>
+        </span>
+      ),
+    },
+    { kind: "info", label: "", node: <span className="pAboutLine mono">{win.cwd}</span> },
+    {
+      kind: "info",
+      label: "",
+      node: (
+        <AskLayer where="phone bar: About's asks">
+          <WaitingLink skey={skey} />
+          <YourAsksLink skey={skey} />
+        </AskLayer>
+      ),
+    },
+  ];
+  return (
+    <MoreMenu
+      rows={rows}
+      icon={<IconAbout />}
+      label={`About this chat: ${agent} @ ${win.host}, ${word}, in ${win.cwd}`}
+      title="About this chat: its agent, folder, what waits on you and your asks"
+      name="About this chat"
+      badge={
+        <AskLayer where="phone bar: About's marks" fallback={<Mark dot={l.dot} />}>
+          <ChatMarks skey={skey} dot={l.dot} />
+        </AskLayer>
+      }
+      right
+    />
+  );
+}
+
+/** A chat's marks on About: the wait colour while anything of its waits on you, else its state's; the count of its open asks. */
+function ChatMarks({ skey, dot }: { skey: string; dot: Look["dot"] }) {
+  const waits = useWaitingCount(skey);
+  const asks = useYourAsksCount(skey);
+  return (
+    <>
+      {asks > 0 && <span className="pAboutN">{asks}</span>}
+      <Mark dot={waits > 0 ? "waiting" : dot} />
+    </>
   );
 }
 
@@ -605,6 +682,15 @@ function IconSearch() {
     <svg {...svg}>
       <circle cx="10.5" cy="10.5" r="6" />
       <path d="m15 15 5 5" />
+    </svg>
+  );
+}
+
+function IconAbout() {
+  return (
+    <svg {...svg}>
+      <circle cx="12" cy="12" r="9" />
+      <path d="M12 11v5M12 7.5v.01" />
     </svg>
   );
 }

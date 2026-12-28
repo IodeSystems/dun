@@ -1,0 +1,101 @@
+// @vitest-environment happy-dom
+// The phone's top bar is one row (Carl 2026-12-27: "The mobile header is
+// dumb, why not use an icon next to the right sidebar icon instead of
+// using two lines of crazy high padding items?"; docs/dun-acp.md "Phone"):
+// the menu, the title on one line, search, +, About, the chat's details at
+// the far right. The folder, the agent and its state, what waits on you
+// and Your asks are in About's menu, not a second line or rows under the
+// bar. happy-dom applies no stylesheet: the 44px row is phone.css's rule.
+
+import { readFileSync } from "node:fs";
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
+
+vi.mock("../tiles/SessionTile", () => ({
+  SessionTile: () => <div className="pComposerProbe">composer</div>,
+}));
+
+const store = await import("../store");
+const { newSession } = await import("../session");
+const { Phone } = await import("./Phone");
+
+const css = readFileSync("src/phone/phone.css", "utf8"); // vitest runs in desk/
+
+let host: HTMLDivElement;
+let root: Root;
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  host = document.createElement("div");
+  document.body.appendChild(host);
+  root = createRoot(host);
+});
+afterEach(() => {
+  act(() => root.unmount());
+  host.remove();
+  vi.useRealTimers();
+});
+
+const sessionWin = { id: "w1", kind: "session", host: "hz", workspace: "hz", agent: "dun", sessionId: "s1", cwd: "/home/sam/homelab-horizon" };
+
+function show(asking: boolean) {
+  const s = {
+    ...newSession("s1", "dun", "/home/sam/homelab-horizon", "hz"),
+    title: "Get the site ready for the launch on Friday",
+    connected: true,
+    items: [{ kind: "agent" as const, text: "hi" }],
+    ...(asking ? { ask: { method: "elicitation/create", params: { message: "Pick one" }, answer: () => {} } } : {}),
+  };
+  store.set({ host: "hz", hosts: [], conns: {}, sessions: { [s.key]: s } as any, wins: { w1: sessionWin } as any, mru: ["w1"], phone: true, switcher: false });
+  act(() => root.render(<Phone />));
+}
+
+const bar = () => [...host.querySelector(".pHead")!.children].map((e) => e.getAttribute("aria-label") ?? e.querySelector("button")?.getAttribute("aria-label") ?? e.textContent);
+
+describe("the phone's top bar", () => {
+  it("is one row: menu, the title alone, search, +, About, then the details at the far right", () => {
+    show(false);
+    const labels = bar();
+    expect(labels.length).toBe(6);
+    expect(labels[0]).toMatch(/^Menu/);
+    expect(labels[1]).toBe("Get the site ready for the launch on Friday: settings and usage");
+    expect(labels[2]).toBe("Search windows and sessions");
+    expect(labels[3]).toBe("New session");
+    expect(labels[4]).toMatch(/^About this chat: dun @ hz, idle, in \/home\/sam\/homelab-horizon$/);
+    expect(labels[5]).toMatch(/^This chat's details/);
+    // The title is one line: no path under it, no status dot or icon beside it.
+    const title = host.querySelector(".pHead .pTitle")!;
+    expect(title.children.length).toBe(1);
+    expect(host.querySelector(".pHead")!.textContent).not.toContain("/home/sam");
+    expect(host.querySelector(".pHead > .dot, .pHead > svg")).toBeNull();
+    // An idle chat's About has no mark.
+    expect(host.querySelector(".pHead .pMark")).toBeNull();
+  });
+
+  it("About's menu says the agent, its state and the folder", () => {
+    show(false);
+    const about = host.querySelector<HTMLButtonElement>("[aria-label^='About this chat']")!;
+    act(() => about.click());
+    const menu = host.querySelector(".pHead [role=menu]")!;
+    expect(menu.getAttribute("aria-label")).toBe("About this chat");
+    expect(menu.textContent).toContain("dun @ hz · idle");
+    expect(menu.textContent).toContain("/home/sam/homelab-horizon");
+  });
+
+  it("a chat waiting on you marks About with the wait dot", () => {
+    show(true);
+    expect(host.querySelector("[aria-label^='About this chat']")!.getAttribute("aria-label")).toContain("waiting on you");
+    expect(host.querySelector(".pHead .pMark.dot.waiting")).toBeTruthy();
+  });
+
+  it("is a 44px row plus the safe-area inset, with no gap and no border", () => {
+    const i = css.indexOf(".pHead {");
+    const rule = css.slice(i, css.indexOf("}", i));
+    expect(rule).toContain("height: calc(44px + env(safe-area-inset-top))");
+    expect(rule).toContain("gap: 0");
+    expect(rule).not.toMatch(/border|min-height: calc\(52px/);
+  });
+});

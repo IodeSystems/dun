@@ -18,7 +18,7 @@ import { SideNav } from "../nav/SideNav";
 import { resetFolds } from "../nav/fold";
 import { setFavoritesForTest } from "../nav/favorites";
 import { SessionTile } from "../tiles/SessionTile";
-import { resetChatAsksForTest } from "./ChatAsks";
+import { resetChatAsksForTest, WaitingLink } from "./ChatAsks";
 import { PlansWin } from "./PlansWin";
 import { AskCard } from "./AskCard";
 import { ArtifactWin } from "../artifact/ArtifactWin";
@@ -909,11 +909,13 @@ describe("on a phone", () => {
     });
   });
 
-  it("the thread shows no cards of its plans' asks: a line each, and the link, which opens the phone's queue filtered to it", () => {
+  it("the thread shows no cards of its plans' asks: a line each, no link above it; the bar's About link opens the phone's queue filtered to it", () => {
     setPlansForTest("hz", { plans: [planRow], asks: [askRow("text"), askRow("answer", { id: "pa_2" })] });
     act(() => root.render(<SessionTile skey="hz/dun/d0" />));
     expect(host.querySelector(".plOriginCards, .plAsk")).toBeNull();
     expect(host.querySelectorAll(".askLine")).toHaveLength(2);
+    expect(host.querySelector(".waitLink, .waitLine")).toBeNull(); // in the top bar's About menu (phone/Phone.tsx), not a row above the chat
+    act(() => root.render(<WaitingLink skey="hz/dun/d0" />)); // what About's menu draws
     const link = host.querySelector<HTMLButtonElement>(".waitLink")!;
     expect(link.textContent).toBe("2 waiting on you");
     act(() => link.click());

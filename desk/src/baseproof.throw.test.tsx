@@ -3,7 +3,7 @@
 // "Two layers"): every ask part a base surface draws or computes throws,
 // the side bar's ask sections, a session's tree, the tab head's links,
 // the chat's ask lines and its live request's card, the chat's details'
-// Needs you and its button's dot, the phone's count; the desk is whole all the same, on a laptop and a phone
+// Needs you and its button's dot, the phone's count and its bar's About marks; the desk is whole all the same, on a laptop and a phone
 // (testdesk.tsx, as baseproof.test.tsx with the layer absent): every
 // session still a row, Needs you its waiting one. A browser that kept the
 // removed Asks view's switch on (dun-acp.asksView) gets the desk too.
@@ -34,7 +34,7 @@ const held = () => [...new Set(rec.errors.items().map((e) => /^ask layer: (.+?):
 
 // Where each throw was held, on a laptop and on a phone.
 const LAPTOP = ["details: what needs you", "chat: a call to the person", "chat: a plan call", "chat: its ask lines", "chat: the answered asks", "chat: the calls' outcomes", "chat: the live request", "side bar: Overview", "side bar: Needs you", "side bar: a session's tree", "tab head"];
-const PHONE = ["details: what needs you", "chat: its asks' links", "chat: the live request", "phone: Waiting on you's count"];
+const PHONE = ["details: what needs you", "phone bar: About's marks", "chat: the live request", "phone: Waiting on you's count"];
 
 // Every gateway request: not here.
 globalThis.fetch = (async () => new Response("", { status: 404 })) as any;

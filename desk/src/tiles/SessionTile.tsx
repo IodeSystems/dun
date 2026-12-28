@@ -50,7 +50,7 @@ import { UpLink } from "./UpLink";
 import { AskCard, PermissionCard } from "../plans/AskCard";
 import { AskLayer, askSafe } from "../asklayer";
 import { liveAskOf, refreshPlans } from "../plans/plans";
-import { AskLine as AskLineOf, answerNotice as answerNoticeOf, autoTrace, callOutcomes as callOutcomesOf, callToPerson as callToPersonOf, changesPlans as changesPlansOf, resolvedAsks as resolvedAsksOf, openLiveQuestion, openWaiting, useChatAsks, WaitingLink, YourAsksLink, type ChatAskLine } from "../plans/ChatAsks";
+import { AskLine as AskLineOf, answerNotice as answerNoticeOf, autoTrace, callOutcomes as callOutcomesOf, callToPerson as callToPersonOf, changesPlans as changesPlansOf, resolvedAsks as resolvedAsksOf, openLiveQuestion, openWaiting, useChatAsks, type ChatAskLine } from "../plans/ChatAsks";
 import { isPersonAsk } from "../forms/form";
 
 const mac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
@@ -662,12 +662,6 @@ export function SessionTile({ skey, discussion, bare, about, pending, head }: { 
       }}
     >
       {dropping && <div className="dropHint">Drop to attach</div>}
-      {phone && !discussion && (
-        <AskLayer where="chat: its asks' links">
-          <WaitingLink skey={skey} />
-          <YourAsksLink skey={skey} />
-        </AskLayer>
-      )}
       {up.length > 0 && !discussion && <UpLink host={s.host} up={up} phone={phone} />}
       {subOf && !discussion && (
         <p className="subOf">
