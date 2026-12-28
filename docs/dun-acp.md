@@ -1749,7 +1749,11 @@ whole (`session.ts` `ToolPart`: text, diff, terminal) and the agent's
   of its own (on the phone, full screen). It shows the tool's name and
   title, status, start and time; its whole input and output, any diff
   unfolded; and the ACP updates that made it, folded under "ACP updates
-  (N)" (the last 30, `ToolCall.raw`).
+  (N)" (the last 30, `ToolCall.raw`): a row each, its number, "started"
+  (tool_call) or "update", and what it set (status, title, kind, content
+  by type with its size, locations, input and output sizes;
+  `tools/acprows.ts`); a row opens its JSON (Carl 2026-12-28: "need better
+  row renderers").
   - **Input** (Carl 2026-12-17: "see all of the arguments formatted";
     `tools/argfmt.ts`): a command is split as the shell splits it, each
     word as written (its quotes kept): the program and the bare words that

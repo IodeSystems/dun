@@ -36,3 +36,10 @@
 /* A sub-agent's own session window: the quiet way back to its parent (tools/maker.tsx). */
 .subOf { margin: 0; padding: var(--sp-2) var(--sp-4) 0; color: var(--faint); font-size: var(--fs-xs); flex: none; }
 .subOf .twMaker { margin-left: 0; }
+/* The ACP updates, a row each (ToolWin.tsx AcpRows): number, what, what it set. */
+.twAcp { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.twAcpRow { display: flex; gap: var(--sp-2); width: 100%; text-align: left; border: 0; background: transparent; padding: 2px 0; font-size: var(--fs-xs); color: var(--text-2); cursor: pointer; }
+.twAcpRow:hover { color: var(--text); }
+.twAcpN { color: var(--faint); min-width: 2ch; text-align: right; }
+.twAcpWhat { color: var(--muted); min-width: 7ch; }
+.twAcpParts { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

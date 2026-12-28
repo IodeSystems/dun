@@ -88,6 +88,12 @@ describe("the tool window", () => {
     expect(raw.getAttribute("aria-expanded")).toBe("false");
     expect(host.querySelector(".twRaw")).toBeNull();
     act(() => raw.click());
+    // A row each: what it is and what it set; a row opens its JSON.
+    const rows = [...host.querySelectorAll<HTMLButtonElement>(".twAcpRow")];
+    expect(rows.map((r) => r.querySelector(".twAcpWhat")!.textContent)).toEqual(["started", "update"]);
+    expect(rows[0].textContent).toContain('in_progress · title "Run the tests" · execute · input');
+    expect(host.querySelector(".twRaw")).toBeNull();
+    act(() => rows[1].click());
     expect(host.querySelector(".twRaw")!.textContent).toContain('"sessionUpdate": "tool_call_update"');
   });
 

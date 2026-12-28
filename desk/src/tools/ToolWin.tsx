@@ -17,6 +17,7 @@
 // output, Kill.
 
 import { useState, type ReactNode } from "react";
+import { acpRow } from "./acprows";
 import { sessionKey, setToolTitle } from "../hosts";
 import * as store from "../store";
 import type { Ask, ToolCall } from "../session";
@@ -254,7 +255,30 @@ function CallWin({ win }: { win: ToolWinProps }) {
         </span>
         ACP updates ({t.raw?.length ?? 0})
       </button>
-      {raw && <pre className="twPre twRaw mono">{(t.raw ?? []).map((u) => JSON.stringify(u, null, 2)).join("\n\n")}</pre>}
+      {raw && <AcpRows updates={t.raw ?? []} />}
     </div>
+  );
+}
+
+/** The ACP updates, one row each (acprows.ts): what it is and what it set; a row opens its JSON. */
+function AcpRows({ updates }: { updates: any[] }) {
+  const [open, setOpen] = useState<number | null>(null);
+  if (!updates.length) return <div className="muted">None kept.</div>;
+  return (
+    <ol className="twAcp" aria-label="ACP updates">
+      {updates.map((u, i) => {
+        const r = acpRow(u);
+        return (
+          <li key={i}>
+            <button type="button" className="twAcpRow" aria-expanded={open === i} onClick={() => setOpen(open === i ? null : i)}>
+              <span className="twAcpN">{i + 1}</span>
+              <span className="twAcpWhat">{r.what}</span>
+              <span className="twAcpParts">{r.parts.join(" · ")}</span>
+            </button>
+            {open === i && <pre className="twPre twRaw mono">{JSON.stringify(u, null, 2)}</pre>}
+          </li>
+        );
+      })}
+    </ol>
   );
 }
