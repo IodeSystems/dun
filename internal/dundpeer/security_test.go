@@ -5,7 +5,6 @@ import (
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
-	"encoding/json"
 	"errors"
 	"net/http"
 	"os"
@@ -351,7 +350,7 @@ func hubStream(t *testing.T, hub *testDund, to string, from ed25519.PublicKey) (
 	k := fwdKey{l: hl, s: hub.m.fwdNext.Add(1), ours: true}
 	q := newMsgQueue(fwdQueue)
 	hub.m.fwdPut(k, &fwdEnd{q: q})
-	if _, err := hl.Call(context.Background(), ReqFwdOpen, fwdOpenBody{From: keyString(from), S: k.s}); err != nil {
+	if _, err := ReqFwdOpen.Call(context.Background(), hl, fwdOpenBody{From: keyString(from), S: k.s}); err != nil {
 		hub.m.fwdDrop(k)
 		return nil, err
 	}
@@ -477,7 +476,7 @@ func TestInflightCap(t *testing.T) {
 	defer once.Do(func() { close(release) })
 	var running atomic.Int32
 	all := make(chan struct{}) // closed when b runs inflightMax at once
-	b.m.Handle("test.block", func(ctx context.Context, _ *Link, _ json.RawMessage) (any, error) {
+	b.m.Handle(testBlock.Handler(func(ctx context.Context, _ *Link, _ struct{}) (struct{}, error) {
 		if running.Add(1) == inflightMax {
 			close(all)
 		}
@@ -485,16 +484,16 @@ func TestInflightCap(t *testing.T) {
 		case <-release:
 		case <-ctx.Done():
 		}
-		return nil, nil
-	})
+		return struct{}{}, nil
+	}))
 	pair(t, a, b)
 	l := readyLink(t, a.m, "basalt")
-	if !l.Serves("test.block") {
+	if !l.Serves(testBlock) {
 		t.Fatal("ready, and b does not serve test.block")
 	}
 	errs := make(chan error, inflightMax)
 	for range inflightMax {
-		go func() { _, err := l.Call(context.Background(), "test.block", nil); errs <- err }()
+		go func() { _, err := testBlock.Call(context.Background(), l, struct{}{}); errs <- err }()
 	}
 	select {
 	case <-all:
@@ -503,14 +502,14 @@ func TestInflightCap(t *testing.T) {
 	case <-testwait.After(t):
 		t.Fatalf("b runs %d of %d", running.Load(), inflightMax)
 	}
-	if _, err := l.Call(context.Background(), "test.block", nil); err == nil || !strings.Contains(err.Error(), "running here") {
+	if _, err := testBlock.Call(context.Background(), l, struct{}{}); err == nil || !strings.Contains(err.Error(), "running here") {
 		t.Fatalf("one past the cap: %v", err)
 	}
 	// The cap is the peer's work: the link's own requests still run.
-	if _, err := l.Call(context.Background(), ReqHello, a.m.hello()); err != nil {
+	if _, err := ReqHello.Call(context.Background(), l, a.m.hello()); err != nil {
 		t.Fatalf("a hello with the work cap full: %v", err)
 	}
-	if _, err := l.Call(context.Background(), ReqPing, nil); err != nil {
+	if _, err := ReqPing.Call(context.Background(), l, struct{}{}); err != nil {
 		t.Fatalf("a ping with the work cap full: %v", err)
 	}
 	once.Do(func() { close(release) })

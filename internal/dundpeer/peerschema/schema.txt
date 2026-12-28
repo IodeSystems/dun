@@ -1,0 +1,96 @@
+# dundpeer's peer types (internal/dundpeer/registry.go).
+# Regenerate: DUN_UPDATE_GOLDEN=1 go test ./internal/dundpeer/peerschema/
+
+fwd.open: request, class control, reply cached
+  body: dundpeer.fwdOpenBody
+  reply: {}
+
+peer.hello: request, class hello, runs again
+  body: dundpeer.Hello
+  reply: dundpeer.Hello
+
+peer.list: request, class control, runs again
+  body: {}
+  reply: []dundpeer.HubPeer
+
+peer.ping: request, class control, runs again
+  body: {}
+  reply: dundpeer.Pong
+
+share.http: stream
+  head: hostshare.callHead
+  message "H: the owner's status and headers (JSON), first": hostshare.respHead
+  message "B: a piece of a body, either way": []byte (base64)
+  message "E: the caller's body is over": nothing
+
+share.list: request, class work, reply cached
+  body: {}
+  reply: []hostshare.listed
+
+st.open: request, class control, reply cached
+  body: dundpeer.stOpenBody
+  reply: {}
+
+struct dundpeer.fwdOpenBody
+  to string (omitempty)
+  from string (omitempty)
+  s uint64
+
+struct dundpeer.Hello
+  name string
+  build string
+  min int
+  max int
+  caps []string (omitempty)
+  candidates []dundpeer.Candidate (omitempty)
+  gen uint64 (omitempty)
+
+struct dundpeer.HubPeer
+  name string
+  key string
+
+struct dundpeer.Pong
+  pong bool
+
+struct hostshare.callHead
+  kind string
+  name string
+  method string
+  path string
+  query string (omitempty)
+  header map[string]string (omitempty)
+  zdr bool (omitempty)
+
+struct hostshare.respHead
+  status int
+  header map[string]string (omitempty)
+
+struct hostshare.listed
+  kind string
+  name string
+  models []string (omitempty)
+  capUSD float64 (omitempty)
+  zdr bool (omitempty)
+  zdrHow string (omitempty)
+  noZdrIds []string (omitempty)
+  blessed bool (omitempty)
+  blessedIds []string (omitempty)
+  today hostshare.Use
+
+struct dundpeer.stOpenBody
+  type string
+  s uint64
+  head json.RawMessage (any JSON) (omitempty)
+
+struct dundpeer.Candidate
+  kind string
+  addr string (omitempty)
+  via string (omitempty)
+  dialable bool
+
+struct hostshare.Use
+  usd float64
+  calls int
+  promptTokens int64 (omitempty)
+  completionTokens int64 (omitempty)
+  refused int (omitempty)

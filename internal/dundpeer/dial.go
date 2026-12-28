@@ -3,7 +3,6 @@ package dundpeer
 import (
 	"context"
 	"crypto/ed25519"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -76,13 +75,9 @@ func (m *Manager) connectVia(ctx context.Context, hub, target, fp string, onCode
 	if hl == nil || !hl.Up() {
 		return Peer{}, fmt.Errorf("%s is not a linked peer here (to go through a hub, link to it first)", hub)
 	}
-	b, err := hl.Call(ctx, ReqPeerList, struct{}{})
+	list, err := ReqPeerList.Call(ctx, hl, struct{}{})
 	if err != nil {
 		return Peer{}, fmt.Errorf("%s: %w", hub, err)
-	}
-	var list []HubPeer
-	if err := json.Unmarshal(b, &list); err != nil {
-		return Peer{}, err
 	}
 	var to ed25519.PublicKey
 	var names []string

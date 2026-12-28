@@ -90,7 +90,7 @@ func TestRelayEnforcesDesignLimitsStandingAndGatesAndReportsFullerMetrics(t *tes
 	}
 	l := eventuallyLink(t, a, "buddy")
 	secret := "payload-the-relay-must-never-report"
-	if _, err := l.Call(context.Background(), "test.echo", secret); err != nil {
+	if _, err := testEcho.Call(context.Background(), l, secret); err != nil {
 		t.Fatal(err)
 	}
 	var last error

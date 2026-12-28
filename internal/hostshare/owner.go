@@ -22,7 +22,7 @@ import (
 // The owner's side: share.list and share.http from its peers.
 
 // listHandler is share.list: the offers made to the asker.
-func (h *Host) listHandler(_ context.Context, l *dundpeer.Link, _ json.RawMessage) (any, error) {
+func (h *Host) listHandler(_ context.Context, l *dundpeer.Link, _ struct{}) ([]listed, error) {
 	caller := l.Peer().Name
 	self := h.peers.Name()
 	day := dayOf(h.now())
@@ -61,11 +61,7 @@ func (e errWithdrawn) Error() string {
 
 // httpHandler is share.http: one HTTP exchange with an offer, checked
 // here against the offer as it is now.
-func (h *Host) httpHandler(ctx context.Context, l *dundpeer.Link, raw json.RawMessage, s *dundpeer.Stream) error {
-	var hd callHead
-	if err := json.Unmarshal(raw, &hd); err != nil {
-		return fmt.Errorf("share.http: %w", err)
-	}
+func (h *Host) httpHandler(ctx context.Context, l *dundpeer.Link, hd callHead, s *dundpeer.Stream) error {
 	caller := l.Peer().Name
 	self := h.peers.Name()
 	o, ok := h.offer(hd.Kind, hd.Name)

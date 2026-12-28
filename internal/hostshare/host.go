@@ -175,8 +175,8 @@ func New(c Config) (*Host, error) {
 	if err := h.SyncSystem(); err != nil {
 		h.logf("dund: sharing: the system's log: %v", err)
 	}
-	c.Peers.Handle(ReqList, h.listHandler)
-	c.Peers.HandleStream(StreamHTTP, h.httpHandler)
+	c.Peers.Handle(ReqList.Handler(h.listHandler))
+	c.Peers.Handle(StreamHTTP.Handler(h.httpHandler))
 	return h, nil
 }
 

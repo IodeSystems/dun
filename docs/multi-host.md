@@ -159,8 +159,8 @@ later keeps the name it was recorded with.
 ### The link
 
 After the handshake the connection stays up as a `Link`. Either side sends
-requests on it (`Link.Call`), and `Manager.Handle(type, handler)` is where
-stage 2 adds its requests. Stage 1 has two:
+requests on it (a declared type's `Call`, "Request types" below), and
+`Manager.Handle` is where stage 2 adds its requests. Stage 1 has two:
 
 - `peer.hello` `{name, build, v}` (2a: `{name, build, min, max, caps,
   candidates}`, below): each side says it first, and it is
@@ -213,7 +213,7 @@ told which side to upgrade.
 ### Layers
 
 ```
-requests, replies, notices   Link.Call, Manager.Handle     (link.go)
+requests, replies, notices   the registry's types, Manager.Handle   (registry.go, link.go)
 the envelope (JSON)          Envelope                      (wire.go)
 sealing, per path            ChaCha20-Poly1305, counters   (seal.go)
 the handshake, per path      ed25519 signatures + X25519   (handshake.go)
@@ -404,7 +404,7 @@ any version.
 - **Ready** (2026-12-27): a link is usable once the peer answered this
   side's hello. The answer is the peer's hello, so from then on each side
   has the other's. `Up` is Ready and a current path; `Serves` is Ready and
-  the cap; `Call` (but hello) and `OpenStream` wait for Ready, the link's
+  the cap; a request's `Call` (but hello's) and a stream type's `Open` wait for Ready, the link's
   close or ctx. Ready stays closed across path changes. The keeper's "has a
   path" and `LinkedKeys` do not wait for it. Before, `Up` was true at
   attach and `Serves` at the peer's hello alone, so this side sent work
@@ -436,9 +436,50 @@ any version.
   With none, the link is up for hello only ("linked, needs upgrade"), and
   says which side: the one whose max is below the other's min.
 - `caps` is every request type the side serves (hello, ping; fwd.open and
-  peer.list on a hub; whatever `Manager.Handle` adds). `Link.Call` refuses
+  peer.list on a hub; whatever `Manager.Handle` adds). A `Call` refuses
   a type the peer does not serve before sending it (`ErrNotServed`). This
   replaces stage 1's "every request refused at another v".
+
+### Request types (built 2026-12-27)
+
+`internal/dundpeer/registry.go`; docs/notes/api-stack.md increment f;
+decisions.md "dundpeer's typed request registry". Each request and
+stream type is declared once, as a package var:
+
+- `NewRequest[Req, Resp](name, class, resend)`: the body and reply
+  structs, the class (`hello`: peer.hello alone, answered in the read
+  loop, no slot; `control`: the link's own, 16 at once; `work`: the
+  peer's, 64 at once) and the resend rule (`runs again`, or `reply
+  cached`: the kept reply answers a request sent again).
+- `NewStream[Head](name, messages)`: the head struct and the messages.
+- A name declared twice panics at init. A name the registry lacks (a
+  newer peer's type) is work with its reply cached, and is answered
+  "unknown request".
+- A caller sends by the type: `ReqPing.Call(ctx, l, struct{}{})`,
+  `StreamHTTP.Open(ctx, l, head)`; `l.Serves(t)` reads the caps. A server
+  registers `m.Handle(t.Handler(f))`; `f` gets the decoded body and
+  returns the reply struct.
+
+| type | class | resend | body | reply |
+|---|---|---|---|---|
+| peer.hello | hello | runs again | Hello | Hello |
+| peer.ping | control | runs again | {} | Pong `{pong}` |
+| peer.list | control | runs again | {} | []HubPeer |
+| fwd.open | control | reply cached | fwdOpenBody | {} |
+| st.open | control | reply cached | stOpenBody | {} |
+| share.list | work | reply cached | {} | []listed |
+| share.http | stream | | head callHead | messages H, B, E |
+
+`internal/dundpeer/peerschema`'s test renders the registry, each struct's
+JSON fields and types too, and compares it to its `schema.txt`: a changed
+type fails until it is regenerated (`DUN_UPDATE_GOLDEN=1 go test
+./internal/dundpeer/peerschema/`), so the change is a reviewed diff. The
+test imports each package that declares a type. The wire is pinned
+apart: `TestWireUnchangedForAnOldPeer` (dundpeer) plays a peer of the
+build before the registry on a sealed path, every frame both ways a
+literal; `TestWireUnchangedForShares` (hostshare) holds share.list's and
+share.http's frames. Notices (`link.*`, `fwd.data`, `st.data`, …) are not
+requests: they are not in the registry, and the wire tests pin them.
 - `dun dund peers` shows each peer's build and path, and marks the older
   side (by protocol, then by build version).
 
@@ -645,10 +686,11 @@ either → st.data  {s, own, n, d}      notice: one message; n counts them per d
 either → st.close {s, own, error}     notice: the stream is over ("" a clean end: EOF)
 ```
 
-- `Manager.HandleStream(type, h)` takes a type; it is said in hello's
-  caps beside the request types, so `Link.OpenStream` refuses a peer
-  that does not serve it before sending anything. The handler's return
-  closes the stream (nil cleanly, else its error to the opener).
+- A stream type is declared (`NewStream`, "Request types") and served by
+  `Manager.Handle(t.Handler(h))`; it is said in hello's caps beside the
+  request types, so its `Open` refuses a peer that does not serve it
+  before sending anything. The handler's return closes the stream (nil
+  cleanly, else its error to the opener).
 - `n` catches a frame lost with a path that dropped (notices are not
   resent): the stream closes with an error rather than handing its reader
   a hole. A link that goes down closes its streams.

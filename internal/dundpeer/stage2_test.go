@@ -137,13 +137,13 @@ func TestSealedLinkRefusesBadFrames(t *testing.T) {
 
 	// A sealed request is answered, sealed.
 	c, h := sealedDial(t, a, b)
-	if err := c.WriteMsg(sealedReq(h.path, 1, ReqHello, hello)); err != nil {
+	if err := c.WriteMsg(sealedReq(h.path, 1, ReqHello.Name(), hello)); err != nil {
 		t.Fatal(err)
 	}
 	if r, err := readReply(t, c, h.path, 1); err != nil || r.Error != "" {
 		t.Fatalf("a sealed hello: %+v %v", r, err)
 	}
-	ping := sealedReq(h.path, 2, ReqPing, nil)
+	ping := sealedReq(h.path, 2, ReqPing.Name(), nil)
 	if err := c.WriteMsg(ping); err != nil {
 		t.Fatal(err)
 	}
@@ -153,16 +153,16 @@ func TestSealedLinkRefusesBadFrames(t *testing.T) {
 
 	cases := map[string]func(c Conn, p *path){
 		"unsealed": func(c Conn, p *path) {
-			e, _ := json.Marshal(Envelope{ID: 2, Type: ReqPing})
+			e, _ := json.Marshal(Envelope{ID: 2, Type: ReqPing.Name()})
 			c.WriteMsg(e)
 		},
 		"tampered": func(c Conn, p *path) {
-			f := sealedReq(p, 2, ReqPing, nil)
+			f := sealedReq(p, 2, ReqPing.Name(), nil)
 			f[len(f)-3] ^= 1
 			c.WriteMsg(f)
 		},
 		"replayed": func(c Conn, p *path) {
-			f := sealedReq(p, 2, ReqPing, nil)
+			f := sealedReq(p, 2, ReqPing.Name(), nil)
 			c.WriteMsg(f)
 			if r, err := readReply(t, c, p, 2); err != nil || r.Error != "" {
 				t.Errorf("the first copy: %+v %v", r, err)
@@ -170,14 +170,14 @@ func TestSealedLinkRefusesBadFrames(t *testing.T) {
 			c.WriteMsg(f)
 		},
 		"reordered": func(c Conn, p *path) {
-			f1 := sealedReq(p, 2, ReqPing, nil)
-			f2 := sealedReq(p, 3, ReqPing, nil)
+			f1 := sealedReq(p, 2, ReqPing.Name(), nil)
+			f2 := sealedReq(p, 3, ReqPing.Name(), nil)
 			c.WriteMsg(f2)
 			c.WriteMsg(f1)
 		},
 		"reflected": func(c Conn, p *path) {
 			// b's own direction: sealed with the key for b → a.
-			e, _ := json.Marshal(Envelope{ID: 2, Type: ReqPing})
+			e, _ := json.Marshal(Envelope{ID: 2, Type: ReqPing.Name()})
 			rx := *p.rx // a copy: the test still reads b's frames with p.rx
 			c.WriteMsg(rx.seal(e))
 		},
@@ -185,7 +185,7 @@ func TestSealedLinkRefusesBadFrames(t *testing.T) {
 	for name, bad := range cases {
 		t.Run(name, func(t *testing.T) {
 			c, h := sealedDial(t, a, b)
-			if err := c.WriteMsg(sealedReq(h.path, 1, ReqHello, hello)); err != nil {
+			if err := c.WriteMsg(sealedReq(h.path, 1, ReqHello.Name(), hello)); err != nil {
 				t.Fatal(err)
 			}
 			if _, err := readReply(t, c, h.path, 1); err != nil {
@@ -226,7 +226,7 @@ func TestHelloReplyIsNotKept(t *testing.T) {
 	c, h := sealedDial(t, a, b)
 	var gens []uint64
 	for range 2 {
-		if err := c.WriteMsg(sealedReq(h.path, 1, ReqHello, a.m.hello())); err != nil {
+		if err := c.WriteMsg(sealedReq(h.path, 1, ReqHello.Name(), a.m.hello())); err != nil {
 			t.Fatal(err)
 		}
 		r, err := readReply(t, c, h.path, 1)
@@ -268,7 +268,7 @@ func TestNewerHelloSupersedesOneInFlight(t *testing.T) {
 			}
 			var e Envelope
 			_ = json.Unmarshal(pt, &e)
-			if e.Type == ReqHello && e.ID != 0 {
+			if e.Type == ReqHello.Name() && e.ID != 0 {
 				var bh Hello
 				_ = json.Unmarshal(e.Body, &bh)
 				return e, bh
@@ -321,7 +321,7 @@ func TestRefusedHelloIsSaidAgain(t *testing.T) {
 			}
 			var e Envelope
 			_ = json.Unmarshal(pt, &e)
-			if e.Type == ReqHello && e.ID != 0 {
+			if e.Type == ReqHello.Name() && e.ID != 0 {
 				return e
 			}
 		}
@@ -379,8 +379,8 @@ func TestPeerOnTheUnchangedWireLinks(t *testing.T) {
 		}
 	}
 	hello, _ := json.Marshal(old)
-	send(Envelope{ID: 1, Type: ReqPing})
-	send(Envelope{ID: 2, Type: ReqHello, Body: hello})
+	send(Envelope{ID: 1, Type: ReqPing.Name()})
+	send(Envelope{ID: 2, Type: ReqHello.Name(), Body: hello})
 
 	res := make(chan error, 1)
 	var pong, helloed, answered, served bool
@@ -412,15 +412,15 @@ func TestPeerOnTheUnchangedWireLinks(t *testing.T) {
 			helloed = true
 		case e.Re != 0:
 			t.Fatalf("a reply to nothing the test sent: %s", pt)
-		case e.Type == ReqHello && e.ID != 0:
+		case e.Type == ReqHello.Name() && e.ID != 0:
 			l := b.m.Link("anvil")
 			if l == nil || l.isReady() {
 				t.Fatalf("b's link before its hello is answered: %v", l)
 			}
 			go func() {
-				body, err := l.Call(context.Background(), "test.echo", "hi")
-				if err == nil && string(body) != `"hi"` {
-					err = errors.New("reply " + string(body))
+				body, err := testEcho.Call(context.Background(), l, "hi")
+				if err == nil && body != "hi" {
+					err = errors.New("reply " + body)
 				}
 				res <- err
 			}()
@@ -459,7 +459,7 @@ func TestForwardSecrecy(t *testing.T) {
 	a.m.Close()
 	c, h := sealedDial(t, a, b)
 	_ = c
-	rec := sealedReq(h.path, 1, ReqHello, a.m.hello()) // the recording
+	rec := sealedReq(h.path, 1, ReqHello.Name(), a.m.hello()) // the recording
 
 	// The attacker has both identity keys (as X25519, the only way they
 	// could take part in a key exchange) and the frame; the link's keys
@@ -487,7 +487,7 @@ func TestForwardSecrecy(t *testing.T) {
 	}
 	// Each path has its own keys: the same plaintext seals differently.
 	_, h2 := sealedDial(t, a, b)
-	rec2 := sealedReq(h2.path, 1, ReqHello, a.m.hello())
+	rec2 := sealedReq(h2.path, 1, ReqHello.Name(), a.m.hello())
 	if bytes.Equal(rec, rec2) {
 		t.Fatal("two paths sealed alike")
 	}
@@ -515,7 +515,7 @@ func hubTrio(t *testing.T) (a, hub, c *testDund) {
 func TestPairThroughHub(t *testing.T) {
 	a, hub, c := hubTrio(t)
 	secret := "the-payload-only-anvil-and-cobalt-read"
-	c.m.Handle("test.echo", func(_ context.Context, _ *Link, body json.RawMessage) (any, error) { return body, nil })
+	c.m.Handle(echoHandler)
 	c.m.helloAll()
 	var mu sync.Mutex
 	var seen bytes.Buffer
@@ -539,18 +539,18 @@ func TestPairThroughHub(t *testing.T) {
 	}
 	l := readyLink(t, a.m, "cobalt")
 	readyLink(t, c.m, "anvil")
-	if !l.Serves("test.echo") {
+	if !l.Serves(testEcho) {
 		t.Fatal("ready, and cobalt does not serve test.echo")
 	}
 	if k := l.PathKind(); k != KindHub {
 		t.Fatalf("path %q", k)
 	}
-	body, err := l.Call(context.Background(), "test.echo", secret)
-	if err != nil || !strings.Contains(string(body), secret) {
+	body, err := testEcho.Call(context.Background(), l, secret)
+	if err != nil || !strings.Contains(body, secret) {
 		t.Fatalf("echo through the hub: %s %v", body, err)
 	}
 	// c calls a too.
-	if _, err := linkOf(c.m, "anvil").Call(context.Background(), ReqPing, nil); err != nil {
+	if _, err := ReqPing.Call(context.Background(), linkOf(c.m, "anvil"), struct{}{}); err != nil {
 		t.Fatal(err)
 	}
 	mu.Lock()
@@ -678,7 +678,7 @@ func TestHubRefusesUnpaired(t *testing.T) {
 	stranger := newDund(t, "stranger") // paired with nobody
 	la := linkOf(a.m, "hub")
 	ctx := context.Background()
-	if _, err := la.Call(ctx, ReqFwdOpen, fwdOpenBody{To: keyString(stranger.m.id.Pub()), S: 999}); err == nil || !strings.Contains(err.Error(), "no peer with that key") {
+	if _, err := ReqFwdOpen.Call(ctx, la, fwdOpenBody{To: keyString(stranger.m.id.Pub()), S: 999}); err == nil || !strings.Contains(err.Error(), "no peer with that key") {
 		t.Fatalf("forward to a dund the hub is not paired with: %v", err)
 	}
 	if _, err := a.m.Connect(ctx, "hub/stranger", nil); err == nil || !strings.Contains(err.Error(), "links no peer") {
@@ -694,7 +694,7 @@ func TestHubRefusesUnpaired(t *testing.T) {
 	// The rate limit: fwdOpensMax a minute.
 	var last error
 	for range fwdOpensMax + 1 {
-		_, last = la.Call(ctx, ReqFwdOpen, fwdOpenBody{To: "nobody", S: 1})
+		_, last = ReqFwdOpen.Call(ctx, la, fwdOpenBody{To: "nobody", S: 1})
 	}
 	if last == nil || !strings.Contains(last.Error(), "too many") {
 		t.Fatalf("past the rate limit: %v", last)
@@ -786,7 +786,7 @@ func TestBothDialOneLinkRemains(t *testing.T) {
 			}) {
 				t.Fatalf("timed out after %s waiting for one link, one path, the same on both sides", testwait.Limit)
 			}
-			if _, err := la.Call(context.Background(), ReqPing, nil); err != nil {
+			if _, err := ReqPing.Call(context.Background(), la, struct{}{}); err != nil {
 				t.Fatal(err)
 			}
 			if linkOf(a.m, "basalt") == la && linkOf(b.m, "anvil") == lb &&
@@ -843,14 +843,14 @@ func TestNetworkChangeLosesNoRequest(t *testing.T) {
 	b := newDund(t, "basalt")
 	var runs atomic.Int32
 	release := make(chan struct{})
-	b.m.Handle("test.slow", func(context.Context, *Link, json.RawMessage) (any, error) {
+	b.m.Handle(testSlow.Handler(func(context.Context, *Link, string) (string, error) {
 		runs.Add(1)
 		<-release
 		return "done", nil
-	})
+	}))
 	pair(t, a, b)
 	l := readyLink(t, a.m, "basalt")
-	if !l.Serves("test.slow") {
+	if !l.Serves(testSlow) {
 		t.Fatal("ready, and b does not serve test.slow")
 	}
 
@@ -859,9 +859,9 @@ func TestNetworkChangeLosesNoRequest(t *testing.T) {
 	hole.drop.Store(true)
 	res := make(chan error, 1)
 	go func() {
-		body, err := l.Call(context.Background(), "test.slow", strings.Repeat("x", 2*bigFrame))
-		if err == nil && !strings.Contains(string(body), "done") {
-			err = errors.New("reply " + string(body))
+		body, err := testSlow.Call(context.Background(), l, strings.Repeat("x", 2*bigFrame))
+		if err == nil && !strings.Contains(body, "done") {
+			err = errors.New("reply " + body)
 		}
 		res <- err
 	}()

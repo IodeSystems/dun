@@ -186,7 +186,7 @@ func (h *Host) proxy(w http.ResponseWriter, r *http.Request, hd callHead, host s
 	}
 	hd.Method, hd.Query, hd.Header = r.Method, r.URL.RawQuery, pick(r.Header.Get, reqHeaders)
 	ctx := r.Context()
-	s, err := l.OpenStream(ctx, StreamHTTP, hd)
+	s, err := StreamHTTP.Open(ctx, l, hd)
 	if err != nil {
 		h.failCall(w, host, err)
 		return
@@ -308,7 +308,7 @@ func (h *Host) latencyTo(ctx context.Context, l *dundpeer.Link, name string) (fl
 		return c.ms, nil
 	}
 	start := time.Now()
-	_, err := l.Call(ctx, dundpeer.ReqPing, struct{}{})
+	_, err := dundpeer.ReqPing.Call(ctx, l, struct{}{})
 	c = latency{ms: float64(time.Since(start).Microseconds()) / 1000, at: time.Now()}
 	if err != nil {
 		c.err = err.Error()
@@ -334,13 +334,8 @@ func (h *Host) received(ctx context.Context, p dundpeer.Status, used map[string]
 		out.Error = p.Name + "'s dun does not share (an older build)"
 		return out
 	}
-	raw, err := l.Call(ctx, ReqList, struct{}{})
+	ls, err := ReqList.Call(ctx, l, struct{}{})
 	if err != nil {
-		out.Error = err.Error()
-		return out
-	}
-	var ls []listed
-	if err := json.Unmarshal(raw, &ls); err != nil {
 		out.Error = err.Error()
 		return out
 	}
@@ -482,13 +477,11 @@ func (h *Host) serveUseProvider(w http.ResponseWriter, r *http.Request, host, na
 			http.Error(w, strings.TrimPrefix(strings.TrimPrefix(err.Error(), "offline: "), "not paired: "), status)
 			return
 		}
-		raw, err := l.Call(r.Context(), ReqList, struct{}{})
+		ls, err := ReqList.Call(r.Context(), l, struct{}{})
 		if err != nil {
 			http.Error(w, host+": "+err.Error(), http.StatusBadGateway)
 			return
 		}
-		var ls []listed
-		_ = json.Unmarshal(raw, &ls)
 		found := false
 		for _, x := range ls {
 			if x.Kind == KindProvider && x.Name == name {

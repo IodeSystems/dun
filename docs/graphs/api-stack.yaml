@@ -424,8 +424,8 @@ nodes:
       this host's processes (/p/, /m/) and the gateway's control API
       (/share/).
     source:
-      - {file: internal/hostshare/host.go, text: "c.Peers.Handle(ReqList, h.listHandler)"}
-      - {file: internal/hostshare/wire.go, text: "StreamHTTP = \"share.http\""}
+      - {file: internal/hostshare/host.go, text: "c.Peers.Handle(ReqList.Handler(h.listHandler))"}
+      - {file: internal/hostshare/wire.go, text: "StreamHTTP = dundpeer.NewStream[callHead](\"share.http\""}
       - {file: internal/hostshare/user.go, text: "/share/…"}
     artifacts:
       - {type: doc, target: "docs/multi-host.md#sharing-providers-and-mcp-servers-built-2026-12-15", title: "Sharing providers and MCP servers",
@@ -455,15 +455,16 @@ nodes:
       version 3), sealing (ChaCha20-Poly1305 per direction), the Envelope
       {id, re, type, body, error, more}, paths and candidates, the keeper,
       Ready, peer.hello (caps, versions, gen), peer.ping, the inflight and
-      control caps, the reply cache, Link.Call (sent again on a new path,
-      same id) and streams (st.*, closed on a lost path). Stays whole.
+      control caps, the reply cache, a request (sent again on a new path,
+      same id) and streams (st.*, closed on a lost path). Stays whole; it
+      reads each type's class and resend rule from the registry (f).
     source:
-      - {file: internal/dundpeer/link.go, symbol: Call}
+      - {file: internal/dundpeer/link.go, symbol: call}
       - {file: internal/dundpeer/link.go, symbol: Ready}
       - {file: internal/dundpeer/link.go, symbol: Serves}
       - {file: internal/dundpeer/link.go, symbol: dispatch}
       - {file: internal/dundpeer/manager.go, text: "func (m *Manager) ServeHTTP("}
-      - {file: internal/dundpeer/manager.go, text: "func (m *Manager) Handle(typ string, h Handler)"}
+      - {file: internal/dundpeer/manager.go, text: "func (m *Manager) Handle(h Handler)"}
     artifacts:
       - {type: decision, target: "docs/decisions.md#the-peer-link-ready-a-control-plane-one-hello-sender-carl-2026-12-27", title: "The peer link: Ready, a control plane, one hello sender",
          relevance: "the link's own setup and control requests were just separated from the peer's work", implies: "peer.list stays a link request (control, runs again); the registry declares each type's class and resend rule"}
@@ -471,22 +472,22 @@ nodes:
          relevance: "the registry changes no frame", implies: "an old dund links and calls as today; a stream has a stream's limits (closed with its path, resumed by seq)"}
   - id: peerReqs
     kind: service
-    status: changed
-    phase: f
+    status: current
     group: dund to dund
     title: "The peer's request types"
     summary: >-
-      peer.list and fwd.open (a hub), st.open (a stream), share.list and
-      share.http (hostshare), test.*; Stage 2b's session and engine calls
-      are planned. Each a string type and a Go struct body, registered by
-      Manager.Handle; the link's control map and runsAgain name some of
-      them again. Change: each is declared once in the registry
-      (peerRegistry, f); the wire is unchanged.
+      peer.hello and peer.ping (every dund), peer.list and fwd.open (a
+      hub), st.open (a stream), share.list and share.http (hostshare); the
+      tests' test.* in their own binaries; Stage 2b's session and engine
+      calls are planned. Before f: each a string type and a Go struct
+      body, registered by Manager.Handle, the link's control map and
+      runsAgain naming some of them again. Since f (2026-12-27): each a
+      declared type in the registry (peerRegistry); the wire is unchanged.
     source:
-      - {file: internal/dundpeer/forward.go, text: "ReqFwdOpen  = \"fwd.open\""}
-      - {file: internal/dundpeer/forward.go, text: "ReqPeerList = \"peer.list\""}
-      - {file: internal/dundpeer/stream.go, text: "ReqStreamOpen = \"st.open\""}
-      - {file: internal/hostshare/wire.go, text: "ReqList    = \"share.list\""}
+      - {file: internal/dundpeer/forward.go, text: "ReqFwdOpen  = NewRequest[fwdOpenBody, struct{}](\"fwd.open\""}
+      - {file: internal/dundpeer/forward.go, text: "ReqPeerList = NewRequest[struct{}, []HubPeer](\"peer.list\""}
+      - {file: internal/dundpeer/stream.go, text: "ReqStreamOpen = NewRequest[stOpenBody, struct{}](\"st.open\""}
+      - {file: internal/hostshare/wire.go, text: "ReqList    = dundpeer.NewRequest[struct{}, []listed](\"share.list\""}
     artifacts:
       - {type: doc, target: "docs/multi-host.md#stage-2b-planned-addressing-and-forwarding-sessions", title: "Stage 2b: addressing and forwarding sessions",
          relevance: "the calls that would grow the peer API most are not built yet", implies: "their bulk is proto Commands and Events: one link stream type carries them, with proto as the schema (g)"}
@@ -773,9 +774,8 @@ nodes:
          relevance: "a mutation in a batch must not run before a call made before it", implies: "the batcher's tick is correct for mutations; the slow ones go alone so nothing waits on them"}
   - id: peerRegistry
     kind: service
-    status: added
-    phase: f
-    group: Proposed
+    status: current
+    group: dund to dund
     title: "dundpeer's typed request registry and its schema test"
     summary: >-
       Each request or stream type declared once: its name, its Go request
@@ -784,7 +784,7 @@ nodes:
       map and runsAgain read it; Manager.Handle takes a declared type; caps
       stay each handled type. A test renders the registry and compares it
       to a committed file. No wire change. No gat in dund: the dun binary
-      is dund, the engine and dun acp. As built (f): registry.go,
+      is dund, the engine and dun acp. Built 2026-12-27 (f): registry.go,
       NewRequest[Req, Resp](name, class, resend) and NewStream[Head](name,
       messages), each a package var; a name declared twice panics at
       init. peer.hello has a third class, hello: answered in the read
@@ -795,9 +795,16 @@ nodes:
       package that declares a type) and its schema.txt. The wire stays:
       TestWireUnchangedForAnOldPeer and TestWireUnchangedForShares hold
       the frames of 86dc6b0f as literals.
+    source:
+      - {file: internal/dundpeer/registry.go, symbol: NewRequest}
+      - {file: internal/dundpeer/registry.go, symbol: NewStream}
+      - {file: internal/dundpeer/registry.go, symbol: policy}
+      - {file: internal/dundpeer/peerschema/schema_test.go, symbol: TestSchemaCommitted}
     artifacts:
-      - {type: code, target: "internal/dundpeer/link.go#runsAgain", title: "runsAgain and control: the policy keyed by type",
-         relevance: "the link's per-type policy is in two maps beside the handlers", implies: "one declaration per type holds its structs and its policy; the schema test sees a change"}
+      - {type: code, target: "internal/dundpeer/registry.go#policy", title: "policy: a type's class and resend rule (was runsAgain and control in link.go)",
+         relevance: "the link's per-type policy was in two maps beside the handlers", implies: "one declaration per type holds its structs and its policy; the schema test sees a change"}
+      - {type: decision, target: "docs/decisions.md#dundpeers-typed-request-registry-api-stack-f-2026-12-27", title: "dundpeer's typed request registry",
+         relevance: "the choices the plan left open", implies: "hello has its own class; a type the registry lacks is work with its reply cached"}
   - id: peerProto
     kind: service
     status: added
@@ -939,8 +946,8 @@ edges:
     kind: calls
     status: current
     wire:
-      - {file: internal/hostshare/host.go, text: "c.Peers.Handle(ReqList, h.listHandler)"}
-      - {file: internal/dundpeer/manager.go, text: "func (m *Manager) Handle(typ string, h Handler)"}
+      - {file: internal/hostshare/host.go, text: "c.Peers.Handle(ReqList.Handler(h.listHandler))"}
+      - {file: internal/dundpeer/manager.go, text: "func (m *Manager) Handle(h Handler)"}
   # dund to dund
   - from: dundWeb
     to: peerLink
@@ -955,14 +962,14 @@ edges:
     status: current
     wire:
       - {file: internal/dundpeer/link.go, symbol: dispatch}
-      - {file: internal/dundpeer/forward.go, text: "ReqFwdOpen  = \"fwd.open\""}
+      - {file: internal/dundpeer/forward.go, text: "ReqFwdOpen  = NewRequest[fwdOpenBody, struct{}](\"fwd.open\""}
   - from: dundrelay
     to: peerLink
     kind: uses
     status: current
     wire:
       - {file: internal/dundrelay/relay.go, text: "dundpeer.Open(dundpeer.Config{"}
-      - {file: internal/dundpeer/link.go, symbol: Call}
+      - {file: internal/dundpeer/link.go, symbol: call}
   # proposed
   - from: gwAcp
     to: hostHub
@@ -1105,6 +1112,19 @@ edges:
     label: "the ACP method or route on NoAPI"
     wire:
       - {file: desk/src/store.ts, text: "request(\"_dunacp/session/delete\""}
-  - {from: peerLink, to: peerRegistry, kind: reads, status: added, phase: f, label: "dispatch: class and resend rule by type"}
-  - {from: peerRegistry, to: peerReqs, kind: uses, status: added, phase: f, label: "declares each type"}
-  - {from: peerLink, to: peerProto, kind: calls, status: added, phase: g, label: "OpenStream: proto frames"}
+  - from: peerLink
+    to: peerRegistry
+    kind: reads
+    status: current
+    label: "dispatch: class and resend rule by type"
+    wire:
+      - {file: internal/dundpeer/link.go, text: "class, resend := policy(e.Type)"}
+  - from: peerRegistry
+    to: peerReqs
+    kind: uses
+    status: current
+    label: "declares each type"
+    wire:
+      - {file: internal/dundpeer/registry.go, symbol: NewRequest}
+      - {file: internal/dundpeer/forward.go, text: "ReqPeerList = NewRequest[struct{}, []HubPeer](\"peer.list\""}
+  - {from: peerLink, to: peerProto, kind: calls, status: added, phase: g, label: "the proto stream type's Open: proto frames"}

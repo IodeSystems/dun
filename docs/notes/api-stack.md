@@ -2,8 +2,8 @@
 
 source: Carl 2026-12-27, the brief for the architecture review of the API
 stack; the review (ARC-2, 11 findings) and Carl's answer to it. Read on
-dev at 98bfe962; gwag read at 903fdd7b. Increments a to d are built,
-and e in part (below).
+dev at 98bfe962; gwag read at 903fdd7b. Increments a to d and f are
+built, and e in part (below).
 
 Carl: "We have a client server API, and we love typed and batched API
 calls - I figured we would use trust link for transport and gwag/gat for
@@ -54,7 +54,7 @@ until increment b (gwag v2.12.0, 2026-12-27).
 | dunctl → engine harness | JSON line `{id, method, token, session, params, timeout_ms}` → `{v, id, result\|error}` | unix socket 0600 | a token per caller (role) | Go | — | — | internal/ctl |
 | agents → the gateway's tools | MCP Streamable HTTP (`/sys/mcp`, `/sys/structure/mcp`, `/msg/mcp`); mcpx methods | HTTP on the gateway; the mcpx unix socket (`DUN_CTL`) | a per-session secret (Bearer); a per-process token | MCP | — | MCP's | internal/acpgw/sysmcp.go, msg.go, mcpx.go |
 | dund → tools | MCP (one connection per server, shared by engines); mcp.* on dund's mcp socket | stdio/HTTP to servers; unix socket | named API token, SO_PEERCRED | MCP | — | — | internal/dund/mcpgw.go, mcpsock.go; internal/mcpx |
-| dund ↔ dund | dundpeer Envelope `{id, re, type, body, error, more}`: `hs.*` (v3) in the clear, then sealed (ChaCha20-Poly1305 per direction) | WebSocket `/peer` on dund's HTTP listener; a hub's `fwd.*`; the dund relay | ed25519 keys paired by a short code; a signed transcript per connection | a type string and a Go struct per call; `caps` in peer.hello | none: one `Link.Call` each; 64 work slots, 16 control | `st.*` streams; `more` replies | internal/dundpeer; internal/dundcli/web.go; internal/dundrelay |
+| dund ↔ dund | dundpeer Envelope `{id, re, type, body, error, more}`: `hs.*` (v3) in the clear, then sealed (ChaCha20-Poly1305 per direction) | WebSocket `/peer` on dund's HTTP listener; a hub's `fwd.*`; the dund relay | ed25519 keys paired by a short code; a signed transcript per connection | a type string and a Go struct per call; `caps` in peer.hello (since f: each a declared type, registry.go, snapshot-tested) | none: one call each; 64 work slots, 16 control | `st.*` streams; `more` replies | internal/dundpeer; internal/dundcli/web.go; internal/dundrelay |
 | dund → a peer's provider or MCP server | `share.list` (request), `share.http` (one HTTP exchange in a stream: H, B, E messages) | the peer link | the owner's offer check per call | by hand | — | the stream | internal/hostshare |
 
 Not found: a `/events` route. The desk's live updates are the ACP
@@ -388,6 +388,18 @@ older host or through an older gateway, an old dund peer.
   control map and resend rule read from it, Manager.Handle taking a
   declared type, the schema snapshot test and its committed file. No wire
   change: the types, bodies and caps are as they are. No gwag change.
+  Built 2026-12-27 (internal/dundpeer registry.go, peerschema;
+  docs/multi-host.md "Request types"; decisions.md "dundpeer's typed
+  request registry"): `NewRequest[Req, Resp](name, class, resend)` and
+  `NewStream[Head](name, messages)`, package vars; peer.hello has its own
+  class, hello (no slot); a name the registry lacks is work, its reply
+  cached. Callers send by the type (`Request.Call`, `StreamType.Open`);
+  `Link.Call`, `OpenStream` and `HandleStream` went (no caller outside
+  dundpeer needed them). The snapshot: peerschema's test and schema.txt,
+  `DUN_UPDATE_GOLDEN=1 go test ./internal/dundpeer/peerschema/`. The
+  wire proof: TestWireUnchangedForAnOldPeer and
+  TestWireUnchangedForShares, literals committed and passing before the
+  registry.
 - **g. Stage 2b on a proto link stream** (when Stage 2b is built; the
   stream type is declared in the registry). No gwag change.
 - **h. Retire.** An old route, ACP push, ACP method or peer type goes when

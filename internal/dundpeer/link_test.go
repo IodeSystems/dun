@@ -25,14 +25,14 @@ func TestRequestWaitsForHello(t *testing.T) {
 	}
 	res := make(chan error, 1)
 	l := newLink(d.m, pub, []byte("sid"), []byte("peer"))
-	go func() { _, err := l.handle(Envelope{Type: ReqPing}); res <- err }()
+	go func() { _, err := l.handle(Envelope{Type: ReqPing.Name()}); res <- err }()
 	l.setHello(d.m.hello())
 	if err := recvErr(t, res); err != nil {
 		t.Fatalf("ping before hello: %v", err)
 	}
 
 	l2 := newLink(d.m, pub, []byte("sid2"), []byte("peer2"))
-	go func() { _, err := l2.handle(Envelope{Type: ReqPing}); res <- err }()
+	go func() { _, err := l2.handle(Envelope{Type: ReqPing.Name()}); res <- err }()
 	l2.Close()
 	if err := recvErr(t, res); err == nil {
 		t.Fatal("ping with no hello was answered after the link closed")
@@ -51,7 +51,7 @@ func TestReadyWaitsForThisSidesHello(t *testing.T) {
 	defer once.Do(func() { close(release) })
 	tap := func(pt []byte) {
 		var e Envelope
-		if json.Unmarshal(pt, &e) == nil && e.Type == ReqHello && e.ID != 0 {
+		if json.Unmarshal(pt, &e) == nil && e.Type == ReqHello.Name() && e.ID != 0 {
 			<-release
 		}
 	}
@@ -70,7 +70,7 @@ func TestReadyWaitsForThisSidesHello(t *testing.T) {
 		t.Fatalf("usable before b answered a's hello: up %v, serves %v, ready %v", l.Up(), l.Serves(ReqPing), l.isReady())
 	}
 	res := make(chan error, 1)
-	go func() { _, err := l.Call(context.Background(), ReqPing, nil); res <- err }()
+	go func() { _, err := ReqPing.Call(context.Background(), l, struct{}{}); res <- err }()
 	once.Do(func() { close(release) })
 	select {
 	case <-l.Ready():
@@ -94,12 +94,12 @@ func TestReadyWaitsForThisSidesHello(t *testing.T) {
 // relay test saw). It is refused; the next dial takes a new id.
 func TestStaleLinkIDDoesNotReuseThePeersRepliesByID(t *testing.T) {
 	a, b := newDund(t, "a"), newDund(t, "b")
-	b.m.Handle("test.echo", func(_ context.Context, _ *Link, body json.RawMessage) (any, error) { return body, nil })
+	b.m.Handle(echoHandler)
 	pair(t, a, b)
 	l := readyLink(t, a.m, "b")
 	readyLink(t, b.m, "a")
 	for i := 0; i < 8; i++ { // b keeps these replies by id
-		if _, err := l.Call(context.Background(), "test.echo", "old"); err != nil {
+		if _, err := testEcho.Call(context.Background(), l, "old"); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -120,7 +120,7 @@ func TestStaleLinkIDDoesNotReuseThePeersRepliesByID(t *testing.T) {
 	if err == nil { // what the refusal prevents: the new link's echo answered with an old reply
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second) // testlint:timer a diagnostic call after the failure, for its message
 		defer cancel()
-		body, cerr := a.m.Link("b").Call(ctx, "test.echo", "new")
+		body, cerr := testEcho.Call(ctx, a.m.Link("b"), "new")
 		t.Fatalf("a path handshaken on a closed link's id was put on a new link; its echo: %s %v", body, cerr)
 	}
 	if !errors.Is(err, errLinkIDRetired) {

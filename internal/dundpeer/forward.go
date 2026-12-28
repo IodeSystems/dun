@@ -36,11 +36,16 @@ import (
 // the far end holds each hub to the same (fwdTake), whatever opener the
 // hub names. A message on a stream is at most maxFwdData.
 
+// The hub's requests (registry.go): fwd.open opens a forwarded stream;
+// peer.list is the hub's linked peers, for pairing through it.
+var (
+	ReqFwdOpen  = NewRequest[fwdOpenBody, struct{}]("fwd.open", ClassControl, ReplyCached)
+	ReqPeerList = NewRequest[struct{}, []HubPeer]("peer.list", ClassControl, RunsAgain)
+)
+
 const (
-	ReqFwdOpen  = "fwd.open"
-	ReqPeerList = "peer.list"
-	fwdData     = "fwd.data"
-	fwdClose    = "fwd.close"
+	fwdData  = "fwd.data"
+	fwdClose = "fwd.close"
 
 	fwdOpensMax   = 30
 	fwdStreamsMax = 16
@@ -213,47 +218,43 @@ func (m *Manager) fwdAllow(key string) error {
 
 // fwdOpenHandler is fwd.open on l: from the opener (to), on the hub; or
 // from the hub (from), on the far end.
-func (m *Manager) fwdOpenHandler(ctx context.Context, l *Link, body json.RawMessage) (any, error) {
-	var b fwdOpenBody
-	if err := json.Unmarshal(body, &b); err != nil {
-		return nil, err
-	}
+func (m *Manager) fwdOpenHandler(ctx context.Context, l *Link, b fwdOpenBody) (struct{}, error) {
 	if b.From != "" {
 		return m.fwdTake(l, b)
 	}
 	if err := m.fwdAllow(l.key); err != nil {
-		return nil, err
+		return struct{}{}, err
 	}
 	if b.To == l.key {
-		return nil, errors.New("fwd.open: to yourself")
+		return struct{}{}, errors.New("fwd.open: to yourself")
 	}
 	if _, ok := m.peerByKey(b.To); !ok {
-		return nil, errors.New("fwd.open: no peer with that key here")
+		return struct{}{}, errors.New("fwd.open: no peer with that key here")
 	}
 	m.mu.Lock()
 	tl := m.links[b.To]
 	m.mu.Unlock()
 	if tl == nil || !tl.Up() {
-		return nil, errors.New("fwd.open: that peer is not linked here now")
+		return struct{}{}, errors.New("fwd.open: that peer is not linked here now")
 	}
 	if !tl.Serves(ReqFwdOpen) {
-		return nil, errors.New("fwd.open: that peer takes no forwarded streams")
+		return struct{}{}, errors.New("fwd.open: that peer takes no forwarded streams")
 	}
 	in := fwdKey{l: l, s: b.S, ours: false}
 	out := fwdKey{l: tl, s: m.fwdNext.Add(1), ours: true}
 	m.fwdMu.Lock()
 	if m.fwd[in] != nil {
 		m.fwdMu.Unlock()
-		return nil, errors.New("fwd.open: that stream id is open")
+		return struct{}{}, errors.New("fwd.open: that stream id is open")
 	}
 	m.fwd[in] = &fwdEnd{other: &out, opener: l.key, counted: true}
 	m.fwd[out] = &fwdEnd{other: &in, opener: l.key}
 	m.fwdMu.Unlock()
 	cctx, cancel := context.WithTimeout(ctx, hsWait)
 	defer cancel()
-	if _, err := tl.Call(cctx, ReqFwdOpen, fwdOpenBody{From: l.key, S: out.s}); err != nil {
+	if _, err := ReqFwdOpen.Call(cctx, tl, fwdOpenBody{From: l.key, S: out.s}); err != nil {
 		m.fwdDrop(in)
-		return nil, fmt.Errorf("%s: %w", tl.Peer().Name, err)
+		return struct{}{}, fmt.Errorf("%s: %w", tl.Peer().Name, err)
 	}
 	return struct{}{}, nil
 }
@@ -267,21 +268,21 @@ func (m *Manager) fwdOpenHandler(ctx context.Context, l *Link, body json.RawMess
 // hub chooses: the opens a minute and streams at once (fwdAllow), the
 // handshakes under way (hsAcquire), and the pairing rate limit and
 // pending pairings. The handshake must be from b.From's key.
-func (m *Manager) fwdTake(hub *Link, b fwdOpenBody) (any, error) {
+func (m *Manager) fwdTake(hub *Link, b fwdOpenBody) (struct{}, error) {
 	from := (Peer{Key: b.From}).PubKey()
 	if from == nil {
-		return nil, errors.New("fwd.open: a bad key")
+		return struct{}{}, errors.New("fwd.open: a bad key")
 	}
 	if from.Equal(m.self().Pub()) {
-		return nil, errors.New("fwd.open: that is this dund")
+		return struct{}{}, errors.New("fwd.open: that is this dund")
 	}
 	who := "far " + hub.key
 	if err := m.fwdAllow(who); err != nil {
-		return nil, err
+		return struct{}{}, err
 	}
 	host := "via " + hub.key
 	if !m.hsAcquire(host) {
-		return nil, errors.New("fwd.open: too many peer handshakes under way")
+		return struct{}{}, errors.New("fwd.open: too many peer handshakes under way")
 	}
 	k := fwdKey{l: hub, s: b.S, ours: false}
 	q := newMsgQueue(fwdQueue)
@@ -289,7 +290,7 @@ func (m *Manager) fwdTake(hub *Link, b fwdOpenBody) (any, error) {
 	if m.fwd[k] != nil {
 		m.fwdMu.Unlock()
 		m.hsRelease(host)
-		return nil, errors.New("fwd.open: that stream id is open")
+		return struct{}{}, errors.New("fwd.open: that stream id is open")
 	}
 	m.fwd[k] = &fwdEnd{q: q, opener: who, counted: true}
 	m.fwdMu.Unlock()
@@ -305,7 +306,7 @@ func (m *Manager) fwdTake(hub *Link, b fwdOpenBody) (any, error) {
 
 // peerListHandler is peer.list: this dund's linked peers but the asker,
 // for pairing through it (connect <hub>/<peer>).
-func (m *Manager) peerListHandler(_ context.Context, l *Link, _ json.RawMessage) (any, error) {
+func (m *Manager) peerListHandler(_ context.Context, l *Link, _ struct{}) ([]HubPeer, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	out := []HubPeer{}
@@ -371,7 +372,7 @@ func (t fwdTransport) Dial(ctx context.Context, c Candidate, to ed25519.PublicKe
 	k := fwdKey{l: hl, s: m.fwdNext.Add(1), ours: true}
 	q := newMsgQueue(fwdQueue)
 	m.fwdPut(k, &fwdEnd{q: q})
-	if _, err := hl.Call(ctx, ReqFwdOpen, fwdOpenBody{To: keyString(to), S: k.s}); err != nil {
+	if _, err := ReqFwdOpen.Call(ctx, hl, fwdOpenBody{To: keyString(to), S: k.s}); err != nil {
 		m.fwdDrop(k)
 		return nil, fmt.Errorf("through %s: %w", hl.Peer().Name, err)
 	}

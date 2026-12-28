@@ -6,7 +6,6 @@ import (
 	"crypto/ed25519"
 	"crypto/subtle"
 	"encoding/base64"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -149,14 +148,13 @@ type Manager struct {
 	hsHosts  map[string]int
 	hsMax    int
 	hsPer    int
-	handlers map[string]Handler
+	handlers map[string]Handler // by declared type's name: requests and streams
 	listen   []string
 	cands    []Candidate
 	closed   bool
 
-	streams map[string]StreamHandler // by type (stream.go)
-	stMu    sync.Mutex
-	st      map[stKey]*Stream
+	stMu sync.Mutex
+	st   map[stKey]*Stream
 
 	fwdMu    sync.Mutex
 	fwd      map[fwdKey]*fwdEnd
@@ -196,7 +194,7 @@ func Open(c Config) (*Manager, error) {
 		id: id, peers: ps, links: map[string]*Link{}, sids: map[string][]byte{}, lastErr: map[string]string{},
 		pending: map[string]*pending{}, tries: map[string][]time.Time{}, keepers: map[string]chan struct{}{},
 		conns: map[Conn]bool{}, hsHosts: map[string]int{}, hsMax: hsMax, hsPer: hsPerHost, handlers: map[string]Handler{}, fwd: map[fwdKey]*fwdEnd{}, fwdOpens: map[string][]time.Time{},
-		streams: map[string]StreamHandler{}, st: map[stKey]*Stream{},
+		st:   map[stKey]*Stream{},
 		gate: c.Gate, streamBytes: c.StreamBytes}
 	if m.protoMin == 0 {
 		m.protoMin = ProtoMin
@@ -238,13 +236,11 @@ func Open(c Config) (*Manager, error) {
 	// browser does, and is refused.
 	m.up.CheckOrigin = func(r *http.Request) bool { return r.Header.Get("Origin") == "" }
 	m.ctx, m.cancel = context.WithCancel(context.Background())
-	m.handlers[ReqPing] = func(context.Context, *Link, json.RawMessage) (any, error) {
-		return map[string]any{"pong": true}, nil
-	}
-	m.handlers[ReqStreamOpen] = m.stOpenHandler
+	m.Handle(ReqPing.Handler(func(context.Context, *Link, struct{}) (Pong, error) { return Pong{Pong: true}, nil }))
+	m.Handle(ReqStreamOpen.Handler(m.stOpenHandler))
 	if m.forward {
-		m.handlers[ReqFwdOpen] = m.fwdOpenHandler
-		m.handlers[ReqPeerList] = m.peerListHandler
+		m.Handle(ReqFwdOpen.Handler(m.fwdOpenHandler))
+		m.Handle(ReqPeerList.Handler(m.peerListHandler))
 	}
 	m.cands = m.workCandidates()
 	return m, nil
@@ -303,12 +299,16 @@ func (m *Manager) Close() {
 	m.wg.Wait()
 }
 
-// Handle answers requests of typ from peers (stage 2b's seam: session
-// commands, event streams). typ is said in hello's caps from the next
-// hello on.
-func (m *Manager) Handle(typ string, h Handler) {
+// Handle serves h's declared type to peers, a request type or a stream
+// type (stage 2b's seam: session commands, event streams); h is made by
+// Request.Handler or StreamType.Handler. The type is said in hello's caps
+// from the next hello on.
+func (m *Manager) Handle(h Handler) {
+	if h.t == nil {
+		panic("dundpeer: Handle needs a Handler made from a declared type")
+	}
 	m.mu.Lock()
-	m.handlers[typ] = h
+	m.handlers[h.t.Name] = h
 	m.mu.Unlock()
 }
 
@@ -367,11 +367,8 @@ func (m *Manager) helloAll() {
 func (m *Manager) hello() Hello {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	caps := []string{ReqHello}
+	caps := []string{ReqHello.Name()}
 	for t := range m.handlers {
-		caps = append(caps, t)
-	}
-	for t := range m.streams {
 		caps = append(caps, t)
 	}
 	sort.Strings(caps)

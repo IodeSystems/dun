@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"reflect"
 
 	"github.com/iodesystems/dun/internal/dundpeer"
 )
@@ -25,10 +26,16 @@ import (
 // No header the caller sent its own listener crosses (its local token
 // stays on its host), and the owner's key or token is added on the owner,
 // after the stream: neither is ever in a frame.
-const (
-	ReqList    = "share.list"
-	StreamHTTP = "share.http"
+// The two types, declared in dundpeer's registry.
+var (
+	ReqList    = dundpeer.NewRequest[struct{}, []listed]("share.list", dundpeer.ClassWork, dundpeer.ReplyCached)
+	StreamHTTP = dundpeer.NewStream[callHead]("share.http",
+		dundpeer.Msg{Name: "H: the owner's status and headers (JSON), first", Type: reflect.TypeFor[respHead]()},
+		dundpeer.Msg{Name: "B: a piece of a body, either way", Type: reflect.TypeFor[[]byte]()},
+		dundpeer.Msg{Name: "E: the caller's body is over"})
+)
 
+const (
 	tagHead = 'H'
 	tagBody = 'B'
 	tagEnd  = 'E'

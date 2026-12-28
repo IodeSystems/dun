@@ -218,11 +218,11 @@ func TestPairEndToEnd(t *testing.T) {
 	}{{a.m, "basalt"}, {b.m, "anvil"}} {
 		var l *Link
 		eventually(t, "a link", func() bool { l = c.m.Link(c.peer); return l != nil && l.Remote() != nil })
-		body, err := l.Call(context.Background(), ReqPing, nil)
-		if err != nil || !strings.Contains(string(body), "pong") {
-			t.Fatalf("ping %s: %s %v", c.peer, body, err)
+		body, err := ReqPing.Call(context.Background(), l, struct{}{})
+		if err != nil || !body.Pong {
+			t.Fatalf("ping %s: %+v %v", c.peer, body, err)
 		}
-		if _, err := l.Call(context.Background(), "session.list", nil); !errors.Is(err, ErrNotServed) {
+		if _, err := testUnserved.Call(context.Background(), l, struct{}{}); !errors.Is(err, ErrNotServed) {
 			t.Fatalf("unknown request: %v", err)
 		}
 	}
@@ -465,7 +465,7 @@ func TestUnpairedKeyGetsOnlyPairing(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer c2.Close()
-	_ = c2.WriteJSON(Envelope{ID: 1, Type: ReqPing})
+	_ = c2.WriteJSON(Envelope{ID: 1, Type: ReqPing.Name()})
 	_, err = recvMsg(WSConn(c2, ""), hsWait, nil, hsOpen)
 	var re *RemoteError
 	if !errors.As(err, &re) {
@@ -572,25 +572,24 @@ func TestVersionRangeNeedsUpgrade(t *testing.T) {
 		}
 	}
 	l := a.m.Link("basalt")
-	if _, err := l.Call(context.Background(), ReqPing, nil); !errors.Is(err, ErrNeedsUpgrade) || !strings.Contains(err.Error(), "upgrade dun on this dund") {
+	if _, err := ReqPing.Call(context.Background(), l, struct{}{}); !errors.Is(err, ErrNeedsUpgrade) || !strings.Contains(err.Error(), "upgrade dun on this dund") {
 		t.Fatalf("ping to a peer with no shared version: %v", err)
 	}
-	if _, err := b.m.Link("anvil").Call(context.Background(), ReqPing, nil); err == nil || !strings.Contains(err.Error(), "upgrade dun on anvil") {
+	if _, err := ReqPing.Call(context.Background(), b.m.Link("anvil"), struct{}{}); err == nil || !strings.Contains(err.Error(), "upgrade dun on anvil") {
 		t.Fatalf("b's ping: %v", err)
 	}
 	// Hello is answered at any version.
-	body, err := l.Call(context.Background(), ReqHello, a.m.hello())
-	var h Hello
-	if err != nil || json.Unmarshal(body, &h) != nil || h.Min != b.m.protoMin {
-		t.Fatalf("hello: %s %v", body, err)
+	h, err := ReqHello.Call(context.Background(), l, a.m.hello())
+	if err != nil || h.Min != b.m.protoMin {
+		t.Fatalf("hello: %+v %v", h, err)
 	}
 	// a believes b shares its version: b refuses anyway.
 	bl := b.m.Link("anvil")
 	al := a.m.Link("basalt")
 	al.mu.Lock()
-	al.hello = &Hello{Name: "basalt", Min: ProtoMin, Max: ProtoMax, Caps: []string{ReqPing}}
+	al.hello = &Hello{Name: "basalt", Min: ProtoMin, Max: ProtoMax, Caps: []string{ReqPing.Name()}}
 	al.mu.Unlock()
-	if _, err := al.Call(context.Background(), ReqPing, nil); err == nil || !strings.Contains(err.Error(), "needs upgrade") {
+	if _, err := ReqPing.Call(context.Background(), al, struct{}{}); err == nil || !strings.Contains(err.Error(), "needs upgrade") {
 		t.Fatalf("b answered a's ping: %v", err)
 	}
 	_ = bl
@@ -610,7 +609,7 @@ func TestVersionRangeOverlap(t *testing.T) {
 	if v := l.Version(); v != 3 {
 		t.Fatalf("version %d, want 3 (the highest shared)", v)
 	}
-	if _, err := l.Call(context.Background(), ReqPing, nil); err != nil {
+	if _, err := ReqPing.Call(context.Background(), l, struct{}{}); err != nil {
 		t.Fatal(err)
 	}
 	if ps := a.m.Peers(); ps[0].Older != "this" || ps[0].Proto != 3 {
@@ -637,16 +636,16 @@ func negotiateCase() string {
 // sent; one it serves goes.
 func TestCaps(t *testing.T) {
 	a, b := newDund(t, "anvil"), newDund(t, "basalt")
-	b.m.Handle("test.echo", func(_ context.Context, _ *Link, body json.RawMessage) (any, error) { return body, nil })
+	b.m.Handle(echoHandler)
 	pair(t, a, b)
 	l := readyLink(t, a.m, "basalt")
-	if !l.Serves("test.echo") || !l.Serves(ReqPing) || !l.Serves(ReqFwdOpen) {
+	if !l.Serves(testEcho) || !l.Serves(ReqPing) || !l.Serves(ReqFwdOpen) {
 		t.Fatalf("caps %v", l.Remote().Caps)
 	}
-	if _, err := l.Call(context.Background(), "session.list", nil); !errors.Is(err, ErrNotServed) {
+	if _, err := testUnserved.Call(context.Background(), l, struct{}{}); !errors.Is(err, ErrNotServed) {
 		t.Fatalf("a request b does not serve: %v", err)
 	}
-	if b, err := l.Call(context.Background(), "test.echo", "hi"); err != nil || string(b) != `"hi"` {
+	if b, err := testEcho.Call(context.Background(), l, "hi"); err != nil || b != "hi" {
 		t.Fatalf("echo: %s %v", b, err)
 	}
 }

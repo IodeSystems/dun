@@ -166,8 +166,8 @@ nodes:
       A channel per Link, closed once the peer answered this side's hello.
       The answer is the peer's hello, so Ready means both: the peer has
       this side's hello, and this side has the peer's. A path change keeps
-      it. Up, Serves, Call (but hello) and OpenStream wait for it. Built
-      (phase a).
+      it. Up, Serves, a request's Call (but hello's) and a stream type's
+      Open wait for it. Built (phase a).
     source:
       - {file: internal/dundpeer/link.go, symbol: Ready}
       - {file: internal/dundpeer/link.go, symbol: markReady}
@@ -181,15 +181,17 @@ nodes:
     group: Ready
     title: "Up, Serves, Call: what callers ask"
     summary: >-
-      Up is a current path and Ready; Serves is Ready and the cap; Call
-      and OpenStream wait for Ready (or the link's close, or ctx). The
+      Up is a current path and Ready; Serves is Ready and the cap; a
+      request's Call and a stream type's Open (Link.call, openStream; the
+      declared types since api-stack f) wait for Ready (or the link's
+      close, or ctx). The
       keeper's "has a path" (linkUp2, hasPath) and LinkedKeys stay on the
       path alone. Before phase a: Up was l.cur != nil, Serves the peer's
       hello alone, and Call sent at once.
     source:
       - {file: internal/dundpeer/link.go, symbol: Up}
       - {file: internal/dundpeer/link.go, symbol: Serves}
-      - {file: internal/dundpeer/link.go, symbol: Call}
+      - {file: internal/dundpeer/link.go, symbol: call}
       - {file: internal/dundpeer/link.go, symbol: hasPath}
     artifacts:
       - {type: issue, target: "i_1maw5dd7s9yk0ast3hs686", title: "Architecture review, Finding 1",
@@ -220,11 +222,12 @@ nodes:
     group: Requests
     title: "l.calls: this side's requests not yet answered"
     summary: >-
-      Link.Call puts the request's frame here under a new id; attach sends
+      Link.call (a declared type's Call) puts the request's frame here
+      under a new id; attach sends
       every entry again on a new current path; a reply removes it. This
       side's hello is one entry at a time, the helloer's (phase c).
     source:
-      - {file: internal/dundpeer/link.go, symbol: Call}
+      - {file: internal/dundpeer/link.go, symbol: call}
     artifacts:
       - {type: doc, target: "docs/multi-host.md#the-link-and-its-paths", title: "Requests survive a path change",
          relevance: "every entry is sent again on a new current path", implies: "a test that counts l.calls sees the link's own hello too: tests wait on their own calls instead"}
@@ -237,8 +240,8 @@ nodes:
       dispatch: an id in flight is not run again. Two caps by type (phase
       b): 64 of the peer's work, 16 of the link's control requests
       (peer.ping, peer.list, fwd.open, st.open); past one a request is
-      refused, not run. hello takes no slot. Before: one cap of 64 for
-      every type, hello included.
+      refused, not run. hello takes no slot. The class is the registry's
+      (api-stack f). Before: one cap of 64 for every type, hello included.
     source:
       - {file: internal/dundpeer/link.go, symbol: inflightMax}
       - {file: internal/dundpeer/link.go, symbol: controlMax}
@@ -254,20 +257,21 @@ nodes:
     summary: >-
       answer keeps each reply by id (the last 1024), so a request sent
       again on a new path gets its reply and does not run twice. Kept only
-      for requests that must not run twice (phase b, runsAgain): hello,
+      for requests that must not run twice (phase b; the registry's resend
+      rule since api-stack f, runsAgain in link.go before): hello,
       peer.ping and peer.list run again instead, each answering the state
       now; fwd.open, st.open and the peer's work stay kept. Before: every
       reply was kept, hello's too.
     source:
       - {file: internal/dundpeer/link.go, symbol: answer}
       - {file: internal/dundpeer/link.go, symbol: replyKeep}
-      - {file: internal/dundpeer/link.go, symbol: runsAgain}
+      - {file: internal/dundpeer/registry.go, text: "RunsAgain Resend = \"runs again\""}
     artifacts:
       - {type: issue, target: "i_1maw5dd7s9yk0ast3hs686", title: "Architecture review, Finding 1 (e1fc3ba9)",
          relevance: "a test.echo got a kept hello reply (the link id half is fixed by errLinkIDRetired)", implies: "the cache keeps replies of requests that must not run twice, and no hello"}
   - id: registry
     kind: store
-    status: added
+    status: current
     group: Requests
     title: "The request registry: each type's class and resend rule"
     summary: >-
@@ -278,7 +282,11 @@ nodes:
       against inflightMax) and answer the rule, by the frame's type. A type
       the registry lacks is work, its reply cached. Before: the control map
       and runsAgain in link.go named the types a second time. No wire
-      change; hello, Ready and the helloer are as they are.
+      change; hello, Ready and the helloer are as they are. Built
+      2026-12-27.
+    source:
+      - {file: internal/dundpeer/registry.go, symbol: policy}
+      - {file: internal/dundpeer/link.go, text: "class, resend := policy(e.Type)"}
     artifacts:
       - {type: doc, target: "docs/notes/api-stack.md#increments", title: "API stack, increment f",
          relevance: "the per-type policy was two lists beside the handlers", implies: "one declaration per type; dispatch and answer read it, not a second list"}
@@ -350,7 +358,7 @@ edges:
   - {from: upServes, to: calls, kind: uses, status: current}
   - {from: callers, to: upServes, kind: calls, status: current}
   - {from: peerRecord, to: keeper, kind: calls, status: current}
-  - {from: inflight, to: registry, kind: reads, status: added}
-  - {from: answered, to: registry, kind: reads, status: added}
+  - {from: inflight, to: registry, kind: reads, status: current}
+  - {from: answered, to: registry, kind: reads, status: current}
   - {from: pathDown, to: keeper, kind: calls, status: current}
   - {from: pathDown, to: closed, kind: calls, status: current}

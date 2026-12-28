@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/base64"
-	"encoding/json"
 	"strings"
 	"sync"
 	"testing"
@@ -38,7 +37,7 @@ func TestHostToHostOverRelayUsesLocalFirstPathsAndReaddressesOnAddressChange(t *
 	if err := <-approved; err != nil {
 		t.Fatalf("approve on cobalt: %v", err)
 	}
-	b.m.Handle("test.echo", func(_ context.Context, _ *Link, body json.RawMessage) (any, error) { return body, nil })
+	b.m.Handle(echoHandler)
 	a.m.helloAll()
 	b.m.helloAll()
 	// The hellos carrying each side's relay claim must land before the
@@ -82,11 +81,11 @@ func TestHostToHostOverRelayUsesLocalFirstPathsAndReaddressesOnAddressChange(t *
 	b.m.helloAll()
 	eventually(t, "the echo serves over the relay link", func() bool {
 		l = linkOf(a.m, "cobalt")
-		return l != nil && l.PathKind() == KindRelay && l.Serves("test.echo")
+		return l != nil && l.PathKind() == KindRelay && l.Serves(testEcho)
 	})
 	secret := "the-payload-only-anvil-and-cobalt-read"
-	body, err := l.Call(context.Background(), "test.echo", secret)
-	if err != nil || !strings.Contains(string(body), secret) {
+	body, err := testEcho.Call(context.Background(), l, secret)
+	if err != nil || !strings.Contains(body, secret) {
 		t.Fatalf("echo over the relay: %q %v", body, err)
 	}
 	// The relay carries the frames and reads nothing: the payload is
@@ -124,7 +123,7 @@ func TestHostToHostOverRelayUsesLocalFirstPathsAndReaddressesOnAddressChange(t *
 	mu.Lock()
 	seen.Reset()
 	mu.Unlock()
-	if body, err := linkOf(a.m, "cobalt").Call(context.Background(), "test.echo", secret); err != nil || !strings.Contains(string(body), secret) {
+	if body, err := testEcho.Call(context.Background(), linkOf(a.m, "cobalt"), secret); err != nil || !strings.Contains(body, secret) {
 		t.Fatalf("echo after the readdress: %q %v", body, err)
 	}
 	mu.Lock()

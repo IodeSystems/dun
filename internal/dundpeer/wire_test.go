@@ -110,7 +110,7 @@ func TestWireUnchangedForAnOldPeer(t *testing.T) {
 				t.Fatalf("b's answer to the old hello: %s\nwant its body as %s", f, helloBody)
 			}
 			replied = true
-		case e.ID != 0 && e.Type == ReqHello:
+		case e.ID != 0 && e.Type == ReqHello.Name():
 			if helloOf(e.Body) != helloBody {
 				t.Fatalf("b's hello: %s\nwant its body as %s", f, helloBody)
 			}
@@ -160,7 +160,7 @@ func TestWireUnchangedForAnOldPeer(t *testing.T) {
 		{"peer list", `{"id":N,"type":"peer.list","body":{}}`, `[{"name":"cobalt","key":"a2V5"}]`, func() error {
 			list, err := wireCallPeerList(ctx, l)
 			if err == nil && (len(list) != 1 || list[0] != HubPeer{Name: "cobalt", Key: "a2V5"}) {
-				err = errors.New("the list as read: " + jsonOf(list))
+				err = errors.New("the list as read: " + string(jsonOf(list)))
 			}
 			return err
 		}},
@@ -195,7 +195,7 @@ func TestWireUnchangedForAnOldPeer(t *testing.T) {
 	}
 }
 
-func jsonOf(v any) string { b, _ := json.Marshal(v); return string(b) }
+func jsonOf(v any) json.RawMessage { b, _ := json.Marshal(v); return b }
 
 // echoStream writes the head back, then each message, until the opener
 // closes.
@@ -220,35 +220,23 @@ func echoStream(_ context.Context, _ *Link, head json.RawMessage, s *Stream) err
 // The wire test's calls, by the API of the build.
 
 func serveWireTestTypes(m *Manager) {
-	m.Handle("test.echo", func(_ context.Context, _ *Link, body json.RawMessage) (any, error) { return body, nil })
-	m.HandleStream("echo", echoStream)
+	m.Handle(echoHandler)
+	m.Handle(testEchoStream.Handler(echoStream))
 }
 
 func wireCallPing(ctx context.Context, l *Link) error {
-	_, err := l.Call(ctx, ReqPing, struct{}{})
+	_, err := ReqPing.Call(ctx, l, struct{}{})
 	return err
 }
 
 func wireCallPeerList(ctx context.Context, l *Link) ([]HubPeer, error) {
-	b, err := l.Call(ctx, ReqPeerList, struct{}{})
-	if err != nil {
-		return nil, err
-	}
-	var list []HubPeer
-	err = json.Unmarshal(b, &list)
-	return list, err
+	return ReqPeerList.Call(ctx, l, struct{}{})
 }
 
 func wireCallEcho(ctx context.Context, l *Link, s string) (string, error) {
-	b, err := l.Call(ctx, "test.echo", s)
-	if err != nil {
-		return "", err
-	}
-	var out string
-	err = json.Unmarshal(b, &out)
-	return out, err
+	return testEcho.Call(ctx, l, s)
 }
 
 func wireOpenEcho(ctx context.Context, l *Link, head string) (*Stream, error) {
-	return l.OpenStream(ctx, "echo", head)
+	return testEchoStream.Open(ctx, l, jsonOf(head))
 }

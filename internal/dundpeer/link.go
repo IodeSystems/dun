@@ -39,22 +39,23 @@ const (
 	ProtoMax = 2
 )
 
-// Requests on a link served by every dund. Stage 2b adds session commands
-// and event streams (Manager.Handle), each said in caps.
-const (
-	ReqHello = "peer.hello"
-	ReqPing  = "peer.ping"
+// Requests on a link served by every dund (registry.go). Stage 2b adds
+// session commands and event streams (Manager.Handle), each said in caps.
+var (
+	ReqHello = NewRequest[Hello, Hello]("peer.hello", ClassHello, RunsAgain)
+	ReqPing  = NewRequest[struct{}, Pong]("peer.ping", ClassControl, RunsAgain)
 )
+
+// Pong is peer.ping's reply.
+type Pong struct {
+	Pong bool `json:"pong"`
+}
 
 // The link's own notices (sealed like everything else).
 const (
 	linkPing  = "link.ping"  // keeps a path alive; nothing answers it
 	linkDrain = "link.drain" // nothing more will be sent on this path
 )
-
-// Handler answers one request type from a peer. Its result is the reply's
-// body.
-type Handler func(ctx context.Context, l *Link, body json.RawMessage) (any, error)
 
 // ErrNeedsUpgrade: the two share no protocol version; only hello passes.
 var ErrNeedsUpgrade = errors.New("linked, needs upgrade: the two dunds share no peer protocol version")
@@ -163,20 +164,11 @@ const replyKeep = 1024
 // not run.
 const inflightMax = 64
 
-// controlMax of the link's own requests from the peer (control) run at
-// once, apart from the peer's work, so 64 of its work running here do not
-// refuse a ping, a peer list or a stream open. hello takes no slot.
+// controlMax of the link's own requests from the peer (ClassControl) run
+// at once, apart from the peer's work, so 64 of its work running here do
+// not refuse a ping, a peer list or a stream open. hello takes no slot.
+// Each type's class and resend rule are the registry's (registry.go).
 const controlMax = 16
-
-// control is the link's own request types: they count against controlMax,
-// not inflightMax.
-var control = map[string]bool{ReqPing: true, ReqPeerList: true, ReqFwdOpen: true, ReqStreamOpen: true}
-
-// runsAgain: a request of this type sent again (after a path change) is
-// run again rather than answered from the reply cache; it answers the
-// state now and changes nothing. fwd.open, st.open and the peer's work
-// must not run twice, so their replies are kept.
-func runsAgain(typ string) bool { return typ == ReqHello || typ == ReqPing || typ == ReqPeerList }
 
 type call struct {
 	frame []byte
@@ -336,13 +328,13 @@ func (l *Link) upgradeErr() error {
 	return nil
 }
 
-// Serves: the link is ready and the peer said it serves typ.
-func (l *Link) Serves(typ string) bool {
+// Serves: the link is ready and the peer said it serves t.
+func (l *Link) Serves(t Declared) bool {
 	if !l.isReady() {
 		return false
 	}
 	h := l.Remote()
-	return h != nil && slices.Contains(h.Caps, typ)
+	return h != nil && slices.Contains(h.Caps, t.Name())
 }
 
 // setHello keeps h as the peer's hello, unless the one kept is newer
@@ -515,10 +507,13 @@ func (l *Link) dispatch(p *path, e Envelope) {
 			default:
 			}
 		}
-	case e.ID != 0 && e.Type == ReqHello:
-		l.helloReq(e)
 	case e.ID != 0:
-		ctl := control[e.Type]
+		class, resend := policy(e.Type)
+		if class == ClassHello {
+			l.helloReq(e)
+			return
+		}
+		ctl := class == ClassControl
 		l.mu.Lock()
 		if _, ok := l.inflight[e.ID]; ok { // sent again on a new path: it is being answered
 			l.mu.Unlock()
@@ -529,7 +524,7 @@ func (l *Link) dispatch(p *path, e Envelope) {
 			_ = l.writeEnv(r)
 			return
 		}
-		if e.ID <= l.floor && !runsAgain(e.Type) {
+		if e.ID <= l.floor && resend != RunsAgain {
 			l.mu.Unlock()
 			_ = l.writeEnv(Envelope{Re: e.ID, Error: "this request's reply is no longer kept"})
 			return
@@ -551,7 +546,7 @@ func (l *Link) dispatch(p *path, e Envelope) {
 			l.work++
 		}
 		l.mu.Unlock()
-		go l.answer(e)
+		go l.answer(e, resend)
 	default:
 		switch e.Type {
 		case linkDrain:
@@ -610,13 +605,13 @@ func (l *Link) notify(typ string, body any) error {
 	return l.writeEnv(Envelope{Type: typ, Body: b})
 }
 
-// Call sends a request and waits for its reply's body. The request stays
-// the link's until answered: a path that drops loses nothing, since the
-// next path sends it again with the same id. Every request but hello
-// waits for Ready; then only what the peer serves goes, and nothing goes
-// to a peer that shares no version.
-func (l *Link) Call(ctx context.Context, typ string, body any) (json.RawMessage, error) {
-	if typ != ReqHello {
+// call sends a request and waits for its reply's body (Request.Call). The
+// request stays the link's until answered: a path that drops loses
+// nothing, since the next path sends it again with the same id. Every
+// request but hello waits for Ready; then only what the peer serves goes,
+// and nothing goes to a peer that shares no version.
+func (l *Link) call(ctx context.Context, typ string, body any) (json.RawMessage, error) {
+	if typ != ReqHello.Name() {
 		if err := l.waitReady(ctx); err != nil {
 			return nil, err
 		}
@@ -732,13 +727,13 @@ func (l *Link) helloOnce() error {
 	ctx, cancel := context.WithCancel(l.ctx)
 	defer cancel()
 	type result struct {
-		b   json.RawMessage
+		h   Hello
 		err error
 	}
 	ch := make(chan result, 1)
 	go func() {
-		b, err := l.Call(ctx, ReqHello, l.m.hello())
-		ch <- result{b, err}
+		h, err := ReqHello.Call(ctx, l, l.m.hello())
+		ch <- result{h, err}
 	}()
 	var r result
 	select {
@@ -751,11 +746,7 @@ func (l *Link) helloOnce() error {
 	if r.err != nil {
 		return r.err
 	}
-	var h Hello
-	if err := json.Unmarshal(r.b, &h); err != nil {
-		return fmt.Errorf("its answer: %w", err)
-	}
-	if l.setHello(h) {
+	if l.setHello(r.h) {
 		l.m.gotHello(l)
 	}
 	if l.markReady() {
@@ -788,8 +779,8 @@ func (l *Link) helloReq(e Envelope) {
 }
 
 // answer runs a request's handler and replies; the reply is kept for a
-// request sent again, unless its type runs again (runsAgain).
-func (l *Link) answer(e Envelope) {
+// request sent again, unless its type runs again (resend, the registry's).
+func (l *Link) answer(e Envelope, resend Resend) {
 	r := Envelope{Re: e.ID}
 	res, err := l.handle(e)
 	if err == nil {
@@ -805,7 +796,7 @@ func (l *Link) answer(e Envelope) {
 		l.work--
 	}
 	delete(l.inflight, e.ID)
-	if !runsAgain(e.Type) {
+	if resend != RunsAgain {
 		l.answered[e.ID] = r
 		l.order = append(l.order, e.ID)
 		for len(l.order) > replyKeep {
@@ -844,10 +835,10 @@ func (l *Link) handle(e Envelope) (any, error) {
 		return nil, err
 	}
 	h := l.m.handler(e.Type)
-	if h == nil {
+	if h.req == nil {
 		return nil, fmt.Errorf("unknown request %q", e.Type)
 	}
-	return h(l.ctx, l, e.Body)
+	return h.req(l.ctx, l, e.Body)
 }
 
 // close ends the link once; err is why (nil: asked to).

@@ -17,7 +17,7 @@ func linked(t *testing.T, a, b *testDund) *Link {
 	pair(t, a, b)
 	l := readyLink(t, a.m, "b")
 	readyLink(t, b.m, "a")
-	if !l.Serves("echo") {
+	if !l.Serves(testEchoStream) {
 		t.Fatal("ready, and b's hello does not say its echo streams")
 	}
 	return l
@@ -25,7 +25,7 @@ func linked(t *testing.T, a, b *testDund) *Link {
 
 func TestStreamEchoAndCleanEnd(t *testing.T) {
 	a, b := newDund(t, "a"), newDund(t, "b")
-	b.m.HandleStream("echo", func(_ context.Context, _ *Link, head json.RawMessage, s *Stream) error {
+	b.m.Handle(testEchoStream.Handler(func(_ context.Context, _ *Link, head json.RawMessage, s *Stream) error {
 		if err := s.Write(head); err != nil {
 			return err
 		}
@@ -47,12 +47,12 @@ func TestStreamEchoAndCleanEnd(t *testing.T) {
 				return nil
 			}
 		}
-	})
+	}))
 	l := linked(t, a, b)
 	ctx, cancel := context.WithDeadline(context.Background(), testwait.Deadline(t))
 	defer cancel()
 
-	s, err := l.OpenStream(ctx, "echo", map[string]string{"hi": "there"})
+	s, err := testEchoStream.Open(ctx, l, json.RawMessage(`{"hi":"there"}`))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -72,7 +72,7 @@ func TestStreamEchoAndCleanEnd(t *testing.T) {
 	}
 
 	// A handler's error reaches the opener.
-	s2, err := l.OpenStream(ctx, "echo", "x")
+	s2, err := testEchoStream.Open(ctx, l, json.RawMessage(`"x"`))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -83,7 +83,7 @@ func TestStreamEchoAndCleanEnd(t *testing.T) {
 	}
 
 	// A type nobody serves is refused at the open.
-	if _, err := l.OpenStream(ctx, "nope", nil); err == nil {
+	if _, err := testNope.Open(ctx, l, nil); err == nil {
 		t.Fatal("an unserved stream type opened")
 	}
 }
@@ -91,15 +91,15 @@ func TestStreamEchoAndCleanEnd(t *testing.T) {
 func TestStreamEndsWithItsLink(t *testing.T) {
 	a, b := newDund(t, "a"), newDund(t, "b")
 	took := make(chan *Stream, 1)
-	b.m.HandleStream("echo", func(_ context.Context, _ *Link, _ json.RawMessage, s *Stream) error {
+	b.m.Handle(testEchoStream.Handler(func(_ context.Context, _ *Link, _ json.RawMessage, s *Stream) error {
 		took <- s
 		<-s.Done()
 		return nil
-	})
+	}))
 	l := linked(t, a, b)
 	ctx, cancel := context.WithDeadline(context.Background(), testwait.Deadline(t))
 	defer cancel()
-	s, err := l.OpenStream(ctx, "echo", nil)
+	s, err := testEchoStream.Open(ctx, l, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

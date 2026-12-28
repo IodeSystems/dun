@@ -2,7 +2,6 @@ package dundrelay
 
 import (
 	"context"
-	"encoding/json"
 	"net"
 	"net/http"
 	"strings"
@@ -20,6 +19,9 @@ import (
 // the handshake, the handshake bucket, the bandwidth cap and the daily
 // quota each turn a link or a stream away (counted), and revocation drops
 // a live link and refuses the next handshake.
+// testEcho is the tests' echo, a peer type of this test binary only.
+var testEcho = dundpeer.NewRequest[string, string]("test.echo", dundpeer.ClassWork, dundpeer.ReplyCached)
+
 func TestRelayPhase1(t *testing.T) {
 	// ── the positive path, and the gate that precedes it ─────────────
 	rd := t.TempDir()
@@ -87,8 +89,8 @@ func TestRelayPhase1(t *testing.T) {
 	if k := l.PathKind(); k != dundpeer.KindHub {
 		t.Fatalf("the path is %q, want the relay's (hub) kind", k)
 	}
-	body, err := l.Call(context.Background(), "test.echo", secret)
-	if err != nil || !strings.Contains(string(body), secret) {
+	body, err := testEcho.Call(context.Background(), l, secret)
+	if err != nil || !strings.Contains(body, secret) {
 		t.Fatalf("echo through the relay: %s %v", body, err)
 	}
 	if c := r.Counters(); c.BytesOut == 0 || c.BytesIn == 0 {
@@ -167,7 +169,7 @@ func limitsPhase1(t *testing.T) {
 			payload := strings.Repeat("x", tc.size)
 			for i := 0; i < tc.calls && !failed; i++ {
 				ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second) // testlint:timer a call over the limit must fail: a slow one fails too, so load cannot fail the test
-				_, err := l.Call(ctx, "test.echo", payload)
+				_, err := testEcho.Call(ctx, l, payload)
 				cancel()
 				if err != nil {
 					failed = true
@@ -259,9 +261,7 @@ func newHost(t *testing.T, name string) *host {
 	if err != nil {
 		t.Fatal(err)
 	}
-	m.Handle("test.echo", func(_ context.Context, _ *dundpeer.Link, body json.RawMessage) (any, error) {
-		return body, nil
-	})
+	m.Handle(testEcho.Handler(func(_ context.Context, _ *dundpeer.Link, s string) (string, error) { return s, nil }))
 	mux := http.NewServeMux()
 	mux.Handle("/peer", http.HandlerFunc(func(w http.ResponseWriter, rq *http.Request) { m.ServeHTTP(w, rq) }))
 	ln, err := net.Listen("tcp", "127.0.0.1:0")

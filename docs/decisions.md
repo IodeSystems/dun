@@ -12411,3 +12411,46 @@ building, listed for veto:
   the same rows changes nothing.
 - **Answered queue items with no session row are not in any Recent**:
   they were not in the pane either (it listed session rows only).
+
+## dundpeer's typed request registry (api-stack f, 2026-12-27)
+
+docs/notes/api-stack.md increment f; docs/multi-host.md "Request types".
+Carl chose option B: no gat in dund for now. The plan left these open:
+
+- **peer.hello has its own class, `hello`.** It is neither control nor
+  work: dispatch answers it in the read loop, with no slot and no kept
+  reply (decisions.md "The peer link", b). Calling it control would make
+  the registry say a cap it does not count against.
+- **A name the registry lacks is work, its reply cached**: what every
+  type outside the old control map was. It is answered "unknown request"
+  once.
+- **One registry, filled at init.** Each type is a package var
+  (`NewRequest`, `NewStream`) beside its structs; a name declared twice
+  panics. A test's own types (test.echo, echo) are its binary's alone.
+- **The snapshot is its own package**, internal/dundpeer/peerschema,
+  importing the packages that declare types (dundpeer, hostshare). A
+  test in dundpeer would render its test types; one in hostshare would
+  be hostshare's. A new declaring package is imported there by hand: a
+  test runs no `go list`.
+- **One way per concept.** `Manager.Handle` takes a `Handler` made by
+  the type (`t.Handler(f)`), for requests and streams: `HandleStream`
+  goes. `Link.Call` and `Link.OpenStream` become unexported
+  (`Request.Call`, `StreamType.Open` call them); no caller outside
+  dundpeer sends a step at a time. `Link.Serves` takes a declared type.
+- **A stream's messages are named, not typed on the wire.** share.http's
+  are tagged bytes ('H' and a respHead, 'B' and bytes, 'E'); the
+  registry lists them, with respHead's struct, so the snapshot shows a
+  change. `Stream.Write` still takes bytes.
+- **Notices are not declared** (`link.ping`, `link.drain`, `fwd.*`
+  notices, `st.data`, `st.close`): they have no class or resend rule.
+  The wire tests pin their bodies.
+- **Decoding.** No body is the zero request (peer.ping from a test sent
+  `null`, an old one may send none); a body that does not decode is
+  refused with the decoder's error, as fwd.open and st.open did; a
+  stream head with `<type>: <err>`, as share.http did. A reply that does
+  not decode is the caller's error. hostshare's provider toggle ignored
+  a bad share.list reply before; now it answers 502.
+- **The wire proof is literals.** TestWireUnchangedForAnOldPeer and
+  TestWireUnchangedForShares were committed first (f854bcec) and passed
+  on the code before the registry; the registry's commit changes only
+  their calls into the API, not one frame.

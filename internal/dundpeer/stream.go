@@ -26,10 +26,12 @@ import (
 // reader a hole. A stream's queue is bounded (fwdQueue messages,
 // fwdQueueMax bytes): a reader that falls behind closes it.
 
+// ReqStreamOpen opens a stream: its body names a declared stream type.
+var ReqStreamOpen = NewRequest[stOpenBody, struct{}]("st.open", ClassControl, ReplyCached)
+
 const (
-	ReqStreamOpen = "st.open"
-	stData        = "st.data"
-	stClose       = "st.close"
+	stData  = "st.data"
+	stClose = "st.close"
 
 	// stStreamsMax streams a peer may hold open on one link at once.
 	stStreamsMax = 64
@@ -39,11 +41,6 @@ const (
 
 // ErrStreamsFull: the peer holds stStreamsMax streams here.
 var ErrStreamsFull = errors.New("too many streams open on this link")
-
-// StreamHandler takes a stream a peer opened, with the head it sent. The
-// stream is closed when it returns: cleanly for nil, else with err said to
-// the opener.
-type StreamHandler func(ctx context.Context, l *Link, head json.RawMessage, s *Stream) error
 
 type stOpenBody struct {
 	Type string          `json:"type"`
@@ -82,7 +79,7 @@ type Stream struct {
 // Link is the link the stream runs on.
 func (s *Stream) Link() *Link { return s.k.l }
 
-// Type is the stream's type, as HandleStream named it.
+// Type is the stream's type's name.
 func (s *Stream) Type() string { return s.typ }
 
 // Read is the next message; io.EOF once the other end closed cleanly.
@@ -133,26 +130,10 @@ func (s *Stream) Close(err error) {
 	})
 }
 
-// HandleStream takes streams of typ from peers. typ is said in hello's
-// caps (from the next hello on), beside the request types.
-func (m *Manager) HandleStream(typ string, h StreamHandler) {
-	m.mu.Lock()
-	if m.streams == nil {
-		m.streams = map[string]StreamHandler{}
-	}
-	m.streams[typ] = h
-	m.mu.Unlock()
-}
-
-func (m *Manager) streamHandler(typ string) StreamHandler {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	return m.streams[typ]
-}
-
-// OpenStream opens a stream of typ to the peer, sending head; it returns
-// once the peer took it (or refused: its error).
-func (l *Link) OpenStream(ctx context.Context, typ string, head any) (*Stream, error) {
+// openStream opens a stream of typ to the peer, sending head
+// (StreamType.Open); it returns once the peer took it (or refused: its
+// error).
+func (l *Link) openStream(ctx context.Context, typ string, head any) (*Stream, error) {
 	if err := l.waitReady(ctx); err != nil {
 		return nil, err
 	}
@@ -168,7 +149,7 @@ func (l *Link) OpenStream(ctx context.Context, typ string, head any) (*Stream, e
 	m.stMu.Lock()
 	m.st[s.k] = s
 	m.stMu.Unlock()
-	if _, err := l.Call(ctx, ReqStreamOpen, stOpenBody{Type: typ, S: s.k.s, Head: hb}); err != nil {
+	if _, err := ReqStreamOpen.Call(ctx, l, stOpenBody{Type: typ, S: s.k.s, Head: hb}); err != nil {
 		m.stDrop(s.k)
 		s.q.close(err)
 		return nil, err
@@ -186,14 +167,10 @@ func (m *Manager) stDrop(k stKey) *Stream {
 
 // stOpenHandler is st.open from the peer: the stream is taken when a
 // handler serves its type and the peer holds fewer than stStreamsMax.
-func (m *Manager) stOpenHandler(_ context.Context, l *Link, body json.RawMessage) (any, error) {
-	var b stOpenBody
-	if err := json.Unmarshal(body, &b); err != nil {
-		return nil, err
-	}
-	h := m.streamHandler(b.Type)
+func (m *Manager) stOpenHandler(_ context.Context, l *Link, b stOpenBody) (struct{}, error) {
+	h := m.handler(b.Type).stream
 	if h == nil {
-		return nil, fmt.Errorf("st.open: no %q streams here", b.Type)
+		return struct{}{}, fmt.Errorf("st.open: no %q streams here", b.Type)
 	}
 	s := &Stream{m: m, k: stKey{l: l, s: b.S, ours: false}, q: newMsgQueue(fwdQueue), typ: b.Type}
 	m.stMu.Lock()
@@ -205,11 +182,11 @@ func (m *Manager) stOpenHandler(_ context.Context, l *Link, body json.RawMessage
 	}
 	if n >= stStreamsMax {
 		m.stMu.Unlock()
-		return nil, ErrStreamsFull
+		return struct{}{}, ErrStreamsFull
 	}
 	if m.st[s.k] != nil {
 		m.stMu.Unlock()
-		return nil, errors.New("st.open: that stream id is open")
+		return struct{}{}, errors.New("st.open: that stream id is open")
 	}
 	m.st[s.k] = s
 	m.stMu.Unlock()
