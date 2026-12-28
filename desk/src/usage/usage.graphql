@@ -1,0 +1,114 @@
+# Usage and spend (usage/usage.ts usageRead): GET /usage?kind=… as gat
+# queries, one per kind, where the path serves /api/. Fields aliased to
+# the route's names (cache_write), so one reader takes either answer.
+
+fragment UsageFigure on dun_UsageTotals {
+  session
+  turn
+  since
+  until
+  rounds
+  prompt
+  cached
+  cache_write: cacheWrite
+  completion
+  cost
+  currency
+  costed
+  mixed
+  costs
+}
+
+fragment SpendChatFigure on dun_SpendChat {
+  chat
+  parent
+  own {
+    ...UsageFigure
+  }
+  all {
+    ...UsageFigure
+  }
+}
+
+query UsageSession($session: String!) {
+  dun {
+    v1 {
+      usageSession(session: $session) {
+        ...UsageFigure
+      }
+    }
+  }
+}
+
+query UsageRun($session: String!, $turn: Long!) {
+  dun {
+    v1 {
+      usageRun(session: $session, turn: $turn) {
+        ...UsageFigure
+      }
+    }
+  }
+}
+
+query UsagePeriod($since: String!, $until: String) {
+  dun {
+    v1 {
+      usagePeriod(since: $since, until: $until) {
+        ...UsageFigure
+      }
+    }
+  }
+}
+
+query UsageChat($session: String!, $since: String, $until: String) {
+  dun {
+    v1 {
+      usageChat(session: $session, since: $since, until: $until) {
+        since
+        until
+        chat
+        parent
+        own {
+          ...UsageFigure
+        }
+        all {
+          ...UsageFigure
+        }
+        chats {
+          ...SpendChatFigure
+        }
+      }
+    }
+  }
+}
+
+query UsageSpend($since: String, $until: String) {
+  dun {
+    v1 {
+      usageSpend(since: $since, until: $until) {
+        since
+        until
+        total {
+          ...UsageFigure
+        }
+        contexts {
+          context
+          total {
+            ...UsageFigure
+          }
+          asks {
+            root
+            agent
+            title
+            total {
+              ...UsageFigure
+            }
+            chats {
+              ...SpendChatFigure
+            }
+          }
+        }
+      }
+    }
+  }
+}

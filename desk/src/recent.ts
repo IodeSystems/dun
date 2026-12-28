@@ -9,6 +9,8 @@ import { useEffect, useSyncExternalStore } from "react";
 import { hostPath, sessionKey } from "./hosts";
 import type { State } from "./store";
 import { gwFetch } from "./net";
+import { GqlError, gql, long, orOld } from "./gql/client";
+import { CleanupSessionsDocument, RenameSessionDocument } from "./gql/graphql";
 import { track } from "./model/changes";
 import { followModel, modelOf, onModelChange, type HostModel } from "./model/store";
 import type { Archived } from "./close/close";
@@ -437,18 +439,31 @@ export function useEmptyLogs(): Record<string, number> {
   );
 }
 
-/** The list's "Clean up N empty sessions": host's gateway removes those logs (POST /sessions/cleanup). */
+/** The list's "Clean up N empty sessions": host's gateway removes those logs (the mutation cleanupSessions where the path serves /api/, else POST /sessions/cleanup). */
 export async function cleanUpEmpty(host: string): Promise<number> {
-  const r = await gwFetch(hostPath(host, "sessions/cleanup"), { method: "POST", credentials: "same-origin" });
-  if (!r.ok) throw new Error(`${r.status} ${await r.text()}`);
-  const j = await r.json();
-  console.info(`dun-acp: removed ${j.removed} empty sessions' logs on ${host}`);
+  const n = await orOld(
+    host,
+    () => gql(host, CleanupSessionsDocument, {}).then((d) => long(d.dun.v1.cleanupSessions?.removed) ?? 0, statusFirst),
+    async () => {
+      const r = await gwFetch(hostPath(host, "sessions/cleanup"), { method: "POST", credentials: "same-origin" });
+      if (!r.ok) throw new Error(`${r.status} ${await r.text()}`);
+      return Number((await r.json()).removed) || 0;
+    },
+  );
+  console.info(`dun-acp: removed ${n} empty sessions' logs on ${host}`);
   await refreshLogged(host, true);
-  return Number(j.removed) || 0;
+  return n;
+}
+
+/** A mutation's refusal in the route's words: "<status> <why>". */
+function statusFirst(e: unknown): never {
+  if (e instanceof GqlError && e.status) throw new Error(`${e.status} ${e.message}`);
+  throw e;
 }
 
 /**
- * The person's rename of a session (POST /sessions/rename): an open one's
+ * The person's rename of a session (the mutation renameSession where the
+ * path serves /api/, else POST /sessions/rename): an open one's
  * title comes back on its socket, as an agent's own; the list is read again
  * for one only in the logs.
  */
@@ -457,13 +472,19 @@ export function renameSession(host: string, agent: string, sessionId: string, ti
 }
 
 async function sendRename(host: string, agent: string, sessionId: string, title: string): Promise<void> {
-  const r = await gwFetch(hostPath(host, "sessions/rename"), {
-    method: "POST",
-    credentials: "same-origin",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ agent, sessionId, title }),
-  });
-  if (!r.ok) throw new Error(`${r.status} ${(await r.text()).trim()}`);
+  await orOld(
+    host,
+    () => gql(host, RenameSessionDocument, { body: { agent, sessionId, title } }).then(() => undefined, statusFirst),
+    async () => {
+      const r = await gwFetch(hostPath(host, "sessions/rename"), {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ agent, sessionId, title }),
+      });
+      if (!r.ok) throw new Error(`${r.status} ${(await r.text()).trim()}`);
+    },
+  );
   await refreshLogged(host, true);
 }
 

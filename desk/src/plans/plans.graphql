@@ -1,0 +1,36 @@
+# The asks' writes (plans/plans.ts): POST /plans/answer, /plans/withdraw
+# and /reviews/discuss as gat mutations, where the path serves /api/.
+
+mutation AnswerPlan($body: dun_PlanAnswerInput!) {
+  dun {
+    v1 {
+      answerPlan(body: $body) {
+        sent
+      }
+    }
+  }
+}
+
+mutation WithdrawPlan($body: dun_ProposalWithdrawInput!) {
+  dun {
+    v1 {
+      withdrawPlan(body: $body) {
+        sent
+      }
+    }
+  }
+}
+
+mutation DiscussReview($body: dun_DiscussReviewRequestInput!) {
+  dun {
+    v1 {
+      discussReview(body: $body) {
+        n
+        agent
+        parent
+        name
+        cwd
+      }
+    }
+  }
+}

@@ -12343,8 +12343,13 @@ the reads (as built)". The plan left these open:
   its own answer and error (serveBatch), so a mutation batched with calls
   made in the same tick runs after the ones before it. The slow ones go
   alone (`restartEngine`, `stopEngine`, `stopAll`, `deleteSession`,
-  `startSetup`, `runUpdate`, `checkUpdates`, `setup` with `wait`): no
-  other call waits on them.
+  `startSetup`, the update acts, `setup` with `wait`): no other call
+  waits on them. The update acts all go alone: `updatesCall` sends each
+  act by one path, and `runUpdate` and `checkUpdates` are slow.
+- **The desk reads an op's answer in the route's shape.** `routeShape`
+  (gql/client.ts) leaves a null out and turns the named Long fields
+  into numbers, so `toUsageTotals`, the updates panel and the setup row
+  read either path's answer unchanged. One reader per answer, not two.
 - **Inputs are fields, not embedded structs.** gat's in-process call left
   `liveAnswer`'s embedded `PlanAnswer` fields unset: `answerPlan` takes
   `planAnswer`, the same fields flat. To be raised with gwag's owner.

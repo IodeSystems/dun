@@ -4,6 +4,8 @@
 // can be tested; the window is tiles/Updates.tsx.
 
 import { gwFetch } from "./net";
+import { gql, orOld, routeShape } from "./gql/client";
+import { CheckUpdatesDocument, RunUpdateDocument, SetUpdateAutoDocument, SetUpdateChannelDocument, UpdateSelfDocument, UpdatesDocument, type TypedDocumentString } from "./gql/graphql";
 import { hostPath } from "./hosts";
 import { unstableOf, releaseLabel } from "./version";
 
@@ -220,24 +222,45 @@ export const CALL_MS = 45_000;
 /** NO_ANSWER is what a call that got no answer says. */
 export const NO_ANSWER = "no answer from the host: check again";
 
+/** Each POST /updates/<act>'s mutation (internal/acpgw/apiops.go). */
+const actOps = { check: CheckUpdatesDocument, run: RunUpdateDocument, channel: SetUpdateChannelDocument, auto: SetUpdateAutoDocument, self: UpdateSelfDocument };
+
+/** UpdatesAnswer's Long fields (gat's decimal strings). */
+const updatesLongs = ["available", "done", "total"] as const;
+
+/** One read or act: its op where the path serves /api/ (gql/client.ts orOld), else the route. */
+async function updatesOnce(host: string, action: string | undefined, body: unknown): Promise<UpdatesAnswer> {
+  const doc: TypedDocumentString<any, any> | undefined = action ? actOps[action as keyof typeof actOps] : UpdatesDocument;
+  const route = async () => {
+    const init: RequestInit = action
+      ? { method: "POST", body: JSON.stringify(body ?? {}), headers: { "Content-Type": "application/json" }, credentials: "same-origin" }
+      : { credentials: "same-origin" };
+    const r = await gwFetch(hostPath(host, action ? `updates/${action}` : "updates"), init);
+    if (!r.ok) throw new Error((await r.text()).trim() || `${r.status}`);
+    return (await r.json()) as UpdatesAnswer;
+  };
+  if (!doc) return route();
+  const b = (body ?? {}) as { id?: string; on?: boolean; channel?: string };
+  return orOld(
+    host,
+    async () => {
+      // Alone: a check fetches the release, a run installs.
+      const vars = action ? { body: { id: b.id, on: b.on, channel: b.channel } } : {};
+      const d = (await gql(host, doc, vars, { alone: !!action })).dun.v1;
+      return routeShape<UpdatesAnswer>(Object.values(d)[0], updatesLongs);
+    },
+    route,
+  );
+}
+
 /** host's /updates; action posts (check, run, auto, self, channel). A call with no answer within CALL_MS fails (NO_ANSWER), so no press waits for ever. */
 export async function updatesCall(host: string, action?: string, body?: unknown, ms = CALL_MS): Promise<UpdatesAnswer> {
-  const init: RequestInit = action
-    ? { method: "POST", body: JSON.stringify(body ?? {}), headers: { "Content-Type": "application/json" }, credentials: "same-origin" }
-    : { credentials: "same-origin" };
   let timer: ReturnType<typeof setTimeout> | undefined;
   const late = new Promise<never>((_, reject) => {
     timer = setTimeout(() => reject(new Error(NO_ANSWER)), ms);
   });
   try {
-    return await Promise.race([
-      (async () => {
-        const r = await gwFetch(hostPath(host, action ? `updates/${action}` : "updates"), init);
-        if (!r.ok) throw new Error((await r.text()).trim() || `${r.status}`);
-        return (await r.json()) as UpdatesAnswer;
-      })(),
-      late,
-    ]);
+    return await Promise.race([updatesOnce(host, action, body), late]);
   } finally {
     clearTimeout(timer);
   }

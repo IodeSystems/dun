@@ -378,7 +378,8 @@ older host or through an older gateway, an old dund peer.
   unarchiveSession, deleteSession (an in-process caller: its mark
   reaches every desk), restartEngine, stopEngine, stopAll, stopLoop.
   Each op and its old entry call one function. The desk asks each op
-  where the path serves `/api/`. Left for e's rest: the other write
+  where the path serves `/api/` (gql/client.ts `orOld`), the old route
+  or method on a 404. Left for e's rest: the other write
   routes (agents' actions, setup-model, edit-model, providers/bless,
   host writes and trust, mcp, projects, shares, push subscriptions,
   living plans' writes, artifacts/chat, resolve). Found: gat leaves an

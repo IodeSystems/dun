@@ -1,0 +1,125 @@
+# What may be updated on a host (updates.ts updatesCall): GET /updates and
+# POST /updates/<act> as gat ops, where the path serves /api/. Every field
+# of the answer.
+
+fragment Updates on dun_UpdatesAnswer {
+  checked
+  next
+  error
+  release
+  beta
+  unstable
+  noBeta
+  noUnstable
+  summary
+  available
+  self {
+    current
+    latest
+    state
+    auto
+    every
+    lastCheck
+    lastError
+    lastLog
+    lastLogAt
+    command
+    note
+    canRun
+    release
+    channel
+    canChannel
+  }
+  installs {
+    id
+    label
+    path
+    origin
+    revision
+    modified
+    srcDir
+    current
+    latest
+    state
+    channel
+    canChannel
+    action
+    command
+    note
+    autoEligible
+    auto
+    run {
+      at
+      state
+      from
+      to
+      error
+      note
+      auto
+      done
+      total
+      prev
+      channel
+    }
+  }
+}
+
+query Updates {
+  dun {
+    v1 {
+      updates {
+        ...Updates
+      }
+    }
+  }
+}
+
+mutation CheckUpdates($body: dun_UpdateActInput) {
+  dun {
+    v1 {
+      checkUpdates(body: $body) {
+        ...Updates
+      }
+    }
+  }
+}
+
+mutation RunUpdate($body: dun_UpdateActInput) {
+  dun {
+    v1 {
+      runUpdate(body: $body) {
+        ...Updates
+      }
+    }
+  }
+}
+
+mutation SetUpdateChannel($body: dun_UpdateActInput) {
+  dun {
+    v1 {
+      setUpdateChannel(body: $body) {
+        ...Updates
+      }
+    }
+  }
+}
+
+mutation SetUpdateAuto($body: dun_UpdateActInput) {
+  dun {
+    v1 {
+      setUpdateAuto(body: $body) {
+        ...Updates
+      }
+    }
+  }
+}
+
+mutation UpdateSelf($body: dun_UpdateActInput) {
+  dun {
+    v1 {
+      updateSelf(body: $body) {
+        ...Updates
+      }
+    }
+  }
+}

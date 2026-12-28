@@ -4,10 +4,13 @@
 // with its tokens and cost as the ledger reported them. This model draws
 // no figure the route did not send: an absent optional field stays absent
 // (no cost becomes "not reported", never 0), and no total is computed
-// from the token counts.
+// from the token counts. Read by the host's gat queries where the path
+// serves /api/ (usageRead), the same answers.
 
 import { hostPath, sessionName } from "../hosts";
 import { gwFetch } from "../net";
+import { gql, orOld, routeShape } from "../gql/client";
+import { UsageChatDocument, UsagePeriodDocument, UsageRunDocument, UsageSessionDocument, UsageSpendDocument } from "../gql/graphql";
 
 /** One figure of the stats ledger, as /usage answers it. Optional fields
  * are present only when the route sent them: a figure with no costed
@@ -78,15 +81,45 @@ export function usageQuery(choice: UsageChoice): string {
   return q.toString();
 }
 
-/** The host's /usage URL for a choice. */
-export const usageURL = (host: string, choice: UsageChoice) => hostPath(host, `usage?${usageQuery(choice)}`);
+/** A figure's Long fields, at any depth (gat's decimal strings). */
+const usageLongs = ["turn", "rounds", "prompt", "cached", "cache_write", "completion", "costed"] as const;
+
+/** The op of a /usage query: its kind's query and variables (undefined: an unknown kind, the route's to refuse). */
+function usageOp(q: URLSearchParams): (host: string) => Promise<unknown> {
+  const v = (k: string) => q.get(k) ?? undefined;
+  const one = <T>(p: Promise<{ dun: { v1: T } }>) => p.then((d) => routeShape<unknown>(Object.values(d.dun.v1 as object)[0], usageLongs));
+  switch (q.get("kind")) {
+    case "session":
+      return (h) => one(gql(h, UsageSessionDocument, { session: v("session") ?? "" }));
+    case "run":
+      return (h) => one(gql(h, UsageRunDocument, { session: v("session") ?? "", turn: Number(v("turn")) || 0 }));
+    case "period":
+      return (h) => one(gql(h, UsagePeriodDocument, { since: v("since") ?? "", until: v("until") }));
+    case "chat":
+      return (h) => one(gql(h, UsageChatDocument, { session: v("session") ?? "", since: v("since"), until: v("until") }));
+    case "spend":
+      return (h) => one(gql(h, UsageSpendDocument, { since: v("since"), until: v("until") }));
+  }
+  return () => Promise.reject(new Error("kind must be session, run, period, chat or spend"));
+}
+
+/**
+ * host's answer to a /usage query, in the route's JSON: its kind's query
+ * where the path serves /api/ (gql/client.ts orOld), else GET /usage.
+ * Throws the host's words on a refusal.
+ */
+export async function usageRead(host: string, query: string): Promise<unknown> {
+  return orOld(host, () => usageOp(new URLSearchParams(query))(host), async () => {
+    const r = await gwFetch(hostPath(host, `usage?${query}`), { credentials: "same-origin" });
+    if (!r.ok) throw new Error((await r.text().catch(() => "")).trim() || `the host answered ${r.status}`);
+    return r.json();
+  });
+}
 
 /** Fetch a figure from the host. Throws on a non-OK answer or one that
  * is not a figure, so the window shows the failure instead of a figure. */
 export async function fetchUsage(host: string, choice: UsageChoice): Promise<UsageTotals> {
-  const r = await gwFetch(usageURL(host, choice), { credentials: "same-origin" });
-  if (!r.ok) throw new Error((await r.text().catch(() => "")).trim() || `the host answered ${r.status}`);
-  const t = toUsageTotals(await r.json().catch(() => undefined));
+  const t = toUsageTotals(await usageRead(host, usageQuery(choice)));
   if (!t) throw new Error("the host answered no usage figure");
   return t;
 }

@@ -22,6 +22,8 @@
 import { useEffect, useSyncExternalStore } from "react";
 import { folderName, hostPath, sessionKey, setPlanTitle } from "../hosts";
 import { gwFetch } from "../net";
+import { GqlError, gql, long, orOld } from "../gql/client";
+import { AnswerPlanDocument, DiscussReviewDocument, WithdrawPlanDocument } from "../gql/graphql";
 import { track } from "../model/changes";
 import { followModel, onModelChange } from "../model/store";
 import { touch } from "../nav/tiers";
@@ -889,7 +891,7 @@ export function usePlansNow(): { plans: Plan[]; asks: PlanAsk[]; askSteps: AskSt
   return useSyncExternalStore(subscribe, () => snap);
 }
 
-/** An error a POST /plans/answer answered with. */
+/** An error POST /plans/answer (or the mutation answerPlan) answered with. */
 export class AnswerError extends Error {
   constructor(
     msg: string,
@@ -941,26 +943,63 @@ export function answerAsk(host: string, body: AnswerBody, from?: PlanSession): P
   return track({ host, id: "q:" + body.id, kind: "answer", what: answerWhat(body) }, () => sendAnswer(host, body), answerGone);
 }
 
-async function sendAnswer(host: string, body: AnswerBody): Promise<string> {
-  const r = await gwFetch(hostPath(host, "plans/answer"), {
-    method: "POST",
-    credentials: "same-origin",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-  });
-  if (!r.ok) {
-    const why = (await r.text().catch(() => "")).trim();
-    if (r.status === 404) {
-      dropAsk(host, body.id);
-      void refreshPlans(host, true);
-      throw new AnswerError(why || "already answered or cancelled", true);
-    }
-    throw new AnswerError(why || `the host answered ${r.status}`, false);
+/**
+ * A refusal of an answer or a withdrawal, from its status: a 404 is gone
+ * (answered or cancelled elsewhere), dropped at once and the list read
+ * again; any other is a failure in the host's words.
+ */
+function refused(host: string, id: string, status: number, why: string, gone: string): AnswerError {
+  if (status === 404) {
+    dropAsk(host, id);
+    void refreshPlans(host, true);
+    return new AnswerError(why || gone, true);
   }
-  const j = await r.json().catch(() => ({}));
+  return new AnswerError(why || `the host answered ${status}`, false);
+}
+
+/** The mutation's refusal as the route's: a GqlError with a status is the host's word; anything else is not reaching it. */
+function refusedOp(host: string, id: string, gone: string) {
+  return (e: unknown): never => {
+    if (e instanceof GqlError && e.status) throw refused(host, id, e.status, e.message, gone);
+    throw e;
+  };
+}
+
+/** POST /plans/answer's body, as the mutation answerPlan takes it: the known fields only. */
+const answerInput = (b: AnswerBody) => ({
+  id: b.id,
+  version: b.version,
+  choice: b.choice,
+  pick: b.pick,
+  approve: b.approve,
+  note: b.note,
+  reject: b.reject,
+  ask: b.ask,
+  result: b.result,
+  items: b.items,
+  report: b.report,
+});
+
+async function sendAnswer(host: string, body: AnswerBody): Promise<string> {
+  const gone = "already answered or cancelled";
+  const sent = await orOld(
+    host,
+    () => gql(host, AnswerPlanDocument, { body: answerInput(body) }).then((d) => d.dun.v1.answerPlan?.sent ?? "sent", refusedOp(host, body.id, gone)),
+    async () => {
+      const r = await gwFetch(hostPath(host, "plans/answer"), {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      if (!r.ok) throw refused(host, body.id, r.status, (await r.text().catch(() => "")).trim(), gone);
+      const j = await r.json().catch(() => ({}));
+      return typeof j?.sent === "string" ? j.sent : "sent";
+    },
+  );
   markAnswered(host, body.id); // the queue goes on now
   // The card says what was sent until the next read, which no longer has the ask: the host's model changing with the answer reads it (onModelChange above).
-  return typeof j?.sent === "string" ? j.sent : "sent";
+  return sent;
 }
 
 /** The person withdraws pending proposal id, with a one-line reason (POST /plans/withdraw): its step is dropped and its agent told. One of the desk's changes until the host answers, as answerAsk. */
@@ -970,24 +1009,24 @@ export function withdrawAsk(host: string, id: string, reason: string, from?: Pla
 }
 
 async function sendWithdraw(host: string, id: string, reason: string): Promise<string> {
-  const r = await gwFetch(hostPath(host, "plans/withdraw"), {
-    method: "POST",
-    credentials: "same-origin",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ id, reason }),
-  });
-  if (!r.ok) {
-    const why = (await r.text().catch(() => "")).trim();
-    if (r.status === 404) {
-      dropAsk(host, id);
-      void refreshPlans(host, true);
-      throw new AnswerError(why || "already answered or withdrawn", true);
-    }
-    throw new AnswerError(why || `the host answered ${r.status}`, false);
-  }
-  const j = await r.json().catch(() => ({}));
+  const gone = "already answered or withdrawn";
+  const sent = await orOld(
+    host,
+    () => gql(host, WithdrawPlanDocument, { body: { id, reason } }).then((d) => d.dun.v1.withdrawPlan?.sent ?? "withdrawn", refusedOp(host, id, gone)),
+    async () => {
+      const r = await gwFetch(hostPath(host, "plans/withdraw"), {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id, reason }),
+      });
+      if (!r.ok) throw refused(host, id, r.status, (await r.text().catch(() => "")).trim(), gone);
+      const j = await r.json().catch(() => ({}));
+      return typeof j?.sent === "string" ? j.sent : "withdrawn";
+    },
+  );
   markAnswered(host, id); // the next read, on the model's change, takes it away
-  return typeof j?.sent === "string" ? j.sent : "withdrawn";
+  return sent;
 }
 
 /** Whether an answer's refusal is the proposal changed since it was shown (plansvc revise.go ErrStale). */
@@ -1000,17 +1039,24 @@ export const isStale = (e: unknown) => e instanceof AnswerError && /changed sinc
  * (POST /reviews/discuss); why not, as a string.
  */
 export async function discussReview(host: string, id: string, start: boolean): Promise<{ n: number; s: PlanSession } | string> {
-  const r = await gwFetch(hostPath(host, "reviews/discuss"), {
-    method: "POST",
-    credentials: "same-origin",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ id, start }),
-  }).catch((e) => e as Error);
-  if (r instanceof Error) return r.message || "The discussion did not start.";
-  if (!r.ok) return (await r.text().catch(() => "")).trim() || `the host answered ${r.status}`;
-  const j = await r.json().catch(() => ({}));
-  const n = typeof j?.n === "number" ? j.n : 0;
-  return { n, s: { agent: j.agent ?? "", sessionId: j.parent ?? "", name: j.name, cwd: j.cwd ?? "" } };
+  type Found = { n?: number | string | null; agent?: string | null; parent?: string | null; name?: string | null; cwd?: string | null };
+  const j = await orOld<Found | string>(
+    host,
+    () => gql(host, DiscussReviewDocument, { body: { id, start } }).then((d) => d.dun.v1.discussReview ?? {}),
+    async () => {
+      const r = await gwFetch(hostPath(host, "reviews/discuss"), {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id, start }),
+      });
+      if (!r.ok) return (await r.text().catch(() => "")).trim() || `the host answered ${r.status}`;
+      return r.json().catch(() => ({}));
+    },
+  ).catch((e) => (e as Error).message || "The discussion did not start.");
+  if (typeof j === "string") return j;
+  const n = long(j?.n) ?? 0;
+  return { n: Number.isNaN(n) ? 0 : n, s: { agent: j.agent ?? "", sessionId: j.parent ?? "", name: j.name ?? undefined, cwd: j.cwd ?? "" } };
 }
 
 /** The plan an ask is on, and its step. */

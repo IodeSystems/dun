@@ -8,6 +8,10 @@
 // (a slow read: a subprocess, a remote) goes in a POST of its own, so no
 // other call waits for it.
 //
+// Mutations coalesce too: gat runs a batch's documents in order, each with
+// its own answer (docs/decisions.md "The mutations and the reads"). A slow
+// one goes alone, as a slow read does.
+//
 // The path decides: a 404 to a host's /api/graphql (an older host, or an
 // older gateway on the path, which relays only the routes it knows) means
 // the old routes. The desk remembers it until that host's version
@@ -39,6 +43,7 @@ interface Call {
   variables: unknown;
   ok: (data: any) => void;
   fail: (e: unknown) => void;
+  signal?: AbortSignal;
 }
 
 /** host → the host's version when its /api/graphql answered 404 ("" not known). */
@@ -66,11 +71,11 @@ export function hostVersions(rows: { name: string; version?: string }[]) {
  * the path to host has no /api/, GqlError for the host's error, and the
  * fetch's error when it is not reached.
  */
-export function gql<R, V>(host: string, doc: TypedDocumentString<R, V>, vars: V, opts: { alone?: boolean } = {}): Promise<R> {
+export function gql<R, V>(host: string, doc: TypedDocumentString<R, V>, vars: V, opts: { alone?: boolean; signal?: AbortSignal } = {}): Promise<R> {
   if (absent.has(host)) return Promise.reject(new NoAPI(host));
   return new Promise<R>((ok, fail) => {
-    const c: Call = { query: doc.toString(), variables: vars ?? {}, ok, fail };
-    if (opts.alone) {
+    const c: Call = { query: doc.toString(), variables: vars ?? {}, ok, fail, signal: opts.signal };
+    if (opts.alone || opts.signal) {
       void send(host, [c], false);
       return;
     }
@@ -97,6 +102,7 @@ async function send(host: string, calls: Call[], batch: boolean) {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
       credentials: "same-origin",
+      signal: batch ? undefined : calls[0].signal, // a call with a signal goes alone
     });
     if (r.status === 404) {
       absent.set(host, versions.get(host) ?? "");
@@ -117,6 +123,43 @@ async function send(host: string, calls: Call[], batch: boolean) {
     else if (a?.data == null) c.fail(new GqlError("the answer has no data"));
     else c.ok(a.data);
   });
+}
+
+/**
+ * typed() where the path to host serves /api/, else old(): an older host or
+ * gateway on the path (NoAPI, now or remembered). Any other failure is
+ * typed()'s. One caller, one answer, either path.
+ */
+export async function orOld<R>(host: string, typed: () => Promise<R>, old: () => Promise<R>): Promise<R> {
+  if (absent.has(host)) return old();
+  try {
+    return await typed();
+  } catch (e) {
+    if (e instanceof NoAPI) return old();
+    throw e;
+  }
+}
+
+/** A Long (gat sends a Go int as a decimal string) as a number; null as undefined. */
+export const long = (v: string | number | null | undefined): number | undefined => (v == null ? undefined : Number(v));
+
+/**
+ * An op's answer as its old route's JSON, so one reader takes either: a
+ * null field left out (the route's omitempty), and each field named in
+ * longs, at any depth, a number (gat sends a Go int as a Long string).
+ */
+export function routeShape<T>(v: unknown, longs: readonly string[]): T {
+  const walk = (x: unknown): unknown => {
+    if (Array.isArray(x)) return x.map(walk);
+    if (!x || typeof x !== "object") return x;
+    const out: Record<string, unknown> = {};
+    for (const [k, val] of Object.entries(x)) {
+      if (val === null || val === undefined) continue;
+      out[k] = longs.includes(k) && typeof val === "string" ? Number(val) : walk(val);
+    }
+    return out;
+  };
+  return walk(v) as T;
 }
 
 /** A test's: forgets what the desk learned of the hosts' paths. */

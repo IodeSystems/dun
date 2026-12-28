@@ -746,19 +746,28 @@ nodes:
          relevance: "msg.go sends prompts as a client no desk is", implies: "delete's op waits on a peer of its own for closeWith's answer"}
   - id: deskOps
     kind: component
-    status: added
-    phase: e
+    status: current
     group: Desk
     title: "The desk's callers on the typed ops, per host"
     summary: >-
       Each caller of a moved route or method (store.ts archive, delete,
-      restart, stop, loop stop, downstream, stop all, setup; recent.ts
-      rename, cleanup; plans/plans.ts answer, withdraw, discuss;
-      updates.ts; usage) asks its op where the path serves /api/ and the
-      old route or ACP method on NoAPI. One helper (gql/client.ts
-      orOld). Mutations coalesce: gat runs a batch's documents in order,
-      each with its own answer; a slow one (restart, stop all, delete, a
-      setup wait) goes alone.
+      restart, stop engine, loop stop, downstream, stop all, setup read
+      and Set up; recent.ts rename, cleanup; plans/plans.ts answer,
+      withdraw, discuss; updates.ts reads and acts; usage/usage.ts
+      usageRead, which spend.ts reads through) asks its op where the path
+      serves /api/, and the old route or ACP method on NoAPI. One helper
+      (gql/client.ts orOld); routeShape turns an op's answer into the
+      route's JSON (nulls left out, Longs numbers), so each reader stays
+      as it was. Mutations coalesce: gat runs a batch's documents in
+      order, each with its own answer. Alone: restartEngine, stopEngine,
+      stopAll, deleteSession, startSetup, the update acts, setup(wait).
+      No desk caller of unarchive. Built 2026-12-27 (increment e).
+    source:
+      - {file: desk/src/gql/client.ts, symbol: orOld}
+      - {file: desk/src/gql/client.ts, symbol: routeShape}
+      - {file: desk/src/store.ts, symbol: setupRead}
+      - {file: desk/src/plans/plans.ts, symbol: refusedOp}
+      - {file: desk/src/usage/usage.ts, symbol: usageRead}
     artifacts:
       - {type: ref, target: "~/local/src/iodesystems/gwag/gw/gat/gat.go", title: "serveBatch runs the documents in order",
          relevance: "a mutation in a batch must not run before a call made before it", implies: "the batcher's tick is correct for mutations; the slow ones go alone so nothing waits on them"}
@@ -1071,8 +1080,21 @@ edges:
     wire:
       - {file: internal/acpgw/apiops.go, text: "s.deleteSession(a, p, json.RawMessage(\"1\"), sid)"}
       - {file: internal/acpgw/archive.go, text: "s.deleteSession(a, c, id, sid)"}
-  - {from: deskOps, to: deskApi, kind: calls, status: added, phase: e, label: "the typed op where the path serves /api/"}
-  - {from: deskOps, to: deskAcp, kind: calls, status: added, phase: e, label: "the ACP method on NoAPI"}
+  - from: deskOps
+    to: deskApi
+    kind: calls
+    status: current
+    label: "the typed op where the path serves /api/"
+    wire:
+      - {file: desk/src/store.ts, text: "gql(s.host, DeleteSessionDocument"}
+      - {file: desk/src/plans/plans.ts, text: "gql(host, AnswerPlanDocument"}
+  - from: deskOps
+    to: deskAcp
+    kind: calls
+    status: current
+    label: "the ACP method or route on NoAPI"
+    wire:
+      - {file: desk/src/store.ts, text: "request(\"_dunacp/session/delete\""}
   - {from: peerLink, to: peerRegistry, kind: reads, status: added, phase: f, label: "dispatch: class and resend rule by type"}
   - {from: peerRegistry, to: peerReqs, kind: uses, status: added, phase: f, label: "declares each type"}
   - {from: peerLink, to: peerProto, kind: calls, status: added, phase: g, label: "OpenStream: proto frames"}

@@ -11,14 +11,13 @@
 // at a time, and one more after it when an update came meanwhile.
 
 import { useEffect, useSyncExternalStore } from "react";
-import { folderName, hostPath, sessionName } from "../hosts";
+import { folderName, sessionName } from "../hosts";
 import { chainOf } from "../model/chain";
 import { modelOf, useModels, type Rec } from "../model/store";
-import { gwFetch } from "../net";
 import type { Session } from "../session";
 import * as store from "../store";
 import { usd } from "../tiles/composer";
-import { toUsageTotals, type UsageTotals } from "./usage";
+import { toUsageTotals, usageRead, type UsageTotals } from "./usage";
 import { windowName, type SpendWindow } from "./spendwindow";
 
 /** One chat's spend: its own, and with its sub-chats (all). */
@@ -129,7 +128,7 @@ export function spendQuery(b: { since?: string; until?: string }, chat?: string)
   return q.toString();
 }
 
-// One read per URL, shared by every component that draws it.
+// One read per host and query, shared by every component that draws it.
 interface Entry {
   data?: unknown;
   error?: string;
@@ -141,20 +140,21 @@ interface Entry {
 }
 const reads = new Map<string, Entry>();
 
-function entry(url: string): Entry {
-  let e = reads.get(url);
+function entry(host: string, query: string): Entry {
+  const k = host + "\n" + query;
+  let e = reads.get(k);
   if (!e) {
     e = { busy: false, again: false, subs: new Set(), snap: {} };
-    reads.set(url, e);
+    reads.set(k, e);
   }
   return e;
 }
 
-/** Reads url now, or once more after the read in flight; a signal
- *  already read (another component drawing the same figure) reads
- *  nothing. */
-export function refresh(url: string, signal?: string) {
-  const e = entry(url);
+/** Reads host's /usage query now (usageRead: the gat query or the
+ *  route), or once more after the read in flight; a signal already read
+ *  (another component drawing the same figure) reads nothing. */
+export function refresh(host: string, query: string, signal?: string) {
+  const e = entry(host, query);
   if (signal !== undefined) {
     if (e.signal === signal) return;
     e.signal = signal;
@@ -166,9 +166,7 @@ export function refresh(url: string, signal?: string) {
   e.busy = true;
   void (async () => {
     try {
-      const r = await gwFetch(url, { credentials: "same-origin" });
-      if (!r.ok) throw new Error((await r.text().catch(() => "")).trim() || `the host answered ${r.status}`);
-      e.snap = { data: await r.json() };
+      e.snap = { data: await usageRead(host, query) };
     } catch (err) {
       e.snap = { data: e.snap.data, error: err instanceof Error ? err.message : "spend could not be read" };
     }
@@ -176,7 +174,7 @@ export function refresh(url: string, signal?: string) {
     for (const f of e.subs) f();
     if (e.again) {
       e.again = false;
-      refresh(url);
+      refresh(host, query);
     }
   })();
 }
@@ -186,21 +184,21 @@ export function resetSpendReads() {
   reads.clear();
 }
 
-/** url's last answer, read when url or signal changes. */
-function useRead(url: string, signal: string): { data?: unknown; error?: string } {
+/** host's last answer to query, read when either or signal changes. */
+function useRead(host: string, query: string, signal: string): { data?: unknown; error?: string } {
   const snap = useSyncExternalStore(
     (f) => {
-      const e = entry(url);
+      const e = entry(host, query);
       e.subs.add(f);
       return () => {
         e.subs.delete(f);
         if (e.subs.size === 0) e.signal = undefined; // drawn again later: read again then
       };
     },
-    () => entry(url).snap,
-    () => entry(url).snap,
+    () => entry(host, query).snap,
+    () => entry(host, query).snap,
   );
-  useEffect(() => refresh(url, signal), [url, signal]);
+  useEffect(() => refresh(host, query, signal), [host, query, signal]);
   return snap;
 }
 
@@ -230,7 +228,7 @@ export function treeSignal(sessions: Record<string, Session>, host: string, c: s
 export function useChatSpend(host: string, c: string, b: { since?: string; until?: string }): { spend?: ChatSpend; error?: string } {
   const recs = useModels(host ? [host] : [])[host]?.recs;
   const signal = store.useStore((st) => treeSignal(st.sessions, host, c, recs));
-  const { data, error } = useRead(hostPath(host, `usage?${spendQuery(b, c)}`), signal);
+  const { data, error } = useRead(host, spendQuery(b, c), signal);
   return { spend: data === undefined ? undefined : toChatSpend(data), error };
 }
 
@@ -244,7 +242,7 @@ export function useHostSpend(host: string, b: { since?: string; until?: string }
       .sort()
       .join(" "),
   );
-  const { data, error } = useRead(hostPath(host, `usage?${spendQuery(b)}`), `${signal} ${n}`);
+  const { data, error } = useRead(host, spendQuery(b), `${signal} ${n}`);
   return { spend: data === undefined ? undefined : toHostSpend(data), error };
 }
 

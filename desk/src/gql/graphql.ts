@@ -6,6 +6,65 @@ import type { DocumentTypeDecoration } from '@graphql-typed-document-node/core';
 type Exact<T extends { [key: string]: unknown }> = { [K in keyof T]: T[K] };
 /** Internal type. DO NOT USE DIRECTLY. */
 export type Incremental<T> = T | { [P in keyof T]?: P extends ' $fragmentName' | '__typename' ? T[P] : never };
+export type Dun_DiscussReviewRequestInput = {
+  id: string;
+  start?: boolean | null | undefined;
+};
+
+export type Dun_PlanAnswerInput = {
+  approve?: boolean | null | undefined;
+  ask?: string | null | undefined;
+  choice?: string | null | undefined;
+  id: string;
+  items?: Array<string | number> | null | undefined;
+  note?: string | null | undefined;
+  pick?: string | number | null | undefined;
+  reject?: boolean | null | undefined;
+  report?: Dun_ReviewReportInput | null | undefined;
+  result?: unknown;
+  version?: string | number | null | undefined;
+};
+
+export type Dun_ProposalWithdrawInput = {
+  id: string;
+  reason: string;
+};
+
+export type Dun_RenameArgsInput = {
+  agent: string;
+  sessionId: string;
+  title: string;
+};
+
+export type Dun_ReviewReportInput = {
+  issue: string;
+  url?: string | null | undefined;
+};
+
+export type Dun_SessionArchiveInput = {
+  /** The agent the session is on: its /a/<agent>/acp. */
+  agent: string;
+  cwd?: string | null | undefined;
+  note?: string | null | undefined;
+  /** done, abandoned, superseded, duplicate or blocked. */
+  reason: string;
+  review?: boolean | null | undefined;
+  sessionId: string;
+  title?: string | null | undefined;
+};
+
+export type Dun_SessionRefInput = {
+  /** The agent the session is on: its /a/<agent>/acp. */
+  agent: string;
+  sessionId: string;
+};
+
+export type Dun_UpdateActInput = {
+  channel?: string | null | undefined;
+  id?: string | null | undefined;
+  on?: boolean | null | undefined;
+};
+
 export type ModelDeltasSubscriptionVariables = Exact<{
   since?: string | number | null | undefined;
   epoch?: string | null | undefined;
@@ -30,6 +89,190 @@ export type ModelQuery = { dun: { v1: { model: { host: string, schema: string | 
 export type ModelPrincipalFragment = { kind: string, id: string, host: string | null, name: string | null };
 
 export type ModelRecordFragment = { id: string, host: string | null, type: string, kind: string | null, version: string, at: string, source: string | null, body: unknown, state: string | null, owner: { kind: string, id: string, host: string | null, name: string | null }, by: { kind: string, id: string, host: string | null, name: string | null }, access: Array<{ kind: string, id: string, host: string | null, name: string | null }> | null, pending: { kind: string, what: string | null, at: string, op: unknown, error: string | null, by: { kind: string, id: string, host: string | null, name: string | null } } | null };
+
+export type AnswerPlanMutationVariables = Exact<{
+  body: Dun_PlanAnswerInput;
+}>;
+
+
+export type AnswerPlanMutation = { dun: { v1: { answerPlan: { sent: string } | null } } };
+
+export type WithdrawPlanMutationVariables = Exact<{
+  body: Dun_ProposalWithdrawInput;
+}>;
+
+
+export type WithdrawPlanMutation = { dun: { v1: { withdrawPlan: { sent: string } | null } } };
+
+export type DiscussReviewMutationVariables = Exact<{
+  body: Dun_DiscussReviewRequestInput;
+}>;
+
+
+export type DiscussReviewMutation = { dun: { v1: { discussReview: { n: string, agent: string | null, parent: string | null, name: string | null, cwd: string | null } | null } } };
+
+export type CleanupSessionsMutationVariables = Exact<{ [key: string]: never; }>;
+
+
+export type CleanupSessionsMutation = { dun: { v1: { cleanupSessions: { removed: string } | null } } };
+
+export type RenameSessionMutationVariables = Exact<{
+  body: Dun_RenameArgsInput;
+}>;
+
+
+export type RenameSessionMutation = { dun: { v1: { renameSession: { title: string } | null } } };
+
+export type DownstreamQueryVariables = Exact<{
+  agent: string;
+  sessionId: string;
+}>;
+
+
+export type DownstreamQuery = { dun: { v1: { downstream: { count: string, agents: string, commands: string, calls: string, tasks: string } | null } } };
+
+export type StopAllMutationVariables = Exact<{
+  body: Dun_SessionRefInput;
+}>;
+
+
+export type StopAllMutation = { dun: { v1: { stopAll: { message: string } | null } } };
+
+export type StopEngineMutationVariables = Exact<{
+  body: Dun_SessionRefInput;
+}>;
+
+
+export type StopEngineMutation = { dun: { v1: { stopEngine: { stopped: boolean } | null } } };
+
+export type RestartEngineMutationVariables = Exact<{
+  body: Dun_SessionRefInput;
+}>;
+
+
+export type RestartEngineMutation = { dun: { v1: { restartEngine: { restarted: boolean } | null } } };
+
+export type StopLoopMutationVariables = Exact<{
+  body: Dun_SessionRefInput;
+}>;
+
+
+export type StopLoopMutation = { dun: { v1: { stopLoop: { stopped: boolean } | null } } };
+
+export type ArchiveSessionMutationVariables = Exact<{
+  body: Dun_SessionArchiveInput;
+}>;
+
+
+export type ArchiveSessionMutation = { dun: { v1: { archiveSession: { reviewError: string | null, reviewing: boolean | null, archived: { reason: string, note: string | null, at: string } } | null } } };
+
+export type DeleteSessionMutationVariables = Exact<{
+  body: Dun_SessionRefInput;
+}>;
+
+
+export type DeleteSessionMutation = { dun: { v1: { deleteSession: { deleted: boolean } | null } } };
+
+export type SetupStatusFragment = { up: boolean, host: string, problem: string | null, say: string | null, detail: string | null, error: string | null, action: string | null, state: string | null, key: string | null, install: { kind: string | null, state: string | null, version: string | null, done: string | null, total: string | null, error: string | null, at: string | null } | null };
+
+export type SetupQueryVariables = Exact<{
+  wait?: boolean | null | undefined;
+  have?: string | null | undefined;
+}>;
+
+
+export type SetupQuery = { dun: { v1: { setup: { up: boolean, host: string, problem: string | null, say: string | null, detail: string | null, error: string | null, action: string | null, state: string | null, key: string | null, install: { kind: string | null, state: string | null, version: string | null, done: string | null, total: string | null, error: string | null, at: string | null } | null } | null } } };
+
+export type StartSetupMutationVariables = Exact<{ [key: string]: never; }>;
+
+
+export type StartSetupMutation = { dun: { v1: { startSetup: { up: boolean, host: string, problem: string | null, say: string | null, detail: string | null, error: string | null, action: string | null, state: string | null, key: string | null, install: { kind: string | null, state: string | null, version: string | null, done: string | null, total: string | null, error: string | null, at: string | null } | null } | null } } };
+
+export type UpdatesFragment = { checked: string | null, next: string | null, error: string | null, release: string | null, beta: string | null, unstable: string | null, noBeta: string | null, noUnstable: string | null, summary: string | null, available: string, self: { current: string, latest: string | null, state: string, auto: boolean, every: string | null, lastCheck: string | null, lastError: string | null, lastLog: string | null, lastLogAt: string | null, command: string | null, note: string | null, canRun: boolean | null, release: boolean, channel: string | null, canChannel: boolean | null }, installs: Array<{ id: string, label: string, path: string | null, origin: string, revision: string | null, modified: boolean | null, srcDir: string | null, current: string | null, latest: string | null, state: string, channel: string | null, canChannel: boolean | null, action: string | null, command: string | null, note: string | null, autoEligible: boolean | null, auto: boolean | null, run: { at: string, state: string, from: string | null, to: string | null, error: string | null, note: string | null, auto: boolean | null, done: string | null, total: string | null, prev: string | null, channel: string | null } | null }> };
+
+export type UpdatesQueryVariables = Exact<{ [key: string]: never; }>;
+
+
+export type UpdatesQuery = { dun: { v1: { updates: { checked: string | null, next: string | null, error: string | null, release: string | null, beta: string | null, unstable: string | null, noBeta: string | null, noUnstable: string | null, summary: string | null, available: string, self: { current: string, latest: string | null, state: string, auto: boolean, every: string | null, lastCheck: string | null, lastError: string | null, lastLog: string | null, lastLogAt: string | null, command: string | null, note: string | null, canRun: boolean | null, release: boolean, channel: string | null, canChannel: boolean | null }, installs: Array<{ id: string, label: string, path: string | null, origin: string, revision: string | null, modified: boolean | null, srcDir: string | null, current: string | null, latest: string | null, state: string, channel: string | null, canChannel: boolean | null, action: string | null, command: string | null, note: string | null, autoEligible: boolean | null, auto: boolean | null, run: { at: string, state: string, from: string | null, to: string | null, error: string | null, note: string | null, auto: boolean | null, done: string | null, total: string | null, prev: string | null, channel: string | null } | null }> } | null } } };
+
+export type CheckUpdatesMutationVariables = Exact<{
+  body?: Dun_UpdateActInput | null | undefined;
+}>;
+
+
+export type CheckUpdatesMutation = { dun: { v1: { checkUpdates: { checked: string | null, next: string | null, error: string | null, release: string | null, beta: string | null, unstable: string | null, noBeta: string | null, noUnstable: string | null, summary: string | null, available: string, self: { current: string, latest: string | null, state: string, auto: boolean, every: string | null, lastCheck: string | null, lastError: string | null, lastLog: string | null, lastLogAt: string | null, command: string | null, note: string | null, canRun: boolean | null, release: boolean, channel: string | null, canChannel: boolean | null }, installs: Array<{ id: string, label: string, path: string | null, origin: string, revision: string | null, modified: boolean | null, srcDir: string | null, current: string | null, latest: string | null, state: string, channel: string | null, canChannel: boolean | null, action: string | null, command: string | null, note: string | null, autoEligible: boolean | null, auto: boolean | null, run: { at: string, state: string, from: string | null, to: string | null, error: string | null, note: string | null, auto: boolean | null, done: string | null, total: string | null, prev: string | null, channel: string | null } | null }> } | null } } };
+
+export type RunUpdateMutationVariables = Exact<{
+  body?: Dun_UpdateActInput | null | undefined;
+}>;
+
+
+export type RunUpdateMutation = { dun: { v1: { runUpdate: { checked: string | null, next: string | null, error: string | null, release: string | null, beta: string | null, unstable: string | null, noBeta: string | null, noUnstable: string | null, summary: string | null, available: string, self: { current: string, latest: string | null, state: string, auto: boolean, every: string | null, lastCheck: string | null, lastError: string | null, lastLog: string | null, lastLogAt: string | null, command: string | null, note: string | null, canRun: boolean | null, release: boolean, channel: string | null, canChannel: boolean | null }, installs: Array<{ id: string, label: string, path: string | null, origin: string, revision: string | null, modified: boolean | null, srcDir: string | null, current: string | null, latest: string | null, state: string, channel: string | null, canChannel: boolean | null, action: string | null, command: string | null, note: string | null, autoEligible: boolean | null, auto: boolean | null, run: { at: string, state: string, from: string | null, to: string | null, error: string | null, note: string | null, auto: boolean | null, done: string | null, total: string | null, prev: string | null, channel: string | null } | null }> } | null } } };
+
+export type SetUpdateChannelMutationVariables = Exact<{
+  body?: Dun_UpdateActInput | null | undefined;
+}>;
+
+
+export type SetUpdateChannelMutation = { dun: { v1: { setUpdateChannel: { checked: string | null, next: string | null, error: string | null, release: string | null, beta: string | null, unstable: string | null, noBeta: string | null, noUnstable: string | null, summary: string | null, available: string, self: { current: string, latest: string | null, state: string, auto: boolean, every: string | null, lastCheck: string | null, lastError: string | null, lastLog: string | null, lastLogAt: string | null, command: string | null, note: string | null, canRun: boolean | null, release: boolean, channel: string | null, canChannel: boolean | null }, installs: Array<{ id: string, label: string, path: string | null, origin: string, revision: string | null, modified: boolean | null, srcDir: string | null, current: string | null, latest: string | null, state: string, channel: string | null, canChannel: boolean | null, action: string | null, command: string | null, note: string | null, autoEligible: boolean | null, auto: boolean | null, run: { at: string, state: string, from: string | null, to: string | null, error: string | null, note: string | null, auto: boolean | null, done: string | null, total: string | null, prev: string | null, channel: string | null } | null }> } | null } } };
+
+export type SetUpdateAutoMutationVariables = Exact<{
+  body?: Dun_UpdateActInput | null | undefined;
+}>;
+
+
+export type SetUpdateAutoMutation = { dun: { v1: { setUpdateAuto: { checked: string | null, next: string | null, error: string | null, release: string | null, beta: string | null, unstable: string | null, noBeta: string | null, noUnstable: string | null, summary: string | null, available: string, self: { current: string, latest: string | null, state: string, auto: boolean, every: string | null, lastCheck: string | null, lastError: string | null, lastLog: string | null, lastLogAt: string | null, command: string | null, note: string | null, canRun: boolean | null, release: boolean, channel: string | null, canChannel: boolean | null }, installs: Array<{ id: string, label: string, path: string | null, origin: string, revision: string | null, modified: boolean | null, srcDir: string | null, current: string | null, latest: string | null, state: string, channel: string | null, canChannel: boolean | null, action: string | null, command: string | null, note: string | null, autoEligible: boolean | null, auto: boolean | null, run: { at: string, state: string, from: string | null, to: string | null, error: string | null, note: string | null, auto: boolean | null, done: string | null, total: string | null, prev: string | null, channel: string | null } | null }> } | null } } };
+
+export type UpdateSelfMutationVariables = Exact<{
+  body?: Dun_UpdateActInput | null | undefined;
+}>;
+
+
+export type UpdateSelfMutation = { dun: { v1: { updateSelf: { checked: string | null, next: string | null, error: string | null, release: string | null, beta: string | null, unstable: string | null, noBeta: string | null, noUnstable: string | null, summary: string | null, available: string, self: { current: string, latest: string | null, state: string, auto: boolean, every: string | null, lastCheck: string | null, lastError: string | null, lastLog: string | null, lastLogAt: string | null, command: string | null, note: string | null, canRun: boolean | null, release: boolean, channel: string | null, canChannel: boolean | null }, installs: Array<{ id: string, label: string, path: string | null, origin: string, revision: string | null, modified: boolean | null, srcDir: string | null, current: string | null, latest: string | null, state: string, channel: string | null, canChannel: boolean | null, action: string | null, command: string | null, note: string | null, autoEligible: boolean | null, auto: boolean | null, run: { at: string, state: string, from: string | null, to: string | null, error: string | null, note: string | null, auto: boolean | null, done: string | null, total: string | null, prev: string | null, channel: string | null } | null }> } | null } } };
+
+export type UsageFigureFragment = { session: string | null, turn: string | null, since: string | null, until: string | null, rounds: string, prompt: string, cached: string, completion: string, cost: number | null, currency: string | null, costed: string | null, mixed: boolean | null, costs: unknown, cache_write: string | null };
+
+export type SpendChatFigureFragment = { chat: string, parent: string | null, own: { session: string | null, turn: string | null, since: string | null, until: string | null, rounds: string, prompt: string, cached: string, completion: string, cost: number | null, currency: string | null, costed: string | null, mixed: boolean | null, costs: unknown, cache_write: string | null }, all: { session: string | null, turn: string | null, since: string | null, until: string | null, rounds: string, prompt: string, cached: string, completion: string, cost: number | null, currency: string | null, costed: string | null, mixed: boolean | null, costs: unknown, cache_write: string | null } };
+
+export type UsageSessionQueryVariables = Exact<{
+  session: string;
+}>;
+
+
+export type UsageSessionQuery = { dun: { v1: { usageSession: { session: string | null, turn: string | null, since: string | null, until: string | null, rounds: string, prompt: string, cached: string, completion: string, cost: number | null, currency: string | null, costed: string | null, mixed: boolean | null, costs: unknown, cache_write: string | null } | null } } };
+
+export type UsageRunQueryVariables = Exact<{
+  session: string;
+  turn: string | number;
+}>;
+
+
+export type UsageRunQuery = { dun: { v1: { usageRun: { session: string | null, turn: string | null, since: string | null, until: string | null, rounds: string, prompt: string, cached: string, completion: string, cost: number | null, currency: string | null, costed: string | null, mixed: boolean | null, costs: unknown, cache_write: string | null } | null } } };
+
+export type UsagePeriodQueryVariables = Exact<{
+  since: string;
+  until?: string | null | undefined;
+}>;
+
+
+export type UsagePeriodQuery = { dun: { v1: { usagePeriod: { session: string | null, turn: string | null, since: string | null, until: string | null, rounds: string, prompt: string, cached: string, completion: string, cost: number | null, currency: string | null, costed: string | null, mixed: boolean | null, costs: unknown, cache_write: string | null } | null } } };
+
+export type UsageChatQueryVariables = Exact<{
+  session: string;
+  since?: string | null | undefined;
+  until?: string | null | undefined;
+}>;
+
+
+export type UsageChatQuery = { dun: { v1: { usageChat: { since: string | null, until: string | null, chat: string, parent: string | null, own: { session: string | null, turn: string | null, since: string | null, until: string | null, rounds: string, prompt: string, cached: string, completion: string, cost: number | null, currency: string | null, costed: string | null, mixed: boolean | null, costs: unknown, cache_write: string | null }, all: { session: string | null, turn: string | null, since: string | null, until: string | null, rounds: string, prompt: string, cached: string, completion: string, cost: number | null, currency: string | null, costed: string | null, mixed: boolean | null, costs: unknown, cache_write: string | null }, chats: Array<{ chat: string, parent: string | null, own: { session: string | null, turn: string | null, since: string | null, until: string | null, rounds: string, prompt: string, cached: string, completion: string, cost: number | null, currency: string | null, costed: string | null, mixed: boolean | null, costs: unknown, cache_write: string | null }, all: { session: string | null, turn: string | null, since: string | null, until: string | null, rounds: string, prompt: string, cached: string, completion: string, cost: number | null, currency: string | null, costed: string | null, mixed: boolean | null, costs: unknown, cache_write: string | null } }> } | null } } };
+
+export type UsageSpendQueryVariables = Exact<{
+  since?: string | null | undefined;
+  until?: string | null | undefined;
+}>;
+
+
+export type UsageSpendQuery = { dun: { v1: { usageSpend: { since: string | null, until: string | null, total: { session: string | null, turn: string | null, since: string | null, until: string | null, rounds: string, prompt: string, cached: string, completion: string, cost: number | null, currency: string | null, costed: string | null, mixed: boolean | null, costs: unknown, cache_write: string | null }, contexts: Array<{ context: string, total: { session: string | null, turn: string | null, since: string | null, until: string | null, rounds: string, prompt: string, cached: string, completion: string, cost: number | null, currency: string | null, costed: string | null, mixed: boolean | null, costs: unknown, cache_write: string | null }, asks: Array<{ root: string, agent: string | null, title: string | null, total: { session: string | null, turn: string | null, since: string | null, until: string | null, rounds: string, prompt: string, cached: string, completion: string, cost: number | null, currency: string | null, costed: string | null, mixed: boolean | null, costs: unknown, cache_write: string | null }, chats: Array<{ chat: string, parent: string | null, own: { session: string | null, turn: string | null, since: string | null, until: string | null, rounds: string, prompt: string, cached: string, completion: string, cost: number | null, currency: string | null, costed: string | null, mixed: boolean | null, costs: unknown, cache_write: string | null }, all: { session: string | null, turn: string | null, since: string | null, until: string | null, rounds: string, prompt: string, cached: string, completion: string, cost: number | null, currency: string | null, costed: string | null, mixed: boolean | null, costs: unknown, cache_write: string | null } }> }> }> } | null } } };
 
 export class TypedDocumentString<TResult, TVariables>
   extends String
@@ -94,6 +337,136 @@ export const ModelRecordFragmentDoc = new TypedDocumentString(`
   host
   name
 }`, {"fragmentName":"ModelRecord"}) as unknown as TypedDocumentString<ModelRecordFragment, unknown>;
+export const SetupStatusFragmentDoc = new TypedDocumentString(`
+    fragment SetupStatus on dun_DundStatus {
+  up
+  host
+  problem
+  say
+  detail
+  error
+  action
+  state
+  key
+  install {
+    kind
+    state
+    version
+    done
+    total
+    error
+    at
+  }
+}
+    `, {"fragmentName":"SetupStatus"}) as unknown as TypedDocumentString<SetupStatusFragment, unknown>;
+export const UpdatesFragmentDoc = new TypedDocumentString(`
+    fragment Updates on dun_UpdatesAnswer {
+  checked
+  next
+  error
+  release
+  beta
+  unstable
+  noBeta
+  noUnstable
+  summary
+  available
+  self {
+    current
+    latest
+    state
+    auto
+    every
+    lastCheck
+    lastError
+    lastLog
+    lastLogAt
+    command
+    note
+    canRun
+    release
+    channel
+    canChannel
+  }
+  installs {
+    id
+    label
+    path
+    origin
+    revision
+    modified
+    srcDir
+    current
+    latest
+    state
+    channel
+    canChannel
+    action
+    command
+    note
+    autoEligible
+    auto
+    run {
+      at
+      state
+      from
+      to
+      error
+      note
+      auto
+      done
+      total
+      prev
+      channel
+    }
+  }
+}
+    `, {"fragmentName":"Updates"}) as unknown as TypedDocumentString<UpdatesFragment, unknown>;
+export const UsageFigureFragmentDoc = new TypedDocumentString(`
+    fragment UsageFigure on dun_UsageTotals {
+  session
+  turn
+  since
+  until
+  rounds
+  prompt
+  cached
+  cache_write: cacheWrite
+  completion
+  cost
+  currency
+  costed
+  mixed
+  costs
+}
+    `, {"fragmentName":"UsageFigure"}) as unknown as TypedDocumentString<UsageFigureFragment, unknown>;
+export const SpendChatFigureFragmentDoc = new TypedDocumentString(`
+    fragment SpendChatFigure on dun_SpendChat {
+  chat
+  parent
+  own {
+    ...UsageFigure
+  }
+  all {
+    ...UsageFigure
+  }
+}
+    fragment UsageFigure on dun_UsageTotals {
+  session
+  turn
+  since
+  until
+  rounds
+  prompt
+  cached
+  cache_write: cacheWrite
+  completion
+  cost
+  currency
+  costed
+  mixed
+  costs
+}`, {"fragmentName":"SpendChatFigure"}) as unknown as TypedDocumentString<SpendChatFigureFragment, unknown>;
 export const ModelDeltasDocument = new TypedDocumentString(`
     subscription ModelDeltas($since: Long, $epoch: String) {
   dun_v1_modelDeltas(since: $since, epoch: $epoch) {
@@ -251,3 +624,818 @@ fragment ModelRecord on dun_Record {
     error
   }
 }`) as unknown as TypedDocumentString<ModelQuery, ModelQueryVariables>;
+export const AnswerPlanDocument = new TypedDocumentString(`
+    mutation AnswerPlan($body: dun_PlanAnswerInput!) {
+  dun {
+    v1 {
+      answerPlan(body: $body) {
+        sent
+      }
+    }
+  }
+}
+    `) as unknown as TypedDocumentString<AnswerPlanMutation, AnswerPlanMutationVariables>;
+export const WithdrawPlanDocument = new TypedDocumentString(`
+    mutation WithdrawPlan($body: dun_ProposalWithdrawInput!) {
+  dun {
+    v1 {
+      withdrawPlan(body: $body) {
+        sent
+      }
+    }
+  }
+}
+    `) as unknown as TypedDocumentString<WithdrawPlanMutation, WithdrawPlanMutationVariables>;
+export const DiscussReviewDocument = new TypedDocumentString(`
+    mutation DiscussReview($body: dun_DiscussReviewRequestInput!) {
+  dun {
+    v1 {
+      discussReview(body: $body) {
+        n
+        agent
+        parent
+        name
+        cwd
+      }
+    }
+  }
+}
+    `) as unknown as TypedDocumentString<DiscussReviewMutation, DiscussReviewMutationVariables>;
+export const CleanupSessionsDocument = new TypedDocumentString(`
+    mutation CleanupSessions {
+  dun {
+    v1 {
+      cleanupSessions {
+        removed
+      }
+    }
+  }
+}
+    `) as unknown as TypedDocumentString<CleanupSessionsMutation, CleanupSessionsMutationVariables>;
+export const RenameSessionDocument = new TypedDocumentString(`
+    mutation RenameSession($body: dun_RenameArgsInput!) {
+  dun {
+    v1 {
+      renameSession(body: $body) {
+        title
+      }
+    }
+  }
+}
+    `) as unknown as TypedDocumentString<RenameSessionMutation, RenameSessionMutationVariables>;
+export const DownstreamDocument = new TypedDocumentString(`
+    query Downstream($agent: String!, $sessionId: String!) {
+  dun {
+    v1 {
+      downstream(agent: $agent, sessionId: $sessionId) {
+        count
+        agents
+        commands
+        calls
+        tasks
+      }
+    }
+  }
+}
+    `) as unknown as TypedDocumentString<DownstreamQuery, DownstreamQueryVariables>;
+export const StopAllDocument = new TypedDocumentString(`
+    mutation StopAll($body: dun_SessionRefInput!) {
+  dun {
+    v1 {
+      stopAll(body: $body) {
+        message
+      }
+    }
+  }
+}
+    `) as unknown as TypedDocumentString<StopAllMutation, StopAllMutationVariables>;
+export const StopEngineDocument = new TypedDocumentString(`
+    mutation StopEngine($body: dun_SessionRefInput!) {
+  dun {
+    v1 {
+      stopEngine(body: $body) {
+        stopped
+      }
+    }
+  }
+}
+    `) as unknown as TypedDocumentString<StopEngineMutation, StopEngineMutationVariables>;
+export const RestartEngineDocument = new TypedDocumentString(`
+    mutation RestartEngine($body: dun_SessionRefInput!) {
+  dun {
+    v1 {
+      restartEngine(body: $body) {
+        restarted
+      }
+    }
+  }
+}
+    `) as unknown as TypedDocumentString<RestartEngineMutation, RestartEngineMutationVariables>;
+export const StopLoopDocument = new TypedDocumentString(`
+    mutation StopLoop($body: dun_SessionRefInput!) {
+  dun {
+    v1 {
+      stopLoop(body: $body) {
+        stopped
+      }
+    }
+  }
+}
+    `) as unknown as TypedDocumentString<StopLoopMutation, StopLoopMutationVariables>;
+export const ArchiveSessionDocument = new TypedDocumentString(`
+    mutation ArchiveSession($body: dun_SessionArchiveInput!) {
+  dun {
+    v1 {
+      archiveSession(body: $body) {
+        archived {
+          reason
+          note
+          at
+        }
+        reviewError
+        reviewing
+      }
+    }
+  }
+}
+    `) as unknown as TypedDocumentString<ArchiveSessionMutation, ArchiveSessionMutationVariables>;
+export const DeleteSessionDocument = new TypedDocumentString(`
+    mutation DeleteSession($body: dun_SessionRefInput!) {
+  dun {
+    v1 {
+      deleteSession(body: $body) {
+        deleted
+      }
+    }
+  }
+}
+    `) as unknown as TypedDocumentString<DeleteSessionMutation, DeleteSessionMutationVariables>;
+export const SetupDocument = new TypedDocumentString(`
+    query Setup($wait: Boolean, $have: String) {
+  dun {
+    v1 {
+      setup(wait: $wait, have: $have) {
+        ...SetupStatus
+      }
+    }
+  }
+}
+    fragment SetupStatus on dun_DundStatus {
+  up
+  host
+  problem
+  say
+  detail
+  error
+  action
+  state
+  key
+  install {
+    kind
+    state
+    version
+    done
+    total
+    error
+    at
+  }
+}`) as unknown as TypedDocumentString<SetupQuery, SetupQueryVariables>;
+export const StartSetupDocument = new TypedDocumentString(`
+    mutation StartSetup {
+  dun {
+    v1 {
+      startSetup {
+        ...SetupStatus
+      }
+    }
+  }
+}
+    fragment SetupStatus on dun_DundStatus {
+  up
+  host
+  problem
+  say
+  detail
+  error
+  action
+  state
+  key
+  install {
+    kind
+    state
+    version
+    done
+    total
+    error
+    at
+  }
+}`) as unknown as TypedDocumentString<StartSetupMutation, StartSetupMutationVariables>;
+export const UpdatesDocument = new TypedDocumentString(`
+    query Updates {
+  dun {
+    v1 {
+      updates {
+        ...Updates
+      }
+    }
+  }
+}
+    fragment Updates on dun_UpdatesAnswer {
+  checked
+  next
+  error
+  release
+  beta
+  unstable
+  noBeta
+  noUnstable
+  summary
+  available
+  self {
+    current
+    latest
+    state
+    auto
+    every
+    lastCheck
+    lastError
+    lastLog
+    lastLogAt
+    command
+    note
+    canRun
+    release
+    channel
+    canChannel
+  }
+  installs {
+    id
+    label
+    path
+    origin
+    revision
+    modified
+    srcDir
+    current
+    latest
+    state
+    channel
+    canChannel
+    action
+    command
+    note
+    autoEligible
+    auto
+    run {
+      at
+      state
+      from
+      to
+      error
+      note
+      auto
+      done
+      total
+      prev
+      channel
+    }
+  }
+}`) as unknown as TypedDocumentString<UpdatesQuery, UpdatesQueryVariables>;
+export const CheckUpdatesDocument = new TypedDocumentString(`
+    mutation CheckUpdates($body: dun_UpdateActInput) {
+  dun {
+    v1 {
+      checkUpdates(body: $body) {
+        ...Updates
+      }
+    }
+  }
+}
+    fragment Updates on dun_UpdatesAnswer {
+  checked
+  next
+  error
+  release
+  beta
+  unstable
+  noBeta
+  noUnstable
+  summary
+  available
+  self {
+    current
+    latest
+    state
+    auto
+    every
+    lastCheck
+    lastError
+    lastLog
+    lastLogAt
+    command
+    note
+    canRun
+    release
+    channel
+    canChannel
+  }
+  installs {
+    id
+    label
+    path
+    origin
+    revision
+    modified
+    srcDir
+    current
+    latest
+    state
+    channel
+    canChannel
+    action
+    command
+    note
+    autoEligible
+    auto
+    run {
+      at
+      state
+      from
+      to
+      error
+      note
+      auto
+      done
+      total
+      prev
+      channel
+    }
+  }
+}`) as unknown as TypedDocumentString<CheckUpdatesMutation, CheckUpdatesMutationVariables>;
+export const RunUpdateDocument = new TypedDocumentString(`
+    mutation RunUpdate($body: dun_UpdateActInput) {
+  dun {
+    v1 {
+      runUpdate(body: $body) {
+        ...Updates
+      }
+    }
+  }
+}
+    fragment Updates on dun_UpdatesAnswer {
+  checked
+  next
+  error
+  release
+  beta
+  unstable
+  noBeta
+  noUnstable
+  summary
+  available
+  self {
+    current
+    latest
+    state
+    auto
+    every
+    lastCheck
+    lastError
+    lastLog
+    lastLogAt
+    command
+    note
+    canRun
+    release
+    channel
+    canChannel
+  }
+  installs {
+    id
+    label
+    path
+    origin
+    revision
+    modified
+    srcDir
+    current
+    latest
+    state
+    channel
+    canChannel
+    action
+    command
+    note
+    autoEligible
+    auto
+    run {
+      at
+      state
+      from
+      to
+      error
+      note
+      auto
+      done
+      total
+      prev
+      channel
+    }
+  }
+}`) as unknown as TypedDocumentString<RunUpdateMutation, RunUpdateMutationVariables>;
+export const SetUpdateChannelDocument = new TypedDocumentString(`
+    mutation SetUpdateChannel($body: dun_UpdateActInput) {
+  dun {
+    v1 {
+      setUpdateChannel(body: $body) {
+        ...Updates
+      }
+    }
+  }
+}
+    fragment Updates on dun_UpdatesAnswer {
+  checked
+  next
+  error
+  release
+  beta
+  unstable
+  noBeta
+  noUnstable
+  summary
+  available
+  self {
+    current
+    latest
+    state
+    auto
+    every
+    lastCheck
+    lastError
+    lastLog
+    lastLogAt
+    command
+    note
+    canRun
+    release
+    channel
+    canChannel
+  }
+  installs {
+    id
+    label
+    path
+    origin
+    revision
+    modified
+    srcDir
+    current
+    latest
+    state
+    channel
+    canChannel
+    action
+    command
+    note
+    autoEligible
+    auto
+    run {
+      at
+      state
+      from
+      to
+      error
+      note
+      auto
+      done
+      total
+      prev
+      channel
+    }
+  }
+}`) as unknown as TypedDocumentString<SetUpdateChannelMutation, SetUpdateChannelMutationVariables>;
+export const SetUpdateAutoDocument = new TypedDocumentString(`
+    mutation SetUpdateAuto($body: dun_UpdateActInput) {
+  dun {
+    v1 {
+      setUpdateAuto(body: $body) {
+        ...Updates
+      }
+    }
+  }
+}
+    fragment Updates on dun_UpdatesAnswer {
+  checked
+  next
+  error
+  release
+  beta
+  unstable
+  noBeta
+  noUnstable
+  summary
+  available
+  self {
+    current
+    latest
+    state
+    auto
+    every
+    lastCheck
+    lastError
+    lastLog
+    lastLogAt
+    command
+    note
+    canRun
+    release
+    channel
+    canChannel
+  }
+  installs {
+    id
+    label
+    path
+    origin
+    revision
+    modified
+    srcDir
+    current
+    latest
+    state
+    channel
+    canChannel
+    action
+    command
+    note
+    autoEligible
+    auto
+    run {
+      at
+      state
+      from
+      to
+      error
+      note
+      auto
+      done
+      total
+      prev
+      channel
+    }
+  }
+}`) as unknown as TypedDocumentString<SetUpdateAutoMutation, SetUpdateAutoMutationVariables>;
+export const UpdateSelfDocument = new TypedDocumentString(`
+    mutation UpdateSelf($body: dun_UpdateActInput) {
+  dun {
+    v1 {
+      updateSelf(body: $body) {
+        ...Updates
+      }
+    }
+  }
+}
+    fragment Updates on dun_UpdatesAnswer {
+  checked
+  next
+  error
+  release
+  beta
+  unstable
+  noBeta
+  noUnstable
+  summary
+  available
+  self {
+    current
+    latest
+    state
+    auto
+    every
+    lastCheck
+    lastError
+    lastLog
+    lastLogAt
+    command
+    note
+    canRun
+    release
+    channel
+    canChannel
+  }
+  installs {
+    id
+    label
+    path
+    origin
+    revision
+    modified
+    srcDir
+    current
+    latest
+    state
+    channel
+    canChannel
+    action
+    command
+    note
+    autoEligible
+    auto
+    run {
+      at
+      state
+      from
+      to
+      error
+      note
+      auto
+      done
+      total
+      prev
+      channel
+    }
+  }
+}`) as unknown as TypedDocumentString<UpdateSelfMutation, UpdateSelfMutationVariables>;
+export const UsageSessionDocument = new TypedDocumentString(`
+    query UsageSession($session: String!) {
+  dun {
+    v1 {
+      usageSession(session: $session) {
+        ...UsageFigure
+      }
+    }
+  }
+}
+    fragment UsageFigure on dun_UsageTotals {
+  session
+  turn
+  since
+  until
+  rounds
+  prompt
+  cached
+  cache_write: cacheWrite
+  completion
+  cost
+  currency
+  costed
+  mixed
+  costs
+}`) as unknown as TypedDocumentString<UsageSessionQuery, UsageSessionQueryVariables>;
+export const UsageRunDocument = new TypedDocumentString(`
+    query UsageRun($session: String!, $turn: Long!) {
+  dun {
+    v1 {
+      usageRun(session: $session, turn: $turn) {
+        ...UsageFigure
+      }
+    }
+  }
+}
+    fragment UsageFigure on dun_UsageTotals {
+  session
+  turn
+  since
+  until
+  rounds
+  prompt
+  cached
+  cache_write: cacheWrite
+  completion
+  cost
+  currency
+  costed
+  mixed
+  costs
+}`) as unknown as TypedDocumentString<UsageRunQuery, UsageRunQueryVariables>;
+export const UsagePeriodDocument = new TypedDocumentString(`
+    query UsagePeriod($since: String!, $until: String) {
+  dun {
+    v1 {
+      usagePeriod(since: $since, until: $until) {
+        ...UsageFigure
+      }
+    }
+  }
+}
+    fragment UsageFigure on dun_UsageTotals {
+  session
+  turn
+  since
+  until
+  rounds
+  prompt
+  cached
+  cache_write: cacheWrite
+  completion
+  cost
+  currency
+  costed
+  mixed
+  costs
+}`) as unknown as TypedDocumentString<UsagePeriodQuery, UsagePeriodQueryVariables>;
+export const UsageChatDocument = new TypedDocumentString(`
+    query UsageChat($session: String!, $since: String, $until: String) {
+  dun {
+    v1 {
+      usageChat(session: $session, since: $since, until: $until) {
+        since
+        until
+        chat
+        parent
+        own {
+          ...UsageFigure
+        }
+        all {
+          ...UsageFigure
+        }
+        chats {
+          ...SpendChatFigure
+        }
+      }
+    }
+  }
+}
+    fragment UsageFigure on dun_UsageTotals {
+  session
+  turn
+  since
+  until
+  rounds
+  prompt
+  cached
+  cache_write: cacheWrite
+  completion
+  cost
+  currency
+  costed
+  mixed
+  costs
+}
+fragment SpendChatFigure on dun_SpendChat {
+  chat
+  parent
+  own {
+    ...UsageFigure
+  }
+  all {
+    ...UsageFigure
+  }
+}`) as unknown as TypedDocumentString<UsageChatQuery, UsageChatQueryVariables>;
+export const UsageSpendDocument = new TypedDocumentString(`
+    query UsageSpend($since: String, $until: String) {
+  dun {
+    v1 {
+      usageSpend(since: $since, until: $until) {
+        since
+        until
+        total {
+          ...UsageFigure
+        }
+        contexts {
+          context
+          total {
+            ...UsageFigure
+          }
+          asks {
+            root
+            agent
+            title
+            total {
+              ...UsageFigure
+            }
+            chats {
+              ...SpendChatFigure
+            }
+          }
+        }
+      }
+    }
+  }
+}
+    fragment UsageFigure on dun_UsageTotals {
+  session
+  turn
+  since
+  until
+  rounds
+  prompt
+  cached
+  cache_write: cacheWrite
+  completion
+  cost
+  currency
+  costed
+  mixed
+  costs
+}
+fragment SpendChatFigure on dun_SpendChat {
+  chat
+  parent
+  own {
+    ...UsageFigure
+  }
+  all {
+    ...UsageFigure
+  }
+}`) as unknown as TypedDocumentString<UsageSpendQuery, UsageSpendQueryVariables>;

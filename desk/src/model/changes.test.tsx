@@ -56,14 +56,16 @@ const needsYou = () => asksOf([chat("s1", { state: "needs", need: "approve", nee
 const drawn = () => overlayChanges(needsYou(), changesNow())[0];
 
 
-/** A fetch whose answers the test gives, one call at a time. */
-function heldFetch() {
+/** A fetch whose answers the test gives, one call at a time. The host's
+ *  path has no /api/ (an older host: the routes), unless api. */
+function heldFetch(api = false) {
   const calls: { url: string; body: any; answer: (status: number, body: string) => void }[] = [];
   vi.stubGlobal(
     "fetch",
     vi.fn(
       (url: string, init?: RequestInit) =>
         new Promise<Response>((resolve) => {
+          if (!api && url.endsWith("/api/graphql")) return resolve(new Response("404 page not found", { status: 404 }));
           calls.push({ url, body: init?.body ? JSON.parse(String(init.body)) : undefined, answer: (status, body) => resolve(new Response(body, { status })) });
         }),
     ),
@@ -83,11 +85,17 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+/** Lets the promises run until calls has n (the 404 of /api/ first, on an older host). */
+async function reached(calls: unknown[], n: number) {
+  for (let i = 0; i < 50 && calls.length < n; i++) await Promise.resolve();
+}
+
 describe("the desk's own change", () => {
   it("is pending from the click until the host acknowledges it, then gone", async () => {
     const calls = heldFetch();
     const sent = answerAsk(H, { id: "p1", approve: true });
     expect(drawn().pending).toEqual({ what: "approve", error: undefined, retry: undefined });
+    await reached(calls, 1);
     expect(calls).toHaveLength(1);
     expect(calls[0].url).toBe("/h/laptop/plans/answer");
     await act(async () => {
@@ -101,6 +109,7 @@ describe("the desk's own change", () => {
   it("refused, is failed in place with the reason, and Retry asks again as the same change", async () => {
     const calls = heldFetch();
     const sent = answerAsk(H, { id: "p1", approve: true });
+    await reached(calls, 1);
     await act(async () => {
       calls[0].answer(500, "the engine did not take it");
       await sent.catch(() => {});
@@ -126,9 +135,43 @@ describe("the desk's own change", () => {
   it("answered elsewhere already (gone), is dropped, not failed", async () => {
     const calls = heldFetch();
     const sent = answerAsk(H, { id: "p1", approve: true });
+    await reached(calls, 1);
     await act(async () => {
       calls[0].answer(404, "already answered");
       await sent.catch(() => {});
+    });
+    expect(changesNow()).toHaveLength(0);
+  });
+
+  it("where the path serves /api/: the mutation answerPlan, its 404 gone, another refusal failed in place", async () => {
+    const calls = heldFetch(true);
+    const sent = answerAsk(H, { id: "p1", approve: true });
+    await reached(calls, 1);
+    expect(calls[0].url).toBe("/h/laptop/api/graphql");
+    expect(calls[0].body.query).toContain("answerPlan(body: $body)");
+    expect(calls[0].body.variables).toEqual({ body: { id: "p1", approve: true } });
+    await act(async () => {
+      calls[0].answer(200, JSON.stringify({ data: { dun: { v1: { answerPlan: { sent: "step 1: approved" } } } } }));
+      await sent;
+    });
+    expect(await sent).toBe("step 1: approved");
+    expect(changesNow()).toHaveLength(0);
+
+    const refused = answerAsk(H, { id: "p1", approve: true });
+    await reached(calls, 2);
+    await act(async () => {
+      calls[1].answer(200, JSON.stringify({ errors: [{ message: "the engine did not take it", extensions: { status: 400 } }] }));
+      await refused.catch(() => {});
+    });
+    expect(drawn().pending?.error).toBe("the engine did not take it");
+    expect(drawn().state).toBe("needs");
+    resetChanges();
+
+    const gone = answerAsk(H, { id: "p1", approve: true });
+    await reached(calls, 3);
+    await act(async () => {
+      calls[2].answer(200, JSON.stringify({ errors: [{ message: "no such ask: it was answered or cancelled", extensions: { status: 404 } }] }));
+      await gone.catch(() => {});
     });
     expect(changesNow()).toHaveLength(0);
   });

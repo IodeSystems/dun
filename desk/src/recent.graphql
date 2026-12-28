@@ -1,0 +1,22 @@
+# The side bar's writes (recent.ts): POST /sessions/cleanup and
+# /sessions/rename as gat mutations, where the path serves /api/.
+
+mutation CleanupSessions {
+  dun {
+    v1 {
+      cleanupSessions {
+        removed
+      }
+    }
+  }
+}
+
+mutation RenameSession($body: dun_RenameArgsInput!) {
+  dun {
+    v1 {
+      renameSession(body: $body) {
+        title
+      }
+    }
+  }
+}

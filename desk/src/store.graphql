@@ -1,0 +1,126 @@
+# The session-admin ops (store.ts; internal/acpgw/apiops.go): the ACP
+# methods _dunacp/session/* and _dunacp/loop/stop as gat ops, where the
+# path serves /api/. body is the method's params with the session's agent.
+
+query Downstream($agent: String!, $sessionId: String!) {
+  dun {
+    v1 {
+      downstream(agent: $agent, sessionId: $sessionId) {
+        count
+        agents
+        commands
+        calls
+        tasks
+      }
+    }
+  }
+}
+
+mutation StopAll($body: dun_SessionRefInput!) {
+  dun {
+    v1 {
+      stopAll(body: $body) {
+        message
+      }
+    }
+  }
+}
+
+mutation StopEngine($body: dun_SessionRefInput!) {
+  dun {
+    v1 {
+      stopEngine(body: $body) {
+        stopped
+      }
+    }
+  }
+}
+
+mutation RestartEngine($body: dun_SessionRefInput!) {
+  dun {
+    v1 {
+      restartEngine(body: $body) {
+        restarted
+      }
+    }
+  }
+}
+
+mutation StopLoop($body: dun_SessionRefInput!) {
+  dun {
+    v1 {
+      stopLoop(body: $body) {
+        stopped
+      }
+    }
+  }
+}
+
+mutation ArchiveSession($body: dun_SessionArchiveInput!) {
+  dun {
+    v1 {
+      archiveSession(body: $body) {
+        archived {
+          reason
+          note
+          at
+        }
+        reviewError
+        reviewing
+      }
+    }
+  }
+}
+
+mutation DeleteSession($body: dun_SessionRefInput!) {
+  dun {
+    v1 {
+      deleteSession(body: $body) {
+        deleted
+      }
+    }
+  }
+}
+
+# Setup mode (store.ts followSetup, setupDund): GET /setup?wait=1 and
+# POST /setup.
+fragment SetupStatus on dun_DundStatus {
+  up
+  host
+  problem
+  say
+  detail
+  error
+  action
+  state
+  key
+  install {
+    kind
+    state
+    version
+    done
+    total
+    error
+    at
+  }
+}
+
+query Setup($wait: Boolean, $have: String) {
+  dun {
+    v1 {
+      setup(wait: $wait, have: $have) {
+        ...SetupStatus
+      }
+    }
+  }
+}
+
+mutation StartSetup {
+  dun {
+    v1 {
+      startSetup {
+        ...SetupStatus
+      }
+    }
+  }
+}

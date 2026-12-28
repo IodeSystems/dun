@@ -11,7 +11,8 @@ import { onBrowserNote } from "./browser/open";
 import { applySessionsNote, dropLogged, noteLocation, patchLogged, refreshLogged } from "./recent";
 import { modelReconnected, onModelNote, readModel } from "./model/store";
 import { liveHooks, liveRetry, liveWake, trustNote, wantsPushes } from "./model/live";
-import { hostVersions } from "./gql/client";
+import { GqlError, gql, hostVersions, orOld, routeShape } from "./gql/client";
+import { ArchiveSessionDocument, DeleteSessionDocument, DownstreamDocument, RestartEngineDocument, SetupDocument, StartSetupDocument, StopAllDocument, StopEngineDocument, StopLoopDocument } from "./gql/graphql";
 import { isFavorite, removeFavorite } from "./nav/favorites";
 import { touch } from "./nav/tiers";
 import * as drafts from "./drafts";
@@ -416,8 +417,9 @@ export function onSetupNote(host: string, d: DundStatus) {
 const following = new Map<string, { ac: AbortController; n: number }>();
 
 /**
- * Follows host's setup mode while a screen shows it: GET /setup?wait=1
- * answers when the status changes (no timer of the desk's own). Ends when
+ * Follows host's setup mode while a screen shows it: the query
+ * setup(wait) or GET /setup?wait=1 (setupRead) answers when the status
+ * changes (no timer of the desk's own). Ends when
  * dund is usable (the host's agents and model are read then), when the
  * last screen showing it stops, or on an error (the host's row keeps what
  * it said last).
@@ -434,9 +436,8 @@ export function followSetup(host: string): () => void {
       let key = hostsNow().find((h) => h.name === host)?.dund?.key ?? "";
       try {
         while (!ac.signal.aborted) {
-          const r = await api(hostPath(host, `setup?wait=1&have=${encodeURIComponent(key)}`), { signal: ac.signal });
-          if (!r.ok) return;
-          const d: DundStatus = await r.json();
+          const d = await setupRead(host, key, ac.signal);
+          if (!d) return;
           key = d.key ?? "";
           if (d.up) return void (await leftSetup(host));
           patchDund(host, d);
@@ -460,16 +461,58 @@ export function followSetup(host: string): () => void {
   };
 }
 
-/** The setup row's action: Set up (install dun if missing, start dund) or Restart an old dund. */
+/** DundStatus' Long fields (gat's decimal strings). */
+const setupLongs = ["done", "total"] as const;
+
+/**
+ * Host's setup status once it changes from key (the query setup(wait)
+ * where the path serves /api/, else GET /setup?wait=1); undefined when
+ * the host refused (the follower stops). Throws when stopped or not
+ * reached.
+ */
+async function setupRead(host: string, key: string, signal: AbortSignal): Promise<DundStatus | undefined> {
+  return orOld(
+    host,
+    async () => {
+      try {
+        return routeShape<DundStatus>((await gql(host, SetupDocument, { wait: true, have: key }, { signal })).dun.v1.setup, setupLongs);
+      } catch (e) {
+        if (e instanceof GqlError && e.status === 401) set({ authed: false });
+        if (e instanceof GqlError && e.status) return undefined;
+        throw e;
+      }
+    },
+    async () => {
+      const r = await api(hostPath(host, `setup?wait=1&have=${encodeURIComponent(key)}`), { signal });
+      return r.ok ? ((await r.json()) as DundStatus) : undefined;
+    },
+  );
+}
+
+/** The setup row's action: Set up (install dun if missing, start dund) or Restart an old dund (the mutation startSetup where the path serves /api/, else POST /setup). */
 export async function setupDund(host: string): Promise<void> {
-  let r: Response;
+  let d: DundStatus;
   try {
-    r = await api(hostPath(host, "setup"), { method: "POST" });
+    d = await orOld(
+      host,
+      // Alone: an install or a start is slow.
+      () =>
+        gql(host, StartSetupDocument, {}, { alone: true }).then(
+          (x) => routeShape<DundStatus>(x.dun.v1.startSetup, setupLongs),
+          (e) => {
+            if (e instanceof GqlError && e.status === 401) set({ authed: false });
+            throw e;
+          },
+        ),
+      async () => {
+        const r = await api(hostPath(host, "setup"), { method: "POST" });
+        if (!r.ok) throw new Error((await r.text()).trim() || String(r.status));
+        return (await r.json()) as DundStatus;
+      },
+    );
   } catch (e) {
     return void toast(`dund on ${host}: ${(e as Error).message}`);
   }
-  if (!r.ok) return void toast(`dund on ${host}: ${(await r.text()).trim() || r.status}`);
-  const d: DundStatus = await r.json();
   if (d.up) return leftSetup(host);
   patchDund(host, d);
 }
@@ -1522,9 +1565,10 @@ export function cancel(key: string) {
   conn(s.host, s.agent).notify("session/cancel", { sessionId: s.id, _meta: { "dun/stopTurn": true } });
 }
 
-/** What runs downstream of a session (the gateway's
- *  _dunacp/session/downstream; internal/acpgw/stopall.go): its sub-agents,
- *  commands, tool calls and tasks, theirs too. */
+/** What runs downstream of a session (the gateway's query downstream
+ *  where the path serves /api/, else _dunacp/session/downstream;
+ *  internal/acpgw/stopall.go): its sub-agents, commands, tool calls and
+ *  tasks, theirs too. */
 export interface Downstream {
   count: number;
   agents: number;
@@ -1539,7 +1583,11 @@ export interface Downstream {
 export async function downstreamOf(host: string, agent: string, sessionId: string, waitMs = 2000): Promise<Downstream | null> {
   let t: ReturnType<typeof setTimeout> | undefined;
   try {
-    const ask = conn(host, agent).request<Downstream>("_dunacp/session/downstream", { sessionId });
+    const ask = orOld<Downstream>(
+      host,
+      async () => routeShape<Downstream>((await gql(host, DownstreamDocument, { agent, sessionId })).dun.v1.downstream, ["count", "agents", "commands", "calls", "tasks"]),
+      () => conn(host, agent).request<Downstream>("_dunacp/session/downstream", { sessionId }),
+    );
     const late = new Promise<null>((ok) => (t = setTimeout(() => ok(null), waitMs)));
     const d = await Promise.race([ask, late]);
     return d && typeof d.count === "number" ? d : null;
@@ -1562,7 +1610,11 @@ export async function stopAll(host: string, agent: string, sessionId: string): P
   const s = Object.values(state.sessions).find((v) => v.host === host && v.agent === agent && v.id === sessionId);
   if (s?.working) setSession(s.key, (v) => ({ ...v, stopping: true }));
   try {
-    await conn(host, agent).request("_dunacp/session/stop_all", { sessionId });
+    await orOld(
+      host,
+      () => gql(host, StopAllDocument, { body: { agent, sessionId } }, { alone: true }), // slow: it waits for the kills
+      () => conn(host, agent).request("_dunacp/session/stop_all", { sessionId }),
+    );
   } catch (e) {
     if (s) setSession(s.key, (v) => ({ ...v, stopping: false }));
     return (e as Error).message || "It did not stop.";
@@ -2127,7 +2179,11 @@ export async function killJob(host: string, agent: string, sessionId: string, jo
  */
 export async function stopEngine(host: string, agent: string, sessionId: string): Promise<string | null> {
   try {
-    await conn(host, agent).request("_dunacp/session/stop_engine", { sessionId });
+    await orOld(
+      host,
+      () => gql(host, StopEngineDocument, { body: { agent, sessionId } }, { alone: true }), // slow: dund stops the engine
+      () => conn(host, agent).request("_dunacp/session/stop_engine", { sessionId }),
+    );
   } catch (e) {
     return (e as Error).message || "The engine did not stop.";
   }
@@ -2466,7 +2522,11 @@ export async function stopLoop(key: string): Promise<void> {
   const s = state.sessions[key];
   if (!s?.loop) return;
   try {
-    await conn(s.host, s.agent).request("_dunacp/loop/stop", { sessionId: s.id });
+    await orOld(
+      s.host,
+      () => gql(s.host, StopLoopDocument, { body: { agent: s.agent, sessionId: s.id } }),
+      () => conn(s.host, s.agent).request("_dunacp/loop/stop", { sessionId: s.id }),
+    );
     setSession(key, (v) => ({ ...v, loop: undefined }));
   } catch (e) {
     toast(`Could not stop the loop: ${(e as Error).message}`);
@@ -2474,6 +2534,9 @@ export async function stopLoop(key: string): Promise<void> {
 }
 
 // ---- closing and deleting (docs/dun-acp.md "Closing, archiving and deleting sessions")
+// Each asks its gat mutation where the path to the host serves /api/, else
+// the ACP method (gql/client.ts orOld; docs/dun-acp.md "The mutations and
+// the reads"). So do downstreamOf, stopAll, stopEngine and stopLoop.
 
 /** Drops session key and its windows from the desk. */
 function dropSession(key: string) {
@@ -2518,7 +2581,12 @@ export async function closeSession(key: string, reason: Reason, note: string, re
   if (!s) return true;
   let a: ArchiveAnswer | undefined;
   try {
-    a = await conn(s.host, s.agent).request("_dunacp/session/archive", { sessionId: s.id, reason, note: note || undefined, review, title: sessionName(s), cwd: s.cwd });
+    const params = { sessionId: s.id, reason, note: note || undefined, review, title: sessionName(s), cwd: s.cwd };
+    a = await orOld<ArchiveAnswer>(
+      s.host,
+      async () => routeShape<ArchiveAnswer>((await gql(s.host, ArchiveSessionDocument, { body: { agent: s.agent, ...params } })).dun.v1.archiveSession, []),
+      () => conn(s.host, s.agent).request("_dunacp/session/archive", params),
+    );
   } catch (e) {
     if (!s.ended) {
       toast(`Could not close the session: ${(e as Error).message}`);
@@ -2552,7 +2620,11 @@ export async function restartEngine(key: string, stand?: Session): Promise<strin
   const s = state.sessions[key] ?? stand;
   if (!s) return "The session is gone.";
   try {
-    await conn(s.host, s.agent).request("_dunacp/session/restart_engine", { sessionId: s.id });
+    await orOld(
+      s.host,
+      () => gql(s.host, RestartEngineDocument, { body: { agent: s.agent, sessionId: s.id } }, { alone: true }), // slow: dund restarts the engine
+      () => conn(s.host, s.agent).request("_dunacp/session/restart_engine", { sessionId: s.id }),
+    );
   } catch (e) {
     return (e as Error).message || "The engine did not restart.";
   }
@@ -2573,7 +2645,13 @@ export async function deleteSession(key: string, stand?: Session): Promise<boole
   const s = state.sessions[key] ?? stand;
   if (!s) return true;
   try {
-    await conn(s.host, s.agent).request("_dunacp/session/delete", { sessionId: s.id });
+    // The mutation's mark reaches this desk's connection too: dropping
+    // the session twice does nothing.
+    await orOld(
+      s.host,
+      () => gql(s.host, DeleteSessionDocument, { body: { agent: s.agent, sessionId: s.id } }, { alone: true }), // slow: it waits for the agent's session/close
+      () => conn(s.host, s.agent).request("_dunacp/session/delete", { sessionId: s.id }),
+    );
   } catch (e) {
     if (!s.ended) {
       toast(`Could not delete the session: ${(e as Error).message}`);

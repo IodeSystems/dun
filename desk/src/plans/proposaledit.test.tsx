@@ -19,6 +19,7 @@ let posts: { url: string; body: any }[] = [];
 let answer: () => Response = () => new Response(JSON.stringify({ sent: "ok" }), { status: 200 });
 globalThis.fetch = (async (url: string, init?: RequestInit) => {
   const u = String(url);
+  if (u.endsWith("/api/graphql")) return new Response("404 page not found", { status: 404 }); // an older host: the routes
   if (init?.method === "POST") {
     posts.push({ url: u, body: JSON.parse(String(init.body)) });
     if (u.endsWith("/plans/withdraw")) return new Response(JSON.stringify({ sent: "step 1: you withdrew it: Dana answered" }), { status: 200 });

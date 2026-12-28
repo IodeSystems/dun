@@ -8354,6 +8354,25 @@ mutations and the reads"; code internal/acpgw/apiops.go.
   `/forward/`, `/preview/`), MCP (`/msg/mcp`, `/sys/mcp`,
   `/sys/structure/mcp`), ACP (`/a/`).
 - **Old routes and methods**: served, unchanged.
+- **The desk** asks each op where the path to the host serves `/api/`,
+  and the old route or ACP method where `/api/graphql` answers 404
+  (`orOld` in gql/client.ts; the per-host choice of increment b).
+  `routeShape` turns an op's answer into the route's JSON (a null left
+  out, a Long a number), so each reader is unchanged. Callers: store.ts
+  `downstreamOf`, `stopAll`, `stopEngine`, `stopLoop`, `closeSession`,
+  `restartEngine`, `deleteSession`, `setupRead`, `setupDund`; recent.ts
+  `cleanUpEmpty`, `renameSession`; plans/plans.ts `sendAnswer`,
+  `sendWithdraw`, `discussReview`; updates.ts `updatesCall`;
+  usage/usage.ts `usageRead` (`fetchUsage`, spend.ts). No desk caller
+  of unarchive. An op's 404 on answer or withdraw is gone, as the
+  route's. Mutations made in one tick go in one batch (gat runs a
+  batch's documents in order); alone: `restartEngine`, `stopEngine`,
+  `stopAll`, `deleteSession`, `startSetup`, the update acts,
+  `setup(wait)` (aborted with the follower). Tests: desk
+  src/gql/ops.test.ts (each op, its variables, no ACP call; a 404 the
+  old calls; the batch and the alone ones; refusals in the host's
+  words; usage, updates and setup in the route's shape),
+  model/changes.test.tsx (answerPlan's sent, refusal, gone).
 - **Tests** (apiops_test.go and beside each route's): the usage queries
   equal `/usage`, kind for kind, and its 400s; `updates` and
   `checkUpdates` equal GET `/updates`, `setUpdateAuto`, `runUpdate` and
