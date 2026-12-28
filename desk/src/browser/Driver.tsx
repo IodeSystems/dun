@@ -139,6 +139,7 @@ export function DriverStrip({ host, info, send }: { host: string; info: BrowserI
             Give back
           </button>
         ))}
+      {info.scriptNote && <div className="bScriptNote small">{info.scriptNote}</div>}
     </div>
   );
 }

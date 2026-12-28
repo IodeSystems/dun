@@ -80,6 +80,10 @@ type BrowserConfig struct {
 	// OldBrowserDefault is browser_default's key before 2026-12-17, read
 	// when it is unset. Deprecated: write browser_default.
 	OldBrowserDefault string `json:"profile_default,omitempty"`
+	// ScriptsAnySite is the person's setting "Agents may run scripts on
+	// any site": on, browser_eval is never asked (browserscript.go). Off
+	// by default. The desk sets it (PATCH /browser/settings).
+	ScriptsAnySite bool `json:"scripts_any_site,omitempty"`
 }
 
 // LoadBrowserConfig reads path; a missing file is the defaults.

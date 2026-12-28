@@ -491,7 +491,7 @@ func TestBrowserPasswordGuard(t *testing.T) {
 	d.init()
 	sid := d.newSession()
 	e, a := mcpOf(t, d, sid)
-	if r, _ := callTool(e, a, "browser_navigate", map[string]any{"url": page.URL}); r.IsError {
+	if r, _ := callTool(e, a, "browser_navigate", map[string]any{"url": siteURL(page.URL, "login.test")}); r.IsError {
 		t.Fatal(r.text())
 	}
 	const secret = "hunter2-Sekrit"

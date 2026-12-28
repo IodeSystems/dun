@@ -28,8 +28,9 @@ type browserHub struct {
 	s    *Server
 	logf func(string, ...any)
 
-	openMu  sync.Mutex // one window opened at a time (a session's is made once)
-	namedMu sync.Mutex // profile.json files (browsernamed.go)
+	openMu     sync.Mutex // one window opened at a time (a session's is made once)
+	namedMu    sync.Mutex // profile.json files (browsernamed.go)
+	settingsMu sync.Mutex // browser.json's writes (browserscript.go)
 
 	mu        sync.Mutex
 	cfg       *BrowserConfig          // nil: browser.json, read when a browser starts
@@ -569,19 +570,26 @@ type bwin struct {
 	reserved string          // a session being asked about this window's named browser (ownerKey): no other claims it
 	born     time.Time
 	visited  map[string]bool // origins its main frame has been at (or allowed to post to)
-	scriptOK map[string]bool // origins the person let the agent run script on
-	asks     []*bask
-	refused  int // forms the person refused to let it post
-	viewers  map[*bviewer]bool
-	ver      int64           // its state's version, for the viewers
-	frame    []byte          // the newest screencast frame, a JPEG
-	meta     json.RawMessage // its metadata
-	frameSeq int64
-	ackIDs   []int64 // screencast frames waiting for their acks (the browser keeps two in flight)
-	casting  bool
-	vw, vh   int
-	dpr      float64
-	mobile   bool
+	scriptOK map[string]bool // origins the person let the agent run script on ("site")
+	// scriptAll is the session (ownerKey) the person let run script on
+	// any origin in this window ("window"); "" for none.
+	scriptAll string
+	// scriptNote is the strip's line for the latest script run unasked
+	// (by scriptAll or the setting) with a filled guarded field on the
+	// page; "" for none.
+	scriptNote string
+	asks       []*bask
+	refused    int // forms the person refused to let it post
+	viewers    map[*bviewer]bool
+	ver        int64           // its state's version, for the viewers
+	frame      []byte          // the newest screencast frame, a JPEG
+	meta       json.RawMessage // its metadata
+	frameSeq   int64
+	ackIDs     []int64 // screencast frames waiting for their acks (the browser keeps two in flight)
+	casting    bool
+	vw, vh     int
+	dpr        float64
+	mobile     bool
 	// pageScale is the page's zoom (a phone's page with no viewport meta
 	// is shown zoomed out), for desks mapping a video's points.
 	pageScale float64
@@ -636,6 +644,9 @@ type winInfo struct {
 	Engine    string  `json:"engine,omitempty"`
 	Video     bool    `json:"video"`     // it can be shown as video (a named browser in Chrome)
 	PageScale float64 `json:"pageScale"` // the page's zoom
+	// ScriptNote is the strip's line: the latest script run unasked with
+	// a filled password field on the page (browserscript.go).
+	ScriptNote string `json:"scriptNote,omitempty"`
 }
 
 func (w *bwin) infoLocked() winInfo {
@@ -645,7 +656,7 @@ func (w *bwin) infoLocked() winInfo {
 	}
 	return winInfo{ID: w.ID, URL: w.url, Title: w.title, Loading: w.loading, CanBack: w.canBack, CanFwd: w.canFwd,
 		Driver: w.driver, Agent: w.agent, SessionID: w.sid, Asks: asks, Acts: w.acts, Acting: w.acting > 0, Width: w.vw, Height: w.vh, Gone: w.gone,
-		Browser: w.named, Engine: w.engine, Video: w.videoOKLocked(), PageScale: w.pageScale}
+		Browser: w.named, Engine: w.engine, Video: w.videoOKLocked(), PageScale: w.pageScale, ScriptNote: w.scriptNote}
 }
 
 func (w *bwin) info() winInfo {
@@ -901,10 +912,11 @@ func (w *bwin) askAs(ctx context.Context, kind, origin, detail, agent, sid strin
 }
 
 // answer is the person's answer to a question: "once", "site" (script
-// and posts: for this site), "always" (a named browser: for this agent) or
-// anything else, refused.
+// and posts: for this site), "window" (script: every origin, in this
+// window, for the session asking), "always" (a named browser: for this
+// agent) or anything else, refused.
 func (w *bwin) answer(id, choice string) {
-	if choice != "once" && choice != "site" && choice != "always" {
+	if choice != "once" && choice != "site" && choice != "window" && choice != "always" {
 		choice = "refuse"
 	}
 	w.mu.Lock()
@@ -914,8 +926,16 @@ func (w *bwin) answer(id, choice string) {
 			a = x
 		}
 	}
-	if a != nil && choice == "site" && a.Kind == "script" {
-		w.scriptOK[a.Origin] = true
+	if a != nil && a.Kind == "script" {
+		switch choice {
+		case "site":
+			w.scriptOK[a.Origin] = true
+		case "window":
+			w.scriptAll = ownerKey(a.Agent, a.SessionID)
+		}
+	}
+	if a != nil && choice == "window" && a.Kind != "script" {
+		choice = "refuse" // only script has it
 	}
 	w.mu.Unlock()
 	if a != nil {

@@ -188,3 +188,29 @@ describe("BrowserTile frames", () => {
     expect(imgOf().src).toMatch(/^blob:/);
   });
 });
+
+describe("BrowserTile asks", () => {
+  const state = (extra: object) => ({ t: "state", id: "b1", url: "https://x.example/", title: "X", loading: false, canGoBack: false, canGoForward: false, driver: "agent", agent: "fake", sessionId: "s1", asks: [], acts: 0, acting: false, width: 800, height: 600, ...extra });
+  const rows = () => [...host.querySelectorAll(".bAsk .chRow .chLabel")].map((e) => e.textContent);
+
+  it("script: Allow once first, then this site, all sites in this window, Refuse last; the third sends window", async () => {
+    const ws = await mount();
+    await act(async () => ws.onmessage!({ data: JSON.stringify(state({ asks: [{ id: "q1", kind: "script", origin: "https://x.example", detail: "1+1" }] })) }));
+    expect(rows()).toEqual(["Allow once", "Allow for this site", "Allow all sites in this window", "Refuse"]);
+    const all = [...host.querySelectorAll(".bAsk .chRow")].find((e) => e.textContent?.includes("Allow all sites")) as HTMLButtonElement;
+    await act(async () => all.click());
+    expect(ws.sent.map((s) => JSON.parse(s)).find((m) => m.t === "answer")).toEqual({ t: "answer", id: "q1", choice: "window" });
+  });
+
+  it("post: no all-sites answer", async () => {
+    const ws = await mount();
+    await act(async () => ws.onmessage!({ data: JSON.stringify(state({ asks: [{ id: "q2", kind: "post", origin: "https://y.example", detail: "POST https://y.example/" }] })) }));
+    expect(rows()).toEqual(["Allow once", "Allow for this site", "Refuse"]);
+  });
+
+  it("a script run unasked over a filled password field: one line on the strip", async () => {
+    const ws = await mount();
+    await act(async () => ws.onmessage!({ data: JSON.stringify(state({ scriptNote: "Script ran on https://x.example with a filled password field on the page" })) }));
+    expect(host.querySelector(".bWho .bScriptNote")?.textContent).toBe("Script ran on https://x.example with a filled password field on the page");
+  });
+});

@@ -31,6 +31,13 @@ elevation") and docs/decisions.md.
 | a hosted desk (desk.dun, app.dun, beta.dun) | **whoever runs that server**. It serves the desk's code, so while that desk is open it can drive your hosts as you could, as any web app's server can. |
 
 - **Agents run code on your hosts.** dun's exec does not run in a sandbox yet. Permission prompts and the approval model bound what an agent does, but an agent you let run commands has your user's rights on that host.
+- **An agent's script in a browser window** (`browser_eval`, docs/dun-acp.md "Asking first") runs as you in that page: with your logins, it can read what is filled in (passwords too) and call the site as you. You choose how often you are asked:
+  - **Allow once:** that script only.
+  - **Allow for this site:** that origin, in that window, until it closes.
+  - **Allow all sites in this window:** every origin the session's agent reaches in that window, until it closes. A link or redirect to your bank in that window is covered.
+  - **Setting "Agents may run scripts on any site"** (off by default), per host: every window of every session on that host, never asked. The window's strip says when a script ran with a filled password field on the page.
+  - **Loopback pages** (`localhost`, `127.0.0.1`, `[::1]`, `*.localhost`) are never asked: a local app's logins there are exposed too.
+  - Posting a form to a site the window has not been to is still asked under all of these.
 - **The dev (unstable) channel is unsigned today.** A dev build is checked against its manifest's hashes, but that manifest is not signed, so you trust GitHub and dun's CI runner.
 - **The hosted desk's proxy and DNS.** Whoever controls the server in front of a hosted desk, or the DNS that can get certificates for its names, controls that desk's code.
 

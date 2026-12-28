@@ -10,6 +10,7 @@
 .bWho { --ident: var(--line2); display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-height: 36px; padding: 4px 6px 4px 10px; border-bottom: 1px solid var(--line); background: var(--panel); border-left: 3px solid transparent; font-size: var(--fs-sm); }
 .bWho.owned { border-left-color: var(--ident); background: color-mix(in srgb, var(--ident) 7%, var(--panel)); }
 .bWho.acting { animation: bPulse 1.6s ease-out; }
+.bWho .bScriptNote { flex: 1 0 100%; padding: 2px 0; }
 @keyframes bPulse { 0% { background: color-mix(in srgb, var(--ident) 22%, var(--panel)); } 100% { background: color-mix(in srgb, var(--ident) 7%, var(--panel)); } }
 .bWhoName { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bState { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 6px; padding: 1px 8px; border-radius: 10px; font-size: var(--fs-xs); white-space: nowrap; border: 1px solid var(--line2); color: var(--muted); }

@@ -42,6 +42,8 @@ export interface BrowserInfo {
   engine?: string;
   video?: boolean; // it can be shown as video
   pageScale?: number; // the page's zoom, to map points on its video
+  /** The latest script run unasked (a window grant or the setting) with a filled password field on the page (browserscript.go). */
+  scriptNote?: string;
 }
 
 /** The page each shown browser window is at, for the switcher's rows. */

@@ -541,11 +541,7 @@ export function BrowserTile({ win, focused }: { win: BrowserWin; focused: boolea
               <ChoiceList
                 question={a.kind === "script" ? `${agent ?? "The agent"} wants to run script on ${a.origin}` : `${agent ?? "The agent"} is posting a form to ${a.origin}, a site this window has not visited`}
                 context={<pre className="mono">{a.detail}</pre>}
-                choices={[
-                  { id: "once", label: "Allow once" },
-                  { id: "site", label: "Allow for this site" },
-                  { id: "refuse", label: "Refuse", muted: true },
-                ]}
+                choices={askChoices(a.kind)}
                 onPick={(choice) => send({ t: "answer", id: a.id, choice })}
                 autoFocus={false}
               />
@@ -555,6 +551,20 @@ export function BrowserTile({ win, focused }: { win: BrowserWin; focused: boolea
       </div>
     </div>
   );
+}
+
+/**
+ * A script or post ask's answers, primary first, Refuse last (ChoiceList).
+ * Script also has "window": every site in this window, for the session
+ * asking, until it closes (docs/dun-acp.md "Asking first").
+ */
+export function askChoices(kind: string) {
+  return [
+    { id: "once", label: "Allow once" },
+    { id: "site", label: "Allow for this site" },
+    ...(kind === "script" ? [{ id: "window", label: "Allow all sites in this window" }] : []),
+    { id: "refuse", label: "Refuse", muted: true },
+  ];
 }
 
 export default BrowserTile;

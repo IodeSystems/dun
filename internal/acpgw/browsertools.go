@@ -318,11 +318,8 @@ func (w *bwin) tool(ctx context.Context, b mcpBinding, name string, raw json.Raw
 		if strings.TrimSpace(a.Script) == "" {
 			return nil, errors.New("no script")
 		}
-		w.mu.Lock()
-		origin := originOf(w.url)
-		ok := w.scriptOK[origin]
-		w.mu.Unlock()
-		if !ok {
+		origin, why := w.scriptUnasked(b)
+		if why == scriptAsk {
 			detail := a.Script
 			if w.guardedFilled(ctx) {
 				detail = "This page holds a filled password field: a script can read it.\n\n" + detail
@@ -334,6 +331,9 @@ func (w *bwin) tool(ctx context.Context, b mcpBinding, name string, raw json.Raw
 			if err := w.agentMay(b); err != nil {
 				return nil, err
 			}
+		}
+		if why == scriptByWindow || why == scriptBySetting {
+			w.noteScript(ctx, origin)
 		}
 		v, err := w.eval(ctx, a.Script)
 		if err != nil {

@@ -66,3 +66,17 @@ export function agentChoices(hostAgents: string[], allowed: string[]): { name: s
   const names = [...new Set([...hostAgents, ...allowed])];
   return names.map((name) => ({ name, allowed: allowed.includes(name) }));
 }
+
+/** A host's browser settings (internal/acpgw/browserscript.go, /browser/settings); null from a host from before 2026-12-28. */
+export async function getBrowserSettings(host: string): Promise<{ scriptsAnySite: boolean } | null> {
+  const r = await gwFetch(hostPath(host, "browser/settings"), { credentials: "same-origin" });
+  if (r.status === 404) return null;
+  if (!r.ok) throw new Error((await r.text()).trim() || `${r.status}`);
+  return r.json();
+}
+
+/** Sets a host's "Agents may run scripts on any site". */
+export async function setScriptsAnySite(host: string, on: boolean): Promise<void> {
+  const r = await gwFetch(hostPath(host, "browser/settings"), { method: "PATCH", credentials: "same-origin", body: JSON.stringify({ scriptsAnySite: on }) });
+  if (!r.ok) throw new Error((await r.text()).trim() || `${r.status}`);
+}

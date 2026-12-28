@@ -56,6 +56,10 @@ func (s *Server) serveBrowser(w http.ResponseWriter, r *http.Request) {
 		h.serveNamed(w, r, name)
 		return
 	}
+	if rest == "settings" {
+		h.serveSettings(w, r) // browserscript.go
+		return
+	}
 	if rest == "windows" {
 		switch r.Method {
 		case http.MethodGet:

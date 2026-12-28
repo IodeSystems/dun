@@ -12899,3 +12899,34 @@ The rule:
   the person's words, which "Recorded live" rejected. The store keeps
   checking what it can check: the quote, the kind, the done when, the
   evidence.
+
+## Browser scripts: allow all, per window or always (Carl 2026-12-28)
+
+Carl: "Both. go". `browser_eval` was asked on every origin not allowed
+for the site, so an agent working across sites asked again at each one.
+
+- **Per window.** The script ask gets a third answer, "Allow all sites
+  in this window": the window runs the asking session's later scripts on
+  any origin unasked, until it closes. The grant names the session
+  (`bwin.scriptAll` is its owner key), so a session the window is given
+  to later is asked; another window is asked. In gateway memory, like
+  "Allow for this site" (`bwin.scriptOK`).
+- **Always.** A setting, "Agents may run scripts on any site", off by
+  default: `scripts_any_site` in the gateway's `browser.json`, the file
+  that already holds its browsers' settings (`BrowserConfig`). Not
+  config.json (dun's), not a state file: it is the person's setting.
+  The desk shows it in its settings (Keyboard shortcuts, System…), a
+  row per host, with one line on what it exposes.
+- **Loopback** origins are not asked: the agent's own dev server is the
+  common case, and an agent able to run a dev server already runs code
+  as the person there.
+- **Unchanged:** the POST-to-a-new-origin ask (no script grant skips
+  it), the read and screenshot guards, the ask's warning on a filled
+  guarded field. Unasked by the window grant or the setting with a
+  filled guarded field on the page, the strip says so in one line (no
+  ask): the person learns it without being stopped.
+- **Order.** The ask is a ChoiceList (rows stacked, primary first,
+  Refuse last and muted), so a third Allow does not crowd a phone: Allow
+  once, Allow for this site, Allow all sites in this window, Refuse. No
+  "More": no ask hides answers behind one today. The old doc text
+  ("Refuse on the left") described the buttons before ChoiceList.

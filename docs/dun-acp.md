@@ -3383,14 +3383,40 @@ design's first way, CDP; the proxied iframe is not built.
     is also `"ask"` (below), `"given"` (the session owns the window now)
     and `"lost"` (it no longer does); a desk refreshes who owns what on
     every note.
-- **Asking first**, in the window, with Refuse on the left and Allow for
-  this site, then Allow once (primary), on the right; the tool call waits
+- **Asking first**, in the window, as a choice list (ChoiceList: rows
+  stacked, the primary first, Refuse last and muted); the tool call waits
   up to five minutes, and the desk is told again (`reason: "ask"`):
-  - `browser_eval`, unless the person allowed script on the page's origin;
+  - `browser_eval`: Allow once (primary), Allow for this site, Allow all
+    sites in this window, Refuse. It runs without asking when any of
+    these is true (Carl 2026-12-28, docs/decisions.md "Browser scripts:
+    allow all, per window or always"):
+    - the page's origin is loopback: `localhost`, `*.localhost`,
+      `127.0.0.0/8`, `[::1]` (the agent's own dev server);
+    - the person answered Allow for this site on this origin in this
+      window;
+    - the person answered Allow all sites in this window: every later
+      `browser_eval` of the session that asked, on any origin, in this
+      window, until the window closes. Another window, and another
+      session given this window, are asked;
+    - the gateway's setting "Agents may run scripts on any site" is on
+      (`scripts_any_site` in the gateway's `browser.json`; off by
+      default; a row per host in the desk's settings (Keyboard shortcuts,
+      System…),
+      `GET`/`PATCH /browser/settings` `{scriptsAnySite}`).
+
+    Asked, the question warns when a filled guarded field is on the
+    page. Unasked by the window's grant or the setting, with a filled
+    guarded field on the page, the window's strip says so in one line:
+    "Script ran on <origin> with a filled password field on the page"
+    (`scriptNote`, the latest such run, until the window closes). Grants
+    are in the gateway's memory, per window; the setting is the only one
+    that outlives the window.
   - a document request that is not GET or HEAD (a form posted, a POST
     navigation) to an origin the window's main frame has not been at,
-    while the agent drives; refused, it is aborted and the page stays
-    where it was, and the tool says the person refused.
+    while the agent drives: Allow once, Allow for this site, Refuse. None
+    of the script grants or the setting skip it. Refused, it is aborted
+    and the page stays where it was, and the tool says the person
+    refused.
 - **While the person has taken over**, the agent's actions fail at once:
   "the person has taken over this browser window: your actions are
   refused until they give it back". `browser_read`, `browser_screenshot`
@@ -3419,8 +3445,15 @@ design's first way, CDP; the proxied iframe is not built.
   refused then allowed, actions refused while taken over; the fake agent
   driving the browser through the server it was offered; the offer (HTTP
   or the shim, bound and forgotten); the shim; a window on another host
-  through the relay. `desk/src/browser/input.test.ts`: the coordinates and
-  keys. Checked end to end in headless Chrome (a gateway with the fake
+  through the relay. `browserscript_test.go`: script unasked on loopback,
+  "Allow all sites in this window" covering another origin in that window
+  for that session only, not another window, the strip's note over a
+  filled password field, the setting on (unasked) and off (asked), its
+  write to `browser.json`, and the post ask under all of them (the tests
+  map `*.test` to 127.0.0.1, so their pages are not loopback).
+  `desk/src/browser/input.test.ts`: the coordinates and keys;
+  `BrowserTile.test.tsx`: the asks' answers and the strip's note;
+  `scriptsettings.test.tsx`: the setting's row. Checked end to end in headless Chrome (a gateway with the fake
   agent): a browser from the hosts window, the URL bar, a click and typed
   and IME text reaching the page, the palette's key from the page,
   Back, the switcher's rows, an agent's first `browse` opening its window
@@ -3614,8 +3647,11 @@ carries a password the person typed, as far as the page can be read:
   password's dots still tell its length; a one-time code and a login
   form's other fields show in clear) and says how many it painted over. The
   screencast and video the person sees are not painted.
-- **`browser_eval`** stays asked first; the question warns when a filled
-  guarded field is on the page, since script can read it.
+- **`browser_eval`** is asked first, but for loopback pages, the
+  window's grants and the setting ("Asking first" above); the question
+  warns when a filled guarded field is on the page, since script can read
+  it, and a script run unasked by a grant or the setting notes it on the
+  window's strip.
 
 ### The transport: screencast and video
 

@@ -85,14 +85,24 @@ func probeBrowser(bin string) error {
 func browserGateway(t *testing.T) (*Server, *httptest.Server) {
 	t.Helper()
 	bin := needBrowser(t)
-	cfg := BrowserConfig{Command: bin, NoSandbox: true}
+	cfg := BrowserConfig{Command: bin, NoSandbox: true, Args: []string{testResolver}}
 	if probeBrowser(sandboxedShell) == nil {
-		cfg = BrowserConfig{Command: sandboxedShell}
+		cfg = BrowserConfig{Command: sandboxedShell, Args: []string{testResolver}}
 	}
 	s, hs := newTestServer(t)
 	s.SetBrowserConfig(cfg)
 	s.SetSelfURL(hs.URL)
 	return s, hs
+}
+
+// testResolver sends every *.test name to 127.0.0.1, so a test page has
+// an origin that is not loopback (script there is asked: browserscript.go).
+const testResolver = "--host-resolver-rules=MAP *.test 127.0.0.1"
+
+// siteURL is u (an httptest server's 127.0.0.1 URL) at name, a *.test
+// host testResolver maps back to 127.0.0.1.
+func siteURL(u, name string) string {
+	return strings.Replace(u, "127.0.0.1", name, 1)
 }
 
 // testPages is a page with a button, a field and a form posting to
@@ -546,7 +556,12 @@ func TestBrowserMCP(t *testing.T) {
 		t.Error("wait for nothing did not fail")
 	}
 
-	// Script asks first: refused, then allowed for the site, then not asked.
+	// Script asks first on a site that is not loopback: refused, then
+	// allowed for the site, then not asked.
+	site := siteURL(page.URL, "page.test")
+	if r, _ = callTool(endpoint, auth, "browser_navigate", map[string]any{"url": site}); r.IsError {
+		t.Fatalf("navigate to %s: %s", site, r.text())
+	}
 	evalAsync := func(script string) chan toolResult {
 		ch := make(chan toolResult, 1)
 		go func() { r, _ := callTool(endpoint, auth, "browser_eval", map[string]any{"script": script}); ch <- r }()
@@ -554,7 +569,7 @@ func TestBrowserMCP(t *testing.T) {
 	}
 	ch := evalAsync("document.title")
 	a := waitAsk(t, w, "script", "refuse")
-	if a.Origin != page.URL || a.Detail != "document.title" {
+	if a.Origin != site || a.Detail != "document.title" {
 		t.Errorf("asked %+v", a)
 	}
 	if r = <-ch; !r.IsError || !strings.Contains(r.text(), "refused") {
@@ -568,6 +583,7 @@ func TestBrowserMCP(t *testing.T) {
 	if r, _ = callTool(endpoint, auth, "browser_eval", map[string]any{"script": "Promise.resolve({a: [1, 'x']})"}); r.text() != `{"a":[1,"x"]}` {
 		t.Errorf("eval once allowed for the site: %+v", r)
 	}
+	_, _ = callTool(endpoint, auth, "browser_navigate", map[string]any{"url": page.URL})
 
 	// A form posted to a site the window has not been to asks; refused, it
 	// does not go.
