@@ -159,6 +159,22 @@ func TestRenameByThePerson(t *testing.T) {
 	if c := rename(g1, "  "); c != http.StatusBadRequest {
 		t.Fatalf("an empty title: %d", c)
 	}
+	// The mutation renameSession: the same rename (apiops.go).
+	renameOp := `mutation($b: dun_RenameArgsInput!) { dun { v1 { renameSession(body: $b) { title } } } }`
+	if v := mustFields(t, g1.hs, renameOp, map[string]any{"b": map[string]any{"agent": "fake", "sessionId": sid, "title": " By   the op "}})["renameSession"]; string(v) != `{"title":"By the op"}` {
+		t.Fatalf("renameSession: %s", v)
+	}
+	d.until("the title", isTitle("By the op"))
+	if got := rowTitle(t, g1.s, sid); got != "By the op" {
+		t.Fatalf("/sessions' title after the mutation: %q", got)
+	}
+	if _, msg, code := op(t, g1.hs, renameOp, map[string]any{"b": map[string]any{"agent": "fake", "sessionId": sid, "title": "  "}}, "renameSession"); code != http.StatusBadRequest || msg != "a title" {
+		t.Fatalf("the mutation with an empty title: %d %s", code, msg)
+	}
+	if c := rename(g1, "Login fix"); c != http.StatusOK {
+		t.Fatalf("rename back: %d", c)
+	}
+	d.until("the title", isTitle("Login fix"))
 	g1.stop()
 
 	g2 := newHomeServer(t, home, env) // the session only in the logs now

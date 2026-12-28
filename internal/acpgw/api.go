@@ -54,6 +54,7 @@ func (s *Server) newAPI() http.Handler {
 		Summary:     "The host's model: a snapshot, or the deltas after since in epoch (GET /model's answer).",
 	}, s.apiModel)
 	s.registerSubs(api, g) // apisubs.go: modelDeltas, trustEvents
+	s.registerOps(api, g)  // apiops.go: the mutations, and the reads the model will not hold
 
 	if err := gat.RegisterHuma(api, g, "/api"); err != nil {
 		panic("acpgw: gat.RegisterHuma: " + err.Error()) // the ops above are this package's: a test builds them
@@ -85,6 +86,27 @@ func (s *Server) setupPolicy(api huma.API) func(huma.Context, func(huma.Context)
 	}
 }
 
+// opErr is why a function behind an op and its old route or method has
+// no answer: the HTTP status the route answers with, and its words. The
+// op answers the same status (a GraphQL error's extensions.status).
+type opErr struct {
+	code int
+	msg  string
+}
+
+func (e *opErr) Error() string { return e.msg }
+
+// write answers an old route with e.
+func (e *opErr) write(w http.ResponseWriter) { http.Error(w, e.msg, e.code) }
+
+// op is e as an op's error: nil when e is.
+func (e *opErr) op() error {
+	if e == nil {
+		return nil
+	}
+	return huma.NewError(e.code, e.msg)
+}
+
 type modelIn struct {
 	Since uint64 `query:"since" doc:"The seq the desk has; 0 (or none) for a snapshot."`
 	Epoch string `query:"epoch" doc:"The epoch the desk's seq is in; another one gets a snapshot."`
@@ -99,7 +121,7 @@ type modelOut struct {
 func (s *Server) apiModel(ctx context.Context, in *modelIn) (*modelOut, error) {
 	a, err := s.modelRead(ctx, in.Since, in.Epoch)
 	if err != nil {
-		return nil, huma.NewError(err.code, err.msg)
+		return nil, err.op()
 	}
 	return &modelOut{Body: a}, nil
 }

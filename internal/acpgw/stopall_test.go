@@ -110,6 +110,10 @@ func TestStopAllDownstream(t *testing.T) {
 			t.Errorf("not downstream: %+v", it)
 		}
 	}
+	// The query downstream answers what the method does (apiops.go).
+	down := `query($a: String!, $s: String!) { dun { v1 { downstream(agent: $a, sessionId: $s) { count agents commands calls tasks
+	  items { kind key agent sessionId cwd title owner parent step state started dund job { id owner } call { id name kind args } } } } } }`
+	sameJSON(t, "the query downstream", ask(methodDownstream, sid).Result, mustFields(t, hs, down, map[string]any{"a": "fake", "s": sid})["downstream"])
 	var dc downstream
 	_ = json.Unmarshal(ask(methodDownstream, sid+".2").Result, &dc)
 	if dc.Count != 1 || dc.Commands != 1 || dc.Items[0].Job.Owner != "child 2" {
@@ -144,6 +148,15 @@ func TestStopAllDownstream(t *testing.T) {
 	_ = json.Unmarshal(ask(methodStopAllGw, other).Result, &r)
 	if r.Message != "Nothing else was running." || len(r.Failed) != 0 {
 		t.Errorf("an agent without stop all: %+v", r)
+	}
+	// The mutation stopAll: the same stop, and the session's desks told.
+	v := mustFields(t, hs, `mutation($b: dun_SessionRefInput!) { dun { v1 { stopAll(body: $b) { turn agents commands calls tasks failed message } } } }`,
+		map[string]any{"b": map[string]any{"agent": "fake", "sessionId": other}})["stopAll"]
+	if !strings.Contains(string(v), `"message":"Nothing else was running."`) {
+		t.Errorf("the mutation stopAll: %s", v)
+	}
+	if n, _ := d.until("the stop's note", isMethod(noteSessionStopped)); !strings.Contains(string(n.Params), `"sessionId":"`+other+`"`) {
+		t.Errorf("the mutation's note: %s", n.Params)
 	}
 }
 

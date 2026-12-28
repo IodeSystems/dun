@@ -29,7 +29,6 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
-	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -58,58 +57,86 @@ func (s *Server) serveUsage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	q := r.URL.Query()
-	l := harness.NewStatsLedger(s.usageStatsDir())
+	var ans any
+	var e *opErr
 	switch q.Get("kind") {
 	case "session":
-		session := q.Get("session")
-		if session == "" {
-			http.Error(w, "session is required", http.StatusBadRequest)
-			return
-		}
-		writeJSON(w, http.StatusOK, l.SessionUsage(session))
+		ans, e = s.usageSession(q.Get("session"))
 	case "run":
-		session := q.Get("session")
-		turn, err := strconv.Atoi(q.Get("turn"))
-		if session == "" || err != nil || turn < 1 {
-			http.Error(w, "session and a turn of 1 or more are required", http.StatusBadRequest)
-			return
-		}
-		writeJSON(w, http.StatusOK, l.RunUsage(session, turn))
+		turn, _ := strconv.Atoi(q.Get("turn")) // not a number: 0, refused
+		ans, e = s.usageRun(q.Get("session"), turn)
 	case "period":
-		since, err := time.Parse(time.RFC3339, q.Get("since"))
-		if err != nil {
-			http.Error(w, "since (RFC3339) is required", http.StatusBadRequest)
-			return
-		}
-		var until time.Time
-		if v := q.Get("until"); v != "" {
-			if until, err = time.Parse(time.RFC3339, v); err != nil || !until.After(since) {
-				http.Error(w, "until must be an RFC3339 time after since", http.StatusBadRequest)
-				return
-			}
-		}
-		writeJSON(w, http.StatusOK, l.PeriodUsage(since, until))
+		ans, e = s.usagePeriod(q.Get("since"), q.Get("until"))
 	case "chat":
-		session := q.Get("session")
-		since, until, ok := usageWindow(w, q)
-		if !ok {
-			return
-		}
-		if session == "" {
-			http.Error(w, "session is required", http.StatusBadRequest)
-			return
-		}
-		chat, chats := l.ChatSpendIn(s.spendTree(r.Context()), session, since, until)
-		writeJSON(w, http.StatusOK, chatSpend{Since: since, Until: until, SpendChat: chat, Chats: nonNil(chats)})
+		ans, e = s.usageChat(r.Context(), q.Get("session"), q.Get("since"), q.Get("until"))
 	case "spend":
-		since, until, ok := usageWindow(w, q)
-		if !ok {
-			return
-		}
-		writeJSON(w, http.StatusOK, s.hostSpend(l, s.spendTree(r.Context()), since, until))
+		ans, e = s.usageSpend(r.Context(), q.Get("since"), q.Get("until"))
 	default:
-		http.Error(w, "kind must be session, run, period, chat or spend", http.StatusBadRequest)
+		e = &opErr{http.StatusBadRequest, "kind must be session, run, period, chat or spend"}
 	}
+	if e != nil {
+		e.write(w)
+		return
+	}
+	writeJSON(w, http.StatusOK, ans)
+}
+
+// The kinds of /usage, each also a gat query (apiops.go).
+
+func (s *Server) ledger() *harness.StatsLedger { return harness.NewStatsLedger(s.usageStatsDir()) }
+
+// usageSession is a session's figure (kind=session).
+func (s *Server) usageSession(session string) (harness.UsageTotals, *opErr) {
+	if session == "" {
+		return harness.UsageTotals{}, &opErr{http.StatusBadRequest, "session is required"}
+	}
+	return s.ledger().SessionUsage(session), nil
+}
+
+// usageRun is one turn's figure (kind=run).
+func (s *Server) usageRun(session string, turn int) (harness.UsageTotals, *opErr) {
+	if session == "" || turn < 1 {
+		return harness.UsageTotals{}, &opErr{http.StatusBadRequest, "session and a turn of 1 or more are required"}
+	}
+	return s.ledger().RunUsage(session, turn), nil
+}
+
+// usagePeriod is a period's figure (kind=period): since required, until
+// optional and after it (RFC 3339).
+func (s *Server) usagePeriod(sinceArg, untilArg string) (harness.UsageTotals, *opErr) {
+	since, err := time.Parse(time.RFC3339, sinceArg)
+	if err != nil {
+		return harness.UsageTotals{}, &opErr{http.StatusBadRequest, "since (RFC3339) is required"}
+	}
+	var until time.Time
+	if untilArg != "" {
+		if until, err = time.Parse(time.RFC3339, untilArg); err != nil || !until.After(since) {
+			return harness.UsageTotals{}, &opErr{http.StatusBadRequest, "until must be an RFC3339 time after since"}
+		}
+	}
+	return s.ledger().PeriodUsage(since, until), nil
+}
+
+// usageChat is one chat's spend in a window and its breakdown (kind=chat).
+func (s *Server) usageChat(ctx context.Context, session, sinceArg, untilArg string) (chatSpend, *opErr) {
+	since, until, e := usageWindow(sinceArg, untilArg)
+	if e != nil {
+		return chatSpend{}, e
+	}
+	if session == "" {
+		return chatSpend{}, &opErr{http.StatusBadRequest, "session is required"}
+	}
+	chat, chats := s.ledger().ChatSpendIn(s.spendTree(ctx), session, since, until)
+	return chatSpend{Since: since, Until: until, SpendChat: chat, Chats: nonNil(chats)}, nil
+}
+
+// usageSpend is the host's spend in a window (kind=spend).
+func (s *Server) usageSpend(ctx context.Context, sinceArg, untilArg string) (hostSpend, *opErr) {
+	since, until, e := usageWindow(sinceArg, untilArg)
+	if e != nil {
+		return hostSpend{}, e
+	}
+	return s.hostSpend(s.ledger(), s.spendTree(ctx), since, until), nil
 }
 
 // spendTree is the host's tree as spend reads it: each chat the gateway's
@@ -139,23 +166,21 @@ func (s *Server) spendTree(ctx context.Context) harness.SpendTree {
 	return tree
 }
 
-// usageWindow is a query's window: since and until, each optional
-// (RFC 3339), until after since. False: it answered 400.
-func usageWindow(w http.ResponseWriter, q url.Values) (since, until time.Time, ok bool) {
+// usageWindow is a window: since and until, each optional (RFC 3339),
+// until after since.
+func usageWindow(sinceArg, untilArg string) (since, until time.Time, e *opErr) {
 	var err error
-	if v := q.Get("since"); v != "" {
-		if since, err = time.Parse(time.RFC3339, v); err != nil {
-			http.Error(w, "since must be an RFC3339 time", http.StatusBadRequest)
-			return since, until, false
+	if sinceArg != "" {
+		if since, err = time.Parse(time.RFC3339, sinceArg); err != nil {
+			return since, until, &opErr{http.StatusBadRequest, "since must be an RFC3339 time"}
 		}
 	}
-	if v := q.Get("until"); v != "" {
-		if until, err = time.Parse(time.RFC3339, v); err != nil || (!since.IsZero() && !until.After(since)) {
-			http.Error(w, "until must be an RFC3339 time after since", http.StatusBadRequest)
-			return since, until, false
+	if untilArg != "" {
+		if until, err = time.Parse(time.RFC3339, untilArg); err != nil || (!since.IsZero() && !until.After(since)) {
+			return since, until, &opErr{http.StatusBadRequest, "until must be an RFC3339 time after since"}
 		}
 	}
-	return since, until, true
+	return since, until, nil
 }
 
 func nonNil[T any](s []T) []T {

@@ -257,6 +257,24 @@ func waitSetup(t *testing.T, hs *httptest.Server, what string, ok func(DundStatu
 	return st
 }
 
+// waitSetupOp is waitSetup by the query setup(wait, have).
+func waitSetupOp(t *testing.T, hs *httptest.Server, what string, ok func(DundStatus) bool) DundStatus {
+	t.Helper()
+	var st DundStatus
+	for range 20 {
+		v := mustFields(t, hs, `query($have: String) { dun { v1 { setup(wait: true, have: $have) { up host problem say detail error action state key } } } }`, map[string]any{"have": st.Key})["setup"]
+		st = DundStatus{}
+		if json.Unmarshal(v, &st) != nil {
+			t.Fatalf("the query setup: %s", v)
+		}
+		if ok(st) {
+			return st
+		}
+	}
+	t.Fatalf("the query setup never %s: %+v", what, st)
+	return st
+}
+
 func post(t *testing.T, hs *httptest.Server, path string) (int, string) {
 	t.Helper()
 	req, _ := http.NewRequest("POST", hs.URL+path, nil)
@@ -288,6 +306,21 @@ func inSetupMode(t *testing.T, hs *httptest.Server, problem string) DundStatus {
 	// The gat query model too, by its op's policy (api.go setupPolicy).
 	if g := gql(t, hs, "/api/graphql", modelVars(0, ""))[0]; len(g.Errors) != 1 || g.Errors[0].Extensions["status"] != float64(http.StatusServiceUnavailable) || !strings.Contains(g.Errors[0].Message, "setup mode") {
 		t.Fatalf("the query model in setup mode: %+v", g)
+	}
+	// The query setup is served, and says what GET /setup does; the other
+	// ops are refused, as their routes and ACP methods are.
+	_, sb := routeGet(t, hs, "/setup")
+	sameJSON(t, "the query setup", sb, mustFields(t, hs, `query { dun { v1 { setup { up host problem say detail error action state key
+	  install { kind state version done total error at } } } } }`, nil)["setup"])
+	for _, doc := range []string{
+		`mutation { dun { v1 { cleanupSessions { removed } } } }`,
+		`mutation { dun { v1 { stopLoop(body: {agent: "dun", sessionId: "x"}) { stopped } } } }`,
+		`query { dun { v1 { usageSession(session: "x") { rounds } } } }`,
+		`query { dun { v1 { updates { available } } } }`,
+	} {
+		if _, msg, code := opFields(t, hs, doc, nil); code != http.StatusServiceUnavailable || !strings.Contains(msg, "setup mode") {
+			t.Fatalf("%s in setup mode: %d %s", doc, code, msg)
+		}
 	}
 	// The subscriptions too: refused at subscribe, so the desk keeps
 	// ACP's pushes (apisubs.go).
@@ -380,11 +413,13 @@ func TestSetupModeTransitions(t *testing.T) {
 	}
 	os.Unsetenv(fakeDundFailEnv)
 
-	// Set up: dund runs, the gateway leaves setup mode on its own.
-	if code, body := post(t, hs, "/setup"); code != 200 {
-		t.Fatalf("POST /setup: %d %s", code, body)
+	// Set up, by the mutation startSetup (served in setup mode, as POST
+	// /setup): dund runs, the gateway leaves setup mode on its own; the
+	// query setup(wait) follows it as GET /setup?wait=1 does.
+	if v := mustFields(t, hs, `mutation { dun { v1 { startSetup { up problem key } } } }`, nil)["startSetup"]; !strings.Contains(string(v), `"key"`) {
+		t.Fatalf("the mutation startSetup: %s", v)
 	}
-	waitSetup(t, hs, "up", func(st DundStatus) bool { return st.Up })
+	waitSetupOp(t, hs, "up", func(st DundStatus) bool { return st.Up })
 	if a := agentsOf(t, hs); len(a.Agents) != 1 || a.Dund == nil || !a.Dund.Up {
 		t.Fatalf("/agents with dund: %+v %+v", a.Agents, a.Dund)
 	}

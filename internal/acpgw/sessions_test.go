@@ -130,6 +130,14 @@ func TestLoggedSessionsHidesEmptyOnes(t *testing.T) {
 			t.Errorf("%s: there %v, want %v", sid, err == nil, want)
 		}
 	}
+	// The mutation cleanupSessions: the same clean up (apiops.go).
+	writeTestLog(t, s.Home, "fake", "bare2", "/w/a", nil, now)
+	if v := mustFields(t, hs, `mutation { dun { v1 { cleanupSessions { removed } } } }`, nil)["cleanupSessions"]; string(v) != `{"removed":"1"}` {
+		t.Fatalf("cleanupSessions: %s", v)
+	}
+	if _, err := os.Stat(filepath.Join(s.Home, "logs", "fake", logFileName("bare2"))); !os.IsNotExist(err) {
+		t.Fatalf("bare2's log: %v", err)
+	}
 }
 
 func TestFsDirs(t *testing.T) {

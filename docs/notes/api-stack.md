@@ -2,8 +2,8 @@
 
 source: Carl 2026-12-27, the brief for the architecture review of the API
 stack; the review (ARC-2, 11 findings) and Carl's answer to it. Read on
-dev at 98bfe962; gwag read at 903fdd7b. Increments a to d are built
-(below).
+dev at 98bfe962; gwag read at 903fdd7b. Increments a to d are built,
+and e in part (below).
 
 Carl: "We have a client server API, and we love typed and batched API
 calls - I figured we would use trust link for transport and gwag/gat for
@@ -368,7 +368,21 @@ older host or through an older gateway, an old dund peer.
 - **e. Mutations, and the reads the model will not hold.** The write
   routes and the session-admin methods listed above become mutations;
   usage, setup and updates become queries. Old routes and methods stay
-  served. No gwag change.
+  served. No gwag change. Built in part 2026-12-27 (internal/acpgw
+  apiops.go; docs/dun-acp.md "The mutations and the reads"; decisions.md
+  "The mutations and the reads"): queries usageSession, usageRun,
+  usagePeriod, usageChat, usageSpend, setup, updates, downstream (a
+  read); mutations renameSession, cleanupSessions, answerPlan,
+  withdrawPlan, discussReview, startSetup, checkUpdates, runUpdate,
+  setUpdateChannel, setUpdateAuto, updateSelf, archiveSession,
+  unarchiveSession, deleteSession (an in-process caller: its mark
+  reaches every desk), restartEngine, stopEngine, stopAll, stopLoop.
+  Each op and its old entry call one function. The desk asks each op
+  where the path serves `/api/`. Left for e's rest: the other write
+  routes (agents' actions, setup-model, edit-model, providers/bless,
+  host writes and trust, mcp, projects, shares, push subscriptions,
+  living plans' writes, artifacts/chat, resolve). Found: gat leaves an
+  embedded struct's fields of an input unset (inputs are flat).
 - **f. dundpeer's typed request registry.** The registry, the link's
   control map and resend rule read from it, Manager.Handle taking a
   declared type, the schema snapshot test and its committed file. No wire

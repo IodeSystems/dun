@@ -170,6 +170,20 @@ func TestPlansRoutes(t *testing.T) {
 	if c, _ := call(t, hs, "POST", "/plans/answer", map[string]any{"id": "pa9", "note": "x"}); c != http.StatusNotFound {
 		t.Fatalf("a gone ask: %d", c)
 	}
+	// The mutation answerPlan: the same answer reaches dund (apiops.go),
+	// and a gone ask is the route's 404.
+	answer := `mutation($b: dun_PlanAnswerInput!) { dun { v1 { answerPlan(body: $b) { sent } } } }`
+	if v := mustFields(t, hs, answer, map[string]any{"b": map[string]any{"id": "pa1", "pick": 1}})["answerPlan"]; string(v) != `{"sent":"step 1: you chose \"B\""}` {
+		t.Fatalf("answerPlan: %s", v)
+	}
+	mu.Lock()
+	if len(answers) != 2 || answers[1].Pick == nil || *answers[1].Pick != 1 {
+		t.Fatalf("dund got: %+v", answers)
+	}
+	mu.Unlock()
+	if _, _, code := op(t, hs, answer, map[string]any{"b": map[string]any{"id": "pa9", "note": "x"}}, "answerPlan"); code != http.StatusNotFound {
+		t.Fatalf("the mutation on a gone ask: %d", code)
+	}
 
 	if c, _ := call(t, hs, "POST", "/plans/fork", map[string]any{"id": "pa1"}); c == 200 {
 		t.Fatal("an ask forked")
@@ -238,6 +252,17 @@ func TestPlansRouteIsHostScopedAndRelayed(t *testing.T) {
 	}
 	if len(deskAnswers) != 0 {
 		t.Fatalf("this host's dund got an answer meant for the remote: %+v", deskAnswers)
+	}
+	mu.Unlock()
+	// The mutation answerPlan through the relay: the remote's dund too.
+	b, _ := json.Marshal(map[string]any{"query": `mutation($b: dun_PlanAnswerInput!) { dun { v1 { answerPlan(body: $b) { sent } } } }`,
+		"variables": map[string]any{"b": map[string]any{"id": "pa1", "choice": "B"}}})
+	if a := gql(t, deskHS, "/h/remote/api/graphql", string(b))[0]; len(a.Errors) > 0 {
+		t.Fatalf("the mutation through the relay: %+v", a.Errors)
+	}
+	mu.Lock()
+	if len(remoteAnswers) != 2 || remoteAnswers[1].Choice != "B" || len(deskAnswers) != 0 {
+		t.Fatalf("after the mutation through the relay: remote %+v, here %+v", remoteAnswers, deskAnswers)
 	}
 	mu.Unlock()
 	// The absences: an unknown host, and a request already relayed (one

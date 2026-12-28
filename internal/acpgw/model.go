@@ -155,31 +155,23 @@ func (s *Server) serveModel(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, a)
 }
 
-// modelErr is why modelRead has no answer, and the HTTP status it is.
-type modelErr struct {
-	code int
-	msg  string
-}
-
-func (e *modelErr) Error() string { return e.msg }
-
 // modelRead asks dund for the model: a snapshot (since 0, or epoch not
 // dund's), or the deltas after since in epoch. GET /model and the gat
 // query model (api.go) both answer with it.
-func (s *Server) modelRead(ctx context.Context, since uint64, epoch string) (ModelAnswer, *modelErr) {
+func (s *Server) modelRead(ctx context.Context, since uint64, epoch string) (ModelAnswer, *opErr) {
 	sock := s.msg.dund()
 	if sock == "" {
-		return ModelAnswer{}, &modelErr{http.StatusServiceUnavailable, "the host's model is dund's, and dund is not running"}
+		return ModelAnswer{}, &opErr{http.StatusServiceUnavailable, "the host's model is dund's, and dund is not running"}
 	}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	ev, err := dundAsk(ctx, sock, &proto.ModelGet{Since: since, Epoch: epoch})
 	if err != nil {
-		return ModelAnswer{}, &modelErr{http.StatusBadGateway, "dund: " + err.Error()}
+		return ModelAnswer{}, &opErr{http.StatusBadGateway, "dund: " + err.Error()}
 	}
 	rep, ok := ev.Payload.(*proto.ModelReply)
 	if !ok {
-		return ModelAnswer{}, &modelErr{http.StatusBadGateway, "dund does not keep the host's model (an older dund)"}
+		return ModelAnswer{}, &opErr{http.StatusBadGateway, "dund does not keep the host's model (an older dund)"}
 	}
 	return s.answerOf(*rep), nil
 }

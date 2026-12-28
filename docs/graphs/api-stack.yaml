@@ -710,8 +710,7 @@ nodes:
          relevance: "a delta can come on a push and on a stream while the desk switches", implies: "no second dedup for the model: seq is the one rule"}
   - id: gatOps
     kind: endpoint
-    status: added
-    phase: e
+    status: current
     group: dun-acp gateway
     title: "The mutations, and the reads the model will not hold"
     summary: >-
@@ -732,6 +731,14 @@ nodes:
       setup and startSetup served (setupRoute's /setup), the rest 503
       (hostRoute's, and /a/'s for the ACP methods). The other write
       routes stay routes for now: e's rest (docs/notes/api-stack.md).
+      Inputs are flat: gat leaves an embedded struct's fields of an input
+      unset. Built 2026-12-27 (increment e, in part).
+    source:
+      - {file: internal/acpgw/apiops.go, symbol: registerOps}
+      - {file: internal/acpgw/apiops.go, symbol: deleteFor}
+      - {file: internal/acpgw/apiops.go, symbol: replyPeer}
+      - {file: internal/acpgw/api.go, symbol: opErr}
+      - {file: internal/acpgw/api.go, text: "s.registerOps(api, g)"}
     artifacts:
       - {type: code, target: "internal/acpgw/archive.go#sessionAct", title: "sessionAct: the session-admin methods",
          relevance: "c is used only to answer, and by delete to leave the caller out of its mark", implies: "a typed function per method, called by sessionAct and by the op; delete's op passes a peer no desk is"}
@@ -1042,9 +1049,28 @@ edges:
       - {file: desk/src/model/live.ts, text: "sock.subscribe(ModelDeltasDocument"}
       - {file: desk/src/model/live.ts, text: "sock.subscribe(TrustEventsDocument"}
   - {from: deskLive, to: deskAcp, kind: calls, status: current, label: "initialize again, with or without _meta[\"dunacp/sessions\"]"}
-  - {from: gatApi, to: gatOps, kind: uses, status: added, phase: e}
-  - {from: gatOps, to: gwRoutes, kind: calls, status: added, phase: e, label: "the routes' functions: one implementation, two entry points"}
-  - {from: gatOps, to: gwAcp, kind: calls, status: added, phase: e, label: "the session-admin methods' functions; delete with an in-process peer"}
+  - from: gatApi
+    to: gatOps
+    kind: uses
+    status: current
+    wire:
+      - {file: internal/acpgw/api.go, text: "s.registerOps(api, g)"}
+  - from: gatOps
+    to: gwRoutes
+    kind: calls
+    status: current
+    label: "the routes' functions: one implementation, two entry points"
+    wire:
+      - {file: internal/acpgw/apiops.go, text: "s.answerPlan(ctx, liveAnswer{"}
+      - {file: internal/acpgw/plans.go, text: "sent, e := s.answerPlan(r.Context(), b)"}
+  - from: gatOps
+    to: gwAcp
+    kind: calls
+    status: current
+    label: "the session-admin methods' functions; delete with an in-process peer"
+    wire:
+      - {file: internal/acpgw/apiops.go, text: "s.deleteSession(a, p, json.RawMessage(\"1\"), sid)"}
+      - {file: internal/acpgw/archive.go, text: "s.deleteSession(a, c, id, sid)"}
   - {from: deskOps, to: deskApi, kind: calls, status: added, phase: e, label: "the typed op where the path serves /api/"}
   - {from: deskOps, to: deskAcp, kind: calls, status: added, phase: e, label: "the ACP method on NoAPI"}
   - {from: peerLink, to: peerRegistry, kind: reads, status: added, phase: f, label: "dispatch: class and resend rule by type"}

@@ -302,9 +302,10 @@ func (s *Server) stopAllOf(ctx context.Context, a *Agent, sid string, seen map[s
 	return r
 }
 
-// stopAllSession answers desk c's _dunacp/session/stop_all, and says what
-// was ended in the session.
-func (s *Server) stopAllSession(a *Agent, c peer, id json.RawMessage, sid string) {
+// stopAllSession stops session sid of a and everything downstream
+// (_dunacp/session/stop_all, the mutation stopAll), and says what was
+// ended in the session.
+func (s *Server) stopAllSession(a *Agent, sid string) stopResult {
 	ctx, cancel := context.WithTimeout(context.Background(), stopAllWait+time.Minute)
 	defer cancel()
 	r := s.stopAllOf(ctx, a, sid, map[string]bool{})
@@ -317,7 +318,15 @@ func (s *Server) stopAllSession(a *Agent, c peer, id json.RawMessage, sid string
 		ss.broadcast(n, nil)
 	}
 	a.mu.Unlock()
-	c.send(response(id, r))
+	return r
+}
+
+// sessionDownstream is what runs downstream of session sid of a
+// (_dunacp/session/downstream, the query downstream), read within 30 s.
+func (s *Server) sessionDownstream(a *Agent, sid string) downstream {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	return s.downstreamOf(ctx, a, sid)
 }
 
 // callSession sends session sid of a the request method, as a desk would

@@ -134,10 +134,18 @@ func TestUpdatesRoutes(t *testing.T) {
 	if a := g.agents(t); a.Updates == nil || a.Updates.Available != 2 {
 		t.Fatalf("/agents' summary: %+v", a.Updates)
 	}
+	// The query updates and the mutation checkUpdates answer what GET
+	// /updates does (apiops.go).
+	_, _, now := upd("GET", "/updates", "")
+	sameJSON(t, "updates", []byte(now), mustFields(t, g.hs, updatesDoc, nil)["updates"])
+	sameJSON(t, "checkUpdates", []byte(now), mustFields(t, g.hs, `mutation { dun { v1 { checkUpdates { ...U } } } }`+updatesFrag, nil)["checkUpdates"])
 
 	// Update automatically: a release dun's only; kept in the home.
-	if _, code, _ := upd("POST", "/updates/auto", `{"id":"`+ins[OriginSource].ID+`","on":true}`); code != 400 {
+	if _, code, raw := upd("POST", "/updates/auto", `{"id":"`+ins[OriginSource].ID+`","on":true}`); code != 400 {
 		t.Fatalf("auto on a source build: %d", code)
+	} else if _, msg, code := op(t, g.hs, `mutation($b: dun_UpdateActInput) { dun { v1 { setUpdateAuto(body: $b) { available } } } }`,
+		map[string]any{"b": map[string]any{"id": ins[OriginSource].ID, "on": true}}, "setUpdateAuto"); code != 400 || msg != strings.TrimSpace(raw) {
+		t.Fatalf("the mutation setUpdateAuto on a source build: %d %q; the route's %q", code, msg, raw)
 	}
 	if _, code, _ := upd("POST", "/updates/auto", `{"id":"`+ins[OriginManaged].ID+`","on":true}`); code != 400 {
 		t.Fatalf("auto on the managed dun: %d", code)
@@ -152,6 +160,14 @@ func TestUpdatesRoutes(t *testing.T) {
 	// Nothing to run for a source build.
 	if _, code, raw := upd("POST", "/updates/run", `{"id":"`+ins[OriginSource].ID+`"}`); code != 409 || !strings.Contains(raw, "does not update") {
 		t.Fatalf("run a source build: %d %s", code, raw)
+	}
+	if _, msg, code := op(t, g.hs, `mutation($b: dun_UpdateActInput) { dun { v1 { runUpdate(body: $b) { available } } } }`,
+		map[string]any{"b": map[string]any{"id": ins[OriginSource].ID}}, "runUpdate"); code != 409 || !strings.Contains(msg, "does not update") {
+		t.Fatalf("the mutation runUpdate on a source build: %d %s", code, msg)
+	}
+	_, code, raw = g.do(t, "POST", "/updates/self", "")
+	if _, msg, ocode := op(t, g.hs, `mutation { dun { v1 { updateSelf { available } } } }`, nil, "updateSelf"); code != 409 || ocode != 409 || msg != strings.TrimSpace(raw) {
+		t.Fatalf("self with no timer: route %d %s; the mutation %d %s", code, raw, ocode, msg)
 	}
 	if b, err := os.ReadFile(srcDun + ".runs"); err == nil {
 		t.Fatalf("the source build ran: %s", b)
@@ -196,8 +212,13 @@ func TestUpdatesRoutes(t *testing.T) {
 	// the run ends, failed, on the row, and the next press is taken.
 	_ = os.WriteFile(relDun+".nochannel", nil, 0o644)
 	for i := 0; i < 2; i++ {
-		if _, code, raw := upd("POST", "/updates/channel", `{"id":"`+r.ID+`","channel":"release"}`); code != 200 {
-			t.Fatalf("switch %d: %d %s", i, code, raw)
+		if i == 0 {
+			if _, code, raw := upd("POST", "/updates/channel", `{"id":"`+r.ID+`","channel":"release"}`); code != 200 {
+				t.Fatalf("switch %d: %d %s", i, code, raw)
+			}
+		} else { // the second by the mutation: the same run, the same end
+			mustFields(t, g.hs, `mutation($b: dun_UpdateActInput) { dun { v1 { setUpdateChannel(body: $b) { available } } } }`,
+				map[string]any{"b": map[string]any{"id": r.ID, "channel": "release"}})
 		}
 		testwait.Until(t, "the switch's end", 0, func() bool {
 			ans, _, _ = upd("GET", "/updates", "")

@@ -18,8 +18,8 @@ package acpgw
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
+	"net/http"
 	"os"
 	"os/exec"
 	"strings"
@@ -35,13 +35,14 @@ const (
 // then kills it.
 var restartTimeout = 90 * time.Second
 
-// restartEngine answers _dunacp/session/restart_engine (verb "restart")
-// and stop_engine ("stop") for desk c. It takes a.mu itself.
-func (s *Server) restartEngine(a *Agent, c peer, id json.RawMessage, sid, verb string) {
+// restartEngine runs `dun session <id> <verb>` for session sid of a:
+// verb "restart" (_dunacp/session/restart_engine, the mutation
+// restartEngine) or "stop" (stop_engine, stopEngine). It takes a.mu
+// itself. Its answer is {restarted: true} or {stopped: true}.
+func (s *Server) restartEngine(a *Agent, sid, verb string) *opErr {
 	done := map[string]string{"restart": "restarted", "stop": "stopped"}[verb]
 	if !s.isDunAgent(a) {
-		c.send(errorResponse(id, codeInvalidParams, a.Name+" is not dun: only a dun session's engine is "+done+" here"))
-		return
+		return &opErr{http.StatusBadRequest, a.Name + " is not dun: only a dun session's engine is " + done + " here"}
 	}
 	a.mu.Lock()
 	as := sid
@@ -64,9 +65,8 @@ func (s *Server) restartEngine(a *Agent, c peer, id json.RawMessage, sid, verb s
 			err = errors.New(strings.TrimSpace(lastLine(strings.TrimSpace(string(ee.Stderr)))))
 		}
 		s.Logf("dun-acp: %s: %s of %s: %v", a.Name, verb, as, err)
-		c.send(errorResponse(id, codeInvalidParams, err.Error()))
-		return
+		return &opErr{http.StatusBadGateway, err.Error()}
 	}
 	s.Logf("dun-acp: %s: %s the engine of %s", a.Name, done, as)
-	c.send(response(id, map[string]bool{done: true}))
+	return nil
 }

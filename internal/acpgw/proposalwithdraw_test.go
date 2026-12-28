@@ -92,4 +92,28 @@ func TestProposals_PersonWithdraws(t *testing.T) {
 	if c, _ := call(t, hs, "POST", "/plans/withdraw", map[string]any{"id": p.ID, "reason": "again"}); c != http.StatusNotFound && c != http.StatusServiceUnavailable {
 		t.Fatalf("withdrawn twice: %d", c)
 	}
+
+	// The mutation withdrawPlan: the same withdrawal of another proposal
+	// (apiops.go); no reason refused, as the route does.
+	out = tool("propose", map[string]any{"artifacts": []any{map[string]any{"text": "Monday.", "name": "reply"}}, "use": "reply to Dana in #eng", "why": "she asked again", "tldr": "a reply", "risks": "none"})
+	var p2 proto.Proposed
+	if json.Unmarshal([]byte(strings.SplitN(out, "\n", 2)[0]), &p2) != nil || p2.ID == "" {
+		t.Fatalf("propose: %s", out)
+	}
+	withdraw := `mutation($b: dun_ProposalWithdrawInput!) { dun { v1 { withdrawPlan(body: $b) { sent } } } }`
+	if _, _, code := op(t, hs, withdraw, map[string]any{"b": map[string]any{"id": p2.ID, "reason": ""}}, "withdrawPlan"); code != http.StatusBadRequest {
+		t.Fatalf("the mutation with no reason: %d", code)
+	}
+	if v := mustFields(t, hs, withdraw, map[string]any{"b": map[string]any{"id": p2.ID, "reason": "she did it"}})["withdrawPlan"]; !strings.Contains(string(v), "withdrew") {
+		t.Fatalf("withdrawPlan: %s", v)
+	}
+	note, _ = d.until("the edit's note", isMethod(noteProposalEdit))
+	if json.Unmarshal(note.Params, &n) != nil || n.Edit.Kind != proto.EditWithdrawn || n.Edit.By != "person" {
+		t.Fatalf("the desk's note after the mutation: %s", note.Params)
+	}
+	testwait.Until(t, "the second step dropped as withdrawn", 0, func() bool {
+		dd, _ := s.tasks.store.Load(context.Background(), plan)
+		x := dd.Graph.Get(p2.Step)
+		return x != nil && x.Status == taskgraph.Dropped && strings.HasPrefix(x.Why, plansvc.WithdrawnPrefix+"she did it")
+	})
 }

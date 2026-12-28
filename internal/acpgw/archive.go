@@ -31,6 +31,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -196,45 +197,66 @@ func (s *Server) markRows(rows []loggedSession) {
 // ---- the desk's requests
 
 // sessionAct answers the archive, unarchive, delete, restart_engine,
-// stop_engine, downstream and stop_all requests of desk c. It takes a.mu itself (it runs on its own goroutine).
+// stop_engine, downstream and stop_all requests of desk c. It takes a.mu
+// itself (it runs on its own goroutine). Each calls the function its gat
+// op calls (apiops.go); c is used only to answer, and by delete to leave
+// the caller out of its mark.
 func (s *Server) sessionAct(a *Agent, c peer, m msg) {
 	id, sid := m["id"], m.sessionID()
 	if sid == "" {
 		c.send(errorResponse(id, codeInvalidParams, "sessionId is required"))
 		return
 	}
+	answer := func(v any, e *opErr) {
+		if e != nil {
+			c.send(errorResponse(id, codeInvalidParams, e.msg))
+			return
+		}
+		c.send(response(id, v))
+	}
 	switch m.method() {
 	case methodUnarchive:
-		c.send(response(id, map[string]bool{"unarchived": s.marks.unarchive(a.Name, sid)}))
+		c.send(response(id, unarchived{s.marks.unarchive(a.Name, sid)}))
 	case methodDelete:
 		s.deleteSession(a, c, id, sid)
 	case methodRestartEngine:
-		s.restartEngine(a, c, id, sid, "restart") // restartengine.go
+		answer(map[string]bool{"restarted": true}, s.restartEngine(a, sid, "restart")) // restartengine.go
 	case methodStopEngine:
-		s.restartEngine(a, c, id, sid, "stop") // restartengine.go
+		answer(map[string]bool{"stopped": true}, s.restartEngine(a, sid, "stop"))
 	case methodDownstream:
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-		defer cancel()
-		c.send(response(id, s.downstreamOf(ctx, a, sid))) // stopall.go
+		c.send(response(id, s.sessionDownstream(a, sid))) // stopall.go
 	case methodStopAllGw:
-		s.stopAllSession(a, c, id, sid) // stopall.go
+		c.send(response(id, s.stopAllSession(a, sid))) // stopall.go
 	case methodArchive:
-		var p struct {
-			Reason string `json:"reason"`
-			Note   string `json:"note"`
-			Review bool   `json:"review"`
-			Title  string `json:"title"`
-			Cwd    string `json:"cwd"`
-		}
+		var p archiveArgs
 		_ = json.Unmarshal(m["params"], &p)
-		ans, err := s.archiveSession(context.Background(), a, sid, p.Reason, p.Note, p.Review, p.Title, p.Cwd)
-		if err != nil {
-			c.send(errorResponse(id, codeInvalidParams, err.Error()))
-			return
-		}
-		s.modelPutNow() // in the host's model before the answer (model.go)
-		c.send(response(id, ans))
+		answer(s.archiveDo(a, sid, p))
 	}
+}
+
+// unarchived is _dunacp/session/unarchive's answer.
+type unarchived struct {
+	Unarchived bool `json:"unarchived"`
+}
+
+// archiveArgs is _dunacp/session/archive's params beside sessionId.
+type archiveArgs struct {
+	Reason string `json:"reason"`
+	Note   string `json:"note,omitempty"`
+	Review bool   `json:"review,omitempty"`
+	Title  string `json:"title,omitempty"`
+	Cwd    string `json:"cwd,omitempty"`
+}
+
+// archiveDo archives session sid of a (archiveSession) and puts the
+// host's model before it answers.
+func (s *Server) archiveDo(a *Agent, sid string, p archiveArgs) (archiveAnswer, *opErr) {
+	ans, err := s.archiveSession(context.Background(), a, sid, p.Reason, p.Note, p.Review, p.Title, p.Cwd)
+	if err != nil {
+		return archiveAnswer{}, &opErr{http.StatusBadRequest, err.Error()}
+	}
+	s.modelPutNow() // in the host's model before the answer (model.go)
+	return ans, nil
 }
 
 // archiveAnswer is _dunacp/session/archive's answer.

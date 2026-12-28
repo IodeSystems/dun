@@ -39,6 +39,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"strings"
 	"time"
 
@@ -58,6 +59,24 @@ type reviewDiscussion struct {
 
 // errNoDiscuss: no agent here discusses (none is a dun with _dun/discuss).
 var errNoDiscuss = errors.New("no agent on this host discusses a review: it needs a dun that offers _dun/discuss")
+
+// discussDo is POST /reviews/discuss's answer and the mutation
+// discussReview's: review id's discussion, started unless start is false
+// (a desk before 2026-12-19 sent {id} on Discuss: no start is true).
+func (s *Server) discussDo(ctx context.Context, id string, start *bool) (reviewDiscussion, *opErr) {
+	if id == "" {
+		return reviewDiscussion{}, &opErr{http.StatusBadRequest, "{id, start?}"}
+	}
+	d, err := s.discussReview(ctx, id, start == nil || *start)
+	if err != nil {
+		code := http.StatusBadGateway
+		if errors.Is(err, errNoReview) {
+			code = http.StatusNotFound
+		}
+		return reviewDiscussion{}, &opErr{code, err.Error()}
+	}
+	return d, nil
+}
 
 // discussReview is review id's discussion: found, or with start started
 // (its host first, when it has none).

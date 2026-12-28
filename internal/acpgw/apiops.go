@@ -1,0 +1,335 @@
+package acpgw
+
+// The ops beside the model (docs/notes/api-stack.md increment e;
+// docs/dun-acp.md "The mutations and the reads"): queries for the reads
+// the model will not hold (usage, setup, updates, downstream) and
+// mutations for the write routes and the session-admin ACP methods that
+// do not read the calling connection. Each op calls the function its old
+// route or method calls; the old entry is served as before.
+//
+// A query takes arguments (query parameters, as model); a mutation takes
+// one argument, body: the old route's JSON body, or the ACP method's
+// params, field for field. An error is the old route's status
+// (extensions.status); the ACP method's answer is unchanged.
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+
+	"github.com/danielgtaylor/huma/v2"
+	"github.com/iodesystems/dun/internal/harness"
+	"github.com/iodesystems/dun/proto"
+	"github.com/iodesystems/gwag/v2/gw/gat"
+)
+
+// register registers op id (a GET is a query, a POST a mutation), served
+// in setup mode only when inSetup.
+func register[I, O any](api huma.API, g *gat.Gateway, id, method, summary string, inSetup bool, h func(context.Context, *I) (*O, error)) {
+	op := huma.Operation{OperationID: id, Method: method, Path: "/" + id, Summary: summary}
+	if inSetup {
+		op.Metadata = map[string]any{apiServedInSetup: true}
+	}
+	gat.Register(api, g, op, h)
+}
+
+// out is an op's answer.
+type out[T any] struct {
+	Body T
+}
+
+func answer[T any](v T, e *opErr) (*out[T], error) {
+	if e != nil {
+		return nil, e.op()
+	}
+	return &out[T]{Body: v}, nil
+}
+
+func (s *Server) registerOps(api huma.API, g *gat.Gateway) {
+	get, post := http.MethodGet, http.MethodPost
+
+	// Usage (GET /usage?kind=…), one query per kind.
+	register(api, g, "usageSession", get, "A session's tokens and cost (GET /usage?kind=session).", false,
+		func(ctx context.Context, in *struct {
+			Session string `query:"session" required:"true"`
+		}) (*out[harness.UsageTotals], error) {
+			return answer(s.usageSession(in.Session))
+		})
+	register(api, g, "usageRun", get, "One turn's tokens and cost (GET /usage?kind=run).", false,
+		func(ctx context.Context, in *struct {
+			Session string `query:"session" required:"true"`
+			Turn    int    `query:"turn" required:"true" doc:"1 or more."`
+		}) (*out[harness.UsageTotals], error) {
+			return answer(s.usageRun(in.Session, in.Turn))
+		})
+	register(api, g, "usagePeriod", get, "A period's tokens and cost (GET /usage?kind=period).", false,
+		func(ctx context.Context, in *struct {
+			Since string `query:"since" required:"true" doc:"RFC 3339."`
+			Until string `query:"until" doc:"RFC 3339, after since; none: no end."`
+		}) (*out[harness.UsageTotals], error) {
+			return answer(s.usagePeriod(in.Since, in.Until))
+		})
+	register(api, g, "usageChat", get, "A chat's spend in a window and its breakdown, the chat first (GET /usage?kind=chat).", false,
+		func(ctx context.Context, in *struct {
+			Session string `query:"session" required:"true"`
+			Since   string `query:"since" doc:"RFC 3339; none: all time."`
+			Until   string `query:"until" doc:"RFC 3339, after since; none: no end."`
+		}) (*out[chatSpend], error) {
+			return answer(s.usageChat(ctx, in.Session, in.Since, in.Until))
+		})
+	register(api, g, "usageSpend", get, "The host's spend in a window: by context, ask and chat (GET /usage?kind=spend).", false,
+		func(ctx context.Context, in *struct {
+			Since string `query:"since" doc:"RFC 3339; none: all time."`
+			Until string `query:"until" doc:"RFC 3339, after since; none: no end."`
+		}) (*out[hostSpend], error) {
+			return answer(s.usageSpend(ctx, in.Since, in.Until))
+		})
+
+	// Setup mode (GET and POST /setup): served in setup mode, as /setup.
+	register(api, g, "setup", get, "Setup mode's status (GET /setup); with wait, after it changes from have, or in 50 s.", true,
+		func(ctx context.Context, in *struct {
+			Wait bool   `query:"wait" doc:"Wait for a change from have."`
+			Have string `query:"have" doc:"The key of the status the desk has."`
+		}) (*out[DundStatus], error) {
+			st, e := s.setupLook(ctx, in.Wait, in.Have)
+			return answerSetup(ctx, st, e)
+		})
+	register(api, g, "startSetup", post, "Set up (POST /setup): then setup mode's status.", true,
+		func(ctx context.Context, _ *struct{}) (*out[DundStatus], error) {
+			st, e := s.setupStart(ctx)
+			return answerSetup(ctx, st, e)
+		})
+
+	// Updates (GET /updates, POST /updates/<act>).
+	register(api, g, "updates", get, "What may be updated on this host (GET /updates).", false,
+		func(ctx context.Context, _ *struct{}) (*out[UpdatesAnswer], error) {
+			ans, on := s.updatesAnswer(ctx)
+			if !on {
+				return nil, huma.Error404NotFound("update checks are off on this gateway")
+			}
+			return &out[UpdatesAnswer]{Body: ans}, nil
+		})
+	for _, u := range []struct{ id, act, summary string }{
+		{"checkUpdates", "check", "Check for updates now (POST /updates/check)."},
+		{"runUpdate", "run", "Update install body.id now (POST /updates/run)."},
+		{"setUpdateChannel", "channel", "Install body.id follows body.channel (POST /updates/channel)."},
+		{"setUpdateAuto", "auto", "A release dun's update automatically, body.on (POST /updates/auto)."},
+		{"updateSelf", "self", "Start dun-acp's own update (POST /updates/self)."},
+	} {
+		register(api, g, u.id, post, u.summary, false,
+			func(ctx context.Context, in *struct{ Body *updateAct }) (*out[UpdatesAnswer], error) {
+				var b updateAct
+				if in.Body != nil {
+					b = *in.Body
+				}
+				return answer(s.updatesDo(ctx, u.act, b))
+			})
+	}
+
+	// The write routes.
+	register(api, g, "renameSession", post, "The person's rename of a session (POST /sessions/rename).", false,
+		func(ctx context.Context, in *struct{ Body renameArgs }) (*out[renamed], error) {
+			t, e := s.renameSession(in.Body)
+			return answer(renamed{t}, e)
+		})
+	register(api, g, "cleanupSessions", post, "Remove the empty sessions' logs (POST /sessions/cleanup).", false,
+		func(ctx context.Context, _ *struct{}) (*out[removed], error) {
+			return answer(removed{s.cleanupSessions()}, nil)
+		})
+	register(api, g, "answerPlan", post, "Answer an ask (POST /plans/answer).", false,
+		func(ctx context.Context, in *struct{ Body planAnswer }) (*out[planSent], error) {
+			b := in.Body
+			sent, e := s.answerPlan(ctx, liveAnswer{PlanAnswer: proto.PlanAnswer{ID: b.ID, Choice: b.Choice, Pick: b.Pick, Approve: b.Approve,
+				Note: b.Note, Reject: b.Reject, Ask: b.Ask, Version: b.Version}, Result: b.Result, Items: b.Items, Report: b.Report})
+			return answer(planSent{sent}, e)
+		})
+	register(api, g, "withdrawPlan", post, "Withdraw the person's pending proposal (POST /plans/withdraw).", false,
+		func(ctx context.Context, in *struct{ Body proto.ProposalWithdraw }) (*out[planSent], error) {
+			sent, e := s.withdrawPlan(ctx, in.Body)
+			return answer(planSent{sent}, e)
+		})
+	register(api, g, "discussReview", post, "A review's discussion, started unless start is false (POST /reviews/discuss).", false,
+		func(ctx context.Context, in *struct {
+			Body struct {
+				ID    string `json:"id"`
+				Start *bool  `json:"start,omitempty"`
+			}
+		}) (*out[reviewDiscussion], error) {
+			return answer(s.discussDo(ctx, in.Body.ID, in.Body.Start))
+		})
+
+	// The session-admin ACP methods (/a/<agent>/acp _dunacp/session/*,
+	// _dunacp/loop/stop): body is the method's params and its agent.
+	register(api, g, "downstream", get, "What runs downstream of a session (_dunacp/session/downstream).", false,
+		func(ctx context.Context, in *struct {
+			Agent     string `query:"agent" required:"true"`
+			SessionID string `query:"sessionId" required:"true"`
+		}) (*out[downstream], error) {
+			a, e := s.sessionAgent(in.Agent, in.SessionID)
+			if e != nil {
+				return nil, e.op()
+			}
+			return answer(s.sessionDownstream(a, in.SessionID), nil)
+		})
+	register(api, g, "archiveSession", post, "Close a session with a reason (_dunacp/session/archive).", false,
+		func(ctx context.Context, in *struct{ Body sessionArchive }) (*out[archiveAnswer], error) {
+			a, e := s.sessionAgent(in.Body.Agent, in.Body.SessionID)
+			if e != nil {
+				return nil, e.op()
+			}
+			b := in.Body
+			return answer(s.archiveDo(a, b.SessionID, archiveArgs{Reason: b.Reason, Note: b.Note, Review: b.Review, Title: b.Title, Cwd: b.Cwd}))
+		})
+	register(api, g, "unarchiveSession", post, "Clear a session's archive (_dunacp/session/unarchive).", false,
+		func(ctx context.Context, in *struct{ Body sessionRef }) (*out[unarchived], error) {
+			a, e := s.sessionAgent(in.Body.Agent, in.Body.SessionID)
+			if e != nil {
+				return nil, e.op()
+			}
+			return answer(unarchived{s.marks.unarchive(a.Name, in.Body.SessionID)}, nil)
+		})
+	register(api, g, "deleteSession", post, "Delete a session from the gateway's records, for good (_dunacp/session/delete).", false,
+		func(ctx context.Context, in *struct{ Body sessionRef }) (*out[deleted], error) {
+			a, e := s.sessionAgent(in.Body.Agent, in.Body.SessionID)
+			if e != nil {
+				return nil, e.op()
+			}
+			return answer(deleted{true}, s.deleteFor(ctx, a, in.Body.SessionID))
+		})
+	register(api, g, "restartEngine", post, "Restart a dun session's engine (_dunacp/session/restart_engine).", false,
+		func(ctx context.Context, in *struct{ Body sessionRef }) (*out[restarted], error) {
+			a, e := s.sessionAgent(in.Body.Agent, in.Body.SessionID)
+			if e != nil {
+				return nil, e.op()
+			}
+			return answer(restarted{true}, s.restartEngine(a, in.Body.SessionID, "restart"))
+		})
+	register(api, g, "stopEngine", post, "Stop a dun session's engine (_dunacp/session/stop_engine).", false,
+		func(ctx context.Context, in *struct{ Body sessionRef }) (*out[stopped], error) {
+			a, e := s.sessionAgent(in.Body.Agent, in.Body.SessionID)
+			if e != nil {
+				return nil, e.op()
+			}
+			return answer(stopped{true}, s.restartEngine(a, in.Body.SessionID, "stop"))
+		})
+	register(api, g, "stopAll", post, "Stop a session's turn and everything downstream (_dunacp/session/stop_all).", false,
+		func(ctx context.Context, in *struct{ Body sessionRef }) (*out[stopResult], error) {
+			a, e := s.sessionAgent(in.Body.Agent, in.Body.SessionID)
+			if e != nil {
+				return nil, e.op()
+			}
+			return answer(s.stopAllSession(a, in.Body.SessionID), nil)
+		})
+	register(api, g, "stopLoop", post, "Stop a session's loop (_dunacp/loop/stop).", false,
+		func(ctx context.Context, in *struct{ Body sessionRef }) (*out[loopStopped], error) {
+			a, e := s.sessionAgent(in.Body.Agent, in.Body.SessionID)
+			if e != nil {
+				return nil, e.op()
+			}
+			return answer(loopStopped{s.loops.stopLoop(a.Name, in.Body.SessionID)}, nil)
+		})
+}
+
+// answerSetup is setup's answer: nil, nil is a desk that went while it
+// waited.
+func answerSetup(ctx context.Context, st *DundStatus, e *opErr) (*out[DundStatus], error) {
+	if e == nil && st == nil {
+		return nil, huma.NewError(http.StatusServiceUnavailable, "the request ended while it waited: "+context.Cause(ctx).Error())
+	}
+	if e != nil {
+		return nil, e.op()
+	}
+	return &out[DundStatus]{Body: *st}, nil
+}
+
+// sessionRef names a session: its agent (/a/<agent>/acp) and its id.
+type sessionRef struct {
+	Agent     string `json:"agent" doc:"The agent the session is on: its /a/<agent>/acp."`
+	SessionID string `json:"sessionId"`
+}
+
+// planAnswer is the mutation answerPlan's body: POST /plans/answer's
+// (liveAnswer), field for field. Fields, not embedded structs: gat's
+// in-process call leaves an embedded struct's fields of an input unset.
+type planAnswer struct {
+	ID      string          `json:"id"`
+	Choice  string          `json:"choice,omitempty"`
+	Pick    *int            `json:"pick,omitempty"`
+	Approve *bool           `json:"approve,omitempty"`
+	Note    string          `json:"note,omitempty"`
+	Reject  bool            `json:"reject,omitempty"`
+	Ask     string          `json:"ask,omitempty"`
+	Version int             `json:"version,omitempty"`
+	Result  json.RawMessage `json:"result,omitempty"`
+	Items   []int           `json:"items,omitempty"`
+	Report  *reviewReport   `json:"report,omitempty"`
+}
+
+// sessionArchive is the mutation archiveSession's body: the method's params.
+// Fields, not embedded structs (planAnswer).
+type sessionArchive struct {
+	Agent     string `json:"agent" doc:"The agent the session is on: its /a/<agent>/acp."`
+	SessionID string `json:"sessionId"`
+	Reason    string `json:"reason" doc:"done, abandoned, superseded, duplicate or blocked."`
+	Note      string `json:"note,omitempty"`
+	Review    bool   `json:"review,omitempty"`
+	Title     string `json:"title,omitempty"`
+	Cwd       string `json:"cwd,omitempty"`
+}
+
+type deleted struct {
+	Deleted bool `json:"deleted"`
+}
+
+type restarted struct {
+	Restarted bool `json:"restarted"`
+}
+
+type stopped struct {
+	Stopped bool `json:"stopped"`
+}
+
+// loopStopped is _dunacp/loop/stop's answer: whether a loop was stopped.
+type loopStopped struct {
+	Stopped bool `json:"stopped"`
+}
+
+// sessionAgent is agent's Agent for a session-admin op on sid: the
+// ACP method's own checks (sessionId required), and the route's 404 for
+// an agent this host does not have.
+func (s *Server) sessionAgent(agent, sid string) (*Agent, *opErr) {
+	if sid == "" {
+		return nil, &opErr{http.StatusBadRequest, "sessionId is required"}
+	}
+	a := s.agent(agent)
+	if a == nil {
+		return nil, &opErr{http.StatusNotFound, "no agent " + agent}
+	}
+	return a, nil
+}
+
+// replyPeer is an in-process caller, as msg.go's gatewayPeer: no desk
+// is it, so a broadcast that leaves the caller out leaves no desk out.
+// It keeps the first message it is sent: the answer.
+type replyPeer chan msg
+
+func (p replyPeer) send(m msg) {
+	select {
+	case p <- m:
+	default:
+	}
+}
+
+// deleteFor is the mutation deleteSession: deleteSession with an
+// in-process caller, so its session_mark goes to every desk on the
+// session; it waits for closeWith's answer (the agent's to session/close).
+func (s *Server) deleteFor(ctx context.Context, a *Agent, sid string) *opErr {
+	p := make(replyPeer, 1)
+	s.deleteSession(a, p, json.RawMessage("1"), sid)
+	select {
+	case <-p:
+		return nil
+	case <-ctx.Done():
+		return &opErr{http.StatusGatewayTimeout, "deleted; the agent did not answer session/close before the request ended"}
+	}
+}

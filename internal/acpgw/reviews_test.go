@@ -760,6 +760,11 @@ func TestReviewProjectApplyAndTracker(t *testing.T) {
 	if _, b := postJSON(t, r.hs.URL+"/reviews/discuss", `{"id":"`+pa.ID+`","start":true}`); json.Unmarshal(b, &again) != nil || again.N != 1 || again.Started || again.Parent != ds.Parent {
 		t.Fatalf("a second discuss: %s", b)
 	}
+	// The mutation discussReview finds the same discussion (apiops.go).
+	v := mustFields(t, r.hs, `mutation($b: dun_DiscussReviewRequestInput!) { dun { v1 { discussReview(body: $b) { n started agent parent sessionId cwd name } } } }`,
+		map[string]any{"b": map[string]any{"id": pa.ID, "start": true}})["discussReview"]
+	b2, _ := json.Marshal(again)
+	sameJSON(t, "discussReview", b2, v)
 	if a := r.reviewAskOf(t, reviewProject); a.SessionID != ds.Parent {
 		t.Fatalf("the proposal does not name its discussion's host: %+v", a.planSession)
 	}

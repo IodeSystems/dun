@@ -49,6 +49,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -738,63 +739,79 @@ func (s *Server) serveUpdatesAction(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "POST", http.StatusMethodNotAllowed)
 		return
 	}
-	g := s.updates()
-	if g == nil {
+	if s.updates() == nil {
 		http.Error(w, "update checks are off on this gateway", http.StatusNotFound)
 		return
 	}
-	var body struct {
-		ID string `json:"id"`
-		On bool   `json:"on"`
-	}
+	var body updateAct
 	b, _ := io.ReadAll(io.LimitReader(r.Body, 4096))
 	if len(bytes.TrimSpace(b)) > 0 && json.Unmarshal(b, &body) != nil {
 		http.Error(w, "a JSON object", http.StatusBadRequest)
 		return
 	}
-	switch strings.TrimPrefix(r.URL.Path, "/updates/") {
-	case "check":
-		g.cfg.Checker.Force(r.Context())
-		for _, c := range []*update.Checker{g.cfg.Beta, g.cfg.Unstable} {
-			if c != nil && (c != g.cfg.Beta || s.anyOnBeta(r.Context())) {
-				c.Force(r.Context())
-			}
-		}
-	case "run":
-		if err := s.runUpdate(r.Context(), body.ID); err != nil {
-			http.Error(w, err.Error(), http.StatusConflict)
-			return
-		}
-	case "channel":
-		var cb struct {
-			ID      string `json:"id"`
-			Channel string `json:"channel"`
-		}
-		_ = json.Unmarshal(b, &cb)
-		if err := s.setChannel(r.Context(), cb.ID, cb.Channel); err != nil {
-			http.Error(w, err.Error(), http.StatusConflict)
-			return
-		}
-	case "auto":
-		if err := s.setAuto(r.Context(), body.ID, body.On); err != nil {
-			http.Error(w, err.Error(), http.StatusBadRequest)
-			return
-		}
-	case "self":
-		if g.cfg.RunSelf == nil {
-			http.Error(w, "no update timer to start here: run dun-acp update", http.StatusConflict)
-			return
-		}
-		if err := g.cfg.RunSelf(); err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
-			return
-		}
-	default:
+	act := strings.TrimPrefix(r.URL.Path, "/updates/")
+	if !slices.Contains(updateActs, act) {
 		http.NotFound(w, r)
 		return
 	}
-	ans, _ := s.updatesAnswer(r.Context())
+	ans, e := s.updatesDo(r.Context(), act, body)
+	if e != nil {
+		e.write(w)
+		return
+	}
 	writeJSON(w, http.StatusOK, ans)
+}
+
+// updateActs are POST /updates/<act>'s acts, each a mutation too
+// (apiops.go).
+var updateActs = []string{"check", "run", "channel", "auto", "self"}
+
+// updateAct is an act's body: id (an install, or "self") for run,
+// channel and auto; channel's channel; auto's on.
+type updateAct struct {
+	ID      string `json:"id,omitempty"`
+	On      bool   `json:"on,omitempty"`
+	Channel string `json:"channel,omitempty"`
+}
+
+// updatesDo does act, then answers what GET /updates answers.
+func (s *Server) updatesDo(ctx context.Context, act string, body updateAct) (UpdatesAnswer, *opErr) {
+	g := s.updates()
+	if g == nil {
+		return UpdatesAnswer{}, &opErr{http.StatusNotFound, "update checks are off on this gateway"}
+	}
+	switch act {
+	case "check":
+		g.cfg.Checker.Force(ctx)
+		for _, c := range []*update.Checker{g.cfg.Beta, g.cfg.Unstable} {
+			if c != nil && (c != g.cfg.Beta || s.anyOnBeta(ctx)) {
+				c.Force(ctx)
+			}
+		}
+	case "run":
+		if err := s.runUpdate(ctx, body.ID); err != nil {
+			return UpdatesAnswer{}, &opErr{http.StatusConflict, err.Error()}
+		}
+	case "channel":
+		if err := s.setChannel(ctx, body.ID, body.Channel); err != nil {
+			return UpdatesAnswer{}, &opErr{http.StatusConflict, err.Error()}
+		}
+	case "auto":
+		if err := s.setAuto(ctx, body.ID, body.On); err != nil {
+			return UpdatesAnswer{}, &opErr{http.StatusBadRequest, err.Error()}
+		}
+	case "self":
+		if g.cfg.RunSelf == nil {
+			return UpdatesAnswer{}, &opErr{http.StatusConflict, "no update timer to start here: run dun-acp update"}
+		}
+		if err := g.cfg.RunSelf(); err != nil {
+			return UpdatesAnswer{}, &opErr{http.StatusInternalServerError, err.Error()}
+		}
+	default:
+		return UpdatesAnswer{}, &opErr{http.StatusNotFound, "no update act " + act}
+	}
+	ans, _ := s.updatesAnswer(ctx)
+	return ans, nil
 }
 
 // setChannel has install id ("self": dun-acp) follow channel from now on.

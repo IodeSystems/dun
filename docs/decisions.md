@@ -12313,3 +12313,44 @@ docs/notes/api-stack.md increment d; docs/dun-acp.md "The subscriptions
   paths, for one consumer: the Security window reads its state again on
   an event.
 
+
+## The mutations and the reads (2026-12-27)
+
+docs/notes/api-stack.md increment e; docs/dun-acp.md "The mutations and
+the reads (as built)". The plan left these open:
+
+- **downstream is a query.** `_dunacp/session/downstream` changes
+  nothing; the plan listed it with the mutations. One op kind per what
+  it does.
+- **A mutation takes one argument, `body`**: the old route's JSON body,
+  or the ACP method's params plus `agent`. The desk sends the object it
+  sent before, and an input type is the route's body type. A query takes
+  arguments, as `model` does.
+- **One query per usage kind**, not one `usage(kind)`: each kind answers
+  another type (a figure, a chat's spend, the host's spend). Times stay
+  RFC 3339 strings so the route's own parse checks them.
+- **One mutation per update act**, each answering `UpdatesAnswer`, as
+  POST `/updates/<act>` does.
+- **The status is the route's.** An op's error carries the HTTP status
+  its route answers (`opErr`, `extensions.status`), so the desk reads a
+  404 as "gone" on either path. An ACP method has no status: its op says
+  400 for a bad argument, 404 for no such agent, 502 for `dun session`'s
+  failure.
+- **delete waits for closeWith, up to the request**: the gateway's
+  records are gone before the agent answers `session/close`, so a 504
+  says "deleted" too.
+- **Mutations coalesce.** gat runs a batch's documents in order, each with
+  its own answer and error (serveBatch), so a mutation batched with calls
+  made in the same tick runs after the ones before it. The slow ones go
+  alone (`restartEngine`, `stopEngine`, `stopAll`, `deleteSession`,
+  `startSetup`, `runUpdate`, `checkUpdates`, `setup` with `wait`): no
+  other call waits on them.
+- **Inputs are fields, not embedded structs.** gat's in-process call left
+  `liveAnswer`'s embedded `PlanAnswer` fields unset: `answerPlan` takes
+  `planAnswer`, the same fields flat. To be raised with gwag's owner.
+- **e's rest stays routes for now.** The write routes the person's main
+  flows use moved: rename, clean up, answer, withdraw, discuss, setup,
+  updates, and the session-admin methods. The others (agents' actions,
+  model setup and edit, bless, host writes and trust, MCP config,
+  projects, shares, push subscriptions, living plans' writes, artifacts'
+  chat, resolve) move in later steps of e, each with its desk callers.

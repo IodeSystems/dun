@@ -50,6 +50,9 @@ func TestLiveAsk_ListedAndAnsweredFromTheList(t *testing.T) {
 	if c, _ := call(t, hs, "POST", "/plans/answer", map[string]any{"id": id, "approve": true}); c != http.StatusNotFound {
 		t.Fatalf("answered twice: %d", c)
 	}
+	if _, _, code := op(t, hs, `mutation($b: dun_PlanAnswerInput!) { dun { v1 { answerPlan(body: $b) { sent } } } }`, map[string]any{"b": map[string]any{"id": id, "approve": true}}, "answerPlan"); code != http.StatusNotFound {
+		t.Fatalf("the mutation, answered twice: %d", code)
+	}
 }
 
 // dun's question as a form carries its briefing and owner in _meta.dun

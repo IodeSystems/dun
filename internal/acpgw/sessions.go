@@ -150,6 +150,17 @@ func (s *Server) serveSessionsCleanup(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "POST", http.StatusMethodNotAllowed)
 		return
 	}
+	writeJSON(w, http.StatusOK, removed{s.cleanupSessions()})
+}
+
+// removed is how many empty sessions' logs went.
+type removed struct {
+	Removed int `json:"removed"`
+}
+
+// cleanupSessions removes the logs of the empty sessions the gateway
+// does not hold: POST /sessions/cleanup and the mutation cleanupSessions.
+func (s *Server) cleanupSessions() int {
 	_, empty := s.loggedSessions()
 	n := 0
 	for _, row := range empty {
@@ -170,7 +181,7 @@ func (s *Server) serveSessionsCleanup(w http.ResponseWriter, r *http.Request) {
 		a.mu.Unlock()
 	}
 	s.Logf("dun-acp: removed %d empty sessions' logs", n)
-	writeJSON(w, http.StatusOK, map[string]any{"removed": n})
+	return n
 }
 
 // serveSessionsRename is the person's rename of a session: POST
@@ -184,31 +195,50 @@ func (s *Server) serveSessionsRename(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "POST", http.StatusMethodNotAllowed)
 		return
 	}
-	var b struct {
-		Agent     string `json:"agent"`
-		SessionID string `json:"sessionId"`
-		Title     string `json:"title"`
+	var b renameArgs
+	if json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&b) != nil {
+		b.SessionID = ""
 	}
-	if json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&b) != nil || b.SessionID == "" {
-		http.Error(w, "{agent, sessionId, title}", http.StatusBadRequest)
+	t, e := s.renameSession(b)
+	if e != nil {
+		e.write(w)
 		return
+	}
+	writeJSON(w, http.StatusOK, renamed{t})
+}
+
+// renameArgs is POST /sessions/rename's body and the mutation
+// renameSession's.
+type renameArgs struct {
+	Agent     string `json:"agent"`
+	SessionID string `json:"sessionId"`
+	Title     string `json:"title"`
+}
+
+// renamed is the title the session has now.
+type renamed struct {
+	Title string `json:"title"`
+}
+
+// renameSession is the person's rename of a session, put in the host's
+// model before it answers.
+func (s *Server) renameSession(b renameArgs) (string, *opErr) {
+	if b.SessionID == "" {
+		return "", &opErr{http.StatusBadRequest, "{agent, sessionId, title}"}
 	}
 	t := titleOfArg(b.Title)
 	if t == "" {
-		http.Error(w, "a title", http.StatusBadRequest)
-		return
+		return "", &opErr{http.StatusBadRequest, "a title"}
 	}
 	a := s.agent(b.Agent)
 	if a == nil {
-		http.Error(w, "no agent "+b.Agent, http.StatusNotFound)
-		return
+		return "", &opErr{http.StatusNotFound, "no agent " + b.Agent}
 	}
 	if err := a.renameByPerson(b.SessionID, t); err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
+		return "", &opErr{http.StatusInternalServerError, err.Error()}
 	}
 	s.modelPutNow() // in the host's model before the answer (model.go)
-	writeJSON(w, http.StatusOK, map[string]any{"title": t})
+	return t, nil
 }
 
 // loggedSessions is the logs /sessions lists, and those it leaves out as

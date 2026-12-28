@@ -8119,7 +8119,9 @@ internal/acpgw/api.go.
   host-scoped route; an older gateway, or an older one on the path,
   answers 404 (it relays only the routes it registered).
 - **The ops.** The query `dun { v1 { model(since: Long,
-  epoch: String) } }` and two subscriptions ("The subscriptions" below).
+  epoch: String) } }`, two subscriptions ("The subscriptions" below),
+  and the mutations and the reads the model will not hold ("The
+  mutations and the reads" below).
   The query is the answer GET `/model?since=&epoch=` gives, from
   the same read of dund (`modelRead`), `sidebar` too ("The side bar's
   data" above). `seq`, `schema` and a record's
@@ -8288,6 +8290,87 @@ subscriptions and the desk's fallback"; code internal/acpgw/apisubs.go.
   the flag stays; a 404: no socket; setup mode's error frame; a trust
   event once from either path), reconnect.test.ts (initialize asks as
   `wantsPushes` says; `askPushes` asks again on a change).
+
+## The mutations and the reads (as built)
+
+docs/notes/api-stack.md increment e, 2026-12-27; decisions.md "The
+mutations and the reads"; code internal/acpgw/apiops.go.
+
+- **Queries** for the reads the model will not hold, each the old
+  route's answer from the same function:
+  - `usageSession(session)`, `usageRun(session, turn)`,
+    `usagePeriod(since, until)`, `usageChat(session, since, until)`,
+    `usageSpend(since, until)`: GET `/usage?kind=…`, one query per kind
+    (`usageSession`, `usageRun`, `usagePeriod`, `usageChat`,
+    `usageSpend` in usage.go). Times are RFC 3339 strings, checked by
+    the route's own parse.
+  - `setup(wait, have)`: GET `/setup` (`setupLook`); with `wait`, after
+    the status's key changes from `have`, or in 50 s.
+  - `updates`: GET `/updates` (`updatesAnswer`).
+  - `downstream(agent, sessionId)`: `_dunacp/session/downstream`
+    (`sessionDownstream`). A read, so a query.
+- **Mutations**, one argument `body`: the old route's JSON body, or the
+  ACP method's params with the session's `agent` (the method's
+  `/a/<agent>/acp`).
+  - Routes: `renameSession` (POST `/sessions/rename`),
+    `cleanupSessions` (`/sessions/cleanup`), `answerPlan`
+    (`/plans/answer`), `withdrawPlan` (`/plans/withdraw`),
+    `discussReview` (`/reviews/discuss`), `startSetup` (POST `/setup`),
+    `checkUpdates`, `runUpdate`, `setUpdateChannel`, `setUpdateAuto`,
+    `updateSelf` (POST `/updates/{check,run,channel,auto,self}`, each
+    answering what GET `/updates` does).
+  - ACP methods: `archiveSession`, `unarchiveSession`, `deleteSession`,
+    `restartEngine`, `stopEngine`, `stopAll` (`_dunacp/session/*`),
+    `stopLoop` (`_dunacp/loop/stop`). `sessionAct` and the op call one
+    function each; the connection is used only to answer.
+  - `deleteSession` passes an in-process caller (`replyPeer`, as msg.go's
+    `gatewayPeer`) to `deleteSession`: its `_dunacp/session_mark`
+    `{deleted: true}` goes to every desk on the session, the caller's
+    own too (dropping a session twice does nothing). It answers when
+    `closeWith` does (the agent's answer to `session/close`), or 504 when
+    the request ends first: the records are gone by then.
+- **Stay on ACP**: `_dunacp/session/leave` and `close_empty` read the
+  calling connection.
+- **Errors**: the old route's status as `extensions.status`, its words as
+  the message. For an ACP method's op: no `sessionId` 400, no such agent
+  404, an unknown archive reason 400, `dun session <id> restart`'s
+  failure 502 (the method answers each with `-32602`, as before).
+- **Setup mode**: `setup` and `startSetup` are served (`/setup` is a
+  `setupRoute`); every other op answers 503, as `hostRoute`'s routes and
+  `/a/` do.
+- **Inputs are fields, not embedded structs**: gat's in-process call
+  leaves an embedded struct's fields of an input unset, so
+  `answerPlan`'s body is `planAnswer` (liveAnswer field for field) and
+  `archiveSession`'s `sessionArchive`. Outputs may embed (`chatSpend`).
+- **A Go `int` is `Long`**: a decimal string on the wire (usage figures,
+  counts). The desk turns the ones it reads into numbers.
+- **The other write routes stay routes for now** (e's rest): `/agents/`
+  actions, `/setup-model`, `/edit-model`, `/providers/bless`, `/host/`
+  writes (upgrade, hide, model-check, sandboxes, trust ask, approve,
+  deny), `/mcp/` writes, `/projects/` writes, `/shares/` writes,
+  `/push/subscriptions`, `/plans/living/` writes, `/artifacts/chat`,
+  `/resolve`. Stay routes for good: file bytes and uploads (`/fs/`),
+  images (`/plans/image`), byte streams (`/term/`, `/browser/`,
+  `/forward/`, `/preview/`), MCP (`/msg/mcp`, `/sys/mcp`,
+  `/sys/structure/mcp`), ACP (`/a/`).
+- **Old routes and methods**: served, unchanged.
+- **Tests** (apiops_test.go and beside each route's): the usage queries
+  equal `/usage`, kind for kind, and its 400s; `updates` and
+  `checkUpdates` equal GET `/updates`, `setUpdateAuto`, `runUpdate` and
+  `updateSelf` refuse as their routes do, `setUpdateChannel` runs the
+  route's switch (updates_test.go); `startSetup` and `setup(wait)` take
+  a host out of setup mode, and in setup mode `setup` equals GET
+  `/setup` while the other ops answer 503 (setup_test.go); the
+  session-admin mutations: archive tells both desks and lets the session
+  go, an unknown reason in the method's words, unarchive, stopLoop,
+  delete's mark at both desks (apiops_test.go TestSessionAdminMutations);
+  restartEngine and stopEngine run `dun session`, refusals in its words,
+  no sessionId, no such agent (restartengine_test.go); downstream equals
+  the method and stopAll tells the desk (stopall_test.go); renameSession
+  (names_test.go), cleanupSessions (sessions_test.go), answerPlan to
+  dund, relayed to another host, a gone ask 404 (plans_test.go,
+  liveasks_test.go), withdrawPlan (proposalwithdraw_test.go),
+  discussReview (reviews_test.go).
 
 ## Claude's sessions in the desk (as built)
 

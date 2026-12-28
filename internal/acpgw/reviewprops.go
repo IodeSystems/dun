@@ -645,18 +645,12 @@ func (s *Server) serveReviews(w http.ResponseWriter, r *http.Request) {
 			ID    string `json:"id"`
 			Start *bool  `json:"start"`
 		}
-		if json.NewDecoder(io.LimitReader(r.Body, 4<<10)).Decode(&b) != nil || b.ID == "" {
-			http.Error(w, "{id, start?}", http.StatusBadRequest)
-			return
+		if json.NewDecoder(io.LimitReader(r.Body, 4<<10)).Decode(&b) != nil {
+			b.ID = ""
 		}
-		start := b.Start == nil || *b.Start // a desk before 2026-12-19 sent {id} on Discuss
-		d, err := s.discussReview(r.Context(), b.ID, start)
-		if err != nil {
-			code := http.StatusBadGateway
-			if errors.Is(err, errNoReview) {
-				code = http.StatusNotFound
-			}
-			http.Error(w, err.Error(), code)
+		d, e := s.discussDo(r.Context(), b.ID, b.Start)
+		if e != nil {
+			e.write(w)
 			return
 		}
 		writeJSON(w, http.StatusOK, d)

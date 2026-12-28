@@ -172,7 +172,7 @@ func TestBackgroundTasks(t *testing.T) {
 // Stop engine runs the host's `dun session <id> stop`, an id the gateway
 // does not hold too (a dund engine row's).
 func TestStopEngineRunsDun(t *testing.T) {
-	d, argsFile := restartServer(t, "")
+	d, argsFile, _ := restartServer(t, "")
 	id := d.request(methodStopEngine, map[string]any{"sessionId": "eng-1"})
 	g, _ := d.until("the stop's answer", isResponse(id))
 	if g.Error != nil || !strings.Contains(string(g.Result), `"stopped":true`) {

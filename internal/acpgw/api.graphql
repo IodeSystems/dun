@@ -1,5 +1,6 @@
 schema {
   query: Query
+  mutation: Mutation
   subscription: Subscription
 }
 
@@ -7,17 +8,75 @@ directive @export(as: String!) on FIELD
 
 directive @derived(operationId: String) on FIELD_DEFINITION | OBJECT | INPUT_OBJECT | INPUT_FIELD_DEFINITION | ENUM | SCALAR | UNION | INTERFACE | ARGUMENT_DEFINITION
 
+type DunMutationNamespace {
+  v1: DunV1MutationNamespace!
+}
+
 type DunQueryNamespace {
   v1: DunV1QueryNamespace!
 }
 
+type DunV1MutationNamespace {
+  answerPlan(body: dun_PlanAnswerInput!): dun_PlanSent @derived(operationId: "answerPlan")
+  archiveSession(body: dun_SessionArchiveInput!): dun_ArchiveAnswer @derived(operationId: "archiveSession")
+  checkUpdates(body: dun_UpdateActInput): dun_UpdatesAnswer @derived(operationId: "checkUpdates")
+  cleanupSessions: dun_Removed @derived(operationId: "cleanupSessions")
+  deleteSession(body: dun_SessionRefInput!): dun_Deleted @derived(operationId: "deleteSession")
+  discussReview(body: dun_DiscussReviewRequestInput!): dun_ReviewDiscussion @derived(operationId: "discussReview")
+  renameSession(body: dun_RenameArgsInput!): dun_Renamed @derived(operationId: "renameSession")
+  restartEngine(body: dun_SessionRefInput!): dun_Restarted @derived(operationId: "restartEngine")
+  runUpdate(body: dun_UpdateActInput): dun_UpdatesAnswer @derived(operationId: "runUpdate")
+  setUpdateAuto(body: dun_UpdateActInput): dun_UpdatesAnswer @derived(operationId: "setUpdateAuto")
+  setUpdateChannel(body: dun_UpdateActInput): dun_UpdatesAnswer @derived(operationId: "setUpdateChannel")
+  startSetup: dun_DundStatus @derived(operationId: "startSetup")
+  stopAll(body: dun_SessionRefInput!): dun_StopResult @derived(operationId: "stopAll")
+  stopEngine(body: dun_SessionRefInput!): dun_Stopped @derived(operationId: "stopEngine")
+  stopLoop(body: dun_SessionRefInput!): dun_LoopStopped @derived(operationId: "stopLoop")
+  unarchiveSession(body: dun_SessionRefInput!): dun_Unarchived @derived(operationId: "unarchiveSession")
+  updateSelf(body: dun_UpdateActInput): dun_UpdatesAnswer @derived(operationId: "updateSelf")
+  withdrawPlan(body: dun_ProposalWithdrawInput!): dun_PlanSent @derived(operationId: "withdrawPlan")
+}
+
 type DunV1QueryNamespace {
+  downstream(agent: String!, sessionId: String!): dun_Downstream @derived(operationId: "downstream")
   model(
     """The epoch the desk's seq is in; another one gets a snapshot."""
     epoch: String
     """The seq the desk has; 0 (or none) for a snapshot."""
     since: Long
   ): dun_ModelAnswer @derived(operationId: "model")
+  setup(
+    """The key of the status the desk has."""
+    have: String
+    """Wait for a change from have."""
+    wait: Boolean
+  ): dun_DundStatus @derived(operationId: "setup")
+  updates: dun_UpdatesAnswer @derived(operationId: "updates")
+  usageChat(
+    session: String!
+    """RFC 3339; none: all time."""
+    since: String
+    """RFC 3339, after since; none: no end."""
+    until: String
+  ): dun_ChatSpend @derived(operationId: "usageChat")
+  usagePeriod(
+    """RFC 3339."""
+    since: String!
+    """RFC 3339, after since; none: no end."""
+    until: String
+  ): dun_UsageTotals @derived(operationId: "usagePeriod")
+  usageRun(
+    session: String!
+    """1 or more."""
+    turn: Long!
+  ): dun_UsageTotals @derived(operationId: "usageRun")
+  usageSession(session: String!): dun_UsageTotals @derived(operationId: "usageSession")
+  usageSpend(
+    """RFC 3339; none: all time."""
+    since: String
+    """RFC 3339, after since; none: no end."""
+    until: String
+  ): dun_HostSpend @derived(operationId: "usageSpend")
 }
 
 """Untyped JSON value (used as a fallback for OpenAPI schemas that can't be mapped exactly)."""
@@ -25,6 +84,10 @@ scalar JSON
 
 """64-bit integer encoded as a decimal string to preserve precision past 2^53. Accepts a JSON number or a decimal string as input."""
 scalar Long
+
+type Mutation {
+  dun: DunMutationNamespace!
+}
 
 type Query {
   dun: DunQueryNamespace!
@@ -41,6 +104,76 @@ type Subscription {
     """A device's key (base64): the snapshot carries each pending run's draft for it, as GET /host/trust?device= does."""
     device: String
   ): dun_TrustNote! @derived(operationId: "trustEvents")
+}
+
+type dun_ArchiveAnswer {
+  archived: dun_ArchiveInfo!
+  reviewError: String
+  reviewing: Boolean
+}
+
+type dun_ArchiveInfo {
+  at: String!
+  note: String
+  reason: String!
+  review: String
+}
+
+type dun_BgItem {
+  agent: String!
+  call: dun_BgRefCall
+  cwd: String
+  dund: Boolean
+  job: dun_BgJobRef
+  key: String!
+  kind: String!
+  owner: String
+  parent: String
+  sessionId: String!
+  started: String
+  state: String
+  step: String
+  title: String!
+}
+
+type dun_BgJobRef {
+  id: Long!
+  owner: String!
+}
+
+type dun_BgRefCall {
+  args: String
+  id: String!
+  kind: String
+  name: String
+}
+
+type dun_ChatSpend {
+  all: dun_UsageTotals!
+  chat: String!
+  chats: [dun_SpendChat!]!
+  own: dun_UsageTotals!
+  parent: String
+  since: String
+  until: String
+}
+
+type dun_Deleted {
+  deleted: Boolean!
+}
+
+input dun_DiscussReviewRequestInput {
+  id: String!
+  start: Boolean
+}
+
+type dun_Downstream {
+  agents: Long!
+  calls: Long!
+  commands: Long!
+  count: Long!
+  items: [dun_BgItem!]!
+  tasks: Long!
 }
 
 type dun_DundStatus {
@@ -67,6 +200,13 @@ type dun_Event {
   sub: String
 }
 
+type dun_HostSpend {
+  contexts: [dun_SpendContext!]!
+  since: String
+  total: dun_UsageTotals!
+  until: String
+}
+
 type dun_InstallStatus {
   at: String
   done: Long
@@ -75,6 +215,31 @@ type dun_InstallStatus {
   state: String
   total: Long
   version: String
+}
+
+type dun_InstallUpdate {
+  action: String
+  auto: Boolean
+  autoEligible: Boolean
+  canChannel: Boolean
+  channel: String
+  command: String
+  current: String
+  id: String!
+  label: String!
+  latest: String
+  modified: Boolean
+  note: String
+  origin: String!
+  path: String
+  revision: String
+  run: dun_SelfUpdateRun
+  srcDir: String
+  state: String!
+}
+
+type dun_LoopStopped {
+  stopped: Boolean!
 }
 
 type dun_ModelAnswer {
@@ -116,11 +281,34 @@ type dun_Pending {
   what: String
 }
 
+input dun_PlanAnswerInput {
+  approve: Boolean
+  ask: String
+  choice: String
+  id: String!
+  items: [Long!]
+  note: String
+  pick: Long
+  reject: Boolean
+  report: dun_ReviewReportInput
+  result: JSON
+  version: Long
+}
+
+type dun_PlanSent {
+  sent: String!
+}
+
 type dun_Principal {
   host: String
   id: String!
   kind: String!
   name: String
+}
+
+input dun_ProposalWithdrawInput {
+  id: String!
+  reason: String!
 }
 
 type dun_Record {
@@ -139,8 +327,168 @@ type dun_Record {
   version: Long!
 }
 
+type dun_Removed {
+  removed: Long!
+}
+
+input dun_RenameArgsInput {
+  agent: String!
+  sessionId: String!
+  title: String!
+}
+
+type dun_Renamed {
+  title: String!
+}
+
+type dun_Restarted {
+  restarted: Boolean!
+}
+
+type dun_ReviewDiscussion {
+  agent: String
+  cwd: String
+  n: Long!
+  name: String
+  parent: String
+  sessionId: String
+  started: Boolean
+}
+
+input dun_ReviewReportInput {
+  issue: String!
+  url: String
+}
+
+type dun_SelfStatus {
+  auto: Boolean!
+  canChannel: Boolean
+  canRun: Boolean
+  channel: String
+  command: String
+  current: String!
+  every: String
+  lastCheck: String
+  lastError: String
+  lastLog: String
+  lastLogAt: String
+  latest: String
+  note: String
+  release: Boolean!
+  state: String!
+}
+
+type dun_SelfUpdateRun {
+  at: String!
+  auto: Boolean
+  channel: String
+  done: Long
+  error: String
+  from: String
+  note: String
+  prev: String
+  state: String!
+  to: String
+  total: Long
+}
+
+input dun_SessionArchiveInput {
+  """The agent the session is on: its /a/<agent>/acp."""
+  agent: String!
+  cwd: String
+  note: String
+  """done, abandoned, superseded, duplicate or blocked."""
+  reason: String!
+  review: Boolean
+  sessionId: String!
+  title: String
+}
+
+input dun_SessionRefInput {
+  """The agent the session is on: its /a/<agent>/acp."""
+  agent: String!
+  sessionId: String!
+}
+
+type dun_SpendAsk {
+  agent: String
+  chats: [dun_SpendChat!]!
+  root: String!
+  title: String
+  total: dun_UsageTotals!
+}
+
+type dun_SpendChat {
+  all: dun_UsageTotals!
+  chat: String!
+  own: dun_UsageTotals!
+  parent: String
+}
+
+type dun_SpendContext {
+  asks: [dun_SpendAsk!]!
+  context: String!
+  total: dun_UsageTotals!
+}
+
+type dun_StopResult {
+  agents: [String!]!
+  calls: [String!]!
+  commands: [String!]!
+  failed: [String!]!
+  message: String!
+  tasks: [String!]!
+  turn: Boolean!
+}
+
+type dun_Stopped {
+  stopped: Boolean!
+}
+
 type dun_TrustNote {
   event: dun_Event
   host: String!
   snapshot: JSON
+}
+
+type dun_Unarchived {
+  unarchived: Boolean!
+}
+
+input dun_UpdateActInput {
+  channel: String
+  id: String
+  on: Boolean
+}
+
+type dun_UpdatesAnswer {
+  available: Long!
+  beta: String
+  checked: String
+  error: String
+  installs: [dun_InstallUpdate!]!
+  next: String
+  noBeta: String
+  noUnstable: String
+  release: String
+  self: dun_SelfStatus!
+  summary: String
+  unstable: String
+}
+
+type dun_UsageTotals {
+  cacheWrite: Long
+  cached: Long!
+  completion: Long!
+  cost: Float
+  costed: Long
+  costs: JSON
+  currency: String
+  mixed: Boolean
+  prompt: Long!
+  rounds: Long!
+  session: String
+  since: String
+  turn: Long
+  until: String
 }

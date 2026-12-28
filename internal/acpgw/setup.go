@@ -386,24 +386,52 @@ func (s *Server) serveSetup(w http.ResponseWriter, r *http.Request) {
 	if _, ok := s.gate(w, r); !ok {
 		return
 	}
+	var st *DundStatus
+	var e *opErr
 	switch r.Method {
 	case http.MethodGet:
-		s.setup.mu.Lock()
-		old := s.setup.old
-		s.setup.mu.Unlock()
-		if old {
-			s.setup.kick() // a desk looks: is the old dund still there?
-		}
+		q := r.URL.Query()
+		st, e = s.setupLook(r.Context(), q.Get("wait") == "1", q.Get("have"))
 	case http.MethodPost:
-		if err := s.startSetup(r.Context()); err != nil {
-			http.Error(w, err.Error(), http.StatusConflict)
-			return
-		}
+		st, e = s.setupStart(r.Context())
 	default:
 		w.Header().Set("Allow", "GET, POST")
 		http.Error(w, "GET or POST", http.StatusMethodNotAllowed)
 		return
 	}
+	if e != nil {
+		e.write(w)
+		return
+	}
+	if st == nil {
+		return // the desk went while it waited
+	}
+	writeJSON(w, http.StatusOK, st)
+}
+
+// setupLook is GET /setup's answer and the query setup's: setup mode's
+// status, after a wait (up to setupLongPoll) for it to change from have
+// when wait. nil, nil: ctx ended while it waited.
+func (s *Server) setupLook(ctx context.Context, wait bool, have string) (*DundStatus, *opErr) {
+	s.setup.mu.Lock()
+	old := s.setup.old
+	s.setup.mu.Unlock()
+	if old {
+		s.setup.kick() // a desk looks: is the old dund still there?
+	}
+	return s.setupAnswer(ctx, wait, have)
+}
+
+// setupStart is POST /setup's answer and the mutation startSetup's: Set
+// up, then the status.
+func (s *Server) setupStart(ctx context.Context) (*DundStatus, *opErr) {
+	if err := s.startSetup(ctx); err != nil {
+		return nil, &opErr{http.StatusConflict, err.Error()}
+	}
+	return s.setupAnswer(ctx, false, "")
+}
+
+func (s *Server) setupAnswer(ctx context.Context, wait bool, have string) (*DundStatus, *opErr) {
 	// The change channel is taken before each look: a change between the
 	// look and the wait wakes it.
 	changed := func() <-chan struct{} {
@@ -412,39 +440,37 @@ func (s *Server) serveSetup(w http.ResponseWriter, r *http.Request) {
 		return s.setup.changed
 	}
 	ch := changed()
-	st := s.setupStatus(r.Context())
+	st := s.setupStatus(ctx)
 	if st == nil {
-		http.Error(w, "this gateway does not run with dund", http.StatusNotFound)
-		return
+		return nil, &opErr{http.StatusNotFound, "this gateway does not run with dund"}
 	}
-	if r.Method == http.MethodGet && r.URL.Query().Get("wait") == "1" {
-		have := r.URL.Query().Get("have")
-		deadline := time.NewTimer(setupLongPoll)
-		defer deadline.Stop()
-		for st.Key == have {
-			s.setup.mu.Lock()
-			installing := s.setup.state == "installing"
-			s.setup.mu.Unlock()
-			var tick <-chan time.Time
-			if installing {
-				// The install's progress is not signalled: its bar moves
-				// each second while the desk waits.
-				tick = time.After(time.Second)
-			}
-			select {
-			case <-r.Context().Done():
-				return
-			case <-deadline.C:
-				writeJSON(w, http.StatusOK, st)
-				return
-			case <-ch:
-			case <-tick:
-			}
-			ch = changed()
-			st = s.setupStatus(r.Context())
+	if !wait {
+		return st, nil
+	}
+	deadline := time.NewTimer(setupLongPoll)
+	defer deadline.Stop()
+	for st.Key == have {
+		s.setup.mu.Lock()
+		installing := s.setup.state == "installing"
+		s.setup.mu.Unlock()
+		var tick <-chan time.Time
+		if installing {
+			// The install's progress is not signalled: its bar moves
+			// each second while the desk waits.
+			tick = time.After(time.Second)
 		}
+		select {
+		case <-ctx.Done():
+			return nil, nil
+		case <-deadline.C:
+			return st, nil
+		case <-ch:
+		case <-tick:
+		}
+		ch = changed()
+		st = s.setupStatus(ctx)
 	}
-	writeJSON(w, http.StatusOK, st)
+	return st, nil
 }
 
 // startSetup starts the action in the background, unless dund is usable or

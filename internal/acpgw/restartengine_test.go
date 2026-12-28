@@ -29,7 +29,7 @@ func fakeDunSession() {
 	fmt.Println("restarted")
 }
 
-func restartServer(t *testing.T, refuse string) (*desk, string) {
+func restartServer(t *testing.T, refuse string) (*desk, string, *httptest.Server) {
 	t.Helper()
 	exe, err := os.Executable()
 	if err != nil {
@@ -47,13 +47,14 @@ func restartServer(t *testing.T, refuse string) (*desk, string) {
 	t.Cleanup(func() { hs.Close(); s.Close() })
 	d := dial(t, hs)
 	d.init()
-	return d, argsFile
+	return d, argsFile, hs
 }
 
 // The desk's Restart engine runs the host's `dun session <id> restart` and
-// answers once it is done.
+// answers once it is done; the mutations restartEngine and stopEngine run
+// the same (apiops.go).
 func TestRestartEngineRunsDun(t *testing.T) {
-	d, argsFile := restartServer(t, "")
+	d, argsFile, hs := restartServer(t, "")
 	sid := d.newSessionIn(t.TempDir())
 	id := d.request(methodRestartEngine, map[string]any{"sessionId": sid})
 	g, _ := d.until("the restart's answer", isResponse(id))
@@ -64,11 +65,22 @@ func TestRestartEngineRunsDun(t *testing.T) {
 	if got := strings.TrimSpace(string(b)); got != "session "+sid+" restart" {
 		t.Fatalf("ran dun %q", got)
 	}
+	ref := map[string]any{"b": map[string]any{"agent": "fake", "sessionId": sid}}
+	if v := mustFields(t, hs, `mutation($b: dun_SessionRefInput!) { dun { v1 { restartEngine(body: $b) { restarted } } } }`, ref)["restartEngine"]; string(v) != `{"restarted":true}` {
+		t.Fatalf("the mutation restartEngine: %s", v)
+	}
+	if v := mustFields(t, hs, `mutation($b: dun_SessionRefInput!) { dun { v1 { stopEngine(body: $b) { stopped } } } }`, ref)["stopEngine"]; string(v) != `{"stopped":true}` {
+		t.Fatalf("the mutation stopEngine: %s", v)
+	}
+	b, _ = os.ReadFile(argsFile)
+	if got := strings.TrimSpace(string(b)); got != "session "+sid+" restart\nsession "+sid+" restart\nsession "+sid+" stop" {
+		t.Fatalf("ran dun %q", got)
+	}
 }
 
 // dun's refusal is the answer's error, in its words.
 func TestRestartEngineSaysWhyNot(t *testing.T) {
-	d, _ := restartServer(t, "dun session restart: dund is not running, so no engine runs session x")
+	d, _, hs := restartServer(t, "dun session restart: dund is not running, so no engine runs session x")
 	sid := d.newSessionIn(t.TempDir())
 	id := d.request(methodRestartEngine, map[string]any{"sessionId": sid})
 	g, _ := d.until("the restart's answer", isResponse(id))
@@ -78,5 +90,16 @@ func TestRestartEngineSaysWhyNot(t *testing.T) {
 	id = d.request(methodRestartEngine, map[string]any{})
 	if g, _ := d.until("no session's answer", isResponse(id)); g.Error == nil {
 		t.Fatalf("no sessionId: %s", g.Result)
+	}
+	// The mutation: the same words; no sessionId and no such agent refused.
+	doc := `mutation($b: dun_SessionRefInput!) { dun { v1 { restartEngine(body: $b) { restarted } } } }`
+	if _, msg, code := op(t, hs, doc, map[string]any{"b": map[string]any{"agent": "fake", "sessionId": sid}}, "restartEngine"); code != 502 || !strings.Contains(msg, "dund is not running") {
+		t.Fatalf("the mutation restartEngine: %d %s", code, msg)
+	}
+	if _, msg, code := op(t, hs, doc, map[string]any{"b": map[string]any{"agent": "fake", "sessionId": ""}}, "restartEngine"); code != 400 || msg != "sessionId is required" {
+		t.Fatalf("the mutation with no sessionId: %d %s", code, msg)
+	}
+	if _, msg, code := op(t, hs, doc, map[string]any{"b": map[string]any{"agent": "nope", "sessionId": sid}}, "restartEngine"); code != 404 || msg != "no agent nope" {
+		t.Fatalf("the mutation on no such agent: %d %s", code, msg)
 	}
 }

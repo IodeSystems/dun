@@ -399,9 +399,29 @@ func (s *Server) servePlansAnswer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var b liveAnswer
-	if json.NewDecoder(io.LimitReader(r.Body, 64<<10)).Decode(&b) != nil || b.ID == "" {
-		http.Error(w, "{id, choice?, pick?, approve?, reject?, ask?, note?, result?}", http.StatusBadRequest)
+	if json.NewDecoder(io.LimitReader(r.Body, 64<<10)).Decode(&b) != nil {
+		b.ID = ""
+	}
+	sent, e := s.answerPlan(r.Context(), b)
+	if e != nil {
+		e.write(w)
 		return
+	}
+	writeJSON(w, http.StatusOK, planSent{sent})
+}
+
+// planSent is POST /plans/answer's and /plans/withdraw's answer, and
+// their mutations': the line the session was sent.
+type planSent struct {
+	Sent string `json:"sent"`
+}
+
+// answerPlan answers ask b.ID: a session review's proposal, an agent's
+// live request, or a kept ask (dund's or the gateway's own). POST
+// /plans/answer and the mutation answerPlan.
+func (s *Server) answerPlan(ctx context.Context, b liveAnswer) (string, *opErr) {
+	if b.ID == "" {
+		return "", &opErr{http.StatusBadRequest, "{id, choice?, pick?, approve?, reject?, ask?, note?, result?}"}
 	}
 	if isReviewID(b.ID) { // a session review's proposal (reviewprops.go)
 		sent, err := s.answerReview(reviewAnswer{ID: b.ID, Approve: b.Approve, Items: b.Items, Reject: b.Reject, Note: b.Note, Report: b.Report})
@@ -410,11 +430,9 @@ func (s *Server) servePlansAnswer(w http.ResponseWriter, r *http.Request) {
 			if errors.Is(err, errNoReview) {
 				code = http.StatusNotFound
 			}
-			http.Error(w, err.Error(), code)
-			return
+			return "", &opErr{code, err.Error()}
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"sent": sent})
-		return
+		return sent, nil
 	}
 	if isLive(b.ID) { // an agent's request held open (liveasks.go)
 		sent, err := s.answerLive(b)
@@ -423,13 +441,11 @@ func (s *Server) servePlansAnswer(w http.ResponseWriter, r *http.Request) {
 			if errors.Is(err, plansvc.ErrNoAsk) {
 				code = http.StatusNotFound
 			}
-			http.Error(w, err.Error(), code)
-			return
+			return "", &opErr{code, err.Error()}
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"sent": sent})
-		return
+		return sent, nil
 	}
-	s.answerKept(w, r, b.PlanAnswer)
+	return s.answerKept(ctx, b.PlanAnswer)
 }
 
 // servePlansWithdraw serves POST /plans/withdraw: the person withdraws a
@@ -446,11 +462,25 @@ func (s *Server) servePlansWithdraw(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var b proto.ProposalWithdraw
-	if json.NewDecoder(io.LimitReader(r.Body, 16<<10)).Decode(&b) != nil || b.ID == "" {
-		http.Error(w, "{id, reason}", http.StatusBadRequest)
+	if json.NewDecoder(io.LimitReader(r.Body, 16<<10)).Decode(&b) != nil {
+		b.ID = ""
+	}
+	sent, e := s.withdrawPlan(r.Context(), b)
+	if e != nil {
+		e.write(w)
 		return
 	}
-	fail := func(err error) {
+	writeJSON(w, http.StatusOK, planSent{sent})
+}
+
+// withdrawPlan withdraws the person's pending proposal b.ID (the
+// gateway's own, or dund's). POST /plans/withdraw and the mutation
+// withdrawPlan.
+func (s *Server) withdrawPlan(ctx context.Context, b proto.ProposalWithdraw) (string, *opErr) {
+	if b.ID == "" {
+		return "", &opErr{http.StatusBadRequest, "{id, reason}"}
+	}
+	fail := func(err error) *opErr {
 		code := http.StatusBadRequest
 		switch {
 		case errors.Is(err, plansvc.ErrNoAsk), strings.HasPrefix(err.Error(), "no such ask"):
@@ -458,38 +488,34 @@ func (s *Server) servePlansWithdraw(w http.ResponseWriter, r *http.Request) {
 		case strings.Contains(err.Error(), "did not reach"), errors.Is(err, context.DeadlineExceeded):
 			code = http.StatusBadGateway
 		}
-		http.Error(w, err.Error(), code)
+		return &opErr{code, err.Error()}
 	}
 	if s.tasks.hasAsk(b.ID) { // the gateway's own (tasks.go)
 		got, err := s.tasks.withdraw(b)
 		if err != nil {
-			fail(err)
-			return
+			return "", fail(err)
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"sent": got.Sent})
-		return
+		return got.Sent, nil
 	}
 	sock := s.msg.dund()
 	if sock == "" {
-		http.Error(w, "dund is not running on this host", http.StatusServiceUnavailable)
-		return
+		return "", &opErr{http.StatusServiceUnavailable, "dund is not running on this host"}
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Minute)
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
 	ev, err := dundAsk(ctx, sock, &b)
 	if err != nil {
-		fail(err)
-		return
+		return "", fail(err)
 	}
 	sent := ""
 	if a, ok := ev.Payload.(*proto.PlanAnswered); ok {
 		sent = a.Sent
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"sent": sent})
+	return sent, nil
 }
 
 // answerKept answers a kept ask (dund's or the gateway's own).
-func (s *Server) answerKept(w http.ResponseWriter, r *http.Request, b proto.PlanAnswer) {
+func (s *Server) answerKept(ctx context.Context, b proto.PlanAnswer) (string, *opErr) {
 	if s.tasks.hasAsk(b.ID) { // the gateway's own (tasks.go)
 		got, err := s.tasks.answer(b)
 		if err != nil {
@@ -500,20 +526,17 @@ func (s *Server) answerKept(w http.ResponseWriter, r *http.Request, b proto.Plan
 			case strings.Contains(err.Error(), "did not reach"):
 				code = http.StatusBadGateway
 			}
-			http.Error(w, err.Error(), code)
-			return
+			return "", &opErr{code, err.Error()}
 		}
 		s.syncProposals() // a proposal answered here is withdrawn from the clients
-		writeJSON(w, http.StatusOK, map[string]any{"sent": got.Sent})
-		return
+		return got.Sent, nil
 	}
 	sock := s.msg.dund()
 	if sock == "" {
-		http.Error(w, "dund is not running on this host", http.StatusServiceUnavailable)
-		return
+		return "", &opErr{http.StatusServiceUnavailable, "dund is not running on this host"}
 	}
 	// The answer may start the session's engine: dund waits for it.
-	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Minute)
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
 	ev, err := dundAsk(ctx, sock, &b)
 	if err != nil {
@@ -524,14 +547,13 @@ func (s *Server) answerKept(w http.ResponseWriter, r *http.Request, b proto.Plan
 		case strings.Contains(err.Error(), "did not reach"), errors.Is(err, context.DeadlineExceeded):
 			code = http.StatusBadGateway
 		}
-		http.Error(w, err.Error(), code)
-		return
+		return "", &opErr{code, err.Error()}
 	}
 	sent := ""
 	if a, ok := ev.Payload.(*proto.PlanAnswered); ok {
 		sent = a.Sent
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"sent": sent})
+	return sent, nil
 }
 
 // servePlansImage serves GET /plans/image?ask=ID&n=I: image I of a choose
