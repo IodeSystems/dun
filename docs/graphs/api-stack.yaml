@@ -772,6 +772,72 @@ nodes:
     artifacts:
       - {type: ref, target: "~/local/src/iodesystems/gwag/gw/gat/gat.go", title: "serveBatch runs the documents in order",
          relevance: "a mutation in a batch must not run before a call made before it", implies: "the batcher's tick is correct for mutations; the slow ones go alone so nothing waits on them"}
+  - id: gatOpsRest
+    kind: endpoint
+    status: added
+    phase: e
+    group: dun-acp gateway
+    title: "e's rest: the other write routes as mutations"
+    summary: >-
+      Mutations in registerOps beside gatOps, each calling the function its
+      route calls (opErr, the route's status): refreshAgents, setDefaultAgent,
+      followAgent, installDun (POST /agents/{refresh,default,follow,install});
+      setupModel, editModel (/setup-model, /edit-model); blessProvider
+      (/providers/bless); upgradeHost, hideAgent, checkModel (/host/upgrade,
+      hide, model-check); askTrust, approveTrust, denyTrust (/host/trust/ask,
+      approve, deny: the same hosttrust calls, canon, sig and device as
+      base64 strings decoded as encoding/json decodes the route's []byte);
+      setMCPGlobal, setMCPProject, setMCPSession, clearMCPProject (/mcp/
+      PUT and DELETE); markProject, unmarkProject, newSubproject,
+      setProjectStatus (/projects/ writes); useShare, stopShare (PUT and
+      DELETE /shares/use); subscribePush, unsubscribePush
+      (/push/subscriptions); pokeLiving, pauseLiving, writeLivingRaw,
+      editLivingScript (/plans/living/ writes); bindArtifactChat (POST
+      /artifacts/chat); resolveRefs (/resolve, a read with a list: a query).
+      Stay routes: /shares/offers PUT, check and DELETE (the gateway relays
+      the body to dund and dund's status and bytes back, unread). No
+      /host/sandboxes write exists. None served in setup mode. Inputs pass
+      the guard (opInputGuard).
+    source:
+      - {file: internal/acpgw/apiops.go, symbol: registerOps}
+    artifacts:
+      - {type: code, target: "internal/acpgw/trust.go#serveTrust", title: "the trust routes",
+         relevance: "an approval is hosttrust.Service.Approve over the device's signature of the draft", implies: "the op calls Approve with the same bytes; canon, sig and device go as base64 strings, as the route's JSON carries them"}
+      - {type: code, target: "internal/acpgw/shares.go#relayShare", title: "the offers relay",
+         relevance: "the body goes to dund unread and dund's status and bytes come back", implies: "no type to declare: the offers stay routes"}
+  - id: opInputGuard
+    kind: service
+    status: added
+    phase: e
+    group: dun-acp gateway
+    title: "The op input guard: gat v2.12.0's parity gaps"
+    summary: >-
+      A test walks every registered op's input type (each recorded by the
+      one register helper) and fails on an embedded struct, a default:
+      tag, a header param, int8, uint32, []byte, or a type with its own
+      UnmarshalJSON, naming the op and the field. Every op in the OpenAPI
+      document has a recorded input. The guard until gwag ships parity;
+      Longs go from the desk as strings.
+    artifacts:
+      - {type: ref, target: "~/local/src/iodesystems/gwag/gw/gat/dispatch_inproc.go", title: "gat's in-process bind (assignValue)",
+         relevance: "a string converts to []byte as is, a map walks a struct field by field past its UnmarshalJSON", implies: "inputs avoid those types until gwag ships parity"}
+  - id: deskOpsRest
+    kind: component
+    status: added
+    phase: e
+    group: Desk
+    title: "The desk's callers on e's rest"
+    summary: >-
+      Each caller of a route gatOpsRest moved asks its op where the path
+      serves /api/, the route on NoAPI (orOld, routeShape), as deskOps:
+      agents/Agents.tsx and store.ts (agents' acts, setup-model),
+      tiles/shares.ts (edit-model, bless, use), tiles/hostwin.ts (upgrade,
+      hide, model-check), tiles/hostsec.ts (trust), the MCP panel,
+      projects/api.ts, notify.ts (push), plans/living.ts, the artifact
+      chat, refs/resolve.ts.
+    artifacts:
+      - {type: code, target: "desk/src/gql/client.ts#orOld", title: "orOld",
+         relevance: "one helper picks the op or the route by the path", implies: "each caller adds its op beside its route, and its reader stays"}
   - id: peerRegistry
     kind: service
     status: current
@@ -1112,6 +1178,10 @@ edges:
     label: "the ACP method or route on NoAPI"
     wire:
       - {file: desk/src/store.ts, text: "request(\"_dunacp/session/delete\""}
+  - {from: gatApi, to: gatOpsRest, kind: uses, status: added, phase: e}
+  - {from: gatOpsRest, to: gwRoutes, kind: calls, status: added, phase: e, label: "the routes' functions: one implementation, two entry points"}
+  - {from: opInputGuard, to: gatOpsRest, kind: reads, status: added, phase: e, label: "each op's input type"}
+  - {from: deskOpsRest, to: deskApi, kind: calls, status: added, phase: e, label: "the typed op where the path serves /api/"}
   - from: peerLink
     to: peerRegistry
     kind: reads
