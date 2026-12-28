@@ -270,6 +270,11 @@ const kept = new Map<string, Kept>();
  * sends). A phone screen through the shell (phone/Shell.tsx) places the
  * two apart: the log in its content, the composer in its foot.
  */
+/** Marks a column-reverse log that has more above (.moreAbove), for its top fade. */
+export function moreAbove(el: HTMLElement) {
+  el.classList.toggle("moreAbove", el.scrollHeight - el.clientHeight + el.scrollTop > 1);
+}
+
 export function SessionTile({ skey, discussion, bare, about, pending, head }: { skey: string; discussion?: boolean; bare?: boolean; /** A discussion's subject drawn as the top of its conversation, in the log's own scroll (an ask's page, yourasks/AskItemView.tsx): it scrolls away as the chat is read up. */ head?: React.ReactNode; /** A discussion's subject, named in its composer (a resource tab's: "Ask about <name>…"). */ about?: string; /** A chat that does not exist yet (a resource tab's item chat before its first message, artifact/ResourceWin.tsx): the same composer over an empty log, its send handed to onSend, which starts the chat with the words. */ pending?: Pending }) {
   const s = useChatSession(skey, pending);
   const phone = store.useStore((st) => st.phone);
@@ -338,6 +343,10 @@ export function ChatLog({ skey, discussion, head, pending }: { skey: string; dis
   const openNamed = useCallback((path: string) => store.openResource(skey, { key: "file:" + path, kind: "file", name: baseName(path), path, made: "refers to" }), [skey]);
   const [was] = useState(() => kept.get(skey));
   const log = useRef<HTMLDivElement>(null);
+  // .moreAbove: there is more to scroll up to (column-reverse: the top is
+  // scrollTop = -(scrollHeight - clientHeight)), for the top fade (plans.css);
+  // at the very top no line is faded.
+  useLayoutEffect(() => { if (log.current) moreAbove(log.current); });
   useMutations(log, !!s); // the debug panel's DOM mutations a second (debug/)
   useStartupStale(s?.startup, s?.hadTurn);
   const stick = useRef(was?.stick ?? true);
@@ -634,6 +643,7 @@ export function ChatLog({ skey, discussion, head, pending }: { skey: string; dis
               if (d !== dir) setDir(d);
             }
             lastTop.current = el.scrollTop;
+            moreAbove(el);
             if (stick.current !== !away) setAway(stick.current ? null : len);
             const k = kept.get(skey);
             if (k) Object.assign(k, { stick: stick.current, top: el.scrollTop });
