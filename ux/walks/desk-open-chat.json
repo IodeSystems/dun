@@ -1,0 +1,118 @@
+{
+  "name": "desk-open-chat",
+  "kind": "desk",
+  "stub": "play",
+  "scenario": "desk-open-chat",
+  "fixtures": [
+    "perf"
+  ],
+  "role": "the owner of the folder work, on your phone; you have used the desk before",
+  "goal": "Open the chat about Friday's work, read what the assistant said last, and see what it waits on me for.",
+  "sizes": [
+    "390x844"
+  ],
+  "about": "The desk on a phone, on the perf fixture: the chat that summarized Friday's work, its last reply (the post is ready; nothing goes out until the person approves it), and the post that waits on the person, in the chat's details and in the menu's Needs you.",
+  "steps": [
+    {
+      "id": "the-desk",
+      "promise": "The desk opens and shows me where my work is.",
+      "actions": [
+        {
+          "open": "/",
+          "say": "opened the desk on my phone, as I do most days"
+        },
+        {
+          "wait_for": "Nothing open",
+          "optional": true,
+          "timeout_ms": 5000
+        },
+        {
+          "click": {
+            "name": "Skip",
+            "role": "button"
+          },
+          "optional": true,
+          "say": "closed the tips (Skip)"
+        }
+      ]
+    },
+    {
+      "id": "the-sessions",
+      "promise": "I can find the chat about Friday's work among my sessions.",
+      "actions": [
+        {
+          "click": {
+            "role": "button",
+            "name": "Menu: sessions, windows, hosts"
+          },
+          "say": "opened the menu"
+        },
+        {
+          "wait_for": "work",
+          "timeout_ms": 30000
+        }
+      ]
+    },
+    {
+      "id": "the-chat",
+      "promise": "The chat opens at its latest reply.",
+      "actions": [
+        {
+          "click": "work · dun.managed",
+          "say": "opened the chat about Friday's work"
+        },
+        {
+          "wait_for": "nothing goes out until you do",
+          "timeout_ms": 30000
+        }
+      ]
+    },
+    {
+      "id": "what-it-waits-on",
+      "promise": "The chat shows me what it waits on me for.",
+      "actions": [
+        {
+          "click": {
+            "role": "button",
+            "name": "This chat's details"
+          },
+          "say": "opened the chat's details from the button at the right of its title bar"
+        },
+        {
+          "wait_for": {
+            "role": "button",
+            "name": "Review",
+            "in": "This chat's details"
+          },
+          "timeout_ms": 30000
+        }
+      ]
+    },
+    {
+      "id": "waiting-on-you",
+      "promise": "Everything that waits on me is in one place on the desk.",
+      "actions": [
+        {
+          "key": "Escape",
+          "say": "closed the chat's details"
+        },
+        {
+          "click": {
+            "role": "button",
+            "name": "Menu: sessions, windows, hosts"
+          },
+          "say": "opened the menu"
+        },
+        {
+          "wait_for": {
+            "name": "Review",
+            "role": "button",
+            "exact": true,
+            "in": "Needs you"
+          },
+          "timeout_ms": 30000
+        }
+      ]
+    }
+  ]
+}

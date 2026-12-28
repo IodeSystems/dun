@@ -120,6 +120,31 @@ question opened; one question asked about it (Discuss, a sub-agent of its
 own); the answer picked and sent; the queue empty; main's chat with the
 answer and what it did next.
 
+### The phone review walks (Carl 2026-12-27)
+
+Four flows of the desk as Carl uses it, phone only (390×844), for a
+design and product review. Each has its scenario of the same name.
+
+- `desk-open-chat` (perf, play stub): the menu, the chat about Friday,
+  its last reply, what it waits on (the chat's details, the menu's Needs
+  you).
+- `desk-model` (perf, play stub): the composer's Model and thinking
+  panel; chat-large picked on Model, highest on Settings.
+- `desk-page-proposal`: "Mock up a welcome page for greet"; the agent
+  proposes welcome.html with `dunctl propose`; the proposal opened from
+  the chat, approved; the saved page opened from the reply's link.
+- `desk-page-chat`: "Show me a mockup of greet's start page"; the agent
+  writes start-page.html and names its path alone on a line; the card
+  opens the preview; the reply's link opens the page's tab with its own
+  chat; "make it dark" there. Opened from a link, the page is one the
+  chat only named, so its chat stages the change with the main chat
+  (harness reviseToParent), which proposes it; approved from Needs you,
+  the main chat writes it.
+
+A step the desk cannot do today keeps its picture, and its did-line
+says `could not: <what>`: an action `{"type": "", "say": "could not:
+…"}`, which types nothing.
+
 ## bin/ux-round
 
     bin/ux-round [--url URL] [--model M] [--key K] [--only NAME]... <run dir>...

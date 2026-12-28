@@ -1,0 +1,182 @@
+{
+  "name": "desk-page-proposal",
+  "kind": "desk",
+  "scenario": "desk-page-proposal",
+  "role": "the owner of a small project, on your phone; you have used the desk before",
+  "goal": "When the assistant draws a page for my project, I want to look at the page itself, approve it, and see it saved.",
+  "sizes": [
+    "390x844"
+  ],
+  "about": "A proposal of an HTML file on a phone (the stub's page walks, tools/ux deskflows.go): the agent proposes welcome.html with dunctl propose; the person opens the proposal from the chat, looks for the page, approves; the agent writes it and names its path, whose card opens the preview.",
+  "steps": [
+    {
+      "id": "the-desk",
+      "promise": "The desk opens and shows me where to start work on my project.",
+      "actions": [
+        {
+          "open": "/",
+          "say": "opened the desk on my phone, as I do most days"
+        },
+        {
+          "wait_for": "Nothing open"
+        },
+        {
+          "click": {
+            "name": "Skip",
+            "role": "button"
+          },
+          "optional": true,
+          "say": "closed the tips (Skip)"
+        }
+      ]
+    },
+    {
+      "id": "choosing-the-folder",
+      "promise": "I can start a session in my project's folder.",
+      "actions": [
+        {
+          "click": {
+            "name": "New session",
+            "role": "button"
+          }
+        },
+        {
+          "wait_for": {
+            "role": "button",
+            "name": "Start session here"
+          }
+        },
+        {
+          "click": "greet",
+          "say": "picked my project's folder, greet"
+        }
+      ]
+    },
+    {
+      "id": "a-session-in-greet",
+      "promise": "The session starts in my project and waits for what I want.",
+      "actions": [
+        {
+          "click": {
+            "name": "Start session here",
+            "role": "button"
+          }
+        },
+        {
+          "wait_for": {
+            "role": "textbox",
+            "name": "Message"
+          },
+          "timeout_ms": 30000
+        }
+      ]
+    },
+    {
+      "id": "asking-for-the-page",
+      "promise": "When I ask for the page, the assistant shows it to me before anything is saved.",
+      "actions": [
+        {
+          "click": {
+            "role": "textbox",
+            "name": "Message"
+          }
+        },
+        {
+          "type": "Mock up a welcome page for greet"
+        },
+        {
+          "click": {
+            "role": "button",
+            "name": "Send"
+          },
+          "say": "tapped Send"
+        },
+        {
+          "wait_for": "nothing is saved until you approve it",
+          "timeout_ms": 60000
+        }
+      ]
+    },
+    {
+      "id": "the-proposal",
+      "promise": "Opening it shows me the page it wants to save, what it is for, and how to approve it.",
+      "actions": [
+        {
+          "click": {
+            "role": "button",
+            "name": "open",
+            "exact": true
+          },
+          "say": "tapped open on the proposal in the chat"
+        },
+        {
+          "wait_for": {
+            "role": "button",
+            "name": "Approve",
+            "exact": true
+          },
+          "timeout_ms": 30000
+        }
+      ]
+    },
+    {
+      "id": "the-page",
+      "promise": "I can see the page as the team would see it, not only its code.",
+      "actions": [
+        {
+          "wait_for": "doctype",
+          "timeout_ms": 15000
+        },
+        {
+          "type": "",
+          "say": "could not: see the page drawn; the proposal shows welcome.html as HTML text, and nothing on it opens the page"
+        }
+      ]
+    },
+    {
+      "id": "approved",
+      "promise": "Approving it saves the page, and the assistant says so.",
+      "actions": [
+        {
+          "click": {
+            "role": "button",
+            "name": "Approve",
+            "exact": true
+          },
+          "say": "tapped Approve"
+        },
+        {
+          "wait_for": "Saved the welcome page",
+          "timeout_ms": 60000
+        }
+      ]
+    },
+    {
+      "id": "the-saved-page",
+      "promise": "I can open the saved page and see it.",
+      "actions": [
+        {
+          "click": {
+            "role": "button",
+            "name": "Back to Mock up a welcome page for greet"
+          },
+          "say": "went back to the chat"
+        },
+        {
+          "click": {
+            "role": "link",
+            "name": "welcome.html"
+          },
+          "say": "tapped welcome.html in the assistant's reply"
+        },
+        {
+          "wait_for": {
+            "role": "button",
+            "name": "Reload"
+          },
+          "timeout_ms": 30000
+        }
+      ]
+    }
+  ]
+}

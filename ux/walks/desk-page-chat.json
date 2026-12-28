@@ -1,0 +1,286 @@
+{
+  "name": "desk-page-chat",
+  "kind": "desk",
+  "scenario": "desk-page-chat",
+  "role": "the owner of a small project, on your phone; you have used the desk before",
+  "goal": "When the assistant draws a page for my project, I want to look at it large, ask in its own chat for a change, and see the changed page.",
+  "sizes": [
+    "390x844"
+  ],
+  "about": "An HTML file the agent wrote, on a phone (the stub's page walks, tools/ux deskflows.go): the agent writes start-page.html and names its path alone on a line; the person opens the page from the reply's card, looks at it large, opens its own chat from the reply's link (the resource tab), asks to make it dark. Opened from a link, the page is one the chat only named, so its chat stages the change with the main chat, which proposes it; the person approves it from Needs you, and the main chat writes it.",
+  "steps": [
+    {
+      "id": "the-desk",
+      "promise": "The desk opens and shows me where to start work on my project.",
+      "actions": [
+        {
+          "open": "/",
+          "say": "opened the desk on my phone, as I do most days"
+        },
+        {
+          "wait_for": "Nothing open"
+        },
+        {
+          "click": {
+            "name": "Skip",
+            "role": "button"
+          },
+          "optional": true,
+          "say": "closed the tips (Skip)"
+        }
+      ]
+    },
+    {
+      "id": "choosing-the-folder",
+      "promise": "I can start a session in my project's folder.",
+      "actions": [
+        {
+          "click": {
+            "name": "New session",
+            "role": "button"
+          }
+        },
+        {
+          "wait_for": {
+            "role": "button",
+            "name": "Start session here"
+          }
+        },
+        {
+          "click": "greet",
+          "say": "picked my project's folder, greet"
+        }
+      ]
+    },
+    {
+      "id": "a-session-in-greet",
+      "promise": "The session starts in my project and waits for what I want.",
+      "actions": [
+        {
+          "click": {
+            "name": "Start session here",
+            "role": "button"
+          }
+        },
+        {
+          "wait_for": {
+            "role": "textbox",
+            "name": "Message"
+          },
+          "timeout_ms": 30000
+        }
+      ]
+    },
+    {
+      "id": "asking-for-the-page",
+      "promise": "When I ask for the page, the assistant draws it and shows me where it is.",
+      "actions": [
+        {
+          "click": {
+            "role": "textbox",
+            "name": "Message"
+          }
+        },
+        {
+          "type": "Show me a mockup of greet's start page"
+        },
+        {
+          "click": {
+            "role": "button",
+            "name": "Send"
+          },
+          "say": "tapped Send"
+        },
+        {
+          "wait_for": "Here is greet's start page",
+          "timeout_ms": 60000
+        }
+      ]
+    },
+    {
+      "id": "the-page",
+      "promise": "Opening the page from the chat shows me the page itself.",
+      "actions": [
+        {
+          "click": {
+            "role": "button",
+            "name": "start-page.html"
+          },
+          "say": "tapped the start-page.html card under the assistant's reply"
+        },
+        {
+          "wait_for": {
+            "role": "button",
+            "name": "Reload"
+          },
+          "timeout_ms": 30000
+        }
+      ]
+    },
+    {
+      "id": "the-page-large",
+      "promise": "I can look at the page large, filling my screen.",
+      "actions": [
+        {
+          "type": "",
+          "say": "could not: make the page larger than this; the preview has no full-screen view (the top bar and the address bar stay)"
+        }
+      ]
+    },
+    {
+      "id": "its-chat",
+      "promise": "The page has its own chat where I can ask for changes to it.",
+      "actions": [
+        {
+          "click": {
+            "role": "button",
+            "name": "Search windows and sessions"
+          },
+          "say": "tapped search to find the chat again"
+        },
+        {
+          "type": "start page"
+        },
+        {
+          "click": {
+            "role": "option",
+            "name": "Show me a mockup of greet's start page"
+          },
+          "say": "picked the chat"
+        },
+        {
+          "click": {
+            "role": "link",
+            "name": "start-page.html"
+          },
+          "say": "tapped start-page.html in the assistant's reply"
+        },
+        {
+          "wait_for": {
+            "role": "textbox",
+            "name": "Ask about start-page.html"
+          },
+          "timeout_ms": 30000
+        }
+      ]
+    },
+    {
+      "id": "asking-for-dark",
+      "promise": "What I ask goes to the page's chat, and it changes the page.",
+      "actions": [
+        {
+          "click": {
+            "role": "textbox",
+            "name": "Ask about start-page.html"
+          }
+        },
+        {
+          "type": "make it dark"
+        },
+        {
+          "click": {
+            "role": "button",
+            "name": "Send"
+          },
+          "say": "tapped Send"
+        },
+        {
+          "wait_for": "the page stays as it is until you approve it",
+          "timeout_ms": 60000
+        },
+        {
+          "type": "",
+          "say": "could not: see the page dark here; the page's chat sent the change to the main chat as a proposal, and the page stays as it was"
+        }
+      ]
+    },
+    {
+      "id": "the-proposed-change",
+      "promise": "I can find the change that waits for my yes.",
+      "actions": [
+        {
+          "click": {
+            "role": "button",
+            "name": "Menu: sessions, windows, hosts"
+          },
+          "say": "opened the menu"
+        },
+        {
+          "wait_for": {
+            "name": "Review",
+            "role": "button",
+            "exact": true,
+            "in": "Needs you"
+          },
+          "timeout_ms": 60000
+        },
+        {
+          "click": {
+            "name": "Review",
+            "role": "button",
+            "exact": true,
+            "in": "Needs you"
+          },
+          "say": "tapped Review under Needs you"
+        },
+        {
+          "wait_for": {
+            "role": "button",
+            "name": "Approve",
+            "exact": true
+          },
+          "timeout_ms": 30000
+        }
+      ]
+    },
+    {
+      "id": "approved",
+      "promise": "Approving it saves the dark page.",
+      "actions": [
+        {
+          "click": {
+            "role": "button",
+            "name": "Approve",
+            "exact": true
+          },
+          "say": "tapped Approve"
+        },
+        {
+          "wait_for": "you approved",
+          "timeout_ms": 30000
+        }
+      ]
+    },
+    {
+      "id": "the-dark-page",
+      "promise": "I see the page dark.",
+      "actions": [
+        {
+          "click": {
+            "role": "button",
+            "name": "Show me a mockup of greet's start page ›"
+          },
+          "say": "went up to the main chat by its name over the page"
+        },
+        {
+          "wait_for": "Saved the dark start page",
+          "timeout_ms": 60000
+        },
+        {
+          "click": {
+            "role": "link",
+            "name": "start-page.html"
+          },
+          "say": "tapped start-page.html in the assistant's reply"
+        },
+        {
+          "wait_for": {
+            "role": "button",
+            "name": "Reload"
+          },
+          "timeout_ms": 30000
+        }
+      ]
+    }
+  ]
+}

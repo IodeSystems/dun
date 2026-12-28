@@ -1,0 +1,145 @@
+{
+  "name": "desk-model",
+  "kind": "desk",
+  "stub": "play",
+  "scenario": "desk-model",
+  "fixtures": [
+    "perf"
+  ],
+  "role": "the owner of the folder work, on your phone; you have used the desk before",
+  "goal": "In the chat about Friday's work, change the model that answers, then how hard it thinks.",
+  "sizes": [
+    "390x844"
+  ],
+  "about": "The weight's panel on a phone (Composer.tsx WeightPop: two tabs, Model and Settings), on the perf fixture's chat: the panel opened from the composer, a model picked from the Model tab's list, the Settings tab's thinking level picked.",
+  "steps": [
+    {
+      "id": "the-desk",
+      "promise": "The desk opens and shows me where my work is.",
+      "actions": [
+        {
+          "open": "/",
+          "say": "opened the desk on my phone, as I do most days"
+        },
+        {
+          "wait_for": "Nothing open",
+          "optional": true,
+          "timeout_ms": 5000
+        },
+        {
+          "click": {
+            "name": "Skip",
+            "role": "button"
+          },
+          "optional": true,
+          "say": "closed the tips (Skip)"
+        },
+        {
+          "click": {
+            "role": "button",
+            "name": "Menu: sessions, windows, hosts"
+          },
+          "say": "opened the menu"
+        },
+        {
+          "wait_for": "work",
+          "timeout_ms": 30000
+        }
+      ]
+    },
+    {
+      "id": "the-chat",
+      "promise": "The chat opens, ready for my next message.",
+      "actions": [
+        {
+          "click": "work · dun.managed",
+          "say": "opened the chat about Friday's work"
+        },
+        {
+          "wait_for": {
+            "role": "textbox",
+            "name": "Message"
+          },
+          "timeout_ms": 30000
+        }
+      ]
+    },
+    {
+      "id": "the-models",
+      "promise": "I can see which model answers and the others I could pick.",
+      "actions": [
+        {
+          "click": {
+            "role": "button",
+            "name": "Model and thinking"
+          },
+          "say": "tapped the model control by the message box"
+        },
+        {
+          "wait_for": {
+            "role": "option",
+            "name": "chat-large"
+          },
+          "timeout_ms": 30000
+        }
+      ]
+    },
+    {
+      "id": "a-new-model",
+      "promise": "Picking another model changes the one that answers, and I can see it changed.",
+      "actions": [
+        {
+          "click": {
+            "role": "option",
+            "name": "chat-large"
+          },
+          "say": "picked chat-large"
+        },
+        {
+          "wait_gone": "switching…",
+          "optional": true,
+          "timeout_ms": 30000
+        }
+      ]
+    },
+    {
+      "id": "the-thinking",
+      "promise": "I can see how hard it thinks, and the other levels.",
+      "actions": [
+        {
+          "click": {
+            "role": "tab",
+            "name": "Settings"
+          },
+          "say": "tapped Settings"
+        },
+        {
+          "wait_for": {
+            "role": "radio"
+          },
+          "optional": true,
+          "timeout_ms": 15000
+        }
+      ]
+    },
+    {
+      "id": "a-new-level",
+      "promise": "Picking the highest level changes how hard it thinks, and I can see it changed.",
+      "actions": [
+        {
+          "click": {
+            "role": "radio",
+            "name": "highest"
+          },
+          "optional": true,
+          "say": "picked highest"
+        },
+        {
+          "wait_gone": "switching…",
+          "optional": true,
+          "timeout_ms": 30000
+        }
+      ]
+    }
+  ]
+}
