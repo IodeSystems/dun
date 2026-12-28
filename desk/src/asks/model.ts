@@ -12,7 +12,7 @@
 
 import { folderName } from "../hosts";
 import type { Logged } from "../recent";
-import { markOf, type Mark, type Plan, type PlanAsk, type PlanSession, type PlanStep } from "../plans/plans";
+import { markOf, titledFor, type Mark, type Plan, type PlanAsk, type PlanSession, type PlanStep } from "../plans/plans";
 import type { YourAsk } from "../yourasks/yourasks";
 
 export interface Context {
@@ -183,7 +183,7 @@ export function stepsOf(root: Node, tree: Node[], asks: PlanAsk[], nodeOf: (id: 
     }
     // A hosted sub-agent named for this step (dund names a step's sub-agent by its title) that the step's owner field does not name.
     for (const n of tree) {
-      if (n.parent === root.id && n.row?.title === s.title && !items.some((i) => i.node === n)) items.push({ key: "agent:" + n.id, kind: "agent", title: s.title, status: statusOfNode(n), folder: folderIf(n, root.cwd), node: n, owner: n, step: s.id, route: "chat" });
+      if (n.parent === root.id && titledFor(s, n.row?.title) && !items.some((i) => i.node === n)) items.push({ key: "agent:" + n.id, kind: "agent", title: s.title, status: statusOfNode(n), folder: folderIf(n, root.cwd), node: n, owner: n, step: s.id, route: "chat" });
     }
     for (const x of s.xneeds ?? []) items.push({ key: "linked:" + x.plan + "#" + x.step, kind: "linked", title: `${x.title} · step ${x.step}`, status: x.state, owner: root, step: s.id, route: "step" });
     for (const a of asks) {

@@ -111,6 +111,18 @@ describe("askTree", () => {
     expect(t[0].worker).toBe("w1.1");
   });
 
+  it("opens a step's sub-agent by its address when the tree has no chat of it", () => {
+    const [a] = asksOfRecs(
+      [],
+      [
+        chatRec("w2", "/w/work", { title: "Ship it", plan: "plan:w2", ask: { state: "working", tree: ["w2"] } }),
+        planRec("w2", "/w/work", [{ id: "1", title: "Build", status: "doing", owner: "child 5" }]),
+      ],
+      H,
+    ).filter((x) => x.root.id === "w2");
+    expect(askTree(a)[0].worker).toBe("w2.5"); // its own tab, not the step's place in w2's plan
+  });
+
   it("is nothing for an ask with no plan that started nothing", () => {
     const [a] = asksOfRecs([], [chatRec("s2", "/w/web", { title: "Say hi", ask: { state: "done", tree: ["s2"] } })], H);
     expect(askTree(a)).toEqual([]);

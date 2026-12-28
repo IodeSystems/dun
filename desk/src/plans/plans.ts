@@ -162,6 +162,45 @@ export interface Plan extends PlanSession {
   tracked: TrackedStep[];
 }
 
+/**
+ * The id store.openAgent takes for a step's owner: a sub-agent's own
+ * session, "<dund id>.<n>", for owner "child n"; else the session's dund id
+ * (docs/sessions.md "Sub-agents are sessions").
+ */
+export function agentId(session: string, owner?: string): string {
+  const m = /^child (\d+)$/.exec(owner?.trim() ?? "");
+  return m ? `${session}.${m[1]}` : session;
+}
+
+/** A sub-agent's session as stepWorker reads it: its id, "<parent>.<n>", and its row's title. */
+export interface SubTitle {
+  id: string;
+  title?: string;
+}
+
+/** Sub-agent title names step s: dund titles a step's sub-agent by the step's title (dund hosted.go hostedTitle). */
+export const titledFor = (s: { title?: string }, title: string | undefined) => !!title?.trim() && title.trim() === s.title?.trim();
+
+/**
+ * Who works, or worked, step s of plan p, as store.openAgent takes it. In
+ * order: the step's owner "child N", its sub-agent's own session
+ * "<session>.<N>"; the tracked worker when it is another session (a
+ * delegated step's owner, or a sub-agent); the newest sub-agent of the
+ * session titled for the step (subs), since the harness clears "child N"
+ * once the step's child ends (internal/harness/agents.go stepEnded); else
+ * the plan's own session.
+ */
+export function stepWorker(p: Pick<Plan, "session" | "tracked">, s: { id?: string; title?: string; owner?: string }, subs: SubTitle[] = []): string {
+  const owner = agentId(p.session, s.owner);
+  if (owner !== p.session) return owner;
+  const t = s.id ? p.tracked?.find((x) => x.step === s.id)?.worker : undefined;
+  if (t && t !== p.session) return t;
+  const num = (id: string) => (id.startsWith(p.session + ".") && /^[1-9]\d*$/.test(id.slice(p.session.length + 1)) ? Number(id.slice(p.session.length + 1)) : 0);
+  let best: SubTitle | undefined;
+  for (const x of subs) if (num(x.id) && titledFor(s, x.title) && (!best || num(x.id) > num(best.id))) best = x;
+  return best?.id ?? p.session;
+}
+
 export interface AskOption {
   label: string;
   detail?: string;

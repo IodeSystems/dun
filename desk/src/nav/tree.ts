@@ -9,7 +9,7 @@
 
 import { sessionKey } from "../hosts";
 import type { Activity } from "../recent";
-import { shortTarget, type Move, type Plan, type StepStatus, type TrackedStep } from "../plans/plans";
+import { shortTarget, stepWorker, type Move, type Plan, type StepStatus, type TrackedStep } from "../plans/plans";
 import type { NavSession } from "./model";
 
 /** One item of a session's tree: a tracked step, or a sub-agent that works none; in an ask's tree (asktree.ts) also a stream, a chat it started in a folder of its own. */
@@ -72,9 +72,10 @@ const ref = (plan: string, step: string) => plan + "#" + step;
  * sub-agents (subs: the session's, as the side bar rows them) that work no
  * tracked step in it, each with its own plan's top tracked steps.
  */
-export function sessionTree(host: string, ids: Set<string>, plans: Plan[], subs: Pick<NavSession, "s" | "short" | "title" | "activity" | "at">[] = []): TreeItem[] {
+export function sessionTree(host: string, ids: Set<string>, plans: Plan[], subs: (Pick<NavSession, "s" | "short" | "title" | "activity" | "at"> & { l?: { title?: string } })[] = []): TreeItem[] {
   const here = plans.filter((p) => p.host === host);
   const subAt = new Map(subs.filter((x) => x.at).map((x) => [x.s.id, x.at!]));
+  const subTitles = subs.map((x) => ({ id: x.s.id, title: x.l?.title }));
   const under = new Map<string, { p: Plan; t: TrackedStep }[]>();
   for (const p of here) for (const t of p.tracked) if (t.parent) under.set(t.parent, [...(under.get(t.parent) ?? []), { p, t }]);
   const seen = new Set<string>();
@@ -83,11 +84,13 @@ export function sessionTree(host: string, ids: Set<string>, plans: Plan[], subs:
     const key = ref(p.session, t.step);
     if (seen.has(key)) return undefined; // a cycle, or reached twice: once
     seen.add(key);
-    if (t.worker) workers.add(t.worker);
+    // Who works it (plans.ts stepWorker): a step whose sub-agent ended names it by its title, not the plan's session.
+    const worker = t.worker ? stepWorker(p, p.steps?.find((x) => x.id === t.step) ?? { id: t.step, title: t.title }, subTitles) : undefined;
+    if (worker) workers.add(worker);
     const it: TreeItem = { key, kind: "step", host, title: threeWords(t.title), full: t.title, status: t.status, plan: p.session, step: t.step, children: [] };
     if (t.move) it.move = t.move;
-    if (t.worker) it.worker = t.worker;
-    if (t.worker && subAt.has(t.worker)) it.at = subAt.get(t.worker);
+    if (worker) it.worker = worker;
+    if (worker && subAt.has(worker)) it.at = subAt.get(worker);
     if (t.was) it.was = t.was;
     if (t.retargeted) it.retargeted = shortTarget(t.retargeted.from);
     it.children = (under.get(key) ?? []).map((c) => stepItem(c.p, c.t)).filter((x): x is TreeItem => !!x);

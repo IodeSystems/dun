@@ -13203,3 +13203,35 @@ listed for veto:
   show the row's name**, not "folder + three words": the host window's
   "fix fix e2e nightly" reads "fix e2e nightly". A plan's name (the
   Plans window, the switcher's Plan rows) is a plan's, not changed.
+
+## A sub-agent opens as its own tab (Carl 2026-12-28)
+
+Carl: "When clicking on a subagent/plan, it navigates me to the parent
+tab -- why can't we go into the subagent's chat as a tab?"
+
+Cause: the harness clears a step's `owner: child N` once the step's
+child ends (`internal/harness/agents.go` `stepEnded`, on close, drop or
+stop), so dund's tracked `worker` for that step is the plan's own
+session. The side bar's tree (`nav/tree.ts` `sessionTree`) opened that
+worker: the parent's window came up, and the sub-agent showed as a
+second row. The Plans window (`plans/PlansWin.tsx` `stepOpens`) opened
+nothing for a done step and the owner for a running one without
+`child N`. The ask tree found the sub-agent by its title, as the only
+surface that did.
+
+The rule: one function, `plans.ts` `stepWorker`, names who works a step
+(owner `child N`, the tracked worker when another session, the newest
+sub-agent titled for the step, else the plan's own); every step click
+goes through `store.openAgent` with it. openAgent opens a sub-agent by
+its own list row first, takes the caller's `how`, and says why when it
+can not. Decided while building, listed for veto:
+
+- **The title is the link** once `child N` is gone. dund titles a step's
+  sub-agent by the step (`hostedTitle`). Two with one title: the newest.
+  A host field naming the step on the sub-agent's row would be exact; a
+  host change, not made here.
+- **A done step opens its sub-agent** in the Plans window ("worked it");
+  a done step the plan's own session worked still opens nothing.
+- **A delegated step opens its delegate** there, as the side bar's does,
+  not the plan's owner.
+

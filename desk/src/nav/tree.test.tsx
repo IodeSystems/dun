@@ -244,6 +244,42 @@ describe("the side bar's tree", () => {
   });
 });
 
+// Carl 2026-12-28: "When clicking on a subagent/plan, it navigates me to
+// the parent tab". The harness clears a step's "child N" once its child
+// ends (internal/harness/agents.go stepEnded), so the tracked worker is the
+// plan's own session; the sub-agent titled for the step works it.
+describe("a step whose sub-agent ended", () => {
+  const title = "Hero copy for the landing page";
+  const sub: Logged = { host: "hz", agent: "dun", sessionId: "d1.2", parent: "d1", title, cwd: "/w/site", updated: new Date().toISOString(), size: 1, live: false, dund: true };
+  beforeEach(() => {
+    setPlansForTest("hz", { plans: [planRow("d1", [tr("2", title, { worker: "d1", status: "done", move: "" })], { steps: [{ id: "2", title, status: "done", needs: [] }] })], asks: [] });
+    setLoggedForTest("hz", [sub]);
+  });
+
+  it("opens the sub-agent's own tab, not its parent's, and the same one again", () => {
+    store.reopenSession(owner.key, "new"); // the parent's window is up
+    act(() => root.render(<SideNav variant="rail" />));
+    act(() => sessItem().querySelector<HTMLButtonElement>(".navTreeBtn")!.click());
+    act(() => openMore());
+    expect(names()).toEqual(["1 more", "Hero copy for"]); // the step stands for its sub-agent: one row
+    act(() => treeRows()[1].click());
+    const sessWins = () => Object.values(store.get().wins).filter((w) => w.kind === "session") as { id: string; sessionId: string }[];
+    expect(sessWins().map((w) => w.sessionId).sort()).toEqual(["d1", "d1.2"]);
+    const child = sessWins().find((w) => w.sessionId === "d1.2")!;
+    expect(wm.focusedTab(store.get().layout)).toBe(child.id); // brought up, not the parent's
+    act(() => treeRows()[1].click());
+    expect(sessWins()).toHaveLength(2);
+  });
+
+  it("is that sub-agent's in the plan window too", () => {
+    act(() => root.render(<PlansWin view={{ host: "hz", session: "d1" }} />));
+    const row = host.querySelector<HTMLElement>('.plStep[data-step="2"]')!;
+    expect(row.title).toMatch(/sub-agent 2 worked it/);
+    act(() => row.click());
+    expect(Object.values(store.get().wins)).toEqual([expect.objectContaining({ kind: "session", sessionId: "d1.2" })]);
+  });
+});
+
 describe("a plan, found and opened", () => {
   it("is a switcher row each, also one whose session no row holds; a step opened from the tree is marked", () => {
     setPlansForTest("hz", { plans: [planRow("d1", d1Tracked), planRow("d42", [], { cwd: "/w/ops", goal: "Rotate the keys" })], asks: [] });

@@ -17,6 +17,7 @@ import { folderName } from "../hosts";
 import type { Activity } from "../recent";
 import { stepsOf, type Ask, type Node, type StepView } from "../asks/model";
 import { closedLine } from "../plans/ProposalEdits";
+import { stepWorker } from "../plans/plans";
 import { threeWords, type TreeItem } from "./tree";
 
 const markOf: Record<Ask["state"], Activity> = { needs: "waiting", working: "working", planning: "plan-working", done: "done" };
@@ -93,6 +94,10 @@ export function askTree(a: Ask, asks: ReadonlyMap<string, Ask> = new Map()): Tre
         it.worker = r.id;
         if (r.cwd && r.cwd !== n.cwd) it.folder = folderName(r.cwd);
         if (!seen.has(r.id)) it.children = under(r);
+      } else if (n.plan && !r) {
+        // No chat of it in the tree (not listed yet, or gone): its address all the same (plans.ts stepWorker), so its click opens its own tab.
+        const w = stepWorker(n.plan, st);
+        if (w !== n.plan.session) it.worker = w;
       }
       const at = Math.max(r && r.id !== n.id ? timeOf(r.row?.updated) : 0, timeOf(st.started)); // its own session's update is every step's: not this one's
       if (at > 0) it.at = at;

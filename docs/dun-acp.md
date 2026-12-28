@@ -2139,14 +2139,25 @@ built in the desk for it: the prompt goes to the engine as control
 ### A sub-agent's chat
 
 (Carl 2026-12-17: every sub-agent is a full, chattable session;
-docs/sessions.md "Sub-agents are sessions".) `store.openAgent(host, id)`
-opens whoever works something by its address (`store.parseAddress`,
+docs/sessions.md "Sub-agents are sessions".) `store.openAgent(host, id,
+how)` opens whoever works something by its address (`store.parseAddress`,
 `[<agent>#]<session>[.<sub>][@<host>]`): an owner session's dund id opens
-its session; a sub-agent's own session id, `<dund id>.<n>`
-(`store.agentId(session, owner)`, from a step's `owner: child N`, or a
-tracked step's `worker`), opens that session as any session opens, on
-its parent's agent and folder: a tab on the phone, a window on the
-desktop. The old `<dund id>#<n>` opens the same session. Under dund the
+its session; a sub-agent's own session id, `<dund id>.<n>`, opens that
+session as its own tab (Carl 2026-12-28: never its parent's), by its own
+row on its host's list (its agent and folder), else on its parent's agent
+and folder; `how` is the caller's (a tab on the phone). A second click
+brings the same tab up. Neither on the desk: a toast says which and why.
+The old `<dund id>#<n>` opens the same session.
+
+Who works a step is `plans.ts stepWorker`, the one rule every surface
+(the side bar's trees, the Plans window's step rows) reads: the step's
+`owner: child N` (`<session>.<N>`, `agentId`); the tracked `worker` when
+it is another session; the newest sub-agent of the session whose title
+is the step's (dund titles a step's sub-agent by the step, hosted.go
+`hostedTitle`), since the harness clears `child N` once the step's child
+ends (`stepEnded`) and the tracked worker is then the plan's own
+session; else the plan's own session. A finished sub-agent opens its
+chat from its log. Under dund the
 sub-agent's session is hosted by its parent's engine (dund's hosted.go):
 session/load replays its own transcript, a prompt is its next message,
 an interrupt ends its turn, its questions and approvals are its own
@@ -2253,8 +2264,9 @@ across hosts as it does sessions.
   plan's top steps. A step's icon is the sessions' legend: ✓ done, the
   part ring doing, ! your move, a clock scheduled, a ring the rest. The
   word at its right is whose move it is, when it is not the agent's. A
-  click opens the chat of whoever works the item (`store.openAgent`:
-  `<parent>.<n>` for a sub-agent, else the owner's id). A step nobody works
+  click opens the chat of whoever works the item (`store.openAgent`, by
+  `stepWorker`: `<parent>.<n>` for a sub-agent, also once it ended, else
+  the owner's id), as its own tab. A step nobody works
   opens its place in the plan: the Plans window's `{host, session, step}`,
   scrolled to that step and marked.
 - **The Plans window finds a plan in three lists** (Carl 2026-12-28: a
@@ -2362,9 +2374,10 @@ across hosts as it does sessions.
   (✓ → ! … ○), the owner and the originator as links; a step whose ask
   waits on the person opens that ask in full, with its Approve, Reject and
   Withdraw (Carl 2026-12-28: "I am unable to click on things and address
-  them"); a step being worked opens its owner's session (a sub-agent's step, `owner: child N`,
-  says so in its tooltip; `store.openAgent` opens one sub-agent's chat,
-  below, for the step to use).
+  them"); a step a sub-agent works or worked opens that sub-agent's own tab
+  (`stepWorker`, below: "sub-agent N works it" or "worked it" in its
+  tooltip; `store.openAgent` opens one sub-agent's chat); another step
+  being worked opens its owner's session.
 - **The queue** (Carl 2026-12-17, docs/asks.md; the Plans window's
   `{queue: <host>\n<id>}`, `plans/QueueView.tsx`, `plans/waitqueue.ts`):
   one item at a time, full screen (zoomed on the desktop, the whole

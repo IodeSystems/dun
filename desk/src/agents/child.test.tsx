@@ -11,6 +11,7 @@ import * as store from "../store";
 import * as wm from "../wm";
 import * as child from "./child";
 import { ChildTile } from "./ChildTile";
+import { setLoggedForTest } from "../recent";
 
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
 globalThis.fetch = async () => new Response("", { status: 404 });
@@ -153,5 +154,14 @@ describe("store.openAgent", () => {
   it("says so for a session it does not know", () => {
     expect(store.openAgent("box", "nope#1")).toBe(false);
     expect(store.get().toast).toContain("not on this desk");
+    expect(store.openAgent("box", "20261228-1.4")).toBe(false);
+    expect(store.get().toast).toBe("Sub-agent 4 is not on this desk: neither it nor its parent session is on box's lists.");
+  });
+
+  it("opens a sub-agent by its own row on its host's list, its parent not on the desk", () => {
+    setLoggedForTest("box", [{ host: "box", agent: "dun", sessionId: "20261228-1.4", parent: "20261228-1", cwd: "/w/wt", updated: "2026-12-28T00:00:00Z", size: 1, live: false, dund: true }]);
+    expect(store.openAgent("box", "20261228-1.4", "tab")).toBe(true);
+    expect(Object.values(store.get().wins)).toEqual([expect.objectContaining({ kind: "session", agent: "dun", sessionId: "20261228-1.4", cwd: "/w/wt" })]);
+    setLoggedForTest("box", []);
   });
 });

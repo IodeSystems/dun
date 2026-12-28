@@ -8,7 +8,7 @@ import { agentOn, connKey, cwdKey, defaultAgentOf, hostPath, migrateWins, sessio
 import { sessionYes, startAsks } from "./agents/zdr";
 import { focusedOf, phoneNow, syncMru } from "./phone/model";
 import { onBrowserNote } from "./browser/open";
-import { applySessionsNote, dropLogged, noteLocation, patchLogged, refreshLogged } from "./recent";
+import { applySessionsNote, dropLogged, loggedNow, noteLocation, patchLogged, refreshLogged } from "./recent";
 import { modelReconnected, onModelNote, readModel } from "./model/store";
 import { liveHooks, liveRetry, liveWake, trustNote, wantsPushes } from "./model/live";
 import { GqlError, gql, hostVersions, orOld, routeShape } from "./gql/client";
@@ -43,7 +43,7 @@ import * as timings from "./debug/timings";
 import * as hostless from "./relay/app";
 import { reasonLabel, type Archived, type Reason } from "./close/close";
 import * as child from "./agents/child";
-import { plansNow, refreshPlans } from "./plans/plans";
+import { plansNow, refreshPlans, type SubTitle } from "./plans/plans";
 import type { Res } from "./artifact/res";
 import { noteOpened } from "./artifact/opened";
 
@@ -2148,15 +2148,7 @@ export const openYourAsk = (host: string, id: string, how: wm.How = "new") => op
 
 // ---- a sub-agent's chat (agents/child.ts, agents/ChildTile.tsx)
 
-/**
- * The id openAgent takes for whoever works a step: an owner session's dund
- * id, or a sub-agent's own session, "<dund id>.<n>" for child n of it (a
- * plan step's owner "child n"; docs/sessions.md "Sub-agents are sessions").
- */
-export function agentId(session: string, owner?: string): string {
-  const m = /^child (\d+)$/.exec(owner?.trim() ?? "");
-  return m ? `${session}.${m[1]}` : session;
-}
+export { agentId } from "./plans/plans";
 
 /**
  * An address, [<agent>#]<session>[.<sub>][@<host>] (proto.ParseAddress):
@@ -2190,24 +2182,35 @@ function agentSession(host: string, id: string): { agent: string; sessionId: str
   return s && { agent: s.agent, sessionId: s.id, cwd: s.cwd };
 }
 
+/** The sub-agents of dund session `session` on host, as its host lists them (recent.ts Logged.parent): plans.ts stepWorker's subs. */
+export function subAgentsOf(host: string, session: string): SubTitle[] {
+  return (loggedNow()[host] ?? []).filter((l) => l.parent === session).map((l) => ({ id: l.sessionId, title: l.title }));
+}
+
 /**
  * Opens the chat of whoever works a step (Carl 2026-12-17: a tracked step's
  * click lands in the chat of whoever works it): id is an address
- * (parseAddress), agentId's: an owner session's, or a sub-agent's own
- * session "<owner>.<n>" (the old "<owner>#<n>" too). A tab on the phone, a
- * window on the desktop. A sub-agent is a session of its own: it opens as
- * any session does, from its parent's agent and folder. False when the
- * desk does not know the session.
+ * (parseAddress), plans.ts stepWorker's: an owner session's, or a
+ * sub-agent's own session "<owner>.<n>" (the old "<owner>#<n>" too). A
+ * sub-agent is a session of its own (Carl 2026-12-28: it opens as its own
+ * tab, never its parent's): it opens by its own row on its host's list,
+ * else on its parent's agent and folder. how: as the caller opens others;
+ * a tab on the phone. False, with a toast saying why, when the desk knows
+ * neither.
  */
-export function openAgent(host: string, id: string): boolean {
+export function openAgent(host: string, id: string, how: wm.How = state.phone ? "tab" : "new"): boolean {
   const a = parseAddress(id);
   const h = a.host ?? host;
+  const own = a.parent ? (loggedNow()[h] ?? []).find((l) => l.sessionId === a.session) : undefined;
+  if (own) {
+    resumeSession(h, own.agent, own.sessionId, own.cwd, how);
+    return true;
+  }
   const s = agentSession(h, a.parent ?? a.session);
   if (!s) {
-    toast("That session is not on this desk's hosts.");
+    toast(a.parent ? `Sub-agent ${a.sub} is not on this desk: neither it nor its parent session is on ${h}'s lists.` : "That session is not on this desk's hosts.");
     return false;
   }
-  const how: wm.How = state.phone ? "tab" : "new";
   resumeSession(h, s.agent, a.parent ? a.session : s.sessionId, s.cwd, how);
   return true;
 }

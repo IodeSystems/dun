@@ -18,7 +18,7 @@ import { useLiving, watchOf } from "./living";
 import { PlanArtifacts, StepWatch } from "./Living";
 import { useModels } from "../model/store";
 import { planInModel } from "../model/asks";
-import { askMissing, asksOf, MARK_GLYPH, markOf, planName, runText, spendText, stateOf, usePlans, xLabel, xWaiting, type Plan, type PlanAsk, type PlanSession } from "./plans";
+import { askMissing, asksOf, MARK_GLYPH, markOf, planName, runText, spendText, stateOf, usePlans, stepWorker, xLabel, xWaiting, type Plan, type PlanAsk, type PlanSession } from "./plans";
 import "./plans.css";
 import { YourAsksView } from "../yourasks/YourAsksView";
 import { AskItemView } from "../yourasks/AskItemView";
@@ -149,24 +149,33 @@ function PlanView({ p, asks, at }: { p: Plan; asks: PlanAsk[]; at?: string }) {
 /**
  * Whom a step's row opens: a step whose ask waits on the person, that ask
  * in full (its Approve, Reject and Withdraw; Carl 2026-12-28: "I am unable
- * to click on things and address them"); a step being worked, its worker's
- * session: the owner's, or a sub-agent's own, "child N" of the owner's
- * engine, the session "<owner>.<N>" (store.openAgent: the window every way
- * to it opens; docs/sessions.md "Sub-agents are sessions"). Nothing for the
- * rest (a need on another plan's step is its own link).
+ * to click on things and address them"); a step a sub-agent or another
+ * session works or worked (plans.ts stepWorker: "child N", the tracked
+ * worker, the sub-agent titled for it once "child N" is cleared), that
+ * session's own tab (store.openAgent; Carl 2026-12-28: a sub-agent opens as
+ * its own tab, not its parent's); a step being worked by the plan's own
+ * session, that session. Nothing for the rest (a need on another plan's
+ * step is its own link). subs: the session's sub-agents (store.subAgentsOf).
  */
-export function stepOpens(p: Plan, s: { id?: string; status: string; owner?: string }, asks: PlanAsk[] = []): { open: () => void; tip: string } | undefined {
+export function stepOpens(
+  p: Plan,
+  s: { id?: string; title?: string; status: string; owner?: string },
+  asks: PlanAsk[] = [],
+  subs = store.subAgentsOf(p.host, p.session),
+): { open: () => void; tip: string } | undefined {
   const ask = s.id ? asks.find((a) => a.host === p.host && a.session === p.session && a.step === s.id && !a.status) : undefined;
   if (ask) return { open: () => store.openAskFull(p.host, ask.id), tip: "waits on you: open it to answer" };
+  const w = stepWorker(p, s, subs);
+  const how = () => (store.get().phone ? "tab" : "new");
+  const ran = s.status === "doing" || s.status === "done" || s.status === "dropped";
+  if (w !== p.session && ran) {
+    const n = w.startsWith(p.session + ".") ? w.slice(p.session.length + 1) : "";
+    const who = n ? `sub-agent ${n}` : "its owner";
+    return { open: () => void store.openAgent(p.host, w, how()), tip: `${who} ${s.status === "doing" ? "works" : "worked"} it: open its session` };
+  }
   if (s.status !== "doing") return undefined;
-  const child = s.owner?.startsWith("child ") ? s.owner.slice(6) : "";
-  if (child)
-    return {
-      open: () => void store.openAgent(p.host, store.agentId(p.session, s.owner)),
-      tip: `sub-agent ${child} works it: open its session`,
-    };
   return {
-    open: () => openPlanSession(p.host, p, store.get().phone ? "tab" : "new"),
+    open: () => openPlanSession(p.host, p, how()),
     tip: "the owner works it: open its session",
   };
 }

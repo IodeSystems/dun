@@ -57,7 +57,7 @@ export function useTreeOpen(key: string): boolean {
 export function openItem(it: TreeItem, how: "new" | "tab" | "right" | "down" = "new") {
   const go = treeOpens(it);
   if (!go) return;
-  if ("agent" in go) store.openAgent(it.host, go.agent);
+  if ("agent" in go) store.openAgent(it.host, go.agent, how);
   else store.openPlans({ host: it.host, session: go.plan, step: go.step }, how);
 }
 
