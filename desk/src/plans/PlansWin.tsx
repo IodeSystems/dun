@@ -77,7 +77,7 @@ function PlanView({ p, asks, at }: { p: Plan; asks: PlanAsk[]; at?: string }) {
           const m = markOf(s);
           const x = m === "todo" || (m === "other" && s.blockedBy?.startsWith('"')) ? xWaiting(s) : undefined;
           const w = watchOf(items, s.id);
-          const go = stepOpens(p, s);
+          const go = stepOpens(p, s, asks);
           const tip = [go?.tip, s.reason, s.readyWhen && "ready when " + s.readyWhen].filter(Boolean).join(" · ") || undefined;
           return (
             <Fragment key={s.id}>
@@ -128,13 +128,17 @@ function PlanView({ p, asks, at }: { p: Plan; asks: PlanAsk[]; at?: string }) {
 }
 
 /**
- * Whom a step's row opens: a step being worked, its worker's session: the
- * owner's, or a sub-agent's own, "child N" of the owner's engine, the
- * session "<owner>.<N>" (store.openAgent: the window every way to it
- * opens; docs/sessions.md "Sub-agents are sessions"). Nothing for the
+ * Whom a step's row opens: a step whose ask waits on the person, that ask
+ * in full (its Approve, Reject and Withdraw; Carl 2026-12-28: "I am unable
+ * to click on things and address them"); a step being worked, its worker's
+ * session: the owner's, or a sub-agent's own, "child N" of the owner's
+ * engine, the session "<owner>.<N>" (store.openAgent: the window every way
+ * to it opens; docs/sessions.md "Sub-agents are sessions"). Nothing for the
  * rest (a need on another plan's step is its own link).
  */
-export function stepOpens(p: Plan, s: { status: string; owner?: string }): { open: () => void; tip: string } | undefined {
+export function stepOpens(p: Plan, s: { id?: string; status: string; owner?: string }, asks: PlanAsk[] = []): { open: () => void; tip: string } | undefined {
+  const ask = s.id ? asks.find((a) => a.host === p.host && a.session === p.session && a.step === s.id && !a.status) : undefined;
+  if (ask) return { open: () => store.openAskFull(p.host, ask.id), tip: "waits on you: open it to answer" };
   if (s.status !== "doing") return undefined;
   const child = s.owner?.startsWith("child ") ? s.owner.slice(6) : "";
   if (child)

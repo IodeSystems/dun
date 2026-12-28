@@ -2289,8 +2289,10 @@ across hosts as it does sessions.
   waiting sessions' rows. A row opens the queue at it. "Tasks" lists each
   open plan: the folder and a short title, "4/9", and "N asks" in the
   wait colour. A plan opens its view: the steps with their marks
-  (✓ → ! … ○), the owner and the originator as links; a step being
-  worked opens its owner's session (a sub-agent's step, `owner: child N`,
+  (✓ → ! … ○), the owner and the originator as links; a step whose ask
+  waits on the person opens that ask in full, with its Approve, Reject and
+  Withdraw (Carl 2026-12-28: "I am unable to click on things and address
+  them"); a step being worked opens its owner's session (a sub-agent's step, `owner: child N`,
   says so in its tooltip; `store.openAgent` opens one sub-agent's chat,
   below, for the step to use).
 - **The queue** (Carl 2026-12-17, docs/asks.md; the Plans window's
