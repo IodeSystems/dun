@@ -13572,3 +13572,29 @@ what" has the flow, each step's property and the diff.
 - **Accepted:** a page can send a browser to a system's address with
   `scan=1` and so join it with no press: only a system whose code the
   page has, at another origin, approved by that system's owner.
+
+## A default sandbox beside the minimum (2026-12-28)
+
+Carl: "system/host settings should have default isolation". A new
+session's sandbox started at the minimum; there was no default apart
+from the floor.
+
+- **Settings**: `sandbox.default` (the system's), `sandbox.default.<host
+  id[:16]>` (the host's), stamps like the minimum's, op `set`, approved
+  as every system setting is. `internal/sandbox` reads them
+  (`DefaultOf`), beside the minimum: one owner.
+- **Resolution** (`sandbox.Start`): the host's default, else the
+  system's, else the effective minimum. A default looser than either
+  minimum gives the minimum. An unreadable default is skipped: the
+  minimum still binds, so failing open on a default loosens nothing.
+- **A starting point, not a floor.** A named sandbox wins. Looser than
+  the default, at or above the minimum: nothing asked. Below the
+  minimum: asked, as before.
+- **Where**: only where the minimum filled in a sandbox before, the
+  gateway's `session/new`. Sub-agents and plan owners keep inheriting
+  their parent's. `dun` without `--sandbox`, a bare `dun acp` and
+  dund's own starts read no system settings today; they stay as they
+  were (none, or the session's kept sandbox).
+- **Empty is unset**: a host cannot set `none` over a system's default.
+  Rejected: a "none" value distinct from unset; no one asked for it, and
+  it adds a third state to every reader.

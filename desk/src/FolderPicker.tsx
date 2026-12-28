@@ -114,8 +114,9 @@ function Picker({ r }: { r: PickRequest }) {
   const [q, setQ] = useState<string | null>(null);
   const [sel, setSel] = useState(0);
   const [busy, setBusy] = useState(false);
-  // The sandbox (sandbox.ts): dun's sessions only; the host's
-  // minimum by default; one below it is confirmed before the start. An
+  // The sandbox (sandbox.ts): dun's sessions only; the host's default
+  // (start: else its minimum) first; one below the minimum is confirmed
+  // before the start. An
   // agent other than dun carries none: under a minimum its start is
   // confirmed so too, and it is asked about without zero data retention
   // (agents/zdr.ts) unless blessed; both at once are one approval.
@@ -169,7 +170,7 @@ function Picker({ r }: { r: PickRequest }) {
       live = false;
     };
   }, [r.host, r.mark]);
-  const chosen = sandbox ?? (sbx ? nameOf(sbx.effective) : NONE);
+  const chosen = sandbox ?? (sbx ? nameOf(sbx.start) : NONE);
   // How it runs (profile, outbox, sandbox): refinements of the start, folded
   // under one line that says what they are now; the folder and Start are the
   // thing in focus (docs/decisions.md "What opens"; the walks stopped at
@@ -332,7 +333,7 @@ function Picker({ r }: { r: PickRequest }) {
             </label>
           )}
           {!r.mark && isDun && sbx && (
-            <label className="pkAgent" title="Its sandbox: agentkit's. The host's minimum by default; one below it is confirmed with your passkey or code.">
+            <label className="pkAgent" title="Its sandbox: agentkit's. The host's default first, else its minimum; one below the minimum is confirmed with your passkey or code.">
               <span className="sr">Sandbox</span>
               <select
                 className="agSelect"
@@ -346,11 +347,11 @@ function Picker({ r }: { r: PickRequest }) {
                 {[NONE, ...NAMES].map((n) => (
                   <option key={n} value={n}>
                     sandbox: {n === NONE ? "none" : n}
-                    {n === nameOf(sbx.effective) && n !== NONE ? " — minimum" : ""}
+                    {n === nameOf(sbx.effective) && n !== NONE ? " — minimum" : n === nameOf(sbx.start) && n !== NONE ? " — default" : ""}
                   </option>
                 ))}
               </select>
-              <span className="pkWhy">Its sandbox: agentkit's. The host's minimum by default; one below it is confirmed with your passkey or code.</span>
+              <span className="pkWhy">Its sandbox: agentkit's. The host's default first, else its minimum; one below the minimum is confirmed with your passkey or code.</span>
             </label>
           )}
             </>

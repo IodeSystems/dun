@@ -16,7 +16,7 @@ import { b64 } from "../relay/bytes";
 import { approvalAsk, approveRun, approveSplitRun, askRun, denyRun, fingerprintWords, hardeningLines, heldBy, isolationWords, keypartLines, relinkCommand, removeHelperCommand, runDetail, runWords, signedWords, trustState, type TrustAnswer, type TrustRun } from "./hostsec";
 import { setUpSplit, type Made } from "../relay/keypartflow";
 import type { KPRecord } from "../relay/keypart";
-import { NAMES, NONE, nameOf, minimumAsk, type Sandboxes } from "../sandbox";
+import { NAMES, NONE, belowMinimumWords, defaultAsk, nameOf, minimumAsk, type Sandboxes } from "../sandbox";
 import { onTrust } from "../model/live";
 import "./hostwin.css";
 
@@ -288,21 +288,33 @@ export function ApproveRun({ host, subject, run, onDone }: { host: string; subje
 
 /** The sessions' sandboxes (sandbox.ts): agentkit's, the
  *  minimum (the system's and this host's: the stricter applies), the
- *  sessions running looser than it and who confirmed each; Set the
- *  minimum… is a system change, approved. */
+ *  default (this host's, else the system's; never below the minimum), the
+ *  sessions running looser than the minimum and who confirmed each; Set
+ *  the minimum… and Set the default… are system changes, approved. */
 function SandboxesSection({ host, p, onSet }: { host: string; p: Sandboxes; onSet: () => void }) {
-  const [editing, setEditing] = useState(false);
+  const [editing, setEditing] = useState<"minimum" | "default" | null>(null);
   const [which, setWhich] = useState<"system" | "host">("host");
   const [to, setTo] = useState<string>(NONE);
   const eff = nameOf(p.effective);
   const at = relayApp.hostByLabel(host)?.ref.mailbox ?? host;
-  const cur = which === "system" ? nameOf(p.minimum.system) : nameOf(p.minimum.host);
+  const set = editing === "default" ? p.default : p.minimum;
+  const cur = which === "system" ? nameOf(set.system) : nameOf(set.host);
+  const hasDefault = !!p.subjects.hostDefault;
+  const below = hasDefault ? belowMinimumWords(p) : "";
+  const edit = (k: "minimum" | "default") => (setEditing(k), setTo(NONE));
   return (
     <Section name="Sandboxes" count={p.sessions.length} open={false}>
       <li className="hwM">
         minimum {eff} · the system's {nameOf(p.minimum.system)} · {host}'s {nameOf(p.minimum.host)}
       </li>
       {p.minimum.error && <li className="hostErr small">A minimum could not be read ({p.minimum.error}): every session start asks you.</li>}
+      {hasDefault && (
+        <li className="hwM">
+          default {nameOf(p.start)} · the system's {nameOf(p.default.system)} · {host}'s {nameOf(p.default.host)}
+        </li>
+      )}
+      {below && <li className="hwM">{below}</li>}
+      {p.default.error && <li className="hostErr small">A default could not be read ({p.default.error}): new sessions start at the minimum.</li>}
       <li className="hwM" title={p.sandboxes.map((s) => `${s.name}@${s.revision} sha256:${s.hash}`).join("\n")}>
         {p.sandboxes.map((s) => s.name).join(" · ")}
         {p.sandboxes[0] ? ` (agentkit ${p.sandboxes[0].revision})` : ""}
@@ -324,27 +336,48 @@ function SandboxesSection({ host, p, onSet }: { host: string; p: Sandboxes; onSe
       ) : editing ? (
         <div className="nhForm">
           <span className="msButtons">
-            <select value={which} onChange={(e) => setWhich(e.target.value as "system" | "host")} aria-label="Whose minimum">
-              <option value="host">{host}'s minimum</option>
-              <option value="system">the system's minimum</option>
+            <select value={which} onChange={(e) => setWhich(e.target.value as "system" | "host")} aria-label={editing === "default" ? "Whose default" : "Whose minimum"}>
+              <option value="host">
+                {host}'s {editing}
+              </option>
+              <option value="system">the system's {editing}</option>
             </select>
-            <select value={to} onChange={(e) => setTo(e.target.value)} aria-label="Minimum sandbox">
+            <select value={to} onChange={(e) => setTo(e.target.value)} aria-label={editing === "default" ? "Default sandbox" : "Minimum sandbox"}>
               {[NONE, ...NAMES].map((n) => (
                 <option key={n} value={n}>
-                  {n === NONE ? "no minimum" : n}
+                  {n === NONE ? `no ${editing}` : n}
                 </option>
               ))}
             </select>
           </span>
-          <Approve ask={() => (to !== cur ? minimumAsk(p, which, to) : null)} action="Set it" at={at} disabled={to === cur} onCancel={() => setEditing(false)} onDone={() => (setEditing(false), onSet())} autoFocus={false}>
-            <p>
-              {which === "system" ? "Every host's sessions" : `${host}'s sessions`} start at {to === NONE ? "no sandbox" : to} or stricter; a looser one is confirmed with your passkey or code. It goes to History.
-            </p>
+          <Approve
+            ask={() => (to === cur ? null : editing === "default" ? defaultAsk(p, which, to) : minimumAsk(p, which, to))}
+            action="Set it"
+            at={at}
+            disabled={to === cur}
+            onCancel={() => setEditing(null)}
+            onDone={() => (setEditing(null), onSet())}
+            autoFocus={false}
+          >
+            {editing === "default" ? (
+              <p>
+                {which === "system" ? "Every host's new sessions" : `${host}'s new sessions`} that name no sandbox start at {to === NONE ? (which === "host" ? "the system's default, else the minimum" : "the minimum") : `${to}, or the minimum when ${to} is below it`}. A pick looser than the default, at or above the minimum, asks nothing. It goes to History.
+              </p>
+            ) : (
+              <p>
+                {which === "system" ? "Every host's sessions" : `${host}'s sessions`} start at {to === NONE ? "no sandbox" : to} or stricter; a looser one is confirmed with your passkey or code. It goes to History.
+              </p>
+            )}
           </Approve>
         </div>
       ) : (
         <span className="msButtons">
-          <button className="hwQuiet" onClick={() => setEditing(true)}>
+          {hasDefault && (
+            <button className="hwQuiet" onClick={() => edit("default")}>
+              Set the default…
+            </button>
+          )}
+          <button className="hwQuiet" onClick={() => edit("minimum")}>
             Set the minimum…
           </button>
         </span>

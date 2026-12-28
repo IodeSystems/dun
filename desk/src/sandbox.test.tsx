@@ -21,13 +21,14 @@ const answer = (min = "secure") => ({
   sessions: [],
 });
 let approveProps: any;
+let served: any = null; // the host's answer, when a test sets one
 vi.mock("./net", () => ({
   gwSocket: () => {
     throw new Error("no sockets here");
   },
   gwFetch: async (path: string) => {
     const json = (j: unknown) => new Response(JSON.stringify(j), { status: 200 });
-    if (path === "/h/box/host/sandboxes") return json(answer());
+    if (path === "/h/box/host/sandboxes") return json(served ?? answer());
     if (path.startsWith("/h/box/fs/dirs")) return json({ entries: [], files: 0 });
     return new Response("not here", { status: 404 });
   },
@@ -50,7 +51,13 @@ vi.mock("./relay/app", async (orig) => ({ ...(await orig<any>()), hostByLabel: (
 
 const store = await import("./store");
 const picker = await import("./FolderPicker");
-const { loosenAsk, loosens, minimumAsk, needsConfirm, startMeta, toSandboxes, sessionSandbox } = await import("./sandbox");
+const { belowMinimumWords, defaultAsk, loosenAsk, loosens, minimumAsk, needsConfirm, startMeta, toSandboxes, sessionSandbox } = await import("./sandbox");
+const withDefault = (host: string, start: string) => ({
+  ...answer(),
+  default: { system: stamp("balanced"), host: host ? stamp(host) : { name: "", revision: "", hash: "" } },
+  start: stamp(start),
+  subjects: { ...answer().subjects, systemDefault: "sandbox.default", hostDefault: "sandbox.default.h" },
+});
 const { weightOf } = await import("./tiles/composer");
 const { layoutConfig } = await import("./forms/settings");
 
@@ -73,6 +80,20 @@ describe("sandboxes' words and changes", () => {
     expect(m.subject).toBe("sandbox.minimum");
     expect(JSON.parse(atob(m.value!))).toEqual(stamp("paranoid"));
     expect(minimumAsk(p, "host", "none").value).toBe("");
+  });
+  it("sets a default as the stamp; says when the default is below the minimum; a host before defaults starts at the minimum", () => {
+    const p = toSandboxes(withDefault("paranoid", "paranoid"));
+    expect(p.start.name).toBe("paranoid");
+    const d = defaultAsk(p, "host", "paranoid");
+    expect(d).toMatchObject({ op: "set", subject: "sandbox.default.h" });
+    expect(JSON.parse(atob(d.value!))).toEqual(stamp("paranoid"));
+    expect(defaultAsk(p, "system", "none")).toMatchObject({ subject: "sandbox.default", value: "" });
+    expect(belowMinimumWords(p)).toBe("");
+    expect(belowMinimumWords(toSandboxes(withDefault("open", "secure")))).toBe("Below this host's minimum (secure): new sessions start at secure.");
+    expect(belowMinimumWords(toSandboxes(withDefault("", "secure")))).toBe("Below this host's minimum (secure): new sessions start at secure."); // the system's balanced
+    const before = toSandboxes(answer());
+    expect(before.start.name).toBe("secure");
+    expect(before.subjects.hostDefault).toBe("");
   });
   it("a host from before 2026-12-17 (its answer's profiles) is sent the old keys", () => {
     const { sandboxes, ...rest } = answer();
@@ -112,6 +133,7 @@ describe("New session's sandbox", () => {
   const button = (text: string) => [...el.querySelectorAll("button")].find((b) => b.textContent?.trim() === text);
   beforeEach(() => {
     approveProps = null;
+    served = null;
     store.set({ host: "box", hosts: [{ name: "box", reachable: true, home: "/home/c", agents: [{ name: "dun", running: true, kind: "dun", default: true }] } as any], sessions: {}, wins: {}, phone: false, conns: {} });
     el = document.createElement("div");
     document.body.appendChild(el);
@@ -163,6 +185,46 @@ describe("New session's sandbox", () => {
     await act(async () => button("Start at open")!.click());
     await flush();
     expect(start).toHaveBeenCalledWith("box", "dun", "/home/c/src", "new", { sandbox: "open", sandboxApproval: v.request });
+  });
+
+  it("starts at the host's default; looser than it, at the minimum, starts at once", async () => {
+    served = withDefault("paranoid", "paranoid");
+    const start = vi.spyOn(store, "startSession").mockResolvedValue(undefined);
+    await act(async () => root.render(<picker.FolderPicker />));
+    await act(async () => picker.pickFolder({ host: "box", agent: "dun", cwd: "/home/c/src" }));
+    await flush();
+    showHow();
+    const sel = el.querySelector('select[aria-label="Sandbox"]') as HTMLSelectElement;
+    expect(sel.value).toBe("paranoid");
+    const words = [...sel.options].map((o) => o.textContent);
+    expect(words).toContain("sandbox: paranoid — default");
+    expect(words).toContain("sandbox: secure — minimum");
+    await act(async () => {
+      sel.value = "secure";
+      sel.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    await act(async () => button("Start session here")!.click());
+    await flush();
+    expect(approveProps).toBeNull();
+    expect(start).toHaveBeenCalledWith("box", "dun", "/home/c/src", "new", { sandbox: "secure" });
+  });
+
+  it("under a default, a pick below the minimum still confirms first", async () => {
+    served = withDefault("paranoid", "paranoid");
+    const start = vi.spyOn(store, "startSession").mockResolvedValue(undefined);
+    await act(async () => root.render(<picker.FolderPicker />));
+    await act(async () => picker.pickFolder({ host: "box", agent: "dun", cwd: "/home/c/src" }));
+    await flush();
+    showHow();
+    const sel = el.querySelector('select[aria-label="Sandbox"]') as HTMLSelectElement;
+    await act(async () => {
+      sel.value = "balanced";
+      sel.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    await act(async () => button("Start session here")!.click());
+    await flush();
+    expect(start).not.toHaveBeenCalled();
+    expect(approveProps.action).toBe("Start at balanced");
   });
 
   it("a stricter one starts at once", async () => {

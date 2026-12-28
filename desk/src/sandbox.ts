@@ -2,8 +2,10 @@
 // one of agentkit's (open, loose, balanced, secure, paranoid, weakest
 // first), or none: agentkit calls them isolation profiles, dun sandboxes
 // ("profile" is the work-style profile, profile.ts). A host says the
-// sandboxes, the system's and its own minimum (the stricter applies) and
-// the sessions running looser than it (GET /h/<host>/host/sandboxes). A
+// sandboxes, the system's and its own minimum (the stricter applies), the
+// system's and its own default (the host's, else the system's, else the
+// minimum; the minimum when the default is below it: start) and the
+// sessions running looser than the minimum (GET /h/<host>/host/sandboxes). A
 // start below the minimum, or a running session widened, goes only with
 // the person's confirmation: a system change (op set, the host's loosen
 // subject) approved with the passkey or the code (relay/Approve.tsx), whose
@@ -41,7 +43,12 @@ export interface Sandboxes {
   sandboxes: Stamp[];
   minimum: { system: Stamp; host: Stamp; error?: string };
   effective: Stamp;
-  subjects: { system: string; host: string; loosen: string };
+  /** The system's and the host's default; error: one could not be read (it is skipped). */
+  default: { system: Stamp; host: Stamp; error?: string };
+  /** What a new session that names no sandbox starts at: the default, else the minimum. A host from before defaults: effective. */
+  start: Stamp;
+  /** The system settings; systemDefault and hostDefault "" on a host from before defaults. */
+  subjects: { system: string; host: string; loosen: string; systemDefault: string; hostDefault: string };
   /** The host is in a system: a loosening can be confirmed. */
   system: boolean;
   sessions: SandboxRow[];
@@ -62,7 +69,15 @@ export function toSandboxes(j: any): Sandboxes {
     sandboxes: arr(old ? j?.profiles : j?.sandboxes).map(stamp).filter((s: Stamp) => s.name),
     minimum: { system: stamp(j?.minimum?.system), host: stamp(j?.minimum?.host), error: typeof j?.minimum?.error === "string" && j.minimum.error ? j.minimum.error : undefined },
     effective: stamp(j?.effective),
-    subjects: { system: j?.subjects?.system ?? "", host: j?.subjects?.host ?? "", loosen: j?.subjects?.loosen ?? "" },
+    default: { system: stamp(j?.default?.system), host: stamp(j?.default?.host), error: typeof j?.default?.error === "string" && j.default.error ? j.default.error : undefined },
+    start: stamp(j?.start?.name ? j.start : j?.effective),
+    subjects: {
+      system: j?.subjects?.system ?? "",
+      host: j?.subjects?.host ?? "",
+      loosen: j?.subjects?.loosen ?? "",
+      systemDefault: j?.subjects?.systemDefault ?? "",
+      hostDefault: j?.subjects?.hostDefault ?? "",
+    },
     system: !!j?.system,
     sessions: arr(j?.sessions)
       .filter((r: any) => r && typeof r.session === "string")
@@ -80,7 +95,7 @@ export async function sandboxesOf(host: string): Promise<Sandboxes | null> {
   return toSandboxes(await r.json());
 }
 
-/** What a session/new carries in _meta.dun for its sandbox: name (undefined: the host's minimum) and the person's confirmation, in the keys p's host reads. */
+/** What a session/new carries in _meta.dun for its sandbox: name (undefined: the host's default, else its minimum) and the person's confirmation, in the keys p's host reads. */
 export function startMeta(p: Sandboxes | null, name?: string, approval?: string): { sandbox?: string; sandboxApproval?: string; profile?: string; profileApproval?: string } {
   const [k, ka] = p?.old ? (["profile", "profileApproval"] as const) : (["sandbox", "sandboxApproval"] as const);
   return { ...(name !== undefined ? { [k]: name } : {}), ...(approval ? { [ka]: approval } : {}) };
@@ -143,9 +158,28 @@ export function loosenAsk(p: Sandboxes, l: Loosening): Ask {
 
 /** The system change that sets a minimum (the system's or the host's subject); none clears it. */
 export function minimumAsk(p: Sandboxes, which: "system" | "host", name: string): Ask {
+  return stampAsk(p, which === "system" ? p.subjects.system : p.subjects.host, name);
+}
+
+/** The system change that sets a default (the system's or the host's subject); none clears it. */
+export function defaultAsk(p: Sandboxes, which: "system" | "host", name: string): Ask {
+  return stampAsk(p, which === "system" ? p.subjects.systemDefault : p.subjects.hostDefault, name);
+}
+
+/** op set of subject to name's stamp, "" for none. */
+function stampAsk(p: Sandboxes, subject: string, name: string): Ask {
   const s = p.sandboxes.find((x) => x.name === name);
-  const subject = which === "system" ? p.subjects.system : p.subjects.host;
   return { op: "set", subject, value: s ? b64(utf8(JSON.stringify(s))) : "" };
+}
+
+/** The default that applies (the host's, else the system's), "" when neither is set. */
+export const defaultName = (p: Sandboxes) => p.default.host.name || p.default.system.name;
+
+/** The default row's words when the default is below the minimum (new sessions start at the minimum then), "" otherwise. */
+export function belowMinimumWords(p: Sandboxes): string {
+  const d = defaultName(p);
+  if (!d || d === nameOf(p.start)) return "";
+  return `Below this host's minimum (${nameOf(p.effective)}): new sessions start at ${nameOf(p.start)}.`;
 }
 
 /** The words of a loosening, for the person approving it. */

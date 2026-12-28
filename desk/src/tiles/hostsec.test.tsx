@@ -101,7 +101,9 @@ const separate = () => ({
     sandboxes: ["open", "loose", "balanced", "secure", "paranoid"].map((name) => ({ name, revision: "v0.51", hash: name + "-hash" })),
     minimum: { system: { name: "balanced", revision: "v0.51", hash: "balanced-hash" }, host: { name: "secure", revision: "v0.51", hash: "secure-hash" } },
     effective: { name: "secure", revision: "v0.51", hash: "secure-hash" },
-    subjects: { system: "sandbox.minimum", host: "sandbox.minimum.0123456789abcdef", loosen: "sandbox.loosen.0123456789abcdef" },
+    default: { system: { name: "", revision: "", hash: "" }, host: { name: "loose", revision: "v0.51", hash: "loose-hash" } },
+    start: { name: "secure", revision: "v0.51", hash: "secure-hash" },
+    subjects: { system: "sandbox.minimum", host: "sandbox.minimum.0123456789abcdef", loosen: "sandbox.loosen.0123456789abcdef", systemDefault: "sandbox.default", hostDefault: "sandbox.default.0123456789abcdef" },
     system: true,
     sessions: [{ agent: "dun", session: "s1", title: "fix the parser", sandbox: "open", below: true, by: "laptop", method: "passkey" }],
   },
@@ -207,6 +209,28 @@ describe("a host's Security window", () => {
     expect(JSON.parse(atob(ask.value))).toEqual({ name: "paranoid", revision: "v0.51", hash: "paranoid-hash" });
     const bs = [...sec("Sandboxes").querySelectorAll(".approve button")].map((b) => b.textContent);
     expect(bs[bs.length - 1]).toBe("Set it"); // the action on the right
+  });
+
+  it("shows the default beside the minimum, says when it is below it, and sets it as an approved system change", async () => {
+    await show();
+    await open("Sandboxes");
+    const t = sec("Sandboxes").textContent!;
+    expect(t).toContain("default secure · the system's none · box's loose");
+    expect(t).toContain("Below this host's minimum (secure): new sessions start at secure.");
+    expect(t).toContain("Not enforced yet");
+    await act(async () => button("Set the default…")!.click());
+    const sel = sec("Sandboxes").querySelector('select[aria-label="Default sandbox"]') as HTMLSelectElement;
+    await act(async () => {
+      sel.value = "paranoid";
+      sel.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    expect(sec("Sandboxes").textContent).toContain("A pick looser than the default, at or above the minimum, asks nothing.");
+    const ask = await approveProps.ask();
+    expect(ask.op).toBe("set");
+    expect(ask.subject).toBe("sandbox.default.0123456789abcdef");
+    expect(JSON.parse(atob(ask.value))).toEqual({ name: "paranoid", revision: "v0.51", hash: "paranoid-hash" });
+    const bs = [...sec("Sandboxes").querySelectorAll(".approve button")].map((b) => b.textContent);
+    expect(bs[bs.length - 1]).toBe("Set it");
   });
 
   it("asks for a folder, says a refusal, and approves a pending run at that host: the system's approval, then this device's signature", async () => {

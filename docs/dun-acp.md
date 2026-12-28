@@ -8329,8 +8329,8 @@ runs as one at `none` (aw4 i_1ma0752xe41bskdabrzvcm). The Security window
 says so.
 
 - **Choosing one.** A session's sandbox is chosen when it starts: the
-  desk's New session (a select beside the agent, dun agents only, the
-  host's minimum by default), `dun --sandbox secure` (or
+  desk's New session (a select beside the agent, dun agents only,
+  starting at the host's default: "The default"), `dun --sandbox secure` (or
   `secure@v0.51`; `--profile secure`, its flag before 2026-12-17, is still
   read as it), an editor's `session/new` with `_meta: {"dun": {"sandbox":
   "secure"}}` (the bridge adds `--sandbox` to the engine's flags; a
@@ -8369,6 +8369,30 @@ says so.
   the ladder picks, the later revision). A
   setting this release cannot read (an unknown revision, another hash)
   fails closed: every start is asked.
+- **The default.** The system and each host may set one too (Carl
+  2026-12-28: "system/host settings should have default isolation"):
+  approved system settings (op `set`), `sandbox.default` (the system's)
+  and `sandbox.default.<host id[:16]>` (the host's), each a stamp in JSON
+  (empty: unset). Setting one needs the same approval as the minimum: a
+  passkey or the authenticator's code, kept in History. A new root
+  session that names no sandbox starts at the host's default, else the
+  system's, else the minimum (the rule before defaults:
+  `sandbox.Start`); the gateway fills in `_meta.dun.sandbox`. A default
+  looser than either minimum gives the minimum, and the Security window
+  says so ("Below this host's minimum (secure): new sessions start at
+  secure"). A host's default cannot be `none` over a system's: empty is
+  unset, so the system's applies. A default this release cannot read is
+  skipped (the minimum still binds) and the Security window says why.
+  The default is a starting point, not a floor: a named sandbox wins; one
+  looser than the default but at or above the minimum asks nothing; one
+  below the minimum is asked, as before. It applies where the minimum
+  fills in a sandbox: a `session/new` through the gateway (the desk's New
+  session, an editor on dun-acp). It does not apply to a sub-agent or a
+  plan owner (each starts at its parent's, or stricter), a review (secure,
+  or the minimum when stricter), `dun` run by a person without
+  `--sandbox`, an editor on a bare `dun acp`, or a session dund starts on
+  its own: none of these reads the system's settings today (they start at
+  none, or the session's kept sandbox, as before).
 - **Tightening is free; loosening is confirmed.** A start below the
   minimum, or widening a running session (to anything looser than it
   runs at, minimum or not), goes only with the person's confirmation: a
@@ -8438,19 +8462,25 @@ says so.
 {"sandboxes": [{"name": "open", "revision": "v0.51", "hash": "…"}, …],
  "minimum": {"system": {…}, "host": {…}, "error": ""},
  "effective": {"name": "secure", …},
- "subjects": {"system": "sandbox.minimum", "host": "sandbox.minimum.0123…", "loosen": "sandbox.loosen.0123…"},
+ "default": {"system": {…}, "host": {…}, "error": ""},
+ "start": {"name": "paranoid", …},
+ "subjects": {"system": "sandbox.minimum", "host": "sandbox.minimum.0123…", "loosen": "sandbox.loosen.0123…",
+              "systemDefault": "sandbox.default", "hostDefault": "sandbox.default.0123…"},
  "system": true,
  "sessions": [{"agent", "session", "title", "sandbox": "open", "below": true,
                "external": false, "by": "laptop", "method": "passkey", "at": "…"}]}
 ```
 
 A session row's `external` is an agent other than dun (`sandbox` is then
-`none`).
+`none`). `start` is what a new session that names none starts at
+(`sandbox.Start`). A host from before defaults has no `default`,
+`start` or default subjects: the desk starts at `effective` and shows no
+default.
 
 ### The desk
 
-- **New session**: the sandbox select beside the agent ("secure —
-  minimum"); a pick below the minimum shows the confirmation under the
+- **New session**: the sandbox select beside the agent, starting at
+  `start` ("paranoid — default", "secure — minimum"); a pick below the minimum shows the confirmation under the
   header (Cancel left, "Start at open" right), then starts. An agent
   other than dun has no select; under a minimum its start shows the same
   confirmation ("Start with no sandbox"), and when it is asked about
@@ -8466,7 +8496,10 @@ A session row's `external` is an agent other than dun (`sandbox` is then
   stamps in the title), the sessions looser than the minimum or widened,
   each with who confirmed it (or "not confirmed: started before the
   minimum"), "Not enforced yet", and Set the minimum… (whose: the host's
-  or the system's; to what; approved).
+  or the system's; to what; approved). Beside the minimum: the default
+  ("default paranoid · the system's none · box's paranoid"), "Below this
+  host's minimum (secure): new sessions start at secure" when it is, and
+  Set the default…, the same control (whose, to what, approved).
 
 ## The side bar's data (as built)
 

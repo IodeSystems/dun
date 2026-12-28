@@ -181,6 +181,53 @@ func TestSandboxMinimumAndConfirmation(t *testing.T) {
 	resp.Body.Close()
 }
 
+// A new session that names no sandbox starts at the host's default, else
+// the system's, else the minimum; a default below the minimum gives the
+// minimum. A named sandbox wins: looser than the default but at or above
+// the minimum, it asks nothing.
+func TestSandboxDefault(t *testing.T) {
+	s, hs, log, hostKey := sandboxServer(t)
+	host := acpsys.HostID(hostKey)
+	d := dial(t, hs)
+	d.init()
+	startsAt := func(want string) {
+		t.Helper()
+		sid := d.newSession()
+		opened := strings.Join(texts(d.promptAll(sid, "opened")), "")
+		if !strings.Contains(opened, `"sandbox":"`+sandbox.Ref(stamp(t, want))+`"`) {
+			t.Fatalf("a new session starts at %s: %s", want, opened)
+		}
+		if got := s.sandboxesState().Start; got != stamp(t, want) {
+			t.Fatalf("/host/sandboxes start %v, want %s", got, want)
+		}
+	}
+	log.set(sandbox.SystemSubject, stamp(t, "open"))
+	startsAt("open")
+	log.set(sandbox.SystemDefaultSubject, stamp(t, "secure"))
+	startsAt("secure")
+	log.set(sandbox.HostDefaultSubject(host), stamp(t, "paranoid"))
+	startsAt("paranoid")
+	log.set(sandbox.HostSubject(host), stamp(t, "balanced"))
+	log.set(sandbox.HostDefaultSubject(host), stamp(t, "loose"))
+	startsAt("balanced") // the host's default is below its minimum
+
+	ans := s.sandboxesState()
+	if ans.Default.Host != stamp(t, "loose") || ans.Default.System != stamp(t, "secure") ||
+		ans.Subjects.SystemDefault != "sandbox.default" || ans.Subjects.HostDefault != sandbox.HostDefaultSubject(host) {
+		t.Fatalf("defaults: %+v", ans)
+	}
+	log.set(sandbox.HostDefaultSubject(host), stamp(t, "paranoid"))
+	id := d.request("session/new", map[string]any{"cwd": "/tmp", "mcpServers": []any{}, "_meta": map[string]any{"dun": map[string]any{"sandbox": "balanced"}}})
+	if g, _ := d.until("session/new answer", isResponse(id)); g.Error != nil {
+		t.Fatalf("looser than the default, at the minimum: asks nothing: %s", g.Error)
+	}
+	id = d.request("session/new", map[string]any{"cwd": "/tmp", "mcpServers": []any{}, "_meta": map[string]any{"dun": map[string]any{"sandbox": "open"}}})
+	g, _ := d.until("session/new answer", isResponse(id))
+	if code, _ := refusal(t, g); code != codeSandboxConfirm {
+		t.Fatal("below the minimum still asks")
+	}
+}
+
 // Widening a running session needs the person's confirmation even with
 // no minimum; tightening it does not.
 func TestSandboxWideningMidSession(t *testing.T) {

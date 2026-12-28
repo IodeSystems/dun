@@ -132,6 +132,46 @@ func TestMinimumIsTheStricterAndFailsClosed(t *testing.T) {
 	}
 }
 
+func TestStartIsTheHostsDefaultThenTheSystemsThenTheMinimum(t *testing.T) {
+	open, bal, sec, par := must(t, "open"), must(t, "balanced"), must(t, "secure"), must(t, "paranoid")
+	enc := func(s Stamp) []byte { b, _ := json.Marshal(s); return b }
+	host := "0123456789abcdef0123"
+	start := func(set map[string][]byte) Stamp { return Start(MinimumOf(set, host), DefaultOf(set, host)) }
+	if HostDefaultSubject(host) != "sandbox.default.0123456789abcdef" || SystemDefaultSubject != "sandbox.default" {
+		t.Fatal(HostDefaultSubject(host))
+	}
+	if got := start(nil); !IsNone(got) {
+		t.Fatalf("no settings: none, as before defaults: %v", got)
+	}
+	if got := start(map[string][]byte{SystemSubject: enc(bal)}); got != bal {
+		t.Fatalf("no default: the minimum: %v", got)
+	}
+	if got := start(map[string][]byte{SystemSubject: enc(open), SystemDefaultSubject: enc(sec)}); got != sec {
+		t.Fatalf("the system's default: %v", got)
+	}
+	if got := start(map[string][]byte{SystemDefaultSubject: enc(sec), HostDefaultSubject(host): enc(par)}); got != par {
+		t.Fatalf("the host's default wins over the system's: %v", got)
+	}
+	if got := start(map[string][]byte{SystemDefaultSubject: enc(par), HostDefaultSubject(host): enc(bal)}); got != bal {
+		t.Fatalf("the host's default wins even when looser than the system's: %v", got)
+	}
+	if got := start(map[string][]byte{HostSubject(host): enc(sec), HostDefaultSubject(host): enc(open)}); got != sec {
+		t.Fatalf("a default below the host's minimum: the minimum: %v", got)
+	}
+	if got := start(map[string][]byte{SystemSubject: enc(sec), HostSubject(host): enc(open), HostDefaultSubject(host): enc(bal)}); got != sec {
+		t.Fatalf("a default below the system's minimum: the minimum: %v", got)
+	}
+	forged := sec
+	forged.Hash = "0000000000000000"
+	set := map[string][]byte{SystemSubject: enc(bal), HostDefaultSubject(host): enc(forged)}
+	if d := DefaultOf(set, host); d.Err == "" || !IsNone(d.Host) {
+		t.Fatalf("an unreadable default is skipped, with why: %+v", d)
+	}
+	if got := start(set); got != bal {
+		t.Fatalf("an unreadable default: the minimum: %v", got)
+	}
+}
+
 func TestConfirmedInChecksWhatWasApproved(t *testing.T) {
 	dev, host := []byte("device-key"), []byte("host-key")
 	l := Loosening{Request: "r1", Agent: "dun", Sandbox: "open@v0.51", Hash: must(t, "open").Hash}

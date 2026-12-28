@@ -5,9 +5,12 @@ package acpgw
 // agentkit's isolation profiles (internal/sandbox). The system and this
 // host each may set a minimum (approved system settings: sandbox.minimum,
 // and sandbox.minimum.<host id>; profile.* before 2026-12-17, still read);
-// the stricter applies, and a new session that names no sandbox starts at
-// it. Tightening is free. A loosening (a start
-// below the minimum, or a running session widened) goes only with the
+// the stricter applies. Each may set a default too (sandbox.default, and
+// sandbox.default.<host id>): a new session that names no sandbox starts
+// at the host's default, else the system's, else the minimum, and at the
+// minimum when the default is below it (sandbox.Start). Tightening is
+// free. A loosening (a start below the minimum, or a running session
+// widened) goes only with the
 // person's confirmation: an approved system change (subject
 // sandbox.loosen.<host id>, a passkey or the authenticator's code, kept in
 // History) naming this session, its agent and the sandbox, used once. The
@@ -97,6 +100,15 @@ func (g *sandboxGate) minimum() sandbox.Minimum {
 		return sandbox.Minimum{}
 	}
 	return sandbox.MinimumOf(st.Settings, g.hostID)
+}
+
+// defaults is the defaults set now (none without a system).
+func (g *sandboxGate) defaults() sandbox.Default {
+	st := g.log.LogState()
+	if st == nil {
+		return sandbox.Default{}
+	}
+	return sandbox.DefaultOf(st.Settings, g.hostID)
 }
 
 // loosening is one confirmation the gateway took: the system's record and
@@ -284,7 +296,8 @@ func (s *session) sandboxOf() sandbox.Stamp {
 
 // gateSandbox checks a desk's session/new, or session/set_config_option
 // of the sandbox, against the minimum: it answers m to go on (a new
-// session's sandbox filled in from the minimum), the confirmation it
+// session that names none filled in with sandbox.Start: the default, else
+// the minimum), the confirmation it
 // takes ("" none), and false when it refused (c is answered). s is the
 // session a change is of. a.mu is held.
 func (a *Agent) gateSandbox(c peer, m msg, s *session) (msg, *sandbox.Confirmed, bool) {
@@ -313,7 +326,7 @@ func (a *Agent) gateSandbox(c peer, m msg, s *session) (msg, *sandbox.Confirmed,
 		if external {
 			want = sandbox.None // whatever it was asked: it runs at none
 		} else if ref == "" {
-			want = min.Effective() // new sessions start at the minimum
+			want = sandbox.Start(min, g.defaults()) // the default, else the minimum
 			if !sandbox.IsNone(want) {
 				d["sandbox"], _ = json.Marshal(sandbox.Ref(want))
 				m = withDunMeta(m, p, d)
@@ -412,12 +425,19 @@ type sandboxesAnswer struct {
 	// Minimum is the system's and this host's; Effective the stricter.
 	Minimum   sandbox.Minimum `json:"minimum"`
 	Effective sandbox.Stamp   `json:"effective"`
+	// Default is the system's and this host's; Start what a new session
+	// that names no sandbox starts at (sandbox.Start).
+	Default sandbox.Default `json:"default"`
+	Start   sandbox.Stamp   `json:"start"`
 	// Subjects are the system settings: the system's minimum, this
-	// host's, and a loosening's confirmation.
+	// host's, a loosening's confirmation, the system's default and this
+	// host's.
 	Subjects struct {
-		System string `json:"system"`
-		Host   string `json:"host"`
-		Loosen string `json:"loosen"`
+		System        string `json:"system"`
+		Host          string `json:"host"`
+		Loosen        string `json:"loosen"`
+		SystemDefault string `json:"systemDefault"`
+		HostDefault   string `json:"hostDefault"`
 	} `json:"subjects"`
 	// System: the host is in a system (else nothing can be confirmed).
 	System bool `json:"system"`
@@ -435,6 +455,9 @@ func (s *Server) sandboxesState() sandboxesAnswer {
 	out.System = g.log.LogState() != nil
 	out.Minimum = g.minimum()
 	out.Effective = out.Minimum.Effective()
+	out.Default = g.defaults()
+	out.Start = sandbox.Start(out.Minimum, out.Default)
+	out.Subjects.SystemDefault, out.Subjects.HostDefault = sandbox.SystemDefaultSubject, sandbox.HostDefaultSubject(g.hostID)
 	out.Subjects.System, out.Subjects.Host, out.Subjects.Loosen = sandbox.SystemSubject, sandbox.HostSubject(g.hostID), sandbox.LoosenSubject(g.hostID)
 	last := map[string]loosening{}
 	for _, l := range g.records() {

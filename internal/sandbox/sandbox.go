@@ -7,8 +7,10 @@
 // own. This package is dun's side of it: reading a ref, comparing two
 // sandboxes (agentkit's CompareProfiles, by their content: a loosening is
 // what one allows that the other denies, on any dimension), the minimum a
-// system and a host set (both apply), and the system settings that hold
-// the minimums and the person's confirmations of a loosening. agentkit's
+// system and a host set (both apply), the default a new session that names
+// none starts at (the host's, else the system's, never below the minimum),
+// and the system settings that store the minimums, the defaults and the
+// person's confirmations of a loosening. agentkit's
 // ladder (ProfileNames) is kept only to order sandboxes for display.
 //
 // None is the absence of a sandbox (agentkit: "a Spec that names no
@@ -176,6 +178,10 @@ const (
 	SystemSubject = "sandbox.minimum"
 	hostPrefix    = "sandbox.minimum."
 	loosenPrefix  = "sandbox.loosen."
+	// SystemDefaultSubject stores the system's default: a Stamp in JSON;
+	// empty (or None) is unset.
+	SystemDefaultSubject = "sandbox.default"
+	hostDefaultPrefix    = "sandbox.default."
 	// The subjects' names before 2026-12-17, read when the new one has no
 	// value. Deprecated: a change is made to the new subject.
 	oldSystemSubject = "profile.minimum"
@@ -194,6 +200,9 @@ func setting(settings map[string][]byte, subject, old string) []byte {
 // key; its first 16 hex, as trust's subjects).
 func HostSubject(hostID string) string { return hostPrefix + short(hostID) }
 
+// HostDefaultSubject stores host's default (hostID as HostSubject's).
+func HostDefaultSubject(hostID string) string { return hostDefaultPrefix + short(hostID) }
+
 // LoosenSubject is the subject of the person's confirmations of a
 // loosening on host: one subject per host, each confirmation a change
 // History keeps.
@@ -206,7 +215,7 @@ func short(id string) string {
 	return id
 }
 
-// ReadSetting is a minimum setting's value: None for no value or None's.
+// ReadSetting is a minimum's or a default's setting value: None for no value or None's.
 // A value that is not a stamp this release resolves to the same tables is
 // an error: the caller fails closed.
 func ReadSetting(v []byte) (Stamp, error) {
@@ -291,6 +300,53 @@ func MinimumOf(settings map[string][]byte, hostID string) Minimum {
 	}
 	m.Err = strings.Join(errs, "; ")
 	return m
+}
+
+// Default is the defaults set on a host: the sandbox a new session that
+// names none starts at. A starting point, not a floor: a pick looser than
+// it and at or above the minimum asks nothing.
+type Default struct {
+	System Stamp `json:"system"`
+	Host   Stamp `json:"host"`
+	// Err is why a setting could not be read ("" none): that default is
+	// skipped (the minimum still binds).
+	Err string `json:"error,omitempty"`
+}
+
+// Pick is the default that applies: the host's, else the system's; None
+// when neither is set.
+func (d Default) Pick() Stamp {
+	if !IsNone(d.Host) {
+		return d.Host
+	}
+	return d.System
+}
+
+// DefaultOf reads the defaults from a system's settings for hostID.
+func DefaultOf(settings map[string][]byte, hostID string) Default {
+	var d Default
+	var errs []string
+	var err error
+	if d.System, err = ReadSetting(settings[SystemDefaultSubject]); err != nil {
+		errs = append(errs, "the system's: "+err.Error())
+	}
+	if d.Host, err = ReadSetting(settings[HostDefaultSubject(hostID)]); err != nil {
+		errs = append(errs, "this host's: "+err.Error())
+	}
+	d.Err = strings.Join(errs, "; ")
+	return d
+}
+
+// Start is the sandbox a new root session that names none starts at:
+// d's pick, else m's effective minimum (the rule before defaults); the
+// minimum too when the pick is looser than either minimum. A sub-agent
+// or plan owner does not use it: it starts at its parent's.
+func Start(m Minimum, d Default) Stamp {
+	p := d.Pick()
+	if IsNone(p) || len(m.Breaches(p)) > 0 {
+		return m.Effective()
+	}
+	return p
 }
 
 // Loosening is a confirmation's value: the person's word that one session
