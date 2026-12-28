@@ -13097,3 +13097,38 @@ veto:
   its Recent (N)", is not drawn with no row and an empty Recent. This
   reverses that entry's "Waiting on others always shows"; veto
   restores both.
+
+## A tab's menu (Carl 2026-12-28)
+
+Carl: "Dun needs a context menu on the tabs -- rename, close, etc."
+
+Before: a tab selected on a click, dragged, and closed only by the
+tile's × (the active tab). Renaming was the side bar's, for sessions
+only. The desk had one context menu, the side bar row's, built inside
+`nav/SessRows.tsx`.
+
+The rule (docs/product.md F15 "renames the chat", principle 11;
+docs/dun-acp.md "A tab's menu"): a tab's menu lists what applies to its
+window, only actions the desk already has, plus Rename. Decided while
+building, listed for veto:
+
+- **One menu.** The row's menu box, keys and Rename field moved to
+  `forms/Menu.tsx`; the side bar rows and the tabs both use it. Its
+  items come in groups with a gap, no divider (desk rules).
+- **Rename of a chat is the session's** (`renameSession`): the tab and
+  the side bar show one name. **Rename of any other window is a desk
+  label** (`Win.label`), saved with the desk: desk state, not
+  config.json, not the host's.
+- **Order**: the window itself (Rename…, Pin, Copy), where it is (Pop
+  out, Maximize, the moves), closing (Close, Close other tabs, Close
+  tabs to the right). Closing last; not red: a closed chat keeps
+  running.
+- **"Move to a new column"** is the desk's right edge, the drag's edge
+  drop; a split of the tile itself is left to the drag. Moves up and
+  down are not offered: the brief named left and right; veto adds them
+  (`wm.neighbor` with k, j).
+- **Long press on touch** opens the menu when the finger lifts without
+  moving; a long press then a move is the drag, as before.
+- **Not offered**: a pop-out's own tab, the phone's recents (cards, not
+  tabs). Clearing a label: rename it to its old title; no "Reset name"
+  item yet.

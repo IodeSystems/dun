@@ -5450,6 +5450,47 @@ move a whole tile.
   not a drag, a long press then a move is; a moved session's draft,
   scroll and rendered rows (no session/load); the layout kept on reload.
 
+## A tab's menu (as built)
+
+Carl 2026-12-28: "Dun needs a context menu on the tabs -- rename, close,
+etc." Code: `desk/src/tiles/TabMenu.tsx` (the items, what each calls),
+`desk/src/forms/Menu.tsx` (the desk's one menu and its name field, also
+the side bar rows' menu, nav/SessRows.tsx), the tab strip in `App.tsx`,
+`tiles/TabDrag.tsx` (the long press). Tests: `tiles/tabmenu.test.tsx`.
+
+- **Opens** on a right-click, Shift+F10 or the Menu key on a tile's tab,
+  and on touch by a long press let go without a move (a long press then
+  a move is still the drag, "Dragging tabs" above). It lists what
+  applies to that window; an item that does not apply is left out, not
+  greyed. ↑ ↓ Home End move, Enter picks, Esc or Tab closes it and the
+  tab gets the focus back; a click outside closes it.
+- **Three groups**, a gap between them, no divider; closing last:
+  - **Rename…**: the tab's name becomes a field in place; Enter saves,
+    Esc or a click away leaves, an empty or unchanged name changes
+    nothing. A chat's tab renames its session on its host
+    (`recent.ts` `renameSession`, the side bar's Rename… too). Any other
+    window gets a label on this desk (`store.setWinLabel`, the window's
+    `label`): desk state saved with the desk, not config; its title is
+    the label from then on.
+  - **Pin** / **Unpin**: a chat's tab; the side bar's favorites
+    (`nav/favorites.ts`).
+  - **Copy chat id** (a chat: its session id) or **Copy path** (a file,
+    a files window, an HTML preview): to the clipboard, "Copied." Left
+    out where the browser has no clipboard (plain http).
+  - **Pop out** (`popout.popOut`), or **Show its window** for one
+    already out; not in a pop-out.
+  - **Maximize** / **Restore**: the tile's zoom, the tab shown in it.
+  - **Move to the tile on the left** / **on the right** (`wm.neighbor`,
+    then `wm.moveTab` to the end of that tile's tabs) and **Move to a
+    new column** (`wm.placeTab` to the desk's right edge, as a drag
+    there): each only when it changes the layout; a move arranges what
+    is drawn (`wm.commit`), as a drag does.
+  - **Close**, **Close other tabs** (this tile's), **Close tabs to the
+    right**: each tab as its × closes it (`store.closeWin`): a chat's
+    session keeps running.
+- **Not offered**: a pop-out's own tab (it has no tile to arrange); the
+  phone's recents (its windows are cards, not tabs; not built yet).
+
 ## The desk as an app (as built)
 
 Carl 2026-12-11: "no install pwa on the client? I'd like to be able to

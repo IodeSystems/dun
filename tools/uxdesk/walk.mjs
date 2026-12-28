@@ -15,6 +15,7 @@
 //   {"click": "Discuss"}                          the control with this name
 //   {"click": {"name": "Discuss", "role": "button", "exact": true, "nth": 0,
 //              "in": "Waiting on you"}}       "in": inside the area so named
+//   {"right_click": "team-post.md"}               its context menu (a desktop's; the spec as click's)
 //   {"type": "words"}                             type into what has focus
 //   {"key": "Enter"}                              Enter, Tab, Escape, Backspace, ArrowDown, …
 //   {"wait_for": "text"}                          until the text is on screen

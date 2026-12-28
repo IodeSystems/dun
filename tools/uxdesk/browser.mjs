@@ -498,6 +498,24 @@ export async function openBrowser(opt) {
         label(s),
       );
     }
+    if (a.right_click !== undefined) {
+      // A context menu by the mouse's right button; a phone has no right button.
+      if (phone) throw new Error('"right_click" is for a desktop: give it "if": "desktop"');
+      const s = spec(a.right_click);
+      return onNode(
+        () => until(() => find(s), ms, label(s) + " to right-click"),
+        async (n) => {
+          await reach(n);
+          await settled(n);
+          const { x, y } = tapPoint(n);
+          await cdp("Input.dispatchMouseEvent", { type: "mouseMoved", x, y });
+          await cdp("Input.dispatchMouseEvent", { type: "mousePressed", x, y, button: "right", clickCount: 1 });
+          await cdp("Input.dispatchMouseEvent", { type: "mouseReleased", x, y, button: "right", clickCount: 1 });
+          return said(a, `right-clicked "${n.name}"`);
+        },
+        label(s),
+      );
+    }
     if (a.type !== undefined) {
       const text = subst(a.type);
       await cdp("Input.insertText", { text });

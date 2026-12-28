@@ -311,6 +311,7 @@ button.navB:hover { background: var(--hover); }
 .navMenuItem:hover, .navMenuItem:focus { outline: none; background: #2a303c; }
 .navMenuItem.danger { color: #f0a0a6; background: transparent; font-weight: 400; border: 0; }
 .navMenuItem.danger:hover, .navMenuItem.danger:focus { background: rgba(166, 59, 67, .35); }
+.navMenuItem.navMenuGroup { margin-top: 6px; } /* a menu's next group (forms/Menu.tsx): a gap, no divider */
 .pDrawer .navSwipe { background: var(--sidebg); }
 .pDrawer .navActs { display: none !important; } /* touch: swipe and long press */
 .pDrawer .navSessItem .navCost { visibility: visible; }

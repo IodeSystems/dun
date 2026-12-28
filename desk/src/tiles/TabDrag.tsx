@@ -3,7 +3,8 @@
 // outer edge, or out of the desk into its own browser window. Pointer
 // events, so mouse, pen and touch work alike: a mouse or pen starts past a
 // few pixels (a click still selects the tab), a finger by holding still
-// (a long press) so a swipe still scrolls. Where it lands is tabdrag.ts's;
+// (a long press) so a swipe still scrolls; held and let go without a move
+// it is the tab's menu instead (TabMenu.tsx). Where it lands is tabdrag.ts's;
 // the move is one wm.moveTab.
 
 import { useSyncExternalStore } from "react";
@@ -81,8 +82,10 @@ function swallowClick(released: boolean) {
 /**
  * A tab's pointerdown (App.tsx's tile): watches for a drag of window win,
  * a tab of tile `from`. Nothing is stopped, so a plain click still selects.
+ * A finger held still and let go without a move calls hold, the tab's
+ * menu (TabMenu.tsx), at the press.
  */
-export function tabPress(e: React.PointerEvent<HTMLElement>, win: string, from: string, title: string) {
+export function tabPress(e: React.PointerEvent<HTMLElement>, win: string, from: string, title: string, hold?: (at: { x: number; y: number; back: HTMLElement }) => void) {
   if (state.drag || (e.pointerType === "mouse" && e.button !== 0) || !e.isPrimary) return;
   if (state.ask) put({ ask: null });
   const el = e.currentTarget;
@@ -91,6 +94,7 @@ export function tabPress(e: React.PointerEvent<HTMLElement>, win: string, from: 
   const x0 = e.clientX;
   const y0 = e.clientY;
   let geom: Geom | null = null;
+  let wandered = false; // a held finger moved past the slop: a drag, not the menu
   let timer: ReturnType<typeof setTimeout> | undefined;
 
   const show = (x: number, y: number) => put({ drag: { win, title, x, y, hit: hitTest(geom!, x, y, win, from), pop: geom!.pop } });
@@ -114,11 +118,17 @@ export function tabPress(e: React.PointerEvent<HTMLElement>, win: string, from: 
       return;
     }
     ev.preventDefault();
+    if (Math.hypot(ev.clientX - x0, ev.clientY - y0) > TOUCH_SLOP) wandered = true;
     show(ev.clientX, ev.clientY);
   };
   const up = (ev: PointerEvent) => {
     if (ev.pointerId !== pid) return;
     if (!geom) return end();
+    if (touch && !wandered && hold) {
+      end();
+      swallowClick(true);
+      return hold({ x: x0, y: y0, back: el });
+    }
     const g = geom;
     const hit = hitTest(g, ev.clientX, ev.clientY, win, from);
     end();

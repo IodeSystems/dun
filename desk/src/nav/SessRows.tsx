@@ -8,7 +8,8 @@
 // a long press, Shift+F10 or the Menu key.
 
 import { renameSession } from "../recent";
-import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { Menu, menuOpenProps, RenameField, type MenuItem } from "../forms/Menu";
 import { CloseSession } from "../close/CloseAsk";
 import { ChoiceList } from "../forms/ChoiceList";
 import type { Activity } from "../recent";
@@ -82,25 +83,9 @@ export function openMenu(key: string, x: number, y: number, back?: HTMLElement |
   setUi({ menu: { key, x, y, back }, swiped: null });
 }
 
-const menuKey = (e: React.KeyboardEvent) => e.key === "ContextMenu" || (e.key === "F10" && e.shiftKey);
-
-/** The props that open a row's menu: right-click, Shift+F10, the Menu key. */
+/** The props that open a row's menu: right-click, Shift+F10, the Menu key (forms/Menu.tsx). */
 export function menuProps(key: string) {
-  return {
-    onContextMenu: (e: React.MouseEvent<HTMLElement>) => {
-      e.preventDefault();
-      const r = e.currentTarget.getBoundingClientRect();
-      // A keyboard's contextmenu comes at 0,0 (or the element's corner): under the row then.
-      const kb = e.clientX === 0 && e.clientY === 0;
-      openMenu(key, kb ? r.left + 12 : e.clientX, kb ? r.bottom : e.clientY, e.currentTarget);
-    },
-    onKeyDown: (e: React.KeyboardEvent<HTMLElement>) => {
-      if (!menuKey(e)) return;
-      e.preventDefault();
-      const r = e.currentTarget.getBoundingClientRect();
-      openMenu(key, r.left + 12, r.bottom, e.currentTarget);
-    },
-  };
+  return menuOpenProps((at) => openMenu(key, at.x, at.y, at.back));
 }
 
 // ---- the swipe and the long press
@@ -270,7 +255,7 @@ export function SessRow({ n, onOpen, ask, now = Date.now(), tree, show }: { n: N
       )}
       <div className="navSwipe" style={offset ? { transform: `translateX(${offset}px)` } : undefined}>
         {u.renaming === n.key ? (
-          <RenameField n={n} />
+          <SessRename n={n} />
         ) : (
         <button
           className={"navRow navSess " + n.status + (quiet ? " quiet" : "") + (n.current || show?.on ? " on" : "") + (n.win ? "" : " closed") + (n.fav && !n.running ? " gone" : "") + (show?.dim ? " dim" : "")}
@@ -475,150 +460,43 @@ export function StatusIcon({ activity, bad, sub }: { activity: Activity; bad?: b
 /**
  * A row's name as a field (its menu's Rename…): Enter renames it on its
  * host (recent.ts renameSession), Esc or a click away leaves it; an empty
- * name changes nothing.
+ * name changes nothing (forms/Menu.tsx RenameField).
  */
-function RenameField({ n }: { n: NavSession }) {
-  const [v, setV] = useState(n.title);
-  const [err, setErr] = useState("");
-  const done = useRef(false);
-  const leave = () => {
-    done.current = true;
-    setUi({ renaming: null });
-  };
-  const save = async () => {
-    const t = v.trim();
-    if (!t || t === n.title) return leave();
-    done.current = true;
-    try {
-      await renameSession(n.s.host, n.s.agent, n.s.id, t);
-      setUi({ renaming: null });
-    } catch (e) {
-      done.current = false;
-      setErr(String((e as Error).message ?? e));
-    }
-  };
+function SessRename({ n }: { n: NavSession }) {
   return (
     <div className="navRow navRename">
-      <input
-        aria-label={`Rename ${n.title}`}
-        autoFocus
-        autoComplete="off"
-        data-1p-ignore=""
-        data-lpignore="true"
-        maxLength={40}
-        value={v}
-        title={err || undefined}
-        aria-invalid={err ? true : undefined}
-        onFocus={(e) => e.currentTarget.select()}
-        onChange={(e) => {
-          setV(e.target.value);
-          setErr("");
-        }}
-        onKeyDown={(e) => {
-          e.stopPropagation();
-          if (e.key === "Enter") {
-            e.preventDefault();
-            void save();
-          } else if (e.key === "Escape") {
-            e.preventDefault();
-            leave();
-          }
-        }}
-        onBlur={() => !done.current && leave()}
-      />
+      <RenameField value={n.title} label={`Rename ${n.title}`} save={(t) => renameSession(n.s.host, n.s.agent, n.s.id, t)} leave={() => setUi({ renaming: null })} />
     </div>
   );
 }
 
 /**
- * A session's menu: Open (Show), Remove from list, Stop loop, Rename…, Close…, Delete…. ↑ ↓ Home
- * End move, Enter picks, Esc or Tab closes and gives the row the focus
- * back; a click outside closes it.
+ * A session's menu (forms/Menu.tsx, the desk's one menu): Open (Show),
+ * Pin, Remove from list, Stop loop, Rename…, Close…, Delete….
  */
 export function SessMenu({ sessions, onOpen }: { sessions: NavSession[]; onOpen: (n: NavSession) => void }) {
   const u = useUi();
   useFavorites(); // its items follow the list
-  const box = useRef<HTMLDivElement>(null);
-  const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
   const m = u.menu;
   const n = m ? sessions.find((x) => x.key === m.key) : undefined;
-  const close = (focusBack = true) => {
-    const back = ui.menu?.back;
-    setUi({ menu: null });
-    if (focusBack && back?.isConnected) back.focus({ preventScroll: true });
-  };
-  useLayoutEffect(() => {
-    if (!m || !box.current) return setPos(null);
-    const r = box.current.getBoundingClientRect();
-    setPos({ left: Math.max(4, Math.min(m.x, innerWidth - r.width - 4)), top: Math.max(4, Math.min(m.y, innerHeight - r.height - 4)) });
-  }, [m]);
-  // Placed (it is hidden until then, and a hidden item takes no focus): its first item has the focus.
-  useLayoutEffect(() => {
-    if (pos) box.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus({ preventScroll: true });
-  }, [pos]);
-  useEffect(() => {
-    if (!m) return;
-    const away = (e: PointerEvent) => !box.current?.contains(e.target as Node) && close(false);
-    addEventListener("pointerdown", away, true);
-    return () => removeEventListener("pointerdown", away, true);
-  }, [m]);
   if (!m || !n) return null;
-  const pick = (f: () => void) => () => {
-    close(false);
-    f();
-  };
   // Pinned (favorites.ts): pinned and unpinned here and by the row's pin,
   // put in order here.
   const favs = favorites();
   const fi = favs.findIndex((f) => favKey(f) === n.key);
-  const items: { label: ReactNode; run: () => void; danger?: boolean }[] = [
-    { label: n.win ? "Show" : "Open", run: pick(() => onOpen(n)) },
+  const items: MenuItem[] = [
+    { label: n.win ? "Show" : "Open", run: () => onOpen(n) },
     fi < 0
-      ? { label: "Pin", run: pick(() => void addFavorite({ host: n.s.host, agent: n.s.agent, sessionId: n.s.id, cwd: n.s.cwd, title: n.s.title })) }
-      : { label: "Unpin", run: pick(() => void removeFavorite(n.key)) },
-    ...(fi > 0 ? [{ label: "Move up", run: pick(() => void moveFavorite(n.key, -1)) }] : []),
-    ...(fi >= 0 && fi < favs.length - 1 ? [{ label: "Move down", run: pick(() => void moveFavorite(n.key, 1)) }] : []),
-    ...(n.held ? [{ label: "Remove from list", run: pick(() => removeFromList(n)) }] : []),
-    ...(n.held && n.s.loop ? [{ label: "Stop loop", run: pick(() => void store.stopLoop(n.key)) }] : []),
-    { label: "Rename…", run: pick(() => setUi({ renaming: n.key })) },
-    ...(store.onDun(n.s) ? [{ label: "Restart engine…", run: pick(() => askIn(n, "restart")) }] : []),
-    { label: "Close…", run: pick(() => askIn(n, "close")) },
-    { label: "Delete…", run: pick(() => askIn(n, "delete")), danger: true },
+      ? { label: "Pin", run: () => void addFavorite({ host: n.s.host, agent: n.s.agent, sessionId: n.s.id, cwd: n.s.cwd, title: n.s.title }) }
+      : { label: "Unpin", run: () => void removeFavorite(n.key) },
+    ...(fi > 0 ? [{ label: "Move up", run: () => void moveFavorite(n.key, -1) }] : []),
+    ...(fi >= 0 && fi < favs.length - 1 ? [{ label: "Move down", run: () => void moveFavorite(n.key, 1) }] : []),
+    ...(n.held ? [{ label: "Remove from list", run: () => removeFromList(n) }] : []),
+    ...(n.held && n.s.loop ? [{ label: "Stop loop", run: () => void store.stopLoop(n.key) }] : []),
+    { label: "Rename…", run: () => setUi({ renaming: n.key }) },
+    ...(store.onDun(n.s) ? [{ label: "Restart engine…", run: () => askIn(n, "restart") }] : []),
+    { label: "Close…", run: () => askIn(n, "close") },
+    { label: "Delete…", run: () => askIn(n, "delete"), danger: true },
   ];
-  const onKey = (e: React.KeyboardEvent) => {
-    const all = [...(box.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [])];
-    const i = all.indexOf(document.activeElement as HTMLElement);
-    const go = (j: number) => all[(j + all.length) % all.length]?.focus();
-    switch (e.key) {
-      case "ArrowDown":
-        go(i + 1);
-        break;
-      case "ArrowUp":
-        go(i - 1);
-        break;
-      case "Home":
-        go(0);
-        break;
-      case "End":
-        go(all.length - 1);
-        break;
-      case "Escape":
-      case "Tab":
-        close();
-        break;
-      default:
-        return;
-    }
-    e.preventDefault();
-    e.stopPropagation();
-  };
-  return (
-    <div ref={box} className="navMenu" role="menu" aria-label={`${n.title}: session`} style={pos ? { left: pos.left, top: pos.top } : { left: m.x, top: m.y, visibility: "hidden" }} onKeyDown={onKey} onContextMenu={(e) => e.preventDefault()}>
-      {items.map((it, i) => (
-        <button key={i} role="menuitem" tabIndex={-1} className={"navMenuItem" + (it.danger ? " danger" : "")} onClick={it.run}>
-          {it.label}
-        </button>
-      ))}
-    </div>
-  );
+  return <Menu at={m} label={`${n.title}: session`} groups={[items]} onClose={() => setUi({ menu: null })} />;
 }

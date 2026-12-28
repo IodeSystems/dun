@@ -41,6 +41,8 @@ import { newTab } from "./term/open";
 import { SessionTile } from "./tiles/SessionTile";
 import { tabPress, TabDragLayer } from "./tiles/TabDrag";
 import { TabStrip } from "./tiles/TabStrip";
+import { openTabMenu, renameWin, setTabUi, TabMenu, tabMenuProps, useTabUi } from "./tiles/TabMenu";
+import { RenameField } from "./forms/Menu";
 import * as wm from "./wm";
 import * as hostless from "./relay/app";
 import { Dialogs, Locked, Onboard } from "./relay/ui";
@@ -305,6 +307,7 @@ export function Tile({ leaf, alone = false }: { leaf: wm.Leaf; alone?: boolean }
   const openAsks = usePlansNow().asks;
   editor.useTick(); // editors' unsaved marks
   const active = leaf.tabs[leaf.active];
+  const tabUi = useTabUi();
   const win = wins[active];
   const ident = identStyle(useWinIdent(win)); // the session's colour (Ident.tsx)
   const titleOf = (id: string) => winTitle(wins[id], host, sessions);
@@ -322,7 +325,12 @@ export function Tile({ leaf, alone = false }: { leaf: wm.Leaf; alone?: boolean }
       <div className="tabs">
         <TabStrip rows={leaf.tabs.map((id) => ({ id, title: titleOf(id), dot: dotOf(id) }))} active={active}>
           <div className="tabRow" role="tablist">
-            {leaf.tabs.map((id) => (
+            {leaf.tabs.map((id) =>
+              tabUi.renaming === id ? (
+                <span key={id} className={id === active ? "tab on tabRename" : "tab tabRename"} data-tab={id}>
+                  <RenameField value={titleOf(id)} label={`Rename ${titleOf(id)}`} save={(t) => renameWin(id, t)} leave={() => setTabUi({ renaming: null })} />
+                </span>
+              ) : (
               <button
                 key={id}
                 role="tab"
@@ -331,7 +339,8 @@ export function Tile({ leaf, alone = false }: { leaf: wm.Leaf; alone?: boolean }
                 data-tab={id}
                 title={titleOf(id)}
                 onClick={() => store.focusWin(id)}
-                onPointerDown={alone ? undefined : (e) => tabPress(e, id, leaf.id, titleOf(id))}
+                onPointerDown={alone ? undefined : (e) => tabPress(e, id, leaf.id, titleOf(id), (at) => openTabMenu(id, leaf.id, at))}
+                {...(alone ? {} : tabMenuProps(id, leaf.id))}
               >
                 <span className={"dot " + dotOf(id)} />
                 {id === active && <WinIdentIcon win={wins[id]} />}
@@ -340,9 +349,11 @@ export function Tile({ leaf, alone = false }: { leaf: wm.Leaf; alone?: boolean }
                 {popped[id] && <IconPopOut className="tabOut" title="In its own window" />}
                 {wins[id]?.kind === "session" && id === active && <ClipPath className="tabCwd mono muted small" path={(wins[id] as any).cwd} home={store.homeOf((wins[id] as any).host)} />}
               </button>
-            ))}
+              ),
+            )}
           </div>
         </TabStrip>
+        {!alone && <TabMenu leaf={leaf.id} title={titleOf} />}
         {win?.kind === "terminal" && (
           <button className="tabAdd" aria-label="New terminal tab" title="New terminal tab, in the same folder (Ctrl+Shift+T)" onClick={() => newTab(win.id)}>
             +

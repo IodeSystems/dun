@@ -12,7 +12,7 @@
     "1440x900",
     "390x844"
   ],
-  "about": "Resource tabs (docs/product.md \"Every resource is a node with its own chat, opened as a tab\"; the resource-tabs mockup) on the perf fixture, through the chat's details (Carl 2026-12-26: a drawer from the right on a phone, a panel beside the chat on a desktop; resources only once opened): the details first, the post that waits under Needs you and Resources empty; the post opened from there as a tab with its own chat; asked about there; back in the chat, the details list the post as opened. The fixture's messages name friday-summary.md without a path, so no message has a file to open.",
+  "about": "Resource tabs (docs/product.md \"Every resource is a node with its own chat, opened as a tab\"; the resource-tabs mockup) on the perf fixture, through the chat's details (Carl 2026-12-26: a drawer from the right on a phone, a panel beside the chat on a desktop; resources only once opened): the details first, the post that waits under Needs you and Resources empty; the post opened from there as a tab with its own chat; asked about there; back in the chat, the details list the post as opened. The fixture's messages name friday-summary.md without a path, so no message has a file to open. On a desktop, last: the post's tab's menu (docs/dun-acp.md \"A tab's menu\").",
   "steps": [
     {
       "id": "the-chat",
@@ -168,6 +168,26 @@
             "name": "Open team-post.md"
           },
           "timeout_ms": 30000
+        }
+      ]
+    },
+    {
+      "id": "the-tab-menu",
+      "if": "desktop",
+      "promise": "The post's tab has a menu: rename it, pop it out or move it, and closing last.",
+      "actions": [
+        {
+          "right_click": {
+            "role": "tab",
+            "name": "team-post.md"
+          },
+          "say": "right-clicked the post's tab"
+        },
+        {
+          "wait_for": {
+            "role": "menuitem",
+            "name": "Move to the tile on the left"
+          }
         }
       ]
     }

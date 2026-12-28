@@ -236,11 +236,13 @@ export function toolWinTitle(w: Extract<Win, { kind: "tool" }>): string {
 
 /**
  * A window's title. A session's is its name (sessionName: its title from
- * sessions, else its folder's name); a file or a files window names its
- * host when it is not self, the desk's own.
+ * sessions, else its folder's name); another the person renamed is its
+ * label; a file or a files window names its host when it is not self, the
+ * desk's own.
  */
 export function winTitle(w: Win | undefined, self: string, sessions?: Record<string, { title?: string }>): string {
   if (!w) return "…";
+  if (w.label && w.kind !== "session") return w.label; // the person's name for it (its tab's Rename…)
   if (w.kind === "host") return w.host;
   if (w.kind === "newhost") return "New host";
   if (w.kind === "hostsec") return `Security: ${w.host}`;

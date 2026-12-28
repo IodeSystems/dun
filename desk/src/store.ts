@@ -63,7 +63,11 @@ export type { AgentInfo, HostInfo } from "./hosts";
 // where its files (and later terminals and browser) are: where it started.
 // They are equal today; a session moved to another agent or host keeps its
 // workspace, so anything about its files uses workspace, never host.
-export type Win =
+// label: the person's name for a window that is not a chat (its tab's
+// Rename…, tiles/TabMenu.tsx), desk state saved with the desk; a chat's
+// name is its session's title (recent.ts renameSession).
+export type Win = WinOf & { label?: string };
+type WinOf =
   | { id: string; kind: "host"; host: string } // tiles/HostWindow.tsx: one per host (docs/dun-acp.md "A window per host")
   | { id: string; kind: "newhost" } // tiles/NewHost.tsx: setting up a host, the same window as a setup
   | { id: string; kind: "hostsec"; host: string } // tiles/HostSecurity.tsx: a host's user, folders, sandbox and trust runs
@@ -1756,6 +1760,20 @@ export function closeWin(id: string) {
   // A pop-out showing it lets go of it first (popout.ts), so the gateway
   // does not count it as another desk.
   if (empty) void (popped && popoutHooks.left ? popoutHooks.left(id) : Promise.resolve()).then(() => closeEmpty(empty));
+}
+
+/**
+ * Names window id label on this desk (its tab's Rename…, tiles/TabMenu.tsx):
+ * desk state, saved with the desk; "" goes back to its own title. A chat's
+ * name is its session's (recent.ts renameSession), not this.
+ */
+export function setWinLabel(id: string, label: string) {
+  set((st) => {
+    const w = st.wins[id];
+    if (!w || w.kind === "session") return {};
+    const { label: _, ...rest } = w;
+    return { wins: { ...st.wins, [id]: (label ? { ...rest, label } : rest) as Win } };
+  });
 }
 
 /** Set by popout.ts: waits until window id's pop-out let go of its session (or a while). */
