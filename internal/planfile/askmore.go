@@ -89,9 +89,9 @@ func IsAskStep(n *taskgraph.Node) bool { return Ask(n) != "" && Delegate(n) != "
 func IsAsk(n *taskgraph.Node) bool { return Ask(n) != "" || IsProposal(n) }
 
 // Artifact is one artifact of a proposal: a link at a version, or a text
-// (Name optional).
+// (Name and Mime optional; Mime is the text block's info string).
 type Artifact struct {
-	Name, Link, Version, Text string
+	Name, Link, Version, Text, Mime string
 }
 
 // ProposeLine is the propose field for artifacts: each a link item
@@ -114,7 +114,8 @@ func ProposeLine(as []Artifact) string {
 }
 
 // ProposeBody is the texts of as, each as a fenced block (~~~ when it
-// holds a ``` line), with a blank line between.
+// holds a ``` line) whose info string is its MIME type, else "text", with
+// a blank line between.
 func ProposeBody(as []Artifact) string {
 	var blocks []string
 	for _, a := range as {
@@ -125,7 +126,11 @@ func ProposeBody(as []Artifact) string {
 		if hasFence(a.Text, fence) {
 			fence = "~~~"
 		}
-		blocks = append(blocks, fence+"text\n"+strings.TrimSpace(a.Text)+"\n"+fence)
+		info := ProposeText
+		if a.Mime != "" {
+			info = a.Mime
+		}
+		blocks = append(blocks, fence+info+"\n"+strings.TrimSpace(a.Text)+"\n"+fence)
 	}
 	return strings.Join(blocks, "\n\n")
 }
@@ -141,15 +146,15 @@ func hasFence(text, fence string) bool {
 }
 
 // Artifacts are a proposal's artifacts as the step holds them, in order:
-// the propose field's items, each text item the body's next fenced block;
-// nil when the step has none, and the first thing wrong when its fields
-// do not read.
+// the propose field's items, each text item the body's next fenced block
+// (its info string, when a MIME type, the text's Mime); nil when the step
+// has none, and the first thing wrong when its fields do not read.
 func Artifacts(n *taskgraph.Node) ([]Artifact, error) {
 	v := meta(n, MetaPropose)
 	if v == "" {
 		return nil, nil
 	}
-	blocks := Fences(n.Details)
+	blocks := FencedBlocks(n.Details)
 	var out []Artifact
 	for _, item := range strings.Split(v, ";") {
 		f := strings.Fields(item)
@@ -169,12 +174,15 @@ func Artifacts(n *taskgraph.Node) ([]Artifact, error) {
 			if len(blocks) == 0 {
 				return nil, errors.New("propose: each text item needs its text as the body's next fenced block (```text … ```)")
 			}
-			t := strings.TrimSpace(blocks[0])
+			t, mime := strings.TrimSpace(blocks[0].Text), ""
+			if i := strings.ToLower(blocks[0].Info); strings.Contains(i, "/") {
+				mime = i
+			}
 			blocks = blocks[1:]
 			if t == "" {
 				return nil, errors.New("propose: a text item's block is empty")
 			}
-			out = append(out, Artifact{Name: strings.Join(f[1:], " "), Text: t})
+			out = append(out, Artifact{Name: strings.Join(f[1:], " "), Text: t, Mime: mime})
 		default:
 			return nil, fmt.Errorf("propose: %q: each item is \"link <url> <version>\" or \"text [<name>]\", separated by ;", strings.TrimSpace(item))
 		}
@@ -186,22 +194,41 @@ func Artifacts(n *taskgraph.Node) ([]Artifact, error) {
 }
 
 // Fences are the fenced blocks of a Markdown body, in order, without
-// their fences (an info string after the opening fence is dropped); a
-// block not closed is not one.
+// their fences (FencedBlocks without the info strings).
 func Fences(body string) []string {
-	var blocks []string
+	var out []string
+	for _, b := range FencedBlocks(body) {
+		out = append(out, b.Text)
+	}
+	return out
+}
+
+// Fenced is one fenced block: the info string after its opening fence
+// (its first word, "" none) and its text.
+type Fenced struct {
+	Info, Text string
+}
+
+// FencedBlocks are the fenced blocks of a Markdown body, in order; a
+// block not closed is not one.
+func FencedBlocks(body string) []Fenced {
+	var blocks []Fenced
 	var cur []string
-	in, fence := false, ""
+	in, fence, info := false, "", ""
 	for _, l := range strings.Split(strings.ReplaceAll(body, "\r\n", "\n"), "\n") {
 		t := strings.TrimSpace(l)
 		if !in {
 			if strings.HasPrefix(t, "```") || strings.HasPrefix(t, "~~~") {
 				in, fence, cur = true, t[:3], nil
+				info = ""
+				if f := strings.Fields(strings.TrimLeft(t, t[:1])); len(f) > 0 {
+					info = f[0]
+				}
 			}
 			continue
 		}
 		if strings.HasPrefix(t, fence) && strings.Trim(t, fence[:1]) == "" {
-			blocks = append(blocks, strings.Join(cur, "\n"))
+			blocks = append(blocks, Fenced{Info: info, Text: strings.Join(cur, "\n")})
 			in = false
 			continue
 		}
@@ -260,6 +287,9 @@ func ProposalKey(n *taskgraph.Node) string {
 	as, _ := Artifacts(n)
 	for _, a := range as {
 		parts = append(parts, a.Text)
+		if a.Mime != "" { // none: the key of a proposal made before mime
+			parts = append(parts, "mime "+a.Mime)
+		}
 	}
 	return strings.Join(parts, "\x00")
 }

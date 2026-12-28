@@ -200,13 +200,29 @@ Friday at noon, with the sign-ups the same day.
 ````
 ```
 
-A text shows in the desk by its type, from its name's extension (an
-artifact records no MIME type): `.html`/`.htm` is drawn as a page in a
-sandboxed frame with no network, `.md`/`.markdown` is rendered, `.svg`
-is an image; each has Source, the text as it is. Any other name, or none,
-shows the text as it is. Name the text for how it should show: an HTML
-view of a proposal is `text page.html`, no server or browser (Carl
-2026-12-27; docs/decisions.md "Proposals show a text by its type").
+A text has an optional MIME type: `--mime` (the tools' `mime`), one
+token, no parameters kept (`text/markdown`, `text/html`, `text/plain`).
+With none given, dun takes it once from the name's extension (`.md`,
+`.markdown` text/markdown; `.html`, `.htm` text/html; `.svg`
+image/svg+xml; `.txt` text/plain; any other, none). It is the text
+block's info string (`` ```text/markdown ``; `text` is none) and rides
+with the text to the desk; a revise can change it. A link has none.
+Give it when the text is not plain and its name does not end in its
+extension: a PR description or a reply in Markdown is
+`--mime text/markdown`.
+
+A text shows in the desk by its type (`desk/src/artifact/kind.ts`): its
+MIME type, else its name's extension, else sniffed. text/html is drawn
+as a page in a sandboxed frame with no network, text/markdown is
+rendered, image/svg+xml is an image; each has Source, the text as it is.
+Any other type shows the text as it is. A text with neither a MIME type
+nor an extension (an engine before mime) is drawn as Markdown when it
+has Markdown structure: a heading line (`# x`), 2+ list lines in a row
+(`- `, `* `, `1. `), a fenced block, a link `[x](y)` or `**bold**`; a
+script (`#!`) is not. An HTML view of a proposal is `text page.html` or
+`--mime text/html`, no server or browser (Carl 2026-12-27, 2026-12-28;
+docs/decisions.md "Proposals show a text by its type", "A proposed text
+carries its MIME type").
 
 A plan with no steps gets the goal "Proposals". The person answers in the
 desk (Waiting on you, or the session's chat):

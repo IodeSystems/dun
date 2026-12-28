@@ -7,6 +7,8 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"path/filepath"
+	"regexp"
 	"strings"
 
 	"github.com/iodesystems/agentkit/taskgraph"
@@ -89,6 +91,9 @@ func (o ProposeOpts) Check() error {
 			if a.Name != "" {
 				errs = append(errs, errors.New(at+"a link is named by itself: name is a text's"))
 			}
+			if strings.TrimSpace(a.Mime) != "" {
+				errs = append(errs, errors.New(at+"mime is a text's: a link has none"))
+			}
 		default:
 			total += len(text)
 			if strings.ContainsAny(a.Name, ";·\n") {
@@ -99,6 +104,9 @@ func (o ProposeOpts) Check() error {
 			}
 			if strings.TrimSpace(a.Version) != "" {
 				errs = append(errs, errors.New(at+"version is a link's: a text has none"))
+			}
+			if m := strings.TrimSpace(a.Mime); m != "" && !mimeRE.MatchString(textMime(m)) {
+				errs = append(errs, fmt.Errorf("%smime %q is not a MIME type: text/markdown, text/html, text/plain", at, m))
 			}
 		}
 	}
@@ -165,6 +173,34 @@ func ProposalStep(o ProposeOpts, id *string) func(*taskgraph.Graph) error {
 	}
 }
 
+// mimeRE is a MIME type without parameters, as a text artifact's mime.
+var mimeRE = regexp.MustCompile(`^[a-z0-9][a-z0-9.+-]*/[a-z0-9][a-z0-9.+-]*$`)
+
+// mimeByExt are the MIME types a text's name's extension gives
+// (docs/plan-format.md "Proposals"): the kinds the desk draws, and plain.
+var mimeByExt = map[string]string{
+	"md": "text/markdown", "markdown": "text/markdown",
+	"html": "text/html", "htm": "text/html",
+	"svg": "image/svg+xml", "txt": "text/plain",
+}
+
+// textMime is mime lowercased, without its parameters.
+func textMime(mime string) string {
+	m, _, _ := strings.Cut(mime, ";")
+	return strings.ToLower(strings.TrimSpace(m))
+}
+
+// TextMime is a text artifact's MIME type as kept: mime as given
+// (lowercased, no parameters), else the one its name's extension gives,
+// else "" (the desk sniffs: desk/src/artifact/kind.ts).
+func TextMime(name, mime string) string {
+	if m := textMime(mime); m != "" {
+		return m
+	}
+	ext := strings.TrimPrefix(strings.ToLower(filepath.Ext(strings.TrimSpace(name))), ".")
+	return mimeByExt[ext]
+}
+
 // proposalTitle is a proposal step's title for its use.
 func proposalTitle(use string) string {
 	title := "Proposal: " + use
@@ -181,7 +217,7 @@ func planArtifacts(in []proto.Artifact) []planfile.Artifact {
 		if l := strings.TrimSpace(a.Link); l != "" {
 			as = append(as, planfile.Artifact{Link: l, Version: strings.TrimSpace(a.Version)})
 		} else {
-			as = append(as, planfile.Artifact{Name: oneLine(a.Name), Text: strings.TrimSpace(a.Text)})
+			as = append(as, planfile.Artifact{Name: oneLine(a.Name), Text: strings.TrimSpace(a.Text), Mime: TextMime(a.Name, a.Mime)})
 		}
 	}
 	return as
@@ -201,7 +237,7 @@ func ProposalAsk(n *taskgraph.Node) (Ask, error) {
 	var out []proto.Artifact
 	for _, a := range as {
 		total += len(a.Text)
-		out = append(out, proto.Artifact{Name: a.Name, Link: a.Link, Version: a.Version, Text: a.Text})
+		out = append(out, proto.Artifact{Name: a.Name, Link: a.Link, Version: a.Version, Text: a.Text, Mime: a.Mime})
 	}
 	if total > AskDocMax {
 		return Ask{}, fmt.Errorf("the proposal's texts are larger than %d KiB together", AskDocMax>>10)

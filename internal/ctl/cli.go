@@ -383,7 +383,7 @@ var Verbs = []Verb{
 			{Name: "drop", Type: "array", Desc: "calls to remove with no stub, named as for keep", Show: `"<phrase>,…"`},
 		}, Stdin: "summary", StdinShow: "[< summary.md]"},
 	{Name: "propose", Method: "propose", Help: "Propose artifacts for a use, for the person to approve: one or more real drafts (--link and --version: a PR's head sha, a page's version, a hash of a mail draft's text) " +
-		"or texts (--text, or stdin; --name optional), or several with --artifacts '[{\"link\":…,\"version\":…},{\"text\":…,\"name\":…}]'; --use says what will be done with them (where, in reply to what), --why why, --tldr what is proposed in two lines and --risks what could go wrong once approved. " +
+		"or texts (--text, or stdin; --name optional; --mime its type when it is not plain text and the name's extension does not say it: text/markdown, text/html), or several with --artifacts '[{\"link\":…,\"version\":…},{\"text\":…,\"name\":…,\"mime\":…}]'; --use says what will be done with them (where, in reply to what), --why why, --tldr what is proposed in two lines and --risks what could go wrong once approved. " +
 		"Prints {\"id\", \"status\": \"pending\"} at once and does not wait: the answer arrives as a message (approved, rejected with or without a reason, or the person talks it through with you). " +
 		"--status <id> prints the proposal's status from dun's record (pending, approved, rejected; changed when an artifact given with it is not the one approved): check it before using an approval. " +
 		"A sub-agent cannot propose: its parent does.",
@@ -392,7 +392,8 @@ var Verbs = []Verb{
 			{Name: "version", Type: "string", Desc: "the draft's version there", Show: "<sha|version|hash>"},
 			{Name: "text", Type: "string", Desc: "a text artifact (or on stdin)", Show: `"<text>"`},
 			{Name: "name", Type: "string", Desc: "the text's name, a few words", Show: `"<name>"`},
-			{Name: "artifacts", Type: "string", Desc: "several artifacts, a JSON list of {link, version} or {text, name}", Show: "'[…]'"},
+			{Name: "mime", Type: "string", Desc: "the text's MIME type when not plain (text/markdown, text/html); default: its name's extension's", Show: "<type>"},
+			{Name: "artifacts", Type: "string", Desc: "several artifacts, a JSON list of {link, version} or {text, name, mime}", Show: "'[…]'"},
 			{Name: "use", Type: "string", Desc: "what will be done with them: where, in reply to what", Show: `"<use>"`},
 			{Name: "why", Type: "string", Desc: "why, one line", Show: `"<why>"`},
 			{Name: "tldr", Type: "string", Desc: "what is proposed, in two lines", Show: `"<tl;dr>"`},
@@ -413,7 +414,8 @@ var Verbs = []Verb{
 			{Name: "version", Type: "string", Desc: "the draft's version there", Show: "<sha|version|hash>"},
 			{Name: "text", Type: "string", Desc: "a text artifact (or on stdin)", Show: `"<text>"`},
 			{Name: "name", Type: "string", Desc: "the text's name, a few words", Show: `"<name>"`},
-			{Name: "artifacts", Type: "string", Desc: "several artifacts, a JSON list of {link, version} or {text, name}", Show: "'[…]'"},
+			{Name: "mime", Type: "string", Desc: "the text's MIME type when not plain (text/markdown, text/html); default: its name's extension's", Show: "<type>"},
+			{Name: "artifacts", Type: "string", Desc: "several artifacts, a JSON list of {link, version} or {text, name, mime}", Show: "'[…]'"},
 			{Name: "use", Type: "string", Desc: "what will be done with them: where, in reply to what", Show: `"<use>"`},
 			{Name: "why", Type: "string", Desc: "why, one line", Show: `"<why>"`},
 			{Name: "tldr", Type: "string", Desc: "what is proposed, in two lines", Show: `"<tl;dr>"`},

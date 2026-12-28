@@ -347,6 +347,8 @@ export interface ArtifactView {
   link?: string;
   version?: string;
   text?: string;
+  /** A text's MIME type (proto.Artifact mime): how it shows (artifact/kind.ts). None from an engine before it. */
+  mime?: string;
 }
 
 /** An answer as POST /plans/answer takes it. */
@@ -357,7 +359,7 @@ export interface ProposalFace {
   why?: string;
   tldr?: string;
   risks?: string;
-  artifacts?: { name?: string; link?: string; version?: string; text?: string }[];
+  artifacts?: { name?: string; link?: string; version?: string; text?: string; mime?: string }[];
   /** A question's (dunctl revise --question/--option): its text and options. */
   question?: string;
   options?: string[];
@@ -382,7 +384,7 @@ function toEdit(x: any): ProposalEdit | undefined {
   return e;
 }
 
-/** The fields edit e changed, each old → new; artifacts by count and text; a question's options joined ", " (proto FaceDiff). A question that is the title's change is said once, as the title. */
+/** The fields edit e changed, each old → new; artifacts by count, text and MIME type; a question's options joined ", " (proto FaceDiff). A question that is the title's change is said once, as the title. */
 export function editChanges(e: ProposalEdit): { field: string; was: string; now: string }[] {
   const b = e.before, a = e.after;
   if (!b || !a) return [];
@@ -395,7 +397,7 @@ export function editChanges(e: ProposalEdit): { field: string; was: string; now:
   }
   const opts = (f: ProposalFace) => (Array.isArray(f.options) ? f.options.filter((o) => typeof o === "string").join(", ") : "");
   if (opts(b) !== opts(a)) out.push({ field: "options", was: opts(b), now: opts(a) });
-  const art = (f: ProposalFace) => (f.artifacts ?? []).map((x) => x.link ? x.link + (x.version ? " at " + x.version : "") : (x.name ? x.name + ": " : "") + (x.text ?? "")).join("\n\n");
+  const art = (f: ProposalFace) => (f.artifacts ?? []).map((x) => x.link ? x.link + (x.version ? " at " + x.version : "") : (x.name ? x.name + ": " : "") + (x.mime ? "(" + x.mime + ") " : "") + (x.text ?? "")).join("\n\n");
   if (art(b) !== art(a)) out.push({ field: "artifacts", was: art(b), now: art(a) });
   return out;
 }
@@ -598,7 +600,7 @@ export function toAsk(host: string, r: any): PlanAsk | undefined {
   if (arts.length > 0) {
     a.artifacts = arts.map((x: any, i: number) => {
       const v: ArtifactView = { label: str(x.label) ?? str(x.name) ?? str(x.link) ?? "text " + (i + 1) };
-      for (const k of ["name", "link", "version", "text"] as const) if (typeof x[k] === "string" && x[k] !== "") v[k] = x[k];
+      for (const k of ["name", "link", "version", "text", "mime"] as const) if (typeof x[k] === "string" && x[k] !== "") v[k] = x[k];
       return v;
     });
   }

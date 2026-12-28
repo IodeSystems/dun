@@ -132,9 +132,9 @@ export function ProposalDoc({ a, showWhy = true, picked, onPick }: { a: PlanAsk;
           <TextShown
             name={x.name || x.label}
             text={x.text ?? ""}
+            mime={x.mime}
             host={a.host}
             cwd={a.cwd}
-           
             lead={texts.length > 1 && <span className="obName">{x.name || x.label}</span>}
             trail={!phone && <OpenInWindow onOpen={() => store.openArtifact(a.host, a.id, i, x.name || x.label)} />}
           />
@@ -174,7 +174,7 @@ function ReviewDoc({ a, showWhy, picked, onPick }: { a: PlanAsk; showWhy: boolea
               <span className="obTextArt">
                 <details>
                   <summary>{x.label}</summary>
-                  <TextShown name={x.name || x.label} text={x.text ?? ""} host={a.host} cwd={a.cwd} />
+                  <TextShown name={x.name || x.label} text={x.text ?? ""} mime={x.mime} host={a.host} cwd={a.cwd} />
                 </details>
                 {!phone && <OpenInWindow onOpen={() => store.openArtifact(a.host, a.id, i, x.name || x.label)} />}
               </span>

@@ -13598,3 +13598,40 @@ from the floor.
 - **Empty is unset**: a host cannot set `none` over a system's default.
   Rejected: a "none" value distinct from unset; no one asked for it, and
   it adds a third state to every reader.
+
+## A proposed text carries its MIME type (Carl 2026-12-28)
+
+Carl: "in a proposal, I'm seeing markdown that could have been
+rendered, is it textContent, or do we have mimeType and textContent
+that we can use to better display?" A text artifact carried name and
+text only; the desk took its kind from the name's extension, so "PR
+description" or "Reply to Sam" in Markdown showed as plain text.
+docs/plan-format.md "Proposals"; supersedes "A name with no extension
+is text" in "Proposals show a text by its type" for proposals.
+
+- **One field, `mime`, end to end.** `proto.Artifact.Mime`,
+  `planfile.Artifact.Mime` (the text block's info string,
+  `` ```text/markdown ``; `text` is none), the gateway's `/plans` row,
+  the desk's `ArtifactView` and `ProposalFace`. `dunctl propose` and
+  `revise` take `--mime` (and `mime` in `--artifacts`); the gateway's
+  propose and revise tools take `mime` on an artifact. A link has none.
+  Lowercased, its parameters dropped.
+- **Inferred once, from the name.** None given: `plansvc.TextMime`
+  takes it from the name's extension (.md, .markdown, .html, .htm, .svg,
+  .txt) when the proposal is kept. Any other extension: none; the desk
+  still colours by it.
+- **Not part of the approval.** An approval binds the text
+  (`plansvc.Print`), not its type: a mime-only change does not reopen an
+  approved proposal. A revise that changes it is an edit the person sees
+  ("mime of X a → b"). A proposal with no mime keeps the key it had
+  (`ProposalKey`): no ask is raised again on upgrade.
+- **The desk sniffs what says nothing** (`desk/src/artifact/kind.ts`
+  `looksMarkdown`): with no mime and no extension (an engine before
+  mime, a proposer that gave none), a text with a heading line, 2+ list
+  lines in a row, a fenced block, a link `[x](y)` or `**bold**` is drawn
+  as Markdown, with Source; a `#!` script is not. A file (the window of
+  a path, ResourceWin) is never sniffed: a Makefile's `# ` lines are not
+  headings. text/plain given is plain, whatever the text.
+- **The proposer says it.** The conductor's prompt, `dunctl propose`'s
+  help and the tools' schema say to give `--mime` when the text is
+  Markdown or HTML and its name has no such extension.

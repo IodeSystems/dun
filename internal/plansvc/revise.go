@@ -82,6 +82,12 @@ func FaceDiff(b, a proto.ProposalFace) string {
 			s += ", new or changed: " + strings.Join(un, ", ")
 		}
 		out = append(out, s)
+	} else {
+		for i, x := range a.Artifacts {
+			if y := b.Artifacts[i]; x.Link == "" && x.Mime != y.Mime {
+				field("mime of "+x.Label(i), y.Mime, x.Mime)
+			}
+		}
 	}
 	return strings.Join(out, "; ")
 }

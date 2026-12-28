@@ -46,12 +46,15 @@ func AskKind(kind string) string {
 // Artifact is one of what a proposal asks approval of (docs/plan-format.md
 // "Proposals"): a real draft, by its Link and its Version there (a PR's
 // head sha, a page's version, a hash of a mail draft), or inline Text,
-// with an optional Name. One of Link and Text is set.
+// with an optional Name and Mime, the text's MIME type ("text/markdown",
+// "text/html", "text/plain"): how the desk shows it. One of Link and Text
+// is set.
 type Artifact struct {
 	Name    string `json:"name,omitempty"`
 	Link    string `json:"link,omitempty"`
 	Version string `json:"version,omitempty"`
 	Text    string `json:"text,omitempty"`
+	Mime    string `json:"mime,omitempty"`
 }
 
 // Label is artifact i (0-based) of a proposal as a person reads it: its

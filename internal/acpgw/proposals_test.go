@@ -46,7 +46,7 @@ func TestProposals_ProposeAnswerStatus(t *testing.T) {
 		}
 		return r.Result.Content[0].Text
 	}
-	arts := []map[string]any{{"link": "https://github.com/o/r/pull/12", "version": "3f2a9c1"}, {"text": "Friday.", "name": "reply"}}
+	arts := []map[string]any{{"link": "https://github.com/o/r/pull/12", "version": "3f2a9c1"}, {"text": "Friday.", "name": "reply", "mime": "text/markdown"}}
 	if out := tool("propose", map[string]any{"artifacts": []any{}, "use": "u", "why": "w"}); !strings.Contains(out, "at least one artifact") {
 		t.Fatalf("no artifacts: %s", out)
 	}
@@ -69,6 +69,9 @@ func TestProposals_ProposeAnswerStatus(t *testing.T) {
 	if len(got.Asks) != 1 || len(got.Asks[0].Artifacts) != 2 || got.Asks[0].Use != "reply to Dana in #eng" ||
 		got.Asks[0].Artifacts[1].Label != "reply" || got.Asks[0].Artifacts[0].Version != "3f2a9c1" {
 		t.Fatalf("/plans: %s", b)
+	}
+	if a := got.Asks[0].Artifacts; a[0].Mime != "" || a[1].Mime != "text/markdown" {
+		t.Fatalf("/plans: the text's mime: %s", b)
 	}
 	if br := got.Asks[0].Brief; br == nil || br.TLDR != "a reply to Dana: Friday" || br.Risks != "none" || len(br.Links) != 1 {
 		t.Fatalf("the briefing: %s", b)

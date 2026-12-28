@@ -2534,7 +2534,7 @@ across hosts as it does sessions.
   says the default (`outbox`); the picker offers host's default, on and
   off, the last pick kept as the desk's default (`outboxSetting.ts`).
 - **The tools** (`acpgw/sysmcp.go`): `propose {artifacts: [{link,
-  version} | {text, name?}, …], use, why}` writes the proposal as a step
+  version} | {text, name?, mime?}, …], use, why}` writes the proposal as a step
   of the session's plan (a plan with no steps gets the goal "Proposals")
   and keeps it as an approve ask in the gateway's ask store; it answers at
   once, `{id, status: "pending"}`. `proposal_status {id, artifacts?}` is
@@ -2554,16 +2554,16 @@ across hosts as it does sessions.
   opened again it is the same window; its tile's pop-out moves it to a
   browser window. It shows the ask's head and the text by its type, and
   keeps it, marked answered, once the ask is.
-  A text shows by its type (`artifact/kind.ts` `textKind`: a MIME type
-  if the artifact carries one, none does today; else its name's
-  extension), in the proposal, a review's folded texts and the window
+  A text shows by its type (`artifact/kind.ts` `textKind`: the
+  artifact's `mime`, else its name's extension, else sniffed: Markdown
+  structure is drawn as Markdown), in the proposal, a review's folded texts and the window
   alike (`artifact/TextShown.tsx`): `.html`/`.htm` is drawn in the
   preview's sandboxed frame (`preview/frame.tsx`: the preview's sandbox,
   no allow-same-origin; srcdoc with a CSP that blocks network), as tall
   as the page up to 70vh, then it scrolls inside; on a phone a fixed
   60dvh. `.md` is rendered (raw HTML stays text), `.svg` is an `<img>` of
   a data: URL. Each has Source (the text as it is) and back: Page, or
-  Image. Any other name, or none, is the text as it is. Changed and the
+  Image. Any other type is the text as it is. Changed and the
   version before stay the source's. On a phone there is no room beside: the ask in full, whose
   Artifact and Chat tabs switch between the two. A proposal is an ask like any other (the one card, the
   one route, `POST /plans/answer`); its row has `artifacts` (`label`,

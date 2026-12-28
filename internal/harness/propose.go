@@ -37,7 +37,7 @@ type ProposalLink interface {
 }
 
 // proposeParams are `dunctl propose`'s params (ctl.Verbs "propose"): the
-// artifacts as JSON ([{link, version} | {text, name?}, …]), or one of
+// artifacts as JSON ([{link, version} | {text, name?, mime?}, …]), or one of
 // each kind by its flags; or --status with the proposal's id (and the
 // artifacts as they are now, to check they are the ones approved).
 type proposeParams struct {
@@ -46,6 +46,7 @@ type proposeParams struct {
 	Version   string `json:"version"`
 	Text      string `json:"text"`
 	Name      string `json:"name"`
+	Mime      string `json:"mime"`
 	Use       string `json:"use"`
 	Why       string `json:"why"`
 	Status    string `json:"status"`
@@ -54,19 +55,21 @@ type proposeParams struct {
 }
 
 // artifacts are p's artifacts: --artifacts' JSON list, then --link and
-// --version, then --text (with --name).
+// --version, then --text (with --name and --mime).
 func (p proposeParams) artifacts() ([]proto.Artifact, error) {
 	var out []proto.Artifact
 	if s := strings.TrimSpace(p.Artifacts); s != "" {
 		if err := json.Unmarshal([]byte(s), &out); err != nil {
-			return nil, fmt.Errorf("--artifacts is a JSON list of {link, version} or {text, name}: %w", err)
+			return nil, fmt.Errorf("--artifacts is a JSON list of {link, version} or {text, name, mime}: %w", err)
 		}
 	}
 	if strings.TrimSpace(p.Link) != "" || strings.TrimSpace(p.Version) != "" {
 		out = append(out, proto.Artifact{Link: strings.TrimSpace(p.Link), Version: strings.TrimSpace(p.Version)})
 	}
 	if strings.TrimSpace(p.Text) != "" {
-		out = append(out, proto.Artifact{Name: strings.TrimSpace(p.Name), Text: p.Text})
+		out = append(out, proto.Artifact{Name: strings.TrimSpace(p.Name), Text: p.Text, Mime: strings.TrimSpace(p.Mime)})
+	} else if strings.TrimSpace(p.Mime) != "" {
+		return nil, errors.New("--mime is the type of --text: give the text too")
 	}
 	return out, nil
 }

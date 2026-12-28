@@ -27,6 +27,9 @@ approval), it does not ask in its own turn. It adds a step to its plan:
 and goes on with the work that needs no answer. Steps that need the
 answer are `blocked by:` it. The same holds for a proposal (`propose`):
 the artifacts and their use are a step a sub-agent prepares and holds.
+An artifact is a link at its version or a text with a name and a MIME
+type (`--mime text/markdown`; none given: its name's extension's), the
+type the desk draws it by (docs/plan-format.md "Proposals").
 
 **The sub-agent researches first, then briefs.** The step's owner is a
 spawned agent (a hosted session, `delegate: spawn`). It reads the plan,

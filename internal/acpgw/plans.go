@@ -207,6 +207,12 @@ type artifactRow struct {
 	Link    string `json:"link,omitempty"`
 	Version string `json:"version,omitempty"`
 	Text    string `json:"text,omitempty"`
+	Mime    string `json:"mime,omitempty"`
+}
+
+// artifactRowOf is artifact i of a proposal as the desk shows it.
+func artifactRowOf(i int, x proto.Artifact) artifactRow {
+	return artifactRow{Label: x.Label(i), Name: x.Name, Link: x.Link, Version: x.Version, Text: x.Text, Mime: x.Mime}
 }
 
 // dundPlans is dund's plan_list; ok false when dund is not used or does
@@ -357,7 +363,7 @@ func (s *Server) servePlans(w http.ResponseWriter, r *http.Request) {
 		}
 		row.Use = a.Use
 		for i, x := range a.Artifacts {
-			row.Artifacts = append(row.Artifacts, artifactRow{Label: x.Label(i), Name: x.Name, Link: x.Link, Version: x.Version, Text: x.Text})
+			row.Artifacts = append(row.Artifacts, artifactRowOf(i, x))
 		}
 		return row
 	}

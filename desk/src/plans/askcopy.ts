@@ -22,7 +22,8 @@ export const askHead = (a: PlanAsk) => [a.goal || folderName(a.cwd) || a.name ||
 
 /**
  * What an artifact window shows (artifact/ArtifactWin.tsx): a proposal's
- * text artifact n, shown by its name's type (artifact/kind.ts); n < 0 is
+ * text artifact n, shown by its type (artifact/kind.ts: its MIME type,
+ * else its name's extension, else sniffed); n < 0 is
  * an approve ask's document (askCopy). None when there is no such text.
  */
 export function artifactCopy(a: PlanAsk, n: number): WorkingCopy | undefined {
@@ -33,5 +34,5 @@ export function artifactCopy(a: PlanAsk, n: number): WorkingCopy | undefined {
   const x = a.artifacts?.[n];
   if (!x || x.text === undefined) return undefined;
   const name = x.name || x.label;
-  return { kind: textKind(name), name, text: x.text, rev: 0 };
+  return { kind: textKind(name, x.mime, x.text), name, text: x.text, rev: 0 };
 }

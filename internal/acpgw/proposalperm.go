@@ -111,7 +111,7 @@ func (a *Agent) askProposalLocked(s *Server, p proposalAsk) {
 	arts := make([]artifactRow, 0, len(rec.Artifacts))
 	for i, x := range rec.Artifacts {
 		labels = append(labels, x.Label(i))
-		arts = append(arts, artifactRow{Label: x.Label(i), Name: x.Name, Link: x.Link, Version: x.Version, Text: x.Text})
+		arts = append(arts, artifactRowOf(i, x))
 	}
 	title := "Approve " + strings.Join(labels, ", ")
 	if rec.Use != "" {

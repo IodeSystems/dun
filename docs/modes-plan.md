@@ -103,7 +103,7 @@ or running work is always visible.
   generic feature: propose artifacts for a use. It knows nothing of
   publishing; the outbox is only a prompt rule on when to use it. A
   proposal is an approve ask with artifacts, made with one tool call, not
-  plan syntax: `propose(artifacts: [{link, version} | {text, name?}, …],
+  plan syntax: `propose(artifacts: [{link, version} | {text, name?, mime?}, …],
   use, why)` returns `{id, status: "pending"}` at once.
   - One or more artifacts, approved together under one id; the desk lists
     them (a link at its version, a text shut until opened), with one

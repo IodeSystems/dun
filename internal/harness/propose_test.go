@@ -164,3 +164,58 @@ func TestPropose_ChildRefused(t *testing.T) {
 type writerTo func(...proto.Command) error
 
 func (f writerTo) WriteCommands(_ string, c ...proto.Command) error { return f(c...) }
+
+// A text's MIME type (docs/plan-format.md "Proposals"): --mime as given,
+// else its name's extension's, else none (the desk sniffs); it reaches
+// the person's ask, and a revise changes it.
+func TestPropose_TextMime(t *testing.T) {
+	parallel(t)
+	h, link := proposeHarness(t)
+	mimeOf := func(id string) []string {
+		t.Helper()
+		r, ok := link.asks.ByID(id)
+		if !ok {
+			t.Fatalf("no ask %s", id)
+		}
+		var out []string
+		for _, a := range r.Artifacts {
+			out = append(out, a.Mime)
+		}
+		return out
+	}
+	propose := func(p map[string]any) proto.Proposed {
+		t.Helper()
+		got, msg := proposeCall(t, h, h.control.token, p)
+		var pr proto.Proposed
+		if msg != "" || json.Unmarshal([]byte(strings.SplitN(got, "\n", 2)[0]), &pr) != nil || pr.ID == "" {
+			t.Fatalf("propose: %q %q", got, msg)
+		}
+		return pr
+	}
+	a := propose(map[string]any{"text": "# PR 12\n\n- fixes login", "name": "PR description", "mime": "Text/Markdown; charset=utf-8",
+		"use": "the PR's description", "why": "w", "tldr": "t", "risks": "none"})
+	if got := mimeOf(a.ID); len(got) != 1 || got[0] != "text/markdown" {
+		t.Fatalf("--mime: %q", got)
+	}
+	b := propose(map[string]any{"artifacts": `[{"text":"<p>hi</p>","name":"page.html"},{"text":"Hi Sam","name":"Reply to Sam"},{"text":"x","name":"notes.txt","mime":"text/markdown"}]`,
+		"use": "a page and a reply", "why": "w", "tldr": "t", "risks": "none"})
+	if got := mimeOf(b.ID); strings.Join(got, ",") != "text/html,,text/markdown" {
+		t.Fatalf("by extension, none, given over the extension: %q", got)
+	}
+	if _, msg := proposeCall(t, h, h.control.token, map[string]any{"mime": "text/markdown", "link": "https://github.com/o/r/pull/9", "version": "abc1234",
+		"use": "u2", "why": "w", "tldr": "t", "risks": "none"}); !strings.Contains(msg, "--mime is the type of --text") {
+		t.Fatalf("--mime with no text: %q", msg)
+	}
+	if _, msg := proposeCall(t, h, h.control.token, map[string]any{"text": "x", "mime": "markdown", "use": "u3", "why": "w", "tldr": "t", "risks": "none"}); !strings.Contains(msg, "is not a MIME type") {
+		t.Fatalf("a bad mime: %q", msg)
+	}
+	step := strings.TrimSpace(a.Step)
+	out, msg := ctlCall(t, h, h.control.token, "revise", map[string]any{"id": step, "text": "# PR 12\n\n- fixes login", "name": "PR description", "mime": "text/plain",
+		"use": "the PR's description", "why": "w", "tldr": "t", "risks": "none"})
+	if msg != "" || !strings.Contains(out, `mime of PR description "text/markdown" → "text/plain"`) {
+		t.Fatalf("revise: %q %q", out, msg)
+	}
+	if got := mimeOf(a.ID); len(got) != 1 || got[0] != "text/plain" {
+		t.Fatalf("revised: %q", got)
+	}
+}

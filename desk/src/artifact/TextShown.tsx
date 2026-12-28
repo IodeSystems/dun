@@ -1,5 +1,6 @@
-// A text shown by its type (kind.ts; docs/decisions.md "Proposals show a
-// text by its type", Carl 2026-12-27): an HTML page drawn in the sandboxed
+// A text shown by its type (kind.ts: its MIME type, else its name's
+// extension, else sniffed; docs/decisions.md "Proposals show a text by
+// its type", Carl 2026-12-27): an HTML page drawn in the sandboxed
 // frame (preview/frame.tsx PageFrame, no network), Markdown rendered (raw
 // HTML stays text), an SVG as an image (an <img> of a data: URL: its
 // scripts do not run and it is never in the desk's DOM), anything else as
@@ -17,9 +18,11 @@ import { textKind, type TextKind } from "./kind";
 
 const drawnWord: Record<Exclude<TextKind, "text">, string> = { html: "Page", markdown: "Page", svg: "Image" };
 
-export function TextShown({ name, text, host, cwd, kind = textKind(name), lead, trail, preClass = "obText", bodyClass = "obMd" }: {
+export function TextShown({ name, text, mime, host, cwd, kind = textKind(name, mime, text), lead, trail, preClass = "obText", bodyClass = "obMd" }: {
   name: string;
   text: string;
+  /** Its MIME type, when the proposer gave one or its name's extension did (plansvc TextMime). */
+  mime?: string;
   host: string;
   cwd: string;
   kind?: TextKind;

@@ -14,7 +14,7 @@ import { ProposalDoc, resetSeenForTest } from "../plans/ProposalDoc";
 import { resetPlansForTest, setPlansForTest, toAsk } from "../plans/plans";
 import { PAGE_CSP, pageDoc } from "../preview/frame";
 import { ArtifactWin } from "./ArtifactWin";
-import { textKind } from "./kind";
+import { looksMarkdown, textKind } from "./kind";
 
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
 globalThis.fetch = (async () => new Response("", { status: 404 })) as any;
@@ -110,6 +110,63 @@ describe("a proposal's texts", () => {
     act(() => root.render(<ProposalDoc a={toAsk("hz", row({ review: { kind: "skills", session: "s", items: arts.map((x, i) => ({ n: i + 1, title: x.name })) } }))!} />));
     expect(host.querySelectorAll("details > summary")).toHaveLength(4); // the review's form: each text folded under its name
     expectByType(host);
+  });
+});
+
+// A proposed text's MIME type (docs/decisions.md "A proposed text carries
+// its MIME type", Carl 2026-12-28): the mime wins, else the extension;
+// with neither, Markdown structure is drawn as Markdown, with Source.
+const PR = "## PR 12\n\nFixes the login redirect.\n\n- the cookie path\n- a test";
+describe("a text's MIME type and the sniff", () => {
+  it("the mime wins over the extension and the sniff", () => {
+    expect(textKind("notes.md", "text/plain", "# x")).toBe("text");
+    expect(textKind("PR description", "text/markdown", "plain words")).toBe("markdown");
+    expect(textKind("Reply to Sam", "text/plain", PR)).toBe("text");
+    expect(textKind("q.sql", undefined, "# x")).toBe("text"); // an extension says text: no sniff
+    expect(textKind("Lumen 0.5", undefined, PR)).toBe("markdown"); // "0.5" is no extension
+    expect(textKind("Makefile")).toBe("text"); // a file, no text given: never sniffed
+  });
+  it("sniffs Markdown structure", () => {
+    for (const t of ["# Notes", "x\n## Plan\ny", "- a\n- b", "* a\n* b", "1. a\n2. b", "```\ncode\n```", "see [the PR](https://x/1)", "it is **done**"]) expect(looksMarkdown(t), t).toBe(true);
+  });
+  it("prose stays plain", () => {
+    for (const t of [
+      "The 5* hotel is booked; the *other* one is not.",
+      "Thanks, see you Friday.\n\n-- \nCarl Taylor\niode systems",
+      "Hi Sam,\n\n- one point only\n\nThanks",
+      "#hashtag at the start, no space",
+      "#!/bin/sh\n# build\nmake",
+      "2 * 3 = 6 and 4 * 5 = 20",
+    ])
+      expect(looksMarkdown(t), t).toBe(false);
+  });
+  it("a proposal draws sniffed Markdown, with Source; the mime and plain prose as they say", () => {
+    const sig = "Thanks, see you Friday.\n\n-- \nCarl";
+    const a = [
+      { label: "PR description", name: "PR description", text: PR },
+      { label: "Reply to Sam", name: "Reply to Sam", text: sig },
+      { label: "post", name: "post", text: "plain words", mime: "text/markdown" },
+      { label: "draft", name: "draft", text: PR, mime: "text/plain" },
+    ];
+    act(() => root.render(<ProposalDoc a={toAsk("hz", row({ artifacts: a }))!} />));
+    const [pr, reply, post, draft] = host.querySelectorAll(".obTextArt");
+    expect(pr.querySelector(".md h2")!.textContent).toBe("PR 12");
+    act(() => btn(pr, "Source")!.click());
+    expect(pr.querySelector("pre.obText")!.textContent).toBe(PR);
+    act(() => btn(pr, "Page")!.click());
+    expect(pr.querySelector(".md li")).toBeTruthy();
+    expect(reply.querySelector("pre.obText")!.textContent).toBe(sig);
+    expect(btn(reply, "Source")).toBeUndefined();
+    expect(post.querySelector("[aria-label='post'] .md")).toBeTruthy();
+    expect(draft.querySelector("pre.obText")!.textContent).toBe(PR);
+  });
+  it("the artifact window shows it as the proposal does", () => {
+    setPlansForTest("hz", { asks: [row({ artifacts: [{ label: "PR description", name: "PR description", text: PR }] })] });
+    const el = document.createElement("div");
+    const r = createRoot(el);
+    act(() => r.render(<ArtifactWin win={{ id: "a0", kind: "artifact", host: "hz", ask: "pa_1", n: 0, name: "PR description" } as any} />));
+    expect(el.querySelector(".docBody .md h2")!.textContent).toBe("PR 12");
+    act(() => r.unmount());
   });
 });
 

@@ -119,3 +119,23 @@ func TestAskMore_NoOutboxSpelling(t *testing.T) {
 		t.Fatalf("an outbox: line made an ask: %+v", n)
 	}
 }
+
+// A text's MIME type is its block's info string: written and read back;
+// "text" (a proposal before mime, or by hand) is none, and a proposal
+// with no mime keeps the key it had before mime.
+func TestAskMore_TextMime(t *testing.T) {
+	as := []Artifact{{Name: "PR description", Text: "# PR 12", Mime: "text/markdown"}, {Name: "reply", Text: "Hi"}}
+	n := &taskgraph.Node{Details: ProposeBody(as), Meta: map[string]string{MetaPropose: ProposeLine(as)}}
+	if !strings.Contains(n.Details, "```text/markdown\n# PR 12\n```") || !strings.Contains(n.Details, "```text\nHi\n```") {
+		t.Fatalf("the body: %s", n.Details)
+	}
+	got, err := Artifacts(n)
+	if err != nil || len(got) != 2 || got[0] != as[0] || got[1] != as[1] {
+		t.Fatalf("read back: %+v %v", got, err)
+	}
+	plain := &taskgraph.Node{Details: "~~~text\nHi\n~~~", Meta: map[string]string{MetaPropose: "text reply"}}
+	old := strings.Join([]string{"proposal", "", "text reply", "", "Hi"}, "\x00")
+	if k := ProposalKey(plain); k != old {
+		t.Fatalf("the key of a proposal with no mime: %q, want %q", k, old)
+	}
+}

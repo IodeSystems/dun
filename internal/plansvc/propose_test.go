@@ -195,3 +195,36 @@ func mustLoad(t *testing.T, s *Service, id string) *taskgraph.Graph {
 	}
 	return &d.Graph
 }
+
+// A text's MIME type as kept: as given (lowercased, no parameters), else
+// its name's extension's, else none; a link has none.
+func TestTextMime(t *testing.T) {
+	for _, c := range [][3]string{
+		{"PR description", "Text/Markdown; charset=utf-8", "text/markdown"},
+		{"notes.txt", "text/markdown", "text/markdown"},
+		{"page.HTML", "", "text/html"},
+		{"a.md", "", "text/markdown"},
+		{"logo.svg", "", "image/svg+xml"},
+		{"q.sql", "", ""},
+		{"Reply to Sam", "", ""},
+		{"Lumen 0.5", "", ""},
+	} {
+		if got := TextMime(c[0], c[1]); got != c[2] {
+			t.Errorf("TextMime(%q, %q) = %q, want %q", c[0], c[1], got, c[2])
+		}
+	}
+	base := ProposeOpts{Use: "u", Why: "w", TLDR: "t", Risks: "none"}
+	o := base
+	o.Artifacts = []proto.Artifact{{Link: "https://github.com/o/r/pull/1", Version: "abc1234", Mime: "text/html"}}
+	if err := o.Check(); err == nil || !strings.Contains(err.Error(), "mime is a text's") {
+		t.Fatalf("a link's mime: %v", err)
+	}
+	o.Artifacts = []proto.Artifact{{Text: "x", Mime: "markdown"}}
+	if err := o.Check(); err == nil || !strings.Contains(err.Error(), "not a MIME type") {
+		t.Fatalf("a bad mime: %v", err)
+	}
+	o.Artifacts = []proto.Artifact{{Text: "x", Mime: "text/markdown; charset=utf-8"}}
+	if err := o.Check(); err != nil {
+		t.Fatalf("a mime with parameters: %v", err)
+	}
+}
