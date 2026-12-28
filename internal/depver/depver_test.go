@@ -70,8 +70,8 @@ func TestModuleLines(t *testing.T) {
 	deps[PolyLSP] = &debug.Module{Path: PolyLSP, Version: "v0.5.0", Replace: &debug.Module{Path: "/src/poly-lsp-mcp"}}
 	delete(deps, BubbleTeaMD)
 	want := []string{
-		"agentkit v0.53.0",
-		"openai-claude-api-shim v0.7.0",
+		"agentkit v0.54.0",
+		"openai-claude-api-shim v0.8.0",
 		"raglit v0.11.1 (ragcore)",
 		"poly-lsp-mcp devel (segment) — replaced by /src/poly-lsp-mcp; go.mod pins v0.5.5",
 		"bubbleteandmd v0.8.0 (render) — from go.mod: this binary's build info lists no modules",

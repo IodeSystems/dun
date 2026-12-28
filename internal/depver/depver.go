@@ -34,8 +34,8 @@ type Module struct {
 // require version: TestPinsMatchGoMod fails when go.mod moves and these do
 // not.
 var Modules = []Module{
-	{Name: "agentkit", Path: AgentKit, Pin: "v0.53.0"},
-	{Name: "openai-claude-api-shim", Path: Shim, Pin: "v0.7.0"},
+	{Name: "agentkit", Path: AgentKit, Pin: "v0.54.0"},
+	{Name: "openai-claude-api-shim", Path: Shim, Pin: "v0.8.0"},
 	{Name: "raglit", Part: "ragcore", Path: Raglit, Pin: "v0.11.1"},
 	{Name: "poly-lsp-mcp", Part: "segment", Path: PolyLSP, Pin: "v0.5.5"},
 	{Name: "bubbleteandmd", Part: "render", Path: BubbleTeaMD, Pin: "v0.8.0"},
