@@ -23,36 +23,46 @@
 //      "Switch to <name>".
 //   5. The lock: a reload shows only the name and the unlock and opens no
 //      tunnel; the authenticator's code unlocks it; Lock locks it again.
-//   6. Joining from another desk: a second Chrome (its own profile: the
-//      corp desk's browser) takes the link Alpha's Add a device gives, by
-//      its landing page's Join one I have; Alpha's origin there takes the
-//      code off the address and joins; Alpha approves it with the code.
-//      The code is in no request, no storage and no address of the second
-//      browser after, and its apex keeps only Alpha's name and address.
+//   6. Joining from other desks: Add a device's QR is its link with
+//      &scan=1. A second Chrome (its own profile: the corp desk's
+//      browser) opens the copied link: the Join form, the code filled,
+//      nothing claimed until Join; then by its landing page's Join one I
+//      have, Join, its key shown; Alpha shows the same key and approves
+//      with the code. Alpha's browser gets a passkey (a CDP virtual
+//      authenticator). A third Chrome opens the QR's link: it joins with
+//      no press and shows its key; Alpha shows that key under its name
+//      and approves with the passkey (a 48-byte challenge: the change's
+//      hash and 16 bytes). Neither code is in any request, frame, storage
+//      or address of the joining browsers after; the second browser's
+//      apex keeps only Alpha's name and address.
 //
 //   CHROME=<chrome> node tools/e2e-systems.mjs <dun-acp> <desk dist> <work dir> <shots dir>
 //
+// <desk dist> sits beside the desk's node_modules (uqr, the QR encoder).
 // make e2e-systems builds both and runs it under a memory cap. Ports
-// 27800 (the relay), 27811 and 27812 (the hosts), 27890 and 27891 (the Chromes' CDP),
+// 27800 (the relay), 27811 and 27812 (the hosts), 27890 and 27891 (the Chromes' CDP; the second and third Chrome in turn),
 // all on 127.0.0.1. It kills only the processes it started; no secret is
 // printed. Exit 1 on a failure.
 import { spawn } from "node:child_process";
 import { createHmac } from "node:crypto";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 
 const [bin, desk, D, shots] = process.argv.slice(2).map((p) => path.resolve(p));
 if (!shots) {
   console.error("usage: node tools/e2e-systems.mjs <dun-acp> <desk dist> <work dir> <shots dir>");
   process.exit(2);
 }
+// The desk's QR encoder, to check the QR Add a device draws is the link with scan=1.
+const { renderSVG } = await import(pathToFileURL(path.join(desk, "..", "node_modules", "uqr", "dist", "index.mjs")).href);
 const chrome = process.env.CHROME || "google-chrome";
 const R = 27800;
 const APEX = `http://localhost:${R}`;
 const RELAY = `http://127.0.0.1:${R}`;
 const CDP = 27890;
 mkdirSync(shots, { recursive: true });
-for (const d of ["relay", "h-alpha", "h-beta", "prof", "prof2"]) rmSync(`${D}/${d}`, { recursive: true, force: true });
+for (const d of ["relay", "h-alpha", "h-beta", "prof", "prof2", "prof3"]) rmSync(`${D}/${d}`, { recursive: true, force: true });
 mkdirSync(D, { recursive: true });
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -126,6 +136,12 @@ const RECORD_BC = `(() => {
     constructor(n) { super(n); this.addEventListener("message", (e) => say("in", n, e.data)); }
     postMessage(m) { say("out", this.name, m); return super.postMessage(m); }
   };
+  // Each passkey the page asks for: create or get, and its challenge's length.
+  const C = navigator.credentials;
+  if (C && window.__e2eWA) for (const op of ["create", "get"]) {
+    const f = C[op].bind(C);
+    C[op] = (o) => { try { window.__e2eWA(JSON.stringify({ op, challenge: o?.publicKey?.challenge?.byteLength ?? -1 })); } catch {} return f(o); };
+  }
 })();`;
 
 // Everything an origin keeps, as text (run in the page).
@@ -169,13 +185,14 @@ async function browser(port = CDP, prof = "prof") {
   await new Promise((r) => (ws.onopen = r));
   let id = 0;
   const waiting = new Map();
-  const b = { proc: p, errs: [], requests: [], frames: [], sockets: [], bc: [] };
+  const b = { proc: p, errs: [], requests: [], frames: [], sockets: [], bc: [], webauthn: [] };
   const docOf = new Map();
   ws.onmessage = (e) => {
     const m = JSON.parse(e.data);
     const pr = m.params;
     if (m.method === "Runtime.exceptionThrown") b.errs.push("exception: " + (pr.exceptionDetails.exception?.description ?? pr.exceptionDetails.text));
     if (m.method === "Runtime.bindingCalled" && pr.name === "__e2eBC") b.bc.push(JSON.parse(pr.payload));
+    if (m.method === "Runtime.bindingCalled" && pr.name === "__e2eWA") b.webauthn.push(JSON.parse(pr.payload));
     if (m.method === "Network.requestWillBeSent") {
       const origin = (() => {
         try {
@@ -236,10 +253,12 @@ async function browser(port = CDP, prof = "prof") {
   await b.cdp("Runtime.enable");
   await b.cdp("Network.enable");
   await b.cdp("Runtime.addBinding", { name: "__e2eBC" });
+  await b.cdp("Runtime.addBinding", { name: "__e2eWA" });
   await b.cdp("Page.addScriptToEvaluateOnNewDocument", { source: RECORD_BC });
   await b.cdp("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
   return b;
 }
+const anyBtn = (text) => `[...document.querySelectorAll('button')].find(b => b.textContent.trim() === ${JSON.stringify(text)})`;
 const btn = (text) => `[...document.querySelectorAll('button')].find(b => b.textContent.trim() === ${JSON.stringify(text)} && !b.disabled)`;
 const hasText = (t) => `document.body.innerText.includes(${JSON.stringify(t)})`;
 
@@ -266,7 +285,9 @@ async function makeSystem(name, hname, port) {
   const id = await B.js(`new Promise((res) => { const r = indexedDB.open('dun-relay'); r.onsuccess = () => { const t = r.result.transaction(r.result.objectStoreNames[0]); const g = t.objectStore(r.result.objectStoreNames[0]).get('system'); g.onsuccess = () => res(g.result?.id ?? g.result?.reach?.id ?? ''); }; r.onerror = () => res(''); })`);
   // Its first host.
   mkdirSync(`${D}/${hname}`, { recursive: true });
-  await B.click(btn("Add a host")); // the New host window (tiles/NewHost.tsx)
+  // The New host window (tiles/NewHost.tsx): a system with no host opens it on its own.
+  await B.waitFor(`!!document.querySelector('.nhLine') || !!${btn("Add a host")}`, `${name}: the New host window, or Add a host`);
+  if (!(await B.js(`!!document.querySelector('.nhLine')`))) await B.click(btn("Add a host"));
   await B.waitFor(`!!document.querySelector('.nhLine')`, `${name}: the install line`);
   const code = (await B.js(`document.querySelector('.nhLine').textContent`)).match(/--pair (\S+)/)[1];
   const env = { DUN_ACP_HOME: `${D}/${hname}` };
@@ -450,54 +471,129 @@ try {
   await B.waitFor(`!!document.querySelector('.sysSwitchCur')`, "the code unlocks it", 30000);
   await B.shot("07-unlocked");
 
-  // 6. Joining Alpha from another desk's browser, by the link.
-  await B.go(A.url + "/");
-  await B.waitFor(`!!document.querySelector('.sysSwitchCur') || !!document.querySelector('#unlockCode')`, "Alpha, to add a device");
-  if (await B.js(`!!document.querySelector('#unlockCode')`)) {
-    await B.set(`document.querySelector('#unlockCode')`, await A.totp());
+  // 6. Joining Alpha from other desks' browsers: the copied link waits for Join (the code approves), the QR's joins at once (the passkey approves).
+  const alpha = async (what) => {
+    await B.go(A.url + "/");
+    await B.waitFor(`!!document.querySelector('.sysSwitchCur') || !!document.querySelector('#unlockCode') || !!${btn("Unlock")}`, `Alpha, ${what}`);
+    if (await B.js(`!!document.querySelector('.sysSwitchCur')`)) return;
+    if (await B.js(`!!document.querySelector('#unlockCode')`)) await B.set(`document.querySelector('#unlockCode')`, await A.totp());
     await B.click(btn("Unlock"));
     await B.waitFor(`!!document.querySelector('.sysSwitchCur')`, "Alpha: unlocked", 30000);
-  }
-  await B.click(btn("Add a device"));
-  await B.waitFor(`!!document.querySelector('[aria-label="The link to open"]')`, "Alpha's Add a device: the link");
-  const link = await B.js(`document.querySelector('[aria-label="The link to open"]').textContent`);
-  const code = await B.js(`document.querySelector('[aria-label="The code"]').textContent`);
-  check(link === `${A.url}/#join=${code}` && new URL(link).search === "", "the link is Alpha's origin with the code in the fragment, no query");
-  check(await B.js(`!!document.querySelector('.sysDialog .sysQR svg')`), "and its QR");
-  await B.shot("08-add-device-link");
+  };
+  const qrOf = (text) => /<path[^>]* d="([^"]+)"/.exec(renderSVG(text, { ecc: "M", border: 2 }))[1];
+  /** Alpha's Add a device: the link shown and copied (no scan), the code, and the QR's link (scan=1), checked against the QR drawn. */
+  const addDevice = async (shot) => {
+    await B.click(btn("Add a device"));
+    await B.waitFor(`!!document.querySelector('[aria-label="The link to open"]')`, "Alpha's Add a device: the link");
+    const link = await B.js(`document.querySelector('[aria-label="The link to open"]').textContent`);
+    const code = await B.js(`document.querySelector('[aria-label="The code"]').textContent`);
+    check(link === `${A.url}/#join=${code}` && new URL(link).search === "", "the link is Alpha's origin with the code in the fragment, no query, no scan");
+    const scan = `${link}&scan=1`;
+    const drawn = await B.js(`/<path[^>]* d="([^"]+)"/.exec(document.querySelector('.sysDialog .sysQR')?.innerHTML ?? '')?.[1] ?? ''`);
+    check(drawn !== "" && drawn === qrOf(scan), "its QR is the link with &scan=1");
+    await B.shot(shot);
+    return { link, code, scan };
+  };
+  /** Neither the code nor any of its words in text. */
+  const notIn = (codes) => (text) => codes.every((c) => !text.includes(c) && !c.split("-").slice(1).some((w) => text.includes(w)));
+  /** A joining browser keeps none of codes: its address, and every storage of the apex and Alpha's origin. */
+  const keepsNone = async (b, name, codes) => {
+    check(notIn(codes)(await b.js(`location.href`)), `the code is not in the ${name} browser's address`);
+    for (const origin of [APEX, A.url]) {
+      await b.go(origin + "/");
+      await b.waitFor(`document.readyState === 'complete'`, `the ${name} browser at ${origin}`);
+      for (const [where, text] of await b.js(DUMP)) must(notIn(codes)(text), `the ${name} browser's ${origin} ${where} keeps a code`);
+      if (origin === APEX && b === C) check((await b.js(`localStorage.getItem('dun.systems')`)) === JSON.stringify([{ name: "Alpha", url: A.url }]), "the second browser's apex keeps Alpha's name and address only");
+    }
+  };
+  const inDialog = (t) => `!!document.querySelector('.sysDialog')?.innerText.includes(${JSON.stringify(t)})`;
+  const statusOf = `(document.querySelector('.sysMake [role=status]')?.innerText ?? '')`;
+
+  // 6a. The copied link, opened as is: the Join form, the code filled, and nothing claimed until Join.
+  await alpha("to add a device");
+  const J1 = await addDevice("08-add-device-link");
   const C = await browser(CDP + 1, "prof2");
+  await C.go(J1.link);
+  await C.waitFor(`location.origin === ${JSON.stringify(A.url)} && !!document.querySelector('#joinCode')`, "the copied link at the second browser: Join this system");
+  check((await C.js(`location.href`)) === A.url + "/" && (await C.js(`document.querySelector('#joinCode').value`)) === J1.code, "the code taken off the address, and filled in");
+  await sleep(2000); // a negative: a scanned join starts on mount; nothing to wait on when none does
+  check((await C.js(statusOf)) === "" && !(await B.js(hasText("wants to join"))), "the copied link waits for Join: nothing claimed, nothing at Alpha");
+  await C.shot("09-copied-link-waits");
+  // Join one I have, from the second browser's landing page, with the same link (unclaimed): Join, then the code approves.
   await C.go(APEX + "/");
   await C.waitFor(`!!${btn("Join one I have")}`, "the second browser's landing page");
   await C.click(btn("Join one I have"));
-  await C.set(`document.querySelector('#joinLink')`, link);
+  await C.set(`document.querySelector('#joinLink')`, J1.link);
   await C.set(`document.querySelector('#joinName')`, "Alpha");
   await C.click(btn("Join"));
   await C.waitFor(`location.origin === ${JSON.stringify(A.url)} && !!document.querySelector('#joinCode')`, "the second browser at Alpha's origin: Join this system");
-  check((await C.js(`location.href`)) === A.url + "/" && (await C.js(`document.querySelector('#joinCode').value`)) === code, "the code taken off the address, and filled in");
-  await C.shot("09-join-filled");
+  check((await C.js(`location.href`)) === A.url + "/" && (await C.js(`document.querySelector('#joinCode').value`)) === J1.code, "the code taken off the address, and filled in");
+  check((await C.js(statusOf)) === "", "Join one I have's hand-off waits for Join");
   await C.click(btn("Join"));
-  await B.waitFor(`!!document.querySelector('#approveCode')`, "Alpha: the new device asks to be approved", 30000);
+  await C.waitFor(`${statusOf}.includes('Approve this device on the other one.')`, "the second browser: approve it on the other one, its key shown", 30000);
+  const keyC = await C.js(`document.querySelector('.sysMake [role=status] .mono')?.textContent ?? ''`);
+  await B.waitFor(`!!document.querySelector('#approveCode')`, "Alpha: the new device asks to be approved (the code)", 30000);
+  await B.waitFor(inDialog(`Its key: ${keyC}.`), "Alpha shows the second browser's key");
   await B.set(`document.querySelector('#approveCode')`, await A.totp());
   await B.click(btn("Add the device"));
   await C.waitFor(`!!document.querySelector('.sysSwitchCur')`, "the second browser is in Alpha: its desk", 30000);
   await B.waitFor(hasText("is in the system"), "Alpha: the device is in");
   check((await C.js(`document.querySelector('.sysSwitchName').textContent`)) === "Alpha", "the second browser's switcher names Alpha");
   await C.shot("10-joined");
-  // The code is nowhere it must not be: the second browser's address, storage and requests.
-  const words = code.split("-").slice(1);
-  const notIn = (text) => !text.includes(code) && !words.some((w) => text.includes(w));
-  check(notIn(await C.js(`location.href`)), "the code is not in the address");
-  for (const origin of [APEX, A.url]) {
-    await C.go(origin + "/");
-    await C.waitFor(`document.readyState === 'complete'`, `the second browser at ${origin}`);
-    for (const [where, text] of await C.js(DUMP)) must(notIn(text), `the second browser's ${origin} ${where} keeps the code`);
-    if (origin === APEX) check((await C.js(`localStorage.getItem('dun.systems')`)) === JSON.stringify([{ name: "Alpha", url: A.url }]), "the second browser's apex keeps Alpha's name and address only");
-  }
-  for (const b of [B, C]) for (const r of b.requests) must(notIn(r.url + r.headers + r.body), `a request carries the code: ${r.url.slice(0, 80)}`);
-  for (const b of [B, C]) for (const f of b.frames) must(!f.payload.includes(code), "a WebSocket frame carries the code");
-  log(`ok: the code in none of ${B.requests.length + C.requests.length} requests, ${B.frames.length + C.frames.length} frames, nor the second browser's storage`);
+  await keepsNone(C, "second", [J1.code]);
   check(C.errs.length === 0, "no page errors in the second browser: " + JSON.stringify(C.errs).slice(0, 600));
+
+  // 6b. A passkey on Alpha's browser (a virtual authenticator over CDP), kept by a change the code approves.
+  await B.cdp("WebAuthn.enable", { enableUI: false });
+  const { authenticatorId } = await B.cdp("WebAuthn.addVirtualAuthenticator", { options: { protocol: "ctap2", transport: "internal", hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true } });
+  await alpha("to add a passkey");
+  await openDevices();
+  await B.click(btn("Add a passkey"));
+  await B.waitFor(`!!document.querySelector('#approveCode') && !!${anyBtn("Keep the passkey")}`, "Alpha: the passkey made, keeping it asks the code", 30000);
+  await B.set(`document.querySelector('#approveCode')`, await A.totp());
+  await B.click(btn("Keep the passkey"));
+  await B.waitFor(hasText("This device has a passkey for Alpha."), "Alpha's browser has a passkey", 30000);
+  const signs = async () => (await B.cdp("WebAuthn.getCredentials", { authenticatorId })).credentials.reduce((n, c) => n + c.signCount, 0);
+  check((await B.cdp("WebAuthn.getCredentials", { authenticatorId })).credentials.length === 1, "one credential in the virtual authenticator");
+
+  // 6c. The QR's link (scan=1) in a third browser: it joins with no Join press, shows its key; Alpha shows the same under its name; the passkey approves.
   await C.cdp("Browser.close").catch(() => {});
+  await new Promise((r) => (C.proc.exitCode !== null || C.proc.signalCode !== null ? r() : C.proc.once("exit", r)));
+  await alpha("to add a device by the QR");
+  const J2 = await addDevice("11-add-device-qr");
+  const Dv = await browser(CDP + 1, "prof3");
+  await Dv.go(J2.scan);
+  await Dv.waitFor(`location.origin === ${JSON.stringify(A.url)} && ${statusOf}.includes('Approve this device on the other one.')`, "the scanned link joins at once: approve it on the other one", 30000);
+  const keyD = await Dv.js(`document.querySelector('.sysMake [role=status] .mono')?.textContent ?? ''`);
+  const nameD = await Dv.js(`document.querySelector('#devName2').value`);
+  check(/^[0-9a-f]{4}( [0-9a-f]{4}){3}$/.test(keyD), `the new device shows its key: ${keyD}`);
+  check((await Dv.js(statusOf)).includes(`It shows this device's key: ${keyD}.`), "the key in the words the person reads");
+  check((await Dv.js(`location.href`)) === A.url + "/", "the code and scan taken off the address");
+  await Dv.shot("12-scan-waiting");
+  await B.waitFor(inDialog(`Device ${nameD} wants to join Alpha.`), `Alpha: ${nameD} asks to be approved`, 30000);
+  await B.waitFor(inDialog(`Its key: ${keyD}.`), "Alpha shows the same key under its name");
+  check(keyD !== keyC, "each device its own key");
+  check(!(await B.js(`!!document.querySelector('#approveCode')`)), "Alpha approves with its passkey: no code asked");
+  await B.shot("13-scan-approve");
+  const before6 = await signs();
+  const gets = B.webauthn.length;
+  await B.click(btn("Add the device"));
+  await Dv.waitFor(`!!document.querySelector('.sysSwitchCur')`, "the third browser is in Alpha: its desk", 30000);
+  await B.waitFor(hasText("is in the system"), "Alpha: the device is in");
+  check((await signs()) > before6, "the passkey signed the approval");
+  const asked = B.webauthn.slice(gets).filter((w) => w.op === "get");
+  check(asked.length === 1 && asked[0].challenge === 48, `the passkey's challenge is the change's hash and 16 bytes: 48 bytes (${asked.map((w) => w.challenge).join(", ")})`);
+  check((await Dv.js(`document.querySelector('.sysSwitchName').textContent`)) === "Alpha", "the third browser's switcher names Alpha");
+  await Dv.shot("14-scan-joined");
+
+  // The codes are nowhere they must not be: the third browser's address and storage, and every request and frame.
+  const codes = [J1.code, J2.code];
+  await keepsNone(Dv, "third", codes);
+  for (const b of [B, C, Dv]) for (const r of b.requests) must(notIn(codes)(r.url + r.headers + r.body), `a request carries a code: ${r.url.slice(0, 80)}`);
+  for (const b of [B, C, Dv]) for (const f of b.frames) must(!codes.some((c) => f.payload.includes(c)), "a WebSocket frame carries a code");
+  log(`ok: the codes in none of ${B.requests.length + C.requests.length + Dv.requests.length} requests, ${B.frames.length + C.frames.length + Dv.frames.length} frames, nor the joining browsers' storage`);
+  check(Dv.errs.length === 0, "no page errors in the third browser: " + JSON.stringify(Dv.errs).slice(0, 600));
+  await Dv.cdp("Browser.close").catch(() => {});
   check(B.errs.length === 0, "no page errors: " + JSON.stringify(B.errs).slice(0, 600));
   ok = true;
 } catch (e) {

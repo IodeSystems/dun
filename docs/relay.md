@@ -979,6 +979,15 @@ and TOTP secret (as they are, base64, hex): none; the apex holds no
 system's, its labels only in `dun.systems`. Ctrl+K in Alpha says "Switch
 to Beta" and nothing else of Beta. Lock, a reload: the name and the
 unlock only, no tunnel; a wrong code refused, the right one unlocks.
+Then the join ("Joining a device: who sends what"): Add a device's QR is
+its link with `&scan=1`. A second Chrome opens the copied link: the form
+filled, nothing claimed until Join; it joins by Join one I have, and
+Alpha approves with the code. Alpha's browser gets a passkey (a CDP
+virtual authenticator). A third Chrome opens the QR's link: it joins
+with no press; both screens show the same key; Alpha approves with the
+passkey, its challenge 48 bytes. Neither code is in any request, frame,
+storage or address of the joining browsers. Not in CI; run it when the
+desk's system flows change.
 
 ## Many users on one relay
 
