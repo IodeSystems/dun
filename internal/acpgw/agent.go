@@ -251,6 +251,9 @@ type session struct {
 	// now, not the file it is pinned to, and pins it there: the gateway
 	// moves it to a dun that changed (bridges.go).
 	follow bool
+	// movedTo is the install the gateway last moved it toward
+	// (bridges.go): it is not moved toward that install again.
+	movedTo installed
 	// instrPending: the prompt route's instructions go before the next
 	// prompt (its first, and after every reload or rebuild).
 	instrPending bool
@@ -579,6 +582,10 @@ func (a *Agent) spawnExe(cwd, sid string, own bool, exe string) (*process, error
 		}
 		if err != nil {
 			_ = cmd.Process.Kill()
+		} else if a.reg != nil {
+			// Before p is ready: no look compares p with a detection
+			// that has not taken p's version (bridges.go ranVersion).
+			a.reg.ranVersion(a.Name, p.file, agentVersion(res["result"]))
 		}
 		a.mu.Lock()
 		if err == nil && a.initRes == nil {

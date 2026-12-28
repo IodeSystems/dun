@@ -4530,6 +4530,17 @@ until dun-acp restarted; Restart engine leaves the bridge as it is
   detection last verified it, or its initialize's version is not the
   install's. For the managed dun the install is the current version's
   folder; for any other, its file.
+- **No move loop.** A process started from the install's file that says
+  another version than the detection's makes the detection take it
+  before the process is ready ("A session's process corrects the
+  version"), so no look moves a session for a stale version. A session
+  is moved toward an install (its file and version) once: when the move's
+  new process still says another version (a wrapper that picks its build
+  by working folder), it is not moved toward that install again; a new
+  install moves it. Carl's box (2026-12-27): the wrapper `~/.local/bin/dun`
+  was cached at the build it ran on Dec 16, each new process said the
+  current one, and the session moved every 30 s, its MCP servers and the
+  desk's chat reopened each time.
 - **Moved.** The session's process is stopped and a new one started from
   the install; the session is loaded in it (session/load, so dund's
   session goes on; a rebuild from the log if the load fails) and pinned
@@ -6957,6 +6968,25 @@ them.
   rebuilt binary is probed again. A failure about the file (not an ACP
   agent, refused initialize, exited, no `protocolVersion`, not found, no
   permission) is retried only on Refresh.
+- **A dun script is probed again in the background.** A dun whose file is
+  not an ELF, Mach-O or PE binary (a wrapper such as a `~/.local/bin/dun`
+  that execs the build `managed.json` names) may run another build with
+  its file unchanged: the bridge watcher's tick (every 30 s, while a dun
+  session's process runs, or while the script's row failed) probes it
+  again, success or failure (`Detected.script`, `LookBackground`): a
+  script's failure is no more its file's verdict than its success.
+  Requests reuse the cache. Other kinds' scripts (gemini,
+  claude-agent-acp are node scripts) are not: only dun's sessions follow
+  their install, and a probe of each would start node every 30 s.
+- **A background look never probes a changed file.** A file whose state
+  is not its cached probe's keeps that probe's row; the watcher's tick
+  first detects changed files the settled way (below), so a file being
+  written is not run half-written by the re-probe.
+- **A session's process corrects the version.** A process the gateway
+  started from a row's file, that file unchanged since the row's probe,
+  that answers `initialize` with another version: the row, its label and
+  the cache take that version (the file runs it now). No second probe:
+  that answer is one, of that file, at that moment.
 - **A transient failure is probed again in the background.** A start
   refused as busy (`ETXTBSY` past five tries 50 ms apart) or for want of
   processes, memory or descriptors (`EAGAIN`, `ENOMEM`, `EMFILE`,

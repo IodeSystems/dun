@@ -65,6 +65,7 @@ type agentRegistry interface {
 	describe(id string) (Detected, bool)
 	defaultEntry() (Detected, bool)
 	moveSession(from, to, sid string) error
+	ranVersion(id, file, version string)
 }
 
 // setEntry is a detection's row for a: where its next processes start

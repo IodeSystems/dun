@@ -211,10 +211,11 @@ func TestDetect(t *testing.T) {
 		}
 	}
 	// A background look runs the transient failure (the codex's timeout),
-	// not the verdict (gemini's "not an ACP agent").
+	// not the verdict (gemini's "not an ACP agent"), and the duns, which
+	// are scripts here (Detected.script); claude's script is not dun's.
 	d2.Detect(context.Background(), Config{}, LookBackground)
-	if got := ran(); got != "junk/codex-acp" {
-		t.Fatalf("a background look ran %q, want the hanging codex", got)
+	if got := ran(); got != "bin/dun junk/codex-acp links/dun" {
+		t.Fatalf("a background look ran %q, want the two duns and the hanging codex", got)
 	}
 	d2.Detect(context.Background(), Config{}, LookRetry)
 	if got := ran(); got != "junk/codex-acp junk/gemini" {
@@ -293,6 +294,18 @@ func TestDetectTransientFailure(t *testing.T) {
 	}
 	if r, nd, ng := look(LookRetry); !r.OK() || nd != 0 || ng != 1 {
 		t.Fatalf("a retry: %+v; starts dun %d gemini %d", r, nd, ng)
+	}
+}
+
+// A binary's file says what it runs; a script's does not.
+func TestIsBinary(t *testing.T) {
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	script := fakeBin(t, t.TempDir(), "dun", fakeDunEnv("v1", ""))
+	if !isBinary(exe) || isBinary(script) || isBinary(filepath.Join(t.TempDir(), "none")) {
+		t.Fatalf("isBinary: test binary %v, script %v", isBinary(exe), isBinary(script))
 	}
 }
 

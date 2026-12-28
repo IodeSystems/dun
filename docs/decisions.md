@@ -6019,6 +6019,50 @@ logged, so which is unknown. (docs/dun-acp.md "Finding agents".)
   file's inode is the one renamed over the path, and a fork can hold its
   write descriptor all the same: the product's rule is the fix.
 
+## dun-acp: a wrapper's version, and no move loop (2026-12-27)
+
+Carl's box: dun-acp-beta logged every 30 s "session 20261216-230102 runs
+v0.26.0-rc.2.dev.788.g6dfcfe8; moving it to v0.24.3-beta.406.g1e2f310",
+and each move restarted the session's MCP servers and reopened the desk's
+chat. `~/.local/bin/dun` is a 455-byte bash wrapper that execs the build
+`managed.json` names. `agents-cache.json` had it at v0.24.3-beta.406, the
+probe of Dec 16, keyed by the wrapper's file state, which never changed.
+Each process said dev.788; `process.older` compared it with the cache's
+version; follow moved the session; its new process said dev.788 again.
+(docs/dun-acp.md "Finding agents", "Bridges follow a dun update".)
+
+- **A process's initialize answer corrects the detection.** A process
+  the gateway started from a row's file, unchanged since its probe, that
+  says another version: the row, its label and the cache take it
+  (`Server.ranVersion`), before the process is ready, so no look compares
+  it with the stale version. Not a re-probe: the answer is a probe of
+  that file at that moment; a second probe costs a process and can say
+  otherwise (a wrapper that picks by working folder or environment).
+- **A session is moved toward an install once** (`session.movedTo`: file
+  and version). A move whose new process still says another version is
+  not repeated for that install; a new install moves it.
+- **A dun script is probed again on each background look** (`isBinary`:
+  not ELF, Mach-O, PE; `Detected.script`). Keying the cache by what the
+  script runs was the other way: not knowable without running it (this
+  wrapper reads `managed.json`). The cost: one dun probe per 30 s tick
+  while a dun session's process runs. Only dun's: its sessions follow
+  their install; gemini and claude-agent-acp are node scripts, and their
+  stale version is a label.
+- **A script's failure is not its verdict either.** The watcher also
+  re-probes a dun script whose row failed, sessions or not: a wrapper
+  run half-written failed "exited before answering", the agent went gone,
+  and the watcher stopped looking (TestBridgesWatcher hung 18 min in a
+  4 × 500 stress at GOMAXPROCS=1).
+- **A background look never probes a changed file.** It keeps the last
+  probe's row and state; the tick detects changed files first, settled
+  (`recheckFiles`), while a dun session runs or a row is to probe again.
+  The re-probe each tick otherwise ran the fake dun mid-write.
+- **Close waits for the watcher** (`bridgeRuns`), its look's ctx ended
+  by the stop: a look in flight wrote `agents-cache.json` into a home
+  being removed ("TempDir RemoveAll cleanup: directory not empty", 12 in
+  4 × 500).
+- **No graph.** docs/graphs has no bridges or detection flow.
+
 ## dun-acp installs the release over a release dun from before `dun update` (Carl 2026-12-11)
 
 A v0.19.0 release dun has no `dun update`, so the desk could only explain

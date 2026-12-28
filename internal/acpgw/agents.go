@@ -138,7 +138,10 @@ func (s *Server) EnableDetection(ctx context.Context, d *Detector, m *Managed) {
 	s.managed = m
 	s.dmu.Unlock()
 	s.RefreshAgents(ctx, LookAnswer)
-	s.bridgeOnce.Do(func() { go s.watchBridges(s.bridgeStop) }) // bridges.go
+	s.bridgeOnce.Do(func() { // bridges.go
+		s.bridgeRuns.Add(1)
+		go func() { defer s.bridgeRuns.Done(); s.watchBridges(s.bridgeStop) }()
+	})
 }
 
 // settingsFile is agents-settings.json in the gateway's home: {"default": id}.

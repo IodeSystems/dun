@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io/fs"
 	"net/http"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -421,4 +422,173 @@ func TestBridgesFollowCarriesTheGatewaysQuestion(t *testing.T) {
 		t.Fatal("the answer was not taken")
 	}
 	d.promptAll(sid, "hello")
+}
+
+// wrapperDun writes bin/dun as a wrapper (Carl's ~/.local/bin/dun execs
+// the build managed.json names): a script that runs the fake dun at the
+// version file ver says when it runs. Rewriting ver changes what it runs;
+// the wrapper's own file stays as it is.
+func wrapperDun(t *testing.T, bin, ver string) {
+	t.Helper()
+	env := fakeDunEnv("", "")
+	env[fakeLoadEnv] = "1"
+	delete(env, fakeVersionEnv)
+	p := fakeBin(t, bin, "dun", env)
+	b, err := os.ReadFile(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := strings.Replace(string(b), "exec ", fakeVersionEnv+"=\"$(cat '"+ver+"')\" exec ", 1)
+	if err := os.WriteFile(p, []byte(s), 0o755); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func setVer(t *testing.T, ver, v string) {
+	t.Helper()
+	if err := os.WriteFile(ver, []byte(v), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// stays fails when session sid's process is not p after each of n
+// watcher looks (a move stops p and starts another).
+func stays(t *testing.T, g *detGW, sid string, p *process, n int) {
+	t.Helper()
+	a := g.s.agent("dun.local-bin")
+	for i := range n {
+		g.s.watchLook()
+		if now := procOf(a, sid); now != p {
+			t.Fatalf("look %d moved the session: state:\n%s", i+1, bridgeState(g.s, "dun.local-bin"))
+		}
+	}
+}
+
+// Carl's box (2026-12-27): the detection probed the wrapper when it ran
+// the old build; it runs the new one now, its file unchanged. A session's
+// process started from it says the new version: that is the install's
+// version now, and no look moves the session (it moved every 30 s, each
+// move's new process saying the new version again).
+func TestBridgesWrapperRunsANewerBuildThanDetected(t *testing.T) {
+	old := bridgeWatchEvery
+	bridgeWatchEvery = time.Hour // testlint:timer no tick: the test runs the watcher's look itself
+	t.Cleanup(func() { bridgeWatchEvery = old })
+	uh, home, cwd := t.TempDir(), t.TempDir(), t.TempDir()
+	bin := filepath.Join(uh, ".local", "bin")
+	ver := filepath.Join(t.TempDir(), "current")
+	setVer(t, ver, bridgeOld)
+	wrapperDun(t, bin, ver)
+	g := newDetGW(t, Config{}, home, uh, bin, nil)
+	setVer(t, ver, bridgeNew) // the build the wrapper runs, updated
+	d := dialAgent(t, g.hs, "dun.local-bin")
+	d.init()
+	sid := d.newSessionIn(cwd)
+	d.promptAll(sid, "hello")
+	p := procOf(g.s.agent("dun.local-bin"), sid)
+	if p == nil || p.version != bridgeNew {
+		t.Fatalf("the session's process: %+v", p)
+	}
+	stays(t, g, sid, p, 3)
+	if r, _ := g.s.describe("dun.local-bin"); r.Version != bridgeNew {
+		t.Fatalf("the detection: %+v", r)
+	}
+}
+
+// A wrapper whose build changes under a running session, its file
+// unchanged: the watcher's look probes it again (a script's file does not
+// say what it runs), the session moves once to the new build, and stays.
+func TestBridgesWrapperMovesOnce(t *testing.T) {
+	old := bridgeWatchEvery
+	bridgeWatchEvery = time.Hour // testlint:timer no tick: the test runs the watcher's look itself
+	t.Cleanup(func() { bridgeWatchEvery = old })
+	uh, home, cwd := t.TempDir(), t.TempDir(), t.TempDir()
+	bin := filepath.Join(uh, ".local", "bin")
+	ver := filepath.Join(t.TempDir(), "current")
+	setVer(t, ver, bridgeOld)
+	wrapperDun(t, bin, ver)
+	g := newDetGW(t, Config{}, home, uh, bin, nil)
+	d := dialAgent(t, g.hs, "dun.local-bin")
+	d.init()
+	sid := d.newSessionIn(cwd)
+	d.promptAll(sid, "hello")
+	a := g.s.agent("dun.local-bin")
+	p := procOf(a, sid)
+	stays(t, g, sid, p, 1) // nothing changed: nothing moves
+
+	setVer(t, ver, bridgeNew)
+	g.s.watchLook()
+	n, _ := d.until("the move", isMethod(noteSessionRestored))
+	if s, m := restoredOf(n); s != sid || !strings.Contains(m, bridgeNew) {
+		t.Fatalf("note: %s", n.Params)
+	}
+	waitGone(t, p)
+	d.promptAll(sid, "hello")
+	p = procOf(a, sid)
+	if p == nil || p.version != bridgeNew {
+		t.Fatalf("after the move: %+v", p)
+	}
+	stays(t, g, sid, p, 3)
+}
+
+// A wrapper that runs another build for the probe than for a session (it
+// picks by its working folder): the session's process says the version
+// the probe did not. One move toward the probe's version; its new process
+// says the same version as the old one; the session is not moved toward
+// that install again.
+func TestBridgesMoveToTheSameBuildIsNotRepeated(t *testing.T) {
+	old := bridgeWatchEvery
+	bridgeWatchEvery = time.Hour // testlint:timer no tick: the test runs the watcher's look itself
+	t.Cleanup(func() { bridgeWatchEvery = old })
+	uh, home, cwd := t.TempDir(), t.TempDir(), t.TempDir()
+	bin := filepath.Join(uh, ".local", "bin")
+	ver := filepath.Join(t.TempDir(), "current")
+	setVer(t, ver, bridgeOld)
+	wrapperDun(t, bin, ver)
+	// The probe runs in the user's home; a session in its project.
+	b, _ := os.ReadFile(filepath.Join(bin, "dun"))
+	pick := "[ \"$(pwd -P)\" = '" + must(filepath.EvalSymlinks(uh)) + "' ] && " + fakeVersionEnv + "=" + bridgeNew + " && export " + fakeVersionEnv + "\n"
+	s := strings.Replace(string(b), fakeVersionEnv+"=\"$(cat '"+ver+"')\" ", "", 1)
+	s = strings.Replace(s, "\n", "\n"+fakeVersionEnv+"="+bridgeOld+"; export "+fakeVersionEnv+"\n"+pick, 1)
+	if err := os.WriteFile(filepath.Join(bin, "dun"), []byte(s), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	g := newDetGW(t, Config{}, home, uh, bin, nil)
+	if r, _ := g.s.describe("dun.local-bin"); r.Version != bridgeNew {
+		t.Fatalf("the probe: %+v", r)
+	}
+	d := dialAgent(t, g.hs, "dun.local-bin")
+	d.init()
+	sid := d.newSessionIn(cwd)
+	d.promptAll(sid, "hello")
+	a := g.s.agent("dun.local-bin")
+	p := procOf(a, sid)
+	if p == nil || p.version != bridgeOld {
+		t.Fatalf("the session's process: %+v", p)
+	}
+	moved := false
+	for range 3 {
+		g.s.watchLook()
+		now := procOf(a, sid)
+		if now == p {
+			continue
+		}
+		if moved {
+			t.Fatalf("moved again: state:\n%s", bridgeState(g.s, "dun.local-bin"))
+		}
+		moved = true
+		d.until("the move", isMethod(noteSessionRestored))
+		waitGone(t, p)
+		d.promptAll(sid, "hello")
+		p = procOf(a, sid)
+	}
+	if !moved {
+		t.Fatal("never moved toward the probe's version")
+	}
+}
+
+func must(s string, err error) string {
+	if err != nil {
+		panic(err)
+	}
+	return s
 }

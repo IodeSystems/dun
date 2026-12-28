@@ -80,9 +80,11 @@ type Server struct {
 	managed *Managed
 	upd     *gwUpdates // updates.go; nil: off
 	// The bridge watcher (bridges.go): started with detection, stopped by
-	// Close.
+	// Close, which waits for it (bridgeRuns): a look in flight probes and
+	// writes agents-cache.json in the home.
 	bridgeOnce, bridgeClose sync.Once
 	bridgeStop              chan struct{}
+	bridgeRuns              sync.WaitGroup
 	// Trust (trust.go): the host's privileged steps as trust runs; nil:
 	// this host runs as its person's own user, or is not linked.
 	trust        *hosttrust.Service
@@ -487,7 +489,8 @@ func newConnID() string {
 // Close stops every agent.
 func (s *Server) Close() {
 	s.bridgeClose.Do(func() { close(s.bridgeStop) })
-	s.tasks.hold() // no task owner starts past the agents' stops
+	s.bridgeRuns.Wait() // its look in flight, its ctx ended by the stop
+	s.tasks.hold()      // no task owner starts past the agents' stops
 	s.reviews.close()
 	for _, a := range s.agentList() {
 		a.Stop()

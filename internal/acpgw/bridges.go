@@ -29,6 +29,25 @@ package acpgw
 // The watcher's tick is also the one look that probes again a row whose
 // probe failed transiently (LookBackground), any agent's, dun or not: a
 // request's look reuses that failure and does not wait on it.
+//
+// No move loop (Carl's box 2026-12-27: ~/.local/bin/dun, a wrapper that
+// execs the build managed.json names, was cached at the build it ran on
+// Dec 16; each session's process said the new one; the session moved
+// every 30 s, its MCP servers and the desk's chat reopened each time):
+//   - A process the gateway started from the install's file (its file at
+//     start is the detection's) answers initialize with the version that
+//     file runs now. When that is not the detection's, the detection and
+//     its cache take it (Server.ranVersion), before the process is ready,
+//     so no look moves a session for the stale version. Taking it, not
+//     probing the file again: the answer is a probe of that file at that
+//     moment, and a second probe costs a process and could say otherwise
+//     (a wrapper that picks by its working folder).
+//   - A session is moved toward an install (its file and version) once
+//     (session.movedTo). A move whose new process still runs another
+//     version is not repeated for that install; a new install moves it.
+//   - A dun script's file does not say what it runs: each background look
+//     probes it again (detect.go isBinary), so a wrapper's new build is
+//     seen with its file unchanged.
 
 import (
 	"context"
@@ -99,12 +118,13 @@ func (a *Agent) follow(in installed) *BridgeStatus {
 	var st BridgeStatus
 	for _, s := range a.sessions {
 		p := s.proc
-		if p == nil || p.stopping || !p.isReady || !p.older(in) {
+		if p == nil || p.stopping || !p.isReady || !p.older(in) || s.tried(in) {
 			continue
 		}
 		st.Older++
 		st.Running = p.version
 		if s.prompting {
+			s.movedTo = in
 			if !s.follow {
 				a.logf("dun-acp: %s: session %s runs %s; it moves to %s when its turn ends", a.Name, s.id, verOr(p.version), verOr(in.version))
 			}
@@ -117,7 +137,7 @@ func (a *Agent) follow(in installed) *BridgeStatus {
 			continue
 		}
 		a.logf("dun-acp: %s: session %s runs %s; moving it to %s", a.Name, s.id, verOr(p.version), verOr(in.version))
-		s.follow = true
+		s.follow, s.movedTo = true, in
 		a.reloadWhy(s, whyFollow)
 		st.Older--
 	}
@@ -137,7 +157,7 @@ func (a *Agent) bridges(in installed) *BridgeStatus {
 	var st BridgeStatus
 	for _, s := range a.sessions {
 		p := s.proc
-		if p == nil || p.stopping || !p.isReady || !p.older(in) {
+		if p == nil || p.stopping || !p.isReady || !p.older(in) || s.tried(in) {
 			continue
 		}
 		st.Older++
@@ -150,6 +170,49 @@ func (a *Agent) bridges(in installed) *BridgeStatus {
 		return nil
 	}
 	return &st
+}
+
+// tried reports whether s was moved toward in already and that move is
+// done: it is not moved toward in again. a.mu is held.
+func (s *session) tried(in installed) bool {
+	return s.movedTo == in && !s.follow
+}
+
+// ranVersion: a process of agent id the gateway started from file (rowFile
+// at its start) said it runs version. When file is still the detection's
+// row's and the row says another version, the row, the agent's entry and
+// the cache take version: the file runs it now (a wrapper whose build
+// changed). The registry's locks only: called with no agent's lock held.
+func (s *Server) ranVersion(id, file, version string) {
+	if file == "" || version == "" {
+		return
+	}
+	s.dmu.Lock()
+	det := s.det
+	var row Detected
+	took, was := false, ""
+	if det != nil {
+		for i, r := range det.rows {
+			if r.ID != id || !r.OK() || r.file != file || r.Version == version {
+				continue
+			}
+			was, r.Version = r.Version, version
+			r.Label = det.d.label(r, candidate{known: det.d.known(r.Kind), command: r.Command})
+			rows := append([]Detected(nil), det.rows...) // a reader may range the old slice
+			rows[i] = r
+			det.rows, row, took = rows, r, true
+			break
+		}
+	}
+	s.dmu.Unlock()
+	if !took {
+		return
+	}
+	det.d.ranVersion(file, version)
+	if a := s.agent(id); a != nil {
+		a.logf("dun-acp: %s: its file runs %s now, not %s as probed; the detection takes it", id, verOr(version), verOr(was))
+		a.setEntry(row)
+	}
 }
 
 func verOr(v string) string {
@@ -225,38 +288,49 @@ func (s *Server) watchBridges(stop <-chan struct{}) {
 	}
 }
 
-// watchLook is the watcher's look. While a dun session's process runs,
-// the detection notices a changed file (recheckFiles: once it has kept
-// still, probed). While a row's probe failed transiently, its file is
-// probed again (RefreshAgents, LookBackground), outside recheckFiles' one
-// look at a time, so no request waits on it. Then the processes older
-// than their install are moved.
+// watchLook is the watcher's look. A changed file is probed once it has
+// kept still (detected, recheckFiles), while a dun session's process runs
+// or a row is to probe again. A row to probe again, its file unchanged
+// (LookBackground, RefreshAgents): a transient failure, any agent's; a
+// dun script (its file does not say what it runs: Detected.script) while
+// a dun session's process runs or while it failed, a failure of a script
+// being no more its file's verdict than its success. The re-probe runs
+// outside recheckFiles' one look at a time, so no request waits on it.
+// Then the processes older than their install are moved.
 func (s *Server) watchLook() {
-	dun, again := s.runsDun(), s.transientRows()
+	dun := s.runsDun()
+	again := s.rowsTo(func(r Detected) bool { return r.transient || (r.script && (dun || !r.OK())) })
 	if !dun && !again {
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
-	if dun {
-		s.detected(ctx)
+	go func() { // Close ends the look: its probes are killed
+		select {
+		case <-s.bridgeStop:
+			cancel()
+		case <-ctx.Done():
+		}
+	}()
+	if dun || again {
+		s.detected(ctx) // a changed file, once it kept still
 	}
 	if again {
-		s.RefreshAgents(ctx, LookBackground)
+		s.RefreshAgents(ctx, LookBackground) // unchanged files: never changed ones
 	}
 	s.followBridges("")
 }
 
-// transientRows reports whether a row of the last detection failed
-// transiently (Detected.transient).
-func (s *Server) transientRows() bool {
+// rowsTo reports whether a row of the last detection is one to probe
+// again (probe: Detected.transient, Detected.script).
+func (s *Server) rowsTo(probe func(Detected) bool) bool {
 	s.dmu.Lock()
 	defer s.dmu.Unlock()
 	if s.det == nil {
 		return false
 	}
 	for _, r := range s.det.rows {
-		if r.transient {
+		if probe(r) {
 			return true
 		}
 	}

@@ -11,8 +11,11 @@ package acpgw
 // only when it has one of the table's names. Each is verified with a short
 // ACP initialize (its agentInfo: name, version; its capabilities), killed
 // by its PID after the answer or the timeout. Results are cached by the
-// file (its resolved path, size and modification time), so detecting again
-// runs only what changed. A failure that says nothing about the file (it
+// file (its resolved path, size, modification time and inode), so
+// detecting again runs only what changed. A dun that is a script (a
+// wrapper that execs the build it picks when it runs) is the exception:
+// its file's state does not say what it runs, so each background look
+// probes it again (verify). A failure that says nothing about the file (it
 // could not start for a moment, it did not answer in time, the look ended:
 // probeResult.Transient) is never the file's verdict: a background look
 // (LookBackground, the bridge watcher's) probes it again, every time; a
@@ -108,6 +111,9 @@ type Detected struct {
 	// transient: its failure is not its file's verdict
 	// (probeResult.Transient); the next background look probes it again.
 	transient bool
+	// script: a dun whose file is not a binary (isBinary): its state does
+	// not say what it runs, and each background look probes it again.
+	script bool
 }
 
 // OK reports whether it verified.
@@ -530,15 +536,26 @@ func (d *Detector) verify(ctx context.Context, c candidate, look Look) Detected 
 	key, state, ok := cacheKey(c)
 	if ok && c.found != "" {
 		r.file = c.real + "\x00" + state
+		r.script = c.kind == "dun" && !isBinary(c.real)
 	}
 	var res probeResult
 	d.mu.Lock()
 	d.loadCacheLocked()
 	cached, hit := d.cache[key]
+	prevState, prev, had := "", probeResult{}, false
+	if ok && !hit {
+		prevState, prev, had = d.entryLocked(c.real)
+	}
 	d.mu.Unlock()
 	switch {
-	case ok && hit && (cached.Err == "" || look == LookAnswer || (look == LookBackground && !cached.Transient)):
+	case ok && hit && !(look == LookBackground && r.script) &&
+		(cached.Err == "" || look == LookAnswer || (look == LookBackground && !cached.Transient)):
 		res = cached
+	case look == LookBackground && had:
+		// The file changed since its probe: recheckFiles probes it once
+		// it has kept still. A background look does not run it, maybe
+		// half-written; the row stays the last probe's, of that state.
+		res, r.file = prev, c.real+"\x00"+prevState
 	default:
 		res = d.probe(ctx, c)
 		if ok {
@@ -566,6 +583,66 @@ func (d *Detector) verify(ctx context.Context, c candidate, look Look) Detected 
 	}
 	r.Label = d.label(r, c)
 	return r
+}
+
+// isBinary reports whether the file at path is an executable binary
+// (ELF, Mach-O, PE): what it runs is the file, so its state (fileState)
+// says what it runs. Anything else (a #! script: Carl's ~/.local/bin/dun
+// execs the build managed.json names) may run another program each time
+// with its file unchanged. Only dun's rows ask (Detected.script): its
+// sessions follow their install (bridges.go), and probing the node
+// scripts other agents are (gemini, claude-agent-acp) each 30 s would
+// start node each time for a label.
+func isBinary(path string) bool {
+	f, err := os.Open(path)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	var b [4]byte
+	if _, err := io.ReadFull(f, b[:]); err != nil {
+		return false
+	}
+	switch string(b[:]) {
+	case "\x7fELF",
+		"\xfe\xed\xfa\xce", "\xce\xfa\xed\xfe", // Mach-O 32-bit
+		"\xfe\xed\xfa\xcf", "\xcf\xfa\xed\xfe", // Mach-O 64-bit
+		"\xca\xfe\xba\xbe": // Mach-O universal
+		return true
+	}
+	return string(b[:2]) == "MZ" // PE
+}
+
+// entryLocked is the cache's entry for the file at real, under the state
+// it was probed in (one entry per file). d.mu is held.
+func (d *Detector) entryLocked(real string) (state string, res probeResult, ok bool) {
+	for k, v := range d.cache {
+		rest, found := strings.CutPrefix(k, real+"\x00")
+		if !found {
+			continue
+		}
+		if f := strings.SplitN(rest, "\x00", 4); len(f) == 4 {
+			return strings.Join(f[:3], "\x00"), v, true
+		}
+	}
+	return "", probeResult{}, false
+}
+
+// ranVersion is what a session's process the gateway started from file
+// (rowFile at its start) said its version is in initialize: the file's
+// version now, as a probe of it would find, so the cached result for that
+// file takes it (Server.ranVersion).
+func (d *Detector) ranVersion(file, v string) {
+	d.mu.Lock()
+	d.loadCacheLocked()
+	for k, res := range d.cache {
+		if strings.HasPrefix(k, file+"\x00") && res.Err == "" {
+			res.Version = v
+			d.cache[k] = res
+		}
+	}
+	d.mu.Unlock()
+	d.saveCache()
 }
 
 // busyTries and busyWait bound probe's tries of a file refused as busy
