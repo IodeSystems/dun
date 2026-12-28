@@ -13,6 +13,11 @@
 .sysQR { align-self: center; width: 220px; height: 220px; padding: 8px; background: #fff; border-radius: 8px; }
 .sysQR svg { width: 100%; height: 100%; display: block; }
 .sysSecret { user-select: all; word-break: break-all; }
+/* A join waiting for approval: words only, Cancel quiet on the left (no primary: the person acts on the other device). */
+.sysJoinWait { display: flex; flex-direction: column; gap: 8px; }
+.sysJoinWait .sysButtons { justify-content: flex-start; }
+.sysJoinWait .linkish { border: 0; background: transparent; padding: 0; color: var(--muted); font: inherit; font-size: var(--fs-sm); cursor: pointer; }
+.sysJoinWait .linkish:hover { color: var(--text); }
 .sysLine { white-space: pre-wrap; word-break: break-all; padding: 10px; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; user-select: all; margin: 0; font-size: var(--fs-ui); }
 .sysCode { font-size: 24px; text-align: center; padding: 12px; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; user-select: all; }
 .sysHosts { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }

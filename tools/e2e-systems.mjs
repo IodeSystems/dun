@@ -30,9 +30,9 @@
 //      have, Join, its key shown; Alpha shows the same key and approves
 //      with the code. Alpha's browser gets a passkey (a CDP virtual
 //      authenticator). A third Chrome opens the QR's link: it joins with
-//      no press and shows its key; Alpha shows that key under its name
-//      and approves with the passkey (a 48-byte challenge: the change's
-//      hash and 16 bytes). Neither code is in any request, frame, storage
+//      no press and waits with no form: its key and name, Cancel; Alpha
+//      shows that key under its name and approves with the passkey (a
+//      48-byte challenge: the change's hash and 16 bytes). Neither code is in any request, frame, storage
 //      or address of the joining browsers after; the second browser's
 //      apex keeps only Alpha's name and address.
 //
@@ -483,6 +483,7 @@ try {
   const qrOf = (text) => /<path[^>]* d="([^"]+)"/.exec(renderSVG(text, { ecc: "M", border: 2 }))[1];
   /** Alpha's Add a device: the link shown and copied (no scan), the code, and the QR's link (scan=1), checked against the QR drawn. */
   const addDevice = async (shot) => {
+    await B.waitFor(`!!${btn("Add a device")}`, "Alpha: Add a device"); // the desk's windows come back after the switcher
     await B.click(btn("Add a device"));
     await B.waitFor(`!!document.querySelector('[aria-label="The link to open"]')`, "Alpha's Add a device: the link");
     const link = await B.js(`document.querySelector('[aria-label="The link to open"]').textContent`);
@@ -507,7 +508,20 @@ try {
     }
   };
   const inDialog = (t) => `!!document.querySelector('.sysDialog')?.innerText.includes(${JSON.stringify(t)})`;
-  const statusOf = `(document.querySelector('.sysMake [role=status]')?.innerText ?? '')`;
+  // A join waiting for approval: words only (no field, no Join), this device's key and name, Cancel.
+  const waitingOf = `(document.querySelector('.sysJoinWait')?.innerText ?? '')`;
+  const keyOf = `(document.querySelector('.sysJoinWait .mono')?.textContent ?? '')`;
+  const formGone = `!document.querySelector('.sysMake input, .sysMake form') && !${btn("Join")} && !!${btn("Cancel")}`;
+  /** The waiting view's lines, exactly; returns this device's key and name. */
+  const waits = async (b, who) => {
+    const key = await b.js(keyOf);
+    const lines = (await b.js(`[...document.querySelectorAll('.sysJoinWait p')].map((p) => p.textContent)`)) ?? [];
+    const name = /^This device: (.+)\. You can rename it in Devices later\.$/.exec(lines[2] ?? "")?.[1] ?? "";
+    check(/^[0-9a-f]{4}( [0-9a-f]{4}){3}$/.test(key) && name !== "", `${who} shows its key: ${key}, and its name: ${name}`);
+    check(lines.length === 3 && lines[0] === "Waiting for the other device to approve." && lines[1] === `It shows this device's key: ${key}. If it doesn't, don't approve.`, `${who}: the words the person reads`);
+    check(await b.js(formGone), `${who}: no field and no Join while it waits; Cancel`);
+    return { key, name };
+  };
 
   // 6a. The copied link, opened as is: the Join form, the code filled, and nothing claimed until Join.
   await alpha("to add a device");
@@ -517,7 +531,7 @@ try {
   await C.waitFor(`location.origin === ${JSON.stringify(A.url)} && !!document.querySelector('#joinCode')`, "the copied link at the second browser: Join this system");
   check((await C.js(`location.href`)) === A.url + "/" && (await C.js(`document.querySelector('#joinCode').value`)) === J1.code, "the code taken off the address, and filled in");
   await sleep(2000); // a negative: a scanned join starts on mount; nothing to wait on when none does
-  check((await C.js(statusOf)) === "" && !(await B.js(hasText("wants to join"))), "the copied link waits for Join: nothing claimed, nothing at Alpha");
+  check((await C.js(waitingOf)) === "" && (await C.js(`!!${btn("Join")}`)) && !(await B.js(hasText("wants to join"))), "the copied link waits for Join: nothing claimed, nothing at Alpha");
   await C.shot("09-copied-link-waits");
   // Join one I have, from the second browser's landing page, with the same link (unclaimed): Join, then the code approves.
   await C.go(APEX + "/");
@@ -528,10 +542,10 @@ try {
   await C.click(btn("Join"));
   await C.waitFor(`location.origin === ${JSON.stringify(A.url)} && !!document.querySelector('#joinCode')`, "the second browser at Alpha's origin: Join this system");
   check((await C.js(`location.href`)) === A.url + "/" && (await C.js(`document.querySelector('#joinCode').value`)) === J1.code, "the code taken off the address, and filled in");
-  check((await C.js(statusOf)) === "", "Join one I have's hand-off waits for Join");
+  check((await C.js(waitingOf)) === "" && (await C.js(`!!${btn("Join")}`)), "Join one I have's hand-off waits for Join");
   await C.click(btn("Join"));
-  await C.waitFor(`${statusOf}.includes('Approve this device on the other one.')`, "the second browser: approve it on the other one, its key shown", 30000);
-  const keyC = await C.js(`document.querySelector('.sysMake [role=status] .mono')?.textContent ?? ''`);
+  await C.waitFor(`${waitingOf}.includes('Waiting for the other device to approve.') && ${keyOf} !== ''`, "the second browser waits for the other device, its key shown", 30000);
+  const { key: keyC } = await waits(C, "the second browser");
   await B.waitFor(`!!document.querySelector('#approveCode')`, "Alpha: the new device asks to be approved (the code)", 30000);
   await B.waitFor(inDialog(`Its key: ${keyC}.`), "Alpha shows the second browser's key");
   await B.set(`document.querySelector('#approveCode')`, await A.totp());
@@ -548,6 +562,7 @@ try {
   const { authenticatorId } = await B.cdp("WebAuthn.addVirtualAuthenticator", { options: { protocol: "ctap2", transport: "internal", hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true } });
   await alpha("to add a passkey");
   await openDevices();
+  await B.waitFor(`!!${btn("Add a passkey")}`, "Alpha's Devices: Add a passkey");
   await B.click(btn("Add a passkey"));
   await B.waitFor(`!!document.querySelector('#approveCode') && !!${anyBtn("Keep the passkey")}`, "Alpha: the passkey made, keeping it asks the code", 30000);
   await B.set(`document.querySelector('#approveCode')`, await A.totp());
@@ -563,11 +578,8 @@ try {
   const J2 = await addDevice("11-add-device-qr");
   const Dv = await browser(CDP + 1, "prof3");
   await Dv.go(J2.scan);
-  await Dv.waitFor(`location.origin === ${JSON.stringify(A.url)} && ${statusOf}.includes('Approve this device on the other one.')`, "the scanned link joins at once: approve it on the other one", 30000);
-  const keyD = await Dv.js(`document.querySelector('.sysMake [role=status] .mono')?.textContent ?? ''`);
-  const nameD = await Dv.js(`document.querySelector('#devName2').value`);
-  check(/^[0-9a-f]{4}( [0-9a-f]{4}){3}$/.test(keyD), `the new device shows its key: ${keyD}`);
-  check((await Dv.js(statusOf)).includes(`It shows this device's key: ${keyD}.`), "the key in the words the person reads");
+  await Dv.waitFor(`location.origin === ${JSON.stringify(A.url)} && ${waitingOf}.includes('Waiting for the other device to approve.') && ${keyOf} !== ''`, "the scanned link joins at once: waiting for the other device", 30000);
+  const { key: keyD, name: nameD } = await waits(Dv, "the third browser");
   check((await Dv.js(`location.href`)) === A.url + "/", "the code and scan taken off the address");
   await Dv.shot("12-scan-waiting");
   await B.waitFor(inDialog(`Device ${nameD} wants to join Alpha.`), `Alpha: ${nameD} asks to be approved`, 30000);

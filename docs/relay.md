@@ -866,9 +866,16 @@ bound to this system's address, which a typed code is not.
   (Rename in Devices later). Without it (the copied link, a typed or
   pasted code, Join one I have's hand-off, which never carries `scan`)
   the Join press stays.
-- 3: while it waits, D2 shows its key: "Approve this device on the
-  other one. It shows this device's key: `ab12 cd34 ef56 7890`." The key
-  is its id's first 16 hex (`keyPrint`: the mailbox id, `HostID` in Go).
+- 3: while it waits (scanned, or after the Join press), D2 shows no form:
+  no field, no Join. Under Join this system and its address: "Waiting
+  for the other device to approve.", "It shows this device's key: `ab12
+  cd34 ef56 7890`. If it doesn't, don't approve.", "This device: Chrome
+  on Linux. You can rename it in Devices later.", and Cancel, quiet, on
+  the left. Cancel tells D1 (`error`), closes the pairing, and shows the
+  form again; a refusal or a lost pairing shows the form with the reason.
+  The key is its id's first 16 hex (`keyPrint`: the mailbox id, `HostID`
+  in Go). D2 does not know the system's name before D1 approves (the
+  name comes in `join`), so the heading is "Join this system".
 - 4: D1 shows the arrival's key the same way under its name.
 - 5: the challenge is the change's hash then 16 random bytes. D1 checks
   the hash H gave is SHA-256 of what D1 signed, and that the challenge

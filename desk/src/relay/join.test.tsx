@@ -27,6 +27,8 @@ const ARRIVAL = new Uint8Array(32).fill(3); // the arriving device's key
 
 let ctl: { accept: (v: any) => void };
 const claims: [string, { nameplate: number; code: string }][] = [];
+/** Each claim's channel: what this device sent on it, and whether it closed. */
+const chans: { sent: any[]; closed: boolean }[] = [];
 vi.mock("./pair", async (orig) => {
   const real: any = await orig();
   return {
@@ -39,7 +41,9 @@ vi.mock("./pair", async (orig) => {
     },
     claim: async (relay: string, c: { nameplate: number; code: string }) => {
       claims.push([relay, c]);
-      return {};
+      const ch = { sent: [] as any[], closed: false, send: async (v: any) => void ch.sent.push(v), close: () => void (ch.closed = true) };
+      chans.push(ch);
+      return ch;
     },
   };
 });
@@ -48,6 +52,7 @@ vi.mock("./pair", async (orig) => {
 // on them below) unless a test swaps them.
 let fakeIssuer = false;
 const joins: [string, string | undefined][] = [];
+let refuseJoin: (e: Error) => void = () => {};
 vi.mock("./flows", async (orig) => {
   const real: any = await orig();
   return {
@@ -59,7 +64,7 @@ vi.mock("./flows", async (orig) => {
     joinAsDevice: (...a: any[]) => {
       if (!fakeIssuer) return real.joinAsDevice(...a);
       joins.push([a[2], a[3]]);
-      return new Promise(() => {}); // waits for the issuer's approval
+      return new Promise((_, rej) => (refuseJoin = rej)); // waits for the issuer's approval (or its refusal)
     },
   };
 });
@@ -111,6 +116,31 @@ const submit = async () => {
   await act(async () => el.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
   await flush();
 };
+/** The join waits for the other device: words, this device's key and name, Cancel; no field and no Join. */
+async function waiting() {
+  // The join reaches the other device after this device's key is made: more than a flush on a busy box.
+  // Each look renders first (act); the test's deadline, not this, ends the wait.
+  await vi.waitFor(
+    async () => {
+      await act(async () => {});
+      expect(joins.length > 0 && !!el.querySelector(".sysJoinWait .mono")).toBe(true);
+    },
+    { timeout: 3_600_000 },
+  );
+  const mine = await keyPrint((await app.deviceKeys()).sign.pub);
+  expect(mine).toMatch(/^[0-9a-f]{4} [0-9a-f]{4} [0-9a-f]{4} [0-9a-f]{4}$/);
+  const w = el.querySelector(".sysJoinWait") as HTMLElement;
+  expect(w, "the waiting view").toBeTruthy();
+  expect([...w.querySelectorAll("p")].map((p) => p.textContent)).toEqual([
+    "Waiting for the other device to approve.",
+    `It shows this device's key: ${mine}. If it doesn't, don't approve.`,
+    `This device: ${joins[0][0]}. You can rename it in Devices later.`, // the name it joins under
+  ]);
+  expect(el.querySelector("input, form")).toBeNull();
+  expect(button("Join")).toBeUndefined();
+  expect(button("Cancel")).toBeTruthy();
+}
+
 /** Nothing that left the page, or was logged, or is kept at this origin (but the list's address) carries the code or its words. */
 async function codeNowhere() {
   const needles = [CODE, ...CODE.split("-").slice(1)];
@@ -124,6 +154,7 @@ beforeEach(async () => {
   logged = [];
   went = [];
   claims.length = 0;
+  chans.length = 0;
   joins.length = 0;
   fakeIssuer = false;
   vi.spyOn(globalThis, "fetch").mockImplementation(async (u: any, init?: any) => {
@@ -222,6 +253,7 @@ describe("the system's origin, opened with the link", () => {
     expect(document.activeElement?.textContent?.trim()).toBe("Join");
     fakeIssuer = true;
     await click("Join");
+    await waiting();
     // Claimed at this origin's own relay, as this origin's label: the issuer checks it.
     expect(claims).toEqual([[location.origin, { nameplate: 7, words: ["guitar", "orbit", "velvet"], code: CODE }]]);
     expect(joins.map((j) => j[1])).toEqual([HERE]);
@@ -237,13 +269,42 @@ describe("the system's origin, opened with the link", () => {
     app.testSet({ sys: null, phase: "setup", join: c });
     fakeIssuer = true;
     await shown(<Onboard />);
+    await waiting();
     expect(claims).toEqual([[location.origin, { nameplate: 7, words: ["guitar", "orbit", "velvet"], code: CODE }]]);
     expect(joins.map((j) => j[1])).toEqual([HERE]);
     expect(app.get().join).toBeNull();
-    const mine = await keyPrint((await app.deviceKeys()).sign.pub);
-    expect(mine).toMatch(/^[0-9a-f]{4} [0-9a-f]{4} [0-9a-f]{4} [0-9a-f]{4}$/);
-    expect(el.querySelector('[role="status"]')!.textContent).toBe(`Approve this device on the other one. It shows this device's key: ${mine}.`);
     await codeNowhere();
+  });
+
+  it("Cancel while it waits tells the other device, closes the pairing, and shows the form again", async () => {
+    history.replaceState(null, "", `/#join=${CODE}&scan=1`);
+    app.testSet({ sys: null, phase: "setup", join: systems.takeJoin() });
+    fakeIssuer = true;
+    await shown(<Onboard />);
+    await waiting();
+    await click("Cancel");
+    expect(chans[0].sent).toEqual([{ t: "error", error: "the new device gave up the join" }]);
+    expect(chans[0].closed).toBe(true);
+    expect((el.querySelector("#joinCode") as HTMLInputElement).value).toBe(CODE);
+    expect(button("Join")).toBeTruthy();
+    expect(el.querySelector(".err")).toBeNull();
+    // The refusal that the closed channel brings after is not shown: the person gave it up.
+    await act(async () => refuseJoin(new Error("the other side left")));
+    await flush();
+    expect(el.querySelector(".err")).toBeNull();
+  });
+
+  it("a refusal shows the form again with the reason", async () => {
+    history.replaceState(null, "", `/#join=${CODE}&scan=1`);
+    app.testSet({ sys: null, phase: "setup", join: systems.takeJoin() });
+    fakeIssuer = true;
+    await shown(<Onboard />);
+    await waiting();
+    await act(async () => refuseJoin(new Error("the other device refused")));
+    await flush();
+    expect(el.querySelector(".err")!.textContent).toBe("the other device refused");
+    expect(button("Join")).toBeTruthy();
+    expect(el.querySelector("#joinCode")).toBeTruthy();
   });
 
   it("the copied link, without scan, waits for the Join press", async () => {

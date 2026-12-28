@@ -15,7 +15,7 @@ import { SysError } from "./syscalls";
 import { systemColour } from "../shell/origin";
 import { joinLink, systemAt } from "../shell/systems";
 import { fromB64, fromB64url } from "./bytes";
-import { claim, issue, WrongCodeError, type Issued } from "./pair";
+import { claim, issue, WrongCodeError, type Issued, type PairChannel } from "./pair";
 import { checkInvite, redeem, type Admission as AdmissionInfo, type RelayUser } from "./admit";
 import { base32, checkTOTP, fromBase32, keyPrint, otpauthURI, parseCode, relaySystemID } from "./system";
 import { unstableOf, releaseLabel } from "../version";
@@ -299,26 +299,50 @@ function MakeSystem({ joinOnly = false }: { joinOnly?: boolean }) {
     await store.afterSystem();
     store.openNewHost(); // step 2: the New host window
   };
+  // The join in flight: its pairing channel once claimed, and whether the person gave it up (Cancel).
+  const pairing = useRef<{ ch: PairChannel | null; cancelled: boolean } | null>(null);
   const join = async () => {
     const c = parseCode(code);
     if (!c) return setErr("A code is a number and three words, e.g. 7-guitar-orbit-velvet.");
     setErr(null);
     app.setJoin(null);
+    const run: { ch: PairChannel | null; cancelled: boolean } = { ch: null, cancelled: false };
+    pairing.current = run;
     try {
       setBusy("Connecting…");
       const ch = await claim(relayURL(), c);
+      run.ch = ch;
+      if (run.cancelled) return ch.close();
       const keys = await app.deviceKeys();
       setMyKey(await keyPrint(keys.sign.pub));
-      setBusy("Approve this device on the other one.");
+      setBusy("Waiting for the other device to approve.");
       const sys = await joinAsDevice(ch, keys, devName.trim(), label || undefined);
       await app.adopt(sys, true, "fresh");
       await store.afterSystem();
     } catch (e) {
-      setErr(e instanceof Error ? e.message : String(e));
+      if (!run.cancelled) setErr(e instanceof Error ? e.message : String(e));
     } finally {
-      setBusy("");
-      setMyKey("");
+      if (pairing.current === run) {
+        pairing.current = null;
+        setBusy("");
+        setMyKey("");
+      }
     }
+  };
+  // Cancel while it waits: the other device is told, the channel closed, the form back.
+  const cancelJoin = () => {
+    const run = pairing.current;
+    if (!run) return;
+    run.cancelled = true;
+    pairing.current = null;
+    setBusy("");
+    setMyKey("");
+    const ch = run.ch;
+    if (ch)
+      void ch
+        .send({ t: "error", error: "the new device gave up the join" })
+        .catch(() => {})
+        .finally(() => ch.close());
   };
   // Scanned (the QR's link): the join starts at once, no Join press (docs/relay.md "Joining a device: who sends what").
   const scanned = useRef(joinOnly && !!sent?.scan);
@@ -424,7 +448,23 @@ function MakeSystem({ joinOnly = false }: { joinOnly?: boolean }) {
             </Buttons>
           </form>
         )}
-        {step === "join" && (
+        {step === "join" && busy && (
+          <div className="sysJoinWait">
+            <p role="status">{busy}</p>
+            {myKey && (
+              <p className="small">
+                It shows this device's key: <span className="mono">{myKey}</span>. If it doesn't, don't approve.
+              </p>
+            )}
+            <p className="muted small">This device: {devName.trim()}. You can rename it in Devices later.</p>
+            <Buttons>
+              <button type="button" className="linkish" onClick={cancelJoin}>
+                Cancel
+              </button>
+            </Buttons>
+          </div>
+        )}
+        {step === "join" && !busy && (
           <form
             onSubmit={(e) => {
               e.preventDefault();
@@ -436,24 +476,14 @@ function MakeSystem({ joinOnly = false }: { joinOnly?: boolean }) {
             <input id="joinCode" className="mono" placeholder="7-guitar-orbit-velvet" value={code} onChange={(e) => setCode(e.target.value)} autoFocus={!(joinOnly && sent)} autoCapitalize="none" autoComplete="off" spellCheck={false} />
             <label htmlFor="devName2">This device's name</label>
             <input id="devName2" value={devName} onChange={(e) => setDevName(e.target.value)} maxLength={64} />
-            {busy && (
-              <p className="muted small" role="status">
-                {busy}
-                {myKey && (
-                  <>
-                    {" "}It shows this device's key: <span className="mono">{myKey}</span>.
-                  </>
-                )}
-              </p>
-            )}
             {err && <p className="err">{err}</p>}
             <Buttons>
               {!joinOnly && (
-                <button type="button" onClick={() => setStep("choose")} disabled={!!busy}>
+                <button type="button" onClick={() => setStep("choose")}>
                   Back
                 </button>
               )}
-              <button className="primary" type="submit" disabled={!!busy || !code.trim() || !devName.trim()} autoFocus={joinOnly && !!sent}>
+              <button className="primary" type="submit" disabled={!code.trim() || !devName.trim()} autoFocus={joinOnly && !!sent}>
                 Join
               </button>
             </Buttons>
