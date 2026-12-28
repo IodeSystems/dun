@@ -208,7 +208,14 @@ func turnErrorRecord(err error, provider string, ep Endpoint, at time.Time) Turn
 		rec.Stall = stall.Phase
 	}
 	if rec.Status == 0 {
-		if m := statusInText.FindStringSubmatch(rec.Error); m != nil {
+		// dun's own text (shownError) may drop agentkit's "status NNN": the
+		// cause still has it.
+		text := rec.Error
+		var shown *shownError
+		if errors.As(err, &shown) {
+			text += " " + shown.err.Error()
+		}
+		if m := statusInText.FindStringSubmatch(text); m != nil {
 			rec.Status, _ = strconv.Atoi(m[1])
 		}
 	}

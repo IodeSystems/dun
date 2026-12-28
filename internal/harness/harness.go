@@ -544,6 +544,11 @@ type Harness struct {
 	plan   *planState
 	// idleSug is the idle suggestion call, once per idle (suggest.go).
 	idleSug idleSuggest
+	// serverWaited is set when a request-scope retry note of the turn
+	// attempt in flight carried the server's own Retry-After; runTurn clears
+	// it before each attempt. It exempts the attempt from the same-error
+	// guard (retry.go). Written from the request's goroutine.
+	serverWaited atomic.Bool
 
 	mgr     *mcpmgr.Manager
 	Session *agent.Session
@@ -1232,7 +1237,7 @@ func Start(ctx context.Context, cfg Config) (*Harness, error) {
 	// Carry the client's own retry narration out to the UI. Without this the
 	// waiting is only ever logged, and a TUI's log is not on screen.
 	applyRetryPolicy(cfg.Client)
-	wireRetry(cfg.Client, func(n RetryNote) { h.noteRetryEvent(n); h.noteRetry(n) }, h.noteTicket)
+	wireRetry(cfg.Client, h.clientRetry, h.noteTicket)
 
 	// The window is subtracted from all session long: the prompt's budget on
 	// every build, the response's cap on every round. It was asked for with

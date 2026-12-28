@@ -271,6 +271,18 @@ UI rules are in `ui-decisions.md`, retrieval in `surfacing.md`.
   what it cannot, a stream that died mid-generation. A cancelled request
   arrives wrapped in `*url.Error`, which satisfies `net.Error` and looks
   transient, so cancellation is checked explicitly.
+- **An unserved model ends the turn at once (perf 2026-12-28).** corrallm's
+  503 "no backend available" is transient to agentkit, so the turn scope
+  retried it to `turn_retry_budget`: 4m33s and 5m17s on 12-26, the person
+  waiting. `runTurn` now ends the turn on that 503 (after the request
+  scope's own retries) and on a 404 naming the model, with
+  "<model> has no backend on <provider>: pick another model with /model
+  (<provider> said 503: …)". The same HTTP answer (status and body) on two
+  turn attempts in a row also ends retrying, unless a request in the second
+  attempt got the server's Retry-After. Connection-level faults (refused,
+  reset, EOF, a mid-stream death, a timeout) are not answers: they repeat
+  word for word while corrallm restarts, and the turn retries them to its
+  budget. A 429 with Retry-After is unchanged.
 - **Hints given once are forgotten when a fold or recap drops them
   (USER 2026-11-20).** A session flag that remembers a model-facing hint was
   said kept the model from seeing it again after a fold or recap summarized

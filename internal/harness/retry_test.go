@@ -8,7 +8,13 @@ package harness
 import (
 	"context"
 	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -354,5 +360,213 @@ func TestRunTurn_CarriesTheTicketIntoTheRetry(t *testing.T) {
 	// so one held past its turn would claim credit for waiting that is over.
 	if h.Session.ChatOpts.RequestID != "" || h.takeTicket(false) != "" {
 		t.Error("the ticket outlived its turn; a later turn would inherit its place in line")
+	}
+}
+
+// fakeChat is an OpenAI-shaped chat endpoint answering each POST with the
+// next of answers (status, body, Retry-After header); past the list, 200 ok.
+// It counts the chat requests it answered.
+func fakeChat(t *testing.T, answers ...[3]string) (*llm.Client, *atomic.Int32) {
+	t.Helper()
+	var n atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			http.NotFound(w, r)
+			return
+		}
+		i := int(n.Add(1)) - 1
+		if i >= len(answers) {
+			w.Header().Set("Content-Type", "application/json")
+			io.WriteString(w, `{"choices":[{"message":{"role":"assistant","content":"ok"},"finish_reason":"stop"}]}`)
+			return
+		}
+		a := answers[i]
+		if a[2] != "" {
+			w.Header().Set("Retry-After", a[2])
+		}
+		w.Header().Set("Content-Type", "application/json")
+		code, _ := strconv.Atoi(a[0])
+		w.WriteHeader(code)
+		io.WriteString(w, a[1])
+	}))
+	t.Cleanup(srv.Close)
+	c := llm.NewClient(srv.URL+"/v1", "", "local-qwen4-35b-a3b")
+	c.Retry5xxAttempts = 1 // the request scope gives up on the first 5xx: the turn scope is under test
+	return c, &n
+}
+
+// chatTurn is a turn that is one chat request through c.
+func chatTurn(c *llm.Client, attempts *int) func(context.Context) (agent.TurnResult, error) {
+	return func(ctx context.Context) (agent.TurnResult, error) {
+		*attempts++
+		r, err := c.Chat(ctx, []llm.Message{{Role: "user", Content: "list 10 local files"}}, nil)
+		if err != nil {
+			return agent.TurnResult{}, fmt.Errorf("agent: chat: %w", err)
+		}
+		return agent.TurnResult{Reply: r.Content}, nil
+	}
+}
+
+func unservedHarness(t *testing.T, c *llm.Client) *Harness {
+	h := newNoteHarness(t)
+	h.cfg.Provider = "corrallm"
+	h.cfg.Endpoint = Endpoint{Model: "local-qwen4-35b-a3b"}
+	wireRetry(c, h.clientRetry, h.noteTicket)
+	return h
+}
+
+// corrallm's 503 "no backend available" ends the turn on the first answer,
+// naming the model and what the server said. Measured 12-26: the turn scope
+// retried it for 4m33s and 5m17s.
+func TestRunTurn_NoBackendEndsTheTurn(t *testing.T) {
+	slept := instantRetries(t)
+	c, served := fakeChat(t, [3]string{"503", `{"error":{"message":"no backend available"}}`})
+	h := unservedHarness(t, c)
+	attempts := 0
+	_, err := h.runTurn(context.Background(), chatTurn(c, &attempts))
+	want := "local-qwen4-35b-a3b has no backend on corrallm: pick another model with /model (corrallm said 503: no backend available)"
+	if err == nil || err.Error() != want {
+		t.Fatalf("err = %v; want %q", err, want)
+	}
+	if attempts != 1 || served.Load() != 1 || len(*slept) != 0 {
+		t.Errorf("attempts %d, requests %d, waits %v; want one of each and no wait", attempts, served.Load(), *slept)
+	}
+	if rec := turnErrorRecord(err, "corrallm", h.cfg.Endpoint, time.Now()); rec.Status != 503 {
+		t.Errorf("errors.jsonl status = %d; want 503 from the cause", rec.Status)
+	}
+}
+
+// A 404 naming the model ends the turn the same way, in the model's words.
+func TestRunTurn_DisabledModelEndsTheTurn(t *testing.T) {
+	instantRetries(t)
+	c, served := fakeChat(t, [3]string{"404",
+		`{"error":{"message":"model \"local-qwen4-35b-a3b\" is disabled in this configuration","type":"invalid_request_error"}}`})
+	h := unservedHarness(t, c)
+	attempts := 0
+	_, err := h.runTurn(context.Background(), chatTurn(c, &attempts))
+	want := `local-qwen4-35b-a3b is not served by corrallm: pick another model with /model (corrallm said 404: model "local-qwen4-35b-a3b" is disabled in this configuration)`
+	if err == nil || err.Error() != want {
+		t.Fatalf("err = %v; want %q", err, want)
+	}
+	if attempts != 1 || served.Load() != 1 {
+		t.Errorf("attempts %d, requests %d; want one", attempts, served.Load())
+	}
+}
+
+// A 503 without that text is a server going away: the turn retries it.
+func TestRunTurn_Other503StillRetries(t *testing.T) {
+	slept := instantRetries(t)
+	c, served := fakeChat(t, [3]string{"503", `{"error":{"message":"loading model"}}`})
+	h := unservedHarness(t, c)
+	attempts := 0
+	res, err := h.runTurn(context.Background(), chatTurn(c, &attempts))
+	if err != nil || res.Reply != "ok" {
+		t.Fatalf("res %q, err %v; want the retry's reply", res.Reply, err)
+	}
+	if attempts != 2 || served.Load() != 2 || len(*slept) != 1 {
+		t.Errorf("attempts %d, requests %d, waits %v; want 2, 2, one wait", attempts, served.Load(), *slept)
+	}
+}
+
+// The same HTTP answer twice in a row ends the retrying.
+func TestRunTurn_SameAnswerTwiceEnds(t *testing.T) {
+	instantRetries(t)
+	c, served := fakeChat(t,
+		[3]string{"502", `{"error":{"message":"loading model"}}`},
+		[3]string{"502", `{"error":{"message":"loading model"}}`})
+	h := unservedHarness(t, c)
+	attempts := 0
+	_, err := h.runTurn(context.Background(), chatTurn(c, &attempts))
+	if err == nil || !strings.Contains(err.Error(), "the same error twice in a row") ||
+		!strings.Contains(err.Error(), "loading model") {
+		t.Fatalf("err = %v; want the server's error, ended as repeated", err)
+	}
+	if attempts != 2 || served.Load() != 2 {
+		t.Errorf("attempts %d, requests %d; want 2", attempts, served.Load())
+	}
+}
+
+// A 429 with Retry-After is the server setting the pace: the client waits as
+// asked, and the same error on the next turn attempt does not end retrying.
+func TestRunTurn_RetryAfterStillWaits(t *testing.T) {
+	instantRetries(t)
+	busy := [3]string{"429", `{"error":{"message":"busy","reason":"rejected"}}`, "1"}
+	c, served := fakeChat(t, busy, busy, busy, busy)
+	// The request scope waits once, cut to its budget, then gives up: each
+	// turn attempt fails with the same text.
+	c.RetryBudget = 20 * time.Millisecond
+	h := unservedHarness(t, c)
+	var asked []RetryNote
+	h.onRetry = func(n RetryNote) {
+		if n.ServerAsked {
+			asked = append(asked, n)
+		}
+	}
+	attempts := 0
+	res, err := h.runTurn(context.Background(), chatTurn(c, &attempts))
+	if err != nil || res.Reply != "ok" {
+		t.Fatalf("res %q, err %v; want the third attempt's reply", res.Reply, err)
+	}
+	if attempts != 3 || served.Load() != 5 {
+		t.Errorf("attempts %d, requests %d; want 3 attempts, 5 requests", attempts, served.Load())
+	}
+	if len(asked) != 2 || asked[0].Delay <= 0 {
+		t.Errorf("server-asked waits = %+v; want one per failed attempt", asked)
+	}
+}
+
+// A 500 is the request's fault to agentkit (not transient): the turn ends on
+// the first answer, before the same-answer guard is reached.
+func TestRunTurn_Same500Ends(t *testing.T) {
+	instantRetries(t)
+	body := [3]string{"500", `{"error":{"message":"template error"}}`}
+	c, served := fakeChat(t, body, body)
+	h := unservedHarness(t, c)
+	attempts := 0
+	_, err := h.runTurn(context.Background(), chatTurn(c, &attempts))
+	if err == nil || !strings.Contains(err.Error(), "template error") {
+		t.Fatalf("err = %v; want the server's 500", err)
+	}
+	if attempts != 1 || served.Load() != 1 {
+		t.Errorf("attempts %d, requests %d; want 1", attempts, served.Load())
+	}
+}
+
+// A connection-level fault repeats word for word while the server restarts:
+// the guard leaves it alone and the turn retries until it succeeds.
+func TestRunTurn_RepeatedRefusalStillRetries(t *testing.T) {
+	slept := instantRetries(t)
+	h := newNoteHarness(t)
+	attempts := 0
+	res, err := h.runTurn(context.Background(), func(context.Context) (agent.TurnResult, error) {
+		attempts++
+		if attempts <= 3 {
+			return agent.TurnResult{}, errors.New(`agent: chat: Post "http://127.0.0.1:4000/v1/chat/completions": dial tcp 127.0.0.1:4000: connect: connection refused`)
+		}
+		return agent.TurnResult{Reply: "ok"}, nil
+	})
+	if err != nil || res.Reply != "ok" {
+		t.Fatalf("res %q, err %v; want the fourth attempt's reply", res.Reply, err)
+	}
+	if attempts != 4 || len(*slept) != 3 {
+		t.Errorf("attempts %d, waits %v; want 4 attempts, 3 waits", attempts, *slept)
+	}
+}
+
+// A mid-stream death with the same text each time is retried past two
+// attempts too.
+func TestRunTurn_RepeatedStreamDeathStillRetries(t *testing.T) {
+	instantRetries(t)
+	h := newNoteHarness(t)
+	attempts := 0
+	_, err := h.runTurn(context.Background(), func(context.Context) (agent.TurnResult, error) {
+		attempts++
+		if attempts <= 3 {
+			return agent.TurnResult{}, midStreamDeath()
+		}
+		return agent.TurnResult{}, nil
+	})
+	if err != nil || attempts != 4 {
+		t.Fatalf("attempts %d, err %v; want success on the fourth", attempts, err)
 	}
 }

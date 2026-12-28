@@ -2,10 +2,12 @@ package harness
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
 	"os"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -167,6 +169,16 @@ func wireRetry(client agent.LLMRunner, onRetry func(RetryNote), onTicket func(st
 			onRetry(noteFromEvent(ev))
 		}
 	}
+}
+
+// clientRetry is a request-scope retry note from the session's client: the
+// ledger, the UI, and serverWaited when the server gave the wait.
+func (h *Harness) clientRetry(n RetryNote) {
+	if n.ServerAsked {
+		h.serverWaited.Store(true)
+	}
+	h.noteRetryEvent(n)
+	h.noteRetry(n)
 }
 
 // noteTicket remembers the id a fair-share proxy gave this attempt.
@@ -333,7 +345,9 @@ func (h *Harness) runTurn(ctx context.Context, turn func(context.Context) (agent
 			h.Session.ChatOpts.RequestID = ""
 		}
 	}()
+	var prevErr string // the last failed attempt's error text
 	for attempt := 1; ; attempt++ {
+		h.serverWaited.Store(false)
 		h.prepareAttempt(ctx)
 		// Before the attempt, not after the failure: the id may have been issued
 		// during THIS attempt's own request-scope retries, and the next attempt
@@ -356,8 +370,33 @@ func (h *Harness) runTurn(ctx context.Context, turn func(context.Context) (agent
 		}
 		// A model refusing an image refuses it on every attempt, even when the
 		// provider says so with a 5xx (llama.cpp without a projector).
+		// A model the server will not serve ends the turn at once: the
+		// request scope already retried the 503, and a turn retry only
+		// repeats it until the budget runs out (12-26: 4m33s and 5m17s
+		// against corrallm's "no backend available").
+		if u := h.unservedModel(err); u != nil {
+			return res, u
+		}
 		if budget <= 0 || !llm.TransientUpstream(err) || refusesImages(err) {
 			return res, err
+		}
+		// The same HTTP answer (status and body) twice in a row is the same
+		// fault: another attempt repeats it. A server that gave a Retry-After
+		// set the pace itself and is exempt. Connection-level faults (refused,
+		// reset, EOF, a mid-stream death, a timeout) are not answers: they
+		// repeat word for word while corrallm restarts, which is when the turn
+		// should retry to its budget.
+		answered := statusInText.MatchString(err.Error())
+		same := answered && attempt > 1 && err.Error() == prevErr && !h.serverWaited.Load()
+		prevErr = ""
+		if answered {
+			prevErr = err.Error()
+		}
+		if same {
+			h.retryTurn(RetryNote{Scope: "turn", Kind: "giveup", Attempt: attempt,
+				Elapsed: time.Since(start), Budget: budget,
+				Reason: fmt.Sprintf("gave up: the same error twice in a row: %v", err)})
+			return res, fmt.Errorf("%w (the same error twice in a row; not retried again)", err)
 		}
 		if time.Now().Add(backoff).After(deadline) {
 			h.retryTurn(RetryNote{Scope: "turn", Kind: "giveup", Attempt: attempt,
@@ -386,6 +425,71 @@ func (h *Harness) runTurn(ctx context.Context, turn func(context.Context) (agent
 			backoff = maxBackoff
 		}
 	}
+}
+
+// unservedModel is the error a person reads when the server will not serve
+// the model, or nil. Two answers qualify:
+//
+//   - 503 whose body says "no backend available" (corrallm: no backend for
+//     the model answered; the body is {"error":{"message":"no backend
+//     available"}}, no type or code). It reaches runTurn only after the
+//     request scope retried it.
+//   - 404 whose body names the model (corrallm: `model "x" is disabled in
+//     this configuration`, `unknown model "x"`).
+//
+// Matched on agentkit's text, "llm: status 503 (after 4 retries): <body>":
+// agentkit keeps no typed error for these statuses.
+func (h *Harness) unservedModel(err error) error {
+	m := statusInText.FindStringSubmatchIndex(err.Error())
+	if m == nil {
+		return nil
+	}
+	text := err.Error()
+	status, said := text[m[2]:m[3]], serverSaid(text[m[1]:])
+	model := h.cfg.Endpoint.Model
+	if q := quotedModel.FindStringSubmatch(said); q != nil {
+		model = q[1]
+	}
+	if model == "" {
+		model = "the model"
+	}
+	server := h.cfg.Provider
+	if server == "" {
+		server = "the provider"
+	}
+	var msg string
+	switch {
+	case status == "503" && strings.Contains(strings.ToLower(said), "no backend available"):
+		msg = model + " has no backend on " + server
+	case status == "404" && (strings.Contains(said, `model "`) ||
+		(h.cfg.Endpoint.Model != "" && strings.Contains(said, h.cfg.Endpoint.Model))):
+		msg = model + " is not served by " + server
+	default:
+		return nil
+	}
+	return &shownError{fmt.Sprintf("%s: pick another model with /model (%s said %s: %s)",
+		msg, server, status, said), err}
+}
+
+// quotedModel is the model a 404 body names: `model "x" is disabled …`.
+var quotedModel = regexp.MustCompile(`model "([^"]+)"`)
+
+// serverSaid is the server's message in rest, the text after agentkit's
+// "status NNN": error.message of a JSON body, else the text itself.
+func serverSaid(rest string) string {
+	if i := strings.Index(rest, ": "); i >= 0 {
+		rest = rest[i+2:]
+	}
+	rest = strings.TrimSpace(rest)
+	var body struct {
+		Error struct {
+			Message string `json:"message"`
+		} `json:"error"`
+	}
+	if i := strings.Index(rest, "{"); i >= 0 && json.Unmarshal([]byte(rest[i:]), &body) == nil && body.Error.Message != "" {
+		return body.Error.Message
+	}
+	return rest
 }
 
 // transientReason is llm.TransientUpstreamReason, with a stall named: the
