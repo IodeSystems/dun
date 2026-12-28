@@ -9019,7 +9019,10 @@ served in setup mode (503).
   string sent as "" (`usageSession(session: "")`) is refused before the
   function, where the route answers 400 in its words. gwag v2.14.0's fast
   path let it through to dun; v2.14.1 drops an empty query value as huma
-  does. Every other refusal is the route's.
+  does; v2.14.2 refuses a required body property that is not sent
+  ("expected required property X to be present") on the fast path, GraphQL
+  included, where v2.14.1 filled in a zero. Every other refusal is the
+  route's.
 - **Optional fields stay optional**: a field the route takes absent is
   `required:"false"` (setup-model's `url` and `key`, bless's
   `provider`). `DetectAnswer` is exported: huma leaves an unexported
