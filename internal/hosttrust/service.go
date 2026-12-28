@@ -321,10 +321,10 @@ type DraftView struct {
 }
 
 // view is r as the desk shows it, with what an approval needs (Fresh):
-// the Authority's.
-func (s *Service) view(r trust.Request) RunView {
+// the Authority's Policy alone (FreshNeed), under ctx, with no host lookup.
+func (s *Service) view(ctx context.Context, r trust.Request) RunView {
 	v := view(r)
-	v.Fresh = s.a.View(r).Fresh
+	v.Fresh = s.a.FreshNeed(ctx, r)
 	return v
 }
 
@@ -401,7 +401,7 @@ func (s *Service) approval(device []byte, by, fingerprint string) ([]byte, trust
 }
 
 func (s *Service) withDraft(ctx context.Context, r trust.Request, device []byte) (RunView, error) {
-	v := s.view(r)
+	v := s.view(ctx, r)
 	if r.State != trust.StatePending {
 		return v, nil
 	}
@@ -475,7 +475,7 @@ func (s *Service) Runs(ctx context.Context, device []byte) ([]RunView, error) {
 	for _, r := range rs {
 		v, err := s.withDraft(ctx, r, device)
 		if err != nil {
-			v = s.view(r)
+			v = s.view(ctx, r)
 		}
 		out = append(out, v)
 	}

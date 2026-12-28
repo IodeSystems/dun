@@ -12613,7 +12613,7 @@ must carry `Decision.Fingerprint`, the request's, unless the Policy is a
 `CodeOnlyPolicy`. docs/dun-acp.md "A run".
 
 - **Chosen: the desk shows it and sends it back** (option 1). `RunView`
-  carries `fingerprint` and `fresh` (`trust.View.Fresh`). The Security
+  carries `fingerprint` and `fresh` (`Authority.FreshNeed`, rc.2: the Policy alone, under the caller's ctx). The Security
   window shows "request code K7Q2AB" beside the run it approves, in both
   the device's and the split key's window. The approve sends it, on the
   op `approveTrust` and the route `/host/trust/approve` alike: both call
