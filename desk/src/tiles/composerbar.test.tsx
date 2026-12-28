@@ -7,7 +7,7 @@
 
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { applyNotes, newSession, toConfig, type Session } from "../session";
 import * as store from "../store";
 import * as wm from "../wm";
@@ -169,6 +169,58 @@ describe("Stop and Send", () => {
   });
 });
 
+const tab = (name: string) => [...host.querySelectorAll<HTMLElement>('[role="dialog"] [role="tab"]')].find((t) => t.textContent === name)!;
+const panelOf = (t: HTMLElement) => host.querySelector<HTMLElement>("#" + t.getAttribute("aria-controls"))!;
+
+// The weight's two tabs (docs/dun-acp.md "The weight"): one scroll each.
+describe("the weight's tabs", () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+  it("opens on Model, the search focused and the settings hidden", () => {
+    show(full);
+    act(() => byLabel("Model and thinking")!.click());
+    expect([...host.querySelectorAll('[role="tablist"] [role="tab"]')].map((t) => [t.textContent, t.getAttribute("aria-selected")])).toEqual([
+      ["Model", "true"],
+      ["Settings", "false"],
+    ]);
+    expect(panelOf(tab("Model")).hidden).toBe(false);
+    expect(panelOf(tab("Model")).contains(document.activeElement)).toBe(true);
+    expect((document.activeElement as HTMLElement).getAttribute("role")).toBe("combobox");
+    const settings = panelOf(tab("Settings"));
+    expect(settings.hidden).toBe(true);
+    expect(settings.querySelector('[role="radiogroup"][aria-label="Thinking"]')).toBeTruthy();
+  });
+  it("shows the settings on a click, and opens on Model again", () => {
+    show(full);
+    act(() => byLabel("Model and thinking")!.click());
+    act(() => tab("Settings").click());
+    expect(tab("Settings").getAttribute("aria-selected")).toBe("true");
+    expect(panelOf(tab("Settings")).hidden).toBe(false);
+    expect(panelOf(tab("Model")).hidden).toBe(true);
+    keyOn(document.activeElement!, "Escape");
+    expect(host.querySelector('[role="dialog"]')).toBeNull();
+    act(() => byLabel("Model and thinking")!.click());
+    expect(tab("Model").getAttribute("aria-selected")).toBe("true"); // the tab is per open
+  });
+  it("moves between the tabs with ← →, Home and End", () => {
+    show(full);
+    act(() => byLabel("Model and thinking")!.click());
+    act(() => tab("Model").focus());
+    expect([tab("Model").tabIndex, tab("Settings").tabIndex]).toEqual([0, -1]);
+    keyOn(tab("Model"), "ArrowRight");
+    expect(document.activeElement).toBe(tab("Settings"));
+    expect(panelOf(tab("Settings")).hidden).toBe(false);
+    keyOn(tab("Settings"), "ArrowRight");
+    expect(document.activeElement).toBe(tab("Model"));
+    keyOn(tab("Model"), "ArrowLeft");
+    expect(document.activeElement).toBe(tab("Settings"));
+    keyOn(tab("Settings"), "Home");
+    expect(tab("Model").getAttribute("aria-selected")).toBe("true");
+    keyOn(tab("Model"), "End");
+    expect(tab("Settings").getAttribute("aria-selected")).toBe("true");
+  });
+});
+
 describe("the model's type-ahead", () => {
   it("filters as typed, moves with ↓, picks with Enter, closes with Esc", async () => {
     show(full);
@@ -187,9 +239,10 @@ describe("the model's type-ahead", () => {
     keyOn(input, "Escape");
     expect(host.querySelector('[role="dialog"]')).toBeNull();
   });
-  it("lists the thinking choices under it", () => {
+  it("lists the thinking choices on the Settings tab", () => {
     show(full);
     act(() => byLabel("Model and thinking")!.click());
+    act(() => tab("Settings").click());
     const g = host.querySelector<HTMLElement>('[role="radiogroup"][aria-label="Thinking"]')!;
     expect([...g.querySelectorAll('[role="radio"]')].map((b) => [b.textContent, b.getAttribute("aria-checked")])).toEqual([
       ["low", "false"],
@@ -225,16 +278,19 @@ describe("zero data retention in the weight popover", () => {
     const rows = [...host.querySelectorAll<HTMLElement>('[role="option"]')];
     expect(rows[0].querySelector(".cNoZdr")).toBeNull();
     expect(rows[1].querySelector(".cNoZdr")!.textContent).toBe("no ZDR");
-    expect(host.querySelector(".cPopData")!.textContent).toBe("Data: zero retention");
     act(() => rows[1].click());
     expect(sent).toEqual([]); // nothing without the person's click
     const ask = host.querySelector<HTMLElement>('[role="alertdialog"]')!;
     expect(ask.textContent).toContain("free-model can't honour zero data retention: openrouter may keep this session's data");
     const btns = [...ask.querySelectorAll("button")].map((b) => b.textContent);
     expect(btns).toEqual(["Cancel", "Use it without ZDR"]); // the primary on the right
+    expect(panelOf(tab("Model")).contains(ask)).toBe(true); // in place of the Model tab's list
+    expect(panelOf(tab("Model")).querySelector('[role="listbox"]')).toBeNull();
     act(() => ask.querySelectorAll("button")[0].click());
     expect(host.querySelector('[role="alertdialog"]')).toBeNull();
     expect(sent).toEqual([]);
+    act(() => tab("Settings").click());
+    expect(panelOf(tab("Settings")).querySelector(".cPopData")!.textContent).toBe("Data: zero retention");
   });
 
   it("uses it without ZDR on the person's confirmation, saying so on the request", () => {
@@ -280,6 +336,7 @@ describe("zero data retention in the weight popover", () => {
     expect(w.getAttribute("aria-label")).toBe("Model and thinking: free-model · no ZDR");
     expect(w.querySelector(".cDot")).toBeTruthy();
     act(() => w.click());
+    act(() => tab("Settings").click());
     expect(host.querySelector(".cPopData.off")!.textContent).toBe("Data: not zero retention, on free-model (your choice)");
   });
 
@@ -335,6 +392,7 @@ describe("a blessed model", () => {
     expect(w.getAttribute("aria-label")).toBe("Model and thinking: remote-x · no ZDR · blessed");
     expect(w.querySelector(".cDot")).toBeTruthy();
     act(() => w.click());
+    act(() => tab("Settings").click());
     expect(host.querySelector(".cPopData.off")!.textContent).toBe("Data: not zero retention, on remote-x (blessed)");
   });
 });

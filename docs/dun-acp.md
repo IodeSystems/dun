@@ -1179,10 +1179,18 @@ in `desk/src/tiles/composer.ts`):
   the turn cap a step in ("Turn cap: 20 ›"); an agent's own modes when it
   has no mode option. The cap's turns are a small count inside the
   button; an amber dot while a goal waits for the next message.
-- **The weight** (a kettlebell): the model as a type-ahead (a field that
-  filters by any part of a choice's name or group; ↑ ↓ move, Enter picks,
-  Esc closes), thinking as a short choice list under it, any other
-  option of the agent's after that.
+- **The weight** (a kettlebell): two tabs, Model and Settings (Carl
+  2026-12-27: "two tabs instead of multiple scrolling boxes"). It opens on
+  Model; the tab is not kept between opens. Model: the model as a
+  type-ahead (a field that filters by any part of a choice's name or
+  group; ↑ ↓ move, Enter picks, Esc closes), the field pinned at the top
+  and the list under it the only thing that scrolls. Settings: thinking as
+  a short choice list, any other option of the agent's, the sandbox, then
+  the Data, "answered by" and context lines; it scrolls if it must. One
+  scroll per tab, never one inside another. The panel is as tall as the
+  taller tab, up to its room, so a switch does not move it. The tabs are a
+  tablist (← → between them); the active one is marked by its text, no
+  box. An agent with no model option gets the settings alone, no tabs.
   A model that cannot honour zero data retention is marked "no ZDR";
   picking one asks first (Cancel left, "Use it without ZDR" right). A
   quiet Data line says "zero retention", or "not zero retention, on
@@ -7972,8 +7980,8 @@ A session row's `external` is an agent other than dun (`sandbox` is then
   "Start without ZDR or a sandbox", and the start carries the
   `sandboxApproval` and `withoutZdr`. The work-style profile's select
   (the host's default, vanilla, task-driver) is beside it, for any agent. No second prompt.
-- **The session**: the weight's label says "sandbox secure", and its pop
-  lists the sandboxes; a stricter one goes at once, a looser one shows the
+- **The session**: the weight's label says "sandbox secure", and its pop's
+  Settings tab lists the sandboxes; a stricter one goes at once, a looser one shows the
   confirmation ("Widen to open") first.
 - **Security** (`{kind: "hostsec", host}`), Sandboxes, folded:
   the minimum (the system's and the host's), agentkit's sandboxes (their

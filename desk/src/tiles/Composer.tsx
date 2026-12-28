@@ -114,6 +114,7 @@ export function Pop({
   right,
   center,
   className,
+  panelClass,
   children,
 }: {
   icon: ReactNode;
@@ -124,6 +125,8 @@ export function Pop({
   right?: boolean;
   center?: boolean;
   className?: string;
+  /** More classes on the panel (WeightPop's cTabbed). */
+  panelClass?: string;
   children: (close: () => void) => ReactNode;
 }) {
   const [open, setOpen] = useState(false);
@@ -169,7 +172,7 @@ export function Pop({
       {open && <div className="cDim" aria-hidden="true" onClick={() => close(false)} />}
       {open && (
         <div
-          className={"cPop" + (right ? " cRight" : center ? " cMid" : "")}
+          className={"cPop" + (right ? " cRight" : center ? " cMid" : "") + (panelClass ? " " + panelClass : "")}
           role="dialog"
           aria-label={name}
           tabIndex={-1}
@@ -455,24 +458,102 @@ function Choices({ o, skey, busy }: { o: ConfigOption; skey: string; busy: boole
   );
 }
 
+const WEIGHT_TABS = ["Model", "Settings"] as const;
+type WeightTab = (typeof WEIGHT_TABS)[number];
+
+/** The weight's panel (Carl 2026-12-27: "two tabs instead of multiple
+ *  scrolling boxes"): Model (the type-ahead) and Settings (thinking, the
+ *  agent's other options, the sandbox, the data, answered-by and context
+ *  lines). It opens on Model; the tab is not kept between opens. One
+ *  scroll per tab: on Model only the list scrolls, under its field. Both
+ *  panels share one grid cell (styles.css .cTabBody), so the panel is as
+ *  tall as the taller tab and does not jump on a switch. With no model,
+ *  the settings alone, no tabs. */
 export function WeightPop({ s, w }: { s: Session; w: Weight }) {
   const busy = (o: ConfigOption) => s.configBusy?.includes(o.id) ?? false;
+  const settings = (
+    <>
+      {[...w.levels, ...w.rest].map((o) => (
+        <Choices key={o.id} o={o} skey={s.key} busy={busy(o)} />
+      ))}
+      {w.sandbox && <SandboxPick o={w.sandbox} s={s} busy={busy(w.sandbox)} />}
+      {w.data && <span className={"cPopData" + (w.data === "off" ? " off" : "")}>{dataLine(w.data, w.models[0] ? currentName(w.models[0]) : "this model", w.blessed)}</span>}
+      {s.usage?.answeredBy && <span className="cPopData">answered by {s.usage.answeredBy}</span>}
+      {s.usage && <span className="cPopFoot">{contextTitle(s.usage)}</span>}
+    </>
+  );
   return (
-    <Pop icon={<IconWeight />} label={weightLabel(w, s.usage)} name="Model and thinking" right badge={w.data === "off" ? <Dot on title="Not zero data retention: your choice of model" /> : undefined}>
-      {() => (
-        <>
-          <span className="cPopHead">Model and thinking</span>
-          {w.models.map((o) => (o.type === "select" ? <ModelPick key={o.id} o={o} skey={s.key} busy={busy(o)} /> : <Choices key={o.id} o={o} skey={s.key} busy={busy(o)} />))}
-          {[...w.levels, ...w.rest].map((o) => (
-            <Choices key={o.id} o={o} skey={s.key} busy={busy(o)} />
-          ))}
-          {w.sandbox && <SandboxPick o={w.sandbox} s={s} busy={busy(w.sandbox)} />}
-          {w.data && <span className={"cPopData" + (w.data === "off" ? " off" : "")}>{dataLine(w.data, w.models[0] ? currentName(w.models[0]) : "this model", w.blessed)}</span>}
-          {s.usage?.answeredBy && <span className="cPopData">answered by {s.usage.answeredBy}</span>}
-          {s.usage && <span className="cPopFoot">{contextTitle(s.usage)}</span>}
-        </>
-      )}
+    <Pop
+      icon={<IconWeight />}
+      label={weightLabel(w, s.usage)}
+      name="Model and thinking"
+      right
+      panelClass={w.models.length ? "cTabbed" : undefined}
+      badge={w.data === "off" ? <Dot on title="Not zero data retention: your choice of model" /> : undefined}
+    >
+      {() =>
+        w.models.length ? (
+          <WeightTabs
+            id={"wt-" + s.key.replace(/[^\w-]/g, "_")}
+            model={w.models.map((o) => (o.type === "select" ? <ModelPick key={o.id} o={o} skey={s.key} busy={busy(o)} /> : <Choices key={o.id} o={o} skey={s.key} busy={busy(o)} />))}
+            settings={settings}
+          />
+        ) : (
+          settings
+        )
+      }
     </Pop>
+  );
+}
+
+/** Model and Settings as a tablist: ← → (Home, End) move between the
+ *  tabs and show each; the inactive panel stays in the cell, hidden. */
+function WeightTabs({ id, model, settings }: { id: string; model: ReactNode; settings: ReactNode }) {
+  const [tab, setTab] = useState<WeightTab>("Model");
+  const tabs = useRef<HTMLDivElement>(null);
+  const go = (t: WeightTab) => {
+    setTab(t);
+    tabs.current?.querySelector<HTMLElement>(`#${id}-${t}`)?.focus();
+  };
+  return (
+    <>
+      <div
+        className="cTabs"
+        role="tablist"
+        aria-label="Model and thinking"
+        ref={tabs}
+        onKeyDown={(e) => {
+          const n = WEIGHT_TABS.indexOf(tab), k = WEIGHT_TABS.length;
+          const to = e.key === "ArrowRight" ? WEIGHT_TABS[(n + 1) % k] : e.key === "ArrowLeft" ? WEIGHT_TABS[(n + k - 1) % k] : e.key === "Home" ? WEIGHT_TABS[0] : e.key === "End" ? WEIGHT_TABS[k - 1] : null;
+          if (!to) return;
+          e.preventDefault();
+          go(to);
+        }}
+      >
+        {WEIGHT_TABS.map((t) => (
+          <button
+            key={t}
+            type="button"
+            role="tab"
+            id={`${id}-${t}`}
+            aria-selected={t === tab}
+            aria-controls={`${id}-${t}-panel`}
+            tabIndex={t === tab ? 0 : -1}
+            className={"cTab" + (t === tab ? " on" : "")}
+            onClick={() => setTab(t)}
+          >
+            {t}
+          </button>
+        ))}
+      </div>
+      <div className="cTabBody">
+        {WEIGHT_TABS.map((t) => (
+          <div key={t} className={"cTabPanel cTab" + t} role="tabpanel" id={`${id}-${t}-panel`} aria-labelledby={`${id}-${t}`} hidden={t !== tab}>
+            {t === "Model" ? model : settings}
+          </div>
+        ))}
+      </div>
+    </>
   );
 }
 

@@ -539,6 +539,23 @@ button.cUsage:hover, button.cUsage.on { background: var(--chip); color: var(--mu
 .cPop.cRight { left: auto; right: 0; }
 .cPop.cMid { left: 50%; transform: translateX(-50%); width: 400px; }
 .cPopHead { color: var(--muted); }
+/* The weight's two tabs (Composer.tsx WeightTabs): one scroll per tab,
+   never nested. The panel's height is the taller tab's, up to its room
+   (both panels in one grid cell, the hidden one invisible), so a switch
+   does not move it. On Model only the list scrolls, under its field. */
+.cPop.cTabbed { overflow: hidden; }
+.cTabs { display: flex; gap: var(--sp-3); flex: none; }
+.cTab { border: 0; background: none; padding: 2px 0; color: var(--faint); font: inherit; cursor: pointer; }
+.cTab:hover { color: var(--muted); }
+.cTab.on { color: var(--text); font-weight: 600; }
+.cTab:focus-visible { outline: 0; color: var(--text); text-decoration: underline; }
+.cTabBody { display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); flex: 1 1 auto; min-height: 0; }
+.cTabPanel { grid-area: 1 / 1; min-height: 0; display: flex; flex-direction: column; gap: var(--sp-2); }
+.cTabPanel[hidden] { display: flex; visibility: hidden; }
+.cTabSettings { overflow-y: auto; }
+.cTabModel .cModel:last-child { flex: 1 1 auto; min-height: 0; }
+.cTabModel .cModel input { flex: none; }
+.cTabModel .cModelList { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
 .cPopFoot { color: var(--faint); font-size: var(--fs-xs); padding-top: var(--sp-1); }
 /* Zero data retention (docs/dun-acp.md "The data policy"): the Data line,
    a model's "no ZDR" mark, and the question before using one. */
@@ -550,7 +567,7 @@ button.cUsage:hover, button.cUsage.on { background: var(--chip); color: var(--mu
 .cModel { display: flex; flex-direction: column; gap: var(--sp-1); }
 .cModel input { border: 0; background: var(--field); width: 100%; }
 .cModel input:focus { outline: 0; background: var(--hover); }
-.cModelList { list-style: none; margin: 0; padding: 0; max-height: 220px; overflow-y: auto; }
+.cModelList { list-style: none; margin: 0; padding: 0; }
 .cModelList li { display: flex; gap: var(--sp-2); padding: 5px var(--sp-2); border-radius: var(--r-2); cursor: pointer; }
 .cModelList li.at { background: var(--select); }
 .cModelList li.cur .cModelName { color: var(--accent); }
