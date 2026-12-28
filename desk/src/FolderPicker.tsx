@@ -5,7 +5,8 @@
 // to start there; the files window's listing of folders (/fs/dirs, under
 // the host's home or a session root), its crumbs and its "/" filter; and
 // the path itself, to type or paste. Start session here is the primary
-// action, on the right; Cancel on its left.
+// action, on the right; Cancel on its left. A folder that is not there is
+// asked about before the start (MissingFolder.tsx): Create it and start.
 
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { agentOn, agentsOf, defaultAgentOf, hostPath, tilde } from "./hosts";
@@ -21,6 +22,8 @@ import { NAMES, NONE, externalWords, nameOf, needsConfirm, sandboxesOf, startMet
 import { SandboxConfirm } from "./SandboxConfirm";
 import { HOST_DEFAULT, PROFILES, defaultProfile, profileMeta, setDefaultProfile } from "./profile";
 import { OUTBOX, defaultOutbox, outboxMeta, setDefaultOutbox } from "./outboxSetting";
+import { folderState } from "./folders";
+import { MissingFolder } from "./MissingFolder";
 
 export interface PickRequest {
   host: string;
@@ -66,8 +69,12 @@ const join = (dir: string, name: string) => (dir.endsWith("/") ? dir : dir + "/"
 const base = (p: string) => p.replace(/\/+$/, "").slice(p.replace(/\/+$/, "").lastIndexOf("/") + 1) || "/";
 const editable = (t: EventTarget | null) => t instanceof HTMLElement && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT");
 
+/** A folder that is not there (a 404 from /fs/dirs). */
+class Gone extends Error {}
+
 async function dirs(host: string, path: string): Promise<{ entries: DirEntry[]; files: number }> {
   const r = await gwFetch(hostPath(host, "fs/dirs?path=" + encodeURIComponent(path)), { credentials: "same-origin" });
+  if (r.status === 404) throw new Gone((await r.text()).trim());
   if (!r.ok) throw new Error((await r.text()).trim() || `${r.status}`);
   const j = await r.json();
   return { entries: j.entries ?? [], files: j.files ?? 0 };
@@ -111,6 +118,7 @@ function Picker({ r }: { r: PickRequest }) {
   const [typed, setTyped] = useState(first);
   const [listing, setListing] = useState<{ entries: DirEntry[]; files: number } | null>(null);
   const [error, setError] = useState("");
+  const [gone, setGone] = useState(false);
   const [q, setQ] = useState<string | null>(null);
   const [sel, setSel] = useState(0);
   const [busy, setBusy] = useState(false);
@@ -123,6 +131,8 @@ function Picker({ r }: { r: PickRequest }) {
   const [sbx, setSbx] = useState<Sandboxes | null>(null);
   const [sandbox, setSandbox] = useState<string | null>(null);
   const [confirming, setConfirming] = useState<{ cwd: string; zdr: boolean; sandbox: boolean } | null>(null);
+  // The folder asked for is not there, or is a file: asked before the start.
+  const [absent, setAbsent] = useState<{ cwd: string; state: "missing" | "file" } | null>(null);
   // The work-style profile (profile.ts): any agent's, fixed for the
   // session; the person's default first. Only a host that knows profiles
   // is sent one (sandboxesOf answered /host/sandboxes): an older one would
@@ -146,11 +156,13 @@ function Picker({ r }: { r: PickRequest }) {
     let live = true;
     setListing(null);
     setError("");
+    setGone(false);
     dirs(r.host, path).then(
       (l) => live && setListing({ entries: sortEntries(l.entries), files: l.files }),
       (e) => {
         if (!live) return;
         setListing({ entries: [], files: 0 });
+        setGone(e instanceof Gone);
         setError(String((e as Error).message ?? e));
       },
     );
@@ -189,6 +201,16 @@ function Picker({ r }: { r: PickRequest }) {
     const dir = cwd.trim();
     if (!dir || busy || !agent) return;
     const { approval, withoutZdr } = ok;
+    setAbsent(null);
+    if (dir.startsWith("/")) {
+      setBusy(true);
+      const there = await folderState(r.host, dir);
+      setBusy(false);
+      if (there === "missing" || there === "file") {
+        setAbsent({ cwd: dir, state: there });
+        return;
+      }
+    }
     let dun: store.StartMeta | undefined;
     if (isDun) {
       dun = sbx ? startMeta(sbx, chosen, approval) : undefined;
@@ -382,6 +404,18 @@ function Picker({ r }: { r: PickRequest }) {
             }}
           />
         )}
+        {absent && (
+          <MissingFolder
+            key={absent.cwd}
+            host={r.host}
+            cwd={absent.cwd}
+            state={absent.state}
+            action="Create it and start"
+            again="Start session here"
+            onCancel={() => setAbsent(null)}
+            onMade={() => void start(absent.cwd)}
+          />
+        )}
         <form
           className="pkPath"
           onSubmit={(e) => {
@@ -399,7 +433,10 @@ function Picker({ r }: { r: PickRequest }) {
             spellCheck={false}
             autoCapitalize="off"
             autoCorrect="off"
-            onChange={(e) => setTyped(e.target.value)}
+            onChange={(e) => {
+              setTyped(e.target.value);
+              setAbsent(null);
+            }}
             onBlur={() => typed.startsWith("/") && typed !== path && setPath(typed.replace(/(.)\/+$/, "$1"))}
             placeholder="/path/to/project"
           />
@@ -465,7 +502,8 @@ function Picker({ r }: { r: PickRequest }) {
                 </button>
               )}
               {listing === null && <p className="muted pad">Reading…</p>}
-              {error && <p className="muted pad">Cannot list this folder ({error}). A path typed above still works.</p>}
+              {error && gone && <p className="muted pad">{r.mark ? `${path} doesn't exist yet.` : `${path} doesn't exist yet. Start session here offers to create it.`}</p>}
+              {error && !gone && <p className="muted pad">Cannot list this folder ({error}). A path typed above still works.</p>}
               {listing && !error && rows.length === 0 && <p className="muted pad">{q ? `No folder here matches “${q}”.` : "No folders here."}</p>}
               {rows.map((e, i) => (
                 <button

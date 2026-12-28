@@ -5375,6 +5375,11 @@ and ran on at the gateway, but nothing listed it (docs/dun-acp.md
   counts files: enough to pick a folder, and nothing an agent started
   there could not already read. Recent locations are the logs' folders
   plus this browser's own, so a fresh browser still has them.
+- **A folder that is not there is made on the person's word** (Carl
+  2026-12-28). `POST /fs/dirs` extends the picker's route: one route for
+  a new session's folder, listed or made, under the same rule (the home
+  or a session root). The desk asks first (Create it and start), never
+  makes it unasked; an older host gets the mkdir line to run.
 - **Terminal tabs are the tiles' tabs**: a terminal tab is a terminal
   window stacked in a tile, so window mode, the phone's recents and the
   saved desk need nothing new. Ctrl+Shift+W does not ask: the gateway

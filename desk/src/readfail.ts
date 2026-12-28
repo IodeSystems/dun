@@ -1,6 +1,6 @@
 // A host's failed reads (docs/dun-acp.md "A window per host (as built)",
 // "Failed reads"): the desk's reads of a host (its updates, its details,
-// its shares, what its files are) report here when they fail and when
+// its shares, what its files are, whether a folder is there) report here when they fail and when
 // they work. The host's window shows one line per kind that failed, with
 // the host's version when known, until the next read of that kind works.
 // The one place a read's error goes; the readers keep no error of their own.
@@ -10,8 +10,8 @@ import { GqlError, hostVersion, NoAPI } from "./gql/client";
 import { NO_ANSWER } from "./updates";
 import { unstableOf } from "./version";
 
-/** What was read: updates (/updates), details (/host), shares (/shares), files (/resolve). */
-export type ReadKind = "updates" | "details" | "shares" | "files";
+/** What was read: updates (/updates), details (/host), shares (/shares), files (/resolve), folders (/fs/dirs). */
+export type ReadKind = "updates" | "details" | "shares" | "files" | "folders";
 
 /** The kinds in the order their lines show, and what each line names. */
 const WHAT: [ReadKind, string][] = [
@@ -19,6 +19,7 @@ const WHAT: [ReadKind, string][] = [
   ["details", "this host's details"],
   ["shares", "shares"],
   ["files", "files"],
+  ["folders", "folders"],
 ];
 
 /** host → kind → its line. */

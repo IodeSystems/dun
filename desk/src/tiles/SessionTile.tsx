@@ -40,6 +40,8 @@ import { AskLayer, askSafe } from "../asklayer";
 import { liveAskOf, refreshPlans } from "../plans/plans";
 import { AskLine as AskLineOf, answerNotice as answerNoticeOf, autoTrace, callOutcomes as callOutcomesOf, callToPerson as callToPersonOf, changesPlans as changesPlansOf, resolvedAsks as resolvedAsksOf, openLiveQuestion, openWaiting, useChatAsks, type ChatAskLine } from "../plans/ChatAsks";
 import { isPersonAsk } from "../forms/form";
+import { FailedOnFolder } from "../MissingFolder";
+import { noFolder } from "../folders";
 
 
 /** One item of the log. Memoized: an item is a new object only when it
@@ -679,12 +681,12 @@ export function ChatLog({ skey, discussion, head, pending }: { skey: string; dis
           {!s.ended && s.starting && (
             <div className="msg note reconnecting" role="status">
               {s.starting.error ? (
-                <>
+                <FailedOnFolderIf s={s}>
                   The agent did not start: {s.starting.error}{" "}
                   <button type="button" className="linkish" onClick={() => store.retryStart(s.key)}>
                     Retry
                   </button>
-                </>
+                </FailedOnFolderIf>
               ) : (
                 (startWords(s) ?? "").replace(/^./, (c) => c.toUpperCase()) + " What you send now waits and goes once it is ready."
               )}
@@ -877,6 +879,16 @@ export function ChatLog({ skey, discussion, head, pending }: { skey: string; dis
  * is not started on anything else until the person says so: Continue
  * first, Not now last and muted (a choice list).
  */
+/** A start that failed on its folder ("cwd is not a directory") asks what is there and offers to make it (MissingFolder.tsx); any other failure is its line. */
+function FailedOnFolderIf({ s, children }: { s: Session; children: React.ReactNode }) {
+  if (!s.starting?.error || !noFolder(s.starting.error) || !s.cwd.startsWith("/")) return <>{children}</>;
+  return (
+    <FailedOnFolder host={s.host} cwd={s.cwd} onRetry={() => store.retryStart(s.key)}>
+      {children}
+    </FailedOnFolder>
+  );
+}
+
 function PinBanner({ s }: { s: Session }) {
   const p = s.pin!;
   const pinned = p.pinned.label || [p.pinned.id, p.pinned.version].filter(Boolean).join(" ");

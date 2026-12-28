@@ -4028,12 +4028,49 @@ nice file browser (with search) and have recent locations". Code:
     agent is chosen in the corner when the host has several. Enter in the
     hosts window's field still starts at the typed path at once. The
     phone's + in a terminal opens another terminal instead.
+  - **A folder that is not there** (Carl 2026-12-28: "creating a new
+    session should offer to mkdir -p the directory if it doesn't exist";
+    `folders.ts`, `MissingFolder.tsx`). Before an absolute path starts,
+    the desk reads it with `GET /fs/dirs`: a 404 is missing, a 409 (an
+    older host: a 400 "not a directory") is a file. Missing: "<dir>
+    doesn't exist on <host>." with Cancel and **Create it and start**
+    (primary), which is `POST /fs/dirs?path=<dir>` (mkdir -p, 0755), then
+    the start. The browser, at a folder that is not there, says "<dir>
+    doesn't exist yet. Start session here offers to create it." A file:
+    "<dir> is a file, not a folder.", Cancel only. A
+    host whose POST answers 404 or 405 (dun-acp before this route): "This
+    host's dun-acp can't create folders; it needs an update." and "Or run:
+    mkdir -p <dir>" with Copy; its primary becomes Start session here,
+    which reads the folder again. A read that fails otherwise (no answer,
+    a 5xx, no `/fs/` route) is the host window's "Couldn't read folders"
+    line (Failed reads) and the start goes on; a 403 (outside the home)
+    starts too, and the agent says what it found.
+  - **A start that failed on its folder** (dun's "cwd is not a
+    directory", an agent's "no such file or directory": the folder went
+    after the pick, or a start from the switcher or a project): the
+    session window reads the folder once and, missing, says "<dir>
+    doesn't exist on <host>." with **Create it and retry** (the same POST,
+    then Retry); a file, "<dir> is a file, not a folder."; there after
+    all, the start's own line with Retry.
+  - **`POST /fs/dirs?path=DIR`** (gated like every `/fs/` route: the
+    desk's token, its origin): makes DIR and its missing parents, mode
+    0755, and answers `{path, made}` (made false: it was there). Only
+    where `GET /fs/dirs` lists: under the gateway user's home or a session
+    root, resolved as the file API resolves (a symlink followed, the
+    longest existing prefix for the rest). Elsewhere a 403: "dun-acp makes
+    folders only in your home or an open session's folder; <dir> is
+    outside them." A file at DIR or on the way: a 409 "<file> is a file,
+    not a folder." A relative path: a 400.
 - **Tests**: `desk/src/sessions.test.ts` (closing keeps, reopening, the
   phone, kept and ended sessions, previous sessions, recent locations),
   `tiles/files.test.ts` (the filter's ranking, the tree), `term/
   term.test.ts` (terminal tabs), `internal/acpgw/sessions_test.go`
   (`/sessions`: order, first prompt, title, live, bound, gate;
-  `/fs/dirs`: folders only, confined to the home). Checked in headless
+  `/fs/dirs`: folders only, confined to the home; `POST /fs/dirs`: nested,
+  again, a file at or on the path, outside, relative, no token),
+  `desk/src/missingfolder.test.tsx` (missing, a file, there, an older
+  host's mkdir line and Copy, a failed read, the session window's Create
+  it and retry). Checked in headless
   Chrome at 1440x900 and 390x844: q in keyboard mode, the switcher and the
   session list reopening it, the empty desk centered, a reload keeping
   the closed session, a desk without it finding it under Previous and
@@ -7798,7 +7835,8 @@ a saved desk's old `hosts` window becomes this gateway's host window.
   older gateway answered `/updates` with 405, the desk dropped it, and the
   Mac was never offered its update): under dun-acp's line, one amber line
   per kind of read of the host that failed: updates (`/updates`), this
-  host's details (`/host`), shares (`/shares`), files (`/resolve`). It
+  host's details (`/host`), shares (`/shares`), files (`/resolve`),
+  folders (`/fs/dirs`, a new session's folder). It
   names what failed and why: "Couldn't read updates: this host is on
   v0.26.0-rc.2.dev.682 and needs an update" (a 404 or 405, no route: the
   version from `/hosts`), "Couldn't read updates: 502 from the host",

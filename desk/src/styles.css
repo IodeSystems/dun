@@ -872,6 +872,9 @@ button.danger:hover { background: #a63b43; }
 .phone .pkHead .agSelect, .phone .pkHead .pkAgent select { width: 100%; }
 .pkAgentName { display: inline-block; padding: 5px 10px; border-radius: 8px; background: var(--wash); }
 .pkPath { padding: 0 18px 12px; }
+/* A question before the start (MissingFolder, the sandbox and ZDR asks): the folder field's edges. */
+.picker > .approve { padding: 0 var(--pk-x, 18px) 12px; }
+.picker > .approve p { margin: 0; }
 .pkPath input { width: 100%; padding: var(--sp-2) var(--sp-3); font-size: var(--fs-md); border-radius: 8px; }
 .pkBody { flex: 1 1 auto; min-height: 260px; display: flex; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
 .pkRecent { flex: 0 0 250px; min-width: 0; overflow: auto; padding: 8px 6px; border-right: 1px solid var(--line); background: var(--wash); }

@@ -2,8 +2,10 @@ package acpgw
 
 import (
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -178,6 +180,82 @@ func TestFsDirs(t *testing.T) {
 	}
 	if code, _ := get("relative"); code == 200 {
 		t.Errorf("relative: %d", code)
+	}
+}
+
+// POST /fs/dirs makes a new session's folder: mkdir -p, 0755, under the
+// home or a session root only, through the gate; a file in the way, or
+// at the path, is a 409 in plain words, and GET /fs/dirs says the same.
+func TestFsMkdir(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	if err := os.WriteFile(filepath.Join(home, "notes"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s := NewServer(Config{}, "tok", t.Logf)
+	hs := httptest.NewServer(s)
+	t.Cleanup(hs.Close)
+	do := func(method, p, token string) (int, string) {
+		t.Helper()
+		req, _ := http.NewRequest(method, hs.URL+"/fs/dirs?path="+url.QueryEscape(p), nil)
+		if token != "" {
+			req.Header.Set("Authorization", "Bearer "+token)
+		}
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer res.Body.Close()
+		b, _ := io.ReadAll(res.Body)
+		return res.StatusCode, strings.TrimSpace(string(b))
+	}
+	nested := filepath.Join(home, "work", "a", "b")
+	if code, _ := do("POST", nested, ""); code != http.StatusUnauthorized {
+		t.Fatalf("no token: %d", code)
+	}
+	if _, err := os.Stat(filepath.Join(home, "work")); !os.IsNotExist(err) {
+		t.Fatalf("made without a token: %v", err)
+	}
+	if code, _ := do("GET", nested, "tok"); code != http.StatusNotFound {
+		t.Fatalf("GET of a missing folder: %d", code)
+	}
+	code, body := do("POST", nested, "tok")
+	if code != 200 || !strings.Contains(body, `"made":true`) {
+		t.Fatalf("POST nested: %d %s", code, body)
+	}
+	for _, d := range []string{"work", "work/a", "work/a/b"} {
+		fi, err := os.Stat(filepath.Join(home, d))
+		if err != nil || !fi.IsDir() || fi.Mode().Perm()&^0o755 != 0 {
+			t.Fatalf("%s: %v %v", d, fi, err)
+		}
+	}
+	if code, body := do("POST", nested, "tok"); code != 200 || !strings.Contains(body, `"made":false`) {
+		t.Fatalf("POST again: %d %s", code, body)
+	}
+	if code, _ := do("GET", nested, "tok"); code != 200 {
+		t.Fatalf("GET once made: %d", code)
+	}
+	// A file at the path, or on the way.
+	file := filepath.Join(home, "notes")
+	if code, body := do("POST", file, "tok"); code != http.StatusConflict || body != file+" is a file, not a folder." {
+		t.Fatalf("file at the path: %d %q", code, body)
+	}
+	if code, body := do("POST", filepath.Join(file, "sub"), "tok"); code != http.StatusConflict || body != file+" is a file, not a folder." {
+		t.Fatalf("file on the way: %d %q", code, body)
+	}
+	if code, body := do("GET", file, "tok"); code != http.StatusConflict || body != file+" is a file, not a folder." {
+		t.Fatalf("GET of a file: %d %q", code, body)
+	}
+	// Outside the home and the session roots: refused, nothing made.
+	out := filepath.Join(t.TempDir(), "elsewhere")
+	if code, body := do("POST", out, "tok"); code != http.StatusForbidden || !strings.Contains(body, "only in your home or an open session's folder") {
+		t.Fatalf("outside: %d %q", code, body)
+	}
+	if _, err := os.Stat(out); !os.IsNotExist(err) {
+		t.Fatalf("made outside: %v", err)
+	}
+	if code, _ := do("POST", "work/rel", "tok"); code != http.StatusBadRequest {
+		t.Fatalf("relative: %d", code)
 	}
 }
 

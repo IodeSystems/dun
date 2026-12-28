@@ -23,6 +23,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 	"unicode/utf8"
 )
@@ -60,8 +61,10 @@ func version(b []byte) string {
 
 // resolve is p with every symlink resolved. A path that does not exist
 // yet resolves its longest existing prefix and keeps the rest, so a new
-// file can be confined too; a dangling symlink on the way is refused, as
-// writing through it would land wherever it points.
+// file can be confined too (a file on the way, ENOTDIR, counts as not
+// there: what a write or a mkdir then says of it is theirs); a dangling
+// symlink on the way is refused, as writing through it would land
+// wherever it points.
 func resolve(p string) (string, error) {
 	cur, rest := filepath.Clean(p), ""
 	for {
@@ -69,7 +72,7 @@ func resolve(p string) (string, error) {
 		if err == nil {
 			return filepath.Join(r, rest), nil
 		}
-		if !errors.Is(err, fs.ErrNotExist) {
+		if !errors.Is(err, fs.ErrNotExist) && !errors.Is(err, syscall.ENOTDIR) {
 			return "", err
 		}
 		if _, lerr := os.Lstat(cur); lerr == nil {
@@ -242,6 +245,8 @@ func fileErr(err error) *opErr {
 //	                           repository, and none when it is not
 //	GET /fs/dirs?path=DIR      a directory's folders, for picking where a
 //	                           session starts: under the home or a root
+//	POST /fs/dirs?path=DIR     makes DIR and its parents (mkdir -p, 0755),
+//	                           under the home or a root: {path, made}
 //	GET /fs/file?path=FILE     {path, content, version}
 //	PUT /fs/file?path=FILE     {content, version} → {version}; 409 with the
 //	                           disk's {version, content} when version is
@@ -263,7 +268,11 @@ func (s *Server) serveFiles(w http.ResponseWriter, r *http.Request) {
 	case "list":
 		s.fsList(w, q.Get("path"), q.Get("git") == "1")
 	case "dirs":
-		s.fsDirs(w, q.Get("path")) // sessions.go
+		if r.Method == http.MethodPost {
+			s.fsMkdir(w, q.Get("path")) // sessions.go
+		} else {
+			s.fsDirs(w, q.Get("path"))
+		}
 	case "file":
 		switch r.Method {
 		case http.MethodGet:

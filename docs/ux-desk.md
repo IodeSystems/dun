@@ -116,7 +116,9 @@ the rename tool in this setup).
 ### desk-asks
 
 ux/scenarios/desk-asks.md: Sam, the owner of greet, on the day before a
-release. The walk: the desk; a new session in `greet`; the request; the
+release. The walk: the desk; a folder that is not there (`greet-notes`:
+asked about, Create it and start offered, Cancel); a new session in
+`greet`; the request; the
 question waiting in Waiting on you (on the phone, behind the menu); the
 question opened; one question asked about it (Discuss, a sub-agent of its
 own); the answer picked and sent; the queue empty; main's chat with the

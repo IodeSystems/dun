@@ -53,6 +53,63 @@
       ]
     },
     {
+      "id": "a-folder-that-is-not-there",
+      "promise": "A folder that is not there is asked about before anything starts, with a way to make it.",
+      "actions": [
+        {
+          "click": {
+            "role": "textbox",
+            "name": "Folder"
+          },
+          "say": "clicked after greet's path in the folder field"
+        },
+        {
+          "type": "-notes",
+          "say": "typed a folder that does not exist yet, greet-notes"
+        },
+        {
+          "click": {
+            "name": "Start session here",
+            "role": "button"
+          }
+        },
+        {
+          "wait_for": "doesn't exist on",
+          "timeout_ms": 15000
+        },
+        {
+          "wait_for": {
+            "role": "button",
+            "name": "Create it and start"
+          }
+        }
+      ]
+    },
+    {
+      "id": "back-to-greet",
+      "promise": "Cancel leaves nothing made, and I can go back to my project's folder.",
+      "actions": [
+        {
+          "click": {
+            "name": "Cancel",
+            "role": "button"
+          },
+          "say": "chose Cancel: I meant greet itself"
+        },
+        {
+          "click": {
+            "name": "~",
+            "role": "button"
+          },
+          "say": "went up to my home folder"
+        },
+        {
+          "click": "greet",
+          "say": "picked greet again"
+        }
+      ]
+    },
+    {
       "id": "a-session-in-greet",
       "promise": "The session starts in my project and waits for what I want.",
       "actions": [

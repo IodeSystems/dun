@@ -2,12 +2,13 @@ package acpgw
 
 // The sessions this host has logs of, for the desk's session list and its
 // recent locations (docs/dun-acp.md "Closing a session's window"), and the
-// folders a new session may start in (/fs/dirs).
+// folders a new session may start in (/fs/dirs: listed, or made).
 
 import (
 	"bufio"
 	"bytes"
 	"encoding/json"
+	"errors"
 	"io"
 	"io/fs"
 	"net/http"
@@ -16,6 +17,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 	"unicode/utf8"
 
@@ -460,18 +462,32 @@ func gatewayBlock(meta map[string]json.RawMessage) bool {
 	return false
 }
 
-// fsDirs serves GET /fs/dirs?path=DIR: DIR's folders, for picking where a
-// new session starts. It is confined to the gateway user's home and the
-// session roots, and names folders only: no file names, no contents (a
-// session started there can read them, as the agent can).
-func (s *Server) fsDirs(w http.ResponseWriter, p string) {
+// startRoots is where a new session's folder may be listed (/fs/dirs) or
+// made (POST /fs/dirs): the gateway user's home and the session roots.
+func (s *Server) startRoots() []string {
 	allowed := s.roots()
 	if home, err := os.UserHomeDir(); err == nil {
 		allowed = append(allowed, home)
 	}
-	real, err := confine(p, allowed)
+	return allowed
+}
+
+// errNotFolder is a file where a folder was asked for.
+var errNotFolder = errors.New("is a file, not a folder")
+
+// fsDirs serves GET /fs/dirs?path=DIR: DIR's folders, for picking where a
+// new session starts. It is confined to startRoots, and names folders
+// only: no file names, no contents (a session started there can read
+// them, as the agent can). DIR missing is a 404; DIR a file, a 409 "DIR
+// is a file, not a folder." (the desk asks before starting there).
+func (s *Server) fsDirs(w http.ResponseWriter, p string) {
+	real, err := confine(p, s.startRoots())
 	if err != nil {
 		fileError(w, err)
+		return
+	}
+	if fi, err := os.Stat(real); err == nil && !fi.IsDir() {
+		http.Error(w, p+" "+errNotFolder.Error()+".", http.StatusConflict)
 		return
 	}
 	ents, err := os.ReadDir(real)
@@ -495,4 +511,50 @@ func (s *Server) fsDirs(w http.ResponseWriter, p string) {
 		out = append(out, dirEntry{Name: e.Name(), Dir: true, Link: e.Type()&fs.ModeSymlink != 0})
 	}
 	writeJSON(w, 200, map[string]any{"path": p, "entries": out, "files": files})
+}
+
+// fsMkdir serves POST /fs/dirs?path=DIR: makes DIR and its missing parents
+// (mkdir -p, 0755), for a new session in a folder that does not exist yet.
+// Only under startRoots, where the picker lists: elsewhere a 403 in plain
+// words. A file at DIR or on the way is a 409 "X is a file, not a
+// folder."; DIR there already is a 200 with made false.
+func (s *Server) fsMkdir(w http.ResponseWriter, p string) {
+	real, err := confine(p, s.startRoots())
+	if errors.Is(err, errOutside) {
+		http.Error(w, "dun-acp makes folders only in your home or an open session's folder; "+p+" is outside them.", http.StatusForbidden)
+		return
+	}
+	if err != nil {
+		fileError(w, err)
+		return
+	}
+	// The deepest part of the path there now: a folder, or the file in the way.
+	for cur := real; ; cur = filepath.Dir(cur) {
+		fi, err := os.Stat(cur)
+		if err == nil {
+			if !fi.IsDir() {
+				name := cur
+				if cur == real {
+					name = p
+				}
+				http.Error(w, name+" "+errNotFolder.Error()+".", http.StatusConflict)
+				return
+			}
+			if cur == real {
+				writeJSON(w, 200, map[string]any{"path": p, "made": false})
+				return
+			}
+			break
+		}
+		if !errors.Is(err, fs.ErrNotExist) && !errors.Is(err, syscall.ENOTDIR) || filepath.Dir(cur) == cur {
+			fileError(w, err)
+			return
+		}
+	}
+	if err := os.MkdirAll(real, 0o755); err != nil {
+		fileError(w, err)
+		return
+	}
+	s.Logf("dun-acp: made the folder %s for a new session", real)
+	writeJSON(w, 200, map[string]any{"path": p, "made": true})
 }
