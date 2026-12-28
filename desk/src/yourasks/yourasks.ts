@@ -175,6 +175,7 @@ export const met = (it: Pick<YourAsk, "state">) => it.state === "answered" || it
 
 /** The row's meta line: kind · state, what is on it, and the done when while it is not met. */
 export function metaOf(it: YourAsk, now: number, items: YourAsk[] = []): string {
+  if (it.archived) return `${it.kind} · ${endOf(it).word} ${ago(it.archived, now)}`; // a row acted on, kept in the Open list
   const parts: string[] = [it.kind];
   if (it.waiting && !it.archived) parts.push("waiting on you", it.waiting);
   else if (it.state === "answered") parts.push("answered " + ago(stateAt(it), now));
@@ -264,20 +265,40 @@ export function headCount(items: YourAsk[]): string {
 
 // ---- the journal and the search
 
-/** The archived items by the day they were archived, newest first; "Today · Friday 18 December" for today. */
-export function journalDays(items: YourAsk[], now: number, tz?: string): { day: string; items: YourAsk[] }[] {
+/** The archived items by the day they were archived (at: when, for a row kept in place), newest first; "Today · Friday 18 December" for today. */
+export function journalDays(items: YourAsk[], now: number, tz?: string, at: (it: YourAsk) => string | undefined = (it) => it.archived): { day: string; items: YourAsk[] }[] {
   const fmt = new Intl.DateTimeFormat("en-GB", { weekday: "long", day: "numeric", month: "long", timeZone: tz });
   const key = new Intl.DateTimeFormat("en-CA", { year: "numeric", month: "2-digit", day: "2-digit", timeZone: tz });
   const today = key.format(new Date(now));
   const out: { day: string; k: string; items: YourAsk[] }[] = [];
-  for (const it of items.filter((x) => x.archived).sort((a, b) => (b.archived ?? "").localeCompare(a.archived ?? ""))) {
-    const d = new Date(it.archived!);
+  for (const it of items.filter((x) => at(x)).sort((a, b) => (at(b) ?? "").localeCompare(at(a) ?? ""))) {
+    const d = new Date(at(it)!);
     const k = key.format(d);
     let g = out[out.length - 1];
     if (!g || g.k !== k) out.push((g = { k, day: (k === today ? "Today · " : "") + fmt.format(d).replace(",", ""), items: [] }));
     g.items.push(it);
   }
   return out.map(({ day, items }) => ({ day, items }));
+}
+
+/**
+ * What a list shows, kept rows (store.YoursList) in place: a row acted on
+ * stays in the section it was in before the act (kept "" the open list,
+ * else the journal at that time), whatever its state now.
+ */
+export function listed(items: YourAsk[], kept: Record<string, string> = {}): { open: YourAsk[]; journal: YourAsk[]; at: (it: YourAsk) => string | undefined } {
+  const was = (it: YourAsk) => kept[keyOf(it)];
+  return {
+    open: items.filter((it) => (was(it) === undefined ? !it.archived : was(it) === "")),
+    journal: items.filter((it) => (was(it) === undefined ? !!it.archived : was(it) !== "")),
+    at: (it) => was(it) || it.archived,
+  };
+}
+
+/** The open count across hosts for the side bar's line, undefined before any host's items were read. */
+export function openNow(items: YourAsk[]): number | undefined {
+  if (Object.keys(byHost).length === 0) return undefined;
+  return items.filter((it) => !it.archived).length;
 }
 
 /**
@@ -289,8 +310,9 @@ export function saidIn(items: readonly { kind: string; text?: string; from?: str
   return (items ?? []).filter((i) => i.kind === "user" && !i.from && !i.auto && !i.instr && !!i.text?.trim()).map((i) => i.text!.trim());
 }
 
-/** How an archived item ended: accepted, dropped, merged, archived; the person's note on a drop. */
+/** How an archived item ended: accepted, dropped, merged, archived; the person's note on a drop; "reopened" once it is open again. */
 export function endOf(it: YourAsk): { word: string; note: string } {
+  if (!it.archived) return { word: "reopened", note: "" };
   const last = [...it.history].reverse().find((h) => h.by === "you");
   if (it.into) return { word: "merged", note: "" };
   if (it.state === "accepted") return { word: "accepted", note: "" };

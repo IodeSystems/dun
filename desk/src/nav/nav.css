@@ -38,6 +38,7 @@
 .navSpent { white-space: nowrap; font-variant-numeric: tabular-nums; }
 .navFootBtn { padding: 1px 4px; font-size: var(--fs-xs); border: 0; background: transparent; color: var(--faint); white-space: nowrap; }
 .navFootBtn:hover { color: var(--text); }
+.navYours { padding-left: 0; color: var(--muted); } /* the foot's Your asks line (NavEnds.tsx YourAsksLine) */
 .navInstall { display: inline-flex; align-items: center; gap: 6px; margin-left: -4px; }
 .navInstallHint { font-size: var(--fs-xs); }
 

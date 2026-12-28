@@ -2005,8 +2005,17 @@ export type PlansView =
   | { host: string; session: string; step?: string }
   | { host: string; ask: string }
   | { queue: string; of?: string }
-  | { yours: "open" | "archived" | "all"; of?: string } // yourasks/YourAsksView.tsx: Your asks, or its journal; of: one chat's
-  | { host: string; yourAsk: string }; // yourasks/AskItemView.tsx: one of your asks
+  | YoursList // yourasks/YourAsksView.tsx: Your asks, or its journal
+  | { host: string; yourAsk: string; back?: YoursList }; // yourasks/AskItemView.tsx: one of your asks; back: the list it was opened from
+
+/**
+ * The Your asks list as its window shows it: the view, of (one chat's), and
+ * kept: the rows the person acted on since opening the list, each by its
+ * key (yourasks.ts keyOf) to when it was archived before the act ("" open).
+ * A kept row stays where it was, showing its new state, until the person
+ * leaves the list (another view, another window's content) or closes it.
+ */
+export type YoursList = { yours: "open" | "archived" | "all"; of?: string; kept?: Record<string, string> };
 
 /** The Plans window's id: one per desk (plans/PlansWin.tsx). */
 export const PLANS_WIN = "plans";
@@ -2068,11 +2077,13 @@ export function plansBack(): boolean {
   return true;
 }
 
-/** Opens the Plans window on view, or turns the open one to it. */
-export function openPlans(view: PlansView, how: wm.How = "new") {
+/** Opens the Plans window on view, or turns the open one to it. back: a return to the view before (an item back to its list): the phone's Back history drops that view, and gets no new entry. */
+export function openPlans(view: PlansView, how: wm.How = "new", back = false) {
   const w: Win = { id: PLANS_WIN, kind: "plans", view };
   const was = state.wins[PLANS_WIN];
-  if (state.phone && was?.kind === "plans" && JSON.stringify(was.view) !== JSON.stringify(view)) plansHist = [...plansHist.slice(-20), was.view];
+  if (back) {
+    if (plansHist.length && "yours" in plansHist[plansHist.length - 1]) plansHist = plansHist.slice(0, -1);
+  } else if (state.phone && was?.kind === "plans" && JSON.stringify(was.view) !== JSON.stringify(view)) plansHist = [...plansHist.slice(-20), was.view];
   if (state.wins[PLANS_WIN] && wm.leafOf(state.layout, PLANS_WIN)) {
     set((st) => ({ wins: { ...st.wins, [PLANS_WIN]: w } }));
     layout((l) => wm.activate(l, PLANS_WIN));
@@ -2209,7 +2220,20 @@ export function backToChat(key: string) {
 export const openYourAsks = (view: "open" | "archived" | "all" = "open", how: wm.How = "new", of?: string) => openPlans(of ? { yours: view, of } : { yours: view }, how);
 
 /** Opens one of your asks (yourasks/AskItemView.tsx). */
-export const openYourAsk = (host: string, id: string, how: wm.How = "new") => openPlans({ host, yourAsk: id }, how);
+export const openYourAsk = (host: string, id: string, how: wm.How = "new", back?: YoursList) => openPlans(back ? { host, yourAsk: id, back } : { host, yourAsk: id }, how);
+
+/** From one of your asks back to the list it was opened from (Open, when none): its rows acted on kept in place. */
+export const backToYours = (list: YoursList = { yours: "open" }) => openPlans(list, "new", true);
+
+/** The side bar's "Your asks" line: the Plans window as it is when it shows Your asks or one of them (the person's place kept), else Your asks, Open. */
+export function showYourAsks(how: wm.How = "new") {
+  const w = state.wins[PLANS_WIN];
+  if (w?.kind === "plans" && ("yours" in w.view || "yourAsk" in w.view) && wm.leafOf(state.layout, PLANS_WIN)) {
+    layout((l) => wm.activate(l, PLANS_WIN));
+    return;
+  }
+  openYourAsks("open", how);
+}
 
 // ---- a sub-agent's chat (agents/child.ts, agents/ChildTile.tsx)
 

@@ -176,7 +176,7 @@ describe("the side bar's sections, drawn", () => {
     expect(host.querySelector(".navSplit")!.getAttribute("role")).toBe("separator");
     expect(host.querySelector(".navTop .navList .navT")!.textContent).toBe("Overview"); // first: no Asks entry, the Asks view is gone (docs/notes/desk-asks.md phase g)
     const foot = host.querySelector(".navFoot")!;
-    expect([...foot.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["Theme", "Debug"]); // no Report a bug: the floating ReportFab carries it
+    expect([...foot.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["Your asks", "Theme", "Debug"]); // Your asks' line first (no host has said: no count); no Report a bug: the floating ReportFab carries it
     expect(foot.querySelector(".navSpent")!.textContent).toBe("$1.84 today"); // today's spend is on the last line
   });
 });

@@ -75,13 +75,15 @@ const needs = () => el.querySelector('[data-sec="needs"]')!;
 const rowOf = (key: string) => el.querySelector<HTMLElement>(`[data-sec="needs"] .navSessItem[data-skey="${key}"]`)!;
 
 describe("the side bar, its duplicates gone", () => {
-  it("has no Your asks or Tasks section, on the laptop or in the phone's drawer: the bottom is Background and Hosts", () => {
+  it("has no Your asks or Tasks section, on the laptop or in the phone's drawer: the bottom is Background and Hosts, Your asks one line at the foot", () => {
     desk([sess("s1", "/w/web", "Summarize the work")]);
     setPlansForTest(H, { plans: [{ session: "d1", agent: "dun", sessionId: "s1", cwd: "/w/web", goal: "Ship it", closed: 1, total: 3, asks: 0, steps: [] }], asks: [] });
     for (const variant of ["rail", "drawer"] as const) {
       act(() => root.render(<SideNav variant={variant} />));
       expect(el.querySelector('[data-sec="yours"], [data-sec="plans"]')).toBeNull();
-      expect(el.textContent).not.toMatch(/Your asks|Tasks|tasks ·/);
+      expect(el.querySelector(".navTop")!.textContent).not.toMatch(/Your asks|Tasks|tasks ·/);
+      expect(el.querySelector(".navBottom")!.textContent).not.toMatch(/Your asks|Tasks|tasks ·/);
+      expect(el.querySelector(".navFoot .navYours")!.textContent).toMatch(/^Your asks/); // its one line at the foot, no rows (docs/product.md "One surface for each thing")
     }
   });
 

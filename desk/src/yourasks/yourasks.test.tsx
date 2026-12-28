@@ -179,7 +179,7 @@ describe("the list", () => {
     expect(host.querySelector(".yaSearch .yaMeta")!.textContent).toBe("1 of 3 archived match");
     expect(host.querySelector(".yaRow mark")!.textContent).toBe("VPS");
   });
-  it("is no section of the side bar (phase h): it opens from a chat's title bar, filtered to the chat, and from the switcher, with its journal", () => {
+  it("is no section of the side bar (phase h): it opens from the foot's line, a chat's title bar, filtered to the chat, and from the switcher, with its journal", () => {
     act(() => root.render(<SideNav variant="rail" />));
     expect(host.querySelector('[data-sec="yours"]')).toBeNull();
     expect(host.querySelector(".navBottom")!.textContent).not.toContain("Your asks");
@@ -229,6 +229,118 @@ describe("one item", () => {
     act(() => button("Reopen")!.click());
     await flush();
     expect(posts.map((p) => p.body)).toEqual([{ op: "reopen", item: "ya6" }]);
+  });
+});
+
+// Carl 2026-12-28: "I constantly go through my asks, they disappear, and
+// I can't get back to the list again"; "it's not clear that I don't have
+// any open asks". The window as the store turns it: list, item, act, list.
+function Win() {
+  const w = store.useStore((s) => s.wins[store.PLANS_WIN]) as any;
+  return w ? <PlansWin view={w.view} /> : null;
+}
+const rowWords = () => [...host.querySelectorAll(".yaRow .yaWords")].map((w) => w.textContent);
+const rowOf = (words: string) => [...host.querySelectorAll<HTMLButtonElement>(".yaRow")].find((r) => r.querySelector(".yaWords")!.textContent === `"${words}"`)!;
+describe("going through your asks", () => {
+  it("an item opened from the list has Back to it, its chat's filter kept", () => {
+    store.openYourAsks("open", "new", "hz/dun/d1");
+    act(() => root.render(<Win />));
+    act(() => rowOf("and fix it").click());
+    expect(host.querySelector(".yaBig")!.textContent).toBe('"and fix it"');
+    act(() => button("‹ Your asks")!.click());
+    expect((store.get().wins[store.PLANS_WIN] as any).view).toEqual({ yours: "open", of: "hz/dun/d1" });
+    expect(host.querySelectorAll(".yaRow")).toHaveLength(4);
+  });
+  it("Accept returns to the list; the row stays in its place, accepted, until the person leaves the list", async () => {
+    store.openYourAsks("open");
+    act(() => root.render(<Win />));
+    const before = rowWords();
+    act(() => rowOf("why is CI red on dev?").click());
+    act(() => button("Accept")!.click());
+    await flush();
+    expect(posts.map((p) => p.body)).toEqual([{ op: "accept", item: "ya1" }]);
+    expect(host.querySelector(".yaBig")).toBeNull(); // back on the list
+    expect(rowWords()).toEqual(before); // nothing moved, nothing went
+    const r = rowOf("why is CI red on dev?");
+    expect(r.classList.contains("was")).toBe(true);
+    expect(r.querySelector(".yaMeta")!.textContent).toMatch(/^question · accepted /);
+    expect(host.querySelector(".yaBar")!.textContent).toContain("4 open");
+    // Another item, and back: the accepted row is still in its place.
+    act(() => rowOf("and fix it").click());
+    act(() => button("‹ Your asks")!.click());
+    expect(rowWords()).toEqual(before);
+    // Leaving the list (another view): it goes.
+    act(() => button("All")!.click());
+    act(() => button("Open")!.click());
+    expect(rowWords()).not.toContain('"why is CI red on dev?"');
+  });
+  it("Drop returns to the list, the row in its place, dropped", async () => {
+    store.openYourAsks("open");
+    act(() => root.render(<Win />));
+    const before = rowWords();
+    act(() => rowOf("and fix it").click());
+    act(() => button("drop")!.click());
+    act(() => button("Drop")!.click());
+    await flush();
+    expect(rowWords()).toEqual(before);
+    expect(rowOf("and fix it").querySelector(".yaMeta")!.textContent).toMatch(/^request · dropped /);
+  });
+  it("Reopen from the journal returns to it, the row in its day, reopened", async () => {
+    store.openYourAsks("archived");
+    act(() => root.render(<Win />));
+    const before = rowWords();
+    act(() => rowOf("how is the relay holding up on hz?").click());
+    act(() => button("Reopen")!.click());
+    await flush();
+    expect((store.get().wins[store.PLANS_WIN] as any).view.yours).toBe("archived");
+    expect(rowWords()).toEqual(before);
+    expect(rowOf("how is the relay holding up on hz?").textContent).toContain("reopened");
+  });
+  it("on the phone, Back after an act goes where the list came from, not to the item", async () => {
+    store.set({ phone: true });
+    store.openQueue("", "tab");
+    store.openYourAsks("open", "tab");
+    act(() => root.render(<Win />));
+    act(() => rowOf("why is CI red on dev?").click());
+    act(() => button("Accept")!.click());
+    await flush();
+    expect((store.get().wins[store.PLANS_WIN] as any).view.yours).toBe("open");
+    expect(store.plansBack()).toBe(true);
+    expect((store.get().wins[store.PLANS_WIN] as any).view).toEqual({ queue: "" });
+  });
+  it("with nothing open, says so and offers the journal; acting on the last open item leaves that, not a blank", async () => {
+    setYoursForTest("hz", [answered("ya1"), accepted, dropped, deployed]);
+    store.openYourAsks("open");
+    act(() => root.render(<Win />));
+    act(() => rowOf("why is CI red on dev?").click());
+    act(() => button("Accept")!.click());
+    await flush();
+    expect(store.get().wins[store.PLANS_WIN]).toBeDefined();
+    expect(rowWords()).toEqual(['"why is CI red on dev?"']); // kept, accepted
+    const none = host.querySelector(".yaNone")!;
+    expect(none.querySelector("p")!.textContent).toBe("Nothing you asked is open.");
+    act(() => button("Done: 4")!.click());
+    expect((store.get().wins[store.PLANS_WIN] as any).view).toEqual({ yours: "archived" });
+    // Opened afresh: the line, no rows.
+    store.openYourAsks("open");
+    await flush();
+    expect(host.querySelectorAll(".yaRow")).toHaveLength(0);
+    expect(host.querySelector(".yaNone p")!.textContent).toBe("Nothing you asked is open.");
+  });
+  it("the side bar's foot line: always there, the open count, 'none open' at 0; it opens the window, and keeps the person's place", () => {
+    act(() => root.render(<SideNav variant="rail" />));
+    const line = () => host.querySelector<HTMLButtonElement>(".navFoot .navYours")!;
+    expect(line().textContent).toBe("Your asks 5");
+    act(() => line().click());
+    expect((store.get().wins[store.PLANS_WIN] as any).view).toEqual({ yours: "open" });
+    store.openYourAsk("hz", "ya2", "new", { yours: "open" });
+    act(() => line().click());
+    expect((store.get().wins[store.PLANS_WIN] as any).view.yourAsk).toBe("ya2"); // focused, not turned
+    store.openQueue("");
+    act(() => line().click());
+    expect((store.get().wins[store.PLANS_WIN] as any).view).toEqual({ yours: "open" });
+    act(() => setYoursForTest("hz", [accepted]));
+    expect(line().textContent).toBe("Your asks: none open");
   });
 });
 

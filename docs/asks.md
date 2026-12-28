@@ -376,10 +376,14 @@ Mockup reviewed (the list, one question): the shape holds.
   check.
 - **The desk** (desk/src/yourasks): the Plans window's Your asks (Open,
   Archived, All), filtered to a chat and its sub-agents from its window's
-  "Your asks N"; a section beside Waiting on you in the side bar, a row
-  and a count per session; one item's window; the journal and its search
-  in the page (every item is read, so the search needs no round trip). A
-  sub-agent's items are grouped under its parent's session.
+  "Your asks N"; one item's window; the journal and its search in the
+  page (every item is read, so the search needs no round trip). A
+  sub-agent's items are grouped under its parent's session. (2026-12-28:
+  the side bar's section went in phase h; its foot's one line, "Your asks
+  N" or "Your asks: none open", opens the window. An item has "‹ Your
+  asks" back to the list it came from; Accept, Drop and Reopen return
+  there, the row in its place with its new state until the person leaves
+  the list; docs/product.md "One surface for each thing".)
 - **Discuss on an item**: built 2026-12-19, below.
 
 **As built (2026-12-19): discuss an ask, and the phone.** Carl: "Your

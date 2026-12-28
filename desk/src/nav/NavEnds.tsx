@@ -14,6 +14,7 @@ import { IconSidebar, navKey, newSession } from "./SideNav";
 import { runAction } from "../debug/actions";
 import { openBug } from "../debug/BugDialog";
 import { SystemSwitch } from "./SystemSwitch";
+import { openNow, useYours } from "../yourasks/yourasks";
 
 const mac = typeof navigator !== "undefined" && navigator.platform.startsWith("Mac");
 /** The palette's key (keymap/palette.ts): ⌘K on a Mac, Alt X elsewhere (and Ctrl K outside a text box). */
@@ -82,9 +83,38 @@ export function InstallRow({ offer, className = "navFootRow" }: { offer: Offer; 
 }
 
 /**
- * The side bar's last line (Carl's mockup): today's spend (model.ts
- * todaySpend), then Theme and Debug; above it, only when there is one,
- * the install offer and, signed in with OIDC, the email and Log out.
+ * The side bar's "Your asks" line, first at its foot (docs/product.md "One
+ * surface for each thing"; Carl 2026-12-28: "where is the 'My Asks'
+ * list?", "it's not clear that I don't have any open asks"): always
+ * shown, "Your asks N" (open across every host), "Your asks: none open"
+ * at 0, "Your asks" before any host has said. No rows: the window lists
+ * them. A click shows the window (store.showYourAsks: the person's place
+ * kept when it already shows Your asks).
+ */
+export function YourAsksLine({ phone, onDone }: { phone: boolean; onDone?: () => void }) {
+  const hosts = store.useStore((s) => s.hosts);
+  const n = openNow(useYours({ hosts }));
+  return (
+    <div className="navFootRow">
+      <button
+        type="button"
+        className="navFootBtn navYours"
+        onClick={() => {
+          store.showYourAsks(phone ? "tab" : "new");
+          onDone?.();
+        }}
+        title="What you asked the agents, open and done"
+      >
+        {n === undefined ? "Your asks" : n === 0 ? "Your asks: none open" : `Your asks ${n}`}
+      </button>
+    </div>
+  );
+}
+
+/**
+ * The side bar's foot (Carl's mockup): the Your asks line; the last line,
+ * today's spend (model.ts todaySpend), then Theme and Debug; between them,
+ * only when there is one, the install offer and, signed in with OIDC, the email and Log out.
  * Report a bug is the floating ReportFab on a desktop, not this line; on a
  * phone it is here (Report) and in the chat's details' options: floating,
  * it sat over the messages.
@@ -100,6 +130,7 @@ export function NavFoot({ spent, onDone }: { spent: string; onDone?: () => void 
   };
   return (
     <div className="navFoot">
+      <YourAsksLine phone={phone} onDone={onDone} />
       <InstallRow offer={offer} />
       {auth.session && (
         <div className="navFootRow">

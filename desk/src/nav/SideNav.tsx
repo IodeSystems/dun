@@ -22,8 +22,9 @@
 // layer's parts (askrows.ts, asktree.ts, askwait.ts) are each read through
 // askSafe and drawn inside AskLayer: without them every session is still
 // a row, Needs you its waiting ones. The Your asks and Tasks sections went
-// (docs/notes/desk-asks.md phase h): the Your asks window opens from a
-// chat's title bar and the switcher, a plan from its session's tree.
+// (docs/notes/desk-asks.md phase h): the Your asks window opens from the
+// foot's "Your asks" line (NavEnds.tsx YourAsksLine), a chat's title bar
+// and the switcher, a plan from its session's tree.
 
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { openBrowser } from "../browser/open";

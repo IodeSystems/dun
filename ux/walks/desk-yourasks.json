@@ -1,0 +1,219 @@
+{
+  "name": "desk-yourasks",
+  "kind": "desk",
+  "stub": "play",
+  "scenario": "desk-yourasks",
+  "fixtures": [
+    "horizon",
+    "yourasks"
+  ],
+  "role": "the owner of homelab-horizon, at the desk in your browser; you have used it before",
+  "goal": "Go through what I asked the agents: open each, accept or drop it, and come back to the list each time; know when none are open.",
+  "sizes": [
+    "390x844",
+    "1440x900"
+  ],
+  "about": "Your asks, gone through (Carl 2026-12-28: \"I constantly go through my asks, they disappear, and I can't get back to the list again\"; \"it's not clear that I don't have any open asks\"): the side bar's foot line, the list, an item and Back, Accept and Drop back to the list with each row kept in place, then none open and Done: N.",
+  "steps": [
+    {
+      "id": "bar",
+      "promise": "The side bar's foot says how many of my asks are open: \"Your asks 3\".",
+      "actions": [
+        {
+          "open": "/",
+          "say": "opened the desk"
+        },
+        {
+          "wait_for": "Nothing open",
+          "optional": true,
+          "timeout_ms": 8000
+        },
+        {
+          "click": {
+            "name": "Skip",
+            "role": "button"
+          },
+          "optional": true
+        },
+        {
+          "click": {
+            "name": "Menu",
+            "role": "button"
+          },
+          "if": "phone",
+          "say": "opened the menu"
+        },
+        {
+          "wait_for": "Your asks 3"
+        }
+      ]
+    },
+    {
+      "id": "list",
+      "promise": "The line opens the list of what I asked: three open, grouped under the session.",
+      "actions": [
+        {
+          "click": {
+            "name": "Your asks 3",
+            "role": "button",
+            "exact": true
+          },
+          "say": "clicked Your asks 3"
+        },
+        {
+          "wait_for": "is every link on the site working?"
+        }
+      ]
+    },
+    {
+      "id": "item",
+      "promise": "An item opens with ‹ Your asks in its bar, back to the list.",
+      "actions": [
+        {
+          "click": "is every link on the site working?",
+          "say": "opened the first one"
+        },
+        {
+          "wait_for": {
+            "name": "Accept",
+            "role": "button"
+          }
+        }
+      ]
+    },
+    {
+      "id": "accepted",
+      "promise": "After Accept I am back on the list; the row is where it was, now accepted, nothing moved.",
+      "actions": [
+        {
+          "click": {
+            "name": "Accept",
+            "role": "button",
+            "exact": true
+          },
+          "say": "accepted it"
+        },
+        {
+          "wait_for": "question · accepted"
+        }
+      ]
+    },
+    {
+      "id": "item-back",
+      "promise": "I open the next one and go back without acting: the list is as I left it.",
+      "actions": [
+        {
+          "click": "put the launch banner on index.html",
+          "say": "opened the banner request"
+        },
+        {
+          "wait_for": {
+            "name": "Accept",
+            "role": "button"
+          }
+        },
+        {
+          "click": {
+            "name": "‹ Your asks",
+            "role": "button",
+            "exact": true
+          },
+          "say": "went back to the list"
+        },
+        {
+          "wait_for": "question · accepted"
+        }
+      ]
+    },
+    {
+      "id": "all-acted",
+      "promise": "I accept the banner and drop the minify: each row stays in its place with its new state; with none open the list says so, and offers what is done.",
+      "actions": [
+        {
+          "click": "put the launch banner on index.html"
+        },
+        {
+          "wait_for": {
+            "name": "Accept",
+            "role": "button"
+          }
+        },
+        {
+          "click": {
+            "name": "Accept",
+            "role": "button",
+            "exact": true
+          }
+        },
+        {
+          "wait_for": "request · accepted"
+        },
+        {
+          "click": "minify style.css"
+        },
+        {
+          "wait_for": {
+            "name": "drop",
+            "role": "button",
+            "exact": true
+          }
+        },
+        {
+          "click": {
+            "name": "drop",
+            "role": "button",
+            "exact": true
+          }
+        },
+        {
+          "click": {
+            "name": "Drop",
+            "role": "button",
+            "exact": true,
+            "nth": 1
+          },
+          "say": "dropped the minify (Drop, right of Cancel)"
+        },
+        {
+          "wait_for": "Nothing you asked is open."
+        }
+      ]
+    },
+    {
+      "id": "none-open",
+      "promise": "Left and come back: the list says nothing is open, with Done: 4 to the journal; the side bar says \"Your asks: none open\".",
+      "actions": [
+        {
+          "click": {
+            "name": "Done: 4",
+            "role": "button",
+            "exact": true
+          }
+        },
+        {
+          "wait_for": "Today"
+        },
+        {
+          "click": {
+            "name": "Open",
+            "role": "button",
+            "exact": true
+          }
+        },
+        {
+          "wait_for": "Nothing you asked is open."
+        },
+        {
+          "click": {
+            "name": "Menu",
+            "role": "button"
+          },
+          "if": "phone"
+        },
+        {
+          "wait_for": "Your asks: none open"
+        }
+      ]
+    }
+  ]
+}

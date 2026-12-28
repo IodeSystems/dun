@@ -32,8 +32,8 @@ export function PlansWin({ view }: { view: store.PlansView }) {
   const models = useModels(st.hosts.filter((h) => h.reachable).map((h) => h.name));
   if ("queue" in view) return <QueueView at={view.queue || undefined} of={view.of} />;
   if ("ask" in view) return <AskFullView host={view.host} id={view.ask} />;
-  if ("yours" in view) return <YourAsksView view={view.yours} of={view.of} />;
-  if ("yourAsk" in view) return <AskItemView host={view.host} id={view.yourAsk} />;
+  if ("yours" in view) return <YourAsksView view={view.yours} of={view.of} kept={view.kept} />;
+  if ("yourAsk" in view) return <AskItemView host={view.host} id={view.yourAsk} back={view.back} />;
   const p = planAt(plans, finished, view.host, view.session) ?? planInModel(view.host, models[view.host], view.session);
   if (!p) return <div className="pane plansWin muted">{noPlan(view.host, !!st.hosts.find((h) => h.name === view.host)?.reachable)}</div>;
   return <PlanView p={p} asks={asksOf(asks, p)} at={view.step} />;

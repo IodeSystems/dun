@@ -24,6 +24,7 @@
 .yaRow.yaJ { grid-template-columns: 70px 1fr 380px; padding: 6px var(--sp-4); }
 .yaRow.gone .yaWords, .yaRow.gone .yaRes, .yaRow.gone > .yaMeta { color: #6b6150; }
 .yaWords { display: block; color: #e4dccb; }
+.yaRow.was .yaWords, .yaRow.was .yaRes { color: var(--muted); } /* acted on just now: kept in its place, done */
 .yaMeta { display: block; margin-top: 3px; color: var(--faint); font-size: var(--fs-xs); }
 .yaRes { color: var(--muted); font-size: var(--fs-sm); }
 .yaDot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: #5d5444; }
@@ -35,7 +36,8 @@
 @media (prefers-reduced-motion: reduce) { .yaDot.working { animation: none; } }
 .yaDayHead { margin: 0; padding: 18px var(--sp-4) 6px; color: var(--text); font-size: var(--fs-sm); font-weight: normal; }
 .yaWin mark { background: #5a431f; color: #f3e9d6; border-radius: 2px; padding: 0 2px; }
-.yaNone { padding: var(--sp-4); color: var(--faint); }
+.yaNone { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-2); padding: var(--sp-4); color: var(--faint); }
+.yaNone > p { margin: 0; }
 .yaBody { flex: 0 0 auto; display: flex; flex-direction: column; gap: var(--sp-4); padding: 26px 48px; max-width: 900px; }
 .yaBody > .yaMeta { margin: 0; }
 .yaBig { margin: 0; color: #e4dccb; font-size: var(--fs-xl); font-weight: normal; }

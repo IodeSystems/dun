@@ -194,14 +194,25 @@ person is, at any moment, of what is moving and what needs them.
      and the Plans window no list of what waits on the person. What only
      those did has a home of its own: a queue item no session row holds
      is a row in Needs you, with its pin; what the person asked, and the
-     journal, are the Your asks window, opened from a chat's title bar
-     and the switcher; the queue, one at a time, is opened from a row's
+     journal, are the Your asks window, opened from the side bar's foot
+     line, a chat's title bar and the switcher; the queue, one at a time, is opened from a row's
      act, the title bar and the switcher; a plan is opened from its
      session's tree, the chat's details and the switcher. Overview stays
      until a node's waits (its watches, its needs on other plans) show
      on its tree. A change the person made that its host has not
      confirmed is on its row ("Approve · sending…"; refused, "Not done:
      approve · why" with Retry).
+     The foot line is one line, no rows (Carl 2026-12-28: "I see the
+     'Needs You', but where is the 'My Asks' list?"; "it's not clear that
+     I don't have any open asks"): always shown, "Your asks N", at 0
+     "Your asks: none open". Going through the list keeps it (Carl
+     2026-12-28: "I constantly go through my asks, they disappear, and I
+     can't get back to the list again"): an item has Back to its list;
+     Accept, Drop and Reopen return to the list, not the next item (the
+     person picks the next); the row acted on stays in its place with its
+     new state until the person leaves the list or closes it. Nothing
+     open, the list says "Nothing you asked is open." and offers "Done: N",
+     the journal.
 
 ## Model
 

@@ -24,13 +24,22 @@
 // shown only once what it names is out of view), a tap scrolls back to it.
 // The ask's versions are not events with a place in the discussion: the
 // item is its current words.
+//
+// Back (Carl 2026-12-28: "they disappear, and I can't get back to the
+// list again"): "‹ Your asks" in its bar returns to the list it was opened
+// from (its view, its chat, its kept rows), Open when it was opened from
+// elsewhere. Accept, Drop and Reopen end the person's look at it: the
+// window returns to that list, the row in its place with its new state.
+// Not the next item: the person picks the next from the list, and the
+// list confirms the act. Re-word, split, done when and a suggestion stay
+// on the item: they refine it.
 
 import { useState } from "react";
 import { sessionKey } from "../hosts";
 import * as store from "../store";
 import { openAsker } from "../plans/AskCard";
 import { ItemDiscussion, toItem, useAway } from "../plans/Discussion";
-import { actOn, ago, clock, met, saidIn, sessionLabel, stateAt, useYours, workOn, type YourAsk } from "./yourasks";
+import { actOn, ago, clock, keyOf, met, saidIn, sessionLabel, stateAt, useYours, workOn, type YourAsk } from "./yourasks";
 import "./yourasks.css";
 
 type Edit = "" | "reword" | "split" | "merge" | "drop" | "doneWhen";
@@ -44,7 +53,7 @@ export function itemHead(it: YourAsk, now: number): string {
   return [it.kind, it.waiting ? "waiting on you" : it.state, it.waiting || workOn(it), it.progress].filter(Boolean).join(" · ");
 }
 
-export function AskItemView({ host, id }: { host: string; id: string }) {
+export function AskItemView({ host, id, back }: { host: string; id: string; back?: store.YoursList }) {
   const st = store.useStore((s) => s);
   const all = useYours(st);
   const it = all.find((x) => x.host === host && x.id === id);
@@ -54,7 +63,26 @@ export function AskItemView({ host, id }: { host: string; id: string }) {
   const [disc, setDisc] = useState<string | undefined>(undefined); // its discussion's session, once there is one
   const [itemEl, setItemEl] = useState<HTMLElement | null>(null);
   const away = useAway(itemEl);
-  if (!it) return <div className="pane yaWin muted">This ask is not on its host, or the host has not said yet.</div>;
+  const list: store.YoursList = back ?? { yours: "open" };
+  const backBtn = (
+    <button type="button" className="yaQuiet yaBack" onClick={() => store.backToYours(list)} title="Back to the list">
+      ‹ Your asks
+    </button>
+  );
+  if (!it)
+    return (
+      <div className="pane yaWin yaItem" aria-label="Your ask">
+        <div className="yaBar">{backBtn}</div>
+        <p className="yaNone">This ask is not on its host, or the host has not said yet.</p>
+      </div>
+    );
+  // The list with this row kept where it was before the act (its first act's place, when it had one).
+  const keptList = (): store.YoursList => {
+    const k = keyOf(it);
+    const kept = list.kept ?? {};
+    return { ...list, kept: k in kept ? kept : { ...kept, [k]: it.archived ?? "" } };
+  };
+  const verdict = () => store.backToYours(keptList());
   const now = Date.now();
   const ledTo = all.filter((x) => x.host === host && x.from === it.id);
   const from = it.from ? all.find((x) => x.host === host && x.id === it.from) : undefined;
@@ -75,7 +103,7 @@ export function AskItemView({ host, id }: { host: string; id: string }) {
     setEdit(e);
     setText(t);
   };
-  const open = (x: YourAsk) => store.openYourAsk(x.host, x.id);
+  const open = (x: YourAsk) => store.openYourAsk(x.host, x.id, "new", list);
   const msgAt = clock(it.message.at);
   // The ask as the first item of its chat (its own scroll, SessionTile's log); archived, the page.
   const body = (
@@ -152,7 +180,7 @@ export function AskItemView({ host, id }: { host: string; id: string }) {
         <div className="yaEdit yaCol">
           <span className="yaMeta">merge into:</span>
           {others.map((o) => (
-            <button key={o.id} type="button" className="yaLink" onClick={() => act({ op: "merge", into: o.id }, () => open(o))}>
+            <button key={o.id} type="button" className="yaLink" onClick={() => act({ op: "merge", into: o.id }, () => store.openYourAsk(o.host, o.id, "new", keptList()))}>
               "{o.words}"
             </button>
           ))}
@@ -167,7 +195,7 @@ export function AskItemView({ host, id }: { host: string; id: string }) {
           <button type="button" className="yaQuiet" onClick={() => setEdit("")}>
             Cancel
           </button>
-          <button type="button" className="primary" onClick={() => act({ op: "drop", note: text })}>
+          <button type="button" className="primary" onClick={() => act({ op: "drop", note: text }, verdict)}>
             Drop
           </button>
         </div>
@@ -228,12 +256,12 @@ export function AskItemView({ host, id }: { host: string; id: string }) {
       <div className="yaActs">
         <span className="yaFill" />
         {(it.archived || met(it)) && (
-          <button type="button" className="yaQuiet" onClick={() => act({ op: "reopen" })} title="Open it again: its agent is told and works it again">
+          <button type="button" className="yaQuiet" onClick={() => act({ op: "reopen" }, verdict)} title="Open it again: its agent is told and works it again">
             Reopen
           </button>
         )}
         {!it.archived && met(it) && (
-          <button type="button" className="primary" onClick={() => act({ op: "accept" })} title="It is answered or done as you wanted: archive it">
+          <button type="button" className="primary" onClick={() => act({ op: "accept" }, verdict)} title="It is answered or done as you wanted: archive it">
             Accept
           </button>
         )}
@@ -243,9 +271,7 @@ export function AskItemView({ host, id }: { host: string; id: string }) {
   return (
     <div className={"pane yaWin yaItem" + (it.archived ? "" : " yaChat")} aria-label="Your ask">
       <div className="yaBar">
-        <button type="button" className="yaQuiet" onClick={() => store.openYourAsks(it.archived ? "archived" : "open")}>
-          Your asks
-        </button>
+        {backBtn}
         {away && itemEl ? (
           <button type="button" className="yaTitle yaClip yaNow" onClick={() => toItem(itemEl, "smooth")} title="Back to the ask">
             "{it.words}"
