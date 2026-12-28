@@ -10,7 +10,8 @@
 import { useEffect, useSyncExternalStore } from "react";
 import { hostPath } from "../hosts";
 import { gwFetch } from "../net";
-import { gql, orOld, routeShape } from "../gql/client";
+import { gql, orOld, routeError, routeShape } from "../gql/client";
+import { readFailed, readWorked } from "../readfail";
 import { ResolveRefsDocument } from "../gql/graphql";
 import { candKey, type Cand } from "./scan";
 
@@ -97,11 +98,13 @@ async function ask(host: string, cwd: string, cands: Cand[]) {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ cwd, items }),
         });
-        return r.ok ? (((await r.json()).items ?? []) as Answer[]) : [];
+        if (!r.ok) throw await routeError(r);
+        return ((await r.json()).items ?? []) as Answer[];
       },
     );
-  } catch {
-    /* the host could not be reached: no, for now */
+    readWorked(host, "files");
+  } catch (e) {
+    readFailed(host, "files", e); // the host window's line; each candidate is "not answered", for now
   }
   const now = Date.now();
   cands.forEach((c, i) => {

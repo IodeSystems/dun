@@ -29,7 +29,11 @@ export class NoAPI extends Error {
   }
 }
 
-/** A GraphQL error from the host: its message, and its HTTP status (extensions.status) when it has one. */
+/**
+ * An error from the host: a GraphQL error's message and its HTTP status
+ * (extensions.status) when it has one, or an old route's answer that is
+ * not ok (routeError).
+ */
 export class GqlError extends Error {
   status?: number;
   constructor(message: string, status?: number) {
@@ -55,6 +59,16 @@ const queued = new Map<string, Call[]>();
 /** Whether the desk knows the path to host has no /api/ (a 404, at the host's version now). */
 export function apiAbsent(host: string): boolean {
   return absent.has(host);
+}
+
+/** host's version as /hosts last said, "" not known. */
+export function hostVersion(host: string): string {
+  return versions.get(host) ?? "";
+}
+
+/** An old route's answer that is not ok as a GqlError: its body (else fallback) and its status. */
+export async function routeError(r: Response, fallback = `the gateway answered ${r.status}`): Promise<GqlError> {
+  return new GqlError((await r.text()).trim() || fallback, r.status);
 }
 
 /** The hosts' versions from /hosts (store.ts refreshHosts): a host whose version changed is asked again. */
@@ -112,7 +126,7 @@ async function send(host: string, calls: Call[], batch: boolean) {
       absent.set(host, versions.get(host) ?? "");
       throw new NoAPI(host);
     }
-    if (!r.ok) throw new GqlError((await r.text()).trim() || `the gateway answered ${r.status}`, r.status);
+    if (!r.ok) throw await routeError(r);
     const j = await r.json();
     answers = batch ? j : [j];
     if (!Array.isArray(answers) || answers.length !== calls.length) throw new GqlError("the answer is not one per call");

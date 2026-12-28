@@ -7791,6 +7791,18 @@ a saved desk's old `hosts` window becomes this gateway's host window.
   until no session has a turn in flight, then starts dun-acp's update
   (the restart); the sessions come back from their logs. Without an update
   timer the command is shown with Copy.
+- **Failed reads** (`desk/src/readfail.ts`; Carl 2026-12-28: his Mac's
+  older gateway answered `/updates` with 405, the desk dropped it, and the
+  Mac was never offered its update): under dun-acp's line, one amber line
+  per kind of read of the host that failed: updates (`/updates`), this
+  host's details (`/host`), shares (`/shares`), files (`/resolve`). It
+  names what failed and why: "Couldn't read updates: this host is on
+  v0.26.0-rc.2.dev.682 and needs an update" (a 404 or 405, no route: the
+  version from `/hosts`), "Couldn't read updates: 502 from the host",
+  "Couldn't read files: no answer from the host", else the host's message.
+  The next read of that kind that works clears it. Each reader reports
+  to `readfail.ts` and keeps no error of its own; a failed action is
+  still a toast.
 - **Running**: the host's sessions working or waiting (waiting first), each
   with its status icon, state, age and cost, and the background jobs of
   the sessions the desk holds. **Sessions**: the rest, newest first, three,

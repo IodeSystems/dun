@@ -4,7 +4,8 @@
 // the side bar's model (nav/model.ts), so they are tested without a page.
 
 import { gwFetch } from "../net";
-import { gql, orOld, routeShape } from "../gql/client";
+import { gql, orOld, routeError, routeShape } from "../gql/client";
+import { readFailed, readWorked } from "../readfail";
 import { HideAgentDocument, ModelCheckDocument, UpgradeHostDocument } from "../gql/graphql";
 import { everyAgentOf, hostPath, shortBuild, splitLabel, type AgentInfo, type HostInfo } from "../hosts";
 import { unstableOf } from "../version";
@@ -69,13 +70,20 @@ async function hostCall(host: string, route: string, body?: unknown, optional = 
   const init: RequestInit = body === undefined ? { credentials: "same-origin" } : { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) };
   const r = await gwFetch(hostPath(host, route), init);
   if (r.status === 404 && optional) return null; // a dun-acp from before /host
-  if (!r.ok) throw new Error((await r.text()).trim() || `${route}: ${r.status}`);
+  if (!r.ok) throw await routeError(r, `${route}: ${r.status}`);
   return r.json();
 }
 
-/** The host's facts; null from a dun-acp older than /host. */
+/** The host's facts; null from a dun-acp older than /host. A failure is the host window's line (readfail.ts). */
 export async function hostFacts(host: string): Promise<HostFacts | null> {
-  const j = await hostCall(host, "host");
+  let j: any;
+  try {
+    j = await hostCall(host, "host");
+  } catch (e) {
+    readFailed(host, "details", e);
+    throw e;
+  }
+  readWorked(host, "details");
   return j ? toFacts(j) : null;
 }
 

@@ -22,6 +22,7 @@ let facts: any;
 let updates: any = null;
 let onChannel: (() => any) | null = null;
 let hostsList: any[] = [];
+let updatesStatus = 0; // an answer of /updates other than 200, with no body
 vi.mock("../net", () => ({
   gwSocket: () => {
     throw new Error("no sockets here");
@@ -33,6 +34,7 @@ vi.mock("../net", () => ({
     if (path === "/h/box/host") return json(facts);
     if (path === "/h/box/host/hide") return json({ ...facts, hidden: body.hidden ? [body.id] : [] });
     if (path === "/h/box/host/upgrade") return json({ ...facts, upgrade: { state: "waiting", since: new Date().toISOString() } });
+    if (path === "/h/box/updates" && updatesStatus) return new Response("", { status: updatesStatus });
     if (path === "/h/box/updates/channel" && onChannel) return json(await onChannel());
     if (path === "/h/box/updates" && updates) return json(updates);
     if (path === "/h/box/updates")
@@ -48,6 +50,8 @@ const store = await import("../store");
 const recent = await import("../recent");
 const { forgetKnown } = await import("./hostwin");
 const { HostWindow } = await import("./HostWindow");
+const { resetReadFails } = await import("../readfail");
+const { hostVersions } = await import("../gql/client");
 
 const box = {
   name: "box",
@@ -73,6 +77,8 @@ const sec = (name: string) => el.querySelector(`section[aria-label="${name}"]`) 
 beforeEach(async () => {
   posts = [];
   updates = null;
+  updatesStatus = 0;
+  resetReadFails();
   onChannel = null;
   hostsList = [];
   forgetKnown();
@@ -264,6 +270,28 @@ describe("a host's window", () => {
     expect([...off.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["Forget", "Try now"]);
     expect(sec("dun versions").querySelectorAll(".hwAg").length).toBe(2); // what it had
     expect(sec("MCP servers").querySelectorAll(".hwR").length).toBe(2);
+  });
+
+  // Carl 2026-12-28: his Mac's older gateway answered /updates with a 405,
+  // the desk dropped it, and the Mac was never offered its update.
+  it("names a read of the host that failed, with its version, until the next one works", async () => {
+    const again = async (key: string) => {
+      await act(async () => root.render(<HostWindow key={key} host="box" />));
+      await flush();
+    };
+    // This mock has no /shares: an older host's, said on its own line.
+    const lines = () => [...el.querySelectorAll(".hwFail")].map((p) => p.textContent).filter((t) => !t!.startsWith("Couldn't read shares"));
+    expect(lines()).toEqual([]);
+    hostVersions([{ name: "box", version: "v0.26.0-rc.2.dev.682.gabc1234" }]);
+    updatesStatus = 405;
+    await again("a");
+    expect(lines()).toEqual(["Couldn't read updates: this host is on v0.26.0-rc.2.dev.682 and needs an update"]);
+    updatesStatus = 502;
+    await again("b");
+    expect(lines()).toEqual(["Couldn't read updates: 502 from the host"]);
+    updatesStatus = 0;
+    await again("c");
+    expect(lines()).toEqual([]);
   });
 
   // Carl 2026-12-17, on his Mac: a switch of a release dun whose dun update

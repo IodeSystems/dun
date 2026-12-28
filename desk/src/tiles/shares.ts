@@ -16,7 +16,8 @@
 
 import { gwFetch } from "../net";
 import { hostPath, tilde } from "../hosts";
-import { gql, orOld, routeShape } from "../gql/client";
+import { gql, orOld, routeError, routeShape } from "../gql/client";
+import { readFailed, readWorked } from "../readfail";
 import { BlessProviderDocument, EditModelDocument, SetupModelDocument, StopShareDocument, UseShareDocument } from "../gql/graphql";
 import type { Ask } from "../relay/log";
 import type { HostMCP } from "./hostwin";
@@ -139,9 +140,12 @@ async function call(host: string, route: string, method: string, body?: unknown)
 export async function fetchShares(host: string): Promise<Shares | null> {
   try {
     const r = await gwFetch(hostPath(host, "shares"), { credentials: "same-origin" });
-    if (!r.ok) return null;
-    return toShares(await r.json());
-  } catch {
+    if (!r.ok) throw await routeError(r);
+    const s = toShares(await r.json());
+    readWorked(host, "shares");
+    return s;
+  } catch (e) {
+    readFailed(host, "shares", e); // the host window's line
     return null;
   }
 }

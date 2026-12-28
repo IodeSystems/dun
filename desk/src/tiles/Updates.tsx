@@ -9,6 +9,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { HostInfo } from "../hosts";
 import * as store from "../store";
+import { readFailed, readWorked } from "../readfail";
 import { actionLabel, CHANNELS, channelAsk, channelBlocked, freshResult, hasUpdate, newestWord, runWords, staleRun, stateWords, updatesCall, type InstallUpdate, type UpdatesAnswer } from "../updates";
 import "./updates.css";
 
@@ -26,10 +27,9 @@ const FAST_MS = 1_500;
 /** How long after a press the window keeps asking often: a press may restart the gateway (dun-acp's own switch or update), and what it did is read from the new one. */
 export const FOLLOW_MS = 2 * 60_000;
 
-/** A host's /updates, kept fresh while shown: the answer, its error, and an action. */
+/** A host's /updates, kept fresh while shown: the answer and an action. A failed read is the host window's line (readfail.ts); a failed action a toast. */
 export function useUpdates(h: HostInfo) {
   const [ans, setAns] = useState<UpdatesAnswer | null>(null);
-  const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
   const [follow, setFollow] = useState(0);
   const seen = useRef<number | undefined>(undefined);
@@ -39,14 +39,14 @@ export function useUpdates(h: HostInfo) {
       try {
         const a = await updatesCall(h.name, action, body);
         setAns(a);
-        setErr("");
+        readWorked(h.name, "updates");
         // The badge (from /hosts) follows what this window sees.
         if (seen.current !== undefined && seen.current !== a.available) void store.refreshHosts().catch(() => {});
         seen.current = a.available;
         return a;
       } catch (e) {
         if (action) store.toast(`Updates on ${h.name}: ${(e as Error).message}`);
-        else setErr((e as Error).message);
+        else readFailed(h.name, "updates", e);
         return null;
       }
     },
@@ -75,7 +75,7 @@ export function useUpdates(h: HostInfo) {
     void call(action, body).finally(() => setBusy(false));
   };
   const refresh = () => void call();
-  return { ans: on ? ans : null, err: on ? err : "", busy, act, refresh };
+  return { ans: on ? ans : null, busy, act, refresh };
 }
 export type Updates = ReturnType<typeof useUpdates>;
 
@@ -186,7 +186,7 @@ export function ChannelChoice({ id, what, channel, u }: { id: string; what: stri
 /** The window's last line for a host: the release, when it was checked, Check now; auto-update switches. */
 export function UpdatesFoot({ u, names }: { u: Updates; names: Record<string, string> }) {
   const a = u.ans;
-  if (!a) return u.err ? <p className="hostErr small">Updates: {u.err}</p> : null;
+  if (!a) return null;
   const auto = a.installs.filter((x) => x.autoEligible);
   return (
     <div className="hostFoot muted small">

@@ -7,6 +7,7 @@
 .hwHead .hwM { white-space: normal; }
 .hwAcp { display: flex; align-items: center; gap: 10px; padding: 6px 0 4px; font-size: var(--fs-sm); color: var(--muted); flex-wrap: wrap; }
 .hwAcp.warn, .hw .warn { color: var(--wait); }
+.hwFail { margin: 0; padding: 0 0 4px; font-size: var(--fs-sm); color: var(--wait); }
 .hwFaint, .hw i { font-style: normal; color: var(--faint); }
 .hwNote { margin: 0; padding: 0 0 4px; font-size: var(--fs-xs, 12px); color: var(--faint); max-width: 75ch; }
 .hwWhy { margin: 0; padding: 4px 0 6px; font-size: var(--fs-sm); color: var(--muted); max-width: 75ch; white-space: pre-wrap; }

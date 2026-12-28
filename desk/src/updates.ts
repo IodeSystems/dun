@@ -4,7 +4,7 @@
 // can be tested; the window is tiles/Updates.tsx.
 
 import { gwFetch } from "./net";
-import { gql, orOld, routeShape } from "./gql/client";
+import { gql, orOld, routeError, routeShape } from "./gql/client";
 import { CheckUpdatesDocument, RunUpdateDocument, SetUpdateAutoDocument, SetUpdateChannelDocument, UpdateSelfDocument, UpdatesDocument, type TypedDocumentString } from "./gql/graphql";
 import { hostPath } from "./hosts";
 import { unstableOf, releaseLabel } from "./version";
@@ -236,7 +236,7 @@ async function updatesOnce(host: string, action: string | undefined, body: unkno
       ? { method: "POST", body: JSON.stringify(body ?? {}), headers: { "Content-Type": "application/json" }, credentials: "same-origin" }
       : { credentials: "same-origin" };
     const r = await gwFetch(hostPath(host, action ? `updates/${action}` : "updates"), init);
-    if (!r.ok) throw new Error((await r.text()).trim() || `${r.status}`);
+    if (!r.ok) throw await routeError(r, `${r.status}`);
     return (await r.json()) as UpdatesAnswer;
   };
   if (!doc) return route();

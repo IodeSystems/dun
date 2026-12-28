@@ -6,7 +6,8 @@
 // star the default), Providers and MCP servers (a problem amber with its
 // fix; each "shared with hz, mac", "this host only" or "from desktop",
 // docs/mockups/routing.html), Offered to <host> (Use on <host>…), and
-// Sessions (the rest, newest first). An offline host keeps its last known
+// Sessions (the rest, newest first). Under dun-acp's line, one line per
+// kind of read of the host that failed (readfail.ts). An offline host keeps its last known
 // state, faint, with Try now and Forget. The phone shows the same window
 // as a screen, its sections folded to counts. Signals only: no borders,
 // no chips; nothing opens by itself.
@@ -28,6 +29,7 @@ import { jobTime } from "./composer";
 import { InstallDun } from "../agents/Agents";
 import { agentNoZdr } from "../agents/zdr";
 import { ChannelChoice, CopyCommand, InstallLine, useUpdates, type Updates } from "./Updates";
+import { useReadFails } from "../readfail";
 import { CHANNELS, newestWord } from "../updates";
 import { ModelSetup } from "./ModelSetup";
 import { ModelEdit } from "./ModelEdit";
@@ -130,6 +132,7 @@ export function HostWindow({ host }: { host: string }) {
   const path = relayApp.useHostless((s) => s.hosts.find((x) => x.label === host)?.path);
   const status = useHostStatus(host);
   const u = useUpdates(live ?? { name: host, reachable: false, agents: [] });
+  const fails = useReadFails(host);
   // The provider row whose Edit… is open (its key), else "": one at a time, opened only by a click.
   const [editing, setEditing] = useState("");
   useEffect(() => {
@@ -208,6 +211,12 @@ export function HostWindow({ host }: { host: string }) {
         )}
       </div>
       {down ? <Offline host={host} seenAt={snap?.at} label={status?.label} detail={status?.detail || h.error} self={self} /> : <AcpLine h={h} u={u} facts={f} setFacts={setFacts} />}
+      {!down &&
+        fails.map((line) => (
+          <p key={line} className="hwFail">
+            {line}
+          </p>
+        ))}
       {!down && f?.isolation && <SecLine host={host} iso={f.isolation} />}
       <Section name="Running" count={sec.running.length + sec.jobs.length} open>
         {sec.running.length + sec.jobs.length === 0 && <p className="hwNone">Nothing is working or waiting here.</p>}
