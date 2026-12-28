@@ -161,13 +161,16 @@ const mcpxNote = "This session's tool servers (MCP) are reached from bash with `
 	"`dunctl mcp` lists them, `dunctl mcp <server> --help` a server's tools, " +
 	"`dunctl mcp <server> <tool> --help` a tool's flags, and `dunctl mcp <server> <tool> --<flag> <value>` calls it."
 
-// deskNote tells an agent where the person reads it (docs/dun-acp.md
-// "Links resolve to previews"): Carl asked why a session would not show
-// him images; the models did not know the desk shows what they name.
-const deskNote = "The person reads this session in dun-acp's desk, which renders what you reference: " +
-	"an image, HTML or text file named by its path (absolute, or relative to the session's folder; " +
-	"`path:line` opens a file at a line), `![alt](/abs/path.png)`, or a localhost URL (shown through this host). " +
-	"To show the person a screenshot, a page or a file, write its path or URL in your message."
+// deskNote tells an agent where the person reads it and how to show them
+// a file or a page (docs/dun-acp.md "Links resolve to previews"): Carl
+// asked why a session would not show him images; later (2026-12-27) an
+// agent asked for an HTML view proposed a proxy, an iframe or a browser.
+const deskNote = "The person reads this session in dun-acp's desk, which renders the files and URLs your reply names. " +
+	"To show a page, an image or a file: write it, then put its absolute path alone on a line or link it (`[name](/abs/path.html)`). " +
+	"An image shows as a thumbnail; an HTML file as a card that opens a sandboxed preview of its folder, read only; " +
+	"a text file opens in an editor (`path:line` at a line). " +
+	"For a running dev server, write http://localhost:PORT/: the desk asks the person, then shows it. " +
+	"Never start a proxy, a static server or a browser to show something."
 
 // deskClient reports whether the agent was initialized by the desk (its
 // clientInfo), the only client that renders deskNote. a.mu is held.

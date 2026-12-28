@@ -2490,14 +2490,19 @@ resource. Proxied resources have a LRU." Decisions: docs/decisions.md
   `/tmp/shot.png`" got nothing, and nothing told it the desk renders
   anything. Both ends are fixed:
   - **The agent is told** (`deskNote`, `internal/acpgw/procenv.go`): the
-    session's instructions start with "The person reads this session in
-    dun-acp's desk, which renders what you reference: an image, HTML or
-    text file named by its path (absolute, or relative to the session's
-    folder; `path:line` opens a file at a line), `![alt](/abs/path.png)`,
-    or a localhost URL (shown through this host). …". Only when the agent
-    was initialized by the desk (`clientInfo.name` `dun-acp-desk`); it
-    rides the instructions route ("Instructions: the mcpx note and the
-    rules"), the prompt's prefix for dun.
+    session's instructions carry (first after a work style's note) what
+    the desk renders and how to use it: write the file, then put its
+    absolute path alone on a line or link it; an image shows as a
+    thumbnail, an HTML file as a card that opens a sandboxed preview of
+    its folder, read only, a text file in an editor; a dev server is
+    named as `http://localhost:PORT/` and the desk asks the person
+    first; never start a proxy, a static server or a browser to show
+    something (Carl 2026-12-27: an agent asked for an HTML view proposed
+    a proxy, an iframe or a browser). 560 bytes. Only when the agent was
+    initialized by the desk (`clientInfo.name` `dun-acp-desk`; zed or
+    another client gets none); it rides the instructions route
+    ("Instructions: the mcpx note and the rules"), the prompt's prefix
+    for dun. dun's engine prompt has no desk section of its own.
   - **The desk scans** (`desk/src/refs/scan.ts`). In a message: inline
     code that is one whole path or URL, a Markdown link's target, and the
     prose's words. A path is absolute, `~/`, `./`, `../`, or `dir/file.ext`;

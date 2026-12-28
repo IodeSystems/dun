@@ -528,4 +528,15 @@ func TestDeskNote(t *testing.T) {
 	if got := a.setupFor("", dir).instr; !strings.HasPrefix(got, deskNote) {
 		t.Errorf("instructions: %q", got)
 	}
+	// The exact behaviour an agent needs to show the person a page
+	// (docs/dun-acp.md "Links resolve to previews"), and its size: the note
+	// is in every desk session's prompt.
+	for _, w := range []string{"absolute path alone on a line", "sandboxed preview", "http://localhost:PORT/", "asks the person", "Never start a proxy, a static server or a browser"} {
+		if !strings.Contains(deskNote, w) {
+			t.Errorf("the note lacks %q", w)
+		}
+	}
+	if n := len(deskNote); n > 600 {
+		t.Errorf("the note is %d bytes; it is in every desk session's prompt", n)
+	}
 }

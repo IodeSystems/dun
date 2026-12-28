@@ -562,3 +562,20 @@ func TestIdleStopAndWake(t *testing.T) {
 		t.Fatal("no note for the rebuild")
 	}
 }
+
+// The desk's note reaches an agent the desk initialized, on its route (the
+// prompt's prefix here), with no rules or servers configured.
+func TestDeskNoteSent(t *testing.T) {
+	_, hs := mcpServer(t, nil)
+	d := dial(t, hs)
+	id := d.request("initialize", map[string]any{"protocolVersion": 1, "clientInfo": map[string]any{"name": "dun-acp-desk"},
+		"clientCapabilities": map[string]any{"fs": map[string]any{"readTextFile": true, "writeTextFile": true}, "terminal": true}})
+	if g, _ := d.until("initialize answer", isResponse(id)); g.Error != nil {
+		t.Fatalf("initialize: %s", g.Error)
+	}
+	sid := d.newSessionIn(t.TempDir())
+	got := reply(d.promptAll(sid, "instr"))
+	if !strings.HasPrefix(got, "[Instructions for this session") || !strings.Contains(got, deskNote) {
+		t.Fatalf("the first prompt's prefix: %q", got)
+	}
+}
