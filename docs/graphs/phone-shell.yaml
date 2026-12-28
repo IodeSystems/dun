@@ -69,6 +69,8 @@ nodes:
       window draws as before. framed, typed Record<Win["kind"], …>, says
       which kinds draw through it, so a new kind without an entry fails tsc.
     artifacts:
+      - {type: "decision", target: "docs/decisions.md#the-phone-shell-carl-2026-12-27", title: "The phone shell (Carl 2026-12-27)", relevance: "The architect's first change: one contract, two frames, the frame from context.", implies: "A window renders no header of its own; a kind left out of framed fails tsc."}
+      - {type: "doc", target: "docs/dun-acp.md#the-phone-shell", title: "docs/dun-acp.md: The phone shell", relevance: "The rules, the regions in tokens, where each extra goes, the overlays' fates.", implies: "A change to the phone's screens is checked against these rules first."}
       - {type: "doc", target: "docs/product.md#what-the-person-sees", title: "docs/product.md: What the person sees", relevance: "A chat screen is a title bar, the conversation and the composer; every screen is designed for a phone first.", implies: "The contract has those regions and no other: a window has no header of its own."}
   - id: Shell
     kind: component
@@ -84,6 +86,8 @@ nodes:
       84px. Its root is marked data-shell, which the 44px floor skips.
       Keyboard up: no tabs. A phone on its side: bar and foot only.
     artifacts:
+      - {type: "decision", target: "docs/decisions.md#the-phone-shell-carl-2026-12-27", title: "The phone shell (Carl 2026-12-27)", relevance: "Q1-Q9 and the regions this frame draws.", implies: "At most 84px above the content; no region but bar, tabs, content and foot."}
+      - {type: "doc", target: "docs/dun-acp.md#the-phone-shell", title: "docs/dun-acp.md: The phone shell", relevance: "The rules, the regions in tokens, where each extra goes, the overlays' fates.", implies: "A change to the phone's screens is checked against these rules first."}
       - {type: "doc", target: "docs/dun-acp.md#the-phone-view-as-built", title: "docs/dun-acp.md: The phone view as built", relevance: "The bar's 44px row and the touch rules it keeps.", implies: "The bar's height and the 44px targets stay; the list rows lose the floor."}
   - id: kinds
     kind: component
@@ -123,6 +127,8 @@ nodes:
       (Q9); it keeps the most height it reached; it closes on the dim, a
       drag down or Back. No sheet on a sheet.
     artifacts:
+      - {type: "decision", target: "docs/decisions.md#the-phone-shell-carl-2026-12-27", title: "The phone shell (Carl 2026-12-27)", relevance: "The architect's fifth change: every menu and popover a Sheet.", implies: "An overlay not in the fates' list is not added."}
+      - {type: "doc", target: "docs/dun-acp.md#the-phone-shell", title: "docs/dun-acp.md: The phone shell", relevance: "The rules, the regions in tokens, where each extra goes, the overlays' fates.", implies: "A change to the phone's screens is checked against these rules first."}
       - {type: "doc", target: "docs/dun-acp.md#the-composers-bar", title: "docs/dun-acp.md: The composer's bar", relevance: "Today's popovers on the phone open over the dimmed log, each with its own scroll.", implies: "Each moves to Sheet; a nested scroll goes."}
   - id: overlays
     kind: component
@@ -284,6 +290,8 @@ nodes:
     title: "ChatComposer(skey | pending)"
     summary: "The field and its row, bound to a chat, or to one not made yet (its send starts it). Two mounts on one chat show one draft."
     artifacts:
+      - {type: "decision", target: "docs/decisions.md#the-phone-shell-carl-2026-12-27", title: "The phone shell (Carl 2026-12-27)", relevance: "The architect's second change: the chat split, the draft in drafts.ts alone.", implies: "Two composers on one chat show one draft; no window keeps a draft of its own."}
+      - {type: "doc", target: "docs/dun-acp.md#the-phone-shell", title: "docs/dun-acp.md: The phone shell", relevance: "The rules, the regions in tokens, where each extra goes, the overlays' fates.", implies: "A change to the phone's screens is checked against these rules first."}
       - {type: "code", target: "desk/src/tiles/SessionTile.tsx#SessionTile", title: "SessionTile.tsx: SessionTile", relevance: "Where the composer is today.", implies: "The draft leaves the component's state for drafts.ts."}
   - id: drafts
     kind: store

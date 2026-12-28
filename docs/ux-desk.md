@@ -141,6 +141,25 @@ design and product review. Each has its scenario of the same name.
   (harness reviseToParent), which proposes it; approved from Needs you,
   the main chat writes it.
 
+- `phone-shell` (the phone shell, docs/dun-acp.md "The phone shell"):
+  the page walk's first steps (a session in `greet`, start-page.html
+  written), then the file opened from the reply's link on a phone.
+  Page, then Chat, each measured with the keyboard down and up: each
+  region's box, chrome above the content at most 84px, one scroll
+  owner. At 390x844 and 360x780.
+
+The driver's two actions for it:
+
+- `{"keyboard": "up"}`, `{"keyboard": "down"}`: the viewport 336px
+  shorter, or back, as an on-screen keyboard makes it (the phone view
+  follows the visual viewport).
+- `{"measure": "shell", "chrome_max": 84}`: on the framed screen
+  (`[data-shell]`), each region's box (bar, tabs, content, foot) and
+  every element in the page that scrolls; the step fails when the chrome
+  above the content is over `chrome_max`, when something drawn above the
+  content is outside the bar and the tabs, or when more than one element
+  in the content scrolls. The boxes go in the step's did-line.
+
 A step the desk cannot do today keeps its picture, and its did-line
 says `could not: <what>`: an action `{"type": "", "say": "could not:
 …"}`, which types nothing.

@@ -1034,7 +1034,22 @@ proposal or a question, and its own chat.
   ago"); its chat under it, with its composer. Unchanged: the tile is
   wide and tall enough for both, and a desktop tile is resized by the
   person.
-- **Phone** (Carl 2026-12-27, a screenshot of 3col-mockup.html squeezed
+- **Phone, a file** (the phone shell, below): through the shell. The bar
+  has the main chat's light and name (a tap goes up) before the file's
+  name. Two views, Page (File for a text file) and Chat; Chat says "1
+  new" when its chat said something unread. Page's content is the
+  version line, then the file: an HTML file is its preview, which fills
+  the content once the line has scrolled away. Chat's content is the
+  chat's log, the version line its first line. The foot is the chat's
+  composer, "Ask about <name>…", on both views, the same draft; before
+  the chat exists its first send starts it. Info: the path, Reload, and
+  through the relay "A snapshot through the relay: what it fetches later
+  does not load." The panel at the far right is the main chat's
+  details: its Resources switch between the chat's open resources, so a
+  file has no strip of resource tabs (Q1). A version line's "1 min ago"
+  advances.
+- **Phone, a proposal or a question** (until it moves to the shell, phase
+  b; Carl 2026-12-27, a screenshot of 3col-mockup.html squeezed
   to a strip over its chat: "I can't get a full screen viewing of the
   artifact"): two tabs at the window's top, the resource's name and
   Chat, opening on the resource. The resource tab is the resource alone,
@@ -1052,6 +1067,124 @@ proposal or a question, and its own chat.
   stops it; a phone's browser zooms the page with the frame in it, not
   the frame alone. A page's own viewport meta is left as it is: in a
   frame the browser does not apply it.
+
+## The phone shell
+
+Carl 2026-12-27 accepted the phone shell proposal and its Q1-Q9; an
+architect's review then set the seam (docs/decisions.md "The phone shell
+(Carl 2026-12-27)"). Graph: docs/graphs/phone-shell.yaml. Code:
+`desk/src/frame/` (the contract), `desk/src/phone/Shell.tsx`,
+`desk/src/phone/shell.css`.
+
+- **One view contract.** A window fills one view: title, parent (its
+  light, its name, up), mark (Info's dot), Info rows (cbar.ts `Row`), two
+  or three views, content, foot. It renders its frame in its own scope,
+  `<Frame …>{content}</Frame>`; `useFrame()` gives the frame from context:
+  the phone's Shell now, the desktop's Tile later. With no frame the
+  window draws as before.
+- **`framed`** (`frame/kinds.ts`): a `Record<Win["kind"], …>` saying
+  which kinds draw through the frame. A kind added to `Win` without an
+  entry fails tsc. Built: an artifact window on a file.
+- **Phone keeps the fixed parts**: the menu, search, the panel, the swipe
+  along the bar, Back. It hands them to the Shell through context. A
+  framed window's screen is the Shell's; an unframed one keeps the old bar
+  and body (below, "The phone view as built"). A framed window that
+  fails to draw shows its error inside a Shell with its title: the menu
+  stays.
+- **The root of a framed screen is marked `data-shell`.** The global
+  `.phone button` 44px floor and its `min-height: 0` exemptions do not
+  apply under it. The floor is deleted when every kind is framed.
+
+**The regions**, top to bottom. Chrome above the content is at most 84px.
+
+| Region | Size | Holds | Never |
+| --- | --- | --- | --- |
+| Bar | `--ph-bar` 44px + safe-area top | Left: the menu. Middle: the parent's light, then its name if room is left (a tap on either goes up), then the title on one line, cut with an end ellipsis; the parent's name gives way first. Right, in order: search, Info, the panel; an absent icon leaves no gap. | A second line. A fifth icon. Text buttons. A status word. |
+| Tabs | `--ph-tabs` 40px, one row | Two or three views of the one thing on screen (Page · Chat). Plain words; the chosen one in text colour and 600; "1 new" after a label. | Window switching. The screen's own name. A fourth tab. Underlines, pills, boxes. |
+| Content | the rest | Exactly one scroll owner: the log, the document, the page's frame, a list. Its first line may be quiet meta (the version line); it scrolls away. | A pinned row. A nested scroll. A header or toolbar of its own. |
+| Foot | composer: field + `--ph-crow` 44px; action bar: `--ph-act` 56px | The composer on anything the person can chat with; an action bar when the screen asks for a verdict, the primary filled at the right. | A composer and an action bar on one view. More than two buttons and ⋯. |
+
+**Touch and density.** `--hit` 44px: a button on its own (the bar's
+icons, Send, an action bar's buttons). `--row-1` 28px: rows a person
+scans (the drawer, the panel, tool-call lines, Info's lines). `--row-2`
+40px: rows a person picks one of (a sheet's choices, tabs). A list row is
+its own target, edge to edge, rows touching: no 44px floor per row. A
+row's own act sits at its right in accent text, no box. A selected row:
+`--select` background, accent text. Inputs 16px text, 44px tall. No
+borders, dashes or chips on the phone.
+
+**Where each extra goes.** A new kind of extra adds a row here, not on
+screen.
+
+| Extra | Goes to |
+| --- | --- |
+| What waits on the person in this chat | The panel's Needs you; the panel's icon carries the dot and the count (Q4). |
+| Who and where: agent @ host · state, the folder, the path | Info, one 28px line each. |
+| Settings and usage | Info, a row that opens its sheet (Q3). |
+| The version line | The content's first line; it scrolls away. |
+| Reload, open in the host's browser, forward a port, "snapshot" | Info rows; "snapshot" is the line "A snapshot through the relay: what it fetches later does not load." |
+| The chat's other open resources | The panel's Resources, the menu's Windows, the swipe along the bar (Q1). |
+| The parent link | The bar: the parent's light before the title, its name too when it fits (Q2). |
+| "Chat about <name>" labels | Removed: the composer says "Ask about <name>…". |
+| A proposal's verdict | The foot's action bar on the Proposal view: Reject left, Approve right; Withdraw in Info (Q8). |
+| A mode of one view (Source or rendered) | A view, when there are at most three; else Info. |
+| Hints ("/ for commands", tips) | Not on the phone. |
+
+**The overlays.** One phone overlay for menus and popovers, the Sheet:
+a 40px head (a title or the views' tabs, not both), one body that
+scrolls, its search sticky at its top, over the composer (Q9), keeping
+the most height it reached, closed by the dim, a drag down or Back; no
+sheet on a sheet. Each overlay's fate:
+
+| Overlay | Fate |
+| --- | --- |
+| The menu drawer (nav/Drawer.tsx) | Stays a drawer from the left; 28px rows, no indentation, no empty groups (phase e). |
+| The panel (artifact/DetailsDrawer.tsx) | Stays a drawer from the right; on a resource window too (phase a, a file). |
+| The overview (Windows · N) | Stays a full-screen layer. |
+| Search (Switcher), the finder (editor/Finder.tsx) | Stay full-screen layers. |
+| The folder picker | Stays a full-screen layer. |
+| About's menu | Becomes Info, a Sheet (phase d). |
+| SettingsSheet (forms/Settings.tsx) | A Sheet, opened from Info (phase d). |
+| The composer's pops (Composer.tsx Pop, WeightPop: Model · Thinking · Sandbox) | Sheets, the views' tabs in the head (phase c). |
+| StopAsk (Stop agent or Stop all) | A Sheet (phase c). |
+| SessionSheet, ForkAsk, NewSubprojectDialog, ShareDialogs, MCPPanel, KeysHelp | Sheets (phase f); MCPPanel's tabs are the views' tabs. |
+| The slash menu | Stays above the field: part of the composer. |
+| Toast | Stays, above the foot. |
+| The dialog close (×) over search and the finder | Goes with their own close (phase f). |
+
+**The keyboard and the side.** The keyboard up (the visual viewport
+120px or more shorter than at this width): the tabs hide; the bar, the
+content and the foot stay. A phone on its side (at most 500px tall): the
+bar and the foot only around the content; no tabs.
+
+**Phases**, each a working desk, old beside new: a, the shell and a
+file's window (built); b, a proposal and a question (Proposal · Source ·
+Chat, the action bar; the strip of resource tabs goes); c, the weight
+sheet through Sheet; d, the chat's bar (Info, waits to the panel only);
+e, the drawers; f, the other kinds and overlays, ArtifactView and
+AskFullView folded into ResourceWin (artCompose goes); g, the floor
+deleted, the ratchet a fail; h, the desktop Tile as the second frame.
+
+**The checks.**
+
+- The CSS ratchet (`desk/src/phone/csslint.test.ts`, its counts in
+  `desk/src/phone/ratchet.json`): counts dashed borders, raw colours in
+  components, `position: sticky|fixed` outside shell.css, `.phone `
+  selectors outside shell.css, and `store.phone` reads outside the
+  frames. It fails when a count rises, and asks for the file to be
+  lowered when one falls.
+- The region test (`desk/src/phone/shell.test.tsx`): renders the Shell
+  with a framed kind's view and checks the regions (bar, tabs?,
+  content, foot?), the bar's right icons in order, one tablist of two or
+  three, none named the title, no header and no second scroll owner in
+  the content; a 120-character title stays one line and keeps the icons.
+- The walk (`ux/walks/phone-shell.json`, docs/ux-desk.md): a file's
+  window at 390x844 and 360x780 in a real browser, its regions measured,
+  with the keyboard down and up.
+
+**Not the shell's.** Text dun records for the person reaching the
+screen (an ask id like pa1, a brief, "queued" that never clears) is its
+own class, and needs its own owner.
 
 ## The phone view as built
 

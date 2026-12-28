@@ -388,9 +388,11 @@ box wherever it appears. The session's deadline stays the hard stop.
     each with its status (working, waits on you, done) and "1 new" when
     its chat said something unread. Opening one already open focuses it;
     closing a tab closes nothing but the view.
-  - Phone: one screen at a time; the tabs are a strip under the title
-    bar. A resource's tab is two tabs, its name (the resource, full
-    screen) and Chat (docs/dun-acp.md "A resource's tab").
+  - Phone: one screen at a time, and no strip of tabs (Carl 2026-12-27,
+    Q1): the panel's Resources, the menu's Windows and a swipe along the
+    bar go between them. A file's screen has two views, Page and Chat,
+    and the chat's composer under both (docs/dun-acp.md "The phone
+    shell").
 - **A proposal's answer is read by its own chat** (Carl 2026-12-24). What
   the person says about a pending proposal (go, a change, a new target,
   icebox it) is interpreted by the proposal's sub-agent, not by the main
@@ -487,7 +489,8 @@ and the composer.
   drawer from the right, as the menu is from the left (Carl 2026-12-26:
   "a left drawer for nav, and a right drawer for chat details that open
   other windows for those resources").
-- **On a phone the title bar is one 44px row** (Carl 2026-12-27: "The
+- **On a phone the title bar is one 44px row**, on a screen not yet in
+  the shell (below) (Carl 2026-12-27: "The
   mobile header is dumb, why not use an icon next to the right sidebar
   icon instead of using two lines of crazy high padding items?"): the
   menu, the name on one line cut with an end ellipsis, search, +, the
@@ -496,6 +499,19 @@ and the composer.
   its state, the folder, what waits on you (Review or Answer), Your asks.
   The icon carries the state's dot only when the state needs the person
   (waiting on you, reconnecting, ended) and the count of your open asks.
+- **Every phone screen is one layout, the shell** (Carl 2026-12-27, the
+  phone shell; docs/dun-acp.md "The phone shell"). Four regions, top to
+  bottom: the bar (44px), the views' tabs when the thing on screen has
+  two or three views (40px), the content (the rest of the height, one
+  thing that scrolls), the foot (the composer, or the verdict's buttons).
+  At most 84px sit above the content. A screen adds no row of its own:
+  each kind of extra has one place (the version line is the content's
+  first line; who, where and reload are Info; what waits is the panel).
+  The bar: the menu, the parent's light and name (a tap goes up), the
+  title, search, Info, the panel. + is the menu's (Q2). The keyboard up
+  hides the tabs; a phone on its side shows the bar and the foot only.
+  Built for a file's screen first; the other screens move to it one at
+  a time, the old bar beside it until then.
 - **The chat's panel** holds what the chat has produced and how to work
   with it, top to bottom, each group with its count, folded below its
   first few, with a search once it is long:

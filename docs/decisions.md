@@ -12781,3 +12781,88 @@ dark-theme change to its parent; nothing was written.
   prompt's "# Your brief" (`tools/ux` `firstUser`), the kickoff is the
   brief's turn (`briefTurn`), and `ux check` reads a transcript's brief
   from its `agent.json` (`systemBrief`).
+
+## The phone shell (Carl 2026-12-27)
+
+A review of four phone walks at 390x844 (Lenny, George and Ives on the
+pictures alone) scored every flow at or below +1, and "Artifact and its
+chat" at -2 from all three. The same defect came back screen by screen:
+a page squeezed to a 26px strip under four rows, a file's name four times,
+status rows that come and go, list rows as tall as buttons, a scroll in a
+scroll. Root cause: there is no phone shell. Phone.tsx draws one bar and
+gives the rest to the window, which stacks its own rows, sets its own
+scroll and picks its own heights against a global 44px floor. Nothing
+owns what may sit above the content, so each fix trims one screen and the
+next repeats it. Carl accepted the proposal ("looks good") and its
+recommendations Q1-Q9. docs/dun-acp.md "The phone shell" is the rules;
+docs/graphs/phone-shell.yaml the diff.
+
+- **One layout**: bar 44px, tabs 40px when a thing has two or three
+  views, content (one scroll owner), foot (the composer or the verdict's
+  buttons). At most 84px above the content. Each kind of extra has one
+  place (docs/dun-acp.md "Where each extra goes").
+- **Q1.** No strip of a chat's resource tabs on the phone: the panel's
+  Resources, the menu's Windows and the swipe along the bar switch. Two
+  resources are two taps apart, not one.
+- **Q2.** + leaves the bar; it stays at the menu's top. The title gets
+  about 195px at 390 (21 characters). Search stays. Reverses part of the
+  2026-12-10 call ("search and + in there").
+- **Q3.** One entry to a screen's meta: Info holds who and where,
+  settings and usage. The title's parent part goes up; the rest does
+  nothing.
+- **Q4.** What waits on the person is the panel's only. Info's dot means
+  the connection: reconnecting or ended.
+- **Q5.** The composer is on a resource's Page too: type the change with
+  the page in view and watch it reload. 84px less page.
+- **Q6.** `--row-1` 28px for rows a person scans, `--row-2` 40px for rows
+  picked and tabs. 28 is to be recorded as the phone's compact variant
+  in the design canon (IodeSystems/doc design.md; that repo's change).
+- **Q7.** The proposal's mockups were hand HTML, for this decision only;
+  the graph's nodes carry real-component renders.
+- **Q8.** A proposal's foot: Reject left, Approve right; Withdraw in Info.
+- **Q9.** Sheets cover the composer: one rule for every sheet.
+
+The architect's review then set the seam; it keeps the regions, the
+sizes, where each extra goes and Q1-Q9:
+
+1. **One window view contract** (title, parent, mark, Info rows, view
+   tabs, content, foot) drawn by two frames, the phone's Shell and later
+   the desktop's Tile. Each window renders its frame in its own scope;
+   the frame comes from context. Phone keeps the bar's fixed parts
+   (menu, search, Info, the panel, the swipe). `framed` is a
+   `Record<Win["kind"], …>`, so tsc fails on a kind left out.
+2. **The chat splits** into ChatLog(skey) and ChatComposer(skey or a
+   chat not made yet). The draft and its attachments live in drafts.ts
+   alone, its one writer; the foot takes a composer bound to a chat.
+   AskFullView's own composer (artCompose) goes when that window moves.
+3. **ResourceWin is the one owner** of a resource and its chat;
+   ArtifactView and AskFullView fold into it later.
+4. **A framed root is marked `data-shell`**: the global 44px floor and
+   its exemptions stop under it. No big-bang delete.
+5. **Every menu and popover is a Sheet** on the phone, portaled; each
+   overlay's fate is listed now.
+6. **One ViewTabs** (roving arrow keys as WeightTabs, each view's scroll
+   kept, every view mounted) for the Shell and the Sheet, later MCP and
+   Debug. Window tabs are the desktop tile's strip only.
+7. **The keyboard up** hides the tabs; a phone on its side shows the bar
+   and the foot only.
+8. **Graph before change**: the phone as it is drawn in desk-layout
+   (the intent's missing finding), the change in phone-shell.yaml.
+9. **Enforcement where text decides it**: a CSS ratchet (dashed borders,
+   raw colours, sticky or fixed, `.phone ` selectors outside shell.css,
+   `store.phone` reads outside the frames) that fails when a count rises,
+   from the first step; a region test that renders the Shell with a
+   kind's view; a 390x844 walk that measures the regions in a real
+   browser.
+
+The first increment is a file's window on the phone: the parent in the
+bar, Page · Chat, the version line as the content's first line, reload
+and "loaded once" in Info, the chat's composer in the foot on both views
+(one draft per chat, before the chat exists too). Proposals and questions
+keep the old phone layout until phase b. The panel is on a file's window
+in that step, so its Resources is how a phone switches between a chat's
+resources, and a file's window has no strip (Q1 for files first).
+
+Not the shell's: text dun records for the person (an ask id like pa1, a
+brief, "queued" that never clears) reaching the screen is its own class
+and needs its own owner.
