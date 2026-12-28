@@ -290,7 +290,7 @@ describe("the resource tab", () => {
   it("says each version: what changed, by whom, when", () => {
     const now = Date.parse("2026-12-24T10:00:00Z");
     const a = { ...proposal, host: "hz", version: 3, edits: [{ kind: "revised", version: 3, by: "discussion", at: "2026-12-24T09:58:00Z", before: { title: "a", use: "x" }, after: { title: "a", use: "y" } }] } as any;
-    expect(askVersion(a, now)).toBe("v3 · use changed by its chat · 2 min ago");
+    expect(askVersion(a, now)).toBe("v3 · use changed by this chat · 2 min ago");
     expect(askVersion({ ...proposal, host: "hz", kind: "choose", artifacts: [] } as any, now)).toBe("asked by its agent · 1 h ago");
     const v = fileVersion("/w/site/announce.md", [{ who: "the main chat", s: mainChat() }, { who: "its chat", s: undefined }]);
     expect(fileVersionLine(v, "wrote", now)).toBe("v1 · changed by the main chat · 2 min ago");

@@ -33,9 +33,9 @@ import "./artifact.css";
 
 type ResWin = Extract<Win, { kind: "artifact" }> & { of: string };
 
-const WHO: Record<string, string> = { agent: "its agent", discussion: "its chat", parent: "the main chat", person: "you" };
+const WHO: Record<string, string> = { agent: "its agent", discussion: "this chat", parent: "the main chat", person: "you" };
 
-/** The version line of an ask: "v3 · revised by its chat · 2 min ago"; a question's "asked 4 min ago". */
+/** The version line of an ask: "v3 · revised by this chat · 2 min ago"; a question's "asked 4 min ago". */
 export function askVersion(a: PlanAsk, now = Date.now()): string {
   if (a.status) return closedLine(a);
   const at = (t?: string) => {
@@ -51,7 +51,7 @@ export function askVersion(a: PlanAsk, now = Date.now()): string {
   return ["asked by " + WHO.agent, at(a.at)].filter(Boolean).join(" · ");
 }
 
-/** A file's version line: "v2 · changed by its chat · 2 min ago"; one nobody here wrote, how it came to the chat. */
+/** A file's version line: "v2 · changed by this chat · 2 min ago"; one nobody here wrote, how it came to the chat. */
 export function fileVersionLine(v: ReturnType<typeof fileVersion>, made: string | undefined, now = Date.now()): string {
   if (!v.n) return made === "wrote" ? "written for the main chat" : "named in the main chat · read-only until you ask about it";
   return [`v${v.n}`, "changed by " + v.who, v.at ? ago(v.at, now) : ""].filter(Boolean).join(" · ");
