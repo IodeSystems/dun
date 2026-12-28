@@ -17,8 +17,9 @@ export const SANDBOX = "allow-scripts allow-forms allow-popups allow-popups-to-e
  */
 export const PAGE_CSP = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; form-action 'none'; base-uri 'none'";
 
-// Sent by the page to its parent: its height, so the frame fits it.
-const MEASURE = `<script>(function(){function s(){parent.postMessage({dunPageHeight:document.documentElement.scrollHeight},"*")}addEventListener("load",s);if(window.ResizeObserver)new ResizeObserver(s).observe(document.documentElement)})()</script>`;
+// Sent by the page to its parent: its height (the root element's box, not
+// scrollHeight, which is at least the frame's), so the frame fits it.
+const MEASURE = `<script>(function(){function s(){parent.postMessage({dunPageHeight:document.documentElement.getBoundingClientRect().height},"*")}addEventListener("load",s);if(window.ResizeObserver)new ResizeObserver(s).observe(document.documentElement)})()</script>`;
 
 /** A proposed page as srcdoc: the policy first (after a doctype), the page, then the height script. */
 export function pageDoc(html: string): string {
