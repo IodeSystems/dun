@@ -358,6 +358,9 @@ export interface ProposalFace {
   tldr?: string;
   risks?: string;
   artifacts?: { name?: string; link?: string; version?: string; text?: string }[];
+  /** A question's (dunctl revise --question/--option): its text and options. */
+  question?: string;
+  options?: string[];
 }
 
 /** One change to a proposal (proto.ProposalEdit): revised (before and after) or withdrawn (a reason), by whom, when. */
@@ -379,15 +382,19 @@ function toEdit(x: any): ProposalEdit | undefined {
   return e;
 }
 
-/** The fields edit e changed, each old → new; artifacts by count and text. */
+/** The fields edit e changed, each old → new; artifacts by count and text; a question's options joined ", " (proto FaceDiff). A question that is the title's change is said once, as the title. */
 export function editChanges(e: ProposalEdit): { field: string; was: string; now: string }[] {
   const b = e.before, a = e.after;
   if (!b || !a) return [];
   const out: { field: string; was: string; now: string }[] = [];
-  for (const k of ["title", "use", "why", "tldr", "risks"] as const) {
+  for (const k of ["title", "use", "why", "tldr", "risks", "question"] as const) {
     const x = (b[k] ?? "").trim(), y = (a[k] ?? "").trim();
-    if (x !== y) out.push({ field: k, was: x, now: y });
+    if (x === y) continue;
+    if (k === "question" && out.some((c) => c.field === "title" && c.was === x && c.now === y)) continue;
+    out.push({ field: k, was: x, now: y });
   }
+  const opts = (f: ProposalFace) => (Array.isArray(f.options) ? f.options.filter((o) => typeof o === "string").join(", ") : "");
+  if (opts(b) !== opts(a)) out.push({ field: "options", was: opts(b), now: opts(a) });
   const art = (f: ProposalFace) => (f.artifacts ?? []).map((x) => x.link ? x.link + (x.version ? " at " + x.version : "") : (x.name ? x.name + ": " : "") + (x.text ?? "")).join("\n\n");
   if (art(b) !== art(a)) out.push({ field: "artifacts", was: art(b), now: art(a) });
   return out;

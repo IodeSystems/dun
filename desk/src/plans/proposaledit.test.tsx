@@ -10,7 +10,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { AskCard } from "./AskCard";
-import { answerBody, resetPlansForTest, toAsk } from "./plans";
+import { answerBody, editChanges, resetPlansForTest, toAsk } from "./plans";
 import { editHead } from "./ProposalEdits";
 
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
@@ -84,6 +84,31 @@ describe("a proposal's edits", () => {
     expect(edit.querySelector("del")!.textContent).toBe("Propose post to #team");
     const acts = [...host.querySelectorAll(".plActs button")].map((b) => b.textContent);
     expect(acts.slice(-2)).toEqual(["Withdraw", "Approve"]);
+  });
+
+  it("a question's revision shows its options old → new, and its question once (it is the title)", () => {
+    const e = { kind: "revised" as const, version: 2, by: "discussion", at: "",
+      before: { title: "Which db?", question: "Which db?", options: ["SQLite", "Postgres"] },
+      after: { title: "Which store for the cache?", question: "Which store for the cache?", options: ["SQLite", "Redis"] } };
+    expect(editChanges(e)).toEqual([
+      { field: "title", was: "Which db?", now: "Which store for the cache?" },
+      { field: "options", was: "SQLite, Postgres", now: "SQLite, Redis" },
+    ]);
+    expect(editHead(e)).toBe("Revised in discussion: v1 → v2: “Which db?” → “Which store for the cache?”; options changed");
+    // Options alone: the row names them.
+    const o = { ...e, after: { ...e.before, options: ["SQLite", "Redis"] } };
+    expect(editChanges(o)).toEqual([{ field: "options", was: "SQLite, Postgres", now: "SQLite, Redis" }]);
+    // A question apart from its title: said as the question.
+    const q = { ...e, before: { title: "Step 3", question: "Which db?" }, after: { title: "Step 3", question: "Which cache?" } };
+    expect(editChanges(q)).toEqual([{ field: "question", was: "Which db?", now: "Which cache?" }]);
+  });
+
+  it("shows a question's new options in its row, folded", async () => {
+    const r = row(2) as any;
+    r.edits = [{ kind: "revised", version: 2, by: "discussion", at: "", before: { title: "Which db?", options: ["SQLite", "Postgres"] }, after: { title: "Which db?", options: ["SQLite", "Redis"] } }];
+    await act(async () => root.render(<AskCard a={toAsk("hz", r)!} />));
+    const f = [...host.querySelectorAll(".obEditFields > div")].find((d) => d.querySelector("dt")!.textContent === "options")!;
+    expect([f.querySelector("del")!.textContent, f.querySelector("ins")!.textContent]).toEqual(["SQLite, Postgres", "SQLite, Redis"]);
   });
 
   it("an approval names the version shown", () => {

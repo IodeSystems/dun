@@ -13433,9 +13433,10 @@ revises and tells its parent"):
 - **Modify: `dunctl revise <step> --question/--option/--recommend`.** The
   same verb as a proposal's, switched on the step's kind. `ProposalFace`
   gains `question` and `options`, so `FaceDiff`, `EditLine` and the
-  stored edit show old → new. The desk's `editChanges` reads title and
-  the proposal fields: an ask node's title is its question, so a new
-  question shows; new options do not show there yet. A recommended option
+  stored edit show old → new. The desk's `editChanges` reads title, the
+  proposal fields, `question` (when it is not the title's change) and
+  `options` (joined ", ", as `FaceDiff`): the edit row shows old → new
+  options. A recommended option
   missing from new options is refused, naming `--recommend`.
 - **Notify: `dunctl agent tell --parent "<note>"`.** No command sent a
   sub-agent's note to its parent: `dunctl ask` waits on an answer.
