@@ -252,7 +252,7 @@ func TestDeskFlows_TheSiteFlow(t *testing.T) {
 // the start page written and named alone on a line, and its own chat
 // rewriting it dark in place.
 func TestDeskFlows_ThePages(t *testing.T) {
-	tools := []json.RawMessage{json.RawMessage(`{"type":"function","function":{"name":"bash"}}`), json.RawMessage(`{"type":"function","function":{"name":"write"}}`)}
+	tools := []json.RawMessage{json.RawMessage(`{"type":"function","function":{"name":"bash"}}`), json.RawMessage(`{"type":"function","function":{"name":"write"}}`), json.RawMessage(`{"type":"function","function":{"name":"read"}}`)}
 	req := chatRequest{Tools: tools, Messages: []json.RawMessage{msg("user", "Mock up a welcome page for greet")}}
 	if _, call, args, _ := deskFlows(req); call != "bash" || !strings.Contains(args, "dunctl propose") || !strings.Contains(args, pagePropFile) {
 		t.Fatalf("the proposal: %q %s", call, args)
@@ -278,41 +278,19 @@ func TestDeskFlows_ThePages(t *testing.T) {
 	if reply, _, _, _ := deskFlows(main); !strings.Contains(reply, "\n"+greetFile(pageFile)+"\n") {
 		t.Fatalf("named: %q", reply)
 	}
-	// Its chat, the page only named in the reply: the change is staged with
-	// the main chat, which proposes it, and writes it once approved.
-	disc := chatRequest{Tools: tools, Messages: []json.RawMessage{msg("user", "Discuss one item with the person: a file or link your parent's chat named, "+greetFile(pageFile)+". … Your parent did not write it, so you never edit it.")}}
-	if reply, _, _, _ := deskFlows(disc); reply != pageReady {
-		t.Fatalf("the page's chat: %q", reply)
-	}
-	disc.Messages = append(disc.Messages, msg("assistant", pageReady), msg("user", "make it dark"))
-	if _, call, args, _ := deskFlows(disc); call != "bash" || !strings.Contains(args, "dunctl propose") || !strings.Contains(args, "#111") {
-		t.Fatalf("dark, staged: %q %s", call, args)
-	}
-	disc.Messages = append(disc.Messages, msg("assistant", ""), msg("tool", "Sent to your parent: it proposes the change to the person."))
-	if reply, _, _, _ := deskFlows(disc); reply != pageDarkStaged {
-		t.Fatalf("staged: %q", reply)
-	}
-	main.Messages = append(main.Messages, msg("assistant", "Here is …"), msg("user", "agent #1: the person and I want a change to "+greetFile(pageFile)+", which you did not write. If you agree, propose it to them: dunctl propose --artifacts '[]' --use 'u'"))
-	if _, call, args, _ := deskFlows(main); call != "bash" || !strings.Contains(args, "dunctl propose --artifacts") {
-		t.Fatalf("proposed by main: %q %s", call, args)
-	}
-	main.Messages = append(main.Messages, msg("assistant", ""), msg("tool", "Your proposal is waiting for the person."))
-	if reply, _, _, _ := deskFlows(main); reply != pageDarkAsked {
-		t.Fatalf("asked: %q", reply)
-	}
-	main.Messages = append(main.Messages, msg("assistant", pageDarkAsked), msg("user", "[dun] step 1 approved by you"))
-	if _, call, args, _ := deskFlows(main); call != "write" || !strings.Contains(args, "#111") {
-		t.Fatalf("the dark write: %q %s", call, args)
-	}
-	main.Messages = append(main.Messages, msg("assistant", ""), msg("tool", "wrote start-page.html"))
-	if reply, _, _, _ := deskFlows(main); !strings.HasPrefix(reply, "Saved the dark start page") {
-		t.Fatalf("saved: %q", reply)
-	}
-
-	// A page its parent wrote: its chat edits it in place.
+	// Its chat edits the page in place: it reads it, then writes it, and
+	// says so only when the write took.
 	own := chatRequest{Tools: tools, Messages: []json.RawMessage{msg("user", "Discuss one item with the person: a file or link your parent wrote, "+greetFile(pageFile)+"."), msg("assistant", pageReady), msg("user", "make it dark")}}
+	if _, call, args, _ := deskFlows(own); call != "read" || !strings.Contains(args, pageFile) {
+		t.Fatalf("dark, read first: %q %s", call, args)
+	}
+	own.Messages = append(own.Messages, msg("assistant", ""), msg("tool", pageLight))
 	if _, call, args, _ := deskFlows(own); call != "write" || !strings.Contains(args, "#111") {
 		t.Fatalf("dark, in place: %q %s", call, args)
+	}
+	refused := append(append([]json.RawMessage{}, own.Messages...), msg("assistant", ""), msg("tool", "ERROR: write refused: it changed since you read it"))
+	if reply, _, _, _ := deskFlows(chatRequest{Tools: tools, Messages: refused}); !strings.HasPrefix(reply, pageDarkFailed) {
+		t.Fatalf("refused: %q", reply)
 	}
 	own.Messages = append(own.Messages, msg("assistant", ""), msg("tool", "wrote start-page.html"))
 	if reply, _, _, _ := deskFlows(own); reply != pageDarkSaid {

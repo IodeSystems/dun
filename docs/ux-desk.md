@@ -136,10 +136,11 @@ design and product review. Each has its scenario of the same name.
 - `desk-page-chat`: "Show me a mockup of greet's start page"; the agent
   writes start-page.html and names its path alone on a line; the card
   opens the preview; the reply's link opens the page's tab with its own
-  chat; "make it dark" there. Opened from a link, the page is one the
-  chat only named, so its chat stages the change with the main chat
-  (harness reviseToParent), which proposes it; approved from Needs you,
-  the main chat writes it.
+  chat; "make it dark" there. Its chat reads the page, writes it dark in
+  place (the request in the file's own chat is the approval for that file
+  alone), and the Page tab shows "v2 · changed by its chat". A write over a
+  version the chat has not read is refused; the stub reads first, as the
+  brief says.
 
 - `phone-shell` (the phone shell, docs/dun-acp.md "The phone shell"):
   the page walk's first steps (a session in `greet`, start-page.html

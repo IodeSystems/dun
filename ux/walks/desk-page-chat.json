@@ -192,99 +192,18 @@
           "say": "tapped Chat, over the page, to read the page's chat's answer"
         },
         {
-          "wait_for": "the page stays as it is until you approve it",
-          "timeout_ms": 60000
-        },
-        {
-          "type": "",
-          "say": "could not: see the page dark here; the page's chat sent the change to the main chat as a proposal, and the page stays as it was"
-        }
-      ]
-    },
-    {
-      "id": "the-proposed-change",
-      "promise": "I can find the change that waits for my yes.",
-      "actions": [
-        {
-          "click": {
-            "role": "button",
-            "name": "Menu: sessions, windows, hosts"
-          },
-          "say": "opened the menu"
-        },
-        {
-          "wait_for": {
-            "name": "Review",
-            "role": "button",
-            "exact": true,
-            "in": "Needs you"
-          },
+          "wait_for": "It is dark now",
           "timeout_ms": 60000
         },
         {
           "click": {
-            "name": "Review",
-            "role": "button",
-            "exact": true,
-            "in": "Needs you"
-          },
-          "say": "tapped Review under Needs you"
-        },
-        {
-          "wait_for": {
-            "role": "button",
-            "name": "Approve",
-            "exact": true
-          },
-          "timeout_ms": 30000
-        }
-      ]
-    },
-    {
-      "id": "approved",
-      "promise": "Approving it saves the dark page.",
-      "actions": [
-        {
-          "click": {
-            "role": "button",
-            "name": "Approve",
-            "exact": true
-          },
-          "say": "tapped Approve"
-        },
-        {
-          "wait_for": "you approved",
-          "timeout_ms": 30000
-        }
-      ]
-    },
-    {
-      "id": "the-dark-page",
-      "promise": "I see the page dark.",
-      "actions": [
-        {
-          "click": {
-            "role": "button",
-            "name": "Show me a mockup of greet's start page ›"
-          },
-          "say": "went up to the main chat by its name over the page"
-        },
-        {
-          "wait_for": "Saved the dark start page",
-          "timeout_ms": 60000
-        },
-        {
-          "click": {
-            "role": "link",
-            "name": "start-page.html"
-          },
-          "say": "tapped start-page.html in the assistant's reply"
-        },
-        {
-          "wait_for": {
             "role": "tab",
             "name": "Page"
           },
+          "say": "tapped Page to look at it"
+        },
+        {
+          "wait_for": "changed by its chat",
           "timeout_ms": 30000
         }
       ]

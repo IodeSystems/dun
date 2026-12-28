@@ -49,9 +49,8 @@ const (
 // page to the person with dunctl propose and writes it once approved.
 // Written: the agent writes the page and names its path alone on a line
 // (the desk note's way to show a page); the page's own chat, asked to make
-// it dark, stages the change with the main chat when the page is one the
-// chat only named (opened from the reply's link), which proposes it and
-// writes it once approved; a page its parent wrote it rewrites in place.
+// it dark, rewrites it in place: the request in the file's own chat is the
+// person's approval for that file alone (internal/harness/discussitem.go).
 const (
 	pagePropRequest = "mock up a welcome page for greet"
 	pagePropFile    = "welcome.html"
@@ -61,8 +60,7 @@ const (
 	pageFile        = "start-page.html"
 	pageReady       = "I have read start-page.html. Say what you want changed."
 	pageDarkSaid    = "It is dark now: light text on a near-black background. The words are as they were."
-	pageDarkStaged  = "I sent the dark page to the main chat as a proposal: it puts it to you, and the page stays as it is until you approve it."
-	pageDarkAsked   = "The page's chat asked for the start page in dark colors: I put the dark page to you. Nothing is saved until you approve it."
+	pageDarkFailed  = "I could not change the page: "
 	pageReport      = "The person asked for the start page in dark colors; it is changed."
 )
 
@@ -81,13 +79,6 @@ const (
 func greetFile(name string) string {
 	h, _ := os.UserHomeDir()
 	return filepath.Join(h, "greet", name)
-}
-
-// pageDarkProposeCmd is the page's chat's change, staged with its parent.
-func pageDarkProposeCmd() string {
-	return `dunctl propose --name "` + pageFile + `" --text "` + pageDark + `" --use "the start page in dark colors, saved over ` + pageFile + `" ` +
-		`--why "the person asked for it dark" --tldr "greet's start page, dark: light text on a near-black background." ` +
-		`--risks "none: the words stay as they are"`
 }
 
 // pagePropCmd proposes the welcome page.
@@ -260,6 +251,15 @@ func bashCall(req chatRequest, command string, timeout int) (string, string, str
 	return "", tool, string(b), true
 }
 
+// readCall is a call to the read tool on path.
+func readCall(req chatRequest, path string) (string, string, string, bool) {
+	if !hasTool(req.Tools, "read") {
+		return "", "", "", false
+	}
+	b, _ := json.Marshal(map[string]any{"path": path})
+	return "", "read", string(b), true
+}
+
 // writeCall is a call to the write tool with args.
 func writeCall(req chatRequest, args map[string]any) (string, string, string, bool) {
 	if !hasTool(req.Tools, "write") {
@@ -279,22 +279,20 @@ func deskFlows(req chatRequest) (reply, call, args string, ok bool) {
 	first := firstUser(req)
 	all := allLower(req)
 	switch {
-	// ---- the page walks: the start page's own chat. Opened from a link
-	// in the reply, the page is one the chat only named: its brief says
-	// never to edit it, so the change goes to the main chat as a proposal
-	// (harness reviseToParent); a page its parent wrote is edited in place.
+	// ---- the page walks: the start page's own chat edits it in place, as
+	// its brief says: read it, then write it (a write over a version it has
+	// not read is refused).
 	case strings.HasPrefix(first, "discuss one item with the person") && strings.Contains(first, pageFile):
-		named := strings.Contains(first, "you never edit it")
 		switch {
 		case strings.Contains(low, "the discussion is over"):
 			return say(pageReport)
-		case role == "user" && strings.Contains(low, "dark") && named:
-			return bashCall(req, pageDarkProposeCmd(), 0)
 		case role == "user" && strings.Contains(low, "dark"):
+			return readCall(req, greetFile(pageFile))
+		case role == "tool" && strings.Contains(low, "error"):
+			return say(pageDarkFailed + text)
+		case role == "tool" && strings.Contains(low, "hello, team"):
 			return writeCall(req, map[string]any{"path": greetFile(pageFile), "content": pageDark + "\n"})
-		case role == "tool" && strings.Contains(low, "sent to your parent"):
-			return say(pageDarkStaged)
-		case role == "tool" && strings.Contains(all, "dark"):
+		case role == "tool" && strings.Contains(low, "wrote"):
 			return say(pageDarkSaid)
 		}
 		return say(pageReady)
@@ -315,21 +313,11 @@ func deskFlows(req chatRequest) (reply, call, args string, ok bool) {
 		}
 		return "", "", "", false
 
-	// ---- the page walks: main, the page written; its chat's change
-	// proposed through it
+	// ---- the page walks: main, the page written
 	case strings.Contains(all, pageRequest):
-		_, staged, isStaged := strings.Cut(text, "propose it to them: ")
 		switch {
 		case role == "user" && strings.TrimSpace(low) == pageRequest:
 			return writeCall(req, map[string]any{"path": pageFile, "content": pageLight + "\n"})
-		case role == "user" && isStaged:
-			return bashCall(req, strings.TrimSpace(staged), 0)
-		case role == "tool" && strings.Contains(low, "your proposal"):
-			return say(pageDarkAsked)
-		case strings.Contains(low, "approved by you"):
-			return writeCall(req, map[string]any{"path": pageFile, "content": pageDark + "\n"})
-		case role == "tool" && strings.Contains(all, "approved by you"):
-			return say("Saved the dark start page as you approved it:\n\n" + greetFile(pageFile))
 		case role == "tool":
 			return say("Here is greet's start page as a mockup:\n\n" + greetFile(pageFile) + "\n\nOpen it to look at it; ask in its chat for changes.")
 		case strings.Contains(low, "discussion of your step"), strings.Contains(low, "revised"):
