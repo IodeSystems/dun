@@ -68,7 +68,6 @@
 /* the windows, full screen */
 .phone .log { padding: var(--sp-2); gap: var(--sp-2); overscroll-behavior: contain; } /* tight: less air around the prose */
 .phone .msg.user { padding: 6px 10px; } /* tight: bubbles packed closer */
-.phone .toolHead.foldable, .phone .trunMain, .phone .tlineMain { min-height: 40px; } /* tight: rows a hair shorter */
 .phone .cField textarea { font-size: var(--fs-input); }
 .pHead svg.ident { width: 18px; height: 18px; }
 .phone .msg.user { max-width: 88%; }
@@ -171,11 +170,14 @@
 .phone .fSearch input { font-size: var(--fs-input); }
 .phone .fScope button { min-height: 36px; min-width: 0; }
 .phone .fSearchBtn kbd { display: none; }
-/* Runs of tool calls: lines a finger can hit. */
-.phone .trunHead, .phone .tlineHead { min-height: 44px; }
-.phone .trunMain, .phone .tlineMain, .phone .thinkLine { min-height: 44px; align-items: center; }
-.phone .toolHead.foldable { min-height: 44px; align-items: center; }
-.phone .tfailMark, .phone .tfailStep { min-height: 44px; min-width: 44px; }
+/* Runs of tool calls: a line is its text plus 3px a side, as on the
+   desktop (Carl 2026-12-27: the 44px floor made them "way too spaced");
+   the line's button spans its width, so the whole line is the tap area. */
+.phone .trunHead, .phone .tlineHead { min-height: 0; }
+.phone .trunMain, .phone .tlineMain, .phone .thinkLine { min-height: 0; align-items: center; }
+.phone .toolHead.foldable { min-height: 0; align-items: center; }
+.phone .trunHead button, .phone .tlineHead button, .phone .toolHeadWrap button { min-height: 0; }
+.phone .tfailMark, .phone .tfailStep { min-height: 0; min-width: 44px; }
 .phone .tchip { line-height: 24px; padding: 0 10px; border-radius: 13px; }
 .phone .tmenu button { min-height: 44px; }
 

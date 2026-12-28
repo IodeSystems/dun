@@ -1074,6 +1074,10 @@ to." Code: `desk/src/phone/`.
   newer. A run of swipes walks one held order; a pause of a second ends it
   and the window shown becomes the most recent.
 - **Touch**: targets are 44px or more, inputs 16px (no zoom on focus),
+  but for list rows: the drawer's rows and the log's tool-call lines are
+  as tall as their text plus 2-3px a side (Carl 2026-12-27: "much too
+  big ... way too spaced"); each row's button spans the row's width, so
+  the whole line is the tap area, not its padding;
   on/off controls (`role="switch"`) are switch pills — a pill track with a
   knob on the side the state is on — drawn inside the 44px target;
   nothing depends on hover; `viewport-fit=cover` with the safe-area
@@ -1698,7 +1702,9 @@ view. `desk/src/tools/`: `groups.ts` (what a run is, its summary),
   items change. With the log's window (Long sessions) a run that begins
   above the window is drawn whole (`blockAt`). A run's row is memoized on
   its calls and thoughts, so a streamed chunk elsewhere does not draw it.
-- **The phone**: the same; each line and chip is a 44px target.
+- **The phone**: the same; each line is its text's height plus 3px a side
+  (no 44px floor: the line's button spans its width), the failure marker
+  44px wide.
 - Tests: `groups.test.tsx` (boundaries, thoughts in a run, prose and
   notes ending one, a lone call, the /clear, the window's block, random
   streams grown a step at a time equal to a whole walk, a session's live
@@ -1714,7 +1720,7 @@ view. `desk/src/tools/`: `groups.ts` (what a run is, its summary),
   open, the time when done, opening the run and a call's card and folding
   it, the state kept across a new turn, Ctrl+Shift+E both ways, the
   menu's Expand all, Collapse all and setting (kept across a reload), the
-  phone's 44px targets. The failure marker: `failnav.test.tsx` (failed
+  phone's full-width lines. The failure marker: `failnav.test.tsx` (failed
   statuses and non-zero exits counted, not exit 0 nor a running call;
   `rawOutput`'s exit kept; the marker kept after the turn; a click opens
   the run at the last failed call, its card outlined; ‹ › in order,
@@ -1730,7 +1736,7 @@ view. `desk/src/tools/`: `groups.ts` (what a run is, its summary),
   card in its view; ‹ ‹ › walk them in order, the left card folded; the
   keys; the message above the run moved 0px over the open, the steps
   and the keys (the log at its bottom), and never down when pinned; on
-  the phone the marker is 44px high.
+  the phone the marker is 44px wide, the line's height.
 
 ### Thinking
 
@@ -4290,8 +4296,10 @@ gateway's (The side bar's data, below).
   bug**. The install offer and, signed in with OIDC, the email and Log out
   show above it only when there are such. `dun-acp <host>` and the
   sessions' count went (All sessions · N).
-- **Phone**: the drawer, the same sections, a 13px icon and taller rows
-  (52px a session, 40px a bottom row); its hover-only actions show.
+- **Phone**: the drawer, the same sections, a 13px icon and the
+  desktop's row spacing (a row is its text plus 2px a side, the 44px
+  button floor lifted for its rows; Carl 2026-12-27); its hover-only
+  actions show.
   **No panes and no line** (Carl 2026-12-26: stacked, they fit a phone
   at no split): the drawer's session area is one column that scrolls
   (`nav.css`, `.phone .pDrawer`): Overview, Usage & Cost, Waiting

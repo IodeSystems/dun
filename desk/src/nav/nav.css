@@ -217,25 +217,29 @@ button.navB:hover { background: var(--hover); }
 @keyframes pDrawerOut { to { transform: translateX(-100%); } }
 @keyframes pScrimIn { from { opacity: 0; } }
 @keyframes pScrimOut { to { opacity: 0; } }
-/* the drawer: the same sections, a 13px icon, taller rows; touch has no
-   hover, so a host's buttons and an agent's "new session" show beside them */
+/* the drawer: the same sections, a 13px icon; touch has no hover, so a
+   host's buttons and an agent's "new session" show beside them. Its rows
+   are the desktop's spacing, their text plus 2px a side (Carl 2026-12-27:
+   the 44px button floor and the padding made them "way too spaced"): a
+   row's button spans its width, so the line is the tap area. */
 .pDrawer .navHead { padding: 10px 8px; gap: 4px; }
 /* Windows · N: the open windows (the phone's overview), under the top row */
-.navWindows { display: flex; align-items: center; gap: 8px; min-height: 44px; margin: 0 8px 4px; padding: 0 10px; border: 0; border-radius: var(--r-2); background: none; color: var(--text-2); font: inherit; font-size: var(--fs-body); text-align: left; cursor: pointer; }
+.navWindows { display: flex; align-items: center; gap: 8px; min-height: 0; margin: 0 8px 1px; padding: 3px 10px; border: 0; border-radius: var(--r-2); background: none; color: var(--text-2); font: inherit; font-size: var(--fs-body); text-align: left; cursor: pointer; }
 .navWindows:hover { background: var(--hover); }
 .navWindowsN { color: var(--faint); font-variant-numeric: tabular-nums; }
 .navWindowsWait { margin-left: auto; color: var(--wait); font-size: var(--fs-sm); }
 .pDrawer .navSwitch { height: 44px; font-size: var(--fs-ui); }
 .pDrawer .navHead .navToggle { width: 44px; height: 44px; }
 .pDrawer .navBody { font-size: var(--fs-body); }
-.pDrawer .navSecHead { min-height: 36px; padding: 11px 14px 5px 10px; font-size: var(--fs-sm); }
-.pDrawer .navSessItem .navSess { grid-template-columns: 14px minmax(0, 1fr) auto; min-height: 52px; padding: 7px 14px 7px 10px; }
+.pDrawer .navSecHead { min-height: 0; padding: 3px 10px 1px 8px; font-size: var(--fs-sm); }
+.pDrawer .navSecBtn, .pDrawer .navSort { min-height: 0; }
+.pDrawer .navSessItem .navSess { grid-template-columns: 14px minmax(0, 1fr) auto; min-height: 0; padding: 2px 10px 2px 8px; }
 .pDrawer .navSt { width: 13px; height: 13px; }
 .pDrawer .navSess .navLine2 { font-size: var(--fs-sm); }
 .pDrawer .navCtx { max-width: 12ch; }
 .pDrawer .navCost { font-size: var(--fs-sm); }
-.pDrawer .navB { min-height: 40px; padding: 7px 14px 7px 10px; font-size: var(--fs-ui); }
-.pDrawer .navB.sub { padding-left: 30px; }
+.pDrawer .navB { min-height: 0; padding: 2px 10px 2px 8px; font-size: var(--fs-ui); }
+.pDrawer .navB.sub { padding-left: 26px; }
 .pDrawer .navB .navSt, .pDrawer .navB .navBi { width: 13px; height: 13px; }
 .pDrawer .navM { font-size: var(--fs-sm); }
 .pDrawer .navHover { position: static; transform: none; display: inline-flex; background: none; }
@@ -244,9 +248,10 @@ button.navB:hover { background: var(--hover); }
 .pDrawer .navNew { display: inline; }
 .pDrawer .navIconBtn { width: 44px; height: 44px; }
 .pDrawer .navIconBtn svg { width: 20px; height: 20px; }
+.pDrawer .navSecHead .navIconBtn, .pDrawer .navHostHead .navIconBtn, .pDrawer .navSecAct .cIcon { height: 28px; min-height: 0; } /* a section row's actions: 44px wide, the row's height */
 .pDrawer .navSecAct { opacity: 1; }
-.pDrawer .navSecAct .navIconBtn { width: 36px; height: 36px; }
-.pDrawer .navMore { min-height: 44px; font-size: var(--fs-sm); padding: 12px 14px 8px 30px; }
+.pDrawer .navSecAct .navIconBtn { width: 36px; height: 24px; min-height: 0; }
+.pDrawer .navMore { min-height: 0; font-size: var(--fs-sm); padding: 3px 10px 2px 26px; }
 .pDrawer .navFoot { padding: 10px 16px 14px; font-size: var(--fs-sm); }
 .pDrawer .navFootBtn { font-size: var(--fs-sm); padding: 8px 6px; }
 .pDrawer .navSess:active, .pDrawer .navB:active { background: var(--hover); }
@@ -352,9 +357,9 @@ button.navB:hover { background: var(--hover); }
 .navTreeRow .navM.navPast { color: var(--wait); }
 /* A step's retarget: a quiet line under its row, its text aligned with the title. */
 .navTreeNote { padding: 0 8px 3px calc(8px + var(--depth, 1) * 12px + 16px); font-size: var(--fs-xs); color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.pDrawer .navTreeBtn { top: 0; bottom: 0; height: auto; min-width: 44px; justify-content: center; font-size: var(--fs-sm); }
+.pDrawer .navTreeBtn { top: 0; bottom: 0; height: auto; min-height: 0; min-width: 44px; justify-content: center; font-size: var(--fs-sm); }
 .pDrawer .navSessItem.hasTree .navSess, .pDrawer .navTreeLine:has(> .navTreeBtn) > .navTreeRow { padding-right: 48px; }
-.pDrawer .navTreeItem .navTreeRow { min-height: 40px; padding-left: calc(10px + var(--depth, 1) * 14px); font-size: var(--fs-ui); }
+.pDrawer .navTreeItem .navTreeRow { min-height: 0; padding-left: calc(8px + var(--depth, 1) * 14px); font-size: var(--fs-ui); }
 /* Needs you's queue rows (SideNav.tsx QueueRow): the pin on hover, as Background's */
 .navQItem { position: relative; }
 .navQItem:hover .navActs, .navQItem:focus-within .navActs { display: inline-flex; }
@@ -366,7 +371,9 @@ button.navB:hover { background: var(--hover); }
 .navBox { --sidebg: var(--bar); background: var(--sidebg); margin: 4px 6px 0; padding-bottom: 4px; border-radius: var(--r-2); }
 .navBoxNeeds.wait { --sidebg: color-mix(in srgb, var(--wait) 7%, var(--bar)); }
 .navBox .navSecHead { padding-top: 5px; }
-.pDrawer .navBox { margin: 6px 8px 0; }
+.pDrawer .navBox { margin: 2px 8px 0; padding-bottom: 1px; }
+.pDrawer .navBox .navSecHead { padding-top: 3px; }
+.pDrawer .navWindows { min-height: 0; }
 .navRowAct { position: absolute; right: 10px; top: 3px; z-index: 2; display: inline-flex; }
 /* A row with an act (Review, Answer): the act on its first line, in the cost's place, so its second line keeps the room for its state and folder; its pin and ⋯ on hover go to its second line's end. */
 .navSessItem.hasAct .navCost { visibility: hidden; }
