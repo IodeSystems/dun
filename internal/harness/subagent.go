@@ -414,8 +414,7 @@ func (s *subAgent) settleReporting(state agentState) {
 				if reportsToParent(step) { // a your ask's and a review's report to nobody (discussyours.go, discussreview.go)
 					s.parent.notifyChildEnded(s.num, s.discussReport(step))
 				}
-				done, gone := s.waitCh(), s.goneCh()
-				go func() { <-done; s.quit(); close(gone) }()
+				s.dismissDiscussion(s.waitCh()) // after this run's done is closed below
 			}
 			return
 		}

@@ -143,6 +143,28 @@ func (h *Harness) briefSection() string {
 	return "\n\n# Your brief\n\n" + b
 }
 
+// dismissDiscussion dismisses an ended discussion off the caller's
+// goroutine, once after (nil: at once), then closes its gone channel.
+// It runs in the parent's bg, so the parent's Close waits for quit's
+// writes (the child's Close, its agent.json, the plan's release). Before
+// 2026-12-28 it ran on a goroutine nobody waited for: closeAgents found
+// sa.h already taken by quit and returned, and quit wrote the child's
+// agent.json and the plan's .plan.json into a TempDir being removed
+// (TestDiscussEnd_WaitsForTheCallInFlight on CI, run 52309910500).
+// Refused, the parent is closing: its closeAgents stops the child.
+func (s *subAgent) dismissDiscussion(after <-chan struct{}) {
+	gone := s.goneCh()
+	if !s.parent.bg.Go(func() {
+		if after != nil {
+			<-after
+		}
+		s.quit()
+		close(gone)
+	}) {
+		close(gone)
+	}
+}
+
 // closeDiscussion dismisses the discussion keyed key without a report:
 // its owner was told by its host (a your ask), or there is none (a
 // review).
@@ -156,8 +178,7 @@ func (h *Harness) closeDiscussion(key string) string {
 	sa.mu.Unlock()
 	sa.saveState()
 	if sa.discussEnding() {
-		gone := sa.goneCh()
-		go func() { sa.quit(); close(gone) }()
+		sa.dismissDiscussion(nil)
 	}
 	return fmt.Sprintf("closed: agent #%d's discussion of %s ended", sa.num, key)
 }
@@ -316,8 +337,7 @@ func (h *Harness) endDiscussions(step, what string) {
 			return
 		}
 		h.notifyChildEnded(sa.num, fmt.Sprintf("agent #%d's discussion of your step %s ended: the person %s It was stopped and reports nothing more.", sa.num, step, what))
-		gone := sa.goneCh()
-		go func() { sa.quit(); close(gone) }()
+		sa.dismissDiscussion(nil)
 		return
 	}
 	// After the call in flight: the interpret whose answer ended the item
