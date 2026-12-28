@@ -832,7 +832,12 @@ such item was discussed in the one main chat.
   reaching the engine tells the discussion what the person decided; its
   reply is its report to the parent ("agent #N's discussion of your step
   S with the person ended … report: …"), and it is dismissed. That report
-  and a revision are all the main chat gets.
+  and a revision are all the main chat gets. The end's notice waits for
+  the sub-agent's tool call in flight: it frees no wait, so a `dunctl
+  interpret` whose answer ends the item runs to its end, and the notice
+  follows its result (2026-12-28: in the trial the notice cut the call
+  short, backgrounded it, and the report was only "Recorded: you chose
+  Redis.").
 - **Not changed.** An ask step's owner is still its item's discussion; a
   live ask (its question holds its session's turn, and a message there
   answers it) and a stale item keep their paths; an agent that does not

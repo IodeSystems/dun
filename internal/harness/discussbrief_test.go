@@ -17,7 +17,7 @@ import (
 // startDiscussHost starts a hosted root session on runner (its
 // discussions run on the session's own client) in a workspace with
 // home.html at v1.
-func startDiscussHost(t *testing.T, runner *scriptRunner) (*Harness, *fakeHost) {
+func startDiscussHost(t *testing.T, runner *scriptRunner, opts ...func(*Config)) (*Harness, *fakeHost) {
 	t.Helper()
 	testHome(t)
 	ws := t.TempDir()
@@ -25,10 +25,14 @@ func startDiscussHost(t *testing.T, runner *scriptRunner) (*Harness, *fakeHost) 
 		t.Fatal(err)
 	}
 	host := &fakeHost{}
-	h, err := Start(context.Background(), Config{
+	cfg := Config{
 		Workspace: ws, Servers: []mcpserver.Server{}, Client: runner, Exec: &HostShell{Dir: ws},
 		SessionFile: testSessionFile(t, t.TempDir()), Host: host, NonInteractive: true,
-	})
+	}
+	for _, o := range opts {
+		o(&cfg)
+	}
+	h, err := Start(context.Background(), cfg)
 	if err != nil {
 		t.Fatal(err)
 	}

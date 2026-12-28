@@ -13443,3 +13443,12 @@ revises and tells its parent"):
   sub-agent's `--parent` sends the other way and waits on nothing.
 - **Never on its own judgment.** The brief keeps "Never approve, reject or
   answer it on your own judgment: only the person's words answer it".
+- **The end waits on the call in flight** (the real-model trial). dund's
+  answer to `dunctl interpret` ends the item, and its end's notice
+  reached the sub-agent while the interpret call still ran. As the
+  person's message, it freed exec's wait: the call was handed to the
+  background, and the report was "Recorded: you chose Redis." alone.
+  Now the end's notice is queued as one that frees no wait
+  (`UserInput.AfterCall`): the call ends on its own, the notice follows
+  its result, the report is whole. A message from the person still frees
+  a wait at once; approving a proposal in words takes the same path.

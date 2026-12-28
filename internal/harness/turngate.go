@@ -31,6 +31,12 @@ type UserInput struct {
 	ID     string
 	Text   string
 	Images []ImageInput
+	// AfterCall: queued for a running turn, it frees no wait (exec's
+	// grace, agent wait): the tool call in flight ends on its own and the
+	// message follows its result. dun's word that a discussion ended
+	// (discuss.go endDiscussions): the call that answered the item runs to
+	// its end before the report.
+	AfterCall bool
 }
 
 // Offered is what the gate did with a message.
@@ -134,7 +140,7 @@ func (g *TurnGate) Offer(h *Harness, msg UserInput, onQueue func()) Offered {
 	if id == "" {
 		id = NewMessageID()
 	}
-	h.SayAs(id, msg.Text)
+	h.sayAs(id, msg.Text, msg.AfterCall)
 	return OfferQueued
 }
 

@@ -298,8 +298,8 @@ func (s *subAgent) discussState() (step string, end bool) {
 
 // endDiscussions ends the discussion of step: the person answered its
 // item (what: the answer, as dund recorded it in the step). The child is
-// told, and its reply is its report to the parent (settleReporting); then
-// it is dismissed. A stopped one (its engine restarted since) reports in
+// told after its tool call in flight, and its reply is its report to the
+// parent (settleReporting); then it is dismissed. A stopped one (its engine restarted since) reports in
 // dun's words.
 func (h *Harness) endDiscussions(step, what string) {
 	sa := h.discussionOf(step)
@@ -320,8 +320,10 @@ func (h *Harness) endDiscussions(step, what string) {
 		go func() { sa.quit(); close(gone) }()
 		return
 	}
-	sa.tell("[dun] The person " + what + " The discussion is over. Reply now with your report to your parent, in a few lines: " +
-		"what the person asked and what you answered, what you revised (and where), and their decision. Nothing else.")
+	// After the call in flight: the interpret whose answer ended the item
+	// runs to its end, and the report covers it (UserInput.AfterCall).
+	sa.tellInput(UserInput{AfterCall: true, Text: "[dun] The person " + what + " The discussion is over. Reply now with your report to your parent, in a few lines: " +
+		"what the person asked and what you answered, what you revised (and where), and their decision. Nothing else."})
 }
 
 // discussReport is an ended discussion's report to its parent.

@@ -63,6 +63,9 @@ type queued struct {
 	// person: a person wrote it though it is not queuedUser (a `dun msg`
 	// from a shell): the turn it starts is theirs (autoturn.go).
 	person bool
+	// afterCall: it frees no wait (userWaiting): the tool call in flight
+	// ends on its own, and it follows that call's result (UserInput.AfterCall).
+	afterCall bool
 	// child is the sub-agent whose run's end this notice reports (0: not
 	// one): agents.notice_chars bounds them per turn (foldChildNotices).
 	child int
@@ -163,14 +166,17 @@ func (h *Harness) Say(text string) { h.SayAs(NewMessageID(), text) }
 
 // SayAs is Say for a message whose id the caller gave out already (the user
 // event's): delivered and withdrawn name it.
-func (h *Harness) SayAs(id, text string) {
+func (h *Harness) SayAs(id, text string) { h.sayAs(id, text, false) }
+
+// sayAs is SayAs; afterCall frees no wait (UserInput.AfterCall).
+func (h *Harness) sayAs(id, text string, afterCall bool) {
 	if PersonText(text) {
 		h.settleCancel() // the user answered: no settle (settle.go)
 		h.personMsgs.Add(1)
 	}
 	h.noteMu.Lock()
-	h.queue = append(h.queue, queued{kind: queuedUser, text: text, id: id})
-	if h.userWaitCh != nil {
+	h.queue = append(h.queue, queued{kind: queuedUser, text: text, id: id, afterCall: afterCall})
+	if h.userWaitCh != nil && !afterCall {
 		close(h.userWaitCh)
 		h.userWaitCh = nil
 	}
@@ -194,7 +200,7 @@ func (h *Harness) userWaiting() <-chan struct{} {
 	h.noteMu.Lock()
 	defer h.noteMu.Unlock()
 	for _, q := range h.queue {
-		if q.kind == queuedUser || q.kind == queuedNotice {
+		if (q.kind == queuedUser || q.kind == queuedNotice) && !q.afterCall {
 			return closedCh
 		}
 	}
