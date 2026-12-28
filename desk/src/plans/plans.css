@@ -177,6 +177,7 @@ div.obTextArt { display: block; }
 /* Waiting on you, one at a time (QueueView.tsx): the briefing on top of the owner's chat */
 .plQueue { display: flex; flex-direction: column; gap: var(--sp-2); max-width: none; height: 100%; box-sizing: border-box; }
 .plQueue .chatPane { flex: 1 1 auto; min-height: 12em; }
+.plQueue .chatPane .log { --log-gap: 0; } /* no gap between the entries of the ask's chat (Carl 2026-12-28: "the gap is bad") */
 .plQueue .chatPane .log.moreAbove { -webkit-mask-image: linear-gradient(to bottom, transparent, #000 2.5em); mask-image: linear-gradient(to bottom, transparent, #000 2.5em); } /* a line cut at the top fades when there is more above (George, desk-asks r3); at the top, none (Carl 2026-12-28) */
 .plQBar { display: flex; align-items: center; gap: var(--sp-3); margin: 0; font-size: var(--fs-sm); color: var(--muted); }
 .plQPos { margin-right: auto; }
