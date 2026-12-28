@@ -693,6 +693,22 @@ such item was discussed in the one main chat.
   request, read the person's answer in words and record it (below), never
   approve on its own judgment or say it is approved before the record
   does.
+- **The brief is in its system prompt** (Carl 2026-12-27: "chatting has
+  a large message that should be loaded as a part of its system prompt
+  (and we should be able to see it, but collapsed)"). Every discussion
+  (a step's, an item's, an ask's, a review's) gets its brief as the
+  system prompt's "# Your brief" section, after the sub-agent's own
+  part, fixed from its spawn: the prefix stays the same on every request
+  of the session, a resume included (`agent.json` `system_brief`, the
+  brief its `prompt`). Its first message is dun's line "[dun] The person
+  opened this chat.", which the desk draws as a quiet line. The desk gets
+  the brief once, as the session's first update: a `user_message_chunk`
+  marked `_meta["dunacp/instructions"]: {kind: "brief"}` (live from the
+  engine's `brief` notification at the spawn; on a reload from the
+  history's `brief` item, read from `agent.json`), and folds it to one
+  line at the chat's top, "Brief · N lines". A discussion spawned before
+  this keeps its brief as its first message, folded as before ("What
+  <parent> asked it to do").
 - **The pane shows its chat**, "Discussing with sub-agent N" above it,
   not the main chat. Its parent hears nothing while it talks: a
   discussion's run ends without a report (`settleReporting`).
@@ -944,13 +960,24 @@ Discuss; where it goes:
 | a linked plan's step | the owning step's discussion, the item quoted as the first message | fallback |
 | a plain step with no items | no discussion; its ask's chat (How it went) | fallback |
 
-Where an edit goes differs by kind: a **produced** item's discussion
-revises it in place, a new version, and says what changed; a
-**referenced** item's discussion answers questions, and a change to it is
-staged as a proposal (its `dunctl propose` goes to the parent, which
-proposes it to the person), never written directly. An item discussion
-ends with its session; the person's answer on a card does not end it
-(it has no card): the next phase gives it an end.
+Where an edit goes (Carl 2026-12-27, superseding the 2026-12-21 split by
+kind): asked in the item's own discussion, the discussion changes the
+file itself, in place, with write, a new version, and says what changed,
+whether the item is **produced** or **referenced**. The person's request
+in that discussion is their approval for that file alone. Anything
+beyond it (another file, an act that cannot be undone: publish, send,
+delete) is staged as a proposal: its `dunctl propose` goes to the
+parent, which proposes it to the person, never done directly; a
+`dunctl propose` of the item's own file is refused, naming write. A link
+is not changed; the discussion says what it would change. The guard on
+a stale version: the engine keeps the file's content sum as the
+discussion last read or wrote it, and refuses its write when the file on
+disk differs (the parent or the person wrote it meanwhile) or when it
+has not read it yet; the refusal says to read it again and change the
+new text (harness discussitem.go `withItemGuard`). Only write is
+guarded; the brief says never to change it with a shell command. An item
+discussion ends with its session; the person's answer on a card does
+not end it (it has no card): the next phase gives it an end.
 
 ### Owners hear of changes; children ask parents
 

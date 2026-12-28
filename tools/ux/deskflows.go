@@ -138,8 +138,13 @@ func roleCount(req chatRequest, role, s string) int {
 
 // firstUser is the text of the first message from the user role: a
 // sub-agent's brief ("Work step 1 of your parent's plan", "Discuss one
-// item with the person") or the person's first request.
+// item with the person") or the person's first request. A discussion's
+// brief is in its system prompt instead (harness discuss.go, "# Your
+// brief"): that brief is its first user message's place here.
 func firstUser(req chatRequest) string {
+	if b := systemBriefOf(req); b != "" {
+		return strings.ToLower(b)
+	}
 	for _, raw := range req.Messages {
 		var m struct {
 			Role    string `json:"role"`
@@ -153,6 +158,37 @@ func firstUser(req chatRequest) string {
 		}
 		b, _ := json.Marshal(m.Content)
 		return strings.ToLower(string(b))
+	}
+	return ""
+}
+
+// briefTurn: low (a message, lowered) is a discussion's first: its brief,
+// or, its brief in its system prompt, dun's opening line (harness
+// discuss.go discussKickoff).
+func briefTurn(low string) bool {
+	return strings.HasPrefix(low, "discuss one item") || strings.HasPrefix(low, "[dun] the person opened this chat")
+}
+
+// briefHead opens a discussion's brief in its system prompt (harness
+// discuss.go briefSection).
+const briefHead = "\n\n# Your brief\n\n"
+
+// systemBriefOf is a discussion's brief as its system prompt carries it,
+// from its head to the prompt's end (what follows it is dun's own), ""
+// for a request with none.
+func systemBriefOf(req chatRequest) string {
+	for _, raw := range req.Messages {
+		var m struct {
+			Role    string `json:"role"`
+			Content any    `json:"content"`
+		}
+		if json.Unmarshal(raw, &m) != nil || m.Role != "system" {
+			continue
+		}
+		s, _ := m.Content.(string)
+		if _, b, ok := strings.Cut(s, briefHead); ok {
+			return b
+		}
 	}
 	return ""
 }

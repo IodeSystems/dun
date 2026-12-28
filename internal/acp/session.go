@@ -708,6 +708,11 @@ func (s *session) handle(ev proto.Event) {
 		if p.Kind == "skill" && p.Text != "" {
 			s.update(sdk.UpdateAgentThoughtText("[dun] " + p.Text + "\n"))
 		}
+		// A discussion's brief, in its system prompt: shown folded at the
+		// top of its chat (convert.go briefUpdate).
+		if p.Kind == proto.NoticeBrief && p.Text != "" {
+			s.update(briefUpdate(p.Text))
+		}
 	case *proto.ProposalEdited:
 		s.onProposalEdit(&p.Edit)
 	case *proto.ImageRefused:

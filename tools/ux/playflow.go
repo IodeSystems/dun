@@ -303,7 +303,7 @@ func playReply(req chatRequest) (reply, call, args string) {
 		switch {
 		case strings.Contains(low, "the discussion is over"):
 			return "The person talked the item over; nothing was changed in the discussion.", "", ""
-		case role == "user" && strings.HasPrefix(low, "discuss one item"):
+		case role == "user" && briefTurn(low):
 			return "I have read the item and what it is for. Ask me anything about it: nothing changes until you decide.", "", ""
 		case role == "user" && strings.HasPrefix(text, "["):
 			return "Noted.", "", ""

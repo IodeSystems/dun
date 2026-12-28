@@ -130,6 +130,25 @@ func runCheck(args []string, home string) (string, error) {
 	return "", fmt.Errorf("no check %q", args[0])
 }
 
+// systemBrief is the brief a sub-agent's record says is in its system
+// prompt, not its transcript (a discussion's since 2026-12-27; harness
+// agentRecord.SystemBrief in <stem>.agent.json): what its first user
+// entry was before. "" for any other transcript.
+func systemBrief(transcript string) string {
+	b, err := os.ReadFile(strings.TrimSuffix(transcript, ".jsonl") + ".agent.json")
+	if err != nil {
+		return ""
+	}
+	var rec struct {
+		Prompt      string `json:"prompt"`
+		SystemBrief bool   `json:"system_brief"`
+	}
+	if json.Unmarshal(b, &rec) != nil || !rec.SystemBrief {
+		return ""
+	}
+	return rec.Prompt
+}
+
 // saidBy are the assistant's messages holding text in dund's transcripts
 // (main: in main chats only), each "~/path: the message's first line".
 func saidBy(home, text string, main bool) []string {
@@ -149,7 +168,10 @@ func saidBy(home, text string, main bool) []string {
 		defer f.Close()
 		sc := bufio.NewScanner(f)
 		sc.Buffer(make([]byte, 1<<20), 1<<26)
-		first := ""
+		first := systemBrief(p)
+		if main && strings.HasPrefix(first, "Discuss one item with the person") {
+			return nil
+		}
 		for sc.Scan() {
 			var e struct {
 				Kind    string `json:"Kind"`
@@ -281,7 +303,7 @@ func findReply(home, text string, discussion bool, about, dir, with string) (str
 		if dir != "" && homes[filepath.Base(filepath.Dir(p))] != dir && workspaces[strings.SplitN(d.Name(), ".", 2)[0]] != dir {
 			return nil
 		}
-		first, asked, answered, withIt := "", false, false, with == "" || apart
+		first, asked, answered, withIt := systemBrief(p), false, false, with == "" || apart
 		f, err := os.Open(p)
 		if err != nil {
 			return nil

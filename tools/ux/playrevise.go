@@ -37,8 +37,11 @@ var (
 )
 
 // rawFirstUser is the first user message as it was written (firstUser
-// lowers it).
+// lowers it), a discussion's system-prompt brief first.
 func rawFirstUser(req chatRequest) string {
+	if b := systemBriefOf(req); b != "" {
+		return b
+	}
 	for _, raw := range req.Messages {
 		var m struct {
 			Role    string `json:"role"`

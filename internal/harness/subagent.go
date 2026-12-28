@@ -93,6 +93,10 @@ type subAgent struct {
 	// next settle reports to the parent and dismisses it. Under mu.
 	discuss    string
 	discussEnd bool
+	// briefSys: prompt is in its system prompt (Config.Brief, a
+	// discussion's brief since 2026-12-27), not its first message. Set at
+	// spawn, kept in its record (agentRecord.SystemBrief).
+	briefSys bool
 	// discussGone is closed once an ended discussion is dismissed (its
 	// report sent, quit returned).
 	discussGone chan struct{}
@@ -102,6 +106,10 @@ type subAgent struct {
 	itemStep     string
 	itemProduced bool
 	itemSum      string
+	// itemRead is the file's sum as this discussion last read or wrote it
+	// ("" not yet): a write over another version is refused
+	// (withItemGuard). Under mu.
+	itemRead string
 	// discussOver: its end (the report and the dismissal) was taken, once:
 	// a run that settles after it reports nothing more (discussEnding).
 	discussOver bool
@@ -1077,7 +1085,7 @@ func (h *Harness) spawnAgentFor(ctx context.Context, prompt, tier, provider, mod
 		budget = run.step.budget
 	}
 	discuss, _ := ctx.Value(discussKey{}).(string)
-	sa := &subAgent{budget: budget, step: stepOf(run), discuss: discuss, noted: noted, num: num, prompt: prompt, tier: tier, note: note, model: run.model, provider: run.provider, effort: run.effort, data: run.data, effective: eff.Effective, effortWhy: eff.Reason, parent: h, conv: h.ConversationID(), hb: heartbeat.New(h.agentHeartbeat()), iso: iso}
+	sa := &subAgent{budget: budget, step: stepOf(run), discuss: discuss, briefSys: discuss != "", noted: noted, num: num, prompt: prompt, tier: tier, note: note, model: run.model, provider: run.provider, effort: run.effort, data: run.data, effective: eff.Effective, effortWhy: eff.Reason, parent: h, conv: h.ConversationID(), hb: heartbeat.New(h.agentHeartbeat()), iso: iso}
 
 	// Start on a background context: a child outlives the TURN that spawned it
 	// (that is the whole point of an async spawn), so tying it to the caller's
@@ -1091,6 +1099,9 @@ func (h *Harness) spawnAgentFor(ctx context.Context, prompt, tier, provider, mod
 		return nil, err
 	}
 	ccfg := childConfig(h, num, run, iso)
+	if sa.briefSys {
+		ccfg.Brief = prompt
+	}
 	child, err := Start(runCtx, ccfg)
 	if err != nil {
 		cancel()
@@ -1123,7 +1134,16 @@ func (h *Harness) spawnAgentFor(ctx context.Context, prompt, tier, provider, mod
 	h.agentsChanged()
 
 	h.ledgerAgent(num, headLine(prompt, 80), "started", "") // the turn ledger (ledger.go)
-	sa.runs.Go(func() { sa.run(runCtx, prompt+iso.brief()+rulesNotice(child)) })
+	first := prompt
+	if sa.briefSys {
+		// A discussion's brief is its system prompt's; its session shows
+		// it folded, before its first message (discuss.go).
+		first = discussKickoff
+		if id := sa.hostedID(); id != "" {
+			h.cfg.Host.Brief(id, prompt)
+		}
+	}
+	sa.runs.Go(func() { sa.run(runCtx, first+iso.brief()+rulesNotice(child)) })
 	go sa.heartbeat()
 	// Its start may have been given up meanwhile (its deadline, agent
 	// stop): nobody waits for it then, and it is dismissed.
@@ -1596,7 +1616,7 @@ func (h *Harness) restoreAgents() (resumed []*subAgent, cut map[int]bool) {
 		sa := &subAgent{
 			num: num, parent: h, state: agentStopped, restore: path,
 			prompt: rec.Prompt, iso: loadIsolation(path), tier: rec.Tier, model: rec.Model, provider: rec.Provider, effort: loadedEffort(rec.Effort), data: llm.DataPolicy(rec.Data),
-			callID: rec.CallID, cleared: rec.Cleared, stopWhy: rec.Stop, discuss: rec.Discuss, discussEnd: rec.DiscussEnd,
+			callID: rec.CallID, cleared: rec.Cleared, stopWhy: rec.Stop, discuss: rec.Discuss, discussEnd: rec.DiscussEnd, briefSys: rec.SystemBrief,
 		}
 		if sa.prompt == "" {
 			sa.prompt = firstUserEntry(path)
@@ -1672,6 +1692,9 @@ type agentRecord struct {
 	// discussion per item.
 	Discuss    string `json:"discuss,omitempty"`
 	DiscussEnd bool   `json:"discuss_end,omitempty"`
+	// SystemBrief: Prompt is its system prompt's brief (Config.Brief),
+	// not its first message: a discussion spawned since 2026-12-27.
+	SystemBrief bool `json:"system_brief,omitempty"`
 }
 
 func agentFile(sessionFile string) string {
@@ -1687,7 +1710,7 @@ func agentFile(sessionFile string) string {
 func (s *subAgent) saveState() {
 	s.mu.Lock()
 	rec, closed := agentRecord{State: string(s.state), Model: s.model, Provider: s.provider, Tier: s.tier, Effort: s.effort, Data: string(s.data), Prompt: s.prompt, CallID: s.callID, Cleared: s.cleared, Stop: s.stopWhy,
-		Discuss: s.discuss, DiscussEnd: s.discussEnd}, s.closed
+		Discuss: s.discuss, DiscussEnd: s.discussEnd, SystemBrief: s.briefSys}, s.closed
 	path := s.restore
 	if s.h != nil {
 		path = s.h.cfg.SessionFile
@@ -1809,6 +1832,10 @@ func (h *Harness) resumeAgent(sa *subAgent) string {
 		return fmt.Sprintf("agent #%d is already running.", sa.num)
 	}
 	provider, model, effort, data := sa.provider, sa.model, sa.effort, sa.data
+	brief := ""
+	if sa.briefSys {
+		brief = sa.prompt
+	}
 	sa.mu.Unlock()
 
 	run, err := h.clientForUnder(provider, model, datapolicy.Stricter(h.cfg.DataPolicy, data))
@@ -1817,7 +1844,9 @@ func (h *Harness) resumeAgent(sa *subAgent) string {
 	}
 	run.effort = effort
 	ctx, cancel := context.WithCancel(context.Background())
-	child, err := Start(ctx, childConfig(h, sa.num, run, sa.iso))
+	ccfg := childConfig(h, sa.num, run, sa.iso)
+	ccfg.Brief = brief // the same system prompt as at its spawn
+	child, err := Start(ctx, ccfg)
 	if err != nil {
 		cancel()
 		return fmt.Sprintf("agent #%d could not be resumed: %v", sa.num, err)

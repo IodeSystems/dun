@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"strings"
 
 	"github.com/iodesystems/agentkit/taskgraph"
@@ -68,7 +69,12 @@ func (h *Harness) Discuss(step, ask string, start bool) (DiscussResult, error) {
 
 // startDiscussion starts the discussion keyed key (a step, "yours:<id>",
 // "review:<hex>"), briefed with brief: one sub-agent of this session,
-// whose key is its record's from its first instant.
+// whose key is its record's from its first instant. The brief goes in
+// its system prompt (Config.Brief), not its conversation (Carl
+// 2026-12-27: "chatting has a large message that should be loaded as a
+// part of its system prompt"); its first message is discussKickoff, and
+// the desk shows the brief folded at the top of its chat (History's
+// "brief" item, ChildHost.Brief live).
 func (h *Harness) startDiscussion(key, what, says, brief string) (DiscussResult, error) {
 	if !h.agentSlotFree() {
 		running, _ := h.residentAgents()
@@ -90,6 +96,21 @@ func (h *Harness) startDiscussion(key, what, says, brief string) (DiscussResult,
 		return DiscussResult{}, errors.New("no slot for it now: Discuss again when a sub-agent finishes")
 	}
 	return DiscussResult{Agent: sa.num, Started: true}, nil
+}
+
+// discussKickoff is a discussion's first message: its brief is in its
+// system prompt, so its first run starts on this line alone. Tagged, so
+// the desk draws it as one quiet line, not the person's.
+const discussKickoff = "[dun] The person opened this chat."
+
+// briefSection is the system prompt's section for a discussion's brief
+// (Config.Brief), "" for any other session.
+func (h *Harness) briefSection() string {
+	b := strings.TrimSpace(h.cfg.Brief)
+	if b == "" {
+		return ""
+	}
+	return "\n\n# Your brief\n\n" + b
 }
 
 // closeDiscussion dismisses the discussion keyed key without a report:
@@ -257,10 +278,12 @@ func answeredWords(c proto.PlanAnswerCtl) string {
 	return "answered the item on its card: " + c.Line
 }
 
-// reviseToParent is a discussion's `dunctl propose`. A change to an item
-// it did not write (a referenced item) is staged with its parent; its own
-// item is refused, naming dunctl revise: it edits that in place
-// (revise.go, Carl 2026-12-22).
+// reviseToParent is a discussion's `dunctl propose`. An item
+// discussion's change beyond its file (another file, an act that cannot
+// be undone) is staged with its parent; one to its own file is refused,
+// naming write: it changes that itself (discussitem.go, Carl
+// 2026-12-27). A step discussion's own item is refused, naming dunctl
+// revise: it edits that in place (revise.go, Carl 2026-12-22).
 func (h *Harness) reviseToParent(o plansvc.ProposeOpts) (string, error) {
 	sa := h.self
 	if sa == nil || h.parent == nil {
@@ -271,15 +294,25 @@ func (h *Harness) reviseToParent(o plansvc.ProposeOpts) (string, error) {
 		return "", errYoursDiscussion(id)
 	}
 	if ref := itemOf(step); ref != "" {
-		// A referenced item's change is staged, never written (discussitem.go).
+		// Its own file it changes itself; anything beyond it is staged,
+		// never done (discussitem.go).
+		if own := h.parent.itemPath(ref); own != "" {
+			for _, a := range o.Artifacts {
+				for _, n := range []string{a.Name, a.Link} {
+					if n != "" && !strings.Contains(n, "://") && filepath.Clean(h.parent.itemPath(n)) == filepath.Clean(own) {
+						return "", fmt.Errorf("%s is the file this chat is about: change it yourself with write (the person's request here is their approval for it); propose only what is beyond it", ref)
+					}
+				}
+			}
+		}
 		if err := o.Check(); err != nil {
 			return "", err
 		}
 		as, _ := json.Marshal(o.Artifacts)
 		cmd := fmt.Sprintf("dunctl propose --artifacts %s --use %s --why %s --tldr %s --risks %s",
 			shellQuote(string(as)), shellQuote(o.Use), shellQuote(o.Why), shellQuote(o.TLDR), shellQuote(o.Risks))
-		h.parent.notifyAndWake(fmt.Sprintf("agent #%d: the person and I want a change to %s, which you did not write. If you agree, propose it to them: %s", sa.num, ref, cmd))
-		return "Sent to your parent: it proposes the change to the person. Tell them so; nothing is written until they approve it.", nil
+		h.parent.notifyAndWake(fmt.Sprintf("agent #%d, discussing %s with the person: they want a change beyond that file. If you agree, propose it to them: %s", sa.num, ref, cmd))
+		return "Sent to your parent: it proposes the change to the person. Tell them so; nothing is done until they approve it.", nil
 	}
 	if id := reviewOf(step); id != "" {
 		return "", fmt.Errorf("you discuss the review %s: it has no proposal of yours to revise; say how you would word an item, and the person decides on its card", id)

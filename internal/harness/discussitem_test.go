@@ -25,8 +25,8 @@ func asides(h *Harness) []string {
 
 // Carl 2026-12-21: a file or link a message named is an item the person
 // can discuss. One sub-agent per item, keyed item:<ref> and kept in its
-// record; a produced item's brief lets it edit in place, a referenced
-// item's stages any change as a proposal.
+// record. Either kind's brief lets it edit its file in place (Carl
+// 2026-12-27).
 func TestDiscussItem_OnePerItemByKind(t *testing.T) {
 	parallel(t)
 	h, _ := proposeHarness(t)
@@ -48,25 +48,16 @@ func TestDiscussItem_OnePerItemByKind(t *testing.T) {
 		t.Fatal("an item with no ref was discussed")
 	}
 	wrote, refers := h.agentByID(r1.Agent), h.agentByID(r2.Agent)
-	if !strings.Contains(wrote.prompt, "change it in place") || strings.Contains(wrote.prompt, "you never edit it") {
-		t.Errorf("a produced item's brief:\n%s", wrote.prompt)
-	}
-	if !strings.Contains(refers.prompt, "you never edit it") || !strings.Contains(refers.prompt, "dunctl propose") {
-		t.Errorf("a referenced item's brief:\n%s", refers.prompt)
+	// Either kind edits its file itself (Carl 2026-12-27); anything beyond
+	// it is a proposal (discussbrief_test.go).
+	for _, sa := range []*subAgent{wrote, refers} {
+		if !strings.Contains(sa.prompt, "change it yourself, in place") || !strings.Contains(sa.prompt, "dunctl propose") || strings.Contains(sa.prompt, "you never edit it") {
+			t.Errorf("an item's brief:\n%s", sa.prompt)
+		}
 	}
 	testwait.Until(t, "the first runs", 0, func() bool { return idleNow(wrote) && idleNow(refers) })
 	if rec := loadAgentState(wrote.transcript()); rec.Discuss != "item:mockups/home.html" {
 		t.Fatalf("the record: %+v", rec)
-	}
-	// A referenced item's change goes to the parent as a proposal to make.
-	child := refers.harness()
-	out, msg := proposeCall(t, child, child.control.token, map[string]any{"name": "docs/design.md", "text": "new words",
-		"use": "the design doc, changed", "why": "the person asked", "tldr": "a sentence on mockups", "risks": "none"})
-	if msg != "" || !strings.Contains(out, "Sent to your parent") {
-		t.Fatalf("propose: %q %q", out, msg)
-	}
-	if n := notices(h); len(n) != 1 || !strings.Contains(n[0], "change to docs/design.md, which you did not write") {
-		t.Fatalf("the parent's notice: %q", n)
 	}
 }
 

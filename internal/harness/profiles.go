@@ -230,6 +230,7 @@ func (h *Harness) system() string {
 	default:
 		sys = h.core(systemHead+flowAsk+systemTail, false)
 	}
+	sys += h.briefSection() // a discussion's brief (discuss.go): fixed from its spawn
 	sys += h.watchLines()
 	// The work-style profile's section (internal/workstyle): fixed for the
 	// session, so the prefix stays cache-stable. A sub-agent's prompt is

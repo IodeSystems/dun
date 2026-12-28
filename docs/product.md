@@ -368,6 +368,22 @@ box wherever it appears. The session's deadline stays the hard stop.
     ready with "Ask about <name>…". What is typed there goes to that
     child, never to the main chat. A referenced file no chat has yet
     opens read-only, and the first message to it starts its chat.
+  - **The file's own chat edits it** (Carl 2026-12-27: "the subagent
+    doesn't think they can edit the file, super annoying"). Asked for a
+    change there, the chat writes the file itself, as a new version,
+    whether the main chat wrote it or only named it. The person's
+    request in that chat is the approval for that file alone; the
+    version line says the chat changed it, and the version history makes
+    it undoable. The main chat is told of each new version. Another
+    file, and any act that cannot be undone (publish, send, delete), is
+    still proposed to the main chat, never done (principle: approvals
+    are the person's). A write over a version the chat has not read (the
+    main chat's edit landed meanwhile) is refused: the chat reads it
+    again and makes its change on the new text.
+  - **Its brief is out of the conversation** (Carl 2026-12-27). What dun
+    tells the chat about the file and its rules is in its instructions,
+    not a message: the chat shows it at its top as one folded line,
+    "Brief · N lines", opened by a click.
   - The person juggles them by the tabs: one per resource chat in play,
     each with its status (working, waits on you, done) and "1 new" when
     its chat said something unread. Opening one already open focuses it;

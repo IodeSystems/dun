@@ -92,6 +92,14 @@ function RowBody({ it, t, cwd, host, at, skey, live, active, q, asking, askLine,
   if ("nudge" in it && it.nudge) return null; // the rename nudge's turn (session.ts)
   switch (it.kind) {
     case "user":
+      // A discussion's brief, in its system prompt (harness discuss.go): one folded line at the top of its chat.
+      if (it.instr?.kind === "brief")
+        return (
+          <details className="msg instr brief">
+            <summary>{briefLine(it.text)}</summary>
+            <Markdown text={it.text} cwd={cwd} host={host} />
+          </details>
+        );
       if (it.instr)
         return (
           <details className="msg instr">
@@ -214,6 +222,12 @@ export function composerName(s: { title?: string; cwd: string; agent: string }):
 }
 
 /** A question's first line, for its folded line. */
+/** A system-prompt brief's folded line: "Brief · 12 lines". */
+export function briefLine(text: string): string {
+  const n = text.trim() ? text.trim().split("\n").length : 0;
+  return `Brief · ${n} ${n === 1 ? "line" : "lines"}`;
+}
+
 function firstLine(t: string): string {
   const l = t.trim().split("\n")[0];
   return l.length > 120 ? l.slice(0, 120) + "…" : l;
@@ -780,8 +794,9 @@ export function SessionTile({ skey, discussion, bare, about, pending, head }: { 
               return { text: (c.kind === "ask" ? "Asked you: " : "Proposed: ") + firstLine(q), outcome, onOpen: discussion || outcome ? undefined : () => openWaiting(skey, l ? l.key : "") };
             };
             for (const it of s.items) if (it.kind === "tool") callAsk(s.tools[it.id]);
-            // A sub-agent's session: its first message is its parent's brief.
-            const briefAt = subOf ? s.items.findIndex((x) => x.kind === "user" && !x.auto && !x.instr) : -1;
+            // A sub-agent's session: its first message is its parent's brief, unless the brief is in its system prompt (a discussion's, shown by its own folded line).
+            const sysBrief = s.items.some((x) => x.kind === "user" && x.instr?.kind === "brief");
+            const briefAt = subOf && !sysBrief ? s.items.findIndex((x) => x.kind === "user" && !x.auto && !x.instr) : -1;
             const briefFrom = subOf ? (store.get().sessions[sessionKey(s.host, s.agent, subOf)] ? sessionName(store.get().sessions[sessionKey(s.host, s.agent, subOf)]!) : folderName(s.cwd) || "its parent") : undefined;
             const row = (at: number) => {
               const it = s.items[at];

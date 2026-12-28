@@ -8806,6 +8806,10 @@ turn has it (its answer, or the agent's first question, which then waits
 for a desk). The desk opens the session (`session/load` reattaches it):
 the prompt is the person's message, the startup above it collapsed as
 "Startup instructions from <project>".
+The same mark with kind `brief` is a discussion's brief, which is in its
+system prompt, not its conversation (docs/asks.md "The brief is in its
+system prompt"): the bridge sends it as the chat's first update, and the
+desk folds it to "Brief · N lines" at the chat's top.
 
 ### Done, and teardown
 

@@ -130,6 +130,15 @@ func (c *childHost) QueuedEcho(id, msgID, text string) {
 	}
 }
 
+// Brief says child id's brief once, before its first turn: a
+// discussion's, in its system prompt and not its conversation
+// (harness discuss.go). Its clients show it folded (internal/acp).
+func (c *childHost) Brief(id, text string) {
+	if strings.TrimSpace(text) != "" {
+		c.child(id).em.emit(&proto.Notification{Kind: proto.NoticeBrief, Text: text})
+	}
+}
+
 // TurnEnded says how it ended, as endTurn says a session's — and the
 // child's own usage and spend, on its own session, before the done or
 // error: a turn cut before its first round (no usage, no costed round)

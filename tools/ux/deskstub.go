@@ -134,7 +134,7 @@ func deskReply(req chatRequest) (reply, call, args string, ok bool) {
 		return r, c, a, true
 	}
 	switch {
-	case role == "user" && strings.HasPrefix(low, "discuss one item with the person"):
+	case role == "user" && briefTurn(low):
 		// The discussion's brief: it waits for the person's first words.
 		return deskReady, "", "", true
 	case role == "user" && strings.Contains(low, "the discussion is over"):

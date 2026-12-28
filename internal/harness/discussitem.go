@@ -1,6 +1,7 @@
 package harness
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
@@ -9,6 +10,8 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/iodesystems/agentkit/agent"
+	"github.com/iodesystems/agentkit/llm"
 	"github.com/iodesystems/agentkit/taskgraph"
 
 	"github.com/iodesystems/dun/internal/planfile"
@@ -26,10 +29,16 @@ import (
 // session whose message named it, started when the person first writes to
 // it, found again after (the key is kept in the child's agent.json, as
 // the other keys are). The desk says what it is: produced (the ask wrote
-// it: the discussion revises it in place, as a new version) or referenced
-// (it was only named: the discussion answers questions, and a change to
-// it is a proposal, never a direct edit), and the step it is under, if
-// any. It reports to its parent when it ends, as a step's does.
+// it) or referenced (it was only named), and the step it is under, if
+// any. Either way the discussion edits the file itself, in place, as a
+// new version, when the person asks for it there (Carl 2026-12-27: "the
+// subagent doesn't think they can edit the file, super annoying"): the
+// request in the file's own chat is the person's approval for that file
+// alone. Another file, and an act that cannot be undone (publish, send,
+// delete), stay a proposal to the parent (reviseToParent). Its owner is
+// told of each new version (noteItemChange), and a write over a version
+// it has not read is refused (withItemGuard). It reports to its parent
+// when it ends, as a step's does.
 
 // itemKeyPrefix marks a discussion's key as a file's or a link's.
 const itemKeyPrefix = "item:"
@@ -188,14 +197,17 @@ func itemBrief(g *taskgraph.Graph, n *taskgraph.Node, ref string, it ItemInfo) s
 		b.WriteString("\n\nThe step, as your parent's plan has it:\n\n" + planfile.Section(g, n.ID))
 	}
 	b.WriteString("\nWhat you do:\n- Read it first (a file with read, a link with the tools you have), then answer the person's questions about it.\n")
-	if it.Produced() {
-		b.WriteString("- Asked to change it, change it in place: edit the file (and render it again if it is made from another, a mockup from its HTML), " +
-			"then say in a line or two what changed. That is its new version.\n")
+	if strings.Contains(ref, "://") {
+		b.WriteString("- It is a link: you cannot change it. Asked to, say what you would change; your report takes it to your parent.\n")
 	} else {
-		b.WriteString("- Your parent did not write it, so you never edit it. Asked to change it, stage the change as a proposal: " +
-			"run dunctl propose with the changed text (--name the file, --text the new content), --use, --why, --tldr and --risks. " +
-			"It goes to your parent, which proposes it to the person; tell them so.\n")
+		b.WriteString("- Asked to change it, change it yourself, in place: the person's request in this chat is their approval for this file alone. " +
+			"Edit it with write, never with a shell command (and render it again if it is made from another, a mockup from its HTML), " +
+			"then say in a line or two what changed. That is its new version; your parent is told.\n" +
+			"- If it changed since you read it (your parent or the person wrote it meanwhile), write refuses: read it again and make the change on the new text, never over it.\n")
 	}
+	b.WriteString("- Anything beyond this file (another file, or an act that cannot be undone: publish, send, delete) you never do. " +
+		"Stage it as a proposal: run dunctl propose with the change (--name the file, --text the new content), --use, --why, --tldr and --risks. " +
+		"It goes to your parent, which proposes it to the person; tell them so.\n")
 	b.WriteString(askParentLine)
 	b.WriteString("- " + withPerson)
 	b.WriteString("- Your replies go to the person, not to your parent. When the discussion ends, your reply then is your report to your parent: " +
@@ -219,4 +231,61 @@ const askParentLine = "- Asked why your parent did something (chose X, wrote it 
 func stepHasItems(n *taskgraph.Node) bool {
 	return len(planfile.Files(n)) > 0 || planfile.Meta(n, planfile.MetaArtifact) != "" || n.Result != "" ||
 		planfile.Delegate(n) != "" || strings.HasPrefix(n.Owner, "child ") || len(planfile.XNeeds(n)) > 0
+}
+
+// withItemGuard refuses an item discussion's write to its file when the
+// file changed since the discussion last read or wrote it: its parent or
+// the person wrote it meanwhile, and a write then would drop their
+// version (Carl 2026-12-27). The discussion reads it again and makes its
+// change on the new text. The version is the content's sum (fileSum),
+// taken on each read and each write of the file by this discussion; a
+// file not there yet takes any write. Only write is guarded: the brief
+// says to change the file with write, never a shell command.
+func withItemGuard(inner agent.ToolDispatcher, h *Harness) agent.ToolDispatcher {
+	return func(ctx context.Context, tc llm.ToolCall) (llm.ToolResult, error) {
+		sa := h.self
+		name := tc.Function.Name
+		if sa == nil || h.parent == nil || (name != toolWrite && name != "file_read" && name != toolRead) {
+			return inner(ctx, tc)
+		}
+		key, _ := sa.discussState()
+		ref := itemOf(key)
+		if ref == "" {
+			return inner(ctx, tc) // not an item's discussion
+		}
+		path := h.parent.itemPath(ref)
+		var a struct {
+			Path string `json:"path"`
+		}
+		if path == "" || json.Unmarshal([]byte(tc.Function.Arguments), &a) != nil || a.Path == "" {
+			return inner(ctx, tc)
+		}
+		abs := a.Path
+		if !filepath.IsAbs(abs) {
+			abs = filepath.Join(h.Workspace(), abs)
+		}
+		if filepath.Clean(abs) != filepath.Clean(path) {
+			return inner(ctx, tc)
+		}
+		if name == toolWrite {
+			sa.mu.Lock()
+			read := sa.itemRead
+			sa.mu.Unlock()
+			if now := fileSum(path); now != "" && now != read {
+				what := "it changed since you last read it: your parent or the person wrote it meanwhile"
+				if read == "" {
+					what = "you have not read it in this chat yet"
+				}
+				return llm.TextResult("ERROR: write refused: " + ref + ": " + what + ". Read it again, then make your change on the text it has now; never write over their version."), nil
+			}
+		}
+		out, err := inner(ctx, tc)
+		if err == nil && !strings.HasPrefix(out.Text, "ERROR") {
+			sum := fileSum(path)
+			sa.mu.Lock()
+			sa.itemRead = sum
+			sa.mu.Unlock()
+		}
+		return out, err
+	}
 }

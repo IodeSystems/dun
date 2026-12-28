@@ -11,6 +11,8 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/iodesystems/agentkit/agent"
+
+	"github.com/iodesystems/dun/proto"
 )
 
 // Resumed reports how many entries were restored from an existing session file.
@@ -63,7 +65,26 @@ func (h *Harness) History() []HistoryItem {
 		}
 		sa.mu.Unlock()
 	}
-	return attachEdits(withSpawns(historyItems(h.store.History(), h.clientNames(h.planPath())), spawns), h.store.edits())
+	return withBrief(h.cfg.Brief, attachEdits(withSpawns(historyItems(h.store.History(), h.clientNames(h.planPath())), spawns), h.store.edits()))
+}
+
+// withBrief puts a discussion's brief (Config.Brief, in its system prompt,
+// not its conversation) before its items, as a "brief" item: what a
+// client shows folded at the top of its chat. None for "".
+func withBrief(brief string, items []HistoryItem) []HistoryItem {
+	if strings.TrimSpace(brief) == "" {
+		return items
+	}
+	return append([]HistoryItem{{Kind: proto.NoticeBrief, Content: brief}}, items...)
+}
+
+// systemBriefOf is the brief a sub-agent's record says is in its system
+// prompt (agentRecord.SystemBrief), "" for any other session file.
+func systemBriefOf(sessionFile string) string {
+	if rec := loadAgentState(sessionFile); rec.SystemBrief {
+		return rec.Prompt
+	}
+	return ""
 }
 
 // RoundUsages is the saved cost of each model round in the conversation, in
@@ -96,7 +117,7 @@ func SessionHistory(sessionFile string) []HistoryItem {
 		return nil
 	}
 	plan := planFileOf(sessionFile)
-	return attachEdits(withSpawns(historyItems(st.History(), newClientNames(plan)), agentSpawns(sessionFile)), st.edits())
+	return withBrief(systemBriefOf(sessionFile), attachEdits(withSpawns(historyItems(st.History(), newClientNames(plan)), agentSpawns(sessionFile)), st.edits()))
 }
 
 // withSpawns names the child on each agent call that spawned one: the call

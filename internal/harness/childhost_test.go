@@ -28,6 +28,7 @@ type fakeHost struct {
 	ended  []string     // "<id> <reply>"
 	queued []string     // "<id> <msgID> <text>"
 	spend  []ChildSpend // aligned with ended
+	briefs []string     // "<id> <text>"
 }
 
 func (f *fakeHost) Wire(id string, _ *Config) {
@@ -59,6 +60,18 @@ func (f *fakeHost) QueuedEcho(id, msgID, text string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.queued = append(f.queued, id+" "+msgID+" "+text)
+}
+
+func (f *fakeHost) Brief(id, text string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.briefs = append(f.briefs, id+" "+text)
+}
+
+func (f *fakeHost) briefsSaid() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]string(nil), f.briefs...)
 }
 
 func (f *fakeHost) queuedEchoes() []string {

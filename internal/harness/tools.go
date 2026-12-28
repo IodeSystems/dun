@@ -247,7 +247,8 @@ func (h *Harness) rebuild() {
 		// write's node, as a whole write (outlinewrite.go)
 		dispatch = withNodeWrite(dispatch, h, ft)
 	}
-	dispatch = withEndable(dispatch, h) // End call: one call ends, the turn goes on (toolend.go)
+	dispatch = withItemGuard(dispatch, h) // an item discussion's write over a version it has not read (discussitem.go)
+	dispatch = withEndable(dispatch, h)   // End call: one call ends, the turn goes on (toolend.go)
 	dispatch = withToolEvents(dispatch, h)
 	dispatch = withLedger(dispatch, h)
 	dispatch = withCallInfo(dispatch, h)

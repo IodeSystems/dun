@@ -117,6 +117,10 @@ type ChildHost interface {
 	// id the queue carries it by, so a later Delivered names the same
 	// row. The continuation turn that takes it does not echo again.
 	QueuedEcho(id, msgID, text string)
+	// Brief is child id's brief, said once at its spawn before its first
+	// turn: a discussion's, which is in its system prompt, not its
+	// conversation (discuss.go). Its clients show it folded.
+	Brief(id, text string)
 }
 
 // Stop reasons, in a child's sidecar (agentRecord.Stop): what a restart of

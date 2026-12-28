@@ -603,6 +603,11 @@ type Queued struct {
 	Count int    `json:"count"`
 }
 
+// NoticeBrief is a Notification's kind for a sub-agent's brief that is
+// in its system prompt, not its conversation (a discussion's): said once
+// at its spawn, and as a history item of that kind on replay.
+const NoticeBrief = "brief"
+
 // Notification is a background note, or (kind "docs") what proactive search
 // surfaced.
 type Notification struct {

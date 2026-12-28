@@ -12707,3 +12707,65 @@ resource's tab"; docs/product.md "Every resource is a node".
 - **The desktop is unchanged**: its tile is resized by the person, and
   the resource and the chat fit one above the other.
 
+
+## A file's chat edits the file; a discussion's brief is its system prompt (Carl 2026-12-27)
+
+Carl, on the phone, in "Chat about 3col-mockup.html": "chatting has a
+large message that should be loaded as a part of its system prompt (and
+we should be able to see it, but collapsed)" and "the subagent doesn't
+think they can edit the file, super annoying". The chat had said it
+could not edit the file, "I stage changes as proposals", and sent a
+dark-theme change to its parent; nothing was written.
+
+- **What blocked the edit: the brief, one branch.** An item's discussion
+  had the write tool and no rule against the file. Its brief
+  (`harness/discussitem.go` `itemBrief`) told a referenced item's chat
+  (made "refers to": the parent only named it) "Your parent did not
+  write it, so you never edit it", and to stage every change with
+  `dunctl propose`. That branch is gone: either kind's brief says to
+  change the file itself with write. The person's request in the file's
+  own chat is their approval for that file alone (docs/product.md "The
+  file's own chat edits it").
+- **What stays proposed.** Another file, and an act that cannot be
+  undone (publish, send, delete): `dunctl propose` from an item
+  discussion still goes to the parent (`reviseToParent`), which proposes
+  it to the person. A propose of the item's own file is refused, naming
+  write: one way to change it.
+- **The parent hears of each version** as before (`noteItemChange`: the
+  file's sum changed over a run of the discussion; a wake when its step
+  is open, quiet otherwise).
+- **A stale write is refused** (`withItemGuard`, in the dispatch inside
+  the tool events, so the refusal shows as the call's result). The
+  engine keeps the file's sha256 as the discussion last read or wrote
+  it; a write when the disk's differs, or before any read, is refused:
+  "changed since you last read it: your parent or the person wrote it
+  meanwhile. Read it again, then make your change on the text it has
+  now". A missing file takes any write. Only write is guarded: a shell
+  command's edit is not seen, and the brief says not to use one.
+- **The brief is the system prompt's, for every discussion**
+  (`startDiscussion`: step, item, your ask, review). `Config.Brief` is
+  appended right after the sub-agent's core section (`profiles.go`
+  `system`), so it is in the fixed prefix and the same on every request;
+  a resume sets it again from the record (`agentRecord.SystemBrief`,
+  `Prompt`). The first message is `discussKickoff`, "[dun] The person
+  opened this chat.", a tagged line the desk draws quietly. The run
+  still starts at the spawn: the desk's Discuss with no words needs the
+  chat's opening lines.
+- **How the desk sees it: the session's first update, one way.** The
+  engine says it once at the spawn (`ChildHost.Brief`, a `brief`
+  notification on the child's session, kept in dund's log), and its
+  history leads with a `brief` item read from `agent.json`
+  (`History`, `SessionHistory`). The bridge sends both as a
+  `user_message_chunk` marked `_meta["dunacp/instructions"]: {kind:
+  "brief"}`, the mark a project's startup instructions carry; the desk
+  folds it to "Brief · N lines" (`SessionTile`), and does not fold the
+  first message as the parent's brief then. Not chosen: a `_dun/discuss`
+  answer field (the desk shows a sub-agent's chat opened from the side
+  bar too, which never asks discuss).
+- **Old discussions** (no `system_brief`) keep the brief as their first
+  message, folded as before; their resume adds nothing to the system
+  prompt.
+- **ux walks**: the scripted model reads the brief from the system
+  prompt's "# Your brief" (`tools/ux` `firstUser`), the kickoff is the
+  brief's turn (`briefTurn`), and `ux check` reads a transcript's brief
+  from its `agent.json` (`systemBrief`).

@@ -455,6 +455,8 @@ func replayItems(items []proto.HistoryItem, cwd string) []sdk.SessionUpdate {
 			it.Edits = argEdits(it.Tool, args[it.CallID], cwd)
 		}
 		switch it.Kind {
+		case proto.NoticeBrief:
+			out = append(out, briefUpdate(it.Content))
 		case "user":
 			out = append(out, sdk.UpdateUserMessageText(it.Content))
 		case "assistant":
@@ -470,6 +472,17 @@ func replayItems(items []proto.HistoryItem, cwd string) []sdk.SessionUpdate {
 		}
 	}
 	return out
+}
+
+// briefUpdate is a sub-agent's brief (a discussion's, in its system
+// prompt, not its conversation) as a user_message_chunk the desk folds:
+// its text marked _meta["dunacp/instructions"] {kind: "brief"}, the mark
+// a project's startup instructions carry (internal/acpgw projectsrun.go).
+// An editor that reads no _meta shows it as a message.
+func briefUpdate(text string) sdk.SessionUpdate {
+	b := sdk.TextBlock(text)
+	b.Text.Meta = sdk.Meta{"dunacp/instructions": json.RawMessage(`{"kind":"brief","from":"its parent"}`)}
+	return sdk.UpdateUserMessage(b)
 }
 
 // argEdits are the edits a file tool's arguments say it made: each {old,

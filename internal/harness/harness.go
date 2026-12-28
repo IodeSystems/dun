@@ -261,6 +261,12 @@ type Config struct {
 	// SystemNote is appended to the system prompt: what this run's caller
 	// expects (dun -p "task": an answer after a delimiter, answer.go).
 	SystemNote string
+	// Brief is a discussion's brief (discuss.go startDiscussion): what it
+	// discusses and its rules, in its system prompt after the child's core
+	// section, not in its conversation (Carl 2026-12-27). Fixed from its
+	// spawn (its record's Prompt), so the prompt's prefix stays
+	// cache-stable; its first message is discussKickoff.
+	Brief string
 	// NoDir is a session attached to no directory (dun --no-dir, nodir.go):
 	// no file tools, no rules, and no server that needs a project directory.
 	NoDir bool
