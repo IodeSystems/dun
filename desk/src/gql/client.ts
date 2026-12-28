@@ -140,6 +140,14 @@ export async function orOld<R>(host: string, typed: () => Promise<R>, old: () =>
   }
 }
 
+/**
+ * A number as a Long to send: a decimal string. gat v2.12.0 loses an
+ * int64's precision above 2^53 sent as a JSON number; a Long string is
+ * exact (docs/decisions.md "The op input guard"). Codegen types a Long
+ * input as a string, so tsc refuses a number.
+ */
+export const toLong = (n: number): string => String(Math.trunc(n));
+
 /** A Long (gat sends a Go int as a decimal string) as a number; null as undefined. */
 export const long = (v: string | number | null | undefined): number | undefined => (v == null ? undefined : Number(v));
 

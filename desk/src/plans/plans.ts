@@ -22,7 +22,7 @@
 import { useEffect, useSyncExternalStore } from "react";
 import { folderName, hostPath, sessionKey, setPlanTitle } from "../hosts";
 import { gwFetch } from "../net";
-import { GqlError, gql, long, orOld } from "../gql/client";
+import { GqlError, gql, long, orOld, toLong } from "../gql/client";
 import { AnswerPlanDocument, DiscussReviewDocument, WithdrawPlanDocument } from "../gql/graphql";
 import { track } from "../model/changes";
 import { followModel, onModelChange } from "../model/store";
@@ -968,15 +968,15 @@ function refusedOp(host: string, id: string, gone: string) {
 /** POST /plans/answer's body, as the mutation answerPlan takes it: the known fields only. */
 const answerInput = (b: AnswerBody) => ({
   id: b.id,
-  version: b.version,
+  version: b.version == null ? undefined : toLong(b.version),
   choice: b.choice,
-  pick: b.pick,
+  pick: b.pick == null ? undefined : toLong(b.pick),
   approve: b.approve,
   note: b.note,
   reject: b.reject,
   ask: b.ask,
   result: b.result,
-  items: b.items,
+  items: b.items?.map(toLong),
   report: b.report,
 });
 

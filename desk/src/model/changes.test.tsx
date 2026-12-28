@@ -224,7 +224,7 @@ describe("reading the model again", () => {
     expect(asked).toEqual([]);
     await readModel(H);
     await modelReconnected(H);
-    expect(asked).toEqual(["POST /h/laptop/api/graphql {}", 'POST /h/laptop/api/graphql {"since":7,"epoch":"e1"}']);
+    expect(asked).toEqual(["POST /h/laptop/api/graphql {}", 'POST /h/laptop/api/graphql {"since":"7","epoch":"e1"}']);
     expect(modelOf(H)!.seq).toBe(8);
     expect(modelOf(H)!.recs.get("s1")).toEqual(chat("s1", { state: "done" }, { version: 2 }));
   });

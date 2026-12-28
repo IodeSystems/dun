@@ -72,3 +72,34 @@ func TestLiveAsk_FormBrief(t *testing.T) {
 		t.Fatalf("none: %+v %+v", b, o)
 	}
 }
+
+// The mutation answerPlan takes result as a JSON value (not
+// json.RawMessage: apiguard_test.go), and the agent gets it as the
+// route's result would reach it.
+func TestLiveAsk_AnswerPlanResult(t *testing.T) {
+	_, hs := newTestServer(t)
+	d := dial(t, hs)
+	d.init()
+	sid := d.newSession()
+	d.request("session/prompt", prompt(sid, "askedit /tmp/x.txt"))
+	q, _ := d.until("the question", isMethod("session/request_permission"))
+	c, out := call(t, hs, "GET", "/plans", nil)
+	b, _ := json.Marshal(out)
+	var got struct {
+		Asks []askRow `json:"asks"`
+	}
+	if c != 200 || json.Unmarshal(b, &got) != nil || len(got.Asks) != 1 {
+		t.Fatalf("/plans: %d %s", c, b)
+	}
+	res := map[string]any{"outcome": map[string]any{"outcome": "selected", "optionId": "allow"}}
+	v := mustOp(t, hs, `mutation($b: dun_PlanAnswerInput!) { dun { v1 { answerPlan(body: $b) { sent } } } }`,
+		map[string]any{"b": map[string]any{"id": got.Asks[0].ID, "result": res}}, "answerPlan")
+	if string(v) != `{"sent":"answered"}` {
+		t.Fatalf("answerPlan: %s", v)
+	}
+	d.until("the chat's copy withdrawn", isFormFor(q.ID))
+	u, _ := d.until("the agent's answer", isMethod("session/update"))
+	if got := chunkText(u); got != "agent_message_chunk:answer:allow" {
+		t.Fatalf("the agent got: %s", got)
+	}
+}

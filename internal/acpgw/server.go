@@ -16,6 +16,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"runtime"
 	"strings"
@@ -131,10 +132,11 @@ type Server struct {
 	reports        *bugreport.Handler // the desk's bug reports and error logs (debugreport.go)
 	push           *pushHub           // Web Push to the person's devices (push.go)
 
-	routes      []hostRoute        // host-scoped routes (hosts.go)
-	api         http.Handler       // gat's routes under /api/ (api.go)
-	hostsMu     sync.RWMutex       // remotes and remoteNames (DELETE /hosts/<name> changes them)
-	remotes     map[string]*remote // the other hosts, by name (hosts.go)
+	routes      []hostRoute             // host-scoped routes (hosts.go)
+	api         http.Handler            // gat's routes under /api/ (api.go)
+	opInputs    map[string]reflect.Type // each op's input type, by op id (api.go register; apiguard_test.go)
+	hostsMu     sync.RWMutex            // remotes and remoteNames (DELETE /hosts/<name> changes them)
+	remotes     map[string]*remote      // the other hosts, by name (hosts.go)
 	remoteNames []string
 	// HostsPath is hosts.json's path: DELETE /hosts/<name> edits it. ""
 	// turns that off.

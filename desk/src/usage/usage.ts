@@ -9,7 +9,7 @@
 
 import { hostPath, sessionName } from "../hosts";
 import { gwFetch } from "../net";
-import { gql, orOld, routeShape } from "../gql/client";
+import { gql, orOld, routeShape, toLong } from "../gql/client";
 import { UsageChatDocument, UsagePeriodDocument, UsageRunDocument, UsageSessionDocument, UsageSpendDocument } from "../gql/graphql";
 
 /** One figure of the stats ledger, as /usage answers it. Optional fields
@@ -92,7 +92,7 @@ function usageOp(q: URLSearchParams): (host: string) => Promise<unknown> {
     case "session":
       return (h) => one(gql(h, UsageSessionDocument, { session: v("session") ?? "" }));
     case "run":
-      return (h) => one(gql(h, UsageRunDocument, { session: v("session") ?? "", turn: Number(v("turn")) || 0 }));
+      return (h) => one(gql(h, UsageRunDocument, { session: v("session") ?? "", turn: toLong(Number(v("turn")) || 0) }));
     case "period":
       return (h) => one(gql(h, UsagePeriodDocument, { since: v("since") ?? "", until: v("until") }));
     case "chat":

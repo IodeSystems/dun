@@ -17,7 +17,7 @@
 // host whose path serves /api/, else GET /model: the same answer.
 
 import { useEffect, useSyncExternalStore } from "react";
-import { apiAbsent, gql, NoAPI } from "../gql/client";
+import { apiAbsent, gql, NoAPI, toLong } from "../gql/client";
 import { ModelDocument, type ModelQuery, type ModelRecordFragment } from "../gql/graphql";
 import { hostPath } from "../hosts";
 import { gwFetch } from "../net";
@@ -199,7 +199,7 @@ export function readModel(host: string, fresh = false): Promise<void> {
 async function fetchModel(host: string, m: HostModel | undefined, q: string): Promise<Answer | undefined> {
   if (!apiAbsent(host)) {
     try {
-      const d = await gql(host, ModelDocument, m ? { since: m.seq, epoch: m.epoch } : {});
+      const d = await gql(host, ModelDocument, m ? { since: toLong(m.seq), epoch: m.epoch } : {});
       return d.dun.v1.model ? answerOfQuery(d.dun.v1.model) : undefined;
     } catch (e) {
       if (!(e instanceof NoAPI)) return undefined; // the host answered with an error, or was not reached

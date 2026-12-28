@@ -20,7 +20,7 @@
 // Once each: a delta by its seq (store.ts applyAnswer skips a stale one),
 // a trust event by its fields (trustNote), whichever path brought it.
 
-import { apiAbsent } from "../gql/client";
+import { apiAbsent, toLong } from "../gql/client";
 import { ModelDeltasDocument, TrustEventsDocument, type ModelDeltasSubscription } from "../gql/graphql";
 import { GqlSocket, hostSocketURL } from "../gql/ws";
 import type { DundStatus } from "../hosts";
@@ -136,7 +136,7 @@ function start(host: string) {
   if (h.sock || !m || apiAbsent(host)) return;
   const sock = new GqlSocket(hostSocketURL(host), () => down(host, sock));
   h.sock = sock;
-  sock.subscribe(ModelDeltasDocument, { since: m.seq, epoch: m.epoch }, {
+  sock.subscribe(ModelDeltasDocument, { since: toLong(m.seq), epoch: m.epoch }, {
     next: (d) => {
       const p = d.dun_v1_modelDeltas;
       if (p.setup) hooks.setup(host, setupOf(p.setup));

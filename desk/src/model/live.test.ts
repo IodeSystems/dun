@@ -124,7 +124,7 @@ describe("the subscriptions", () => {
     expect(wantsPushes(H)).toBe(true);
 
     ws.ready({ epoch: "e1", seq: 2, deltas: [{ seq: 2, put: rec("b") }] });
-    expect(ws.sub("dun_v1_modelDeltas").payload.variables).toEqual({ since: 1, epoch: "e1" });
+    expect(ws.sub("dun_v1_modelDeltas").payload.variables).toEqual({ since: "1", epoch: "e1" });
     await settle();
     expect(wantsPushes(H)).toBe(false);
     expect(asked).toEqual([false]);
@@ -144,7 +144,7 @@ describe("the subscriptions", () => {
     expect(wantsPushes(H)).toBe(true);
     await settle();
     expect(asked).toEqual([false, true]);
-    expect(calls.at(-1).body.variables).toEqual({ since: 3, epoch: "e1" });
+    expect(calls.at(-1).body.variables).toEqual({ since: "3", epoch: "e1" });
     await settle();
     expect(modelOf(H)!.seq).toBe(4);
     expect([...modelOf(H)!.recs.keys()].sort()).toEqual(["a", "b", "c", "d"]);
@@ -156,7 +156,7 @@ describe("the subscriptions", () => {
     expect(FakeWS.all).toHaveLength(2);
     const again = FakeWS.all[1];
     again.ready({ epoch: "e1", seq: 4, deltas: [{ seq: 4, put: rec("d") }] });
-    expect(again.sub("dun_v1_modelDeltas").payload.variables).toEqual({ since: 3, epoch: "e1" });
+    expect(again.sub("dun_v1_modelDeltas").payload.variables).toEqual({ since: "3", epoch: "e1" });
     expect(modelOf(H)!.seq).toBe(4);
     await settle();
     expect(asked).toEqual([false, true, false]);

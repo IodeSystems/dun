@@ -16,6 +16,7 @@ package acpgw
 import (
 	"context"
 	"net/http"
+	"reflect"
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/danielgtaylor/huma/v2/adapters/humago"
@@ -47,12 +48,8 @@ func (s *Server) newAPI() http.Handler {
 	// later version (RegisterHumaVersion) does not change what it reads.
 	g.VersionedOnly(true)
 
-	gat.Register(api, g, huma.Operation{
-		OperationID: "model",
-		Method:      http.MethodGet,
-		Path:        "/model",
-		Summary:     "The host's model: a snapshot, or the deltas after since in epoch (GET /model's answer).",
-	}, s.apiModel)
+	s.opInputs = map[string]reflect.Type{}
+	register(s, api, g, "model", http.MethodGet, "The host's model: a snapshot, or the deltas after since in epoch (GET /model's answer).", false, s.apiModel)
 	s.registerSubs(api, g) // apisubs.go: modelDeltas, trustEvents
 	s.registerOps(api, g)  // apiops.go: the mutations, and the reads the model will not hold
 

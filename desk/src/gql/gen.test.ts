@@ -32,7 +32,7 @@ async function generate(): Promise<string> {
     filename: "src/gql/graphql.ts",
     // documentMode string: a document is its text (TypedDocumentString),
     // so the desk's bundle needs no graphql runtime.
-    config: { useTypeImports: true, documentMode: "string", scalars: { Long: { input: "string | number", output: "string" }, JSON: "unknown" } },
+    config: { useTypeImports: true, documentMode: "string", scalars: { Long: { input: "string", output: "string" }, JSON: "unknown" } },
     plugins: [{ "typescript-operations": {} }, { "typed-document-node": {} }],
     pluginMap: { "typescript-operations": typescriptOperations, "typed-document-node": typedDocumentNode },
   });

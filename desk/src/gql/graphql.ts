@@ -16,13 +16,13 @@ export type Dun_PlanAnswerInput = {
   ask?: string | null | undefined;
   choice?: string | null | undefined;
   id: string;
-  items?: Array<string | number> | null | undefined;
+  items?: Array<string> | null | undefined;
   note?: string | null | undefined;
-  pick?: string | number | null | undefined;
+  pick?: string | null | undefined;
   reject?: boolean | null | undefined;
   report?: Dun_ReviewReportInput | null | undefined;
   result?: unknown;
-  version?: string | number | null | undefined;
+  version?: string | null | undefined;
 };
 
 export type Dun_ProposalWithdrawInput = {
@@ -66,7 +66,7 @@ export type Dun_UpdateActInput = {
 };
 
 export type ModelDeltasSubscriptionVariables = Exact<{
-  since?: string | number | null | undefined;
+  since?: string | null | undefined;
   epoch?: string | null | undefined;
 }>;
 
@@ -79,7 +79,7 @@ export type TrustEventsSubscriptionVariables = Exact<{ [key: string]: never; }>;
 export type TrustEventsSubscription = { dun_v1_trustEvents: { host: string, snapshot: unknown, event: { kind: string, at: string, ceremony: string | null, sub: string | null, name: string | null, keyId: string | null, request: string | null, detail: string | null } | null } };
 
 export type ModelQueryVariables = Exact<{
-  since?: string | number | null | undefined;
+  since?: string | null | undefined;
   epoch?: string | null | undefined;
 }>;
 
@@ -243,7 +243,7 @@ export type UsageSessionQuery = { dun: { v1: { usageSession: { session: string |
 
 export type UsageRunQueryVariables = Exact<{
   session: string;
-  turn: string | number;
+  turn: string;
 }>;
 
 
