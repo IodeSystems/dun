@@ -1,0 +1,307 @@
+name: coordinators-and-asks
+kind: structure
+title: "Agents, coordinators and asks: today, and the one-dot model (proposal)"
+summary: >-
+  Today (current): a sub-agent is a harness in its parent's engine, hosted
+  as session S.n under dund; a plan owner (delegate: spawn) is a dund
+  session of its own; a plan is one per session (<id>.plan.json); Your asks
+  are dund's, each with its session; a step may need another plan's step;
+  MCP servers are shared through dund's gateway. The proposal (added,
+  changed; docs/notes/coordinators-and-asks.md, Carl 2026-12-28): one agent
+  kind, owned by its launcher; a coordinator is a root session, several
+  run; the root of all plans is a flat list of asks, each belonging to one
+  root session; a plan is a DAG from asks, a node with one owner, shared
+  between asks. The rule: read, block yourself and message anywhere;
+  change only yourself and your direct children; anything else goes
+  through the common owner (the person, across coordinators). Increments
+  1 to 6, each a working system.
+
+nodes:
+  # ---- today: agents
+  - id: subAgent
+    kind: service
+    status: changed
+    phase: "5"
+    group: "Agents"
+    title: "Sub-agent: a harness in its parent's engine"
+    summary: >-
+      Started by spawnAgentFor from a step or a brief; under dund hosted as
+      session S.n (childConfig wires it to the child host). No engine of its
+      own; it cannot launch sub-agents. Phase 5: one agent kind with a
+      session; its owner's grants (tools a subset, sandbox no looser)
+      recorded and applied.
+    source:
+      - {file: internal/harness/subagent.go, symbol: spawnAgentFor}
+      - {file: internal/harness/subagent.go, symbol: childConfig}
+      - {file: internal/harness/childid.go, symbol: ChildSessionID}
+      - {file: internal/harness/subagent.go, symbol: isChild}
+    artifacts:
+      - {type: doc, target: "docs/sessions.md#sub-agents-are-sessions", title: "docs/sessions.md: Sub-agents are sessions",
+         relevance: "a sub-agent is a session in name: id, log, row, its own approvals", implies: "one agent kind is mostly there; what differs is the engine and the launch rule"}
+      - {type: doc, target: "docs/notes/coordinators-and-asks.md#the-model-proposed", title: "The model (proposed): Agent",
+         relevance: "Carl: a subagent behaves JUST LIKE a session, owned by its launcher", implies: "grants and owner-first routing apply to both launch paths"}
+  - id: planOwner
+    kind: service
+    status: changed
+    phase: "4"
+    group: "Agents"
+    title: "Plan owner: delegate: spawn, a dund session of its own"
+    summary: "dund starts it for a delegated step and records its spawner (SpawnedBy). Today it is a root to dund: its proposals and asks reach the person directly. Phase 4: they go to its spawner first."
+    source:
+      - {file: internal/dund/planowners.go, symbol: spawnOwner}
+      - {file: internal/dund/service.go, text: "SpawnedBy string"}
+    artifacts:
+      - {type: doc, target: "docs/notes/coordinators-and-asks.md#today-devf711ca47", title: "Today: a plan owner",
+         relevance: "the one child whose asks skip its owner", implies: "owner-first routing changes this path; the in-process path already routes to the parent"}
+  - id: childPropose
+    kind: service
+    status: current
+    group: "Agents"
+    title: "A sub-agent's propose is refused; its ask goes to its parent"
+    summary: "errChildPropose: the child reports, the parent proposes. askNodeLink is nil for a child: its dunctl ask is a notice at the parent."
+    source:
+      - {file: internal/harness/propose.go, symbol: errChildPropose}
+      - {file: internal/harness/askctl.go, symbol: askNodeLink}
+    artifacts:
+      - {type: doc, target: "docs/asks.md#owners-hear-of-changes-children-ask-parents", title: "docs/asks.md: children ask parents",
+         relevance: "in-process children already send asks to their parent, not the person", implies: "the proposal generalizes it; it does not invent it"}
+  - id: tell
+    kind: service
+    status: changed
+    phase: "3"
+    group: "Agents"
+    title: "agent tell: a message to the agent's own children"
+    summary: "dunctl's one message verb; a child reaches its parent by dunctl ask. Phase 3: a message to any agent by address, anywhere in the tree; a message is not a change."
+    source:
+      - {file: internal/ctl/cli.go, text: 'Method: "agent.tell"'}
+    artifacts:
+      - {type: doc, target: "docs/notes/coordinators-and-asks.md#the-governing-rule-one-dot", title: "The governing rule: Message",
+         relevance: "Carl: we can send messages anywhere in the tree", implies: "the receiver decides; it changes only what the change rule lets it"}
+
+  # ---- today: plans and asks
+  - id: sessionPlan
+    kind: store
+    status: changed
+    phase: "1"
+    group: "Plans and asks"
+    title: "A plan per session: <id>.plan.json"
+    summary: "plansvc's DirStore keys a plan by session id; dund reads every session's (PlansOf). Phase 1: a node may name the asks it serves and its owner; the session-keyed file stays until nothing reads it."
+    source:
+      - {file: internal/plansvc/store.go, symbol: DirStore}
+      - {file: internal/dund/planneeds.go, symbol: PlansOf}
+    artifacts:
+      - {type: doc, target: "docs/product.md#model", title: "docs/product.md Model: a chat's root is a session: one ask",
+         relevance: "today's key: the session is the ask", implies: "Carl: plans cannot be based on directory or root session, but on ask"}
+  - id: xneeds
+    kind: service
+    status: changed
+    phase: "2"
+    group: "Plans and asks"
+    title: "Needs on another plan's step: <plan>#<step>"
+    summary: "dund resolves them across the person's plans (planRefs) and tells the engine when the step moves. So a step already waits on another coordinator's step. Phase 2: a need on an ask too; a cancel tells waiters as a move does."
+    source:
+      - {file: internal/dund/planneeds.go, symbol: planRefs}
+      - {file: internal/harness/xneeds.go, symbol: PlanRefsLink}
+    artifacts:
+      - {type: doc, target: "docs/sessions.md#plans-that-need-other-plans", title: "docs/sessions.md: Plans that need other plans",
+         relevance: "block yourself, as built for steps", implies: "no grant is needed: it changes only the waiter's node"}
+  - id: yourAsks
+    kind: store
+    status: changed
+    phase: "1"
+    group: "Plans and asks"
+    title: "Your asks: dund's items, each with its session and chain"
+    summary: "internal/yourasks Store; each item's Who names its session and chain; the desk lists every session's. Phase 1: grows into the ask list, each ask with its root session."
+    source:
+      - {file: internal/yourasks/yourasks.go, symbol: Store}
+      - {file: internal/yourasks/yourasks.go, symbol: Who}
+      - {file: internal/dund/yourasks.go, symbol: yoursRecord}
+    artifacts:
+      - {type: doc, target: "docs/asks.md#your-questions-and-requests-the-other-direction-carl-2026-12-18", title: "docs/asks.md: Your questions and requests",
+         relevance: "the person's asks, tracked across sessions", implies: "the flat list of asks starts here, not as a new store"}
+  - id: mcpShare
+    kind: service
+    status: current
+    group: "Plans and asks"
+    title: "Shared MCP servers through dund's gateway"
+    summary: "One connection per resolved spec for every session and sub-agent (instance shared, the default)."
+    source:
+      - {file: internal/dund/mcpgw.go, symbol: mcpShare}
+    artifacts:
+      - {type: doc, target: "docs/mcp-and-tools.md#one-connection-per-server-dunds-gateway-2026-11-06", title: "docs/mcp-and-tools.md: One connection per server",
+         relevance: "what a sub-agent as a session would cost in MCP connections", implies: "none extra; the cost of an engine per agent is its RSS, about 30-34 MB"}
+
+  # ---- proposed
+  - id: coordinator
+    kind: service
+    status: added
+    phase: "1"
+    group: "Proposed"
+    title: "Coordinator: a root session; several run"
+    summary: "The person's session. Owns the asks made in it and their plans' root nodes. Reads every coordinator's asks."
+    artifacts:
+      - {type: doc, target: "docs/notes/coordinators-and-asks.md#carls-words-2026-12-28", title: "Carl 2026-12-28",
+         relevance: "I don't see the big issue with having two; an ask is tied to a root session", implies: "no single coordinator; across coordinators the common owner is the person"}
+  - id: askList
+    kind: store
+    status: added
+    phase: "1"
+    group: "Proposed"
+    title: "The ask list: flat, every coordinator's"
+    summary: "Each ask: the person's words, its root session (owner), its state, its check node. Read by all; changed only by its coordinator."
+    artifacts:
+      - {type: doc, target: "docs/notes/coordinators-and-asks.md#the-model-proposed", title: "The model (proposed): Ask",
+         relevance: "the root of all plans is a flat list of asks", implies: "the folder is not a key; grouping on the desk is by ask"}
+  - id: dag
+    kind: store
+    status: added
+    phase: "1"
+    group: "Proposed"
+    title: "The plan: a DAG from asks, a node with one owner"
+    summary: "Nodes are steps and sub-asks; each names its owner and the asks it serves. A shared node serves several; its questions go to its owner and name every ask."
+    artifacts:
+      - {type: doc, target: "docs/notes/coordinators-and-asks.md#the-model-proposed", title: "The model (proposed): Plan",
+         relevance: "disjoint asks may find themselves in a shared dag", implies: "a shared node's owner cannot answer for another ask"}
+  - id: changeRule
+    kind: service
+    status: added
+    phase: "2"
+    group: "Proposed"
+    title: "The change rule: yourself and your direct children"
+    summary: "dund checks every plan edit: the editor is the node's owner or its owner's parent, else refused with 'message the owner'. Waiting on a node gives no say over it."
+    artifacts:
+      - {type: doc, target: "docs/notes/coordinators-and-asks.md#the-governing-rule-one-dot", title: "The governing rule: one dot",
+         relevance: "Carl: you cannot modify your neighbors, but your parent can modify their children", implies: "a sibling's change goes through the common owner; between coordinators, the person"}
+  - id: ownerFirst
+    kind: service
+    status: added
+    phase: "4"
+    group: "Proposed"
+    title: "Owner first: a child's asks and proposals"
+    summary: "The owner answers, refuses, sends back to revise, or forwards. It never approves an irreversible act: that is forwarded to the person."
+    artifacts:
+      - {type: doc, target: "docs/notes/coordinators-and-asks.md#the-model-proposed", title: "The model (proposed): Agent and approvals",
+         relevance: "the launcher is in charge of its approvals, asks and proposals", implies: "AGENTS.md: approvals are the person's; dund refuses an owner's approve of one"}
+  - id: person
+    kind: component
+    status: changed
+    phase: "4"
+    group: "Proposed"
+    title: "What reaches the person"
+    summary: "Today: every root's and plan owner's asks and proposals, and every agent's tool approvals. Proposed: what owners forward, their coordinators' own questions, every irreversible approval. They open and message any agent; its owner is told."
+    source:
+      - {file: internal/harness/propose.go, text: "link.AskPerson(ctx, ask)"}
+    artifacts:
+      - {type: doc, target: "docs/product.md#what-waits-on-the-person", title: "docs/product.md: What waits on the person",
+         relevance: "sizes and blocking stay", implies: "fewer items: owners filter, never for irreversible acts"}
+
+  # ---- increments
+  - id: inc0
+    kind: service
+    status: added
+    phase: "0"
+    group: Increments
+    title: "0: this note and graph"
+    summary: "On approval, product.md Model replaced by the note's model."
+    artifacts:
+      - {type: doc, target: "docs/notes/coordinators-and-asks.md#increments-new-beside-old", title: "Increments",
+         relevance: "graph before change", implies: "no code before Carl marks it up"}
+  - id: inc1
+    kind: service
+    status: added
+    phase: "1"
+    group: Increments
+    title: "1: asks as a list, beside session plans"
+    summary: "Your asks gain their root session as owner; nodes may name asks and owner. Nothing reads the new fields."
+    artifacts:
+      - {type: doc, target: "docs/notes/coordinators-and-asks.md#increments-new-beside-old", title: "Increments",
+         relevance: "new beside old", implies: "an old engine ignores the new fields"}
+  - id: inc2
+    kind: service
+    status: added
+    phase: "2"
+    group: Increments
+    title: "2: the change rule; needs on asks"
+    summary: "dund checks the owner on plan edits; a need may name an ask; a cancel tells waiters."
+    artifacts:
+      - {type: doc, target: "docs/notes/coordinators-and-asks.md#increments-new-beside-old", title: "Increments",
+         relevance: "the first refusal", implies: "the refusal says whom to message"}
+  - id: inc3
+    kind: service
+    status: added
+    phase: "3"
+    group: Increments
+    title: "3: messages by address"
+    summary: "Any agent to any agent; the person's message to a child tells its owner."
+    artifacts:
+      - {type: doc, target: "docs/notes/coordinators-and-asks.md#increments-new-beside-old", title: "Increments",
+         relevance: "message is open", implies: "a message changes nothing by itself"}
+  - id: inc4
+    kind: service
+    status: added
+    phase: "4"
+    group: Increments
+    title: "4: owner first for plan owners"
+    summary: "A plan owner's asks and proposals go to its spawner, which answers, refuses, revises or forwards."
+    artifacts:
+      - {type: doc, target: "docs/notes/coordinators-and-asks.md#increments-new-beside-old", title: "Increments",
+         relevance: "the routing change", implies: "irreversible approvals still reach the person"}
+  - id: inc5
+    kind: service
+    status: added
+    phase: "5"
+    group: Increments
+    title: "5: one agent kind, grants applied"
+    summary: "Tools a subset of the owner's, sandbox no looser, recorded and applied on both launch paths."
+    artifacts:
+      - {type: doc, target: "docs/notes/coordinators-and-asks.md#increments-new-beside-old", title: "Increments",
+         relevance: "one way per concept", implies: "one launch path in the end; the in-process one stays until then"}
+  - id: inc6
+    kind: service
+    status: added
+    phase: "6"
+    group: Increments
+    title: "6: handover and cancel with shared nodes"
+    summary: "After Carl answers the open questions."
+    artifacts:
+      - {type: doc, target: "docs/notes/coordinators-and-asks.md#open-questions-for-carl", title: "Open questions for Carl",
+         relevance: "handover and cancel are his calls", implies: "not built before his answer"}
+
+edges:
+  - from: xneeds
+    to: sessionPlan
+    kind: reads
+    status: current
+    wire:
+      - {file: internal/dund/planneeds.go, text: "plansvc.ReadFile(harness.PlanFile(harness.SessionFile(ses.workspace, ses.id)))"}
+  - from: planOwner
+    to: person
+    kind: calls
+    status: removed
+    phase: "4"
+    wire:
+      - {file: internal/dund/planowners.go, text: "func (s *Service) spawnOwner("}
+      - {file: internal/harness/propose.go, text: "link.AskPerson(ctx, ask)"}
+  - from: tell
+    to: subAgent
+    kind: calls
+    status: current
+    wire:
+      - {file: internal/ctl/cli.go, text: 'Method: "agent.tell"'}
+      - {file: internal/harness/ctl.go, text: 'srv.Handle("agent.tell"'}
+  - {from: coordinator, to: askList, kind: uses, status: added, phase: "1"}
+  - {from: yourAsks, to: askList, kind: uses, status: added, phase: "1"}
+  - {from: askList, to: dag, kind: uses, status: added, phase: "1"}
+  - {from: sessionPlan, to: dag, kind: uses, status: added, phase: "1"}
+  - {from: changeRule, to: dag, kind: reads, status: added, phase: "2"}
+  - {from: xneeds, to: askList, kind: reads, status: added, phase: "2"}
+  - {from: planOwner, to: ownerFirst, kind: calls, status: added, phase: "4"}
+  - {from: subAgent, to: ownerFirst, kind: calls, status: added, phase: "4"}
+  - {from: ownerFirst, to: person, kind: calls, status: added, phase: "4"}
+  - {from: coordinator, to: person, kind: calls, status: added, phase: "4"}
+  - {from: inc1, to: askList, kind: uses, status: added, phase: "1"}
+  - {from: inc2, to: changeRule, kind: uses, status: added, phase: "2"}
+  - {from: inc3, to: tell, kind: uses, status: added, phase: "3"}
+  - {from: inc4, to: ownerFirst, kind: uses, status: added, phase: "4"}
+  - {from: inc5, to: subAgent, kind: uses, status: added, phase: "5"}
+  - {from: inc6, to: dag, kind: uses, status: added, phase: "6"}
