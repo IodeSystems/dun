@@ -13,7 +13,7 @@ import { Approve } from "./Approve";
 import { passkeysHere, passkeyWords } from "./passkey";
 import { SysError } from "./syscalls";
 import { systemColour } from "../shell/origin";
-import { joinLink, labelOf } from "../shell/systems";
+import { joinLink, systemAt } from "../shell/systems";
 import { fromB64url } from "./bytes";
 import { claim, issue, WrongCodeError, type Issued } from "./pair";
 import { checkInvite, redeem, type Admission as AdmissionInfo, type RelayUser } from "./admit";
@@ -446,20 +446,25 @@ function MakeSystem({ joinOnly = false }: { joinOnly?: boolean }) {
 }
 
 /**
- * Add a device's way in: one link (this system's own address with the code
+ * Add a device's way in: one link (the system's own address with the code
  * in the fragment, which no server sees), its QR, and the address and the
- * code apart for typing. The code works once, briefly, and the person
- * approves the device here when it arrives.
+ * code apart for typing. The same on every page: the system's address
+ * comes from its label and its relay (systemAt), not from this page's. The
+ * code works once, briefly, and the person approves the device here when
+ * it arrives.
  */
 export function DeviceLink({ code }: { code: string }) {
-  // A gateway's own address (no system's origin) has no link: the address and the code only.
-  const link = labelOf(location.origin) ? joinLink(location.origin, code) : "";
+  const label = app.useHostless((s) => s.relaySys);
+  const relay = app.useHostless((s) => s.sys?.relay ?? "");
+  const origin = systemAt(label, relay);
+  const link = origin ? joinLink(origin, code) : "";
   const [copied, setCopied] = useState(false);
   if (!link)
     return (
       <>
+        <p className="small">{label ? `This system's relay is at an IP address (${relay}), so the system has no address of its own and there is no link.` : "This page has not opened its system yet, so there is no link."} On the new device, open this address:</p>
         <p className="sysPlain mono" aria-label="The address to open">
-          {location.origin}
+          {relay || location.origin}
         </p>
         <p className="small">then choose Join with a code, and type:</p>
         <p className="sysPlain mono" aria-label="The code">
@@ -469,6 +474,7 @@ export function DeviceLink({ code }: { code: string }) {
     );
   return (
     <>
+      <p className="small">On the new device, open this link, or scan it:</p>
       <p className="sysPlain mono" aria-label="The link to open">
         {link}
       </p>
@@ -487,7 +493,7 @@ export function DeviceLink({ code }: { code: string }) {
       <div className="sysQR" aria-label="The link's QR code" dangerouslySetInnerHTML={{ __html: renderSVG(link, { ecc: "M", border: 2 }) }} />
       <p className="small">Or open the address and type the code:</p>
       <p className="sysPlain mono" aria-label="The address to open">
-        {location.origin}
+        {origin}
       </p>
       <p className="sysPlain mono" aria-label="The code">
         {code}
@@ -881,7 +887,7 @@ function AddByCode({ kind, close, replaces }: { kind: "host" | "device"; close: 
           {!iss && <p className="muted">Asking the relay for a code…</p>}
           {iss && (
             <>
-              <p className="small">{replaces ? `On ${replaces}, run one of these (it joins the system again as a new host; then remove the old entry):` : kind === "host" ? "On the machine to add, run:" : labelOf(location.origin) ? "On the new device, open this link, or scan it:" : "On the new device, open this address:"}</p>
+              {(replaces || kind === "host") && <p className="small">{replaces ? `On ${replaces}, run one of these (it joins the system again as a new host; then remove the old entry):` : "On the machine to add, run:"}</p>}
               {replaces ? (
                 repairLines(iss.code, origin).map((c) => <CommandBlock key={c.line} c={c} />)
               ) : kind === "host" ? (

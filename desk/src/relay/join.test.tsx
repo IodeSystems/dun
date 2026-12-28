@@ -316,7 +316,8 @@ describe("Join one I have: from the switcher and from the landing page", () => {
     await click("Join one I have");
     await type("#joinName", "Personal");
     for (const [link, code, says] of [
-      ["https://evil.example/#join=" + CODE, "", "not a system's address"],
+      ["https://evil.example/#join=" + CODE, "", "That is the app's address. Open Add a device on a device already in the system"],
+      ["beta.dun.example", CODE, "That is the app's address"], // the apex and a code: no lookup at the relay
       [OTHER_URL, "", "The code too"],
       [OTHER_URL, "guitar orbit", "A code is a number and three words"],
       [`${OTHER_URL}/?join=${CODE}`, "", "The code too"], // a query is not where a code goes
@@ -329,5 +330,6 @@ describe("Join one I have: from the switcher and from the landing page", () => {
     }
     expect(went).toEqual([]);
     expect(systems.known()).toEqual([]);
+    await codeNowhere(); // the apex's refusal asked the relay nothing
   });
 });

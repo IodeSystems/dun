@@ -75,10 +75,40 @@ export function labelOf(url: string): string {
   }
 }
 
+/** Why an address is not a system's own, and where the person finds it. */
+function notSystem(url: string): string {
+  const how = "Open Add a device on a device already in the system: its link or QR has the system's address.";
+  try {
+    const u = new URL(url);
+    if (u.protocol === "https:" || u.protocol === "http:") return placeOf({ hostname: u.hostname, host: u.host }).kind === "apex" ? `That is the app's address. ${how}` : `That is a machine's own address, not the system's. ${how}`;
+  } catch {
+    // below
+  }
+  return `That is not a system's address. ${how}`;
+}
+
+/**
+ * A system's own origin, from its label and its relay's address: the
+ * relay serves each system at <label>.<its host> (internal/relay
+ * systemOrigin, /relay/info system_origin). "" when the relay is at an IP
+ * address, which has no names under it.
+ */
+export function systemAt(label: string, relay: string): string {
+  if (!LABEL.test(label)) return "";
+  try {
+    const u = new URL(relay);
+    if (u.protocol !== "https:" && u.protocol !== "http:") return "";
+    const p = placeOf({ hostname: u.hostname, host: u.host });
+    return p.kind === "plain" ? "" : systemOrigin(label, p.apex, u.protocol);
+  } catch {
+    return "";
+  }
+}
+
 /** Keeps another system here by name (an address already kept is renamed). Not this page's own. */
 export function remember(name: string, url: string) {
   const label = labelOf(url);
-  if (!label) throw new Error("That is not a system's address: it looks like https://<32 hex>.<the app's address>.");
+  if (!label) throw new Error(notSystem(url));
   const here = placeOf();
   if (here.kind === "system" && here.label === label) throw new Error("That is this system's own address.");
   const origin = new URL(url).origin;
@@ -191,7 +221,8 @@ export function parseJoin(link: string, code = "", protocol = typeof location !=
   } catch {
     return { error: "That is not an address." };
   }
-  if (!labelOf(u.href)) return { error: "That is not a system's address: it looks like https://<32 hex>.<the app's address>." };
+  // No lookup of a nameplate's system at the relay (docs/decisions.md "Joining from the app's address").
+  if (!labelOf(u.href)) return { error: notSystem(u.href) };
   const given = code.trim() ? joinCode(code) : null;
   if (code.trim() && !given) return { error: "A code is a number and three words, e.g. 7-guitar-orbit-velvet." };
   const inLink = new URLSearchParams(u.hash.replace(/^#/, "")).get("join");

@@ -795,6 +795,22 @@ not read), a log line, a request, or another origin's storage
 history may still list the link as first opened; the code in it is spent
 once used and expires in minutes either way.
 
+Joining from the app's address (2026-12-28, Carl: "Won't let me join the
+https://beta.dun.iodesystems.com"): people know the app's address, not
+the system's. Add a device shows the system's own link and QR on every
+page, the apex and a gateway's own address included: the system's
+origin is `<label>.<the host of its relay>` (`shell/systems.ts
+systemAt`, the desk's twin of the relay's `system_origin`), from the
+system's label and its relay's address. Only a relay at an IP address
+has no names under it: there the dialog says so, and shows the address
+and the code apart, as before. Join one I have refuses the app's
+address, with a code or without: "That is the app's address. Open Add a
+device on a device already in the system: its link or QR has the
+system's address." It does not ask the relay which system a nameplate is
+for: nameplates are small numbers in sequence, so such a lookup would
+list the labels of every system pairing now to anyone who counts, and
+it would send a part of the code from another origin.
+
 **The lock.** States (`app.ts HostlessState.lock.state`): `fresh` (made or
 joined in this tab: open until a reload), `locked`, `unlocking`, `open`,
 `none` (the hosts predate the unlock: as before). A locked page shows the

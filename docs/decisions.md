@@ -12992,3 +12992,26 @@ Carl: "setting agents.max in the system settings."
   session keeps its value. Re-reading per spawn was not done: every
   knob is read once (`Config.Nudges`), and one knob read two ways is a
   second path. In a running session, `/limits agents N`.
+
+## Joining from the app's address (Carl 2026-12-28)
+
+"Won't let me join the https://beta.dun.iodesystems.com due to the hex
+matcher?" Join one I have took only `https://<label>.<apex>`; people
+know the apex. And Add a device on a page off the system's origin (an
+apex that still keeps a system, a gateway's own address) showed that
+page's address and no QR: an address Join one I have refused.
+
+- **Add a device always shows the system's own address.** The desk has
+  the system's label and its relay's address; the origin is
+  `<label>.<the relay's host>` (`systemAt`), as the relay's
+  `/relay/info` `system_origin` says. The link and QR are the same on
+  every page. A relay at an IP address has none: the dialog says why and
+  shows the address and code apart.
+- **No nameplate-to-system lookup at the relay.** Nameplates are 1, 2,
+  3…: a lookup would list which systems are pairing now, by label, to
+  anyone. On an open relay the relay does not know a nameplate's system
+  at all, so it would have to be told. And the nameplate would leave
+  another origin. The apex is refused in plain words instead: open Add
+  a device on a device already in the system; its link or QR has the
+  system's address.
+- **Error words name what to paste**, never "<32 hex>".
