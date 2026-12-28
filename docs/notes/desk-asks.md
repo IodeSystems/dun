@@ -389,7 +389,10 @@ phase b's folder groups and the setting below, which are gone.
   session has no row there), Pinned (every favorite, in its order),
   Working and Waiting on others (Active's rows that do not need the
   person, split by whether each waits on another; one count for both),
-  then Recent's pane.
+  then Recent's pane. Since 2026-12-27 Recent is per section: `recentOf`,
+  a "Recent (N)" line under Needs you, Working and Waiting on others,
+  each opening that section's Recent window (docs/decisions.md "Recent
+  per section: a line and a window").
 - Waits on another: the ask layer's wait (plans/askwait.ts `askWait`,
   `on: "node"`) for an ask whose own run is not working, else dund's
   plan `waitingOn`. Its words: "waiting on fix-login". While the bar is
@@ -499,7 +502,9 @@ Recent").
   heading (on: a quiet Active line above the folders); sorted again only
   at rest. An answer from the queue or a proposal's card brings its
   ask's session back to Active (plans.ts askUsed). docs/decisions.md
-  "Recent is a pane with a search".
+  "Recent is a pane with a search". Replaced 2026-12-27 by a Recent (N)
+  line per section and a window per section (Carl: "recent isn't
+  global"; docs/decisions.md "Recent per section: a line and a window").
 - Proof, added: nav/tiers.test.tsx (the sorts, held under the pointer,
   the grouped pane at rest, an answer by ask id), nav/seen.test.ts,
   nav/model.test.ts, nav/grouped.test.tsx; baseproof*.test.tsx search

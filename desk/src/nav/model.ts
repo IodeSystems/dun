@@ -98,7 +98,7 @@ export interface NavModel {
   rest: NavSession[]; // the rest, Active's and Recent's (tiered), newest first: neither waiting nor pinned nor nested, the closed ones among them
   every: NavSession[]; // every session the sections hold, and the sub-agents nested in them: a host's window lists its host's
   subsOf: Record<string, NavSession[]>; // by a row's key: the sub-agent sessions nested under it (tree.ts), not in a section of their own
-  all: number; // every session known (the desk's, the hosts' logs, the favorites): "All sessions · N"
+  all: number; // every session known (the desk's, the hosts' logs, the favorites): none, "No sessions yet" and no Recent (N) lines
   spent: string; // today's spend, the last line's ("$6.05"); "" when nothing is known (todaySpend)
   scheduled: NavLoop[]; // the hosts' loops, as each host sent them (soonest first)
   jobs: NavJob[]; // running background jobs
@@ -524,8 +524,8 @@ export function tiered(m: Pick<NavModel, "waiting" | "rest">, o: TierOpts = {}):
 }
 
 /**
- * Whether the side bar's search q finds row n (Recent's pane, a search over
- * the bar's rows): in its title or its line (shown, the ask layer's when it
+ * Whether a Recent window's search q finds row n (RecentWin.tsx, a search
+ * over that section's Recent): in its title or its line (shown, the ask layer's when it
  * has one), case aside, and with folders in its folder (name or path) too;
  * grouped (folders false) the folder is its group's header, so a title that
  * is only the folder's name is not searched. An empty q finds every row.

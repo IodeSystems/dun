@@ -93,12 +93,34 @@ person is, at any moment, of what is moving and what needs them.
      - Active has two sorts, the person's pick (Carl 2026-12-26): last
        seen (when the person last looked at the row) and last activity
        (when the session last did something).
-     - Recent is not a fold (Carl 2026-12-26: "No fold, pane and
-       search"): it is a pane to work in, the rest of the bar, scrolling
-       on its own, with a search over the bar's rows; whole, newest first by
-       last update or interaction, no cap. A row there opens, is
-       reviewed, is pinned, or is pulled back to Active (as the latest;
-       the oldest of Active's count goes to Recent).
+     - Recent is per section, not one pane (Carl 2026-12-27: "recent
+       isn't global, and searching for it is redundant with ctrl+k --
+       What I wanted was something like under each folding section, the
+       recent list, and it's not a list, but a "Recent (count)" and you
+       could click on it which would open a tab window with the recent in
+       a searchable manner under that section"). Needs you, Working and
+       Waiting on others each end with one line, "Recent (N)": N is that
+       section's whole Recent, no cap, and the line shows at 0 so its
+       place stays. Pinned has none. The bar has no Recent pane and no
+       search of its own; Ctrl+K is the search.
+     - A click on the line opens a tab window, "Needs you · Recent", with
+       a search at the right of its title line: that section's Recent,
+       newest first by last update or interaction, whole. The search
+       filters that window's rows by title, line or folder. A row there
+       opens, is pinned, or is pulled back (Pull back, at the right): to
+       Active as the latest, where it shows in its state's section,
+       Working or Waiting on others (Needs you holds only what waits on
+       the person); the oldest of Active's count goes to Recent.
+     - A row's Recent is the section it left: an answered ask cleared
+       from Needs you → Needs you's; a session done, closed or pushed
+       past Active's count from Working → Working's; a waiting row that
+       ended done → Waiting on others'. A pinned row counts in the
+       section of its state (needs you, waits on another, else Working),
+       so unpinned and cleared it goes to that one's Recent. Where the
+       desk has not seen the row leave a section (a reload, a row first
+       seen cleared), its state then decides: waiting on another →
+       Waiting on others', else Working's. Every row in Recent is in
+       exactly one section's Recent.
      - A row moves between the three only by being cleared, by needing
        the person, by Active's count, or by the person's act (pin, unpin,
        pull out). Within one, a state change changes its mark, not its
@@ -113,7 +135,8 @@ person is, at any moment, of what is moving and what needs them.
      never capped), **Pinned**, **Working** (dun's move: it
      runs, or is idle and waits on nothing), **Waiting on others** (it
      waits on another session, ask or step: "waiting on fix-login"),
-     then **Recent**. Working and Waiting on others are Active, split by
+     each of Needs you, Working and Waiting on others ending with its
+     "Recent (N)" line. Working and Waiting on others are Active, split by
      whose move it is, and share Active's one count. A row is in one
      section only; a pinned one that needs the person is in Pinned and
      in Needs you. A row changes section only when its state does (it

@@ -17,6 +17,7 @@ import * as wm from "../wm";
 import { resetFolds } from "./fold";
 import { setFavoritesForTest } from "./favorites";
 import { SideNav } from "./SideNav";
+import { RecentWin } from "./RecentWin";
 import { SideBarSettings } from "./SideBarSettings";
 import { ACTIVE_KEY, activeCount, activeSort, REST_MS, setActiveCount, setActiveSort, SORT_KEY, tiers } from "./tiers";
 import { markSeen, resetSeen } from "./seen";
@@ -59,21 +60,29 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-const names = (id: string) => [...el.querySelectorAll(`[data-sec="${id}"] .navLabel`)].map((e) => e.textContent);
+// The bar and Working's Recent window beside it (RecentWin.tsx): "recent" is that window's rows.
+const Bar = () => (
+  <>
+    <SideNav variant="rail" />
+    <RecentWin section="working" />
+  </>
+);
+const sel = (id: string) => (id === "recent" ? '[data-sec="recent-working"]' : `[data-sec="${id}"]`);
+const names = (id: string) => [...el.querySelectorAll(`${sel(id)} .navLabel`)].map((e) => e.textContent);
 const body = () => el.querySelector<HTMLElement>(".navBody")!;
 const pointer = (type: "pointerover" | "pointerout") => act(() => void body().dispatchEvent(new PointerEvent(type, { bubbles: true })));
 
 describe("Pinned, active, recent, drawn", () => {
   it("Active holds the latest, Active's count of them; Recent the rest", () => {
     desk();
-    act(() => root.render(<SideNav variant="rail" />));
+    act(() => root.render(<Bar />));
     expect(names("working")).toEqual(["a", "b"]);
     expect(names("recent")).toEqual(["c"]);
   });
 
   it("a row cleared while the bar is in use keeps its place, marked; it goes to Recent once the bar rests", () => {
     desk();
-    act(() => root.render(<SideNav variant="rail" />));
+    act(() => root.render(<Bar />));
     pointer("pointerover"); // the pointer is on the bar
     act(() => desk({ b: done }));
     expect(names("working")).toEqual(["a", "b"]); // under the finger: not moved
@@ -88,7 +97,7 @@ describe("Pinned, active, recent, drawn", () => {
 
   it("the pointer back before the bar rests holds it again", () => {
     desk();
-    act(() => root.render(<SideNav variant="rail" />));
+    act(() => root.render(<Bar />));
     pointer("pointerover");
     act(() => desk({ b: done }));
     pointer("pointerout");
@@ -100,16 +109,16 @@ describe("Pinned, active, recent, drawn", () => {
 
   it("a cleared row drawn from rest is in Recent at once", () => {
     desk({ b: done });
-    act(() => root.render(<SideNav variant="rail" />));
+    act(() => root.render(<Bar />));
     expect(names("working")).toEqual(["a", "c"]);
     expect(names("recent")).toEqual(["b"]);
   });
 
   it("a row opened from Recent comes back to Active as the newest, at once; the oldest of the count goes to Recent at rest", () => {
     desk();
-    act(() => root.render(<SideNav variant="rail" />));
+    act(() => root.render(<Bar />));
     pointer("pointerover");
-    act(() => el.querySelector<HTMLButtonElement>('[data-sec="recent"] .navSess')!.click());
+    act(() => el.querySelector<HTMLButtonElement>('[data-sec="recent-working"] .navSess')!.click());
     expect(names("working")).toEqual(["c", "a", "b"]); // in use: c at the top, none pushed out under the finger
     pointer("pointerout");
     act(() => vi.advanceTimersByTime(REST_MS));
@@ -143,7 +152,7 @@ describe("Active's sort", () => {
 
   it("is last seen by default, a quiet word in Working's heading; a click picks last activity, kept in this browser, and again last seen", () => {
     desk();
-    act(() => root.render(<SideNav variant="rail" />));
+    act(() => root.render(<Bar />));
     expect(sortBtn().textContent).toBe("last seen");
     act(() => sortBtn().click());
     expect(sortBtn().textContent).toBe("last activity");
@@ -156,7 +165,7 @@ describe("Active's sort", () => {
   it("by last seen: a row the person looked at goes to Active's top once the bar rests, never under the pointer", () => {
     setActiveCount(3);
     desk();
-    act(() => root.render(<SideNav variant="rail" />));
+    act(() => root.render(<Bar />));
     expect(names("working")).toEqual(["a", "b", "c"]);
     pointer("pointerover");
     act(() => vi.advanceTimersByTime(1000));
@@ -173,7 +182,7 @@ describe("Active's sort", () => {
     const t0 = Date.now();
     setLoggedForTest(H, [log("a", t0 - 1000), log("b", t0 - 2000), log("c", t0 - 3000)]);
     desk();
-    act(() => root.render(<SideNav variant="rail" />));
+    act(() => root.render(<Bar />));
     expect(names("working")).toEqual(["a", "b", "c"]);
     pointer("pointerover");
     setLoggedForTest(H, [log("a", t0 - 1000), log("b", t0 - 2000), log("c", t0)]); // c did something
@@ -188,10 +197,10 @@ describe("Active's sort", () => {
 });
 
 describe("Recent, with the rows grouped by responsibility", () => {
-  it("a row cleared while the bar is in use stays in Working, marked; at rest it is in Recent's pane, its folder on its row", () => {
+  it("a row cleared while the bar is in use stays in Working, marked; at rest it is in Working's Recent, its folder on its row", () => {
     setActiveCount(3);
     desk();
-    act(() => root.render(<SideNav variant="rail" />));
+    act(() => root.render(<Bar />));
     expect(names("recent")).toEqual([]);
     pointer("pointerover");
     act(() => desk({ b: done }));
@@ -201,8 +210,8 @@ describe("Recent, with the rows grouped by responsibility", () => {
     act(() => vi.advanceTimersByTime(REST_MS));
     expect(names("working")).not.toContain("b");
     expect(names("recent")).toEqual(["b"]);
-    expect(el.querySelector('[data-sec="recent"] .navCtx')?.textContent).toBe("b");
-    expect(el.querySelector('[data-sec="recent"] .navState')?.textContent).toMatch(/^done/);
+    expect(el.querySelector('[data-sec="recent-working"] .navCtx')?.textContent).toBe("b");
+    expect(el.querySelector('[data-sec="recent-working"] .navState')?.textContent).toMatch(/^done/);
     expect(el.querySelector(".navPaneFolder, .navGroup")).toBeNull();
   });
 });
@@ -210,7 +219,7 @@ describe("Recent, with the rows grouped by responsibility", () => {
 describe("an answer from Waiting on you or a proposal's card", () => {
   it("counts as use of the ask's session: back to Active as the newest, by the ask's id alone too", async () => {
     desk();
-    act(() => root.render(<SideNav variant="rail" />));
+    act(() => root.render(<Bar />));
     expect(names("recent")).toEqual(["c"]);
     await answerAsk(H, { id: "q1", choice: "A" }, { agent: "fake", sessionId: "c", cwd: "/w/c" }).catch(() => {}); // the host has no such ask: still used
     act(() => desk());

@@ -14,7 +14,7 @@ import { liveHooks, liveRetry, liveWake, trustNote, wantsPushes } from "./model/
 import { GqlError, gql, hostVersions, orOld, routeShape } from "./gql/client";
 import { ArchiveSessionDocument, DeleteSessionDocument, DownstreamDocument, RestartEngineDocument, SetupDocument, StartSetupDocument, StopAllDocument, StopEngineDocument, StopLoopDocument } from "./gql/graphql";
 import { isFavorite, removeFavorite } from "./nav/favorites";
-import { touch } from "./nav/tiers";
+import { touch, type RecentSection } from "./nav/tiers";
 import * as drafts from "./drafts";
 import { closedLine, letGo, notEmpty, type CloseAnswer } from "./emptyclose";
 import { attachFirst, keptOf, reopened, type Kept } from "./sessions";
@@ -56,6 +56,7 @@ export type Win =
   | { id: string; kind: "plans"; view: PlansView } // plans/PlansWin.tsx: the queue, an ask in full, Your asks, or one plan (one window per desk)
   | { id: string; kind: "artifact"; host: string; ask: string; n: number; name: string; /** A chat's resource as a tab (artifact/ResourceWin.tsx, openResource): the chat's session key; the resource on top, its own chat under it. */ of?: string; /** A file's absolute path (ask "", n -1), whether the chat wrote it or names it, and its plan step. */ path?: string; made?: "wrote" | "refers to"; step?: string; /** Its own chat's session key, once there is one; and how many of its messages were on screen when the tab last showed (its "N new"). */ chat?: string; seen?: number } // artifact/ArtifactWin.tsx: an ask's artifact on its own, beside the discussion (n: the proposal's artifact, -1 the ask's document)
   | { id: string; kind: "overview" } // overview/OverviewWin.tsx: the responsibility-first view — what the person owns, across every plan and host
+  | { id: string; kind: "recent"; section: RecentSection } // nav/RecentWin.tsx: one side bar section's Recent, searchable (one per section)
   | { id: string; kind: "usage"; host: string } // usage/UsageWin.tsx: a session's, a run's or a period's tokens and cost, from the host's /usage route (one per host)
   | { id: string; kind: "debug" } // debug/: the debug panel (Ctrl K "Debug panel"; debug.toggle)
   | { id: string; kind: "session"; host: string; workspace: string; agent: string; sessionId: string; cwd: string; /** A start the host has not answered yet (its id made here, sessionid.ts): a reload starts it again (store.ts startSession). */ start?: StartMeta }
@@ -1881,6 +1882,20 @@ export function openOverview(how: wm.How = "new") {
     return;
   }
   set((st) => ({ wins: { ...st.wins, [OVERVIEW_WIN]: w }, layout: placed(st, OVERVIEW_WIN, how) }));
+}
+
+/** A section's Recent window id: one per section (nav/RecentWin.tsx). */
+export const recentWinId = (section: RecentSection) => "recent:" + section;
+
+/** Opens section's Recent window (nav/RecentWin.tsx; the side bar's "Recent (N)"), or shows it if open. */
+export function openRecent(section: RecentSection, how: wm.How = "new") {
+  const id = recentWinId(section);
+  if (state.wins[id] && wm.leafOf(state.layout, id)) {
+    layout((l) => wm.activate(l, id));
+    return;
+  }
+  const w: Win = { id, kind: "recent", section };
+  set((st) => ({ wins: { ...st.wins, [id]: w }, layout: placed(st, id, how) }));
 }
 
 // The phone's views of the Plans window before this one, for Back

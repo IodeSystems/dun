@@ -98,8 +98,8 @@
    "kind": "component",
    "status": "current",
    "group": "Side bar",
-   "title": "The side bar: Overview, Usage & Cost, Needs you, Pinned, Working, Waiting on others, Recent, Hosts",
-   "summary": "From the top: Overview and Usage & Cost; Needs you (each session waiting on the person, with its act; the queue's items no row holds, each with its pin), Pinned, Working and Waiting on others (Active), Recent (a pane with a search); docked below: Scheduled, Background, Windows, Hosts (shut, one line: each host's name and dot). The Asks entry went in phase g; Waiting on you became Needs you, and Your asks and Tasks went in phase h (Carl 2026-12-26).",
+   "title": "The side bar: Overview, Usage & Cost, Needs you, Pinned, Working, Waiting on others, each with its Recent (N), Hosts",
+   "summary": "From the top: Overview and Usage & Cost; Needs you (each session waiting on the person, with its act; the queue's items no row holds, each with its pin), Pinned, Working and Waiting on others (Active); Needs you, Working and Waiting on others each end with \"Recent (N)\", that section's Recent, which opens its Recent window (RecentWin); no Recent pane and no search on the bar (Carl 2026-12-27: \"recent isn't global, and searching for it is redundant with ctrl+k\"). Docked below: Scheduled, Background, Windows, Hosts (shut, one line: each host's name and dot). Its rows come from bar.ts useBar, as the window's do. The Asks entry went in phase g; Waiting on you became Needs you, and Your asks and Tasks went in phase h (Carl 2026-12-26).",
    "source": [
     {
      "file": "desk/src/nav/SideNav.tsx",
@@ -108,6 +108,10 @@
     {
      "file": "desk/src/nav/SideNav.tsx",
      "symbol": "QueueRow"
+    },
+    {
+     "file": "desk/src/nav/bar.ts",
+     "symbol": "useBar"
     }
    ],
    "artifacts": [
@@ -124,6 +128,13 @@
      "title": "The side bar's sessions in groups, by state (Carl 2026-12-12)",
      "relevance": "Needs you, Working, Recent as the session groups.",
      "implies": "The Asks view's grouping is this decision again, from the model: the rows can carry it."
+    },
+    {
+     "type": "doc",
+     "target": "docs/product.md#tenets",
+     "title": "docs/product.md tenet 12: Pinned, active, recent",
+     "relevance": "Recent is per section: a Recent (N) line under Needs you, Working and Waiting on others, a click opening that section's Recent window.",
+     "implies": "A cleared row is in the Recent of the section it left (tiers.ts Tiers.leftOf), in exactly one; the bar has no search of its own."
     }
    ]
   },
@@ -478,6 +489,41 @@
    ]
   },
   {
+   "id": "RecentWin",
+   "kind": "component",
+   "status": "current",
+   "group": "Side bar",
+   "title": "A section's Recent window",
+   "summary": "Opened by a section's Recent (N) (store.openRecent, one per section, \"recent:<section>\", a tab): \"Needs you \u00b7 Recent\", its search at the right (title, line or folder); the section's Recent rows, newest first, whole, each the bar's row with Pin and Pull back at its right. Pull back puts the row in Active as the newest (tiers.ts touch). It reads the bar's own model (bar.ts useBar) and shares the bar's in-use, so neither moves a row under the pointer.",
+   "source": [
+    {
+     "file": "desk/src/nav/RecentWin.tsx",
+     "symbol": "RecentWin"
+    },
+    {
+     "file": "desk/src/store.ts",
+     "symbol": "openRecent"
+    },
+    {
+     "file": "desk/src/nav/tiers.ts",
+     "symbol": "RecentSection"
+    },
+    {
+     "file": "desk/src/nav/bar.ts",
+     "symbol": "useBar"
+    }
+   ],
+   "artifacts": [
+    {
+     "type": "decision",
+     "target": "docs/decisions.md#recent-per-section-a-line-and-a-window-carl-2026-12-27",
+     "title": "Recent per section: a line and a window (Carl 2026-12-27)",
+     "relevance": "Replaces the one Recent pane and its search with a Recent (N) line per section and a window per section.",
+     "implies": "Every row the pane listed is in exactly one section's window; a row's Recent is the section it left, else its state when first seen cleared."
+    }
+   ]
+  },
+  {
    "id": "Phone",
    "kind": "component",
    "status": "current",
@@ -608,6 +654,12 @@
   {
    "from": "App",
    "to": "OverviewWin",
+   "kind": "uses",
+   "status": "current"
+  },
+  {
+   "from": "App",
+   "to": "RecentWin",
    "kind": "uses",
    "status": "current"
   },
@@ -777,6 +829,30 @@
    "from": "Phone",
    "to": "plansStore",
    "kind": "reads",
+   "status": "current"
+  },
+  {
+   "from": "Phone",
+   "to": "RecentWin",
+   "kind": "uses",
+   "status": "current"
+  },
+  {
+   "from": "SideNav",
+   "to": "RecentWin",
+   "kind": "calls",
+   "status": "current"
+  },
+  {
+   "from": "RecentWin",
+   "to": "navModel",
+   "kind": "reads",
+   "status": "current"
+  },
+  {
+   "from": "RecentWin",
+   "to": "SessRow",
+   "kind": "uses",
    "status": "current"
   }
  ]

@@ -39,6 +39,7 @@ import { NewHost } from "../tiles/NewHost";
 import { HostSecurity } from "../tiles/HostSecurity";
 import { Devices } from "../tiles/Devices";
 import { OverviewWin } from "../overview/OverviewWin";
+import { RecentWin } from "../nav/RecentWin";
 import { UsageWin } from "../usage/UsageWin";
 import { SessionTile } from "../tiles/SessionTile";
 import { SettingsSheet } from "../forms/Settings";
@@ -93,6 +94,7 @@ function look(st: store.State, id: string, waiting = 0): Look {
   if (w.kind === "tool") return { title, sub: (w.job ? "A background job · " : "A tool call · ") + w.cwd, dot: "none" };
   if (w.kind === "preview") return { title, sub: w.port ? `localhost:${w.port}${w.urlPath ?? "/"} · ${w.host}` : (w.path ?? ""), dot: "none" };
   if (w.kind === "overview") return { title, sub: "", dot: "none" };
+  if (w.kind === "recent") return { title, sub: "Searchable; Pull back puts one in Active", dot: "none" };
   if (w.kind === "usage") return { title, sub: "Tokens and cost, by session, run or period", dot: "none" };
   if (w.kind === "artifact" && w.of) {
     const s = st.sessions[w.of];
@@ -360,6 +362,8 @@ export function Phone() {
               <ToolWin key={win.id} win={win} />
             ) : win.kind === "overview" ? (
               <OverviewWin />
+            ) : win.kind === "recent" ? (
+              <RecentWin key={win.id} section={win.section} />
             ) : win.kind === "usage" ? (
               <UsageWin key={win.id} host={win.host} />
             ) : (

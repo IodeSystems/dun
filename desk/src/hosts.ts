@@ -5,6 +5,7 @@
 // addressing and the saved desk's migration can be tested.
 
 import type { Win } from "./store";
+import { RECENT_SECTIONS, sectionName } from "./nav/tiers";
 
 export interface AgentInfo {
   name: string; // its id on the host: /a/<name>/acp
@@ -183,7 +184,7 @@ export function winSessionKey(w: Extract<Win, { kind: "session" }>): string {
  * files window's or a host window's host; New host and Debug have none (null).
  */
 export function filesHostOf(w: Win | undefined): string | null {
-  if (!w || w.kind === "newhost" || w.kind === "debug" || w.kind === "devices" || w.kind === "plans" || w.kind === "overview") return null;
+  if (!w || w.kind === "newhost" || w.kind === "debug" || w.kind === "devices" || w.kind === "plans" || w.kind === "overview" || w.kind === "recent") return null;
   return w.kind === "session" ? w.workspace : w.host;
 }
 
@@ -246,6 +247,7 @@ export function winTitle(w: Win | undefined, self: string, sessions?: Record<str
   if (w.kind === "devices") return "Devices";
   if (w.kind === "plans") return plansWinTitle(w.view);
   if (w.kind === "overview") return "Overview";
+  if (w.kind === "recent") return sectionName[w.section] + " · Recent";
   if (w.kind === "usage") return "Usage & Cost" + (w.host && w.host !== self ? ` @ ${w.host}` : "");
   if (w.kind === "artifact") return w.name || "Artifact";
   if (w.kind === "debug") return "Debug";
@@ -273,6 +275,8 @@ export function migrateWins(wins: Record<string, any>, self: string): Record<str
     if (!w || typeof w !== "object") continue;
     let v = w;
     if (v.kind === "hosts") v = { id: v.id, kind: "host", host: self };
+    // A Recent window of a section this desk does not know is Working's (nav/RecentWin.tsx).
+    if (v.kind === "recent" && !RECENT_SECTIONS.includes(v.section)) v = { ...v, section: "working" };
     // The Plans window's list ("asks", "proposals") and Tasks ("tasks") went (docs/notes/desk-asks.md phase h): one kept, or one this desk cannot read, is the queue.
     if (v.kind === "plans" && typeof v.view?.queue !== "string" && (typeof v.view?.host !== "string" || (typeof v.view?.session !== "string" && typeof v.view?.ask !== "string" && typeof v.view?.yourAsk !== "string")) && typeof v.view?.yours !== "string") v = { ...v, view: { queue: "" } };
     if (v.kind !== "newhost" && v.kind !== "debug" && v.kind !== "devices" && v.kind !== "plans" && (typeof v.host !== "string" || !v.host)) v = { ...v, host: self };

@@ -24,7 +24,7 @@ globalThis.fetch = async () => new Response("", { status: 404 });
 describe("folding", () => {
   beforeEach(() => resetFolds());
 
-  it("starts as the mockup opens: Needs you, Pinned, Working, Waiting on others and Background jobs open; Scheduled, Windows and Hosts shut (Hosts its one line, phase h); Recent is no fold (a pane)", () => {
+  it("starts as the mockup opens: Needs you, Pinned, Working, Waiting on others and Background jobs open; Scheduled, Windows and Hosts shut (Hosts its one line, phase h); Recent is no fold (a line in each section)", () => {
     const open = (Object.keys(FOLD_DEFAULTS) as (keyof typeof FOLD_DEFAULTS)[]).filter((id) => isOpen({}, id));
     expect(open).toEqual(["needs", "pinned", "working", "waiting", "jobs"]);
   });

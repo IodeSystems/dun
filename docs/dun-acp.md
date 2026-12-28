@@ -4073,7 +4073,7 @@ gateway's (The side bar's data, below).
   in this browser (`dun-acp.navFold`) and **nothing opens by itself**: a
   section that appears or fills is as it was left, else as it starts
   (open: Needs you, Pinned, Working, Waiting on others, Background;
-  shut: Scheduled, Windows, Hosts). Recent is no fold (a pane, below); a fold
+  shut: Scheduled, Windows, Hosts). Recent is no section (a line in each, below); a fold
   kept for it before is ignored, and so are Your asks' and Tasks'
   (`yours`, `plans`: the sections went, docs/notes/desk-asks.md phase h).
 - **The top row**: the hide toggle (Ctrl/Cmd+B as before; the edge still
@@ -4142,7 +4142,7 @@ gateway's (The side bar's data, below).
     Waiting on others holds the rows that wait on another session, ask
     or step ("waiting on fix-login": the ask's wait, plans/askwait.ts,
     for an ask whose own run is idle; else dund's plan `waitingOn`), and
-    shows only with rows; Working the rest (dun's move), always shown,
+    always shows, for its Recent (N); Working the rest (dun's move), always shown,
     its + (on hover) starting a session. While the bar is in use a row
     keeps its side of the two (`SplitHold`).
     - **Active's two sorts**, the person's pick: a quiet word after
@@ -4160,24 +4160,29 @@ gateway's (The side bar's data, below).
       use, arrivals take the top and one back from Recent by the count
       the end.
     - **Recent**: the rest, cleared (done; closed with Close…; an ask
-      done) or past Active's count. **Not a fold but a pane**: the
-      session area is split, what is above Recent (Needs you, Pinned,
-      Working, Waiting on others) whole, never cut, and Recent the rest,
-      180px at least while it has rows, the area scrolling as one past
-      that (2026-12-26); its heading and search stay at its top while
-      its rows scroll. Each scroller fades at its foot while it
-      has more below, so no row ends on a hard edge. Under its heading
-      **a search over the bar's rows** (a quiet underlined field, no
-      box): while a query is typed the pane lists every row on the bar
-      it finds, those above Recent first (marked as they are there),
-      then Recent's, dimmed; by title, line (the ask layer's too) or
-      folder (name or path: "horizon" finds homelab-horizon), case
-      aside; Escape or its × clears it (the drawer stays open), "None
-      match." when none does. Shown whole, no cap, newest first by last
-      update or the person's last use, dimmed (whole again under the
-      pointer). A row there opens, pins and is reviewed as any row. It
-      ends with **All sessions · N** (every session known: the desk's,
-      the hosts' logs, the pinned), the switcher on sessions.
+      done) or past Active's count, **per section** (Carl 2026-12-27;
+      principle 12): Needs you, Working and Waiting on others each end
+      with one line, **Recent (N)**, N that section's whole Recent, no
+      cap, shown at 0 too. So Waiting on others always shows now, with
+      its line. Pinned has none. No pane and no search on the bar
+      (Ctrl+K is the search); All sessions · N went with the pane (the
+      switcher, Ctrl+K, lists every session). Which Recent a row is in
+      is `grouped.ts` `LeftFrom`: the section it was last seen in on the
+      bar (a pinned row: its state's), else its state when first seen
+      cleared (waiting on another: Waiting on others; else Working).
+    - **The Recent window** (`nav/RecentWin.tsx`, `store.openRecent`,
+      one per section, `recent:<section>`): a click on Recent (N) opens
+      it as a tab, titled "Needs you · Recent". Its title line has a
+      search at the right (a quiet underlined field, no box): by title,
+      line (the ask layer's too) or folder (name or path), case aside;
+      Escape or its × clears it; "None match." when none does. Its rows
+      are the section's Recent, newest first by last update or the
+      person's last use, whole, each drawn as the bar's row, with **Pin**
+      and **Pull back** at its right. A click opens the row; Pin pins
+      it (Pinned, off this list); Pull back puts it in Active as the
+      newest (`tiers.touch`), in its state's section, and the oldest of
+      the count goes to its Recent. The window reads the same model as
+      the bar (`nav/bar.ts` `useBar`), so its rows are the line's N.
     - **Using a row** (opening it from anywhere, sending in it, answering
       its permission, or answering or withdrawing its ask from Needs you
       or a proposal's card: the answer's ask id is mapped to the ask's
@@ -4290,9 +4295,8 @@ gateway's (The side bar's data, below).
   **No panes and no line** (Carl 2026-12-26: stacked, they fit a phone
   at no split): the drawer's session area is one column that scrolls
   (`nav.css`, `.phone .pDrawer`): Overview, Usage & Cost, Waiting
-  on you (Needs you), Pinned, Active, then Recent, its heading and
-  search stuck at the column's top while its rows go by, then the docked
-  sections (Scheduled, Background, Windows, Hosts),
+  on you (Needs you), Pinned, Working, Waiting on others, each with its
+  Recent (N), then the docked sections (Scheduled, Background, Windows, Hosts),
   then the last line. Folds are as on the desktop; nothing folds by
   itself. A split dragged on the desktop is kept but not used here.
 - **Colours**: the side bar is the desk's `--panel` (it was a cool grey
@@ -4305,11 +4309,13 @@ gateway's (The side bar's data, below).
   and memory, nothing opening by itself, the line's bounds and memory,
   Scheduled and Background jobs rows, the bottom drawn, the Usage & Cost
   item's one click in the rail and the drawer), `nav/groups.test.tsx`
-  (at scale: 100 logs, the headings, Active's 10, Recent's 90 dimmed, All
-  sessions · 104), `nav/tiers.test.tsx` (drawn: a cleared row held while
+  (at scale: 100 logs, the headings, Active's 10, Working's Recent (90)), `nav/tiers.test.tsx` (drawn: a cleared row held while
   the pointer is on the bar and moved 10 s after it leaves, fake timers;
   a row opened from Recent; the count's setting), `nav/grouped.test.tsx`
   (the grouped bar's recent rows and the count across folders),
+  `nav/recentwin.test.tsx` (each section's Recent (N), 0 included;
+  which Recent a cleared row lands in; the window's search, Pin and
+  Pull back; every row of Recent in exactly one section's),
   `baseproof*.test.tsx` (Active and Recent with the ask layer absent and
   throwing),
   `nav/remove.test.tsx` and `nav/loop.test.tsx` (the row, its pin, its

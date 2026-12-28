@@ -2,8 +2,8 @@
 // Carl's mockup, docs/mockups/sidebar.html "Proposed"): each one's open or
 // shut is the person's, remembered in this browser, and nothing opens by
 // itself: a section that appears (Scheduled) or fills is as it was
-// left, else as it starts. Recent is no fold (a pane, SideNav.tsx
-// RecentPane): a fold kept for it before is ignored. Pure but for the
+// left, else as it starts. Recent is no section (a "Recent (N)" line in
+// each, SideNav.tsx): a fold kept for it before is ignored. Pure but for the
 // browser's storage, so tested.
 
 import { useSyncExternalStore } from "react";

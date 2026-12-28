@@ -241,6 +241,7 @@ describe("the side bar's ask trees", () => {
 
   it("is folded and unfolded only by the person: a state change, done among them, leaves it as it is", async () => {
     model();
+    setFavoritesForTest([{ host: H, agent: "dun", sessionId: owner.id, cwd: owner.cwd }]); // pinned: done, it stays on the bar (else in Working's Recent window, which draws no trees)
     act(() => root.render(<SideNav variant="rail" />));
     await flush();
     act(() => toggle().click()); // the person folds it
@@ -258,8 +259,9 @@ describe("the side bar's ask trees", () => {
     expect(shown()).toHaveLength(5);
   });
 
-  it("stays shown when the ask is done", async () => {
+  it("stays shown when the ask is done (pinned: else it is in Working's Recent window, which draws no trees)", async () => {
     model("done");
+    setFavoritesForTest([{ host: H, agent: "dun", sessionId: owner.id, cwd: owner.cwd }]);
     act(() => root.render(<SideNav variant="rail" />));
     await flush();
     expect(rowItem()).not.toBeNull();

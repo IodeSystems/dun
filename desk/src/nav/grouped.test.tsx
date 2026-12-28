@@ -2,12 +2,13 @@
 // The side bar grouped by responsibility (grouped.ts, rowstate.ts,
 // askrows.ts, SideNav.tsx; docs/product.md principle 12, "Grouped by
 // responsibility, the folder as context"; Carl 2026-12-26): Needs you,
-// Pinned, Working, Waiting on others, then Recent's pane; no header per
+// Pinned, Working, Waiting on others, each but Pinned ending with its
+// Recent (N), which opens its Recent window (RecentWin.tsx); no header per
 // folder: each row's folder is at the right of its second line, after its
 // state. A row is in one section (a pinned one that needs the person in
 // Pinned and Needs you); it changes section only when its state does, and
 // keeps its side of Working and Waiting on others while the bar is in use.
-// One search over every row, by title, line or folder.
+// A Recent window's search, by title, line or folder.
 
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -26,6 +27,17 @@ import { agoText, rowCtxs, stateWords } from "./rowstate";
 import { setActiveCount, tiers, Tiers } from "./tiers";
 import { navModel, type NavSession } from "./model";
 import { SideNav } from "./SideNav";
+import { RecentWin } from "./RecentWin";
+
+/** The bar and its three Recent windows beside it. */
+const Bar = () => (
+  <>
+    <SideNav variant="rail" />
+    <RecentWin section="needs" />
+    <RecentWin section="working" />
+    <RecentWin section="waiting" />
+  </>
+);
 
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
 globalThis.fetch = (async () => new Response("", { status: 404 })) as any;
@@ -109,7 +121,8 @@ describe("the side bar grouped by responsibility", () => {
     records();
     act(() => root.render(<SideNav variant="rail" />));
     await flush();
-    expect(headings()).toEqual(["Needs you", "Working", "Hosts"]); // no Pinned (none), no Waiting on others (none): Recent is a pane; no Your asks or Tasks (phase h)
+    expect(headings()).toEqual(["Needs you", "Working", "Waiting on others", "Hosts"]); // no Pinned (none); Waiting on others for its Recent (0); no Recent pane; no Your asks or Tasks (phase h)
+    expect(el.querySelector('[data-sec="recent"], input.navSearch')).toBeNull(); // no pane, no search: Ctrl+K is the search
     expect(el.querySelector(".navGroup, .navPaneFolder")).toBeNull();
     expect(sec("needs")!.querySelector(".navSecCount")?.textContent).toBe("2");
     expect(rowsOf(sec("needs"))).toEqual([
@@ -143,7 +156,7 @@ describe("the side bar grouped by responsibility", () => {
     const k = sess("s-login", "/w/api", "").key;
     act(() => store.set({ sessions: { ...store.get().sessions, [k]: { ...store.get().sessions[k], working: true } } }));
     expect(names("working")).toContain("Fix the login");
-    expect(sec("waiting")).toBeNull();
+    expect(names("waiting")).toEqual([]);
   });
 
   it("Waiting on others with the ask layer absent: what dund's plan waits on", async () => {
@@ -155,10 +168,10 @@ describe("the side bar grouped by responsibility", () => {
     expect(names("needs")).toEqual([]);
   });
 
-  it("a state change moves a row between sections, and only that: needs you, back to Working, done to Recent", async () => {
+  it("a state change moves a row between sections, and only that: needs you, back to Working, done to Working's Recent", async () => {
     desk();
     records();
-    act(() => root.render(<SideNav variant="rail" />));
+    act(() => root.render(<Bar />));
     await flush();
     const working = names("working");
     act(() => records({ state: "needs", signal: "Which form?", tree: ["s-login"] }, 2));
@@ -170,10 +183,12 @@ describe("the side bar grouped by responsibility", () => {
     expect(names("needs")).toContain("Add rate limits");
     act(() => records(undefined, 3));
     expect(names("working")).toEqual(working);
-    // Done is cleared: at rest it goes to Recent's pane (held while in use: tiers.test.tsx).
+    // Done is cleared: at rest it goes to the Recent of the section it left, Working (held while in use: tiers.test.tsx).
     act(() => records({ state: "done", signal: "Done: the form posts", tree: ["s-login"] }, 4));
     expect(names("working")).not.toContain("Fix the login");
-    expect(rowsOf(sec("recent"))).toEqual([{ name: "Fix the login", mark: "done", state: "done 12m · Done: the form posts", ctx: "api", act: "" }]);
+    expect(rowsOf(sec("recent-working"))).toEqual([{ name: "Fix the login", mark: "done", state: "done 12m · Done: the form posts", ctx: "api", act: "PinPull back" }]);
+    expect(names("recent-needs")).toEqual([]);
+    expect(sec("working")!.querySelector(".navRecentLine")?.textContent).toBe("Recent (1)");
   });
 
   it("a pinned row that needs the person is in Pinned and in Needs you; every other row in one section", async () => {
@@ -191,30 +206,31 @@ describe("the side bar grouped by responsibility", () => {
     expect(every.filter((k) => k === "hz/dun/s-web")).toHaveLength(1);
   });
 
-  it("one search over every row on the bar: by title, line or folder, case aside; Escape clears it", async () => {
+  it("a Recent window's search: by title, line or folder, case aside, over that section's Recent only; Escape clears it", async () => {
     desk();
     records();
     setActiveCount(0); // only what needs the person is Active: the rest in Recent
-    act(() => root.render(<SideNav variant="rail" />));
+    act(() => root.render(<Bar />));
     await flush();
-    const pane = sec("recent")!;
-    expect(pane.className).toContain("navBox");
-    expect(pane.querySelector(".navSecBtn")).toBeNull(); // no fold
-    const q = pane.querySelector<HTMLInputElement>("input.navSearch")!;
+    const win = sec("recent-working")!;
+    expect(win.querySelector(".recentName")?.textContent).toBe("Working · Recent");
+    const q = win.querySelector<HTMLInputElement>("input.navSearch")!;
     const type = (v: string) =>
       act(() => {
         Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(q, v);
         q.dispatchEvent(new Event("input", { bubbles: true }));
       });
-    const found = () => rowsOf(pane).map((r) => r.name);
+    const found = () => rowsOf(win).map((r) => r.name);
     expect(found()).toEqual(["Fix the login", "build log", "Port testwait to std"]);
     type("HORIZON"); // a folder's name
     expect(found()).toEqual(["Port testwait to std"]);
     type("the form"); // the ask's line
     expect(found()).toEqual(["Fix the login"]);
-    type("api"); // a folder: a row above Recent first, not dimmed, then Recent's
-    expect(found()).toEqual(["Add rate limits", "Fix the login"]);
-    expect(pane.querySelector('[data-skey="hz/dun/s-rate"] .navSess.dim')).toBeNull();
+    type("api"); // a folder: Add rate limits (in Needs you) is not this window's
+    expect(found()).toEqual(["Fix the login"]);
+    type("nothing like it");
+    expect(found()).toEqual([]);
+    expect(win.textContent).toContain("None match.");
     act(() => void q.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
     expect(q.value).toBe("");
     expect(found()).toEqual(["Fix the login", "build log", "Port testwait to std"]);

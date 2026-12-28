@@ -2,8 +2,9 @@
 // "Grouped by responsibility, the folder as context" and "Pinned, active,
 // recent"; Carl 2026-12-26: "We want to group by responsibility then by
 // context, right? So I don't have super headers per context folder."):
-// Needs you, Pinned, Working, Waiting on others, then Recent; the folder
-// is on each row (rowstate.ts), not a header. Pure, from the side bar's
+// Needs you, Pinned, Working, Waiting on others, each of Needs you,
+// Working and Waiting on others with its own Recent (Carl 2026-12-27:
+// "recent isn't global"; tiers.ts Tiers.leftOf); the folder is on each row (rowstate.ts), not a header. Pure, from the side bar's
 // own model (model.ts navModel, tiered), so it is tested. What needs the
 // person beyond a session waiting on it, what is cleared beyond a done or
 // closed session, and what waits on another are the ask layer's and
@@ -21,14 +22,20 @@
 // Pinned and in Needs you.
 
 import { tiered, type NavModel, type NavSession, type TierOpts } from "./model";
+import { Tiers, type RecentSection } from "./tiers";
+
+export { RECENT_SECTIONS, sectionName, type RecentSection } from "./tiers";
 
 export interface Grouped {
   needs: NavSession[]; // each session that needs the person, in the order first seen; a pinned one also in Pinned
   pinned: NavSession[]; // the person's favorites, in their order, whatever their state
   working: NavSession[]; // Active's rows that are dun's move, in Active's order
   waiting: NavSession[]; // Active's rows that wait on another session, ask or step, in Active's order
-  recent: NavSession[]; // the rest, newest first
+  recent: NavSession[]; // the rest, newest first: every row of recentOf's, once
+  recentOf: Record<RecentSection, NavSession[]>; // recent split by the section each row left (Tiers.leftOf), each newest first
 }
+
+
 
 type Held = { key: string; at?: number };
 const newest = (a: Held, b: Held) => (b.at ?? Infinity) - (a.at ?? Infinity) || 0;
@@ -90,9 +97,10 @@ export interface GroupOpts extends Omit<TierOpts, "needs"> {
  */
 export function groupedNav(m: NavModel, needs: ReadonlySet<string>, waits: ReadonlySet<string> = new Set(), o: GroupOpts = {}): Grouped {
   const { held = heldOrder, split = splitHold, ...to } = o;
+  const place = to.tiers ?? new Tiers(); // where each row is, and which Recent (Tiers.saw)
   const seen = new Set<string>();
   const every = m.every.filter((n) => !seen.has(n.key) && !!seen.add(n.key));
-  const { active, recent } = tiered(m, { ...to, needs });
+  const { active, recent } = tiered(m, { ...to, tiers: place, needs });
   const need = (n: NavSession) => n.activity === "waiting" || needs.has(n.key);
   const working: NavSession[] = [];
   const waiting: NavSession[] = [];
@@ -100,11 +108,20 @@ export function groupedNav(m: NavModel, needs: ReadonlySet<string>, waits: Reado
     if (need(n)) continue; // in Needs you
     (split.waits(n.key, waits.has(n.key), !!to.inUse) ? waiting : working).push(n);
   }
+  const needRows = held.order(every.filter(need));
+  // Which Recent each row is in: the section it shows in now is the one it last left from.
+  for (const n of m.favorites) place.saw(n.key, need(n) ? "needs" : waits.has(n.key) ? "waiting" : "working");
+  for (const n of working) place.saw(n.key, "working");
+  for (const n of waiting) place.saw(n.key, "waiting");
+  for (const n of needRows) place.saw(n.key, "needs");
+  const recentOf: Record<RecentSection, NavSession[]> = { needs: [], working: [], waiting: [] };
+  for (const n of recent) recentOf[place.leftOf(n.key, waits.has(n.key))].push(n);
   return {
-    needs: held.order(every.filter(need)),
+    needs: needRows,
     pinned: m.favorites,
     working,
     waiting,
     recent,
+    recentOf,
   };
 }

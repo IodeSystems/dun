@@ -43,22 +43,18 @@
 
 /* the body: the sessions on top, scrolling; the line; the bottom, scrolling */
 .navBody { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; font-size: var(--fs-ui); }
-.navRecentBody, .navBottom { min-height: 0; overflow-y: auto; overflow-x: hidden; scrollbar-width: thin; scrollbar-color: var(--line2) transparent; }
+.navBottom { min-height: 0; overflow-y: auto; overflow-x: hidden; scrollbar-width: thin; scrollbar-color: var(--line2) transparent; }
 /* The sessions (principle 12, "Pinned, active, recent"): Needs you,
    Pinned, Working and Waiting on others whole, never cut (they are the
-   bar's point); Recent, a pane, the rest, 180px at least, its rows
-   scrolling on their own under its heading and search. Past that the
-   area scrolls as one (Needs you and the rest above Recent never in a box
-   of their own). Each scroller fades at its foot while it has more below
+   bar's point), each but Pinned ending with its Recent (N) line; the area
+   scrolls as one. Each scroller fades at its foot while it has more below
    (data-more, SideNav.tsx useMoreBelow), so no row ends on a hard edge. */
 .navTop { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; overflow-y: auto; overflow-x: hidden; scrollbar-width: thin; scrollbar-color: var(--line2) transparent; }
 .navUpper { flex: none; padding-top: 2px; }
-.navTop[data-more], .navRecentBody[data-more] { mask-image: linear-gradient(to bottom, #000 calc(100% - 22px), transparent); }
-.navRecent { flex: 1 0 auto; display: flex; flex-direction: column; }
-.navTop.hasRecent .navRecent { flex: 1 0 0; min-height: 180px; } /* not its rows' height: the rest of the area, 180px at least */
-.navRecentBody { flex: 1 1 auto; padding-bottom: var(--sp-2); }
-.navPaneName { flex: 1 1 auto; min-width: 0; padding-left: 18px; }
-/* Recent's search: a quiet line under its name, no box and no ring (as the rename field's) */
+.navTop[data-more] { mask-image: linear-gradient(to bottom, #000 calc(100% - 22px), transparent); }
+/* A section's Recent (N): a quiet line, its rows' text column, as All sessions · N was */
+.navRecentLine { padding-top: 3px; padding-bottom: 3px; }
+/* A Recent window's search (RecentWin.tsx): a quiet line, no box and no ring (as the rename field's) */
 .navSearchLine { flex: none; display: flex; align-items: center; gap: 4px; margin: 0 10px 4px 26px; box-shadow: inset 0 -1px var(--line); }
 .navSearchLine:focus-within { box-shadow: inset 0 -1px var(--line2); }
 .navSearch { flex: 1 1 auto; min-width: 0; min-height: 0; margin: 0; padding: 3px 0; border: 0; border-radius: 0; background: transparent; outline: none; font-size: var(--fs-sm); color: var(--text); }
@@ -75,18 +71,15 @@
 /* As tall as what it holds (never squeezed), half the side bar at most; dragged, its height (split.ts), the top keeping its least. */
 .navBottom { flex: 0 0 auto; max-height: 50%; padding-bottom: 2px; }
 .navBottom.sized { flex-grow: 0; flex-shrink: 0; max-height: calc(100% - 72px); }
-.navPaneTop { display: contents; }
 /* The phone's drawer: no panes (they do not fit a phone at any split) but one
-   column that scrolls: the top rows, Waiting on you, Pinned, Active, Recent
-   (its heading and search stuck at the column's top while its rows go by),
-   the docked sections, the last line; no line to drag. The desktop's side
-   bar is as above. */
+   column that scrolls: the top rows, Needs you, Pinned, Working, Waiting
+   on others, the docked sections, the last line; no line to drag. The
+   desktop's side bar is as above. */
 .phone .pDrawer .navBody { display: block; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; }
-.phone .pDrawer .navTop, .phone .pDrawer .navRecent { display: block; overflow: visible; }
-.phone .pDrawer .navTop, .phone .pDrawer .navRecentBody, .phone .pDrawer .navBottom { max-height: none; overflow: visible; mask-image: none; }
+.phone .pDrawer .navTop { display: block; overflow: visible; }
+.phone .pDrawer .navTop, .phone .pDrawer .navBottom { max-height: none; overflow: visible; mask-image: none; }
 .phone .pDrawer .navBottom.sized { flex-basis: auto !important; }
 .phone .pDrawer .navSplit { display: none; }
-.phone .pDrawer .navPaneTop { display: block; position: sticky; top: 0; z-index: 2; background: var(--sidebg); }
 .navSplit { flex: 0 0 5px; position: relative; cursor: row-resize; touch-action: none; outline: none; }
 .navSplit::after { content: ""; position: absolute; left: 0; right: 0; top: 2px; height: 1px; background: var(--line); }
 .navSplit:hover::after, .navSplit:active::after, .navSplit:focus-visible::after { background: var(--line-focus); }
@@ -373,7 +366,6 @@ button.navB:hover { background: var(--hover); }
 .navBox { --sidebg: var(--bar); background: var(--sidebg); margin: 4px 6px 0; padding-bottom: 4px; border-radius: var(--r-2); }
 .navBoxNeeds.wait { --sidebg: color-mix(in srgb, var(--wait) 7%, var(--bar)); }
 .navBox .navSecHead { padding-top: 5px; }
-.navRecent.navBox { margin-bottom: 6px; }
 .pDrawer .navBox { margin: 6px 8px 0; }
 .navRowAct { position: absolute; right: 10px; top: 3px; z-index: 2; display: inline-flex; }
 /* A row with an act (Review, Answer): the act on its first line, in the cost's place, so its second line keeps the room for its state and folder; its pin and ⋯ on hover go to its second line's end. */
@@ -381,11 +373,23 @@ button.navB:hover { background: var(--hover); }
 .navSessItem.hasAct .navSess .navName { padding-right: 56px; }
 .navSessItem.hasAct .navActs { top: auto; bottom: 2px; }
 .navActBtn { font-size: var(--fs-xs); font-weight: 600; }
-.pDrawer .navSearchLine { margin: 2px 14px 6px 28px; }
-.phone .pDrawer .navSearch { min-height: 0; padding: 6px 0; font-size: var(--fs-input); }
-.pDrawer .navSearchClear { min-width: 32px; min-height: 32px; font-size: var(--fs-ui); }
 .pDrawer .navRowAct { right: 14px; top: 5px; }
 .pDrawer .navSessItem.hasAct .navSess .navName { padding-right: 72px; }
 .pDrawer .navActBtn { min-height: 32px; padding: 0 4px; font-size: var(--fs-sm); }
 .navSessItem.hasTree.hasAct .navRowAct { right: 34px; }
 .pDrawer .navSessItem.hasTree.hasAct .navRowAct { right: 52px; }
+/* A section's Recent window (RecentWin.tsx): its name, its search at the
+   right; the bar's rows on a quiet ground, Pin and Pull back at each
+   row's right (Pull back, the primary, last); no hover pin or ⋯ (its acts
+   say them). */
+.recentWin { --sidebg: var(--bar); padding: var(--sp-3) var(--sp-4); max-width: var(--measure); font-size: var(--fs-ui); }
+.recentHead { display: flex; align-items: center; gap: var(--sp-3); margin-bottom: var(--sp-2); }
+.recentName { flex: none; font-size: var(--fs-sm); color: var(--muted); }
+.recentHead .navSearchLine { flex: 1 1 auto; margin: 0 0 0 auto; max-width: 260px; }
+.recentWin .navList { background: var(--sidebg); border-radius: var(--r-2); padding: 4px 0; }
+.recentWin .navRowAct { gap: var(--sp-3); }
+.recentWin .navActs { display: none !important; }
+.recentWin .navSessItem.hasAct .navSess .navName { padding-right: 120px; }
+.phone .recentWin .navSearch { min-height: 0; padding: 6px 0; font-size: var(--fs-input); }
+.phone .recentWin .navSearchClear { min-width: 32px; min-height: 32px; font-size: var(--fs-ui); }
+.phone .recentWin .navActBtn { min-height: 32px; padding: 0 4px; font-size: var(--fs-sm); }

@@ -245,11 +245,11 @@ describe("the side bar", () => {
     expect(winTitle(w, "hz")).toBe("site Launch the beta");
   });
 
-  it("shows Needs you with no plans: its heading alone (no 0, no sentence)", () => {
+  it("shows Needs you with no plans: its heading (no 0, no sentence) and its Recent (0) line", () => {
     act(() => root.render(<SideNav variant="rail" />));
     const w = host.querySelector('[data-sec="needs"]')!;
     expect(w.querySelector(".navSecHead")!.textContent).toBe("Needs you");
-    expect(w.querySelector(".navSecBody")).toBeNull(); // nothing under it
+    expect(w.querySelector(".navSecBody")!.textContent).toBe("Recent (0)"); // nothing under it but its Recent line, at 0 too
     expect(w.classList.contains("wait")).toBe(false); // nothing waits: the heading's quiet colour
     expect(host.querySelector('[data-sec="proposals"]')).toBeNull();
     expect(host.textContent).not.toMatch(/waits on you|No proposal|No tasks/);

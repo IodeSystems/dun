@@ -56,6 +56,7 @@ import { setDetailsOpen, useDetailsOpen } from "./artifact/detailsopen";
 import { usePlansNow } from "./plans/plans";
 import { PlansWin } from "./plans/PlansWin";
 import { OverviewWin } from "./overview/OverviewWin";
+import { RecentWin } from "./nav/RecentWin";
 import { UsageWin } from "./usage/UsageWin";
 import { ChildTile } from "./agents/ChildTile";
 import { ToolWin } from "./tools/ToolWin";
@@ -160,7 +161,7 @@ function Desk() {
   return (
     <div className={"desk" + (mode ? " moding" : "")}>
       <div className="deskBody">
-        {/* Clicks here leave the keys with the focused tile (a field, Recent's search, takes the focus); Tab still reaches it. */}
+        {/* Clicks here leave the keys with the focused tile (a field, the rename field, takes the focus); Tab still reaches it. */}
         {/* Shown at its width, or hidden: no rail (NavResize.tsx). */}
         <nav
           id="sidenav"
@@ -420,6 +421,8 @@ export function Tile({ leaf, alone = false }: { leaf: wm.Leaf; alone?: boolean }
           <PlansWin view={win.view} />
         ) : win.kind === "overview" ? (
           <OverviewWin />
+        ) : win.kind === "recent" ? (
+          <RecentWin key={win.id} section={win.section} />
         ) : win.kind === "usage" ? (
           <UsageWin key={win.id} host={win.host} />
         ) : win.kind === "agent" ? (

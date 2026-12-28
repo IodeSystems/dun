@@ -4,7 +4,7 @@
 // laptop and on a phone; baseproof.test.tsx draws it with the ask layer
 // absent, baseproof.throw.test.tsx with every ask part throwing, and each
 // checks the same base desk, and the side bar grouped by responsibility:
-// Needs you, Working and Recent (a pane, searched), the folder on each row
+// Needs you, Working and Working's Recent (its window, searched), the folder on each row
 // (barWorks: two more sessions, one plain in another folder and one
 // closed).
 
@@ -22,7 +22,7 @@ export const H = "hz";
 export const TITLE = "fix the login";
 export const PLAIN = "write the docs"; // a session not waiting: Working, in a long folder
 export const PLAIN_CWD = "/w/homelab-horizon";
-export const CLOSED = "ship the fix"; // a closed one (Close…): Recent
+export const CLOSED = "ship the fix"; // a closed one (Close…): Working's Recent
 
 /** What the chat's permission request answered with, and the prompts sent. */
 export const sent: { answers: unknown[]; prompts: string[] } = { answers: [], prompts: [] };
@@ -147,15 +147,16 @@ const labels = (box: Element | null) => [...(box?.querySelectorAll(".navSessItem
  * The side bar grouped by responsibility, after baseWorks (docs/product.md
  * principle 12, "Grouped by responsibility, the folder as context" and
  * "Pinned, active, recent"): the waiting session in Needs you only, the
- * plain one in Working, the closed one in Recent, a pane (no fold),
- * dimmed; each row's folder at the right of its second line, no folder
- * header; Working's sort. Recent's search works, by title and by folder
- * (recentSearchWorks).
+ * plain one in Working, the closed one in Working's Recent (N), no pane
+ * and no search on the bar; each row's folder at the right of its second
+ * line, no folder header; Working's sort. Working's Recent (1) opens its
+ * window, whose search works, by title and by folder (recentSearchWorks).
  */
 export async function barWorks() {
   const nav = document.querySelector(".navBody")!;
   expect(nav.querySelector(".navGroup, .navPaneFolder"), "no folder header").toBeNull();
-  for (const gone of ["today", "earlier", "asks", "active"]) expect(nav.querySelector(`[data-sec="${gone}"]`)).toBeNull();
+  for (const gone of ["today", "earlier", "asks", "active", "recent"]) expect(nav.querySelector(`[data-sec="${gone}"]`)).toBeNull();
+  expect(nav.querySelector("input.navSearch"), "no search on the bar: Ctrl+K is the search").toBeNull();
   const needs = labels(nav.querySelector('[data-sec="needs"]'));
   expect(needs.join("\n")).toContain(TITLE);
   const working = labels(nav.querySelector('[data-sec="working"]'));
@@ -166,18 +167,20 @@ export async function barWorks() {
   expect(ctx(TITLE)?.textContent).toBe("login");
   expect(ctx(PLAIN)?.textContent).toBe("homelab-horizon");
   expect(ctx(PLAIN)?.getAttribute("title")).toBe(PLAIN_CWD + " @ " + H);
-  const recent = nav.querySelector('[data-sec="recent"]');
+  const line = (id: string) => nav.querySelector<HTMLButtonElement>(`[data-sec="${id}"] .navRecentLine`)?.textContent;
+  expect([line("needs"), line("working"), line("waiting")]).toEqual(["Recent (0)", "Recent (1)", "Recent (0)"]);
+  await act(async () => nav.querySelector<HTMLButtonElement>('[data-sec="working"] .navRecentLine')!.click());
+  const recent = document.querySelector('[data-sec="recent-working"]');
+  expect(recent, "Working's Recent window").toBeTruthy();
   expect(labels(recent).some((t) => t.includes(CLOSED))).toBe(true);
-  expect(recent?.querySelector(".navSess.dim")).toBeTruthy();
   await recentSearchWorks();
 }
 
-/** Recent is a pane with a search (no fold): a word not in it shows none, its title's word finds it (case aside), and Escape clears it. */
+/** A Recent window's search: a word not in it shows none, its title's word finds it (case aside), a folder finds its row, and Escape clears it. */
 async function recentSearchWorks() {
-  const recent = document.querySelector('.navBody [data-sec="recent"]')!;
-  expect(recent.querySelector(".navSecBtn"), "Recent does not fold").toBeNull();
+  const recent = document.querySelector('[data-sec="recent-working"]')!;
   const q = recent.querySelector<HTMLInputElement>("input.navSearch")!;
-  expect(q, "Recent's search").toBeTruthy();
+  expect(q, "the window's search").toBeTruthy();
   const type = (v: string) =>
     act(async () => {
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(q, v);
@@ -188,8 +191,8 @@ async function recentSearchWorks() {
   expect(recent.textContent).toContain("None match.");
   await type(CLOSED.split(" ")[1].toUpperCase());
   expect(labels(recent).some((t) => t.includes(CLOSED))).toBe(true);
-  await type("horizon"); // a folder's name: the row in it
-  expect(labels(recent).map((t) => t.includes(PLAIN))).toEqual([true]);
+  await type("login"); // a folder's name: the row in it here, not Needs you's
+  expect(labels(recent).map((t) => t.includes(CLOSED))).toEqual([true]);
   await act(async () => void q.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
   expect(q.value).toBe("");
   expect(labels(recent).some((t) => t.includes(CLOSED))).toBe(true);

@@ -18,6 +18,14 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 
 export type Tier = "active" | "recent";
 
+/** The sections with a Recent of their own (Pinned has none): Needs you, Working, Waiting on others. */
+export type RecentSection = "needs" | "working" | "waiting";
+
+export const RECENT_SECTIONS: readonly RecentSection[] = ["needs", "working", "waiting"];
+
+/** A section's name, as its heading says it. */
+export const sectionName: Record<RecentSection, string> = { needs: "Needs you", working: "Working", waiting: "Waiting on others" };
+
 /** Active's sort: last seen (the default) or last activity. */
 export type Sort = "seen" | "activity";
 
@@ -53,6 +61,7 @@ export class Tiers {
   private clearedAt = new Map<string, number>(); // when each row was first seen cleared
   private since = new Map<string, number>(); // each row's time when the bar first had it: last seen's, for a row not seen here
   private sorted: Sort | undefined; // the sort Active was last put in
+  private left = new Map<string, RecentSection>(); // the section each row was last seen in: its Recent (leftOf)
 
   /** The person used row key (opened it, sent in it, answered it): back to Active, as the newest. */
   touch(key: string, at = Date.now()) {
@@ -63,10 +72,29 @@ export class Tiers {
 
   /** Forgets every row's place (tests). */
   reset() {
-    for (const m of [this.tier, this.rank, this.shown, this.used, this.clearedAt, this.since]) m.clear();
+    for (const m of [this.tier, this.rank, this.shown, this.used, this.clearedAt, this.since, this.left]) m.clear();
     this.fresh.clear();
     this.sorted = undefined;
     this.top = this.bottom = 0;
+  }
+
+  /** Row key shows in section s on the bar now (grouped.ts): the Recent it goes to when it leaves. */
+  saw(key: string, s: RecentSection) {
+    this.left.set(key, s);
+  }
+
+  /**
+   * The Recent row key is in (docs/product.md principle 12, "Pinned,
+   * active, recent"): the section it was last seen in on the bar (a
+   * pinned row: its state's, grouped.ts). One first seen in Recent (a
+   * reload, a row first seen cleared) takes its state then: waits on
+   * another, Waiting on others; else Working. It stays there until the
+   * row shows in another section.
+   */
+  leftOf(key: string, waits: boolean): RecentSection {
+    let s = this.left.get(key);
+    if (!s) this.left.set(key, (s = waits ? "waiting" : "working"));
+    return s;
   }
 
   /**
@@ -221,19 +249,43 @@ export interface InUse {
   onPointerLeave: () => void;
 }
 
+// The places one in use holds, shared: the side bar and a Recent window
+// (RecentWin.tsx) read and place the same rows, so either one in use
+// holds both.
+const usedBy = new Set<object>();
+const useSubs = new Set<() => void>();
+const emitUse = () => {
+  for (const f of useSubs) f();
+};
+const anyInUse = () => usedBy.size > 0;
+
 /**
- * Whether the side bar is in use: under the pointer, or left (a touch
- * ended) less than REST_MS ago. Drawn fresh (the drawer opened, the rail
- * shown) it is at rest; a hidden page is at rest at once. The handlers go
- * on the side bar's body.
+ * Whether the side bar is in use: it, or a Recent window, under the
+ * pointer, or left (a touch ended) less than REST_MS ago. Drawn fresh (the
+ * drawer opened, the rail shown) it is at rest; a hidden page is at rest
+ * at once. The handlers go on the body of the part that uses it.
  */
 export function useInUse(ms = REST_MS): InUse {
-  const [inUse, setInUse] = useState(false);
+  const [mine, setInUse] = useState(false);
+  const [token] = useState(() => ({}));
+  const shared = useSyncExternalStore(
+    (f) => {
+      useSubs.add(f);
+      return () => useSubs.delete(f);
+    },
+    anyInUse,
+    () => false,
+  );
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const stop = () => {
     if (timer.current !== undefined) clearTimeout(timer.current);
     timer.current = undefined;
   };
+  useEffect(() => {
+    if (mine) usedBy.add(token);
+    else usedBy.delete(token);
+    emitUse();
+  }, [mine, token]);
   useEffect(() => {
     const hidden = () => {
       if (document.visibilityState === "hidden") {
@@ -245,14 +297,16 @@ export function useInUse(ms = REST_MS): InUse {
     return () => {
       document.removeEventListener("visibilitychange", hidden);
       stop();
+      usedBy.delete(token);
+      emitUse();
     };
-  }, []);
+  }, [token]);
   const enter = () => {
     stop();
     setInUse(true);
   };
   return {
-    inUse,
+    inUse: mine || shared,
     onPointerEnter: enter,
     onPointerDown: enter,
     onPointerLeave: () => {

@@ -81,13 +81,19 @@ nodes:
     group: Old view
     title: "Side bar (SideNav)"
     summary: >-
-      Sections: New session, Overview, Waiting on you (QueueRow per ask),
-      Your asks, Tasks, Today, Earlier, Hosts. Sessions show as
-      "<folder> · <agent> @ <host> · <state>".
+      Sections: Overview, Usage & Cost, Needs you (QueueRow per ask with no
+      row), Pinned, Working, Waiting on others, each but Pinned ending with
+      "Recent (N)", which opens that section's Recent window (nav/RecentWin.tsx,
+      store.openRecent); then Scheduled, Background, Windows, Hosts. No
+      Recent pane and no search on the bar (Ctrl+K). A row's second line
+      is its state, then its folder.
     source:
       - {file: desk/src/nav/SideNav.tsx, symbol: SideNav}
       - {file: desk/src/nav/SideNav.tsx, symbol: newSession}
+      - {file: desk/src/nav/RecentWin.tsx, symbol: RecentWin}
+      - {file: desk/src/nav/bar.ts, symbol: useBar}
     artifacts:
+      - {type: "decision", target: "docs/decisions.md#recent-per-section-a-line-and-a-window-carl-2026-12-27", title: "Recent per section: a line and a window (Carl 2026-12-27)", relevance: "The one Recent pane and its search became a Recent (N) line under Needs you, Working and Waiting on others, each opening that section's Recent window.", implies: "A cleared row is in exactly one section's Recent, the section it left; the bar's search is Ctrl+K."}
       - {type: "decision", target: "docs/decisions.md#the-side-bar-shows-only-signals-a-sessions-name-one-status-dot-the-current-one-in-weight-carl-2026-12-12", title: "The side bar shows only signals (Carl 2026-12-12)", relevance: "The side bar shows a session's name, one status dot, the current one in weight, and nothing else.", implies: "A new row field (cost, time, preview) needs to earn its place as a signal; the side bar does not grow badges or second lines by default."}
       - {type: "decision", target: "docs/decisions.md#the-side-bars-sessions-in-groups-by-state-carl-2026-12-12", title: "The side bar's sessions in groups, by state (Carl 2026-12-12)", relevance: "The sessions in the side bar are grouped by their state (Today, Earlier, Background), which is what a person scans here.", implies: "With many sessions the groups are what keeps the list usable: a change keeps the grouping and the folding."}
       - {type: "decision", target: "docs/decisions.md#the-folding-side-bar-what-the-mockup-left-open-2026-12-15", title: "The folding side bar: what the mockup left open (2026-12-15)", relevance: "The side bar's sections fold, and stay as the person left them.", implies: "A section never opens by itself for content; chrome keeps its fold state (nav/fold.ts)."}

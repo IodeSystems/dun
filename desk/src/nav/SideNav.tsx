@@ -8,9 +8,10 @@
 // Pinned, Working and Waiting on others (Active, tiers.ts: sorted by last
 // seen or last activity, the person's pick), each a quiet tinted
 // container, the folder on each row's second line (rowstate.ts), not a
-// header, each whole; then Recent, a pane, the rest of the session area (180px at
-// least), that scrolls on its own and searches the bar's rows ("Pinned,
-// active, recent"); under a line that drags (split.ts), docked, Scheduled,
+// header, each whole; each but Pinned ends with its "Recent (N)", which
+// opens that section's Recent window (RecentWin.tsx; "Pinned, active,
+// recent"); the rows come from bar.ts useBar, as the window's do. No
+// search here: Ctrl+K is the search. Under a line that drags (split.ts), docked, Scheduled,
 // Background (background/), Windows and Hosts; then the
 // last line, today's spend, Theme and Debug (NavEnds.tsx NavFoot); Report
 // a bug is the floating ReportFab, above any dialog. Each section's open
@@ -24,13 +25,12 @@
 // (docs/notes/desk-asks.md phase h): the Your asks window opens from a
 // chat's title bar and the switcher, a plan from its session's tree.
 
-import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
+import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { openBrowser } from "../browser/open";
 import { IconBrowser, IconPlug, IconTerminal } from "../EmptyDesk";
 import { openMCP } from "../mcp/MCPPanel";
 import { pickFolder } from "../FolderPicker";
 import { openPrevious } from "../SessionList";
-import { useHostLoops, useLogged } from "../recent";
 import * as store from "../store";
 import { openTerminal } from "../term/open";
 import { useHostsRefresh } from "../tiles/HostWindow";
@@ -38,11 +38,11 @@ import { MoreMenu } from "../tiles/CBar";
 import { openShareMap } from "../tiles/Shares";
 import { NoAgents } from "../agents/Agents";
 import { hasUpdate } from "../updates";
-import { barMatch, navModel, newSessionTarget, paceText, whenText, type NavHost, type NavLoop, type NavSession, type NavWin } from "./model";
-import { setActiveSort, tiers, touch, useActiveCount, useActiveSort, useInUse, useTouches } from "./tiers";
-import { markSeen, seenAt, useSeen } from "./seen";
+import { navModel, newSessionTarget, paceText, whenText, type NavHost, type NavLoop, type NavSession, type NavWin } from "./model";
+import { sectionName, setActiveSort, touch, useInUse, type RecentSection } from "./tiers";
+import { markSeen } from "./seen";
 import { SessMenu, SessRow, StatusIcon, useUi, type RowShow } from "./SessRows";
-import { loadFavorites, useFavorites } from "./favorites";
+import { loadFavorites } from "./favorites";
 import { isOpen, toggle, useFolds, type SectionId } from "./fold";
 import { clampSplit, setSplit, splitAt, SPLIT_STEP, useSplit } from "./split";
 import { setNavMode, useNavMode } from "./modes";
@@ -54,21 +54,18 @@ import { askTree } from "./asktree";
 import { ProjectsView } from "../projects/ProjectsView";
 import { BackgroundSection } from "../background/Background";
 import "./nav.css";
-import { shortGoal, usePlans } from "../plans/plans";
 import { ownedItems } from "../overview/overview";
 import "../plans/plans.css";
 import { focusedOf } from "../phone/model";
-import { itemLabel, itemState, PIN_SECTION, queueOf, type QueueItem } from "../plans/waitqueue";
-import { isPinned, loadPinned, togglePin, usePinned } from "../pinned";
+import { itemLabel, itemState, PIN_SECTION, type QueueItem } from "../plans/waitqueue";
+import { isPinned, loadPinned, togglePin } from "../pinned";
 import { PinIcon } from "../background/Background";
 import "../projects/projects.css";
-import { groupedNav, stepHeld } from "./grouped";
-import { stepsOnYou, stepsWord, type StepWait } from "./waitsteps";
-import { askOfRow, asksByChat, rowAsk, type RowAsk } from "./askrows";
-import { rowCtxs, stateWords } from "./rowstate";
-import { askWait } from "../plans/askwait";
-import { useModels } from "../model/store";
-import { useChanges } from "../model/changes";
+import { stepHeld } from "./grouped";
+import { useBar } from "./bar";
+import { stepsWord, type StepWait } from "./waitsteps";
+import { askOfRow, type RowAsk } from "./askrows";
+import { stateWords } from "./rowstate";
 import { askName } from "../artifact/res";
 import { sessionKey } from "../hosts";
 import * as hostless from "../relay/app";
@@ -115,48 +112,17 @@ export function newSession(how: How) {
   else store.set({ switcher: true }); // no agent answers: the switcher says why, and has the hosts window
 }
 
-/** Now, a second at a time while on: a running job's time. */
-function useNow(on: boolean): number {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    if (!on) return;
-    setNow(Date.now());
-    const t = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(t);
-  }, [on]);
-  return now;
-}
-
 export function SideNav({ variant, onDone }: SideNavProps) {
-  const st = store.useStore((s) => s);
   useHostsRefresh(); // the hosts are asked again every 15 s while it shows
-  const logged = useLogged(st);
-  const loops = useHostLoops();
-  const favs = useFavorites();
+  const use = useInUse();
+  const { st, logged, now, m, sort, plans, queue, asksPins, byChat, askOf, waitWord, stepWaits, stepsBy, gr, ctxs } = useBar(use.inUse);
   useEffect(() => void loadFavorites(), [logged]); // read again as the hosts' lists are (another device may have changed them)
   const view = useNavMode();
-  const jobsOn = Object.values(st.sessions).some((s) => s.jobs?.some((j) => j.state === "running"));
-  const now = useNow(jobsOn);
-  const m = navModel(st, logged, favs, loops, now);
-  // Pinned, active, recent (tiers.ts): Active's count and sort, the bar in
-  // use or at rest (rows move only at rest), the focused session as used
-  // (opened from anywhere: back to Active), and when each was last seen.
-  const count = useActiveCount();
-  const sort = useActiveSort();
-  const use = useInUse();
-  useTouches();
-  useSeen();
+  // The focused session as used (opened from anywhere: back to Active, tiers.ts).
   const focusW = st.wins[focusedOf(st.layout) ?? ""];
   const focusKey = focusW?.kind === "session" ? sessionKey(focusW.host, focusW.agent, focusW.sessionId) : "";
   useEffect(() => void (focusKey && touch(focusKey)), [focusKey]);
-  const plans = usePlans(st); // every reachable host's open plans and asks (plans/plans.ts)
-  // Needs you's own rows beyond the sessions' (Carl 2026-12-17: asks and
-  // proposals are one list): each ask, proposal and ask step whose owner
-  // stopped or ended, in the queue's order (plans/waitqueue.ts); a click
-  // opens the queue there, one at a time.
-  const asksPins = usePinned(PIN_SECTION);
-  // The ask parts are the ask layer's (asklayer.tsx): a throw in them leaves the sessions' rows, Needs you's waiting sessions among them.
-  const queue = askSafe("side bar: Needs you", () => queueOf(plans.asks, plans.askSteps, [], asksPins.map((p) => p.key), plans.answered), []);
+  // The queue's pins (a pin on each of Needs you's queue rows), read once anything is in the queue.
   const hasQueue = queue.length > 0;
   useEffect(() => void (hasQueue && loadPinned()), [hasQueue]);
   const hand = inHand(st);
@@ -169,42 +135,12 @@ export function SideNav({ variant, onDone }: SideNavProps) {
     onDone?.();
   };
   const openSession = (n: NavSession) => done(() => openNav(n, how));
-  // Grouped by responsibility (grouped.ts; principle 12): the base's
-  // grouping, with the ask layer's parts (askrows.ts, askwait.ts) each
-  // through askSafe and its acts inside AskLayer.
-  const models = useModels(st.hosts.filter((h) => h.reachable).map((h) => h.name));
-  const changes = useChanges(); // the person's changes not confirmed yet: on their rows (askrows.ts pending)
-  const byChat = useMemo(() => askSafe("side bar: the rows' asks", () => asksByChat(models, changes), new Map()), [models, changes]);
-  const rowAsks = new Map<string, RowAsk | undefined>();
-  const askOf = (n: NavSession): RowAsk | undefined => {
-    if (!rowAsks.has(n.key)) rowAsks.set(n.key, askSafe("side bar: a row's ask", () => rowAsk(n, askOfRow(byChat, n), queue, now), undefined));
-    return rowAsks.get(n.key);
-  };
-  // What a row waits on, by key: its ask's wait (the deepest node it
-  // started) while its own run is idle, else dund's plan's (waitingOn).
-  const waitWord = new Map<string, string>();
-  for (const n of m.every) {
-    if (waitWord.has(n.key) || n.activity === "working" || n.activity === "plan-working") continue;
-    const w = askSafe("side bar: what a row waits on", () => {
-      const a = askOfRow(byChat, n);
-      const aw = a ? askWait(a, [], byChat) : undefined;
-      return aw?.on === "node" ? aw.name : undefined;
-    }, undefined) ?? plans.plans.find((p) => !p.finished && p.waitingOn && sessionKey(p.host, p.agent, p.sessionId) === n.key)?.waitingOn;
-    if (w) waitWord.set(n.key, shortGoal(w));
-  }
-  // Each tracked step that waits on the person with no ask (waitsteps.ts, dund's /plans), by its plan's session's row key.
-  const stepWaits = askSafe("side bar: the steps that wait on you", () => stepsOnYou(plans.plans, plans.asks, plans.askSteps), []);
-  const stepsBy = new Map<string, StepWait[]>();
-  for (const w of stepWaits) stepsBy.set(w.skey, [...(stepsBy.get(w.skey) ?? []), w]);
-  const tierOpts = { count, tiers, inUse: use.inUse, sort, seen: seenAt, now: Date.now() };
-  const gr = groupedNav(m, new Set([...m.every.filter((n) => askOf(n)?.needs).map((n) => n.key), ...stepsBy.keys()]), new Set(waitWord.keys()), { ...tierOpts, cleared: new Set(m.every.filter((n) => askOf(n)?.mark === "done").map((n) => n.key)) });
   const needKeys = new Set(gr.needs.map((n) => n.key));
   // The queue's item in hand (inHand): its session's row is marked too, as its own row is (Carl 2026-12-17).
   const handKey = askSafe("side bar: the item in hand", () => {
     const it = hand.item ? queue.find((x) => x.key === hand.item) : undefined;
     return it?.kind === "ask" ? sessionKey(it.a.host, it.a.agent, it.a.sessionId) : "";
   }, "");
-  const ctxs = rowCtxs(m.every, (h) => store.hostInfo(h)?.home);
   // Its act, primary on the right of its line: the proposal's tab (or its question's), else the queue on it.
   const actOf = (n: NavSession, a: RowAsk | undefined) =>
     a?.act ? (
@@ -241,7 +177,7 @@ export function SideNav({ variant, onDone }: SideNavProps) {
         </button>
       </AskLayer>
     ) : undefined;
-  // A row as the bar draws it: its ask's mark, line and name, its state in words, its folder, its act while it needs the person (Retry for a refused change, anywhere); dim in Recent.
+  // A row as the bar draws it: its ask's mark, line and name, its state in words, its folder, its act while it needs the person (Retry for a refused change, anywhere).
   const showOf = (n: NavSession, dim = false): RowShow => {
     const a = askOf(n);
     const need = needKeys.has(n.key);
@@ -250,7 +186,7 @@ export function SideNav({ variant, onDone }: SideNavProps) {
     if (ws) return { mark: "waiting", line: ws[0].title, name: a?.name, state: stepsWord(ws), ctx: ctxs.get(n.key), act: retryOf(a) ?? (a?.pending ? undefined : stepAct(ws)), on: false, dim, pending };
     return { mark: a?.mark, line: a?.line, name: a?.name, state: stateWords(n, a, need ? undefined : waitWord.get(n.key), need, now), ctx: ctxs.get(n.key), act: retryOf(a) ?? (need && !a?.pending ? actOf(n, a) : undefined), on: need && n.key === handKey, dim, pending };
   };
-  const listed = [...gr.needs, ...gr.pinned, ...gr.working, ...gr.waiting, ...gr.recent];
+  const listed = [...gr.needs, ...gr.pinned, ...gr.working, ...gr.waiting, ...gr.recent]; // the menu's rows: a Recent window's too
   const menu = <SessMenu sessions={[...listed, ...m.sessions.filter((n) => !listed.includes(n))]} onOpen={(n) => openSession(n)()} />;
   // Each session's tracked work (tree.ts): its plans' tracked steps and its sub-agents, shut until its count is clicked.
   const treeOf = (n: NavSession): TreeItem[] => askSafe("side bar: a session's tree", () => sessionTree(n.s.host, dundIds(n, plans.plans), plans.plans, m.subsOf[n.key] ?? []), []);
@@ -323,8 +259,13 @@ export function SideNav({ variant, onDone }: SideNavProps) {
     </button>
   );
 
-  // The session area (nav.css): what is above Recent whole, Recent the rest (180px at least); past that the area scrolls as one; each scroller fades at its foot while it has more below.
-  const recentN = view === "projects" || m.all === 0 ? 0 : gr.recent.length;
+  // Each of Needs you, Working and Waiting on others ends with its Recent (N): a click opens that section's Recent window (RecentWin.tsx). Shown at 0 too, so its place stays; none before the first session.
+  const recentLine = (s: RecentSection) =>
+    m.all > 0 ? (
+      <button type="button" className="navMore navRecentLine" onClick={done(() => store.openRecent(s, how))} aria-label={`${sectionName[s]}'s Recent, ${gr.recentOf[s].length}: open them, searchable, in a window`} title={`${sectionName[s]}'s recent rows, searchable, in a window`}>
+        Recent ({gr.recentOf[s].length})
+      </button>
+    ) : null;
   // The queue's items whose session has no row in Needs you: their own rows there.
   const rest = askSafe("side bar: Needs you", () => queue.filter((it) => it.kind !== "ask" || !needKeys.has(sessionKey(it.a.host, it.a.agent, it.a.sessionId))), []);
   // The steps whose session has no row in Needs you: their own rows there, held as the rows are.
@@ -335,7 +276,7 @@ export function SideNav({ variant, onDone }: SideNavProps) {
 
   return (
     <div className="navBody" onPointerEnter={use.onPointerEnter} onPointerDown={use.onPointerDown} onPointerLeave={use.onPointerLeave}>
-      <div className={"navTop" + (recentN > 0 ? " hasRecent" : "")} ref={top}>
+      <div className="navTop" ref={top}>
         <div className="navUpper">
           {view === "projects" ? (
             <>
@@ -375,7 +316,7 @@ export function SideNav({ variant, onDone }: SideNavProps) {
                 "needs",
                 "Needs you",
                 needsN,
-                needsN > 0 ? (
+                needsN > 0 || m.all > 0 ? (
                   <>
                     {gr.needs.length > 0 && rows(gr.needs, undefined, (n) => n.fav)}
                     {rest.length > 0 && (
@@ -400,28 +341,44 @@ export function SideNav({ variant, onDone }: SideNavProps) {
                         )}
                       </AskLayer>
                     )}
+                    {recentLine("needs")}
                   </>
                 ) : null,
                 undefined,
                 " navBox navBoxNeeds" + (needsN > 0 ? " wait" : ""),
               )}
               {gr.pinned.length > 0 && sec("pinned", "Pinned", gr.pinned.length, rows(gr.pinned), undefined, " navBox")}
-              {sec("working", "Working", gr.working.length, m.all === 0 ? <p className="navNone">No sessions yet. Start one with +, or with an agent under Hosts.</p> : gr.working.length > 0 ? rows(gr.working) : null, plus, " navBox", <SortBtn sort={sort} />)}
-              {gr.waiting.length > 0 && sec("waiting", "Waiting on others", gr.waiting.length, rows(gr.waiting), undefined, " navBox")}
+              {sec(
+                "working",
+                "Working",
+                gr.working.length,
+                m.all === 0 ? (
+                  <p className="navNone">No sessions yet. Start one with +, or with an agent under Hosts.</p>
+                ) : (
+                  <>
+                    {gr.working.length > 0 && rows(gr.working)}
+                    {recentLine("working")}
+                  </>
+                ),
+                plus,
+                " navBox",
+                <SortBtn sort={sort} />,
+              )}
+              {m.all > 0 &&
+                sec(
+                  "waiting",
+                  "Waiting on others",
+                  gr.waiting.length,
+                  <>
+                    {gr.waiting.length > 0 && rows(gr.waiting)}
+                    {recentLine("waiting")}
+                  </>,
+                  undefined,
+                  " navBox",
+                )}
             </>
           )}
         </div>
-        {view !== "projects" && m.all > 0 && (
-          <RecentPane
-            recent={gr.recent}
-            bar={[...gr.needs, ...gr.pinned, ...gr.working, ...gr.waiting]}
-            rows={rows}
-            showOf={(n, recent) => showOf(n, recent)}
-            lineOf={(n) => [askOf(n)?.line, askOf(n)?.name, waitWord.get(n.key), ctxs.get(n.key)?.host].filter(Boolean).join("\n")}
-            all={m.all}
-            done={done}
-          />
-        )}
       </div>
       <Docked m={m} how={how} done={done} now={now} sec={sec} />
       <NavFoot spent={m.spent} onDone={onDone} />
@@ -444,97 +401,6 @@ function SortBtn({ sort }: { sort: "seen" | "activity" }) {
       {seen ? "last seen" : "last activity"}
     </button>
   );
-}
-
-/**
- * Recent (docs/product.md principle 12, "Pinned, active, recent": "No
- * fold, pane and search"): not a fold but a pane, the lower part of the
- * session area (what is above it whole, Recent 180px at least, the area
- * scrolling as one past that), its heading and search staying while its rows
- * scroll, a tinted container as the sections above are. Its search is a
- * search over the bar's rows: while a query is typed the pane lists every
- * row on the bar it finds (Needs you, Pinned, Working and Waiting on
- * others first, as they show there, then Recent's, dimmed), by title,
- * line or folder (name or path), case aside; Escape clears it. It ends
- * with All sessions · N.
- */
-function RecentPane({ recent, bar, rows, showOf, lineOf, all, done }: {
-  recent: NavSession[];
-  bar: NavSession[]; // every row above Recent's, in the bar's order: the search's first
-  rows: (ns: NavSession[], showOf?: (n: NavSession) => RowShow) => ReactNode;
-  showOf: (n: NavSession, recent: boolean) => RowShow;
-  lineOf: (n: NavSession) => string; // the words a row shows beyond its own (the ask layer's, what it waits on, its host), for the search
-  all: number;
-  done: (f: () => void) => () => void;
-}) {
-  const [q, setQ] = useState("");
-  const body = useRef<HTMLDivElement>(null);
-  useMoreBelow(body);
-  const mine = recent;
-  const total = mine.length;
-  const recentKeys = new Set(mine.map((n) => n.key));
-  const found = q.trim() ? uniq([...bar.filter((n) => !recentKeys.has(n.key)), ...mine]).filter((n) => barMatch(n, q, lineOf(n))) : [];
-  const shown = q.trim() ? found.length : total;
-  const clear = () => setQ("");
-  return (
-    <section className="navRecent navBox" aria-labelledby="navSec-recent" data-sec="recent">
-      {/* Its heading and search: one block, stuck at the top of the phone drawer's one column while its rows scroll by (nav.css); no box elsewhere. */}
-      <div className="navPaneTop">
-        <div className="navSecHead navPaneHead">
-          <span className="navPaneName" id="navSec-recent">
-            Recent
-          </span>
-          {shown > 0 && (
-            <span className="navSecCount" aria-label={`${shown}`}>
-              {shown}
-            </span>
-          )}
-        </div>
-        {(total > 0 || bar.length > 0 || q) && (
-          <div className="navSearchLine">
-            <input
-              type="search"
-              className="navSearch"
-              placeholder="Search"
-              aria-label="Search the side bar: title, line or folder"
-              value={q}
-              onChange={(e) => setQ(e.currentTarget.value)}
-              onKeyDown={(e) => {
-                if (e.key !== "Escape" || !q) return;
-                e.preventDefault();
-                e.stopPropagation(); // the drawer stays open: Escape cleared the search
-                clear();
-              }}
-            />
-            {q && (
-              <button type="button" className="navSearchClear" aria-label="Clear the search" title="Clear (Esc)" onClick={clear}>
-                ×
-              </button>
-            )}
-          </div>
-        )}
-      </div>
-      <div className="navRecentBody" ref={body}>
-        {q.trim() ? (
-          <>
-            {found.length > 0 && rows(found, (n) => showOf(n, recentKeys.has(n.key)))}
-            {found.length === 0 && <p className="navNone">None match.</p>}
-          </>
-        ) : (
-          total > 0 && rows(mine, (n) => showOf(n, true))
-        )}
-        <button className="navMore" onClick={done(openAll)} title="Every session, the desk's and its hosts': the switcher, on sessions">
-          All sessions · {all}
-        </button>
-      </div>
-    </section>
-  );
-}
-
-/** ns with each row once, the first kept. */
-function uniq(ns: NavSession[]): NavSession[] {
-  const seen = new Set<string>();
-  return ns.filter((n) => !seen.has(n.key) && !!seen.add(n.key));
 }
 
 /**

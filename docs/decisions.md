@@ -11677,6 +11677,10 @@ listed for veto:
 
 ## Recent is a pane with a search; Active sorts by last seen or last activity (Carl 2026-12-26)
 
+The pane and its search went on 2026-12-27: Recent is a line per section
+and a window per section ("Recent per section: a line and a window",
+below). Active's sorts stand.
+
 docs/product.md principle 12, "Pinned, active, recent" ("No fold, pane
 and search"); docs/dun-acp.md "The side bar (as built)". Decided while
 building, listed for veto:
@@ -12359,3 +12363,51 @@ the reads (as built)". The plan left these open:
   model setup and edit, bless, host writes and trust, MCP config,
   projects, shares, push subscriptions, living plans' writes, artifacts'
   chat, resolve) move in later steps of e, each with its desk callers.
+
+## Recent per section: a line and a window (Carl 2026-12-27)
+
+Carl: "recent isn't global, and searching for it is redundant with ctrl+k
+-- What I wanted was something like under each folding section, the
+recent list, and it's not a list, but a "Recent (count)" and you could
+click on it which would open a tab window with the recent in a
+searchable manner under that section". He approved the layout and the
+window. docs/product.md principle 12, "Pinned, active, recent";
+docs/dun-acp.md "The side bar (as built)". The Recent pane, its search
+and its All sessions · N are gone. Needs you, Working and Waiting on
+others each end with "Recent (N)"; a click opens that section's Recent
+window (`nav/RecentWin.tsx`, `store.openRecent`). Which rows are Recent
+is as before (`tiers.ts`); only where they show changed. Decided while
+building, listed for veto:
+
+- **A row's Recent is the section it was last seen in on the bar**
+  (`Tiers.leftOf`, set by `groupedNav` on each draw, for the page's
+  life). An answered ask that is cleared with the answer leaves from
+  Needs you: Needs you's. An answered ask whose session goes on is
+  back in Working first (answering is use), so when it later clears it
+  is Working's. A pinned row counts in its state's section (needs you,
+  waits on another, else Working). A row the desk never saw in a
+  section (a reload, one first seen cleared) takes its state then:
+  waiting on another, Waiting on others'; else Working's. No state file:
+  the places were the page's already ("The places are the page's",
+  above), and the fallback puts every row in one Recent.
+- **Pull back puts the row in Active** as the newest (`tiers.touch`, as
+  opening it does), so it shows in its state's section. From Needs you's
+  Recent that is Working (or Waiting on others): Needs you holds only
+  what waits on the person, and pulling back does not make a row wait.
+- **Waiting on others always shows** (with sessions on the bar), for its
+  Recent (N): "the place stays" wins over "an empty Waiting on others
+  says nothing worth its room" (above). Before any session, no section
+  has the line.
+- **One window per section** (`recent:<section>`), as Usage & Cost is one
+  per host; a second click shows the open one.
+- **The window draws the bar's row**, with Pin (Unpin for a pinned one)
+  and Pull back at its right, primary last; the row's hover pin and ⋯
+  are hidden there (its acts say them). It draws no ask tree under a
+  row: the tree shows once the row is opened or pulled back.
+- **The window and the bar read one model** (`nav/bar.ts` `useBar`) and
+  share one in-use (`tiers.ts` `useInUse`): the pointer on either holds
+  the rows on both, so a row does not move under the pointer in the
+  window either. Each calls `place()` on its draw; a second call with
+  the same rows changes nothing.
+- **Answered queue items with no session row are not in any Recent**:
+  they were not in the pane either (it listed session rows only).

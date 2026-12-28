@@ -3,7 +3,7 @@
  "name": "desk-asks",
  "kind": "structure",
  "title": "The ask layer on the desk: the proposed change",
- "summary": "The proposal on today's graph (desk-asks-today), in phases, each a working desk: a, the boundary and its proof (built); b, the session rows grouped by folder (pinned folders first, indentless headers), each row's mark, line and act from the ask's state, Needs you above repeating what needs the person, a state change changing the mark and never the place; c, an ask's tree under its row, the only indent, shown when done (built); d, the title bar's ask line (built): what the chat's ask waits on, the person's first item with Review or Answer, or the deepest node with its state and Open; e, Pinned, active, recent (built): Active, all that need the person plus the latest 10, sorted by last seen or last activity (the person's pick), and Recent, the rest, a pane with a search, whole and dimmed, in both layer states; f, the phone through the same drawer; g, the Asks view removed (done 2026-12-26, ahead of c and d at Carl's word); h, the duplicates removed (built 2026-12-26): the side bar's Your asks and Tasks and the Plans window's list, their parts homed (the switcher, Needs you, the title bar), a pending change on its row, Hosts shut to one line; Overview kept until a node's waits show on its tree. docs/notes/desk-asks.md has the inventory, the increments and their rollback; docs/product.md principle 12 the rules (2499e892).",
+ "summary": "The proposal on today's graph (desk-asks-today), in phases, each a working desk: a, the boundary and its proof (built); b, the session rows grouped by folder (pinned folders first, indentless headers), each row's mark, line and act from the ask's state, Needs you above repeating what needs the person, a state change changing the mark and never the place; c, an ask's tree under its row, the only indent, shown when done (built); d, the title bar's ask line (built): what the chat's ask waits on, the person's first item with Review or Answer, or the deepest node with its state and Open; e, Pinned, active, recent (built): Active, all that need the person plus the latest 10, sorted by last seen or last activity (the person's pick), and Recent, the rest, whole, in both layer states, per section since 2026-12-27: a Recent (N) line under Needs you, Working and Waiting on others opening that section's Recent window, searchable; f, the phone through the same drawer; g, the Asks view removed (done 2026-12-26, ahead of c and d at Carl's word); h, the duplicates removed (built 2026-12-26): the side bar's Your asks and Tasks and the Plans window's list, their parts homed (the switcher, Needs you, the title bar), a pending change on its row, Hosts shut to one line; Overview kept until a node's waits show on its tree. docs/notes/desk-asks.md has the inventory, the increments and their rollback; docs/product.md principle 12 the rules (2499e892).",
  "nodes": [
   {
    "id": "App",
@@ -99,7 +99,7 @@
    "status": "changed",
    "group": "Side bar",
    "title": "The side bar: entries, Needs you, Pinned, Working, Waiting on others, Recent",
-   "summary": "Grouped by responsibility, the folder as context (docs/product.md principle 12; docs/decisions.md, Carl 2026-12-26; built 2026-12-26, replacing phase b's setting Group by what was asked and its folder groups). Needs you (each session that needs the person, its act on the right: Review for a proposal, Answer for a question; then the queue's items with no such row; never capped), Pinned (favorites, in their order; a pinned row that needs the person is in both), Working (dun's move; the + and Active's sort, last seen or last activity, in its heading), Waiting on others (a run idle while its ask or dund plan waits on another session or step, \"waiting on fix-login\"; shown only with rows); Working and Waiting share Active's one count, and while the bar is in use a row keeps its side (SplitHold) and Needs you its order (HeldOrder). Each section a quiet tinted container, its header small text inside, rows flush. Each row's second line: its state in words first (rowstate.ts stateWords), what it last did, and its folder last, right-aligned, muted, cut first with an end ellipsis (12 characters at most on the phone), the host after it only where two hosts share a folder name; the full folder in its hover title and the details drawer. Recent: one pane, newest first, dimmed, one search over title, line and folder. Each ask part through askSafe or inside AskLayer: absent or throwing, every session is still a row and Needs you its waiting ones. Phase h (built 2026-12-26): no Your asks or Tasks section (the Your asks window from a chat's title bar and the switcher; each plan from its session's tree, the chat's details and the switcher); Hosts starts shut, one line, each host's name and dot; a change the person made that its host has not confirmed is on its row, \"Approve \u00b7 sending\u2026\", refused \"Not done: approve \u00b7 why\" with Retry.",
+   "summary": "Grouped by responsibility, the folder as context (docs/product.md principle 12; docs/decisions.md, Carl 2026-12-26; built 2026-12-26, replacing phase b's setting Group by what was asked and its folder groups). Needs you (each session that needs the person, its act on the right: Review for a proposal, Answer for a question; then the queue's items with no such row; never capped), Pinned (favorites, in their order; a pinned row that needs the person is in both), Working (dun's move; the + and Active's sort, last seen or last activity, in its heading), Waiting on others (a run idle while its ask or dund plan waits on another session or step, \"waiting on fix-login\"; always shown, for its Recent (N)); Working and Waiting share Active's one count, and while the bar is in use a row keeps its side (SplitHold) and Needs you its order (HeldOrder). Each section a quiet tinted container, its header small text inside, rows flush. Each row's second line: its state in words first (rowstate.ts stateWords), what it last did, and its folder last, right-aligned, muted, cut first with an end ellipsis (12 characters at most on the phone), the host after it only where two hosts share a folder name; the full folder in its hover title and the details drawer. Recent: per section (Carl 2026-12-27), a Recent (N) line under Needs you, Working and Waiting on others, each opening that section's Recent window (RecentWin), newest first, searchable over title, line and folder; a cleared row in the Recent of the section it left. Each ask part through askSafe or inside AskLayer: absent or throwing, every session is still a row and Needs you its waiting ones. Phase h (built 2026-12-26): no Your asks or Tasks section (the Your asks window from a chat's title bar and the switcher; each plan from its session's tree, the chat's details and the switcher); Hosts starts shut, one line, each host's name and dot; a change the person made that its host has not confirmed is on its row, \"Approve \u00b7 sending\u2026\", refused \"Not done: approve \u00b7 why\" with Retry.",
    "source": [
     {
      "file": "desk/src/nav/SideNav.tsx",
@@ -110,8 +110,8 @@
      "symbol": "QueueRow"
     },
     {
-     "file": "desk/src/nav/SideNav.tsx",
-     "symbol": "RecentPane"
+     "file": "desk/src/nav/RecentWin.tsx",
+     "symbol": "RecentWin"
     },
     {
      "file": "desk/src/nav/grouped.ts",
@@ -120,6 +120,10 @@
     {
      "file": "desk/src/nav/rowstate.ts",
      "symbol": "stateWords"
+    },
+    {
+     "file": "desk/src/nav/bar.ts",
+     "symbol": "useBar"
     }
    ],
    "artifacts": [
@@ -776,8 +780,8 @@
    "status": "added",
    "phase": "e",
    "group": "Side bar",
-   "title": "Pinned, active, recent: Active's two sorts; Recent, the rest, a pane with a search",
-   "summary": "Built (phase e; docs/product.md principle 12, \"Pinned, active, recent\", Carl 2026-12-26), in both layer states: Today and Earlier become Active (every row that needs the person plus the latest others not cleared, 10 by default, a setting) and Recent (the rest: done, closed with Close\u2026, an ask done with the layer on, or past the count), shown whole, newest first by last update or use, dimmed; not a fold or a tail but a pane, the rest of the session area above the line that drags, scrolling on its own under a search (title, folder or line, case aside; Escape clears it). With the layer on it is one pane after the folders, each folder's recent rows under the folder's name. Active sorts by last seen (when the person last opened the row or had it focused on a visible page, kept in this browser, nav/seen.ts) or last activity, a quiet word in its heading. A row the person uses (opens, sends in, answers, from its chat, the queue or a proposal's card) comes back to Active as the newest; a cleared one moves, and Active is sorted again, only once the bar rests (10 s after the pointer leaves, or drawn fresh). Only the person's Remove or Delete takes a row off the bar.",
+   "title": "Pinned, active, recent: Active's two sorts; Recent, the rest, per section",
+   "summary": "Built (phase e; docs/product.md principle 12, \"Pinned, active, recent\", Carl 2026-12-26), in both layer states: Today and Earlier become Active (every row that needs the person plus the latest others not cleared, 10 by default, a setting) and Recent (the rest: done, closed with Close\u2026, an ask done with the layer on, or past the count), shown whole, newest first by last update or use, dimmed; not a fold or a tail but a pane, the rest of the session area above the line that drags, scrolling on its own under a search (title, folder or line, case aside; Escape clears it). With the layer on it is one pane after the folders, each folder's recent rows under the folder's name. Active sorts by last seen (when the person last opened the row or had it focused on a visible page, kept in this browser, nav/seen.ts) or last activity, a quiet word in its heading. A row the person uses (opens, sends in, answers, from its chat, the queue or a proposal's card) comes back to Active as the newest; a cleared one moves, and Active is sorted again, only once the bar rests (10 s after the pointer leaves, or drawn fresh). Only the person's Remove or Delete takes a row off the bar. Since 2026-12-27 (Carl: \"recent isn't global\") Recent is not one pane: each of Needs you, Working and Waiting on others ends with Recent (N), which opens that section's Recent window with its search; Pinned has none; the bar has no search (Ctrl+K).",
    "artifacts": [
     {
      "type": "doc",
@@ -805,8 +809,8 @@
      "symbol": "watchSeen"
     },
     {
-     "file": "desk/src/nav/SideNav.tsx",
-     "symbol": "RecentPane"
+     "file": "desk/src/nav/RecentWin.tsx",
+     "symbol": "RecentWin"
     }
    ]
   }
