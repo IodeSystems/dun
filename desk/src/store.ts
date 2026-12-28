@@ -642,7 +642,7 @@ function saveNow(keepalive = false) {
   clearTimeout(saveTimer);
   saveTimer = undefined;
   if (state.popout) return; // a pop-out shows the desk's window; the desk is the desk's to save
-  const body: Saved = { v: 1, layout: { ...state.layout, zoom: null }, wins: state.wins, mru: state.mru, sidenav: state.sidenav, sidenavW: state.sidenavW, kept: keptOf(state) };
+  const body: Saved = { v: 1, layout: wm.unzoom(state.layout), wins: state.wins, mru: state.mru, sidenav: state.sidenav, sidenavW: state.sidenavW, kept: keptOf(state) };
   void api(`/desks/${encodeURIComponent(state.desk)}`, { method: "PUT", body: JSON.stringify(body), keepalive }).catch(() => {});
 }
 function saveSoon() {
@@ -2067,7 +2067,7 @@ export function openPlans(view: PlansView, how: wm.How = "new") {
 /** One ask full screen (plans/AskFullView.tsx): its document beside the discussion with its fork; the Plans window, zoomed. */
 export function openAskFull(host: string, ask: string) {
   openPlans({ host, ask }, "new");
-  if (!state.phone) layout((l) => ({ ...wm.focus(l, PLANS_WIN), zoom: PLANS_WIN })); // the phone's window is the whole screen already
+  if (!state.phone) layout((l) => wm.lendZoom(l, PLANS_WIN)); // the phone's window is the whole screen already
 }
 
 /**
@@ -2090,7 +2090,7 @@ export function openArtifact(host: string, ask: string, n: number, name: string)
   set((st) => {
     // Beside the asks (the queue is often maximized: it gives the room up).
     const from = wm.leafOf(st.layout, PLANS_WIN);
-    const l = wm.focus({ ...st.layout, zoom: null }, from?.id ?? st.layout.focus);
+    const l = wm.focus(wm.unzoom(st.layout), from?.id ?? st.layout.focus);
     return { wins: { ...st.wins, [id]: w }, layout: placed({ ...st, layout: l }, id, "right") };
   });
 }
@@ -2141,7 +2141,7 @@ export function resourceWins(st: Pick<State, "wins">, of: string): Win[] {
 /** Where a chat's resource tab id goes: beside its other resource tabs, else right of the chat. */
 function besideChat(st: State, of: string, id: string): wm.Layout {
   if (st.phone) return wm.open(st.layout, id, "tab");
-  const unzoomed = { ...st.layout, zoom: null };
+  const unzoomed = wm.unzoom(st.layout);
   const res = resourceWins(st, of).find((w) => w.id !== id && wm.leafOf(st.layout, w.id));
   const resLeaf = res && wm.leafOf(st.layout, res.id);
   if (resLeaf) return wm.open(wm.focus(unzoomed, resLeaf.id), id, "tab");
@@ -2178,13 +2178,13 @@ export function queueShows(key: string) {
  */
 export function openQueue(key = "", how: wm.How = "new", of?: string) {
   openPlans(of ? { queue: key, of } : { queue: key }, how);
-  if (!state.phone) layout((l) => ({ ...wm.focus(l, PLANS_WIN), zoom: PLANS_WIN }));
+  if (!state.phone) layout((l) => wm.lendZoom(l, PLANS_WIN));
 }
 
 /** Back from the queue to session key's chat (its "Back to the chat"): the queue is no longer full screen, the session's window comes up. */
 export function backToChat(key: string) {
   if (!state.sessions[key]) return;
-  if (state.layout.zoom === PLANS_WIN) layout((l) => ({ ...l, zoom: null }));
+  if (wm.zoomed(state.layout, PLANS_WIN)) layout(wm.unzoom);
   reopenSession(key, state.phone ? "tab" : "new");
 }
 

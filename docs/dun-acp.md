@@ -2381,7 +2381,14 @@ across hosts as it does sessions.
 - **The queue** (Carl 2026-12-17, docs/asks.md; the Plans window's
   `{queue: <host>\n<id>}`, `plans/QueueView.tsx`, `plans/waitqueue.ts`):
   one item at a time, full screen (zoomed on the desktop, the whole
-  screen on a phone). On top the briefing (`brief` on the ask row): the
+  screen on a phone). The desktop's zoom is the queue's own (`wm.ts`
+  `lendZoom`), not the person's Maximize: a click on another pane, or
+  the queue closing, ends it and puts back the zoom from before the
+  queue opened (none, or the person's, on the pane now focused); Carl
+  2026-12-28: "when dealing with asks, and then clicking on a pane, it
+  full screens the pane". Maximize or Restore on it makes it the
+  person's (`wm.test.ts`, `plans/queue.test.tsx` "the queue's zoom").
+  On top the briefing (`brief` on the ask row): the
   tl;dr, each option with its pros, cons and risks, the recommended one
   in the accent colour and marked "recommended", why, and the links (a
   new tab) and files (the desk's editor); then the answer (the one

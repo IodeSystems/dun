@@ -13,7 +13,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { applyNotes, newSession } from "../session";
 import * as store from "../store";
 import * as wm from "../wm";
-import { winTitle } from "../hosts";
+import { sessionKey, winTitle } from "../hosts";
 import { PlansWin } from "./PlansWin";
 import { SideNav } from "../nav/SideNav";
 import { resetFolds } from "../nav/fold";
@@ -219,6 +219,25 @@ describe("the side bar's rows", () => {
     expect(rows[0].querySelector(".navPin")!.getAttribute("aria-pressed")).toBe("true");
     expect(rows[1].querySelector(".navPin")!.getAttribute("aria-label")).toBe("Pin site asks: First?");
     setPinnedForTest([]);
+  });
+});
+
+describe("the queue's zoom", () => {
+  // Carl 2026-12-28: "when dealing with asks, and then clicking on a pane, it full screens the pane (on desktop)".
+  it("fills the desk while it is open; a click on another pane restores the layout, that pane not zoomed", () => {
+    setPlansForTest("hz", { plans: [], asks: [keptAsk("a")] });
+    const chat = sessionKey("hz", "dun", "d0");
+    act(() => store.reopenSession(chat));
+    const chatWin = Object.values(store.get().wins).find((w) => w.kind === "session")!.id;
+    for (const open of [() => store.openQueue("hz\na"), () => store.openAskFull("hz", "a")]) {
+      act(open);
+      let l = store.get().layout;
+      expect(l.zoom).toBe(wm.leafOf(l, store.PLANS_WIN)!.id);
+      act(() => store.layout((x) => wm.focus(x, wm.leafOf(x, chatWin)!.id))); // a click on the chat's pane (App.tsx Tile)
+      l = store.get().layout;
+      expect(l.zoom).toBeNull();
+      expect(l.focus).toBe(wm.leafOf(l, chatWin)!.id);
+    }
   });
 });
 

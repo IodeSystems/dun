@@ -605,7 +605,7 @@ describe("an ask full screen", () => {
     }
     act(() => store.openAskFull("hz", (a as any).id));
     const w = store.get().wins[store.PLANS_WIN];
-    expect(store.get().layout.zoom).toBe(store.PLANS_WIN); // full screen
+    expect(wm.zoomed(store.get().layout, store.PLANS_WIN)).toBe(true); // full screen
     act(() => root.render(<PlansWin view={(w as any).view} />));
   };
 
@@ -921,7 +921,7 @@ describe("on a phone", () => {
     expect(link.textContent).toBe("2 waiting on you");
     act(() => link.click());
     expect(store.get().wins[store.PLANS_WIN]).toMatchObject({ view: { queue: "", of: "hz/dun/d0" } });
-    expect(store.get().layout.zoom).not.toBe(store.PLANS_WIN); // the phone's window is the screen
+    expect(wm.zoomed(store.get().layout, store.PLANS_WIN)).toBe(false); // the phone's window is the screen
   });
 });
 

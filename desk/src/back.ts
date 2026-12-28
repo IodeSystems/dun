@@ -15,6 +15,7 @@ import { setFinder, useFinder } from "./editor/state";
 import { closePicker, usePickerOpen } from "./FolderPicker";
 import { closeSessionList, useSessionListOpen } from "./SessionList";
 import * as store from "./store";
+import * as wm from "./wm";
 
 type Layer = { close: () => void };
 
@@ -86,7 +87,6 @@ export function useDeskLayers(desktop: boolean) {
   useBackLayer(usePickerOpen(), closePicker);
   useBackLayer(useSessionListOpen(), closeSessionList);
   useBackLayer(desktop && !!zoom, () => {
-    const l = store.get().layout;
-    store.set({ layout: { ...l, zoom: null } });
+    store.set({ layout: wm.unzoom(store.get().layout) });
   });
 }

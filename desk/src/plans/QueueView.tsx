@@ -29,6 +29,7 @@ import { openFile } from "../editor/open";
 import { folderName, sessionKey, sessionName } from "../hosts";
 import type { Session } from "../session";
 import * as store from "../store";
+import * as wm from "../wm";
 import { AllDun } from "./AllDun";
 import { AskCard, openAsker } from "./AskCard";
 import { askHead } from "./askcopy";
@@ -148,7 +149,7 @@ function chatName(a: PlanAsk): string {
 }
 
 function openChat(host: string, s: PlanSession) {
-  store.layout((l) => (l.zoom === store.PLANS_WIN ? { ...l, zoom: null } : l));
+  store.layout((l) => (wm.zoomed(l, store.PLANS_WIN) ? wm.unzoom(l) : l));
   openAsker(host, s, store.get().phone ? "tab" : "new");
 }
 

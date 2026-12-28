@@ -116,7 +116,7 @@ describe("the chat", () => {
     expect(log.indexOf("msg askLine")).toBeLessThan(log.indexOf("msg agent"));
     act(() => btn(".askLine button", "answer").click());
     expect(store.get().wins[store.PLANS_WIN]).toMatchObject({ view: { queue: "hz\nlive:dun:g1", of: "hz/dun/d0" } });
-    expect(store.get().layout.zoom).toBe(store.PLANS_WIN);
+    expect(wm.zoomed(store.get().layout, store.PLANS_WIN)).toBe(true);
   });
 
   it("keeps the line of an answered question, with what was picked or said", () => {
@@ -227,7 +227,7 @@ describe("Waiting on you, filtered to a chat", () => {
     plans();
     act(() => store.openQueue("hz\np2", "new", "hz/dun/d0"));
     view((store.get().wins[store.PLANS_WIN] as any).view);
-    expect(store.get().layout.zoom).toBe(store.PLANS_WIN);
+    expect(wm.zoomed(store.get().layout, store.PLANS_WIN)).toBe(true);
     act(() => btn(".plQBar button", "open the chat").click()); // the proposal's: sub-agent 2's chat
     expect(store.get().layout.zoom).toBeNull();
     expect(Object.values(store.get().wins).some((w) => w.kind === "session" && w.sessionId === "d0.2")).toBe(true);
