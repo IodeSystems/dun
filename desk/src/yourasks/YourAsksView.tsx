@@ -127,7 +127,7 @@ function OpenList({ items, all, q, now, onArchive, onOpen }: { items: YourAsk[];
             <h3 className="yaSess">
               {g.label}
               {answered.length > 0 && (
-                <button type="button" className="yaLink yaHover" onClick={() => onArchive(answered, g.items[0].session)}>
+                <button type="button" className="yaLink yaHover" onClick={() => onArchive(answered, g.root)}>
                   Archive answered
                 </button>
               )}

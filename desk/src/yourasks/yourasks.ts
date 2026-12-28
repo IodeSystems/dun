@@ -218,7 +218,7 @@ export function inChat(it: YourAsk, skey: string): boolean {
   const id = rest.join("/");
   if (it.host !== host || !id) return false;
   if (skeyOf(it) === skey) return true;
-  return it.session === id || it.session.startsWith(id + ".") || it.chain.includes(id);
+  return it.session === id || it.chain.includes(id);
 }
 
 /** Session skey's open items, its sub-agents' with them: the count on its window. */
@@ -226,34 +226,29 @@ export const openCount = (items: YourAsk[], skey: string) => items.filter((it) =
 
 export interface YGroup {
   key: string;
+  /** The root session's id: the coordinator the group's asks are tied to. */
+  root: string;
   label: string;
   items: YourAsk[];
 }
 
-/** The session an item is grouped under: its own, or for a sub-agent's ("<parent>.<n>") its parent's. */
-export const rootSession = (it: Pick<YourAsk, "session">) => it.session.split(".")[0];
+/** The root session an ask is tied to, its coordinator: the last of its chain (nearest first), else the session it was heard in. */
+export const rootSession = (it: Pick<YourAsk, "session" | "chain">) => it.chain.at(-1) ?? it.session;
 
-/** Items by session (a sub-agent's under its parent's): the session with the latest item first, each session's items in the order they were asked. */
+/** Items by root session (a sub-agent's and a spawned session's under their coordinator's): the root with the latest item first, each root's items in the order they were asked. */
 export function bySession(items: YourAsk[]): YGroup[] {
   const groups = new Map<string, YGroup>();
   const last = new Map<string, string>();
   for (const it of [...items].sort((a, b) => a.created.localeCompare(b.created))) {
-    const k = it.host + "\n" + rootSession(it);
+    const root = rootSession(it);
+    const k = it.host + "\n" + root;
     let g = groups.get(k);
-    if (!g) groups.set(k, (g = { key: k, label: sessionLabel(it), items: [] }));
-    if (it.session === rootSession(it) && g.items.every((x) => x.session !== rootSession(x))) g.label = sessionLabel(it);
+    if (!g) groups.set(k, (g = { key: k, root, label: sessionLabel(it), items: [] }));
+    if (it.session === root && g.items.every((x) => x.session !== root)) g.label = sessionLabel(it);
     g.items.push(it);
     last.set(k, it.created);
   }
   return [...groups.values()].sort((a, b) => (last.get(b.key) ?? "").localeCompare(last.get(a.key) ?? ""));
-}
-
-/** The key of a group's session (its parent's for a sub-agent's items), as the desk's windows are keyed. */
-export function groupSkey(g: YGroup): string {
-  const own = g.items.find((it) => it.session === rootSession(it));
-  if (own) return skeyOf(own);
-  const it = g.items[0];
-  return sessionKey(it.host, it.open.agent, rootSession(it));
 }
 
 /** How many sessions have open items, and how many are open: "4 sessions · 9 open". */

@@ -206,12 +206,13 @@ Each ends with a working system; upgrade, handoff and rollback proven at
 each (AGENTS.md "Working system at every step"). Each names what it
 deletes; one that only adds does not land.
 
-1. **Your asks is the root ask list.** Each ask is tied to its root
-   session (the last of `Chain`, else `Session`); `Steps` is the
-   ask→node edge. The desk groups by the root session, not the id's
-   shape. Adds no store. Deletes: the desk's id-shape root rule
-   (`session.split(".")`, `startsWith(id + ".")`) and its unused
-   `groupSkey`.
+1. **Your asks is the root ask list** (landed 2026-12-28). Each ask is
+   tied to its root session (the last of `Chain`, else `Session`);
+   `Steps` is the ask→node edge. The desk groups by the root session,
+   not the id's shape; a group's "Archive answered" names the root (it
+   named the group's first item's session). Adds no store. Deletes: the
+   desk's id-shape root rule (`session.split(".")`,
+   `startsWith(id + ".")`) and its unused `groupSkey`.
 2. **One address grammar in proto.** ParseAddress names a session, a
    step and an ask; `@host` kept; `#` has one meaning. A stored
    `<plan>#<step>` is rewritten on read. `dunctl q` answers depth and
@@ -245,7 +246,7 @@ nothing deleted. LOC are non-test lines; after today, estimates.
 | after | agent kinds | stores | id schemes | LOC |
 |---|---|---|---|---|
 | today | 2 (in-process sub-agent; session) | 4 (session plan files; your-asks.json; gateway tasks/; `.owner.json` spawner) | 5 (session address; `<plan>#<step>`; step id; `ya`; `pag`) | — |
-| 1 | 2 | 4 | 5 | ~-10 |
+| 1 (landed) | 2 | 4 | 5 | -5 (desk; +2 comment lines in proto) |
 | 2 | 2 | 4 | 4 (one address: session, step, ask) | ~+150, -100 |
 | 3 | 2 | 4 | 4 | ~+100 |
 | 4 | 2 | 3 (`.owner.json` keeps no spawner) | 4 | ~+150, -50 |

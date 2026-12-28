@@ -153,11 +153,10 @@ nodes:
          relevance: "Carl: &depsDepth=2", implies: "a scan, no index"}
   - id: yourAsks
     kind: store
-    status: changed
-    phase: "1"
+    status: current
     group: "Plans and asks"
     title: "Your asks: the root ask list"
-    summary: "internal/yourasks Store; each item's Session and Chain (parents, nearest first). Phase 1: each ask is tied to its root session (the last of Chain, else Session); Steps is the ask→node edge. No new store."
+    summary: "internal/yourasks Store; each item's Session and Chain (parents, nearest first). Each ask is tied to its root session (the last of Chain, else Session); Steps is the ask→node edge, step ids of Session's plan. No new store (increment 1)."
     source:
       - {file: internal/yourasks/yourasks.go, symbol: Store}
       - {file: internal/dund/yourasks.go, symbol: yoursWho}
@@ -166,11 +165,10 @@ nodes:
          relevance: "the person's asks, tracked across sessions", implies: "the flat ask list is this store"}
   - id: deskYours
     kind: component
-    status: changed
-    phase: "1"
+    status: current
     group: "Plans and asks"
-    title: "The desk's Your asks: grouped by session"
-    summary: "Today grouped by the id's shape (S.n under S), so a spawned session's items group apart. Phase 1: grouped by the root session; the id-shape rule and the unused groupSkey deleted."
+    title: "The desk's Your asks: grouped by root session"
+    summary: "rootSession: the last of the chain, else the session. A spawned session's and a hosted sub-agent's asks group under their coordinator; a group's Archive answered names the root. Increment 1 deleted the id-shape rule (S.n under S) and the unused groupSkey."
     source:
       - {file: desk/src/yourasks/yourasks.ts, symbol: bySession}
     artifacts:
@@ -265,7 +263,6 @@ edges:
   - {from: query, to: address, kind: uses, status: added, phase: "2"}
   - {from: query, to: sessionPlan, kind: reads, status: added, phase: "2"}
   - {from: query, to: yourAsks, kind: reads, status: added, phase: "2"}
-  - {from: yourAsks, to: sessionPlan, kind: reads, status: added, phase: "1"}
   - {from: changeRule, to: sessionPlan, kind: reads, status: added, phase: "3"}
   - {from: planOwner, to: ownerFirst, kind: calls, status: added, phase: "4"}
   - {from: ownerFirst, to: person, kind: calls, status: added, phase: "4"}

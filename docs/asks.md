@@ -291,6 +291,16 @@ person asks agents, tracked the same way.
   one chat and its sub-agents, beside Waiting on you. Its count is on each
   session, as the waiting count is. The list is what to come back to with
   four sessions open: what you asked, where each stands, and its answer.
+- **The root ask list** (Carl 2026-12-28; docs/notes/coordinators-and-asks.md).
+  Your asks is the flat list of asks every plan grows from. Each ask is
+  tied to its root session, the coordinator: the last of its chain (the
+  sessions above the one it was heard in, nearest first), else the session
+  it was heard in. The desk groups by it, so an ask heard in a spawned
+  session or a hosted sub-agent sits under its coordinator; "Archive
+  answered" on a group archives the answered items of that coordinator and
+  every session under it. An ask's steps (`steps`) are its edges into the
+  plan: step ids of the plan of the session it was heard in. No other
+  store.
 - **Recorded live.** The main agent records each item as it reads the
   message (one tool call for a message that has items; none for one that
   has none), so the list is current. An interpreter

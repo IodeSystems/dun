@@ -242,6 +242,33 @@ func TestArchiveAnswered(t *testing.T) {
 	}
 }
 
+// An ask is tied to its root session (docs/asks.md "The root ask list"):
+// the desk's group Archive answered names the root, and it takes the
+// answered asks of every session under it, a spawned session's and its
+// child's, not another coordinator's.
+func TestArchiveAnsweredOfRoot(t *testing.T) {
+	s := Open(memState{})
+	clock(s)
+	ws := []Who{
+		{Owner: "carl", Session: "o7", Chain: []string{"s1"}},
+		{Owner: "carl", Session: "o7.1", Chain: []string{"o7", "s1"}},
+		{Owner: "carl", Session: "s2"},
+	}
+	var ids []string
+	for _, w := range ws {
+		it := mustRecord(t, s, w, []proto.YourAskAdd{{Kind: "question", Words: "q " + w.Session, Message: msg}}, nil)[0]
+		mustRecord(t, s, w, nil, []proto.YourAskSet{{ID: it.ID, State: "answered", Resolution: "yes"}})
+		ids = append(ids, it.ID)
+	}
+	got, err := s.Person("carl", proto.YourAsks{Op: proto.YoursArchiveAnswered, Of: "s1"})
+	if err != nil || len(got) != 2 || got[0].ID != ids[0] || got[1].ID != ids[1] {
+		t.Fatalf("root s1's: %+v %v", got, err)
+	}
+	if it, _ := s.Get("carl", ids[2]); it.Archived != nil {
+		t.Fatalf("another coordinator's archived: %+v", it)
+	}
+}
+
 func TestRewordSplitMerge(t *testing.T) {
 	s := Open(memState{})
 	clock(s)

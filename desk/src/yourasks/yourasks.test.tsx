@@ -54,7 +54,7 @@ const answered = (id: string, more: object = {}) =>
 const fixIt = row("ya2", { kind: "request", words: "and fix it", state: "working", from: "ya1", steps: ["3", "4"], agents: ["3"], done_when: "merged to dev and deployed on prod", progress: "merged, not yet deployed", created: "2026-12-18T15:02:01Z" });
 const desk = row("ya3", { session: "d2", name: "desk · Plan sheet", workspace: "/w/desk", words: "the composer plan button has a bad sheet", kind: "request", state: "working", agents: ["1"], done_when: "merged to dev", open: { agent: "dun", sessionId: "d2", cwd: "/w/desk" }, created: "2026-12-18T14:00:00Z" });
 const waits = row("ya4", { kind: "request", words: "keep the error format readable in logs", state: "working", steps: ["3"], waiting: "step 3 asks: which format", done_when: "merged to dev", created: "2026-12-18T15:03:00Z" });
-const sub = row("ya5", { session: "d1.2", words: "is it red on the rc too?", created: "2026-12-18T15:04:00Z", open: { agent: "dun", sessionId: "d1.2", cwd: "/w/api" } });
+const sub = row("ya5", { session: "d1.2", chain: ["d1"], words: "is it red on the rc too?", created: "2026-12-18T15:04:00Z", open: { agent: "dun", sessionId: "d1.2", cwd: "/w/api" } });
 const accepted = answered("ya6", { words: "how is the relay holding up on hz?", session: "d9", name: "homelab", workspace: "/w/homelab", state: "accepted", resolution: "healthy, none on the relay", archived: "2026-12-18T17:40:00Z", open: { agent: "dun", sessionId: "d9", cwd: "/w/homelab" } });
 const dropped = row("ya7", { words: "move the relay to the VPS", kind: "request", session: "d9", name: "homelab", workspace: "/w/homelab", state: "dropped", archived: "2026-12-17T16:30:00Z", history: [{ at: "2026-12-17T16:00:00Z", state: "heard", by: "agent" }, { at: "2026-12-17T16:30:00Z", state: "dropped", by: "you", what: "hz has the capacity" }], open: { agent: "dun", sessionId: "d9", cwd: "/w/homelab" } });
 const deployed = answered("ya8", { kind: "request", words: "deploy the relay on hz", state: "accepted", session: "d9", name: "homelab · Relay deploy", workspace: "/w/homelab", resolution: "relay v0.26 on hz, behind the TLS proxy", archived: "2026-12-17T21:15:00Z", open: { agent: "dun", sessionId: "d9", cwd: "/w/homelab" } });
@@ -76,6 +76,19 @@ describe("the list's model", () => {
     const g = bySession(inView(items(), "open"));
     expect(g.map((x) => x.label)).toEqual(["api · Write the parser", "desk · Plan sheet"]); // a sub-agent's under its parent's
     expect(g[0].items.map((i) => i.id)).toEqual(["ya1", "ya2", "ya4", "ya5"]);
+  });
+  it("groups by the root session: an ask heard in a session d1 spawned, or in its child, sits under d1", () => {
+    const spawned = toYourAsk("hz", row("ya9", { session: "o7", chain: ["d1"], name: "api · Owner of step 3", created: "2026-12-18T15:05:00Z", open: { agent: "dun", sessionId: "o7", cwd: "/w/api" } }))!;
+    const deeper = toYourAsk("hz", row("ya10", { session: "o7.1", chain: ["o7", "d1"], created: "2026-12-18T15:05:30Z", open: { agent: "dun", sessionId: "o7.1", cwd: "/w/api" } }))!;
+    const g = bySession([...inView(items(), "open"), spawned, deeper]);
+    expect(g.map((x) => [x.root, x.label])).toEqual([
+      ["d1", "api · Write the parser"],
+      ["d2", "desk · Plan sheet"],
+    ]);
+    expect(g[0].items.map((i) => i.id)).toEqual(["ya1", "ya2", "ya4", "ya5", "ya9", "ya10"]);
+    expect([spawned, deeper].filter((i) => inChat(i, "hz/dun/d1")).map((i) => i.id)).toEqual(["ya9", "ya10"]);
+    expect(inChat(deeper, "hz/dun/o7")).toBe(true);
+    expect(inChat(spawned, "hz/dun/d2")).toBe(false);
   });
   it("filters to one chat and its sub-agents, and counts its open items", () => {
     const all = items();
@@ -157,6 +170,15 @@ describe("the list", () => {
     act(() => button("Archive answered")!.click());
     await flush();
     expect(posts.map((p) => p.body)).toEqual([{ op: "archive_answered" }]);
+  });
+  it("a group's Archive answered names its root session, though its first item was heard in a child", async () => {
+    setYoursForTest("hz", [answered("ya5", { session: "d1.2", chain: ["d1"], created: "2026-12-18T15:01:00Z", open: { agent: "dun", sessionId: "d1.2", cwd: "/w/api" } }), answered("ya1")]);
+    act(() => root.render(<PlansWin view={{ yours: "open" }} />));
+    const group = host.querySelector(".yaSess")!.querySelector("button")!;
+    expect(group.textContent).toBe("Archive answered");
+    act(() => group.click());
+    await flush();
+    expect(posts.map((p) => p.body)).toEqual([{ op: "archive_answered", of: "d1" }]);
   });
   it("filtered to a chat: its items and its sub-agents', and Show all", () => {
     act(() => root.render(<PlansWin view={{ yours: "open", of: "hz/dun/d1" }} />));

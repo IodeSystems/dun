@@ -65,7 +65,9 @@ type YourAsk struct {
 	Owner string `json:"owner,omitempty"` // the principal
 	// Session is where it was heard; Chain its parents, nearest first (a
 	// hosted sub-agent's parent, a plan owner's spawner); Agent the
-	// sub-agent of Session it was heard in, when one (a discussion).
+	// sub-agent of Session it was heard in, when one (a discussion). The
+	// ask is tied to its root session, the coordinator: Chain's last, else
+	// Session (docs/notes/coordinators-and-asks.md).
 	Session   string   `json:"session"`
 	Chain     []string `json:"chain,omitempty"`
 	Agent     string   `json:"agent,omitempty"`
@@ -91,7 +93,7 @@ type YourAsk struct {
 	State      string          `json:"state"`
 	Resolution string          `json:"resolution,omitempty"`
 	Sources    []string        `json:"sources,omitempty"` // commits, links, files
-	Steps      []string        `json:"steps,omitempty"`   // plan steps on it
+	Steps      []string        `json:"steps,omitempty"`   // plan steps on it: its edges into Session's plan
 	Agents     []string        `json:"agents,omitempty"`  // sub-agents on it
 	From       string          `json:"from,omitempty"`    // the item it came from
 	Merged     []string        `json:"merged,omitempty"`  // items merged into it
