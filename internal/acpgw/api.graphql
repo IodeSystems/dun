@@ -754,6 +754,8 @@ type dun_RunView {
   decided: String
   draft: dun_DraftView
   ended: String
+  fingerprint: String
+  fresh: String
   host: String
   id: String!
   result: dun_LiftResult
@@ -947,6 +949,8 @@ input dun_TrustApproveArgsInput {
   canon: String!
   """The approving device's key, base64; none: the first pinned."""
   device: String
+  """The run's fingerprint as the desk showed it beside the run (RunView.fingerprint)."""
+  fingerprint: String
   id: String!
   """The device's Ed25519 signature over the draft's domain and canon, base64."""
   sig: String!

@@ -119,17 +119,18 @@ func OpenWith(home string, o Options) (*Service, error) {
 		keys = o.Keys(keys, RunScope(s0.Host))
 	}
 	h := trust.Hooks{
-		Keys:       keys,
-		Hosts:      trust.NewMemHosts(hosts...),
-		Store:      st,
-		Policy:     policy{s},
-		Approver:   approver{},
-		Secrets:    noSecrets{},
-		Runner:     queue{dir: s0.Queue},
-		Audit:      audit{s},
-		Signers:    o.Signers,
-		GrantTTL:   GrantTTL,
-		PendingTTL: 30 * time.Minute,
+		Keys:     keys,
+		Hosts:    trust.NewMemHosts(hosts...),
+		Store:    st,
+		Policy:   policy{s},
+		Approver: approver{},
+		Secrets:  noSecrets{},
+		Runner:   queue{dir: s0.Queue},
+		Audit:    audit{s},
+		Signers:  o.Signers,
+		GrantTTL: GrantTTL,
+		// PendingTTLFor unset: agentkit's wait per kind. A run here waits
+		// 30 minutes (its cap too); only runs are asked here (Askable).
 	}
 	if s.a, err = trust.NewAuthority(h); err != nil {
 		_ = st.Close()
@@ -284,13 +285,19 @@ type RunView struct {
 	SHA256 string      `json:"sha256"`
 	// Host and RunAs are where it ran (the run's spec): the desk shows
 	// each run with its script sha, host, run user and result.
-	Host    string    `json:"host,omitempty"`
-	RunAs   string    `json:"runAs,omitempty"`
-	Args    []string  `json:"args"`
-	Summary string    `json:"summary"`
-	Created time.Time `json:"created"`
-	Decided time.Time `json:"decided,omitzero"`
-	Ended   time.Time `json:"ended,omitzero"`
+	Host    string   `json:"host,omitempty"`
+	RunAs   string   `json:"runAs,omitempty"`
+	Args    []string `json:"args"`
+	Summary string   `json:"summary"`
+	// Fingerprint is trust's for the request (six base32 characters,
+	// drawn at the filing): the desk shows it beside the run and sends
+	// it back with the approve. Fresh is what an approval needs
+	// (trust.View.Fresh: code+fingerprint, code, or "": pending only).
+	Fingerprint string    `json:"fingerprint,omitempty"`
+	Fresh       string    `json:"fresh,omitempty"`
+	Created     time.Time `json:"created"`
+	Decided     time.Time `json:"decided,omitzero"`
+	Ended       time.Time `json:"ended,omitzero"`
 	// Draft is what the device signs to approve it (pending only): the
 	// key, the domain, the canonical grant (base64 in JSON) and its sha256.
 	// It is the asking device's (its key names the grant), or with no
@@ -313,8 +320,18 @@ type DraftView struct {
 	SHA256 string `json:"sha256"`
 }
 
+// view is r as the desk shows it, with what an approval needs (Fresh):
+// the Authority's.
+func (s *Service) view(r trust.Request) RunView {
+	v := view(r)
+	v.Fresh = s.a.View(r).Fresh
+	return v
+}
+
+// view is r as the desk shows it, except Fresh (the Authority's).
 func view(r trust.Request) RunView {
-	v := RunView{ID: r.ID, State: r.State, Summary: r.Reason, Created: r.Created, Decided: r.Decided, Ended: r.Ended, Result: r.Result}
+	v := RunView{ID: r.ID, State: r.State, Summary: r.Reason, Fingerprint: r.Fingerprint,
+		Created: r.Created, Decided: r.Decided, Ended: r.Ended, Result: r.Result}
 	if r.Run != nil {
 		v.SHA256, v.Args, v.Host, v.RunAs = r.Run.ScriptSHA256, r.Run.Args, r.Run.Host, r.Run.RunAs
 		if sc, ok := RunScriptBySHA(r.Run.ScriptSHA256); ok {
@@ -366,10 +383,13 @@ var ErrNoApprover = errors.New("name the device that approved the run (its key)"
 // approval is the Decision device approves with: it names the split key
 // when root runs are pinned to one (any device of the system approves:
 // the log's change says which), else device's own key, so the Draft and
-// ApproveSigned agree (nil: the first pinned device).
-func (s *Service) approval(device []byte, by string) ([]byte, trust.Decision, error) {
+// ApproveSigned agree (nil: the first pinned device). fingerprint is the
+// request's as the person's client sent it ("" for a Draft, which checks
+// none): never read from the request here, or trust's check of it would
+// pass every approval.
+func (s *Service) approval(device []byte, by, fingerprint string) ([]byte, trust.Decision, error) {
 	if id := s.SplitKey(); id != "" {
-		return device, trust.Decision{Verdict: trust.Approve, Fresh: true, By: by, Key: id}, nil
+		return device, trust.Decision{Verdict: trust.Approve, Fresh: true, Fingerprint: fingerprint, By: by, Key: id}, nil
 	}
 	if len(device) == 0 {
 		device = s.Setup.Pinned()[0]
@@ -377,15 +397,15 @@ func (s *Service) approval(device []byte, by string) ([]byte, trust.Decision, er
 	if !s.Setup.IsPinned(device) {
 		return nil, trust.Decision{}, ErrNotPinned
 	}
-	return device, trust.Decision{Verdict: trust.Approve, Fresh: true, By: by, Key: trust.KeyID(ed25519.PublicKey(device))}, nil
+	return device, trust.Decision{Verdict: trust.Approve, Fresh: true, Fingerprint: fingerprint, By: by, Key: trust.KeyID(ed25519.PublicKey(device))}, nil
 }
 
 func (s *Service) withDraft(ctx context.Context, r trust.Request, device []byte) (RunView, error) {
-	v := view(r)
+	v := s.view(r)
 	if r.State != trust.StatePending {
 		return v, nil
 	}
-	dev, dec, err := s.approval(device, "")
+	dev, dec, err := s.approval(device, "", "")
 	if err != nil {
 		return v, err
 	}
@@ -401,12 +421,17 @@ func (s *Service) withDraft(ctx context.Context, r trust.Request, device []byte)
 // ErrNotApproved: the system has no approval of this run by the device.
 var ErrNotApproved = errors.New("the system has no approval of this run: approve it with your passkey or the code first")
 
+// ErrFingerprint: the fingerprint sent with an approval is missing or not
+// the request's (trust.ErrFingerprint); the run stays pending.
+var ErrFingerprint = errors.New("the code doesn't match this request")
+
 // Approve takes device's signature over the run's draft (device nil: the
 // first pinned), once the system has its approval by that device
-// (Approved): trust checks the signature by that pinned key and scope, and
-// the run goes to root's drain.
-func (s *Service) Approve(ctx context.Context, id string, canon, sig, device []byte, by string) error {
-	dev, dec, err := s.approval(device, by)
+// (Approved): trust checks the fingerprint the person's client sent
+// (RunView.Fingerprint, as shown beside the run), then the signature by
+// that pinned key and scope, and the run goes to root's drain.
+func (s *Service) Approve(ctx context.Context, id string, canon, sig, device []byte, fingerprint, by string) error {
+	dev, dec, err := s.approval(device, by, fingerprint)
 	if err != nil {
 		return err
 	}
@@ -417,7 +442,11 @@ func (s *Service) Approve(ctx context.Context, id string, canon, sig, device []b
 	if s.Approved == nil || !s.Approved(id, hex.EncodeToString(h[:]), dev) {
 		return ErrNotApproved
 	}
-	return s.a.ApproveSigned(ctx, id, dec, canon, sig)
+	err = s.a.ApproveSigned(ctx, id, dec, canon, sig)
+	if errors.Is(err, trust.ErrFingerprint) {
+		return ErrFingerprint
+	}
+	return err
 }
 
 // ErrReasonSecret: a refusal's reason trust would not record, as it reads
@@ -446,7 +475,7 @@ func (s *Service) Runs(ctx context.Context, device []byte) ([]RunView, error) {
 	for _, r := range rs {
 		v, err := s.withDraft(ctx, r, device)
 		if err != nil {
-			v = view(r)
+			v = s.view(r)
 		}
 		out = append(out, v)
 	}

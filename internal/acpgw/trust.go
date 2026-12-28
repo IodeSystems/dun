@@ -8,10 +8,12 @@ package acpgw
 //	GET  /host/trust[?device=D] trustAnswer, a pending run's draft D's
 //	POST /host/trust/ask      {"step", "arg", "device"}: the run, pending,
 //	                          with its draft
-//	POST /host/trust/approve  {"id", "canon", "sig", "device"}: once the
-//	                          system has the approval by device
-//	                          (hosttrust.ApprovedIn), its signature over
-//	                          the draft; the run goes to root's drain
+//	POST /host/trust/approve  {"id", "canon", "sig", "device",
+//	                          "fingerprint"}: once the system has the
+//	                          approval by device (hosttrust.ApprovedIn),
+//	                          the run's fingerprint as the desk showed it,
+//	                          and its signature over the draft; the run
+//	                          goes to root's drain
 //	POST /host/trust/deny     {"id", "reason"}
 //
 // canon, sig and device (the approving device's Ed25519 key, one of the
@@ -145,7 +147,7 @@ func (s *Server) trustState(ctx context.Context, device []byte) trustAnswer {
 
 func trustCode(err error) int {
 	switch {
-	case errors.Is(err, hosttrust.ErrNotApproved), errors.Is(err, hosttrust.ErrNotPinned), errors.Is(err, trust.ErrNoKey), errors.Is(err, trust.ErrBadSignature), errors.Is(err, trust.ErrDraftStale), errors.Is(err, trust.ErrConflict):
+	case errors.Is(err, hosttrust.ErrNotApproved), errors.Is(err, hosttrust.ErrNotPinned), errors.Is(err, hosttrust.ErrFingerprint), errors.Is(err, trust.ErrNoKey), errors.Is(err, trust.ErrBadSignature), errors.Is(err, trust.ErrDraftStale), errors.Is(err, trust.ErrConflict):
 		return http.StatusConflict
 	case errors.Is(err, trust.ErrNotFound):
 		return http.StatusNotFound
@@ -178,13 +180,14 @@ func (s *Server) serveTrust(w http.ResponseWriter, r *http.Request) {
 	}
 	b, _ := io.ReadAll(io.LimitReader(r.Body, 1<<16))
 	var body struct {
-		Step   string `json:"step"`
-		Arg    string `json:"arg"`
-		ID     string `json:"id"`
-		Canon  []byte `json:"canon"`
-		Sig    []byte `json:"sig"`
-		Reason string `json:"reason"`
-		Device []byte `json:"device"`
+		Step        string `json:"step"`
+		Arg         string `json:"arg"`
+		ID          string `json:"id"`
+		Canon       []byte `json:"canon"`
+		Sig         []byte `json:"sig"`
+		Reason      string `json:"reason"`
+		Device      []byte `json:"device"`
+		Fingerprint string `json:"fingerprint"`
 	}
 	if json.Unmarshal(b, &body) != nil {
 		http.Error(w, "a JSON body", http.StatusBadRequest)
@@ -197,7 +200,7 @@ func (s *Server) serveTrust(w http.ResponseWriter, r *http.Request) {
 	case "/host/trust/ask":
 		v, e = s.trustAsk(ctx, body.Step, body.Arg, body.Device)
 	case "/host/trust/approve":
-		v, e = s.trustApprove(ctx, body.ID, body.Canon, body.Sig, body.Device)
+		v, e = s.trustApprove(ctx, body.ID, body.Canon, body.Sig, body.Device, body.Fingerprint)
 	case "/host/trust/deny":
 		v, e = s.trustDeny(ctx, body.ID, body.Reason)
 	default:
@@ -234,12 +237,13 @@ func (s *Server) trustAsk(ctx context.Context, step, arg string, device []byte) 
 // trustApprove is POST /host/trust/approve and the mutation approveTrust:
 // device's signature sig over the run's draft canon, taken by
 // hosttrust.Service.Approve (the system's approval by that device, then
-// trust's check of the signature by its pinned key); then the run.
-func (s *Server) trustApprove(ctx context.Context, id string, canon, sig, device []byte) (hosttrust.RunView, *opErr) {
+// trust's check of fingerprint, the desk's, and of the signature by its
+// pinned key); then the run.
+func (s *Server) trustApprove(ctx context.Context, id string, canon, sig, device []byte, fingerprint string) (hosttrust.RunView, *opErr) {
 	if s.trust == nil {
 		return hosttrust.RunView{}, noTrust
 	}
-	if err := s.trust.Approve(ctx, id, canon, sig, device, "the desk"); err != nil {
+	if err := s.trust.Approve(ctx, id, canon, sig, device, fingerprint, "the desk"); err != nil {
 		return hosttrust.RunView{}, &opErr{trustCode(err), err.Error()}
 	}
 	v, _ := s.trust.Run(ctx, id, device)

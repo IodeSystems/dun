@@ -66,14 +66,14 @@ func TestASplitKeySignsEveryRunOnceRootPinsIt(t *testing.T) {
 	if err != nil || !v.Draft.Split || v.Draft.Key != id {
 		t.Fatalf("after the re-link: %+v %v", v.Draft, err)
 	}
-	if err := s.Approve(ctx, v.ID, v.Draft.Canon, sign(split, v.Draft), nil, "carl"); !errors.Is(err, ErrNoApprover) {
+	if err := s.Approve(ctx, v.ID, v.Draft.Canon, sign(split, v.Draft), nil, v.Fingerprint, "carl"); !errors.Is(err, ErrNoApprover) {
 		t.Fatalf("no approver named: %v", err)
 	}
 	f.approv[v.ID] = approval{v.Draft.SHA256, pubOf(f.dev2)}
-	if err := s.Approve(ctx, v.ID, v.Draft.Canon, sign(f.dev2, v.Draft), pubOf(f.dev2), "carl"); !errors.Is(err, trust.ErrBadSignature) {
+	if err := s.Approve(ctx, v.ID, v.Draft.Canon, sign(f.dev2, v.Draft), pubOf(f.dev2), v.Fingerprint, "carl"); !errors.Is(err, trust.ErrBadSignature) {
 		t.Fatalf("the device's own key: %v", err)
 	}
-	if err := s.Approve(ctx, v.ID, v.Draft.Canon, sign(split, v.Draft), pubOf(f.dev2), "carl"); err != nil {
+	if err := s.Approve(ctx, v.ID, v.Draft.Canon, sign(split, v.Draft), pubOf(f.dev2), v.Fingerprint, "carl"); err != nil {
 		t.Fatal(err)
 	}
 	claim, err := s.Authority().ClaimRun(ctx, f.record(t), v.ID)

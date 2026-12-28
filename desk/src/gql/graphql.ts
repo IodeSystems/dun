@@ -172,6 +172,8 @@ export type Dun_TrustApproveArgsInput = {
   canon: string;
   /** The approving device's key, base64; none: the first pinned. */
   device?: string | null | undefined;
+  /** The run's fingerprint as the desk showed it beside the run (RunView.fingerprint). */
+  fingerprint?: string | null | undefined;
   id: string;
   /** The device's Ed25519 signature over the draft's domain and canon, base64. */
   sig: string;
@@ -469,28 +471,28 @@ export type EditModelMutationVariables = Exact<{
 
 export type EditModelMutation = { dun: { v1: { editModel: { blessed: boolean, configured: boolean, gateway: string | null, keySet: boolean, model: string, ok: boolean, provider: string, url: string } | null } } };
 
-export type RunViewFieldsFragment = { args: Array<string>, created: string, decided: string | null, ended: string | null, host: string | null, id: string, runAs: string | null, script: string, sha256: string, state: string, summary: string, draft: { canon: string, device: string | null, domain: string, key: string, sha256: string, split: boolean | null } | null, result: { error: string | null, exitCode: string, finished: string | null, started: string | null, stderr: string, stdout: string, truncated: boolean | null } | null };
+export type RunViewFieldsFragment = { args: Array<string>, created: string, decided: string | null, ended: string | null, fingerprint: string | null, fresh: string | null, host: string | null, id: string, runAs: string | null, script: string, sha256: string, state: string, summary: string, draft: { canon: string, device: string | null, domain: string, key: string, sha256: string, split: boolean | null } | null, result: { error: string | null, exitCode: string, finished: string | null, started: string | null, stderr: string, stdout: string, truncated: boolean | null } | null };
 
 export type AskTrustMutationVariables = Exact<{
   body: Dun_TrustAskArgsInput;
 }>;
 
 
-export type AskTrustMutation = { dun: { v1: { askTrust: { args: Array<string>, created: string, decided: string | null, ended: string | null, host: string | null, id: string, runAs: string | null, script: string, sha256: string, state: string, summary: string, draft: { canon: string, device: string | null, domain: string, key: string, sha256: string, split: boolean | null } | null, result: { error: string | null, exitCode: string, finished: string | null, started: string | null, stderr: string, stdout: string, truncated: boolean | null } | null } | null } } };
+export type AskTrustMutation = { dun: { v1: { askTrust: { args: Array<string>, created: string, decided: string | null, ended: string | null, fingerprint: string | null, fresh: string | null, host: string | null, id: string, runAs: string | null, script: string, sha256: string, state: string, summary: string, draft: { canon: string, device: string | null, domain: string, key: string, sha256: string, split: boolean | null } | null, result: { error: string | null, exitCode: string, finished: string | null, started: string | null, stderr: string, stdout: string, truncated: boolean | null } | null } | null } } };
 
 export type ApproveTrustMutationVariables = Exact<{
   body: Dun_TrustApproveArgsInput;
 }>;
 
 
-export type ApproveTrustMutation = { dun: { v1: { approveTrust: { args: Array<string>, created: string, decided: string | null, ended: string | null, host: string | null, id: string, runAs: string | null, script: string, sha256: string, state: string, summary: string, draft: { canon: string, device: string | null, domain: string, key: string, sha256: string, split: boolean | null } | null, result: { error: string | null, exitCode: string, finished: string | null, started: string | null, stderr: string, stdout: string, truncated: boolean | null } | null } | null } } };
+export type ApproveTrustMutation = { dun: { v1: { approveTrust: { args: Array<string>, created: string, decided: string | null, ended: string | null, fingerprint: string | null, fresh: string | null, host: string | null, id: string, runAs: string | null, script: string, sha256: string, state: string, summary: string, draft: { canon: string, device: string | null, domain: string, key: string, sha256: string, split: boolean | null } | null, result: { error: string | null, exitCode: string, finished: string | null, started: string | null, stderr: string, stdout: string, truncated: boolean | null } | null } | null } } };
 
 export type DenyTrustMutationVariables = Exact<{
   body: Dun_TrustDenyArgsInput;
 }>;
 
 
-export type DenyTrustMutation = { dun: { v1: { denyTrust: { args: Array<string>, created: string, decided: string | null, ended: string | null, host: string | null, id: string, runAs: string | null, script: string, sha256: string, state: string, summary: string, draft: { canon: string, device: string | null, domain: string, key: string, sha256: string, split: boolean | null } | null, result: { error: string | null, exitCode: string, finished: string | null, started: string | null, stderr: string, stdout: string, truncated: boolean | null } | null } | null } } };
+export type DenyTrustMutation = { dun: { v1: { denyTrust: { args: Array<string>, created: string, decided: string | null, ended: string | null, fingerprint: string | null, fresh: string | null, host: string | null, id: string, runAs: string | null, script: string, sha256: string, state: string, summary: string, draft: { canon: string, device: string | null, domain: string, key: string, sha256: string, split: boolean | null } | null, result: { error: string | null, exitCode: string, finished: string | null, started: string | null, stderr: string, stdout: string, truncated: boolean | null } | null } | null } } };
 
 export type HostAnswerFieldsFragment = { hidden: Array<string>, host: string, mcpError: string | null, outbox: boolean, started: string, turns: string, isolation: { folders: string, person: string | null, separate: boolean, user: string }, mcp: Array<{ auth: string | null, description: string | null, error: string | null, from: string | null, id: string, on: boolean, state: string, tools: string | null, transport: string, via: string }>, providers: Array<{ active: boolean | null, at: string | null, blessed: boolean | null, blessedModels: Array<string> | null, key: boolean | null, kind: string | null, local: boolean | null, name: string, zdr: string | null }>, upgrade: { error: string | null, since: string, state: string } | null };
 
@@ -948,6 +950,8 @@ export const RunViewFieldsFragmentDoc = new TypedDocumentString(`
     split
   }
   ended
+  fingerprint
+  fresh
   host
   id
   result {
@@ -2381,6 +2385,8 @@ export const AskTrustDocument = new TypedDocumentString(`
     split
   }
   ended
+  fingerprint
+  fresh
   host
   id
   result {
@@ -2421,6 +2427,8 @@ export const ApproveTrustDocument = new TypedDocumentString(`
     split
   }
   ended
+  fingerprint
+  fresh
   host
   id
   result {
@@ -2461,6 +2469,8 @@ export const DenyTrustDocument = new TypedDocumentString(`
     split
   }
   ended
+  fingerprint
+  fresh
   host
   id
   result {

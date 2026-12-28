@@ -19,7 +19,7 @@ import (
 )
 
 const (
-	askTrustDoc     = `mutation($b: dun_TrustAskArgsInput!) { dun { v1 { askTrust(body: $b) { id state script draft { device key domain canon sha256 } } } } }`
+	askTrustDoc     = `mutation($b: dun_TrustAskArgsInput!) { dun { v1 { askTrust(body: $b) { id state script fingerprint fresh draft { device key domain canon sha256 } } } } }`
 	approveTrustDoc = `mutation($b: dun_TrustApproveArgsInput!) { dun { v1 { approveTrust(body: $b) { id state } } } }`
 	denyTrustDoc    = `mutation($b: dun_TrustDenyArgsInput!) { dun { v1 { denyTrust(body: $b) { id state } } } }`
 )
@@ -28,7 +28,8 @@ const (
 // /approve and /deny call, with the same bytes: an approval needs the
 // system's approval by the device (hosttrust.Service.Approved) and the
 // device's signature over the draft, checked by trust against its pinned
-// key, on either path; each refusal is the route's, status and words.
+// key, and the run's fingerprint as the desk showed it, on either path;
+// each refusal is the route's, status and words.
 func TestTrustOpsCheckWhatTheRoutesCheck(t *testing.T) {
 	s, hs := newTestServer(t)
 	// No trust here: the route's 409, either path.
@@ -57,7 +58,8 @@ func TestTrustOpsCheckWhatTheRoutesCheck(t *testing.T) {
 		t.Helper()
 		v := mustOp(t, hs, askTrustDoc, map[string]any{"b": map[string]any{"step": "grant", "arg": "/home/carl/src/aw4", "device": base64.StdEncoding.EncodeToString(pub)}}, "askTrust")
 		var r hosttrust.RunView
-		if err := json.Unmarshal(v, &r); err != nil || r.State != trust.StatePending || r.Draft == nil || !bytes.Equal(r.Draft.Device, pub) || r.Draft.Key != trust.KeyID(pub) {
+		if err := json.Unmarshal(v, &r); err != nil || r.State != trust.StatePending || r.Draft == nil || !bytes.Equal(r.Draft.Device, pub) || r.Draft.Key != trust.KeyID(pub) ||
+			len(r.Fingerprint) != trust.FingerprintLen || r.Fresh != trust.FreshCodeAndFingerprint {
 			t.Fatalf("askTrust: %v %s", err, v)
 		}
 		return r
@@ -66,7 +68,8 @@ func TestTrustOpsCheckWhatTheRoutesCheck(t *testing.T) {
 	// The route's draft for the same run is the op's, byte for byte.
 	code, b := routePost(t, hs, "GET", "/host/trust?device="+url.QueryEscape(base64.StdEncoding.EncodeToString(pub)), "")
 	var st trustAnswer
-	if code != 200 || json.Unmarshal([]byte(b), &st) != nil || len(st.Runs) != 1 || st.Runs[0].ID != v.ID || !bytes.Equal(st.Runs[0].Draft.Canon, v.Draft.Canon) {
+	if code != 200 || json.Unmarshal([]byte(b), &st) != nil || len(st.Runs) != 1 || st.Runs[0].ID != v.ID || !bytes.Equal(st.Runs[0].Draft.Canon, v.Draft.Canon) ||
+		st.Runs[0].Fingerprint != v.Fingerprint || st.Runs[0].Fresh != v.Fresh {
 		t.Fatalf("/host/trust: %d %s", code, b)
 	}
 	rc, rmsg = routePost(t, hs, "POST", "/host/trust/ask", `{"step":"grant","arg":"/home/carl/.ssh"}`)
@@ -76,11 +79,12 @@ func TestTrustOpsCheckWhatTheRoutesCheck(t *testing.T) {
 
 	sig := ed25519.Sign(priv, append([]byte(v.Draft.Domain), v.Draft.Canon...))
 	b64 := base64.StdEncoding.EncodeToString
+	fp := v.Fingerprint // as the desk showed it
 	approve := func(canon, sig, dev []byte) map[string]any {
-		return map[string]any{"b": map[string]any{"id": v.ID, "canon": b64(canon), "sig": b64(sig), "device": b64(dev)}}
+		return map[string]any{"b": map[string]any{"id": v.ID, "canon": b64(canon), "sig": b64(sig), "device": b64(dev), "fingerprint": fp}}
 	}
 	routeApprove := func(canon, sig, dev []byte) (int, string) {
-		body, _ := json.Marshal(map[string]any{"id": v.ID, "canon": canon, "sig": sig, "device": dev})
+		body, _ := json.Marshal(map[string]any{"id": v.ID, "canon": canon, "sig": sig, "device": dev, "fingerprint": fp})
 		return routePost(t, hs, "POST", "/host/trust/approve", string(body))
 	}
 	_, other, _ := ed25519.GenerateKey(rand.Reader)
@@ -111,6 +115,23 @@ func TestTrustOpsCheckWhatTheRoutesCheck(t *testing.T) {
 	if oc, omsg := opCode(t, hs, approveTrustDoc, map[string]any{"b": map[string]any{"id": v.ID, "canon": "!", "sig": b64(sig)}}); oc != http.StatusBadRequest || omsg != "canon: base64" {
 		t.Fatalf("a bad canon: %d %q", oc, omsg)
 	}
+	// The fingerprint missing, or another request's: refused in plain
+	// words on either path, and the run still waits.
+	other6 := "AAAAAA"
+	if v.Fingerprint == other6 {
+		other6 = "BBBBBB"
+	}
+	for _, f := range []string{"", other6} {
+		fp = f
+		rc, rmsg := routeApprove(v.Draft.Canon, sig, pub)
+		if oc, omsg := opCode(t, hs, approveTrustDoc, approve(v.Draft.Canon, sig, pub)); oc != rc || omsg != rmsg || rc != http.StatusConflict || rmsg != "the code doesn't match this request" {
+			t.Fatalf("fingerprint %q: op %d %q, route %d %q", f, oc, omsg, rc, rmsg)
+		}
+	}
+	if r, _ := svc.Run(t.Context(), v.ID, pub); r.State != trust.StatePending {
+		t.Fatalf("after a refused fingerprint: %s", r.State)
+	}
+	fp = v.Fingerprint
 	if got := mustOp(t, hs, approveTrustDoc, approve(v.Draft.Canon, sig, pub), "approveTrust"); string(got) != `{"id":"`+v.ID+`","state":"approved"}` {
 		t.Fatalf("approveTrust: %s", got)
 	}

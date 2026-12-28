@@ -12604,3 +12604,33 @@ an upload, a stream, the calling connection, a body it streams.
 - **An exported embed.** huma leaves an unexported embedded struct out of
   the schema: `detectAnswer` became `DetectAnswer`, so the agents ops'
   answer has `defaultAgent` and the rest.
+
+## trust: approvals carry the request's fingerprint (Carl, option 1, 2026-12-27)
+
+agentkit v0.55.0-rc.1 call-out 9: a fresh approval through any Policy
+must carry `Decision.Fingerprint`, the request's, unless the Policy is a
+`CodeOnlyPolicy`. docs/dun-acp.md "A run".
+
+- **Chosen: the desk shows it and sends it back** (option 1). `RunView`
+  carries `fingerprint` and `fresh` (`trust.View.Fresh`). The Security
+  window shows "request code K7Q2AB" beside the run it approves, in both
+  the device's and the split key's window. The approve sends it, on the
+  op `approveTrust` and the route `/host/trust/approve` alike: both call
+  `trustApprove`, then `hosttrust.Service.Approve`.
+- **Never looked up by dun.** The gateway passes the desk's fingerprint
+  as it came. Filling it in from the pending request would pass every
+  approval and check nothing.
+- **Not `CodeOnlyPolicy`.** It would drop the check for every run.
+- **Not in the signed canon.** The device signs the system's approval
+  (request id, grant sha256) and the grant itself: both name the one
+  request already. The fingerprint binds a bare code to a request, and
+  dun-acp takes no bare code. agentkit's grant canon is agentkit's.
+- **Refused in plain words.** `trust.ErrFingerprint` is 409 "the code
+  doesn't match this request"; the run stays pending.
+- **The desk reads `fresh`.** It sends the fingerprint when `fresh` is
+  `code+fingerprint`, and shows it whenever the run has one. An older
+  gateway's run has no `fresh`, so its approve carries no `fingerprint`
+  field, which that gateway's schema would refuse.
+- **Waits**: call-out 1 dropped `Hooks.PendingTTL`. hosttrust takes
+  agentkit's per-kind default; a run waits 30 minutes, as before. No dun
+  doc promised a wait.

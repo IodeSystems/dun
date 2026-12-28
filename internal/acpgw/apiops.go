@@ -362,7 +362,7 @@ func (s *Server) registerTrustOps(api huma.API, g *gat.Gateway) {
 					return nil, e.op()
 				}
 			}
-			return answer(s.trustApprove(ctx, in.Body.ID, canon, sig, dev))
+			return answer(s.trustApprove(ctx, in.Body.ID, canon, sig, dev, in.Body.Fingerprint))
 		})
 	register(api, g, "denyTrust", post, "Deny a pending trust run (POST /host/trust/deny).", false,
 		func(ctx context.Context, in *struct{ Body trustDenyArgs }) (*out[hosttrust.RunView], error) {
@@ -384,6 +384,8 @@ type trustApproveArgs struct {
 	Canon  string `json:"canon" doc:"The draft's canon, base64, as the run's draft carries it."`
 	Sig    string `json:"sig" doc:"The device's Ed25519 signature over the draft's domain and canon, base64."`
 	Device string `json:"device,omitempty" doc:"The approving device's key, base64; none: the first pinned."`
+	// Fingerprint is the run's as the desk showed it; never filled in here.
+	Fingerprint string `json:"fingerprint,omitempty" doc:"The run's fingerprint as the desk showed it beside the run (RunView.fingerprint)."`
 }
 
 // trustDenyArgs is the mutation denyTrust's body.

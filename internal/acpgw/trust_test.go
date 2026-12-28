@@ -316,7 +316,7 @@ func TestTrust_HistoryShowsRunsAndSignedItems(t *testing.T) {
 		return id == v.ID && sha == v.Draft.SHA256 && bytes.Equal(device, devPub)
 	}
 	sig := ed25519.Sign(dev, append([]byte(v.Draft.Domain), v.Draft.Canon...))
-	body, _ := json.Marshal(map[string]any{"id": v.ID, "canon": v.Draft.Canon, "sig": sig, "device": devPub})
+	body, _ := json.Marshal(map[string]any{"id": v.ID, "canon": v.Draft.Canon, "sig": sig, "device": devPub, "fingerprint": v.Fingerprint})
 	if c, b := do("POST", "/host/trust/approve", string(body)); c != 200 {
 		t.Fatalf("approve: %d %s", c, b)
 	}
@@ -342,7 +342,7 @@ func TestTrust_HistoryShowsRunsAndSignedItems(t *testing.T) {
 		if err != nil || p.ID == "" {
 			t.Fatalf("ask sign %q %q: %+v %v", q.Product, q.Version, p, err)
 		}
-		if err := svc.Authority().Decide(ctx, p.ID, trust.Decision{Verdict: trust.Approve, Fresh: true, By: "carl"}); err != nil {
+		if err := svc.Authority().Decide(ctx, p.ID, trust.Decision{Verdict: trust.Approve, Fresh: true, Fingerprint: p.Fingerprint, By: "carl"}); err != nil {
 			t.Fatalf("decide %s: %v", p.ID, err)
 		}
 	}
@@ -350,7 +350,7 @@ func TestTrust_HistoryShowsRunsAndSignedItems(t *testing.T) {
 	if err != nil || p.ID == "" {
 		t.Fatalf("ask grant: %+v %v", p, err)
 	}
-	if err := svc.Authority().Decide(ctx, p.ID, trust.Decision{Verdict: trust.Approve, Fresh: true, By: "carl"}); err != nil {
+	if err := svc.Authority().Decide(ctx, p.ID, trust.Decision{Verdict: trust.Approve, Fresh: true, Fingerprint: p.Fingerprint, By: "carl"}); err != nil {
 		t.Fatalf("decide grant: %v", err)
 	}
 

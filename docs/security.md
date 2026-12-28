@@ -19,6 +19,7 @@ elevation") and docs/decisions.md.
 - **Updates.**
   - Release and rc builds are signed with Carl's trust key: a split key, with passkeys in 1Password, a remote key part and an encrypted half.
   - A client checks the manifest's signature against the key in its own binary, then the channel and version the manifest names, then each file's sha256 and size. Only then does it install anything.
+- **Root runs.** A privileged run on a host (docs/dun-acp.md "A run") needs the system's approval with your passkey or code, then your device's signature over its grant. The desk shows the run's six-character request code beside it and sends it back with the approval; a missing or other code is refused, and the run waits.
 - **The person's word.** No model output can approve a proposal, accept an answer, or close one of your asks. Approval is the person's own click or answer, sent by their client.
 
 ## What you trust

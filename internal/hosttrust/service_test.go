@@ -108,16 +108,34 @@ func TestAGrantIsAskedApprovedSignedClaimedAndKept(t *testing.T) {
 	}
 	sig := sign(f.dev, v.Draft)
 	// Signed, but the system has not approved it: refused.
-	if err := s.Approve(ctx, v.ID, v.Draft.Canon, sig, nil, "carl"); !errors.Is(err, ErrNotApproved) {
+	if err := s.Approve(ctx, v.ID, v.Draft.Canon, sig, nil, v.Fingerprint, "carl"); !errors.Is(err, ErrNotApproved) {
 		t.Fatalf("no system approval: %v", err)
 	}
 	f.approv[v.ID] = approval{v.Draft.SHA256, pubOf(f.dev)}
 	// Approved by the system, but signed by another key: trust refuses it.
 	_, other, _ := ed25519.GenerateKey(rand.Reader)
-	if err := s.Approve(ctx, v.ID, v.Draft.Canon, sign(other, v.Draft), nil, "carl"); !errors.Is(err, trust.ErrBadSignature) {
+	if err := s.Approve(ctx, v.ID, v.Draft.Canon, sign(other, v.Draft), nil, v.Fingerprint, "carl"); !errors.Is(err, trust.ErrBadSignature) {
 		t.Fatalf("another key: %v", err)
 	}
-	if err := s.Approve(ctx, v.ID, v.Draft.Canon, sig, nil, "carl"); err != nil {
+	// The fingerprint the desk showed must come back with the approval:
+	// a missing or another one is refused, and the run stays pending.
+	if len(v.Fingerprint) != trust.FingerprintLen || v.Fresh != trust.FreshCodeAndFingerprint {
+		t.Fatalf("fingerprint %q, fresh %q", v.Fingerprint, v.Fresh)
+	}
+	other6 := "AAAAAA"
+	if v.Fingerprint == other6 {
+		other6 = "BBBBBB"
+	}
+	for _, fp := range []string{"", other6} {
+		if err := s.Approve(ctx, v.ID, v.Draft.Canon, sig, nil, fp, "carl"); !errors.Is(err, ErrFingerprint) || err.Error() != "the code doesn't match this request" {
+			t.Fatalf("fingerprint %q: %v", fp, err)
+		}
+	}
+	if r, _ := s.Run(ctx, v.ID, nil); r.State != trust.StatePending {
+		t.Fatalf("after a refused fingerprint: %s", r.State)
+	}
+	// As the person typed it: case does not matter.
+	if err := s.Approve(ctx, v.ID, v.Draft.Canon, sig, nil, strings.ToLower(v.Fingerprint), "carl"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(filepath.Join(f.queue, v.ID)); err != nil {
@@ -254,20 +272,20 @@ func TestTheSecondDeviceApprovesWithItsOwnKey(t *testing.T) {
 	sig := sign(f.dev2, v.Draft)
 	// The first device approved in the system: not the second's approval.
 	f.approv[v.ID] = approval{v.Draft.SHA256, pubOf(f.dev)}
-	if err := s.Approve(ctx, v.ID, v.Draft.Canon, sig, dev2, "carl"); !errors.Is(err, ErrNotApproved) {
+	if err := s.Approve(ctx, v.ID, v.Draft.Canon, sig, dev2, v.Fingerprint, "carl"); !errors.Is(err, ErrNotApproved) {
 		t.Fatalf("approved by another device: %v", err)
 	}
 	f.approv[v.ID] = approval{v.Draft.SHA256, pubOf(f.dev2)}
 	// A device that is not pinned is refused before trust is asked.
 	_, other, _ := ed25519.GenerateKey(rand.Reader)
-	if err := s.Approve(ctx, v.ID, v.Draft.Canon, sign(other, v.Draft), []byte(pubOf(other)), "carl"); !errors.Is(err, ErrNotPinned) {
+	if err := s.Approve(ctx, v.ID, v.Draft.Canon, sign(other, v.Draft), []byte(pubOf(other)), v.Fingerprint, "carl"); !errors.Is(err, ErrNotPinned) {
 		t.Fatalf("an unpinned device: %v", err)
 	}
 	// The second device's signature, named as the first's: the draft is stale.
-	if err := s.Approve(ctx, v.ID, v.Draft.Canon, sig, nil, "carl"); err == nil {
+	if err := s.Approve(ctx, v.ID, v.Draft.Canon, sig, nil, v.Fingerprint, "carl"); err == nil {
 		t.Fatal("approved under the first device's key")
 	}
-	if err := s.Approve(ctx, v.ID, v.Draft.Canon, sig, dev2, "carl"); err != nil {
+	if err := s.Approve(ctx, v.ID, v.Draft.Canon, sig, dev2, v.Fingerprint, "carl"); err != nil {
 		t.Fatal(err)
 	}
 	claim, err := s.Authority().ClaimRun(ctx, f.record(t), v.ID)

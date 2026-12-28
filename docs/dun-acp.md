@@ -7602,7 +7602,10 @@ beside a running gateway (`trust.OpenFileStoreReadOnly`, no lock).
    `"device"` in the ask and the approve), the gateway passes its key id
    as `trust.Decision.Key` to both `Draft` and `ApproveSigned`, and the
    grant names that key. Any pinned device can approve; with no device
-   named it is the first pinned.
+   named it is the first pinned. The run also carries trust's
+   `fingerprint` (six base32 characters, drawn at the filing) and
+   `fresh`, what an approval needs (`trust.View.Fresh`: `code+fingerprint`,
+   `code`, or empty).
 2. **The system's approval**: the desk proposes a system change, op
    `set`, subject `trust.<HostID[:16]>`, value
    `{"request", "grant": sha256(canon), "step", "summary"}`, approved at
@@ -7613,10 +7616,22 @@ beside a running gateway (`trust.OpenFileStoreReadOnly`, no lock).
 3. **The device's signature**: the desk signs domain ‖ canon with this
    device's key (`relayApp.deviceSign`, the system's Ed25519 device key,
    one of the pinned ExternalSigners), then sends `POST /host/trust/approve
-   {"id", "canon", "sig", "device"}`. The Authority checks it
-   (`ApproveSigned`) and hands the run to the queue, as an empty file
+   {"id", "canon", "sig", "device", "fingerprint"}`. The Authority checks
+   it (`ApproveSigned`) and hands the run to the queue, as an empty file
    named by its id (a grant id, `trust.GrantIDRE`; the queue refuses
    any other).
+   **The fingerprint** (agentkit v0.55, Carl's option 1): the window
+   shows it beside the run it approves ("request code K7Q2AB"), and the
+   desk sends it back with the approve, when `fresh` names it. The
+   gateway passes the desk's as `trust.Decision.Fingerprint`; it never
+   reads it from the pending request, which would make the check
+   nothing. A missing or other one is refused before the run moves
+   (`trust.ErrFingerprint`, 409 "the code doesn't match this request"),
+   and the run stays pending. It is not in what the device signs: the
+   system's approval names the request id and the grant's sha256, and
+   the device signs the grant itself, so the proof is bound to the one
+   request already. The fingerprint is trust's binding for a bare code,
+   which dun-acp never takes.
 4. **Root runs it**: the path unit runs `trust exec --drain QUEUE`, which
    checks each entry (its name a grant id, a regular file of at most 128
    bytes, not a link), removes it and runs it as `trust exec ID` would
@@ -7733,7 +7748,8 @@ and an unlock carries a wrap.
   part. With no copy here, the window asks for part 2 or 3 pasted from
   the backup, and seals it for next time. The round is signed, and the
   signature is delivered to the owning host's `/host/trust/approve`,
-  retried while gossip brings the approval (409, up to five tries).
+  with the run's fingerprint, retried while gossip brings the approval
+  (409, up to five tries).
 - **Re-linking.** A host whose root is not pinned to the split key yet
   shows the system's key and the re-link command with Copy.
 
@@ -8521,8 +8537,9 @@ served in setup mode (503).
   `trustDeny`), each answering the run (hosttrust.RunView). The op calls
   `hosttrust.Service.Approve` with the bytes the route passes: the
   system's approval of the draft's sha256 by that device, then trust's
-  check of the device's signature by its pinned key. `canon`, `sig` and
-  `device` are base64 strings, decoded as encoding/json decodes the
+  check of the device's signature by its pinned key. `fingerprint` is
+  the run's, as the desk showed it (`trust.Decision.Fingerprint`).
+  `canon`, `sig` and `device` are base64 strings, decoded as encoding/json decodes the
   route's `[]byte` (standard base64); a bad one is 400 `<field>: base64`.
   A draft's `canon` and `device` are answered as base64 strings, as the
   route's JSON carries them.

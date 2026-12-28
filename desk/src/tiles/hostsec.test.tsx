@@ -32,6 +32,7 @@ vi.mock("../net", () => ({
       if (body.arg.includes(".ssh")) return new Response("folder-grant.sh: /home/c/.ssh is a secret folder", { status: 400 });
       return json(pendingRun(body.step === "grant" ? `Grant dun ${body.arg}` : `Take ${body.arg} back from dun`));
     }
+    if (path === "/h/box/host/trust/approve" && body.fingerprint !== "K7Q2AB") return new Response("the code doesn't match this request", { status: 409 });
     if (path === "/h/box/host/trust/deny" || path === "/h/box/host/trust/approve") return json({ ...pendingRun("x"), state: path.endsWith("deny") ? "rejected" : "approved" });
     return new Response("not here", { status: 404 });
   },
@@ -78,7 +79,7 @@ const { fromB64 } = await import("../relay/bytes");
 
 const canon = btoa("{\"grant\":1}");
 function pendingRun(summary: string) {
-  return { id: "r1", state: "pending", script: "folder-grant.sh", sha256: "ab".repeat(32), args: [], summary, created: new Date().toISOString(), draft: { key: "k", domain: "trust-grant-v1\n", canon, sha256: "cd".repeat(32) } };
+  return { id: "r1", state: "pending", script: "folder-grant.sh", sha256: "ab".repeat(32), args: [], summary, fingerprint: "K7Q2AB", fresh: "code+fingerprint", created: new Date().toISOString(), draft: { key: "k", domain: "trust-grant-v1\n", canon, sha256: "cd".repeat(32) } };
 }
 const separate = () => ({
   isolation: { user: "dun", separate: true, person: "c", folders: 1 },
@@ -239,6 +240,7 @@ describe("a host's Security window", () => {
     await flush();
     const sent = posts.find((p) => p[0] === "/h/box/host/trust/approve")![1];
     expect(sent.id).toBe("r1");
+    expect(sent.fingerprint).toBe("K7Q2AB"); // as the window showed it
     expect(sent.device).toBe("devpub"); // the key the draft names: this device's
     expect(gets.at(-1)).toBe(`/h/box/host/trust?device=${encodeURIComponent(btoa(String.fromCharCode(...new Uint8Array(32).fill(7))))}`);
     expect(sent.canon).toBe(canon);
@@ -304,7 +306,50 @@ describe("a host's Security window", () => {
     await flush();
     expect(flowCalls).toEqual([["approve", "mbox-pi", "r1", "ed25519:aa", "trust.0123456789abcdef"]]);
     const sent = posts.find((p) => p[0] === "/h/box/host/trust/approve")![1];
-    expect(sent).toEqual({ id: "r1", canon, sig: "c2ln", device: btoa(String.fromCharCode(...new Uint8Array(32).fill(7))) });
+    expect(sent).toEqual({ id: "r1", canon, sig: "c2ln", device: btoa(String.fromCharCode(...new Uint8Array(32).fill(7))), fingerprint: "K7Q2AB" });
+    expect(w.querySelector('[aria-label="Request code"]')!.textContent).toBe("request code K7Q2AB");
+  });
+
+  describe("the request code (trust's fingerprint)", () => {
+    beforeEach(() => vi.useFakeTimers());
+    afterEach(() => vi.useRealTimers());
+
+    it("shows it beside the run it approves and sends it back with the approve", async () => {
+      trust.runs = [pendingRun("Grant dun /home/c/x")];
+      await show();
+      const w = el.querySelector('[aria-label="A privileged change waits"]')!;
+      const head = w.querySelector("b")!.parentElement!;
+      expect(head.textContent).toBe("Grant dun /home/c/x · request code K7Q2AB");
+      await act(async () => button("Approve")!.click());
+      await flush();
+      const sent = posts.find((p) => p[0] === "/h/box/host/trust/approve")![1];
+      expect(sent.fingerprint).toBe("K7Q2AB");
+    });
+
+    it("says it in plain words when the host refuses the code", async () => {
+      const toasts: string[] = [];
+      const spy = vi.spyOn(store, "toast").mockImplementation((m: string) => void toasts.push(m));
+      try {
+        trust.runs = [{ ...pendingRun("Grant dun /home/c/x"), fingerprint: "ZZZZZZ" }];
+        await show();
+        expect(el.querySelector('[aria-label="Request code"]')!.textContent).toBe("request code ZZZZZZ");
+        await act(async () => button("Approve")!.click());
+        await flush();
+        expect(posts.find((p) => p[0] === "/h/box/host/trust/approve")![1].fingerprint).toBe("ZZZZZZ");
+        expect(toasts).toEqual(["box: the code doesn't match this request"]);
+      } finally {
+        spy.mockRestore();
+      }
+    });
+
+    it("sends none where the run's fresh does not ask for it, and shows none where it has none", async () => {
+      trust.runs = [{ ...pendingRun("Grant dun /home/c/x"), fingerprint: undefined, fresh: "code" }];
+      await show();
+      expect(el.querySelector('[aria-label="Request code"]')).toBeNull();
+      await act(async () => button("Approve")!.click());
+      await flush();
+      expect("fingerprint" in posts.find((p) => p[0] === "/h/box/host/trust/approve")![1]).toBe(false);
+    });
   });
 
   it("labels your own user less isolated, and offers the separate user's setup", async () => {

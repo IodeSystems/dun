@@ -163,7 +163,7 @@ describe("the host window's writes", () => {
 });
 
 describe("the trust runs", () => {
-  const run = { id: "r1", script: "grant", state: "pending", summary: "grant /w", exitCode: null, draft: { canon: "Y2Fub24=", sha256: "ab", domain: "dun-trust" } };
+  const run = { id: "r1", script: "grant", state: "pending", summary: "grant /w", fingerprint: "K7Q2AB", fresh: "code+fingerprint", exitCode: null, draft: { canon: "Y2Fub24=", sha256: "ab", domain: "dun-trust" } };
 
   it("ask, deny and approve ask their mutations with the route's body; an older host the routes", async () => {
     data = { askTrust: run, denyTrust: { ...run, state: "rejected" }, approveTrust: { ...run, state: "approved", exitCode: "0" } };
@@ -176,7 +176,7 @@ describe("the trust runs", () => {
     expect(posts().map((c) => c.body.variables.body)).toEqual([
       { step: "grant", arg: "/w" },
       { id: "r1", reason: "not now" },
-      { id: "r1", canon: "Y2Fub24=", sig: "c2ln", device: "ZGV2" },
+      { id: "r1", canon: "Y2Fub24=", sig: "c2ln", device: "ZGV2", fingerprint: "K7Q2AB" },
     ]);
 
     older();
@@ -184,7 +184,7 @@ describe("the trust runs", () => {
     await askRun(H, "grant", "/w");
     await deliverSigned(H, run as any, "c2ln", "ZGV2");
     expect(routeWrites()).toEqual(["POST host/trust/ask", "POST host/trust/approve"]);
-    expect(calls.at(-1)!.body).toEqual({ id: "r1", canon: "Y2Fub24=", sig: "c2ln", device: "ZGV2" });
+    expect(calls.at(-1)!.body).toEqual({ id: "r1", canon: "Y2Fub24=", sig: "c2ln", device: "ZGV2", fingerprint: "K7Q2AB" });
   });
 
   it("an approval waits out the gossip on the mutation's 409 as on the route's", async () => {

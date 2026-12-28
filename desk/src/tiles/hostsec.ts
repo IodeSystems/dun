@@ -50,6 +50,10 @@ export interface TrustRun {
   runAs?: string;
   args: string[];
   summary: string;
+  /** trust's six characters for the request, shown beside it and sent back with the approve. */
+  fingerprint?: string;
+  /** What an approval needs (trust's View.Fresh): "code+fingerprint", "code", or none. */
+  fresh?: string;
   created: string;
   decided?: string;
   ended?: string;
@@ -143,7 +147,7 @@ function trustCall(host: string, act: "ask" | "approve" | "deny", body: Record<s
       case "ask":
         return gql(host, AskTrustDocument, { body: { step: body.step, arg: body.arg, device: body.device } }).then((d) => shape(d.dun.v1.askTrust));
       case "approve":
-        return gql(host, ApproveTrustDocument, { body: { id: body.id, canon: body.canon, sig: body.sig, device: body.device } }).then((d) => shape(d.dun.v1.approveTrust));
+        return gql(host, ApproveTrustDocument, { body: { id: body.id, canon: body.canon, sig: body.sig, device: body.device, fingerprint: body.fingerprint } }).then((d) => shape(d.dun.v1.approveTrust));
       default:
         return gql(host, DenyTrustDocument, { body: { id: body.id, reason: body.reason } }).then((d) => shape(d.dun.v1.denyTrust));
     }
@@ -186,13 +190,30 @@ export function signedBytes(d: TrustDraft): Uint8Array {
   return out;
 }
 
-/** The device's half (a split key's draft is approveSplitRun's instead): its signature over the draft, sent with its key (the one the draft names); the run goes to root. */
+/** The fingerprint shown beside the run: "request code K7Q2AB"; "" when it has none. */
+export function fingerprintWords(r: TrustRun): string {
+  return r.fingerprint ? `request code ${r.fingerprint}` : "";
+}
+
+/**
+ * The approve's body, for the device's and the split key's approvals
+ * alike: the draft, the signature, the approving device, and the run's
+ * fingerprint as this window showed it, when its fresh says an approval
+ * needs it. The gateway never fills it in.
+ */
+function approveBody(run: TrustRun, sig: string, device?: string): Record<string, string> {
+  if (!run.draft) throw new Error("this run has no draft to sign");
+  const body: Record<string, string> = { id: run.id, canon: run.draft.canon, sig };
+  if (device) body.device = device;
+  if (run.fresh === "code+fingerprint" && run.fingerprint) body.fingerprint = run.fingerprint;
+  return body;
+}
+
+/** The device's half (a split key's draft is approveSplitRun's instead): its signature over the draft, sent with its key (the one the draft names) and the run's fingerprint; the run goes to root. */
 export async function approveRun(host: string, run: TrustRun, sign: (msg: Uint8Array) => Promise<{ pub: string; sig: Uint8Array }>): Promise<TrustRun> {
   if (!run.draft) throw new Error("this run has no draft to sign");
   const { pub, sig } = await sign(signedBytes(run.draft));
-  const body: Record<string, string> = { id: run.id, canon: run.draft.canon, sig: b64(sig) };
-  if (pub) body.device = pub;
-  return trustCall(host, "approve", body);
+  return trustCall(host, "approve", approveBody(run, b64(sig), pub));
 }
 
 /** The host window's one line: "runs as dun · 3 folders" or "runs as carl, your user". */
@@ -328,12 +349,12 @@ export function keypartLines(rs: KPRecord[]): { at: string; words: string; cerem
   return out;
 }
 
-/** Delivers the split key's signature over run's draft to its host, with the approving device; waits out the gossip that brings the primary's approval (409, a few tries). */
+/** Delivers the split key's signature over run's draft to its host, with the approving device and the run's fingerprint; waits out the gossip that brings the primary's approval (409, a few tries). */
 export async function deliverSigned(host: string, run: TrustRun, sig: string, device: string, wait = (ms: number) => new Promise((r) => setTimeout(r, ms))): Promise<TrustRun> {
-  if (!run.draft) throw new Error("this run has no draft to sign");
+  const body = approveBody(run, sig, device);
   for (let i = 0; ; i++) {
     try {
-      return await trustCall(host, "approve", { id: run.id, canon: run.draft.canon, sig, device });
+      return await trustCall(host, "approve", body);
     } catch (e) {
       if (i >= 4 || !/no approval/.test((e as Error).message)) throw e;
       await wait(1000 * (i + 1));

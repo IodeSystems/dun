@@ -13,7 +13,7 @@ import { CopyCommand } from "./Updates";
 import { Section } from "./HostWindow";
 import { hostFacts, type HostFacts } from "./hostwin";
 import { b64 } from "../relay/bytes";
-import { approvalAsk, approveRun, approveSplitRun, askRun, denyRun, hardeningLines, heldBy, isolationWords, keypartLines, relinkCommand, removeHelperCommand, runDetail, runWords, signedWords, trustState, type TrustAnswer, type TrustRun } from "./hostsec";
+import { approvalAsk, approveRun, approveSplitRun, askRun, denyRun, fingerprintWords, hardeningLines, heldBy, isolationWords, keypartLines, relinkCommand, removeHelperCommand, runDetail, runWords, signedWords, trustState, type TrustAnswer, type TrustRun } from "./hostsec";
 import { setUpSplit, type Made } from "../relay/keypartflow";
 import type { KPRecord } from "../relay/keypart";
 import { NAMES, NONE, nameOf, minimumAsk, type Sandboxes } from "../sandbox";
@@ -238,6 +238,24 @@ function Folders({ host, t, busy, onAsked }: { host: string; t: TrustAnswer; bus
   );
 }
 
+/** A waiting run's head: what it does, and beside it trust's request code, which the approve sends back. */
+function RunHead({ run }: { run: TrustRun }) {
+  const fp = fingerprintWords(run);
+  return (
+    <p>
+      <b>{run.summary}</b>
+      {fp && (
+        <>
+          {" · "}
+          <span className="mono" aria-label="Request code">
+            {fp}
+          </span>
+        </>
+      )}
+    </p>
+  );
+}
+
 /** A run waiting for the person: the system's approval at the host, then this device's signature. */
 export function ApproveRun({ host, subject, run, onDone }: { host: string; subject: string; run: TrustRun; onDone: () => void }) {
   const at = relayApp.hostByLabel(host)?.ref.mailbox ?? host;
@@ -259,9 +277,7 @@ export function ApproveRun({ host, subject, run, onDone }: { host: string; subje
         }}
         autoFocus={false}
       >
-        <p>
-          <b>{run.summary}</b>
-        </p>
+        <RunHead run={run} />
         <p className="hwM">
           root runs <span className="mono">{run.script}</span> ({run.sha256.slice(0, 12)}), as shipped in the release. It goes to History.
         </p>
@@ -358,9 +374,7 @@ export function SplitApproveRun({ host, subject, run, primary, onDone }: { host:
   };
   return (
     <div className="nhForm" aria-label="A privileged change waits">
-      <p>
-        <b>{run.summary}</b>
-      </p>
+      <RunHead run={run} />
       <p className="hwM">
         root runs <span className="mono">{run.script}</span> ({run.sha256.slice(0, 12)}), as shipped in the release. One tap approves it and signs it with the split key. It goes to History.
       </p>
