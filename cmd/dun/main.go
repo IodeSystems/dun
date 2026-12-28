@@ -1162,6 +1162,8 @@ func main() {
 		}
 		// The session's mode changed (harness/mode.go): the settings say it.
 		cfg.OnMode = func(string) { em.emit(settingsEvent()) }
+		// The window, learned after ready: the settings carry it (Context.Max).
+		cfg.OnWindow = func() { em.emit(settingsEvent()) }
 		// The stop conditions or their run changed (dun/until.go).
 		cfg.OnUntil = func() {
 			if h, _ := started.Load().(*harness.Harness); h != nil {

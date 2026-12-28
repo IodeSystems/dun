@@ -26,8 +26,9 @@ import (
 //     decision are both read off it, its candidates asked in parallel and
 //     decided in their order, so the first in order that answers still wins;
 //   - the window, the replay decision and the tokenizer's discovery start
-//     together, before the servers' grace; Start waits on each where it
-//     used to ask;
+//     together, before the servers' grace; Start waits for none of them
+//     (2026-12-27): the first prompt build waits for the window and the
+//     replay decision (adoptProbes, awaitProbes);
 //   - the model list (the window's fallback) is asked beside /props and used
 //     only when /props states no window (shaping.go askWindow);
 //   - the exact count of the system prompt runs off the setup path (tools.go).
@@ -275,15 +276,23 @@ type tokenizerProber interface {
 }
 
 // startProbes starts the window ask, the replay decision and the tokenizer's
-// discovery, for Start to collect where it used to ask each in turn.
+// discovery; adoptProbes takes the first two as they answer.
 func (h *Harness) startProbes(ctx context.Context) *startupProbes {
-	p := &startupProbes{win: make(chan windowAnswer, 1), rep: make(chan replayChoice, 1)}
+	p := &startupProbes{win: make(chan windowAnswer, 1), rep: make(chan replayChoice, 1), done: make(chan struct{})}
 	runner, e := h.cfg.Client, h.cfg.Endpoint
+	// Spans, not phases: the start does not wait for them (adoptProbes).
+	winSpan := h.cfg.StartClock.Span("model's context window")
+	repSpan := h.cfg.StartClock.Span("reasoning replay")
 	go func() {
 		n, src := h.askWindow(ctx, runner)
+		winSpan()
 		p.win <- windowAnswer{n, src}
 	}()
-	go func() { p.rep <- resolveReplay(ctx, e, runner) }()
+	go func() {
+		c := resolveReplay(ctx, e, runner)
+		repSpan()
+		p.rep <- c
+	}()
 	// The exact count of the system prompt (measureSystem) waits on this
 	// rather than walking the candidates a second time.
 	if t, ok := runner.(tokenizerProber); ok {
@@ -311,4 +320,54 @@ type windowAnswer struct {
 type startupProbes struct {
 	win chan windowAnswer
 	rep chan replayChoice
+	// done is closed once adoptProbes has adopted both.
+	done chan struct{}
+}
+
+// adoptProbes takes the window and the replay decision as they answer,
+// off Start's path: the window is in force (and /context says it) from
+// then on, the replay decision is on the Shaper (under foldMu, as a build
+// and a fold read it), and the engine is told (Config.OnWindow).
+func (h *Harness) adoptProbes(p *startupProbes) {
+	w := <-p.win
+	h.window.Store(int64(h.adoptWindow(w.n, w.src)))
+	if h.windowTokens() == 0 {
+		h.windowRunner = h.cfg.Client
+	}
+	rep := <-p.rep
+	h.foldMu.Lock()
+	h.shaper.Policy.ReplayReasoning = rep.mode
+	h.foldMu.Unlock()
+	close(p.done)
+	if h.windowTokens() > 0 && h.cfg.OnWindow != nil {
+		h.cfg.OnWindow()
+	}
+}
+
+// awaitProbes waits for adoptProbes, or for ctx; it reports whether the
+// answers are in. A reader of what adoptProbes writes outside foldMu (the
+// window's source and runner) calls it first.
+func (h *Harness) awaitProbes(ctx context.Context) bool {
+	if h.probes == nil {
+		return true
+	}
+	select {
+	case <-h.probes.done:
+		return true
+	case <-ctx.Done():
+		return false
+	}
+}
+
+// probesIn reports whether adoptProbes is done, without waiting.
+func (h *Harness) probesIn() bool {
+	if h.probes == nil {
+		return true
+	}
+	select {
+	case <-h.probes.done:
+		return true
+	default:
+		return false
+	}
 }

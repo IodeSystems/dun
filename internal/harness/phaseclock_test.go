@@ -44,10 +44,17 @@ func TestStart_MarksItsPhases(t *testing.T) {
 	if i < 0 || tm.Phases[i].MS < 250 {
 		t.Fatalf("start phases %+v: want built-in servers ~300ms", tm.Phases)
 	}
-	for _, want := range []string{"config", "session", "model's context window", "tools", "sub-agents"} {
+	for _, want := range []string{"config", "session", "tools", "sub-agents"} {
 		if !slices.ContainsFunc(tm.Phases, func(p proto.Phase) bool { return p.Name == want }) {
 			t.Errorf("start phases %+v lack %q", tm.Phases, want)
 		}
+	}
+	// The provider's asks are spans beside the start, which does not wait
+	// for them: each is in the ledger once it answers.
+	for _, want := range []string{"model's context window", "reasoning replay"} {
+		testwait.Until(t, "the span "+want, 0, func() bool {
+			return slices.ContainsFunc(clk.Timing().Phases, func(p proto.Phase) bool { return p.Name == want && p.Bg })
+		})
 	}
 }
 

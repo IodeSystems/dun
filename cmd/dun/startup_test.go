@@ -22,8 +22,9 @@ import (
 // instant, and every phase timed"): an engine names its session before its
 // slow phases, so dund's create (and an editor's session/new behind it)
 // does not wait on them. The provider's /props is held on a channel: the
-// session event comes while it is held, a phases event names the phase
-// that waits on it, and once it is let go the ledger names every phase.
+// session event and the whole start come while it is held (the start does
+// not wait for the window: docs/notes/startup-probes.md), and the ledger
+// names every phase.
 func TestEngine_NamesItsSessionBeforeTheSlowPhases(t *testing.T) {
 	t.Parallel() // runs dun (testDun): its own process and env
 	release := make(chan struct{})
@@ -105,12 +106,7 @@ func TestEngine_NamesItsSessionBeforeTheSlowPhases(t *testing.T) {
 	if sess.Payload.(*proto.Session).ID == "" {
 		t.Fatal("a session event with no id")
 	}
-	// What runs now is said: the phase waiting on the provider.
-	next("a phases event naming the phase held on the provider", func(ev proto.Event) bool {
-		p, ok := ev.Payload.(*proto.Phases)
-		return ok && p.Scope == proto.PhasesStartup && p.Running == "model's context window"
-	})
-	let()
+	// The start ends with the provider still held.
 	done := next("the startup ledger's end", func(ev proto.Event) bool {
 		p, ok := ev.Payload.(*proto.Phases)
 		return ok && p.Scope == proto.PhasesStartup && p.Done
@@ -120,7 +116,7 @@ func TestEngine_NamesItsSessionBeforeTheSlowPhases(t *testing.T) {
 		names = append(names, p.Name)
 	}
 	for _, want := range []string{"process start and package init", "flags and config", "session file and profile",
-		"worktree", "config", "session", "built-in servers", "model's context window", "reasoning replay", "tools",
+		"worktree", "config", "session", "built-in servers", "tools",
 		"sub-agents", "session history and totals"} {
 		if !slices.Contains(names, want) {
 			t.Errorf("the startup ledger %v lacks %q", names, want)

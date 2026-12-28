@@ -218,6 +218,10 @@ type Config struct {
 	// OnMode says the session's mode changed (mode.go): the model's
 	// dunctl mode, or the person's set_mode.
 	OnMode func(mode string)
+	// OnWindow says the context window became known after Start: the
+	// startup ask answered (adoptProbes), or a later one did (ensureWindow).
+	// A client reads it again with ContextSettings.
+	OnWindow func()
 	// EditorFS reads (op "read") or writes (op "write") a file through the
 	// ACP editor that opened the session (editorfs.go); nil: no way to.
 	EditorFS func(ctx context.Context, op, path, content string) (string, error)
@@ -978,7 +982,13 @@ type Harness struct {
 	windowSkip int
 	// windowRunner is the LLM, kept so the window can be re-asked. nil once
 	// there is nothing left to ask (a window is known, or asking was given up).
+	// Written by adoptProbes before it closes probes.done, then only by
+	// whoever waited for that (awaitProbes).
 	windowRunner any
+	// probes are the startup asks Start does not wait for (probes.go): the
+	// window and the replay decision, adopted when they answer. nil in a
+	// harness Start did not make.
+	probes *startupProbes
 	// shaper is the Shaper for boundary folds (turn-end, cold-cache). Set in
 	// Start; nil in tests that do not call Start.
 	shaper *agent.Shaper
@@ -1116,8 +1126,8 @@ func Start(ctx context.Context, cfg Config) (*Harness, error) {
 		applyContextConfig(savedContext(cfg.Endpoint))
 	}
 	// The window, the replay decision and the tokenizer, asked of the
-	// provider now, beside the servers' start; collected below where each
-	// was asked in turn (probes.go).
+	// provider now, beside the servers' start; Start waits for none of
+	// them (adoptProbes, probes.go).
 	probes := h.startProbes(ctx)
 	// A resumed session's history is not this session's to act on: the
 	// memory triggers look only at what arrives from here on.
@@ -1203,22 +1213,20 @@ func Start(ctx context.Context, cfg Config) (*Harness, error) {
 	// built-in starts (the code guard, index-anyway) counts on the session
 	// not existing until the grace is over.
 	waitGrace(&starting, h.serverGrace())
-	cfg.StartClock.Begin("model's context window")
+	cfg.StartClock.Begin("tools: the session's shaping")
 	// Carry the client's own retry narration out to the UI. Without this the
 	// waiting is only ever logged, and a TUI's log is not on screen.
 	applyRetryPolicy(cfg.Client)
 	wireRetry(cfg.Client, func(n RetryNote) { h.noteRetryEvent(n); h.noteRetry(n) }, h.noteTicket)
 
 	// The window is subtracted from all session long: the prompt's budget on
-	// every build, the response's cap on every round. It is ASKED for here and,
-	// when the endpoint cannot say yet, asked again as the session runs — see
+	// every build, the response's cap on every round. It was asked for with
+	// the probes above and is not waited for here: the first prompt build is
+	// the first thing that needs it, and it waits for the probes' answers
+	// (awaitProbes) before ensureWindow. A slow endpoint (4.8 s on one start,
+	// 2026-12-27) delays the first request, not the session's open. When the
+	// endpoint cannot say yet, it is asked again as the session runs: see
 	// ensureWindow for why one missed request must not disarm a whole session.
-	w := <-probes.win
-	h.window.Store(int64(h.adoptWindow(w.n, w.src)))
-	cfg.StartClock.Begin("reasoning replay")
-	if h.windowTokens() == 0 {
-		h.windowRunner = cfg.Client
-	}
 
 	// Context shaping. The Shaper's algorithm is a LADDER, and every rung needs
 	// its own policy field — setting BudgetTokens alone disables the cheap rungs
@@ -1272,6 +1280,8 @@ func Start(ctx context.Context, cfg Config) (*Harness, error) {
 	h.foldWire(shaper)
 	shaper.Runner = h.traced("fold", shaper.Runner)
 	h.shaper = shaper
+	h.probes = probes
+	go h.adoptProbes(probes) // the window and the replay decision, as they answer
 	// A sub-agent's first user message IS its task (the parent's brief), so it
 	// must survive folds. Not for a root session: its first message may be
 	// "hi" or a pasted log, and a pinned entry rides every round for good.
@@ -1282,9 +1292,8 @@ func Start(ctx context.Context, cfg Config) (*Harness, error) {
 	shaper.Policy.PinLatestUser = true
 	// The turn's reasoning goes back within its tool loop when the model's
 	// capability says so, never across user turns (replayreasoning.go;
-	// Carl 2026-12-07).
-	shaper.Policy.ReplayReasoning = (<-probes.rep).mode
-	cfg.StartClock.Begin("tools: the session's shaping")
+	// Carl 2026-12-07). ReplayReasoning is set from the probes' answer
+	// (adoptProbes).
 	// Old media: a label, read back by its media:<hex> (mediapolicy.go).
 	setMediaStub(&shaper.Policy)
 	shaper.Policy.MediaReadTool = toolRead // dun's read tool; file_read is not one of its tools

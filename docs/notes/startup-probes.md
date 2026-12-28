@@ -39,9 +39,18 @@ What changed (`internal/harness/probes.go`):
   client re-reads the model list (`LoadDeclared`); dun never calls that, so
   agentkit's read was never dropped either. A child on its parent's
   endpoint asks nothing.
-- **Started early.** Start begins the window ask, the replay decision and
-  the tokenizer's discovery before the servers' grace and takes each answer
-  where it used to ask. The model list, the window's fallback, is asked
+- **Started early, not waited for.** Start begins the window ask, the
+  replay decision and the tokenizer's discovery before the servers' grace.
+  Since 2026-12-27 it does not wait for any of them: the window and the
+  replay decision are adopted when they answer (`adoptProbes`), and the
+  first prompt build waits for them (`awaitProbes`, the turn ledger's
+  phase "model's context window") before `ensureWindow`. The first request
+  is the first thing that needs the window: the prompt's budget and the
+  response's cap. A slow `/props` (4.8 s on one of Carl's starts) delays
+  the first request, not the session's open. Until the answer, `/context`
+  says no window; when it lands the engine sends its settings again
+  (`Config.OnWindow`). The startup ledger keeps both as spans beside the
+  path. The model list, the window's fallback, is asked
   beside `/props` and used only when `/props` states no window. On a direct
   llama.cpp that is one `/v1/models` request more, usually cancelled; at a
   gateway it is the answer, which used to wait behind four failed reads.

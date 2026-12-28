@@ -170,6 +170,9 @@ func (h *Harness) ensureWindow(ctx context.Context) {
 		log.Printf("dun: context window resolved mid-session (ask %d since startup) — shaping "+
 			"and the generation cap are armed from this round on", h.windowAsks)
 		logWindow(n, src)
+		if h.cfg.OnWindow != nil {
+			h.cfg.OnWindow()
+		}
 		return
 	}
 	if h.windowAsks >= windowRetries {
@@ -361,6 +364,14 @@ func shaperPolicy(window int, foldUser bool) agent.ShaperPolicy {
 func measuredBuild(shaper *agent.Shaper, h *Harness) agent.ContextBuilder {
 	meter := &h.meter
 	return func(ctx context.Context, sessionID, system string) ([]llm.Message, error) {
+		// The startup asks, when they are still out: the first request is
+		// the first thing that needs the window (Start does not wait).
+		if !h.probesIn() {
+			h.turnPhase("model's context window")
+			if !h.awaitProbes(ctx) {
+				return nil, ctx.Err()
+			}
+		}
 		h.turnPhase("prompt build") // the turn's ledger (timings.go)
 		// A session that started without a window keeps asking for one. Here
 		// rather than at startup only, because this runs before every request

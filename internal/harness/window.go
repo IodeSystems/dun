@@ -295,6 +295,10 @@ func (h *Harness) SetWindow(ctx context.Context, n int) (string, error) {
 	if n < 0 {
 		return "", fmt.Errorf("a window is a number of tokens (131072, 128k) or auto")
 	}
+	// The startup ask's answer first: adopted after this, it would undo it.
+	if !h.awaitProbes(ctx) {
+		return "", ctx.Err()
+	}
 	if e.Model != "" {
 		c := savedContext(e)
 		c.Max = n
@@ -321,7 +325,13 @@ func (h *Harness) SetWindow(ctx context.Context, n int) (string, error) {
 }
 
 // WindowStatus is the window in force and where it came from.
-func (h *Harness) WindowStatus() (int, string) { return h.windowTokens(), h.windowSrc }
+// While the startup ask is out, none is: 0, "".
+func (h *Harness) WindowStatus() (int, string) {
+	if !h.probesIn() {
+		return 0, ""
+	}
+	return h.windowTokens(), h.windowSrc
+}
 
 // ParseTokens reads "131072", "128k" or "1m". k and m are thousands and
 // millions: a window read a little small compacts a little early, one read

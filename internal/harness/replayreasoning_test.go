@@ -313,6 +313,7 @@ func TestHarness_ReplaysOnlyTheTurnsReasoning(t *testing.T) {
 	}
 	r := &scriptRunner{rounds: []roundFn{call("a"), answer, call("b"), answer}}
 	h := startScripted(t, r)
+	h.awaitProbes(context.Background()) // the decision is adopted off Start's path
 	if h.shaper.Policy.ReplayReasoning != agent.ReplayTurn {
 		t.Fatalf("policy %q, want turn", h.shaper.Policy.ReplayReasoning)
 	}
@@ -353,6 +354,7 @@ func TestHarness_UnknownReplaysTheTurn(t *testing.T) {
 	t.Setenv(replayEnv, "")
 	r := &scriptRunner{}
 	h := startScripted(t, r)
+	h.awaitProbes(context.Background()) // the decision is adopted off Start's path
 	if h.shaper.Policy.ReplayReasoning != agent.ReplayTurn {
 		t.Errorf("policy %q, want turn", h.shaper.Policy.ReplayReasoning)
 	}

@@ -6615,11 +6615,11 @@ app".
   saves one round trip, and would serve a window or template from before a
   model swap for its TTL. Why: `docs/notes/startup-probes.md`.
 
-## Startup: a shared server answers within the grace (2026-12-27)
+## Startup: a shared server answers within the grace; the window off the start path (2026-12-27)
 
 Opening a chat on Carl's box took 6-11 s, nearly all the engine's start:
 "built-in servers" was 5.00 s on 45 of the 54 starts in his ledgers
-(2026-12-14 to 12-27).
+(2026-12-14 to 12-27), and "model's context window" 4.80 s on one.
 
 - **dund's replies are read from the peer link's creation.** A shared
   server's start (`mcp_share`) and an OAuth token wait on a `peer_reply`
@@ -6634,6 +6634,12 @@ Opening a chat on Carl's box took 6-11 s, nearly all the engine's start:
   it is then (483b6e93, 2026-11-30); a server that misses it is listed
   "(starting)" and announced later as an aside. A user server that does
   not answer still costs the 5 s.
+- **Start does not wait for the window or the replay decision.** The first
+  prompt build waits for them (`awaitProbes`); nothing before it needs
+  them. No window is guessed. Until the answer `/context` says none; when
+  it lands the engine sends its settings again (`Config.OnWindow`). A
+  start whose `/props` answers in 3 s: 3.07-3.12 s → 0.04-0.05 s to
+  Start's return; the first request waits the rest.
 
 ## Tests: no sleeps, no builds; the local gate is the change and the pins (Carl 2026-12-11)
 
