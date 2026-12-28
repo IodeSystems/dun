@@ -95,6 +95,11 @@ func TestLiving_GatewayRoutes(t *testing.T) {
 		return logHas(s, sid, "watch changed by dun") && logHas(s, sid, "when it is green, close this")
 	})
 	var body string
+	t.Cleanup(func() {
+		if t.Failed() { // CI missed the poke once (run 52190278771): the runs it read last
+			t.Logf("the runs last read: %s", body)
+		}
+	})
 	testwait.Until(t, "the poke in the history", 0, func() bool {
 		var c int
 		c, body, _ = getText(t, hs.URL+"/plans/living/runs?session="+id+"&key=step-1")
