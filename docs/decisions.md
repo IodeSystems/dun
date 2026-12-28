@@ -12970,3 +12970,25 @@ anyone's.
 - **No system, no on.** A host in no system has no log to prove the
   person's word: its row is shown off and cannot be turned on. "Allow
   all sites in this window" still works there.
+
+## agents.max in the desk's settings (Carl 2026-12-28)
+
+Carl: "setting agents.max in the system settings."
+
+- **The row.** "Sub-agents at once", a row per reachable host in the
+  desk's settings (Keyboard shortcuts, System…): the value, where it
+  comes from (Default / Set here / `DUN_AGENTS_MAX` in the host's
+  environment), a number, Reset to default, Save. The env var wins over
+  the file, so the row shows it read-only with that reason.
+- **One writer.** The gateway's `POST /nudges` calls `harness.EditNudge`,
+  the code `dun nudges set|reset` runs (moved from cmd/dun into the
+  harness for it). No second JSON writer. The route takes `agents.max`
+  only: a knob the desk does not show is not set from the desk.
+- **1 to 16.** The registry has no bound (0 is read as 1). 16 at the
+  route: each running sub-agent is a model stream and a process, a
+  session holds twice agents.max, and past 16 one box's model or memory
+  is the limit. `dun nudges set agents.max 32` still sets more.
+- **New sessions.** dun reads config.json at its start; a running
+  session keeps its value. Re-reading per spawn was not done: every
+  knob is read once (`Config.Nudges`), and one knob read two ways is a
+  second path. In a running session, `/limits agents N`.

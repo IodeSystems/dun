@@ -67,6 +67,9 @@ internal/harness/agentlimits.go; docs/sessions.md "One level, and limits".
   spawn is queued and its start is a notice. 0 is read as 1. `conduct.max`
   is clamped to it. A session holds at most twice it (running, idle and
   queued); a spawn there is refused, with the count and the way out.
+  The desk's settings set it per host: "Sub-agents at once", 1 to 16
+  (docs/dun-acp.md "Sub-agents at once"), through `dun nudges set`'s
+  code.
 - `agents.notice_chars` (4000, `DUN_AGENTS_NOTICE_CHARS`): sub-agent report
   notices a parent turn reads; the rest fold into one line. 0: no fold.
 - `agents.budget` (0 = none, `DUN_AGENTS_BUDGET`): sub-agent tokens a
@@ -131,6 +134,10 @@ file, env or default again). `dun nudges set <name>.<knob> <value>` writes
 a knob (or `<name>.on true|false` for a cue) into config.json; `dun nudges
 reset <name>.<knob>` removes it (and the entry when it is left empty). Both
 take effect in a new session; they work for every entry, not only limits.
+Their code is `harness.EditNudge` (nudgeedit.go), the one writer of the
+file's "nudges": the gateway's `POST /nudges` (the desk's "Sub-agents at
+once") calls it too. A running session keeps the value it started with:
+dun reads config.json once, at its start.
 
 ## Default preset
 

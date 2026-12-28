@@ -1,0 +1,35 @@
+# The settings' row "Sub-agents at once" (agents/nudges.ts): GET and POST
+# /nudges as gat ops, where the path serves /api/.
+
+fragment NudgesAnswerFields on dun_NudgesAnswer {
+  message
+  settings {
+    default
+    env
+    key
+    max
+    min
+    source
+    value
+  }
+}
+
+query Nudges {
+  dun {
+    v1 {
+      nudges {
+        ...NudgesAnswerFields
+      }
+    }
+  }
+}
+
+mutation SetNudge($body: dun_NudgeSetRequestInput!) {
+  dun {
+    v1 {
+      setNudge(body: $body) {
+        ...NudgesAnswerFields
+      }
+    }
+  }
+}

@@ -25,6 +25,7 @@ import { repairLines } from "./status";
 import { KeyboardSettings } from "../keymap/KeysUI";
 import { SideBarSettings } from "../nav/SideBarSettings";
 import { ScriptSettings } from "../browser/ScriptSettings";
+import { SubAgentsSettings } from "../agents/SubAgentsSettings";
 import { NotifySettings } from "../nav/NotifySettings";
 import "./relay.css";
 import "../tiles/hostwin.css";
@@ -792,6 +793,7 @@ function SystemInfo({ close, redeem }: { close: () => void; redeem?: boolean }) 
       <SideBarSettings />
       <NotifySettings />
       <ScriptSettings />
+      <SubAgentsSettings />
       <Buttons>
         <button onClick={() => app.dropAll()} title="Drop every connection to the hosts; sessions resume on the new ones">
           Reconnect

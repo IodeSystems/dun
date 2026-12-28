@@ -409,7 +409,7 @@ func base64Arg(name, v string) ([]byte, *opErr) {
 
 // registerHostOps registers the host's and its agents' writes (e's rest):
 // POST /agents/<act>, /setup-model, /edit-model, /providers/bless,
-// /host/{upgrade,hide,model-check}.
+// GET and POST /nudges, /host/{upgrade,hide,model-check}.
 func (s *Server) registerHostOps(api huma.API, g *gat.Gateway) {
 	get, post := http.MethodGet, http.MethodPost
 	for _, u := range []struct{ id, act, summary string }{
@@ -438,6 +438,14 @@ func (s *Server) registerHostOps(api huma.API, g *gat.Gateway) {
 	register(api, g, "blessProvider", post, "The person's blessing of a provider, a model of it, or an agent, for zero data retention (POST /providers/bless).", false,
 		func(ctx context.Context, in *struct{ Body blessRequest }) (*out[blessAnswer], error) {
 			return answer(s.bless(in.Body))
+		})
+	register(api, g, "nudges", get, "The knobs of dun's config.json nudges the desk sets, as a new session reads them (GET /nudges).", false,
+		func(ctx context.Context, _ *struct{}) (*out[nudgesAnswer], error) {
+			return answer(nudgesNow(""), nil)
+		})
+	register(api, g, "setNudge", post, "Set or reset one of them through dun nudges' writer (POST /nudges); 409 when its env var wins.", false,
+		func(ctx context.Context, in *struct{ Body nudgeSetRequest }) (*out[nudgesAnswer], error) {
+			return answer(setNudge(in.Body))
 		})
 	register(api, g, "upgradeHost", post, "Upgrade once the turns in flight end (POST /host/upgrade): then GET /host's answer.", false,
 		func(ctx context.Context, _ *struct{}) (*out[hostAnswer], error) {

@@ -7449,6 +7449,32 @@ agents. An agent other than dun is marked "no ZDR" in the picker and its
 host-window row (Bless / Unbless there), and its start is asked about
 first ("The data policy"; under a minimum, "Sandboxes").
 
+### Sub-agents at once
+
+Carl 2026-12-28; decisions.md "agents.max in the desk's settings". Code:
+internal/acpgw nudges.go, desk/src/agents/SubAgentsSettings.tsx.
+
+- **The row.** "Sub-agents at once" in the settings (Keyboard shortcuts,
+  System…), one per reachable host, named when there are several. It
+  shows dun's `agents.max` as a new session there reads it, and where it
+  comes from: "Default.", "Set here (default 2).", or "Set by
+  DUN_AGENTS_MAX=N in this host's environment, which wins over this
+  setting." (the number read-only, no buttons). A number 1 to 16; Save
+  (right) when it differs; Reset to default when it is set here. One
+  line under it: "New sessions use it. In a running session, /limits
+  agents N." A host that answers no `/nudges` is left out.
+- **The route.** `GET /nudges` answers `{settings: [{key, value,
+  default, source, env, min, max}]}`, `agents.max` only. `POST /nudges
+  {"key": "agents.max", "value": N}` saves it, `{"key": "agents.max",
+  "reset": true}` removes it from config.json; both answer the settings
+  and the writer's message. The write is `harness.EditNudge`, the code
+  `dun nudges set|reset` runs (docs/nudges.md "Limits"). 400: another
+  key, or a value outside 1 to 16. 409: the env var is set (read from
+  the gateway's environment, which the dun it starts inherits); a reset
+  is let through. Gated as every host route; not served in setup mode.
+- **Running sessions** keep the value they started with: dun reads
+  config.json at its start.
+
 ### Updates of the duns found
 
 The hosts window's Updates section, and `GET /updates`, say for each dun
@@ -8794,6 +8820,8 @@ served in setup mode (503).
     (`setupModel`, `editModel`), body the route's form. No key is
     answered; none is logged.
   - `blessProvider`: POST `/providers/bless` (`bless`).
+  - The query `nudges` and `setNudge`: GET and POST `/nudges`
+    (`nudgesNow`, `setNudge`; "Sub-agents at once").
   - `upgradeHost`, `hideAgent`: POST `/host/upgrade`, `/host/hide`
     (`upgradeHost`, `hideAgent`), each answering GET `/host`'s answer.
   - The query `modelCheck(url, key)`: POST `/host/model-check`

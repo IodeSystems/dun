@@ -32,3 +32,7 @@
 .dsText p { margin: 0; overflow-wrap: anywhere; }
 .dsSay { font-weight: 600; }
 .dsAct, .dsRunning { flex: none; }
+
+/* The settings' "Sub-agents at once" (SubAgentsSettings.tsx): the label left, Reset and Save right. */
+.subAgentsLine label { margin-right: auto; }
+.subAgentsLine input[type="number"] { width: 4em; }

@@ -191,6 +191,7 @@ func NewServer(cfg Config, token string, logf func(string, ...any)) *Server {
 	s.hostRoute("/edit-model", s.serveEditModel)   // dunmodel.go
 	s.hostRoute("/models", s.serveModelSearch)     // modelsearch.go
 	s.hostRoute("/providers/bless", s.serveBless)  // bless.go
+	s.hostRoute("/nudges", s.serveNudges)          // nudges.go
 	s.hostRoute("/a/", s.serveACPRoute)
 	s.hostRoute("/fs/", s.serveFiles)
 	s.hostRoute("/artifacts/chat", s.serveArtifactChat) // artifact.go

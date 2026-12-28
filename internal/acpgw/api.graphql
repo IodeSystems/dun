@@ -47,6 +47,7 @@ type DunV1MutationNamespace {
   setMCPGlobal(body: dun_McpScopeArgsInput!): dun_Saved @derived(operationId: "setMCPGlobal")
   setMCPProject(body: dun_McpScopeArgsInput!): dun_Saved @derived(operationId: "setMCPProject")
   setMCPSession(body: dun_McpScopeArgsInput!): dun_Saved @derived(operationId: "setMCPSession")
+  setNudge(body: dun_NudgeSetRequestInput!): dun_NudgesAnswer @derived(operationId: "setNudge")
   setProjectStatus(body: dun_ProjectArgsInput!): dun_ProjectsAnswer @derived(operationId: "setProjectStatus")
   setUpdateAuto(body: dun_UpdateActInput): dun_UpdatesAnswer @derived(operationId: "setUpdateAuto")
   setUpdateChannel(body: dun_UpdateActInput): dun_UpdatesAnswer @derived(operationId: "setUpdateChannel")
@@ -80,6 +81,7 @@ type DunV1QueryNamespace {
     key: String
     url: String!
   ): dun_ModelCheck @derived(operationId: "modelCheck")
+  nudges: dun_NudgesAnswer @derived(operationId: "nudges")
   setup(
     """The key of the status the desk has."""
     have: String
@@ -575,6 +577,32 @@ type dun_NodeSession {
   agent: String!
   sessionId: String!
   state: String!
+}
+
+input dun_NudgeSetRequestInput {
+  key: String!
+  """Remove the key from config.json: the default (or the env) again."""
+  reset: Boolean
+  value: Long
+}
+
+type dun_NudgeSetting {
+  default: Long!
+  """The env var that sets it, which wins over the file."""
+  env: String!
+  """<entry>.<knob>, e.g. agents.max."""
+  key: String!
+  max: Long!
+  min: Long!
+  """default, file (set here or by dun nudges set) or env."""
+  source: String!
+  """In force for a new session."""
+  value: Long!
+}
+
+type dun_NudgesAnswer {
+  message: String
+  settings: [dun_NudgeSetting!]!
 }
 
 type dun_Pending {

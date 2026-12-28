@@ -47,6 +47,13 @@ export type Dun_McpScopeArgsInput = {
   session?: string | null | undefined;
 };
 
+export type Dun_NudgeSetRequestInput = {
+  key: string;
+  /** Remove the key from config.json: the default (or the env) again. */
+  reset?: boolean | null | undefined;
+  value?: string | null | undefined;
+};
+
 export type Dun_PlanAnswerInput = {
   approve?: boolean | null | undefined;
   ask?: string | null | undefined;
@@ -197,6 +204,20 @@ export type Dun_UpdateActInput = {
   id?: string | null | undefined;
   on?: boolean | null | undefined;
 };
+
+export type NudgesAnswerFieldsFragment = { message: string | null, settings: Array<{ default: string, env: string, key: string, max: string, min: string, source: string, value: string }> };
+
+export type NudgesQueryVariables = Exact<{ [key: string]: never; }>;
+
+
+export type NudgesQuery = { dun: { v1: { nudges: { message: string | null, settings: Array<{ default: string, env: string, key: string, max: string, min: string, source: string, value: string }> } | null } } };
+
+export type SetNudgeMutationVariables = Exact<{
+  body: Dun_NudgeSetRequestInput;
+}>;
+
+
+export type SetNudgeMutation = { dun: { v1: { setNudge: { message: string | null, settings: Array<{ default: string, env: string, key: string, max: string, min: string, source: string, value: string }> } | null } } };
 
 export type SetMcpGlobalMutationVariables = Exact<{
   body: Dun_McpScopeArgsInput;
@@ -647,6 +668,20 @@ export class TypedDocumentString<TResult, TVariables>
     return this.value;
   }
 }
+export const NudgesAnswerFieldsFragmentDoc = new TypedDocumentString(`
+    fragment NudgesAnswerFields on dun_NudgesAnswer {
+  message
+  settings {
+    default
+    env
+    key
+    max
+    min
+    source
+    value
+  }
+}
+    `, {"fragmentName":"NudgesAnswerFields"}) as unknown as TypedDocumentString<NudgesAnswerFieldsFragment, unknown>;
 export const ModelPrincipalFragmentDoc = new TypedDocumentString(`
     fragment ModelPrincipal on dun_Principal {
   kind
@@ -1165,6 +1200,50 @@ export const SpendChatFigureFragmentDoc = new TypedDocumentString(`
   mixed
   costs
 }`, {"fragmentName":"SpendChatFigure"}) as unknown as TypedDocumentString<SpendChatFigureFragment, unknown>;
+export const NudgesDocument = new TypedDocumentString(`
+    query Nudges {
+  dun {
+    v1 {
+      nudges {
+        ...NudgesAnswerFields
+      }
+    }
+  }
+}
+    fragment NudgesAnswerFields on dun_NudgesAnswer {
+  message
+  settings {
+    default
+    env
+    key
+    max
+    min
+    source
+    value
+  }
+}`) as unknown as TypedDocumentString<NudgesQuery, NudgesQueryVariables>;
+export const SetNudgeDocument = new TypedDocumentString(`
+    mutation SetNudge($body: dun_NudgeSetRequestInput!) {
+  dun {
+    v1 {
+      setNudge(body: $body) {
+        ...NudgesAnswerFields
+      }
+    }
+  }
+}
+    fragment NudgesAnswerFields on dun_NudgesAnswer {
+  message
+  settings {
+    default
+    env
+    key
+    max
+    min
+    source
+    value
+  }
+}`) as unknown as TypedDocumentString<SetNudgeMutation, SetNudgeMutationVariables>;
 export const SetMcpGlobalDocument = new TypedDocumentString(`
     mutation SetMcpGlobal($body: dun_McpScopeArgsInput!) {
   dun {

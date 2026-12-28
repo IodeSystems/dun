@@ -10,6 +10,7 @@ import * as kui from "./ui";
 import "./keys.css";
 import { SideBarSettings } from "../nav/SideBarSettings";
 import { ScriptSettings } from "../browser/ScriptSettings";
+import { SubAgentsSettings } from "../agents/SubAgentsSettings";
 import { NotifySettings } from "../nav/NotifySettings";
 
 /** Emacs keys in text boxes; on a Mac, Option as Meta. Kept in this browser. */
@@ -72,6 +73,7 @@ export function KeysHelp() {
         <SideBarSettings />
         <NotifySettings />
         <ScriptSettings />
+        <SubAgentsSettings />
         <div className="kbButtons">
           <button onClick={() => kui.showIntro()}>Keyboard intro</button>
           <button className="primary" autoFocus onClick={close}>
