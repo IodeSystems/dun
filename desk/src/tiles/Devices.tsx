@@ -64,7 +64,7 @@ export function Devices() {
       live = false;
     };
   }, [view, round]);
-  if (!sys) return <div className="pane hw muted">This desk has no system: it is a gateway's own.</div>;
+  if (!sys) return <NoSystem />;
   const members = view?.members ?? sys.members.map((m) => ({ ...m, id: "" }) as MemberView);
   const added = addedBy(log, members);
   const refresh = () => {
@@ -83,6 +83,7 @@ export function Devices() {
           ))}
         </ul>
         <PasskeyRow you={members.find((m) => m.you)} done={refresh} />
+        <AddRow />
       </Section>
       <Section title="History">
         <History log={log} again={refresh} />
@@ -91,6 +92,40 @@ export function Devices() {
         <ProveIsolation />
       </Section>
       <p className="hwNote">{lock.state === "none" ? "This system's hosts cannot lock it yet: update dun-acp on them." : ""}</p>
+    </div>
+  );
+}
+
+/** The way in for a new member: a browser or phone by a code, a machine by a line run on it. */
+function AddRow() {
+  return (
+    <div className="dvLine dvAdd">
+      <span className="grow">A phone or browser joins with a code shown here. A machine joins with a line you run on it.</span>
+      <span className="dvActs">
+        <button className="hwQuiet" onClick={() => app.openDialog({ kind: "addDevice" })}>
+          Add a device
+        </button>
+        <button className="hwQuiet" onClick={() => store.openNewHost()}>
+          Add a host
+        </button>
+      </span>
+    </div>
+  );
+}
+
+/** A gateway's own desk: no system, so no devices; another machine is a hosts.json entry, set up from New host. */
+function NoSystem() {
+  return (
+    <div className="pane hw dv" aria-label="Devices">
+      <p className="hwNote">This desk is a gateway's own: it has no system, so no devices to list. Devices and a system's hosts live in the dun app (the relay's address).</p>
+      <div className="dvLine dvAdd">
+        <span className="grow">Another machine joins this desk as a host in hosts.json. New host says how.</span>
+        <span className="dvActs">
+          <button className="hwQuiet" onClick={() => store.openNewHost()}>
+            New host
+          </button>
+        </span>
+      </div>
     </div>
   );
 }

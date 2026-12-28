@@ -839,7 +839,13 @@ settings): the system's name with Rename and its address; the lock line
 (Lock, Change: `lock.idle`, `lock.close`; Enforce the lock); Devices and
 hosts (name, kind, added when and by whom from the log copy, last seen or
 connected, "this device"; Rename, Revoke or Leave); this device's passkey
-(Add a passkey: WebAuthn here, rpId this origin's hostname; Remove);
+(Add a passkey: WebAuthn here, rpId this origin's hostname; Remove); the
+way in, at the list's end: **Add a device** (a code for another browser
+or phone) and **Add a host** (New host: a line to run on the machine),
+the same two as the system menu's (Carl 2026-12-28: "when I click on
+devices, there's no route to add them or instructions"). On a gateway's
+own desk (no system) the window says so and offers New host, which says
+how another machine joins (`hosts.json`);
 History (every change, by which device, approved how, when; superseded
 ones struck through with "superseded by …" and the reason, and **Apply
 again** while the entry is in the log copy: a compacted one has only its
