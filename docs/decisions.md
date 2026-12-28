@@ -13728,3 +13728,33 @@ connection, that's the lesson here." (docs/relay.md "Checking an update")
 - **Stage 2** (automatic rollback) waits for every host on the resolver
   and a proof-aware updater, with homes, shared binaries, system units
   and split updater and gateway homes each answered (docs/relay.md).
+
+## A release starts on every platform before it is drafted (Carl 2026-12-28)
+
+release.yml built the tagged commit and ran nothing: a build that could not
+start on a platform would ship. Carl approved a smoke check at release time.
+
+- **Per platform, on its own runner.** linux_amd64 (ubuntu-24.04),
+  linux_arm64 (ubuntu-24.04-arm), darwin_arm64 (macos-15), darwin_amd64
+  (macos-15-intel). No emulation: each archive runs where its users run it.
+  The repo is public, so GitHub's standard runners, macOS included, bill
+  nothing; the cost is wall time, in parallel, a macOS queue the most of it.
+- **What it starts** (`tools/smoke-release.sh DIST PLATFORM VERSION`): `dun
+  --version` and `dun-acp --version` name VERSION and not a development
+  build; `dun dund wake --help` names `--start` (dun-acp's Set up runs it);
+  `trust --help` prints its usage; `dun-acp serve --hostless --addr
+  127.0.0.1:0` in a temp HOME and DUN_ACP_HOME answers `/healthz` 200 and
+  the desk at `/`, then exits 0 on SIGTERM.
+- **Event-driven.** The script reads the gateway's log through a fifo until
+  the "hostless at" line (bound 60 s), and to its end of file after SIGTERM
+  (bound 20 s). No sleep.
+- **No stray check.** A release build's first start in a home starts its
+  update check, which runs up to 10 min. The temp home's update.json names
+  the unpacked binary as proved, so none starts.
+- **Hostless, not a host gateway.** A host start reads agents, dund and
+  the relay link from the machine; on a runner that tests the runner. The
+  update check (docs/relay.md "Checking an update") still covers a build
+  that starts but fails as a host.
+- **The draft is what was started.** The build job uploads dist/VERSION as
+  an artifact; the smoke jobs and the draft job download it. Any platform
+  failing stops the draft; fail-fast is off, so every platform reports.

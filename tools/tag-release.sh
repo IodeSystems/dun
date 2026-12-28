@@ -18,7 +18,7 @@
 #   - ci.yml passed on the commit: waits for a run still going, refuses a
 #     failed one.
 # Then pushes the tag and starts release.yml, which builds the draft from
-# this commit (it checks ci again and runs no tests of its own). Signing
+# this commit (it checks ci again, runs no tests of its own, and starts each platform's build before the draft: tools/smoke-release.sh). Signing
 # and publishing are make release's.
 #
 # DRY_RUN=1 checks everything and prints the pushes, the tag and the

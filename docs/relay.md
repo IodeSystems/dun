@@ -1819,6 +1819,15 @@ itself. Its preconditions, from the two reviews:
   `running.json`; the gateway cannot replace its binary;
 - the hold must not flap under load (no answer is not a failure).
 
+Not a precondition, and done: a release whose build cannot start on a
+platform does not ship. release.yml starts each platform's archives on a
+runner of that platform before the draft (`tools/smoke-release.sh`:
+linux amd64 and arm64, darwin arm64 and amd64): `--version`, `dun dund
+wake --help` naming `--start`, and `dun-acp serve --hostless` on loopback
+in a temp home answering `/healthz` and the desk, stopped by SIGTERM. It
+starts no host gateway (no relay link, no agents, no dund), so a build
+that starts but fails as a host still reaches the check above.
+
 ### What the desk is told
 
 Carl 2026-12-11: "I'd like for dun-acp upgrade to inform my service of

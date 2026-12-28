@@ -70,6 +70,7 @@ State the order, and that nothing is tagged without Carl's OK. Wait for every an
 3. **dun.** Commit all pins as `chore(release): …`. Then:
    - `GOWORK=off go build ./... && GOWORK=off go vet ./...`;
    - `make test-changed`, `make test-pinned`, `go test ./release/`. Check exit codes; never pipe a test run through `tail`. The full suite is CI's, on the release branch's commit; `make test` locally only for a wide change;
+   - release.yml starts every platform's build before the draft (`tools/smoke-release.sh`, step 5.6); run it here on a `make dist` of this machine's platform: `tools/smoke-release.sh dist/vX.Y.Z linux_amd64 vX.Y.Z`;
    - optional smoke: a few Terminal-Bench tasks on a build of the pinned set (`examples/harbor`), within Carl's budget.
 
 corrallm's release is its own. Ask only what changes reach dun's use of the gateway.
@@ -94,7 +95,7 @@ Each step that tags or pushes is Carl's call in this conversation; an rc's "go" 
    make tag VERSION=v0.26.0-rc.1
    ```
 
-   Refuses unless: HEAD on `v0.26.x` and pushed there; tree clean; tag new; `v0.26.0` not tagged; ci.yml passed on the commit (waits for a running one). Then pushes the tag and starts release.yml, which drafts a **prerelease** from that commit (no tests of its own; refuses a commit ci.yml has not passed). `make release VERSION=v0.26.0-rc.1` (step 6) publishes it `--prerelease --latest=false`: installable from `https://github.com/IodeSystems/dun/releases/download/v0.26.0-rc.1/…`, never read by a release client (releases/latest).
+   Refuses unless: HEAD on `v0.26.x` and pushed there; tree clean; tag new; `v0.26.0` not tagged; ci.yml passed on the commit (waits for a running one). Then pushes the tag and starts release.yml, which drafts a **prerelease** from that commit (no tests of its own; refuses a commit ci.yml has not passed; no draft unless every platform's build starts, step 6). `make release VERSION=v0.26.0-rc.1` (step 6) publishes it `--prerelease --latest=false`: installable from `https://github.com/IodeSystems/dun/releases/download/v0.26.0-rc.1/…`, never read by a release client (releases/latest).
 4. **Harden.** A fix goes on the release branch and into dev at once:
 
    ```sh
@@ -113,7 +114,7 @@ Each step that tags or pushes is Carl's call in this conversation; an rc's "go" 
    ```
 
    Refuses unless the commit carries a `v0.26.0-rc.N` tag and ci.yml passed on it. For the newest final it refuses before tagging if origin/main is not an ancestor; then pushes the tag, fast-forwards main (`git push origin <sha>:refs/heads/main`, no force), starts release.yml. A patch to an older line (v0.25.1 after v0.26.0) leaves main alone.
-6. **Stage, sign, publish.** release.yml builds the DRAFT from the tagged commit (`make dist`: dun and dun-acp per platform, with the desk), unsigned manifest; clients never see drafts. `make stage VERSION=…` does the same build and upload here (gh, go, git, pnpm; tag pushed and on HEAD; clean tree).
+6. **Stage, sign, publish.** release.yml builds the DRAFT from the tagged commit (`make dist`: dun and dun-acp per platform, with the desk), unsigned manifest; clients never see drafts. Before the draft, each platform's archives start on a runner of that platform (linux amd64 and arm64, darwin arm64 and amd64): `tools/smoke-release.sh` runs `--version`, `dun dund wake --help` (names `--start`), `trust --help`, and `dun-acp serve --hostless` on loopback in a temp home until `/healthz` and the desk answer, then stops it. A failure names the platform and step, and no draft is made: fix on the release branch, new rc. `make stage VERSION=…` does the same build and upload here (gh, go, git, pnpm; tag pushed and on HEAD; clean tree).
    **Carl approves signing and publishing.** `make release VERSION=…` checks the draft against the tag (versions, each archive's sha256 and size, tool pins, key_next), has the manifest signed, checks the signature as a client does, and publishes: an rc as prerelease, never latest; a final as latest when it is the newest final. The key is in 1Password, never on this machine; dun's `.env.local` stores a websign proposer token (`websign enroll`), and the request shows on websign's home page (https://websign.iodesystems.com).
    When Carl says publish: run `YES=1 make release VERSION=…` in the background, give him the version and the manifest sha256 it prints. He opens the page, 1Password fills dun's key, his browser signs. YES=1 because his signing IS the yes; never sign any other way on his behalf. Report the release URL once published.
 7. **dun-acp deploys itself** (finals only). Publishing is the deploy (Carl 2026-12-11): every installed dun-acp, hz included, runs `dun-acp update` from its timer within the hour and restarts onto the release (docs/relay.md "Updating"). Check hz took it: the app's System dialog shows `dun-acp vX.Y.Z`, or `journalctl --user -u dun-acp-update` on hz. Nothing is copied to hz by hand.

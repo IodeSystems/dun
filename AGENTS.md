@@ -37,7 +37,7 @@ The full suite is CI's, on the release branch's commit before a tag; run `make t
 
 ## Branches
 
-Work lands on `dev`; never commit to `main`. `vX.Y.x` is cut from `dev` for a release (`make rc-branch VERSION=vX.Y`); its fixes merge back to `dev` at once. Tag on the release branch: `make tag VERSION=vX.Y.Z-rc.N` (a prerelease, never "latest"), then `vX.Y.Z` on the same commit, which fast-forwards `main`. `make tag` waits for and checks `ci.yml`, tags, and starts `release.yml`, which builds that commit and runs no tests. Only a commit CI passed, only when the person asks. A patch to a past release goes on its `vX.Y.x`, rc first, merged back to `dev`. `main` = latest release. Why: docs/decisions.md "Branches: dev, vN.x release branches, RC tags".
+Work lands on `dev`; never commit to `main`. `vX.Y.x` is cut from `dev` for a release (`make rc-branch VERSION=vX.Y`); its fixes merge back to `dev` at once. Tag on the release branch: `make tag VERSION=vX.Y.Z-rc.N` (a prerelease, never "latest"), then `vX.Y.Z` on the same commit, which fast-forwards `main`. `make tag` waits for and checks `ci.yml`, tags, and starts `release.yml`, which builds that commit, starts each platform's build on its own runner (`tools/smoke-release.sh`), and runs no tests. Only a commit CI passed, only when the person asks. A patch to a past release goes on its `vX.Y.x`, rc first, merged back to `dev`. `main` = latest release. Why: docs/decisions.md "Branches: dev, vN.x release branches, RC tags".
 
 ## Docs with code
 
