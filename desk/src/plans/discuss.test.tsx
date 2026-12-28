@@ -94,17 +94,29 @@ afterEach(() => {
 const view = () => act(async () => root.render(<PlansWin view={{ queue: "" }} />));
 const discusses = () => reqs.filter(([m]) => m === "_dun/discuss").map(([, p]) => p);
 const btn = (name: string) => [...host.querySelectorAll("button")].find((b) => b.textContent === name)!;
+const composer = () => host.querySelector<HTMLTextAreaElement>(".chatPane .composer textarea")!;
+/** Writes text in the item's composer and presses Enter. */
+const say = async (text: string) => {
+  const box = composer();
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(box, text);
+    box.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await act(async () => box.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })));
+  await act(async () => new Promise((r) => setTimeout(r, 0))); // the host's answer read
+};
 
 describe("a proposal's discussion", () => {
-  it("is its sub-agent's chat, not the main chat: Discuss starts it once, and a reopen finds it", async () => {
+  it("is its sub-agent's chat, not the main chat: the first message starts it once, and a reopen finds it", async () => {
     setPlansForTest("hz", { asks: [proposal("pa1")] });
     await view();
     expect(discusses()).toEqual([{ sessionId: "d7", step: "2", ask: "pa1", start: false }]); // looked up, not started
-    expect(host.querySelector(".plQDisc")).toBeNull();
-    expect(host.querySelector(".chatPane .log")).toBeNull(); // the main chat is not shown
-    const disc = btn("Discuss");
-    expect(host.querySelector(".plQAsk")!.compareDocumentPosition(disc) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy(); // on the right
-    await act(async () => disc.click());
+    expect(host.querySelector(".plQDisc")!.getAttribute("title")).toBeNull(); // the heading, no discussion yet
+    // Carl 2026-12-28: the chat's own composer, not a box and a Discuss link.
+    expect(composer().placeholder).toBe("Ask about this item…");
+    expect(host.querySelector(".plQAsk, .chatStart")).toBeNull();
+    expect(host.querySelector(".chatPane .msg")).toBeNull(); // the main chat is not shown
+    await say("What does it change?");
     expect(discusses()[1]).toEqual({ sessionId: "d7", step: "2", ask: "pa1", start: true });
     expect(host.querySelector(".plQDisc")!.getAttribute("title")).toContain("sub-agent 2 ");
     expect(store.get().sessions["hz/dun/d7.2"]).toBeTruthy(); // the sub-agent's own session, held
@@ -121,20 +133,15 @@ describe("a proposal's discussion", () => {
   it("starts with a first message, which goes to the sub-agent, and each item has its own", async () => {
     setPlansForTest("hz", { asks: [proposal("pa1"), proposal("pa2", { step: "3", question: "reply to Dana", at: "2026-12-18T15:00:00Z" })] });
     await view();
-    const box = host.querySelector<HTMLTextAreaElement>(".plQAsk")!;
-    await act(async () => {
-      const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!;
-      set.call(box, "Why now?");
-      box.dispatchEvent(new Event("input", { bubbles: true }));
-    });
-    await act(async () => box.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })));
+    await say("Why now?");
     expect(discusses().at(-1)).toEqual({ sessionId: "d7", step: "2", ask: "pa1", start: true });
     const sub = store.get().sessions["hz/dun/d7.2"];
     expect([...sub.queued.map((q: any) => q.text), ...sub.items.filter((i: any) => i.kind === "user").map((i: any) => i.text)]).toContain("Why now?");
     expect(store.get().sessions["hz/dun/d7"].queued).toEqual([]); // nothing to the main chat
     await act(async () => btn("Next").click());
-    expect(host.querySelector(".plQDisc")).toBeNull(); // the other item: none yet
-    await act(async () => btn("Discuss").click());
+    await act(async () => new Promise((r) => setTimeout(r, 0)));
+    expect(host.querySelector(".plQDisc")!.getAttribute("title")).toBeNull(); // the other item: none yet
+    await say("And this one?");
     expect(host.querySelector(".plQDisc")!.getAttribute("title")).toContain("sub-agent 3 ");
   });
 
@@ -152,7 +159,7 @@ describe("a proposal's discussion", () => {
     store.setConnForTest("hz", "dun", { state: "open", init: { agentCapabilities: { _meta: {} } }, request: async () => ({}), notify: () => {} } as any);
     setPlansForTest("hz", { asks: [proposal("pa1")] });
     await view();
-    expect(host.querySelector(".plQAsk")).toBeNull();
+    expect(host.querySelector(".plQDisc")).toBeNull();
     expect(host.querySelector(".chatPane .log")).toBeTruthy(); // d7's own chat
   });
 
@@ -203,16 +210,10 @@ describe("a proposal's discussion", () => {
     await view();
     expect(reviewPosts).toEqual([{ id: "review:ab12", start: false }]); // looked up, not started
     expect(discusses()).toEqual([]); // no session's own discussion asked
-    expect(host.querySelector(".plQDisc")).toBeNull();
-    const box = host.querySelector<HTMLTextAreaElement>(".plQAsk")!;
-    expect(box.getAttribute("placeholder")).toBe("Ask about this review");
-    await act(async () => {
-      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(box, "Is item 1 worth it?");
-      box.dispatchEvent(new Event("input", { bubbles: true }));
-    });
-    await act(async () => box.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })));
+    expect(host.querySelector(".plQDisc")!.getAttribute("title")).toBeNull();
+    expect(composer().placeholder).toBe("Ask about this review…");
+    await say("Is item 1 worth it?");
     expect(reviewPosts.at(-1)).toEqual({ id: "review:ab12", start: true });
-    await act(async () => new Promise((r) => setTimeout(r, 0))); // the host's answer read
     expect(host.querySelector(".plQDisc")!.getAttribute("title")).toContain("sub-agent 1 ");
     const sub = store.get().sessions["hz/dun/r5.1"]; // the host's sub-agent, held
     expect([...sub.queued.map((q: any) => q.text), ...sub.items.filter((i: any) => i.kind === "user").map((i: any) => i.text)]).toContain("Is item 1 worth it?");

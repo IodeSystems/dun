@@ -412,6 +412,18 @@ gets notified of the correction or confirmation (if any)".
   starts nothing; the person's first message (or Discuss) starts it, the
   message its first. An archived ask has none: reopen it first. The
   owner's chat is loaded to ask (as the queue's is), not shown.
+- **The first message shows at once** (Carl 2026-12-28; docs/decisions.md
+  "A discussion's first message shows at once"). At send, in the same
+  render: the composer clears, the log shows the brief's line still to
+  come ("Brief · starting the discussion…") and the message, marked
+  "queued: starting the discussion…". The message is queued under the
+  chat's pending key (`store.queuePending`), the same queued item a
+  session's queue has, kept on this device the same way (keptqueue.ts):
+  a reload shows it and starts the discussion with it. Once the
+  sub-agent's session is in the desk, the message moves into its queue
+  as the same item (`store.adoptPending`) and is delivered as any queued
+  message; the pending chat stays on screen until then. A start that
+  fails keeps the message, says why, and offers Retry on the right.
 - **Its brief is the item**: the words, the message they came from and
   its refinements, the state and progress, the done when, the condensed
   answer, the evidence, the sources, the steps on it; what to do: answer
@@ -688,10 +700,13 @@ main agent made itself (`dunctl propose`, a session with no plan of work)
 or a kept ask of its own plan had the main session as its owner: every
 such item was discussed in the one main chat.
 
-- **Discuss starts one sub-agent for the item.** In the queue, such an
-  item's pane is its discussion: with none yet, a box ("Ask about this
-  item") and Discuss on its right; either starts it, the words typed
-  going to it as its first message. The desk asks the session's engine
+- **The first message starts one sub-agent for the item.** In the queue,
+  such an item's pane is its discussion: with none yet, the chat's own
+  composer ("Ask about this item…", Send on the right), as every chat's;
+  the first send starts it, the words its first message, shown queued at
+  once (below, "The first message shows at once"). The old bordered box
+  with a Discuss link beside it is gone (Carl 2026-12-28: "Why am I
+  seeing this shit instead of a composer box?"). The desk asks the session's engine
   (`_dun/discuss`, docs/acp.md; harness `discuss.go`): the engine starts a
   sub-agent of the session (its model, limits and tree, as any sub-agent),
   so it is that session's sub-agent everywhere: its row in the side bar's
@@ -724,6 +739,18 @@ such item was discussed in the one main chat.
   line at the chat's top, "Brief · N lines". A discussion spawned before
   this keeps its brief as its first message, folded as before ("What
   <parent> asked it to do").
+- **The item is the chat's first entry** (Carl 2026-12-28, on Waiting on
+  you: "all that vertical space is consumed by the question as opposed
+  to being an item in the chat, scrollable"). The queue's item (its head,
+  briefing, options and answer row) is drawn as the head of its chat's
+  log (QueueView `Item`, SessionTile `head`), as an ask's page draws its
+  ask: the chat fills the window, the item scrolls away with the
+  history, the composer stays at the bottom. Read up past it, one line
+  over the chat, "Waiting on you: <item> · Answer", scrolls back to it
+  (the ask page's pattern, Discussion.tsx `useAway`). The same for an
+  item whose chat is the owner's, and before any chat is loaded.
+  AskFullView keeps its document beside the chat: its item is the
+  document, not a block over the chat.
 - **The pane shows its chat**, "Discussing with sub-agent N" above it,
   not the main chat. Its parent hears nothing while it talks: a
   discussion's run ends without a report (`settleReporting`).

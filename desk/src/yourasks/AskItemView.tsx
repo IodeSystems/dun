@@ -25,11 +25,11 @@
 // The ask's versions are not events with a place in the discussion: the
 // item is its current words.
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { sessionKey } from "../hosts";
 import * as store from "../store";
 import { openAsker } from "../plans/AskCard";
-import { ItemDiscussion } from "../plans/Discussion";
+import { ItemDiscussion, toItem, useAway } from "../plans/Discussion";
 import { actOn, ago, clock, met, saidIn, sessionLabel, stateAt, useYours, workOn, type YourAsk } from "./yourasks";
 import "./yourasks.css";
 
@@ -300,27 +300,3 @@ function EditLine({ value, set, onSave, onCancel, label }: { value: string; set:
   );
 }
 
-/** Whether the ask's item is out of its chat's view (read up past it); false with no chat. Shown with nothing said yet, its chat starts at the ask's top. */
-function useAway(el: HTMLElement | null): boolean {
-  const [away, setAway] = useState(false);
-  useEffect(() => {
-    setAway(false);
-    const log = el?.closest<HTMLElement>(".log");
-    if (!el || !log) return;
-    if (!log.querySelector(".msg.user, .msg.agent")) toItem(el, "auto");
-    if (typeof IntersectionObserver === "undefined") return;
-    const io = new IntersectionObserver((es) => setAway(!es[es.length - 1].isIntersecting), { root: log });
-    io.observe(el);
-    return () => io.disconnect();
-  }, [el]);
-  return away;
-}
-
-/** Scrolls its chat (only the chat: never the page) to the ask's top. */
-function toItem(el: HTMLElement, behavior: ScrollBehavior) {
-  const log = el.closest<HTMLElement>(".log");
-  if (!log) return;
-  const by = el.getBoundingClientRect().top - log.getBoundingClientRect().top - 8;
-  if (typeof log.scrollBy === "function") log.scrollBy({ top: by, behavior });
-  else log.scrollTop += by;
-}

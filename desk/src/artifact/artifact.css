@@ -82,7 +82,6 @@
 .resVer { flex: 0 0 auto; margin: 0; padding: var(--sp-1) var(--sp-4); font-size: var(--fs-sm); color: var(--faint); }
 .resChat { flex: 1 1 auto; min-height: 180px; display: flex; flex-direction: column; }
 .resChat > .plQDisc { padding: var(--sp-2) var(--sp-4) 0; color: var(--faint); font-size: var(--fs-xs); }
-.resChat .chatWait:has(.plQAsk) { margin-top: auto; }
 .dot.done { background: var(--ok); }
 .tabNew { color: var(--wait); font-size: var(--fs-xs); }
 /* the phone's: the chat's resource tabs, a strip under the title bar */

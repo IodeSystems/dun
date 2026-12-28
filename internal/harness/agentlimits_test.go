@@ -433,3 +433,35 @@ func TestAgentsHeld_DropUnqueues(t *testing.T) {
 		t.Error("the dropped step's spawn is still queued")
 	}
 }
+
+// A sub-agent start's engine log line names it and times each phase, a
+// wait behind agents.max first (Carl 2026-12-28: a discussion's start was
+// slow and no log said where the time went).
+func TestStartLine_Phases(t *testing.T) {
+	parallel(t)
+	t0 := time.Date(2026, 12, 28, 10, 0, 0, 0, time.UTC)
+	now := t0
+	clock := func() time.Time { return now }
+	e := &queuedSpawn{what: "discussion of your ask ya1", at: t0}
+	now = t0.Add(3 * time.Second) // it waited 3s for a slot
+	st := &spawnStart{e: e, at: now}
+	st.clk = startClock(e, now, "checking it can start", clock)
+	now = now.Add(100 * time.Millisecond)
+	st.clk.Begin("starting its session (child 1)")
+	now = now.Add(1200 * time.Millisecond)
+	st.clk.End()
+	got := startLine(st, nil)
+	want := "dun: sub-agent start, discussion of your ask ya1: 4.30s (queued behind agents.max 3.00, checking it can start 0.10, starting its session (child 1) 1.20)"
+	if got != want {
+		t.Fatalf("the line:\n got %s\nwant %s", got, want)
+	}
+	e2 := &queuedSpawn{what: "sub-agent on step 3"}
+	st2 := &spawnStart{e: e2, at: t0}
+	now = t0
+	st2.clk = startClock(e2, t0, "choosing its model", clock)
+	now = t0.Add(2 * time.Second)
+	st2.clk.End()
+	if got := startLine(st2, &startFailure{"the session is ending"}); !strings.Contains(got, "sub-agent on step 3: 2.00s (choosing its model 2.00) (failed: the session is ending)") || strings.Contains(got, "queued") {
+		t.Fatalf("not queued, failed: %s", got)
+	}
+}

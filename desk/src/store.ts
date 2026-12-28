@@ -121,6 +121,8 @@ export interface State {
   popout: string | null; // this page is one window popped out of the desk (popout.ts): its id
   popped: Record<string, true>; // the desk's windows shown in their own browser window (popout.ts)
   popoutDone?: "back" | "closed" | "missing"; // a pop-out whose window went back or closed (when it cannot close itself), or that the desk does not have
+  /** What the person sent to a chat not made yet (a discussion before its sub-agent exists), by its pending key: queued at once, kept on this device (keptqueue.ts) and moved into the chat's queue once it exists (adoptPending). */
+  pendingQ?: Record<string, Queued[]>;
 }
 
 /** The key a popped-out window is kept under in this browser (popout.ts). */
@@ -1611,11 +1613,57 @@ async function drain(key: string) {
   await prompt(key, qs);
 }
 
+// ---- A chat not made yet (docs/asks.md "One discussion per item": a
+// discussion's first message shows at once, Carl 2026-12-28). What the
+// person sends to it is queued under its pending key, the same Queued
+// items as a session's queue, kept on this device as one (keptqueue.ts),
+// until the chat exists: then each moves into its queue as the same item
+// (its id), delivered as any queued message. A failed start keeps them.
+
+/** Pending chat key's queue: this page's, else what this device kept (a reload). */
+export function pendingQueue(key: string): Queued[] {
+  return state.pendingQ?.[key] ?? readKept(key).queued;
+}
+
+/** Pending chat key's kept queue into this page's state (a reload): shown, and adopted once its chat exists. */
+export function loadPending(key: string) {
+  if (state.pendingQ?.[key]) return;
+  const qs = readKept(key).queued;
+  if (qs.length) set({ pendingQ: { ...state.pendingQ, [key]: qs } });
+}
+
+function setPending(key: string, qs: Queued[]) {
+  const { [key]: _, ...rest } = state.pendingQ ?? {};
+  set({ pendingQ: qs.length ? { ...rest, [key]: qs } : rest });
+  writeKept(key, { queued: qs, sent: [] });
+}
+
+/** Queues text for pending chat key, at once. */
+export function queuePending(key: string, text: string, attached: any[] = []) {
+  if (blocksOf(text, attached).length === 0) return;
+  setPending(key, [...pendingQueue(key), { id: queuedId(), text, atts: attached, state: "queued" }]);
+}
+
+/** Moves pending chat from's queue into session to's, each the same item, and delivers it as any queued message: drained when the session is idle and connected, steered into a running turn, else held until it connects. */
+export function adoptPending(from: string, to: string) {
+  const qs = pendingQueue(from);
+  const s = state.sessions[to];
+  if (!qs.length || !s) return;
+  const fresh = qs.filter((q) => !s.queued.some((x) => x.id === q.id));
+  setPending(from, []);
+  if (!fresh.length) return;
+  const steering = s.connected && s.working && route(true, noSteer.has(connKey(s.host, s.agent)) ? false : undefined, fresh.flatMap((q) => q.atts), s.stopping).how === "steer";
+  setSession(to, (v) => ({ ...v, queued: [...v.queued, ...fresh.map((q): Queued => ({ ...q, state: steering ? "sending" : "queued" }))] }));
+  if (steering) for (const q of fresh) void steer(to, { ...q, state: "sending" });
+  else void drain(to);
+}
+
 /** Takes back a queued message before the model has it. One the agent
  *  holds is taken back with _session/unsteer, which takes back all of the
  *  session's (dun has no way to take back one); the others are sent again. */
 export function unqueue(key: string, id: string) {
   const s = state.sessions[key];
+  if (!s && pendingQueue(key).some((x) => x.id === id)) return setPending(key, without(pendingQueue(key), id)); // a chat not made yet
   const q = s?.queued.find((x) => x.id === id);
   if (!s || !q) return;
   if (q.state === "queued") {

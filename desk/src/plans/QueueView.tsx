@@ -24,7 +24,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { ChatPane } from "../artifact/ChatPane";
-import { ItemDiscussion } from "./Discussion";
+import { ItemDiscussion, toItem, useAway } from "./Discussion";
 import { openFile } from "../editor/open";
 import { folderName, sessionKey, sessionName } from "../hosts";
 import type { Session } from "../session";
@@ -243,6 +243,18 @@ function Item({ it }: { it: QueueItem }) {
   const owner = chatOf(it);
   const [chat, setChat] = useState<string | undefined>(() => (owner ? attach(owner.host, owner.s) : undefined));
   const [sent, setSent] = useState("");
+  // The item is the first entry of its chat, in the chat's one scroll
+  // (Carl 2026-12-28: "all that vertical space is consumed by the question
+  // as opposed to being an item in the chat, scrollable"). Read up past
+  // it, one line names it and scrolls back (the ask page's pattern,
+  // Discussion.tsx useAway).
+  const [headEl, setHeadEl] = useState<HTMLElement | null>(null);
+  const away = useAway(headEl);
+  const back = away && headEl && (
+    <button type="button" className="linkish plQReturn" onClick={() => toItem(headEl, "smooth")} title="Back to the question">
+      Waiting on you: {itemLabel(it)} · Answer
+    </button>
+  );
   const handTo = (to: { host: string; s: PlanSession }) => {
     const key = attach(to.host, to.s);
     const text = handOverText(it);
@@ -262,8 +274,8 @@ function Item({ it }: { it: QueueItem }) {
   if (it.kind === "step") {
     const s = it.s;
     const b = s.brief;
-    return (
-      <>
+    const head = (
+      <div className="plQItem" ref={setHeadEl}>
         <h2 className="plHead">{itemLabel(it)}</h2>
         <p className="plQState">{state}</p>
         <p className="plBigQ">{b?.question || s.question}</p>
@@ -283,14 +295,19 @@ function Item({ it }: { it: QueueItem }) {
             )}
           </p>
         )}
-        <ChatPane skey={chat} waiting="Opening its chat…" />
+      </div>
+    );
+    return (
+      <>
+        {back}
+        <ChatPane skey={chat} waiting="Opening its chat…" head={head} />
       </>
     );
   }
   const a = it.a;
   const parent = a.stale && a.owner?.parent ? parentOf(a.host, a.owner.parent, a) : undefined;
-  return (
-    <>
+  const head = (
+    <div className="plQItem" ref={setHeadEl}>
       <h2 className="plHead">{itemLabel(it)}</h2>
       {/* The question once (Carl's first desk round, 2026-12-19: the head,
           the tl;dr and the card each said it): the head is the question, the
@@ -318,7 +335,12 @@ function Item({ it }: { it: QueueItem }) {
       ) : (
         <AskCard a={a} chat bare={!a.live} />
       )}
-      {a.review ? <ItemDiscussion host={a.host} s={a} parent="" of={{ review: a.id }} placeholder="Ask about this review" /> : chat && discussable(a) && store.discussOf(a.host, a.agent) ? <Discussion a={a} parent={chat} /> : <ChatPane skey={chat} waiting="Opening the owner's chat…" />}
+    </div>
+  );
+  return (
+    <>
+      {back}
+      {a.review ? <ItemDiscussion host={a.host} s={a} parent="" of={{ review: a.id }} subject="this review" head={head} /> : chat && discussable(a) && store.discussOf(a.host, a.agent) ? <Discussion a={a} parent={chat} head={head} /> : <ChatPane skey={chat} waiting="Opening the owner's chat…" head={head} />}
     </>
   );
 }
@@ -341,8 +363,8 @@ export function discussable(a: PlanAsk): boolean { // a review's discussion is i
  * again when the item is opened again; with none yet, Discuss or a first
  * message starts it.
  */
-function Discussion({ a, parent }: { a: PlanAsk; parent: string }) {
-  return <ItemDiscussion host={a.host} s={a} parent={parent} of={{ step: a.step, ask: a.id }} />;
+function Discussion({ a, parent, head }: { a: PlanAsk; parent: string; head: React.ReactNode }) {
+  return <ItemDiscussion host={a.host} s={a} parent={parent} of={{ step: a.step, ask: a.id }} head={head} />;
 }
 
 /** The briefing: the tl;dr, each option with its pros, cons and risks (the recommended one marked), why, the risks, the links and files. */

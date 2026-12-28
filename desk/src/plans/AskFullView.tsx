@@ -185,7 +185,7 @@ export function AskFullView({ host, id }: { host: string; id: string }) {
       context={<AskContext a={a} plan={plan} step={step} />}
       chat={
         a.review ? (
-          <ItemDiscussion host={a.host} s={a} parent="" of={{ review: a.id }} placeholder="Ask about this review" />
+          <ItemDiscussion host={a.host} s={a} parent="" of={{ review: a.id }} subject="this review" />
         ) : (
           <ChatPane skey={skey} bare={phone} waiting="Opening the session that asked…" onStart={!phone && !asked ? discuss : undefined} />
         )

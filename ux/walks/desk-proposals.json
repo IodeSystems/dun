@@ -150,18 +150,33 @@
       "actions": [
         {
           "click": {
+            "role": "tab",
+            "name": "Chat"
+          },
+          "if": "phone",
+          "say": "tapped the note's Chat tab"
+        },
+        {
+          "click": {
             "role": "textbox",
-            "name": "Ask about this item"
+            "name": "Ask about release-note"
           }
         },
         {
           "type": "Does it say anything about the greeting?"
         },
         {
+          "key": "Enter",
+          "if": "desktop",
+          "say": "pressed Enter to send it"
+        },
+        {
           "click": {
             "role": "button",
-            "name": "Discuss"
-          }
+            "name": "Send"
+          },
+          "if": "phone",
+          "say": "tapped Send"
         },
         {
           "wait_for": "It does not say the release is a quiet one",

@@ -1303,7 +1303,13 @@ instead. Off with `DUN_PLAN_HANDOFF=0`.
   starts when one finishes (…, 1st in the queue)`, the step goes `[>]` (out
   of the ready lists), `agent ls` lists it (`· queued (1st) ·`), `agent stop
   N` takes it out, and the start is a notice, `[agents] the queued sub-agent
-  on step N started (it waited 40s): …`. First in, first out. A tell that
+  on step N started (it waited 40s): …`. First in, first out. Each start
+  that ends, started or not, is one engine log line with its phases:
+  `dun: sub-agent start, discussion of your ask ya3: 1.20s (queued behind
+  agents.max 0.50, choosing its model 0.01, starting its session (child
+  4) 0.69)` (harness agentlimits.go `startLine`). A discussion is never
+  queued: with no slot free it is refused ("Discuss again when one
+  finishes"). A tell that
   gives an idle child more work is not a spawn and is not held.
 - **Held children** (2 × agents.max): a session holds at most twice
   agents.max children, running, starting, idle and queued. A run at it is

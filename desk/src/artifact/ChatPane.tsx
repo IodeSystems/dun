@@ -9,20 +9,51 @@
 import * as store from "../store";
 import { SessionTile } from "../tiles/SessionTile";
 
-export function ChatPane({ skey, waiting, bare, onStart, about, head }: { skey?: string; waiting?: string; bare?: boolean; onStart?: () => void; /** What it is about: its composer says "Ask about <about>…". */ about?: string; /** The top of its conversation, in the log's scroll (SessionTile head). */ head?: React.ReactNode }) {
+export function ChatPane({
+  skey,
+  waiting,
+  bare,
+  onStart,
+  about,
+  head,
+}: {
+  skey?: string;
+  waiting?: string;
+  bare?: boolean;
+  onStart?: () => void;
+  /** What it is about: its composer says "Ask about <about>…". */ about?: string;
+  /** The top of its conversation, in the log's scroll (SessionTile head). */ head?: React.ReactNode;
+}) {
   const held = store.useStore((s) => (skey ? !!s.sessions[skey] : false));
   return (
     <div className="chatPane" aria-label="Discussion">
       {skey && held ? (
-        <SessionTile skey={skey} discussion bare={bare} about={about} head={head} />
+        <SessionTile
+          skey={skey}
+          discussion
+          bare={bare}
+          about={about}
+          head={head}
+        />
       ) : onStart ? (
-        <p className="chatWait">
-          <button type="button" className="docLink chatStart" onClick={onStart} title="Talk it over with the session that asked">
-            Discuss
-          </button>
-        </p>
+        <>
+          {head}
+          <p className="chatWait">
+            <button
+              type="button"
+              className="docLink chatStart"
+              onClick={onStart}
+              title="Talk it over with the session that asked"
+            >
+              Discuss
+            </button>
+          </p>
+        </>
       ) : (
-        <p className="chatWait muted">{waiting ?? "Opening the session…"}</p>
+        <>
+          {head /* the item it is about, shown before its chat is */}
+          <p className="chatWait muted">{waiting ?? "Opening the session…"}</p>
+        </>
       )}
     </div>
   );

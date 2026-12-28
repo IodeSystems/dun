@@ -138,8 +138,18 @@ describe("the queue", () => {
     expect(host.querySelector(".plBigQ")).toBeNull();
     expect(host.querySelectorAll(".plBriefT")).toHaveLength(1);
     expect(host.querySelector(".plAsk .plAskHead, .plAsk .plQ")).toBeNull();
-    const item = [...host.querySelector(".plQueue")!.children].filter((c) => !c.classList.contains("chatPane")); // the owner's chat below has its own line
-    expect(item.map((c) => c.textContent).join("").split("Which parser?").length - 1).toBe(1);
+    expect(host.querySelector(".plQItem")!.textContent!.split("Which parser?").length - 1).toBe(1);
+  });
+
+  // Carl 2026-12-28: "all that vertical space is consumed by the question
+  // as opposed to being an item in the chat, scrollable."
+  it("draws the item as the first entry of its chat, inside the chat's one scroll", () => {
+    setPlansForTest("hz", { asks: [keptAsk("a", { brief, goal: "Ship the parser", question: "Which parser?" })] });
+    view();
+    const item = host.querySelector(".plQItem")!;
+    expect(item.closest(".chatPane .log")).toBeTruthy(); // in the log's scroll, not above it
+    expect(item.querySelector(".plHead")!.textContent).toBe("site asks: Which parser?");
+    expect(host.querySelector(".plQReturn")).toBeNull(); // in view: no line back to it
   });
 
   it("goes on with Next and Later, and opens the next when the one shown resolves", () => {
@@ -188,10 +198,10 @@ describe("a session review's proposal", () => {
     const before = Object.keys(store.get().sessions);
     view();
     expect(host.querySelector(".plHead")!.textContent).toBe("site: Project review of “Users migration”, 1 item");
-    expect(host.querySelector(".chatPane .log")).toBeNull();
+    expect(host.querySelector(".chatPane .msg")).toBeNull();
     expect(host.querySelector(".chatPane")!.getAttribute("aria-label")).toBe("Discussion"); // looked up (discuss.test.tsx)
     await act(async () => new Promise((r) => setTimeout(r, 0)));
-    expect(host.querySelector(".chatStart")!.textContent).toBe("Discuss"); // the host answered: none yet
+    expect(host.querySelector<HTMLTextAreaElement>(".chatPane .composer textarea")!.placeholder).toBe("Ask about this review…"); // the host answered: none yet; the chat's own composer
     expect(Object.keys(store.get().sessions)).toEqual(before);
     expect(host.querySelector(".plQChat")).toBeNull(); // no "open the chat"
     const acts = [...host.querySelectorAll(".plActs button")];

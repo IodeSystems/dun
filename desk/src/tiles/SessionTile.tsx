@@ -61,7 +61,7 @@ type RowProps = { it: Item; t?: ToolCall; cwd: string; host: string; at: number;
 /** A `dunctl ask` call's line: what it asked, and "open" or how it ended. */
 type CallAsk = { text: string; outcome?: string; onOpen?: () => void };
 /** A queued message's row (queue.ts): its state and what can be done to it. */
-type QRow = { state: Queued["state"]; now?: () => void; remove?: () => void; /** Back into the composer, out of the queue. */ edit?: () => void; /** The session is not ready (starting, reconnecting): it waits on this device. */ waiting?: boolean };
+type QRow = { state: Queued["state"]; now?: () => void; remove?: () => void; /** Back into the composer, out of the queue. */ edit?: () => void; /** The session is not ready (starting, reconnecting): it waits on this device. */ waiting?: boolean; /** The chat is not made yet (a discussion's first message, store.queuePending). */ starting?: boolean };
 const Row = memo(function Row(p: RowProps) {
   const { it, t, cwd, host, at } = p;
   // The images a viewer opened here pages through (images/set.ts).
@@ -135,8 +135,8 @@ function RowBody({ it, t, cwd, host, at, skey, live, active, q, asking, askLine,
           )}
 
           {q && (
-            <span className="steerMark qMark" title={(q.waiting && q.state === "queued" ? waitLabel : queuedLabel[q.state])[1]}>
-              <span className="qState">{(q.waiting && q.state === "queued" ? waitLabel : queuedLabel[q.state])[0]}</span>
+            <span className="steerMark qMark" title={(q.starting ? startLabel : q.waiting && q.state === "queued" ? waitLabel : queuedLabel[q.state])[1]}>
+              <span className="qState">{(q.starting ? startLabel : q.waiting && q.state === "queued" ? waitLabel : queuedLabel[q.state])[0]}</span>
               {q.edit && (
                 <button type="button" className="qNow" title="Back into the message box, to change it" onClick={q.edit}>
                   edit
@@ -209,6 +209,7 @@ export function composerName(s: { title?: string; cwd: string; agent: string }):
 /** A question's first line, for its folded line. */
 /** A system-prompt brief's folded line: "Brief · 12 lines". */
 export function briefLine(text: string): string {
+  if (!text.trim()) return "Brief · starting the discussion…"; // its sub-agent not made yet (chat.ts BRIEF_TO_COME)
   const n = text.trim() ? text.trim().split("\n").length : 0;
   return `Brief · ${n} ${n === 1 ? "line" : "lines"}`;
 }
@@ -235,6 +236,8 @@ function shownPaths(text: string, cwd: string): string[] {
 
 /** A queued message's mark while the session is not ready: kept on this device (keptqueue.ts) and sent once it is. */
 const waitLabel: [string, string] = ["waits for the agent", "Kept on this device until the agent is ready, then sent"];
+/** A queued message's mark while its chat is being made (a discussion's sub-agent starting). */
+const startLabel: [string, string] = ["queued: starting the discussion…", "Kept on this device; it goes to the discussion once its sub-agent starts"];
 
 const queuedLabel: Record<Queued["state"], [string, string]> = {
   queued: ["next turn", "Held by the desk: sent as the next prompt when this turn ends"],
@@ -782,6 +785,7 @@ export function ChatLog({ skey, discussion, head, pending }: { skey: string; dis
                       }
                     : undefined,
                 waiting: !s.connected,
+                starting: handOff,
               };
               return <Row key={q.id} at={s.items.length + i} it={it} cwd={s.cwd} host={s.workspace} skey={skey} q={qr} />;
             });

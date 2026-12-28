@@ -221,15 +221,20 @@ function FileResIn({ win, name, Frame }: { win: ResWin & { path: string }; name:
   const of = { item: win.path, made: win.made ?? "refers to", underStep: win.step ?? "" };
   const chat = useItemChat(win.host, { agent: o.agent, sessionId: o.id, cwd: o.cwd }, win.of, of, (k) => k && store.noteResource(win.id, { chat: k }));
   const childHeld = store.useStore((st) => !!chat.child && !!st.sessions[chat.child]);
-  const pendingKey = "pending:" + win.host + ":" + chat.ofKey;
+  const pendingKey = chat.pkey;
   const pending = { host: win.host, agent: chat.owner.agent, cwd: chat.owner.cwd, onSend: (v: string) => void chat.start(v) };
   const meta = <p className="shMeta">{ver}</p>;
   const head = (
     <>
       {meta}
       {chat.err && (
-        <p className="plSaid" role="status">
-          {chat.err}
+        <p className="plSaid discErr" role="status">
+          <span>{chat.err}</span>
+          {chat.waiting && (
+            <button type="button" className="docLink" disabled={chat.busy} onClick={() => void chat.start()} title="Start the chat again; what you sent goes to it">
+              Retry
+            </button>
+          )}
         </p>
       )}
     </>
@@ -257,16 +262,16 @@ function FileResIn({ win, name, Frame }: { win: ResWin & { path: string }; name:
       body:
         chat.n === null ? (
           <p className="shNote muted resNoChat">This chat's agent cannot hold a chat about {name}. Ask about it in the main chat.</p>
-        ) : chat.child && childHeld ? (
+        ) : chat.child && childHeld && !chat.waiting ? (
           <ChatLog skey={chat.child} discussion head={head} />
-        ) : chat.child ? (
+        ) : chat.child && !chat.waiting ? (
           <p className="shNote muted">Opening the discussion…</p>
         ) : (
           <ChatLog skey={pendingKey} discussion head={head} pending={pending} />
         ),
     },
   ];
-  const foot = chat.n === null ? undefined : chat.child ? childHeld ? <ChatComposer skey={chat.child} discussion about={name} /> : undefined : <ChatComposer skey={pendingKey} discussion about={name} pending={pending} />;
+  const foot = chat.n === null ? undefined : chat.child && !chat.waiting ? childHeld ? <ChatComposer skey={chat.child} discussion about={name} /> : undefined : <ChatComposer skey={pendingKey} discussion about={name} pending={pending} />;
   return (
     <Frame
       title={name}

@@ -188,10 +188,11 @@ type spawnStart struct {
 	cancel context.CancelCauseFunc
 
 	mu    sync.Mutex
-	phase string    // what it is doing now, for agent ls and its failure
-	child *subAgent // its child once on record (startAdopt)
-	gone  bool      // given up: a child that comes later is dismissed
-	over  bool      // its slot is freed (finishStart ran); under spawnQ.mu
+	phase string      // what it is doing now, for agent ls and its failure
+	clk   *PhaseClock // its phases, timed: the engine log's one line at its end (finishStart)
+	child *subAgent   // its child once on record (startAdopt)
+	gone  bool        // given up: a child that comes later is dismissed
+	over  bool        // its slot is freed (finishStart ran); under spawnQ.mu
 }
 
 type spawnStartKey struct{}
@@ -208,6 +209,7 @@ func spawnPhase(ctx context.Context, phase string) {
 		st.mu.Lock()
 		st.phase = phase
 		st.mu.Unlock()
+		st.clk.Begin(phase)
 	}
 }
 
@@ -259,6 +261,7 @@ func (f *startFailure) Error() string { return f.why }
 // beginStartLocked takes a slot for e's start. Caller holds spawnQ.mu.
 func (h *Harness) beginStartLocked(e *queuedSpawn) *spawnStart {
 	st := &spawnStart{e: e, at: time.Now(), phase: "checking it can start"}
+	st.clk = startClock(e, st.at, st.phase, time.Now)
 	ctx, cancel := context.WithCancelCause(context.Background())
 	st.ctx, st.cancel = context.WithValue(ctx, spawnStartKey{}, st), cancel
 	h.spawnQ.starting++
@@ -311,6 +314,34 @@ func (h *Harness) runStart(st *spawnStart, later bool) (string, error) {
 	return r.out, r.err
 }
 
+// startClock times a start begun at at: from its queueing when it waited
+// (the wait its first phase), then its phases from first on.
+func startClock(e *queuedSpawn, at time.Time, first string, now func() time.Time) *PhaseClock {
+	clk := NewPhaseClock(at)
+	if !e.at.IsZero() {
+		clk = NewPhaseClock(e.at)
+	}
+	clk.SetNow(now)
+	if !e.at.IsZero() {
+		clk.Mark("queued behind agents.max")
+	}
+	clk.Begin(first)
+	return clk
+}
+
+// logStart is the engine log's line for a start that ended: what it was,
+// its time and its phases (a slow discussion or sub-agent start is read
+// here: "dun: sub-agent start, discussion of your ask ya3: 1.20s (…)").
+func logStart(st *spawnStart, err error) { log.Print(startLine(st, err)) }
+
+func startLine(st *spawnStart, err error) string {
+	out := ""
+	if err != nil {
+		out = " (failed: " + err.Error() + ")"
+	}
+	return fmt.Sprintf("dun: sub-agent start, %s: %s%s", st.label(), st.clk.Timing().Summary(), out)
+}
+
 // finishStart frees st's slot, once: on its end, or when it is given up
 // (err not nil: its ctx is cancelled, a child it put on record dismissed,
 // and its onFail runs). Then the queue moves. The dismissal and onFail
@@ -324,6 +355,8 @@ func (h *Harness) finishStart(st *spawnStart, err error) bool {
 		return false
 	}
 	st.over = true
+	st.clk.End()
+	logStart(st, err)
 	q.starting--
 	for i, x := range q.inflight {
 		if x == st {

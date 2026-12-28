@@ -150,18 +150,38 @@
       "actions": [
         {
           "click": {
+            "role": "tab",
+            "name": "Chat"
+          },
+          "if": "phone",
+          "say": "tapped the question's Chat tab"
+        },
+        {
+          "click": {
             "role": "textbox",
-            "name": "Ask about this item"
+            "name": "Ask about Which greeting"
           }
         },
         {
           "type": "What will the team see each way?"
         },
         {
+          "key": "Enter",
+          "if": "desktop",
+          "say": "pressed Enter to send it"
+        },
+        {
           "click": {
             "role": "button",
-            "name": "Discuss"
-          }
+            "name": "Send"
+          },
+          "if": "phone",
+          "say": "tapped Send"
+        },
+        {
+          "wait_for": "What will the team see each way?",
+          "timeout_ms": 1000,
+          "say": "my question showed in the chat at once"
         },
         {
           "wait_for": "Nothing in greet changes until you answer",

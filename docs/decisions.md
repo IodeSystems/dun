@@ -13235,3 +13235,65 @@ can not. Decided while building, listed for veto:
 - **A delegated step opens its delegate** there, as the side bar's does,
   not the plan's owner.
 
+
+## A discussion's first message shows at once (Carl 2026-12-28)
+
+Carl: "huge delay when refining an ask -- initial message waits ~30s
+before my message is even shown as queued." Then: "Shouldn't the brief
+and my message get instantly queued?"
+
+- **Before.** The first send called `start(first)`: it awaited the owner
+  session's connection (`whenConnected`), then `_dun/discuss` (the
+  engine's `DiscussYours`: dund's asks list, then the sub-agent's spawn),
+  and only then `store.send` to the child. Until all of that answered,
+  the message was nowhere: the composer cleared and the log was empty.
+- **Now.** At send, in the same render: the log shows the brief's line
+  still to come ("Brief · starting the discussion…") and the message,
+  marked "queued: starting the discussion…". The message is a queued item
+  under the chat's pending key (`store.queuePending`), kept on this
+  device by keptqueue.ts as any session's queue. The child's session in
+  the desk, the item moves into its queue with its id
+  (`store.adoptPending`) and goes as any queued message (drained when
+  idle, steered into a running turn, held until connected). The pending
+  chat stays on screen until the move, so the message never leaves the
+  log. A failed start keeps it, says why, and offers Retry on the right.
+  A reload before delivery shows it and starts the discussion with it.
+- **One composer.** Every discussion before it exists draws the chat's
+  own composer (the pending SessionTile), the queue's item too: its
+  bordered box and Discuss link are deleted (Carl, on the Waiting on you
+  item: "Why am I seeing this shit instead of a composer box?"). A
+  discussion now starts with words; a start with none had nothing for
+  the sub-agent to answer but its kickoff.
+- **The queue's item scrolls with its chat** (Carl, the same day: "all
+  that vertical space is consumed by the question"). It is the chat's
+  head, as an ask's page; the one-line way back is that page's (the
+  TUI's `scrollOverlay`), not a new pattern.
+- **One queue.** The pending key's items are `queue.ts` `Queued`, written
+  by the store and kept by keptqueue.ts. No second queue model: a pending
+  key is the queue's key before the session exists.
+- **The brief's line, not its text.** The engine writes the brief
+  (`yoursBrief`, `discussBrief`) at the spawn; the desk has no copy
+  before. The line holds its place; the real "Brief · N lines" replaces
+  it. A desk-written brief would be a second writer.
+- **Where the time goes, measured at 10f45932.** The sub-agent's start in
+  the engine: 0.04-0.06 s (`TestDiscussYours_LazyOnePerAsk`, three runs,
+  the new log line). The sealed walk (`bin/ux-desk desk-asks`, stub
+  model): the message on screen within its 1 s check; the kickoff request
+  and the person's message 1 s apart. agents.max is not a wait: a
+  discussion is refused with no slot free (`startDiscussion`,
+  `agentSlotFree`), never queued. Carl's engine logs carry no line for a
+  sub-agent's start, so his ~30 s is not split from them; the waits left
+  on that path are the owner's wake and session/load replay (an engine
+  start is 0.5-1.5 s in his logs, 5.0 s when the built-in servers time
+  out) and the round trip through dund. The new line: `dun: sub-agent
+  start, <what>: <total> (<phase> <s>, …)`, a wait behind agents.max its
+  first phase (harness agentlimits.go `startLine`).
+- **What stays slow: the kickoff turn.** A discussion's first run is
+  "[dun] The person opened this chat.", a full model turn ("Start with
+  the item in two or three lines"). The person's message reaches the
+  model only after it, as the next turn's input, and its row lands in
+  the middle of the kickoff reply's text (seen in the phone walk). On
+  Carl's box one request on a large prompt took 0.5-32 s. Proposal, not
+  built: `_dun/discuss` takes the first message (`say`), and a discussion
+  started with one runs it as its first message, no kickoff turn. A
+  protocol change on the bridge and the engine; veto or go.

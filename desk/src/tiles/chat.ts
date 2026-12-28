@@ -5,7 +5,7 @@
 // the log in a tile; in a phone screen's foot).
 
 import { useMemo } from "react";
-import { newSession, type Session } from "../session";
+import { newSession, type Item, type Session } from "../session";
 import * as store from "../store";
 
 /** A chat that does not exist yet (a resource's chat before its first message, artifact/ResourceWin.tsx): its host, agent and folder, and what its first send does (start the chat with the words). */
@@ -16,13 +16,20 @@ export interface Pending {
   onSend: (text: string) => void;
 }
 
-/** Chat skey's session as held, else, for a pending chat, an empty stand-in under the same key; undefined while neither. */
+/** Chat skey's session as held, else, for a pending chat, a stand-in under the same key: empty, or, once something is sent to it (store.queuePending), the brief's line still to come and the queued messages; undefined while neither. */
 export function useChatSession(skey: string, pending?: Pending): Session | undefined {
   const held = store.useStore((st) => st.sessions[skey]);
+  const queued = store.useStore((st) => (pending ? st.pendingQ?.[skey] : undefined));
   const host = pending?.host ?? "", agent = pending?.agent ?? "", cwd = pending?.cwd ?? "";
-  const stand = useMemo(() => (pending ? { ...newSession("", agent, cwd, host), key: skey } : undefined), [!!pending, skey, host, agent, cwd]); // eslint-disable-line react-hooks/exhaustive-deps
+  const stand = useMemo(
+    () => (pending ? { ...newSession("", agent, cwd, host), key: skey, ...(queued?.length ? { queued, items: [BRIEF_TO_COME] } : {}) } : undefined),
+    [!!pending, skey, host, agent, cwd, queued], // eslint-disable-line react-hooks/exhaustive-deps
+  );
   return held ?? stand;
 }
+
+/** A discussion's brief before its sub-agent exists: its folded line, in the place the brief takes (SessionTile briefLine: no text yet). */
+const BRIEF_TO_COME: Item = { kind: "user", text: "", instr: { kind: "brief", from: "", file: "" } };
 
 const latest = new Map<string, Set<(behavior: ScrollBehavior) => void>>();
 
