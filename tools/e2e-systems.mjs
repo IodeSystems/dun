@@ -27,8 +27,9 @@
 //      &scan=1. A second Chrome (its own profile: the corp desk's
 //      browser) opens the copied link: the Join form, the code filled,
 //      nothing claimed until Join; then by its landing page's Join one I
-//      have, Join, its key shown; Alpha shows the same key and approves
-//      with the code. Alpha's browser gets a passkey (a CDP virtual
+//      have, Join, its key shown; Alpha shows the same key. It cancels:
+//      Alpha's dialog says it gave up, Close only. A new code, the copied
+//      link, Join: Alpha approves with the code. Alpha's browser gets a passkey (a CDP virtual
 //      authenticator). A third Chrome opens the QR's link: it joins with
 //      no press and waits with no form: its key and name, Cancel; Alpha
 //      shows that key under its name and approves with the passkey (a
@@ -533,7 +534,7 @@ try {
   await sleep(2000); // a negative: a scanned join starts on mount; nothing to wait on when none does
   check((await C.js(waitingOf)) === "" && (await C.js(`!!${btn("Join")}`)) && !(await B.js(hasText("wants to join"))), "the copied link waits for Join: nothing claimed, nothing at Alpha");
   await C.shot("09-copied-link-waits");
-  // Join one I have, from the second browser's landing page, with the same link (unclaimed): Join, then the code approves.
+  // Join one I have, from the second browser's landing page, with the same link (unclaimed): Join, then it gives up (Cancel); Alpha says so.
   await C.go(APEX + "/");
   await C.waitFor(`!!${btn("Join one I have")}`, "the second browser's landing page");
   await C.click(btn("Join one I have"));
@@ -545,8 +546,23 @@ try {
   check((await C.js(waitingOf)) === "" && (await C.js(`!!${btn("Join")}`)), "Join one I have's hand-off waits for Join");
   await C.click(btn("Join"));
   await C.waitFor(`${waitingOf}.includes('Waiting for the other device to approve.') && ${keyOf} !== ''`, "the second browser waits for the other device, its key shown", 30000);
-  const { key: keyC } = await waits(C, "the second browser");
+  const { key: keyC, name: nameC } = await waits(C, "the second browser");
   await B.waitFor(`!!document.querySelector('#approveCode')`, "Alpha: the new device asks to be approved (the code)", 30000);
+  await B.waitFor(inDialog(`Its key: ${keyC}.`), "Alpha shows the second browser's key");
+  await C.click(btn("Cancel"));
+  await C.waitFor(`!!document.querySelector('#joinCode') && !!${btn("Join")} && !document.querySelector('.sysMake .err')`, "the second browser's Cancel: the form again, no error");
+  await B.waitFor(inDialog(`${nameC} gave up the join.`), "Alpha's dialog: it gave up the join", 30000);
+  check((await B.js(`JSON.stringify([...document.querySelectorAll('.sysDialog button')].map((b) => b.textContent.trim()))`)) === '["Close"]' && !(await B.js(`!!document.querySelector('#approveCode')`)), "Alpha: Close only, nothing to approve");
+  await B.shot("10a-gave-up");
+  await B.click(btn("Close"));
+  // Again, with a new code, by the copied link and the Join press: the code approves.
+  const J1b = await addDevice("10b-add-device-again");
+  await C.go("about:blank"); // a new load: the same address with another fragment would not reload the page
+  await C.go(J1b.link);
+  await C.waitFor(`!!document.querySelector('#joinCode') && document.querySelector('#joinCode').value === ${JSON.stringify(J1b.code)}`, "the second browser: the new link, the code filled");
+  await C.click(btn("Join"));
+  await C.waitFor(`${waitingOf}.includes('Waiting for the other device to approve.') && ${keyOf} === ${JSON.stringify(keyC)}`, "the second browser waits again, the same key", 30000);
+  await B.waitFor(`!!document.querySelector('#approveCode')`, "Alpha: it asks again (the code)", 30000);
   await B.waitFor(inDialog(`Its key: ${keyC}.`), "Alpha shows the second browser's key");
   await B.set(`document.querySelector('#approveCode')`, await A.totp());
   await B.click(btn("Add the device"));
@@ -554,7 +570,7 @@ try {
   await B.waitFor(hasText("is in the system"), "Alpha: the device is in");
   check((await C.js(`document.querySelector('.sysSwitchName').textContent`)) === "Alpha", "the second browser's switcher names Alpha");
   await C.shot("10-joined");
-  await keepsNone(C, "second", [J1.code]);
+  await keepsNone(C, "second", [J1.code, J1b.code]);
   check(C.errs.length === 0, "no page errors in the second browser: " + JSON.stringify(C.errs).slice(0, 600));
 
   // 6b. A passkey on Alpha's browser (a virtual authenticator over CDP), kept by a change the code approves.
@@ -599,7 +615,7 @@ try {
   await Dv.shot("14-scan-joined");
 
   // The codes are nowhere they must not be: the third browser's address and storage, and every request and frame.
-  const codes = [J1.code, J2.code];
+  const codes = [J1.code, J1b.code, J2.code];
   await keepsNone(Dv, "third", codes);
   for (const b of [B, C, Dv]) for (const r of b.requests) must(notIn(codes)(r.url + r.headers + r.body), `a request carries a code: ${r.url.slice(0, 80)}`);
   for (const b of [B, C, Dv]) for (const f of b.frames) must(!codes.some((c) => f.payload.includes(c)), "a WebSocket frame carries a code");

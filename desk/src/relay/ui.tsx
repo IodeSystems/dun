@@ -8,7 +8,7 @@ import { useEffect, useRef, useState } from "react";
 import { renderSVG } from "uqr";
 import * as store from "../store";
 import * as app from "./app";
-import { createSystem, issuerPending, joinAsDevice, type Pending } from "./flows";
+import { createSystem, GAVE_UP, issuerPending, joinAsDevice, type Pending } from "./flows";
 import { Approve } from "./Approve";
 import { passkeysHere, passkeyWords } from "./passkey";
 import { SysError } from "./syscalls";
@@ -340,7 +340,7 @@ function MakeSystem({ joinOnly = false }: { joinOnly?: boolean }) {
     const ch = run.ch;
     if (ch)
       void ch
-        .send({ t: "error", error: "the new device gave up the join" })
+        .send({ t: "error", error: GAVE_UP })
         .catch(() => {})
         .finally(() => ch.close());
   };
@@ -865,13 +865,14 @@ function SystemInfo({ close, redeem }: { close: () => void; redeem?: boolean }) 
 function AddByCode({ kind, close, replaces }: { kind: "host" | "device"; close: () => void; replaces?: string }) {
   const [iss, setIss] = useState<Issued | null>(null);
   const [pending, setPending] = useState<Pending | null>(null);
-  const [phase, setPhase] = useState<"code" | "confirm" | "working" | "done" | "failed">("code");
+  const [phase, setPhase] = useState<"code" | "confirm" | "working" | "done" | "failed" | "gone">("code");
   const [err, setErr] = useState<string | null>(null);
   const [totp, setTotp] = useState("");
   const [now, setNow] = useState(Date.now());
   const [round, setRound] = useState(0);
   const live = useRef(true);
   const hosts = app.useHostless((s) => s.hosts);
+  const [gone, setGone] = useState(""); // why the newcomer left before the approval
   const [arrival, setArrival] = useState(""); // the arrival's key (keyPrint), to match on the new device
   useEffect(() => {
     setArrival("");
@@ -882,6 +883,7 @@ function AddByCode({ kind, close, replaces }: { kind: "host" | "device"; close: 
     live.current = true;
     let mine: Issued | null = null;
     setErr(null);
+    setGone("");
     setPending(null);
     setPhase("code");
     setTotp("");
@@ -896,6 +898,12 @@ function AddByCode({ kind, close, replaces }: { kind: "host" | "device"; close: 
         if (!live.current) return;
         setPending(p);
         setPhase("confirm");
+        // The newcomer left while the person decides: say so, and nothing left to approve.
+        void p.gone.then((why) => {
+          if (!live.current) return;
+          setGone(why === GAVE_UP ? `${p.hello.name} gave up the join.` : `${p.hello.name} left before it was approved: ${why}.`);
+          setPhase((ph) => (ph === "confirm" ? "gone" : ph));
+        });
       } catch (e) {
         if (!live.current) return;
         setErr(e instanceof WrongCodeError ? "Someone tried a wrong code, so this code is now spent. If that was not you, someone is guessing." : e instanceof Error ? e.message : String(e));
@@ -1056,6 +1064,16 @@ function AddByCode({ kind, close, replaces }: { kind: "host" | "device"; close: 
             ) : null}
             <button className="primary" onClick={close} autoFocus>
               Done
+            </button>
+          </Buttons>
+        </>
+      )}
+      {phase === "gone" && (
+        <>
+          <p role="status">{gone}</p>
+          <Buttons>
+            <button onClick={close} autoFocus>
+              Close
             </button>
           </Buttons>
         </>

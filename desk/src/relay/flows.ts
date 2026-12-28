@@ -147,7 +147,16 @@ export interface Pending {
   /** Both steps: makes the change with approval a, then joins it. */
   confirm(a: Approval, name?: string): Promise<LocalSystem>;
   refuse(why?: string): Promise<void>;
+  /**
+   * Resolves with the newcomer's reason when it leaves before it is told it
+   * joined: it gave up (GAVE_UP), or its pairing closed. Never once it
+   * answers done, nor when this side refused or closed it.
+   */
+  gone: Promise<string>;
 }
+
+/** What a new device says when the person cancels its join while it waits (ui.tsx MakeSystem); the issuer shows "<name> gave up the join." */
+export const GAVE_UP = "the new device gave up the join";
 
 /**
  * The side that showed the code: reads who arrived and waits for the person's approval.
@@ -170,6 +179,16 @@ export async function issuerPending(ch: PairChannel, sys: LocalSystem, keys: Dev
     ch.close();
     throw new Error(`${m.name} is a member of the system already`);
   }
+  // The newcomer's next message: done after the join is sent, or an error
+  // (or a closed pairing) if it leaves first. Read once, from now, so a
+  // newcomer that gives up while the person decides is seen at once.
+  let closedHere = false;
+  const close = () => {
+    closedHere = true;
+    ch.close();
+  };
+  const after = ch.recv<{ t: string; log?: LogCopy; error?: string }>().catch((e) => ({ t: "error", error: e instanceof Error ? e.message : String(e) }) as { t: string; log?: LogCopy; error?: string });
+  const gone = new Promise<string>((res) => void after.then((x) => x.t !== "done" && !closedHere && res(x.error || "it left")));
   const finish = async (log: LogCopy | undefined, name: string) => {
     const next: LocalSystem = { ...sys, members: [...sys.members, rec({ ...m, name })] };
     if (log) next.log = log;
@@ -182,9 +201,11 @@ export async function issuerPending(ch: PairChannel, sys: LocalSystem, keys: Dev
     hello,
     first,
     ask,
+    gone,
     async refuse(why = "the person refused it in the app") {
+      closedHere = true;
       await ch.send({ t: "refuse", error: why });
-      ch.close();
+      close();
     },
     async confirmFirst(code: string, name?: string) {
       try {
@@ -197,11 +218,11 @@ export async function issuerPending(ch: PairChannel, sys: LocalSystem, keys: Dev
         const secret = fromBase32(sys.totpPending);
         await ch.send({ t: "join", log: { checkpoint: log.checkpoint, entries: [...(log.entries ?? []), add] }, totp_secret: b64(secret), totp: code, relay: sys.relay });
         secret.fill(0);
-        const done = await ch.recv<{ t: string; log?: LogCopy; error?: string }>();
+        const done = await after;
         if (done.t !== "done") throw new Error(done.error || "the host could not join");
         return await finish(done.log, named(name));
       } finally {
-        ch.close();
+        close();
       }
     },
     async join(made: { approved: Approved; at: string }, a: Approval, name?: string) {
@@ -219,13 +240,13 @@ export async function issuerPending(ch: PairChannel, sys: LocalSystem, keys: Dev
           const members = [...sys.members, rec({ ...m, name: named(name) })];
           await ch.send({ t: "join", log, relay: sys.relay, system: { id: sys.id, name: sys.name, members } });
         }
-        const done = await ch.recv<{ t: string; log?: LogCopy; error?: string }>();
+        const done = await after;
         if (done.t !== "done") throw new Error(done.error || "the other side could not join");
         // The system's other hosts learn of a new host from the log it now holds (they refuse a tunnel from a key they do not know).
         if (hello.kind === "host" && done.log) void ops.carry(done.log).catch(() => {});
         return await finish(done.log ?? log, named(name));
       } finally {
-        ch.close();
+        close();
       }
     },
     async admit() {
@@ -241,7 +262,7 @@ export async function issuerPending(ch: PairChannel, sys: LocalSystem, keys: Dev
       try {
         made = await ops.change(ask(name), a);
       } catch (e) {
-        ch.close();
+        close();
         throw e;
       }
       return p.join(made, a, name);

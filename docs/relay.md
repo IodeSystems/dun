@@ -871,8 +871,13 @@ bound to this system's address, which a typed code is not.
   for the other device to approve.", "It shows this device's key: `ab12
   cd34 ef56 7890`. If it doesn't, don't approve.", "This device: Chrome
   on Linux. You can rename it in Devices later.", and Cancel, quiet, on
-  the left. Cancel tells D1 (`error`), closes the pairing, and shows the
-  form again; a refusal or a lost pairing shows the form with the reason.
+  the left. Cancel tells D1 (`error`: "the new device gave up the
+  join"), closes the pairing, and shows the form again; a refusal or a
+  lost pairing shows the form with the reason. D1 reads D2's next
+  message from the hello on (`Pending.gone`): an error or a closed
+  pairing before the approval turns its dialog to "<name> gave up the
+  join." (or "<name> left before it was approved: <why>.") with Close
+  only, so nothing is left to approve.
   The key is its id's first 16 hex (`keyPrint`: the mailbox id, `HostID`
   in Go). D2 does not know the system's name before D1 approves (the
   name comes in `join`), so the heading is "Join this system".

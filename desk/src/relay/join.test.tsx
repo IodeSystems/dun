@@ -53,13 +53,14 @@ vi.mock("./pair", async (orig) => {
 let fakeIssuer = false;
 const joins: [string, string | undefined][] = [];
 let refuseJoin: (e: Error) => void = () => {};
+let leave: (why: string) => void = () => {}; // the arriving device gives up (the fake issuer's gone)
 vi.mock("./flows", async (orig) => {
   const real: any = await orig();
   return {
     ...real,
     issuerPending: (...a: any[]) =>
       fakeIssuer
-        ? Promise.resolve({ hello: { t: "hello", kind: "device", name: "Chrome at work", sign: btoa(String.fromCharCode(...ARRIVAL)), dh: "", label: HERE }, first: false, ask: () => ({ op: "add", kind: "device", key: "a2V5", dh: "ZGg=", name: "Chrome at work" }), admit: async () => {}, refuse: async () => {} })
+        ? Promise.resolve({ hello: { t: "hello", kind: "device", name: "Chrome at work", sign: btoa(String.fromCharCode(...ARRIVAL)), dh: "", label: HERE }, first: false, ask: () => ({ op: "add", kind: "device", key: "a2V5", dh: "ZGg=", name: "Chrome at work" }), admit: async () => {}, refuse: async () => {}, gone: new Promise<string>((res) => (leave = res)) })
         : real.issuerPending(...a),
     joinAsDevice: (...a: any[]) => {
       if (!fakeIssuer) return real.joinAsDevice(...a);
@@ -198,7 +199,7 @@ describe("Add a device: one link, its QR, and the address and code apart", () =>
     expect(() => systems.joinLink(location.origin, "guitar-orbit")).toThrow();
   });
 
-  it("shows the link, the QR of that link marked scan, the address and the code; then the device asks to be approved here, its key shown", async () => {
+  it("shows the link, the QR of that link marked scan, the address and the code; then the device asks to be approved here, its key shown; if it gives up, the dialog says so and offers Close only", async () => {
     app.openDialog({ kind: "addDevice" });
     await shown(<Dialogs />);
     const link = `https://${HERE}.corp.example/#join=${CODE}`;
@@ -221,6 +222,12 @@ describe("Add a device: one link, its QR, and the address and code apart", () =>
     });
     expect(button("Refuse")).toBeTruthy();
     expect([...el.querySelectorAll("button")].some((b) => b.textContent?.trim() === "Add the device")).toBe(true);
+    // It gives up while the person decides: the dialog says so, Close only, nothing to approve.
+    await act(async () => leave(flows.GAVE_UP));
+    await flush();
+    expect(el.querySelector('.sysDialog [role="status"]')!.textContent).toBe("Chrome at work gave up the join.");
+    expect([...el.querySelectorAll(".sysDialog button")].map((b) => b.textContent?.trim())).toEqual(["Close"]);
+    expect(el.querySelector("#approveCode")).toBeNull();
     // The code went nowhere: the issue is the relay's (mocked here), nothing else was asked.
     for (const s of sent) expect(s).not.toContain(CODE);
     for (const s of logged) expect(s).not.toContain(CODE);
@@ -346,6 +353,27 @@ describe("a code at another system's address joins nothing", () => {
     });
     return [end(0), end(1)] as const;
   }
+
+  it("the issuer sees a device that gives up while the person decides; not one it refused, nor one that joined", async () => {
+    const sys = app.get().sys!;
+    const keys = await app.deviceKeys();
+    const hello = (n: number) => ({ t: "hello", kind: "device", name: "Chrome at work", sign: btoa(String.fromCharCode(...new Uint8Array(32).fill(n))), dh: btoa(String.fromCharCode(...new Uint8Array(32).fill(n + 1))), label: "" });
+    const [iss, dev] = pair();
+    await dev.send(hello(5));
+    const p = await flows.issuerPending(iss as any, sys, keys, app.sysOps, async () => {});
+    await dev.send({ t: "error", error: flows.GAVE_UP });
+    expect(await p.gone).toBe(flows.GAVE_UP);
+    // Refused here: what follows is no news.
+    const [iss2, dev2] = pair();
+    await dev2.send(hello(7));
+    const p2 = await flows.issuerPending(iss2 as any, sys, keys, app.sysOps, async () => {});
+    let said = "";
+    void p2.gone.then((w) => (said = w));
+    await p2.refuse();
+    await dev2.send({ t: "error", error: flows.GAVE_UP });
+    await flush();
+    expect(said).toBe("");
+  });
 
   it("the issuer refuses a device whose page is another system's", async () => {
     const sys = app.get().sys!;
