@@ -12866,3 +12866,36 @@ resources, and a file's window has no strip (Q1 for files first).
 Not the shell's: text dun records for the person (an ask id like pa1, a
 brief, "queued" that never clears) reaching the screen is its own class
 and needs its own owner.
+
+## No confirmation for a reply that asks nothing (Carl 2026-12-28)
+
+Carl: "smaller asks end up having an 'accept' crap to it, like if I said
+'hello, how are you', it ends up with a confirmation item?"; then "I can
+understand large asks, and questions that need significant answers or
+take research to keep track of them, but not every statement needs a
+confirm that it is resolved, sometimes, it's just refinement."
+
+The cause: the main agent's prompt rule (`plansvc.YourAsksLine`) said
+"as you read each message of theirs, record what it asks of you". A
+model read "how are you" as a question: `dunctl asks add --kind
+question`, then `asks set --state answered`. An answered item's dot is
+"check" (`hostmodel.dotOf`), which is a need: the chat's ask reads "1
+needs you" with "check", and the item waits on Accept. No other path
+makes an item: a plain chat with no item derives to done with no need.
+
+The rule:
+
+- **One owner, one signal.** The main agent decides, at its recording
+  call, by what the message asks of it. An item: a request for work (it
+  has a done when), or a question whose answer is significant or takes
+  research. No item: a greeting, thanks, a small statement, a question
+  the reply answers. A refinement of an open item (a follow-up that
+  adjusts it) is `--refines <id>`, folded into that item, never a new
+  one; a refinement with no open item to fold into records nothing.
+- **Accept stays** for what is tracked: the person's last word on a
+  large ask or a researched answer is unchanged.
+- **Not a store rule.** dund cannot tell "how are you" from "why is CI
+  red?" by its words; a keyword list in dund would be a second reader of
+  the person's words, which "Recorded live" rejected. The store keeps
+  checking what it can check: the quote, the kind, the done when, the
+  evidence.

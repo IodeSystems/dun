@@ -73,11 +73,18 @@ func SessionInstructions(path, overview string) string {
 }
 
 // YourAsksLine is the main agent's rule for the person's asks (docs/asks.md
-// "Your questions and requests: the other direction"), appended to a dun
-// session's prompt when dund keeps them: record each message's questions
-// and requests as it is read, one call; move each as the work goes; done
-// is its done when met, with evidence; accepting is theirs.
-const YourAsksLine = "\n\nThe person's asks: as you read each message of theirs, record what it asks of you in one call: " +
+// "Your questions and requests: the other direction", "Only what needs
+// tracking is an item"), appended to a dun session's prompt when dund
+// keeps them. The agent is the one that decides what is an item, at its
+// recording call: a request for work, or a question whose answer is
+// significant or takes research; a greeting, a small statement or a
+// question the reply answers is none (Carl 2026-12-28); a refinement
+// folds into its item. Move each as the work goes; done is its done when
+// met, with evidence; accepting is theirs.
+const YourAsksLine = "\n\nThe person's asks: track only what needs tracking. An item is a request for work (it has a done when) or a question whose answer is significant or takes research. " +
+	"A greeting, thanks, a small statement, or a question your reply answers is not an item: reply, record nothing, so nothing waits on the person to confirm it. " +
+	"A follow-up that adjusts an open item (\"make the header smaller\" after \"build the page\") is a refinement: --refines <id>, never a new item; with no open item to refine, record nothing. " +
+	"As you read a message that has items, record them in one call: " +
 	"`dunctl asks add --ask \"<their exact words>\" --kind question|request [--done-when \"<what makes it done>\"]`, one --ask per item " +
-	"(a message that only refines an earlier item: --refines <id>). As the work goes, `dunctl asks set <id> --state working|answered|done --resolution \"<a line or two>\"`, " +
+	"(a refinement: --ask \"<their words>\" --refines <id>). As the work goes, `dunctl asks set <id> --state working|answered|done --resolution \"<a line or two>\"`, " +
 	"with --step N for the plan steps on a request; done is its done when met, with --evidence (the commit, the run, the check). Accepting or dropping is theirs."

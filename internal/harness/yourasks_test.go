@@ -2,6 +2,7 @@ package harness
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -206,5 +207,52 @@ func TestYourAsks_DoneNeedsItsSteps(t *testing.T) {
 	}
 	if it, _ := link.s.Get("alice", "ya1"); it.State != proto.YoursDone || len(it.Evidence) != 1 || !strings.HasPrefix(it.Evidence[0], "step 1 done") {
 		t.Fatalf("%+v", it)
+	}
+}
+
+// Only what needs tracking is an item (docs/asks.md, Carl 2026-12-28): the
+// prompt says so, and in real turns a greeting the model only replies to
+// leaves no item, a refinement folds into its item, and a research ask is
+// one item. The person's confirm is for what is tracked
+// (hostmodel TestAReplyThatAsksNothingNeedsNoOne).
+func TestYourAsks_OnlyWhatNeedsTrackingIsAnItem(t *testing.T) {
+	parallel(t)
+	add := func(id, args string) roundFn {
+		cmd, _ := json.Marshal(map[string]any{"command": "dunctl asks add " + args})
+		return callRound(id, "bash", string(cmd))
+	}
+	client := &scriptRunner{rounds: []roundFn{
+		textRound("I'm well. What are we working on?"),
+		add("c1", `--ask "build the page" --kind request --done-when "the page renders"`), textRound("building it"),
+		add("c2", `--ask "make the header smaller" --refines ya1`), textRound("smaller"),
+		add("c3", `--ask "research why dund startup is slow and report" --kind request --done-when "a report with the measured cause"`), textRound("on it"),
+	}}
+	h, link := asksHarness(t, func(c *Config) { c.Client = client })
+	sys := h.system()
+	for _, w := range []string{"track only what needs tracking", "takes research", "A greeting", "record nothing", "--refines <id>, never a new item"} {
+		if !strings.Contains(sys, w) {
+			t.Fatalf("the main agent's prompt lacks %q: %s", w, sys)
+		}
+	}
+	ask := func(text string) {
+		t.Helper()
+		if _, err := h.Ask(context.Background(), text); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ask("hello, how are you")
+	if l := link.s.List("alice"); len(l) != 0 {
+		t.Fatalf("a greeting left items: %+v", l)
+	}
+	ask("build the page")
+	ask("make the header smaller")
+	l := link.s.List("alice")
+	if len(l) != 1 || len(l[0].More) != 1 || l[0].More[0].Text != "make the header smaller" {
+		t.Fatalf("the refinement is not folded into ya1: %+v", l)
+	}
+	ask("research why dund startup is slow and report")
+	l = link.s.List("alice")
+	if len(l) != 2 || l[1].Kind != proto.YoursRequest || l[1].Words != "research why dund startup is slow and report" || l[1].State != proto.YoursHeard {
+		t.Fatalf("the research ask: %+v", l)
 	}
 }

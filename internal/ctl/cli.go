@@ -437,9 +437,9 @@ var Verbs = []Verb{
 			{Name: "say", Type: "string", Desc: "the person's words about it, quoted from their message", Required: true, Show: `"<their words>"`},
 		},
 		Example: `dunctl discuss 3 --say "looks good, go"`},
-	{Group: "asks", Name: "add", Method: "asks.add", Help: "Record what the person's message asks of you, as you read it: each question or request, in their exact words (--ask, once per item, then its --kind). " +
+	{Group: "asks", Name: "add", Method: "asks.add", Help: "Record what the person's message asks of you that needs tracking, as you read it: each request for work, and each question whose answer is significant or takes research, in their exact words (--ask, once per item, then its --kind). A greeting, a small statement or a question your reply answers is no item: do not call. " +
 		"A message that holds several is several items; one that only refines an earlier item names it (--refines <id>) instead of making a new one; --from links an item to the one it came from (an id, or #N: the Nth --ask of this call). " +
-		"A request has a done when: what makes it done (--done-when, else the project's default). One call per message, every item in it; prints each item's id. They are the person's list (Your asks): move them with asks set. Not for your questions to them (dunctl ask).",
+		"A request has a done when: what makes it done (--done-when, else the project's default). One call per message that has items, every item in it; prints each item's id. They are the person's list (Your asks): move them with asks set. Not for your questions to them (dunctl ask).",
 		Params: Schema{
 			{Name: "asks", Type: "array", Flag: "ask", Repeat: true, Required: true, Desc: "one item: the person's words, quoted exactly from their message (the part that asks it)", Show: `"<their words>"`},
 			{Name: "kinds", Type: "array", Flag: "kind", Repeat: true, Follows: "asks", Desc: "right after an --ask: question (closed by your answer) or request (closed when the work is done)", Show: "question|request"},

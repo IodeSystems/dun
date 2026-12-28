@@ -247,6 +247,20 @@ person asks agents, tracked the same way.
 | a question ("why is CI red?") | an agent's question | the agent answers it | the answer in a line or two, with its sources |
 | a request ("fix the plan sheet") | an agent's proposal | the work is done and the person accepts it | what was done, with links to commits, steps, sub-agents |
 
+- **Only what needs tracking is an item** (Carl 2026-12-28: "I can
+  understand large asks, and questions that need significant answers or
+  take research to keep track of them, but not every statement needs a
+  confirm that it is resolved, sometimes, it's just refinement."). The
+  main agent decides, at its one recording call, by what the message asks
+  of it: a request for work (it has a done when), or a question whose
+  answer is significant or takes research, is an item, with Accept at the
+  end. A greeting ("hello, how are you"), thanks, a small statement, a
+  question the reply answers: a reply, no item, nothing to confirm. A
+  refinement (a follow-up that adjusts an open item: "make the header
+  smaller") folds into that item (`--refines`), no new item. Before, the
+  rule was "record what each message asks": "hello, how are you" became a
+  question, answered, then an amber "check" row in Needs you waiting on
+  Accept.
 - **Each is an item that quotes the person's words.** One message may hold
   several ("why is CI red, and fix it" is a question and a request, linked
   so the fix cites the answer); a message that only refines an earlier item
@@ -273,7 +287,8 @@ person asks agents, tracked the same way.
   session, as the waiting count is. The list is what to come back to with
   four sessions open: what you asked, where each stands, and its answer.
 - **Recorded live.** The main agent records each item as it reads the
-  message (a tool call per message), so the list is current. An interpreter
+  message (one tool call for a message that has items; none for one that
+  has none), so the list is current. An interpreter
   pass afterwards was the alternative: cheaper, but it lags and adds a
   second reader of the person's words.
 
@@ -332,7 +347,7 @@ Mockup reviewed (the list, one question): the shape holds.
   dropped (refused whatever its words), an archived item refuses the
   agent's changes, and a client inside a session is refused the person's
   operations (`inSession`).
-- **Recording** is `dunctl asks add` (one call per message, `--ask` once
+- **Recording** is `dunctl asks add` (one call per message that has items, `--ask` once
   per item with its `--kind`, `--refines <id>`, `--from <id|#N>`,
   `--done-when`), `dunctl asks set <id>` (`--state`, `--resolution`,
   `--source`, `--step`, `--agent`, `--progress`, `--evidence`) and

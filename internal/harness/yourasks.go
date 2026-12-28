@@ -21,8 +21,11 @@ import (
 )
 
 // `dunctl asks …` (docs/asks.md "Your questions and requests: the other
-// direction"): the main agent records what the person asks of it as it
-// reads each message, and moves each item as the work goes; dund keeps
+// direction"): the main agent records what the person asks of it that
+// needs tracking (a request for work, a question whose answer is
+// significant or takes research; never a greeting or a small statement,
+// and a refinement folds into its item) as it reads each message, and
+// moves each item as the work goes; dund keeps
 // them (peer op your_asks, internal/yourasks). Each item quotes the
 // person's words exactly: the call checks the quote against their recent
 // messages and sends the message it is in, so the item shows where it came

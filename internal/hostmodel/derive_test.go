@@ -520,3 +520,43 @@ func TestAFactsOnlyRowIsAChatAndNoAsk(t *testing.T) {
 		t.Fatalf("another source's row decides: %+v", as)
 	}
 }
+
+// A reply that asks nothing of the person needs no one (docs/asks.md "Only
+// what needs tracking is an item", Carl 2026-12-28): a chat that greeted
+// and was answered, with no item, is done with no need; a refinement folded
+// into its item is one need, not two; a researched ask, done, needs the
+// person's check.
+func TestAReplyThatAsksNothingNeedsNoOne(t *testing.T) {
+	done := func(id, session, words string, more ...string) proto.YourAsk {
+		y := proto.YourAsk{ID: id, Session: session, Kind: proto.YoursRequest, Words: words, State: proto.YoursDone, Resolution: "done", Evidence: []string{"abc123"}}
+		for _, m := range more {
+			y.More = append(y.More, proto.YourQuote{Text: m})
+		}
+		return y
+	}
+	recs := Derive(dundIn(proto.ModelInput{
+		Sessions: []proto.ModelSession{
+			row("hi", greet, func(r *proto.ModelSession) {
+				r.Title, r.Prompt, r.Last = "Hi", "hello, how are you", "I'm well. What are we working on?"
+			}),
+			row("page", site, func(r *proto.ModelSession) { r.Title, r.Prompt, r.Last = "Page", "build the page", "smaller" }),
+			row("slow", greet, func(r *proto.ModelSession) {
+				r.Title, r.Prompt, r.Last = "Slow", "research why dund startup is slow and report", "the report"
+			}),
+		},
+		Yours: []proto.YourAsk{
+			done("ya1", "page", "build the page", "make the header smaller"),
+			done("ya2", "slow", "research why dund startup is slow and report"),
+		},
+	}), Options{})
+	by := asks(t, recs)
+	if v := by["Hi"].Ask; v == nil || v.State != proto.AskDone || len(v.Needs) != 0 || v.Need != "" {
+		t.Errorf("hello, how are you: %+v", v)
+	}
+	if v := by["Page"].Ask; v == nil || v.State != proto.AskNeeds || len(v.Needs) != 1 || v.Need != "check" {
+		t.Errorf("the refined ask: %+v", v)
+	}
+	if v := by["Slow"].Ask; v == nil || v.State != proto.AskNeeds || len(v.Needs) != 1 || v.Need != "check" {
+		t.Errorf("the research ask: %+v", v)
+	}
+}

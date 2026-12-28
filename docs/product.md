@@ -38,7 +38,11 @@ person is, at any moment, of what is moving and what needs them.
    obvious calls are decided and recorded where the person can review and
    reverse them (What waits on the person).
 3. **Focus on what needs you.** One ranked list across every effort; fires
-   jump the line.
+   jump the line. A reply that asks nothing of the person leaves nothing
+   in it: only a large ask, or a question whose answer is significant or
+   took research, is tracked for the person to accept; a greeting, a small
+   statement or a refinement is not (Carl 2026-12-28; docs/asks.md "Only
+   what needs tracking is an item").
 4. **Proof, not status.** Traction is shown as evidence: commits, passing
    tests, artifacts, findings.
 5. **Brief on trouble.** A run that goes long or wrong produces a brief,
