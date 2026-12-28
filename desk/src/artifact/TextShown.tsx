@@ -3,11 +3,15 @@
 // frame (preview/frame.tsx PageFrame, no network), Markdown rendered (raw
 // HTML stays text), an SVG as an image (an <img> of a data: URL: its
 // scripts do not run and it is never in the desk's DOM), anything else as
-// it is. A drawn one has "Source" (the text as it is) and back. Used by a
+// it is, coloured by its language when the name says one (.sql, .go: the
+// messages' highlighter, markdown/highlight.ts; Carl 2026-12-28: "No sql
+// code syntax highlighter?"). A drawn one has "Source" (the text as it is,
+// coloured too) and back. Used by a
 // proposal (plans/ProposalDoc.tsx) and the artifact window (DocumentPane).
 
-import { useState, type ReactNode } from "react";
-import { Markdown } from "../markdown/Markdown";
+import { useEffect, useState, type ReactNode } from "react";
+import { colour, Markdown } from "../markdown/Markdown";
+import { highlight, languageOfPath, type Piece } from "../markdown/highlight";
 import { PageFrame } from "../preview/frame";
 import { textKind, type TextKind } from "./kind";
 
@@ -44,8 +48,8 @@ export function TextShown({ name, text, host, cwd, kind = textKind(name), lead, 
     <>
       {head}
       {!drawn ? (
-        <pre className={preClass} aria-label={name}>
-          {text}
+        <pre className={preClass + " hl"} aria-label={name}>
+          <Coloured name={name} text={text} />
         </pre>
       ) : kind === "html" ? (
         <PageFrame title={name} html={text} />
@@ -58,4 +62,19 @@ export function TextShown({ name, text, host, cwd, kind = textKind(name), lead, 
       )}
     </>
   );
+}
+
+/** text coloured by the language name's extension says, else as it is (and until the colouring is ready). */
+function Coloured({ name, text }: { name: string; text: string }) {
+  const [pieces, setPieces] = useState<Piece[] | null>(null);
+  useEffect(() => {
+    let live = true;
+    setPieces(null);
+    void languageOfPath(name)
+      .then((lang) => (lang ? highlight(text, lang) : null))
+      .then((p) => live && setPieces(p));
+    return () => void (live = false);
+  }, [name, text]);
+  const shown = pieces && pieces.map((p) => p.text).join("") === text ? pieces : null;
+  return <>{shown ? colour(shown) : text}</>;
 }
