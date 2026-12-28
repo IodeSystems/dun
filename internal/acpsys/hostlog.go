@@ -527,8 +527,9 @@ type Proposal struct {
 	// Needs are the approvals this device can give: "totp", and
 	// "passkey" when it has one. Empty when the log has it already.
 	Needs []string `json:"needs"`
-	// Challenge is the WebAuthn challenge a passkey approval signs;
-	// Credential the passkey's id (allowCredentials).
+	// Challenge is the WebAuthn challenge a passkey approval signs: Hash
+	// then 16 random bytes. Credential is the passkey's id
+	// (allowCredentials).
 	Challenge  []byte `json:"challenge,omitempty"`
 	Credential []byte `json:"credential,omitempty"`
 	Expires    int64  `json:"expires,omitempty"` // unix ms
@@ -582,7 +583,11 @@ func (h *Host) Propose(c Change, deviceDH []byte) (*Proposal, error) {
 	if len(h.props) >= maxProposals {
 		return nil, errors.New("too many changes wait for approval here")
 	}
-	p := &proposal{c: c.clone(), dh: append([]byte(nil), deviceDH...), challenge: randomBytes(32), until: h.now().Add(proposalTTL)}
+	// The challenge is the hash then 16 random bytes: the assertion's
+	// signed client data names the change it approves (docs/relay.md
+	// "Joining a device: who sends what").
+	chal := append(append([]byte(nil), hash...), randomBytes(16)...)
+	p := &proposal{c: c.clone(), dh: append([]byte(nil), deviceDH...), challenge: chal, until: h.now().Add(proposalTTL)}
 	h.props[string(hash)] = p
 	out := &Proposal{Hash: hash, Summary: c.Summary(), Fate: fate, Needs: []string{ApproveTOTP}, Challenge: p.challenge, Expires: p.until.UnixMilli()}
 	if cred := h.passkeyLocked(dev.Key); cred != nil {

@@ -62,7 +62,7 @@ describe("Add a device off the system's origin", () => {
     await shown();
     const link = `https://${LABEL}.beta.dun.example/#join=${CODE}`;
     expect(at("The link to open")!.textContent).toBe(link);
-    expect(qr(at("The link's QR code")!.innerHTML)).toBe(qr(renderSVG(link, { ecc: "M", border: 2 })));
+    expect(qr(at("The link's QR code")!.innerHTML)).toBe(qr(renderSVG(link + "&scan=1", { ecc: "M", border: 2 }))); // the QR's joins at once
     expect(at("The address to open")!.textContent).toBe(`https://${LABEL}.beta.dun.example`);
     expect(at("The code")!.textContent).toBe(CODE);
     expect(el.textContent).not.toContain("Join with a code");

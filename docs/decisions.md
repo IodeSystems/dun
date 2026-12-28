@@ -13544,3 +13544,31 @@ config.json edits".
   where `Config.Live` is nil (tests, an embedder with no file).
 - **Env vars and flags** keep precedence: they win over the file, live
   or not.
+
+## A scanned join starts at once; the key shows on both screens (Carl 2026-12-28)
+
+Carl approved a shorter join: no Join press after the scan, one passkey
+tap on the device already in. docs/relay.md "Joining a device: who sends
+what" has the flow, each step's property and the diff.
+
+- **Only the QR joins at once.** Its link carries `scan=1`; the link
+  shown and copied does not. A copied link travels by mail or chat, where
+  scanners open pages: one that runs the page would claim the code. The
+  QR goes from the screen to the person's camera. A typed or pasted code
+  and Join one I have keep the Join press. `scan` is no credential: it
+  only skips the press.
+- **The passkey tap was there already** (2026-12-18, "Passkey first, the
+  code as the fallback"). A device with no passkey keeps the code.
+- **The challenge names the change.** `/_sys/propose` gives the change's
+  hash then 16 random bytes, and the desk checks both against what it
+  signed before it asks for the passkey. The host bound the challenge to
+  the proposal before; now the assertion kept in the log says which
+  change it approved. A host of an older release gives 32 random bytes:
+  the desk takes them.
+- **The key on both screens.** The joining device and the approving one
+  show the newcomer's key (`keyPrint`, the first 16 hex of its id), so a
+  stranger who used a seen code is told apart from the person's device
+  even under the same name.
+- **Accepted:** a page can send a browser to a system's address with
+  `scan=1` and so join it with no press: only a system whose code the
+  page has, at another origin, approved by that system's owner.

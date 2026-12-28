@@ -26,6 +26,7 @@ import { HostTunnel, TunnelSocket, tunnelFetch, type TunnelCause, type TunnelPat
 import { openRTC, supported as rtcSupported, type RTCAnswer, type RTCOffer } from "./rtc";
 import { afterAttempt, afterDrop, afterNetworkChange, connectionChanged, freshRTC, idleRTC, rtcBackoff, rtcWhyNot, type NetKind, type RTCView } from "./pathplan";
 import { watchSocket } from "../debug/instrument";
+import type { SentJoin } from "../shell/systems";
 
 /** What the app knows of a host's direct path on this machine (docs/relay.md "As built (direct: loopback)"). */
 export interface DirectView {
@@ -96,8 +97,8 @@ export interface HostlessState {
   label: string;
   /** A new system this page was sent to make (shell/systems.ts newSystem): its id (base64url) and name. */
   create: { id: string; name: string } | null;
-  /** A join code this page was sent (shell/systems.ts joinLink, the address's #join=), kept in memory only until the join uses it. */
-  join: string | null;
+  /** A join code this page was sent (shell/systems.ts joinLink, the address's #join=), kept in memory only until the join uses it; scan: from the QR, it joins at once. */
+  join: SentJoin | null;
   /**
    * The lock: locked (the record sealed, no tunnel), unlocking, open
    * (unlocked: the wrap in memory), fresh (made or joined here, not
@@ -188,7 +189,7 @@ export const openDialog = (d: Dialog) => set({ dialog: d });
 /** The new system this page was sent to make (main.tsx), or none. */
 export const setCreate = (c: HostlessState["create"]) => set({ create: c });
 /** The join code this page was sent (main.tsx), or none once used. */
-export const setJoin = (code: string | null) => set({ join: code });
+export const setJoin = (j: SentJoin | null) => set({ join: j });
 
 /** Whether the desk is hostless (asks the server once). */
 export function active(): boolean {

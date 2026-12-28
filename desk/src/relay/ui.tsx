@@ -14,10 +14,10 @@ import { passkeysHere, passkeyWords } from "./passkey";
 import { SysError } from "./syscalls";
 import { systemColour } from "../shell/origin";
 import { joinLink, systemAt } from "../shell/systems";
-import { fromB64url } from "./bytes";
+import { fromB64, fromB64url } from "./bytes";
 import { claim, issue, WrongCodeError, type Issued } from "./pair";
 import { checkInvite, redeem, type Admission as AdmissionInfo, type RelayUser } from "./admit";
-import { base32, checkTOTP, fromBase32, otpauthURI, parseCode, relaySystemID } from "./system";
+import { base32, checkTOTP, fromBase32, keyPrint, otpauthURI, parseCode, relaySystemID } from "./system";
 import { unstableOf, releaseLabel } from "../version";
 import { PathDialog } from "./path";
 import { CommandBlock, openHost } from "./hoststatus";
@@ -246,9 +246,10 @@ function MakeSystem({ joinOnly = false }: { joinOnly?: boolean }) {
   const [sysName, setSysName] = useState(create?.name || "Personal");
   const [devName, setDevName] = useState(guessDeviceName);
   const [made, setMade] = useState<Awaited<ReturnType<typeof createSystem>> | null>(null);
-  // A code the address brought (#join=, taken at once by main.tsx): filled in, used once.
+  // A code the address brought (#join=, taken at once by main.tsx): filled in, used once; from the QR (scan), joined at once.
   const [sent] = useState(() => app.get().join);
-  const [code, setCode] = useState(joinOnly ? (sent ?? "") : "");
+  const [code, setCode] = useState(joinOnly ? (sent?.code ?? "") : "");
+  const [myKey, setMyKey] = useState("");
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState("");
   const extractable = app.useHostless((s) => s.extractable);
@@ -306,8 +307,9 @@ function MakeSystem({ joinOnly = false }: { joinOnly?: boolean }) {
     try {
       setBusy("Connecting…");
       const ch = await claim(relayURL(), c);
-      setBusy("Confirm on the other device: it asks for the authenticator code.");
       const keys = await app.deviceKeys();
+      setMyKey(await keyPrint(keys.sign.pub));
+      setBusy("Approve this device on the other one.");
       const sys = await joinAsDevice(ch, keys, devName.trim(), label || undefined);
       await app.adopt(sys, true, "fresh");
       await store.afterSystem();
@@ -315,8 +317,16 @@ function MakeSystem({ joinOnly = false }: { joinOnly?: boolean }) {
       setErr(e instanceof Error ? e.message : String(e));
     } finally {
       setBusy("");
+      setMyKey("");
     }
   };
+  // Scanned (the QR's link): the join starts at once, no Join press (docs/relay.md "Joining a device: who sends what").
+  const scanned = useRef(joinOnly && !!sent?.scan);
+  useEffect(() => {
+    if (!scanned.current) return;
+    scanned.current = false;
+    void join();
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <div className="sysMake">
@@ -426,7 +436,16 @@ function MakeSystem({ joinOnly = false }: { joinOnly?: boolean }) {
             <input id="joinCode" className="mono" placeholder="7-guitar-orbit-velvet" value={code} onChange={(e) => setCode(e.target.value)} autoFocus={!(joinOnly && sent)} autoCapitalize="none" autoComplete="off" spellCheck={false} />
             <label htmlFor="devName2">This device's name</label>
             <input id="devName2" value={devName} onChange={(e) => setDevName(e.target.value)} maxLength={64} />
-            {busy && <p className="muted small" role="status">{busy}</p>}
+            {busy && (
+              <p className="muted small" role="status">
+                {busy}
+                {myKey && (
+                  <>
+                    {" "}It shows this device's key: <span className="mono">{myKey}</span>.
+                  </>
+                )}
+              </p>
+            )}
             {err && <p className="err">{err}</p>}
             <Buttons>
               {!joinOnly && (
@@ -447,8 +466,8 @@ function MakeSystem({ joinOnly = false }: { joinOnly?: boolean }) {
 
 /**
  * Add a device's way in: one link (the system's own address with the code
- * in the fragment, which no server sees), its QR, and the address and the
- * code apart for typing. The same on every page: the system's address
+ * in the fragment, which no server sees), its QR (marked scan=1: it joins
+ * without the Join press), and the address and the code apart for typing. The same on every page: the system's address
  * comes from its label and its relay (systemAt), not from this page's. The
  * code works once, briefly, and the person approves the device here when
  * it arrives.
@@ -458,6 +477,7 @@ export function DeviceLink({ code }: { code: string }) {
   const relay = app.useHostless((s) => s.sys?.relay ?? "");
   const origin = systemAt(label, relay);
   const link = origin ? joinLink(origin, code) : "";
+  const scan = origin ? joinLink(origin, code, true) : ""; // the QR's: joins at once
   const [copied, setCopied] = useState(false);
   if (!link)
     return (
@@ -490,7 +510,7 @@ export function DeviceLink({ code }: { code: string }) {
           {copied ? "Copied" : "Copy the link"}
         </button>
       </Buttons>
-      <div className="sysQR" aria-label="The link's QR code" dangerouslySetInnerHTML={{ __html: renderSVG(link, { ecc: "M", border: 2 }) }} />
+      <div className="sysQR" aria-label="The link's QR code" dangerouslySetInnerHTML={{ __html: renderSVG(scan, { ecc: "M", border: 2 }) }} />
       <p className="small">Or open the address and type the code:</p>
       <p className="sysPlain mono" aria-label="The address to open">
         {origin}
@@ -822,6 +842,11 @@ function AddByCode({ kind, close, replaces }: { kind: "host" | "device"; close: 
   const [round, setRound] = useState(0);
   const live = useRef(true);
   const hosts = app.useHostless((s) => s.hosts);
+  const [arrival, setArrival] = useState(""); // the arrival's key (keyPrint), to match on the new device
+  useEffect(() => {
+    setArrival("");
+    if (pending?.hello.sign) void keyPrint(fromB64(pending.hello.sign)).then((k) => live.current && setArrival(k));
+  }, [pending]);
 
   useEffect(() => {
     live.current = true;
@@ -941,6 +966,11 @@ function AddByCode({ kind, close, replaces }: { kind: "host" | "device"; close: 
           <p>
             {pending.hello.kind === "host" ? "Host" : "Device"} <strong>{pending.hello.name}</strong> wants to join <strong>{app.get().sys?.name}</strong>.
           </p>
+          {pending.hello.kind === "device" && arrival && (
+            <p className="small">
+              Its key: <span className="mono">{arrival}</span>. The new device shows the same; if not, refuse it.
+            </p>
+          )}
         </Approve>
       )}
       {(phase === "confirm" || phase === "working") && pending && pending.first && (

@@ -184,12 +184,21 @@ export function joinCode(s: string): string | null {
 /**
  * The link Add a device offers: the system's own origin with the code in
  * the fragment (#join=), which the browser never sends to a server; the
- * origin takes it from the address at once (takeJoin).
+ * origin takes it from the address at once (takeJoin). scan: the QR's
+ * link, with &scan=1, which joins without the Join press; the link shown
+ * and copied has none, since a mail or chat scanner may open it
+ * (docs/relay.md "Joining a device: who sends what").
  */
-export function joinLink(origin: string, code: string): string {
+export function joinLink(origin: string, code: string, scan = false): string {
   const c = joinCode(code);
   if (!c || !labelOf(origin)) throw new Error("not a system's address and code");
-  return `${new URL(origin).origin}/#join=${c}`;
+  return `${new URL(origin).origin}/#join=${c}${scan ? "&scan=1" : ""}`;
+}
+
+/** A join code this page was sent, and whether it came by the QR (joins at once). */
+export interface SentJoin {
+  code: string;
+  scan: boolean;
 }
 
 /**
@@ -197,12 +206,13 @@ export function joinLink(origin: string, code: string): string {
  * at once whatever it is (a code joins only at its system's origin, which
  * checks the label: relay/flows.ts joinAsDevice); null when none.
  */
-export function takeJoin(hash = location.hash): string | null {
+export function takeJoin(hash = location.hash): SentJoin | null {
   const p = new URLSearchParams(hash.replace(/^#/, ""));
   const c = p.get("join");
   if (c === null) return null;
   if (typeof history !== "undefined") history.replaceState(null, "", location.pathname + location.search);
-  return joinCode(c);
+  const code = joinCode(c);
+  return code ? { code, scan: p.get("scan") === "1" } : null;
 }
 
 /**

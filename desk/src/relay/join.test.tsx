@@ -21,6 +21,7 @@ const HERE = "8d69f274fbd881fa6e81809919718729"; // this page's system (corp)
 const OTHER = "0123456789abcdef0123456789abcdef"; // the personal one, under another apex
 const OTHER_URL = `https://${OTHER}.beta.dun.example`;
 const CODE = "7-guitar-orbit-velvet";
+const ARRIVAL = new Uint8Array(32).fill(3); // the arriving device's key
 
 // ---- the relay's pairing: a code issued, a claim made (each test drives it)
 
@@ -53,7 +54,7 @@ vi.mock("./flows", async (orig) => {
     ...real,
     issuerPending: (...a: any[]) =>
       fakeIssuer
-        ? Promise.resolve({ hello: { t: "hello", kind: "device", name: "Chrome at work", sign: "", dh: "", label: HERE }, first: false, ask: () => ({ op: "add", kind: "device", key: "a2V5", dh: "ZGg=", name: "Chrome at work" }), admit: async () => {}, refuse: async () => {} })
+        ? Promise.resolve({ hello: { t: "hello", kind: "device", name: "Chrome at work", sign: btoa(String.fromCharCode(...ARRIVAL)), dh: "", label: HERE }, first: false, ask: () => ({ op: "add", kind: "device", key: "a2V5", dh: "ZGg=", name: "Chrome at work" }), admit: async () => {}, refuse: async () => {} })
         : real.issuerPending(...a),
     joinAsDevice: (...a: any[]) => {
       if (!fakeIssuer) return real.joinAsDevice(...a);
@@ -65,7 +66,7 @@ vi.mock("./flows", async (orig) => {
 
 const app = await import("./app");
 const flows = await import("./flows");
-const { relaySystemID } = await import("./system");
+const { keyPrint, relaySystemID } = await import("./system");
 const { generate } = await import("./devkey");
 const { scanOrigin } = await import("./isolation");
 const { Dialogs, Onboard } = await import("./ui");
@@ -166,13 +167,14 @@ describe("Add a device: one link, its QR, and the address and code apart", () =>
     expect(() => systems.joinLink(location.origin, "guitar-orbit")).toThrow();
   });
 
-  it("shows the link, the QR of exactly that link, the address and the code; then the device asks to be approved here", async () => {
+  it("shows the link, the QR of that link marked scan, the address and the code; then the device asks to be approved here, its key shown", async () => {
     app.openDialog({ kind: "addDevice" });
     await shown(<Dialogs />);
     const link = `https://${HERE}.corp.example/#join=${CODE}`;
     expect(el.querySelector('[aria-label="The link to open"]')!.textContent).toBe(link);
     const qr = (html: string) => /<path[^>]* d="([^"]+)"/.exec(html)![1];
-    expect(qr(el.querySelector('[aria-label="The link\'s QR code"]')!.innerHTML)).toBe(qr(renderSVG(link, { ecc: "M", border: 2 })));
+    // The QR's link joins at once (scan=1); the link shown and copied, which a mail or chat scanner may open, does not.
+    expect(qr(el.querySelector('[aria-label="The link\'s QR code"]')!.innerHTML)).toBe(qr(renderSVG(`${link}&scan=1`, { ecc: "M", border: 2 })));
     expect(el.querySelector('[aria-label="The address to open"]')!.textContent).toBe(location.origin);
     expect(el.querySelector('[aria-label="The code"]')!.textContent).toBe(CODE);
     expect(el.textContent).toContain("The code works once and expires in");
@@ -184,6 +186,7 @@ describe("Add a device: one link, its QR, and the address and code apart", () =>
     await vi.waitFor(async () => {
       await act(async () => {});
       expect(el.textContent).toContain("Chrome at work wants to join Work");
+      expect(el.textContent).toContain(`Its key: ${await keyPrint(ARRIVAL)}. The new device shows the same`);
     });
     expect(button("Refuse")).toBeTruthy();
     expect([...el.querySelectorAll("button")].some((b) => b.textContent?.trim() === "Add the device")).toBe(true);
@@ -199,7 +202,7 @@ describe("the system's origin, opened with the link", () => {
     history.replaceState(null, "", `/#join=${CODE}`);
     expect(location.hash).toBe(`#join=${CODE}`);
     const c = systems.takeJoin();
-    expect(c).toBe(CODE);
+    expect(c).toEqual({ code: CODE, scan: false });
     expect(location.hash).toBe("");
     expect(location.href).toBe(`https://${HERE}.corp.example/`);
     expect(history.length).toBe(before); // replaced, not pushed: no entry keeps it
@@ -224,6 +227,41 @@ describe("the system's origin, opened with the link", () => {
     expect(joins.map((j) => j[1])).toEqual([HERE]);
     expect(app.get().join).toBeNull(); // used once
     await codeNowhere();
+  });
+
+  it("from the QR (scan=1) joins at once, no Join press, and shows this device's key to match", async () => {
+    history.replaceState(null, "", `/#join=${CODE}&scan=1`);
+    const c = systems.takeJoin();
+    expect(c).toEqual({ code: CODE, scan: true });
+    expect(location.hash).toBe("");
+    app.testSet({ sys: null, phase: "setup", join: c });
+    fakeIssuer = true;
+    await shown(<Onboard />);
+    expect(claims).toEqual([[location.origin, { nameplate: 7, words: ["guitar", "orbit", "velvet"], code: CODE }]]);
+    expect(joins.map((j) => j[1])).toEqual([HERE]);
+    expect(app.get().join).toBeNull();
+    const mine = await keyPrint((await app.deviceKeys()).sign.pub);
+    expect(mine).toMatch(/^[0-9a-f]{4} [0-9a-f]{4} [0-9a-f]{4} [0-9a-f]{4}$/);
+    expect(el.querySelector('[role="status"]')!.textContent).toBe(`Approve this device on the other one. It shows this device's key: ${mine}.`);
+    await codeNowhere();
+  });
+
+  it("the copied link, without scan, waits for the Join press", async () => {
+    history.replaceState(null, "", `/#join=${CODE}`);
+    app.testSet({ sys: null, phase: "setup", join: systems.takeJoin() });
+    fakeIssuer = true;
+    await shown(<Onboard />);
+    expect(claims).toEqual([]);
+    expect(joins).toEqual([]);
+    expect(button("Join")).toBeTruthy();
+  });
+
+  it("a pasted link marked scan goes on without it: a pasted code keeps the Join press", () => {
+    const got = systems.parseJoin(`${OTHER_URL}/#join=${CODE}&scan=1`);
+    expect(got).toEqual({ url: OTHER_URL, code: CODE });
+    const to: string[] = [];
+    systems.joinAt("Personal", OTHER_URL, CODE, (h) => to.push(h));
+    expect(to).toEqual([`${OTHER_URL}/#join=${CODE}`]);
   });
 });
 

@@ -151,6 +151,16 @@ export async function mailboxID(signPub: Uint8Array): Promise<string> {
   return hex((await sha256(utf8("dun-mailbox-v1\n"), signPub)).subarray(0, 16));
 }
 
+/**
+ * A member's key as the person compares it on two screens: its id's
+ * (mailboxID, acpsys.HostID) first 16 hex, in fours. A joining device
+ * shows its own; the device approving it shows the arrival's
+ * (docs/relay.md "Joining a device: who sends what").
+ */
+export async function keyPrint(signPub: Uint8Array): Promise<string> {
+  return (await mailboxID(signPub)).slice(0, 16).replace(/(.{4})(?!$)/g, "$1 ");
+}
+
 /** The id an invite-only relay knows a system by (internal/acpsys.RelaySystemID); `system` is the entries' base64 system id. */
 export async function relaySystemID(system: string): Promise<string> {
   return hex((await sha256(utf8("dun-relay-system-v1\n"), fromB64(system))).subarray(0, 16));

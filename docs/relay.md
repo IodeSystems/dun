@@ -699,7 +699,7 @@ A change (`acpsys.Change`) is
 | `POST /_sys/draft` | `{op, kind?, key?, dh?, name?, subject?, value?}`: op add, remove, rename, set, offer, withdraw | `{change, signed_bytes, summary}`: the change unsigned, its parents this host's heads, `by` this device; sign `signed_bytes` with the device's Ed25519 key into `sig` |
 | `POST /_sys/revoke` | `{key}` | a draft of the removal (kind and name filled in) |
 | `POST /_sys/rename` | `{key?, name}` (no key: the system) | a draft of the rename |
-| `POST /_sys/propose` | `{change}` signed | `{hash, summary, fate, needs, challenge?, credential?, expires}`: `needs` ["totp"] or ["totp","passkey"]; a passkey approval signs `challenge` with the credential `credential`; it waits 5 minutes. A change the log has already answers its fate with `needs` empty |
+| `POST /_sys/propose` | `{change}` signed | `{hash, summary, fate, needs, challenge?, credential?, expires}`: `needs` ["totp"] or ["totp","passkey"]; a passkey approval signs `challenge` with the credential `credential`: the change's hash (32 bytes) then 16 random ones, so the assertion names the change it approves (a host before 2026-12-28 gives 32 random bytes); it waits 5 minutes. A change the log has already answers its fate with `needs` empty |
 | `POST /_sys/approve` | `{hash, totp}` or `{hash, passkey: {credential_id, client_data_json, authenticator_data, signature}}` | `{hash, summary, method, fate, totp_secret?}`; the host gossips it on. `totp_secret` (base64) only when the change added a host and applied: the desk hands it to the new host in the pairing's `Join` (a host keeps the system's secret; nothing else gives it to a later host). It is never in the host's recorded answer or log |
 | `POST /_sys/challenge` | `{purpose}`: unlock or register | `{challenge, rp}`: `rp` the relying party ids this system's passkeys may have (use the one that is the page's hostname) |
 | `POST /_sys/passkey/register` | `{client_data_json, attestation_object}` from `navigator.credentials.create()` over a register challenge (user verification required) | `{subject, value}`: then draft `{op: "set", subject, value}`, sign, propose, approve with the code |
@@ -780,7 +780,7 @@ The system's origin, opened with it, takes the code from the address
 before anything else runs (`main.tsx`, `takeJoin`: `history.replaceState`,
 so no history entry keeps it; a `#join=` is dropped wherever the page
 is), holds it in memory (`app.ts join`), and shows Join this system with
-the code filled and Join focused; joining uses it once. The issuing
+the code filled and Join focused (from the QR it joins at once: "Joining a device: who sends what" below); joining uses it once. The issuing
 device still approves the newcomer ("Device … wants to join …", Approve
 with the authenticator or a passkey, Refuse on the left), and both sides
 still check the label. **Join one I have** (the switcher's Add a
@@ -810,6 +810,85 @@ system's address." It does not ask the relay which system a nameplate is
 for: nameplates are small numbers in sequence, so such a lookup would
 list the labels of every system pairing now to anyone who counts, and
 it would send a part of the code from another origin.
+
+**Joining a device: who sends what, and what each step proves** (2026-12-28).
+
+Carl: join as soon as the scan opens the page, and approve on the device
+already in with one passkey tap. Flow F18 (pairing); tenet 2 (judgment
+only: the approval is the one step that needs the person).
+
+D1 is a device in the system, D2 the new one, H a host of the system, R
+the relay. **Before:**
+
+1. D1, Add a device: R gives a nameplate N (an invite-only relay first
+   has D1 sign a nonce). D1 shows `<origin>/#join=N-w-w-w`, its QR, and
+   the address and the code apart.
+2. D2 opens the link (scanned, copied or typed). `takeJoin` takes the
+   code from the fragment before anything runs (`replaceState`). The Join
+   form opens with the code filled; the person presses Join.
+3. D2 claims N at its origin's R; D1 and D2 run CPace keyed by the code;
+   under its key D2 sends hello: kind device, name, Ed25519 and X25519
+   public keys, its page's label.
+4. D1 refuses a label that is not the system's, or keys already in it;
+   else shows "Device <name> wants to join <system>", Refuse left, Add
+   the device right.
+5. D1 drafts `add device <keys> <name>` at H, checks the draft says
+   that (`draftSays`), signs, proposes. H answers the hash and a challenge
+   (32 random bytes) it keeps with that proposal.
+6. The person approves at D1: the passkey where D1 has one (built
+   2026-12-18, "Passkey first"), else the authenticator's 6-digit code.
+7. H checks it, adds the entry, gossips it. D1 sends D2 `join` (the log,
+   the relay, the members); D2 checks it is a member and the label, and
+   answers `done`.
+
+What each step gives, and against what:
+
+| | Property | Against |
+| --- | --- | --- |
+| P1 (1, 2) | The code is only in the fragment: never sent to a server, out of the address before anything runs | the relay, a server log, the page's history entry |
+| P2 (3) | CPace: one online guess per code, nothing to test offline; spent on its first claim; 5 minutes | the relay, someone watching the wire |
+| P3 (3, 4, 7) | Both sides check the label | a code typed at another system's address |
+| P4 (4, 6) | The person sees the arrival on a device already in and approves it | a code shoulder-surfed, or a QR photographed and opened elsewhere: the stranger waits for a person who expects one device, and the person's own device's claim fails ("used") |
+| P5 (6) | The approval is the authenticator's code or the passkey with user verification | a stolen, unlocked D1: its device key alone changes nothing |
+| P6 (5, 6, 7) | The approval is for this newcomer: the change carries the keys D2 sent under CPace, D1 signs it, H spends the approval only on that proposal | an approval moved to another device's addition |
+| P7 (2) | D2 makes no key and claims nothing until the person on D2 asks | a forwarded link opened by a mail or chat scanner that runs pages: it would claim the code, the person's device would fail, and D1 would show a stranger named like a browser |
+
+The 6-digit code proves P5 only: whoever approves holds the
+authenticator. It says nothing about which device arrived; P4 and P6 do
+that. A passkey gives P5 as well (the decision of 2026-12-18), and is
+bound to this system's address, which a typed code is not.
+
+**After** (the diff):
+
+- 1: the QR's link is `<origin>/#join=N-w-w-w&scan=1`. The link shown
+  and copied stays without `scan`.
+- 2: opened with `scan=1`, D2 joins at once under its browser's name
+  (Rename in Devices later). Without it (the copied link, a typed or
+  pasted code, Join one I have's hand-off, which never carries `scan`)
+  the Join press stays.
+- 3: while it waits, D2 shows its key: "Approve this device on the
+  other one. It shows this device's key: `ab12 cd34 ef56 7890`." The key
+  is its id's first 16 hex (`keyPrint`: the mailbox id, `HostID` in Go).
+- 4: D1 shows the arrival's key the same way under its name.
+- 5: the challenge is the change's hash then 16 random bytes. D1 checks
+  the hash H gave is SHA-256 of what D1 signed, and that the challenge
+  begins with it, before it asks for the passkey. A host before this
+  gives 32 random bytes: taken, the binding at the host only, as before.
+- 6: unchanged. One tap where D1 has a passkey; the code where it has
+  none, and as the fallback.
+
+| | After |
+| --- | --- |
+| P1, P2, P3, P5 | unchanged |
+| P4 | kept, and the person can match the key on both screens |
+| P6 | kept; the passkey's signed client data now names the change, so the approval in the log is evidence by itself |
+| P7 | kept for every path a scanner reads (the copied link); the QR goes from D1's screen to the person's own camera |
+
+One consequence, accepted: a page can send a browser to an address with
+`scan=1` and so have it join with no press. Only a system whose code the
+page has: its own. That system is another origin, so nothing of the
+person's systems is there or reachable, and it joins only when that
+system's owner approves. The press guarded nothing of the person's.
 
 **The lock.** States (`app.ts HostlessState.lock.state`): `fresh` (made or
 joined in this tab: open until a reload), `locked`, `unlocking`, `open`,

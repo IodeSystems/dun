@@ -327,6 +327,14 @@ func TestHostPasskeyAndUnlock(t *testing.T) {
 	if err != nil || len(p.Needs) != 2 || !bytes.Equal(p.Credential, key.ID) {
 		t.Fatalf("propose: %+v %v", p, err)
 	}
+	// The challenge names the change: its hash, then 16 random bytes.
+	if len(p.Challenge) != len(p.Hash)+16 || !bytes.Equal(p.Challenge[:len(p.Hash)], p.Hash) || !bytes.Equal(p.Hash, ch.Hash()) {
+		t.Fatalf("the challenge %x does not begin with the change's hash %x", p.Challenge, p.Hash)
+	}
+	// An assertion over the hash alone (no random part) is not this proposal's.
+	if _, err := h.Approve(ApproveRequest{Hash: p.Hash, Passkey: ptr(key.Get(p.Hash, origin))}, dh); err == nil {
+		t.Fatal("an assertion over another challenge approved")
+	}
 	// From another system's origin: refused.
 	other := "http://" + sysorigin.Label([]byte("another system id")) + ".localhost:7477"
 	if _, err := h.Approve(ApproveRequest{Hash: p.Hash, Passkey: ptr(key.Get(p.Challenge, other))}, dh); err == nil {

@@ -9,9 +9,9 @@
 // so one system's host or proposal cannot be handed to another's call
 // (sysscope.ts).
 
-import { b64, fromB64, type Bytes } from "./bytes";
+import { b64, equal, fromB64, type Bytes } from "./bytes";
 import type { SignKey } from "./devkey";
-import { draftSays, type Ask, type Change, type LogCopy } from "./log";
+import { changeHash, draftSays, type Ask, type Change, type LogCopy } from "./log";
 import { own, scope, type Scoped, type Sys } from "./sysscope";
 
 /** A host's answer: its status and its JSON. */
@@ -174,7 +174,26 @@ export async function propose<S>(sys: Sys<S>, h: Scoped<S, HostLink>, ask: Ask, 
   if (why) throw new Error(`${h.name}'s draft was refused here: ${why}`);
   const signed: Change = { ...d.change, sig: b64(await key.sign(fromB64(d.signed_bytes))) };
   const p = await ok<S, Omit<Proposal, "at">>(sys, h, "/_sys/propose", { change: signed });
+  const why2 = proposalSays(p, await changeHash(signed));
+  if (why2) throw new Error(`${h.name}'s proposal was refused here: ${why2}`);
   return scope(sys, { ...p, at: h.mailbox });
+}
+
+/**
+ * Whether a host's proposal is the change this device signed (hash its
+ * hash): the hash it names, and a passkey challenge that begins with it
+ * (the hash, then 16 random bytes), so the tap approves exactly this
+ * change. A challenge of 32 bytes is an older host's, all random: taken,
+ * bound at the host only (docs/relay.md "Joining a device: who sends
+ * what"). null when it is; else why not.
+ */
+export function proposalSays(p: { hash: string; challenge?: string; needs: string[] }, hash: Uint8Array): string | null {
+  if (!equal(fromB64(p.hash), hash)) return "it names another change than the one signed here";
+  if (!p.needs.length || !p.challenge) return null;
+  const c = fromB64(p.challenge);
+  if (c.length === 32) return null;
+  if (c.length !== hash.length + 16 || !equal(c.subarray(0, hash.length), hash)) return "its passkey challenge is not for this change";
+  return null;
 }
 
 /** Approves p at the host it waits at. */

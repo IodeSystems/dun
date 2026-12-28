@@ -8,7 +8,7 @@
 import { describe, expect, it } from "vitest";
 import { b64, fromB64 } from "./bytes";
 import { generate } from "./devkey";
-import { changeSignedBytes, type Ask, type Change } from "./log";
+import { changeHash, changeSignedBytes, type Ask, type Change } from "./log";
 import { approve, propose, SysError, type Answer, type HostLink } from "./syscalls";
 import { scope, withSystem, own } from "./sysscope";
 
@@ -16,7 +16,7 @@ const SYSTEM = b64(Uint8Array.from({ length: 16 }, (_, i) => i));
 const CODE = "123456";
 
 /** A stand-in host: drafts the change asked for (tamper changes it first), holds the proposal, approves with CODE. */
-function host(name: string, mailbox: string, tamper?: (c: Change) => Change) {
+function host(name: string, mailbox: string, tamper?: (c: Change) => Change, proposal?: (hash: Uint8Array) => Record<string, unknown>) {
   const calls: { path: string; body: any }[] = [];
   const held = new Map<string, Change>();
   let me = "";
@@ -34,9 +34,10 @@ function host(name: string, mailbox: string, tamper?: (c: Change) => Change) {
         return { status: 200, body: { change: c, signed_bytes: b64(changeSignedBytes(c)), summary: `${c.op} ${c.key ?? c.name ?? ""}` } };
       }
       if (path === "/_sys/propose") {
-        const hash = b64(Uint8Array.from({ length: 32 }, () => held.size + 1));
+        const sum = await changeHash(b.change);
+        const hash = b64(sum);
         held.set(hash, b.change);
-        return { status: 200, body: { hash, summary: "the change", fate: { status: "waiting" }, needs: ["totp"] } };
+        return { status: 200, body: { hash, summary: "the change", fate: { status: "waiting" }, needs: ["totp"], ...proposal?.(sum) } };
       }
       if (path === "/_sys/approve") {
         if (!held.has(b.hash)) return { status: 410, body: { error: "no such proposal (expired?)" } };
@@ -129,4 +130,25 @@ describe("a change, drafted at a host and approved there", () => {
       await expect(approve(sys, scope(sys, h.link), p as never, { totp: CODE })).rejects.toThrow(/another system/);
     });
   });
+});
+
+describe("a passkey tap approves exactly the change signed here", () => {
+  const rnd = (n: number, v: number) => new Uint8Array(n).fill(v);
+  const cat = (a: Uint8Array, b: Uint8Array) => Uint8Array.from([...a, ...b]);
+  const cases: [string, (hash: Uint8Array) => Record<string, unknown>, RegExp | null][] = [
+    ["the hash, then 16 random bytes", (h) => ({ needs: ["totp", "passkey"], challenge: b64(cat(h, rnd(16, 5))) }), null],
+    ["an older host's 32 random bytes", () => ({ needs: ["totp", "passkey"], challenge: b64(rnd(32, 5)) }), null],
+    ["another change's hash in the challenge", () => ({ needs: ["totp", "passkey"], challenge: b64(cat(rnd(32, 1), rnd(16, 5))) }), /passkey challenge is not for this change/],
+    ["a challenge of another length", (h) => ({ needs: ["totp", "passkey"], challenge: b64(cat(h, rnd(8, 5))) }), /passkey challenge is not for this change/],
+    ["another change's hash", () => ({ hash: b64(rnd(32, 1)) }), /names another change/],
+  ];
+  for (const [what, answer, refused] of cases)
+    it(`${refused ? "refuses" : "takes"} ${what}`, async () => {
+      const { keys } = await generate();
+      const h = host("desktop", "mb", undefined, answer);
+      h.setMe(b64(keys.sign.pub));
+      const got = await withSystem("aaaa", (sys) => propose(sys, scope(sys, h.link), { op: "add", kind: "device", key: b64(rnd(32, 3)), dh: b64(rnd(32, 4)), name: "phone" }, SYSTEM, keys.sign).then(() => null, (e: Error) => e));
+      if (refused) expect(got?.message).toMatch(refused);
+      else expect(got).toBeNull();
+    });
 });
