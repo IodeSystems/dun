@@ -1,0 +1,388 @@
+name: session-history
+kind: structure
+title: "A session's history: today's pieces, and one append-only record in dun (increments 0 to 4)"
+summary: >-
+  Where a dun session's history lives today, and who stitches it. dun's
+  store is the model's context: a fold, a recap, a rehead or a clip changes
+  or removes entries, and each keeps what it took in a file of its own
+  (cleared transcripts, recapN and reheadN sidecars, the folds' text, clip
+  files). dund's snapshot reads the transcript alone. The bridge replays the
+  snapshot's items. The gateway keeps its own log of what desks were sent,
+  splices it above dun's replay after a reload (earlier.go, a guess at one
+  entry both have), and pages it to the desk (_dun/session_window). The
+  change (Carl 2026-12-28, "sure", after the architecture review): dun owns
+  a session's full history as one append-only record, <id>.record.jsonl,
+  written when an entry enters the store. 0: this graph and the docs. 1: the
+  record written, seeded and reconciled, nothing reads it. 2: dund's
+  snapshot keeps its span and gives the record's originals; dund's
+  history_page pages older entries by record seq. 3: the bridge puts the
+  record seq on each update and says so in its capabilities; the gateway,
+  for an agent that says so, pages from dun. 4: the splice goes; for dun
+  sessions the gateway log is a cache.
+
+nodes:
+  # ---- the engine (internal/harness)
+  - id: store
+    kind: store
+    status: changed
+    phase: "1"
+    group: "dun engine"
+    title: "sessionStore: the model's context, mirrored to <id>.jsonl"
+    summary: >-
+      The entries the model is sent. An entry at the end is one appended
+      line (appendLocked); any other change (a fold, a recap, a drop, an
+      edit in place, Reset) rewrites the file (flushLocked). Every line goes
+      through encodeLocked: content over 8 KiB as a blob ref, media as refs.
+      Phase 1: every path that adds to entries (Append, publish,
+      appendSilent, recap, Compact's marker, reRoot's marker) also appends
+      that entry's line to the record through one helper (enterLocked);
+      dropEntry appends a tombstone, Reset a cleared line. Edits in place
+      (rehead, clip, setText) do not touch the record.
+    source:
+      - {file: internal/harness/store.go, symbol: sessionStore}
+      - {file: internal/harness/store.go, symbol: openSessionStore}
+      - {file: internal/harness/store.go, symbol: appendLocked}
+      - {file: internal/harness/store.go, symbol: flushLocked}
+      - {file: internal/harness/store.go, symbol: encodeLocked}
+      - {file: internal/harness/store.go, symbol: recap}
+      - {file: internal/harness/store.go, symbol: Compact}
+      - {file: internal/harness/store.go, symbol: reRoot}
+      - {file: internal/harness/store.go, symbol: replaceContents}
+      - {file: internal/harness/store.go, symbol: dropEntry}
+      - {file: internal/harness/store.go, symbol: Reset}
+    artifacts:
+      - {type: doc, target: "docs/compaction.md#what-shrinks-context-today", title: "docs/compaction.md: What shrinks context today",
+         relevance: "every operation that removes or rewrites entries in the store", implies: "the store cannot be the history: each of them is a place history leaves it"}
+      - {type: decision, target: "docs/decisions.md#dun-owns-a-sessions-full-history-one-append-only-record-carl-2026-12-28", title: "dun owns a session's full history: one append-only record",
+         relevance: "the store gets one append point that also writes the record", implies: "a path that adds to entries and skips the helper is a hole in the record; the tests check each path"}
+  - id: cleared
+    kind: store
+    status: current
+    group: "dun engine"
+    title: "/clear: <id>.cleared.<time>.jsonl"
+    summary: "Reset renames the transcript aside and starts an empty one under the same id. The cleared file is never read again by the engine; SessionAsked reads it for 'was this session used'."
+    source:
+      - {file: internal/harness/harness.go, symbol: Reset}
+      - {file: internal/harness/store.go, symbol: clearedPath}
+    artifacts:
+      - {type: doc, target: "docs/conversation-scoping.md#2-session-keyed-state-all-of-it-as-found", title: "docs/conversation-scoping.md §2",
+         relevance: "lists the cleared transcripts and the archives as session-keyed files", implies: "the record continues under the same id across a clear, with a cleared line where it happened"}
+  - id: recapArchive
+    kind: service
+    status: current
+    group: "dun engine"
+    title: "recap: whole entries to <id>.recapN.jsonl"
+    summary: "The model's recap moves a span's entries to a sidecar, puts one assistant entry in their place, and a citation (kindRecap) naming the sidecar. The citation stays in the transcript (Context leaves it out, so no fold takes it): it places the sidecar."
+    source:
+      - {file: internal/harness/recap.go, symbol: applyRecapText}
+      - {file: internal/harness/recap.go, symbol: nextRecapFile}
+      - {file: internal/harness/recap.go, symbol: writeSidecar}
+    artifacts:
+      - {type: code, target: "internal/harness/recap.go#applyRecapText", title: "applyRecapText",
+         relevance: "writes the sidecar, then the store's recap", implies: "the seed puts a sidecar's entries just before its replacement, found by the citation"}
+  - id: reheadArchive
+    kind: service
+    status: current
+    group: "dun engine"
+    title: "rehead: originals to <id>.reheadN.jsonl, stubs in place"
+    summary: "A read superseded by a later read of the same target is stubbed in place (replaceContents); its original goes to a sidecar. The stub names the sidecar; the entry keeps its id."
+    source:
+      - {file: internal/harness/rehead.go, symbol: restubReads}
+      - {file: internal/harness/rehead.go, symbol: nextSidecar}
+    artifacts:
+      - {type: code, target: "internal/harness/rehead.go#restubReads", title: "restubReads",
+         relevance: "an edit in place, its original kept by id", implies: "the seed swaps a stub for its original by id; the live record never sees the stub"}
+  - id: clip
+    kind: service
+    status: current
+    group: "dun engine"
+    title: "clip: an oversized entry cut in place, whole text to a clip file"
+    summary: "clipOversized saves the whole text (clip-<id>.txt, the session's isolation tmp) and cuts the entry in place; the cut text names the file."
+    source:
+      - {file: internal/harness/foldclip.go, symbol: clipOversized}
+    artifacts:
+      - {type: code, target: "internal/harness/foldclip.go#clipOversized", title: "clipOversized",
+         relevance: "another edit in place", implies: "the seed writes the clipped text (the clip file is tmp, not the session's); live, the record keeps the whole entry"}
+  - id: fold
+    kind: service
+    status: current
+    group: "dun engine"
+    title: "fold and rescue: entries gone, the span as text in <id>.folds/<key>.md"
+    summary: "The Shaper's fold (Compact, marker at the end) and the rescue's reRoot (marker at the front) remove entries for one KindCompaction marker. The span survives only as text: agentkit's PutSpan writes fold-<marker id> to the folds directory when a dund link is on."
+    source:
+      - {file: internal/harness/rescue.go, symbol: foldHistory}
+      - {file: internal/harness/shaping.go, text: "h.shaper.Compact(ctx, h.cacheSessionID())"}
+      - {file: internal/harness/sessionindex_dund.go, symbol: foldsDir}
+    artifacts:
+      - {type: doc, target: "docs/compaction.md#what-shrinks-context-today", title: "docs/compaction.md",
+         relevance: "the fold is the operation that destroys entries", implies: "a seed or a reconcile meets a fold it did not see as a gap line naming the fold file"}
+  - id: sessionHistory
+    kind: service
+    status: current
+    group: "dun engine"
+    title: "SessionHistory: the transcript as history items"
+    summary: "Opens the transcript (openSessionStore) and makes history items: what dund's snapshot carries. Stubs, clips and fold markers as they are; no archive is read."
+    source:
+      - {file: internal/harness/turn.go, symbol: SessionHistory}
+    artifacts:
+      - {type: doc, target: "docs/session-events.md#snapshots-and-reconnects", title: "docs/session-events.md: Snapshots and reconnects",
+         relevance: "the snapshot's items are this", implies: "phase 2 keeps the span (what the transcript has) and swaps in the record's originals"}
+  - id: logEntries
+    kind: service
+    status: current
+    group: "dun engine"
+    title: "logEntries: the transcript plus the recap archives, by time"
+    summary: "/session-review's log: the transcript and every recapN sidecar, sorted by CreatedAt, each id once. Rehead originals, cleared transcripts and folds are not in it: each archive needs a rule of its own."
+    source:
+      - {file: internal/harness/transcript.go, symbol: logEntries}
+    artifacts:
+      - {type: decision, target: "docs/decisions.md#dun-owns-a-sessions-full-history-one-append-only-record-carl-2026-12-28", title: "dun owns a session's full history",
+         relevance: "the one stitcher today, and it reads one archive kind of four", implies: "stitching archives is a rule per archive kind, and they nest (a recap of a stub); the record replaces the stitching"}
+  - id: record
+    kind: store
+    status: added
+    phase: "1"
+    group: "dun engine"
+    title: "The record: <id>.record.jsonl, append-only"
+    summary: >-
+      One line per entry as it entered the store, the transcript's bytes
+      (encodeLocked), and mark lines: drop (dropEntry), cleared (Reset), gap
+      (a fold the record did not see), and a segment head with its first
+      seq. Segments of 16 MiB: the live one is <id>.record.jsonl, the older
+      ones <id>.record.N.jsonl; past 64 MiB the oldest whole segment goes
+      and the reader says where history now starts. A torn last line is
+      dropped on read and cut off at the engine's open. Only the engine
+      writes it; old engines skip dotted names; /close removes it.
+    artifacts:
+      - {type: decision, target: "docs/decisions.md#dun-owns-a-sessions-full-history-one-append-only-record-carl-2026-12-28", title: "dun owns a session's full history",
+         relevance: "the decision this node is", implies: "nothing reads it until phase 2; phase 1 is proven by the file alone"}
+  - id: seed
+    kind: service
+    status: added
+    phase: "1"
+    group: "dun engine"
+    title: "Seed and reconcile at the engine's open"
+    summary: >-
+      First open of a session with no record: the cleared transcripts by
+      time, each followed by its cleared line, then the transcript; a recap
+      citation places its sidecar's entries before the replacement; a rehead
+      stub is swapped for its original by id; a fold marker gets a gap line
+      naming its fold file. Every later open reconciles: an entry of the
+      transcript (or of a cleared file with no cleared line) the record does
+      not have, by id, is appended the same way: what an older engine wrote
+      after a rollback.
+    artifacts:
+      - {type: decision, target: "docs/decisions.md#dun-owns-a-sessions-full-history-one-append-only-record-carl-2026-12-28", title: "dun owns a session's full history",
+         relevance: "working system at every step: an old engine beside a record", implies: "an old engine's writes reach the record at the next new open; a fold it made is a gap, never a guess"}
+
+  # ---- dund
+  - id: historyAt
+    kind: service
+    status: changed
+    phase: "2"
+    group: dund
+    title: "historyAt: the snapshot's items and the log's seq"
+    summary: "Reads SessionHistory and the log's last seq until they agree; the snapshot carries them (proto.Snapshot). Phase 2: the span is unchanged (what the transcript holds), each item's text is the record's original (no stub, no clip)."
+    source:
+      - {file: internal/dund/session.go, symbol: historyAt}
+      - {file: internal/dund/session.go, symbol: afterSnapshot}
+    artifacts:
+      - {type: doc, target: "docs/sessions-and-dund.md#seq-snapshot-restart", title: "docs/sessions-and-dund.md: seq, snapshot, restart",
+         relevance: "a snapshot replaces the scrollback", implies: "the span must stay the transcript's in phase 2: older history comes by paging, not in the snapshot"}
+  - id: historyPage
+    kind: endpoint
+    status: added
+    phase: "2"
+    group: dund
+    title: "history_page: older entries by record seq"
+    summary: "A dund op: the record's entries below a seq, a page at a time, as history items, and where history starts (a dropped segment). The bridge and the gateway page with it."
+    artifacts:
+      - {type: decision, target: "docs/decisions.md#dun-owns-a-sessions-full-history-one-append-only-record-carl-2026-12-28", title: "dun owns a session's full history",
+         relevance: "the read side of the record", implies: "a page is whole entries in record order; a dropped segment is said, not hidden"}
+
+  # ---- the bridge (internal/acp)
+  - id: bridgeReplay
+    kind: service
+    status: changed
+    phase: "3"
+    group: "ACP bridge"
+    title: "onSnapshot and replayItems: session/load's replay"
+    summary: "The first snapshot's items become session/update notifications to the gateway. Phase 3: each carries its record seq (_meta), and initialize says the agent pages its own history."
+    source:
+      - {file: internal/acp/session.go, symbol: onSnapshot}
+      - {file: internal/acp/convert.go, symbol: replayItems}
+      - {file: internal/acp/session.go, symbol: update}
+    artifacts:
+      - {type: doc, target: "docs/session-events.md#snapshots-and-reconnects", title: "docs/session-events.md",
+         relevance: "what the bridge replays", implies: "a seq on an update is the record's, not dund's log seq: it survives a dund restart"}
+
+  # ---- the gateway (internal/acpgw)
+  - id: gwLog
+    kind: store
+    status: changed
+    phase: "4"
+    group: Gateway
+    title: "The gateway's log: what desks were sent"
+    summary: "Every update and prompt as sent, in memory and in <home>/logs/<agent>/<id>.jsonl, 50,000 entries or 64 MiB. Phase 4: for an agent that pages its own history, a cache of the newest window."
+    source:
+      - {file: internal/acpgw/agent.go, symbol: record}
+      - {file: internal/acpgw/agent.go, symbol: remember}
+      - {file: internal/acpgw/logs.go, symbol: startLog}
+    artifacts:
+      - {type: doc, target: "docs/dun-acp.md#session-logs-as-built", title: "docs/dun-acp.md: Session logs as built",
+         relevance: "the log's file, window and restore", implies: "non-dun agents keep it as the history; dun sessions stop depending on it"}
+  - id: gwRestore
+    kind: service
+    status: current
+    group: Gateway
+    title: "restored: a session brought back by session/load"
+    summary: "After a gateway or agent restart: the agent's replay is the log, the saved log's older part above it (keepEarlier), the file started over."
+    source:
+      - {file: internal/acpgw/restore.go, symbol: restored}
+    artifacts:
+      - {type: doc, target: "docs/dun-acp.md#session-logs-as-built", title: "docs/dun-acp.md: Session logs as built",
+         relevance: "where the splice runs after a reload", implies: "phase 4 leaves the restore and drops only the splice, for agents that page"}
+  - id: keepEarlier
+    kind: service
+    status: removed
+    phase: "4"
+    group: Gateway
+    title: "keepEarlier: the splice"
+    summary: "Cuts the saved log and the replay at the newest tool call (by id), else person's message (by text), both have. A guess: no shared entry, or a repeated message, cuts in the wrong place. Phase 4: gone for an agent that pages its own history."
+    source:
+      - {file: internal/acpgw/earlier.go, symbol: keepEarlier}
+      - {file: internal/acpgw/earlier.go, symbol: spliceAt}
+    artifacts:
+      - {type: decision, target: "docs/decisions.md#scrollback-loads-and-lets-go-both-ways-carl-2026-12-28", title: "Scrollback loads and lets go both ways",
+         relevance: "why the splice was built", implies: "it stays for agents without the capability; dun's sessions page from the record"}
+  - id: gwWindow
+    kind: endpoint
+    status: changed
+    phase: "3"
+    group: Gateway
+    title: "_dun/session_window: the desk's pages"
+    summary: "The newest window, or the entries below a seq, from the gateway's log. Phase 3: for an agent whose initialize says it pages its own history, pages below the log's oldest entry come from the agent (history_page through the bridge)."
+    source:
+      - {file: internal/acpgw/window.go, symbol: sessionWindow}
+      - {file: internal/acpgw/window.go, symbol: windowEntries}
+    artifacts:
+      - {type: doc, target: "docs/dun-acp.md#long-sessions", title: "docs/dun-acp.md: Long sessions",
+         relevance: "the desk's paging", implies: "the desk's request does not change; the gateway answers it from a different source"}
+
+  # ---- the desk
+  - id: deskPages
+    kind: store
+    status: current
+    group: Desk
+    title: "loadOlder and letGoOlder: pages in and out"
+    summary: "Asks _dun/session_window for the entries below its first seq, and lets go of whole older pages when back at the newest."
+    source:
+      - {file: desk/src/store.ts, symbol: loadOlder}
+      - {file: desk/src/store.ts, symbol: letGoOlder}
+    artifacts:
+      - {type: decision, target: "docs/decisions.md#scrollback-loads-and-lets-go-both-ways-carl-2026-12-28", title: "Scrollback loads and lets go both ways",
+         relevance: "the desk's side is sound", implies: "no desk change in any increment"}
+
+  # ---- the increments
+  - id: inc0
+    kind: service
+    status: added
+    phase: "0"
+    group: Increments
+    title: "0: this graph and the docs"
+    summary: "This graph; dun-acp.md and decisions.md no longer say dun's store cannot be the history; the decision entry."
+    artifacts:
+      - {type: decision, target: "docs/decisions.md#dun-owns-a-sessions-full-history-one-append-only-record-carl-2026-12-28", title: "dun owns a session's full history",
+         relevance: "the graph-before-change step", implies: "the docs say the new owner before any code"}
+  - id: inc1
+    kind: service
+    status: added
+    phase: "1"
+    group: Increments
+    title: "1: the record written, nothing reads it"
+    summary: "The append point, the marks, segments and the cap, seed and reconcile. Proven by the file and by an old release opening the session beside it."
+    artifacts:
+      - {type: decision, target: "docs/decisions.md#dun-owns-a-sessions-full-history-one-append-only-record-carl-2026-12-28", title: "dun owns a session's full history",
+         relevance: "the first increment of code", implies: "an old engine beside the record must keep working: it ignores the file"}
+  - id: inc2
+    kind: service
+    status: added
+    phase: "2"
+    group: Increments
+    title: "2: dund reads it"
+    summary: "The snapshot's span unchanged, its items the originals; history_page."
+    artifacts:
+      - {type: decision, target: "docs/decisions.md#dun-owns-a-sessions-full-history-one-append-only-record-carl-2026-12-28", title: "dun owns a session's full history",
+         relevance: "the first reader", implies: "the snapshot's span stays; only its texts change"}
+  - id: inc3
+    kind: service
+    status: added
+    phase: "3"
+    group: Increments
+    title: "3: seq on updates, the gateway pages from dun"
+    summary: "The bridge's seq and capability; the gateway asks the agent below its log, for an agent that says it can."
+    artifacts:
+      - {type: decision, target: "docs/decisions.md#dun-owns-a-sessions-full-history-one-append-only-record-carl-2026-12-28", title: "dun owns a session's full history",
+         relevance: "the gateway's switch, gated", implies: "an agent without the capability keeps today's path"}
+  - id: inc4
+    kind: service
+    status: added
+    phase: "4"
+    group: Increments
+    title: "4: the splice goes"
+    summary: "keepEarlier removed for paging agents; the gateway log is their cache."
+    artifacts:
+      - {type: decision, target: "docs/decisions.md#dun-owns-a-sessions-full-history-one-append-only-record-carl-2026-12-28", title: "dun owns a session's full history",
+         relevance: "the removal", implies: "only after phase 3 is out on both sides"}
+
+edges:
+  - {from: recapArchive, to: store, kind: calls, status: current}
+  - {from: reheadArchive, to: store, kind: calls, status: current}
+  - {from: clip, to: store, kind: calls, status: current}
+  - {from: fold, to: store, kind: calls, status: current}
+  - {from: cleared, to: store, kind: calls, status: current}
+  - {from: sessionHistory, to: store, kind: reads, status: current}
+  - {from: logEntries, to: store, kind: reads, status: current}
+  - {from: historyAt, to: sessionHistory, kind: calls, status: current}
+  - from: historyAt
+    to: bridgeReplay
+    kind: calls
+    status: current
+    wire:
+      - {file: internal/dund/session.go, text: "proto.NewEvent(&proto.Snapshot{After: last, Items: historyItems(items), State: state})"}
+      - {file: internal/acp/session.go, text: "case *proto.Snapshot:"}
+  - from: bridgeReplay
+    to: gwLog
+    kind: calls
+    status: current
+    wire:
+      - {file: internal/acp/session.go, text: "s.peer.SessionUpdate(s.ctx, sdk.SessionNotification{SessionId: sdk.SessionId(s.id), Update: u})"}
+      - {file: internal/acpgw/agent.go, text: "s.record(m)"}
+  - {from: gwRestore, to: keepEarlier, kind: calls, status: removed, phase: "4"}
+  - {from: keepEarlier, to: gwLog, kind: calls, status: removed, phase: "4"}
+  - from: gwWindow
+    to: gwLog
+    kind: reads
+    status: current
+    wire:
+      - {file: internal/acpgw/window.go, text: "s.log"}
+  - from: deskPages
+    to: gwWindow
+    kind: calls
+    status: current
+    wire:
+      - {file: desk/src/store.ts, text: "c.request(\"_dun/session_window\""}
+      - {file: internal/acpgw/agent.go, text: "if method == methodSessionWindow {"}
+  - {from: store, to: record, kind: calls, status: added, phase: "1"}
+  - {from: seed, to: record, kind: calls, status: added, phase: "1"}
+  - {from: seed, to: recapArchive, kind: reads, status: added, phase: "1"}
+  - {from: seed, to: reheadArchive, kind: reads, status: added, phase: "1"}
+  - {from: seed, to: cleared, kind: reads, status: added, phase: "1"}
+  - {from: seed, to: fold, kind: reads, status: added, phase: "1"}
+  - {from: historyAt, to: record, kind: reads, status: added, phase: "2"}
+  - {from: historyPage, to: record, kind: reads, status: added, phase: "2"}
+  - {from: gwWindow, to: historyPage, kind: calls, status: added, phase: "3"}
+  - {from: inc1, to: record, kind: uses, status: added, phase: "1"}
+  - {from: inc2, to: historyPage, kind: uses, status: added, phase: "2"}
+  - {from: inc3, to: gwWindow, kind: uses, status: added, phase: "3"}
+  - {from: inc4, to: keepEarlier, kind: uses, status: added, phase: "4"}

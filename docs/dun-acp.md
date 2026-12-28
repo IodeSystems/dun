@@ -3899,6 +3899,10 @@ decision it builds toward: decisions.md, "dun-acp: moving a session".
     as before. The file is started over with the result, seqs from 1, so
     the history is not doubled. If the load fails, the gateway rebuilds.
     The gateway's own cap (the window, below) still drops the oldest entries.
+    The splice is a stopgap: dun is to own a session's full history in one
+    append-only record (decisions.md "dun owns a session's full history:
+    one append-only record (Carl 2026-12-28)"), page it itself, and the
+    splice goes for an agent that does (increments 3 and 4 there).
   - **An agent without** (or that failed) gets a **rebuild** (Carl: "We
     rebuild the session with our message log"): the desk is sent the
     logged entries, the agent gets a `session/new` in the session's

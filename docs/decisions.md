@@ -13153,9 +13153,11 @@ and "Session logs as built".
   `earlier.go`): the saved log up to the newest tool call (by id), else
   person's message (by text), that dun's replay also has, then the replay
   from there. What the gateway saw stays; what dun did while it was away
-  comes from dun. Not in dun: its store is the model's context, and the
-  folded spans it writes (`<session>.folds/*.md`) are text, not replayable
-  items. No "N turns were compacted" line: the turns are shown.
+  comes from dun. Not in dun then: its store is the model's context, and
+  the folded spans it writes (`<session>.folds/*.md`) are text, not
+  replayable items. No "N turns were compacted" line: the turns are shown.
+  The splice is a stopgap: the next entry moves the history into dun, and
+  its increment 4 removes the splice.
 - **The desk renders a bounded window both ways** (`logwin.ts`): past 240
   rows, the far end goes, a "N later" line brings the bottom back. A line
   pages in only from the way the person scrolls, so letting go at one end
@@ -13169,6 +13171,64 @@ and "Session logs as built".
   session), and a reconnect's windowed replay resetting a person who was
   reading far back to the newest window (the view's distance is restored
   as far as the window reaches; "earlier" pages from there).
+
+## dun owns a session's full history: one append-only record (Carl 2026-12-28)
+
+Carl approved ("sure") the architecture review's design after the
+scrollback fix above. Graph: `docs/graphs/session-history.yaml`.
+
+Why:
+
+- **Stitching archives is a rule per archive, and they nest.** History
+  leaves the store five ways: /clear (`<id>.cleared.<time>.jsonl`), recap
+  (`<id>.recapN.jsonl`, whole entries), rehead (`<id>.reheadN.jsonl`,
+  originals, stubs left in place), clip (a tmp file, the cut left in
+  place), fold (text only, `<id>.folds/<key>.md`). A reader that rebuilds
+  history needs a rule for each, and for each nesting (a recap of a stub,
+  a fold of a recap's replacement). `logEntries` reads one kind of the
+  five.
+- **The splice is a guess.** `earlier.go` cuts the gateway's log and dun's
+  replay at one entry both have, by tool call id or by a message's text.
+  No shared entry, or a repeated message, cuts in the wrong place. Only
+  dun knows what it wrote.
+- **Crash safety.** An append-only file loses at most a torn last line. The
+  transcript is rewritten whole at every fold; an archive is written
+  before the store changes, and a crash between the two leaves both.
+- **Load.** One sequential read of a file in seq order pages history. No
+  per-archive glob, no sort by time, no join.
+
+The design:
+
+- **One record per session**, `<id>.record.jsonl` beside the transcript,
+  written when an entry enters the store: one helper (`enterLocked`) for
+  every path that adds to the store's entries (Append, publish,
+  appendSilent, recap, Compact's marker, reRoot's marker). The line is the
+  transcript's bytes (`encodeLocked`: blob and media refs as now).
+- **Edits in place are not recorded**: rehead, clip, setText. The record
+  keeps what the person saw live. dropEntry appends a tombstone line.
+  Reset (/clear) appends a cleared line; the record goes on under the same
+  id.
+- **A torn last line is dropped** on read, and cut off when the engine
+  opens the record to write.
+- **Segments and a cap**: 16 MiB segments, the live one
+  `<id>.record.jsonl`, the older `<id>.record.N.jsonl`. Past 64 MiB a
+  session's oldest whole segment is removed; each segment's head line
+  names its first seq, so the reader says where history now starts.
+- **The transcript stays the model's context.** For dun sessions the
+  gateway log later becomes a cache.
+
+Increments, a working system at each:
+
+0. The graph and these docs.
+1. The record written, nothing reads it. Seeded at the first open of an
+   existing session, reconciled at every open (an older engine after a
+   rollback wrote the transcript only).
+2. dund reads it: the snapshot's span unchanged, its items the record's
+   originals; a `history_page` op pages older entries by record seq.
+3. The bridge puts the record seq on each update and says in initialize
+   that it pages its own history; the gateway, for such an agent, pages
+   below its log from dun.
+4. The splice (`earlier.go`) goes for those agents.
 
 ## A session's name, one order everywhere (Carl 2026-12-28)
 
