@@ -172,17 +172,29 @@ func TestHeartbeat_EscalationCappedAtThree(t *testing.T) {
 func TestHeartbeat_DeliveredDoesNotCount(t *testing.T) {
 	parallel(t)
 	h := newNoteHarness(t)
-	h.cfg.AsideEscalate = 20 * time.Millisecond
+	// An hour: the aside's own timer must not fire while the test runs (a
+	// 20 ms one fired before the lift on a loaded CI box, 2026-12-27). The
+	// pass is run by hand below, with a queued one's time moved past due.
+	h.cfg.AsideEscalate = time.Hour
 	var n atomic.Int32
-	due := time.Now().Add(h.cfg.AsideEscalate)
 	h.AsideWith("exec #1 quiet", h.heartbeatOpts("job:1:quiet", &n, true))
 	h.liftQueued("r")
-	// Past its escalation time, the escalation pass (the one its timer
-	// runs) would count it, were it still queued.
-	testwait.Until(t, "the escalation time", 0, func() bool { return time.Now().After(due) })
 	h.escalateDue()
 	if n.Load() != 0 {
 		t.Errorf("a delivered heartbeat counted as an escalation: %d", n.Load())
+	}
+	// The control: one still queued and past due is counted by the same pass.
+	h.AsideWith("exec #2 quiet", h.heartbeatOpts("job:2:quiet", &n, true))
+	h.noteMu.Lock()
+	for i := range h.queue {
+		if h.queue[i].key == "job:2:quiet" {
+			h.queue[i].escalateAt = time.Now().Add(-time.Second)
+		}
+	}
+	h.noteMu.Unlock()
+	h.escalateDue()
+	if n.Load() != 1 {
+		t.Errorf("a queued heartbeat past due: %d escalations, want 1", n.Load())
 	}
 }
 
