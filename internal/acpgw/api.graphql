@@ -42,6 +42,7 @@ type DunV1MutationNamespace {
   renameSession(body: dun_RenameArgsInput!): dun_Renamed @derived(operationId: "renameSession")
   resolveRefs(body: dun_ResolveArgsInput!): dun_RefAnswers @derived(operationId: "resolveRefs")
   restartEngine(body: dun_SessionRefInput!): dun_Restarted @derived(operationId: "restartEngine")
+  rollbackSelf(body: dun_UpdateActInput): dun_UpdatesAnswer @derived(operationId: "rollbackSelf")
   runUpdate(body: dun_UpdateActInput): dun_UpdatesAnswer @derived(operationId: "runUpdate")
   setDefaultAgent(body: dun_AgentActInput): dun_AgentsAnswer @derived(operationId: "setDefaultAgent")
   setMCPGlobal(body: dun_McpScopeArgsInput!): dun_Saved @derived(operationId: "setMCPGlobal")
@@ -798,11 +799,20 @@ type dun_Saved {
   saved: Boolean!
 }
 
+type dun_SelfCheck {
+  at: String!
+  reason: String
+  state: String!
+  version: String
+}
+
 type dun_SelfStatus {
   auto: Boolean!
   canChannel: Boolean
+  canRollback: Boolean
   canRun: Boolean
   channel: String
+  check: dun_SelfCheck
   command: String
   current: String!
   every: String
@@ -813,6 +823,7 @@ type dun_SelfStatus {
   latest: String
   note: String
   release: Boolean!
+  rollbackWhy: String
   state: String!
 }
 

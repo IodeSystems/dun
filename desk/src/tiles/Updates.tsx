@@ -10,7 +10,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { HostInfo } from "../hosts";
 import * as store from "../store";
 import { readFailed, readWorked } from "../readfail";
-import { actionLabel, CHANNELS, channelAsk, channelBlocked, freshResult, hasUpdate, newestWord, runWords, staleRun, stateWords, updatesCall, type InstallUpdate, type UpdatesAnswer } from "../updates";
+import { actionLabel, CHANNELS, channelAsk, channelBlocked, checkWords, freshResult, hasUpdate, newestWord, runWords, staleRun, stateWords, updatesCall, type InstallUpdate, type UpdatesAnswer } from "../updates";
 import "./updates.css";
 
 function since(iso?: string): string {
@@ -81,15 +81,20 @@ export type Updates = ReturnType<typeof useUpdates>;
 
 /**
  * dun-acp's own update, under the host's name: only when there is
- * something to say (an update to take, one running, a failure).
+ * something to say (an update to take, one running, its check, a
+ * failure). A failed check offers Roll back, on the right.
  */
 export function SelfLine({ u }: { u: Updates }) {
   const s = u.ans?.self;
   if (!s) return null;
   const fresh = s.lastLogAt && Date.now() - Date.parse(s.lastLogAt) < 10 * 60_000;
-  if (s.state !== "available" && !s.lastError && !fresh) return null;
+  const check = checkWords(s.check);
+  const failed = s.check?.state === "failed";
+  if (s.state !== "available" && !s.lastError && !fresh && !check) return null;
   return (
     <div className="hostLine small">
+      {check && <span className={failed ? "hostErr" : "muted"}>{check}</span>}
+      {failed && !s.canRollback && s.rollbackWhy && <span className="muted">Can't roll back from here: {s.rollbackWhy}</span>}
       {s.state === "available" && <span>dun-acp {s.latest} is out</span>}
       {s.lastError && <span className="hostErr">Last update failed: {s.lastError}</span>}
       {!s.lastError && fresh && s.state !== "available" && <span className="muted">{since(s.lastLogAt)}: {s.lastLog}</span>}
@@ -97,6 +102,11 @@ export function SelfLine({ u }: { u: Updates }) {
       {s.canRun && s.state === "available" && (
         <button className="primary" disabled={u.busy} onClick={() => u.act("self")} title={`${s.auto ? `Updates automatically${s.every ? ` (${s.every})` : ""}. ` : ""}Now: run dun-acp's update timer, which installs the release and restarts dun-acp`}>
           Update dun-acp
+        </button>
+      )}
+      {failed && s.canRollback && (
+        <button className="primary" disabled={u.busy} onClick={() => u.act("rollback")} title="Put back the previous dun-acp (dun-acp.prev) and restart it">
+          Roll back
         </button>
       )}
     </div>

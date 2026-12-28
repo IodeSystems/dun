@@ -34,6 +34,10 @@ func TestMain(m *testing.M) {
 		localDeskFakeAgent()
 		return
 	}
+	if os.Getenv(fakeGatewayEnv) != "" {
+		fakeGateway() // proof_test.go
+		return
+	}
 	os.Exit(m.Run())
 }
 

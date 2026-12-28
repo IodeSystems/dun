@@ -53,6 +53,49 @@ type State struct {
 	// one (normalize) and never written again.
 	LegacyBetaVersion   string `json:"beta_version,omitempty"`
 	LegacyBetaPublished string `json:"beta_published,omitempty"`
+	// Proved is the last build an update's check saw serve a desk here
+	// (dun-acp's check, cmd/dun-acp/proof.go; docs/relay.md "Checking an
+	// update"); Check is the last check, running or done.
+	Proved *Proved `json:"proved,omitempty"`
+	Check  *Check  `json:"check,omitempty"`
+}
+
+// Proved is a build a check passed: its file id (device:inode), version,
+// the routes it served, and whether its relay link was up.
+type Proved struct {
+	File    string    `json:"file"`
+	Version string    `json:"version"`
+	At      time.Time `json:"at"`
+	Routes  []string  `json:"routes,omitempty"`
+	Link    bool      `json:"link,omitempty"`
+}
+
+// Check is one check of the build at Exe. State: CheckRunning,
+// CheckProved, CheckFailed (Reason).
+type Check struct {
+	File    string    `json:"file"`
+	Version string    `json:"version,omitempty"`
+	At      time.Time `json:"at"`
+	State   string    `json:"state"`
+	Reason  string    `json:"reason,omitempty"`
+}
+
+// Check states.
+const (
+	CheckRunning = "checking"
+	CheckProved  = "proved"
+	CheckFailed  = "failed"
+)
+
+// EditState changes home's update.json with f.
+func EditState(home string, f func(*State)) error {
+	if err := os.MkdirAll(home, 0o700); err != nil {
+		return err
+	}
+	sf := StateFile(home)
+	st := loadState(sf)
+	f(&st)
+	return saveState(sf, st)
 }
 
 // StateFile is the check's state in dun's home.

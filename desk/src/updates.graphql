@@ -29,6 +29,14 @@ fragment Updates on dun_UpdatesAnswer {
     release
     channel
     canChannel
+    check {
+      at
+      state
+      version
+      reason
+    }
+    canRollback
+    rollbackWhy
   }
   installs {
     id
@@ -108,6 +116,16 @@ mutation SetUpdateAuto($body: dun_UpdateActInput) {
   dun {
     v1 {
       setUpdateAuto(body: $body) {
+        ...Updates
+      }
+    }
+  }
+}
+
+mutation RollbackSelf($body: dun_UpdateActInput) {
+  dun {
+    v1 {
+      rollbackSelf(body: $body) {
         ...Updates
       }
     }

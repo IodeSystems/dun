@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"os"
@@ -64,9 +65,10 @@ func channelChecker(dir, ch string) *update.Checker {
 	return c
 }
 
-// gatewayUpdates is serve's /updates: unit is the gateway's service name
-// (the update timer is <unit>-update).
-func gatewayUpdates(dir, unit string, env []string) *acpgw.Updates {
+// gatewayUpdates is serve's /updates for gateway gw: its unit's update
+// timer is <unit>-update; Roll back runs its --rollback (rollbackSelf).
+func gatewayUpdates(dir string, gw gateway, env []string) *acpgw.Updates {
+	unit := gw.Unit
 	c := releaseChecker(dir)
 	if c == nil {
 		return nil
@@ -78,7 +80,49 @@ func gatewayUpdates(dir, unit string, env []string) *acpgw.Updates {
 	if on, _ := r.timer(unit); on {
 		u.RunSelf = func() error { return r.startUpdate(unit) }
 	}
+	u.Check = func() *acpgw.SelfCheck {
+		c := update.LoadState(update.StateFile(dir)).Check
+		if c == nil || gw.Exe == "" || c.File != fileID(gw.Exe) {
+			return nil // none, or of a build no longer at the path
+		}
+		return &acpgw.SelfCheck{At: c.At, State: c.State, Version: c.Version, Reason: c.Reason}
+	}
+	u.CanRollback = func() string { return canRollback(gw) }
+	u.Rollback = func() error { return rollbackSelf(gw, r) }
 	return u
+}
+
+// canRollback says why gw's binary cannot be rolled back from here, ""
+// when it can: dun-acp.prev is there, and this user can write the folder
+// (app.dun's gateway cannot: its updater's user owns /opt/dun-app).
+func canRollback(gw gateway) string {
+	if gw.Exe == "" {
+		return "this binary's path is not known"
+	}
+	if fileID(gw.Exe+update.PrevSuffix) == "" {
+		return "no previous build (" + gw.Exe + update.PrevSuffix + ")"
+	}
+	if !writable(filepath.Dir(gw.Exe)) {
+		return "dun-acp can't write " + filepath.Dir(gw.Exe) + " here"
+	}
+	return ""
+}
+
+// rollbackSelf starts dun-acp update --rollback for gw, out of the
+// gateway's unit or session as a check starts (startCheck): it puts
+// dun-acp.prev back and restarts the gateway, which ends this process.
+func rollbackSelf(gw gateway, r *restarter) error {
+	if why := canRollback(gw); why != "" {
+		return errors.New(why)
+	}
+	args := []string{"update", "--rollback", "--home", gw.Home, "--unit", gw.Unit}
+	if gw.Scope == scopeUser {
+		sr := append([]string{"--user", "--collect", "--quiet", "-E", "DUN_ACP_HOME=" + gw.Home, "--", gw.Exe}, args...)
+		if err := r.run("systemd-run", sr...); err == nil {
+			return nil
+		}
+	}
+	return r.spawn(gw.Exe, args...)
 }
 
 // timer says whether unit's update timer is installed, and its interval.

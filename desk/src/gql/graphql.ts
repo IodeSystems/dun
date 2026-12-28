@@ -564,47 +564,54 @@ export type StopShareMutationVariables = Exact<{
 
 export type StopShareMutation = { dun: { v1: { stopShare: { agent: string | null, host: string, id: string, kind: string, mode: string | null, name: string, on: boolean, path: string | null, scope: string, session: string | null } | null } } };
 
-export type UpdatesFragment = { checked: string | null, next: string | null, error: string | null, release: string | null, beta: string | null, unstable: string | null, noBeta: string | null, noUnstable: string | null, summary: string | null, available: string, self: { current: string, latest: string | null, state: string, auto: boolean, every: string | null, lastCheck: string | null, lastError: string | null, lastLog: string | null, lastLogAt: string | null, command: string | null, note: string | null, canRun: boolean | null, release: boolean, channel: string | null, canChannel: boolean | null }, installs: Array<{ id: string, label: string, path: string | null, origin: string, revision: string | null, modified: boolean | null, srcDir: string | null, current: string | null, latest: string | null, state: string, channel: string | null, canChannel: boolean | null, action: string | null, command: string | null, note: string | null, autoEligible: boolean | null, auto: boolean | null, run: { at: string, state: string, from: string | null, to: string | null, error: string | null, note: string | null, auto: boolean | null, done: string | null, total: string | null, prev: string | null, channel: string | null } | null }> };
+export type UpdatesFragment = { checked: string | null, next: string | null, error: string | null, release: string | null, beta: string | null, unstable: string | null, noBeta: string | null, noUnstable: string | null, summary: string | null, available: string, self: { current: string, latest: string | null, state: string, auto: boolean, every: string | null, lastCheck: string | null, lastError: string | null, lastLog: string | null, lastLogAt: string | null, command: string | null, note: string | null, canRun: boolean | null, release: boolean, channel: string | null, canChannel: boolean | null, canRollback: boolean | null, rollbackWhy: string | null, check: { at: string, state: string, version: string | null, reason: string | null } | null }, installs: Array<{ id: string, label: string, path: string | null, origin: string, revision: string | null, modified: boolean | null, srcDir: string | null, current: string | null, latest: string | null, state: string, channel: string | null, canChannel: boolean | null, action: string | null, command: string | null, note: string | null, autoEligible: boolean | null, auto: boolean | null, run: { at: string, state: string, from: string | null, to: string | null, error: string | null, note: string | null, auto: boolean | null, done: string | null, total: string | null, prev: string | null, channel: string | null } | null }> };
 
 export type UpdatesQueryVariables = Exact<{ [key: string]: never; }>;
 
 
-export type UpdatesQuery = { dun: { v1: { updates: { checked: string | null, next: string | null, error: string | null, release: string | null, beta: string | null, unstable: string | null, noBeta: string | null, noUnstable: string | null, summary: string | null, available: string, self: { current: string, latest: string | null, state: string, auto: boolean, every: string | null, lastCheck: string | null, lastError: string | null, lastLog: string | null, lastLogAt: string | null, command: string | null, note: string | null, canRun: boolean | null, release: boolean, channel: string | null, canChannel: boolean | null }, installs: Array<{ id: string, label: string, path: string | null, origin: string, revision: string | null, modified: boolean | null, srcDir: string | null, current: string | null, latest: string | null, state: string, channel: string | null, canChannel: boolean | null, action: string | null, command: string | null, note: string | null, autoEligible: boolean | null, auto: boolean | null, run: { at: string, state: string, from: string | null, to: string | null, error: string | null, note: string | null, auto: boolean | null, done: string | null, total: string | null, prev: string | null, channel: string | null } | null }> } | null } } };
+export type UpdatesQuery = { dun: { v1: { updates: { checked: string | null, next: string | null, error: string | null, release: string | null, beta: string | null, unstable: string | null, noBeta: string | null, noUnstable: string | null, summary: string | null, available: string, self: { current: string, latest: string | null, state: string, auto: boolean, every: string | null, lastCheck: string | null, lastError: string | null, lastLog: string | null, lastLogAt: string | null, command: string | null, note: string | null, canRun: boolean | null, release: boolean, channel: string | null, canChannel: boolean | null, canRollback: boolean | null, rollbackWhy: string | null, check: { at: string, state: string, version: string | null, reason: string | null } | null }, installs: Array<{ id: string, label: string, path: string | null, origin: string, revision: string | null, modified: boolean | null, srcDir: string | null, current: string | null, latest: string | null, state: string, channel: string | null, canChannel: boolean | null, action: string | null, command: string | null, note: string | null, autoEligible: boolean | null, auto: boolean | null, run: { at: string, state: string, from: string | null, to: string | null, error: string | null, note: string | null, auto: boolean | null, done: string | null, total: string | null, prev: string | null, channel: string | null } | null }> } | null } } };
 
 export type CheckUpdatesMutationVariables = Exact<{
   body?: Dun_UpdateActInput | null | undefined;
 }>;
 
 
-export type CheckUpdatesMutation = { dun: { v1: { checkUpdates: { checked: string | null, next: string | null, error: string | null, release: string | null, beta: string | null, unstable: string | null, noBeta: string | null, noUnstable: string | null, summary: string | null, available: string, self: { current: string, latest: string | null, state: string, auto: boolean, every: string | null, lastCheck: string | null, lastError: string | null, lastLog: string | null, lastLogAt: string | null, command: string | null, note: string | null, canRun: boolean | null, release: boolean, channel: string | null, canChannel: boolean | null }, installs: Array<{ id: string, label: string, path: string | null, origin: string, revision: string | null, modified: boolean | null, srcDir: string | null, current: string | null, latest: string | null, state: string, channel: string | null, canChannel: boolean | null, action: string | null, command: string | null, note: string | null, autoEligible: boolean | null, auto: boolean | null, run: { at: string, state: string, from: string | null, to: string | null, error: string | null, note: string | null, auto: boolean | null, done: string | null, total: string | null, prev: string | null, channel: string | null } | null }> } | null } } };
+export type CheckUpdatesMutation = { dun: { v1: { checkUpdates: { checked: string | null, next: string | null, error: string | null, release: string | null, beta: string | null, unstable: string | null, noBeta: string | null, noUnstable: string | null, summary: string | null, available: string, self: { current: string, latest: string | null, state: string, auto: boolean, every: string | null, lastCheck: string | null, lastError: string | null, lastLog: string | null, lastLogAt: string | null, command: string | null, note: string | null, canRun: boolean | null, release: boolean, channel: string | null, canChannel: boolean | null, canRollback: boolean | null, rollbackWhy: string | null, check: { at: string, state: string, version: string | null, reason: string | null } | null }, installs: Array<{ id: string, label: string, path: string | null, origin: string, revision: string | null, modified: boolean | null, srcDir: string | null, current: string | null, latest: string | null, state: string, channel: string | null, canChannel: boolean | null, action: string | null, command: string | null, note: string | null, autoEligible: boolean | null, auto: boolean | null, run: { at: string, state: string, from: string | null, to: string | null, error: string | null, note: string | null, auto: boolean | null, done: string | null, total: string | null, prev: string | null, channel: string | null } | null }> } | null } } };
 
 export type RunUpdateMutationVariables = Exact<{
   body?: Dun_UpdateActInput | null | undefined;
 }>;
 
 
-export type RunUpdateMutation = { dun: { v1: { runUpdate: { checked: string | null, next: string | null, error: string | null, release: string | null, beta: string | null, unstable: string | null, noBeta: string | null, noUnstable: string | null, summary: string | null, available: string, self: { current: string, latest: string | null, state: string, auto: boolean, every: string | null, lastCheck: string | null, lastError: string | null, lastLog: string | null, lastLogAt: string | null, command: string | null, note: string | null, canRun: boolean | null, release: boolean, channel: string | null, canChannel: boolean | null }, installs: Array<{ id: string, label: string, path: string | null, origin: string, revision: string | null, modified: boolean | null, srcDir: string | null, current: string | null, latest: string | null, state: string, channel: string | null, canChannel: boolean | null, action: string | null, command: string | null, note: string | null, autoEligible: boolean | null, auto: boolean | null, run: { at: string, state: string, from: string | null, to: string | null, error: string | null, note: string | null, auto: boolean | null, done: string | null, total: string | null, prev: string | null, channel: string | null } | null }> } | null } } };
+export type RunUpdateMutation = { dun: { v1: { runUpdate: { checked: string | null, next: string | null, error: string | null, release: string | null, beta: string | null, unstable: string | null, noBeta: string | null, noUnstable: string | null, summary: string | null, available: string, self: { current: string, latest: string | null, state: string, auto: boolean, every: string | null, lastCheck: string | null, lastError: string | null, lastLog: string | null, lastLogAt: string | null, command: string | null, note: string | null, canRun: boolean | null, release: boolean, channel: string | null, canChannel: boolean | null, canRollback: boolean | null, rollbackWhy: string | null, check: { at: string, state: string, version: string | null, reason: string | null } | null }, installs: Array<{ id: string, label: string, path: string | null, origin: string, revision: string | null, modified: boolean | null, srcDir: string | null, current: string | null, latest: string | null, state: string, channel: string | null, canChannel: boolean | null, action: string | null, command: string | null, note: string | null, autoEligible: boolean | null, auto: boolean | null, run: { at: string, state: string, from: string | null, to: string | null, error: string | null, note: string | null, auto: boolean | null, done: string | null, total: string | null, prev: string | null, channel: string | null } | null }> } | null } } };
 
 export type SetUpdateChannelMutationVariables = Exact<{
   body?: Dun_UpdateActInput | null | undefined;
 }>;
 
 
-export type SetUpdateChannelMutation = { dun: { v1: { setUpdateChannel: { checked: string | null, next: string | null, error: string | null, release: string | null, beta: string | null, unstable: string | null, noBeta: string | null, noUnstable: string | null, summary: string | null, available: string, self: { current: string, latest: string | null, state: string, auto: boolean, every: string | null, lastCheck: string | null, lastError: string | null, lastLog: string | null, lastLogAt: string | null, command: string | null, note: string | null, canRun: boolean | null, release: boolean, channel: string | null, canChannel: boolean | null }, installs: Array<{ id: string, label: string, path: string | null, origin: string, revision: string | null, modified: boolean | null, srcDir: string | null, current: string | null, latest: string | null, state: string, channel: string | null, canChannel: boolean | null, action: string | null, command: string | null, note: string | null, autoEligible: boolean | null, auto: boolean | null, run: { at: string, state: string, from: string | null, to: string | null, error: string | null, note: string | null, auto: boolean | null, done: string | null, total: string | null, prev: string | null, channel: string | null } | null }> } | null } } };
+export type SetUpdateChannelMutation = { dun: { v1: { setUpdateChannel: { checked: string | null, next: string | null, error: string | null, release: string | null, beta: string | null, unstable: string | null, noBeta: string | null, noUnstable: string | null, summary: string | null, available: string, self: { current: string, latest: string | null, state: string, auto: boolean, every: string | null, lastCheck: string | null, lastError: string | null, lastLog: string | null, lastLogAt: string | null, command: string | null, note: string | null, canRun: boolean | null, release: boolean, channel: string | null, canChannel: boolean | null, canRollback: boolean | null, rollbackWhy: string | null, check: { at: string, state: string, version: string | null, reason: string | null } | null }, installs: Array<{ id: string, label: string, path: string | null, origin: string, revision: string | null, modified: boolean | null, srcDir: string | null, current: string | null, latest: string | null, state: string, channel: string | null, canChannel: boolean | null, action: string | null, command: string | null, note: string | null, autoEligible: boolean | null, auto: boolean | null, run: { at: string, state: string, from: string | null, to: string | null, error: string | null, note: string | null, auto: boolean | null, done: string | null, total: string | null, prev: string | null, channel: string | null } | null }> } | null } } };
 
 export type SetUpdateAutoMutationVariables = Exact<{
   body?: Dun_UpdateActInput | null | undefined;
 }>;
 
 
-export type SetUpdateAutoMutation = { dun: { v1: { setUpdateAuto: { checked: string | null, next: string | null, error: string | null, release: string | null, beta: string | null, unstable: string | null, noBeta: string | null, noUnstable: string | null, summary: string | null, available: string, self: { current: string, latest: string | null, state: string, auto: boolean, every: string | null, lastCheck: string | null, lastError: string | null, lastLog: string | null, lastLogAt: string | null, command: string | null, note: string | null, canRun: boolean | null, release: boolean, channel: string | null, canChannel: boolean | null }, installs: Array<{ id: string, label: string, path: string | null, origin: string, revision: string | null, modified: boolean | null, srcDir: string | null, current: string | null, latest: string | null, state: string, channel: string | null, canChannel: boolean | null, action: string | null, command: string | null, note: string | null, autoEligible: boolean | null, auto: boolean | null, run: { at: string, state: string, from: string | null, to: string | null, error: string | null, note: string | null, auto: boolean | null, done: string | null, total: string | null, prev: string | null, channel: string | null } | null }> } | null } } };
+export type SetUpdateAutoMutation = { dun: { v1: { setUpdateAuto: { checked: string | null, next: string | null, error: string | null, release: string | null, beta: string | null, unstable: string | null, noBeta: string | null, noUnstable: string | null, summary: string | null, available: string, self: { current: string, latest: string | null, state: string, auto: boolean, every: string | null, lastCheck: string | null, lastError: string | null, lastLog: string | null, lastLogAt: string | null, command: string | null, note: string | null, canRun: boolean | null, release: boolean, channel: string | null, canChannel: boolean | null, canRollback: boolean | null, rollbackWhy: string | null, check: { at: string, state: string, version: string | null, reason: string | null } | null }, installs: Array<{ id: string, label: string, path: string | null, origin: string, revision: string | null, modified: boolean | null, srcDir: string | null, current: string | null, latest: string | null, state: string, channel: string | null, canChannel: boolean | null, action: string | null, command: string | null, note: string | null, autoEligible: boolean | null, auto: boolean | null, run: { at: string, state: string, from: string | null, to: string | null, error: string | null, note: string | null, auto: boolean | null, done: string | null, total: string | null, prev: string | null, channel: string | null } | null }> } | null } } };
+
+export type RollbackSelfMutationVariables = Exact<{
+  body?: Dun_UpdateActInput | null | undefined;
+}>;
+
+
+export type RollbackSelfMutation = { dun: { v1: { rollbackSelf: { checked: string | null, next: string | null, error: string | null, release: string | null, beta: string | null, unstable: string | null, noBeta: string | null, noUnstable: string | null, summary: string | null, available: string, self: { current: string, latest: string | null, state: string, auto: boolean, every: string | null, lastCheck: string | null, lastError: string | null, lastLog: string | null, lastLogAt: string | null, command: string | null, note: string | null, canRun: boolean | null, release: boolean, channel: string | null, canChannel: boolean | null, canRollback: boolean | null, rollbackWhy: string | null, check: { at: string, state: string, version: string | null, reason: string | null } | null }, installs: Array<{ id: string, label: string, path: string | null, origin: string, revision: string | null, modified: boolean | null, srcDir: string | null, current: string | null, latest: string | null, state: string, channel: string | null, canChannel: boolean | null, action: string | null, command: string | null, note: string | null, autoEligible: boolean | null, auto: boolean | null, run: { at: string, state: string, from: string | null, to: string | null, error: string | null, note: string | null, auto: boolean | null, done: string | null, total: string | null, prev: string | null, channel: string | null } | null }> } | null } } };
 
 export type UpdateSelfMutationVariables = Exact<{
   body?: Dun_UpdateActInput | null | undefined;
 }>;
 
 
-export type UpdateSelfMutation = { dun: { v1: { updateSelf: { checked: string | null, next: string | null, error: string | null, release: string | null, beta: string | null, unstable: string | null, noBeta: string | null, noUnstable: string | null, summary: string | null, available: string, self: { current: string, latest: string | null, state: string, auto: boolean, every: string | null, lastCheck: string | null, lastError: string | null, lastLog: string | null, lastLogAt: string | null, command: string | null, note: string | null, canRun: boolean | null, release: boolean, channel: string | null, canChannel: boolean | null }, installs: Array<{ id: string, label: string, path: string | null, origin: string, revision: string | null, modified: boolean | null, srcDir: string | null, current: string | null, latest: string | null, state: string, channel: string | null, canChannel: boolean | null, action: string | null, command: string | null, note: string | null, autoEligible: boolean | null, auto: boolean | null, run: { at: string, state: string, from: string | null, to: string | null, error: string | null, note: string | null, auto: boolean | null, done: string | null, total: string | null, prev: string | null, channel: string | null } | null }> } | null } } };
+export type UpdateSelfMutation = { dun: { v1: { updateSelf: { checked: string | null, next: string | null, error: string | null, release: string | null, beta: string | null, unstable: string | null, noBeta: string | null, noUnstable: string | null, summary: string | null, available: string, self: { current: string, latest: string | null, state: string, auto: boolean, every: string | null, lastCheck: string | null, lastError: string | null, lastLog: string | null, lastLogAt: string | null, command: string | null, note: string | null, canRun: boolean | null, release: boolean, channel: string | null, canChannel: boolean | null, canRollback: boolean | null, rollbackWhy: string | null, check: { at: string, state: string, version: string | null, reason: string | null } | null }, installs: Array<{ id: string, label: string, path: string | null, origin: string, revision: string | null, modified: boolean | null, srcDir: string | null, current: string | null, latest: string | null, state: string, channel: string | null, canChannel: boolean | null, action: string | null, command: string | null, note: string | null, autoEligible: boolean | null, auto: boolean | null, run: { at: string, state: string, from: string | null, to: string | null, error: string | null, note: string | null, auto: boolean | null, done: string | null, total: string | null, prev: string | null, channel: string | null } | null }> } | null } } };
 
 export type UsageFigureFragment = { session: string | null, turn: string | null, since: string | null, until: string | null, rounds: string, prompt: string, cached: string, completion: string, cost: number | null, currency: string | null, costed: string | null, mixed: boolean | null, costs: unknown, cache_write: string | null };
 
@@ -1120,6 +1127,14 @@ export const UpdatesFragmentDoc = new TypedDocumentString(`
     release
     channel
     canChannel
+    check {
+      at
+      state
+      version
+      reason
+    }
+    canRollback
+    rollbackWhy
   }
   installs {
     id
@@ -2797,6 +2812,14 @@ export const UpdatesDocument = new TypedDocumentString(`
     release
     channel
     canChannel
+    check {
+      at
+      state
+      version
+      reason
+    }
+    canRollback
+    rollbackWhy
   }
   installs {
     id
@@ -2868,6 +2891,14 @@ export const CheckUpdatesDocument = new TypedDocumentString(`
     release
     channel
     canChannel
+    check {
+      at
+      state
+      version
+      reason
+    }
+    canRollback
+    rollbackWhy
   }
   installs {
     id
@@ -2939,6 +2970,14 @@ export const RunUpdateDocument = new TypedDocumentString(`
     release
     channel
     canChannel
+    check {
+      at
+      state
+      version
+      reason
+    }
+    canRollback
+    rollbackWhy
   }
   installs {
     id
@@ -3010,6 +3049,14 @@ export const SetUpdateChannelDocument = new TypedDocumentString(`
     release
     channel
     canChannel
+    check {
+      at
+      state
+      version
+      reason
+    }
+    canRollback
+    rollbackWhy
   }
   installs {
     id
@@ -3081,6 +3128,14 @@ export const SetUpdateAutoDocument = new TypedDocumentString(`
     release
     channel
     canChannel
+    check {
+      at
+      state
+      version
+      reason
+    }
+    canRollback
+    rollbackWhy
   }
   installs {
     id
@@ -3115,6 +3170,85 @@ export const SetUpdateAutoDocument = new TypedDocumentString(`
     }
   }
 }`) as unknown as TypedDocumentString<SetUpdateAutoMutation, SetUpdateAutoMutationVariables>;
+export const RollbackSelfDocument = new TypedDocumentString(`
+    mutation RollbackSelf($body: dun_UpdateActInput) {
+  dun {
+    v1 {
+      rollbackSelf(body: $body) {
+        ...Updates
+      }
+    }
+  }
+}
+    fragment Updates on dun_UpdatesAnswer {
+  checked
+  next
+  error
+  release
+  beta
+  unstable
+  noBeta
+  noUnstable
+  summary
+  available
+  self {
+    current
+    latest
+    state
+    auto
+    every
+    lastCheck
+    lastError
+    lastLog
+    lastLogAt
+    command
+    note
+    canRun
+    release
+    channel
+    canChannel
+    check {
+      at
+      state
+      version
+      reason
+    }
+    canRollback
+    rollbackWhy
+  }
+  installs {
+    id
+    label
+    path
+    origin
+    revision
+    modified
+    srcDir
+    current
+    latest
+    state
+    channel
+    canChannel
+    action
+    command
+    note
+    autoEligible
+    auto
+    run {
+      at
+      state
+      from
+      to
+      error
+      note
+      auto
+      done
+      total
+      prev
+      channel
+    }
+  }
+}`) as unknown as TypedDocumentString<RollbackSelfMutation, RollbackSelfMutationVariables>;
 export const UpdateSelfDocument = new TypedDocumentString(`
     mutation UpdateSelf($body: dun_UpdateActInput) {
   dun {
@@ -3152,6 +3286,14 @@ export const UpdateSelfDocument = new TypedDocumentString(`
     release
     channel
     canChannel
+    check {
+      at
+      state
+      version
+      reason
+    }
+    canRollback
+    rollbackWhy
   }
   installs {
     id

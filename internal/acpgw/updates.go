@@ -78,6 +78,13 @@ type Updates struct {
 	// Timer says whether dun-acp's update timer is installed, and how
 	// often it runs ("every 1h"); nil: not known.
 	Timer func() (bool, string)
+	// Check is the last check of the build at dun-acp's path (docs/relay.md
+	// "Checking an update"), nil for none; Rollback starts dun-acp update
+	// --rollback for this gateway; CanRollback says why it cannot run
+	// here ("" when it can). nil: not offered.
+	Check       func() *SelfCheck
+	Rollback    func() error
+	CanRollback func() string
 	// RunSelf starts dun-acp's update now (the timer's unit); nil: there
 	// is no unit to start, and the desk shows the command instead.
 	RunSelf func() error
@@ -162,6 +169,20 @@ type SelfStatus struct {
 	CanRun    bool       `json:"canRun,omitempty"` // POST /updates/self starts the timer's unit
 	Command   string     `json:"command,omitempty"`
 	Note      string     `json:"note,omitempty"`
+	// Check is the last check of the build at dun-acp's path; CanRollback:
+	// POST /updates/rollback puts dun-acp.prev back (else RollbackWhy).
+	Check       *SelfCheck `json:"check,omitempty"`
+	CanRollback bool       `json:"canRollback,omitempty"`
+	RollbackWhy string     `json:"rollbackWhy,omitempty"`
+}
+
+// SelfCheck is one check of an installed dun-acp. State: checking, proved,
+// failed (Reason).
+type SelfCheck struct {
+	At      time.Time `json:"at"`
+	State   string    `json:"state"`
+	Version string    `json:"version,omitempty"`
+	Reason  string    `json:"reason,omitempty"`
 }
 
 // Origins of a dun install, as the desk is told.
@@ -641,6 +662,13 @@ func (s *Server) selfStatus(g *gwUpdates, latestOn func(channel string) string) 
 			}
 		}
 	}
+	if g.cfg.Check != nil {
+		st.Check = g.cfg.Check()
+	}
+	if g.cfg.CanRollback != nil {
+		st.RollbackWhy = g.cfg.CanRollback()
+		st.CanRollback = st.RollbackWhy == "" && g.cfg.Rollback != nil
+	}
 	st.Channel = s.selfChannel()
 	st.Latest = latestOn(st.Channel)
 	updatable := s.Release || update.IsUnstable(s.Version)
@@ -764,7 +792,7 @@ func (s *Server) serveUpdatesAction(w http.ResponseWriter, r *http.Request) {
 
 // updateActs are POST /updates/<act>'s acts, each a mutation too
 // (apiops.go).
-var updateActs = []string{"check", "run", "channel", "auto", "self"}
+var updateActs = []string{"check", "run", "channel", "auto", "self", "rollback"}
 
 // updateAct is an act's body: id (an install, or "self") for run,
 // channel and auto; channel's channel; auto's on.
@@ -807,6 +835,21 @@ func (s *Server) updatesDo(ctx context.Context, act string, body updateAct) (Upd
 		if err := g.cfg.RunSelf(); err != nil {
 			return UpdatesAnswer{}, &opErr{http.StatusInternalServerError, err.Error()}
 		}
+	case "rollback":
+		// dun-acp.prev back, and a restart: the desk's Roll back after a
+		// failed check (docs/relay.md "Checking an update").
+		if g.cfg.Rollback == nil {
+			return UpdatesAnswer{}, &opErr{http.StatusConflict, "no rollback here: dun-acp update --rollback"}
+		}
+		if g.cfg.CanRollback != nil {
+			if why := g.cfg.CanRollback(); why != "" {
+				return UpdatesAnswer{}, &opErr{http.StatusConflict, why}
+			}
+		}
+		if err := g.cfg.Rollback(); err != nil {
+			return UpdatesAnswer{}, &opErr{http.StatusInternalServerError, err.Error()}
+		}
+		recordUpdateLog(s.Home, "rolling back to the previous build, from the desk")
 	default:
 		return UpdatesAnswer{}, &opErr{http.StatusNotFound, "no update act " + act}
 	}

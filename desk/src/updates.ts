@@ -5,7 +5,7 @@
 
 import { gwFetch } from "./net";
 import { gql, orOld, routeError, routeShape } from "./gql/client";
-import { CheckUpdatesDocument, RunUpdateDocument, SetUpdateAutoDocument, SetUpdateChannelDocument, UpdateSelfDocument, UpdatesDocument, type TypedDocumentString } from "./gql/graphql";
+import { CheckUpdatesDocument, RollbackSelfDocument, RunUpdateDocument, SetUpdateAutoDocument, SetUpdateChannelDocument, UpdateSelfDocument, UpdatesDocument, type TypedDocumentString } from "./gql/graphql";
 import { hostPath } from "./hosts";
 import { unstableOf, releaseLabel } from "./version";
 
@@ -43,6 +43,37 @@ export interface SelfStatus {
   canRun?: boolean;
   command?: string;
   note?: string;
+  /** The last check of the build at dun-acp's path (docs/relay.md "Checking an update"). */
+  check?: SelfCheck | null;
+  /** POST /updates/rollback puts dun-acp.prev back and restarts it; else rollbackWhy says why not here. */
+  canRollback?: boolean | null;
+  rollbackWhy?: string | null;
+}
+
+/** One check of an installed dun-acp: checking, proved, failed. */
+export interface SelfCheck {
+  at: string;
+  state: "checking" | "proved" | "failed" | string;
+  version?: string | null;
+  reason?: string | null;
+}
+
+/** How long "checked: works" stays on dun-acp's line. */
+export const CHECKED_SHOWN_MS = 10 * 60_000;
+
+/** The check's line; "" when there is nothing to say. A failure stays while that build is at dun-acp's path. */
+export function checkWords(c: SelfCheck | null | undefined, now = Date.now()): string {
+  if (!c) return "";
+  const v = c.version ? `dun-acp ${c.version}` : "dun-acp";
+  switch (c.state) {
+    case "checking":
+      return `Checking ${v}…`;
+    case "proved":
+      return now - Date.parse(c.at) < CHECKED_SHOWN_MS ? `${v} checked: works` : "";
+    case "failed":
+      return `${v} failed its check${c.reason ? `: ${c.reason}` : ""}`;
+  }
+  return "";
 }
 
 export interface InstallUpdate {
@@ -223,7 +254,7 @@ export const CALL_MS = 45_000;
 export const NO_ANSWER = "no answer from the host: check again";
 
 /** Each POST /updates/<act>'s mutation (internal/acpgw/apiops.go). */
-const actOps = { check: CheckUpdatesDocument, run: RunUpdateDocument, channel: SetUpdateChannelDocument, auto: SetUpdateAutoDocument, self: UpdateSelfDocument };
+const actOps = { check: CheckUpdatesDocument, run: RunUpdateDocument, channel: SetUpdateChannelDocument, auto: SetUpdateAutoDocument, self: UpdateSelfDocument, rollback: RollbackSelfDocument };
 
 /** UpdatesAnswer's Long fields (gat's decimal strings). */
 const updatesLongs = ["available", "done", "total"] as const;

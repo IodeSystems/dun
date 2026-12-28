@@ -119,6 +119,7 @@ func (s *Server) registerOps(api huma.API, g *gat.Gateway) {
 		{"setUpdateChannel", "channel", "Install body.id follows body.channel (POST /updates/channel)."},
 		{"setUpdateAuto", "auto", "A release dun's update automatically, body.on (POST /updates/auto)."},
 		{"updateSelf", "self", "Start dun-acp's own update (POST /updates/self)."},
+		{"rollbackSelf", "rollback", "Put dun-acp's previous build back and restart it (POST /updates/rollback)."},
 	} {
 		register(api, g, u.id, post, u.summary, true,
 			func(ctx context.Context, in *struct{ Body *updateAct }) (*out[UpdatesAnswer], error) {

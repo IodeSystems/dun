@@ -95,12 +95,23 @@ func updateCmd(dir string, args []string) error {
 	channelFlag := fs.String("channel", "", "follow this channel from now on, kept in update.json for the timer: release (the newest signed release), rc or beta (signed release candidates) or dev or unstable (unsigned builds of dev that passed CI; refused where there is no build for this platform); with --check, only look at it")
 	checkAccepts := fs.String("check-accepts", "", "install nothing: say whether this build's updater would take VERSION, the next build's (with --manifest, that manifest as it would be published), on --channel or the channel followed; exit 0 when it would, 1 when not (the publish check, tools/check-accepts.sh)")
 	manifestFile := fs.String("manifest", "", "with --check-accepts: the manifest file to check, as if fetched from the channel's URL")
+	home := fs.String("home", "", "the gateway's home (default DUN_ACP_HOME, else ~/.config/dun-acp): its update.json, running.json and token")
+	prove := fs.Bool("prove", false, "install nothing: check the installed build serves a desk, and record proved or failed in the home's update.json (docs/relay.md \"Checking an update\")")
+	within := fs.Duration("check-within", defaultCheckWithin, "how long a check waits for the build to serve a desk")
 	_ = fs.Parse(joinWatch(args))
-	unitSet := false
-	fs.Visit(func(f *flag.Flag) { unitSet = unitSet || f.Name == "unit" })
-	if u := serviceUnit(dir); !unitSet && u != "" {
-		*unit = u // this home's own gateway (service install recorded it), not dun-acp's
+	if *home != "" {
+		dir = *home
 	}
+	unitSet := ""
+	fs.Visit(func(f *flag.Flag) {
+		if f.Name == "unit" {
+			unitSet = *unit
+		}
+	})
+	// This home's own gateway (gateway.go): --unit, else what service
+	// install recorded, else dun-acp.
+	gw := resolveGateway(dir, unitSet, false, thisWorld())
+	*unit = gw.Unit
 	if *channelFlag != "" && !update.ValidChannel(*channelFlag) {
 		return fmt.Errorf("--channel %q: %s", *channelFlag, update.ChannelWords)
 	}
@@ -126,6 +137,12 @@ func updateCmd(dir string, args []string) error {
 	}
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
+	}
+	gw.Exe = exe
+	if *prove {
+		pctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		defer stop()
+		return newChecker(gw, *within).run(pctx)
 	}
 	rs := newRestarter()
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -209,6 +226,13 @@ func updateCmd(dir string, args []string) error {
 			note(dir, "update refused or failed: %v (again in %s)", err, w.every)
 		case res.Staged:
 			note(dir, "installed dun-acp %s over %s at %s (%s); the previous build is at %s", res.To, res.From, exe, installedHow(u.Channel), res.Previous)
+			// A gateway that lives in this home is checked after its
+			// restart; one that does not (app.dun's updater) is checked by
+			// its own start (proof.go).
+			ck := newChecker(gw, *within)
+			canCheck := ck.canCheck()
+			old, _ := readRunning(dir)
+			wasRunning := old.PID != 0 && ck.alive(old.PID)
 			if err := rs.after(dir, *mode, *unit); err != nil {
 				if !w.on {
 					return err
@@ -216,6 +240,14 @@ func updateCmd(dir string, args []string) error {
 				note(dir, "restart: %v", err)
 			}
 			u.Current = res.To
+			switch m := rs.resolve(*mode, *unit); {
+			case canCheck != nil:
+				note(dir, "%v (the gateway's own start checks the new build)", canCheck)
+			case m == "none" || m == "exit" || !wasRunning:
+				// Not restarted here (or not running): its start checks it.
+			default:
+				_ = ck.run(ctx)
+			}
 		default:
 			log.Printf("dun-acp: %s is the newest %s", u.Current, newestWord(u.Channel))
 		}

@@ -242,6 +242,15 @@ func serve(dir string, args []string) error {
 	checkOnly := fs.Bool("check", false, "check these settings, then exit: agents.json and hosts.json load, and sign-in (--oidc-*) offline, then against the provider")
 	offline := fs.Bool("offline", false, "with --check: do not reach the identity provider")
 	_ = fs.Parse(args)
+	unitSet := ""
+	fs.Visit(func(f *flag.Flag) {
+		if f.Name == "unit" {
+			unitSet = *unit
+		}
+	})
+	// This gateway (gateway.go): the unit it runs in, else service.json's.
+	gw := resolveGateway(dir, unitSet, true, thisWorld())
+	*unit = gw.Unit
 	sink, err := loadReporter(dir, *reporterConfig)
 	if err != nil {
 		return err
@@ -254,7 +263,7 @@ func serve(dir string, args []string) error {
 		if inv.mailConfig == "" {
 			inv.mailConfig = filepath.Join(inv.state, relay.MailConfigFile)
 		}
-		return serveHostless(dir, *addr, *desk, origins, apexes, *publicURL, *metricsTokenFile, inv, sink, stunOpts{addr: *stunAddr, urls: stunAdvertise})
+		return serveHostless(gw, *addr, *desk, origins, apexes, *publicURL, *metricsTokenFile, inv, sink, stunOpts{addr: *stunAddr, urls: stunAdvertise})
 	}
 	if err := oc.Check(); err != nil {
 		return err
@@ -268,14 +277,19 @@ func serve(dir string, args []string) error {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	live := newLive(dir) // running.json, for an update's check (proof.go)
 	srv, ln, s, _, err := startGateway(ctx, dir, gatewayOpts{
-		addr: *addr, desk: *desk, name: *name, unit: *unit, detect: *detect,
+		addr: *addr, desk: *desk, name: *name, gw: gw, detect: *detect,
 		logDays: *logDays, origins: origins, apexes: apexes, oc: oc,
 		relayURL: *relayURL, directPort: *directPort, webrtc: *webrtc,
-		stunURLs: stunURLs, sink: sink,
+		stunURLs: stunURLs, sink: sink, live: live,
 	})
 	if err != nil {
 		return err
+	}
+	live.listening(selfURL(ln.Addr()))
+	if updatable() {
+		startCheck(gw, newRestarter()) // a build this home has not proved is checked
 	}
 	errc := make(chan error, 1)
 	go func() { errc <- srv.Serve(ln) }()
@@ -301,7 +315,7 @@ type gatewayOpts struct {
 	addr       string
 	desk       string
 	name       string
-	unit       string
+	gw         gateway // which gateway (gateway.go); its unit's update timer is <unit>-update
 	detect     bool
 	logDays    int
 	origins    []string
@@ -312,6 +326,7 @@ type gatewayOpts struct {
 	webrtc     bool
 	stunURLs   []string
 	sink       bugreport.Sink
+	live       *liveState // running.json's writer; nil writes none
 }
 
 // startGateway builds and listens for a host gateway the way serve does:
@@ -385,7 +400,7 @@ func startGateway(ctx context.Context, dir string, o gatewayOpts) (*http.Server,
 		d.Logf = log.Printf
 		s.EnableDetection(dctx, d, m)
 		cancel()
-		if u := gatewayUpdates(dir, o.unit, d.Env); u != nil {
+		if u := gatewayUpdates(dir, o.gw, d.Env); u != nil {
 			s.EnableUpdates(u)
 		}
 	}
@@ -416,7 +431,7 @@ func startGateway(ctx context.Context, dir string, o gatewayOpts) (*http.Server,
 	if err := enableTrust(ctx, dir, s, sysHost, kp); err != nil {
 		log.Printf("dun-acp: trust: %v (the host's privileged steps are off)", err)
 	}
-	if err := startLink(ctx, sysHost, o.relayURL, selfURL(ln.Addr()), tok, linkOpts{directPort: o.directPort, origins: o.origins, webrtc: o.webrtc, stun: o.stunURLs, keypart: kp}); err != nil {
+	if err := startLink(ctx, sysHost, o.relayURL, selfURL(ln.Addr()), tok, linkOpts{directPort: o.directPort, origins: o.origins, webrtc: o.webrtc, stun: o.stunURLs, keypart: kp, live: o.live}); err != nil {
 		ln.Close()
 		return nil, nil, nil, nil, err
 	}
@@ -496,6 +511,7 @@ type linkOpts struct {
 	webrtc     bool
 	stun       []string
 	keypart    *trustkp.Service // the split key's ceremonies (nil: off)
+	live       *liveState       // told the relay and the link's state
 }
 
 func startLink(ctx context.Context, h *acpsys.Host, relayURL, self, token string, o linkOpts) error {
@@ -520,6 +536,10 @@ func startLink(ctx context.Context, h *acpsys.Host, relayURL, self, token string
 		DirectPort: o.directPort, Origins: o.origins, NoWebRTC: !o.webrtc, STUN: o.stun, Version: version, Release: released()}
 	if o.keypart != nil {
 		l.Keypart = o.keypart
+	}
+	if o.live != nil {
+		o.live.linkTo(relayURL)
+		l.OnUp = o.live.linkUp
 	}
 	go func() { _ = l.Run(ctx) }()
 	return nil
@@ -569,7 +589,8 @@ type stunOpts struct {
 	urls []string
 }
 
-func serveHostless(dir, addr, desk string, origins, apexes []string, publicURL, metricsTokenFile string, inv inviteOpts, sink bugreport.Sink, so stunOpts) error {
+func serveHostless(gw gateway, addr, desk string, origins, apexes []string, publicURL, metricsTokenFile string, inv inviteOpts, sink bugreport.Sink, so stunOpts) error {
+	dir := gw.Home
 	rs := relay.New(log.Printf)
 	rs.STUN = so.urls
 	if so.addr != "" {
@@ -683,6 +704,12 @@ func serveHostless(dir, addr, desk string, origins, apexes []string, publicURL, 
 		return err
 	}
 	srv := &http.Server{Handler: routed, ReadHeaderTimeout: 10 * time.Second}
+	live := newLive(dir) // no host routes: its /healthz is what a check asks
+	live.r.Hostless = true
+	live.listening(selfURL(ln.Addr()))
+	if updatable() {
+		startCheck(gw, newRestarter())
+	}
 	pub := rs.PublicURL
 	if pub == "" {
 		pub = "(from each request)"

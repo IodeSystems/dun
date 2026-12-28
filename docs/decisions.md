@@ -13698,3 +13698,33 @@ same version. In both, `/sessions`, `/term/` and `/updates` answered 503.
 - **The words name the version installed only once it is known**: the
   signed manifest is read at the install, so the row says "installs dun
   for this gateway from its signed release", not a version.
+
+## An update's check observes first (Carl 2026-12-28)
+
+Carl updated dun-acp on a remote work Mac from the desk; the gateway came
+back on the relay but in setup mode, unusable, and dun was the only way
+in. Carl: "we shouldn't have a connection, upgrade, and then lose the
+connection, that's the lesson here." (docs/relay.md "Checking an update")
+
+- **Two rollback designs, not landed.** Both reviewed; both guessed the
+  gateway's identity or authority at some hop: the prover in the wrong
+  home (`systemd-run` drops `DUN_ACP_HOME`), the wrong unit restarted
+  (`serve` ignored `service.json`), app.dun flipping builds (its updater
+  and gateway in two homes), hz-beta's first hop rolled back and its
+  updates switched off, a loaded box flapping the hold. The same class
+  each round: per AGENTS.md "Review", cut scope.
+- **Stage 1: one resolver, observe only.** `resolveGateway` (home, unit,
+  scope, binary) for `serve`, `update` and the check; the check gets the
+  home passed (`--home`, `-E DUN_ACP_HOME`), and where it cannot see the
+  gateway's home it says so and does nothing.
+- **The check asks, cheaply.** `/agents`, `/setup`, `/sessions` with no
+  dund rows and no listing agents; floor `/agents` and `/setup`, never
+  less than the proved build's. No answer is "not yet"; 5xx, 401, 403, a
+  new pid, or a link down past 60 s reset the 60 s hold; 10 min bound.
+  It records `proved` or `failed: <reason>` in the gateway's update.json.
+- **No automatic rollback.** No timer off, no unit rewrite, no `.proved`
+  link, no refusals. The desk offers Roll back (`--rollback`, through
+  `/updates`, served in setup mode by f711ca47).
+- **Stage 2** (automatic rollback) waits for every host on the resolver
+  and a proof-aware updater, with homes, shared binaries, system units
+  and split updater and gateway homes each answered (docs/relay.md).

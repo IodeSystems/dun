@@ -74,6 +74,10 @@ type Link struct {
 	// Keypart, set, serves the split key's ceremonies to the system's
 	// devices at /_sys/keypart/… (keypart.go; internal/trustkp).
 	Keypart Keypart
+	// OnUp, set, is told each time the link comes up or drops: dun-acp
+	// writes it to running.json, for an update's check (docs/relay.md
+	// "Checking an update").
+	OnUp func(up bool)
 
 	srv       *tunnel.Server
 	direct    *direct
@@ -104,6 +108,9 @@ func (l *Link) setUp(v bool) {
 	l.mu.Lock()
 	l.up = v
 	l.mu.Unlock()
+	if l.OnUp != nil {
+		l.OnUp(v)
+	}
 }
 
 // Run keeps the host on the relay until ctx ends, redialing with backoff.

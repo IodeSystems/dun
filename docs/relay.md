@@ -1228,7 +1228,7 @@ It writes `dun-acp.service` (`ExecStart=` that command,
 `Restart=on-failure`), `dun-acp-update.service` and `dun-acp-update.timer`
 in `~/.config/systemd/user`, enables them, and turns on linger ("Updating").
 The hostless mode keeps no state on disk beyond what the flags name and
-the update's `update.json` and `update.log` in `$DUN_ACP_HOME`, and, when
+the update's `update.json`, `update.log` and `running.json` in `$DUN_ACP_HOME`, and, when
 it is invite-only, its admissions (`--state`, below). Mailboxes and codes
 are memory only: after a restart, hosts redial and devices resume.
 
@@ -1647,16 +1647,21 @@ and says so) is dun's own update (`internal/update`), for the entry
    the next start. `auto` picks the installed unit or agent, else `exit`
    when it runs under systemd itself (`INVOCATION_ID`: `update --watch`
    as its own unit), else `none`.
+6. check the new gateway serves a desk ("Checking an update", below):
+   observe and record only.
 
 It needs no root: the binary is the user's (`~/.local/bin`). What it did
 goes to stderr (the journal) and `$DUN_ACP_HOME/update.log`; its state
-(`checked`, the newest manifest seen, endorsed next keys) is
-`$DUN_ACP_HOME/update.json`. `--check` prints this version and the newest
+(`checked`, the newest manifest seen, endorsed next keys, the proved
+build and the last check) is `$DUN_ACP_HOME/update.json`; the gateway
+writes `running.json` beside it. `--check` prints this version and the newest
 release's, installing nothing. `--watch [DURATION]` repeats every DURATION
 (1h) for a host with no timer. `--rollback` swaps `dun-acp` and
 `dun-acp.prev` and restarts; the timer will install the newest release
 again on its next run, so stop it first
 (`systemctl --user disable --now dun-acp-update.timer`) to stay back.
+`--prove` checks the build installed and records it, installing
+nothing; `--home DIR` names the gateway's home (`DUN_ACP_HOME`).
 
 **The managed dun.** If dun-acp installed a dun for its own use
 (`dun-acp agents install dun`; docs/dun-acp.md "Agents on a host (as
@@ -1719,6 +1724,100 @@ from an unsigned manifest (salvaged from aw4-clone-unlanded f11d6df4).
 the transport, or `… · development build`. The hostless app reads its
 own from `/relay/info` and shows it in the System dialog, and a
 development build says "development build" in the side bar too.
+
+### Checking an update (stage 1: observe only)
+
+Incident, 2026-12-28: Carl updated dun-acp on a remote work Mac (from
+v0.26.0-rc.2.dev.682) from the desk. The gateway never came back to a
+usable state; dun was the only way in. The new gateway reached the relay
+and answered HTTP, but sat in setup mode, `/sessions`, `/term/` and
+`/updates` answering 503 (f711ca47 now serves `/updates` and `/term/` in
+setup mode). Carl: "we shouldn't have a connection, upgrade, and then lose
+the connection, that's the lesson here." Code: `cmd/dun-acp/gateway.go`
+(which gateway), `cmd/dun-acp/proof.go` (the check).
+
+Two designs with automatic rollback were built and reviewed (not landed:
+docs/decisions.md "An update's check observes first"). Each guessed the
+gateway's identity or authority somewhere: the home (`systemd-run` drops
+`DUN_ACP_HOME`), the unit (`serve` ignored `service.json`), split homes
+(hz's updater and gateway are two users). Stage 1 fixes identity and
+observes; it puts nothing back by itself.
+
+**This gateway** is one resolver, `resolveGateway`, used by `serve`,
+`update` and the check: its home (`--home`, else `DUN_ACP_HOME`, else
+`~/.config/dun-acp`), its unit (`--unit` given; else, for `serve`, the
+unit its own process runs in: `/proc/self/cgroup` on Linux,
+`XPC_SERVICE_NAME` on macOS; else the home's `service.json`; else
+`dun-acp`), its scope (`user` under `user@UID.service`, `system` under
+`system.slice`, `launchd`, or none), and its binary.
+
+| Layout | Home | Unit | Scope |
+|---|---|---|---|
+| a desktop's beta gateway | `Environment=DUN_ACP_HOME=…` | its cgroup, `service.json` | user |
+| hz-beta host, beta app | `staging/*.env` | its cgroup; the update units' `--unit` | user |
+| app.dun (prod) gateway | `/var/lib/dun-app/state` | `dun-app` (cgroup) | system |
+| app.dun's updater (`dun-app-upd`) | its own, no gateway in it | | system |
+| one `~/.local/bin/dun-acp`, two homes | each its own | each its own | user |
+
+**The check.** A gateway writes `running.json` in its home: pid, start
+time, version, its binary's file id, URL, relay, and whether its link is
+up; at listen and at each link change. The check is a run of `dun-acp
+update --prove --home H --unit U`. It is started:
+
+- by the update, after it installs and restarts the gateway, when the
+  home holds a `running.json` (a gateway lives in it); else it says
+  "can't check here" and does nothing (app.dun's updater);
+- by a gateway's start whose binary is not the home's `proved` build, as
+  `systemd-run --user --collect -E DUN_ACP_HOME=H` (user scope), else in
+  its own session with `DUN_ACP_HOME=H`.
+
+One check per home at a time (`check.lock`). It asks the gateway on
+loopback with the home's token: `/agents`, `/setup`, and `/sessions?dund=0&agents=0`
+(the cheapest: no dund rows, no listing agents); the hostless app
+`/healthz`. The floor is `/agents` and `/setup` (a desk needs them, in
+setup mode too), never less than the proved build's routes; and the
+relay link up when the proved build's was.
+
+```
+look, every 2 s, until a pass held 60 s, or 10 min (--check-within):
+  running.json names a gateway of exe's file id, alive    else: not yet
+  each floor route answers 2xx                             no answer: not yet
+                                                           5xx, 401, 403: reset
+  the pid is the one the hold started with                 else: reset
+  the link, when needed, up, or down less than 60 s        else: reset
+passed: update.json proved = {file, version, routes, link}; check "proved"
+bound:  check "failed: <the last reason>"
+```
+
+A slow answer is not a reset: on a loaded box a `/sessions` that takes
+10 s is no answer. Nothing is put back, no timer is touched, no version
+refused.
+
+**The desk** shows the check on dun-acp's line in the host's Updates
+(`/updates`' `self.check`): "Checking dun-acp X…", "dun-acp X checked:
+works" for 10 minutes, "dun-acp X failed its check: <reason>" with
+**Roll back** on the right. Roll back is `POST /updates/rollback` (the
+mutation `rollbackSelf`): the gateway starts `dun-acp update --rollback
+--home H --unit U` out of its own unit (as the check starts), which puts
+`dun-acp.prev` back and restarts it; served in setup mode, as `/updates`
+is. Offered only where the gateway's user can write the binary's folder
+(app.dun's cannot: `tools/hz/run.sh rollback`).
+
+**Stage 2** (not built): the check puts the previous build back by
+itself. Its preconditions, from the two reviews:
+
+- every host runs a build with the resolver and the check, so the
+  updater and the gateway agree on home, unit and scope; a first hop
+  from an older build has no proved baseline and its updater ignores any
+  refusal;
+- homes: each check runs in the gateway's own home, passed explicitly;
+  a home the prover cannot read is "can't check here", never a guess;
+- shared binaries: one `~/.local/bin/dun-acp` serves several homes; a
+  rollback in one replaces it for all, so it must be per home or refused;
+- system units: a rollback there needs root, or the updater's user;
+- split updater and gateway homes (app.dun): the updater sees no
+  `running.json`; the gateway cannot replace its binary;
+- the hold must not flap under load (no answer is not a failure).
 
 ### What the desk is told
 
