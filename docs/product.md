@@ -217,7 +217,8 @@ person is, at any moment, of what is moving and what needs them.
 ## Model
 
 - **Everything is a chat.** System → Host → chats, in trees. A chat's
-  root is a session: one ask. Every chat is the same thing; only its
+  root is a session, a coordinator; it may hold many asks
+  (docs/notes/coordinators-and-asks.md). Every chat is the same thing; only its
   system prompt and its tool (MCP) permissions differ by role:
   - the **root chat** is the conductor: it plans, delegates and
     oversees (the main agent, below);
@@ -235,6 +236,24 @@ person is, at any moment, of what is moving and what needs them.
     done); a new concern opens it again.
   Spend, status, the title bar's up chain and "every conversation in
   its place" all follow the same tree.
+- **One agent kind** (Carl 2026-12-28): every agent is a dund session.
+  One an agent launches is owned by its launcher (dund's `SpawnedBy`).
+  The owner grants its tools (a subset of its own) and its sandbox (no
+  looser). The child's asks and proposals go to its owner first, which
+  answers, refuses, sends back or forwards; an irreversible act's
+  approval is always forwarded to the person. The person can open and
+  message any agent; its owner is told.
+- **One dot** (Carl 2026-12-28: "you cannot modify your neighbors, but
+  your parent can modify their children -- sibling modification goes
+  through owner"; "But we CAN read, and we CAN block ourselves on
+  things, and we can send messages anywhere in the tree"):
+  - read: open, any ask, plan, node or thread;
+  - block yourself: open, your node may wait on any node or ask;
+  - message: open, any agent; a message is not a change;
+  - change: your own nodes and your direct children's only;
+  - anything else: a request to the common owner, who decides; across
+    coordinators, the person. Waiters are told when a node they wait on
+    changes or is cancelled.
 - **A node is one thing** (Carl 2026-12-24): a composable set of
   features plus what it waits on, never a kind. Its features: an owner
   (one chat), a done-when with evidence, a body (an artifact, versioned),
@@ -266,12 +285,9 @@ person is, at any moment, of what is moving and what needs them.
     up owns it. A resource no chat has picked up is still its maker's
     (the main agent's, say); once its chat picks it up, that chat owns it.
     The owner changes its node, title and done-when included, at the
-    person's word or its own; it tells its parent what changed. Anyone
-    else who wants it changed, the parent included, proposes the change
-    to the owner: a proposal node waiting on that agent, which agrees,
-    changes it, or says why not. The parent's own power over a started
-    node is to stop it or hand it to another; when the two disagree, it
-    is the person's question.
+    person's word or its own; it tells its parent what changed. Its
+    parent may change it too (one dot); the owner is told. Anyone else
+    messages the owner, or asks the common owner.
   - A node sees its own branch whole and one line for each sibling (id,
     context, goal, the step under way, the files it touches, what it
     waits on), named by id and context, never a bare label; the whole
@@ -295,10 +311,15 @@ person is, at any moment, of what is moving and what needs them.
   session: they stay on the low-priority list under their project (not
   the worktree, which goes), their links to the archived session open it
   read-only, and their file references are to the branch and commit.
-- **Context**: the directory an ask starts from.
+- **Folder**: where an agent runs, its cwd; that folder's rules files
+  apply to it. Not a plan's key ("I start EVERY session in ~/work").
 - **Ask**: what the person wants: something to happen, or an asset. Asks
-  are not sorted into kinds.
-- **Main agent**: one per ask. Builds the DAG, assigns owners, reviews what
+  are not sorted into kinds. The root of all plans is the flat list of
+  asks, every coordinator's (Your asks); each ask is tied to its root
+  session, and its steps are its edges into the plan. Every coordinator
+  reads every ask and changes only its own.
+- **Main agent** (the coordinator): a root session. Several may run. For
+  each of its asks it builds the DAG, assigns owners, reviews what
   comes back, re-plans, reports. Does not work tasks or do research; it
   delegates both and reads the results. Its own tool calls are the plan's
   and the hand-offs'.

@@ -13758,3 +13758,31 @@ start on a platform would ship. Carl approved a smoke check at release time.
 - **The draft is what was started.** The build job uploads dist/VERSION as
   an artifact; the smoke jobs and the draft job download it. Any platform
   failing stops the draft; fail-fast is off, so every platform reports.
+
+## Coordinators and asks: the model, without new storage (Carl 2026-12-28)
+
+Carl approved ("yes. go") the revised approach from an architecture
+complexity review of docs/notes/coordinators-and-asks.md. The review:
+the note as written added ~3-5k LOC, 6 concepts, 3 stores and 3 id
+schemes and deleted nothing; the model (the one-dot rule, owner first,
+one agent kind) removes complexity, the storage added it.
+
+- **One agent kind.** Every sub-agent is a spawned session, owned by its
+  launcher; the in-process path (internal/harness subagent*, ~3.4k LOC)
+  is deleted. Cost ~30 MB RSS per child, accepted.
+- **One plan host.** The gateway's (acpgw tasks.go and plans.go, `pag`
+  ids, its tasks/ store, ~2.1k LOC) moves under dund's plansvc and is
+  deleted.
+- **No new store.** No asks/ or nodes/ store, no derived index, no
+  hidden-anchor projection. A plan stays one file per session; plan.md
+  stays the edit surface; Your asks is the ask list. Per-node files only
+  if a measurement needs them, and then they replace plan.json in the
+  same increment.
+- **The address and depth/depsDepth stay** (Carl: "plan.md#root?depth=2",
+  "&depsDepth=2"). `dunctl q` answers depth and depsDepth by a scan
+  (PlansOf) until a caller needs more.
+- **Every increment names what it deletes**; one that only adds does not
+  land. The increments and the ledger: the note.
+- product.md "Model" states the model; its "propose the change to the
+  owner" rule is replaced by one dot: the parent may change its child's
+  node, the child is told.
