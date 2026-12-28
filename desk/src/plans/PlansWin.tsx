@@ -16,7 +16,9 @@ import { QueueView } from "./QueueView";
 import { AskFullView } from "./AskFullView";
 import { useLiving, watchOf } from "./living";
 import { PlanArtifacts, StepWatch } from "./Living";
-import { asksOf, MARK_GLYPH, markOf, planName, runText, spendText, stateOf, usePlans, xLabel, xWaiting, type Plan, type PlanAsk, type PlanSession } from "./plans";
+import { useModels } from "../model/store";
+import { planInModel } from "../model/asks";
+import { askMissing, asksOf, MARK_GLYPH, markOf, planName, runText, spendText, stateOf, usePlans, xLabel, xWaiting, type Plan, type PlanAsk, type PlanSession } from "./plans";
 import "./plans.css";
 import { YourAsksView } from "../yourasks/YourAsksView";
 import { AskItemView } from "../yourasks/AskItemView";
@@ -26,14 +28,31 @@ export const openPlanSession = openAsker;
 
 export function PlansWin({ view }: { view: store.PlansView }) {
   const st = store.useStore((s) => s);
-  const { plans, asks } = usePlans(st);
+  const { plans, asks, finished } = usePlans(st);
+  const models = useModels(st.hosts.filter((h) => h.reachable).map((h) => h.name));
   if ("queue" in view) return <QueueView at={view.queue || undefined} of={view.of} />;
   if ("ask" in view) return <AskFullView host={view.host} id={view.ask} />;
   if ("yours" in view) return <YourAsksView view={view.yours} of={view.of} />;
   if ("yourAsk" in view) return <AskItemView host={view.host} id={view.yourAsk} />;
-  const p = plans.find((x) => x.host === view.host && x.session === view.session);
-  if (!p) return <div className="pane plansWin muted">This plan is done, or its host has not said yet.</div>;
+  const p = planAt(plans, finished, view.host, view.session) ?? planInModel(view.host, models[view.host], view.session);
+  if (!p) return <div className="pane plansWin muted">{noPlan(view.host, !!st.hosts.find((h) => h.name === view.host)?.reachable)}</div>;
   return <PlanView p={p} asks={asksOf(asks, p)} at={view.step} />;
+}
+
+/** Session's plan on host from GET /plans: an open one, else a finished one (served apart). */
+const planAt = (open: Plan[], finished: Plan[], host: string, session: string) =>
+  [...open, ...finished].find((x) => x.host === host && x.session === session);
+
+/** Why there is no plan to show: the host's word, never a guess between two (Carl 2026-12-28). */
+function noPlan(host: string, reachable: boolean): string {
+  switch (askMissing(host, reachable)) {
+    case "gone":
+      return `${host} no longer lists this plan.`;
+    case "unread":
+      return `${host} has not answered.`;
+    case "reading":
+      return `Reading ${host}'s plans…`;
+  }
 }
 
 /** A session's name beside its folder: none when it is the host's own stamp ("greet:034445", a folder and a time), which says nothing a person reads (desk-artifacts' first round). */
@@ -66,7 +85,7 @@ function PlanView({ p, asks, at }: { p: Plan; asks: PlanAsk[]; at?: string }) {
   }, [at, p.session]);
   return (
     <div className="pane plansWin" aria-label={"Plan " + p.goal} ref={box}>
-      <h2 className="plHead">{p.goal || "(no goal line)"}</h2>
+      <h2 className="plHead">{p.finished ? `This plan is done: ${p.goal || "(no goal line)"}` : p.goal || "(no goal line)"}</h2>
       <p className="plMeta">
         {n.folder} · {p.closed} of {p.total} steps · owner <SessionLink host={p.host} s={p} /> · from{" "}
         {p.spawnedBy === "you" ? "you" : p.origin ? <SessionLink host={p.host} s={p.origin} /> : p.spawnedBy ? "a session gone" : "its own session"}

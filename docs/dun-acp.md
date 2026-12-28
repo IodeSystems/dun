@@ -2188,7 +2188,7 @@ across hosts as it does sessions.
 - **Routes** (`internal/acpgw/plans.go`, each also at `/h/<host>/…`):
   `GET /plans` (open plans and the asks, kept and live, sessions named as
   the desk opens them; `dund: false` when dund is not running; each plan's `tracked`
-  rows, below), `POST
+  rows, below; `finished`, the plans every step of which is closed, apart), `POST
   /plans/answer {id, choice | pick | approve | reject | ask | result,
   note}` (404 when the ask is gone; `reject` on any kind, `note` its
   optional reason; `ask` a clarify route, whom to ask; `result` a live
@@ -2227,6 +2227,20 @@ across hosts as it does sessions.
   `<parent>.<n>` for a sub-agent, else the owner's id). A step nobody works
   opens its place in the plan: the Plans window's `{host, session, step}`,
   scrolled to that step and marked.
+- **The Plans window finds a plan in three lists** (Carl 2026-12-28: a
+  plan item "often" opened "This plan is done, or its host has not said
+  yet"). The side bar's ask trees (`nav/asktree.ts`) take a plan from the
+  host's model, which carries finished plans and is read before
+  `GET /plans`; the window read only `/plans`' open plans. It now reads
+  `/plans`' open plans, then its `finished`, then the model's plan record
+  (`model/asks.ts planInModel`). A session not started (asleep, or an
+  owner queued for a slot) is listed as any other: its plan opens with
+  its steps, and a worked step opens the session, which starts it
+  (`openPlanSession`). A finished plan's head says "This plan is done:
+  <goal>" above its steps. In none: "<host> no longer lists this plan."
+  once its plans were read, "<host> has not answered." when it is
+  unreachable or its read ended with no list, "Reading <host>'s plans…"
+  while the first read runs.
 - **An ask's tree under its row** (docs/notes/desk-asks.md phase c;
   desk/src/nav/asktree.ts). With the side bar grouped by what was asked
   (`dun-acp.navGroupByAsk`), a row that is an ask has the ask's tree from

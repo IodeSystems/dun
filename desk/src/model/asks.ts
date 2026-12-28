@@ -82,6 +82,17 @@ function planOf(host: string, recs: Map<string, Rec>, r: Rec | undefined): Plan 
   });
 }
 
+/**
+ * Session's plan in host's model m, open or finished (its plan record's
+ * source, the host's own listing): the Plans window's when GET /plans has
+ * not listed it (a finished plan, or a read older than the model).
+ */
+export function planInModel(host: string, m: HostModel | undefined, session: string): Plan | undefined {
+  if (!m) return undefined;
+  for (const r of m.recs.values()) if (r.type === "artifact" && r.kind === "plan" && r.body?.source?.session === session) return planOf(host, m.recs, r);
+  return undefined;
+}
+
 /** A question record as the desk's PlanAsk: its step ask, or its live request's row. */
 function askOf(host: string, recs: Map<string, Rec>, r: Rec | undefined): PlanAsk | undefined {
   const q = r?.body;

@@ -876,8 +876,8 @@ export const onPlans = (f: () => void) => subscribe(f);
 export const plansLoaded = (host: string) => host in asks;
 
 /**
- * Why an ask is not among host's: "gone" (answered or withdrawn: its plans
- * were read), "unread" (its host is unreachable, or its read ended with no
+ * Why an ask (or a plan) is not among host's: "gone" (answered or
+ * withdrawn, or the plan removed: its plans were read), "unread" (its host is unreachable, or its read ended with no
  * list: an older gateway, an error) or "reading". A window never waits on
  * "Reading…" for good (principle 12, "Two layers").
  */
@@ -1092,8 +1092,9 @@ setPlanTitle((host, session) => {
 });
 
 /** For tests: host's plans and asks, as a /plans answer would set them. */
-export function setPlansForTest(host: string, j: { plans?: unknown[]; asks?: unknown[]; askSteps?: unknown[] }) {
+export function setPlansForTest(host: string, j: { plans?: unknown[]; asks?: unknown[]; askSteps?: unknown[]; finished?: unknown[] }) {
   plans = { ...plans, [host]: (j.plans ?? []).map((x) => toPlan(host, x)).filter((x): x is Plan => !!x) };
+  finished = { ...finished, [host]: (j.finished ?? []).map((x) => toPlan(host, x)).filter((x): x is Plan => !!x).map((x) => ({ ...x, finished: true })) };
   asks = { ...asks, [host]: (j.asks ?? []).map((x) => toAsk(host, x)).filter((x): x is PlanAsk => !!x) };
   askSteps = { ...askSteps, [host]: (j.askSteps ?? []).map((x) => toAskStep(host, x)).filter((x): x is AskStepItem => !!x) };
   fetched = { ...fetched, [host]: Date.now() };
@@ -1102,6 +1103,9 @@ export function setPlansForTest(host: string, j: { plans?: unknown[]; asks?: unk
 
 export function resetPlansForTest() {
   plans = {};
+  finished = {};
+  closed = {};
+  settled.clear();
   asks = {};
   askSteps = {};
   fetched = {};
