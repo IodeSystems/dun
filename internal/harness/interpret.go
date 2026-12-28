@@ -141,7 +141,18 @@ func (h *Harness) handOver(ctx context.Context, ref, words string) (string, erro
 	if err != nil {
 		return "", fmt.Errorf("discuss --say: %w", err)
 	}
-	r, err := h.Discuss(step, "", true)
+	var msg string
+	if planfile.IsProposal(n) {
+		msg = fmt.Sprintf("[dun] The person wrote about this proposal in your parent's chat (message %s): %q\n"+
+			"Read what they mean (approve it, change it, a new target, drop it), and record it: dunctl interpret --as approved|revised|retargeted|withdrawn --words \"<their words>\" "+
+			"(revise or retarget it first for those). If the words could mean more than one thing, ask them once, here, and record it after.", m.ID, m.Text)
+	} else {
+		msg = fmt.Sprintf("[dun] The person wrote about this question in your parent's chat (message %s): %q\n"+
+			"Read what they mean (an answer, a change to the question), and act on it: an answer, dunctl interpret --as answered --words \"<their words>\"; "+
+			"a change, dunctl revise %s --question \"…\" (--option, once per option). If the words could mean more than one thing, ask them once, here.", m.ID, m.Text, step)
+	}
+	// Started now, the hand-over is its first message: no kickoff turn.
+	r, err := h.Discuss(step, "", true, msg)
 	if err != nil {
 		return "", err
 	}
@@ -149,14 +160,8 @@ func (h *Harness) handOver(ctx context.Context, ref, words string) (string, erro
 	if sa == nil {
 		return "", fmt.Errorf("no discussion of step %s to hand it to", step)
 	}
-	if planfile.IsProposal(n) {
-		sa.tell(fmt.Sprintf("[dun] The person wrote about this proposal in your parent's chat (message %s): %q\n"+
-			"Read what they mean (approve it, change it, a new target, drop it), and record it: dunctl interpret --as approved|revised|retargeted|withdrawn --words \"<their words>\" "+
-			"(revise or retarget it first for those). If the words could mean more than one thing, ask them once, here, and record it after.", m.ID, m.Text))
-	} else {
-		sa.tell(fmt.Sprintf("[dun] The person wrote about this question in your parent's chat (message %s): %q\n"+
-			"Read what they mean (an answer, a change to the question), and act on it: an answer, dunctl interpret --as answered --words \"<their words>\"; "+
-			"a change, dunctl revise %s --question \"…\" (--option, once per option). If the words could mean more than one thing, ask them once, here.", m.ID, m.Text, step))
+	if !r.Said {
+		sa.tell(msg)
 	}
 	how := "its chat"
 	if r.Started {

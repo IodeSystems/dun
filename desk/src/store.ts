@@ -1644,13 +1644,30 @@ export function queuePending(key: string, text: string, attached: any[] = []) {
   setPending(key, [...pendingQueue(key), { id: queuedId(), text, atts: attached, state: "queued" }]);
 }
 
-/** Moves pending chat from's queue into session to's, each the same item, and delivers it as any queued message: drained when the session is idle and connected, steered into a running turn, else held until it connects. */
+/** Marks pending chat key's messages ids said (dun took them as the chat's first message: sent nowhere again) or not (they go through its queue, adoptPending). */
+export function sayPending(key: string, ids: string[], said: boolean) {
+  setPending(key, pendingQueue(key).map((q) => (ids.includes(q.id) ? { ...q, state: said ? "steered" : "queued" } : q)));
+}
+
+/**
+ * Moves pending chat from's queue into session to's, each the same item,
+ * and delivers it as any queued message: drained when the session is idle
+ * and connected, steered into a running turn, else held until it
+ * connects. A said one (sayPending) is the chat's first message already:
+ * it is sent nowhere, and leaves the pending chat once the chat's log
+ * shows it (or its reply), so the message never leaves the screen.
+ */
 export function adoptPending(from: string, to: string) {
-  const qs = pendingQueue(from);
+  const all = pendingQueue(from);
   const s = state.sessions[to];
-  if (!qs.length || !s) return;
+  if (!all.length || !s) return;
+  const replied = s.items.some((it) => it.kind === "agent");
+  const said = all.filter((q) => q.state === "steered");
+  const left = said.filter((q) => !replied && !s.items.some((it) => it.kind === "user" && it.text.includes(q.text.trim())));
+  const qs = all.filter((q) => q.state !== "steered");
+  if (!qs.length && left.length === said.length) return;
   const fresh = qs.filter((q) => !s.queued.some((x) => x.id === q.id));
-  setPending(from, []);
+  setPending(from, left);
   if (!fresh.length) return;
   const steering = s.connected && s.working && route(true, noSteer.has(connKey(s.host, s.agent)) ? false : undefined, fresh.flatMap((q) => q.atts), s.stopping).how === "steer";
   setSession(to, (v) => ({ ...v, queued: [...v.queued, ...fresh.map((q): Queued => ({ ...q, state: steering ? "sending" : "queued" }))] }));
@@ -2442,10 +2459,13 @@ export type DiscussOf = { step: string; ask: string } | { yours: string } | { re
  * The sub-agent that discusses an item of session key (Carl 2026-12-18:
  * one discussion per proposal; 2026-12-19: one per ask of yours too;
  * docs/asks.md "One discussion per item"): the one there is, or with start
- * a new one. Its number (0: none yet), null when the session's agent has
- * no discussions, or why not.
+ * a new one. Its number (0: none yet) and said, null when the session's
+ * agent has no discussions, or why not; started: this call started it. say is the person's first message:
+ * a discussion this call starts takes it as its first, with no kickoff
+ * turn, and said is true (2026-12-28); an engine older than say, or a
+ * discussion there already, answers no said, and the caller sends it.
  */
-export async function discuss(key: string, of: DiscussOf, start: boolean): Promise<number | null | string> {
+export async function discuss(key: string, of: DiscussOf, start: boolean, say?: string): Promise<{ n: number; started: boolean; said: boolean } | null | string> {
   if ("review" in of) return null; // not a session's: plans.discussReview
   const s0 = state.sessions[key];
   if (!s0) return null;
@@ -2460,8 +2480,8 @@ export async function discuss(key: string, of: DiscussOf, start: boolean): Promi
   if (!method) return null;
   try {
     const what = "item" in of ? { step: "item:" + of.item, item: JSON.stringify({ kind: of.made === "wrote" ? "wrote" : "refers", step: of.underStep }) } : of;
-    const r: any = await c.request(method, { sessionId: s.id, ...what, start });
-    return typeof r?.agent === "number" ? r.agent : 0;
+    const r: any = await c.request(method, { sessionId: s.id, ...what, start, ...(say?.trim() ? { say } : {}) });
+    return { n: typeof r?.agent === "number" ? r.agent : 0, started: r?.started === true, said: r?.said === true };
   } catch (e) {
     return (e as Error).message || "The discussion did not start.";
   }

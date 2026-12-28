@@ -31,27 +31,27 @@ func TestDiscussYours_LazyOnePerAsk(t *testing.T) {
 	h, _ := asksHarness(t)
 	yoursItem(t, h)
 	ctx := context.Background()
-	if r, err := h.DiscussYours(ctx, "ya1", false); err != nil || r.Agent != 0 {
+	if r, err := h.DiscussYours(ctx, "ya1", false, ""); err != nil || r.Agent != 0 {
 		t.Fatalf("a lookup with none: %+v %v", r, err)
 	}
 	if n := len(h.agentList()); n != 0 {
 		t.Fatalf("a lookup started %d sub-agents", n)
 	}
-	r, err := h.DiscussYours(ctx, "ya1", true)
+	r, err := h.DiscussYours(ctx, "ya1", true, "")
 	if err != nil || r.Agent == 0 || !r.Started {
 		t.Fatalf("discuss: %+v %v", r, err)
 	}
-	again, err := h.DiscussYours(ctx, "ya1", true)
+	again, err := h.DiscussYours(ctx, "ya1", true, "")
 	if err != nil || again.Agent != r.Agent || again.Started {
 		t.Fatalf("again: %+v %v", again, err)
 	}
-	if look, _ := h.DiscussYours(ctx, "ya1", false); look.Agent != r.Agent {
+	if look, _ := h.DiscussYours(ctx, "ya1", false, ""); look.Agent != r.Agent {
 		t.Fatalf("opened again: %+v", look)
 	}
 	if len(h.agentList()) != 1 {
 		t.Fatalf("one discussion per ask: %d sub-agents", len(h.agentList()))
 	}
-	if _, err := h.DiscussYours(ctx, "ya9", true); err == nil {
+	if _, err := h.DiscussYours(ctx, "ya9", true, ""); err == nil {
 		t.Fatal("an item not in this session was discussed")
 	}
 	sa := h.agentByID(r.Agent)
@@ -78,7 +78,7 @@ func TestDiscussYours_SuggestsOnly(t *testing.T) {
 	parallel(t)
 	h, link := asksHarness(t)
 	yoursItem(t, h)
-	r, err := h.DiscussYours(context.Background(), "ya1", true)
+	r, err := h.DiscussYours(context.Background(), "ya1", true, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -128,7 +128,7 @@ func TestDiscussYours_SuggestsOnly(t *testing.T) {
 	if n := notices(h); len(n) != 0 {
 		t.Fatalf("the parent heard from the discussion: %q", n)
 	}
-	if got, _ := h.DiscussYours(context.Background(), "ya1", false); got.Agent != 0 {
+	if got, _ := h.DiscussYours(context.Background(), "ya1", false, ""); got.Agent != 0 {
 		t.Fatalf("an ended discussion is found: %+v", got)
 	}
 }

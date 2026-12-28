@@ -117,7 +117,7 @@ describe("a proposal's discussion", () => {
     expect(host.querySelector(".plQAsk, .chatStart")).toBeNull();
     expect(host.querySelector(".chatPane .msg")).toBeNull(); // the main chat is not shown
     await say("What does it change?");
-    expect(discusses()[1]).toEqual({ sessionId: "d7", step: "2", ask: "pa1", start: true });
+    expect(discusses()[1]).toEqual({ sessionId: "d7", step: "2", ask: "pa1", start: true, say: "What does it change?" }); // the first message goes with the start (said: dun runs it first)
     expect(host.querySelector(".plQDisc")!.getAttribute("title")).toContain("sub-agent 2 ");
     expect(store.get().sessions["hz/dun/d7.2"]).toBeTruthy(); // the sub-agent's own session, held
     expect(host.querySelector(".chatPane .log")).toBeTruthy(); // its chat
@@ -134,7 +134,7 @@ describe("a proposal's discussion", () => {
     setPlansForTest("hz", { asks: [proposal("pa1"), proposal("pa2", { step: "3", question: "reply to Dana", at: "2026-12-18T15:00:00Z" })] });
     await view();
     await say("Why now?");
-    expect(discusses().at(-1)).toEqual({ sessionId: "d7", step: "2", ask: "pa1", start: true });
+    expect(discusses().at(-1)).toEqual({ sessionId: "d7", step: "2", ask: "pa1", start: true, say: "Why now?" });
     const sub = store.get().sessions["hz/dun/d7.2"];
     expect([...sub.queued.map((q: any) => q.text), ...sub.items.filter((i: any) => i.kind === "user").map((i: any) => i.text)]).toContain("Why now?");
     expect(store.get().sessions["hz/dun/d7"].queued).toEqual([]); // nothing to the main chat

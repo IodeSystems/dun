@@ -1139,6 +1139,9 @@ func (h *Harness) spawnAgentFor(ctx context.Context, prompt, tier, provider, mod
 		// A discussion's brief is its system prompt's; its session shows
 		// it folded, before its first message (discuss.go).
 		first = discussKickoff
+		if say, _ := ctx.Value(discussSayKey{}).(string); say != "" {
+			first = say // the person's first message: no kickoff turn (discuss.go)
+		}
 		if id := sa.hostedID(); id != "" {
 			h.cfg.Host.Brief(id, prompt)
 		}

@@ -30,21 +30,21 @@ func asides(h *Harness) []string {
 func TestDiscussItem_OnePerItemByKind(t *testing.T) {
 	parallel(t)
 	h, _ := proposeHarness(t)
-	if r, err := h.DiscussItem("item:mockups/home.html", "", false); err != nil || r.Agent != 0 {
+	if r, err := h.DiscussItem("item:mockups/home.html", "", false, ""); err != nil || r.Agent != 0 {
 		t.Fatalf("a lookup with none: %+v %v", r, err)
 	}
-	r1, err := h.DiscussItem("item:mockups/home.html", `{"kind":"wrote"}`, true)
+	r1, err := h.DiscussItem("item:mockups/home.html", `{"kind":"wrote"}`, true, "")
 	if err != nil || r1.Agent == 0 || !r1.Started {
 		t.Fatalf("discuss: %+v %v", r1, err)
 	}
-	if again, _ := h.DiscussItem("item:mockups/home.html", "", true); again.Agent != r1.Agent || again.Started {
+	if again, _ := h.DiscussItem("item:mockups/home.html", "", true, ""); again.Agent != r1.Agent || again.Started {
 		t.Fatalf("the same item again: %+v", again)
 	}
-	r2, err := h.DiscussItem("item:docs/design.md", `{"kind":"refers"}`, true)
+	r2, err := h.DiscussItem("item:docs/design.md", `{"kind":"refers"}`, true, "")
 	if err != nil || r2.Agent == r1.Agent {
 		t.Fatalf("another item: %+v %v", r2, err)
 	}
-	if _, err := h.DiscussItem("item: ", "", true); err == nil {
+	if _, err := h.DiscussItem("item: ", "", true, ""); err == nil {
 		t.Fatal("an item with no ref was discussed")
 	}
 	wrote, refers := h.agentByID(r1.Agent), h.agentByID(r2.Agent)
@@ -74,7 +74,7 @@ func TestDiscussItem_OwnerHearsOfANewVersion(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	r, err := h.DiscussItem("item:home.html", `{"kind":"wrote","step":"1"}`, true)
+	r, err := h.DiscussItem("item:home.html", `{"kind":"wrote","step":"1"}`, true, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -99,7 +99,7 @@ func TestDiscussItem_OwnerHearsOfANewVersion(t *testing.T) {
 	}
 
 	// No step: an FYI, quiet.
-	q, err := h.DiscussItem("item:notes.md", `{"kind":"wrote"}`, true)
+	q, err := h.DiscussItem("item:notes.md", `{"kind":"wrote"}`, true, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -131,14 +131,14 @@ func TestDiscuss_StepWithItems(t *testing.T) {
 	if _, err := h.PlanImport("# Plan: ship\n\n## 1 [>] Write the notes\nfiles: notes.md\ndone when: notes.md is written\n\n## 2 [ ] Tidy up\ndone when: tidy\n", "", true); err != nil {
 		t.Fatal(err)
 	}
-	r, err := h.Discuss("1", "", true)
+	r, err := h.Discuss("1", "", true, "")
 	if err != nil || r.Agent == 0 {
 		t.Fatalf("a step with files: %+v %v", r, err)
 	}
 	if p := h.agentByID(r.Agent).prompt; !strings.Contains(p, "what this step made") {
 		t.Errorf("a step's brief:\n%s", p)
 	}
-	if _, err := h.Discuss("2", "", true); err == nil {
+	if _, err := h.Discuss("2", "", true, ""); err == nil {
 		t.Fatal("a plain step was discussed")
 	}
 }
@@ -150,7 +150,7 @@ func TestDiscuss_StepWithItems(t *testing.T) {
 func TestDiscussItem_AsksItsParent(t *testing.T) {
 	parallel(t)
 	h, _ := proposeHarness(t)
-	r, err := h.DiscussItem("item:mockups/home.html", `{"kind":"wrote"}`, true)
+	r, err := h.DiscussItem("item:mockups/home.html", `{"kind":"wrote"}`, true, "")
 	if err != nil {
 		t.Fatal(err)
 	}

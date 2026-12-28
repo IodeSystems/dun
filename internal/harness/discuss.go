@@ -40,18 +40,27 @@ import (
 // is one from its first instant (its first run's settle must not report).
 type discussKey struct{}
 
+// discussSayKey carries a discussion's first message, the person's, into
+// spawnAgentFor: its first run takes it in place of discussKickoff.
+type discussSayKey struct{}
+
 // DiscussResult is Discuss's answer (the control discuss's message).
 type DiscussResult struct {
 	// Agent is the discussion's sub-agent, 0 none (a lookup that found none).
 	Agent int `json:"agent,omitempty"`
 	// Started: this call started it.
 	Started bool `json:"started,omitempty"`
+	// Said: this call started it with say as its first message (no
+	// kickoff turn); the caller sends it nowhere else.
+	Said bool `json:"said,omitempty"`
 }
 
 // Discuss is the discussion of step's item: the sub-agent that discusses
 // it, started when start and there is none. One per item: a second call
-// for the same step answers with the same child, a reopen too.
-func (h *Harness) Discuss(step, ask string, start bool) (DiscussResult, error) {
+// for the same step answers with the same child, a reopen too. say is
+// the person's first message: a discussion this call starts runs it as
+// its first, with no kickoff turn (Said); an existing one is not told it.
+func (h *Harness) Discuss(step, ask string, start bool, say string) (DiscussResult, error) {
 	if h.parent != nil {
 		return DiscussResult{}, errors.New(depthRefusal())
 	}
@@ -67,7 +76,7 @@ func (h *Harness) Discuss(step, ask string, start bool) (DiscussResult, error) {
 	if n == nil || !discussable(n) {
 		return DiscussResult{}, fmt.Errorf("step %s holds no proposal or ask waiting on the person, and nothing it made or linked", step)
 	}
-	return h.startDiscussion(step, "discussion of step "+step, "discusses step "+step, discussBrief(g, n, ask))
+	return h.startDiscussion(step, "discussion of step "+step, "discusses step "+step, discussBrief(g, n, ask), say)
 }
 
 // startDiscussion starts the discussion keyed key (a step, "yours:<id>",
@@ -77,8 +86,11 @@ func (h *Harness) Discuss(step, ask string, start bool) (DiscussResult, error) {
 // 2026-12-27: "chatting has a large message that should be loaded as a
 // part of its system prompt"); its first message is discussKickoff, and
 // the desk shows the brief folded at the top of its chat (History's
-// "brief" item, ChildHost.Brief live).
-func (h *Harness) startDiscussion(key, what, says, brief string) (DiscussResult, error) {
+// "brief" item, ChildHost.Brief live). With say (the person's first
+// message), that is its first message instead: no kickoff turn before
+// the person's words reach the model (Carl 2026-12-28, for veto).
+func (h *Harness) startDiscussion(key, what, says, brief, say string) (DiscussResult, error) {
+	say = strings.TrimSpace(say)
 	if !h.agentSlotFree() {
 		running, _ := h.residentAgents()
 		return DiscussResult{}, fmt.Errorf("this session runs %d sub-agents (agents.max %d) or holds its most: Discuss again when one finishes", running, h.agentsMax())
@@ -86,6 +98,9 @@ func (h *Harness) startDiscussion(key, what, says, brief string) (DiscussResult,
 	var sa *subAgent
 	e := &queuedSpawn{what: what, start: func(ctx context.Context, _ bool) (string, error) {
 		ctx = context.WithValue(ctx, discussKey{}, key)
+		if say != "" {
+			ctx = context.WithValue(ctx, discussSayKey{}, say)
+		}
 		c, err := h.spawnAgentFor(ctx, brief, "", "", "", "", "", "")
 		sa = c
 		if err != nil {
@@ -98,13 +113,25 @@ func (h *Harness) startDiscussion(key, what, says, brief string) (DiscussResult,
 	} else if queued || sa == nil {
 		return DiscussResult{}, errors.New("no slot for it now: Discuss again when a sub-agent finishes")
 	}
-	return DiscussResult{Agent: sa.num, Started: true}, nil
+	return DiscussResult{Agent: sa.num, Started: true, Said: say != ""}, nil
 }
 
-// discussKickoff is a discussion's first message: its brief is in its
+// discussKickoff is the first message of a discussion started without
+// the person's words (dunctl discuss, a review's): its brief is in its
 // system prompt, so its first run starts on this line alone. Tagged, so
 // the desk draws it as one quiet line, not the person's.
 const discussKickoff = "[dun] The person opened this chat."
+
+// openLine is a discussion brief's last line: how its first message is
+// answered, the person's words or dun's kickoff line. check: name what
+// it would check first.
+func openLine(subject string, check bool) string {
+	first := "the " + subject + " in two or three lines"
+	if check {
+		first += " and what you would check first"
+	}
+	return "Your first message is the person's, or dun's line that they opened this chat. Answer the person's; to dun's line, start with " + first + "; then wait for the person."
+}
 
 // briefSection is the system prompt's section for a discussion's brief
 // (Config.Brief), "" for any other session.
@@ -232,7 +259,7 @@ func discussBrief(g *taskgraph.Graph, n *taskgraph.Node, ask string) string {
 		"- Your replies go to the person, not to your parent. When the person answers the item, dun tells you; your reply then is your report to your parent: " +
 		"what they asked and what you answered, what you revised, and their decision.\n" +
 		"- Anything beyond this item, the person takes to your parent.\n\n" +
-		"Start with the item in two or three lines and what you would check first; then wait for the person.")
+		openLine("item", true))
 	return b.String()
 }
 

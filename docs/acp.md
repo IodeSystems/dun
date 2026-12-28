@@ -819,11 +819,11 @@ over with a sub-agent of the session, one per item, keyed by its step.
 Advertised in initialize's
 `agentCapabilities._meta["dun/discuss"] = {"method": "_dun/discuss"}`.
 
-    → _dun/discuss {sessionId, step, ask?, start?}
-    → _dun/discuss {sessionId, yours, start?}   one of the person's asks (2026-12-19)
+    → _dun/discuss {sessionId, step, ask?, start?, say?}
+    → _dun/discuss {sessionId, yours, start?, say?}   one of the person's asks (2026-12-19)
     → _dun/discuss {sessionId, review, item?, start?}   a session review (2026-12-19), from the gateway
     → _dun/discuss {sessionId, review, end: true}       the review decided: its discussion dismissed
-    ← {agent, started}   or an error: the engine's words
+    ← {agent, started, said?}   or an error: the engine's words
 
 The bridge sends the engine the control `discuss` with `{step, ask,
 start}` and answers with its reply (harness `Discuss`): `agent` is the
@@ -839,6 +839,12 @@ With `review` (a session review's id, `review:<hex>`; docs/dun-acp.md
 (harness `DiscussReview`, `ReviewClosed`), keyed by the id; `item` is
 the gateway's account of the review, needed to start; `end` dismisses
 it with no report.
+
+`say` (2026-12-28) is the person's first message. A discussion this call
+starts runs it as its first user message, no kickoff turn, and the
+answer says `said: true`. An existing discussion, a lookup, or an
+engine older than `say` answers no `said`: the client sends the message
+to `<sessionId>.<agent>` itself. dund keeps `say` in its heard record.
 
 ### Calls left running (2026-12-18)
 

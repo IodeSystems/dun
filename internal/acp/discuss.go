@@ -8,12 +8,17 @@ package acp
 // press Discuss or write to it (start true: the one there is, else a new
 // one). It opens the sub-agent's own session, "<session>.<agent>".
 //
-//	→ _dun/discuss {sessionId, step, ask?, start?}
+//	→ _dun/discuss {sessionId, step, ask?, start?, say?}   say: the person's first message
 //	→ _dun/discuss {sessionId, step: "item:<path or url>", item?, start?}   a file or link a message named (harness discussitem.go)
-//	→ _dun/discuss {sessionId, yours, start?}   one of the person's asks (harness discussyours.go)
+//	→ _dun/discuss {sessionId, yours, start?, say?}   one of the person's asks (harness discussyours.go)
 //	→ _dun/discuss {sessionId, review, item?, start?}   a session review (harness discussreview.go), from the gateway
 //	→ _dun/discuss {sessionId, review, end: true}       the person decided it: its discussion is dismissed
-//	← {agent?, started?}   or an error: the engine's words
+//	← {agent?, started?, said?}   or an error: the engine's words
+//
+// say (2026-12-28): a discussion this call starts runs it as its first
+// message, no kickoff turn, and said is true; the client sends it nowhere
+// else. No said (an existing discussion, an engine older than say): the
+// client sends it to the child's session itself.
 //
 // Advertised in initialize's agentCapabilities._meta["dun/discuss"].
 
@@ -48,6 +53,7 @@ func (a *Agent) discuss(ctx context.Context, params json.RawMessage) (any, error
 		End       bool          `json:"end"`
 		Ask       string        `json:"ask"`
 		Start     bool          `json:"start"`
+		Say       string        `json:"say"`
 	}
 	if err := json.Unmarshal(params, &p); err != nil || p.SessionId == "" || strings.TrimSpace(p.Step) == "" && strings.TrimSpace(p.Yours) == "" && strings.TrimSpace(p.Review) == "" {
 		return nil, sdk.NewInvalidParams(map[string]any{"error": "sessionId and a step (or yours: one of the person's asks; review: a session review) are required"})
@@ -57,11 +63,18 @@ func (a *Agent) discuss(ctx context.Context, params json.RawMessage) (any, error
 		return nil, err
 	}
 	q := map[string]any{"step": strings.TrimSpace(p.Step), "ask": p.Ask, "start": p.Start}
+	say := strings.TrimSpace(p.Say)
+	if say != "" {
+		q["say"] = say
+	}
 	if strings.HasPrefix(strings.TrimSpace(p.Step), "item:") { // a file or link: its account (harness discussitem.go)
 		q["item"] = p.Item
 	}
 	if y := strings.TrimSpace(p.Yours); y != "" {
 		q = map[string]any{"yours": y, "start": p.Start}
+		if say != "" {
+			q["say"] = say
+		}
 	}
 	if r := strings.TrimSpace(p.Review); r != "" {
 		q = map[string]any{"review": r, "item": p.Item, "start": p.Start, "end": p.End}
@@ -94,6 +107,7 @@ func (a *Agent) discuss(ctx context.Context, params json.RawMessage) (any, error
 		var out struct {
 			Agent   int    `json:"agent,omitempty"`
 			Started bool   `json:"started,omitempty"`
+			Said    bool   `json:"said,omitempty"`
 			Error   string `json:"error,omitempty"`
 		}
 		if err := json.Unmarshal([]byte(ev.Message), &out); err != nil {
@@ -102,7 +116,11 @@ func (a *Agent) discuss(ctx context.Context, params json.RawMessage) (any, error
 		if out.Error != "" {
 			return nil, errors.New(out.Error)
 		}
-		return map[string]any{"agent": out.Agent, "started": out.Started}, nil
+		ans := map[string]any{"agent": out.Agent, "started": out.Started}
+		if out.Said {
+			ans["said"] = true
+		}
+		return ans, nil
 	case <-ctx.Done():
 		return nil, ctx.Err()
 	case <-t.C:

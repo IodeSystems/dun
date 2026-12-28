@@ -1630,7 +1630,7 @@ func nameCmd(h *harness.Harness, action string) *proto.ControlEvent {
 	return &proto.ControlEvent{ID: "name", Action: action, Message: string(b)}
 }
 
-// discussCmd answers the control discuss ({"step", "ask", "start"};
+// discussCmd answers the control discuss ({"step", "ask", "start", "say"};
 // {"step": "item:<path or url>", "item", "start"}: a file or link a
 // message named; {"yours", "start"}: one of the person's asks; {"review", "item",
 // "start"} or {"review", "end"}: a session review, from the gateway): its
@@ -1646,6 +1646,7 @@ func discussCmd(h *harness.Harness, action string) *proto.ControlEvent {
 		End    bool   `json:"end"`
 		Ask    string `json:"ask"`
 		Start  bool   `json:"start"`
+		Say    string `json:"say"` // the person's first message (harness startDiscussion)
 	}
 	var out any
 	switch {
@@ -1655,14 +1656,14 @@ func discussCmd(h *harness.Harness, action string) *proto.ControlEvent {
 		h.ReviewClosed(a.Review)
 		out = map[string]any{}
 	case strings.TrimSpace(a.Review) != "":
-		if r, err := h.DiscussReview(a.Review, a.Item, a.Start); err != nil {
+		if r, err := h.DiscussReview(a.Review, a.Item, a.Start, a.Say); err != nil {
 			out = map[string]string{"error": err.Error()}
 		} else {
 			out = r
 		}
 	case strings.TrimSpace(a.Yours) != "":
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-		r, err := h.DiscussYours(ctx, a.Yours, a.Start)
+		r, err := h.DiscussYours(ctx, a.Yours, a.Start, a.Say)
 		cancel()
 		if err != nil {
 			out = map[string]string{"error": err.Error()}
@@ -1670,13 +1671,13 @@ func discussCmd(h *harness.Harness, action string) *proto.ControlEvent {
 			out = r
 		}
 	case strings.HasPrefix(strings.TrimSpace(a.Step), "item:"): // a file or link a message named (harness discussitem.go)
-		if r, err := h.DiscussItem(a.Step, a.Item, a.Start); err != nil {
+		if r, err := h.DiscussItem(a.Step, a.Item, a.Start, a.Say); err != nil {
 			out = map[string]string{"error": err.Error()}
 		} else {
 			out = r
 		}
 	default:
-		if r, err := h.Discuss(a.Step, a.Ask, a.Start); err != nil {
+		if r, err := h.Discuss(a.Step, a.Ask, a.Start, a.Say); err != nil {
 			out = map[string]string{"error": err.Error()}
 		} else {
 			out = r

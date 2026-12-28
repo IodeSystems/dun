@@ -426,6 +426,13 @@ gets notified of the correction or confirmation (if any)".
   as the same item (`store.adoptPending`) and is delivered as any queued
   message; the pending chat stays on screen until then. A start that
   fails keeps the message, says why, and offers Retry on the right.
+- **The first message is the discussion's first** (2026-12-28, for
+  veto; docs/decisions.md). The desk passes it in `_dun/discuss` as
+  `say`; the engine starts the sub-agent with it as its first user
+  message, no kickoff turn, and answers `said: true`. The desk sends it
+  nowhere else: the queued item leaves the pending chat once the
+  sub-agent's log shows it. An engine that does not answer `said` gets
+  it as before, through the child's queue.
 - **Its brief is the item**: the words, the message they came from and
   its refinements, the state and progress, the done when, the condensed
   answer, the evidence, the sources, the steps on it; what to do: answer
@@ -732,8 +739,9 @@ such item was discussed in the one main chat.
   system prompt's "# Your brief" section, after the sub-agent's own
   part, fixed from its spawn: the prefix stays the same on every request
   of the session, a resume included (`agent.json` `system_brief`, the
-  brief its `prompt`). Its first message is dun's line "[dun] The person
-  opened this chat.", which the desk draws as a quiet line. The desk gets
+  brief its `prompt`). Its first message is the person's (`say`), or, started
+  without words, dun's line "[dun] The person opened this chat.", which
+  the desk draws as a quiet line. The desk gets
   the brief once, as the session's first update: a `user_message_chunk`
   marked `_meta["dunacp/instructions"]: {kind: "brief"}` (live from the
   engine's `brief` notification at the spawn; on a reload from the

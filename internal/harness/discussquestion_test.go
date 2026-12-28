@@ -34,7 +34,7 @@ func questionOne(t *testing.T, h *Harness, link PlanAskLink) {
 // questionDiscussion is the discussion of step 1, its first run settled.
 func questionDiscussion(t *testing.T, h *Harness) (*subAgent, *Harness) {
 	t.Helper()
-	r, err := h.Discuss("1", "", true)
+	r, err := h.Discuss("1", "", true, "")
 	if err != nil {
 		t.Fatal(err)
 	}

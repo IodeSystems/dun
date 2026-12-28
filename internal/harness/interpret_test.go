@@ -113,7 +113,7 @@ func TestInterpret_WithdrawnInItsOwnChat(t *testing.T) {
 	p2 := proposeOne(t, h, "reply to Dana in #beta")
 	ctx := context.Background()
 	for i, sid := range []string{"1", "2"} {
-		r, err := h.Discuss(sid, "", true)
+		r, err := h.Discuss(sid, "", true, "")
 		if err != nil {
 			t.Fatal(err)
 		}

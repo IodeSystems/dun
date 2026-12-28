@@ -301,11 +301,11 @@ func TestAskNode_DiscussionAndInjectionResolveNothing(t *testing.T) {
 	if n := len(h.agentList()); n != 0 {
 		t.Fatalf("an agent started before Discuss: %d", n)
 	}
-	r, err := h.Discuss("2", p.ID, true)
+	r, err := h.Discuss("2", p.ID, true, "")
 	if err != nil || !r.Started {
 		t.Fatalf("discuss: %+v %v", r, err)
 	}
-	if again, _ := h.Discuss("2", p.ID, true); again.Agent != r.Agent || again.Started {
+	if again, _ := h.Discuss("2", p.ID, true, ""); again.Agent != r.Agent || again.Started {
 		t.Fatalf("a second Discuss: %+v", again)
 	}
 	if n := len(h.agentList()); n != 1 {

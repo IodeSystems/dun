@@ -317,7 +317,7 @@ describe("an ask's discussion", () => {
     expect(posts).toEqual([]);
     await say("it was the watcher, not the restart");
     await flush();
-    expect(discusses().at(-1)).toEqual({ sessionId: "d1", yours: "ya1", start: true });
+    expect(discusses().at(-1)).toEqual({ sessionId: "d1", yours: "ya1", start: true, say: "it was the watcher, not the restart" });
     expect(host.querySelector(".plQDisc")!.getAttribute("title")).toContain("sub-agent 2 ");
     const sub = store.get().sessions["hz/dun/d1.2"];
     expect([...sub.queued.map((q: any) => q.text), ...sub.items.filter((i: any) => i.kind === "user").map((i: any) => i.text)]).toContain("it was the watcher, not the restart");

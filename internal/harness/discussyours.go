@@ -44,7 +44,7 @@ func yoursOf(key string) string {
 
 // DiscussYours is the discussion of the person's item id: the sub-agent
 // that discusses it, started when start and there is none. One per item.
-func (h *Harness) DiscussYours(ctx context.Context, id string, start bool) (DiscussResult, error) {
+func (h *Harness) DiscussYours(ctx context.Context, id string, start bool, say string) (DiscussResult, error) {
 	if h.parent != nil {
 		return DiscussResult{}, errors.New(depthRefusal())
 	}
@@ -76,7 +76,7 @@ func (h *Harness) DiscussYours(ctx context.Context, id string, start bool) (Disc
 	if it == nil {
 		return DiscussResult{}, fmt.Errorf("your ask %s is not open in this session: reopen it to discuss it", id)
 	}
-	return h.startDiscussion(key, "discussion of your ask "+id, "discusses the person's ask "+id, yoursBrief(*it))
+	return h.startDiscussion(key, "discussion of your ask "+id, "discusses the person's ask "+id, yoursBrief(*it), say)
 }
 
 // yoursBrief is the discussion's first message: the item, its condensed
@@ -115,7 +115,7 @@ func yoursBrief(it proto.YourAsk) string {
 		"- Never accept, drop, reopen or close it, and never say it is accepted: that is the person's act on the item. You cannot set it either: your parent works it.\n" +
 		"- Your replies go to the person. When they confirm or correct the item, dun tells your parent; you report nothing.\n" +
 		"- Anything beyond this item, the person takes to your parent.\n\n" +
-		"Start with the item in two or three lines and what you would check first; then wait for the person.")
+		openLine("item", true))
 	return b.String()
 }
 

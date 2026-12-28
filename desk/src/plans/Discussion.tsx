@@ -18,6 +18,7 @@ import { SessionTile } from "../tiles/SessionTile";
 import { sessionKey } from "../hosts";
 import * as store from "../store";
 import { discussReview, type PlanSession } from "./plans";
+import { merged } from "../queue";
 import "../artifact/artifact.css";
 
 /** The discussion's own session: the owner's sub-agent n ("<session>.<n>"), held. */
@@ -28,10 +29,10 @@ export function discussionKey(host: string, s: PlanSession, n: number): string {
 }
 
 /** Item of's discussion on its owner s (the session parent): its sub-agent n and the owner (a review's is the host's session for it), null when the owner has no discussions, or why not. */
-async function lookUp(host: string, s: PlanSession, parent: string, of: store.DiscussOf, start: boolean): Promise<{ n: number; s: PlanSession } | null | string> {
-  if ("review" in of) return discussReview(host, of.review, start);
-  const r = await store.discuss(parent, of, start);
-  return typeof r === "number" ? { n: r, s } : r;
+async function lookUp(host: string, s: PlanSession, parent: string, of: store.DiscussOf, start: boolean, say?: string): Promise<{ n: number; s: PlanSession; started?: boolean; said?: boolean } | null | string> {
+  if ("review" in of) return discussReview(host, of.review, start); // the gateway's: no say, its kickoff line
+  const r = await store.discuss(parent, of, start, say);
+  return r && typeof r === "object" ? { n: r.n, s, started: r.started, said: r.said } : r;
 }
 
 /**
@@ -39,9 +40,11 @@ async function lookUp(host: string, s: PlanSession, parent: string, of: store.Di
  * n is undefined while looking, null when the owner has no item chats, else
  * its sub-agent; child is that chat's session key, held. start(first)
  * queues first under the chat's pending key (pkey) at once, shown in its
- * log as queued, kept on this device, then makes the chat; once it exists
- * the queued words move into its queue (store.adoptPending), delivered
- * once. A failed start keeps them: err says why, start() again retries. A
+ * log as queued, kept on this device, then makes the chat with the queued
+ * words as its first message (say: no kickoff turn); said, they are marked
+ * so (store.sayPending) and sent nowhere else. An engine that does not
+ * take say gets them in the chat's queue once it exists
+ * (store.adoptPending), delivered once. A failed start keeps them: err says why, start() again retries. A
  * window that places the chat's log and composer apart
  * (artifact/ResourceWin.tsx on a phone) reads this; ItemDiscussion draws
  * it whole.
@@ -70,11 +73,18 @@ export function useItemChat(host: string, s: PlanSession, parent: string, of: st
     starting.current = true;
     setBusy(true);
     setErr("");
-    const r = await lookUp(host, s, parent, of, true);
+    // What waits for the chat, as one first message; an image goes through
+    // its queue. All of it: a chat this start makes has none of it.
+    const qs = store.pendingQueue(pkey);
+    const say = qs.length && qs.every((q) => q.atts.length === 0) ? merged(qs).text : undefined;
+    const r = await lookUp(host, s, parent, of, true, say);
     starting.current = false;
     setBusy(false);
     if (typeof r === "string") return setErr(r);
     if (!r?.n) return setErr("The discussion did not start.");
+    if (r.said) store.sayPending(pkey, qs.map((q) => q.id), true);
+    // A chat made anew has none of what an earlier start said: it goes through its queue.
+    else if (r.started) store.sayPending(pkey, qs.filter((q) => q.state === "steered").map((q) => q.id), false);
     take(r);
   };
   useEffect(() => {
@@ -96,9 +106,10 @@ export function useItemChat(host: string, s: PlanSession, parent: string, of: st
   useEffect(() => onAgent?.(child), [child]);
   // The chat exists: what was queued for it goes into its queue, once.
   const childHeld = store.useStore((st) => !!child && !!st.sessions[child]);
+  const childLog = store.useStore((st) => (child ? st.sessions[child]?.items.length ?? 0 : 0)); // a said message leaves once its log has it
   useEffect(() => {
     if (child && childHeld && waiting) store.adoptPending(pkey, child);
-  }, [child, childHeld, waiting, pkey]);
+  }, [child, childHeld, waiting, pkey, childLog]);
   return { n, child, owner, err, busy, start, ofKey, pkey, waiting };
 }
 

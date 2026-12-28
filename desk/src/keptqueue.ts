@@ -4,7 +4,9 @@
 // the session's queue (queue.ts); this keeps it in localStorage, so a
 // reload, a crash or a closed tab loses none of it, and none of it is sent
 // twice. Two lists per session:
-//   queued: held by the desk, not sent yet (editable, removable);
+//   queued: held by the desk, not sent yet (editable, removable); in a
+//           chat not made yet, one marked steered was said as its first
+//           message (store.sayPending) and is sent nowhere again;
 //   sent:   sent as a prompt the host has not answered yet: after a
 //           reload, one the session's log shows is dropped, one it does not
 //           is queued again.
@@ -34,7 +36,7 @@ export function readKept(key: string): Kept {
   try {
     const v = JSON.parse(localStorage.getItem(PREFIX + key) ?? "null");
     if (!v || typeof v !== "object") return none();
-    const queued = Array.isArray(v.queued) ? v.queued.filter((q: any) => q && typeof q.id === "string" && typeof q.text === "string").map((q: any): Queued => ({ id: q.id, text: q.text, atts: Array.isArray(q.atts) ? q.atts : [], state: "queued" })) : [];
+    const queued = Array.isArray(v.queued) ? v.queued.filter((q: any) => q && typeof q.id === "string" && typeof q.text === "string").map((q: any): Queued => ({ id: q.id, text: q.text, atts: Array.isArray(q.atts) ? q.atts : [], state: q.state === "steered" ? "steered" : "queued" })) : [];
     const sent = Array.isArray(v.sent) ? v.sent.filter((q: any) => q && typeof q.id === "string" && typeof q.text === "string").map((q: any): Sent => ({ id: q.id, text: q.text, atts: Array.isArray(q.atts) ? q.atts : [] })) : [];
     return { queued, sent };
   } catch {
@@ -46,7 +48,7 @@ export function readKept(key: string): Kept {
 export function writeKept(key: string, k: Kept) {
   try {
     if (k.queued.length === 0 && k.sent.length === 0) localStorage.removeItem(PREFIX + key);
-    else localStorage.setItem(PREFIX + key, JSON.stringify({ queued: k.queued.map(({ id, text, atts }) => ({ id, text, atts })), sent: k.sent }));
+    else localStorage.setItem(PREFIX + key, JSON.stringify({ queued: k.queued.map(({ id, text, atts, state }) => ({ id, text, atts, ...(state === "steered" ? { state } : {}) })), sent: k.sent }));
   } catch {
     /* a browser that keeps nothing (or is full): the queue lives for the page */
   }

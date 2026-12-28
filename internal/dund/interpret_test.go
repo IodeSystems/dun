@@ -39,6 +39,14 @@ func TestProposalInterpret_OnlyThePersonsOwnWords(t *testing.T) {
 	if rep := req("go"); rep.Error == "" {
 		t.Fatalf("a program's words approved it: %+v", rep)
 	}
+	// A discussion's first message (the desk's _dun/discuss say) is the
+	// person's too.
+	if err := svc.Send(alice, a1, proto.NewCommand("", &proto.ControlCmd{ID: "discuss", Action: `{"step":"1","start":true,"say":"Ship the draft as is."}`})); err != nil {
+		t.Fatal(err)
+	}
+	if !svc.heard.Said(a1, "ship the draft") {
+		t.Fatal("a discussion's first message is not in the heard record")
+	}
 	if err := svc.Send(alice, a1, proto.NewCommand("", &proto.AgentCmd{ID: "1", Action: "tell", Content: "Looks right. Go, post it."})); err != nil {
 		t.Fatal(err)
 	}

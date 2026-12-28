@@ -40,6 +40,23 @@ func TestDiscuss(t *testing.T) {
 	if res := <-got; res.err != nil || string(res.raw) != `{"agent":2,"started":true}` {
 		t.Fatalf("answer %s %v", res.raw, res.err)
 	}
+	// The person's first message: sent with it; said when the engine ran it
+	// as the discussion's first, and not said by an engine older than say.
+	got = call(map[string]any{"sessionId": sid, "step": "5", "start": true, "say": "why Redis?"})
+	cmd = r.d.next().Payload.(*proto.ControlCmd)
+	if cmd.Action != `{"ask":"","say":"why Redis?","start":true,"step":"5"}` {
+		t.Fatalf("sent %q", cmd.Action)
+	}
+	r.d.emit(&proto.ControlEvent{ID: "discuss", Action: cmd.Action, Message: `{"agent":3,"started":true,"said":true}`})
+	if res := <-got; res.err != nil || string(res.raw) != `{"agent":3,"said":true,"started":true}` {
+		t.Fatalf("said: %s %v", res.raw, res.err)
+	}
+	got = call(map[string]any{"sessionId": sid, "step": "6", "start": true, "say": "why Redis?"})
+	cmd = r.d.next().Payload.(*proto.ControlCmd)
+	r.d.emit(&proto.ControlEvent{ID: "discuss", Action: cmd.Action, Message: `{"agent":4,"started":true}`})
+	if res := <-got; res.err != nil || string(res.raw) != `{"agent":4,"started":true}` {
+		t.Fatalf("an old engine: %s %v", res.raw, res.err)
+	}
 	got = call(map[string]any{"sessionId": sid, "step": "4"})
 	c = r.d.next()
 	cmd = c.Payload.(*proto.ControlCmd)

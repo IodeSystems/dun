@@ -66,7 +66,7 @@ func (i ItemInfo) Produced() bool { return i.Kind == "wrote" }
 // DiscussItem is the discussion of the item key names ("item:<ref>"):
 // the sub-agent that discusses it, started when start and there is none,
 // briefed with info (ItemInfo as JSON; none: a referenced item).
-func (h *Harness) DiscussItem(key, info string, start bool) (DiscussResult, error) {
+func (h *Harness) DiscussItem(key, info string, start bool, say string) (DiscussResult, error) {
 	if h.parent != nil {
 		return DiscussResult{}, errors.New(depthRefusal())
 	}
@@ -93,7 +93,7 @@ func (h *Harness) DiscussItem(key, info string, start bool) (DiscussResult, erro
 	if it.Step != "" && g != nil {
 		n = g.Get(it.Step)
 	}
-	r, err := h.startDiscussion(key, "discussion of "+ref, "discusses "+ref, itemBrief(g, n, ref, it))
+	r, err := h.startDiscussion(key, "discussion of "+ref, "discusses "+ref, itemBrief(g, n, ref, it), say)
 	if err != nil {
 		return r, err
 	}
@@ -213,7 +213,7 @@ func itemBrief(g *taskgraph.Graph, n *taskgraph.Node, ref string, it ItemInfo) s
 	b.WriteString("- Your replies go to the person, not to your parent. When the discussion ends, your reply then is your report to your parent: " +
 		"what they asked, what you answered and what changed.\n" +
 		"- Anything beyond this item, the person takes to your parent.\n\n" +
-		"Start with the item in two or three lines; then wait for the person.")
+		openLine("item", false))
 	return b.String()
 }
 

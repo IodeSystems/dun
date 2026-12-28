@@ -55,7 +55,7 @@ func sentAt(r *scriptRunner, i int) []llm.Message {
 func TestDiscuss_BriefInSystemPromptNotHistory(t *testing.T) {
 	runner := &scriptRunner{rounds: []roundFn{textRound("It is the home page mockup."), textRound("Blue.")}}
 	h, host := startDiscussHost(t, runner)
-	r, err := h.DiscussItem("item:home.html", `{"kind":"refers"}`, true)
+	r, err := h.DiscussItem("item:home.html", `{"kind":"refers"}`, true, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -131,7 +131,7 @@ func TestDiscussItem_ChatEditsItsFile(t *testing.T) {
 		callRound("w1", "write", `{"path":"home.html","content":"<p>v2 dark</p>\n"}`),
 		textRound("Made it dark."),
 	}
-	r, err := h.DiscussItem("item:home.html", `{"kind":"refers"}`, true)
+	r, err := h.DiscussItem("item:home.html", `{"kind":"refers"}`, true, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -159,7 +159,7 @@ func TestDiscussItem_ChatEditsItsFile(t *testing.T) {
 func TestDiscussItem_OtherFileStillProposed(t *testing.T) {
 	runner := &scriptRunner{rounds: []roundFn{textRound("The home page mockup.")}}
 	h, _ := startDiscussHost(t, runner)
-	r, err := h.DiscussItem("item:home.html", `{"kind":"refers"}`, true)
+	r, err := h.DiscussItem("item:home.html", `{"kind":"refers"}`, true, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -190,7 +190,7 @@ func TestDiscussItem_WriteOverAnUnreadVersionRefused(t *testing.T) {
 	runner := &scriptRunner{rounds: []roundFn{textRound("The home page mockup.")}}
 	h, _ := startDiscussHost(t, runner)
 	path := filepath.Join(h.Workspace(), "home.html")
-	r, err := h.DiscussItem("item:home.html", `{"kind":"wrote"}`, true)
+	r, err := h.DiscussItem("item:home.html", `{"kind":"wrote"}`, true, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -227,5 +227,45 @@ func TestDiscussItem_WriteOverAnUnreadVersionRefused(t *testing.T) {
 	// The guard is the item's alone: another file's write is not checked.
 	if out := callTool(t, child, "write", map[string]any{"path": "notes.md", "content": "x\n"}); strings.Contains(out, "refused") {
 		t.Fatalf("another file's write: %q", out)
+	}
+}
+
+// Carl 2026-12-28, the kickoff turn's delay: a discussion started with the
+// person's first message (say) runs it as its first message, no kickoff
+// line, and says so (Said); its brief stays in the system prompt. Started
+// without, the kickoff line is its first message, as before. An existing
+// discussion is not told say: Said is false, the caller sends it.
+func TestDiscuss_SayIsTheFirstMessageNoKickoff(t *testing.T) {
+	runner := &scriptRunner{rounds: []roundFn{textRound("It names Redis for the cache."), textRound("The header.")}}
+	h, _ := startDiscussHost(t, runner)
+	r, err := h.DiscussItem("item:home.html", `{"kind":"refers"}`, true, "why Redis?")
+	if err != nil || !r.Started || !r.Said {
+		t.Fatalf("started %+v %v", r, err)
+	}
+	sa := h.agentByID(r.Agent)
+	waitIdle(t, sa)
+	var users []string
+	for _, m := range sentAt(runner, 0) {
+		if m.Role == "user" {
+			users = append(users, m.Content)
+		}
+	}
+	if len(users) != 1 || !strings.HasPrefix(users[0], "why Redis?") || strings.Contains(users[0], discussKickoff) {
+		t.Fatalf("the first request's messages: %q", users)
+	}
+	if !strings.Contains(sa.harness().Session.System, sa.prompt) {
+		t.Fatal("the brief is not in the system prompt")
+	}
+	for _, e := range sa.harness().store.History() {
+		if strings.Contains(e.Content, discussKickoff) {
+			t.Fatalf("a kickoff in the conversation: %+v", e)
+		}
+	}
+	again, err := h.DiscussItem("item:home.html", `{"kind":"refers"}`, true, "and the header?")
+	if err != nil || again.Agent != r.Agent || again.Started || again.Said {
+		t.Fatalf("the existing one: %+v %v", again, err)
+	}
+	if sentAt(runner, 1) != nil {
+		t.Fatal("say reached an existing discussion")
 	}
 }

@@ -13384,15 +13384,30 @@ and my message get instantly queued?"
   out) and the round trip through dund. The new line: `dun: sub-agent
   start, <what>: <total> (<phase> <s>, …)`, a wait behind agents.max its
   first phase (harness agentlimits.go `startLine`).
-- **What stays slow: the kickoff turn.** A discussion's first run is
-  "[dun] The person opened this chat.", a full model turn ("Start with
-  the item in two or three lines"). The person's message reaches the
-  model only after it, as the next turn's input, and its row lands in
-  the middle of the kickoff reply's text (seen in the phone walk). On
-  Carl's box one request on a large prompt took 0.5-32 s. Proposal, not
-  built: `_dun/discuss` takes the first message (`say`), and a discussion
-  started with one runs it as its first message, no kickoff turn. A
-  protocol change on the bridge and the engine; veto or go.
+- **The kickoff turn, gone** (decided while Carl slept, 2026-12-28,
+  listed for veto). Before, a discussion's first run was "[dun] The
+  person opened this chat.", a full model turn ("Start with the item in
+  two or three lines"). The person's message reached the model only
+  after it, as the next turn's input; its row landed in the middle of
+  the kickoff reply's text, and kept its "queued" mark after the answer
+  (seen in the phone walk). On Carl's box one request on a large prompt
+  took 0.5-32 s. Now `_dun/discuss` takes the first message, `say`: a
+  discussion started with one runs it as its first user message, the
+  brief in the system prompt as before; no kickoff turn. The engine
+  answers `said: true`; the desk then sends nothing: the queued item
+  leaves the pending chat once the sub-agent's log shows the message
+  (`store.adoptPending`). dund keeps `say` in its heard record, as a
+  message the person sends the sub-agent, so `interpret` can cite it.
+- **Compatible both ways.** An old engine or bridge ignores `say` and
+  answers no `said`: the desk sends the message after the child exists,
+  as before. A new engine without `say` (dunctl, the gateway's review
+  discussions, a lookup) keeps the kickoff line. A discussion already
+  running takes no `say` (`said` false): the desk sends to it.
+- **Decided, for veto.** The brief's last line now reads both ways: the
+  person's first message is answered; dun's line gets the item in two or
+  three lines. A review's discussion (the gateway's POST
+  /reviews/discuss) keeps the kickoff: its path is the gateway's, not
+  the bridge's.
 
 ## A question's discussion answers, revises and tells its parent (Carl 2026-12-28)
 

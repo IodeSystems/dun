@@ -54,25 +54,25 @@ func TestDiscuss_OnePerItem(t *testing.T) {
 	h, _ := proposeHarness(t)
 	p1 := proposeOne(t, h, "mark PR 12 ready for review")
 	p2 := proposeOne(t, h, "reply to Dana in #beta")
-	if r, err := h.Discuss("1", p1.ID, false); err != nil || r.Agent != 0 {
+	if r, err := h.Discuss("1", p1.ID, false, ""); err != nil || r.Agent != 0 {
 		t.Fatalf("a lookup with none: %+v %v", r, err)
 	}
-	r1, err := h.Discuss("1", p1.ID, true)
+	r1, err := h.Discuss("1", p1.ID, true, "")
 	if err != nil || r1.Agent == 0 || !r1.Started {
 		t.Fatalf("discuss 1: %+v %v", r1, err)
 	}
-	again, err := h.Discuss("1", p1.ID, true)
+	again, err := h.Discuss("1", p1.ID, true, "")
 	if err != nil || again.Agent != r1.Agent || again.Started {
 		t.Fatalf("discuss 1 again: %+v %v", again, err)
 	}
-	if look, _ := h.Discuss("1", "", false); look.Agent != r1.Agent {
+	if look, _ := h.Discuss("1", "", false, ""); look.Agent != r1.Agent {
 		t.Fatalf("the reopen's lookup: %+v", look)
 	}
-	r2, err := h.Discuss("2", p2.ID, true)
+	r2, err := h.Discuss("2", p2.ID, true, "")
 	if err != nil || r2.Agent == 0 || r2.Agent == r1.Agent {
 		t.Fatalf("discuss 2: %+v %v", r2, err)
 	}
-	if _, err := h.Discuss("9", "", true); err == nil {
+	if _, err := h.Discuss("9", "", true, ""); err == nil {
 		t.Fatal("a step with no item was discussed")
 	}
 	sa := h.agentByID(r1.Agent)
@@ -110,7 +110,7 @@ func TestDiscuss_AnswerEndsIt(t *testing.T) {
 	parallel(t)
 	h, link := proposeHarness(t)
 	p := proposeOne(t, h, "mark PR 12 ready for review")
-	r, err := h.Discuss("1", p.ID, true)
+	r, err := h.Discuss("1", p.ID, true, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -144,10 +144,10 @@ func TestDiscuss_AnswerEndsIt(t *testing.T) {
 	if b, _ := os.ReadFile(sa.transcript()); !strings.Contains(string(b), "approved the item on its card") {
 		t.Fatalf("it was not told the answer: %s", b)
 	}
-	if got, _ := h.Discuss("1", p.ID, false); got.Agent != 0 {
+	if got, _ := h.Discuss("1", p.ID, false, ""); got.Agent != 0 {
 		t.Fatalf("an ended discussion is found: %+v", got)
 	}
-	if _, err := h.Discuss("1", p.ID, true); err == nil {
+	if _, err := h.Discuss("1", p.ID, true, ""); err == nil {
 		t.Fatal("an answered item was discussed")
 	}
 }
@@ -162,7 +162,7 @@ func TestDiscuss_RevisesItsOwnItemInPlace(t *testing.T) {
 	h, link := proposeHarness(t)
 	p := proposeOne(t, h, "mark PR 12 ready for review")
 	proposeOne(t, h, "reply to Dana in #beta")
-	r, err := h.Discuss("1", p.ID, true)
+	r, err := h.Discuss("1", p.ID, true, "")
 	if err != nil {
 		t.Fatal(err)
 	}

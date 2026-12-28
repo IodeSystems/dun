@@ -1132,6 +1132,15 @@ func (s *session) sendPerson(c proto.Command) error {
 		if p.Action == "tell" {
 			s.svc.heard.Add(s.id, p.Content)
 		}
+	case *proto.ControlCmd:
+		if p.ID == "discuss" { // a discussion's first message, the person's (harness startDiscussion)
+			var a struct {
+				Say string `json:"say"`
+			}
+			if json.Unmarshal([]byte(p.Action), &a) == nil {
+				s.svc.heard.Add(s.id, a.Say)
+			}
+		}
 	}
 	if _, ok := c.Payload.(*proto.User); ok { // notices that waited ride the person's turn
 		if text, wake := s.svc.notices.Take(s.id); text != "" {

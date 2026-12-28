@@ -23,27 +23,27 @@ func TestDiscussReview_LazyBoundedEndsQuietly(t *testing.T) {
 		t.Fatal(err)
 	}
 	const id = "review:ab12"
-	if r, err := h.DiscussReview(id, "", false); err != nil || r.Agent != 0 {
+	if r, err := h.DiscussReview(id, "", false, ""); err != nil || r.Agent != 0 {
 		t.Fatalf("a lookup with none: %+v %v", r, err)
 	}
 	if n := len(h.agentList()); n != 0 {
 		t.Fatalf("a lookup started %d sub-agents", n)
 	}
-	if _, err := h.DiscussReview("3", "x", true); err == nil {
+	if _, err := h.DiscussReview("3", "x", true, ""); err == nil {
 		t.Fatal("a step's id taken as a review")
 	}
-	if _, err := h.DiscussReview(id, "", true); err == nil {
+	if _, err := h.DiscussReview(id, "", true, ""); err == nil {
 		t.Fatal("started with no items")
 	}
 	item := "The project review of the closed session \"Users migration\". Its items:\n\n1. A make target\nthree failed runs"
-	r, err := h.DiscussReview(id, item, true)
+	r, err := h.DiscussReview(id, item, true, "")
 	if err != nil || r.Agent == 0 || !r.Started {
 		t.Fatalf("discuss: %+v %v", r, err)
 	}
-	if again, _ := h.DiscussReview(id, item, true); again.Agent != r.Agent || again.Started {
+	if again, _ := h.DiscussReview(id, item, true, ""); again.Agent != r.Agent || again.Started {
 		t.Fatalf("again: %+v", again)
 	}
-	if look, _ := h.DiscussReview(id, "", false); look.Agent != r.Agent || len(h.agentList()) != 1 {
+	if look, _ := h.DiscussReview(id, "", false, ""); look.Agent != r.Agent || len(h.agentList()) != 1 {
 		t.Fatalf("opened again: %+v, %d sub-agents", look, len(h.agentList()))
 	}
 	sa := h.agentByID(r.Agent)
@@ -79,7 +79,7 @@ func TestDiscussReview_LazyBoundedEndsQuietly(t *testing.T) {
 	if n := notices(h); len(n) != 0 {
 		t.Fatalf("the parent heard from the discussion: %q", n)
 	}
-	if got, _ := h.DiscussReview(id, "", false); got.Agent != 0 {
+	if got, _ := h.DiscussReview(id, "", false, ""); got.Agent != 0 {
 		t.Fatalf("an ended discussion is found: %+v", got)
 	}
 }

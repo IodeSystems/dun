@@ -38,7 +38,7 @@ func reviewOf(key string) string {
 // DiscussReview is the discussion of review id: the sub-agent that
 // discusses it, started (with item, the gateway's account of the review)
 // when start and there is none. One per review.
-func (h *Harness) DiscussReview(id, item string, start bool) (DiscussResult, error) {
+func (h *Harness) DiscussReview(id, item string, start bool, say string) (DiscussResult, error) {
 	if h.parent != nil {
 		return DiscussResult{}, errors.New(depthRefusal())
 	}
@@ -55,7 +55,7 @@ func (h *Harness) DiscussReview(id, item string, start bool) (DiscussResult, err
 	if strings.TrimSpace(item) == "" {
 		return DiscussResult{}, errors.New("discuss: the review's items are required to start its discussion")
 	}
-	return h.startDiscussion(id, "discussion of "+id, fmt.Sprintf("discusses %s", id), reviewBrief(item))
+	return h.startDiscussion(id, "discussion of "+id, fmt.Sprintf("discusses %s", id), reviewBrief(item), say)
 }
 
 // reviewBrief is a review's discussion's first message: the gateway's
@@ -71,7 +71,7 @@ func reviewBrief(item string) string {
 		"- Never approve, reject or submit any of it, and never say it is approved: that is the person's act on the review's card (approve by number, or reject).\n" +
 		"- Change nothing: the folder is read only to you.\n" +
 		"- Your replies go to the person. When they decide, the discussion ends; you report nothing.\n\n" +
-		"Start with the review in two or three lines and what you would check first; then wait for the person.")
+		openLine("review", true))
 	return b.String()
 }
 

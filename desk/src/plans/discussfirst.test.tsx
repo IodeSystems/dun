@@ -28,7 +28,8 @@ let n = 1;
 let CHILD = "";
 let host: HTMLDivElement;
 let root: Root;
-let starts: { resolve: (v: any) => void; reject: (e: Error) => void }[];
+let starts: { p: any; resolve: (v: any) => void; reject: (e: Error) => void }[];
+let prompts: any[]; // what went to the agent besides _dun/discuss (session/prompt, _session/steering)
 let looks: number;
 let has: number; // the discussion's sub-agent, 0 none
 
@@ -37,6 +38,7 @@ beforeEach(() => {
   vi.setSystemTime(new Date("2026-12-28T12:00:00Z"));
   localStorage.clear();
   starts = [];
+  prompts = [];
   looks = 0;
   has = 0;
   n++;
@@ -47,12 +49,13 @@ beforeEach(() => {
     state: "open",
     init: { agentCapabilities: { _meta: { "dun/discuss": { method: "_dun/discuss" } } } },
     request: (m: string, p: any) => {
+      if (m === "session/prompt" || m === "_session/steering") prompts.push([m, p]);
       if (m !== "_dun/discuss") return new Promise(() => {}); // the child's session/load: not answered here
       if (!p.start) {
         looks++;
         return Promise.resolve({ agent: has });
       }
-      return new Promise((resolve, reject) => starts.push({ resolve, reject })); // the engine's spawn: answered by the test
+      return new Promise((resolve, reject) => starts.push({ p, resolve, reject })); // the engine's spawn: answered by the test
     },
     notify: () => {},
   } as any);
@@ -100,10 +103,35 @@ describe("a discussion's first message", () => {
     expect(rows().at(-1)).toContain("the done when is wrong");
   });
 
-  it("moves into the chat's queue as the same item, once, when its sub-agent starts", async () => {
+  it("goes as the discussion's first message (say), delivered once: sent nowhere else, on screen until the chat's log has it", async () => {
     await open();
     say("the done when is wrong");
     await flush();
+    expect(starts[0].p.say).toBe("the done when is wrong");
+    has = n;
+    await act(async () => starts[0].resolve({ agent: n, started: true, said: true }));
+    await flush();
+    expect(store.get().sessions[CHILD].queued).toEqual([]); // not into its queue: dun has it
+    expect(rows().filter((r) => r.includes("the done when is wrong"))).toHaveLength(1); // still on screen
+    expect(host.querySelector(".msg.user.queued .qState")!.textContent).not.toContain("starting");
+    expect(readKept(PKEY).queued.map((q) => q.state)).toEqual(["steered"]); // a reload sends it nowhere either
+    // dun's echo of it in the chat's log: the pending row goes, one row stays.
+    const sub = store.get().sessions[CHILD];
+    const echo = { method: "session/update", params: { sessionId: sub.id, update: { sessionUpdate: "user_message_chunk", content: { type: "text", text: "the done when is wrong" } } } };
+    await act(async () => store.set({ sessions: { ...store.get().sessions, [CHILD]: applyNotes(sub, [echo as any], 0) } }));
+    await flush();
+    expect(store.get().pendingQ![PKEY]).toBeUndefined();
+    expect(readKept(PKEY).queued).toEqual([]);
+    expect(rows().filter((r) => r.includes("the done when is wrong"))).toHaveLength(1);
+    expect(host.querySelector(".msg.user.queued")).toBeNull(); // no stale mark
+    expect(prompts).toEqual([]); // never sent a second time
+  });
+
+  it("an engine that does not take say: it moves into the chat's queue as the same item, once, when its sub-agent starts", async () => {
+    await open();
+    say("the done when is wrong");
+    await flush();
+    expect(starts[0].p.say).toBe("the done when is wrong"); // asked; not said in the answer
     const id = store.get().pendingQ![PKEY][0].id;
     has = n;
     await act(async () => starts[0].resolve({ agent: n, started: true }));

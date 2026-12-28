@@ -785,7 +785,7 @@ export function ChatLog({ skey, discussion, head, pending }: { skey: string; dis
                       }
                     : undefined,
                 waiting: !s.connected,
-                starting: handOff,
+                starting: handOff && q.state === "queued", // a said one the agent has (store.sayPending)
               };
               return <Row key={q.id} at={s.items.length + i} it={it} cwd={s.cwd} host={s.workspace} skey={skey} q={qr} />;
             });
