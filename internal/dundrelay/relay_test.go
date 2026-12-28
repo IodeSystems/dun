@@ -131,6 +131,11 @@ func limitsPhase1(t *testing.T) {
 				t.Fatal(err)
 			}
 			tc.cfg.Dir = rd
+			// The rate cap counts a stream's bytes in the last second of
+			// policy time. A frozen clock puts every call in one second, so a
+			// slow box (each round trip over a second) still crosses the cap.
+			frozen := time.Now()
+			tc.cfg.Now = func() time.Time { return frozen }
 			r, err := New(tc.cfg)
 			if err != nil {
 				t.Fatal(err)
