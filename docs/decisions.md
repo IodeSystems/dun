@@ -12491,39 +12491,6 @@ Carl chose option B: no gat in dund for now. The plan left these open:
   on the code before the registry; the registry's commit changes only
   their calls into the API, not one frame.
 
-## The op input guard (2026-12-27)
-
-docs/notes/api-stack.md increment e; code internal/acpgw/apiguard_test.go.
-gwag's conformance suite found gat v2.12.0's GraphQL bind differs from
-huma's; the release dun uses has no fix. On a GraphQL call gat:
-
-- applies no `default:` tag;
-- binds no header param;
-- narrows int8 silently, renders uint32 as Int;
-- takes a string into a `[]byte` as its bytes, not base64;
-- walks a JSON object into a struct field by field, past the type's
-  UnmarshalJSON;
-- leaves an embedded struct's fields of an input unset;
-- loses an int64's precision past 2^53 sent as a JSON number (a Long
-  string binds exact), and in every answer: gat round-trips an answer
-  through encoding/json into float64 (found here, 2026-12-27).
-
-So:
-
-- **The guard is a test.** TestOpInputsAvoidGatGaps walks every
-  registered op's input type and fails on any of the first six, naming
-  the op and the field. `register` (apiops.go) records each op's input;
-  the test fails on an op in the OpenAPI document with none recorded.
-  TestGatLongParity pins the Long facts on a probe op of its own.
-- **JSON values are `any`, not json.RawMessage**: answerPlan's `result`.
-  The op marshals it for the function behind the route.
-- **Bytes are base64 strings**: the trust ops' `canon`, `sig`, `device`,
-  decoded as encoding/json decodes the route's `[]byte`.
-- **The desk sends Longs as strings** (gql/client.ts `toLong`); codegen
-  types a Long input as `string`, so tsc refuses a number. No dun answer
-  carries an int past 2^53 (counts, seqs, tokens).
-- The guard goes when gwag ships parity and dun pins that release.
-
 ## The other writes (2026-12-27)
 
 docs/notes/api-stack.md increment e's rest; docs/dun-acp.md "The other

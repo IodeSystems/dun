@@ -12,7 +12,6 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
-	"reflect"
 	"sync"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -115,7 +114,6 @@ func (s *Server) registerSubs(api huma.API, g *gat.Gateway) {
 	// allows.
 	g.WSSkipOriginCheck(true)
 
-	s.opInputs["modelDeltas"], s.opInputs["trustEvents"] = reflect.TypeFor[modelIn](), reflect.TypeFor[trustIn]()
 	gat.RegisterSSE(api, g, huma.Operation{
 		OperationID: "modelDeltas",
 		Method:      http.MethodGet,

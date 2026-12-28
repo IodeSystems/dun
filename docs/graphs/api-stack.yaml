@@ -796,8 +796,8 @@ nodes:
       mutation). modelCheck is a query (/host/model-check changes nothing).
       Stay routes: /shares/offers PUT, check and DELETE (the gateway relays
       the body to dund and dund's status and bytes back, unread). No
-      /host/sandboxes write exists. None served in setup mode. Inputs pass
-      the guard (opInputGuard). Built 2026-12-27 (increment e).
+      /host/sandboxes write exists. None served in setup mode. Built
+      2026-12-27 (increment e).
     source:
       - {file: internal/acpgw/apiops.go, symbol: registerHostOps}
       - {file: internal/acpgw/apiops.go, symbol: registerTrustOps}
@@ -807,27 +807,6 @@ nodes:
          relevance: "an approval is hosttrust.Service.Approve over the device's signature of the draft", implies: "the op calls Approve with the same bytes; canon, sig and device go as base64 strings, as the route's JSON carries them"}
       - {type: code, target: "internal/acpgw/shares.go#relayShare", title: "the offers relay",
          relevance: "the body goes to dund unread and dund's status and bytes come back", implies: "no type to declare: the offers stay routes"}
-  - id: opInputGuard
-    kind: service
-    status: current
-    group: dun-acp gateway
-    title: "The op input guard: gat v2.12.0's parity gaps"
-    summary: >-
-      A test walks every registered op's input type (each recorded by the
-      one register helper) and fails on an embedded struct, a default:
-      tag, a header param, int8, uint32, []byte, or a type with its own
-      UnmarshalJSON, naming the op and the field. Every op in the OpenAPI
-      document has a recorded input. The guard until gwag ships parity;
-      Longs go from the desk as strings: exact on input; an answer's
-      int64 past 2^53 still loses precision (gat's answer goes through
-      float64), a gap TestGatLongParity reports. Built 2026-12-27.
-    source:
-      - {file: internal/acpgw/apiguard_test.go, symbol: TestOpInputsAvoidGatGaps}
-      - {file: internal/acpgw/apiguard_test.go, symbol: TestGatLongParity}
-      - {file: internal/acpgw/apiops.go, symbol: register}
-    artifacts:
-      - {type: ref, target: "~/local/src/iodesystems/gwag/gw/gat/dispatch_inproc.go", title: "gat's in-process bind (assignValue)",
-         relevance: "a string converts to []byte as is, a map walks a struct field by field past its UnmarshalJSON", implies: "inputs avoid those types until gwag ships parity"}
   - id: deskOpsRest
     kind: component
     status: current
@@ -1203,13 +1182,6 @@ edges:
     wire:
       - {file: internal/acpgw/apiops.go, text: "s.trustApprove(ctx"}
       - {file: internal/acpgw/trust.go, text: "s.trustApprove(ctx, body.ID"}
-  - from: opInputGuard
-    to: gatOpsRest
-    kind: reads
-    status: current
-    label: "each op's input type"
-    wire:
-      - {file: internal/acpgw/apiops.go, text: "s.opInputs[id] = reflect.TypeFor[I]()"}
   - from: deskOpsRest
     to: deskApi
     kind: calls

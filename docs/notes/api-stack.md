@@ -371,7 +371,7 @@ older host or through an older gateway, an old dund peer.
   served. No gwag change. Built 2026-12-27 (internal/acpgw
   apiops.go; docs/dun-acp.md "The mutations and the reads" and "The other
   writes (as built)"; decisions.md "The mutations and the reads", "The
-  other writes", "The op input guard"): queries usageSession, usageRun,
+  other writes"): queries usageSession, usageRun,
   usagePeriod, usageChat, usageSpend, setup, updates, downstream (a
   read), modelCheck; mutations renameSession, cleanupSessions,
   answerPlan, withdrawPlan, discussReview, startSetup, checkUpdates,
@@ -390,14 +390,15 @@ older host or through an older gateway, an old dund peer.
   (gql/client.ts `orOld`), the old route or method on a 404. Stay
   routes: the offers relay (`/shares/offers` PUT, check, DELETE: the
   gateway passes dund's bytes unread); `/host/sandboxes` has no write.
-  Found in gat v2.12.0, guarded by TestOpInputsAvoidGatGaps
-  (apiguard_test.go): an input's embedded struct is left unset; a
-  `default:` tag, a header param, int8, uint32, `[]byte` and a custom
-  UnmarshalJSON bind wrong. A Long input sent as a string is exact; as a
-  number, and in every answer, an int64 past 2^53 loses precision
-  (gat's answer goes through float64). huma makes a field without
-  omitempty required: `required:"false"` keeps a route's optional field
-  optional. huma leaves an unexported embed out of the schema.
+  Found in gat v2.12.0 and fixed in v2.13.0 (gwag change request 5): an
+  input's embedded struct left unset; a `default:` tag, a header param,
+  int8, uint32, `[]byte` and a custom UnmarshalJSON bound wrong; an
+  int64 past 2^53 sent as a number rounded. Until v2.13.0 a test here
+  walked every op's input for them; gwag's conformance suites are the
+  guard now. Still open: an answer's int64 past 2^53 comes back rounded.
+  huma makes a field without omitempty required: `required:"false"` keeps
+  a route's optional field optional. huma leaves an unexported embed out
+  of the schema.
 - **f. dundpeer's typed request registry.** The registry, the link's
   control map and resend rule read from it, Manager.Handle taking a
   declared type, the schema snapshot test and its committed file. No wire

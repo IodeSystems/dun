@@ -8414,7 +8414,7 @@ mutations and the reads"; code internal/acpgw/apiops.go.
 ## The other writes (as built)
 
 docs/notes/api-stack.md increment e's rest, 2026-12-27; decisions.md
-"The other writes" and "The op input guard"; code internal/acpgw
+"The other writes"; code internal/acpgw
 apiops.go. Each mutation calls the function its route calls; the route
 is served, unchanged. An error is the route's status and words. None is
 served in setup mode (503).

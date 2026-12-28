@@ -73,9 +73,8 @@ func TestLiveAsk_FormBrief(t *testing.T) {
 	}
 }
 
-// The mutation answerPlan takes result as a JSON value (not
-// json.RawMessage: apiguard_test.go), and the agent gets it as the
-// route's result would reach it.
+// The mutation answerPlan takes result as a JSON value, and the agent
+// gets it as the route's result would reach it.
 func TestLiveAsk_AnswerPlanResult(t *testing.T) {
 	_, hs := newTestServer(t)
 	d := dial(t, hs)
