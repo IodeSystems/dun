@@ -317,6 +317,8 @@ func inSetupMode(t *testing.T, hs *httptest.Server, problem string) DundStatus {
 		`mutation { dun { v1 { stopLoop(body: {agent: "dun", sessionId: "x"}) { stopped } } } }`,
 		`query { dun { v1 { usageSession(session: "x") { rounds } } } }`,
 		`query { dun { v1 { updates { available } } } }`,
+		`mutation { dun { v1 { upgradeHost { turns } } } }`,
+		`mutation { dun { v1 { refreshAgents { host } } } }`,
 	} {
 		if _, msg, code := opFields(t, hs, doc, nil); code != http.StatusServiceUnavailable || !strings.Contains(msg, "setup mode") {
 			t.Fatalf("%s in setup mode: %d %s", doc, code, msg)

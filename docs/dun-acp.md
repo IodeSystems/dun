@@ -8415,6 +8415,33 @@ mutations and the reads"; code internal/acpgw/apiops.go.
   liveasks_test.go), withdrawPlan (proposalwithdraw_test.go),
   discussReview (reviews_test.go).
 
+## The other writes (as built)
+
+docs/notes/api-stack.md increment e's rest, 2026-12-27; decisions.md
+"The other writes" and "The op input guard"; code internal/acpgw
+apiops.go. Each mutation calls the function its route calls; the route
+is served, unchanged. An error is the route's status and words. None is
+served in setup mode (503).
+
+- **Agents and the host's model**:
+  - `refreshAgents`, `setDefaultAgent`, `followAgent`, `installDun`:
+    POST `/agents/{refresh,default,follow,install}` (`agentsDo`), body
+    `{id, kind}`, each answering GET `/agents`'s answer. Detection off:
+    404, either path.
+  - `setupModel`, `editModel`: POST `/setup-model`, `/edit-model`
+    (`setupModel`, `editModel`), body the route's form. No key is
+    answered; none is logged.
+  - `blessProvider`: POST `/providers/bless` (`bless`).
+  - `upgradeHost`, `hideAgent`: POST `/host/upgrade`, `/host/hide`
+    (`upgradeHost`, `hideAgent`), each answering GET `/host`'s answer.
+  - The query `modelCheck(url, key)`: POST `/host/model-check`
+    (`modelCheckFor`, up to 10 s). It changes nothing, so a query; the
+    key goes only to that URL.
+- **Optional fields stay optional**: a field the route takes absent is
+  `required:"false"` (setup-model's `url` and `key`, bless's
+  `provider`). `DetectAnswer` is exported: huma leaves an unexported
+  embedded struct out of the schema.
+
 ## Claude's sessions in the desk (as built)
 
 An agent that offers ACP's `session/list` has its own sessions listed

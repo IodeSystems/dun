@@ -386,44 +386,76 @@ func (s *Server) serveHostInfo(w http.ResponseWriter, r *http.Request) {
 	b, _ := io.ReadAll(io.LimitReader(r.Body, 8192))
 	switch r.URL.Path {
 	case "/host/upgrade":
-		if err := s.upgradeWhenIdle(); err != nil {
-			http.Error(w, err.Error(), http.StatusConflict)
+		ans, e := s.upgradeHost()
+		if e != nil {
+			e.write(w)
 			return
 		}
-		writeJSON(w, http.StatusOK, s.hostAnswer())
+		writeJSON(w, http.StatusOK, ans)
 	case "/host/hide":
-		var body struct {
-			ID     string `json:"id"`
-			Hidden bool   `json:"hidden"`
-		}
+		var body hideArgs
 		if json.Unmarshal(b, &body) != nil {
 			http.Error(w, `{"id": agent, "hidden": bool}`, http.StatusBadRequest)
 			return
 		}
-		if err := s.SetHidden(r.Context(), body.ID, body.Hidden); err != nil {
-			code := http.StatusBadRequest
-			if errors.Is(err, ErrHideDefault) {
-				code = http.StatusConflict
-			}
-			http.Error(w, err.Error(), code)
+		ans, e := s.hideAgent(r.Context(), body)
+		if e != nil {
+			e.write(w)
 			return
 		}
-		writeJSON(w, http.StatusOK, s.hostAnswer())
+		writeJSON(w, http.StatusOK, ans)
 	case "/host/model-check":
-		var body struct {
-			URL string `json:"url"`
-			Key string `json:"key"`
-		}
+		var body modelCheckArgs
 		if json.Unmarshal(b, &body) != nil {
 			http.Error(w, `{"url", "key"}`, http.StatusBadRequest)
 			return
 		}
-		ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
-		defer cancel()
-		writeJSON(w, http.StatusOK, checkModel(ctx, body.URL, body.Key))
+		writeJSON(w, http.StatusOK, modelCheckFor(r.Context(), body))
 	default:
 		http.NotFound(w, r)
 	}
+}
+
+// upgradeHost is POST /host/upgrade and the mutation upgradeHost: an
+// upgrade once the turns in flight end, then the host's answer.
+func (s *Server) upgradeHost() (hostAnswer, *opErr) {
+	if err := s.upgradeWhenIdle(); err != nil {
+		return hostAnswer{}, &opErr{http.StatusConflict, err.Error()}
+	}
+	return s.hostAnswer(), nil
+}
+
+// hideArgs is POST /host/hide's body and the mutation hideAgent's.
+type hideArgs struct {
+	ID     string `json:"id"`
+	Hidden bool   `json:"hidden"`
+}
+
+// hideAgent hides or shows agent id in New session's list, then the
+// host's answer.
+func (s *Server) hideAgent(ctx context.Context, b hideArgs) (hostAnswer, *opErr) {
+	if err := s.SetHidden(ctx, b.ID, b.Hidden); err != nil {
+		code := http.StatusBadRequest
+		if errors.Is(err, ErrHideDefault) {
+			code = http.StatusConflict
+		}
+		return hostAnswer{}, &opErr{code, err.Error()}
+	}
+	return s.hostAnswer(), nil
+}
+
+// modelCheckArgs is POST /host/model-check's body and the mutation
+// checkModel's: a provider's URL and a key to try.
+type modelCheckArgs struct {
+	URL string `json:"url"`
+	Key string `json:"key"`
+}
+
+// modelCheckFor asks the provider, up to 10 s.
+func modelCheckFor(ctx context.Context, b modelCheckArgs) ModelCheck {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	return checkModel(ctx, b.URL, b.Key)
 }
 
 // ModelCheck is what a provider said to its models list with a key.

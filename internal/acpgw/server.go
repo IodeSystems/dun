@@ -390,7 +390,7 @@ type agentsAnswer struct {
 	Version     string      `json:"version,omitempty"` // this dun-acp's
 	Release     bool        `json:"release,omitempty"` // a signed release's build
 	OS          string      `json:"os,omitempty"`      // runtime.GOOS: the desk's restart line when it is down
-	detectAnswer
+	DetectAnswer
 }
 
 func (s *Server) serveAgents(w http.ResponseWriter, r *http.Request) {

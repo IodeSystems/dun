@@ -235,6 +235,57 @@ func (s *Server) registerOps(api huma.API, g *gat.Gateway) {
 			}
 			return answer(loopStopped{s.loops.stopLoop(a.Name, in.Body.SessionID)}, nil)
 		})
+
+	s.registerHostOps(api, g)
+}
+
+// registerHostOps registers the host's and its agents' writes (e's rest):
+// POST /agents/<act>, /setup-model, /edit-model, /providers/bless,
+// /host/{upgrade,hide,model-check}.
+func (s *Server) registerHostOps(api huma.API, g *gat.Gateway) {
+	get, post := http.MethodGet, http.MethodPost
+	for _, u := range []struct{ id, act, summary string }{
+		{"refreshAgents", "refresh", "Detect the agents again (POST /agents/refresh): then GET /agents's answer."},
+		{"setDefaultAgent", "default", "Agent body.id is New session's (\"\": the fallback) (POST /agents/default)."},
+		{"followAgent", "follow", "Detect again and follow agent body.id's install (POST /agents/follow)."},
+		{"installDun", "install", "Install the managed dun, body.kind \"dun\" (POST /agents/install)."},
+	} {
+		register(s, api, g, u.id, post, u.summary, false,
+			func(ctx context.Context, in *struct{ Body *agentAct }) (*out[agentsAnswer], error) {
+				var b agentAct
+				if in.Body != nil {
+					b = *in.Body
+				}
+				return answer(s.agentsDo(ctx, u.act, b))
+			})
+	}
+	register(s, api, g, "setupModel", post, "Save dun's provider and model on this host (POST /setup-model). The key is never answered.", false,
+		func(ctx context.Context, in *struct{ Body setupModelRequest }) (*out[setupModelAnswer], error) {
+			return answer(s.setupModel(in.Body))
+		})
+	register(s, api, g, "editModel", post, "Edit a saved provider's model, URL or key (POST /edit-model). The key is never answered.", false,
+		func(ctx context.Context, in *struct{ Body setupModelRequest }) (*out[setupModelAnswer], error) {
+			return answer(s.editModel(in.Body))
+		})
+	register(s, api, g, "blessProvider", post, "The person's blessing of a provider, a model of it, or an agent, for zero data retention (POST /providers/bless).", false,
+		func(ctx context.Context, in *struct{ Body blessRequest }) (*out[blessAnswer], error) {
+			return answer(s.bless(in.Body))
+		})
+	register(s, api, g, "upgradeHost", post, "Upgrade once the turns in flight end (POST /host/upgrade): then GET /host's answer.", false,
+		func(ctx context.Context, _ *struct{}) (*out[hostAnswer], error) {
+			return answer(s.upgradeHost())
+		})
+	register(s, api, g, "hideAgent", post, "Hide or show an agent in New session's list (POST /host/hide): then GET /host's answer.", false,
+		func(ctx context.Context, in *struct{ Body hideArgs }) (*out[hostAnswer], error) {
+			return answer(s.hideAgent(ctx, in.Body))
+		})
+	register(s, api, g, "modelCheck", get, "What a provider's models list says to a key, up to 10 s (POST /host/model-check). The key goes only to that URL.", false,
+		func(ctx context.Context, in *struct {
+			URL string `query:"url" required:"true"`
+			Key string `query:"key" doc:"None: no Authorization."`
+		}) (*out[ModelCheck], error) {
+			return answer(modelCheckFor(ctx, modelCheckArgs{URL: in.URL, Key: in.Key}), nil)
+		})
 }
 
 // answerSetup is setup's answer: nil, nil is a desk that went while it

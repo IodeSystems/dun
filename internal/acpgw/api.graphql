@@ -19,21 +19,30 @@ type DunQueryNamespace {
 type DunV1MutationNamespace {
   answerPlan(body: dun_PlanAnswerInput!): dun_PlanSent @derived(operationId: "answerPlan")
   archiveSession(body: dun_SessionArchiveInput!): dun_ArchiveAnswer @derived(operationId: "archiveSession")
+  blessProvider(body: dun_BlessRequestInput!): dun_BlessAnswer @derived(operationId: "blessProvider")
   checkUpdates(body: dun_UpdateActInput): dun_UpdatesAnswer @derived(operationId: "checkUpdates")
   cleanupSessions: dun_Removed @derived(operationId: "cleanupSessions")
   deleteSession(body: dun_SessionRefInput!): dun_Deleted @derived(operationId: "deleteSession")
   discussReview(body: dun_DiscussReviewRequestInput!): dun_ReviewDiscussion @derived(operationId: "discussReview")
+  editModel(body: dun_SetupModelRequestInput!): dun_SetupModelAnswer @derived(operationId: "editModel")
+  followAgent(body: dun_AgentActInput): dun_AgentsAnswer @derived(operationId: "followAgent")
+  hideAgent(body: dun_HideArgsInput!): dun_HostAnswer @derived(operationId: "hideAgent")
+  installDun(body: dun_AgentActInput): dun_AgentsAnswer @derived(operationId: "installDun")
+  refreshAgents(body: dun_AgentActInput): dun_AgentsAnswer @derived(operationId: "refreshAgents")
   renameSession(body: dun_RenameArgsInput!): dun_Renamed @derived(operationId: "renameSession")
   restartEngine(body: dun_SessionRefInput!): dun_Restarted @derived(operationId: "restartEngine")
   runUpdate(body: dun_UpdateActInput): dun_UpdatesAnswer @derived(operationId: "runUpdate")
+  setDefaultAgent(body: dun_AgentActInput): dun_AgentsAnswer @derived(operationId: "setDefaultAgent")
   setUpdateAuto(body: dun_UpdateActInput): dun_UpdatesAnswer @derived(operationId: "setUpdateAuto")
   setUpdateChannel(body: dun_UpdateActInput): dun_UpdatesAnswer @derived(operationId: "setUpdateChannel")
+  setupModel(body: dun_SetupModelRequestInput!): dun_SetupModelAnswer @derived(operationId: "setupModel")
   startSetup: dun_DundStatus @derived(operationId: "startSetup")
   stopAll(body: dun_SessionRefInput!): dun_StopResult @derived(operationId: "stopAll")
   stopEngine(body: dun_SessionRefInput!): dun_Stopped @derived(operationId: "stopEngine")
   stopLoop(body: dun_SessionRefInput!): dun_LoopStopped @derived(operationId: "stopLoop")
   unarchiveSession(body: dun_SessionRefInput!): dun_Unarchived @derived(operationId: "unarchiveSession")
   updateSelf(body: dun_UpdateActInput): dun_UpdatesAnswer @derived(operationId: "updateSelf")
+  upgradeHost: dun_HostAnswer @derived(operationId: "upgradeHost")
   withdrawPlan(body: dun_ProposalWithdrawInput!): dun_PlanSent @derived(operationId: "withdrawPlan")
 }
 
@@ -45,6 +54,11 @@ type DunV1QueryNamespace {
     """The seq the desk has; 0 (or none) for a snapshot."""
     since: Long
   ): dun_ModelAnswer @derived(operationId: "model")
+  modelCheck(
+    """None: no Authorization."""
+    key: String
+    url: String!
+  ): dun_ModelCheck @derived(operationId: "modelCheck")
   setup(
     """The key of the status the desk has."""
     have: String
@@ -106,6 +120,62 @@ type Subscription {
   ): dun_TrustNote! @derived(operationId: "trustEvents")
 }
 
+input dun_AgentActInput {
+  id: String
+  kind: String
+}
+
+type dun_AgentDocs {
+  kind: String!
+  title: String!
+  url: String!
+}
+
+type dun_AgentInfo {
+  blessed: Boolean
+  bridges: dun_BridgeStatus
+  build: String
+  default: Boolean
+  docs: String
+  dun: dun_ModelStatus
+  error: String
+  hidden: Boolean
+  initialize: JSON
+  kind: String
+  label: String
+  name: String!
+  noZdr: String
+  path: String
+  running: Boolean!
+  setup: String
+  source: String
+  title: String
+  version: String
+  warn: String
+}
+
+type dun_AgentSetup {
+  docs: [dun_AgentDocs!]
+  install: [String!]
+}
+
+type dun_AgentsAnswer {
+  agentSetup: dun_AgentSetup
+  agents: [dun_AgentInfo!]!
+  defaultAgent: String
+  detected: String
+  dund: dun_DundStatus
+  failed: [dun_DetectFailure!]
+  home: String!
+  host: String!
+  install: dun_InstallStatus
+  os: String
+  release: Boolean
+  rfdRevision: String!
+  updates: dun_UpdatesSummary
+  version: String
+}
+
 type dun_ArchiveAnswer {
   archived: dun_ArchiveInfo!
   reviewError: String
@@ -148,6 +218,31 @@ type dun_BgRefCall {
   name: String
 }
 
+type dun_BlessAnswer {
+  agent: dun_BlessedAgent
+  message: String!
+  provider: dun_HostProvider
+}
+
+input dun_BlessRequestInput {
+  agent: String
+  blessed: Boolean!
+  model: String
+  provider: String
+}
+
+type dun_BlessedAgent {
+  blessed: Boolean!
+  name: String!
+  noZdr: String!
+}
+
+type dun_BridgeStatus {
+  older: Long!
+  running: String
+  waiting: Long
+}
+
 type dun_ChatSpend {
   all: dun_UsageTotals!
   chat: String!
@@ -160,6 +255,16 @@ type dun_ChatSpend {
 
 type dun_Deleted {
   deleted: Boolean!
+}
+
+type dun_DetectFailure {
+  docs: String
+  error: String!
+  id: String!
+  kind: String
+  label: String!
+  path: String
+  source: String!
 }
 
 input dun_DiscussReviewRequestInput {
@@ -200,11 +305,60 @@ type dun_Event {
   sub: String
 }
 
+input dun_HideArgsInput {
+  hidden: Boolean!
+  id: String!
+}
+
+type dun_HostAnswer {
+  hidden: [String!]!
+  host: String!
+  isolation: dun_Isolation!
+  mcp: [dun_HostMCP!]!
+  mcpError: String
+  outbox: Boolean!
+  providers: [dun_HostProvider!]!
+  started: String!
+  turns: Long!
+  upgrade: dun_HostUpgrade
+}
+
+type dun_HostMCP {
+  auth: String
+  description: String
+  error: String
+  from: String
+  id: String!
+  on: Boolean!
+  state: String!
+  tools: Long
+  transport: String!
+  via: String!
+}
+
+type dun_HostProvider {
+  active: Boolean
+  at: String
+  blessed: Boolean
+  blessedModels: [String!]
+  key: Boolean
+  kind: String
+  local: Boolean
+  name: String!
+  zdr: String
+}
+
 type dun_HostSpend {
   contexts: [dun_SpendContext!]!
   since: String
   total: dun_UsageTotals!
   until: String
+}
+
+type dun_HostUpgrade {
+  error: String
+  since: String!
+  state: String!
 }
 
 type dun_InstallStatus {
@@ -238,6 +392,13 @@ type dun_InstallUpdate {
   state: String!
 }
 
+type dun_Isolation {
+  folders: Long!
+  person: String
+  separate: Boolean!
+  user: String!
+}
+
 type dun_LoopStopped {
   stopped: Boolean!
 }
@@ -251,6 +412,13 @@ type dun_ModelAnswer {
   seq: Long!
   sidebar: Boolean
   snapshot: Boolean
+}
+
+type dun_ModelCheck {
+  error: String
+  models: [String!]
+  ok: Boolean!
+  refused: Boolean
 }
 
 type dun_ModelDelta {
@@ -270,6 +438,16 @@ type dun_ModelPush {
   setup: dun_DundStatus
   sidebar: Boolean
   snapshot: Boolean
+}
+
+type dun_ModelStatus {
+  blessed: Boolean
+  configured: Boolean!
+  keySet: Boolean
+  model: String
+  provider: String
+  setup: Boolean!
+  url: String
 }
 
 type dun_Pending {
@@ -410,6 +588,26 @@ input dun_SessionRefInput {
   sessionId: String!
 }
 
+type dun_SetupModelAnswer {
+  blessed: Boolean!
+  configured: Boolean!
+  gateway: String
+  keySet: Boolean!
+  model: String!
+  ok: Boolean!
+  provider: String!
+  url: String!
+}
+
+input dun_SetupModelRequestInput {
+  blessed: Boolean
+  gateway: String
+  key: String
+  model: String!
+  provider: String
+  url: String
+}
+
 type dun_SpendAsk {
   agent: String
   chats: [dun_SpendChat!]!
@@ -474,6 +672,11 @@ type dun_UpdatesAnswer {
   self: dun_SelfStatus!
   summary: String
   unstable: String
+}
+
+type dun_UpdatesSummary {
+  available: Long!
+  release: String
 }
 
 type dun_UsageTotals {

@@ -104,8 +104,8 @@ func dunModelStatus(a AgentConfig) *ModelStatus {
 // retention (docs/dun-acp.md "The data policy"); absent, a re-setup keeps
 // what was saved.
 type setupModelRequest struct {
-	URL     string `json:"url"`
-	Key     string `json:"key"`
+	URL     string `json:"url" required:"false"` // none with provider
+	Key     string `json:"key" required:"false"`
 	Model   string `json:"model"`
 	Blessed *bool  `json:"blessed,omitempty"`
 	// Gateway, when given, names the endpoint a gateway that takes and
@@ -155,21 +155,29 @@ func (s *Server) serveSetupModel(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "the body must be JSON {url, key, model}", http.StatusBadRequest)
 		return
 	}
+	ans, e := s.setupModel(req)
+	if e != nil {
+		e.write(w)
+		return
+	}
+	writeJSON(w, http.StatusOK, ans)
+}
+
+// setupModel is POST /setup-model and the mutation setupModel: req saved
+// as dun's provider and model.
+func (s *Server) setupModel(req setupModelRequest) (setupModelAnswer, *opErr) {
 	req.URL = strings.TrimSpace(req.URL)
 	req.Key = strings.TrimSpace(req.Key)
 	req.Model = strings.TrimSpace(req.Model)
 	req.Provider = strings.TrimSpace(req.Provider)
 	if req.Provider != "" {
-		s.setupSavedProvider(w, req)
-		return
+		return s.setupSavedProvider(req)
 	}
 	switch {
 	case req.URL == "" || req.Model == "":
-		http.Error(w, "url and model are required (key is optional)", http.StatusBadRequest)
-		return
+		return setupModelAnswer{}, &opErr{http.StatusBadRequest, "url and model are required (key is optional)"}
 	case !validEndpointURL(req.URL):
-		http.Error(w, "url must be an http(s) endpoint", http.StatusBadRequest)
-		return
+		return setupModelAnswer{}, &opErr{http.StatusBadRequest, "url must be an http(s) endpoint"}
 	}
 	c := dunconfig.LoadConfig()
 	p := dunconfig.ProviderConfig{Name: dunconfig.HostName(req.URL), Kind: dunconfig.ProviderOpenAI, URL: req.URL, Key: req.Key}
@@ -179,8 +187,7 @@ func (s *Server) serveSetupModel(w http.ResponseWriter, r *http.Request) {
 		// provider they would stop being a peer's (decisions.md "A shared
 		// provider's URL and key are never written from the desk").
 		if old.Kind == dunconfig.ProviderPeer {
-			http.Error(w, "that url is provider "+old.Name+", shared by another host: set it up by name ({provider, model}), with no url or key", http.StatusBadRequest)
-			return
+			return setupModelAnswer{}, &opErr{http.StatusBadRequest, "that url is provider " + old.Name + ", shared by another host: set it up by name ({provider, model}), with no url or key"}
 		}
 		p.Name = old.Name
 		if p.Key == "" {
@@ -198,15 +205,13 @@ func (s *Server) serveSetupModel(w http.ResponseWriter, r *http.Request) {
 	if req.Gateway != nil {
 		g, err := dunconfig.ParseGateway(*req.Gateway)
 		if err != nil {
-			http.Error(w, err.Error(), http.StatusBadRequest)
-			return
+			return setupModelAnswer{}, &opErr{http.StatusBadRequest, err.Error()}
 		}
 		p.Gateway = g
 	}
 	c.Use(p, req.Model)
 	if err := dunconfig.SaveConfig(c); err != nil {
-		http.Error(w, "failed to save dun's config: "+err.Error(), http.StatusInternalServerError)
-		return
+		return setupModelAnswer{}, &opErr{http.StatusInternalServerError, "failed to save dun's config: " + err.Error()}
 	}
 	// The log says what was set up, never the key.
 	keys := "no key"
@@ -214,7 +219,7 @@ func (s *Server) serveSetupModel(w http.ResponseWriter, r *http.Request) {
 		keys = "key saved"
 	}
 	s.Logf("dun-acp: model setup from a desk: %s (url %s, model %s, %s)", dunconfig.ConfigPath(), req.URL, req.Model, keys)
-	writeJSON(w, http.StatusOK, setupModelAnswer{OK: true, Provider: p.Name, URL: req.URL, Model: req.Model, KeySet: p.Key != "", Configured: true, Blessed: p.Blessed, Gateway: p.Gateway})
+	return setupModelAnswer{OK: true, Provider: p.Name, URL: req.URL, Model: req.Model, KeySet: p.Key != "", Configured: true, Blessed: p.Blessed, Gateway: p.Gateway}, nil
 }
 
 // sameEndpoint reports whether a and b name the same endpoint, a trailing
@@ -235,28 +240,24 @@ func validEndpointURL(u string) bool {
 // setupSavedProvider makes a provider dun's config has (by name: a shared
 // one, "<host>:<provider>") and model the saved defaults. No URL or key
 // comes or goes: a peer provider's are resolved on every read.
-func (s *Server) setupSavedProvider(w http.ResponseWriter, req setupModelRequest) {
+func (s *Server) setupSavedProvider(req setupModelRequest) (setupModelAnswer, *opErr) {
 	if req.URL != "" || req.Key != "" {
-		http.Error(w, "provider names a saved provider: no url or key with it", http.StatusBadRequest)
-		return
+		return setupModelAnswer{}, &opErr{http.StatusBadRequest, "provider names a saved provider: no url or key with it"}
 	}
 	if req.Model == "" || strings.ContainsAny(req.Model, " \t") {
-		http.Error(w, "model is required (one word)", http.StatusBadRequest)
-		return
+		return setupModelAnswer{}, &opErr{http.StatusBadRequest, "model is required (one word)"}
 	}
 	c := dunconfig.LoadConfig()
 	p, ok := c.Named(req.Provider)
 	if !ok {
-		http.Error(w, "dun has no provider "+req.Provider+" on this host (a shared one is added by PUT /shares/use first)", http.StatusNotFound)
-		return
+		return setupModelAnswer{}, &opErr{http.StatusNotFound, "dun has no provider " + req.Provider + " on this host (a shared one is added by PUT /shares/use first)"}
 	}
 	c.Use(p, req.Model)
 	if err := dunconfig.SaveConfig(c); err != nil {
-		http.Error(w, "failed to save dun's config: "+err.Error(), http.StatusInternalServerError)
-		return
+		return setupModelAnswer{}, &opErr{http.StatusInternalServerError, "failed to save dun's config: " + err.Error()}
 	}
 	s.Logf("dun-acp: model setup from a desk: %s (provider %s, model %s)", dunconfig.ConfigPath(), p.Name, req.Model)
-	writeJSON(w, http.StatusOK, setupModelAnswer{OK: true, Provider: p.Name, Model: req.Model, KeySet: p.Key != "", Configured: true})
+	return setupModelAnswer{OK: true, Provider: p.Name, Model: req.Model, KeySet: p.Key != "", Configured: true}, nil
 }
 
 // serveEditModel edits the host's saved dun config from the desk (DMC: "A
@@ -283,20 +284,28 @@ func (s *Server) serveEditModel(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "the body must be JSON {provider|url, key, model}", http.StatusBadRequest)
 		return
 	}
+	ans, e := s.editModel(req)
+	if e != nil {
+		e.write(w)
+		return
+	}
+	writeJSON(w, http.StatusOK, ans)
+}
+
+// editModel is POST /edit-model and the mutation editModel: a saved
+// provider's model, URL or key.
+func (s *Server) editModel(req setupModelRequest) (setupModelAnswer, *opErr) {
 	req.URL = strings.TrimSpace(req.URL)
 	req.Key = strings.TrimSpace(req.Key)
 	req.Model = strings.TrimSpace(req.Model)
 	req.Provider = strings.TrimSpace(req.Provider)
 	switch {
 	case req.Provider == "" && req.URL == "":
-		http.Error(w, "provider or url must name the provider to edit", http.StatusBadRequest)
-		return
+		return setupModelAnswer{}, &opErr{http.StatusBadRequest, "provider or url must name the provider to edit"}
 	case req.Model == "" || strings.ContainsAny(req.Model, " \t"):
-		http.Error(w, "model is required (one word)", http.StatusBadRequest)
-		return
+		return setupModelAnswer{}, &opErr{http.StatusBadRequest, "model is required (one word)"}
 	case req.URL != "" && !validEndpointURL(req.URL):
-		http.Error(w, "url must be an http(s) endpoint", http.StatusBadRequest)
-		return
+		return setupModelAnswer{}, &opErr{http.StatusBadRequest, "url must be an http(s) endpoint"}
 	}
 	c := dunconfig.LoadConfig()
 	p, ok := c.Named(req.Provider)
@@ -308,8 +317,7 @@ func (s *Server) serveEditModel(w http.ResponseWriter, r *http.Request) {
 		if what == "" {
 			what = req.URL
 		}
-		http.Error(w, "dun has no provider "+what+" on this host (set one up with POST /setup-model first)", http.StatusNotFound)
-		return
+		return setupModelAnswer{}, &opErr{http.StatusNotFound, "dun has no provider " + what + " on this host (set one up with POST /setup-model first)"}
 	}
 	// A shared provider's URL and key are the share listener's, resolved
 	// on every read (setupSavedProvider): an edit sets neither, so an edit
@@ -318,14 +326,12 @@ func (s *Server) serveEditModel(w http.ResponseWriter, r *http.Request) {
 	// host's choice. decisions.md "A shared provider's URL and key are
 	// never written from the desk".
 	if p.Kind == dunconfig.ProviderPeer && (req.URL != "" || req.Key != "") {
-		http.Error(w, "provider "+p.Name+" is shared by another host: its url and key are not edited here", http.StatusBadRequest)
-		return
+		return setupModelAnswer{}, &opErr{http.StatusBadRequest, "provider " + p.Name + " is shared by another host: its url and key are not edited here"}
 	}
 	// A new URL with no key in the same request would send the saved key
 	// to an endpoint it was never given to.
 	if req.URL != "" && req.Key == "" && p.Key != "" && !sameEndpoint(req.URL, p.URL) {
-		http.Error(w, "a url change needs the key for the new url in the same edit (the saved key is not sent to a new url)", http.StatusBadRequest)
-		return
+		return setupModelAnswer{}, &opErr{http.StatusBadRequest, "a url change needs the key for the new url in the same edit (the saved key is not sent to a new url)"}
 	}
 	if req.Key != "" {
 		p.Key = req.Key
@@ -342,15 +348,13 @@ func (s *Server) serveEditModel(w http.ResponseWriter, r *http.Request) {
 	if req.Gateway != nil {
 		g, err := dunconfig.ParseGateway(*req.Gateway)
 		if err != nil {
-			http.Error(w, err.Error(), http.StatusBadRequest)
-			return
+			return setupModelAnswer{}, &opErr{http.StatusBadRequest, err.Error()}
 		}
 		p.Gateway = g
 	}
 	c.Use(p, req.Model)
 	if err := dunconfig.SaveConfig(c); err != nil {
-		http.Error(w, "failed to save dun's config: "+err.Error(), http.StatusInternalServerError)
-		return
+		return setupModelAnswer{}, &opErr{http.StatusInternalServerError, "failed to save dun's config: " + err.Error()}
 	}
 	// The log says what was edited, never the key.
 	keys := "no key"
@@ -358,5 +362,5 @@ func (s *Server) serveEditModel(w http.ResponseWriter, r *http.Request) {
 		keys = "key saved"
 	}
 	s.Logf("dun-acp: model-config edit from a desk: %s (provider %s, model %s, %s)", dunconfig.ConfigPath(), p.Name, req.Model, keys)
-	writeJSON(w, http.StatusOK, setupModelAnswer{OK: true, Provider: p.Name, URL: p.URL, Model: req.Model, KeySet: p.Key != "", Configured: true, Blessed: p.Blessed, Gateway: p.Gateway})
+	return setupModelAnswer{OK: true, Provider: p.Name, URL: p.URL, Model: req.Model, KeySet: p.Key != "", Configured: true, Blessed: p.Blessed, Gateway: p.Gateway}, nil
 }

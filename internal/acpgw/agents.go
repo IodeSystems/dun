@@ -28,6 +28,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -402,8 +403,10 @@ type AgentDocs struct {
 	URL   string `json:"url"`
 }
 
-// detectAnswer is what /agents adds with detection on.
-type detectAnswer struct {
+// DetectAnswer is what /agents adds with detection on. Exported: huma
+// leaves an unexported embedded struct out of the schema, so the ops
+// answering agentsAnswer would lose its fields.
+type DetectAnswer struct {
 	Default  string          `json:"defaultAgent,omitempty"`
 	Failed   []DetectFailure `json:"failed,omitempty"`
 	Setup    *AgentSetup     `json:"agentSetup,omitempty"`
@@ -488,8 +491,8 @@ func (s *Server) fillDetection(ctx context.Context, ans *agentsAnswer, inst *Ins
 	ans.Setup = st
 }
 
-// serveAgentsAction serves /agents/refresh, /agents/default and
-// /agents/install.
+// serveAgentsAction serves POST /agents/{refresh,default,follow,install}
+// (agentsDo; each a mutation too, apiops.go).
 func (s *Server) serveAgentsAction(w http.ResponseWriter, r *http.Request) {
 	if _, ok := s.gate(w, r); !ok {
 		return
@@ -499,55 +502,83 @@ func (s *Server) serveAgentsAction(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "POST", http.StatusMethodNotAllowed)
 		return
 	}
-	s.dmu.Lock()
-	on := s.det != nil
-	s.dmu.Unlock()
-	if !on {
-		http.Error(w, "agent detection is off on this gateway", http.StatusNotFound)
+	if e := s.detectionOff(); e != nil {
+		e.write(w)
 		return
 	}
-	var body struct {
-		ID   string `json:"id"`
-		Kind string `json:"kind"`
-	}
+	var body agentAct
 	b, _ := io.ReadAll(io.LimitReader(r.Body, 4096))
 	if len(strings.TrimSpace(string(b))) > 0 && json.Unmarshal(b, &body) != nil {
 		http.Error(w, "a JSON object", http.StatusBadRequest)
 		return
 	}
-	switch strings.TrimPrefix(r.URL.Path, "/agents/") {
+	act := strings.TrimPrefix(r.URL.Path, "/agents/")
+	if !slices.Contains(agentActs, act) {
+		http.NotFound(w, r)
+		return
+	}
+	ans, e := s.agentsDo(r.Context(), act, body)
+	if e != nil {
+		e.write(w)
+		return
+	}
+	writeJSON(w, http.StatusOK, ans)
+}
+
+// agentActs are POST /agents/<act>'s acts.
+var agentActs = []string{"refresh", "default", "follow", "install"}
+
+// agentAct is an act's body: default's and follow's id (an agent),
+// install's kind ("dun").
+type agentAct struct {
+	ID   string `json:"id,omitempty"`
+	Kind string `json:"kind,omitempty"`
+}
+
+// detectionOff is the 404 of a gateway with agent detection off.
+func (s *Server) detectionOff() *opErr {
+	s.dmu.Lock()
+	on := s.det != nil
+	s.dmu.Unlock()
+	if !on {
+		return &opErr{http.StatusNotFound, "agent detection is off on this gateway"}
+	}
+	return nil
+}
+
+// agentsDo does act, then answers what GET /agents answers.
+func (s *Server) agentsDo(ctx context.Context, act string, body agentAct) (agentsAnswer, *opErr) {
+	if e := s.detectionOff(); e != nil {
+		return agentsAnswer{}, e
+	}
+	switch act {
 	case "refresh":
-		ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
+		ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
 		defer cancel()
 		s.RefreshAgents(ctx, LookRetry)
 	case "default":
 		if err := s.SetDefaultAgent(body.ID); err != nil {
-			http.Error(w, err.Error(), http.StatusBadRequest)
-			return
+			return agentsAnswer{}, &opErr{http.StatusBadRequest, err.Error()}
 		}
 	case "follow":
 		if s.agent(body.ID) == nil {
-			http.Error(w, "no agent "+body.ID, http.StatusBadRequest)
-			return
+			return agentsAnswer{}, &opErr{http.StatusBadRequest, "no agent " + body.ID}
 		}
-		ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
+		ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
 		defer cancel()
 		s.detected(ctx)
 		s.followBridges(body.ID)
 	case "install":
 		if body.Kind != "dun" {
-			http.Error(w, `{"kind": "dun"}: dun is what dun-acp installs`, http.StatusBadRequest)
-			return
+			return agentsAnswer{}, &opErr{http.StatusBadRequest, `{"kind": "dun"}: dun is what dun-acp installs`}
 		}
 		if err := s.startInstall(); err != nil {
-			http.Error(w, err.Error(), http.StatusConflict)
-			return
+			return agentsAnswer{}, &opErr{http.StatusConflict, err.Error()}
 		}
 	default:
-		http.NotFound(w, r)
-		return
+		return agentsAnswer{}, &opErr{http.StatusNotFound, "no agents act " + act}
 	}
-	writeJSON(w, http.StatusOK, s.agentsAnswer(r.Context()))
+	return s.agentsAnswer(ctx), nil
 }
 
 // SetDefaultAgent makes id the agent New session starts with on this host
