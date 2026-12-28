@@ -58,6 +58,8 @@ type PeerRequest struct {
 	// Yours is the operation for Op "your_asks": the asking session's
 	// record of the person's asks (yourasks.go).
 	Yours *YoursRecord `json:"yours,omitempty"`
+	// Op "query" carries Text alone: an address with its query
+	// (ParseAddress; dunctl q).
 }
 
 // PlanSpawnReq is a plan owner to start: the plan's text (checked by the
@@ -117,6 +119,8 @@ type PeerReply struct {
 	Proposal *ProposalStatus `json:"proposal,omitempty"`
 	// Yours is, for "your_asks", the items added or changed (or listed).
 	Yours []YourAsk `json:"yours,omitempty"`
+	// Query is, for "query", what the address reached.
+	Query *QueryResult `json:"query,omitempty"`
 }
 
 // McpShareReq asks dund's gateway for a shared server's endpoint: Request

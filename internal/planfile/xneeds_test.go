@@ -45,7 +45,7 @@ func TestXNeeds_ParseAndWriteBack(t *testing.T) {
 	if len(probs) > 0 || !slices.Equal(XNeeds(again.Get("2")), []string{"parser#3"}) {
 		t.Fatalf("round trip: %v %v", probs, XNeeds(again.Get("2")))
 	}
-	if _, probs := Parse(strings.Replace(xPlan, "parser#3", "parser#", 1)); len(probs) == 0 || !strings.Contains(Problem(probs[0]), "<plan>#<step>") {
+	if _, probs := Parse(strings.Replace(xPlan, "parser#3", "parser#", 1)); len(probs) == 0 || !strings.Contains(Problem(probs[0]), "<session>#<step>") {
 		t.Fatalf("a bad ref: %v", probs)
 	}
 }

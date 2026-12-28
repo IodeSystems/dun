@@ -11,7 +11,7 @@ import (
 )
 
 // Needs on other plans' steps (planfile/xneeds.go; docs/sessions.md "Plans
-// that need other plans"). A step's need may be "<plan>#<step>". Only a
+// that need other plans"). A step's need may be "<session>#<step>". Only a
 // host that knows other plans can check one: its Refs (plansvc.XNeeds)
 // makes the handle the plan's id, refuses an unknown plan or step and a
 // cycle through the plans, and says each need's state now. A host with no
@@ -53,7 +53,7 @@ func CheckRefs(ctx context.Context, refs Refs, plan string, stored, next *taskgr
 	return refs.ResolveNeeds(ctx, plan, next)
 }
 
-// NeedsOn adds needs on other plans' steps to step id ("<plan>#<step>"
+// NeedsOn adds needs on other plans' steps to step id ("<session>#<step>"
 // each; its own needs stay): a task create --for.
 func (v Verbs) NeedsOn(ctx context.Context, id string, on []string) (string, error) {
 	err := v.Plan.Edit(ctx, func(pl *taskgraph.Graph) error {

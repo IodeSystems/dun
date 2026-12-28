@@ -346,7 +346,7 @@ type Task struct {
 	Mark      string   `json:"mark"`
 	DoneWhen  string   `json:"done_when,omitempty"`
 	Needs     []string `json:"needs,omitempty"`
-	XNeeds    []string `json:"xneeds,omitempty"` // "<plan>#<step>"
+	XNeeds    []string `json:"xneeds,omitempty"` // "<session>#<step>"
 	BlockedBy string   `json:"blocked_by,omitempty"`
 	Owner     string   `json:"owner,omitempty"` // the plan's owner line, as written
 	// Worker is the chat that works it ("" the plan's own).

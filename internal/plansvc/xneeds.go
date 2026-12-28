@@ -19,12 +19,12 @@ import (
 // Plans that need other plans (docs/sessions.md "Plans that need other
 // plans"; Carl 2026-12-17: "We also need to make sure that plans can
 // depend on external plan nodes."). A step's need may name another plan's
-// step, `<plan>#<step>` (planfile/xneeds.go). XNeeds is the resolver and
-// the delivery, over the host's plans (Plans), its Writer and Waker:
+// step by its address, `<session>#<step>` (proto.ParseAddress;
+// planfile/xneeds.go). XNeeds is the resolver and the delivery, over the
+// host's plans (Plans), its Writer and Waker:
 //
-//   - Resolve, when a need is added (Refs): the handle is a plan's
-//     id, a unique id suffix, its name, or the slug of its title, unique
-//     among the principal's plans; an unknown plan or step, a dropped step,
+//   - Resolve, when a need is added (Refs): the address names one of the
+//     principal's plans by its id; an unknown plan or step, a dropped step,
 //     the plan itself, or a cycle through the plans (the union graph) is
 //     refused, naming it. The need's state now is set: met at once when
 //     the other step is done (with its account as a note).
@@ -88,76 +88,29 @@ type XNeeds struct {
 
 // DelegatedRef is owner id's root as a need names it: what a delegated
 // step N puts in its needs.
-func DelegatedRef(id string) string { return planfile.Ref(id, DelegatedStep) }
+func DelegatedRef(id string) string { return proto.StepAddress(id, DelegatedStep) }
 
-// Slug is a title as a handle: lower case, its letters and digits, words
-// joined by "-".
-func Slug(title string) string {
-	var b strings.Builder
-	dash := false
-	for _, r := range strings.ToLower(title) {
-		switch {
-		case r >= 'a' && r <= 'z', r >= '0' && r <= '9':
-			if dash && b.Len() > 0 {
-				b.WriteByte('-')
-			}
-			b.WriteRune(r)
-			dash = false
-		default:
-			dash = true
+// find is the plan whose id is id among plans (a need names a plan by
+// its session's id, proto.ParseAddress: no name, slug or id suffix). self
+// is the asking plan.
+func find(plans []PlanNow, self, id string) (PlanNow, error) {
+	if id == self {
+		return PlanNow{}, fmt.Errorf("%s is this plan: a need on one of its own steps is its id alone (needs: 2)", id)
+	}
+	for _, p := range plans {
+		if p.ID == id {
+			return p, nil
 		}
 	}
-	return b.String()
+	return PlanNow{}, fmt.Errorf("no plan %q: a need names the plan's session id (%s)", id, known(plans, self))
 }
 
-// idSuffixMin is the shortest id suffix taken as a short id.
-const idSuffixMin = 4
-
-// Find is handle among plans: a plan's id; else its name; else a unique
-// id suffix (4 characters or more: dund's "150405" of "20261217-150405");
-// else the slug of its title (Slug), unique. self is the asking plan.
-func Find(plans []PlanNow, self, handle string) (PlanNow, error) {
-	h := strings.TrimSpace(handle)
-	pick := func(match func(PlanNow) bool) ([]PlanNow, bool) {
-		var out []PlanNow
-		for _, p := range plans {
-			if match(p) {
-				out = append(out, p)
-			}
-		}
-		return out, len(out) > 0
-	}
-	found, ok := pick(func(p PlanNow) bool { return p.ID == h })
-	if !ok {
-		found, ok = pick(func(p PlanNow) bool { return p.Name != "" && strings.EqualFold(p.Name, h) })
-	}
-	if !ok && len(h) >= idSuffixMin {
-		found, ok = pick(func(p PlanNow) bool { return strings.HasSuffix(p.ID, h) })
-	}
-	if !ok {
-		found, ok = pick(func(p PlanNow) bool { return Slug(p.Title()) != "" && Slug(p.Title()) == Slug(h) })
-	}
-	switch {
-	case !ok:
-		return PlanNow{}, fmt.Errorf("no plan %q: a task's id (or its last digits) or a slug of its title (%s)", h, known(plans, self))
-	case len(found) > 1:
-		var c []string
-		for _, p := range found {
-			c = append(c, fmt.Sprintf("%s (%q)", p.ID, p.Title()))
-		}
-		return PlanNow{}, fmt.Errorf("%q names %d plans: %s; give its id", h, len(found), strings.Join(c, ", "))
-	case found[0].ID == self:
-		return PlanNow{}, fmt.Errorf("%q is this plan: a need on one of its own steps is its id alone (needs: 2)", h)
-	}
-	return found[0], nil
-}
-
-// known lists some handles of plans, for a refusal.
+// known lists some plans' ids and titles, for a refusal.
 func known(plans []PlanNow, self string) string {
 	var out []string
 	for _, p := range plans {
 		if p.ID != self && p.Graph != nil {
-			out = append(out, fmt.Sprintf("%s %s", p.ID, Slug(p.Title())))
+			out = append(out, fmt.Sprintf("%s %q", p.ID, p.Title()))
 		}
 	}
 	sort.Strings(out)
@@ -186,8 +139,8 @@ func (r refsFor) ResolveNeeds(_ context.Context, plan string, next *taskgraph.Gr
 }
 
 // Resolve resolves next's needs on other plans' steps, next being plan
-// of principal as it is to be kept: each handle is made the plan's id,
-// and each need's state now is set (met at once: its note). Refused, with
+// of principal as it is to be kept: each need is written as its address
+// (proto.Address.String: the old dun# prefix goes), and each need's state now is set (met at once: its note). Refused, with
 // why: an unknown plan or step, a dropped step, the plan itself, a cycle
 // through the plans.
 func (x *XNeeds) Resolve(principal, plan string, next *taskgraph.Graph) error {
@@ -213,13 +166,18 @@ func (x *XNeeds) Resolve(principal, plan string, next *taskgraph.Graph) error {
 				canon = append(canon, r) // resolved before (its plan may be gone since: Sync tells that)
 				continue
 			}
-			handle, step, _ := planfile.ParseRef(r)
-			p, err := Find(plans, plan, handle)
+			a, err := proto.ParseAddress(r)
 			if err != nil {
 				probs = append(probs, fmt.Sprintf("step %s needs %s: %v", n.ID, r, err))
 				continue
 			}
-			ref := planfile.Ref(p.ID, step)
+			p, err := find(plans, plan, a.PlanID())
+			if err != nil {
+				probs = append(probs, fmt.Sprintf("step %s needs %s: %v", n.ID, r, err))
+				continue
+			}
+			step := a.Step
+			ref := proto.StepAddress(p.ID, step)
 			if p.Graph == nil {
 				// Known, its plan not readable yet (an owner whose plan is on
 				// its way to its engine): the need waits, and Sync fills in
@@ -284,7 +242,8 @@ func stepIDs(g *taskgraph.Graph) string {
 // dropped, or it or its plan is gone (a need met stays met when its plan
 // is gone later: the step was done); else waiting (reopened, after met).
 func target(byID map[string]PlanNow, ref string, was planfile.XState) planfile.XState {
-	pid, step, _ := planfile.ParseRef(ref)
+	a, _ := proto.ParseAddress(ref)
+	pid, step := a.PlanID(), a.Step
 	p, ok := byID[pid]
 	s := planfile.XState{Title: was.Title, StepTitle: was.StepTitle}
 	if !ok || p.Graph == nil {
@@ -342,8 +301,8 @@ func cycle(plans []PlanNow, plan string, next *taskgraph.Graph) string {
 			out = append(out, key{k.plan, d})
 		}
 		for _, r := range planfile.XNeeds(n) {
-			if p, s, ok := planfile.ParseRef(r); ok {
-				out = append(out, key{p, s})
+			if a, err := proto.ParseAddress(r); err == nil {
+				out = append(out, key{a.PlanID(), a.Step})
 			}
 		}
 		return out
@@ -479,7 +438,8 @@ func (x *XNeeds) Sync(principal string) []error {
 					continue
 				}
 				x.mu.Unlock()
-				pid, _, _ := planfile.ParseRef(ref)
+				to, _ := proto.ParseAddress(ref)
+				pid := to.PlanID()
 				if err := x.deliver(principal, p.ID, pid, n, ref, was, now, wake); err != nil {
 					errs = append(errs, err)
 					continue
@@ -540,7 +500,7 @@ func XWord(plan string, n *taskgraph.Node, ref string, was, now planfile.XState)
 		w.Event = "need met"
 		w.Body = []string{fmt.Sprintf("%s is done, which your step %s needs (%s): %s. Its account is in step %s's body.",
 			label, n.ID, ref, strings.TrimSpace(now.Why), n.ID)}
-		if pid, _, _ := planfile.ParseRef(ref); planfile.IsAskStep(n) && pid == planfile.Delegate(n) {
+		if to, _ := proto.ParseAddress(ref); planfile.IsAskStep(n) && to.PlanID() == planfile.Delegate(n) {
 			w.Event = "decided" // an ask step (docs/asks.md): the decision and why
 			w.Body = []string{fmt.Sprintf("The person decided your step %s (%q): %s. dun closed it with that account; the steps that need it are ready.",
 				n.ID, n.Title, strings.TrimSpace(now.Why))}

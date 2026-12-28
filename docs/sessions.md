@@ -487,6 +487,7 @@ dunctl skill ls [--all] | show <name> | use <name> | drop <name>   (the skills t
 dunctl loop [ls] | next <interval> [--reason "…"] | stop [--reason "…"]   (this session's /loop; next and stop: the loop that fired last; docs/scheduling.md)
 dunctl session [show] | parent   (this session's facts; a sub-agent's parent and step)
 dunctl sessions                  (the user's other live root sessions under dund; read only)
+dunctl q '<address>' [--json]    (what an address reaches: ?depth=N containment, &depsDepth=N needs; read only)
 dunctl memory search "<query>" | add "<note>" [--question "…"] [--kind memory|strategy|constraint] [--name …] [--tags a,b] [--scope session|project|global] | rm <id> --why "…" --source user|code
 dunctl search "<query>" [--in code,docs,memory,sessions] [--limit N] [--path <glob>]   (root and child; ranked hits: file:lines, symbol, score, 3 snippet lines)
 dunctl ask "<question>" --option A [--detail "<tradeoff>"] --option B [--detail …] --recommend A [--multi] [--closed] [--timeout 5m]   (root: the user; a child: its parent)
@@ -770,6 +771,14 @@ different than agents here". Read only (`sessionctl.go`):
   name, id, idle/busy, last activity (`PeerSession.LastActive`, new: the
   transcript's mtime, else dund's last touch), workspace, task. No
   messaging. Sub-agents are not root sessions and are not in it.
+- `dunctl q '<address>'`: what the address reaches (docs/notes/
+  coordinators-and-asks.md "The address"; peer op `query`,
+  `plansvc.Query`). dund scans the person's plans (`PlansOf`) and asks.
+  `?depth=N` follows containment N levels: an ask's steps, a session's
+  plan's steps, a delegated step's owner's plan's steps. `&depsDepth=N`
+  follows needs N levels from each node reached. One line per node
+  (address · state · title), then one per edge; `--json` gives
+  `{address, nodes, edges}`. Any session, a sub-agent's too.
 
 Without dund there is no name, state or session list. None of it is in
 the system prompt; `dunctl --help` lists it.
@@ -1171,9 +1180,10 @@ only difference is that it cannot launch sub-agents." `internal/harness/
 childid.go`, `cmd/dun/childhost.go`, `internal/dund/hosted.go`;
 decisions.md "A sub-agent is a hosted session".) Under dund, sub-agent
 `n` of session `S` is the session `S.n`: the address
-`[<agent>#]<session>[.<sub>][@<host>]` (`proto.ParseAddress`), so
-`dun#3.5@hz` is session 3's sub-agent 5 on hz. The old `<owner>#<n>` is
-read as `<owner>.<n>`.
+`[<kind>:]<id>[#<step>][@<host>]` (`proto.ParseAddress`; docs/notes/
+coordinators-and-asks.md "The address"), so `3.5@hz` is session 3's
+sub-agent 5 on hz. `#` is a step: `S#5` is step 5 of S's plan, never
+sub-agent 5 (the old `<owner>#<n>` alias is no longer read).
 
 - **Hosted, not a process.** It stays a harness in its parent's engine,
   on its parent's MCP servers, tree and client, and gains the session's

@@ -7,15 +7,16 @@ import (
 	"strings"
 
 	"github.com/iodesystems/agentkit/taskgraph"
+
+	"github.com/iodesystems/dun/proto"
 )
 
 // External needs (docs/plan-format.md "needs"; Carl 2026-12-17: "We also
 // need to make sure that plans can depend on external plan nodes."). A
-// step may need another plan's step: `needs: 2, <plan>#3`. <plan> is a
-// handle of a plan the host knows (a task's short id, or a slug of its
-// title); the host's resolver (plansvc.XNeeds) makes it the plan's id when
-// the need is added, and refuses an unknown plan or step, or a cycle
-// through the plans.
+// step may need another plan's step: `needs: 2, <session>#3`, the
+// address of step 3 of that session's plan (proto.ParseAddress). The
+// host's resolver (plansvc.XNeeds) checks it when the need is added, and
+// refuses an unknown plan or step, or a cycle through the plans.
 //
 // taskgraph knows only its own nodes, so the parse takes the refs out of
 // the needs field (a ref is an item with a "#") and keeps them in
@@ -26,7 +27,7 @@ import (
 // step moves (ApplyX). A step whose external need is not met cannot
 // start (CanStart), and its siblings go on.
 
-// MetaXNeeds is a step's external needs, "<plan>#<step>" each, a comma
+// MetaXNeeds is a step's external needs, "<session>#<step>" each, a comma
 // list (the text holds it, on the needs line).
 const MetaXNeeds = "xneeds"
 
@@ -52,27 +53,29 @@ type XState struct {
 	Why string `json:"why,omitempty"`
 }
 
-// IsRef: item names another plan's step (it holds a "#").
+// IsRef: item names another plan's step (it holds a "#"): an address,
+// <session>#<step> (proto.ParseAddress).
 func IsRef(item string) bool { return strings.Contains(item, "#") }
 
-// ParseRef reads "<plan>#<step>": both parts, no spaces.
-func ParseRef(ref string) (plan, step string, ok bool) {
-	plan, step, ok = strings.Cut(strings.TrimSpace(ref), "#")
-	if !ok || plan == "" || step == "" || strings.ContainsAny(plan+step, " \t#,") {
-		return "", "", false
-	}
-	return plan, step, true
-}
-
-// Ref is plan's step as a need names it.
-func Ref(plan, step string) string { return plan + "#" + step }
-
-// checkRef is a bad ref's problem, "" none.
+// checkRef is a bad ref's problem, "" none: a need on another plan names
+// a step of a dun session's plan on this host.
 func checkRef(ref string) string {
-	if _, _, ok := ParseRef(ref); !ok {
-		return fmt.Sprintf("needs %q: another plan's step is written <plan>#<step> (a plan's id or title slug, then its step)", ref)
+	a, err := proto.ParseAddress(ref)
+	switch {
+	case err != nil:
+		return fmt.Sprintf("needs %q: another plan's step is written <session>#<step> (%v)", ref, err)
+	case a.Kind == proto.KindAsk || a.Step == "":
+		return fmt.Sprintf("needs %q: another plan's step is written <session>#<step>, the session's id, then its step", ref)
+	case a.Host != "" || a.Depth > 0 || a.DepsDepth > 0:
+		return fmt.Sprintf("needs %q: a need names a step on this host, with no @host or query", ref)
 	}
 	return ""
+}
+
+// refStep is ref's plan (proto.Address.PlanID) and step.
+func refStep(ref string) (plan, step string) {
+	a, _ := proto.ParseAddress(ref)
+	return a.PlanID(), a.Step
 }
 
 // SplitNeeds is a needs list as its two kinds: the plan's own steps and
@@ -158,7 +161,7 @@ func XUnmet(n *taskgraph.Node) []string {
 // XLabel is an external need as a person reads it: `"<title>" step 3`, or
 // the ref while its plan's title is not known.
 func XLabel(ref string, s XState) string {
-	_, step, _ := ParseRef(ref)
+	_, step := refStep(ref)
 	if s.Title == "" {
 		return ref
 	}
@@ -316,7 +319,7 @@ func ApplyX(g *taskgraph.Graph, id, ref string, s XState) (XEffect, error) {
 		if note := XNote(ref, s); prev.State != XMet && !strings.Contains(n.Details, note) {
 			n.Details = strings.TrimSpace(n.Details + "\n\n" + note)
 		}
-		if pid, _, _ := ParseRef(ref); IsAskStep(n) && pid == Delegate(n) && n.Status != taskgraph.Done && n.Status != taskgraph.Dropped {
+		if pid, _ := refStep(ref); IsAskStep(n) && pid == Delegate(n) && n.Status != taskgraph.Done && n.Status != taskgraph.Dropped {
 			// An ask step (docs/asks.md): its owner closed it with the
 			// decision and why, so the step is decided: done with that
 			// account, and the steps that need it are ready.

@@ -23,6 +23,7 @@ import { guessLanguage, highlight, type Piece } from "./highlight";
 import { LinkPreview, Thumb } from "../images/Thumb";
 import { dataURLImage, IMAGE_EXT } from "../images/ref";
 import { linkTarget } from "./links";
+import { AddrLink } from "../refs/AddrLink";
 import { RefLink } from "../refs/RefLink";
 import { remarkRefs } from "../refs/remark";
 import { parseCand } from "../refs/scan";
@@ -190,6 +191,15 @@ export function Table({ children }: { children?: ReactNode }) {
 function components(host: string, cwd: string, whole: string): Components {
   return {
     a: ({ href, children, ...rest }) => {
+      // An ask or a step refs/remark.ts marked: a link that opens it.
+      const addr = (rest as Record<string, unknown>)["data-addr"];
+      if (typeof addr === "string") {
+        return (
+          <AddrLink raw={addr} host={host}>
+            {children}
+          </AddrLink>
+        );
+      }
       // A word or inline code refs/remark.ts marked: shown as text until the host answers.
       const ref = (rest as Record<string, unknown>)["data-ref"];
       if (typeof ref === "string") {

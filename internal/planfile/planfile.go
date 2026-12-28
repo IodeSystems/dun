@@ -36,7 +36,7 @@ import (
 // that edits the file by hand.
 const Header = `<!-- One section per step:
 ## <id> [ ] <title>        box: [ ] todo [>] doing [x] done [!] blocked [-] dropped
-effort: low|medium|high, or 1.0-3.9 (1.5, 2.5, 3.5) · time: 20m (your estimate: past it you check in) · needs: 1,2 (another plan's step: <plan>#<step>) · files: what it touches
+effort: low|medium|high, or 1.0-3.9 (1.5, 2.5, 3.5) · time: 20m (your estimate: past it you check in) · needs: 1,2 (another plan's step: <session>#<step>) · files: what it touches
 done when: <a command in backticks that fails until the step is done: ` + "`go test ./x`" + ` passes; test behaviour, not that a file exists>
 account: <for done> / reason: <for block or drop> · for [!]: blocked by: you|<a person>|step N|child N (only "you" is waiting on you) · ready when: <what unblocks it>
 
@@ -870,10 +870,10 @@ func AddXNeeds(g *taskgraph.Graph, id string, refs []string) error {
 	}
 	own, refs := SplitNeeds(refs)
 	if len(own) > 0 {
-		return fmt.Errorf("--on %s: another plan's step is written <plan>#<step>; a step of this plan goes in --set", strings.Join(own, ","))
+		return fmt.Errorf("--on %s: another plan's step is written <session>#<step>; a step of this plan goes in --set", strings.Join(own, ","))
 	}
 	if len(refs) == 0 {
-		return errors.New("--on: another plan's step, <plan>#<step>")
+		return errors.New("--on: another plan's step, <session>#<step>")
 	}
 	for _, r := range refs {
 		if p := checkRef(r); p != "" {

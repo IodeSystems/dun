@@ -476,6 +476,7 @@ func (h *Harness) handlers(srv *ctl.Server) {
 	h.searchHandler(srv)     // search (search.go)
 	h.loopHandlers(srv)      // loop.* (loop.go)
 	h.sessionHandlers(srv)   // session.*, sessions (sessionctl.go)
+	h.queryHandlers(srv)     // q (query.go)
 	h.modeHandler(srv)       // mode (mode.go)
 	h.proposeHandler(srv)    // propose (propose.go)
 	h.reviseHandlers(srv)    // revise, withdraw (revise.go)

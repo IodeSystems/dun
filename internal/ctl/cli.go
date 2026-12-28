@@ -331,6 +331,12 @@ var Verbs = []Verb{
 		Example: `dunctl loop set --every 30m "check the deploy"`},
 	{Group: "session", Name: "show", Default: true, Method: "session.show", Help: "This session: id, name, workspace, profile, model, state, task; a sub-agent's parent and step; background jobs. Also: dunctl session."},
 	{Group: "session", Name: "parent", Method: "session.parent", Help: "A sub-agent's parent: the session that started it, its task and state, and the plan step this sub-agent works."},
+	{Name: "q", Method: "q", Help: "What an address reaches, read only: a session (<id>), a step of its plan (<id>#<step>), an ask (ask:ya3, ask:pa67). " +
+		"?depth=N follows containment N levels (an ask's steps, a session's plan's steps, a delegated step's owner's steps); &depsDepth=N follows needs N levels from each. " +
+		"One line per node (address · state · title), then one per edge (contains, needs).",
+		Params: Schema{{Name: "address", Type: "string", Desc: "the address, with its query: [ask:]<id>[#<step>][?depth=N&depsDepth=N]", Required: true, Pos: true, Show: "'<address>'"},
+			{Name: "json", Type: "boolean", Desc: "the answer as JSON: address, nodes, edges", Show: ""}},
+		Example: "dunctl q 'ask:ya3?depth=2&depsDepth=2'"},
 	{Name: "sessions", Method: "sessions", Help: "The user's other live root sessions under dund (not sub-agents): name, id, idle or busy, last activity, workspace, task. Read only."},
 	{Name: "rename", Method: "session.rename", Help: "Rename this session to the given title (a positional argument, or --title).",
 		Params: Schema{

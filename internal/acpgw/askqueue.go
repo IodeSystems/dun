@@ -44,7 +44,7 @@ const (
 // askStepRow is an ask step whose owner has no ask open and will not
 // open one by itself: stopped or ended.
 type askStepRow struct {
-	ID           string          `json:"id"` // "step:<plan>#<step>"
+	ID           string          `json:"id"` // "step:<session>#<step>"
 	Plan         string          `json:"plan"`
 	Parent       planSession     `json:"parent"`
 	Step         string          `json:"step"`

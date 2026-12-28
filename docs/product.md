@@ -468,7 +468,7 @@ box wherever it appears. The session's deadline stays the hard stop.
   context and session, ranked, in the menu; each row opens its context.
   **A plan that comes to need one raises it** (Carl 2026-12-24): a step
   that needs a low-priority step, in its own plan or another
-  (`<plan>#<step>`), raises it to normal priority, and the agent says it
+  (`<session>#<step>`), raises it to normal priority, and the agent says it
   did ("raised from low: …"), so a deferred fix is never forgotten when
   it turns out to block.
 - **A question to the person lives in the conversation that asked it**,
@@ -692,7 +692,7 @@ issue; work that serves no flow waits.
 | context | a project folder | none |
 | ask | a top-level dund session, from its first message | none |
 | main agent | the session's agent | researches and works tasks itself by default (a step's `agent` defaults to `main`); conductor mode, where it only oversees, is off by default and runs one sub-agent at a time |
-| DAG | the session's plan: `needs`, cross-plan `<plan>#<step>`, `delegate: spawn` | the desk shows it as a list, not a graph |
+| DAG | the session's plan: `needs`, cross-plan `<session>#<step>`, `delegate: spawn` | the desk shows it as a list, not a graph |
 | sub-plans | a delegated step (`delegate: spawn`) becomes a plan of its own whose root is the step; a change of its title, done when or body reaches the owner as its contract | the desk does not show a sub-plan inside the whole; a parent edits a started node directly (the child is only told), and a sub-agent cannot change its own node even at the person's word: ownership does not move with the work |
 | owners | `blocked by: you`, a person's name, `child N`, `delegate` | another person is text only |
 | the person's tasks | ask steps (`ask`, `options`, `recommend`, `why`); proposals with versions, revise, withdraw | shown in three overlapping desk surfaces (the Plans window, Your asks, the Asks view); the Asks view is a second desk behind a switch, so features land in one or the other (resource tabs in the desk, stream tabs in the Asks view) and trials run in both; in use, Carl samples the Asks view, finds it usually unusable and switches back to the desk (2026-12-25); the Asks view and its switch were removed on 2026-12-26, and the side bar's Your asks and Tasks and the Plans window's list the same day (phase h: one surface for each thing, principle 12) |
@@ -726,7 +726,7 @@ side by side; the rest follow 1.
 | 2. Oversee, don't do | Conductor by default; research delegated; the main agent's own tools limited to the plan and hand-offs; sub-agents may sub-plan their task. Measured: the main agent's tool calls per ask. | F2, F9, F12 |
 | 3. Conversations | A sub-agent's messages to the main agent as bubbles that open its chat at that message; an artifact with its owner's chat (split pane, or two sub-tabs); review screens built from the chat's parts. | F6, F7 |
 | 4. Questions and decisions | One question artifact kind (size, state, the asking message, analysis, body: options, fields or a group of calls, answer history), replacing ask steps' choice bar; Needs you, each chat's open questions and decisions, and the decision log as filters over it. | F4, F13, F14 |
-| 5. Plans whole | The plan as a graph, a sub-plan inside the whole; a version picker and the difference between two versions. Every open plan at once is one selection of the same graph, with cross-session needs (`<plan>#<step>`) as its edges. A node is known by its id, never its label: a link is resolved to the plan's id when made and refused when a name matches two plans; in a view where a label is not unique, a node from another session carries its context and ask ("fix login · billing-api"). That view is the person's: an agent reads its own branch whole, one line for each sibling, and the edges into and out of it, each other end as its plan's id, context, title and state (Model, Ownership). | F5 |
+| 5. Plans whole | The plan as a graph, a sub-plan inside the whole; a version picker and the difference between two versions. Every open plan at once is one selection of the same graph, with cross-session needs (`<session>#<step>`) as its edges. A node is known by its address, never its label: a link names the plan's session id (proto.ParseAddress), and a name is refused; in a view where a label is not unique, a node from another session carries its context and ask ("fix login · billing-api"). That view is the person's: an agent reads its own branch whole, one line for each sibling, and the edges into and out of it, each other end as its plan's id, context, title and state (Model, Ownership). | F5 |
 | 6. Traction and briefs | The evidence line per ask; a brief when a run goes long or fails; fires ranked first. | F8, F11 |
 
 ## Phase 0, step by step
@@ -795,7 +795,7 @@ Not built now, but nothing in phase 0 or 1 may close these off.
 | **aw4 as a source** | aw4's waiting decisions and requests become question artifacts in Needs you, sized and linked back, through a source adapter |
 | **Scale** (hundreds of asks, thousands of artifacts) | a List's filter and order are data, the same on the server and the desk, so the server can answer them; paging; archive and retention |
 | **Provenance** ("how it was made", reversible decisions) | versions are immutable; every change is an event with its actor; an answer keeps its history |
-| **Efforts across asks, fires, budgets** | priority on asks and tasks; cross-plan needs (exists: `<plan>#<step>`); spend and concurrency limits per ask (exists in part: `budget`) |
+| **Efforts across asks, fires, budgets** | priority on asks and tasks; cross-plan needs (exists: `<session>#<step>`); spend and concurrency limits per ask (exists in part: `budget`) |
 | **Briefs and notifications** | rules on the model (long-running, failed, blocked for long) that make a brief artifact and notify; the `trigger` package is the start |
 | **Connectors and outward actions** (mail, GitHub, aw4) | an outward action is a Review question before it goes; the outbox rule stands |
 | **Secrets in Details** | a field can be marked secret: never shown to a model, never logged, kept apart |

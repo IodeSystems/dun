@@ -3,6 +3,7 @@ package plansvc
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -75,15 +76,15 @@ func xSetup(t *testing.T) (*Service, *XNeeds, *xHost) {
 	return svc, x, h
 }
 
-// A need on another plan's step, by the slug of its title or a short id:
-// made the plan's id, its state waiting, the step not ready while its
+// A need on another plan's step, by its address (<session>#<step>; the
+// old dun# prefix read and dropped): its state waiting, the step not ready while its
 // sibling is. An unknown plan or step, the plan itself, a dropped step and
 // a cycle through the plans are refused, each naming what is wrong.
 func TestXNeeds_ResolveAndRefuse(t *testing.T) {
 	svc, _, _ := xSetup(t)
 	ctx := context.Background()
 	v := svc.Verbs("20261217-160000", "", "needs")
-	out, err := v.NeedsOn(ctx, "2", []string{"write-the-parser#2"})
+	out, err := v.NeedsOn(ctx, "2", []string{"20261217-150405#2"})
 	if err != nil || !strings.Contains(out, `20261217-150405#2 ("Write the parser" step 2, waiting)`) {
 		t.Fatalf("%q %v", out, err)
 	}
@@ -94,13 +95,20 @@ func TestXNeeds_ResolveAndRefuse(t *testing.T) {
 	if !strings.Contains(show, `20261217-150405#2 · "Write the parser" step 2: Parse · not done yet (waiting)`) {
 		t.Fatalf("show: %s", show)
 	}
-	if _, err := v.NeedsOn(ctx, "1", []string{"150405#1"}); err != nil {
-		t.Fatalf("a short id: %v", err)
+	if _, err := v.NeedsOn(ctx, "1", []string{"dun#20261217-150405#1"}); err != nil {
+		t.Fatalf("the old dun# prefix: %v", err)
+	}
+	if n := svc.Plan("20261217-160000", "").Stored().Get("1"); !slices.Equal(planfile.XNeeds(n), []string{"20261217-150405#1"}) {
+		t.Fatalf("written as its address: %v", planfile.XNeeds(n))
 	}
 	for ref, want := range map[string]string{
-		"nope#1":             `no plan "nope"`,
-		"write-the-parser#9": `has no step 9 (its steps: 1, 2)`,
-		"summary#1":          "is this plan",
+		"nope#1":               `no plan "nope": a need names the plan's session id (plans: 20261217-150405 "Write the parser")`,
+		"write-the-parser#1":   `no plan "write-the-parser"`, // a title's slug names no plan
+		"150405#1":             `no plan "150405"`,           // nor an id's tail
+		"20261217-150405#9":    `has no step 9 (its steps: 1, 2)`,
+		"20261217-160000#1":    "is this plan",
+		"ask:ya3":              "--on ask:ya3",
+		"20261217-150405#1@hz": "no @host",
 	} {
 		if _, err := v.NeedsOn(ctx, "2", []string{ref}); err == nil || !strings.Contains(err.Error(), want) {
 			t.Fatalf("%s: %v", ref, err)
@@ -109,14 +117,14 @@ func TestXNeeds_ResolveAndRefuse(t *testing.T) {
 	// A cycle: the parser's step 1 needing the summary's step 2, which
 	// needs the parser's step 2, which needs its step 1.
 	pv := svc.Verbs("20261217-150405", "", "needs")
-	if _, err := pv.NeedsOn(ctx, "1", []string{"summary#2"}); err == nil || !strings.Contains(err.Error(), "a cycle through the plans: step 1 needs \"Summary\" step 2 needs") {
+	if _, err := pv.NeedsOn(ctx, "1", []string{"20261217-160000#2"}); err == nil || !strings.Contains(err.Error(), "a cycle through the plans: step 1 needs \"Summary\" step 2 needs") {
 		t.Fatalf("cycle: %v", err)
 	}
 	if _, err := pv.SetStatus(ctx, StatusArgs{ID: "1", To: taskgraph.Dropped, Why: "not needed"}); err != nil {
 		t.Fatal(err)
 	}
 	if err := svc.Plan("20261217-160000", "").Edit(ctx, func(g *taskgraph.Graph) error {
-		_, err := planfile.Add(g, "x", "", []string{"write-the-parser#1"}, "true", "", "")
+		_, err := planfile.Add(g, "x", "", []string{"20261217-150405#1"}, "true", "", "")
 		return err
 	}); err == nil ||
 		!strings.Contains(err.Error(), "is dropped (not needed)") {
@@ -141,7 +149,7 @@ func TestXNeeds_SyncDeliversOnce(t *testing.T) {
 	svc, x, h := xSetup(t)
 	ctx := context.Background()
 	sum := svc.Verbs("20261217-160000", "", "needs")
-	if _, err := sum.NeedsOn(ctx, "2", []string{"write-the-parser#1"}); err != nil {
+	if _, err := sum.NeedsOn(ctx, "2", []string{"20261217-150405#1"}); err != nil {
 		t.Fatal(err)
 	}
 	if errs := x.Sync("carl"); len(errs) > 0 {
@@ -227,25 +235,19 @@ type fixedPlans []PlanNow
 
 func (f fixedPlans) PlansOf(string) []PlanNow { return f }
 
-// Find: an id, a name, a unique id suffix, a title's slug; two plans of
-// one slug are named, not guessed.
-func TestXNeeds_Find(t *testing.T) {
+// A need names its plan by id alone: no name, slug or id tail.
+func TestXNeeds_FindByIDOnly(t *testing.T) {
 	plans := []PlanNow{
 		{ID: "20261217-150405", Name: "dun:150405", Graph: &taskgraph.Graph{Goal: "Write the parser"}},
 		{ID: "20261217-160000", Graph: &taskgraph.Graph{Goal: "Reply to Bo"}},
-		{ID: "20261217-170000", Graph: &taskgraph.Graph{Goal: "Reply to Bo!"}},
 	}
-	for h, want := range map[string]string{"20261217-150405": "20261217-150405", "dun:150405": "20261217-150405", "150405": "20261217-150405",
-		"Write the parser": "20261217-150405", "write-the-parser": "20261217-150405"} {
-		if p, err := Find(plans, "", h); err != nil || p.ID != want {
-			t.Fatalf("%s: %+v %v", h, p, err)
+	if p, err := find(plans, "", "20261217-150405"); err != nil || p.ID != "20261217-150405" {
+		t.Fatalf("by id: %+v %v", p, err)
+	}
+	for _, h := range []string{"dun:150405", "150405", "Write the parser", "write-the-parser"} {
+		if _, err := find(plans, "", h); err == nil {
+			t.Fatalf("%s: found", h)
 		}
-	}
-	if _, err := Find(plans, "", "reply-to-bo"); err == nil || !strings.Contains(err.Error(), "names 2 plans") {
-		t.Fatalf("two: %v", err)
-	}
-	if Slug("  Answer the vendor's e-mail!") != "answer-the-vendor-s-e-mail" {
-		t.Fatal(Slug("  Answer the vendor's e-mail!"))
 	}
 	if DelegatedRef("x") != "x#1" {
 		t.Fatal(DelegatedRef("x"))
@@ -265,7 +267,7 @@ func TestXNeeds_RefsForResolves(t *testing.T) {
 		Nodes: []*taskgraph.Node{{ID: "1", Title: "Lex", Status: taskgraph.Done, Account: "it lexes"}}}}}
 	var r Refs = refsFor{&XNeeds{Plans: plans}, "carl"}
 	g := &taskgraph.Graph{Goal: "Summary", Nodes: []*taskgraph.Node{{ID: "1", Title: "Sum", Status: taskgraph.Todo, DoneWhen: "x"}}}
-	planfile.SetXNeeds(g.Nodes[0], []string{"write-the-parser#1"})
+	planfile.SetXNeeds(g.Nodes[0], []string{"20261217-150405#1"})
 	if err := r.ResolveNeeds(context.Background(), "me", g); err != nil {
 		t.Fatal(err)
 	}

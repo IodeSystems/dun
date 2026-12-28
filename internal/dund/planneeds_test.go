@@ -38,7 +38,8 @@ func xGraph(goal string, st taskgraph.Status) *taskgraph.Graph {
 }
 
 // The real host: dund's sessions' plans (dundPlans, an owner's queued plan
-// too) resolve a need by the title's slug (peer op plan_refs), and a plan
+// too) resolve a need by its address, <session>#<step> (peer op
+// plan_refs; the old dun# prefix dropped), and a plan
 // event syncs it: the other step's close is told to the dependent's engine
 // (the control plan-xneed) and wakes it with the account (the scheduler),
 // once. The plan list shows the need and what the plan waits on.
@@ -69,7 +70,7 @@ func TestPlanNeeds_ResolveAndWake(t *testing.T) {
 	}
 
 	mine := xGraph("Summary", taskgraph.Todo)
-	planfile.SetXNeeds(mine.Nodes[0], []string{"write-the-parser#1", "ship-it#1"})
+	planfile.SetXNeeds(mine.Nodes[0], []string{other + "#1", "dun#" + rep.ID + "#1"})
 	b, _ := json.Marshal(mine)
 	r := svc.peerOp(from, nil, proto.PeerRequest{Op: "plan_refs", Refs: &proto.PlanRefsReq{Graph: b}})
 	if r.Error != "" {

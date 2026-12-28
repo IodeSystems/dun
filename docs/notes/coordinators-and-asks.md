@@ -152,6 +152,67 @@ removed none. Decided:
   answers by a scan of the person's plans (`PlansOf`). No `dir`, no
   `filter`, no expression language until a caller needs one.
 
+## The address
+
+Increment 2, landed 2026-12-28. One grammar names a session, a step and an ask (`proto.ParseAddress`;
+`desk/src/address.ts` mirrors it; both are tested on
+`proto/testdata/address.json`):
+
+```
+[<kind>:]<id>[#<step>][@<host>][?depth=N&depsDepth=N]
+```
+
+- `kind`: the namespace `id` is in. None (or `dun`) is a dun session;
+  `ask` an ask; another agent's name its session (`claude:abc`). An id
+  shaped as an ask's (`ya3`, `pa67`, `pag2`) is an ask with no kind
+  written. Written out, an ask carries its kind: `ask:ya3`.
+- `id`: the session's id (`<session>.<n>` a sub-agent's), or the ask's.
+- `#<step>`: a step of the session's plan. `#` has this one meaning. An
+  ask has no `#`: its steps are its session's. The plan's id is the
+  address before `#` (`Address.PlanID`): dund's a session id, the
+  gateway's `<agent>:<sid>`, so a need on a gateway plan's step is
+  `claude:abc#2`.
+- `@<host>`: the dund it is on; none is this one.
+- `?depth=N&depsDepth=N`: a query's, 0 to 16. No other param.
+
+Carl's `kind:id[#path]?depth=&depsDepth=`: `ask:ya3?depth=2&depsDepth=2`,
+`ask:pa67`, `20261217-150405#3` (step 3 of that session's plan).
+
+Old forms:
+
+- `<agent>#<session>` (the agent prefix): `dun#` is read and dropped;
+  another agent is `<agent>:` now. Nothing stored one: dund refused
+  every agent but dun.
+- `<owner>#<n>`, the desk's sub-agent alias, reads as step n of
+  `<owner>`'s plan. Nothing writes it since sub-agents are `<owner>.<n>`.
+  dund's lookup refuses a step's address, so a message to `S#2` is
+  refused, never delivered to S.
+- A stored need, `<plan>#<step>`, was always written `<session id>#<step>`
+  (the handle was made the id when the need was added), which is the new
+  form byte for byte. Read as is; no migration. An unresolved handle (a
+  title slug, a name, an id tail in plan.md text) is refused when the need
+  is resolved, naming the plans' ids. Cost: a need written by a title
+  slug and never resolved is taken out with a word (resolveLater).
+- Your ask's `Steps` and a plan ask's `Step` are bare step ids of the
+  record's `Session`: the address is `<Session>#<step>`. Discussion keys
+  (`<step>`, `yours:<ya>`, `review:<hex>`, `item:<ref>`) name nothing in
+  another plan. Neither changes.
+
+`dunctl q '<address>'` (peer op `query`, `plansvc.Query`): dund scans the
+person's plans (`PlansOf`) and asks.
+
+- depth: containment. An ask contains its steps; a session its plan's
+  steps; a delegated step its owner's plan's steps.
+- depsDepth: needs, from every node depth reached: a step's own needs and
+  its needs on other plans' steps. A need whose plan is gone is a node,
+  `gone`.
+- Text: a line per node, `address · state · title`, then a line per edge,
+  `<from> contains|needs <to>`. `--json`: `{address, nodes, edges}`.
+
+The desk links `ya3`, `ask:pa67` and `<session id>#<step>` in a chat's
+prose and inline code (`proseAddress`; a bare session id and `word#3`
+stay text) and opens them in the Plans window.
+
 ## Today (dev@f711ca47)
 
 - **A sub-agent runs in its parent's engine**, a second `Harness`
@@ -213,11 +274,14 @@ deletes; one that only adds does not land.
    named the group's first item's session). Adds no store. Deletes: the
    desk's id-shape root rule (`session.split(".")`,
    `startsWith(id + ".")`) and its unused `groupSkey`.
-2. **One address grammar in proto.** ParseAddress names a session, a
-   step and an ask; `@host` kept; `#` has one meaning. A stored
-   `<plan>#<step>` is rewritten on read. `dunctl q` answers depth and
-   depsDepth by scan. Deletes: `planfile.ParseRef` and the plan-handle
-   resolution (plan by id or title slug).
+2. **One address grammar in proto** (landed 2026-12-28; "The address"
+   above). ParseAddress names a session, a step and an ask; `@host` kept;
+   `#` is a step. A stored `<plan>#<step>` is the new form already: read
+   as is, no migration. `dunctl q` answers depth and depsDepth by scan;
+   the desk links asks and steps through the same grammar. Deletes:
+   `planfile.ParseRef` and `planfile.Ref`, the plan-handle resolution
+   (`plansvc.Find`, `Slug`: id, id tail, name, title slug), the
+   `<owner>#<n>` sub-agent alias, and the desk's own `store.parseAddress`.
 3. **The one-dot change check** in plansvc's one edit path (ApplyText
    included): the editor owns the node or is its owner's parent, else
    refused with whom to message. Deletes: product.md's "propose to the
@@ -247,7 +311,7 @@ nothing deleted. LOC are non-test lines; after today, estimates.
 |---|---|---|---|---|
 | today | 2 (in-process sub-agent; session) | 4 (session plan files; your-asks.json; gateway tasks/; `.owner.json` spawner) | 5 (session address; `<plan>#<step>`; step id; `ya`; `pag`) | — |
 | 1 (landed) | 2 | 4 | 5 | -5 (desk; +2 comment lines in proto) |
-| 2 | 2 | 4 | 4 (one address: session, step, ask) | ~+150, -100 |
+| 2 (landed) | 2 | 4 | 4 (one address: session, step, ask) | +880, -207 (Go +654 -172, desk +226 -35; the estimate, ~+150 -100, left out `dunctl q`, ~+370 with its peer op, and the desk's parser mirror and links, ~+225) |
 | 3 | 2 | 4 | 4 | ~+100 |
 | 4 | 2 | 3 (`.owner.json` keeps no spawner) | 4 | ~+150, -50 |
 | 5 | 2 | 3 | 4 | ~+50, -100 |

@@ -791,16 +791,17 @@ runs.
 
 ## Stage 2b, planned: addressing and forwarding sessions
 
-- A session is an address, `[<agent>#]<session>[.<sub>][@<dund>]`
-  (Carl 2026-12-17; `proto.ParseAddress`, decisions.md "A sub-agent is a
-  hosted session"): `dun#3.5@basalt` is session 3's sub-agent 5 on basalt;
-  the agent defaults to dun, a bare `<id>` is local, `.<sub>` a sub-agent's
-  session (one level). This replaces the `<dund>:<id>` this stage first
+- A session is an address, `[<kind>:]<id>[#<step>][@<dund>]`
+  (Carl 2026-12-17, 2026-12-28; `proto.ParseAddress`, docs/notes/
+  coordinators-and-asks.md "The address"): `3.5@basalt` is session 3's
+  sub-agent 5 on basalt; the kind defaults to a dun session, a bare `<id>`
+  is local, `.<sub>` a sub-agent's session (one level), `#<step>` a step of
+  its plan. This replaces the `<dund>:<id>` this stage first
   planned: one form for host and sub-agent. Everything that takes a session
   takes it: `dun --resume abc@basalt`, `/sessions` (grouped by dund), `dun
   msg`, `/schedule --to`, the ACP bridge's `session/load`. Built now: the
   parse, and dund's lookup of a local address (`…@<this host>`, a
-  sub-agent's `.<n>`, the old `<owner>#<n>`); another host's is refused
+  sub-agent's `.<n>`); another host's is refused
   until the forwarding below.
 - The local dund proxies: a client stays connected to its own dund, which
   forwards commands over the link and streams the peer's events back (the

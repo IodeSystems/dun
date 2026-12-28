@@ -518,7 +518,7 @@ type OpenPlanStep struct {
 	Body     string   `json:"body,omitempty"`
 	Files    []string `json:"files,omitempty"`
 	Result   string   `json:"result,omitempty"`
-	// XNeeds are its needs on other plans' steps ("<plan>#<step>").
+	// XNeeds are its needs on other plans' steps ("<session>#<step>").
 	XNeeds []OpenPlanXNeed `json:"xneeds,omitempty"`
 	// Watch is its watch: command ("" none), and Retargeted that watch's
 	// latest change of command (TrackedStep): what a delegated step's
@@ -615,7 +615,7 @@ type PlanAnswerCtl struct {
 
 // PlanXNeedCtl is the control "plan-xneed" the task layer sends a plan's
 // engine when another plan's step its step needs moved (plansvc.XNeeds):
-// the step, the need ("<plan>#<step>"), and the need's state now (met,
+// the step, the need ("<session>#<step>"), and the need's state now (met,
 // with the other step's account in Why; lost, with what happened;
 // waiting, reopened). The engine records it (planfile.ApplyX); a message
 // that wakes the session follows, but for waiting from nothing.
@@ -632,7 +632,7 @@ type PlanXNeedCtl struct {
 // engine when another plan's step needs one of its low-priority steps
 // (docs/product.md "A plan that comes to need one raises it"): Step is
 // raised to normal priority, By is the step that needs it
-// ("<plan>#<step>") and ByTitle that plan's title and step's.
+// ("<session>#<step>") and ByTitle that plan's title and step's.
 type PlanRaiseCtl struct {
 	Step    string `json:"step"`
 	By      string `json:"by"`

@@ -74,7 +74,7 @@ func otherPlan(t *testing.T, done bool) plansvc.PlanNow {
 
 const xOwnPlan = "# Plan: Summary\n\n## 1 [ ] Gather\nagent: main\ndone when: `true`\n\n## 2 [ ] Sum it up\ndone when: `true`\n"
 
-// A needs: on <plan>#<step> written in the file: dund resolves it (the handle
+// A needs: on <session>#<step> written in the file: dund resolves it (the handle
 // made the plan's id), the step is not ready while its sibling is, and
 // auto-advance gives the parent the sibling. The control plan-xneed met
 // makes it ready, its account a note in its body. Lost: blocked, not on
@@ -88,7 +88,7 @@ func TestXNeeds_EngineWaitsAndWakes(t *testing.T) {
 		t.Fatal(err)
 	}
 	resolved := func() bool { return len(planfile.Unresolved(h.currentPlan())) == 0 }
-	if _, msg := planDo(t, h, "plan.needs", map[string]any{"id": "2", "on": []string{"write-the-parser#2"}}); msg != "" {
+	if _, msg := planDo(t, h, "plan.needs", map[string]any{"id": "2", "on": []string{"20261217-150405#2"}}); msg != "" {
 		t.Fatal(msg)
 	}
 	testwait.Until(t, "the need resolved", 0, resolved)
@@ -174,7 +174,7 @@ func TestXNeeds_FileEditResolvedAfter(t *testing.T) {
 	parallel(t)
 	link := &refsLink{plans: []plansvc.PlanNow{otherPlan(t, true)}}
 	h, _ := harness(t, func(c *Config) { c.Peers = link; c.NoPlanAdvance = true })
-	text := strings.Replace(xOwnPlan, "## 2 [ ] Sum it up\n", "## 2 [ ] Sum it up\nneeds: 1, write-the-parser#2\n", 1)
+	text := strings.Replace(xOwnPlan, "## 2 [ ] Sum it up\n", "## 2 [ ] Sum it up\nneeds: 1, 20261217-150405#2\n", 1)
 	if _, err := h.PlanImport(text, "", false); err != nil {
 		t.Fatal(err)
 	}
@@ -252,7 +252,7 @@ func TestXNeeds_AdvancePassesItOver(t *testing.T) {
 	parallel(t)
 	link := &refsLink{plans: []plansvc.PlanNow{otherPlan(t, false)}}
 	h, _ := harness(t, func(c *Config) { c.Peers = link })
-	text := "# Plan: Summary\n\n## 1 [ ] Sum it up\nneeds: write-the-parser#2\ndone when: `true`\n\n## 2 [ ] Gather\ndone when: `true`\n"
+	text := "# Plan: Summary\n\n## 1 [ ] Sum it up\nneeds: 20261217-150405#2\ndone when: `true`\n\n## 2 [ ] Gather\ndone when: `true`\n"
 	if _, err := h.PlanImport(text, "", false); err != nil {
 		t.Fatal(err)
 	}
@@ -283,7 +283,7 @@ func TestXNeeds_EngineRefsAdopts(t *testing.T) {
 	link := &refsLink{plans: []plansvc.PlanNow{otherPlan(t, true)}}
 	var r plansvc.Refs = engineRefs{link}
 	g := &taskgraph.Graph{Goal: "Summary", Nodes: []*taskgraph.Node{{ID: "1", Title: "Sum", Status: taskgraph.Todo, DoneWhen: "x"}}}
-	planfile.SetXNeeds(g.Nodes[0], []string{"write-the-parser#2"})
+	planfile.SetXNeeds(g.Nodes[0], []string{"20261217-150405#2"})
 	if err := r.ResolveNeeds(context.Background(), "", g); err != nil {
 		t.Fatal(err)
 	}

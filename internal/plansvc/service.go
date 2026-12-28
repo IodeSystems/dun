@@ -39,7 +39,7 @@ type Service struct {
 	// Guard refuses moving step n of plan to to, before anything runs
 	// (nil: nothing refused): the root rule (Guard).
 	Guard func(plan string, n *taskgraph.Node, to taskgraph.Status) error
-	// Refs resolves needs on other plans' steps ("<plan>#<step>"; refs.go):
+	// Refs resolves needs on other plans' steps ("<session>#<step>"; refs.go):
 	// the owner layer's (XNeeds.For). Nil: such a need is refused.
 	Refs Refs
 	// Delegate hands step n of plan to a new owner (its delegate: spawn

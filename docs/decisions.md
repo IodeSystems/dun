@@ -13786,3 +13786,25 @@ one agent kind) removes complexity, the storage added it.
 - product.md "Model" states the model; its "propose the change to the
   owner" rule is replaced by one dot: the parent may change its child's
   node, the child is told.
+
+## One address grammar: # is a step (Carl 2026-12-28)
+
+Increment 2 of docs/notes/coordinators-and-asks.md ("The address"). `#`
+meant an agent in proto's address (`dun#3.5@hz`), a sub-agent in the
+desk's old alias (`<owner>#2`) and a step in a need (`<plan>#<step>`).
+Now one grammar, `[<kind>:]<id>[#<step>][@<host>][?depth=N&depsDepth=N]`,
+in proto, mirrored by the desk, both tested on one vector file.
+
+- **`#` is a step.** The agent moved to the kind slot (`claude:abc`);
+  `ask` is a kind too (Carl's `ask:ya3`); a bare `ya3`/`pa67` is an ask.
+  `dun#` is read and dropped. `<owner>#<n>` reads as a step; dund's lookup
+  refuses a step's address, so an old alias is refused, never misdelivered.
+- **Stored needs read as is.** They were always `<session id>#<step>`:
+  no migration.
+- **A need names its plan by session id only.** The handle resolution
+  (id tail, name, title slug) is deleted: it guessed, and "two plans of
+  one slug" was its own refusal path. `dunctl sessions` and `dunctl q`
+  give ids.
+- **`dunctl q` by scan.** Containment (an ask's steps, a session's
+  steps, a delegated step's owner's steps) and needs, over `PlansOf` and
+  the asks. No index, no other param.

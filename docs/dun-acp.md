@@ -2166,14 +2166,15 @@ built in the desk for it: the prompt goes to the engine as control
 
 (Carl 2026-12-17: every sub-agent is a full, chattable session;
 docs/sessions.md "Sub-agents are sessions".) `store.openAgent(host, id,
-how)` opens whoever works something by its address (`store.parseAddress`,
-`[<agent>#]<session>[.<sub>][@<host>]`): an owner session's dund id opens
+how)` opens whoever works something by its address (`address.ts
+parseAddress`, proto.ParseAddress's mirror, `[<kind>:]<id>[#<step>][@<host>]`):
+an owner session's dund id opens
 its session; a sub-agent's own session id, `<dund id>.<n>`, opens that
 session as its own tab (Carl 2026-12-28: never its parent's), by its own
 row on its host's list (its agent and folder), else on its parent's agent
 and folder; `how` is the caller's (a tab on the phone). A second click
 brings the same tab up. Neither on the desk: a toast says which and why.
-The old `<dund id>#<n>` opens the same session.
+`<dund id>#<n>` is step n of that session's plan: it opens that session.
 
 Who works a step is `plans.ts stepWorker`, the one rule every surface
 (the side bar's trees, the Plans window's step rows) reads: the step's

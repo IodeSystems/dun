@@ -37,6 +37,7 @@ import { addNote, applyInfo, applyNotes, applyUpdate, CODE_AGENT_CHANGED, endTur
 import { blocksOf, held, merged, queuedId, route, steerCaps, steeredNotes, undelivered, withState, without, type Queued, type SteerCaps } from "./queue";
 import * as wm from "./wm";
 import { newSessionId } from "./sessionid";
+import { KIND_ASK, readAddress, subOf, type Address } from "./address";
 import { moveKept, readKept, reconcile, writeKept, type Sent } from "./keptqueue";
 import { gwFetch } from "./net";
 import * as timings from "./debug/timings";
@@ -2239,27 +2240,6 @@ export function showYourAsks(how: wm.How = "new") {
 
 export { agentId } from "./plans/plans";
 
-/**
- * An address, [<agent>#]<session>[.<sub>][@<host>] (proto.ParseAddress):
- * dun#3.5@hz is session 3's sub-agent 5 on hz. The old <owner>#<n> is
- * <owner>.<n>. sub is the sub-agent's number, parent its session's id.
- */
-export function parseAddress(a: string): { agent?: string; session: string; host?: string; parent?: string; sub?: number } {
-  let s = a.trim();
-  let host: string | undefined;
-  const at = s.lastIndexOf("@");
-  if (at >= 0) [host, s] = [s.slice(at + 1) || undefined, s.slice(0, at)];
-  let agent: string | undefined;
-  const hash = s.indexOf("#");
-  if (hash >= 0) {
-    const head = s.slice(0, hash), tail = s.slice(hash + 1);
-    if (/^[0-9-]+$/.test(head) && /^[1-9]\d*$/.test(tail)) s = `${head}.${tail}`; // the old alias
-    else [agent, s] = [head === "dun" ? undefined : head, tail];
-  }
-  const m = /^([^.#]+)\.([1-9]\d*)$/.exec(s);
-  return { agent, session: s, host, ...(m ? { parent: m[1], sub: Number(m[2]) } : {}) };
-}
-
 /** Where a dund session is on host, as the desk opens it: a plan's owner or originator it lists, else a session it holds by that id. */
 function agentSession(host: string, id: string): { agent: string; sessionId: string; cwd: string } | undefined {
   for (const p of plansNow().plans) {
@@ -2279,8 +2259,9 @@ export function subAgentsOf(host: string, session: string): SubTitle[] {
 /**
  * Opens the chat of whoever works a step (Carl 2026-12-17: a tracked step's
  * click lands in the chat of whoever works it): id is an address
- * (parseAddress), plans.ts stepWorker's: an owner session's, or a
- * sub-agent's own session "<owner>.<n>" (the old "<owner>#<n>" too). A
+ * (address.ts), plans.ts stepWorker's: an owner session's, or a
+ * sub-agent's own session "<owner>.<n>" ("<owner>#<n>" is step n of
+ * <owner>'s plan: it opens <owner>). A
  * sub-agent is a session of its own (Carl 2026-12-28: it opens as its own
  * tab, never its parent's): it opens by its own row on its host's list,
  * else on its parent's agent and folder. how: as the caller opens others;
@@ -2288,20 +2269,41 @@ export function subAgentsOf(host: string, session: string): SubTitle[] {
  * neither.
  */
 export function openAgent(host: string, id: string, how: wm.How = state.phone ? "tab" : "new"): boolean {
-  const a = parseAddress(id);
-  const h = a.host ?? host;
-  const own = a.parent ? (loggedNow()[h] ?? []).find((l) => l.sessionId === a.session) : undefined;
+  const a = readAddress(id);
+  if (!a || a.kind) {
+    toast("That session is not on this desk's hosts.");
+    return false;
+  }
+  const h = a.host || host;
+  const sub = subOf(a.id);
+  const own = sub ? (loggedNow()[h] ?? []).find((l) => l.sessionId === a.id) : undefined;
   if (own) {
     resumeSession(h, own.agent, own.sessionId, own.cwd, how);
     return true;
   }
-  const s = agentSession(h, a.parent ?? a.session);
+  const s = agentSession(h, sub?.parent ?? a.id);
   if (!s) {
-    toast(a.parent ? `Sub-agent ${a.sub} is not on this desk: neither it nor its parent session is on ${h}'s lists.` : "That session is not on this desk's hosts.");
+    toast(sub ? `Sub-agent ${sub.sub} is not on this desk: neither it nor its parent session is on ${h}'s lists.` : "That session is not on this desk's hosts.");
     return false;
   }
-  resumeSession(h, s.agent, a.parent ? a.session : s.sessionId, s.cwd, how);
+  resumeSession(h, s.agent, sub ? a.id : s.sessionId, s.cwd, how);
   return true;
+}
+
+/**
+ * Opens what an address in a chat names (address.ts proseAddress): one of
+ * your asks, a plan ask, or a step of a session's plan, in the Plans
+ * window. host is the chat's; the address's @host wins.
+ */
+export function openAddress(host: string, a: Address, how: wm.How = "new") {
+  const h = a.host || host;
+  if (a.kind === KIND_ASK) {
+    if (a.id.startsWith("ya")) openYourAsk(h, a.id, how);
+    else openPlans({ host: h, ask: a.id }, how);
+    return;
+  }
+  if (a.kind) return;
+  openPlans(a.step ? { host: h, session: a.id, step: a.step } : { host: h, session: a.id }, how);
 }
 
 /** Opens tool call call of session skey in a window of its own (tools/ToolWin.tsx), or brings its window up. */

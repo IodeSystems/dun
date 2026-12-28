@@ -78,7 +78,7 @@ func Raise(g *taskgraph.Graph) []Raised {
 }
 
 // RaiseStep raises step id of g to normal priority, needed by by (another
-// plan's step, "<plan>#<step>"): whether it was an open low one.
+// plan's step, "<session>#<step>"): whether it was an open low one.
 func RaiseStep(g *taskgraph.Graph, id string) bool {
 	n := g.Get(id)
 	if !OpenLow(n) {

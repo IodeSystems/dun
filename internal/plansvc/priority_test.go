@@ -59,14 +59,14 @@ func TestXNeeds_ANeedRaisesALowStep(t *testing.T) {
 		t.Fatal(err)
 	}
 	sum := svc.Verbs("20261217-160000", "", "needs")
-	if _, err := sum.NeedsOn(ctx, "2", []string{"write-the-parser#1"}); err != nil {
+	if _, err := sum.NeedsOn(ctx, "2", []string{"20261217-150405#1"}); err != nil {
 		t.Fatal(err)
 	}
 	x.Sync("carl")
 	if c, w := h.took(); len(c)+len(w) > 0 {
 		t.Fatalf("a need on a normal step raises nothing: %v %v", c, w)
 	}
-	if _, err := sum.NeedsOn(ctx, "1", []string{"write-the-parser#3"}); err != nil {
+	if _, err := sum.NeedsOn(ctx, "1", []string{"20261217-150405#3"}); err != nil {
 		t.Fatal(err)
 	}
 	x.Sync("carl")

@@ -27,7 +27,7 @@ const LINE = /^(.*?)(?::(\d+)(?::\d+)?|#L(\d+)(?:-L?\d+)?)$/;
 const WORDS_WITH_DOTS = /^(?:e\.g|i\.e|etc|vs|a\.m|p\.m|U\.S|Node\.js|Vue\.js|Next\.js|Nuxt\.js|Three\.js|D3\.js|Chart\.js|Express\.js|React\.js|Socket\.io)\.?$/i;
 
 /** Wrapping a token may carry that is not its: quotes, brackets, a sentence's end. */
-function trim(t: string): string {
+export function trim(t: string): string {
   let s = t;
   for (;;) {
     const before = s;

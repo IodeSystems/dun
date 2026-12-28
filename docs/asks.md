@@ -1075,7 +1075,7 @@ keeps the step it came from ("from <ask> · step N"):
 - spawned: its sub-agent (the step's `owner: child N`, or a hosted
   sub-agent named for the step), its plan owner (the step's tracked row's
   worker);
-- linked: its needs on another plan's step (`<plan>#<step>`); that plan's
+- linked: its needs on another plan's step (`<session>#<step>`); that plan's
   ask shows "linked from <ask> · step N";
 - delivered: its `files:`, its report, its proposal or ask, and the files
   and links its runner's messages name.

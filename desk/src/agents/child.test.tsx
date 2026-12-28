@@ -135,13 +135,12 @@ describe("store.openAgent", () => {
     expect(wins().map((w) => (w.kind === "session" ? w.sessionId : "")).sort()).toEqual(["s1", "s1.2"]);
   });
 
-  it("reads an address, and the old <owner>#<n>", () => {
-    expect(store.parseAddress("dun#3.5@hz")).toEqual({ agent: undefined, session: "3.5", host: "hz", parent: "3", sub: 5 });
-    expect(store.parseAddress("20261217-010203#2")).toMatchObject({ session: "20261217-010203.2", parent: "20261217-010203", sub: 2 });
-    expect(store.parseAddress("claude#abc")).toEqual({ agent: "claude", session: "abc", host: undefined });
-    expect(store.openAgent("box", "s1#2")).toBe(false); // "s1" is no session id dund makes: an agent's name
+  it("reads an address (address.ts): the old dun# prefix, and # as a step", () => {
     expect(store.openAgent("box", "dun#s1.2@box")).toBe(true);
     expect(Object.values(store.get().wins)).toEqual([expect.objectContaining({ kind: "session", sessionId: "s1.2" })]);
+    expect(store.openAgent("box", "s1#2")).toBe(true); // step 2 of s1's plan: s1, never sub-agent 2
+    expect(Object.values(store.get().wins).map((w) => (w.kind === "session" ? w.sessionId : "")).sort()).toEqual(["s1", "s1.2"]);
+    expect(store.openAgent("box", "ask:ya3")).toBe(false);
   });
 
   it("opens a tab on the phone", () => {

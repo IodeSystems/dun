@@ -5,7 +5,8 @@ summary: >-
   Today (current): two agent kinds (a sub-agent harness in its parent's
   engine, hosted as session S.n; a plan owner, a dund session of its own);
   a plan per session (<id>.plan.json); Your asks are dund's, each with its
-  session and chain; a step may need another plan's step (<plan>#<step>);
+  session and chain; a step may need another plan's step (<session>#<step>,
+  an address in proto's one grammar; dunctl q reads depth and depsDepth);
   the gateway hosts plans of its own (pag ids). The approved model
   (docs/notes/coordinators-and-asks.md, Carl 2026-12-28 "yes. go"): one
   agent kind, a spawned session owned by its launcher; a coordinator is a
@@ -105,51 +106,41 @@ nodes:
          relevance: "no asks/ or nodes/ store, no derived index", implies: "per-node files only if measured, and then they replace plan.json"}
   - id: xneeds
     kind: service
-    status: changed
-    phase: "2"
+    status: current
     group: "Plans and asks"
-    title: "Needs on another plan's step: <plan>#<step>"
-    summary: "dund resolves them across the person's plans (planRefs, the plan by id or title slug) and tells the engine when the step moves. Phase 2: a need is an address in proto's one grammar; a stored <plan>#<step> is rewritten on read."
+    title: "Needs on another plan's step: <session>#<step>"
+    summary: "A need is a step's address in proto's grammar. dund checks it across the person's plans (planRefs: the plan by its session id, no name or slug) and tells the engine when the step moves. A stored need was always <id>#<step>: it reads as is (increment 2)."
     source:
       - {file: internal/dund/planneeds.go, symbol: planRefs}
       - {file: internal/harness/xneeds.go, symbol: PlanRefsLink}
-      - {file: internal/plansvc/xneeds.go, text: "pid, step, _ := planfile.ParseRef(ref)"}
+      - {file: internal/plansvc/xneeds.go, text: "a, _ := proto.ParseAddress(ref)"}
     artifacts:
       - {type: doc, target: "docs/sessions.md#plans-that-need-other-plans", title: "docs/sessions.md: Plans that need other plans",
          relevance: "block yourself, as built for steps", implies: "no grant is needed: it changes only the waiter's node"}
-  - id: parseRef
-    kind: service
-    status: removed
-    phase: "2"
-    group: "Plans and asks"
-    title: "planfile.ParseRef: a second address grammar"
-    summary: "Reads <plan>#<step>, where # means a step; in proto's address # means an agent. Phase 2: deleted with the plan-handle resolution."
-    source:
-      - {file: internal/planfile/xneeds.go, symbol: ParseRef}
-    artifacts:
-      - {type: doc, target: "docs/notes/coordinators-and-asks.md#increments", title: "Increments: 2",
-         relevance: "two meanings of #", implies: "one grammar, # one meaning"}
   - id: address
     kind: service
-    status: changed
-    phase: "2"
+    status: current
     group: "Plans and asks"
     title: "proto.ParseAddress: one address grammar"
-    summary: "Today: [<agent>#]<session>[.<sub>][@<host>]. Phase 2: also names a step and an ask; @host kept; # one meaning."
+    summary: "[<kind>:]<id>[#<step>][@<host>][?depth=N&depsDepth=N]: a session, a step of its plan, an ask (ask:ya3, bare ya3/pa67). # is a step, its one meaning; dun# is read and dropped. desk/src/address.ts mirrors it; both read proto/testdata/address.json. Increment 2 deleted planfile.ParseRef and the plan-handle resolution (id tail, name, title slug)."
     source:
       - {file: proto/address.go, symbol: ParseAddress}
+      - {file: desk/src/address.ts, symbol: parseAddress}
     artifacts:
-      - {type: doc, target: "docs/notes/coordinators-and-asks.md#storage-deferred-until-measured-carl-2026-12-28-approved", title: "Storage: the address stays",
-         relevance: "Carl: plan.md#root?depth=2 and &depsDepth=2", implies: "the address and depth/depsDepth stay; the store does not change"}
+      - {type: doc, target: "docs/notes/coordinators-and-asks.md#the-address", title: "The address",
+         relevance: "Carl: kind:id[#path]?depth=&depsDepth=", implies: "one grammar, # one meaning"}
   - id: query
     kind: endpoint
-    status: added
-    phase: "2"
+    status: current
     group: "Plans and asks"
     title: "dunctl q '<address>?depth=N&depsDepth=N'"
-    summary: "Answers containment depth and dependency depth by a scan of the person's plans (PlansOf). No dir, no filter, until a caller needs one."
+    summary: "Containment (an ask's steps, a session's plan's steps, a delegated step's owner's steps) to depth, then needs to depsDepth, by a scan of the person's plans (PlansOf) and asks. Text or --json. No dir, no filter (increment 2)."
+    source:
+      - {file: internal/plansvc/query.go, symbol: Query}
+      - {file: internal/dund/planneeds.go, symbol: query}
+      - {file: internal/harness/query.go, symbol: queryHandlers}
     artifacts:
-      - {type: doc, target: "docs/notes/coordinators-and-asks.md#storage-deferred-until-measured-carl-2026-12-28-approved", title: "Storage: query",
+      - {type: doc, target: "docs/notes/coordinators-and-asks.md#the-address", title: "The address: dunctl q",
          relevance: "Carl: &depsDepth=2", implies: "a scan, no index"}
   - id: yourAsks
     kind: store
@@ -245,13 +236,6 @@ edges:
     wire:
       - {file: internal/ctl/cli.go, text: 'Method: "agent.tell"'}
       - {file: internal/harness/ctl.go, text: 'srv.Handle("agent.tell"'}
-  - from: xneeds
-    to: parseRef
-    kind: uses
-    status: removed
-    phase: "2"
-    wire:
-      - {file: internal/plansvc/xneeds.go, text: "pid, step, _ := planfile.ParseRef(ref)"}
   - from: deskYours
     to: yourAsks
     kind: reads
@@ -259,10 +243,15 @@ edges:
     wire:
       - {file: desk/src/yourasks/yourasks.ts, text: 'gwFetch(hostPath(host, "asks/yours")'}
       - {file: internal/acpgw/yourasks.go, text: 's.hostRoute("/asks/yours", s.serveYourAsks)'}
-  - {from: xneeds, to: address, kind: uses, status: added, phase: "2"}
-  - {from: query, to: address, kind: uses, status: added, phase: "2"}
-  - {from: query, to: sessionPlan, kind: reads, status: added, phase: "2"}
-  - {from: query, to: yourAsks, kind: reads, status: added, phase: "2"}
+  - {from: xneeds, to: address, kind: uses, status: current}
+  - {from: query, to: address, kind: uses, status: current}
+  - {from: query, to: sessionPlan, kind: reads, status: current}
+  - from: query
+    to: yourAsks
+    kind: reads
+    status: current
+    wire:
+      - {file: internal/dund/planneeds.go, text: "s.yours.Get(from.owner, id)"}
   - {from: changeRule, to: sessionPlan, kind: reads, status: added, phase: "3"}
   - {from: planOwner, to: ownerFirst, kind: calls, status: added, phase: "4"}
   - {from: ownerFirst, to: person, kind: calls, status: added, phase: "4"}

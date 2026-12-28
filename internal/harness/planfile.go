@@ -11,6 +11,7 @@ import (
 	"github.com/iodesystems/dun/internal/fsutil"
 	"github.com/iodesystems/dun/internal/planfile"
 	"github.com/iodesystems/dun/internal/plansvc"
+	"github.com/iodesystems/dun/proto"
 )
 
 // The plan file, plan.md in the session's directory, ~/.dun/acp/dun-<id>/
@@ -360,8 +361,8 @@ func (r *Harness) delegateStep(id string) (string, error) {
 	}
 	owner := ""
 	for _, ref := range planfile.XNeeds(r.currentPlan().Get(id)) {
-		if t, step, ok := planfile.ParseRef(ref); ok && step == plansvc.DelegatedStep && strings.Contains(out, t) {
-			owner = t
+		if a, err := proto.ParseAddress(ref); err == nil && a.Step == plansvc.DelegatedStep && strings.Contains(out, a.PlanID()) {
+			owner = a.PlanID()
 		}
 	}
 	if owner != "" {

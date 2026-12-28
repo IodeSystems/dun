@@ -61,7 +61,7 @@ step+notes context modes.>
 | `done when` | yes | the check that says the step is done. A `` `command` `` in it (the first backticked span) is what dun runs to check it: exit 0 passes. Prose only: the checker judges. |
 | `effort` | no | `low`, `medium` or `high`: how hard the requests on it think (mapped onto the model's own levels: docs/sessions.md "Effort per request") |
 | `time` | no | the owner's estimate, a duration (`20m`, `1h30m`; whole minutes read too): the step's time box. With none it gets box.default (30m). The box runs while the step does (`[>]`, or `[!]` with a watch) and is a check-in, not a kill: past it the owner reports to its parent, which gives more time (`dunctl plan box N 20m`), narrows the step or stops it (docs/nudges.md `box`). The clock (when it started, when its box ends) is dun's, in the store, not the file |
-| `needs` | no | comma list of what it waits on: step ids of this plan, and `<plan>#<step>`, another plan's step (below). It starts only when each is done |
+| `needs` | no | comma list of what it waits on: step ids of this plan, and `<session>#<step>`, another plan's step (below). It starts only when each is done |
 | `risks` | no | one line: what could go wrong. A sub-agent on a step that needs this one gets it (step+notes) |
 | `files` | no | comma list: the paths it may touch. `dir/` or `dir/**` is everything below dir; `*.md` any base name; `cmd/*/main.go` a glob (Go's `filepath.Match`). A child's changed file outside it is a deviation and the step does not conform |
 | `provides` | no | comma list: what other steps rely on it for. An item that looks like a path (a `.` or `/`, no spaces) must exist when the step's work is joined; others are recorded |
@@ -315,7 +315,7 @@ without "account:" — …`):
 
 - ids unique and not empty; at least one step;
 - every step has a title and `done when`;
-- `needs` name other steps and form no cycle; a `<plan>#<step>` item is
+- `needs` name other steps and form no cycle; a `<session>#<step>` item is
   well formed (the host checks the rest, below);
 - `effort` is low, medium or high; `rules` is `workspace`;
 - `skills` are not checked here (the parser does not know the session's
@@ -440,23 +440,25 @@ was the task ratchet.)
 
 ## Needs on other plans
 
-`needs: 2, <plan>#3` makes the step wait on step 3 of another plan as
+`needs: 2, <session>#3` makes the step wait on step 3 of another plan as
 well as on its own step 2 (aw4 i_1ma15cywx7m1s1tf57ae5z;
 `internal/planfile/xneeds.go`, docs/sessions.md "Plans that need other
 plans").
 
-- `<plan>` is a plan's handle: its id (a dund session id), a unique tail of
-  it (4 characters or more), its name, or the slug of its title
-  (`write-the-parser` for "Write the parser") when that is unique on the
-  host. When the need is added the host resolves it and writes the id:
-  `needs: 2, 20261217-150405#3`. A handle that names no plan, or two, a
-  step it does not have, a dropped step, the plan itself, or a cycle
-  through the plans is refused, the cycle named.
+- `<session>#<step>` is the step's address (`proto.ParseAddress`;
+  docs/notes/coordinators-and-asks.md "The address"): the plan's session
+  id (the gateway's: `<agent>:<sid>`), then its step:
+  `needs: 2, 20261217-150405#3`. No name, title slug
+  or id tail (taken out 2026-12-28): `dunctl sessions` and `dunctl q`
+  give ids. When the need is added the host checks it and writes it as
+  its address (the old `dun#` prefix dropped). An id that names no plan,
+  a step it does not have, a dropped step, the plan itself, an `@host`
+  or a query, or a cycle through the plans is refused, the cycle named.
 - `needs:` in the file takes both kinds; `dunctl task create --for N`
   adds the task's step to step N's.
 - Its state is dun's, hidden from the text (`xneeds state` in the
   sidecar): waiting, met (the other step is done: its account comes as a
-  `Note from step <plan>#<step> ("<title>", done): …` in the body) or
+  `Note from step <session>#<step> ("<title>", done): …` in the body) or
   lost (the step was dropped, or its plan closed or deleted without it).
   `plan show` prints the other side's title and status.
 - A plan whose host does not know other plans (a session with no dund)

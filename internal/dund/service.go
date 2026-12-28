@@ -554,14 +554,15 @@ func (s *Service) CreateOrReuse(principal, workspace string, args []string) (id 
 
 // Get is a session principal may use.
 func (s *Service) Get(principal, id string) (*session, error) {
-	if strings.ContainsAny(id, "#@") {
-		// An address, [dun#]<session>[.<sub>][@<host>] (proto.ParseAddress),
-		// or the old <owner>#N for a sub-agent: this host's dun sessions.
-		a, ok := proto.ParseAddress(id)
-		if !ok || a.Agent != "" || (a.Host != "" && a.Host != localHostName()) {
+	if strings.ContainsAny(id, "#@:?") {
+		// An address (proto.ParseAddress): this host's dun session. A step's
+		// or an ask's address names no session to use (the old sub-agent
+		// alias <owner>#N is a step now, never sub-agent N).
+		a, err := proto.ParseAddress(id)
+		if err != nil || a.Kind != "" || a.Step != "" || (a.Host != "" && a.Host != localHostName()) {
 			return nil, ErrNoSession
 		}
-		id = a.Session
+		id = a.ID
 	}
 	s.mu.Lock()
 	ses, ok := s.sessions[id]

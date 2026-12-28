@@ -13,7 +13,7 @@ import (
 // Low-priority steps raised by a need (planfile priority.go; docs/product.md
 // "A plan that comes to need one raises it"). A step of the same plan that
 // needs one raises it as the plan is kept (planfile.Raise, on every host's
-// save); a step of another plan that needs one, `<plan>#<step>`, raises it
+// save); a step of another plan that needs one, `<session>#<step>`, raises it
 // through its own plan's engine: XNeeds.Sync sends that engine the control
 // plan-raise and wakes its session with RaisedNotice. Either way the agent
 // is told, and says so in one line ("raised from low: …").
@@ -48,9 +48,10 @@ func (x *XNeeds) raises(principal string, plans []PlanNow, byID map[string]PlanN
 				continue
 			}
 			for _, ref := range planfile.XNeeds(n) {
-				pid, sid, ok := planfile.ParseRef(ref)
+				a, err := proto.ParseAddress(ref)
+				pid, sid := a.PlanID(), a.Step
 				t, known := byID[pid]
-				if !ok || !known || t.Graph == nil || !planfile.OpenLow(t.Graph.Get(sid)) {
+				if err != nil || !known || t.Graph == nil || !planfile.OpenLow(t.Graph.Get(sid)) {
 					continue
 				}
 				key := raiseKey(principal, p.ID, n.ID, ref)
@@ -81,7 +82,7 @@ func (x *XNeeds) deliverRaise(principal, plan, step, title string, by PlanNow, n
 	if x.Writer == nil {
 		return fmt.Errorf("plan needs: no way to reach plan %s", plan)
 	}
-	ref := planfile.Ref(by.ID, n.ID)
+	ref := proto.StepAddress(by.ID, n.ID)
 	b, _ := json.Marshal(proto.PlanRaiseCtl{Step: step, By: ref, ByTitle: by.Title() + ": " + n.Title})
 	if err := x.Writer.WriteCommands(plan, proto.NewCommand("", &proto.ControlCmd{ID: "plan-raise", Action: string(b)})); err != nil {
 		return fmt.Errorf("plan needs: raising plan %s step %s: %w", plan, step, err)

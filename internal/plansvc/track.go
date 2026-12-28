@@ -120,7 +120,7 @@ func Tracked(g *taskgraph.Graph, o TrackOpts) []proto.TrackedStep {
 				}
 				seen[x] = true
 				if tracked[x] {
-					return planfile.Ref(o.Plan, x)
+					return proto.StepAddress(o.Plan, x)
 				}
 				next = append(next, dependents[x]...)
 			}
@@ -176,7 +176,7 @@ func NestTracked(plans []proto.OpenPlan) {
 		for j := range p.Tracked {
 			t := &p.Tracked[j]
 			if t.Worker != "" && t.Worker != p.Session {
-				under[t.Worker] = planfile.Ref(p.Session, t.Step)
+				under[t.Worker] = proto.StepAddress(p.Session, t.Step)
 				if o := bySession[t.Worker]; o != nil && !strings.HasPrefix(t.Worker, p.Session+".") {
 					CurrentTracked(t, stepOf(p.Steps, t.Step), o)
 				}

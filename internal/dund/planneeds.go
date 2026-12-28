@@ -138,3 +138,29 @@ func (s *Service) planXSyncAll() {
 		}
 	}
 }
+
+// query answers dunctl q (peer op "query"): what the address reaches among
+// the asking session's principal's plans and asks (plansvc.Query).
+func (s *Service) query(from *session, addr string) (proto.QueryResult, error) {
+	a, err := proto.ParseAddress(addr)
+	if err != nil {
+		return proto.QueryResult{}, err
+	}
+	if a.Host == localHostName() {
+		a.Host = ""
+	}
+	ask := func(id string) (plansvc.QueryAsk, bool) {
+		if s.yours != nil {
+			if y, ok := s.yours.Get(from.owner, id); ok {
+				return plansvc.QueryAsk{Session: y.Session, Steps: y.Steps, Title: y.Words, State: y.State}, true
+			}
+		}
+		if s.asks != nil {
+			if r, ok := s.asks.Get(from.owner, id); ok {
+				return plansvc.QueryAsk{Session: r.Session, Steps: []string{r.Step}, Title: r.Question, State: "open"}, true
+			}
+		}
+		return plansvc.QueryAsk{}, false
+	}
+	return plansvc.Query(dundPlans{s}.PlansOf(from.owner), ask, a)
+}

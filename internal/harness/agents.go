@@ -119,8 +119,7 @@ func (h *Harness) agentStartBrief(ctx context.Context, briefText string, d stepD
 
 // agentTarget resolves a tell/stop's address: a step (--step) or a
 // child number (--child, for a brief's child, which has no step).
-// Not a "#N" form: '#' is reserved in the plan format for a cross-plan
-// ref (planfile.IsRef/ParseRef).
+// Not a "#N" form: '#' in an address is a step (proto.ParseAddress).
 func (h *Harness) agentTarget(step, child string) (*subAgent, error) {
 	if step != "" && child != "" {
 		return nil, fmt.Errorf("give --step %s or --child %s, not both", step, child)
