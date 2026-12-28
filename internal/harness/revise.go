@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"strings"
 
 	"github.com/iodesystems/agentkit/taskgraph"
@@ -21,6 +22,11 @@ import (
 // step and hands dund the new ask with Revises (dund keeps the id and
 // bumps the version); withdraw drops the step "withdrawn: <reason>" and
 // dund keeps the proposal as withdrawn.
+//
+// A question waiting on the person is revised the same way (Carl
+// 2026-12-28): `dunctl revise <step> --question "…" --option …` rewrites
+// its ask:, options: and recommend: (plansvc.ReviseQuestionStep), and
+// dund keeps it as the same ask's next version, the edit old → new.
 
 // WithdrawLink is a PeerLink that withdraws a proposal with dund
 // (cmd/dun's peerLink).
@@ -114,6 +120,53 @@ func (h *Harness) reviseProposal(ctx context.Context, step, by string, o plansvc
 	return d, nil
 }
 
+// reviseQuestion rewrites pending question step with o, and has dund
+// keep it as the next version of the same ask. The delta, in words.
+func (h *Harness) reviseQuestion(ctx context.Context, step, by string, o plansvc.QuestionOpts) (string, error) {
+	r := h.root()
+	link, _ := r.cfg.Peers.(PlanAskLink)
+	if link == nil {
+		return "", errors.New("revise reaches nobody: this session runs without dund, so nothing keeps the question for the person")
+	}
+	prev := r.currentPlan().Get(step)
+	if prev == nil {
+		return "", fmt.Errorf("revise: the plan has no step %s (dunctl plan show lists them)", step)
+	}
+	before := *prev
+	before.Meta = maps.Clone(prev.Meta)
+	if err := r.planEdit(plansvc.ReviseQuestionStep(step, o)); err != nil {
+		return "", err
+	}
+	r.settlePlan()
+	cur := r.currentPlan()
+	n := cur.Get(step)
+	if n == nil {
+		return "", fmt.Errorf("revise: step %s went before it was kept", step)
+	}
+	was, _ := plansvc.StepAsk(&before, r.cfg.Workspace, r.planAskRoots())
+	ask, err := plansvc.StepAsk(n, r.cfg.Workspace, r.planAskRoots())
+	if err == nil {
+		ask.Goal, ask.Revises, ask.RevisedBy = cur.Goal, step, by
+		_, err = link.AskPerson(ctx, ask)
+	}
+	if err != nil {
+		// The person still has the question they were shown: the step goes back to it.
+		_ = r.planEdit(func(g *taskgraph.Graph) error {
+			if x := g.Get(step); x != nil {
+				x.Title, x.Why, x.Meta = before.Title, before.Why, before.Meta
+			}
+			return nil
+		})
+		r.settlePlan()
+		return "", fmt.Errorf("revise: not kept, step %s is as it was: %w", step, err)
+	}
+	d := plansvc.FaceDiff(plansvc.Face(was), plansvc.Face(ask))
+	if d == "" {
+		d = "no visible change"
+	}
+	return d, nil
+}
+
 // withdrawProposal drops pending proposal step as withdrawn, and has dund
 // keep it so.
 func (h *Harness) withdrawProposal(ctx context.Context, step, by, reason string) error {
@@ -168,6 +221,9 @@ func (h *Harness) reviseHandlers(srv *ctl.Server) {
 		var p struct {
 			ID string `json:"id"`
 			proposeParams
+			Question  string   `json:"question"`
+			Options   []string `json:"options"`
+			Recommend string   `json:"recommend"`
 		}
 		if err := json.Unmarshal(raw, &p); err != nil {
 			return nil, err
@@ -176,6 +232,19 @@ func (h *Harness) reviseHandlers(srv *ctl.Server) {
 		step, by, err := ch.correctable(ref)
 		if err != nil {
 			return nil, err
+		}
+		if n := ch.root().currentPlan().Get(step); n != nil && plansvc.PendingQuestion(n) {
+			d, err := ch.reviseQuestion(ctx, step, by, plansvc.QuestionOpts{Question: p.Question, Options: p.Options, Recommend: p.Recommend})
+			if err != nil {
+				return nil, err
+			}
+			if by == "discussion" && ch.parent != nil {
+				ch.parent.notifyAndWake(fmt.Sprintf("agent #%d revised your question, step %s, with the person (the same item, its next version): %s", ch.self.num, step, d))
+			}
+			return text(fmt.Sprintf("Step %s's question revised in place: %s. The person sees the edit on the item.", step, d)), nil
+		}
+		if p.Question != "" || len(p.Options) > 0 {
+			return nil, fmt.Errorf("step %s is no question waiting on the person: --question and --option revise a question; a proposal takes its artifacts, --use, --why, --tldr and --risks", step)
 		}
 		as, err := p.artifacts()
 		if err != nil {

@@ -51,6 +51,12 @@ func Face(a proto.StepAsk) proto.ProposalFace {
 	if a.Brief != nil {
 		f.TLDR, f.Risks = a.Brief.TLDR, a.Brief.Risks
 	}
+	if len(a.Artifacts) == 0 { // a question: its text and its options
+		f.Question = a.Question
+		for _, o := range a.Options {
+			f.Options = append(f.Options, o.Label)
+		}
+	}
 	return f
 }
 
@@ -68,6 +74,8 @@ func FaceDiff(b, a proto.ProposalFace) string {
 	field("why", b.Why, a.Why)
 	field("tldr", b.TLDR, a.TLDR)
 	field("risks", b.Risks, a.Risks)
+	field("question", b.Question, a.Question)
+	field("options", strings.Join(b.Options, ", "), strings.Join(a.Options, ", "))
 	if un := Uncovered(b.Artifacts, a.Artifacts); len(un) > 0 || len(b.Artifacts) != len(a.Artifacts) {
 		s := fmt.Sprintf("artifacts %d → %d", len(b.Artifacts), len(a.Artifacts))
 		if len(un) > 0 {
@@ -81,6 +89,10 @@ func FaceDiff(b, a proto.ProposalFace) string {
 // EditLine is edit e in one line, as the parent is told it and the desk's
 // row reads.
 func EditLine(e proto.ProposalEdit) string {
+	what := "proposal"
+	if e.After != nil && e.After.Question != "" {
+		what = "question"
+	}
 	switch e.Kind {
 	case proto.EditWithdrawn:
 		return fmt.Sprintf("proposal %s (step %s) withdrawn by %s at v%d: %s", e.ID, e.Step, e.By, e.Version, e.Reason)
@@ -92,7 +104,7 @@ func EditLine(e proto.ProposalEdit) string {
 	if d == "" {
 		d = "no visible change"
 	}
-	return fmt.Sprintf("proposal %s (step %s) revised by %s, v%d → v%d: %s", e.ID, e.Step, e.By, e.Version-1, e.Version, d)
+	return fmt.Sprintf("%s %s (step %s) revised by %s, v%d → v%d: %s", what, e.ID, e.Step, e.By, e.Version-1, e.Version, d)
 }
 
 // editsSince is the edits of a after version v, in words.
@@ -116,10 +128,10 @@ func staleErr(a proto.StepAsk, v int) error {
 }
 
 // PutAsk is Put, for an ask that may revise an open one (ask.Revises, its
-// id or its step's):
-// that one's id is kept, its version bumped and the edit kept and emitted.
-// A Revises that names no open proposal of the same session and step is
-// refused.
+// id or its step's): that one's id is kept, its version bumped and the
+// edit kept and emitted. A Revises that names no open ask of the same
+// session, step and sort (a proposal for a proposal, a question for a
+// question) is refused.
 func (a *Asks) PutAsk(owner string, ask proto.StepAsk) (proto.StepAsk, error) {
 	if strings.TrimSpace(ask.Revises) == "" {
 		ask.Version, ask.Edits = 0, nil
@@ -127,16 +139,20 @@ func (a *Asks) PutAsk(owner string, ask proto.StepAsk) (proto.StepAsk, error) {
 	}
 	a.mu.Lock()
 	i := slices.IndexFunc(a.asks, func(r Rec) bool {
-		return (r.ID == ask.Revises || r.Step == ask.Revises) && r.Session == ask.Session && r.Step == ask.Step && len(r.Artifacts) > 0
+		return (r.ID == ask.Revises || r.Step == ask.Revises) && r.Session == ask.Session && r.Step == ask.Step && (len(r.Artifacts) > 0) == (len(ask.Artifacts) > 0)
 	})
+	what := "proposal"
+	if len(ask.Artifacts) == 0 {
+		what = "question"
+	}
 	if i < 0 {
 		a.mu.Unlock()
-		return proto.StepAsk{}, fmt.Errorf("revise: %s is no pending proposal of step %s: it was answered or withdrawn; propose anew if it is still wanted", ask.Revises, ask.Step)
+		return proto.StepAsk{}, fmt.Errorf("revise: %s is no pending %s of step %s: it was answered or withdrawn; ask anew if it is still wanted", ask.Revises, what, ask.Step)
 	}
 	old := a.asks[i]
 	if old.Owner != owner {
 		a.mu.Unlock()
-		return proto.StepAsk{}, fmt.Errorf("revise: proposal %s is not yours to revise", ask.Revises)
+		return proto.StepAsk{}, fmt.Errorf("revise: %s %s is not yours to revise", what, ask.Revises)
 	}
 	before, after := Face(old.StepAsk), Face(ask)
 	ask.ID, ask.Kind = old.ID, proto.AskKind(ask.Kind)
@@ -364,6 +380,77 @@ func WithdrawStep(id, reason string) func(*taskgraph.Graph) error {
 			return errors.New("withdraw needs --reason: one line, for the person and the others told")
 		}
 		return planfile.SetStatus(g, id, taskgraph.Dropped, WithdrawnPrefix+oneLine(reason))
+	}
+}
+
+// QuestionOpts is a question's revision (dunctl revise <step>
+// --question, --option): its new text, its new options (nil: as they
+// are), its recommended option.
+type QuestionOpts struct {
+	Question  string
+	Options   []string
+	Recommend string
+}
+
+// PendingQuestion: n is a question still waiting on the person (an ask:
+// blocked by you), not a proposal.
+func PendingQuestion(n *taskgraph.Node) bool {
+	return n != nil && !planfile.IsProposal(n) && n.Status == taskgraph.Blocked && planfile.Ask(n) != "" &&
+		planfile.OnPerson(planfile.BlockedBy(n))
+}
+
+// ReviseQuestionStep is the edit that rewrites pending question step id
+// with o (Carl 2026-12-28: a question's discussion modifies the
+// question): its ask: (and an ask node's title, which is its question),
+// its options: and recommend:. A step that is no pending question is
+// refused.
+func ReviseQuestionStep(id string, o QuestionOpts) func(*taskgraph.Graph) error {
+	return func(g *taskgraph.Graph) error {
+		n := g.Get(id)
+		if n == nil {
+			return fmt.Errorf("revise: the plan has no step %s", id)
+		}
+		if !PendingQuestion(n) {
+			return fmt.Errorf("revise: step %s is no question waiting on the person (%s)", id, StatusWord(n.Status))
+		}
+		q := oneLine(o.Question)
+		if q == "" && o.Options == nil {
+			return errors.New(`revise: a question is revised with --question "<new question>" and/or --option, once per option`)
+		}
+		for _, op := range o.Options {
+			if strings.Contains(op, ",") {
+				return fmt.Errorf("option %q holds a comma: a plan's options: is a comma list, so name it without one", op)
+			}
+		}
+		if q != "" {
+			was := planfile.Ask(n)
+			if n.Title == askTitle(oneLine(was)) {
+				n.Title = askTitle(q)
+			}
+			if n.Why == was {
+				n.Why = q
+			}
+			planfile.SetMeta(n, planfile.MetaAsk, q)
+		}
+		if o.Options != nil {
+			ops := make([]string, 0, len(o.Options))
+			for _, op := range o.Options {
+				if op = oneLine(op); op != "" {
+					ops = append(ops, op)
+				}
+			}
+			planfile.SetMeta(n, planfile.MetaOptions, strings.Join(ops, ", "))
+		}
+		if r := oneLine(o.Recommend); r != "" {
+			planfile.SetMeta(n, planfile.MetaRecommend, r)
+		}
+		if r, ops := planfile.Meta(n, planfile.MetaRecommend), planfile.List(planfile.Meta(n, planfile.MetaOptions)); r != "" && len(ops) > 0 && !slices.Contains(ops, r) {
+			return fmt.Errorf("revise: the recommended %q is none of the options now: give --recommend, one of %s", r, strings.Join(ops, ", "))
+		}
+		if ps := planfile.MoreAskProblems(n); len(ps) > 0 {
+			return errors.New(ps[0])
+		}
+		return nil
 	}
 }
 

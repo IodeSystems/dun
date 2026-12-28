@@ -235,9 +235,11 @@ var Verbs = []Verb{
 			{Name: "budget", Type: "string", Desc: "its budget: a cost from what its responses report, and/or time (\"time 20m cost $1\"); at either the sub-agent is stopped (default: no cost; its time is this session's left less 10%); its spend counts toward this session's too", Show: `$<amount>|"time D cost $X"`}},
 		Stdin: "brief", StdinShow: "[< brief]",
 		FlagAliases: sandboxAlias},
-	{Group: "agent", Name: "tell", Method: "agent.tell", Help: "Send a message to the sub-agent on step N, or to child N with --child N (a brief's child has no step): more work, or the answer to its question.",
+	{Group: "agent", Name: "tell", Method: "agent.tell", Help: "Send a message to the sub-agent on step N, or to child N with --child N (a brief's child has no step): more work, or the answer to its question. " +
+		"A sub-agent sends its parent a note with --parent: what changed, what the person said; it wakes the parent and waits on no answer.",
 		Params: Schema{{Name: "step", Type: "string", Desc: "the sub-agent's step (not with --child)", Pos: true, Show: "N"},
 			{Name: "child", Type: "string", Desc: "the sub-agent's child number, as agent ls lists it (not with --step)", Show: "N"},
+			{Name: "parent", Type: "boolean", Desc: "a sub-agent's note to its parent (no step, no --child)"},
 			{Name: "message", Type: "string", Desc: "the message", Required: true, Pos: true, Show: `"<msg>"`}}},
 	{Group: "agent", Name: "stop", Method: "agent.stop", Help: "Stop the sub-agent on step N, or child N with --child N (a brief's child has no step). The step stays as it is.",
 		Params: Schema{{Name: "step", Type: "string", Desc: "the sub-agent's step (not with --child)", Pos: true, Show: "N"},
@@ -398,11 +400,15 @@ var Verbs = []Verb{
 			{Name: "status", Type: "string", Desc: "the proposal whose status to print (with the artifacts as they are now, to check them)", Show: "<id>"},
 		}, Stdin: "text", StdinShow: "[< text]",
 		Example: `dunctl propose --link https://github.com/o/r/pull/12 --version 3f2a9c1 --use "mark it ready for review" --why "the fix is done" --tldr "PR 12 fixes the login redirect; CI is green." --risks "none: it is a draft until merged"`},
-	{Name: "revise", Method: "revise", Help: "Revise a pending proposal in place: the same item, the next version (never a second proposal beside it). " +
-		"Give the step (or the proposal's id) and the proposal as it should be now: its artifacts, --use, --why, --tldr and --risks, as dunctl propose takes them. " +
+	{Name: "revise", Method: "revise", Help: "Revise a pending proposal or question in place: the same item, the next version (never a second item beside it). " +
+		"Give the step (or the proposal's id) and the proposal as it should be now: its artifacts, --use, --why, --tldr and --risks, as dunctl propose takes them; " +
+		"a question: --question and/or --option, once per option. " +
 		"The person sees the edit (old → new) on the item; an approval of the version before is refused. A discussion revises the item it discusses, and its parent is told.",
 		Params: Schema{
-			{Name: "id", Type: "string", Desc: "the proposal's step (or its id)", Required: true, Pos: true, Show: "<step>"},
+			{Name: "id", Type: "string", Desc: "the item's step (or a proposal's id)", Required: true, Pos: true, Show: "<step>"},
+			{Name: "question", Type: "string", Desc: "a question's new text", Show: `"<question>"`},
+			{Name: "options", Type: "array", Flag: "option", Repeat: true, Desc: "a question's new choice; once per option (none: its options stay)", Show: `"<choice>"`},
+			{Name: "recommend", Type: "string", Desc: "a question's recommended option", Show: `"<choice>"`},
 			{Name: "link", Type: "string", Desc: "a draft's link", Show: "<url>"},
 			{Name: "version", Type: "string", Desc: "the draft's version there", Show: "<sha|version|hash>"},
 			{Name: "text", Type: "string", Desc: "a text artifact (or on stdin)", Show: `"<text>"`},
@@ -421,19 +427,20 @@ var Verbs = []Verb{
 			{Name: "reason", Type: "string", Desc: "why, one line", Required: true, Show: `"<reason>"`},
 		},
 		Example: `dunctl withdraw 3 --reason "the post went out by hand"`},
-	{Name: "interpret", Method: "interpret", Help: "In a proposal's own chat: record what the person's words about it mean, citing their message. " +
+	{Name: "interpret", Method: "interpret", Help: "In a proposal's or a question's own chat: record what the person's words about it mean, citing their message. " +
 		"approved is their approval (the record says approved and cites the message); withdrawn withdraws it (--note the reason); revised or retargeted: revise it (dunctl revise) or retarget it first. " +
+		"A question: answered, their words are its answer and close it (--note: your draft answer, when their words are their yes to it). " +
 		"The words must be theirs, quoted as they wrote them; when they could mean more than one thing, ask once and record after. Your parent is told.",
 		Params: Schema{
-			{Name: "as", Type: "string", Desc: "what they mean", Required: true, Show: "approved|revised|retargeted|withdrawn"},
+			{Name: "as", Type: "string", Desc: "what they mean", Required: true, Show: "approved|revised|retargeted|withdrawn|answered"},
 			{Name: "words", Type: "string", Desc: "the person's words, quoted from their message", Required: true, Show: `"<their words>"`},
-			{Name: "note", Type: "string", Desc: "one line more: the reason for withdrawn, what changed for revised", Show: `"<note>"`},
+			{Name: "note", Type: "string", Desc: "one line more: the reason for withdrawn, what changed for revised, the draft their words confirm for answered", Show: `"<note>"`},
 		},
 		Example: `dunctl interpret --as approved --words "go, ship it"`},
-	{Name: "discuss", Method: "discuss", Help: "The person's words about a pending proposal, said in your chat: hand them to the proposal's own chat (started if there is none), which reads what they mean and records it. " +
-		"Do not approve, change or drop the proposal yourself on their words; you are told the reading.",
+	{Name: "discuss", Method: "discuss", Help: "The person's words about a pending proposal or question, said in your chat: hand them to the item's own chat (started if there is none), which reads what they mean and records it. " +
+		"Do not approve, answer, change or drop the item yourself on their words; you are told the reading.",
 		Params: Schema{
-			{Name: "id", Type: "string", Desc: "the proposal's step (or its id)", Required: true, Pos: true, Show: "<step>"},
+			{Name: "id", Type: "string", Desc: "the item's step (or a proposal's id)", Required: true, Pos: true, Show: "<step>"},
 			{Name: "say", Type: "string", Desc: "the person's words about it, quoted from their message", Required: true, Show: `"<their words>"`},
 		},
 		Example: `dunctl discuss 3 --say "looks good, go"`},

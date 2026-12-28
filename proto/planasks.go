@@ -143,8 +143,9 @@ const (
 	EditWithdrawn = "withdrawn"
 )
 
-// ProposalFace is what the person reads of a proposal at one version: its
-// title, use, why, briefing and artifacts.
+// ProposalFace is what the person reads of a proposal or a question at
+// one version: its title, use, why, briefing and artifacts; a question's
+// text and its options' labels.
 type ProposalFace struct {
 	Title     string     `json:"title"`
 	Use       string     `json:"use,omitempty"`
@@ -152,6 +153,8 @@ type ProposalFace struct {
 	TLDR      string     `json:"tldr,omitempty"`
 	Risks     string     `json:"risks,omitempty"`
 	Artifacts []Artifact `json:"artifacts,omitempty"`
+	Question  string     `json:"question,omitempty"`
+	Options   []string   `json:"options,omitempty"`
 }
 
 // ProposalQuery asks the host for proposal ID's status (peer op
@@ -191,6 +194,9 @@ const (
 	InterpretRevised    = "revised"
 	InterpretRetargeted = "retargeted"
 	InterpretWithdrawn  = "withdrawn"
+	// InterpretAnswered is a question's: the person's words are its
+	// answer (Carl 2026-12-28).
+	InterpretAnswered = "answered"
 )
 
 // ProposalStatus is the host's record of a proposal: its status, the

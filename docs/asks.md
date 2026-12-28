@@ -164,7 +164,9 @@ main agent writes one by hand.
   every resolution, below), with the answer and the person's words.
   Answering starts no agent.
 - Discuss is the discussion sub-agent (One discussion per item, below):
-  one per node. It cannot answer, approve or close the node.
+  one per node. It never answers, approves or closes the node on its own
+  judgment. It records the person's answer in their words, which closes
+  the node (A question's discussion, below).
 - Two cases still ask in the turn. One is a session with no dund to keep
   a node (no `PlanAskLink`): there is no one else to keep it. The other is
   an ask step's owner, which asks the person itself and waits. A
@@ -752,8 +754,10 @@ such item was discussed in the one main chat.
   AskFullView keeps its document beside the chat: its item is the
   document, not a block over the chat.
 - **The pane shows its chat**, "Discussing with sub-agent N" above it,
-  not the main chat. Its parent hears nothing while it talks: a
-  discussion's run ends without a report (`settleReporting`).
+  not the main chat. A discussion's run ends without a report
+  (`settleReporting`). Its parent hears only what the discussion sends
+  it: a revision, a reading of the person's words, a note (`dunctl agent
+  tell --parent`), and its report at the end.
 - **Revising** (Carl 2026-12-22; docs/decisions.md "Correcting a
   proposal: revise, withdraw, versions"). The discussion edits its own
   item: `dunctl revise <step or pa id>` rewrites it in place, same id,
@@ -787,6 +791,34 @@ such item was discussed in the one main chat.
   plan-asks.json carries the reading (`interpreted`). The parent is told
   each reading (its bubble in the main chat). Words that could mean more
   than one thing are asked about once, in the discussion.
+- **A question's discussion answers, revises and tells its parent**
+  (Carl 2026-12-28: "subagent for the ask is not clear that they should
+  be able to answer the question, modify the question, and notify their
+  parent"; docs/decisions.md). Its brief's "What you do" starts with
+  three lines, one command each:
+  - Record the person's answer: `dunctl interpret --as answered --words
+    "<their words>"`. The words are checked as a proposal's are (the
+    heard record). dund answers the question through the one answer path
+    (`Asks.Answer`). The step's answer line cites them: `you chose
+    "SQLite" (in words, read by its chat: "sqlite", the person's message
+    <id>)`. Words that name an option are that option. The answer is the
+    person's words, never the sub-agent's judgment. Ambiguous words: it
+    asks once. It may draft an answer ("Answer it as: …?"). It records the
+    draft only after their yes in words: `--words "<their yes>" --note
+    "<the draft>"`; the note is then the answer, the yes is cited. A
+    document to approve is refused: the person approves it on its card.
+  - Change it in place: `dunctl revise <step> --question "…"` (`--option`
+    once per option, `--recommend`). The step's `ask:`, `options:`,
+    `recommend:` and an ask node's title take the new text
+    (`plansvc.ReviseQuestionStep`). dund keeps the same ask at its next
+    version, the edit old → new (`PutAsk`; a question revises only a
+    question, a proposal only a proposal). The parent is told the delta.
+    It never asks it again as a new item.
+  - Tell the parent at any time: `dunctl agent tell --parent "<note>"`.
+    The parent's notice names the discussion and the note, and wakes it.
+    The note waits on no answer. The final report still goes.
+  The main agent hands the person's words about a question over as for a
+  proposal: `dunctl discuss <step> --say "<their words>"`.
 - **The answer ends it.** Approve, Reject (and a kept ask's answer) stay
   on the card and work while the discussion runs. dund's `plan-answer`
   reaching the engine tells the discussion what the person decided; its

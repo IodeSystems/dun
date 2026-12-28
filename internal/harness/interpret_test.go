@@ -48,7 +48,7 @@ func TestInterpret_TheProposalsChatReadsTheMainChatsGo(t *testing.T) {
 		t.Fatal(err)
 	}
 	tok := h.control.token
-	if _, msg := ctlCall(t, h, tok, "interpret", map[string]any{"as": "approved", "words": "go"}); !strings.Contains(msg, "a proposal's own chat's") {
+	if _, msg := ctlCall(t, h, tok, "interpret", map[string]any{"as": "approved", "words": "go"}); !strings.Contains(msg, "a question's own chat's") {
 		t.Fatalf("the main agent read it: %q", msg)
 	}
 	if _, msg := ctlCall(t, h, tok, "discuss", map[string]any{"id": "1", "say": "ship it"}); !strings.Contains(msg, "not in the person's latest messages") {

@@ -292,19 +292,19 @@ func (s *Service) parentWithdraw(from *session, r plansvc.Rec, reason string) er
 	})
 }
 
-// interpret keeps a proposal's chat's reading of the person's words
-// (plansvc's Asks.Interpret; docs/product.md "A proposal's answer is read
-// by its own chat"): only when the words are among what the person said
-// to this session from their own clients (heard), so an approval is never
-// made without a real message of theirs. Approved, it is their answer to
-// it, through the one answer path. What was sent or kept.
+// interpret keeps a proposal's or a question's chat's reading of the
+// person's words (plansvc's Asks.Interpret; docs/product.md "A proposal's
+// answer is read by its own chat"): only when the words are among what
+// the person said to this session from their own clients (heard), so an
+// approval is never made without a real message of theirs. Approved or answered, it is
+// their answer to it, through the one answer path. What was sent or kept.
 func (s *Service) interpret(from *session, id string, in proto.Interpretation) (string, error) {
 	if !s.heard.Said(from.id, in.Words) {
 		return "", fmt.Errorf("interpret: %q is not among what the person said in this session's chats (as dund heard it, since it started): "+
-			"quote their own words, or ask them in the proposal's chat", in.Words)
+			"quote their own words, or ask them in the item's chat", in.Words)
 	}
 	principal := from.owner
-	if in.As == proto.InterpretApproved {
+	if in.As == proto.InterpretApproved || in.As == proto.InterpretAnswered {
 		s.PlanList(principal) // the step must still wait on it
 	}
 	return s.asks.Interpret(principal, from.id, id, in, plansvc.AnswerTo{

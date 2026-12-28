@@ -23,6 +23,12 @@ import (
 // then says how it came (its note, and Interpreted on the decision).
 // Withdrawn and revised are the chat's own acts (dunctl withdraw, dunctl
 // revise), done before; their reading is kept beside them.
+//
+// A question's answer is read the same way (Carl 2026-12-28): answered is
+// the person's answer to a question waiting on them, through Answer, its
+// line citing their words and message. Their words are the answer; a
+// Note is a draft of the chat's that their words confirmed ("yes"), and
+// is the answer then.
 
 // Interpret keeps in, the reading of the person's words about session's
 // proposal id (its id or its step), on its record; approved, it answers
@@ -51,12 +57,35 @@ func (a *Asks) Interpret(principal, session, id string, in proto.Interpretation,
 		}
 		a.interpretedDecision(r.ID, in)
 		return got.Sent, nil
+	case proto.InterpretAnswered:
+		r, ok := a.questionOf(session, id)
+		if !ok {
+			return "", fmt.Errorf("interpret: %s is no question of this session waiting on the person", id)
+		}
+		if r.Kind == proto.AskApprove {
+			return "", fmt.Errorf("interpret: %s asks the person to approve a document: they answer it on its card", id)
+		}
+		answer := in.Words
+		if in.Note != "" { // a draft their words confirmed
+			answer = in.Note
+		}
+		p := proto.PlanAnswer{ID: r.ID, Note: answer}
+		if l := optionNamed(r.Options, answer); l != "" {
+			p.Choice, p.Note = l, ""
+		}
+		got, err := a.answer(principal, r, p, to, fmt.Sprintf(" (in words, read by its chat: %q, the person's message %s)", in.Words, in.Message))
+		if err != nil {
+			return "", err
+		}
+		return got.Sent, nil
 	case proto.InterpretRevised, proto.InterpretRetargeted:
 		a.mu.Lock()
 		defer a.mu.Unlock()
-		i := slices.IndexFunc(a.asks, func(r Rec) bool { return (r.ID == id || r.Step == id) && r.Session == session && len(r.Artifacts) > 0 })
+		i := slices.IndexFunc(a.asks, func(r Rec) bool {
+			return (r.ID == id || r.Step == id) && r.Session == session && (len(r.Artifacts) > 0 || in.As == proto.InterpretRevised)
+		})
 		if i < 0 {
-			return "", fmt.Errorf("interpret: %s is no pending proposal of this session", id)
+			return "", fmt.Errorf("interpret: %s is no pending proposal or question of this session", id)
 		}
 		a.asks[i].Interpreted = append(a.asks[i].Interpreted, in)
 		a.saveLocked()
@@ -75,7 +104,30 @@ func (a *Asks) Interpret(principal, session, id string, in proto.Interpretation,
 		}
 		return "", fmt.Errorf("interpret: %s is not withdrawn: withdraw it first (dunctl withdraw %s --reason \"…\")", id, id)
 	}
-	return "", fmt.Errorf("interpret: --as is approved, revised, retargeted or withdrawn, not %q", in.As)
+	return "", fmt.Errorf("interpret: --as is approved, revised, retargeted, withdrawn or answered, not %q", in.As)
+}
+
+// questionOf is session's question id (its id or its step) waiting on
+// the person: an ask with no artifacts.
+func (a *Asks) questionOf(session, id string) (Rec, bool) {
+	for _, r := range a.All() {
+		if (r.ID == id || r.Step == id) && r.Session == session && len(r.Artifacts) == 0 {
+			return r, true
+		}
+	}
+	return Rec{}, false
+}
+
+// optionNamed is the label of the option of os that s names (case,
+// spacing and punctuation aside), "" none.
+func optionNamed(os []proto.StepAskOption, s string) string {
+	w := heardNorm(s)
+	for _, o := range os {
+		if w != "" && heardNorm(o.Label) == w {
+			return o.Label
+		}
+	}
+	return ""
 }
 
 // pendingOf is session's pending proposal id (its id or its step).

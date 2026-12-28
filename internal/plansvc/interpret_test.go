@@ -96,3 +96,50 @@ func TestHeard_WholeWordsOfThePersonsMessages(t *testing.T) {
 		t.Fatal("kept past HeardMax")
 	}
 }
+
+// A question's chat records the person's answer in words (Carl
+// 2026-12-28): answered closes it through the one answer path, the line
+// citing their words and message; an option they name is their choice; a
+// draft their yes confirmed (Note) is the answer. No words, a proposal,
+// or a document to approve is refused.
+func TestInterpret_AnsweredAQuestionCitesTheWords(t *testing.T) {
+	asks := OpenAsks(DirState(t.TempDir()), "")
+	var lines []string
+	to := AnswerTo{Writer: writerFunc(func(_ string, c ...proto.Command) error {
+		var ctl proto.PlanAnswerCtl
+		if err := json.Unmarshal([]byte(c[0].Payload.(*proto.ControlCmd).Action), &ctl); err != nil {
+			return err
+		}
+		lines = append(lines, ctl.Line)
+		return nil
+	})}
+	db := asks.Put("alice", proto.StepAsk{Session: "p", Step: "1", Kind: proto.AskChoose, Question: "Which db?", Options: []proto.StepAskOption{{Label: "SQLite"}, {Label: "Postgres"}}})
+	name := asks.Put("alice", proto.StepAsk{Session: "p", Step: "2", Kind: proto.AskClarify, Question: "What is the cache called?"})
+	doc := asks.Put("alice", proto.StepAsk{Session: "p", Step: "3", Kind: proto.AskApprove, Question: "Approve the spec?", Doc: "spec.md"})
+	read := func(words, note string) proto.Interpretation {
+		return proto.Interpretation{As: proto.InterpretAnswered, Message: "m-3", Words: words, Note: note, By: "agent #2"}
+	}
+	if _, err := asks.Interpret("alice", "p", db.ID, read("", ""), to); err == nil {
+		t.Fatal("an answer with no words")
+	}
+	if _, err := asks.Interpret("alice", "p", doc.ID, read("yes", ""), to); err == nil || !strings.Contains(err.Error(), "on its card") {
+		t.Fatalf("a document approved in words: %v", err)
+	}
+	if _, err := asks.Interpret("alice", "other", db.ID, read("sqlite", ""), to); err == nil {
+		t.Fatal("another session's question answered")
+	}
+	if _, err := asks.Interpret("alice", "p", "1", read("sqlite", ""), to); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := asks.Interpret("alice", "p", name.ID, read("yes", "blobcache"), to); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{`you chose "SQLite" (in words, read by its chat: "sqlite", the person's message m-3)`,
+		`you answered: blobcache (in words, read by its chat: "yes", the person's message m-3)`}
+	if len(lines) != 2 || !strings.Contains(lines[0], want[0]) || !strings.Contains(lines[1], want[1]) {
+		t.Fatalf("the answers:\n%q\nwant\n%q", lines, want)
+	}
+	if _, ok := asks.Get("alice", db.ID); ok {
+		t.Fatal("the answered question still waits")
+	}
+}

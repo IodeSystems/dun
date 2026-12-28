@@ -619,11 +619,18 @@ type AnswerTo struct {
 // on the version shown, a copy of which goes into the owner's plan dir.
 // The ask is gone once both went; when they could not, it is kept.
 func (a *Asks) Answer(principal string, r Rec, p proto.PlanAnswer, to AnswerTo) (proto.PlanAnswered, error) {
+	return a.answer(principal, r, p, to, "")
+}
+
+// answer is Answer, its words followed by cite (an answer in words: whose
+// words, in which message).
+func (a *Asks) answer(principal string, r Rec, p proto.PlanAnswer, to AnswerTo, cite string) (proto.PlanAnswered, error) {
 	shown := r.StepAsk
 	what, err := AnswerWords(shown, p)
 	if err != nil {
 		return proto.PlanAnswered{}, err
 	}
+	what += cite
 	r, ok := a.Take(principal, p.ID)
 	if !ok {
 		return proto.PlanAnswered{}, ErrNoAsk // another answer took it

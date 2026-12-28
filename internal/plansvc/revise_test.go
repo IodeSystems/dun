@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/iodesystems/agentkit/taskgraph"
+	"github.com/iodesystems/dun/internal/planfile"
 	"github.com/iodesystems/dun/proto"
 )
 
@@ -310,5 +311,57 @@ func TestPersonWithdraw_DropsStepKeepsWithdrawn(t *testing.T) {
 	}
 	if _, err := asks.PersonWithdraw("alice", got.ID, "again", to); !errors.Is(err, ErrNoAsk) {
 		t.Fatalf("withdrawn twice: %v", err)
+	}
+}
+
+// A question is revised in place (Carl 2026-12-28): its step's ask:,
+// options: and an ask node's title take the new text; dund keeps the same
+// ask at its next version, the edit old → new. A proposal's revise does
+// not take a question, nor a question's a proposal.
+func TestRevise_AQuestionSameIDNextVersion(t *testing.T) {
+	g := taskgraph.Graph{}
+	var step string
+	if err := AskNodeStep(AskNodeOpts{Question: "Which db?", Options: []string{"SQLite", "Postgres"}, Recommend: "SQLite"}, &step)(&g); err != nil {
+		t.Fatal(err)
+	}
+	if err := ReviseStep(step, ProposeOpts{Artifacts: []proto.Artifact{{Name: "x", Text: "x"}}, Use: "u", Why: "w", TLDR: "t", Risks: "none"})(&g); err == nil {
+		t.Fatal("a question revised as a proposal")
+	}
+	if err := ReviseQuestionStep(step, QuestionOpts{})(&g); err == nil {
+		t.Fatal("a revise with nothing")
+	}
+	trial := g.Clone() // a refused edit leaves its copy half done; the host edits a copy (planEdit)
+	if err := ReviseQuestionStep(step, QuestionOpts{Options: []string{"Redis", "Postgres"}})(&trial); err == nil || !strings.Contains(err.Error(), "--recommend") {
+		t.Fatalf("the recommended option dropped: %v", err)
+	}
+	asks := OpenAsks(DirState(t.TempDir()), "")
+	was, err := StepAsk(g.Get(step), "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	was.Session = "p"
+	first := asks.Put("alice", was)
+	if err := ReviseQuestionStep(step, QuestionOpts{Question: "Which store for the cache?", Options: []string{"SQLite", "Redis"}})(&g); err != nil {
+		t.Fatal(err)
+	}
+	n := g.Get(step)
+	if n.Title != "Which store for the cache?" || planfile.Ask(n) != "Which store for the cache?" || planfile.Meta(n, planfile.MetaOptions) != "SQLite, Redis" {
+		t.Fatalf("the step: %s %+v", n.Title, n.Meta)
+	}
+	now, err := StepAsk(n, "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now.Session, now.Revises, now.RevisedBy = "p", step, "discussion"
+	got, err := asks.PutAsk("alice", now)
+	if err != nil || got.ID != first.ID || AskVersion(got) != 2 || len(got.Edits) != 1 {
+		t.Fatalf("%+v %v", got, err)
+	}
+	if l := EditLine(got.Edits[0]); !strings.Contains(l, "question "+first.ID) || !strings.Contains(l, `question "Which db?" → "Which store for the cache?"`) {
+		t.Fatalf("the edit: %s", l)
+	}
+	now.Artifacts, now.Revises = []proto.Artifact{{Name: "x", Text: "x"}}, step
+	if _, err := asks.PutAsk("alice", now); err == nil {
+		t.Fatal("a proposal revised a question")
 	}
 }

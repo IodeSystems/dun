@@ -25,8 +25,11 @@ import (
 // session for one item, keyed by its step: it is briefed with the item,
 // answers the person's questions about it, researches, and revises it on
 // request; its replies are the person's, not its parent's. Its parent
-// hears only the outcome: a revision to propose, and its report once the
-// person answered the item on its card (PlanAnswered ends it).
+// hears the outcome: a revision, a reading of the person's words, a note
+// the discussion sends it (dunctl agent tell --parent), and its report
+// once the person answered the item (PlanAnswered ends it). A question's
+// discussion records the person's answer, revises the question in place
+// and tells its parent, as a proposal's does (Carl 2026-12-28).
 //
 // It never approves: the approval stays the person's act through the
 // host (propose.go). A discussion's `dunctl propose` is not a proposal:
@@ -189,8 +192,18 @@ func discussBrief(g *taskgraph.Graph, n *taskgraph.Node, ask string) string {
 		b.WriteString(" Your parent's goal: " + goal + ".")
 	}
 	b.WriteString("\n\nThe item, as your parent's plan has it:\n\n" + planfile.Section(g, n.ID))
-	b.WriteString("\nWhat you do:\n" +
-		"- Answer the person's questions about this item alone. Research first: read the files and links it names, run read-only commands.\n")
+	b.WriteString("\nWhat you do:\n")
+	if kind == "question" { // Carl 2026-12-28: record the answer, change it, tell the parent; these first
+		b.WriteString("- Record the person's answer: it is their words, given here or handed over from your parent's chat. Record it, quoting them: " +
+			"dunctl interpret --as answered --words \"<their words>\". It closes the item with their words cited. " +
+			"If the words could mean more than one thing, ask them once, here. You may draft an answer for them to confirm (\"Answer it as: …?\"); " +
+			"never record your draft without their yes in words, and then: dunctl interpret --as answered --words \"<their yes>\" --note \"<the draft>\".\n" +
+			"- Change it: asked to change the question or its options, change it in place: dunctl revise " + n.ID + " --question \"<new question>\" " +
+			"(and --option \"<choice>\", once per option, for new options). It is the same item at its next version: the person sees old → new, and your parent is told. " +
+			"Never ask it again as a new item.\n" +
+			"- Tell your parent: at any time, what changed or what the person said: dunctl agent tell --parent \"<note>\". It waits on no answer; your report at the end still goes.\n")
+	}
+	b.WriteString("- Answer the person's questions about this item alone. Research first: read the files and links it names, run read-only commands.\n")
 	if kind == "step" {
 		b.WriteString("- The person may ask about what this step made (its files, its report, its artifact) or what it links to (a sub-agent, a plan it handed work to). " +
 			"Asked to change something it made, change it in place and say what changed; anything else, say what you would change; your report takes it to your parent.\n")
@@ -202,16 +215,17 @@ func discussBrief(g *taskgraph.Graph, n *taskgraph.Node, ask string) string {
 			"- The person's answer in words is yours to read (here, or handed over from your parent's chat): an approval (\"go\", \"ship it\"), a change, a new target, dropping it. " +
 			"Record what they mean, quoting them: dunctl interpret --as approved|revised|retargeted|withdrawn --words \"<their words>\" (revise or retarget it first). " +
 			"Approved is their approval: the record says approved and cites their message. Never record one on anything but their own words; if the words could mean more than one thing, ask them once, here.\n")
-	} else {
-		b.WriteString("- Asked to change the question, say what you would ask instead; your report takes it to your parent.\n")
 	}
 	b.WriteString(askParentLine)
-	if kind == "proposal" {
+	switch kind {
+	case "proposal":
 		b.WriteString("- Never approve, reject or answer it on your own judgment, and never say it is approved before the record does")
 		if ask != "" {
 			b.WriteString(" (dunctl propose --status " + ask + " says its status)")
 		}
-	} else {
+	case "question":
+		b.WriteString("- Never approve, reject or answer it on your own judgment: only the person's words answer it")
+	default:
 		b.WriteString("- Never approve, reject or answer it yourself, and never say it is approved: that is the person's act on the item's card")
 	}
 	b.WriteString(".\n" +
@@ -220,6 +234,31 @@ func discussBrief(g *taskgraph.Graph, n *taskgraph.Node, ask string) string {
 		"- Anything beyond this item, the person takes to your parent.\n\n" +
 		"Start with the item in two or three lines and what you would check first; then wait for the person.")
 	return b.String()
+}
+
+// tellParent is a sub-agent's `dunctl agent tell --parent "<note>"`: a
+// note to its parent now, which wakes it (Carl 2026-12-28: a question's
+// discussion notifies its parent mid-discussion). It waits on no answer;
+// a discussion's report at its end still goes.
+func (h *Harness) tellParent(note string) (string, error) {
+	note = strings.TrimSpace(note)
+	if h.self == nil || h.parent == nil {
+		return "", errors.New("--parent is a sub-agent's: this session has no parent")
+	}
+	if note == "" {
+		return "", errors.New(`a note: dunctl agent tell --parent "<what changed, what the person said>"`)
+	}
+	who := fmt.Sprintf("child %d", h.self.num)
+	if key, _ := h.self.discussState(); key != "" {
+		if h.parent.currentPlan().Get(key) != nil {
+			key = "your step " + key
+		}
+		who = fmt.Sprintf("agent #%d, the discussion of %s,", h.self.num, key)
+	} else if h.cfg.Step != "" {
+		who = fmt.Sprintf("step %s: child %d", h.cfg.Step, h.self.num)
+	}
+	h.self.notify(fmt.Sprintf("%s tells you: %s\nA note: it waits on no answer (dunctl agent tell --child %d \"…\" reaches it).", who, note, h.self.num))
+	return "Told your parent; it reads the note in its next turn. Go on.", nil
 }
 
 // discussState is s's discussion: its step ("" it is none) and whether
@@ -267,15 +306,22 @@ func (s *subAgent) discussReport(step string) string {
 	return fmt.Sprintf("agent #%d's discussion of your step %s with the person ended; it is dismissed.\nreport: %s", s.num, step, final)
 }
 
-// answeredWords is a plan-answer as the end of a discussion says it.
+// answeredWords is a plan-answer as the end of a discussion says it: an
+// approval, a rejection or an answer, on its card or in words read by a
+// chat (interpret). A question's node closes done too: only an approval's
+// line says approved.
 func answeredWords(c proto.PlanAnswerCtl) string {
-	switch c.Closes {
-	case string(taskgraph.Done):
-		return "approved the item on its card."
-	case string(taskgraph.Dropped):
-		return "rejected the item on its card: " + c.Line
+	where := " on its card"
+	if strings.Contains(c.Line, "read by its chat") {
+		where = " in words"
 	}
-	return "answered the item on its card: " + c.Line
+	switch {
+	case c.Closes == string(taskgraph.Dropped):
+		return "rejected the item" + where + ": " + c.Line
+	case c.Closes == string(taskgraph.Done) && strings.Contains(c.Line, plansvc.ApprovedWords):
+		return "approved the item" + where + "."
+	}
+	return "answered the item" + where + ": " + c.Line
 }
 
 // reviseToParent is a discussion's `dunctl propose`. An item

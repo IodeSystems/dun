@@ -13393,3 +13393,38 @@ and my message get instantly queued?"
   built: `_dun/discuss` takes the first message (`say`), and a discussion
   started with one runs it as its first message, no kickoff turn. A
   protocol change on the bridge and the engine; veto or go.
+
+## A question's discussion answers, revises and tells its parent (Carl 2026-12-28)
+
+Carl: "subagent for the ask is not clear that they should be able to
+answer the question, modify the question, and notify their parent".
+Before, a question's brief said "Asked to change the question, say what
+you would ask instead; your report takes it to your parent" and "Never
+approve, reject or answer it yourself"; the parent heard only at the end.
+Proposals had revise, withdraw and interpret. Built as parity, by
+extending the commands (docs/asks.md "A question's discussion answers,
+revises and tells its parent"):
+
+- **Answer: `dunctl interpret --as answered`.** One reading verb for both
+  kinds. A question takes answered or revised; a proposal refuses
+  answered. dund checks the words against its heard record, as for
+  approved, and answers through `Asks.Answer`; the answer line cites the
+  words and message. The record of a question's answer is that line on
+  the step: questions have no decided record.
+- **A draft confirmed is `--note`.** The answer is the person's words. A
+  "yes" to the sub-agent's draft records the draft as the answer and
+  cites the yes. The brief says never to record a draft without a yes in
+  words.
+- **Modify: `dunctl revise <step> --question/--option/--recommend`.** The
+  same verb as a proposal's, switched on the step's kind. `ProposalFace`
+  gains `question` and `options`, so `FaceDiff`, `EditLine` and the
+  stored edit show old → new. The desk's `editChanges` reads title and
+  the proposal fields: an ask node's title is its question, so a new
+  question shows; new options do not show there yet. A recommended option
+  missing from new options is refused, naming `--recommend`.
+- **Notify: `dunctl agent tell --parent "<note>"`.** No command sent a
+  sub-agent's note to its parent: `dunctl ask` waits on an answer.
+  `agent tell` already carries messages between parent and child; a
+  sub-agent's `--parent` sends the other way and waits on nothing.
+- **Never on its own judgment.** The brief keeps "Never approve, reject or
+  answer it on your own judgment: only the person's words answer it".

@@ -79,11 +79,7 @@ func AskNodeStep(o AskNodeOpts, id *string) func(*taskgraph.Graph) error {
 				return fmt.Errorf("option %q holds a comma: a plan's options: is a comma list, so name it without one", op)
 			}
 		}
-		title := q
-		if r := []rune(title); len(r) > proposalTitleMax {
-			title = strings.TrimSpace(string(r[:proposalTitleMax-1])) + "…"
-		}
-		n, err := planfile.Add(g, title, "", nil, AskNodeDoneWhen, "", askNodeBody(o))
+		n, err := planfile.Add(g, askTitle(q), "", nil, AskNodeDoneWhen, "", askNodeBody(o))
 		if err != nil {
 			return err
 		}
@@ -107,6 +103,14 @@ func AskNodeStep(o AskNodeOpts, id *string) func(*taskgraph.Graph) error {
 		}
 		return nil
 	}
+}
+
+// askTitle is an ask node's title: its question, cut.
+func askTitle(q string) string {
+	if r := []rune(q); len(r) > proposalTitleMax {
+		return strings.TrimSpace(string(r[:proposalTitleMax-1])) + "…"
+	}
+	return q
 }
 
 // askNodeBody is an ask node's body: each option with its detail, pros,

@@ -12,6 +12,7 @@ import (
 
 	"github.com/iodesystems/dun/internal/ctl"
 	"github.com/iodesystems/dun/internal/planfile"
+	"github.com/iodesystems/dun/internal/plansvc"
 	"github.com/iodesystems/dun/proto"
 )
 
@@ -27,6 +28,10 @@ import (
 // that says approved always cites a real message. The discussion's parent
 // is told (its bubble in the main chat); when the words could mean more
 // than one thing, the discussion asks once, in its chat.
+//
+// A question's discussion reads the person's answer the same way (Carl
+// 2026-12-28): dunctl interpret --as answered --words "<their words>"
+// answers it for them, the answer line citing their words and message.
 
 // InterpretLink is a PeerLink that keeps a proposal's chat's reading of
 // the person's words (dund's peer op proposal_interpret): what was sent
@@ -64,10 +69,20 @@ func (h *Harness) interpret(ctx context.Context, as, words, note string) (string
 		step, _ = h.self.discussState()
 	}
 	if !h.isChild() || step == "" || yoursOf(step) != "" || itemOf(step) != "" || reviewOf(step) != "" {
-		return "", errors.New("interpret is a proposal's own chat's: the main agent hands the person's words about a proposal to it, dunctl discuss <step> --say \"<their words>\"")
+		return "", errors.New("interpret is a proposal's or a question's own chat's: the main agent hands the person's words about one to it, dunctl discuss <step> --say \"<their words>\"")
 	}
-	if n := h.root().currentPlan().Get(step); n == nil || !planfile.IsProposal(n) {
-		return "", fmt.Errorf("you discuss step %s, which holds no proposal: say what the person decided in your report", step)
+	n := h.root().currentPlan().Get(step)
+	what := "proposal"
+	switch {
+	case n != nil && plansvc.PendingQuestion(n):
+		what = "question"
+		if as != proto.InterpretAnswered && as != proto.InterpretRevised {
+			return "", fmt.Errorf("you discuss step %s, a question: --as answered (their words are its answer) or revised (after dunctl revise %s)", step, step)
+		}
+	case n == nil || !planfile.IsProposal(n):
+		return "", fmt.Errorf("you discuss step %s, which holds no proposal or question: say what the person decided in your report", step)
+	case as == proto.InterpretAnswered:
+		return "", fmt.Errorf("you discuss step %s, a proposal: --as approved, revised, retargeted or withdrawn", step)
 	}
 	m, err := h.personMessageOf(words)
 	if err != nil {
@@ -77,7 +92,7 @@ func (h *Harness) interpret(ctx context.Context, as, words, note string) (string
 	if link == nil {
 		return "", errors.New("interpret reaches nobody: this session runs without dund, so nothing keeps the proposal for the person")
 	}
-	if n := h.root().currentPlan().Get(step); as == proto.InterpretWithdrawn && n.Status != taskgraph.Dropped { // withdrawn already: its words are kept beside it
+	if as == proto.InterpretWithdrawn && n.Status != taskgraph.Dropped { // withdrawn already: its words are kept beside it
 		reason := strings.TrimSpace(note)
 		if reason == "" {
 			reason = "the person: " + strings.TrimSpace(words)
@@ -91,8 +106,8 @@ func (h *Harness) interpret(ctx context.Context, as, words, note string) (string
 	if err != nil {
 		return "", fmt.Errorf("interpret: %w", err)
 	}
-	h.parent.notifyAndWake(fmt.Sprintf("agent #%d, the chat of your proposal step %s: the person's %q (message %s) read as %s; the record says so and cites it. Do not act on it yourself: %s",
-		h.self.num, step, in.Words, in.Message, as, interpretNext(as)))
+	h.parent.notifyAndWake(fmt.Sprintf("agent #%d, the chat of your %s step %s: the person's %q (message %s) read as %s; the record says so and cites it. Do not act on it yourself: %s",
+		h.self.num, what, step, in.Words, in.Message, as, interpretNext(as)))
 	return got, nil
 }
 
@@ -101,24 +116,26 @@ func interpretNext(as string) string {
 	switch as {
 	case proto.InterpretApproved:
 		return "the approval reaches you as the person's answer; carry it out then."
+	case proto.InterpretAnswered:
+		return "the answer reaches you as the person's answer; go on from it then."
 	case proto.InterpretWithdrawn:
 		return "it is withdrawn, its step dropped."
 	}
-	return "the proposal waits on the person at its new version."
+	return "it waits on the person at its new version."
 }
 
 // handOver is the main agent's `dunctl discuss <step> --say "<words>"`:
-// the person's words about pending proposal step, said in the main chat,
-// handed to the proposal's own chat (started if there is none), which
-// reads them. The main agent does not act on the proposal itself.
+// the person's words about pending proposal or question step, said in
+// the main chat, handed to the item's own chat (started if there is
+// none), which reads them. The main agent does not act on the item itself.
 func (h *Harness) handOver(ctx context.Context, ref, words string) (string, error) {
 	if h.isChild() {
 		return "", errors.New("discuss --say is the main agent's: you are in a chat of your own")
 	}
 	step, _ := h.stepOfRef(ctx, ref)
 	n := h.currentPlan().Get(step)
-	if n == nil || !planfile.IsProposal(n) || !waitsOnPerson(n) {
-		return "", fmt.Errorf("%s is no pending proposal of this plan (dunctl plan show lists them)", ref)
+	if n == nil || !waitsOnPerson(n) {
+		return "", fmt.Errorf("%s is no pending proposal or question of this plan (dunctl plan show lists them)", ref)
 	}
 	m, err := quotedIn(words, h.personMessages(interpretMsgs))
 	if err != nil {
@@ -132,9 +149,15 @@ func (h *Harness) handOver(ctx context.Context, ref, words string) (string, erro
 	if sa == nil {
 		return "", fmt.Errorf("no discussion of step %s to hand it to", step)
 	}
-	sa.tell(fmt.Sprintf("[dun] The person wrote about this proposal in your parent's chat (message %s): %q\n"+
-		"Read what they mean (approve it, change it, a new target, drop it), and record it: dunctl interpret --as approved|revised|retargeted|withdrawn --words \"<their words>\" "+
-		"(revise or retarget it first for those). If the words could mean more than one thing, ask them once, here, and record it after.", m.ID, m.Text))
+	if planfile.IsProposal(n) {
+		sa.tell(fmt.Sprintf("[dun] The person wrote about this proposal in your parent's chat (message %s): %q\n"+
+			"Read what they mean (approve it, change it, a new target, drop it), and record it: dunctl interpret --as approved|revised|retargeted|withdrawn --words \"<their words>\" "+
+			"(revise or retarget it first for those). If the words could mean more than one thing, ask them once, here, and record it after.", m.ID, m.Text))
+	} else {
+		sa.tell(fmt.Sprintf("[dun] The person wrote about this question in your parent's chat (message %s): %q\n"+
+			"Read what they mean (an answer, a change to the question), and act on it: an answer, dunctl interpret --as answered --words \"<their words>\"; "+
+			"a change, dunctl revise %s --question \"…\" (--option, once per option). If the words could mean more than one thing, ask them once, here.", m.ID, m.Text, step))
+	}
 	how := "its chat"
 	if r.Started {
 		how = "its chat, started for it"
@@ -169,7 +192,7 @@ func (h *Harness) interpretHandlers(srv *ctl.Server) {
 			return nil, err
 		}
 		if strings.TrimSpace(p.Say) == "" {
-			return nil, errors.New(`discuss needs --say "<the person's words>": the part of their message about the proposal`)
+			return nil, errors.New(`discuss needs --say "<the person's words>": the part of their message about the proposal or question`)
 		}
 		got, err := ch.handOver(ctx, p.ID, p.Say)
 		if err != nil {
