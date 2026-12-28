@@ -8,7 +8,7 @@
 // from it (phone/Shell.tsx); a send takes every log of the chat back to
 // its newest (chat.ts toLatest).
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { attach, type Attachment } from "../attach";
 import { useBrowserRow } from "../browser/BrowserChip";
 import { CBar, type Placed } from "./CBar";
@@ -28,7 +28,7 @@ import { status, type Session } from "../session";
 import { StopAsk, useStopPress } from "./StopAsk";
 import * as history from "./history";
 import { composerKeys } from "./composerkeys";
-import { toLatest, useChatSession, type Pending } from "./chat";
+import { focusComposer, toLatest, useChatSession, type Pending } from "./chat";
 import { composerName } from "./SessionTile";
 
 const mac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
@@ -45,7 +45,7 @@ export async function attachTo(skey: string, files: Iterable<File>) {
     drafts.setDraft(skey, d.text, [...d.atts, ...ok]);
   }
   if (refused.length) store.toast("Not attached: " + refused.join("; "));
-  document.getElementById("p-" + skey)?.focus();
+  focusComposer(skey);
 }
 
 /**
@@ -58,6 +58,7 @@ export function ChatComposer({ skey, discussion, about, pending }: { skey: strin
   const held = store.useStore((st) => !!st.sessions[skey]);
   const handOff = !held && pending ? pending.onSend : undefined;
   const phone = store.useStore((st) => st.phone); // Enter is a new line there; Send sends
+  const fieldId = useId(); // its own per mount: two composers bind one chat (chat.ts composerField)
   const { text, atts } = drafts.useDraft(skey);
   const setText = (v: string) => drafts.setDraft(skey, v);
   const setAtts = (f: (v: Attachment[]) => Attachment[]) => drafts.setDraft(skey, drafts.draftOf(skey).text, f(drafts.draftOf(skey).atts));
@@ -254,11 +255,12 @@ export function ChatComposer({ skey, discussion, about, pending }: { skey: strin
             ))}
           </ul>
         )}
-        <label className="sr" htmlFor={"p-" + skey}>
+        <label className="sr" htmlFor={fieldId}>
           {discussion ? (about ? `Ask about ${about}` : "Ask about this item") : `Message ${composerName(s)}`}
         </label>
         <textarea
-          id={"p-" + skey}
+          id={fieldId}
+          data-chat={skey}
           ref={input}
           rows={1}
           value={text}

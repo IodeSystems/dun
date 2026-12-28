@@ -6,7 +6,7 @@
 // with the way to it. Signals only: one title line, no boxes; Send on the
 // right.
 
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useId, useState, useSyncExternalStore } from "react";
 import * as store from "../store";
 import { askTitle } from "../session";
 import { LogRow as Row } from "../tiles/SessionTile";
@@ -18,6 +18,7 @@ type AgentWin = Extract<store.Win, { kind: "agent" }>;
 export function ChildTile({ win }: { win: AgentWin }) {
   const ownerKey = child.parentOf(win);
   const key = child.childKey(ownerKey, win.child);
+  const fieldId = useId(); // its own per mount (tiles/chat.ts composerField)
   const owner = store.useStore((s) => s.sessions[ownerKey]);
   const phone = store.useStore((s) => s.phone);
   const v = useSyncExternalStore(child.subscribe, () => child.viewOf(key));
@@ -83,11 +84,12 @@ export function ChildTile({ win }: { win: AgentWin }) {
         }}
       >
         <div className="cField">
-          <label className="sr" htmlFor={"p-" + key}>
+          <label className="sr" htmlFor={fieldId}>
             Message sub-agent {win.child}
           </label>
           <textarea
-            id={"p-" + key}
+            id={fieldId}
+            data-chat={key}
             rows={1}
             value={text}
             placeholder={`Message sub-agent ${win.child}…`}

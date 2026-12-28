@@ -42,7 +42,18 @@ export function toLatest(skey: string, behavior: ScrollBehavior) {
   for (const f of latest.get(skey) ?? []) f(behavior);
 }
 
+/**
+ * Chat skey's composer field on screen: its textarea carries data-chat
+ * (its id is its mount's own, React's useId: two composers bind one chat,
+ * a tile and its popout, a phone screen's foot and a tile behind it).
+ * The one shown wins over one hidden; none, null.
+ */
+export function composerField(skey: string): HTMLTextAreaElement | null {
+  const all = [...document.querySelectorAll<HTMLTextAreaElement>(`textarea[data-chat="${CSS.escape(skey)}"]`)];
+  return all.find((t) => t.getClientRects().length > 0) ?? all[0] ?? null;
+}
+
 /** Puts the caret in chat skey's composer (a queued message taken back into it). */
 export function focusComposer(skey: string) {
-  document.getElementById("p-" + skey)?.focus();
+  composerField(skey)?.focus();
 }

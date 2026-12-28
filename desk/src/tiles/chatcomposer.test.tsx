@@ -54,6 +54,8 @@ describe("two composers on one chat", () => {
       ),
     );
     const [a, b] = [host.querySelector<HTMLTextAreaElement>(".a textarea")!, host.querySelector<HTMLTextAreaElement>(".b textarea")!];
+    expect(a.id).not.toBe(b.id); // each field's id is its mount's own; its label names that one
+    expect([a, b].map((t) => host.querySelector(`label[for="${CSS.escape(t.id)}"]`)?.parentElement === t.parentElement)).toEqual([true, true]);
     type(a, "is any link dead?");
     expect(b.value).toBe("is any link dead?");
     act(() => drafts.setDraft("hz/dun/d0", drafts.draftText("hz/dun/d0"), [{ id: "a1", name: "shot.png", mime: "image/png" } as any]));

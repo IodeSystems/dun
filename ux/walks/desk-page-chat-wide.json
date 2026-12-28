@@ -1,0 +1,152 @@
+{
+  "name": "desk-page-chat-wide",
+  "kind": "desk",
+  "scenario": "desk-page-chat",
+  "role": "the owner of a small project, at a laptop; you have used the desk before",
+  "goal": "When the assistant draws a page for my project, I want to open it beside the chat, ask in its own chat for a change, and see the changed page.",
+  "sizes": [
+    "1440x900"
+  ],
+  "about": "The page walk on the desk (desk-page-chat.json is the phone's): the agent writes start-page.html and names its path alone on a line; the reply's link opens the page's window beside the chat, with its own chat; \"make it dark\" there, sent with that window's Send (the main chat's composer has a Send of the same name). Its chat reads the page and writes it dark in place; the window's version line says \"changed by its chat\".",
+  "steps": [
+    {
+      "id": "the-desk",
+      "promise": "The desk opens and shows me where to start work on my project.",
+      "actions": [
+        {
+          "open": "/",
+          "say": "opened the desk on my laptop, as I do most days"
+        },
+        {
+          "wait_for": "Nothing open"
+        },
+        {
+          "click": {
+            "name": "Skip",
+            "role": "button"
+          },
+          "optional": true,
+          "say": "closed the tips (Skip)"
+        }
+      ]
+    },
+    {
+      "id": "choosing-the-folder",
+      "promise": "I can start a session in my project's folder.",
+      "actions": [
+        {
+          "click": {
+            "name": "New session",
+            "role": "button"
+          }
+        },
+        {
+          "wait_for": {
+            "role": "button",
+            "name": "Start session here"
+          }
+        },
+        {
+          "click": "greet",
+          "say": "picked my project's folder, greet"
+        }
+      ]
+    },
+    {
+      "id": "a-session-in-greet",
+      "promise": "The session starts in my project and waits for what I want.",
+      "actions": [
+        {
+          "click": {
+            "name": "Start session here",
+            "role": "button"
+          }
+        },
+        {
+          "wait_for": {
+            "role": "textbox",
+            "name": "Message"
+          },
+          "timeout_ms": 30000
+        }
+      ]
+    },
+    {
+      "id": "asking-for-the-page",
+      "promise": "When I ask for the page, the assistant draws it and shows me where it is.",
+      "actions": [
+        {
+          "click": {
+            "role": "textbox",
+            "name": "Message"
+          }
+        },
+        {
+          "type": "Show me a mockup of greet's start page"
+        },
+        {
+          "click": {
+            "role": "button",
+            "name": "Send"
+          },
+          "say": "clicked Send"
+        },
+        {
+          "wait_for": "Here is greet's start page",
+          "timeout_ms": 60000
+        }
+      ]
+    },
+    {
+      "id": "the-file-window",
+      "promise": "The reply's link opens the page beside the chat, with its own chat.",
+      "actions": [
+        {
+          "click": {
+            "role": "link",
+            "name": "start-page.html"
+          },
+          "say": "clicked start-page.html in the assistant's reply"
+        },
+        {
+          "wait_for": {
+            "role": "textbox",
+            "name": "Ask about start-page.html"
+          },
+          "timeout_ms": 30000
+        }
+      ]
+    },
+    {
+      "id": "asking-for-dark",
+      "promise": "What I ask goes to the page's chat, and it changes the page.",
+      "actions": [
+        {
+          "click": {
+            "role": "textbox",
+            "name": "Ask about start-page.html"
+          }
+        },
+        {
+          "type": "make it dark"
+        },
+        {
+          "click": {
+            "role": "button",
+            "name": "Send",
+            "in": "start-page.html"
+          },
+          "say": "clicked Send under the page's chat"
+        },
+        {
+          "wait_for": "It is dark now",
+          "timeout_ms": 60000
+        },
+        {
+          "wait_for": "changed by its chat",
+          "timeout_ms": 30000
+        }
+      ]
+    }
+  ]
+}

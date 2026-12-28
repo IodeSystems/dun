@@ -83,7 +83,7 @@ describe("a new session opens at once", () => {
     expect(isDeviceSessionId(sid)).toBe(true);
     await act(async () => root.render(<SessionTile skey={key} />));
     expect(host.textContent).toContain("What you send now waits and goes once it is ready.");
-    expect(host.querySelector<HTMLTextAreaElement>(`textarea#p-${CSS.escape(key)}`)?.disabled).toBe(false);
+    expect(host.querySelector<HTMLTextAreaElement>(`textarea[data-chat="${CSS.escape(key)}"]`)?.disabled).toBe(false);
     // It answers: started, under the device's id.
     await act(async () => start[0].resolve({ sessionId: sid }));
     await settle();
@@ -126,7 +126,7 @@ describe("the composer's queue while the session starts", () => {
     await act(async () => edit.click());
     expect(store.get().sessions[key].queued).toEqual([]);
     expect(readKept(key).queued).toEqual([]);
-    expect(host.querySelector<HTMLTextAreaElement>(`textarea#p-${CSS.escape(key)}`)!.value).toBe("how many eggs?");
+    expect(host.querySelector<HTMLTextAreaElement>(`textarea[data-chat="${CSS.escape(key)}"]`)!.value).toBe("how many eggs?");
   });
 
   it("after a reload, sends what was held, and not what the log shows delivered", async () => {

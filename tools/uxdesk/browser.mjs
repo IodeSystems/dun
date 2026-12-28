@@ -625,7 +625,10 @@ export async function openBrowser(opt) {
     const where = phone ? `a phone screen, ${W}×${H}` : `a browser window, ${W}×${H}`;
     let txt = `On ${where}. What could be seen, top to bottom (a word in [brackets] is what kind of thing it is: a button, a link, a text box):\n\n`;
     txt += lines.join("\n") + "\n";
-    if (controls.length) txt = `What you could press or type into: ${[...new Set(controls)].join(" · ")}\n\n` + txt;
+    // One entry a name; a name on several controls says how many (two composers' Send: a click by name takes the first, "in" picks one).
+    const times = new Map();
+    for (const c of controls) times.set(c, (times.get(c) || 0) + 1);
+    if (controls.length) txt = `What you could press or type into: ${[...times].map(([c, k]) => (k > 1 ? `${c} (${k} of them)` : c)).join(" · ")}\n\n` + txt;
     writeFileSync(path.join(opt.out, stem + ".txt"), txt);
     return { n, label: id, png: stem + ".png", txt: stem + ".txt" };
   }

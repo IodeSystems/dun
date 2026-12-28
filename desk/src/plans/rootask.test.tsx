@@ -167,7 +167,7 @@ describe("a main agent's ask node", () => {
 
   it("leaves main's composer a message to main: typing there answers nothing", async () => {
     act(() => root.render(<SessionTile skey="hz/dun/d0" />));
-    const box = host.querySelector<HTMLTextAreaElement>("#p-hz\\/dun\\/d0")!;
+    const box = host.querySelector<HTMLTextAreaElement>('textarea[data-chat="hz/dun/d0"]')!;
     await act(async () => type(box, "Postgres"));
     expect(box.value).toBe("Postgres");
     await act(async () => host.querySelector<HTMLButtonElement>(".cSend")!.click());

@@ -251,6 +251,38 @@ describe("the resource tab", () => {
     expect(host.querySelector<HTMLTextAreaElement>(".resChat .composer textarea")!.placeholder).toBe("Ask about links.json… (queued while it replies)");
   });
 
+  it("on the desk beside its main chat: its composer's Send is the window's own, by role and name; a click starts its chat with the words, never the main chat's; each field its own id", async () => {
+    store.openResource(MAIN, { key: "file:/w/site/links.json", kind: "file", name: "links.json", path: "/w/site/links.json", made: "refers to" });
+    const w = resWins()[0];
+    await act(async () =>
+      root.render(
+        <>
+          <SessionTile skey={MAIN} />
+          <ArtifactWin win={store.get().wins[w.id] as any} />
+        </>,
+      ),
+    );
+    expect(store.get().phone).toBe(false);
+    const ids = [...host.querySelectorAll("textarea")].map((t) => t.id);
+    expect(ids).toHaveLength(2);
+    expect(new Set(ids).size).toBe(2); // unique per mount
+    for (const id of ids) expect(host.querySelector(`label[for="${CSS.escape(id)}"]`)).toBeTruthy();
+    // The window by its name (role region's name: aria-label), its field and its Send by their names.
+    const win = host.querySelector<HTMLElement>('[aria-label="links.json"]')!;
+    const box = [...win.querySelectorAll<HTMLTextAreaElement>("textarea")].find((t) => win.querySelector(`label[for="${CSS.escape(t.id)}"]`)?.textContent === "Ask about links.json")!;
+    expect(box).toBeTruthy();
+    const send = () => [...win.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.getAttribute("aria-label") === "Send (hold to attach files)");
+    expect(send()).toBeTruthy();
+    await act(async () => type(box, "make it dark"));
+    expect(send()!.getAttribute("aria-disabled")).toBe("false");
+    await act(async () => send()!.click());
+    expect(reqs.filter(([m]) => m === "_dun/discuss").at(-1)![1]).toMatchObject({ step: "item:/w/site/links.json", start: true });
+    const child = store.get().sessions["hz/dun/d0.2"];
+    expect([...child.queued.map((q) => q.text), ...child.items.flatMap((i) => (i.kind === "user" ? [i.text] : []))]).toEqual(["make it dark"]);
+    expect(store.get().sessions[MAIN].queued).toEqual([]);
+    expect(store.get().sessions[MAIN].items).toHaveLength(3);
+  });
+
   it("on a phone: the shell; the main chat in the bar, File · Chat, the version line first, the composer in the foot under both (Carl 2026-12-27)", async () => {
     store.set({ phone: true });
     store.openResource(MAIN, { key: "file:/w/site/links.json", kind: "file", name: "links.json", path: "/w/site/links.json", made: "refers to" });

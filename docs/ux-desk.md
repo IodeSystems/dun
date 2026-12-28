@@ -94,7 +94,9 @@ desk's.
   node that is on screen and not covered by something drawn over it (the
   topmost element at its points is it, inside it, or what holds it), in
   order, as `[button] Send`, `[text box] Message …`, `[link] …` and the text.
-  No tags, ids or class names. The controls it offered come first. A name
+  No tags, ids or class names. The controls it offered come first, one
+  entry a name; a name on several says "(2 of them)", and a click by that
+  name takes the first (`"in"` picks the area's). A name
   is the whole accessible name, so a row cut short with "…" on screen reads
   whole in the text; the picture shows the cut.
 - Sizes: a phone at 390×844 (mobile, touch, pictures at 2×) and a laptop at
@@ -141,6 +143,11 @@ design and product review. Each has its scenario of the same name.
   alone), and the Page tab shows "v2 · changed by its chat". A write over a
   version the chat has not read is refused; the stub reads first, as the
   brief says.
+- `desk-page-chat-wide`: the same at 1440×900, the desk's way: the
+  reply's link opens the page's window beside the chat; "make it dark"
+  sent with that window's Send (`"in": "start-page.html"`: the main
+  chat's composer has a Send of the same name, and a click by name takes
+  the first); the window's version line "v2 · changed by its chat".
 
 - `phone-shell` (the phone shell, docs/dun-acp.md "The phone shell"):
   the page walk's first steps (a session in `greet`, start-page.html
