@@ -214,6 +214,7 @@ nodes:
     source:
       - {file: desk/src/artifact/ResourceWin.tsx, symbol: ResourceWin}
       - {file: desk/src/artifact/ResourceWin.tsx, symbol: ResTabs}
+      - {file: desk/src/artifact/ArtifactWin.tsx, symbol: ArtifactWin}
       - {file: desk/src/store.ts, symbol: openResource}
     artifacts:
       - {type: "doc", target: "docs/product.md#what-the-person-sees", title: "docs/product.md: Every resource is a node with its own chat, opened as a tab (Carl 2026-12-24)", relevance: "The tab is the resource, its version line and its own chat.", implies: "What is typed in a resource tab goes to its own chat, never to the main chat."}

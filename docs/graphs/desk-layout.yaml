@@ -1,8 +1,8 @@
 name: desk-layout
 kind: area
-title: "Layout: the desk and its lists"
+title: "Layout: the desk, the phone and their lists"
 owns: >-
-  What is on the screen and where: the shell, the tiled desk with its side bar and lists (the Asks view was here until docs/notes/desk-asks.md phase g).
+  What is on the screen and where: the shell, the tiled desk with its side bar and lists, and the phone's one window with its bar and drawers (the Asks view was here until docs/notes/desk-asks.md phase g).
 summary: >-
   The page and its one view, the desk. It owns no data: it reads the stores of the other areas and lays out their components.
 
@@ -22,6 +22,9 @@ seams:
       - {op: 'FolderPicker', file: desk/src/FolderPicker.tsx, symbol: FolderPicker}
       - {op: 'pickFolder', file: desk/src/FolderPicker.tsx, symbol: pickFolder}
       - {op: 'togglePin', file: desk/src/pinned.ts, symbol: togglePin}
+      - {op: 'ArtifactWin', file: desk/src/artifact/ArtifactWin.tsx, symbol: ArtifactWin}
+      - {op: 'DetailsButton', file: desk/src/artifact/ChatDetails.tsx, symbol: DetailsButton}
+      - {op: 'DetailsDrawer', file: desk/src/artifact/DetailsDrawer.tsx, symbol: DetailsDrawer}
   - to: desk-plans
     kind: props
     contract:
@@ -49,7 +52,7 @@ nodes:
       - {type: "issue", target: "i_1ma5cym9vfamr83njahskv", title: "Desk first: deprecate dun's TUI; the desk runs locally with no special domain names", relevance: "The desk is to be dun's primary client, run locally.", implies: "Every flow here must work on a local desk with no relay or special domain."}
       - {type: "doc", target: "docs/asks.md#phases-each-one-ships-a-working-desk-old-beside-new", title: "docs/asks.md: Phases (each one ships a working desk; old beside new)", relevance: "The Asks view arrives in phases, each a working desk with the old view beside it.", implies: "A change belongs to a phase and must not break the old view while the new one grows."}
       - {type: "trial", target: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/new-ask-asks/report.md", title: "trial: new-ask in the asks view (PASS)", relevance: "The trial of ux/goals/new-ask.md in the asks view went through this node (flow-new-ask-asks).", implies: "A change here is checked by re-running this trial: it passes today and must keep passing."}
-      - {type: "finding", finding: "missing", target: "docs/graphs/intent/desk-layout.yaml#layout.18", title: "The old desk on a phone: one window, recents, the drawer", relevance: "App chooses the phone layout, but the graph has no node for it, so what the old desk is on a phone is not drawn.", implies: "A phone node (phone/Phone.tsx) is needed: one window, the open windows as recents, the side bar as a drawer with the same sections; a side-bar change must reach it too.", evidence: [{file: docs/decisions.md, lines: "5052-5070"}, {file: docs/dun-acp.md, lines: "3963-3965"}, {file: desk/src/phone/Phone.tsx, symbol: Phone}, {file: desk/src/App.tsx, symbol: App}]}
+      - {type: "finding", finding: "missing", target: "docs/graphs/intent/desk-layout.yaml#layout.18", title: "The old desk on a phone: one window, recents, the drawer", relevance: "App chooses the phone layout, but the graph has no node for it, so what the old desk is on a phone is not drawn.", implies: "A phone node (phone/Phone.tsx) is needed: one window, the open windows as recents, the side bar as a drawer with the same sections; a side-bar change must reach it too.", evidence: [{file: docs/decisions.md, lines: "5052-5070"}, {file: docs/dun-acp.md, lines: "3963-3965"}, {file: desk/src/phone/Phone.tsx, symbol: Phone}, {file: desk/src/App.tsx, symbol: App}], resolved: "Drawn 2026-12-27 with the phone shell's graph: the nodes Phone, PhoneOverview and Drawer (one window, the open windows as cards, the side bar as a drawer); the shell's diff is docs/graphs/phone-shell.yaml."}
       - {type: "finding", finding: "extra", target: "docs/graphs/intent/blind/desk-layout.1.yaml#b1", title: "Sign-in first, and a pop-out mode", relevance: "The page gates on sign-in and has a pop-out window mode, which the layout intent never names.", implies: "Sign-in and pop-out are part of what the page can be; a layout change must keep both routes working.", evidence: [{file: desk/src/App.tsx, symbol: App}]}
   - id: Desk
     kind: component
@@ -166,6 +169,54 @@ nodes:
       - {type: "trial", target: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/finished-ask-old/report.md", title: "trial: finished-ask in the old view (PASS)", relevance: "The trial of ux/goals/finished-ask.md in the old view went through this node (flow-finished-ask-old).", implies: "A change here is checked by re-running this trial: it passes today and must keep passing."}
       - {type: "trial", target: "/mnt/ssd/games/.cache/dun-ux/graphs/trials/new-ask-old/report.md", title: "trial: new-ask in the old view (PASS)", relevance: "The trial of ux/goals/new-ask.md in the old view went through this node (flow-new-ask-old).", implies: "A change here is checked by re-running this trial: it passes today and must keep passing."}
       - {type: "finding", finding: "extra", target: "docs/graphs/intent/blind/desk-layout.1.yaml#b9", title: "Previous sessions: newest first, name and last reply", relevance: "The empty desk's previous sessions list is built and read, but the layout intent never asks for it.", implies: "Its order and row words are undocumented; a change to them has no stated rule to keep.", evidence: [{file: desk/src/SessionList.tsx, symbol: PreviousList}]}
+  - id: Phone
+    kind: component
+    status: current
+    group: Phone
+    title: "The phone (Phone)"
+    summary: >-
+      One window at a time, full screen, under one 44px bar: the menu, the
+      window's title, search, +, About (a menu of the window's agent, state,
+      folder and waits) and, on a chat, its details at the far right. A
+      swipe along the bar flicks windows; the phone's Back closes a layer.
+      Every window is drawn whole in the body: each stacks its own rows
+      over its content and sets its own scroll and heights, against one
+      global 44px floor on every button (phone.css) and its exemptions.
+    source:
+      - {file: desk/src/phone/Phone.tsx, symbol: Phone}
+      - {file: desk/src/phone/Phone.tsx, symbol: About}
+      - {file: desk/src/phone/phone.css, text: ".phone button { min-height: 44px; min-width: 44px; }"}
+    artifacts:
+      - {type: "doc", target: "docs/dun-acp.md#the-phone-view-as-built", title: "docs/dun-acp.md: The phone view as built", relevance: "The phone's bar, its About, the overview, Back, the swipe and the touch rules, as built.", implies: "What a window shows above its content is the window's own today; nothing owns the regions, so each new window can add a row."}
+      - {type: "decision", target: "docs/decisions.md#dun-acps-phone-view-one-window-recents-no-tiles-2026-12-10", title: "dun-acp's phone view: one window, recents, no tiles (2026-12-10)", relevance: "Why the phone shows one window and its recents, not the tiles.", implies: "A change keeps one window at a time; the tiles' tree stays the desktop's."}
+      - {type: "decision", target: "docs/decisions.md#a-resources-tab-on-a-phone-the-resource-or-its-chat-carl-2026-12-27", title: "A resource's tab on a phone: the resource or its chat (Carl 2026-12-27)", relevance: "The last fix of one window's rows: four rows over a file became one line, the rest of the phone untouched.", implies: "Fixes land one screen at a time while the next screen repeats the class; the shell (docs/graphs/phone-shell.yaml) is the change that owns the regions."}
+  - id: PhoneOverview
+    kind: component
+    status: current
+    group: Phone
+    title: "The overview (Windows · N)"
+    summary: >-
+      The open windows as phone-shaped cards, the current one centred;
+      tap one to show it, swipe it up to close it. Opened from the
+      menu's Windows · N row.
+    source:
+      - {file: desk/src/phone/Phone.tsx, symbol: Overview}
+      - {file: desk/src/phone/Phone.tsx, symbol: Card}
+    artifacts:
+      - {type: "doc", target: "docs/dun-acp.md#the-phone-view-as-built", title: "docs/dun-acp.md: The phone view as built", relevance: "The overview's cards, their order and how one closes.", implies: "Closing a card closes the window only; its session keeps running."}
+  - id: Drawer
+    kind: component
+    status: current
+    group: Phone
+    title: "The menu drawer"
+    summary: >-
+      The side bar as a drawer from the left, from the menu button or a
+      swipe in from the edge: the same sections as the desk's side bar,
+      with Windows · N under its top row.
+    source:
+      - {file: desk/src/nav/Drawer.tsx, symbol: Drawer}
+    artifacts:
+      - {type: "decision", target: "docs/decisions.md#dun-acp-a-side-navigation-a-rail-on-the-desktop-and-a-drawer-on-the-phone-carl-2026-12-11", title: "dun-acp: a side navigation, a rail on the desktop and a drawer on the phone (Carl 2026-12-11)", relevance: "The phone's menu is the side bar as a drawer.", implies: "A side-bar change reaches the phone through this drawer: the two show the same sections."}
   - id: desk-chat
     kind: area
     area: desk-chat
@@ -193,6 +244,17 @@ nodes:
 
 edges:
   - {from: App, to: Desk, kind: uses, status: current}
+  - {from: App, to: Phone, kind: uses, status: current}
+  - {from: Phone, to: Drawer, kind: uses, status: current}
+  - {from: Phone, to: PhoneOverview, kind: uses, status: current}
+  - {from: Phone, to: EmptyDesk, kind: uses, status: current}
+  - {from: Drawer, to: SideNav, kind: uses, status: current}
+  - {from: Phone, to: desk-chat, at: SessionTile, kind: uses, status: current}
+  - {from: Phone, to: desk-chat, at: WaitingLink, kind: uses, status: current}
+  - {from: Phone, to: desk-items, at: ResourceWin, kind: uses, status: current}
+  - {from: Phone, to: desk-items, at: ChatDetails, kind: uses, status: current}
+  - {from: Phone, to: desk-items, at: FolderPicker, kind: calls, status: current}
+  - {from: Phone, to: desk-plans, at: PlansWin, kind: uses, status: current}
   - {from: Desk, to: SideNav, kind: uses, status: current}
   - {from: Desk, to: EmptyDesk, kind: uses, status: current}
   - {from: Desk, to: desk-chat, at: SessionTile, kind: uses, status: current}

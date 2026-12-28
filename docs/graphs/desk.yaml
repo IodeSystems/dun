@@ -11,9 +11,9 @@ nodes:
     kind: area
     area: desk-layout
     status: current
-    title: "Layout: the Asks view, the old desk, and their lists"
+    title: "Layout: the desk, the phone and their lists"
     summary: >-
-      The page and the two views of it. It owns no data: it reads the stores of the other areas and lays out their components.
+      The page and its two layouts, the tiled desk and the phone. It owns no data: it reads the stores of the other areas and lays out their components.
   - id: desk-chat
     kind: area
     area: desk-chat
