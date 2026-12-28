@@ -11,6 +11,8 @@ import (
 
 	"github.com/iodesystems/agentkit/agent"
 	"github.com/iodesystems/agentkit/llm"
+
+	"github.com/iodesystems/dun/proto"
 )
 
 // loopguard.go — the model calling the same tool with the same arguments, over
@@ -43,7 +45,9 @@ import (
 //	                           2,523 bytes apiece, all of them nothing.
 //
 // No tool is exempt (USER 2026-10-31: a model in a poll loop wastes a round per
-// poll).
+// poll). signal_state has a tighter rule (signalRepeat): its key is the state
+// alone, and the second call ends the turn. A signal_state run starts over
+// each turn (turnBegin, resetSignal); another tool's run does not.
 //
 // Consecutiveness is what makes it precise. The same session called `ship` with
 // identical arguments 8 times and `git log …` 3 times, all legitimate, and all
@@ -129,6 +133,18 @@ func (g *loopGuard) reset() {
 	g.mu.Unlock()
 }
 
+// resetSignal ends the run when it is signal_state's: a turn's first
+// signal_state is no repeat of the last turn's. Another tool's run goes on
+// across turns, so a call repeated turn after turn is still caught.
+func (g *loopGuard) resetSignal() {
+	g.mu.Lock()
+	if g.tool == proto.ToolSignalState {
+		g.tool, g.key, g.n = "", "", 0
+		g.last, g.asked, g.logged = "", false, false
+	}
+	g.mu.Unlock()
+}
+
 // noteResult remembers what a call that RAN returned, so a later refusal can
 // quote it back. Refusals do not call this: the point is what the model already
 // received, not what it was told about receiving it.
@@ -209,6 +225,9 @@ func withLoopGuard(inner agent.ToolDispatcher, h *Harness) agent.ToolDispatcher 
 			return inner(ctx, tc)
 		}
 
+		if name == proto.ToolSignalState {
+			return h.signalRepeat(ctx, inner, tc)
+		}
 		n := h.loop.observe(name, normalizeToolArgs(tc.Function.Arguments))
 		if n < limit {
 			out, err := inner(ctx, tc)
@@ -290,4 +309,39 @@ func (h *Harness) forceLoopAsk(tool string, n int) {
 	tc.Function.Arguments = string(args)
 	log.Printf("dun: loop guard — escalating to the user after %d identical %q calls", n, tool)
 	h.ForceToolCall(tc)
+}
+
+// signalRepeat is the guard's rule for signal_state: the second call in a
+// row with the same state, no other tool call between, runs (the state is
+// recorded, the event carries it) and ends the turn (agent.ErrSessionClosed:
+// no further model call). The key is the state alone: the note and the title
+// are left out, since a model in this loop rewords them each call. Session
+// 20261218-070728 (2026-12-28, aw4 i_1mayqs3bpeb30e9hwkjtke): waiting on the
+// person, it made 41 waiting_on_other calls in 86 s, each with a new note, and
+// the byte-identical rule never fired. One call is the whole signal; a second
+// says nothing new.
+//
+// ErrSessionClosed ends the turn only: agentkit stops the tool loop and
+// returns the turn with no error (TurnTerminalTool); the Session takes the
+// next turn as before. It is agentkit's one way for a tool to stop the loop;
+// the engine's stop of a question uses it too (replay.go, ErrSuspended). The
+// engine then emits a plain Done, and the waiting_on_other signal makes the
+// phase waiting_other (proto/turnstate.go).
+func (h *Harness) signalRepeat(ctx context.Context, inner agent.ToolDispatcher, tc llm.ToolCall) (llm.ToolResult, error) {
+	key := normalizeToolArgs(tc.Function.Arguments)
+	var a signalArgs
+	if json.Unmarshal([]byte(tc.Function.Arguments), &a) == nil {
+		key = a.State
+	}
+	n := h.loop.observe(tc.Function.Name, key)
+	out, err := inner(ctx, tc)
+	if err != nil || n < 2 {
+		return out, err
+	}
+	if h.loop.claimLog() {
+		log.Printf("dun: loop guard — %s %q signalled %d times in a row; ending the turn", tc.Function.Name, a.State, n)
+	}
+	h.fired(nudgeLoopGuard)
+	out.Text += " You signalled this state already, with no other tool call since: the turn ends here."
+	return out, agent.ErrSessionClosed
 }

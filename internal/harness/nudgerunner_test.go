@@ -20,6 +20,7 @@ type nudgeRunner struct {
 	sent   [][]llm.Message
 	reply  func(i int, forced bool) *llm.ToolCall // nil: answer with text
 	text   func(i int) string                     // that text; nil: "done"
+	with   func(i int) string                     // text sent beside a tool call; nil: none
 	refuse bool
 	caps   *llm.Capabilities
 }
@@ -45,8 +46,11 @@ func (r *nudgeRunner) ChatStream(_ context.Context, msgs []llm.Message, _ []llm.
 	if r.reply != nil {
 		tc = r.reply(i, forced)
 	}
-	out := make(chan llm.StreamChunk, 2)
+	out := make(chan llm.StreamChunk, 3)
 	if tc != nil {
+		if r.with != nil {
+			out <- llm.StreamChunk{Content: r.with(i)}
+		}
 		out <- llm.StreamChunk{ToolCall: tc}
 	} else if r.text != nil {
 		out <- llm.StreamChunk{Content: r.text(i)}

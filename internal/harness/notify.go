@@ -14,6 +14,7 @@ import (
 
 	"github.com/iodesystems/agentkit/agent"
 	"github.com/iodesystems/dun/internal/memory"
+	"github.com/iodesystems/dun/proto"
 )
 
 // Proactive notifications — wiring a turn.before extension's search tool
@@ -353,10 +354,34 @@ func docsPreparer(store *sessionStore, finder agent.DocFinder, opts agent.Finder
 		// whole new text was the query before (the reply since the last pass
 		// joined to the message): a long query blurs what it is about. See
 		// the measurement at surfaceQueryWords' value in docs/surfacing.md.
+		//
+		// A pass runs only on new input: a message from the person, or a tool
+		// result other than signal_state's. The model's own text and a
+		// signal_state result are not input. Session 20261218-070728
+		// (2026-12-28, aw4 i_1mayqs3bpeb30e9hwkjtke): the model, waiting on
+		// the person, acked each note and signalled waiting again; the ack
+		// was the next pass's query, which surfaced another note, 8 in 18 s,
+		// and the model kept on acking notes it had already been shown for
+		// 41 signal_state calls. A skipped pass leaves the watermark, so the
+		// text since it is still the query of the next pass that runs.
+		//
+		// A note surfaces at most once per preparer (seenIDs): once per turn,
+		// since the tools, and with them this preparer, are rebuilt only
+		// between turns (applyTools waits for turnMu).
 		var newest, newestUser string
+		fresh := false
 		maxObserved := mark
 		for _, e := range entries {
-			if e.CreatedAt <= mark || !observed[e.Kind] {
+			if e.CreatedAt <= mark {
+				continue
+			}
+			if e.Kind == agent.KindUser || (e.Kind == agent.KindToolResult && e.ToolName != proto.ToolSignalState) {
+				fresh = true
+			}
+			if e.CreatedAt > maxObserved {
+				maxObserved = e.CreatedAt
+			}
+			if !observed[e.Kind] {
 				continue
 			}
 			if e.Content != "" {
@@ -365,15 +390,12 @@ func docsPreparer(store *sessionStore, finder agent.DocFinder, opts agent.Finder
 					newestUser = e.Content
 				}
 			}
-			if e.CreatedAt > maxObserved {
-				maxObserved = e.CreatedAt
-			}
 		}
 		if newestUser != "" {
 			newest = newestUser
 		}
 		query := surfaceQuery(newest)
-		if query == "" {
+		if !fresh || query == "" {
 			return nil
 		}
 		texts := []string{query}

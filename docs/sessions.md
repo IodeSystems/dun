@@ -139,6 +139,13 @@ nothing else (`internal/harness/tools.go`, `internal/harness/signal.go`).
   on a bare stop with `waiting_on_other` signaled reports the phase
   `waiting_other`, not idle (`proto/turnstate.go`).
 
+  A second `signal_state` with the same state, no other tool call between,
+  ends the turn (`internal/harness/loopguard.go` `signalRepeat`): the state is
+  recorded, and no model call follows. The session stays open; the next
+  message starts a normal turn. The note and title are not compared.
+  One call is the signal; session 20261218-070728 made 41 in 86 s, each with
+  a reworded note.
+
   dund keeps `waiting_other` apart from a turn (internal/dund/session.go
   `waitingOther`): no turn runs, so the session is not busy — `dun sessions`
   and dund's model say idle, a peer message wakes it rather than waiting for

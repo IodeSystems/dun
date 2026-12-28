@@ -9,6 +9,7 @@ import (
 
 	"github.com/iodesystems/agentkit/agent"
 	"github.com/iodesystems/dun/internal/memory"
+	"github.com/iodesystems/dun/proto"
 )
 
 type fixedFinder []agent.DocHit
@@ -576,7 +577,9 @@ func TestDocsPreparer_CoverageWithoutEmbeddings(t *testing.T) {
 }
 
 // The query is the newest user message, its first surfaceQueryWords words;
-// a later pass in the turn (no new user message) searches the newest entry.
+// a later pass in the turn (no new user message, a tool result) searches the
+// newest entry. A pass with only the model's text and a signal_state result
+// since the last does not search.
 func TestDocsPreparer_QueryIsTheNewestMessageCapped(t *testing.T) {
 	parallel(t)
 	store, _ := openSessionStore("")
@@ -594,6 +597,10 @@ func TestDocsPreparer_QueryIsTheNewestMessageCapped(t *testing.T) {
 	prep.PrepareNotifications(ctx, "s")
 	store.Append(ctx, "s", agent.Entry{Kind: agent.KindAssistant, Content: "now reading notify.go", CreatedAt: 3})
 	store.Append(ctx, "s", agent.Entry{Kind: agent.KindAssistant, Content: "", CreatedAt: 4})
+	store.Append(ctx, "s", agent.Entry{Kind: agent.KindToolResult, ToolName: "bash", Content: "ok", CreatedAt: 5})
+	prep.PrepareNotifications(ctx, "s")
+	store.Append(ctx, "s", agent.Entry{Kind: agent.KindAssistant, Content: "that note does not apply", CreatedAt: 6})
+	store.Append(ctx, "s", agent.Entry{Kind: agent.KindToolResult, ToolName: proto.ToolSignalState, Content: "Recorded.", CreatedAt: 7})
 	prep.PrepareNotifications(ctx, "s")
 	want := []string{strings.Join(long[:surfaceQueryWords], " "), "now reading notify.go"}
 	if len(queries) != 2 || queries[0] != want[0] || queries[1] != want[1] {

@@ -13469,3 +13469,36 @@ revises and tells its parent"):
   (`UserInput.AfterCall`): the call ends on its own, the notice follows
   its result, the report is whole. A message from the person still frees
   a wait at once; approving a proposal in words takes the same path.
+
+## A repeated signal ends the turn; recall waits on input (2026-12-28)
+
+aw4 i_1mayqs3bpeb30e9hwkjtke. Session 20261218-070728 asked the person
+a question and signalled `waiting_on_other`. Then 41 `signal_state`
+calls in 86 s: the model acked the note recall had added ("That note
+is unrelated") and signalled waiting again with a reworded note.
+
+Cause, two parts:
+
+- Recall ran before every model call. The query is the newest text, so
+  the model's ack was the next query, and it surfaced the next note: 8
+  notes in 18 s. Dedup by note id worked: no note came twice. Once the
+  notes ran out the model kept acking ones it had been shown.
+- The loop guard keys on byte-identical arguments; each note differed.
+
+Contracts:
+
+- **Recall runs on input only** (`notify.go` `docsPreparer`): a pass
+  needs a message from the person or a tool result other than
+  `signal_state`'s since the last pass. A note surfaces once per turn
+  (once per preparer; it is rebuilt only between turns).
+- **A second same-state `signal_state` in a row ends the turn**
+  (`loopguard.go` `signalRepeat`): the call runs, its result says the
+  turn ends, the dispatcher returns `agent.ErrSessionClosed`. Key: the
+  state alone.
+  It ends the turn only: agentkit stops the tool loop and returns no
+  error (`TurnTerminalTool`), the engine emits a plain Done, and the
+  signal makes the phase `waiting_other`. agentkit has no other way for
+  a tool to stop the loop; `ErrSuspended` uses the same.
+- **A `signal_state` run starts over each turn** (`turnBegin`,
+  `resetSignal`). Another tool's run goes on across turns, as before: a
+  call repeated turn after turn is still caught.

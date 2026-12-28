@@ -81,6 +81,9 @@ func (h *Harness) turnBegin(o turnOrigin) {
 	h.idle.reset()
 	// A new turn begins with nothing signaled (signal.go).
 	h.signal.reset()
+	// A turn's first signal_state is no repeat of the last turn's
+	// (loopguard.go, signalRepeat). Other tools' runs go on across turns.
+	h.loop.resetSignal()
 	if h.store != nil { // a reply from before the turn is not this turn's (textcall.go)
 		if e, ok := h.store.lastRoundEntry(); ok {
 			h.idle.textCallSeen(e.ID)

@@ -1,6 +1,6 @@
 # Proactive retrieval ("surfacing")
 
-Before each model round, dun searches with the user's message (raglit's
+Before a model round with new input ("Query"), dun searches with the user's message (raglit's
 indexes while `/rag on`; dund's memories indexes, `rag.md` "Built: slice 5",
 and the workspace's code and docs indexes, `rag.md` "Built: session code and
 doc search", whenever dund is reachable) and may inject the best match into
@@ -61,6 +61,14 @@ differed by one or two questions, which 12 questions per kind cannot resolve.
 Adding a word-coverage test to the similarity rule changed nothing.
 
 ## Query
+
+A pass runs before a model round only on new input since the last pass: a
+message from the person, or a tool result other than `signal_state`'s. The
+model's own text is no input: in session 20261218-070728 (2026-12-28) the
+model, waiting on the person, acked each note and signalled waiting again,
+each ack queried for the next note, and 41 `signal_state` calls ran in 86 s.
+A note surfaces at most once per turn: the preparer marks it seen, and the
+preparer is rebuilt only between turns, with the tools.
 
 The query is the first 50 words of the newest user message (later passes in the
 same turn: the newest entry with text). Over 8 long messages, the right
