@@ -341,7 +341,8 @@ var presenceNow = time.Now
 
 // observed is told of a step nothing outside the bridge sees: "settled", a
 // settle check ran (turns.go); "permission", a permission request's reply
-// was read (ask.go). A no-op but in tests, which wait on it instead of
+// was read (ask.go); "models-wait", a model pick waits for the engine's
+// model list (config.go). A no-op but in tests, which wait on it instead of
 // sleeping.
 var observed = func(s *session, what string) {}
 

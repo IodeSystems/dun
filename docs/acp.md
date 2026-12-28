@@ -1082,16 +1082,23 @@ model option is the model dun's config and environment name for the main
 role (the engine resolves the same with no `--model`), on its saved
 provider: an editor that re-applies a saved model does so only when the
 response has a model option (JetBrains: "the agent has no such control"
-otherwise). Until a provider's model list comes (or when it failed), a
-value `<saved provider>/<model id>` on that provider is taken as it is,
-and the engine's switch says whether the model is served. `session/set_config_option` waits for the engine to
+otherwise). A model value the option does not list yet waits, up to 15 s,
+for the engine's model list (control `models`): a pick can come before it,
+from the list an earlier connection sent (the gateway reopens a session and
+the desk keeps the options it has; a cold engine answers `models` late).
+Then it is checked against the list. A value `<saved provider>/<model id>`
+on a saved provider whose list failed or did not come in time is taken as
+it is, on session/new and session/load alike, and the engine's switch says
+whether the model is served. `session/set_config_option` waits for the engine to
 report the new value (15 s; a model switch 2 min) and answers with the full
 list. A change from any client (the TUI's /model or /effort) is a
 `config_option_update` with the full list; the change a set answers is not
 sent again.
 
 Refused: a value not in the option's list, an unknown option id, or a
-boolean value (`-32602`); a model switch while the model generates for a prompt of the editor's
+boolean value (`-32602`; a model the list does not offer says so and names
+the first ten values offered: "model a/nope is not offered: this session
+offers a/m1, b/x"); a model switch while the model generates for a prompt of the editor's
 (`-32600`: the restart would end the turn with no `done`; a switch is
 allowed while every prompt waits on an open question, because the
 restart suspends the question and the new engine asks it again, see "Stop

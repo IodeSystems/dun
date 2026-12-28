@@ -57,6 +57,9 @@ type fakeDund struct {
 	// rulesHold, when set, holds the answer to rules-text until it is
 	// closed.
 	rulesHold chan struct{}
+	// modelsHold, when set, holds the answer to "models" until it is
+	// closed (a cold engine answers late).
+	modelsHold chan struct{}
 	// dundCmds are dund's own commands, in its hello reply (none: a dund
 	// older than them).
 	dundCmds []proto.CommandSpec
@@ -138,8 +141,11 @@ func init() {
 			return
 		}
 		ch := o.(*rigObserved).settled
-		if what == "permission" {
+		switch what {
+		case "permission":
 			ch = o.(*rigObserved).permission
+		case "models-wait":
+			ch = o.(*rigObserved).modelsWait
 		}
 		select {
 		case ch <- struct{}{}:
@@ -154,7 +160,7 @@ var observers sync.Map
 
 // rigObserved gets the bridge's observed steps (session.go), one channel
 // each.
-type rigObserved struct{ settled, permission chan struct{} }
+type rigObserved struct{ settled, permission, modelsWait chan struct{} }
 
 // presenceSkew moves presence's clock on (passPresencePing).
 var presenceSkew atomic.Int64
@@ -282,7 +288,15 @@ func (f *fakeDund) serve(c net.Conn) {
 			if m == nil {
 				m = &proto.Models{}
 			}
-			go f.emit(m)
+			f.mu.Lock()
+			hold := f.modelsHold
+			f.mu.Unlock()
+			go func() {
+				if hold != nil {
+					<-hold
+				}
+				f.emit(m)
+			}()
 		default:
 			f.cmds <- cmd
 		}
@@ -529,7 +543,7 @@ func newRigCaps(t *testing.T, caps sdk.ClientCapabilities) *rig {
 func newRigOpts(t *testing.T, caps sdk.ClientCapabilities, opts Options) *rig {
 	t.Helper()
 	r := &rig{t: t, d: newFakeDund(t), ed: &fakeEditor{}, cwd: t.TempDir(), opts: opts,
-		obs: &rigObserved{settled: make(chan struct{}, 64), permission: make(chan struct{}, 64)}}
+		obs: &rigObserved{settled: make(chan struct{}, 64), permission: make(chan struct{}, 64), modelsWait: make(chan struct{}, 64)}}
 	observers.Store(r.cwd, r.obs)
 	t.Cleanup(func() { observers.Delete(r.cwd) })
 	agentIn, editorOut := io.Pipe()

@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"maps"
 	"os"
 	"slices"
 	"strings"
@@ -327,6 +329,64 @@ func invalidValue(id, value, why string) error {
 	return sdk.NewInvalidParams(map[string]any{"error": why, "configId": id, "value": value})
 }
 
+// pickedModel is what a model value switches to. A value the option does
+// not list yet waits, up to setWait, for the engine's model list: a pick
+// can come before it, from a list an earlier connection sent (the gateway
+// reopens a session and the desk keeps the options it has; a cold engine
+// answers "models" late). Then the value is checked against the list; a
+// value on a saved provider whose list failed or did not come is taken as
+// it is (savedRef). cfg is the config it was checked against.
+func (s *session) pickedModel(ctx context.Context, value string) (modelRef, config, error) {
+	deadline := time.After(setWait)
+	for {
+		s.mu.Lock()
+		cfg := s.cfg
+		wake := s.cfgWake
+		s.mu.Unlock()
+		_, refs := cfg.modelOption()
+		if ref, ok := refs[value]; ok {
+			return ref, cfg, nil
+		}
+		late := false
+		if !cfg.models && waitsForEngine(s.id) { // a sub-agent's engine lists none (server.go)
+			observed(s, "models-wait")
+			select {
+			case <-wake:
+				continue
+			case <-deadline:
+				late = true
+			case <-ctx.Done():
+				return modelRef{}, cfg, ctx.Err()
+			case <-s.ctx.Done():
+				return modelRef{}, cfg, errors.New("the editor's connection ended")
+			}
+		}
+		if ref, ok := cfg.savedRef(value); ok {
+			return ref, cfg, nil
+		}
+		why := notOffered(value, refs)
+		if late {
+			why += "; dun did not list its models in " + setWait.String()
+		}
+		return modelRef{}, cfg, invalidValue(optModel, value, why)
+	}
+}
+
+// notOffered says a model value is not among the ones this session offers,
+// and names those (the first ten, and how many more).
+func notOffered(value string, refs map[string]modelRef) string {
+	vals := slices.Sorted(maps.Keys(refs))
+	more := ""
+	if len(vals) > 10 {
+		more = fmt.Sprintf(" and %d more", len(vals)-10)
+		vals = vals[:10]
+	}
+	if len(vals) == 0 {
+		return "model " + value + " is not offered: this session offers no models"
+	}
+	return "model " + value + " is not offered: this session offers " + strings.Join(vals, ", ") + more
+}
+
 // setConfig is set_config_option: the control another client would send,
 // then a wait for the engine to report the value. It answers with the full
 // list as it is then.
@@ -343,13 +403,10 @@ func (s *session) setConfig(ctx context.Context, id, value string, withoutZDR bo
 	wait := setWait
 	switch id {
 	case optModel:
-		_, refs := cfg.modelOption()
-		ref, ok := refs[value]
-		if !ok {
-			ref, ok = cfg.savedRef(value)
-		}
-		if !ok {
-			return nil, invalidValue(id, value, "not one of the model option's values")
+		var ref modelRef
+		var err error
+		if ref, cfg, err = s.pickedModel(ctx, value); err != nil {
+			return nil, err
 		}
 		// Zero retention, always (data.go): a model whose provider cannot
 		// honour it goes only with the person's confirmation of this pick

@@ -436,8 +436,14 @@ func (a *Agent) open(ctx context.Context, cwd, resume, want string, mcpServers [
 	s.build, s.sawBuild = a.version, a.sawBuild
 	s.upgrade = l.upgrade // said at the first prompt (pending.go)
 	s.args = a.args
+	// The model option before the engine's (config.go): the saved
+	// providers on a new or a loaded session (a pick on one is taken
+	// before its list comes), the provisional model on a new one only (a
+	// loaded session's model is the engine's to say).
+	prov, saved := provisionalConfig()
+	s.cfg.saved = saved
 	if resume == "" {
-		s.cfg.provisional, s.cfg.saved = provisionalConfig() // the model option before the engine's (config.go)
+		s.cfg.provisional = prov
 	}
 	a.mu.Lock()
 	s.caps = a.caps
