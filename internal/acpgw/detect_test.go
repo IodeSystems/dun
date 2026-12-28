@@ -59,8 +59,24 @@ func fakeBin(t *testing.T, dir, name string, env map[string]string) string {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
+	// Written beside it and renamed over it, as an install replaces a
+	// binary: a write in place while the watcher runs the old one is
+	// ETXTBSY ("text file busy", CI 52266244335).
 	p := filepath.Join(dir, name)
-	if err := os.WriteFile(p, []byte(b.String()), 0o755); err != nil {
+	tmp, err := os.CreateTemp(dir, "."+name+"-*")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tmp.WriteString(b.String()); err != nil {
+		t.Fatal(err)
+	}
+	if err := tmp.Chmod(0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := tmp.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(tmp.Name(), p); err != nil {
 		t.Fatal(err)
 	}
 	return p
