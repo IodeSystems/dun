@@ -583,8 +583,14 @@ type Harness struct {
 	// trace names each model request (trace.go). nil in a bare test harness.
 	trace *tracer
 	// bg is the work a plan change starts off its caller's goroutine (the
-	// word to the originator, its needs resolved): Close waits for it.
+	// word to the originator, its needs resolved): Close waits for it, with
+	// no bound, so a slow word is not lost.
 	bg bgwork.Group
+	// spawnWork is the sub-agents' starts, and a given-up start's dismissal
+	// and onFail (agentlimits.go): they write the plan and the child's
+	// files. Close waits for it at most agentCloseGrace: a start that
+	// ignores its ctx must not hang Close.
+	spawnWork bgwork.Group
 
 	// rounds is what each model round cost, the open turn's totals and the
 	// endpoint's prefill speed (roundstats.go). The root session's only.
@@ -1543,9 +1549,15 @@ func (h *Harness) Close() {
 	h.box.close()       // no box's check-in from here on (box.go)
 	h.closeAgents()
 	h.close() // the control socket (ctl.go)
-	// What a plan change started off its caller's ends here, and the
-	// rounds still waiting for their trace id are written: nothing of this
-	// session's is written after Close.
+	// The sub-agents' starts (spawnQueueClose gave them up) end here,
+	// bounded as closeAgents is: a start that ignores its ctx (one did, for
+	// days: agentlimits.go) must not hang Close. Then what a plan change
+	// began off its caller's, unbounded, and the rounds still waiting for
+	// their trace id are written: nothing of this session's is written
+	// after Close.
+	if !h.spawnWork.CloseWithin(agentCloseGrace) {
+		logGoroutines(fmt.Sprintf("Close: a sub-agent's start still runs after %s", agentCloseGrace))
+	}
 	h.bg.Close()
 	if !h.isChild() && h.trace != nil {
 		h.trace.hub.close()

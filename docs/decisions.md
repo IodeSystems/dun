@@ -11633,6 +11633,18 @@ start that goes wrong says so, and the work it was for stays reachable.
   engineAsk): a question behind an open one gives up with its ctx; a
   mutex held it, and the start asking it, as long as the open one stayed
   open.
+- **Close waits for a start it gives up** (2026-12-28). spawnQueueClose
+  gives up every start under way. The start, its child's dismissal and
+  its onFail (the step put back: a plan write) run in `h.spawnWork`;
+  Close waits for them at most `agentCloseGrace` (5 s; tests 2 min), as
+  it waits for a child, and past it the engine's log gets every
+  goroutine's stack. Capped because a start that ignores its ctx (the
+  hang above) must not hang Close. Plan-change work (`h.bg`: the word to
+  the originator, its needs resolved) is not capped: Close waits for it
+  until it ends, as before, so a slow word at Close is not lost. Before,
+  the start's work ran on goroutines nobody waited for: onFail wrote the
+  plan's `.tmp` file after Close returned, into a TempDir being removed
+  (TestLimits_SessionSetAndDefault on CI, load 100-200).
 
 ## A question its agent closes is decided for the person; a re-proposal is a revision; the chat caps a foreground wait (2026-12-24, owner sims)
 

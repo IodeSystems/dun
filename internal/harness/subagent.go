@@ -1879,10 +1879,10 @@ func (h *Harness) resumeAgent(sa *subAgent) string {
 
 // closeAgents stops every child. Called before the parent's servers go, because
 // a child left running against closed tools is worse than a stopped one.
-// agentCloseGrace bounds how long Close waits for a cancelled child to settle.
-// A var: the tests wait longer (TestMain), since past the grace a child
-// still writing lands a file in a TempDir already being removed (seen at a
-// load average of 40-95: TestLimits_SessionSetAndDefault).
+// agentCloseGrace bounds how long Close waits for a cancelled child to
+// settle, and for the sub-agents' starts (h.spawnWork). A var: the tests wait longer (TestMain), since past the
+// grace a child still writing lands a file in a TempDir already being
+// removed (seen at a load average of 40-95: TestLimits_SessionSetAndDefault).
 var agentCloseGrace = 5 * time.Second
 
 func (h *Harness) closeAgents() {
@@ -1908,12 +1908,7 @@ func (h *Harness) closeAgents() {
 		case <-sa.waitCh():
 		case <-time.After(time.Until(by)):
 		}
-		ran := make(chan struct{})
-		go func() { sa.runs.Close(); close(ran) }()
-		select {
-		case <-ran: // its runs' last writes are in
-		case <-time.After(time.Until(by)):
-		}
+		sa.runs.CloseWithin(time.Until(by)) // true: its runs' last writes are in
 		sa.mu.Lock()
 		child := sa.h
 		sa.h = nil

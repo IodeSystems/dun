@@ -49,7 +49,11 @@ What changed (`internal/harness/probes.go`):
   response's cap. A slow `/props` (4.8 s on one of Carl's starts) delays
   the first request, not the session's open. Until the answer, `/context`
   says no window; when it lands the engine sends its settings again
-  (`Config.OnWindow`). The startup ledger keeps both as spans beside the
+  (`Config.OnWindow`). An answer that lands after Close has begun is
+  dropped: no window adopted, the engine not told. Close does not wait
+  for the asks or cancel them: a cancelled walk would fix a wrong replay
+  decision for the process (`resolveReplay` keeps its first). The asks
+  write no file. The startup ledger keeps both as spans beside the
   path. The model list, the window's fallback, is asked
   beside `/props` and used only when `/props` states no window. On a direct
   llama.cpp that is one `/v1/models` request more, usually cancelled; at a

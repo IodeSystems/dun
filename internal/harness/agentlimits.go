@@ -270,14 +270,17 @@ func (h *Harness) beginStartLocked(e *queuedSpawn) *spawnStart {
 // (or a stop: cancelSpawnStart) the reason it was given up. Either way the slot
 // is freed here, and a panic in the start is its failure, not the
 // process's. A start given up and still running is told by its ctx; a
-// child it puts on record later is dismissed (startAdopt).
+// child it puts on record later is dismissed (startAdopt). The start runs
+// in h.spawnWork: it writes the plan and the child's files, and Close waits
+// for it, bounded, after spawnQueueClose has given it up. Once Close has
+// begun none starts.
 func (h *Harness) runStart(st *spawnStart, later bool) (string, error) {
 	type result struct {
 		out string
 		err error
 	}
 	res := make(chan result, 1)
-	go func() {
+	if !h.spawnWork.Go(func() {
 		defer func() {
 			if p := recover(); p != nil {
 				log.Printf("dun: the start of the %s panicked: %v\n%s", st.e.what, p, debug.Stack())
@@ -286,7 +289,11 @@ func (h *Harness) runStart(st *spawnStart, later bool) (string, error) {
 		}()
 		out, err := st.e.start(st.ctx, later)
 		res <- result{out, err}
-	}()
+	}) {
+		err := &startFailure{"the session is ending"}
+		h.finishStart(st, err)
+		return "", err
+	}
 	bound := h.startTimeout(st.e.what)
 	t := time.NewTimer(bound)
 	defer t.Stop()
@@ -306,7 +313,9 @@ func (h *Harness) runStart(st *spawnStart, later bool) (string, error) {
 
 // finishStart frees st's slot, once: on its end, or when it is given up
 // (err not nil: its ctx is cancelled, a child it put on record dismissed,
-// and its onFail runs). Then the queue moves.
+// and its onFail runs). Then the queue moves. The dismissal and onFail
+// write the plan and the child's files: they run in h.spawnWork, which
+// Close waits for (spawnQueueClose gives up a start under way from Close).
 func (h *Harness) finishStart(st *spawnStart, err error) bool {
 	q := &h.spawnQ
 	q.mu.Lock()
@@ -330,16 +339,16 @@ func (h *Harness) finishStart(st *spawnStart, err error) bool {
 		sa := st.child
 		st.mu.Unlock()
 		if sa != nil && !sa.isDismissed() {
-			go func() {
+			h.offSpawn(func() {
 				defer RecoverSide("spawn_given_up")
 				sa.quit()
-			}()
+			})
 		}
 		if st.e.onFail != nil {
-			go func() {
+			h.offSpawn(func() {
 				defer RecoverSide("spawn_failed")
 				st.e.onFail()
-			}()
+			})
 		}
 	} else {
 		st.cancel(nil)
@@ -518,6 +527,10 @@ func (h *Harness) spawnGated(e *queuedSpawn) (string, bool, error) {
 	}
 	q := &h.spawnQ
 	q.mu.Lock()
+	if q.closed {
+		q.mu.Unlock()
+		return "", false, &startFailure{"the session is ending"}
+	}
 	running, idle, held := h.heldLocked()
 	if held >= h.agentsHeldMax() {
 		q.mu.Unlock()
@@ -566,7 +579,18 @@ func (h *Harness) spawnDrain() {
 		q.waiting = q.waiting[1:]
 		st := h.beginStartLocked(e)
 		q.mu.Unlock()
-		go h.startQueued(st)
+		// In h.spawnWork: Close waits for it (runStart).
+		if !h.spawnWork.Go(func() { h.startQueued(st) }) {
+			h.finishStart(st, &startFailure{"the session is ending"})
+		}
+	}
+}
+
+// offSpawn runs f in h.spawnWork; once Close has begun, on the caller's:
+// what f owes is still done.
+func (h *Harness) offSpawn(f func()) {
+	if !h.spawnWork.Go(f) {
+		f()
 	}
 }
 

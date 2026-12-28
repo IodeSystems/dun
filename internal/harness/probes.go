@@ -327,9 +327,18 @@ type startupProbes struct {
 // adoptProbes takes the window and the replay decision as they answer,
 // off Start's path: the window is in force (and /context says it) from
 // then on, the replay decision is on the Shaper (under foldMu, as a build
-// and a fold read it), and the engine is told (Config.OnWindow).
+// and a fold read it), and the engine is told (Config.OnWindow). It writes
+// no file. A window that lands after Close has begun is not adopted or
+// logged, and the engine is told only while Close has not begun. Close does
+// not wait for the asks: a cancelled /props walk would fix a wrong replay
+// decision for the process (resolveReplay keeps its first).
 func (h *Harness) adoptProbes(p *startupProbes) {
 	w := <-p.win
+	if h.isClosing() {
+		<-p.rep
+		close(p.done)
+		return
+	}
 	h.window.Store(int64(h.adoptWindow(w.n, w.src)))
 	if h.windowTokens() == 0 {
 		h.windowRunner = h.cfg.Client
@@ -339,8 +348,18 @@ func (h *Harness) adoptProbes(p *startupProbes) {
 	h.shaper.Policy.ReplayReasoning = rep.mode
 	h.foldMu.Unlock()
 	close(p.done)
-	if h.windowTokens() > 0 && h.cfg.OnWindow != nil {
+	if h.windowTokens() > 0 && h.cfg.OnWindow != nil && !h.isClosing() {
 		h.cfg.OnWindow()
+	}
+}
+
+// isClosing reports whether Close has begun.
+func (h *Harness) isClosing() bool {
+	select {
+	case <-h.closing():
+		return true
+	default:
+		return false
 	}
 }
 

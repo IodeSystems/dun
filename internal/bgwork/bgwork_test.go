@@ -3,6 +3,7 @@ package bgwork
 import (
 	"sync/atomic"
 	"testing"
+	"time"
 )
 
 // Close waits for what runs, and nothing starts after it.
@@ -29,5 +30,23 @@ func TestGroup_CloseWaitsAndRefuses(t *testing.T) {
 	}
 	if g.Go(func() { t.Error("ran after Close") }) || !g.Closed() {
 		t.Fatal("started after Close")
+	}
+}
+
+// CloseWithin returns at its bound while a goroutine runs, refuses new
+// ones, and reports true once what runs has ended.
+func TestGroup_CloseWithin(t *testing.T) {
+	var g Group
+	release := make(chan struct{})
+	g.Go(func() { <-release })
+	if g.CloseWithin(time.Millisecond) { // the bound under test
+		t.Fatal("true with a goroutine running")
+	}
+	if g.Go(func() { t.Error("ran after CloseWithin") }) {
+		t.Fatal("started after CloseWithin")
+	}
+	close(release)
+	if !g.CloseWithin(time.Hour) { // past any test deadline: only the end returns it
+		t.Fatal("false once it ended")
 	}
 }
