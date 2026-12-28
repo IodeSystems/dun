@@ -2,6 +2,7 @@ package acpgw
 
 import (
 	"encoding/json"
+	"fmt"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -133,6 +134,40 @@ func TestBridgesFollowAnUpdate(t *testing.T) {
 	}
 }
 
+// bridgeState is what the watcher reads for agent id, for a failure's log:
+// the detection's row, the install it trusts, and each session's process
+// and the flags that make follow wait (bridges.go Agent.follow).
+func bridgeState(s *Server, id string) string {
+	var b strings.Builder
+	r, ok := s.describe(id)
+	fmt.Fprintf(&b, "detected %v: ok=%v found=%q version=%q file=%q now=%q\n", ok, r.OK(), r.Found, r.Version, r.file, rowFile(r.Found))
+	in, ok := s.installOf(id)
+	fmt.Fprintf(&b, "installOf: %v %q runsDun=%v\n", ok, in.version, s.runsDun())
+	a := s.agent(id)
+	if a == nil {
+		return b.String() + "no agent\n"
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	busy := map[*process]bool{}
+	for _, o := range a.out {
+		busy[o.proc] = true
+	}
+	for _, r := range a.in {
+		busy[r.proc] = true
+	}
+	for _, ss := range a.sessions {
+		p := ss.proc
+		if p == nil {
+			fmt.Fprintf(&b, "session %s: no process\n", ss.id)
+			continue
+		}
+		fmt.Fprintf(&b, "session %s: version=%q older=%v stopping=%v ready=%v prompting=%v busy=%v waking=%v restoring=%v pending=%d info=%v follow=%v\n",
+			ss.id, p.version, ok && p.older(in), p.stopping, p.isReady, ss.prompting, busy[p], ss.waking, ss.restoring != nil, len(ss.pending), ss.info != nil, ss.follow)
+	}
+	return b.String()
+}
+
 // A dun updated from a terminal, with no desk looking: the watcher sees it.
 func TestBridgesWatcher(t *testing.T) {
 	old := bridgeWatchEvery
@@ -147,6 +182,11 @@ func TestBridgesWatcher(t *testing.T) {
 	sid := d.newSessionIn(cwd)
 	d.promptAll(sid, "hello")
 	p := procOf(g.s.agent("dun.local-bin"), sid)
+	t.Cleanup(func() {
+		if t.Failed() { // a move that never came: what the watcher read (aw4 i_1max116n25066sfm27yjr7)
+			t.Logf("bridge state:\n%s", bridgeState(g.s, "dun.local-bin"))
+		}
+	})
 	bridgeDun(t, bin, bridgeNew)
 	n, _ := d.until("the move", isMethod(noteSessionRestored))
 	if s, m := restoredOf(n); s != sid || !strings.Contains(m, bridgeNew) {
