@@ -153,8 +153,8 @@ query S($session: String!, $since: String, $until: String) { dun { v1 {
 } } }`
 
 // The usage queries answer what /usage answers, kind for kind, from the
-// same functions; a bad argument is the route's 400, an empty required
-// one huma's 422.
+// same functions; a bad argument, an empty required one too, is the
+// route's 400 in its words.
 func TestUsageQueries(t *testing.T) {
 	s, hs := newTestServer(t)
 	dir := t.TempDir()
@@ -217,9 +217,10 @@ func TestUsageQueries(t *testing.T) {
 		}
 	}
 
-	// An empty required argument: huma's own refusal (gwag v2.13.0 runs
-	// huma's pipeline), 422, before the function; the route's is 400.
-	if _, msg, code := op(t, hs, `query($s: String!) { dun { v1 { usageSession(session: $s) { rounds } } } }`, map[string]any{"s": ""}, "usageSession"); code != http.StatusUnprocessableEntity || !strings.Contains(msg, "query.session") {
+	// An empty required argument: the function's own refusal, as the
+	// route's (gwag v2.14.0 binds this op on its fast path, which leaves
+	// the empty string to dun; v2.13.0 answered huma's 422).
+	if _, msg, code := op(t, hs, `query($s: String!) { dun { v1 { usageSession(session: $s) { rounds } } } }`, map[string]any{"s": ""}, "usageSession"); code != http.StatusBadRequest || msg != "session is required" {
 		t.Errorf("usageSession with no session: %d %q", code, msg)
 	}
 	// A bad argument: the route's 400, in its words.

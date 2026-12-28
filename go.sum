@@ -143,8 +143,8 @@ github.com/iodesystems/agentkit/trust/keypart v0.54.0 h1:rFlh56VqwQCSp51GhEd2RoL
 github.com/iodesystems/agentkit/trust/keypart v0.54.0/go.mod h1:J1mCTDTHBd/BU0893Q5WmWqFc2yx/nnj4+73Fb5c/Hg=
 github.com/iodesystems/bubbleteandmd v0.8.0 h1:OdW95nkMt1s5mt9E867BcOkiAkMbtcVbL2ziFSbASAA=
 github.com/iodesystems/bubbleteandmd v0.8.0/go.mod h1:s2KjApVEEZ9JpYs5H73Dt3NXiu82QYGXPLdwFcfb7mk=
-github.com/iodesystems/gwag/v2 v2.13.0 h1:FdL945o+qE0I65hBFETyWJ5wWTQYLUynVOjqklm8usE=
-github.com/iodesystems/gwag/v2 v2.13.0/go.mod h1:pxF2tBQu/9H/9JnX2QJQ6fHaY4SgxFT6axYU6zokjMM=
+github.com/iodesystems/gwag/v2 v2.14.0 h1:ML7vas5j9CZkjCXQXbMqKT6FzgRAmWROhgopN85l//4=
+github.com/iodesystems/gwag/v2 v2.14.0/go.mod h1:pxF2tBQu/9H/9JnX2QJQ6fHaY4SgxFT6axYU6zokjMM=
 github.com/iodesystems/openai-claude-api-shim v0.8.0 h1:pfSTbdFiG6km/3O+l+A85JvEwsXQ/EU/o9vaJmAtnx0=
 github.com/iodesystems/openai-claude-api-shim v0.8.0/go.mod h1:AyPLwyzGcME+wU6ggxHvDj8s0tek7NFx/vbZHhog0nM=
 github.com/iodesystems/poly-lsp-mcp v0.5.5 h1:rwoScEVGqS21LsikmYOLFt9ws7LGKgQ9bPUYKX047s0=
