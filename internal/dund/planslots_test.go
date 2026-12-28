@@ -93,12 +93,11 @@ func TestPlanSlots_SixteenOwnersRunThreeAtOnce(t *testing.T) {
 	planCaps(t, 3, 0)
 	svc, sp, from := planSvc(t)
 	var ids []string
-	t0 := time.Now()
+	// No wall-clock budget on the spawns (one failed CI at 16 s on a loaded
+	// runner, 1 s here): a spawn that waited for a slot would hold the next
+	// one back, and the wait below would end at the test's deadline.
 	for range 16 {
 		ids = append(ids, spawnOwner(t, svc, from, proto.PlanSpawnReq{Folder: t.TempDir()}).ID)
-	}
-	if d := time.Since(t0); d > 10*time.Second {
-		t.Fatalf("16 spawns took %s", d)
 	}
 	if !testwait.Eventually(t, func() bool {
 		for _, id := range ids {
