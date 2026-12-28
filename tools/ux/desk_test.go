@@ -144,6 +144,15 @@ func TestDeskFlows(t *testing.T) {
 	if r, _, _ := step(disc, msg("user", "Does it say anything about the greeting?")); r != propAnswer {
 		t.Fatalf("discussion: %q", r)
 	}
+	// Sent back in its chat: it revises the item in place, by its step.
+	disc = msg("user", "Discuss one item with the person: your parent's proposal, step 2 of its plan … release-note.md …")
+	back := msg("user", "Say it is a quiet release: nothing changes for the team")
+	if _, call, args := step(disc, back); call != "bash" || !strings.HasPrefix(cmdOf(args), "dunctl revise 2 ") || !strings.Contains(cmdOf(args), propRevised) {
+		t.Fatalf("revise in its chat: %s %s", call, args)
+	}
+	if r, _, _ := step(disc, back, msg("assistant", ""), msg("tool", "revised step 2")); r != propRevisedS {
+		t.Fatalf("revised in its chat: %q", r)
+	}
 	// Plans: import, close 1, write the changelog, close 2, wait; close 3 on the answer.
 	// The system prompt names the notice ("answered by you") before any answer.
 	sys := msg("system", `A notice reads [dun] step N ("Q") answered by you.`)

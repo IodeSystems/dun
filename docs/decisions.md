@@ -13363,7 +13363,11 @@ and my message get instantly queued?"
 - **The queue's item scrolls with its chat** (Carl, the same day: "all
   that vertical space is consumed by the question"). It is the chat's
   head, as an ask's page; the one-line way back is that page's (the
-  TUI's `scrollOverlay`), not a new pattern.
+  TUI's `scrollOverlay`), not a new pattern. The ask's resource window
+  (what Answer opens) did the same the same day: no fixed block over its
+  chat; the phone's two tabs for it went (docs/dun-acp.md "A resource's
+  tab"). A short chat's free space is under its last message
+  (SessionTile `logEnd`), not between the item and the messages.
 - **One queue.** The pending key's items are `queue.ts` `Queued`, written
   by the store and kept by keptqueue.ts. No second queue model: a pending
   key is the queue's key before the session exists.

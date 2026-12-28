@@ -9,11 +9,12 @@
 // starts its chat. On a phone a file draws through the shell (FileRes;
 // docs/dun-acp.md "The phone shell", "A resource's tab"): the main chat in
 // the bar, Page · Chat, the version line as the content's first line,
-// the chat's composer in the foot under both. A proposal or a question
-// keeps the phone's old screen until it moves (phase b): the chat's
-// resource tabs a strip under the title bar (ResTabs), then two tabs, the
-// resource's name and Chat, each the whole height; over the resource one
-// quiet line (Carl 2026-12-27).
+// the chat's composer in the foot under both. A proposal or a question,
+// on the desk and the phone, is its chat's first entry, in the chat's one
+// scroll (Carl 2026-12-28: "all that vertical space is consumed by the
+// question as opposed to being an item in the chat, scrollable"); read up
+// past it, the line names it and a tap scrolls back. On the phone the
+// chat's resource tabs are a strip under the title bar (ResTabs).
 
 import { useEffect, useRef, useState } from "react";
 import { useFrame, type Frame, type View } from "../frame/frame";
@@ -24,7 +25,7 @@ import { readFile } from "../editor/open";
 import { sessionKey, sessionName, winTitle } from "../hosts";
 import { AskAnswerBar } from "../plans/AskAnswerBar";
 import { askCopy } from "../plans/askcopy";
-import { ItemDiscussion, useItemChat } from "../plans/Discussion";
+import { ItemDiscussion, toItem, useAway, useItemChat } from "../plans/Discussion";
 import { ProposalDoc } from "../plans/ProposalDoc";
 import { closedLine } from "../plans/ProposalEdits";
 import { askMissing, editChanges, isProposal, picksImages, usePlans, type PlanAsk, type PlanSession } from "../plans/plans";
@@ -108,6 +109,8 @@ function ResourceTab({ win }: { win: ResWin }) {
   const name = win.name || (a ? askName(a) : win.path ? baseName(win.path) : "Resource");
   const now = useNow();
   const fv = useFileVersion(win.path ?? "", win.of, win.chat);
+  const [itemEl, setItemEl] = useState<HTMLElement | null>(null);
+  const away = useAway(itemEl);
   let top: React.ReactNode;
   let ver = "";
   if (win.path) {
@@ -126,6 +129,35 @@ function ResourceTab({ win }: { win: ResWin }) {
       {sessionName(owner)}
     </button>
   );
+  if (!win.path) {
+    // A proposal or a question: the first entry of its chat, in the chat's one scroll (docs/dun-acp.md "A resource's tab").
+    const item = (
+      <div className="resItem" ref={setItemEl}>
+        {top}
+        {ver && <p className="resVer">{ver}</p>}
+      </div>
+    );
+    const open = !!a && !answeredNow && !a.status;
+    return (
+      <div className={"pane resWin" + (phone ? " resPhone" : "")} aria-label={name}>
+        <ResTabs of={win.of} cur={win.id} />
+        <p className="resHead">
+          {up}
+          {away && itemEl ? (
+            <button type="button" className="linkish resName resBack" onClick={() => toItem(itemEl, "smooth")} title="Back to it">
+              {name}
+              {open ? " · Answer" : ""}
+            </button>
+          ) : (
+            <strong className="resName">{name}</strong>
+          )}
+        </p>
+        <div className="resChat">
+          <ResChat win={win} a={a} name={name} head={item} />
+        </div>
+      </div>
+    );
+  }
   if (phone) {
     // Two tabs, the resource first, each the whole height (docs/dun-acp.md "A resource's tab").
     const once = win.path && textKind(win.path) === "html" && hostless.active();
@@ -286,7 +318,7 @@ function FileResIn({ win, name, Frame }: { win: ResWin & { path: string }; name:
 }
 
 /** The resource's own chat: its item discussion on the main chat's session, never the main chat. */
-function ResChat({ win, a, name }: { win: ResWin; a?: PlanAsk; name: string }) {
+function ResChat({ win, a, name, head }: { win: ResWin; a?: PlanAsk; name: string; /** The item, its chat's first entry (a proposal's, a question's). */ head?: React.ReactNode }) {
   const owner = store.useStore((st) => st.sessions[win.of]);
   let s: PlanSession | undefined;
   let parent = "";
@@ -307,8 +339,18 @@ function ResChat({ win, a, name }: { win: ResWin; a?: PlanAsk; name: string }) {
   useEffect(() => {
     if (parent && s && !store.get().sessions[parent]) store.attachSession(win.host, s.agent, s.sessionId, s.cwd);
   }, [parent]);
-  if (!s || !of) return <p className="chatWait muted">{a ? "This one has no chat of its own: answer it above, or ask in the main chat." : "Opening…"}</p>;
-  return <ItemDiscussion key={win.id} host={win.host} s={s} parent={parent} of={of} about={name} title={"Chat about " + name} onAgent={(k) => k && store.noteResource(win.id, { chat: k })} />;
+  if (!s || !of) {
+    const why = <p className="chatWait muted">{a ? (head ? "This one has no chat of its own: answer it here, or ask in the main chat." : "This one has no chat of its own: answer it above, or ask in the main chat.") : "Opening…"}</p>;
+    return head ? (
+      <div className="discAlone">
+        {head}
+        {why}
+      </div>
+    ) : (
+      why
+    );
+  }
+  return <ItemDiscussion key={win.id} host={win.host} s={s} parent={parent} of={of} about={name} title={"Chat about " + name} head={head} onAgent={(k) => k && store.noteResource(win.id, { chat: k })} />;
 }
 
 /** A proposal or a question: its document, and while it waits, its answer (Approve on the right). */

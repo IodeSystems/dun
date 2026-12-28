@@ -378,6 +378,15 @@ func deskFlows(req chatRequest) (reply, call, args string, ok bool) {
 			return say(propReport)
 		case role == "user" && strings.Contains(low, "greeting"):
 			return say(propAnswer)
+		// Sent back in its chat (the resource window has no Reject: its
+		// chat is the way back): the discussion revises it in place.
+		case role == "user" && strings.Contains(low, "quiet release"):
+			if st := playBriefStep.FindStringSubmatch(rawFirstUser(req)); st != nil {
+				return bashCall(req, strings.Replace(propCmd(propRevised, "The release note again, now saying this is a quiet release."), "dunctl propose", "dunctl revise "+st[1], 1), 0)
+			}
+			return say("This item has no step I can revise it by.")
+		case role == "tool" && strings.Contains(all, "quiet release"):
+			return say(propRevisedS)
 		}
 		return say(propReady)
 

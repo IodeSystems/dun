@@ -1029,11 +1029,22 @@ A chat's resource opens as a tab (docs/product.md "Every resource is a
 node with its own chat"; `desk/src/artifact/ResourceWin.tsx`): a file, a
 proposal or a question, and its own chat.
 
-- **Desktop**: a line with the main chat's name › the resource's name;
-  the resource; its version line ("v1 · changed by the main chat · 1 min
-  ago"); its chat under it, with its composer. Unchanged: the tile is
-  wide and tall enough for both, and a desktop tile is resized by the
-  person.
+- **Desktop, a file**: a line with the main chat's name › the
+  resource's name; the file; its version line ("v1 · changed by the main
+  chat · 1 min ago"); its chat under it, with its composer.
+- **A proposal or a question, desktop and phone** (Carl 2026-12-28: "all
+  that vertical space is consumed by the question as opposed to being an
+  item in the chat, scrollable"): the line with the main chat's name ›
+  the name, then the chat, one scroll. The item is the chat's first
+  entry: the question or the proposal's document, its answer row (the
+  options, Send; Withdraw, Approve), its version line, "Chat about
+  <name>", then the messages, top down; the composer at the bottom. With
+  few messages the free space is under the last message, never between
+  the item and the messages. Read up past the item, the line's name
+  becomes "<name> · Answer" (while it waits) and a tap scrolls the chat
+  back to it (plans/Discussion.tsx `useAway`, `toItem`, as the queue's
+  item and an ask's page). No tabs on the phone: the item scrolls, so it
+  has the whole height when read.
 - **Phone, a file** (the phone shell, below): through the shell. The bar
   has the main chat's light (its name too on a wide screen; a tap goes
   up) before the file's name. Two views, Page (File for a text file) and Chat; Chat says "1
@@ -1048,17 +1059,6 @@ proposal or a question, and its own chat.
   details: its Resources switch between the chat's open resources, so a
   file has no strip of resource tabs (Q1). A version line's "1 min ago"
   advances.
-- **Phone, a proposal or a question** (until it moves to the shell, phase
-  b; Carl 2026-12-27, a screenshot of 3col-mockup.html squeezed
-  to a strip over its chat: "I can't get a full screen viewing of the
-  artifact"): two tabs at the window's top, the resource's name and
-  Chat, opening on the resource. The resource tab is the resource alone,
-  the whole height under the tabs; an HTML file is its preview, filling
-  it. Over it one quiet line: the main chat's name › the name · the
-  version line, and for a file ↻ at its right, which reads it again. The
-  preview's own bar (its reload, path and "snapshot") is not shown there.
-  Chat is the resource's chat as on the desktop, the whole height, with
-  its composer. Both stay mounted: a draft stays as the tabs switch.
 - **"snapshot"** said the page came through the relay: the host inlined
   its CSS, scripts and images and it loaded once; what it fetches later
   does not load. On the phone's line that is "loaded once" after the

@@ -651,6 +651,10 @@ export function ChatLog({ skey, discussion, head, pending }: { skey: string; dis
               </button>
             </div>
           )}
+          {/* A discussion's short log reads top down: the item, then the
+              messages; the free space under the last one (column-reverse:
+              the first child is the bottom, its auto margin takes it). */}
+          {head && <div className="logEnd" aria-hidden="true" />}
           {/* column-reverse: the log's children run newest (visual bottom)
               first, so this is the visual order reversed — the status notes
               and plan sit at the bottom, the "earlier" line at the top. */}
@@ -846,7 +850,7 @@ export function ChatLog({ skey, discussion, head, pending }: { skey: string; dis
             </div>
           )}
           {s.items.length === 0 && !handOff && <p className="muted">{!s.connected && !s.starting && !s.retry && !s.stopped && !s.ended ? "Opening the chat…" : `A new session in ${s.cwd}.`}</p>}
-          {/* column-reverse: last is the top; its auto margin keeps it there over a short log. */}
+          {/* column-reverse: last is the top. */}
           {head && <div className="logHead">{head}</div>}
         </div>
         </Prof>

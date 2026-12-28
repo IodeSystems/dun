@@ -150,14 +150,6 @@
       "actions": [
         {
           "click": {
-            "role": "tab",
-            "name": "Chat"
-          },
-          "if": "phone",
-          "say": "tapped the note's Chat tab"
-        },
-        {
-          "click": {
             "role": "textbox",
             "name": "Ask about release-note"
           }
@@ -173,10 +165,10 @@
         {
           "click": {
             "role": "button",
-            "name": "Send"
+            "name": "Send (hold to attach files)"
           },
           "if": "phone",
-          "say": "tapped Send"
+          "say": "tapped the chat's send arrow"
         },
         {
           "wait_for": "It does not say the release is a quiet one",
@@ -186,23 +178,34 @@
     },
     {
       "id": "sending-it-back",
-      "promise": "I can send the note back and say what to change.",
+      "promise": "I can send the note back in its chat and say what to change.",
       "actions": [
         {
           "click": {
-            "role": "button",
-            "name": "Reject",
-            "exact": true
-          }
-        },
-        {
-          "click": {
             "role": "textbox",
-            "name": "Why"
+            "name": "Ask about release-note"
           }
         },
         {
           "type": "Say it is a quiet release: nothing changes for the team"
+        },
+        {
+          "key": "Enter",
+          "if": "desktop",
+          "say": "pressed Enter to send it"
+        },
+        {
+          "click": {
+            "role": "button",
+            "name": "Send (hold to attach files)"
+          },
+          "if": "phone",
+          "say": "tapped the chat's send arrow"
+        },
+        {
+          "wait_for": "Say it is a quiet release",
+          "timeout_ms": 1000,
+          "say": "my words showed in the note's chat at once"
         }
       ]
     },
@@ -211,22 +214,20 @@
       "promise": "Sending it back brings me the changed note to look at.",
       "actions": [
         {
-          "click": {
-            "role": "button",
-            "name": "Reject",
-            "exact": true
-          },
-          "say": "sent it back with my words"
+          "wait_for": "it now says this is a quiet release",
+          "timeout_ms": 90000,
+          "say": "its chat said it changed the note"
         },
         {
-          "wait_for": "now saying this is a quiet release",
-          "timeout_ms": 90000
+          "wait_for": "a quiet release. Nothing changes for the team",
+          "timeout_ms": 30000,
+          "say": "the note in its chat is the changed one"
         }
       ]
     },
     {
       "id": "approved",
-      "promise": "Approving the changed note clears it, and nothing else waits on me.",
+      "promise": "Approving the changed note sends my approval, and the note says so.",
       "actions": [
         {
           "click": {
@@ -236,8 +237,9 @@
           }
         },
         {
-          "wait_for": "All dun!",
-          "timeout_ms": 30000
+          "wait_for": "you approved proposal",
+          "timeout_ms": 30000,
+          "say": "the note says what I sent"
         }
       ]
     },
@@ -248,11 +250,11 @@
         {
           "click": {
             "role": "button",
-            "name": "dun.managed @ laptop · done",
-            "nth": 0
+            "name": "Write the release note for Friday ›",
+            "exact": true
           },
           "if": "phone",
-          "say": "tapped the greet session in the list"
+          "say": "tapped the main chat's name over the note"
         },
         {
           "wait_for": "Saved release-note.md",

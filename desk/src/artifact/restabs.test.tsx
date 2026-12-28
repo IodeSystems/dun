@@ -9,8 +9,9 @@
 // talks to that chat and never to the main one; the tabs carry a status
 // dot and "1 new"; closing one closes only the view; the phone shows one
 // screen: a file through the shell (phone/Shell.tsx), the main chat's
-// panel its tabs; a proposal its old screen, the tabs a strip under the
-// title bar.
+// panel its tabs; a proposal or a question, on the desk and the phone, is
+// its chat's first entry, in the chat's one scroll (Carl 2026-12-28), the
+// phone's tabs a strip under the title bar.
 
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -342,20 +343,49 @@ describe("the resource tab", () => {
     expect(host.querySelector(".resChat .log")).toBeNull();
   });
 
-  it("a proposal: its document and its answer, Approve on the right, then its own chat", async () => {
+  it("a proposal: its document and its answer, Approve on the right, the first entry of its own chat", async () => {
     store.openResource(MAIN, { key: "ask:pa1", kind: "proposal", name: "the post", ask: store.get() && ({ id: "pa1", host: "hz" } as any) });
     const w = resWins()[0];
     await act(async () => root.render(<ArtifactWin win={store.get().wins[w.id] as any} />));
-    expect(host.querySelector(".resVer")!.textContent).toMatch(/^v1 · proposed by its agent/);
-    expect(host.querySelector(".resTop")!.textContent).toContain("Lumen is live");
+    expect(host.querySelector(".resTop")).toBeNull(); // no fixed block over the chat
+    const item = host.querySelector(".resChat .log > .logHead > .resItem")!;
+    expect(item.querySelector(".resVer")!.textContent).toMatch(/^v1 · proposed by its agent/);
+    expect(item.textContent).toContain("Lumen is live");
     // Approve the one filled action, on the right; Withdraw quiet text; no Send back (the chat's composer is that).
-    const acts = [...host.querySelectorAll<HTMLButtonElement>(".resTop .plActs button")];
+    const acts = [...item.querySelectorAll<HTMLButtonElement>(".plActs button")];
     expect(acts.map((b) => b.textContent)).toEqual(["Withdraw", "Approve"]);
     expect(acts.map((b) => b.className)).toEqual(["plQuiet", "primary"]);
-    expect(host.querySelector(".resTop")!.textContent).not.toMatch(/Send back|Reject/);
+    expect(item.textContent).not.toMatch(/Send back|Reject/);
     expect(host.querySelectorAll(".resChat textarea")).toHaveLength(1);
     expect(reqs.filter(([m]) => m === "_dun/discuss").map(([, p]) => p)).toEqual([{ sessionId: "d0", step: "2", ask: "pa1", start: false }]);
     expect(host.querySelector<HTMLTextAreaElement>(".resChat textarea")!.placeholder).toBe("Ask about the post…");
+  });
+
+  it("a question is its chat's first entry: its options and Send in the chat's one scroll; a short chat reads top down, nothing between the item and the messages", async () => {
+    const q = { ...proposal, id: "q1", kind: "choose", question: "Which greeting?", artifacts: [], options: [{ label: "Keep it" }, { label: "Friday" }], recommend: "Friday" };
+    setPlansForTest("hz", { asks: [q] });
+    store.openResource(MAIN, { key: "ask:q1", kind: "question", name: "Which greeting?", ask: { id: "q1", host: "hz" } as any });
+    const w = resWins()[0];
+    await act(async () => root.render(<ArtifactWin win={store.get().wins[w.id] as any} />));
+    const log = () => host.querySelector<HTMLElement>(".resChat .log")!;
+    const item = log().querySelector(".logHead > .resItem")!;
+    expect(item.querySelector(".resQ")!.textContent).toBe("Which greeting?");
+    expect([...item.querySelectorAll("[role=option] .plOptLabel")].map((o) => o.textContent)).toEqual(["Keep it", "Friday (Recommended)", "Other…"]);
+    const send = [...item.querySelectorAll<HTMLButtonElement>(".plActs button")].at(-1)!;
+    expect(send.textContent).toBe("Send");
+    expect(send.className).toBe("primary"); // on the right
+    expect(log().lastElementChild!.className).toBe("logHead"); // column-reverse: the top
+    expect(log().querySelector(":scope > .logEnd")).toBeTruthy(); // the short log's free space: under the last message
+    // A message sent: right under the item, nothing between.
+    const box = host.querySelector<HTMLTextAreaElement>(".resChat form.composer textarea")!;
+    await act(async () => type(box, "what will the team see?"));
+    await act(async () => box.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })));
+    await act(async () => root.render(<ArtifactWin win={store.get().wins[w.id] as any} />));
+    const under = log().querySelector(":scope > .logHead")!.previousElementSibling!;
+    expect(under.textContent).toContain("what will the team see?");
+    expect(log().querySelector(".logHead > .resItem .resQ")!.textContent).toBe("Which greeting?"); // still the chat's first entry
+    const kids = [...log().children];
+    expect(kids.indexOf(log().querySelector(":scope > .logEnd")!)).toBeLessThan(kids.indexOf(under)); // the gap under the messages, not over them
   });
 
   it("says each version: what changed, by whom, when", () => {
@@ -432,7 +462,8 @@ describe("the phone", () => {
     })(), seen: 0 });
     await act(async () => root.render(<ArtifactWin win={store.get().wins[b.id] as any} />));
     const strip = host.querySelector(".resTabs")!;
-    expect(strip.compareDocumentPosition(host.querySelector(".resPhone .artTabs")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy(); // first, under the title bar
+    expect(host.querySelector(".resPhone .artTabs")).toBeNull(); // no tabs: the item is its chat's first entry
+    expect(strip.compareDocumentPosition(host.querySelector(".resPhone .resChat .log .logHead .resItem")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy(); // first, under the title bar
     const tabs = [...strip.querySelectorAll<HTMLButtonElement>(".resTab")];
     expect(tabs.map((t) => t.textContent)).toEqual(["announce.md1 new", "the post"]);
     expect(tabs[1].getAttribute("aria-selected")).toBe("true");

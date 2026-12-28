@@ -329,7 +329,7 @@ kbd { font-size: var(--fs-xs); padding: 0 5px; border: 1px solid var(--line2); b
    person's scroll. The scroll coordinate is the column-reverse one: scrollTop
    0 is the bottom (newest), scrolling up toward older goes negative, and
    "at the bottom" is scrollTop near 0 (SessionTile's stick check). */
-.log { flex: 1 1 auto; overflow: auto; padding: var(--sp-4) var(--sp-4) var(--sp-3); display: flex; flex-direction: column-reverse; gap: var(--sp-3); font-size: var(--fs-body); line-height: var(--lh-prose); }
+.log { flex: 1 1 auto; overflow: auto; padding: var(--sp-4) var(--sp-4) var(--sp-3); display: flex; flex-direction: column-reverse; --log-gap: var(--sp-3); gap: var(--log-gap); font-size: var(--fs-body); line-height: var(--lh-prose); }
 /* The way back to the newest (SessionTile): first child of the column-reverse log, so it is the visual bottom; sticky and 0 high, it takes no room. */
 .toLatest { position: sticky; bottom: 0; height: 0; align-self: flex-end; z-index: 2; overflow: visible; }
 .toLatest button { position: absolute; right: 0; bottom: 4px; display: inline-flex; align-items: center; gap: 6px; height: 32px; min-width: 32px; padding: 0 10px; border: 0; border-radius: 16px; background: var(--panel); color: var(--text); box-shadow: 0 1px 4px rgb(0 0 0 / 0.25); font: inherit; font-size: 13px; cursor: pointer; white-space: nowrap; }
@@ -338,7 +338,8 @@ kbd { font-size: var(--fs-xs); padding: 0 5px; border: 1px solid var(--line2); b
 .log > * { flex-shrink: 0; } /* entries keep their height; the log scrolls */
 /* Tool calls one after another sit close: a third of the log's gap between them (the log is column-reverse: the later one is above). */
 .log > :is(.trunBlock, .trun, .tline, .tool) + :is(.trunBlock, .trun, .tline, .tool) { margin-bottom: calc(var(--sp-1) - var(--sp-3)); }
-.logHead { margin-bottom: auto; display: flex; flex-direction: column; gap: var(--sp-3); } /* a discussion's subject (SessionTile head): the log's top, held there over a short log */
+.logHead { display: flex; flex-direction: column; gap: var(--sp-3); } /* a discussion's subject (SessionTile head): the log's top */
+.logEnd { margin-top: auto; margin-bottom: calc(-1 * var(--log-gap)); } /* the visual bottom of a discussion's log, 0 high: a short log's free space goes under its last message, none between the head and the messages; it cancels its own gap */
 .msg { white-space: pre-wrap; overflow-wrap: anywhere; }
 .msg.user { align-self: flex-end; max-width: min(85%, var(--measure)); padding: var(--sp-2) var(--sp-3); border-radius: var(--r-4); background: var(--user-bub); }
 .msg.note { color: var(--muted); border-left: 2px solid var(--line2); padding-left: var(--sp-2); font-size: var(--fs-md); }

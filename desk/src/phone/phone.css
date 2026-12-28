@@ -91,7 +91,7 @@
 .pEmpty { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 24px; }
 
 /* the windows, full screen */
-.phone .log { padding: var(--sp-2); gap: var(--sp-2); overscroll-behavior: contain; } /* tight: less air around the prose */
+.phone .log { padding: var(--sp-2); --log-gap: var(--sp-2); overscroll-behavior: contain; } /* tight: less air around the prose */
 .phone .msg.user { padding: 6px 10px; } /* tight: bubbles packed closer */
 .phone .cField textarea { font-size: var(--fs-input); }
 .pHead svg.ident { width: 18px; height: 18px; }

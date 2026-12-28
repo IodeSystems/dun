@@ -150,14 +150,6 @@
       "actions": [
         {
           "click": {
-            "role": "tab",
-            "name": "Chat"
-          },
-          "if": "phone",
-          "say": "tapped the question's Chat tab"
-        },
-        {
-          "click": {
             "role": "textbox",
             "name": "Ask about Which greeting"
           }
@@ -173,10 +165,10 @@
         {
           "click": {
             "role": "button",
-            "name": "Send"
+            "name": "Send (hold to attach files)"
           },
           "if": "phone",
-          "say": "tapped Send"
+          "say": "tapped the chat's send arrow"
         },
         {
           "wait_for": "What will the team see each way?",
@@ -213,8 +205,9 @@
           }
         },
         {
-          "wait_for": "All dun!",
-          "timeout_ms": 30000
+          "wait_for": "step 1: you chose \"Keep it as it is\"",
+          "timeout_ms": 30000,
+          "say": "the question says what I sent"
         }
       ]
     },
@@ -225,11 +218,11 @@
         {
           "click": {
             "role": "button",
-            "name": "dun.managed @ laptop · done",
-            "nth": 0
+            "name": "Get greet ready for Friday's release ›",
+            "exact": true
           },
           "if": "phone",
-          "say": "tapped the greet session in the list"
+          "say": "tapped the main chat's name over the question"
         },
         {
           "wait_for": "ready for Friday's release",
