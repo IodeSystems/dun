@@ -12,6 +12,14 @@ Short rules about supervision: "Sessions, supervision and diagnosis" in
   events, and lets any number of clients attach. The TUI always attaches; it has
   no direct-spawn mode. Quitting the TUI leaves the session and its background
   jobs running.
+- **One engine writes a transcript.** Each engine holds a flock on
+  `<id>.lock` beside the session file for its life: shared for `dun
+  --engine` (dund's; two overlap in a restart's handoff), exclusive for a
+  standalone `dun -p` (harness.LockSession). `dun --continue -p` or
+  `--resume` on a session an engine runs on exits 1, naming the session;
+  an engine refuses a session a `-p` runs on the same way. The kernel
+  drops the lock with the process. An engine older than the lock takes
+  none, and is not seen.
 - A session is visible only to its owner (the principal that created it).
   A session has a member list (owner only for now). Sharing is not built.
 - **UI state is per (session, principal)**: read position, draft, sent-input

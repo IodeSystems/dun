@@ -657,6 +657,13 @@ func main() {
 	if sessionFile == "" {
 		sessionFile, sessionID = harness.NewSessionFile(absWS)
 	}
+	// One engine writes a transcript: a standalone -p refuses a session an
+	// engine runs on, and an engine one a -p runs on (harness.LockSession).
+	if err := harness.LockSession(sessionFile, !*prog); errors.Is(err, harness.ErrSessionOpen) {
+		fatal(fmt.Errorf("session %s is open in another engine (dund's, or another dun -p): wait for it to end, or start a new session without --continue or --resume", sessionID))
+	} else if err != nil {
+		fmt.Fprintln(os.Stderr, "dun: "+err.Error()+"; going on unlocked")
+	}
 	// Every command dun runs knows the session it runs in: dun session info
 	// with no id reads it (sessioninfo.go).
 	_ = os.Setenv("DUN_SESSION_ID", sessionID)

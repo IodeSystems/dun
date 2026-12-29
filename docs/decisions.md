@@ -14462,3 +14462,23 @@ printer and a second exit derivation.
   errors (2), a refused request (1), ctrl-C (1). It passes unchanged on
   the event printer. Differences off stdout and the exit codes are listed
   in the note.
+
+## A standalone `dun -p` refuses a session an engine runs on (2026-12-29)
+
+Found in A' increment 1's review: `dun --continue -p` took the latest
+session even while dund's engine ran on it, and both appended turns to
+one transcript (TestHeadlessContinueRefusesALiveSession failed: exit 0,
+the turn run).
+
+- **A flock per session, not dund's registry.** `<id>.lock` beside the
+  session file (sessions-and-dund.md "One engine writes a transcript"):
+  shared for every `--engine`, exclusive for `-p`, non-blocking. It needs
+  no dund running, catches two `-p` on one session, and the kernel drops
+  it with the process. dund's registry knows only its own engines.
+- **Shared for engines:** dund's restart starts the new engine before the
+  old one has exited; two shared holders do not exclude each other.
+- **Refused both ways:** `-p` exits 1 naming the session; an engine on a
+  session a `-p` holds exits 1 at start the same way.
+- **The lock file is the session's:** SessionPaths' `<id>.*` takes it to
+  the archive with the rest.
+- **Not seen:** an engine older than this build takes no lock.
