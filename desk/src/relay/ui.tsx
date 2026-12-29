@@ -8,14 +8,14 @@ import { useEffect, useRef, useState } from "react";
 import { renderSVG } from "uqr";
 import * as store from "../store";
 import * as app from "./app";
-import { createSystem, GAVE_UP, issuerPending, joinAsDevice, type Pending } from "./flows";
+import { createSystem, GAVE_UP, issuerPending, joinAsDevice, JoinState, type Pending } from "./flows";
 import { Approve } from "./Approve";
 import { passkeysHere, passkeyWords } from "./passkey";
 import { SysError } from "./syscalls";
 import { systemColour } from "../shell/origin";
 import { joinLink, systemAt } from "../shell/systems";
 import { fromB64, fromB64url } from "./bytes";
-import { claim, issue, WrongCodeError, type Issued, type PairChannel } from "./pair";
+import { claim, issue, WrongCodeError, type Issued } from "./pair";
 import { checkInvite, redeem, type Admission as AdmissionInfo, type RelayUser } from "./admit";
 import { base32, checkTOTP, fromBase32, keyPrint, otpauthURI, parseCode, relaySystemID } from "./system";
 import { unstableOf, releaseLabel } from "../version";
@@ -299,50 +299,48 @@ function MakeSystem({ joinOnly = false }: { joinOnly?: boolean }) {
     await store.afterSystem();
     store.openNewHost(); // step 2: the New host window
   };
-  // The join in flight: its pairing channel once claimed, and whether the person gave it up (Cancel).
-  const pairing = useRef<{ ch: PairChannel | null; cancelled: boolean } | null>(null);
+  // The join in flight: its JoinState (its pairing channel once claimed; Cancel, or the other device approving it).
+  const pairing = useRef<{ js: JoinState } | null>(null);
+  const [approving, setApproving] = useState(false);
   const join = async () => {
     const c = parseCode(code);
     if (!c) return setErr("A code is a number and three words, e.g. 7-guitar-orbit-velvet.");
     setErr(null);
     app.setJoin(null);
-    const run: { ch: PairChannel | null; cancelled: boolean } = { ch: null, cancelled: false };
+    const run = { js: new JoinState() };
+    run.js.changed = (s) => pairing.current === run && setApproving(s === "approving");
     pairing.current = run;
     try {
       setBusy("Connecting…");
       const ch = await claim(relayURL(), c);
-      run.ch = ch;
-      if (run.cancelled) return ch.close();
+      run.js.ch = ch;
+      if (run.js.state === "cancelled") return ch.close();
       const keys = await app.deviceKeys();
       setMyKey(await keyPrint(keys.sign.pub));
       setBusy("Waiting for the other device to approve.");
-      const sys = await joinAsDevice(ch, keys, devName.trim(), label || undefined);
+      const sys = await joinAsDevice(ch, keys, devName.trim(), label || undefined, run.js);
       await app.adopt(sys, true, "fresh");
       await store.afterSystem();
     } catch (e) {
-      if (!run.cancelled) setErr(e instanceof Error ? e.message : String(e));
+      if (run.js.state !== "cancelled") setErr(e instanceof Error ? e.message : String(e));
     } finally {
       if (pairing.current === run) {
         pairing.current = null;
         setBusy("");
         setMyKey("");
+        setApproving(false);
       }
     }
   };
   // Cancel while it waits: the other device is told, the channel closed, the form back.
+  // Refused (JoinState) once the other device is sending its approval: Cancel is not shown then.
   const cancelJoin = () => {
     const run = pairing.current;
-    if (!run) return;
-    run.cancelled = true;
+    if (!run || !run.js.cancel()) return;
     pairing.current = null;
     setBusy("");
     setMyKey("");
-    const ch = run.ch;
-    if (ch)
-      void ch
-        .send({ t: "error", error: GAVE_UP })
-        .catch(() => {})
-        .finally(() => ch.close());
+    setApproving(false);
   };
   // Scanned (the QR's link): the join starts at once, no Join press (docs/relay.md "Joining a device: who sends what").
   const scanned = useRef(joinOnly && !!sent?.scan);
@@ -450,18 +448,20 @@ function MakeSystem({ joinOnly = false }: { joinOnly?: boolean }) {
         )}
         {step === "join" && busy && (
           <div className="sysJoinWait">
-            <p role="status">{busy}</p>
+            <p role="status">{approving ? "The other device is approving." : busy}</p>
             {myKey && (
               <p className="small">
                 It shows this device's key: <span className="mono">{myKey}</span>. If it doesn't, don't approve.
               </p>
             )}
             <p className="muted small">This device: {devName.trim()}. You can rename it in Devices later.</p>
-            <Buttons>
-              <button type="button" className="linkish" onClick={cancelJoin}>
-                Cancel
-              </button>
-            </Buttons>
+            {!approving && (
+              <Buttons>
+                <button type="button" className="linkish" onClick={cancelJoin}>
+                  Cancel
+                </button>
+              </Buttons>
+            )}
           </div>
         )}
         {step === "join" && !busy && (
@@ -984,6 +984,7 @@ function AddByCode({ kind, close, replaces }: { kind: "host" | "device"; close: 
           ask={pending.ask()}
           action={pending.hello.kind === "host" ? "Add the host" : "Add the device"}
           before={() => pending.admit()}
+          gate={() => pending.commit()}
           onCancel={() => {
             void pending.refuse();
             close();

@@ -13855,3 +13855,27 @@ block ourselves on things".
 - **An engine's edits are its own plan's.** Its file, its socket's
   verbs, dund's controls; no edit there names another plan, so it needs
   no check. A file save names no writer and applies as the owner's.
+
+## The new device decides a cancel against an approval (2026-12-28)
+
+aw4 i_1mayzdd2p78emc0tmyancd: a join cancelled while its approval was
+in flight still added the device. D1 read D2's cancel and closed its
+dialog, but the approval already under way went on to the host. Flow
+F18; docs/relay.md "Joining a device: who sends what", P8.
+
+- **D2 is the one owner of "may it still be cancelled".** `JoinState`
+  (flows.ts) goes `waiting` to `cancelled` (Cancel) or to `approving`
+  (D1's `approving`), each in one step of D2's page. D1 sends the
+  approval to the host only after D2's `ready`.
+- **Not at the host.** D2 is not a member: it cannot reach a host. A
+  cancel carried by D1 to the host would race the approval D1 already
+  sent, so the host could still add a device whose screen says it
+  cancelled.
+- **The gate is after the passkey or the code, before the request**
+  (`ChangeHandle.approve`'s gate, Approve's `gate`): D2's Cancel stays
+  usable while the person on D1 decides and taps.
+- **A refusal by the host releases D2** (`waiting`). An unknown outcome
+  (a broken tunnel) closes the pairing instead: H may have added D2, so
+  D2 is not offered a Cancel that might be false.
+- **An older desk** (no `commit` in its hello) gets no `approving`: the
+  race stays for it, and nothing breaks.

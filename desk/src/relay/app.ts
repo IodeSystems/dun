@@ -10,7 +10,7 @@
 import { useSyncExternalStore } from "react";
 
 import { fromStored, generate, idbDelete, idbGet, idbPut, type DeviceKeys, type StoredKeys } from "./devkey";
-import { hostsOf, membersOf, upgrade, type HostRef, type LocalSystem, type MemberRec, type SysOps } from "./flows";
+import { hostsOf, membersOf, upgrade, type ApprovalGate, type HostRef, type LocalSystem, type MemberRec, type SysOps } from "./flows";
 import { admission, confirmCode, drop, redeem, seen as relaySeen, sendCode, vouch, type Admission, type SeenHost, type Who } from "./admit";
 import { b64, equal, fromB64, type Bytes } from "./bytes";
 import { relaySystemID } from "./system";
@@ -1059,7 +1059,8 @@ export interface ChangeHandle {
   at: string;
   /** The log has it already (needs empty): its fate. */
   done: calls.Fate | null;
-  approve(how: "passkey" | { totp: string }): Promise<{ approved: Approved; approval: Approval }>;
+  /** Sends the approval (after gate, when given: past the passkey or the code, before the request). */
+  approve(how: "passkey" | { totp: string }, gate?: ApprovalGate): Promise<{ approved: Approved; approval: Approval }>;
 }
 
 /**
@@ -1096,9 +1097,18 @@ export async function startChange(ask: Ask, avoid?: string, only?: string): Prom
         host: h.name,
         at: h.mailbox,
         done: p.needs.length ? null : p.fate,
-        async approve(how) {
+        async approve(how, gate) {
           const approval: Approval = how === "passkey" ? { passkey: await usePasskey(p.challenge ?? "", p.credential) } : how;
-          const approved = await calls.approve(sys, h, p, approval);
+          const release = gate ? await gate() : null;
+          let approved: Approved;
+          try {
+            approved = await calls.approve(sys, h, p, approval);
+          } catch (e) {
+            // A 4xx: the host refused it, nothing changed. Else (a broken
+            // tunnel) the host may have taken it.
+            if (release) await release(e instanceof SysError && e.status >= 400 && e.status < 500);
+            throw e;
+          }
           refreshView();
           return { approved, approval };
         },
@@ -1132,10 +1142,10 @@ export async function logCopy(): Promise<LogCopy | null> {
 
 /** flows.SysOps: the pairing's changes, through this system's hosts. */
 export const sysOps: SysOps = {
-  async change(ask, a) {
+  async change(ask, a, gate) {
     const c = await startChange(ask);
     if (c.done) throw new Error(`the system has it already (${c.done.status})`);
-    const r = await c.approve("totp" in a ? a : "passkey");
+    const r = await c.approve("totp" in a ? a : "passkey", gate);
     return { approved: r.approved, at: c.at };
   },
   logAt: (mailbox) => currentLog(mailbox),

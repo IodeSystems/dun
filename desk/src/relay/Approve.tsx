@@ -17,6 +17,7 @@
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import * as app from "./app";
+import type { ApprovalGate } from "./flows";
 import type { Ask } from "./log";
 import { passkeyWords, passkeysHere } from "./passkey";
 import { SysError, type Approval, type Approved } from "./syscalls";
@@ -43,6 +44,8 @@ export interface ApproveProps {
   at?: string;
   /** Before anything is drafted (an invite-only relay's admission of a newcomer). */
   before?: () => Promise<void>;
+  /** After the passkey or the code, before the approval is sent (a join's: the new device has not cancelled; flows.Pending.commit). */
+  gate?: ApprovalGate;
   /** What the host answered, the approval used, and where. */
   onDone(r: Approved1): void | Promise<void>;
   onCancel?: () => void;
@@ -75,7 +78,7 @@ export function approvalWords(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
 }
 
-export function Approve({ ask, action, children, danger, avoid, at, before, onDone, onCancel, cancelLabel = "Cancel", left, disabled, autoFocus = true }: ApproveProps) {
+export function Approve({ ask, action, children, danger, avoid, at, before, gate, onDone, onCancel, cancelLabel = "Cancel", left, disabled, autoFocus = true }: ApproveProps) {
   const passkey = usePasskeyHere();
   const [useCode, setUseCode] = useState(false);
   const [code, setCode] = useState("");
@@ -120,7 +123,7 @@ export function Approve({ ask, action, children, danger, avoid, at, before, onDo
         return;
       }
       byPasskey = !withCode;
-      const r = await h.approve(withCode ? { totp: digits } : "passkey");
+      const r = await h.approve(withCode ? { totp: digits } : "passkey", gate);
       handle.current = null;
       await onDone({ ...r, at: h.at });
     } catch (e) {

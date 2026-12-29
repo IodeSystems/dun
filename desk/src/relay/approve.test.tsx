@@ -13,6 +13,7 @@ import { SysError } from "./syscalls";
 
 let hasPasskey = true;
 let approvals: unknown[] = [];
+let gates: unknown[] = [];
 let answer: (how: unknown) => Promise<unknown>;
 let proposed = 0;
 
@@ -27,8 +28,9 @@ vi.mock("./app", () => ({
       host: "box",
       at: "mbox",
       done: null,
-      approve: (how: unknown) => {
+      approve: (how: unknown, gate?: unknown) => {
         approvals.push(how);
+        gates.push(gate);
         return answer(how);
       },
     };
@@ -45,6 +47,7 @@ let done: unknown[];
 beforeEach(() => {
   hasPasskey = true;
   approvals = [];
+  gates = [];
   proposed = 0;
   done = [];
   answer = async (how) => ({ approved: { hash: "h", summary: "rename", method: how === "passkey" ? "passkey" : "totp" }, approval: how });
@@ -122,6 +125,17 @@ describe("Approve", () => {
     await show();
     await submit();
     expect(field()).not.toBeNull();
+  });
+
+  it("hands its gate to the approval (a join's: the new device has not cancelled), and none when it has none", async () => {
+    const gate = async () => async () => {};
+    await act(async () => {
+      root.render(<Approve ask={{ op: "rename", name: "x" }} action="Rename" gate={gate} onDone={(r) => void done.push(r)} autoFocus={false} />);
+    });
+    await submit();
+    await show();
+    await submit();
+    expect(gates).toEqual([gate, undefined]);
   });
 
   it("stays on the passkey when the host is off: that is no passkey's fault", async () => {

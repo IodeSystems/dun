@@ -120,12 +120,22 @@ export interface Hello {
   dh: string;
   /** A device's: the origin label of the page it joins from ("" none), so a code typed at another system's address is refused before anything changes. */
   label?: string;
+  /** A device's: it answers `approving` with `ready` while it has not cancelled (JoinState). An older desk's has none. */
+  commit?: boolean;
 }
+
+/**
+ * Just before an approval leaves for the host: resolves to let it go,
+ * with what to call if the approval then fails (refused: the host said
+ * no, nothing changed; else the outcome is unknown); throws to stop it
+ * (a join the new device gave up: Pending.commit).
+ */
+export type ApprovalGate = () => Promise<(refused: boolean) => Promise<void>>;
 
 /** A change made at a host of the system (app.ts): drafted, signed, proposed and approved there. */
 export interface SysOps {
-  /** Makes ask with approval a at a host that is on; the host's answer and its mailbox. */
-  change(ask: Ask, a: Approval): Promise<{ approved: Approved; at: string }>;
+  /** Makes ask with approval a at a host that is on (after gate, when given); the host's answer and its mailbox. */
+  change(ask: Ask, a: Approval, gate?: ApprovalGate): Promise<{ approved: Approved; at: string }>;
   /** The log of the host at mailbox. */
   logAt(mailbox: string): Promise<LogCopy>;
   /** Carries log to the system's hosts that are on. */
@@ -146,6 +156,13 @@ export interface Pending {
   admit(): Promise<void>;
   /** Both steps: makes the change with approval a, then joins it. */
   confirm(a: Approval, name?: string): Promise<LocalSystem>;
+  /**
+   * The approval's gate (ApprovalGate): asks the new device whether it
+   * still waits (`approving`); its `ready` lets the approval go, and from
+   * then it refuses its own Cancel. Throws when it gave up or left first.
+   * A host, or a device whose hello has no commit, is not asked.
+   */
+  commit: ApprovalGate;
   refuse(why?: string): Promise<void>;
   /**
    * Resolves with the newcomer's reason when it leaves before it is told it
@@ -179,23 +196,44 @@ export async function issuerPending(ch: PairChannel, sys: LocalSystem, keys: Dev
     ch.close();
     throw new Error(`${m.name} is a member of the system already`);
   }
-  // The newcomer's next message: done after the join is sent, or an error
-  // (or a closed pairing) if it leaves first. Read once, from now, so a
-  // newcomer that gives up while the person decides is seen at once.
   let closedHere = false;
   const close = () => {
     closedHere = true;
     ch.close();
   };
-  const after = ch.recv<{ t: string; log?: LogCopy; error?: string }>().catch((e) => ({ t: "error", error: e instanceof Error ? e.message : String(e) }) as { t: string; log?: LogCopy; error?: string });
-  const gone = new Promise<string>((res) => void after.then((x) => x.t !== "done" && !closedHere && res(x.error || "it left")));
+  // The newcomer's messages, read from now on so a newcomer that gives up
+  // while the person decides is seen at once: ready (to approving), then
+  // done, or an error (or a closed pairing) when it leaves.
+  type Said = { t: string; log?: LogCopy; error?: string };
+  const inbox: Said[] = [];
+  let woken = (): void => {};
+  let left = "";
+  let leftRes: (why: string) => void = () => {};
+  const gone = new Promise<string>((res) => (leftRes = res));
+  void (async () => {
+    for (;;) {
+      const x = await ch.recv<Said>().catch((e) => ({ t: "error", error: e instanceof Error ? e.message : String(e) }) as Said);
+      if (x.t !== "ready" && x.t !== "done" && !left) {
+        left = x.error || "it left";
+        if (!closedHere) leftRes(left);
+      }
+      inbox.push(x);
+      woken();
+      if (x.t !== "ready") return;
+    }
+  })();
+  const next = async (): Promise<Said> => {
+    while (!inbox.length) await new Promise<void>((r) => (woken = r));
+    woken = () => {};
+    return inbox.shift()!;
+  };
   const finish = async (log: LogCopy | undefined, name: string) => {
-    const next: LocalSystem = { ...sys, members: [...sys.members, rec({ ...m, name })] };
-    if (log) next.log = log;
-    if (m.kind === "host") delete next.totpPending; // a host has it now
-    delete next.entries;
-    await save(next);
-    return next;
+    const out: LocalSystem = { ...sys, members: [...sys.members, rec({ ...m, name })] };
+    if (log) out.log = log;
+    if (m.kind === "host") delete out.totpPending; // a host has it now
+    delete out.entries;
+    await save(out);
+    return out;
   };
   const p: Pending = {
     hello,
@@ -218,7 +256,7 @@ export async function issuerPending(ch: PairChannel, sys: LocalSystem, keys: Dev
         const secret = fromBase32(sys.totpPending);
         await ch.send({ t: "join", log: { checkpoint: log.checkpoint, entries: [...(log.entries ?? []), add] }, totp_secret: b64(secret), totp: code, relay: sys.relay });
         secret.fill(0);
-        const done = await after;
+        const done = await next();
         if (done.t !== "done") throw new Error(done.error || "the host could not join");
         return await finish(done.log, named(name));
       } finally {
@@ -240,7 +278,7 @@ export async function issuerPending(ch: PairChannel, sys: LocalSystem, keys: Dev
           const members = [...sys.members, rec({ ...m, name: named(name) })];
           await ch.send({ t: "join", log, relay: sys.relay, system: { id: sys.id, name: sys.name, members } });
         }
-        const done = await after;
+        const done = await next();
         if (done.t !== "done") throw new Error(done.error || "the other side could not join");
         // The system's other hosts learn of a new host from the log it now holds (they refuse a tunnel from a key they do not know).
         if (hello.kind === "host" && done.log) void ops.carry(done.log).catch(() => {});
@@ -252,6 +290,22 @@ export async function issuerPending(ch: PairChannel, sys: LocalSystem, keys: Dev
     async admit() {
       if (vouch) await vouch([m.key]);
     },
+    async commit() {
+      const why = (w: string) => new Error(w === GAVE_UP ? `${m.name} gave up the join: nothing was added.` : `${m.name} left before it was approved: ${w}. Nothing was added.`);
+      if (closedHere) throw new Error("This pairing is closed: start again with a new code."); // after an unknown outcome the host may have added it
+      if (left) throw why(left);
+      if (hello.kind !== "device" || !hello.commit) return async () => {};
+      await ch.send({ t: "approving" });
+      const r = await next();
+      if (r.t !== "ready") throw why(left || "it left");
+      // Refused at the host: the new device waits again, its Cancel back.
+      // Unknown (the host may have added it): the pairing closes, so the
+      // new device is offered no Cancel that might be false.
+      return async (refused) => {
+        if (refused) await ch.send({ t: "waiting" }).catch(() => {});
+        else close();
+      };
+    },
     async confirm(a: Approval, name?: string) {
       if (first) {
         if (!("totp" in a)) throw new Error("the first host is approved with the authenticator's code");
@@ -260,7 +314,7 @@ export async function issuerPending(ch: PairChannel, sys: LocalSystem, keys: Dev
       await p.admit();
       let made: { approved: Approved; at: string };
       try {
-        made = await ops.change(ask(name), a);
+        made = await ops.change(ask(name), a, p.commit);
       } catch (e) {
         close();
         throw e;
@@ -274,11 +328,52 @@ export async function issuerPending(ch: PairChannel, sys: LocalSystem, keys: Dev
 /** No host of the system is on to approve a change. */
 export class NoHostError extends Error {}
 
-/** The side that typed the code: a new device joining. label: this origin's system label, when it has one (the system must be that one). */
-export async function joinAsDevice(ch: PairChannel, keys: DeviceKeys, deviceName: string, label?: string): Promise<LocalSystem> {
+/**
+ * A new device's join, and the one owner of whether its Cancel still
+ * works (docs/relay.md "Joining a device: who sends what", P8): waiting
+ * (Cancel works), approving (the other device is sending the approval:
+ * Cancel is refused), cancelled. Each change is one step of this page,
+ * so a Cancel and an `approving` are decided in the order they arrive.
+ */
+export class JoinState {
+  state: "waiting" | "approving" | "cancelled" = "waiting";
+  /** Told each change to waiting or approving (the waiting view's words). */
+  changed: (s: "waiting" | "approving") => void = () => {};
+  ch: PairChannel | null = null;
+  /** Cancel: true when it took; false when the other device is approving it already. Tells the other device and closes the pairing. */
+  cancel(): boolean {
+    if (this.state === "approving") return false;
+    if (this.state === "cancelled") return true;
+    this.state = "cancelled";
+    const ch = this.ch;
+    if (ch)
+      void ch
+        .send({ t: "error", error: GAVE_UP })
+        .catch(() => {})
+        .finally(() => ch.close());
+    return true;
+  }
+}
+
+/** The side that typed the code: a new device joining. label: this origin's system label, when it has one (the system must be that one). js: its Cancel (JoinState). */
+export async function joinAsDevice(ch: PairChannel, keys: DeviceKeys, deviceName: string, label?: string, js: JoinState = new JoinState()): Promise<LocalSystem> {
+  js.ch = ch;
   try {
-    await ch.send({ t: "hello", kind: "device", name: deviceName, sign: b64(keys.sign.pub), dh: b64(keys.dh.pub), label: label ?? "" });
-    const j = await ch.recv<{ t: string; entries?: Entry[]; log?: LogCopy; system?: { id: string; name: string; members: MemberRec[] }; relay?: string; error?: string }>();
+    await ch.send({ t: "hello", kind: "device", name: deviceName, sign: b64(keys.sign.pub), dh: b64(keys.dh.pub), label: label ?? "", commit: true });
+    type Said = { t: string; entries?: Entry[]; log?: LogCopy; system?: { id: string; name: string; members: MemberRec[] }; relay?: string; error?: string };
+    let j: Said;
+    for (;;) {
+      j = await ch.recv<Said>();
+      if (js.state === "cancelled") throw new Error(GAVE_UP);
+      if (j.t === "approving") {
+        js.state = "approving"; // before anything is awaited: a Cancel from now is refused
+        js.changed("approving");
+        await ch.send({ t: "ready" });
+      } else if (j.t === "waiting") {
+        js.state = "waiting";
+        js.changed("waiting");
+      } else break;
+    }
     if (j.t !== "join" || !j.relay || (!j.entries && !j.system)) throw new Error(j.error || "the other device refused");
     let sys: LocalSystem;
     if (j.system) {
@@ -295,11 +390,12 @@ export async function joinAsDevice(ch: PairChannel, keys: DeviceKeys, deviceName
     await ch.send({ t: "done", entries: j.entries, log: j.log });
     return sys;
   } catch (e) {
-    try {
-      await ch.send({ t: "error", error: String(e) });
-    } catch {
-      /* gone */
-    }
+    if (js.state !== "cancelled")
+      try {
+        await ch.send({ t: "error", error: String(e) });
+      } catch {
+        /* gone */
+      }
     throw e;
   } finally {
     ch.close();

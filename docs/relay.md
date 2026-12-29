@@ -878,6 +878,22 @@ bound to this system's address, which a typed code is not.
   pairing before the approval turns its dialog to "<name> gave up the
   join." (or "<name> left before it was approved: <why>.") with Close
   only, so nothing is left to approve.
+  A cancel and an approval at once (2026-12-28, aw4
+  i_1mayzdd2p78emc0tmyancd: the approval went to H after D2 had
+  cancelled, and H added D2): D2 decides which one wins (`JoinState`,
+  flows.ts). After the passkey or the code, and before the approval
+  leaves D1, D1 sends D2 `approving` and waits. D2, still waiting,
+  changes its state to `approving` and answers `ready`; its Cancel is
+  then refused, and its screen says "The other device is approving."
+  with no Cancel. D2 that cancelled first answers nothing more: D1 reads
+  `error` (or a closed pairing) where it waits for `ready`, sends no
+  approval, and shows "<name> gave up the join.". When H refuses the approval
+  (a wrong code, a change that waited too long), D1 sends `waiting`, D2 goes back to waiting and its Cancel works again.
+  Any other failure (the tunnel broke: H may have added it) closes the
+  pairing; D2 shows the failure. D2 says it answers `approving` in its
+  hello (`commit: true`); a D2 that does not (an older desk) gets no
+  `approving`, and the race stays for it. A host that joins has no Cancel:
+  no `approving`.
   The key is its id's first 16 hex (`keyPrint`: the mailbox id, `HostID`
   in Go). D2 does not know the system's name before D1 approves (the
   name comes in `join`), so the heading is "Join this system".
@@ -895,6 +911,7 @@ bound to this system's address, which a typed code is not.
 | P4 | kept, and the person can match the key on both screens |
 | P6 | kept; the passkey's signed client data now names the change, so the approval in the log is evidence by itself |
 | P7 | kept for every path a scanner reads (the copied link); the QR goes from D1's screen to the person's own camera |
+| P8 (new) | D2's Cancel stops an approval D2 has not answered `ready` to; after `ready`, D2 refuses its Cancel, so no cancel shown as done is undone by H adding D2 |
 
 One consequence, accepted: a page can send a browser to an address with
 `scan=1` and so have it join with no press. Only a system whose code the

@@ -54,6 +54,7 @@ let fakeIssuer = false;
 const joins: [string, string | undefined][] = [];
 let refuseJoin: (e: Error) => void = () => {};
 let leave: (why: string) => void = () => {}; // the arriving device gives up (the fake issuer's gone)
+let joining: any = null; // the fake join's JoinState
 vi.mock("./flows", async (orig) => {
   const real: any = await orig();
   return {
@@ -65,6 +66,7 @@ vi.mock("./flows", async (orig) => {
     joinAsDevice: (...a: any[]) => {
       if (!fakeIssuer) return real.joinAsDevice(...a);
       joins.push([a[2], a[3]]);
+      joining = a[4];
       return new Promise((_, rej) => (refuseJoin = rej)); // waits for the issuer's approval (or its refusal)
     },
   };
@@ -301,6 +303,30 @@ describe("the system's origin, opened with the link", () => {
     expect(el.querySelector(".err")).toBeNull();
   });
 
+  it("while the other device is approving, the view says so and offers no Cancel; when it waits again, Cancel is back", async () => {
+    history.replaceState(null, "", `/#join=${CODE}&scan=1`);
+    app.testSet({ sys: null, phase: "setup", join: systems.takeJoin() });
+    fakeIssuer = true;
+    await shown(<Onboard />);
+    await waiting();
+    await act(async () => {
+      joining.state = "approving";
+      joining.changed("approving");
+    });
+    expect(el.querySelector('.sysJoinWait [role="status"]')!.textContent).toBe("The other device is approving.");
+    expect(button("Cancel")).toBeUndefined();
+    expect(joining.cancel()).toBe(false); // refused: the approval may be at the host already
+    expect(chans[0].sent).toEqual([]);
+    await act(async () => {
+      joining.state = "waiting";
+      joining.changed("waiting");
+    });
+    expect(el.querySelector('.sysJoinWait [role="status"]')!.textContent).toBe("Waiting for the other device to approve.");
+    await click("Cancel");
+    expect(chans[0].sent).toEqual([{ t: "error", error: "the new device gave up the join" }]);
+    expect(button("Join")).toBeTruthy();
+  });
+
   it("a refusal shows the form again with the reason", async () => {
     history.replaceState(null, "", `/#join=${CODE}&scan=1`);
     app.testSet({ sys: null, phase: "setup", join: systems.takeJoin() });
@@ -373,6 +399,86 @@ describe("a code at another system's address joins nothing", () => {
     await dev2.send({ t: "error", error: flows.GAVE_UP });
     await flush();
     expect(said).toBe("");
+  });
+
+  describe("a cancel and an approval at once: the new device decides (docs/relay.md P8)", () => {
+    /** A system with a host (a device is approved at it), a joiner on the other end, and a fake host that records each change it makes. */
+    async function setup() {
+      const base = app.get().sys!;
+      const sys = { ...base, members: [...base.members, { kind: "host" as const, key: btoa(String.fromCharCode(...new Uint8Array(32).fill(9))), dh: btoa(String.fromCharCode(...new Uint8Array(32).fill(10))), name: "pi5" }] };
+      const made: unknown[] = [];
+      const ops = {
+        async change(ask: unknown, _a: unknown, gate?: () => Promise<unknown>) {
+          if (gate) await gate(); // the approval leaves for the host after this
+          made.push(ask);
+          return { approved: { hash: "", summary: "", method: "totp" }, at: "mbox" };
+        },
+        logAt: async () => ({ entries: [] }),
+        carry: async () => {},
+      };
+      const { keys: dk } = await generate();
+      const [iss, dev] = pair();
+      const js = new flows.JoinState();
+      const states: string[] = [];
+      let seen: (s: string) => void = () => {};
+      js.changed = (s) => {
+        states.push(s);
+        seen(s);
+      };
+      const became = (s: string) => new Promise<void>((res) => (states.includes(s) ? res() : (seen = (x) => x === s && res())));
+      const joined = flows.joinAsDevice(dev as any, dk, "phone", undefined, js);
+      joined.catch(() => {});
+      const p = await flows.issuerPending(iss as any, sys, await app.deviceKeys(), ops as any, async () => {});
+      return { p, js, made, joined, became };
+    }
+
+    it("the joiner cancels, then the approval comes: refused, the host is not asked, nothing is added", async () => {
+      const { p, js, made } = await setup();
+      expect(p.hello.commit).toBe(true);
+      expect(js.cancel()).toBe(true);
+      expect(await p.gone).toBe(flows.GAVE_UP);
+      await expect(p.confirm({ totp: "123456" })).rejects.toThrow("phone gave up the join: nothing was added.");
+      expect(made).toEqual([]);
+      expect(js.state).toBe("cancelled");
+    });
+
+    it("the joiner cancels as the approval starts, before the issuer has read it: refused, nothing is added", async () => {
+      const { p, js, made } = await setup();
+      expect(js.cancel()).toBe(true);
+      await expect(p.confirm({ totp: "123456" })).rejects.toThrow(/gave up the join: nothing was added/);
+      expect(made).toEqual([]);
+    });
+
+    it("the approval asks first: the joiner's Cancel is refused from then, and it joins", async () => {
+      const { p, js, made, joined, became } = await setup();
+      const done = p.confirm({ totp: "123456" });
+      await became("approving");
+      expect(js.cancel()).toBe(false);
+      expect(js.state).toBe("approving");
+      const sys = await done;
+      expect(made).toHaveLength(1);
+      expect((await joined).id).toBe(sys.id);
+    });
+
+    it("the host refuses the approval (the gate's release, refused): the joiner waits again, and its Cancel works", async () => {
+      const { p, js, made, became } = await setup();
+      const release = await p.commit();
+      expect(js.state).toBe("approving");
+      expect(js.cancel()).toBe(false);
+      await release(true);
+      await became("waiting");
+      expect(js.state).toBe("waiting");
+      expect(js.cancel()).toBe(true);
+      expect(await p.gone).toBe(flows.GAVE_UP);
+      expect(made).toEqual([]);
+    });
+
+    it("the approval's outcome is unknown (the gate's release, not refused): the pairing closes, and no retry says nothing was added", async () => {
+      const { p } = await setup();
+      const release = await p.commit();
+      await release(false);
+      await expect(p.commit()).rejects.toThrow("This pairing is closed: start again with a new code.");
+    });
   });
 
   it("the issuer refuses a device whose page is another system's", async () => {
