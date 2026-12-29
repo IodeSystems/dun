@@ -317,4 +317,4 @@ func QueryText(r proto.QueryResult) string {
 }
 
 // ErrNoQuery: the host reads no plans for a query.
-var ErrNoQuery = errors.New("dunctl q needs dund: this session runs without it")
+var ErrNoQuery = errors.New("it needs dund: this session runs without it") // dunctl says "dunctl q: " before it

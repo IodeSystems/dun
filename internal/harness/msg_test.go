@@ -68,11 +68,13 @@ func (l *loopPeers) sends() []string {
 	return out
 }
 
-// The verb needs dund and words; without dund it says what delivers.
+// The verb needs dund and words; without dund it says what delivers,
+// with no "dunctl msg: " of its own: dunctl puts it before every error
+// (until 2026-12-29 it read "dunctl msg: dunctl msg: …").
 func TestMsg_Refusals(t *testing.T) {
 	parallel(t)
 	h, _ := harness(t)
-	if _, msg := ctlCall(t, h, h.control.token, "msg", map[string]any{"to": "x", "message": "hi"}); !strings.Contains(msg, "without dund") {
+	if _, msg := ctlCall(t, h, h.control.token, "msg", map[string]any{"to": "x", "message": "hi"}); !strings.Contains(msg, "without dund") || strings.HasPrefix(msg, "dunctl msg:") {
 		t.Errorf("no dund: %q", msg)
 	}
 	l := &loopPeers{}

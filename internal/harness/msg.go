@@ -58,7 +58,7 @@ func (h *Harness) sendMsg(ctx context.Context, to, words string) (string, error)
 	}
 	link := h.cfg.Peers
 	if link == nil {
-		return "", errors.New("dunctl msg: this session runs without dund, which delivers messages")
+		return "", errors.New("this session runs without dund, which delivers messages") // dunctl says "dunctl msg: " before it (ctl cli.go)
 	}
 	ctx, cancel := context.WithTimeout(ctx, msgWait)
 	defer cancel()
