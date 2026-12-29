@@ -77,6 +77,9 @@ type Queue struct {
 	YieldIdle time.Duration
 	// NoYieldWait: an idle owner yields at once (tests).
 	NoYieldWait bool
+	// Log says a queueing and a start from the queue, one line each
+	// (dund.log); nil none.
+	Log func(line string)
 
 	mu       sync.Mutex
 	held     map[string]bool      // owner ids whose agent runs or starts
@@ -329,6 +332,7 @@ func (q *Queue) decide(owners map[string]*OwnerNow) Decision {
 		if o.Paused {
 			continue
 		}
+		was := q.why[w.id]
 		switch {
 		case len(q.held) >= running:
 			q.why[w.id] = capWhy(len(q.held), running)
@@ -338,6 +342,9 @@ func (q *Queue) decide(owners map[string]*OwnerNow) Decision {
 			q.why[w.id] = folderWhy(o.Folder)
 		default:
 			q.why[w.id] = ""
+		}
+		if why := q.why[w.id]; why != "" && why != was && q.Log != nil {
+			q.Log("queue: " + w.id + " queued: " + why)
 		}
 		if q.why[w.id] != "" {
 			if len(q.held) < running && q.spawnerFull(o, owners) {
@@ -413,6 +420,10 @@ func (q *Queue) start(id string) {
 		delete(q.held, id)
 		q.mu.Unlock()
 		q.Poke()
+		return
+	}
+	if q.Log != nil {
+		q.Log("queue: " + id + " started from the queue")
 	}
 }
 

@@ -2057,6 +2057,11 @@ tasks that need resolving". `plansvc.Queue`, dund's `planslots.go`.)
   session. A paused owner always gives it back once idle.
 - A restart finds the owners that were waiting (work queued, or a run
   owed its next turn) and queues them again, oldest session first.
+- **dund.log** says each, one line, ids and caps only (no message text):
+  `queue: <id> queued: <why>` (the cap or the folder; again when the why
+  changes), `queue: <id> started from the queue`, `report: <from> -> <to>
+  delivered`, `message: <from> -> <to> not woken: <why>`, `stop all:
+  <root>: <n> stopped, <m> not ended`.
 
 ## Budgets
 

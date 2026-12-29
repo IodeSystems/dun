@@ -69,7 +69,8 @@ func (s *Service) initPlans() {
 		Running:    func() int { r, _ := planKnobs(); return r },
 		PerSpawner: func() int { return agentsMax() },
 		Hold:       func() bool { return s.isClosing() || s.UpgradeStatus() != nil },
-		YieldIdle:  planYieldIdle, NoYieldWait: planYieldIdle == 0}
+		YieldIdle:  planYieldIdle, NoYieldWait: planYieldIdle == 0,
+		Log: func(line string) { log.Printf("dund: %s", line) }}
 	s.asks = plansvc.OpenAsks(dundState{s.dir}, s.dir)
 	s.asks.Edited = s.proposalEdited
 	s.yours = yourasks.Open(dundState{s.dir}) // yourasks.go

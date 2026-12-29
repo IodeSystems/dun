@@ -123,6 +123,7 @@ func (s *Service) StopTree(principal, id string) (proto.StopAllResult, error) {
 			r.Failed = append(r.Failed, parts[j].Failed...)
 		}
 	}
+	log.Printf("dund: stop all: %s: %d stopped, %d not ended", id, len(r.Agents), len(r.Failed))
 	return r, nil
 }
 

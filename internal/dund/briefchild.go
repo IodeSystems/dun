@@ -198,6 +198,8 @@ func (s *Service) settleReport(ses *session, to, reply string, rep *proto.StepRe
 	m := message{from: ses.id, fromName: name, src: ses, to: to, text: settleText(name, reply), wake: true, step: rep}
 	if _, err := s.deliver(ses.owner, m); err != nil {
 		log.Printf("dund: %s's report to %s: %v", ses.id, to, err)
+	} else {
+		log.Printf("dund: report: %s -> %s delivered", ses.id, to)
 	}
 	// Written to the spawner's engine (its unread message now, write) or
 	// queued for it (its queued commands), or lost and logged: no longer

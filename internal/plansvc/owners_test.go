@@ -963,3 +963,31 @@ func TestQueue_CapWordsCount(t *testing.T) {
 		}
 	}
 }
+
+// dund.log says a queueing (who, which cap), once per reason, and a start
+// from the queue (Queue.Log). Until 2026-12-29 it said neither.
+func TestQueue_LogsQueuedAndStarted(t *testing.T) {
+	f := newFakeHost()
+	q := newQueue(f, 1)
+	var mu sync.Mutex
+	var lines []string
+	q.Log = func(l string) { mu.Lock(); lines = append(lines, l); mu.Unlock() }
+	got := func() []string { mu.Lock(); defer mu.Unlock(); return slices.Clone(lines) }
+	f.add("a", "/a", false)
+	f.add("b", "/b", false)
+	q.Load([]string{"a", "b"})
+	q.Kick()
+	q.Kick() // the same reason again: said once
+	if !testwait.Eventually(t, func() bool { return slices.Contains(got(), "queue: a started from the queue") }) {
+		t.Fatalf("lines %q", got())
+	}
+	n := 0
+	for _, l := range got() {
+		if strings.HasPrefix(l, "queue: b queued: 1 spawned session is running (plans.running 1)") {
+			n++
+		}
+	}
+	if n != 1 {
+		t.Fatalf("b's queueing said %d times: %q", n, got())
+	}
+}

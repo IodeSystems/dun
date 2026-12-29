@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 	"slices"
@@ -317,6 +318,7 @@ func (s *Service) deliver(principal string, m message) (PeerDelivery, error) {
 	if wake && m.src != nil {
 		if unwoken = s.peerWake(m.src, ses, time.Now()); unwoken != "" {
 			wake = false
+			log.Printf("dund: message: %s -> %s not woken: %s", m.from, id, unwoken)
 		}
 	}
 	d := PeerDelivery{ID: id, Name: name, Busy: ses.busy(), Unwoken: unwoken}
