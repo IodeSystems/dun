@@ -684,6 +684,31 @@ describe("an ask full screen", () => {
     expect(host.querySelector(".artChat .composer")).toBeTruthy();
   });
 
+  it("answering one ask, then opening another: the other's bar shows, not the first's answer (Carl 2026-12-29)", async () => {
+    const other = mail({ id: "pa_push", step: "9", question: "Push the branch?", doc: "/w/site/push.txt", docText: "git push" });
+    listed = { plans: [plan8], asks: [mail(), other] };
+    setPlansForTest("hz", listed);
+    act(() => root.render(<PlansWin view={{ host: "hz", ask: "pa_approve" }} />));
+    answer = { status: 200, body: '{"sent":"step 8: you approved mail.txt"}' };
+    const approve = () => [...host.querySelectorAll<HTMLButtonElement>(".artBar button")].find((b) => b.textContent === "Approve");
+    await act(async () => approve()!.click());
+    await flush();
+    expect(host.querySelector(".artBar .plSaid")!.textContent).toContain("step 8: you approved mail.txt");
+    act(() => root.render(<PlansWin view={{ host: "hz", ask: "pa_push" }} />));
+    expect(host.textContent).not.toContain("step 8: you approved mail.txt");
+    expect(approve()).toBeDefined();
+  });
+
+  it("an open ask waiting on a session is not shown closed; a host not read yet says so", async () => {
+    act(() => root.render(<PlansWin view={{ host: "hz", ask: "pa_up" }} />));
+    expect(host.textContent).not.toContain("answered or cancelled");
+    const up = { plans: [plan8], asks: [mail({ id: "pa_up", to: "d9", toName: "coordinator" })] };
+    listed = up;
+    act(() => setPlansForTest("hz", up));
+    act(() => root.render(<PlansWin view={{ host: "hz", ask: "pa_up" }} />));
+    expect(host.textContent).not.toMatch(/This ask is closed|answered or cancelled/);
+    expect(host.textContent).toContain("Q approve");
+  });
 });
 
 describe("a proposal's card", () => {

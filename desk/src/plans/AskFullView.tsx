@@ -27,7 +27,7 @@ import { AskAnswerBar } from "./AskAnswerBar";
 import { askCopy, askHead } from "./askcopy";
 import { ProposalDoc } from "./ProposalDoc";
 import { ItemDiscussion } from "./Discussion";
-import { filePath, isProposal, MARK_GLYPH, markOf, picksImages, refreshPlans, stateOf, stepOfAsk, usePlans, waitingOn, type Plan, type PlanAsk, type PlanStep } from "./plans";
+import { askMissing, filePath, isProposal, MARK_GLYPH, markOf, picksImages, refreshPlans, stateOf, stepOfAsk, usePlans, waitingOn, type Plan, type PlanAsk, type PlanStep } from "./plans";
 
 /** A passage quoted into the asking session's chat: where it was, and its words then. */
 export interface Anchor {
@@ -53,8 +53,9 @@ export function quoteBlock(text: string, a?: Anchor): any {
 export function AskFullView({ host, id }: { host: string; id: string }) {
   const hosts = store.useStore((s) => s.hosts);
   const phone = store.useStore((s) => s.phone);
-  const { plans, asks } = usePlans({ hosts });
-  const live = asks.find((a) => a.host === host && a.id === id);
+  const { plans, asks, elsewhere } = usePlans({ hosts });
+  // Open: listed as waiting on the person, or on a session (owner first). Only a read that lists it in neither closes it.
+  const live = [...asks, ...elsewhere].find((a) => a.host === host && a.id === id);
   const last = useRef<PlanAsk | undefined>(live);
   if (live) last.current = live;
   const a = last.current;
@@ -89,7 +90,10 @@ export function AskFullView({ host, id }: { host: string; id: string }) {
     }
   }, [pending, skey, held]);
 
-  if (!a) return <div className="pane plansWin muted">This ask is answered or cancelled.</div>;
+  if (!a) {
+    const why = askMissing(host, !!hosts.find((h) => h.name === host)?.reachable);
+    return <div className="pane plansWin muted">{why === "reading" ? `Reading ${host}'s asks…` : why === "unread" ? `${host} has not answered.` : "This ask is answered or cancelled."}</div>;
+  }
   const closed = !!said || !live;
   const copy = askCopy(a);
   const { plan, step } = stepOfAsk(plans, a);
