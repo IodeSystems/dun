@@ -555,9 +555,11 @@ func (r *Harness) conductNext() (string, stepDispatch) {
 	r.control.mu.Unlock()
 	for _, id := range planfile.Ready(pl) {
 		n := pl.Get(id)
-		// Only "agent: sub" steps go to a child; agent: main is the main
-		// session's (default, F17).
-		if planfile.Agent(n) != "sub" || childOwned(n) || r.stepHasChild(id) {
+		// Every ready step goes to a child, whatever its agent: line: under
+		// conduct the main session works no step (a [>] on a todo step is
+		// refused, EditOpts.NoStart), so a step left to it would wait
+		// forever. A delegated step is its owner's.
+		if planfile.Delegate(n) != "" || childOwned(n) || r.stepHasChild(id) {
 			continue
 		}
 		// Shared tree: overlapping files wait for the busy step (serialized,
@@ -624,10 +626,11 @@ func (h *Harness) agentRunWith(id string, d stepDispatch) (string, error) {
 	case taskgraph.Done, taskgraph.Dropped:
 		return "", fmt.Errorf("step %s is [%s]: nothing to work", id, planfile.Box(s.Status))
 	}
-	// The gate is the step's field (F17): only "agent: sub" steps go to a
+	// The gate is the step's field: only "agent: sub" steps go to a
 	// sub-agent. A main step belongs to the main session: [>] in the plan
-	// file works it here, and conduct skips it (conductNext).
-	if planfile.Agent(s) != "sub" {
+	// file works it here. Under conduct there is no gate: every step goes
+	// to a sub-agent (conductNext), the main session works none.
+	if planfile.Agent(s) != "sub" && !h.conductOn() {
 		return "", fmt.Errorf("step %s is agent: %s (the default): only \"agent: sub\" steps go to a sub-agent; the main agent works it here ([>] on step %s in $DUN_PLAN)", id, planfile.Agent(s), id)
 	}
 	if err := checkCall(d); err != nil {

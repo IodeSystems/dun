@@ -1778,7 +1778,7 @@ with its report.
 Conductor (`--conduct`, `DUN_CONDUCT=1`; the `conduct` entry of the nudge
 registry, its knob `max` = `DUN_CONDUCT_MAX`): auto-advance gives no step to
 the parent; every ready step goes to a spawned child (the `agent run --step`
-path), and a `[>]` written on a todo step is refused (`EditOpts.NoStart`;
+path), whatever its `agent:` line (a delegated step is its owner's), and a `[>]` written on a todo step is refused (`EditOpts.NoStart`;
 a blocked one is the parent's to decide). A child's report is joined in
 stages (merge, conformance: done when's command and the files within
 `files:`, deviations), and the report reaches the parent with the join;

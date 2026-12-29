@@ -72,7 +72,7 @@ step+notes context modes.>
 | `reason` | for `[!]`, `[-]` | why |
 | `blocked by` | no, for `[!]` | who or what it waits on: `you` (the person), a person's name, `step N`, `child N`. Only `you` shows it as waiting on the person. Also written `blocked_by` |
 | `ready when` | no, for `[!]` | what unblocks it, one line. Also written `ready_when` |
-| `agent` | no | `main` (the default: the main agent works it) or `sub` (a sub-agent: `dunctl plan go` hands it off). On a delegated step it names the owner's agent, not who works the step here (below) |
+| `agent` | no | `main` (the default: the main agent works it) or `sub` (a sub-agent: `dunctl plan go` hands it off). Under conductor mode it is not read: every ready step goes to a sub-agent. On a delegated step it names the owner's agent, not who works the step here (below) |
 | `ask` | for `[!]` blocked by `you` | the question for the person: dun keeps it as an ask and shows it in the desk; their answer is written into the step's body by dun (`Answer from you …`), never by an agent. With `options` (comma list: a choice; `recommend` names one), `doc` (a file in the workspace to approve), `picks` (2 to 6 images to choose from) and `why` (one line). `blocked by: you` with no `ask` is refused |
 | `delegate` | no | `spawn`: dun hands the step to a new session that owns it, as a plan of its own whose root is the step (its title, done when and body), and the step needs that root; the line then names the owner (`delegate: <session id>`, or `owner-N` on a gateway). A change of the step's title, done when or body reaches the owner as its contract. With `agent` (the owner's agent — on a gateway only: dun's owners are dun, so its own route refuses a delegated step naming any agent but dun's), `budget` (`$N`) and `folder`. A delegated step is tracked under its title (below). `task`, the word before tasks went, reads as `spawn` |
 | `track` | no | a short title (40 characters at most, one line): the step is listed on its own in the overview, by whose move it is. Below, "Tracked steps" |
@@ -552,7 +552,7 @@ not warned about again.
 ## Conductor mode
 
 `--conduct` or `DUN_CONDUCT=1` (docs/sessions.md "Conductor"): dun gives every
-ready step (todo, each need done) to a sub-agent, at most `DUN_CONDUCT_MAX`
+ready step (todo, each need done), whatever its `agent` line, to a sub-agent, at most `DUN_CONDUCT_MAX`
 (default 1) at once. The main session does not work steps; it reads each
 report with dun's join of it and closes the step (`[x]` with `account:` in
 the plan file) or sends it back (`[ ]` with `reason:`: a new sub-agent with

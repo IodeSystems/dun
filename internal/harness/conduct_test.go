@@ -561,3 +561,23 @@ func Test_CloseRunsCheckOnce(t *testing.T) {
 		}
 	}
 }
+
+// Conduct gives every ready step to a sub-agent, whatever its agent: line
+// (none, main): the main session works none, so a step left to it would
+// wait in silence. A delegated step is its owner's, not dispatched.
+func Test_ConductDispatchesStepsWithoutAgentSub(t *testing.T) {
+	parallel(t)
+	h, _, link := stepHarness(t, func(c *Config) { c.Conduct = true; c.ConductMax = 2 })
+	plan := "# Plan: x\n\n## 1 [ ] a\nfiles: a.txt\ndone when: `true`\n\n## 2 [ ] b\nagent: main · files: b.txt\ndone when: `true`\n"
+	if _, err := h.PlanImport(plan, "", false); err != nil {
+		t.Fatal(err)
+	}
+	kidAt(t, h, "1")
+	kidAt(t, h, "2")
+	if n := len(link.got()); n != 2 {
+		t.Errorf("%d spawns, want 2", n)
+	}
+	if _, msg := planDo(t, h, "plan.close", map[string]any{"id": "1", "account": "x"}); msg != "" {
+		t.Fatal(msg)
+	}
+}

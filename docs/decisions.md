@@ -14579,3 +14579,18 @@ for a step whose child reported.
 - **The join reuses the report's check** (`checkBeforeDone`'s result,
   `joinCtx.pre`): before, a conducted report in the shared tree ran the
   command twice.
+
+## Conduct dispatches every ready step (2026-12-29)
+
+A trial imported a conducted plan with no `agent:` lines. The import said
+"dun gives each ready step to a sub-agent … Ready: 1, 2, 3", then nothing
+ran. `conductNext` and `agentRunWith` passed only `agent: sub` steps
+(506fc538: "A step with no agent field dispatches to the main agent
+exactly as before"), while conduct refuses the main session's `[>]` on a
+todo step: such a step waited forever.
+
+- **Under conduct the `agent` field is not read.** Every ready step goes
+  to a child, as docs/sessions.md and plan-format.md said; `dunctl agent
+  run --step N` takes a main step too. Without conduct, only `agent: sub`
+  steps go to a sub-agent (plan go, a loop's firing, agent run).
+- **A delegated step is not dispatched**: its owner works it.
