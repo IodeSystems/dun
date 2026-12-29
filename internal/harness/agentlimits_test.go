@@ -121,35 +121,6 @@ func TestAgentsBudget_RefusesNewSpawns(t *testing.T) {
 	}
 }
 
-// Past agents.notice_chars a turn's sub-agent notices fold into one line,
-// in place, in order; other notices are untouched; the next turn starts over.
-func TestNoticeBudget_Folds(t *testing.T) {
-	t.Setenv("DUN_AGENTS_NOTICE_CHARS", "100")
-	h, _ := harness(t)
-	long := strings.Repeat("x", 60)
-	h.notifyChildEnded(3, "child 3 "+long)
-	h.Notify("a job ended")
-	h.notifyChildEnded(4, "child 4 "+long)
-	h.notifyChildEnded(5, "child 5 "+long)
-	out := h.liftQueued("result")
-	if !strings.Contains(out, "child 3 ") || strings.Contains(out, "child 4 ") || strings.Contains(out, "child 5 ") ||
-		!strings.Contains(out, "a job ended") || !strings.Contains(out, "2 more sub-agents finished: dunctl agent ls (children #4, #5") {
-		t.Fatalf("lifted:\n%s", out)
-	}
-	if strings.Index(out, "a job ended") > strings.Index(out, "2 more sub-agents") {
-		t.Errorf("order:\n%s", out)
-	}
-	h.notifyChildEnded(6, "child 6 "+long)
-	if out := h.liftQueued("r"); strings.Contains(out, "child 6 ") || !strings.Contains(out, "1 more sub-agents finished") {
-		t.Errorf("same turn: %s", out)
-	}
-	h.prepareTurn(context.Background())
-	h.notifyChildEnded(7, "child 7 "+long)
-	if out := h.liftQueued("r"); !strings.Contains(out, "child 7 ") {
-		t.Errorf("next turn: %s", out)
-	}
-}
-
 // jobs.max: a command past its wait at the limit stays in the foreground
 // and its result says why.
 func TestJobsMax_HoldsInForeground(t *testing.T) {

@@ -6,116 +6,57 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/iodesystems/agentkit/llm"
 	"github.com/iodesystems/dun/internal/mcpserver"
 	"github.com/iodesystems/std/testwait"
 )
 
-// killedAt is when j's kill was asked.
-func killedAt(j *bgJob) time.Time {
-	j.mu.Lock()
-	defer j.mu.Unlock()
-	return j.started.Add(j.killAfter)
-}
-
-func endedAt(j *bgJob) time.Time {
-	j.mu.Lock()
-	defer j.mu.Unlock()
-	return j.ended
-}
-
-// Stop all ends everything downstream, children first: a sub-agent's own
-// sub-agent's command is gone before the sub-agent's is killed, and that
-// one before the session's; every process group is gone; a running
-// sub-agent is stopped by the person and keeps its harness; an idle one
-// with nothing running is not named. A second Stop all ends nothing.
-func TestStopAll_ChildrenFirst(t *testing.T) {
+// Stop all ends the session's commands: every process group is gone,
+// each kill is an aside that starts no turn, and a second Stop all ends
+// nothing. A spawned child is a session of its own: the gateway stops it
+// (6e), not this engine.
+func TestStopAll_EndsTheSessionsJobs(t *testing.T) {
 	parallel(t)
-	parent := testHarness(t)
-	child := testHarness(t)
-	grand := testHarness(t)
-	idle := testHarness(t)
-	t.Cleanup(func() { parent.KillAllJobs("user"); child.KillAllJobs("user"); grand.KillAllJobs("user") })
-	sa := &subAgent{num: 1, prompt: "build the parser", parent: parent, h: child, state: agentRunning}
-	sg := &subAgent{num: 1, prompt: "read the grammar", parent: child, h: grand, state: agentRunning}
-	si := &subAgent{num: 2, prompt: "done already", parent: parent, h: idle, state: agentIdle}
-	parent.agents = map[int]*subAgent{1: sa, 2: si}
-	child.agents = map[int]*subAgent{1: sg}
-
+	h := testHarness(t)
+	t.Cleanup(func() { h.KillAllJobs("user") })
 	dir := t.TempDir()
-	pp, cp, gp := filepath.Join(dir, "p"), filepath.Join(dir, "c"), filepath.Join(dir, "g")
-	pj := parent.newJobStarted(HostExec{Dir: dir}, treeCommand(pp))
-	cj := child.newJobStarted(HostExec{Dir: dir}, treeCommand(cp))
-	gj := grand.newJobStarted(HostExec{Dir: dir}, treeCommand(gp))
-	pids := append(append(readPids(t, pp), readPids(t, cp)...), readPids(t, gp)...)
+	ap, bp := filepath.Join(dir, "a"), filepath.Join(dir, "b")
+	aj := h.newJobStarted(HostExec{Dir: dir}, treeCommand(ap))
+	bj := h.newJobStarted(HostExec{Dir: dir}, treeCommand(bp))
+	pids := append(readPids(t, ap), readPids(t, bp)...)
 
-	r := parent.StopAll()
+	r := h.StopAll()
 	waitGone(t, pids)
-	if len(r.Agents) != 2 || r.Agents[0] != "#1 read the grammar" || r.Agents[1] != "#1 build the parser" {
-		t.Errorf("agents %q: the sub-agent's sub-agent first, then the sub-agent; the idle one not named", r.Agents)
+	if len(r.Agents) != 0 || len(r.Jobs) != 2 || len(r.Failed) != 0 {
+		t.Errorf("agents %q jobs %q failed %q", r.Agents, r.Jobs, r.Failed)
 	}
-	if len(r.Jobs) != 3 || len(r.Failed) != 0 {
-		t.Errorf("jobs %q failed %q", r.Jobs, r.Failed)
-	}
-	if !endedAt(gj).Before(killedAt(cj)) || !endedAt(cj).Before(killedAt(pj)) {
-		t.Errorf("not children first: grand ended %v, child killed %v ended %v, parent killed %v",
-			endedAt(gj), killedAt(cj), endedAt(cj), killedAt(pj))
-	}
-	for _, j := range []*bgJob{pj, cj, gj} {
+	for _, j := range []*bgJob{aj, bj} {
 		if st := j.info().State; st != "killed" {
 			t.Errorf("job %q: %s", j.command, st)
 		}
 	}
-	// Each kill says so, as an aside: it rides the next turn, starts none.
-	for _, h := range []*Harness{parent, child, grand} {
-		if n := h.Pending(); n != 0 {
-			t.Errorf("%d notices would start a turn behind Stop all", n)
-		}
-		h.noteMu.Lock()
-		said := len(h.queue) == 1 && h.queue[0].kind == queuedAside && strings.Contains(h.queue[0].text, "killed by the user")
-		h.noteMu.Unlock()
-		if !said {
-			t.Errorf("the kill's notice is not an aside: %+v", h.queue)
+	if n := h.Pending(); n != 0 {
+		t.Errorf("%d notices would start a turn behind Stop all", n)
+	}
+	h.noteMu.Lock()
+	asides := 0
+	for _, q := range h.queue {
+		if q.kind == queuedAside && strings.Contains(q.text, "killed by the user") {
+			asides++
 		}
 	}
+	h.noteMu.Unlock()
+	if asides == 0 {
+		t.Errorf("the kills' notices are not asides: %+v", h.queue)
+	}
 	select {
-	case <-parent.wake:
+	case <-h.wake:
 		t.Error("Stop all's kills woke the driver")
 	default:
 	}
-	if sa.stopWhy != StopStopped || sa.harness() == nil {
-		t.Errorf("the sub-agent: stop %q, harness kept %v", sa.stopWhy, sa.harness() != nil)
-	}
-	if again := parent.StopAll(); again.Turn || len(again.Agents)+len(again.Jobs)+len(again.Calls)+len(again.Failed) > 0 {
+	if again := h.StopAll(); again.Turn || len(again.Agents)+len(again.Jobs)+len(again.Calls)+len(again.Failed) > 0 {
 		t.Errorf("a second Stop all: %+v", again)
-	}
-}
-
-// AgentStopAll is one sub-agent's: its command is killed, the session's
-// is not.
-func TestStopAll_OneAgent(t *testing.T) {
-	parallel(t)
-	parent := testHarness(t)
-	child := testHarness(t)
-	t.Cleanup(func() { parent.KillAllJobs("user"); child.KillAllJobs("user") })
-	parent.agents = map[int]*subAgent{4: {num: 4, prompt: "lint", parent: parent, h: child, state: agentRunning}}
-	dir := t.TempDir()
-	pj := parent.newJobStarted(HostExec{Dir: dir}, "sleep 30")
-	cp := filepath.Join(dir, "c")
-	child.newJobStarted(HostExec{Dir: dir}, treeCommand(cp))
-	pids := readPids(t, cp)
-	r, ok := parent.AgentStopAll(4)
-	if !ok || len(r.Jobs) != 1 {
-		t.Fatalf("ok %v %+v", ok, r)
-	}
-	waitGone(t, pids)
-	if pj.info().State != "running" {
-		t.Error("the session's own command was killed with its sub-agent's")
-	}
-	if _, ok := parent.AgentStopAll(9); ok {
-		t.Error("no sub-agent #9: ok")
 	}
 }
 

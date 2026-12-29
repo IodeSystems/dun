@@ -7,8 +7,6 @@ import (
 	"fmt"
 	"log/slog"
 	"net"
-	"reflect"
-	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -130,17 +128,8 @@ type session struct {
 	modes modesState // the session modes (modes.go)
 
 	plan []sdk.PlanEntry // the last plan sent: resent at each prompt's start and end
-	// lastPlan is the last plan event and agents the last agents event's
-	// children by id: a doing step a child owns says its state, so a new
-	// agents event sends the plan again (planEntries).
+	// lastPlan is the last plan event.
 	lastPlan *proto.Plan
-	agents   map[int]proto.AgentInfo
-	// views counts the client's open views of each child (childview.go).
-	views map[int]int
-	// spawns are the agent tool's spawning calls' title_for_user lines by
-	// call id, and childTitle each child's, once its result named it.
-	spawns     map[string]string
-	childTitle map[int]string
 	// jobsOwn and jobsChildren are the last jobs and agent_jobs events'
 	// lists; jobsSent the _meta.dun the editor last got (jobs.go), under
 	// jobsMu's order of sends.
@@ -227,38 +216,10 @@ func (s *session) update(u sdk.SessionUpdate) {
 func (s *session) sendPlan(p *proto.Plan) {
 	s.mu.Lock()
 	s.lastPlan = p
-	e := planEntries(p, s.agents, time.Now())
+	e := planEntries(p)
 	s.plan = e
 	s.mu.Unlock()
 	s.update(planUpdate(s.caps, s.id, e))
-}
-
-// onAgents keeps the children's states and sends the plan again when an
-// entry it shows changed.
-func (s *session) onAgents(a *proto.Agents) {
-	m := make(map[int]proto.AgentInfo, len(a.Agents))
-	for _, ag := range a.Agents {
-		m[ag.ID] = ag
-	}
-	s.mu.Lock()
-	s.agents = m
-	p, old := s.lastPlan, s.plan
-	var e []sdk.PlanEntry
-	if p != nil {
-		e = planEntries(p, m, time.Now())
-	}
-	// Meta counts: a child's cost/context change the entry's _meta
-	// alone, with the content text unchanged, and must resend.
-	same := p == nil || slices.EqualFunc(e, old, func(a, b sdk.PlanEntry) bool {
-		return a.Content == b.Content && a.Status == b.Status && a.Priority == b.Priority && reflect.DeepEqual(a.Meta, b.Meta)
-	})
-	if !same {
-		s.plan = e
-	}
-	s.mu.Unlock()
-	if !same {
-		s.update(planUpdate(s.caps, s.id, e))
-	}
 }
 
 // resendPlan sends the last plan again, when there is one: an editor that
@@ -487,7 +448,6 @@ func (s *session) connect() (*link, *errDund) {
 	s.mu.Unlock()
 	s.relinkUpgrade(l.upgrade, b) // a restarted dund has none pending
 	s.reportClient(true)          // a new connection: dund knows nothing of this one
-	go s.reopenViews()            // nor of its views of children (childview.go); off this goroutine, which the read loop waits for
 	return l, nil
 }
 
@@ -610,13 +570,11 @@ func (s *session) handle(ev proto.Event) {
 			s.text(p.Content)
 		}
 	case *proto.ToolCall:
-		s.noteSpawn(p.Tool, p.CallID, p.Agent, p.TitleForUser) // childview.go
 		if p.CallID != "" {
 			s.callStarted(p.CallID)
 			s.update(startCall(p, s.cwd))
 		}
 	case *proto.ToolResult:
-		s.noteSpawned(p.CallID, p.Agent)
 		if p.CallID != "" {
 			s.callEnded(p.CallID)
 			s.update(endCall(p))
@@ -637,14 +595,6 @@ func (s *session) handle(ev proto.Event) {
 			func() string { return mcpToolsText(p) })
 	case *proto.Suggestions:
 		s.slashView(func(c string) bool { return c == "suggest" }, func() string { return suggestionsText(p) })
-	case *proto.Agents:
-		s.onAgents(p)
-	case *proto.AgentHistory:
-		s.onAgentHistory(p) // childview.go
-	case *proto.AgentEntry:
-		s.onAgentEntry(p)
-	case *proto.AgentTold:
-		s.onAgentTold(p)
 	case *proto.Jobs:
 		s.onJobs(p.Jobs, nil)
 	case *proto.AgentJobs:
@@ -769,8 +719,7 @@ func (s *session) handle(ev proto.Event) {
 		s.onUpgrade(p) // said in the editor (pending.go)
 	case *proto.EngineState:
 		if p.State == "started" {
-			go s.sendOffer()   // a new engine has none
-			go s.reopenViews() // nor watches any child (childview.go)
+			go s.sendOffer() // a new engine has none
 		}
 		if p.State == "stopped" || p.State == "restarting" || p.State == "gave_up" {
 			s.clearJobs() // the engine is gone, its jobs with it (jobs.go)
@@ -821,7 +770,6 @@ func (s *session) onSnapshot(ev proto.Event, sn *proto.Snapshot) {
 	}
 	replay := first && s.replay
 	s.mu.Unlock()
-	s.noteSpawns(sn.Items)       // childview.go
 	s.noteHistoryCalls(sn.Items) // orphans.go
 	if replay {
 		for _, u := range replayItems(sn.Items, s.cwd) {
@@ -849,8 +797,6 @@ func (s *session) onSnapshot(ev proto.Event, sn *proto.Snapshot) {
 			s.loadUsage(p, replay)
 		case *proto.Plan:
 			s.sendPlan(p)
-		case *proto.Agents:
-			s.onAgents(p)
 		case *proto.Until:
 			until = true
 			s.onConfig(func(c *config) { c.until = p })

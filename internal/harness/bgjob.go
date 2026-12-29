@@ -767,42 +767,13 @@ func (h *Harness) notifyAndWake(text string) {
 // Continue with nothing pending, which is a no-op.
 func (h *Harness) notifyEnded(text string) { h.notifyEndedOf(0, text) }
 
-// notifyChildEnded is notifyEnded for sub-agent num's report: it counts
-// toward the turn's agents.notice_chars (foldChildNotices).
-func (h *Harness) notifyChildEnded(num int, text string) { h.notifyEndedOf(num, text) }
-
 func (h *Harness) notifyEndedOf(child int, text string) {
-	if child != 0 {
-		if sa := h.agentByID(child); sa != nil {
-			sa.mu.Lock()
-			conv := sa.conv
-			sa.mu.Unlock()
-			if conv != "" && conv != h.ConversationID() {
-				// The conversation that spawned this child was cleared:
-				// its report goes to that conversation, not to the
-				// successor now in the session (clearwork.go). The
-				// human still sees it end; no turn wakes for it here.
-				if cb := h.store.notifyCallback(); cb != nil {
-					cb(text)
-				}
-				h.holdChildReport(conv, child, text)
-				return
-			}
-		}
-	}
 	quiet := h.stopQuiet.Load() > 0 // Stop all's own ends start no turn (stopall.go)
 	kind := queuedNotification
 	if quiet {
 		kind = queuedAside
 	}
 	q := queued{kind: kind, text: text, child: child}
-	if child != 0 {
-		if sa := h.agentByID(child); sa != nil {
-			sa.mu.Lock()
-			q.conv = sa.conv
-			sa.mu.Unlock()
-		}
-	}
 	h.noteMu.Lock()
 	h.queue = append(h.queue, q)
 	h.noteMu.Unlock()
@@ -1183,36 +1154,6 @@ func (h *Harness) jobsChanged() {
 		return
 	}
 	h.cfg.OnJobs(h.Jobs())
-}
-
-// AgentJobs is every child's background jobs, by child then oldest first,
-// each with its Agent and Step: what each child's own job list last said
-// (the child's OnJobs, hooked in subAgent.hook). A stopped child keeps the
-// list it had, its ended jobs still news for a while; a job it said runs
-// is left out, since its shell went with it whether or not the end was
-// said.
-func (h *Harness) AgentJobs() []JobInfo {
-	var out []JobInfo
-	for _, sa := range h.agentList() {
-		gone := sa.harness() == nil
-		sa.jobsMu.Lock()
-		for _, j := range sa.jobs {
-			if !gone || j.State != "running" {
-				out = append(out, j)
-			}
-		}
-		sa.jobsMu.Unlock()
-	}
-	return out
-}
-
-// agentJobsChanged pushes every child's jobs to the UI when one child's
-// list changed, on jobsChanged's terms.
-func (h *Harness) agentJobsChanged() {
-	if h == nil || h.cfg.OnAgentJobs == nil {
-		return
-	}
-	h.cfg.OnAgentJobs(h.AgentJobs())
 }
 
 // spillExec saves a foreground result too large to hand the model whole, and

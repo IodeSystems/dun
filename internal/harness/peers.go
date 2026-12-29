@@ -26,6 +26,9 @@ type PeerSession struct {
 	// principal owns it (dund's member list).
 	LastActive time.Time
 	Shared     bool
+	// SpawnedBy is the session that spawned it, "" a root (dund's
+	// registry; proto.PlanOwnerOf the person).
+	SpawnedBy string
 }
 
 // PeerSent is what a delivery did: the target's id and name, whether it was

@@ -11,6 +11,7 @@ import * as store from "../store";
 import { PlanPop, popRoom } from "./Composer";
 import { planAgent } from "./composer";
 import { resetBackgroundForTest, setBackgroundForTest, type BgItem } from "../background/background";
+import { setLoggedForTest } from "../recent";
 
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
 globalThis.fetch = async () => new Response("", { status: 404 });
@@ -31,6 +32,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount());
   resetBackgroundForTest();
+  setLoggedForTest("hz", []);
   host.remove();
   rects.clear();
   Element.prototype.getBoundingClientRect = realRect;
@@ -98,11 +100,11 @@ describe("the plan sheet", () => {
 });
 
 // Carl 2026-12-18: "show the working agents, and be able to click on the
-// plan items to nav to the agent window". Sub-agents are dund sessions
-// "<parent>.<n>" owning plan steps; Background's rows say which work.
-describe("the plan sheet's sub-agents", () => {
-  const sub = (id: string, state: string, parent = id.replace(/\.\d+$/, "")): BgItem => ({ host: "hz", kind: "agent", key: `agent:dun:${id}`, agent: "dun", sessionId: id, parent, cwd: "/w/api", title: "x", state, dund: true });
-  const owned = (content: string, n: number, status = "in_progress"): PlanEntry => ({ content: `${content} (child ${n}: working)`, status, _meta: { dun: { child: n, title: content } } });
+// plan items to nav to the agent window". A step's child is a dund session
+// of its own (6d; dun's _meta names it, 6f); Background's rows say which work.
+describe("the plan sheet's children", () => {
+  const sub = (id: string, state: string, parent = "d1"): BgItem => ({ host: "hz", kind: "agent", key: `agent:dun:${id}`, agent: "dun", sessionId: id, parent, cwd: "/w/api", title: "x", state, dund: true });
+  const owned = (content: string, id: string, status = "in_progress"): PlanEntry => ({ content: `${content} (a child session works it)`, status, _meta: { dun: { session: id } } });
   const open = (plan: PlanEntry[]) => {
     const s = sess(plan);
     store.set({ sessions: { [s.key]: s }, wins: {} });
@@ -112,50 +114,41 @@ describe("the plan sheet's sub-agents", () => {
   };
   const rows = () => [...host.querySelectorAll<HTMLLIElement>(".cPlan li")];
 
-  it("says each step's sub-agent and whether it works or waits on you; one no sub-agent owns is not a link", () => {
-    setBackgroundForTest("hz", [sub("d1.2", "busy"), sub("d1.3", "asking"), sub("d1.5.1", "asking")]);
-    open([owned("Parse", 2), owned("Lint", 3), { content: "Ship", status: "pending" }, owned("Docs", 4), owned("Index", 5)]);
+  it("says each step's child and whether it works or waits on you; one no child works is not a link", () => {
+    setBackgroundForTest("hz", [sub("k2", "busy"), sub("k3", "asking"), sub("k5a", "asking", "k5")]);
+    open([owned("Parse", "k2"), owned("Lint", "k3"), { content: "Ship", status: "pending" }, owned("Docs", "k4"), owned("Index", "k5")]);
     const r = rows();
     expect(r.map((li) => li.querySelector(".cPlanWho")?.textContent?.trim() ?? null)).toEqual([
-      "sub-agent 2 · working",
-      "sub-agent 3 · waiting on you",
+      "child · working",
+      "child · waiting on you",
       null,
-      "sub-agent 4", // idle: not listed, still its window
-      "sub-agent 5 · waiting on you", // its own sub-agent asks
+      "child", // idle: not listed, still its window
+      "child · waiting on you", // its own child asks
     ]);
-    expect(r[0].querySelector(".cPlanText > span")!.textContent).toBe("Parse"); // the title, not the text's "(child 2: working)"
+    expect(r[0].querySelector(".cPlanText > span")!.textContent).toBe("Parse"); // the title, not the text's "(a child session works it)"
     expect(r[2].querySelector("button")).toBeNull();
     expect(r[0].querySelector(".navSubDot.pulse:not(.ask)")).not.toBeNull();
     expect(r[1].querySelector(".navSubDot.ask:not(.pulse)")).not.toBeNull();
     expect(r[3].querySelector(".navSubDot")).toBeNull();
   });
 
-  it("opens the sub-agent's window, the one Background opens, and closes the sheet", () => {
-    setBackgroundForTest("hz", [sub("d1.2", "busy")]);
-    open([owned("Parse", 2)]);
+  it("opens the child's session window, the one Background opens, and closes the sheet", () => {
+    setBackgroundForTest("hz", [sub("k2", "busy")]);
+    setLoggedForTest("hz", [{ host: "hz", agent: "dun", sessionId: "k2", cwd: "/w/api", updated: "2026-12-29T09:00:00Z", size: 1, live: true, dund: true, spawnedBy: "d1" }]);
+    open([owned("Parse", "k2")]);
     act(() => rows()[0].querySelector<HTMLButtonElement>("button")!.click());
-    const subs = Object.values(store.get().wins).filter((w) => w.kind === "session" && w.sessionId === "d1.2");
-    expect(subs).toEqual([expect.objectContaining({ host: "hz", agent: "dun", cwd: "/w/api" })]);
+    const subs = Object.values(store.get().wins).filter((w) => w.kind === "session" && w.sessionId === "k2");
+    expect(subs).toEqual([expect.objectContaining({ host: "hz", agent: "dun" })]);
     expect(host.querySelector(".cPop")).toBeNull();
     // Background's row for it opens the same window, not a second.
-    store.resumeSession("hz", "dun", "d1.2", "/w/api");
-    expect(Object.values(store.get().wins).filter((w) => w.kind === "session" && w.sessionId === "d1.2")).toHaveLength(1);
+    store.resumeSession("hz", "dun", "k2", "/w/api");
+    expect(Object.values(store.get().wins).filter((w) => w.kind === "session" && w.sessionId === "k2")).toHaveLength(1);
   });
 
-  it("shows the conversation that ran the step's cost and context from dun's meta", () => {
-    const costed: PlanEntry = { content: "Parse (child 2: working)", status: "in_progress", _meta: { dun: { child: 2, title: "Parse", cost: 0.07, currency: "USD", context: 800 } } };
-    setBackgroundForTest("hz", [sub("d1.2", "busy")]);
-    open([costed, owned("Lint", 3)]);
-    const r = rows();
-    expect(r[0].querySelector(".cPlanWho")?.textContent).toContain("$0.07");
-    expect(r[0].querySelector(".cPlanWho")?.textContent).toContain("ctx 800");
-    expect(r[1].querySelector(".cPlanWho")?.textContent).not.toContain("$");
-    expect(r[1].querySelector(".cPlanWho")?.textContent).not.toContain("ctx");
-  });
-
-  it("reads the sub-agent from dun's meta, or from an older dun acp's text", () => {
-    expect(planAgent(owned("Parse", 2))).toEqual({ n: 2, title: "Parse" });
-    expect(planAgent({ content: "Lint (child 3: waiting on job, 12m)", status: "in_progress" })).toEqual({ n: 3, title: "Lint" });
-    expect(planAgent({ content: "Ship it (soon)", status: "pending" })).toBeNull();
+  it("reads the child from dun's meta, or an older dun acp's in-process child N as its own session", () => {
+    expect(planAgent(owned("Parse", "k2"), "d1")).toEqual({ id: "k2", title: "Parse" });
+    expect(planAgent({ content: "Parse (child 2: working)", status: "in_progress", _meta: { dun: { child: 2, title: "Parse" } } }, "d1")).toEqual({ id: "d1.2", title: "Parse" });
+    expect(planAgent({ content: "Lint (child 3: waiting on job, 12m)", status: "in_progress" }, "d1")).toEqual({ id: "d1.3", title: "Lint" });
+    expect(planAgent({ content: "Ship it (soon)", status: "pending" }, "d1")).toBeNull();
   });
 });

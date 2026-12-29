@@ -297,6 +297,9 @@ type PeerSession struct {
 	// Shared: another principal owns it and shared it with the asker
 	// (a member). `dunctl sessions` lists only the asker's own.
 	Shared bool `json:"shared,omitempty"`
+	// SpawnedBy is the session that spawned it (SessionSummary's), "" a
+	// root: `dunctl agent ls` and `dunctl session parent` read it.
+	SpawnedBy string `json:"spawned_by,omitempty"`
 }
 
 // PeerMsg is a message from another agent, delivered by dund. From is the

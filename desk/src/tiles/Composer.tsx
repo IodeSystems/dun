@@ -19,7 +19,7 @@ import { openTerminal } from "../term/open";
 import type { Row } from "./cbar";
 import { NONE, approvalKey, loosens, sandboxesOf, type Sandboxes } from "../sandbox";
 import { SandboxConfirm } from "../SandboxConfirm";
-import { asksFirst, contextTitle, dataLine, filterChoices, jobDetail, jobLine, jobMark, jobTime, noZdr, planAgent, planWaitStep, running, sig3, usd, usageNums, weightLabel, type DoneWhen, type Weight } from "./composer";
+import { asksFirst, contextTitle, dataLine, filterChoices, jobDetail, jobLine, jobMark, jobTime, noZdr, planAgent, planWaitStep, running, usageNums, weightLabel, type DoneWhen, type Weight } from "./composer";
 import { spendCost, spendText, useChatSpend } from "../usage/spend";
 import { useSpendWindow, useWindowBounds } from "../usage/spendwindow";
 import { SpendBreakdown } from "../usage/SpendViews";
@@ -586,9 +586,9 @@ export function PlanPop({ s, count, label }: { s: Session; count: string; label:
 /**
  * The plan's steps (Carl 2026-12-18: "show the working agents, and be able
  * to click on the plan items to nav to the agent window"). A step a
- * sub-agent owns says which, and whether it (or one it started) works or
+ * child session works says so, and whether it (or one it started) works or
  * waits on you, from Background's rows (background/subwork.ts; read again
- * as the sheet opens); a click opens the sub-agent's window, the one
+ * as the sheet opens); a click opens the child's session window, the one
  * Background and its parent's link open (store.openAgent). A step waiting
  * on you (a main agent's ask node; dun's _meta names its step) opens its
  * item in Waiting on you, where it is answered or discussed (Carl
@@ -601,10 +601,10 @@ function PlanSteps({ s, close }: { s: Session; close: () => void }) {
   return (
     <ol className="cPlan">
       {s.plan.map((p, i) => {
-        const a = planAgent(p);
+        const a = planAgent(p, s.id);
         const w = a ? null : planWaitStep(p);
         return a ? (
-          <PlanAgentStep key={i} s={s} p={p} n={a.n} title={a.title} close={close} />
+          <PlanAgentStep key={i} s={s} p={p} id={a.id} title={a.title} close={close} />
         ) : w ? (
           <li key={i} className={p.status}>
             <button
@@ -639,25 +639,17 @@ function waitKey(s: Session, step: string): string {
   return a ? askKey(a) : "";
 }
 
-function PlanAgentStep({ s, p, n, title, close }: { s: Session; p: PlanEntry; n: number; title: string; close: () => void }) {
-  const id = store.agentId(s.id, `child ${n}`);
+function PlanAgentStep({ s, p, id, title, close }: { s: Session; p: PlanEntry; id: string; title: string; close: () => void }) {
   const w = useWork(s.host, id, true);
   const word = workWord(w);
-  const who = `sub-agent ${n}` + (word ? ` · ${word}` : "");
-  // The conversation that ran the step's cost and context, from dun's
-  // _meta (internal/acp convert.go entryMeta); absent until it reports.
-  const dun = p._meta?.dun;
-  const figures: string[] = [];
-  if (typeof dun?.cost === "number" && Number.isFinite(dun.cost)) figures.push(usd(dun.cost, dun.currency ?? "USD", Math.abs(dun.cost) < 1 ? 2 : 0));
-  if (typeof dun?.context === "number" && dun.context > 0) figures.push(`ctx ${sig3(dun.context)}`);
-  const detail = figures.length ? ` · ${figures.join(" · ")}` : "";
+  const who = "child" + (word ? ` · ${word}` : "");
   return (
     <li className={p.status}>
       <button
         type="button"
         className="cPlanGo"
-        title={`Open sub-agent ${n}'s window`}
-        aria-label={`${title}: ${who}${detail}. Open its window`}
+        title="Open the child's window"
+        aria-label={`${title}: ${who}. Open its window`}
         onClick={() => {
           close();
           store.openAgent(s.host, id);
@@ -668,7 +660,6 @@ function PlanAgentStep({ s, p, n, title, close }: { s: Session; p: PlanEntry; n:
           <span>{title}</span>
           <span className={"cPlanWho" + (w.asking ? " ask" : "")}>
             <SubDot w={w} /> {who}
-            {detail}
           </span>
         </span>
       </button>

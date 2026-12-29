@@ -60,7 +60,6 @@ import { PlansWin } from "./plans/PlansWin";
 import { OverviewWin } from "./overview/OverviewWin";
 import { RecentWin } from "./nav/RecentWin";
 import { UsageWin } from "./usage/UsageWin";
-import { ChildTile } from "./agents/ChildTile";
 import { ToolWin } from "./tools/ToolWin";
 
 const EditorTile = lazy(() => import("./editor/EditorTile")); // CodeMirror loads with the first editor
@@ -436,8 +435,6 @@ export function Tile({ leaf, alone = false }: { leaf: wm.Leaf; alone?: boolean }
           <RecentWin key={win.id} section={win.section} />
         ) : win.kind === "usage" ? (
           <UsageWin key={win.id} host={win.host} />
-        ) : win.kind === "agent" ? (
-          <ChildTile key={win.id} win={win} />
         ) : win.kind === "tool" ? (
           <ToolWin key={win.id} win={win} />
         ) : (

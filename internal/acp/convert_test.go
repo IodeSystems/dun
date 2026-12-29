@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/iodesystems/dun/proto"
 )
@@ -28,11 +27,11 @@ func TestOpenNote_SkipsAskNode(t *testing.T) {
 // is left out of the entries and of /plan's text.
 func TestPlanEntries_SkipsAskNode(t *testing.T) {
 	ask := proto.PlanNode{ID: "1", Title: "Current ask: talk to me", Status: "doing", Details: "talk to me\n\n" + proto.AskTag}
-	if e := planEntries(&proto.Plan{Rows: []proto.PlanNode{ask}}, nil, time.Now()); e == nil || len(e) != 0 {
+	if e := planEntries(&proto.Plan{Rows: []proto.PlanNode{ask}}); e == nil || len(e) != 0 {
 		t.Fatalf("only the ask node: %#v, want an empty, non-nil list", e)
 	}
 	p := &proto.Plan{Total: 2, Rows: []proto.PlanNode{ask, {ID: "2", Title: "run the tests", Status: "todo"}}}
-	e := planEntries(p, nil, time.Now())
+	e := planEntries(p)
 	if len(e) != 1 || e[0].Content != "run the tests" {
 		t.Fatalf("entries: %#v", e)
 	}

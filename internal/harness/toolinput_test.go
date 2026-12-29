@@ -185,7 +185,7 @@ func Test_BashInTheChatCapsTheForegroundWait(t *testing.T) {
 	}
 	kid, _ := harness(t, func(c *Config) {
 		c.NonInteractive, c.StepOf, c.NoPlanAdvance = false, "20261228-100000#1", true
-		c.SessionFile = filepath.Join(t.TempDir(), "kid.jsonl")
+		c.SessionFile = testSessionFile(t, t.TempDir())
 	})
 	if g := kid.execGraceMax(); g != execGraceMax {
 		t.Fatalf("a step's child's cap: %s", g)
@@ -193,7 +193,7 @@ func Test_BashInTheChatCapsTheForegroundWait(t *testing.T) {
 	if d := bash(kid); strings.Contains(d, "The person waits on your turn") || !strings.Contains(d, "at most 300)") {
 		t.Fatalf("a step's child's bash: %s", d)
 	}
-	alone, _ := harness(t, func(c *Config) { c.SessionFile = filepath.Join(t.TempDir(), "alone.jsonl") })
+	alone, _ := harness(t, func(c *Config) { c.SessionFile = testSessionFile(t, t.TempDir()) })
 	if g := alone.execGraceMax(); g != execGraceMax {
 		t.Fatalf("a --non-interactive run's cap: %s", g)
 	}

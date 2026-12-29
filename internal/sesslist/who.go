@@ -3,18 +3,16 @@ package sesslist
 import (
 	"fmt"
 	"strings"
-	"time"
 
-	"github.com/iodesystems/dun/internal/numfmt"
 	"github.com/iodesystems/dun/internal/textfmt"
 	"github.com/iodesystems/dun/proto"
 )
 
-// /who's rows: this session, its sub-agents under it as a tree, every other
-// live session of this user, and the `dun msg` listeners. The TUI's /who
-// screen (internal/tui/whoview.go) lays its rows out with WhoSession,
-// WhoAgent and WhoListener; dund's /who (internal/dund/commands.go)
-// answers with WhoText, the same rows as text.
+// /who's rows: this session, the sessions it spawned under it as a tree
+// (SpawnedBy), every other live session of this user, and the `dun msg`
+// listeners. The TUI's /who screen (internal/tui/whoview.go) lays its rows
+// out with WhoSession and WhoListener; dund's /who
+// (internal/dund/commands.go) answers with WhoText, the same rows as text.
 
 // WhoSession is a session's head (its name, "(you)", the facts, the
 // task), the second line a narrow screen puts the facts and task on
@@ -62,7 +60,7 @@ func WhoSession(name string, p *proto.PeerSession, you, narrow bool) (head, sub,
 	return head, sub, b.String()
 }
 
-// WhoBranch is the tree's glyph before sub-agent i of n.
+// WhoBranch is the tree's glyph before child i of n.
 func WhoBranch(i, n int) string {
 	if i == n-1 {
 		return "└─ "
@@ -70,30 +68,9 @@ func WhoBranch(i, n int) string {
 	return "├─ "
 }
 
-// WhoAgent is a sub-agent's label ("#2 running 1m02s 1.2kt": its time
-// and tokens when it has any) and its detail: what it is doing, else what
-// it was asked, on one line.
-func WhoAgent(id int, state string, secs, tokens int, status, prompt string) (label, detail string) {
-	label = fmt.Sprintf("#%d %s", id, state)
-	if secs > 0 {
-		label += " " + numfmt.MinSec(secs)
-	}
-	if tokens > 0 {
-		label += " " + numfmt.KTok(tokens)
-	}
-	detail = status // what it is doing beats what it was asked
-	if detail == "" {
-		detail = prompt
-	}
-	return label, textfmt.OneLine(detail)
-}
-
-// WhoAgentLive: a sub-agent in this state is live (working or idle), as
-// /who counts them.
-func WhoAgentLive(state string) bool { return proto.AgentBusy(state) || state == "idle" }
-
-// WhoAgentCounts is "3 sub-agents (2 live)".
-func WhoAgentCounts(n, live int) string { return fmt.Sprintf("%d sub-agents (%d live)", n, live) }
+// WhoChildCounts is "3 sub-agents (2 busy)": its children are sessions
+// (dund's rows, SpawnedBy), busy as a session is.
+func WhoChildCounts(n, busy int) string { return fmt.Sprintf("%d sub-agents (%d busy)", n, busy) }
 
 // WhoOtherCounts is "4 other sessions · 1 listeners".
 func WhoOtherCounts(peers, listeners int) string {
@@ -108,32 +85,23 @@ func WhoListener(name string) (head, body string) {
 
 // WhoText is /who as text: who this is and the counts, then the rows as
 // the screen's wide heads. name is this session's (dund's name for it);
-// self its row (nil: not live); agents its sub-agents as the engine last
-// said them, at agentsAt (a working one's time counts on from there);
-// peers the other live sessions; listeners the `dun msg` names.
-func WhoText(name string, self *proto.PeerSession, agents []proto.AgentInfo, agentsAt time.Time,
-	peers []proto.PeerSession, listeners []string, now time.Time) string {
-	live := 0
-	for _, a := range agents {
-		if WhoAgentLive(a.State) {
-			live++
+// self its row (nil: not live); children the sessions it spawned
+// (SpawnedBy), under it as a tree; peers the other live sessions;
+// listeners the `dun msg` names.
+func WhoText(name string, self *proto.PeerSession, children, peers []proto.PeerSession, listeners []string) string {
+	busy := 0
+	for _, c := range children {
+		if c.State == proto.SessionBusy {
+			busy++
 		}
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "you are %s · %s · %s\n\n", name, WhoAgentCounts(len(agents), live), WhoOtherCounts(len(peers), len(listeners)))
+	fmt.Fprintf(&b, "you are %s · %s · %s\n\n", name, WhoChildCounts(len(children), busy), WhoOtherCounts(len(peers), len(listeners)))
 	head, _, _ := WhoSession(name, self, true, false)
 	b.WriteString(head + "\n")
-	for i, a := range agents {
-		secs := a.Seconds
-		if proto.AgentBusy(a.State) && !agentsAt.IsZero() && now.After(agentsAt) {
-			secs += int(now.Sub(agentsAt) / time.Second)
-		}
-		label, detail := WhoAgent(a.ID, a.State, secs, a.Tokens, a.Status, a.Prompt)
-		line := "  " + WhoBranch(i, len(agents)) + label
-		if detail != "" {
-			line += "  " + detail
-		}
-		b.WriteString(line + "\n")
+	for i := range children {
+		head, _, _ := WhoSession(children[i].Name, &children[i], false, false)
+		b.WriteString("  " + WhoBranch(i, len(children)) + head + "\n")
 	}
 	for i := range peers {
 		head, _, _ := WhoSession(peers[i].Name, &peers[i], false, false)

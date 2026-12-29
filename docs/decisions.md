@@ -14315,3 +14315,39 @@ spawner's engine, keyed there, minting `S.n`.
   engine's spawn queue (spawnQ, spawnGated), cutAgents, the isolation
   builder, the 6 waiting grant sites. Nothing makes a subAgent; its type
   and readers go in 6f and 6g.
+
+## 6f: a child is a row plus attach (2026-12-29)
+
+Increment 6f (docs/notes/coordinators-and-asks.md). Since 6e nothing
+starts an in-process child; its type, readers and views were dead.
+
+- **One list of children: dund's rows.** `dunctl agent ls`, `session
+  show`, `session parent`, the TUI's /who and the desk read the rows
+  whose `spawned_by` is the session (`proto.PeerSession.SpawnedBy`).
+  `dunctl sessions` lists roots only.
+- **The root's summary is `dunctl q <root>?depth=all`** (Carl: "We
+  frequently want to talk to a root session about what's going on in the
+  whole system"). No new command: each session node carries its run
+  (queued, busy, asking, idle, done, stopped), its work (step, subject,
+  brief), its open asks, its spend and its last report's first line
+  (`proto.SessionFacts`). The report line is in dund's memory, cleared
+  by a dund restart.
+- **Legacy reads, two.** dund opens an older engine's `S.n` child
+  read-only (`errLegacyChild`) and drops events tagged with a child's
+  id; it still reads an older engine's agents event's busy list, so an
+  upgrade or move waits for those children (rollback, handoff).
+- **The wire stays one release.** Agents, AgentEntry, AgentJobs,
+  AgentInfo, Ready.HostsAgents, StopAllResult.Agents, JobInfo.Step stay
+  in proto, unread and unwritten, until 6g.
+- **Lost:** `agent stop --child N` and `stop-all` with `agent N` refuse
+  (no child runs in the engine); Stop all stops no spawned child (open:
+  list and stop by `spawned_by`); the TUI's descended child view and
+  agent rows; the desk's child tile (a saved one reopens as the session
+  `<owner>.<N>`); ACP plan meta's child, title, cost and context (now
+  `session`); the "its owner is told" aside for a message to a child.
+- **Kept the cap for a step's child:** a step's child (`--step-of`) is
+  not "in the chat", so its foreground wait cap is 5 min, as before 6d.
+- Deleted: subAgent, AgentWatch, ChildHost, ChildSpend, cmd/dun
+  childhost.go, dund hosted.go's hosting, internal/acp childview.go,
+  `_dun/agent`, the desk's ChildTile and child.ts, the TUI's agent scope,
+  the engine's OnAgents/OnAgentEntry/OnAgentJobs, the isolation record.

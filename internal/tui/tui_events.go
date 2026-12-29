@@ -72,36 +72,9 @@ func (m *tuiModel) noteServers(ev evMsg) {
 	}
 }
 
-// handleEvent applies one engine event. Inside a child's scope the root's
-// events still belong to the root's conversation: it is put back on the
-// model for them and stashed again after, so nothing it receives is lost and
-// none of it lands in the child's view. A question needs the screen, so it
-// leaves the scope first.
+// handleEvent applies one engine event.
 func (m tuiModel) handleEvent(ev evMsg) tuiModel {
-	ev = cleanEvent(ev)
-	if m.scopeAgent == 0 {
-		return m.applyEvent(ev)
-	}
-	switch ev["type"] {
-	case "agents", "jobs", "agent_history", "agent_entry", "agent_told":
-		return m.applyEvent(ev)
-	case "ask", "mount":
-		m.leaveAgentScope()
-		return m.applyEvent(ev)
-	}
-	child := m.takeView()
-	m.putView(m.rootView)
-	m = m.applyEvent(ev)
-	if m.scopeAgent == 0 { // the event ended the scope (a reset, an exit)
-		return m
-	}
-	m.rootView = m.takeView()
-	m.putView(child)
-	if ev["type"] == "ready" {
-		// A restarted engine: the watch went with the old one.
-		m.proc.agentCmd(m.scopeAgent, "view", "")
-	}
-	return m
+	return m.applyEvent(cleanEvent(ev))
 }
 func (m tuiModel) applyEvent(ev evMsg) tuiModel {
 	if _, ok := ev["round"].(float64); ok {
@@ -436,9 +409,6 @@ func (m tuiModel) applyEvent(ev evMsg) tuiModel {
 		}
 	case "message":
 		// tokens already streamed the reply; nothing to add.
-	case "agents":
-		m.agents = keepChanged(m.agents, agentRowsFromEvent(ev))
-		m.syncWho()
 	case "job_usage":
 		// What an open job view asked for (jobview.go): dund's sample of the
 		// job's processes.
@@ -451,39 +421,6 @@ func (m tuiModel) applyEvent(ev evMsg) tuiModel {
 		}
 	case "jobs":
 		m.jobs = jobRowsFromEvent(ev)
-	case "agent_history":
-		// A child's scrollback, pulled on demand. Ignored unless it is the
-		// child currently on screen: a late reply for a scope we have already
-		// left would paste someone else's conversation over this one.
-		if num(ev["agent"]) == m.scopeAgent && m.scopeAgent != 0 {
-			m.convo, m.cur = nil, ""
-			m.dropHold()
-			if p := str(ev["prompt"]); p != "" {
-				m.task = p
-			}
-			items, _ := ev["items"].([]any)
-			// Not replay: no resume marker, and the last run stays open, since
-			// a child at work gets its call's result as the next agent_entry.
-			m.replayItems(items)
-			m.refresh()
-		}
-	case "agent_entry":
-		// The watched child's new transcript entries, live. Only for the child
-		// on screen, for the same reason as agent_history.
-		if num(ev["agent"]) == m.scopeAgent && m.scopeAgent != 0 {
-			items, _ := ev["items"].([]any)
-			m.replayLive(items)
-		}
-	case "agent_told":
-		// The ack says nothing the child's view does not, and it came first:
-		// the told message reaches the transcript (agent_entry) only once the
-		// child takes it, so "↳ Told agent" sat above what was told. Shown:
-		// a refusal (the child is stopped), and "Queued for agent" — a
-		// working child reads it at its next step, and until then this note
-		// is all that says it went anywhere.
-		if msg := str(ev["message"]); msg != "" && !strings.HasPrefix(msg, "Told agent") {
-			m.append(stNote.Render("↳ " + textfmt.OneLine(msg)))
-		}
 	case "notification":
 		switch str(ev["kind"]) {
 		case "docs":
@@ -955,7 +892,7 @@ func (m tuiModel) applyEvent(ev evMsg) tuiModel {
 			quiet := sev["replayed"] == true && sev["type"] != "turn_state"
 			n := len(m.convo)
 			m = m.handleEvent(evMsg(sev))
-			if quiet && m.scopeAgent == 0 && len(m.convo) > n {
+			if quiet && len(m.convo) > n {
 				m.convo = m.convo[:n]
 			}
 		}

@@ -11,7 +11,6 @@ import (
 	"charm.land/lipgloss/v2"
 
 	"github.com/iodesystems/dun/internal/textfmt"
-	"github.com/iodesystems/dun/proto"
 )
 
 // /plan in the TUI: a screen (panes.go) with a status pane (how much is done,
@@ -200,8 +199,7 @@ func (v *planView) layout() (live, done []planDisp, units int) {
 
 // planLive is what /plan needs to know of the agents to colour and move it.
 type planLive struct {
-	agents       map[int]string // child id → state
-	busy, asking bool           // the main agent: a turn runs; it asks you
+	busy, asking bool // the main agent: a turn runs; it asks you
 	phase        int
 }
 
@@ -458,19 +456,10 @@ func planAgentOf(owner string) (int, bool) {
 // which agent; motion says what it is doing (USER 2026-11-05).
 func (v *planView) motion(r planRow) (mark string, style *lipgloss.Style, tag string) {
 	mark = planMark(r.status)
-	open := r.status == "todo" || r.status == "doing"
 	if n, ok := planAgentOf(r.owner); ok {
+		// An older engine's in-process child: none runs since 6e.
 		st := planOwnerColors[(n-1+len(planOwnerColors))%len(planOwnerColors)]
-		state := v.live.agents[n]
-		if state == "" {
-			state = "gone"
-		}
-		tag = fmt.Sprintf("agent %d %s", n, state)
-		if proto.AgentBusy(state) && open {
-			mark, v.animating = planSpin[v.live.phase%len(planSpin)], true
-			tag = fmt.Sprintf("agent %d working", n)
-		}
-		return mark, &st, tag
+		return mark, &st, fmt.Sprintf("agent %d gone", n)
 	}
 	if r.status != "doing" {
 		return mark, nil, ""
@@ -635,24 +624,12 @@ func (planListPane) key(m *tuiModel, msg tea.KeyPressMsg) bool {
 	return m.pg.key(k)
 }
 
-// planDive goes from a node into the session working it: a child's
-// conversation (as the activity strip's descent does), or the main one for a
-// node the main agent is working now. False when nobody is: enter then opens
-// the node's details.
+// planDive goes from a node into the main conversation, for a node the main
+// agent is working now. False when it is not: enter then opens the node's
+// details. A spawned child's node is its own session's.
 func (m *tuiModel) planDive(r planRow) bool {
-	if n, ok := planAgentOf(r.owner); ok {
-		if m.agentByID(n) == nil {
-			return false
-		}
-		m.popScreen()
-		m.enterAgentScope(n)
-		return true
-	}
 	if r.status == "doing" && (m.busy || m.asking || m.askParked) {
 		m.popScreen()
-		if m.scopeAgent != 0 {
-			m.leaveAgentScope()
-		}
 		return true
 	}
 	return false
@@ -729,13 +706,9 @@ func (v *planView) keepPlace(p *pager, before []string) {
 	p.open = open
 }
 
-// planLiveNow is the agents' state for /plan.
+// planLiveNow is the main agent's state for /plan.
 func (m tuiModel) planLiveNow() planLive {
-	l := planLive{agents: map[int]string{}, busy: m.busy, asking: m.asking || m.askParked, phase: m.pulse}
-	for _, a := range m.agents {
-		l.agents[a.id] = a.state
-	}
-	return l
+	return planLive{busy: m.busy, asking: m.asking || m.askParked, phase: m.pulse}
 }
 
 // planAnimates is whether /plan has a row in motion: the pulse runs for it.

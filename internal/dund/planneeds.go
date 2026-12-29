@@ -166,8 +166,8 @@ func (s *Service) query(from *session, addr string) (proto.QueryResult, error) {
 }
 
 // sessionTree is the session hierarchy a query reads (plansvc.QueryTree):
-// each session's SpawnedBy (session.spawner), a hosted sub-agent's too.
-// A legacy <parent>.<n> id is found as any is (Get, getHosted).
+// each session's SpawnedBy (session.spawner). A legacy <parent>.<n> id
+// is found as any is (Get, getHosted); no row lists it.
 // sessionTree implements plansvc.QueryTree; query_test.go drives the real type.
 var _ plansvc.QueryTree = (*sessionTree)(nil)
 
@@ -184,21 +184,74 @@ func (t sessionTree) Up(id string) (string, bool) {
 	return ses.spawner(), true
 }
 
-// Kids are the sessions whose SpawnedBy is id, by registry session in id
-// order: the session itself, then the hosted rows its summary last took.
+// Facts are id's facts now (sessionFacts); Run "gone" when dund keeps no
+// such session.
+func (t sessionTree) Facts(id string) proto.SessionFacts {
+	ses, err := t.s.Get(t.principal, id)
+	if err != nil {
+		return proto.SessionFacts{Run: "gone"}
+	}
+	return t.s.sessionFacts(ses)
+}
+
+// sessionFacts are ses's state, its work, the open asks it raised, its
+// spend and its last report's first line (proto.SessionFacts): what dunctl
+// q <root>?depth=all says of each session in a tree (6f). Read from the
+// session as it is now; nothing is stored for it.
+func (s *Service) sessionFacts(ses *session) proto.SessionFacts {
+	ses.mu.Lock()
+	running := ses.running
+	ses.mu.Unlock()
+	var f proto.SessionFacts
+	ses.actMu.Lock()
+	child, asking, inTurn := ses.child, ses.asking, ses.inTurn
+	if ses.spend.Spent != nil {
+		v := *ses.spend.Spent
+		f.Spent = &v
+	}
+	f.Report = ses.lastReport
+	ended := child != nil && child.Ended
+	if child != nil {
+		switch {
+		case child.Step != "":
+			f.Work = "step " + child.Step
+		case child.Subject != "":
+			f.Work = "subject " + child.Subject
+		default:
+			f.Work = "brief"
+		}
+	}
+	ses.actMu.Unlock()
+	switch {
+	case ended:
+		f.Run = "done"
+	case !running && s.planQueued(ses.id):
+		f.Run = proto.StateQueued
+	case !running:
+		f.Run = "stopped"
+	case asking:
+		f.Run = proto.SessionAsking
+	case inTurn:
+		f.Run = proto.SessionBusy
+	default:
+		f.Run = proto.SessionIdle
+	}
+	if s.asks != nil {
+		for _, r := range s.asks.All() {
+			if r.Owner == ses.owner && r.Session == ses.id {
+				f.Asks = append(f.Asks, "ask:"+r.ID+" "+clipLine(r.Question, 120))
+			}
+		}
+	}
+	return f
+}
+
+// Kids are the sessions whose SpawnedBy is id, in registry order.
 func (t sessionTree) Kids(id string) []string {
 	var out []string
 	for _, ses := range t.s.all() {
-		if !ses.isMember(t.principal) {
-			continue
-		}
-		if ses.spawner() == id {
+		if ses.isMember(t.principal) && ses.spawner() == id {
 			out = append(out, ses.id)
-		}
-		for _, k := range ses.lastKids() {
-			if k.SpawnedBy == id {
-				out = append(out, k.ID)
-			}
 		}
 	}
 	return out

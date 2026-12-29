@@ -2426,13 +2426,14 @@ func withActivity(t *testing.T) tuiModel {
 	nm, _ := m.Update(tea.WindowSizeMsg{Width: 100, Height: 24})
 	m = nm.(tuiModel)
 	m = m.feed(evMsg{"type": "ready", "tools": []any{"eval"}})
-	m = m.feed(evMsg{"type": "agents", "agents": []any{
-		map[string]any{"id": 1.0, "state": "running", "prompt": "read the build log", "tokens": 6500.0, "seconds": 122.0},
-		map[string]any{"id": 2.0, "state": "idle", "prompt": "count matches", "tokens": 900.0, "seconds": 41.0},
-	}})
+	now := time.Now()
 	m = m.feed(evMsg{"type": "jobs", "jobs": []any{
+		map[string]any{"id": 1.0, "command": "make lint", "state": "running",
+			"started": float64(now.Add(-2 * time.Minute).Unix()), "log": "/tmp/job-1.log"},
+		map[string]any{"id": 2.0, "command": "grep -c TODO", "state": "ok",
+			"started": float64(now.Add(-time.Hour).Unix()), "ended": float64(now.Add(-50 * time.Minute).Unix()), "log": "/tmp/job-2.log"},
 		map[string]any{"id": 3.0, "command": "go test -race ./...", "state": "running",
-			"started": float64(time.Now().Add(-time.Minute).Unix()), "log": "/tmp/job-3.log"},
+			"started": float64(now.Add(-time.Minute).Unix()), "log": "/tmp/job-3.log"},
 	}})
 	return m
 }
@@ -2457,7 +2458,7 @@ func TestActivity_EmptyZoneIsSkippedEntirely(t *testing.T) {
 	}
 }
 
-// Collapsed it costs ONE line no matter how many children exist — that is what
+// Collapsed it costs ONE line no matter how many jobs exist — that is what
 // makes it affordable to always show.
 func TestActivity_CollapsedIsOneLineWithTheAffordance(t *testing.T) {
 	m := withActivity(t)
@@ -2468,7 +2469,7 @@ func TestActivity_CollapsedIsOneLineWithTheAffordance(t *testing.T) {
 	if !strings.Contains(v, "▸") {
 		t.Errorf("the collapsed line must carry the descend affordance: %q", v)
 	}
-	if !strings.Contains(v, "#1") || !strings.Contains(v, "job 3") {
+	if !strings.Contains(v, "job 1") || !strings.Contains(v, "job 3") {
 		t.Errorf("every row should appear in the summary: %q", v)
 	}
 }
@@ -2490,10 +2491,10 @@ func TestActivity_TabOpensTheTableWithAHighlight(t *testing.T) {
 		t.Errorf("the table should show a row per item with the cursor on one:\n%s", v)
 	}
 
-	// Most recent first: the two running rows, then idle agent #2.
+	// Most recent first: the two running rows, then finished job 2.
 	m = key(m, kDown)
 	if sel := m.actSelected(); sel == nil || sel.key != (actKey{id: 3}) {
-		t.Errorf("down should move to the running job, got %+v", sel)
+		t.Errorf("down should move to the other running job, got %+v", sel)
 	}
 	m = key(m, kLeft)
 	if m.focus != focusActivity || m.actLevel != actList {
@@ -2519,10 +2520,11 @@ func TestActivity_SelectionSurvivesANewRow(t *testing.T) {
 	m.focus, m.actLevel = focusActivity, actList
 	m.actSel = actKey{id: 3} // the job
 
-	m = m.feed(evMsg{"type": "agents", "agents": []any{
-		map[string]any{"id": 1.0, "state": "running", "prompt": "a"},
-		map[string]any{"id": 2.0, "state": "idle", "prompt": "b"},
-		map[string]any{"id": 9.0, "state": "running", "prompt": "brand new"},
+	m = m.feed(evMsg{"type": "jobs", "jobs": []any{
+		map[string]any{"id": 1.0, "command": "a", "state": "running"},
+		map[string]any{"id": 2.0, "command": "b", "state": "ok"},
+		map[string]any{"id": 3.0, "command": "go test -race ./...", "state": "running"},
+		map[string]any{"id": 9.0, "command": "brand new", "state": "running"},
 	}})
 	sel := m.actSelected()
 	if sel == nil || sel.key != (actKey{id: 3}) {
@@ -2530,64 +2532,9 @@ func TestActivity_SelectionSurvivesANewRow(t *testing.T) {
 	}
 }
 
-// Descending into an agent is a scope switch: the conversation and the task
-// line become that child's, and the strip becomes the way back.
-func TestActivity_AgentScopeSwapsTheConversation(t *testing.T) {
-	m := withActivity(t)
-	m = typeStr(m, "the root task")
-	m = key(m, kEnter)
-	rootLen := len(m.convo)
-
-	m.focus, m.actLevel = focusActivity, actList
-	m.actSel = actKey{agent: true, id: 1}
-	m = key(m, tea.KeyPressMsg{Code: tea.KeyRight})
-
-	if m.scopeAgent != 1 {
-		t.Fatalf("right on an agent row should enter its scope, got %d", m.scopeAgent)
-	}
-	if len(m.convo) != 0 {
-		t.Errorf("the child's conversation starts empty until its history arrives, got %d", len(m.convo))
-	}
-	if m.task != "read the build log" {
-		t.Errorf("the task line should become the child's prompt, got %q", m.task)
-	}
-	if v := m.activityView(); !strings.Contains(v, "esc back") {
-		t.Errorf("agent scope must offer the way back: %q", v)
-	}
-
-	// The child's scrollback arrives, and only for the scope on screen.
-	m = m.feed(evMsg{"type": "agent_history", "agent": 7.0, "items": []any{
-		map[string]any{"kind": "user", "content": "someone else's conversation"},
-	}})
-	if len(m.convo) != 0 {
-		t.Error("history for another agent must not paste into this scope")
-	}
-	m = m.feed(evMsg{"type": "agent_history", "agent": 1.0, "items": []any{
-		map[string]any{"kind": "user", "content": "read the build log"},
-		map[string]any{"kind": "assistant", "content": "137 failures"},
-	}})
-	// Assert on one word: glamour styles each word separately, so escape codes
-	// sit between them in the rendered text.
-	if !strings.Contains(convoText(m), "137") {
-		t.Errorf("the child's conversation should be on screen: %s", convoText(m))
-	}
-
-	// Leaving restores the root conversation exactly.
-	m.focus, m.actLevel = focusActivity, actList
-	m.actSel = parentKey
-	m = key(m, tea.KeyPressMsg{Code: tea.KeyRight})
-	if m.scopeAgent != 0 {
-		t.Fatal("descending into the parent row should leave agent scope")
-	}
-	if len(m.convo) != rootLen || m.task != "the root task" {
-		t.Errorf("the root conversation and task must come back: %d entries, task %q", len(m.convo), m.task)
-	}
-}
-
 // m.task is the last thing the human ASKED for. It no longer has a line of its
 // own — it read as a second, broken scroll indicator sitting under the real one
-// — but it is still tracked, both for the agent-scoping swap above and for
-// whatever displays it next.
+// — but it is still tracked, for whatever displays it next.
 func TestActivity_TaskTracksTheLastUserMessage(t *testing.T) {
 	m := withActivity(t)
 	if m.task != "" {
@@ -2667,8 +2614,8 @@ func TestFocus_ArrowsStopAtEveryEdge(t *testing.T) {
 	for range 5 {
 		stay(focusActivity, "↓ to the last row", kDown)
 	}
-	if sel := m.actSelected(); sel == nil || sel.key != (actKey{agent: true, id: 2}) {
-		t.Fatalf("↓ should stop on the last row (idle agent #2), got %+v", sel)
+	if sel := m.actSelected(); sel == nil || sel.key != (actKey{id: 2}) {
+		t.Fatalf("↓ should stop on the last row (finished job 2), got %+v", sel)
 	}
 	m = key(m, kTab)
 	if m.focus != focusInput {
@@ -3728,8 +3675,8 @@ func TestVtui_ViewFitsTerminal(t *testing.T) {
 		// The activity strip is what still takes a row off the top, now that the
 		// task line — the original overdraw — is gone.
 		{"activity strip", func(v *vtui) {
-			v.event(map[string]any{"type": "agents", "agents": []any{
-				map[string]any{"n": 1.0, "state": "running", "prompt": "dig"},
+			v.event(map[string]any{"type": "jobs", "jobs": []any{
+				map[string]any{"id": 1.0, "state": "running", "command": "dig"},
 			}})
 		}},
 	} {
@@ -4053,96 +4000,8 @@ func TestVtui_MarkdownReflowsOnResizeFocused(t *testing.T) {
 	}
 }
 
-// enterAgentScopeByKeys descends into a child using only the keys a person
-// presses — the existing scope test sets focus and actSel by hand, which
-// proves leaveAgentScope works but not that anyone can reach it.
-func enterAgentScopeByKeys(t *testing.T) tuiModel {
-	t.Helper()
-	m := withActivity(t)
-	m = typeStr(m, "the root task")
-	m = key(m, kEnter)
-	m = key(m, kTab) // input → convo
-	m = key(m, kTab) // convo → activity
-	if m.focus != focusActivity {
-		t.Fatalf("tab twice should reach the activity zone, focus=%d", m.focus)
-	}
-	m = key(m, kRight) // focus opened the table: descend into the selected agent
-	if m.scopeAgent == 0 {
-		t.Fatal("could not enter agent scope with keys")
-	}
-	return m
-}
-
-// You must be able to get back out of a child, by the keys the screen names.
-// Descending left the user in a conversation with no exit: ← only cycled focus
-// round and round, and esc — the other thing anyone tries — QUIT dun.
-func TestActivity_LeavingAgentScope(t *testing.T) {
-	for _, tc := range []struct {
-		name string
-		k    tea.KeyPressMsg
-	}{
-		{"left", tea.KeyPressMsg{Code: tea.KeyLeft}},
-		{"esc", kEsc},
-	} {
-		t.Run("from the input, "+tc.name, func(t *testing.T) {
-			m := enterAgentScopeByKeys(t)
-			m = key(m, tc.k)
-			if m.scopeAgent != 0 {
-				t.Errorf("%s did not leave agent scope", tc.name)
-			}
-			if m.quitting {
-				t.Errorf("%s quit dun instead of leaving the child", tc.name)
-			}
-			if m.task != "the root task" {
-				t.Errorf("the root conversation did not come back: task %q", m.task)
-			}
-		})
-	}
-
-	// From the conversation, ← still closes open blocks first; it only leaves
-	// the scope once there is nothing left to ascend inside it.
-	t.Run("from the conversation, left", func(t *testing.T) {
-		m := enterAgentScopeByKeys(t)
-		m = key(m, kTab) // input → convo
-		if m.focus != focusConvo {
-			t.Fatalf("focus=%d, want the conversation", m.focus)
-		}
-		m = key(m, tea.KeyPressMsg{Code: tea.KeyLeft})
-		if m.scopeAgent != 0 {
-			t.Error("← from the child's conversation did not go back to the session")
-		}
-	})
-
-	// And the strip's own way back still works, and says how to do it.
-	t.Run("via the activity strip", func(t *testing.T) {
-		m := enterAgentScopeByKeys(t)
-		m = key(m, kTab)
-		m = key(m, kTab)
-		m = key(m, kRight) // descend into "parent" (focus opened the strip)
-		if m.scopeAgent != 0 {
-			t.Error("the strip's parent row did not leave agent scope")
-		}
-	})
-
-	// ← in the strip, inside a scope, is the same level out as from the
-	// conversation: it leaves the child, and is not a zone move.
-	t.Run("via the activity strip, left", func(t *testing.T) {
-		m := enterAgentScopeByKeys(t)
-		m = key(m, kTab)
-		m = key(m, kTab)
-		if m.focus != focusActivity {
-			t.Fatalf("focus=%d, want the strip", m.focus)
-		}
-		m = key(m, tea.KeyPressMsg{Code: tea.KeyLeft})
-		if m.scopeAgent != 0 {
-			t.Error("← in the strip did not leave agent scope")
-		}
-	})
-}
-
-// esc outside agent scope has no level left to leave: it says how to exit
-// rather than exiting.
-func TestTUI_EscOutsideAgentScopeSaysHowToExit(t *testing.T) {
+// esc with no level left to leave says how to exit rather than exiting.
+func TestTUI_EscSaysHowToExit(t *testing.T) {
 	m := withActivity(t)
 	m = key(m, kEsc)
 	if m.quitting || !strings.Contains(m.flashText, "to exit: /exit (ctrl+c quits, the session runs on)") {

@@ -170,12 +170,6 @@ func (h *Harness) proposeHandler(srv *ctl.Server) {
 			return text(out), nil
 		}
 		o := plansvc.ProposeOpts{Artifacts: as, Use: p.Use, Why: p.Why, TLDR: p.TLDR, Risks: p.Risks}
-		if out, ok, err := ch.proposeLauncher(o); ok {
-			if err != nil {
-				return nil, err
-			}
-			return text(out), nil
-		}
 		got, err := ch.propose(ctx, o)
 		if err != nil {
 			return nil, err

@@ -277,12 +277,6 @@ func (m tuiModel) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.refresh()
 				return m, textinput.Blink
 			}
-			// Agent scope is the outermost thing esc can be inside. Quitting dun
-			// from within a child's conversation is not "one level out" by any
-			// reading, and it was what esc did.
-			if m.scopeAgent != 0 {
-				return m, m.backOutOfAgent()
-			}
 			// Nothing else wanted it, and a turn runs: esc stops the turn.
 			if m.turnRunning() {
 				return m.interrupt()
@@ -445,7 +439,7 @@ func (m tuiModel) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if m.engineRestarting {
 				return m.refuseRestartSend(v, m.input.Images()), nil
 			}
-			if m.starting && m.scopeAgent == 0 {
+			if m.starting {
 				return m.keepUntilReady(v, m.input.Images()), nil
 			}
 			return m.sendUserImages(v, m.input.Images()), nil
@@ -648,25 +642,12 @@ func (m tuiModel) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					m.refresh()
 					return m, nil
 				}
-				// Out of levels inside this conversation: if the conversation is a
-				// CHILD's, the next level out is the session itself. That is what
-				// the status bar promises, and until now nothing delivered it.
-				if m.scopeAgent != 0 {
-					return m, m.backOutOfAgent()
-				}
 				// Nothing to ascend out of: the edge. ← stops here rather than
 				// moving to another zone (USER 2026-10-23, see the → case).
 				return m, nil
 			}
-			// focusInput: left at the FRONT of the input, in a child's scope,
-			// goes back to the session — scope is where the user lands on
-			// descending, so it is where they press ← to undo it. That is a
-			// level of the conversation, not a zone: the keys stay in the input.
-			// Outside a scope the front of the input is an edge and ← stops.
+			// focusInput: the front of the input is an edge and ← stops.
 			if m.input.Position() == 0 {
-				if m.scopeAgent != 0 {
-					return m, m.backOutOfAgent()
-				}
 				return m, nil
 			}
 			m.input = m.input.HandleKey(msg)
@@ -1388,26 +1369,6 @@ func (m tuiModel) sendUserImages(v string, imgs []proto.Image) tuiModel {
 	}
 	if m.engineRestarting {
 		return m.refuseRestartSend(v, imgs)
-	}
-	// In agent scope the input steers that CHILD instead of the session. Same
-	// gesture the parent's agent({id:N, tell:}) makes, same code path in the
-	// engine — there is one definition of what telling a child means.
-	if m.scopeAgent != 0 {
-		// Working or not, the child takes it, images too, through the gate
-		// the session's input goes through (harness/turngate.go): a working
-		// one queues it for its next step, as the session does a message
-		// typed mid-turn, and agent_told says so.
-		m.history = append(m.history, v)
-		m.histIdx = len(m.history)
-		m.input.Reset()
-		// Not echoed here: the child's transcript takes it, and its
-		// agent_entry shows it, on every client watching.
-		if !m.proc.agentTell(m.scopeAgent, v, imgs) {
-			m.append(StErr.Render("no engine right now — not sent"))
-		}
-		m.scrollPinned = true
-		m.refresh()
-		return m
 	}
 	m.history = append(m.history, v)
 	m.histIdx = len(m.history)

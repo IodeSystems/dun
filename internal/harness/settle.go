@@ -229,10 +229,8 @@ func (h *Harness) settleOpen() string {
 				if k := h.kidOn(n.ID); k != nil && k.running {
 					continue // a step's child works it (stepchild.go)
 				}
-			} else if k, _, ok := planChildNum(n.Owner); ok {
-				if h.settleChildWorks(k) {
-					continue
-				}
+			} else if _, _, ok := planChildNum(n.Owner); ok {
+				// An older engine's in-process child: it runs no more.
 			} else {
 				if jobs < 0 {
 					jobs = len(h.RunningJobs())
@@ -262,16 +260,6 @@ func (h *Harness) settleOpen() string {
 		parts = append(parts, fmt.Sprintf("%d report(s) not read yet", unread))
 	}
 	return strings.Join(parts, "; ")
-}
-
-// settleChildWorks: in-process child k runs.
-func (h *Harness) settleChildWorks(k int) bool {
-	if sa := h.agentByID(k); sa != nil {
-		if st, _, _, _ := sa.snapshot(); st == agentRunning {
-			return true
-		}
-	}
-	return false
 }
 
 // settleStartLocked (re)starts the timer. s.mu is held.

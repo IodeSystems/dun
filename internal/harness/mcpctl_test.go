@@ -500,7 +500,7 @@ func TestMCP_Scope(t *testing.T) {
 	// A spawned child whose grant names no server (dund's --mcp-servers).
 	child, _ := mcpxHarness(t, func(c *Config) {
 		c.MCPServers = []string{}
-		c.SessionFile = filepath.Join(t.TempDir(), "child.jsonl")
+		c.SessionFile = testSessionFile(t, t.TempDir())
 	})
 	childPerson, err := ctl.ReadPersonToken(child.SessionID(), DunHome())
 	if err != nil {

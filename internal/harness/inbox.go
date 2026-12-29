@@ -141,16 +141,3 @@ func (h *Harness) ServiceNotice(text string) { h.tell(text, true, false) }
 // informational notices wait for the next turn. A running turn still reads
 // it at its next boundary.
 func (h *Harness) ServiceNoticeQuiet(text string) { h.tell(text, false, false) }
-
-// wakeQueued reports whether the inbox holds what a loop that would settle
-// must run a turn for: the person's message, or a notice that needs action.
-func (h *Harness) wakeQueued() bool {
-	h.noteMu.Lock()
-	defer h.noteMu.Unlock()
-	for _, q := range h.queue {
-		if q.kind == queuedUser || q.kind == queuedNotice {
-			return true
-		}
-	}
-	return false
-}

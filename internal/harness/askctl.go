@@ -427,14 +427,8 @@ func (h *Harness) askHandler(srv *ctl.Server) {
 				return nil, err
 			}
 			return text(out), nil
-		case c.Role != ctl.RoleChild || ch.self == nil:
-			return nil, errors.New("dunctl ask is the model's question, from a session's bash")
 		}
-		out, _, err := ch.askLauncher(p)
-		if err != nil {
-			return nil, err
-		}
-		return text(out), nil
+		return nil, errors.New("dunctl ask is the model's question, from a session's bash")
 	})
 }
 

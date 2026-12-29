@@ -124,6 +124,17 @@ in-process child. Each came back without one:
 - TestSession_ShowParentSessions (sessionctl_test.go): the root's show,
   "No parent", `dunctl sessions`. A spawned child's parent: 6f.
 
+## 6f: the readers deleted (2026-12-29)
+
+subAgent, h.agents and their readers went (docs/notes/
+coordinators-and-asks.md "6f views"). The 87 delete sites' readers of
+h.agents (agent ls, setJobWait, the agents event, stop-all's children,
+the fold's in-flight list, the turn stats' count, the plan's child
+release) are gone; `agent ls`, `session show`, `session parent` read
+dund's rows by `spawned_by` (sessionctl.go childRows). Left for 6g:
+isChild() (66 sites, each false: only tests set Config.Parent),
+Config.Parent, AgentID.
+
 ## MCP per child, measured
 
 The question: which server is the review's ~12 MB per spawned child with

@@ -133,18 +133,6 @@ func (c *toolCur) setShown(id, text string) {
 	}
 }
 
-// agentOf is the sub-agent call id started or acted on, or 0.
-func (c *toolCur) agentOf(id string) int {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	for _, f := range c.frames {
-		if f.id == id {
-			return f.agent
-		}
-	}
-	return 0
-}
-
 // noteShown appends text to the result the model reads and to call id's
 // shown result together, so what the model saw rides into the
 // tool_result event and the record (dun.jsonl) keeps it. When no

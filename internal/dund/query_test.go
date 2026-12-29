@@ -2,12 +2,14 @@ package dund
 
 import (
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/iodesystems/agentkit/taskgraph"
 
 	"github.com/iodesystems/dun/internal/planfile"
+	"github.com/iodesystems/dun/internal/plansvc"
 	"github.com/iodesystems/dun/proto"
 )
 
@@ -50,9 +52,9 @@ func TestQuery_AskStepsAndNeeds(t *testing.T) {
 }
 
 // dunctl q's hierarchy (6a): the chain up from SpawnedBy, as the header,
-// for a grandchild; depth=all lists a coordinator's descendants: a spawned
-// child, its own child, and a legacy in-process child (<C>.2), found as
-// any session is.
+// for a grandchild; depth=all lists a coordinator's descendants, a
+// spawned child and its own child, each with its facts (6f): its run, its
+// work, its open asks, its spend and its last report.
 func TestQuery_ChainAndDescendants(t *testing.T) {
 	svc, _, c := planSvc(t)
 	spawn := func(by string) string {
@@ -68,26 +70,28 @@ func TestQuery_ChainAndDescendants(t *testing.T) {
 	}
 	o := spawn(c.id)
 	g := spawn(o)
-	if err := svc.Send(alice, c.id, proto.NewCommand("", &proto.User{Content: "agent"})); err != nil { // its sub-agent 2
-		t.Fatal(err)
-	}
-	legacy := c.id + ".2"
-	waitFor(t, func() bool {
-		for _, r := range svc.List(alice) {
-			if r.ID == legacy {
-				return true
-			}
-		}
-		return false
-	})
+	// o works step 1 of c's plan, spent $0.40, reported, and asks.
+	oses, _ := svc.Get(alice, o)
+	spent := 0.4
+	oses.actMu.Lock()
+	oses.child = &childRec{Step: c.id + "#1"}
+	oses.spend.Spent = &spent
+	oses.actMu.Unlock()
+	svc.settleReport(oses, c.id, "the parser is in\nmore", nil)
+	ask := svc.asks.Put(alice, proto.StepAsk{Session: o, Question: "which port?"})
+	// g is a brief's child, ended.
+	gs, _ := svc.Get(alice, g)
+	gs.actMu.Lock()
+	gs.child = &childRec{Ended: true}
+	gs.actMu.Unlock()
 
 	// The real sessionTree (plansvc.QueryTree) the query reads: Up and Kids.
 	tree := sessionTree{svc, alice}
 	if up, ok := tree.Up(g); !ok || up != o {
 		t.Fatalf("sessionTree.Up(grandchild) = %q, %v; want %q", up, ok, o)
 	}
-	if kids := tree.Kids(c.id); !slices.Contains(kids, o) || !slices.Contains(kids, legacy) {
-		t.Fatalf("sessionTree.Kids(root) = %v; want %s and %s", kids, o, legacy)
+	if kids := tree.Kids(c.id); !slices.Equal(kids, []string{o}) {
+		t.Fatalf("sessionTree.Kids(root) = %v; want %s", kids, o)
 	}
 
 	rep := svc.peerOp(c, nil, proto.PeerRequest{Op: "query", Text: g})
@@ -96,9 +100,6 @@ func TestQuery_ChainAndDescendants(t *testing.T) {
 	}
 	if got, want := rep.Query.Chain, []string{o, c.id, proto.PlanOwnerOf}; !slices.Equal(got, want) {
 		t.Fatalf("chain %v, want %v", got, want)
-	}
-	if rep := svc.peerOp(c, nil, proto.PeerRequest{Op: "query", Text: legacy}); rep.Error != "" || !slices.Equal(rep.Query.Chain, []string{c.id, proto.PlanOwnerOf}) {
-		t.Fatalf("the legacy child's chain: %+v", rep)
 	}
 
 	rep = svc.peerOp(c, nil, proto.PeerRequest{Op: "query", Text: c.id + "?depth=all"})
@@ -109,22 +110,40 @@ func TestQuery_ChainAndDescendants(t *testing.T) {
 		t.Fatalf("the root's chain %v", rep.Query.Chain)
 	}
 	var addrs []string
+	facts := map[string]*proto.SessionFacts{}
 	for _, n := range rep.Query.Nodes {
 		addrs = append(addrs, n.Address)
 		if n.State == "gone" {
 			t.Errorf("%s: gone", n.Address)
 		}
+		if n.Kind == proto.QuerySession {
+			facts[n.Address] = n.Session
+		}
 	}
-	if want := []string{c.id, legacy, o, g}; !slices.Equal(addrs, want) {
+	if want := []string{c.id, o, g}; !slices.Equal(addrs, want) {
 		t.Fatalf("nodes %v, want %v", addrs, want)
 	}
 	edges := map[string]bool{}
 	for _, e := range rep.Query.Edges {
 		edges[e.From+" "+e.Kind+" "+e.To] = true
 	}
-	for _, e := range []string{c.id + " contains " + o, c.id + " contains " + legacy, o + " contains " + g} {
+	for _, e := range []string{c.id + " contains " + o, o + " contains " + g} {
 		if !edges[e] {
 			t.Errorf("no edge %q in %v", e, rep.Query.Edges)
 		}
+	}
+	if f := facts[o]; f == nil || f.Run != proto.SessionIdle || f.Work != "step "+c.id+"#1" || f.Spent == nil || *f.Spent != 0.4 ||
+		f.Report != "the parser is in" || !slices.Equal(f.Asks, []string{"ask:" + ask.ID + " which port?"}) {
+		t.Errorf("the step's child's facts: %+v", f)
+	}
+	if f := facts[g]; f == nil || f.Run != "done" || f.Work != "brief" || f.Spent != nil {
+		t.Errorf("the brief's child's facts: %+v", f)
+	}
+	if f := facts[c.id]; f == nil || f.Work != "" {
+		t.Errorf("the root's facts: %+v", f)
+	}
+	txt := plansvc.QueryText(*rep.Query)
+	if want := " · idle · step " + c.id + "#1 · $0.40\n  asks ask:" + ask.ID + " which port?\n  report: the parser is in"; !strings.Contains(txt, want) {
+		t.Errorf("no %q in:\n%s", want, txt)
 	}
 }

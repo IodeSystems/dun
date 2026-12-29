@@ -6,20 +6,6 @@ import (
 	"time"
 )
 
-// shortChildJobPoll makes a child waiting on its jobs look at them often.
-// shortChildJobPoll is a startParentOf option: a child waiting on its jobs
-// looks at them every 50ms.
-func shortChildJobPoll(c *Config) { c.Waits.ChildJobPoll = 50 * time.Millisecond }
-
-func agentInfoState(h *Harness, id int) string {
-	for _, a := range h.Agents() {
-		if a.ID == id {
-			return a.State
-		}
-	}
-	return ""
-}
-
 // bash heartbeat and dunctl bash monitor --heartbeat set a job's interval,
 // clamped to 1m..60m with a note; the ls line shows it.
 func TestChildMon_JobHeartbeatSetting(t *testing.T) {

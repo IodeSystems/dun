@@ -172,8 +172,8 @@ func persistText(on, changed bool) string {
 }
 
 // runWho is /who: the TUI's /who list as text (sesslist.WhoText). This
-// session by dund's name for it (dun_list's, the name dun_msg takes), its
-// sub-agents as its engine last said them, then the caller's other live
+// session by dund's name for it (dun_list's, the name dun_msg takes), the
+// sessions it spawned (SpawnedBy), then the caller's other live
 // sessions and `dun msg` listeners (dund's Peers and Listeners, what `dun
 // msg --who` lists).
 func runWho(c cmdCall, _ []string) (string, error) {
@@ -181,21 +181,21 @@ func runWho(c cmdCall, _ []string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	ses.actMu.Lock()
-	agents, at := slices.Clone(ses.agentList), ses.agentsAt
-	ses.actMu.Unlock()
 	name := c.session
 	var self *proto.PeerSession
-	var others []proto.PeerSession
+	var children, others []proto.PeerSession
 	for _, p := range c.svc.Peers(c.who, c.session) {
-		if p.ID == c.session {
+		switch {
+		case p.ID == c.session:
 			p := p
 			self, name = &p, p.Name
-			continue
+		case p.SpawnedBy == ses.id:
+			children = append(children, p)
+		default:
+			others = append(others, p)
 		}
-		others = append(others, p)
 	}
-	return sesslist.WhoText(name, self, agents, at, others, c.svc.Listeners(c.who), time.Now()), nil
+	return sesslist.WhoText(name, self, children, others, c.svc.Listeners(c.who)), nil
 }
 
 // psRead takes /ps's reading: a variable for the tests.

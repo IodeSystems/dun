@@ -164,7 +164,6 @@ func ownedPlan() evMsg {
 func ownedPlanModel(t *testing.T) (tuiModel, *recWC) {
 	t.Helper()
 	m, rec := planModel(t, 100, 30)
-	m.agents = []agentRow{{id: 2, state: "running", prompt: "decide"}}
 	m = m.notePlan(ownedPlan())
 	m.planPaging().view = planOrder // these tests read the graph's own order
 	m.syncPager()
@@ -201,26 +200,17 @@ func TestPlanScreen_FinishedTreesFoldAway(t *testing.T) {
 	}
 }
 
-// An agent's nodes carry its colour and say what it is doing; a working
-// agent's open nodes spin, and stop when it goes idle. The main agent's node
-// in progress spins while a turn runs and shows ? while it asks.
+// An older engine's agent:N node carries its colour and says the agent is
+// gone (no in-process child runs since 6f); it never spins. The main agent's
+// node in progress spins while a turn runs and shows ? while it asks.
 func TestPlanScreen_OwnerColourAndMotion(t *testing.T) {
 	m, _ := ownedPlanModel(t)
 	plain := ansi.Strip(m.drawView())
-	if !strings.Contains(plain, "agent 2 working") || strings.Contains(plain, "3 ○ Decide") {
-		t.Errorf("a working agent's node does not spin:\n%s", plain)
-	}
-	if !m.planAnimates() || !m.pulseWanted() {
-		t.Error("a node in motion must run the pulse")
+	if !strings.Contains(plain, "3 ○ Decide the db") || !strings.Contains(plain, "agent 2 gone") || m.planAnimates() {
+		t.Errorf("an agent:N node moves or does not say gone:\n%s", plain)
 	}
 	if !strings.Contains(m.drawView(), planOwnerColors[1].Render("3 ")[:8]) {
 		t.Errorf("agent 2's colour is not on its node")
-	}
-	m.agents[0].state = "idle"
-	m.syncPager()
-	plain = ansi.Strip(m.drawView())
-	if !strings.Contains(plain, "3 ○ Decide the db") || !strings.Contains(plain, "agent 2 idle") || m.planAnimates() {
-		t.Errorf("an idle agent's node still moves:\n%s", plain)
 	}
 	m.busy = true
 	m.syncPager()
@@ -234,15 +224,16 @@ func TestPlanScreen_OwnerColourAndMotion(t *testing.T) {
 	}
 }
 
-// enter on a node an agent works dives into that agent; t lends the composer
-// to telling the node's owner, and sending puts /plan back.
+// enter on an agent:N node stays on /plan (no child runs here to dive into);
+// t lends the composer to telling the node's owner, and sending puts /plan
+// back.
 func TestPlanScreen_DiveAndTell(t *testing.T) {
 	m, rec := ownedPlanModel(t)
 	rec.Reset()
 	nm, _ := m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	m = nm.(tuiModel)
-	if m.activeScreen() != nil || m.scopeAgent != 2 {
-		t.Fatalf("enter did not dive: screen %v, scope %d", m.activeScreen() != nil, m.scopeAgent)
+	if m.activeScreen() == nil {
+		t.Fatal("enter on an agent:N node left /plan")
 	}
 
 	m, rec = ownedPlanModel(t)
@@ -349,7 +340,7 @@ func TestPlanScreen_ViewsCycleAndFold(t *testing.T) {
 		t.Fatalf("v from order is not flat:\n%s", planRowsText(m))
 	}
 	p := planRowsText(m)
-	for _, want := range []string{"\n▎▸ 3 ", "4 ⠋ Migrate", "5 ◐ Main", "≡ 1 tree finished · 2 nodes"} {
+	for _, want := range []string{"\n▎▸ 3 ", "4 ○ Migrate", "5 ◐ Main", "≡ 1 tree finished · 2 nodes"} {
 		if !strings.Contains(p, want) {
 			t.Errorf("flat lacks %q:\n%s", want, p)
 		}
@@ -366,7 +357,7 @@ func TestPlanScreen_ViewsCycleAndFold(t *testing.T) {
 		t.Errorf("outline does not fold:\n%s", p)
 	}
 	// Migrate (4) needs Decide (3): the outline has 4 over 3.
-	if indexOf(p, "4 ⠋ Migrate") > indexOf(p, "  3 ⠋ Decide") || indexOf(p, "  3 ⠋ Decide") < 0 {
+	if indexOf(p, "4 ○ Migrate") > indexOf(p, "  3 ○ Decide") || indexOf(p, "  3 ○ Decide") < 0 {
 		t.Errorf("outline does not put 4 over 3:\n%s", p)
 	}
 	// The view survives a refresh of the open screen.

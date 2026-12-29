@@ -117,6 +117,17 @@ func TestQuery_Refused(t *testing.T) {
 type fakeTree map[string]string
 
 func (f fakeTree) Up(id string) (string, bool) { p, ok := f[id]; return p, ok }
+
+// Facts: O works step C#1, has spent $0.25, asks, and reported; the rest
+// idle roots' or briefs'.
+func (f fakeTree) Facts(id string) proto.SessionFacts {
+	if id == "O" {
+		v := 0.25
+		return proto.SessionFacts{Run: "busy", Work: "step C#1", Spent: &v, Asks: []string{"ask:pa1 which port?"}, Report: "the parser is in"}
+	}
+	return proto.SessionFacts{Run: "idle"}
+}
+
 func (f fakeTree) Kids(id string) []string {
 	var out []string
 	for _, k := range []string{"O", "G", "K", "L"} {
@@ -167,5 +178,18 @@ func TestQueryTree(t *testing.T) {
 	}
 	if r := run("C?depth=1"); addrs(r) != "C C#1 C#2 O K" {
 		t.Fatalf("C?depth=1: %s", addrs(r))
+	}
+	// A session's facts (6f): each session node carries them, the text
+	// prints them on its line and under it; a step carries none.
+	for _, n := range r.Nodes {
+		if (n.Kind == proto.QuerySession) != (n.Session != nil) {
+			t.Errorf("%s (%s): facts %+v", n.Address, n.Kind, n.Session)
+		}
+	}
+	txt := QueryText(r)
+	for _, want := range []string{"\nO · Review · busy · step C#1 · $0.25\n  asks ask:pa1 which port?\n  report: the parser is in\n", "\nK · idle\n"} {
+		if !strings.Contains(txt, want) {
+			t.Errorf("no %q in:\n%s", want, txt)
+		}
 	}
 }

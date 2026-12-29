@@ -51,10 +51,6 @@ func TestMain(m *testing.M) {
 	}
 	os.Setenv("TMPDIR", home)
 	os.Setenv("DUN_HOME", home)
-	// A loaded runner settles a cancelled child in more than the 5 s a wedge
-	// guard allows; past it the child writes into a removed TempDir. Here a
-	// slow close is only slow (subagent.go agentCloseGrace).
-	agentCloseGrace = 2 * time.Minute
 	// HOME too: a parallel test cannot t.Setenv one of its own, and the
 	// shells and servers it starts must not reach the user's
 	// (i_1m7rcydjs33e96z8aghtwq, 2026-12-07). Not TMPDIR itself: every

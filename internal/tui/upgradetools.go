@@ -157,7 +157,7 @@ func (m *tuiModel) toolsDone(msg toolsMsg) tea.Cmd {
 			return nil
 		}
 		if msg.force {
-			m.append(StDim.Render("dund is this build; restarting this session's engine (" + m.engineBuild() + ") into it now — its running turn, jobs and sub-agents end, the conversation is kept"))
+			m.append(StDim.Render("dund is this build; restarting this session's engine (" + m.engineBuild() + ") into it now — its running turn and jobs end, the conversation is kept"))
 		} else {
 			m.append(StDim.Render("dund is this build; restarting this session's engine (" + m.engineBuild() + ") into it if nothing holds it (dund says what does)"))
 		}

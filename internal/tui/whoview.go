@@ -18,35 +18,33 @@ import (
 	"github.com/iodesystems/dun/proto"
 )
 
-// /who: this session, its sub-agents under it as a tree, and every other
-// live session of this user, with the `dun msg` listeners (USER 2026-11-06).
+// /who: this session, the sessions it spawned under it as a tree, and every
+// other live session of this user, with the `dun msg` listeners (USER
+// 2026-11-06).
 // One screen (panes.go): a status pane (the counts, a dund failure) over the
 // list in the pager. It is a type-to-filter list as /skill is
 // (switchlist.go): every word in a row's name, state, task, prompt,
-// workspace or branch; a sub-agent that matches keeps this session above it,
+// workspace or branch; a child that matches keeps this session above it,
 // so the tree still reads. Enter or → opens a row's details; backspace takes
 // a letter back; esc clears the filter, then closes; ctrl+r asks dund again.
 //
 // The names are dund's (dun_list's: the workspace folder, then the session's
 // time where two share one), the same names dun_msg and `dun msg` take. This
 // session's comes from the same answer: until it arrives, or with no dund,
-// it is the session id. The sub-agents are the agents events the activity
-// strip shows (m.agents), so they update live; a sub-agent has no name of its
-// own, only its number (#N), and never a child (subagent.go: a child does
-// not get the agent tool), so the tree is one level deep. dund is asked once
-// on open (whoFetch), off the update loop; the sessions do not update live.
+// it is the session id. Its children are the sessions dund lists as spawned
+// by it (SpawnedBy, 6f), each a session row under it. dund is asked once on
+// open (whoFetch), off the update loop; the sessions do not update live.
 
 type whoView struct {
 	self      string // this session's id
 	selfRow   *proto.PeerSession
-	agents    []agentRow
+	children  []proto.PeerSession // the sessions it spawned (SpawnedBy), in dund's order
 	peers     []proto.PeerSession // the other sessions, in dund's order
 	listeners []string
 	loading   bool   // dund not answered yet
 	err       string // dund's failure: no other session is listed
 	query     string
 	width     int
-	now       time.Time // for a running agent's time
 }
 
 func (v *whoView) setWidth(w int) { v.width = w }
@@ -64,7 +62,7 @@ func (v *whoView) name() string {
 
 // whoRow is one row of the list before the filter.
 type whoRow struct {
-	kind  string // "self", "agent", "peer", "listener"
+	kind  string // "self", "child", "peer", "listener"
 	head  string // plain, the tree's glyphs in it
 	sub   string // a narrow screen's second line
 	body  string
@@ -78,26 +76,12 @@ func (v *whoView) rows() []whoRow {
 	self.head, self.sub, self.body = sesslist.WhoSession(v.name(), v.selfRow, true, narrow)
 	self.match = strings.ToLower(v.name() + " " + self.body)
 	out = append(out, self)
-	for i, a := range v.agents {
-		r := whoRow{kind: "agent"}
-		label, detail := sesslist.WhoAgent(a.id, a.state, a.elapsed(v.now), a.tokens, a.status, a.prompt)
-		r.head = "  " + sesslist.WhoBranch(i, len(v.agents)) + label
-		if narrow {
-			r.sub = detail
-		} else if detail != "" {
-			r.head += "  " + detail
-		}
-		var b strings.Builder
-		fmt.Fprintf(&b, "sub-agent #%d of %s\nstate: %s", a.id, v.name(), a.state)
-		if a.model != "" {
-			fmt.Fprintf(&b, "\nmodel: %s", a.model)
-		}
-		if a.status != "" {
-			fmt.Fprintf(&b, "\nstatus: %s", a.status)
-		}
-		fmt.Fprintf(&b, "\ntokens: %d · time: %s\n\nasked:\n%s", a.tokens, compactDur(a.elapsed(v.now)), strings.TrimSpace(a.prompt))
-		r.body = b.String()
-		r.match = strings.ToLower(fmt.Sprintf("#%d %s %s %s %s", a.id, a.state, a.status, a.prompt, a.model))
+	for i := range v.children {
+		c := &v.children[i]
+		r := whoRow{kind: "child"}
+		head, sub, body := sesslist.WhoSession(c.Name, c, false, narrow)
+		r.head, r.sub, r.body = "  "+sesslist.WhoBranch(i, len(v.children))+head, sub, body
+		r.match = strings.ToLower(c.Name + " " + r.body)
 		out = append(out, r)
 	}
 	for i := range v.peers {
@@ -117,7 +101,7 @@ func (v *whoView) rows() []whoRow {
 func oneLineOf(s string) string { return textfmt.OneLine(s) }
 
 // shown is the rows the filter keeps: every word of the query in the row.
-// A sub-agent that is kept keeps this session (row 0) above it.
+// A child that is kept keeps this session (row 0) above it.
 func (v *whoView) shown() []whoRow {
 	all := v.rows()
 	words := strings.Fields(strings.ToLower(v.query))
@@ -133,7 +117,7 @@ func (v *whoView) shown() []whoRow {
 				break
 			}
 		}
-		if keep[i] && r.kind == "agent" {
+		if keep[i] && r.kind == "child" {
 			keep[0] = true
 		}
 	}
@@ -165,14 +149,14 @@ func (v *whoView) page() pageDoc {
 // lines is the status pane: who this is, then the counts, then why the
 // other sessions are missing, when they are.
 func (v *whoView) lines(_ *tuiModel, w int) []string {
-	live := 0
-	for _, a := range v.agents {
-		if sesslist.WhoAgentLive(a.state) {
-			live++
+	busy := 0
+	for _, c := range v.children {
+		if c.State == proto.SessionBusy {
+			busy++
 		}
 	}
 	out := wrapToRows(stHeader.Render("/who")+StDim.Render(" · ")+"you are "+v.name(), w)
-	counts := sesslist.WhoAgentCounts(len(v.agents), live)
+	counts := sesslist.WhoChildCounts(len(v.children), busy)
 	switch {
 	case v.loading:
 		counts += " · asking dund for the other sessions…"
@@ -229,9 +213,9 @@ func whoCmd() tea.Cmd {
 }
 
 // whoSlash is /who: the screen opens at once with what this TUI knows (its
-// id, its sub-agents) and asks dund for the rest.
+// id) and asks dund for the rest.
 func whoSlash(m *tuiModel, _ []string) tea.Cmd {
-	v := &whoView{self: m.sessionID, agents: m.agents, loading: true, now: time.Now()}
+	v := &whoView{self: m.sessionID, loading: true}
 	m.pg = newPager(-1, v)
 	m.paging = true
 	m.scr = whoScreen()
@@ -249,13 +233,13 @@ func (m *tuiModel) whoPaging() *whoView {
 }
 
 // whoDone takes dund's answer into an open view: this session's row out of
-// the list, the rest as the others.
+// the list, the sessions it spawned as its children, the rest as the others.
 func (m *tuiModel) whoDone(msg whoMsg) {
 	v := m.whoPaging()
 	if v == nil {
 		return
 	}
-	v.loading, v.err, v.selfRow, v.peers, v.listeners = false, "", nil, nil, nil
+	v.loading, v.err, v.selfRow, v.children, v.peers, v.listeners = false, "", nil, nil, nil, nil
 	if msg.err != nil {
 		v.err = msg.err.Error()
 		m.syncPager()
@@ -267,18 +251,14 @@ func (m *tuiModel) whoDone(msg whoMsg) {
 			v.selfRow = &p
 			continue
 		}
+		if v.self != "" && p.SpawnedBy == v.self {
+			v.children = append(v.children, p)
+			continue
+		}
 		v.peers = append(v.peers, p)
 	}
 	v.listeners = msg.list.Listeners
 	m.syncPager()
-}
-
-// syncWho redraws an open view from the sub-agents: an agents event came.
-func (m *tuiModel) syncWho() {
-	if v := m.whoPaging(); v != nil {
-		v.agents, v.now = m.agents, time.Now()
-		m.syncPager()
-	}
 }
 
 // whoKey handles a key in the view; false: not its key (the pager's).

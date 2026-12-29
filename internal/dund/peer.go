@@ -490,7 +490,7 @@ func (s *session) peerRow(self string) proto.PeerSession {
 	// also when the engine works in a dun worktree — so the name never
 	// becomes a dun-worktree-XXXX directory's.
 	row := proto.PeerSession{ID: s.id, Workspace: s.workspace, Worktree: wt, Branch: branch, State: "idle",
-		Attached: s.log.Subscribers(), You: s.id == self, LastActive: rfc3339(active)}
+		Attached: s.log.Subscribers(), You: s.id == self, LastActive: rfc3339(active), SpawnedBy: s.spawner()}
 	if s.busy() {
 		row.State = "busy"
 	}

@@ -12,9 +12,8 @@ import (
 )
 
 // loopDeliver is dund's last hop for one engine, for the tests: a message
-// from the root or one of its sub-agents (agent) to the root or one of its
-// sub-agents is delivered as dund delivers it (PeerMessage on the session,
-// AgentPeerMessage on its parent's engine for a sub-agent). The address
+// to the root is delivered as dund delivers it (PeerMessage on the
+// session). A spawned child is a session of its own engine; the address
 // resolution itself is dund's (internal/dund peer_test.go).
 func loopDeliver(h *Harness, agent int, to, text string, wake bool) (PeerSent, error) {
 	root := h.SessionID()
@@ -28,12 +27,6 @@ func loopDeliver(h *Harness, agent int, to, text string, wake bool) (PeerSent, e
 	if to == root {
 		h.PeerMessage(from, from, text, wake)
 		return PeerSent{ID: root, Name: root, Started: wake}, nil
-	}
-	if p, n, ok := proto.ParseChildSession(to); ok && p == root {
-		if out := h.AgentPeerMessage(n, from, from, text); strings.HasPrefix(out, "no agent") {
-			return PeerSent{}, errors.New(out)
-		}
-		return PeerSent{ID: to, Name: to}, nil
 	}
 	return PeerSent{}, fmt.Errorf("no agent %q", to)
 }

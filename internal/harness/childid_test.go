@@ -1,77 +1,58 @@
 package harness
 
 import (
-	"math"
+	"context"
+	"path/filepath"
+	"strings"
 	"testing"
+
+	"github.com/iodesystems/agentkit/llm"
+	"github.com/iodesystems/dun/proto"
 )
 
-func TestChildSpendDelta(t *testing.T) {
-	parallel(t)
-	ptr := func(v float64) *float64 { return &v }
-	cases := []struct {
-		name                      string
-		before, after             map[string]float64
-		costedBefore, costedAfter int
-		wantAmount                *float64
-		wantCurrency              string
-		wantMixed                 bool
-		wantCosted                int
-		wantBy                    map[string]float64
-	}{
-		{
-			name:   "single currency is a delta, not the cumulative total",
-			before: map[string]float64{"USD": 0.25}, after: map[string]float64{"USD": 0.35},
-			costedBefore: 1, costedAfter: 2,
-			wantAmount: ptr(0.10), wantCurrency: "USD", wantCosted: 1,
-			wantBy: map[string]float64{"USD": 0.10},
-		},
-		{
-			name:   "first turn",
-			before: nil, after: map[string]float64{"USD": 0.25},
-			costedBefore: 0, costedAfter: 1,
-			wantAmount: ptr(0.25), wantCurrency: "USD", wantCosted: 1,
-			wantBy: map[string]float64{"USD": 0.25},
-		},
-		{
-			name:   "mixed delta keeps per-currency amounts, no single amount",
-			before: map[string]float64{"USD": 0.25}, after: map[string]float64{"USD": 0.35, "EUR": 0.50},
-			costedBefore: 1, costedAfter: 3,
-			wantCurrency: "mixed", wantMixed: true, wantCosted: 2,
-			wantBy: map[string]float64{"USD": 0.10, "EUR": 0.50},
-		},
-		{
-			name:   "a new currency alone in the turn is single, history aside",
-			before: map[string]float64{"USD": 0.25}, after: map[string]float64{"USD": 0.25, "EUR": 0.40},
-			costedBefore: 1, costedAfter: 2,
-			wantAmount: ptr(0.40), wantCurrency: "EUR", wantCosted: 1,
-			wantBy: map[string]float64{"EUR": 0.40},
-		},
-		{
-			name:   "no costed round",
-			before: map[string]float64{"USD": 0.25}, after: map[string]float64{"USD": 0.25},
-			costedBefore: 1, costedAfter: 1,
-			wantCosted: 0,
-		},
+// An older engine's in-process child's id is <parent>.<n> (childid.go): the
+// one read of the shape (proto.ParseChildSession) and its transcript.
+func TestChildID_Address(t *testing.T) {
+	if got := proto.ChildSession("20261217-010203", 5); got != "20261217-010203.5" {
+		t.Errorf("ChildSessionID = %q", got)
 	}
-	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
-			got := childSpendDelta(c.before, c.after, c.costedBefore, c.costedAfter)
-			if (got.Amount == nil) != (c.wantAmount == nil) ||
-				(got.Amount != nil && math.Abs(*got.Amount-*c.wantAmount) > 1e-9) {
-				t.Errorf("Amount = %v, want %v", got.Amount, c.wantAmount)
-			}
-			if got.Currency != c.wantCurrency || got.Mixed != c.wantMixed || got.Costed != c.wantCosted {
-				t.Errorf("got currency %q mixed %v costed %d, want %q %v %d",
-					got.Currency, got.Mixed, got.Costed, c.wantCurrency, c.wantMixed, c.wantCosted)
-			}
-			if len(got.By) != len(c.wantBy) {
-				t.Fatalf("By = %v, want %v", got.By, c.wantBy)
-			}
-			for cur, v := range c.wantBy {
-				if math.Abs(got.By[cur]-v) > 1e-9 {
-					t.Errorf("By[%s] = %v, want %v (By %v)", cur, got.By[cur], v, got.By)
-				}
-			}
-		})
+	for _, c := range []struct {
+		id     string
+		parent string
+		n      int
+		ok     bool
+	}{
+		{"20261217-010203.5", "20261217-010203", 5, true},
+		{"20261217-010203-2.12", "20261217-010203-2", 12, true},
+		{"20261217-010203", "", 0, false},
+		{"20261217-010203.0", "", 0, false},    // children count from 1
+		{"a.1.2", "", 0, false},                // one level
+		{"dun#3.5", "", 0, false},              // an address, not a session id (proto.ParseAddress)
+		{"20261217-010203#5", "", 0, false},    // the old alias is the address parser's
+		{"20261217-010203.sub5", "", 0, false}, // the file's name, not the id
+	} {
+		p, n, ok := proto.ParseChildSession(c.id)
+		if p != c.parent || n != c.n || ok != c.ok {
+			t.Errorf("proto.ParseChildSession(%q) = %q %d %v, want %q %d %v", c.id, p, n, ok, c.parent, c.n, c.ok)
+		}
+	}
+	// A child's transcript is the file children have always had.
+	if got := filepath.Base(SessionFile(t.TempDir(), "s.3")); got != "s.sub3.jsonl" {
+		t.Errorf("SessionFile(s.3) = %q, want s.sub3.jsonl", got)
+	}
+}
+
+// costedRound is a model round that replies with text and reports a cost.
+func costedRound(text string, amount float64, currency string) roundFn {
+	return func(_ context.Context, _ []llm.Message, out chan<- llm.StreamChunk) {
+		out <- llm.StreamChunk{Content: text}
+		out <- llm.StreamChunk{Done: true, Usage: &llm.Usage{Cost: llm.Cost{Amount: amount, Currency: currency, Reported: true}}}
+	}
+}
+
+// A sub-agent's spawn is refused with the way on: a sub-plan.
+func TestChildHost_SpawnRefusedSaysSubPlan(t *testing.T) {
+	if r := depthRefusal(); !strings.Contains(r, "does not launch sub-agents") || !strings.Contains(r, "Write a sub-plan instead") {
+		t.Errorf("refusal: %s", r)
 	}
 }

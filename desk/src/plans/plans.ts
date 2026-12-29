@@ -164,13 +164,15 @@ export interface Plan extends PlanSession {
 }
 
 /**
- * The id store.openAgent takes for a step's owner: a sub-agent's own
+ * The id store.openAgent takes for a step's owner: a spawned child's session
+ * id for owner "child <id>" (6d); an older engine's in-process child's
  * session, "<dund id>.<n>", for owner "child n"; else the session's dund id
  * (docs/sessions.md "Sub-agents are sessions").
  */
 export function agentId(session: string, owner?: string): string {
-  const m = /^child (\d+)$/.exec(owner?.trim() ?? "");
-  return m ? `${session}.${m[1]}` : session;
+  const m = /^child (\S+)$/.exec(owner?.trim() ?? "");
+  if (!m) return session;
+  return /^\d+$/.test(m[1]) ? `${session}.${m[1]}` : m[1];
 }
 
 /** A sub-agent's session as stepWorker reads it: its id, "<parent>.<n>", and its row's title. */
@@ -179,7 +181,7 @@ export interface SubTitle {
   title?: string;
 }
 
-/** Sub-agent title names step s: dund titles a step's sub-agent by the step's title (dund hosted.go hostedTitle). */
+/** Sub-agent title names step s: an older dund titled a step's in-process sub-agent by the step's title (legacy rows). */
 export const titledFor = (s: { title?: string }, title: string | undefined) => !!title?.trim() && title.trim() === s.title?.trim();
 
 /**

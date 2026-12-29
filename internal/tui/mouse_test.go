@@ -209,11 +209,11 @@ func TestMouse_ClickActivity(t *testing.T) {
 	if m.actSel != rows[1].key {
 		t.Fatalf("row click selected %+v, want %+v", m.actSel, rows[1].key)
 	}
-	// rows[2] is idle agent #2 (most recent first: the running rows above).
+	// rows[2] is finished job 2 (most recent first: the running rows above).
 	m = click(m, 3, top+3)
 	m = click(m, 3, top+3)
-	if !rows[2].key.agent || m.scopeAgent != rows[2].key.id {
-		t.Errorf("second click should open agent %d, scope %d", rows[2].key.id, m.scopeAgent)
+	if !m.jobViewing || m.jv.id != rows[2].key.id {
+		t.Errorf("second click should open job %d's log, viewing %v #%d", rows[2].key.id, m.jobViewing, m.jv.id)
 	}
 }
 

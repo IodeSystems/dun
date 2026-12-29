@@ -113,24 +113,10 @@ func (h *Harness) noticeChars() int  { return h.nudgeKnob(nudgeAgents, "notice_c
 func (h *Harness) agentsBudget() int { return h.nudgeKnob(nudgeAgents, "budget") }
 func (h *Harness) jobsMax() int      { return max(h.nudgeKnob(nudgeJobs, "max"), 1) }
 
-// runningAgents is how many of h's children are running.
-func (h *Harness) runningAgents() int {
-	n := 0
-	for _, sa := range h.agentList() {
-		if st, _, _, _ := sa.snapshot(); st == agentRunning {
-			n++
-		}
-	}
-	return n
-}
-
-// childTokens is what h's children have spent, every run: the in-process
-// ones' counts, and the steps' children's as their reports said.
+// childTokens is what h's steps' children have spent, every run, as
+// their reports said.
 func (h *Harness) childTokens() int {
 	n := 0
-	for _, sa := range h.agentList() {
-		n += sa.spent()
-	}
 	r := h.root()
 	r.control.mu.Lock()
 	for _, st := range r.control.stats {
@@ -227,8 +213,8 @@ func (h *Harness) limitsShow() string {
 	fmt.Fprintf(&b, "  %-7s %-16s %s\n", "deadline", h.deadlineLine(), "wall-time budget for the session (--deadline)")
 	fmt.Fprintf(&b, "  conduct %-16s conductor sub-agents at once: conduct.max %s, clamped to agents (conduct %s)\n",
 		strconv.Itoa(h.conductMax()), h.limitLine(nudgeConduct+".max"), onOff(h.conductOn()))
-	fmt.Fprintf(&b, "now: %d sub-agent(s) running of %d (steps' children %d); %d background job(s) of %d", h.runningAgents()+h.kidsRunning(), h.agentsMax(),
-		h.kidsRunning(), h.BackgroundRunning(), h.jobsMax())
+	fmt.Fprintf(&b, "now: %d steps' children running of %d; %d background job(s) of %d", h.kidsRunning(), h.agentsMax(),
+		h.BackgroundRunning(), h.jobsMax())
 	if bud := h.agentsBudget(); bud > 0 {
 		fmt.Fprintf(&b, "; sub-agent tokens %s of %s", tokenCount(h.childTokens()), tokenCount(bud))
 	}

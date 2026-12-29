@@ -383,23 +383,12 @@ type Config struct {
 	// an OnCompaction: nothing was folded, or it failed or was cancelled (Err).
 	// Every start is followed by exactly one OnCompaction or one Done.
 	OnCompacting func(CompactingNote)
-	// OnAgents fires whenever a sub-agent changes — spawned, status, settled,
-	// dismissed. The human's only view of what children are costing, since
-	// jobs is model-facing and there is no concurrency cap.
-	OnAgents func([]AgentInfo)
-	// OnAgentEntry fires for each entry a WATCHED sub-agent's transcript gets
-	// (Harness.AgentWatch): a person is reading that child's conversation.
-	OnAgentEntry func(id int, items []HistoryItem)
 	// Persist: the session persists (dund's /persist).
 	Persist bool
-	// OnJobs fires when a background job starts, finishes, or is re-tuned. Same
-	// argument as OnAgents: jobs is model-facing, so without this a job
-	// the human can see running has no place to be seen from.
+	// OnJobs fires when a background job starts, finishes, or is re-tuned:
+	// jobs is model-facing, so without this a job the human can see running
+	// has no place to be seen from.
 	OnJobs func([]JobInfo)
-	// OnAgentJobs fires when a child's background job starts, finishes, or
-	// is re-tuned: every child's jobs (AgentJobs), the whole list. A child's
-	// own OnJobs is chained to this by subAgent.hook, not a substitute.
-	OnAgentJobs func([]JobInfo)
 	// OnSystemBreakdown fires when the pre-conversation cost is (re)measured:
 	// once with estimates the moment tools are built, and again with exact
 	// counts when the tokenizer answers.
@@ -426,10 +415,6 @@ type Config struct {
 	// — no dund on the other end of the engine's stdio — refuses dunctl msg
 	// and dunctl sessions.
 	Peers PeerLink
-	// Host carries this session's sub-agents as sessions of their own
-	// (childid.go ChildHost): cmd/dun's engine under dund. nil: they are
-	// children with no session id of their own (no dund).
-	Host ChildHost
 	// Loops reaches dund's scheduler, for loop_ctl (loopctl.go). nil with
 	// Peers: no dund, no loops.
 	Loops LoopLink
@@ -581,11 +566,8 @@ type Harness struct {
 	// must still find it (see bgkill.go).
 	bgLive map[*bgJob]struct{}
 
-	// Sub-agents (see subagent.go and docs/decisions.md, "Sub-agents"). agMu guards both.
 	// ownsMgr is false for a CHILD: it shares its parent's manager, and closing
 	// that from a child would stop the servers out from under the parent.
-	agMu  sync.Mutex
-	agSeq int
 	// limits are /limits's values (agentlimits.go; the root's).
 	limits sessionLimits
 	// triggerWg waits for the turn-end memory-trigger goroutines (turnThenTriggers).
@@ -602,11 +584,9 @@ type Harness struct {
 	// endpoint's prefill speed (roundstats.go). The root session's only.
 	rounds     roundStats
 	repairs    repairState // this Turn's repairs, for their outcomes (repairs.go)
-	agents     map[int]*subAgent
 	ownsMgr    bool
 	parent     *Harness      // nil for a root
 	agentID    int           // this harness's id within its parent; 0 for a root
-	self       *subAgent     // this harness's own record IN its parent; nil for a root
 	stepTrack  *track        // a step's child's own run (Config.StepOf; stepchild.go); nil else
 	item       itemWatch     // an item discussion's look at its file (discussitem.go)
 	subjects   subjectNotes  // this session's item discussions' accounts (subject.go)
@@ -1536,8 +1516,7 @@ func (h *Harness) Close() {
 	h.netWaitClose()
 	h.end()       // the plan's result file (import.go)
 	h.box.close() // no box's check-in from here on (box.go)
-	h.closeAgents()
-	h.close() // the control socket (ctl.go)
+	h.close()     // the control socket (ctl.go)
 	// What a plan change began off its caller's, unbounded, and the rounds
 	// still waiting for their trace id are written: nothing of this
 	// session's is written after Close.

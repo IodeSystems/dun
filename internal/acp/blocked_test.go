@@ -3,7 +3,6 @@ package acp
 import (
 	"strings"
 	"testing"
-	"time"
 
 	sdk "github.com/coder/acp-go-sdk"
 
@@ -29,7 +28,7 @@ func TestPlanBlockedEntry(t *testing.T) {
 		{ID: "7", Title: "pick a host", Status: "blocked", Owner: "parent", BlockedBy: "you", Why: "which host?"},
 		{ID: "8", Title: "join", Status: "blocked", BlockedBy: "step 2"},
 		{ID: "9", Title: "Postgres or SQLite?", Status: "blocked", BlockedBy: "you", Why: planfile.AskNodeWhy},
-	}}, nil, time.Now())
+	}})
 	// A main agent's ask node: its title is the question, said once.
 	if e[8].Content != "Waiting on you: Postgres or SQLite?" {
 		t.Errorf("an ask node: %+v", e[8])
@@ -114,11 +113,11 @@ func TestPlanBlockedMeta(t *testing.T) {
 		{ID: "1", Title: "pick a db", Status: "blocked", Why: "postgres or sqlite?"},
 		{ID: "2", Title: "index", Status: "blocked", Owner: "agent:3", Why: "needs the schema"},
 		{ID: "3", Title: "migrate", Status: "todo"},
-	}}, nil, time.Now())
+	}})
 	if got := string(e[0].Meta["dun"]); got != `{"status":"blocked","waitingOn":"you","why":"postgres or sqlite?","step":"1"}` {
 		t.Errorf("on you: %s", got)
 	}
-	if got := string(e[1].Meta["dun"]); got != `{"status":"blocked","waitingOn":"child 3","why":"needs the schema","child":3,"title":"index"}` {
+	if got := string(e[1].Meta["dun"]); got != `{"status":"blocked","waitingOn":"child 3","why":"needs the schema"}` {
 		t.Errorf("on a child: %s", got)
 	}
 	if e[2].Meta != nil {

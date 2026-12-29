@@ -10,7 +10,7 @@ import (
 )
 
 // /exit and /close (Carl 2026-12-09, refining USER 2026-10-27): with work
-// under way — a turn, a busy sub-agent, a running job, open steps in the
+// under way — a turn, a running job, open steps in the
 // session's plan — it asks first, on the status line as the other one-key
 // questions (jobkill.go): s stops the work and closes (the turn is
 // interrupted, the jobs killed, then leave); c closes and leaves it running
@@ -58,15 +58,6 @@ func (m tuiModel) activeWork() string {
 	var parts []string
 	if m.turnRunning() {
 		parts = append(parts, "a turn running")
-	}
-	agents := 0
-	for _, a := range m.agents {
-		if proto.AgentBusy(a.state) {
-			agents++
-		}
-	}
-	if agents > 0 {
-		parts = append(parts, textfmt.Plural(agents, "sub-agent")+" working")
 	}
 	if n := m.runningJobs(); n > 0 {
 		parts = append(parts, textfmt.Plural(n, "background job")+" running")

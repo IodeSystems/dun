@@ -61,9 +61,6 @@ func (h *Harness) teeTurn(r agent.LLMRunner, on func(string)) agent.LLMRunner {
 	return &reasoningTee{LLMRunner: r, on: on, round: &h.round, send: h.showSend, req: h.req, firstRequest: h.firstRequest, offRefused: h.noteOffRefused, trace: h.trace,
 		deliberation: h.deliberationLimit, onDeliberation: h.noteDeliberationCut,
 		usage: func(u llm.Usage) {
-			if h.self != nil {
-				h.self.track.noteCost(u)
-			}
 			if h.stepTrack != nil {
 				h.stepTrack.noteCost(u) // a step's child's own run (stepchild.go)
 			}

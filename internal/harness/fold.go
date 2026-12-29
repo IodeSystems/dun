@@ -256,7 +256,7 @@ func foldedSpanPaths(sessionFile string) []string {
 }
 
 // inFlight is the work still running, one line each: background jobs not
-// finished, and children not dismissed with their task.
+// finished.
 func (h *Harness) inFlight() string {
 	var lines []string
 	for _, j := range h.bgJobList() {
@@ -266,16 +266,6 @@ func (h *Harness) inFlight() string {
 		if !done {
 			lines = append(lines, "- job "+j.status())
 		}
-	}
-	for _, sa := range h.agentList() {
-		if state, _, _, _ := sa.snapshot(); state == agentDismissed {
-			continue
-		}
-		line := "- agent " + sa.line()
-		if w := sa.where(); w != "" {
-			line += " on " + w
-		}
-		lines = append(lines, line+" — task: "+oneLine(sa.prompt, 160))
 	}
 	return strings.Join(lines, "\n")
 }
@@ -312,33 +302,6 @@ func (h *Harness) foldRestoreNote() string {
 		}
 		lines = append(lines, fmt.Sprintf("- job #%d — RUNNING now · started %s · running %s · %d bytes out — `%s`",
 			j.id, started.Format("15:04:05"), roundDur(now.Sub(started)), written, oneLine(command, foldRestoreCap)))
-	}
-	for _, sa := range h.agentList() {
-		state, status, _, since := sa.snapshot()
-		if state == agentDismissed {
-			continue
-		}
-		sa.mu.Lock()
-		started, prompt := sa.started, sa.prompt
-		sa.mu.Unlock()
-		what := string(state)
-		if state == agentRunning {
-			what = "RUNNING now"
-		}
-		line := fmt.Sprintf("- agent #%d — %s", sa.num, what)
-		if !started.IsZero() {
-			// since is this run's length: still growing while running, fixed
-			// once the run ended (snapshot) — so "ran", not "idle for".
-			verb := "ran"
-			if state == agentRunning {
-				verb = "running"
-			}
-			line += fmt.Sprintf(" · started %s · %s %s", started.Format("15:04:05"), verb, roundDur(since))
-		}
-		if status != "" {
-			line += " · " + status
-		}
-		lines = append(lines, line+" — task: "+oneLine(prompt, foldRestoreCap))
 	}
 	if len(lines) > 0 {
 		head = append(head, "This work is still alive; do not start it again. "+

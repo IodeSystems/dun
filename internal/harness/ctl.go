@@ -422,13 +422,10 @@ func (h *Harness) handlers(srv *ctl.Server) {
 		case p.Step != "":
 			return h.stepStop(p.Step) // a step's child is a session: dund stops it (stepchild.go)
 		case p.Child == "":
-			return "", errors.New("give --step N or --child N (dunctl agent ls lists children)")
+			return "", errors.New("give --step N (dunctl agent ls lists children)")
 		}
-		sa, err := h.agentTarget(p.Child)
-		if err != nil {
-			return "", err
-		}
-		return sa.quit(), nil
+		// --child N named an in-process child; none runs since 6e.
+		return "", fmt.Errorf("--child %s: no child runs in this engine; a brief's child is a session that ends with its turn: dunctl msg <its id> tells it (dunctl agent ls lists them)", p.Child)
 	}))
 	h.askHandler(srv)        // dunctl ask (askctl.go)
 	h.answerHandler(srv)     // dunctl answer (parentfirst.go)

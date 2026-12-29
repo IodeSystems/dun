@@ -104,9 +104,8 @@ owner's call before work starts.
   toggling persist toggles theirs. Built: dund passes --persist at each
   engine start; running/idle children restart idle with their isolation,
   dismissed stay dismissed (<sub>.agent.json; decisions.md).
-- [~] Descend into a sub-agent from the activity strip and come back out.
-  Built: live view (agent_entry while watched), header, esc restores the
-  root's scroll, typing tells the child (ui-decisions.md).
+- [x] Descend into a sub-agent from the activity strip: removed in 6f (a
+  child is a session row; ui-decisions.md "A child is a session row").
 - [x] `/worklog` was removed (2026-11-20); `/journal` stays.
 - [x] `/journal` (USER 2026-11-17): folds, `/journal now` entries,
   asks and turns in time order (internal/harness/journal.go;

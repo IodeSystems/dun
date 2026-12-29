@@ -28,7 +28,7 @@ func TestDividerLabels_EachFocus(t *testing.T) {
 		}
 		t.Logf("%s", got)
 	}
-	m.agents = []agentRow{{id: 1, state: "running"}}
+	m.jobs = []jobRow{{id: 1, state: "running"}}
 	m.focus = focusActivity
 	d, _ := m.baseDivider()
 	if got := ansi.Strip(d); !strings.HasPrefix(got, "─ input ─ messages ─[jobs]─") || ansi.StringWidth(got) != 80 {
@@ -58,7 +58,7 @@ func TestDividerLabels_NoJobsWhenStripEmpty(t *testing.T) {
 
 func TestDividerLabels_NarrowWidths(t *testing.T) {
 	m := newTUIModel(&dunProc{stdin: discardWC{}}, "/ws")
-	m.agents = []agentRow{{id: 1, state: "running"}}
+	m.jobs = []jobRow{{id: 1, state: "running"}}
 	m.focus = focusConvo
 	for _, tc := range []struct {
 		w    int
@@ -183,7 +183,7 @@ func TestDividerLabels_PaneScreen(t *testing.T) {
 // in every focus state, at wide and narrow widths, with and without the cue.
 func TestDividerLabels_NamesDoNotMove(t *testing.T) {
 	m := newTUIModel(&dunProc{stdin: discardWC{}}, "/ws")
-	m.agents = []agentRow{{id: 1, state: "running"}}
+	m.jobs = []jobRow{{id: 1, state: "running"}}
 	for _, w := range []int{80, 30, 25} {
 		for _, scrolled := range []bool{false, true} {
 			if scrolled && w == 25 {

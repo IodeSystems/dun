@@ -15,11 +15,11 @@ Short rules about supervision: "Sessions, supervision and diagnosis" in
 - A session is visible only to its owner (the principal that created it).
   A session has a member list (owner only for now). Sharing is not built.
 - **UI state is per (session, principal)**: read position, draft, sent-input
-  history, open agent view, focus, collapsed blocks. It is shared by that
+  history, focus, collapsed blocks. It is shared by that
   user's devices and never by other users. **Session toggles are one value per
   session** (rephrase, suggest mode, docker, model, servers); their events say
-  who changed them. Stored today: draft and sent history. Scroll position,
-  agent scope and collapsed blocks are not.
+  who changed them. Stored today: draft and sent history. Scroll position
+  and collapsed blocks are not.
 - Local transport is a unix socket, 0600; the owner is `unix:<uid>` from
   SO_PEERCRED. A non-member gets "no such session", not "forbidden".
   Engine flags from clients pass an allowlist (`allowedFlags`, no `--key`, no
@@ -40,7 +40,7 @@ events?
   skills and prompts, retry banner, queued count, context stats, model and
   provider, suggest mode.
 - **Per user** (dund, per principal): draft, sent history, focus, selection,
-  activity selection, agent scope, search, read position, ask selection in
+  activity selection, search, read position, ask selection in
   progress, suggestion list.
 - **Local only**: viewport, caches, size, spinner, overlays and forms while
   open, mouse mode, idle clock, trace, replay.

@@ -56,6 +56,11 @@ describe("a saved desk", () => {
     expect((wins.w1 as any).workspace).toBe("desk");
   });
 
+  it("opens a saved sub-agent window (the engine's child N, before 6f) as its own session's, \"<owner>.<N>\"", () => {
+    const w = migrateWins({ a: { id: "a", kind: "agent", host: "box", agent: "dun", sessionId: "s1", cwd: "/w", child: 2 } }, "desk").a;
+    expect(w).toEqual({ id: "a", kind: "session", host: "box", workspace: "box", agent: "dun", sessionId: "s1.2", cwd: "/w" });
+  });
+
   it("finds a session's files on its workspace host, not its agent's", () => {
     const moved = { id: "w", kind: "session" as const, host: "gpu", workspace: "laptop", agent: "dun", sessionId: "s", cwd: "/w" };
     expect(filesHostOf(moved)).toBe("laptop");

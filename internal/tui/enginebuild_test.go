@@ -124,7 +124,7 @@ func TestUpgradeNow_MovesAnOldEngine(t *testing.T) {
 		if !strings.Contains(sent, `"type":"move_engine"`) || !strings.Contains(sent, `"force":true`) || restarted {
 			t.Errorf("engine %q --force: sent %q, dund restarted %v", engine, sent, restarted)
 		}
-		if !strings.Contains(said, "into it now — its running turn, jobs and sub-agents end") {
+		if !strings.Contains(said, "into it now — its running turn and jobs end") {
 			t.Errorf("engine %q --force: said %q", engine, said)
 		}
 	}

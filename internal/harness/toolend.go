@@ -205,14 +205,6 @@ func withEndable(inner agent.ToolDispatcher, h *Harness) agent.ToolDispatcher {
 		c := &endableCall{name: tc.Function.Name, cancel: cancel}
 		h.liveCalls.add(tc.ID, c)
 		defer h.liveCalls.remove(tc.ID, c)
-		// A sub-agent this call started stops with it.
-		onCallEnd(context.WithValue(cctx, liveCallKey{}, c), func() {
-			if n := h.toolCur.agentOf(tc.ID); n > 0 {
-				if sa := h.agentByID(n); sa != nil {
-					sa.stop()
-				}
-			}
-		})
 		out, err := inner(context.WithValue(cctx, liveCallKey{}, c), tc)
 		reason, ended := c.endedReason()
 		if !ended {

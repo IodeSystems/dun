@@ -17,9 +17,6 @@ type Waits struct {
 	// StillEvery is how often a start in flight says it is still at it
 	// (stillEvery).
 	StillEvery time.Duration
-	// ChildJobPoll is how often a child waiting on its jobs looks at them
-	// (childJobPoll).
-	ChildJobPoll time.Duration
 	// ListChanged is how long a server's tools/list_changed waits for more
 	// (listChangedDelay).
 	ListChanged time.Duration

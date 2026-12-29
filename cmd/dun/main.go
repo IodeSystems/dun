@@ -1110,7 +1110,6 @@ func main() {
 	// task (no --engine) prints the reply as raw text, so the forms are left out.
 	cfg.NoFormatPrompt = os.Getenv("DUN_FORMAT_PROMPT") == "0" || !*prog
 	var peers *peerLink
-	var host *childHost // hosted sub-agent sessions, under dund (childhost.go)
 	if *prog {
 		em.fs = newEditorFS(em.emit)
 		cfg.EditorFS = em.fs.call // an ACP editor's fs (harness/editorfs.go)
@@ -1135,10 +1134,6 @@ func main() {
 			}
 			cfg.OAuthBroker = peers.oauth // dund holds the OAuth tokens
 			cfg.Gateway = peers           // and the shared MCP servers' connections
-			// Its sub-agents are sessions of their own, hosted here
-			// (childhost.go): dund lists, keeps and routes them by id.
-			host = newChildHost(em, in, !cfg.NonInteractive)
-			cfg.Host = host
 		}
 		cfg.OnToken = func(s string) { em.emit(&proto.Token{Text: s}) }
 		cfg.OnReasoning = func(s string) { em.emit(&proto.Reasoning{Text: s}) }
@@ -1273,12 +1268,7 @@ func main() {
 		// The whole list every time, not a delta: it is a handful of rows, and a
 		// UI that has to reconstruct state from deltas gets it wrong the first
 		// time an event is dropped.
-		cfg.OnAgents = func(as []harness.AgentInfo) { em.emit(&proto.Agents{Agents: agentsProto(as)}) }
-		cfg.OnAgentEntry = func(id int, items []harness.HistoryItem) {
-			em.emit(&proto.AgentEntry{Agent: id, Items: historyProto(items)})
-		}
 		cfg.OnJobs = func(js []harness.JobInfo) { em.emit(&proto.Jobs{Jobs: jobsProto(js)}) }
-		cfg.OnAgentJobs = func(js []harness.JobInfo) { em.emit(&proto.AgentJobs{Jobs: jobsProto(js)}) }
 		// started is filled in once harness.Start returns. The breakdown callback is
 		// installed BEFORE the Harness exists and fires after it does, and the
 		// window division it wants to carry can only come from the Harness — so
@@ -1387,25 +1377,6 @@ func main() {
 	h, err := harness.Start(ctx, cfg)
 	if h != nil {
 		started.Store(h)
-		if host != nil {
-			// Commands for its sub-agents' sessions, now there is a harness
-			// to take them (queued until now).
-			in.setChildFn(func(f childFrame) {
-				if f.typ == "control" && f.ctl == "stop-all" {
-					go host.stopAll(h, f.id, f.n) // it waits for the kills
-					return
-				}
-				if f.typ == "peer" {
-					go host.peer(h, f.id, f.n, f.peer) // a tell may wait for a run's settle
-					return
-				}
-				if f.typ == "user" {
-					go host.command(h, f.id, f.n, f.typ, f.msg, f.ans, f.ctl, f.action) // a tell may wait for a run's settle
-					return
-				}
-				host.command(h, f.id, f.n, f.typ, f.msg, f.ans, f.ctl, f.action)
-			})
-		}
 		enginecmd.EngineHarness.Store(h)
 		if em != nil {
 			em.turn.netWaitChanged() // a wait resumed in Start, before h was known

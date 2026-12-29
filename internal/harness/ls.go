@@ -10,7 +10,6 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/iodesystems/agentkit/llm"
 	"github.com/iodesystems/dun/internal/ctl"
 	"github.com/iodesystems/dun/internal/planfile"
 	"github.com/iodesystems/dun/internal/procstat"
@@ -36,12 +35,12 @@ type lsParams struct {
 
 // lsHandlers registers agent.ls and bash.*.
 func (h *Harness) lsHandlers(srv *ctl.Server) {
-	srv.Handle("agent.ls", func(_ context.Context, c ctl.Caller, _ json.RawMessage) (any, error) {
+	srv.Handle("agent.ls", func(ctx context.Context, c ctl.Caller, _ json.RawMessage) (any, error) {
 		ph, err := parentOnly(c)
 		if err != nil {
 			return nil, err
 		}
-		return text(ph.agentLs()), nil
+		return text(ph.agentLs(ctx)), nil
 	})
 	bash := func(f func(h *Harness, p lsParams) (string, error)) ctl.Handler {
 		return func(_ context.Context, c ctl.Caller, raw json.RawMessage) (any, error) {
@@ -79,24 +78,20 @@ func (h *Harness) lsHandlers(srv *ctl.Server) {
 	}))
 }
 
-// asked records a dunctl ask: the child waits on its answer.
-func (s *subAgent) asked() {
-	s.mu.Lock()
-	s.askedAt = time.Now()
-	s.mu.Unlock()
-}
-
-// agentLs is one line per sub-agent: each step's child (a session: its
-// state is what its reports said; stepchild.go), then the in-process
-// children left (an artifact chat's, a discussion's).
-func (h *Harness) agentLs() string {
+// agentLs is one line per child: each step's child (its state is what
+// its reports said; stepchild.go), then the other sessions dund lists as
+// spawned by this one (a brief's, a discussion's, an artifact chat's).
+// dunctl q <session>?depth=all is the whole tree below it.
+func (h *Harness) agentLs(ctx context.Context) string {
 	var lines []string
 	r := h.root()
+	onStep := map[string]bool{}
 	for _, n := range r.currentPlan().Nodes {
 		k := r.kidOn(n.ID)
 		if k == nil {
 			continue
 		}
+		onStep[k.id] = true
 		r.control.mu.Lock()
 		st := "running"
 		if !k.running {
@@ -110,44 +105,18 @@ func (h *Harness) agentLs() string {
 		lines = append(lines, fmt.Sprintf("step %s · child %s (%s) · %s · %s · %s · dunctl msg %s reaches it",
 			n.ID, k.name, k.id, st, roundDur(time.Since(k.at)), oneLine(summary, 100), k.id))
 	}
-	for _, sa := range h.agentList() {
-		state, _, _, since := sa.snapshot()
-		sa.mu.Lock()
-		asked := !sa.askedAt.IsZero() && !sa.askedAt.Before(sa.started)
-		prompt := sa.prompt
-		sa.mu.Unlock()
-		st := "stopped"
-		switch state {
-		case agentRunning:
-			st = "running"
-			if w := sa.waitingJob(); !w.IsZero() {
-				st = fmt.Sprintf("%s (%s)", agentStateWaitingJob, textfmt.ShortDur(time.Since(w)))
-			}
-		case agentIdle:
-			st = "done"
-			if asked {
-				st = "waiting-on-ask"
-			}
+	// The rest of its children are dund's rows (SpawnedBy): a brief's, a
+	// discussion's, an artifact chat's. A step's is listed above.
+	rows, _ := h.peerRows(ctx)
+	for _, c := range childRows(rows, h.SessionID()) {
+		if onStep[c.ID] {
+			continue
 		}
-		eff := sa.effective
-		if eff == "" {
-			eff = sa.effort
+		name := c.Name
+		if name == "" {
+			name = c.ID
 		}
-		if eff == "" {
-			eff = "default"
-		}
-		// An in-process child has no step to name it: its brief's first
-		// line does, and its child number is how --child N reaches it.
-		first := "(no brief)"
-		if brief, _, _ := strings.Cut(strings.TrimSpace(prompt), "\n"); brief != "" {
-			first = brief
-		}
-		sa.track.mu.Lock()
-		cost := sa.track.stepCost()
-		rounds := sa.track.rounds
-		sa.track.mu.Unlock()
-		lines = append(lines, fmt.Sprintf("brief · child %d · %s · effort %s · %s · %s · %s · %s",
-			sa.num, st, eff, sa.who().label(), costLabel(cost, rounds), roundDur(since), oneLine(first, 100)))
+		lines = append(lines, fmt.Sprintf("child %s (%s) · %s · %s · dunctl msg %s reaches it", name, c.ID, c.State, oneLine(nameOr(c.Task, "(no task)"), 100), c.ID))
 	}
 	if len(lines) == 0 {
 		return "No sub-agents. dunctl agent run --step N or --brief \"…\" starts one."
@@ -371,43 +340,4 @@ func parseEvery(s string) (int, error) {
 		return 0, fmt.Errorf("--every %q: a duration (60s, 2m), 0 off", s)
 	}
 	return int(d.Round(time.Second) / time.Second), nil
-}
-
-// label is "tier: model (provider)", parts left out when empty.
-func (w StepWho) label() string {
-	l := w.Model
-	if l == "" {
-		l = "session model"
-	}
-	if w.Tier != "" {
-		l = w.Tier + ": " + l
-	}
-	if w.Provider != "" {
-		l += " (" + w.Provider + ")"
-	}
-	return l
-}
-
-// costLabel is a run's cost for a line: "$0.0123", "~$0.0123" (an estimate
-// dun's gateway computed), "$0.0123 partial" (not every round reported one),
-// "cost unknown" (none did).
-func costLabel(c StepCost, rounds int) string {
-	if c.Amount == nil {
-		if c.Currency == "mixed" {
-			return "cost mixed currencies"
-		}
-		return "cost unknown"
-	}
-	s := fmt.Sprintf("$%.4f", *c.Amount)
-	switch c.Currency {
-	case llm.CurrencyUSD:
-	case llm.CurrencyUSDEstimate:
-		s = "~" + s
-	default:
-		s = fmt.Sprintf("%.4f %s", *c.Amount, c.Currency)
-	}
-	if rounds > c.Rounds {
-		s += " partial"
-	}
-	return s
 }

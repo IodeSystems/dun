@@ -334,19 +334,7 @@ func shortArgs(args map[string]any) string {
 	return strings.Join(parts, ", ")
 }
 
-// agentsProto is every sub-agent, for the agents event.
-func agentsProto(as []harness.AgentInfo) []proto.AgentInfo {
-	out := make([]proto.AgentInfo, 0, len(as))
-	for _, a := range as {
-		out = append(out, proto.AgentInfo{ID: a.ID, Model: a.Model, Tier: a.Tier, Effort: a.Effort, State: a.State, Status: a.Status,
-			Prompt: a.Prompt, Tokens: a.Tokens, Seconds: a.Seconds, Cost: a.Cost, Currency: a.Currency, Context: a.Context,
-			Dir: a.Dir, Blocked: a.Blocked, WaitSince: a.WaitSince})
-	}
-	return out
-}
-
-// jobsProto mirrors agentsProto — the whole list every time, for the same
-// reason. Times cross as unix seconds so the UI can tick a running job's clock
+// jobsProto is the whole list every time. Times cross as unix seconds so the UI can tick a running job's clock
 // without the engine pushing a row per second.
 func jobsProto(js []harness.JobInfo) []proto.JobInfo {
 	out := make([]proto.JobInfo, 0, len(js))

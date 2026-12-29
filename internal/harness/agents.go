@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/iodesystems/agentkit/taskgraph"
@@ -111,20 +110,6 @@ func (h *Harness) briefModel(ctx context.Context, d stepDispatch) (provider, mod
 	return role.Provider, role.Model, nil
 }
 
-// agentTarget resolves a stop's in-process child: --child N (an artifact
-// chat's). A step's child is a session (stepStop).
-func (h *Harness) agentTarget(child string) (*subAgent, error) {
-	n, err := strconv.Atoi(strings.TrimSpace(child))
-	if err != nil {
-		return nil, fmt.Errorf("--child %s: want a child number (dunctl agent ls lists them)", child)
-	}
-	sa := h.agentByID(n)
-	if sa == nil || sa.isDismissed() {
-		return nil, fmt.Errorf("no child %d (dunctl agent ls lists them)", n)
-	}
-	return sa, nil
-}
-
 // ChildrenRunning is how many sub-agents are working: a driver with
 // no person waits for their reports (cmd/dun engine.go drainStep). A
 // step's child counts until its report arrives (stepchild.go).
@@ -133,11 +118,6 @@ func (h *Harness) ChildrenRunning() int {
 	h.control.mu.Lock()
 	n += h.control.joining // a report's notice still to come (stepchild.go)
 	h.control.mu.Unlock()
-	for _, sa := range h.agentList() {
-		if st, _, _, _ := sa.snapshot(); st == agentRunning {
-			n++
-		}
-	}
 	return n
 }
 
@@ -277,13 +257,6 @@ const (
 	reportLines = 6
 	reportChars = 600
 )
-
-// setReply keeps the run's whole final message.
-func (s *subAgent) setReply(r string) {
-	s.mu.Lock()
-	s.reply = strings.TrimSpace(r)
-	s.mu.Unlock()
-}
 
 // shortReport is the report's first lines, capped.
 func shortReport(r string) string {

@@ -737,34 +737,12 @@ result of the question's call: it was answered while the bridge was away,
 and nothing asks it again. Code: `turns.go` (`onDone`), `ask.go`
 (`onAsk`), `session.go` (`afterGap`).
 
-### A sub-agent's view (`_dun/agent/*`)
+### A child is a session (6f)
 
-dun's engine children (`child N` of a session) have no ACP session of
-their own. The bridge offers the engine's `agent {id, action}` command (the
-TUI's agent scope) as three extension requests, advertised in
-`agentCapabilities._meta["dun/agentView"]`:
-
-- `_dun/agent/view {sessionId, agent}`: the engine sends the child's
-  history, then each new entry while the view is open. The bridge says the
-  history as `_dun/agent {sessionId, agent, history: true, prompt, title?,
-  updates}`, each entry as `_dun/agent {sessionId, agent, updates}`.
-  `updates` are the session/update `update`s session/load would stream
-  for the same items (`replayItems`); `prompt` is the child's brief;
-  `title` is the `title_for_user` of the agent call that spawned it, when
-  the bridge saw that call live or in the snapshot's history.
-- `_dun/agent/leave {sessionId, agent}`: ends one view (a count, as dund's
-  and the engine's are).
-- `_dun/agent/tell {sessionId, agent, text}`: a message to the child, its
-  next input (queued while it runs); the parent is told in an aside. The
-  engine's answer is `_dun/agent {sessionId, agent, told}`.
-
-The bridge passes a child's events on only while the client has a view of
-it open, and asks again for every open view on a new link to dund and on a
-new engine, since neither watches anything. A view of a child that ended
-is its transcript; dund starts a stopped engine for it. A child has no
-questions or permissions of its own: they are its owner session's. The
-gateway sends `_dun/agent` to the session's desks and does not log it.
-Code: `childview.go`.
+A child is a session dund spawns, with its own ACP session: list and
+load it as any. The `_dun/agent/*` view (view, leave, tell, the
+`dun/agentView` capability, `childview.go`) is deleted. A plan entry a
+spawned child works carries `_meta.dun.session`, the child's id.
 
 ### Ending one tool call (`_dun/tool/end`)
 
@@ -899,14 +877,12 @@ Stop's second layer (Carl 2026-12-17; docs/dun-acp.md "Stop all"):
 Advertised as `agentCapabilities._meta["dun/stopAll"]` (`{method}`). The
 bridge stops the turn as the person's Stop does (above), then sends the
 engine the `stop-all` control and answers with its result
-(`internal/acp/stopall.go`): the turn, then the sub-agents children first
-(each `#N <its task>`), the commands killed (one line each, as `/jobs
-kill` says it), the tools of the calls ended, and what did not end
-(`failed`: a job that has not exited after the kill's wait). `agent: N`
-is sub-agent N's alone (`stop-all` with action `agent N`; the session's
-turn is not stopped); a sub-agent's own session sends it too (dund passes
-it to the parent's engine, `childhost.go`). One at a time per session and
-action: a second while one runs is refused.
+(`internal/acp/stopall.go`): the turn, the commands killed (one line
+each, as `/jobs kill` says it), the tools of the calls ended, and what
+did not end (`failed`: a job that has not exited after the kill's
+wait). `agents` is always empty since 6f (no child runs in the engine);
+`agent: N` is refused. One at a time per session: a second while one
+runs is refused.
 
 ## Questions
 

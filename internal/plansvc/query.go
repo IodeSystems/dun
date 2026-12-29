@@ -33,10 +33,12 @@ type QueryAsk struct {
 // QueryTree is the session hierarchy as a query reads it, from dund's
 // SpawnedBy (increment 6a): Up is a session's parent ("" none known,
 // proto.PlanOwnerOf the person; false: no such session), Kids the
-// sessions whose parent it is. nil: a host that keeps no sessions.
+// sessions whose parent it is, Facts a session's state, work, asks, spend
+// and last report (6f). nil: a host that keeps no sessions.
 type QueryTree interface {
 	Up(id string) (parent string, ok bool)
 	Kids(id string) []string
+	Facts(id string) proto.SessionFacts
 }
 
 // Query is what a reaches among plans and, with tree, sessions; ask looks
@@ -257,6 +259,10 @@ func (q *query) node(a proto.Address) proto.QueryNode {
 		} else if !q.session(a.ID) {
 			out.State = "gone"
 		}
+		if q.session(a.ID) {
+			f := q.tree.Facts(a.ID)
+			out.Session = &f
+		}
 	default:
 		out.Kind = proto.QueryStep
 		if n := q.step(a); n != nil {
@@ -270,7 +276,9 @@ func (q *query) node(a proto.Address) proto.QueryNode {
 
 // QueryText is r as dunctl q prints it: its chain first, as the header
 // ("up: <parent> › <root> › you"), then a line per node (its address,
-// state and title), then a line per edge.
+// state and title; a session's facts after: run, work, spend, then its
+// open asks and its last report indented under it), then a line per
+// edge.
 func QueryText(r proto.QueryResult) string {
 	var b strings.Builder
 	if len(r.Chain) > 0 {
@@ -283,6 +291,22 @@ func QueryText(r proto.QueryResult) string {
 		}
 		if n.Title != "" {
 			line += " · " + strings.Join(strings.Fields(n.Title), " ")
+		}
+		if f := n.Session; f != nil {
+			for _, w := range []string{f.Run, f.Work} {
+				if w != "" {
+					line += " · " + w
+				}
+			}
+			if f.Spent != nil {
+				line += fmt.Sprintf(" · $%.2f", *f.Spent)
+			}
+			for _, k := range f.Asks {
+				line += "\n  asks " + k
+			}
+			if f.Report != "" {
+				line += "\n  report: " + f.Report
+			}
 		}
 		b.WriteString(line + "\n")
 	}

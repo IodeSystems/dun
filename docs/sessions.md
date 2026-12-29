@@ -487,10 +487,10 @@ dunctl agent run --step N [--tier low|medium|high] [--model <id>] [--effort 1.0-
 dunctl bash ls | kill N [--signal TERM] | monitor N [--every 60s] [--every-bytes N] [--mute on|off] [--match RE] [--ignore RE] [--heartbeat 5m]
 dunctl skill ls [--all] | show <name> | use <name> | drop <name>   (the skills the session can use: ~/.claude/skills, Claude Code plugins, ~/.dun/skills, MCP, project; /skill off hides one; --all: every skill's state and every SKILL.md skipped, with why)
 dunctl loop [ls] | next <interval> [--reason "…"] | stop [--reason "…"]   (this session's /loop; next and stop: the loop that fired last; docs/scheduling.md)
-dunctl session [show] | parent   (this session's facts; a sub-agent's parent and step)
+dunctl session [show] | parent   (this session's facts; a spawned child's parent and step)
 dunctl sessions                  (the user's other live root sessions under dund; read only)
-dunctl msg <address> "<words>"   (a message to any agent: a session, a sub-agent <session>.<n>, your parent; Messages below)
-dunctl q '<address>' [--json]    (what an address reaches: its chain up first; ?depth=N|all containment, children included; &depsDepth=N|all needs; read only)
+dunctl msg <address> "<words>"   (a message to any agent: a session, a child, your parent; Messages below)
+dunctl q '<address>' [--json]    (what an address reaches: its chain up first; ?depth=N|all containment, children with their facts; &depsDepth=N|all needs; read only)
 dunctl memory search "<query>" | add "<note>" [--question "…"] [--kind memory|strategy|constraint] [--name …] [--tags a,b] [--scope session|project|global] | rm <id> --why "…" --source user|code
 dunctl search "<query>" [--in code,docs,memory,sessions] [--limit N] [--path <glob>]   (root and child; ranked hits: file:lines, symbol, score, 3 snippet lines)
 dunctl ask "<question>" --option A [--detail "<tradeoff>"] --option B [--detail …] --recommend A [--multi] [--closed] [--timeout 5m]   (root: the user; a child, or a plan owner a session spawned: its parent)
@@ -760,22 +760,27 @@ Carl (2026-11-30): "dunctl should be able to find details about other root
 sessions, owned backgrounded bash, parent session. root sessions are
 different than agents here". Read only (`sessionctl.go`):
 
-- `dunctl session` (`show`): id; root, or which sub-agent of which session
-  and its step; dund's name, busy/idle, last activity and task for a root;
-  workspace and branch; profile, model, effort; how many background jobs
-  run (`dunctl bash ls` lists them) and, on a root, sub-agents (`dunctl
-  agent ls`).
-- `dunctl session parent`: for a sub-agent, the session that started it
-  (one level: the root), dund's row for it (name, busy/idle, last
-  activity, task), its workspace, and the plan step the sub-agent works. A
-  root says it has none.
+- `dunctl session` (`show`): id; root, a step's child ("works step
+  <S>#<N>"), or a spawned child ("child of <up> (dunctl session
+  parent)"); dund's name, busy/idle, last activity and task; workspace and
+  branch; profile, model, effort; how many background jobs run (`dunctl
+  bash ls` lists them) and how many children it spawned (dund's rows whose
+  `spawned_by` it is; `dunctl agent ls`).
+- `dunctl session parent`: for a spawned child, its spawner's dund row
+  (`parent <id> · root · <name> · <state> · <task>`) and what this session
+  is to it: `you: its child on step <S>#<N>`, `… on <key>` (a subject), or
+  `… on a brief`. A root says it has none.
+- `dunctl agent ls`: this session's children: a step's children it waits
+  on, then each dund row whose `spawned_by` is this session (6f),
+  `child <name> (<id>) · <state> · <task> · dunctl msg <id> reaches it`.
 - `dunctl sessions`: dund's peer list (the one dun_list used; `Peers`, live
   sessions only), without the asker's own row, listeners (`dun msg`) and
   sessions another principal owns and shared (`PeerSession.Shared`, new):
   name, id, idle/busy, last activity (`PeerSession.LastActive`, new: the
   transcript's mtime, else dund's last touch), workspace, task. A message
-  goes with `dunctl msg` (Messages). Sub-agents are not root sessions and
-  are not in it.
+  goes with `dunctl msg` (Messages). A spawned child (a row with a
+  session in `spawned_by`) is not a root session and is not in it: `agent
+  ls` and `q <root>?depth=all` list children.
 - `dunctl q '<address>'`: what the address reaches (docs/notes/
   coordinators-and-asks.md "The address"; peer op `query`,
   `plansvc.Query`). dund scans the person's plans (`PlansOf`) and asks.
@@ -783,12 +788,30 @@ different than agents here". Read only (`sessionctl.go`):
   first, always: `up: <parent> › … › <root> › you`, from each session's
   `spawned_by` (increment 6a). `?depth=N` follows containment N levels
   (`all`: every level, to the bound, 16): an ask's steps, a session's
-  plan's steps and its children (sessions whose `spawned_by` it is,
-  in-process sub-agents included), a delegated step's owner's plan's
-  steps. A session with no plan is a node too. `&depsDepth=N` follows
-  needs N levels from each node reached. One line per node (address ·
-  state · title), then one per edge; `--json` gives `{address, chain,
-  nodes, edges}`. Any session, a sub-agent's too.
+  plan's steps and its children (sessions whose `spawned_by` it is), a
+  delegated step's owner's plan's steps. A session with no plan is a node
+  too. `&depsDepth=N` follows needs N levels from each node reached. One
+  line per node (address · state · title), then one per edge; `--json`
+  gives `{address, chain, nodes, edges}`. Any session, a child's too.
+- **The root's whole-system summary** (Carl: "We frequently want to talk
+  to a root session about what's going on in the whole system"; 6f):
+  `dunctl q <root>?depth=all`. Each session node carries its facts
+  (`proto.SessionFacts`, dund `sessionFacts`), read from dund's session as
+  it is now:
+
+  ```
+  <id> · <plan title> · <run> · <work> · $<spent>
+    asks ask:<id> <question>
+    report: <first line of its last report>
+  ```
+
+  run: `queued` (waiting for a slot), `busy`, `asking`, `idle` (engine up,
+  no turn), `done` (a child whose work ended), `stopped` (no engine).
+  work: `step <S>#<N>`, `subject <key>`, `brief`; none for a root. asks:
+  the open asks it raised. spent: what its engine last reported. report:
+  its last settle report to its spawner, first line, 200 runes; dund keeps
+  it in memory only, so a dund restart clears it. A step's own state
+  (todo, doing, done) is its step node's.
 
 Without dund there is no name, state or session list. None of it is in
 the system prompt; `dunctl --help` lists it.
@@ -819,18 +842,15 @@ and exit 2), `--here` (this folder's), `--all`, `--idle`, `--older D`.
 - **Stop all** (the desk's second layer of Stop, Carl 2026-12-17;
   docs/dun-acp.md "Stop all"): the engine's `stop-all` control
   (`harness.StopAll`, `internal/harness/stopall.go`) interrupts the turn,
-  then stops each sub-agent children first (its sub-agents, its turn as
-  `AgentInterrupt` does, its jobs, its calls; stopped by the person, its
-  harness kept), kills every job still running (the ones the interrupt
-  handed off and those still in their grace, each process group waited
-  for), and ends the calls left (`EndCall`). `stop-all` with `agent N` is
-  sub-agent N's alone (`AgentStopAll`); a hosted sub-agent's session sends
-  it as a control for its id, which the parent's engine takes
-  (`childhost.go`). The engine stays up and the conversation goes on.
-  The ends it causes are said as they always are (a killed job's notice,
-  a stopped sub-agent's report, which it waits for, at most 10 s), but as
-  asides (`stopQuiet`): they ride the next turn and start none, so the
-  model does not run again behind the person's Stop all.
+  then kills every job still running (the ones the interrupt handed off
+  and those still in their grace, each process group waited for), and
+  ends the calls left (`EndCall`). A spawned child is its own engine: the
+  gateway's Stop all stops each (docs/dun-acp.md "Stop all"). `stop-all`
+  with `agent N` is refused: no child runs in this engine (6e). The
+  engine stays up and the conversation goes on. The ends it causes are
+  said as they always are (a killed job's notice), but as asides
+  (`stopQuiet`): they ride the next turn and start none, so the model
+  does not run again behind the person's Stop all.
 - `dun sessions stop <sel>`: those engines. `--idle`: every engine nothing
   needs (`session.needs`: a client following it, a turn, question, job or
   sub-agent, an /until run, a scheduled message, a plan it owns, persist),
@@ -1160,30 +1180,26 @@ do, and changes only what the one-dot rule lets it.
 
 - **One verb**: `dunctl msg <address> "<words>"`, from any agent: a root,
   a plan owner, a sub-agent. The address is increment 2's grammar, a
-  session's id, or its name (`dunctl sessions`); a sub-agent is
-  `<session>.<n>`. Its parent, its children, its siblings, their children
+  session's id, or its name (`dunctl sessions`); a child is a session
+  (6f: no in-process `<session>.<n>`). Its parent, its children, its siblings, their children
   and another coordinator are all addresses.
-- **One route**: the engine sends it to dund (peer op `msg`; a sub-agent's
-  with its number, `PeerRequest.Agent`), and dund's `PeerSend` resolves the
+- **One route**: the engine sends it to dund (peer op `msg`), and dund's `PeerSend` resolves the
   address as a scheduled message's target is resolved (`resolveSession`)
   and delivers it as the scheduler does (`session.send`): an engine not
   running is started for it; a plan owner waiting for a slot gets it with
-  its slot; a sub-agent's goes on its parent's engine with its session id,
-  and the child takes it as its next input, resumed first if stopped.
+  its slot. A legacy `S.n` child is refused (read-only).
   A plan owner's report to its spawner (`plan_report`) and `dun msg` from
   a shell deliver the same way.
 - **Refused, with what it names**: an unknown address (the grammar is in
   the refusal), a step (`S#2`: message its plan's session), an ask (`ask:pa7`
   is answered with `dunctl answer`, or a message whose words name it),
   another host's (the gateway routes it), oneself. Without dund no message
-  goes: a standalone engine's sub-agents cannot be messaged.
+  goes.
 - **The receiver's words**: `[dun] <who> says:`, the text, that it is not
   the user's and cannot answer the user's question or grant a permission,
   and `Reply: dunctl msg <the sender's address> "…"`. A parent names its
-  own child by what it does (`Step 3: child 2 (S.2)`, a discussion of an
+  own child by what it does (`Step 3: child <id>`, a discussion of an
   ask); a child names its parent `Your parent (S)`.
-- **Its owner is told**: another agent's message to a sub-agent is an
-  aside at the sub-agent's parent.
 - **Bounds**: 6 a minute per pair; 20 wakes an hour per pair; a reply to
   the message that woke its sender does not wake the sender while no
   person wrote in either (it rides the sender's next turn), unless it goes
@@ -1240,14 +1256,14 @@ together, or neither, is refused; with no dund, `--brief` is refused in
 words. Its report: when its turn ends, dund sends its spawner its last
 reply as a message, by the one message verb (PeerSend): `<child> finished:
 <its last reply>`, which wakes the spawner. An interrupted turn sends
-none. It is reached by `dunctl msg <id>`, listed by `dunctl q <session>?depth=1`
-and in the session rows; it is no in-process child, so `agent stop
---child` does not reach it. No child runs in its parent's engine since
+none. It is reached by `dunctl msg <id>`, listed by `dunctl q <session>?depth=1`,
+`dunctl agent ls` and the session rows; `agent stop --child` is refused
+(no child runs in the engine). No child runs in its parent's engine since
 6e: an artifact chat and a discussion are spawned sessions too
-(Discussions and artifact chats, below). `dunctl agent ls` (parent
-only): a line per step's child, `step 1 · child site:120000
+(Discussions and artifact chats, below). `dunctl agent ls`: a line per step's child, `step 1 · child site:120000
 (20261228-120000) · running · 42s · (no report yet) · dunctl msg …
-reaches it` (`reported` after its report, with its first line). A step's
+reaches it` (`reported` after its report, with its first line), then a
+line per other child from dund's rows (Session info). A step's
 child's cost and rounds are not live: they arrive with its report.
 
 ### Discussions and artifact chats
@@ -1318,69 +1334,31 @@ message.
 
 ### Sub-agents are sessions
 
-(Carl 2026-12-17: "every sub-agent is a full, chattable session; the
-only difference is that it cannot launch sub-agents." `internal/harness/
-childid.go`, `cmd/dun/childhost.go`, `internal/dund/hosted.go`;
-decisions.md "A sub-agent is a hosted session".) Under dund, sub-agent
-`n` of session `S` is the session `S.n`: the address
-`[<kind>:]<id>[#<step>][@<host>]` (`proto.ParseAddress`; docs/notes/
-coordinators-and-asks.md "The address"), so `3.5@hz` is session 3's
-sub-agent 5 on hz. `#` is a step: `S#5` is step 5 of S's plan, never
-sub-agent 5 (the old `<owner>#<n>` alias is no longer read).
+(Carl 2026-12-17: "every sub-agent is a full, chattable session"; since
+6e and 6f, docs/notes/coordinators-and-asks.md "Increment 6, in steps".)
+A child is a session dund spawns: a step's (6d), a brief's (6c), a
+discussion or an artifact chat (6e). No child runs in its parent's
+engine.
 
-- **Its parent is its row's `spawned_by`** (increment 6a), as a plan
-  owner's is: one parent field. dund sets it on the row from the session
-  whose engine hosts it (it keeps no registry record for one); `agent` is
-  its number and says only that its engine is its parent's. The id's
-  shape is read in one function, `proto.ParseChildSession` (the desk's
-  `address.ts subOf`): for the hosted path's routing and transcript file,
-  and for a row from an older build that names no `spawned_by` for a
-  sub-agent (`proto.LoadChildRow`). Rows keep `parent` written through
-  v0.27.x for older readers.
-- **Hosted, not a process.** It stays a harness in its parent's engine,
-  on its parent's MCP servers, tree and client, and gains the session's
-  ends: its events go out on the parent's stdio tagged with its id, dund
-  numbers them and keeps them in its own log, and a command for its id
-  (a message, an interrupt, an answer) goes to the parent's engine with
-  the id on it and reaches the child there. A message to a stopped one
-  restarts it in its conversation; its session's stop is an interrupt.
-- **What it has.** Its id, its history and reload (its transcript is the
-  file children always had, `S.sub<n>.jsonl`, so a child from before this
-  is a session too), its list row under its parent (`spawned_by`, `agent`,
-  `title`, `agent_state` on the summary), its own asks and approvals
-  (asked in its session, answered there), fork (a copy of its
-  transcript, as any session's), and the tracked listing names it as a
-  step's worker (`worker: S.n`; the `child` field is gone).
+- **Its parent is its row's `spawned_by`** (increment 6a): one parent
+  field. `dunctl q <id>` prints the chain up from it.
+- **A row plus attach** (6f). The TUI's /who, the desk and ACP list a
+  child as any session's row and attach to it as to any session.
+  `dunctl agent ls`, `session show` and `session parent` read dund's rows
+  (`proto.PeerSession.SpawnedBy`).
 - **Its brief only.** It gets the step's section, the plan's goal and the
   named needs, never its parent's memory or conversation (a memory with
   too much detail once poisoned sub-agents' tasks).
-- **It does not launch sub-agents.** `dunctl agent run`, `plan go` and
-  every spawn path answer a sub-agent: "a sub-agent does not launch
-  sub-agents … Write a sub-plan instead: break your step into steps in its
-  details … and work them yourself." Its sub-plan is its own step's
-  details, the part of the plan it may edit (Refused edits).
-- **Budget.** `dunctl agent run --budget $X` is a spawned child's budget
-  in dund (The queue, Budgets): its subtree's spend against X. An
-  in-process child's spend is its parent's engine's, one meter.
-- **Isolation** is its parent's or stricter, as before (boxprofile.go,
-  subisolation.go): its worktree, if any, is made from its parent's tree.
-- **Its life follows its session** (Carl 2026-12-17). The sidecar keeps
-  how its last run ended: `done` (it reported), `failed` (its run ended on
-  an error), `stopped` (the person or the parent ended it: `agent stop`, a
-  closed step, an interrupt), `budget`. The session ends: its sub-agents
-  end with it, their transcripts stay. The session restarts (an upgrade,
-  a crash, a resume): each sub-agent with no stop reason (its run cut by
-  the end) restarts too, under the same id, from its own transcript, and
-  is told to go on (once: dund's own continue for the same cut is not a
-  second). Done, failed, stopped and budget-stopped ones stay as they are
-  until a message reaches them.
-- **Without dund** a sub-agent is a child with no session of its own, as
-  before: `dun` runs without dund (`plan spawn needs dund`), and there is
-  no one to keep a second session's log.
-- **The concurrency bound**: an in-process child is bounded in the
-  parent, `agents.max` running at once, `2 × agents.max` held (One level,
-  and limits). A step's or a brief's child is a spawned session, bounded
-  in dund's queue.
+- **Budget.** `dunctl agent run --budget $X` is its budget in dund (The
+  queue, Budgets): its subtree's spend against X.
+- **Legacy `S.n`.** An older engine's in-process child is the session
+  `S.n`, its transcript `S.sub<n>.jsonl` (`proto.ParseChildSession` reads
+  the id's shape, the desk's `address.ts subOf`). dund opens it
+  read-only: a message, an interrupt or a start is refused (dund
+  legacychild.go `errLegacyChild`). An older engine's events tagged with a
+  child's id are dropped. An older engine's agents event's busy list
+  still holds an upgrade or a move until its children end. Rows keep
+  `parent` written through v0.27.x for older readers.
 
 ### Children that stop working
 
@@ -1388,27 +1366,17 @@ sub-agent 5 (the old `<owner>#<n>` alias is no longer read).
 "Monitors, not a held prompt".) The parent's turn, and an ACP prompt, may
 end while children work; these keep that honest.
 
-- **Jobs keep a child working.** A child whose turn ends while its
-  background jobs run stays running (`waiting-job`): a job's end, or its
-  heartbeat when that escalates, starts a turn; a tell is queued for it. It
-  settles idle only when every job it runs looks hung, read from /proc as
-  the heartbeat reads it (asleep with no CPU, IO or network and no output
-  for 2m, nothing left in its group, only zombies, or asleep on a pipe read:
-  its stdin), on two samples 2s apart. Its report then names each job
-  (`job #1 `cat` is still running but looks hung: blocked reading its
-  stdin …`) and how to have it killed. Quiet output alone does not end it.
-- **A stopped child takes its jobs with it.** `dunctl agent stop N` (and
-  `agent({dismiss})`) kills the child's running jobs and the answer lists
-  them.
+- **A child's jobs are its own engine's** (6f): a job's end or its
+  heartbeat starts the child's turn, as any session's.
 - **A step's child reports at each turn's end** (6d): its report wakes
   the parent, which closes the step, sends it more, or stops it. There is
   no idle-with-its-step-open monitor (`agents.idle_open` is gone): the
   report is the wake. Its quiet reminder is no longer the parent's (it
   is a session of its own).
-- **The plan says it.** In ACP a doing step an in-process child owns reads
-  `build (child 2: working)`, `(child 2: waiting on job, 12m)` or `(child 2:
-  idle)`; an agents event sends the plan again when a child's state
-  changes. A step's spawned child reads `(a child session works it)`.
+- **The plan says it.** In ACP a doing step a spawned child works reads
+  `build (a child session works it)`, its entry's `_meta.dun.session` the
+  child's id (the desk opens it from there). An older engine's
+  in-process owner `child 2` reads `build (child 2)`.
 
 ### Plan go
 

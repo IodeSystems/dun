@@ -64,7 +64,7 @@ func (m *tuiModel) killJobsCmd(line string) {
 // actKill is x in the activity pane: ask, then kill the selected job.
 func (m *tuiModel) actKill() {
 	row := m.actSelected()
-	if row == nil || row.key.agent {
+	if row == nil {
 		return
 	}
 	j := m.jobByID(row.key.id)

@@ -42,9 +42,6 @@ func TestAgentRun_BriefIsASpawnRequest(t *testing.T) {
 		r.Budget == nil || *r.Budget != 0 { // no --budget: none of its own (not plans.budget)
 		t.Errorf("the spawn request: %+v", r)
 	}
-	if n := len(h.agentList()); n != 0 {
-		t.Errorf("%d in-process children, want none", n)
-	}
 
 	// No dund: refused, nothing started.
 	h2, _ := harness(t, func(c *Config) { c.Client = newGate() })

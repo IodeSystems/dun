@@ -123,9 +123,7 @@ func (m tuiModel) idleSuggestReady() bool {
 // requires that the input is empty (the default). In "on" mode it shows even
 // when the user is typing (so suggestions are always visible).
 func (m tuiModel) suggestActive() bool {
-	// The root's predictions are not a child's: inside a child's view
-	// there are none to pick.
-	if m.suggestMode == "off" || !m.asked() || m.scopeAgent != 0 {
+	if m.suggestMode == "off" || !m.asked() {
 		return false
 	}
 	return m.focus == focusInput && !m.busy && !m.starting && !m.asking &&

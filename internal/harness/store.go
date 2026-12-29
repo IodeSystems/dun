@@ -405,14 +405,6 @@ func (s *sessionStore) Context(_ context.Context, _ string) ([]agent.Entry, erro
 	return s.contextLocked(), nil
 }
 
-// contextAt is Context and the seq it is current to, read together: a
-// watcher that starts from it skips the entries it already holds.
-func (s *sessionStore) contextAt() ([]agent.Entry, uint64) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.contextLocked(), s.seq
-}
-
 // setOnRecord installs the ledger hook (see onRecord).
 func (s *sessionStore) setOnRecord(fn func(agent.Entry)) {
 	s.mu.Lock()

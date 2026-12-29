@@ -36,11 +36,6 @@ func proposeOne(t *testing.T, h *Harness, use string) proto.Proposed {
 	return p
 }
 
-func idleNow(sa *subAgent) bool {
-	st, _, _, _ := sa.snapshot()
-	return st == agentIdle
-}
-
 // The main agent revises its own proposal (the same id, its next version)
 // and its brief to a discussion says to edit the item, not propose anew.
 func TestRevise_MainAgentAndTheBrief(t *testing.T) {

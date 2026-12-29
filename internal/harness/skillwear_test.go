@@ -228,7 +228,4 @@ func TestSkillWear_PlanStepSkillsInFile(t *testing.T) {
 	if !strings.Contains(msg, `step 1's skills: nope: no skill "nope"`) {
 		t.Errorf("agent run: %q", msg)
 	}
-	if h.agentByID(1) != nil {
-		t.Error("a child started")
-	}
 }

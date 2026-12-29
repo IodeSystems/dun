@@ -225,15 +225,19 @@ export function planIcon(plan: PlanEntry[], asks: boolean): { count: string; lab
 }
 
 /**
- * The sub-agent a plan entry's step is owned by, and the step's own title:
- * from dun's _meta (dun.child, dun.title), else from the text an older dun
- * acp adds, "<title> (child N: <state>)". Null for a step no sub-agent owns.
+ * The child session a plan entry's step is worked by, as an address
+ * openAgent opens, and the step's own title. dun's _meta names a spawned
+ * child's session (dun.session, 6f; the text ends "(a child session works
+ * it)"). An older dun acp names an in-process child N (dun.child, or the
+ * text "<title> (child N: <state>)"): its own session "<owner>.<N>". Null
+ * for a step no child works.
  */
-export function planAgent(e: PlanEntry): { n: number; title: string } | null {
+export function planAgent(e: PlanEntry, owner: string): { id: string; title: string } | null {
   const m = e._meta?.dun;
-  if (m && typeof m.child === "number" && m.child > 0) return { n: m.child, title: typeof m.title === "string" && m.title ? m.title : e.content };
+  if (m && typeof m.session === "string" && m.session) return { id: m.session, title: e.content.replace(/ \(a child session works it\)$/, "") };
+  if (m && typeof m.child === "number" && m.child > 0) return { id: `${owner}.${m.child}`, title: typeof m.title === "string" && m.title ? m.title : e.content };
   const t = /^(.*) \(child ([1-9]\d*): [^()]*\)$/.exec(e.content);
-  return t ? { n: Number(t[2]), title: t[1] } : null;
+  return t ? { id: `${owner}.${t[2]}`, title: t[1] } : null;
 }
 
 /** The step a plan entry waits on you for (dun's _meta: waitingOn "you", its step id), as its item in Waiting on you is found; null for any other. */

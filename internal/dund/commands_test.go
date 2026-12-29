@@ -123,9 +123,9 @@ func (r *cmdRig) run(cid, session, line string) string {
 	return ""
 }
 
-// /who: this session by dund's name, marked, its sub-agents under it as
-// the engine last said them, then the other live sessions and the
-// listeners, under a line with who this is and the counts.
+// /who: this session by dund's name, marked, the sessions it spawned
+// under it (SpawnedBy), then the other live sessions (a grandchild among
+// them, not under it) and the listeners, under a line with who this is and the counts.
 func TestDundCommand_Who(t *testing.T) {
 	r := newCmdRig(t, nil)
 	root := t.TempDir()
@@ -136,18 +136,25 @@ func TestDundCommand_Who(t *testing.T) {
 		}
 		return ws
 	}
+	spawn := func(name, by string) string {
+		kid := r.create(mk(name))
+		ses, err := r.svc.Get(alice, kid)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ses.actMu.Lock()
+		ses.spawnedBy = by
+		ses.actMu.Unlock()
+		return kid
+	}
 	id := r.create(mk("anvil"))
 	other := r.create(mk("basalt"))
+	k1 := spawn("cobalt", id)
+	spawn("dolomite", id)
+	spawn("erbium", k1) // a grandchild: under cobalt, not anvil
 	if _, _, _, err := r.svc.Listen(alice, proto.MsgListen{Name: "ci-bot"}); err != nil {
 		t.Fatal(err)
 	}
-	ses, err := r.svc.Get(alice, id)
-	if err != nil {
-		t.Fatal(err)
-	}
-	ses.track(proto.NewEvent(&proto.Agents{Agents: []proto.AgentInfo{
-		{ID: 1, State: "running", Status: "reading the tests", Prompt: "check the tests", Tokens: 1200, Seconds: 62},
-		{ID: 2, State: "idle", Prompt: "write the docs\nand more", Tokens: 300, Seconds: 40}}}))
 
 	// dund's names (dun_list's): the folder, and more where two could clash.
 	name := map[string]string{}
@@ -161,29 +168,18 @@ func TestDundCommand_Who(t *testing.T) {
 
 	got := r.run("w", id, "who")
 	lines := strings.Split(got, "\n")
-	if len(lines) != 7 {
-		t.Fatalf("/who: %d lines:\n%s", len(lines), got)
+	if lines[0] != "you are "+anvil+" · 2 sub-agents (0 busy) · 2 other sessions · 1 listeners" || lines[1] != "" {
+		t.Fatalf("/who's head: %q\n%s", lines[0], got)
 	}
-	if lines[0] != "you are "+anvil+" · 2 sub-agents (2 live) · 1 other sessions · 1 listeners" || lines[1] != "" {
-		t.Errorf("/who's head: %q", lines[0])
+	if len(lines) < 5 || !strings.HasPrefix(lines[2], anvil+"  (you)  idle") ||
+		!strings.HasPrefix(lines[3], "  ├─ cobalt") || !strings.HasPrefix(lines[4], "  └─ dolomite") {
+		t.Errorf("this session and its children:\n%s", got)
 	}
-	if !strings.HasPrefix(lines[2], anvil+"  (you)  idle") {
-		t.Errorf("this session: %q", lines[2])
-	}
-	if !strings.HasPrefix(lines[3], "  ├─ #1 running 1m0") || !strings.HasSuffix(lines[3], "1.2kt  reading the tests") {
-		t.Errorf("agent #1: %q", lines[3])
-	}
-	if lines[4] != "  └─ #2 idle 40s 300t  write the docs and more" {
-		t.Errorf("agent #2: %q", lines[4])
-	}
-	if !strings.HasPrefix(lines[5], basalt+"  idle") {
-		t.Errorf("the other session: %q", lines[5])
-	}
-	if lines[6] != "ci-bot  listener (dun msg)" {
-		t.Errorf("the listener: %q", lines[6])
+	if !strings.Contains(got, "\n"+basalt+"  idle") || !strings.HasSuffix(got, "\nci-bot  listener (dun msg)") || strings.Contains(got, "─ erbium") || !strings.Contains(got, "\nerbium") {
+		t.Errorf("the others:\n%s", got)
 	}
 	// From the other session, it is that one.
-	if got := r.run("w2", other, "who"); !strings.HasPrefix(got, "you are "+basalt+" · 0 sub-agents (0 live)") || !strings.Contains(got, "\n"+anvil+"  idle") {
+	if got := r.run("w2", other, "who"); !strings.HasPrefix(got, "you are "+basalt+" · 0 sub-agents (0 busy)") || !strings.Contains(got, "\n"+anvil+"  idle") {
 		t.Errorf("/who from basalt:\n%s", got)
 	}
 }

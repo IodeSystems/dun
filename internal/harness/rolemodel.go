@@ -140,16 +140,6 @@ func (h *Harness) runnerRoleModel(ctx context.Context, provider, model string, r
 	return p
 }
 
-// runRoleModel is the role model of the model a child runs on: the session's when
-// it runs on the parent's own client. No window is asked for: the child
-// learns its own.
-func (h *Harness) runRoleModel(run childRun) RoleModel {
-	if run.model == "" || run.client == h.cfg.Client {
-		return h.sessionRoleModel()
-	}
-	return RoleModelOf(run.provider, run.model, run.client, 0)
-}
-
 // declareThinkingOnly records, on the session's client, that its model list
 // lists no off among the thinking modes: agentkit then clamps none to the
 // lowest level the model takes, before the first refusal. A record that

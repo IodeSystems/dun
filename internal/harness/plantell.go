@@ -104,18 +104,8 @@ func (r *Harness) sendTells() {
 			cancel()
 		case t.num == 0:
 			r.Tell(t.n)
-		default:
-			// Into the child's inbox, as any notice (inbox.go): read at its
-			// next tool result, or the turn its work loop runs for it (Wake).
-			sa := r.agentByID(t.num)
-			if sa == nil || sa.isDismissed() {
-				continue
-			}
-			if st, _, _, _ := sa.snapshot(); st == agentRunning {
-				if ch := sa.harness(); ch != nil {
-					ch.Gate().Notice(ch, t.n)
-				}
-			}
 		}
+		// An older engine's in-process child (t.num) runs no more: no one
+		// to tell.
 	}
 }

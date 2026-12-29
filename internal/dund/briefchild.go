@@ -183,6 +183,10 @@ func (s *Service) settleReport(ses *session, to, reply string, rep *proto.StepRe
 	if strings.TrimSpace(reply) == "" {
 		reply = "(no reply)"
 	}
+	first, _, _ := strings.Cut(strings.TrimSpace(reply), "\n")
+	ses.actMu.Lock()
+	ses.lastReport = clipLine(first, 200) // dunctl q's report line (sessionFacts)
+	ses.actMu.Unlock()
 	m := message{from: ses.id, fromName: name, src: ses, to: to, text: settleText(name, reply), wake: true, step: rep}
 	if _, err := s.deliver(ses.owner, m); err != nil {
 		log.Printf("dund: %s's report to %s: %v", ses.id, to, err)

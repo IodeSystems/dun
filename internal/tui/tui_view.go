@@ -504,9 +504,6 @@ func (m tuiModel) headView() string {
 	if a := StDim.Render(sep + "answered by " + m.answeredBy); m.answeredBy != "" && ansi.StringWidth(head+a) <= m.w {
 		head += a
 	}
-	if n := m.liveAgents(); n > 0 {
-		head += stNote.Render("  · " + textfmt.Plural(n, "agent"))
-	}
 	return m.reqs.withStats(head, m.w)
 }
 
@@ -669,8 +666,6 @@ func (m tuiModel) drawView() string {
 		status = StDim.Render("activity  ·  → open · tab input · " + m.exitHint())
 	case m.focus == focusActivity:
 		status = m.actHint()
-	case m.scopeAgent != 0:
-		status = StDim.Render(fmt.Sprintf("agent #%d  ·  type to tell it (its next message) · ←/esc back to the session", m.scopeAgent))
 	case m.focus == focusConvo:
 		if d := m.selDocs(); d != nil && d.descended {
 			status = StDim.Render("docs  ·  ↑/↓ doc · → open · ← close, then out · ctrl+c quit")

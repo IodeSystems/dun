@@ -36,7 +36,7 @@ var engineSends atomic.Int64
 var cmdAnswers = map[string]bool{
 	"control": true, "server": true, "mcp_tools": true, "switches": true, "rag_projects": true, "skill_file": true,
 	"extensions": true, "plan": true, "until": true, "journal": true, "schedule": true,
-	"jobs": true, "agents": true, "agent_history": true, "spend_report": true, "context_cost": true,
+	"jobs": true, "spend_report": true, "context_cost": true,
 	"history": true, "reset": true, "clear_confirm": true, "clearing": true, "docs": true,
 	"recap": true, "mcp_login": true, "request": true, "upgrade": true, "notification": true,
 }

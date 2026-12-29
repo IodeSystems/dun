@@ -75,9 +75,6 @@ func (a *Agent) HandleExtensionMethod(ctx context.Context, method string, params
 	if method == methodDeleteEmpty {
 		return a.deleteEmpty(ctx, params)
 	}
-	if isAgentMethod(method) {
-		return a.agentRequest(ctx, method, params)
-	}
 	if method == methodToolEnd {
 		return a.toolEnd(ctx, params) // toolend.go
 	}

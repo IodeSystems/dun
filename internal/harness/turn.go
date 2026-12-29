@@ -57,14 +57,9 @@ type HistoryItem struct {
 // note) goes out as a meta_note item: a client shows it as a minor chip that
 // opens to the note, never as a transcript row.
 func (h *Harness) History() []HistoryItem {
-	spawns := map[string]int{}
-	for _, sa := range h.agentList() {
-		sa.mu.Lock()
-		if sa.callID != "" {
-			spawns[sa.callID] = sa.num
-		}
-		sa.mu.Unlock()
-	}
+	// An older engine's in-process children named on their spawning calls,
+	// from their sidecars (agentSpawns), as SessionHistory reads them.
+	spawns := agentSpawns(h.cfg.SessionFile)
 	return withBrief(h.cfg.Brief, attachEdits(withSpawns(historyItems(h.store.History(), h.clientNames(h.planPath())), spawns), h.store.edits()))
 }
 

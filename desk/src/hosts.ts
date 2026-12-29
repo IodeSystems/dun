@@ -279,7 +279,6 @@ export function winTitle(w: Win | undefined, self: string, sessions?: Record<str
   if (w.kind === "artifact") return w.name || "Artifact";
   if (w.kind === "debug") return "Debug";
   if (w.kind === "session") return sessionName({ title: sessions?.[winSessionKey(w)]?.title, cwd: w.cwd, id: w.sessionId });
-  if (w.kind === "agent") return `${folderName(w.cwd) || "session"}: sub-agent ${w.child}`;
   if (w.kind === "tool") return toolWinTitle(w);
   const at = w.host && w.host !== self ? ` @ ${w.host}` : "";
   if (w.kind === "editor") return base(w.path) + at;
@@ -302,6 +301,8 @@ export function migrateWins(wins: Record<string, any>, self: string): Record<str
     if (!w || typeof w !== "object") continue;
     let v = w;
     if (v.kind === "hosts") v = { id: v.id, kind: "host", host: self };
+    // An in-process sub-agent's window (the engine's child N, before 6f) is its own session's, "<owner>.<N>": the window it opens as since 6a.
+    if (v.kind === "agent") v = { id: v.id, kind: "session", host: v.host, agent: v.agent, sessionId: `${v.sessionId}.${v.child}`, cwd: v.cwd };
     // A Recent window of a section this desk does not know is Working's (nav/RecentWin.tsx).
     if (v.kind === "recent" && !RECENT_SECTIONS.includes(v.section)) v = { ...v, section: "working" };
     // The Plans window's list ("asks", "proposals") and Tasks ("tasks") went (docs/notes/desk-asks.md phase h): one kept, or one this desk cannot read, is the queue.

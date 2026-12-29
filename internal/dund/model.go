@@ -480,8 +480,7 @@ type modelReads struct {
 	mu    sync.Mutex
 	gen   uint64
 	rows  map[string]*kept[proto.SessionSummary] // by session id
-	kids  map[string][]proto.SessionSummary
-	plans map[string]*kept[planRead] // by session id
+	plans map[string]*kept[planRead]             // by session id
 	disks map[string]*kept[[]diskSession]
 	first map[string]string // a session's first words, as dund passed them on
 	// awaiting: a person's message sent, its engine's turn state not in yet.
@@ -501,8 +500,7 @@ type kept[T any] struct {
 func (r *modelReads) init() {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.rows, r.kids, r.plans, r.disks = map[string]*kept[proto.SessionSummary]{}, map[string][]proto.SessionSummary{},
-		map[string]*kept[planRead]{}, map[string]*kept[[]diskSession]{}
+	r.rows, r.plans, r.disks = map[string]*kept[proto.SessionSummary]{}, map[string]*kept[planRead]{}, map[string]*kept[[]diskSession]{}
 	if r.first == nil {
 		r.first = map[string]string{}
 	}
@@ -572,7 +570,6 @@ func (r *modelReads) dirtyRows(live map[string]bool) {
 		for id := range m {
 			if !live[id] && !strings.Contains(id, ".") {
 				delete(r.rows, id)
-				delete(r.kids, id)
 				delete(r.plans, id)
 				delete(r.first, id)
 			}
@@ -639,15 +636,9 @@ func (r *modelReads) summaries(sess []*session) []proto.SessionSummary {
 			out[at[j]] = got[j]
 			if k := r.rows[ses.id]; k != nil && k.gen == gens[ses.id] {
 				k.v, k.clean = got[j], true
-				r.kids[ses.id] = ses.lastKids()
 			}
 		}
 		r.mu.Unlock()
-	}
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	for _, ses := range sess {
-		out = append(out, r.kids[ses.id]...)
 	}
 	return out[:len(out):len(out)]
 }

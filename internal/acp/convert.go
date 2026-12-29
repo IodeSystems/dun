@@ -7,12 +7,10 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-	"time"
 
 	sdk "github.com/coder/acp-go-sdk"
 
 	"github.com/iodesystems/dun/internal/planfile"
-	"github.com/iodesystems/dun/internal/textfmt"
 	"github.com/iodesystems/dun/proto"
 )
 
@@ -94,12 +92,10 @@ func uriPath(u string) string {
 // question it waits on from other waiting, so every such node is plain
 // waiting.
 //
-// A doing step a child owns ("child N", a plan step; "agent:N", a plan
-// node) says the child's state from agents, as of now: "(child 2:
-// working)", "(child 2: waiting on job, 12m)", "(child 2: idle)". The turn
-// may end while children work (USER 2026-12-01), so the entry shows whether
-// one still does.
-func planEntries(p *proto.Plan, agents map[int]proto.AgentInfo, now time.Time) []sdk.PlanEntry {
+// A doing step a spawned child works ("child <session id>", 6d) says so;
+// the desk links it to the child's session (entryMeta's session). The
+// turn may end while children work (USER 2026-12-01).
+func planEntries(p *proto.Plan) []sdk.PlanEntry {
 	out := []sdk.PlanEntry{}
 	for _, r := range p.Rows {
 		if r.Repeat || r.Status == "dropped" || proto.IsAskNode(r.Details) {
@@ -110,7 +106,7 @@ func planEntries(p *proto.Plan, agents map[int]proto.AgentInfo, now time.Time) [
 		case "doing":
 			e.Status = sdk.PlanEntryStatusInProgress
 			if n, ok := childOwner(r.Owner); ok {
-				e.Content += " (child " + strconv.Itoa(n) + ": " + childEntryState(agents, n, now) + ")"
+				e.Content += " (child " + strconv.Itoa(n) + ")" // an older engine's in-process child
 			} else if strings.HasPrefix(r.Owner, "child ") {
 				e.Content += " (a child session works it)" // a step's spawned child (6d)
 			}
@@ -122,7 +118,7 @@ func planEntries(p *proto.Plan, agents map[int]proto.AgentInfo, now time.Time) [
 				e.Priority = sdk.PlanEntryPriorityHigh // the person's to act on
 			}
 		}
-		e.Meta = entryMeta(r, agents)
+		e.Meta = entryMeta(r)
 		if r.Ready && e.Status == sdk.PlanEntryStatusPending {
 			e.Priority = sdk.PlanEntryPriorityHigh // it can start now
 		}
@@ -186,31 +182,21 @@ func blockedText(r proto.PlanNode) string {
 // N", a name or step (left out: not said), "why": ..., "readyWhen": ...}}.
 // ACP's status has no blocked, so the text says it (blockedText) and this
 // says it to an editor that reads dun's _meta, without parsing the text.
-// A node a child owns adds "child": N and "title", the node's own title
-// (the text adds the child's state to it): the desk links the entry to
-// the child's window and says its state from dund's rows (Carl
-// 2026-12-18, docs/decisions.md "The plan sheet shows its sub-agents").
-// It also adds that conversation's "cost", "currency" and "context"
-// when its AgentInfo carries them, so the desk shows the step's spend
-// and context without parsing the content text.
+// A step a spawned child works (owner "child <session id>") adds
+// "session", the child's id: the desk links the entry to that session's
+// window and says its state from dund's rows (Carl 2026-12-18,
+// docs/decisions.md "The plan sheet shows its sub-agents"; 6f).
 // A node waiting on you adds "step", its id: the desk's plan sheet opens
 // the node's item in Waiting on you, where it is answered (a main agent's
 // ask node, docs/asks.md "The main chat never blocks itself").
-func entryMeta(r proto.PlanNode, agents map[int]proto.AgentInfo) sdk.Meta {
+func entryMeta(r proto.PlanNode) sdk.Meta {
 	var m struct {
 		Status    string `json:"status,omitempty"`
 		WaitingOn string `json:"waitingOn,omitempty"`
 		Why       string `json:"why,omitempty"`
 		ReadyWhen string `json:"readyWhen,omitempty"`
 		Step      string `json:"step,omitempty"`
-		Child     int    `json:"child,omitempty"`
-		Title     string `json:"title,omitempty"`
-		// Cost, Currency and Context are the conversation that ran the
-		// step's, from its AgentInfo; omitted when the child has
-		// reported none (or is not in agents).
-		Cost     float64 `json:"cost,omitempty"`
-		Currency string  `json:"currency,omitempty"`
-		Context  int     `json:"context,omitempty"`
+		Session   string `json:"session,omitempty"`
 	}
 	if r.Status == "blocked" {
 		m.Status, m.WaitingOn, m.Why, m.ReadyWhen = "blocked", waitingOn(r), r.Why, r.ReadyWhen
@@ -218,13 +204,12 @@ func entryMeta(r proto.PlanNode, agents map[int]proto.AgentInfo) sdk.Meta {
 			m.Step = r.ID
 		}
 	}
-	if n, ok := childOwner(r.Owner); ok {
-		m.Child, m.Title = n, r.Title
-		if a, ok := agents[n]; ok {
-			m.Cost, m.Currency, m.Context = a.Cost, a.Currency, a.Context
+	if id, ok := strings.CutPrefix(r.Owner, "child "); ok {
+		if _, legacy := childOwner(r.Owner); !legacy {
+			m.Session = strings.TrimSpace(id)
 		}
 	}
-	if m.Status == "" && m.Child == 0 {
+	if m.Status == "" && m.Session == "" {
 		return nil
 	}
 	b, err := json.Marshal(m)
@@ -322,27 +307,6 @@ func childOwner(owner string) (int, bool) {
 	}
 	n, err := strconv.Atoi(strings.TrimSpace(rest))
 	return n, err == nil
-}
-
-// childEntryState is child n's state in a few words, as of now.
-func childEntryState(agents map[int]proto.AgentInfo, n int, now time.Time) string {
-	a, ok := agents[n]
-	switch {
-	case !ok:
-		return "unknown"
-	case a.State == "running":
-		return "working"
-	case a.State == proto.AgentWaitingJob:
-		if a.WaitSince <= 0 {
-			return "waiting on job"
-		}
-		d := now.Sub(time.Unix(a.WaitSince, 0))
-		if d >= time.Minute {
-			d = d.Truncate(time.Minute)
-		}
-		return "waiting on job, " + textfmt.ShortDur(d)
-	}
-	return a.State
 }
 
 // planText is the bare /plan's answer as text: the editor's plan panel has

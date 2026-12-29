@@ -376,7 +376,7 @@ func (h *Harness) UntilSettled(ctx context.Context) string {
 	s.mu.Lock()
 	settling := s.armed || s.fired || s.turns > 0
 	s.mu.Unlock()
-	if settling || h.Pending() > 0 || len(h.RunningJobs()) > 0 || h.runningAgents() > 0 {
+	if settling || h.Pending() > 0 || len(h.RunningJobs()) > 0 {
 		return ""
 	}
 	if open, _ := h.untilPlanCounts(ctx); open > 0 || h.untilPlanKey() == "" {

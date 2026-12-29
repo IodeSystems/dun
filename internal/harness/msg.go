@@ -10,8 +10,6 @@ import (
 
 	"github.com/iodesystems/dun/internal/ctl"
 	"github.com/iodesystems/dun/internal/plansvc"
-
-	"github.com/iodesystems/dun/proto"
 )
 
 // One message verb (docs/notes/coordinators-and-asks.md increment 5; Carl
@@ -62,16 +60,9 @@ func (h *Harness) sendMsg(ctx context.Context, to, words string) (string, error)
 	if link == nil {
 		return "", errors.New("dunctl msg: this session runs without dund, which delivers messages")
 	}
-	agent := 0
-	if h.isChild() && h.self != nil {
-		agent = h.self.num
-		if h.self.hb != nil {
-			h.self.hb.Spoke()
-		}
-	}
 	ctx, cancel := context.WithTimeout(ctx, msgWait)
 	defer cancel()
-	d, err := link.Send(ctx, agent, to, words, true)
+	d, err := link.Send(ctx, 0, to, words, true)
 	if err != nil {
 		return "", err
 	}
@@ -127,43 +118,5 @@ func (h *Harness) senderWho(ctx context.Context, fromID, fromName string) (who, 
 	if fromID != "" && fromID != fromName {
 		who += " (" + fromID + ")"
 	}
-	p, n, ok := proto.ParseChildSession(fromID)
-	if !ok || p != h.SessionID() {
-		return who, ""
-	}
-	sa := h.agentByID(n)
-	if sa == nil {
-		return who, ""
-	}
-	if sa.hb != nil {
-		sa.hb.Spoke()
-	}
-	return fmt.Sprintf("Child %d (%s)", n, fromID), ""
-}
-
-// AgentPeerMessage is a message to child n's own session, from another
-// agent (dund's delivery on this, its parent's, engine): resumed first when
-// it is stopped, then given it as its next input. Its parent is told when
-// another agent sent it: the parent is in charge of the child. The answer
-// is the tell's.
-func (h *Harness) AgentPeerMessage(n int, fromID, fromName, text string) string {
-	sa := h.agentByID(n)
-	if sa == nil {
-		return fmt.Sprintf("no agent #%d", n)
-	}
-	if sa.harness() == nil {
-		return fmt.Sprintf("agent #%d is stopped, and a child runs in its parent's engine no more (6e)", n)
-	}
-	who := fromName
-	if fromID != "" && fromID != fromName {
-		who += " (" + fromID + ")"
-	}
-	if fromID == h.SessionID() {
-		who = "Your parent (" + fromID + ")"
-	}
-	out := sa.tellInput(UserInput{Text: msgNotice(who, fromID, text, "").Text()})
-	if fromID != h.SessionID() && (strings.HasPrefix(out, "Told agent") || strings.HasPrefix(out, "Queued for agent")) {
-		h.Aside(fmt.Sprintf("%s messaged agent #%d directly: %q. Its next report answers that.", who, n, oneLine(text, 300)))
-	}
-	return out
+	return who, ""
 }

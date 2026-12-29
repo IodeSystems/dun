@@ -486,12 +486,32 @@ rollback proven at each. Estimates are non-test lines.
   type and readers (agent ls, the views, childhost.go, hosted.go) stay,
   dead with h.agents empty, for 6f and 6g. Estimated ~+200-400, -250;
   landed (below).
-- **6f views.** A child is a row plus attach in the TUI, desk and ACP.
-  Deletes the agents event's child list, `_dun/agent`, internal/acp
-  childview.go, the desk's ChildTile, AgentWatch. ~+150-300, -900.
-- **6g delete the in-process path.** subagent*, cmd/dun/childhost.go,
-  internal/dund/hosted.go except a legacy read, cutAgents' last readers,
-  Config.Parent, and the 87 delete sites. ~+50 (the loader), -2.3k.
+- **6f views** (landed 2026-12-29; docs/sessions.md "Sub-agents are
+  sessions"; decisions.md "6f: a child is a row plus attach"). A child is
+  a dund session row (SpawnedBy) plus attach in the TUI, desk and ACP.
+  `agent ls`, `session show`, `session parent` and /who read dund's rows
+  (proto.PeerSession.SpawnedBy); `dunctl sessions` lists roots only. The
+  root's whole-system summary is `dunctl q <root>?depth=all`: per session
+  its run (queued, busy, asking, idle, done, stopped), its work (step,
+  subject, brief), its open asks, its spend and its last report's first
+  line (proto.SessionFacts, dund sessionFacts). Deleted: subAgent and its
+  state machine, the agents event's child list and the engine's
+  OnAgents/OnAgentEntry/OnAgentJobs, `_dun/agent`, internal/acp
+  childview.go, the desk's ChildTile and child.ts, AgentWatch, the TUI's
+  agent scope and agent rows, cmd/dun childhost.go, ChildHost and
+  ChildSpend, dund's hosting (hosted.go: the in-process child's
+  registry rows, its sends, its events), `agent stop --child`'s stop,
+  Stop all's agents. dund keeps two legacy reads (legacychild.go): an
+  `S.n` transcript opens read-only, and an older engine's Agents event's
+  busy list still holds an upgrade or move until its children end. The
+  wire fields (Agents, AgentEntry, AgentJobs, AgentInfo,
+  Ready.HostsAgents, StopAllResult.Agents, JobInfo.Step) stay for a
+  rollback, unread and unwritten. Estimated ~+150-300, -900; landed
+  (below).
+- **6g delete the in-process path.** isChild, Config.Parent, AgentID,
+  the 87 delete sites, the legacy `S.n` loader's last readers, the wire
+  fields 6f left unread. ~+50, -1.2k (subagent.go, childhost.go and
+  hosted.go went in 6f).
 
 **Ids.** New children get opaque ids, as plan owners do; SpawnedBy is the
 only parent link. A legacy `S.n` is read by one loader. No registry record
@@ -571,8 +591,8 @@ nothing deleted. LOC are non-test lines; after today, estimates.
 | 6c (landed) | 2 | 3 | 4 (a brief's child an opaque id; in-process children still `S.n` until 6d, 6e) | +871, -254 non-test against 6b's ticket commit (Go +831 -250, desk +40 -4; dund briefchild.go +237: the start settings, the settle report, the tree walks, the subtree budget; plansvc queue.go +96 -23: the per-spawner cap and its words; harness agentlimits.go +31 -114: the timers and the poller out; agents.go +93 -31: the spawn request; cmd/dun sessionsact.go +60 and acpgw archive.go +47: the cascade). The estimate, ~+400-800 -150, left out the cascade in the CLI and the gateway, and the deletes were smaller: the engine's queue stays for `--step` until 6d |
 | 6d (landed) | 2 | 3 | 4 (a step's child an opaque id; in-process children still `S.n` until 6e) | +1139, -1266 Go non-test against 6c's commit (harness stepchild.go +618: the start, the stop, the report's join, the cross-write; dund briefchild.go +109 -5: `--step-of`, the step report, the stop on a plan event; proto +49 -6; harness conduct.go -281, agents.go -224, agentlimits.go -218, subagent.go -149, childmon.go -120: the in-process step start, the engine's queue, the idle-open monitor). The estimate, ~+200-500 -400, left out the stats the report carries and the parent's check before the join, which moved from the child; the deletes were larger: the queue and the in-process step start went whole |
 | 6e (landed) | 2 (nothing starts an in-process one) | 3 | 4 (no code path mints `S.n`; a legacy row is read by the one loader) | +1183, -2310 Go non-test against 21fe5bfd (dund subject.go +289: the subject map, the edit round trip, the end; harness subject.go +216: the spawner's side; harness subagent.go +8 -885, agentlimits.go +8 -365, subisolation.go +1 -247, discuss.go +94 -190: the in-process start, the engine's queue, the isolation builder); desk +28 -22 (the discussion's session id). The estimate, ~+200-400 -250, left out the item's edits, which moved from the discussion's engine to its spawner's through dund, and the deletes were larger: the in-process start went whole, with what only it used |
-| 6f | 2 | 3 | 4 | ~+150-300, -900 |
-| 6g | 1 | 3 | 4 | ~+50, -2.3k |
+| 6f (landed) | 1 (a child is a session row; an older engine's in-process child is read, never run) | 3 | 4 | +637, -4787 non-test against 80780a0b (Go +605 -4495, desk +32 -292; harness subagent.go +13 -1137, childid.go -153, plan.go +14 -167, sessionctl.go +93 -78: the rows; tui activity.go +45 -503; cmd/dun childhost.go -336; dund hosted.go -275, legacychild.go +97: the two legacy reads; acp childview.go -204; plansvc query.go +26, dund planneeds.go +66: the summary). The estimate, ~+150-300 -900, left the subAgent type and its readers to 6g; the brief moved them here |
+| 6g | 1 | 3 | 4 | ~+50, -1.2k |
 | 7 | 1 | 2 | 3 (no `pag`) | ~+300, -2.1k |
 
 Net, estimated: increment 6 about +1.5-3k, -4.5k; with 7, about -4k LOC

@@ -31,11 +31,6 @@ const (
 	// message (internal/acp/steer.go): {sessionId, id?, text, state:
 	// delivered|withdrawn|done, callId?, stopReason?}.
 	noteSteering = "_dun/steering"
-	// noteAgentView is dun's events of a sub-agent a desk views
-	// (internal/acp/childview.go): sent to the session's desks, not logged,
-	// since a replay of the owner's session is the owner's conversation and
-	// a view asks for the child's history itself.
-	noteAgentView = "_dun/agent"
 	// noteProposalEdit is a proposal of the session revised or withdrawn
 	// (internal/acp/proposaledit.go, and the gateway's own asks:
 	// proposaledit.go): {sessionId, edit}. Live only: the desk reads its

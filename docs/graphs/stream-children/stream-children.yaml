@@ -205,35 +205,33 @@ nodes:
       - {type: code, target: "internal/acp/server.go#open", title: "internal/acp/server.go#open", relevance: "dun's ACP side turns session/new into dund's create, copying cwd, args and the id.", implies: "A starter named in session/new's _meta.dun would have to be copied to create here."}
   - id: agentRun
     kind: service
-    status: current
+    status: removed
     group: Engine
     title: "dunctl agent run / plan go / conduct: a hosted sub-agent"
     summary: >-
-      A child in its parent's engine, the session `<parent>.<n>`, its
-      transcript beside its parent's (`<parent>.sub<n>.jsonl`). It works in
-      the parent's tree, or under conduct isolation in a worktree of the
-      parent's repo. Linked by Parent (the id). No other directory: the
-      spawn's dir is always "" (dunctl agent run has no --dir), and a
-      sub-agent cannot start sub-agents or own a plan.
+      Was a child in its parent's engine, the session `<parent>.<n>`. Since
+      6e no code starts one, and 6f deleted the type: a step's child, a
+      brief's and a discussion are each a session dund spawns (SpawnedBy
+      names the parent). An older engine's `<parent>.sub<n>.jsonl` opens
+      read-only.
     source:
       - {file: internal/harness/conduct.go, symbol: agentRunWith}
-      - {file: internal/harness/subagent.go, symbol: subAgent}
+      - {file: internal/harness/subagent.go, symbol: agentRecord}
     artifacts:
       - {type: decision, target: "docs/decisions.md#a-sub-agent-is-a-hosted-session-carl-2026-12-17", title: "A sub-agent is a hosted session (Carl 2026-12-17)", relevance: "A sub-agent stays a harness in its parent's engine, on its parent's MCP servers and tree; one level only.", implies: "A stream in another directory, under that directory's rules and with a plan of its own, is not a hosted sub-agent: it needs its own engine."}
   - id: subIsolation
     kind: service
-    status: current
+    status: removed
     group: Engine
     title: "A child's tree: none, worktree, docker, nodir, and dir"
     summary: >-
-      Where a hosted child works. dir (USER 2026-11-17: "a parent in a
-      non-git overseer directory starts a child meant for a repo below or
-      elsewhere") is built (6e deleted the builder, newIsolation and dirWorktree, with the in-process start): any directory, or a worktree of the repo that
-      holds it, the child in the same subdirectory. No caller passes one.
+      Was where a hosted child worked: none, worktree, docker, nodir, or a
+      dir. 6e deleted the builder, 6f the isolation record. The mode names
+      stay for /isolate; a spawned child's tree is its grant's.
     source:
-      - {file: internal/harness/subisolation.go, symbol: isolation}
+      - {file: internal/harness/subisolation.go, text: "IsoWorktree = \"worktree\""}
     artifacts:
-      - {type: code, target: "internal/harness/subisolation.go#isolation", title: "internal/harness/subisolation.go#isolation", relevance: "A hosted child can already work in another directory, or a worktree of another repo.", implies: "Kept as the hosted child's option; a stream with its own rules and plan is a plan owner instead (the note's question Q1)."}
+      - {type: doc, target: "docs/notes/coordinators-and-asks.md#increment-6-in-steps", title: "Increment 6, in steps: 6e, 6f", relevance: "A hosted child's own tree went with the hosted child.", implies: "A stream in another directory is a spawned session with its grant's tree."}
   - id: planSpawnEngine
     kind: service
     status: current
@@ -468,7 +466,6 @@ edges:
     wire:
       - {file: cmd/dun/mcpserve.go, text: "proto.NewCommand(\"create\", &proto.Create{Workspace: abs, Args: args})"}
       - {file: internal/dund/server.go, text: "case *proto.Create:"}
-  - {from: agentRun, to: subIsolation, kind: calls, status: current}
   - from: planSpawnEngine
     to: dundPlanSpawn
     kind: calls

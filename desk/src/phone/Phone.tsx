@@ -65,7 +65,6 @@ import { MoreMenu } from "../tiles/CBar";
 import type { Row } from "../tiles/cbar";
 import { useWaitingCount, useYourAsksCount, WaitingLink, YourAsksLink } from "../plans/ChatAsks";
 import { Boundary } from "../debug/Boundary";
-import { ChildTile } from "../agents/ChildTile";
 import { ToolWin } from "../tools/ToolWin";
 
 const EditorTile = lazy(() => import("../editor/EditorTile"));
@@ -101,7 +100,6 @@ function look(st: store.State, id: string, waiting = 0): Look {
   if (w.kind === "files") return { title, sub: w.path, dot: "none" };
   if (w.kind === "terminal") return { title, sub: w.cwd, dot: "none" };
   if (w.kind === "browser") return { title, sub: w.host, dot: "none" };
-  if (w.kind === "agent") return { title, sub: "In its owner's session · " + w.cwd, dot: "none" };
   if (w.kind === "tool") return { title, sub: (w.job ? "A background job · " : "A tool call · ") + w.cwd, dot: "none" };
   if (w.kind === "preview") return { title, sub: w.port ? `localhost:${w.port}${w.urlPath ?? "/"} · ${w.host}` : (w.path ?? ""), dot: "none" };
   if (w.kind === "overview") return { title, sub: "", dot: "none" };
@@ -361,8 +359,6 @@ export function Phone() {
               <ArtifactWin key={win.id} win={win} />
             ) : win.kind === "plans" ? (
               <PlansWin view={win.view} />
-            ) : win.kind === "agent" ? (
-              <ChildTile key={win.id} win={win} />
             ) : win.kind === "tool" ? (
               <ToolWin key={win.id} win={win} />
             ) : win.kind === "overview" ? (

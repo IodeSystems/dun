@@ -35,9 +35,6 @@ func agentMeta() sdk.Meta {
 	for k, v := range steeringCaps {
 		m[k] = v
 	}
-	for k, v := range childViewCaps { // childview.go
-		m[k] = v
-	}
 	for k, v := range toolEndCaps { // toolend.go
 		m[k] = v
 	}

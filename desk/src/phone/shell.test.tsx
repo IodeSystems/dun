@@ -179,7 +179,7 @@ describe("the shell", () => {
   });
 
   it("every window kind has an entry in framed; a chat's file is framed, a proposal and a chat are not", () => {
-    expect(Object.keys(framed).sort()).toEqual(["agent", "artifact", "browser", "debug", "devices", "editor", "files", "host", "hostsec", "newhost", "overview", "plans", "preview", "recent", "session", "terminal", "tool", "usage"]);
+    expect(Object.keys(framed).sort()).toEqual(["artifact", "browser", "debug", "devices", "editor", "files", "host", "hostsec", "newhost", "overview", "plans", "preview", "recent", "session", "terminal", "tool", "usage"]);
     expect(isFramed({ id: "r", kind: "artifact", host: "hz", ask: "", n: -1, of: MAIN, path: "/w/a.md" } as any)).toBe(true);
     expect(isFramed({ id: "r", kind: "artifact", host: "hz", ask: "pa1", n: -1, of: MAIN } as any)).toBe(false);
     expect(isFramed({ id: "w0", kind: "session" } as any)).toBe(false);

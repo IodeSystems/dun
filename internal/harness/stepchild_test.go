@@ -123,9 +123,6 @@ func TestStepChild_ConductRunsDisjointAtOnceOverlapInOrder(t *testing.T) {
 	if k := h.kidOn("3"); k != nil {
 		t.Fatalf("step 3 started beside step 1, whose files: it shares: %+v", k)
 	}
-	if n := len(h.agentList()); n != 0 {
-		t.Errorf("%d in-process children, want none", n)
-	}
 	reportStep(t, h, "1", "did a", &proto.StepRun{Rounds: 1})
 	if k := h.kidOn("3"); k != nil {
 		t.Fatal("step 3 started before step 1 closed")

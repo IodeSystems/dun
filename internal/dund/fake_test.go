@@ -199,28 +199,6 @@ func (e *fakeEngine) run(id string) {
 		if json.Unmarshal(sc.Bytes(), &c) != nil {
 			continue
 		}
-		if c.Session != "" { // a hosted sub-agent's session's command (hosted.go): answered in its session
-			child := func(p any) {
-				ev := proto.NewEvent(p)
-				ev.TS, ev.Session = time.Now(), c.Session
-				_ = enc.Encode(ev)
-			}
-			switch p := c.Payload.(type) {
-			case *proto.User:
-				e.sp.record("child " + c.Session + ": " + p.Content)
-				child(&proto.UserEcho{Content: p.Content})
-				child(&proto.Turn{Kind: "user"})
-				child(&proto.Message{Role: "assistant", Content: "child re: " + p.Content})
-				child(&proto.Done{})
-			case *proto.Answer:
-				e.sp.record("child answer " + c.Session + ": " + p.Value)
-			case *proto.PeerMsg: // a message to the sub-agent (deliver)
-				e.sp.record(fmt.Sprintf("peer %s: from %s (%s) wake=%v: %s", c.Session, p.FromName, p.From, p.Wake, p.Text))
-			default:
-				e.sp.record("child " + c.Session + ": " + c.Type)
-			}
-			continue
-		}
 		switch p := c.Payload.(type) {
 		case *proto.User:
 			e.sp.record("user " + id + ": " + p.Content)
@@ -317,12 +295,10 @@ func (e *fakeEngine) run(id string) {
 			case "agent": // a sub-agent, running until "endagent"
 				e.emit(enc, &proto.Agents{Agents: []proto.AgentInfo{{ID: 2, State: "running", Prompt: "fix the build"}}})
 				continue
-			case "stepagent": // a sub-agent working a plan step: its brief is the harness's (agents.go brief)
-				e.emit(enc, &proto.Agents{Agents: []proto.AgentInfo{{ID: 3, State: "running",
-					Prompt: "Work step 2.1 of your parent's plan:\n\n## 2.1 [>] Write the parser\nfiles: parse.go\n\nThe plan's goal: ship it\n"}}})
-				continue
-			case "diragent": // a sub-agent started in another folder
-				e.emit(enc, &proto.Agents{Agents: []proto.AgentInfo{{ID: 4, State: "running", Prompt: "check the site", Dir: "/srv/site"}}})
+			case "childev": // an older engine's event for its in-process child 2
+				ev := proto.NewEvent(&proto.Message{Role: "assistant", Content: "child re: old"})
+				ev.TS, ev.Session = time.Now(), id+".2"
+				_ = enc.Encode(ev)
 				continue
 			case "endagent":
 				e.emit(enc, &proto.Agents{Agents: []proto.AgentInfo{{ID: 2, State: "idle", Prompt: "fix the build"}}})

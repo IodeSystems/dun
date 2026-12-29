@@ -234,28 +234,22 @@ func TestPeerSendRefusals(t *testing.T) {
 
 // A message goes anywhere in the person's tree (Carl 2026-12-28): to a
 // sibling (another owner its coordinator spawned), a cousin (a sibling's
-// sub-agent, from one's own), another coordinator, a child; each names its
-// sender's address. A session not running is started for it.
+// child, from one's own), another coordinator, a child, a parent; each
+// names its sender's address. A session not running is started for it.
 func TestPeerSendAnywhereInTheTree(t *testing.T) {
 	svc, sp, _ := newSvc(t)
 	coord, _ := svc.Create(alice, t.TempDir(), nil, "")
 	other, _ := svc.Create(alice, t.TempDir(), nil, "") // another coordinator
-	o1, _ := svc.Create(alice, t.TempDir(), nil, "")
-	o2, _ := svc.Create(alice, t.TempDir(), nil, "")
-	for _, id := range []string{o1, o2} {
+	spawn := func(by string) string {
+		id, _ := svc.Create(alice, t.TempDir(), nil, "")
 		ses, _ := svc.Get(alice, id)
 		ses.actMu.Lock()
-		ses.spawnedBy = coord
+		ses.spawnedBy = by
 		ses.actMu.Unlock()
-		if err := svc.Send(alice, id, proto.NewCommand("", &proto.User{Content: "agent"})); err != nil { // its sub-agent 2
-			t.Fatal(err)
-		}
+		return id
 	}
-	waitFor(t, func() bool {
-		_, e1 := svc.Get(alice, o1+".2")
-		_, e2 := svc.Get(alice, o2+".2")
-		return e1 == nil && e2 == nil
-	})
+	o1, o2 := spawn(coord), spawn(coord)
+	k1, k2 := spawn(o1), spawn(o2) // each one's child
 	from := func(id string, agent int, to, text string) proto.PeerReply {
 		ses, _ := svc.Get(alice, id)
 		return svc.peerOp(ses, nil, proto.PeerRequest{Op: "msg", To: to, Text: text, Wake: true, Agent: agent})
@@ -267,10 +261,10 @@ func TestPeerSendAnywhereInTheTree(t *testing.T) {
 		to, sender string
 	}{
 		{"a sibling", o1, 0, o2, o1},
-		{"a cousin", o1, 2, o2 + ".2", o1 + ".2"},
+		{"a cousin", k1, 0, k2, k1},
 		{"another coordinator", coord, 0, other, coord},
-		{"a child", o1, 0, o1 + ".2", o1},
-		{"a parent, from a child", o2, 2, o2, o2 + ".2"},
+		{"a child", o1, 0, k1, o1},
+		{"a parent, from a child", k2, 0, o2, k2},
 		{"a coordinator, by name", o2, 0, name(coord), o2},
 	} {
 		if r := from(c.from, c.agent, c.to, "hello from "+c.what); r.Error != "" {
@@ -292,34 +286,6 @@ func TestPeerSendAnywhereInTheTree(t *testing.T) {
 		t.Fatalf("to a stopped session: %s", r.Error)
 	}
 	waitRecord(t, sp, "peer "+other+": from "+name(coord)+" ("+coord+") wake=true: wake up")
-}
-
-// The receiver replies to the address the message names: the reply
-// reaches the sender, a sub-agent's on its parent's engine.
-func TestPeerSendReplyReachesTheSender(t *testing.T) {
-	svc, sp, _ := newSvc(t)
-	a, _ := svc.Create(alice, t.TempDir(), nil, "")
-	b, _ := svc.Create(alice, t.TempDir(), nil, "")
-	if err := svc.Send(alice, a, proto.NewCommand("", &proto.User{Content: "agent"})); err != nil {
-		t.Fatal(err)
-	}
-	waitFor(t, func() bool { _, err := svc.Get(alice, a+".2"); return err == nil })
-	sa, _ := svc.Get(alice, a)
-	if r := svc.peerOp(sa, nil, proto.PeerRequest{Op: "msg", To: b, Text: "is the index rebuilt?", Wake: true, Agent: 2}); r.Error != "" {
-		t.Fatal(r.Error)
-	}
-	got := waitRecord(t, sp, "peer "+b+": ")
-	// The sender's address, as the message carries it (PeerMsg.From).
-	_, rest, _ := strings.Cut(got, "(")
-	sender, _, _ := strings.Cut(rest, ")")
-	if sender != a+".2" {
-		t.Fatalf("the sender's address %q in %q", sender, got)
-	}
-	sb, _ := svc.Get(alice, b)
-	if r := svc.peerOp(sb, nil, proto.PeerRequest{Op: "msg", To: sender, Text: "yes, at 10:02", Wake: true}); r.Error != "" {
-		t.Fatal(r.Error)
-	}
-	waitRecord(t, sp, "peer "+a+".2: from "+nameOr(svc.sessionNames(alice)[b], b)+" ("+b+") wake=")
 }
 
 func TestPeerSendRateLimit(t *testing.T) {

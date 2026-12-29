@@ -252,6 +252,25 @@ type QueryNode struct {
 	Kind    string `json:"kind"`
 	Title   string `json:"title,omitempty"`
 	State   string `json:"state,omitempty"`
+	// Session is a session node's facts (nil: a step, an ask, or a host
+	// that keeps no sessions): what `dunctl q <root>?depth=all` says of
+	// each session in a coordinator's tree.
+	Session *SessionFacts `json:"session,omitempty"`
+}
+
+// SessionFacts are a session's facts as dund knows them now (6f): Run is
+// queued (waiting for a slot), busy, asking, idle (its engine runs, no
+// turn), done (a child whose step, discussion or chat ended), or stopped
+// (no engine). Work is what it was spawned to do: "step <S>#<N>",
+// "subject <key>", "brief"; "" a root. Asks are the open asks it raised,
+// "ask:<id> <question>". Spent is the spend its engine last reported (nil:
+// none). Report is the first line of its last report to its spawner.
+type SessionFacts struct {
+	Run    string   `json:"run"`
+	Work   string   `json:"work,omitempty"`
+	Asks   []string `json:"asks,omitempty"`
+	Spent  *float64 `json:"spent,omitempty"`
+	Report string   `json:"report,omitempty"`
 }
 
 // QueryEdge is From contains To, or From needs To.

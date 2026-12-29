@@ -43,7 +43,6 @@ import { gwFetch } from "./net";
 import * as timings from "./debug/timings";
 import * as hostless from "./relay/app";
 import { reasonLabel, type Archived, type Reason } from "./close/close";
-import * as child from "./agents/child";
 import { plansNow, refreshPlans, type SubTitle } from "./plans/plans";
 import type { Res } from "./artifact/res";
 import { noteOpened } from "./artifact/opened";
@@ -81,7 +80,6 @@ type WinOf =
   | { id: string; kind: "debug" } // debug/: the debug panel (Ctrl K "Debug panel"; debug.toggle)
   | { id: string; kind: "session"; host: string; workspace: string; agent: string; sessionId: string; cwd: string; /** A start the host has not answered yet (its id made here, sessionid.ts): a reload starts it again (store.ts startSession). */ start?: StartMeta }
   | { id: string; kind: "tool"; host: string; agent: string; sessionId: string; cwd: string; call: string; job?: { id: number; owner: string } } // tools/ToolWin.tsx: one tool call of a session, whole; or one of its background jobs (job: its id and owner, call "job:<owner>:<id>"; tools/JobView.tsx)
-  | { id: string; kind: "agent"; host: string; agent: string; sessionId: string; cwd: string; child: number } // agents/ChildTile.tsx: sub-agent child of the owner session sessionId
   | { id: string; kind: "editor"; host: string; path: string; peek?: boolean } // editor/; peek: opened from the conversation, Back closes it (phone/actions.ts goBack)
   | { id: string; kind: "files"; host: string; root: string; path: string; peek?: boolean } // tiles/FilesTile.tsx; peek as above
   | { id: string; kind: "terminal"; host: string; cwd: string; shell?: string; title?: string } // term/: shell is the gateway's id once started; title, what the shell names itself (OSC 0/2)
@@ -893,7 +891,7 @@ function attach(key: string, first = false) {
 /** Attaches the detached sessions a window on the desk shows, ahead of the others. */
 function attachShown() {
   for (const w of Object.values(state.wins)) {
-    if (w.kind !== "session" && w.kind !== "agent") continue; // a sub-agent's window needs its owner session
+    if (w.kind !== "session") continue;
     const key = sessionKey(w.host, w.agent, w.sessionId);
     if (state.sessions[key]?.detached && !loading.has(key) && wm.leafOf(state.layout, w.id)) attach(key, true);
   }
@@ -911,7 +909,6 @@ function onNotify(host: string, agent: string, method: string, p: any) {
   timings.note(host, agent, method, p); // the debug panel's Timings (debug/)
   if (method === "_dunacp/browser") return onBrowserNote(host, agent, p); // the agent used its browser
   const key = sessionKey(host, agent, p.sessionId);
-  if (method === "_dun/agent") return child.onNote(key, p); // a sub-agent's view: live only (agents/child.ts)
   // Not logged, so not in a replay: what dun says of a queued message is
   // taken as it comes, a load running or not.
   if (method === "_dun/steering") return onSteering(key, p);
@@ -2236,7 +2233,7 @@ export function showYourAsks(how: wm.How = "new") {
   openYourAsks("open", how);
 }
 
-// ---- a sub-agent's chat (agents/child.ts, agents/ChildTile.tsx)
+// ---- a sub-agent's chat: a session of its own
 
 export { agentId } from "./plans/plans";
 
@@ -2276,7 +2273,7 @@ export function openAgent(host: string, id: string, how: wm.How = state.phone ? 
   }
   const h = a.host || host;
   const sub = subOf(a.id);
-  const own = sub ? (loggedNow()[h] ?? []).find((l) => l.sessionId === a.id) : undefined;
+  const own = (loggedNow()[h] ?? []).find((l) => l.sessionId === a.id); // a spawned child is a row of its own (SpawnedBy)
   if (own) {
     resumeSession(h, own.agent, own.sessionId, own.cwd, how);
     return true;
@@ -2388,18 +2385,6 @@ export async function stopEngine(host: string, agent: string, sessionId: string)
     return (e as Error).message || "The engine did not stop.";
   }
   return null;
-}
-
-/** Opens child n of the owner session s: its window, else a new one. */
-export function openChild(host: string, s: { agent: string; sessionId: string; cwd: string }, n: number, how: wm.How = state.phone ? "tab" : "new") {
-  holdOwner(host, s.agent, s.sessionId, s.cwd);
-  const id = "agent:" + child.childKey(sessionKey(host, s.agent, s.sessionId), n);
-  if (state.wins[id] && wm.leafOf(state.layout, id)) {
-    layout((l) => wm.activate(l, id));
-    return;
-  }
-  const w: Win = { id, kind: "agent", host, agent: s.agent, sessionId: s.sessionId, cwd: s.cwd, child: n };
-  set((st) => ({ wins: { ...st.wins, [id]: w }, layout: placed(st, id, how) }));
 }
 
 /** Holds a sub-agent's owner session, attached: loaded when the desk does not hold it, attached when it is held detached. Its key. */
@@ -2523,21 +2508,6 @@ export async function discuss(key: string, of: DiscussOf, start: boolean, say?: 
 export function openMaker(w: { host: string; agent: string; sessionId: string; cwd: string }, owner?: string) {
   const n = owner && /^child (\d+)$/.exec(owner);
   resumeSession(w.host, w.agent, n ? `${w.sessionId}.${n[1]}` : w.sessionId, w.cwd, state.phone ? "tab" : "new");
-}
-
-/** Asks the owner session ownerKey's agent for a child's view, its end, or a message to it (internal/acp/childview.go). */
-export async function childRequest(ownerKey: string, method: "_dun/agent/view" | "_dun/agent/leave" | "_dun/agent/tell", n: number, text?: string): Promise<boolean> {
-  const s = state.sessions[ownerKey];
-  if (!s) return false;
-  const c = conn(s.host, s.agent);
-  if (c.state !== "open") return false;
-  try {
-    await c.request(method, { sessionId: s.id, agent: n, ...(text !== undefined ? { text } : {}) });
-    return true;
-  } catch (e) {
-    if (method !== "_dun/agent/leave") toast(`Could not reach the sub-agent: ${(e as Error).message}`);
-    return false;
-  }
 }
 
 /** One plan: its steps, its owner and originator, its open asks. */

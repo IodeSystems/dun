@@ -12,8 +12,9 @@ import (
 )
 
 // The stop-all control (Stop all; harness stopall.go): answered on the
-// session with the harness's result as JSON and the action asked; "agent
-// N" names a sub-agent, and one that is not there is said, not an error.
+// session with the harness's result as JSON and the action asked; an
+// older gateway's "agent N" named an in-process child: none runs (6e), and
+// that is said, not an error.
 func TestStopAllControl(t *testing.T) {
 	g := newEngineRig(t, okRunner{})
 	answer := func(action string) harness.StopAllResult {
@@ -31,34 +32,34 @@ func TestStopAllControl(t *testing.T) {
 	if r := answer(""); r.Turn || len(r.Agents)+len(r.Jobs)+len(r.Calls)+len(r.Failed) > 0 {
 		t.Errorf("nothing running: %+v", r)
 	}
-	if r := answer("agent 9"); len(r.Failed) != 1 || r.Failed[0] != "no sub-agent #9" {
-		t.Errorf("no such sub-agent: %+v", r)
+	if r := answer("agent 9"); len(r.Failed) != 1 || r.Failed[0] != `stop-all: "agent 9": no child runs in this engine (6e)` {
+		t.Errorf("an older gateway's agent 9: %+v", r)
 	}
 }
 
-// A sub-agent's own session sends stop-all as a control for its id: it
-// reaches the child handler as one, never the session's own controls.
-func TestStopAllControl_ChildFrame(t *testing.T) {
+// An older dund's stop-all for a hosted sub-agent's session (<id>.<n>)
+// is dropped: it never reaches the session's own controls; the session's
+// own stop-all after it does.
+func TestStopAllControl_OldChildFrameDropped(t *testing.T) {
 	inR, inW := io.Pipe()
 	in := newInputStreamFrom(inR)
-	frames := make(chan childFrame, 1)
-	in.setChildFn(func(f childFrame) { frames <- f })
-	ctl := make(chan string, 1)
+	ctl := make(chan string, 2)
 	in.setCtrlCmd(func(id, _, _ string) { ctl <- id })
-	c := proto.NewCommand("", &proto.ControlCmd{ID: "stop-all"})
-	c.Session = "s.3"
-	b, _ := json.Marshal(c)
-	if _, err := inW.Write(append(b, '\n')); err != nil {
-		t.Fatal(err)
+	old := proto.NewCommand("", &proto.ControlCmd{ID: "stop-all-old"})
+	old.Session = "s.3"
+	mine := proto.NewCommand("", &proto.ControlCmd{ID: "stop-all"})
+	for _, c := range []proto.Command{old, mine} {
+		b, _ := json.Marshal(c)
+		if _, err := inW.Write(append(b, '\n')); err != nil {
+			t.Fatal(err)
+		}
 	}
 	select {
-	case f := <-frames:
-		if f.id != "s.3" || f.n != 3 || f.typ != "control" || f.ctl != "stop-all" {
-			t.Errorf("frame %+v", f)
-		}
 	case id := <-ctl:
-		t.Fatalf("the child's stop-all reached the session's controls: %s", id)
+		if id != "stop-all" {
+			t.Fatalf("the old child's stop-all reached the session's controls: %s", id)
+		}
 	case <-testwait.After(t):
-		t.Fatal("no frame")
+		t.Fatal("the session's own stop-all did not arrive")
 	}
 }

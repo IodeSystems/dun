@@ -33,14 +33,15 @@ nodes:
       Nothing starts one since 6e: a brief's child (6c), a step's (6d), a
       discussion and an artifact chat (6e) are spawned sessions. Deleted in
       6e: spawnAgentFor, childConfig, restoreAgents, resumeAgent, the
-      engine's spawn queue, cutAgents. Its type and readers (agent ls, the
-      views, childhost.go, hosted.go) are dead code with h.agents empty;
-      6g deletes them but a legacy read, and Config.Parent.
+      engine's spawn queue, cutAgents. Deleted in 6f: the subAgent type,
+      its readers (agent ls, the views, the engine's agents events),
+      cmd/dun childhost.go, dund's hosting (hosted.go). Left for 6g:
+      isChild, Config.Parent, the legacy reads (an `S.n` transcript opens
+      read-only; an older engine's busy list holds an upgrade).
     source:
-      - {file: internal/harness/subagent.go, symbol: subAgent}
+      - {file: internal/harness/subagent.go, symbol: agentRecord}
       - {file: proto/address.go, symbol: ChildSession}
-      - {file: internal/dund/hosted.go, text: "c.CID, c.Session = \"\", child.id"}
-      - {file: cmd/dun/childhost.go, text: "h.AgentPeerMessage(n, m.From, m.FromName, m.Text)"}
+      - {file: internal/dund/legacychild.go, symbol: errLegacyChild}
     artifacts:
       - {type: doc, target: "docs/sessions.md#sub-agents-are-sessions", title: "docs/sessions.md: Sub-agents are sessions",
          relevance: "a sub-agent is a session in name: id, log, row, its own approvals", implies: "one agent kind is mostly there; what differs is the engine"}
@@ -83,7 +84,6 @@ nodes:
       - {file: internal/dund/peer.go, symbol: deliver}
       - {file: internal/dund/schedule.go, symbol: resolveSession}
       - {file: internal/harness/msg.go, symbol: sendMsg}
-      - {file: internal/harness/msg.go, symbol: AgentPeerMessage}
     artifacts:
       - {type: doc, target: "docs/notes/coordinators-and-asks.md#increments", title: "Increments: 5",
          relevance: "message is open", implies: "a message changes nothing by itself"}
@@ -98,7 +98,7 @@ nodes:
     summary: "6a (landed 2026-12-28): SpawnedBy is the only parent link, on every row, a hosted sub-agent's set by dund from its host (session.spawner). parentOf reads it and nothing else. dunctl q prints a session's chain up from it, and depth=N|all its descendants (sessionTree); the desk's title bar shows the chain and a children count."
     source:
       - {file: internal/dund/yourasks.go, symbol: parentOf}
-      - {file: internal/dund/hosted.go, symbol: spawner}
+      - {file: internal/dund/legacychild.go, symbol: spawner}
       - {file: internal/dund/planneeds.go, symbol: sessionTree}
       - {file: proto/service.go, text: 'SpawnedBy string `json:"spawned_by,omitempty"`'}
     artifacts:
@@ -333,7 +333,12 @@ nodes:
     phase: "6f"
     group: "Increment 6"
     title: "Views: a child is a row plus attach"
-    summary: "TUI, desk and ACP list a child as any session's row (SpawnedBy names its parent) and attach to it as to any session."
+    summary: "6f (landed 2026-12-29): TUI, desk and ACP list a child as any session's row (SpawnedBy names its parent) and attach to it as to any session. agent ls, session show, session parent and /who read dund's rows; dunctl q <root>?depth=all gives each descendant's run, work, open asks, spend and last report line."
+    source:
+      - {file: internal/harness/sessionctl.go, symbol: childRows}
+      - {file: internal/dund/planneeds.go, symbol: sessionFacts}
+      - {file: proto/address.go, symbol: SessionFacts}
+      - {file: internal/sesslist/who.go, symbol: WhoChildCounts}
     artifacts:
       - {type: doc, target: "docs/notes/coordinators-and-asks.md#increment-6-in-steps", title: "Increment 6, in steps: 6f",
          relevance: "a child has its own views today", implies: "a child is a session row; attach as to any session"}
@@ -343,11 +348,9 @@ nodes:
     phase: "6f"
     group: "Increment 6"
     title: "The child views: agents-event list, _dun/agent, ChildTile, AgentWatch"
-    summary: "Deleted in 6f: the agents event's child list, the _dun/agent methods, internal/acp childview.go, the desk's ChildTile, the engine's AgentWatch."
+    summary: "Deleted in 6f: the agents event's child list, the _dun/agent methods, internal/acp childview.go, the desk's ChildTile and child.ts, the engine's AgentWatch, the TUI's agent scope. The proto types (Agents, AgentEntry, AgentInfo) stay on the wire, unread, until 6g."
     source:
-      - {file: internal/acp/childview.go, text: 'noteAgent        = "_dun/agent"'}
-      - {file: desk/src/agents/ChildTile.tsx, symbol: ChildTile}
-      - {file: internal/harness/subagent.go, symbol: AgentWatch}
+      - {file: proto/events.go, text: 'event[Agents]("agents")'}
     artifacts:
       - {type: doc, target: "docs/notes/coordinators-and-asks.md#increment-6-in-steps", title: "Increment 6, in steps: 6f",
          relevance: "~0.5k lines of views for one kind of child", implies: "deleted when a child is a row"}
@@ -473,7 +476,6 @@ nodes:
       - {file: internal/dund/askup.go, symbol: passOverNamed}
       - {file: internal/plansvc/parentfirst.go, symbol: AskNotice}
       - {file: internal/plansvc/root.go, symbol: CloseRule}
-      - {file: internal/harness/parentfirst.go, symbol: askLauncher}
     artifacts:
       - {type: doc, target: "docs/notes/coordinators-and-asks.md#the-model", title: "The model: Agent and approvals",
          relevance: "the launcher is in charge of its approvals, asks and proposals", implies: "AGENTS.md: approvals are the person's"}
@@ -527,14 +529,7 @@ edges:
     wire:
       - {file: internal/dund/askup.go, text: "nr, ok := s.asks.Readdress(r.ID, to, name, why)"}
       - {file: internal/dund/askup.go, text: "return \"\", strings.Join(passed, \"; \")"}
-  - from: peerSend
-    to: subAgent
-    kind: calls
-    status: added
-    phase: "5"
-    wire:
-      - {file: internal/dund/hosted.go, text: "c.CID, c.Session = \"\", child.id"}
-      - {file: cmd/dun/childhost.go, text: "h.AgentPeerMessage(n, m.From, m.FromName, m.Text)"}
+  - {from: peerSend, to: subAgent, kind: calls, status: removed, phase: "6f"}
   - {from: peerSend, to: address, kind: uses, status: added, phase: "5"}
   - {from: gwPlans, to: sessionPlan, kind: uses, status: added, phase: "7"}
   - {from: spawnedBy, to: parentShape, kind: calls, status: added, phase: "6a"}
@@ -543,7 +538,7 @@ edges:
   - {from: planOwner, to: grant, kind: reads, status: added, phase: "6b"}
   - {from: childChecks, to: grant, kind: reads, status: added, phase: "6b"}
   - {from: spawnReq, to: planOwner, kind: calls, status: current}
-  - {from: childChecks, to: subAgent, kind: uses, status: current}
+  - {from: childChecks, to: subAgent, kind: uses, status: removed, phase: "6f"}
   - {from: briefSpawn, to: spawnReq, kind: calls, status: added, phase: "6c"}
   - {from: briefSpawn, to: opaqueIds, kind: uses, status: added, phase: "6c"}
   - {from: briefSpawn, to: dundQueue, kind: calls, status: added, phase: "6c"}

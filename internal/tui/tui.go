@@ -257,28 +257,21 @@ type tuiModel struct {
 	panelHeld    bool
 	panelYOff    int
 	panelRows    int
-	panelFollow  bool       // new rows arrived with a panel open, this update: a shrink keeps them in view
-	ans          *answerKit // answer renderers and the streaming reply's Doc (answer.go)
-	docAt        int        // 1 + the convo index of the answer whose forms have the keys; 0: none (docfocus.go)
-	docReveal    bool       // the next refresh scrolls the focused form into view (revealDoc)
-	mdWidth      int        // terminal width the prose column is taken from (proseW)
-	history      []string   // sent inputs, recalled with ctrl+↑/↓
-	histIdx      int        // cursor into history (== len when not browsing)
-	mouseMode    string     // "all" | "cell" | "off" — what /mouse last set
-	focus        int        // focusInput | focusConvo | focusActivity
-	task         string     // the last user message, for the task line
-	agents       []agentRow // live sub-agents (activity.go)
-	jobs         []jobRow   // live background jobs (activity.go)
-	planOpen     int        // the session's plan's open steps, from the last plan event (exitask.go)
-	actLevel     int        // actCollapsed | actList — → descends, ← ascends
-	actSel       actKey     // selected activity row, by identity not index
-	actOrder     []actKey   // the open table's order, taken when it opened (activity.go)
-	actStackOpen bool       // the dismissed agents' stack is listed open (activity.go)
-	// Agent scope: which child's conversation is on screen (0 = the root's),
-	// and the root's own conversation, stashed while it is (activity.go).
-	scopeAgent   int
-	rootView     convoView
-	scopeFrom    *actKey          // the strip's row the scope was opened from; nil: not from the strip
+	panelFollow  bool             // new rows arrived with a panel open, this update: a shrink keeps them in view
+	ans          *answerKit       // answer renderers and the streaming reply's Doc (answer.go)
+	docAt        int              // 1 + the convo index of the answer whose forms have the keys; 0: none (docfocus.go)
+	docReveal    bool             // the next refresh scrolls the focused form into view (revealDoc)
+	mdWidth      int              // terminal width the prose column is taken from (proseW)
+	history      []string         // sent inputs, recalled with ctrl+↑/↓
+	histIdx      int              // cursor into history (== len when not browsing)
+	mouseMode    string           // "all" | "cell" | "off" — what /mouse last set
+	focus        int              // focusInput | focusConvo | focusActivity
+	task         string           // the last user message, for the task line
+	jobs         []jobRow         // live background jobs (activity.go)
+	planOpen     int              // the session's plan's open steps, from the last plan event (exitask.go)
+	actLevel     int              // actCollapsed | actList — → descends, ← ascends
+	actSel       actKey           // selected activity row, by identity not index
+	actOrder     []actKey         // the open table's order, taken when it opened (activity.go)
 	sel          int              // selected message index (convo focus); -1 = none
 	search       *textinput.Model // vim-style "/" message search box; a fresh one per "/" (see the note above tuiModel)
 	searching    bool             // typing a search query

@@ -8,10 +8,6 @@ import (
 	"github.com/iodesystems/dun/internal/mcpserver"
 )
 
-// A child asks its parent by ENDING its turn with the question (USER
-// 2026-10-27). These tests spawn a real child on a scripted model: the turn
-// end is the only delivery path, so it has to be the real one.
-
 // textRound is a model round that replies with text and calls nothing.
 func textRound(text string) roundFn {
 	return func(_ context.Context, _ []llm.Message, out chan<- llm.StreamChunk) {
@@ -20,7 +16,8 @@ func textRound(text string) roundFn {
 	}
 }
 
-// startParentOf starts a root harness whose children run on child.
+// startParentOf starts a root harness whose ClientFor (a named model's
+// runner) answers child.
 func startParentOf(t *testing.T, child *scriptRunner, opts ...func(*Config)) *Harness {
 	t.Helper()
 	testHome(t)

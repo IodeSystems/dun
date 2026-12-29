@@ -1352,8 +1352,8 @@ func (a *Agent) agentNote(p *process, m msg) {
 		a.onSteering(s, m) // steer.go
 		return
 	}
-	if m.method() == noteAgentView || m.method() == noteProposalEdit {
-		s.broadcast(m, nil) // a sub-agent's view, a proposal's edit: live only, never logged
+	if m.method() == noteProposalEdit {
+		s.broadcast(m, nil) // a proposal's edit: live only, never logged
 		return
 	}
 	if m.method() == "session/update" {

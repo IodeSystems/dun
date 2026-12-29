@@ -1,7 +1,6 @@
 package plansvc
 
 import (
-	"encoding/json"
 	"strings"
 
 	"github.com/iodesystems/dun/proto"
@@ -44,17 +43,6 @@ func ParentPropose(who string, o ProposeOpts, answer, forward string) string {
 	b.WriteString("\nYou cannot approve it: only the person approves an irreversible act. " + forward +
 		" Or send it back to revise, or refuse it: " + answer + " \"…\".")
 	return b.String()
-}
-
-// ChildForward is a sub-agent's launcher's way up: its own ask or
-// proposal to the person, saying whose it is.
-func ChildForward(who string, o *ProposeOpts) string {
-	if o == nil {
-		return "Or forward it to the person with your own dunctl ask, saying it is " + who + "'s question, and pass their answer on."
-	}
-	art, _ := json.Marshal(o.Artifacts)
-	return "Forward it to the person: dunctl propose --artifacts '" + string(art) + "' --use \"…\" (say it is " + who + "'s), " +
-		"then send " + who + " the proposal's id."
 }
 
 // ParentProposed is the child's answer when its proposal went to its

@@ -157,14 +157,6 @@ func (m *tuiModel) replay(items []any) {
 	m.refresh()
 }
 
-// replayLive appends a watched child's new entries (agent_entry) as they
-// come: a call and its result arrive apart, so the open run is carried
-// across events and left open for the next call.
-func (m *tuiModel) replayLive(items []any) {
-	m.replayItems(items)
-	m.refresh()
-}
-
 // replayItems renders history items onto the conversation, each tool_result
 // paired with its call by call_id; it returns how many entries it added.
 func (m *tuiModel) replayItems(items []any) int {

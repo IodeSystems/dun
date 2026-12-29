@@ -9,8 +9,8 @@ import (
 	"time"
 
 	"github.com/iodesystems/dun/internal/ctl"
-	"github.com/iodesystems/dun/internal/planfile"
 	"github.com/iodesystems/dun/internal/textfmt"
+	"github.com/iodesystems/dun/proto"
 )
 
 // `dunctl session [show] | parent` and `dunctl sessions` (docs/sessions.md
@@ -40,17 +40,21 @@ func (h *Harness) sessionHandlers(srv *ctl.Server) {
 	srv.Handle("sessions", handler(func(ctx context.Context, h *Harness) (string, error) { return h.sessions(ctx, time.Now()) }))
 }
 
-// rootRow is the root session's row in dund's list (ok false: no dund,
-// or dund did not answer).
-func (h *Harness) rootRow(ctx context.Context) (PeerSession, bool) {
+// peerRows is dund's list (ok false: no dund, or dund did not answer).
+func (h *Harness) peerRows(ctx context.Context) ([]PeerSession, bool) {
 	peers := h.root().cfg.Peers
 	if peers == nil {
-		return PeerSession{}, false
+		return nil, false
 	}
 	rows, err := peers.List(ctx)
 	if err != nil {
-		return PeerSession{}, false
+		return nil, false
 	}
+	return rows, true
+}
+
+// selfRow is this session's row in rows (You).
+func selfRow(rows []PeerSession) (PeerSession, bool) {
 	for _, r := range rows {
 		if r.You {
 			return r, true
@@ -59,60 +63,60 @@ func (h *Harness) rootRow(ctx context.Context) (PeerSession, bool) {
 	return PeerSession{}, false
 }
 
-// selfAgent is the record of the sub-agent h is, in its parent; nil for
-// a root.
-func (h *Harness) selfAgent() *subAgent {
-	if h.parent == nil {
-		return nil
-	}
-	for _, sa := range h.parent.agentList() {
-		sa.mu.Lock()
-		me := sa.h == h
-		sa.mu.Unlock()
-		if me {
-			return sa
-		}
-	}
-	return nil
-}
-
-// stepLine is "step 3 [>] Fix the parser", "" for no step.
-func (h *Harness) stepLine(step string) string {
-	if step == "" {
+// spawnerOf is r's spawner when it is a session ("" a root; the person's spawn is
+// a root too).
+func spawnerOf(r PeerSession) string {
+	if r.SpawnedBy == proto.PlanOwnerOf {
 		return ""
 	}
-	if n := h.root().currentPlan().Get(step); n != nil {
-		return fmt.Sprintf("step %s [%s] %s", step, planfile.Box(n.Status), n.Title)
+	return r.SpawnedBy
+}
+
+// childRows are the rows rows names as id's children (SpawnedBy), in
+// rows' order.
+func childRows(rows []PeerSession, id string) []PeerSession {
+	var out []PeerSession
+	for _, r := range rows {
+		if id != "" && r.SpawnedBy == id {
+			out = append(out, r)
+		}
 	}
-	return "step " + step
+	return out
+}
+
+// rowFacts are a row's state, last activity and task, as session show
+// and session parent print them.
+func rowFacts(row PeerSession) []string {
+	state := row.State
+	if !row.LastActive.IsZero() {
+		state += " · last active " + row.LastActive.Local().Format("Jan 2 15:04")
+	}
+	out := []string{"state: " + state}
+	if row.Task != "" {
+		out = append(out, "task: "+row.Task)
+	}
+	return out
 }
 
 // sessionShow is `dunctl session`.
 func (h *Harness) sessionShow(ctx context.Context) string {
-	var lines []string
-	if sa := h.selfAgent(); sa != nil {
-		line := fmt.Sprintf("session %s · sub-agent %d of %s", h.SessionID(), sa.num, h.parent.SessionID())
-		lines = append(lines, line+" (dunctl session parent)")
-	} else {
-		line := "session " + h.SessionID() + " · root"
-		if h.cfg.StepOf != "" {
-			line = "session " + h.SessionID() + " · works step " + h.cfg.StepOf
-		}
-		row, ok := h.rootRow(ctx)
-		if ok {
-			line += " · name " + row.Name
-		}
-		lines = append(lines, line)
-		if ok {
-			state := row.State
-			if !row.LastActive.IsZero() {
-				state += " · last active " + row.LastActive.Local().Format("Jan 2 15:04")
-			}
-			lines = append(lines, "state: "+state)
-			if row.Task != "" {
-				lines = append(lines, "task: "+row.Task)
-			}
-		}
+	rows, ok := h.peerRows(ctx)
+	row, _ := selfRow(rows)
+	line := "session " + h.SessionID()
+	switch up := spawnerOf(row); {
+	case h.cfg.StepOf != "":
+		line += " · works step " + h.cfg.StepOf
+	case up != "":
+		line += " · child of " + up + " (dunctl session parent)"
+	default:
+		line += " · root"
+	}
+	if row.Name != "" {
+		line += " · name " + row.Name
+	}
+	lines := []string{line}
+	if row.ID != "" {
+		lines = append(lines, rowFacts(row)...)
 	}
 	ws := "workspace " + h.cfg.Workspace
 	if g := h.gitInfo(); g != nil && g.Branch != "" {
@@ -128,42 +132,52 @@ func (h *Harness) sessionShow(ctx context.Context) string {
 	}
 	lines = append(lines, fmt.Sprintf("profile %s · model %s · effort %s", h.profile(), model, h.Effort()))
 	jobs := fmt.Sprintf("background jobs: %d running (dunctl bash ls)", len(h.RunningJobs()))
-	if !h.isChild() {
-		// Every child counts, brief ones included: they have no step,
-		// but agent ls lists them and --child N reaches them.
-		jobs += fmt.Sprintf(" · sub-agents: %d (dunctl agent ls)", len(h.agentList()))
+	if ok {
+		// Its children are dund's rows (SpawnedBy): every one, a
+		// discussion's and a brief's too.
+		jobs += fmt.Sprintf(" · sub-agents: %d (dunctl agent ls)", len(childRows(rows, h.SessionID())))
 	}
 	lines = append(lines, jobs)
 	return strings.Join(lines, "\n")
 }
 
-// sessionParent is `dunctl session parent`: for a sub-agent, the
-// session that started it (one level: the root) and the step it works.
+// sessionParent is `dunctl session parent`: the session that spawned
+// this one (dund's SpawnedBy), its row, and the step or subject this one
+// works.
 func (h *Harness) sessionParent(ctx context.Context) (string, error) {
-	sa := h.selfAgent()
-	if sa == nil {
+	rows, _ := h.peerRows(ctx)
+	me, _ := selfRow(rows)
+	up := spawnerOf(me)
+	if up == "" {
 		return "No parent: this is a root session. dunctl sessions lists the user's other root sessions.", nil
 	}
-	p := h.parent
-	line := "parent " + p.SessionID()
-	if p.parent == nil {
+	line := "parent " + up
+	var p PeerSession
+	for _, r := range rows {
+		if r.ID == up {
+			p = r
+		}
+	}
+	if p.ID == "" {
+		return line + " (dund lists it no more)", nil
+	}
+	if spawnerOf(p) == "" {
 		line += " · root"
 	}
-	var lines []string
-	if row, ok := h.rootRow(ctx); ok && p.parent == nil {
-		line += " · name " + row.Name + " · " + row.State
-		if !row.LastActive.IsZero() {
-			line += " · last active " + row.LastActive.Local().Format("Jan 2 15:04")
-		}
-		lines = append(lines, line)
-		if row.Task != "" {
-			lines = append(lines, "task: "+row.Task)
-		}
-	} else {
-		lines = append(lines, line)
+	if p.Name != "" {
+		line += " · name " + p.Name
 	}
-	lines = append(lines, "workspace "+p.cfg.Workspace)
-	lines = append(lines, fmt.Sprintf("you: sub-agent %d, on no plan step", sa.num))
+	lines := []string{line}
+	lines = append(lines, rowFacts(p)...)
+	lines = append(lines, "workspace "+p.Workspace)
+	switch spawner, key := h.subjectParts(); {
+	case h.cfg.StepOf != "":
+		lines = append(lines, "you: its child on step "+h.cfg.StepOf)
+	case spawner != "":
+		lines = append(lines, "you: its child on "+key)
+	default:
+		lines = append(lines, "you: its child on a brief")
+	}
 	return strings.Join(lines, "\n"), nil
 }
 
@@ -180,7 +194,8 @@ func (h *Harness) sessions(ctx context.Context, now time.Time) (string, error) {
 	}
 	var lines []string
 	for _, r := range rows {
-		if r.You || r.Shared || (r.State != "idle" && r.State != "busy") {
+		// Roots only: a spawned session is a child (dunctl agent ls).
+		if r.You || r.Shared || spawnerOf(r) != "" || (r.State != "idle" && r.State != "busy") {
 			continue
 		}
 		line := fmt.Sprintf("%s · %s · %s", r.Name, r.ID, r.State)

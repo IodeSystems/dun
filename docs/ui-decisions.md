@@ -204,40 +204,29 @@ are in `decisions.md`.
 
 ## Interaction details with a reason
 
-- **Descending into a sub-agent (2026-10-27).** Enter or → on an agent row
-  in the activity strip shows that child's conversation in the conversation
-  pane, rendered like the root's and live while it runs (its history, then
-  each transcript entry, through dund for every client). The strip becomes
-  the header `↰ agent #N · <task> · ← esc back`; under 60 columns it is
-  `↰ #N · <task> · ← esc`, and the task is what is cut, never the way back.
-  The task is secondary, not dim: it is content. esc (or ←) returns to the
-  root's conversation at the row the reader left it; the root's events that
-  arrived meanwhile were applied to it, not to the child's view. A question
-  from the root (ask_user) leaves the child's view, because it needs the
-  screen.
-- **Dismissed agents are one stack (2026-11-04).** A dismissed child is
-  history, so all of them are one row, `≡N dismissed <tokens>`, after the
-  live agents, in the one-line strip and in the table. → (or enter) on it
-  lists them under it, indented, where each can still be descended into; ←
-  on the stack or one of them folds it. The strip never lists it open. The
-  table's head still counts every agent.
+- **A child is a session row (6f, 2026-12-29).** The activity strip and
+  table list background jobs only: no agent rows, no dismissed stack, no
+  descending into a child. A child is a session dund spawned; it is a row
+  in /who under this session and is attached as any session. The
+  descended view (2026-10-27), the dismissed stack (2026-11-04) and
+  typing while descended went with the in-process child.
 - **The open table is most recent first (2026-11-04).** Opening the
-  activity table (tab, →, a click) sorts agents and jobs together by their
-  last activity: running rows first, then by when an agent last changed or
-  a job ended. The order is taken when the table opens and kept while it is
-  open, so rows do not move under the selection; a row that arrives
-  meanwhile goes at the end. The selection starts on the top row. The
-  one-line strip stays in id order.
+  activity table (tab, →, a click) sorts jobs by their last activity:
+  failed, running, then finished. The order is taken when the table opens
+  and kept while it is open, so rows do not move under the selection; a
+  row that arrives meanwhile goes at the end. The selection starts on the
+  top row. The one-line strip stays in id order. Enter or → opens a job's
+  log.
 - **/plan shows who works what (2026-11-05).** A tree whose every node is
   done or dropped folds into one row at the end, `≡ N trees finished · M
   nodes`, which opens to them; the graph keeps them. A node a child owns is
-  drawn in that child's colour (a palette with no green, red, orange or
-  pink: those already mean something) and tagged `agent N <state>`; a
-  working owner's open nodes spin, the main agent's node in progress spins
-  during a turn and shows a pink/orange `?` while it asks. Motion, not
-  dimming, says what is active. enter on a node a child owns dives into
-  that child; on the main agent's working node it closes the screen;
-  otherwise it opens details, as → always does.
+  drawn in that owner's colour (a palette with no green, red, orange or
+  pink: those already mean something) and tagged with its owner as
+  written (`child <id>`; an older engine's `agent:N` reads `agent N
+  gone`, never spinning). The main agent's node in progress spins during
+  a turn and shows a pink/orange `?` while it asks. Motion, not dimming,
+  says what is active. enter on the main agent's working node closes the
+  screen; otherwise it opens details, as → always does.
   The selection and open rows follow their node when an update moves the
   rows (a tree finishing above the cursor), so the next key acts on the
   node the person was on.
@@ -248,28 +237,16 @@ are in `decisions.md`.
   not an edit.
 - **`/who` is one searchable screen (USER 2026-11-06).** A status pane
   ("you are <name>", the counts, a dund failure) over one list: this
-  session, its sub-agents under it as a tree (`├─ #N state`), then the other
+  session, its children under it as a tree (`├─ <name>  <state>  <task>`:
+  dund's rows whose `spawned_by` is this session, 6f), then the other
   live sessions, then the `dun msg` listeners. The names are dund's
   (dun_list's), so a name on the screen is one dun_msg takes; with no dund,
   this session is its id and the others are not listed, and the pane says
   why. It is type-to-filter like `/skill` (space adds a word once one
-  letter is typed); a sub-agent that matches keeps
-  this session above it. Sub-agents update from agents events; the sessions
-  are asked once on open and again on ctrl+r (`whoview.go`). A sub-agent
-  has no name, only its number, and no children, so the tree is one level.
-- **Typing while descended tells the child** (a `jobs tell`: its next
-  message), and the placeholder says so. Chosen over a read-only view
-  because the reason to open a child is usually to correct it, and the
-  other way (go back, ask the root to tell it) costs a root turn and the
-  root's context to relay one sentence. The message is shown when the
-  child's transcript takes it, as the root's are, so every client shows the
-  same. The parent is told too, as an aside before the child's next report:
-  live, a parent that was not took the report for "a leftover instruction".
-  A running child takes a tell as any session takes a message mid-turn
-  (decisions.md, "Telling a working sub-agent", USER 2026-11-20): it is
-  queued and lifted after the child's next tool result, or read in a turn
-  of its own after its last round. Sub-agents are addressable like any
-  session.
+  letter is typed); a child that matches keeps
+  this session above it. The list is asked once on open and again on
+  ctrl+r (`whoview.go`); it does not update live. The tree is one level:
+  a child's own children are under it in `dunctl q <id>?depth=all`.
 
 - **Interrupt.** ctrl+g interrupts a busy turn (`interruptKey`; ctrl+k was
   tried first and took the composer's kill-to-end-of-line, USER 2026-10-22).

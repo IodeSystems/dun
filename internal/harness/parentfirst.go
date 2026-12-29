@@ -16,52 +16,9 @@ import (
 
 // Owner first (plansvc parentfirst.go; docs/notes/coordinators-and-asks.md
 // increment 4): an agent launched by an agent asks and proposes to its
-// launcher, not to the person. Here, the in-process sub-agent's half: it
-// tells its parent session (subAgent.notify), which answers with dunctl
-// msg to the child's address or forwards it with its own ask. A session-spawned plan
-// owner's ask is dund's: it goes to dund as any ask (PlanAskLink.Ask), and
-// dund addresses it to the spawner (dund askup.go).
-
-// childTarget is who this sub-agent is to its parent, and the command that
-// answers it; ok false for a session that is no sub-agent.
-func (h *Harness) childTarget() (who, answer string, ok bool) {
-	if !h.isChild() || h.self == nil {
-		return "", "", false
-	}
-	who = fmt.Sprintf("child %d", h.self.num)
-	return who, "dunctl msg " + h.self.address(), true
-}
-
-// askLauncher is a sub-agent's `dunctl ask`, to its parent; ok false for
-// a session that is no sub-agent.
-func (h *Harness) askLauncher(p askParams) (string, bool, error) {
-	who, answer, ok := h.childTarget()
-	if !ok {
-		return "", false, nil
-	}
-	q := strings.TrimSpace(p.Question)
-	if q == "" {
-		return "", true, errors.New(`a question: dunctl ask "<question>"`)
-	}
-	h.self.asked()
-	h.self.notify(plansvc.ParentAsk(who, p.withOptions(q), answer, plansvc.ChildForward(who, nil)))
-	return askedParent + ": the answer arrives as your next message.", true, nil
-}
-
-// proposeLauncher is a sub-agent's `dunctl propose`, to its parent; ok
-// false for a session that is no sub-agent.
-func (h *Harness) proposeLauncher(o plansvc.ProposeOpts) (string, bool, error) {
-	who, answer, ok := h.childTarget()
-	if !ok {
-		return "", false, nil
-	}
-	if err := o.Check(); err != nil {
-		return "", true, err
-	}
-	h.self.asked()
-	h.self.notify(plansvc.ParentPropose(who, o, answer, plansvc.ChildForward(who, &o)))
-	return plansvc.ParentProposed("your parent"), true, nil
-}
+// launcher, not to the person. A spawned session's ask is dund's: it goes
+// to dund as any ask (PlanAskLink.Ask), and dund addresses it to the
+// spawner (dund askup.go).
 
 // answerHandler is dunctl answer: this session's answer to, or forward
 // of, an ask that waits on it (owner first: StepAsk.To), by its id.
@@ -120,25 +77,6 @@ func (h *Harness) askRecord() (proto.AskRecord, error) {
 // askRecordWait bounds a close's read of the ask record: dund answers it
 // from memory.
 const askRecordWait = 30 * time.Second
-
-// withOptions is q with p's options, their details and the recommended
-// ones, as the launcher reads them.
-func (p askParams) withOptions(q string) string {
-	if len(p.Options) == 0 {
-		return q
-	}
-	opts := slices.Clone(p.Options)
-	for i, d := range p.details() {
-		if i < len(opts) && d != "" {
-			opts[i] += " (" + d + ")"
-		}
-	}
-	q += "\nOptions: " + strings.Join(opts, " | ")
-	if len(p.Recommended) > 0 {
-		q += "\nRecommended: " + strings.Join(p.Recommended, ", ")
-	}
-	return q
-}
 
 // blockOnAsked blocks step on who has its ask, as dund kept it: the
 // spawner by name when it went there (owner first), so the step's blocked

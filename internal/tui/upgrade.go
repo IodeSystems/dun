@@ -136,12 +136,6 @@ func waitLine(w proto.UpgradeWait, session string) string {
 			return s + fmt.Sprintf(" (/jobs kill %d)", w.ID)
 		}
 		return s + " " + where
-	case "agent":
-		s := fmt.Sprintf("sub-agent #%d ", w.ID)
-		if here {
-			return s + "in this session (ctrl+c interrupts its turn)"
-		}
-		return s + where
 	}
 	return w.What + " " + where
 }

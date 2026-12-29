@@ -52,6 +52,7 @@ describe("stepWorker", () => {
   const plan = (tracked: { step: string; worker?: string }[] = []) => ({ session: "s1", tracked }) as unknown as Plan;
   it("reads the owner, the tracked worker, the sub-agent titled for it, else the plan's own session", () => {
     expect(stepWorker(plan(), { id: "1", owner: "child 4" })).toBe("s1.4");
+    expect(stepWorker(plan(), { id: "1", owner: "child 20261229-101500" })).toBe("20261229-101500"); // a spawned child (6d)
     expect(stepWorker(plan([{ step: "1", worker: "d7" }]), { id: "1" })).toBe("d7");
     expect(stepWorker(plan([{ step: "1", worker: "s1" }]), { id: "1", title: "Parse" }, [{ id: "s1.1", title: "Parse" }, { id: "s1.3", title: " Parse " }, { id: "s2.9", title: "Parse" }])).toBe("s1.3"); // the newest of its own
     expect(stepWorker(plan(), { id: "1", title: "Parse" }, [{ id: "s1.1", title: "Other" }, { id: "s1.2" }])).toBe("s1");

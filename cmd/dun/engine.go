@@ -50,7 +50,7 @@ func runProgrammatic(ctx context.Context, h *harness.Harness, em *emitter, in *i
 	in.setInterrupt(interruptCmd)
 	startup := startupDone(cc.sessionFile, em.emit, os.Stderr) // the ledger: log, session file, clients (timings.go)
 	em.emit(&proto.Ready{Version: buildinfo.Version, Tools: h.ToolNames(), Servers: enginecmd.ServersProto(h.Servers()),
-		Hint: withToolWarnings(enginecmd.ServerHint(h.Servers())), Startup: startup, HostsAgents: h.HostsChildren()})
+		Hint: withToolWarnings(enginecmd.ServerHint(h.Servers())), Startup: startup})
 	em.emit(catalogEvent(h))
 	em.emit(settingsEvent())
 	em.emit(commandsEvent(h))
@@ -945,35 +945,15 @@ func runProgrammatic(ctx context.Context, h *harness.Harness, em *emitter, in *i
 	keep := recordReplies(h) // the person's commands, kept in the session
 	em.onReply = func(p any) { keep(p); clock.answered(p) }
 	em.mu.Unlock()
+	// An older client's or dund's word to an in-process child (proto.AgentCmd
+	// tell, continue): none runs in this engine (6e). view and leave
+	// open nothing, so they get no answer.
 	in.setAgentFn(func(a proto.AgentCmd) {
 		n, err := strconv.Atoi(a.ID)
-		if err != nil {
+		if err != nil || (a.Action != "tell" && a.Action != "continue") {
 			return
 		}
-		content := a.Content
-		switch a.Action {
-		case "view":
-			// The history, then each new entry as an agent_entry until
-			// "leave": what makes the view live while the child works.
-			h.AgentWatch(n, func(items []harness.HistoryItem) {
-				em.emit(&proto.AgentHistory{Agent: n, Prompt: h.AgentPrompt(n), Items: historyProto(items)})
-			})
-		case "leave":
-			h.AgentUnwatch(n)
-		case "tell":
-			// Images as the session takes them (turn): refused up front when
-			// the child's model cannot take them, the message back in the
-			// composer. No done: the client opened no turn for it.
-			if len(a.Images) > 0 {
-				if why := h.AgentImagesRefused(n); why != "" {
-					em.emit(&proto.ImageRefused{Message: why, Content: content, Images: a.Images})
-					return
-				}
-			}
-			em.emit(&proto.AgentTold{Agent: n, Message: h.AgentTellImages(n, content, dunImages(a.Images))})
-		case "continue": // an older dund, after a restart that cut an in-process child's run
-			em.emit(&proto.AgentTold{Agent: n, Message: fmt.Sprintf("no agent #%d: no child runs in this engine (6e)", n)})
-		}
+		em.emit(&proto.AgentTold{Agent: n, Message: fmt.Sprintf("no agent #%d: no child runs in this engine (6e); a child is a session of its own", n)})
 	})
 	// A plan firing (dund's LoopFire): bind the loop to its step (a loop
 	// bound to a step ends when the step's done-when passes after its
@@ -1601,20 +1581,13 @@ func effortSaid(h *harness.Harness, v string) string {
 	return said + " — " + h.EffortWords(v)
 }
 
-// stopAllCmd is Stop all for the session ("") or its sub-agent N ("agent
-// N"): the answer's message is the harness's result, as JSON.
+// stopAllCmd is Stop all for the session (""). An older gateway's "agent
+// N" named an in-process child: none runs in this engine (6e).
 func stopAllCmd(h *harness.Harness, action string) *proto.ControlEvent {
 	ev := &proto.ControlEvent{ID: "stop-all", Action: action}
 	var res harness.StopAllResult
-	if n, ok := strings.CutPrefix(action, "agent "); ok {
-		num, err := strconv.Atoi(n)
-		if err != nil {
-			res.Failed = []string{"stop-all: " + strconv.Quote(action) + " names no sub-agent"}
-		} else if r, ok := h.AgentStopAll(num); ok {
-			res = r
-		} else {
-			res.Failed = []string{fmt.Sprintf("no sub-agent #%d", num)}
-		}
+	if _, ok := strings.CutPrefix(action, "agent "); ok {
+		res.Failed = []string{"stop-all: " + strconv.Quote(action) + ": no child runs in this engine (6e)"}
 	} else {
 		res = h.StopAll()
 	}

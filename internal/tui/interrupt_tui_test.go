@@ -172,14 +172,6 @@ func TestInterrupt_EscPrecedence(t *testing.T) {
 			t.Error("the cut turn's question should be closed")
 		}
 	})
-	t.Run("agent scope", func(t *testing.T) {
-		v, rec := busyVtui(t)
-		v.m.scopeAgent = 1
-		v.m = key(v.m, kEsc)
-		if sentInterrupt(rec) || v.m.scopeAgent != 0 {
-			t.Fatalf("esc in agent scope: interrupt=%v scope=%d", sentInterrupt(rec), v.m.scopeAgent)
-		}
-	})
 }
 
 // Busy, the first ctrl+c interrupts the turn and the second quits.

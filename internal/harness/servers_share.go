@@ -132,19 +132,6 @@ func (h *Harness) GatewayNotify(key, method string, params map[string]any) {
 	for _, id := range ids {
 		h.noteServerNotification(mcpmgr.Notification{ServerID: id, Method: method, Params: params})
 	}
-	h.agMu.Lock()
-	var kids []*Harness
-	for _, sa := range h.agents {
-		sa.mu.Lock()
-		if sa.h != nil {
-			kids = append(kids, sa.h)
-		}
-		sa.mu.Unlock()
-	}
-	h.agMu.Unlock()
-	for _, k := range kids { // a child's own instance through the gateway
-		k.GatewayNotify(key, method, params)
-	}
 }
 
 // agentPath is this harness's place among its session's sub-agents: "" for

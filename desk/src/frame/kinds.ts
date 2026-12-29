@@ -12,7 +12,6 @@ export const framed: { [K in Win["kind"]]: false | ((w: Of<K>) => boolean) } = {
   // Phase a: a chat's resource that is a file. A proposal or a question: phase b.
   artifact: (w) => !!w.of && !!w.path,
   session: false,
-  agent: false,
   browser: false,
   debug: false,
   devices: false,

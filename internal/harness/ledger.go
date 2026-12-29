@@ -547,19 +547,6 @@ func (h *Harness) ledgerJobEnd(from *Harness, id int, command string, r ExecResu
 	}
 }
 
-// ledgerAgent records a sub-agent starting or finishing.
-func (h *Harness) ledgerAgent(n int, title, event, outcome string) {
-	if h.isChild() {
-		return
-	}
-	h.ledger.mu.Lock()
-	defer h.ledger.mu.Unlock()
-	h.ledger.facts.Agents = append(h.ledger.facts.Agents, LedgerAgent{N: n, Title: oneLine(title, 80), Event: event, Outcome: outcome})
-	if event == "started" {
-		h.ledger.facts.NAgents++
-	}
-}
-
 // ── the turn ────────────────────────────────────────────────────────────
 
 // ledgerBegin opens the turn: HEADs, round stats, its number.
@@ -743,21 +730,12 @@ func ledgerRun(dir string, args ...string) (string, bool) {
 	return strings.TrimSpace(string(out)), true
 }
 
-// ledgerWorkspaces are the trees whose HEAD the ledger watches: the root's,
-// then each sub-agent's own (an isolated child's worktree), by agent number.
+// ledgerWorkspaces are the trees whose HEAD the ledger watches: the
+// session's (agent 0). A spawned child's engine keeps its own ledger.
 func (h *Harness) ledgerWorkspaces() map[string]int {
 	ws := map[string]int{}
 	if w := h.Workspace(); w != "" {
 		ws[w] = 0
-	}
-	for _, sa := range h.agentList() {
-		if c := sa.harness(); c != nil {
-			if w := c.Workspace(); w != "" {
-				if _, ok := ws[w]; !ok {
-					ws[w] = sa.num
-				}
-			}
-		}
 	}
 	return ws
 }

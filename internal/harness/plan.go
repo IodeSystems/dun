@@ -161,37 +161,6 @@ func (h *Harness) planChanged() {
 	if h.parent == nil {
 		h.boxSync() // a timer at each running step's box end (box.go)
 	}
-	// A child's row says when a node it owns is blocked (AgentInfo.Blocked),
-	// so the list goes out again with the plan.
-	if h.cfg.OnAgents != nil && len(h.agentList()) > 0 {
-		h.agentsChanged()
-	}
-}
-
-// planBlockedByAgent is the why of each child's blocked plan node, by agent
-// number: the first one in plan order when a child has several. n is how
-// many children there are; with none the plan is not read.
-func (h *Harness) planBlockedByAgent(n int) map[int]string {
-	if n == 0 {
-		return nil
-	}
-	g, err := planStore{h}.View(context.Background())
-	if err != nil {
-		return nil
-	}
-	out := map[int]string{}
-	for _, nd := range g.Nodes {
-		k, ok := planAgentNum(nd.Owner)
-		if !ok || nd.Status != taskgraph.Blocked || out[k] != "" {
-			continue
-		}
-		why := strings.TrimSpace(nd.Why)
-		if why == "" {
-			why = "node " + nd.ID + " (no reason given)"
-		}
-		out[k] = why
-	}
-	return out
 }
 
 // ── the turn's line ─────────────────────────────────────────────────────
@@ -290,57 +259,6 @@ func (h *Harness) Plan() PlanSnapshot {
 		s.Rows = append(s.Rows, row)
 	}
 	return s
-}
-
-// childPlan is a hosted sub-agent's plan: its spawning step and the
-// nodes it owns in its parent's plan, in the parent's tree order. A
-// brief child has no step and owns nothing yet, so its plan is empty:
-// it never sees its parent's whole plan. The graph stays the root's;
-// this is a view of it, scoped at read time.
-func (h *Harness) childPlan() PlanSnapshot {
-	r := h.root()
-	if r == nil || r == h {
-		return PlanSnapshot{Rows: []PlanRow{}}
-	}
-	p := r.planNow()
-	g, _ := p.store.View(context.Background())
-	r.planMu.Lock()
-	s := PlanSnapshot{Mode: p.mode, Approved: p.approved}
-	by := maps.Clone(p.by)
-	r.planMu.Unlock()
-	for _, tr := range g.Tree() {
-		n := tr.Node
-		if k, ok := planAgentNum(n.Owner); !ok || k != h.cfg.AgentID {
-			continue
-		}
-		if n.Status == taskgraph.Done {
-			s.Done++
-		}
-		s.Total++
-		ready, _ := planfile.CanStart(&g, n.ID)
-		row := PlanRow{ID: n.ID, Title: n.Title, Details: n.Details, Status: string(n.Status), DoneWhen: n.DoneWhen, Owner: n.Owner,
-			Why: n.Why, Account: n.Account, Replaces: n.Replaces, Needs: n.Needs,
-			Depth: tr.Depth, Repeat: tr.Repeat, Ready: ready, By: by[n.ID], BlockedBy: planfile.BlockedBy(n), ReadyWhen: planfile.ReadyWhen(n)}
-		if n.Status == taskgraph.Todo {
-			row.Waiting = planfile.Waiting(&g, n.ID)
-		}
-		s.Rows = append(s.Rows, row)
-	}
-	if s.Rows == nil {
-		s.Rows = []PlanRow{}
-	}
-	return s
-}
-
-// ChildPlan is child n's own plan (its spawning step and owned nodes
-// in this session's plan), for its session's /plan request. ok is
-// false when n has no live harness.
-func (h *Harness) ChildPlan(n int) (PlanSnapshot, bool) {
-	sa := h.agentByID(n)
-	if sa == nil || sa.harness() == nil {
-		return PlanSnapshot{}, false
-	}
-	return sa.harness().childPlan(), true
 }
 
 // PlanCmd runs a /plan action other than the screen: "" (the plan as text),
@@ -533,37 +451,13 @@ func (h *Harness) planTellOwner(id, text string) (string, error) {
 		h.Notify(msg)
 		return fmt.Sprintf("told the main agent about node %s (its child is not reachable)", id), nil
 	}
-	k, stepChild, isAgent := planChildNum(n.Owner)
-	cmsg := msg // the child's
-	if stepChild {
-		cmsg = fmt.Sprintf("[control/plan] The user, about step %s (%q), which you work: %s\n"+
-			"Work to it. Your step's details in $DUN_PLAN are yours to change; for anything else, say so in your report "+
-			"or ask with dunctl ask \"<question>\".", id, n.Title, text)
+	h.Notify(msg)
+	// An older engine's in-process owner ("agent:N", "child N") runs no
+	// more: the main agent is told.
+	if k, _, isAgent := planChildNum(n.Owner); isAgent {
+		return fmt.Sprintf("told the main agent about node %s (agent #%d, its owner, is not running)", id, k), nil
 	}
-	var sa *subAgent
-	var child *Harness
-	if isAgent {
-		if sa = h.agentByID(k); sa != nil {
-			child = sa.harness()
-		}
-	}
-	if child == nil {
-		h.Notify(msg)
-		if isAgent {
-			return fmt.Sprintf("told the main agent about node %s (agent #%d, its owner, is not running)", id, k), nil
-		}
-		return fmt.Sprintf("told the main agent about node %s", id), nil
-	}
-	if state, _, _, _ := sa.snapshot(); state == agentRunning {
-		child.Say(cmsg)
-		h.Aside(fmt.Sprintf("The user told agent #%d about plan node %s: %q.", k, id, oneLine(text, 300)))
-		return fmt.Sprintf("told agent #%d about node %s (it is working; it reads this in its turn)", k, id), nil
-	}
-	out := h.AgentTell(k, cmsg)
-	if !strings.HasPrefix(out, "Told agent") {
-		return "", fmt.Errorf("%s", out)
-	}
-	return fmt.Sprintf("told agent #%d about node %s", k, id), nil
+	return fmt.Sprintf("told the main agent about node %s", id), nil
 }
 
 // ── nodes a child works ─────────────────────────────────────────────────
@@ -620,29 +514,9 @@ func (h *Harness) planRelease(num int) {
 	}
 }
 
-// planShouldRelease says whether node owner named by agent k should be
-// released back to the main agent: the agent is gone (a crash between the
-// spawn and the child being in the engine's agent list), dismissed, or
-// stopped. A running or idle child keeps its nodes.
-func (h *Harness) planShouldRelease(k int) bool {
-	sa := h.agentByID(k)
-	if sa == nil {
-		return true
-	}
-	state, _, _, _ := sa.snapshot()
-	switch state {
-	case agentRunning, agentIdle:
-		return false
-	default:
-		return true
-	}
-}
-
-// planReleaseOrphans gives back the unfinished nodes of children this session
-// no longer has, or has dismissed (a resume after a crash that kept no record
-// of one). Called at Start (6e: no child runs in this engine); it does not
-// release stopped agents.
-// ReleaseOnView uses the extended condition for the TUI path.
+// planReleaseOrphans gives back the unfinished nodes an older engine's
+// in-process child owned ("agent:N"): no child runs in this engine (6e),
+// so each is the main agent's again. Called at Start.
 func (h *Harness) planReleaseOrphans() {
 	g, _ := h.planNow().store.View(context.Background())
 	seen := map[int]bool{}
@@ -652,48 +526,21 @@ func (h *Harness) planReleaseOrphans() {
 			continue
 		}
 		seen[k] = true
-		if sa := h.agentByID(k); sa == nil || sa.isDismissed() {
-			h.planRelease(k)
-		}
+		h.planRelease(k)
 	}
 }
 
-// ReleaseOnView runs the extended release pass on the main agent's view of
-// the plan: a node owned by a stopped, dismissed, or dead agent is offered to
-// the main agent the moment it is looked at. It is a store mutation and must
-// not be called from Plan() (a read path); the TUI's plan event handler calls
-// it before reading.
+// ReleaseOnView is planReleaseOrphans on the main agent's view of the
+// plan. It is a store mutation and must not be called from Plan() (a read
+// path); the TUI's plan event handler calls it before reading.
 func (h *Harness) ReleaseOnView() {
 	if h.isChild() {
 		return
 	}
-	g, _ := h.planNow().store.View(context.Background())
-	seen := map[int]bool{}
-	for _, n := range g.Nodes {
-		k, ok := planAgentNum(n.Owner)
-		if !ok || seen[k] || !planOpen(n) {
-			continue
-		}
-		seen[k] = true
-		if h.planShouldRelease(k) {
-			h.planRelease(k)
-		}
-	}
+	h.planReleaseOrphans()
 }
 
 // planOpen: not done and not dropped.
 func planOpen(n *taskgraph.Node) bool {
 	return n.Status != taskgraph.Done && n.Status != taskgraph.Dropped
-}
-
-// planOwed is the nodes owner has not published yet.
-func (h *Harness) planOwed(owner string) []*taskgraph.Node {
-	g, _ := h.planNow().store.View(context.Background())
-	var out []*taskgraph.Node
-	for _, n := range g.Nodes {
-		if n.Owner == owner && planOpen(n) {
-			out = append(out, n)
-		}
-	}
-	return out
 }

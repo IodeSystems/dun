@@ -309,18 +309,6 @@ func (t *track) noteCost(u llm.Usage) {
 	t.mu.Unlock()
 }
 
-// snapshotCost copies the cost map and costed-round count, for a
-// turn's delta (childid.go childSpendDelta).
-func (t *track) snapshotCost() (map[string]float64, int) {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	m := make(map[string]float64, len(t.cost))
-	for cur, v := range t.cost {
-		m[cur] = v
-	}
-	return m, t.costRounds
-}
-
 // stepCost is the run's cost so far. Callers hold t.mu.
 func (t *track) stepCost() StepCost {
 	c := StepCost{Rounds: t.costRounds}
@@ -340,24 +328,6 @@ func (t *track) stepCost() StepCost {
 // setCost keeps c on the run.
 func (r *stepRun) setCost(c StepCost) {
 	r.Cost, r.CostCurrency, r.CostRounds = c.Amount, c.Currency, c.Rounds
-}
-
-// who is what the child runs on; an empty model or provider is the
-// session's, named from its endpoint.
-func (s *subAgent) who() StepWho {
-	w := StepWho{Model: s.model, Provider: s.provider, Tier: s.tier, Effort: s.effective}
-	if w.Effort == "" {
-		w.Effort = s.effort
-	}
-	if p := s.parent; p != nil {
-		if w.Model == "" {
-			w.Model = p.cfg.Endpoint.Model
-		}
-		if w.Provider == "" {
-			w.Provider = p.cfg.Provider
-		}
-	}
-	return w
 }
 
 func (r *stepRun) setWho(w StepWho) {

@@ -1,7 +1,6 @@
 package harness
 
 import (
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -70,7 +69,7 @@ func Test_BashLsMonitor(t *testing.T) {
 		}
 	}
 	// Another session (a spawned child's engine): its own jobs, none.
-	other, _ := harness(t, func(c *Config) { c.SessionFile = filepath.Join(t.TempDir(), "other.jsonl") })
+	other, _ := harness(t, func(c *Config) { c.SessionFile = testSessionFile(t, t.TempDir()) })
 	if out, _ := ctlCall(t, other, other.control.token, "bash.ls", nil); !strings.HasPrefix(out, "No background jobs") {
 		t.Errorf("another session's ls: %q", out)
 	}

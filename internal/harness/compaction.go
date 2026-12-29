@@ -204,12 +204,6 @@ func (h *Harness) noteUsage(u agent.TokenUsage) {
 	if h.stepTrack != nil {
 		h.stepTrack.noteUsage(u) // a step's child's own run (stepchild.go)
 	}
-	if h.self == nil {
-		return
-	}
-	h.self.track.noteUsage(u)
-	h.self.setTokens(u.Total)
-	h.self.noteActivity()
 }
 
 // CompactingNote is a fold in progress, for a UI: begun, or (Done) ended

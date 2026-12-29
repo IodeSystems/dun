@@ -11,8 +11,8 @@ import (
 	"github.com/iodesystems/dun/proto"
 )
 
-// /who opens a screen, not a block: this session by dund's name, its
-// sub-agents under it (live from agents events), the other sessions and the
+// /who opens a screen, not a block: this session by dund's name, the
+// sessions it spawned under it (dund's SpawnedBy), the other sessions and the
 // listeners; typing filters, esc clears the filter and then closes.
 func TestWhoScreen(t *testing.T) {
 	asked := 0
@@ -24,6 +24,8 @@ func TestWhoScreen(t *testing.T) {
 			Sessions: []proto.PeerSession{
 				{ID: "20261106-100000", Name: "dun", Workspace: "/src/dun", State: "busy", Attached: 1, Task: "build /who", Branch: "main"},
 				{ID: "20261106-090000", Name: "raglit", Workspace: "/src/raglit", State: "idle", Task: "rebuild the index"},
+				{ID: "20261106-100100", Name: "dun-find", Workspace: "/src/dun", State: "busy", Task: "find the bug", SpawnedBy: "20261106-100000"},
+				{ID: "20261106-100200", Name: "dun-docs", Workspace: "/src/dun", State: "idle", Task: "check the docs", SpawnedBy: "20261106-100000"},
 			},
 			Listeners: []string{"ci"},
 		}, nil
@@ -32,11 +34,6 @@ func TestWhoScreen(t *testing.T) {
 	nm, _ := m.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
 	m = nm.(tuiModel)
 	m.sessionID = "20261106-100000"
-	nm, _ = m.Update(evMsg{"type": "agents", "agents": []any{
-		map[string]any{"id": 1.0, "state": "running", "status": "reading the log", "prompt": "find the bug"},
-		map[string]any{"id": 2.0, "state": "dismissed", "prompt": "write the tests"},
-	}})
-	m = nm.(tuiModel)
 	before := len(m.convo)
 
 	cmd := m.runSlash("/who")
@@ -47,7 +44,7 @@ func TestWhoScreen(t *testing.T) {
 		t.Errorf("/who added %d blocks to the conversation", len(m.convo)-before)
 	}
 	view := func() string { return ansi.Strip(m.drawView()) }
-	if v := view(); !strings.Contains(v, "asking dund") || !strings.Contains(v, "#1 running") {
+	if v := view(); !strings.Contains(v, "asking dund") || !strings.Contains(v, "(you)") {
 		t.Fatalf("before dund answers:\n%s", v)
 	}
 	if cmd == nil {
@@ -56,8 +53,8 @@ func TestWhoScreen(t *testing.T) {
 	nm, _ = m.Update(cmd())
 	m = nm.(tuiModel)
 	v := view()
-	for _, want := range []string{"you are dun", "dun  (you)  busy", "├─ #1 running", "reading the log", "└─ #2 dismissed",
-		"raglit  idle", "rebuild the index", "ci  listener", "2 sub-agents (1 live) · 1 other sessions · 1 listeners"} {
+	for _, want := range []string{"you are dun", "dun  (you)  busy", "├─ dun-find  busy", "find the bug", "└─ dun-docs  idle",
+		"raglit  idle", "rebuild the index", "ci  listener", "2 sub-agents (1 busy) · 1 other sessions · 1 listeners"} {
 		if !strings.Contains(v, want) {
 			t.Errorf("missing %q:\n%s", want, v)
 		}
@@ -65,19 +62,8 @@ func TestWhoScreen(t *testing.T) {
 	if lines := strings.Split(v, "\n"); len(lines) > 30 {
 		t.Errorf("%d rows on a 30-row terminal", len(lines))
 	}
-	if strings.Index(v, "(you)") > strings.Index(v, "#1 running") || strings.Index(v, "#2 dismissed") > strings.Index(v, "raglit") {
+	if strings.Index(v, "(you)") > strings.Index(v, "dun-find") || strings.Index(v, "dun-docs") > strings.Index(v, "raglit") {
 		t.Errorf("not this session, its tree, then the others:\n%s", v)
-	}
-
-	// Live: an agents event redraws the tree.
-	nm, _ = m.Update(evMsg{"type": "agents", "agents": []any{
-		map[string]any{"id": 1.0, "state": "idle", "prompt": "find the bug"},
-		map[string]any{"id": 2.0, "state": "dismissed", "prompt": "write the tests"},
-		map[string]any{"id": 3.0, "state": "running", "prompt": "check the docs"},
-	}})
-	m = nm.(tuiModel)
-	if v := view(); !strings.Contains(v, "├─ #1 idle") || !strings.Contains(v, "└─ #3 running") {
-		t.Errorf("not redrawn after an agents event:\n%s", v)
 	}
 
 	key := func(k tea.KeyPressMsg) tea.Cmd {
@@ -92,24 +78,24 @@ func TestWhoScreen(t *testing.T) {
 	}
 	// A filter: q and j are letters here, not the pager's keys.
 	typeText("rag")
-	if v := view(); !strings.Contains(v, "raglit  idle") || strings.Contains(v, "#1 idle") || strings.Contains(v, "ci  listener") {
+	if v := view(); !strings.Contains(v, "raglit  idle") || strings.Contains(v, "dun-find") || strings.Contains(v, "ci  listener") {
 		t.Errorf("filter rag:\n%s", v)
 	}
 	if m.whoPaging() == nil {
 		t.Fatal("typing closed the screen")
 	}
-	// A sub-agent that matches keeps this session above it.
+	// A child that matches keeps this session above it.
 	key(tea.KeyPressMsg{Code: tea.KeyEscape})
 	typeText("docs")
-	if v := view(); !strings.Contains(v, "(you)") || !strings.Contains(v, "#3 running") || strings.Contains(v, "#1 idle") || strings.Contains(v, "raglit") {
+	if v := view(); !strings.Contains(v, "(you)") || !strings.Contains(v, "dun-docs") || strings.Contains(v, "dun-find") || strings.Contains(v, "raglit") {
 		t.Errorf("filter docs:\n%s", v)
 	}
 	key(tea.KeyPressMsg{Code: tea.KeyEscape})
 	// Space adds a second word: both must be in the row.
-	typeText("find")
+	typeText("dun")
 	key(tea.KeyPressMsg{Code: tea.KeySpace, Text: " "})
 	typeText("idle")
-	if v := view(); !strings.Contains(v, "#1 idle") || strings.Contains(v, "#3 running") {
+	if v := view(); !strings.Contains(v, "dun-docs") || strings.Contains(v, "dun-find") {
 		t.Errorf("filter %q:\n%s", m.whoPaging().query, v)
 	}
 	key(tea.KeyPressMsg{Code: tea.KeyEscape})
@@ -134,8 +120,8 @@ func TestWhoScreen(t *testing.T) {
 	}
 }
 
-// With no dund, /who still names this session (by its id) and its
-// sub-agents, and says why the others are missing.
+// With no dund, /who still names this session (by its id) and says why the
+// others are missing.
 func TestWhoNoDund(t *testing.T) {
 	old := whoFetch
 	t.Cleanup(func() { whoFetch = old })

@@ -2178,32 +2178,23 @@ brings the same tab up. Neither on the desk: a toast says which and why.
 
 Who works a step is `plans.ts stepWorker`, the one rule every surface
 (the side bar's trees, the Plans window's step rows) reads: the step's
-`owner: child N` (`<session>.<N>`, `agentId`); the tracked `worker` when
-it is another session; the newest sub-agent of the session whose title
-is the step's (dund titles a step's sub-agent by the step, hosted.go
-`hostedTitle`), since the harness clears `child N` once the step's child
-ends (`stepEnded`) and the tracked worker is then the plan's own
-session; else the plan's own session. A finished sub-agent opens its
-chat from its log. Under dund the
-sub-agent's session is hosted by its parent's engine (dund's hosted.go):
-session/load replays its own transcript, a prompt is its next message,
-an interrupt ends its turn, its questions and approvals are its own
-session's, and the session list has its row under its parent (`parent`).
+`owner: child <id>` (an older engine's `child N` is `<session>.<N>`,
+`agentId`); the tracked `worker` when it is another session; the newest
+legacy sub-agent row of the session whose title is the step's; else the
+plan's own session. A step's spawned child (6d) is
+`owner: child <its session id>`; the plan entry's `_meta.dun.session`
+names it (6f), and the desk opens it as any session (`composer.ts
+planAgent`).
 
-The child view (`_dun/agent` view/leave/tell, `agents/ChildTile.tsx`,
-`store.openChild`) is no longer what openAgent, or a tool window's maker
-link, opens. It stays for an engine from before this change, one dund adopted across its upgrade
-(`ready` without `hosts_agents`): dund refuses a command for its
-sub-agents' ids, since it would read one as its own, until the session
-moves to a new engine at its next idle. It is a candidate for removal
-once such engines are gone.
-
-What a sub-agent's session still lacks beside a top-level one: no plan of
-its own (its sub-plan is its step's details in its parent's plan), its
-usage is its parent's engine's (one meter: the session's spend and
-`dunctl agent ls` show it, its own session no spend event), jobs show in
-its parent's job list, and a message streams its text but a message told
-to it while its turn runs shows once its transcript is reloaded.
+Since 6f a child is a row plus attach: a spawned session, its row under
+its spawner by `spawned_by`, opened and attached as any session. The
+child view (`_dun/agent` view/leave/tell, `agents/ChildTile.tsx`,
+`store.openChild`) is deleted, with the gateway's agent-view routing and
+internal/acp childview.go. A saved agent window from before reopens as
+the session window `<owner>.<N>` (`hosts.ts migrateWins`). dund opens a
+legacy `S.n` session (an older engine's in-process child) read-only:
+session/load replays its transcript; a prompt is refused
+(docs/sessions.md "Sub-agents are sessions").
 
 ### Plans and asks in the desk
 
@@ -5116,7 +5107,15 @@ or a subagent in desk, offer to just stop the agent, or all downstream
 tasks (count them, subagents, and background tasks)." decisions.md "Stop
 has two layers". Code: `internal/acpgw/stopall.go`, `internal/acp/
 stopall.go`, `internal/harness/stopall.go`, `cmd/dun` (the `stop-all`
-control, `childhost.go`); `desk/src/tiles/StopAsk.tsx`.
+control); `desk/src/tiles/StopAsk.tsx`.
+
+Since 6e no child runs in its parent's engine, and the engine's
+`StopAll` stops no sub-agent (6f). A spawned child (a dund row whose
+`spawned_by` is the session, `agent` 0) is in Background as an engine
+row, not under its parent, and Stop all does not stop it: only an older
+engine's in-process children (rows with `agent`) and the gateway's task
+owners are reached. Open (6f's report): list and stop spawned children
+by `spawned_by`.
 
 - **Stop** (the square by the composer, and a sub-agent's row in
   Background) first asks the gateway what runs under the session

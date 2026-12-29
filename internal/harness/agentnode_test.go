@@ -27,9 +27,6 @@ func TestAgentNode_NoAgentFieldMainDispatchUnchanged(t *testing.T) {
 	if out != "" || !strings.Contains(msg, `step 1 is agent: main (the default)`) || !strings.Contains(msg, "[>] on step 1 in $DUN_PLAN") {
 		t.Fatalf("agent.run on a step with no agent field: out %q, err %q", out, msg)
 	}
-	if sa := h.agentByID(1); sa != nil {
-		t.Fatalf("a child %d was spawned on a main step", sa.num)
-	}
 	// The main agent can still take the step: it is untouched by the refusal.
 	if out, msg := planDo(t, h, "plan.start", map[string]any{"id": "1"}); msg != "" || h.currentPlan().Get("1").Status != taskgraph.Doing {
 		t.Errorf("the step is not the main agent's to start: out %q, err %q", out, msg)

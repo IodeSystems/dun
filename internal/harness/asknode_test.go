@@ -107,9 +107,6 @@ func TestAskNode_PlannedRootMakesTheNodeAndGoesOn(t *testing.T) {
 		len(r.Brief.Options) != 2 || r.Brief.Options[1].Cons != "a server" {
 		t.Fatalf("the kept ask: %+v brief %+v", r.StepAsk, r.Brief)
 	}
-	if n := len(h.agentList()); n != 0 {
-		t.Fatalf("%d sub-agents started", n)
-	}
 	// History shows the call as the bash call it was: no ask_user row.
 	if _, ok := h.askClient("exec", string(cmd)); ok {
 		t.Fatal("the clients are shown an ask in the chat")
@@ -262,8 +259,5 @@ func TestAskNode_AnswerResolvesWithNoAgent(t *testing.T) {
 			}
 		}
 		quiet()
-		if n := len(h.agentList()); n != 0 {
-			t.Fatalf("%s: %d sub-agents started", c.name, n)
-		}
 	}
 }
