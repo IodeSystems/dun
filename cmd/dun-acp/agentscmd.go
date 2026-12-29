@@ -35,7 +35,8 @@ func managedDun(dir string) *acpgw.Managed {
 	}
 	m.Fetch = &update.Fetcher{AllowHTTP: allowHTTP}
 	m.RCURL, m.UnstableURL = channelSources()
-	m.Version = releaseName(dir)
+	m.Version = version
+	m.ChannelName = func() string { return channelName(dir) }
 	return m
 }
 

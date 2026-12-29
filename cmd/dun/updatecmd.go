@@ -174,13 +174,12 @@ func updateCmd(args []string, stdout, stderr io.Writer) int {
 	if u.UnstableURL == "" {
 		u.UnstableURL = updUnstURL
 	}
-	// The channel by the release name: a final built as an rc follows
-	// release (update.ReleaseName).
-	rel := update.ReleaseName(exe, u.Home, updVersion(), buildinfo.Commit)
-	if rel != updVersion() {
+	// The release name shown (the record's), and the default channel by
+	// ChannelName (names.go): a final built as an rc follows release.
+	if rel := update.ReleaseName(exe, updVersion(), buildinfo.Commit); rel != updVersion() {
 		res.Release = rel
 	}
-	u.Channel = update.ChannelOf(u.Home, rel)
+	u.Channel = update.ChannelOf(u.Home, update.ChannelName(exe, u.Home, updVersion(), buildinfo.Commit))
 	if channel != "" {
 		if err := u.CheckChannel(ctx, channel); err != nil {
 			res.Channel, res.Error = u.Channel, "channel "+channel+" refused: "+err.Error()
@@ -209,15 +208,20 @@ func updateCmd(args []string, stdout, stderr io.Writer) int {
 		res.Error = err.Error()
 		return out(1)
 	}
+	// Latest is the newest release by name, as --check says it (Available).
+	res.Latest = r.Latest
+	if res.Latest == "" {
+		res.Latest = res.Current
+	}
 	if r.Staged {
-		res.Updated, res.To, res.Latest = true, r.To, r.To
+		res.Updated, res.To = true, r.To
 		res.Dund = updAskDund(exe, r.To)
 		res.Note = "running sessions keep the build they started on; new ones start on " + r.To
 		if res.Dund {
 			res.Note += "; dund moves to it at its next quiet moment"
 		}
 	} else {
-		res.Latest, res.Named = res.Current, r.Named
+		res.Named = r.Named
 		if r.Named != "" {
 			res.Release = r.Named
 		}

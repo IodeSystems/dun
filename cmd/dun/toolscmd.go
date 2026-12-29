@@ -10,7 +10,6 @@ import (
 
 	"github.com/iodesystems/dun/internal/buildinfo"
 	"github.com/iodesystems/dun/internal/depver"
-	"github.com/iodesystems/dun/internal/dunconfig"
 	"github.com/iodesystems/dun/internal/mcpserver"
 	"github.com/iodesystems/dun/internal/update"
 )
@@ -86,7 +85,7 @@ func toolsCmd(args []string, stdout, stderr io.Writer) int {
 		s.MaxAge = 0
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		if ix, _, err := s.Refresh(ctx); err == nil && ix != nil {
-			mcpserver.UseRegistry(ix, buildinfo.ReleaseName(dunconfig.DunHome()))
+			mcpserver.UseRegistry(ix, buildinfo.ReleaseName())
 		}
 		cancel()
 	}

@@ -62,13 +62,15 @@ type Managed struct {
 	Home string
 	// The channels (docs/relay.md "Channels"): the managed dun follows the
 	// gateway's channel, update.json's in Home, else the gateway build's
-	// own (update.BuildChannel of Version, the gateway's release name:
-	// docs/notes/build-once-promote.md). Channel,
+	// own (update.BuildChannel of the gateway's ChannelName, read per call,
+	// else of Version, the gateway's version: docs/notes/build-once-promote.md).
+	// Channel,
 	// when set, overrides both. RCURL and UnstableURL are the compiled-in
 	// beta and unstable manifests.
 	RCURL       string
 	UnstableURL string
 	Version     string
+	ChannelName func() string
 	Channel     string
 }
 
@@ -77,7 +79,11 @@ func (m *Managed) channel() string {
 	if update.ValidChannel(m.Channel) {
 		return update.CanonicalChannel(m.Channel)
 	}
-	return update.ChannelOf(m.Home, m.Version)
+	name := m.Version
+	if m.ChannelName != nil {
+		name = m.ChannelName()
+	}
+	return update.ChannelOf(m.Home, name)
 }
 
 // managedState is managed.json.

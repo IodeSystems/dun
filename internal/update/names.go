@@ -12,26 +12,34 @@ import (
 // nothing.
 
 // ReleaseName is the release name of the binary at bin, the build build at
-// commit, whose updates keep their state in home ("" for none):
-//
-//   - its install record's release (ReleaseOf), when the record names
-//     this build;
-//   - else, for an rc's build, the final that home's update.json says it
-//     came from: an updater from before the record (v0.26 and older) that
-//     installed a final shipping an rc's bytes staged this build and saw
-//     that final on the release channel;
-//   - else build itself.
-func ReleaseName(bin, home, build, commit string) string {
+// commit: its install record's release (ReleaseOf), when the record names
+// this build; else build itself. What the updater decides by (judge,
+// leaving, the replay floor, Accepts) and what a person reads.
+func ReleaseName(bin, build, commit string) string {
 	if bin != "" {
 		if r := ReleaseOf(bin, build, commit); r != "" {
 			return r
 		}
 	}
-	if home != "" && IsRC(build) {
-		st := loadState(StateFile(home))
-		if st.Staged == build && st.Version == finalOf(build) {
-			return st.Version
-		}
+	return build
+}
+
+// ChannelName is the name the default channel is chosen by (BuildChannel,
+// through ChannelOf or ReadChannel), and nothing else reads it:
+// ReleaseName, else, for an rc's build with no record, the final that
+// home's update.json says it came from. An updater from before the record
+// (v0.26 and older) that installed a final shipping an rc's bytes staged
+// this build and saw that final on the release channel, so that host
+// follows release. It is never a name to decide an update by: an rc host
+// whose update.json saw a final built at its own tag would be named that
+// final and never install it.
+func ChannelName(bin, home, build, commit string) string {
+	if r := ReleaseName(bin, build, commit); r != build || home == "" || !IsRC(build) {
+		return r
+	}
+	st := loadState(StateFile(home))
+	if st.Staged == build && st.Version == finalOf(build) {
+		return st.Version
 	}
 	return build
 }
@@ -43,12 +51,16 @@ func finalOf(rc string) string {
 }
 
 // ReleaseName is the release name of the build at u.Exe (Current, at
-// Commit).
+// Commit): its record's, else Current.
 func (u *Updater) ReleaseName() string { return u.releaseOf(u.Exe) }
+
+// ChannelName is ChannelName for the build at u.Exe: what its default
+// channel is chosen by.
+func (u *Updater) ChannelName() string { return ChannelName(u.Exe, u.Home, u.Current, u.Commit) }
 
 // releaseOf is ReleaseName for the build Current at bin.
 func (u *Updater) releaseOf(bin string) string {
-	return ReleaseName(bin, u.Home, u.Current, u.Commit)
+	return ReleaseName(bin, u.Current, u.Commit)
 }
 
 // sameBuild: the artifact a is the build Current (at Commit, when both name
@@ -103,14 +115,17 @@ func (u *Updater) judge(m *Manifest, a Artifact, bin string) (offer, error) {
 
 // relabel writes the record that names the build at bin m's release. It
 // returns the new name, "" when the name was that already (a record
-// written where there was none).
-func (u *Updater) relabel(bin string, m *Manifest, a Artifact, f File) string {
+// written where there was none). A record not written is an error: the
+// next check would relabel again.
+func (u *Updater) relabel(bin string, m *Manifest, a Artifact, f File) (string, error) {
 	was := u.releaseOf(bin)
-	recordInstall(bin, m, a, f, u.now())
-	if was == m.Version {
-		return ""
+	if err := recordInstall(bin, m, a, f, u.now()); err != nil {
+		return "", fmt.Errorf("the install record of %s: %w", bin, err)
 	}
-	return m.Version
+	if was == m.Version {
+		return "", nil
+	}
+	return m.Version, nil
 }
 
 // ofRelease: m's artifact a (name) is a build of m's release, the release

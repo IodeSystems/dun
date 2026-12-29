@@ -107,19 +107,19 @@ func TestNames_LeavingByName(t *testing.T) {
 func TestNames_ChannelDefault(t *testing.T) {
 	home := t.TempDir()
 	bin := filepath.Join(t.TempDir(), "dun-acp")
-	if ch := ChannelOf(home, ReleaseName(bin, home, "v0.27.0-rc.2", "c272")); ch != ChannelBeta {
+	if ch := ChannelOf(home, ChannelName(bin, home, "v0.27.0-rc.2", "c272")); ch != ChannelBeta {
 		t.Fatalf("an rc with no record: %s", ch)
 	}
 	if err := WriteInstalled(bin, Installed{Release: "v0.27.0", Build: "v0.27.0-rc.2", Commit: "c272"}); err != nil {
 		t.Fatal(err)
 	}
-	if ch := ChannelOf(home, ReleaseName(bin, home, "v0.27.0-rc.2", "c272")); ch != ChannelRelease {
+	if ch := ChannelOf(home, ChannelName(bin, home, "v0.27.0-rc.2", "c272")); ch != ChannelRelease {
 		t.Fatalf("a final built as an rc: %s", ch)
 	}
 	if err := SetChannel(home, ChannelBeta); err != nil {
 		t.Fatal(err)
 	}
-	if ch := ChannelOf(home, ReleaseName(bin, home, "v0.27.0-rc.2", "c272")); ch != ChannelBeta {
+	if ch := ChannelOf(home, ChannelName(bin, home, "v0.27.0-rc.2", "c272")); ch != ChannelBeta {
 		t.Fatalf("a recorded channel: %s", ch)
 	}
 }
@@ -142,7 +142,7 @@ func TestNames_InferredFromAnOlderUpdater(t *testing.T) {
 		if err := EditState(home, func(s *State) { s.Staged, s.Version = c.staged, c.seen }); err != nil {
 			t.Fatal(err)
 		}
-		if got := ReleaseName(bin, home, c.build, ""); got != c.want {
+		if got := ChannelName(bin, home, c.build, ""); got != c.want {
 			t.Errorf("staged %s, seen %s, build %s: %q, want %q", c.staged, c.seen, c.build, got, c.want)
 		}
 	}
@@ -223,5 +223,54 @@ func TestNames_OlderManifest(t *testing.T) {
 	}
 	if r, ok := ReadInstalled(u.Exe); !ok || r.Release != "v0.20.0" {
 		t.Fatalf("the record written where there was none: %+v %v", r, ok)
+	}
+}
+
+// An rc host with no record whose update.json saw a final built at its own
+// tag (v0.26.0, the old way) is not named that final: on --channel release
+// it installs it. (The inference names only the default channel.)
+func TestNames_RCHostTakesAFinalBuiltTheOldWay(t *testing.T) {
+	for _, seenBefore := range []bool{false, true} {
+		srv, key, u := acpSetup(t)
+		u.Current = "v0.26.0-rc.2"
+		if err := EditState(u.Home, func(s *State) {
+			s.Staged = "v0.26.0-rc.2"
+			if seenBefore {
+				s.Version, s.Published = "v0.26.0", "2026-12-11T00:00:00Z"
+			}
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if err := SetChannel(u.Home, ChannelRelease); err != nil {
+			t.Fatal(err)
+		}
+		u.Channel = ChannelRelease
+		acpRelease(t, srv, key, "v0.26.0", nil)
+		res, err := u.RunNow(context.Background())
+		if err != nil || !res.Staged || res.To != "v0.26.0" || res.Named != "" || res.Latest != "v0.26.0" {
+			t.Fatalf("seen before %v: %+v %v", seenBefore, res, err)
+		}
+		if b, _ := os.ReadFile(u.Exe); string(b) != "dun-acp v0.26.0" {
+			t.Fatalf("seen before %v: exe %q", seenBefore, b)
+		}
+		u.Current = "v0.26.0"
+		if v, newer, err := u.Available(context.Background()); err != nil || v != "v0.26.0" || newer {
+			t.Fatalf("seen before %v: after: %s %v %v", seenBefore, v, newer, err)
+		}
+	}
+}
+
+// A relabel whose record cannot be written fails the check and names
+// nothing, so it is not reported as done.
+func TestNames_RelabelWriteFails(t *testing.T) {
+	srv, key, u := acpSetup(t)
+	u.Current, u.Commit = "v0.27.0-rc.2", "c272"
+	acpRelease(t, srv, key, "v0.27.0", promoted("v0.27.0-rc.2", "c272"))
+	if err := os.Mkdir(InstalledFile(u.Exe), 0o755); err != nil { // a directory where the record goes
+		t.Fatal(err)
+	}
+	res, err := u.RunNow(context.Background())
+	if err == nil || res.Named != "" || res.Staged {
+		t.Fatalf("%+v %v", res, err)
 	}
 }

@@ -30,7 +30,7 @@ func TestChannelByReleaseName(t *testing.T) {
 	if ch := s.selfChannel(); ch != update.ChannelBeta {
 		t.Fatalf("this gateway, an rc's build: %q", ch)
 	}
-	s.ReleaseName = "v0.27.0"
+	s.ChannelName = func() string { return "v0.27.0" }
 	if ch := s.selfChannel(); ch != update.ChannelRelease {
 		t.Fatalf("this gateway, a final built as an rc: %q", ch)
 	}

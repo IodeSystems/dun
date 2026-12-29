@@ -18,12 +18,14 @@ func init() {
 	buildinfo.Version, buildinfo.Channel, buildinfo.Commit = version, channel, commit
 }
 
-// releaseName is this binary's release name (docs/notes/build-once-promote.md):
-// its install record's, else what home's update.json says an older updater
-// installed, else version.
-func releaseName(home string) string {
+// channelName is the name this binary's default channel is chosen by
+// (update.ChannelName, docs/notes/build-once-promote.md): its install
+// record's release, else what home's update.json says an older updater
+// installed, else version. Read per call: an update renames the build in
+// place.
+func channelName(home string) string {
 	exe, _ := buildinfo.SelfExe()
-	return update.ReleaseName(exe, home, version, commit)
+	return update.ChannelName(exe, home, version, commit)
 }
 
 // released: this binary is a signed release's build. A release build is

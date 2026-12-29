@@ -327,7 +327,7 @@ func installChannel(r Detected, m *Managed, dunHome string) string {
 	}
 	// By the release name: the record beside the install, else update.json
 	// (docs/notes/build-once-promote.md).
-	name := update.ReleaseName(r.Path, dunHome, r.Version, "")
+	name := update.ChannelName(r.Path, dunHome, r.Version, "")
 	ch := update.BuildChannel(name)
 	if dunHome != "" {
 		ch = update.ReadChannel(dunHome, name)
@@ -710,9 +710,9 @@ func (s *Server) selfStatus(g *gwUpdates, latestOn func(channel string) string) 
 // selfChannel is the channel dun-acp follows: its update.json's, else its
 // build's own.
 func (s *Server) selfChannel() string {
-	name := s.ReleaseName
-	if name == "" {
-		name = s.Version
+	name := s.Version
+	if s.ChannelName != nil {
+		name = s.ChannelName()
 	}
 	if s.Home == "" {
 		return update.BuildChannel(name)

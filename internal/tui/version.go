@@ -120,7 +120,7 @@ func latestLine() string {
 		return "latest: could not look it up — " + textfmt.PlainLine(err.Error())
 	}
 	// By the release name: a final that ships this rc's bytes is this build.
-	cur, cerr := update.ParseVersion(buildinfo.ReleaseName(dunconfig.DunHome()))
+	cur, cerr := update.ParseVersion(buildinfo.ReleaseName())
 	lat, lerr := update.ParseVersion(man.Version)
 	switch {
 	case cerr == nil && lerr == nil && lat.Compare(cur) <= 0:

@@ -62,12 +62,13 @@ type Server struct {
 	// Version is this dun-acp's version, its build identity (the tag it
 	// was built as), and Release whether it is a signed release's build
 	// (else a development build). /agents reports both, and the desk shows
-	// them (docs/relay.md "Updating"). ReleaseName is the release it was
-	// installed as (docs/notes/build-once-promote.md; "" is Version): the
-	// channel it follows by default is that name's.
+	// them (docs/relay.md "Updating"). ChannelName, read per call (an
+	// update renames the build in place; nil is Version), is the name its
+	// default channel is chosen by (update.ChannelName,
+	// docs/notes/build-once-promote.md).
 	Version     string
 	Release     bool
-	ReleaseName string
+	ChannelName func() string
 
 	oidc *signIn // signin.go; nil: sign-in is off
 

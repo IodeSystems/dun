@@ -195,6 +195,10 @@ type Result struct {
 	Checked bool
 	Staged  bool
 	Named   string
+	// Latest is the newest release the check read (the manifest's
+	// version, a release name), what Available returns too; "" when no
+	// manifest was read.
+	Latest  string
 	From    string
 	To      string
 	Summary string
@@ -257,6 +261,7 @@ func (u *Updater) RunNow(ctx context.Context) (res Result, err error) {
 	if err != nil {
 		return res, err
 	}
+	res.Latest = m.Version
 
 	name := u.artifact()
 	a, file, ok := m.File(name, u.Platform)
@@ -272,10 +277,10 @@ func (u *Updater) RunNow(ctx context.Context) (res Result, err error) {
 	case o == offerNothing:
 		return res, nil
 	case o == offerRelabel:
-		if res.Named = u.relabel(u.Exe, m, a, file); res.Named != "" {
+		if res.Named, err = u.relabel(u.Exe, m, a, file); res.Named != "" {
 			res.Summary = m.Summary
 		}
-		return res, nil
+		return res, err
 	}
 	if u.KeepPrevious {
 		if res.Previous, err = KeepPrevious(u.Exe); err != nil {
@@ -285,7 +290,7 @@ func (u *Updater) RunNow(ctx context.Context) (res Result, err error) {
 	if _, err := u.Fetch.Install(ctx, file, name, u.Exe); err != nil {
 		return res, err
 	}
-	recordInstall(u.Exe, m, a, file, now())
+	_ = recordInstall(u.Exe, m, a, file, now())
 	st.Staged = a.Version
 	res.Staged, res.To, res.Summary = true, a.Version, m.Summary
 	return res, nil
@@ -488,7 +493,7 @@ func (u *Updater) Switch(ctx context.Context) (Result, error) {
 	if _, err := u.Fetch.Install(ctx, file, "dun", u.Exe); err != nil {
 		return res, err
 	}
-	recordInstall(u.Exe, m, a, file, u.now())
+	_ = recordInstall(u.Exe, m, a, file, u.now())
 	st.Staged = a.Version
 	_ = saveState(sf, st)
 	res.Staged, res.To, res.Summary = true, a.Version, m.Summary
@@ -537,10 +542,11 @@ func (u *Updater) InstallNew(ctx context.Context, dst func(version string) strin
 		case o == offerNothing:
 			return res, nil
 		case o == offerRelabel:
-			if res.Named = u.relabel(bin, m, a, file); res.Named != "" {
+			var err error
+			if res.Named, err = u.relabel(bin, m, a, file); res.Named != "" {
 				res.Summary = m.Summary
 			}
-			return res, nil
+			return res, err
 		}
 	}
 	path := dst(a.Version)
@@ -550,7 +556,7 @@ func (u *Updater) InstallNew(ctx context.Context, dst func(version string) strin
 	if _, err := u.Fetch.Install(ctx, file, name, path); err != nil {
 		return res, err
 	}
-	recordInstall(path, m, a, file, u.now())
+	_ = recordInstall(path, m, a, file, u.now())
 	res.Staged, res.To, res.Summary = true, a.Version, m.Summary
 	return res, nil
 }

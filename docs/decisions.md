@@ -14890,3 +14890,27 @@ version stamped"), which stays true until increment 4.
 - **Known gap.** A final with no record (unpacked by hand, or by
   install.sh, which does not write one yet) follows beta (its tag is an
   rc) until its first check relabels it, or `--channel release`.
+
+## Build once, promote: update.json names only the default channel (2026-12-29)
+
+A review of increment 2 found the inference from `update.json` (staged
+this rc, seen its final) naming an rc a final it never installed: a host
+on v0.26.0-rc.2 with no record ran `--channel release` once v0.26.0, built
+at its own tag, was out; `verified` saved version v0.26.0, judge read the
+name as v0.26.0, and nothing was installed, for good.
+
+- **Two functions.** `update.ReleaseName`: the record, else the build tag;
+  judge, leaving, the replay floor, `Accepts`, the registry and displays
+  read it. `update.ChannelName` adds the inference, and only the default
+  channel (`ChannelOf`, `ReadChannel`) reads it. A promoted final still
+  renames through sameBuild.
+- **A relabel that cannot write its record fails the check** and names
+  nothing (it relabelled on every check).
+- **The gateway and the managed dun read ChannelName per call**
+  (`Server.ChannelName`, `Managed.ChannelName`): an update renames the
+  build in place.
+- **`dun update`'s latest is the newest release's name** in a run as in
+  `--check` (`Result.Latest`).
+- **For increment 4:** the replay floor reads the build tag when the
+  artifact is this build, and promotion republishes beta-channel in the
+  same step (docs/notes/build-once-promote.md "Promotion").

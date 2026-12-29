@@ -155,7 +155,7 @@ nodes:
     phase: "1"
     group: "Two names"
     title: "internal/buildinfo: Version, Commit, ReleaseName"
-    summary: "Version and Commit: the build identity, stamped. ReleaseName: the record's name for this build (else update.json's, else Version). Detail adds \"release v0.27.0\" to --version after the build tag."
+    summary: "Version and Commit: the build identity, stamped. ReleaseName: the record's name for this build, else Version (update.ChannelName adds update.json's, for the default channel only). Detail adds \"release v0.27.0\" to --version after the build tag."
     source:
       - {file: internal/buildinfo/buildinfo.go, symbol: ReleaseName}
       - {file: internal/buildinfo/buildinfo.go, symbol: Detail}
@@ -184,7 +184,7 @@ nodes:
     phase: "2"
     group: "Readers"
     title: "The channel a build follows (ChannelOf, BuildChannel)"
-    summary: "With no channel in update.json, a build's own: by its release name, not its build tag, so a final built as an rc follows release."
+    summary: "With no channel in update.json, a build's own: by ChannelName (the record's release, else an older updater's staged final), not its build tag, so a final built as an rc follows release."
     source:
       - {file: internal/update/channels.go, symbol: ChannelOf}
       - {file: internal/update/channels.go, symbol: BuildChannel}
@@ -202,7 +202,7 @@ nodes:
     source:
       - {file: internal/tui/version.go, symbol: latestLine}
       - {file: cmd/dun-acp/version.go, symbol: versionLine}
-      - {file: cmd/dun/registry.go, text: "mcpserver.UseRegistry(ix, buildinfo.ReleaseName(dunconfig.DunHome()))"}
+      - {file: cmd/dun/registry.go, text: "mcpserver.UseRegistry(ix, buildinfo.ReleaseName())"}
     artifacts:
       - {type: doc, target: "docs/notes/build-once-promote.md#who-reads-which", title: "Who reads which",
          relevance: "what a person reads shows the release name", implies: "the build stays beside it"}

@@ -75,11 +75,11 @@ func ReleaseOf(bin, build, commit string) string {
 }
 
 // recordInstall writes the record of a binary installed at bin from
-// manifest m's artifact a (file f). A failure to write it is not the
-// install's: the binary is in place, and without a record its release name
-// is its build tag.
-func recordInstall(bin string, m *Manifest, a Artifact, f File, now time.Time) {
-	_ = WriteInstalled(bin, Installed{Release: m.Version, Build: a.Version, Commit: a.Commit, SHA256: f.SHA256, At: now.UTC()})
+// manifest m's artifact a (file f). An install ignores its error: the
+// binary is in place, and without a record its release name is its build
+// tag. A relabel returns it.
+func recordInstall(bin string, m *Manifest, a Artifact, f File, now time.Time) error {
+	return WriteInstalled(bin, Installed{Release: m.Version, Build: a.Version, Commit: a.Commit, SHA256: f.SHA256, At: now.UTC()})
 }
 
 // MoveInstalled renames src's install record to dst's, removing dst's when

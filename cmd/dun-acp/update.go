@@ -168,7 +168,7 @@ func updateCmd(dir string, args []string) error {
 		}
 	}
 	if *channelFlag != "" && !*check {
-		was := update.ChannelOf(dir, update.ReleaseName(exe, dir, version, commit))
+		was := update.ChannelOf(dir, update.ChannelName(exe, dir, version, commit))
 		if err := update.SetChannel(dir, *channelFlag); err != nil {
 			return err
 		}
@@ -178,7 +178,7 @@ func updateCmd(dir string, args []string) error {
 	}
 	// The channel by the release name (docs/notes/build-once-promote.md): a
 	// final built as an rc follows release.
-	ch := update.ChannelOf(dir, update.ReleaseName(exe, dir, version, commit))
+	ch := update.ChannelOf(dir, update.ChannelName(exe, dir, version, commit))
 	if *channelFlag != "" {
 		ch = *channelFlag
 	}
@@ -265,7 +265,7 @@ func updateCmd(dir string, args []string) error {
 		case <-time.After(w.every):
 		}
 		// The channel again: dun-acp update --channel may have changed it.
-		ch = update.ChannelOf(dir, u.ReleaseName())
+		ch = update.ChannelOf(dir, u.ChannelName())
 		u.Channel = ch
 		updateManaged(ctx, dir, ch, false)
 		autoUpdates(ctx, dir)
@@ -470,7 +470,7 @@ func (r *restarter) after(dir, mode, unit string) error {
 // installs and records nothing; refused, it exits 1 (main prints why).
 func checkAcceptsCmd(dir, next, manifestFile, ch string) error {
 	if ch == "" {
-		ch = update.ReadChannel(dir, update.ReleaseName("", dir, version, commit))
+		ch = update.ReadChannel(dir, update.ChannelName("", dir, version, commit))
 	}
 	u, err := newAcpUpdater(dir, "", ch)
 	if err != nil {
