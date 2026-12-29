@@ -23,6 +23,7 @@ func init() {
 	command[RestartEngine]("restart_engine")
 	command[PruneEngines]("prune_engines")
 	command[StopEngine]("stop_engine")
+	command[StopTree]("stop_tree")
 	command[SwitchModel]("switch_model")
 	command[SwitchSandbox]("switch_sandbox")
 	command[Forget]("forget")
@@ -49,6 +50,7 @@ func init() {
 	event[WakeHeld]("wake_held")
 	event[MoveRequest]("move_request")
 	event[PrunedEngines]("pruned_engines")
+	event[StopAllResult]("stop_all")
 	event[ConfigReload]("config_reload")
 }
 
@@ -235,9 +237,35 @@ type RestartEngine struct{}
 
 // StopEngine stops the envelope's session's engine (`dun session <id>
 // stop`): the conversation is kept, and a question open in a replayable
-// call is asked again when it next starts. Refused for a sub-agent's
-// session. Answered with an ack once the engine is gone.
+// call is asked again when it next starts. It does not cascade: the
+// sessions it spawned go on (StopTree stops them). Refused for a
+// sub-agent's session. Answered with an ack once the engine is gone.
 type StopEngine struct{}
+
+// StopTree stops every session under the envelope's session by
+// SpawnedBy, every level, deepest first (Stop all's sessions; docs/
+// sessions.md "The cascade"): each is marked stopped (its plan paused
+// "stopped", its queued commands dropped, out of the queue), so none
+// starts again and none spawns, then its engine's stop-all runs (turn,
+// commands, calls) and its engine is stopped. The session itself is not:
+// its own engine's stop-all is its client's to send (internal/acp
+// stopall.go). Answered with StopAllResult: Agents the sessions stopped
+// (running or queued), Jobs and Calls what their engines ended.
+type StopTree struct{}
+
+// StopAllResult is what a Stop all ended: the engine's stop-all control's
+// answer (harness StopAll, JSON in the ControlEvent's Message) and dund's
+// answer to StopTree. Jobs is one line per command killed; Calls the tool
+// names of the calls ended; Failed what did not end, each with why.
+// Agents is the spawned sessions StopTree stopped, by id; an older
+// engine's answer names its in-process children there ("#N <its task>").
+type StopAllResult struct {
+	Turn   bool     `json:"turn,omitempty"`
+	Agents []string `json:"agents,omitempty"`
+	Jobs   []string `json:"jobs,omitempty"`
+	Calls  []string `json:"calls,omitempty"`
+	Failed []string `json:"failed,omitempty"`
+}
 
 // PruneEngines stops the engines of the caller's sessions that nothing
 // needs running: no client following, no turn, question, job or sub-agent,

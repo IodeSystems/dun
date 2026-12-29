@@ -1585,7 +1585,7 @@ func effortSaid(h *harness.Harness, v string) string {
 // N" named an in-process child: none runs in this engine (6e).
 func stopAllCmd(h *harness.Harness, action string) *proto.ControlEvent {
 	ev := &proto.ControlEvent{ID: "stop-all", Action: action}
-	var res harness.StopAllResult
+	var res proto.StopAllResult
 	if _, ok := strings.CutPrefix(action, "agent "); ok {
 		res.Failed = []string{"stop-all: " + strconv.Quote(action) + ": no child runs in this engine (6e)"}
 	} else {

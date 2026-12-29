@@ -44,29 +44,36 @@ func (s *Server) restartEngine(a *Agent, sid, verb string) *opErr {
 	if !s.isDunAgent(a) {
 		return &opErr{http.StatusBadRequest, a.Name + " is not dun: only a dun session's engine is " + done + " here"}
 	}
-	a.mu.Lock()
-	as := sid
-	if gs := a.sessions[sid]; gs != nil && gs.agentID != "" {
-		as = gs.agentID
+	as := a.dundIDOf(sid)
+	ctx, cancel := context.WithTimeout(context.Background(), restartTimeout)
+	defer cancel()
+	if _, err := a.runDun(ctx, "session", as, verb); err != nil {
+		s.Logf("dun-acp: %s: %s of %s: %v", a.Name, verb, as, err)
+		return &opErr{http.StatusBadGateway, err.Error()}
 	}
+	s.Logf("dun-acp: %s: %s the engine of %s", a.Name, done, as)
+	return nil
+}
+
+// runDun runs a's command with args, in its environment, as `dun
+// session …` and `dun sessions` are run: its stdout, or the last line of
+// its stderr as the error.
+func (a *Agent) runDun(ctx context.Context, args ...string) ([]byte, error) {
+	a.mu.Lock()
 	command := a.cfg.Command
 	env := cleanEnv(os.Environ())
 	for k, v := range a.cfg.Env {
 		env = append(env, k+"="+v)
 	}
 	a.mu.Unlock()
-	ctx, cancel := context.WithTimeout(context.Background(), restartTimeout)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, command, "session", as, verb)
+	cmd := exec.CommandContext(ctx, command, args...)
 	cmd.Env, cmd.Dir = env, "/"
-	if _, err := cmd.Output(); err != nil {
+	out, err := cmd.Output()
+	if err != nil {
 		var ee *exec.ExitError
 		if errors.As(err, &ee) && len(ee.Stderr) > 0 {
 			err = errors.New(strings.TrimSpace(lastLine(strings.TrimSpace(string(ee.Stderr)))))
 		}
-		s.Logf("dun-acp: %s: %s of %s: %v", a.Name, verb, as, err)
-		return &opErr{http.StatusBadGateway, err.Error()}
 	}
-	s.Logf("dun-acp: %s: %s the engine of %s", a.Name, done, as)
-	return nil
+	return out, err
 }

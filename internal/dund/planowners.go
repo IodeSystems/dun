@@ -140,6 +140,10 @@ func (s *Service) spawnOwner(principal, by string, spawner grant.Grant, spawnerA
 		byName = s.sessionNames(principal)[by]
 	}
 	s.mu.Lock()
+	if err := s.spawnStoppedLocked(by); err != nil { // a Stop all's race (stoptree.go)
+		s.mu.Unlock()
+		return proto.PeerReply{}, err
+	}
 	id, err := s.newOwnerFile(ws)
 	if err != nil {
 		s.mu.Unlock()
@@ -171,10 +175,12 @@ func (s *Service) spawnOwner(principal, by string, spawner grant.Grant, spawnerA
 		ses.queued = plansvc.StartCommands(plansvc.OwnerControl{By: by, ByName: byName, Root: req.Root}, req.Text, req.Until)
 	}
 	s.sessions[id] = ses
-	s.mu.Unlock()
 	if !discussion {
+		// In the queue before a Stop all's look can find it (s.mu), so its
+		// mark takes it out again (stoptree.go).
 		s.plans.Wait(id)
 	}
+	s.mu.Unlock()
 	if err := s.saveRegistry(); err != nil {
 		return proto.PeerReply{}, fmt.Errorf("session %s is made, but its plan could not be kept for it: %w", id, err)
 	}

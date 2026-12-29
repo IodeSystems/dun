@@ -5,6 +5,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -164,5 +165,67 @@ func TestStopAllLine(t *testing.T) {
 	r := stopResult{Turn: true, Commands: []string{"a", "b", "c"}, Failed: []string{"job #2 has not exited yet"}}
 	if got := r.line(); got != "Stopped: the turn and 3 commands. Not ended: job #2 has not exited yet." {
 		t.Errorf("line %q", got)
+	}
+}
+
+// The sessions a session spawned (dund's rows by spawned_by, every level)
+// are downstream while running or queued, and Stop all has dund stop them
+// (`dun session <id> stop-tree --json`) after its own turn: the line
+// counts them.
+func TestStopAllSpawnedTree(t *testing.T) {
+	dundTTL = 0
+	t.Cleanup(func() { dundTTL = 5 * time.Second })
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	rowsFile, argsFile := filepath.Join(dir, "rows.json"), filepath.Join(dir, "args")
+	yes := true
+	tree := `{"agents":["c1","g1","c2"],"jobs":["job #1 killed — ` + "`make`" + `"]}`
+	s := NewServer(Config{Agents: map[string]AgentConfig{"fake": {Command: exe, Dun: &yes,
+		Env: map[string]string{fakeAgentEnv: "1", fakeDunSessionsEnv: rowsFile, fakeDunArgsEnv: argsFile, fakeDunTreeEnv: tree}}}}, "tok", t.Logf)
+	s.Home = t.TempDir()
+	hs := httptest.NewServer(s)
+	t.Cleanup(func() { hs.Close(); s.Close() })
+	d := dial(t, hs)
+	d.init()
+	ws := filepath.Join(t.TempDir(), "owner") // the fake's stop_all: its turn alone
+	sid := d.newSessionIn(ws)
+	now := time.Now().UTC().Format(time.RFC3339)
+	writeRows(t, rowsFile, dundRowsT{
+		{"id": sid, "workspace": ws, "status": "running", "last_active": now, "state": "busy"},
+		{"id": "c1", "workspace": ws, "status": "running", "last_active": now, "spawned_by": sid, "state": "busy"},
+		{"id": "g1", "workspace": ws, "status": "running", "last_active": now, "spawned_by": "c1", "state": "idle"},
+		{"id": "c2", "workspace": ws, "status": "stopped", "last_active": now, "spawned_by": sid, "state": "queued"},
+		{"id": "c3", "workspace": ws, "status": "stopped", "last_active": now, "spawned_by": sid},
+		{"id": "x1", "workspace": ws, "status": "running", "last_active": now, "spawned_by": "other", "state": "busy"},
+	})
+	ask := func(method string) got {
+		t.Helper()
+		id := d.request(method, map[string]any{"sessionId": sid})
+		g, _ := d.until(method, isResponse(id))
+		if g.Error != nil {
+			t.Fatalf("%s: %s", method, g.Error)
+		}
+		return g
+	}
+	var ds downstream
+	_ = json.Unmarshal(ask(methodDownstream).Result, &ds)
+	var under []string
+	for _, it := range ds.Items {
+		under = append(under, it.SessionID)
+	}
+	if ds.Agents != 3 || ds.Count != 3 || strings.Join(under, " ") != "g1 c1 c2" {
+		t.Errorf("downstream %+v (%v), want g1, c1 and c2", ds, under)
+	}
+	var r stopResult
+	_ = json.Unmarshal(ask(methodStopAllGw).Result, &r)
+	if want := "Stopped: the turn, 3 sub-agents and 1 command."; r.Message != want || strings.Join(r.Agents, " ") != "c1 g1 c2" {
+		t.Errorf("stop all %+v, want %q", r, want)
+	}
+	b, _ := os.ReadFile(argsFile)
+	if ran := strings.Split(strings.TrimSpace(string(b)), "\n"); !slices.Contains(ran, "session "+sid+" stop-tree --json") {
+		t.Errorf("ran dun %q", ran)
 	}
 }

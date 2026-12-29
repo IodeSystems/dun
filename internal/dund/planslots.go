@@ -1,6 +1,7 @@
 package dund
 
 import (
+	"errors"
 	"fmt"
 	"log"
 	"os"
@@ -258,7 +259,24 @@ func (h planHost) StartOwner(id string) error {
 	if ses == nil {
 		return fmt.Errorf("no session %s", id)
 	}
-	if err := ses.ensureRunning(); err != nil {
+	if ses.host != nil {
+		return errLegacyChild(ses)
+	}
+	// Paused since the queue chose it (a Stop all, stoptree.go): not
+	// started. Looked at under the session's mu, so a stop after it sees
+	// the engine this starts.
+	paused := func() error {
+		ses.actMu.Lock()
+		defer ses.actMu.Unlock()
+		if ses.spend.Paused != "" {
+			return errOwnerPaused
+		}
+		return nil
+	}
+	if err := ses.start(paused); errors.Is(err, errOwnerPaused) {
+		return err
+	} else if err != nil {
+		ses.svc.startFailed(ses.id, err) // as ensureRunning: the asks that wait on it go up the chain
 		log.Printf("dund: plan owner %s did not start: %v", ses.id, err)
 		ses.log.Append(proto.NewEvent(&proto.EngineState{State: "gave_up", Reason: err.Error()}))
 		return err
@@ -266,6 +284,10 @@ func (h planHost) StartOwner(id string) error {
 	ses.flushQueued()
 	return nil
 }
+
+// errOwnerPaused refuses the queue's start of an owner paused since it
+// was chosen.
+var errOwnerPaused = errors.New("paused")
 
 // StopOwner stops an owner's engine: its slot frees as the engine exits
 // (planHeld), and its files stay; the next delivery starts it again.

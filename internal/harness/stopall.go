@@ -4,6 +4,8 @@ import (
 	"sort"
 	"strings"
 	"sync"
+
+	"github.com/iodesystems/dun/proto"
 )
 
 // Stop all (Carl 2026-12-17: "Stop should have two layers: when you stop
@@ -19,8 +21,9 @@ import (
 //     killed and waited for (killAndWait);
 //  3. its tool calls still running (EndCall): an MCP call, a question.
 //
-// Its spawned children are sessions of their own: the gateway stops them
-// (acpgw stopall.go). What it ends says so as it always does (a killed
+// Its spawned children are sessions of their own: dund stops them
+// (proto.StopTree, dund stoptree.go), asked by the gateway (acpgw
+// stopall.go). What it ends says so as it always does (a killed
 // job's notice), but as asides (stopQuiet): they ride the next turn and
 // start none, so nothing runs again behind the stop.
 //
@@ -30,22 +33,12 @@ import (
 // stopAllReason is a call's result when Stop all ended it.
 const stopAllReason = "stopped with everything it started (Stop all)"
 
-// StopAllResult is what StopAll ended: Jobs one line per command; Calls
-// the tool names of the calls ended; Failed what did not end, each with
-// why. Agents, "#N <its task>", an older engine's in-process children,
-// stays on the wire (rollback); this engine writes none.
-type StopAllResult struct {
-	Turn   bool     `json:"turn,omitempty"`
-	Agents []string `json:"agents,omitempty"`
-	Jobs   []string `json:"jobs,omitempty"`
-	Calls  []string `json:"calls,omitempty"`
-	Failed []string `json:"failed,omitempty"`
-}
-
 // StopAll stops the session's turn and ends everything downstream of it
-// (above). It waits for the commands it kills, at most jobKillWait each.
-func (h *Harness) StopAll() StopAllResult {
-	var r StopAllResult
+// (above), as proto.StopAllResult (its Agents empty: no child runs in
+// this engine). It waits for the commands it kills, at most jobKillWait
+// each.
+func (h *Harness) StopAll() proto.StopAllResult {
+	var r proto.StopAllResult
 	h.stopQuiet.Add(1)
 	defer h.stopQuiet.Add(-1)
 	calls := h.liveCalls.snapshot()

@@ -252,6 +252,55 @@ func sessionOneCmd(sel, verb string, e *actEnv) int {
 	return 0
 }
 
+// sessionStopTreeCmd is `dun session <sel> stop-tree [--json]`
+// (proto.StopTree): the sessions under sel stopped. --json prints dund's
+// answer (proto.StopAllResult), as the gateway's Stop all reads it.
+func sessionStopTreeCmd(sel string, args []string, e *actEnv) int {
+	name := "dun session stop-tree"
+	asJSON := false
+	for _, a := range args {
+		if a != "--json" {
+			fmt.Fprintf(e.errw, "usage: dun session <sel> stop-tree [--json]\n")
+			return 2
+		}
+		asJSON = true
+	}
+	rows, up := e.rows()
+	r, ok := e.resolve(rows, sel, name)
+	if !ok {
+		return 2
+	}
+	if !up {
+		fmt.Fprintf(e.errw, "%s: dund is not running, so no engine runs under session %s\n", name, r.ID)
+		return 1
+	}
+	ev, err := e.call(r.ID, &proto.StopTree{})
+	if err != nil {
+		fmt.Fprintf(e.errw, "%s: %v\n", name, err)
+		return 1
+	}
+	res, ok := ev.Payload.(*proto.StopAllResult)
+	if !ok {
+		fmt.Fprintf(e.errw, "%s: dund answered %s, not what it stopped (an older dund?)\n", name, ev.Type)
+		return 1
+	}
+	if asJSON {
+		b, _ := json.Marshal(res)
+		fmt.Fprintln(e.out, string(b))
+		return 0
+	}
+	switch len(res.Agents) {
+	case 0:
+		fmt.Fprintf(e.out, "nothing ran under %s\n", r.ID)
+	default:
+		fmt.Fprintf(e.out, "stopped %d under %s: %s\n", len(res.Agents), r.ID, strings.Join(res.Agents, ", "))
+	}
+	for _, f := range res.Failed {
+		fmt.Fprintln(e.out, "not ended: "+f)
+	}
+	return 0
+}
+
 // actOpts is a parsed `dun sessions <verb> …`.
 type actOpts struct {
 	verb            string

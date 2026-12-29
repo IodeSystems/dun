@@ -79,6 +79,11 @@ type Service struct {
 	hosted  map[string]*session
 	closing bool
 	done    chan struct{} // closed by Close
+	// stoppingTree counts the StopTree calls under way on each session
+	// (stoptree.go): spawnOwner refuses a spawn by one. Guarded by mu.
+	stoppingTree map[string]int
+	// trees pairs dund's stop-all controls with their answers (stoptree.go).
+	trees treeStops
 
 	up upgrader // a pending restart into a new build (upgrade.go)
 	// stopWhy is a planned stop's reason, once PrepareStop began (until it

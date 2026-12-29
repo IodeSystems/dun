@@ -5,7 +5,6 @@ import (
 	"io"
 	"testing"
 
-	"github.com/iodesystems/dun/internal/harness"
 	"github.com/iodesystems/dun/proto"
 
 	"github.com/iodesystems/std/testwait"
@@ -17,13 +16,13 @@ import (
 // that is said, not an error.
 func TestStopAllControl(t *testing.T) {
 	g := newEngineRig(t, okRunner{})
-	answer := func(action string) harness.StopAllResult {
+	answer := func(action string) proto.StopAllResult {
 		t.Helper()
 		g.send(&proto.ControlCmd{ID: "stop-all", Action: action})
 		ev := g.waitFor("stop-all's answer", func(ev map[string]any) bool {
 			return ev["type"] == "control" && ev["id"] == "stop-all" && (ev["action"] == action || action == "" && ev["action"] == nil)
 		})
-		var r harness.StopAllResult
+		var r proto.StopAllResult
 		if err := json.Unmarshal([]byte(ev["message"].(string)), &r); err != nil {
 			t.Fatalf("message %v: %v", ev["message"], err)
 		}

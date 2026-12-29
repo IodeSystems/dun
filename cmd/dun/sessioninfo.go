@@ -26,12 +26,17 @@ import (
 const sessionUsage = `usage: dun session [<id>] info [--context]
        dun session [<id>] attribution [--format git-trailer|kv|json]
        dun session <sel> restart|stop
+       dun session <sel> stop-tree [--json]
   no id: $DUN_SESSION_ID (a command dun runs has it)
   sel: an id, a unique id prefix, or "title words" (its title or last request)
 
 restart      stop the session's engine and start it again: the conversation
              is kept, an open question is asked again (a wedged turn's way out)
-stop         stop its engine; the conversation is kept
+stop         stop its engine; the conversation is kept (the sessions it started
+             go on)
+stop-tree    stop every session it started, every level (Stop all's): each
+             one's turn, commands and engine; none starts or spawns again
+             but at the person's word; this session's own engine runs on
 
 info         the session's harness facts, as JSON
 attribution  the agent line for a commit or PR, read from the session's record:
@@ -42,11 +47,14 @@ attribution  the agent line for a commit or PR, read from the session's record:
 
 func sessionCmd(args []string) int {
 	// `dun session <sel> restart|stop` (sessionsact.go).
-	if len(args) == 2 && (args[1] == "restart" || args[1] == "stop") {
+	if len(args) == 2 && (args[1] == "restart" || args[1] == "stop") || len(args) >= 2 && args[1] == "stop-tree" {
 		e, err := defaultActEnv(os.Stdout, os.Stderr)
 		if err != nil {
 			fmt.Fprintln(os.Stderr, "dun session:", err)
 			return 1
+		}
+		if args[1] == "stop-tree" {
+			return sessionStopTreeCmd(args[0], args[2:], e)
 		}
 		return sessionOneCmd(args[0], args[1], e)
 	}

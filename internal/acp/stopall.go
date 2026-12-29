@@ -39,7 +39,7 @@ var stopAllCaps = sdk.Meta{"dun/stopAll": json.RawMessage(`{"method":"` + method
 // command's kill (SIGKILL after a grace), all at once.
 var stopAllWait = 2 * jobKillWait
 
-// stopAllAnswer is the engine's result (harness.StopAllResult), as the
+// stopAllAnswer is the engine's result (proto.StopAllResult), as the
 // client reads it.
 type stopAllAnswer struct {
 	Turn   bool     `json:"turn"`

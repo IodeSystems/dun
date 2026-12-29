@@ -238,17 +238,26 @@ func (s *Server) sessionAct(a *Agent, c peer, m msg) {
 // level, deepest first, from dund's list (listDund); none for another
 // agent's session, or when the list cannot be read.
 func (s *Server) treeUnder(ctx context.Context, a *Agent, sid string) []string {
+	var out []string
+	for _, r := range s.rowsUnder(ctx, a, sid) {
+		out = append(out, r.ID)
+	}
+	return out
+}
+
+// rowsUnder is treeUnder's rows.
+func (s *Server) rowsUnder(ctx context.Context, a *Agent, sid string) []dunSessionRow {
 	if !s.isDunAgent(a) {
 		return nil
 	}
 	l := s.listDund(ctx, a, treeListRows)
-	kids := map[string][]string{}
+	kids := map[string][]dunSessionRow{}
 	for _, r := range l.rows {
 		if r.SpawnedBy != "" {
-			kids[r.SpawnedBy] = append(kids[r.SpawnedBy], r.ID)
+			kids[r.SpawnedBy] = append(kids[r.SpawnedBy], r)
 		}
 	}
-	var out []string
+	var out []dunSessionRow
 	seen := map[string]bool{sid: true}
 	var walk func(id string, depth int)
 	walk = func(id string, depth int) {
@@ -256,9 +265,9 @@ func (s *Server) treeUnder(ctx context.Context, a *Agent, sid string) []string {
 			return
 		}
 		for _, c := range kids[id] {
-			if !seen[c] {
-				seen[c] = true
-				walk(c, depth+1)
+			if !seen[c.ID] {
+				seen[c.ID] = true
+				walk(c.ID, depth+1)
 				out = append(out, c)
 			}
 		}

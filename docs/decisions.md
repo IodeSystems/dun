@@ -14351,3 +14351,38 @@ starts an in-process child; its type, readers and views were dead.
   childhost.go, dund hosted.go's hosting, internal/acp childview.go,
   `_dun/agent`, the desk's ChildTile and child.ts, the TUI's agent scope,
   the engine's OnAgents/OnAgentEntry/OnAgentJobs, the isolation record.
+
+## Stop all reaches the spawned tree (2026-12-29)
+
+A regression since 6c: Stop all stopped no spawned child. The gateway
+saw them as engine rows; the engine's StopAll reaches only its own
+turn, jobs and calls. Stop all is the person's brake on runaway agents:
+it reaches every descendant. docs/sessions.md "Stop all", docs/dun-acp.md
+"Stop all".
+
+- **dund stops the tree, one op.** `proto.StopTree` (`dun session <id>
+  stop-tree --json`, `internal/dund/stoptree.go`): every session under
+  the session by SpawnedBy, every level. The gateway's Stop all calls it
+  for the session it was asked on (and each task owner's session), after
+  that session's own turn has stopped. dund has the tree, the queue and
+  the spawns; the gateway sees only rows.
+- **Mark first, then stop.** Each is marked stopped as the budget's Stop
+  marks a plan (`plan_paused: stopped`): no new concept. Marked, the
+  queue starts none, an exit queues none again, a spawn under it is
+  refused, its queued commands are dropped. The marking repeats until no
+  unmarked session is under it (a spawn before its spawner's mark is
+  found, one after is refused, under dund's lock), and the queue's start
+  looks again under the session's lock, so a start in flight is seen by
+  the stop or refused. Then deepest level first: each engine's
+  `stop-all` (its turn, process groups, calls), then its engine stopped.
+- **The root's engine runs on.** Its conversation goes on; only its
+  children are stopped.
+- **One result shape.** `StopAllResult` moved to proto: the engine's
+  stop-all answer and dund's StopTree answer. Its Agents, unread since
+  6f, now carries the stopped sessions' ids (an older engine's in-process
+  children for a rollback). The line counts them as sub-agents.
+- **Per-session Stop stays one session.** An interrupt and `dun session
+  <id> stop` do not cascade (docs/sessions.md "The cascade").
+- **Kept:** the person's own message to a stopped session reaches it (its
+  engine starts); for the queue and spawns it stays stopped, as after the
+  budget's Stop.

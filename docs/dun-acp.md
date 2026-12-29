@@ -5112,10 +5112,9 @@ control); `desk/src/tiles/StopAsk.tsx`.
 Since 6e no child runs in its parent's engine, and the engine's
 `StopAll` stops no sub-agent (6f). A spawned child (a dund row whose
 `spawned_by` is the session, `agent` 0) is in Background as an engine
-row, not under its parent, and Stop all does not stop it: only an older
-engine's in-process children (rows with `agent`) and the gateway's task
-owners are reached. Open (6f's report): list and stop spawned children
-by `spawned_by`.
+row, not under its parent. dund stops them: Stop all runs `dun session
+<id> stop-tree --json` (`proto.StopTree`, `internal/dund/stoptree.go`;
+docs/sessions.md "Stop all").
 
 - **Stop** (the square by the composer, and a sub-agent's row in
   Background) first asks the gateway what runs under the session
@@ -5137,9 +5136,12 @@ by `spawned_by`.
   (`backgroundMin`, every running call, no 30 s threshold) that are the
   session's: its jobs (each owner's, a hosted sub-agent's included), its
   running calls (one that starts a sub-agent counts as a sub-agent), the
-  sub-agents dund hosts for it (`parent`) that are not idle, and the task
-  owners the gateway runs for its plan's steps (`gwOwner.By` is its plan);
-  then each of those sessions' own, as far down as they go, each row once.
+  sessions it spawned, every level (dund's rows by `spawned_by` whose
+  engine runs or that wait in the queue: sub-agents, with the jobs and
+  calls of one the gateway holds), an older engine's sub-agents
+  (`parent`) that are not idle, and the task owners the gateway runs for
+  its plan's steps (`gwOwner.By` is its plan); then each of those
+  sessions' own, as far down as they go, each row once.
   A sub-agent's session (`<parent>.<n>`) has its jobs (its parent's rows
   of owner `child n`) and its calls. Only what the gateway sees counts: a
   session it does not hold has no jobs or calls listed (Background as
@@ -5147,18 +5149,24 @@ by `spawned_by`.
 - **Stop all** (`_dunacp/session/stop_all {sessionId}` → `{turn, agents,
   commands, calls, tasks, failed, message}`), in this order:
   1. the agent's `_dun/session/stop_all {sessionId}` (docs/acp.md "Stop
-     all"), for a sub-agent its parent's with `agent: n`: the bridge stops
-     the turn as Stop does, then the engine's `stop-all` control runs
-     harness `StopAll`: the turn (interrupt, so the model starts nothing
-     new); the sub-agents, children first, each its own sub-agents, turn,
-     commands and calls (stopped by the person, its harness kept: a
-     message later goes on in its conversation); the session's commands,
-     every job still running, those the interrupt just handed off and
-     those in their grace, each process group killed and waited for; then
-     the calls still running (`EndCall`). The notices these ends make (a
-     killed job's, a stopped sub-agent's report) are asides: they ride
-     the next turn and wake none, so nothing starts again behind it;
-  2. each task owner of the session's plan, the same way, then paused
+     all"), for an older engine's sub-agent its parent's with `agent: n`:
+     the bridge stops the turn as Stop does, then the engine's `stop-all`
+     control runs harness `StopAll`: the turn (interrupt, so the model
+     starts nothing new); the session's commands, every job still
+     running, those the interrupt just handed off and those in their
+     grace, each process group killed and waited for; then the calls
+     still running (`EndCall`). The notices these ends make (a killed
+     job's) are asides: they ride the next turn and wake none, so nothing
+     starts again behind it. The session's engine runs on;
+  2. the sessions it spawned, every level: `dun session <id> stop-tree
+     --json` (`proto.StopTree`), after its turn, which spawned them, has
+     stopped. dund marks each stopped (none starts or spawns again), then,
+     deepest level first, runs each running one's `stop-all` and stops its
+     engine; its answer (`proto.StopAllResult`) lists their ids in
+     `agents`, what their engines ended in `jobs` and `calls`
+     (docs/sessions.md "Stop all"). A dund without `stop_tree` fails it,
+     under not ended;
+  3. each task owner of the session's plan, the same way, then paused
      (`plan_paused: stopped`, its turn bound off) so the queue does not
      start it again, and its process stopped (`StopOwner`).
   An agent without `_dun/session/stop_all` has its turn stopped
@@ -5166,7 +5174,9 @@ by `spawned_by`.
   the desk or the gateway: dund and the engine do it.
 - **The line**: the gateway records `_dunacp/session_stopped {sessionId,
   message}` in the session's log and sends it to its desks, a note in the
-  conversation: "Stopped: the turn, 2 sub-agents and 3 commands." What did
+  conversation: "Stopped: the turn, 2 sub-agents and 3 commands." (a
+  sub-agent: each session `stop-tree` stopped, or an older engine's
+  in-process child). What did
   not end follows ("Not ended: job #2 … has not exited yet."). Again,
   with nothing left: "Nothing else was running." A second Stop all while
   one runs is refused by the bridge ("it is being stopped already") and
@@ -5177,7 +5187,10 @@ by `spawned_by`.
   `internal/acp/stopall_test.go`, `internal/acpgw/stopall_test.go` (the
   counts with nested sub-agents, jobs, calls and a task; a sub-agent's
   own; Stop all through the parent; the task paused; the line; an agent
-  without the method), `desk/src/tiles/stopask.test.tsx`,
+  without the method; the spawned tree counted and stopped by
+  `stop-tree`), `internal/dund/stoptree_test.go` (every level and a
+  queued one stopped, deepest first, the queued one never started; a
+  spawn racing the stop refused or stopped; `stop` does not cascade), `desk/src/tiles/stopask.test.tsx`,
   `desk/src/background/background.test.tsx`.
 
 ### The session review

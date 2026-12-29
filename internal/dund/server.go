@@ -608,6 +608,15 @@ func (c *conn) handle(cmd proto.Command) {
 		go func() { c.ack(cmd, cmd.Session, svc.RestartEngine(c.who, cmd.Session)) }()
 	case *proto.StopEngine:
 		go func() { c.ack(cmd, cmd.Session, svc.StopEngine(c.who, cmd.Session)) }()
+	case *proto.StopTree:
+		go func() { // each stop waits for its engine (stoptree.go)
+			r, err := svc.StopTree(c.who, cmd.Session)
+			if err != nil {
+				c.ack(cmd, cmd.Session, err)
+				return
+			}
+			c.reply(cmd, cmd.Session, &r)
+		}()
 	case *proto.PruneEngines:
 		go func() { // each stop waits for its engine
 			c.reply(cmd, "", &proto.PrunedEngines{Engines: svc.PruneEngines(c.who, p.Workspace, p.IDs, p.DryRun), DryRun: p.DryRun})

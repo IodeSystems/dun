@@ -837,6 +837,10 @@ func (s *session) readEvents(eng Engine, done chan struct{}, sc *bufio.Scanner, 
 				s.svc.subjectEditDone(*ce)
 				continue
 			}
+			if ce, ok := ev.Payload.(*proto.ControlEvent); ok && isTreeStop(ce) { // dund's, not the clients' (stoptree.go)
+				s.svc.treeStopDone(*ce)
+				continue
+			}
 			if _, ok := ev.Payload.(*proto.WakeHeld); ok { // dund's, not the clients'
 				s.track(ev)
 				s.svc.heldAfterStop(s)
@@ -974,15 +978,18 @@ func (s *session) ensureRunning() error {
 	if s.host != nil {
 		return errLegacyChild(s) // no engine runs an older engine's in-process child
 	}
-	err := s.start()
+	err := s.start(nil)
 	if err != nil {
 		s.svc.startFailed(s.id, err) // the asks that wait on it go up the chain (askup.go)
 	}
 	return err
 }
 
-// start is ensureRunning's start of this session's own engine.
-func (s *session) start() error {
+// start is ensureRunning's start of this session's own engine. gate, when
+// set, is looked at under mu before the engine is spawned: its error
+// refuses the start (the queue's start of a paused owner, StartOwner).
+// A stop that takes mu after it sees the engine it started.
+func (s *session) start(gate func() error) error {
 	s.mu.Lock()
 	running := s.running
 	s.mu.Unlock()
@@ -1012,6 +1019,11 @@ func (s *session) start() error {
 	}
 	if s.svc.isClosing() {
 		return errors.New("service is shutting down")
+	}
+	if gate != nil {
+		if err := gate(); err != nil {
+			return err
+		}
 	}
 	if err := s.blocked(); err != nil {
 		return err

@@ -370,7 +370,14 @@ func (s *Service) budgetCheckUp(ses *session) {
 	}
 }
 
-// errBudgetSpent refuses a spawn under a budget its subtree has spent.
+// errBudgetSpent refuses a spawn under a budget its subtree has spent,
+// or under a session the person stopped (stoptree.go errStopped).
 func errBudgetSpent(ses *session) error {
+	ses.actMu.Lock()
+	stopped := ses.spend.Paused == plansvc.PausedStopped
+	ses.actMu.Unlock()
+	if stopped {
+		return errStopped(ses.id)
+	}
 	return fmt.Errorf("plan_spawn: session %s's budget is spent by its tree (its own spend and its children's): no new session starts under it; the person decides (its budget ask)", ses.id)
 }

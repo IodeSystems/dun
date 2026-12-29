@@ -42,6 +42,9 @@ func newFakeAct(t *testing.T, ws string, rows []sesslist.Row) *fakeAct {
 			}
 			return proto.NewEvent(&proto.PrunedEngines{Engines: out, DryRun: p.DryRun}), nil
 		}
+		if _, ok := payload.(*proto.StopTree); ok {
+			return proto.NewEvent(&proto.StopAllResult{Agents: []string{"c1", "g1"}, Failed: []string{"g1: job #2 has not exited yet"}}), nil
+		}
 		return proto.NewEvent(&proto.Ack{}), nil
 	}
 	return f
@@ -294,5 +297,24 @@ func TestParseAge(t *testing.T) {
 	}
 	if _, err := parseAge("soon"); err == nil {
 		t.Error("soon parsed")
+	}
+}
+
+// `dun session <sel> stop-tree`: one StopTree to dund for the session,
+// stopped or not (its children may run); --json prints dund's answer.
+func TestSessionStopTree(t *testing.T) {
+	f := newFakeAct(t, "/w/a", actRows)
+	if rc := sessionStopTreeCmd("20261203", nil, f.actEnv); rc != 0 || !slices.Equal(f.sent, []string{"stop_tree 20261203-100000"}) {
+		t.Fatalf("rc %d sent %v (%s)", rc, f.sent, f.eb.String())
+	}
+	if got := f.ob.String(); !strings.Contains(got, "stopped 2 under 20261203-100000: c1, g1") || !strings.Contains(got, "not ended: g1: job #2") {
+		t.Fatalf("said %q", got)
+	}
+	f = newFakeAct(t, "/w/a", actRows)
+	if rc := sessionStopTreeCmd("20261203", []string{"--json"}, f.actEnv); rc != 0 || strings.TrimSpace(f.ob.String()) != `{"agents":["c1","g1"],"failed":["g1: job #2 has not exited yet"]}` {
+		t.Fatalf("rc %d json %q", rc, f.ob.String())
+	}
+	if rc := sessionStopTreeCmd("20261203", []string{"--all"}, f.actEnv); rc != 2 {
+		t.Fatalf("an unknown flag: rc %d", rc)
 	}
 }

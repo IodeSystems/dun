@@ -186,7 +186,8 @@ func (e *fakeEngine) run(id string) {
 	}
 	sc := bufio.NewScanner(e.in)
 	slow, asking := false, false
-	hang := false // "hang": it ignores the stop command, as a wedged engine
+	hang := false  // "hang": it ignores the stop command, as a wedged engine
+	jobOn := false // "job" until "endjob" or a stop-all
 	replayAsk := ""
 	if a := e.sp.pendingAsk(id); a != "" { // asked again, as the harness's Replay does
 		e.sp.record("reasked " + id + ": " + a)
@@ -332,9 +333,11 @@ func (e *fakeEngine) run(id string) {
 				slow, asking = true, true
 				continue
 			case "job": // a background job, running until "endjob"
+				jobOn = true
 				e.emit(enc, &proto.Jobs{Jobs: []proto.JobInfo{{ID: 3, Command: "go test ./...", State: "running"}}})
 				continue
 			case "endjob":
+				jobOn = false
 				e.emit(enc, &proto.Jobs{Jobs: []proto.JobInfo{{ID: 3, Command: "go test ./...", State: "done"}}})
 				continue
 			}
@@ -383,6 +386,20 @@ func (e *fakeEngine) run(id string) {
 			e.sp.record("control " + id + ": " + p.ID + " " + p.Action)
 			if p.ID == "until" && e.sp.untilRuns.Load() { // a run under way, as /until plan starts one
 				e.emit(enc, &proto.Until{Running: p.Action != "off"})
+			}
+			if p.ID == "stop-all" { // harness StopAll, answered as cmd/dun stopAllCmd answers it
+				var r proto.StopAllResult
+				if slow {
+					slow, asking, r.Turn = false, false, true
+					e.emit(enc, &proto.Done{Reason: "interrupted"})
+				}
+				if jobOn {
+					jobOn = false
+					r.Jobs = []string{"job #3 killed — `go test ./...`"}
+					e.emit(enc, &proto.Jobs{Jobs: []proto.JobInfo{{ID: 3, Command: "go test ./...", State: "killed"}}})
+				}
+				ans, _ := json.Marshal(r)
+				e.emit(enc, &proto.ControlEvent{ID: "stop-all", Action: p.Action, Message: string(ans)})
 			}
 			if p.ID == "subject-edit" { // a discussion's change, made on this plan (cmd/dun subjectEditCmd)
 				var r proto.SubjectReq

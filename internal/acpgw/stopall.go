@@ -11,21 +11,25 @@ package acpgw
 // What runs downstream of a session, from /background's data
 // (background.go) with no threshold on calls: its jobs (each owner's: a
 // hosted sub-agent's are listed by its parent's `dun acp`), its running
-// tool calls (one that starts a sub-agent is an agent), the sub-agents
-// dund hosts for it that are not idle, and the task owners the gateway
-// runs for its plan's steps; then theirs, as far down as they go. A
-// sub-agent's session (<parent>.<n>) has its jobs (its parent's rows of
-// owner "child n") and its calls.
+// tool calls (one that starts a sub-agent is an agent), the sessions it
+// spawned, every level (dund's rows whose spawned_by leads to it, running
+// or queued: agents), an older engine's sub-agents that are not idle, and
+// the task owners the gateway runs for its plan's steps; then theirs, as
+// far down as they go. A sub-agent's session (<parent>.<n>) has its jobs
+// (its parent's rows of owner "child n") and its calls.
 //
 //	→ _dunacp/session/stop_all {sessionId}
 //	← {turn, agents, commands, calls, tasks, failed, message}
 //
 // Stops the turn, then ends everything downstream: the agent's
-// _dun/session/stop_all (internal/acp stopall.go: the turn, its
-// sub-agents children first, its commands' process groups, its calls),
-// on the session's own agent, or for a sub-agent on its parent's
-// (agent: n); then each task owner of its plan, the same way, paused
-// (so the queue does not start it again) and its process stopped. An
+// _dun/session/stop_all (internal/acp stopall.go: the turn, its commands'
+// process groups, its calls), on the session's own agent, or for an older
+// engine's sub-agent on its parent's (agent: n); then the sessions it
+// spawned, every level, by dund (`dun session <id> stop-tree`,
+// proto.StopTree: each marked stopped so none starts or spawns again,
+// deepest first its engine's stop-all and its engine stopped); then each
+// task owner of its plan, the same way, paused (so the queue does not
+// start it again) and its process stopped. An
 // agent without _dun/session/stop_all has its turn stopped (session/cancel
 // with _meta["dun/stopTurn"]). What was ended is said in the session, a
 // line every desk shows and the log keeps (_dunacp/session_stopped).
@@ -95,7 +99,7 @@ func (s *Server) downstreamOf(ctx context.Context, a *Agent, sid string) downstr
 	bg := s.backgroundMin(ctx, time.Now(), 0)
 	out := downstream{Items: []bgItem{}}
 	keys := map[string]bool{}
-	s.collectDown(bg.Items, a, sid, map[string]bool{}, func(it bgItem) {
+	s.collectDown(ctx, bg.Items, a, sid, map[string]bool{}, func(it bgItem) {
 		if keys[it.Key] {
 			return
 		}
@@ -119,7 +123,7 @@ func (s *Server) downstreamOf(ctx context.Context, a *Agent, sid string) downstr
 // collectDown gives add each item downstream of session sid of a, and
 // goes down into the sub-agents' and task owners' sessions. seen is the
 // sessions done.
-func (s *Server) collectDown(items []bgItem, a *Agent, sid string, seen map[string]bool, add func(bgItem)) {
+func (s *Server) collectDown(ctx context.Context, items []bgItem, a *Agent, sid string, seen map[string]bool, add func(bgItem)) {
 	if seen[a.Name+"\x00"+sid] {
 		return
 	}
@@ -144,7 +148,7 @@ func (s *Server) collectDown(items []bgItem, a *Agent, sid string, seen map[stri
 	}
 	for _, it := range down {
 		if !it.Dund {
-			s.collectDown(items, a, it.SessionID, seen, add)
+			s.collectDown(ctx, items, a, it.SessionID, seen, add)
 			continue
 		}
 		// One the gateway does not hold: its parent's jobs of it.
@@ -155,10 +159,26 @@ func (s *Server) collectDown(items []bgItem, a *Agent, sid string, seen map[stri
 			}
 		}
 	}
+	if !child { // the sessions it spawned, every level: dund's rows (StopTree stops them)
+		for _, r := range s.rowsUnder(ctx, a, did) {
+			if r.Agent == 0 && (r.Status == "running" || r.State == proto.StateQueued) {
+				it := bgItem{Kind: "agent", Key: "engine:" + a.Name + ":" + r.ID, Agent: a.Name, SessionID: r.ID, Cwd: r.Workspace,
+					Title: oneLine(r.Last, 200), State: r.State, Parent: r.SpawnedBy, Dund: true}
+				held := a.heldAs(r.ID)
+				if held != "" {
+					it.SessionID, it.Dund = held, false
+				}
+				add(it)
+				if held != "" { // its jobs and calls, as the gateway sees them
+					s.collectDown(ctx, items, a, held, seen, add)
+				}
+			}
+		}
+	}
 	for _, o := range s.tasks.ownedBy(s.tasks.planOf(a.Name, sid)) {
 		add(taskItem(o))
 		if oa := s.agent(o.Agent); oa != nil {
-			s.collectDown(items, oa, o.SID, seen, add)
+			s.collectDown(ctx, items, oa, o.SID, seen, add)
 		}
 	}
 }
@@ -271,6 +291,18 @@ func (s *Server) stopAllOf(ctx context.Context, a *Agent, sid string, seen map[s
 		r.Calls = append(r.Calls, got.Calls...)
 		r.Failed = append(r.Failed, got.Failed...)
 	}
+	// The sessions it spawned, every level: dund stops them (StopTree),
+	// after its own turn, which started them, has stopped.
+	if _, _, legacy := proto.ParseChildSession(did); !legacy && s.isDunAgent(a) {
+		t, err := s.stopTree(ctx, a, did)
+		if err != nil {
+			r.Failed = append(r.Failed, "the sessions it started: "+err.Error())
+		}
+		r.Agents = append(r.Agents, t.Agents...)
+		r.Commands = append(r.Commands, t.Jobs...)
+		r.Calls = append(r.Calls, t.Calls...)
+		r.Failed = append(r.Failed, t.Failed...)
+	}
 	for _, o := range s.tasks.ownedBy(s.tasks.planOf(a.Name, sid)) {
 		if oa := s.agent(o.Agent); oa != nil {
 			sub := s.stopAllOf(ctx, oa, o.SID, seen)
@@ -289,11 +321,28 @@ func (s *Server) stopAllOf(ctx context.Context, a *Agent, sid string, seen map[s
 	return r
 }
 
+// stopTree has dund stop every session under dund session did by
+// SpawnedBy (`dun session <did> stop-tree --json`, proto.StopTree): what
+// it stopped, Agents their ids.
+func (s *Server) stopTree(ctx context.Context, a *Agent, did string) (proto.StopAllResult, error) {
+	var r proto.StopAllResult
+	ctx, cancel := context.WithTimeout(ctx, stopAllWait)
+	defer cancel()
+	out, err := a.runDun(ctx, "session", did, "stop-tree", "--json")
+	if err != nil {
+		return r, err
+	}
+	if err := json.Unmarshal([]byte(lastLine(strings.TrimSpace(string(out)))), &r); err != nil {
+		return r, fmt.Errorf("dun's answer to stop-tree: %q", strings.TrimSpace(string(out)))
+	}
+	return r, nil
+}
+
 // stopAllSession stops session sid of a and everything downstream
 // (_dunacp/session/stop_all, the mutation stopAll), and says what was
 // ended in the session.
 func (s *Server) stopAllSession(a *Agent, sid string) stopResult {
-	ctx, cancel := context.WithTimeout(context.Background(), stopAllWait+time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*stopAllWait+time.Minute) // its agent's, then dund's
 	defer cancel()
 	r := s.stopAllOf(ctx, a, sid, map[string]bool{})
 	r.Message = r.line()

@@ -505,8 +505,10 @@ rollback proven at each. Estimates are non-test lines.
   `S.n` transcript opens read-only, and an older engine's Agents event's
   busy list still holds an upgrade or move until its children end. The
   wire fields (Agents, AgentEntry, AgentJobs, AgentInfo,
-  Ready.HostsAgents, StopAllResult.Agents, JobInfo.Step) stay for a
-  rollback, unread and unwritten. Estimated ~+150-300, -900; landed
+  Ready.HostsAgents, JobInfo.Step) stay for a rollback, unread and
+  unwritten. StopAllResult (now proto's) has a new use for Agents: the
+  sessions dund's StopTree stopped (decisions.md "Stop all reaches the
+  spawned tree"). Estimated ~+150-300, -900; landed
   (below).
 - **6g delete the in-process path.** isChild, Config.Parent, AgentID,
   the 87 delete sites, the legacy `S.n` loader's last readers, the wire

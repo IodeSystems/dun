@@ -12,9 +12,13 @@ import (
 // fakeDunRefuseEnv makes the fake's `dun session <id> restart` fail.
 const fakeDunRefuseEnv = "ACPGW_FAKE_DUN_REFUSE"
 
-// fakeDunSession is `dun session <id> restart` for the fake agent: its
-// arguments appended to $ACPGW_FAKE_DUN_ARGS, refused with
-// $ACPGW_FAKE_DUN_REFUSE's text.
+// fakeDunTreeEnv is the JSON the fake's `dun session <id> stop-tree
+// --json` prints (proto.StopAllResult); unset, {}: nothing under it.
+const fakeDunTreeEnv = "ACPGW_FAKE_DUN_TREE"
+
+// fakeDunSession is `dun session <id> restart|stop|stop-tree` for the
+// fake agent: its arguments appended to $ACPGW_FAKE_DUN_ARGS, refused
+// with $ACPGW_FAKE_DUN_REFUSE's text; stop-tree prints $ACPGW_FAKE_DUN_TREE.
 func fakeDunSession() {
 	if f := os.Getenv(fakeDunArgsEnv); f != "" {
 		if fh, err := os.OpenFile(f, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600); err == nil {
@@ -25,6 +29,14 @@ func fakeDunSession() {
 	if why := os.Getenv(fakeDunRefuseEnv); why != "" {
 		fmt.Fprintln(os.Stderr, why)
 		os.Exit(1)
+	}
+	if len(os.Args) > 3 && os.Args[3] == "stop-tree" {
+		if v := os.Getenv(fakeDunTreeEnv); v != "" {
+			fmt.Println(v)
+		} else {
+			fmt.Println("{}")
+		}
+		return
 	}
 	fmt.Println("restarted")
 }

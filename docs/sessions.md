@@ -838,19 +838,39 @@ and exit 2), `--here` (this folder's), `--all`, `--idle`, `--older D`.
   session's, and the new engine's history comes as `HistoryRestart`. A
   sub-agent's session runs in its parent's engine and is refused.
 - `dun session <sel> stop` (`proto.StopEngine`): the same stop; the
-  conversation is kept and the question is asked when it next starts.
+  conversation is kept and the question is asked when it next starts. It
+  does not cascade: the sessions it spawned go on.
 - **Stop all** (the desk's second layer of Stop, Carl 2026-12-17;
   docs/dun-acp.md "Stop all"): the engine's `stop-all` control
   (`harness.StopAll`, `internal/harness/stopall.go`) interrupts the turn,
   then kills every job still running (the ones the interrupt handed off
   and those still in their grace, each process group waited for), and
-  ends the calls left (`EndCall`). A spawned child is its own engine: the
-  gateway's Stop all stops each (docs/dun-acp.md "Stop all"). `stop-all`
+  ends the calls left (`EndCall`). A spawned child is its own engine:
+  dund stops them (`stop-tree`, below), asked by the gateway's Stop all
+  after this (docs/dun-acp.md "Stop all"). `stop-all`
   with `agent N` is refused: no child runs in this engine (6e). The
   engine stays up and the conversation goes on. The ends it causes are
   said as they always are (a killed job's notice), but as asides
   (`stopQuiet`): they ride the next turn and start none, so the model
   does not run again behind the person's Stop all.
+- `dun session <sel> stop-tree [--json]` (`proto.StopTree`,
+  `internal/dund/stoptree.go`): Stop all's sessions, every session under
+  sel by SpawnedBy, every level. First each is marked stopped, as the
+  budget's Stop marks a plan (`plan_paused: stopped`, kept in the
+  registry): its queued commands dropped, out of the queue. Marked, the
+  queue starts none (StartOwner looks again under the session's lock), an
+  engine's exit queues none again, a delivery waits in its queued
+  commands, and a spawn under it is refused. The marking repeats until no
+  unmarked session is under sel: a spawn registered before its spawner's
+  mark is found, one after it is refused; sel itself refuses spawns while
+  the stop runs. Then, deepest level first, each level at once: a running
+  one's engine gets `stop-all` (its turn, commands, calls; dund waits for
+  the answer, at most 1 min) and its engine is stopped. Answered with
+  `proto.StopAllResult`: `agents` the ids of those that ran or waited,
+  `jobs` and `calls` what their engines ended, `failed` what did not end.
+  sel's own engine is not touched. The person's own message to a stopped
+  session reaches it (its engine starts); for the queue and its spawns it
+  stays stopped, as after the budget's Stop.
 - `dun sessions stop <sel>`: those engines. `--idle`: every engine nothing
   needs (`session.needs`: a client following it, a turn, question, job or
   sub-agent, an /until run, a scheduled message, a plan it owns, persist),
@@ -865,7 +885,8 @@ and exit 2), `--here` (this folder's), `--all`, `--idle`, `--older D`.
   list them (`[started by <id>]`; "Close “A” and the 2 sessions it started
   (B, C) because…"). A child kept (its engine runs, or work is open in it
   and it is not named) keeps its parent. An interrupt does not cascade:
-  the parent's turn stops, its children's do not. A step's child is
+  the parent's turn stops, its children's do not; nor does `dun session
+  <id> stop`. Stop all does (`stop-tree`, above). A step's child is
   dismissed when its step is closed or dropped (Held children). An engine
   that exits is no event: dund continues the session at its next start, as
   any session.
