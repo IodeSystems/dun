@@ -121,6 +121,9 @@ type pushHub struct {
 	stop chan struct{}
 	once sync.Once
 	run  sync.Once
+	// wg counts the loop and an armed or running flush: close waits for
+	// them, so nothing writes the home after Server.Close.
+	wg sync.WaitGroup
 }
 
 func newPushHub(s *Server) *pushHub {
@@ -130,12 +133,28 @@ func newPushHub(s *Server) *pushHub {
 	return h
 }
 
-func (h *pushHub) close() { h.once.Do(func() { close(h.stop) }) }
+// close stops the loop and the flush timer, and waits for a scan or a
+// flush in flight.
+func (h *pushHub) close() {
+	h.once.Do(func() {
+		close(h.stop)
+		h.mu.Lock()
+		if h.timer != nil && h.timer.Stop() {
+			h.wg.Done() // the flush it would have run
+		}
+		h.timer = nil
+		h.mu.Unlock()
+	})
+	h.wg.Wait()
+}
 
 // StartPush runs the sender (dun-acp serve): it reads what waits while a
 // device is subscribed.
 func (s *Server) StartPush() {
-	s.push.run.Do(func() { go s.push.loop() })
+	s.push.run.Do(func() {
+		s.push.wg.Add(1)
+		go func() { defer s.push.wg.Done(); s.push.loop() }()
+	})
 }
 
 // pushKick says something may wait now (a permission asked).
@@ -378,6 +397,13 @@ func (h *pushHub) scan() {
 	}
 	h.mu.Unlock()
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	go func() { // close ends the read
+		select {
+		case <-h.stop:
+			cancel()
+		case <-ctx.Done():
+		}
+	}()
 	items, complete := h.items(ctx)
 	cancel()
 	h.mu.Lock()
@@ -423,9 +449,15 @@ func (h *pushHub) scan() {
 		sort.Strings(ids)
 		_ = h.writeLocked(pushSeenFile, ids)
 	}
+	select {
+	case <-h.stop:
+		return // closed: no flush is armed
+	default:
+	}
 	if len(h.pending) > 0 && h.timer == nil {
 		waiting := len(items)
-		h.timer = time.AfterFunc(h.coalesce, func() { h.flush(waiting) })
+		h.wg.Add(1)
+		h.timer = time.AfterFunc(h.coalesce, func() { defer h.wg.Done(); h.flush(waiting) })
 	}
 }
 

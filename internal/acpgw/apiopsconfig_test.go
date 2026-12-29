@@ -158,8 +158,11 @@ func TestShareUseOpsEqualTheirRoutes(t *testing.T) {
 // subscribePush and unsubscribePush keep and drop what POST and DELETE
 // /push/subscriptions do.
 func TestPushOpsEqualTheirRoutes(t *testing.T) {
+	// The home before the server: its cleanup (Close, which waits for the
+	// push loop that subscribePush starts) runs before the home's removal.
+	home := t.TempDir()
 	s, hs := newTestServer(t)
-	s.Home = t.TempDir()
+	s.Home = home
 	ps := newTestPushService(t)
 	var b map[string]any
 	_ = json.Unmarshal([]byte(ps.body("/a", "box", true)), &b)

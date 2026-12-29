@@ -294,3 +294,27 @@ func TestWaitingItems_APermissionIsOneItem(t *testing.T) {
 		t.Fatalf("item %+v", it)
 	}
 }
+
+// Close waits for the push loop's scan in flight, its read ended by the
+// close: nothing writes the home after Close returns (a scan's seen.json
+// raced TestPushOpsEqualTheirRoutes's TempDir removal under load).
+func TestPushCloseWaitsForTheScan(t *testing.T) {
+	home := t.TempDir()
+	s, hs := newTestServer(t)
+	s.Home = home
+	entered := make(chan struct{}, 1)
+	s.push.items = func(ctx context.Context) ([]waitItem, bool) {
+		entered <- struct{}{}
+		<-ctx.Done() // a dund that does not answer
+		return nil, false
+	}
+	ps := newTestPushService(t)
+	if code, msg := pushReq(t, hs, "POST", "/push/subscriptions", ps.body("/a", "box", true), true); code != http.StatusNoContent {
+		t.Fatalf("subscribe: %d %s", code, msg)
+	}
+	testwait.Recv(t, "the loop's scan", 0, entered)
+	s.Close()
+	if _, err := os.Stat(filepath.Join(home, pushDir, pushSeenFile)); err != nil {
+		t.Fatalf("Close returned before the scan's write: %v", err)
+	}
+}
