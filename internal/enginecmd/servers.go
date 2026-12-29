@@ -43,8 +43,8 @@ func LoginLine(server, url string) string {
 // ServerHint is the startup lines naming what did NOT start and why, plus the
 // docs server's ingest summary when it autostarted. Shown once, at ready.
 //
-// The optional extras that are simply off (a server with a switch, /rag,
-// /lsp) are not here: the client's splash and /status say them, with
+// The optional extras that are simply off (a server with a switch, /rag)
+// are not here: the client's splash and /status say them, with
 // the command that turns each on (proto.ServerState.Slash).
 func ServerHint(states []harness.ServerState) string {
 	var lines []string
@@ -87,7 +87,6 @@ func ServersProto(states []harness.ServerState) []proto.ServerState {
 			Mode:     st.Mode,
 			Instance: st.Instance, InstanceGlobal: st.InstanceGlobal, InstanceProject: st.InstanceProject, InstanceSession: st.InstanceSession, InstanceFrom: st.InstanceFrom,
 			Detail: mcptable.ServerDetail(st), Slash: SlashOf(st), Starting: st.Starting, StartingSeconds: st.StartingSeconds,
-			Index: st.Index, IndexSeconds: st.IndexSeconds, IndexErr: st.IndexErr, Exclude: st.Exclude,
 			Cost: st.Cost, DirectCost: st.DirectCost, Description: st.Description, Title: st.Title,
 			Version: st.Version, Instructions: st.Instructions, Log: logProto(st.Log)})
 	}

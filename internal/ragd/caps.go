@@ -27,7 +27,8 @@ type Caps struct {
 	BudgetPct int           // percent of RAM dund's RSS may use; over it the largest set closes
 }
 
-// DefaultCaps are poly-lsp-mcp's fleet defaults (4, 10 minutes, 25%).
+// DefaultCaps are 4 open sets, 10 minutes idle, 25% of RAM (poly-lsp-mcp's
+// fleet defaults, taken as they were).
 func DefaultCaps() Caps { return Caps{MaxOpen: 4, IdleClose: 10 * time.Minute, BudgetPct: 25} }
 
 func (c Caps) filled() Caps {

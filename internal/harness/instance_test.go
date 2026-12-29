@@ -57,7 +57,7 @@ func TestSetServerInstance(t *testing.T) {
 	if _, err := h.SetServerInstance(ctx, "el", mcpserver.ScopeGlobal, ""); err == nil {
 		t.Error("global has no unset")
 	}
-	if _, err := h.SetServerInstance(ctx, mcpserver.ServerCode, mcpserver.ScopeSession, mcpserver.InstanceSession); err == nil || !strings.Contains(err.Error(), "fixed") {
+	if _, err := h.SetServerInstance(ctx, mcpserver.ServerDocs, mcpserver.ScopeSession, mcpserver.InstanceSession); err == nil || !strings.Contains(err.Error(), "fixed") {
 		t.Errorf("a built-in: %v", err)
 	}
 	if _, err := h.SetServerInstance(ctx, "el", mcpserver.ScopeSession, "thread"); err == nil {

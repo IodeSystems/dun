@@ -28,8 +28,8 @@ Supersedes 2026-11-09 (main the development line, no dev). Why: docs/decisions.m
 | openai-claude-api-shim | Go module, imported directly; agentkit pins it too | `go.mod` | agentkit-f2 |
 | std | Go module (`std/testwait`, `std/testlint`) | `go.mod` | IodeSystems/std repo |
 | bubbleteandmd | Go module (Markdown rendering) | `go.mod` | ask Carl |
-| poly-lsp-mcp | spawned binary (shared daemon); some packages imported | `release/supported.go` + `release/deps.json`; `go.mod` | poly-lsp-mcp-1c |
-| raglit | spawned binary (bundled extension); some packages imported | same | raglit-a4 |
+| poly-lsp-mcp | Go module only (`segment`); no binary since 2026-12-28 | `go.mod` | poly-lsp-mcp-1c |
+| raglit | spawned binary (bundled extension); some packages imported | `release/supported.go` + `release/deps.json`; `go.mod` | raglit-a4 |
 | corrallm | the LLM gateway, runtime, not pinned | — | corrallm-2c |
 
 Session names change: match them to repos with `ListAgents`. No live owner: ask Carl.
@@ -62,11 +62,11 @@ State the order, and that nothing is tagged without Carl's OK. Wait for every an
 ## 4. The cascade order
 
 1. **shim, then agentkit** (agentkit pins the shim); **std** and **bubbleteandmd** are independent. The owner tags after Carl's OK. Then in dun: `go get github.com/iodesystems/agentkit@vX.Y.Z` (and the submodules, shim, std as needed); `go mod tidy`.
-2. **The tools** (independent of each other). The owner tags and uploads tarballs. Then in dun:
+2. **The tool** (raglit). The owner tags and uploads tarballs. Then in dun:
    - `release/supported.go`: `Recommended`, with a comment on what the version brings and any break. Raise `Min` only if dun now depends on a flag or behaviour.
    - `release/deps.json`: url, sha256, size of each published tarball. Download and hash them yourself (`sha256sum`, `stat -c %s`); never copy a hash you did not compute.
    - `site/registry/v1/tools/<tool>/*.json`: `recommended`.
-   - dun's notes on the tool's surface if it changed (e.g. node_query notes in `internal/harness/mcp.go` for poly-lsp-mcp).
+   - dun's notes on the tool's surface if it changed (raglit's flags and markers in `internal/harness/raglitcaps.go`).
 3. **dun.** Commit all pins as `chore(release): …`. Then:
    - `GOWORK=off go build ./... && GOWORK=off go vet ./...`;
    - `bin/pre-commit.sh` (the smoke), `make test-changed`, `make test-pinned`, `go test ./release/`. Check exit codes; never pipe a test run through `tail`. The full suite is CI's, on the release branch's commit (and the nightly's on dev); `make test` locally only for a wide change;

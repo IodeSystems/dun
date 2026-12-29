@@ -115,7 +115,7 @@ func TestRaglitAuth_OlderRaglitIsUntouched(t *testing.T) {
 	if env, err := h.raglitAuth(context.Background(), docs); env != nil || err != nil {
 		t.Errorf("%v, %v", env, err)
 	}
-	if env, err := h.raglitAuth(context.Background(), mcpserver.Server{ID: mcpserver.ServerCode, Command: "raglit"}); env != nil || err != nil {
+	if env, err := h.raglitAuth(context.Background(), mcpserver.Server{ID: mcpserver.ServerStructure, Command: "raglit"}); env != nil || err != nil {
 		t.Errorf("another server: %v, %v", env, err)
 	}
 }

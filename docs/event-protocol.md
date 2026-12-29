@@ -13,7 +13,7 @@ The engine emits events as line-delimited JSON objects. Each has a `"type"` fiel
 | `workspace` | Engine starts, reports worktree | `branch` |
 | `session` | Session created/resumed | `id` |
 | `ready` | The engine takes messages; servers still starting join later | `tools[]`, `servers[]`, `hint`, `startup` (`total_ms`, `phases[]` of `name`, `ms`: where the start's time went) |
-| `server` | Server status changed (`/rag`, `/lsp`) | `id`, `action`, `message`, `tools[]`, `servers[]` |
+| `server` | Server status changed (`/rag`, `/mcp`) | `id`, `action`, `message`, `tools[]`, `servers[]` |
 | `token` | Streaming assistant text | `text` (chunk) |
 | `tool_call` | A tool call started | `call_id`, `tool`, `args`. A root's bash call that is only `dunctl ask …` (and shown to the user) is sent as `tool` `ask_user` with `args` `question`, `options[]`, `recommended[]`, `multi`, as are its `tool_result` and the `history` items: the ask panel and question row are its row, no bash row. Other bash calls are `exec` |
 | `tool_result` | Tool returned | `call_id`, `tool`, `result`, `is_error`, `elapsed_ms`, `edits[]` (see File edits) |
@@ -69,10 +69,9 @@ The engine reads the files itself, before and after the call
 (`internal/harness/fileedits.go`), so the tool's own result is unchanged and
 the model is not sent the texts. Read: dun's file tools that write (`edit`,
 `write`, `delete`, `move`: a move is the old path deleted and the new one
-created) and poly-lsp's `node_edit` and `node_delete` (`file`, or the file of
-`node`). Not read, so no `edits`: `exec`, `eval` (an old session's), `node_refactor`
-and `node_rename_file` (they change files their arguments do not name), any
-other MCP server's tools, and a sub-agent's calls. A file another process
+created). Not read, so no `edits`: `exec`, `eval` (an old session's), any
+MCP server's tools (poly-lsp's `node_edit` and `node_delete` were read until
+it was removed, 2026-12-28), and a sub-agent's calls. A file another process
 changed during the call is in its edit too. A write of the plan file is
 saved by dun, not the file tools; its edit is recorded the same way
 (`tools.go` `withWrite`).
@@ -119,7 +118,7 @@ The bridge answers with `{"type":"control","id":"editor","action":"fs {\"id\":\"
 |------|---------|--------|
 | `user` | Send a message | `content`, `images[]` (optional: `{path, label}` — a file on the engine's machine and the text in `content` that stands for it) |
 | `answer` | Respond to `ask_user` | `value`, `ask_id`, `skip` (the person skipped; `value` ignored) |
-| `server` | Control a server (`/rag`, `/lsp`) | `id`, `action` (`status`/`on`/`off`/`auto`/`manual`) |
+| `server` | Control a server (`/rag`, `/mcp`) | `id`, `action` (`status`/`on`/`off`/`auto`/`manual`) |
 | `reset` | Clear the session store: as a bare `/clear`, so it may be answered by `clear_confirm` (the slash line `clear …` carries the answer) | — |
 | `interrupt` | Stop the turn in flight, keep the session (see below) | `reason` (optional: what stopped it, when not the user) |
 | `stop` | Stop processing, exit | — |

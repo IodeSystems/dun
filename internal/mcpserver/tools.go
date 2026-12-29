@@ -22,10 +22,10 @@ import (
 )
 
 // Where a server's command comes from. dun manages its own tools
-// (release.Supported: poly-lsp-mcp, raglit) under DUN_HOME (USER
+// (release.Supported: raglit) under DUN_HOME (USER
 // 2026-11-18, docs/decisions.md):
 //
-//	an override      $DUN_POLY_LSP_MCP ($DUN_RAGLIT), else
+//	an override      $DUN_RAGLIT, else
 //	                 tools.<name>.path in $DUN_HOME/mcp.json (env wins, as
 //	                 env does over every config file); a server entry whose
 //	                 command is a path is used as it is, before either
@@ -53,8 +53,7 @@ import (
 // with (release.Supported), never @latest: the proxy caches @latest, and a
 // cached one can be a build that no longer works.
 var ToolInstall = map[string]struct{ Module, Lost string }{
-	"poly-lsp-mcp": {pinned("poly-lsp-mcp"), "no semantic code tools (/lsp)"},
-	"raglit":       {pinned("raglit"), "no docs search or memories (/rag)"},
+	"raglit": {pinned("raglit"), "no docs search or memories (/rag)"},
 }
 
 // pinned is name's module at its recommended version.
@@ -128,7 +127,7 @@ func IsManaged(name string) bool {
 	return ok
 }
 
-// ToolEnv is name's override variable: DUN_POLY_LSP_MCP, DUN_RAGLIT.
+// ToolEnv is name's override variable: DUN_RAGLIT.
 func ToolEnv(name string) string {
 	return "DUN_" + strings.ToUpper(strings.ReplaceAll(name, "-", "_"))
 }

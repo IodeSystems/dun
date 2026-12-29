@@ -11,7 +11,7 @@ import (
 // dun --no-dir (USER 2026-10-27): a session attached to no directory, to
 // talk with dun, its skills and its MCP tools. It runs in one directory dun
 // keeps for these sessions ($DUN_HOME/nodir, NoDirWorkspace), which is not a
-// project: no rules, no file tools, no poly-lsp, raglit without the workspace,
+// project: no rules, no file tools, raglit without the workspace,
 // and no MCP server whose command names the workspace or the project. exec
 // runs there; --continue and --resume find these
 // sessions there as any workspace's.

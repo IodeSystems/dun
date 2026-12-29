@@ -1,4 +1,4 @@
-// Command dun (Slice 1): compose poly-lsp-mcp, raglit and the user's MCP
+// Command dun (Slice 1): compose raglit and the user's MCP
 // servers into an agentkit loop and work a task in a workspace.
 //
 //	dun -p [--workspace DIR] [--model M] "your task"  one task headless
@@ -86,8 +86,10 @@ func checkDockerFlag(image string) error {
 // removedFlags are flags that no longer do anything, accepted only to say
 // so; --help does not list them. --web-tui and --addr went on 2026-12-12: a
 // person's habit, so the refusal names dun-acp (2026-12-17: kept until the
-// next stable release after it, then they go too).
-var removedFlags = map[string]bool{"web-tui": true, "addr": true}
+// next stable release after it, then they go too). --lsp and --no-lsp went
+// with poly-lsp-mcp on 2026-12-28; an older TUI still passes --lsp through
+// dund to this engine, so they are ignored with one line, not refused.
+var removedFlags = map[string]bool{"web-tui": true, "addr": true, "lsp": true, "no-lsp": true}
 
 func main() {
 	// The startup ledger (timings.go): --timings prints it as it goes.
@@ -290,14 +292,15 @@ func main() {
 	replaySpeed := flag.Float64("replay-speed", 1, "replay: pacing multiplier over the recorded timing (2 = twice as fast)")
 	inputDelay := flag.Duration("input-delay", -1, "replay: fixed gap between events, overriding the recording (0 = no delay); negative = use the recorded timing")
 	maxGap := flag.Duration("max-gap", 2*time.Second, "replay: compress idle gaps longer than this (0 = replay the recording verbatim)")
-	// Tri-state: unset means "whatever /rag auto or /lsp auto saved", which a
-	// plain bool cannot express (its zero value would silently mean "off").
+	// Tri-state: unset means "whatever /rag auto saved", which a plain bool
+	// cannot express (its zero value would silently mean "off").
 	var ragFlag, lspFlag tristate
 	flag.Var(&ragFlag, "rag", "start the docs server (raglit) this run, or not: --no-rag, the same as --rag=false (default: the saved setting)")
-	flag.Var(&lspFlag, "lsp", "start the code server (poly-lsp-mcp) this run, or not: --no-lsp, the same as --lsp=false (default: the saved setting)")
-	// --no-rag and --no-lsp are --rag=false and --lsp=false (noAutostart).
+	// --no-rag is --rag=false (noAutostart).
 	noRag := flag.Bool("no-rag", false, "do not start the docs server (raglit) this run; same as --rag=false")
-	noLsp := flag.Bool("no-lsp", false, "do not start the code server (poly-lsp-mcp) this run; same as --lsp=false")
+	// --lsp and --no-lsp: removed with poly-lsp-mcp (removedFlags).
+	flag.Var(&lspFlag, "lsp", "removed with poly-lsp-mcp; ignored")
+	noLsp := flag.Bool("no-lsp", false, "removed with poly-lsp-mcp; ignored")
 	noTools := flag.Bool("no-tools", false, "a plain chat: the model gets no tools at all, and no tool server starts")
 	noExec := flag.Bool("no-exec", false, "no exec tool this session: the model runs no command (nor dunctl, nor a sub-agent); the file tools stay")
 	// Set by dund from a spawned session's grant (internal/grant): its
@@ -356,8 +359,8 @@ func main() {
 	if err := noAutostart(&ragFlag, *noRag, "rag"); err != nil {
 		fatal(err)
 	}
-	if err := noAutostart(&lspFlag, *noLsp, "lsp"); err != nil {
-		fatal(err)
+	if lspFlag.set || *noLsp {
+		fmt.Fprintln(os.Stderr, "dun: --lsp is ignored: "+enginecmd.LSPRemoved)
 	}
 	if len(media) > 0 {
 		if *docker != "" {
@@ -392,14 +395,14 @@ func main() {
 
 	// Full Docker mode: when --docker is set and we are NOT already inside a
 	// container, re-exec the ENTIRE process (agent + MCP servers) inside one.
-	// This eliminates the split-brain where node_edit writes on the host but
-	// exec runs in a container. Inside the container, --docker is cleared so
+	// This eliminates the split-brain where an MCP server writes on the host
+	// but exec runs in a container. Inside the container, --docker is cleared so
 	// exec runs natively.
 	dockerImg := resolveDockerImage(*docker)
 	if dockerImg != "" && os.Getenv("DUN_DOCKER") == "" {
 		// Full Docker mode: re-exec the entire process (agent + MCP servers)
-		// inside a container. This eliminates the split-brain where node_edit
-		// writes on the host but exec runs in a separate container.
+		// inside a container. This eliminates the split-brain where an MCP
+		// server writes on the host but exec runs in a separate container.
 		//
 		// When dockerImg is the bundled image (dun:local), we build it from
 		// the Dockerfile if it doesn't exist yet. Any other image cannot run
@@ -608,7 +611,7 @@ func main() {
 	// one mode you had to ask for. `dun -p "task"` runs headless: that is the
 	// scripting path and scripts must not suddenly open a UI.
 	if *tuiFlag || (firstTask == "" && !*prog) {
-		if err := tui.RunTUI(tui.TuiOpts{Workspace: absWS, Model: *model, Url: *url, Key: effKey, Docker: resolveDockerImage(*docker), DockerNetwork: *dockerNetwork, Worktree: *worktree, Cont: *cont, Resume: *resume, DisableExit: *disableExit, Pick: *pick, Suggest: suggestEnabled, Rag: ragFlag.String(), Lsp: lspFlag.String(), Rephrase: *rephrase, Fresh: *fresh || *planFlag != "", NoDir: *noDir, NoTools: *noTools, Profile: tuiProfile(*profileFlag), Outbox: tuiOutbox(*outboxFlag), Sandbox: sandboxWanted(*sandboxFlag, *profileFlag), ItermTabs: *itermTabs, Flags: modelFlags,
+		if err := tui.RunTUI(tui.TuiOpts{Workspace: absWS, Model: *model, Url: *url, Key: effKey, Docker: resolveDockerImage(*docker), DockerNetwork: *dockerNetwork, Worktree: *worktree, Cont: *cont, Resume: *resume, DisableExit: *disableExit, Pick: *pick, Suggest: suggestEnabled, Rag: ragFlag.String(), Rephrase: *rephrase, Fresh: *fresh || *planFlag != "", NoDir: *noDir, NoTools: *noTools, Profile: tuiProfile(*profileFlag), Outbox: tuiOutbox(*outboxFlag), Sandbox: sandboxWanted(*sandboxFlag, *profileFlag), ItermTabs: *itermTabs, Flags: modelFlags,
 			Plan: *planFlag, Conduct: *conductFlag}); err != nil {
 			fatal(err)
 		}
@@ -1025,7 +1028,7 @@ func main() {
 		// about this machine and this project, and must outlive the throwaway
 		// worktree this session works in.
 		ConfigDir:         absWS,
-		AutostartOverride: autostartOverrides(ragFlag, lspFlag),
+		AutostartOverride: autostartOverrides(ragFlag),
 		// Stored so /isolate can rehoist with the right
 		// image and mounts without the TUI knowing about them.
 		DockerImage:   resolveDockerImage(*docker),
@@ -1172,16 +1175,6 @@ func main() {
 						Tools: h.ToolNames(), Background: true})
 				}
 			})
-		}
-		// A server's index build ended (dun/indexstate.go): the new state,
-		// and what dun did about it when it did something.
-		cfg.OnServerIndex = func(id, msg string) {
-			h, _ := started.Load().(*harness.Harness)
-			if h == nil {
-				return
-			}
-			em.emit(&proto.ServerEvent{ID: id, Action: "index", Message: msg,
-				Servers: enginecmd.ServersProto(h.Servers()), Tools: h.ToolNames(), Background: true})
 		}
 		// The task plan changed (dun/plan.go): a screen reads it again.
 		cfg.OnPlan = func() {

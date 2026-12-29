@@ -24,7 +24,7 @@ func TestStart_MarksItsPhases(t *testing.T) {
 	testHome(t)
 	ws := t.TempDir()
 	gate, openGate := fakeGate(t) // shut for the test: the server is slow past the grace
-	lsp, log := fakeBin(t, "poly-lsp-mcp", "poly-lsp", gate)
+	srv, log := fakeBin(t, "srv-mcp", "srv", gate)
 	// Last (cleanups run in reverse): the session is closed, the gate
 	// opened so the fake is not held at it, and the fake must be gone.
 	t.Cleanup(func() { fakesGone(t, log) })
@@ -33,7 +33,7 @@ func TestStart_MarksItsPhases(t *testing.T) {
 	h, err := Start(context.Background(), Config{
 		Workspace: ws, Client: &scriptRunner{}, SessionFile: testSessionFile(t, ws), StartClock: clk,
 		Waits:   Waits{ServerGrace: 300 * time.Millisecond},
-		Servers: []mcpserver.Server{{ID: mcpserver.ServerCode, Command: lsp, Args: []string{"mcp", "--root", ws}, Timeout: 20, Autostart: true}},
+		Servers: []mcpserver.Server{{ID: fakeSrvID, Command: srv, Args: []string{"mcp", "--root", ws}, Timeout: 20, Autostart: true}},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -130,11 +130,11 @@ func TestClose_StopsAServerStillStarting(t *testing.T) {
 	testHome(t)
 	ws := t.TempDir()
 	gate, _ := fakeGate(t) // never opened: the handshake never comes
-	lsp, _ := fakeBin(t, "poly-lsp-mcp", "poly-lsp", gate)
+	srv, _ := fakeBin(t, "srv-mcp", "srv", gate)
 	h, err := Start(context.Background(), Config{
 		Workspace: ws, Client: &scriptRunner{}, SessionFile: testSessionFile(t, ws),
 		Waits:   Waits{ServerGrace: 50 * time.Millisecond},
-		Servers: []mcpserver.Server{{ID: mcpserver.ServerCode, Command: lsp, Args: []string{"mcp", "--root", ws}, Timeout: 60, Autostart: true}},
+		Servers: []mcpserver.Server{{ID: fakeSrvID, Command: srv, Args: []string{"mcp", "--root", ws}, Timeout: 60, Autostart: true}},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -149,7 +149,7 @@ func TestClose_StopsAServerStillStarting(t *testing.T) {
 		t.Fatalf("after Close, the starting server still runs: pids %v", procsWithArg(ws))
 	}
 	// A start asked for after Close is refused, not spawned.
-	if err := h.startServer(context.Background(), mcpserver.Server{ID: "late", Command: lsp, Args: []string{"mcp", "--root", ws}}); !errors.Is(err, errStartsClosed) {
+	if err := h.startServer(context.Background(), mcpserver.Server{ID: "late", Command: srv, Args: []string{"mcp", "--root", ws}}); !errors.Is(err, errStartsClosed) {
 		t.Fatalf("a start after Close: %v, want errStartsClosed", err)
 	}
 	if running() {

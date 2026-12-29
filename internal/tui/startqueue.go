@@ -6,7 +6,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/iodesystems/dun/internal/harness"
 	"github.com/iodesystems/dun/internal/textfmt"
 	"github.com/iodesystems/dun/proto"
 )
@@ -23,7 +22,7 @@ import (
 //     other message typed before a login);
 //   - ctrl+c quits, as always.
 //
-// After ready, a server still starting (poly-lsp indexing a big repo) is in
+// After ready, a server still starting (raglit logging in) is in
 // the splash ("starting…") and after "ready" on the status line, with its
 // elapsed time; its tools join when it is up.
 
@@ -129,29 +128,13 @@ func (m tuiModel) startingWhat() string {
 	return "starting the engine…"
 }
 
-// serversStartingTail is " · poly-lsp starting 34s" after "ready" while a
-// server is still starting, " · poly-lsp indexing 12s" while one that is up
-// builds its index, or "".
+// serversStartingTail is " · raglit starting 34s" after "ready" while a
+// server is still starting, or "".
 func (m tuiModel) serversStartingTail() string {
-	tail := ""
 	if names, since := m.serversStarting(); names != "" {
-		tail = fmt.Sprintf(" · %s starting %s", names, time.Since(since).Round(time.Second))
+		return fmt.Sprintf(" · %s starting %s", names, time.Since(since).Round(time.Second))
 	}
-	for _, st := range sortedServers(m.servers) {
-		if st.Running && st.Index == harness.IndexBuilding {
-			tail += " · " + st.ID + " indexing" + m.indexingFor(st.ID)
-		}
-	}
-	return tail
-}
-
-// indexingFor is " 12s": how long a server's index has been building, on
-// this clock (noteStarting), or "…".
-func (m tuiModel) indexingFor(id string) string {
-	if t, ok := m.idxSince[id]; ok {
-		return fmt.Sprintf(" %ds", int(time.Since(t).Seconds()))
-	}
-	return "…"
+	return ""
 }
 
 // serversStarting names the servers still starting, and when the first of
@@ -178,21 +161,13 @@ func (m tuiModel) serversStarting() (string, time.Time) {
 // clock: the engine says how long it has been at it, and the TUI counts on
 // from there. A new map, not an edit: model copies share the old one.
 func (m *tuiModel) noteStarting(list []any) {
-	next, idx := map[string]time.Time{}, map[string]time.Time{}
+	next := map[string]time.Time{}
 	for _, s := range list {
 		o, ok := s.(map[string]any)
 		if !ok {
 			continue
 		}
 		id := str(o["id"])
-		// Indexing, the same way: from the engine's seconds, then on.
-		if o["running"] == true && o["index"] == harness.IndexBuilding {
-			if t, ok := m.idxSince[id]; ok {
-				idx[id] = t
-			} else {
-				idx[id] = time.Now().Add(-time.Duration(evNum(o["indexSeconds"]) * float64(time.Second)))
-			}
-		}
 		if o["starting"] != true {
 			continue
 		}
@@ -202,7 +177,7 @@ func (m *tuiModel) noteStarting(list []any) {
 		}
 		next[id] = time.Now().Add(-time.Duration(evNum(o["startingSeconds"]) * float64(time.Second)))
 	}
-	m.srvSince, m.idxSince = next, idx
+	m.srvSince = next
 }
 
 // splashSays reports whether a server event is only a server that came up in
@@ -211,8 +186,6 @@ func (m *tuiModel) noteStarting(list []any) {
 // tools" under the resume border as if something had happened (USER
 // 2026-10-24). A failure is still said in the conversation, with its reason.
 func (m tuiModel) splashSays(ev evMsg) bool {
-	// An index report is said in the conversation: what dun left out of
-	// the index, a failure's post-mortem, a nested checkout; so is an install
-	// hint.
-	return ev["background"] == true && ev["action"] != "index" && ev["action"] != "setup" && !strings.Contains(str(ev["message"]), "did not start")
+	// A setup hint is said in the conversation.
+	return ev["background"] == true && ev["action"] != "setup" && !strings.Contains(str(ev["message"]), "did not start")
 }

@@ -184,7 +184,7 @@ two-worktree guard is now the long pole (an aw4 issue).
 
 **make test-pinned**: was the whole make test again under the pins. Now the
 24 packages that reach the pinned tools (tools/pinned-pkgs.sh), with
-DUN_POLY_LSP_MCP and DUN_RAGLIT but not PATH: 37-44 s the first time
+DUN_RAGLIT (and DUN_POLY_LSP_MCP until 2026-12-28) but not PATH: 37-44 s the first time
 (load 33-71), 8.5 s the second (every package "(cached)").
 
 **The slowest tests before, and after** (`-count=1`; before at load 57-60

@@ -2,7 +2,6 @@ package harness
 
 import (
 	"context"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -106,8 +105,8 @@ func TestRestart_ExitedServer(t *testing.T) {
 // the restart (not left to its timeout), the server is up with the new
 // settings, exactly one fresh process ran, and the cancelled start's late
 // bookkeeping did not clear the new start's marker (which would start it a
-// second time). The trigger is the real one: SetIndexExclude through the
-// wait path, a project-scope change a running session must follow.
+// second time). The trigger is the real one: AddServerAt redefining the
+// server at project scope, through the wait path.
 //
 // Nothing here races the clock. Every process lists its tools only once
 // the test opens a gate, so each start is in flight for as long as the
@@ -121,7 +120,7 @@ func TestRestart_DuringInFlightStart(t *testing.T) {
 	testHome(t)
 	ws := t.TempDir()
 	gate, openGate := fakeToolsGate(t)
-	lsp, log := fakeBin(t, "poly-lsp-mcp", "poly-lsp", gate, fakeIndexEnv+"=ready")
+	srv, log := fakeBin(t, "srv-mcp", "srv", gate)
 	// Last (cleanups run in reverse): the session closed, the gate open
 	// (a failure before the goroutine below opens it), every fake gone.
 	t.Cleanup(func() { fakesGone(t, log) })
@@ -130,7 +129,7 @@ func TestRestart_DuringInFlightStart(t *testing.T) {
 	h, err := Start(context.Background(), Config{
 		Workspace: ws, Client: &scriptRunner{},
 		Waits:   Waits{ServerGrace: 1500 * time.Millisecond}, // Start returns inside the window (the legacy grace)
-		Servers: []mcpserver.Server{{ID: mcpserver.ServerCode, Command: lsp, Args: []string{"mcp", "--root", ws}, Timeout: timeout, Autostart: true}},
+		Servers: []mcpserver.Server{{ID: fakeSrvID, Command: srv, Args: []string{"mcp", "--root", ws}, Timeout: timeout, Autostart: true}},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -140,18 +139,18 @@ func TestRestart_DuringInFlightStart(t *testing.T) {
 	// The window: running, tools not listed (the in-flight start is in
 	// waitServerTools, and stays there while the gate is shut).
 	testwait.Until(t, "the server to come up", 0, func() bool {
-		return h.mgr.ServerStarted(mcpserver.ServerCode) && h.isStarting(mcpserver.ServerCode)
+		return h.mgr.ServerStarted(fakeSrvID) && h.isStarting(fakeSrvID)
 	})
 	// The old start says why it stopped: the restart, not its timeout.
 	cancelled := func() bool {
-		for _, l := range h.ServerLog(mcpserver.ServerCode) {
+		for _, l := range h.ServerLog(fakeSrvID) {
 			if strings.Contains(l.Text, "start stopped after") && strings.Contains(l.Text, errRestarted.Error()) {
 				return true
 			}
 		}
 		return false
 	}
-	// SetIndexExclude returns once the new start has ended, so the gate is
+	// AddServerAt returns once the new start has ended, so the gate is
 	// opened beside it: when the new process is spawned and the old start
 	// is cancelled. Until then the new start is in flight, and its marker
 	// is checked there.
@@ -168,17 +167,17 @@ func TestRestart_DuringInFlightStart(t *testing.T) {
 		// The cancelled start clears its marker on its way out, just after
 		// it logs: the new start's marker must outlast that moment (the new
 		// start is held at the gate, so nothing else clears it).
-		cleared := testwait.Within(100*time.Millisecond, func() bool { return !h.isStarting(mcpserver.ServerCode) })
+		cleared := testwait.Within(100*time.Millisecond, func() bool { return !h.isStarting(fakeSrvID) })
 		atGate <- seen{cancelled: true, marker: !cleared}
 	}()
-	if _, changed, err := h.SetIndexExclude(ctx, mcpserver.ServerCode, ".claude/worktrees/", true); err != nil || !changed {
-		t.Fatalf("SetIndexExclude: changed=%v %v", changed, err)
+	if _, err := h.AddServerAt(ctx, mcpserver.Spec{ID: fakeSrvID, Command: srv, Args: []string{"mcp", "--root", ws, "--extra"}, Timeout: timeout}, mcpserver.ScopeProject); err != nil {
+		t.Fatalf("AddServerAt: %v", err)
 	}
 	d := time.Since(t0)
 	at := <-atGate
 	if !at.cancelled {
 		var lines []string
-		for _, l := range h.ServerLog(mcpserver.ServerCode) {
+		for _, l := range h.ServerLog(fakeSrvID) {
 			lines = append(lines, l.Text)
 		}
 		t.Fatalf("no second spawn with the old start cancelled by the restart within %s (its timeout is %ds)\nserver log:\n%s\nfake:\n%s",
@@ -191,18 +190,15 @@ func TestRestart_DuringInFlightStart(t *testing.T) {
 	if d > limit {
 		t.Errorf("the restart took %s; the old start's timeout is %ds", d, timeout)
 	}
-	if st := codeState(h); !st.Running || !slices.Contains(st.Exclude, ".claude/worktrees") {
-		t.Errorf("not running with the new settings: running %v exclude %v", st.Running, st.Exclude)
-	}
 	// One initial start, one restart: no duplicate from a cleared marker, no
 	// leftover from the cancelled start.
 	if n := countStarts(log); n != 2 {
 		t.Fatalf("starts: %d, want 2\n%s", n, strings.Join(fakeLog(log), "\n"))
 	}
-	if a := argLines(log); len(a) != 2 || strings.Contains(a[0], "--exclude") || !strings.HasSuffix(a[1], "--exclude .claude/worktrees") {
+	if a := argLines(log); len(a) != 2 || strings.Contains(a[0], "--extra") || !strings.HasSuffix(a[1], "--extra") {
 		t.Errorf("spawns: %q", a)
 	}
-	if !h.mgr.ServerStarted(mcpserver.ServerCode) {
+	if !h.mgr.ServerStarted(fakeSrvID) {
 		t.Errorf("the restarted server is not running once its start ended: %v", h.lastErr)
 	}
 }

@@ -1,16 +1,16 @@
 {
-  "//": "Copy to dun.json (committed, describes the PROJECT) or .dun/dun.local.json (gitignored, describes THIS MACHINE). Both are optional; with neither, dun knows two servers — poly-lsp (poly-lsp-mcp) and raglit — and starts neither. Config that still says code or docs is read as poly-lsp and raglit. /rag auto and /poly-lsp auto write the autostart flag below. Here autostart and via are the PROJECT switch's starting value: the project's own switch (/mcp on|off --project, saved under $DUN_HOME/projects/<id>/) overrides them, and a session's switch overrides that.",
+  "//": "Copy to dun.json (committed, describes the PROJECT) or .dun/dun.local.json (gitignored, describes THIS MACHINE). Both are optional; with neither, dun knows two servers — raglit and structure — and starts neither. Config that still says docs is read as raglit; an entry for poly-lsp (or code), removed 2026-12-28, is skipped with one log line. /rag auto writes the autostart flag below. Here autostart and via are the PROJECT switch's starting value: the project's own switch (/mcp on|off --project, saved under $DUN_HOME/projects/<id>/) overrides them, and a session's switch overrides that.",
 
   "servers": [
     {
-      "//": "Spawn a server at startup. poly-lsp and raglit are opt-in by default; this is what /poly-lsp auto writes.",
-      "id": "poly-lsp",
+      "//": "Spawn a server at startup. raglit and structure are opt-in by default; this is what /rag auto writes.",
+      "id": "raglit",
       "autostart": true
     },
     {
       "//": "Override a built-in by reusing its id. Fields you omit are INHERITED, so pointing at a different binary does not mean restating its args.",
-      "id": "poly-lsp",
-      "command": "/opt/bin/poly-lsp-mcp"
+      "id": "raglit",
+      "command": "/opt/bin/raglit"
     },
     {
       "//": "Add a project-specific server. {{workspace}} and {{raglit_home}} are substituted at spawn — the same token llm-bench toolsets use.",
@@ -22,7 +22,7 @@
     },
     {
       "//": "Drop a built-in you do not want. One line, rather than re-listing the servers you are keeping.",
-      "id": "raglit",
+      "id": "structure",
       "disabled": true
     }
   ],

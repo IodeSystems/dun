@@ -10,6 +10,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 
 	"github.com/iodesystems/dun/internal/fsutil"
 )
@@ -48,7 +49,7 @@ const (
 	ScopeGlobal  = "global"
 	ScopeProject = "project"
 	ScopeSession = "session"
-	// scopeFlag is a --rag/--lsp flag: this run only, under the session.
+	// scopeFlag is a --rag/--structure flag: this run only, under the session.
 	scopeFlag = "flag"
 )
 
@@ -144,6 +145,9 @@ func LoadSessionServers(sessionFile string) map[string]SessionServer {
 		return out
 	}
 	for id, s := range f.Servers {
+		if RemovedServer(id) != "" {
+			continue // a built-in dun no longer has
+		}
 		if _, current := f.Servers[CanonicalID(id)]; s.Empty() || (id != CanonicalID(id) && current) {
 			continue // a pre-rename key loses to the current one
 		}
@@ -186,6 +190,10 @@ func specOf(s Server) Spec {
 // loadCatalog merges base (the built-ins, or a caller's Go-level servers),
 // $DUN_HOME/mcp.json and dir's project files, keeping the global and project
 // switches apart.
+// removedWarned is the files and ids loadCatalog has said it skips, so a
+// stale entry is one log line per process, not one per resolve.
+var removedWarned sync.Map
+
 func loadCatalog(dir string, base []Server) ([]catalogEntry, error) {
 	idx := map[string]int{}
 	var out []catalogEntry
@@ -223,6 +231,12 @@ func loadCatalog(dir string, base []Server) ([]catalogEntry, error) {
 			if spec.ID == "" {
 				return nil, fmt.Errorf("dun: %s: a server entry has no id", path)
 			}
+			if why := RemovedServer(spec.ID); why != "" {
+				if _, dup := removedWarned.LoadOrStore(path+"\x00"+spec.ID, true); !dup {
+					log.Printf("dun: %s: server %q skipped: %s", path, spec.ID, why)
+				}
+				continue
+			}
 			put(spec, n > 0)
 		}
 	}
@@ -235,8 +249,7 @@ func loadCatalog(dir string, base []Server) ([]catalogEntry, error) {
 func switchesOnly(s Spec) bool {
 	return s.Command == "" && s.URL == "" && s.Args == nil && s.Env == nil && s.Headers == nil &&
 		s.Bearer == "" && s.TokenCmd == "" && s.OAuth == nil && s.Timeout == 0 &&
-		(s.Wake || s.Autostart != nil || s.Via != "" || s.Instance != "" || s.Disable != nil || s.Tools != nil || s.Attach != nil || s.Detach != nil || s.Exclude != nil || s.IndexBudget != "" || s.IndexAnyway ||
-			s.LSPRoots != "")
+		(s.Wake || s.Autostart != nil || s.Via != "" || s.Instance != "" || s.Disable != nil || s.Tools != nil || s.Attach != nil || s.Detach != nil)
 }
 
 // resolve turns a catalog entry and this session's switches into the Server
@@ -336,10 +349,6 @@ func (e catalogEntry) resolve(sess SessionServer, flag *bool, workspace, raglitH
 		Scopes:         sc,
 		Attach:         effectiveIndexes(sc, true),
 		Detach:         effectiveIndexes(sc, false),
-		Exclude:        s.Exclude,
-		IndexBudget:    s.IndexBudget,
-		IndexAnyway:    s.IndexAnyway,
-		LSPRoots:       s.LSPRoots,
 		Wake:           s.Wake,
 	}, true, nil
 }

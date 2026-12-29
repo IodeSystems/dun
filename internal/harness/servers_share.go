@@ -26,10 +26,9 @@ func (h *Harness) shareable(s mcpserver.Server) bool {
 }
 
 // sharedInstance reports whether s is reached through dund's gateway:
-// under dund, and instance shared or tree (not built in), or workspace
-// (poly-lsp's: one proxy per folder and tree, its daemon one per user).
-// dund keys tree and workspace by the tree's root (SpawnedBy), so the
-// sessions of one coordinator's tree share one connection. session is the
+// under dund, and instance shared or tree (not built in). dund keys tree
+// by the tree's root (SpawnedBy), so the sessions of one coordinator's
+// tree share one connection. session is the
 // engine's own (structure, an editor's servers). An in-process child's
 // servers are its parent's.
 //
@@ -41,8 +40,6 @@ func (h *Harness) sharedInstance(s mcpserver.Server) bool {
 		return false
 	}
 	switch s.Instance {
-	case mcpserver.InstanceWorkspace:
-		return true
 	case mcpserver.InstanceShared, mcpserver.InstanceTree:
 		return !mcpserver.IsBuiltin(s.ID)
 	case mcpserver.InstanceAgent:
@@ -185,7 +182,7 @@ func (h *Harness) mgrFor(id string) *mcpmgr.Manager {
 // childOwn is which of a child's servers are its own instances, as the
 // child runs them: each standalone, non-built-in server with instance agent,
 // and, for a child isolated in a tree of its own, each server keyed on
-// {{workspace}} (poly-lsp included), re-resolved against that tree. Every
+// {{workspace}}, re-resolved against that tree. Every
 // other server stays its parent's. specs is the parent's list; the result
 // is the child's, with its own ones replaced.
 func childOwn(parent *Harness, cfg Config, specs []mcpserver.Server) ([]mcpserver.Server, map[string]bool) {

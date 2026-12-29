@@ -37,8 +37,7 @@
 #     that is what a person who "looks after a program" has; an empty folder
 #     would put dun's "not a repository" path on screen, which nobody arrives at.
 #   - dun is installed and has never run: no ~/.dun at all.
-#   - raglit and poly-lsp-mcp are not on PATH: the README says they are only
-#     for /rag and /poly-lsp.
+#   - raglit is not on PATH: the README says it is only for /rag.
 #   - the walk types a provider address and key (the stub's) and the server
 #     command notes-mcp, which is what the scenario's colleague wrote down.
 #   - the build is stamped with this checkout's version but no source dir, as

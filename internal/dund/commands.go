@@ -80,7 +80,7 @@ var dundCommands = []dundCommand{
 		Description: "restart this session's engine, keeping the session and its conversation (ends a turn under way)"},
 		runReconnect},
 	{proto.CommandSpec{Name: "upgrade", Usage: upgradeUsage, Group: "maintenance",
-		Description: "dund's pending upgrade, this session's engine against dund's build, and each tool (poly-lsp-mcp, raglit) against the version this dun pins; now restarts dund into the pending upgrade (cut work resumes after), or moves this session's older engine to dund's build (--force: though busy); off|on: a release build's daily update check; --channel=release on a source build installs the newest release for dund, --channel=source says how to go back. Installing the tools is `dun tools --upgrade`'s (or the TUI's /upgrade now)",
+		Description: "dund's pending upgrade, this session's engine against dund's build, and each tool (raglit) against the version this dun pins; now restarts dund into the pending upgrade (cut work resumes after), or moves this session's older engine to dund's build (--force: though busy); off|on: a release build's daily update check; --channel=release on a source build installs the newest release for dund, --channel=source says how to go back. Installing the tools is `dun tools --upgrade`'s (or the TUI's /upgrade now)",
 		Choices: []proto.CommandChoice{{Value: "now", Description: "restart dund into the pending upgrade, or move this session's engine to dund's build"},
 			{Value: "off", Description: "stop the daily release check"}, {Value: "on", Description: "check for a new release once a day"},
 			{Value: "--channel=release", Description: "install the newest release for dund (a source build)"},

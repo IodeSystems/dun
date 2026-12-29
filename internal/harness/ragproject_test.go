@@ -58,8 +58,8 @@ func TestRegisterDocsServer_Gating(t *testing.T) {
 	t.Run("not the docs server says nothing", func(t *testing.T) {
 		_, docs := fakeRaglit(t)
 		h := newHarness(t, docs)
-		if got := run(h, mcpserver.ServerCode); got != "" {
-			t.Errorf("RegisterDocsServer(code) = %q, want empty", got)
+		if got := run(h, mcpserver.ServerStructure); got != "" {
+			t.Errorf("RegisterDocsServer(structure) = %q, want empty", got)
 		}
 	})
 

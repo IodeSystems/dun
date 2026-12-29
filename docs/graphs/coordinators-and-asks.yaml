@@ -266,10 +266,10 @@ nodes:
     phase: "6c"
     group: "Increment 6"
     title: "MCP instances: shared, tree, agent"
-    summary: "6c (landed): shared, tree, agent; a stored session reads as tree: one connection per SpawnedBy tree, dund setting the tree from its registry. poly-lsp's fixed workspace instance is the gateway's, keyed by spec and tree: a brief's children share one proxy (docs/mcp-and-tools.md). The structure built-in stays per session, the engine's own."
+    summary: "6c (landed): shared, tree, agent; a stored session reads as tree: one connection per SpawnedBy tree, dund setting the tree from its registry. No built-in is workspace-keyed since poly-lsp-mcp went (2026-12-28). The structure built-in stays per session, the engine's own."
     source:
       - {file: internal/dund/mcpgw.go, symbol: mcpShare}
-      - {file: internal/mcpserver/config.go, text: 'InstanceTree      = "tree"'}
+      - {file: internal/mcpserver/config.go, text: 'InstanceTree    = "tree"'}
     artifacts:
       - {type: doc, target: "docs/notes/inc6-ischild.md#mcp-per-child-measured", title: "MCP per child, measured",
          relevance: "which server a spawned child pays for", implies: "key by tree only what costs"}

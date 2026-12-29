@@ -21,8 +21,8 @@ import (
 // no dun-specific protocol: everything dun does with an extension is an MCP
 // tool call, except where a role names a CLI fallback (below).
 //
-// raglit and poly-lsp-mcp are extensions bundled in the binary; their
-// manifests are examples/extensions/*/extension.json, embedded. A user's
+// raglit is an extension bundled in the binary; its manifest is
+// examples/extensions/raglit/extension.json, embedded. A user's extensions
 // live in $DUN_HOME/extensions/<id>/ and a project's in
 // <repo>/.dun/extensions/<id>/; a later source replaces an earlier one of the
 // same id (bundled < user < project).
@@ -82,7 +82,7 @@ var bundledFS = extensions.FS
 
 // bundledOrder is the order the bundled extensions are listed in (embed
 // lists alphabetically).
-var bundledOrder = []string{ServerDocs, ServerCode}
+var bundledOrder = []string{ServerDocs}
 
 // Extension sources.
 const (
@@ -350,7 +350,7 @@ func (e Extension) SkillsDir() string {
 	return filepath.Join(filepath.Dir(e.Path), e.Skills)
 }
 
-// BundledExtensions are raglit and poly-lsp, in bundledOrder: the
+// BundledExtensions are raglit, in bundledOrder: the
 // registry's manifest for one where an entry fits (registry.go), else the
 // embedded one. A broken embedded manifest is a build defect, caught by
 // the tests.

@@ -47,7 +47,7 @@ func stubUpgrade(t *testing.T, release bool) {
 			t.Errorf("tools read with %q, not dund's binary", exe)
 		}
 		return []toolRow{
-			{Name: "poly-lsp-mcp", Version: "v0.4.0", Origin: "pinned v0.4.0"},
+			{Name: "notes-mcp", Version: "v0.4.0", Origin: "pinned v0.4.0"},
 			{Name: "raglit", Version: "v0.2.0", Origin: "pinned v0.2.0", Target: "v0.3.0", Note: "older than the pin v0.3.0", Fix: "dun tools --upgrade", Can: true},
 		}, nil
 	}
@@ -85,7 +85,7 @@ func TestDundCommand_UpgradeReport(t *testing.T) {
 	for _, want := range []string{
 		"versions: dund v2 · this session's engine v1 — not dund's build: /upgrade now moves it\n",
 		"no dund upgrade is pending\n",
-		"tools — against the versions this dun pins:\n  poly-lsp-mcp: pinned v0.4.0\n  raglit: pinned v0.2.0; older than the pin v0.3.0 — `dun tools --upgrade` installs it\n",
+		"tools — against the versions this dun pins:\n  notes-mcp: pinned v0.4.0\n  raglit: pinned v0.2.0; older than the pin v0.3.0 — `dun tools --upgrade` installs it\n",
 		"installing a tool is a client's step: `dun tools --upgrade`",
 	} {
 		if !strings.Contains(got, want) {

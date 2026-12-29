@@ -13,7 +13,7 @@ import (
 )
 
 // The first frame does not wait for the session. Live, a new engine took
-// 54 s to name its session (poly-lsp indexing) and the pane stayed blank,
+// 54 s to name its session (then poly-lsp indexing) and the pane stayed blank,
 // because the attach ran before the program started. The real program, with
 // an attach that does not answer: it draws, says what it waits for, and
 // ctrl+c quits.
@@ -164,22 +164,22 @@ func TestLateServer_JoinsWithoutBounce(t *testing.T) {
 	servers := func(starting bool) []any {
 		return []any{
 			map[string]any{"id": "shell", "running": true, "tools": float64(1)},
-			map[string]any{"id": "poly-lsp", "slash": "poly-lsp", "auto": true, "running": !starting,
+			map[string]any{"id": "structure", "auto": true, "running": !starting,
 				"starting": starting, "startingSeconds": float64(3), "tools": float64(4)},
 		}
 	}
 	v.event(map[string]any{"type": "ready", "tools": []any{"eval"}, "servers": servers(true)})
 	v.event(map[string]any{"type": "settings", "model": "m", "url": "http://llm/v1"})
-	if !strings.Contains(stripANSI(convoText(v.m)), "tools       1 · poly-lsp starting") {
+	if !strings.Contains(stripANSI(convoText(v.m)), "tools       1 · structure starting") {
 		t.Fatalf("the splash does not say it is starting:\n%s", convoText(v.m))
 	}
-	if got := lastRow(v.m); !strings.Contains(got, "ready · poly-lsp starting") {
+	if got := lastRow(v.m); !strings.Contains(got, "ready · structure starting") {
 		t.Fatalf("status: %q", got)
 	}
 	before := strings.Split(v.view(), "\n")
 	n := len(v.m.convo)
-	v.event(map[string]any{"type": "server", "id": "poly-lsp", "action": "start", "background": true,
-		"message": "poly-lsp: running · 4 tools", "servers": servers(false), "tools": []any{"eval", "node_query"}})
+	v.event(map[string]any{"type": "server", "id": "structure", "action": "start", "background": true,
+		"message": "structure: running · 4 tools", "servers": servers(false), "tools": []any{"eval", "node_query"}})
 	if len(v.m.convo) != n {
 		t.Fatalf("a background start added a notice:\n%s", convoText(v.m))
 	}

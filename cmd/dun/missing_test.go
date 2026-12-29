@@ -3,9 +3,7 @@ package main
 import (
 	"encoding/json"
 	"os"
-	"path"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 
@@ -42,34 +40,25 @@ func toolFinding(t *testing.T, d *doctor, name string) finding {
 	return finding{}
 }
 
-// doctor: a missing poly-lsp-mcp is a warn with the exact step; --fix runs
-// go install of its iodesystems module into its managed directory, and it
-// is found there.
+// doctor: a missing raglit is a warn with the exact step, a go install of
+// its iodesystems module into its managed directory; --fix on a build that
+// is not a release installs nothing (raglit is opt-in).
 func TestDoctor_MissingToolAndFix(t *testing.T) {
 	toolsHome(t)
-	d := &doctor{}
-	d.tools()
-	if f := toolFinding(t, d, "poly-lsp-mcp"); f.level != "warn" || !strings.Contains(f.fix, "dun doctor --fix") ||
-		!strings.Contains(f.fix, installModule("poly-lsp-mcp")) || !strings.Contains(f.detail, "not installed (dun looks in "+mcpserver.ToolsDir()) {
-		t.Errorf("without --fix: %+v", f)
-	}
-	var installed []string
-	old := goInstall
-	defer func() { goInstall = old }()
-	goInstall = func(module, dir string) (string, error) {
-		installed = append(installed, module)
-		mod, _, _ := strings.Cut(module, "@")
-		return dir, os.WriteFile(filepath.Join(dir, path.Base(mod)), []byte("#!/bin/sh\n"), 0o755)
-	}
-	d = &doctor{fix: true}
-	d.tools()
-	want := mcpserver.PinnedPath("poly-lsp-mcp", mcpserver.PinVersion("poly-lsp-mcp"))
-	if f := toolFinding(t, d, "poly-lsp-mcp"); f.level != "ok" || f.detail != "poly-lsp-mcp: pinned "+mcpserver.PinVersion("poly-lsp-mcp")+" at "+want ||
-		!slices.Contains(installed, installModule("poly-lsp-mcp")) {
-		t.Errorf("--fix: %+v (installed %q)", f, installed)
-	}
-	if slices.Contains(installed, installModule("raglit")) {
-		t.Error("--fix go-installed raglit, which is opt-in")
+	for _, fix := range []bool{false, true} {
+		d := &doctor{fix: fix}
+		var installed []string
+		old := goInstall
+		goInstall = func(module, dir string) (string, error) { installed = append(installed, module); return dir, nil }
+		d.tools()
+		goInstall = old
+		if f := toolFinding(t, d, "raglit"); f.level != "warn" || !strings.Contains(f.fix, "go install "+installModule("raglit")) ||
+			!strings.Contains(f.detail, "not installed (dun looks in "+mcpserver.ToolsDir()) {
+			t.Errorf("fix=%v: %+v", fix, f)
+		}
+		if len(installed) != 0 {
+			t.Errorf("fix=%v go-installed %q", fix, installed)
+		}
 	}
 }
 
@@ -77,11 +66,11 @@ func TestDoctor_MissingToolAndFix(t *testing.T) {
 // unused copies on PATH and beside dun, and missing.
 func TestDoctor_ToolSources(t *testing.T) {
 	bin := toolsHome(t)
-	pin := mcpserver.PinVersion("poly-lsp-mcp")
-	pinned := mcpserver.PinnedPath("poly-lsp-mcp", pin)
+	pin := mcpserver.PinVersion("raglit")
+	pinned := mcpserver.PinnedPath("raglit", pin)
 	os.MkdirAll(filepath.Dir(pinned), 0o755)
 	os.WriteFile(pinned, []byte("#!/bin/sh\n"), 0o755)
-	onPath := filepath.Join(bin, "poly-lsp-mcp")
+	onPath := filepath.Join(bin, "raglit")
 	os.WriteFile(onPath, []byte("#!/bin/sh\n"), 0o755)
 	// A copy beside dun (here, the test binary), as doctor --fix left them.
 	exe, err := buildinfo.SelfExe()
@@ -104,11 +93,10 @@ func TestDoctor_ToolSources(t *testing.T) {
 	}
 	file := mcpserver.UserServersFile()
 	for detail, want := range map[string]finding{
-		"poly-lsp-mcp: pinned " + pin + " at " + pinned: {level: "ok"},
-		"poly-lsp-mcp: " + onPath + " is unused (dun uses " + pinned + ")": {level: "ok",
-			fix: "rm " + onPath + " — or, to keep using it, set tools.poly-lsp-mcp.path to it in " + file},
-		"raglit: not installed (dun looks in " + filepath.Dir(mcpserver.PinnedPath("raglit", mcpserver.PinVersion("raglit"))) + "), needed only for /rag": {level: "warn"},
-		"raglit: " + beside + " is unused (dun uses " + mcpserver.PinnedPath("raglit", mcpserver.PinVersion("raglit")) + ", not installed yet)": {level: "ok",
+		"raglit: pinned " + pin + " at " + pinned: {level: "ok"},
+		"raglit: " + onPath + " is unused (dun uses " + pinned + ")": {level: "ok",
+			fix: "rm " + onPath + " — or, to keep using it, set tools.raglit.path to it in " + file},
+		"raglit: " + beside + " is unused (dun uses " + pinned + ")": {level: "ok",
 			fix: "rm " + beside + " — or, to keep using it, set tools.raglit.path to it in " + file},
 	} {
 		f, ok := lines[detail]
@@ -116,7 +104,7 @@ func TestDoctor_ToolSources(t *testing.T) {
 			t.Errorf("want %s %q → %q; got %+v (found: %v)", want.level, detail, want.fix, f, ok)
 		}
 	}
-	if len(lines) != 5 { // + git
+	if len(lines) != 4 { // + git
 		t.Errorf("tool lines: %+v", d.found)
 	}
 
@@ -132,11 +120,11 @@ func TestDoctor_ToolSources(t *testing.T) {
 	}
 
 	// An env override wins, and doctor says dund sees it only if started with it.
-	t.Setenv("DUN_POLY_LSP_MCP", onPath)
+	t.Setenv("DUN_RAGLIT", onPath)
 	d = &doctor{}
 	d.tools()
-	f := toolFinding(t, d, "poly-lsp-mcp")
-	if f.detail != "poly-lsp-mcp: your build at "+onPath+" (from $DUN_POLY_LSP_MCP)" || !strings.Contains(f.fix, "only when dund was started with it") {
+	f := toolFinding(t, d, "raglit")
+	if f.detail != "raglit: your build at "+onPath+" (from $DUN_RAGLIT)" || !strings.Contains(f.fix, "only when dund was started with it") {
 		t.Errorf("env override: %+v", f)
 	}
 }

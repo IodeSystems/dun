@@ -273,9 +273,9 @@ func TestFilterTools_NoFilter(t *testing.T) {
 	tools := []mcpmgr.MCPTool{
 		{Name: "search", ServerID: mcpserver.ServerDocs},
 		{Name: "ingest", ServerID: mcpserver.ServerDocs},
-		{Name: "node_query", ServerID: mcpserver.ServerCode},
+		{Name: "doc_outline", ServerID: mcpserver.ServerStructure},
 	}
-	specs := []mcpserver.Server{{ID: mcpserver.ServerDocs}, {ID: mcpserver.ServerCode}}
+	specs := []mcpserver.Server{{ID: mcpserver.ServerDocs}, {ID: mcpserver.ServerStructure}}
 	got := filterTools(tools, specs)
 	if len(got) != 3 {
 		t.Fatalf("got %d tools, want 3", len(got))
@@ -288,23 +288,23 @@ func TestFilterTools_DenyList(t *testing.T) {
 		{Name: "search", ServerID: mcpserver.ServerDocs},
 		{Name: "ingest", ServerID: mcpserver.ServerDocs},
 		{Name: "ocr", ServerID: mcpserver.ServerDocs},
-		{Name: "node_query", ServerID: mcpserver.ServerCode},
+		{Name: "doc_outline", ServerID: mcpserver.ServerStructure},
 	}
 	specs := []mcpserver.Server{
 		{ID: mcpserver.ServerDocs, Disable: []string{"ingest", "ocr", "search_figures"}},
-		{ID: mcpserver.ServerCode},
+		{ID: mcpserver.ServerStructure},
 	}
 	got := filterTools(tools, specs)
 	names := make([]string, len(got))
 	for i, t := range got {
 		names[i] = t.Name
 	}
-	// search passes, ingest/ocr filtered, node_query passes (no filter on code)
+	// search passes, ingest/ocr filtered, doc_outline passes (no filter on structure)
 	if len(got) != 2 {
 		t.Fatalf("got %d tools (%v), want 2", len(got), names)
 	}
-	if got[0].Name != "search" || got[1].Name != "node_query" {
-		t.Fatalf("got %v, want [search node_query]", names)
+	if got[0].Name != "search" || got[1].Name != "doc_outline" {
+		t.Fatalf("got %v, want [search doc_outline]", names)
 	}
 }
 

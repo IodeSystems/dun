@@ -27,7 +27,7 @@ type Server struct {
 	// Timeout in seconds for tool discovery; 0 uses dun's default.
 	Timeout int
 	// Autostart spawns this server when the session starts. Off means the
-	// server is available but idle until asked for (/lsp on, /rag on).
+	// server is available but idle until asked for (/rag on).
 	Autostart bool
 	// Disable is the GLOBAL deny-list of tool names to hide from the model.
 	// When empty, all tools discovered from this server are passed through.
@@ -67,15 +67,6 @@ type Server struct {
 	// Attach and Detach are the indexes switched on and off, the nearest
 	// scope deciding each (harness/attach.go).
 	Attach, Detach []string
-	// Exclude is the directories left out of its index (Spec.Exclude),
-	// IndexBudget its index startup budget (Spec.IndexBudget).
-	Exclude     []string
-	IndexBudget string
-	// IndexAnyway indexes a root that is not a project (Spec.IndexAnyway).
-	IndexAnyway bool
-	// LSPRoots overrides lspSafeArgs (Spec.LSPRoots); empty keeps
-	// dun's default.
-	LSPRoots string
 	// Wake: its messages may start a turn on an idle session (Spec.Wake).
 	Wake bool
 }
@@ -170,19 +161,17 @@ func NormalizeProject(name string) string {
 // DefaultServers points the built-in tool servers at a workspace directory
 // (later a git worktree, and later still `docker exec` into a container).
 //
-// Neither autostarts: each is opt-in because each costs real
-// startup time and neither is universally wanted: poly-lsp-mcp indexes the
-// repo, and raglit is an add-on for indexes beyond the project's own (dund
-// indexes this project's code and docs in every session, harness/codesearch.go).
-// A session that is going to run a couple of shell commands should not pay for
-// either, and — more to the point — a machine missing one of those binaries
-// should still get a working dun. Persist a preference with /rag auto or
-// /lsp auto (see SetServerOn).
+// None autostarts: each is opt-in. raglit costs real startup time and is
+// an add-on for indexes beyond the project's own (dund indexes this
+// project's code and docs in every session, harness/codesearch.go). A
+// session that is going to run a couple of shell commands should not pay
+// for it, and a machine missing the binary should still get a working dun.
+// Persist a preference with /rag auto (see SetServerOn).
 //
-// poly-lsp and raglit are bundled extensions: their servers are their
-// manifests' (examples/extensions/, extension.go).
+// raglit is a bundled extension: its server is its manifest's
+// (examples/extensions/, extension.go).
 func DefaultServers(workspace, raglitHome string) []Server {
-	// Each built-in's own server (builtin.go): poly-lsp, then raglit.
+	// Each built-in's own server (builtin.go): raglit, then structure.
 	//
 	// raglit is the shared daemon, namespaced by PROJECT — not an
 	// --embedded index in a per-session temp dir ({{project}} and
@@ -213,18 +202,15 @@ func bundledServer(e Extension, workspace, raglitHome string) Server {
 	return s
 }
 
-// Server ids dun knows by name. The id of poly-lsp-mcp and of raglit is the
-// name of the thing and of its command: /lsp, /rag. Their tools are
-// still unprefixed (see modelToolName). Config written before the rename says
-// "code" and "docs"; CanonicalID reads those as the new ids.
-const (
-	ServerCode = "poly-lsp" // poly-lsp-mcp — /lsp
-	ServerDocs = "raglit"   // raglit — /rag
-)
+// Server ids dun knows by name. raglit's id is the name of the thing and of
+// its command: /rag. Its tools are still unprefixed (see modelToolName).
+// Config written before the rename says "docs"; CanonicalID reads it as
+// the new id.
+const ServerDocs = "raglit" // raglit — /rag
 
-// legacyServerIDs are the ids the two optional servers had before they were
-// named for what they are. Files and sidecars may still hold them.
-var legacyServerIDs = map[string]string{"code": ServerCode, "docs": ServerDocs}
+// legacyServerIDs are the ids a built-in had before it was named for what
+// it is. Files and sidecars may still hold them.
+var legacyServerIDs = map[string]string{"docs": ServerDocs}
 
 // CanonicalID is id with a pre-rename id read as its current one.
 func CanonicalID(id string) string {
@@ -233,6 +219,21 @@ func CanonicalID(id string) string {
 	}
 	return id
 }
+
+// removedServerIDs are built-ins dun no longer has, by every id a file may
+// name them with, and the decision that removed them. A config entry or a
+// session switch that names one is skipped: the catalog logs one line per
+// file (loadCatalog), the sidecar none. The file is left as it is.
+var removedServerIDs = map[string]string{
+	// poly-lsp-mcp, /lsp (docs/decisions.md, "poly-lsp-mcp removed"); "code"
+	// was its id before the rename.
+	"poly-lsp": "poly-lsp-mcp was removed from dun (2026-12-28); agents find code with grep and file reads",
+	"code":     "poly-lsp-mcp was removed from dun (2026-12-28); agents find code with grep and file reads",
+}
+
+// RemovedServer is why id names a built-in dun no longer has, "" for any
+// other id.
+func RemovedServer(id string) string { return removedServerIDs[id] }
 
 // HiddenBy is the first Disable entry that hides name, or "". A malformed
 // glob still matches its own exact text.

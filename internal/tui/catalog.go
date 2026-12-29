@@ -539,11 +539,9 @@ func engineSlash(name string) func(m *tuiModel, args []string) tea.Cmd {
 			m.openSwitches("paths")
 			return nil
 		}
-		// Bare /lsp: the languages poly-lsp-mcp knows, each one's server on
-		// or off at a scope (dun/lspkind.go; USER 2026-10-28). /lsp status is
-		// the code server's report.
-		if (name == "lsp" || name == "poly-lsp") && len(args) == 0 {
-			m.openSwitches("lsp")
+		// /lsp went with poly-lsp-mcp (2026-12-28): said, not sent.
+		if name == "lsp" || name == "poly-lsp" {
+			m.append(warnLine(enginecmd.LSPRemoved))
 			return nil
 		}
 		// Bare /effort and /retry: the picker, which is the palette's

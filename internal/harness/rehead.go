@@ -17,7 +17,8 @@ import (
 // Measured over dun's own session logs (tools/rereads.py, 2026-10-20, 99
 // sessions, 3,530 read calls): 42% of read calls fetched the EXACT same
 // target the session had already read, and those repeats were 46% of all
-// read bytes — 9.5 MB of 20.7 MB. node_read alone repeated 60% of the time.
+// read bytes — 9.5 MB of 20.7 MB (then mostly poly-lsp's node_read, removed
+// since; exec reads remain).
 // Some repeats follow an edit, so the content differs; either way the older
 // copy is no longer what the model should act on, and it rides every round.
 //
@@ -53,10 +54,6 @@ func readKey(call agent.Entry) string {
 		return ""
 	}
 	switch call.ToolName {
-	case "node_read":
-		if n, _ := args["node"].(string); n != "" {
-			return "node_read " + n
-		}
 	case "exec":
 		if c, _ := args["command"].(string); readCommand.MatchString(c) {
 			return "exec " + strings.TrimSpace(c)

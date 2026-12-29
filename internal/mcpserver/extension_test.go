@@ -6,12 +6,12 @@ import (
 )
 
 // The bundled manifests parse, and are what DefaultServers runs.
-func TestBundledExtensions_AreRaglitAndPolyLsp(t *testing.T) {
+func TestBundledExtensions_AreRaglit(t *testing.T) {
 	var ids []string
 	for _, e := range BundledExtensions() {
 		ids = append(ids, e.ID+"/"+e.SlashName()+"/"+e.Source)
 	}
-	if strings.Join(ids, " ") != "raglit/rag/bundled poly-lsp/lsp/bundled" {
+	if strings.Join(ids, " ") != "raglit/rag/bundled" {
 		t.Fatalf("bundled: %v", ids)
 	}
 	raglit, _ := bundledExt(ServerDocs)
@@ -20,8 +20,8 @@ func TestBundledExtensions_AreRaglitAndPolyLsp(t *testing.T) {
 			t.Errorf("raglit does not take %s", h)
 		}
 	}
-	if _, ok := bundledExt("code"); !ok { // a pre-rename id still finds it
-		t.Errorf("bundled: no poly-lsp by its old id")
+	if _, ok := bundledExt("docs"); !ok { // a pre-rename id still finds it
+		t.Errorf("bundled: no raglit by its old id")
 	}
 	ws := t.TempDir()
 	for _, s := range DefaultServers(ws, "") {

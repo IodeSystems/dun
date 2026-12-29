@@ -20,7 +20,7 @@ hazard the original test hit, and simplifies the guard accordingly.
 
 All five `TestMain`s (cmd/dun, internal/tui, internal/harness, internal/dund,
 internal/dundapi) move `HOME` and `DUN_HOME` to per-process temp dirs; the
-tool daemons (poly-lsp-mcp, raglit) are pointed at per-test temp dirs;
+tool daemons (raglit; poly-lsp-mcp until 2026-12-28) are pointed at per-test temp dirs;
 `DUN_REGISTRY=off` keeps it off the network; every HTTP server in the suite is
 `httptest.NewServer` (ephemeral ports). There are no fixed listening ports, no
 shared pid files, no shared DB, no fixed worktree paths.

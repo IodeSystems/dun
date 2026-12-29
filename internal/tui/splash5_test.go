@@ -16,7 +16,7 @@ func splash5(t *testing.T, w, h int) *vtui {
 	v.event(map[string]any{"type": "ready", "tools": []any{"eval"}, "servers": []any{
 		map[string]any{"id": "shell", "running": true, "tools": float64(1)},
 		map[string]any{"id": "raglit", "slash": "raglit"},
-		map[string]any{"id": "poly-lsp", "slash": "poly-lsp", "starting": true, "startingSeconds": float64(2)},
+		map[string]any{"id": "structure", "starting": true, "startingSeconds": float64(2)},
 	}})
 	v.event(map[string]any{"type": "settings", "model": "chat-standard", "url": "http://llm.example.com/v1", "provider": "work"})
 	if len(v.m.convo) == 0 || !v.m.convo[0].liveSplash {
@@ -83,7 +83,7 @@ func fixedHeightAt(t *testing.T, w int) {
 			{"type": "server", "servers": []any{
 				map[string]any{"id": "shell", "running": true, "tools": float64(1)},
 				map[string]any{"id": "raglit", "slash": "raglit", "running": true},
-				map[string]any{"id": "poly-lsp", "slash": "poly-lsp", "running": true, "tools": float64(4)},
+				map[string]any{"id": "structure", "running": true, "tools": float64(4)},
 			}},
 			{"type": "catalog", "skills": []any{map[string]any{"name": "deploy", "description": "ship it", "source": "user"}}},
 		}
@@ -193,14 +193,14 @@ func TestSplash5_SpendRow(t *testing.T) {
 }
 
 // The extensions row names each installed extension on or off and where to
-// read about it; poly-lsp is a built-in server, on the servers row with its
+// read about it; structure is a built-in server, on the servers row with its
 // live state.
 func TestSplash5_ExtensionsAndServers(t *testing.T) {
 	v := splash5(t, 100, 30)
-	v.m.srvSince["poly-lsp"] = time.Now().Add(-12 * time.Second)
+	v.m.srvSince["structure"] = time.Now().Add(-12 * time.Second)
 	v.m.refresh()
 	s := splashText(v)
-	for _, want := range []string{"tools       1 · poly-lsp starting 12s · /mcp info\n",
+	for _, want := range []string{"tools       1 · structure starting 12s · /mcp info\n",
 		"extensions  0 of 1 on · /ext info\n", "skills      none\n"} {
 		if !strings.Contains(s, want) {
 			t.Errorf("lacks %q:\n%s", want, s)

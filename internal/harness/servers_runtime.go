@@ -22,13 +22,13 @@ import (
 
 // Tool servers start and stop while a session runs.
 //
-// Two of the three (code = poly-lsp-mcp, docs = raglit) are opt-in: they cost
-// seconds of startup and a chunk of the tool budget, and a session that never
-// touches them should not pay. That makes the tool set MUTABLE, which is the
+// The built-ins (raglit, structure) are opt-in: they cost startup time and
+// a chunk of the tool budget, and a session that never touches them should
+// not pay. That makes the tool set MUTABLE, which is the
 // whole difficulty here — an agent.Session's Tools, Dispatch, System and
 // Preparer are all derived from which servers are up, so every start/stop ends
 // in applyTools recomputing the four together. Anything that sets one of them
-// directly will be silently reverted by the next /rag or /lsp.
+// directly will be silently reverted by the next /rag or /mcp.
 //
 // Failure is not fatal, ever. A missing binary or a server that refuses to run
 // is reported (ServerState.Err) and the session carries on without that
@@ -125,27 +125,8 @@ type ServerState struct {
 	// Slash is the extension's slash command ("raglit"), "" for a server
 	// that is not an extension or has none.
 	Slash string `json:"slash,omitempty"`
-	// Index is the index a server builds after its handshake
-	// (indexstate.go): IndexBuilding, IndexReady, IndexFailed, or "" for a
-	// server that builds none or says nothing of it (an older poly-lsp-mcp).
-	// IndexSeconds is how long it has been building, or how long the build
-	// took; IndexErr why it failed; IndexFiles the files it counted.
-	// Exclude is the directories left out of it, for this project.
-	Index        string  `json:"index,omitempty"`
-	IndexSeconds float64 `json:"indexSeconds,omitempty"`
-	IndexErr     string  `json:"indexErr,omitempty"`
-	IndexFiles   int     `json:"indexFiles,omitempty"`
-	// IndexLeftOut is what the index did not look into, and why.
-	IndexLeftOut []IndexLeftOut `json:"indexLeftOut,omitempty"`
-	// IndexLeftOutBy is each reason's true count and hint.
-	IndexLeftOutBy []IndexLeftOutBy `json:"indexLeftOutBy,omitempty"`
-	// IndexAnyway: this project indexes a root that is not a project
-	// (ServerSpec.IndexAnyway).
-	IndexAnyway bool     `json:"indexAnyway,omitempty"`
-	Exclude     []string `json:"exclude,omitempty"`
-	IndexBudget string   `json:"indexBudget,omitempty"` // the project's --index-budget, "" the default
-	// Setup is the install-hint report the server sent (setupstate.go),
-	// nil from one that sends none.
+	// Setup is the setup report the server sent (ragsetup.go), nil from
+	// one that sends none.
 	Setup *SetupReport `json:"setup,omitempty"`
 	// What the server is: Description is dun's own line for it (a built-in's
 	// or an extension's manifest); Title, Version and Instructions are what
@@ -234,10 +215,8 @@ func (h *Harness) serversLocked() ([]ServerState, []mcpserver.Server) {
 			st.Slash = e.SlashName()
 		}
 		if st.Running {
-			h.indexOf(s.ID, &st)
 			st.Setup = h.setup[s.ID]
 		}
-		st.Exclude, st.IndexBudget, st.IndexAnyway = s.Exclude, s.IndexBudget, s.IndexAnyway
 		if !mcpserver.IsBuiltin(s.ID) {
 			st.Via = mcpserver.ViaDirect
 		}
@@ -447,7 +426,6 @@ func (h *Harness) StopServer(id string) error {
 	}
 	h.mgr.StopServer(id)
 	h.noteServer(id, "stopped")
-	h.markIndexBuilding(id, false)
 	h.applyTools()
 	return nil
 }
@@ -555,60 +533,13 @@ func (h *Harness) startServer(ctx context.Context, s mcpserver.Server) error {
 	case s.URL != "":
 		h.noteServer(s.ID, "connecting to %s (timeout %s)", logURL(s.URL), secs(timeout))
 	}
-	// A poly-lsp-mcp that builds its index after the handshake is
-	// "indexing" from its spawn until it says how the build went, and takes
-	// the project's excludes. An older one would refuse --exclude: it gets
-	// none, and no index state.
-	indexes, sup := false, IndexSupport{}
-	if s.URL == "" && err == nil {
-		indexes, sup = h.speaksIndex(s, command)
-	}
-	// dun's root guard (rootguard.go): a root of many repositories or too
-	// many files is not indexed whole.
-	excludes := s.Exclude
-	if s.URL == "" && err == nil && asksIndex(s) {
-		args, excludes = h.guardCodeRoot(s, args, excludes)
-	}
-	if indexes {
-		args = append(slices.Clone(args), excludeArgs(excludes)...)
-		// Its parse cache goes to a user cache dir, never the
-		// workspace, even with no $HOME (polycache.go).
-		env = append(env, polyCacheEnv(env, os.UserCacheDir, DunHome())...)
-		// The project's startup budget, to a build that has one.
-		if sup.Budget && s.IndexBudget != "" {
-			args = append(args, "--index-budget", s.IndexBudget)
-		}
-		// The project's yes to indexing a root that is not a project, to a
-		// build that knows the flag; an older one would refuse it.
-		if sup.Anyway && s.IndexAnyway {
-			args = append(args, "--index-anyway")
-		}
-	}
-	// What the built-in adds: poly-lsp's /lsp language switches, to a
-	// build that takes them (lspkind.go).
+	// What the built-in adds (mcpserver/builtin.go): the structure
+	// server's plan file.
 	if isBuiltin {
-		if more := builtin.StartArgs(startHost{h: h, sup: sup}); len(more) > 0 {
+		if more := builtin.StartArgs(startHost{h: h}); len(more) > 0 {
 			args = append(slices.Clone(args), more...)
 		}
 	}
-	// One shared poly-lsp daemon for every session (USER 2026-10-24): one
-	// index and one child-LSP fleet per root instead of one per session
-	// (two sessions on this repo held 1.1 GB each). The process dun runs is
-	// then a proxy: it stops with the engine, and the daemon releases the
-	// root's LSPs and index after its last client (its --root-lsp-grace,
-	// --idle-roots-mb, --idle-exit). The options above travel with the
-	// proxy's open; different ones rebuild the root. A daemon before
-	// AnyRoot serves roots under its --allow alone (default $HOME) and
-	// answers any other with 403: such a build gets --daemon only for a
-	// workspace under $HOME.
-	if sup.Daemon && (sup.AnyRoot || underHome(h.cfg.Workspace)) && !slices.Contains(args, "--daemon") {
-		args = append(slices.Clone(args), "--daemon")
-	}
-	// Safe child-LSP limits, to a build that takes them (lspSafeArgs).
-	if safe := lspSafeArgs(s, sup); len(safe) > 0 {
-		args = append(slices.Clone(args), safe...)
-	}
-	h.markIndexBuilding(s.ID, indexes)
 	if s.URL == "" && err == nil {
 		h.noteServer(s.ID, "running %s (timeout %s)", commandLine(command, args), secs(timeout))
 	}
@@ -736,19 +667,8 @@ func (h *Harness) startServer(ctx context.Context, s mcpserver.Server) error {
 }
 
 // startHost is what a session offers a built-in's start
-// (mcpserver.StartHost), for the binary about to start (sup).
-type startHost struct {
-	h   *Harness
-	sup IndexSupport
-}
-
-// LSPSwitches are the /lsp language switches, to a build that takes them.
-func (sh startHost) LSPSwitches() []string {
-	if !sh.sup.LSP {
-		return nil
-	}
-	return sh.h.codeLSPArgs()
-}
+// (mcpserver.StartHost).
+type startHost struct{ h *Harness }
 
 // PlanFile is the session's plan file (the root's, planfile.go).
 func (sh startHost) PlanFile() string { return sh.h.planPath() }
@@ -1122,23 +1042,6 @@ func (h *Harness) RemoveServer(id string) ([]string, error) {
 		h.applyTools()
 	}
 	return cleared, nil
-}
-
-// underHome reports whether dir is inside the home directory, symlinks
-// resolved on both sides: where poly-lsp's daemon serves roots by default.
-func underHome(dir string) bool {
-	home, err := os.UserHomeDir()
-	if err != nil || home == "" || dir == "" {
-		return false
-	}
-	real := func(p string) string {
-		if r, err := filepath.EvalSymlinks(p); err == nil {
-			return r
-		}
-		return filepath.Clean(p)
-	}
-	rel, err := filepath.Rel(real(home), real(dir))
-	return err == nil && rel != ".." && !strings.HasPrefix(rel, "../")
 }
 
 // describe is dun's own line for a server: its extension manifest's

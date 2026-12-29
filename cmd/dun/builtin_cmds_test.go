@@ -47,26 +47,22 @@ func fakeToolServer(t *testing.T, tool string) *httptest.Server {
 	return ts
 }
 
-// /rag and /poly-lsp: bare reports, on and off switch this session,
+// /rag: bare reports, on and off switch this session,
 // auto and manual the project, unset clears a scope, restart bounces. Each
 // line names the server and the next command.
-func TestRaglitAndPolyLspCommands_StatusOnOffAutoManualUnsetRestart(t *testing.T) {
+func TestRaglitCommands_StatusOnOffAutoManualUnsetRestart(t *testing.T) {
 	t.Setenv("DUN_HOME", t.TempDir())
 	ctx := context.Background()
 	ws := t.TempDir()
 	h, err := harness.Start(ctx, harness.Config{Workspace: ws, Servers: []mcpserver.Server{
 		{ID: mcpserver.ServerDocs, URL: fakeToolServer(t, "search").URL, Timeout: 10},
-		{ID: mcpserver.ServerCode, URL: fakeToolServer(t, "node_query").URL, Timeout: 10},
 	}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer h.Close()
-	for _, id := range []string{"raglit", "poly-lsp"} {
-		slash := map[string]string{"raglit": "rag", "poly-lsp": "lsp"}[id] // the command; the server keeps its id
-		if slash == "" {
-			slash = id
-		}
+	for _, id := range []string{"raglit"} {
+		slash := "rag" // the command; the server keeps its id
 		step := func(action string, want ...string) {
 			t.Helper()
 			out := runServerCmd(ctx, h, id, action)
@@ -106,17 +102,13 @@ func TestRaglitAndPolyLspCommands_StatusOnOffAutoManualUnsetRestart(t *testing.T
 		!strings.Contains(out, "/rag excludes ") || !strings.Contains(out, "/rag watch ") {
 		t.Errorf("bare /rag lists its commands:\n%s", out)
 	}
-	// poly-lsp's are its index's excludes (indexcmd.go).
-	if out := runServerCmd(ctx, h, "poly-lsp", ""); !strings.Contains(out, "/lsp exclude ") || !strings.Contains(out, "/lsp include ") {
-		t.Errorf("bare /lsp lists exclude and include:\n%s", out)
-	}
 	l := enginecmd.CommandList(h.Servers(), "")
 	names := map[string]bool{}
 	for _, c := range l.Items {
 		names[c.Name] = true
 	}
-	if !names["rag"] || !names["lsp"] {
-		t.Errorf("both are engine commands: %v", names)
+	if !names["rag"] || names["lsp"] {
+		t.Errorf("rag is an engine command, lsp no longer: %v", names)
 	}
 }
 

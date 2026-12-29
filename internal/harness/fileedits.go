@@ -23,10 +23,8 @@ import (
 // the call, for clients (an ACP bridge's diff content, the TUI). The model is
 // not sent them: its result is the tool's own text, as before. The tools read:
 // dun's own file tools that write (edit, write, delete, move: path, and a
-// move's to) and poly-lsp's node_edit and node_delete (file, or the file of
-// node "<file>#<sym>"). Not read: exec (a command can change any file),
-// node_refactor and node_rename_file (they rewrite files across the
-// workspace that their arguments do not name).
+// move's to). Not read: exec (a command can change any file), and an MCP
+// server's tools.
 // docs/event-protocol.md, "File edits".
 
 const (
@@ -144,27 +142,15 @@ func capCall(edits []FileEdit) []FileEdit {
 // editPaths are the absolute paths a call may change, when its tool is one
 // dun reads (see the top of this file); none for any other call. ft is the
 // session's file toolset (nil when the file tools are off); a relative path
-// is under its root, and a poly-lsp one under the workspace.
+// is under its root.
 func editPaths(ft *filetools.Toolset, workspace, name, args string) []string {
-	var raw []string
-	root := workspace
-	switch {
-	case ft != nil && ft.Handles(name):
-		if !writesFiles(ft, name) {
-			return nil
-		}
-		root = ft.Root()
-		for _, k := range pathKeys(ft, name) {
-			raw = append(raw, argPath(args, k))
-		}
-	case name == "node_edit" || name == "node_delete":
-		p := argPath(args, "file")
-		if p == "" {
-			p, _, _ = strings.Cut(argPath(args, "node"), "#")
-		}
-		raw = append(raw, strings.TrimSpace(p))
-	default:
+	if ft == nil || !ft.Handles(name) || !writesFiles(ft, name) {
 		return nil
+	}
+	var raw []string
+	root := ft.Root()
+	for _, k := range pathKeys(ft, name) {
+		raw = append(raw, argPath(args, k))
 	}
 	var out []string
 	seen := map[string]bool{}

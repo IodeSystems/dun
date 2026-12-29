@@ -231,9 +231,6 @@ func ProcArgs(o TuiOpts, mode string) []string {
 	if o.NoDir {
 		args = append(args, "--no-dir")
 	}
-	if o.Lsp != "" {
-		args = append(args, "--lsp="+o.Lsp)
-	}
 	if o.NoTools {
 		args = append(args, "--no-tools")
 	}

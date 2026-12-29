@@ -113,7 +113,6 @@ const (
 	nudgeClearKept    = "clear-kept"
 	nudgeToolSetDelta = "tool-set-delta"
 	nudgeSkills       = "skills-changed"
-	nudgeIndexFail    = "index-failure"
 	nudgePlanAdvance  = "plan-advance"
 	nudgeConduct      = "conduct"
 	nudgeAgents       = "agents"
@@ -333,8 +332,6 @@ var Nudges = []NudgeDef{
 		Desc: "the tools added, removed or moved", Trigger: "the tool set is rebuilt after the first build"},
 	{Name: nudgeSkills, Where: "skills.go", Fixed: true,
 		Desc: "skills added, gone or edited", Trigger: "the skills dir changed"},
-	{Name: nudgeIndexFail, Where: "indexstate.go", Fixed: true,
-		Desc: "[<server> index] the index failed", Trigger: "a code index failed"},
 	{Name: "restored-agents", Where: "subagent.go", Fixed: true,
 		Desc: "the sub-agents a resume restarted", Trigger: "a resumed session with agents"},
 	{Name: "job-notice", Where: "bgjob.go, jobsctl.go", Fixed: true,

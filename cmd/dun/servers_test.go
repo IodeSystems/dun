@@ -22,19 +22,16 @@ import (
 // --rag=false (force off for this run) must be distinguishable from not passing
 // --rag at all (use whatever /rag auto saved). A plain bool cannot say that.
 func TestTristate_UnsetIsNotFalse(t *testing.T) {
-	var rag, lsp tristate
-	if got := autostartOverrides(rag, lsp); got != nil {
+	var rag tristate
+	if got := autostartOverrides(rag); got != nil {
 		t.Fatalf("nothing passed should override nothing, got %v", got)
 	}
 	if err := rag.Set("false"); err != nil {
 		t.Fatal(err)
 	}
-	got := autostartOverrides(rag, lsp)
-	if v, ok := got[mcpserver.ServerDocs]; !ok || v {
-		t.Fatalf("--rag=false should force docs off, got %v", got)
-	}
-	if _, ok := got[mcpserver.ServerCode]; ok {
-		t.Error("an unset --lsp must not be overridden")
+	got := autostartOverrides(rag)
+	if v, ok := got[mcpserver.ServerDocs]; !ok || v || len(got) != 1 {
+		t.Fatalf("--rag=false should force docs off, and nothing else, got %v", got)
 	}
 	if rag.String() != "false" {
 		t.Errorf("String() must round-trip for procArgs: %q", rag.String())
@@ -48,7 +45,7 @@ func TestServerHint_NamesWhatFailedNotWhatIsOff(t *testing.T) {
 	hint := enginecmd.ServerHint([]harness.ServerState{
 		{ID: "probe", Running: true},
 		{ID: mcpserver.ServerDocs},
-		{ID: mcpserver.ServerCode, Err: "mcp: initialize code: transport closed\nsome-lsp: bad flag"},
+		{ID: "code", Err: "mcp: initialize code: transport closed\nsome-lsp: bad flag"},
 	})
 	if strings.Contains(hint, "probe") {
 		t.Error("a running server should not be in the hint")
@@ -194,9 +191,9 @@ func TestServerListing_ShowsEveryServerNotJustRunningOnes(t *testing.T) {
 	out := serverListing([]harness.ServerState{
 		{ID: "probe", Running: true, Tools: 4},
 		{ID: mcpserver.ServerDocs, Auto: true, Global: "off", Project: "on", From: mcpserver.ScopeProject},
-		{ID: mcpserver.ServerCode, Err: "mcp: initialize code: transport closed\nsome-lsp: bad flag"},
+		{ID: "code", Err: "mcp: initialize code: transport closed\nsome-lsp: bad flag"},
 	})
-	for _, id := range []string{"probe", mcpserver.ServerDocs, mcpserver.ServerCode} {
+	for _, id := range []string{"probe", mcpserver.ServerDocs, "code"} {
 		if !strings.Contains(out, id) {
 			t.Errorf("%s missing from the listing: %q", id, out)
 		}
@@ -287,7 +284,7 @@ func TestRunServerCmd_RestartNamedStartsAStoppedServer(t *testing.T) {
 // An unknown action must not silently do nothing — and now has to advertise
 // restart alongside the rest.
 func TestRunServerCmd_UnknownActionListsRestart(t *testing.T) {
-	if out := runServerCmd(context.Background(), nil, "lsp", "bounce"); !strings.Contains(out, "restart") {
+	if out := runServerCmd(context.Background(), nil, "raglit", "bounce"); !strings.Contains(out, "restart") {
 		t.Errorf("the usage line should offer restart: %q", out)
 	}
 }

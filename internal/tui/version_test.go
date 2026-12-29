@@ -63,7 +63,7 @@ func TestVersion_ModulesAndTools(t *testing.T) {
 		}
 		return []toolState{
 			{Name: "mcpshell", Path: "/b/mcpshell", Version: "v0.12.0", Origin: "release v0.12.0", Pin: "v0.12.0", Release: true},
-			{Name: "poly-lsp-mcp", Path: "/g/poly-lsp-mcp", Version: "v0.4.0", Origin: "go install v0.4.0", Pin: "v0.5.0"},
+			{Name: "notes-mcp", Path: "/g/notes-mcp", Version: "v0.4.0", Origin: "go install v0.4.0", Pin: "v0.5.0"},
 			{Name: "raglit", Missing: true, Pin: "v0.8.0"},
 		}, nil
 	}
@@ -72,7 +72,7 @@ func TestVersion_ModulesAndTools(t *testing.T) {
 	want := strings.Join([]string{
 		"tools:",
 		"  mcpshell v0.12.0 at /b/mcpshell (release); pinned v0.12.0",
-		"  poly-lsp-mcp v0.4.0 at /g/poly-lsp-mcp (go install v0.4.0); pinned v0.5.0 — older than the pin",
+		"  notes-mcp v0.4.0 at /g/notes-mcp (go install v0.4.0); pinned v0.5.0 — older than the pin",
 		"  raglit: not installed; pinned v0.8.0",
 	}, "\n")
 	if got != want {

@@ -1,112 +1,74 @@
 package harness
 
 import (
-	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
 	"time"
-
-	"github.com/iodesystems/dun/internal/mcpserver"
 )
 
-// TestWritePostEditDiagnostics drives one write through the four
-// post-edit diagnostic paths in one flow:
+// TestWritePostEditDiagnostics drives one write through each post-edit
+// diagnostic path:
 //
-//  1. Covered broken: the fake poly-lsp covers the workspace, so a broken
-//     Go file in it gets the server's diagnostics, capped to diagMaxLines.
-//  2. Clean: a clean file in the covered workspace gets no diagnostic line.
-//  3. Uncovered broken: the server is stopped, so fetchDiag returns "" and
-//     cheapDiag (gofmt -e) takes over; a broken Go file gets the parser's
-//     error lines, capped to cheapDiagCap.
-//  4. Time-bounded: a server that hangs past diagTimeout yields no
-//     diagnostic line; the write result is unchanged and the file is on disk.
-//     The file is .rs so cheapDiag has no check for it — the LSP is the
-//     only check, and it times out.
+//  1. Broken: cheapDiag (gofmt -e) reports a broken Go file's parse error;
+//     the file is on disk (the write landed before the check).
+//  2. Clean: a clean file gets no diagnostic line.
+//  3. Time-bounded: a gofmt that hangs past diagTimeout yields no line; the
+//     file is on disk.
+//
+// Not parallel: case 3 swaps diagTimeout and cheapDiagLookPath.
 func TestWritePostEditDiagnostics(t *testing.T) {
-	h, ws := fetchDiagHarness(t)
-
-	// 1. Covered broken: the server's diagnostics, capped.
-	brokenContent := "package x\n// ERR: one\n// ERR: two\nfunc f() {\n}\n"
-	out := dispatchCall(t, h, "w1", "write", map[string]any{"path": "broken.go", "content": brokenContent})
-	if !strings.Contains(out, "diagnostics:") {
-		t.Fatalf("covered broken: no diagnostics block:\n%q", out)
+	if _, err := exec.LookPath("gofmt"); err != nil {
+		t.Skipf("gofmt not installed: %v", err)
 	}
-	if !strings.Contains(out, ":2: one") {
-		t.Errorf("covered broken: missing first diagnostic line:\n%q", out)
+	h, ws := harness(t)
+
+	// 1. Broken: gofmt -e reports the missing brace.
+	out := dispatchCall(t, h, "w1", "write", map[string]any{"path": "broken.go", "content": "package x\nfunc f() {\n"})
+	if !strings.Contains(out, "diagnostics:") {
+		t.Errorf("broken: no diagnostics block:\n%q", out)
+	}
+	if _, err := os.Stat(filepath.Join(ws, "broken.go")); err != nil {
+		t.Errorf("broken: file not on disk: %v", err)
 	}
 
 	// 2. Clean: no diagnostic line.
-	cleanContent := "package x\nfunc ok() {}\n"
-	out2 := dispatchCall(t, h, "w2", "write", map[string]any{"path": "clean.go", "content": cleanContent})
-	if strings.Contains(out2, "diagnostics:") {
-		t.Errorf("clean: unexpected diagnostics:\n%q", out2)
+	out = dispatchCall(t, h, "w2", "write", map[string]any{"path": "clean.go", "content": "package x\n\nfunc ok() {}\n"})
+	if strings.Contains(out, "diagnostics:") {
+		t.Errorf("clean: unexpected diagnostics:\n%q", out)
 	}
 
-	// 3. Uncovered broken: stop the server so fetchDiag returns "";
-	//    cheapDiag (gofmt -e) reports the syntax error.
-	if err := h.StopServer(mcpserver.ServerCode); err != nil {
+	// 3. Time-bounded: the check hangs until diagTimeout kills it.
+	hang := filepath.Join(t.TempDir(), "gofmt")
+	if err := writeExec(hang, []byte("#!/bin/sh\nexec tail -f /dev/null\n")); err != nil {
 		t.Fatal(err)
 	}
-	brokenGo := "package x\nfunc f() {\n" // missing closing brace: gofmt -e reports it
-	out3 := dispatchCall(t, h, "w3", "write", map[string]any{"path": "broken3.go", "content": brokenGo})
-	if !strings.Contains(out3, "diagnostics:") {
-		t.Errorf("uncovered broken (go): no diagnostics block:\n%q", out3)
-	}
-	// The file is on disk (the write landed before the check).
-	if _, err := os.Stat(filepath.Join(ws, "broken3.go")); err != nil {
-		t.Errorf("uncovered broken (go): file not on disk: %v", err)
-	}
-
-	// 4. Time-bounded: a server that sleeps past the bound yields no line.
-	//    The file is .rs so cheapDiag has no check for it; the LSP is the
-	//    only check, and it times out.
-	origTimeout := diagTimeout
+	origTimeout, origLook := diagTimeout, cheapDiagLookPath
 	diagTimeout = 100 * time.Millisecond
-	defer func() { diagTimeout = origTimeout }()
-
-	gate, _ := fakeGate(t) // never opened: the LSP hangs past the bound
-	slowLsp, _ := fakeBin(t, "poly-lsp-mcp", "poly-lsp",
-		fakeDiagRootEnv+"="+ws, fakeDiagGateEnv+strings.TrimPrefix(gate, fakeGateEnv))
-	h.srvMu.Lock()
-	h.specs = []mcpserver.Server{{ID: mcpserver.ServerCode, Command: slowLsp, Autostart: true}}
-	h.srvMu.Unlock()
-	if err := h.StartServer(context.Background(), mcpserver.ServerCode); err != nil {
-		t.Fatal(err)
+	cheapDiagLookPath = func(string) (string, error) { return hang, nil }
+	defer func() { diagTimeout, cheapDiagLookPath = origTimeout, origLook }()
+	out = dispatchCall(t, h, "w3", "write", map[string]any{"path": "slow.go", "content": "package x\nfunc f() {\n"})
+	if strings.Contains(out, "diagnostics:") {
+		t.Errorf("time-bounded: unexpected diagnostics:\n%q", out)
 	}
-
-	slowContent := "// ERR: hung\nfn main() { }\n"
-	out4 := dispatchCall(t, h, "w4", "write", map[string]any{"path": "slow.rs", "content": slowContent})
-	if strings.Contains(out4, "diagnostics:") {
-		t.Errorf("time-bounded: unexpected diagnostics:\n%q", out4)
-	}
-	// The write landed: the file is on disk.
-	slowFile := filepath.Join(ws, "slow.rs")
-	if _, err := os.Stat(slowFile); err != nil {
+	if _, err := os.Stat(filepath.Join(ws, "slow.go")); err != nil {
 		t.Errorf("time-bounded: file not on disk: %v", err)
 	}
 }
 
-// diagRecordHarness is fetchDiagHarness with an OnToolEnd capture, so a
-// test can assert what the record — the tool_result event, as dun.jsonl
-// keeps it — carries for one call.
+// diagRecordHarness is a harness with an OnToolEnd capture, so a test can
+// assert what the record — the tool_result event, as dun.jsonl keeps it —
+// carries for one call.
 func diagRecordHarness(t *testing.T) (*Harness, func(callID string) ToolEnd) {
 	t.Helper()
-	ws := t.TempDir()
-	lsp, _ := fakeBin(t, "poly-lsp-mcp", "poly-lsp", fakeDiagRootEnv+"="+ws)
-	srv := []mcpserver.Server{{ID: mcpserver.ServerCode, Command: lsp, Autostart: true}}
 	var mu sync.Mutex
 	ends := map[string]ToolEnd{}
 	h, _ := harness(t, func(c *Config) {
-		c.Servers = srv
-		c.Workspace = ws
 		c.OnToolEnd = func(e ToolEnd) { mu.Lock(); ends[e.CallID] = e; mu.Unlock() }
 	})
-	if err := h.StartServer(context.Background(), mcpserver.ServerCode); err != nil {
-		t.Fatal(err)
-	}
 	return h, func(callID string) ToolEnd {
 		mu.Lock()
 		defer mu.Unlock()
@@ -119,7 +81,7 @@ func diagRecordHarness(t *testing.T) (*Harness, func(callID string) ToolEnd) {
 func TestToolResultEventKeepsAppendedDiagnostics(t *testing.T) {
 	parallel(t)
 	h, endOf := diagRecordHarness(t)
-	broken := "package x\n// ERR: one\nfunc f() {\n}\n"
+	broken := "package x\nfunc f() {\n" // gofmt -e reports the missing brace
 	out := dispatchCall(t, h, "d1", "write", map[string]any{"path": "broken.go", "content": broken})
 	if !strings.Contains(out, "diagnostics:") {
 		t.Fatalf("the model saw no diagnostics:\n%q", out)

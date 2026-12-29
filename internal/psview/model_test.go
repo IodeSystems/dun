@@ -16,8 +16,8 @@ import (
 
 const sesID = "20261021-222836"
 
-// fixture is a reading: one session (engine and shell), the poly-lsp
-// daemon with two roots, an orphan.
+// fixture is a reading: one session (engine and shell), the raglit
+// daemon, an orphan.
 type fixture struct {
 	at   time.Time
 	cpu  map[int]float64
@@ -35,23 +35,19 @@ func (f *fixture) sample() (dundcli.PSView, procps.Snapshot, error) {
 		90:  {PID: 90, PPID: 1, Argv: []string{"dun", "dund", "serve"}, Start: start},
 		100: {PID: 100, PPID: 90, Argv: []string{"dun", "--engine"}, Start: start},
 		101: {PID: 101, PPID: 100, Argv: []string{"bash", "-c", strings.Repeat("make test ", 30)}, Start: start},
-		200: {PID: 200, PPID: 1, Argv: []string{"/usr/bin/poly-lsp-mcp", "daemon", "--daemon-home=/h"}, Start: start},
-		300: {PID: 300, PPID: 1, Argv: []string{"gopls"}, Start: start},
+		200: {PID: 200, PPID: 1, Argv: []string{"/usr/bin/raglit", "daemon"}, Start: start},
+		300: {PID: 300, PPID: 1, Argv: []string{"mcpshell", "mcp"}, Start: start},
 	}}
 	row := func(pid int, group, ses, job string, rss int64, age int64) procps.Row {
 		return procps.Row{PID: pid, PPID: snap.Procs[pid].PPID, Group: group, Session: ses, Job: job,
 			Argv: strings.Join(snap.Procs[pid].Argv, " "), CPU: f.cpu[pid], RSS: rss, ReadBps: 10, WritBps: 20, AgeSec: age}
 	}
-	daemon := row(200, procps.GroupShared, procps.GroupShared, "poly-lsp daemon", 500<<20, 1000)
-	daemon.Roots = []procps.Root{
-		{Root: "/home/u/src/dun", Langs: []string{"go"}, Children: 1, Running: 1, IdleSec: 4, Files: 900, Bytes: 4 << 20, Group: sesID, Session: "1021-2228 dun"},
-		{Root: "/home/u/src/" + strings.Repeat("very-long-tree-name-", 6), Langs: []string{"typescript"}, IdleSec: -1, Files: -1, Group: procps.GroupNone, Session: procps.GroupNone},
-	}
+	daemon := row(200, procps.GroupShared, procps.GroupShared, "raglit daemon", 500<<20, 1000)
 	rows := []procps.Row{
 		row(100, sesID, "1021-2228 dun", "engine", 100<<20, 300),
 		row(101, sesID, "1021-2228 dun", "shell › bash -c "+strings.Repeat("make test ", 30), 10<<20, 100),
 		daemon,
-		row(300, procps.GroupNone, procps.GroupNone, "gopls (orphan) /home/u/src/"+strings.Repeat("x", 80), 50<<20, 5000),
+		row(300, procps.GroupNone, procps.GroupNone, "orphaned shell (mcpshell) /home/u/src/"+strings.Repeat("x", 80), 50<<20, 5000),
 	}
 	var kept []procps.Row
 	for _, r := range rows {
@@ -69,9 +65,8 @@ func (f *fixture) sample() (dundcli.PSView, procps.Snapshot, error) {
 
 // calls records the stubbed actions.
 type calls struct {
-	kills    []string
-	stops    []string
-	restarts [][]string
+	kills []string
+	stops []string
 }
 
 func setup(t *testing.T) (*model, *fixture, *calls) {
@@ -87,8 +82,7 @@ func setup(t *testing.T) (*model, *fixture, *calls) {
 			c.kills = append(c.kills, s+" "+strconv.Itoa(pid))
 			return nil
 		},
-		Stop:    func(id string) error { c.stops = append(c.stops, id); return nil },
-		Restart: func(argv []string) error { c.restarts = append(c.restarts, argv); return nil },
+		Stop: func(id string) error { c.stops = append(c.stops, id); return nil },
 	}
 	m := newModel(f.sample, act, 2*time.Second, func(int) string { return "/home/u/src/dun" })
 	m.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
@@ -253,35 +247,6 @@ func TestKillConfirm(t *testing.T) {
 	press(m, "k")
 	if m.ask != nil || !m.statusErr {
 		t.Error("k on a header asked")
-	}
-}
-
-func TestRestartConfirm(t *testing.T) {
-	m, _, c := setup(t)
-	selectPID(t, m, 101)
-	press(m, "r")
-	if m.ask != nil || !m.statusErr {
-		t.Fatal("r on another row asked to restart")
-	}
-	selectPID(t, m, 200)
-	if !strings.Contains(m.render(), "r restart") {
-		t.Error("the daemon row's hints do not offer r")
-	}
-	press(m, "r")
-	if m.ask == nil || !strings.Contains(m.ask.prompt, "daemon --restart") {
-		t.Fatal("r on the daemon asked nothing")
-	}
-	press(m, "esc")
-	if m.ask != nil || len(c.restarts) != 0 {
-		t.Fatal("esc did not cancel")
-	}
-	press(m, "r")
-	run(t, m, press(m, "y"))
-	if len(c.restarts) != 1 || c.restarts[0][0] != "/usr/bin/poly-lsp-mcp" {
-		t.Fatalf("restarts %v", c.restarts)
-	}
-	if !strings.Contains(m.status, "restarted") {
-		t.Errorf("status %q", m.status)
 	}
 }
 

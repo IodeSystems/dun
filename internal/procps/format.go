@@ -71,8 +71,8 @@ const (
 	// maxJob caps the JOB column when the terminal is wider (or unknown):
 	// past it the other columns drift too far from the name to read across.
 	maxJob = 64
-	// maxRootJob is the same for a daemon's root lines, which say more.
-	maxRootJob = 110
+	// maxIndexJob is the same for a daemon's index lines, which say more.
+	maxIndexJob = 110
 )
 
 // Table is the groups as aligned text, width columns wide at most (0: no
@@ -88,7 +88,7 @@ func Table(gs []Group, width int) string {
 }
 
 // Block is a part of the table: a process's lines (its own, then its
-// roots, indexes and notes; PID set), a group's total line (PID 0, Group
+// indexes and notes; PID set), a group's total line (PID 0, Group
 // set) or the blank line between two groups (PID 0, Group empty).
 type Block struct {
 	PID   int
@@ -101,25 +101,20 @@ type Block struct {
 func TableBlocks(gs []Group, width int) (string, []Block) {
 	wSes := len("SESSION")
 	wJob := len("JOB")
-	wRoot := 0
+	wIndex := 0
 	for _, g := range gs {
 		wSes = max(wSes, runeLen(g.Session))
 		for _, r := range g.Rows {
 			wJob = max(wJob, runeLen(r.Job))
-			names := RootNames(r.Roots)
-			for i, root := range r.Roots {
-				wSes = max(wSes, runeLen(root.Session))
-				wRoot = max(wRoot, runeLen("  "+RootLine(root, names[i])))
-			}
 			for _, l := range RagLines(r) {
 				wSes = max(wSes, runeLen(l[0]))
-				wRoot = max(wRoot, runeLen(l[1]))
+				wIndex = max(wIndex, runeLen(l[1]))
 			}
 		}
 		wJob = max(wJob, runeLen(totalLabel(g)))
 	}
 	wSes = min(wSes, maxSession)
-	wJob = max(min(wJob, maxJob), min(wRoot, maxRootJob))
+	wJob = max(min(wJob, maxJob), min(wIndex, maxIndexJob))
 	if width > 0 {
 		fixed := wPID + wSes + wCPU + wMEM + wIO + wAGE + 6*gap
 		wJob = max(minJob, min(wJob, width-fixed))
@@ -150,18 +145,10 @@ func TableBlocks(gs []Group, width int) (string, []Block) {
 		}
 		for _, r := range g.Rows {
 			line(fmt.Sprint(r.PID), g.Session, r.Job, CPUText(r.CPU), Size(float64(r.RSS)), IOText(r.ReadBps, r.WritBps), Age(r.AgeSec))
-			names := RootNames(r.Roots)
-			for i, root := range r.Roots {
-				line("", root.Session, "  "+RootLine(root, names[i]), "", "", "", "")
-			}
 			for _, l := range RagLines(r) {
 				line("", l[0], l[1], "", "", "", "")
 			}
-			notes := r.RagNote
-			if r.RootsErr != "" {
-				notes = append([]string{r.RootsErr}, notes...)
-			}
-			for _, n := range notes {
+			for _, n := range r.RagNote {
 				msg := "  " + n
 				if width > 0 {
 					msg = "\x1b[2m" + Fit(msg, width) + "\x1b[0m"
@@ -246,7 +233,7 @@ func Fit(s string, n int) string {
 	return string(r[:n-1]) + "…"
 }
 
-// FitJob is Fit, except a path in the job (an LSP's root) loses its
+// FitJob is Fit, except a path at the end of the job loses its
 // middle, not its end: the end names the tree.
 func FitJob(s string, n int) string {
 	r := []rune(s)

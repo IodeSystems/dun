@@ -11,10 +11,11 @@ import (
 
 func boolp(b bool) *bool { return &b }
 
-// poly-lsp is keyed on the workspace, raglit is not.
+// raglit's bundled server is not keyed on the workspace; a spec that names
+// it is.
 func TestWorkspaceKeyed_Builtins(t *testing.T) {
-	if !workspaceKeyed(Spec{ID: ServerCode}) || workspaceKeyed(Spec{ID: ServerDocs}) {
-		t.Error("poly-lsp keyed, raglit not")
+	if workspaceKeyed(Spec{ID: ServerDocs}) || !workspaceKeyed(Spec{ID: "x", Args: []string{"--root", "{{workspace}}"}}) {
+		t.Error("raglit not keyed, an arg naming the workspace keyed")
 	}
 	if !workspaceKeyed(Spec{ID: "x", Env: []string{"ROOT={{workspace}}"}}) {
 		t.Error("an env naming the workspace")
@@ -264,12 +265,12 @@ func TestResolve_Instance(t *testing.T) {
 		t.Fatalf("session: %q %+v", s.Instance, s.Scopes)
 	}
 	all := get(nil)
-	for id, want := range map[string]string{ServerCode: InstanceWorkspace, ServerDocs: InstanceShared} {
+	for id, want := range map[string]string{ServerStructure: InstanceSession, ServerDocs: InstanceShared} {
 		if s := all[id]; s.Instance != want || s.Scopes.InstanceFrom != "" {
 			t.Errorf("%s: %q from %q, want %q fixed", id, s.Instance, s.Scopes.InstanceFrom, want)
 		}
 	}
-	if _, err := Resolve(dir, dir, "", DefaultServers(dir, ""), map[string]SessionServer{ServerCode: {Instance: InstanceAgent}}, nil); err == nil || !strings.Contains(err.Error(), "fixed") {
+	if _, err := Resolve(dir, dir, "", DefaultServers(dir, ""), map[string]SessionServer{ServerDocs: {Instance: InstanceAgent}}, nil); err == nil || !strings.Contains(err.Error(), "fixed") {
 		t.Errorf("a built-in's instance set: %v", err)
 	}
 	if _, err := NormalizeInstance("thread"); err == nil {

@@ -5,6 +5,8 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+
+	"github.com/iodesystems/dun/internal/enginecmd"
 )
 
 // Bare /rag attach opens every index, searchable; ctrl+g attaches the
@@ -235,34 +237,22 @@ func TestFilePicker_AddTypedPath(t *testing.T) {
 	}
 }
 
-// Bare /lsp is the languages table (USER 2026-10-28): each language's
-// server on or off; ctrl+g switches the row under the filter for every
-// project (on → off → unset).
-func TestLSPPicker_BareLSPOpensTheTable(t *testing.T) {
-	v := newVtui(140, 30)
-	v.event(map[string]any{"type": "ready", "tools": []any{"eval"}})
-	rec := &recWC{}
-	v.m.proc = &dunProc{stdin: rec}
-	v.m = typeStr(v.m, "/lsp")
-	v.m = key(v.m, tea.KeyPressMsg{Code: tea.KeyEnter})
-	if !strings.Contains(rec.String(), `"lsp"`) || v.m.switchesWant != "lsp" {
-		t.Fatalf("not asked: %s", rec.String())
-	}
-	v.event(map[string]any{"type": "switches", "kind": "lsp", "slash": "lsp", "items": []any{
-		map[string]any{"name": "go", "description": "gopls · found · .go", "source": "builtin", "on": true},
-		map[string]any{"name": "java", "description": "jdtls · found · .java", "source": "user · off by default"},
-	}})
-	got := v.view()
-	for _, want := range []string{"/lsp · 1 of 2 on", "2 languages", "● go", "○ java", "gopls · found"} {
-		if !strings.Contains(got, want) {
-			t.Errorf("lacks %q:\n%s", want, got)
+// /lsp and /poly-lsp went with poly-lsp-mcp: the TUI says so and sends
+// nothing.
+func TestLSP_SaysItWasRemoved(t *testing.T) {
+	for _, line := range []string{"/lsp", "/poly-lsp on"} {
+		v := newVtui(140, 30)
+		v.event(map[string]any{"type": "ready", "tools": []any{"eval"}})
+		rec := &recWC{}
+		v.m.proc = &dunProc{stdin: rec}
+		v.m = typeStr(v.m, line)
+		v.m = key(v.m, tea.KeyPressMsg{Code: tea.KeyEnter})
+		if rec.Len() != 0 {
+			t.Errorf("%s sent %s", line, rec.String())
 		}
-	}
-	v.m = typeStr(v.m, "go")
-	rec.Reset()
-	v.m = key(v.m, tea.KeyPressMsg{Code: 'g', Mod: tea.ModCtrl})
-	if !strings.Contains(rec.String(), "lsp on go --global") {
-		t.Errorf("sent %s", rec.String())
+		if got := stripANSI(convoText(v.m)); !strings.Contains(got, enginecmd.LSPRemoved) {
+			t.Errorf("%s: no removal line:\n%s", line, got)
+		}
 	}
 }
 

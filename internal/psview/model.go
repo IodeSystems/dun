@@ -29,8 +29,6 @@ type itemKind int
 const (
 	kGroup    itemKind = iota // a session's header: fold, totals
 	kProc                     // a process
-	kRoot                     // a root the poly-lsp daemon holds
-	kRootErr                  // why the daemon's roots are missing
 	kRagEmbed                 // the embed backend of retrieval in a process (dund)
 	kRag                      // an active index of retrieval in a process
 	kRagIdle                  // the idle indexes, folded into one line
@@ -41,9 +39,7 @@ const (
 type item struct {
 	kind  itemKind
 	group *procps.Group
-	row   *procps.Row // kProc, kRoot, kRootErr: the process (the daemon for a root)
-	root  procps.Root
-	name  string // kRoot: the root's short name
+	row   *procps.Row // kProc and a row's lines: the process
 	rag   procps.RagIndex
 	note  string
 }
@@ -345,13 +341,6 @@ func (m *model) items() []item {
 		for ri := range g.Rows {
 			r := &g.Rows[ri]
 			out = append(out, item{kind: kProc, group: g, row: r})
-			names := procps.RootNames(r.Roots)
-			for i, root := range r.Roots {
-				out = append(out, item{kind: kRoot, group: g, row: r, root: root, name: names[i]})
-			}
-			if r.RootsErr != "" {
-				out = append(out, item{kind: kRootErr, group: g, row: r})
-			}
 			for ni := range r.RagNote {
 				out = append(out, item{kind: kRagNote, group: g, row: r, note: r.RagNote[ni]})
 			}
@@ -580,32 +569,6 @@ func (m *model) key(k string) tea.Cmd {
 				}
 			},
 		}
-	case "r":
-		it, ok := m.selected()
-		if !ok || it.kind != kProc || !isPolyDaemon(*it.row) {
-			m.say("r restarts the poly-lsp daemon: select its row", true)
-			return nil
-		}
-		var argv []string
-		if p := m.snap.Procs[it.row.PID]; p != nil {
-			argv = p.Argv
-		}
-		act := m.act.Restart
-		m.ask = &confirm{
-			prompt: "restart the poly-lsp daemon (poly-lsp-mcp daemon --restart)?",
-			yes: func() tea.Cmd {
-				m.say("restarting the poly-lsp daemon…", false)
-				return func() tea.Msg {
-					if act == nil {
-						return actionMsg{text: "restart", err: fmt.Errorf("not available")}
-					}
-					if err := act(argv); err != nil {
-						return actionMsg{text: "restart the poly-lsp daemon", err: err}
-					}
-					return actionMsg{text: "restarted the poly-lsp daemon"}
-				}
-			},
-		}
 	case "o":
 		id, ok := m.sessionOf()
 		if !ok {
@@ -664,10 +627,6 @@ func (m *model) sessionOf() (string, bool) {
 }
 
 func (m *model) say(s string, isErr bool) { m.status, m.statusErr = s, isErr }
-
-func isPolyDaemon(r procps.Row) bool {
-	return r.Group == procps.GroupShared && r.Job == "poly-lsp daemon"
-}
 
 func abs(n int) int {
 	if n < 0 {

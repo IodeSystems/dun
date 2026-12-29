@@ -72,9 +72,6 @@ func McpInfo(in McpInfoIn) string {
 			f = append(f, fact(est+numfmt.TokN(cost[st.ID])+" tokens"))
 		}
 		if st.Running && st.Setup != nil {
-			if n := len(st.Setup.MissingLSPs()); n > 0 {
-				f = append(f, fact(textfmt.Plural(n, "language server")+" missing")) // /lsp lists them
-			}
 			if st.Setup.CapabilityOff(harness.CapSemantic) {
 				f = append(f, fact("semantic search off")) // /rag says why, /rag setup turns it on
 			}

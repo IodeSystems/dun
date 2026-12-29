@@ -51,10 +51,6 @@ type statusSection struct {
 	more         []string
 }
 
-// builtinServer are the servers that come with dun and are not optional
-// extensions: they are on the servers row even though they have a switch.
-var builtinServer = map[string]bool{"poly-lsp": true}
-
 // contextHeavy is the share of the model's window, loaded before the person
 // types, from which the context row is orange: past it, most of the window
 // is gone before the conversation starts.
@@ -170,10 +166,6 @@ func (m tuiModel) toolsValue(w int) string {
 			trouble = append(trouble, st.ID+StDim.Render(" not installed"))
 		case st.Err != "":
 			trouble = append(trouble, st.ID+" "+StErr.Render("did not start"))
-		case st.Running && st.Index == harness.IndexBuilding:
-			trouble = append(trouble, st.ID+StDim.Render(" indexing"+m.indexingFor(st.ID)))
-		case st.Running && st.Index == harness.IndexFailed:
-			trouble = append(trouble, st.ID+" "+StErr.Render("index failed"))
 		}
 	}
 	sep := StDim.Render(" · ")
@@ -235,7 +227,7 @@ func (m *tuiModel) noteServerOrder() {
 
 // isExtension is a server the extensions row is for: one with a switch
 // (/rag) that is not a built-in server.
-func isExtension(st harness.ServerState) bool { return st.Slash != "" && !builtinServer[st.ID] }
+func isExtension(st harness.ServerState) bool { return st.Slash != "" }
 
 // startedFor is " 12s": how long a starting server has been at it, on this
 // clock (noteStarting), or "…" when the TUI has not seen it start.

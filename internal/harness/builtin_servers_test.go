@@ -1,6 +1,6 @@
 package harness
 
-// What dun does with raglit and poly-lsp-mcp, pinned end to end through the
+// What dun does with raglit, pinned end to end through the
 // harness: the server is started by its id, and what dun asks of it (the CLI
 // runs, the tool calls, the env it is started with) is read back from the fake
 // (fakebin_test.go). These pass unchanged however that wiring is expressed.

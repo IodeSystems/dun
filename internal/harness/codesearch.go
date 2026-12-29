@@ -33,7 +33,7 @@ import (
 // On by default, with no /rag on; DUN_CODE_SEARCH=0 turns it off (the
 // Harbor adapter does). dund down: the session says once that search is
 // degraded, and the model has what a session without it has (exec with
-// grep, poly-lsp-mcp's node_query).
+// grep, the file tools).
 
 // codeLink is a session's way to the code and docs indexes. One per root
 // harness; a child uses its parent's.
@@ -165,7 +165,7 @@ func (l *codeLink) indexOnce(root string, first []string) {
 
 // codeDegraded is what the session says once when dund cannot be reached.
 const codeDegraded = "code search: dund is not reachable — search of this project's code and docs is degraded: " +
-	"find code with exec (grep) or node_query instead; it comes back when dund does"
+	"find code with exec (grep) and file reads instead; it comes back when dund does"
 
 func (l *codeLink) down() {
 	l.mu.Lock()

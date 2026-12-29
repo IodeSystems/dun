@@ -14,7 +14,7 @@ func TestSplashHints_RowsAtWideAndNarrow(t *testing.T) {
 	v.event(costEvent(false, 32000))
 	s := splashText(v)
 	for _, want := range []string{"model       chat-standard on work · /model\n",
-		"tools       1 (7.3k) · poly-lsp starting 2s · /mcp info\n", "extensions  0 of 1 on · /ext info\n",
+		"tools       1 (7.3k) · structure starting 2s · /mcp info\n", "extensions  0 of 1 on · /ext info\n",
 		"rules       AGENTS.md, docs/rules.md · /rules\n", "(of 32k, 42%) · /context config\n"} {
 		if !strings.Contains(s, want) {
 			t.Errorf("110: lacks %q:\n%s", want, s)

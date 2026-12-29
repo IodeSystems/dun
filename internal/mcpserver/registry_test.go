@@ -16,15 +16,13 @@ func TestRegistry_Overlay(t *testing.T) {
 	ix, err := dunreg.Parse([]byte(`{"schema": 1, "published": "2026-10-26T10:00:00Z",
 	 "extensions": [
 	  {"id": "raglit", "version": "1.2.0", "dun": ">=0.1.3", "tools": "~0.2.1",
-	   "manifest": {"id": "raglit", "description": "from the registry", "server": {"command": "raglit", "args": ["serve", "--new-flag"]}}},
-	  {"id": "poly-lsp", "version": "1.0.0", "dun": ">=0.1.3", "tools": "^9.0.0",
-	   "manifest": {"id": "poly-lsp", "server": {"command": "poly-lsp-mcp"}}}],
+	   "manifest": {"id": "raglit", "description": "from the registry", "server": {"command": "raglit", "args": ["serve", "--new-flag"]}}}],
 	 "presets": [{"id": "only", "version": "1.0.0", "dun": ">=0.1.3", "description": "the one", "command": "npx", "args": ["x"]}]}`))
 	if err != nil {
 		t.Fatal(err)
 	}
 	old := toolVersion
-	toolVersion = func(cmd string) string { return map[string]string{"raglit": "v0.2.4", "poly-lsp-mcp": "v0.2.0"}[cmd] }
+	toolVersion = func(cmd string) string { return map[string]string{"raglit": "v0.2.4"}[cmd] }
 	t.Cleanup(func() { toolVersion = old; UseRegistry(nil, "") })
 
 	UseRegistry(ix, "v0.1.3")
@@ -35,10 +33,7 @@ func TestRegistry_Overlay(t *testing.T) {
 	if r := byID["raglit"]; r.Source != ExtRegistry || r.Description != "from the registry" || !strings.Contains(r.Path, "raglit 1.2.0") {
 		t.Errorf("raglit: %+v", r)
 	}
-	if p := byID["poly-lsp"]; p.Source != ExtBundled {
-		t.Errorf("poly-lsp v0.2.0 is not ^9.0.0, yet: %+v", p)
-	}
-	if s := DefaultServers("/ws", "")[1]; s.ID != ServerDocs || strings.Join(s.Args, " ") != "serve --new-flag" {
+	if s := DefaultServers("/ws", "")[0]; s.ID != ServerDocs || strings.Join(s.Args, " ") != "serve --new-flag" {
 		t.Errorf("raglit's server is not the registry's: %+v", s)
 	}
 	if ps := Presets(); len(ps) != 1 || ps[0].ID != "only" {

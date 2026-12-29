@@ -60,8 +60,8 @@ const liveGrace = time.Hour
 // .dun/skills/, and an edit to those is work.
 var artifactPaths = []string{
 	".dun/agents_read", ".dun/dun.local.json", ".dun/.gitignore", ".dun/worktrees/",
-	// poly-lsp-mcp's index cache as an old build (before v0.1.0) wrote it;
-	// a current one keeps it in the user cache dir (polycache.go).
+	// poly-lsp-mcp's index cache as a build before its v0.1.0 wrote it
+	// (dun ran poly-lsp-mcp until 2026-12-28).
 	".poly-lsp-mcp/",
 }
 

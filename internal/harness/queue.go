@@ -211,7 +211,7 @@ func (h *Harness) userWaiting() <-chan struct{} {
 }
 
 // Aside hands the model context about the session itself — today, that the tool
-// set changed under it (/rag on, /lsp off).
+// set changed under it (/rag on, /mcp off).
 //
 // It rides the same buffer as Notify and Say, and differs in exactly one way:
 // it will never CAUSE a turn. The three ways it can reach the model, cheapest
@@ -496,25 +496,11 @@ func (h *Harness) noteServerNotification(n mcpmgr.Notification) {
 	if n.Method != "notifications/message" {
 		return
 	}
-	// An index report is the server's state, not news for the model: dun
-	// acts on it and says what it did (indexstate.go).
-	if in, ok := parseIndexNote(n.Params); ok {
-		h.noteIndex(n.ServerID, in)
-		return
-	}
-	// So is an install-hint report: kept, and said once, quietly.
+	// A setup report is the server's state, not news for the model: kept,
+	// and said once, quietly (ragsetup.go).
 	if rep, ok := parseSetupNote(n.Params); ok {
 		if line := h.noteSetup(n.ServerID, rep); line != "" && h.cfg.OnServerSetup != nil {
 			h.cfg.OnServerSetup(n.ServerID, line)
-		}
-		return
-	}
-	// A server's daemon upgrading, upgraded or failing (poly-lsp-mcp/daemon)
-	// is for the person, one quiet line, not the model: it changes nothing
-	// the model can act on.
-	if msg, ok := parseDaemonNote(n.Params); ok {
-		if h.cfg.OnServerSetup != nil {
-			h.cfg.OnServerSetup(n.ServerID, msg)
 		}
 		return
 	}

@@ -232,7 +232,7 @@ func toolSwitchLine(h *harness.Harness, id, tool, verb string, flags []string) s
 // fromWord names a deciding scope.
 func fromWord(from string) string {
 	if from == "flag" {
-		return "--rag/--lsp flag (this run)"
+		return "--rag flag (this run)"
 	}
 	return from
 }

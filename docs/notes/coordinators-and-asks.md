@@ -93,9 +93,9 @@ Example. Coordinator A wants a step of coordinator B's ask reworded.
 - The person outranks any owner: they can open and message any agent.
   Its owner is told.
 - A spawned session costs one engine, 27.6 MB PSS (20.2 MB private),
-  plus a `structure` server, 17.3 MB PSS (12.2 MB private), and a
-  poly-lsp proxy when it is on (docs/notes/inc6-ischild.md "MCP per
-  child, measured"). Accepted for one kind.
+  plus a `structure` server, 17.3 MB PSS (12.2 MB private), when it is on
+  (docs/notes/inc6-ischild.md "MCP per child, measured"). Accepted for
+  one kind.
 
 **Coordinator.** A root session: one no agent launched. Several may run
 at once.
@@ -423,8 +423,8 @@ rollback proven at each. Estimates are non-test lines.
   check. The cascade: interrupt does not; prune, archive (CLI and the
   desk's Close…) and dund's forget do, children first, the confirmation
   listing them; a kept child keeps its parent. MCP: shared, tree, agent;
-  `session` reads as tree; poly-lsp's workspace instance is keyed by spec
-  and tree; structure stays per session. Deleted: the brief's in-process
+  `session` reads as tree; poly-lsp's workspace instance was keyed by spec
+  and tree (poly-lsp-mcp removed since); structure stays per session. Deleted: the brief's in-process
   start (agentRunBrief's; an artifact chat keeps it as artifactRunBrief
   until 6e), spawnStartTimeout and the start timer, queuePoll, the
   queue's poller, Waits.QueuePoll. Not done here, by design: the engine's
@@ -474,18 +474,18 @@ only parent link. A legacy `S.n` is read by one loader. No registry record
 is written for one, so a rollback to an older dund still works.
 
 **MCP.** Instance values: shared, tree, agent. A stored `session` reads as
-`tree`. `workspace` exists in code (`mcpserver.InstanceWorkspace`, poly-lsp's
-fixed instance) and not in docs/mcp-and-tools.md's switch. The `structure`
+`tree`. No built-in is workspace-keyed: poly-lsp-mcp, whose fixed
+`workspace` instance it was, is removed (2026-12-28). The `structure`
 built-in stays per session: it checks that session's plan file.
 
 **Memory.** No FreeOSMemory, no GOGC change. Measured per spawned child
 (inc6-ischild.md "MCP per child, measured"): the engine 20.2 MB private,
 27.6 MB PSS; `structure` 12.2 MB private, 17.3 MB PSS (the review's ~12 MB
-per `session` server); the poly-lsp proxy 15.9 MB private, 26.5 MB PSS when
-on. An in-process child costs 2.6 MB PSS. Keying by tree saves the proxy,
-not structure. After 6c a brief's child is ~30 MB private, ~44 MB PSS
-(engine and structure), the tree's one proxy in dund (inc6-ischild.md
-"After 6c").
+per `session` server). An in-process child costs 2.6 MB PSS. Keying by
+tree saves a workspace-keyed server's process, not structure's. After 6c a
+brief's child is ~30 MB private, ~44 MB PSS (engine and structure;
+inc6-ischild.md "After 6c"). The poly-lsp proxy (15.9 MB private, 26.5 MB
+PSS a session) went with poly-lsp-mcp (2026-12-28).
 
 ### Open items from the review
 
@@ -501,8 +501,8 @@ not structure. After 6c a brief's child is ~30 MB private, ~44 MB PSS
   Fixed in 6b: sessions.md says may-spawn is a grant; "one level" is the
   in-process sub-agent's only.
 - **The `workspace` instance is undocumented.** docs/mcp-and-tools.md lists
-  shared, session and agent; the code has `workspace` (poly-lsp's). Fix
-  in 6c with the tree value.
+  shared, session and agent; the code has `workspace` (poly-lsp's). Fixed
+  in 6c with the tree value; gone with poly-lsp-mcp (2026-12-28).
 - **proto.ChildSession duplicated harness.ChildSessionID.** Fixed in 6a:
   proto's ChildSession builds `<parent>.<n>`, ParseChildSession reads it;
   the harness's pair and the gateway's `childOf` are gone.

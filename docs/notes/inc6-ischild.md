@@ -152,11 +152,12 @@ no process of their own. Now each child is a session:
 |---|---|---|
 | engine | 17.7-18.0 MB | 25.7-26.1 MB |
 | structure | 12.3-13.4 MB | 17.7-18.8 MB |
-| poly-lsp proxy | 0 (one in dund for the tree: 15.4 MB private, 31.5 MB PSS) | 0 |
 
 A brief's child costs ~30 MB private, ~44 MB PSS, against ~4.5 MB private
-in-process. Keyed by tree it saves the proxy: as a plan owner in a folder
-of its own (keyed apart by its spec) it was ~46 MB private with its proxy.
+in-process. The poly-lsp proxy, then one in dund for the tree (15.4 MB
+private, 31.5 MB PSS), is gone with poly-lsp-mcp (2026-12-28,
+decisions.md "poly-lsp-mcp removed"); the readings above keep its rows as
+measured.
 
 ## Inventory
 

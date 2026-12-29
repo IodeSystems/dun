@@ -7,7 +7,7 @@ like "done"; a dun is also a workhorse. Module: `github.com/iodesystems/dun`.
 Other docs: `product.md` (what dun is for; read it first), `README.md` (use), `decisions.md` (why the code is the way it is),
 `ui-decisions.md` (TUI rules), `surfacing.md` (proactive retrieval),
 `event-protocol.md` (engine wire format), `mid-turn-messages.md`,
-`tui-architecture.md`, `node_query.md` (tool cheat sheet),
+`tui-architecture.md`,
 `sessions-and-dund.md`, `session-events.md`, `providers-and-cost.md`, `mcp-and-tools.md`,
 `memory.md`, `scheduling.md`, `acp.md` (editors over ACP), `sessions.md` (sessions, the plan, sub-agents),
 `nudges.md` (every cue dun injects, and its config).
@@ -18,14 +18,14 @@ Other docs: `product.md` (what dun is for; read it first), `README.md` (use), `d
   context shaping and compaction, the proactive-retrieval hook, validation,
   token accounting. It owns table stakes, not orchestration. dun is the
   orchestration.
-- **poly-lsp-mcp**: semantic code. `node_query` (navigate, call graph),
-  `node_read`, `node_edit` (rename and refactor, diagnostics on edit). Uses
-  gopls, tsserver, pylsp and tree-sitter.
 - **raglit**: knowledge. `search` and `ingest`, plus proactive suggestions.
 
 dun adds what none of them has: the TUI, the session service, the worktree and
 Docker lifecycle, the `exec` tool, sub-agents, and system-prompt
-composition. The tool composition itself is small: `mcpToolDefs` and
+composition. Code navigation is the model's own: `exec` (grep, rg) and the
+file tools, and dund's `search`; poly-lsp-mcp (semantic code over LSPs) was
+removed on 2026-12-28 for its CPU and latency (decisions.md, "poly-lsp-mcp
+removed"). The tool composition itself is small: `mcpToolDefs` and
 `mcpDispatcher` (`internal/harness/mcp.go`) merge the servers' tools into one agentkit session.
 
 ## Architecture
@@ -41,7 +41,7 @@ engine: `dun --engine` — one process per session (internal/harness/harness.go)
    ├─ agentkit Session + LLM client (any OpenAI-compatible endpoint)
    ├─ git worktree of the repo (isolated mutable surface; opt out: --no-worktree)
    ├─ mcpmgr spawns tool servers on the host over stdio JSON-RPC:
-   │     poly-lsp-mcp · raglit serve · user-added
+   │     raglit serve · dun mcp structure · user-added
    ├─ exec tool: on the host, or in a Docker container when docker is on
    └─ end: the repo's own shipping rules (dun has no ship tool)
 ```
@@ -74,7 +74,6 @@ engine: `dun --engine` — one process per session (internal/harness/harness.go)
 
 ## The gap it fills
 
-None of the composed tools runs arbitrary commands: poly-lsp gives
-diagnostics only. A coding agent must build,
+None of the composed tools runs arbitrary commands. A coding agent must build,
 test and use git. dun's `exec` tool is that command runner. Docker and the
 worktree make it safe to give the model.

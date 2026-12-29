@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/iodesystems/agentkit/agent"
 	"github.com/iodesystems/dun/internal/mcpserver"
@@ -134,8 +135,18 @@ func TestRagSetup_LineNamesBoth(t *testing.T) {
 	b, _ := json.Marshal(fakeRagData("off"))
 	_ = json.Unmarshal(b, &r)
 	want := "rag: semantic search and scanned pages and photos are off — /rag setup picks the models from your providers"
-	if got := SetupLine(r, "rag"); got != want {
+	if got := CapabilityLine(r, "rag"); got != want {
 		t.Errorf("got %q\nwant %q", got, want)
+	}
+}
+
+// noLine fails if a setup line is said within a short window.
+func noLine(t *testing.T, lines chan string) {
+	t.Helper()
+	select {
+	case l := <-lines:
+		t.Errorf("said %q", l)
+	case <-time.After(300 * time.Millisecond): // testlint:timer a window: nothing happens within it
 	}
 }
 

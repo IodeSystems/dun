@@ -988,7 +988,7 @@ func (m tuiModel) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		redraw = m.turnClearing() || redraw
 		// A server still starting: the live splash counts its seconds. The
 		// row changes in place; refresh only when its words did.
-		if i := m.liveSplashAt(); len(m.srvSince)+len(m.idxSince) > 0 && i >= 0 &&
+		if i := m.liveSplashAt(); len(m.srvSince) > 0 && i >= 0 &&
 			m.splashView(m.splashW()) != m.convo[i].collapsed {
 			redraw = true
 		}

@@ -3,31 +3,6 @@
   "version": "",
   "published": "",
   "artifacts": {
-    "poly-lsp-mcp": {
-      "version": "v0.5.5",
-      "files": {
-        "darwin_amd64": {
-          "url": "https://github.com/IodeSystems/poly-lsp-mcp/releases/download/v0.5.5/poly-lsp-mcp_darwin_amd64.tar.gz",
-          "sha256": "3ab36184fc0aebd1a1c177c15eba9867834a72a00e650a21ea92d106d597ccc7",
-          "size": 20449030
-        },
-        "darwin_arm64": {
-          "url": "https://github.com/IodeSystems/poly-lsp-mcp/releases/download/v0.5.5/poly-lsp-mcp_darwin_arm64.tar.gz",
-          "sha256": "18ffbefae479bec700d258c8175a93993b31bf5ad2b0981dc0706cae0b27259b",
-          "size": 19057599
-        },
-        "linux_amd64": {
-          "url": "https://github.com/IodeSystems/poly-lsp-mcp/releases/download/v0.5.5/poly-lsp-mcp_linux_amd64.tar.gz",
-          "sha256": "2d46509cb0a356194edf199dd27f8b59bdc953104586a74a6f9347b9cc842dd7",
-          "size": 18744209
-        },
-        "linux_arm64": {
-          "url": "https://github.com/IodeSystems/poly-lsp-mcp/releases/download/v0.5.5/poly-lsp-mcp_linux_arm64.tar.gz",
-          "sha256": "f58ab542f59dbb9207f40a00ab003ed3601a6717a3bce9dd0f5c8f4efc0175d0",
-          "size": 17212645
-        }
-      }
-    },
     "raglit": {
       "version": "v0.11.1",
       "files": {

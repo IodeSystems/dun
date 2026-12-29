@@ -35,18 +35,12 @@ func TestLoadServers_DefaultsWithNoFiles(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got) != 3 {
-		t.Fatalf("want the 3 built-ins, got %d: %v", len(got), IDs(got))
+	if len(got) != 2 {
+		t.Fatalf("want the 2 built-ins, got %d: %v", len(got), IDs(got))
 	}
 	m := byID(got)
 	if st := m[ServerStructure]; st.Autostart || strings.Join(st.Args, " ") != "mcp structure --root /ws" {
 		t.Errorf("structure server: %+v", st)
-	}
-	if m["poly-lsp"].Command != "poly-lsp-mcp" {
-		t.Errorf("poly-lsp server: %+v", m["poly-lsp"])
-	}
-	if !strings.Contains(strings.Join(m["poly-lsp"].Args, " "), "/ws") {
-		t.Errorf("workspace not threaded into args: %v", m["poly-lsp"].Args)
 	}
 	// Default docs server should disable the tools the agent never uses (forget is
 	// dun's, through the index role, like ingest).
@@ -59,20 +53,20 @@ func TestLoadServers_DefaultsWithNoFiles(t *testing.T) {
 // is how a config silently forks from the defaults it copied.
 func TestLoadServers_OverrideByIDKeepsSiblings(t *testing.T) {
 	dir := t.TempDir()
-	writeJSON(t, dir, project.LocalServersFile, `{"servers":[{"id":"code","command":"/opt/bin/poly-lsp-mcp"}]}`)
+	writeJSON(t, dir, project.LocalServersFile, `{"servers":[{"id":"docs","command":"/opt/bin/raglit"}]}`)
 	got, err := LoadServers(dir, "/ws", "/rag")
 	if err != nil {
 		t.Fatal(err)
 	}
 	m := byID(got)
-	if m["poly-lsp"].Command != "/opt/bin/poly-lsp-mcp" {
-		t.Errorf("override did not take: %+v", m["poly-lsp"])
+	if m["raglit"].Command != "/opt/bin/raglit" {
+		t.Errorf("override did not take: %+v", m["raglit"])
 	}
 	// Args were not restated, so they must be inherited, not cleared.
-	if len(m["poly-lsp"].Args) == 0 {
+	if len(m["raglit"].Args) == 0 {
 		t.Error("omitted args should INHERIT, not clear")
 	}
-	if len(got) != 3 {
+	if len(got) != 2 {
 		t.Errorf("siblings must survive an override: %v", IDs(got))
 	}
 }
@@ -86,8 +80,8 @@ func TestLoadServers_AddsProjectServer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got) != 4 {
-		t.Fatalf("want 4, got %v", IDs(got))
+	if len(got) != 3 {
+		t.Fatalf("want 3, got %v", IDs(got))
 	}
 	db := byID(got)["db"]
 	if db.Args[2] != "/ws" {
@@ -124,7 +118,7 @@ func TestLoadServers_Disable(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got) != 2 {
+	if len(got) != 1 {
 		t.Fatalf("docs should be gone: %v", IDs(got))
 	}
 	for _, s := range got {
@@ -144,7 +138,7 @@ func TestLoadServers_LocalCannotUndisable(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(byID(got)) != 2 {
+	if len(byID(got)) != 1 {
 		t.Errorf("disabled must stay disabled: %v", IDs(got))
 	}
 }
@@ -173,16 +167,16 @@ func TestLoadServers_RejectsCommandlessServer(t *testing.T) {
 	}
 }
 
-// No built-in autostarts. code and docs cost real startup time and a machine
-// may not even have their binaries — a session must not depend on them.
+// No built-in autostarts. raglit costs real startup time and a machine may
+// not even have its binary — a session must not depend on it.
 func TestLoadServers_NoBuiltinAutostartsByDefault(t *testing.T) {
 	got, err := LoadServers(t.TempDir(), "/ws", "/rag")
 	if err != nil {
 		t.Fatal(err)
 	}
 	m := byID(got)
-	if m["poly-lsp"].Autostart || m["raglit"].Autostart {
-		t.Errorf("poly-lsp/raglit must be opt-in: poly-lsp=%v raglit=%v", m["poly-lsp"].Autostart, m["raglit"].Autostart)
+	if m[ServerStructure].Autostart || m["raglit"].Autostart {
+		t.Errorf("structure/raglit must be opt-in: structure=%v raglit=%v", m[ServerStructure].Autostart, m["raglit"].Autostart)
 	}
 }
 
@@ -496,27 +490,28 @@ func TestRaglitCorpusIsTheRepo_IndexIsDirAndBranch(t *testing.T) {
 	}
 }
 
-// Config written before the rename says "code" and "docs". Every file and
-// sidecar that can carry a server id reads those as poly-lsp and raglit.
+// Config written before the rename says "docs". Every file and sidecar that
+// can carry a server id reads it as raglit. "code" was poly-lsp's, removed:
+// TestRemovedServer_SkippedWithOneLine.
 func TestLegacyServerIDs_ReadAsTheNewOnes(t *testing.T) {
 	t.Setenv("DUN_HOME", t.TempDir())
 	dir := t.TempDir()
 
 	// dun.json, mcp.json: a definition and a switch under the old ids.
-	writeJSON(t, dir, project.ProjectServersFile, `{"servers":[{"id":"docs","autostart":true},{"id":"code","command":"/opt/bin/lsp"}]}`)
+	writeJSON(t, dir, project.ProjectServersFile, `{"servers":[{"id":"docs","autostart":true,"command":"/opt/bin/rag"}]}`)
 	got, err := LoadServers(dir, "/ws", "/rag")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if ids := IDs(got); slices.Contains(ids, "docs") || slices.Contains(ids, "code") {
+	if ids := IDs(got); slices.Contains(ids, "docs") {
 		t.Errorf("an old id must not survive as a second server: %v", ids)
 	}
 	m := byID(got)
 	if !m["raglit"].Autostart {
 		t.Error("docs autostart on must read as raglit on")
 	}
-	if m["poly-lsp"].Command != "/opt/bin/lsp" || len(m["poly-lsp"].Args) == 0 {
-		t.Errorf("code override must read as poly-lsp and inherit its args: %+v", m["poly-lsp"])
+	if m["raglit"].Command != "/opt/bin/rag" || len(m["raglit"].Args) == 0 {
+		t.Errorf("docs override must read as raglit and inherit its args: %+v", m["raglit"])
 	}
 
 	// Project state (what /rag auto wrote): old id off, then new id on, wins.
@@ -545,15 +540,15 @@ func TestLegacyServerIDs_ReadAsTheNewOnes(t *testing.T) {
 	// The session sidecar. A current key beats an old one in the same file.
 	sess := filepath.Join(t.TempDir(), "s.jsonl")
 	on, off := true, false
-	if _, err := SaveSessionServers(sess, map[string]SessionServer{"docs": {On: &off}, "code": {On: &on}, "raglit": {On: &on}}); err != nil {
+	if _, err := SaveSessionServers(sess, map[string]SessionServer{"docs": {On: &off}, "raglit": {On: &on}}); err != nil {
 		t.Fatal(err)
 	}
 	sw := LoadSessionServers(sess)
-	if len(sw) != 2 || sw["poly-lsp"].On == nil || !*sw["poly-lsp"].On || sw["raglit"].On == nil || !*sw["raglit"].On {
+	if len(sw) != 1 || sw["raglit"].On == nil || !*sw["raglit"].On {
 		t.Errorf("sidecar: %+v", sw)
 	}
-	if !IsBuiltin("docs") || !IsBuiltin("code") || !IsBuiltin("raglit") || !IsBuiltin("poly-lsp") {
-		t.Error("old and new ids both name the built-ins")
+	if !IsBuiltin("docs") || !IsBuiltin("raglit") {
+		t.Error("old and new ids both name the built-in")
 	}
 }
 
@@ -793,8 +788,8 @@ func TestServerSpec_ViaRoundTrip(t *testing.T) {
 	if _, err := load(dir); err == nil || !strings.Contains(err.Error(), "sideways") {
 		t.Errorf("bad via: %v", err)
 	}
-	writeJSON(t, dir, project.ProjectServersFile, `{"servers":[{"id":"code","via":"shell"}]}`)
-	if got, err := load(dir); err != nil || byID(got)[ServerCode].Mode != Scripted {
+	writeJSON(t, dir, project.ProjectServersFile, `{"servers":[{"id":"docs","via":"shell"}]}`)
+	if got, err := load(dir); err != nil || byID(got)[ServerDocs].Mode != Scripted {
 		t.Errorf("a scripted built-in: %v", err)
 	}
 }

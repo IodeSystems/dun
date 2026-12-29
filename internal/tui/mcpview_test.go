@@ -272,10 +272,10 @@ func TestPalette_MCPScopeCompletion(t *testing.T) {
 // A server's detail says what it is and what it says about itself, whether
 // it is on and which switch decided, in words, and how to list its tools.
 func TestServerBody_InWords(t *testing.T) {
-	st := harness.ServerState{ID: "poly-lsp", Auto: false, Global: "off", From: mcpserver.ScopeGlobal,
-		Description: "semantic code navigation and edits (poly-lsp-mcp)"}
+	st := harness.ServerState{ID: "raglit", Auto: false, Global: "off", From: mcpserver.ScopeGlobal,
+		Description: "document indexes and memories (raglit)"}
 	b := serverBody(st, "stopped")
-	for _, want := range []string{"semantic code navigation and edits (poly-lsp-mcp)",
+	for _, want := range []string{"document indexes and memories (raglit)",
 		"off: switched off for every project, nothing set for this project or session — g every project · p this project · s this session", "stopped"} {
 		if !strings.Contains(b, want) {
 			t.Errorf("lacks %q:\n%s", want, b)
@@ -451,7 +451,7 @@ func TestTUIModeControlStatesCost(t *testing.T) {
 		ViaFrom: mcpserver.ViaFromDefault, From: mcpserver.ScopeGlobal, Global: "on"}
 	direct := scripted
 	direct.ID, direct.Mode = "wex", mcpserver.Direct
-	builtin := harness.ServerState{ID: harness.BuiltinPrefix + "poly-lsp", Auto: true, Running: true, From: mcpserver.ScopeGlobal}
+	builtin := harness.ServerState{ID: harness.BuiltinPrefix + "structure", Auto: true, Running: true, From: mcpserver.ScopeGlobal}
 	m, buf := table(t, []harness.ServerState{scripted, direct, builtin})
 
 	m.pg.cur = 0

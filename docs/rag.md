@@ -513,7 +513,7 @@ wiring), `internal/harness/notify.go` (the groups' kind and pointer).
 - **Off.** `DUN_CODE_SEARCH=0` (`Config.NoCodeSearch`), and `DUN_MEMORY=0`
   (no RagLink). The Harbor adapter sets `DUN_CODE_SEARCH=0` by default.
 - **dund down.** Once per outage the session says search is degraded
-  (`OnNotify`); the tool says to use grep (exec) or `node_query`. Nothing
+  (`OnNotify`); the tool says to use grep (exec) and file reads. Nothing
   starts raglit's server.
 - **Measured** (this worktree, temp DUN_HOME, FTS only, 2026-11-09): first
   index 827 files, the call 7.8 s, every job done 52 s after. Edit to hit

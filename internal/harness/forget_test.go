@@ -51,10 +51,9 @@ func TestForget_FoldAndRecapForgetRecapCues(t *testing.T) {
 func TestForget_KeepsUserFacingOnce(t *testing.T) {
 	parallel(t)
 	h := newNoteHarness(t)
-	h.setupSaid = map[string]bool{"lsp": true}
-	h.indexAsked = map[string]bool{"lsp": true}
+	h.setupSaid = map[string]bool{"raglit": true}
 	h.noteCompactionCause(agent.CompactionInfo{SubsumedCount: 4}, foldByOverflow)
-	if !h.setupSaid["lsp"] || !h.indexAsked["lsp"] {
-		t.Errorf("a fold reset user-facing state: setupSaid=%v indexAsked=%v", h.setupSaid, h.indexAsked)
+	if !h.setupSaid["raglit"] {
+		t.Errorf("a fold reset user-facing state: setupSaid=%v", h.setupSaid)
 	}
 }

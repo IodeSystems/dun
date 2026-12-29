@@ -1,7 +1,6 @@
 package harness
 
 import (
-	"encoding/json"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -162,15 +161,11 @@ func (h *Harness) recordEntry(e agent.Entry) {
 
 // toolErrorClass classes a tool result: "malformed_json" (agentkit refused
 // the call's arguments), "truncated" (they were cut off), "unknown_tool",
-// "error" (any other ERROR result), "warned" (it worked, with a caveat: an
-// incomplete or unvalidated node_edit), or "" for a plain result. A call an
+// "error" (any other ERROR result), or "" for a plain result. A call an
 // interrupt cut short or skipped is the cancel's, not the tool's: "".
 func toolErrorClass(tool, content string) string {
 	r := strings.TrimSpace(content)
 	if !strings.HasPrefix(r, "ERROR") {
-		if tool == "node_edit" && nodeEditWarned(r) {
-			return "warned"
-		}
 		return ""
 	}
 	switch {
@@ -184,21 +179,6 @@ func toolErrorClass(tool, content string) string {
 		return "unknown_tool"
 	}
 	return "error"
-}
-
-// nodeEditWarned reads a node_edit result as the TUI's call mark does
-// (tui/nodeeditrender.go): it landed, but incomplete or not validated.
-func nodeEditWarned(result string) bool {
-	var v struct {
-		Validated         *bool   `json:"validated"`
-		ValidationSkipped bool    `json:"validationSkipped"`
-		Incomplete        bool    `json:"incomplete"`
-		Diff              *string `json:"diff"`
-	}
-	if json.Unmarshal([]byte(result), &v) != nil || v.Diff != nil {
-		return false
-	}
-	return v.Incomplete || (v.Validated != nil && !*v.Validated && !v.ValidationSkipped)
 }
 
 // noteRetryEvent files a request- or turn-scope retry: each wait (kind,

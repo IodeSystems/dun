@@ -738,26 +738,6 @@ func TestMCP_ThroughBash_Host(t *testing.T) {
 	}
 }
 
-// The bundled code server (poly-lsp) under the default profile: listed by
-// `dunctl mcp` and called through bash like a person's server.
-func TestMCP_ThroughBash_CodeServer(t *testing.T) {
-	parallel(t)
-	dun := withDun(t)
-	lsp, logPath := fakeBin(t, "poly-lsp-mcp", "poly-lsp")
-	h, _ := harness(t, dun, func(c *Config) {
-		c.Servers = []mcpserver.Server{{ID: mcpserver.ServerCode, Command: lsp, Args: []string{"mcp", "--root", c.Workspace}, Timeout: 20, Autostart: true}}
-	})
-	out := fileCall(t, h, "bash", map[string]any{"command": `dunctl mcp; dunctl mcp poly-lsp node_query; echo "exit=$?"`, "timeout": 60})
-	for _, want := range []string{"- poly-lsp (2 tools): semantic code navigation and edits", "[]\nexit=0"} {
-		if !strings.Contains(out, want) {
-			t.Errorf("no %q in:\n%s", want, out)
-		}
-	}
-	if b, _ := os.ReadFile(logPath); !strings.Contains(string(b), "call node_query") {
-		t.Errorf("the server saw no node_query call:\n%s", b)
-	}
-}
-
 // In a container (python:3.12-alpine): the lib in the isolation tmp's
 // read-only mount, dunctl mounted, the socket reachable.
 func TestMCP_ThroughBash_Docker(t *testing.T) {

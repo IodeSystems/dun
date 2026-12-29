@@ -202,9 +202,9 @@ func TestSplash6_ServersKeepTheirPlaces(t *testing.T) {
 		map[string]any{"id": "notes", "running": true, "tools": float64(1)},
 		map[string]any{"id": "shell", "running": true, "tools": float64(1)},
 		map[string]any{"id": "raglit", "slash": "raglit"},
-		map[string]any{"id": "poly-lsp", "slash": "poly-lsp", "starting": true},
+		map[string]any{"id": "structure", "starting": true},
 	}})
-	if s := splashText(v); !strings.Contains(s, "tools       1 · poly-lsp starting") ||
+	if s := splashText(v); !strings.Contains(s, "tools       1 · structure starting") ||
 		!strings.Contains(s, " · /mcp info\n") {
 		t.Errorf("order:\n%s", s)
 	}
@@ -352,7 +352,7 @@ func TestLogin6_PhoneNoticeNotUnderThePicker(t *testing.T) {
 	v.event(map[string]any{"type": "ready", "tools": []any{"eval"}, "servers": []any{
 		map[string]any{"id": "shell", "running": true, "tools": float64(1)},
 		map[string]any{"id": "raglit", "slash": "raglit"},
-		map[string]any{"id": "poly-lsp", "slash": "poly-lsp"},
+		map[string]any{"id": "structure"},
 	}})
 	v.event(map[string]any{"type": "settings", "model": "", "url": ""})
 	v.m = typeStr(v.m, "Can you help me with this project?")

@@ -18,48 +18,15 @@ import (
 // functions (mcpToolDefs advertises, mcpDispatcher executes), exactly as
 // agentkit's demo shows. dun runs it over every server at once.
 
-// toolDocs supplements a bridged tool's description with an ultra-short,
-// example-FIRST cheat sheet. Rationale (from watching real sessions thrash):
-// prescription mostly bounces off small models — so we only PRESCRIBE what is
-// UNAVAILABLE (a model can't discover the absence of a feature), and let
-// EXAMPLES carry everything else. We fold the essentials into the definition
-// it always sees.
-var toolDocs = map[string]string{
-	// node_query's own description teaches the grammar; what it cannot teach is
-	// which HABIT from another language will bite you. Across 205 recorded calls
-	// in real sessions, 39 distinct selectors failed and the spread was lopsided:
-	// 25 were a bare file path written where an id belongs, 8 were a grep pattern
-	// quoted a second time out of shell reflex. Everything else was a long tail
-	// of one. So the four lines below are those two mistakes, pre-empted, plus
-	// the shapes that answer most questions. Every example is verified to run.
-	// Markdown headings ARE structured nodes — use them to find sections.
-	"node_query": "\n\nA BARE PATH IS NOT A SELECTOR — scope by path= instead (no quotes needed):\n" +
-		"  path=cmd/dun/tui.go func                // ✓ what's in a file. NOT `cmd/dun/tui.go` (that parses as a type)\n" +
-		"  #Start                                  // find by name anywhere; #'harness.go#Start' pins one\n" +
-		"  #'harness.go#Start'::in.call > *        // who calls it (::out.call = what it calls)\n" +
-		"  #Start::in.call > * path=cmd/dun/main.go  // …only the callers in one file: a bare attr after a space FILTERS\n" +
-		"  path=harness.go ::grep('-E Server|Harness')  // text search. ONE quoted arg — no inner \"quotes\", that matches nothing\n" +
-		"  func name~=^Start                       // ~= is the regex op; = ^= $= *= are literal\n" +
-		"  path=docs/design.md ::grep('dund')     // find a line in a markdown file\n" +
-		"  path=docs/design.md > *                 // the heading tree of a markdown file\n" +
-		"Attribute brackets are optional: path=a/b.go ≡ [path=a/b.go]. Types are a fixed set (func method type struct file dir import …) — you cannot invent one.\n" +
-		"Markdown headings are structured nodes with full hierarchy in the `in` field — use them to navigate docs, plans, and specs.",
-	// node_read: the auto-cap hint is useful but doesn't say when to use what.
-	"node_read": "\n\nRead a symbol whole with its address (e.g. #'mcp.go#toolDocs'). For files, startLine/lineLimit browses — but the view may be truncated. To get a complete file in one call, use lineLimit=totalLines. For symbols, there is no truncation — you get the full declaration.",
-	// node_edit: rename is the right tool for renaming; oldText/newText for snippets.
-	"node_edit": "\n\nRENAMING a symbol? Use the rename op — ONE call renames the declaration AND every usage across the WHOLE workspace, atomically. Do NOT rename by hand-editing files one at a time with oldText/newText: that misses usages and leaves the build broken between edits. For snippets, oldText must occur exactly once WITHIN the node — keep it short. Pass the node's whole text to rewrite it entirely.",
-}
-
 // mcpToolDefs bridges discovered MCP tools into the OpenAI tool format. The MCP
 // InputSchema is already a JSON Schema, so it drops straight into Parameters.
-// Descriptions in toolDocs are appended so the model sees the essentials inline.
 func mcpToolDefs(tools []mcpmgr.MCPTool) []llm.ToolDef {
 	out := make([]llm.ToolDef, 0, len(tools))
 	for _, t := range tools {
 		var td llm.ToolDef
 		td.Type = "function"
 		td.Function.Name = modelToolName(t)
-		td.Function.Description = t.Description + toolDocs[t.Name]
+		td.Function.Description = t.Description
 		td.Function.Parameters = t.InputSchema
 		out = append(out, td)
 	}

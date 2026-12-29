@@ -3,6 +3,7 @@ package harness
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -11,40 +12,30 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/iodesystems/dun/internal/numfmt"
 )
 
-// The root guard (2026-11-09): a backstop, in dun, before poly-lsp-mcp or
-// dund's code index takes a whole root.
+// The root guard (2026-11-09): a backstop, in dun, before dund's code index
+// or a raglit workspace ingest takes a whole root.
 //
-// On a Mac, dun ran in a directory of cloned repositories; the model's
-// node_* calls had poly-lsp index all of it, and the machine went down
-// twice. poly-lsp v0.5.1 brings its own caps; this guard stays correct
-// with them or without them, and costs one bounded count per root.
+// On a Mac, dun ran in a directory of cloned repositories; an index of all
+// of it took the machine down twice. The guard costs one bounded count per
+// root.
 //
 // ScanRoot counts, quickly and to a cap:
 //
 //   - in a git work tree: the files git lists (tracked, and untracked that
 //     are not ignored), counting stopped at guardMaxFiles+1. The root is one
 //     repository: git decides the file set, and a nested clone is one entry.
-//   - outside one: a walk that counts files to the same cap, skipping what
-//     poly-lsp's own walk skips (guardSkipDirs), and names the git
-//     repositories to depth guardRepoDepth.
+//   - outside one: a walk that counts files to the same cap, skipping
+//     guardSkipDirs, and names the git repositories to depth guardRepoDepth.
 //
 // Either stops at guardScanTimeout; a scan that ran out of time is over.
 //
 // A root with guardMaxRepos repositories or more, or over guardMaxFiles
-// files, is too big. Then:
-//
-//   - poly-lsp (guardCodeRoot): it starts on an empty placeholder root, so
-//     its tools are listed and nothing is indexed. A node_* call that names
-//     a path inside one repository restarts it on that repository
-//     (withCodeGuard) and is passed on with the paths made relative to it.
-//     A call that names none, or more than one, is refused with the list of
-//     repositories. A repository that is itself too big is refused.
-//   - dund's code index (codeIndexRoot): the root is not indexed.
-//
-// The person's /lsp index-anyway on (ServerSpec.IndexAnyway) lifts the
-// poly-lsp guard: it is their explicit choice to index the root whole.
+// files, is too big. Then dund's code index (codeIndexRoot) and the raglit
+// workspace ingest (ingestWorkspace) leave the root out.
 
 // The guard's limits.
 const (
@@ -56,8 +47,8 @@ const (
 // guardMaxFiles is the file cap; a var so a test can lower it.
 var guardMaxFiles = 50000
 
-// guardSkipDirs are the directories the walk does not count, as
-// poly-lsp-mcp's index does not descend into them (symbols.skipDirs).
+// guardSkipDirs are the directories the walk does not count: dependency,
+// build and editor directories.
 var guardSkipDirs = map[string]bool{
 	".git": true, "node_modules": true, "vendor": true, "__pycache__": true, "dist": true, "build": true,
 	".idea": true, ".vscode": true, ".gradle": true, "Pods": true, "Carthage": true, ".build": true,
@@ -84,8 +75,27 @@ type RootScan struct {
 // TooBig reports whether the root is not indexed whole.
 func (r RootScan) TooBig() bool { return len(r.Repos) >= guardMaxRepos || r.Over }
 
+// scanSummary is "12 git repos (over 50,000 files)".
+func scanSummary(r RootScan) string {
+	files := numfmt.Grouped(r.Files) + " files"
+	if r.Over {
+		files = "over " + numfmt.Grouped(guardMaxFiles) + " files"
+		if r.TimedOut {
+			files = "more files than dun could count in " + guardScanTimeout.String()
+		}
+	}
+	switch n := len(r.Repos); {
+	case r.InRepo:
+		return "1 repo (" + files + ")"
+	case n == 1:
+		return "1 git repo (" + files + ")"
+	default:
+		return fmt.Sprintf("%d git repos (%s)", n, files)
+	}
+}
+
 // rootScans caches ScanRoot by root for rootScanTTL: a session start asks
-// for poly-lsp and the code index at once, and a restart asks again.
+// for the code index and a raglit ingest at once, and a restart asks again.
 var rootScans sync.Map // root → rootScanEntry
 
 type rootScanEntry struct {

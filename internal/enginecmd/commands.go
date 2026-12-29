@@ -116,9 +116,6 @@ func ExtOwnCommands(e mcpserver.Extension) []string {
 	if _, own := e.Slash.Commands["watch"]; !own && ExtIndexVerb(e, "watch") {
 		pairs = append(pairs, "watch", "watch a directory into an index of this project: watch <dir> [--index NAME]")
 	}
-	if _, own := e.Slash.Commands["exclude"]; !own && ExcludeVerb(e.ID, "exclude") {
-		pairs = append(pairs, excludeHelp...)
-	}
 	if _, own := e.Slash.Commands["setup"]; !own && e.ID == mcpserver.ServerDocs {
 		pairs = append(pairs, ragSetupHelp...)
 		pairs = append(pairs, ragProjectsHelp...)
@@ -428,6 +425,10 @@ func effortChoices() []proto.CommandChoice {
 // EngineHarness is this engine's harness, once started, for settingsEvent.
 var EngineHarness atomic.Value
 
+// LSPRemoved answers /lsp and --lsp: the code server is gone
+// (docs/decisions.md, "poly-lsp-mcp removed").
+const LSPRemoved = "/lsp was removed with poly-lsp-mcp (too much CPU, too slow): the model finds code with grep and file reads"
+
 // ExtIndexVerb reports whether /<slash> <verb> is one of the index commands
 // e's roles give it (dun/attach.go): watch with an index CLI, attach and
 // detach with a search role. An extension's own command of the same name
@@ -442,21 +443,6 @@ func ExtIndexVerb(e mcpserver.Extension, verb string) bool {
 		return e.Roles.Search != nil && e.Subscribes(mcpserver.HookWorkspaceOpen)
 	}
 	return false
-}
-
-// ExcludeVerb reports whether /<slash> <verb> is an exclude command: the
-// code server's, whose index takes --exclude.
-func ExcludeVerb(id, verb string) bool {
-	return id == mcpserver.ServerCode && (verb == "exclude" || verb == "include" || verb == "budget" || verb == "index-anyway")
-}
-
-// excludeHelp is exclude's and include's lines in the palette and in bare
-// /lsp.
-var excludeHelp = []string{
-	"exclude", "DIR — leave a directory (relative to the workspace) out of the code index, for this project; the server restarts. The repository is not changed",
-	"include", "DIR — put an excluded directory back in the code index (the undo of exclude, and of what dun excluded when the index did not fit its budget)",
-	"index-anyway", "on|off — index a root that is not a project (the home directory, a directory of clones) anyway, for this project; the server restarts; bare shows it",
-	"budget", "Nms|Nops|0|default — the code index's startup budget, for this project (0: none; default: the server's, 30000ms); bare shows it",
 }
 
 // isolateChoices are /isolate's values, for the palette and /help.

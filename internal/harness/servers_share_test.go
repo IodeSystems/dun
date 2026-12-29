@@ -6,11 +6,11 @@ import (
 	"github.com/iodesystems/dun/internal/mcpserver"
 )
 
-// Under dund, poly-lsp (instance workspace, fixed) goes through the
-// gateway, which keys it by the coordinator's tree: a brief's children
-// share one proxy. structure is per session: the engine's own, never the
+// Under dund, a person's shared or tree server goes through the gateway,
+// which keys a tree one by the coordinator's tree: a brief's children share
+// one proxy. A built-in (raglit, structure) is the engine's own, never the
 // gateway's. Without dund, every server is the engine's own.
-func TestSharedInstance_PolyLSPByTreeStructurePerSession(t *testing.T) {
+func TestSharedInstance_SharedAndTreeNotBuiltins(t *testing.T) {
 	testHome(t)
 	g := newGateway(t)
 	h := gatewayHarness(t, g, "s1", nil)
@@ -18,7 +18,8 @@ func TestSharedInstance_PolyLSPByTreeStructurePerSession(t *testing.T) {
 		s    mcpserver.Server
 		want bool
 	}{
-		{mcpserver.Server{ID: mcpserver.ServerCode, Instance: mcpserver.InstanceWorkspace}, true},
+		{mcpserver.Server{ID: "el", Instance: mcpserver.InstanceShared}, true},
+		{mcpserver.Server{ID: mcpserver.ServerDocs, Instance: mcpserver.InstanceShared}, false},
 		{mcpserver.Server{ID: mcpserver.ServerStructure, Instance: mcpserver.InstanceSession}, false},
 		{mcpserver.Server{ID: "ctr", Instance: mcpserver.InstanceTree}, true},
 		{mcpserver.Server{ID: "ctr", Instance: mcpserver.InstanceAgent}, false},
@@ -28,7 +29,7 @@ func TestSharedInstance_PolyLSPByTreeStructurePerSession(t *testing.T) {
 		}
 	}
 	h.cfg.Gateway = nil
-	if h.sharedInstance(mcpserver.Server{ID: mcpserver.ServerCode, Instance: mcpserver.InstanceWorkspace}) {
+	if h.sharedInstance(mcpserver.Server{ID: "ctr", Instance: mcpserver.InstanceTree}) {
 		t.Error("shared without dund")
 	}
 }

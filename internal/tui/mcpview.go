@@ -246,7 +246,6 @@ func serverStates(list []any) ([]harness.ServerState, []string) {
 			Instance: str(o["instance"]), InstanceGlobal: str(o["instanceGlobal"]), InstanceProject: str(o["instanceProject"]),
 			InstanceSession: str(o["instanceSession"]), InstanceFrom: str(o["instanceFrom"]),
 			Tools: int(evNum(o["tools"])), Slash: str(o["slash"]),
-			Index: str(o["index"]), IndexSeconds: evNum(o["indexSeconds"]), IndexErr: str(o["indexErr"]),
 			Cost: int(evNum(o["cost"])), DirectCost: int(evNum(o["directCost"])),
 			Description: str(o["description"]), Title: str(o["title"]), Version: str(o["version"]), Instructions: str(o["instructions"])})
 		details = append(details, str(o["detail"]))

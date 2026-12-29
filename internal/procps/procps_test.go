@@ -29,10 +29,9 @@ func pr(pid, ppid int, argv ...string) *Proc {
 }
 
 // A fake machine: dund with two engines (one of another user's session),
-// session A's shell, proxies, a tool server, a job; the shared daemon with
-// language servers for A's workspace, A's sub-agent tree and a root no
-// session works in; and leftovers under pid 1.
-func machine() (Snapshot, *proto.ProcsList, func(int) string) {
+// session A's shell, tool servers (one in A's sub-agent tree), a job; the
+// shared raglit daemon and its child; and leftovers under pid 1.
+func machine() (Snapshot, *proto.ProcsList) {
 	job := pr(103, 101, "sh", "-c", "go test ./...")
 	jobChild := pr(104, 103, "/usr/local/go/bin/go", "test", "./...")
 	jobChild.PGID = 103
@@ -41,17 +40,14 @@ func machine() (Snapshot, *proto.ProcsList, func(int) string) {
 		pr(50, 1, "/usr/local/bin/dun", "dund", "serve"),
 		pr(100, 50, "/usr/local/bin/dun", "--engine", "--workspace", "/w/a"),
 		pr(101, 100, "/usr/local/bin/mcpshell", "mcp", "--files-dir", "/w/a"),
-		pr(102, 100, "/usr/local/bin/poly-lsp-mcp", "mcp", "--root", "/w/a", "--daemon"),
+		pr(102, 100, "/usr/local/bin/srv", "mcp", "--root", "/w/a"),
 		job, jobChild,
-		pr(105, 100, "/usr/local/bin/poly-lsp-mcp", "mcp", "--root=/w/a/.dun/wt/2", "--daemon"),
+		pr(105, 100, "/usr/local/bin/srv", "mcp", "--root=/w/a/.dun/wt/2"),
 		pr(106, 100, "/opt/node/bin/node", "/opt/lib/github-mcp/index.js", "--stdio"),
 		pr(107, 101, "/usr/bin/rg", "foo"),
 		pr(150, 50, "/usr/local/bin/dun", "--engine", "--workspace", "/w/other"),
-		pr(200, 1, "/usr/local/bin/poly-lsp-mcp", "daemon", "--socket=/tmp/s"),
-		pr(201, 200, "/go/bin/gopls"),
-		pr(202, 200, "/go/bin/gopls"),
-		pr(203, 200, "/opt/node/bin/node", "/opt/lib/typescript-language-server", "--stdio"),
-		pr(204, 201, "/go/bin/gopls", "** telemetry **"),
+		pr(200, 1, "/usr/local/bin/raglit", "daemon", "--addr", "x"),
+		pr(201, 200, "/usr/local/bin/llama-server"),
 		pr(300, 1, "/usr/local/bin/mcpshell", "mcp"),
 		pr(301, 1, "/go/bin/gopls"),
 		pr(302, 1, "/usr/bin/vim"),
@@ -63,8 +59,7 @@ func machine() (Snapshot, *proto.ProcsList, func(int) string) {
 		Agents: []proto.ProcAgent{{ID: 2, Dir: "/w/a/.dun/wt/2"}},
 		Jobs:   []proto.ProcJob{{ID: 3, Command: "go test ./...", PGID: 103}},
 	}}}
-	cwds := map[int]string{201: "/w/a", 202: "/w/b", 203: "/w/a/.dun/wt/2", 301: "/w/a"}
-	return snap, list, func(pid int) string { return cwds[pid] }
+	return snap, list
 }
 
 func byPID(rows []Row) map[int]Row {
@@ -79,8 +74,8 @@ func byPID(rows []Row) map[int]Row {
 }
 
 func TestAttribute(t *testing.T) {
-	snap, list, cwd := machine()
-	rows := byPID(Attribute(snap, list, cwd))
+	snap, list := machine()
+	rows := byPID(Attribute(snap, list))
 	const a = "20261117-093015"
 	want := []struct {
 		pid    int
@@ -90,21 +85,17 @@ func TestAttribute(t *testing.T) {
 	}{
 		{100, a, "engine", false},
 		{101, a, "shell (mcpshell)", false},
-		{102, a, "poly-lsp proxy", false},
+		{102, a, "tool server srv", false},
 		{103, a, "background job #3 `go test ./...`", false},
 		{104, a, "job #3 › go", false},
-		{105, a, "sub-agent #2 poly-lsp proxy", false},
+		{105, a, "sub-agent #2 tool server srv", false},
 		{106, a, "tool server index.js", false},
 		{107, a, "shell › rg", false},
 		{50, GroupService, "dund", false},
 		{150, GroupService, "engine", false}, // another user's session
-		{200, GroupShared, "poly-lsp daemon", false},
-		{201, a, "lsp gopls /w/a", false},
-		{202, GroupNone, "lsp gopls /w/b", false}, // the root no session owns
-		{203, a, "lsp typescript-language-server /w/a/.dun/wt/2", false},
-		{204, a, "lsp gopls › gopls", false},
+		{200, GroupShared, "raglit daemon", false},
+		{201, GroupShared, "raglit daemon › llama-server", false},
 		{300, GroupNone, "orphaned shell (mcpshell)", true},
-		{301, GroupNone, "orphaned lsp gopls /w/a", true},
 		{303, GroupNone, "orphaned engine", true},
 	}
 	for _, w := range want {
@@ -117,7 +108,7 @@ func TestAttribute(t *testing.T) {
 			t.Errorf("pid %d: got %q %q orphan=%v, want %q %q orphan=%v", w.pid, r.Group, r.Job, r.Orphan, w.group, w.job, w.orphan)
 		}
 	}
-	for _, pid := range []int{1, 302, 400} {
+	for _, pid := range []int{1, 301, 302, 400} {
 		if r, ok := rows[pid]; ok {
 			t.Errorf("pid %d is not dun's: %+v", pid, r)
 		}
@@ -130,13 +121,13 @@ func TestAttribute(t *testing.T) {
 	}
 }
 
-// With dund down there are no sessions: the daemon's servers are all
-// (none), and the orphans are still found.
+// With dund down there are no sessions: the shared daemon and the orphans
+// are still found.
 func TestAttribute_NoDund(t *testing.T) {
-	snap, _, cwd := machine()
-	rows := byPID(Attribute(snap, nil, cwd))
-	if r := rows[201]; r.Group != GroupNone {
-		t.Errorf("gopls with no sessions: %+v", r)
+	snap, _ := machine()
+	rows := byPID(Attribute(snap, nil))
+	if r := rows[200]; r.Group != GroupShared {
+		t.Errorf("raglit daemon with no sessions: %+v", r)
 	}
 	if r := rows[300]; !r.Orphan {
 		t.Errorf("orphan shell: %+v", r)
@@ -155,9 +146,6 @@ func TestRole(t *testing.T) {
 		{[]string{"dun", "-p", "task"}, roleOther},
 		{[]string{"/x/dun", "dund", "serve"}, roleDund},
 		{[]string{"/home/u/.local/bin/mcpshell", "mcp", "--files-dir", "/w"}, roleShell},
-		{[]string{"poly-lsp-mcp", "daemon", "--socket=/s"}, rolePolyDaemon},
-		{[]string{"poly-lsp-mcp-linux-amd64", "mcp", "--root", ".", "--daemon"}, rolePolyProxy},
-		{[]string{"poly-lsp-mcp", "mcp", "--root", "."}, rolePolyOwn},
 		{[]string{"raglit", "daemon", "--addr", "x"}, roleRaglitDaemon},
 		{[]string{"raglit", "serve", "--project", "p"}, roleRaglitClient},
 		{nil, roleOther},
@@ -171,20 +159,6 @@ func TestRole(t *testing.T) {
 	}
 	if b := Base([]string{"python3", "-m", "pylsp"}); b != "python3" {
 		t.Errorf("Base of python -m: %q", b)
-	}
-}
-
-func TestOwner_DeepestTree(t *testing.T) {
-	ss := []proto.ProcSession{
-		{ID: "outer", Workspace: "/w"},
-		{ID: "inner", Workspace: "/w/a"},
-		{ID: "agent", Workspace: "/x", Agents: []proto.ProcAgent{{ID: 1, Dir: "/w/a/wt"}}},
-	}
-	for root, want := range map[string]string{"/w/a/sub": "inner", "/w/b": "outer", "/w/a/wt": "agent", "/w/ab": "outer", "/z": ""} {
-		s, ok := Owner(root, ss)
-		if (want == "") == ok || s.ID != want {
-			t.Errorf("Owner(%s) = %q %v, want %q", root, s.ID, ok, want)
-		}
 	}
 }
 
@@ -214,13 +188,13 @@ func TestShortID(t *testing.T) {
 }
 
 func sampleGroups() []Group {
-	snap, list, cwd := machine()
-	rows := Attribute(snap, list, cwd)
+	snap, list := machine()
+	rows := Attribute(snap, list)
 	for i := range rows {
 		rows[i].CPU, rows[i].ReadBps, rows[i].WritBps = 0, 0, 0
-		if rows[i].PID == 202 {
+		if rows[i].PID == 300 {
 			rows[i].CPU = 97.5 // the leak
-			rows[i].Job = "lsp gopls /Users/someone/src/very/long/path/to/a/repository/nobody/has/open/any/more"
+			rows[i].Job = "sh /Users/someone/src/very/long/path/to/a/repository/nobody/has/open/any/more"
 		}
 	}
 	return Groups(rows)
@@ -229,7 +203,7 @@ func sampleGroups() []Group {
 // Groups sort by total CPU and rows by CPU; the hottest group leads.
 func TestGroups_Order(t *testing.T) {
 	gs := sampleGroups()
-	if gs[0].Group != GroupNone || gs[0].Rows[0].PID != 202 || gs[0].CPU != 97.5 {
+	if gs[0].Group != GroupNone || gs[0].Rows[0].PID != 300 || gs[0].CPU != 97.5 {
 		t.Fatalf("first group: %+v", gs[0])
 	}
 }
@@ -257,12 +231,12 @@ func TestTable_Widths(t *testing.T) {
 			t.Errorf("width 60: nothing cut:\n%s", out)
 		}
 	}
-	// A cut root keeps its end, which names the tree.
+	// A cut path keeps its end, which names the tree.
 	if out := Table(gs, 80); !strings.Contains(out, "…") || !strings.Contains(out, "any/more") {
-		t.Errorf("cut root lost its end:\n%s", out)
+		t.Errorf("cut path lost its end:\n%s", out)
 	}
 	// No width: not cut below maxJob.
-	if out := Table(gs, 0); !strings.Contains(out, "lsp typescript-language-server /w/a/.dun/wt/2") {
+	if out := Table(gs, 0); !strings.Contains(out, "background job #3 `go test ./...`") {
 		t.Errorf("width 0 cut a short job:\n%s", out)
 	}
 }
@@ -284,10 +258,10 @@ func TestSizeAge(t *testing.T) {
 // tree, and in the session's label, a tiered child in its parent's tree
 // included (it has no rows of its own). A child with no dir matches no argv.
 func TestAttribute_AgentTiers(t *testing.T) {
-	snap, list, cwd := machine()
+	snap, list := machine()
 	list.Sessions[0].Agents = []proto.ProcAgent{{ID: 2, Dir: "/w/a/.dun/wt/2", Tier: "fast"}, {ID: 4, Tier: "think", Effort: "high"}, {ID: 5, Effort: "minimal"}}
-	rows := byPID(Attribute(snap, list, cwd))
-	if got := rows[105].Job; got != "sub-agent #2 (fast) poly-lsp proxy" {
+	rows := byPID(Attribute(snap, list))
+	if got := rows[105].Job; got != "sub-agent #2 (fast) tool server srv" {
 		t.Errorf("job %q", got)
 	}
 	if got := rows[100].Session; !strings.Contains(got, "(sub-agents: #2 fast; #4 think, effort high; #5 effort minimal)") {

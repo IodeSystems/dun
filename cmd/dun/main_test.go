@@ -42,10 +42,7 @@ func TestMain(m *testing.M) {
 	// And off the real home directory: a harness reads the user's rules
 	// files (~/AGENTS.md, ~/CLAUDE.md, ~/.claude/CLAUDE.md, dun/rules.go).
 	os.Setenv("HOME", home)
-	// Off the user's shared tool daemons, as the dun package's TestMain:
-	// a real poly-lsp-mcp would proxy to ~/.poly-lsp's, raglit read ~/.raglit.
-	os.Setenv("POLY_LSP_NO_DAEMON", "1")
-	os.Setenv("POLY_LSP_HOME", home+"/poly-lsp")
+	// Off the user's shared tool daemons: a real raglit would read ~/.raglit.
 	os.Setenv("XDG_RUNTIME_DIR", home)
 	os.Setenv("RAGLIT_ROOT", home+"/rag")
 	os.Setenv("DUN_REGISTRY", "off") // never the network

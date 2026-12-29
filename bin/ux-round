@@ -108,7 +108,7 @@ The folder is read only to you, \`$name.md\` included: give your whole report as
     cd "$work"
     env -i HOME="$home" DUN_HOME="$home/.dun" PATH="$BIN:/usr/local/bin:/usr/bin:/bin" USER=sam LOGNAME=sam \
       SHELL=/bin/bash LANG=C.UTF-8 TERM=dumb DUN_NO_BROWSER=1 DUN_NO_AUTOBUILD=1 GIT_CONFIG_NOSYSTEM=1 \
-      "$BIN/dun" -p --no-exec --no-rag --no-lsp --new --timeout "$TIMEOUT" "$task" >"$SCRATCH/$name-$n.answer" 2>"$log"
+      "$BIN/dun" -p --no-exec --no-rag --new --timeout "$TIMEOUT" "$task" >"$SCRATCH/$name-$n.answer" 2>"$log"
   )
   local rc=$?
   set -e

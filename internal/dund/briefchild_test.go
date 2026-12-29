@@ -194,7 +194,7 @@ func TestBriefChild_ForgetCascadesInterruptDoesNot(t *testing.T) {
 	}
 }
 
-// MCP: a tree or workspace instance (poly-lsp's) is one upstream in dund
+// MCP: a tree instance is one upstream in dund
 // per coordinator's tree: two children of one root share it, another
 // root's tree gets its own. An engine's own Tree is not believed.
 func TestBriefChild_OneUpstreamPerTree(t *testing.T) {
@@ -215,8 +215,8 @@ func TestBriefChild_OneUpstreamPerTree(t *testing.T) {
 	share := func(id string) proto.McpShareRep {
 		t.Helper()
 		ses, _ := svc.Get(alice, id)
-		req, _ := json.Marshal(harness.ShareRequest{Spec: harness.ShareSpec{ID: mcpserver.ServerCode, URL: ts.URL},
-			Instance: mcpserver.InstanceWorkspace, Tree: "made-up"})
+		req, _ := json.Marshal(harness.ShareRequest{Spec: harness.ShareSpec{ID: "tree-srv", URL: ts.URL},
+			Instance: mcpserver.InstanceTree, Tree: "made-up"})
 		rep := svc.peerOp(ses, nil, proto.PeerRequest{Op: "mcp_share", Share: &proto.McpShareReq{Request: string(req)}})
 		if rep.Error != "" || rep.Share == nil {
 			t.Fatalf("share for %s: %+v", id, rep)

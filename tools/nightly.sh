@@ -135,7 +135,7 @@ startup() {
 		git -C "$work" init -q
 		(cd "$work" && env -i HOME="$home" DUN_HOME="$home/.dun" PATH="$bin:/usr/local/bin:/usr/bin:/bin" LANG=C.UTF-8 TERM=dumb \
 			DUN_NO_BROWSER=1 DUN_NO_AUTOBUILD=1 GIT_CONFIG_NOSYSTEM=1 \
-			"$bin/dun" -p --no-exec --no-rag --no-lsp --new --timeout 2m "say ok" >"$scratch/answer$i" 2>"$scratch/err$i") || rc=1
+			"$bin/dun" -p --no-exec --no-rag --new --timeout 2m "say ok" >"$scratch/answer$i" 2>"$scratch/err$i") || rc=1
 		local t
 		t=$(find "$home/.dun" -name '*.timings.jsonl' | head -n1)
 		[ -n "$t" ] || { echo "run $i: no timings file: $(tail -3 "$scratch/err$i")"; rc=1; continue; }

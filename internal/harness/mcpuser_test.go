@@ -158,15 +158,12 @@ func TestRemoveServer_ClearsProjectAndSessionEntries(t *testing.T) {
 	}
 }
 
-// isolateTools points the tools a test may start at dir instead of the user's
-// shared daemons: a real poly-lsp-mcp (1be97d0 on) proxies to the per-user
-// daemon under ~/.poly-lsp and $XDG_RUNTIME_DIR unless told not to, and
-// raglit's config root is ~/.raglit. Without this, a test that reached a real
-// binary would use — and could upgrade or restart — the user's own.
+// isolateTools points the tools a test may start at dir instead of the
+// user's shared daemons: raglit's config root is ~/.raglit. Without this, a
+// test that reached a real binary would use — and could upgrade or restart —
+// the user's own.
 func isolateTools(dir string) {
-	os.Setenv("POLY_LSP_NO_DAEMON", "1")
 	os.Setenv("DUN_REGISTRY", "off")
-	os.Setenv("POLY_LSP_HOME", dir+"/poly-lsp") // the daemon's own dir, once poly-lsp reads it
 	os.Setenv("XDG_RUNTIME_DIR", dir)
 	os.Setenv("RAGLIT_ROOT", dir+"/rag")
 	// raglit's daemon: one on a port of this run's, never the shared

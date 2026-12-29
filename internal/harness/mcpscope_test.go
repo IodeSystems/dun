@@ -92,7 +92,7 @@ func TestFollowServers_GlobalChangeReachesARunningSession(t *testing.T) {
 	if _, err := h.SetServerVia(ctx, "el", mcpserver.ScopeSession, ""); err != nil || !h.mgr.ServerStarted("el") {
 		t.Errorf("via unset: still running: %v", err)
 	}
-	if _, err := h.SetServerVia(ctx, mcpserver.ServerCode, mcpserver.ScopeSession, mcpserver.ViaScripted); err == nil {
+	if _, err := h.SetServerVia(ctx, mcpserver.ServerDocs, mcpserver.ScopeSession, mcpserver.ViaScripted); err == nil {
 		t.Error("a built-in has no placement")
 	}
 	if _, err := h.SetServerOn(ctx, "el", mcpserver.ScopeGlobal, nil); err == nil {

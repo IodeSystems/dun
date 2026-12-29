@@ -2,7 +2,6 @@ package main
 
 import (
 	"bufio"
-	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -12,7 +11,6 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -23,10 +21,8 @@ import (
 	"github.com/iodesystems/dun/internal/dundcli"
 	"github.com/iodesystems/dun/internal/harness"
 	"github.com/iodesystems/dun/internal/mcpserver"
-	"github.com/iodesystems/dun/internal/numfmt"
 	"github.com/iodesystems/dun/internal/ragd"
 	"github.com/iodesystems/dun/internal/ragtable"
-	"github.com/iodesystems/dun/internal/textfmt"
 	"github.com/iodesystems/dun/internal/tui"
 	"github.com/iodesystems/dun/internal/update"
 	"github.com/iodesystems/dun/proto"
@@ -46,8 +42,9 @@ import (
 // pinned in the build (release.Deps, mcpserver.FetchPinned: the same code a
 // session's first need runs); any other build runs `go install
 // <module>@<the version this dun supports>` (release.Supported; built from
-// source, checked against the Go checksum database) for poly-lsp-mcp when
-// Go is on PATH. Nothing is downloaded from anywhere else.
+// source, checked against the Go checksum database) to update a kept copy
+// that is behind, when Go is on PATH. Nothing is downloaded from anywhere
+// else.
 //
 // Each binary's origin is said too (release, go install, a checkout), read
 // from its build info, and whether it is dun's pinned copy or the person's
@@ -59,7 +56,7 @@ type finding struct {
 
 type doctor struct {
 	found   []finding
-	fix     bool // --fix: install what fixTools names, update what toolver.go may
+	fix     bool // --fix: download what a release pins, update what toolver.go may
 	applied int  // installs and updates --fix ran while checking
 }
 
@@ -98,7 +95,7 @@ func doctorCmd() *cobra.Command {
 
 // fixableNames are the fixes --fix runs, for --help.
 var fixableNames = []string{
-	"poly-lsp-mcp missing or a kept copy behind this dun: go install the version it pins into $DUN_HOME/tools (when Go is here)",
+	"a kept tool copy behind this dun: go install the version it pins into $DUN_HOME/tools (when Go is here)",
 	"a config file others can read: chmod 600",
 	"a service on another build: dun dund service restart",
 	"no media scaling tools, on macOS with brew: brew install imagemagick ffmpeg (Linux and Windows: the sudo or winget command is printed, not run)",
@@ -109,7 +106,7 @@ func fixNames() []string {
 	if !buildinfo.IsRelease() {
 		return fixableNames
 	}
-	return append([]string{"poly-lsp-mcp, raglit missing, or a kept copy behind: download the release this build pins into $DUN_HOME/tools (sha256 in the build)"}, fixableNames...)
+	return append([]string{"raglit missing, or a kept copy behind: download the release this build pins into $DUN_HOME/tools (sha256 in the build)"}, fixableNames...)
 }
 
 // fixable is the action that applies f's fix, or nil when the fix needs the
@@ -169,13 +166,12 @@ func runDoctor(fix bool) int {
 	return check(false).report()
 }
 
-// check runs every check; fix lets tools() install what fixTools names.
+// check runs every check; fix lets tools() install what a release pins.
 func check(fix bool) *doctor {
 	d := &doctor{fix: fix}
 	d.providers()
 	d.tiers()
 	d.tools()
-	d.polyLSP()
 	d.raglit()
 	d.media()
 	d.dund()
@@ -267,14 +263,8 @@ func (d *doctor) ragStages(cfg dunconfig.DunConfig) {
 // works without it, minus a tool), or what needs them.
 var doctorTools = []struct{ name, level, need string }{
 	{"git", "fail", ""},
-	{"poly-lsp-mcp", "warn", "/lsp"},
 	{"raglit", "warn", "/rag"},
 }
-
-// fixTools are the tools a non-release --fix go-installs: poly-lsp-mcp
-// builds with Go alone. raglit is opt-in and needs more than its binary (an
-// embedder). A release build's --fix downloads every tool its manifest pins.
-var fixTools = map[string]bool{"poly-lsp-mcp": true}
 
 // goInstall installs a module with the go command into dir (a test
 // replaces it). It returns dir.
@@ -385,8 +375,9 @@ func (d *doctor) unused(name string, r mcpserver.Resolved) {
 }
 
 // install runs --fix's install of name into its managed directory, or says
-// why it did not. A release build downloads what its pinned manifest has,
-// and go-installs the rest.
+// why it did not. A release build downloads what its pinned manifest has.
+// A missing tool is not go-installed: raglit is opt-in and needs more than
+// its binary (an embedder).
 func (d *doctor) install(name string) (string, error) {
 	if !d.fix {
 		return "", errNotFixed
@@ -399,186 +390,18 @@ func (d *doctor) install(name string) (string, error) {
 		}
 		return p, nil
 	}
-	if !fixTools[name] {
-		return "", errNotFixed
-	}
-	if _, err := exec.LookPath("go"); err != nil {
-		return "", errNoGo
-	}
-	s, _ := mcpserver.SupportedTool(name)
-	d.applied++
-	return goInstallPinned(name, s.Module, s.Recommended)
+	return "", errNotFixed
 }
 
-var (
-	errNotFixed = errors.New("not asked to fix")
-	errNoGo     = errors.New("go is not on PATH")
-)
+var errNotFixed = errors.New("not asked to fix")
 
 // toolFix is the install step for a managed tool that is not there.
 func toolFix(name string, err error) string {
-	inst := mcpserver.ToolInstall[name]
 	if a, _, pinned := pinnedTool(name); pinned && errors.Is(err, errNotFixed) {
 		return "dun doctor --fix (downloads " + name + " " + a.Version + " from its release; the sha256 is pinned in this build), or a session fetches it when it first needs it"
 	}
 	dir := filepath.Dir(mcpserver.PinnedPath(name, mcpserver.PinVersion(name)))
-	switch {
-	case !fixTools[name]:
-		return "GOBIN=" + dir + " go install " + installModule(name) + " (needs Go), or point " + mcpserver.ToolEnv(name) + " at a build of it"
-	case errors.Is(err, errNotFixed):
-		if _, gerr := exec.LookPath("go"); gerr == nil {
-			return "dun doctor --fix (runs go install " + installModule(name) + " into " + dir + ")"
-		}
-		return "install Go (go.dev/dl), then dun doctor --fix — or " + putBinary(name, inst.Module)
-	case errors.Is(err, errNoGo):
-		return "--fix needs Go (go.dev/dl) — or " + putBinary(name, inst.Module)
-	}
-	return "--fix failed: " + err.Error()
-}
-
-// putBinary is the other way to install name: a release build of it, put
-// in place by hand (a build that is not a release carries no download
-// location).
-func putBinary(name, module string) string {
-	return "put a release build of " + name + " from " + repoURL(module) + "/releases at " +
-		mcpserver.PinnedPath(name, mcpserver.PinVersion(name)) + ", or point " + mcpserver.ToolEnv(name) + " at it"
-}
-
-// polyLSP names the poly-lsp-mcp the engines run — dun's pinned copy or the
-// person's build, resolved as the engines resolve it (mcpserver/tools.go),
-// the service's PATH aside — and whether it speaks the index protocol
-// (harness.IndexProtocol): an initialize that answers before the index is
-// built, and --exclude. An older build makes the code server "starting" for
-// as long as its index takes.
-func (d *doctor) polyLSP() {
-	r := mcpserver.ResolveTool("poly-lsp-mcp")
-	if r.Path == "" {
-		return // tools() said it is missing
-	}
-	bin, where := r.Path, "dun's pinned copy"
-	if r.Source == mcpserver.SourceOverride {
-		where = "your build"
-	}
-	d.polyLSPAt(bin, where)
-	d.polyLSPLanguages(bin)
-	d.polyLSPStatus(bin)
-}
-
-// polyLSPStatus is a line per running poly-lsp-mcp root, from
-// `poly-lsp-mcp status --json`: the root, its child LSPs, their total RSS
-// and the files its index holds. Silent for a build without the command.
-func (d *doctor) polyLSPStatus(bin string) {
-	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, bin, "status", "--json")
-	cmd.Env = append(os.Environ(), "LSP_REBUILD_DONE=1")
-	out, err := cmd.Output()
-	if err != nil {
-		return
-	}
-	lines, ok := polyStatusLines(out)
-	if !ok {
-		return
-	}
-	for _, l := range lines {
-		d.add("ok", "poly-lsp", l, "")
-	}
-}
-
-// polyStatus is one status file of `poly-lsp-mcp status --json`
-// (multiplex.StatusFile), the fields doctor reads.
-type polyStatus struct {
-	PID      int    `json:"pid"`
-	Root     string `json:"root"`
-	Children []struct {
-		State string `json:"state"`
-		PID   int    `json:"pid"`
-		RSS   int64  `json:"rss"`
-	} `json:"children"`
-	Index *struct {
-		Files int `json:"files"`
-	} `json:"index"`
-	// Fleet is the daemon-wide child count and RSS (v0.5.1); 0 = no cap.
-	Fleet *struct {
-		MaxChildren int   `json:"maxChildren"`
-		Running     int   `json:"running"`
-		RSS         int64 `json:"rss"`
-		RSSBudget   int64 `json:"rssBudget"`
-	} `json:"fleet"`
-}
-
-// polyStatusLines are status's lines: one per root; ok=false when out is
-// not status JSON.
-func polyStatusLines(out []byte) ([]string, bool) {
-	var files []polyStatus
-	if json.Unmarshal(out, &files) != nil {
-		return nil, false
-	}
-	if len(files) == 0 {
-		return []string{"status: no poly-lsp-mcp running"}, true
-	}
-	var lines []string
-	for _, f := range files {
-		running, rss := 0, int64(0)
-		for _, c := range f.Children {
-			if c.PID != 0 {
-				running++
-				rss += c.RSS
-			}
-		}
-		index := "index not reported"
-		if f.Index != nil {
-			index = "index " + numfmt.Grouped(f.Index.Files) + " files"
-		}
-		line := fmt.Sprintf("status: %s (pid %d): %s running, %s RSS, %s",
-			f.Root, f.PID, textfmt.Plural(running, "child LSP"), numfmt.HumanBytes(rss), index)
-		if fl := f.Fleet; fl != nil {
-			cap := "no cap"
-			if fl.MaxChildren > 0 {
-				cap = "of " + strconv.Itoa(fl.MaxChildren)
-			}
-			line += fmt.Sprintf("; daemon %d children (%s)", fl.Running, cap)
-			line += ", " + numfmt.HumanBytes(fl.RSS) + " RSS"
-			if fl.RSSBudget > 0 {
-				line += " of " + numfmt.HumanBytes(fl.RSSBudget)
-			}
-		}
-		lines = append(lines, line)
-	}
-	return lines, true
-}
-
-// polyLSPLanguages lists the language servers this directory's project is
-// missing, from `poly-lsp-mcp doctor --json` (setupstate.go), and relays
-// its update block (toolver.go). Quick, and
-// silent when it cannot: a build without --json prints an error, a tree too
-// big to count in time is partial. Nothing is installed.
-func (d *doctor) polyLSPLanguages(bin string) {
-	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, bin, "doctor", "--json", "--root", ".")
-	cmd.Env = append(os.Environ(), "LSP_REBUILD_DONE=1")
-	out, _ := cmd.Output() // exit 1 is "found a problem", with the JSON all the same
-	if rep, ok := harness.ParseDoctorLanguages(out); ok {
-		d.addLanguages(rep)
-	}
-	d.addToolUpdate("poly-lsp-mcp", parsePolyUpdate(out))
-}
-
-// addLanguages is a warn per missing language server; a language that is
-// tree-sitter only by design is fine and left out.
-func (d *doctor) addLanguages(rep harness.SetupReport) {
-	for _, l := range rep.MissingLSPs() {
-		detail := fmt.Sprintf("%s missing for %s (%s)", l.LSP.Name, harness.LangName(l.Lang), textfmt.Plural(l.Files, "file"))
-		fix := "install it, or leave it: dun works from tree-sitter alone"
-		if l.Install != nil {
-			fix = l.Install.Cmd
-			if len(l.Install.Needs) > 0 {
-				fix += " (needs " + strings.Join(l.Install.Needs, ", ") + ")"
-			}
-		}
-		d.add("warn", "poly-lsp", detail, fix)
-	}
+	return "GOBIN=" + dir + " go install " + installModule(name) + " (needs Go), or point " + mcpserver.ToolEnv(name) + " at a build of it"
 }
 
 // raglit relays `raglit doctor --json` (ragsetup.go): each capability that
@@ -594,7 +417,7 @@ func (d *doctor) raglit() {
 		return
 	}
 	d.addRaglit(rep)
-	d.addToolUpdate("raglit", parsePolyUpdate(out))
+	d.addToolUpdate("raglit", parseToolUpdate(out))
 }
 
 // addRaglit is the findings for one raglit report.
@@ -628,23 +451,6 @@ func (d *doctor) addRaglit(rep harness.RaglitDoctor) {
 			fix = e.Install.Cmd
 		}
 		d.add(level, "raglit", detail, fix)
-	}
-}
-
-// polyLSPAt is polyLSP's finding for the binary bin, where (whose copy it is).
-func (d *doctor) polyLSPAt(bin, where string) {
-	sup, resolved, err := harness.IndexProtocol(bin)
-	switch {
-	case err != nil:
-		d.add("warn", "poly-lsp", resolved+" ("+where+"): could not ask it: "+textfmt.OneLine(err.Error()), "update it (poly-lsp: make install)")
-	case !sup.Protocol:
-		d.add("warn", "poly-lsp", resolved+" ("+where+") is an older build: startup waits for its index",
-			"update it (poly-lsp: make install)")
-	case !sup.Budget:
-		d.add("warn", "poly-lsp", resolved+" ("+where+"): indexes in the background, but caps files instead of a startup budget (an interim build)",
-			"update it (poly-lsp: make install)")
-	default:
-		d.add("ok", "poly-lsp", resolved+" ("+where+"): indexes in the background; takes --exclude and --index-budget", "")
 	}
 }
 

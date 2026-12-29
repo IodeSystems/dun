@@ -186,10 +186,11 @@ func repoURL(module string) string {
 	return "https://" + strings.Join(strings.Split(repo, "/")[:3], "/")
 }
 
-// polyUpdate is the optional update block of `poly-lsp-mcp doctor --json`:
-// how poly-lsp itself sees its own updates (by its origin, against its
-// latest release or module version). Absent when it knows nothing.
-type polyUpdate struct {
+// toolUpdate is the optional update block of a tool's `doctor --json`
+// (raglit's): how the tool itself sees its own updates (by its origin,
+// against its latest release or module version). Absent when it knows
+// nothing.
+type toolUpdate struct {
 	Origin    string `json:"origin"`
 	Current   string `json:"current"`
 	Latest    string `json:"latest"` // "" when it cannot compare
@@ -198,10 +199,10 @@ type polyUpdate struct {
 	Note      string `json:"note"`
 }
 
-// parsePolyUpdate reads it from doctor --json's output; nil when absent.
-func parsePolyUpdate(out []byte) *polyUpdate {
+// parseToolUpdate reads it from doctor --json's output; nil when absent.
+func parseToolUpdate(out []byte) *toolUpdate {
 	var r struct {
-		Update *polyUpdate `json:"update"`
+		Update *toolUpdate `json:"update"`
 	}
 	if json.Unmarshal(out, &r) != nil {
 		return nil
@@ -209,14 +210,10 @@ func parsePolyUpdate(out []byte) *polyUpdate {
 	return r.Update
 }
 
-// addToolUpdate relays a tool's update block (poly-lsp-mcp's shape, which
-// raglit's doctor --json copies) as one line: an update the tool knows of,
+// addToolUpdate relays a tool's update block as one line: an update the tool knows of,
 // or why it cannot tell. Up to date says nothing (the origin line has it).
-func (d *doctor) addToolUpdate(name string, u *polyUpdate) {
+func (d *doctor) addToolUpdate(name string, u *toolUpdate) {
 	area := name
-	if name == "poly-lsp-mcp" {
-		area = "poly-lsp"
-	}
 	switch {
 	case u == nil:
 	case u.Available && u.Latest != "":

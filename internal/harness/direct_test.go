@@ -182,7 +182,7 @@ func TestDirectModeBuiltInBareNames(t *testing.T) {
 // reroute a direct tool of that name.
 func TestDirect_NamesNotRerouted(t *testing.T) {
 	parallel(t)
-	if got := modelToolName(mcpmgr.MCPTool{ServerID: mcpserver.ServerCode, Name: "node_query"}); got != "node_query" {
+	if got := modelToolName(mcpmgr.MCPTool{ServerID: mcpserver.ServerStructure, Name: "doc_outline"}); got != "doc_outline" {
 		t.Errorf("built-in: %s", got)
 	}
 	if got := modelToolName(mcpmgr.MCPTool{ServerID: "vay", Name: strings.Repeat("x", 80)}); len(got) != 64 || !strings.HasPrefix(got, "vay__x") {

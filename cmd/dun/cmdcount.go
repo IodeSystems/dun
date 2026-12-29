@@ -25,9 +25,6 @@ func recordSlashIn(line string, known []proto.CommandSpec) {
 		return
 	}
 	name := strings.ToLower(f[0])
-	if name == "poly-lsp" { // routeSlash's alias for /lsp
-		name = "lsp"
-	}
 	for _, c := range known {
 		if c.Name == name {
 			cmdstats.Record(name, cmdstats.SurfaceEngine)

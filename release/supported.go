@@ -12,69 +12,16 @@ package release
 // a module version the Go proxy resolves — a tag, or the pseudo-version of a
 // pushed commit (`GOFLAGS=-mod=mod go list -m <module>@<commit>`), never
 // "latest": the proxy caches @latest, and a cached one can be a build that
-// no longer works (poly-lsp-mcp's 9f31d7e needs a C compiler). A release
+// no longer works (a poly-lsp-mcp commit once needed a C compiler). A release
 // build's deps.json must name these same versions (supported_test.go).
 var Supported = []Tool{
 	// mcpshell (the eval tool, and the host of scripted servers) was removed
 	// with the legacy profile (docs/decisions.md, "mcpshell and eval
 	// removed"); its history is in git (release/supported.go before that).
-	// Min 46caee4 (main, 2026-10-24): the first pushed commit with the index
-	// protocol (--exclude, --index-budget), doctor --json, and the pure-Go
-	// tree-sitter, so go install needs Go alone. v0.1.0 (6dab491), its first
-	// release: git decides the file set, leftOutBy, "not a project", the
-	// doctor update block, and the shared daemon dun runs it through (the
-	// proxy keeps the hook, changed options rebuild a root, roots are
-	// released after their last client, a root outside $HOME is admitted).
-	// Recommended v0.2.0 (16f2a76, 2026-10-24), tarballs in deps.json: daemon
-	// mode is the default (dun still passes --daemon; in-process-only flags
-	// are ignored with a log line, and a daemon that cannot start falls back
-	// to in-process), and --daemon-home / $POLY_LSP_HOME, which dun's tests
-	// set. Recommended v0.3.1 (4f1fd74, 2026-10-27), tarballs in
-	// deps.json: Swift (sourcekit-lsp); child LSPs found outside PATH (pnpm,
-	// npm -g, volta, bun, go, cargo, homebrew); node_read/node_edit on own
-	// files under --allow-path (default $TMPDIR, /tmp), parse-only;
-	// --validate-wait; a clean edit by a server not trusted for clean
-	// diagnostics (sourcekit-lsp, typescript) reports validated:false,
-	// validationSkipped:"lsp-unconfirmed". MCP tool names unchanged.
-	// Recommended v0.4.0 (80f6d1d, 2026-10-29), tarballs in deps.json: `lsp
-	// list|add|remove` (the /lsp table), per-client --lsp-off / --lsp-on and
-	// --format-on-edit / --no-format-on-edit; the shared daemon reads a
-	// config only from an absolute --config, so custom servers reach it
-	// through `lsp add` (servers.yaml). Recommended v0.4.1 (cdeeb2a,
-	// 2026-11-03), tarballs in deps.json: child LSPs run at nice +10;
-	// clangd -j is capped at half the cores (at most 8). Recommended v0.5.0
-	// (fff65bf, 2026-11-09), tarballs in deps.json: the segment package
-	// (symbols and Markdown sections for raglit's code segmenter); the C
-	// tree-sitter runtime is opt-in (-tags treesitter_cgo), but the release
-	// binaries set it; no MCP schema change. Recommended v0.5.1 (f82a647,
-	// 2026-11-10), tarballs in deps.json: daemon-wide bounds by default — at
-	// most 4 LSP children (LRU), children RSS 25% of RAM, per child
-	// min(3 GiB, 15% of RAM), idle stop 10m, proactive didOpen off, daemon
-	// GOMEMLIMIT auto, one niced index build, --max-files 50000 per root (not
-	// lifted by --index-anyway), a macOS memory-pressure stop, orphaned
-	// children reaped. `status --json` gains fleet and memoryLimit. dun's
-	// interim --lsp-max-rss-mb and --lsp-idle-stop are dropped (lspsafe.go).
-	// Recommended v0.5.2 (2026-11-15), tarballs in deps.json: inotify watch
-	// limits (10% of max_user_watches) and file-watch forwarding to child
-	// LSPs. For a root that resolves typescript >= 7 it launches TS 7's native
-	// `tsc --lsp --stdio` instead of typescript-language-server (needs the
-	// @typescript/typescript-<os>-<arch> platform package); the forwarding
-	// needs typescript-language-server >= 6.1.0 for TS <= 6. No new flag or
-	// config for dun. Recommended v0.5.3 (23b7ee3, 2026-11-17), tarballs in
-	// deps.json: watcher fixes for the macOS CPU loop (Chmod-only events
-	// dropped, .gitignore re-resolve debounced, kqueue-aware watch budget), an
-	// additive per-root `activity` object in `status --json` (dun ps reads
-	// it), a runaway-root back-off, --version; help goes to stdout with
-	// rare flags under --help-all. `mcp --root`, `daemon --restart` and the
-	// `mcp --help` marker phrases dun probes are unchanged. Recommended v0.5.4,
-	// tarballs in deps.json: node_query `budget` is a JSON-schema string (a bare
-	// integer still works; a malformed value now errors instead of being
-	// ignored); `path:Symbol` reads as #'path#Symbol', Type.Method works, a
-	// hyphenated bare word is read as an id, a double-quoted path is accepted.
-	// v0.5.5: a node_edit whose new errors are all "incomplete" kinds lands
-	// (action "LANDED, NOT clean: ...", incomplete:true, validated:false).
-	{Name: "poly-lsp-mcp", Module: "github.com/iodesystems/poly-lsp-mcp",
-		Min: "v0.0.0-20261024175639-46caee4f6393", Recommended: "v0.5.5"},
+	// poly-lsp-mcp was removed (docs/decisions.md, "poly-lsp-mcp removed",
+	// 2026-12-28): its pin history is in git (release/supported.go before
+	// that). A copy already installed under $DUN_HOME/tools stays there;
+	// dun neither runs nor fetches it.
 	// Min 5d24299 (main, 2026-10-24): the raglit/setup notification, doctor
 	// --json and provider keys by api_key_file, which /rag setup and
 	// doctor read. v0.1.0 (a32c5db): raglit's first release. v0.2.0 (574d91e,

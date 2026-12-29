@@ -8,10 +8,10 @@ import (
 
 // The flags reach the engine's argv, and dund's argv filter, for the TUI.
 func TestFlags_PassToTheEngine(t *testing.T) {
-	o := TuiOpts{Workspace: "/ws", Suggest: true, Rag: "false", Lsp: "false", NoTools: true}
+	o := TuiOpts{Workspace: "/ws", Suggest: true, Rag: "false", NoTools: true}
 	for _, mode := range []string{"--engine", "--tui"} {
 		args := ProcArgs(o, mode)
-		for _, want := range []string{"--no-tools", "--rag=false", "--lsp=false"} {
+		for _, want := range []string{"--no-tools", "--rag=false"} {
 			if !slices.Contains(args, want) {
 				t.Errorf("%s argv lacks %s: %v", mode, want, args)
 			}

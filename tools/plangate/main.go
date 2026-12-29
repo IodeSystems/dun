@@ -11,7 +11,7 @@
 //	go run ./tools/plangate --report --out DIR
 //
 // Read only, the way bin/ux-round runs dun: `dun -p --no-exec --no-rag
-// --no-lsp --new`, so no command runs and the file tools are all it has;
+// --new`, so no command runs and the file tools are all it has;
 // its working folder is a read-only snapshot of this checkout (git archive
 // HEAD), and each run has its own scratch HOME (its own ~/.dun, the plan
 // file in it), in a clean environment. It never reads or writes the
@@ -228,7 +228,7 @@ func runOne(out, ws, dun, binDir, url, key, model, mode string, a ask, n int, ti
 	defer cancel()
 	// --data off: corrallm proxies a remote model without ZDR; the asks
 	// hold nothing private.
-	cmd := exec.CommandContext(ctx, dun, "-p", "--no-exec", "--no-rag", "--no-lsp", "--new", "--data", "off",
+	cmd := exec.CommandContext(ctx, dun, "-p", "--no-exec", "--no-rag", "--new", "--data", "off",
 		"--timeout", timeout.String(), a.Ask+dryRun)
 	cmd.Dir = ws
 	cmd.Env = []string{"HOME=" + home, "DUN_HOME=" + filepath.Join(home, ".dun"), "PATH=" + binDir + ":/usr/local/bin:/usr/bin:/bin",

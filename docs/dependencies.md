@@ -1,6 +1,6 @@
 # Dependencies and the release cascade
 
-dun builds on Go modules and runs two tools. Each has its own repo and its
+dun builds on Go modules and runs one tool. Each has its own repo and its
 own Claude session that owns it. dun asks the owner; it does not tag, push or
 edit another repo unless the owner (Carl) says so. The procedure is the
 `/release` skill (`.claude/skills/release/SKILL.md`).
@@ -10,13 +10,14 @@ edit another repo unless the owner (Carl) says so. The procedure is the
 | agentkit | Go module (engine) | `go.mod` | agentkit-f2 (changes go through it, not committed by dun) | — |
 | openai-claude-api-shim | Go module (dun imports it directly) | `go.mod` | agentkit-f2 | — |
 | std | Go module (the house stdlib: `std/testwait` in tests, `std/testlint` in tools/testlint) | `go.mod` | the std repo (IodeSystems/std; changes go there, then a tag) | — |
-| poly-lsp-mcp | binary, spawned (shared daemon) | `release/supported.go` + `release/deps.json` | poly-lsp-mcp-1c | poly-lsp-mcp |
-| raglit | binary, spawned | same | raglit-a4 | raglit |
+| poly-lsp-mcp | Go module only: its `segment` package (dund's code segmenter, `internal/structdoc`); no binary | `go.mod` | poly-lsp-mcp-1c | poly-lsp-mcp |
+| raglit | binary, spawned | `release/supported.go` + `release/deps.json` | raglit-a4 | raglit |
 | corrallm | the gateway, not pinned | — | corrallm-2c | — |
 
 Session names are as of 2026-11-08; `ListAgents` shows the current ones.
 mcpshell was a dependency until 2026-11-30 (decisions.md, "mcpshell and eval
-removed").
+removed"). poly-lsp-mcp's binary was spawned and pinned until 2026-12-28
+(decisions.md, "poly-lsp-mcp removed"); the module stays for `segment`.
 
 ## What each pin means
 
@@ -38,8 +39,9 @@ removed").
   `supported_test.go` checks the two
   agree. It is filled by hand (Makefile, `release:` comment).
 
-dun also probes the tool at run time (`speaksIndex` markers in
-`internal/harness/indexstate.go`), so a newer feature can be used before the pin moves.
+dun also probes raglit at run time (`--help` markers,
+`internal/harness/raglitcaps.go`), so a newer feature can be used before the
+pin moves.
 
 ## The cascade
 

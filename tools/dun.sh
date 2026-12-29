@@ -42,7 +42,7 @@ watch_dirs() {
 
 # stale reports whether any watched .go / go.mod / go.sum is newer than the
 # binary. Cheap: find bails on the first hit (-print -quit), and hidden
-# directories (.git, .poly-lsp-mcp, build caches) are pruned.
+# directories (.git, build caches) are pruned.
 stale() {
 	[ -x "$BIN" ] || return 0
 	local dir hit

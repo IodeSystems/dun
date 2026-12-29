@@ -39,15 +39,15 @@ func TestDoctor_FixesFromThePin(t *testing.T) {
 		pinnedTool, installPinned = p, i
 	}(pinnedTool, installPinned)
 	pinnedTool = func(name string) (update.Artifact, update.File, bool) {
-		return update.Artifact{Version: "v0.9.2"}, update.File{}, name == "poly-lsp-mcp"
+		return update.Artifact{Version: "v0.9.2"}, update.File{}, name == "raglit"
 	}
 	got := ""
 	installPinned = func(name string) (string, error) { got = name; return "/x/" + name, nil }
-	if p, err := (&doctor{fix: true}).install("poly-lsp-mcp"); err != nil || p != "/x/poly-lsp-mcp" || got != "poly-lsp-mcp" {
+	if p, err := (&doctor{fix: true}).install("raglit"); err != nil || p != "/x/raglit" || got != "raglit" {
 		t.Fatalf("%q %v %q", p, err, got)
 	}
-	_, err := (&doctor{}).install("poly-lsp-mcp")
-	if fix := toolFix("poly-lsp-mcp", err); fix != "dun doctor --fix (downloads poly-lsp-mcp v0.9.2 from its release; the sha256 is pinned in this build), or a session fetches it when it first needs it" {
+	_, err := (&doctor{}).install("raglit")
+	if fix := toolFix("raglit", err); fix != "dun doctor --fix (downloads raglit v0.9.2 from its release; the sha256 is pinned in this build), or a session fetches it when it first needs it" {
 		t.Fatalf("fix %q", fix)
 	}
 }

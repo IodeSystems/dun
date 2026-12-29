@@ -39,11 +39,11 @@ def free_port():
 def run_agent(kind, path, run_dir, repo, port):
     home = os.path.join(run_dir, "home")
     os.makedirs(home, exist_ok=True)
-    env = dict(os.environ, HOME=home, POLY_LSP_NO_DAEMON="1")
+    env = dict(os.environ, HOME=home)
     base = f"http://127.0.0.1:{port}"
     if kind == "dun":
         env.update(DUN_HOME=os.path.join(home, ".dun"), DUN_REGISTRY="off")
-        cmd = [path, "--url", base, "--model", MODEL, "--no-rag", "--no-lsp", "-p", TASK]
+        cmd = [path, "--url", base, "--model", MODEL, "--no-rag", "-p", TASK]
     elif kind == "pi":
         agent = os.path.join(home, "pi-agent")
         os.makedirs(agent, exist_ok=True)

@@ -13,21 +13,19 @@ import (
 	"testing"
 
 	"github.com/iodesystems/agentkit/llm"
+	"github.com/iodesystems/dun/internal/enginecmd"
 	"github.com/iodesystems/dun/internal/harness"
 	"github.com/iodesystems/dun/internal/mcpserver"
 )
 
-// --no-rag / --no-lsp are --rag=false / --lsp=false: the same override, so the
-// two spellings cannot drift. A contradiction is an error.
-func TestNoRagNoLsp_AreTheOffSpelling(t *testing.T) {
-	var rag, lsp tristate
+// --no-rag is --rag=false: the same override, so the two spellings cannot
+// drift. A contradiction is an error.
+func TestNoRag_IsTheOffSpelling(t *testing.T) {
+	var rag tristate
 	if err := noAutostart(&rag, true, "rag"); err != nil {
 		t.Fatal(err)
 	}
-	if err := noAutostart(&lsp, false, "lsp"); err != nil {
-		t.Fatal(err)
-	}
-	got := autostartOverrides(rag, lsp)
+	got := autostartOverrides(rag)
 	if v, ok := got[mcpserver.ServerDocs]; !ok || v || len(got) != 1 {
 		t.Errorf("--no-rag: %v", got)
 	}
@@ -59,7 +57,7 @@ func TestFlags_RealBinary(t *testing.T) {
 		return string(out)
 	}
 	help := run("--help")
-	for _, n := range []string{"--no-tools", "--no-rag", "--no-lsp", "--media"} {
+	for _, n := range []string{"--no-tools", "--no-rag", "--media"} {
 		if !strings.Contains(help, n) {
 			t.Errorf("--help lacks %s", n)
 		}
@@ -77,6 +75,14 @@ func TestFlags_RealBinary(t *testing.T) {
 	}
 	if out := run("--rag", "--no-rag", "x"); !strings.Contains(out, "contradict") {
 		t.Errorf("--rag --no-rag: %s", out)
+	}
+	// --lsp and --no-lsp went with poly-lsp-mcp: accepted, said to be
+	// ignored, and the run goes on (here to the media check).
+	for _, f := range []string{"--lsp", "--lsp=false", "--no-lsp"} {
+		out := run(f, "--media", txt, "x")
+		if !strings.Contains(out, "dun: --lsp is ignored: "+enginecmd.LSPRemoved) || !strings.Contains(out, "png, jpeg, gif, webp") {
+			t.Errorf("%s: %s", f, out)
+		}
 	}
 }
 

@@ -41,9 +41,8 @@ func psCmd(l *loader) *cobra.Command {
 		Use:   "ps [--json] [--watch [interval]]",
 		Short: "every process dun runs, by session: CPU, memory, IO",
 		Long: `Every process dun is responsible for on this machine, by session: each
-engine and what it runs (its shell, poly-lsp proxy, tool servers, background
-jobs), the language servers of the shared poly-lsp-mcp daemon by the session
-whose tree is their root, and dun's processes left to pid 1.
+engine and what it runs (its shell, tool servers, background jobs), the
+shared raglit daemon, and dun's processes left to pid 1.
 
 Under dund's row: retrieval inside dund (its indexes' ingest and
 embedding run in the dund process). The embed backend, then one line per
@@ -57,12 +56,11 @@ resolve it — pinned (dun's copy under $DUN_HOME/tools), your build (an
 override) or not installed — and its path; --json has them as tools.
 
 CPU% and IO are measured over one second, not averaged over the process's
-life. SESSION (none) is a process no live session owns: an orphan, or a
-language server for a root no session works in.
+life. SESSION (none) is a process no live session owns: an orphan.
 
 dun ps --watch on a terminal is interactive: enter folds a session or shows
 a process in full, S cycles the sort (CPU, MEM, IO, AGE), k kills, s stops
-the session, o opens it in dun, r restarts the poly-lsp daemon, q quits.
+the session, o opens it in dun, q quits.
 Piped, it redraws the table; --json prints one reading per interval.`,
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -114,8 +112,8 @@ func NewPSSampler(home string) *PSSampler {
 	return pssample.NewSampler((&loader{home: home}).fetchProcs)
 }
 
-// toolLines are PSView.Tools as the table's footer: "tools: poly-lsp-mcp
-// pinned v0.5.5 <path>", a line each.
+// toolLines are PSView.Tools as the table's footer: "tools: raglit
+// pinned v0.11.1 <path>", a line each.
 func toolLines(ts []mcpserver.Resolved) string {
 	var b strings.Builder
 	for i, r := range ts {

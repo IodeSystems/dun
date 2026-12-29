@@ -160,7 +160,7 @@ func TestCLI_WebTuiMovedIntoDund(t *testing.T) {
 		t.Errorf("exit %d: %s", code, stderr)
 	}
 	_, help, _ := runDun(t, "", nil, "--help-all")
-	if strings.Contains(help, "web-tui") || strings.Contains(help, "--addr") {
+	if strings.Contains(help, "web-tui") || strings.Contains(help, "--addr") || strings.Contains(help, "lsp") {
 		t.Errorf("help lists the removed flag:\n%s", help)
 	}
 }

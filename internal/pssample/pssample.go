@@ -57,19 +57,15 @@ func Read(fetch Fetch, prev procps.Snapshot, rc *Cache) (View, procps.Snapshot, 
 	if err != nil {
 		return View{}, prev, err
 	}
-	rows := procps.Attribute(cur, list, procps.Cwd)
+	rows := procps.Attribute(cur, list)
 	procps.Apply(rows, procps.Rates(prev, cur))
-	if d := procps.PolyDaemon(cur); d != nil {
-		roots, rerr := rc.get(d, cur.At)
-		procps.AttachRoots(rows, d.PID, roots, rerr, list)
-	}
 	var sessions []proto.ProcSession
 	if list != nil {
 		sessions = list.Sessions
 		procps.AttachRag(rows, list.DundPID, list.Rag, sessions, cur.At)
 	}
 	// The raglit daemon's indexes: `raglit status --json --all` with dun's
-	// login token, at most every RootsEvery.
+	// login token, at most every StatusEvery.
 	if d := procps.RaglitDaemon(cur); d != nil {
 		r, rerr := rc.getRaglit(d, cur.At)
 		procps.AttachRaglit(rows, d.PID, r, rerr, sessions, cur.At)
@@ -89,19 +85,13 @@ func Read(fetch Fetch, prev procps.Snapshot, rc *Cache) (View, procps.Snapshot, 
 	return v, cur, nil
 }
 
-// RootsEvery is the least time between two `poly-lsp-mcp status` runs in
-// --watch: it walks the daemon's status files.
-const RootsEvery = 10 * time.Second
+// StatusEvery is the least time between two `raglit status` runs in
+// --watch.
+const StatusEvery = 10 * time.Second
 
-// Cache holds the last reading of the daemon's roots (or its failure), and
-// of the raglit daemon's status. The zero Cache is ready.
+// Cache holds the last reading of the raglit daemon's status (or its
+// failure). The zero Cache is ready.
 type Cache struct {
-	at    time.Time
-	pid   int
-	roots []procps.Root
-	err   error
-	read  func(*procps.Proc) ([]procps.Root, error) // procps.ReadRoots; tests replace it
-
 	ragAt   time.Time
 	ragPID  int
 	rag     *procps.RaglitReading
@@ -109,9 +99,10 @@ type Cache struct {
 	readRag func(*procps.Proc, time.Time) (*procps.RaglitReading, error) // tests replace it
 }
 
-// getRaglit is the raglit daemon's last status, read at most every RootsEvery.
+// getRaglit is the raglit daemon's last status, read at most every
+// StatusEvery, failures included, and again for a new daemon.
 func (c *Cache) getRaglit(d *procps.Proc, now time.Time) (*procps.RaglitReading, error) {
-	if c.ragPID != d.PID || c.ragAt.IsZero() || now.Sub(c.ragAt) >= RootsEvery {
+	if c.ragPID != d.PID || c.ragAt.IsZero() || now.Sub(c.ragAt) >= StatusEvery {
 		read := c.readRag
 		if read == nil {
 			read = func(d *procps.Proc, now time.Time) (*procps.RaglitReading, error) {
@@ -122,18 +113,6 @@ func (c *Cache) getRaglit(d *procps.Proc, now time.Time) (*procps.RaglitReading,
 		c.ragAt, c.ragPID = now, d.PID
 	}
 	return c.rag, c.ragErr
-}
-
-func (c *Cache) get(d *procps.Proc, now time.Time) ([]procps.Root, error) {
-	if c.pid != d.PID || c.at.IsZero() || now.Sub(c.at) >= RootsEvery {
-		read := c.read
-		if read == nil {
-			read = procps.ReadRoots
-		}
-		c.roots, c.err = read(d)
-		c.at, c.pid = now, d.PID
-	}
-	return c.roots, c.err
 }
 
 // Render is the table and its footer, cut to height lines (0: all), width

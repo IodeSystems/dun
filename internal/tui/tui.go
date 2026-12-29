@@ -56,9 +56,9 @@ type TuiOpts struct {
 	Pick                               bool   // --pick: open the session picker first; choosing resumes, dismissing starts a new session
 	DisableExit                        bool   // --disable-exit: ctrl+c/esc don't quit (use /exit)
 	Suggest                            bool   // --no-suggest=false: engine emits suggestions after each turn
-	// Rag/lsp are --rag/--lsp as typed: "" (unset, use the saved setting),
-	// "true" or "false". Passed through to the engine (--engine) verbatim.
-	Rag, Lsp string
+	// Rag is --rag as typed: "" (unset, use the saved setting), "true" or
+	// "false". Passed through to the engine (--engine) verbatim.
+	Rag string
 	// Rephrase is --rephrase: rephrase each user prompt for specificity
 	// before acting on it. Passed to the engine verbatim (a CLI flag), so it
 	// survives a /reload or engine restart; /rephrase on|off flips the RUNTIME
@@ -71,8 +71,8 @@ type TuiOpts struct {
 	// directory for such sessions (dun/nodir.go).
 	NoDir bool
 	// NoTools is --no-tools: a plain chat. Passed to the engine, and so
-	// through dund (internal/dund allowedFlags). --no-rag and --no-lsp are
-	// here as rag/lsp = "false".
+	// through dund (internal/dund allowedFlags). --no-rag is
+	// here as rag = "false".
 	NoTools bool
 	// Profile is --profile / --lean / DUN_PROFILE / DUN_LEAN (never legacy: refused) when one of them
 	// says (harness profiles.go): passed to the engine. "" leaves it to the
@@ -360,9 +360,8 @@ type tuiModel struct {
 	// starting began, on this clock, for the status line's elapsed time.
 	startQueue  []keptMsg
 	srvSince    map[string]time.Time
-	idxSince    map[string]time.Time // when each running server's index began building, on this clock
-	srvOrder    []string             // server ids in the order first seen: the splash keeps them there (noteServerOrder)
-	restoredMsg string               // the held message, put back in the composer: the status line says whose it is while it is unchanged
+	srvOrder    []string // server ids in the order first seen: the splash keeps them there (noteServerOrder)
+	restoredMsg string   // the held message, put back in the composer: the status line says whose it is while it is unchanged
 	switchNote  string
 	quietReplay bool
 	hintShown   bool

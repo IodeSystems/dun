@@ -133,8 +133,6 @@ func TestRepairs_ToolErrors(t *testing.T) {
 		{"write", "ERROR: malformed json — truncation detected: the arguments were cut off after 900 characters"},
 		{"nope", `ERROR: unknown tool "nope"`},
 		{"exec", "ERROR: exec: no such file"},
-		{"node_edit", `{"note":"x","incomplete":true}`},
-		{"node_edit", `{"note":"x","validated":true}`},
 		{"read", "fine"},
 		{"exec", userInterruptedCall("exec")},
 		{"exec", "ERROR: not run — the user interrupted the turn before this exec call started."},
@@ -145,7 +143,7 @@ func TestRepairs_ToolErrors(t *testing.T) {
 	for _, e := range ledgerEvents(t, dir) {
 		got = append(got, e.Kind+":"+e.Tool+":"+e.Cause)
 	}
-	want := "tool_error:read:malformed_json,tool_error:write:truncated,tool_error:nope:unknown_tool,tool_error:exec:error,tool_error:node_edit:warned"
+	want := "tool_error:read:malformed_json,tool_error:write:truncated,tool_error:nope:unknown_tool,tool_error:exec:error"
 	if strings.Join(got, ",") != want {
 		t.Errorf("got %v", got)
 	}

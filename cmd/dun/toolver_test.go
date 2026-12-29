@@ -82,18 +82,19 @@ func TestSupportedModules(t *testing.T) {
 	}
 }
 
-// poly-lsp's own update report, relayed as one line, or nothing.
-func TestPolyUpdate(t *testing.T) {
+// A tool's own update report (raglit's doctor --json), relayed as one
+// line, or nothing.
+func TestToolUpdate(t *testing.T) {
 	for out, want := range map[string]string{
-		`{"languages":[]}`: "",
-		`not json`:         "",
-		`{"update":{"origin":"go install","current":"v0.9.2","latest":"v0.9.4","available":true,"how":"go install github.com/iodesystems/poly-lsp-mcp@latest"}}`: "ok poly-lsp-mcp says an update is available: v0.9.2 → v0.9.4 | go install github.com/iodesystems/poly-lsp-mcp@latest",
-		`{"update":{"origin":"go install","current":"v0.9.4","latest":"v0.9.4","available":false,"note":"cached 3h ago"}}`:                                       "",
-		`{"update":{"origin":"source","current":"a019fc7+dirty","note":"modified checkout: not checking"}}`:                                                      "ok poly-lsp-mcp a019fc7+dirty: modified checkout: not checking |",
-		`{"update":{"origin":"release","current":"v1"}}`:                                                                                                         "",
+		`{"capabilities":[]}`: "",
+		`not json`:            "",
+		`{"update":{"origin":"go install","current":"v0.9.2","latest":"v0.9.4","available":true,"how":"go install github.com/iodesystems/raglit@latest"}}`: "ok raglit says an update is available: v0.9.2 → v0.9.4 | go install github.com/iodesystems/raglit@latest",
+		`{"update":{"origin":"go install","current":"v0.9.4","latest":"v0.9.4","available":false,"note":"cached 3h ago"}}`:                                 "",
+		`{"update":{"origin":"source","current":"a019fc7+dirty","note":"modified checkout: not checking"}}`:                                                "ok raglit a019fc7+dirty: modified checkout: not checking |",
+		`{"update":{"origin":"release","current":"v1"}}`:                                                                                                   "",
 	} {
 		d := &doctor{}
-		d.addToolUpdate("poly-lsp-mcp", parsePolyUpdate([]byte(out)))
+		d.addToolUpdate("raglit", parseToolUpdate([]byte(out)))
 		got := ""
 		for _, f := range d.found {
 			got = strings.TrimSpace(f.level + " " + f.detail + " | " + f.fix)

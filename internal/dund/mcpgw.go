@@ -63,7 +63,7 @@ func (s *Service) mcpShare(ses *session, eng Engine, op string, req *proto.McpSh
 		return nil, err
 	}
 	sr.Tree = "" // dund's to say, not the engine's
-	if sr.Instance == mcpserver.InstanceTree || sr.Instance == mcpserver.InstanceWorkspace {
+	if sr.Instance == mcpserver.InstanceTree {
 		sr.Tree = s.treeRoot(ses.id) // one connection per coordinator's tree (briefchild.go)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), shareTimeout)

@@ -102,6 +102,8 @@ func (e *execEngine) Kill() {
 var allowedFlags = map[string]bool{
 	"--model": true, "--url": true, "--worktree": true, "--docker": true,
 	"--docker-network": true, "--rag": true,
+	// --lsp: an older TUI still sends it; the engine ignores it
+	// (poly-lsp-mcp removed, cmd/dun removedFlags).
 	"--lsp": true, "--rephrase": true, "--no-suggest": true, "--no-dir": true,
 	"--no-tools": true, "--no-exec": true, "--settle-delay": true, "--worker": true,
 	"--profile": true, "--sandbox": true, "--plan": true, "--conduct": true, "--data": true,

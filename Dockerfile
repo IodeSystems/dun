@@ -14,13 +14,11 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 # Copy the dun toolchain binaries
 COPY dun /usr/local/bin/dun
-COPY poly-lsp-mcp /usr/local/bin/poly-lsp-mcp
 COPY raglit /usr/local/bin/raglit
-# dun runs its own copy of each tool from $DUN_HOME/tools, never PATH's
+# dun runs its own copy of its tool from $DUN_HOME/tools, never PATH's
 # (docs/decisions.md "dun manages its tools under DUN_HOME"); these point it
-# at the ones above.
-ENV DUN_POLY_LSP_MCP=/usr/local/bin/poly-lsp-mcp \
-    DUN_RAGLIT=/usr/local/bin/raglit
+# at the one above.
+ENV DUN_RAGLIT=/usr/local/bin/raglit
 
 WORKDIR /work
 

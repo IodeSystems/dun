@@ -191,9 +191,6 @@ func (m *model) hints() string {
 		return "y yes · n no"
 	}
 	h := "↑↓ move · enter fold/details · S sort · k kill · s stop · o open"
-	if it, ok := m.selected(); ok && it.kind == kProc && isPolyDaemon(*it.row) {
-		h += " · r restart"
-	}
 	if m.frozen != nil {
 		h += " · sort paused, t re-sorts"
 	}
@@ -229,13 +226,6 @@ func (m *model) itemLine(it item, sel bool, c cols, w int) string {
 			return tui.AccentStyle().Render("▎ " + s)
 		}
 		return "  " + s
-	case kRoot:
-		ses := it.root.Session
-		s = procps.Fit(pad("", wPID+gap)+"  ↳ "+ses+"  "+procps.RootLine(it.root, it.name), max(0, w-wGutter))
-		return "  " + tui.SecondaryStyle().Render(s)
-	case kRootErr:
-		s = procps.Fit(pad("", wPID+gap)+"  "+it.row.RootsErr, max(0, w-wGutter))
-		return "  " + tui.SecondaryStyle().Render(s)
 	case kRagNote:
 		s = procps.Fit(pad("", wPID+gap)+"  "+it.note, max(0, w-wGutter))
 		return "  " + tui.SecondaryStyle().Render(s)
@@ -293,13 +283,6 @@ func (m *model) detailLines() []string {
 	}
 	if m.detCwd != "" {
 		kv("cwd", procps.Tilde(m.detCwd))
-	}
-	if r.Root != "" {
-		kv("root", procps.Tilde(r.Root))
-	}
-	names := procps.RootNames(r.Roots)
-	for i, root := range r.Roots {
-		kv(map[bool]string{true: "roots", false: ""}[i == 0], root.Session+"  "+procps.RootLine(root, names[i]))
 	}
 	if r.RagEmbed != nil {
 		kv("rag", fmt.Sprintf("%s  %s active, %d idle", procps.RagEmbedLine(*r.RagEmbed),

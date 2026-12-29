@@ -506,7 +506,7 @@ The commands (`internal/dund/commands.go`):
 - `/upgrade [now [--force] | off | on | --channel=release|source]`
   (`cmdupgrade.go`): bare, dund's build and this session's engine's, the
   pending upgrade and what it waits for (the TUI's `/upgrade` detail in
-  words for any client), and each tool (poly-lsp-mcp, raglit) against the
+  words for any client), and each tool (raglit) against the
   version this dun pins, read with `dun tools --json` from dund's binary.
   `now` restarts dund into the pending upgrade (`UpgradeNow`; cut work
   resumes after); with none pending it moves this session's engine to

@@ -186,7 +186,7 @@ func TestConfigEditRestartsIdleEnginesOnce(t *testing.T) {
 // read the file as it is: it is not restarted again. /login saves the
 // model to config.json and at once restarts the engine on it; the look,
 // debounce later, restarted it a second time, under the person's next
-// command (cmd/dun TestPolyLspSwitchSequenceUnderRealDund's /lsp, lost).
+// command (a /lsp in a real-dund tmux test, lost).
 // One started before the edit still restarts.
 func TestConfigEditSkipsAnEngineStartedOnIt(t *testing.T) {
 	f := newCfg(t)

@@ -24,16 +24,16 @@ func TestSupersededReads(t *testing.T) {
 	parallel(t)
 	big := strings.Repeat("x", reheadMinChars)
 	var es []agent.Entry
-	es = append(es, readPair("1", "node_read", `{"node":"#dun/tui.go#View"}`, big)...)
-	es = append(es, readPair("2", "node_read", `{"node":"#dun/tui.go#Update"}`, big)...)
+	es = append(es, readPair("1", "exec", `{"command":"sed -n 1,80p tui.go"}`, big)...)
+	es = append(es, readPair("2", "exec", `{"command":"sed -n 80,160p tui.go"}`, big)...)
 	es = append(es, readPair("3", "exec", `{"command":"cat go.mod"}`, big)...)
 	es = append(es, readPair("4", "exec", `{"command":"cat go.mod | head"}`, big)...)
-	es = append(es, readPair("5", "node_read", `{"node":"#dun/tui.go#View"}`, big)...)
+	es = append(es, readPair("5", "exec", `{"command":"sed -n 1,80p tui.go"}`, big)...)
 	es = append(es, readPair("6", "exec", `{"command":"cat go.mod"}`, "small")...)
 	es = append(es, readPair("7", "exec", `{"command":"cat go.mod | head"}`, big)...)
 
 	got := supersededReads(es)
-	want := map[string]string{"1r": "node_read #dun/tui.go#View", "3r": "exec cat go.mod"}
+	want := map[string]string{"1r": "exec sed -n 1,80p tui.go", "3r": "exec cat go.mod"}
 	if len(got) != len(want) {
 		t.Fatalf("got %v want %v", got, want)
 	}
@@ -56,8 +56,8 @@ func TestRehead_StubsAndArchives(t *testing.T) {
 	h := &Harness{store: store, cache: &cacheStats{}, cfg: Config{SessionFile: path}}
 	ctx := context.Background()
 	old := strings.Repeat("old ", reheadMinChars)
-	for _, e := range append(readPair("1", "node_read", `{"node":"#a.go#F"}`, old),
-		readPair("2", "node_read", `{"node":"#a.go#F"}`, strings.Repeat("new ", reheadMinChars))...) {
+	for _, e := range append(readPair("1", "exec", `{"command":"cat a.go"}`, old),
+		readPair("2", "exec", `{"command":"cat a.go"}`, strings.Repeat("new ", reheadMinChars))...) {
 		store.Append(ctx, "s", e)
 	}
 

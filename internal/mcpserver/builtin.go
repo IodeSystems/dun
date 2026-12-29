@@ -6,11 +6,11 @@ import (
 )
 
 // Built-in servers (MG, built-in registration): dun's own MCP servers,
-// poly-lsp, raglit and structure, are each one Builtin registered in one table
+// raglit and structure, are each one Builtin registered in one table
 // (builtins). Whatever dun does differently for a built-in it asks the
 // Builtin: its fixed instance (scope.go, the /mcp table), its server for a
-// workspace (DefaultServers), whether a start probes its binary for the
-// index protocol, and what a start adds to its argv (harness startServer).
+// workspace (DefaultServers), and what a start adds to its argv (harness
+// startServer).
 // Neither the start path nor the scope code compares a server id with a
 // built-in's.
 
@@ -25,10 +25,6 @@ type Builtin interface {
 	// Server is the server for workspace: its command, argv and env, the
 	// placeholders expanded.
 	Server(workspace, raglitHome string) Server
-	// ProbesIndex reports whether a start asks the server's binary which
-	// of the index protocol it takes (harness IndexProtocol), whatever the
-	// binary is named.
-	ProbesIndex() bool
 	// StartArgs is what a start adds to the argv, from what the session
 	// offers (host).
 	StartArgs(host StartHost) []string
@@ -36,10 +32,6 @@ type Builtin interface {
 
 // StartHost is what a session offers a built-in's start.
 type StartHost interface {
-	// LSPSwitches are the /lsp language switches as flags, nil when the
-	// binary about to start does not take them or no scope switches a
-	// language.
-	LSPSwitches() []string
 	// PlanFile is the session's plan file ($DUN_PLAN), "" for none.
 	PlanFile() string
 }
@@ -50,7 +42,6 @@ var (
 )
 
 func init() {
-	RegisterBuiltin(polyLSP{})
 	RegisterBuiltin(raglitServer{})
 	RegisterBuiltin(structureServer{})
 }
@@ -128,31 +119,7 @@ func bundledServerFor(id, workspace, raglitHome string) Server {
 	return bundledServer(e, workspace, raglitHome)
 }
 
-func (bundledBuiltin) ProbesIndex() bool            { return false }
 func (bundledBuiltin) StartArgs(StartHost) []string { return nil }
-
-// polyLSP is poly-lsp-mcp, /lsp.
-type polyLSP struct{ bundledBuiltin }
-
-func (polyLSP) ID() string { return ServerCode }
-
-// Instance: the engine starts a poly-lsp-mcp proxy per session; with
-// --daemon the proxies share one daemon, which holds one index and one LSP
-// fleet per root ({{workspace}}).
-func (polyLSP) Instance() (string, string) {
-	return InstanceWorkspace, "its daemon keeps one index per workspace"
-}
-
-func (polyLSP) Server(workspace, raglitHome string) Server {
-	return bundledServerFor(ServerCode, workspace, raglitHome)
-}
-
-// ProbesIndex: poly-lsp builds its index after the handshake, and takes the
-// project's excludes and budget when its build knows them.
-func (polyLSP) ProbesIndex() bool { return true }
-
-// StartArgs: the /lsp language switches, to a build that takes them.
-func (polyLSP) StartArgs(host StartHost) []string { return host.LSPSwitches() }
 
 // raglitServer is raglit, /rag.
 type raglitServer struct{ bundledBuiltin }
@@ -190,8 +157,6 @@ func (structureServer) Server(workspace, _ string) Server {
 	return Server{ID: ServerStructure, Command: dunExecutable(), Args: []string{"mcp", "structure", "--root", workspace},
 		Description: "Markdown, JSON, YAML and TOML files by address: outline, read and edit one node"}
 }
-
-func (structureServer) ProbesIndex() bool { return false }
 
 // StartArgs: the session's plan file, whose edits plansvc checks.
 func (structureServer) StartArgs(host StartHost) []string {

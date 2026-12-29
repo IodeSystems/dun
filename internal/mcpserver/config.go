@@ -88,7 +88,7 @@ func serverConfigPaths(dir string) []string {
 // Spec is one MCP server as declared in a config file.
 type Spec struct {
 	// ID is the merge key and the tool namespace. Reusing a built-in id
-	// ("poly-lsp", "shell", "raglit") overrides that server rather than adding one.
+	// ("raglit", "structure") overrides that server rather than adding one.
 	ID      string   `json:"id"`
 	Command string   `json:"command,omitempty"`
 	Args    []string `json:"args,omitempty"`
@@ -158,28 +158,9 @@ type Spec struct {
 	// names an index decides it (harness/attach.go).
 	Attach []string `json:"attach,omitempty"`
 	Detach []string `json:"detach,omitempty"`
-	// Exclude is directories, relative to the workspace, left out of the
-	// server's index: passed as --exclude to a poly-lsp-mcp that takes it
-	// (harness/indexstate.go). Written at project scope by /lsp exclude and by
-	// dun itself when an index does not fit its startup budget.
-	Exclude []string `json:"exclude,omitempty"`
-	// IndexBudget is the server's index startup budget, as poly-lsp-mcp's
-	// --index-budget takes it ("48000ms", "20000ops", "0" unbounded); ""
-	// is its default. Written at project scope by /lsp budget, by the
-	// person only: dun never raises it on its own (harness/indexstate.go).
-	IndexBudget string `json:"index_budget,omitempty"`
-	// IndexAnyway lets the server index a root that is not a project (the
-	// home directory, /, a directory of clones): passed as --index-anyway to
-	// a poly-lsp-mcp that takes it, and it lifts dun's root guard
-	// (harness/rootguard.go). Written at project scope only when the person runs
-	// /lsp index-anyway on (harness/indexanyway.go): no tool and no answer to a
-	// question sets it.
-	IndexAnyway bool `json:"index_anyway,omitempty"`
-	// LSPRoots replaces dun's safe default for a poly-lsp-mcp's child LSPs
-	// (lspSafeArgs: --lsp-roots single), as that flag takes it ("auto").
-	// Set by the person in a config file; dun writes none. The removed
-	// lsp_max_rss_mb and lsp_idle_stop keys are ignored on load.
-	LSPRoots string `json:"lsp_roots,omitempty"`
+	// The removed poly-lsp keys (exclude, index_budget, index_anyway,
+	// lsp_roots, and before them lsp_max_rss_mb and lsp_idle_stop) are
+	// ignored on load.
 	// Wake lets the server's messages start a turn on an idle session
 	// (harness/serverwake.go). Each wake is a turn someone pays for, so it is off
 	// unless set here.
@@ -315,16 +296,14 @@ const (
 
 // Instances a Spec.Instance may name (docs/mcp-and-tools.md, "One
 // connection per server"): shared, tree, agent. "" means InstanceShared.
-// Two are no switch value, a built-in's fixed one (Builtin.Instance):
-// InstanceWorkspace, poly-lsp's, keyed in dund by its spec (its folder)
-// and its tree, as tree is; InstanceSession, the engine's own connection
-// (the structure server's, an editor's servers).
+// InstanceSession is no switch value: a built-in's fixed one
+// (Builtin.Instance), the engine's own connection (the structure server's,
+// an editor's servers).
 const (
-	InstanceShared    = "shared"
-	InstanceTree      = "tree"
-	InstanceAgent     = "agent"
-	InstanceWorkspace = "workspace"
-	InstanceSession   = "session"
+	InstanceShared  = "shared"
+	InstanceTree    = "tree"
+	InstanceAgent   = "agent"
+	InstanceSession = "session"
 )
 
 // NormalizeInstance reads an Instance value: "" for shared, InstanceTree
@@ -662,18 +641,6 @@ func mergeSpec(prev, next Spec) Spec {
 	}
 	if next.Detach != nil {
 		out.Detach = next.Detach
-	}
-	if next.Exclude != nil {
-		out.Exclude = next.Exclude
-	}
-	if next.IndexBudget != "" {
-		out.IndexBudget = next.IndexBudget
-	}
-	if next.IndexAnyway {
-		out.IndexAnyway = true
-	}
-	if next.LSPRoots != "" {
-		out.LSPRoots = next.LSPRoots
 	}
 	if next.Wake {
 		out.Wake = true

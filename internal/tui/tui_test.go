@@ -1453,7 +1453,7 @@ func TestTUI_QueuedMessagesOnError(t *testing.T) {
 	}
 }
 
-// /rag and /poly-lsp are forwarded to the engine (which owns the harness), and the
+// /rag is forwarded to the engine (which owns the harness), and the
 // `server` event it sends back is rendered into the conversation. The TUI must
 // not try to interpret the action itself.
 func TestTUI_ServerSlashCommands(t *testing.T) {

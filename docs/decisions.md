@@ -14229,3 +14229,52 @@ the cross-writes, and dismissed it at the step's close.
   ArtifactChat.Queued.
 - Left in-process: artifact chats (artifactRunBrief, artifactStartBrief)
   and discussions (discuss*.go), until 6e.
+
+## poly-lsp-mcp removed (Carl 2026-12-28)
+
+Carl: "too much cpu burn and too slow". dun ran poly-lsp-mcp as the
+built-in `poly-lsp` server (`/lsp`): a proxy per session or tree, one
+daemon per user, an index and child LSPs per root.
+
+- **What agents use.** `exec` (grep, rg) and the file tools (`read`,
+  `file_read` with grep); dund's `search` over this project's code and
+  docs. No semantic navigation, rename or post-edit diagnostics from LSPs.
+- **Measured** (stub model, throwaway DUN_HOME, a clone of dun's repo,
+  4,259 files, load 41-57; three runs each). Default start, poly-lsp off
+  (it was opt-in): engine ready 178-261 ms, ~60 MiB PSS, before and after
+  alike. With `--lsp` before: ready 545-738 ms, 20.2-20.9 CPU-s in the
+  20 s after ready, 397-468 MiB PSS (4 processes). With `--lsp` after: it
+  is ignored; ready 260 ms, 59 MiB PSS, 2 processes.
+- **Deleted.** The built-in and its gateway instance (`workspace`), the
+  pin (release/deps.json, release/supported.go, tools/pinned-tools.sh,
+  `DUN_POLY_LSP_MCP`, the Dockerfile copy), its registry entries and the
+  example extension, the index protocol (index state, excludes, budget,
+  index-anyway, setup languages, lsp switches, polycache, lspsafe,
+  code guard), post-write diagnostics from `node_*` (fetchDiag), the
+  `node_*` prompt notes and docs/node_query.md, `dun index`, `/lsp`'s
+  verbs, `dun doctor`'s poly-lsp status, the TUI's indexing rows, and
+  procps/psview's LSP roots and restart key.
+- **Kept.** The module in go.mod: its `segment` package is dund's code
+  segmenter (internal/ragd) and the structure server's Markdown sections
+  (internal/structdoc), in process. The root guard, for dund's code index
+  and the raglit ingest. The transcript renderers for `node_*` results
+  (TUI, desk, ACP tool kinds), for old sessions. The pruner's skip of
+  `.poly-lsp-mcp/`.
+- **Rollback.** An older dun on the same DUN_HOME reads the same configs;
+  nothing was rewritten. An older TUI passing `--lsp` through dund still
+  starts: dund keeps the flag on its allow list, the engine ignores it.
+
+### Release notes
+
+- poly-lsp-mcp is no longer part of dun. Too much CPU, too slow; the model
+  finds code with grep and file reads.
+- An installed copy under `$DUN_HOME/tools/poly-lsp-mcp/` stays on disk;
+  dun neither runs nor fetches it, and `/upgrade` no longer lists it.
+  Delete the directory to reclaim the space. A running poly-lsp-mcp
+  daemon from an older dun stops on its own idle stop.
+- A config that names `poly-lsp` (or `code`) in `mcp.json`, `dun.json` or
+  `dun.local.json` still loads: the entry is skipped with one log line
+  per file. Remove it to quiet the line. Its keys `exclude`,
+  `index_budget`, `index_anyway`, `lsp_roots` are ignored.
+- `--lsp` and `--no-lsp` are accepted and ignored, with one line on
+  stderr. `/lsp` and `/poly-lsp` say it was removed.

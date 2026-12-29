@@ -33,7 +33,7 @@ func startFresh(t *testing.T, sent *bytes.Buffer, resumed int, history []any) tu
 		"servers": []any{
 			map[string]any{"id": "shell", "running": true, "tools": float64(2)},
 			map[string]any{"id": "raglit", "slash": "raglit"},
-			map[string]any{"id": "poly-lsp", "slash": "poly-lsp"},
+			map[string]any{"id": "structure"},
 		}})
 	return m.feed(evMsg{"type": "settings", "model": "", "url": ""})
 }

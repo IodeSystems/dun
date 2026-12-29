@@ -212,7 +212,7 @@ func startCrossDund(t *testing.T, exe, llmURL string, args ...string) *crossDund
 	}
 	d := &crossDund{home: home, env: append(noGitEnv(), "DUN_HOME="+home, "HOME="+home, "XDG_RUNTIME_DIR="+home,
 		"DUN_REGISTRY=off", "DUN_NO_AUTOBUILD=1", "DUN_NO_SELFUPDATE=1", "DUN_MEMORY=0", "DUN_CODE_SEARCH=0",
-		"DUN_USER_RULES=0", "DUN_NO_BROWSER=1", "POLY_LSP_NO_DAEMON=1", "DUN_URL="+llmURL+"/v1", "DUN_MODEL=m",
+		"DUN_USER_RULES=0", "DUN_NO_BROWSER=1", "DUN_URL="+llmURL+"/v1", "DUN_MODEL=m",
 		"DUN_LLM_KEY=k", "DUN_CHILD=", "DUN_DUND=", "INVOCATION_ID=", "XPC_SERVICE_NAME=")}
 	logPath := filepath.Join(home, "dund.test.log")
 	logf, err := os.Create(logPath)

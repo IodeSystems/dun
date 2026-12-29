@@ -175,10 +175,6 @@ func ServerDetail(st harness.ServerState) string {
 	switch {
 	case st.Starting:
 		s = harness.ServerRunWord(st)
-	case st.Running && st.Index == harness.IndexBuilding:
-		s = harness.ServerRunWord(st) + fmt.Sprintf(" · indexing %ds · ", int(st.IndexSeconds+0.5)) + ToolCost(st)
-	case st.Running && st.Index == harness.IndexFailed:
-		s = harness.ServerRunWord(st) + " · index failed: " + textfmt.OneLine(st.IndexErr) + " · " + ToolCost(st)
 	case st.Running:
 		s = harness.ServerRunWord(st) + " · " + ToolCost(st)
 	default:

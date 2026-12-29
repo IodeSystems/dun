@@ -206,7 +206,7 @@ The recap cues (`recap-repeat`, `recap-large`, `recap-window`,
 each time a nudge is given (agent 0, left out, is the root; a sub-agent's
 are its id), so an eval can count what each run received. Cues emit on
 every firing. Of the fixed notices, `fold-restore`, `clear-kept`,
-`tool-set-delta`, `skills-changed` and `index-failure` emit; the others do
+`tool-set-delta` and `skills-changed` emit; the others do
 not yet (their text is built in several places).
 
 ## The table
@@ -247,7 +247,6 @@ On: the default. Fixed: a notice, always on, no knobs. Limit: always in force, s
 | `docs-surfacing` | fixed | documents proactive RAG found for the message | a message whose search clears the floors (its own switches: /rag) | - | notify.go |
 | `tool-set-delta` | fixed | the tools added, removed or moved | the tool set is rebuilt after the first build | - | servers_runtime.go |
 | `skills-changed` | fixed | skills added, gone or edited | the skills dir changed | - | skills.go |
-| `index-failure` | fixed | [<server> index] the index failed | a code index failed | - | indexstate.go |
 | `restored-agents` | fixed | the sub-agents a resume restarted | a resumed session with agents | - | subagent.go |
 | `job-notice` | fixed | a job was handed off, or ended, with its tail | a command outlived its wait; a job ended | - | bgjob.go, jobsctl.go |
 | `job-heartbeat` | fixed | a running job's progress | every_secs set on a job | - | bgjob.go |

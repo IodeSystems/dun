@@ -35,7 +35,7 @@ func splashConvo(t *testing.T) *vtui {
 	v.event(map[string]any{"type": "ready", "tools": []any{"eval"}, "servers": []any{
 		map[string]any{"id": "shell", "running": true, "tools": float64(1)},
 		map[string]any{"id": "raglit", "slash": "raglit"},
-		map[string]any{"id": "poly-lsp", "slash": "poly-lsp"},
+		map[string]any{"id": "structure"},
 	}})
 	v.event(map[string]any{"type": "settings", "model": "chat-standard", "url": "http://llm/v1", "provider": "work"})
 	if len(v.m.convo) == 0 || !v.m.convo[0].liveSplash {
@@ -59,7 +59,7 @@ func serversEvent(raglitOn bool) map[string]any {
 		map[string]any{"id": "shell", "running": true, "tools": float64(1)},
 		map[string]any{"id": "notes", "running": true, "tools": float64(1)},
 		map[string]any{"id": "raglit", "slash": "raglit", "running": raglitOn},
-		map[string]any{"id": "poly-lsp", "slash": "poly-lsp"},
+		map[string]any{"id": "structure"},
 	}}
 }
 

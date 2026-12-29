@@ -182,7 +182,7 @@ esac
 cat <<EOF
 
 next:
-  dun doctor --fix    # fetches poly-lsp-mcp and raglit now (a session fetches one when it first needs it)
+  dun doctor --fix    # fetches raglit now (a session fetches it when it first needs it)
   dun --setup         # log in to a model: an address, and a key if it needs one
   cd your-project && dun
 EOF

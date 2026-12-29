@@ -1626,7 +1626,7 @@ THIRD_PARTY_NOTICES.md (now over both binaries and both web bundles).
 "artifacts": {
   "dun":     {"version": "v0.20.0", "files": {"linux_amd64": {"url", "sha256", "size"}, …}},
   "dun-acp": {"version": "v0.20.0", "files": {"linux_amd64": {"url", "sha256", "size"}, …}},
-  "poly-lsp-mcp": …, "raglit": …}
+  "raglit": …}
 ```
 
 The manifest's schema is unchanged (1): a new binary is a new key in

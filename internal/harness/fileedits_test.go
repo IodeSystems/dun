@@ -113,51 +113,18 @@ func TestEdits_FileTools(t *testing.T) {
 	}
 }
 
-// node_edit writes the file itself: the harness reads the file it names
-// (file, or node's file) before and after. node_refactor is not read.
-func TestEdits_NodeEdit(t *testing.T) {
-	h, ts, ends := editHarness(t)
-	p := writeWS(t, h, "pkg/x.go", "package x\n")
-	writer := func(text string) agent.ToolDispatcher {
-		return func(ctx context.Context, tc llm.ToolCall) (llm.ToolResult, error) {
-			return llm.TextResult(`{"node":"pkg/x.go","bytesAdded":1}`), os.WriteFile(p, []byte(text), 0o644)
-		}
-	}
-	got := editCall(t, h, ts, ends, "n1", "node_edit", `{"file":"pkg/x.go","newText":"package x\n\nfunc F() {}\n"}`,
-		writer("package x\n\nfunc F() {}\n"))
-	wantEdits(t, got, FileEdit{Path: p, OldText: "package x\n", NewText: "package x\n\nfunc F() {}\n"})
-
-	got = editCall(t, h, ts, ends, "n2", "node_edit", `{"node":"pkg/x.go#F","newText":"func F() { G() }"}`,
-		writer("package x\n\nfunc F() { G() }\n"))
-	wantEdits(t, got, FileEdit{Path: p, OldText: "package x\n\nfunc F() {}\n", NewText: "package x\n\nfunc F() { G() }\n"})
-
-	del := func(ctx context.Context, tc llm.ToolCall) (llm.ToolResult, error) {
-		return llm.TextResult(`{"deleted":true}`), os.Remove(p)
-	}
-	got = editCall(t, h, ts, ends, "n3", "node_delete", `{"file":"`+p+`"}`, del)
-	wantEdits(t, got, FileEdit{Path: p, OldText: "package x\n\nfunc F() { G() }\n", Deleted: true})
-
-	q := writeWS(t, h, "q.go", "package q\n")
-	got = editCall(t, h, ts, ends, "n4", "node_refactor", `{"file":"q.go"}`, func(ctx context.Context, tc llm.ToolCall) (llm.ToolResult, error) {
-		return llm.TextResult("{}"), os.WriteFile(q, []byte("package r\n"), 0o644)
-	})
-	if got != nil {
-		t.Errorf("node_refactor carried edits: %+v", got)
-	}
-}
-
 // A file over the size cap, a binary one and a call past its cap are named
 // with skipped and no texts.
 func TestEdits_Caps(t *testing.T) {
 	h, ts, ends := editHarness(t)
 	big := writeWS(t, h, "big.txt", strings.Repeat("x", editFileMax+1))
-	got := editCall(t, h, ts, ends, "b1", "node_edit", `{"file":"big.txt"}`, func(ctx context.Context, tc llm.ToolCall) (llm.ToolResult, error) {
+	got := editCall(t, h, ts, ends, "b1", ts.Name(filetools.Write), `{"path":"big.txt"}`, func(ctx context.Context, tc llm.ToolCall) (llm.ToolResult, error) {
 		return llm.TextResult("{}"), os.WriteFile(big, []byte("small\n"), 0o644)
 	})
 	wantEdits(t, got, FileEdit{Path: big, Skipped: "too_large"})
 
 	bin := writeWS(t, h, "bin.dat", "a\x00b")
-	got = editCall(t, h, ts, ends, "b2", "node_edit", `{"file":"bin.dat"}`, func(ctx context.Context, tc llm.ToolCall) (llm.ToolResult, error) {
+	got = editCall(t, h, ts, ends, "b2", ts.Name(filetools.Write), `{"path":"bin.dat"}`, func(ctx context.Context, tc llm.ToolCall) (llm.ToolResult, error) {
 		return llm.TextResult("{}"), os.WriteFile(bin, []byte("a\x00c"), 0o644)
 	})
 	wantEdits(t, got, FileEdit{Path: bin, Skipped: "binary"})
@@ -179,7 +146,7 @@ func TestEdits_OffWithoutToolEnd(t *testing.T) {
 		return llm.TextResult(""), os.WriteFile(p, []byte("b"), 0o644)
 	}
 	tc := llm.ToolCall{ID: "x"}
-	tc.Function.Name, tc.Function.Arguments = "node_edit", `{"file":"a"}`
+	tc.Function.Name, tc.Function.Arguments = ts.Name(filetools.Write), `{"path":"a"}`
 	fr := h.toolCur.begin(tc.ID, tc.Function.Name)
 	_, _ = withEdits(inner, h, ts)(context.Background(), tc)
 	if e := h.toolCur.end(fr).edits; e != nil {
@@ -193,7 +160,7 @@ func TestEdits_PersistedForHistory(t *testing.T) {
 	h, ts, ends := editHarness(t)
 	big := strings.Repeat("line\n", 4000) // over blobThreshold
 	p := writeWS(t, h, "f.txt", big)
-	editCall(t, h, ts, ends, "c1", "node_edit", `{"file":"f.txt"}`, func(ctx context.Context, tc llm.ToolCall) (llm.ToolResult, error) {
+	editCall(t, h, ts, ends, "c1", ts.Name(filetools.Write), `{"path":"f.txt"}`, func(ctx context.Context, tc llm.ToolCall) (llm.ToolResult, error) {
 		return llm.TextResult("{}"), os.WriteFile(p, []byte(big+"end\n"), 0o644)
 	})
 	raw, err := os.ReadFile(h.store.editsPath())
@@ -204,8 +171,8 @@ func TestEdits_PersistedForHistory(t *testing.T) {
 		t.Errorf("sidecar kept the text inline or lost the call: %.200q", raw)
 	}
 	ctx := context.Background()
-	_ = h.store.Append(ctx, "", agent.Entry{Kind: agent.KindToolCall, ToolName: "node_edit", ToolCallID: "c1", Content: `{"file":"f.txt"}`, CreatedAt: 1})
-	_ = h.store.Append(ctx, "", agent.Entry{Kind: agent.KindToolResult, ToolName: "node_edit", ToolCallID: "c1", Content: "{}", CreatedAt: 2})
+	_ = h.store.Append(ctx, "", agent.Entry{Kind: agent.KindToolCall, ToolName: ts.Name(filetools.Write), ToolCallID: "c1", Content: `{"path":"f.txt"}`, CreatedAt: 1})
+	_ = h.store.Append(ctx, "", agent.Entry{Kind: agent.KindToolResult, ToolName: ts.Name(filetools.Write), ToolCallID: "c1", Content: "{}", CreatedAt: 2})
 
 	for name, items := range map[string][]HistoryItem{"live": h.History(), "file": SessionHistory(h.store.path)} {
 		var res *HistoryItem

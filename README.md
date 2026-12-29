@@ -11,8 +11,6 @@ own tools into one agent working inside an isolated workspace:
 
 - **[agentkit](https://github.com/iodesystems/agentkit)** — the engine (tool
   loop, context shaping, proactive RAG, token accounting).
-- **poly-lsp-mcp** — semantic code: navigate, read, edit/rename/refactor with
-  live diagnostics (gopls/tsserver/pylsp + tree-sitter).
 - **[raglit](https://github.com/iodesystems/raglit)** — search your docs/code +
   proactive suggestions.
 
@@ -65,34 +63,31 @@ below are not the TUI.
 
 ## MCP servers
 
-dun knows two tool servers of its own: `poly-lsp` (poly-lsp-mcp) and `raglit`.
+dun knows two tool servers of its own: `raglit` and `structure`.
 
-**Neither starts on its own.** `poly-lsp` and `raglit` are opt-in: each costs real
-startup time (poly-lsp-mcp indexes the repo; raglit has to ingest the workspace
-before it answers anything), and a machine that lacks one of those binaries
-should still get a working dun. Turn them on per session, or once for good:
+**Neither starts on its own.** raglit is opt-in: it costs real startup time
+(it has to ingest the workspace before it answers anything), and a machine
+that lacks its binary should still get a working dun. Turn it on per session,
+or once for good:
 
 | command | does |
 |---|---|
-| `/rag` · `/lsp` | status: on or off, which switch decided, and the command that changes each |
-| `/rag on` · `/lsp on` | on for this session (kept across a resume) |
-| `/rag off` · `/lsp off` | off for this session |
-| `/rag auto` · `/lsp auto` | on for this project, every session (= `on --project`) |
-| `/rag manual` · `/lsp manual` | off for this project (= `off --project`); it stops now |
+| `/rag` | status: on or off, which switch decided, and the command that changes each |
+| `/rag on` | on for this session (kept across a resume) |
+| `/rag off` | off for this session |
+| `/rag auto` | on for this project, every session (= `on --project`) |
+| `/rag manual` | off for this project (= `off --project`); it stops now |
 | `/rag login` · `/rag logout` | a raglit with keys: mint dun's own raglit token, or revoke it |
 
-**poly-lsp refuses a root that is too big.** Before poly-lsp starts, dun counts
-the repos under the root (depth 3) and its files. With 3 or more repos, or over
-50,000 files, poly-lsp starts on an empty placeholder root and indexes nothing:
-pick one repo (a `node_*` call naming a path in it restarts poly-lsp there).
-`/lsp index-anyway on` lifts the guard for the project; only you set it, no tool
-or model can. dun never raises poly-lsp's index budget on its own. The same
-guard keeps dund's code index and the raglit workspace ingest off such a root.
-poly-lsp-mcp v0.5.1+ bounds its daemon by default (child count, RSS, idle stop),
-so dun no longer passes `lsp_max_rss_mb` or `lsp_idle_stop`; a config that still
-has them loads and ignores them. `dun doctor` lists each running poly-lsp root
-with its child LSPs, their RSS and indexed files. Detail:
-`docs/mcp-and-tools.md`, "poly-lsp guards".
+**Code navigation is grep and file reads.** poly-lsp-mcp (`/lsp`) was removed
+on 2026-12-28: too much CPU, too slow. The model finds code with `exec` (grep,
+rg) and the file tools; dund's `search` covers the project's code and docs. A
+config that still names `poly-lsp` loads: the entry is skipped with one log
+line. Detail: `docs/mcp-and-tools.md`, "poly-lsp-mcp removed".
+
+**dun does not index a root that is too big.** dun counts the repos under the
+root (depth 3) and its files. With 3 or more repos, or over 50,000 files,
+dund's code index and the raglit workspace ingest leave the root out.
 
 **MCP from bash, Python and JS:** `dun mcp`, `dunctl mcp`, `dun_mcp` and
 `@iodesystems/dun-mcp` call your servers' tools from a shell or a script
@@ -198,8 +193,8 @@ per path), `{{index}}`/`{{project}}` the names the server is started with,
 `{{workspace}}`. The answer is each step's reply. Bare `/rag` and the
 completion list each command with its `help`.
 
-`--rag` / `--lsp` force one on for a single run (`--rag=false` forces it off,
-and `--no-rag` / `--no-lsp` say the same), above whatever is saved. `--no-tools`
+`--rag` forces raglit on for a single run (`--rag=false` forces it off, and
+`--no-rag` says the same), above whatever is saved. `--no-tools`
 is a plain chat: the model gets no tools at all (no commands, files, servers,
 agents) and no server starts. `--media <file>` (repeat for more) attaches a png,
 jpeg, gif or webp to a one-shot task: `dun --media shot.png -p "what is wrong here"`. Startup names what is off, so a missing tool family is
@@ -269,9 +264,8 @@ OpenAI-compatible endpoint.
 
 ```sh
 make install   # builds the stamped binary into ~/.local/bin/dun (BINDIR=… to change)
-# poly-lsp-mcp and raglit only if you use /lsp, /rag; `dun doctor --fix`
-# installs them (a release build downloads both; any other build go-installs
-# poly-lsp-mcp, which needs Go)
+# raglit only if you use /rag; `dun doctor --fix` installs it on a release
+# build (a download); any other build says the go install line
 # `dun doctor` lists what is missing or behind; `/upgrade` compares dund and
 # each tool with the version this dun pins.
 # `/upgrade --channel=release|source` switches a source build to signed releases
@@ -386,7 +380,7 @@ engine stays up and the next message starts a fresh turn.
 
 If the engine dies anyway — crash, OOM, kill, or a config it refuses to start
 with — the TUI restarts it, reattaches to the same session id, keeps your
-scrollback, and turns your `/rag` and `/lsp` servers back on. That includes the
+scrollback, and turns your `/rag` server back on. That includes the
 *first* engine: a TUI that will not open is a TUI that cannot show you the
 error, so it comes up regardless and retries from inside. Three attempts per two
 minutes, then it stops and waits for `/reconnect` (`dun --continue` still has
@@ -499,7 +493,7 @@ to message types, not by reproducing it. `dun --replay t.jsonl` is
 a measurement anyone can repeat. It is also the only honest way to test the UI
 against a *real* session rather than one someone imagined.
 
-**A changed tool set announces itself, for free.** Turning raglit or poly-lsp on or off
+**A changed tool set announces itself, for free.** Turning raglit or a server of yours on or off
 mid-session buffers an *aside* — which tools appeared, which are gone. The
 schemas already travel in every request; what the model cannot see there is that
 they CHANGED, and one that reasoned earlier about not having `search` will keep
@@ -742,6 +736,6 @@ exactly once and return the diff. `file_grep`, `file_list`, `file_delete` and
 dun (host: TUI + agent loop + LLM)
   ├─ git worktree of the repo          → isolated changes
   ├─ Docker container (toolchain)      → safe exec/build/test
-  ├─ poly-lsp + raglit + your MCP     → code · knowledge · anything
+  ├─ raglit + your MCP                → knowledge · anything
   └─ end: review the diff → branch/PR
 ```

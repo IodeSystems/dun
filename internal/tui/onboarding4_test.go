@@ -54,7 +54,6 @@ func TestHelp_OneCommandInFull(t *testing.T) {
 	m.engineCmds = engineCmdsNow(t)
 	for name, wants := range map[string][]string{
 		"rag":   {"Document indexes (raglit)", "/rag on — turn it on for this session", "/rag auto — turn it on in every session", "include"},
-		"lsp":   {"Code navigation (poly-lsp)", "/lsp auto", "/lsp add <name>"},
 		"/mcp":  {"preset", "playwright", "same name again replaces it", "add"},
 		"login": {"/login", "connect"},
 	} {

@@ -6,11 +6,11 @@ Switch scopes (session, project, global): `internal/mcpserver/scope.go` (resolut
 
 **Where dun's tools come from** (USER 2026-11-18, `decisions.md` "dun
 manages its tools under DUN_HOME"; `internal/mcpserver/tools.go`).
-poly-lsp-mcp and raglit are resolved, in order:
+raglit is resolved, in order:
 
 | source | where |
 |---|---|
-| override | `$DUN_POLY_LSP_MCP`, `$DUN_RAGLIT`; else `"tools": {"<name>": {"path": "…"}}` in `$DUN_HOME/mcp.json` (env wins); a server entry whose `command` is a path is used as it is |
+| override | `$DUN_RAGLIT`; else `"tools": {"<name>": {"path": "…"}}` in `$DUN_HOME/mcp.json` (env wins); a server entry whose `command` is a path is used as it is |
 | pinned | `$DUN_HOME/tools/<tool>/<version>/<goos>-<goarch>/<tool>`, the version this dun pins; else the newest kept copy at or past Min |
 | missing | the server is off, with the `dun doctor` hint |
 
@@ -159,16 +159,16 @@ it decides, as `via` does (`mcpserver.Scopes.Instance*`, `mcpserver.Spec.Instanc
 
 Why tree (6c, measured; docs/notes/inc6-ischild.md "MCP per child,
 measured"): a brief's child is a session with its own engine, and a
-per-session poly-lsp proxy is 26.5 MB PSS per child. Keyed by tree, the
-children of one coordinator share one proxy in dund.
+per-session stdio server is its own process per child (then poly-lsp's
+proxy, 26.5 MB PSS). Keyed by tree, the children of one coordinator share
+one connection in dund.
 
 Isolated sub-agents (USER 2026-11-06): an in-process child in a folder of
 its own (isolation worktree or docker, or a spawn's `dir`) resolves its
 servers against that folder. Each
-server whose args or env name `{{workspace}}` (poly-lsp's manifest does) is
-then an instance of its own for that folder, by the same rule as any other:
-`shared` with the folder in the key (its spec names it) is one per
-workspace, and poly-lsp's daemon gives it a root of its own. A server not
+server whose args or env name `{{workspace}}` is then an instance of its
+own for that folder, by the same rule as any other: `shared` with the
+folder in the key (its spec names it) is one per workspace. A server not
 keyed on the workspace (raglit, a remote one) stays the parent's. A child
 in its parent's folder keeps its parent's servers, as before (`childOwn`, `internal/harness/servers_share.go`).
 A child's own instances start with it and do not follow a later switch in
@@ -180,15 +180,9 @@ of the `Builtin` interface registered in one table
 (`internal/mcpserver/builtin.go`), and declares its fixed instance there
 (`Instance`); the refusal reads it, and the `/mcp` table shows it as
 `<instance> (built-in)` (USER 2026-11-06). The same interface gives a
-built-in's server for a workspace, whether a start probes its binary for
-the index protocol, and what a start adds to its argv: the start path
-(`startServer`) asks it and compares no server ids.
+built-in's server for a workspace and what a start adds to its argv: the
+start path (`startServer`) asks it and compares no server ids.
 
-- poly-lsp: `workspace`, fixed, not one of the switch's values. Under dund
-  it is the gateway's, keyed by its spec (which names the workspace) and
-  the tree: one proxy per coordinator's tree and workspace. With no dund
-  the engine starts a proxy per session. With `--daemon` the proxies share
-  one daemon, which keeps one index and one LSP fleet per root.
 - raglit: `shared`. `raglit serve` is a thin per-session client of the one
   per-user raglit daemon, which holds every project's index.
 - structure: `session`, fixed: the engine's own, never the gateway's.
@@ -321,11 +315,11 @@ Engine control `skillfile` (JSON `{"skill", "file"}`) answers with
 a `skill_file` event: one file of a skill for the /skill reader, confined
 to the skill's folder, with the folder's file list and its @includes' text.
 
-- To leave one tool out (an A/B test, say poly-lsp's `node_edit`), name it
+- To leave one tool out (an A/B test, say raglit's `get_document`), name it
   in the server's `disable` list in a config file: `{"servers":[{"id":
-  "poly-lsp", "disable":["node_edit"]}]}` in `dun.json` (omitted fields
+  "raglit", "disable":["get_document"]}]}` in `dun.json` (omitted fields
   inherit, so nothing else is restated). The tool is not sent to the model.
-  No env var does this; `/mcp tools poly-lsp` toggles it for the session.
+  No env var does this; `/mcp tools raglit` toggles it for the session.
   Test: `TestFilterTools_ConfigDisablesOneTool`.
 - Disable entries may be globs (`path.Match`). Re-enabling a tool a glob hides
   is refused (edit the glob).
@@ -494,9 +488,9 @@ receipt of an edit.
   (write's overwrite guard refuses to overwrite a file not read).
 - Config is the `files` section of any dun.json layer, field by field;
   `tools: []` is off, `null` inherits (so no `omitempty`), `ignore` accumulates.
-- `AfterWrite` is not wired: poly-lsp-mcp watches the tree itself (fsnotify,
-  200 ms debounce), with `Index.LookupExisting` as the backstop for a missed
-  event.
+- `AfterWrite` is not wired: no server dun runs keeps an index of the tree
+  that a write would have to refresh (dund's code index is re-run at each
+  turn's end, `codesearch.go`).
 - **grep and list are not defaults** (2026-10-27, agentkit v0.14): `file_read`
   lists a directory and, with `grep`, searches a file or a tree, with the same
   engines and output. USER: "I thought it would be file_read(path, grep)". A
@@ -561,14 +555,8 @@ anyone. Code: `internal/project/project.go`, `internal/mcpserver/config.go` (`se
   nothing new goes there.
 - A `/rag auto` made in a linked worktree belongs to that worktree (its
   overlay); pruning a session tree also removes its overlay.
-- poly-lsp-mcp keeps its index cache out of the repo: the daemon under its
-  own home, an in-process (`--no-daemon`) index at
-  `$XDG_CACHE_HOME/poly-lsp-mcp/<dir>-<hash of the root>/cache.gob` (since
-  poly-lsp-mcp v0.1.0; it has no flag for the path). It would fall back to
-  `<root>/.poly-lsp-mcp/cache.gob` only with no user cache dir at all (no
-  `$XDG_CACHE_HOME`, no `$HOME`); dun then starts it with
-  `XDG_CACHE_HOME=$DUN_HOME/cache` (internal/harness/polycache.go). The
-  pruner still ignores a `.poly-lsp-mcp/` an old build left behind.
+- The pruner ignores a `.poly-lsp-mcp/` index cache an old poly-lsp-mcp
+  build left in a worktree (dun ran it until 2026-12-28).
 
 ## dun's own tools in /mcp
 
@@ -580,77 +568,33 @@ any scope, is refused as always-on. There are no other `dun:*` groups and no
 `builtins.json`: the row is display only, since bash, read and write are
 declared unconditionally (internal/harness/builtins.go).
 
-## /lsp: the language servers (2026-10-29)
+## poly-lsp-mcp removed (2026-12-28)
 
-(USER 2026-10-28.) `/poly-lsp` became `/lsp` (`/poly-lsp` still routes to
-it), and bare `/lsp` is a table like `/mcp`'s and `/rag`'s: one row per
-language poly-lsp-mcp knows (`poly-lsp-mcp lsp list --json --root <ws>`,
-v0.4.0), its child language server found or not (with the install hint),
-where the language comes from (builtin, user, project), off by default,
-format on edit.
+Carl: "too much cpu burn and too slow". dun ran poly-lsp-mcp as the
+built-in `/lsp` server until 2026-12-28 (decisions.md, "poly-lsp-mcp
+removed"). Agents find code with `exec` (grep, rg) and the file tools
+(`read`, `file_read` with grep); dund's `search` covers this project's code
+and docs.
 
-- **Switches** (`internal/harness/lspkind.go`): each language on, off or unset at the global,
-  project and session scopes, in `lsp.json` like the other kinds
-  (internal/harness/switches.go). Unset, a language is on unless poly-lsp-mcp has it off by
-  default. At spawn, a language switched off becomes `--lsp-off`, one off by
-  default and switched on `--lsp-on`, to a build whose `mcp --help` lists
-  them (`IndexSupport.LSP`). A change restarts a running code server. With no
-  switch at any scope, `lsp list` is not run at spawn.
-- **Custom servers** are poly-lsp-mcp's: `/lsp add <name> …` and `/lsp
-  remove <name>` run `poly-lsp-mcp lsp add|remove` with the arguments as
-  typed, which writes `servers.yaml` in its daemon home. dun never writes
-  that file. Since v0.4.0 the shared daemon reads no `poly-lsp-mcp.yaml`
-  from its start directory, so `lsp add` is the only way a custom server
-  reaches it.
-- `/lsp on <language>` is a language; `/lsp on` alone, or with a scope flag,
-  is still the code server itself. exclude, include, budget, index-anyway
-  and restart are the code index's, as before; `/lsp status` is its report.
-- Not built: the per-client `--format-on-edit` / `--no-format-on-edit`
-  switches (format on edit is shown, set by `lsp add --format-on-edit`), and
-  the edit row's formatted / formatSkipped. Upstream limits: `--lsp-off` does
-  not apply to node selectors or `/query`, and `--root-marker` is stored but
-  unused.
-
-## poly-lsp guards (2026-11-09)
-
-Incident, 2026-11-09: on Carl's Mac, dun ran in `~/work/pr-analysis`, a
-directory of many cloned repos. The model's `node_*` calls had poly-lsp index
-all of it, and the machine went down twice. poly-lsp's gaps (no global child
-cap, a didOpen of every file, a whole-root index bounded only by the 30 s
-`--index-budget`, no daemon GOMEMLIMIT, no reaping when the daemon dies, a
-PSI stop that does nothing on macOS) are fixed in poly-lsp v0.5.1. dun's
-guards, which hold with or without those fixes:
-
-- **No budget raise** (`internal/harness/indexstate.go` retryIndex). An index out of budget
-  gets the obvious excludes (they can only shrink the index), else nothing:
-  dun gives the person `/lsp exclude`, `include`, `budget`, and never raises
-  `--index-budget` itself.
-- **Child limits** (`internal/harness/lspsafe.go`): `--lsp-roots single`, to a build whose
-  `mcp --help` lists it. dun's interim `--lsp-max-rss-mb 2048` and
-  `--lsp-idle-stop 5m` are gone: v0.5.1 bounds the daemon by default (4
-  children, RSS budgets, 10 min idle), the proxy ignores those flags with
-  `--daemon`, and without it they force in-process mode. Override:
-  `lsp_roots` in the server spec (project or global); dun writes none. The
-  settings `lsp_max_rss_mb` and `lsp_idle_stop` are removed; a config that
-  still has them loads, and the keys are ignored.
-- **index-anyway is the person's** (`internal/harness/indexanyway.go`). A not-a-project root
-  gets a line, not a question: an answer to `Config.Ask` can come from a
-  model (`dun mcp`'s `dun_answer`) or a pipe. Only `/lsp index-anyway on`
-  (a server command from a client) or the config file sets it; no tool does.
-  Headless runs are always "not now".
-- **Root guard** (`internal/harness/rootguard.go`, `internal/harness/codeguard.go`). Before poly-lsp starts on
-  a root, dun counts repos to depth 3 and files to 50,000 (`git ls-files`
-  in a repo, else a walk that skips what poly-lsp skips; 3 s at most). With
-  3+ repos or over 50,000 files, poly-lsp starts on an empty placeholder
-  root (tools listed, nothing indexed); a `node_*` call naming a path in one
-  repo restarts it there, paths made relative to that repo; other calls are
-  refused with the repo list. `index_anyway` lifts it. Cost, measured: 4 ms
-  on dun's repo (860 files), 0.6 ms on 20 small repos, 0.6 s on a directory
-  of 115 repos past the file cap (warm cache).
-- **dund's code index** (`internal/harness/codesearch.go` codeIndexRoot) and the raglit
-  workspace ingest skip a root the guard finds too big; logged once.
-- `dun doctor` shows `poly-lsp-mcp status --json`: per root, the child LSPs
-  running, their RSS, and the index's files.
+- A config entry for `poly-lsp` (or `code`, its id before the rename) is
+  skipped: the catalog logs one line per file, once per process, and
+  startup goes on (`removedServerIDs`, `internal/mcpserver/defs.go`). The
+  file is not rewritten. A session sidecar's switch for it is not read.
+  Its keys `exclude`, `index_budget`, `index_anyway` and `lsp_roots` are
+  ignored on load.
+- `/lsp` and `/poly-lsp` answer one line saying so. `--lsp` and `--no-lsp`
+  are accepted and ignored (an older TUI still passes `--lsp` through
+  dund).
+- The root guard (`internal/harness/rootguard.go`, 2026-11-09: a directory
+  of clones took a Mac down twice) stays for dund's code index
+  (`codeIndexRoot`) and the raglit workspace ingest: 3+ repos to depth 3,
+  or over 50,000 files, and the root is not indexed; logged once.
+- poly-lsp-mcp's `segment` package stays a Go dependency: dund's code
+  segmenter (`internal/ragd/codeseg.go`) and the structure server's
+  Markdown sections (`internal/structdoc`) import it. It runs in process;
+  no binary.
+- Transcript renderers for `node_*` results (TUI, desk, ACP tool kinds) stay
+  for old sessions, as `eval`'s did after mcpshell.
 
 ## Your servers from a shell: `dun mcp <verb>` (2026-11-27)
 

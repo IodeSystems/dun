@@ -270,7 +270,7 @@ func (e *emitter) emit(payload any) {
 // not commands.
 func recordReplies(h *harness.Harness) func(payload any) {
 	slashOf := map[string]string{"skilldrafts": "skill", "providers": "provider", "sessionreview": "session-review", "ragprojects": "rag projects", "spend": "usage spend", "files": "file", "ctxconfig": "context config", "loops": "context config loops", mcpserver.ServerDocs: "rag"}
-	kindSlash := map[string]string{"indexes": "rag", "paths": "file", "lsp": "lsp", "skills": "skill", "rules": "rules"}
+	kindSlash := map[string]string{"indexes": "rag", "paths": "file", "skills": "skill", "rules": "rules"}
 	commands := map[string]bool{"slash": true, "files": true, "switches": true, "mcp": true, "ext": true, "jobs": true,
 		"schedule": true, "loop": true, "remember": true, "rules": true, "effort": true, "retry": true, "loops": true, "spend": true, "suggest": true,
 		"journal": true, "plan": true, "until": true, "media": true, "limits": true, "budget": true, "memories": true, "interrupt": true, "ctxconfig": true, "repaint": true, "skilldrafts": true, "sessionreview": true,

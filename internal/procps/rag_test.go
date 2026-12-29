@@ -34,17 +34,17 @@ func ragFixture() *proto.ProcRag {
 	}
 }
 
-func ragMachine() (Snapshot, *proto.ProcsList, func(int) string) {
-	snap, list, cwd := machine()
+func ragMachine() (Snapshot, *proto.ProcsList) {
+	snap, list := machine()
 	list.Sessions[0].Project = "a"
 	list.Sessions = append(list.Sessions, proto.ProcSession{ID: "20261117-100000", Workspace: "/w/a2", Project: "a"})
 	list.Rag = ragFixture()
-	return snap, list, cwd
+	return snap, list
 }
 
 func TestAttachRag_AttributesAndFolds(t *testing.T) {
-	snap, list, cwd := ragMachine()
-	rows := Attribute(snap, list, cwd)
+	snap, list := ragMachine()
+	rows := Attribute(snap, list)
 	AttachRag(rows, list.DundPID, list.Rag, list.Sessions, ragAt)
 	d := byPID(rows)[50]
 	if d.RagEmbed == nil || d.RagEmbed.Model != "nomic-embed-text" {
@@ -69,7 +69,7 @@ func TestAttachRag_AttributesAndFolds(t *testing.T) {
 		t.Errorf("error age: %+v", d.Rag[2])
 	}
 	// No rag section: nothing attached; another pid's row is untouched.
-	rows = Attribute(snap, list, cwd)
+	rows = Attribute(snap, list)
 	AttachRag(rows, list.DundPID, nil, list.Sessions, ragAt)
 	AttachRag(rows, 999, list.Rag, list.Sessions, ragAt)
 	if d := byPID(rows)[50]; d.RagEmbed != nil || d.Rag != nil {
@@ -78,8 +78,8 @@ func TestAttachRag_AttributesAndFolds(t *testing.T) {
 }
 
 func TestRagTable(t *testing.T) {
-	snap, list, cwd := ragMachine()
-	rows := Attribute(snap, list, cwd)
+	snap, list := ragMachine()
+	rows := Attribute(snap, list)
 	AttachRag(rows, list.DundPID, list.Rag, list.Sessions, ragAt)
 	out := Table(Groups(rows), 0)
 	for _, want := range []string{

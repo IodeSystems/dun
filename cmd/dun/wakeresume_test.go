@@ -47,7 +47,7 @@ func TestGatewayStartResumesACutTurnWithNoDesk(t *testing.T) {
 	env := map[string]string{}
 	for _, kv := range append(noGitEnv(), "DUN_HOME="+home, "HOME="+home, "XDG_RUNTIME_DIR="+home,
 		"DUN_REGISTRY=off", "DUN_NO_AUTOBUILD=1", "DUN_NO_SELFUPDATE=1", "DUN_MEMORY=0", "DUN_CODE_SEARCH=0",
-		"DUN_USER_RULES=0", "DUN_NO_BROWSER=1", "POLY_LSP_NO_DAEMON=1", "DUN_URL="+llm.srv.URL+"/v1", "DUN_MODEL=m",
+		"DUN_USER_RULES=0", "DUN_NO_BROWSER=1", "DUN_URL="+llm.srv.URL+"/v1", "DUN_MODEL=m",
 		"DUN_LLM_KEY=k", "DUN_CHILD=", "DUN_DUND=", "INVOCATION_ID=", "XPC_SERVICE_NAME=") {
 		k, v, _ := strings.Cut(kv, "=")
 		env[k] = v
@@ -347,7 +347,7 @@ func TestGatewayRestartLeavesDund(t *testing.T) {
 		"-p", "StandardOutput=append:" + filepath.Join(home, "gw.log"), "-p", "StandardError=append:" + filepath.Join(home, "gw.log")}
 	for _, e := range []string{"DUN_HOME=" + home, "HOME=" + home, "DUN_REGISTRY=off", "DUN_NO_AUTOBUILD=1",
 		"DUN_NO_SELFUPDATE=1", "DUN_MEMORY=0", "DUN_CODE_SEARCH=0", "DUN_USER_RULES=0", "DUN_NO_BROWSER=1",
-		"POLY_LSP_NO_DAEMON=1", "DUN_URL=http://127.0.0.1:9/v1", "DUN_MODEL=m", "DUN_LLM_KEY=k"} {
+		"DUN_URL=http://127.0.0.1:9/v1", "DUN_MODEL=m", "DUN_LLM_KEY=k"} {
 		run = append(run, "--setenv="+e)
 	}
 	// The service's process: a client that starts dund, then stays, as

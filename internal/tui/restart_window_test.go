@@ -44,9 +44,9 @@ func TestTUI_CommandDuringEngineRestartIsAnsweredNotSwallowed(t *testing.T) {
 
 	// Forwarded slash command via Enter: same refusal, text back.
 	m.input.Reset()
-	m.input.SetValue("/lsp add go")
+	m.input.SetValue("/rag watch docs")
 	m = key(m, kEnter)
-	if got := m.input.Value(); got != "/lsp add go" {
+	if got := m.input.Value(); got != "/rag watch docs" {
 		t.Errorf("slash send: composer = %q, want the command back", got)
 	}
 	if got := convoText(m); !strings.Contains(got, "not taken") || !strings.Contains(got, "restarting") {

@@ -179,8 +179,9 @@ func routeSlash(line string, r slashRoutes) {
 		return
 	}
 	name, args := strings.ToLower(f[0]), f[1:]
-	if name == "poly-lsp" { // its name until /lsp (2026-10-29)
-		name = "lsp"
+	if name == "lsp" || name == "poly-lsp" { // removed with poly-lsp-mcp (2026-12-28)
+		r.reply(enginecmd.LSPRemoved)
+		return
 	}
 	arg := func(i int) string {
 		if i < len(args) {
@@ -211,16 +212,6 @@ func routeSlash(line string, r slashRoutes) {
 		// index name keep their case.
 		if enginecmd.ExtIndexVerb(e, arg(0)) {
 			r.control("ext", strings.TrimSpace(arg(0)+" "+e.ID+" "+strings.Join(args[1:], " ")))
-			return
-		}
-		// exclude|include <dir>: the directory keeps its case.
-		if enginecmd.ExcludeVerb(e.ID, arg(0)) {
-			r.server(e.ID, strings.TrimSpace(arg(0)+" "+strings.Join(args[1:], " ")))
-			return
-		}
-		// /lsp add|remove: a command line for poly-lsp-mcp, its case kept.
-		if e.ID == mcpserver.ServerCode && (arg(0) == "add" || arg(0) == "remove") {
-			r.server(e.ID, arg(0)+" "+strings.Join(args[1:], " "))
 			return
 		}
 		r.server(e.ID, strings.Join(lowerAll(args), " "))

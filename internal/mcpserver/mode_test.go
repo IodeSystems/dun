@@ -160,8 +160,8 @@ func TestResolve_BuiltinDirect(t *testing.T) {
 	if s := byID(got)[ServerDocs]; s.Mode != Direct {
 		t.Errorf("%s: %q", ServerDocs, s.Mode)
 	}
-	if s := byID(got)[ServerCode]; s.Mode != Scripted {
-		t.Errorf("%s: %q", ServerCode, s.Mode)
+	if s := byID(got)[ServerStructure]; s.Mode != Scripted {
+		t.Errorf("%s: %q", ServerStructure, s.Mode)
 	}
 	if _, err := UpsertUserServer(ServerDocs, func(s *Spec) { s.Via = ViaScripted }); err != nil {
 		t.Fatal(err)
@@ -204,7 +204,7 @@ func TestMigrateGlobalOn(t *testing.T) {
 	// Every server keeps the global on it had under the old rule (unset was
 	// on for a scripted server): built-ins are not migrated.
 	for id, want := range map[string]bool{"byvia": true, "bydefault": true, "direct": false, "agent": false, "off": false, "on": true,
-		ServerCode: false, ServerDocs: false} {
+		ServerStructure: false, ServerDocs: false} {
 		if byID(defaultMode)[id].Autostart != want {
 			t.Errorf("%s: on %v, want %v", id, byID(defaultMode)[id].Autostart, want)
 		}

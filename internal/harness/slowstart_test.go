@@ -12,8 +12,8 @@ import (
 	"github.com/iodesystems/std/testwait"
 )
 
-// A server that takes its time to answer (poly-lsp indexing a big repo took
-// a minute live) does not hold the session: Start returns within the grace,
+// A server that takes its time to answer (an indexing server took a minute
+// live) does not hold the session: Start returns within the grace,
 // the server is reported starting, a turn runs without its tools, and the
 // tools join once it answers — reported through OnServerStarted.
 //
@@ -28,14 +28,14 @@ func TestStart_SlowServerJoinsAfterReady(t *testing.T) {
 	testHome(t)
 	ws := t.TempDir()
 	gate, openGate := fakeGate(t)
-	lsp, lspLog := fakeBin(t, "poly-lsp-mcp", "poly-lsp", gate)
+	srv, srvLog := fakeBin(t, "srv-mcp", "srv", gate)
 	reported := make(chan error, 1)
 	h, err := Start(context.Background(), Config{
 		Workspace: ws, Client: &scriptRunner{}, SessionFile: testSessionFile(t, ws),
 		Waits:   Waits{ServerGrace: 200 * time.Millisecond},
-		Servers: []mcpserver.Server{{ID: mcpserver.ServerCode, Command: lsp, Args: []string{"mcp", "--root", ws}, Timeout: 20, Autostart: true}},
+		Servers: []mcpserver.Server{{ID: fakeSrvID, Command: srv, Args: []string{"mcp", "--root", ws}, Timeout: 20, Autostart: true}},
 		OnServerStarted: func(id string, err error) {
-			if id == mcpserver.ServerCode {
+			if id == fakeSrvID {
 				reported <- err
 			}
 		},
@@ -45,15 +45,15 @@ func TestStart_SlowServerJoinsAfterReady(t *testing.T) {
 	}
 	defer h.Close()
 	hasTool := func() bool {
-		return slices.ContainsFunc(modelTools(h), func(n string) bool { return strings.Contains(n, "node_query") })
+		return slices.ContainsFunc(modelTools(h), func(n string) bool { return strings.Contains(n, "query") })
 	}
 	state := func() ServerState {
 		for _, st := range h.Servers() {
-			if st.ID == mcpserver.ServerCode {
+			if st.ID == fakeSrvID {
 				return st
 			}
 		}
-		t.Fatalf("no %s in Servers()", mcpserver.ServerCode)
+		t.Fatalf("no %s in Servers()", fakeSrvID)
 		return ServerState{}
 	}
 	if st := state(); !st.Starting || st.Err != "" {
@@ -63,7 +63,7 @@ func TestStart_SlowServerJoinsAfterReady(t *testing.T) {
 		t.Fatal("the slow server's tools are in before it answered")
 	}
 	// Asked to start while it starts: not a second process.
-	if err := h.StartServer(context.Background(), mcpserver.ServerCode); err != nil {
+	if err := h.StartServer(context.Background(), fakeSrvID); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := h.Ask(context.Background(), "hello"); err != nil {
@@ -93,7 +93,7 @@ func TestStart_SlowServerJoinsAfterReady(t *testing.T) {
 		t.Fatalf("its tools did not join: %v", modelTools(h))
 	}
 	starts := 0
-	for _, l := range fakeLog(lspLog) {
+	for _, l := range fakeLog(srvLog) {
 		if strings.HasPrefix(l, "start ") {
 			starts++
 		}
@@ -108,10 +108,10 @@ func TestWaitServers_WaitsForTheStartInFlight(t *testing.T) {
 	parallel(t)
 	testHome(t)
 	ws := t.TempDir()
-	lsp, _ := fakeBin(t, "poly-lsp-mcp", "poly-lsp", fakeSlowEnv+"=1500")
+	srv, _ := fakeBin(t, "srv-mcp", "srv", fakeSlowEnv+"=1500")
 	h, err := Start(context.Background(), Config{
 		Workspace: ws, Client: &scriptRunner{}, Waits: Waits{ServerGrace: 100 * time.Millisecond},
-		Servers: []mcpserver.Server{{ID: mcpserver.ServerCode, Command: lsp, Args: []string{"mcp", "--root", ws}, Timeout: 20, Autostart: true}},
+		Servers: []mcpserver.Server{{ID: fakeSrvID, Command: srv, Args: []string{"mcp", "--root", ws}, Timeout: 20, Autostart: true}},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -123,7 +123,7 @@ func TestWaitServers_WaitsForTheStartInFlight(t *testing.T) {
 	if ctx.Err() != nil {
 		t.Fatal("WaitServers did not return")
 	}
-	if !slices.ContainsFunc(modelTools(h), func(n string) bool { return strings.Contains(n, "node_query") }) {
+	if !slices.ContainsFunc(modelTools(h), func(n string) bool { return strings.Contains(n, "query") }) {
 		t.Fatalf("after WaitServers the tools are not in: %v", modelTools(h))
 	}
 }

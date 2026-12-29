@@ -8,7 +8,8 @@ import (
 
 // Capability reports, from raglit (4c464a0, 3f1895e).
 //
-// USER 2026-10-24: raglit "as pleasant to install as poly-lsp": useful with
+// USER 2026-10-24: raglit "as pleasant to install as poly-lsp" (then a
+// built-in; removed 2026-12-28): useful with
 // nothing configured (keyword search), and each optional model role with a
 // note of what it adds and what it needs. raglit sends notifications/message
 // from logger "raglit/setup" once per session after initialized, level
@@ -20,9 +21,8 @@ import (
 //	 "extractorsSeenBy": "daemon (pid N)", "missing": N}
 //
 // `raglit doctor --json` carries the same under its own keys
-// (ParseRaglitDoctor). It is a SetupReport like poly-lsp's, with these
-// fields instead of languages: one notification handler, one place on
-// ServerState, one table per server's slash command.
+// (ParseRaglitDoctor). It is a SetupReport: one notification handler, one
+// place on ServerState, one table for the server's slash command.
 //
 // What dun does with it: one quiet line per session, only when a core
 // capability a model from the person's own providers turns on is off
@@ -30,6 +30,95 @@ import (
 // "semantic search off"; /rag setup (cmd/dun/ragsetup.go) picks the
 // models. Extractors are never said in the conversation: installing poppler
 // is a system package, not a choice in a chat, and doctor lists them.
+
+// SetupReport is a setup notification's data: raglit's capabilities,
+// roles and extractors. A poly-lsp-mcp report (languages) is no longer
+// read: dun runs no poly-lsp-mcp (docs/decisions.md, "poly-lsp-mcp
+// removed").
+type SetupReport struct {
+	Missing int `json:"missing"`
+
+	Capabilities     []SetupCapability `json:"capabilities,omitempty"`
+	Roles            []SetupRole       `json:"roles,omitempty"`
+	Extractors       []SetupExtractor  `json:"extractors,omitempty"`
+	ExtractorsSeenBy string            `json:"extractorsSeenBy,omitempty"`
+}
+
+// SetupInstall is how to get an extractor and what that needs on the
+// machine.
+type SetupInstall struct {
+	Cmd   string   `json:"cmd"`
+	Needs []string `json:"needs"` // "go", "node", "python", "system"
+}
+
+// setupLoggerSuffix marks a notifications/message logger as a setup report:
+// "raglit/setup".
+const setupLoggerSuffix = "/setup"
+
+// parseSetupNote reads a setup notification's params, ok=false when they
+// are not one (another logger, or no capabilities).
+func parseSetupNote(params map[string]any) (SetupReport, bool) {
+	logger, _ := params["logger"].(string)
+	if !strings.HasSuffix(logger, setupLoggerSuffix) {
+		return SetupReport{}, false
+	}
+	b, err := json.Marshal(params["data"])
+	if err != nil {
+		return SetupReport{}, false
+	}
+	var r SetupReport
+	if json.Unmarshal(b, &r) != nil || len(r.Capabilities) == 0 {
+		return SetupReport{}, false
+	}
+	return r, true
+}
+
+// noteSetup keeps a setup report for id and returns the line to say about
+// it (CapabilityLine): once per session, and "" when nothing off is worth
+// one or the session has no model client, whose providers the line points
+// at.
+func (h *Harness) noteSetup(id string, r SetupReport) string {
+	slash := h.slashFor(id)
+	h.srvMu.Lock()
+	defer h.srvMu.Unlock()
+	if h.setup == nil {
+		h.setup = map[string]*SetupReport{}
+	}
+	h.setup[id] = &r
+	if h.setupSaid[id] {
+		return ""
+	}
+	line := CapabilityLine(r, slash)
+	if !hasProvider(h.cfg.Client) {
+		line = ""
+	}
+	if line == "" {
+		return ""
+	}
+	if h.setupSaid == nil {
+		h.setupSaid = map[string]bool{}
+	}
+	h.setupSaid[id] = true
+	return line
+}
+
+// hasProvider reports whether c is a model the person logged in to: not
+// nil, and not the stand-in a logged-out dun runs on (it says Providerless).
+func hasProvider(c any) bool {
+	if c == nil {
+		return false
+	}
+	p, ok := c.(interface{ Providerless() bool })
+	return !ok || !p.Providerless()
+}
+
+// joinAnd is "a", "a and b", "a, b and c".
+func joinAnd(s []string) string {
+	if len(s) < 2 {
+		return strings.Join(s, "")
+	}
+	return strings.Join(s[:len(s)-1], ", ") + " and " + s[len(s)-1]
+}
 
 // SetupCapability is one thing the server can do, whether it is on, what
 // provides it, or what would turn it on and how.
@@ -216,7 +305,7 @@ type RaglitDoctor struct {
 	Configured bool   `json:"configured"` // a config.json exists
 	Daemon     string `json:"daemon"`     // the daemon's URL when it answered, "" when not
 	SetupReport
-	Update json.RawMessage `json:"update,omitempty"` // poly-lsp's update shape; cmd/dun reads it
+	Update json.RawMessage `json:"update,omitempty"` // the tools' shared update shape; cmd/dun reads it
 }
 
 // ParseRaglitDoctor reads `raglit doctor --json`, ok=false when out is not
@@ -227,4 +316,12 @@ func ParseRaglitDoctor(out []byte) (RaglitDoctor, bool) {
 		return RaglitDoctor{}, false
 	}
 	return d, true
+}
+
+// slashFor is id's slash command ("rag"), or id.
+func (h *Harness) slashFor(id string) string {
+	if e, ok := h.extension(id); ok && e.SlashName() != "" {
+		return e.SlashName()
+	}
+	return id
 }

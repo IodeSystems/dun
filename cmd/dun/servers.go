@@ -20,21 +20,18 @@ import (
 	"github.com/iodesystems/dun/proto"
 )
 
-// Tool servers the user can turn on and off: /rag (raglit, the add-on index) and
-// /lsp (semantic code). Neither starts on its own — see
-// harness.DefaultServers for why — so this is how a session gets them, and how a
-// machine that wants them every time says so once.
+// Tool servers the user can turn on and off: /rag (raglit, the add-on
+// index). It does not start on its own — see harness.DefaultServers for why
+// — so this is how a session gets it, and how a machine that wants it every
+// time says so once.
 //
 // The command is an extension's slash command (its manifest's slash.name):
-// /rag switches the server raglit, /lsp the server poly-lsp.
+// /rag switches the server raglit.
 
-// flagOf is the --rag / --lsp flag that starts a server for one run.
+// flagOf is the --rag flag that starts a server for one run.
 func flagOf(id string) string {
-	switch id {
-	case mcpserver.ServerDocs:
+	if id == mcpserver.ServerDocs {
 		return "rag"
-	case mcpserver.ServerCode:
-		return "lsp"
 	}
 	return id
 }
@@ -66,24 +63,17 @@ func (t *tristate) Set(s string) error {
 // IsBoolFlag lets the flag package accept a bare --rag (as --rag=true).
 func (t *tristate) IsBoolFlag() bool { return true }
 
-// autostartOverrides turns the --rag/--lsp flags into a harness.Config override.
-// Empty when neither was passed, which is what leaves the saved setting alone.
-func autostartOverrides(rag, lsp tristate) map[string]bool {
-	out := map[string]bool{}
-	if rag.set {
-		out[mcpserver.ServerDocs] = rag.val
-	}
-	if lsp.set {
-		out[mcpserver.ServerCode] = lsp.val
-	}
-	if len(out) == 0 {
+// autostartOverrides turns the --rag flag into a harness.Config override.
+// Empty when it was not passed, which is what leaves the saved setting alone.
+func autostartOverrides(rag tristate) map[string]bool {
+	if !rag.set {
 		return nil
 	}
-	return out
+	return map[string]bool{mcpserver.ServerDocs: rag.val}
 }
 
-// noAutostart applies --no-rag / --no-lsp: the same as --rag=false /
-// --lsp=false, so the two spellings cannot drift. Both together with the
+// noAutostart applies --no-rag: the same as --rag=false, so the two
+// spellings cannot drift. Both together with the
 // positive flag (--rag --no-rag) is an error, not a guess.
 func noAutostart(t *tristate, no bool, name string) error {
 	if !no {
@@ -96,7 +86,7 @@ func noAutostart(t *tristate, no bool, name string) error {
 	return nil
 }
 
-// runServerCmd applies one /rag or /lsp action and returns the line to show the
+// runServerCmd applies one /rag action and returns the line to show the
 // user. A failure to start is a RETURNED MESSAGE, never a fatal error: a
 // misconfigured raglit should cost you search, not your session.
 //
@@ -107,16 +97,6 @@ func noAutostart(t *tristate, no bool, name string) error {
 func runServerCmd(ctx context.Context, h *harness.Harness, alias, action string) string {
 	if alias == enginecmd.AllServers {
 		return runAllServersCmd(ctx, h, action)
-	}
-	if verb, dir, _ := strings.Cut(strings.TrimSpace(action), " "); enginecmd.ExcludeVerb(alias, verb) {
-		return runExcludeCmd(ctx, h, alias, verb, dir)
-	}
-	if f := strings.Fields(action); alias == mcpserver.ServerCode && lspLanguageCmd(f) {
-		msg, err := switchOp(h, "lsp", f)
-		if err != nil {
-			return "lsp: " + err.Error()
-		}
-		return msg
 	}
 	if f := strings.Fields(action); len(f) > 1 || (len(f) == 1 && (f[0] == "unset")) {
 		return runSwitchCmd(ctx, h, alias, f[0], f[1:])
@@ -529,18 +509,11 @@ func serverStatusLine(ctx context.Context, h *harness.Harness, id, label string)
 	if st.Running && st.Ingest != "" {
 		b.WriteString("\n" + st.Ingest)
 	}
-	if ix := indexStatus(st, cmd); ix != "" {
-		b.WriteString("\n" + ix)
-	}
 	if sv := raglitSavingsLine(ctx, h, id); sv != "" {
 		b.WriteString("\n" + sv)
 	}
-	switch {
-	case !st.Running || st.Setup == nil:
-	case len(st.Setup.Capabilities) > 0:
+	if st.Running && st.Setup != nil && len(st.Setup.Capabilities) > 0 {
 		b.WriteString("\n" + harness.CapabilityTable(*st.Setup, cmd))
-	default:
-		b.WriteString("\n" + harness.SetupTable(*st.Setup))
 	}
 	if st.Auto {
 		b.WriteString("\n/" + cmd + " off to stop it this session · /" + cmd + " manual to keep it off in this project")
@@ -769,19 +742,3 @@ func indentLines(s, prefix string) string {
 // activityEvery is how often, at most, a server's activity sends the server
 // list again (main.go's OnServerActivity).
 const activityEvery = 150 * time.Millisecond
-
-// lspLanguageCmd reports whether /lsp's words address a language rather than
-// the code server itself: on|off|unset followed by a name (the server's
-// switch takes a scope flag there, or nothing), or add|remove.
-func lspLanguageCmd(f []string) bool {
-	if len(f) == 0 {
-		return false
-	}
-	switch f[0] {
-	case "add", "remove":
-		return true
-	case "on", "off", "unset":
-		return len(f) > 1 && !strings.HasPrefix(f[1], "-")
-	}
-	return false
-}

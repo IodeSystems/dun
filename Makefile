@@ -127,8 +127,8 @@ test-go: ## make test's tests: go test (sharded, each test held to a time budget
 # make test-pinned: the tests that can reach the tools release/deps.json pins,
 # against those pins, not the ones on this box. tools/pinned-tools.sh downloads
 # them for this os/arch into $(XDG_CACHE_HOME or ~/.cache)/dun/pinned
-# (sha256-checked, cached) and exports DUN_POLY_LSP_MCP and DUN_RAGLIT; not
-# PATH (--no-path): dun finds its tools by those two, and a changed PATH would
+# (sha256-checked, cached) and exports DUN_RAGLIT; not PATH (--no-path):
+# dun finds its tools by that variable, and a changed PATH would
 # be a new test-cache key for every test that runs a command.
 # Only the packages whose tests import the code that resolves or runs the tools
 # are tested (tools/pinned-pkgs.sh); the build, the vets and the other packages
@@ -204,7 +204,7 @@ ux: ## walk dun as a new user (WALK=onboarding) → tmp/ux-run-*/
 # make release signs and publishes it. The signing key is never here: it is
 # in 1Password, and the page signs in Carl's browser (tools/opsign.sh).
 #
-# release/deps.json is filled by hand from poly-lsp-mcp's and raglit's own
+# release/deps.json is filled by hand from raglit's own
 # releases: per tool {"version": "vX.Y.Z", "files": {"linux_amd64": {"url",
 # "sha256", "size"}, …}}, the sha256 and size of each tool's
 # <name>_<os>_<arch>.tar.gz as published (sha256sum, stat -c %s). The release

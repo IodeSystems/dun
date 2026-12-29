@@ -117,7 +117,7 @@ func TestIsolatedChild_OwnInstanceForItsTree(t *testing.T) {
 	gitT(t, repo, "add", ".")
 	gitT(t, repo, "commit", "-qm", "base")
 	ts, inits := countingMCP(t)
-	cmd, log := fakeBin(t, "tree-mcp", "poly-lsp")
+	cmd, log := fakeBin(t, "tree-mcp", "srv")
 	g := newGateway(t)
 	ctx := context.Background()
 	h, err := Start(ctx, Config{Workspace: repo, Client: &scriptRunner{}, Exec: &HostShell{Dir: repo},

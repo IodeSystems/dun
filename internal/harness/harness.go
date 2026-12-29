@@ -1,6 +1,5 @@
 // Package harness is a coding-agent harness: it composes agentkit (the engine) with
-// MCP tool servers — poly-lsp-mcp (semantic code), raglit (docs/RAG) and the
-// user's own — into one agent that works a task inside an
+// MCP tool servers — raglit (docs/RAG), structure and the user's own — into one agent that works a task inside an
 // isolated workspace.
 //
 // Slice 1 is the headless composition: spawn the servers, bridge their tools
@@ -193,11 +192,6 @@ type Config struct {
 	// the background at session start: err is nil when it is up and its
 	// tools have joined the tool set.
 	OnServerStarted func(id string, err error)
-	// OnServerIndex reports a server's index build ending (indexstate.go):
-	// msg is what to tell the person — what dun left out and how to undo
-	// it, the post-mortem, a nested checkout — or "" when there is nothing
-	// to say beyond the new state in Servers().
-	OnServerIndex func(id, msg string)
 	// OnPlan says the task plan changed (plan.go), whoever changed it: a
 	// screen reads it again with Plan().
 	OnPlan func()
@@ -229,7 +223,7 @@ type Config struct {
 	// applied to a file read ("scaled shot.png 4032→1568 px (magick)";
 	// mediapolicy.go). Never in the model's context.
 	OnMediaNote func(msg string)
-	// OnServerSetup says a server's install hint (setupstate.go): one
+	// OnServerSetup says a server's install hint (ragsetup.go): one
 	// quiet line, at most once per session.
 	OnServerSetup func(id, msg string)
 	// OnServerActivity says id's activity log has a new line (serverlog.go):
@@ -698,7 +692,7 @@ type Harness struct {
 	// appear as if the model made them. Guarded by noteMu.
 	forcedToolCalls []llm.ToolCall
 
-	// Servers can start and stop mid-session (/rag on, /lsp off), which means
+	// Servers can start and stop mid-session (/rag on, /mcp off), which means
 	// the tool set is not fixed at construction: srvMu guards the spec list and
 	// the last-error map, and every change ends in applyTools rebuilding the
 	// Session's tools, dispatcher, system prompt and doc preparer.
@@ -713,7 +707,7 @@ type Harness struct {
 	missing     map[string]bool          // id → lastErr is a MissingError
 	lastStart   map[string]time.Duration // id → how long its last start took
 	// starting is the servers a start is in flight for, and since when: a
-	// slow one (poly-lsp indexing a big repo takes a minute) is said to be
+	// slow one (a remote server behind a login) is said to be
 	// starting rather than off, and is not started a second time. The token
 	// is the start's generation (startGen): a cancelled start's late delete
 	// must not clear the marker of the start that replaced it.
@@ -735,7 +729,7 @@ type Harness struct {
 	// startsClosed is set by Close under srvMu: no start begins after it.
 	startsClosed bool
 	// reloads counts reloadServers calls in flight, starts included: what
-	// follows a reload (indexstate.go's retry) waits for none to be.
+	// follows a reload waits for none to be.
 	reloads atomic.Int32
 	// churn counts what switching servers cost this session: connections
 	// stopped and started, and shell restarts (a mode change must cost
@@ -779,19 +773,7 @@ type Harness struct {
 	// ready hint, and ingestID the server it went to. Guarded by srvMu.
 	ingestNote string
 	ingestID   string
-	// index is each server's index state (indexstate.go); indexSeen the
-	// servers that sent an index notification this session; indexRetried
-	// the ones dun has restarted with excludes once. Guarded by srvMu.
-	index        map[string]*indexState
-	indexSeen    map[string]bool
-	indexRetried map[string]bool
-	// indexAsked: servers whose not-a-project line was said this session.
-	// Not forgotten on a fold (forget.go): a question to the person, once per session.
-	indexAsked map[string]bool
-	// codeGuards are the poly-lsp servers under the root guard
-	// (codeguard.go), by id. Guarded by srvMu.
-	codeGuards map[string]*codeGuard
-	// setup is each server's install-hint report (setupstate.go); setupSaid
+	// setup is each server's setup report (ragsetup.go); setupSaid
 	// the servers whose one line has been said. Guarded by srvMu. setupSaid is
 	// not forgotten on a fold (forget.go): the person sees the line, once per session.
 	setup     map[string]*SetupReport
@@ -1101,8 +1083,7 @@ func Start(ctx context.Context, cfg Config) (*Harness, error) {
 	}
 	// A CHILD shares its parent's manager. Same worktree root means the same
 	// servers answer the same questions, so spawning a second set would pay for
-	// a second poly-lsp index and a second raglit ingest to get identical
-	// answers. It also must not start or stop them: that is the parent's.
+	// a second raglit ingest to get identical answers. It also must not start or stop them: that is the parent's.
 	//
 	// The exception is the child's own instances (childOwn): a server with
 	// instance agent, and, for a child isolated in a tree of its own, each
@@ -1214,9 +1195,9 @@ func Start(ctx context.Context, cfg Config) (*Harness, error) {
 	//
 	// Every server starts in the background, all at once. The session waits
 	// for them up to serverGrace: one that answers by then is in the
-	// first prompt's server list, and one that does not — poly-lsp indexing
-	// a big repo took a minute, a remote server behind a login gate burns
-	// its whole discovery timeout — does not hold the session up. It joins
+	// first prompt's server list, and one that does not — a remote server
+	// behind a login gate burns its whole discovery timeout — does not hold
+	// the session up. It joins
 	// when it is up (mCPAnnounce), and OnServerStarted reports it.
 	// Servers() says it is starting until then.
 	var starting sync.WaitGroup
@@ -1244,10 +1225,8 @@ func Start(ctx context.Context, cfg Config) (*Harness, error) {
 		}()
 	}
 	cfg.StartClock.Begin("built-in servers")
-	// Measured 2026-11-24: a slow poly-lsp takes the whole grace, 1.5s of a
-	// 1.76s start. Not moved to the first turn: code that runs while a
-	// built-in starts (the code guard, index-anyway) counts on the session
-	// not existing until the grace is over.
+	// Measured 2026-11-24: a slow server (then poly-lsp, removed
+	// 2026-12-28) took the whole grace, 1.5s of a 1.76s start.
 	waitGrace(&starting, h.serverGrace())
 	cfg.StartClock.Begin("tools: the session's shaping")
 	// Carry the client's own retry narration out to the UI. Without this the
@@ -1395,7 +1374,7 @@ func Start(ctx context.Context, cfg Config) (*Harness, error) {
 	cfg.StartClock.Begin("tools: harness info")
 	h.writeHarnessInfo()
 	// Tools, Dispatch, System and Preparer all depend on WHICH servers are
-	// running, and that changes mid-session (/rag on, /lsp off). applyTools
+	// running, and that changes mid-session (/rag on, /mcp off). applyTools
 	// owns those four fields; nothing else may set them.
 	//
 	// The Session is published under turnMu: a server still starting in the

@@ -1,8 +1,8 @@
 package harness
 
-// Fake raglit and poly-lsp-mcp binaries, so a test can drive the harness the
-// way a real session does: start a server by its id, let it be indexed,
-// searched and armed, and read back what dun asked of it.
+// Fake raglit and tool-server binaries, so a test can drive the harness the
+// way a real session does: start a server by its id, let it be searched and
+// armed, and read back what dun asked of it.
 //
 // The binary is THIS test binary re-executed (TestMain checks fakeBinEnv),
 // behind a small sh wrapper named after the real command — dun picks the
@@ -15,7 +15,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -26,11 +25,11 @@ import (
 )
 
 const (
-	fakeBinEnv  = "DUN_FAKE_BIN"  // the persona: raglit, poly-lsp
+	fakeBinEnv  = "DUN_FAKE_BIN"  // the persona: raglit, srv, mcpx, exiter
 	fakeLogEnv  = "DUN_FAKE_LOG"  // where the fake appends what it was asked
 	fakeHitsEnv = "DUN_FAKE_HITS" // raglit: a JSON file of search hits, read per call
 	// fakeSlowEnv is milliseconds the fake sleeps before it answers
-	// initialize: poly-lsp indexing a big repo before it says anything.
+	// initialize: a server slow to say anything.
 	fakeSlowEnv = "DUN_FAKE_SLOW_MS"
 	// fakeGateEnv is a file the fake waits for before it answers
 	// initialize: a server that is slow for as long as the test says
@@ -40,47 +39,9 @@ const (
 	// tools/list: a discovery phase that lasts for as long as the test
 	// says (fakeToolsGate), not for a time the test has to outrun.
 	fakeToolsGateEnv = "DUN_FAKE_TOOLS_GATE"
-	// fakeIndexEnv makes the fake poly-lsp a build that speaks the index
-	// protocol (indexstate_test.go): its `mcp --help` lists --index-budget
-	// (a "limit" mode: the interim build's --index-max-files), and after
-	// initialize it reports the build as the mode says (fakeIndexReport).
-	// Unset, it is an older build: no flag, no report.
-	fakeIndexEnv = "DUN_FAKE_INDEX"
-	// fakeIndexOKEnv is a directory, or "budget=X": started with --exclude
-	// for it (--index-budget X), the build is ready instead of failed.
-	fakeIndexOKEnv = "DUN_FAKE_INDEX_OK"
-	// fakeSetupEnv makes the fake poly-lsp send the setup notification
-	// (setupstate_test.go) as the mode says (fakeSetupReport). Unset, it is
-	// an older build: none.
-	// The fake raglit sends its own ("raglit/setup", fakeRagSetup).
+	// fakeSetupEnv makes the fake raglit send its setup notification
+	// ("raglit/setup", fakeRagSetup) as the mode says. Unset: none.
 	fakeSetupEnv = "DUN_FAKE_SETUP"
-	// fakeAnywayEnv makes the fake's `mcp --help` list --index-anyway; the
-	// "notproject" index mode fails without the flag, with the
-	// not-a-project reason, and is ready with it.
-	fakeAnywayEnv = "DUN_FAKE_ANYWAY"
-	// fakeDaemonEnv makes the fake's `mcp --help` carry daemonMarker in its
-	// --hook line: a build whose --daemon proxy keeps the hook; "anyroot"
-	// adds anyRootMarker (its daemon admits a root outside $HOME).
-	fakeDaemonEnv = "DUN_FAKE_DAEMON"
-	// fakeLifecycleEnv makes the fake's `mcp --help` list the child-LSP
-	// lifecycle flags dun passes safe values to (lspsafe.go).
-	fakeLifecycleEnv = "DUN_FAKE_LIFECYCLE"
-	// fakeHelpAllEnv makes the fake like v0.5.3: its rare flags are in
-	// `mcp --help-all` only, and `--help` leaves them out.
-	fakeHelpAllEnv = "DUN_FAKE_HELP_ALL"
-	// fakeNoHelpAllEnv makes the fake an older build: --help-all is an
-	// unknown flag (exit 1).
-	fakeNoHelpAllEnv = "DUN_FAKE_NO_HELP_ALL"
-	// fakeDiagRootEnv names a directory the fake poly-lsp "covers": a
-	// node_edit of a file under it answers like a child LSP did (the file's
-	// "ERR:" lines as diagnostics, the file's content back as the newText it
-	// applies); a file outside it answers parse-only, like editOutside does
-	// for a file no child LSP serves (no diagnostics, no validated).
-	fakeDiagRootEnv = "DUN_FAKE_DIAG_ROOT"
-	// fakeDiagGateEnv is a file the fake poly-lsp waits for before it
-	// answers a node_edit: a child LSP that hangs past the diagnostic
-	// timeout, for as long as the test leaves the gate shut.
-	fakeDiagGateEnv = "DUN_FAKE_DIAG_GATE"
 )
 
 // fakeBin writes dir/name, a wrapper that runs this test binary as persona,
@@ -183,6 +144,17 @@ func fakeToolsGate(t *testing.T) (env string, openGate func()) {
 }
 
 // fakeLog is the fake's log so far, one entry per line.
+// argLines are the argv of each start the fake logged ("args …").
+func argLines(log string) []string {
+	var out []string
+	for _, l := range fakeLog(log) {
+		if a, ok := strings.CutPrefix(l, "args "); ok {
+			out = append(out, a)
+		}
+	}
+	return out
+}
+
 func fakeLog(path string) []string {
 	b, _ := os.ReadFile(path)
 	return strings.Split(strings.TrimSpace(string(b)), "\n")
@@ -212,57 +184,11 @@ func fakeBinMain(persona string) {
 			fakeAfterInit = func(out *bufio.Writer) { fakeRagSetup(out, mode) }
 		}
 		serveFake(raglitFakeTools)
-	case "poly-lsp":
-		if slices.Contains(args, "--help-all") && os.Getenv(fakeNoHelpAllEnv) != "" {
-			fmt.Println("Error: unknown flag: --help-all")
-			os.Exit(1)
-		}
-		if slices.Contains(args, "--help") || slices.Contains(args, "--help-all") {
-			fmt.Println("Usage:\n  poly-lsp-mcp mcp [flags]\n\nFlags:\n      --root string")
-			if os.Getenv(fakeHelpAllEnv) != "" && !slices.Contains(args, "--help-all") {
-				return
-			}
-			switch mode := os.Getenv(fakeIndexEnv); {
-			case strings.HasPrefix(mode, "limit"): // the interim build
-				fmt.Println("      --exclude stringArray\n      --index-max-files int   (default 100000)")
-			case mode != "":
-				fmt.Println("      --exclude stringArray\n      --index-budget string   (default \"30000ms\")")
-			}
-			if os.Getenv(fakeAnywayEnv) != "" {
-				fmt.Println("      --index-anyway")
-			}
-			if os.Getenv(fakeLifecycleEnv) != "" {
-				fmt.Println("      --lsp-idle-stop duration   stop an idle child (default 15m0s)\n" +
-					"      --lsp-max-rss-mb int       stop a child over this RSS (default 6144)\n" +
-					"      --lsp-roots string         single or auto (default \"single\")\n" +
-					"      --lsp-roots-max int        (default 8)")
-			}
-			if mode := os.Getenv(fakeDaemonEnv); mode != "" {
-				d := "      --daemon   proxy to the shared daemon"
-				if mode == "anyroot" {
-					d += "; a root outside --allow is admitted"
-				}
-				fmt.Println(d + "\n      --hook string   host hook (--daemon: the proxy runs it) (default \"/x/hook\")")
-			}
-			return
-		}
+	case "srv": // a plain tool server: logs its start and argv, answers query
 		fakeLogf("start %d", os.Getpid())
-		if mode := os.Getenv(fakeIndexEnv); mode != "" {
-			fakeLogf("args %s", strings.Join(args, " "))
-			fakeAfterInit = func(out *bufio.Writer) { fakeIndexReport(out, mode, args) }
-		}
-		if mode := os.Getenv(fakeSetupEnv); mode != "" {
-			prev := fakeAfterInit
-			fakeAfterInit = func(out *bufio.Writer) {
-				if prev != nil {
-					prev(out)
-				}
-				fakeSetupReport(out, mode)
-			}
-		}
+		fakeLogf("args %s", strings.Join(args, " "))
 		serveFake(map[string]func(map[string]any) string{
-			"node_query": func(map[string]any) string { return "[]" },
-			"node_edit":  fakeNodeEdit,
+			"query": func(map[string]any) string { return "[]" },
 		})
 	case "mcpx": // tools with schemas, structured, error and image results (mcpctl_test.go)
 		serveMcpxFake()
@@ -312,141 +238,6 @@ var raglitFakeTools = map[string]func(map[string]any) string{
 
 // fakeAfterInit runs once, after the initialize reply is written.
 var fakeAfterInit func(out *bufio.Writer)
-
-// fakeWorktrees is a report where .claude/worktrees holds most of the files,
-// in other checkouts; fakePlain one with nothing obvious to leave out.
-var (
-	fakeWorktrees = map[string]any{"files": 22012, "bytes": 90 << 20, "heaviest": []map[string]any{
-		{"dir": ".claude/worktrees/", "files": 21557, "bytes": 88 << 20, "share": 0.97, "nestedCheckouts": 48},
-		{"dir": "cmd/", "files": 120, "bytes": 1 << 20, "share": 0.02}}}
-	fakeSmall = map[string]any{"files": 455, "bytes": 2 << 20, "heaviest": []map[string]any{
-		{"dir": "cmd/", "files": 120, "bytes": 1 << 20, "share": 0.5}}}
-	fakePlain = map[string]any{"files": 120000, "bytes": 900 << 20, "heaviest": []map[string]any{
-		{"dir": "src/", "files": 80000, "bytes": 600 << 20, "share": 0.66},
-		{"dir": "docs/", "files": 40000, "bytes": 300 << 20, "share": 0.33}}}
-)
-
-// fakeIndexReport sends the index notification for mode: "ready" (a small
-// tree), "nested" (ready, a checkout inside), "budget" (out of its startup
-// budget, the worktrees report), "budget-plain" (out of budget, nothing
-// obvious), "limit" or "limit-plain" (the interim build: failed at its file
-// cap). $DUN_FAKE_INDEX_OK makes a failing mode ready when it was started
-// with --exclude for that directory, or, as "budget=X", with
-// --index-budget X.
-func fakeIndexReport(out *bufio.Writer, mode string, args []string) {
-	if ok := os.Getenv(fakeIndexOKEnv); ok != "" {
-		flag, want := "--exclude", ok
-		if b, isBudget := strings.CutPrefix(ok, "budget="); isBudget {
-			flag, want = "--index-budget", b
-		}
-		for i := 0; i+1 < len(args); i++ {
-			if args[i] == flag && args[i+1] == want {
-				mode = "ready"
-			}
-		}
-	}
-	data := map[string]any{"state": "ready", "ms": 40, "index": fakeSmall}
-	level := "info"
-	switch mode {
-	case "nested":
-		data["index"] = fakeWorktrees
-	case "leftoutby":
-		data["index"] = fakeLeftOutBy
-	case "notproject":
-		if !slices.Contains(args, "--index-anyway") {
-			level = "error"
-			data = map[string]any{"state": "failed", "ms": 3, "reason": "not a project", "reposTotal": 12,
-				"repos":  []string{"a", "b", "c", "d", "e", "f", "g"},
-				"error":  "not a project: /home/x is the home directory",
-				"remedy": "pass --root <one project> (e.g. --root /home/x/a), or --index-anyway to index /home/x regardless"}
-		}
-	case "budget", "budget-plain":
-		level = "error"
-		rep, read, raise := fakeWorktrees, 4100, "193000ms"
-		if mode == "budget-plain" {
-			rep, read, raise = fakePlain, 90000, "48000ms"
-		}
-		data = map[string]any{"state": "failed", "ms": 30000, "index": rep, "budget": "30000ms", "read": read,
-			"error": fmt.Sprintf("index build failed: index budget 30000ms spent after %d of %d indexable files", read, rep["files"]),
-			"remedy": "get under budget: exclude the heavy directories above (--exclude <dir>, repeatable, relative to the root; " +
-				"the repository is not changed) or add them to .gitignore. Or raise it: --index-budget " + raise + " (now 30000ms)."}
-	case "limit", "limit-plain":
-		level = "error"
-		rep := fakeWorktrees
-		if mode == "limit-plain" {
-			rep = fakePlain
-		}
-		data = map[string]any{"state": "failed", "ms": 900, "index": rep, "limit": 10000,
-			"error":  "index build failed: index limit: 22012 indexable files, limit 10000",
-			"remedy": "exclude the heavy directories (--exclude <dir>, repeatable, relative to the root; the repository is not changed), or add them to .gitignore, or raise --index-max-files"}
-	}
-	b, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "method": "notifications/message",
-		"params": map[string]any{"level": level, "logger": "poly-lsp-mcp/index", "data": data}})
-	out.Write(append(b, '\n'))
-	out.Flush()
-}
-
-// fakeLeftOutBy is a report whose leftOut list holds fewer entries than
-// leftOutBy counts, as poly-lsp's cap of 20 per reason makes it.
-var fakeLeftOutBy = map[string]any{"files": 455, "bytes": 2 << 20,
-	"leftOut": []map[string]any{
-		{"dir": "node_modules/", "reason": "git-ignored"}, {"dir": "dist/", "reason": "git-ignored"},
-		{"dir": "web/app.min.js", "reason": "minified"},
-	},
-	"leftOutBy": []map[string]any{
-		{"reason": "git-ignored", "count": 8},
-		{"reason": "minified", "count": 1, "hint": "index one anyway: --include <path> or include: in poly-lsp-mcp.yaml"},
-		{"reason": "symlink loop", "count": 2, "hint": "the target is a directory already open on the same path; nothing is lost"},
-	}}
-
-// fakeSetupLangs are setup reports' languages, in poly-lsp's shape.
-var (
-	fakeGoMissing = map[string]any{"lang": "go", "files": 412,
-		"lsp":     map[string]any{"name": "gopls", "found": false},
-		"adds":    "resolved references (::in/::out), workspace rename, diagnostics and edit validation",
-		"install": map[string]any{"cmd": "go install golang.org/x/tools/gopls@latest", "needs": []string{"go"}}}
-	fakeGoFound = map[string]any{"lang": "go", "files": 412,
-		"lsp": map[string]any{"name": "gopls", "found": true, "path": "/usr/bin/gopls"}}
-	fakePyMissing = map[string]any{"lang": "python", "files": 12,
-		"lsp":     map[string]any{"name": "pylsp", "found": false},
-		"adds":    "resolved references (::in/::out), workspace rename, diagnostics and edit validation",
-		"install": map[string]any{"cmd": "pipx install python-lsp-server", "needs": []string{"python"}}}
-	fakeTsMissing = map[string]any{"lang": "typescript", "files": 230,
-		"lsp":     map[string]any{"name": "typescript-language-server", "found": false},
-		"adds":    "resolved references (::in/::out), workspace rename, diagnostics and edit validation",
-		"install": map[string]any{"cmd": "npm install -g typescript-language-server typescript", "needs": []string{"node"}}}
-	fakeMdOnly = map[string]any{"lang": "markdown", "files": 40}
-)
-
-// fakeSetupReport sends the setup notification for mode: "go" (gopls missing
-// in a Go-heavy root), "python" (gopls found, pylsp missing for 12 Python
-// files among 412 Go: must stay quiet), "two" (gopls and the TypeScript
-// server missing, and pylsp for 12 files), "ok" (nothing missing).
-func fakeSetupReport(out *bufio.Writer, mode string) {
-	var langs []map[string]any
-	switch mode {
-	case "go":
-		langs = []map[string]any{fakeGoMissing, fakeMdOnly}
-	case "python":
-		langs = []map[string]any{fakeGoFound, fakePyMissing, fakeMdOnly}
-	case "two":
-		langs = []map[string]any{fakeGoMissing, fakeTsMissing, fakePyMissing}
-	default:
-		langs = []map[string]any{fakeGoFound, fakeMdOnly}
-	}
-	missing, level := 0, "info"
-	for _, l := range langs {
-		if lsp, ok := l["lsp"].(map[string]any); ok && lsp["found"] == false {
-			missing++
-			level = "warning"
-		}
-	}
-	b, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "method": "notifications/message",
-		"params": map[string]any{"level": level, "logger": "poly-lsp-mcp/setup",
-			"data": map[string]any{"languages": langs, "missing": missing}}})
-	out.Write(append(b, '\n'))
-	out.Flush()
-}
 
 // fakeToolError starts a fake tool's answer that is an isError result.
 const fakeToolError = "!error "
@@ -524,60 +315,16 @@ func serveFake(tools map[string]func(map[string]any) string) {
 	}
 }
 
-// fakeNodeEdit is the fake poly-lsp's node_edit, as the real one behaves for
-// a plain file (docs/notes/poly-lsp-plain-file-diagnostics.md): it applies
-// newText and answers with the diagnostics. Under $DUN_FAKE_DIAG_ROOT a
-// child LSP "covers" the file: every "ERR:" line of its content becomes a
-// diagnostic (severity error), validated is true, and the edit's newText is
-// written to disk — so the fake's answer is the file's NEW errors. Outside
-// the root no child LSP serves it: parse-only, no diagnostics, no validated,
-// nothing written.
-func fakeNodeEdit(a map[string]any) string {
-	node, _ := a["node"].(string)
-	newText, _ := a["newText"].(string)
-	if gate := os.Getenv(fakeDiagGateEnv); gate != "" {
-		awaitGate(gate)
-	}
-	root := os.Getenv(fakeDiagRootEnv)
-	resp := map[string]any{"node": node, "note": "fake node_edit"}
-	if root == "" {
-		return string(mustJSON(resp))
-	}
-	rel, err := filepath.Rel(root, node)
-	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-		// outside the root: parse-only, as editOutside answers.
-		resp["validation"] = "parse-only"
-		resp["diagnostics"] = []any{}
-		resp["diagnosticsAvailable"] = false
-		return string(mustJSON(resp))
-	}
-	var diags []map[string]any
-	for i, line := range strings.Split(newText, "\n") {
-		// "// ERR:" is the marker in the test content (a Go comment with a
-		// severity tag), as the real LSP would report for a broken line.
-		if m, ok := strings.CutPrefix(line, "// ERR: "); ok {
-			diags = append(diags, map[string]any{"file": node, "severity": "error", "code": "fake",
-				"message": m, "startLine": i + 1})
-		}
-	}
-	if diags == nil {
-		diags = []map[string]any{}
-	}
-	resp["diagnostics"] = diags
-	resp["validated"] = true
-	if err := os.WriteFile(node, []byte(newText), 0o644); err == nil {
-		resp["bytesAdded"] = len(newText)
-	}
-	return string(mustJSON(resp))
-}
-
 // writeExec writes an executable file a test is about to run. It holds
 // syscall.ForkLock while the file is open: a fork in that window (any
 // parallel test's command) gives the child the write descriptor until it
 // execs, and an exec of the file meanwhile fails with "text file busy"
-// (ETXTBSY, golang/go#22315; TestIndexProtocol_ReadsHelpAll met it).
+// (ETXTBSY, golang/go#22315).
 func writeExec(path string, data []byte) error {
 	syscall.ForkLock.RLock()
 	defer syscall.ForkLock.RUnlock()
 	return os.WriteFile(path, data, 0o755)
 }
+
+// fakeSrvID is the id a test gives the "srv" persona's server.
+const fakeSrvID = "srv"

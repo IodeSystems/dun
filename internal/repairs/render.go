@@ -91,7 +91,7 @@ func RenderRepairs(r Report, st Style) string {
 		}
 		b.WriteString(Table("    ", []string{"kind", "count", "today", "ok", "failed", "waited"}, rows) + "\n")
 	}
-	b.WriteString("\n  " + st.Head("tool errors") + st.Dim(" by tool: ERROR results, refused arguments, unknown tools, and node_edit landed with a caveat (warned)") + "\n")
+	b.WriteString("\n  " + st.Head("tool errors") + st.Dim(" by tool: ERROR results, refused arguments, unknown tools") + "\n")
 	if len(r.Tools) == 0 {
 		b.WriteString("    " + st.Dim("none recorded this month") + "\n")
 	} else {
