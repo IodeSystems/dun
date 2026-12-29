@@ -43,6 +43,9 @@ func (s *Service) planSpawn(from *session, req *proto.PlanSpawnReq) (proto.PeerR
 	if !g.MaySpawn && by != plansvc.Person {
 		return proto.PeerReply{}, errNoSpawn
 	}
+	if b := s.budgetAbove(from.id); b != nil && by != plansvc.Person {
+		return proto.PeerReply{}, errBudgetSpent(b)
+	}
 	from.mu.Lock()
 	spawnerArgs := slices.Clone(from.args)
 	from.mu.Unlock()
@@ -53,10 +56,17 @@ func (s *Service) planSpawn(from *session, req *proto.PlanSpawnReq) (proto.PeerR
 // out: the grant sets them), the model asked (PlanSpawnReq.Model, else the
 // spawner's --model and --url), then the grant's flags as an older dund
 // reads them (grant.LegacyFlags).
-func ownerArgs(spawnerArgs []string, req *proto.PlanSpawnReq, g grant.Grant) []string {
+func ownerArgs(spawnerArgs []string, req *proto.PlanSpawnReq, g grant.Grant) ([]string, error) {
 	args := grant.Without(req.Args)
 	if req.Model != "" {
 		args = setFlag(args, "--model", req.Model)
+	}
+	url, err := providerArgs(req.Provider) // a saved provider: its url (briefchild.go)
+	if err != nil {
+		return nil, err
+	}
+	if len(url) > 0 {
+		args = setFlag(args, "--url", url[1])
 	}
 	if flagOf(args, "--model") == "" {
 		for _, name := range []string{"--model", "--url"} {
@@ -65,7 +75,7 @@ func ownerArgs(spawnerArgs []string, req *proto.PlanSpawnReq, g grant.Grant) []s
 			}
 		}
 	}
-	return append(args, grant.LegacyFlags(g)...)
+	return append(args, grant.LegacyFlags(g)...), nil
 }
 
 // askedGrant is what req asks: its grant, the sandbox an engine before 6b
@@ -94,7 +104,10 @@ func askedGrant(spawnerArgs []string, req *proto.PlanSpawnReq) grant.Asked {
 // start.
 func (s *Service) spawnOwner(principal, by string, spawner grant.Grant, spawnerArgs []string, req *proto.PlanSpawnReq) (proto.PeerReply, error) {
 	g, clamped := grant.Clamp(spawner, askedGrant(spawnerArgs, req))
-	args := ownerArgs(spawnerArgs, req, g)
+	args, err := ownerArgs(spawnerArgs, req, g)
+	if err != nil {
+		return proto.PeerReply{}, err
+	}
 	if err := checkArgs(args); err != nil {
 		return proto.PeerReply{}, err
 	}
@@ -123,7 +136,15 @@ func (s *Service) spawnOwner(principal, by string, spawner grant.Grant, spawnerA
 	ses := &session{svc: s, id: id, workspace: ws, owner: principal, members: []string{principal},
 		args: args, log: s.newLog(id), ownWT: plansvc.Worktree(args)}
 	ses.spawnedBy, ses.grant, ses.planUntil, ses.spend = by, &g, req.Until, budget
-	ses.queued = plansvc.StartCommands(plansvc.OwnerControl{By: by, ByName: byName, Root: req.Root}, req.Text, req.Until)
+	if brief := strings.TrimSpace(req.Brief); brief != "" {
+		// A brief's child (briefchild.go): its brief is its first message,
+		// its settings flags at each start.
+		ses.planUntil = ""
+		ses.child = &childRec{Effort: strings.TrimSpace(req.Effort), Skills: slices.Clone(req.Skills), Rules: strings.TrimSpace(req.Rules)}
+		ses.queued = []proto.Command{proto.NewCommand("", &proto.User{Content: brief})}
+	} else {
+		ses.queued = plansvc.StartCommands(plansvc.OwnerControl{By: by, ByName: byName, Root: req.Root}, req.Text, req.Until)
+	}
 	s.sessions[id] = ses
 	s.mu.Unlock()
 	s.plans.Wait(id)

@@ -136,8 +136,10 @@ type Spec struct {
 	Via string `json:"via,omitempty"`
 	// Instance is how many connections the server gets: "shared" (or "", the
 	// default: one in dund for every session whose resolved spec is the
-	// same), "session" (the engine's own) or "agent" (one more per
-	// sub-agent). A built-in server's is fixed (Builtin.Instance).
+	// same), "tree" (one in dund for each tree of sessions, a coordinator
+	// and every session under it by SpawnedBy; "session", its name before
+	// 6c, reads as tree) or "agent" (one more per sub-agent). A built-in
+	// server's is fixed (Builtin.Instance).
 	Instance string `json:"instance,omitempty"`
 	// OAuth logs in to a remote server instead of sending a fixed Bearer:
 	// the token is obtained in the browser, kept in $DUN_HOME/oauth/<id>.json
@@ -312,27 +314,32 @@ const (
 )
 
 // Instances a Spec.Instance may name (docs/mcp-and-tools.md, "One
-// connection per server"). "" means InstanceShared. InstanceWorkspace is no
-// switch value: it is poly-lsp's fixed one (Builtin.Instance).
+// connection per server"): shared, tree, agent. "" means InstanceShared.
+// Two are no switch value, a built-in's fixed one (Builtin.Instance):
+// InstanceWorkspace, poly-lsp's, keyed in dund by its spec (its folder)
+// and its tree, as tree is; InstanceSession, the engine's own connection
+// (the structure server's, an editor's servers).
 const (
 	InstanceShared    = "shared"
-	InstanceSession   = "session"
+	InstanceTree      = "tree"
 	InstanceAgent     = "agent"
 	InstanceWorkspace = "workspace"
+	InstanceSession   = "session"
 )
 
-// NormalizeInstance reads an Instance value: "" for shared,
-// InstanceSession, InstanceAgent, or an error naming what is accepted.
+// NormalizeInstance reads an Instance value: "" for shared, InstanceTree
+// (a stored "session" too: its name before 6c), InstanceAgent, or an
+// error naming what is accepted.
 func NormalizeInstance(v string) (string, error) {
 	switch strings.ToLower(strings.TrimSpace(v)) {
 	case "", InstanceShared:
 		return "", nil
-	case InstanceSession:
-		return InstanceSession, nil
+	case InstanceTree, InstanceSession:
+		return InstanceTree, nil
 	case InstanceAgent:
 		return InstanceAgent, nil
 	}
-	return "", fmt.Errorf("instance %q: want %s, %s or %s", v, InstanceShared, InstanceSession, InstanceAgent)
+	return "", fmt.Errorf("instance %q: want %s, %s or %s", v, InstanceShared, InstanceTree, InstanceAgent)
 }
 
 // MountSpec declares an extra local path that must be accessible from both

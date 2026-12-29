@@ -259,8 +259,8 @@ func TestResolve_Instance(t *testing.T) {
 	if s := get(nil)["x"]; s.Instance != InstanceAgent || s.Scopes.InstanceFrom != ScopeProject {
 		t.Fatalf("project: %q from %q", s.Instance, s.Scopes.InstanceFrom)
 	}
-	sess := map[string]SessionServer{"x": {Instance: InstanceSession}}
-	if s := get(sess)["x"]; s.Instance != InstanceSession || s.Scopes.InstanceFrom != ScopeSession || s.Scopes.InstanceProject != InstanceAgent {
+	sess := map[string]SessionServer{"x": {Instance: InstanceSession}} // its name before 6c: read as tree
+	if s := get(sess)["x"]; s.Instance != InstanceTree || s.Scopes.InstanceFrom != ScopeSession || s.Scopes.InstanceProject != InstanceAgent {
 		t.Fatalf("session: %q %+v", s.Instance, s.Scopes)
 	}
 	all := get(nil)

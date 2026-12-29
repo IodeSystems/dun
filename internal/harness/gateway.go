@@ -61,6 +61,9 @@ type ShareRequest struct {
 	Spec     ShareSpec `json:"spec"`
 	Instance string    `json:"instance,omitempty"`
 	Agent    string    `json:"agent,omitempty"`
+	// Tree is the root of the asking session's tree by SpawnedBy, for
+	// InstanceTree and InstanceWorkspace: dund sets it, never the engine.
+	Tree string `json:"tree,omitempty"`
 }
 
 // ShareGrant is the gateway's answer: the endpoint, this client's bearer,
@@ -167,12 +170,16 @@ func (g *Gateway) SetClock(c vclock.Clock) {
 	g.afterFunc = func(d time.Duration, f func()) gwTimer { return c.AfterFunc(d, f) }
 }
 
-// Key is the upstream a request shares: the spec, and for InstanceAgent
-// the session and the agent's path.
+// Key is the upstream a request shares: the spec; for InstanceAgent the
+// session and the agent's path; for InstanceTree and InstanceWorkspace
+// the tree's root.
 func (r ShareRequest) Key(session string) string {
 	b, _ := json.Marshal(r.Spec)
-	if r.Instance == mcpserver.InstanceAgent {
+	switch r.Instance {
+	case mcpserver.InstanceAgent:
 		b = append(b, "\x00"+session+"\x00"+r.Agent...)
+	case mcpserver.InstanceTree, mcpserver.InstanceWorkspace:
+		b = append(b, "\x00tree\x00"+r.Tree...)
 	}
 	sum := sha256.Sum256(b)
 	return hex.EncodeToString(sum[:12])

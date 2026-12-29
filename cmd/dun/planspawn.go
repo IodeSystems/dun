@@ -29,14 +29,19 @@ var spawnTimeout = 2 * time.Minute
 func (p *peerLink) SpawnOwner(ctx context.Context, req harness.PlanSpawnRequest) (harness.PlanSpawned, error) {
 	rep, err := p.callFor(ctx, proto.PeerRequest{Op: "plan_spawn", Spawn: &proto.PlanSpawnReq{
 		Text: req.Text, Folder: req.Folder, Args: req.Args, Until: req.Until, Budget: req.Budget, Ticket: req.Ticket, Root: req.Root,
-		Model: req.Model, Grant: proto.SpawnGrant{Sandbox: req.Sandbox}}}, spawnTimeout)
+		Model: req.Model, Grant: proto.SpawnGrant{Sandbox: req.Sandbox},
+		Brief: req.Brief, Provider: req.Provider, Effort: req.Effort, Skills: req.Skills, Rules: req.Rules}}, spawnTimeout)
 	if err != nil {
 		return harness.PlanSpawned{}, err
 	}
 	if rep.ID == "" {
 		return harness.PlanSpawned{}, errors.New("dund answered without a session (an older dund? restart it: /upgrade)")
 	}
-	p.em.emit(&proto.Notification{Kind: "plan", Text: "plan: spawned " + rep.Name + " to own a plan"})
+	if req.Brief != "" {
+		p.em.emit(&proto.Notification{Kind: "agents", Text: "agents: started " + rep.Name + " on a brief"})
+	} else {
+		p.em.emit(&proto.Notification{Kind: "plan", Text: "plan: spawned " + rep.Name + " to own a plan"})
+	}
 	return harness.PlanSpawned{ID: rep.ID, Name: rep.Name, Note: rep.Sent}, nil
 }
 
@@ -78,4 +83,15 @@ func planOwnerCmd(h *harness.Harness, action string) string {
 		who = p.By
 	}
 	return "plan-owner: this session owns its plan for " + who
+}
+
+// splitList is a comma-separated flag's values, blanks dropped (--skill).
+func splitList(v string) []string {
+	var out []string
+	for _, f := range strings.Split(v, ",") {
+		if f = strings.TrimSpace(f); f != "" {
+			out = append(out, f)
+		}
+	}
+	return out
 }

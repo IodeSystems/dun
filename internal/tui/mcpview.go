@@ -323,13 +323,13 @@ func viaWord(v string) string {
 	return v
 }
 
-// nextInstance is shared → session → agent → unset → shared; global has no
+// nextInstance is shared → tree → agent → unset → shared; global has no
 // unset.
 func nextInstance(v, scope string) string {
 	switch v {
 	case mcpserver.InstanceShared:
-		return mcpserver.InstanceSession
-	case mcpserver.InstanceSession:
+		return mcpserver.InstanceTree
+	case mcpserver.InstanceTree, mcpserver.InstanceSession:
 		return mcpserver.InstanceAgent
 	case mcpserver.InstanceAgent:
 		if scope == mcpserver.ScopeGlobal {
@@ -342,10 +342,10 @@ func nextInstance(v, scope string) string {
 
 // nextValidInstance is nextInstance over the instances valid for
 // the scope that switched the server on (D3): on at global, shared →
-// session → agent; on at project or session (or by a flag), session →
-// agent. Below global, unset follows the last.
+// tree → agent; on at project or session (or by a flag), tree → agent.
+// Below global, unset follows the last.
 func nextValidInstance(cur, scope, onFrom string) string {
-	valid := []string{mcpserver.InstanceShared, mcpserver.InstanceSession, mcpserver.InstanceAgent}
+	valid := []string{mcpserver.InstanceShared, mcpserver.InstanceTree, mcpserver.InstanceAgent}
 	if onFrom != mcpserver.ScopeGlobal && onFrom != "" {
 		valid = valid[1:]
 	}
@@ -553,9 +553,9 @@ func instanceSentence(st harness.ServerState) string {
 		return fixed + ", fixed: " + why + " (built in)"
 	}
 	s := st.Instance + ": " + map[string]string{
-		mcpserver.InstanceShared:  "one connection in dund for every session and sub-agent that resolves it the same",
-		mcpserver.InstanceSession: "this session's own connection, which its sub-agents share",
-		mcpserver.InstanceAgent:   "this session's own connection, and one more for each sub-agent",
+		mcpserver.InstanceShared: "one connection in dund for every session and sub-agent that resolves it the same",
+		mcpserver.InstanceTree:   "one connection in dund for this session and every session under it (its tree)",
+		mcpserver.InstanceAgent:  "this session's own connection, and one more for each sub-agent",
 	}[st.Instance]
 	return s + " (set " + map[string]string{mcpserver.ScopeGlobal: "for every project", mcpserver.ScopeProject: "for this project", mcpserver.ScopeSession: "for this session"}[st.InstanceFrom] + ") — i changes it"
 }

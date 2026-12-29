@@ -28,8 +28,10 @@ func CheckSpawn(req *proto.PlanSpawnReq) error {
 	switch {
 	case req == nil:
 		return errors.New("plan_spawn: no request")
-	case strings.TrimSpace(req.Text) == "":
-		return errors.New("plan_spawn: the plan is empty")
+	case strings.TrimSpace(req.Text) != "" && strings.TrimSpace(req.Brief) != "":
+		return errors.New("plan_spawn: a plan or a brief, not both")
+	case strings.TrimSpace(req.Text) == "" && strings.TrimSpace(req.Brief) == "":
+		return errors.New("plan_spawn: the plan is empty (and no brief)")
 	case strings.TrimSpace(req.Folder) == "":
 		return errors.New("plan_spawn: no folder")
 	case req.Budget != nil && !ValidBudget(*req.Budget):

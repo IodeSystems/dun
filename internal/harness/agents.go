@@ -50,11 +50,16 @@ func (h *Harness) agentRun(id string) (string, error) {
 	return h.agentRunWith(id, stepDispatch{})
 }
 
-// agentRunBrief starts a child on a brief, with no plan step: the
-// brief is its whole first message, and its report arrives as a
-// notice with no step to check or close. --skill only (there is no
-// step's skills: line); skills, sandbox, budget and wall still apply,
-// as on a step.
+// agentRunBrief starts a child on a brief, with no plan step, as a
+// session of its own (6c; docs/sessions.md "Sub-agents are sessions"):
+// dund registers it by the one spawn request (PlanSpawnReq.Brief), with
+// an id of its own, SpawnedBy this session, a grant clamped to this one's
+// (--sandbox narrows it), the model the call's tier, model and provider
+// resolve to, its effort and skills, and the workspace's rules left out
+// (the brief names them, rulesNoticeIn). Its budget is --budget's cost,
+// else dund's plans.budget; --budget time is its deadline. dund queues it
+// (plans.running, agents.max) and sends its last reply here at each turn's
+// end, as a message: "<child> finished: …". No in-process child.
 func (h *Harness) agentRunBrief(briefText string, d stepDispatch) (string, error) {
 	if h.noSpawn() {
 		return "", errors.New(h.spawnRefusal())
@@ -64,6 +69,10 @@ func (h *Harness) agentRunBrief(briefText string, d stepDispatch) (string, error
 	}
 	if err := checkCall(d); err != nil {
 		return "", err
+	}
+	link, _ := h.cfg.Peers.(PlanOwnerLink)
+	if link == nil {
+		return "", errors.New("agent run --brief needs dund: a brief's child is a session dund starts, and this session runs without it")
 	}
 	var skills []string
 	for _, n := range d.skills {
@@ -75,46 +84,93 @@ func (h *Harness) agentRunBrief(briefText string, d stepDispatch) (string, error
 		}
 		skills = append(skills, n)
 	}
-	d.skills = skills
+	ctx := context.Background()
+	provider, model, err := h.briefModel(ctx, d)
+	if err != nil {
+		return "", err
+	}
+	req := PlanSpawnRequest{Brief: strings.TrimSpace(briefText) + rulesNoticeIn(h.Workspace()), Folder: h.Workspace(),
+		Sandbox: d.sandbox, Model: model, Provider: provider, Effort: strings.TrimSpace(d.effort), Skills: skills}
+	// Its cost budget is --budget's, else none of its own (not plans.budget,
+	// a plan's): its spend counts against its spawner's tree's budgets.
+	b := max(d.budget, 0)
+	req.Budget = &b
+	if d.wall > 0 {
+		req.Args = append(req.Args, "--deadline", d.wall.String())
+	}
+	got, err := link.SpawnOwner(ctx, req)
+	if err != nil {
+		return "", fmt.Errorf("agent run --brief: %w", err)
+	}
+	out := fmt.Sprintf("Started child %s (%s) on a brief: a session of its own. Its report arrives as a message from it (\"%s finished: …\"); check it when it comes. "+
+		"Reach it with dunctl msg %s; dunctl q %s?depth=1 lists your children.", got.Name, got.ID, got.Name, got.ID, h.SessionID())
+	if len(skills) > 0 {
+		out += " It wears the skill " + strings.Join(skills, ", ") + "."
+		if h.cfg.OnSkillNote != nil {
+			h.cfg.OnSkillNote(fmt.Sprintf("child %s on a brief wears the skill %s", got.Name, strings.Join(skills, ", ")))
+		}
+	}
+	if got.Note != "" {
+		out += " " + got.Note
+	}
+	return out, nil
+}
+
+// briefModel is the model a brief's child runs on, as the call's tier,
+// model and provider resolve it (the child role, roles.go): "" "" for this
+// session's own. A move to a costlier model waits on the person, as an
+// in-process child's did (modelgate.go).
+func (h *Harness) briefModel(ctx context.Context, d stepDispatch) (provider, model string, err error) {
+	tier, prov, model, eff := h.spawnChoice("", d)
+	if tier == "" && eff != "" {
+		tier, _, _ = parseScale(eff)
+	}
+	if tier == "" && prov == "" && model == "" {
+		return "", "", nil // the session's model, as dund gives it (the spawner's --model and --url)
+	}
+	role := h.resolver(ctx).Resolve(ChildRole(tier), RoleArg{Provider: prov, Model: model})
+	if role.Model == "" || (role.Model == h.cfg.Endpoint.Model && (role.Provider == "" || role.Provider == h.cfg.Provider)) {
+		return "", "", nil
+	}
+	if err := h.approveMove(ctx, moveReq{who: "The main agent", what: "a sub-agent on a brief", why: role.Note,
+		provider: role.Provider, model: role.Model}); err != nil {
+		return "", "", err
+	}
+	return role.Provider, role.Model, nil
+}
+
+// artifactRunBrief starts an artifact chat's child in this engine, on the
+// in-process path, until artifact chats move to spawned sessions (6e).
+// The brief is its whole first message; its report arrives as a notice.
+func (h *Harness) artifactRunBrief(briefText string) (string, error) {
+	if h.noSpawn() {
+		return "", errors.New(h.spawnRefusal())
+	}
 	iso := h.conductIso()
 	mode, err := conductSpawnMode(iso)
 	if err != nil {
 		return "", err
 	}
-	e := &queuedSpawn{what: "sub-agent on a brief", step: "",
+	e := &queuedSpawn{what: "artifact chat", step: "",
 		start: func(ctx context.Context, _ bool) (string, error) {
-			return h.agentStartBrief(ctx, strings.TrimSpace(briefText), d, iso, mode)
+			return h.artifactStartBrief(ctx, strings.TrimSpace(briefText), mode)
 		}}
 	out, _, err := h.spawnGated(e)
-	if err != nil {
-		return "", err
-	}
-	return out, nil
+	return out, err
 }
 
-// agentStartBrief starts the brief's child (the slot is the caller's).
-// No plan edit, owner line, step registry or step note: there is no step.
-func (h *Harness) agentStartBrief(ctx context.Context, briefText string, d stepDispatch, iso, mode string) (string, error) {
-	tier, prov, model, spawnEff := h.spawnChoice("", d)
+// artifactStartBrief starts the artifact chat's child (the slot is the
+// caller's). No plan edit, owner line, step registry or step note.
+func (h *Harness) artifactStartBrief(ctx context.Context, briefText, mode string) (string, error) {
+	tier, prov, model, spawnEff := h.spawnChoice("", stepDispatch{})
 	noted := make(chan struct{})
-	// However it goes, the child's done may proceed once this returns.
-	defer close(noted)
-	ctx = context.WithValue(ctx, spawnKey{}, stepSpawn{rules: false, effort: spawnEff, skills: d.skills, sandbox: d.sandbox, budget: d.budget, wall: d.wall, noted: noted})
+	defer close(noted) // the child's done may proceed once this returns
+	ctx = context.WithValue(ctx, spawnKey{}, stepSpawn{rules: false, effort: spawnEff, noted: noted})
 	sa, err := h.spawnAgentFor(ctx, briefText, tier, prov, model, spawnEff, mode, "")
 	if err != nil {
 		return "", err
 	}
-	eff := ""
-	if sa.effective != "" {
-		eff = " at effort " + sa.effective
-	}
-	if len(d.skills) > 0 {
-		eff += ", wearing the skill " + strings.Join(d.skills, ", ")
-		if h.cfg.OnSkillNote != nil {
-			h.cfg.OnSkillNote(fmt.Sprintf("agent #%d on a brief wears the skill %s", sa.num, strings.Join(d.skills, ", ")))
-		}
-	}
-	return fmt.Sprintf("Started child %d on a brief%s. Its report arrives as a notice; check it when it comes.", sa.num, eff), nil
+	return fmt.Sprintf("Started child %d on a brief. Its report arrives as a notice; check it when it comes.", sa.num), nil
 }
 
 // agentTarget resolves a tell/stop's address: a step (--step) or a
@@ -327,7 +383,13 @@ func rulesNotice(child *Harness) string {
 	if !child.cfg.NoWorkspaceRules {
 		return ""
 	}
-	set := loadRulesAdded(child.Workspace(), false, true, nil)
+	return rulesNoticeIn(child.Workspace())
+}
+
+// rulesNoticeIn is rulesNotice for a child working in ws with its rules
+// off: a brief's child, whose rules dund leaves out (--workspace-rules=off).
+func rulesNoticeIn(ws string) string {
+	set := loadRulesAdded(ws, false, true, nil)
 	var paths []string
 	for _, d := range set.Roots {
 		if d.User || d.UserDefault || d.Path == "" {

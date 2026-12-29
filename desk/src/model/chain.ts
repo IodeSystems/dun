@@ -81,6 +81,37 @@ export function kidsOf(recs: Map<string, Rec> | undefined, agent: string, sessio
   return n;
 }
 
+/**
+ * Every chat under agent's session sessionId by chatParent, deepest first:
+ * what closing or deleting it takes with it (the cascade; docs/sessions.md
+ * "The cascade"), for the person's confirmation to list.
+ */
+export function descendantsOf(recs: Map<string, Rec> | undefined, agent: string, sessionId: string): Up[] {
+  const r = recs && recOf(recs, agent, sessionId);
+  if (!recs || !r) return [];
+  const out: Up[] = [];
+  const seen = new Set<string>([r.id]);
+  const walk = (id: string, depth: number) => {
+    if (depth >= MAX_DEPTH) return;
+    for (const x of recs.values()) {
+      if (x.type !== "chat" || seen.has(x.id) || chatParent(x.id, x.body as ChatBody) !== id) continue;
+      seen.add(x.id);
+      walk(x.id, depth + 1);
+      const b = (x.body ?? {}) as ChatBody;
+      out.push({ id: x.id, title: b.title || folderName(b.cwd ?? "") || x.id, agent: b.agent ?? agent, sessionId: b.open_id || x.id, cwd: b.cwd ?? "" });
+    }
+  };
+  walk(r.id, 0);
+  return out;
+}
+
+/** descendantsOf, from host's model as it is now. */
+export function useDescendants(host: string, agent: string, sessionId: string): Up[] {
+  const models = useModels(host ? [host] : []);
+  const recs = models[host]?.recs;
+  return useMemo(() => descendantsOf(recs, agent, sessionId), [recs, agent, sessionId]);
+}
+
 /** kidsOf, from host's model as it is now. */
 export function useKids(host: string, agent: string, sessionId: string): number {
   const models = useModels(host ? [host] : []);

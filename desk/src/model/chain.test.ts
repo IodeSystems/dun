@@ -2,7 +2,7 @@
 // record's parent, hosted or spawned, its ask's main chat first; found by
 // the chat's id, its id behind a rebuilt log, or "<agent>:<session>".
 import { describe, expect, it } from "vitest";
-import { chainOf, kidsOf } from "./chain";
+import { chainOf, descendantsOf, kidsOf } from "./chain";
 import { applyAnswer, type Rec } from "./store";
 import { chatRec } from "./testrecs";
 
@@ -73,5 +73,9 @@ describe("a chat's chain up", () => {
     expect(kidsOf(recs, "dun", "o1")).toBe(1);
     expect(kidsOf(recs, "dun", "g1")).toBe(0);
     expect(kidsOf(undefined, "dun", "c1")).toBe(0);
+    // Every level under it, deepest first: what a close or a delete takes with it.
+    expect(descendantsOf(recs, "dun", "c1").map((u) => u.id)).toEqual(["g1", "o1", "c1.2"]);
+    expect(descendantsOf(recs, "dun", "o1").map((u) => u.id)).toEqual(["g1"]);
+    expect(descendantsOf(recs, "dun", "g1")).toEqual([]);
   });
 });

@@ -5,7 +5,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/iodesystems/dun/internal/dunconfig"
 )
@@ -56,15 +55,16 @@ func TestNudgeAt_ReadsConfigLive(t *testing.T) {
 	}
 }
 
-// agents.max raised in the file starts a queued spawn with no other event;
-// lowered, the running sub-agents go on and a new spawn queues.
+// agents.max raised in the file is read at the queue's next event (a
+// spawn), not on a timer: the queued spawn starts then, and the new one
+// queues behind; lowered, the running sub-agents go on and a new spawn
+// queues.
 func TestAgentsMax_FileChangeAppliesLive(t *testing.T) {
 	parallel(t)
 	live, write := liveConfig(t, `{"nudges":{"agents":{"max":2}}}`)
 	g := newGate()
 	h, _ := harness(t, func(c *Config) {
 		c.Client, c.NoPlanAdvance, c.Live = g, true, live
-		c.Waits.QueuePoll = 10 * time.Millisecond // the poller's tick; the test waits on the start
 	})
 	addSteps(t, h, "a", "b", "c", "d")
 	for _, id := range []string{"1", "2", "3"} {
@@ -74,6 +74,10 @@ func TestAgentsMax_FileChangeAppliesLive(t *testing.T) {
 		t.Fatal("step 3 not queued at agents.max 2")
 	}
 	write(`{"nudges":{"agents":{"max":3}}}`)
+	// The next event: a spawn. Step 3 starts from the queue; step 4 queues.
+	if out, msg := ctlCall(t, h, h.control.token, "agent.run", map[string]any{"step": "4"}); msg != "" || !strings.Contains(out, "queued:") {
+		t.Fatalf("fourth after the raise: %q %q", out, msg)
+	}
 	waitUntil(t, "the queued start after the raise", func() bool {
 		return strings.Contains(queuedText(h), "[agents] the queued sub-agent on step 3 started")
 	})
@@ -81,9 +85,8 @@ func TestAgentsMax_FileChangeAppliesLive(t *testing.T) {
 		t.Fatalf("%d children, want 3", n)
 	}
 	write(`{"nudges":{"agents":{"max":2}}}`) // lowered under the 3 running
-	out, msg := ctlCall(t, h, h.control.token, "agent.run", map[string]any{"step": "4"})
-	if msg != "" || !strings.Contains(out, "queued: 3 running (limit 2)") {
-		t.Fatalf("fourth at the lowered limit: %q %q", out, msg)
+	if !h.spawnQueuedFor("4") {
+		t.Fatal("step 4 started at the lowered limit")
 	}
 	if got := h.runningAgents(); got != 3 {
 		t.Fatalf("%d running after the lower, want the 3 to go on", got)

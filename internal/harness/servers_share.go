@@ -25,22 +25,30 @@ func (h *Harness) shareable(s mcpserver.Server) bool {
 	return h.sharedInstance(s)
 }
 
-// sharedInstance reports whether s is one connection in dund: under dund,
-// not built in, instance shared, and no host hook (an extension's hook
-// calls back into the engine that started it). A child's servers are its
-// parent's.
+// sharedInstance reports whether s is reached through dund's gateway:
+// under dund, and instance shared or tree (not built in), or workspace
+// (poly-lsp's: one proxy per folder and tree, its daemon one per user).
+// dund keys tree and workspace by the tree's root (SpawnedBy), so the
+// sessions of one coordinator's tree share one connection. session is the
+// engine's own (structure, an editor's servers). An in-process child's
+// servers are its parent's.
 //
 // A child starts only its own instances (childOwn): an agent one is its own
 // key in dund, a shared one re-resolved for its own tree another key. A
-// session's own agent instance is the engine's, as session is.
+// session's own agent instance is the engine's.
 func (h *Harness) sharedInstance(s mcpserver.Server) bool {
-	if h.cfg.Gateway == nil || mcpserver.IsBuiltin(s.ID) {
+	if h.cfg.Gateway == nil {
 		return false
 	}
-	if s.Instance != mcpserver.InstanceShared && (s.Instance != mcpserver.InstanceAgent || h.parent == nil) {
-		return false
+	switch s.Instance {
+	case mcpserver.InstanceWorkspace:
+		return true
+	case mcpserver.InstanceShared, mcpserver.InstanceTree:
+		return !mcpserver.IsBuiltin(s.ID)
+	case mcpserver.InstanceAgent:
+		return !mcpserver.IsBuiltin(s.ID) && h.parent != nil
 	}
-	return true
+	return false
 }
 
 // shareSpec is s as this engine resolved it: the key of its upstream.
@@ -91,7 +99,11 @@ func (h *Harness) shareStart(ctx context.Context, s mcpserver.Server, mcfg *mcpm
 	}
 	h.shared[s.ID] = g
 	h.srvMu.Unlock()
-	h.noteServer(s.ID, "shared: one connection in dund for every session (/mcp instance %s session for this session's own)", s.ID)
+	if s.Instance == mcpserver.InstanceShared {
+		h.noteServer(s.ID, "shared: one connection in dund for every session (/mcp instance %s tree for this session's tree's own)", s.ID)
+	} else {
+		h.noteServer(s.ID, "%s: one connection in dund for this session's tree (a coordinator and the sessions under it)", s.Instance)
+	}
 	return nil
 }
 

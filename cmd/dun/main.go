@@ -303,6 +303,11 @@ func main() {
 	// Set by dund from a spawned session's grant (internal/grant): its
 	// limits, read only from here.
 	noSpawn := flag.Bool("no-spawn", false, "set by dund: this session's grant withholds the spawn right: it starts no session (plan spawn, delegate) and no sub-agent")
+	// Set by dund for a brief's child (dund briefchild.go): its start
+	// settings, this session's only, never saved.
+	effortFlag := flag.String("effort", "", "set by dund for a brief's child: this session's effort on the scale (as /effort takes it), not saved; unset: the saved /effort")
+	skillFlag := flag.String("skill", "", "set by dund for a brief's child: the skills it starts wearing, comma-separated")
+	workspaceRules := flag.String("workspace-rules", "", "set by dund for a brief's child: off leaves the workspace's rules files out of the prompt (its brief names them); unset: DUN_WORKSPACE_RULES, else on")
 	mcpServers := flag.String("mcp-servers", "", "set by dund: the MCP server ids this session's grant names, comma-separated; it runs no other (unset: every server)")
 	sandboxFlag := flag.String("sandbox", "", "the session's sandbox, one of agentkit's: open, loose, balanced, secure, paranoid (name@revision pins one: secure@v0.51), or none; kept for the session, its sub-agents at it or stricter")
 	profileFlag := flag.String("profile", "", "the session's work-style profile: vanilla (the plain agent) or task-driver (tracked steps, sub-agents doing the churn); every profile has every tool (docs/sessions.md \"Profiles\"). Also DUN_PROFILE; else config.json's profile; else vanilla. Fixed for a session. "+
@@ -525,6 +530,16 @@ func main() {
 		enginecmd.EffortLevel = v
 	} else if mainEffort != "" {
 		enginecmd.EffortLevel = mainEffort
+	}
+	mainEffortSrc := "facets.main"
+	if v := strings.TrimSpace(*effortFlag); v != "" {
+		c, err := harness.CanonMainEffort(v)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "dun: --effort: %v\n", err)
+			os.Exit(2)
+		}
+		mainEffort, mainEffortSrc = c, "its spawner's call (--effort)"
+		enginecmd.EffortLevel = c
 	}
 	// Dev self-update: if this is a source-stamped build and the tree changed,
 	// rebuild in place and re-exec the fresh binary. Skipped for spawned children
@@ -971,7 +986,8 @@ func main() {
 		SideCallTiers:     sideTiers,
 		SideCallSources:   sideCallSources(fc),
 		Effort:            mainEffort,
-		EffortSource:      "facets.main",
+		EffortSource:      mainEffortSrc,
+		WearSkills:        splitList(*skillFlag),
 		Exec:              backend,
 		Worktree:          wt,
 		CommitCfg:         mcpserver.LoadCommit(absWS),
@@ -1047,7 +1063,7 @@ func main() {
 	// DUN_USER_RULES=0: not (the Harbor adapter's default).
 	cfg.NoUserRules = os.Getenv("DUN_USER_RULES") == "0"
 	// The workspace's rules files likewise: DUN_WORKSPACE_RULES=0, not.
-	cfg.NoWorkspaceRules = os.Getenv("DUN_WORKSPACE_RULES") == "0"
+	cfg.NoWorkspaceRules = os.Getenv("DUN_WORKSPACE_RULES") == "0" || strings.EqualFold(*workspaceRules, "off")
 	// dun's plan auto-advance: on, DUN_PLAN_ADVANCE=0 off (docs/sessions.md).
 	cfg.NoPlanAdvance = harness.PlanAdvanceOff(os.Getenv("DUN_PLAN_ADVANCE"))
 	// Skill extraction (dun/skillextract.go): the skills section of

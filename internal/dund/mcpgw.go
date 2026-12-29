@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/iodesystems/dun/internal/harness"
+	"github.com/iodesystems/dun/internal/mcpserver"
 	"github.com/iodesystems/dun/internal/vclock"
 	"github.com/iodesystems/dun/proto"
 )
@@ -60,6 +61,10 @@ func (s *Service) mcpShare(ses *session, eng Engine, op string, req *proto.McpSh
 	var sr harness.ShareRequest
 	if err := json.Unmarshal([]byte(req.Request), &sr); err != nil {
 		return nil, err
+	}
+	sr.Tree = "" // dund's to say, not the engine's
+	if sr.Instance == mcpserver.InstanceTree || sr.Instance == mcpserver.InstanceWorkspace {
+		sr.Tree = s.treeRoot(ses.id) // one connection per coordinator's tree (briefchild.go)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), shareTimeout)
 	defer cancel()

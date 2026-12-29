@@ -397,7 +397,43 @@ func sessionsActCmd(verb string, args []string, e *actEnv) int {
 	if verb == "archive" || o.archive {
 		mode = "archive"
 	}
-	return e.remove(o, sel, stopped, mode, up, name)
+	return e.remove(o, withChildren(sel, rows), stopped, mode, up, name)
+}
+
+// withChildren is sel with the sessions under each by SpawnedBy, every
+// level, each before its parent (the cascade, docs/sessions.md): a prune
+// or an archive takes a session's children with it, and the y/N lists
+// them. A child is named when its parent is.
+func withChildren(sel []picked, rows []sesslist.Row) []picked {
+	kids := map[string][]sesslist.Row{}
+	for _, r := range rows {
+		if r.SpawnedBy != "" {
+			kids[r.SpawnedBy] = append(kids[r.SpawnedBy], r)
+		}
+	}
+	seen := map[string]bool{}
+	for _, p := range sel {
+		seen[p.ID] = true
+	}
+	var out []picked
+	var walk func(id string, named bool, depth int)
+	walk = func(id string, named bool, depth int) {
+		if depth >= 32 {
+			return
+		}
+		for _, r := range kids[id] {
+			if !seen[r.ID] {
+				seen[r.ID] = true
+				walk(r.ID, named, depth+1)
+				out = append(out, picked{Row: r, named: named})
+			}
+		}
+	}
+	for _, p := range sel {
+		walk(p.ID, p.named, 0)
+		out = append(out, p)
+	}
+	return out
 }
 
 // stop stops the selected engines and returns the selection that goes on
@@ -482,15 +518,35 @@ type removal struct {
 // no engine (or that stop stopped), after a y/N.
 func (e *actEnv) remove(o actOpts, sel []picked, stopped map[string]bool, mode string, up bool, name string) int {
 	var take []removal
+	kept := map[string]bool{} // a kept child keeps its parent: dund's forget cascades
+	keep := func(p picked) {
+		for id := p.SpawnedBy; id != "" && !kept[id]; {
+			kept[id] = true
+			next := ""
+			for _, q := range sel {
+				if q.ID == id {
+					next = q.SpawnedBy
+				}
+			}
+			id = next
+		}
+	}
 	for _, p := range sel {
+		if kept[p.ID] {
+			fmt.Fprintf(e.out, "kept %s: a session it started is kept\n", p.ID)
+			keep(p)
+			continue
+		}
 		if p.Status == "running" && !stopped[p.ID] {
 			fmt.Fprintf(e.out, "kept %s: its engine runs (dun sessions stop %s --%s)\n", p.ID, p.ID, mode)
+			keep(p)
 			continue
 		}
 		rm := removal{picked: p}
 		if open := harness.SessionOpenWork(p.Workspace, p.ID); len(open) > 0 {
 			if !p.named {
 				fmt.Fprintf(e.out, "kept %s: %s (name it to %s it)\n", p.ID, strings.Join(open, "; "), mode)
+				keep(p)
 				continue
 			}
 			rm.open = open
@@ -504,6 +560,9 @@ func (e *actEnv) remove(o actOpts, sel []picked, stopped map[string]bool, mode s
 	}
 	for _, rm := range take {
 		line := "  " + e.rowLine(rm.Row)
+		if rm.SpawnedBy != "" && slices.ContainsFunc(take, func(x removal) bool { return x.ID == rm.SpawnedBy }) {
+			line += "  [started by " + rm.SpawnedBy + "]"
+		}
 		if len(rm.open) > 0 {
 			line += "  [open: " + strings.Join(rm.open, "; ") + "]"
 		}

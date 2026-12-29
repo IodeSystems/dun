@@ -74,10 +74,13 @@ internal/harness/agentlimits.go; docs/sessions.md "One level, and limits".
 {"nudges": {"agents": {"max": 4, "notice_chars": 6000, "budget": 2000000}, "jobs": {"max": 12}}}
 ```
 
-- `agents.max` (2, `DUN_AGENTS_MAX`): sub-agents running at once; over it a
-  spawn is queued and its start is a notice. Raised in the file, the
-  queued ones start within a second (the queue's poll, `queuePoll`);
-  lowered, none stops: the running ones finish, new spawns queue. 0 is read as 1. `conduct.max`
+- `agents.max` (4, `DUN_AGENTS_MAX`): sub-agents running at once, and a
+  session's spawned sessions running at once in dund's queue (a brief's
+  children; docs/sessions.md "The queue"); discussions do not count. Over
+  it a spawn is queued and its start is a notice. Raised in the file, it
+  is read at the next event (a spawn, a child's end, a slot freed in
+  dund): no poll; lowered, none stops: the running ones finish, new spawns
+  queue. 0 is read as 1. `conduct.max`
   is clamped to it. A session holds at most twice it (running, idle and
   queued); a spawn there is refused, with the count and the way out.
   The desk's settings set it per host: "Sub-agents at once", 1 to 16

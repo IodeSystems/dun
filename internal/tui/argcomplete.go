@@ -274,7 +274,7 @@ func mcpArgCands(m *tuiModel, kind string) ([]argChoice, string) {
 		return out, "modes"
 	case "instance":
 		add(mcpserver.InstanceShared, "one connection in dund for every session (the default)")
-		add(mcpserver.InstanceSession, "this session's own connection, shared with its sub-agents")
+		add(mcpserver.InstanceTree, "one connection in dund for this session and every session under it")
 		add(mcpserver.InstanceAgent, "one more connection for each sub-agent")
 		add("unset", "clear this scope's instance")
 		return out, "instances"

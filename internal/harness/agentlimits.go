@@ -25,8 +25,10 @@ import (
 //     spawn here (spawnAgentFor, agentRunWith) and on the socket
 //     (parentOnly), not only by the child's tool set: "more than one level
 //     is the description of work, not parallel execution".
-//   - agents.max (default 2): sub-agents running at once, for every spawn
-//     path (dunctl agent run, the conductor). A
+//   - agents.max (default 4; Carl 2026-12-28): sub-agents running at once,
+//     for every spawn path (dunctl agent run, the conductor); dund caps a
+//     session's spawned children by it (dund briefchild.go), discussions
+//     not counted. A
 //     spawn over it is queued, not refused: the call returns at once and
 //     the start is a notice when a running child ends. A live child is a
 //     running one or one starting; an idle (finished) one is not. A tell
@@ -50,7 +52,7 @@ import (
 // session (sessionLimits), above every other source.
 
 const (
-	defaultAgentsMax   = 2
+	defaultAgentsMax   = 4
 	defaultNoticeChars = 4000
 	defaultJobsMax     = 8
 	// defaultPlansRunning: plan owners (planspawn.go) dund runs at once.
@@ -141,34 +143,9 @@ type spawnQueue struct {
 	inflight []*spawnStart // the starts under way, oldest first
 	waiting  []*queuedSpawn
 	closed   bool
-	// polling: queuePoller runs; stop is closed by spawnQueueClose to end it.
-	polling bool
-	stop    chan struct{}
-	// Tests only: a start's bound by what it starts (0: spawnStartTimeout),
-	// and a hook each start runs where its child's session is about to
-	// start (a start that blocks, or panics, is made with it).
-	testTimeout func(what string) time.Duration
-	testHook    func(ctx context.Context)
-}
-
-// spawnStartTimeout bounds a start: past it the start is given up, its
-// slot freed and the parent told why (Carl 2026-12-23: a start that never
-// returned held its slot for days, and every later spawn queued behind
-// it). Under ctl.DefaultTimeout, so the call that asked for it answers
-// with the reason, not an i/o timeout.
-const spawnStartTimeout = 90 * time.Second
-
-// startTimeout is the bound in force: spawnStartTimeout, or a test's.
-func (h *Harness) startTimeout(what string) time.Duration {
-	h.spawnQ.mu.Lock()
-	f := h.spawnQ.testTimeout
-	h.spawnQ.mu.Unlock()
-	if f != nil {
-		if d := f(what); d > 0 {
-			return d
-		}
-	}
-	return spawnStartTimeout
+	// Tests only: a hook each start runs where its child's session is
+	// about to start (a start that blocks, or panics, is made with it).
+	testHook func(ctx context.Context)
 }
 
 // startHook runs a test's hook in the start under ctx; none in use.
@@ -272,9 +249,11 @@ func (h *Harness) beginStartLocked(e *queuedSpawn) *spawnStart {
 	return st
 }
 
-// runStart runs st's start, bounded: its answer, or at spawnStartTimeout
-// (or a stop: cancelSpawnStart) the reason it was given up. Either way the slot
-// is freed here, and a panic in the start is its failure, not the
+// runStart runs st's start: its answer, or on a stop (agent stop:
+// cancelSpawnStart; the session's end) the reason it was given up. No
+// timer bounds it (6c: waits end on events): a start that hangs is listed
+// with its phase (agent ls) and stopped there. Either way the slot is
+// freed here, and a panic in the start is its failure, not the
 // process's. A start given up and still running is told by its ctx; a
 // child it puts on record later is dismissed (startAdopt). The start runs
 // in h.spawnWork: it writes the plan and the child's files, and Close waits
@@ -300,16 +279,9 @@ func (h *Harness) runStart(st *spawnStart, later bool) (string, error) {
 		h.finishStart(st, err)
 		return "", err
 	}
-	bound := h.startTimeout(st.e.what)
-	t := time.NewTimer(bound)
-	defer t.Stop()
 	var r result
 	select {
 	case r = <-res:
-	case <-t.C:
-		r.err = &startFailure{fmt.Sprintf("it did not start within %s (it was %s); it is given up and its slot freed. "+
-			"Run it again; if it hangs again, the engine's log has where it was stuck", roundDur(bound), st.phaseNow())}
-		logGoroutines("the start of the " + st.e.what + " passed its deadline")
 	case <-st.ctx.Done():
 		r.err = &startFailure{context.Cause(st.ctx).Error()}
 	}
@@ -434,24 +406,13 @@ func (h *Harness) startingSpawns() []string {
 	return out
 }
 
-// stopArg is how agent stop names a start: its step; a brief's has none.
+// stopArg is how agent stop names a start: its step; an artifact chat's
+// has none (it ends with the session).
 func stopArg(step string) string {
 	if step == "" {
-		return "(a brief's start: it ends at its deadline)"
+		return "(an artifact chat's start: it ends with the session)"
 	}
 	return step
-}
-
-// logGoroutines writes every goroutine's stack to the engine's log, once
-// per event: a start stuck past its deadline says where it is stuck.
-func logGoroutines(why string) {
-	var b strings.Builder
-	_ = pprof.Lookup("goroutine").WriteTo(&b, 1)
-	s := b.String()
-	if len(s) > 512<<10 {
-		s = s[:512<<10] + "\n… (cut)"
-	}
-	log.Printf("dun: %s; the goroutines:\n%s", why, s)
 }
 
 // runningAgents is how many of h's children are running.
@@ -593,14 +554,15 @@ func (h *Harness) spawnGated(e *queuedSpawn) (string, bool, error) {
 	pos := len(q.waiting)
 	q.mu.Unlock()
 	h.agentsChanged()
-	h.pollQueue()
 	h.spawnDrain() // a slot freed meanwhile
 	return fmt.Sprintf("queued: %d running (limit %d); it starts when one finishes (%s, %s in the queue). "+
 		"Its start arrives as a notice. Meanwhile do other work, or end your turn.", live, lim, e.what, ordinal(pos)), true, nil
 }
 
 // spawnDrain starts what the queue can, in order. After every child's
-// settle (a slot may be free), a start's end, and a /limits change.
+// settle (a slot may be free), a start's end, a spawn, and a /limits
+// change: agents.max raised in config.json is read at the next of these
+// (no poll; 6c: waits end on events).
 func (h *Harness) spawnDrain() {
 	if h == nil || h.parent != nil {
 		return
@@ -620,60 +582,6 @@ func (h *Harness) spawnDrain() {
 		if !h.spawnWork.Go(func() { h.startQueued(st) }) {
 			h.finishStart(st, &startFailure{"the session is ending"})
 		}
-	}
-}
-
-// queuePoll is how often a session with queued spawns rereads
-// config.json's agents.max: nothing else calls spawnDrain while the parent
-// is idle and its children are busy, so a raise in the file would wait for
-// a child to settle. Each tick is spawnDrain (a stat at most, dunconfig
-// live.go).
-const queuePoll = time.Second
-
-// pollQueue starts queuePoller once spawns wait and config.json is read
-// live (Config.Live); it ends when the queue is empty or closed.
-func (h *Harness) pollQueue() {
-	if h.cfg.Live == nil {
-		return
-	}
-	q := &h.spawnQ
-	q.mu.Lock()
-	if q.polling || q.closed || len(q.waiting) == 0 {
-		q.mu.Unlock()
-		return
-	}
-	q.polling = true
-	if q.stop == nil {
-		q.stop = make(chan struct{})
-	}
-	stop := q.stop
-	q.mu.Unlock()
-	if !h.spawnWork.Go(func() { h.queuePoller(stop) }) {
-		q.mu.Lock()
-		q.polling = false
-		q.mu.Unlock()
-	}
-}
-
-func (h *Harness) queuePoller(stop <-chan struct{}) {
-	defer RecoverSide("spawn_queue_poll")
-	t := time.NewTicker(orDefault(h.cfg.Waits.QueuePoll, queuePoll))
-	defer t.Stop()
-	q := &h.spawnQ
-	for {
-		select {
-		case <-stop:
-			return
-		case <-t.C:
-		}
-		q.mu.Lock()
-		if q.closed || len(q.waiting) == 0 {
-			q.polling = false
-			q.mu.Unlock()
-			return
-		}
-		q.mu.Unlock()
-		h.spawnDrain() // a higher agents.max in the file starts what waits
 	}
 }
 
@@ -738,9 +646,6 @@ func (h *Harness) unqueueStep(step string) bool {
 // Starts under way are given up.
 func (h *Harness) spawnQueueClose() {
 	h.spawnQ.mu.Lock()
-	if h.spawnQ.stop != nil && !h.spawnQ.closed {
-		close(h.spawnQ.stop) // the queue's poller ends
-	}
 	h.spawnQ.closed, h.spawnQ.waiting = true, nil
 	list := slices.Clone(h.spawnQ.inflight)
 	h.spawnQ.mu.Unlock()
@@ -896,4 +801,16 @@ func jobHeldNote(held time.Duration, running, limit int, done bool) string {
 	}
 	return fmt.Sprintf("[jobs] it stayed in the foreground %s past its wait: %d background jobs were running (limit %d, jobs.max); %s. "+
 		"dunctl bash ls lists them; kill one you no longer need.", roundDur(held), running, limit, what)
+}
+
+// logGoroutines writes every goroutine's stack to the engine's log, once
+// per event: a Close that a start still holds says where it is stuck.
+func logGoroutines(why string) {
+	var b strings.Builder
+	_ = pprof.Lookup("goroutine").WriteTo(&b, 1)
+	s := b.String()
+	if len(s) > 512<<10 {
+		s = s[:512<<10] + "\n… (cut)"
+	}
+	log.Printf("dun: %s; the goroutines:\n%s", why, s)
 }

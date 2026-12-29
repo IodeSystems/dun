@@ -5,14 +5,14 @@ import (
 	"testing"
 )
 
-// A brief spawns a sub-agent with no plan step: the child carries the
-// brief, has no step, and is messaged by its address and stopped by --child.
-func TestAgentRun_BriefWithNoStep(t *testing.T) {
+// A brief starts a spawned session (increment 6c): the engine checks the
+// call and sends dund the one spawn request, which carries the brief and
+// the child's start settings; no in-process child starts. Without dund it
+// is refused in words.
+func TestAgentRun_BriefIsASpawnRequest(t *testing.T) {
 	parallel(t)
-	g := newGate()
-	link := &fakePeers{}
-	h, _ := harness(t, func(c *Config) { c.Client = g; c.NoPlanAdvance = true; c.Peers = link })
-	link.loop = h
+	link := &ownerLink{}
+	h, _ := harness(t, func(c *Config) { c.Client = newGate(); c.NoPlanAdvance = true; c.Peers = link })
 
 	// Neither --step nor --brief, and both, are refused.
 	if _, msg := ctlCall(t, h, h.control.token, "agent.run", map[string]any{}); !strings.Contains(msg, "give --step") {
@@ -28,40 +28,27 @@ func TestAgentRun_BriefWithNoStep(t *testing.T) {
 		t.Errorf("bad tier: %q", msg)
 	}
 
-	out, msg := ctlCall(t, h, h.control.token, "agent.run", map[string]any{"brief": "Fix the flaky parse test and report what changed."})
-	if msg != "" || !strings.Contains(out, "Started child 1 on a brief") {
+	out, msg := ctlCall(t, h, h.control.token, "agent.run", map[string]any{"brief": "Fix the flaky parse test and report what changed.", "effort": "high"})
+	if msg != "" || !strings.Contains(out, "Started child site:120000 (20261216-120000) on a brief") ||
+		!strings.Contains(out, "site:120000 finished: …") {
 		t.Fatalf("brief run: %q %q", out, msg)
 	}
-	if n := len(h.agentList()); n != 1 {
-		t.Fatalf("%d children, want 1", n)
+	spawns, _ := link.got()
+	if len(spawns) != 1 {
+		t.Fatalf("%d spawn requests, want 1", len(spawns))
 	}
-	sa := h.agentByID(1)
-	if sa == nil {
-		t.Fatal("no child 1")
+	r := spawns[0]
+	if !strings.HasPrefix(r.Brief, "Fix the flaky parse test") || r.Text != "" || r.Effort == "" || r.Folder != h.Workspace() ||
+		r.Budget == nil || *r.Budget != 0 { // no --budget: none of its own (not plans.budget)
+		t.Errorf("the spawn request: %+v", r)
 	}
-	if sa.step != "" {
-		t.Errorf("child step %q, want none", sa.step)
-	}
-	if !strings.Contains(sa.prompt, "Fix the flaky parse test") {
-		t.Errorf("child prompt does not carry the brief:\n%s", sa.prompt)
-	}
-	// No step registry, and the running child counts toward the drain.
-	h.control.mu.Lock()
-	_, registered := h.control.steps[""]
-	nSteps := len(h.control.steps)
-	h.control.mu.Unlock()
-	if registered || nSteps != 0 {
-		t.Errorf("control.steps %v, want empty", h.control.steps)
-	}
-	if n := h.ChildrenRunning(); n != 1 {
-		t.Errorf("ChildrenRunning %d, want 1 for a running brief child", n)
+	if n := len(h.agentList()); n != 0 {
+		t.Errorf("%d in-process children, want none", n)
 	}
 
-	// Messaged by its address; stopped by --child, not by a step.
-	if out, msg := ctlCall(t, h, h.control.token, "msg", map[string]any{"to": sa.address(), "message": "also run the build"}); msg != "" || !strings.Contains(out, "Sent to "+sa.address()) {
-		t.Errorf("msg to the child: %q %q", out, msg)
-	}
-	if out, msg := ctlCall(t, h, h.control.token, "agent.stop", map[string]any{"child": "1"}); msg != "" || !strings.Contains(out, "Dismissed agent #1") {
-		t.Errorf("stop --child: %q %q", out, msg)
+	// No dund: refused, nothing started.
+	h2, _ := harness(t, func(c *Config) { c.Client = newGate() })
+	if _, msg := ctlCall(t, h2, h2.control.token, "agent.run", map[string]any{"brief": "do x"}); !strings.Contains(msg, "needs dund") {
+		t.Errorf("without dund: %q", msg)
 	}
 }

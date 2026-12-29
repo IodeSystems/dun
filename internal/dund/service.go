@@ -188,7 +188,7 @@ func New(dir string, spawner Spawner) (*Service, error) {
 		if r.Origin != nil {
 			ses.origin = *r.Origin
 		}
-		ses.spawnedBy, ses.grant = r.SpawnedBy, r.Grant
+		ses.spawnedBy, ses.grant, ses.child = r.SpawnedBy, r.Grant, r.Child
 		ses.planUntil, ses.spend = r.PlanUntil, r.Budget
 		ses.ownWT = hasFlag(r.Args, "--worktree")
 		// A session nothing was ever asked in is not kept (USER 2026-10-22);
@@ -953,8 +953,36 @@ func (s *Service) SetOrigin(principal, id, kind string) {
 }
 
 // Forget stops a session's engine and removes the session: registry entry,
-// log, every member's UI state.
+// log, every member's UI state. It cascades: every session under it by
+// SpawnedBy goes first, deepest first (docs/sessions.md "The cascade";
+// the person's confirmation listed them: Descendants).
 func (s *Service) Forget(principal, id string) error {
+	if _, err := s.Get(principal, id); err != nil {
+		return err
+	}
+	for _, c := range s.descendants(id) {
+		if err := s.forgetOne(principal, c.id); err != nil {
+			return fmt.Errorf("forget %s's child %s: %w", id, c.id, err)
+		}
+	}
+	return s.forgetOne(principal, id)
+}
+
+// Descendants are the sessions under id by SpawnedBy, deepest first: what
+// an archive, a forget or a delete of id takes with it, for the person's
+// confirmation to list.
+func (s *Service) Descendants(principal, id string) ([]string, error) {
+	if _, err := s.Get(principal, id); err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, c := range s.descendants(id) {
+		out = append(out, c.id)
+	}
+	return out, nil
+}
+
+func (s *Service) forgetOne(principal, id string) error {
 	ses, err := s.Get(principal, id)
 	if err != nil {
 		return err
@@ -1416,6 +1444,10 @@ type record struct {
 	// Args carry the same confinement as flags, so an older dund, which
 	// reads no Grant, starts it the same way.
 	Grant *grant.Grant `json:"grant,omitempty"`
+	// Child is a brief's child's start settings (session.child;
+	// briefchild.go): flags added at each start, so an older dund starts it
+	// without them.
+	Child *childRec `json:"child,omitempty"`
 	// A plan owner's run and spend (session.planUntil, session.spend;
 	// planslots.go): the budget's fields are flat in the record.
 	PlanUntil string `json:"plan_until,omitempty"`
@@ -1472,7 +1504,7 @@ func (s *Service) saveRegistry() error {
 		r.Agents = slices.Clone(ses.cutAgents)
 		r.Queued, r.Held = queuedOut(ses.queued)
 		r.Fallback = ses.fallback
-		r.SpawnedBy, r.Grant = ses.spawnedBy, ses.grant
+		r.SpawnedBy, r.Grant, r.Child = ses.spawnedBy, ses.grant, ses.child
 		r.PlanUntil, r.Budget = ses.planUntil, ses.spend
 		if ses.origin.Kind != "" {
 			o := ses.origin

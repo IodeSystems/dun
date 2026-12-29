@@ -262,12 +262,15 @@ func TestResolve_InstanceByOnScope(t *testing.T) {
 			}
 			s := byID(got)["x"]
 			want := inst
-			if want == "" {
+			switch want {
+			case "":
 				want = InstanceShared
+			case InstanceSession:
+				want = InstanceTree // a stored "session" reads as tree (6c)
 			}
 			local := onAt == ScopeProject || onAt == ScopeSession
 			if local && want == InstanceShared {
-				want = InstanceSession
+				want = InstanceTree
 			}
 			if s.Instance != want {
 				t.Errorf("on@%q instance %q: got %q, want %q", onAt, inst, s.Instance, want)

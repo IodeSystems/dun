@@ -100,17 +100,20 @@ type PlanSpawnReq struct {
 	Grant SpawnGrant `json:"grant,omitzero"`
 	// Model is the model asked ("" the spawner's, with its --url).
 	Model string `json:"model,omitempty"`
-	// For 6c (a brief's child): defined, not read yet. Provider is a saved
-	// provider's name; Effort an effort word; Brief the child's task; Step
-	// the spawner's step it works (`S#N`); Subject what a discussion is of;
-	// Skills and Rules the ones it loads.
+	// A brief's child (6c; dund briefchild.go): Brief is its task, its
+	// whole first message (Text is then empty: a plan or a brief). Provider
+	// is a saved provider's name (dund sets its --url); Effort the call's
+	// effort on the scale; Skills the skills it starts wearing; Rules
+	// "workspace" loads its folder's rules files, "" leaves them out (the
+	// brief names them). Step (the spawner's step it works, `S#N`) is 6d's
+	// and Subject (what a discussion is of) 6e's: defined, not read yet.
 	Provider string   `json:"provider,omitempty"`
 	Effort   string   `json:"effort,omitempty"`
 	Brief    string   `json:"brief,omitempty"`
 	Step     string   `json:"step,omitempty"`
 	Subject  string   `json:"subject,omitempty"`
 	Skills   []string `json:"skills,omitempty"`
-	Rules    []string `json:"rules,omitempty"`
+	Rules    string   `json:"rules,omitempty"`
 }
 
 // SpawnGrant is the grant a spawn asks (internal/grant.Asked): a sandbox

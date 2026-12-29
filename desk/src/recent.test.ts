@@ -12,6 +12,7 @@ describe("dund's sessions in the lists", () => {
     expect(sourceText(row({ dund: true, source: "IntelliJ IDEA", status: "live", state: "busy" }))).toBe("IntelliJ IDEA · working");
     expect(sourceText(row({ dund: true, source: "terminal", status: "live", state: "asking" }))).toBe("terminal · asking");
     expect(sourceText(row({ dund: true, source: "terminal", status: "idle" }))).toBe("terminal · idle");
+    expect(sourceText(row({ dund: true, source: "dun", status: "saved", state: "queued" }))).toBe("dun · queued");
     expect(sourceText(row({ dund: true, status: "saved" }))).toBe("dun · saved");
     // A gateway session: only the other clients on it.
     expect(sourceText(row({ clients: ["dun-acp", "IntelliJ IDEA"] }))).toBe("also open in IntelliJ IDEA");

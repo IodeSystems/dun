@@ -2,6 +2,7 @@ package harness
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -44,6 +45,15 @@ func (g *gateRunner) open(n int) {
 	}
 }
 
+// pinAgentsMax sets agents.max for h's session (/limits), for a test of
+// the in-process queue that reads one number (the default is 4).
+func pinAgentsMax(t *testing.T, h *Harness, n int) {
+	t.Helper()
+	if _, err := h.LimitsCmd(fmt.Sprintf("agents %d", n)); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func addSteps(t *testing.T, h *Harness, titles ...string) {
 	t.Helper()
 	for _, s := range titles {
@@ -60,6 +70,7 @@ func TestAgentsMax_Queues(t *testing.T) {
 	parallel(t)
 	g := newGate()
 	h, _ := harness(t, func(c *Config) { c.Client = g; c.NoPlanAdvance = true })
+	pinAgentsMax(t, h, 2) // the queue at 2 (the default is 4)
 	addSteps(t, h, "a", "b", "c", "d")
 	for _, id := range []string{"1", "2"} {
 		if out, msg := ctlCall(t, h, h.control.token, "agent.run", map[string]any{"step": id}); msg != "" || !strings.Contains(out, "Started child") {
@@ -106,30 +117,30 @@ func TestAgentsMax_Queues(t *testing.T) {
 func TestLimits_SessionSetAndDefault(t *testing.T) {
 	g := newGate()
 	h, _ := harness(t, func(c *Config) { c.Client = g; c.NoPlanAdvance = true })
-	addSteps(t, h, "a", "b", "c")
-	for _, id := range []string{"1", "2", "3"} {
+	addSteps(t, h, "a", "b", "c", "d", "e")
+	for _, id := range []string{"1", "2", "3", "4", "5"} {
 		ctlCall(t, h, h.control.token, "agent.run", map[string]any{"step": id})
 	}
-	if !h.spawnQueuedFor("3") {
-		t.Fatal("step 3 not queued")
+	if !h.spawnQueuedFor("5") {
+		t.Fatal("step 5 not queued")
 	}
-	if out, _ := h.LimitsCmd(""); !strings.Contains(out, "agents  2 (default)") || !strings.Contains(out, "jobs    8 (default)") ||
+	if out, _ := h.LimitsCmd(""); !strings.Contains(out, "agents  4 (default)") || !strings.Contains(out, "jobs    8 (default)") ||
 		!strings.Contains(out, "notice  4000 (default)") || !strings.Contains(out, "1 queued") {
 		t.Errorf("/limits:\n%s", out)
 	}
-	if out, err := h.LimitsCmd("agents 3"); err != nil || !strings.Contains(out, "agents  3 (session)") {
+	if out, err := h.LimitsCmd("agents 5"); err != nil || !strings.Contains(out, "agents  5 (session)") {
 		t.Fatalf("set: %q %v", out, err)
 	}
-	waitUntil(t, "the queued start", func() bool { return len(h.agentList()) == 3 })
+	waitUntil(t, "the queued start", func() bool { return len(h.agentList()) == 5 })
 	if _, err := h.LimitsCmd("agents 0"); err == nil {
 		t.Error("agents 0 taken")
 	}
-	t.Setenv("DUN_AGENTS_MAX", "5")
-	if out, _ := h.LimitsCmd("agents default"); !strings.Contains(out, "back to 5 (env)") {
+	t.Setenv("DUN_AGENTS_MAX", "6")
+	if out, _ := h.LimitsCmd("agents default"); !strings.Contains(out, "back to 6 (env)") {
 		t.Errorf("default: %q", out)
 	}
 	t.Setenv("DUN_AGENTS_MAX", "")
-	if h.agentsMax() != 2 {
+	if h.agentsMax() != 4 {
 		t.Errorf("max %d", h.agentsMax())
 	}
 	if _, err := h.LimitsCmd("bogus 3"); err == nil {
@@ -140,12 +151,12 @@ func TestLimits_SessionSetAndDefault(t *testing.T) {
 // conduct.max is clamped to agents.max.
 func TestConductMax_ClampedToAgentsMax(t *testing.T) {
 	h, _ := harness(t, func(c *Config) { c.ConductMax = 5 })
-	if n := h.conductMax(); n != 2 {
-		t.Errorf("conduct max %d, want 2", n)
-	}
-	t.Setenv("DUN_AGENTS_MAX", "4")
 	if n := h.conductMax(); n != 4 {
 		t.Errorf("conduct max %d, want 4", n)
+	}
+	t.Setenv("DUN_AGENTS_MAX", "3")
+	if n := h.conductMax(); n != 3 {
+		t.Errorf("conduct max %d, want 3", n)
 	}
 	if _, err := ConductSettings(3, ""); err != nil {
 		t.Errorf("conduct max 3 shared refused: %v", err)
@@ -352,6 +363,7 @@ func TestAgentsHeld_RefusedAtTwiceMax(t *testing.T) {
 	parallel(t)
 	g := newGate()
 	h, _ := harness(t, func(c *Config) { c.Client = g; c.NoPlanAdvance = true })
+	pinAgentsMax(t, h, 2) // the queue at 2 (the default is 4)
 	addSteps(t, h, "a", "b", "c", "d", "e")
 	for _, id := range []string{"1", "2", "3", "4"} {
 		if _, msg := ctlCall(t, h, h.control.token, "agent.run", map[string]any{"step": id}); msg != "" {
@@ -418,6 +430,7 @@ func TestAgentsHeld_DropUnqueues(t *testing.T) {
 	parallel(t)
 	g := newGate()
 	h, _ := harness(t, func(c *Config) { c.Client = g; c.NoPlanAdvance = true })
+	pinAgentsMax(t, h, 2) // the queue at 2 (the default is 4)
 	addSteps(t, h, "a", "b", "c")
 	for _, id := range []string{"1", "2", "3"} {
 		ctlCall(t, h, h.control.token, "agent.run", map[string]any{"step": id})

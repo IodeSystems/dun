@@ -123,15 +123,14 @@ func TestGateway_TwoSessionsOneUpstream(t *testing.T) {
 	if _, err := h1.mgr.CallTool(ctx, "ctr", "echo", map[string]any{"x": "fail"}); err == nil || err.Error() != "mcp tool error: [echo fail]" {
 		t.Errorf("tool error: %v", err)
 	}
-	// session: this engine's own connection, a handshake of its own.
+	// tree (a stored "session" reads as tree, 6c): the gateway's, one
+	// upstream per coordinator's tree, keyed by the tree dund names. This
+	// gateway names none, so the tree key alone sets it apart from shared.
 	if _, err := h2.SetServerInstance(ctx, "ctr", mcpserver.ScopeSession, mcpserver.InstanceSession); err != nil {
 		t.Fatal(err)
 	}
-	if n := inits.Load(); n != 2 || !h2.mgr.ServerStarted("ctr") {
-		t.Errorf("session instance: %d handshakes, started %v", n, h2.mgr.ServerStarted("ctr"))
-	}
-	if h2.shared["ctr"] != (ShareGrant{}) {
-		t.Error("a session instance still names the gateway")
+	if n := inits.Load(); n != 2 || h2.shared["ctr"] == (ShareGrant{}) {
+		t.Errorf("tree instance: %d handshakes, shared %+v", n, h2.shared["ctr"])
 	}
 }
 

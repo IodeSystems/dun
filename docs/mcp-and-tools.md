@@ -106,13 +106,14 @@ profile was retired; this is the model dun follows.
 - **Instance validity (D3)**, by the scope that switched the server on
   (`mcpserver.InstanceValid`):
 
-  | on at | shared | session | agent |
+  | on at | shared | tree | agent |
   |---|---|---|---|
   | global | yes (default) | yes | yes |
-  | project, session, run flag | no: runs as session | yes (default) | yes |
+  | project, session, run flag | no: runs as tree | yes (default) | yes |
 
   The setter refuses shared for a server on below global and says why. A
-  stored shared runs as session. A built-in keeps its fixed instance.
+  stored shared runs as tree. A stored `session` (the name before 6c)
+  reads as `tree`. A built-in keeps its fixed instance.
 - **D6 migration.** The default profile once read unset global as on for a scripted
   server. It now reads unset as off. `MigrateGlobalOn` runs once at a
   root's start: each server on at global only for being scripted gets
@@ -138,28 +139,38 @@ session, agent)".
 **The switch.** `instance` is a third per-server switch beside on/off and
 mode, set at global, project or session scope; the nearest scope that sets
 it decides, as `via` does (`mcpserver.Scopes.Instance*`, `mcpserver.Spec.Instance`,
-`SessionServer.Instance`). `/mcp instance <id> shared|session|agent|unset
+`SessionServer.Instance`). `/mcp instance <id> shared|tree|agent|unset
 [--global|--project|--session]`, and a column in the `/mcp` table.
 
 - `shared` (default): one connection in dund for every session and
   sub-agent whose resolved spec is the same.
-- `session`: one per session, the engine's own, as before the gateway. Its
-  sub-agents share it (a child shares its parent's manager).
-- `agent`: one per session and one more per sub-agent. The session's is
-  its own, as `session` is; a child's is a gateway key of its own (the
-  session and the agent's path, "2" or "2.1") under dund, else the child's
-  own start. It runs in a manager of the child's under the same server id,
-  so the tool names the model sees do not change, and stops with the child.
+- `tree`: one connection in dund per coordinator's tree: the root found
+  by SpawnedBy, and every session it started, at every level (a brief's
+  children, plan owners). dund sets the tree in the key from its registry
+  (`mcpgw.go`); the engine's own value is not read. A session that started
+  none is a tree of one. An in-process sub-agent shares its parent's
+  manager.
+- `agent`: one per session and one more per in-process sub-agent. The
+  session's is the engine's own; a child's is a gateway key of its own
+  (the session and the agent's path, "2" or "2.1") under dund, else the
+  child's own start. It runs in a manager of the child's under the same
+  server id, so the tool names the model sees do not change, and stops
+  with the child.
 
-Isolated sub-agents (USER 2026-11-06): a child in a tree of its own
-(isolation worktree or docker, or a spawn's `dir`) resolves its servers
-against that tree. Each
+Why tree (6c, measured; docs/notes/inc6-ischild.md "MCP per child,
+measured"): a brief's child is a session with its own engine, and a
+per-session poly-lsp proxy is 26.5 MB PSS per child. Keyed by tree, the
+children of one coordinator share one proxy in dund.
+
+Isolated sub-agents (USER 2026-11-06): an in-process child in a folder of
+its own (isolation worktree or docker, or a spawn's `dir`) resolves its
+servers against that folder. Each
 server whose args or env name `{{workspace}}` (poly-lsp's manifest does) is
-then an instance of its own for that tree, by the same rule as any other:
-`shared` with the tree in the key is one per workspace, and poly-lsp's
-daemon gives it a root of its own. A server not keyed on the workspace
-(raglit, a remote one) stays the parent's. A child in its parent's tree
-keeps its parent's servers, as before (`childOwn`, `internal/harness/servers_share.go`).
+then an instance of its own for that folder, by the same rule as any other:
+`shared` with the folder in the key (its spec names it) is one per
+workspace, and poly-lsp's daemon gives it a root of its own. A server not
+keyed on the workspace (raglit, a remote one) stays the parent's. A child
+in its parent's folder keeps its parent's servers, as before (`childOwn`, `internal/harness/servers_share.go`).
 A child's own instances start with it and do not follow a later switch in
 the session; the next child, or the child's restart, reads the switches
 again.
@@ -173,17 +184,19 @@ built-in's server for a workspace, whether a start probes its binary for
 the index protocol, and what a start adds to its argv: the start path
 (`startServer`) asks it and compares no server ids.
 
-- poly-lsp: `workspace`. The engine starts a proxy per session; with
-  `--daemon` the proxies share one daemon, which keeps one index and one LSP
-  fleet per root.
+- poly-lsp: `workspace`, fixed, not one of the switch's values. Under dund
+  it is the gateway's, keyed by its spec (which names the workspace) and
+  the tree: one proxy per coordinator's tree and workspace. With no dund
+  the engine starts a proxy per session. With `--daemon` the proxies share
+  one daemon, which keeps one index and one LSP fleet per root.
 - raglit: `shared`. `raglit serve` is a thin per-session client of the one
   per-user raglit daemon, which holds every project's index.
-- structure: `session`. `dun mcp structure` (docs/structure-mcp.md) from
-  dun's own binary, with the session's plan file (`StartHost.PlanFile`),
-  whose edits it checks.
+- structure: `session`, fixed: the engine's own, never the gateway's.
+  `dun mcp structure` (docs/structure-mcp.md) from dun's own binary, with
+  the session's plan file (`StartHost.PlanFile`), whose edits it checks.
 
 Any mode may take any instance. With no dund (a test, a bare `dun
---engine`), `shared` acts as `session`.
+--engine`), `shared` and `tree` act as the engine's own.
 
 **A session's servers are its grant's** (docs/security.md "Who enforces a
 grant"). A root may run every server. A spawned session runs the ids its

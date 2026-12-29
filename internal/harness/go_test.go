@@ -120,7 +120,7 @@ func Test_SetAgentMax(t *testing.T) {
 		}
 		return ctlCall(t, h, h.control.token, "plan.set-agent-max", p)
 	}
-	if out, _ := call(""); !strings.Contains(out, "agents.max 2 (default)") {
+	if out, _ := call(""); !strings.Contains(out, "agents.max 4 (default)") {
 		t.Errorf("show: %q", out)
 	}
 	if out, msg := call("5"); msg != "" || !strings.Contains(out, "agents.max 5 (session)") || h.agentsMax() != 5 {

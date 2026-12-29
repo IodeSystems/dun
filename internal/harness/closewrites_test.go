@@ -24,6 +24,7 @@ func TestClose_WaitsForAQueuedStart(t *testing.T) {
 	parallel(t)
 	g := newGate()
 	h, _ := harness(t, func(c *Config) { c.Client = g; c.NoPlanAdvance = true })
+	pinAgentsMax(t, h, 2) // the queue at 2 (the default is 4)
 	addSteps(t, h, "a", "b", "c")
 	for _, id := range []string{"1", "2", "3"} {
 		ctlCall(t, h, h.control.token, "agent.run", map[string]any{"step": id})

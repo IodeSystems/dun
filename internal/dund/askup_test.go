@@ -156,7 +156,7 @@ func TestAskUp_ForwardedProposalThePersonApproves(t *testing.T) {
 	}
 }
 
-// A hop is passed over on an event, here the spawner forgotten: the ask
+// A hop is passed over on an event, here the spawner gone: the ask
 // goes up, to the person, its words saying why. A slow one (its engine
 // held before it reads its input) keeps the ask, listed as waiting on it.
 func TestAskUp_GoneHopPassedOverSlowOneKept(t *testing.T) {
@@ -178,7 +178,9 @@ func TestAskUp_GoneHopPassedOverSlowOneKept(t *testing.T) {
 		t.Fatalf("the slow hop's ask: %+v", l.Asks)
 	}
 
-	if err := svc.Forget(alice, coord.id); err != nil {
+	// The spawner alone gone (forgetOne: Forget cascades to its children
+	// since 6c, so this is a spawner an older dund's registry lost).
+	if err := svc.forgetOne(alice, coord.id); err != nil {
 		t.Fatal(err)
 	}
 	l := svc.PlanList(alice)

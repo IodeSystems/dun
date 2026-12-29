@@ -61,10 +61,16 @@ type PlanSpawnRequest struct {
 	// Root is its plan's root when it was handed one step (a delegated
 	// step: plansvc.DelegatedStep; "" a plan spawned whole).
 	Root string
+	// A brief's child (agentRunBrief): Brief its task, in place of Text;
+	// Provider a saved provider's name; Effort the call's on the scale;
+	// Skills the ones it wears; Rules "workspace" loads its folder's
+	// rules, "" leaves them out.
+	Brief, Provider, Effort, Rules string
+	Skills                         []string
 }
 
 // PlanSpawned is the owner dund started; Note is dund's word on its run
-// ("queued: 3 plan owners are running (plans.running 3)"; the budget).
+// ("It is queued: 3 spawned sessions are running (plans.running 3)…"; the budget).
 type PlanSpawned struct {
 	ID, Name, Note string
 }
@@ -203,6 +209,15 @@ func PlanKnobs(file map[string]dunconfig.NudgeSetting, getenv func(string) strin
 	d, _ := nudgeDef(nudgePlans)
 	st := ResolveNudge(d, NudgeInput{File: file, Getenv: getenv})
 	return max(st.Knob("running"), 1), float64(st.Knob("budget")) / 100
+}
+
+// AgentsMax is agents.max as dund reads it (dund briefchild.go): one
+// session's spawned children running at once (at least 1), from
+// config.json's nudges and the env. A session's /limits is its engine's,
+// for its in-process children only.
+func AgentsMax(file map[string]dunconfig.NudgeSetting, getenv func(string) string) int {
+	d, _ := nudgeDef(nudgeAgents)
+	return max(ResolveNudge(d, NudgeInput{File: file, Getenv: getenv}).Knob("max"), 1)
 }
 
 // dunOwnerAgent is the agent a dun plan owner runs: dun's own. dun acp

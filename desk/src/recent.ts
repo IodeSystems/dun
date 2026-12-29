@@ -492,14 +492,15 @@ export async function moreDund(host: string): Promise<void> {
   await refreshLogged(host, true);
 }
 
-/** A previous session's mark: who started it, and dund's state of it ("IntelliJ IDEA · live"). */
+/** A previous session's mark: who started it, and dund's state of it ("IntelliJ IDEA · live"); a spawned session dund's queue holds for a slot is "queued". */
 export function sourceText(l: Logged): string {
   if (l.listed) return `${l.source || l.agent} · ${l.status === "live" ? "in use" : l.status === "recent" ? "active just now" : "saved"}`;
   if (!l.dund) {
     const other = (l.clients ?? []).filter((c) => c !== "dun-acp");
     return other.length ? `also open in ${other.join(", ")}` : "";
   }
-  const st = l.status === "live" ? (l.state === "busy" ? "working" : l.state === "asking" ? "asking" : "live") : l.status === "idle" ? "idle" : "saved";
+  const st =
+    l.state === "queued" ? "queued" : l.status === "live" ? (l.state === "busy" ? "working" : l.state === "asking" ? "asking" : "live") : l.status === "idle" ? "idle" : "saved";
   return `${l.source || "dun"} · ${st}`;
 }
 

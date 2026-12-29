@@ -112,7 +112,7 @@ func TestMCPServersView_Keys(t *testing.T) {
 		{"p", "mcp on playwright --project"},
 		{"s", "mcp on playwright --session"},
 		{"m", "mcp mode playwright direct --global"},
-		{"i", "mcp instance playwright session --global"},
+		{"i", "mcp instance playwright tree --global"},
 		{"j", ""},
 		{"i", "mcp instance figma unset --session"},
 		{"p", "mcp off figma --project"},
@@ -120,7 +120,7 @@ func TestMCPServersView_Keys(t *testing.T) {
 		{"M", ""},
 		{"g", ""},
 		{"m", "mcp mode figma scripted --global"},
-		{"i", "mcp instance figma session --global"},
+		{"i", "mcp instance figma tree --global"},
 		{"j", ""},
 		{"i", ""}, // raglit: built in, fixed
 	} {
@@ -184,10 +184,10 @@ func TestMCPServersView_AutoScope(t *testing.T) {
 		key, want  string
 		flashWords string
 	}{
-		{3, "m", "mcp mode acme scripted --project", ""},   // the project decides: direct there toggles to scripted
-		{3, "i", "mcp instance acme agent --global", ""},   // set at global
-		{4, "m", "mcp mode dflt direct --global", ""},      // unset reads as global scripted: next is direct, stored explicitly
-		{4, "i", "mcp instance dflt session --global", ""}, // nothing set: global
+		{3, "m", "mcp mode acme scripted --project", ""}, // the project decides: direct there toggles to scripted
+		{3, "i", "mcp instance acme agent --global", ""}, // set at global
+		{4, "m", "mcp mode dflt direct --global", ""},    // unset reads as global scripted: next is direct, stored explicitly
+		{4, "i", "mcp instance dflt tree --global", ""},  // nothing set: global
 	} {
 		m.pg.cur = c.row
 		if got := pressKey(m, buf, c.key); got != c.want {
@@ -226,7 +226,7 @@ func TestMCPServersView_AutoScope(t *testing.T) {
 	}
 	pressKey(m, buf, "M")
 	pressKey(m, buf, "g")
-	if got := pressKey(m, buf, "i"); got != "mcp instance figma session --global" {
+	if got := pressKey(m, buf, "i"); got != "mcp instance figma tree --global" {
 		t.Errorf("sticky global: %q", got)
 	}
 	if !strings.Contains(m.flashText, "the session's instance (agent) still decides") {
@@ -390,7 +390,7 @@ func TestMCPServersView_ResolvedKeys(t *testing.T) {
 	if !strings.Contains(m.flashText, "join the model's list next turn; prompt cache resets") {
 		t.Errorf("flash %q", m.flashText)
 	}
-	if got := pressKey(m, buf, "i"); got != "mcp instance vay session --global" {
+	if got := pressKey(m, buf, "i"); got != "mcp instance vay tree --global" {
 		t.Errorf("i on at global: %q", got)
 	}
 	m.pg.cur = 1
@@ -400,9 +400,9 @@ func TestMCPServersView_ResolvedKeys(t *testing.T) {
 	if !strings.Contains(m.flashText, "leave the model's list next turn; prompt cache resets") {
 		t.Errorf("flash %q", m.flashText)
 	}
-	// On at project: session, agent; never shared.
-	for cur, want := range map[string]string{"": mcpserver.InstanceSession, mcpserver.InstanceSession: mcpserver.InstanceAgent,
-		mcpserver.InstanceAgent: mcpserver.InstanceSession, mcpserver.InstanceShared: mcpserver.InstanceSession} {
+	// On at project: tree, agent; never shared.
+	for cur, want := range map[string]string{"": mcpserver.InstanceTree, mcpserver.InstanceTree: mcpserver.InstanceAgent,
+		mcpserver.InstanceAgent: mcpserver.InstanceTree, mcpserver.InstanceShared: mcpserver.InstanceTree} {
 		if got := nextValidInstance(cur, mcpserver.ScopeGlobal, mcpserver.ScopeProject); got != want {
 			t.Errorf("on at project, %q at global: %q, want %q", cur, got, want)
 		}

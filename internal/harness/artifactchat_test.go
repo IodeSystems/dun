@@ -114,6 +114,7 @@ func TestArtifactChatQueuedAtAgentsLimit(t *testing.T) {
 	parallel(t)
 	g := newGate()
 	h, ws := harness(t, func(c *Config) { c.Client = g; c.NoPlanAdvance = true })
+	pinAgentsMax(t, h, 2) // the queue at 2 (the default is 4)
 	doc := filepath.Join(ws, "linked.md")
 	if err := os.WriteFile(doc, []byte("# Linked\n"), 0o644); err != nil {
 		t.Fatal(err)

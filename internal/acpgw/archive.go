@@ -234,6 +234,42 @@ func (s *Server) sessionAct(a *Agent, c peer, m msg) {
 	}
 }
 
+// treeUnder is the sessions under dun session sid by SpawnedBy, every
+// level, deepest first, from dund's list (listDund); none for another
+// agent's session, or when the list cannot be read.
+func (s *Server) treeUnder(ctx context.Context, a *Agent, sid string) []string {
+	if !s.isDunAgent(a) {
+		return nil
+	}
+	l := s.listDund(ctx, a, treeListRows)
+	kids := map[string][]string{}
+	for _, r := range l.rows {
+		if r.SpawnedBy != "" {
+			kids[r.SpawnedBy] = append(kids[r.SpawnedBy], r.ID)
+		}
+	}
+	var out []string
+	seen := map[string]bool{sid: true}
+	var walk func(id string, depth int)
+	walk = func(id string, depth int) {
+		if depth >= 32 {
+			return
+		}
+		for _, c := range kids[id] {
+			if !seen[c] {
+				seen[c] = true
+				walk(c, depth+1)
+				out = append(out, c)
+			}
+		}
+	}
+	walk(sid, 0)
+	return out
+}
+
+// treeListRows is how many of dund's rows a cascade reads.
+const treeListRows = 1000
+
 // unarchived is _dunacp/session/unarchive's answer.
 type unarchived struct {
 	Unarchived bool `json:"unarchived"`
@@ -249,9 +285,18 @@ type archiveArgs struct {
 }
 
 // archiveDo archives session sid of a (archiveSession) and puts the
-// host's model before it answers.
+// host's model before it answers. It cascades (docs/sessions.md "The
+// cascade"): a dun session's children by SpawnedBy, every level, are
+// archived first, for the same reason and with no review; the desk's
+// Close… listed them.
 func (s *Server) archiveDo(a *Agent, sid string, p archiveArgs) (archiveAnswer, *opErr) {
-	ans, err := s.archiveSession(context.Background(), a, sid, p.Reason, p.Note, p.Review, p.Title, p.Cwd)
+	ctx := context.Background()
+	for _, c := range s.treeUnder(ctx, a, sid) {
+		if _, err := s.archiveSession(ctx, a, c, p.Reason, "closed with "+sid, false, "", ""); err != nil {
+			return archiveAnswer{}, &opErr{http.StatusBadRequest, fmt.Sprintf("its child %s: %v", c, err)}
+		}
+	}
+	ans, err := s.archiveSession(ctx, a, sid, p.Reason, p.Note, p.Review, p.Title, p.Cwd)
 	if err != nil {
 		return archiveAnswer{}, &opErr{http.StatusBadRequest, err.Error()}
 	}

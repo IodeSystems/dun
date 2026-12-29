@@ -45,7 +45,7 @@ func TestSetServerInstance(t *testing.T) {
 	if _, err := h.SetServerInstance(ctx, "el", mcpserver.ScopeGlobal, mcpserver.InstanceSession); err != nil {
 		t.Fatal(err)
 	}
-	if f, _ := mcpserver.ReadConfig(mcpserver.UserServersFile()); f == nil || f.Servers[0].Instance != mcpserver.InstanceSession {
+	if f, _ := mcpserver.ReadConfig(mcpserver.UserServersFile()); f == nil || f.Servers[0].Instance != mcpserver.InstanceTree { // "session" is written as tree (6c)
 		t.Errorf("global not written: %+v", f)
 	}
 	if _, err := h.SetServerInstance(ctx, "el", mcpserver.ScopeGlobal, mcpserver.InstanceShared); err != nil {

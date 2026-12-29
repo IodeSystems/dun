@@ -160,7 +160,7 @@ func TestPlanSlots_QueuedBehindAWorkingOwnerAndItsFolder(t *testing.T) {
 	testwait.Until(t, "the worktree owner's kickoff", 0, func() bool { return kickedOff(sp, w) })
 	// The cap: a and w run; c waits too.
 	c := spawnOwner(t, svc, from, proto.PlanSpawnReq{Folder: t.TempDir()}).ID
-	if !strings.Contains(spawnOwner(t, svc, from, proto.PlanSpawnReq{Folder: t.TempDir()}).Sent, "It is queued: 2 plan owners are running (plans.running 2)") {
+	if !strings.Contains(spawnOwner(t, svc, from, proto.PlanSpawnReq{Folder: t.TempDir()}).Sent, "It is queued: 2 spawned sessions are running (plans.running 2)") {
 		t.Fatal("the fourth is not said queued for the cap")
 	}
 	// The person's own session starts and answers past the cap.

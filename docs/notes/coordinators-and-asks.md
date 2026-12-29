@@ -389,8 +389,8 @@ rollback proven at each. Estimates are non-test lines.
   build: an older dun-acp, `dun sessions`, TUI and desk read them. An
   older dund's rows load through LoadChildRow. Left for increment 7: the
   gateway's `logHeader.SpawnedBy`/`StartedBy` (a stream's starter, the
-  desk's `upOf` fallback). Left for their steps: `agents.max` 4 (6c: the
-  tests pin the default 2), `dun -p` starting dund (6g).
+  desk's `upOf` fallback). Left for their steps: `agents.max` 4 (done in
+  6c), `dun -p` starting dund (6g).
 - **6b the grant** (landed 2026-12-28; docs/security.md "Who enforces a
   grant", decisions.md "dund owns grants"). A typed Grant on dund's
   registry record (`internal/grant`): sandbox ref, docker, MCP server ids,
@@ -409,15 +409,28 @@ rollback proven at each. Estimates are non-test lines.
   owner already runs them with `isChild()` false. Deletes the engine's
   spawnBox and plansvc's InheritedFlags, OwnerArgs, CopyFlag, FlagOf.
   Estimated ~+400-800, -300; landed +797, -157 (below).
-- **6c a brief's child spawned.** `agent run --brief` starts a session
-  with an opaque id. Its end is a settle report through PeerSend. One dund
-  queue: a cap per owner plus a global cap. The budget is summed over the
-  SpawnedBy subtree. The cascade rule: interrupt does not cascade;
-  archive, forget and delete do, the confirmation listing the children; a
-  parent dropping the step stops its child; an engine's exit is no event.
-  MCP keyed by tree for workspace-keyed servers, as measured (inc6-ischild.md
-  "MCP per child, measured"). Deletes cutAgents and the engine's spawn queue.
-  ~+400-800, -150.
+- **6c a brief's child spawned** (landed 2026-12-28; docs/sessions.md
+  "Sub-agents", "The queue", "Budgets", "The cascade"; decisions.md "A
+  brief's child is a spawned session"). `agent run --brief` sends the one
+  spawn request (brief, model, provider, effort, skills, rules); dund
+  starts a session with an opaque id and SpawnedBy, keeps the start
+  settings on its record (`child`) and passes them as flags at each start
+  (an older dund resumes it without them). Its turn's end is a settle
+  report by PeerSend: `<child> finished: <its last reply>`. One dund
+  queue: `plans.running` over all, `agents.max` (now 4) per spawner; a
+  brief's child is exempt from the folder lock; starts on events only; a
+  waiting row says queued. The budget sums the SpawnedBy subtree at each
+  check. The cascade: interrupt does not; prune, archive (CLI and the
+  desk's Close…) and dund's forget do, children first, the confirmation
+  listing them; a kept child keeps its parent. MCP: shared, tree, agent;
+  `session` reads as tree; poly-lsp's workspace instance is keyed by spec
+  and tree; structure stays per session. Deleted: the brief's in-process
+  start (agentRunBrief's; an artifact chat keeps it as artifactRunBrief
+  until 6e), spawnStartTimeout and the start timer, queuePoll, the
+  queue's poller, Waits.QueuePoll. Not done here, by design: the engine's
+  spawn queue and cutAgents stay for the in-process children left (6d,
+  6g); "a parent dropping the step stops its child" is a step's (6d).
+  Estimated ~+400-800, -150; landed +871, -254 (below).
 - **6d delegation.** `--step`, plan go and the conductor onto spawned
   sessions; the child's root is a reference to `S#N`, not a copy. The
   conductor emits events or is frozen (Carl's). ~+200-500, -400.
@@ -445,7 +458,9 @@ built-in stays per session: it checks that session's plan file.
 27.6 MB PSS; `structure` 12.2 MB private, 17.3 MB PSS (the review's ~12 MB
 per `session` server); the poly-lsp proxy 15.9 MB private, 26.5 MB PSS when
 on. An in-process child costs 2.6 MB PSS. Keying by tree saves the proxy,
-not structure.
+not structure. After 6c a brief's child is ~30 MB private, ~44 MB PSS
+(engine and structure), the tree's one proxy in dund (inc6-ischild.md
+"After 6c").
 
 ### Open items from the review
 
@@ -504,7 +519,7 @@ nothing deleted. LOC are non-test lines; after today, estimates.
 | 6.0 (docs) | 2 | 3 | 4 | 0 |
 | 6a (landed) | 2 | 3 | 4 | +467, -254 non-test against the merge base (Go +356 -184, desk +111 -70). The estimate, ~+50 -200, left out the hierarchy lookup Carl added (plansvc query.go +66: chain and children, depth=all; dund sessionTree +37; desk chain.ts and UpLink +40), the rollback fields and the row loader (proto ~+45), and the comments; the deletes were smaller where a reader of Parent needed the in-process mark (`agent`) instead |
 | 6b (landed) | 2 | 3 (the grant is a field of the registry record) | 4 | +797, -157 Go, against origin/dev (internal/grant +290: the type, Clamp, Within, the flags both ways; dund grants.go +218: grantOf up the spawner chain, the Person count, the share and widen refusals; planowners.go +63 -15; harness grant.go +51 and 14 sites; plansvc -54, planspawn.go -40). The estimate, ~+400-800 -300, counted the in-process grant sites as deleted here; they wait for 6c to 6g |
-| 6c | 2 | 3 | 4 (new children opaque ids; `S.n` read only) | ~+400-800, -150 |
+| 6c (landed) | 2 | 3 | 4 (a brief's child an opaque id; in-process children still `S.n` until 6d, 6e) | +871, -254 non-test against 6b's ticket commit (Go +831 -250, desk +40 -4; dund briefchild.go +237: the start settings, the settle report, the tree walks, the subtree budget; plansvc queue.go +96 -23: the per-spawner cap and its words; harness agentlimits.go +31 -114: the timers and the poller out; agents.go +93 -31: the spawn request; cmd/dun sessionsact.go +60 and acpgw archive.go +47: the cascade). The estimate, ~+400-800 -150, left out the cascade in the CLI and the gateway, and the deletes were smaller: the engine's queue stays for `--step` until 6d |
 | 6d | 2 | 3 | 4 | ~+200-500, -400 |
 | 6e | 2 | 3 | 4 | ~+200-400, -250 |
 | 6f | 2 | 3 | 4 | ~+150-300, -900 |

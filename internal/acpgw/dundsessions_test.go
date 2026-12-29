@@ -1,6 +1,7 @@
 package acpgw
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -267,5 +268,43 @@ func TestSourceOf(t *testing.T) {
 	}
 	if got := oneLine("a\n b  c", 3); got != "a b…" {
 		t.Errorf("oneLine: %q", got)
+	}
+}
+
+// The archive's cascade reads dund's rows: the sessions under one by
+// SpawnedBy, every level, deepest first (treeUnder); a legacy `S.n` row's
+// parent comes from its id (the one loader).
+func TestTreeUnder(t *testing.T) {
+	dundTTL = 0
+	t.Cleanup(func() { dundTTL = 5 * time.Second })
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	rowsFile := filepath.Join(dir, "rows.json")
+	yes := true
+	s := NewServer(Config{Agents: map[string]AgentConfig{
+		"fake": {Command: exe, Dun: &yes, Env: map[string]string{fakeAgentEnv: "1", fakeDunSessionsEnv: rowsFile}},
+	}}, "tok", t.Logf)
+	t.Cleanup(s.Close)
+	writeRows(t, rowsFile, dundRowsT{
+		{"id": "root", "status": "running"},
+		{"id": "kid", "status": "running", "spawned_by": "root"},
+		{"id": "grand", "status": "saved", "spawned_by": "kid"},
+		{"id": "root.2", "status": "running"},
+		{"id": "other", "status": "saved"},
+	})
+	ctx := context.Background()
+	a := s.dunAgent(ctx)
+	if a == nil {
+		t.Fatal("no dun agent")
+	}
+	got := s.treeUnder(ctx, a, "root")
+	if !slices.Equal(got, []string{"grand", "kid", "root.2"}) && !slices.Equal(got, []string{"root.2", "grand", "kid"}) {
+		t.Fatalf("under root: %v", got)
+	}
+	if got := s.treeUnder(ctx, a, "other"); len(got) != 0 {
+		t.Fatalf("under other: %v", got)
 	}
 }

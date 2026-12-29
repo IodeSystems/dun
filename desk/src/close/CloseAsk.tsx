@@ -10,19 +10,21 @@
 import { useState } from "react";
 import { ChoiceList } from "../forms/ChoiceList";
 import { sessionName } from "../hosts";
+import { useDescendants } from "../model/chain";
 import * as store from "../store";
 import type { Session } from "../session";
 import { closeCloseDialog, REASONS, rememberReview, reviewFor, useCloseDialog, type Reason } from "./close";
 
 export interface CloseAskProps {
   title: string; // the session's name
+  spawned?: string[]; // the sessions it spawned, every level: closing it closes them (the cascade)
   onClose: (reason: Reason, note: string, review: boolean) => Promise<boolean> | boolean | void;
   onCancel: () => void;
   autoFocus?: boolean;
 }
 
 /** The Close… prompt itself. */
-export function CloseAsk({ title, onClose, onCancel, autoFocus = true }: CloseAskProps) {
+export function CloseAsk({ title, spawned = [], onClose, onCancel, autoFocus = true }: CloseAskProps) {
   const [note, setNote] = useState("");
   const [hi, setHi] = useState<Reason>(REASONS[0].id);
   const [touched, setTouched] = useState<boolean | null>(null); // the person's toggle, if any
@@ -41,7 +43,7 @@ export function CloseAsk({ title, onClose, onCancel, autoFocus = true }: CloseAs
   };
   return (
     <ChoiceList
-      question={`Close “${title}” because…`}
+      question={spawned.length ? `Close “${title}” and the ${spawned.length === 1 ? "session" : `${spawned.length} sessions`} it started (${spawned.join(", ")}) because…` : `Close “${title}” because…`}
       choices={REASONS.map((r) => ({ id: r.id, label: r.label }))}
       onPick={(id) => void pick(id)}
       onCancel={onCancel}
@@ -66,10 +68,12 @@ export function CloseAsk({ title, onClose, onCancel, autoFocus = true }: CloseAs
  */
 export function CloseSession({ skey, done, autoFocus, s: stand }: { skey: string; done: () => void; autoFocus?: boolean; s?: Session }) {
   const s = store.useStore((st) => st.sessions[skey]) ?? stand;
+  const kids = useDescendants(s?.host ?? "", s?.agent ?? "", s?.id ?? "");
   if (!s) return null;
   return (
     <CloseAsk
       title={sessionName(s)}
+      spawned={kids.map((k) => k.title)}
       autoFocus={autoFocus}
       onCancel={done}
       onClose={async (reason, note, review) => {

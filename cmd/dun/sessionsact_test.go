@@ -185,6 +185,42 @@ func TestSessionsPrune(t *testing.T) {
 	}
 }
 
+// The cascade: a prune or an archive of a session takes the sessions it
+// started (SpawnedBy, every level), each before its parent, and the y/N
+// lists them. A child kept (its engine runs) keeps its parent: dund's
+// forget of the parent would take it.
+func TestSessionsPrune_TakesItsChildren(t *testing.T) {
+	t.Setenv("DUN_HOME", t.TempDir())
+	root, kid, grand, other := "20261001-100000", "20261001-110000", "20261001-120000", "20261001-130000"
+	ws, rows := actWorkspace(t, root, kid, grand, other)
+	rows[1].SpawnedBy, rows[2].SpawnedBy = root, kid
+	gone := func(id string) bool { return len(harness.SessionPaths(ws, id)) == 0 }
+
+	f := newFakeAct(t, ws, rows)
+	if rc := sessionsActCmd("prune", []string{root, "--yes"}, f.actEnv); rc != 0 {
+		t.Fatalf("rc %d: %s", rc, f.eb.String())
+	}
+	if !gone(root) || !gone(kid) || !gone(grand) || gone(other) {
+		t.Fatalf("root %v kid %v grand %v other %v\n%s", gone(root), gone(kid), gone(grand), gone(other), f.ob.String())
+	}
+	if !strings.Contains(f.ob.String(), "deleted 3 sessions") || !strings.Contains(f.ob.String(), "[started by "+root+"]") {
+		t.Fatalf("the list:\n%s", f.ob.String())
+	}
+	if want := []string{"forget " + grand, "forget " + kid, "forget " + root}; !slices.Equal(f.sent, want) {
+		t.Fatalf("sent %v, want %v (children first)", f.sent, want)
+	}
+
+	ws, rows = actWorkspace(t, root, kid)
+	rows[1].SpawnedBy, rows[1].Status = root, "running"
+	f = newFakeAct(t, ws, rows)
+	if rc := sessionsActCmd("prune", []string{root, "--yes"}, f.actEnv); rc != 0 {
+		t.Fatalf("rc %d: %s", rc, f.eb.String())
+	}
+	if gone(root) || gone(kid) || !strings.Contains(f.ob.String(), "kept "+root+": a session it started is kept") {
+		t.Fatalf("a running child:\n%s", f.ob.String())
+	}
+}
+
 // Recent sessions are not pruned without ids (--older 30d); an engine that
 // runs is kept unless stop stops it first.
 func TestSessionsPrune_AgeAndEngines(t *testing.T) {

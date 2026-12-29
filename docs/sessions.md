@@ -839,6 +839,16 @@ and exit 2), `--here` (this folder's), `--all`, `--idle`, `--older D`.
   busy and asking ones kept unless named. With no selection it refuses:
   it never stops the machine by accident. `--prune` or `--archive` then
   takes the same sessions.
+- **The cascade** (6c). A prune, an archive (here or the desk's Close…)
+  and dund's forget take the sessions under the selected one by SpawnedBy,
+  every level, each before its parent; the y/N and the desk's Close…
+  list them (`[started by <id>]`; "Close “A” and the 2 sessions it started
+  (B, C) because…"). A child kept (its engine runs, or work is open in it
+  and it is not named) keeps its parent. An interrupt does not cascade:
+  the parent's turn stops, its children's do not. A step's child is
+  dismissed when its step is closed or dropped (Held children). An engine
+  that exits is no event: dund continues the session at its next start, as
+  any session.
 - `dun sessions prune <sel>`: deletes saved sessions (no engine): every
   file named `<id>.*` beside the transcript, its saved output, its plan
   directory (`harness.SessionPaths`), and dund's record (`forget`).
@@ -1203,15 +1213,26 @@ them unless its brief says otherwise (`rulesNotice`, Carl 2026-12-10). One child
 (`dunctl msg <session>.K`), and the step shows `owner: child K` while it
 works (cleared by stop, close or drop).
 
-`dunctl agent run --brief "…"` (or a brief on stdin) starts a child with
-no plan step: the brief is its whole first message, at the session's
-conduct isolation with the rules off, and its report arrives as a notice
-with no step to check or close. `--skill`, `--tier`, `--model`,
-`--effort`, `--sandbox` and `--budget` apply as on a step; `--step` and
-`--brief` together, or neither, is refused. A brief's child is messaged
-at `<session>.K` (`dunctl msg <session>.K "…"`) and stopped by its number,
-`dunctl agent stop --child K` (a `#K` form is not used: `#` is a step), and it counts toward the running children a
-headless drain waits for. `dunctl agent ls` (parent
+`dunctl agent run --brief "…"` (or a brief on stdin) starts a spawned
+session (increment 6c; docs/notes/coordinators-and-asks.md): dund starts
+it, with an opaque id (as a plan owner's) and SpawnedBy the asking
+session, in the asker's folder. The engine sends dund the one spawn
+request (`plan_spawn`, `proto.PlanSpawnReq`): the brief, the model and
+provider (`--tier`, `--model`), `--effort`, `--skill`, `--sandbox`,
+`--budget` (its cost; none given, it has none of its own, not
+`plans.budget`: its spend counts against its spawner's tree) and the rules. dund keeps the start settings on the
+child's registry record (`child`) and passes them as flags at each start
+(`--effort`, `--skill`, `--workspace-rules=off`), not in its args: an
+older dund resumes it without them. The brief is its first message, with
+the rules off and the rules notice (`rulesNotice`). `--step` and `--brief`
+together, or neither, is refused; with no dund, `--brief` is refused in
+words. Its report: when its turn ends, dund sends its spawner its last
+reply as a message, by the one message verb (PeerSend): `<child> finished:
+<its last reply>`, which wakes the spawner. An interrupted turn sends
+none. It is reached by `dunctl msg <id>`, listed by `dunctl q <session>?depth=1`
+and in the session rows; it is no in-process child, so `agent ls` and
+`agent stop --child` do not show it. An artifact chat's child stays
+in-process until 6e. `dunctl agent ls` (parent
 only): `step 1 · child 1 · running · effort low · low: m (gw) · $0.0123 ·
 42s · <its report's first line>` (the cost is `~$` for an estimate the gateway
 computed, `partial` when only some rounds reported one, `cost unknown` when
@@ -1384,9 +1405,11 @@ instead. Off with `DUN_PLAN_HANDOFF=0`.
   plan file and runs them." Checked on the socket, in the default-profile run and in every
   spawn (`spawnAgentFor`, the legacy agent call), not only by the child's
   tool set. A child edits only the details of its own step (Refused edits).
-- **agents.max** (default 2; `DUN_AGENTS_MAX`, config `nudges.agents.max`,
-  `/limits agents N`): children running at once, for `dunctl agent run`, the
-  legacy agent tool and the conductor. A live child is one running or
+- **agents.max** (default 4, Carl 2026-12-28; `DUN_AGENTS_MAX`, config
+  `nudges.agents.max`, `/limits agents N`): children running at once, for
+  `dunctl agent run --step`, the legacy agent tool and the conductor in the
+  engine, and for a session's spawned sessions in dund's queue (The queue).
+  Discussions do not count against it. A live child is one running or
   starting; an idle (finished) one is not. A run over the limit is queued,
   not refused: the answer is `Step N is queued: 2 running (limit 2); it
   starts when one finishes (…, 1st in the queue)`, the step goes `[>]` (out
@@ -1720,7 +1743,7 @@ line, fixed for the session.
 
 How many at once: `conduct.max` (`DUN_CONDUCT_MAX`, `--conduct` with a
 count; default 1), clamped to `agents.max` (so `conduct.max` 5 with
-`agents.max` 2 runs 2). The conductor dispatches only into a free slot: it
+`agents.max` 4 runs 4). The conductor dispatches only into a free slot: it
 never queues, and children started by hand count against the same limit.
 
 Parallel steps in one shared tree (Carl, 2026-11-28: "a project with two
@@ -1932,9 +1955,20 @@ tasks that need resolving". `plansvc.Queue`, dund's `planslots.go`.)
   start oldest first, and each one's queued commands go in order. The
   person's own word to an owner (a client's message) is never queued, nor
   is a session that is not an owner.
+- **agents.max per spawner** (default 4; Sub-agents, One level, and
+  limits): a session's spawned sessions running at once. One over it waits:
+  `It is queued: its spawner has 4 children running (agents.max 4); it
+  starts when one finishes.` A spawn by the person counts against
+  `plans.running` only. dund reads agents.max from config.json at each
+  spawn and each slot freed.
 - **The folder lock.** One working owner per folder: an owner whose folder
   has another owner running waits, unless one of the two works in a git
-  worktree of its own (`--worktree`).
+  worktree of its own (`--worktree`). A brief's child is exempt both ways:
+  it works in its spawner's folder by design, and the spawner directs it.
+- **Events only.** A waiting session starts on an event: a slot given
+  back (an engine stopped or exited, an owner idle under the yield rule), a
+  spawn, a session forgotten. No timer starts anyone. A waiting session's
+  row says `queued` (`proto.StateQueued`; the desk's "· queued").
 - **The idle rule** (`plansvc.Activity.Idle`): an owner has nothing left
   to do by itself when no turn, question, job or sub-agent is under way,
   no message written to it is unread, nothing waits to reach it, and no
@@ -1980,6 +2014,15 @@ a bare amount is the cost, as before (`$2`, `2.50`, `0` none), or `turns
 40 time 2h cost $3`, any of them. Its cost is dund's plan budget (below);
 its turns the owner's run's cap (`plan turns N`, else 4 a step, 20 to
 200); its time the owner's `--deadline`.
+
+**A tree's.** A spawned session's cost budget counts its tree: dund sums
+the reported spend of the session and every session under it by
+SpawnedBy, from the sessions it has now (computed at each check, never
+stored; `subtreeSpent`). At a spend it checks its tree's budgets up the
+chain, the nearest first; the first one reached pauses that session (as
+the plan's budget below) and refuses a new spawn under it: `plan_spawn:
+the budget is spent by its tree …`. A brief's `--budget` is its child's
+cost budget, the same check.
 
 **A sub-agent's** comes from its spawn: `dunctl agent run N --budget "time
 20m cost $1"` (a bare amount is the cost). At its cost it is stopped; its

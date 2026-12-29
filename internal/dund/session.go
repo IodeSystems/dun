@@ -131,6 +131,12 @@ type session struct {
 	// is the person's, and uses it. Both under actMu.
 	grant         *grant.Grant
 	personTickets []string
+	// child is a brief's child's start settings (briefchild.go), kept in
+	// the registry; nil for any other session. lastReply is its turn's
+	// last reply, its report at the turn's end (settleReport). Both under
+	// actMu.
+	child     *childRec
+	lastReply string
 	// A plan owner's run and spend (planslots.go; plansvc). planUntil is
 	// its /until line, to start its run again after a budget pause; spend
 	// its budget and what its engine reported (plansvc.Budget), kept in the
@@ -311,7 +317,12 @@ func (s *session) track(ev proto.Event) {
 		if p.ID == "plan-field" { // an inline command the person edited, made (live.go)
 			s.svc.bg.Go(func() { s.svc.live.Sync(s.id) })
 		}
+	case *proto.Message:
+		s.noteReply(p) // a brief's child's report (briefchild.go)
 	case *proto.Done, *proto.Error:
+		if d, ok := p.(*proto.Done); ok {
+			s.noteSettle(d) // a brief's child's turn end: its report to its spawner
+		}
 		s.act.Work(false)
 		// A question the turn asked ends with it, however it ended (an
 		// interrupted ask_user sends no answered), as the clients take it.
@@ -693,6 +704,8 @@ func (s *session) summary() proto.SessionSummary {
 		Attached: attached, LastEvent: lastEv, LastEventAt: rfc3339(lastEvAt), SpawnedBy: spawnedBy}
 	if s.running {
 		sum.State, sum.Engine = state, engBuild
+	} else if s.svc != nil && s.svc.planQueued(s.id) {
+		sum.State = proto.StateQueued // a spawned session waiting for a slot (planslots.go)
 	}
 	if len(clients) > 0 {
 		sum.Clients = clients
@@ -1047,6 +1060,9 @@ func (s *session) spawnArgs(spawner grant.Grant, clamp bool) []string {
 		}
 		args = append(grant.Without(args), grant.Flags(own)...)
 	}
+	s.actMu.Lock()
+	args = append(args, s.child.flags()...) // a brief's child's start settings (briefchild.go)
+	s.actMu.Unlock()
 	args = append(args, "--resume", s.id)
 	if s.persist {
 		args = append(args, "--persist")

@@ -64,9 +64,10 @@ var (
 func (s *Service) initPlans() {
 	h := planHost{s}
 	s.plans = &plansvc.Queue{Feed: h, Engines: h,
-		Running:   func() int { r, _ := planKnobs(); return r },
-		Hold:      func() bool { return s.isClosing() || s.UpgradeStatus() != nil },
-		YieldIdle: planYieldIdle, NoYieldWait: planYieldIdle == 0}
+		Running:    func() int { r, _ := planKnobs(); return r },
+		PerSpawner: func() int { return agentsMax() },
+		Hold:       func() bool { return s.isClosing() || s.UpgradeStatus() != nil },
+		YieldIdle:  planYieldIdle, NoYieldWait: planYieldIdle == 0}
 	s.asks = plansvc.OpenAsks(dundState{s.dir}, s.dir)
 	s.asks.Edited = s.proposalEdited
 	s.yours = yourasks.Open(dundState{s.dir}) // yourasks.go
@@ -221,6 +222,11 @@ func (h planHost) OwnersNow() []plansvc.OwnerNow {
 	var out []plansvc.OwnerNow
 	for _, ses := range h.s.all() {
 		if o, ok := ses.ownerNow(); ok {
+			// A budget up its chain spent by its tree holds it too: it
+			// waits, and gives its slot back once idle (briefchild.go).
+			if !o.Paused && o.Spawner != "" && o.Spawner != plansvc.Person && h.s.budgetAbove(o.Spawner) != nil {
+				o.Paused = true
+			}
 			out = append(out, o)
 		}
 	}
@@ -234,6 +240,7 @@ func (ses *session) ownerNow() (plansvc.OwnerNow, bool) {
 	if ses.spawnedBy == "" {
 		return o, false
 	}
+	o.Spawner, o.Beside = ses.spawnedBy, ses.child != nil
 	o.Paused = ses.spend.Paused != ""
 	o.Idle = ses.act.Idle(plansvc.IdleInputs{Occupied: ses.occupied(), Flushing: ses.flushing, Tripping: ses.tripping,
 		Queued: len(ses.queued), Paused: o.Paused})
@@ -339,7 +346,9 @@ func (s *Service) planWaitNote(ses *session) string { return s.plans.WaitNote(se
 // ── the budget ─────────────────────────────────────────────────────────
 
 // noteSpend keeps an owner's spend from its engine's spend event, and
-// trips its budget. Called by track, actMu held.
+// trips its budget at its own spend; then, off the reader, the budget of
+// it and each session up its chain at its tree's spend (budgetCheckUp).
+// Called by track, actMu held.
 func (ses *session) noteSpend(p *proto.Spend) {
 	if ses.spawnedBy == "" {
 		return
@@ -349,7 +358,9 @@ func (ses *session) noteSpend(p *proto.Spend) {
 		if !ses.svc.bg.Go(func() { ses.svc.budgetTrip(ses) }) {
 			ses.tripping = false // dund is closing: the trip is the next start's
 		}
+		return
 	}
+	ses.svc.bg.Go(func() { ses.svc.budgetCheckUp(ses) })
 }
 
 // budgetTrip pauses a plan at its budget: the run is turned off (the turn

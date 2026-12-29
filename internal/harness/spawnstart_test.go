@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/iodesystems/agentkit/taskgraph"
 
@@ -15,9 +14,9 @@ import (
 
 // A start that never returns, panics, or is stopped holds no slot for good
 // (Carl 2026-12-23: two starts hung before their child was on record, and
-// every later spawn queued behind them for days). Each start is bounded,
-// said to the parent when it fails, listed while it runs, stoppable, and
-// its step put back as it was.
+// every later spawn queued behind them for days). Each start is said to
+// the parent when it fails, listed while it runs, stoppable (no timer
+// gives it up: 6c, waits end on events), and its step put back as it was.
 
 // stepOfStart is the plan step a start's ctx is for, "" none.
 func stepOfStart(ctx context.Context) string {
@@ -52,65 +51,6 @@ func spawnCounts(h *Harness) (starting, inflight, waiting int) {
 	h.spawnQ.mu.Lock()
 	defer h.spawnQ.mu.Unlock()
 	return h.spawnQ.starting, len(h.spawnQ.inflight), len(h.spawnQ.waiting)
-}
-
-// A start that never returns (it ignores its ctx) is given up at its
-// deadline: the call answers with why, the parent gets the notice, the
-// slot is free, the step is [ ] again, and the queued spawn behind it
-// starts. The late start, when it does return, puts no child on record.
-func TestSpawnStart_DeadlineFreesSlot(t *testing.T) {
-	parallel(t)
-	g := newGate()
-	h, _ := harness(t, func(c *Config) { c.Client = g; c.NoPlanAdvance = true })
-	addSteps(t, h, "a", "b")
-	if _, err := h.LimitsCmd("agents 1"); err != nil {
-		t.Fatal(err)
-	}
-	entered, release, late := make(chan struct{}, 1), make(chan struct{}), make(chan error, 1)
-	t.Cleanup(func() { close(release) })
-	h.spawnQ.mu.Lock()
-	h.spawnQ.testTimeout = func(what string) time.Duration { // step 1's only: step 2's real start can take longer under load
-		if what == "sub-agent on step 1" {
-			return time.Second
-		}
-		return 0
-	}
-	h.spawnQ.testHook = func(ctx context.Context) {
-		if stepOfStart(ctx) != "1" {
-			return
-		}
-		entered <- struct{}{}
-		<-release // never, in the test's time: it ignores ctx
-		late <- ctx.Err()
-	}
-	h.spawnQ.mu.Unlock()
-	first := runAsync(h, "1")
-	testwait.Recv(t, "step 1's start", 0, entered)
-	if out, msg := ctlCall(t, h, h.control.token, "agent.run", map[string]any{"step": "2"}); msg != "" || !strings.Contains(out, "queued: 1 running (limit 1)") {
-		t.Fatalf("step 2: %q %q", out, msg)
-	}
-	got := testwait.Recv(t, "step 1's answer", 0, first)
-	if !strings.Contains(got, "error: it did not start within 1s (it was starting its session (child 1))") {
-		t.Fatalf("step 1's answer: %q", got)
-	}
-	if !strings.Contains(queuedText(h), "[agents] the sub-agent on step 1 did not start: it did not start within 1s") {
-		t.Errorf("no notice:\n%s", queuedText(h))
-	}
-	waitUntil(t, "step 2 to start from the queue", func() bool {
-		return strings.Contains(queuedText(h), "[agents] the queued sub-agent on step 2 started")
-	})
-	waitUntil(t, "step 1 back to [ ]", func() bool { return stepStatus(h, "1") == taskgraph.Todo })
-	if st, n, _ := spawnCounts(h); st != 0 || n != 0 {
-		t.Errorf("starting %d, in flight %d after the deadline", st, n)
-	}
-	for _, sa := range h.agentList() {
-		if sa.step == "1" {
-			t.Errorf("step 1 has child %d", sa.num)
-		}
-	}
-	if h.agentsLive() != 1 {
-		t.Errorf("live %d, want 1 (step 2's)", h.agentsLive())
-	}
 }
 
 // A start that panics frees its slot and fails the call, not the

@@ -77,6 +77,15 @@ spawner is the reason, and one field (SpawnedBy) carries it.
 - **Waiting: outbox, 1** (outbox.go outboxSection): an in-process child's
   line. A spawned session starts at the grant's `--outbox`.
 
+## 6c: the 6 waiting sites, for a brief's child (2026-12-28)
+
+A brief's child is a spawned session now: none of the 6 runs for it. It
+starts with dund's grant flags (`--mcp-servers`, `--data`, `--outbox`,
+`--no-spawn`; 6b), resolves its own servers (childOwn's job), asks in its
+own session (the data policy's 4) and reads its outbox line from
+`--outbox`. The 6 sites stay for the in-process children left: a step's
+(6d), a discussion's and an artifact chat's (6e); 6g deletes them.
+
 ## MCP per child, measured
 
 The question: which server is the review's ~12 MB per spawned child with
@@ -131,6 +140,22 @@ What it means for 6c: keying by tree saves the poly-lsp proxy (a child in
 its parent's tree uses the parent's: ~16 MB private a child). structure
 stays per session: it checks that session's plan file. So `tree` is worth
 it for workspace-keyed servers, and buys nothing for structure.
+
+**After 6c** (2026-12-28, the 6c tree, the same harness: a root, two
+`agent run --brief` children, stub model, poly-lsp-mcp v0.5.5 on, load
+~81). Before, the two children ran in the root's engine: root engine 28.6
+MB private (19.6 MB with no children: ~4.5 MB private, 2.6 MB PSS a child),
+no process of their own. Now each child is a session:
+
+| a child's | private | PSS |
+|---|---|---|
+| engine | 17.7-18.0 MB | 25.7-26.1 MB |
+| structure | 12.3-13.4 MB | 17.7-18.8 MB |
+| poly-lsp proxy | 0 (one in dund for the tree: 15.4 MB private, 31.5 MB PSS) | 0 |
+
+A brief's child costs ~30 MB private, ~44 MB PSS, against ~4.5 MB private
+in-process. Keyed by tree it saves the proxy: as a plan owner in a folder
+of its own (keyed apart by its spec) it was ~46 MB private with its proxy.
 
 ## Inventory
 

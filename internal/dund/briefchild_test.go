@@ -1,0 +1,239 @@
+package dund
+
+import (
+	"encoding/json"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/iodesystems/dun/internal/harness"
+	"github.com/iodesystems/dun/internal/mcpserver"
+	"github.com/iodesystems/dun/internal/plansvc"
+	"github.com/iodesystems/dun/proto"
+	"github.com/iodesystems/std/testwait"
+)
+
+// briefCaps sets plans.running and agents.max for a test.
+func briefCaps(t *testing.T, running, perSpawner int) {
+	t.Helper()
+	planCaps(t, running, 0)
+	old := agentsMax
+	agentsMax = func() int { return perSpawner }
+	t.Cleanup(func() { agentsMax = old })
+}
+
+// spawnBrief is from's `dunctl agent run --brief`, as its engine asks dund.
+func spawnBrief(t *testing.T, svc *Service, from *session, req proto.PlanSpawnReq) proto.PeerReply {
+	t.Helper()
+	if req.Folder == "" {
+		req.Folder = from.workspace
+	}
+	rep := svc.peerOp(from, nil, proto.PeerRequest{Op: "plan_spawn", Spawn: &req})
+	if rep.Error != "" {
+		t.Fatalf("brief spawn: %+v", rep)
+	}
+	return rep
+}
+
+// briefStarted: id's engine got brief as its first message.
+func briefStarted(sp *fakeSpawner, id, brief string) bool {
+	return slices.Contains(sp.received(), "user "+id+": "+brief)
+}
+
+// A brief's child is a spawned session: an id of its own (not <parent>.<n>),
+// SpawnedBy its spawner, its brief its one first message, its start
+// settings flags at each start (not in its registry args, so an older dund
+// starts it without them). Its turn's end reaches its spawner as a message
+// by the one message verb: "<child> finished: <its last reply>".
+func TestBriefChild_IsASpawnedSessionAndReportsItsFinish(t *testing.T) {
+	briefCaps(t, 16, 4)
+	svc, sp, root := planSvc(t)
+	rep := spawnBrief(t, svc, root, proto.PlanSpawnReq{Brief: "fix it", Effort: "2.5", Skills: []string{"review"}})
+	if _, _, shaped := proto.ParseChildSession(rep.ID); shaped || rep.ID == root.id {
+		t.Fatalf("id %q: want an opaque id of its own", rep.ID)
+	}
+	if sum := summaryOf(t, svc, rep.ID); sum.SpawnedBy != root.id {
+		t.Fatalf("summary: %+v", sum)
+	}
+	testwait.Until(t, "its brief", 0, func() bool { return briefStarted(sp, rep.ID, "fix it") })
+	for _, r := range sp.received() {
+		if strings.HasPrefix(r, "control "+rep.ID+":") {
+			t.Fatalf("a brief's child got a control: %q", r)
+		}
+	}
+	var args []string
+	for _, a := range sp.spawnArgs() {
+		if i := slices.Index(a, "--resume"); i >= 0 && a[i+1] == rep.ID {
+			args = a
+		}
+	}
+	for _, want := range [][]string{{"--effort", "2.5"}, {"--skill", "review"}} {
+		if i := slices.Index(args, want[0]); i < 0 || args[i+1] != want[1] {
+			t.Fatalf("start args %q: no %v", args, want)
+		}
+	}
+	if !slices.Contains(args, "--workspace-rules=off") {
+		t.Fatalf("start args %q: its rules are not left out", args)
+	}
+	ses, _ := svc.Get(alice, rep.ID)
+	if slices.Contains(ses.args, "--effort") {
+		t.Fatalf("registry args %q carry a start setting", ses.args)
+	}
+	got := waitRecord(t, sp, "peer "+root.id+": ")
+	if !strings.HasSuffix(got, "wake=true: "+rep.Name+" finished: re: fix it") {
+		t.Fatalf("the report: %q", got)
+	}
+}
+
+// One queue: agents.max caps one spawner's children running at once. Five
+// at a cap of 4 in one folder: four start (a brief's child is not held by
+// the folder lock), the fifth waits, says so in its spawn's answer and in
+// its session row, and starts on the event that frees a slot (a child's
+// engine stopped). No timer.
+func TestBriefChild_FiveAtAgentsMaxFour(t *testing.T) {
+	briefCaps(t, 16, 4)
+	svc, sp, root := planSvc(t)
+	var ids []string
+	var last proto.PeerReply
+	for i := range 5 {
+		last = spawnBrief(t, svc, root, proto.PlanSpawnReq{Brief: "slow" + strings.Repeat(" ", i)})
+		ids = append(ids, last.ID)
+	}
+	for _, id := range ids[:4] {
+		testwait.Until(t, "a child's start", 0, func() bool {
+			return slices.ContainsFunc(sp.received(), func(r string) bool { return strings.HasPrefix(r, "user "+id+": slow") })
+		})
+	}
+	if !strings.Contains(last.Sent, "its spawner has 4 children running (agents.max 4)") {
+		t.Fatalf("the fifth's answer: %q", last.Sent)
+	}
+	if st := summaryOf(t, svc, ids[4]).State; st != proto.StateQueued {
+		t.Fatalf("the fifth's row: state %q", st)
+	}
+	if err := svc.StopEngine(alice, ids[0]); err != nil {
+		t.Fatal(err)
+	}
+	testwait.Until(t, "the fifth's start", 0, func() bool {
+		return slices.ContainsFunc(sp.received(), func(r string) bool { return strings.HasPrefix(r, "user "+ids[4]+": slow") })
+	})
+}
+
+// The budget is its tree's: dund sums the spend of a session and every
+// session under it by SpawnedBy, from its sessions now. A child at a $1
+// budget that spent $0.50 trips when its own child spends $0.60; then a
+// spawn under it is refused.
+func TestBriefChild_BudgetTripsOnTheSubtree(t *testing.T) {
+	briefCaps(t, 16, 4)
+	svc, sp, root := planSvc(t)
+	one := 1.0
+	a := spawnBrief(t, svc, root, proto.PlanSpawnReq{Brief: "lead", Budget: &one})
+	testwait.Until(t, "a's brief", 0, func() bool { return briefStarted(sp, a.ID, "lead") })
+	as, _ := svc.Get(alice, a.ID)
+	g := spawnBrief(t, svc, as, proto.PlanSpawnReq{Brief: "help"})
+	testwait.Until(t, "g's brief", 0, func() bool { return briefStarted(sp, g.ID, "help") })
+	if err := svc.Send(alice, a.ID, proto.NewCommand("", &proto.User{Content: "spend 0.5"})); err != nil {
+		t.Fatal(err)
+	}
+	testwait.Until(t, "a's spend noted", 0, func() bool { return svc.subtreeSpent(a.ID) >= 0.5 })
+	if b := svc.budgetAbove(a.ID); b != nil {
+		t.Fatalf("tripped at $0.50 of $1: %s", b.id)
+	}
+	if err := svc.Send(alice, g.ID, proto.NewCommand("", &proto.User{Content: "spend 0.6"})); err != nil {
+		t.Fatal(err)
+	}
+	testwait.Until(t, "a paused at its tree's spend", 0, func() bool {
+		as.actMu.Lock()
+		defer as.actMu.Unlock()
+		return as.spend.Paused == plansvc.PausedBudget
+	})
+	if got := svc.subtreeSpent(a.ID); got < 1.1-1e-9 || got > 1.1+1e-9 {
+		t.Fatalf("the tree's spend: %v, want 1.1", got)
+	}
+	r := svc.peerOp(as, nil, proto.PeerRequest{Op: "plan_spawn", Spawn: &proto.PlanSpawnReq{Brief: "more", Folder: as.workspace}})
+	if !strings.Contains(r.Error, "budget is spent by its tree") {
+		t.Fatalf("a spawn under the spent budget: %+v", r)
+	}
+}
+
+// The cascade: forget takes the sessions under it by SpawnedBy, every
+// level, deepest first, and Descendants lists them for the person's
+// confirmation. An interrupt does not cascade: the parent's turn stops,
+// its child's does not.
+func TestBriefChild_ForgetCascadesInterruptDoesNot(t *testing.T) {
+	briefCaps(t, 16, 4)
+	svc, sp, root := planSvc(t)
+	a := spawnBrief(t, svc, root, proto.PlanSpawnReq{Brief: "slow"})
+	testwait.Until(t, "a's brief", 0, func() bool { return briefStarted(sp, a.ID, "slow") })
+	as, _ := svc.Get(alice, a.ID)
+	g := spawnBrief(t, svc, as, proto.PlanSpawnReq{Brief: "help"})
+	b := spawnBrief(t, svc, root, proto.PlanSpawnReq{Brief: "other"})
+	got, err := svc.Descendants(alice, root.id)
+	if err != nil || !slices.Equal(got, []string{g.ID, a.ID, b.ID}) && !slices.Equal(got, []string{b.ID, g.ID, a.ID}) {
+		t.Fatalf("descendants %v (%v), want g before a, and b", got, err)
+	}
+
+	if err := svc.Send(alice, root.id, proto.NewCommand("", &proto.User{Content: "slow"})); err != nil {
+		t.Fatal(err)
+	}
+	waitRecord(t, sp, "user "+root.id+": slow")
+	if err := svc.Send(alice, root.id, proto.NewCommand("", &proto.Interrupt{})); err != nil {
+		t.Fatal(err)
+	}
+	waitRecord(t, sp, "interrupt "+root.id+":")
+	if slices.ContainsFunc(sp.received(), func(r string) bool { return strings.HasPrefix(r, "interrupt "+a.ID) }) {
+		t.Fatal("the interrupt reached the child")
+	}
+
+	if err := svc.Forget(alice, root.id); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{root.id, a.ID, g.ID, b.ID} {
+		if _, err := svc.Get(alice, id); err == nil {
+			t.Errorf("%s is still there", id)
+		}
+	}
+}
+
+// MCP: a tree or workspace instance (poly-lsp's) is one upstream in dund
+// per coordinator's tree: two children of one root share it, another
+// root's tree gets its own. An engine's own Tree is not believed.
+func TestBriefChild_OneUpstreamPerTree(t *testing.T) {
+	briefCaps(t, 16, 4)
+	svc, sp, root := planSvc(t)
+	ts, inits := gwUpstream(t)
+	c1 := spawnBrief(t, svc, root, proto.PlanSpawnReq{Brief: "one"})
+	c2 := spawnBrief(t, svc, root, proto.PlanSpawnReq{Brief: "two"})
+	other, err := svc.Create(alice, t.TempDir(), nil, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{c1.ID, c2.ID} {
+		testwait.Until(t, "a child's start", 0, func() bool {
+			return slices.ContainsFunc(sp.received(), func(r string) bool { return strings.HasPrefix(r, "user "+id+": ") })
+		})
+	}
+	share := func(id string) proto.McpShareRep {
+		t.Helper()
+		ses, _ := svc.Get(alice, id)
+		req, _ := json.Marshal(harness.ShareRequest{Spec: harness.ShareSpec{ID: mcpserver.ServerCode, URL: ts.URL},
+			Instance: mcpserver.InstanceWorkspace, Tree: "made-up"})
+		rep := svc.peerOp(ses, nil, proto.PeerRequest{Op: "mcp_share", Share: &proto.McpShareReq{Request: string(req)}})
+		if rep.Error != "" || rep.Share == nil {
+			t.Fatalf("share for %s: %+v", id, rep)
+		}
+		return *rep.Share
+	}
+	g1, g2, g3 := share(c1.ID), share(c2.ID), share(other)
+	if g1.Key != g2.Key || g1.Bearer == g2.Bearer {
+		t.Fatalf("one tree, two upstreams: %+v %+v", g1, g2)
+	}
+	if g3.Key == g1.Key {
+		t.Fatal("another tree shares the first tree's upstream")
+	}
+	if n := inits.Load(); n != 2 {
+		t.Fatalf("%d handshakes, want 2 (one per tree)", n)
+	}
+	if svc.treeRoot(c2.ID) != root.id {
+		t.Fatalf("c2's tree root %q", svc.treeRoot(c2.ID))
+	}
+}

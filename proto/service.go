@@ -411,6 +411,10 @@ type SessionList struct {
 	Items []SessionSummary `json:"items"`
 }
 
+// StateQueued is SessionSummary.State for a spawned session waiting in
+// dund's queue for a running slot.
+const StateQueued = "queued"
+
 type SessionSummary struct {
 	ID        string   `json:"id"`
 	Workspace string   `json:"workspace"`
@@ -431,7 +435,8 @@ type SessionSummary struct {
 	LastActive string `json:"last_active,omitempty"`
 	// State is what the engine does, from its turn_state: busy (a turn
 	// runs), asking (a question or approval waits for a person) or idle.
-	// "" when no engine runs.
+	// With no engine running: StateQueued, a spawned session dund's queue
+	// holds for a slot (plans.running, agents.max); else "".
 	State string `json:"state,omitempty"`
 	// LastEvent is the type of the engine's last event and LastEventAt when
 	// dund read it (RFC3339, UTC). "" when no event came since dund started.

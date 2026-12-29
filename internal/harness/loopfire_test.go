@@ -16,6 +16,7 @@ func loopFireHarness(t *testing.T) (*Harness, *gateRunner) {
 	t.Helper()
 	g := newGate()
 	h, _ := harness(t, func(c *Config) { c.Client = g; c.NoPlanAdvance = true })
+	pinAgentsMax(t, h, 2) // the firings below count to 2 (the default is 4)
 	return h, g
 }
 

@@ -55,6 +55,9 @@ type Budget struct {
 	// SpendUnknown: calls were made and none reported a cost.
 	Spent        *float64 `json:"spent,omitempty"`
 	SpendUnknown bool     `json:"spend_unknown,omitempty"`
+	// tree is the spend of its tree (its own and its children's) at the
+	// last Over: the ask's figure. Not kept: the host sums it each time.
+	tree float64
 }
 
 // NewBudget is a budget of limit USD (0 none).
@@ -65,8 +68,9 @@ func NewBudget(limit float64) Budget { return Budget{Limit: limit, Add: limit} }
 func usdCost(cur string) bool { return cur == llm.CurrencyUSD || cur == llm.CurrencyUSDEstimate }
 
 // Note keeps the spend an agent's spend event reports, and trips the
-// budget: true when this note paused the plan (the host turns its run
-// off and asks: Ask).
+// budget at its own spend (Over): true when this note paused the plan.
+// A host that knows the owner's tree (dund) calls Over again with the
+// tree's spend; the tree's is never less than the owner's own.
 func (b *Budget) Note(p *proto.Spend) (tripped bool) {
 	if p == nil {
 		return false
@@ -77,7 +81,19 @@ func (b *Budget) Note(p *proto.Spend) (tripped bool) {
 	} else if p.Calls > 0 && p.CostedCalls == 0 {
 		b.SpendUnknown = true
 	}
-	if b.Limit > 0 && b.Paused == "" && !b.Once && b.Spent != nil && *b.Spent >= b.Limit {
+	own := 0.0
+	if b.Spent != nil {
+		own = *b.Spent
+	}
+	return b.Over(max(own, b.tree))
+}
+
+// Over trips the budget at tree, the spend of the owner's tree: true
+// when this call paused the plan (the host turns its run off and asks:
+// Ask).
+func (b *Budget) Over(tree float64) (tripped bool) {
+	b.tree = tree
+	if b.Limit > 0 && b.Paused == "" && !b.Once && tree >= b.Limit {
 		b.Paused = PausedBudget
 		return true
 	}
@@ -87,11 +103,14 @@ func (b *Budget) Note(p *proto.Spend) (tripped bool) {
 // Released is the owner giving its slot back: "this once" ends with it.
 func (b *Budget) Released() { b.Once = false }
 
+// spent is what the ask says was spent: its tree's at the last Over,
+// else its own.
 func (b Budget) spent() float64 {
-	if b.Spent == nil {
-		return 0
+	own := 0.0
+	if b.Spent != nil {
+		own = *b.Spent
 	}
-	return *b.Spent
+	return max(own, b.tree)
 }
 
 func (b Budget) add() float64 {
@@ -124,7 +143,7 @@ func (b Budget) Ask(session, goal string, at time.Time) proto.StepAsk {
 	add := b.add()
 	return proto.StepAsk{Session: session, Step: proto.BudgetStep, StepTitle: "its spend budget", Goal: goal,
 		Kind: proto.AskChoose, Budget: true, At: at.UTC().Format(time.RFC3339),
-		Question: fmt.Sprintf("This plan has spent $%s of its $%s budget, as the gateway reports it. It is paused: go on?", Money(b.spent()), Money(b.Limit)),
+		Question: fmt.Sprintf("This plan and the sessions it started have spent $%s of its $%s budget, as the gateway reports it. It is paused: go on?", Money(b.spent()), Money(b.Limit)),
 		Options: []proto.StepAskOption{
 			{Label: BudgetAddLabel(add), Detail: fmt.Sprintf("the budget becomes $%s, and the plan goes on", Money(b.Limit+add))},
 			{Label: BudgetStop, Detail: "it does no more work; its steps stay as they are"},

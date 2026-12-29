@@ -142,7 +142,7 @@ nodes:
     phase: "6b"
     group: "Increment 6"
     title: "One spawn request: PlanSpawnReq, extended"
-    summary: "6b (landed): PlanSpawnReq carries the asked grant (SpawnGrant) and the model, plus 6c's fields, unread. dund clamps it into the grant. Person is dund's to decide: a spawn is the person's only with the one-time ticket dund put on the person's /plan spawn to that engine. agent run and discussions join it in 6c and 6e."
+    summary: "6b (landed): PlanSpawnReq carries the asked grant (SpawnGrant) and the model. dund clamps it into the grant. Person is dund's to decide: a spawn is the person's only with the one-time ticket dund put on the person's /plan spawn to that engine. 6c (landed): agent run --brief sends it, with the brief, provider, effort, skills and rules, which dund reads. Discussions join it in 6e."
     source:
       - {file: proto/peer.go, symbol: PlanSpawnReq}
       - {file: internal/dund/planowners.go, symbol: planSpawn}
@@ -167,7 +167,10 @@ nodes:
     phase: "6c"
     group: "Increment 6"
     title: "dunctl agent run --brief: a spawned session"
-    summary: "6c: a brief's child is a session dund starts, with an opaque id, its grant and SpawnedBy. Its report goes back as a settle report."
+    summary: "6c (landed): a brief's child is a session dund starts, with an opaque id, its grant and SpawnedBy. The engine sends the one spawn request; dund keeps the start settings on the child's record and passes them as flags at each start. Its report goes back as a settle report. An artifact chat's child stays in-process until 6e."
+    source:
+      - {file: internal/harness/agents.go, symbol: agentRunBrief}
+      - {file: internal/dund/briefchild.go, symbol: childRec}
     artifacts:
       - {type: doc, target: "docs/notes/coordinators-and-asks.md#increment-6-in-steps", title: "Increment 6, in steps: 6c",
          relevance: "the first child kind to move off the in-process path", implies: "its report and queue must work before --step moves"}
@@ -177,7 +180,9 @@ nodes:
     phase: "6c"
     group: "Increment 6"
     title: "Opaque ids for new children"
-    summary: "New children get opaque ids as plan owners do; SpawnedBy is the only parent link. No S.n is minted after 6c."
+    summary: "6c (landed): a brief's child gets an opaque id as a plan owner does (newOwnerFile); SpawnedBy is the only parent link. In-process children (a step's, a discussion's, an artifact chat's) still mint S.n until 6d and 6e; a legacy S.n row is read by proto.LoadChildRow."
+    source:
+      - {file: internal/dund/planowners.go, symbol: spawnOwner}
     artifacts:
       - {type: doc, target: "docs/notes/coordinators-and-asks.md#increment-6-in-steps", title: "Increment 6, in steps: 6c",
          relevance: "S.n ties a child to its parent's id", implies: "SpawnedBy is the only parent link"}
@@ -187,7 +192,9 @@ nodes:
     phase: "6c"
     group: "Increment 6"
     title: "The settle report: a child's end, through PeerSend"
-    summary: "A child that settles sends its report to SpawnedBy through PeerSend. An engine's exit is no event: a settle is."
+    summary: "6c (landed): a brief's child whose turn ends (not interrupted) sends its last reply to SpawnedBy through PeerSend: '<child> finished: <reply>', which wakes the spawner. No new op. An engine's exit is no event: a settle is."
+    source:
+      - {file: internal/dund/briefchild.go, symbol: settleReport}
     artifacts:
       - {type: doc, target: "docs/notes/coordinators-and-asks.md#increment-6-in-steps", title: "Increment 6, in steps: 6c",
          relevance: "an in-process child reports through its parent's harness", implies: "a spawned child reports as a message"}
@@ -197,7 +204,7 @@ nodes:
     phase: "6c"
     group: "Increment 6"
     title: "One dund queue: a cap per owner plus a global cap"
-    summary: "Today plans.running caps plan owners only, and the engine queues its in-process children (agents.max). 6c: one queue in dund for every spawned child."
+    summary: "6c (landed): one queue in dund for every spawned session: plans.running (3) over all, agents.max (4) per spawner; discussions do not count. A brief's child is exempt from the folder lock. Starts on events only; a waiting session's row says queued. The engine's queue stays for in-process children until 6d."
     source:
       - {file: internal/dund/planslots.go, symbol: planGate}
     artifacts:
@@ -206,10 +213,10 @@ nodes:
   - id: engineQueue
     kind: service
     status: removed
-    phase: "6c"
+    phase: "6d"
     group: "Increment 6"
     title: "The engine's spawn queue (agents.max, spawnQ)"
-    summary: "Deleted in 6c: the in-process queue and its drain. dund's queue replaces it."
+    summary: "6c (landed) deleted its timers (spawnStartTimeout, queuePoll): it starts on events. It queues in-process children only (a step's, an artifact chat's) and goes in 6d when --step moves to dund's queue."
     source:
       - {file: internal/harness/agentlimits.go, symbol: spawnDrain}
     artifacts:
@@ -221,7 +228,9 @@ nodes:
     phase: "6c"
     group: "Increment 6"
     title: "The budget summed over the SpawnedBy subtree"
-    summary: "dund sums a session's spend and every descendant's; a spawn or a queued start past the budget is refused."
+    summary: "6c (landed): dund sums a session's reported spend and every descendant's by SpawnedBy, from the sessions it has now, never stored. The nearest budget reached up the chain pauses that session and refuses a spawn under it."
+    source:
+      - {file: internal/dund/briefchild.go, symbol: subtreeSpent}
     artifacts:
       - {type: doc, target: "docs/notes/coordinators-and-asks.md#increment-6-in-steps", title: "Increment 6, in steps: 6c",
          relevance: "an in-process child's spend is its parent engine's meter", implies: "a spawned child's spend counts up its SpawnedBy chain"}
@@ -231,17 +240,21 @@ nodes:
     phase: "6c"
     group: "Increment 6"
     title: "The cascade rule"
-    summary: "Interrupt does not cascade. Archive, forget and delete do; the confirmation lists the children. A parent dropping the step stops its child. Replaces cutAgents."
+    summary: "6c (landed): interrupt does not cascade. Archive (dun sessions, the desk's Close…), prune and dund's forget do, children first; the y/N and Close… list the children; a kept child keeps its parent. A step's child is dismissed when its step closes or drops (in-process until 6d). Replaces cutAgents for spawned children."
+    source:
+      - {file: internal/dund/service.go, symbol: Forget}
+      - {file: internal/acpgw/archive.go, symbol: treeUnder}
+      - {file: cmd/dun/sessionsact.go, symbol: withChildren}
     artifacts:
       - {type: doc, target: "docs/notes/coordinators-and-asks.md#increment-6-in-steps", title: "Increment 6, in steps: 6c",
          relevance: "an in-process child ends with its engine", implies: "a spawned child's end is a rule, not an exit"}
   - id: cutAgents
     kind: store
     status: removed
-    phase: "6c"
+    phase: "6g"
     group: "Increment 6"
     title: "cutAgents: in-process children a stop cut"
-    summary: "Deleted in 6c: dund restarts each child as its own session; the cascade rule decides."
+    summary: "A brief's child is no longer on it (6c): dund continues it as its own session. The in-process children left keep it until 6g."
     source:
       - {file: internal/dund/session.go, text: "cutAgents []int"}
     artifacts:
@@ -253,10 +266,10 @@ nodes:
     phase: "6c"
     group: "Increment 6"
     title: "MCP instances: shared, tree, agent"
-    summary: "A stored session instance reads as tree: one connection per SpawnedBy tree. Measured: tree saves a child the poly-lsp proxy (~16 MB private), not structure (docs/notes/inc6-ischild.md). workspace exists in code (InstanceWorkspace) and not in the docs. The structure built-in stays per session."
+    summary: "6c (landed): shared, tree, agent; a stored session reads as tree: one connection per SpawnedBy tree, dund setting the tree from its registry. poly-lsp's fixed workspace instance is the gateway's, keyed by spec and tree: a brief's children share one proxy (docs/mcp-and-tools.md). The structure built-in stays per session, the engine's own."
     source:
       - {file: internal/dund/mcpgw.go, symbol: mcpShare}
-      - {file: internal/mcpserver/config.go, text: 'InstanceWorkspace = "workspace"'}
+      - {file: internal/mcpserver/config.go, text: 'InstanceTree      = "tree"'}
     artifacts:
       - {type: doc, target: "docs/notes/inc6-ischild.md#mcp-per-child-measured", title: "MCP per child, measured",
          relevance: "which server a spawned child pays for", implies: "key by tree only what costs"}

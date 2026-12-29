@@ -277,7 +277,7 @@ func (h *Harness) SetServerVia(ctx context.Context, id, scope, via string) (stri
 }
 
 // SetServerInstance sets id's instance at scope: InstanceShared,
-// InstanceSession, InstanceAgent, or "" to unset (not at global, where unset
+// InstanceTree ("session" is read as it), InstanceAgent, or "" to unset (not at global, where unset
 // is shared). It returns the file written.
 func (h *Harness) SetServerInstance(ctx context.Context, id, scope, instance string) (string, error) {
 	if g, ok := builtinID(id); ok && g == builtinCore {
@@ -290,19 +290,22 @@ func (h *Harness) SetServerInstance(ctx context.Context, id, scope, instance str
 	if err != nil {
 		return "", err
 	}
+	if instance == mcpserver.InstanceSession {
+		instance = mcpserver.InstanceTree // its name before 6c
+	}
 	switch instance {
 	case "":
 		if scope == mcpserver.ScopeGlobal {
-			return "", fmt.Errorf("the global instance is shared, session or agent — it has no unset")
+			return "", fmt.Errorf("the global instance is shared, tree or agent — it has no unset")
 		}
-	case mcpserver.InstanceShared, mcpserver.InstanceSession:
+	case mcpserver.InstanceShared, mcpserver.InstanceTree:
 	case mcpserver.InstanceAgent:
 	default:
-		return "", fmt.Errorf("instance %q: want %s, %s or %s", instance, mcpserver.InstanceShared, mcpserver.InstanceSession, mcpserver.InstanceAgent)
+		return "", fmt.Errorf("instance %q: want %s, %s or %s", instance, mcpserver.InstanceShared, mcpserver.InstanceTree, mcpserver.InstanceAgent)
 	}
 	if instance == mcpserver.InstanceShared && !mcpserver.InstanceValid(s.Autostart, s.Scopes.OnFrom, instance) {
 		return "", fmt.Errorf("%s is on at %s scope, so its connection is that scope's own: instance %s or %s (shared is for a server on at global)",
-			id, s.Scopes.OnFrom, mcpserver.InstanceSession, mcpserver.InstanceAgent)
+			id, s.Scopes.OnFrom, mcpserver.InstanceTree, mcpserver.InstanceAgent)
 	}
 	stored := instance
 	if scope == mcpserver.ScopeGlobal && instance == mcpserver.InstanceShared {

@@ -30,17 +30,17 @@ func TestNudgesRoute(t *testing.T) {
 	_, hs := newTestServer(t)
 
 	code, b := routePost(t, hs, "GET", "/nudges", "")
-	if code != 200 || b != `{"settings":[{"key":"agents.max","value":2,"default":2,"source":"default","env":"DUN_AGENTS_MAX","min":1,"max":16}]}` {
+	if code != 200 || b != `{"settings":[{"key":"agents.max","value":4,"default":4,"source":"default","env":"DUN_AGENTS_MAX","min":1,"max":16}]}` {
 		t.Fatalf("GET: %d %s", code, b)
 	}
 	sameJSON(t, "nudges", []byte(b), mustOp(t, hs, nudgesDoc, nil, "nudges"))
 
-	code, b = routePost(t, hs, "POST", "/nudges", `{"key":"agents.max","value":4}`)
-	if code != 200 || !strings.Contains(b, `"value":4,"default":2,"source":"file"`) || !strings.Contains(b, "saved agents.max = 4") {
-		t.Fatalf("set 4: %d %s", code, b)
+	code, b = routePost(t, hs, "POST", "/nudges", `{"key":"agents.max","value":5}`)
+	if code != 200 || !strings.Contains(b, `"value":5,"default":4,"source":"file"`) || !strings.Contains(b, "saved agents.max = 5") {
+		t.Fatalf("set 5: %d %s", code, b)
 	}
 	c := dunconfig.LoadConfigFile(cfgPath)
-	if c.Nudges["agents"].Knobs["max"] != 4 || c.Nudges["jobs"].Knobs["max"] != 12 || c.Model != "m" {
+	if c.Nudges["agents"].Knobs["max"] != 5 || c.Nudges["jobs"].Knobs["max"] != 12 || c.Model != "m" {
 		t.Fatalf("config.json after set: %+v", c)
 	}
 
@@ -65,7 +65,7 @@ func TestNudgesRoute(t *testing.T) {
 
 	// The env var wins: shown as such, a set refused, a reset let through.
 	t.Setenv("DUN_AGENTS_MAX", "6")
-	if code, b := routePost(t, hs, "GET", "/nudges", ""); code != 200 || !strings.Contains(b, `"value":6,"default":2,"source":"env"`) {
+	if code, b := routePost(t, hs, "GET", "/nudges", ""); code != 200 || !strings.Contains(b, `"value":6,"default":4,"source":"env"`) {
 		t.Fatalf("GET with the env: %d %s", code, b)
 	}
 	code, b = routePost(t, hs, "POST", "/nudges", `{"key":"agents.max","value":3}`)

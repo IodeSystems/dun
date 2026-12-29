@@ -13,9 +13,10 @@ import (
 // The running queue (docs/sessions.md "The queue"; Carl 2026-12-16:
 // "collect my obligations on slack, and end up with 16 tasks that need
 // resolving"). Open plans have no cap: an owner asleep is its files, not
-// a process. What is capped is the owners whose agents run at once
-// (plans.running, default 3), over every originator, and one working
-// owner per folder.
+// a process. What is capped is the spawned sessions whose agents run at
+// once (plans.running, default 3), over every originator; the ones one
+// session spawned (agents.max, default 4: PerSpawner; the person's spawns
+// have no such cap); and one working plan owner per folder.
 //
 //   - A delivery to an owner with no slot waits in the host's queue for it
 //     (Writer), and the owner waits here (Wait). When a slot frees, the
@@ -27,7 +28,11 @@ import (
 //     budget) always gives it back once idle.
 //   - One working owner per folder: an owner whose folder has another
 //     owner running waits, unless one of the two works in a git worktree
-//     of its own (--worktree).
+//     of its own (--worktree) or is a brief's child (Beside: it runs beside
+//     the others in its folder, as an in-process child did).
+//   - Every wait ends on an event: a start, an exit, a yield, a spawn, a
+//     poke from the host. No timer starts anyone; the yield rule's
+//     YieldIdle is the one timer, and it stops an idle owner.
 //
 // The person's own word to an owner is never queued: that is the host's
 // (it writes past the Writer).
@@ -42,10 +47,16 @@ type OwnerNow struct {
 	ID       string
 	Folder   string
 	Worktree bool // it works in a git worktree of its own
-	Loaded   bool // its agent runs
-	Idle     bool // Activity.Idle: nothing left to do by itself
-	IdleFor  time.Duration
-	Paused   bool // at its budget, or stopped (Budget.Paused)
+	// Beside: a brief's child; the folder lock neither holds it nor
+	// is held by it.
+	Beside bool
+	// Spawner is the session that spawned it ("" or Person: the person;
+	// no PerSpawner cap).
+	Spawner string
+	Loaded  bool // its agent runs
+	Idle    bool // Activity.Idle: nothing left to do by itself
+	IdleFor time.Duration
+	Paused  bool // at its budget, or stopped (Budget.Paused)
 }
 
 // Queue is the running slots and the owners waiting for one.
@@ -54,6 +65,9 @@ type Queue struct {
 	Engines Engines
 	// Running is plans.running now (read at each kick; at least 1).
 	Running func() int
+	// PerSpawner is agents.max now: the children of one session running
+	// at once (read at each kick; nil or under 1: no cap).
+	PerSpawner func() int
 	// Hold: start and stop nothing now (dund: closing, or an upgrade
 	// pending: the owners wait for the new build). Nil: never.
 	Hold func() bool
@@ -66,6 +80,7 @@ type Queue struct {
 	mu       sync.Mutex
 	held     map[string]bool      // owner ids whose agent runs or starts
 	wait     map[string]time.Time // owner ids waiting for a slot, since
+	why      map[string]string    // a waiting owner's reason, as the last kick found it
 	yielding map[string]bool      // held owners being stopped to give their slot back
 	poke     chan struct{}
 	kick     sync.Mutex   // one Kick at a time
@@ -74,7 +89,7 @@ type Queue struct {
 
 func (q *Queue) init() {
 	if q.held == nil {
-		q.held, q.wait, q.yielding = map[string]bool{}, map[string]time.Time{}, map[string]bool{}
+		q.held, q.wait, q.yielding, q.why = map[string]bool{}, map[string]time.Time{}, map[string]bool{}, map[string]string{}
 		q.poke = make(chan struct{}, 1)
 	}
 }
@@ -141,6 +156,7 @@ func (q *Queue) Held(id string, on, again bool) {
 	if on {
 		q.held[id] = true
 		delete(q.wait, id)
+		delete(q.why, id)
 	} else {
 		delete(q.held, id)
 		delete(q.yielding, id)
@@ -160,6 +176,7 @@ func (q *Queue) Forget(id string) {
 	q.init()
 	delete(q.held, id)
 	delete(q.wait, id)
+	delete(q.why, id)
 	delete(q.yielding, id)
 	q.mu.Unlock()
 	q.Poke()
@@ -197,20 +214,58 @@ func (q *Queue) yieldIdle() time.Duration {
 	return DefaultYieldIdle
 }
 
+func (q *Queue) perSpawner() int {
+	if q.PerSpawner == nil {
+		return 0
+	}
+	return q.PerSpawner()
+}
+
+// spawnerHeld is how many held owners spawner spawned (q.mu held).
+func (q *Queue) spawnerHeld(spawner string, owners map[string]*OwnerNow) int {
+	n := 0
+	for id := range q.held {
+		if o := owners[id]; o != nil && o.Spawner == spawner {
+			n++
+		}
+	}
+	return n
+}
+
+// spawnerFull: o's spawner has PerSpawner children held (q.mu held).
+func (q *Queue) spawnerFull(o *OwnerNow, owners map[string]*OwnerNow) bool {
+	lim := q.perSpawner()
+	return lim > 0 && o.Spawner != "" && o.Spawner != Person && q.spawnerHeld(o.Spawner, owners) >= lim
+}
+
 // WaitNote is the spawn's word on owner id's run: "" started, else
-// queued and why.
+// queued and why (the last kick's reason; before any kick, the cap's or
+// the folder's).
 func (q *Queue) WaitNote(id, folder string) string {
 	q.mu.Lock()
-	_, waits := q.wait[id]
-	n := len(q.held)
-	q.mu.Unlock()
-	if !waits {
+	defer q.mu.Unlock()
+	if _, waits := q.wait[id]; !waits {
 		return ""
 	}
-	if r := q.running(); n >= r {
-		return fmt.Sprintf("It is queued: %d plan owners are running (plans.running %d); it starts when one gives its slot back.", n, r)
+	if why := q.why[id]; why != "" {
+		return "It is queued: " + why + "."
 	}
-	return "It is queued: another plan owner works in " + folder + "; it starts when that one's turn is over."
+	if n, r := len(q.held), q.running(); n >= r {
+		return "It is queued: " + capWhy(n, r) + "."
+	}
+	return "It is queued: " + folderWhy(folder) + "."
+}
+
+func capWhy(n, r int) string {
+	return fmt.Sprintf("%d spawned sessions are running (plans.running %d); it starts when one gives its slot back", n, r)
+}
+
+func spawnerWhy(n, lim int) string {
+	return fmt.Sprintf("its spawner has %d children running (agents.max %d); it starts when one finishes", n, lim)
+}
+
+func folderWhy(folder string) string {
+	return "another plan owner works in " + folder + "; it starts when that one's turn is over"
 }
 
 // Decision is one kick's outcome: the owners to start, the ones to stop
@@ -253,27 +308,45 @@ func (q *Queue) decide(owners map[string]*OwnerNow) Decision {
 	// The folder lock: an owner in its own worktree is exempt, and so is
 	// any owner beside one.
 	busyIn := func(o *OwnerNow) bool {
-		if o.Worktree {
+		if o.Worktree || o.Beside {
 			return false
 		}
 		for id := range q.held {
-			if h := owners[id]; h != nil && h != o && !h.Worktree && filepath.Clean(h.Folder) == filepath.Clean(o.Folder) {
+			if h := owners[id]; h != nil && h != o && !h.Worktree && !h.Beside && filepath.Clean(h.Folder) == filepath.Clean(o.Folder) {
 				return true
 			}
 		}
 		return false
 	}
 	d := Decision{Yield: map[string]string{}}
-	blocked := false
+	// blocked: a waiter is held back by plans.running or a folder, which
+	// any idle owner's yield may free; spawnerBlocked: by agents.max,
+	// which only its spawner's idle children's yield frees.
+	blocked, spawnerBlocked := false, map[string]bool{}
 	for _, w := range queue {
 		o := owners[w.id]
 		if o.Paused {
 			continue
 		}
-		if len(q.held) >= running || busyIn(o) {
-			blocked = true
+		switch {
+		case len(q.held) >= running:
+			q.why[w.id] = capWhy(len(q.held), running)
+		case q.spawnerFull(o, owners):
+			q.why[w.id] = spawnerWhy(q.spawnerHeld(o.Spawner, owners), q.perSpawner())
+		case busyIn(o):
+			q.why[w.id] = folderWhy(o.Folder)
+		default:
+			q.why[w.id] = ""
+		}
+		if q.why[w.id] != "" {
+			if len(q.held) < running && q.spawnerFull(o, owners) {
+				spawnerBlocked[o.Spawner] = true
+			} else {
+				blocked = true
+			}
 			continue
 		}
+		delete(q.why, w.id)
 		q.held[w.id] = true
 		delete(q.wait, w.id)
 		d.Start = append(d.Start, w.id)
@@ -283,7 +356,7 @@ func (q *Queue) decide(owners map[string]*OwnerNow) Decision {
 	idle := q.yieldIdle()
 	for id := range q.held {
 		o := owners[id]
-		if o == nil || !o.Loaded || !o.Idle || (!blocked && !o.Paused) || q.yielding[id] {
+		if o == nil || !o.Loaded || !o.Idle || (!blocked && !spawnerBlocked[o.Spawner] && !o.Paused) || q.yielding[id] {
 			continue
 		}
 		if o.IdleFor < idle {

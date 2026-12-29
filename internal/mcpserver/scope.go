@@ -384,13 +384,13 @@ func InstanceValid(on bool, onFrom, instance string) bool {
 
 // resolvedInstance is D3 in a resolve: a server on below global whose
 // instance no scope sets, or is set shared, runs as session (InstanceFrom
-// "default"). A built-in keeps its fixed instance.
+// "default"), its tree's. A built-in keeps its fixed instance.
 func resolvedInstance(id string, sc *Scopes, on bool, instance string) string {
 	if _, _, fixed := BuiltinInstance(id); fixed || InstanceValid(on, sc.OnFrom, instance) {
 		return instance
 	}
 	sc.InstanceFrom = ViaFromDefault
-	return InstanceSession
+	return InstanceTree
 }
 
 // resolveInstance is the nearest scope's instance switch, recorded in sc:

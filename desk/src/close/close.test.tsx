@@ -79,6 +79,11 @@ describe("the Close… prompt", () => {
     expect(host.querySelector(".chFoot label")!.textContent).toBe("Review");
   });
 
+  it("lists the sessions it started, which close with it (the cascade)", () => {
+    act(() => root.render(<CloseAsk title="Alpha" spawned={["Beta", "Gamma"]} onClose={() => {}} onCancel={() => {}} />));
+    expect(host.querySelector(".chQ")!.textContent).toBe("Close “Alpha” and the 2 sessions it started (Beta, Gamma) because…");
+  });
+
   it("closes on one click, with the note typed first", () => {
     const p = prompt();
     const input = host.querySelector<HTMLInputElement>("input.chFree")!;

@@ -12,8 +12,9 @@ import (
 // An artifact chat is a chat with a file linked from a chat in a parent
 // session, owned through that parent session (feature CA): it is a
 // sub-agent of the parent, not a detached conversation about the file.
-// The child is spawned on the brief path (agentRunBrief, as dunctl agent
-// run --brief), so it carries no plan step and is reached by child number.
+// The child is spawned in this engine (artifactRunBrief, until artifact
+// chats move to spawned sessions in 6e), so it carries no plan step and is
+// reached by child number.
 // Its session id is <parent>.<n> (childid.go), which is the ownership
 // chain: parent session -> sub-agent -> artifact chat. The recording of
 // the chain as a session with its chats (session, chat[]) is the
@@ -76,7 +77,7 @@ func (h *Harness) StartArtifactChat(file, message string) (ArtifactChat, error) 
 	if message != "" {
 		brief += "\n\n" + message
 	}
-	// The child agentRunBrief starts; find the one this call added so
+	// The child artifactRunBrief starts; find the one this call added so
 	// the returned chain names it, not a child from an earlier spawn.
 	before := 0
 	for _, sa := range h.agentList() {
@@ -84,11 +85,11 @@ func (h *Harness) StartArtifactChat(file, message string) (ArtifactChat, error) 
 			before = sa.num
 		}
 	}
-	out, err := h.agentRunBrief(brief, stepDispatch{})
+	out, err := h.artifactRunBrief(brief)
 	if err != nil {
 		return ArtifactChat{}, err
 	}
-	// At agents.max the spawn is queued, not started: agentRunBrief
+	// At agents.max the spawn is queued, not started: artifactRunBrief
 	// reports that in its return string with a nil error and no child
 	// on record yet. Surface the queue instead of claiming a start.
 	if strings.HasPrefix(out, "queued:") {

@@ -14146,3 +14146,42 @@ asks would skip the session.
   the key is read by nothing.
 - Deleted: `PlanSpawnReq.Person`, dund's `personSpawns` count,
   `notePersonSpawn`, `takePersonSpawn`, plansvc's unused `Originator`.
+
+## A brief's child is a spawned session (2026-12-28)
+
+Increment 6c (docs/notes/coordinators-and-asks.md). `agent run --brief`
+started an in-process child: the parent's engine ran it, queued it with
+its own timers and counted its spend on its own meter.
+
+- **One spawn request.** The engine sends dund `plan_spawn` with the
+  brief, model, provider, effort, skills and rules. dund starts a session
+  with an opaque id and SpawnedBy the asker, in the asker's folder.
+- **Start settings on the record, as flags.** dund keeps effort, skills
+  and rules on the child's registry record (`child`) and adds
+  `--effort`, `--skill`, `--workspace-rules=off` at each start, not to its
+  args: an older dund resumes the child without them, on its args alone.
+- **The settle report is a message.** A turn's end (not an interrupt)
+  sends the child's last reply to its spawner by PeerSend: `<child>
+  finished: <reply>`, waking it. No new op.
+- **One queue in dund.** `plans.running` over every spawned session,
+  `agents.max` per spawner (default 4, Carl 2026-12-28); discussions do
+  not count. A brief's child is exempt from the folder lock both ways: it
+  works in its spawner's folder by design. Starts are events only: no
+  timer. A waiting row's state is `queued`.
+- **The budget is the tree's.** dund sums the spend of a session and its
+  SpawnedBy subtree at each check, from the sessions it has; nothing is
+  stored. The nearest budget reached up the chain trips.
+- **The cascade.** Interrupt does not cascade. dund's forget, the CLI's
+  prune and archive, and the desk's Close… take the children, deepest
+  first, and list them first; a kept child keeps its parent.
+- **MCP by tree.** Instance values shared, tree, agent; a stored `session`
+  reads as tree. dund sets the tree (the SpawnedBy root) in the share key
+  from its registry, never from the engine. poly-lsp's fixed workspace
+  instance goes through the gateway keyed by spec and tree. structure
+  stays the engine's own: it checks that session's plan file.
+- **Not moved here.** A step's child, a discussion and an artifact chat
+  stay in-process (6d, 6e); the engine's queue and cutAgents serve them
+  until then. An artifact chat keeps the in-process brief start
+  (`artifactRunBrief`) until 6e.
+- Deleted: the brief's in-process start, `spawnStartTimeout` and the start
+  timer, `queuePoll` and the queue's poller, `Waits.QueuePoll`.

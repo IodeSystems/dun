@@ -109,7 +109,7 @@ func TestQueue_AdmitsOldestFirstUnderTheCapAndTheFolderLock(t *testing.T) {
 	if !slices.Equal(got, []string{"a", "b"}) || !q.Queued("c") || q.Queued("a") {
 		t.Fatalf("started %v; %s", got, q)
 	}
-	if n := q.WaitNote("c", "/w2"); !strings.Contains(n, "2 plan owners are running (plans.running 2)") {
+	if n := q.WaitNote("c", "/w2"); !strings.Contains(n, "2 spawned sessions are running (plans.running 2)") {
 		t.Fatalf("note: %q", n)
 	}
 
@@ -902,5 +902,50 @@ func TestQueue_StopWaitsForStartsAndStartsNoMore(t *testing.T) {
 	q.Kick()
 	if len(g.entered) != 0 || !slices.Equal(f.startedNow(), []string{"a"}) {
 		t.Fatalf("a Kick after Stop started %v", f.startedNow())
+	}
+}
+
+// agents.max (PerSpawner): one session's children running at once. Five
+// children of one spawner at a cap of 4: one waits, says why, and starts
+// on the event that frees a slot (an exit), not on a timer. Another
+// spawner's child and the person's are not held by it. A brief's child
+// (Beside) is not held by the folder lock, nor holds it.
+func TestQueue_PerSpawnerCap(t *testing.T) {
+	f := newFakeHost()
+	q := newQueue(f, 16)
+	q.PerSpawner = func() int { return 4 }
+	var ids []string
+	for i := range 5 {
+		id := "c" + string(rune('1'+i))
+		ids = append(ids, id)
+		f.add(id, "/w", false)
+		f.set(id, func(o *OwnerNow) { o.Spawner, o.Beside = "root", true })
+	}
+	f.add("other", "/w", false)
+	f.set("other", func(o *OwnerNow) { o.Spawner, o.Beside = "root2", true })
+	f.add("mine", "/v", false)
+	f.set("mine", func(o *OwnerNow) { o.Spawner = Person })
+	q.Load(append(ids, "other", "mine"))
+	q.Kick()
+	if !testwait.Eventually(t, func() bool { return len(f.startedNow()) == 6 }) {
+		t.Fatalf("started %v; %s", f.startedNow(), q)
+	}
+	if !q.Queued("c5") || q.Queued("other") || q.Queued("mine") {
+		t.Fatalf("%s", q)
+	}
+	if n := q.WaitNote("c5", "/w"); !strings.Contains(n, "its spawner has 4 children running (agents.max 4)") {
+		t.Fatalf("note: %q", n)
+	}
+	// Nothing changes, nothing starts: a kick with no event starts no one.
+	q.Kick()
+	if !q.Queued("c5") {
+		t.Fatalf("c5 started with no slot freed: %s", q)
+	}
+	// c1's engine exits: c5 starts.
+	f.set("c1", func(o *OwnerNow) { o.Loaded = false })
+	q.Held("c1", false, false)
+	q.Kick()
+	if !testwait.Eventually(t, func() bool { return slices.Contains(f.startedNow(), "c5") }) {
+		t.Fatalf("c5 did not start: %s", q)
 	}
 }
