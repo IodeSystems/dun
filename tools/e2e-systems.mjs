@@ -93,7 +93,15 @@ const run = (name, args, env) => {
   procs.push(p);
   return p;
 };
-const stop = (p) => new Promise((r) => (p.exitCode !== null || p.signalCode !== null ? r() : (p.once("exit", r), p.kill("SIGTERM"))));
+// stop: SIGTERM, then SIGKILL if it has not exited in 10 s (a teardown bound: a run that
+// failed must not leave its gateways on their fixed ports for the next run). It names
+// the process that needed SIGKILL, since a gateway should exit on SIGTERM.
+const stop = (p) => new Promise((r) => {
+  if (p.exitCode !== null || p.signalCode !== null) return r();
+  const t = setTimeout(() => { console.error(`stop: ${p.spawnargs.slice(1, 3).join(" ")} (pid ${p.pid}) ignored SIGTERM for 10s; SIGKILL`); p.kill("SIGKILL"); }, 10000);
+  p.once("exit", () => { clearTimeout(t); r(); });
+  p.kill("SIGTERM");
+});
 
 // The authenticator (RFC 6238): each 30 s step used once per system (hosts refuse a replay).
 const b32 = (s) => {
@@ -387,6 +395,7 @@ try {
     // Alpha may be locked now (a reload): unlock it with the code.
     await B.waitFor(`!!document.querySelector('#unlockCode')`, "Alpha: locked");
     await B.set(`document.querySelector('#unlockCode')`, await A.totp());
+    await B.waitFor(`!!${btn("Unlock")}`, "Unlock is enabled"); // the code is set by script; the button enables on the next render
     await B.click(btn("Unlock"));
     await B.waitFor(`!!document.querySelector('.sysSwitchCur')`, "Alpha: unlocked", 30000);
   });
@@ -411,6 +420,7 @@ try {
   await B.waitFor(`!!document.querySelector('.sysSwitchCur') || !!document.querySelector('#unlockCode')`, "Beta");
   if (await B.js(`!!document.querySelector('#unlockCode')`)) {
     await B.set(`document.querySelector('#unlockCode')`, await Bs.totp());
+    await B.waitFor(`!!${btn("Unlock")}`, "Unlock is enabled"); // the code is set by script; the button enables on the next render
     await B.click(btn("Unlock"));
     await B.waitFor(`!!document.querySelector('.sysSwitchCur')`, "Beta: unlocked", 30000);
   }
@@ -465,9 +475,11 @@ try {
   check(!B.sockets.slice(before).some((s) => /\/relay\/dev\//.test(s.url)), "locked: no tunnel opened");
   await B.shot("06-locked");
   await B.set(`document.querySelector('#unlockCode')`, "000000");
+  await B.waitFor(`!!${btn("Unlock")}`, "Unlock is enabled"); // the code is set by script; the button enables on the next render
   await B.click(btn("Unlock"));
   await B.waitFor(hasText("not right"), "a wrong code is refused");
   await B.set(`document.querySelector('#unlockCode')`, await Bs.totp());
+  await B.waitFor(`!!${btn("Unlock")}`, "Unlock is enabled"); // the code is set by script; the button enables on the next render
   await B.click(btn("Unlock"));
   await B.waitFor(`!!document.querySelector('.sysSwitchCur')`, "the code unlocks it", 30000);
   await B.shot("07-unlocked");
@@ -478,6 +490,7 @@ try {
     await B.waitFor(`!!document.querySelector('.sysSwitchCur') || !!document.querySelector('#unlockCode') || !!${btn("Unlock")}`, `Alpha, ${what}`);
     if (await B.js(`!!document.querySelector('.sysSwitchCur')`)) return;
     if (await B.js(`!!document.querySelector('#unlockCode')`)) await B.set(`document.querySelector('#unlockCode')`, await A.totp());
+    await B.waitFor(`!!${btn("Unlock")}`, "Unlock is enabled"); // the code is set by script; the button enables on the next render
     await B.click(btn("Unlock"));
     await B.waitFor(`!!document.querySelector('.sysSwitchCur')`, "Alpha: unlocked", 30000);
   };
@@ -497,7 +510,13 @@ try {
     return { link, code, scan };
   };
   /** Neither the code nor any of its words in text. */
-  const notIn = (codes) => (text) => codes.every((c) => !text.includes(c) && !c.split("-").slice(1).some((w) => text.includes(w)));
+  // A code leaks as itself or as any two of its words in a row, under any separator. One word alone is
+  // not a leak: code words are ordinary words ("shell", "ember") that record text holds anyway.
+  const notIn = (codes) => (text) => codes.every((c) => {
+    if (text.includes(c)) return false;
+    const w = c.split("-").slice(1);
+    return w.slice(1).every((b, i) => !new RegExp(`${w[i]}[^a-z0-9]{0,3}${b}`, "i").test(text));
+  });
   /** A joining browser keeps none of codes: its address, and every storage of the apex and Alpha's origin. */
   const keepsNone = async (b, name, codes) => {
     check(notIn(codes)(await b.js(`location.href`)), `the code is not in the ${name} browser's address`);
@@ -628,7 +647,8 @@ try {
   console.error("FAILED:", e.message);
   await B?.shot("fail").catch(() => {});
 } finally {
-  await B?.cdp("Browser.close").catch(() => {});
+  // Browser.close is bounded too: a browser that does not answer must not keep the processes up.
+  await Promise.race([B?.cdp("Browser.close").catch(() => {}), new Promise((r) => setTimeout(r, 10000))]);
   await Promise.all(procs.map(stop));
   process.exit(ok ? 0 : 1);
 }
