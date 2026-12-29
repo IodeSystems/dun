@@ -1138,9 +1138,9 @@ quiet line last (docs/decisions.md "What opens").
 3. **An ask's context is the folder it started in.** Agents can be
    launched in any folder, so the view follows the **agent chain**: an
    ask's tree is the root session and every descendant, hosted sub-agents
-   (`<id>.<n>`, SessionSummary.Parent, or the id itself when the gateway
-   holds the row) and plan owners (`delegate: spawn`, SessionSummary
-   .SpawnedBy and the plan's spawnedBy), whatever folder each one runs in.
+   (`<id>.<n>`) and plan owners (`delegate: spawn`, the plan's
+   spawnedBy), each by its row's SessionSummary.SpawnedBy (increment 6a),
+   whatever folder each one runs in.
    A descendant in another folder shows that folder on its row. A
    descendant is never an ask of its own.
 4. **"Complex or risky → approve the plan first"** is evaluated
@@ -1270,7 +1270,7 @@ Asks view); off, the desk is unchanged.
   under it.
 - **Backend**: SessionSummary.SpawnedBy reaches the desk (sesslist Row,
   the gateway's /sessions row `spawnedBy`, kept on a row the gateway
-  holds, as Parent now is); a hosted sub-agent started in another folder
+  holds, a sub-agent's too); a hosted sub-agent started in another folder
   lists that folder as its workspace.
 
 ### The standard chat, not a box (Carl 2026-12-21)

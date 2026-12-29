@@ -3,44 +3,23 @@ package harness
 import (
 	"fmt"
 	"strconv"
-	"strings"
 
 	"github.com/iodesystems/agentkit/agent"
+	"github.com/iodesystems/dun/proto"
 )
 
 // A sub-agent is a session (Carl 2026-12-17; docs/sessions.md "Sub-agents
 // are sessions"). Its session id is its parent's and its number,
-// `<parent>.<n>` (the address `[<agent>#]<session>[.<sub>][@<host>]`,
-// docs/multi-host.md), and its transcript the file every child has had,
+// `<parent>.<n>` (built by proto.ChildSession, read by
+// proto.ParseChildSession, the one read of the shape), and its transcript the file every child has had,
 // `<parent>.sub<n>.jsonl` beside its parent's: a child from before the
 // change is a session by the same id, with no file moved.
 //
 // One level: a sub-agent does not spawn, so an id has at most one dot.
 
-// ChildSessionID is child n of session parent.
-func ChildSessionID(parent string, n int) string {
-	return parent + "." + strconv.Itoa(n)
-}
-
-// ParseChildID splits a sub-agent's session id into its parent's and its
-// number; ok is false for a session that is no sub-agent. Only the dot
-// form: the desk's old alias `<owner>#N` is read where an address is
-// taken (proto.ParseAddress), apart from the agent's `<agent>#`.
-func ParseChildID(id string) (parent string, n int, ok bool) {
-	i := strings.LastIndexByte(id, '.')
-	if i <= 0 || i == len(id)-1 {
-		return "", 0, false
-	}
-	n, err := strconv.Atoi(id[i+1:])
-	if err != nil || n < 1 || strings.ContainsAny(id[:i], ".#/") {
-		return "", 0, false
-	}
-	return id[:i], n, true
-}
-
 // sessionFileName is id's transcript's name in its sessions directory.
 func sessionFileName(id string) string {
-	if p, n, ok := ParseChildID(id); ok {
+	if p, n, ok := proto.ParseChildSession(id); ok {
 		return p + ".sub" + strconv.Itoa(n) + ".jsonl"
 	}
 	return id + ".jsonl"
@@ -142,12 +121,12 @@ func (h *Harness) childID() string {
 	if p == "" {
 		return ""
 	}
-	return ChildSessionID(p, h.cfg.AgentID)
+	return proto.ChildSession(p, h.cfg.AgentID)
 }
 
 // hostedID is child s's session id when its parent hosts its session
 // (Config.Host), else "".
-// address is the child's address, <parent>.<n> (ChildSessionID): what
+// address is the child's address, <parent>.<n> (proto.ChildSession): what
 // dunctl msg takes to reach it.
 func (s *subAgent) address() string {
 	if s.parent == nil {
@@ -175,7 +154,7 @@ func (s *subAgent) hostedID() string {
 	if p == "" {
 		return ""
 	}
-	return ChildSessionID(p, s.num)
+	return proto.ChildSession(p, s.num)
 }
 
 // budgetCheck stops the child at its spawn's budget (dunctl agent run

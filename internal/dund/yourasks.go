@@ -5,7 +5,6 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/iodesystems/dun/internal/harness"
 	"github.com/iodesystems/dun/internal/plansvc"
 	"github.com/iodesystems/dun/internal/yourasks"
 	"github.com/iodesystems/dun/proto"
@@ -32,21 +31,19 @@ func (s *Service) yoursWho(ses *session, agent string) yourasks.Who {
 	return w
 }
 
-// parentOf is the session that launched session id: a hosted
-// sub-agent's parent, a plan owner's spawner (proto.PlanOwnerOf: the
-// person), "" none or unknown. The one-dot rule's parent
-// (plansvc.MayChange).
+// parentOf is the session that launched session id, its SpawnedBy
+// (session.spawner): a plan owner's spawner (proto.PlanOwnerOf: the
+// person), a hosted sub-agent's parent; "" none or unknown. The one-dot
+// rule's parent (plansvc.MayChange).
 func (s *Service) parentOf(id string) string {
-	if p, _, ok := harness.ParseChildID(id); ok {
-		return p
-	}
 	ses := s.byID(id)
+	if ses == nil {
+		ses = s.hostedByID(id)
+	}
 	if ses == nil {
 		return ""
 	}
-	ses.actMu.Lock()
-	defer ses.actMu.Unlock()
-	return ses.spawnedBy
+	return ses.spawner()
 }
 
 // yoursRecord is peer op "your_asks": the engine's adds and sets for its

@@ -9,6 +9,7 @@
 
 import { useSyncExternalStore } from "react";
 import { hostItems, subscribeBackground, type BgItem } from "./background";
+import { subOf } from "../address";
 
 export interface Work {
   busy: boolean; // a sub-agent under it works
@@ -17,8 +18,8 @@ export interface Work {
 
 export const idle: Work = { busy: false, asking: false };
 
-/** A sub-agent's session's parent by its id, "<parent>.<n>" (store.agentId). */
-const up = (id: string) => /^(.+)\.[1-9]\d*$/.exec(id)?.[1];
+/** A sub-agent's session's parent by its id, "<parent>.<n>" (the one shape read, address.ts subOf). */
+const up = (id: string) => subOf(id)?.parent;
 
 /** What a row says of its sub-agent: a tool call runs; dund's row is busy or asking. */
 function workOf(it: BgItem): Work {

@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/iodesystems/dun/proto"
 )
 
 // A linked file chatted with as an artifact spawns a sub-agent owned by
@@ -34,11 +36,11 @@ func TestArtifactChatSpawnsSubagentOwnedByParent(t *testing.T) {
 	if chat.Agent != 1 {
 		t.Errorf("Agent %d, want 1", chat.Agent)
 	}
-	if chat.Session != ChildSessionID(parent, 1) || chat.Session != parent+".1" {
+	if chat.Session != proto.ChildSession(parent, 1) || chat.Session != parent+".1" {
 		t.Errorf("Session %q, want %q", chat.Session, parent+".1")
 	}
-	if p, n, ok := ParseChildID(chat.Session); !ok || p != parent || n != 1 {
-		t.Errorf("ParseChildID(%q) = %q, %d, %v; want %q, 1, true", chat.Session, p, n, ok, parent)
+	if p, n, ok := proto.ParseChildSession(chat.Session); !ok || p != parent || n != 1 {
+		t.Errorf("proto.ParseChildSession(%q) = %q, %d, %v; want %q, 1, true", chat.Session, p, n, ok, parent)
 	}
 	if chat.File != doc {
 		t.Errorf("File %q, want %q", chat.File, doc)

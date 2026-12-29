@@ -14,7 +14,6 @@ import type { Job } from "../session";
 import { oneLine, sessionSnippet } from "../sessions";
 import { plainCall, plainTitle } from "../tools/plain";
 import { favKey, type Favorite } from "./favorites";
-import { subParent } from "./tree";
 import { ACTIVE_DEFAULT, Tiers, type Sort } from "./tiers";
 
 export interface NavSession {
@@ -389,7 +388,7 @@ export function navModel(st: NavState, logged: Record<string, Logged[]> = {}, fa
     const titled = shortTitle(own, folder);
     const asked = own ? "" : askedOf(n.held ? n.s : undefined, n.l);
     const connected = n.held && n.s.connected;
-    const parent = n.l?.parent || subParent(n.s.id) || upOf(n.l);
+    const parent = upOf(n.l);
     return {
       ...n,
       ...(parent ? { parent } : {}),

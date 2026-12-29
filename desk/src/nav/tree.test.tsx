@@ -19,7 +19,7 @@ import { setFavoritesForTest } from "./favorites";
 import { navModel, type NavSession } from "./model";
 import { SideNav } from "./SideNav";
 import { resetTreesForTest } from "./TreeRows";
-import { dundIds, moveWord, sessionTree, stepActivity, subParent, treeCount, treeOpens, type TreeItem } from "./tree";
+import { dundIds, moveWord, sessionTree, stepActivity, treeCount, treeOpens, type TreeItem } from "./tree";
 import { PlansWin } from "../plans/PlansWin";
 import { resetPlansForTest, setPlansForTest, toPlan } from "../plans/plans";
 import { setLoggedForTest, type Logged } from "../recent";
@@ -107,13 +107,6 @@ describe("sessionTree", () => {
     expect(it.retargeted!.length).toBe(40);
     expect(sessionTree("hz", new Set(["d1"]), plans)[0].retargeted).toBeUndefined();
   });
-
-  it("reads a sub-agent's session id", () => {
-    expect(subParent("d1.2")).toBe("d1");
-    expect(subParent("20261217-010203.12")).toBe("20261217-010203");
-    expect(subParent("d1")).toBeUndefined();
-    expect(subParent("d1.0")).toBeUndefined();
-  });
 });
 
 describe("sub-agent rows", () => {
@@ -122,7 +115,7 @@ describe("sub-agent rows", () => {
   const st = { host: "hz", hosts: [], conns: {}, sessions: {}, wins: {}, layout: wm.empty };
 
   it("nest under their parent's in the side bar; a waiting one stays in Waiting on you", () => {
-    const m = navModel(st, { hz: [row("d1"), row("d1.1", { parent: "d1", title: "Hero copy" }), row("d1.2", { parent: "d1", activity: "waiting" }), row("x.1", { parent: "x" })] });
+    const m = navModel(st, { hz: [row("d1"), row("d1.1", { spawnedBy: "d1", title: "Hero copy" }), row("d1.2", { spawnedBy: "d1", activity: "waiting" }), row("x.1", { spawnedBy: "x" })] });
     expect(m.rest.map((n) => n.s.id)).toEqual(["d1", "x.1"]); // x is not listed: its sub-agent stays
     expect(m.waiting.map((n) => n.s.id)).toEqual(["d1.2"]);
     expect(m.subsOf["hz/dun/d1"].map((n) => [n.s.id, n.parent])).toEqual([["d1.1", "d1"]]);
@@ -141,8 +134,16 @@ describe("sub-agent rows", () => {
     expect(nestSubs(rows).map(({ l, sub }) => (sub ? "  " : "") + l.sessionId)).toEqual(["r1", "  k1", "  o1", "p1", "q1"]);
   });
 
+  // The side bar reads SpawnedBy alone (6a): an id's shape is the row
+  // loader's (model/asks.ts parentOf), never the side bar's.
+  it("nest by spawnedBy only, never by the id's shape", () => {
+    const m = navModel(st, { hz: [row("d1"), row("d1.3")] });
+    expect(m.rest.map((n) => n.s.id)).toEqual(["d1", "d1.3"]);
+    expect(m.subsOf["hz/dun/d1"]).toBeUndefined();
+  });
+
   it("follow their parent's in the session list", () => {
-    const rows = [row("d1.1", { parent: "d1" }), row("d2"), row("d1"), row("x.1", { parent: "x" })];
+    const rows = [row("d1.1", { spawnedBy: "d1" }), row("d2"), row("d1"), row("x.1", { spawnedBy: "x" })];
     expect(nestSubs(rows).map(({ l, sub }) => (sub ? "  " : "") + l.sessionId)).toEqual(["d2", "d1", "  d1.1", "x.1"]);
   });
 });
@@ -232,7 +233,7 @@ describe("the side bar's tree", () => {
 
   it("nests a sub-agent's session row in its parent's tree", () => {
     setPlansForTest("hz", { plans: [], asks: [] });
-    setLoggedForTest("hz", [{ host: "hz", agent: "dun", sessionId: "d1.4", parent: "d1", title: "Audit the old site", cwd: "/w/site", updated: new Date().toISOString(), size: 1, live: false, dund: true }]);
+    setLoggedForTest("hz", [{ host: "hz", agent: "dun", sessionId: "d1.4", spawnedBy: "d1", title: "Audit the old site", cwd: "/w/site", updated: new Date().toISOString(), size: 1, live: false, dund: true }]);
     act(() => root.render(<SideNav variant="rail" />));
     expect([...host.querySelectorAll('[data-sec="working"] .navSessItem')].map((e) => e.getAttribute("data-skey"))).toEqual([owner.key]);
     act(() => sessItem().querySelector<HTMLButtonElement>(".navTreeBtn")!.click());
@@ -250,7 +251,7 @@ describe("the side bar's tree", () => {
 // plan's own session; the sub-agent titled for the step works it.
 describe("a step whose sub-agent ended", () => {
   const title = "Hero copy for the landing page";
-  const sub: Logged = { host: "hz", agent: "dun", sessionId: "d1.2", parent: "d1", title, cwd: "/w/site", updated: new Date().toISOString(), size: 1, live: false, dund: true };
+  const sub: Logged = { host: "hz", agent: "dun", sessionId: "d1.2", spawnedBy: "d1", title, cwd: "/w/site", updated: new Date().toISOString(), size: 1, live: false, dund: true };
   beforeEach(() => {
     setPlansForTest("hz", { plans: [planRow("d1", [tr("2", title, { worker: "d1", status: "done", move: "" })], { steps: [{ id: "2", title, status: "done", needs: [] }] })], asks: [] });
     setLoggedForTest("hz", [sub]);

@@ -79,7 +79,7 @@ func TestUsageReadsSpendThroughTheModelsTree(t *testing.T) {
 	dir, day := spendTreeLedger(t)
 	s.UsageStatsDir = dir
 	put, _ := json.Marshal(proto.ModelInput{Sessions: []proto.ModelSession{
-		{ID: "ask1"}, {ID: "ask1.1", Parent: "ask1"}, {ID: "kid1", SpawnedBy: "ask1"}, {ID: "own1", SpawnedBy: proto.PlanOwnerOf},
+		{ID: "ask1"}, {ID: "ask1.1", SpawnedBy: "ask1"}, {ID: "kid1", SpawnedBy: "ask1"}, {ID: "own1", SpawnedBy: proto.PlanOwnerOf},
 	}})
 	s.model.mu.Lock()
 	s.model.lastPut = string(put)

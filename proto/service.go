@@ -1,6 +1,7 @@
 package proto
 
 import (
+	"encoding/json"
 	"sort"
 	"time"
 
@@ -449,19 +450,41 @@ type SessionSummary struct {
 	// nil when no client said (a session from before origins, or a
 	// headless one).
 	Origin *ClientState `json:"origin,omitempty"`
-	// SpawnedBy is who spawned the session to own a plan (dunctl plan
-	// spawn, /plan spawn): the spawning session's id, or PlanOwnerOf ("you")
-	// when the person did. "" for any other session.
+	// SpawnedBy is the session's one parent link (increment 6a): the
+	// session that started it, or PlanOwnerOf ("you") when the person
+	// spawned a plan owner. A plan owner's is its registry record's
+	// (dunctl plan spawn, /plan spawn); an in-process sub-agent's is the
+	// session whose engine hosts it, set by dund on its row. "" for a root.
+	// A row with a SpawnedBy is a child; nothing else says so.
 	SpawnedBy string `json:"spawned_by,omitempty"`
-	// Parent is the session a sub-agent's session is hosted by: its id is
-	// <parent>.<agent> (docs/sessions.md "Sub-agents are sessions"), its
-	// engine its parent's. "" for any other session. Title is its brief's
-	// first line, AgentState its state as its parent's agents event said
-	// it (running, waiting-job, waiting-on-ask, idle, stopped, dismissed).
-	Parent     string `json:"parent,omitempty"`
+	// Agent is an in-process sub-agent's number (its id is
+	// <SpawnedBy>.<Agent>, docs/sessions.md "Sub-agents are sessions"):
+	// its engine is its parent's. 0 for a session with an engine of its
+	// own. Title is its brief's first line, AgentState its state as its
+	// parent's agents event said it (running, waiting-job, waiting-on-ask,
+	// idle, stopped, dismissed). All three go with the in-process path (6g).
 	Agent      int    `json:"agent,omitempty"`
 	Title      string `json:"title,omitempty"`
 	AgentState string `json:"agent_state,omitempty"`
+	// OldParent is the wire's "parent", written for one release (through
+	// v0.27.x) for readers from before every row carried SpawnedBy:
+	// dun-acp's session list and Background, `dun sessions`, `dun
+	// transcripts` and the TUI's list (sesslist). They read a hosted
+	// sub-agent's parent there. Nothing in this build reads it.
+	OldParent string `json:"parent,omitempty"`
+}
+
+// UnmarshalJSON decodes a row through LoadChildRow: a row from an older
+// dund gets its SpawnedBy from its id.
+func (s *SessionSummary) UnmarshalJSON(b []byte) error {
+	type row SessionSummary
+	var r row
+	if err := json.Unmarshal(b, &r); err != nil {
+		return err
+	}
+	*s = SessionSummary(r)
+	LoadChildRow(s.ID, &s.SpawnedBy, &s.Agent)
+	return nil
 }
 
 // Session states (SessionSummary.State).

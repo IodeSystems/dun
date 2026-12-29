@@ -207,12 +207,11 @@ export function stepsOf(root: Node, tree: Node[], asks: PlanAsk[], nodeOf: (id: 
 }
 
 /**
- * The ask's children that no step names: each chat in its tree started by
- * another (spawned: a plan owner, or a subproject's session a chat started
- * with dun_subproject; docs/notes/stream-children.md, phase a) that no
- * step's items open. One line each in the ask's panel, opening its chat;
- * without it such a child would be in no list at all. Hosted sub-agents
- * are left to their steps and How it went, as before.
+ * The ask's children that no step names: each chat in its tree with a
+ * parent (its SpawnedBy: a plan owner, a sub-agent, a subproject's session
+ * a chat started with dun_subproject; docs/notes/stream-children.md, phase
+ * a) that no step's items open. One line each in the ask's panel, opening
+ * its chat; without it such a child would be in no list at all.
  */
 export function childrenOf(root: Node, tree: Node[], steps: StepView[]): Item[] {
   const named = new Set(steps.flatMap((s) => s.items.map((i) => i.node?.id).filter((id): id is string => !!id)));

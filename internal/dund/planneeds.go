@@ -162,5 +162,41 @@ func (s *Service) query(from *session, addr string) (proto.QueryResult, error) {
 		}
 		return plansvc.QueryAsk{}, false
 	}
-	return plansvc.Query(dundPlans{s}.PlansOf(from.owner), ask, a)
+	return plansvc.Query(dundPlans{s}.PlansOf(from.owner), ask, sessionTree{s, from.owner}, a)
+}
+
+// sessionTree is the session hierarchy a query reads (plansvc.QueryTree):
+// each session's SpawnedBy (session.spawner), a hosted sub-agent's too.
+// A legacy <parent>.<n> id is found as any is (Get, getHosted).
+type sessionTree struct {
+	s         *Service
+	principal string
+}
+
+func (t sessionTree) Up(id string) (string, bool) {
+	ses, err := t.s.Get(t.principal, id)
+	if err != nil {
+		return "", false
+	}
+	return ses.spawner(), true
+}
+
+// Kids are the sessions whose SpawnedBy is id, by registry session in id
+// order: the session itself, then the hosted rows its summary last took.
+func (t sessionTree) Kids(id string) []string {
+	var out []string
+	for _, ses := range t.s.all() {
+		if !ses.isMember(t.principal) {
+			continue
+		}
+		if ses.spawner() == id {
+			out = append(out, ses.id)
+		}
+		for _, k := range ses.lastKids() {
+			if k.SpawnedBy == id {
+				out = append(out, k.ID)
+			}
+		}
+	}
+	return out
 }

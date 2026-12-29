@@ -168,7 +168,7 @@ describe("the window's link", () => {
     hold(sess("d0"));
     setPlansForTest("hz", {
       plans: [{ session: "dd0", agent: "dun", sessionId: "d0", cwd: "/w/api", goal: "Write the parser", steps: [] }], // its plan's dund id: dd0
-      asks: [row("k1", "d0"), proposal("p2", "d0.2"), row("g3", "dd0.2.1"), row("x9", "d9"), liveQ("d0")],
+      asks: [row("k1", "d0"), proposal("p2", "d0.2"), row("g3", "dd0.4"), row("x9", "d9"), liveQ("d0")],
       askSteps: [{ id: "step:p#5", plan: "p", step: "5", title: "Name the flag", owner: "d0.3", state: "stopped", blocks: 1, parent: { agent: "dun", sessionId: "d0", cwd: "/w/api" } }],
     });
     act(() => root.render(<WaitingLink skey="hz/dun/d0" />));

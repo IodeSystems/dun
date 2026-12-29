@@ -70,10 +70,12 @@ func TestAsksAreRootSessionsWithTheirChains(t *testing.T) {
 	recs := Derive(dundIn(proto.ModelInput{Sessions: []proto.ModelSession{
 		row("r1", greet, func(r *proto.ModelSession) { r.Title, r.Prompt = "Fix the release", "fix the release for friday" }),
 		row("r1.2", greet, func(r *proto.ModelSession) {
-			r.Parent, r.Title, r.State, r.Runs = "r1", "Check the readme", proto.SessionBusy, true
+			r.SpawnedBy, r.Title, r.State, r.Runs = "r1", "Check the readme", proto.SessionBusy, true
 		}),
 		row("o1", site, func(r *proto.ModelSession) { r.SpawnedBy, r.Title = "r1", "Write the site notes" }),
-		row("r1.3", greet, func(r *proto.ModelSession) { r.Title = "a held sub-agent (no parent field)" }),
+		row("r1.3", greet, func(r *proto.ModelSession) {
+			r.Title = "a held sub-agent from an older source (no spawned_by): its id names its parent"
+		}),
 		row("r2", site, func(r *proto.ModelSession) { r.Title = "Tidy the site" }),
 	}}), Options{})
 	as := asks(t, recs)
@@ -91,8 +93,8 @@ func TestAsksAreRootSessionsWithTheirChains(t *testing.T) {
 	if fix.Light.Subs != proto.RunWorking {
 		t.Fatalf("a sub-agent runs: %+v", fix.Light)
 	}
-	if childParent("abc.4") != "abc" || childParent("abc") != "" {
-		t.Fatal("childParent")
+	if parentOf("abc.4", "") != "abc" || parentOf("abc", "") != "" || parentOf("abc.4", "o9") != "o9" || parentOf("o1", proto.PlanOwnerOf) != "" {
+		t.Fatal("parentOf")
 	}
 }
 
@@ -151,7 +153,7 @@ func TestAsksStateFromWhatExists(t *testing.T) {
 			row("e", greet, func(r *proto.ModelSession) { r.Title = "E" }),
 			row("f", greet, func(r *proto.ModelSession) { r.Title, r.Last = "F", "It is done." }),
 			row("g", greet, func(r *proto.ModelSession) { r.Title = "G" }),
-			row("g.1", site, func(r *proto.ModelSession) { r.Parent, r.State, r.Runs = "g", proto.SessionBusy, true }),
+			row("g.1", site, func(r *proto.ModelSession) { r.SpawnedBy, r.State, r.Runs = "g", proto.SessionBusy, true }),
 		},
 		Listing: proto.PlanListing{
 			Plans: []proto.OpenPlan{plan("a", greet, steps("done", "blocked"), nil), plan("b", greet, steps("done", "doing", "todo"), nil)},

@@ -115,7 +115,7 @@ export function askTree(a: Ask, asks: ReadonlyMap<string, Ask> = new Map()): Tre
     if (folder && t.startsWith(folder)) t = t.slice(folder.length).replace(/^[\s:·-]+/, "");
     const it: TreeItem = {
       key: "ask:node:" + c.id,
-      kind: c.row?.spawnedBy ? "stream" : "agent",
+      kind: "agent",
       host,
       title: threeWords(t),
       full: [folder, t].filter(Boolean).join(": ") || folderName(c.cwd) || "session",

@@ -2,7 +2,7 @@
 // record's parent, hosted or spawned, its ask's main chat first; found by
 // the chat's id, its id behind a rebuilt log, or "<agent>:<session>".
 import { describe, expect, it } from "vitest";
-import { chainOf } from "./chain";
+import { chainOf, kidsOf } from "./chain";
 import { applyAnswer, type Rec } from "./store";
 import { chatRec } from "./testrecs";
 
@@ -54,5 +54,24 @@ describe("a chat's chain up", () => {
   it("ends at a loop in the records", () => {
     const recs = recsOf([chatRec("a", "/w", { parent: { id: "b" } }), chatRec("b", "/w", { parent: { id: "a" } })]);
     expect(chainOf(recs, "dun", "a").map((u) => u.id)).toEqual(["b"]);
+  });
+
+  // The hierarchy from one parent field (6a): a grandchild's chain to its
+  // root; a coordinator's children counted, a spawned child and a legacy
+  // in-process child (an older host's record names no parent: its id does,
+  // through chatParent, the one loader).
+  it("reads a grandchild's chain and a coordinator's children, a legacy one's by its id", () => {
+    const recs = recsOf([
+      chatRec("c1", "/w", { title: "Coordinate" }),
+      chatRec("o1", "/w/api", { title: "Own the API", parent: { id: "c1" } }),
+      chatRec("g1", "/w/api", { title: "Write it", parent: { id: "o1" } }),
+      chatRec("c1.2", "/w", { title: "Check the readme" }),
+    ]);
+    expect(chainOf(recs, "dun", "g1").map((u) => u.id)).toEqual(["c1", "o1"]);
+    expect(chainOf(recs, "dun", "c1.2").map((u) => u.id)).toEqual(["c1"]);
+    expect(kidsOf(recs, "dun", "c1")).toBe(2);
+    expect(kidsOf(recs, "dun", "o1")).toBe(1);
+    expect(kidsOf(recs, "dun", "g1")).toBe(0);
+    expect(kidsOf(undefined, "dun", "c1")).toBe(0);
   });
 });

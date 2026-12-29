@@ -143,11 +143,13 @@ func TestDundSessions(t *testing.T) {
 	if r, _ := rowOf(a, "idle-1"); r.Status != "idle" || r.Source != "terminal" {
 		t.Errorf("idle: %+v", r)
 	}
-	if r, _ := rowOf(a, "saved-1"); r.Status != "saved" || r.Source != "dun" || len(r.Clients) != 0 || r.Parent != "" {
+	if r, _ := rowOf(a, "saved-1"); r.Status != "saved" || r.Source != "dun" || len(r.Clients) != 0 || r.SpawnedBy != "" {
 		t.Errorf("saved: %+v", r)
 	}
-	// A sub-agent's row says its parent, and its brief's first line is its title.
-	if r, _ := rowOf(a, "live-1.2"); r.Parent != "live-1" || r.Title != "Write the parser" {
+	// A sub-agent's row from an older dun ("parent", no spawned_by): the
+	// loader (proto.LoadChildRow) gives its SpawnedBy from its id, and its
+	// brief's first line is its title.
+	if r, _ := rowOf(a, "live-1.2"); r.SpawnedBy != "live-1" || r.Title != "Write the parser" {
 		t.Errorf("sub-agent: %+v", r)
 	}
 	// A plan owner's row says who spawned it, a dund row and a held one

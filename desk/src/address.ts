@@ -38,9 +38,10 @@ export function parseAddress(s: string): Address {
       if (k !== "depth" && k !== "depsDepth") throw new Error(`"${input}": query param "${k}": only depth and depsDepth`);
       if (seen.has(k)) throw new Error(`"${input}": query param ${k} twice`);
       seen.add(k);
-      if (!/^\d+$/.test(v) || Number(v) > MAX_DEPTH) throw new Error(`"${input}": ${k}=${v}: a number from 0 to ${MAX_DEPTH}`);
-      if (k === "depth") a.depth = Number(v);
-      else a.depsDepth = Number(v);
+      if (v !== "all" && (!/^\d+$/.test(v) || Number(v) > MAX_DEPTH)) throw new Error(`"${input}": ${k}=${v}: a number from 0 to ${MAX_DEPTH}, or all`);
+      const n = v === "all" ? MAX_DEPTH : Number(v); // all: every level there is, to the bound
+      if (k === "depth") a.depth = n;
+      else a.depsDepth = n;
     }
     rest = rest.slice(0, q);
   }
@@ -89,13 +90,20 @@ export function formatAddress(a: Address): string {
   if (a.step) s += "#" + a.step;
   if (a.host) s += "@" + a.host;
   const q: string[] = [];
-  if (a.depth > 0) q.push("depth=" + a.depth);
-  if (a.depsDepth > 0) q.push("depsDepth=" + a.depsDepth);
+  const level = (n: number) => (n === MAX_DEPTH ? "all" : String(n));
+  if (a.depth > 0) q.push("depth=" + level(a.depth));
+  if (a.depsDepth > 0) q.push("depsDepth=" + level(a.depsDepth));
   if (q.length) s += "?" + q.join("&");
   return s;
 }
 
-/** A sub-agent's session id, <parent>.<n>: its parent's id and its number. */
+/**
+ * The desk's one read of a session id's shape (increment 6a; Go's
+ * proto.ParseChildSession): an in-process sub-agent's id, <parent>.<n>,
+ * as its parent's id and its number. A row's parent is its SpawnedBy;
+ * this is for what only the id names, and for a record from an older host
+ * that names no parent for a sub-agent (model/asks.ts parentOf).
+ */
 export function subOf(id: string): { parent: string; sub: number } | undefined {
   const m = /^([^.#]+)\.([1-9]\d*)$/.exec(id);
   return m ? { parent: m[1], sub: Number(m[2]) } : undefined;

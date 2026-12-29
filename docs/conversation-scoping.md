@@ -51,7 +51,7 @@ or partition the rows below; nothing re-keys itself.
 | Journal | `<session>.journal.jsonl`, text under `<session>.journal/<n>.md`; folds under `<session>.folds/<key>.md` | `internal/harness/journal.go: JournalFile/JournalDir` |
 | Stats / tally | `<id>.stats.json` (cumulative usage, request-fold state, meter counts) | `cmd/dun/tally.go: statsPath`, seeded in `cmd/dun/main.go:1395` |
 | Spend ledger | machine-wide monthly files; each line carries `session` = session id and `turn` | `internal/spendmeter/ledger.go: Entry`, `SessionEntries(id)` |
-| Sub-agent transcripts | child id `<parent>.<n>`, file `<parent>.sub<n>.jsonl` beside the parent's | `internal/harness/childid.go: ChildSessionID, sessionFileName` |
+| Sub-agent transcripts | child id `<parent>.<n>`, file `<parent>.sub<n>.jsonl` beside the parent's | `proto/address.go: ChildSession, ParseChildSession`; `internal/harness/childid.go: sessionFileName` |
 | Context figure | in-memory `reqMeter.cur.Ctx` (`internal/harness/reqstats.go`); **not** reset by `Reset()` — the next request's `begin()` recomputes it from the (now empty) prompt estimate | `reqstats.go: begin/chunk/end`, `adjustCtx` only moves it on recap/compaction |
 | Asks | in-memory on the harness, cleared by `clearAsk`; the ask's plan node is dropped by the fold's reset | `fold.go: clearAsk`, `clearwork.go: ClearItems` |
 

@@ -5,6 +5,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/iodesystems/dun/proto"
 )
 
 // An artifact chat is a chat with a file linked from a chat in a parent
@@ -94,7 +96,7 @@ func (h *Harness) StartArtifactChat(file, message string) (ArtifactChat, error) 
 	}
 	for _, sa := range h.agentList() {
 		if sa.num > before {
-			return ArtifactChat{Parent: parent, Session: ChildSessionID(parent, sa.num), Agent: sa.num, File: resolved, Message: message}, nil
+			return ArtifactChat{Parent: parent, Session: proto.ChildSession(parent, sa.num), Agent: sa.num, File: resolved, Message: message}, nil
 		}
 	}
 	return ArtifactChat{}, fmt.Errorf("artifact chat: the sub-agent started but no child was recorded under %s", parent)

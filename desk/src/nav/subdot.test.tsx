@@ -69,8 +69,10 @@ const state = (s: Session) => {
 };
 
 describe("the side bar's sub-agents dot", () => {
-  // Depth 2 and 3: m1.1 (idle, so not listed) started m1.1.2, which started m1.1.2.1.
-  it("is none, pulsing, steady blue and pulsing blue from sub-agents at depth two and more, the main one idle", async () => {
+  // Depth 2: m1.1 (idle, so not listed) started m1.1.2 and m1.1.3. Each
+  // row's parent, then its parent's id read by the one shape read
+  // (address.ts subOf, one level: <parent>.<n>).
+  it("is none, pulsing, steady blue and pulsing blue from sub-agents at depth two, the main one idle", async () => {
     const s = main();
     act(() => root.render(<SideNav variant="rail" />));
     await flush();
@@ -83,11 +85,11 @@ describe("the side bar's sub-agents dot", () => {
     };
     expect(await at([])).toBe("none");
     expect(await at([sub("m1.1.2", "busy")])).toBe("amber pulsing");
-    expect(await at([sub("m1.1.2.1", "asking")])).toBe("blue steady");
-    expect(await at([sub("m1.1.2", "busy"), sub("m1.1.2.1", "asking")])).toBe("blue pulsing");
+    expect(await at([sub("m1.1.3", "asking")])).toBe("blue steady");
+    expect(await at([sub("m1.1.2", "busy"), sub("m1.1.3", "asking")])).toBe("blue pulsing");
     expect(await at([sub("m2.1", "busy"), sub("m1x.1", "asking")])).toBe("none"); // another session's, and one whose id only starts alike
     expect(icon(s).closest("button")!.getAttribute("title")).not.toContain("sub-agent");
-    await at([sub("m1.1.2.1", "asking")]);
+    await at([sub("m1.1.3", "asking")]);
     expect(icon(s).closest("button")!.getAttribute("title")).toContain("a sub-agent waits on you");
   });
 

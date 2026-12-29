@@ -14,6 +14,8 @@ import (
 	"github.com/iodesystems/agentkit/taskgraph"
 	"github.com/iodesystems/dun/internal/mcpserver"
 	"github.com/iodesystems/std/testwait"
+
+	"github.com/iodesystems/dun/proto"
 )
 
 // A sub-agent is a hosted session (childid.go; docs/sessions.md "Sub-agents
@@ -105,7 +107,7 @@ func startHosted(t *testing.T, ws, sessionFile string, runners map[string]*scrip
 }
 
 func TestChildID_Address(t *testing.T) {
-	if got := ChildSessionID("20261217-010203", 5); got != "20261217-010203.5" {
+	if got := proto.ChildSession("20261217-010203", 5); got != "20261217-010203.5" {
 		t.Errorf("ChildSessionID = %q", got)
 	}
 	for _, c := range []struct {
@@ -123,9 +125,9 @@ func TestChildID_Address(t *testing.T) {
 		{"20261217-010203#5", "", 0, false},    // the old alias is the address parser's
 		{"20261217-010203.sub5", "", 0, false}, // the file's name, not the id
 	} {
-		p, n, ok := ParseChildID(c.id)
+		p, n, ok := proto.ParseChildSession(c.id)
 		if p != c.parent || n != c.n || ok != c.ok {
-			t.Errorf("ParseChildID(%q) = %q %d %v, want %q %d %v", c.id, p, n, ok, c.parent, c.n, c.ok)
+			t.Errorf("proto.ParseChildSession(%q) = %q %d %v, want %q %d %v", c.id, p, n, ok, c.parent, c.n, c.ok)
 		}
 	}
 	// A child's transcript is the file children have always had.

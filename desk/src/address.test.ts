@@ -37,7 +37,10 @@ describe("proseAddress", () => {
   });
 });
 
-it("subOf", () => {
+it("subOf, the one shape read", () => {
   expect(subOf("3.5")).toEqual({ parent: "3", sub: 5 });
+  expect(subOf("20261217-010203.12")).toEqual({ parent: "20261217-010203", sub: 12 });
   expect(subOf("3")).toBeUndefined();
+  expect(subOf("d1.0")).toBeUndefined();
+  expect(subOf("x.1.2")).toBeUndefined();
 });

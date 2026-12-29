@@ -489,7 +489,7 @@ dunctl loop [ls] | next <interval> [--reason "…"] | stop [--reason "…"]   (t
 dunctl session [show] | parent   (this session's facts; a sub-agent's parent and step)
 dunctl sessions                  (the user's other live root sessions under dund; read only)
 dunctl msg <address> "<words>"   (a message to any agent: a session, a sub-agent <session>.<n>, your parent; Messages below)
-dunctl q '<address>' [--json]    (what an address reaches: ?depth=N containment, &depsDepth=N needs; read only)
+dunctl q '<address>' [--json]    (what an address reaches: its chain up first; ?depth=N|all containment, children included; &depsDepth=N|all needs; read only)
 dunctl memory search "<query>" | add "<note>" [--question "…"] [--kind memory|strategy|constraint] [--name …] [--tags a,b] [--scope session|project|global] | rm <id> --why "…" --source user|code
 dunctl search "<query>" [--in code,docs,memory,sessions] [--limit N] [--path <glob>]   (root and child; ranked hits: file:lines, symbol, score, 3 snippet lines)
 dunctl ask "<question>" --option A [--detail "<tradeoff>"] --option B [--detail …] --recommend A [--multi] [--closed] [--timeout 5m]   (root: the user; a child, or a plan owner a session spawned: its parent)
@@ -778,11 +778,16 @@ different than agents here". Read only (`sessionctl.go`):
 - `dunctl q '<address>'`: what the address reaches (docs/notes/
   coordinators-and-asks.md "The address"; peer op `query`,
   `plansvc.Query`). dund scans the person's plans (`PlansOf`) and asks.
-  `?depth=N` follows containment N levels: an ask's steps, a session's
-  plan's steps, a delegated step's owner's plan's steps. `&depsDepth=N`
-  follows needs N levels from each node reached. One line per node
-  (address · state · title), then one per edge; `--json` gives
-  `{address, nodes, edges}`. Any session, a sub-agent's too.
+  A session's address (a step's: its plan's session) prints its chain
+  first, always: `up: <parent> › … › <root> › you`, from each session's
+  `spawned_by` (increment 6a). `?depth=N` follows containment N levels
+  (`all`: every level, to the bound, 16): an ask's steps, a session's
+  plan's steps and its children (sessions whose `spawned_by` it is,
+  in-process sub-agents included), a delegated step's owner's plan's
+  steps. A session with no plan is a node too. `&depsDepth=N` follows
+  needs N levels from each node reached. One line per node (address ·
+  state · title), then one per edge; `--json` gives `{address, chain,
+  nodes, edges}`. Any session, a sub-agent's too.
 
 Without dund there is no name, state or session list. None of it is in
 the system prompt; `dunctl --help` lists it.
@@ -1236,6 +1241,15 @@ coordinators-and-asks.md "The address"), so `3.5@hz` is session 3's
 sub-agent 5 on hz. `#` is a step: `S#5` is step 5 of S's plan, never
 sub-agent 5 (the old `<owner>#<n>` alias is no longer read).
 
+- **Its parent is its row's `spawned_by`** (increment 6a), as a plan
+  owner's is: one parent field. dund sets it on the row from the session
+  whose engine hosts it (it keeps no registry record for one); `agent` is
+  its number and says only that its engine is its parent's. The id's
+  shape is read in one function, `proto.ParseChildSession` (the desk's
+  `address.ts subOf`): for the hosted path's routing and transcript file,
+  and for a row from an older build that names no `spawned_by` for a
+  sub-agent (`proto.LoadChildRow`). Rows keep `parent` written through
+  v0.27.x for older readers.
 - **Hosted, not a process.** It stays a harness in its parent's engine,
   on its parent's MCP servers, tree and client, and gains the session's
   ends: its events go out on the parent's stdio tagged with its id, dund
@@ -1245,7 +1259,7 @@ sub-agent 5 (the old `<owner>#<n>` alias is no longer read).
   restarts it in its conversation; its session's stop is an interrupt.
 - **What it has.** Its id, its history and reload (its transcript is the
   file children always had, `S.sub<n>.jsonl`, so a child from before this
-  is a session too), its list row under its parent (`parent`, `agent`,
+  is a session too), its list row under its parent (`spawned_by`, `agent`,
   `title`, `agent_state` on the summary), its own asks and approvals
   (asked in its session, answered there), fork (a copy of its
   transcript, as any session's), and the tracked listing names it as a

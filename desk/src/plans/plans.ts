@@ -20,6 +20,7 @@
 // permission or a form) is answered with the request's result.
 
 import { useEffect, useSyncExternalStore } from "react";
+import { subOf } from "../address";
 import { folderName, hostPath, sessionKey, setPlanTitle } from "../hosts";
 import { gwFetch } from "../net";
 import { GqlError, gql, long, orOld, toLong } from "../gql/client";
@@ -195,7 +196,10 @@ export function stepWorker(p: Pick<Plan, "session" | "tracked">, s: { id?: strin
   if (owner !== p.session) return owner;
   const t = s.id ? p.tracked?.find((x) => x.step === s.id)?.worker : undefined;
   if (t && t !== p.session) return t;
-  const num = (id: string) => (id.startsWith(p.session + ".") && /^[1-9]\d*$/.test(id.slice(p.session.length + 1)) ? Number(id.slice(p.session.length + 1)) : 0);
+  const num = (id: string) => {
+    const sub = subOf(id);
+    return sub?.parent === p.session ? sub.sub : 0;
+  };
   let best: SubTitle | undefined;
   for (const x of subs) if (num(x.id) && titledFor(s, x.title) && (!best || num(x.id) > num(best.id))) best = x;
   return best?.id ?? p.session;

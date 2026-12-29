@@ -76,7 +76,7 @@ func (s *Service) peerOp(from *session, eng Engine, req proto.PeerRequest) proto
 	case "msg":
 		sender := from.id
 		if req.Agent > 0 { // one of its sub-agents: its own session's address
-			sender = harness.ChildSessionID(from.id, req.Agent)
+			sender = proto.ChildSession(from.id, req.Agent)
 		} else if out, ok, err := s.askNamed(from, req.To, req.Text); ok { // a reply naming ask:<id> answers it
 			if err != nil {
 				rep.Error = err.Error()

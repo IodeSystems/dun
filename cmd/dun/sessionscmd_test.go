@@ -373,7 +373,7 @@ func TestSessions_Footer(t *testing.T) {
 			{ID: "20261125-090000", Workspace: other, Running: true, State: proto.SessionBusy},
 			{ID: "20261125-080000", Workspace: other, Running: true, State: proto.SessionIdle},
 			{ID: "20261125-070000", Workspace: other},
-			{ID: "20261125-090000-sub2", Workspace: other, Running: true, Parent: "20261125-090000"},
+			{ID: "20261125-090000-sub2", Workspace: other, Running: true, SpawnedBy: "20261125-090000", Agent: 2},
 		}, nil
 	}
 	last := func(o sessionsOpts) string {

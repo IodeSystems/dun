@@ -79,14 +79,14 @@ describe("askTree", () => {
     ]);
   });
 
-  it("opens whoever runs a step, else its place in the plan; a stream its own chat", () => {
+  it("opens whoever runs a step, else its place in the plan; a child its own chat", () => {
     const t = askTree(s1, byChat);
     expect(t[0].worker).toBe("s1.1");
     expect(t[1].worker).toBeUndefined();
     expect([t[1].plan, t[1].step]).toEqual(["s1", "2"]);
     expect(t[2].worker).toBe("s7");
     expect(t[4].worker).toBe("s9");
-    expect(t[4].kind).toBe("stream");
+    expect(t[4].kind).toBe("agent"); // one kind: a row with a parent is a child (6a)
   });
 
   it("says how a closed step ended and what it wrote, and keeps a running step's clock", () => {
@@ -312,7 +312,7 @@ describe("the side bar's ask trees", () => {
 describe("a step its own stream works", () => {
   it("leaves the folder to the stream's row under it, so the step's title has the room; its label still says whose", async () => {
     const { TreeList, toggleTree } = await import("./TreeRows");
-    const stream: TreeItem = { key: "st", kind: "stream", host: H, title: "Fix the signup", full: "Fix the signup", folder: "fix-signup", children: [] };
+    const stream: TreeItem = { key: "st", kind: "agent", host: H, title: "Fix the signup", full: "Fix the signup", folder: "fix-signup", children: [] };
     const step: TreeItem = { key: "s1", kind: "step", host: H, title: "Fix signup in", full: "Fix signup in the api", status: "doing", folder: "fix-signup", children: [stream] };
     const other: TreeItem = { key: "s2", kind: "step", host: H, title: "Update the docs", full: "Update the docs", status: "doing", folder: "docs", children: [] };
     act(() => toggleTree("t"));

@@ -209,10 +209,10 @@ func (r Record) Plan() (*PlanBody, error)             { return decodeBody[PlanBo
 func (r Record) Question() (*Question, error)         { return decodeBody[Question](r) }
 
 // Chat is a conversation with one agent (the Chat primitive): a session.
-// Its id is the session's id on its host. Parent is the chat that runs it
-// (a hosted sub-agent's, or a plan owner's spawner): the chats with no
-// parent are the asks. Open is how the gateway opens it (its agent and its
-// session id there, when not the record's id).
+// Its id is the session's id on its host. Parent is the chat that started
+// it (its row's SpawnedBy): the chats with no parent are the asks. Open is
+// how the gateway opens it (its agent and its session id there, when not
+// the record's id).
 type Chat struct {
 	Title  string `json:"title,omitempty"`
 	Words  string `json:"words,omitempty"` // its first message's start
@@ -221,7 +221,10 @@ type Chat struct {
 	Agent  string `json:"agent,omitempty"`
 	OpenID string `json:"open_id,omitempty"`
 	Parent *Ref   `json:"parent,omitempty"`
-	// Spawned: Parent spawned it to own a plan (not a hosted sub-agent).
+	// Spawned: it has an engine of its own (not an in-process sub-agent).
+	// Written for one release (through v0.27.x) for desks older than this
+	// build, which tell a sub-agent from a plan owner by it
+	// (model/asks.ts rowOf). This build's desk reads Parent alone.
 	Spawned bool `json:"spawned,omitempty"`
 	// Plan is its plan artifact's id ("" none).
 	Plan  string `json:"plan,omitempty"`
@@ -618,15 +621,17 @@ type ModelSession struct {
 	Activity string `json:"activity,omitempty"` // the side bar's (waiting, working, done, stopped, …)
 	// Attached: this source (the gateway) has the session attached, and
 	// Cost, Line, Activity and Next are its current ones (Chat.Attached).
-	Attached   bool        `json:"attached,omitempty"`
-	Cost       *ChatCost   `json:"cost,omitempty"`
-	Line       string      `json:"line,omitempty"`
-	Next       *Firing     `json:"next,omitempty"`
-	AgentState string      `json:"agent_state,omitempty"` // a hosted sub-agent's, as its parent said it
-	Parent     string      `json:"parent,omitempty"`
-	SpawnedBy  string      `json:"spawned_by,omitempty"`
-	Updated    time.Time   `json:"updated,omitzero"`
-	Archived   *ChatClosed `json:"archived,omitempty"`
+	Attached   bool      `json:"attached,omitempty"`
+	Cost       *ChatCost `json:"cost,omitempty"`
+	Line       string    `json:"line,omitempty"`
+	Next       *Firing   `json:"next,omitempty"`
+	AgentState string    `json:"agent_state,omitempty"` // a hosted sub-agent's, as its parent said it
+	// SpawnedBy is the row's parent (SessionSummary.SpawnedBy), a hosted
+	// sub-agent's too. A source older than it names a hosted one's only by
+	// its id: hostmodel reads that through proto.ParseChildSession.
+	SpawnedBy string      `json:"spawned_by,omitempty"`
+	Updated   time.Time   `json:"updated,omitzero"`
+	Archived  *ChatClosed `json:"archived,omitempty"`
 	// Listed: not one of the host's asks (an agent's own list, a review).
 	Listed bool `json:"listed,omitempty"`
 	// FactsOnly: this source names the session only for the side bar's

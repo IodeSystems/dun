@@ -2251,9 +2251,9 @@ function agentSession(host: string, id: string): { agent: string; sessionId: str
   return s && { agent: s.agent, sessionId: s.id, cwd: s.cwd };
 }
 
-/** The sub-agents of dund session `session` on host, as its host lists them (recent.ts Logged.parent): plans.ts stepWorker's subs. */
+/** The children of dund session `session` on host, as its host lists them (recent.ts Logged.spawnedBy): plans.ts stepWorker's subs. */
 export function subAgentsOf(host: string, session: string): SubTitle[] {
-  return (loggedNow()[host] ?? []).filter((l) => l.parent === session).map((l) => ({ id: l.sessionId, title: l.title }));
+  return (loggedNow()[host] ?? []).filter((l) => l.spawnedBy === session).map((l) => ({ id: l.sessionId, title: l.title }));
 }
 
 /**

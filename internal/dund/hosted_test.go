@@ -36,8 +36,18 @@ func TestHosted_ListLogAndCommands(t *testing.T) {
 			row = r
 		}
 	}
-	if row.Parent != id || row.Agent != 2 || row.Title != "fix the build" || !row.Running || row.State != proto.SessionBusy {
+	// Its row carries the one parent link, SpawnedBy, and "parent" for
+	// readers older than it (OldParent, one release).
+	if row.SpawnedBy != id || row.OldParent != id || row.Agent != 2 || row.Title != "fix the build" || !row.Running || row.State != proto.SessionBusy {
 		t.Errorf("the sub-agent's row: %+v", row)
+	}
+	// parentOf reads the session's SpawnedBy, never the id's shape: an id
+	// shaped as a sub-agent's that dund never made has no parent.
+	if got := svc.parentOf(child); got != id {
+		t.Errorf("parentOf(%s) = %q, want %q", child, got, id)
+	}
+	if got := svc.parentOf(id + ".9"); got != "" {
+		t.Errorf("parentOf(%s.9) = %q: read from the id's shape", id, got)
 	}
 
 	// Its own session: a message to it goes to its parent's engine, tagged
@@ -124,7 +134,7 @@ func TestHosted_RowNamesItsStep(t *testing.T) {
 		}
 		return false
 	})
-	if row.Title != "Write the parser" || row.Parent != id || row.State != proto.SessionBusy {
+	if row.Title != "Write the parser" || row.SpawnedBy != id || row.State != proto.SessionBusy {
 		t.Errorf("the step's sub-agent's row: %+v", row)
 	}
 }
@@ -167,7 +177,7 @@ func TestHosted_RowSaysItsFolder(t *testing.T) {
 		}
 		return row.ID != ""
 	})
-	if row.Workspace != "/srv/site" || row.Parent != id || parent.Workspace != ws {
+	if row.Workspace != "/srv/site" || row.SpawnedBy != id || parent.Workspace != ws {
 		t.Errorf("the sub-agent's row: %+v; its parent's workspace %q", row, parent.Workspace)
 	}
 }

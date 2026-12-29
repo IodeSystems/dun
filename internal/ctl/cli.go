@@ -326,10 +326,11 @@ var Verbs = []Verb{
 	{Group: "session", Name: "show", Default: true, Method: "session.show", Help: "This session: id, name, workspace, profile, model, state, task; a sub-agent's parent and step; background jobs. Also: dunctl session."},
 	{Group: "session", Name: "parent", Method: "session.parent", Help: "A sub-agent's parent: the session that started it, its task and state, and the plan step this sub-agent works."},
 	{Name: "q", Method: "q", Help: "What an address reaches, read only: a session (<id>), a step of its plan (<id>#<step>), an ask (ask:ya3, ask:pa67). " +
-		"?depth=N follows containment N levels (an ask's steps, a session's plan's steps, a delegated step's owner's steps); &depsDepth=N follows needs N levels from each. " +
+		"A session's chain up to its root and the person comes first (up: <parent> › … › you). " +
+		"?depth=N|all follows containment N levels (an ask's steps, a session's plan's steps and its children, a delegated step's owner's steps); &depsDepth=N|all follows needs N levels from each. " +
 		"One line per node (address · state · title), then one per edge (contains, needs).",
-		Params: Schema{{Name: "address", Type: "string", Desc: "the address, with its query: [ask:]<id>[#<step>][?depth=N&depsDepth=N]", Required: true, Pos: true, Show: "'<address>'"},
-			{Name: "json", Type: "boolean", Desc: "the answer as JSON: address, nodes, edges", Show: ""}},
+		Params: Schema{{Name: "address", Type: "string", Desc: "the address, with its query: [ask:]<id>[#<step>][?depth=N|all&depsDepth=N|all]", Required: true, Pos: true, Show: "'<address>'"},
+			{Name: "json", Type: "boolean", Desc: "the answer as JSON: address, chain, nodes, edges", Show: ""}},
 		Example: "dunctl q 'ask:ya3?depth=2&depsDepth=2'"},
 	{Name: "msg", Method: "msg", Help: "Send a message to any agent of the person's: a session, another coordinator, your parent, your sub-agent, a sibling's or a cousin's; your sub-agents' addresses are in their notices. " +
 		"A message is not a change: the receiver decides what to do. It is told who sent it and how to reply (dunctl msg <your address>); an idle one is woken, one whose session is not running is started for it. " +

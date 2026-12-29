@@ -155,9 +155,9 @@ func (s *Server) spendTree(ctx context.Context) harness.SpendTree {
 	}
 	tree := harness.SpendTree{}
 	for _, ms := range in.Sessions {
-		up := ms.Parent
-		if up == "" && ms.SpawnedBy != proto.PlanOwnerOf {
-			up = ms.SpawnedBy
+		up := ms.SpawnedBy
+		if up == proto.PlanOwnerOf {
+			up = ""
 		}
 		if ms.ID != "" && up != "" {
 			tree[ms.ID] = up

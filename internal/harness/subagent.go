@@ -27,6 +27,8 @@ import (
 	"github.com/iodesystems/dun/internal/heartbeat"
 	"github.com/iodesystems/dun/internal/sandbox"
 	"github.com/iodesystems/dun/internal/textfmt"
+
+	"github.com/iodesystems/dun/proto"
 )
 
 // Sub-agents — spending someone else's context.
@@ -779,7 +781,7 @@ func childConfig(parent *Harness, num int, cc childRun, iso isolation) Config {
 	cfg.Host = nil
 	if host != nil {
 		if pid := parent.SessionID(); pid != "" {
-			host.Wire(ChildSessionID(pid, num), &cfg)
+			host.Wire(proto.ChildSession(pid, num), &cfg)
 		}
 	}
 	if cc.step != nil {

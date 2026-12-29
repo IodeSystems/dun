@@ -51,15 +51,18 @@ type Row struct {
 	// Origin is the client the session started from, as dund keeps it
 	// (proto.SessionSummary.Origin); nil when dund does not know.
 	Origin *proto.ClientState `json:"origin,omitempty"`
-	// Parent is the session a sub-agent's session is hosted by, and Title
-	// its brief's first line (proto.SessionSummary.Parent, Title): the
-	// desk nests the row under its parent's. "" for any other session.
-	Parent string `json:"parent,omitempty"`
-	Title  string `json:"title,omitempty"`
-	// SpawnedBy is who spawned the session to own a plan
-	// (proto.SessionSummary.SpawnedBy): a session's id, or "you". The
-	// desk's Asks view puts the owner under the ask that spawned it.
+	// SpawnedBy is the session's parent, its one link
+	// (proto.SessionSummary.SpawnedBy): a session's id, or "you" for a
+	// plan owner the person spawned. Agent is an in-process sub-agent's
+	// number (its engine is its parent's), Title its brief's first line.
 	SpawnedBy string `json:"spawned_by,omitempty"`
+	Agent     int    `json:"agent,omitempty"`
+	Title     string `json:"title,omitempty"`
+	// OldParent is "parent", written for one release (through v0.27.x)
+	// for a dun-acp older than SpawnedBy on every row, which reads a
+	// hosted sub-agent's parent there (dundsessions.go dunSessionRow).
+	// Nothing in this build reads it.
+	OldParent string `json:"parent,omitempty"`
 }
 
 // Live fills r's live columns from dund's summary of the session.
@@ -72,7 +75,10 @@ func (r *Row) Live(s proto.SessionSummary, now time.Time) {
 	}
 	r.Spinning = s.Spinning(now)
 	r.Origin = s.Origin
-	r.Parent, r.Title, r.SpawnedBy = s.Parent, s.Title, s.SpawnedBy
+	r.SpawnedBy, r.Agent, r.Title, r.OldParent = s.SpawnedBy, s.Agent, s.Title, ""
+	if s.Agent > 0 {
+		r.OldParent = s.SpawnedBy
+	}
 }
 
 // Chat is one chat recorded under a session: a sub-agent's session
@@ -102,8 +108,9 @@ type SessionChats struct {
 }
 
 // SessionsWithChats records rows as sessions with their chats: every
-// row with no parent is a session, every row with a parent is a chat
-// under that parent's session, in the order the rows are given. A
+// row that is no in-process sub-agent (Agent 0) is a session, every
+// sub-agent's row a chat under its parent's (SpawnedBy) session, in the
+// order the rows are given. A
 // child row whose brief is an artifact chat (harness.ArtifactBriefPrefix,
 // its Title) records both roles: the sub-agent, then the artifact chat
 // it hosts, bound to the file the brief names. A row with no parent —
@@ -113,7 +120,7 @@ func SessionsWithChats(rows []Row) []SessionChats {
 	var out []SessionChats
 	at := map[string]int{} // session id -> index in out
 	for _, r := range rows {
-		if r.Parent == "" {
+		if r.Agent == 0 {
 			if i, ok := at[r.ID]; ok {
 				out[i].Session = r // fill a placeholder made for its children
 				continue
@@ -122,17 +129,16 @@ func SessionsWithChats(rows []Row) []SessionChats {
 			out = append(out, SessionChats{Session: r})
 			continue
 		}
-		i, ok := at[r.Parent]
+		i, ok := at[r.SpawnedBy]
 		if !ok {
 			i = len(out)
-			at[r.Parent] = i
-			out = append(out, SessionChats{Session: Row{ID: r.Parent}})
+			at[r.SpawnedBy] = i
+			out = append(out, SessionChats{Session: Row{ID: r.SpawnedBy}})
 		}
-		_, n, _ := harness.ParseChildID(r.ID)
-		c := Chat{ID: r.ID, Parent: r.Parent, Agent: n, Title: r.Title}
+		c := Chat{ID: r.ID, Parent: r.SpawnedBy, Agent: r.Agent, Title: r.Title}
 		if file, ok := artifactFile(r.Title); ok {
 			out[i].Chat = append(out[i].Chat, c)
-			out[i].Chat = append(out[i].Chat, Chat{ID: r.ID, Parent: r.ID, Agent: n, Title: r.Title, File: file, Artifact: true})
+			out[i].Chat = append(out[i].Chat, Chat{ID: r.ID, Parent: r.ID, Agent: r.Agent, Title: r.Title, File: file, Artifact: true})
 			continue
 		}
 		out[i].Chat = append(out[i].Chat, c)

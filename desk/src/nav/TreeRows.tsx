@@ -136,9 +136,9 @@ function TreeRow({ it, depth, onOpen }: { it: TreeItem; depth: number; onOpen: (
   const go = treeOpens(it);
   const tkey = "item:" + it.host + "\n" + it.key;
   const whose = !go ? "" : "agent" in go ? (it.kind !== "step" ? "opens its chat" : "opens the chat of whoever works it") : "opens its place in the plan";
-  const kindWord = it.kind === "agent" ? "sub-agent" : it.kind === "stream" ? "" : it.status;
-  // A step its own stream works: the stream's row under it names the folder, so the step's title gets the room (the tip still says whose).
-  const folder = it.folder && !(it.kind === "step" && it.children.some((c) => c.kind === "stream" && c.folder === it.folder)) ? it.folder : "";
+  const kindWord = it.kind === "step" ? it.status : ""; // a child's row says no kind: one agent kind (6a)
+  // A step its own child works in another folder: the child's row under it names the folder, so the step's title gets the room (the tip still says whose).
+  const folder = it.folder && !(it.kind === "step" && it.children.some((c) => c.kind === "agent" && c.folder === it.folder)) ? it.folder : "";
   const tip = [it.folder && it.kind === "step" ? it.full + " · by " + it.folder : it.full, it.was && "was " + it.was, kindWord, ...(it.about ?? []), word && moveTips[word], box?.text, it.retargeted && "retargeted from " + it.retargeted, whose].filter(Boolean).join(" · ");
   return (
     <li className="navTreeItem" style={{ ["--depth" as string]: depth }}>

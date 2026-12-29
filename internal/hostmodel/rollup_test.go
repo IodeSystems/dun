@@ -142,7 +142,7 @@ func TestAChildWithNoPlanIsOpenUntilItsOutcomeIsTold(t *testing.T) {
 func TestAHostedSubAgentIsTheAsksOwnSteps(t *testing.T) {
 	// r1.1, hosted, idle with a plan open: its work is r1's steps, which
 	// are done: not counted, the ask is Done (as before).
-	v := rollup(t, []proto.ModelSession{row("r1.1", api, func(r *proto.ModelSession) { r.Parent = "r1" })},
+	v := rollup(t, []proto.ModelSession{row("r1.1", api, func(r *proto.ModelSession) { r.SpawnedBy = "r1" })},
 		[]proto.OpenPlan{plan("r1.1", api, steps("todo"), nil)})
 	if v.State != proto.AskDone {
 		t.Fatalf("%+v", v)

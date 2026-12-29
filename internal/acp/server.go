@@ -264,7 +264,7 @@ func (a *Agent) LoadSession(ctx context.Context, p sdk.LoadSessionRequest) (sdk.
 // hosts it and takes no controls (cmd/dun childhost.go), so it would only
 // run out the bounds.
 func waitsForEngine(id string) bool {
-	_, _, child := harness.ParseChildID(id)
+	_, _, child := proto.ParseChildSession(id)
 	return !child
 }
 

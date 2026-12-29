@@ -292,7 +292,7 @@ func (c *childHost) command(h *harness.Harness, id string, n int, typ string, ms
 		// A /plan change (approve, tell, clear, mode, summary, …) is the
 		// parent's: the child's session shows its own plan, it does not
 		// mutate the parent's. Decline, as for any other parent command.
-		parent, _, _ := harness.ParseChildID(id)
+		parent, _, _ := proto.ParseChildSession(id)
 		k.em.emit(&proto.Error{Error: "/plan " + action + " is its parent session's (" + parent + "): a sub-agent's session only shows its own plan"})
 		return
 	}
@@ -310,7 +310,7 @@ func (c *childHost) command(h *harness.Harness, id string, n int, typ string, ms
 	case "answer":
 		k.answers.answer(a)
 	default:
-		parent, _, _ := harness.ParseChildID(id)
+		parent, _, _ := proto.ParseChildSession(id)
 		k.em.emit(&proto.Error{Error: "a sub-agent's session takes messages, interrupts and answers; " + typ + " is its parent session's (" + parent + ")"})
 	}
 }

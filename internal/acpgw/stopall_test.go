@@ -165,12 +165,4 @@ func TestStopAllLine(t *testing.T) {
 	if got := r.line(); got != "Stopped: the turn and 3 commands. Not ended: job #2 has not exited yet." {
 		t.Errorf("line %q", got)
 	}
-	if p, n, ok := childOf("2026-1.3"); !ok || p != "2026-1" || n != 3 {
-		t.Errorf("childOf %q %d %v", p, n, ok)
-	}
-	for _, id := range []string{"s1", "a.b", "a.0", "x.1.2", "dun#3.5"} {
-		if _, _, ok := childOf(id); ok {
-			t.Errorf("childOf(%q): a sub-agent", id)
-		}
-	}
 }

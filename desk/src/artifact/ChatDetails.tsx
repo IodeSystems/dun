@@ -28,7 +28,8 @@ import { activityWords } from "../nav/asktree";
 import { addFavorite, isFavorite, loadFavorites, removeFavorite, useFavorites } from "../nav/favorites";
 import { navModel, navName, type NavSession } from "../nav/model";
 import { openNav } from "../nav/SideNav";
-import { dundIds, subParent } from "../nav/tree";
+import { dundIds } from "../nav/tree";
+import { subOf } from "../address";
 import { loadPinned, togglePin, usePinned, isPinned } from "../pinned";
 import { openWaiting, useChatNeeds } from "../plans/ChatAsks";
 import { usePlans } from "../plans/plans";
@@ -288,7 +289,7 @@ function Options({ skey, phone, onDone }: { skey: string; phone?: boolean; onDon
   const [renaming, setRenaming] = useState(false);
   const [name, setName] = useState("");
   const [err, setErr] = useState("");
-  const parentPins = usePinned(up.length || (s && subParent(s.id)) ? favSection(parentKeyOf(s!, up)) : "");
+  const parentPins = usePinned(up.length || (s && subOf(s.id)) ? favSection(parentKeyOf(s!, up)) : "");
   if (!s) return null;
   const pinned = isFavorite(skey, favs);
   const parent = up.length ? up[up.length - 1] : undefined;
@@ -374,7 +375,7 @@ function Options({ skey, phone, onDone }: { skey: string; phone?: boolean; onDon
 function parentKeyOf(s: { host: string; agent: string; id: string }, up: { agent: string; sessionId: string }[]): string {
   const u = up[up.length - 1];
   if (u) return sessionKey(s.host, u.agent, u.sessionId);
-  const p = subParent(s.id);
+  const p = subOf(s.id)?.parent;
   return p ? sessionKey(s.host, s.agent, p) : "";
 }
 

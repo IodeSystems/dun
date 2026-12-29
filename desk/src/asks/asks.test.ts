@@ -31,6 +31,29 @@ describe("the asks", () => {
     expect(as.find((a) => a.title === "Tidy the site")!.context?.path).toBe(site.path);
   });
 
+  // One parent field (increment 6a): a chat's parent is its record's
+  // parent, a sub-agent's and a plan owner's alike; the row says it as
+  // spawnedBy only. A record from an older host that names no parent for a
+  // sub-agent's id (<parent>.<n>) groups under its parent through the one
+  // shape read (model/chain.ts chatParent, address.ts subOf).
+  it("group by one parent field; an older host's sub-agent by its id, through the one loader", () => {
+    const as = asksOfRecs(ctxs, [
+      chatRec("r1", greet.path, { title: "Fix the release", ...ask("working", ["r1", "r1.2", "r1.3", "o1"]) }),
+      chatRec("r1.2", greet.path, { title: "Check the readme", parent: { id: "r1" } }),
+      chatRec("r1.3", greet.path, { title: "From an older host" }),
+      chatRec("o1", site.path, { title: "Write the site notes", parent: { id: "r1" } }),
+    ]);
+    const fix = as.find((a) => a.title === "Fix the release")!;
+    const by = Object.fromEntries(fix.tree.map((n) => [n.id, n]));
+    for (const id of ["r1.2", "r1.3", "o1"]) {
+      expect(by[id].parent).toBe("r1");
+      expect(by[id].row?.spawnedBy).toBe("r1");
+      expect(by[id].row).not.toHaveProperty("parent");
+    }
+    expect(by.r1.parent).toBeUndefined();
+    expect(by.r1.row?.spawnedBy).toBeUndefined();
+  });
+
   it("are in the host's state, Needs you first", () => {
     const as = asksOfRecs(ctxs, [
       chatRec("a", greet.path, { title: "A", ...ask("needs", ["a"], { need: "approve", needs: ["q:p1"], signal: "Step 2 of 2 · step 2" }) }),
@@ -142,7 +165,9 @@ describe("a plan step's chain", () => {
 // ask's tree, named by no step, so the ask lists it among its children
 // (the desk's row tree is to show it: docs/notes/desk-asks.md phase c),
 // with its folder and how it stands; a chat with no starter is an
-// ask of its own, as before.
+// ask of its own, as before. One rule (6a): a chat with a parent is a
+// child, so a hosted sub-agent no step names is a line too, and a record
+// from an older host (spawned set) reads the same.
 describe("a stream the ask started that no step names", () => {
   const api = "/home/sam/greet/api/fix-login";
   const as = asksOfRecs(ctxs, [
@@ -154,7 +179,10 @@ describe("a stream the ask started that no step names", () => {
   const fix = as.find((a) => a.title === "Fix the login bug")!;
 
   it("is a line of its ask's, opening its chat, and no ask of its own", () => {
-    expect(fix.children!.map((i) => [i.title, i.route, i.folder, i.node?.id])).toEqual([["fix-login", "chat", api, "s1"]]);
+    expect(fix.children!.map((i) => [i.title, i.route, i.folder, i.node?.id])).toEqual([
+      ["greet: Check the readme", "chat", undefined, "r1.2"],
+      ["fix-login", "chat", api, "s1"],
+    ]);
     expect(as.map((a) => a.title).sort()).toEqual(["Fix the login bug", "The person's own"]);
     expect(as.find((a) => a.title === "The person's own")!.children).toEqual([]);
   });

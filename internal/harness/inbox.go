@@ -5,6 +5,8 @@ import (
 	"strings"
 
 	"github.com/iodesystems/dun/internal/plansvc"
+
+	"github.com/iodesystems/dun/proto"
 )
 
 // inbox.go — a session's one inbox (docs/sessions.md "The inbox";
@@ -119,7 +121,7 @@ func (h *Harness) PeerMessageAs(fromID, fromName, text string, wake, human bool)
 		who, then := h.senderWho(context.Background(), fromID, fromName)
 		h.tell(msgNotice(who, fromID, text, then).Text(), wake, human && wake)
 	}
-	if p, _, ok := ParseChildID(fromID); ok && p == h.SessionID() {
+	if p, _, ok := proto.ParseChildSession(fromID); ok && p == h.SessionID() {
 		// Its own sub-agent's: naming it may ask dund (a discussion's ask's
 		// words, yoursWords), whose reply the caller, the engine's input
 		// reader, reads. Off the caller.

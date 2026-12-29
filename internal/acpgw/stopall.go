@@ -35,6 +35,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/iodesystems/dun/proto"
 	"strconv"
 	"strings"
 	"time"
@@ -60,20 +61,6 @@ type downstream struct {
 	Calls    int      `json:"calls"`
 	Tasks    int      `json:"tasks"`
 	Items    []bgItem `json:"items"`
-}
-
-// childOf reads a sub-agent's session id, <parent>.<n> (dun's
-// harness.ParseChildID; the gateway links none of dun's session code).
-func childOf(id string) (parent string, n int, ok bool) {
-	i := strings.LastIndexByte(id, '.')
-	if i <= 0 {
-		return "", 0, false
-	}
-	n, err := strconv.Atoi(id[i+1:])
-	if err != nil || n < 1 || strings.Contains(id[:i], ".") || strings.ContainsAny(id[:i], "#@") {
-		return "", 0, false
-	}
-	return id[:i], n, true
 }
 
 // dundIDOf is the id dund knows session sid of a by: its agent's id when
@@ -138,7 +125,7 @@ func (s *Server) collectDown(items []bgItem, a *Agent, sid string, seen map[stri
 	}
 	seen[a.Name+"\x00"+sid] = true
 	did := a.dundIDOf(sid)
-	parent, n, child := childOf(did)
+	parent, n, child := proto.ParseChildSession(did)
 	parentSid := ""
 	if child {
 		parentSid = a.heldAs(parent)
@@ -161,7 +148,7 @@ func (s *Server) collectDown(items []bgItem, a *Agent, sid string, seen map[stri
 			continue
 		}
 		// One the gateway does not hold: its parent's jobs of it.
-		_, cn, _ := childOf(it.SessionID)
+		_, cn, _ := proto.ParseChildSession(it.SessionID)
 		for _, j := range items {
 			if j.Kind == "job" && j.Agent == a.Name && j.SessionID == sid && j.Job != nil && j.Job.Owner == "child "+strconv.Itoa(cn) {
 				add(j)
@@ -248,7 +235,7 @@ func (s *Server) stopAllOf(ctx context.Context, a *Agent, sid string, seen map[s
 	seen[a.Name+"\x00"+sid] = true
 	did := a.dundIDOf(sid)
 	on, params := sid, map[string]any{"sessionId": sid}
-	if parent, n, ok := childOf(did); ok {
+	if parent, n, ok := proto.ParseChildSession(did); ok {
 		if p := a.heldAs(parent); p != "" {
 			on, params = p, map[string]any{"sessionId": p, "agent": n} // its parent's agent ends it
 		}

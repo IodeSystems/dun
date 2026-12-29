@@ -158,7 +158,7 @@ describe("store.openAgent", () => {
   });
 
   it("opens a sub-agent by its own row on its host's list, its parent not on the desk", () => {
-    setLoggedForTest("box", [{ host: "box", agent: "dun", sessionId: "20261228-1.4", parent: "20261228-1", cwd: "/w/wt", updated: "2026-12-28T00:00:00Z", size: 1, live: false, dund: true }]);
+    setLoggedForTest("box", [{ host: "box", agent: "dun", sessionId: "20261228-1.4", spawnedBy: "20261228-1", cwd: "/w/wt", updated: "2026-12-28T00:00:00Z", size: 1, live: false, dund: true }]);
     expect(store.openAgent("box", "20261228-1.4", "tab")).toBe(true);
     expect(Object.values(store.get().wins)).toEqual([expect.objectContaining({ kind: "session", agent: "dun", sessionId: "20261228-1.4", cwd: "/w/wt" })]);
     setLoggedForTest("box", []);

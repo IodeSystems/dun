@@ -13986,3 +13986,43 @@ from a shell (`MsgSend`, its own live-session lookup).
 - **Refusals say what the address names:** a step (message its plan's
   session), an ask, another host's (the gateway routes it), else the
   grammar.
+
+## One parent field: SpawnedBy (Carl 2026-12-28)
+
+Increment 6a (docs/notes/coordinators-and-asks.md "Increment 6, in
+steps"). The review's F1: the parent link was in five places (SessionSummary
+Parent and SpawnedBy, dund parentOf's id-shape read, the desk's `parent ||
+subParent || upOf` and its agent/stream split, the gateway's log header).
+
+- **SpawnedBy is the one parent link, on every row.** A plan owner's is
+  dund's registry record's; a hosted sub-agent's is set by dund on its row
+  from the session whose engine hosts it (`session.spawner`), until 6g
+  deletes them. A row with a SpawnedBy is a child; nothing else says so.
+  parentOf reads it only: no shape branch.
+- **One shape read.** `proto.ParseChildSession` (the desk's `address.ts
+  subOf`) is the only read of `<parent>.<n>`: the hosted path's routing
+  and transcript file, and the loader of a row from an older build that
+  names no SpawnedBy (`proto.LoadChildRow`; the desk's `chatParent`).
+  `proto.ChildSession` is the only builder. `agent` (the number) is the
+  only mark of an in-process child, for what differs because its engine
+  is its parent's.
+- **Rollback.** The wire's `parent` (SessionSummary, `dun sessions
+  --json`) and `spawned` (Chat) stay written through v0.27.x, read by
+  nothing in this build: an older dun-acp (its session list, Background),
+  `dun sessions`, the TUI's list and a desk tab from before (it never
+  reloads by itself) read them. A newer reader of an older dund's row
+  loads its SpawnedBy from the id. `dun sessions --json` drops `parent`
+  after v0.27.x: a script reads `spawned_by`.
+- **The hierarchy is looked up from SpawnedBy** (Carl: "Sure opaque IDs
+  are ok, but we do need a way to lookup hierarchy."). `dunctl q
+  <session>` prints the chain up to the root and the person as its
+  header, always; `?depth=N|all` reaches the descendants (a session
+  contains its children). A legacy `S.n` child answers the same. The
+  desk's title bar shows the chain as links and a children count.
+- **One tree kind.** The desk's ask tree has one kind for a child,
+  `agent`: no word for which field named the parent.
+- **Not here.** The gateway's `logHeader.SpawnedBy`/`StartedBy` (a
+  stream's starter) is increment 7's. Carl's other answers, recorded in
+  the note: the conductor moves to spawned children (6d), `dun -p` starts
+  dund (6g), `agents.max` defaults to 4 and discussions do not count
+  (6c).

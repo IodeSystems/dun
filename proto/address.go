@@ -24,7 +24,8 @@ import (
 //     An ask has no steps of its own (its steps are its session's).
 //   - @<host> is the dund it is on; none is this one.
 //   - depth and depsDepth are a query's (dunctl q): how many levels of
-//     containment and of needs to follow from it. No other param.
+//     containment and of needs to follow from it, a number or all (to
+//     the bound, 16). No other param.
 //
 // Old forms read: dun#<rest> (the agent prefix before 2026-12-28) is
 // <rest>. The old sub-agent alias <owner>#<n> now reads as step n of
@@ -59,8 +60,47 @@ func IsAskID(id string) bool { return askID.MatchString(id) }
 // maxDepth bounds a query's levels.
 const maxDepth = 16
 
-// ChildSession is sub-agent n of session parent: <parent>.<n>.
+// ChildSession is in-process sub-agent n of session parent: <parent>.<n>.
+// The only builder of the shape (increment 6a).
 func ChildSession(parent string, n int) string { return parent + "." + strconv.Itoa(n) }
+
+// ParseChildSession is the one read of a session id's shape (increment
+// 6a, docs/notes/coordinators-and-asks.md): an in-process sub-agent's id,
+// <parent>.<n>, split into its parent's id and its number. ok false for
+// any other id. A row's parent is its SpawnedBy; this read is for what
+// only the id names: the hosted path's routing and transcript file, and a
+// row from an older dund or gateway that names no SpawnedBy for a hosted
+// child (SessionSummary's decode, hostmodel's nodes). With the in-process
+// path (6g) it becomes a legacy read only.
+func ParseChildSession(id string) (parent string, n int, ok bool) {
+	i := strings.LastIndexByte(id, '.')
+	if i <= 0 || i == len(id)-1 {
+		return "", 0, false
+	}
+	n, err := strconv.Atoi(id[i+1:])
+	if err != nil || n < 1 || strings.ContainsAny(id[:i], ".#/@") {
+		return "", 0, false
+	}
+	return id[:i], n, true
+}
+
+// LoadChildRow is the loader of a session row from a build older than
+// SpawnedBy on every row (6a): such a row names a hosted sub-agent's
+// parent only in its "parent" field and its id. It fills spawnedBy and
+// agent from the id when the row names no SpawnedBy, so every reader takes
+// SpawnedBy alone. SessionSummary's decode and dun-acp's read of `dun
+// sessions --json` call it.
+func LoadChildRow(id string, spawnedBy *string, agent *int) {
+	if *spawnedBy != "" {
+		return
+	}
+	if p, n, ok := ParseChildSession(id); ok {
+		*spawnedBy = p
+		if *agent == 0 {
+			*agent = n
+		}
+	}
+}
 
 // PlanID is the id of the plan the address names a step of: the address
 // without its step, host and query. dund's plans are its sessions' ids;
@@ -142,8 +182,10 @@ func (a *Address) query(q string) error {
 		}
 		seen[k] = true
 		n, err := strconv.Atoi(v)
-		if err != nil || strings.TrimLeft(v, "0123456789") != "" || n > maxDepth {
-			return fmt.Errorf("%s=%s: a number from 0 to %d", k, v, maxDepth)
+		if v == "all" {
+			n, err = maxDepth, nil // every level there is, to the bound
+		} else if err != nil || strings.TrimLeft(v, "0123456789") != "" || n > maxDepth {
+			return fmt.Errorf("%s=%s: a number from 0 to %d, or all", k, v, maxDepth)
 		}
 		if k == "depth" {
 			a.Depth = n
@@ -168,11 +210,17 @@ func (a Address) String() string {
 		s += "@" + a.Host
 	}
 	var q []string
+	level := func(n int) string {
+		if n == maxDepth {
+			return "all"
+		}
+		return strconv.Itoa(n)
+	}
 	if a.Depth > 0 {
-		q = append(q, "depth="+strconv.Itoa(a.Depth))
+		q = append(q, "depth="+level(a.Depth))
 	}
 	if a.DepsDepth > 0 {
-		q = append(q, "depsDepth="+strconv.Itoa(a.DepsDepth))
+		q = append(q, "depsDepth="+level(a.DepsDepth))
 	}
 	if len(q) > 0 {
 		s += "?" + strings.Join(q, "&")
@@ -182,12 +230,16 @@ func (a Address) String() string {
 
 // QueryResult answers the peer op "query" (dunctl q): the address asked,
 // and the nodes reached from it: by containment up to its depth (an
-// ask's steps; a session's plan's steps; a delegated step's owner's plan's
-// steps), then from each of those by needs up to its depsDepth (a step's
-// own needs and its needs on other plans' steps). Nodes are in the order
-// reached, the asked one first.
+// ask's steps; a session's plan's steps and its children, by SpawnedBy;
+// a delegated step's owner's plan's steps), then from each of those by
+// needs up to its depsDepth (a step's own needs and its needs on other
+// plans' steps). Nodes are in the order reached, the asked one first.
+// Chain is the asked session's (a step's: its plan's) parents, by
+// SpawnedBy, up to its root, then PlanOwnerOf, the person: empty for an
+// ask, or a host that keeps no sessions (a test's plans).
 type QueryResult struct {
 	Address string      `json:"address"`
+	Chain   []string    `json:"chain,omitempty"`
 	Nodes   []QueryNode `json:"nodes"`
 	Edges   []QueryEdge `json:"edges,omitempty"`
 }

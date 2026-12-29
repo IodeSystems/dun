@@ -10,6 +10,8 @@ import (
 
 	"github.com/iodesystems/dun/internal/ctl"
 	"github.com/iodesystems/dun/internal/plansvc"
+
+	"github.com/iodesystems/dun/proto"
 )
 
 // One message verb (docs/notes/coordinators-and-asks.md increment 5; Carl
@@ -125,7 +127,7 @@ func (h *Harness) senderWho(ctx context.Context, fromID, fromName string) (who, 
 	if fromID != "" && fromID != fromName {
 		who += " (" + fromID + ")"
 	}
-	p, n, ok := ParseChildID(fromID)
+	p, n, ok := proto.ParseChildSession(fromID)
 	if !ok || p != h.SessionID() {
 		return who, ""
 	}

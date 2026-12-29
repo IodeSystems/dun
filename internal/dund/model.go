@@ -256,8 +256,8 @@ func (s *Service) modelInput(principal string) proto.ModelInput {
 	in := proto.ModelInput{Listing: s.planList(principal, h.reads.plan)}
 	for _, r := range rows {
 		ms := proto.ModelSession{ID: r.ID, Workspace: r.Workspace, Runs: true, State: r.State, AgentState: r.AgentState,
-			Parent: r.Parent, SpawnedBy: r.SpawnedBy, Starting: r.Running && r.LastEvent == "" && r.Engine == ""}
-		if r.Parent != "" {
+			SpawnedBy: r.SpawnedBy, Starting: r.Running && r.LastEvent == "" && r.Engine == ""}
+		if r.Agent > 0 {
 			ms.Title = r.Title // a sub-agent's brief's first line
 		} else {
 			ms.Prompt = h.reads.words(r.ID) // what the person said first, as dund passed it on

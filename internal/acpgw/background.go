@@ -188,7 +188,7 @@ func (s *Server) backgroundMin(ctx context.Context, now time.Time, least time.Du
 			// A sub-agent's row runs as long as its parent's engine does:
 			// it is in Background while it works (busy, or asking the
 			// person), not once it has ended (idle).
-			if r.Parent != "" && r.State != "busy" && r.State != "asking" {
+			if r.Agent > 0 && r.State != "busy" && r.State != "asking" {
 				continue
 			}
 			it := bgItem{Kind: "engine", Agent: a.Name, SessionID: r.ID, Cwd: r.Workspace, State: r.State,
@@ -200,9 +200,9 @@ func (s *Server) backgroundMin(ctx context.Context, now time.Time, least time.Du
 			if t, err := time.Parse(time.RFC3339, r.LastEventAt); err == nil {
 				it.Started = t
 			}
-			if r.Parent != "" {
-				it.Kind, it.Parent = "agent", r.Parent
-				if h, ok := held[r.Parent]; ok && h[0] == it.Agent {
+			if r.Agent > 0 { // an in-process sub-agent, under its parent (SpawnedBy)
+				it.Kind, it.Parent = "agent", r.SpawnedBy
+				if h, ok := held[r.SpawnedBy]; ok && h[0] == it.Agent {
 					it.Parent = h[1] // the parent as the desk holds it: its window
 				}
 				if r.Title != "" {

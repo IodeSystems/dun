@@ -536,7 +536,7 @@ func newInputStreamFrom(r io.Reader) *inputStream {
 			if json.Unmarshal([]byte(line), &ev) != nil {
 				continue
 			}
-			if _, n, ok := harness.ParseChildID(ev.Session); ok {
+			if _, n, ok := proto.ParseChildSession(ev.Session); ok {
 				// Inline: an answer may be what the child's turn waits on.
 				switch ev.Type {
 				case "stop", "quit":

@@ -1,6 +1,7 @@
 package dund
 
 import (
+	"slices"
 	"testing"
 	"time"
 
@@ -45,5 +46,76 @@ func TestQuery_AskStepsAndNeeds(t *testing.T) {
 	}
 	if rep := svc.peerOp(from, nil, proto.PeerRequest{Op: "query", Text: "x?filter=1"}); rep.Error == "" {
 		t.Fatalf("a param it does not take: %+v", rep)
+	}
+}
+
+// dunctl q's hierarchy (6a): the chain up from SpawnedBy, as the header,
+// for a grandchild; depth=all lists a coordinator's descendants: a spawned
+// child, its own child, and a legacy in-process child (<C>.2), found as
+// any session is.
+func TestQuery_ChainAndDescendants(t *testing.T) {
+	svc, _, c := planSvc(t)
+	spawn := func(by string) string {
+		id, err := svc.Create(alice, t.TempDir(), nil, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		ses, _ := svc.Get(alice, id)
+		ses.actMu.Lock()
+		ses.spawnedBy = by
+		ses.actMu.Unlock()
+		return id
+	}
+	o := spawn(c.id)
+	g := spawn(o)
+	if err := svc.Send(alice, c.id, proto.NewCommand("", &proto.User{Content: "agent"})); err != nil { // its sub-agent 2
+		t.Fatal(err)
+	}
+	legacy := c.id + ".2"
+	waitFor(t, func() bool {
+		for _, r := range svc.List(alice) {
+			if r.ID == legacy {
+				return true
+			}
+		}
+		return false
+	})
+
+	rep := svc.peerOp(c, nil, proto.PeerRequest{Op: "query", Text: g})
+	if rep.Error != "" || rep.Query == nil {
+		t.Fatalf("%+v", rep)
+	}
+	if got, want := rep.Query.Chain, []string{o, c.id, proto.PlanOwnerOf}; !slices.Equal(got, want) {
+		t.Fatalf("chain %v, want %v", got, want)
+	}
+	if rep := svc.peerOp(c, nil, proto.PeerRequest{Op: "query", Text: legacy}); rep.Error != "" || !slices.Equal(rep.Query.Chain, []string{c.id, proto.PlanOwnerOf}) {
+		t.Fatalf("the legacy child's chain: %+v", rep)
+	}
+
+	rep = svc.peerOp(c, nil, proto.PeerRequest{Op: "query", Text: c.id + "?depth=all"})
+	if rep.Error != "" || rep.Query == nil {
+		t.Fatalf("%+v", rep)
+	}
+	if !slices.Equal(rep.Query.Chain, []string{proto.PlanOwnerOf}) {
+		t.Fatalf("the root's chain %v", rep.Query.Chain)
+	}
+	var addrs []string
+	for _, n := range rep.Query.Nodes {
+		addrs = append(addrs, n.Address)
+		if n.State == "gone" {
+			t.Errorf("%s: gone", n.Address)
+		}
+	}
+	if want := []string{c.id, legacy, o, g}; !slices.Equal(addrs, want) {
+		t.Fatalf("nodes %v, want %v", addrs, want)
+	}
+	edges := map[string]bool{}
+	for _, e := range rep.Query.Edges {
+		edges[e.From+" "+e.Kind+" "+e.To] = true
+	}
+	for _, e := range []string{c.id + " contains " + o, c.id + " contains " + legacy, o + " contains " + g} {
+		if !edges[e] {
+			t.Errorf("no edge %q in %v", e, rep.Query.Edges)
+		}
 	}
 }

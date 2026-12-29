@@ -32,8 +32,7 @@ import { Answered, ChoiceList } from "../forms/ChoiceList";
 import type { Session } from "../session";
 import "../agents/agents.css";
 import { MakerLink } from "../tools/maker";
-import { subParent } from "../nav/tree";
-import { useChain } from "../model/chain";
+import { useChain, useKids } from "../model/chain";
 import { UpLink } from "./UpLink";
 import { AskCard, PermissionCard } from "../plans/AskCard";
 import { AskLayer, askSafe } from "../asklayer";
@@ -42,6 +41,7 @@ import { AskLine as AskLineOf, answerNotice as answerNoticeOf, autoTrace, callOu
 import { isPersonAsk } from "../forms/form";
 import { FailedOnFolder } from "../MissingFolder";
 import { noFolder } from "../folders";
+import { subOf } from "../address";
 
 
 /** One item of the log. Memoized: an item is a new object only when it
@@ -608,9 +608,11 @@ export function ChatLog({ skey, discussion, head, pending }: { skey: string; dis
   // Its chain up, from the host's model (model/chain.ts): a hosted
   // sub-agent, a plan owner, a stream another chat started in another
   // folder. A model that does not know it: a sub-agent's own session
-  // ("<parent>.<n>") links back to its parent's by the id's shape, as before.
+  // ("<parent>.<n>") links back to its parent's through the one shape
+  // read (address.ts subOf).
   const up = useChain(s.host, s.agent, s.id);
-  const subOf = up.length ? undefined : subParent(s.id);
+  const kids = useKids(s.host, s.agent, s.id);
+  const hostedBy = up.length ? undefined : subOf(s.id)?.parent;
   // The person's question open now (ask_user, dunctl ask): in Waiting on
   // you, its line the log's form row for it (the last open one), if any.
   const personQ = s.ask?.method === "elicitation/create" && isPersonAsk(s.ask.params?.requestedSchema);
@@ -620,10 +622,10 @@ export function ChatLog({ skey, discussion, head, pending }: { skey: string; dis
 
   return (
     <>
-      {up.length > 0 && !discussion && <UpLink host={s.host} up={up} phone={phone} />}
-      {subOf && !discussion && (
+      {(up.length > 0 || kids > 0) && !discussion && <UpLink host={s.host} up={up} kids={kids} phone={phone} />}
+      {hostedBy && !discussion && (
         <p className="subOf">
-          sub-agent of <MakerLink win={{ host: s.host, agent: s.agent, sessionId: subOf, cwd: s.cwd }} />
+          sub-agent of <MakerLink win={{ host: s.host, agent: s.agent, sessionId: hostedBy, cwd: s.cwd }} />
         </p>
       )}
       <ResOpenContext.Provider value={discussion ? null : openNamed}>
@@ -759,8 +761,8 @@ export function ChatLog({ skey, discussion, head, pending }: { skey: string; dis
             for (const it of s.items) if (it.kind === "tool") callAsk(s.tools[it.id]);
             // A sub-agent's session: its first message is its parent's brief, unless the brief is in its system prompt (a discussion's, shown by its own folded line).
             const sysBrief = s.items.some((x) => x.kind === "user" && x.instr?.kind === "brief");
-            const briefAt = subOf && !sysBrief ? s.items.findIndex((x) => x.kind === "user" && !x.auto && !x.instr) : -1;
-            const briefFrom = subOf ? (store.get().sessions[sessionKey(s.host, s.agent, subOf)] ? sessionName(store.get().sessions[sessionKey(s.host, s.agent, subOf)]!) : folderName(s.cwd) || "its parent") : undefined;
+            const briefAt = hostedBy && !sysBrief ? s.items.findIndex((x) => x.kind === "user" && !x.auto && !x.instr) : -1;
+            const briefFrom = hostedBy ? (store.get().sessions[sessionKey(s.host, s.agent, hostedBy)] ? sessionName(store.get().sessions[sessionKey(s.host, s.agent, hostedBy)]!) : folderName(s.cwd) || "its parent") : undefined;
             const row = (at: number) => {
               const it = s.items[at];
               const t = it.kind === "tool" ? s.tools[it.id] : undefined;

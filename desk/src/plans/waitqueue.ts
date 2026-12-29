@@ -7,6 +7,7 @@
 // to the end for this page's life without closing it. Pure: the view
 // (QueueView.tsx) and the nav's list read it.
 
+import { subOf } from "../address";
 import { folderName, sessionKey } from "../hosts";
 import { isProposal, type AskStepItem, type Plan, type PlanAsk, type PlanSession } from "./plans";
 
@@ -120,7 +121,7 @@ export function closingText(a: PlanAsk): string {
  * 2026-12-18: the chat links to its waiting asks, "that filter for that
  * chat (or their subagents)"): its key, its host, and the ids dund and
  * the gateway know it by (its own; the dund id of the plan it holds). A
- * sub-agent is "<id>.<n>", its own "<id>.<n>.<m>" (proto.ChildSession).
+ * sub-agent is "<id>.<n>" (proto.ChildSession).
  */
 export interface Scope {
   key: string;
@@ -136,18 +137,16 @@ export function scopeOf(skey: string, plans: Pick<Plan, "host" | "agent" | "sess
   return { key: skey, host, ids: [...ids].filter(Boolean) };
 }
 
-/** The sub-agent path of id under sc ("" itself, "2", "2.1"), undefined when it is not under it. */
+/** Id under sc: "" itself, "2" its sub-agent 2 (address.ts subOf, the one shape read), undefined when it is not under it. */
 function under(sc: Scope, id: string | undefined): string | undefined {
   if (!id) return undefined;
-  for (const x of sc.ids) {
-    if (id === x) return "";
-    if (id.startsWith(x + ".")) return id.slice(x.length + 1);
-  }
-  return undefined;
+  if (sc.ids.includes(id)) return "";
+  const sub = subOf(id);
+  return sub && sc.ids.includes(sub.parent) ? String(sub.sub) : undefined;
 }
 
-/** A sub-agent's number from its id or owner ("d7.2", "child 2"): its last number, else the id. */
-const subNum = (id: string) => /(\d+)$/.exec(id)?.[1] ?? id;
+/** A sub-agent's number from its id or owner ("d7.2", "child 2"), else the id. */
+const subNum = (id: string) => String(subOf(id)?.sub ?? /^child (\d+)$/.exec(id)?.[1] ?? id);
 
 const keyOf = (host: string, s: PlanSession) => sessionKey(host, s.agent, s.sessionId);
 

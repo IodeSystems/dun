@@ -603,7 +603,7 @@ func (s *Server) modelSource(ctx context.Context) proto.ModelInput {
 		if r.Archived != nil {
 			ms.Archived = &proto.ChatClosed{Reason: r.Archived.Reason, Note: r.Archived.Note, At: r.Archived.At.UTC()}
 		}
-		ms.Parent, ms.SpawnedBy = r.Parent, r.SpawnedBy
+		ms.SpawnedBy = r.SpawnedBy
 		switch {
 		case r.Dund || dun[r.Agent]:
 			ms.ID = r.SessionID

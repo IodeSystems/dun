@@ -30,10 +30,19 @@ type QueryAsk struct {
 	State   string
 }
 
-// Query is what a reaches among plans; ask looks an ask up by id (nil:
-// none known).
-func Query(plans []PlanNow, ask func(id string) (QueryAsk, bool), a proto.Address) (proto.QueryResult, error) {
-	q := query{byID: map[string]PlanNow{}, ask: ask, seen: map[string]bool{}, edge: map[proto.QueryEdge]bool{}}
+// QueryTree is the session hierarchy as a query reads it, from dund's
+// SpawnedBy (increment 6a): Up is a session's parent ("" none known,
+// proto.PlanOwnerOf the person; false: no such session), Kids the
+// sessions whose parent it is. nil: a host that keeps no sessions.
+type QueryTree interface {
+	Up(id string) (parent string, ok bool)
+	Kids(id string) []string
+}
+
+// Query is what a reaches among plans and, with tree, sessions; ask looks
+// an ask up by id (nil: none known).
+func Query(plans []PlanNow, ask func(id string) (QueryAsk, bool), tree QueryTree, a proto.Address) (proto.QueryResult, error) {
+	q := query{byID: map[string]PlanNow{}, ask: ask, tree: tree, seen: map[string]bool{}, edge: map[proto.QueryEdge]bool{}}
 	for _, p := range plans {
 		q.byID[p.ID] = p
 	}
@@ -72,7 +81,7 @@ func Query(plans []PlanNow, ask func(id string) (QueryAsk, bool), a proto.Addres
 		}
 		front = next
 	}
-	out := proto.QueryResult{Address: a.String(), Edges: q.edges}
+	out := proto.QueryResult{Address: a.String(), Chain: q.chain(root), Edges: q.edges}
 	for _, n := range q.order {
 		out.Nodes = append(out.Nodes, q.node(n))
 	}
@@ -82,6 +91,7 @@ func Query(plans []PlanNow, ask func(id string) (QueryAsk, bool), a proto.Addres
 type query struct {
 	byID  map[string]PlanNow
 	ask   func(string) (QueryAsk, bool)
+	tree  QueryTree
 	seen  map[string]bool
 	order []proto.Address
 	edge  map[proto.QueryEdge]bool
@@ -119,12 +129,50 @@ func (q *query) check(a proto.Address) error {
 	}
 	p, ok := q.byID[a.PlanID()]
 	if !ok {
+		if a.Step == "" && q.session(a.ID) {
+			return nil // a session with no plan: its chain and its children
+		}
 		return fmt.Errorf("no session %s with a plan here", a.PlanID())
 	}
 	if a.Step != "" && (p.Graph == nil || p.Graph.Get(a.Step) == nil) {
 		return fmt.Errorf("%s: %q has no step %s", a, p.Title(), a.Step)
 	}
 	return nil
+}
+
+// session: dund keeps session id.
+func (q *query) session(id string) bool {
+	if q.tree == nil {
+		return false
+	}
+	_, ok := q.tree.Up(id)
+	return ok
+}
+
+// chain is a's session's parents up to its root, then the person; nil for
+// an ask or with no tree. A loop or an unknown parent ends it.
+func (q *query) chain(a proto.Address) []string {
+	if q.tree == nil || a.Kind == proto.KindAsk {
+		return nil
+	}
+	id := a.PlanID()
+	if _, ok := q.tree.Up(id); !ok {
+		return nil
+	}
+	var out []string
+	seen := map[string]bool{id: true}
+	for {
+		up, _ := q.tree.Up(id)
+		if up == "" || up == proto.PlanOwnerOf || seen[up] {
+			return append(out, proto.PlanOwnerOf)
+		}
+		out = append(out, up)
+		seen[up] = true
+		if _, ok := q.tree.Up(up); !ok {
+			return append(out, proto.PlanOwnerOf) // its parent is gone: the person is above it
+		}
+		id = up
+	}
 }
 
 // step is a's step node (nil: none, or a is not a step).
@@ -163,7 +211,13 @@ func (q *query) contains(a proto.Address) []proto.Address {
 		}
 		return out
 	case a.Step == "":
-		return q.steps(a.PlanID())
+		out := q.steps(a.PlanID())
+		if q.tree != nil && a.Kind == "" {
+			for _, k := range q.tree.Kids(a.ID) {
+				out = append(out, proto.Address{ID: k})
+			}
+		}
+		return out
 	}
 	if n := q.step(a); n != nil {
 		if o := planfile.Delegate(n); o != "" && o != a.PlanID() {
@@ -200,7 +254,7 @@ func (q *query) node(a proto.Address) proto.QueryNode {
 		out.Kind = proto.QuerySession
 		if p, ok := q.byID[a.PlanID()]; ok {
 			out.Title = p.Title()
-		} else {
+		} else if !q.session(a.ID) {
 			out.State = "gone"
 		}
 	default:
@@ -214,10 +268,14 @@ func (q *query) node(a proto.Address) proto.QueryNode {
 	return out
 }
 
-// QueryText is r as dunctl q prints it: a line per node (its address,
+// QueryText is r as dunctl q prints it: its chain first, as the header
+// ("up: <parent> › <root> › you"), then a line per node (its address,
 // state and title), then a line per edge.
 func QueryText(r proto.QueryResult) string {
 	var b strings.Builder
+	if len(r.Chain) > 0 {
+		b.WriteString("up: " + strings.Join(r.Chain, " › ") + "\n")
+	}
 	for _, n := range r.Nodes {
 		line := n.Address
 		if n.State != "" {

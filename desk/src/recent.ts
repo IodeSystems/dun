@@ -46,9 +46,7 @@ export interface Logged {
   archived?: Archived;
   /** A session review: the id of the session it reviews (internal/acpgw/review.go). */
   reviewOf?: string;
-  /** A sub-agent's session ("<parent>.<n>"): its parent's id, as dund lists it (proto.SessionSummary.Parent). */
-  parent?: string;
-  /** A plan owner's: the session that spawned it, by dund's id ("you": the person; proto.SessionSummary.SpawnedBy). */
+  /** Its parent, the one link (proto.SessionSummary.SpawnedBy): the session that started it, by dund's id, a sub-agent's or a plan owner's ("you": the person). */
   spawnedBy?: string;
   /** A stream another session started (dun_subproject): that session, "<agent>:<session>", as its gateway recorded it (internal/acpgw logHeader.SpawnedBy). */
   startedBy?: string;
@@ -590,9 +588,8 @@ export function ago(at: number, now = Date.now()): string {
 }
 
 /**
- * A row's parent by who started it, when it is no sub-agent: a plan
- * owner's spawner (dund's id; "you" is the person, no parent), else the
- * session whose dun_subproject started it (its gateway's
+ * A row's parent: its SpawnedBy (dund's id; "you" is the person, no
+ * parent), else the session whose dun_subproject started it (its gateway's
  * "<agent>:<session>"; docs/notes/stream-children.md, phase b). A row
  * from an older host names neither: a root, as before.
  */

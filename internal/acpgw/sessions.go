@@ -69,12 +69,10 @@ type loggedSession struct {
 	Status  string   `json:"status,omitempty"`
 	State   string   `json:"state,omitempty"`
 	Clients []string `json:"clients,omitempty"`
-	// Parent is a sub-agent's hosting session, by dund's id (its own id is
-	// <parent>.<n>): the desk nests its row under its parent's.
-	Parent string `json:"parent,omitempty"`
-	// SpawnedBy is a plan owner's spawner, by dund's id ("you": the
-	// person; proto.SessionSummary.SpawnedBy): the Asks view puts the
-	// owner under the ask that spawned it (docs/asks.md "The agent chain").
+	// SpawnedBy is the row's parent, by dund's id
+	// (proto.SessionSummary.SpawnedBy): a plan owner's spawner ("you": the
+	// person), a hosted sub-agent's session. The model puts the row under
+	// it (docs/asks.md "The agent chain").
 	SpawnedBy string `json:"spawnedBy,omitempty"`
 	// StartedBy is who started it as the gateway recorded it (its log
 	// header's spawnedBy: "<agent>:<session>"), apart from dund's SpawnedBy,

@@ -73,14 +73,25 @@ func (n *node) busy() bool {
 // "waiting").
 func (n *node) waiting() bool { return n.activity() == "waiting" }
 
-var childRe = regexp.MustCompile(`^(.+)\.(\d+)$`)
-
-// childParent is a hosted sub-agent's parent, from its id ("<parent>.<n>").
-func childParent(id string) string {
-	if m := childRe.FindStringSubmatch(id); m != nil {
-		return m[1]
+// parentOf is a row's parent: its SpawnedBy (the person's "you" is none),
+// else, for a row from a source older than SpawnedBy on every row, a
+// hosted sub-agent's id's parent (proto.ParseChildSession).
+func parentOf(id, spawnedBy string) string {
+	if spawnedBy != "" {
+		if spawnedBy == proto.PlanOwnerOf {
+			return ""
+		}
+		return spawnedBy
 	}
-	return ""
+	p, _, _ := proto.ParseChildSession(id)
+	return p
+}
+
+// hosted: id is an in-process sub-agent's (<parent>.<n>), whose engine is
+// its parent's (until 6g deletes them).
+func hosted(id string) bool {
+	_, _, ok := proto.ParseChildSession(id)
+	return ok
 }
 
 // mergeSessions folds every source's rows of one id into one, field by
@@ -117,7 +128,6 @@ func mergeSessions(inputs map[string]proto.ModelInput) (map[string]*proto.ModelS
 			fill(&m.Prompt, r.Prompt)
 			fill(&m.Last, r.Last)
 			fill(&m.Activity, r.Activity)
-			fill(&m.Parent, r.Parent)
 			fill(&m.SpawnedBy, r.SpawnedBy)
 			fill(&m.Outcome, r.Outcome)
 			if r.Runs && !runs[r.ID] {
@@ -164,14 +174,7 @@ func nodesOf(rows map[string]*proto.ModelSession, runs map[string]bool, plans []
 			continue
 		}
 		n := &node{id: id, row: r, cwd: r.Workspace, runs: runs[id]}
-		switch {
-		case r.Parent != "":
-			n.parent = r.Parent
-		case childParent(id) != "":
-			n.parent = childParent(id)
-		case r.SpawnedBy != "" && r.SpawnedBy != proto.PlanOwnerOf:
-			n.parent = r.SpawnedBy
-		}
+		n.parent = parentOf(id, r.SpawnedBy)
 		out[id] = n
 	}
 	for i := range plans {
@@ -189,11 +192,7 @@ func nodesOf(rows map[string]*proto.ModelSession, runs map[string]bool, plans []
 			n.cwd = p.Workspace
 		}
 		if n.parent == "" {
-			if p.SpawnedBy != "" && p.SpawnedBy != proto.PlanOwnerOf {
-				n.parent = p.SpawnedBy
-			} else if c := childParent(p.Session); c != "" {
-				n.parent = c
-			}
+			n.parent = parentOf(p.Session, p.SpawnedBy)
 		}
 	}
 	return out
@@ -722,7 +721,7 @@ func Derive(inputs map[string]proto.ModelInput, o Options) []proto.Record {
 		c.Title = titleOf(n)
 		if n.parent != "" {
 			c.Parent = &proto.Ref{ID: n.parent}
-			c.Spawned = n.row == nil || n.row.Parent == "" && childParent(id) == ""
+			c.Spawned = !hosted(id) // for desks before v0.27 (proto.Chat.Spawned)
 		}
 		if v := c.Ask; v != nil {
 			// An ask's time is its tree's newest.
@@ -967,10 +966,8 @@ func openOwn(n *node) bool {
 	return n.row != nil && n.row.Outcome != ""
 }
 
-// spawnedNode: started by another chat of its own engine, not hosted.
-func spawnedNode(n *node) bool {
-	return n.row == nil || n.row.Parent == "" && childParent(n.id) == ""
-}
+// spawnedNode: a session with an engine of its own, not hosted.
+func spawnedNode(n *node) bool { return !hosted(n.id) }
 
 // waitPath is the path from the root's child down to the deepest node
 // under the root whose own work is open (the first such, in id order, of

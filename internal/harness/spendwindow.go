@@ -9,6 +9,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/iodesystems/dun/proto"
 )
 
 // Spend by chat, in a window (docs/product.md "Spend is partitioned by
@@ -29,7 +31,7 @@ import (
 // root "".
 func ChatOfRound(r RoundStat) (chat, root string) {
 	chat, root = r.Session, r.Session
-	if p, _, ok := ParseChildID(r.Session); ok {
+	if p, _, ok := proto.ParseChildSession(r.Session); ok {
 		root = p
 	}
 	if n, ok := strings.CutPrefix(r.Child, "child#"); ok && n != "" && r.Session != "" {

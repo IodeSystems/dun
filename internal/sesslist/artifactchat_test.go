@@ -16,9 +16,9 @@ func TestArtifactChatRecordedAsSessionWithChatsUnderParent(t *testing.T) {
 		// The artifact chat's sub-agent session: dund gives its parent
 		// and its brief's first line (Row.Live), the brief StartArtifactChat
 		// built around harness.ArtifactBriefPrefix.
-		{ID: child, Workspace: "/src/dun", Status: "running", Parent: parent, Title: harness.ArtifactBriefPrefix + "/src/dun/linked.md. The file is the document this chat is about; read it before answering."},
+		{ID: child, Workspace: "/src/dun", Status: "running", SpawnedBy: parent, Agent: 1, Title: harness.ArtifactBriefPrefix + "/src/dun/linked.md. The file is the document this chat is about; read it before answering."},
 		// An ordinary sub-agent of the same parent, after it.
-		{ID: "1m9aaa.2", Workspace: "/src/dun", Status: "running", Parent: parent, Title: "Write the parser"},
+		{ID: "1m9aaa.2", Workspace: "/src/dun", Status: "running", SpawnedBy: parent, Agent: 2, Title: "Write the parser"},
 	}
 
 	got := SessionsWithChats(rows)

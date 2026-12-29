@@ -15,7 +15,7 @@ import type { NavSession } from "./model";
 /** One item of a session's tree: a tracked step, or a sub-agent that works none; in an ask's tree (asktree.ts) also a stream, a chat it started in a folder of its own. */
 export interface TreeItem {
   key: string;
-  kind: "step" | "agent" | "stream";
+  kind: "step" | "agent";
   host: string;
   /** Its name: a title of three words at most (the names rule); full is its whole title. */
   title: string;
@@ -43,11 +43,6 @@ export interface TreeItem {
   /** When it last changed (ms), as far as the desk knows: a chat's record's update, a step's runner's, else its start. Orders a fold's items (splitTree). */
   at?: number;
   children: TreeItem[];
-}
-
-/** A sub-agent session's id "<parent>.<n>": its parent's id; undefined for any other. */
-export function subParent(id: string): string | undefined {
-  return /^([^.#@]+)\.([1-9]\d*)$/.exec(id)?.[1];
 }
 
 /** A title cut to its first three words. */

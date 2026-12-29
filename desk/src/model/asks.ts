@@ -12,6 +12,7 @@ import { answerAsk, toAsk, toPlan, withdrawAsk, type Plan, type PlanAsk, type Pl
 import { toYourAsk } from "../yourasks/yourasks";
 import { askKeyOf, childrenOf, contextOf, sortAsks, stepsOf, type Ask, type AskState, type Context, type Item, type Need, type Node } from "../asks/model";
 import type { HostModel, Rec } from "./store";
+import { chatParent } from "./chain";
 
 const STATES: AskState[] = ["needs", "working", "planning", "done"];
 
@@ -24,7 +25,6 @@ interface ChatBody {
   agent?: string;
   open_id?: string;
   parent?: { id: string };
-  spawned?: boolean;
   plan?: string;
   light: { run: string; subs?: string; outcome?: string };
   ask?: { state: string; signal?: string; need?: string; needs?: string[]; tree: string[]; waits?: string[] };
@@ -156,8 +156,8 @@ function rowOf(host: string, id: string, c: ChatBody): Logged {
   if (c.words) l.prompt = c.words;
   if (c.last) l.last = c.last;
   if (c.light.run === "working" || c.light.run === "asking") l.state = "busy";
-  if (c.parent && !c.spawned) l.parent = c.parent.id;
-  if (c.parent && c.spawned) l.spawnedBy = c.parent.id;
+  const up = chatParent(id, c);
+  if (up) l.spawnedBy = up;
   if (c.archived) l.archived = { reason: c.archived.reason ?? "", at: c.archived.at ?? "", ...(c.archived.note ? { note: c.archived.note } : {}) };
   return l;
 }
@@ -175,7 +175,8 @@ export function asksFromModels(contexts: Context[], models: Record<string, HostM
       if (r?.type !== "chat") return undefined;
       const c = r.body as ChatBody;
       n = { host, id, open: openOf(recs, id), cwd: c.cwd, row: rowOf(host, id, c) };
-      if (c.parent) n.parent = c.parent.id;
+      const up = chatParent(id, c);
+      if (up) n.parent = up;
       if (c.light && typeof c.light.run === "string") n.light = { run: c.light.run, ...(c.light.outcome ? { outcome: c.light.outcome } : {}) };
       if (c.plan) n.plan = planOf(host, recs, recs.get(c.plan));
       nodes.set(id, n);

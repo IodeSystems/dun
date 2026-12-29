@@ -280,7 +280,7 @@ func pickSessions(o transcriptsOpts) ([]transcriptSession, []skipped, error) {
 	} else {
 		rows, _, _ := sesslist.Collect(sesslist.Opts{WS: o.ws, All: o.all, Dund: func() ([]proto.SessionSummary, error) { return list, nil }, Now: o.now})
 		for _, r := range rows {
-			if r.LastActive.Before(o.now.Add(-o.since)) || r.Parent != "" {
+			if r.LastActive.Before(o.now.Add(-o.since)) || r.Agent > 0 {
 				continue
 			}
 			cands = append(cands, cand{r.ID, r.Workspace, harness.RootDir(r.Workspace)})

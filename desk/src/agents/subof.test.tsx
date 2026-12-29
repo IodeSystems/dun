@@ -75,7 +75,7 @@ describe("a stream's window, by the model's parent", () => {
     model(recs);
     act(() => root.render(<SessionTile skey={stream.key} />));
     const up = host.querySelector<HTMLElement>('nav[aria-label="Up"]')!;
-    expect(up.textContent).toBe("Fix the login bug in api ›");
+    expect(up.textContent).toBe("Fix the login bug in api › 1 child"); // k2 is its child (6a: the children count)
     act(() => up.querySelector<HTMLButtonElement>('button[aria-label="Up to Fix the login bug in api"]')!.click());
     const w = Object.values(store.get().wins).filter((x) => x.kind === "session" && x.sessionId === "r1");
     expect(w).toEqual([expect.objectContaining({ host: "box", agent: "dun" })]);

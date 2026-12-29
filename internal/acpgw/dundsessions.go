@@ -57,9 +57,14 @@ type dunSessionRow struct {
 	LastEventAt string              `json:"last_event_at"`
 	Clients     []proto.ClientState `json:"clients"`
 	Origin      *proto.ClientState  `json:"origin"`
-	Parent      string              `json:"parent"`     // a sub-agent's: the session hosting it
-	Title       string              `json:"title"`      // a sub-agent's: its brief's first line
-	SpawnedBy   string              `json:"spawned_by"` // a plan owner's: the session that spawned it ("you": the person)
+	// SpawnedBy is the row's parent: a plan owner's spawner ("you": the
+	// person), a hosted sub-agent's session. Agent is a hosted sub-agent's
+	// number (its engine is its parent's), Title its brief's first line.
+	// A row from an older dun names a hosted one only by its id:
+	// proto.LoadChildRow fills both.
+	SpawnedBy string `json:"spawned_by"`
+	Agent     int    `json:"agent"`
+	Title     string `json:"title"`
 }
 
 // dundListing is one run of `dun sessions`.
@@ -186,6 +191,9 @@ func (s *Server) listDund(ctx context.Context, a *Agent, n int) *dundListing {
 		l.err = "dun sessions: not the JSON expected (an older dun?)"
 	default:
 		l.rows, l.total, l.up = j.Sessions, j.Total, j.Dund
+		for i := range l.rows {
+			proto.LoadChildRow(l.rows[i].ID, &l.rows[i].SpawnedBy, &l.rows[i].Agent)
+		}
 	}
 	if l.err != "" {
 		s.Logf("dun-acp: %s: %s", a.Name, l.err)
@@ -376,9 +384,6 @@ func (s *Server) dundRows(ctx context.Context, n int, logged []loggedSession) ([
 				logged[i].Clients = clientsText(r.Clients)
 				// The agent chain (docs/asks.md): a held sub-agent or plan
 				// owner is still its parent's.
-				if logged[i].Parent == "" {
-					logged[i].Parent = r.Parent
-				}
 				if logged[i].SpawnedBy == "" {
 					logged[i].SpawnedBy = r.SpawnedBy
 				}
@@ -386,8 +391,8 @@ func (s *Server) dundRows(ctx context.Context, n int, logged []loggedSession) ([
 			continue
 		}
 		row := loggedSession{Agent: a.Name, SessionID: r.ID, Cwd: r.Workspace, Prompt: oneLine(r.Last, 200),
-			Updated: r.LastActive, Dund: true, Clients: clientsText(r.Clients), State: r.State, Parent: r.Parent, SpawnedBy: r.SpawnedBy}
-		if r.Parent != "" && row.Title == "" {
+			Updated: r.LastActive, Dund: true, Clients: clientsText(r.Clients), State: r.State, SpawnedBy: r.SpawnedBy}
+		if r.Agent > 0 && row.Title == "" { // an in-process sub-agent: its brief's first line
 			row.Title = oneLine(r.Title, 200)
 		}
 		if row.Prompt != "" {

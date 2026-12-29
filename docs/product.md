@@ -530,7 +530,9 @@ and the composer.
   level, whatever the person came from: context, then the ask's main
   chat, then each level below it, a sub-agent's chat or an artifact and
   its chat, to any depth. A phone shows the
-  parent only, and it truncates first; up is one tap.
+  parent only, and it truncates first; up is one tap. After the chain,
+  a quiet count of the chat's children ("2 children"), a chat with none
+  above it too; they are its rows in the side bar's tree.
 - **Title bar, right**: one button that opens the chat's panel, a quiet
   count of what it holds and the wait colour's dot when something in it
   needs the person. On a phone it is the far right, and the panel is a

@@ -193,7 +193,7 @@ func sessionsFooter(o sessionsOpts, here int, list []proto.SessionSummary) strin
 	type tally struct{ running, busy, asking, idle int }
 	var all, loc tally
 	for _, s := range list {
-		if s.Parent != "" { // a sub-agent: in its parent's session and engine
+		if s.Agent > 0 { // an in-process sub-agent: in its parent's engine
 			everywhere--
 			continue
 		}

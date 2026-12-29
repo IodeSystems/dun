@@ -203,13 +203,17 @@ Old forms:
 `dunctl q '<address>'` (peer op `query`, `plansvc.Query`): dund scans the
 person's plans (`PlansOf`) and asks.
 
-- depth: containment. An ask contains its steps; a session its plan's
-  steps; a delegated step its owner's plan's steps.
+- The chain first (6a): a session's (a step's: its plan's) parents by
+  SpawnedBy, then the person: `up: <parent> › … › <root> › you`.
+- depth: containment, `N` or `all` (the bound, 16). An ask contains its
+  steps; a session its plan's steps and its children (by SpawnedBy); a
+  delegated step its owner's plan's steps.
 - depsDepth: needs, from every node depth reached: a step's own needs and
   its needs on other plans' steps. A need whose plan is gone is a node,
   `gone`.
-- Text: a line per node, `address · state · title`, then a line per edge,
-  `<from> contains|needs <to>`. `--json`: `{address, nodes, edges}`.
+- Text: the chain, a line per node, `address · state · title`, then a
+  line per edge, `<from> contains|needs <to>`. `--json`: `{address,
+  chain, nodes, edges}`.
 
 The desk links `ya3`, `ask:pa67` and `<session id>#<step>` in a chat's
 prose and inline code (`proseAddress`; a bare session id and `word#3`
@@ -357,9 +361,34 @@ rollback proven at each. Estimates are non-test lines.
 - **6.0 the plan** (this note, 2026-12-28). The graph's 6a-6g nodes, the
   parent-check inventory (docs/notes/inc6-ischild.md: 142 sites, 21 grant,
   34 has-a-spawner, 87 delete), the per-child MCP measurement. Docs only.
-- **6a one parent field.** SpawnedBy only. Deletes SessionSummary.Parent,
-  the desk's subParent, the agent/stream split, and parentOf's id-shape
-  branch (a legacy `S.n` goes through 6g's loader). ~+50, -200.
+- **6a one parent field** (landed 2026-12-28). SpawnedBy is the one parent
+  link, on every row: a plan owner's from dund's registry, a hosted
+  sub-agent's set by dund from the session whose engine hosts it
+  (`session.spawner`). parentOf reads it only. The id's shape is read in
+  one function, `proto.ParseChildSession` (the desk: `address.ts subOf`):
+  the hosted path's routing and transcript file, and a row from an older
+  build with no SpawnedBy for a sub-agent (`proto.LoadChildRow`, on
+  SessionSummary's decode and the gateway's read of `dun sessions
+  --json`; hostmodel's `parentOf`; the desk's `model/chain.ts
+  chatParent`). `agent` (the number) is the only mark of an in-process
+  child: its engine is its parent's (Background, `dun sessions`' count,
+  the title), until 6g. The hierarchy owner: `dunctl q <session>`
+  prints the chain up to the root and the person as its header, and
+  `?depth=N|all` reaches its descendants (dund's `sessionTree`); the
+  desk's title bar shows the chain as links and a children count
+  (UpLink). Deleted: SessionSummary.Parent, ModelSession.Parent,
+  sesslist Row.Parent, the gateway's loggedSession.Parent and
+  `childOf`, harness `ParseChildID` and `ChildSessionID` (proto's are
+  the one pair), hostmodel's `childParent`, parentOf's shape branch, the
+  desk's `subParent`, `Logged.parent`, the agent/stream split (one tree
+  kind, `agent`), and the depth-2 id walks (subwork, waitqueue).
+  Rollback: the wire's `parent` (SessionSummary, sesslist Row) and
+  `spawned` (Chat) stay written through v0.27.x, read by nothing in this
+  build: an older dun-acp, `dun sessions`, TUI and desk read them. An
+  older dund's rows load through LoadChildRow. Left for increment 7: the
+  gateway's `logHeader.SpawnedBy`/`StartedBy` (a stream's starter, the
+  desk's `upOf` fallback). Left for their steps: `agents.max` 4 (6c: the
+  tests pin the default 2), `dun -p` starting dund (6g).
 - **6b the grant.** A typed Grant on dund's registry record: sandbox ref,
   MCP server ids, data policy, outbox, may-spawn. Set as Clamp(the
   spawner's grant, asked); dund enforces it for spawns, mcp_share and
@@ -425,32 +454,29 @@ not structure.
 - **The `workspace` instance is undocumented.** docs/mcp-and-tools.md lists
   shared, session and agent; the code has `workspace` (poly-lsp's). Fix
   in 6c with the tree value.
-- **proto.ChildSession duplicates harness.ChildSessionID.** Two functions
-  build `<parent>.<n>`. Fix in 6a: one, then 6g's loader only.
+- **proto.ChildSession duplicated harness.ChildSessionID.** Fixed in 6a:
+  proto's ChildSession builds `<parent>.<n>`, ParseChildSession reads it;
+  the harness's pair and the gateway's `childOf` are gone.
 
 ### Carl's decisions
 
-1. **The conductor: events or freeze?** Recommend: freeze. It is off by
-   default and runs one sub-agent at a time (product.md "What exists");
-   plan go starts every eligible step. Moving it onto events is a second
-   scheduler beside dund's queue. Pro: 6d gets smaller, one scheduler.
-   Con: a conductor user has the old behaviour only until 6g, then
-   loses it. Confidence: medium.
-2. **The standalone engine.** Recommend: `dun -p` starts dund (as the TUI
-   does); with no dund, spawning is refused, naming why. Pro: one path,
-   no in-process fallback to maintain. Con: a bare `dun --engine` (tests, a
-   script) cannot delegate. Risk: a test that spawned without dund needs
-   a dund. Confidence: high.
-3. **Do discussions count against agents.max?** Recommend: a separate cap
-   (a new knob, `agents.discussions`, default 2). A discussion is the person's, opened
-   from an item; queued behind workers it would not open. Today a
-   discussion is never queued, refused with no slot. Pro: the person's
-   chats open at once. Con: one more knob. Confidence: medium.
-4. **Opaque ids for new children.** Recommend: yes, as plan owners'. Pro:
-   one id scheme for sessions; SpawnedBy is the one parent link; rollback
-   safe (no registry record for a legacy `S.n`). Con: `3.5@hz` no longer
-   reads as "session 3's fifth child"; the row shows its parent. Risk: an
-   old link to `S.n` resolves only through the loader. Confidence: high.
+Decided 2026-12-28.
+
+1. **The conductor moves to spawned children**, not frozen (6d). Its
+   dispatch goes through dund's queue; its join and stats come from the
+   child's end report; its overlap warning is a `dunctl msg` from dund to
+   the other child. Lost: only the live mid-run reread count.
+2. **The standalone engine:** "dun -p starts it if not started". `dun -p`
+   starts dund as the TUI does; spawning is refused only when dund cannot
+   start (6g).
+3. **`agents.max` defaults to 4** (6c). Discussions do not count against
+   it.
+4. **Opaque ids for new children:** "Sure opaque IDs are ok, but we do
+   need a way to lookup hierarchy." The lookup is SpawnedBy's (6a):
+   `dunctl q <session>` prints the chain up to the root and the person,
+   `?depth=N|all` the descendants; the desk's title bar shows the chain
+   and a children count. A legacy `S.n` child answers the same, through
+   the one loader.
 
 ## Ledger
 
@@ -467,7 +493,7 @@ nothing deleted. LOC are non-test lines; after today, estimates.
 | 4 (landed) | 2 | 3 (`.owner.json` keeps no spawner; asks to a session are `plansvc.Asks` records, no new store) | 4 (`ask:pa7` names them) | +1093, -160 Go and +48, -11 desk, against origin/dev (dund askup.go +219: address, notice, answer, forward, pass-over; harness parentfirst.go +147: the sub-agent's path, `dunctl answer`, the close's record read; plansvc parentfirst.go +126: the notice words). The estimate, ~+150 -50, left out a session's answer path, the pass-over events, the close's record read, the sub-agent's propose and the comments |
 | 5 (landed) | 2 | 3 | 4 | +448, -289 Go, against origin/dev (harness msg.go +182: the verb, the words both ways, a sub-agent's delivery; dund peer.go +64 -79, mailbox.go +7 -37: one deliver; ctl.go -30, discuss.go -33: agent tell and tellParent). The estimate, ~+50 -100, left out the sub-agent's hop on its parent's engine (childhost, inputstream), the refusals naming what an address names, the TUI reading the new words, and the comments |
 | 6.0 (docs) | 2 | 3 | 4 | 0 |
-| 6a | 2 | 3 | 4 | ~+50, -200 |
+| 6a (landed) | 2 | 3 | 4 | +467, -254 non-test against the merge base (Go +356 -184, desk +111 -70). The estimate, ~+50 -200, left out the hierarchy lookup Carl added (plansvc query.go +66: chain and children, depth=all; dund sessionTree +37; desk chain.ts and UpLink +40), the rollback fields and the row loader (proto ~+45), and the comments; the deletes were smaller where a reader of Parent needed the in-process mark (`agent`) instead |
 | 6b | 2 | 3 (the grant is a field of the registry record) | 4 | ~+400-800, -300 |
 | 6c | 2 | 3 | 4 (new children opaque ids; `S.n` read only) | ~+400-800, -150 |
 | 6d | 2 | 3 | 4 | ~+200-500, -400 |

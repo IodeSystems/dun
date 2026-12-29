@@ -7,6 +7,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/iodesystems/dun/proto"
 )
 
 // loopDeliver is dund's last hop for one engine, for the tests: a message
@@ -18,7 +20,7 @@ func loopDeliver(h *Harness, agent int, to, text string, wake bool) (PeerSent, e
 	root := h.SessionID()
 	from := root
 	if agent > 0 {
-		from = ChildSessionID(root, agent)
+		from = proto.ChildSession(root, agent)
 	}
 	if to == from {
 		return PeerSent{}, errors.New("that is you")
@@ -27,7 +29,7 @@ func loopDeliver(h *Harness, agent int, to, text string, wake bool) (PeerSent, e
 		h.PeerMessage(from, from, text, wake)
 		return PeerSent{ID: root, Name: root, Started: wake}, nil
 	}
-	if p, n, ok := ParseChildID(to); ok && p == root {
+	if p, n, ok := proto.ParseChildSession(to); ok && p == root {
 		if out := h.AgentPeerMessage(n, from, from, text); strings.HasPrefix(out, "no agent") {
 			return PeerSent{}, errors.New(out)
 		}

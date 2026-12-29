@@ -38,7 +38,7 @@ nodes:
     source:
       - {file: internal/harness/subagent.go, symbol: spawnAgentFor}
       - {file: internal/harness/subagent.go, symbol: childConfig}
-      - {file: internal/harness/childid.go, symbol: ChildSessionID}
+      - {file: proto/address.go, symbol: ChildSession}
       - {file: internal/dund/hosted.go, text: "c.CID, c.Session = \"\", child.id"}
       - {file: cmd/dun/childhost.go, text: "h.AgentPeerMessage(n, m.From, m.FromName, m.Text)"}
     artifacts:
@@ -95,10 +95,12 @@ nodes:
     phase: "6a"
     group: "Increment 6"
     title: "One parent field: the registry's SpawnedBy"
-    summary: "6a: SpawnedBy is the only parent link, for every child. parentOf reads it and nothing else."
+    summary: "6a (landed 2026-12-28): SpawnedBy is the only parent link, on every row, a hosted sub-agent's set by dund from its host (session.spawner). parentOf reads it and nothing else. dunctl q prints a session's chain up from it, and depth=N|all its descendants (sessionTree); the desk's title bar shows the chain and a children count."
     source:
       - {file: internal/dund/yourasks.go, symbol: parentOf}
-      - {file: proto/model.go, text: 'SpawnedBy  string      `json:"spawned_by,omitempty"`'}
+      - {file: internal/dund/hosted.go, symbol: spawner}
+      - {file: internal/dund/planneeds.go, symbol: sessionTree}
+      - {file: proto/service.go, text: 'SpawnedBy string `json:"spawned_by,omitempty"`'}
     artifacts:
       - {type: doc, target: "docs/notes/coordinators-and-asks.md#increment-6-in-steps", title: "Increment 6, in steps: 6a",
          relevance: "two parent fields name one fact", implies: "one way per concept: SpawnedBy only"}
@@ -108,11 +110,12 @@ nodes:
     phase: "6a"
     group: "Increment 6"
     title: "The parent read from the id's shape (S.n), and SessionSummary.Parent"
-    summary: "Deleted in 6a: SessionSummary.Parent, the desk's subParent, the agent/stream split, and parentOf's ParseChildID branch. A legacy S.n id still names its parent through the one loader (legacyIds)."
+    summary: "Deleted in 6a (landed 2026-12-28): SessionSummary.Parent and ModelSession.Parent, sesslist Row.Parent, the gateway's loggedSession.Parent and childOf, harness ParseChildID and ChildSessionID, hostmodel's childParent, the desk's subParent and Logged.parent, the agent/stream split, and parentOf's shape branch. The one shape read left: proto.ParseChildSession (the desk's address.ts subOf); a row from an older build gets its SpawnedBy from its id there (proto.LoadChildRow, model/chain.ts chatParent). The wire's parent and spawned stay written through v0.27.x for older readers."
     source:
-      - {file: proto/model.go, text: 'Parent     string      `json:"parent,omitempty"`'}
-      - {file: desk/src/nav/tree.ts, symbol: subParent}
-      - {file: internal/dund/yourasks.go, text: "harness.ParseChildID(id)"}
+      - {file: proto/address.go, symbol: ParseChildSession}
+      - {file: proto/address.go, symbol: LoadChildRow}
+      - {file: desk/src/address.ts, symbol: subOf}
+      - {file: desk/src/model/chain.ts, symbol: chatParent}
     artifacts:
       - {type: doc, target: "docs/notes/coordinators-and-asks.md#increment-6-in-steps", title: "Increment 6, in steps: 6a",
          relevance: "a parent read from an id's shape breaks on opaque ids", implies: "delete before any opaque id is minted"}
@@ -512,7 +515,7 @@ edges:
       - {file: cmd/dun/childhost.go, text: "h.AgentPeerMessage(n, m.From, m.FromName, m.Text)"}
   - {from: peerSend, to: address, kind: uses, status: added, phase: "5"}
   - {from: gwPlans, to: sessionPlan, kind: uses, status: added, phase: "7"}
-  - {from: parentShape, to: spawnedBy, kind: reads, status: removed, phase: "6a"}
+  - {from: spawnedBy, to: parentShape, kind: calls, status: added, phase: "6a"}
   - {from: spawnReq, to: grant, kind: calls, status: added, phase: "6b"}
   - {from: grant, to: spawnedBy, kind: reads, status: added, phase: "6b"}
   - {from: planOwner, to: grant, kind: reads, status: added, phase: "6b"}

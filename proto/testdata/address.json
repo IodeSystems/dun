@@ -15,6 +15,8 @@
     {"in": "ask:ya3?depth=2&depsDepth=2", "want": {"kind": "ask", "id": "ya3", "depth": 2, "depsDepth": 2}, "string": "ask:ya3?depth=2&depsDepth=2"},
     {"in": "20261217-150405#3?depsDepth=1", "want": {"id": "20261217-150405", "step": "3", "depsDepth": 1}, "string": "20261217-150405#3?depsDepth=1"},
     {"in": "S?depth=0", "want": {"id": "S"}, "string": "S"},
+    {"in": "S?depth=all", "want": {"id": "S", "depth": 16}, "string": "S?depth=all"},
+    {"in": "S?depth=16&depsDepth=all", "want": {"id": "S", "depth": 16, "depsDepth": 16}, "string": "S?depth=all&depsDepth=all"},
     {"in": "", "err": true},
     {"in": "dun#", "err": true},
     {"in": "#3", "err": true},

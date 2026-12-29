@@ -159,7 +159,7 @@ func (s *Server) bindArtifact(b artifactBindArgs) (artifactChat, *opErr) {
 	if strings.ContainsAny(parent, ".#/") {
 		// A child session id (or an address form) is not a root: the
 		// <parent>.<n> this bind would name would not parse back as
-		// a child id (harness.ParseChildID rejects a dotted, slashed
+		// a child id (proto.ParseChildSession rejects a dotted, slashed
 		// or '#'-carrying parent), so refuse it like a missing one.
 		return artifactChat{}, &opErr{http.StatusBadRequest, "artifact chat: parent is not a root session id"}
 	}

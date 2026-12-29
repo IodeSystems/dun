@@ -41,7 +41,7 @@ func q(t *testing.T, addr string) proto.QueryResult {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r, err := Query(plans, asks, a)
+	r, err := Query(plans, asks, nil, a)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -107,8 +107,65 @@ func TestQuery_Refused(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := Query(plans, asks, a); err == nil || !strings.Contains(err.Error(), want) {
+		if _, err := Query(plans, asks, nil, a); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: %v, want %q", addr, err, want)
 		}
+	}
+}
+
+// fakeTree: C spawned O, O spawned G; K has no plan; L's parent is gone.
+type fakeTree map[string]string
+
+func (f fakeTree) Up(id string) (string, bool) { p, ok := f[id]; return p, ok }
+func (f fakeTree) Kids(id string) []string {
+	var out []string
+	for _, k := range []string{"O", "G", "K", "L"} {
+		if f[k] == id {
+			out = append(out, k)
+		}
+	}
+	return out
+}
+
+// The hierarchy from SpawnedBy (6a): the chain up, the person last, is
+// the header; a session contains its children; depth=all reaches every
+// level; a session with no plan is no "gone" node.
+func TestQueryTree(t *testing.T) {
+	plans, asks := queryPlans()
+	tree := fakeTree{"C": "", "O": "C", "G": "O", "K": "C", "L": "X", "D": proto.PlanOwnerOf}
+	run := func(addr string) proto.QueryResult {
+		a, err := proto.ParseAddress(addr)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r, err := Query(plans, asks, tree, a)
+		if err != nil {
+			t.Fatalf("%s: %v", addr, err)
+		}
+		return r
+	}
+	if r := run("G"); strings.Join(r.Chain, " ") != "O C you" || !strings.HasPrefix(QueryText(r), "up: O › C › you\nG") {
+		t.Fatalf("G: %v\n%s", r.Chain, QueryText(r))
+	}
+	if r := run("L"); strings.Join(r.Chain, " ") != "X you" {
+		t.Fatalf("L, its parent gone: %v", r.Chain)
+	}
+	if r := run("D#1"); strings.Join(r.Chain, " ") != "you" {
+		t.Fatalf("a step's chain is its plan's: %v", r.Chain)
+	}
+	if r := run("ask:ya3"); r.Chain != nil {
+		t.Fatalf("an ask has no chain: %v", r.Chain)
+	}
+	r := run("C?depth=all")
+	if got := addrs(r); got != "C C#1 C#2 O K O#1 O#2 G" {
+		t.Fatalf("C?depth=all: %s", got)
+	}
+	for _, n := range r.Nodes {
+		if n.State == "gone" {
+			t.Errorf("%s: gone", n.Address)
+		}
+	}
+	if r := run("C?depth=1"); addrs(r) != "C C#1 C#2 O K" {
+		t.Fatalf("C?depth=1: %s", addrs(r))
 	}
 }

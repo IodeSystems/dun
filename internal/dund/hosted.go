@@ -42,7 +42,7 @@ func (s *session) hostedEvent(ev proto.Event) bool {
 	if ev.Session == "" || ev.Session == s.id {
 		return false
 	}
-	p, n, ok := harness.ParseChildID(ev.Session)
+	p, n, ok := proto.ParseChildSession(ev.Session)
 	if !ok || p != s.id {
 		return false
 	}
@@ -52,9 +52,28 @@ func (s *session) hostedEvent(ev proto.Event) bool {
 	return true
 }
 
+// spawner is the session's SpawnedBy, its one parent link (6a): a plan
+// owner's registry record's, or for a hosted sub-agent the session whose
+// engine hosts it (dund keeps no registry record for one).
+func (s *session) spawner() string {
+	if s.host != nil {
+		return s.host.id
+	}
+	s.actMu.Lock()
+	defer s.actMu.Unlock()
+	return s.spawnedBy
+}
+
+// hostedByID is the hosted sub-agent session id, if dund has made it.
+func (svc *Service) hostedByID(id string) *session {
+	svc.mu.Lock()
+	defer svc.mu.Unlock()
+	return svc.hosted[id]
+}
+
 // hostedFor is parent's sub-agent n's session, made the first time.
 func (svc *Service) hostedFor(parent *session, n int) *session {
-	id := harness.ChildSessionID(parent.id, n)
+	id := proto.ChildSession(parent.id, n)
 	svc.mu.Lock()
 	defer svc.mu.Unlock()
 	if svc.hosted == nil {
@@ -73,7 +92,7 @@ func (svc *Service) hostedFor(parent *session, n int) *session {
 // session principal may see, and the child exists: its parent's engine said
 // it, or its transcript is there.
 func (svc *Service) getHosted(principal, id string) (*session, error) {
-	p, n, ok := harness.ParseChildID(id)
+	p, n, ok := proto.ParseChildSession(id)
 	if !ok {
 		return nil, ErrNoSession
 	}
@@ -108,7 +127,7 @@ func (s *session) hasAgent(n int) bool {
 }
 
 // hostedRows are the list rows of p's sub-agents: each child its engine
-// last said, as a session with Parent set. Taken with p's summary, in the
+// last said, as a session with SpawnedBy p (the one parent link, 6a). Taken with p's summary, in the
 // background (startSummary): its locks held do not hold the list. A
 // child whose parent is not running is its transcript's row (the parent's
 // agents are known while its engine runs).
@@ -139,7 +158,7 @@ func (s *session) hostedSummary(a proto.AgentInfo, running bool) proto.SessionSu
 	sum := proto.SessionSummary{ID: s.id, Workspace: s.workspace, Owner: s.owner, Members: slices.Clone(s.members),
 		Running: running, LastSeq: s.log.Last(), Epoch: s.log.Epoch(), Attached: s.log.Subscribers(),
 		LastActive: rfc3339(last), LastEvent: lastEv, LastEventAt: rfc3339(lastEvAt),
-		Parent: s.host.id, Agent: a.ID, Title: hostedTitle(a.Prompt), AgentState: a.State}
+		SpawnedBy: s.spawner(), OldParent: s.host.id, Agent: a.ID, Title: hostedTitle(a.Prompt), AgentState: a.State}
 	// A child started in another folder (dunctl agent run's dir, or its
 	// worktree) works there: its row says so, for the desk's Asks view
 	// (docs/asks.md "The agent chain").

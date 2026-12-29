@@ -42,20 +42,21 @@ func TestLiveText(t *testing.T) {
 	}
 }
 
-// A sub-agent's row carries its parent and its brief's first line
-// (proto.SessionSummary.Parent, Title), so the desk can nest it.
+// A sub-agent's row carries its parent (SpawnedBy), its number and its
+// brief's first line, and "parent" for a dun-acp older than SpawnedBy on
+// every row (OldParent).
 func TestRowLiveParent(t *testing.T) {
 	var r Row
-	r.Live(proto.SessionSummary{ID: "1m9aaa.2", Parent: "1m9aaa", Agent: 2, Title: "Write the parser"}, time.Now())
-	if r.Parent != "1m9aaa" || r.Title != "Write the parser" {
+	r.Live(proto.SessionSummary{ID: "1m9aaa.2", SpawnedBy: "1m9aaa", Agent: 2, Title: "Write the parser"}, time.Now())
+	if r.SpawnedBy != "1m9aaa" || r.Agent != 2 || r.OldParent != "1m9aaa" || r.Title != "Write the parser" {
 		t.Errorf("row: %+v", r)
 	}
 	r.Live(proto.SessionSummary{ID: "1m9ccc", SpawnedBy: "1m9aaa"}, time.Now())
-	if r.SpawnedBy != "1m9aaa" || r.Parent != "" {
+	if r.SpawnedBy != "1m9aaa" || r.Agent != 0 || r.OldParent != "" {
 		t.Errorf("a plan owner: %+v", r)
 	}
 	r.Live(proto.SessionSummary{ID: "1m9bbb"}, time.Now())
-	if r.Parent != "" || r.Title != "" || r.SpawnedBy != "" {
+	if r.OldParent != "" || r.Title != "" || r.SpawnedBy != "" {
 		t.Errorf("not a sub-agent: %+v", r)
 	}
 }
