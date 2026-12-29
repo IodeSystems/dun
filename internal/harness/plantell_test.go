@@ -123,7 +123,7 @@ func Test_InboxCoalesces(t *testing.T) {
 	h.ServiceNotice("[dun] p step 3: need met by q") // the same again
 	h.PeerMessage("s1", "api:1", "ping", false)
 	q, ok := inboxNotice(h)
-	want := "[dun] p step 2: changed by you\n\n[dun] p step 3: need met by q\n\n[dun] message from api:1 (session s1)\nping\n"
+	want := "[dun] p step 2: changed by you\n\n[dun] p step 3: need met by q\n\n[dun] api:1 (s1) says:\nping\n"
 	if !ok || q.kind != queuedNotice || !strings.HasPrefix(q.text, want) {
 		t.Fatalf("merged: %+v", q)
 	}

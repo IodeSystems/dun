@@ -318,9 +318,24 @@ deletes; one that only adds does not land.
    from `SpawnedBy`). Rebuilt once: the first build was a notice and prose
    paragraphs, its state in five places (decisions.md "Owner first: an
    ask to a session is a record").
-5. **One message verb.** dund's delivery to a session by address
-   (`PeerSend`, a name resolved as `resolveSession` does); `agent tell`
-   becomes a case of it. Deletes: `agent tell`'s own route.
+5. **One message verb** (landed 2026-12-28; docs/sessions.md "Messages").
+   `dunctl msg <address> "<words>"` from any agent, a sub-agent's too, goes
+   to dund's `PeerSend`: the address is resolved as `resolveSession`
+   resolves a scheduled message's target (an id, a name, increment 2's
+   grammar, a sub-agent's `<session>.<n>`), and delivered the scheduler's
+   way (`session.send`: an engine not running is started, a plan owner
+   waiting for a slot gets it with its slot; a sub-agent's goes on its
+   parent's engine). The receiver reads `<who> says: …` and `Reply: dunctl
+   msg <sender's address>`; a word to the sender's own parent always may
+   wake it. Folded into it: `agent tell` (to a child, and `--parent`), a
+   plan owner's `plan_report`, and `dun msg` from a shell (`MsgSend`'s own
+   lookup). Stays apart: asks (records, increment 4), dun's own notices (a
+   plan's change, an owner's budget), the person's words to a sub-agent's
+   chat (`_dun/agent/tell`, `AgentTell`). Without dund no message goes:
+   there is no one to resolve an address (a standalone engine's sub-agents
+   until increment 6). Deletes: the `agent.tell` verb and handler,
+   `tellParent`, the engine's `peerNotice`, `plansvc.Report`, PeerSend's
+   and MsgSend's own live-session lookups and their "not loaded" refusal.
 6. **One agent kind.** Every sub-agent is a spawned session with grants
    (tools a subset, sandbox no looser). Deletes, in the next increment:
    the in-process sub-agent path (internal/harness subagent*, ~3.4k
@@ -342,11 +357,11 @@ nothing deleted. LOC are non-test lines; after today, estimates.
 | 2 (landed) | 2 | 4 | 4 (one address: session, step, ask) | +880, -207 (Go +654 -172, desk +226 -35; the estimate, ~+150 -100, left out `dunctl q`, ~+370 with its peer op, and the desk's parser mirror and links, ~+225) |
 | 3 (landed) | 2 | 4 | 4 | +180, -28 (Go; with comments: onedot.go +86, the ApplyText refusal +30, the gateway parent +6; the estimate, ~+100, left out naming each refused step and the comments) |
 | 4 (landed) | 2 | 3 (`.owner.json` keeps no spawner; asks to a session are `plansvc.Asks` records, no new store) | 4 (`ask:pa7` names them) | +1093, -160 Go and +48, -11 desk, against origin/dev (dund askup.go +219: address, notice, answer, forward, pass-over; harness parentfirst.go +147: the sub-agent's path, `dunctl answer`, the close's record read; plansvc parentfirst.go +126: the notice words). The estimate, ~+150 -50, left out a session's answer path, the pass-over events, the close's record read, the sub-agent's propose and the comments |
-| 5 | 2 | 3 | 4 | ~+50, -100 |
+| 5 (landed) | 2 | 3 | 4 | +448, -289 Go, against origin/dev (harness msg.go +182: the verb, the words both ways, a sub-agent's delivery; dund peer.go +64 -79, mailbox.go +7 -37: one deliver; ctl.go -30, discuss.go -33: agent tell and tellParent). The estimate, ~+50 -100, left out the sub-agent's hop on its parent's engine (childhost, inputstream), the refusals naming what an address names, the TUI reading the new words, and the comments |
 | 6 | 1 | 3 | 4 | ~+300, then -3.4k |
 | 7 | 1 | 2 | 3 (no `pag`) | ~+300, -2.1k |
 
-Net, estimated: about -4.7k LOC, one agent kind, two stores, one
+Net, estimated: about -4.5k LOC, one agent kind, two stores, one
 address grammar.
 
 ## Open questions for Carl

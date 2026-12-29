@@ -729,7 +729,7 @@ sends, as the token's listener or as `cli`. `dun msg --help` documents it.
 Owner's choices: a name is held by one listener and freed when it stops,
 token and all; up to 200 messages wait for a slow reader, the oldest
 dropped with a notice. Sessions see listeners in `dun_list` and reach them
-with `dun_msg`; the same rate limit (6 a minute per sender and target)
+with `dunctl msg`; the same rate limit (6 a minute per sender and target)
 applies. Code: `proto/msg.go`, `internal/dund/mailbox.go`,
 `cmd/dun/msgcmd.go`.
 

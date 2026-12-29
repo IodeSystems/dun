@@ -76,12 +76,12 @@ func (h *Harness) DiscussYours(ctx context.Context, id string, start bool, say s
 	if it == nil {
 		return DiscussResult{}, fmt.Errorf("your ask %s is not open in this session: reopen it to discuss it", id)
 	}
-	return h.startDiscussion(key, "discussion of your ask "+id, "discusses the person's ask "+id, yoursBrief(*it), say)
+	return h.startDiscussion(key, "discussion of your ask "+id, "discusses the person's ask "+id, yoursBrief(*it, sessionAddress(h.SessionID())), say)
 }
 
 // yoursBrief is the discussion's first message: the item, its condensed
 // answer, done when and evidence, and what to do.
-func yoursBrief(it proto.YourAsk) string {
+func yoursBrief(it proto.YourAsk, parent string) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "Discuss one item with the person: their %s %s, which your parent recorded from their message and works on.\n\n", it.Kind, it.ID)
 	b.WriteString("The person opened it to talk it over with you, apart from your parent's chat: to discuss it, refine it, or correct it.\n\n")
@@ -112,10 +112,10 @@ func yoursBrief(it proto.YourAsk) string {
 		"- Answer the person's questions about this item alone. Research first: read the sources and evidence, run read-only commands.\n" +
 		"- When the words, the condensed answer or the done when are wrong or could be sharper, suggest the change: dunctl asks suggest " + it.ID +
 		" with --words, --resolution or --done-when, and --why. It is shown on the item; the person applies it or not. Tell them so.\n" +
-		"- When the person says it is not done until more work is (a step, a watch), tell your parent in plain words: dunctl agent tell --parent \"The person says " + it.ID +
+		"- When the person says it is not done until more work is (a step, a watch), tell your parent in plain words: dunctl msg " + parent + " \"The person says " + it.ID +
 		" isn't done until <the work>, with a watch: <the condition>, every <how often> (their words). Set it working, plan it, and set it done when that is met.\" " +
 		"Your parent plans the step and its watch; you do not. Tell the person it comes back to them to check when the work is done.\n" +
-		"- Anything else your parent should know: dunctl agent tell --parent \"<note>\".\n" +
+		"- Anything else your parent should know: dunctl msg " + parent + " \"<note>\".\n" +
 		"- Never accept, drop, reopen or close it, and never say it is accepted: that is the person's act on the item. You cannot set it either: your parent works it.\n" +
 		"- Your replies go to the person. When they confirm or correct the item, dun tells your parent; you report nothing.\n" +
 		"- Anything beyond this item, the person takes to your parent.\n\n" +

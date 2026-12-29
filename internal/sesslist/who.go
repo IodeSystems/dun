@@ -103,7 +103,7 @@ func WhoOtherCounts(peers, listeners int) string {
 // WhoListener is a `dun msg` listener's head and details.
 func WhoListener(name string) (head, body string) {
 	return name + "  listener (dun msg)",
-		"a listener: a script, a person or an agent that runs `dun msg --name " + name + "` in a shell; dun_msg and `dun msg " + name + " …` reach it"
+		"a listener: a script, a person or an agent that runs `dun msg --name " + name + "` in a shell; dunctl msg " + name + " and `dun msg " + name + " …` reach it"
 }
 
 // WhoText is /who as text: who this is and the counts, then the rows as

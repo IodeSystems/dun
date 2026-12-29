@@ -118,22 +118,23 @@ func (s *Service) newOwnerFile(ws string) (string, error) {
 	return "", errors.New("plan_spawn: no session id free this second; try again")
 }
 
-// planReport delivers an owner's word to its originator (plansvc.Report:
-// the scheduler, due now). For the person nothing is sent: the owner's
-// session shows it.
+// planReport delivers an owner's word to its originator: a message from
+// the owner, by the one route (PeerSend), waking it. For the person
+// nothing is sent: the owner's session shows it.
 func (s *Service) planReport(from *session, text string) (proto.PeerReply, error) {
 	from.actMu.Lock()
 	by := from.spawnedBy
 	from.actMu.Unlock()
-	to, err := plansvc.Report(planHost{s}, from.owner, from.id, by, text)
+	to, send, err := plansvc.ReportTo(by, text)
 	if err != nil {
-		if !strings.HasPrefix(err.Error(), "plan_report:") {
-			err = fmt.Errorf("plan_report: %w", err)
-		}
 		return proto.PeerReply{}, err
 	}
-	if to == plansvc.Person {
+	if !send {
 		return proto.PeerReply{ID: to, Name: to}, nil
 	}
-	return proto.PeerReply{ID: to, Name: nameOr(s.sessionNames(from.owner)[to], to)}, nil
+	d, err := s.PeerSend(from.owner, from.id, to, plansvc.ReportText(text), true)
+	if err != nil {
+		return proto.PeerReply{}, fmt.Errorf("plan_report: %w", err)
+	}
+	return proto.PeerReply{ID: d.ID, Name: d.Name}, nil
 }

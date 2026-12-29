@@ -36,9 +36,9 @@ import (
 //
 // A sub-agent's `dunctl ask` is a question to its parent, as ask_parent
 // was in the default set: a notice at the parent, the child ends its turn,
-// and `dunctl agent tell` is the answer. A plan owner's goes to the
-// session that spawned it the same way (owner first, parentfirst.go):
-// dun_msg is the answer.
+// and `dunctl msg <child>` is the answer. A plan owner's goes to the
+// session that spawned it as an ask record (owner first, parentfirst.go):
+// `dunctl answer` is the answer.
 
 // askParams are `dunctl ask`'s params (ctl.Verbs "ask").
 type askParams struct {

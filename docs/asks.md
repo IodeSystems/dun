@@ -601,7 +601,7 @@ not its words, and said nothing to do. The item stayed done.
 state. The parent has the commands it always had.
 
     person ─"not done until X, watched"─▶ discussion
-    discussion ─dunctl agent tell --parent "The person says ya3 isn't done until X, with a watch: C, every N…"─▶ parent
+    discussion ─dunctl msg <parent> "The person says ya3 isn't done until X, with a watch: C, every N…"─▶ parent
     parent: dunctl asks set ya3 --state working --progress "<what is left>"   row: working
     parent: plan step N (watch: …, every: …); dunctl asks set ya3 --step N
     step N done ─▶ parent: dunctl asks set ya3 --state done                    row: done · check it
@@ -965,7 +965,7 @@ such item was discussed in the one main chat.
     version, the edit old → new (`PutAsk`; a question revises only a
     question, a proposal only a proposal). The parent is told the delta.
     It never asks it again as a new item.
-  - Tell the parent at any time: `dunctl agent tell --parent "<note>"`.
+  - Tell the parent at any time: `dunctl msg <parent> "<note>"`.
     The parent's notice names the discussion and the note, and wakes it.
     The note waits on no answer. The final report still goes.
   The main agent hands the person's words about a question over as for a
@@ -1223,12 +1223,13 @@ children can ask parents for more context."
    Not yet covered: a change by the person's own editor, or by a sub-agent
    working a step (its report says it), and a URL's content.
 2. **Children can ask parents.** What exists: a sub-agent's `dunctl ask
-   "<question>"` goes to its parent as a notice ("Answer it: dunctl agent
-   tell …"), the parent answers in its next turn without being blocked,
+   "<question>"` goes to its parent as a notice ("Answer it: dunctl msg
+   <child> …"), the parent answers in its next turn without being blocked,
    and the answer is the child's next message; a child reads the plan
    ($DUN_PLAN) and the files. What was missing, now built: a child on no
    step (a discussion) was addressed by its step, which it has not: it is
-   now addressed by its number (`dunctl agent tell --child N`), and every
+   now addressed by its number (since 2026-12-28 by its address:
+   `dunctl msg <session>.N`, docs/sessions.md "Messages"), and every
    discussion's brief says to read the parent's plan first, then ask. Still
    missing: a child cannot read its parent's transcript (only what its
    brief and the plan carry); a next phase can give it read-only access to

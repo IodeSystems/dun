@@ -160,7 +160,9 @@ func TestAgentNode_IsolationWorktreeFromStepField(t *testing.T) {
 // is on gets the refusals it always did.
 func TestAgentNode_AdHocFallbackStillAvailable(t *testing.T) {
 	parallel(t)
-	h, _ := harness(t)
+	link := &fakePeers{}
+	h, _ := harness(t, func(c *Config) { c.Peers = link })
+	link.loop = h
 	run := h.cfg.Client.(*scriptRunner)
 
 	// Ad-hoc work: a step added outside the plan the session started with.
@@ -180,9 +182,9 @@ func TestAgentNode_AdHocFallbackStillAvailable(t *testing.T) {
 
 	// Told on the step it already works: the message reaches the child, and
 	// no new step appears.
-	out, msg := ctlCall(t, h, h.control.token, "agent.tell",
-		map[string]any{"step": "1", "message": "start with the retry logic"})
-	if msg != "" || !strings.Contains(out, "Told agent #1") {
+	out, msg := ctlCall(t, h, h.control.token, "msg",
+		map[string]any{"to": sa.address(), "message": "start with the retry logic"})
+	if msg != "" || !strings.Contains(out, "Sent to "+sa.address()) {
 		t.Fatalf("tell: out %q, err %q", out, msg)
 	}
 	wait(t, "the tell reaches the child", func() bool {
@@ -215,9 +217,7 @@ func TestAgentNode_AdHocFallbackStillAvailable(t *testing.T) {
 	if _, msg := ctlCall(t, h, h.control.token, "agent.run", map[string]any{"step": "99"}); !strings.Contains(msg, "no step 99: dunctl plan show lists them") {
 		t.Errorf("agent.run on an unknown id: %q", msg)
 	}
-	for _, op := range []string{"agent.tell", "agent.stop"} {
-		if _, msg := ctlCall(t, h, h.control.token, op, map[string]any{"step": "99", "message": "x"}); !strings.Contains(msg, "no child on step 99 (dunctl agent run --step 99 starts one)") {
-			t.Errorf("%s on an unknown id: %q", op, msg)
-		}
+	if _, msg := ctlCall(t, h, h.control.token, "agent.stop", map[string]any{"step": "99"}); !strings.Contains(msg, "no child on step 99 (dunctl agent run --step 99 starts one)") {
+		t.Errorf("agent.stop on an unknown id: %q", msg)
 	}
 }

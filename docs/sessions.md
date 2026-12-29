@@ -482,12 +482,13 @@ rev.
 dunctl plan show [N] | import [<file>] [--replace] | result [--path <file>]
 dunctl plan go [--dry]                  (every step that can go, to a sub-agent; --dry: the list only)
 dunctl plan set-agent-max [n]           (agents.max for this session, as /limits agents; no n: show it)
-dunctl agent run --step N [--tier low|medium|high] [--model <id>] [--effort 1.0-3.9|low|medium|high|…] [--skill <name>[,<name>]] | tell N "<msg>" | stop N | ls
+dunctl agent run --step N [--tier low|medium|high] [--model <id>] [--effort 1.0-3.9|low|medium|high|…] [--skill <name>[,<name>]] | stop N | ls
 dunctl bash ls | kill N [--signal TERM] | monitor N [--every 60s] [--every-bytes N] [--mute on|off] [--match RE] [--ignore RE] [--heartbeat 5m]
 dunctl skill ls [--all] | show <name> | use <name> | drop <name>   (the skills the session can use: ~/.claude/skills, Claude Code plugins, ~/.dun/skills, MCP, project; /skill off hides one; --all: every skill's state and every SKILL.md skipped, with why)
 dunctl loop [ls] | next <interval> [--reason "…"] | stop [--reason "…"]   (this session's /loop; next and stop: the loop that fired last; docs/scheduling.md)
 dunctl session [show] | parent   (this session's facts; a sub-agent's parent and step)
 dunctl sessions                  (the user's other live root sessions under dund; read only)
+dunctl msg <address> "<words>"   (a message to any agent: a session, a sub-agent <session>.<n>, your parent; Messages below)
 dunctl q '<address>' [--json]    (what an address reaches: ?depth=N containment, &depsDepth=N needs; read only)
 dunctl memory search "<query>" | add "<note>" [--question "…"] [--kind memory|strategy|constraint] [--name …] [--tags a,b] [--scope session|project|global] | rm <id> --why "…" --source user|code
 dunctl search "<query>" [--in code,docs,memory,sessions] [--limit N] [--path <glob>]   (root and child; ranked hits: file:lines, symbol, score, 3 snippet lines)
@@ -771,8 +772,9 @@ different than agents here". Read only (`sessionctl.go`):
   sessions only), without the asker's own row, listeners (`dun msg`) and
   sessions another principal owns and shared (`PeerSession.Shared`, new):
   name, id, idle/busy, last activity (`PeerSession.LastActive`, new: the
-  transcript's mtime, else dund's last touch), workspace, task. No
-  messaging. Sub-agents are not root sessions and are not in it.
+  transcript's mtime, else dund's last touch), workspace, task. A message
+  goes with `dunctl msg` (Messages). Sub-agents are not root sessions and
+  are not in it.
 - `dunctl q '<address>'`: what the address reaches (docs/notes/
   coordinators-and-asks.md "The address"; peer op `query`,
   `plansvc.Query`). dund scans the person's plans (`PlansOf`) and asks.
@@ -894,7 +896,7 @@ A plan owner a session spawned asks that session first (docs/asks.md
 which is told `ask:<id>` and answers with `dunctl answer <id>` or
 forwards it; the call prints at once, saying so, and the owner blocks the
 steps that need the answer. A sub-agent's goes to its parent as a notice
-(`dunctl agent tell` answers). The person spawned it, or no one did: it
+(`dunctl msg <its address>` answers). The person spawned it, or no one did: it
 asks the person, as above.
 
 A message the person sends while the turn waits on their question
@@ -955,7 +957,7 @@ Two paths, one behaviour while dun runs:
 The prompt says to run it as the whole bash command. A sub-agent's
 `dunctl ask` is a question to its parent (`step N: child K asks: …`, with
 the options and the recommendation when given), as ask_parent was: the
-child ends its turn and `dunctl agent tell N` is the answer.
+child ends its turn and `dunctl msg <its address>` is the answer.
 
 ### Recap
 
@@ -1106,7 +1108,7 @@ from outside its own rounds goes there:
 | Sender | Enters as | Form |
 |---|---|---|
 | A plan's change (Who is told, below), a running child's step changed under it | `Tell` (`TurnGate.Notice` for a child) | `[dun] <plan> step N: <event> by <who>` and the diff |
-| Another session's `dun_msg`, `dun msg` from a shell | `PeerMessage`, from dund | `[dun] message from <name> (session <id>)`, the text, that it is not the user's |
+| Another agent's `dunctl msg`, a plan owner's report, `dun msg` from a shell | `PeerMessage`, from dund (a sub-agent: `AgentPeerMessage`) | `[dun] <who> says:`, the text, that it is not the user's, `Reply: dunctl msg <its address>` |
 | dund on the service (an upgrade) or its plans | `ServiceNotice`, quiet or not | `[dun] <text>` |
 | The person, typing or steering (`_session/steering`) while a turn runs | the turn gate (`SayAs`) | their words, a user message |
 | A `/schedule` firing (`--to` included) | dund sends the person's message | `[scheduled …] <text>`, a user message |
@@ -1127,11 +1129,50 @@ box). Background jobs' ends and dun's asides share the inbox and its
 boundaries but keep their own labels (`[background]`, `[session]`, `[plan]`
 …): they are the session's own machinery, not a sender's word.
 
-Who may message whom is dund's (`dun_msg`: the owner's live sessions
-only); the inbox only receives. A session whose engine is not running has
-its notices kept by dund until it runs (`plansvc.Inbox`, one service
-notice then); a session the gateway runs for another ACP agent has them on
+Who may message whom is dund's (Messages, below); the inbox only
+receives. A session whose engine is not running has dun's notices kept by
+dund until it runs (`plansvc.Inbox`, one service notice then); a message
+starts it. A session the gateway runs for another ACP agent has them on
 its next prompt.
+
+### Messages
+
+(Carl 2026-12-28: "we can send messages anywhere in the tree";
+docs/notes/coordinators-and-asks.md increment 5; decisions.md "One
+message verb".) A message is not a change: the receiver decides what to
+do, and changes only what the one-dot rule lets it.
+
+- **One verb**: `dunctl msg <address> "<words>"`, from any agent: a root,
+  a plan owner, a sub-agent. The address is increment 2's grammar, a
+  session's id, or its name (`dunctl sessions`); a sub-agent is
+  `<session>.<n>`. Its parent, its children, its siblings, their children
+  and another coordinator are all addresses.
+- **One route**: the engine sends it to dund (peer op `msg`; a sub-agent's
+  with its number, `PeerRequest.Agent`), and dund's `PeerSend` resolves the
+  address as a scheduled message's target is resolved (`resolveSession`)
+  and delivers it as the scheduler does (`session.send`): an engine not
+  running is started for it; a plan owner waiting for a slot gets it with
+  its slot; a sub-agent's goes on its parent's engine with its session id,
+  and the child takes it as its next input, resumed first if stopped.
+  A plan owner's report to its spawner (`plan_report`) and `dun msg` from
+  a shell deliver the same way.
+- **Refused, with what it names**: an unknown address (the grammar is in
+  the refusal), a step (`S#2`: message its plan's session), an ask (`ask:pa7`
+  is answered with `dunctl answer`, or a message whose words name it),
+  another host's (the gateway routes it), oneself. Without dund no message
+  goes: a standalone engine's sub-agents cannot be messaged.
+- **The receiver's words**: `[dun] <who> says:`, the text, that it is not
+  the user's and cannot answer the user's question or grant a permission,
+  and `Reply: dunctl msg <the sender's address> "…"`. A parent names its
+  own child by what it does (`Step 3: child 2 (S.2)`, a discussion of an
+  ask); a child names its parent `Your parent (S)`.
+- **Its owner is told**: another agent's message to a sub-agent is an
+  aside at the sub-agent's parent.
+- **Bounds**: 6 a minute per pair; 20 wakes an hour per pair; a reply to
+  the message that woke its sender does not wake the sender while no
+  person wrote in either (it rides the sender's next turn), unless it goes
+  to the sender's own parent: a child's word to its parent always may wake
+  it.
 
 Sub-agent reports (a sub-agent's, with its join under conduct, and a
 legacy agent's) share a budget per parent turn, `agents.notice_chars`
@@ -1152,18 +1193,18 @@ child prompt, the user's and the workspace's rules off unless the step says
 workspace has rules files (AGENTS.md, CLAUDE.md at its root; in a worktree,
 the worktree's) is told so after its brief, with their paths, and to read
 them unless its brief says otherwise (`rulesNotice`, Carl 2026-12-10). One child per step;
-`tell N`/`stop N` address it by step, and the step shows `owner: child K`
-while it works (cleared by stop, close or drop).
+`stop N` addresses it by step, a message by its address
+(`dunctl msg <session>.K`), and the step shows `owner: child K` while it
+works (cleared by stop, close or drop).
 
 `dunctl agent run --brief "…"` (or a brief on stdin) starts a child with
 no plan step: the brief is its whole first message, at the session's
 conduct isolation with the rules off, and its report arrives as a notice
 with no step to check or close. `--skill`, `--tier`, `--model`,
 `--effort`, `--sandbox` and `--budget` apply as on a step; `--step` and
-`--brief` together, or neither, is refused. A brief's child is addressed
-by its number: `dunctl agent tell --child K "…"` and
-`dunctl agent stop --child K` (a `#K` form is not used: `#` is reserved
-for a cross-plan ref), and it counts toward the running children a
+`--brief` together, or neither, is refused. A brief's child is messaged
+at `<session>.K` (`dunctl msg <session>.K "…"`) and stopped by its number,
+`dunctl agent stop --child K` (a `#K` form is not used: `#` is a step), and it counts toward the running children a
 headless drain waits for. `dunctl agent ls` (parent
 only): `step 1 · child 1 · running · effort low · low: m (gw) · $0.0123 ·
 42s · <its report's first line>` (the cost is `~$` for an estimate the gateway
@@ -1181,7 +1222,7 @@ and the parent gets `step N: child K done after …: <the first 6 lines, at most
 600 characters>`, `The whole report: <path>`, the step's done when and how to
 close it. The parent checks and closes the step; dun never closes a step
 from a report. `dunctl ask` from the child is `step N: child K asks: …` at the
-parent, and the child ends its turn; `dunctl agent tell N` is the answer.
+parent, and the child ends its turn; `dunctl msg <session>.K` is the answer.
 
 ### Sub-agents are sessions
 

@@ -13933,3 +13933,56 @@ landed.
 - **Not the person's until forwarded.** An ask waiting on a session is
   not in Needs you, Waiting on you, the badge or a push; it shows in Your
   asks and on its plan's card, `Waiting on <name>`, with no answer bar.
+
+## One message verb (Carl 2026-12-28)
+
+Increment 5 of docs/notes/coordinators-and-asks.md. Carl: "we can send
+messages anywhere in the tree"; a message is not a change: the receiver
+decides. There were three routes: dund's `PeerSend` (to live sessions by
+id or name; its model-facing tool `dun_msg` was removed 2026-11-30, so
+only plan tells reached it), `dunctl agent tell` (the engine's own route
+to its in-process children, and `--parent` to the parent), and `dun msg`
+from a shell (`MsgSend`, its own live-session lookup).
+
+- **One verb: `dunctl msg <address> "<words>"`.** Any agent, a sub-agent
+  too. `agent tell` is deleted, not aliased: its callers were dun's own
+  prompts, which now print the target's address. The person's words to a
+  sub-agent's chat (`_dun/agent/tell`, `AgentTell`) stay: they are the
+  person's, not an agent's message.
+- **One route: dund's `PeerSend`.** The engine sends every message to
+  dund; a sub-agent's carries its number (`PeerRequest.Agent`), dund makes
+  its address `<session>.<n>`. dund resolves the target as a scheduled
+  message's (`resolveSession`: increment 2's address, an id, a name) and
+  delivers on the target's engine; a sub-agent's on its parent's engine
+  with its session id (`writeHosted`), taken as its next input
+  (`AgentPeerMessage`). Without dund no message goes: a standalone engine's
+  in-process sub-agents lose their tell until increment 6 makes every
+  sub-agent a session. Accepted: dun runs under dund; the standalone engine
+  is the headless and test path.
+- **Delivery: the scheduler's path (`session.send`).** It is today's best:
+  an engine not running is started for the message, a plan owner waiting
+  for a slot gets it with its slot (`planGate`), and from there the
+  engine's inbox has it, as a scheduled firing's. Not a schedule entry: the
+  delivery is at once, so nothing waits to be kept; a failure is the
+  sender's error, to send again. Not `plansvc.Inbox`: it is memory, lost
+  at a dund restart, and starts no engine. No new store. Before, a message
+  to a session not loaded was refused.
+- **The words name the sender's address.** `[dun] <who> says:`, the text,
+  "not your user", and `Reply: dunctl msg <address> "…"`. A parent names
+  its child by what it does (a step's child, a discussion of an ask, with
+  what to do with the note); the child names its parent `Your parent`.
+  Another agent's message to a sub-agent is an aside at its parent.
+- **A child's word to its parent always may wake it** (within 20 an
+  hour). The ping-pong rule (a reply to the message that woke its sender
+  does not wake the sender) would hold a plan owner's done report until
+  its spawner's next turn, after the spawner messaged it.
+- **Folded in:** a plan owner's `plan_report` (now a message from the
+  owner, through `PeerSend`; `plansvc.Report` deleted), `dun msg`'s session
+  delivery (`MsgSend` calls the same `deliver`). **Not folded:** asks (records,
+  increment 4: answered by `dunctl answer`, or a message naming
+  `ask:<id>`), dun's own notices (a plan's change, a need met, an owner's
+  budget: `planHost.Tell`), listeners (`dun msg --name`), which keep their
+  mailbox.
+- **Refusals say what the address names:** a step (message its plan's
+  session), an ask, another host's (the gateway routes it), else the
+  grammar.

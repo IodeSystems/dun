@@ -14,7 +14,7 @@ import (
 // (dunctl propose) to its launcher first. Two kinds:
 //
 //   - an in-process sub-agent tells its parent session (harness
-//     parentfirst.go), which answers with dunctl agent tell;
+//     parentfirst.go), which answers with dunctl msg <child>;
 //   - a session-spawned plan owner's ask is a Rec in the one ask store
 //     with To its spawner (dund planAsk, from the registry's SpawnedBy).
 //     Its notice names the ask's id (AskNotice); only To answers it, by
@@ -25,7 +25,7 @@ import (
 // "Approvals are the person's").
 
 // ParentAsk is the notice the launcher gets for child who's question q:
-// answer is the command that answers it ("dunctl agent tell --child 2",
+// answer is the command that answers it ("dunctl msg 20261228-101010.2",
 // "dunctl answer pa7"), forward the sentence that says how to hand it up.
 func ParentAsk(who, q, answer, forward string) string {
 	return who + " asks: " + q + "\nAnswer it: " + answer + " \"…\". " + forward

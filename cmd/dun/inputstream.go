@@ -159,6 +159,7 @@ type childFrame struct {
 	ans    proto.Answer
 	ctl    string // a control's target: stop-all (childhost.go)
 	action string // a control's action: plan view (childhost.go)
+	peer   proto.PeerMsg
 }
 
 // childCmd runs the installed child handler, queueing until one exists.
@@ -527,6 +528,10 @@ func newInputStreamFrom(r io.Reader) *inputStream {
 				// Session is set only on a command for a hosted sub-agent's
 				// session (dund's session.write): <this session>.<n>.
 				Session string `json:"session"`
+				// peer: another agent's message to the sub-agent (dund deliver).
+				From     string `json:"from"`
+				FromName string `json:"from_name"`
+				Text     string `json:"text"`
 			}
 			if json.Unmarshal([]byte(line), &ev) != nil {
 				continue
@@ -541,7 +546,8 @@ func newInputStreamFrom(r io.Reader) *inputStream {
 				}
 				s.childCmd(childFrame{id: ev.Session, n: n, typ: ev.Type,
 					msg: userMsg{content: ev.Content, images: ev.Images},
-					ans: proto.Answer{Value: ev.Value, AskID: ev.AskID, By: ev.By, Skip: ev.Skip}, ctl: ev.ID, action: ev.Action})
+					ans: proto.Answer{Value: ev.Value, AskID: ev.AskID, By: ev.By, Skip: ev.Skip}, ctl: ev.ID, action: ev.Action,
+					peer: proto.PeerMsg{From: ev.From, FromName: ev.FromName, Text: ev.Text}})
 				continue
 			}
 			switch ev.Type {

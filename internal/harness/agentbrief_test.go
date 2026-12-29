@@ -6,11 +6,13 @@ import (
 )
 
 // A brief spawns a sub-agent with no plan step: the child carries the
-// brief, has no step, and is reached by --child for tell and stop.
+// brief, has no step, and is messaged by its address and stopped by --child.
 func TestAgentRun_BriefWithNoStep(t *testing.T) {
 	parallel(t)
 	g := newGate()
-	h, _ := harness(t, func(c *Config) { c.Client = g; c.NoPlanAdvance = true })
+	link := &fakePeers{}
+	h, _ := harness(t, func(c *Config) { c.Client = g; c.NoPlanAdvance = true; c.Peers = link })
+	link.loop = h
 
 	// Neither --step nor --brief, and both, are refused.
 	if _, msg := ctlCall(t, h, h.control.token, "agent.run", map[string]any{}); !strings.Contains(msg, "give --step") {
@@ -55,12 +57,9 @@ func TestAgentRun_BriefWithNoStep(t *testing.T) {
 		t.Errorf("ChildrenRunning %d, want 1 for a running brief child", n)
 	}
 
-	// Reached by --child, not by a step.
-	if out, msg := ctlCall(t, h, h.control.token, "agent.tell", map[string]any{"child": "1", "message": "also run the build"}); msg != "" || !strings.Contains(out, "agent #1") {
-		t.Errorf("tell --child: %q %q", out, msg)
-	}
-	if _, msg := ctlCall(t, h, h.control.token, "agent.tell", map[string]any{"step": "1", "message": "x"}); !strings.Contains(msg, "no child on step 1") {
-		t.Errorf("tell by step for a brief child: %q", msg)
+	// Messaged by its address; stopped by --child, not by a step.
+	if out, msg := ctlCall(t, h, h.control.token, "msg", map[string]any{"to": sa.address(), "message": "also run the build"}); msg != "" || !strings.Contains(out, "Sent to "+sa.address()) {
+		t.Errorf("msg to the child: %q %q", out, msg)
 	}
 	if out, msg := ctlCall(t, h, h.control.token, "agent.stop", map[string]any{"child": "1"}); msg != "" || !strings.Contains(out, "Dismissed agent #1") {
 		t.Errorf("stop --child: %q %q", out, msg)

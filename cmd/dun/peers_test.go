@@ -90,7 +90,7 @@ func TestPeerLinkTimesOutWithoutDund(t *testing.T) {
 	peerTimeout = 50 * time.Millisecond
 	defer func() { peerTimeout = old }()
 	link := newPeerLink(&emitter{w: &bytes.Buffer{}})
-	if _, err := link.Send(context.Background(), "x", "y", true); err == nil || !strings.Contains(err.Error(), "dund did not answer") {
+	if _, err := link.List(context.Background()); err == nil || !strings.Contains(err.Error(), "dund did not answer") {
 		t.Fatalf("err %v", err)
 	}
 }

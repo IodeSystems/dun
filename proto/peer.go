@@ -2,15 +2,17 @@ package proto
 
 import "encoding/json"
 
-// dun↔dun messaging (dun_list, dun_msg): one session's model sees and
-// messages the other live sessions of the same owner on the same dund. The
-// engine has one channel to dund, its stdio, so the request rides it:
+// dun↔dun messaging (dunctl sessions, dunctl msg): one session's agent, or
+// one of its sub-agents, messages any of the same owner's agents on the
+// same dund, by address (ParseAddress) or name. The engine has one channel
+// to dund, its stdio, so the request rides it:
 //
 //	engine A ──peer_request──▶ dund ──peer──▶ engine B
 //	engine A ◀──peer_reply──── dund
 //
-// dund answers for the requester's owner only, and never starts an engine
-// to deliver: a session that is not loaded is not messageable.
+// dund answers for the requester's owner only. A target whose engine is not
+// running is started for the message, as a scheduled message starts it
+// (docs/notes/coordinators-and-asks.md increment 5).
 
 func init() {
 	event[PeerRequest]("peer_request")
@@ -33,6 +35,9 @@ type PeerRequest struct {
 	To   string `json:"to,omitempty"`
 	Text string `json:"text,omitempty"`
 	Wake bool   `json:"wake,omitempty"`
+	// Agent is, for Op "msg", the asking session's sub-agent that sends
+	// it (its session <id>.<Agent>); 0 the session itself.
+	Agent int `json:"agent,omitempty"`
 	// Sched is the operation for Op "sched" (schedule.go).
 	Sched *SchedReq `json:"sched,omitempty"`
 	// OAuth is the operation for Op "oauth": dund holds every OAuth
@@ -214,8 +219,11 @@ type PeerSession struct {
 	Shared bool `json:"shared,omitempty"`
 }
 
-// PeerMsg is a message from another session, delivered by dund. Wake: start
-// a turn if the session is idle; otherwise it waits for the next turn.
+// PeerMsg is a message from another agent, delivered by dund. From is the
+// sender's address (a session's id, a sub-agent's <id>.<n>, a listener's
+// msg:<name>): the receiver replies to it. Wake: start a turn if the
+// session is idle; otherwise it waits for the next turn. dund sends it on
+// a sub-agent's parent's engine with the sub-agent's session id.
 type PeerMsg struct {
 	From     string `json:"from"`
 	FromName string `json:"from_name"`

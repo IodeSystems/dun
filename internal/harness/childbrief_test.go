@@ -8,13 +8,15 @@ import (
 
 // A brief child is listed, counted and reachable: agent ls names it by
 // its brief's first line and its child number, session show counts it,
-// the heartbeat tells and stops it by --child, and --child addressing
-// reaches it for tell and stop — the composition TestAgentRun_BriefWithNoStep
-// leaves unproved.
+// the heartbeat names its address and --child, a message reaches it by its
+// address and --child stops it — the composition
+// TestAgentRun_BriefWithNoStep leaves unproved.
 func TestBriefChild_VisibleAndAddressable(t *testing.T) {
 	parallel(t)
 	g := newGate()
-	h, _ := harness(t, func(c *Config) { c.Client = g; c.NoPlanAdvance = true })
+	link := &fakePeers{}
+	h, _ := harness(t, func(c *Config) { c.Client = g; c.NoPlanAdvance = true; c.Peers = link })
+	link.loop = h
 
 	// Absence case: with no children, ls says so and the count is zero.
 	if out, _ := ctlCall(t, h, h.control.token, "agent.ls", nil); !strings.HasPrefix(out, "No sub-agents.") {
@@ -46,9 +48,10 @@ func TestBriefChild_VisibleAndAddressable(t *testing.T) {
 		t.Errorf("ChildrenRunning %d, want 1 for the running brief child", n)
 	}
 
-	// Reachable by --child, not by a step.
-	if out, msg := ctlCall(t, h, h.control.token, "agent.tell", map[string]any{"child": "1", "message": "also run the build"}); msg != "" || !strings.Contains(out, "agent #1") {
-		t.Errorf("tell --child: %q %q", out, msg)
+	// Reachable by its address; stopped by --child, not by a step.
+	addr := h.SessionID() + ".1"
+	if out, msg := ctlCall(t, h, h.control.token, "msg", map[string]any{"to": addr, "message": "also run the build"}); msg != "" || !strings.Contains(out, "Sent to "+addr) {
+		t.Errorf("msg to the child: %q %q", out, msg)
 	}
 	if out, msg := ctlCall(t, h, h.control.token, "agent.stop", map[string]any{"child": "1"}); msg != "" || !strings.Contains(out, "Dismissed agent #1") {
 		t.Errorf("stop --child: %q %q", out, msg)
@@ -79,7 +82,7 @@ func TestBriefChild_HeartbeatNamesChildFlag(t *testing.T) {
 		}
 		return false
 	})
-	for _, want := range []string{`dunctl agent tell --child 4`, `dunctl agent stop --child 4`} {
+	for _, want := range []string{`dunctl msg ` + h.SessionID() + `.4`, `dunctl agent stop --child 4`} {
 		if !strings.Contains(seen, want) {
 			t.Errorf("heartbeat must name %q: %q", want, seen)
 		}

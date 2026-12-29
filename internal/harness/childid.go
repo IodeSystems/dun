@@ -147,6 +147,26 @@ func (h *Harness) childID() string {
 
 // hostedID is child s's session id when its parent hosts its session
 // (Config.Host), else "".
+// address is the child's address, <parent>.<n> (ChildSessionID): what
+// dunctl msg takes to reach it.
+func (s *subAgent) address() string {
+	if s.parent == nil {
+		return ""
+	}
+	return sessionAddress(s.parent.SessionID()) + "." + fmt.Sprint(s.num)
+}
+
+// sessionAddress is a session's address in a prompt: its id, or a
+// placeholder for a session with no file (tests, in memory).
+func sessionAddress(id string) string {
+	if id == "" {
+		return "<session>"
+	}
+	return id
+}
+
+// hostedID is the child's session id when it is hosted as a session of its
+// own (under dund), else "".
 func (s *subAgent) hostedID() string {
 	if s.parent == nil || s.parent.cfg.Host == nil {
 		return ""

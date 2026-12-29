@@ -191,8 +191,8 @@ func TestVerbSchemas(t *testing.T) {
 	if v, _, _, _, err := Parse([]string{"agent", "run", "--brief", "do x"}); err != nil || v.Method != "agent.run" {
 		t.Errorf("agent.run --brief: %v", err)
 	}
-	if _, _, _, _, err := Parse([]string{"agent", "tell", "--child", "2", "hi"}); err != nil {
-		t.Errorf("agent.tell --child: %v", err)
+	if v, _, _, _, err := Parse([]string{"msg", "20261228-101010.2", "hi"}); err != nil || v.Method != "msg" {
+		t.Errorf("msg: %v", err)
 	}
 }
 

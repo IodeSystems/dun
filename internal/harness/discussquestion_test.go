@@ -50,10 +50,10 @@ func TestDiscussBrief_AQuestionAnswersRevisesTellsItsParent(t *testing.T) {
 	parallel(t)
 	h, link := proposeHarness(t)
 	questionOne(t, h, link)
-	b := discussBrief(h.currentPlan(), h.currentPlan().Get("1"), "")
+	b := discussBrief(h.currentPlan(), h.currentPlan().Get("1"), "", "S")
 	do := b[strings.Index(b, "What you do:"):]
 	research := strings.Index(do, "Answer the person's questions about this item alone")
-	for _, c := range []string{`dunctl interpret --as answered --words "<their words>"`, `dunctl revise 1 --question "<new question>"`, `dunctl agent tell --parent "<note>"`} {
+	for _, c := range []string{`dunctl interpret --as answered --words "<their words>"`, `dunctl revise 1 --question "<new question>"`, `dunctl msg S "<note>"`} {
 		if i := strings.Index(do, c); i < 0 || i > research {
 			t.Fatalf("%q is not among the first lines of What you do:\n%s", c, b)
 		}
@@ -150,27 +150,30 @@ func TestRevise_AQuestionInPlaceTellsTheParent(t *testing.T) {
 	}
 }
 
-// A discussion tells its parent mid-discussion (dunctl agent tell
-// --parent): the parent's notice names it and the note; the discussion
-// goes on. A root has no parent to tell.
+// A discussion tells its parent mid-discussion (dunctl msg <parent>): the
+// parent's notice names it and the note; the discussion goes on. A message
+// to oneself is refused.
 func TestDiscuss_TellsItsParentMidDiscussion(t *testing.T) {
 	parallel(t)
 	h, link := proposeHarness(t)
+	link.loop = h
 	questionOne(t, h, link)
 	sa, child := questionDiscussion(t, h)
-	if _, msg := ctlCall(t, h, h.control.token, "agent.tell", map[string]any{"parent": true, "message": "x"}); !strings.Contains(msg, "no parent") {
-		t.Fatalf("a root told its parent: %q", msg)
+	if _, msg := ctlCall(t, h, h.control.token, "msg", map[string]any{"to": h.SessionID(), "message": "x"}); !strings.Contains(msg, "that is you") {
+		t.Fatalf("a root messaged itself: %q", msg)
 	}
-	if _, msg := ctlCall(t, child, child.control.token, "agent.tell", map[string]any{"parent": true, "message": " "}); msg == "" {
+	if _, msg := ctlCall(t, child, child.control.token, "msg", map[string]any{"to": h.SessionID(), "message": " "}); msg == "" {
 		t.Fatal("an empty note was sent")
 	}
-	out, msg := ctlCall(t, child, child.control.token, "agent.tell", map[string]any{"parent": true, "message": "the person wants Redis weighed too"})
-	if msg != "" || !strings.Contains(out, "Told your parent") {
-		t.Fatalf("tell --parent: %q %q", out, msg)
+	out, msg := ctlCall(t, child, child.control.token, "msg", map[string]any{"to": h.SessionID(), "message": "the person wants Redis weighed too"})
+	if msg != "" || !strings.Contains(out, "Sent to "+h.SessionID()) {
+		t.Fatalf("msg to the parent: %q %q", out, msg)
 	}
-	want := "agent #" + itoa(sa.num) + ", the discussion of your step 1, tells you: the person wants Redis weighed too"
-	if ns := notices(h); len(ns) != 1 || !strings.Contains(ns[0], want) {
-		t.Fatalf("the parent's notice: %q", ns)
+	want := "Agent #" + itoa(sa.num) + " (" + sa.address() + "), the discussion of your step 1, says:\nthe person wants Redis weighed too"
+	var q queued
+	testwait.Until(t, "the parent's notice", 0, func() bool { var ok bool; q, ok = inboxNotice(h); return ok })
+	if q.kind != queuedNotice || !strings.Contains(q.text, want) {
+		t.Fatalf("the parent's notice: %+v", q)
 	}
 	if h.discussionOf("1") != sa {
 		t.Fatal("the discussion ended")

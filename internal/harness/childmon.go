@@ -310,8 +310,8 @@ func (s *subAgent) idleOpenFire() {
 	}
 	s.parent.notifyAndWake(fmt.Sprintf("[agents] step %s: child %d %s, and the step is still open ([>], owner child %d). "+
 		"Close it if the report covers it ([x] with account: on step %s in $DUN_PLAN), "+
-		"give the child more (dunctl agent tell %s \"…\"), take it over, or end the child (dunctl agent stop %s).",
-		step, s.num, what, s.num, step, step, step))
+		"give the child more (dunctl msg %s \"…\"), take it over, or end the child (dunctl agent stop %s).",
+		step, s.num, what, s.num, step, s.address(), step))
 }
 
 // agentStateWaitingJob is AgentInfo.State for a running child with no turn

@@ -175,7 +175,7 @@ func TestPropose_ChildToParent(t *testing.T) {
 		queued = queuedText(h)
 		return strings.Contains(queued, "step 1: child 1 proposes: post to #general")
 	})
-	if !strings.Contains(queued, "You cannot approve it: only the person approves") || !strings.Contains(queued, "dunctl agent tell 1") ||
+	if !strings.Contains(queued, "You cannot approve it: only the person approves") || !strings.Contains(queued, "dunctl msg "+h.SessionID()+".1") ||
 		!strings.Contains(queued, `--artifacts '[{"text":"hi"}]'`) {
 		t.Fatalf("notice:\n%s", queued)
 	}

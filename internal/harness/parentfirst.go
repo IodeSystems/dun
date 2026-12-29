@@ -18,7 +18,7 @@ import (
 // increment 4): an agent launched by an agent asks and proposes to its
 // launcher, not to the person. Here, the in-process sub-agent's half: it
 // tells its parent session (subAgent.notify), which answers with dunctl
-// agent tell or forwards it with its own ask. A session-spawned plan
+// msg to the child's address or forwards it with its own ask. A session-spawned plan
 // owner's ask is dund's: it goes to dund as any ask (PlanAskLink.Ask), and
 // dund addresses it to the spawner (dund askup.go).
 
@@ -29,13 +29,13 @@ func (h *Harness) childTarget() (who, answer string, ok bool) {
 		return "", "", false
 	}
 	if h.cfg.Step != "" {
-		return fmt.Sprintf("step %s: child %d", h.cfg.Step, h.self.num), "dunctl agent tell " + h.cfg.Step, true
+		return fmt.Sprintf("step %s: child %d", h.cfg.Step, h.self.num), "dunctl msg " + h.self.address(), true
 	}
 	who = fmt.Sprintf("child %d", h.self.num)
 	if key, _ := h.self.discussState(); key != "" {
 		who = "the discussion of " + key + ", child " + fmt.Sprint(h.self.num)
 	}
-	return who, fmt.Sprintf("dunctl agent tell --child %d", h.self.num), true
+	return who, "dunctl msg " + h.self.address(), true
 }
 
 // askLauncher is a sub-agent's `dunctl ask`, to its parent; ok false for

@@ -102,10 +102,14 @@ with /loop (like claude it installs a loop_ctl() tool)".
   would wait for. The entry keeps its time, so it is due when the hold ends
   — in the next dund, or at once after a failed upgrade — and goes once,
   with the "due …, sent …" bracket when it is late.
-- Target: this session by default; `--to <name|id>` names another of the
-  owner's sessions. Names are dun_list's (`<folder>:<hhmmss>`), computed over
-  every session of the owner, not only the loaded ones (a message may be for
-  a session asleep until it arrives); the live-only names are tried too.
+- Target: this session by default; `--to <address|name|id>` names another
+  of the owner's sessions. Names are dun_list's (`<folder>:<hhmmss>`),
+  computed over every session of the owner, not only the loaded ones (a
+  message may be for a session asleep until it arrives); the live-only names
+  are tried too. An address is docs/notes/coordinators-and-asks.md's
+  grammar. `resolveSession` is the one resolver: `dunctl msg` takes its
+  target the same way, and is delivered the same way, at once
+  (docs/sessions.md "Messages").
 - Times are parsed in the engine (`parseWhen`), which runs as the person, in
   the local zone: `10m`, `2h30m`, `15:00` (tomorrow once passed), `tomorrow
   9:00`, RFC3339. dund only sees instants. `push <id> +1h` is relative to
@@ -350,7 +354,7 @@ dunctl loop set [trigger] <prompt>        the model's own loop (--every, --cron,
 
 - `/schedule` and `/loop` are engine slash commands (`routeSlash`), so the
   TUI, the web palette and the phone all have them. The engine reaches dund
-  the way dun_list and dun_msg do: a `peer_request` with op `sched`, answered
+  the way `dunctl sessions` and `dunctl msg` do: a `peer_request` with op `sched`, answered
   by `peer_reply`. No new channel. The rest of the line goes as typed (case,
   spacing, newlines): the TUI hands the raw line for these two
   (`slashLine`), since its fields have lost them.

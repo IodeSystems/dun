@@ -742,8 +742,13 @@ func (s *Service) sessionNames(principal string) map[string]string {
 	return out
 }
 
-// resolveSession is principal's session to (an id, or a name as dun_list
-// or sessionNames gives it).
+// addressForms is what names an agent, for a refusal (proto.ParseAddress;
+// docs/notes/coordinators-and-asks.md "The address").
+const addressForms = "[<kind>:]<id>[#<step>][@<host>]: a session's id or its name (dunctl sessions lists them), a sub-agent's <session>.<n>"
+
+// resolveSession is principal's session to (an address, an id, or a name
+// as dun_list or sessionNames gives it): a scheduled message's target and
+// a message's (deliver).
 func (s *Service) resolveSession(principal, to string) (string, error) {
 	to = strings.TrimSpace(to)
 	if ses, err := s.Get(principal, to); err == nil {
@@ -769,10 +774,26 @@ func (s *Service) resolveSession(principal, to string) (string, error) {
 	case 1:
 		return hit[0], nil
 	case 0:
-		return "", fmt.Errorf("no session %q (/sessions, or dun_list, names them)", to)
+		return "", noAgent(to)
 	}
 	slices.Sort(hit)
-	return "", fmt.Errorf("%q names %d sessions — use an id: %s", to, len(hit), strings.Join(hit, ", "))
+	return "", fmt.Errorf("%q names %d sessions: use an id: %s", to, len(hit), strings.Join(hit, ", "))
+}
+
+// noAgent is the refusal of to, an address or name that names no agent
+// of the asker's here: what it names instead, else the grammar.
+func noAgent(to string) error {
+	if a, err := proto.ParseAddress(to); err == nil {
+		switch {
+		case a.Host != "" && a.Host != localHostName():
+			return fmt.Errorf("%s is on host %s: this dund reaches its own host's agents; the gateway routes another host's (docs/multi-host.md)", to, a.Host)
+		case a.Kind == proto.KindAsk:
+			return fmt.Errorf("%s is an ask, not an agent: message its session (dunctl q '%s' names it)", to, to)
+		case a.Step != "":
+			return fmt.Errorf("%s is a step, not an agent: message its plan's session, %s", to, a.PlanID())
+		}
+	}
+	return fmt.Errorf("no agent %q: an address is %s", to, addressForms)
 }
 
 // schedShown is es with each target's name filled in.

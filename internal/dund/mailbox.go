@@ -382,49 +382,19 @@ func (s *Service) MsgSend(principal string, p proto.MsgSend) (proto.MsgSent, err
 		}
 		return proto.MsgSent{To: to, Detail: "listener"}, nil
 	}
-	live := s.Peers(principal, "")
-	var dst *proto.PeerSession
-	var named []*proto.PeerSession
-	for i := range live {
-		if live[i].ID == to {
-			dst = &live[i]
-		}
-		if live[i].Name == to {
-			named = append(named, &live[i])
-		}
-	}
-	if dst == nil && len(named) == 1 {
-		dst = named[0]
-	}
-	if dst == nil {
-		if len(named) > 1 {
-			return proto.MsgSent{}, fmt.Errorf("%q names %d sessions — use one of: %s", to, len(named), candidates(named))
-		}
-		return proto.MsgSent{}, fmt.Errorf("no live session or listener %q (dun msg --who lists them)", to)
-	}
-	ses, err := s.Get(principal, dst.ID)
+	// Human: `dun msg` is a person at a shell; an upgrade does not hold its
+	// wake (USER 2026-11-17). The one route, as an agent's message
+	// (deliver).
+	d, err := s.deliver(principal, message{from: from, fromName: fromName, to: to, text: text, wake: !p.NoWake, human: true})
 	if err != nil {
 		return proto.MsgSent{}, err
 	}
-	if !s.peerAllow(from, dst.ID, time.Now()) {
-		return proto.MsgSent{}, fmt.Errorf("rate limit: at most %d messages a minute to %s", peerRateMax, dst.Name)
-	}
-	if s.stopReason() != "" {
-		return proto.MsgSent{}, errRestarting
-	}
-	wake := !p.NoWake
-	busy := ses.busy()
-	// Human: `dun msg` is a person at a shell; an upgrade does not hold its
-	// wake (USER 2026-11-17).
-	if err := ses.sendLoaded(proto.NewCommand("", &proto.PeerMsg{From: from, FromName: fromName, Text: text, Wake: wake, Human: true})); err != nil {
-		return proto.MsgSent{}, fmt.Errorf("%s: %w", dst.Name, err)
-	}
 	detail := "idle, not woken"
 	switch {
-	case busy:
+	case d.Busy:
 		detail = "busy: it reads the message in its turn"
-	case wake:
+	case d.Started:
 		detail = "idle: woken"
 	}
-	return proto.MsgSent{To: dst.Name, Detail: detail}, nil
+	return proto.MsgSent{To: d.Name, Detail: detail}, nil
 }

@@ -291,7 +291,7 @@ type planParams struct {
 	DoneWhen string   `json:"done_when"`
 	Step     string   `json:"step"`
 	Brief    string   `json:"brief"` // agent run: a brief, with no step
-	Child    string   `json:"child"` // agent tell/stop: a child number, with no step
+	Child    string   `json:"child"` // agent stop: a child number, with no step
 	Message  string   `json:"message"`
 	Text     string   `json:"text"`
 	Path     string   `json:"path"`
@@ -414,35 +414,6 @@ func (h *Harness) handlers(srv *ctl.Server) {
 	srv.Handle("plan.set-agent-max", plan(func(h *Harness, p planParams) (string, error) {
 		return h.setAgentMax(p.N) // go.go
 	}))
-	tellChild := plan(func(h *Harness, p planParams) (string, error) {
-		sa, err := h.agentTarget(p.Step, p.Child)
-		if err != nil {
-			return "", err
-		}
-		if strings.TrimSpace(p.Message) == "" {
-			return "", errors.New(`a message: dunctl agent tell N "<msg>"`)
-		}
-		return sa.tell(p.Message), nil
-	})
-	srv.Handle("agent.tell", func(ctx context.Context, c ctl.Caller, raw json.RawMessage) (any, error) {
-		var p struct {
-			Parent  bool   `json:"parent"`
-			Message string `json:"message"`
-		}
-		_ = json.Unmarshal(raw, &p)
-		if !p.Parent {
-			return tellChild(ctx, c, raw)
-		}
-		ch, _ := c.Ref.(*Harness)
-		if ch == nil {
-			return nil, errors.New("no session for this token")
-		}
-		out, err := ch.tellParent(ctx, p.Message)
-		if err != nil {
-			return nil, err
-		}
-		return text(out), nil
-	})
 	srv.Handle("agent.stop", plan(func(h *Harness, p planParams) (string, error) {
 		if p.Child == "" && h.unqueueStep(p.Step) {
 			h.settlePlan()
@@ -470,6 +441,7 @@ func (h *Harness) handlers(srv *ctl.Server) {
 	}))
 	h.askHandler(srv)        // dunctl ask (askctl.go)
 	h.answerHandler(srv)     // dunctl answer (parentfirst.go)
+	h.msgHandler(srv)        // dunctl msg (msg.go)
 	h.lsHandlers(srv)        // agent.ls, bash.* (ls.go)
 	h.skillHandlers(srv)     // skill.ls, skill.show (skill.go)
 	h.mCPHandlers(srv)       // mcp.* (mcpctl.go, docs/mcpx-protocol.md)

@@ -91,6 +91,10 @@ func (p *peerLink) call(ctx context.Context, req proto.PeerRequest) (proto.PeerR
 	return p.callFor(ctx, req, peerTimeout)
 }
 
+// msgTimeout bounds a message's delivery: dund starts a target whose engine
+// is not running (dund deliver), which waits its turn behind others.
+var msgTimeout = 2 * time.Minute
+
 // oauthTimeout bounds an OAuth request to dund: one may wait on a person's
 // login in a browser, which dund bounds at five minutes.
 var oauthTimeout = 6 * time.Minute
@@ -224,8 +228,9 @@ func (p *peerLink) List(ctx context.Context) ([]harness.PeerSession, error) {
 	return out, nil
 }
 
-func (p *peerLink) Send(ctx context.Context, to, text string, wake bool) (harness.PeerSent, error) {
-	rep, err := p.call(ctx, proto.PeerRequest{Op: "msg", To: to, Text: text, Wake: wake})
+func (p *peerLink) Send(ctx context.Context, agent int, to, text string, wake bool) (harness.PeerSent, error) {
+	// ctx bounds it (msgWait): dund may start the target's engine first.
+	rep, err := p.callFor(ctx, proto.PeerRequest{Op: "msg", To: to, Text: text, Wake: wake, Agent: agent}, msgTimeout)
 	if err != nil {
 		return harness.PeerSent{}, err
 	}

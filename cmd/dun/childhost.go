@@ -315,6 +315,17 @@ func (c *childHost) command(h *harness.Harness, id string, n int, typ string, ms
 	}
 }
 
+// peer is another agent's message to child n's own session (dund deliver):
+// every client of its session shows it, as a session's (peerIn), and the
+// child takes it as its next input (harness AgentPeerMessage).
+func (c *childHost) peer(h *harness.Harness, id string, n int, m proto.PeerMsg) {
+	k := c.child(id)
+	k.em.emit(&proto.Notification{Kind: "peer", Text: m.FromName + " (" + m.From + "): " + m.Text})
+	if out := h.AgentPeerMessage(n, m.From, m.FromName, m.Text); !strings.HasPrefix(out, "Told agent") && !strings.HasPrefix(out, "Queued for agent") {
+		k.em.emit(&proto.Notification{Text: out})
+	}
+}
+
 // stopAll is Stop all from child n's own session (id): its turn, its
 // commands and its calls end (harness AgentStopAll); the answer goes on
 // its session, as the session's own Stop all's does.

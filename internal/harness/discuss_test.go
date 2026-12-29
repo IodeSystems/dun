@@ -226,7 +226,7 @@ func TestRevise_MainAgentAndTheBrief(t *testing.T) {
 	if rec, ok := link.asks.Get("alice", p.ID); !ok || plansvc.AskVersion(rec.StepAsk) != 2 || rec.StepTitle != "Proposal: mark PR 12 ready" {
 		t.Fatalf("%+v", rec.StepAsk)
 	}
-	b := discussBrief(h.currentPlan(), h.currentPlan().Get("1"), p.ID)
+	b := discussBrief(h.currentPlan(), h.currentPlan().Get("1"), p.ID, "S")
 	if !strings.Contains(b, "dunctl revise 1") || !strings.Contains(b, "dunctl withdraw 1") || strings.Contains(b, "as a new item;") {
 		t.Fatalf("the brief: %s", b)
 	}

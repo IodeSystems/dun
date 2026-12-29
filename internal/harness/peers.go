@@ -5,15 +5,15 @@ import (
 	"time"
 )
 
-// dun↔dun messaging — the dun_list and dun_msg tools.
+// dun↔dun messaging: dunctl sessions and dunctl msg (msg.go).
 //
-// One session's model sees the other live dun sessions of the same owner and
-// messages them out of band. dund does the finding and the delivering
+// An agent lists the other live dun sessions of the same owner and messages
+// any of its agents. dund does the finding and the delivering
 // (internal/dund/peer.go); the engine reaches it over its stdio, which is
-// what PeerLink hides. A root that runs without dund has no PeerLink and so
-// no tools; a sub-agent never has them either (childConfig): each session
-// lists and messages only top-level sessions. A message that arrives goes
-// into the session's inbox (inbox.go, PeerMessage).
+// what PeerLink hides. A root that runs without dund has no PeerLink, and
+// so no messages; a sub-agent sends through its root's. A message that
+// arrives goes into the session's inbox (inbox.go, PeerMessage), or a
+// sub-agent's input (AgentPeerMessage).
 
 // PeerSession is one live session as dun_list shows it.
 type PeerSession struct {
@@ -44,5 +44,7 @@ type PeerSent struct {
 // the model.
 type PeerLink interface {
 	List(ctx context.Context) ([]PeerSession, error)
-	Send(ctx context.Context, to, text string, wake bool) (PeerSent, error)
+	// Send delivers text to the agent at address to, from this session
+	// (agent 0) or its sub-agent agent.
+	Send(ctx context.Context, agent int, to, text string, wake bool) (PeerSent, error)
 }

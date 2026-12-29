@@ -214,6 +214,8 @@ func (e *fakeEngine) run(id string) {
 				child(&proto.Done{})
 			case *proto.Answer:
 				e.sp.record("child answer " + c.Session + ": " + p.Value)
+			case *proto.PeerMsg: // a message to the sub-agent (deliver)
+				e.sp.record(fmt.Sprintf("peer %s: from %s (%s) wake=%v: %s", c.Session, p.FromName, p.From, p.Wake, p.Text))
 			default:
 				e.sp.record("child " + c.Session + ": " + c.Type)
 			}

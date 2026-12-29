@@ -235,12 +235,6 @@ var Verbs = []Verb{
 			{Name: "budget", Type: "string", Desc: "its budget: a cost from what its responses report, and/or time (\"time 20m cost $1\"); at either the sub-agent is stopped (default: no cost; its time is this session's left less 10%); its spend counts toward this session's too", Show: `$<amount>|"time D cost $X"`}},
 		Stdin: "brief", StdinShow: "[< brief]",
 		FlagAliases: sandboxAlias},
-	{Group: "agent", Name: "tell", Method: "agent.tell", Help: "Send a message to the sub-agent on step N, or to child N with --child N (a brief's child has no step): more work, or the answer to its question. " +
-		"A sub-agent sends its parent a note with --parent: what changed, what the person said; it wakes the parent and waits on no answer.",
-		Params: Schema{{Name: "step", Type: "string", Desc: "the sub-agent's step (not with --child)", Pos: true, Show: "N"},
-			{Name: "child", Type: "string", Desc: "the sub-agent's child number, as agent ls lists it (not with --step)", Show: "N"},
-			{Name: "parent", Type: "boolean", Desc: "a sub-agent's note to its parent (no step, no --child)"},
-			{Name: "message", Type: "string", Desc: "the message", Required: true, Pos: true, Show: `"<msg>"`}}},
 	{Group: "agent", Name: "stop", Method: "agent.stop", Help: "Stop the sub-agent on step N, or child N with --child N (a brief's child has no step). The step stays as it is.",
 		Params: Schema{{Name: "step", Type: "string", Desc: "the sub-agent's step (not with --child)", Pos: true, Show: "N"},
 			{Name: "child", Type: "string", Desc: "the sub-agent's child number, as agent ls lists it (not with --step)", Show: "N"}}},
@@ -337,6 +331,12 @@ var Verbs = []Verb{
 		Params: Schema{{Name: "address", Type: "string", Desc: "the address, with its query: [ask:]<id>[#<step>][?depth=N&depsDepth=N]", Required: true, Pos: true, Show: "'<address>'"},
 			{Name: "json", Type: "boolean", Desc: "the answer as JSON: address, nodes, edges", Show: ""}},
 		Example: "dunctl q 'ask:ya3?depth=2&depsDepth=2'"},
+	{Name: "msg", Method: "msg", Help: "Send a message to any agent of the person's: a session, another coordinator, your parent, your sub-agent, a sibling's or a cousin's; your sub-agents' addresses are in their notices. " +
+		"A message is not a change: the receiver decides what to do. It is told who sent it and how to reply (dunctl msg <your address>); an idle one is woken, one whose session is not running is started for it. " +
+		"More work for a sub-agent, the answer to its question, a note to your parent: each is a message.",
+		Params: Schema{{Name: "to", Type: "string", Desc: "the agent: [<kind>:]<id>[#<step>][@<host>], a session's id or name (dunctl sessions lists them), a sub-agent's <session>.<n>", Required: true, Pos: true, Show: "<address>"},
+			{Name: "message", Type: "string", Desc: "the words", Required: true, Pos: true, Show: `"<words>"`}},
+		Example: `dunctl msg 20261228-101010.2 "also run the build"`},
 	{Name: "sessions", Method: "sessions", Help: "The user's other live root sessions under dund (not sub-agents): name, id, idle or busy, last activity, workspace, task. Read only."},
 	{Name: "rename", Method: "session.rename", Help: "Rename this session to the given title (a positional argument, or --title).",
 		Params: Schema{
@@ -754,8 +754,8 @@ func Parse(args []string) (v Verb, params map[string]any, session, help string, 
 			params[p.Name] = val
 		}
 	}
-	// With an optional positional before a required one (agent tell's
-	// step before its message, when --child names the child), positionals
+	// With an optional positional before a required one (a step before a
+	// message, when a flag names the target instead), positionals
 	// that fit the required ones go to those, not to the optional one.
 	reqPos := 0
 	for _, p := range v.Params {

@@ -194,24 +194,17 @@ func ReportTo(by, text string) (to string, send bool, err error) {
 	return by, true, nil
 }
 
-// Report delivers an owner's word to its originator through w; to is who
-// that is.
-func Report(w Waker, principal, owner, by, text string) (to string, err error) {
-	to, send, err := ReportTo(by, text)
-	if err != nil || !send {
-		return to, err
-	}
-	if w == nil {
-		return "", errors.New("plan_report: no way to wake the session that spawned this one")
-	}
-	return to, w.Tell(principal, to, owner, ReportNotice(owner, text))
+// ReportText is an owner's word as it goes to its originator: without
+// the engine's "[plan] " mark (the message names its sender).
+func ReportText(text string) string {
+	return strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(text), "[plan] "))
 }
 
-// ReportNotice is an owner's word as the notice its originator gets: it
-// needs action (a report, or its budget).
+// ReportNotice is dun's word about an owner as the notice its originator
+// gets: it needs action (its budget; the gateway's owners' reports). An
+// owner's own word is a message (dund planReport).
 func ReportNotice(owner, text string) Notice {
-	text = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(text), "[plan] "))
-	return Notice{Plan: owner, Event: "report", By: "its owner", Body: []string{text}, Wake: true}
+	return Notice{Plan: owner, Event: "report", By: "its owner", Body: []string{ReportText(text)}, Wake: true}
 }
 
 // An owner's /until turns: untilPerStep a step, at least untilMin (dun's

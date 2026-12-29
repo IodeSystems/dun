@@ -257,7 +257,7 @@ func Test_SocketSecurity(t *testing.T) {
 	if !child.cfg.NoWorkspaceRules || !child.cfg.NoUserRules || child.cfg.Step != "1" {
 		t.Errorf("child rules/step: %v %v %q", child.cfg.NoWorkspaceRules, child.cfg.NoUserRules, child.cfg.Step)
 	}
-	for _, m := range []string{"plan.show", "plan.go", "agent.run", "agent.tell"} {
+	for _, m := range []string{"plan.show", "plan.go", "agent.run", "agent.stop"} {
 		if _, msg := ctlCall(t, h, child.control.token, m, map[string]any{"id": "1", "step": "1", "title": "x", "done_when": "y", "account": "z", "message": "m"}); !strings.Contains(msg, "not allowed") {
 			t.Errorf("child token on %s: %q", m, msg)
 		}

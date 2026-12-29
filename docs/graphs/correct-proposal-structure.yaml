@@ -438,7 +438,7 @@ nodes:
     status: current
     group: Deltas
     title: "notifyAndWake, a child's ask to its parent"
-    summary: "A sub-agent's word to its parent is a notice that wakes it (a discussion's revision, its dunctl ask); the parent answers with dunctl agent tell. Both are hidden from the person."
+    summary: "A sub-agent's word to its parent is a notice that wakes it (a discussion's revision, its dunctl ask); the parent answers with dunctl msg <child>. Both are hidden from the person."
     source:
       - {file: internal/harness/bgjob.go, symbol: notifyAndWake}
       - {file: internal/harness/askctl.go, symbol: askedParent}

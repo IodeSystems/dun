@@ -9,18 +9,26 @@ import (
 )
 
 type fakePeers struct {
-	list []PeerSession
-	sent []string
-	err  error
+	list   []PeerSession
+	sent   []string
+	agents []int // each send's sending sub-agent (0 the session)
+	err    error
+	// loop, set, delivers what is sent as dund does for one engine
+	// (loopDeliver).
+	loop *Harness
 }
 
 func (f *fakePeers) List(context.Context) ([]PeerSession, error) { return f.list, f.err }
 
-func (f *fakePeers) Send(_ context.Context, to, text string, wake bool) (PeerSent, error) {
+func (f *fakePeers) Send(_ context.Context, agent int, to, text string, wake bool) (PeerSent, error) {
 	if f.err != nil {
 		return PeerSent{}, f.err
 	}
+	f.agents = append(f.agents, agent)
 	f.sent = append(f.sent, to+"|"+text+"|"+map[bool]string{true: "wake", false: "quiet"}[wake])
+	if f.loop != nil {
+		return loopDeliver(f.loop, agent, to, text, wake)
+	}
 	return PeerSent{ID: "20261021-222836", Name: "dun:222836", Started: wake}, nil
 }
 
@@ -36,8 +44,8 @@ func TestPeerMessage_BusyLiftsAndFreesAWait(t *testing.T) {
 		t.Fatal("a peer message must free a wait")
 	}
 	out := h.liftQueued("tool output")
-	for _, want := range []string{"tool output", "[dun] message from raglit:230000 (session 20261021-230000)\nis the index rebuilt?",
-		"not from your user", `dun_msg(to:"20261021-230000")`} {
+	for _, want := range []string{"tool output", "[dun] raglit:230000 (20261021-230000) says:\nis the index rebuilt?",
+		"not your user", `dunctl msg 20261021-230000 "…"`} {
 		if !strings.Contains(out, want) {
 			t.Errorf("missing %q:\n%s", want, out)
 		}

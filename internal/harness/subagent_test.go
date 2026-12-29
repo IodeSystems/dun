@@ -120,8 +120,8 @@ func TestSubAgent_HeartbeatRemindsAboutAnIdleChild(t *testing.T) {
 		}
 		return false
 	})
-	if !strings.Contains(seen, "dunctl agent stop --child 4") || !strings.Contains(seen, "dunctl agent tell --child 4") {
-		t.Errorf("a reminder about an idle child must say how to tell and stop it by --child: %q", seen)
+	if !strings.Contains(seen, "dunctl agent stop --child 4") || !strings.Contains(seen, "dunctl msg "+h.SessionID()+".4") {
+		t.Errorf("a reminder about an idle child must say how to message it and stop it by --child: %q", seen)
 	}
 }
 
@@ -319,7 +319,7 @@ func TestSubAgent_QuietStepChildSaysItsLastAction(t *testing.T) {
 		}
 		return false
 	})
-	for _, want := range []string{"Its last action: bash: go test ./internal/pipeline/... more,", "ago.", "Its last status: running the package tests.", `dunctl agent tell 24 "what are you doing?"`} {
+	for _, want := range []string{"Its last action: bash: go test ./internal/pipeline/... more,", "ago.", "Its last status: running the package tests.", `dunctl msg ` + h.SessionID() + `.5 "what are you doing?"`} {
 		if !strings.Contains(seen, want) {
 			t.Errorf("the reminder lacks %q: %q", want, seen)
 		}

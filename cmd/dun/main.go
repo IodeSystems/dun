@@ -1366,6 +1366,10 @@ func main() {
 					go host.stopAll(h, f.id, f.n) // it waits for the kills
 					return
 				}
+				if f.typ == "peer" {
+					go host.peer(h, f.id, f.n, f.peer) // a tell may wait for a run's settle
+					return
+				}
 				if f.typ == "user" {
 					go host.command(h, f.id, f.n, f.typ, f.msg, f.ans, f.ctl, f.action) // a tell may wait for a run's settle
 					return

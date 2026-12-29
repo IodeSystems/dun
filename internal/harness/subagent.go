@@ -288,10 +288,10 @@ func (s *subAgent) heartbeat() {
 				if status != "" {
 					line += " Its last status: " + oneLine(status, 160) + "."
 				}
-				line += fmt.Sprintf(" dunctl agent tell %s \"what are you doing?\" asks it; dunctl agent stop %s ends it.", s.step, s.step)
+				line += fmt.Sprintf(" dunctl msg %s \"what are you doing?\" asks it; dunctl agent stop %s ends it.", s.address(), s.step)
 			case state == agentIdle:
 				line += fmt.Sprintf("\nIt is holding its context open. Give it work with "+
-					"dunctl agent tell --child %d \"…\" or end it with dunctl agent stop --child %d.", s.num, s.num)
+					"dunctl msg %s \"…\" or end it with dunctl agent stop --child %d.", s.address(), s.num)
 			default:
 				// Check if the child is possibly wedged: it is agentRunning but
 				// has not shown any internal activity (tool call, chat round) for
@@ -303,8 +303,8 @@ func (s *subAgent) heartbeat() {
 				s.mu.Unlock()
 				if inactive > quiet {
 					line += fmt.Sprintf("\nIt has not made progress for %s and may be wedged. "+
-						"dunctl agent tell --child %d \"what are you doing?\" asks it; dunctl agent stop --child %d ends it.",
-						roundDur(inactive), s.num, s.num)
+						"dunctl msg %s \"what are you doing?\" asks it; dunctl agent stop --child %d ends it.",
+						roundDur(inactive), s.address(), s.num)
 				} else {
 					line += "\nNothing is necessarily wrong; this is so a wedged agent does not " +
 						"look like a working one."

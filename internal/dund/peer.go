@@ -14,10 +14,10 @@ import (
 	"github.com/iodesystems/dun/proto"
 )
 
-// dun↔dun messaging: the dund half of dun_list and dun_msg (proto/peer.go).
-// A session reaches only its owner's sessions, and only the ones loaded in a
-// running engine: a session merely resumable from disk is neither listed nor
-// started to take a message.
+// dun↔dun messaging: the dund half of dunctl sessions and dunctl msg
+// (proto/peer.go). A session reaches only its owner's agents. The list is
+// the loaded sessions; a message reaches any registered one, its engine
+// started for it (deliver).
 
 // peerRateMax messages per peerRateWindow, per (sender, target): two sessions
 // that wake each other with every reply would otherwise loop for as long as
@@ -74,14 +74,17 @@ func (s *Service) peerOp(from *session, eng Engine, req proto.PeerRequest) proto
 	case "list":
 		rep.Sessions = append(s.Peers(from.owner, from.id), s.listenerRows(from.owner)...)
 	case "msg":
-		if out, ok, err := s.askNamed(from, req.To, req.Text); ok { // a reply naming ask:<id> answers it
+		sender := from.id
+		if req.Agent > 0 { // one of its sub-agents: its own session's address
+			sender = harness.ChildSessionID(from.id, req.Agent)
+		} else if out, ok, err := s.askNamed(from, req.To, req.Text); ok { // a reply naming ask:<id> answers it
 			if err != nil {
 				rep.Error = err.Error()
 			}
 			rep.Sent = out
 			break
 		}
-		d, err := s.PeerSend(from.owner, from.id, req.To, req.Text, req.Wake)
+		d, err := s.PeerSend(from.owner, sender, req.To, req.Text, req.Wake)
 		if err != nil {
 			rep.Error = err.Error()
 		}
@@ -233,106 +236,83 @@ type PeerDelivery struct {
 	Unwoken string
 }
 
-// PeerSend delivers text from session from to session to (a name from
-// dun_list, or an id), both principal's.
+// PeerSend delivers text from session from (a sub-agent's <id>.<n> too)
+// to an agent of principal's: an address (proto.ParseAddress), an id, a
+// name as resolveSession takes it, or a listener (dun msg --name). The one
+// message route (docs/notes/coordinators-and-asks.md increment 5): dunctl
+// msg, a plan owner's report and dun msg from a shell all deliver here.
 func (s *Service) PeerSend(principal, from, to, text string, wake bool) (PeerDelivery, error) {
 	to = strings.TrimSpace(to)
 	switch {
 	case to == "":
-		return PeerDelivery{}, errors.New("dun_msg needs `to`: a session name or id from dun_list")
+		return PeerDelivery{}, errors.New("a message needs an address: " + addressForms)
 	case strings.TrimSpace(text) == "":
-		return PeerDelivery{}, errors.New("dun_msg needs `text`")
+		return PeerDelivery{}, errors.New("a message needs words")
 	}
-	if _, err := s.Get(principal, from); err != nil {
-		return PeerDelivery{}, err
-	}
-	live := s.Peers(principal, from)
-	// A listener (dun msg --name): queued for it, from this session's name.
-	for _, p := range live {
-		if p.ID != from {
-			continue
-		}
-		if ok, _, err := s.deliverBox(principal, from, p.Name, to, text); ok {
-			return PeerDelivery{ID: to, Name: to}, err
-		}
-	}
-	var src, dst *proto.PeerSession
-	var named, others []*proto.PeerSession
-	for i := range live {
-		p := &live[i]
-		if p.ID == from {
-			src = p
-		} else {
-			others = append(others, p)
-		}
-		if p.ID == to {
-			dst = p
-		}
-		if p.Name == to {
-			named = append(named, p)
-		}
-	}
-	if dst == nil && len(named) == 1 {
-		dst = named[0]
-	}
-	if dst == nil {
-		if len(named) > 1 {
-			return PeerDelivery{}, fmt.Errorf("%q names %d sessions — use one of: %s", to, len(named), candidates(named))
-		}
-		// Registered but not running: say so, rather than "unknown". Someone
-		// else's session is "no such session" (see Get).
-		if ses, err := s.Get(principal, to); err == nil && !ses.loaded() {
-			return PeerDelivery{}, fmt.Errorf("session %s is not loaded in a running engine — only live sessions take messages", to)
-		}
-		if len(others) == 0 {
-			return PeerDelivery{}, fmt.Errorf("no live session %q: there is no other live session", to)
-		}
-		return PeerDelivery{}, fmt.Errorf("no live session %q — the live ones: %s", to, candidates(others))
-	}
-	if dst.ID == from {
-		return PeerDelivery{}, errors.New("that is this session: dun_msg is for another session")
-	}
-	if src == nil {
-		return PeerDelivery{}, errors.New("this session is not loaded in a running engine")
-	}
-	ses, err := s.Get(principal, dst.ID)
+	src, err := s.Get(principal, from)
 	if err != nil {
 		return PeerDelivery{}, err
 	}
-	if !s.peerAllow(from, dst.ID, time.Now()) {
-		return PeerDelivery{}, fmt.Errorf("rate limit: at most %d messages a minute to %s — wait for its reply", peerRateMax, dst.Name)
+	name := nameOr(s.sessionNames(principal)[src.id], src.id)
+	// A listener (dun msg --name): queued for it, from this session's name.
+	if ok, _, err := s.deliverBox(principal, src.id, name, to, text); ok {
+		return PeerDelivery{ID: to, Name: to}, err
+	}
+	return s.deliver(principal, message{from: src.id, fromName: name, src: src, to: to, text: text, wake: wake})
+}
+
+// message is one message for deliver: its sender's address and name (a
+// session, or a listener's msg:<name>), the sending session (nil: a
+// listener or a shell), its target as written, and whether a person sent
+// it (dun msg from a shell: an upgrade does not hold its wake).
+type message struct {
+	from, fromName string
+	src            *session
+	to, text       string
+	wake, human    bool
+}
+
+// deliver resolves m's target as a scheduled message's (resolveSession)
+// and sends it the scheduler's way (session.send): an engine not running is
+// started for it, and a plan owner waiting for a slot gets it with its
+// slot. A sub-agent's goes on its parent's engine (writeHosted).
+func (s *Service) deliver(principal string, m message) (PeerDelivery, error) {
+	id, err := s.resolveSession(principal, m.to)
+	if err != nil {
+		return PeerDelivery{}, err
+	}
+	if id == m.from {
+		return PeerDelivery{}, errors.New("that is you: a message is for another agent")
+	}
+	ses, err := s.Get(principal, id)
+	if err != nil {
+		return PeerDelivery{}, err
+	}
+	name := nameOr(s.sessionNames(principal)[id], id)
+	if !s.peerAllow(m.from, id, time.Now()) {
+		return PeerDelivery{}, fmt.Errorf("rate limit: at most %d messages a minute to %s: wait for its reply", peerRateMax, name)
 	}
 	if s.stopReason() != "" {
 		return PeerDelivery{}, errRestarting
 	}
-	var unwoken string
-	if wake {
-		if srcSes, err := s.Get(principal, from); err == nil {
-			if unwoken = s.peerWake(srcSes, ses, time.Now()); unwoken != "" {
-				wake = false
-			}
+	wake, unwoken := m.wake, ""
+	if wake && m.src != nil {
+		if unwoken = s.peerWake(m.src, ses, time.Now()); unwoken != "" {
+			wake = false
 		}
 	}
-	d := PeerDelivery{ID: dst.ID, Name: dst.Name, Busy: ses.busy(), Unwoken: unwoken}
+	d := PeerDelivery{ID: id, Name: name, Busy: ses.busy(), Unwoken: unwoken}
 	d.Started = wake && !d.Busy
-	if d.Started && s.UpgradeStatus() != nil {
+	if d.Started && !m.human && s.UpgradeStatus() != nil {
 		// Its engine is held (proto.UpgradeHold): it keeps the message,
 		// and is woken for it after the restart.
 		d.Started, d.Queued = false, true
 	}
-	msg := proto.PeerMsg{From: from, FromName: src.Name, Text: text, Wake: wake}
-	if err := ses.sendLoaded(proto.NewCommand("", &msg)); err != nil {
-		return PeerDelivery{}, fmt.Errorf("%s: %w", dst.Name, err)
+	msg := proto.PeerMsg{From: m.from, FromName: m.fromName, Text: m.text, Wake: wake, Human: m.human}
+	if err := ses.send(proto.NewCommand("", &msg)); err != nil {
+		return PeerDelivery{}, fmt.Errorf("%s: %w", name, err)
 	}
 	return d, nil
-}
-
-func candidates(ps []*proto.PeerSession) string {
-	var out []string
-	for _, p := range ps {
-		out = append(out, p.Name+" ("+p.ID+")")
-	}
-	return strings.Join(out, ", ")
 }
 
 // nameSessions names each row "<folder>:<hhmmss>" (USER 2026-10-23). folder
@@ -430,6 +410,11 @@ func (s *Service) peerAllow(from, to string, now time.Time) bool {
 // (and it is counted), else why not.
 func (s *Service) peerWake(from, to *session, now time.Time) string {
 	fromSeq, toSeq := from.personCount(), to.personCount()
+	// A word to the sender's own parent (its spawner, a sub-agent's
+	// session) may always wake it, within the hourly cap: the parent is in
+	// charge of the child, and a report must not wait for the parent's
+	// next turn because the parent's message woke the child.
+	toParent := s.parentOf(from.id) == to.id
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.peerWoke == nil {
@@ -437,7 +422,7 @@ func (s *Service) peerWake(from, to *session, now time.Time) string {
 		s.peerHops = map[[2]string]peerHop{}
 	}
 	// to woke from, and nobody wrote in either since: this is the reply.
-	if h, ok := s.peerHops[[2]string{to.id, from.id}]; ok && h.fromSeq == toSeq && h.toSeq == fromSeq {
+	if h, ok := s.peerHops[[2]string{to.id, from.id}]; ok && !toParent && h.fromSeq == toSeq && h.toSeq == fromSeq {
 		delete(s.peerHops, [2]string{to.id, from.id})
 		return "a reply to a message that woke this session, with no message from a person in either session since; it reads it at its next turn"
 	}

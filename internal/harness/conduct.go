@@ -779,7 +779,7 @@ func (h *Harness) agentStart(ctx context.Context, id string, d stepDispatch) (st
 	if num, ok := h.control.steps[id]; ok {
 		if sa := h.agentByID(num); sa != nil && !sa.isDismissed() {
 			h.control.mu.Unlock()
-			return "", fmt.Errorf("step %s already has child %d; dunctl agent tell %s \"…\" or dunctl agent stop %s", id, num, id, id)
+			return "", fmt.Errorf("step %s already has child %d; dunctl msg %s \"…\" or dunctl agent stop %s", id, num, sa.address(), id)
 		}
 	}
 	h.control.mu.Unlock()
@@ -1077,7 +1077,7 @@ func (s *subAgent) childDone(step string) {
 		Who: StepWho{Model: snap.Model, Provider: snap.Provider, Tier: snap.Tier, Effort: snap.Effort}, Cost: cost,
 		FilesChanged: changed, Deviations: snap.Deviations})
 	if !r.conductOn() {
-		s.parent.notifyChildEnded(s.num, body+reportTail(step))
+		s.parent.notifyChildEnded(s.num, body+s.reportTail(step))
 		return
 	}
 	r.control.mu.Lock()

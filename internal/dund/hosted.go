@@ -171,7 +171,7 @@ func (s *session) writeHosted(child *session, c proto.Command) error {
 		// It would read the command as its own: a sub-agent's message
 		// would be the parent's.
 		return fmt.Errorf("session %s's engine is from before sub-agents were sessions: "+
-			"it moves to a new engine at its next idle; until then reach sub-agent %d from its parent (dunctl agent tell)", s.id, child.num)
+			"it moves to a new engine at its next idle; until then sub-agent %d takes no message", s.id, child.num)
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()

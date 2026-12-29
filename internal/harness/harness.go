@@ -424,8 +424,8 @@ type Config struct {
 	// moves its next probe, or ends: NetWait has the state.
 	OnNetWait func()
 	// Peers reaches the other live dun sessions through dund (peers.go). nil
-	// — no dund on the other end of the engine's stdio — leaves dun_list and
-	// dun_msg out of the tool set.
+	// — no dund on the other end of the engine's stdio — refuses dunctl msg
+	// and dunctl sessions.
 	Peers PeerLink
 	// Host carries this session's sub-agents as sessions of their own
 	// (childid.go ChildHost): cmd/dun's engine under dund. nil: they are

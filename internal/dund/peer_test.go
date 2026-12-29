@@ -179,7 +179,7 @@ func TestPeerSendDeliversToALoadedSession(t *testing.T) {
 		t.Fatalf("delivered %q", r)
 	}
 	// By name too, and wake=false starts nothing.
-	name := svc.Peers(alice, a1)[1].Name
+	name := svc.sessionNames(alice)[a2]
 	d, err = svc.PeerSend(alice, a1, name, "later", false)
 	if err != nil || d.Started {
 		t.Fatalf("by name %q, no wake: %+v %v", name, d, err)
@@ -201,20 +201,23 @@ func TestPeerSendToABusySessionDoesNotStartATurn(t *testing.T) {
 	}
 }
 
+// A message to an address that names no agent is refused, naming the
+// grammar, or what the address names instead; nothing is delivered.
 func TestPeerSendRefusals(t *testing.T) {
 	svc, sp, _ := newSvc(t)
 	a1, _ := svc.Create(alice, t.TempDir(), nil, "")
 	a2, _ := svc.Create(alice, t.TempDir(), nil, "")
 	b1, _ := svc.Create(bob, t.TempDir(), nil, "")
-	a3, _ := svc.Create(alice, t.TempDir(), nil, "")
-	_ = svc.Stop(alice, a3)
-	n := len(sp.spawnArgs())
+	grammar := "an address is [<kind>:]<id>[#<step>][@<host>]"
 	for _, c := range []struct{ to, want string }{
-		{a1, "this session"},
-		{"", "needs `to`"},
-		{"nope", "no live session"},
-		{b1, "no live session"}, // bob's: invisible, not forbidden
-		{a3, "not loaded"},
+		{a1, "that is you"},
+		{"", "needs an address: [<kind>:]<id>"},
+		{"nope", `no agent "nope": ` + grammar},
+		{b1, `no agent "` + b1 + `": ` + grammar}, // bob's: invisible, not forbidden
+		{a2 + ".7", "no agent"},                   // no such sub-agent
+		{a2 + "#3", "is a step, not an agent: message its plan's session, " + a2},
+		{"ask:pa7", "is an ask, not an agent"},
+		{a2 + "@elsewhere", "is on host elsewhere"},
 	} {
 		_, err := svc.PeerSend(alice, a1, c.to, "hi", true)
 		if err == nil || !strings.Contains(err.Error(), c.want) {
@@ -224,12 +227,99 @@ func TestPeerSendRefusals(t *testing.T) {
 	if _, err := svc.PeerSend(alice, a1, a2, " ", true); err == nil {
 		t.Error("empty text accepted")
 	}
-	if len(sp.spawnArgs()) != n {
-		t.Error("a message started an engine")
+	if strings.Contains(strings.Join(sp.received(), "\n"), "peer ") {
+		t.Errorf("a refused message was delivered: %q", sp.received())
 	}
-	if strings.Contains(strings.Join(sp.received(), "\n"), "peer "+a3) {
-		t.Error("the stopped session got it")
+}
+
+// A message goes anywhere in the person's tree (Carl 2026-12-28): to a
+// sibling (another owner its coordinator spawned), a cousin (a sibling's
+// sub-agent, from one's own), another coordinator, a child; each names its
+// sender's address. A session not running is started for it.
+func TestPeerSendAnywhereInTheTree(t *testing.T) {
+	svc, sp, _ := newSvc(t)
+	coord, _ := svc.Create(alice, t.TempDir(), nil, "")
+	other, _ := svc.Create(alice, t.TempDir(), nil, "") // another coordinator
+	o1, _ := svc.Create(alice, t.TempDir(), nil, "")
+	o2, _ := svc.Create(alice, t.TempDir(), nil, "")
+	for _, id := range []string{o1, o2} {
+		ses, _ := svc.Get(alice, id)
+		ses.actMu.Lock()
+		ses.spawnedBy = coord
+		ses.actMu.Unlock()
+		if err := svc.Send(alice, id, proto.NewCommand("", &proto.User{Content: "agent"})); err != nil { // its sub-agent 2
+			t.Fatal(err)
+		}
 	}
+	waitFor(t, func() bool {
+		_, e1 := svc.Get(alice, o1+".2")
+		_, e2 := svc.Get(alice, o2+".2")
+		return e1 == nil && e2 == nil
+	})
+	from := func(id string, agent int, to, text string) proto.PeerReply {
+		ses, _ := svc.Get(alice, id)
+		return svc.peerOp(ses, nil, proto.PeerRequest{Op: "msg", To: to, Text: text, Wake: true, Agent: agent})
+	}
+	name := func(id string) string { return nameOr(svc.sessionNames(alice)[id], id) }
+	for _, c := range []struct {
+		what, from string
+		agent      int
+		to, sender string
+	}{
+		{"a sibling", o1, 0, o2, o1},
+		{"a cousin", o1, 2, o2 + ".2", o1 + ".2"},
+		{"another coordinator", coord, 0, other, coord},
+		{"a child", o1, 0, o1 + ".2", o1},
+		{"a parent, from a child", o2, 2, o2, o2 + ".2"},
+		{"a coordinator, by name", o2, 0, name(coord), o2},
+	} {
+		if r := from(c.from, c.agent, c.to, "hello from "+c.what); r.Error != "" {
+			t.Errorf("%s: %s", c.what, r.Error)
+			continue
+		}
+		to := c.to
+		if c.what == "a coordinator, by name" {
+			to = coord
+		}
+		r := waitRecord(t, sp, "peer "+to+": from "+name(c.sender)+" ("+c.sender+") wake=")
+		if !strings.HasSuffix(r, ": hello from "+c.what) {
+			t.Errorf("%s: delivered %q", c.what, r)
+		}
+	}
+	// Not running: started for the message, as a scheduled one is.
+	_ = svc.Stop(alice, other)
+	if r := from(coord, 0, other, "wake up"); r.Error != "" {
+		t.Fatalf("to a stopped session: %s", r.Error)
+	}
+	waitRecord(t, sp, "peer "+other+": from "+name(coord)+" ("+coord+") wake=true: wake up")
+}
+
+// The receiver replies to the address the message names: the reply
+// reaches the sender, a sub-agent's on its parent's engine.
+func TestPeerSendReplyReachesTheSender(t *testing.T) {
+	svc, sp, _ := newSvc(t)
+	a, _ := svc.Create(alice, t.TempDir(), nil, "")
+	b, _ := svc.Create(alice, t.TempDir(), nil, "")
+	if err := svc.Send(alice, a, proto.NewCommand("", &proto.User{Content: "agent"})); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, func() bool { _, err := svc.Get(alice, a+".2"); return err == nil })
+	sa, _ := svc.Get(alice, a)
+	if r := svc.peerOp(sa, nil, proto.PeerRequest{Op: "msg", To: b, Text: "is the index rebuilt?", Wake: true, Agent: 2}); r.Error != "" {
+		t.Fatal(r.Error)
+	}
+	got := waitRecord(t, sp, "peer "+b+": ")
+	// The sender's address, as the message carries it (PeerMsg.From).
+	_, rest, _ := strings.Cut(got, "(")
+	sender, _, _ := strings.Cut(rest, ")")
+	if sender != a+".2" {
+		t.Fatalf("the sender's address %q in %q", sender, got)
+	}
+	sb, _ := svc.Get(alice, b)
+	if r := svc.peerOp(sb, nil, proto.PeerRequest{Op: "msg", To: sender, Text: "yes, at 10:02", Wake: true}); r.Error != "" {
+		t.Fatal(r.Error)
+	}
+	waitRecord(t, sp, "peer "+a+".2: from "+nameOr(svc.sessionNames(alice)[b], b)+" ("+b+") wake=")
 }
 
 func TestPeerSendRateLimit(t *testing.T) {
@@ -277,7 +367,7 @@ func TestPeerRequestIsAnsweredOverStdio(t *testing.T) {
 		t.Fatalf("msg reply %s", r)
 	}
 	send(`{"rid":"r3","op":"msg","to":"` + a1 + `","text":"me"}`)
-	if r := waitRecord(t, sp, `reply `+a1+`: {"rid":"r3"`); !strings.Contains(r, "this session") {
+	if r := waitRecord(t, sp, `reply `+a1+`: {"rid":"r3"`); !strings.Contains(r, "that is you") {
 		t.Fatalf("self reply %s", r)
 	}
 	ses, _ := svc.Get(alice, a1)
@@ -410,5 +500,23 @@ func TestPeerSendPingPongReplyIsQuiet(t *testing.T) {
 	sb.track(proto.NewEvent(&proto.UserEcho{Content: "tell A about Z"}))
 	if d, err := svc.PeerSend(alice, b, a, "Z is fine", true); err != nil || !d.Started || d.Unwoken != "" {
 		t.Fatalf("after a person's message: %+v %v", d, err)
+	}
+}
+
+// A child's word to its own parent always may wake it: the parent's
+// message woke the owner, and the owner's reply still wakes the parent.
+func TestPeerSendToTheParentWakesIt(t *testing.T) {
+	svc, _, _ := newSvc(t)
+	parent, _ := svc.Create(alice, t.TempDir(), nil, "")
+	owner, _ := svc.Create(alice, t.TempDir(), nil, "")
+	ses, _ := svc.Get(alice, owner)
+	ses.actMu.Lock()
+	ses.spawnedBy = parent
+	ses.actMu.Unlock()
+	if d, err := svc.PeerSend(alice, parent, owner, "do X", true); err != nil || !d.Started {
+		t.Fatalf("parent to owner: %+v %v", d, err)
+	}
+	if d, err := svc.PeerSend(alice, owner, parent, "X is done", true); err != nil || !d.Started || d.Unwoken != "" {
+		t.Fatalf("the owner's reply did not wake its parent: %+v %v", d, err)
 	}
 }

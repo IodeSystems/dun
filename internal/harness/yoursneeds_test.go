@@ -47,14 +47,17 @@ func TestDiscussYours_NotDoneUntilMoreWork(t *testing.T) {
 		}
 	}
 	note := "The person says ya1 isn't done until the deploy is watched, with a watch: prod is green, every 5m. Set it working, plan it, and set it done when that is met."
-	if _, msg := ctlCall(t, child, child.control.token, "agent.tell", map[string]any{"parent": true, "message": note}); msg != "" {
+	link.loop = h
+	if _, msg := ctlCall(t, child, child.control.token, "msg", map[string]any{"to": h.SessionID(), "message": note}); msg != "" {
 		t.Fatal(msg)
 	}
-	ns := notices(h)
-	if len(ns) != 1 {
-		t.Fatalf("the parent's notices: %q", ns)
+	var q queued
+	testwait.Until(t, "the parent's notice", 0, func() bool { var ok bool; q, ok = inboxNotice(h); return ok })
+	if q.kind != queuedNotice {
+		t.Fatalf("the parent's notice: %+v", q)
 	}
-	for _, want := range []string{`the discussion of your ask ya1 ("build the cache"), tells you: ` + note,
+	ns := []string{q.text}
+	for _, want := range []string{`the discussion of your ask ya1 ("build the cache"), says:` + "\n" + note,
 		`set it working (dunctl asks set ya1 --state working --progress "<what is left>")`, "with watch: and every:", "set ya1 done when that step is"} {
 		if !strings.Contains(ns[0], want) {
 			t.Fatalf("the parent's notice has no %q:\n%s", want, ns[0])

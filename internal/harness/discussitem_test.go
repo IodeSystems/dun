@@ -1,7 +1,6 @@
 package harness
 
 import (
-	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -164,7 +163,7 @@ func TestDiscussItem_AsksItsParent(t *testing.T) {
 	if msg != "" || !strings.Contains(out, "next message") {
 		t.Fatalf("ask: %q %q", out, msg)
 	}
-	want := fmt.Sprintf("dunctl agent tell --child %d", sa.num)
+	want := "dunctl msg " + sa.address()
 	if n := notices(h); len(n) != 1 || !strings.Contains(n[0], "Why blue for mockup 3?") || !strings.Contains(n[0], want) || !strings.Contains(n[0], "item:mockups/home.html") {
 		t.Fatalf("the parent's notice: %q", n)
 	}

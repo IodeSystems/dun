@@ -7225,10 +7225,10 @@ whatever their agent". It is built in `internal/acpgw/msg.go`, with
   never see the host's dund):
   - **Listed** with dund's `msg_who`.
   - **Sent to** with `msg_send`, as a dund listener named for the sending
-    session. A dun session's `dun_msg` reply to that name comes back as
+    session. A dun session's `dunctl msg` reply to that name comes back as
     the reply.
   - **Every gateway session is a dund listener**, kept every 30 seconds.
-    So a dun session sees it in `dun_list` and reaches it with `dun_msg`,
+    So a dun session sees it in `dunctl sessions` and reaches it with `dunctl msg`,
     and `dun msg <name>` from a shell reaches it. What arrives is
     delivered as above, from that dun session, or from "dun msg (a
     shell)".

@@ -129,7 +129,9 @@ func Test_BashKill(t *testing.T) {
 // told, then done.
 func Test_AgentLs(t *testing.T) {
 	parallel(t)
-	h, _ := harness(t)
+	link := &fakePeers{}
+	h, _ := harness(t, func(c *Config) { c.Peers = link })
+	link.loop = h
 	if out, _ := ctlCall(t, h, h.control.token, "agent.ls", nil); !strings.HasPrefix(out, "No sub-agents.") {
 		t.Errorf("empty: %q", out)
 	}
@@ -151,7 +153,7 @@ func Test_AgentLs(t *testing.T) {
 	if !strings.HasPrefix(out, "step 1 · child 1 · waiting-on-ask · effort high · ") || !strings.HasSuffix(out, " · ok") {
 		t.Errorf("asked: %q", out)
 	}
-	ctlCall(t, h, h.control.token, "agent.tell", map[string]any{"step": "1", "message": "the first"})
+	ctlCall(t, h, h.control.token, "msg", map[string]any{"to": sa.address(), "message": "the first"})
 	wait(t, "child done", func() bool {
 		out, _ = ctlCall(t, h, h.control.token, "agent.ls", nil)
 		return strings.Contains(out, " · done · ")

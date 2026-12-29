@@ -689,29 +689,24 @@ func TestOwners_SpawnPieces(t *testing.T) {
 
 func ptr[T any](v T) *T { return &v }
 
-type wakeFunc func(principal, to, from, text string) error
-
-func (f wakeFunc) Tell(p, to, from string, n Notice) error {
-	if !n.Wake {
-		return f(p, to, from, "(quiet) "+n.Text())
-	}
-	return f(p, to, from, n.Text())
-}
-
-func TestReport(t *testing.T) {
-	var got string
-	w := wakeFunc(func(p, to, from, text string) error { got = p + " " + to + " " + from + " " + text; return nil })
-	if _, err := Report(w, "alice", "o1", "", "x"); err == nil || !strings.Contains(err.Error(), "not spawned") {
+func TestReportTo(t *testing.T) {
+	if _, _, err := ReportTo("", "x"); err == nil || !strings.Contains(err.Error(), "not spawned") {
 		t.Fatalf("%v", err)
 	}
-	if _, err := Report(w, "alice", "o1", "s1", " "); err == nil {
+	if _, _, err := ReportTo("s1", " "); err == nil {
 		t.Fatal("nothing to say")
 	}
-	if to, err := Report(w, "alice", "o1", Person, "done"); err != nil || to != Person || got != "" {
-		t.Fatalf("the person: %q %v %q", to, err, got)
+	if to, send, err := ReportTo(Person, "done"); err != nil || to != Person || send {
+		t.Fatalf("the person: %q %v %v", to, send, err)
 	}
-	if to, err := Report(w, "alice", "o1", "s1", "done"); err != nil || to != "s1" || got != "alice s1 o1 [dun] o1: report by its owner\ndone" {
-		t.Fatalf("a session: %q %v %q", to, err, got)
+	if to, send, err := ReportTo("s1", "done"); err != nil || to != "s1" || !send {
+		t.Fatalf("a session: %q %v %v", to, send, err)
+	}
+	if got := ReportText(" [plan] done "); got != "done" {
+		t.Fatalf("ReportText %q", got)
+	}
+	if n := ReportNotice("o1", "[plan] budget"); n.Text() != "[dun] o1: report by its owner\nbudget" || !n.Wake {
+		t.Fatalf("ReportNotice %+v", n)
 	}
 }
 

@@ -773,7 +773,7 @@ func TestSchedToAnotherSession(t *testing.T) {
 	if !strings.Contains(got, "from session ") || !strings.HasSuffix(got, "] rebase on main") {
 		t.Errorf("delivered %q", got)
 	}
-	if rep := schedReq(t, svc, sp, a, proto.SchedReq{Action: "add", At: time.Now(), To: "nobody", Text: "x"}); !strings.Contains(rep.Error, "no session") {
+	if rep := schedReq(t, svc, sp, a, proto.SchedReq{Action: "add", At: time.Now(), To: "nobody", Text: "x"}); !strings.Contains(rep.Error, `no agent "nobody": an address is`) {
 		t.Errorf("unknown target: %+v", rep)
 	}
 }

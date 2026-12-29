@@ -64,28 +64,19 @@ nodes:
     artifacts:
       - {type: doc, target: "docs/notes/coordinators-and-asks.md#increments", title: "Increments: 4",
          relevance: "two records of one fact", implies: "one way per concept"}
-  - id: tell
-    kind: service
-    status: removed
-    phase: "5"
-    group: "Agents"
-    title: "agent tell: a route of its own to in-process children"
-    summary: "Phase 5: a case of dund's one message verb (PeerSend, by address); its own route is deleted."
-    source:
-      - {file: internal/ctl/cli.go, text: 'Method: "agent.tell"'}
-    artifacts:
-      - {type: doc, target: "docs/notes/coordinators-and-asks.md#the-governing-rule-one-dot", title: "The governing rule: Message",
-         relevance: "Carl: we can send messages anywhere in the tree", implies: "one verb; the receiver decides"}
   - id: peerSend
     kind: service
     status: changed
     phase: "5"
     group: "Agents"
-    title: "dund's message delivery: PeerSend (dun_msg)"
-    summary: "Delivers text to any of the person's sessions by id or name. Phase 5: the one message verb, by address; agent tell is a case of it."
+    title: "dund's message delivery: PeerSend (dunctl msg)"
+    summary: "The one message route (increment 5, landed): dunctl msg from any agent, a plan owner's report and dun msg from a shell. The target resolved as resolveSession resolves it (an address, an id, a name, a sub-agent's <session>.<n>), delivered the scheduler's way (session.send: an engine not running is started). The receiver reads who says what and how to reply."
     source:
       - {file: internal/dund/peer.go, symbol: PeerSend}
+      - {file: internal/dund/peer.go, symbol: deliver}
       - {file: internal/dund/schedule.go, symbol: resolveSession}
+      - {file: internal/harness/msg.go, symbol: sendMsg}
+      - {file: internal/harness/msg.go, symbol: AgentPeerMessage}
     artifacts:
       - {type: doc, target: "docs/notes/coordinators-and-asks.md#increments", title: "Increments: 5",
          relevance: "message is open", implies: "a message changes nothing by itself"}
@@ -231,14 +222,6 @@ edges:
     wire:
       - {file: internal/dund/planowners.go, text: "func (s *Service) spawnOwner("}
       - {file: internal/dund/planasks.go, text: "a.To, a.ToWhy = s.askHop(from.id)"}
-  - from: tell
-    to: subAgent
-    kind: calls
-    status: removed
-    phase: "5"
-    wire:
-      - {file: internal/ctl/cli.go, text: 'Method: "agent.tell"'}
-      - {file: internal/harness/ctl.go, text: 'srv.Handle("agent.tell"'}
   - from: deskYours
     to: yourAsks
     kind: reads
@@ -263,6 +246,13 @@ edges:
     wire:
       - {file: internal/dund/askup.go, text: "nr, ok := s.asks.Readdress(r.ID, to, name, why)"}
       - {file: internal/dund/askup.go, text: "return \"\", strings.Join(passed, \"; \")"}
-  - {from: tell, to: peerSend, kind: calls, status: added, phase: "5"}
+  - from: peerSend
+    to: subAgent
+    kind: calls
+    status: added
+    phase: "5"
+    wire:
+      - {file: internal/dund/hosted.go, text: "c.CID, c.Session = \"\", child.id"}
+      - {file: cmd/dun/childhost.go, text: "h.AgentPeerMessage(n, m.From, m.FromName, m.Text)"}
   - {from: peerSend, to: address, kind: uses, status: added, phase: "5"}
   - {from: gwPlans, to: sessionPlan, kind: uses, status: added, phase: "7"}

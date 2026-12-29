@@ -91,7 +91,7 @@ func (r *Harness) sendTells() {
 				continue
 			}
 			ctx, cancel := context.WithTimeout(context.Background(), refsTimeout)
-			if _, err := r.cfg.Peers.Send(ctx, t.owner, t.n.Text(), t.n.Wake); err != nil {
+			if _, err := r.cfg.Peers.Send(ctx, 0, t.owner, t.n.Text(), t.n.Wake); err != nil {
 				r.AsideWith("[plan] the owner "+t.owner+" was not told of its step's change: "+err.Error(), AsideOpts{Key: "plan-owner-tell", Tag: "plan"})
 			}
 			cancel()

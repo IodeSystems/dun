@@ -61,7 +61,7 @@ func TestCtlVerbsAsSchemaSource(t *testing.T) {
 		{[]string{"plan", "show"}, 2},
 		{[]string{"plan", "show", "4"}, 2},
 		{[]string{"agent", "run", "--step", "2"}, 2},
-		{[]string{"agent", "tell", "2", "more work"}, 2},
+		{[]string{"msg", "20261228-101010.2", "more work"}, 1},
 		{[]string{"agent", "ls", "--session=s9"}, 2},
 		{[]string{"bash", "monitor", "1", "--every", "60s", "--mute", "on"}, 2},
 		{[]string{"bash", "kill", "4", "--signal", "KILL"}, 2},

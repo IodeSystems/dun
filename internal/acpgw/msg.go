@@ -676,7 +676,7 @@ func (h *msgHub) sendDund(ctx context.Context, from msgFrom, e msgEntry, text st
 			defer l.unexpect(e.Name, replies)
 		}
 	}
-	text = fmt.Sprintf("[from %s, a %s session under dun-acp; dun_msg %s reaches it]\n\n%s", from.Name, from.Agent, from.Name, text)
+	text = fmt.Sprintf("[from %s, a %s session under dun-acp; dunctl msg %s reaches it]\n\n%s", from.Name, from.Agent, from.Name, text)
 	ev, err := dundAsk(ctx, sock, &proto.MsgSend{Token: token, To: e.ID, Text: text, NoWake: noWake})
 	if err != nil {
 		return res, err
@@ -693,7 +693,7 @@ func (h *msgHub) sendDund(ctx context.Context, from msgFrom, e msgEntry, text st
 	case r := <-replies:
 		res.Reply = r
 	case <-t.C:
-		res.Detail += fmt.Sprintf("; no reply within %s (a dun session replies with dun_msg)", wait)
+		res.Detail += fmt.Sprintf("; no reply within %s (a dun session replies with dunctl msg)", wait)
 	case <-ctx.Done():
 		return res, ctx.Err()
 	}

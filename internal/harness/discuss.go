@@ -26,7 +26,7 @@ import (
 // answers the person's questions about it, researches, and revises it on
 // request; its replies are the person's, not its parent's. Its parent
 // hears the outcome: a revision, a reading of the person's words, a note
-// the discussion sends it (dunctl agent tell --parent), and its report
+// the discussion sends it (dunctl msg <parent>), and its report
 // once the person answered the item (PlanAnswered ends it). A question's
 // discussion records the person's answer, revises the question in place
 // and tells its parent, as a proposal's does (Carl 2026-12-28).
@@ -76,7 +76,7 @@ func (h *Harness) Discuss(step, ask string, start bool, say string) (DiscussResu
 	if n == nil || !discussable(n) {
 		return DiscussResult{}, fmt.Errorf("step %s holds no proposal or ask waiting on the person, and nothing it made or linked", step)
 	}
-	return h.startDiscussion(step, "discussion of step "+step, "discusses step "+step, discussBrief(g, n, ask), say)
+	return h.startDiscussion(step, "discussion of step "+step, "discusses step "+step, discussBrief(g, n, ask, sessionAddress(h.SessionID())), say)
 }
 
 // startDiscussion starts the discussion keyed key (a step, "yours:<id>",
@@ -222,7 +222,7 @@ func (h *Harness) discussionOf(step string) *subAgent {
 
 // discussBrief is a discussion's first message: the item as its parent's
 // plan has it, the plan's goal, and what to do.
-func discussBrief(g *taskgraph.Graph, n *taskgraph.Node, ask string) string {
+func discussBrief(g *taskgraph.Graph, n *taskgraph.Node, ask, parent string) string {
 	kind := "proposal"
 	switch {
 	case !waitsOnPerson(n):
@@ -249,7 +249,7 @@ func discussBrief(g *taskgraph.Graph, n *taskgraph.Node, ask string) string {
 			"- Change it: asked to change the question or its options, change it in place: dunctl revise " + n.ID + " --question \"<new question>\" " +
 			"(and --option \"<choice>\", once per option, for new options). It is the same item at its next version: the person sees old → new, and your parent is told. " +
 			"Never ask it again as a new item.\n" +
-			"- Tell your parent: at any time, what changed or what the person said: dunctl agent tell --parent \"<note>\". It waits on no answer; your report at the end still goes.\n")
+			"- Tell your parent: at any time, what changed or what the person said: dunctl msg " + parent + " \"<note>\". It waits on no answer; your report at the end still goes.\n")
 	}
 	b.WriteString("- Answer the person's questions about this item alone. Research first: read the files and links it names, run read-only commands.\n")
 	if kind == "step" {
@@ -282,35 +282,6 @@ func discussBrief(g *taskgraph.Graph, n *taskgraph.Node, ask string) string {
 		"- Anything beyond this item, the person takes to your parent.\n\n" +
 		openLine("item", true))
 	return b.String()
-}
-
-// tellParent is a sub-agent's `dunctl agent tell --parent "<note>"`: a
-// note to its parent now, which wakes it (Carl 2026-12-28: a question's
-// discussion notifies its parent mid-discussion). It waits on no answer;
-// a discussion's report at its end still goes.
-func (h *Harness) tellParent(ctx context.Context, note string) (string, error) {
-	note = strings.TrimSpace(note)
-	if h.self == nil || h.parent == nil {
-		return "", errors.New("--parent is a sub-agent's: this session has no parent")
-	}
-	if note == "" {
-		return "", errors.New(`a note: dunctl agent tell --parent "<what changed, what the person said>"`)
-	}
-	who, then := fmt.Sprintf("child %d", h.self.num), ""
-	if key, _ := h.self.discussState(); yoursOf(key) != "" {
-		id := yoursOf(key)
-		who = fmt.Sprintf("agent #%d, the discussion of your ask %s%s,", h.self.num, id, h.yoursWords(ctx, id))
-		then = yoursNoteThen(id)
-	} else if key != "" {
-		if h.parent.currentPlan().Get(key) != nil {
-			key = "your step " + key
-		}
-		who = fmt.Sprintf("agent #%d, the discussion of %s,", h.self.num, key)
-	} else if h.cfg.Step != "" {
-		who = fmt.Sprintf("step %s: child %d", h.cfg.Step, h.self.num)
-	}
-	h.self.notify(fmt.Sprintf("%s tells you: %s\n%sA note: it waits on no answer (dunctl agent tell --child %d \"…\" reaches it).", who, note, then, h.self.num))
-	return "Told your parent; it reads the note in its next turn. Go on.", nil
 }
 
 // discussState is s's discussion: its step ("" it is none) and whether

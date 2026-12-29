@@ -449,14 +449,14 @@ func shortReport(r string) string {
 
 // stepReport is what the parent reads when a sub-agent goes idle.
 func (s *subAgent) stepReport(step string) string {
-	return s.reportBody(step) + reportTail(step)
+	return s.reportBody(step) + s.reportTail(step)
 }
 
 // reportTail is how to close the step after a report (conduct says it
 // after the join instead).
-func reportTail(step string) string {
+func (s *subAgent) reportTail(step string) string {
 	return "\nCheck it against done when, then close the step: [x] with account: on step " + step + " in $DUN_PLAN " +
-		"(or dunctl agent tell " + step + " \"…\" for more; dunctl agent stop " + step + " ends the child)."
+		"(or dunctl msg " + s.address() + " \"…\" for more; dunctl agent stop " + step + " ends the child)."
 }
 
 // reportBody is the report's notice: its short form, the saved
@@ -480,7 +480,7 @@ func (s *subAgent) reportBody(step string) string {
 	}
 	switch path := s.saveReport(step, report); {
 	case report == "":
-		b.WriteString("(no report: it ended without a final message; dunctl agent tell " + step + " \"…\" asks it)")
+		b.WriteString("(no report: it ended without a final message; dunctl msg " + s.address() + " \"…\" asks it)")
 	case path != "":
 		b.WriteString(shortReport(report) + "\nThe whole report: " + path + " (the step's result).")
 	default:
@@ -491,7 +491,7 @@ func (s *subAgent) reportBody(step string) string {
 			b.WriteString("\ndone when: " + st.DoneWhen)
 		}
 	}
-	b.WriteString(s.jobsLeftNote(fmt.Sprintf("dunctl agent tell %s \"…\" can have it kill them; dunctl agent stop %s kills them.", step, step)))
+	b.WriteString(s.jobsLeftNote(fmt.Sprintf("dunctl msg %s \"…\" can have it kill them; dunctl agent stop %s kills them.", s.address(), step)))
 	return b.String()
 }
 

@@ -221,9 +221,12 @@ var (
 	// A peer notification as the TUI gets it live: "<name> (<id>): <text>".
 	peerLiveRe = regexp.MustCompile(`(?s)^(.+?) \(([^()]*)\): (.*)$`)
 	// The same message as the session log keeps it: in dun's envelope
-	// (harness inbox.go, peerNotice), and in logs from before it.
-	peerLogRe = regexp.MustCompile(`(?s)^\[dun\] message from (.+?) \(session ([^()]*)\)\n(.*?)(?:\n\(A message from another dun session.*)?$`)
-	peerOldRe = regexp.MustCompile(`(?s)^\[dun msg from (.+?) \(session ([^()]*)\)\] (.*?)(?:\n\(A message from another dun session.*)?$`)
+	// (harness msg.go, msgNotice: "<who> (<address>)… says:", the text,
+	// a discussion's "If it says …" line, the label), and in logs from
+	// before it.
+	peerSaysRe = regexp.MustCompile(`(?s)^\[dun\] (.+?) \(([^()]*)\)[^\n]* says:\n(.*?)\n(?:If it says [^\n]*\n)?\(A message, not your user[^\n]*$`)
+	peerLogRe  = regexp.MustCompile(`(?s)^\[dun\] message from (.+?) \(session ([^()]*)\)\n(.*?)(?:\n\(A message from another dun session.*)?$`)
+	peerOldRe  = regexp.MustCompile(`(?s)^\[dun msg from (.+?) \(session ([^()]*)\)\] (.*?)(?:\n\(A message from another dun session.*)?$`)
 )
 
 // noticeParts is a notification's text as the notices it holds: dun's
@@ -253,7 +256,7 @@ func noticeMsg(kind, text string) *agentMsg {
 	if mm := childMsgRe.FindStringSubmatch(text); mm != nil {
 		return &agentMsg{from: "agent #" + mm[1], to: "you", text: mm[2]}
 	}
-	for _, re := range []*regexp.Regexp{peerLogRe, peerOldRe} {
+	for _, re := range []*regexp.Regexp{peerSaysRe, peerLogRe, peerOldRe} {
 		if mm := re.FindStringSubmatch(text); mm != nil {
 			return &agentMsg{from: "dun:" + mm[1], to: "you", text: mm[3]}
 		}

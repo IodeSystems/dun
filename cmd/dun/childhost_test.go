@@ -140,6 +140,19 @@ func TestChildHost_TagsEventsAndRoutesCommands(t *testing.T) {
 	case <-testwait.After(t):
 		t.Fatal("no frame")
 	}
+	// Another agent's message to the child (dund deliver): its sender's
+	// address and words reach the child handler.
+	c = proto.NewCommand("", &proto.PeerMsg{From: "s9", FromName: "ops:9", Text: "is it built?", Wake: true})
+	c.Session = "s.2"
+	write(c)
+	select {
+	case f := <-frames:
+		if f.id != "s.2" || f.n != 2 || f.typ != "peer" || f.peer.From != "s9" || f.peer.FromName != "ops:9" || f.peer.Text != "is it built?" {
+			t.Errorf("peer frame %+v", f)
+		}
+	case <-testwait.After(t):
+		t.Fatal("no peer frame")
+	}
 
 	got := make(chan string, 1)
 	go func() {

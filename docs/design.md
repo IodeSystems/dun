@@ -50,9 +50,9 @@ engine: `dun --engine` — one process per session (internal/harness/harness.go)
   is presentation only and any other client can drive the same engine.
 - dund runs each engine as a child process, numbers and stores its events, and
   lets any number of clients attach, send commands and follow live. A session
-  belongs to the principal that created it. dund also routes dun-to-dun
-  messages (`dun_list`, `dun_msg`); an engine lists those two tools only once
-  dund reports another live session of its owner, or one messages it.
+  belongs to the principal that created it. dund also routes messages
+  between agents (`dunctl sessions`, `dunctl msg`: docs/sessions.md
+  "Messages").
   Peer dunds link over dund's HTTP listener, which serves only `/peer` and
   `/healthz` (`multi-host.md`); a browser or a phone reaches sessions through
   dun-acp (`dun-acp.md`), not dund.

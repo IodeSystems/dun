@@ -427,8 +427,9 @@ func (s *Service) budgetAnswer(principal string, r plansvc.Rec, p proto.PlanAnsw
 	return proto.PlanAnswered{Sent: out.Sent}, nil
 }
 
-// budgetTell tells an owner's originator, when it is a session, as the
-// owner's own word goes (plansvc.Report: the scheduler, due now).
+// budgetTell tells an owner's originator, when it is a session, dun's word
+// on the owner's budget: a notice that wakes it (planHost.Tell), not the
+// owner's message.
 func (s *Service) budgetTell(ses *session, text string) {
 	ses.actMu.Lock()
 	by := ses.spawnedBy
@@ -437,7 +438,11 @@ func (s *Service) budgetTell(ses *session, text string) {
 		sum := harness.PlanCountsIn(g)
 		text += " · " + nameOr(g.Goal, "the plan") + " · " + sum.Progress()
 	}
-	if _, err := plansvc.Report(planHost{s}, ses.owner, ses.id, by, text); err != nil {
+	to, send, err := plansvc.ReportTo(by, text)
+	if err == nil && send {
+		err = planHost{s}.Tell(ses.owner, to, ses.id, plansvc.ReportNotice(ses.id, text))
+	}
+	if err != nil {
 		log.Printf("dund: plan owner %s: %v", ses.id, err)
 	}
 }

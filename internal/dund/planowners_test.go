@@ -94,10 +94,11 @@ func TestPlanSpawn_StartsAnOwner(t *testing.T) {
 	}
 }
 
-// plan_report goes to the originator through the scheduler (it wakes one
-// asleep), named from the owner; for the person nothing is sent; a session
-// that was not spawned has no originator.
-func TestPlanReport_ThroughTheScheduler(t *testing.T) {
+// plan_report is a message from the owner to its originator, by the one
+// route (PeerSend: it wakes one, starting it if asleep), naming the owner
+// and how to reply; for the person nothing is sent; a session that was not
+// spawned has no originator.
+func TestPlanReport_IsAMessage(t *testing.T) {
 	sp := &fakeSpawner{}
 	svc, err := New(t.TempDir(), sp)
 	if err != nil {
@@ -119,8 +120,8 @@ func TestPlanReport_ThroughTheScheduler(t *testing.T) {
 	if r.Error != "" || r.ID != a1 {
 		t.Fatalf("report: %+v", r)
 	}
-	got := waitRecord(t, sp, "waking notice "+a1+": [dun] ")
-	if got != "waking notice "+a1+": [dun] "+rep.Name+": report by its owner\ndone: ship it · 1 of 1 steps closed" {
+	got := waitRecord(t, sp, "peer "+a1+": ")
+	if got != "peer "+a1+": from "+rep.Name+" ("+rep.ID+") wake=true: done: ship it · 1 of 1 steps closed" {
 		t.Fatalf("delivered: %q", got)
 	}
 
