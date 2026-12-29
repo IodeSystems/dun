@@ -305,6 +305,43 @@ func TestFileTools_ReadOnlyRefuses(t *testing.T) {
 	}
 }
 
+// A review's discussion (6e: a spawned session, --subject
+// <host>#review:<hex>) keeps its host's read-only workspace: it reads its
+// spawner's session-scope paths after its own (sessionChain), and refuses
+// a write. A session with no subject does not read the host's.
+func TestFileTools_ReviewDiscussionKeepsTheHostsReadOnlyWorkspace(t *testing.T) {
+	parallel(t)
+	host, ws, _ := accessHarness(t, nil)
+	if _, err := host.SetWorkspaceMode(mcpserver.ScopeSession, "read"); err != nil {
+		t.Fatal(err)
+	}
+	p := filepath.Join(ws, "a.txt")
+	os.WriteFile(p, []byte("one\n"), 0o644)
+	dir := filepath.Dir(host.cfg.SessionFile)
+	start := func(name, subject string) *Harness {
+		h, err := Start(context.Background(), Config{Workspace: ws, SessionFile: filepath.Join(dir, name+".jsonl"),
+			Client: &scriptRunner{}, Subject: subject})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(h.Close)
+		return h
+	}
+	disc := start("20261229-090000", host.SessionID()+"#"+reviewKeyPrefix+"ab12")
+	if write, from := disc.workspaceWrite(); write || from != mcpserver.ScopeSession {
+		t.Errorf("the discussion's workspace: write %v, from %q", write, from)
+	}
+	if out := fileCall(t, disc, "write", map[string]any{"path": "a.txt", "old": "one", "new": "1"}); !strings.Contains(out, "reading only") {
+		t.Errorf("the discussion's write: %s", out)
+	}
+	if b, _ := os.ReadFile(p); string(b) != "one\n" {
+		t.Errorf("the discussion wrote the host's workspace: %q", b)
+	}
+	if write, _ := start("20261229-090100", "").workspaceWrite(); !write {
+		t.Error("a session with no subject read the host's mode")
+	}
+}
+
 // An option with the TUI's note after it is that option, and the note
 // reaches the model. Typed words read by their lead: a yes word is this
 // session, or the scope named after it, a no word a no, the rest the note;

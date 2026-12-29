@@ -103,7 +103,8 @@ artifact chat are spawned sessions. The 6 sites went:
 
 A review's discussion keeps its host's read-only workspace by reading
 its spawner's session-scope paths after its own (fileadd.go
-sessionChain), not by an in-process parent.
+sessionChain), not by an in-process parent
+(TestFileTools_ReviewDiscussionKeepsTheHostsReadOnlyWorkspace).
 
 ### 6e's lost coverage, restored (2026-12-29)
 
