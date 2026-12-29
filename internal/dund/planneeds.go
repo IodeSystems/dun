@@ -168,6 +168,9 @@ func (s *Service) query(from *session, addr string) (proto.QueryResult, error) {
 // sessionTree is the session hierarchy a query reads (plansvc.QueryTree):
 // each session's SpawnedBy (session.spawner), a hosted sub-agent's too.
 // A legacy <parent>.<n> id is found as any is (Get, getHosted).
+// sessionTree implements plansvc.QueryTree; query_test.go drives the real type.
+var _ plansvc.QueryTree = (*sessionTree)(nil)
+
 type sessionTree struct {
 	s         *Service
 	principal string

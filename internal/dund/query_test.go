@@ -81,6 +81,15 @@ func TestQuery_ChainAndDescendants(t *testing.T) {
 		return false
 	})
 
+	// The real sessionTree (plansvc.QueryTree) the query reads: Up and Kids.
+	tree := sessionTree{svc, alice}
+	if up, ok := tree.Up(g); !ok || up != o {
+		t.Fatalf("sessionTree.Up(grandchild) = %q, %v; want %q", up, ok, o)
+	}
+	if kids := tree.Kids(c.id); !slices.Contains(kids, o) || !slices.Contains(kids, legacy) {
+		t.Fatalf("sessionTree.Kids(root) = %v; want %s and %s", kids, o, legacy)
+	}
+
 	rep := svc.peerOp(c, nil, proto.PeerRequest{Op: "query", Text: g})
 	if rep.Error != "" || rep.Query == nil {
 		t.Fatalf("%+v", rep)
