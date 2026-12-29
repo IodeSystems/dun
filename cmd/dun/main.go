@@ -704,7 +704,16 @@ func main() {
 	// phases that follow go to the clients as they run (proto.Phases).
 	var em *emitter
 	var in *inputStream
-	if *prog {
+	var pr *headlessPrinter // `-p`'s printer of the engine's events (headless.go)
+	if !*prog {
+		// `-p`: the engine's loop in this process, its events to the
+		// printer; no input but an ask's answer, which the printer reads.
+		in = newInputStreamFrom(strings.NewReader(""))
+		pr = newHeadlessPrinter(answerMode, in.answer)
+		em = &emitter{sink: pr.see, halts: true}
+		em.setSession(sessionID)
+		enginecmd.RephraseOn = false // a -p task is sent as given
+	} else {
 		em = &emitter{}
 		in = newInputStream()
 		if link != nil {
@@ -1115,250 +1124,229 @@ func main() {
 	if *prog {
 		em.fs = newEditorFS(em.emit)
 		cfg.EditorFS = em.fs.call // an ACP editor's fs (harness/editorfs.go)
-		em.turn = newTurnTracker(em, func() *harness.Harness { h, _ := started.Load().(*harness.Harness); return h })
-		cfg.OnNetWait = em.turn.netWaitChanged
-		// Under dund, the model can see and message the other live sessions
-		// (peers.go); standalone, the tools are absent.
-		if underDund() {
-			peers = newPeerLink(em)
-			// Its replies are read from now on: a server's start in
-			// harness.Start waits on one (inputStream.replyFn).
-			in.setReplyFn(peers.replyLine)
-			if link != nil {
-				// Requests open across a dund restart go again to the next
-				// dund; the hello says how many gateway grants are held.
-				peers.link = link
-				link.setHooks(peers.resend, peers.sharedCount)
-			}
-			if !cfg.Worker {
-				cfg.Peers = peers
-				cfg.Loops = peers
-			}
-			cfg.OAuthBroker = peers.oauth // dund holds the OAuth tokens
-			cfg.Gateway = peers           // and the shared MCP servers' connections
+	}
+	// The engine's events, for --engine's clients and -p's printer alike.
+	em.turn = newTurnTracker(em, func() *harness.Harness { h, _ := started.Load().(*harness.Harness); return h })
+	cfg.OnNetWait = em.turn.netWaitChanged
+	// Under dund, the model can see and message the other live sessions
+	// (peers.go); standalone, the tools are absent.
+	if *prog && underDund() {
+		peers = newPeerLink(em)
+		// Its replies are read from now on: a server's start in
+		// harness.Start waits on one (inputStream.replyFn).
+		in.setReplyFn(peers.replyLine)
+		if link != nil {
+			// Requests open across a dund restart go again to the next
+			// dund; the hello says how many gateway grants are held.
+			peers.link = link
+			link.setHooks(peers.resend, peers.sharedCount)
 		}
-		cfg.OnToken = func(s string) { em.emit(&proto.Token{Text: s}) }
-		cfg.OnReasoning = func(s string) { em.emit(&proto.Reasoning{Text: s}) }
-		cfg.OnRequest = func(r harness.RequestStat) { em.emit(requestEvent(tally.reqs, r)) }
-		// An autostart server that came up (or did not) after the session
-		// was ready. Before Start returns there is no harness to describe;
-		// the ready event that follows carries the server list instead.
-		cfg.OnServerStarted = func(id string, err error) {
-			h, _ := started.Load().(*harness.Harness)
-			if h == nil {
-				return
-			}
-			msg := id + ": " + runningSummary(h, id)
-			var miss *mcpserver.MissingError
-			switch {
-			case errors.As(err, &miss): // a setup step, said quietly
-				msg = id + " off: " + textfmt.OneLine(err.Error())
-			case err != nil:
-				msg = id + ": did not start — " + textfmt.OneLine(err.Error())
-			}
-			em.emit(&proto.ServerEvent{ID: id, Action: "start", Message: msg,
-				Servers: enginecmd.ServersProto(h.Servers()), Tools: h.ToolNames(), Background: true})
-			em.emit(catalogEvent(h))
-			em.emit(commandsEvent(h))
+		if !cfg.Worker {
+			cfg.Peers = peers
+			cfg.Loops = peers
 		}
-		// A line in a server's activity log (dun/serverlog.go): the server
-		// list again, so a client shows a start while it is in flight. A
-		// start writes many lines at once (its stderr): one event per
-		// activityEvery at most.
-		var actMu sync.Mutex
-		actDue := false
-		cfg.OnServerActivity = func(string) {
+		cfg.OAuthBroker = peers.oauth // dund holds the OAuth tokens
+		cfg.Gateway = peers           // and the shared MCP servers' connections
+	}
+	cfg.OnToken = func(s string) { em.emit(&proto.Token{Text: s}) }
+	cfg.OnReasoning = func(s string) { em.emit(&proto.Reasoning{Text: s}) }
+	cfg.OnRequest = func(r harness.RequestStat) { em.emit(requestEvent(tally.reqs, r)) }
+	// An autostart server that came up (or did not) after the session
+	// was ready. Before Start returns there is no harness to describe;
+	// the ready event that follows carries the server list instead.
+	cfg.OnServerStarted = func(id string, err error) {
+		h, _ := started.Load().(*harness.Harness)
+		if h == nil {
+			return
+		}
+		msg := id + ": " + runningSummary(h, id)
+		var miss *mcpserver.MissingError
+		switch {
+		case errors.As(err, &miss): // a setup step, said quietly
+			msg = id + " off: " + textfmt.OneLine(err.Error())
+		case err != nil:
+			msg = id + ": did not start — " + textfmt.OneLine(err.Error())
+		}
+		em.emit(&proto.ServerEvent{ID: id, Action: "start", Message: msg,
+			Servers: enginecmd.ServersProto(h.Servers()), Tools: h.ToolNames(), Background: true})
+		em.emit(catalogEvent(h))
+		em.emit(commandsEvent(h))
+	}
+	// A line in a server's activity log (dun/serverlog.go): the server
+	// list again, so a client shows a start while it is in flight. A
+	// start writes many lines at once (its stderr): one event per
+	// activityEvery at most.
+	var actMu sync.Mutex
+	actDue := false
+	cfg.OnServerActivity = func(string) {
+		actMu.Lock()
+		defer actMu.Unlock()
+		if actDue {
+			return
+		}
+		actDue = true
+		time.AfterFunc(activityEvery, func() {
 			actMu.Lock()
-			defer actMu.Unlock()
-			if actDue {
-				return
+			actDue = false
+			actMu.Unlock()
+			if h, _ := started.Load().(*harness.Harness); h != nil {
+				em.emit(&proto.ServerEvent{Action: "activity", Servers: enginecmd.ServersProto(h.Servers()),
+					Tools: h.ToolNames(), Background: true})
 			}
-			actDue = true
-			time.AfterFunc(activityEvery, func() {
-				actMu.Lock()
-				actDue = false
-				actMu.Unlock()
+		})
+	}
+	// The task plan changed (dun/plan.go): a screen reads it again.
+	cfg.OnPlan = func() {
+		if h, _ := started.Load().(*harness.Harness); h != nil {
+			em.emit(planEvent(h, ""))
+		}
+	}
+	// The session's mode changed (harness/mode.go): the settings say it.
+	cfg.OnMode = func(string) { em.emit(settingsEvent()) }
+	// The window, learned after ready: the settings carry it (Context.Max).
+	cfg.OnWindow = func() { em.emit(settingsEvent()) }
+	// The stop conditions or their run changed (dun/until.go).
+	cfg.OnUntil = func() {
+		if h, _ := started.Load().(*harness.Harness); h != nil {
+			em.emit(untilEvent(h))
+		}
+	}
+	// an effort change and an auto-advance (dun/advance.go).
+	cfg.OnEffort = func(n harness.EffortNote) {
+		em.emit(&proto.Effort{Level: n.Level, Asked: n.Asked, Source: n.Source, Step: n.Step})
+	}
+	cfg.OnPlanAdvance = func(n harness.PlanAdvanceNote) {
+		em.emit(&proto.PlanAdvance{Step: n.Step, Recommend: n.Recommend, Text: n.Text})
+	}
+	cfg.OnPlanStep = func(n harness.PlanStepNote) { em.emit(planStepEvent(n)) }
+	cfg.OnPlanNote = func(msg string) {
+		if h, _ := started.Load().(*harness.Harness); h != nil {
+			ev := planEvent(h, "")
+			ev.Note = msg
+			em.emit(ev)
+		}
+	}
+	// An install hint, once (dun/setupstate.go), and a tool fetch's
+	// "fetching …" and its outcome (mcpserver.EnsureCommand): said as
+	// quiet lines, in order. Each is said once, so a Harness not yet
+	// stored is waited for.
+	setupLines := make(chan [2]string, 32)
+	go func() {
+		for l := range setupLines {
+			for deadline := time.Now().Add(30 * time.Second); time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
 				if h, _ := started.Load().(*harness.Harness); h != nil {
-					em.emit(&proto.ServerEvent{Action: "activity", Servers: enginecmd.ServersProto(h.Servers()),
-						Tools: h.ToolNames(), Background: true})
-				}
-			})
-		}
-		// The task plan changed (dun/plan.go): a screen reads it again.
-		cfg.OnPlan = func() {
-			if h, _ := started.Load().(*harness.Harness); h != nil {
-				em.emit(planEvent(h, ""))
-			}
-		}
-		// The session's mode changed (harness/mode.go): the settings say it.
-		cfg.OnMode = func(string) { em.emit(settingsEvent()) }
-		// The window, learned after ready: the settings carry it (Context.Max).
-		cfg.OnWindow = func() { em.emit(settingsEvent()) }
-		// The stop conditions or their run changed (dun/until.go).
-		cfg.OnUntil = func() {
-			if h, _ := started.Load().(*harness.Harness); h != nil {
-				em.emit(untilEvent(h))
-			}
-		}
-		// an effort change and an auto-advance (dun/advance.go).
-		cfg.OnEffort = func(n harness.EffortNote) {
-			em.emit(&proto.Effort{Level: n.Level, Asked: n.Asked, Source: n.Source, Step: n.Step})
-		}
-		cfg.OnPlanAdvance = func(n harness.PlanAdvanceNote) {
-			em.emit(&proto.PlanAdvance{Step: n.Step, Recommend: n.Recommend, Text: n.Text})
-		}
-		cfg.OnPlanStep = func(n harness.PlanStepNote) { em.emit(planStepEvent(n)) }
-		cfg.OnPlanNote = func(msg string) {
-			if h, _ := started.Load().(*harness.Harness); h != nil {
-				ev := planEvent(h, "")
-				ev.Note = msg
-				em.emit(ev)
-			}
-		}
-		// An install hint, once (dun/setupstate.go), and a tool fetch's
-		// "fetching …" and its outcome (mcpserver.EnsureCommand): said as
-		// quiet lines, in order. Each is said once, so a Harness not yet
-		// stored is waited for.
-		setupLines := make(chan [2]string, 32)
-		go func() {
-			for l := range setupLines {
-				for deadline := time.Now().Add(30 * time.Second); time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
-					if h, _ := started.Load().(*harness.Harness); h != nil {
-						em.emit(&proto.ServerEvent{ID: l[0], Action: "setup", Message: l[1],
-							Servers: enginecmd.ServersProto(h.Servers()), Tools: h.ToolNames(), Background: true})
-						break
-					}
+					em.emit(&proto.ServerEvent{ID: l[0], Action: "setup", Message: l[1],
+						Servers: enginecmd.ServersProto(h.Servers()), Tools: h.ToolNames(), Background: true})
+					break
 				}
 			}
-		}()
-		cfg.OnServerSetup = func(id, msg string) {
-			select {
-			case setupLines <- [2]string{id, msg}:
-			default: // a stuck emitter drops a hint rather than a server start
-			}
 		}
-		cfg.OnToolStart = func(c harness.ToolStart) {
-			em.emit(&proto.ToolCall{CallID: c.CallID, Tool: c.Tool, Args: c.Args, Agent: c.Agent, TitleForUser: c.TitleForUser})
+	}()
+	cfg.OnServerSetup = func(id, msg string) {
+		select {
+		case setupLines <- [2]string{id, msg}:
+		default: // a stuck emitter drops a hint rather than a server start
 		}
-		cfg.OnToolEnd = func(r harness.ToolEnd) {
-			em.emit(&proto.ToolResult{CallID: r.CallID, Tool: r.Tool, Result: r.Result,
-				IsError: r.IsError, ElapsedMS: r.Elapsed.Milliseconds(), Agent: r.Agent,
-				Edits: editsProto(r.Edits)})
+	}
+	cfg.OnToolStart = func(c harness.ToolStart) {
+		em.emit(&proto.ToolCall{CallID: c.CallID, Tool: c.Tool, Args: c.Args, Agent: c.Agent, TitleForUser: c.TitleForUser})
+	}
+	cfg.OnToolEnd = func(r harness.ToolEnd) {
+		ran := ""
+		if r.Ran != "" {
+			ran = r.Ran + "(" + shortArgs(r.RanArgs) + ")"
 		}
-		cfg.OnNotify = func(text string) { em.emit(&proto.Notification{Text: text, Agent: harness.NoticeAgent(text)}) }
-		// A model-only note (the turn-end check, a repair): the chip the TUI
-		// draws for it live, as the replay's history item draws it. The ACP
-		// bridge drops notification kinds it does not know, so the note stays
-		// out of an ACP client's transcript.
-		cfg.OnMetaNote = func(tag, text string) { em.emit(&proto.Notification{Kind: "meta", Tag: tag, Text: text}) }
-		cfg.OnDelivered = func(d harness.Delivery) {
-			em.emit(&proto.Delivered{IDs: d.IDs, CallID: d.CallID})
-			if h, _ := started.Load().(*harness.Harness); h != nil {
-				em.emit(&proto.Queued{Count: h.Queued()})
-			}
+		em.emit(&proto.ToolResult{CallID: r.CallID, Tool: r.Tool, Result: r.Result,
+			IsError: r.IsError, ElapsedMS: r.Elapsed.Milliseconds(), Agent: r.Agent,
+			Edits: editsProto(r.Edits), Ran: ran})
+	}
+	cfg.OnNotify = func(text string) { em.emit(&proto.Notification{Text: text, Agent: harness.NoticeAgent(text)}) }
+	// A model-only note (the turn-end check, a repair): the chip the TUI
+	// draws for it live, as the replay's history item draws it. The ACP
+	// bridge drops notification kinds it does not know, so the note stays
+	// out of an ACP client's transcript.
+	cfg.OnMetaNote = func(tag, text string) { em.emit(&proto.Notification{Kind: "meta", Tag: tag, Text: text}) }
+	cfg.OnDelivered = func(d harness.Delivery) {
+		em.emit(&proto.Delivered{IDs: d.IDs, CallID: d.CallID})
+		if h, _ := started.Load().(*harness.Harness); h != nil {
+			em.emit(&proto.Queued{Count: h.Queued()})
 		}
-		cfg.OnLogin = func(server, url string) {
-			em.emit(&proto.McpLogin{Server: server, URL: url, Phase: proto.LoginStarted})
+	}
+	cfg.OnLogin = func(server, url string) {
+		em.emit(&proto.McpLogin{Server: server, URL: url, Phase: proto.LoginStarted})
+	}
+	cfg.OnLoginEnd = func(server string, err error) { em.emit(proto.LoginEnd(server, err)) }
+	// A memory trigger reports like /remember does, so the UI shows it the
+	// same way.
+	cfg.OnMemoryTrigger = func(msg string) {
+		em.emit(&proto.ControlEvent{ID: "remember", Action: "trigger", Message: msg})
+	}
+	cfg.OnRules = func(msg string) { em.emit(&proto.ControlEvent{ID: "rules", Action: "offer", Message: msg}) }
+	// The whole list every time, not a delta: it is a handful of rows, and a
+	// UI that has to reconstruct state from deltas gets it wrong the first
+	// time an event is dropped.
+	cfg.OnJobs = func(js []harness.JobInfo) { em.emit(&proto.Jobs{Jobs: jobsProto(js)}) }
+	// started is filled in once harness.Start returns. The breakdown callback is
+	// installed BEFORE the Harness exists and fires after it does, and the
+	// window division it wants to carry can only come from the Harness — so
+	// the reference is late-bound rather than captured. Nil-checked because
+	// an estimate can land before the assignment on a slow start.
+	cfg.OnSystemBreakdown = func(bd harness.SystemBreakdown) {
+		ev := &proto.ContextCost{SystemCost: systemCost(bd, bd.Total)}
+		if hp, _ := started.Load().(*harness.Harness); hp != nil {
+			w := windowOf(hp.Window())
+			ev.Window = &w
 		}
-		cfg.OnLoginEnd = func(server string, err error) { em.emit(proto.LoginEnd(server, err)) }
-		// A memory trigger reports like /remember does, so the UI shows it the
-		// same way.
-		cfg.OnMemoryTrigger = func(msg string) {
-			em.emit(&proto.ControlEvent{ID: "remember", Action: "trigger", Message: msg})
+		em.emit(ev)
+	}
+	cfg.OnDocs = func(n harness.DocsNote) {
+		em.emit(&proto.Notification{Kind: "docs", Found: n.Found, Surfaced: n.Surfaced, Docs: docsProto(n.Docs),
+			Bytes: n.Bytes, Tokens: n.Tokens, LatencyMS: n.LatMS})
+	}
+	cfg.OnRetry = func(n harness.RetryNote) { em.emit(retryEvent(n)) }
+	// A media limit applied to a read (harness/mediapolicy.go): a quiet line.
+	cfg.OnMediaNote = func(msg string) { em.emit(&proto.Notification{Kind: "media", Text: msg}) }
+	// A skill worn or taken off (harness/skillwear.go): a line, and
+	// the catalog again, whose skills say which are worn.
+	cfg.OnSkillNote = func(msg string) {
+		em.emit(&proto.Notification{Kind: "skill", Text: msg})
+		if h, _ := started.Load().(*harness.Harness); h != nil {
+			em.emit(catalogEvent(h))
 		}
-		cfg.OnRules = func(msg string) { em.emit(&proto.ControlEvent{ID: "rules", Action: "offer", Message: msg}) }
-		// The whole list every time, not a delta: it is a handful of rows, and a
-		// UI that has to reconstruct state from deltas gets it wrong the first
-		// time an event is dropped.
-		cfg.OnJobs = func(js []harness.JobInfo) { em.emit(&proto.Jobs{Jobs: jobsProto(js)}) }
-		// started is filled in once harness.Start returns. The breakdown callback is
-		// installed BEFORE the Harness exists and fires after it does, and the
-		// window division it wants to carry can only come from the Harness — so
-		// the reference is late-bound rather than captured. Nil-checked because
-		// an estimate can land before the assignment on a slow start.
-		cfg.OnSystemBreakdown = func(bd harness.SystemBreakdown) {
-			ev := &proto.ContextCost{SystemCost: systemCost(bd, bd.Total)}
-			if hp, _ := started.Load().(*harness.Harness); hp != nil {
-				w := windowOf(hp.Window())
-				ev.Window = &w
-			}
-			em.emit(ev)
+	}
+	// The count, the citation and what REPLACED the span — never the removed
+	// content itself: re-rendering the churn a recap just took out would
+	// defeat the point of it. Recap no longer asks first, so this event is
+	// the only place a human learns it happened; it carries enough to judge
+	// the rewrite after the fact.
+	cfg.OnRecap = func(n harness.RecapNote) {
+		em.emit(&proto.Recap{Entries: n.Entries, Chars: n.Chars, Note: n.Note, Detail: n.Detail})
+	}
+	cfg.OnCompaction = func(n harness.CompactionNote) {
+		em.emit(&proto.Compaction{Text: n.String(), Subsumed: n.Subsumed,
+			TokensBefore: n.TokensBefore, TokensAfter: n.TokensAfter,
+			Turn: n.Turn, SinceLastSecs: n.SinceLastSecs, Cause: n.Cause})
+	}
+	// Each cue or notice the registry knows of, as it is given: what an
+	// eval run received, counted from the stream (harness/nudges.go).
+	cfg.OnNudge = func(name string) { em.emit(&proto.Nudge{Name: name}) }
+	cfg.OnCompacting = func(n harness.CompactingNote) {
+		ev := &proto.Compacting{Phase: proto.CompactingStart}
+		if n.Done {
+			ev.Phase, ev.Error = proto.CompactingEnd, n.Err
 		}
-		cfg.OnDocs = func(n harness.DocsNote) {
-			em.emit(&proto.Notification{Kind: "docs", Found: n.Found, Surfaced: n.Surfaced, Docs: docsProto(n.Docs),
-				Bytes: n.Bytes, Tokens: n.Tokens, LatencyMS: n.LatMS})
-		}
-		cfg.OnRetry = func(n harness.RetryNote) { em.emit(retryEvent(n)) }
-		// A media limit applied to a read (harness/mediapolicy.go): a quiet line.
-		cfg.OnMediaNote = func(msg string) { em.emit(&proto.Notification{Kind: "media", Text: msg}) }
-		// A skill worn or taken off (harness/skillwear.go): a line, and
-		// the catalog again, whose skills say which are worn.
-		cfg.OnSkillNote = func(msg string) {
-			em.emit(&proto.Notification{Kind: "skill", Text: msg})
-			if h, _ := started.Load().(*harness.Harness); h != nil {
-				em.emit(catalogEvent(h))
-			}
-		}
-		// The count, the citation and what REPLACED the span — never the removed
-		// content itself: re-rendering the churn a recap just took out would
-		// defeat the point of it. Recap no longer asks first, so this event is
-		// the only place a human learns it happened; it carries enough to judge
-		// the rewrite after the fact.
-		cfg.OnRecap = func(n harness.RecapNote) {
-			em.emit(&proto.Recap{Entries: n.Entries, Chars: n.Chars, Note: n.Note, Detail: n.Detail})
-		}
-		cfg.OnCompaction = func(n harness.CompactionNote) {
-			em.emit(&proto.Compaction{Text: n.String(), Subsumed: n.Subsumed,
-				TokensBefore: n.TokensBefore, TokensAfter: n.TokensAfter,
-				Turn: n.Turn, SinceLastSecs: n.SinceLastSecs, Cause: n.Cause})
-		}
-		// Each cue or notice the registry knows of, as it is given: what an
-		// eval run received, counted from the stream (harness/nudges.go).
-		cfg.OnNudge = func(name string) { em.emit(&proto.Nudge{Name: name}) }
-		cfg.OnCompacting = func(n harness.CompactingNote) {
-			ev := &proto.Compacting{Phase: proto.CompactingStart}
-			if n.Done {
-				ev.Phase, ev.Error = proto.CompactingEnd, n.Err
-			}
-			em.emit(ev)
-		}
-		ask := engineAsk(em, in)
-		// --non-interactive: nobody answers, so no ask_user (a nil Ask offers none).
-		if !cfg.NonInteractive {
-			cfg.Ask = ask
-		}
+		em.emit(ev)
+	}
+	ask := engineAsk(em, in)
+	// --non-interactive: nobody answers, so no ask_user (a nil Ask offers none).
+	if !cfg.NonInteractive {
+		cfg.Ask = ask
+	}
 
-	} else {
-		cfg.OnToken = func(s string) { fmt.Print(safeOut(s)) }
+	if !*prog {
 		if answerMode {
-			cfg.OnToken = func(s string) { fmt.Fprint(os.Stderr, safeErr(s)) } // the work; the answer is printed after
-			cfg.SystemNote = answerSystem
+			cfg.SystemNote = answerSystem // the answer after a delimiter line (answer.go)
 		}
-		cfg.OnToolCall = func(tool string, args map[string]any, result string) {
-			fmt.Fprintf(os.Stderr, "\n  ⚙ %s(%s) → %s\n", safeErr(tool), safeErr(shortArgs(args)), safeErr(textfmt.Clip(textfmt.OneLine(result), 200)))
-		}
-		cfg.OnNotify = func(text string) {
-			fmt.Fprintf(os.Stderr, "\n  🔔 %s\n", safeErr(textfmt.Clip(textfmt.OneLine(text), 200)))
-		}
-		cfg.OnLogin = func(server, url string) { fmt.Fprintf(os.Stderr, "\n  🔑 %s\n", enginecmd.LoginLine(server, url)) }
-		cfg.OnMemoryTrigger = func(msg string) {
-			fmt.Fprintf(os.Stderr, "\n  🧠 %s\n", safeErr(textfmt.Clip(textfmt.OneLine(msg), 200)))
-		}
-		cfg.OnRules = func(msg string) { fmt.Fprintf(os.Stderr, "\n  %s\n", safeErr(msg)) }
-		cfg.OnDocs = func(n harness.DocsNote) {
-			fmt.Fprintf(os.Stderr, "\n  🔎 %d relevant doc(s) · %d surfaced\n", n.Found, n.Surfaced)
-			for _, d := range n.Docs {
-				fmt.Fprintf(os.Stderr, "     %s  (%s)\n       %s\n", safeErr(d.Title), safeErr(d.Why()), safeErr(d.Source()))
-			}
-		}
-		cfg.OnRetry = func(n harness.RetryNote) { fmt.Fprintf(os.Stderr, "\n  %s %s\n", retryGlyph(n), n.String()) }
-		cfg.OnMediaNote = func(msg string) { fmt.Fprintf(os.Stderr, "\n  ▣ %s\n", msg) }
-		cfg.OnSkillNote = func(msg string) { fmt.Fprintf(os.Stderr, "\n  ◆ %s\n", safeErr(msg)) }
-		cfg.OnCompaction = func(n harness.CompactionNote) { fmt.Fprintf(os.Stderr, "\n  🗜 %s\n", n) }
-		cfg.Ask = func(actx context.Context, q string, opts []string, multi bool, noCustom bool, rec []string) (string, error) {
-			return withoutClock(func() (string, error) { return humanAsk(actx, q, opts, multi, noCustom, rec) })
-		}
-
 		fmt.Fprintf(os.Stderr, "dun: spawning tool servers for %s …\n", absWS)
 	}
 
@@ -1493,22 +1481,28 @@ func main() {
 		})
 	}
 
+	cc := closeCtx{workspace: absWS, sessionID: sessionID, sessionFile: sessionFile, wt: wt, rag: cfg.Rag}
 	if *prog {
-		runProgrammatic(ctx, h, em, in, peers, firstTask, closeCtx{workspace: absWS, sessionID: sessionID, sessionFile: sessionFile, wt: wt, rag: cfg.Rag})
-		if code := engineExit.Load(); code != 0 {
+		if code := runProgrammatic(ctx, h, em, in, peers, firstTurn{task: firstTask}, cc); code != 0 {
 			// os.Exit skips the defers: what they would do, first.
 			h.Close()
-			_, why := failedRunExit()
+			_, why := exitStatus(em.lastEnd())
 			fmt.Fprintln(os.Stderr, why)
 			exitLink()
-			os.Exit(int(code))
+			os.Exit(code)
 		}
 		return
 	}
-	startupDone(sessionFile, nil, timingsLog())
-	reply := runHuman(ctx, h, firstTask, absWS, media.inputs(), *noTools)
-	if answerMode {
-		fmt.Println(safeOut(answerOf(reply)))
+	// -p: the same loop, its events printed (headless.go).
+	imgs := protoImages(media.inputs())
+	runProgrammatic(ctx, h, em, in, nil, firstTurn{task: firstTask, images: imgs,
+		ready: func() { headlessStart(h, firstTask, imgs, *noTools) }}, cc)
+	if why := pr.finish(); why != "" {
+		// The conversation is on disk, so this is recoverable — say how, since the
+		// retries already visible above have run out and the alternative is a user
+		// starting the whole task again.
+		fmt.Fprintf(os.Stderr, "\ndun: resume with: dun --continue --workspace %s -p \"<what to do next>\"\n", absWS)
+		fatal(errors.New(why))
 	}
 
 	// Report the changes the agent made in the isolated worktree.

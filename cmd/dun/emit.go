@@ -225,6 +225,16 @@ type emitter struct {
 	// stepRun is a step's child's run (harness StepRun), put on each Done:
 	// dund's settle report carries it to the spawner. Nil: none.
 	stepRun func() *proto.StepRun
+	// sink, when set, takes each event in place of the JSON writer: `dun
+	// -p`'s printer (headless.go), in this process.
+	sink func(proto.Event)
+	// end is how the last turn ended, read off the events as they pass: a
+	// turn event clears it, the error that ended a turn (Error.End) sets
+	// it, and the exit event carries it (Exit.End).
+	end string
+	// halts: a failed turn halts the run (halted): `--non-interactive`
+	// and `-p`, which have no one to fix the failure.
+	halts bool
 }
 
 func (e *emitter) emit(payload any) {
@@ -235,22 +245,44 @@ func (e *emitter) emit(payload any) {
 		d.Step = run()
 		e.mu.Lock()
 	}
+	switch p := payload.(type) {
+	case *proto.Turn:
+		e.end = ""
+	case *proto.Error:
+		if p.End != "" {
+			e.end = p.End
+		}
+	case *proto.Exit:
+		if p.End == "" {
+			p.End = e.end
+		}
+	}
 	now := time.Now()
-	if e.enc == nil {
+	if e.enc == nil && e.sink == nil {
 		w := e.w
 		if w == nil {
 			w = os.Stdout
 		}
 		e.enc = json.NewEncoder(w)
 	}
+	var out []proto.Event
 	if end := proto.StepRound(&e.rounds, payload); end != nil {
 		ee := proto.NewEvent(end)
 		ee.Session, ee.TS = e.session, now
-		_ = e.enc.Encode(ee)
+		out = append(out, ee)
 	}
 	ev := proto.NewEvent(payload)
 	ev.Session, ev.TS = e.session, now
-	_ = e.enc.Encode(ev)
+	out = append(out, ev)
+	// In the lock, in order, as the JSON lines are: the printer never
+	// emits, and never blocks (it reads an answer off this path).
+	for _, ev := range out {
+		if e.sink != nil {
+			e.sink(ev)
+		} else {
+			_ = e.enc.Encode(ev)
+		}
+	}
 	onReply, turn := e.onReply, e.turn
 	e.mu.Unlock()
 	// After the lock: keeping a command appends to the session, which may
@@ -312,6 +344,27 @@ func recordReplies(h *harness.Harness) func(payload any) {
 			h.RecordCommand("/"+id+" "+p.Action, p.Message)
 		}
 	}
+}
+
+// lastEnd is how the last turn ended: proto.Exit's End.
+func (e *emitter) lastEnd() string {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.end
+}
+
+// halted reports whether a run that halts on a failed turn (halts) has
+// one: nothing but the script's next message starts another turn, not a
+// background job's report, a wake, or the drain after input closed. A
+// turn's start clears it, so the check is made before one: a no-op turn
+// with nothing new to read made a run whose last real turn spent its 429
+// retries exit 0, not 3 (2026-12-08, write-compressor: five empty drain
+// turns after the failure). No one is left to fix the failure, and the
+// work would fail the same way again.
+func (e *emitter) halted() bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.halts && e.end != ""
 }
 
 // setSession stamps every later event with the session id. Events before it

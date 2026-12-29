@@ -41,10 +41,8 @@ func (okRunner) ChatStream(context.Context, []llm.Message, []llm.ToolDef, *llm.C
 // and returns the engine's exit status and the event types it emitted.
 func runOneShot(t *testing.T, r interface {
 	ChatStream(context.Context, []llm.Message, []llm.ToolDef, *llm.ChatOpts) (<-chan llm.StreamChunk, error)
-}, nonInteractive bool) (int32, []string) {
+}, nonInteractive bool) (int, []string) {
 	t.Helper()
-	engineExit.Store(0)
-	t.Cleanup(func() { engineExit.Store(0) })
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("DUN_HOME", filepath.Join(home, ".dun"))
@@ -78,8 +76,9 @@ func runOneShot(t *testing.T, r interface {
 	}()
 	inR, inW := io.Pipe()
 	done := make(chan struct{})
+	var code int
 	go func() {
-		runProgrammatic(ctx, h, em, newInputStreamFrom(inR), nil, "", closeCtx{})
+		code = runProgrammatic(ctx, h, em, newInputStreamFrom(inR), nil, firstTurn{}, closeCtx{})
 		close(done)
 	}()
 	b, _ := json.Marshal(proto.NewCommand("", &proto.User{Content: "do it"}))
@@ -92,7 +91,7 @@ func runOneShot(t *testing.T, r interface {
 	}
 	evW.Close()
 	<-read
-	return engineExit.Load(), types
+	return code, types
 }
 
 func hasType(types []string, want string) bool {

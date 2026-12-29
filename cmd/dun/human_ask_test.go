@@ -1,83 +1,27 @@
 package main
 
-import (
-	"os"
-	"strings"
-	"testing"
-)
+import "testing"
 
-// swapStdin points os.Stdin at a pipe and returns a restore function.
-func swapStdin(t *testing.T, line string) {
-	t.Helper()
-	old := os.Stdin
-	r, w, err := os.Pipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	os.Stdin = r
-	t.Cleanup(func() {
-		w.Close()
-		os.Stdin = old
-	})
-	if _, err := w.WriteString(line + "\n"); err != nil {
-		t.Fatal(err)
-	}
-}
-
-// Capture stderr so the prompt output does not pollute test output.
-func swapStderr(t *testing.T) {
-	t.Helper()
-	old := os.Stderr
-	r, w, err := os.Pipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	os.Stderr = w
-	t.Cleanup(func() {
-		w.Close()
-		os.Stderr = old
-		// Drain.
-		buf := make([]byte, 4096)
-		for {
-			if _, err := r.Read(buf); err != nil {
-				break
-			}
+// pickAnswer is `-p`'s reading of a typed answer (headlessPrinter.ask).
+func TestPickAnswer(t *testing.T) {
+	opts := []string{"a", "b", "c"}
+	for _, c := range []struct {
+		line            string
+		multi, noCustom bool
+		want            string
+		ok              bool
+	}{
+		{"2", false, true, "b", true},
+		{"yes, please", false, true, "yes, please", false}, // a closed question: asked again
+		{"yes, please", false, false, "yes, please", true}, // free text
+		{"1,3", true, false, "a, c", true},
+		{"1 3", true, true, "a, c", true},
+		{"4", false, true, "4", false},
+		{"", false, false, "", true},
+	} {
+		got, ok := pickAnswer(c.line, opts, c.multi, c.noCustom)
+		if got != c.want || ok != c.ok {
+			t.Errorf("pickAnswer(%q, multi %v, noCustom %v) = %q, %v; want %q, %v", c.line, c.multi, c.noCustom, got, ok, c.want, c.ok)
 		}
-	})
-}
-
-func TestHumanAsk_NoCustomRefusesFreeText(t *testing.T) {
-	swapStderr(t)
-	swapStdin(t, "yes, please")
-	_, err := humanAsk(nil, "Q", []string{"a", "b"}, false, true, nil)
-	if err == nil {
-		t.Fatal("free text must be refused under noCustom")
-	}
-	if !strings.Contains(err.Error(), "number") {
-		t.Errorf("error should mention a number: %v", err)
-	}
-}
-
-func TestHumanAsk_NoCustomAcceptsNumber(t *testing.T) {
-	swapStderr(t)
-	swapStdin(t, "2")
-	ans, err := humanAsk(nil, "Q", []string{"a", "b"}, false, true, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if ans != "b" {
-		t.Errorf("got %q, want %q", ans, "b")
-	}
-}
-
-func TestHumanAsk_FreeTextAllowedWithoutNoCustom(t *testing.T) {
-	swapStderr(t)
-	swapStdin(t, "yes, please")
-	ans, err := humanAsk(nil, "Q", []string{"a", "b"}, false, false, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if ans != "yes, please" {
-		t.Errorf("got %q, want the free text", ans)
 	}
 }

@@ -207,10 +207,6 @@ var curClock atomic.Pointer[turnClock]
 // and stays installed — a turn must not shadow it, or an ask would pause
 // nothing.
 func beginTurn(ctx context.Context) (context.Context, func()) {
-	lastTurnFailed.Store(false) // emitTurnError sets it again
-	lastTurnEndpoint.Store(false)
-	lastTurnCut.Store(false)
-
 	if turnTimeout <= 0 {
 		return ctx, func() {}
 	}

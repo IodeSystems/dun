@@ -835,22 +835,21 @@ func (h *Harness) keepWhole(out string) {
 	h.capped[hex.EncodeToString(sum[:])] = out
 }
 
-// cappedReporter wraps the UI callback so what the human sees is what the MODEL
-// saw.
+// cappedReporter is the reporter a tool tells its result to, so what a
+// client shows is what the MODEL saw: the call's tool_result event
+// (OnToolEnd) carries the capped text, and the tool and arguments it ran
+// with (ToolEnd.Ran).
 //
 // The -p stream used to carry the RAW result while the model got the clipped
 // one: the TUI rendered a quarter-megabyte the model had never read, and anyone
 // asking "why did it not see the last line?" was misled by their own screen.
 // The harness has to say what actually happened.
-func (h *Harness) cappedReporter(onCall func(string, map[string]any, string)) func(string, map[string]any, string) {
-	if onCall == nil && h.cfg.OnToolEnd == nil {
+func (h *Harness) cappedReporter() func(string, map[string]any, string) {
+	if h.cfg.OnToolEnd == nil {
 		return nil
 	}
 	return func(tool string, args map[string]any, result string) {
 		shown := h.capOnce(tool+" "+oneLine(fmt.Sprint(args), 120), result)
-		h.toolCur.report(tool, shown) // the tool_result event's text (toolevents.go)
-		if onCall != nil {
-			onCall(tool, args, shown)
-		}
+		h.toolCur.report(tool, args, shown) // the tool_result event's text (toolevents.go)
 	}
 }

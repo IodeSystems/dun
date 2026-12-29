@@ -176,8 +176,7 @@ type Config struct {
 	// OnRound fires after each turn round with the session's cumulative
 	// token tally (agentkit's), after the round's last OnRequest: where
 	// cmd/dun saves what the next engine seeds from (cmd/dun/tally.go).
-	OnRound    func(agent.TokenUsage)
-	OnToolCall func(tool string, args map[string]any, result string)
+	OnRound func(agent.TokenUsage)
 	// OnToolStart and OnToolEnd bracket every dispatched call, paired by
 	// call id (toolevents.go): what a client shows a running tool from.
 	OnToolStart func(ToolStart)

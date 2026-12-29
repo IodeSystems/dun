@@ -97,7 +97,7 @@ func newEngineRig(t *testing.T, r agent.LLMRunner, opts ...func(*harness.Config)
 	t.Cleanup(h.Close)
 	em.turn.h = func() *harness.Harness { return h }
 	inR, inW := io.Pipe()
-	go runProgrammatic(ctx, h, em, newInputStreamFrom(inR), nil, "", closeCtx{})
+	go runProgrammatic(ctx, h, em, newInputStreamFrom(inR), nil, firstTurn{}, closeCtx{})
 	rig := &engineRig{t: t, h: h, inW: inW, events: make(chan map[string]any, 512)}
 	go func() {
 		sc := bufio.NewScanner(evR)

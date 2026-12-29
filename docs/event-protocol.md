@@ -16,7 +16,7 @@ The engine emits events as line-delimited JSON objects. Each has a `"type"` fiel
 | `server` | Server status changed (`/rag`, `/mcp`) | `id`, `action`, `message`, `tools[]`, `servers[]` |
 | `token` | Streaming assistant text | `text` (chunk) |
 | `tool_call` | A tool call started | `call_id`, `tool`, `args`. A root's bash call that is only `dunctl ask …` (and shown to the user) is sent as `tool` `ask_user` with `args` `question`, `options[]`, `recommended[]`, `multi`, as are its `tool_result` and the `history` items: the ask panel and question row are its row, no bash row. Other bash calls are `exec` |
-| `tool_result` | Tool returned | `call_id`, `tool`, `result`, `is_error`, `elapsed_ms`, `edits[]` (see File edits) |
+| `tool_result` | Tool returned | `call_id`, `tool`, `result`, `is_error`, `elapsed_ms`, `edits[]` (see File edits), `ran` (the call as dun ran it, one line, `exec(command=…)`: dun's tool name and its arguments, clipped; only for a call its tool reported; `dun -p` prints it) |
 | `message` | Turn reply finalized | `role`, `content`, `id` (the reply's history item id) |
 | `suggestions` | Predicted next messages | `items[]` |
 | `notification` | Proactive notification (RAG, background) | `kind`, `text` |
@@ -25,7 +25,7 @@ The engine emits events as line-delimited JSON objects. Each has a `"type"` fiel
 | `usage` | Token accounting | `total`, `active`, `cached`, `processed`, `generated`, `turns` |
 | `done` | Turn completed | `reason` (`interrupted` when the user stopped it; `suspended` when the engine's stop cut an open question, which the next engine asks again) |
 | `until` | The stop conditions (`/until`) or their run changed; kept as state | `conds[]` (`kind` turns/goal/plan, `n`, `goal`, `check`, `progress`), `cap`, `turn`, `running`, `paused` (with `running`: a question to the person is open; the run goes on when it is answered), `stopped` (why the last run stopped), `line` (one line for a status bar, idle too: `until: plan · turns 15`, `until: step 3/15 · plan 4 open, 2 ready`, `until: paused (question) · step 3/15`). A run's stop is also a `notification` of `kind` `until` |
-| `error` | Turn failed | `error`, `fatal` |
+| `error` | Turn failed | `error`, `fatal`, `end` (on the error that ended a turn: `failed`, `endpoint` (the model endpoint failed, its retries spent), `cut` (the `--timeout` cut); absent on any other error) |
 | `retry` | Provider outage, retrying | `note`, `due`, `seen` |
 | `clearing` | A `/clear` came while a turn ran: the turn is interrupted, and the clear waits for it to stop. A message sent meanwhile is queued for the cleared conversation. The `reset` that follows ends it | `waiting` (what the turn was doing: a tool, `the model's reply`) |
 | `clear_confirm` | A `/clear` was not done: background jobs run, or acknowledged asks or plan items are open (messages the model never acknowledged are always dropped by `/clear` and never asked about), and the line did not say what becomes of them. The client asks, then sends the slash line `clear jobs=keep\|stop plan=keep\|drop` (only the categories listed); sending nothing cancels. A turn running runs on until the answer. A client that does not ask shows `message`, which names that line | `jobs[]` (as in `jobs`), `plan[]` (`kind`: `ask`/`node`, `id`, `title`), `message` |
@@ -36,7 +36,7 @@ The engine emits events as line-delimited JSON objects. Each has a `"type"` fiel
 | `compaction` | Context compacted | `text` |
 | `nudge` | A cue or notice from the nudge registry was given to an agent (docs/nudges.md); for eval counts, no client shows it | `name`, `agent` (the child's id; absent for the root) |
 | `compacting` | A fold began (`phase: start`); or ended without a `compaction` (`phase: end`, `error` when it failed or was cancelled, none when nothing was folded). Every start ends with one of the two | `phase`, `error` |
-| `exit` | Engine leaving voluntarily | `reason` |
+| `exit` | Engine leaving voluntarily | `reason` (`input closed`; `jobs quiet`: the input closed and every job left running went quiet; `stopped`; `interrupted`), `end` (how the last turn ended when it failed, as `error`'s `end`; a `--non-interactive` run's exit status is read from it: `endpoint` 3, `failed` 1, else 0) |
 | `image_refused` | A message with images not sent (no vision, no `vision_model`; or an unreadable image) | `message`, `content`, `images[]` — the client puts the message back in the composer; `done` follows |
 
 ### Token Streaming

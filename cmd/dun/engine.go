@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"slices"
 	"strconv"
@@ -28,7 +29,7 @@ import (
 // skillPoll is how often the engine looks for changed skill files.
 var skillPoll = 3 * time.Second
 
-func runProgrammatic(ctx context.Context, h *harness.Harness, em *emitter, in *inputStream, peers *peerLink, firstTask string, cc closeCtx) {
+func runProgrammatic(ctx context.Context, h *harness.Harness, em *emitter, in *inputStream, peers *peerLink, first firstTurn, cc closeCtx) (code int) {
 	// Stop the turn in flight (proto.Interrupt, /interrupt). On the reader
 	// goroutine: it only cancels a context, and the turn loop reports the end
 	// with done{reason: interrupted}. Installed before ready, so a client that
@@ -48,7 +49,16 @@ func runProgrammatic(ctx context.Context, h *harness.Harness, em *emitter, in *i
 		}
 	}
 	in.setInterrupt(interruptCmd)
-	startup := startupDone(cc.sessionFile, em.emit, os.Stderr) // the ledger: log, session file, clients (timings.go)
+	if h.NonInteractive() { // no one fixes a failed turn (emitter.halted)
+		em.mu.Lock()
+		em.halts = true
+		em.mu.Unlock()
+	}
+	startLog := io.Writer(os.Stderr)
+	if em.sink != nil { // `dun -p`: stderr is the person's, the ledger the log's
+		startLog = timingsLog()
+	}
+	startup := startupDone(cc.sessionFile, em.emit, startLog) // the ledger: log, session file, clients (timings.go)
 	em.emit(&proto.Ready{Version: buildinfo.Version, Tools: h.ToolNames(), Servers: enginecmd.ServersProto(h.Servers()),
 		Hint: withToolWarnings(enginecmd.ServerHint(h.Servers())), Startup: startup})
 	em.emit(catalogEvent(h))
@@ -999,12 +1009,15 @@ func runProgrammatic(ctx context.Context, h *harness.Harness, em *emitter, in *i
 		}
 		return false
 	})
-	if firstTask != "" {
+	if first.task != "" {
 		// A task given on the command line is the whole run: it waits for
 		// the servers still starting, so it has every tool it was started
 		// with. A person typing waits for nothing (harness.Start).
 		h.WaitServers(ctx)
-		turn(ctx, h, em, firstTask, nil)
+		if first.ready != nil {
+			first.ready()
+		}
+		turn(ctx, h, em, first.task, first.images)
 	}
 	users := in.users
 	// The plan, when there is one (kept from before a restart too): a
@@ -1049,8 +1062,8 @@ func runProgrammatic(ctx context.Context, h *harness.Harness, em *emitter, in *i
 		// Anything buffered while the last turn ran (or after it failed on the
 		// provider) is delivered now, in ONE turn — including a message the user
 		// sent to nudge a dead session back to life. Not in a headless run
-		// whose last turn failed (headlessHalted).
-		if autoContinue && h.Pending() > 0 && !headlessHalted(h) {
+		// whose last turn failed (emitter.halted).
+		if autoContinue && h.Pending() > 0 && !em.halted() {
 			if !mayWake() { // dund is upgrading: kept for after the restart
 				holdWakes(h, em)
 			} else {
@@ -1062,17 +1075,17 @@ func runProgrammatic(ctx context.Context, h *harness.Harness, em *emitter, in *i
 		// done drops its conditions (until.go).
 		untilSettledStep(ctx, h, em)
 		if users == nil { // input is done; finish the background work, then leave
-			if !drainStep(ctx, h, em) {
-				em.emit(&proto.Exit{Reason: "input closed"})
+			if more, why := drainStep(ctx, h, em); !more {
+				ex := &proto.Exit{Reason: why}
+				em.emit(ex) // its End: how the last turn ended (emitter.end)
 				// --non-interactive: a run whose last turn failed (a request
 				// refused) exits non-zero, after its error event; the caller
 				// has no one to read the event. The --timeout cut is not a
-				// failure here (runFailed).
-				if h.NonInteractive() && runFailed() {
-					code, _ := failedRunExit() // 3: the endpoint (headless_exit.go)
-					engineExit.Store(code)
+				// failure here (exitStatus).
+				if h.NonInteractive() {
+					code, _ = exitStatus(ex.End) // 3: the endpoint (headless_exit.go)
 				}
-				return
+				return code
 			}
 			continue
 		}
@@ -1083,7 +1096,7 @@ func runProgrammatic(ctx context.Context, h *harness.Harness, em *emitter, in *i
 			if !ok {
 				if in.stopped() {
 					em.emit(&proto.Exit{Reason: "stopped"})
-					return // explicit stop: don't wait for background jobs
+					return 0 // explicit stop: don't wait for background jobs
 				}
 				// A closed channel is always ready in select, so stop selecting
 				// on it and hand the loop to drainStep.
@@ -1094,7 +1107,7 @@ func runProgrammatic(ctx context.Context, h *harness.Harness, em *emitter, in *i
 			autoContinue = true
 		case <-h.Wake():
 			// A background job finished; run a turn to process its notification.
-			if headlessHalted(h) { // kept for the script's next message, if any
+			if em.halted() { // kept for the script's next message, if any
 				continue
 			}
 			if !mayWake() {
@@ -1111,25 +1124,27 @@ func runProgrammatic(ctx context.Context, h *harness.Harness, em *emitter, in *i
 			// session. Say so, rather than dying silently and leaving the TUI to
 			// report a bare "engine exited".
 			em.emit(&proto.Exit{Reason: "interrupted"})
-			return
+			return 0
 		}
 	}
 }
 
-// drainStep advances the post-input drain by one turn, returning false once
-// there is nothing left to wait for.
+// drainStep advances the post-input drain by one turn. more false: there is
+// nothing left to wait for, and why is the exit event's reason ("input
+// closed"; "jobs quiet" when every job left running went quiet).
 //
 // It only ever BLOCKS while a job is actually in flight. With nothing running it
 // takes a queued wake (or a leftover notification) and finishes, so a pending
 // entry that arrived without a wake — proactive RAG publishes straight to the
 // inbox — can't strand the loop until --timeout.
-func drainStep(ctx context.Context, h *harness.Harness, em *emitter) bool {
+func drainStep(ctx context.Context, h *harness.Harness, em *emitter) (more bool, why string) {
+	const closed, quiet = "input closed", "jobs quiet"
 	// A failed turn ends the drain rather than being retried. Unlike the
 	// interactive loop there is nobody left to fix anything — stdin is closed —
 	// so the pending work would fail identically forever; and the failure
-	// stays the run's exit status (headlessHalted).
-	if headlessHalted(h) {
-		return false
+	// stays the run's exit status (emitter.halted).
+	if em.halted() {
+		return false, closed
 	}
 	// A session's children (dunctl agent run) are waited for: their
 	// reports are what the model ended its turn to wait on (docs/sessions.md).
@@ -1137,34 +1152,34 @@ func drainStep(ctx context.Context, h *harness.Harness, em *emitter) bool {
 		select {
 		case <-h.Wake():
 		case <-ctx.Done():
-			return false
+			return false, closed
 		}
-		return continueTurn(ctx, h, em)
+		return continueTurn(ctx, h, em), closed
 	}
 	if h.BackgroundRunning() > 0 {
 		if h.AllJobsQuiet(bareQuietJobEnd) {
-			return false
+			return false, quiet
 		}
 		select {
 		case <-h.Wake():
 		case <-ctx.Done():
-			return false
+			return false, closed
 		case <-time.After(h.QuietIn(bareQuietJobEnd)):
 			if h.AllJobsQuiet(bareQuietJobEnd) {
-				return false
+				return false, quiet
 			}
 		}
-		return continueTurn(ctx, h, em)
+		return continueTurn(ctx, h, em), closed
 	}
 	select {
 	case <-h.Wake(): // a completion that raced the BackgroundRunning check
-		return continueTurn(ctx, h, em)
+		return continueTurn(ctx, h, em), closed
 	default:
 	}
 	if h.Pending() > 0 {
-		return continueTurn(ctx, h, em)
+		return continueTurn(ctx, h, em), closed
 	}
-	return false
+	return false, closed
 }
 
 // continueTurn runs a turn with no new user message (to process a background
@@ -1427,14 +1442,6 @@ func endTurn(ctx, tctx context.Context, h *harness.Harness, em *emitter, res age
 	return true
 }
 
-// lastTurnFailed: the latest turn ended on an error (emitTurnError);
-// beginTurn clears it.
-var lastTurnFailed atomic.Bool
-
-// engineExit is the engine's exit status once runProgrammatic returned; 0
-// unless a --non-interactive run's last turn failed (main exits with it).
-var engineExit atomic.Int32
-
 // replyID is the id of the turn's reply entry (the message event's id), or
 // "" for a turn with no reply text.
 func replyID(h *harness.Harness, reply string) string {
@@ -1477,14 +1484,12 @@ func emitFailedUsage(h *harness.Harness, em *emitter, res agent.TurnResult) {
 // the record cannot be attached to one of them and not the other; they had
 // already drifted apart once.
 func emitTurnError(sessionCtx context.Context, h *harness.Harness, em *emitter, err error) {
-	lastTurnFailed.Store(true)
-	lastTurnCut.Store(budgetCut(err))
-	lastTurnEndpoint.Store(endpointFailed(err))
+	end := turnEnd(err) // the run's exit class, on the event (headless_exit.go)
 	h.RecordTurnError(err)
 	if e := dunconfig.SetupMissing(err); e != nil {
 		err = e
 	}
-	em.emit(&proto.Error{Error: err.Error(), Fatal: sessionCtx.Err() != nil})
+	em.emit(&proto.Error{Error: err.Error(), Fatal: sessionCtx.Err() != nil, End: end})
 }
 
 // emitSuggestions asks for likely next user messages and emits them

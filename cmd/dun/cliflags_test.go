@@ -154,7 +154,7 @@ func (c *capture) ChatStream(_ context.Context, msgs []llm.Message, _ []llm.Tool
 
 // The one-shot's first message carries the media; the harness is a plain
 // chat when --no-tools.
-func TestRunHuman_AttachesMediaToTheFirstMessage(t *testing.T) {
+func TestHeadless_AttachesMediaToTheFirstMessage(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("DUN_HOME", filepath.Join(home, ".dun"))
@@ -172,9 +172,15 @@ func TestRunHuman_AttachesMediaToTheFirstMessage(t *testing.T) {
 	if n := len(h.ToolNames()); n != 0 {
 		t.Errorf("tools under --no-tools: %v", h.ToolNames())
 	}
-	reply := runHuman(context.Background(), h, "what is wrong here", dir, mediaFlag{img}.inputs(), true)
-	if reply != "ok" {
-		t.Errorf("reply %q", reply)
+	in := newInputStreamFrom(strings.NewReader(""))
+	pr := newHeadlessPrinter(true, in.answer)
+	var out, errw strings.Builder
+	pr.out, pr.errw = &out, &errw
+	em := &emitter{sink: pr.see, halts: true}
+	em.turn = newTurnTracker(em, func() *harness.Harness { return h })
+	runProgrammatic(context.Background(), h, em, in, nil, firstTurn{task: "what is wrong here", images: protoImages(mediaFlag{img}.inputs())}, closeCtx{})
+	if why := pr.finish(); why != "" || out.String() != "ok\n" {
+		t.Errorf("failed %q, stdout %q", why, out.String())
 	}
 	if len(c.sent) != 1 {
 		t.Fatalf("requests: %d", len(c.sent))

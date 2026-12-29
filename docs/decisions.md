@@ -14428,3 +14428,37 @@ Nothing starts an in-process child since 6e; 6g deletes what read one.
   then a spawn from `dun -p` is refused in words, as since 6c.
 - **Wording:** `/persist` no longer says "its sub-agents": a spawned
   session has its own idle stop.
+
+## `dun -p` prints the engine's events: one printer, one exit class (2026-12-29)
+
+A' increment 1 (docs/notes/coordinators-and-asks.md "A'"; Carl approved
+A' 2026-12-29). Before, `-p` printed by harness callbacks and its loop
+was runHuman; `--engine --non-interactive` derived its exit status from
+atomics set by emitTurnError. A dund client would have added a third
+printer and a second exit derivation.
+
+- **One printer.** `-p` runs runProgrammatic in its own process; the
+  emitter hands each event to headlessPrinter (cmd/dun headless.go) in
+  place of the JSON writer, in order, under its lock. The printer writes
+  the answer on stdout, the work on stderr, and reads an ask's answer
+  from stdin off the event path. It reads proto events only, so a dund
+  client feeds it the same events (increments 3 and 4).
+- **The exit class is on the events.** `error.end` (`failed`,
+  `endpoint`, `cut`) marks the error that ended a turn; the emitter reads
+  it off the events, a turn event clears it, and `exit.end` carries the
+  last turn's. `--non-interactive` exits by `exit.end` (exitStatus:
+  endpoint 3, failed 1, else 0). `-p` exits 1 when its first turn failed,
+  as before. Additive: an older reader ignores both.
+- **A failed turn halts `-p` as it halts `--non-interactive`**
+  (emitter.halted): no drain turn after it, as runHuman stopped on a
+  failed continue.
+- **The `⚙` line rides the tool_result.** `ran`, the call as dun ran it
+  (dun's tool name, its arguments clipped), set from the reporter
+  (ToolEnd.Ran). Config.OnToolCall is deleted: the reporter writes only
+  the call's frame.
+- **The contract, pinned.** TestHeadlessGolden (testdata/headless) was
+  recorded on the callback printer: a plain answer, a task from stdin, a
+  tool call with its worktree diff, an ask answered from stdin, two usage
+  errors (2), a refused request (1), ctrl-C (1). It passes unchanged on
+  the event printer. Differences off stdout and the exit codes are listed
+  in the note.

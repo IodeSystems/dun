@@ -544,8 +544,8 @@ The read-only open of an `S.n` transcript (legacychild.go getHosted) has
 no end: the transcript is history on disk, not a rollback.
 
 **`dun -p` and dund: proposed, not built** (Carl's decision 2 below).
-Today `dun -p` runs its engine in its own process (cmd/dun human.go
-runHuman) with no PeerLink, so `agent run --brief`, `--step`, conduct and
+Today `dun -p` runs its engine in its own process (cmd/dun
+headless.go, the engine's loop since A' increment 1) with no PeerLink, so `agent run --brief`, `--step`, conduct and
 discuss refuse ("needs dund"). Starting dund is not enough: a spawned
 child's spawner must be a dund session. dund keeps its SpawnedBy, its
 grant chain and its queue slot, and delivers its settle report to the
@@ -574,6 +574,44 @@ engine runs under dund. Risk: `dun -p`'s output and exit codes are a
 scripting contract; A changes how they are made. Confidence: medium.
 Needs the up-front architecture review (AGENTS.md: a new seam) and
 Carl's veto on the output changes before code.
+
+**A': approved (Carl 2026-12-29), in 4 increments.** The review's
+finding: `-p` printed by harness callbacks (main.go's `cfg.On*` block
+for `-p`, human.go runHuman), and its exit code came from in-process
+atomics (headless_exit.go, engine.go). A as written adds a printer that
+reads proto events beside it: two printers, two exit derivations. A'
+makes the event printer the only one first, then moves its feed.
+
+1. **One event printer, standalone; no behaviour change** (landed
+   2026-12-29). `dun -p` runs the engine's loop (runProgrammatic) in its
+   own process. The emitter hands each event to the printer
+   (headless.go) in place of writing JSON. The printer writes the
+   answer on stdout, the work on stderr, reads an ask's answer from
+   stdin and sends it back as an answer, and gives the exit code. The
+   class travels on the events: `error.end` (`failed`, `endpoint`,
+   `cut`) on the error that ended a turn, `exit.end` the run's last
+   turn's. A `-p` run halts on a failed turn, as `--non-interactive`
+   does. The golden check (TestHeadlessGolden, testdata/headless) was
+   recorded on the callback printer and passes unchanged on this one.
+   Deleted: the callback printer and runHuman; Config.OnToolCall (a
+   tool_result's `ran` carries the call as it ran); lastTurnFailed,
+   lastTurnEndpoint, lastTurnCut and engineExit. Differences, none on
+   stdout or in an exit code: after `--continue`, `--- done (N tokens)
+   ---` counts the session's tokens (the usage event's total), not this
+   process's; a closed question given other text is asked again (was:
+   the call failed); a second question reads the next stdin line (was:
+   the first read could take all of stdin); the `⚙` line's result is the
+   tool_result's (with what a wrapper appends, a plan notice); the drain
+   runs a continue for news left pending, as `--engine` does; `-p` reads
+   file calls' edits and keeps the edits sidecar, as `--engine` does.
+2. **dund's side** (a parallel brief): Create carries the env and the
+   binary; client-owned sessions; a tree-settled event; a create from a
+   session is a spawn.
+3. and 4. **The feed moves to dund**: `dun -p` starts dund with the one
+   starter, follows the session's events through mcpserve's follower
+   (shared, not a third), and feeds the same printer; what A lists moves
+   with it (`--media`, the `--worktree` diff report, `--docker`'s
+   re-run). Their briefs name the cut.
 
 **Ids.** New children get opaque ids, as plan owners do; SpawnedBy is the
 only parent link. A legacy `S.n` is read by one loader. No registry record

@@ -191,7 +191,7 @@ func (h *Harness) rebuild() {
 	h.toolsInit = true
 	h.Tools = nil
 	cfg := h.cfg
-	report := h.cappedReporter(cfg.OnToolCall)
+	report := h.cappedReporter()
 	var defs, inner []llm.ToolDef // what the model is offered; the same by dun's names
 	// The direct servers' tools (direct.go): after bash, read and
 	// write in the list, and innermost in the chain.

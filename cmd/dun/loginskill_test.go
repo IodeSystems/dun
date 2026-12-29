@@ -274,7 +274,7 @@ func newLoginRig(t *testing.T) *loginRig {
 	}
 	t.Cleanup(h.Close)
 	em.turn.h = func() *harness.Harness { return h }
-	go runProgrammatic(ctx, h, em, in, nil, "", closeCtx{})
+	go runProgrammatic(ctx, h, em, in, nil, firstTurn{}, closeCtx{})
 	g := &loginRig{t: t, inW: inW, events: make(chan map[string]any, 512), home: home}
 	go func() {
 		sc := bufio.NewScanner(evR)

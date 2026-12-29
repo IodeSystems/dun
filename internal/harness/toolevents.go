@@ -47,6 +47,11 @@ type ToolEnd struct {
 	Agent int
 	// Edits are the files the call changed (withEdits, fileedits.go).
 	Edits []FileEdit
+	// Ran and RanArgs are the call as its tool reported it ran: dun's own
+	// tool name (exec, not bash) and the arguments it ran with. Empty for
+	// a call no tool reported (cappedReporter).
+	Ran     string
+	RanArgs map[string]any
 }
 
 // ToolFailed reads whether a result is a failure: exec's own exit marker,
@@ -76,8 +81,10 @@ type toolFrame struct {
 	id, tool string
 	reported string
 	has      bool
-	agent    int        // the sub-agent the call started or acted on (noteAgent)
-	edits    []FileEdit // the files the call changed (noteEdits)
+	ran      string         // the tool name a reporter gave (dun's own: exec), "" for none
+	ranArgs  map[string]any // the arguments it gave with it
+	agent    int            // the sub-agent the call started or acted on (noteAgent)
+	edits    []FileEdit     // the files the call changed (noteEdits)
 }
 
 // begin opens call id's frame; end closes it, and returns its notes.
@@ -143,13 +150,14 @@ func (h *Harness) noteShown(id string, out *llm.ToolResult, text string) {
 	h.toolCur.appendShown(id, text)
 }
 
-// report records the shown result of a call of tool: the reporter knows
-// the tool, not the call.
-func (c *toolCur) report(tool, result string) {
+// report records the shown result of a call of tool, and the arguments
+// the tool ran with: the reporter knows the tool, not the call.
+func (c *toolCur) report(tool string, args map[string]any, result string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if f := c.frameLocked(func(f *toolFrame) bool { return f.tool == tool }); f != nil {
 		f.reported, f.has = result, true
+		f.ran, f.ranArgs = tool, args
 	}
 }
 
@@ -208,7 +216,7 @@ func withToolEvents(inner agent.ToolDispatcher, h *Harness) agent.ToolDispatcher
 		if end != nil && !h.store.isSuspended(tc.ID) {
 			end(ToolEnd{CallID: tc.ID, Tool: name, Result: shown,
 				IsError: failed || ToolFailed(name, shown), Elapsed: time.Since(t0), Agent: agentNum,
-				Edits: edits})
+				Edits: edits, Ran: notes.ran, RanArgs: notes.ranArgs})
 		}
 		return out, err
 	}

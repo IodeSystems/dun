@@ -81,8 +81,10 @@ func TestFileTools_RootFollowsWorkingTree(t *testing.T) {
 	must(os.WriteFile(filepath.Join(second, "a.txt"), []byte("second\n"), 0o644))
 
 	var reported []string
-	h := startFiles(t, Config{Workspace: first, OnToolCall: func(tool string, args map[string]any, result string) {
-		reported = append(reported, tool+" "+args["path"].(string))
+	h := startFiles(t, Config{Workspace: first, OnToolEnd: func(e ToolEnd) {
+		if e.Ran != "" {
+			reported = append(reported, e.Ran+" "+e.RanArgs["path"].(string))
+		}
 	}})
 	if out := dispatchFile(t, h, "file_read", `{"path":"a.txt"}`); !strings.Contains(out, "1\tfirst") {
 		t.Fatalf("read in first root: %s", out)
@@ -107,7 +109,7 @@ func TestFileTools_RootFollowsWorkingTree(t *testing.T) {
 		t.Fatalf("root = %s, want %s", got, second)
 	}
 	if len(reported) < 3 || reported[0] != "file_read a.txt" {
-		t.Fatalf("OnToolCall saw %v", reported)
+		t.Fatalf("the reported calls (ToolEnd.Ran): %v", reported)
 	}
 }
 

@@ -139,6 +139,10 @@ type ToolResult struct {
 	// after it (docs/event-protocol.md, "File edits"); none for a call that
 	// changed nothing, or for a tool that is not read (exec).
 	Edits []FileEdit `json:"edits,omitempty"`
+	// Ran is the call as the engine ran it, one line, `exec(command=…)`:
+	// dun's own tool name and its arguments, each clipped. Set only for a
+	// call whose tool reported its result; `dun -p` prints it.
+	Ran string `json:"ran,omitempty"`
 }
 
 // FileEdit is one file a tool call changed: its whole text before and after,
@@ -595,11 +599,22 @@ type Mount struct {
 	Name   string `json:"name"`
 }
 
-// Error is a failed turn, or a failed start when fatal.
+// Error is a failed turn, or a failed start when fatal. End is set on the
+// error that ended a turn: how it ended (EndFailed, EndEndpoint, EndCut);
+// empty on any other error (a start's, a command's).
 type Error struct {
 	Error string `json:"error"`
 	Fatal bool   `json:"fatal"`
+	End   string `json:"end,omitempty"`
 }
+
+// How a turn ended in failure: Error.End, and Exit.End for the run's last
+// turn. An engine older than these sends none.
+const (
+	EndFailed   = "failed"   // any other error: dun itself broke (a 400 for a request dun built, max rounds)
+	EndEndpoint = "endpoint" // the model endpoint failed, its retries spent (refused, unreachable, 401/403/404, a spent key budget)
+	EndCut      = "cut"      // the --timeout cut: the run's own time limit
+)
 
 // Retry is a provider call being retried, recovered, or given up on.
 type Retry struct {
@@ -1132,9 +1147,12 @@ type Suggestion struct {
 	Prob float64 `json:"prob"`
 }
 
-// Exit: the engine is ending.
+// Exit: the engine is ending. End is how its last turn ended when it
+// failed (Error.End's values), empty when it did not: a headless run's
+// exit status is read from it (cmd/dun headless_exit.go exitStatus).
 type Exit struct {
 	Reason string `json:"reason"`
+	End    string `json:"end,omitempty"`
 }
 
 // --- what one client did, for every other ---

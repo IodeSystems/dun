@@ -19,7 +19,7 @@ func TestToolEventsBracketTheCall(t *testing.T) {
 	h.cfg.OnToolEnd = func(e ToolEnd) { log = append(log, "end "+e.CallID); end = e }
 	inner := func(ctx context.Context, tc llm.ToolCall) (llm.ToolResult, error) {
 		log = append(log, "run")
-		h.toolCur.report("exec", "shown")
+		h.toolCur.report("exec", map[string]any{"command": "ls"}, "shown")
 		return llm.TextResult("raw"), nil
 	}
 	tc := llm.ToolCall{ID: "c1"}
@@ -32,7 +32,7 @@ func TestToolEventsBracketTheCall(t *testing.T) {
 	if len(log) != 3 || log[0] != "start c1 exec" || log[1] != "run" || log[2] != "end c1" {
 		t.Fatalf("order %v", log)
 	}
-	if end.Result != "shown" || end.IsError {
+	if end.Result != "shown" || end.IsError || end.Ran != "exec" || end.RanArgs["command"] != "ls" {
 		t.Errorf("end %+v", end)
 	}
 	// Unreported and failing: the returned error is the result.
@@ -40,7 +40,7 @@ func TestToolEventsBracketTheCall(t *testing.T) {
 		return llm.TextResult(""), errors.New("boom")
 	}
 	_, _ = withToolEvents(fail, h)(context.Background(), tc)
-	if !end.IsError || end.Result != "ERROR: boom" {
+	if !end.IsError || end.Result != "ERROR: boom" || end.Ran != "" {
 		t.Errorf("failed end %+v", end)
 	}
 }
