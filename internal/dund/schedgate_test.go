@@ -238,6 +238,10 @@ func TestGateSpills(t *testing.T) {
 	svc, sp, _ := newSvc(t)
 	ws := t.TempDir()
 	a, _ := svc.Create(alice, ws, nil, "")
+	ses, _ := svc.Get(alice, a)
+	if !testwait.Eventually(t, ses.privateTmp) { // its ready lists proto.CapPrivateTmp
+		t.Fatal("the engine's ready never said private-tmp")
+	}
 	dir := harness.JobsDir(harness.SessionFile(ws, a))
 	if !strings.HasPrefix(dir, tmp) {
 		t.Fatalf("jobs dir %s not under TMPDIR", dir)
@@ -273,7 +277,7 @@ func TestGateSpills(t *testing.T) {
 	}
 
 	// one long line: page by offset, not grep.
-	block := gateBlock(schedEntry{ID: 9, Entry: trigger.Entry{Gate: "cat blob"}}, strings.Repeat("x", 30000), harness.SessionFile(ws, a))
+	block := gateBlock(schedEntry{ID: 9, Entry: trigger.Entry{Gate: "cat blob"}}, strings.Repeat("x", 30000), dir, nil)
 	if !strings.Contains(block, "ONE long line") || !strings.Contains(block, "gate-9-1.out") {
 		t.Errorf("long line:\n%.300s", block)
 	}
@@ -515,5 +519,99 @@ func TestModelGateBoundedAsPersonGate(t *testing.T) {
 		if d := gateTimeout(e); d != c.want {
 			t.Errorf("%v loop's bound %s, want %s", c.every, d, c.want)
 		}
+	}
+}
+
+// readyTracked waits until a's engine's ready event reached dund (its
+// build tracked).
+func readyTracked(t *testing.T, svc *Service, a, build string) *session {
+	t.Helper()
+	ses, err := svc.Get(alice, a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !testwait.Eventually(t, func() bool {
+		ses.actMu.Lock()
+		defer ses.actMu.Unlock()
+		return ses.engBuild == build
+	}) {
+		t.Fatalf("no ready of %s", build)
+	}
+	return ses
+}
+
+// An engine before v0.27 (its ready lists no proto.CapPrivateTmp) reads
+// its jobs dir at <temp>/dun-jobs/<id>: a large gate output is saved
+// there, where it reads with no grant, when that dir is this user's; a
+// world-writable one is refused, the reason under the block, nothing
+// written. dund re-execs onto a new build while such engines stay up.
+// Remove after v0.27.x.
+func TestGateSpills_OldEngineReadsTheLegacyJobsDir(t *testing.T) {
+	tmp, err := os.MkdirTemp("", "gso-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(tmp) })
+	t.Setenv("TMPDIR", tmp)
+	svc, sp, _ := newSvc(t)
+	sp.oldTmp.Store(true)
+	sp.mu.Lock()
+	sp.ready = "v0.26.9"
+	sp.mu.Unlock()
+	ws := t.TempDir()
+	a, _ := svc.Create(alice, ws, nil, "")
+	ses := readyTracked(t, svc, a, "v0.26.9")
+	if ses.privateTmp() {
+		t.Fatal("an engine with no private-tmp cap read as new")
+	}
+	sf := harness.SessionFile(ws, a)
+	legacy := harness.LegacyJobsDir(sf)
+	if legacy != filepath.Join(tmp, "dun-jobs", a) {
+		t.Fatalf("legacy dir %s", legacy)
+	}
+	// The old engine made it, as it does at its start.
+	if err := os.MkdirAll(legacy, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	id := addGated(t, svc, sp, a, "seq 1 20000")
+	got := waitRecord(t, sp, "user "+a+": [loop ")
+	path := filepath.Join(legacy, fmt.Sprintf("gate-%d-1.out", id))
+	if !strings.Contains(got, "saved to "+path) {
+		t.Errorf("not saved where the old engine reads:\n%.400s", got)
+	}
+	if b, err := os.ReadFile(path); err != nil || !strings.HasPrefix(string(b), "$ seq 1 20000\n") {
+		t.Errorf("saved: %v", err)
+	}
+	if _, err := os.Stat(harness.JobsDir(sf)); err == nil {
+		t.Error("the private jobs dir was made for an old engine")
+	}
+
+	// World-writable (another user's, or left open): refused, with why.
+	if err := os.Chmod(legacy, 0o777); err != nil {
+		t.Fatal(err)
+	}
+	dir, derr := gateJobsDir(false, sf)
+	block := gateBlock(schedEntry{ID: 9, Entry: trigger.Entry{Gate: "cat big"}}, strings.Repeat("y\n", 20000), dir, derr)
+	if dir != "" || !strings.Contains(block, "The whole output was not saved: this session's engine is older than v0.27") {
+		t.Errorf("a 0777 legacy dir: %q\n%.300s", dir, block)
+	}
+	if left, _ := filepath.Glob(filepath.Join(legacy, "gate-9-*")); len(left) != 0 {
+		t.Errorf("written into a 0777 dir: %v", left)
+	}
+	// A current engine: the private dir.
+	if d, err := gateJobsDir(true, sf); err != nil || d != harness.JobsDir(sf) {
+		t.Errorf("new engine: %s %v", d, err)
+	}
+}
+
+// An adopted engine says its layout in its link hello: one with
+// proto.CapPrivateTmp reads the private dir, one without (before v0.27,
+// up across dund's re-exec) the legacy one. No engine running: dund's next
+// start is its own build. Remove after v0.27.x.
+func TestPrivateTmp_ByLinkHello(t *testing.T) {
+	newEng := &session{eng: &linkEngine{hello: proto.LinkHello{Caps: []string{proto.CapPrivateTmp}}}, running: true}
+	oldEng := &session{eng: &linkEngine{hello: proto.LinkHello{Version: "v0.26.0-dev.829"}}, running: true}
+	if !newEng.privateTmp() || oldEng.privateTmp() || !(&session{}).privateTmp() {
+		t.Errorf("new %v old %v none %v", newEng.privateTmp(), oldEng.privateTmp(), (&session{}).privateTmp())
 	}
 }

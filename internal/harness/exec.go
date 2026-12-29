@@ -22,6 +22,7 @@ import (
 
 	"github.com/iodesystems/agentkit/agent"
 	"github.com/iodesystems/agentkit/llm"
+	"github.com/iodesystems/dun/internal/ctl"
 	"github.com/iodesystems/dun/internal/mcpserver"
 	"github.com/iodesystems/dun/internal/proc"
 )
@@ -817,6 +818,10 @@ type DockerExec struct {
 	// its own path so a saved result's path means the same file in here as on
 	// the host. "" mounts nothing.
 	TmpDir string
+	// SockDir is the session socket's dir when it is not TmpDir
+	// ($XDG_RUNTIME_DIR/dun/<id>), mounted read-only at its own path so
+	// $DUN_CTL reaches the socket from in here. "" mounts nothing.
+	SockDir string
 	// Live is asked at every command; its values are passed with Env.
 	Live func() []string
 	// Env is passed to the container (-e): DUN_HARNESS names a file in TmpDir.
@@ -862,6 +867,9 @@ func (d DockerExec) runArgs(name, command string) []string {
 	}
 	if d.TmpDir != "" {
 		args = append(args, "-v", d.TmpDir+":"+d.TmpDir+":ro")
+	}
+	if d.SockDir != "" && d.SockDir != d.TmpDir {
+		args = append(args, "-v", d.SockDir+":"+d.SockDir+":ro")
 	}
 	if d.Bin != "" {
 		args = append(args, "-v", d.Bin+":"+CtlPath+":ro")
@@ -1225,10 +1233,11 @@ func withExec(inner agent.ToolDispatcher, backend ExecBackend, onCall func(strin
 // Go has no os.Mkfifo; syscall.Mknod with S_IFIFO is the portable Unix call.
 // This is not available on Windows, but dun's exec backends are Unix-only.
 func mkStdinFIFO() (string, error) {
-	p := filepath.Join(os.TempDir(), fmt.Sprintf("dun-stdin-%d-%d", os.Getpid(), time.Now().UnixNano()))
-	if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+	dir, err := ctl.TmpDir("stdin")
+	if err != nil {
 		return "", err
 	}
+	p := filepath.Join(dir, fmt.Sprintf("%d-%d", os.Getpid(), time.Now().UnixNano()))
 	if err := syscall.Mknod(p, syscall.S_IFIFO|0o600, 0); err != nil {
 		return "", err
 	}

@@ -26,6 +26,9 @@ func TestMain(m *testing.M) {
 		panic(err)
 	}
 	os.Setenv("DUN_HOME", home)
+	// The sessions' sockets too (ctl.SockDir), off the user's
+	// $XDG_RUNTIME_DIR/dun.
+	os.Setenv("XDG_RUNTIME_DIR", home)
 	code := m.Run()
 	os.RemoveAll(home)
 	os.Exit(code)

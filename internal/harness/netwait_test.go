@@ -75,7 +75,7 @@ func startNet(t *testing.T, r *netRunner, p *fakeProvider, dir string, notes *ne
 	f, m := netWaitFirst, netWaitMax
 	netWaitFirst, netWaitMax = 10*time.Millisecond, 40*time.Millisecond
 	t.Cleanup(func() { netWaitFirst, netWaitMax = f, m })
-	h := startLedger(t, r.nudgeRunner, dir, testSessionFile(t, dir), func(c *Config) {
+	h := startLedger(t, r.nudgeRunner, dir, uniqueSessionFile(dir), func(c *Config) {
 		c.Client = r
 		c.SettleDelay = -1
 		c.Endpoint.URL = p.url()

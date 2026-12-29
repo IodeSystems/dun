@@ -115,7 +115,11 @@ dund to engine:
 `link_hello` (`proto.LinkHello`): `link` (wire version, 1), `proto`
 (`proto.Version`), `version` (the engine's build), `pid`, `session` (empty
 until the engine named it), `seq` (last written), `acked` (last acked),
-`first` (oldest kept), `shared` (gateway grants held).
+`first` (oldest kept), `shared` (gateway grants held), `caps` (what an
+older engine lacks: `private-tmp`, it reads its jobs dir at
+`<temp>/dun-<uid>/jobs/<id>`; dund writes a gate's output to
+`<temp>/dun-jobs/<id>` for an engine without it, internal/dund
+gatejobs.go; remove after v0.27.x).
 
 `engines/<pid>.json` (`proto.EngineInfo`), written by the engine before it
 listens and again when it names its session, removed when it exits: `pid`,

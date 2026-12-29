@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+
+	"github.com/iodesystems/dun/internal/ctl"
 )
 
 // The isolation tmp: where saved output (a clipped exec result, a background
@@ -22,31 +24,52 @@ import (
 //
 // A child shares its parent's dir under child-N, so a parent can read a
 // child's job log by path.
+//
+// The dir is the session's dir in this user's private temp root
+// (ctl.SessionDir: <temp>/dun-<uid>/<id>; docs/security.md "Session
+// sockets are this user's alone"), never a dir in the shared temp dir that
+// another user could make first, and never $XDG_RUNTIME_DIR: a tmpfs
+// removed at logout must not hold job output. Before v0.27 it was
+// <temp>/dun-<id>.
 
 var subSession = regexp.MustCompile(`^(.*)\.sub([0-9]+)$`)
 
 // IsoTmpDir is the isolation tmp for a session file, "" for an in-memory
-// session (its bg dir is already under the temp dir).
+// session (its bg dir is already under the temp dir). Not made.
 func IsoTmpDir(sessionFile string) string {
 	if sessionFile == "" {
 		return ""
 	}
 	id := strings.TrimSuffix(filepath.Base(sessionFile), ".jsonl")
 	if m := subSession.FindStringSubmatch(id); m != nil {
-		return filepath.Join(os.TempDir(), "dun-"+m[1], "child-"+m[2])
+		return filepath.Join(ctl.SessionDir(m[1]), "child-"+m[2])
 	}
-	return filepath.Join(os.TempDir(), "dun-"+id)
+	return ctl.SessionDir(id)
 }
 
 // MkIsoTmp is IsoTmpDir, created: a docker volume source that does not exist
 // is made by the daemon, owned by root. "" when there is none or it cannot be
 // made (saved output then stays in the bg dir alone).
 func MkIsoTmp(sessionFile string) string {
-	dir := IsoTmpDir(sessionFile)
-	if dir == "" || os.MkdirAll(dir, 0o700) != nil {
-		return ""
-	}
+	dir, _ := mkIsoTmp(sessionFile)
 	return dir
+}
+
+// mkIsoTmp is MkIsoTmp with the reason it is "" (a private dir refused).
+func mkIsoTmp(sessionFile string) (string, error) {
+	dir := IsoTmpDir(sessionFile)
+	if dir == "" {
+		return "", nil
+	}
+	id := strings.TrimSuffix(filepath.Base(sessionFile), ".jsonl")
+	if m := subSession.FindStringSubmatch(id); m != nil {
+		if _, err := ctl.PrivateDir(ctl.TmpRoot(), m[1], "child-"+m[2]); err != nil {
+			return "", err
+		}
+	} else if _, err := ctl.OpenSessionDir(id); err != nil {
+		return "", err
+	}
+	return dir, nil
 }
 
 // isoTmp is this session's isolation tmp, created.

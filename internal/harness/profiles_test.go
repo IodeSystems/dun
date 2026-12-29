@@ -23,7 +23,7 @@ func harness(t *testing.T, opts ...func(*Config)) (*Harness, string) {
 	testHome(t)
 	testUserHome(t)
 	ws := t.TempDir()
-	sess := filepath.Join(t.TempDir(), "sess-"+strings.ReplaceAll(t.Name(), "/", "_")+".jsonl")
+	sess := uniqueSessionFile(t.TempDir()) // a test may hold two harnesses
 	cfg := Config{Workspace: ws, SessionFile: sess, Client: &scriptRunner{},
 		Exec: &HostShell{Dir: ws}, NonInteractive: true}
 	for _, o := range opts {

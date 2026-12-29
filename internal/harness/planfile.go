@@ -3,11 +3,13 @@ package harness
 import (
 	"context"
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 	"strings"
 
 	"github.com/iodesystems/agentkit/taskgraph"
+	"github.com/iodesystems/dun/internal/ctl"
 	"github.com/iodesystems/dun/internal/fsutil"
 	"github.com/iodesystems/dun/internal/planfile"
 	"github.com/iodesystems/dun/internal/plansvc"
@@ -45,10 +47,13 @@ func (h *Harness) planDir() string {
 	if id == "" {
 		id = "session"
 	}
+	// An in-memory session's: <temp>/dun-<uid>/plans/<id> (its callers make
+	// the leaf).
+	root := r.memPlansRoot()
 	if s := plansvc.ConversationSuffix(r.ConversationID()); s != "" {
-		return filepath.Join(os.TempDir(), "dun-plans", id+"."+s)
+		return filepath.Join(root, id+"."+s)
 	}
-	return filepath.Join(os.TempDir(), "dun-plans", id)
+	return filepath.Join(root, id)
 }
 
 // planPath is the plan file's path: plan.md in the session's directory
@@ -653,4 +658,22 @@ func (r *Harness) lowFrom(stored, g *taskgraph.Graph) bool {
 		gave = true
 	}
 	return gave
+}
+
+// memPlansRoot is an in-memory session's plans root, found once:
+// <temp>/dun-<uid>/plans (ctl.TmpDir), else (that refused, the reason
+// logged) a fresh private dir of this harness's own (os.MkdirTemp: made
+// exclusively, 0700), never a dir another user made.
+func (h *Harness) memPlansRoot() string {
+	h.memPlans.once.Do(func() {
+		d, err := ctl.TmpDir("plans")
+		if err != nil {
+			log.Printf("dun: plan dir: %v", err)
+			if d, err = os.MkdirTemp("", "dun-plans-"); err != nil {
+				d = filepath.Join(os.DevNull, "plans") // made by nobody: writes fail
+			}
+		}
+		h.memPlans.dir = d
+	})
+	return h.memPlans.dir
 }

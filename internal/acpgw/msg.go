@@ -31,8 +31,6 @@ package acpgw
 import (
 	"bufio"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -118,34 +116,35 @@ func (s *Server) UseDund() {
 // dundMainSocket is dund's own socket (dundMainPath) when it is there and
 // this user's; "" otherwise.
 func dundMainSocket() string {
-	p := dundMainPath()
-	if p == "" || ctl.CheckSocket(p) != nil {
-		return ""
+	for _, p := range dundMainPaths() {
+		if ctl.CheckSocket(p) == nil {
+			return p
+		}
 	}
-	return p
+	return ""
 }
 
-// dundMainPath is where dund's own socket is when it runs (internal/dundcli
-// SocketFile's rule); "" with no home.
+// dundMainPath is where dund's own socket is when it runs
+// (ctl.HomeSocket, internal/dundcli's rule); "" with no home.
 func dundMainPath() string {
+	if p := dundMainPaths(); len(p) > 0 {
+		return p[0]
+	}
+	return ""
+}
+
+// dundMainPaths are ctl.HomeSocketPaths for dund's socket: the second, a
+// pre-v0.27 dund's in the shared temp dir, goes after v0.27.x.
+func dundMainPaths() []string {
 	home := os.Getenv("DUN_HOME")
 	if home == "" {
 		h, err := os.UserHomeDir()
 		if err != nil {
-			return ""
+			return nil
 		}
 		home = filepath.Join(h, ".dun")
 	}
-	p := filepath.Join(home, "dund.sock")
-	if len(p) > 100 {
-		dir := os.Getenv("XDG_RUNTIME_DIR")
-		if dir == "" {
-			dir = os.TempDir()
-		}
-		sum := sha256.Sum256([]byte(home))
-		p = filepath.Join(dir, "dund-"+hex.EncodeToString(sum[:6])+".sock")
-	}
-	return p
+	return ctl.HomeSocketPaths(home, "dund")
 }
 
 var nameUnsafe = regexp.MustCompile(`[^A-Za-z0-9_.-]+`)

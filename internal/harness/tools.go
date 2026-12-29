@@ -17,6 +17,7 @@ import (
 	"github.com/iodesystems/agentkit/agent"
 	filetools "github.com/iodesystems/agentkit/files"
 	"github.com/iodesystems/agentkit/llm"
+	"github.com/iodesystems/dun/internal/ctl"
 
 	"github.com/iodesystems/dun/proto"
 )
@@ -136,7 +137,7 @@ func bashDef(b ExecBackend, graceMax time.Duration, chat bool) llm.ToolDef {
 		"Returns stdout and stderr together and [exit: N]. A command still running after `timeout` seconds (default %d, "+
 		"at most %d) keeps running as background job N: the notice gives its pid and its files "+
 		"%s/$DUN_SESSION/N.out (output) and N.in (its stdin, with stdin:true); use tail, kill and "+
-		"`echo … > N.in`. Its end arrives as a notice: do not sleep, poll or re-run the command to check. ", int(execGrace.Seconds()), int(graceMax.Seconds()), filepath.Join(os.TempDir(), "dun-jobs")) + execWhere(b)
+		"`echo … > N.in`. Its end arrives as a notice: do not sleep, poll or re-run the command to check. ", int(execGrace.Seconds()), int(graceMax.Seconds()), filepath.Join(ctl.TmpRoot(), "jobs")) + execWhere(b)
 	if chat {
 		td.Function.Description += " The person waits on your turn: run long work (a deploy, a full test run) as a job from the start (timeout 0), say so and go on; `dunctl bash monitor N` sets its reports and box."
 	}

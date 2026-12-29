@@ -3,7 +3,6 @@ package harness
 import (
 	"bufio"
 	"encoding/json"
-	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -119,34 +118,23 @@ func migrateDirTree(src, dst string) {
 	}
 }
 
-// NewSessionFile returns the path for a fresh session under root, plus its id.
+// NewSessionFile returns the path for a fresh session under root, plus its id
+// (NewSessionID, its transcript made empty).
 //
-// The id is a timestamp to the second, and two dun processes started in one
-// workspace within a second used to get the SAME file: the second loaded the
-// first's history and rewrote the file under it (found in M0, 2026-10-20, when
-// back-to-back probe sessions 0.6s apart shared one transcript). So the file
-// is claimed with O_EXCL, and a taken id gets a "-2", "-3"… suffix, which still
-// sorts after the bare id and before the next second's.
+// Two dun processes started in one workspace within a second used to get the
+// SAME file: the second loaded the first's history and rewrote the file under
+// it (found in M0, 2026-10-20, when back-to-back probe sessions 0.6s apart
+// shared one transcript). Two in different workspaces got the same id, and so
+// one socket dir (2026-12-29). NewSessionID claims the id on the host and in
+// the workspace.
 func NewSessionFile(root string) (path, id string) {
-	base := time.Now().Format("20060102-150405")
 	dir := RootDir(root)
-	_ = os.MkdirAll(dir, 0o700)
-	for n := 1; n <= 99; n++ {
-		id = base
-		if n > 1 {
-			id = fmt.Sprintf("%s-%d", base, n)
-		}
-		path = filepath.Join(dir, id+".jsonl")
-		f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
-		if err == nil {
-			f.Close()
-			return path, id
-		}
-		if !os.IsExist(err) {
-			break // not a collision (permissions, disk): let the store report it
-		}
+	id, err := NewSessionID(dir, time.Now(), nil)
+	if err != nil {
+		// not a collision (permissions, disk): let the store report it
+		id = time.Now().Format("20060102-150405")
 	}
-	return filepath.Join(dir, base+".jsonl"), base
+	return filepath.Join(dir, id+".jsonl"), id
 }
 
 // sessionIDs lists the session ids under root, unsorted. A session id never

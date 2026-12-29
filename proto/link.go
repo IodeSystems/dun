@@ -24,7 +24,18 @@ type LinkHello struct {
 	// Shared is how many shared MCP servers the engine holds through dund's
 	// gateway: they died with the dund that granted them.
 	Shared int `json:"shared,omitempty"`
+	// Caps are what this engine does that an older one does not
+	// (CapPrivateTmp), as Ready.Caps. An older engine lists none: dund
+	// falls back by capability, not by version.
+	Caps []string `json:"caps,omitempty"`
 }
+
+// CapPrivateTmp is the engine capability (LinkHello.Caps, Ready.Caps) of
+// an engine that reads its jobs dir at <temp>/dun-<uid>/jobs/<id>
+// (ctl.TmpDir; docs/security.md). An engine without it reads
+// <temp>/dun-jobs/<id>, so dund writes a gate's output there for it
+// (internal/dund gatejobs.go). Remove after v0.27.x, with that fallback.
+const CapPrivateTmp = "private-tmp"
 
 // LinkResume is dund's first line: send the events after After; with State,
 // the latest state events at or before After first (an adoption).

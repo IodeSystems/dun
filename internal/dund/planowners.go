@@ -3,8 +3,6 @@ package dund
 import (
 	"errors"
 	"fmt"
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -196,35 +194,18 @@ func (s *Service) spawnOwner(principal, by string, spawner grant.Grant, spawnerA
 	return proto.PeerReply{ID: id, Name: nameOr(s.sessionNames(principal)[id], id), Sent: note}, nil
 }
 
-// newOwnerFile makes an owner's empty transcript in ws and names it: a
-// session id as dun makes them (the time, and -N after the first), not
-// one dund has already, in any folder (16 spawned in one second).
-// s.mu is held.
+// newOwnerFile makes an owner's empty transcript in ws and names it
+// (harness.NewSessionID): free on this host, and not one dund has
+// already, in any folder (16 spawned in one second). s.mu is held.
 func (s *Service) newOwnerFile(ws string) (string, error) {
-	dir := harness.RootDir(ws)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
+	id, err := harness.NewSessionID(harness.RootDir(ws), time.Now(), func(id string) bool {
+		_, taken := s.sessions[id]
+		return taken
+	})
+	if err != nil {
 		return "", fmt.Errorf("plan_spawn: %w", err)
 	}
-	base := time.Now().Format("20060102-150405")
-	for n := 1; n <= 999; n++ {
-		id := base
-		if n > 1 {
-			id = fmt.Sprintf("%s-%d", base, n)
-		}
-		if _, taken := s.sessions[id]; taken {
-			continue
-		}
-		f, err := os.OpenFile(filepath.Join(dir, id+".jsonl"), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
-		if errors.Is(err, os.ErrExist) {
-			continue
-		}
-		if err != nil {
-			return "", fmt.Errorf("plan_spawn: %w", err)
-		}
-		f.Close()
-		return id, nil
-	}
-	return "", errors.New("plan_spawn: no session id free this second; try again")
+	return id, nil
 }
 
 // planReport delivers an owner's word to its originator: a message from

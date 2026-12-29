@@ -28,6 +28,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 )
 
@@ -123,6 +124,7 @@ type MethodOpts struct {
 type Server struct {
 	path string
 	ln   net.Listener
+	made os.FileInfo // the socket file Listen made (Close)
 
 	mu       sync.Mutex
 	tokens   map[string]Caller
@@ -153,8 +155,13 @@ func NewToken() string {
 const MaxSockPath = 104
 
 // Listen opens the socket at the first path of paths that can be made
-// (too long a path, or a failed listen, tries the next), mode 0600, its
-// directory 0700.
+// (too long a path, a dir not ours, a live socket there, or a failed
+// listen, tries the next), mode 0600, its directory 0700.
+//
+// It never removes a socket it did not make: a file at the path is
+// removed only when it is a socket of this uid in a dir of this uid that
+// others cannot write, and a connect to it is refused (stale: its server
+// is gone). A socket that answers is another live server's, left alone.
 func Listen(paths ...string) (*Server, error) {
 	var errs []error
 	for _, p := range paths {
@@ -169,23 +176,88 @@ func Listen(paths ...string) (*Server, error) {
 			errs = append(errs, err)
 			continue
 		}
-		_ = os.Remove(p) // a stale one
+		if err := checkSockDir(filepath.Dir(p)); err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		if err := removeStale(p); err != nil {
+			errs = append(errs, err)
+			continue
+		}
 		ln, err := net.Listen("unix", p)
 		if err != nil {
 			errs = append(errs, err)
 			continue
 		}
-		if err := os.Chmod(p, 0o600); err != nil {
+		// Close removes the path only while it is this socket (Close).
+		ln.(*net.UnixListener).SetUnlinkOnClose(false)
+		fi, err := os.Lstat(p)
+		if err == nil {
+			err = os.Chmod(p, 0o600)
+		}
+		if err != nil {
 			ln.Close()
+			_ = os.Remove(p)
 			errs = append(errs, err)
 			continue
 		}
-		s := &Server{path: p, ln: ln, tokens: map[string]Caller{}, handlers: map[string]Handler{}, opts: map[string]MethodOpts{}}
+		s := &Server{path: p, ln: ln, made: fi, tokens: map[string]Caller{}, handlers: map[string]Handler{}, opts: map[string]MethodOpts{}}
 		s.base, s.cancel = context.WithCancel(context.Background())
 		go s.accept()
 		return s, nil
 	}
 	return nil, fmt.Errorf("control socket: %w", errors.Join(errs...))
+}
+
+// checkSockDir refuses a socket's dir that is a link, not this uid's, or
+// writable by others (they could replace the socket). Group-writable is
+// taken, as CheckSocket takes it: a umask of 002 with a user's private
+// group makes ~/.dun 0775.
+func checkSockDir(d string) error {
+	fi, err := os.Lstat(d)
+	if err != nil {
+		return err
+	}
+	switch {
+	case fi.Mode()&os.ModeSymlink != 0 || !fi.IsDir():
+		return fmt.Errorf("%s: not a directory", d)
+	case !OwnedByMe(fi):
+		return fmt.Errorf("%s: owned by another user", d)
+	case fi.Mode().Perm()&0o002 != 0:
+		return fmt.Errorf("%s: mode %04o, writable by others", d, fi.Mode().Perm())
+	}
+	return nil
+}
+
+// staleWait bounds removeStale's connect: a server that does not accept
+// in it is treated as live (its socket is left alone).
+const staleWait = time.Second
+
+// removeStale removes p when it is a stale socket of this uid; nil when
+// nothing is at p after. A live socket or another file is an error.
+func removeStale(p string) error {
+	fi, err := os.Lstat(p)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if fi.Mode()&os.ModeSocket == 0 || !OwnedByMe(fi) {
+		return fmt.Errorf("%s: there and not a socket of this user; left alone", p)
+	}
+	c, err := net.DialTimeout("unix", p, staleWait)
+	if err == nil {
+		c.Close()
+		return fmt.Errorf("%s: a live server's socket; left alone", p)
+	}
+	if !errors.Is(err, syscall.ECONNREFUSED) {
+		return fmt.Errorf("%s: not known to be stale (%v); left alone", p, err)
+	}
+	if err := os.Remove(p); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return nil
 }
 
 // Path is the socket's path.
@@ -255,7 +327,10 @@ func (s *Server) Close() {
 	s.mu.Unlock()
 	s.cancel()
 	_ = s.ln.Close()
-	_ = os.Remove(s.path)
+	// Only this server's socket: a path another server bound since is left.
+	if fi, err := os.Lstat(s.path); err == nil && os.SameFile(fi, s.made) {
+		_ = os.Remove(s.path)
+	}
 }
 
 func (s *Server) accept() {
@@ -571,21 +646,29 @@ func WritePersonToken(session, dunHome, tok string) (string, error) {
 	return p, err
 }
 
-// SockPaths are where session's socket is, in order: in its isolation tmp,
-// else $DUN_HOME/run (dunHome "" is ~/.dun).
+// SockPaths are where session's socket is, in order: its socket dir in
+// each socket root (rundir.go: $XDG_RUNTIME_DIR/dun, then <temp>/dun-<uid>),
+// its pre-v0.27 dir in the temp dir (legacySessionDir; remove after
+// v0.27.x), else $DUN_HOME/run (dunHome "" is ~/.dun). A child's socket is
+// its root's. Every reader that finds a session's socket by id comes here
+// (FromEnv).
 func SockPaths(session, dunHome string) []string {
 	if dunHome == "" {
 		if home, err := os.UserHomeDir(); err == nil {
 			dunHome = filepath.Join(home, ".dun")
 		}
 	}
-	base := session
-	if i := strings.Index(base, ".sub"); i > 0 {
-		base = base[:i] // a child's socket is its root's
+	base := rootID(session)
+	var out []string
+	for _, d := range sockRoots() {
+		out = append(out, filepath.Join(d, base, SockName))
 	}
-	out := []string{filepath.Join(os.TempDir(), "dun-"+base, "ctl.sock")}
+	out = append(out, filepath.Join(legacySessionDir(base), SockName))
 	if dunHome != "" {
 		out = append(out, filepath.Join(dunHome, "run", base+".sock"))
 	}
 	return out
 }
+
+// SockName is a session socket's name in its session dir.
+const SockName = "ctl.sock"

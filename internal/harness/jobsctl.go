@@ -8,34 +8,55 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/iodesystems/dun/internal/ctl"
 )
 
 // Jobs (docs/sessions.md "Jobs"): a long command hands off as it
 // does by default (exec.go, bgjob.go), and the notice gives its pid and
-// /tmp/dun-jobs/<session>/N.out (stdout and stderr together, as the
+// <temp>/dun-<uid>/jobs/<session>/N.out (stdout and stderr together, as the
 // backends capture them) and N.in (a FIFO, its stdin, when the call set
 // stdin:true). The model uses tail, kill and echo, or dunctl bash ls|kill|
 // monitor (ls.go); the job's end comes as a notice. No jobs tool.
 
 // jobsDir is this harness's jobs dir, made.
 func (h *Harness) jobsDir() string {
-	dir := JobsDir(h.cfg.SessionFile)
-	if os.MkdirAll(dir, 0o700) != nil {
+	dir, err := MkJobsDir(h.cfg.SessionFile)
+	if err != nil {
 		return ""
 	}
 	return dir
 }
 
+// MkJobsDir is JobsDir, made and checked (ctl.TmpDir); the error says why
+// it cannot be.
+func MkJobsDir(sessionFile string) (string, error) {
+	return ctl.TmpDir("jobs", jobsID(sessionFile))
+}
+
 // JobsDir is the jobs dir of the session logged to sessionFile:
-// <temp>/dun-jobs/<session id>, "session" for an in-memory one. The
-// session's read, grep and list open it with no question, and a
-// sub-agent's open its ancestors' (sessionReadDirs).
+// <temp>/dun-<uid>/jobs/<session id>, "session" for an in-memory one; not
+// made. The session's read, grep and list open it with no question, and a
+// sub-agent's open its ancestors' (sessionReadDirs). Before v0.27 it was
+// <temp>/dun-jobs/<session id> (legacyJobsDir).
 func JobsDir(sessionFile string) string {
+	return filepath.Join(ctl.TmpRoot(), "jobs", jobsID(sessionFile))
+}
+
+func jobsID(sessionFile string) string {
 	id := strings.TrimSuffix(filepath.Base(sessionFile), ".jsonl")
 	if sessionFile == "" || id == "" {
 		id = "session"
 	}
-	return filepath.Join(os.TempDir(), "dun-jobs", id)
+	return id
+}
+
+// LegacyJobsDir is JobsDir before v0.27, in the shared temp dir: an engine
+// started before the upgrade still reads and writes there. Used only when
+// it is this user's (ctl.OwnLegacyDir): sessionReadDirs, and dund's gate
+// output for such an engine. Remove after v0.27.x.
+func LegacyJobsDir(sessionFile string) string {
+	return filepath.Join(os.TempDir(), "dun-jobs", jobsID(sessionFile))
 }
 
 // openJobLogLocked is openLogLocked: N.out in the jobs dir,

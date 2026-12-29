@@ -222,10 +222,15 @@ otherwise, it supplies the output as a part of the llm trigger". Code:
   (head and tail on line boundaries, the one-long-line case paged by
   offset), and the whole is saved as `gate-<loop>-<run>.out` in the
   session's jobs dir, `harness.JobsDir(harness.SessionFile(workspace, id))`
-  — `<temp>/dun-jobs/<session>/`, the dir dun's job output goes to, which
-  the model reads with no grant (`sessionReadDirs`). dund calls the
+  — `<temp>/dun-<uid>/jobs/<session>/` (`harness.MkJobsDir`, private),
+  the dir dun's job output goes to, which the model reads with no grant (`sessionReadDirs`). dund calls the
   harness's own functions for the clip and the path rather than copying
   them: dund already imports harness (`SessionFile`, `PersonText`).
+  An engine before v0.27 (no `private-tmp` in its link hello or ready)
+  reads `<temp>/dun-jobs/<session>/`: the output goes there when that dir
+  is this user's, else it is not saved and the block says why
+  (`gateJobsDir`; remove after v0.27.x). With no engine running, the
+  private dir: dund's next start is its own build.
 - **Old saves**: the newest 5 per loop are kept (`gateKeep`), older ones
   removed when a new one is written. A loop only needs its latest; a few
   more let the model compare runs.
@@ -257,7 +262,7 @@ otherwise, it supplies the output as a part of the llm trigger". Code:
   session must be self-contained. A `--worktree` session whose engine has
   reported a worktree runs `bash -c` in it;
   anything else runs `bash -c` in the workspace, exactly as a person's
-  gate does. The bound, the kill, the clip and the spill into dun-jobs
+  gate does. The bound, the kill, the clip and the spill into the jobs dir
   are the person gate's, whoever set the gate
   (`TestModelGateRunsInsideSessionIsolation`,
   `TestModelGateBoundedAsPersonGate`).

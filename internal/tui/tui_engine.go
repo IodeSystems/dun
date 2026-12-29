@@ -13,6 +13,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/iodesystems/dun/internal/ctl"
 	"github.com/iodesystems/dun/internal/textfmt"
 	"github.com/iodesystems/dun/proto"
 )
@@ -31,12 +32,18 @@ func waitForDump(sig chan os.Signal) tea.Cmd {
 	}
 }
 
-// dumpPath is where a screen dump is appended: $DUN_DUMP_FILE or a temp default.
+// dumpPath is where a screen dump is appended: $DUN_DUMP_FILE, else
+// screen.txt in <temp>/dun-<uid> (ctl.TmpDir: private, so no other user's
+// link is written through); "" when that dir is refused.
 func dumpPath() string {
 	if p := os.Getenv("DUN_DUMP_FILE"); p != "" {
 		return p
 	}
-	return filepath.Join(os.TempDir(), "dun-screen.txt")
+	d, err := ctl.TmpDir()
+	if err != nil {
+		return ""
+	}
+	return filepath.Join(d, "screen.txt")
 }
 
 // dumpString renders the current screen (ANSI stripped) plus a state header —
@@ -58,7 +65,11 @@ func (m tuiModel) dumpString() string {
 // writeDump appends the current screen dump to dumpPath (best-effort; a debug
 // aid must never disturb the UI, so errors are swallowed).
 func (m tuiModel) writeDump() {
-	f, err := os.OpenFile(dumpPath(), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
+	p := dumpPath()
+	if p == "" {
+		return
+	}
+	f, err := os.OpenFile(p, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
 	if err != nil {
 		return
 	}

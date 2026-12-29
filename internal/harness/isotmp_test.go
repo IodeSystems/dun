@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -17,6 +18,7 @@ func isoHarness(t *testing.T) (*Harness, string) {
 	t.Helper()
 	tmp := t.TempDir()
 	t.Setenv("TMPDIR", tmp)
+	t.Setenv("XDG_RUNTIME_DIR", "")
 	sf := filepath.Join(t.TempDir(), "sessions", "20261106-220000.jsonl")
 	if err := os.MkdirAll(filepath.Dir(sf), 0o700); err != nil {
 		t.Fatal(err)
@@ -24,14 +26,20 @@ func isoHarness(t *testing.T) (*Harness, string) {
 	return &Harness{cfg: Config{SessionFile: sf}}, tmp
 }
 
-// One dir per session under the temp dir; a child under its parent's.
+// One dir per session in the private temp root; a child under its parent's.
 func TestIsoTmpDir(t *testing.T) {
 	t.Setenv("TMPDIR", "/x")
-	if got := IsoTmpDir("/s/20261106-1.jsonl"); got != "/x/dun-20261106-1" {
+	t.Setenv("XDG_RUNTIME_DIR", "")
+	run := "/x/dun-" + strconv.Itoa(os.Getuid())
+	if got := IsoTmpDir("/s/20261106-1.jsonl"); got != run+"/20261106-1" {
 		t.Errorf("root: %s", got)
 	}
-	if got := IsoTmpDir("/s/20261106-1.sub3.jsonl"); got != "/x/dun-20261106-1/child-3" {
+	if got := IsoTmpDir("/s/20261106-1.sub3.jsonl"); got != run+"/20261106-1/child-3" {
 		t.Errorf("child: %s", got)
+	}
+	t.Setenv("XDG_RUNTIME_DIR", "/run/user/7") // sockets only: job output stays in the temp dir
+	if got := IsoTmpDir("/s/20261106-1.jsonl"); got != run+"/20261106-1" {
+		t.Errorf("xdg: %s", got)
 	}
 	if IsoTmpDir("") != "" {
 		t.Error("an in-memory session has no isolation tmp")
@@ -43,7 +51,7 @@ func TestIsoTmpDir(t *testing.T) {
 func TestSpillExec_WritesBothGivesTmpPath(t *testing.T) {
 	h, tmp := isoHarness(t)
 	p := h.spillExec("ls", "big output")
-	if !strings.HasPrefix(p, filepath.Join(tmp, "dun-20261106-220000")+"/") {
+	if !strings.HasPrefix(p, filepath.Join(tmp, "dun-"+strconv.Itoa(os.Getuid()), "20261106-220000")+"/") {
 		t.Fatalf("path is not in the isolation tmp: %s", p)
 	}
 	for _, f := range []string{p, filepath.Join(h.bgLogDir(), filepath.Base(p))} {
@@ -81,6 +89,11 @@ func TestDockerExec_MountsIsoTmpAtItsPath(t *testing.T) {
 	args := DockerExec{Dir: "/w", Image: "i", TmpDir: "/tmp/dun-x"}.runArgs("n", "true")
 	if !slices.Contains(args, "/tmp/dun-x:/tmp/dun-x:ro") {
 		t.Errorf("no same-path mount: %v", args)
+	}
+	// The socket's dir in $XDG_RUNTIME_DIR too, so $DUN_CTL reaches it.
+	args = DockerExec{Dir: "/w", Image: "i", TmpDir: "/tmp/dun-x", SockDir: "/run/user/7/dun/x"}.runArgs("n", "true")
+	if !slices.Contains(args, "/run/user/7/dun/x:/run/user/7/dun/x:ro") {
+		t.Errorf("no socket dir mount: %v", args)
 	}
 	if slices.ContainsFunc(DockerExec{Dir: "/w", Image: "i"}.runArgs("n", "true"), func(a string) bool {
 		return strings.HasPrefix(a, "/tmp/dun-")

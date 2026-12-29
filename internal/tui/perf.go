@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/iodesystems/dun/internal/ctl"
 	"github.com/iodesystems/dun/internal/numfmt"
 	"github.com/iodesystems/dun/internal/repairs"
 )
@@ -209,7 +210,11 @@ func (f *frameStats) table() string {
 // path of the dump written alongside it. Emitted ONCE per session: a warning
 // that repeats while the UI is already struggling is just more work.
 func (f *frameStats) slowWarning() string {
-	path := filepath.Join(os.TempDir(), fmt.Sprintf("dun-perf-%d.txt", os.Getpid()))
+	d, err := ctl.TmpDir() // private: no other user's link written through
+	if err != nil {
+		return "⚠ rendering is stuttering"
+	}
+	path := filepath.Join(d, fmt.Sprintf("perf-%d.txt", os.Getpid()))
 	body := "dun perf dump\n\n" + f.report() + "\n"
 	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
 		return "⚠ rendering is stuttering"

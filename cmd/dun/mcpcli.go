@@ -197,7 +197,7 @@ func (c *mcpCLI) conn() (*mcpConn, error) {
 	}
 	sock := c.getenv("DUN_MCP_SOCK")
 	if sock == "" {
-		sock = dundcli.SocketFile(c.home, "mcp")
+		sock = dundcli.SocketFile(c.home, "mcp") // the first that is this user's socket
 	}
 	if st, err := os.Stat(sock); err != nil || st.Mode()&os.ModeSocket == 0 {
 		return nil, exitWith(protocol.ExitNoSocket, errNoMCPSocket)
@@ -493,7 +493,11 @@ func (c *mcpCLI) call(ctx context.Context, a []string) error {
 		fmt.Fprintf(c.stderr, "dun mcp: %s.%s changed since its schema was read; the call ran\n", server, tool)
 	}
 	if outDir == "" {
-		outDir = filepath.Join(os.TempDir(), "dun-mcp") // made only when something is written
+		d, err := ctlpkg.TmpDir("mcp") // <temp>/dun-<uid>/mcp, private
+		if err != nil {
+			return err
+		}
+		outDir = d
 	}
 	o, err := render.Render(res, render.Options{Tool: tool, OutDir: outDir, JSON: output == "json"})
 	if err != nil {

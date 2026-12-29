@@ -211,6 +211,7 @@ func (h *Harness) withExecEnv(e ExecBackend) ExecBackend {
 			b.Env = append(b.Env, h.mCPEnv(false, b)...) // the lib is in the isolation tmp's mount
 			b.Bin, _ = h.bin()
 			b.JobsDir = h.jobsDir()
+			b.SockDir = h.control.sockDir
 			b.PlanDir = h.planDir()
 			_ = os.MkdirAll(b.PlanDir, 0o755) // a missing volume source is made by the daemon, as root
 			b.SessionDir = h.sessionDir()

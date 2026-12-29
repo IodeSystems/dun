@@ -99,8 +99,10 @@ What a parallel test may not do (parallel_test.go says it too):
   strategies, extensions, rag sources. A parallel test reading the shared
   home would see them (an extra "strategies" index sync failed
   TestSessionIndex_StartSyncsExistingFolds).
-- Share a session id: it names TMPDIR/dun-<id> (and ctl.sock),
-  dun-jobs/<id> and dun-plans/<id>; testSessionFile makes it unique.
+- Share a session id: it names TMPDIR/dun-<uid>/<id> (TestMain unsets
+  XDG_RUNTIME_DIR, so ctl.sock is in it), jobs/<id> and plans/<id> there;
+  testSessionFile makes it unique. A test holding two harnesses at once
+  uses uniqueSessionFile: ctl.Listen leaves a live socket alone.
 
 ## No builds in tests (2026-12-11)
 

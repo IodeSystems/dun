@@ -14,6 +14,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/iodesystems/dun/internal/ctl"
 	"github.com/iodesystems/dun/internal/heartbeat"
 	"github.com/iodesystems/dun/internal/procstat"
 )
@@ -846,12 +847,17 @@ func (h *Harness) notifyQuietlyWith(text string, o AsideOpts) {
 }
 
 // bgLogDir is where job logs live: beside the session file when there is one,
-// so a resumed session's logs are still findable, else a temp dir.
+// so a resumed session's logs are still findable, else <temp>/dun-<uid>/bg
+// (ctl.TmpDir).
 func (h *Harness) bgLogDir() string {
-	dir := filepath.Join(os.TempDir(), "dun-bg")
-	if h.cfg.SessionFile != "" {
-		dir = filepath.Join(filepath.Dir(h.cfg.SessionFile), "bg")
+	if h.cfg.SessionFile == "" {
+		dir, err := ctl.TmpDir("bg")
+		if err != nil {
+			return ""
+		}
+		return dir
 	}
+	dir := filepath.Join(filepath.Dir(h.cfg.SessionFile), "bg")
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return ""
 	}

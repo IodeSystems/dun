@@ -18,8 +18,6 @@ package cli
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -202,37 +200,32 @@ func Lookup(getenv func(string) string) (Socket, bool) {
 			return Socket{}, false
 		}
 	}
-	p := getenv("DUN_MCP_SOCK")
-	if p == "" {
-		p = DundSocket(getenv)
+	paths := []string{getenv("DUN_MCP_SOCK")}
+	if paths[0] == "" {
+		paths = DundSockets(getenv)
 	}
 	// Before the person's token goes to it: this user's socket, in a dir
 	// no other user can bind in (ctl.CheckSocket).
-	if ctl.CheckSocket(p) == nil {
-		return Socket{Path: p, Token: getenv("DUN_MCP_TOKEN")}, true
+	for _, p := range paths {
+		if ctl.CheckSocket(p) == nil {
+			return Socket{Path: p, Token: getenv("DUN_MCP_TOKEN")}, true
+		}
 	}
 	return Socket{}, false
 }
 
-// DundSocket is dund's mcp socket path: $DUN_HOME/mcp.sock, or for a long
-// $DUN_HOME one in $XDG_RUNTIME_DIR named by its hash (dundcli.SocketFile).
-func DundSocket(getenv func(string) string) string {
+// DundSockets are where dund's mcp socket may be (ctl.HomeSocketPaths):
+// $DUN_HOME/mcp.sock, or for a long $DUN_HOME one named by its hash in
+// $XDG_RUNTIME_DIR, else <temp>/dun-<uid> (before v0.27 the shared temp
+// dir: remove that after v0.27.x).
+func DundSockets(getenv func(string) string) []string {
 	home := getenv("DUN_HOME")
 	if home == "" {
 		if h, err := os.UserHomeDir(); err == nil {
 			home = filepath.Join(h, ".dun")
 		}
 	}
-	p := filepath.Join(home, "mcp.sock")
-	if len(p) <= 100 {
-		return p
-	}
-	d := getenv("XDG_RUNTIME_DIR")
-	if d == "" {
-		d = os.TempDir()
-	}
-	sum := sha256.Sum256([]byte(home))
-	return filepath.Join(d, "mcp-"+hex.EncodeToString(sum[:])[:12]+".sock")
+	return ctl.HomeSocketPaths(home, "mcp")
 }
 
 // request is one call; a reply error comes back as *protocol.Error.
@@ -525,7 +518,11 @@ func (c *cmd) call(server, tool string, rest []string) int {
 	}
 	spill := c.outDir
 	if spill == "" {
-		spill = filepath.Join(os.TempDir(), "dun-mcp")
+		d, err := ctl.TmpDir("mcp") // <temp>/dun-<uid>/mcp, private
+		if err != nil {
+			return c.errf(protocol.ExitFailure, "%v", err)
+		}
+		spill = d
 	}
 	out, err := render.Render(res, render.Options{Tool: tool, OutDir: spill, JSON: c.output == "json"})
 	if err != nil {

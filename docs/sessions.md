@@ -1064,9 +1064,21 @@ longer one is a note in the wrong place.
 ## Control socket
 
 Each dun process opens one socket (`internal/ctl`), the root harness's:
-`<isoTmp>/ctl.sock` (`$TMPDIR/dun-<session>/ctl.sock`), else
+`<socket root>/<session>/ctl.sock` (`ctl.SockDir`: `$XDG_RUNTIME_DIR/dun`,
+else `$TMPDIR/dun-<uid>`, where it is the isolation tmp), else
 `$DUN_HOME/run/<session>.sock` (dir 0700) when the first path is over 104
-bytes or cannot be bound. Mode 0600. It works with no dund, with the engine
+bytes or cannot be bound. Mode 0600. The isolation tmp is always
+`$TMPDIR/dun-<uid>/<session>/` (`ctl.SessionDir`; docs/security.md
+"Session sockets and saved output are this user's alone"): only the socket goes in
+`$XDG_RUNTIME_DIR`. Under `--docker` a socket dir that is not the
+isolation tmp is mounted read-only at its own path too.
+A temp dir of up to 55 bytes (`ctl.MaxRunBase`) keeps the socket under
+104 with the longest id; macOS's is 46. A reader that finds a socket by
+session id (`dunctl`, `dun mcp`, mcpx's lookup: `ctl.SockPaths`) tries
+each socket root, then the pre-v0.27 `$TMPDIR/dun-<session>/ctl.sock` (an
+engine started before the upgrade; remove after v0.27.x), then
+`$DUN_HOME/run`. Listen never removes a live socket (one a connect
+reaches), nor a file that is not this user's socket. It works with no dund, with the engine
 on stdio, and in the Harbor container. The engine link (`--listen`) is not
 reused: it is one connection with a replay ring.
 
@@ -1106,14 +1118,17 @@ is enough to connect), and the container runs as the host's uid:gid, so the
 ## Jobs
 
 A command still running after its timeout hands off as by default; the
-notice gives its pid (process group) and `<temp>/dun-jobs/<session>/N.out`
+notice gives its pid (process group) and `<temp>/dun-<uid>/jobs/<session>/N.out`
 (stdout and stderr together, as the backends capture them) and, with
 `stdin:true`, `N.in` (a FIFO: `echo … > N.in`). The model uses tail, kill and
 echo, or `dunctl bash` (the notice names it). The job's end arrives as a notice.
-The jobs dir is `dun-jobs/<session>` in the temp dir (`/var/folders/…/T` on
-macOS), and read, grep and list open it with no question, as they do the
-isolation tmp and the plan dir; a sub-agent's open its ancestors' too
-(2026-12-07: a session was asked for its own job's output).
+The jobs dir is `jobs/<session>` in this user's private temp root
+(`<temp>/dun-<uid>`, `/var/folders/…/T` on macOS; `ctl.TmpDir`), and read,
+grep and list open it with no question, as they do the isolation tmp and
+the plan dir; a sub-agent's open its ancestors' too (2026-12-07: a session
+was asked for its own job's output). The pre-v0.27 `<temp>/dun-jobs/<session>`
+is read too when it is this user's (`ctl.OwnLegacyDir`), until v0.27.x is
+past.
 
 `dunctl bash` (Carl, 2026-11-27; internal/harness/ls.go) works on the
 caller's own jobs, from either token: a child sees its jobs, not its

@@ -10,6 +10,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/iodesystems/dun/internal/cmdstats"
+	"github.com/iodesystems/dun/internal/ctl"
 	"github.com/iodesystems/dun/internal/dundpeer"
 	"github.com/iodesystems/dun/internal/textfmt"
 )
@@ -204,16 +205,23 @@ func init() {
 		{"mouse", "[all|cell|off]", "mouse reporting mode (bare shows it) — `cell` if the wheel should scroll the log; click selects, drag copies, shift+drag (iTerm2: option+drag) is the terminal's own selection", mouseSlash},
 		{"resume", "[id]", "switch to another saved session (bare opens the picker)", resumeSlash},
 		{"new", "", "start a fresh session in this workspace", newSlash},
-		{"trace", "[on|off|file]", "record events+scroll to a file for debugging (default: dun-trace.jsonl in the temp dir)", func(m *tuiModel, args []string) tea.Cmd {
+		{"trace", "[on|off|file]", "record events+scroll to a file for debugging (default: trace.jsonl in <temp>/dun-<uid>)", func(m *tuiModel, args []string) tea.Cmd {
 			if len(args) == 0 || args[0] == "on" {
 				// Not the workspace by default: dun writes nothing into a repo
 				// it was not asked to. A path given is the human's choice.
-				path := filepath.Join(os.TempDir(), "dun-trace.jsonl")
+				path := ""
+				if d, err := ctl.TmpDir(); err == nil { // private: no other user's link written through
+					path = filepath.Join(d, "trace.jsonl")
+				}
 				if len(args) >= 2 {
 					path = args[1]
 					if !filepath.IsAbs(path) {
 						path = filepath.Join(m.workspace, path)
 					}
+				}
+				if path == "" {
+					m.append(StErr.Render("trace: <temp>/dun-<uid> refused (not this user's private dir); give a file"))
+					return nil
 				}
 				f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0644)
 				if err != nil {

@@ -14,7 +14,7 @@ import (
 )
 
 // sessionDirsHarness is a session with a session file of a name no other
-// test uses (its isolation tmp is /tmp/dun-<id>), whose Ask is a (none when
+// test uses (its isolation tmp is <temp>/dun-<uid>/<id>), whose Ask is a (none when
 // a is nil).
 func sessionDirsHarness(t *testing.T, a *accessAsker) (*Harness, string) {
 	t.Helper()

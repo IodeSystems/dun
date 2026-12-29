@@ -5,8 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -14,6 +12,7 @@ import (
 	"github.com/iodesystems/dun/internal/textfmt"
 
 	"github.com/iodesystems/agentkit/llm"
+	ctlpkg "github.com/iodesystems/dun/internal/ctl"
 	"github.com/iodesystems/dun/internal/mcpx/argv"
 	"github.com/iodesystems/dun/internal/mcpx/protocol"
 	"github.com/iodesystems/dun/internal/mcpx/render"
@@ -224,7 +223,11 @@ func mcpResult(tool string, res protocol.CallResult) string {
 	if res.Stale {
 		flags = append(flags, "schema changed since it was read; the call ran")
 	}
-	o, err := render.Render(res, render.Options{Tool: tool, OutDir: filepath.Join(os.TempDir(), "dun-mcp")})
+	out, err := ctlpkg.TmpDir("mcp") // <temp>/dun-<uid>/mcp, private
+	if err != nil {
+		return flagLine(append(flags, "render: "+err.Error()))
+	}
+	o, err := render.Render(res, render.Options{Tool: tool, OutDir: out})
 	if err != nil {
 		return flagLine(append(flags, "render: "+err.Error()))
 	}

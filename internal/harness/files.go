@@ -12,6 +12,7 @@ import (
 
 	"github.com/iodesystems/agentkit/agent"
 	"github.com/iodesystems/agentkit/llm"
+	"github.com/iodesystems/dun/internal/ctl"
 	"github.com/iodesystems/dun/internal/mcpserver"
 
 	filetools "github.com/iodesystems/agentkit/files"
@@ -118,7 +119,7 @@ func (h *Harness) fileTools() *filetools.Toolset {
 
 // tmpReaders is a read-only toolset per root (sessionReadDirs), configured
 // like cfg (same caps and prefix). Resolve keeps the path as the model wrote
-// it, so a read's header says /tmp/dun-<id>/job-1.log, not job-1.log. A root
+// it, so a read's header says <isoTmp>/job-1.log, not job-1.log. A root
 // is real (symlinks resolved) and the path is resolved to match: on macOS the
 // temp dir is /var/folders/…, a link to /private/var/folders/…. The whole temp
 // dir is not a root (USER 2026-11-18): another path there asks, as any path
@@ -154,7 +155,7 @@ func (h *Harness) tmpReaders() []*filetools.Toolset {
 // output, harness.json; isotmp.go), the plan dir and the session's jobs dir
 // (dun-jobs/<session>, its N.out files). Read, grep and list open them with no grant and no
 // question: the model was refused the log of a job dun started for it
-// (macOS, /var/folders/…/dun-<id>/job-18.log). A sub-agent gets its
+// (macOS, /var/folders/…/dun-<id>/job-18.log, the isolation tmp then). A sub-agent gets its
 // ancestors' dirs too, so it can read a parent's job log by the path it was
 // passed; a parent's isolation tmp already holds its children's (child-N).
 // Exact dirs, real paths: not another session's, not the whole temp dir.
@@ -183,9 +184,18 @@ func (h *Harness) sessionReadDirs() []string {
 	// the session's job output, N.out (jobsctl.go): made now, as the first
 	// job would, so the reader built with the tool set has it
 	add(h.jobsDir())
+	// An engine before v0.27 wrote job logs to <temp>/dun-jobs/<id>: read
+	// there too when the dir is this user's. Remove after v0.27.x.
+	addLegacy := func(f string) {
+		if d := LegacyJobsDir(f); f != "" && ctl.OwnLegacyDir(d) {
+			add(d)
+		}
+	}
+	addLegacy(h.cfg.SessionFile)
 	for f := parentSessionFile(h.cfg.SessionFile); f != ""; f = parentSessionFile(f) {
 		add(IsoTmpDir(f))
 		add(JobsDir(f))
+		addLegacy(f)
 	}
 	return out
 }

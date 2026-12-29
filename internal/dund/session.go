@@ -118,6 +118,8 @@ type session struct {
 	// engBuild is the running engine's build (SessionSummary.Engine): its
 	// link hello's at attach or adopt, then its ready's. "" when none runs.
 	engBuild string
+	// engCaps are the running engine's Ready.Caps (gatejobs.go); actMu.
+	engCaps []string
 	// clients are what each attached connection said it is (client_state),
 	// by connection; dropped when it detaches, leaves or closes.
 	clients map[*conn]proto.ClientState
@@ -311,6 +313,7 @@ func (s *session) track(ev proto.Event) {
 		if p.Version != "" {
 			s.engBuild = p.Version
 		}
+		s.engCaps = p.Caps // gatejobs.go
 	case *proto.TurnState:
 		s.turnStated = true
 		s.waitingOther = p.Phase == proto.PhaseWaitingOther

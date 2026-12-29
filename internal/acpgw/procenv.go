@@ -14,9 +14,10 @@ import (
 	"os/exec"
 	"path/filepath"
 	"sort"
-	"strconv"
 	"strings"
 	"sync"
+
+	"github.com/iodesystems/dun/internal/ctl"
 )
 
 // strippedEnv are variables an agent never inherits from the gateway:
@@ -88,11 +89,15 @@ func (t *toolsDir) get() string {
 		dir := ""
 		if h := t.home(); h != "" {
 			dir = filepath.Join(h, "bin")
+			if err := os.MkdirAll(dir, 0o700); err != nil {
+				return
+			}
 		} else {
-			dir = filepath.Join(os.TempDir(), "dun-acp-"+strconv.Itoa(os.Getuid()), "bin")
-		}
-		if err := os.MkdirAll(dir, 0o700); err != nil {
-			return
+			d, err := ctl.TmpDir("acp", "bin") // <temp>/dun-<uid>/acp/bin, private
+			if err != nil {
+				return
+			}
+			dir = d
 		}
 		for _, n := range []string{"dunctl", "dun"} { // dun run as dunctl is its ctl client
 			p := filepath.Join(dir, n)
@@ -356,7 +361,11 @@ func (a *Agent) instrFile(r InstructionsRoute, text string) (string, string) {
 	if a.logs != nil && a.logs.home != nil && a.logs.home() != "" {
 		root = filepath.Join(a.logs.home(), "run", "instructions")
 	} else {
-		root = filepath.Join(os.TempDir(), "dun-acp-"+strconv.Itoa(os.Getuid()), "instructions")
+		d, err := ctl.TmpDir("acp", "instructions") // <temp>/dun-<uid>/acp/instructions, private
+		if err != nil {
+			return "", ""
+		}
+		root = d
 	}
 	b := make([]byte, 8)
 	_, _ = randRead(b)

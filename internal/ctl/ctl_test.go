@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -217,8 +218,17 @@ func TestRun_EndToEnd(t *testing.T) {
 }
 
 func TestSockPaths(t *testing.T) {
+	t.Setenv("XDG_RUNTIME_DIR", "/run/user/7")
+	t.Setenv("TMPDIR", "/x")
+	tmpRun := "/x/dun-" + strconv.Itoa(os.Getuid())
 	p := SockPaths("20260101-000000.sub3", "/h")
-	if len(p) != 2 || !strings.HasSuffix(p[0], "dun-20260101-000000/ctl.sock") || p[1] != "/h/run/20260101-000000.sock" {
+	want := []string{
+		"/run/user/7/dun/20260101-000000/ctl.sock",
+		tmpRun + "/20260101-000000/ctl.sock",
+		"/x/dun-20260101-000000/ctl.sock", // pre-v0.27; remove after v0.27.x
+		"/h/run/20260101-000000.sock",
+	}
+	if !slices.Equal(p, want) {
 		t.Errorf("%v", p)
 	}
 }

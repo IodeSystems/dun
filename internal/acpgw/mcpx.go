@@ -31,7 +31,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -86,17 +85,21 @@ func newMCPXHub(store *mcpStore, home func() string, logf func(string, ...any)) 
 }
 
 // socketPaths are where the socket may be: in the home's run/, else (too
-// long a path) in the temp dir.
+// long a path) in this user's socket root (ctl.SockRoot: private).
 func (h *mcpxHub) socketPaths() []string {
 	var out []string
+	var name string
 	if home := h.home(); home != "" {
 		out = append(out, filepath.Join(home, "run", "mcpx.sock"))
 		sum := sha256.Sum256([]byte(home))
-		out = append(out, filepath.Join(os.TempDir(), "dun-acp-"+strconv.Itoa(os.Getuid()), hex.EncodeToString(sum[:6])+".sock"))
+		name = hex.EncodeToString(sum[:6])
 	} else {
 		b := make([]byte, 6)
 		_, _ = randRead(b)
-		out = append(out, filepath.Join(os.TempDir(), "dun-acp-"+strconv.Itoa(os.Getuid()), hex.EncodeToString(b)+".sock"))
+		name = hex.EncodeToString(b)
+	}
+	if d, err := ctl.PrivateDir(ctl.SockRoot(), "acp"); err == nil {
+		out = append(out, filepath.Join(d, name+".sock"))
 	}
 	return out
 }
@@ -725,11 +728,18 @@ func (r *mcpRunner) close() {
 // dundSocket is dund's mcp socket and its owner token, when dund runs:
 // the socket this user's (ctl.CheckSocket) and a token at hand.
 func dundSocket() (string, string, bool) {
-	p := os.Getenv("DUN_MCP_SOCK")
-	if p == "" {
-		p = mcpxcli.DundSocket(os.Getenv)
+	paths := []string{os.Getenv("DUN_MCP_SOCK")}
+	if paths[0] == "" {
+		paths = mcpxcli.DundSockets(os.Getenv)
 	}
-	if ctl.CheckSocket(p) != nil {
+	p := ""
+	for _, q := range paths {
+		if ctl.CheckSocket(q) == nil {
+			p = q
+			break
+		}
+	}
+	if p == "" {
 		return "", "", false
 	}
 	tok := os.Getenv("DUN_MCP_TOKEN")

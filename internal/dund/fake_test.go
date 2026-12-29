@@ -29,6 +29,9 @@ type fakeSpawner struct {
 	// ready is the build its engines' ready event says ("": an engine from
 	// before Ready.Version).
 	ready string
+	// oldTmp: its engines' ready lists no proto.CapPrivateTmp, as an
+	// engine before v0.27 (gatejobs.go).
+	oldTmp atomic.Bool
 	// untilRuns: an until control starts (or, off, ends) a run its engine
 	// says is under way (proto.Until), as a plan owner's does.
 	untilRuns atomic.Bool
@@ -133,7 +136,7 @@ func (f *fakeSpawner) Spawn(workspace string, args []string) (Engine, error) {
 	f.ran[id] = true
 	gate, written := f.gate, f.written
 	f.mu.Unlock()
-	e := &fakeEngine{done: make(chan struct{}), sp: f, resumed: resumed, ready: ready, counted: resumed, gate: gate}
+	e := &fakeEngine{done: make(chan struct{}), sp: f, resumed: resumed, ready: ready, counted: resumed, gate: gate, oldTmp: f.oldTmp.Load()}
 	if f.pidBase > 0 {
 		e.pid = f.pidBase + int(n)
 	}
@@ -191,6 +194,7 @@ type fakeEngine struct {
 	resumed bool   // started with --resume: it replays a history, as dun does
 	echoID  string // set by the toolpair/deliveredmsg cases
 	ready   string // its ready event's Version
+	oldTmp  bool   // its ready lists no proto.CapPrivateTmp
 	counted bool   // in sp.live
 	gate    chan struct{}
 	pid     int        // its process id (pider); 0 none
@@ -214,7 +218,11 @@ func (e *fakeEngine) run(id string) {
 	if e.resumed {
 		e.emit(enc, &proto.History{Items: []proto.HistoryItem{{Kind: "user", Content: "earlier"}}})
 	}
-	e.emit(enc, &proto.Ready{Tools: []string{"exec"}, Version: e.ready})
+	var caps []string
+	if !e.oldTmp {
+		caps = []string{proto.CapPrivateTmp}
+	}
+	e.emit(enc, &proto.Ready{Tools: []string{"exec"}, Version: e.ready, Caps: caps})
 	if e.gate != nil {
 		<-e.gate
 	}

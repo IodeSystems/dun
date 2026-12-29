@@ -501,6 +501,11 @@ type Harness struct {
 	// control is control mode's state (ctl.go): the control socket, the
 	// token, the plan file's last valid text.
 	control controlState
+	// memPlans is an in-memory session's plans root (memPlansRoot).
+	memPlans struct {
+		once sync.Once
+		dir  string
+	}
 	// skill is skill extraction's state (skillextract.go): the root's
 	// episodes, calls by step and stats; skillStreak this agent's own
 	// failure streak.

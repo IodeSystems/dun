@@ -20,6 +20,13 @@ elevation") and docs/decisions.md.
   - Release and rc builds are signed with Carl's trust key: a split key, with passkeys in 1Password, a remote key part and an encrypted half.
   - A client checks the manifest's signature against the key in its own binary, then the channel and version the manifest names, then each file's sha256 and size. Only then does it install anything.
 - **Root runs.** A privileged run on a host (docs/dun-acp.md "A run") needs the system's approval with your passkey or code, then your device's signature over its grant. The desk shows the run's six-character request code beside it and sends it back with the approval; a missing or other code is refused, and the run waits.
+- **Session sockets and saved output are this user's alone.** dun writes nothing it reuses straight into the shared temp dir:
+  - Saved output goes in `<temp>/dun-<uid>/`: a session's dir (its isolation tmp: job logs, clipped output) `<id>/`, and `jobs/`, `plans/`, `bg/`, `mcp/`, `stdin/`, `acp/`, the TUI's dumps.
+  - Sockets go in `$XDG_RUNTIME_DIR/dun/` when that is set (a session's `<id>/ctl.sock`, the gateway's mcpx socket), else in `<temp>/dun-<uid>/`. Only sockets: a tmpfs capped at about 10% of RAM and removed at logout must not hold job output.
+  - Each dir is made 0700 (`ctl.PrivateDir`, the one maker). At each open it must be a dir, not a link, of this uid, with no group or other bits; else it is refused with the reason and never used. A session then has no isolation tmp, and its socket goes in `$DUN_HOME/run/<id>.sock`.
+  - Before v0.27 these were `<temp>/dun-<id>/`, `<temp>/dun-jobs/` and the like, made with MkdirAll in the shared temp dir: another local user who made one first could bind a session's socket and read its tokens, read job output, or have a dump written through a link. Readers of the old paths try them after the new ones, only when the dir is this user's, until v0.27.x is past.
+  - A socket is removed before a bind only when it is this uid's, in a dir of this uid others cannot write, and a connect to it is refused (stale). A server's Close removes only the socket file it made.
+  - A session id is claimed host-wide, by an exclusive Mkdir of its dir in `<temp>/dun-<uid>/`: two processes in any workspaces never share an id, a socket or an isolation tmp.
 - **The person's word.** No model output can approve a proposal, accept an answer, or close one of your asks. Approval is the person's own click or answer, sent by their client.
 
 ## Who enforces a grant

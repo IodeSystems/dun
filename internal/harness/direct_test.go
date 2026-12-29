@@ -12,6 +12,7 @@ import (
 
 	"github.com/iodesystems/agentkit/llm"
 	"github.com/iodesystems/agentkit/mcpmgr"
+	"github.com/iodesystems/dun/internal/ctl"
 	"github.com/iodesystems/dun/internal/mcpserver"
 )
 
@@ -24,7 +25,8 @@ func toolsHash(t *testing.T, h *Harness) string {
 		t.Fatal(err)
 	}
 	s := strings.ReplaceAll(string(b), h.cfg.Workspace, "<ws>")
-	s = strings.ReplaceAll(s, os.TempDir(), "<tmp>") // bash's jobs dir
+	s = strings.ReplaceAll(s, ctl.TmpRoot(), "<tmproot>") // bash's jobs dir
+	s = strings.ReplaceAll(s, os.TempDir(), "<tmp>")
 	sum := sha256.Sum256([]byte(s))
 	return hex.EncodeToString(sum[:])
 }
@@ -34,8 +36,9 @@ func toolsHash(t *testing.T, h *Harness) string {
 // sentence, bash's heartbeat (2026-12-01), outline's grep clause and bash's
 // jobs dir named from the temp dir, not /tmp (2026-12-07: macOS's is
 // /var/folders/…/T), and the built-in interactivity tool signal_state
-// (signal.go) in the list.
-const toolsGolden = "85c942ac8ae93d3bc5faa1ad77213f3c0f5881aa3cc92e78c22bcf651287e530"
+// (signal.go) in the list, and the jobs dir in the private temp root
+// (<temp>/dun-<uid>/jobs, 2026-12-29).
+const toolsGolden = "2a133bf913ceb59f245ea27a5cfce5c2b623d23b70b4fd4726f28423364c65b3"
 
 // With no direct server the tool list is what it was, byte for byte.
 func TestDirect_NoDirectUnchanged(t *testing.T) {
@@ -136,7 +139,7 @@ func TestDirectModeBuiltInBareNames(t *testing.T) {
 	testHome(t)
 	testUserHome(t)
 	ws := t.TempDir()
-	sess := filepath.Join(t.TempDir(), "sess-"+strings.ReplaceAll(t.Name(), "/", "_")+".jsonl")
+	sess := uniqueSessionFile(t.TempDir()) // a test may hold two harnesses
 	hits := filepath.Join(t.TempDir(), "hits.json")
 	cmd, _ := fakeBin(t, "raglit", "raglit", fakeHitsEnv+"="+hits)
 	cfg := Config{Workspace: ws, SessionFile: sess, Client: &scriptRunner{},

@@ -18,8 +18,6 @@ package dundcli
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -38,6 +36,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/iodesystems/dun/internal/ctl"
 	"github.com/iodesystems/dun/internal/dunconfig"
 	"github.com/iodesystems/dun/internal/dund"
 	"github.com/iodesystems/dun/internal/dundpeer"
@@ -61,43 +60,37 @@ func Main(args []string) int {
 	return 0
 }
 
-// maxSocketPath is the longest unix socket path bind accepts: sun_path less
-// its NUL — 108 bytes on Linux, 104 on macOS and the BSDs.
-func maxSocketPath() int {
-	if runtime.GOOS == "linux" {
-		return 107
-	}
-	return 103
-}
+// maxSocketPath is the longest unix socket path bind accepts
+// (ctl.MaxHomeSock).
+func maxSocketPath() int { return ctl.MaxHomeSock() }
 
-// Socket is the service's socket for a DUN_HOME: <home>/dund.sock, unless
-// that is longer than a unix socket path may be (maxSocketPath) — then a
-// name derived from home in $XDG_RUNTIME_DIR (per user, 0700), else the temp
-// dir.
+// Socket is the service's socket for a DUN_HOME, as a client finds it
+// (SocketFile).
 func Socket(home string) string { return SocketFile(home, "dund") }
 
-// MCPSocket is dund's mcp socket (docs/mcpx-protocol.md): $DUN_MCP_SOCK,
-// else SocketFile(home, "mcp").
+// MCPSocket is dund's mcp socket (docs/mcpx-protocol.md) where dund binds
+// it: $DUN_MCP_SOCK, else ctl.HomeSocket(home, "mcp").
 func MCPSocket(home string) string {
 	if p := os.Getenv("DUN_MCP_SOCK"); p != "" {
 		return p
 	}
-	return SocketFile(home, "mcp")
+	return ctl.HomeSocket(home, "mcp")
 }
 
-// SocketFile is Socket for any of DUN_HOME's sockets: <home>/<name>.sock, or
-// <name>-<hash of home>.sock in the runtime dir when that is too long.
+// SocketFile is where a client finds one of DUN_HOME's sockets: the first
+// of ctl.HomeSocketPaths that is this user's socket (ctl.CheckSocket),
+// else the first. <home>/<name>.sock, or for a long home
+// <name>-<hash of home>.sock in $XDG_RUNTIME_DIR, else in <temp>/dun-<uid>;
+// a server before v0.27 bound that one in the shared temp dir (remove after
+// v0.27.x). The server binds ctl.HomeSocket.
 func SocketFile(home, name string) string {
-	p := filepath.Join(home, name+".sock")
-	if len(p) <= maxSocketPath() {
-		return p
+	paths := ctl.HomeSocketPaths(home, name)
+	for _, p := range paths {
+		if ctl.CheckSocket(p) == nil {
+			return p
+		}
 	}
-	dir := os.Getenv("XDG_RUNTIME_DIR")
-	if dir == "" {
-		dir = os.TempDir()
-	}
-	sum := sha256.Sum256([]byte(home))
-	return filepath.Join(dir, name+"-"+hex.EncodeToString(sum[:6])+".sock")
+	return paths[0]
 }
 
 // loader holds the flags every command shares.
@@ -123,6 +116,15 @@ func (l *loader) socket() string {
 	}
 	return Socket(l.home)
 }
+
+// bindSocket is where serve binds: --socket, else ctl.HomeSocket.
+func (l *loader) bindSocket() string {
+	if l.sock != "" {
+		return l.sock
+	}
+	return ctl.HomeSocket(l.home, "dund")
+}
+
 func (l *loader) pidfile() string { return filepath.Join(l.home, "dund.pid") }
 
 func newRoot() *cobra.Command {
@@ -249,7 +251,7 @@ func serve(ctx context.Context, l *loader, bin, httpAddr string) error {
 	if err := os.MkdirAll(l.home, 0o700); err != nil {
 		return err
 	}
-	if err := claimPidfile(l.pidfile(), l.socket()); err != nil {
+	if err := claimPidfile(l.pidfile(), l.bindSocket()); err != nil {
 		return err
 	}
 	defer releasePidfile(l.pidfile())
@@ -263,7 +265,10 @@ func serve(ctx context.Context, l *loader, bin, httpAddr string) error {
 	if err != nil {
 		return err
 	}
-	sock := l.socket()
+	sock := l.bindSocket()
+	if err := ctl.MkHomeSocketDir(sock); err != nil {
+		return fmt.Errorf("socket dir: %w", err)
+	}
 	// Past the kernel's limit bind fails with "invalid argument", which
 	// names nothing.
 	if n := maxSocketPath(); len(sock) > n {

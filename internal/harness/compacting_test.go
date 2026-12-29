@@ -3,6 +3,7 @@ package harness
 import (
 	"context"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -175,7 +176,7 @@ func startFolding(t *testing.T, r *modeRunner) (*Harness, *[]string) {
 	testHome(t)
 	dir := t.TempDir()
 	cfg := Config{Workspace: dir, Servers: []mcpserver.Server{}, Client: r, Exec: &HostShell{Dir: dir},
-		SessionFile: filepath.Join(dir, "20261120-120000.jsonl")}
+		SessionFile: filepath.Join(dir, fmt.Sprintf("20261120-%06d.jsonl", sessionSeq.Add(1)))} // its own id: the test holds several
 	h, err := Start(context.Background(), cfg)
 	if err != nil {
 		t.Fatal(err)

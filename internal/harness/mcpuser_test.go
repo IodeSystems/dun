@@ -37,7 +37,8 @@ func TestMain(m *testing.M) {
 		return
 	}
 	// A temp dir of this process alone: the isolation tmp and the control
-	// socket are <TMPDIR>/dun-<session id>/, and test session ids repeat
+	// socket are in <TMPDIR>/dun-<uid>/<session id>/ with no
+	// $XDG_RUNTIME_DIR (ctl.SessionDir, ctl.SockDir), and test session ids repeat
 	// ("s"), so concurrent runs in other worktrees would take over each
 	// other's sockets. /tmp when TMPDIR would push the socket path past the
 	// 104-byte unix limit.
@@ -50,6 +51,7 @@ func TestMain(m *testing.M) {
 		panic(err)
 	}
 	os.Setenv("TMPDIR", home)
+	os.Unsetenv("XDG_RUNTIME_DIR")
 	os.Setenv("DUN_HOME", home)
 	// HOME too: a parallel test cannot t.Setenv one of its own, and the
 	// shells and servers it starts must not reach the user's

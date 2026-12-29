@@ -4,9 +4,9 @@ package acpgw
 // of images a session's tools wrote (docs/dun-acp.md, "Images"). Only an
 // image is served (its bytes say so: PNG, JPEG, GIF, WebP, …, or an SVG
 // by its name and its <svg>), at most maxImage, from a session root or
-// from where dun's tools put their output: dun's isolation tmps
-// ($TMPDIR/dun-*, where mcp.call writes a screenshot) and $DUN_HOME's
-// mcp-out and images.
+// from where dun's tools put their output: dun's isolation tmps (in this
+// user's run dirs, ctl.RunDirs, where mcp.call writes a screenshot; before
+// v0.27 $TMPDIR/dun-*) and $DUN_HOME's mcp-out and images.
 
 import (
 	"bytes"
@@ -16,6 +16,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/iodesystems/dun/internal/ctl"
 )
 
 // maxImage bounds an image the desk previews.
@@ -23,8 +25,9 @@ const maxImage = 20 << 20
 
 // Where dun's tools write images, besides the session roots; vars for tests.
 var (
-	imageTmp  = os.TempDir
-	imageHome = dunHomeDir
+	imageTmp     = os.TempDir
+	imageHome    = dunHomeDir
+	imageRunDirs = ctl.RunDirs
 )
 
 // dunHomeDir is $DUN_HOME, else ~/.dun.
@@ -42,6 +45,7 @@ func dunHomeDir() string {
 // mcp-out and images, and in the temp dir its dun-* directories only.
 func confineImage(p string, roots []string) (string, error) {
 	extra := append([]string{}, roots...)
+	extra = append(extra, imageRunDirs()...)
 	if h := imageHome(); h != "" {
 		extra = append(extra, filepath.Join(h, "mcp-out"), filepath.Join(h, "images"))
 	}

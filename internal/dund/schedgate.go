@@ -63,6 +63,7 @@ type gateIsolation struct {
 	image   string // the docker image (docker only)
 	network bool   // docker: egress allowed, as the session was started
 	mounts  []mcpserver.MountSpec
+	jobsDir string // docker: the jobs dir its engine reads, mounted (gateJobsDir)
 }
 
 // isolation is where this session's own commands run.
@@ -157,7 +158,7 @@ func dockerGate(iso gateIsolation, sessionFile, cmd string, timeout time.Duratio
 		Network:     iso.network,
 		ExtraMounts: iso.mounts,
 		TmpDir:      harness.MkIsoTmp(sessionFile),
-		JobsDir:     harness.JobsDir(sessionFile),
+		JobsDir:     iso.jobsDir,
 	}
 	var buf capBuf
 	buf.max = gateOutMax
@@ -218,17 +219,20 @@ func (s *Service) runGate(e schedEntry, timeout time.Duration) gateResult {
 		return gateResult{run: proto.GateRun{At: time.Now(), Exit: -1, First: err.Error()}}
 	}
 	sessionFile := harness.SessionFile(ses.workspace, ses.id)
+	jobs, jobsErr := gateJobsDir(ses.privateTmp(), sessionFile)
 	var out string
 	var run proto.GateRun
 	if e.GateBy == gateByModel {
-		out, run = gateRunner(ses.isolation(), sessionFile, e.Gate, timeout)
+		iso := ses.isolation()
+		iso.jobsDir = jobs
+		out, run = gateRunner(iso, sessionFile, e.Gate, timeout)
 	} else {
 		out, run = execGate(e.Gate, ses.workspace, timeout)
 	}
 	run.At = time.Now()
 	r := gateResult{run: run}
 	if run.Passed() {
-		r.block = gateBlock(e, out, sessionFile)
+		r.block = gateBlock(e, out, jobs, jobsErr)
 	}
 	return r
 }
@@ -255,16 +259,15 @@ func execGate(cmd, dir string, timeout time.Duration) (string, proto.GateRun) {
 
 // gateBlock is the gate's output as the firing carries it: whole when it
 // fits execInlineMax, else clipped as exec clips, the whole saved as
-// gate-<loop>-<run>.out in the session's jobs dir, which the model reads
-// with no grant.
-func gateBlock(e schedEntry, out, sessionFile string) string {
+// gate-<loop>-<run>.out in dir, the jobs dir the session's engine reads
+// with no grant (gateJobsDir). dirErr, when dir is "", says why it was not
+// saved, under the block.
+func gateBlock(e schedEntry, out, dir string, dirErr error) string {
 	run := e.Iteration + 1
+	unsaved := false
 	spill := func(command, output string) string {
-		if sessionFile == "" {
-			return ""
-		}
-		dir := harness.JobsDir(sessionFile)
-		if os.MkdirAll(dir, 0o700) != nil {
+		if dir == "" {
+			unsaved = true
 			return ""
 		}
 		p := filepath.Join(dir, fmt.Sprintf("gate-%d-%d.out", e.ID, run))
@@ -281,7 +284,11 @@ func gateBlock(e schedEntry, out, sessionFile string) string {
 	}
 	content := "$ " + e.Gate + "\n" + body
 	fence := strings.Repeat("`", max(3, longestRun(content, '`')+1))
-	return "Gate output (exit 0):\n" + fence + "\n" + content + "\n" + fence
+	block := "Gate output (exit 0):\n" + fence + "\n" + content + "\n" + fence
+	if unsaved && dirErr != nil {
+		block += "\nThe whole output was not saved: " + dirErr.Error()
+	}
+	return block
 }
 
 // pruneGates keeps loop id's newest gateKeep spilled outputs in dir.

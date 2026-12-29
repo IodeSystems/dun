@@ -103,3 +103,10 @@ func testSessionFile(t testing.TB, dir string) string {
 	}
 	return filepath.Join(dir, fmt.Sprintf("s%d-%d.jsonl", os.Getpid(), sessionSeq.Add(1)))
 }
+
+// uniqueSessionFile is a session file in dir with an id of its own, serial
+// or parallel: for a test that holds two harnesses at once (ctl.Listen
+// leaves a live socket alone, so two of one id cannot both open theirs).
+func uniqueSessionFile(dir string) string {
+	return filepath.Join(dir, fmt.Sprintf("s%d-%d.jsonl", os.Getpid(), sessionSeq.Add(1)))
+}

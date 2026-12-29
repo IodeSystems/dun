@@ -14749,3 +14749,59 @@ build found the approval forgeable and the file racing the card):
 - **Two kinds of item:** `meeting` (its items' addresses) and
   `investigation` (done only with a report on it).
 
+## Session ids are claimed host-wide; dun's temp dirs are private (2026-12-29)
+
+Found by review. Ids are the time to the second. NewSessionFile (a
+standalone dun) checked O_EXCL in its own workspace only, so a dun in
+workspace B and a dund spawn in A in the same second got the same id and
+one `/tmp/dun-<id>/`. ctl.Listen removed the first session's "stale"
+ctl.sock and bound its own; its Close later deleted it. And `/tmp` is
+shared: MkdirAll took a `/tmp/dun-<id>` another user made first, who could
+then bind the socket and read the tokens sent to it. `dun-jobs`,
+`dun-plans`, `dun-bg`, `dun-mcp`, `dun-stdin-*`, `dun-acp-<uid>`, the
+TUI's dumps and a long home's dund and mcp sockets were the same class.
+
+- **One id maker:** `harness.NewSessionID`, for NewSessionFile and dund's
+  newOwnerFile. The claim is an exclusive Mkdir of the session's dir in
+  `<temp>/dun-<uid>`, then O_EXCL on the transcript; a taken id gets the
+  next `-N`. The id's shape is unchanged (`20060102-150405[-N]`), so old
+  ids, links and the address grammar still parse. Device-made ids are
+  random and keep their own maker (proto.NewDeviceSessionID).
+- **One maker of private dirs:** `ctl.PrivateDir` (and `ctl.TmpDir` over
+  it). Each dir is made 0700 and checked at every open: a dir, not a
+  link, this uid's, no group or other bits; refused with the reason
+  otherwise (`internal/ctl/rundir.go`).
+- **Two roots.** `<temp>/dun-<uid>` holds what dun saves: the session dir
+  (isolation tmp), `jobs/`, `plans/`, `bg/`, `mcp/`, `stdin/`, `acp/`,
+  the TUI's dumps. `$XDG_RUNTIME_DIR/dun` (else the same temp root) holds
+  sockets only: a session's `<id>/ctl.sock`, the gateway's mcpx socket.
+  Why (the coordinator, 2026-12-29): `$XDG_RUNTIME_DIR` is a tmpfs capped
+  at about 10% of RAM and removed at logout; on a box with lingering off,
+  a logout would lose a job's output mid-run. A socket is small, and its
+  loss at logout is harmless. Under `--docker` the socket's dir is
+  mounted read-only at its own path beside the isolation tmp.
+- **A long home's sockets** (dund's, its mcp socket): `<name>-<hash>.sock`
+  in `$XDG_RUNTIME_DIR` as before, else in `<temp>/dun-<uid>` (was the
+  shared temp dir). One rule, `ctl.HomeSocket`, for dundcli, the gateway
+  and mcpx's lookup, which had three copies with two length limits.
+- **Listen never takes a socket it did not make:** removed only when it is
+  this uid's socket, in a dir of this uid others cannot write, and a
+  connect is refused. Close removes the path only while it is its own
+  socket (same inode).
+- **Upgrade:** readers try the new path, then the pre-v0.27 one, for one
+  release; each is marked "Remove after v0.27.x". A session's socket
+  (`<temp>/dun-<id>/ctl.sock`, `ctl.SockPaths`), a long home's dund and
+  mcp sockets in the temp dir (`ctl.HomeSocketPaths`), and a session's
+  `<temp>/dun-jobs/<id>` (read only when this user's: `ctl.OwnLegacyDir`).
+- **dund writes to the dir its engine reads.** A beta dund re-execs onto a
+  new build while older engines stay up (one on dev.829, 2026-12-29), so a
+  gate's spilled output follows the engine: the private jobs dir when its
+  link hello or ready lists `private-tmp` (`proto.CapPrivateTmp`), else
+  `<temp>/dun-jobs/<id>` when that dir is this user's; else the output is
+  not saved and the block says why. Never a shared dir another user made.
+  Remove after v0.27.x.
+  The gateway still serves images from `$TMPDIR/dun-*`. The in-memory
+  plans and bg dirs, the stdin FIFOs, the gateway's own dirs and the
+  TUI's dumps have no reader in another process: no old path.
+- **Not changed:** dunhome's test home (`<temp>/dun-test-home-<pid>`, a
+  test binary's only); MkdirTemp dirs (exclusive and random already).

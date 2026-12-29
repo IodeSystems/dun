@@ -83,8 +83,11 @@ these, never from what they themselves sent.
   agent, and restart on the next command or subscribe. The same conversation
   resumes, so nothing is lost.
 - Socket path limit is 107 bytes (per OS). A long `$DUN_HOME` puts the socket in
-  `$XDG_RUNTIME_DIR/dund-<hash>.sock`; `--socket` overrides; a path still too
-  long fails with a clear error.
+  `$XDG_RUNTIME_DIR/dund-<hash>.sock`, else `<temp>/dun-<uid>/dund-<hash>.sock`
+  (private, 0700; `ctl.HomeSocket`). Before v0.27 the second was in the
+  shared temp dir; clients try it after, until v0.27.x is past
+  (`ctl.HomeSocketPaths`). `--socket` overrides; a path still too long fails
+  with a clear error.
 - dund re-execs into a new build; running engines are adopted by the next
   dund and keep working through it (`engine-adoption.md`). Engines that
   cannot be adopted (an older build's stdio engines) are waited for as below.

@@ -822,6 +822,10 @@ type Ready struct {
 	// Startup is how long the engine took from its process start to this
 	// event, by phase. A client says it when it is long (> 3s).
 	Startup *Timing `json:"startup,omitempty"`
+	// Caps are what this engine does that an older one does not
+	// (CapPrivateTmp); the link hello lists the same. An older engine
+	// lists none.
+	Caps []string `json:"caps,omitempty"`
 	// hosts_agents went in 6g: no engine of this build wrote it since 6f;
 	// a dund of v0.26.x read it to route a hosted child's commands.
 }

@@ -2694,8 +2694,9 @@ showed only as text; "image previews". `desk/src/images/`:
   relay's tunnel. It serves an image only (sniffed; an SVG by its name and
   `<svg>`), at most 20 MiB (413 with `X-Size`), with `nosniff` and a
   sandboxing CSP, from a session root or from where dun's tools write:
-  `$TMPDIR/dun-*` (a session's isolation tmp, where mcp.call puts a
-  screenshot) and `$DUN_HOME/mcp-out` and `images`. Anything else is 403.
+  dun's private roots (`ctl.RunDirs`: a session's isolation tmp, where mcp.call
+  puts a screenshot), `$TMPDIR/dun-*` (before v0.27) and
+  `$DUN_HOME/mcp-out` and `images`. Anything else is 403.
 - **Thumbnails** (`Thumb.tsx`, `ImageStrip.tsx`): one image in a card or
   message is bounded (360×240, the tile's width on a phone), aspect kept.
   Two or more are a **grid** of equal 4:3 cells, each cover-cropped (the
@@ -6275,7 +6276,10 @@ it differs:
 ### The mcpx socket
 
 - **Where.** `<home>/run/mcpx.sock`; if that path is too long for a
-  socket, `$TMPDIR/dun-acp-<uid>/<hash>.sock`. It speaks the mcpx
+  socket, `<socket root>/acp/<hash>.sock` (`ctl.SockRoot`:
+  `$XDG_RUNTIME_DIR/dun`, else `$TMPDIR/dun-<uid>`; private, 0700). Its
+  instructions files and bin links with no home go in
+  `$TMPDIR/dun-<uid>/acp/`. It speaks the mcpx
   protocol (`internal/mcpx/serve`, the methods `mcp.servers`,
   `mcp.tools`, `mcp.bindings` and `mcp.call`) over dun's ctl envelope.
 - **Who may call.** Only this uid (`SO_PEERCRED`), and only with a token

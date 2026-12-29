@@ -18,7 +18,8 @@ import (
 )
 
 // The session's control socket (docs/sessions.md "Control socket"): the
-// root opens it at <isoTmp>/ctl.sock (else $DUN_HOME/run/<sid>.sock), and
+// root opens it at <SockRoot>/<sid>/ctl.sock ($XDG_RUNTIME_DIR/dun, else
+// the isolation tmp; else $DUN_HOME/run/<sid>.sock), and
 // every harness of the process, the root and its children, has a token on
 // it. The parent's token may change the plan and run sub-agents; a child's
 // may only ask (v1: no plan changes, no grandchildren).
@@ -36,6 +37,10 @@ type controlState struct {
 	// ownDir is an in-memory session's socket dir (ctlPaths), removed at
 	// Close: the socket, the dunctl link and the mcpx lib are in it.
 	ownDir string
+	// sockDir is the root's socket dir when it is not the isolation tmp
+	// ($XDG_RUNTIME_DIR/dun/<id>), removed at Close when empty; mounted
+	// into a container (DockerExec.SockDir).
+	sockDir string
 	// listChanged coalesces this harness's servers' tools/list_changed (coalesce.go).
 	listChanged coalescer
 	// announcing is the mCPAnnounce runs in flight: they write the lib
@@ -195,20 +200,34 @@ func (h *Harness) close() {
 	if h.control.ownDir != "" {
 		_ = os.RemoveAll(h.control.ownDir)
 	}
+	if h.control.sockDir != "" {
+		_ = os.Remove(h.control.sockDir) // empty once its socket is gone
+	}
 }
 
 // ctlPaths are where the root's socket may go, in order.
 func (h *Harness) ctlPaths() []string {
 	var out []string
-	if t := h.isoTmp(); t != "" {
-		out = append(out, filepath.Join(t, "ctl.sock"))
+	if id := h.SessionID(); h.cfg.SessionFile != "" && id != "" {
+		// <SockRoot>/<id>/ctl.sock: $XDG_RUNTIME_DIR/dun/<id>, else the
+		// isolation tmp (ctl rundir.go).
+		if d, err := ctl.MkSockDir(id); err == nil {
+			out = append(out, filepath.Join(d, ctl.SockName))
+			if d != IsoTmpDir(h.cfg.SessionFile) {
+				h.control.sockDir = d
+			}
+		} else {
+			log.Printf("dun: the control socket is not in its private dir: %v", err)
+		}
 	}
 	if id := h.SessionID(); id != "" {
 		out = append(out, filepath.Join(DunHome(), "run", id+".sock"))
 	}
-	// An in-memory session: a dir of its own.
+	// An in-memory session: a dir of its own, in the private temp root.
 	if len(out) == 0 {
-		if d, err := os.MkdirTemp("", "dun-ctl-"); err == nil {
+		if root, err := ctl.TmpDir(); err != nil {
+			log.Printf("dun: no control socket dir: %v", err)
+		} else if d, err := os.MkdirTemp(root, "ctl-"); err == nil {
 			out = append(out, filepath.Join(d, "ctl.sock"))
 			h.control.ownDir = d
 		}
