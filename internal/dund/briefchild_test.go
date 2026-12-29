@@ -219,9 +219,10 @@ func TestBriefChild_RootBudgetTripsOnItsChildren(t *testing.T) {
 	if !strings.Contains(r.Error, "budget is spent by its tree") {
 		t.Fatalf("a spawn under the spent budget: %+v", r)
 	}
-	if !slices.ContainsFunc(svc.asks.All(), func(x plansvc.Rec) bool { return x.Session == root.id && x.Step == proto.BudgetStep }) {
-		t.Fatal("no budget ask to the person")
-	}
+	// The pause is set first; the budget ask to the person is recorded after it.
+	testwait.Until(t, "the budget ask to the person", 0, func() bool {
+		return slices.ContainsFunc(svc.asks.All(), func(x plansvc.Rec) bool { return x.Session == root.id && x.Step == proto.BudgetStep })
+	})
 	// The person raises /budget cost: the pause ends and its ask goes.
 	if err := svc.Send(alice, root.id, proto.NewCommand("", &proto.User{Content: "spend 0.01 budget 1"})); err != nil {
 		t.Fatal(err)
