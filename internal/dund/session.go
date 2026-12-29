@@ -153,6 +153,12 @@ type session struct {
 	spend              plansvc.Budget
 	act                plansvc.Activity
 	flushing, tripping bool
+	// report is a waking peer message's (a child's settle report) unread
+	// state, apart from act: written and no turn has read it (its
+	// UserPending, by the same Wrote and Work). The tree-settled check
+	// reads it (settleIdle); the queue's idle rule never does (Carl
+	// 2026-12-29: "The slots are the queue processor, not resource locks").
+	report plansvc.Activity
 
 	inTurn bool
 	asking bool
@@ -279,6 +285,13 @@ type session struct {
 	settleArmed, settlePoke atomic.Bool
 }
 
+// work notes a turn beginning or ending, for the queue's idle rule (act)
+// and an unread report (report). Called with actMu held.
+func (s *session) work(working bool) {
+	s.act.Work(working)
+	s.report.Work(working)
+}
+
 // track notes what an event says the engine is doing.
 func (s *session) track(ev proto.Event) {
 	s.actMu.Lock()
@@ -294,7 +307,7 @@ func (s *session) track(ev proto.Event) {
 		s.turnStated = true
 		s.waitingOther = p.Phase == proto.PhaseWaitingOther
 		s.inTurn = p.Phase != proto.PhaseIdle && !s.waitingOther
-		s.act.Work(s.inTurn)
+		s.work(s.inTurn)
 		s.notes = p.NotesWaiting
 		s.netSince = 0
 		if p.NetWait != nil {
@@ -310,7 +323,7 @@ func (s *session) track(ev proto.Event) {
 		if !s.turnStated { // fallback: an engine without turn_state
 			s.inTurn = true
 		}
-		s.act.Work(true)
+		s.work(true)
 	case *proto.Until:
 		s.act.Until(p.Running, p.Paused)
 	case *proto.Spend:
@@ -335,7 +348,7 @@ func (s *session) track(ev proto.Event) {
 		if d, ok := p.(*proto.Done); ok {
 			s.noteSettle(d) // a brief's child's turn end: its report to its spawner
 		}
-		s.act.Work(false)
+		s.work(false)
 		// A question the turn asked ends with it, however it ended (an
 		// interrupted ask_user sends no answered), as the clients take it.
 		if !s.turnStated { // fallback: an engine without turn_state
@@ -410,6 +423,7 @@ func (s *session) track(ev proto.Event) {
 			s.waitingOther = false
 			s.calls = nil
 			s.act.Reset()
+			s.report.Reset()
 		}
 	}
 	if s.inQueue() {
@@ -1279,19 +1293,20 @@ func (s *session) write(c proto.Command) error {
 		return err
 	}
 	_, user := c.Payload.(*proto.User)
-	// A waking peer message (a child's settle report) starts a turn as a
-	// user message does: unread until a turn reads it (plansvc.Activity),
-	// so neither the queue's idle rule nor the tree-settled check takes
-	// the session for idle meanwhile.
-	pending := user
-	if m, ok := c.Payload.(*proto.PeerMsg); ok && m.Wake {
-		pending = true
+	// A waking peer message (a child's settle report) is unread until a
+	// turn reads it: for the tree-settled check only (report). A user
+	// message counts in the queue's idle rule too (act).
+	m, _ := c.Payload.(*proto.PeerMsg)
+	pending := user || m != nil && m.Wake
+	act := &s.act
+	if !user {
+		act = &s.report
 	}
 	armed := false
 	if pending {
 		// Before the write: the engine's turn may begin before it returns.
 		s.actMu.Lock()
-		s.act.Wrote(true)
+		act.Wrote(true)
 		s.actMu.Unlock()
 		if s.clientOwned {
 			armed = s.settleArmed.Swap(true) // a tree_settled is owed after this work (clientrun.go)
@@ -1300,7 +1315,7 @@ func (s *session) write(c proto.Command) error {
 	if _, err := s.eng.Stdin().Write(append(b, '\n')); err != nil {
 		if pending {
 			s.actMu.Lock()
-			s.act.Wrote(false)
+			act.Wrote(false)
 			s.actMu.Unlock()
 			if s.clientOwned && !armed {
 				s.settleArmed.Store(false)

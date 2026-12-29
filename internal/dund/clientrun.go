@@ -428,15 +428,16 @@ func (s *Service) treeIdle(root *session) bool {
 }
 
 // settleIdle is the queue's idle rule (plansvc.Activity.Idle: no turn,
-// question, job or child of an older engine; no message written and
-// unread; nothing queued for it or being sent; no /until run), and no
-// settle report of its on the way to its spawner. A session paused (its
-// budget, Stop all) waits on the person: what it has queued does not hold
-// the tree.
+// question, job or child of an older engine; no user message written and
+// unread; nothing queued for it or being sent; no /until run), no waking
+// report written and unread (report), and no settle report of its on the
+// way to its spawner. A session paused (its budget, Stop all) waits on the
+// person: what it has queued does not hold the tree. The queue never reads
+// it: an unread report holds no slot.
 func (x *session) settleIdle() bool {
 	x.actMu.Lock()
 	defer x.actMu.Unlock()
-	if x.reporting > 0 {
+	if x.reporting > 0 || x.report.UserPending {
 		return false
 	}
 	paused := x.spend.Paused != ""

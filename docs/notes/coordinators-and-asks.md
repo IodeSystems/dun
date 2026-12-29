@@ -611,7 +611,8 @@ makes the event printer the only one first, then moves its feed.
    out of the list); one tree-settled check and its `tree_settled` event,
    no timer; a Create from inside a session is its spawn; hello's
    `caps: [client_run]`. The one starter is in dundcli (dundcli.Dial),
-   waiting on readiness, not a poll.
+   waiting on readiness, not a poll. Fixed 2026-12-29: an unread report holds the tree,
+   never a slot (the queue's idle rule as before; "The queue as workers").
 3. and 4. **The feed moves to dund**: `dun -p` starts dund with the one
    starter, follows the session's events through mcpserve's follower
    (shared, not a third), and feeds the same printer; what A lists moves
@@ -635,6 +636,49 @@ tree saves a workspace-keyed server's process, not structure's. After 6c a
 brief's child is ~30 MB private, ~44 MB PSS (engine and structure;
 inc6-ischild.md "After 6c"). The poly-lsp proxy (15.9 MB private, 26.5 MB
 PSS a session) went with poly-lsp-mcp (2026-12-28).
+
+### The queue as workers (proposed, Carl 2026-12-29)
+
+Carl: "The slots are the queue processor, not resource locks." Replaces
+the owner slots (plansvc.Queue's held owners, the yield rule, YieldIdle)
+and increment 2's "a waking message holds the slot".
+
+1. **Items, not sessions.** dund's queue holds work items: a wake for a
+   session (peer message, settle report, step report, plan notice, a
+   schedule's firing, the engine's own wake). A worker is a turn: taken
+   when dund hands an item to an engine, given back at that turn's end.
+2. **Caps per turn:** plans.running over all, agents.max per spawner, one
+   turn per folder (worktree and brief children exempt, as today).
+3. **Engines outlive workers.** An idle engine stays up with none; dund
+   never stops an engine for a worker. The idle reaper stays. A queued
+   item starts the engine when none runs.
+4. **Exactly once.** The item stays at the queue's head until the engine's
+   `turn` event for it (the ack); an engine gone before the ack gets it
+   again on the next engine. In the registry, as queued commands are now.
+5. **The engine's own turns ask first.** A queued session's engine runs
+   under a worker hold (today's upgrade hold, `mayWake`): a job's end, an
+   `/until` run, an escalated aside go into the conversation and the
+   engine sends `wake_held`; dund queues a wake item and grants it with a
+   pass when a worker frees. Exempt: the person's message and answer
+   (past the queue, as today), and a turn already running.
+6. **tree_settled** is its own check: no turn and no item queued in the
+   tree, no report in flight. The queue never reads it.
+7. **Stop all / StopTree** drops the tree's items and marks it stopped;
+   nothing re-queues it.
+
+**Call sites.** plansvc/queue.go (Queue, decide, Held, Wait, Kick,
+Activity.Idle, YieldIdle, NoYieldWait; owners_test.go); dund planslots.go
+(planGate, flushQueued, ownerNow, StartOwner, StopOwner, planHeld,
+planLoad, Tell, sendNotices, initPlans); session.go (send, write, track's
+planPoke, exited, the registry's queued); peer.go deliver; briefchild.go
+settleReport; schedule.go deliverScheduled; stoptree.go markStopped;
+upgrade.go (the hold, WakeHeld's wake after a restart); clientrun.go
+settleIdle; cmd/dun engine.go (mayWake, setWakeHold, holdWakes),
+until.go, peers.go (the pass); proto UpgradeHold (a worker hold beside
+the upgrade's); docs/sessions.md "The queue", sessions-and-dund.md.
+
+**Size:** over 400 lines (queue rewrite and its tests, the engine's
+hold, dund's delivery path). Waits for Carl's go before building.
 
 ### Open items from the review
 

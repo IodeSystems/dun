@@ -14514,3 +14514,21 @@ rules.
 - **Capability, not version:** hello's `caps` lists `client_run`.
 - **The test binary has no /proc by default** (`procRoot`): run from an
   agent's shell, every Create would read as that session's.
+
+## An unread report holds no slot (Carl 2026-12-29)
+
+Carl: "The slots are the queue processor, not resource locks." Increment 2
+counted a waking peer message as unread for the queue's idle rule: an owner
+sent a report kept its slot until a turn read it, and every slot could go
+to owners waiting on reports while the session that writes or reads them
+waits for one.
+
+- **The queue's idle rule is as before increment 2:** a user message unread
+  counts; a waking peer message does not. Supersedes increment 2's "an
+  owner sent a report keeps its slot until it reads it".
+- **tree_settled keeps it** in its own predicate (`settleIdle`); the queue
+  never reads it.
+- **No yield, resend or timer added.** A report an engine had not begun to
+  read when a yield stopped it is lost, as before increment 2. The full
+  worker queue is proposed (docs/notes/coordinators-and-asks.md) and waits
+  for Carl's go.

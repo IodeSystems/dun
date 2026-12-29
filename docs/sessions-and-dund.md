@@ -136,10 +136,21 @@ client uses it yet.
   slot, and no child's settle report is on its way. The check runs under one
   lock, off the event readers, after each state event of a session in the
   tree and when a report is written; no timer. A waking peer message (a
-  settle report) is unread until a turn reads it, as a user message is. It
-  is sent once each time the check turns true after work was written to the
-  session's engine (a message, a waking report). A session paused at its budget or by
-  Stop all waits on the person: what it has queued does not hold the tree.
+  settle report) is unread until a turn reads it, and holds the tree
+  meanwhile. It is sent once each time the check turns true after work was
+  written to the session's engine (a message, a waking report). A session
+  paused at its budget or by Stop all waits on the person: what it has
+  queued does not hold the tree.
+- **An unread report holds no slot.** Carl 2026-12-29: "The slots are the
+  queue processor, not resource locks." The queue's idle rule is as before
+  increment 2: a user message unread counts, a waking peer message does
+  not. Only the tree check (`settleIdle`) reads an unread report; the queue
+  never reads `settleIdle`. An owner idle with a report unread yields its
+  slot as any idle owner does; a report its engine had not begun to read
+  when the yield stopped it is lost, as before increment 2. The full worker
+  queue (a slot is a turn; dund queues the items, exactly once) is proposed
+  in docs/notes/coordinators-and-asks.md "The queue as workers" and waits
+  for Carl's go.
   It replaces `dun -p`'s 30 s quiet end (`bareQuietJobEnd`) once the client
   uses it (increment 3); the standalone one stays. A running job holds it:
   the quiet end ended with jobs still running.

@@ -193,7 +193,8 @@ type fakeEngine struct {
 	ready   string // its ready event's Version
 	counted bool   // in sp.live
 	gate    chan struct{}
-	pid     int // its process id (pider); 0 none
+	pid     int        // its process id (pider); 0 none
+	emitMu  sync.Mutex // a held peer turn emits off the input loop
 }
 
 func (e *fakeEngine) PID() int { return e.pid }
@@ -201,6 +202,8 @@ func (e *fakeEngine) PID() int { return e.pid }
 func (e *fakeEngine) emit(enc *json.Encoder, p any) {
 	ev := proto.NewEvent(p)
 	ev.TS = time.Now()
+	e.emitMu.Lock()
+	defer e.emitMu.Unlock()
 	_ = enc.Encode(ev)
 }
 
@@ -417,12 +420,31 @@ func (e *fakeEngine) run(id string) {
 				e.sp.mu.Lock()
 				g := e.sp.peerGate
 				e.sp.mu.Unlock()
-				if g != nil {
-					<-g
+				turn := func() {
+					e.emit(enc, &proto.Turn{Kind: "continue"})
+					e.emit(enc, &proto.Message{Role: "assistant", Content: "read: " + p.Text})
+					e.emit(enc, &proto.Done{})
 				}
-				e.emit(enc, &proto.Turn{Kind: "continue"})
-				e.emit(enc, &proto.Message{Role: "assistant", Content: "read: " + p.Text})
-				e.emit(enc, &proto.Done{})
+				if g == nil {
+					turn()
+					continue
+				}
+				// Held off the input loop: the engine still reads its
+				// input (a stop), as a real one's pipe takes it.
+				text := p.Text
+				go func() {
+					select {
+					case <-g:
+					case <-e.done:
+						return
+					}
+					select {
+					case <-e.done:
+					default:
+						e.sp.record("peerturn " + id + ": " + text)
+						turn()
+					}
+				}()
 			}
 		case *proto.ControlCmd:
 			e.sp.record("control " + id + ": " + p.ID + " " + p.Action)
