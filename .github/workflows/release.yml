@@ -17,6 +17,13 @@
 # release, so a build that cannot start never ships (Carl 2026-12-28,
 # docs/decisions.md "A release starts on every platform before it is
 # drafted").
+# Reproducible (docs/notes/build-once-promote.md "Reproducible"): a second
+# job, rebuild, on another runner and architecture with no caches, runs make
+# dist beside build; the reproduced job compares every archive's sha256
+# (tools/compare-dist.sh) and the draft needs it. Provenance: the draft job
+# attests each archive and the manifest (actions/attest, SLSA), after the
+# smoke and the compare passed; gh attestation verify checks it. The updater
+# does not: its trust root stays the manifest's minisign signature.
 # It builds and leaves a DRAFT release with an unsigned dun-manifest.json:
 # the signing key is not in CI. The owner signs and publishes the draft on
 # their own machine: make release
@@ -35,9 +42,14 @@ on:
 
 env:
   VERSION: ${{ inputs.version }} # used as "$VERSION": never pasted into a script
+  # The toolchain, exact, so the two builds (and a rebuild later) make the
+  # same bytes: Go is go.mod's (GOTOOLCHAIN=local refuses another); node
+  # and pnpm are release/toolchain.env's (each build job's "the toolchain").
+  GOTOOLCHAIN: local
 
+# Read only; the draft job alone writes (contents, the attestation).
 permissions:
-  contents: write # gh release create
+  contents: read
   actions: read # ci.yml's runs: did it pass on this commit
 
 jobs:
@@ -76,12 +88,14 @@ jobs:
           fi
           echo "ci.yml passed on $sha"
       # dun-acp's release build embeds the desk (make dist runs make desk).
+      - name: the toolchain
+        run: grep -E '^[A-Z_]+=' release/toolchain.env >> "$GITHUB_ENV"
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
-          version: 10
+          version: ${{ env.PNPM_VERSION }}
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: 24
+          node-version: ${{ env.NODE_VERSION }}
           cache: pnpm
           cache-dependency-path: desk/pnpm-lock.yaml
       - name: build
@@ -94,6 +108,61 @@ jobs:
           path: dist/${{ inputs.version }}/
           if-no-files-found: error
           retention-days: 3
+
+  # The same commit built again, independently and beside build: another
+  # runner and architecture (arm64; Go cross-compiles every platform the
+  # same; the desk's bundler is native per architecture), no Go or pnpm
+  # cache, a fresh module cache. Its archives go up as dist-rebuild (3
+  # days) for the reproduced job, and for a diff by hand when they differ.
+  rebuild:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.version }}
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: the toolchain
+        run: grep -E '^[A-Z_]+=' release/toolchain.env >> "$GITHUB_ENV"
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: ${{ env.PNPM_VERSION }}
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - name: build again
+        run: make dist RELEASE_VERSION="$VERSION"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dist-rebuild
+          path: dist/${{ inputs.version }}/
+          if-no-files-found: error
+          retention-days: 3
+
+  # Every archive of the two builds the same sha256, or no draft. On a
+  # difference the log names each member that differs (sha256 or tar
+  # header); dist and dist-rebuild stay 3 days for a closer look.
+  reproduced:
+    needs: [build, rebuild]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.version }}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dist
+          path: first
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dist-rebuild
+          path: second
+      - name: the same bytes
+        run: tools/compare-dist.sh first second
 
   # One runner per platform, each starting its own platform's archives.
   # Free on a public repo (GitHub's standard runners, macOS included);
@@ -125,14 +194,28 @@ jobs:
         run: tools/smoke-release.sh dist "$PLATFORM" "$VERSION"
 
   draft:
-    needs: smoke # every platform started, or no draft
+    needs: [smoke, reproduced] # every platform started and the bytes reproduced, or no draft
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    permissions:
+      contents: write # gh release create; the only job that writes
+      id-token: write # the attestation's signing certificate (Sigstore)
+      attestations: write
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: dist
           path: dist
+      # SLSA provenance per archive and the manifest, by sha256: the
+      # signature of dun-manifest.json is made later and does not change
+      # its bytes. gh attestation verify FILE -R IodeSystems/dun
+      # --signer-workflow IodeSystems/dun/.github/workflows/release.yml.
+      # The action and pin ci.yml's unstable job uses.
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: |
+            dist/*.tar.gz
+            dist/dun-manifest.json
       - name: the draft
         env:
           GH_TOKEN: ${{ github.token }}

@@ -49,7 +49,7 @@ BINDIR  := $(HOME)/.local/bin
 # Where the launcher keeps the binary it builds. Must match tools/dun.sh.
 DUN_BIN := $(if $(XDG_CACHE_HOME),$(XDG_CACHE_HOME),$(HOME)/.cache)/dun/dun
 
-.PHONY: doctor setup fresh-build build install install-launcher run test test-build test-vet test-go test-clients test-desk e2e-systems test-pinned test-pinned-all test-changed test-pkg test-list clean ux desk dun-acp notices dist dist-unstable check-accepts rc-branch tag stage release sign-release site site-push
+.PHONY: doctor setup fresh-build build install install-launcher run test test-build test-vet test-go test-clients test-desk e2e-systems test-pinned test-pinned-all test-changed test-pkg test-list clean ux desk dun-acp notices dist dist-check dist-unstable check-accepts rc-branch tag stage release sign-release site site-push
 
 doctor: ## check the toolchain to build and test, each tool run, not just found; FIX=1 installs it (apt or brew); RELEASE=1 adds the release and site tools (tools/doctor.sh)
 	@tools/doctor.sh $(if $(FIX),--fix) $(if $(RELEASE),--release)
@@ -108,7 +108,7 @@ run: ## build + launch the TUI
 # publishing (the unstable tag and, for the transition, the old beta tag).
 test: ## build + vet (Linux and macOS, CLI-14) + test, and the recorder (its own module), the two-worktree guard, make tag's checks
 	tools/parallel.sh 'go build ./...' 'go vet ./...' 'GOOS=darwin go vet ./...' \
-	  tools/gotest.sh 'cd tools/ttyrec && go vet ./... && go test ./...' tools/two-worktrees.sh tools/tag-release-test.sh tools/sign-release-test.sh tools/publish-unstable-test.sh tools/unstable-version-test.sh tools/check-accepts-test.sh
+	  tools/gotest.sh 'cd tools/ttyrec && go vet ./... && go test ./...' tools/two-worktrees.sh tools/tag-release-test.sh tools/sign-release-test.sh tools/publish-unstable-test.sh tools/compare-dist-test.sh tools/unstable-version-test.sh tools/check-accepts-test.sh
 
 # make test in three parts, one after another, for CI: each is a step of its
 # own there, with its own time and log, and the build fills the cache the
@@ -122,7 +122,7 @@ test-vet: ## make test's vets: Linux, macOS (CLI-14) and the recorder
 	tools/parallel.sh 'go vet ./...' 'GOOS=darwin go vet ./...' 'cd tools/ttyrec && go vet ./...'
 
 test-go: ## make test's tests: go test (sharded, each test held to a time budget: tools/testbudget), the recorder's, the two-worktree guard, make tag's checks (after make test-build)
-	tools/parallel.sh tools/gotest.sh 'cd tools/ttyrec && go test ./...' tools/two-worktrees.sh tools/tag-release-test.sh tools/sign-release-test.sh tools/publish-unstable-test.sh tools/unstable-version-test.sh tools/check-accepts-test.sh
+	tools/parallel.sh tools/gotest.sh 'cd tools/ttyrec && go test ./...' tools/two-worktrees.sh tools/tag-release-test.sh tools/sign-release-test.sh tools/publish-unstable-test.sh tools/compare-dist-test.sh tools/unstable-version-test.sh tools/check-accepts-test.sh
 
 # make test-pinned: the tests that can reach the tools release/deps.json pins,
 # against those pins, not the ones on this box. tools/pinned-tools.sh downloads
@@ -238,6 +238,19 @@ dun-acp: desk ## ./dun-acp with the desk built in (docs/dun-acp.md); a developme
 notices: ## check dependency licenses; write THIRD_PARTY_NOTICES.md (needs pnpm install in desk/)
 	GOWORK=off go run ./tools/notices -o THIRD_PARTY_NOTICES.md
 
+# Reproducible archives (docs/notes/build-once-promote.md "Reproducible"):
+# the same commit, the same Go, node and pnpm (release.yml's) and GNU tar
+# and GNU gzip make the same bytes on any machine. tar stamps no build time,
+# owner or order (GNU tar: TAR=gtar on macOS), gzip no name or time (GNU
+# gzip: GZIPCMD=…; Apple's and BSD's frame differently). SOURCE_DATE_EPOCH
+# is the commit's time. Go: -trimpath, -buildvcs=true (vcs.time is the
+# commit's), the module cache's content pinned by go.sum.
+SOURCE_DATE_EPOCH ?= $(shell git -C $(SRCDIR) log -1 --format=%ct 2>/dev/null)
+TAR      ?= tar
+GZIPCMD  ?= gzip
+TARFLAGS  = --sort=name --mtime=@$(SOURCE_DATE_EPOCH) --owner=0 --group=0 --numeric-owner --mode=go-w,a+rX --format=gnu
+GOREPRO   = -trimpath -buildvcs=true -mod=readonly
+
 # $(call archives,DIR,TARGETS,LDFLAGS): dun_<os>_<arch>.tar.gz and
 # dun-acp_<os>_<arch>.tar.gz in DIR for each os/arch of TARGETS, built with
 # -tags release and LDFLAGS, with LICENSE and DIR/THIRD_PARTY_NOTICES.md.
@@ -245,17 +258,20 @@ notices: ## check dependency licenses; write THIRD_PARTY_NOTICES.md (needs pnpm 
 # separate-user install's `trust exec` (docs/dun-acp.md "Trust: the one
 # elevation"), covered by the same signed manifest's sha256.
 define archives
+	@$(TAR) --version 2>/dev/null | grep -q 'GNU tar' || { echo "make dist: $(TAR) is not GNU tar (TAR=gtar)"; exit 1; }
+	@$(GZIPCMD) --version 2>/dev/null | head -1 | grep -Eq '^gzip [0-9]' || { echo "make dist: $(GZIPCMD) is not GNU gzip (GZIPCMD=…)"; exit 1; }
+	@test -n "$(SOURCE_DATE_EPOCH)" || { echo "make dist: no SOURCE_DATE_EPOCH (not a git checkout?)"; exit 1; }
 	@for t in $(2); do \
 		os=$${t%/*}; arch=$${t#*/}; d=$(1)/dun_$${os}_$${arch}; \
 		echo "build $$os/$$arch"; mkdir -p $$d || exit 1; \
-		CGO_ENABLED=0 GOOS=$$os GOARCH=$$arch go build -trimpath -tags release -ldflags "$(3)" -o $$d/dun ./cmd/dun || exit 1; \
+		CGO_ENABLED=0 GOOS=$$os GOARCH=$$arch go build $(GOREPRO) -tags release -ldflags "$(3)" -o $$d/dun ./cmd/dun || exit 1; \
 		cp LICENSE $$d/LICENSE && cp $(1)/THIRD_PARTY_NOTICES.md $$d/ || exit 1; \
-		tar -C $$d -czf $(1)/dun_$${os}_$${arch}.tar.gz dun LICENSE THIRD_PARTY_NOTICES.md || exit 1; rm -rf $$d; \
+		$(TAR) -C $$d $(TARFLAGS) -cf - dun LICENSE THIRD_PARTY_NOTICES.md | $(GZIPCMD) -n -9 > $(1)/dun_$${os}_$${arch}.tar.gz || exit 1; rm -rf $$d; \
 		d=$(1)/dun-acp_$${os}_$${arch}; mkdir -p $$d || exit 1; \
-		CGO_ENABLED=0 GOOS=$$os GOARCH=$$arch go build -trimpath -tags release -ldflags "$(3)" -o $$d/dun-acp ./cmd/dun-acp || exit 1; \
-		CGO_ENABLED=0 GOOS=$$os GOARCH=$$arch go build -trimpath -ldflags "-s -w" -o $$d/trust github.com/iodesystems/agentkit/cmd/trust || exit 1; \
+		CGO_ENABLED=0 GOOS=$$os GOARCH=$$arch go build $(GOREPRO) -tags release -ldflags "$(3)" -o $$d/dun-acp ./cmd/dun-acp || exit 1; \
+		CGO_ENABLED=0 GOOS=$$os GOARCH=$$arch go build $(GOREPRO) -ldflags "-s -w" -o $$d/trust github.com/iodesystems/agentkit/cmd/trust || exit 1; \
 		cp LICENSE $$d/LICENSE && cp $(1)/THIRD_PARTY_NOTICES.md $$d/ || exit 1; \
-		tar -C $$d -czf $(1)/dun-acp_$${os}_$${arch}.tar.gz dun-acp trust LICENSE THIRD_PARTY_NOTICES.md || exit 1; rm -rf $$d; \
+		$(TAR) -C $$d $(TARFLAGS) -cf - dun-acp trust LICENSE THIRD_PARTY_NOTICES.md | $(GZIPCMD) -n -9 > $(1)/dun-acp_$${os}_$${arch}.tar.gz || exit 1; rm -rf $$d; \
 	done
 endef
 
@@ -268,6 +284,20 @@ dist: desk ## release builds (dun, dun-acp) + unsigned dun-manifest.json → dis
 	go run ./tools/mkmanifest -version $(RELEASE_VERSION) -commit "$(RELEASE_COMMIT)" -dist $(RELEASE_DIR) -url $(RELEASE_URL) \
 		-summary "$(RELEASE_SUMMARY)" -o $(RELEASE_DIR)/dun-manifest.json
 	@ls -l $(RELEASE_DIR)
+
+# make dist-check: release.yml's rebuild, here. HEAD cloned twice into
+# fresh trees under a temp dir, each built with make dist and its own empty
+# Go build and module caches; every archive's sha256 must be equal. The
+# version is a release name make dist accepts (RELEASE_VERSION=vX.Y.Z or
+# vX.Y.Z-rc.N; nothing is tagged). Slow: two full release builds, all
+# modules fetched twice.
+dist-check: ## build HEAD twice in fresh trees and compare every archive's sha256 (RELEASE_VERSION=vX.Y.Z[-rc.N]; release.yml's rebuild)
+	@d=$$(mktemp -d) || exit 1; trap 'chmod -R u+w "$$d" 2>/dev/null; rm -rf "$$d"' EXIT; \
+	for n in a b; do \
+		git clone -q --no-local "$(SRCDIR)" "$$d/$$n" && git -C "$$d/$$n" checkout -q "$(RELEASE_COMMIT)" || exit 1; \
+		GOCACHE="$$d/$$n.cache" GOMODCACHE="$$d/$$n.mod" GOFLAGS=-modcacherw $(MAKE) -C "$$d/$$n" dist RELEASE_VERSION="$(RELEASE_VERSION)" RELEASE_COMMIT="$(RELEASE_COMMIT)" >"$$d/$$n.log" 2>&1 || { tail -20 "$$d/$$n.log"; exit 1; }; \
+	done; \
+	tools/compare-dist.sh "$$d/a/dist/$(RELEASE_VERSION)" "$$d/b/dist/$(RELEASE_VERSION)"
 
 # make dist-unstable: the unstable channel's builds (docs/relay.md
 # "Channels"), what ci.yml's unstable job publishes for every dev that

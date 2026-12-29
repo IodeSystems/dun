@@ -1,6 +1,8 @@
 package main
 
 import (
+	"os"
+	"path/filepath"
 	"reflect"
 	"testing"
 )
@@ -72,7 +74,8 @@ snapshots:
 
   b@2.0.0: {}
 `
-	roots, snaps := parseLock(lock)
+	lf := parseLock(lock)
+	roots, snaps := lf.roots, lf.snaps
 	if want := []string{"@scope/a@1.2.3(react@19.0.0)", "b@2.0.0"}; !reflect.DeepEqual(roots, want) {
 		t.Errorf("roots = %v, want %v", roots, want)
 	}
@@ -81,5 +84,116 @@ snapshots:
 	}
 	if n, v := keyName("@scope/a@1.2.3(react@19.0.0)"); n != "@scope/a" || v != "1.2.3" {
 		t.Errorf("keyName = %q %q", n, v)
+	}
+}
+
+// The host's native package of a dev tool (typescript's, reached through
+// vue's optional typescript peer) is installed but never listed: the notices
+// are the same bytes on every architecture (docs/notes/build-once-promote.md
+// "Reproducible"). A shipped optional peer, one the root depends on, still is.
+func TestNpmPackages_HostNativePackage(t *testing.T) {
+	dir := t.TempDir()
+	lock := `lockfileVersion: '9.0'
+
+importers:
+
+  .:
+    dependencies:
+      vue:
+        specifier: ^3
+        version: 3.5.47(typescript@7.0.2)
+      lit:
+        specifier: ^3
+        version: 3.0.0(reactive@1.0.0)
+      reactive:
+        specifier: ^1
+        version: 1.0.0
+    devDependencies:
+      typescript:
+        specifier: ^7
+        version: 7.0.2
+
+packages:
+
+  vue@3.5.47:
+    resolution: {integrity: x}
+    peerDependencies:
+      typescript: '*'
+    peerDependenciesMeta:
+      typescript:
+        optional: true
+
+  lit@3.0.0:
+    resolution: {integrity: x}
+    peerDependencies:
+      reactive: '*'
+    peerDependenciesMeta:
+      reactive:
+        optional: true
+
+  reactive@1.0.0:
+    resolution: {integrity: x}
+
+  typescript@7.0.2:
+    resolution: {integrity: x}
+
+  '@typescript/typescript-linux-x64@7.0.2':
+    resolution: {integrity: x}
+    cpu: [x64]
+    os: [linux]
+
+  '@typescript/typescript-linux-arm64@7.0.2':
+    resolution: {integrity: x}
+    cpu: [arm64]
+    os: [linux]
+
+snapshots:
+
+  vue@3.5.47(typescript@7.0.2):
+    optionalDependencies:
+      typescript: 7.0.2
+
+  lit@3.0.0(reactive@1.0.0):
+    optionalDependencies:
+      reactive: 1.0.0
+
+  reactive@1.0.0: {}
+
+  typescript@7.0.2:
+    optionalDependencies:
+      '@typescript/typescript-linux-arm64': 7.0.2
+      '@typescript/typescript-linux-x64': 7.0.2
+
+  '@typescript/typescript-linux-x64@7.0.2':
+    optional: true
+
+  '@typescript/typescript-linux-arm64@7.0.2':
+    optional: true
+`
+	write := func(rel, body string) {
+		t.Helper()
+		p := filepath.Join(dir, rel)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("pnpm-lock.yaml", lock)
+	for _, n := range []string{"vue@3.5.47", "lit@3.0.0", "reactive@1.0.0", "typescript@7.0.2", "@typescript/typescript-linux-x64@7.0.2"} {
+		name, version := keyName(n)
+		write(filepath.Join("node_modules", name, "package.json"), `{"name":"`+name+`","version":"`+version+`","license":"MIT"}`)
+	}
+	pkgs, problems, err := npmPackages(dir)
+	if err != nil || len(problems) > 0 {
+		t.Fatalf("%v %v", problems, err)
+	}
+	var got []string
+	for _, p := range pkgs {
+		got = append(got, p.Name)
+	}
+	if want := []string{"vue", "reactive", "lit"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("listed %v, want %v", got, want)
 	}
 }

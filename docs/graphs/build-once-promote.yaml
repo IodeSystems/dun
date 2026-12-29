@@ -36,7 +36,7 @@ nodes:
     phase: "3"
     group: "Release pipeline"
     title: "release.yml build: make dist"
-    summary: "An rc: builds the archives and the unsigned manifest (now with artifacts' commit, phase 1). Phase 3: tar and gzip stamp no time or owner, SOURCE_DATE_EPOCH is the commit's time; provenance attested per archive. Phase 4: a final does not build here."
+    summary: "An rc: builds the archives and the unsigned manifest (now with artifacts' commit, phase 1). Phase 3: tar and gzip stamp no time or owner, SOURCE_DATE_EPOCH is the commit's time; node and pnpm pinned exact. Phase 4: a final does not build here."
     source:
       - {file: .github/workflows/release.yml, text: "make dist RELEASE_VERSION"}
       - {file: Makefile, text: "define archives"}
@@ -61,7 +61,7 @@ nodes:
     phase: "3"
     group: "Release pipeline"
     title: "release.yml rebuild: the second build"
-    summary: "On another runner (ubuntu-24.04-arm), no caches: make dist again, every archive's sha256 compared with the build job's. A mismatch fails the rc; the draft needs it."
+    summary: "Beside build, on another runner (ubuntu-24.04-arm), no caches: make dist again. The reproduced job compares every archive's sha256 (tools/compare-dist.sh, naming each member that differs); a mismatch fails the rc, and the draft needs it. ci.yml's unstable-reproduced does the same compare on every dev push, as a report."
     artifacts:
       - {type: doc, target: "docs/notes/build-once-promote.md#reproducible-increment-3", title: "Reproducible (increment 3)",
          relevance: "the second build is the check that the bytes are reproducible", implies: "a mismatch fails the rc before a draft exists"}
@@ -71,7 +71,7 @@ nodes:
     phase: "3"
     group: "Release pipeline"
     title: "actions/attest-build-provenance"
-    summary: "SLSA provenance per archive and manifest of an rc's build, pinned by sha. By digest, so the final's copies are covered. gh attestation verify checks it; the updater does not."
+    summary: "In the draft job: SLSA provenance per archive and manifest of an rc's build, pinned by sha. By digest, so the final's copies are covered. gh attestation verify checks it; the updater does not."
     artifacts:
       - {type: doc, target: "docs/notes/build-once-promote.md#provenance-increment-3", title: "Provenance (increment 3)",
          relevance: "how provenance is made and checked", implies: "extra to the minisign signature, never required by an update"}
@@ -225,13 +225,13 @@ edges:
      wire: [{file: tools/tag-release.sh, text: "gh workflow run release.yml"}, {file: .github/workflows/release.yml, text: "workflow_dispatch:"}]}
   - {from: tagRelease, to: promote, kind: calls, status: added, phase: "4"}
   - {from: releaseBuild, to: mkmanifest, kind: calls, status: current, wire: [{file: Makefile, text: "go run ./tools/mkmanifest -version $(RELEASE_VERSION)"}]}
-  - {from: releaseBuild, to: rebuild, kind: calls, status: added, phase: "3", label: "sha256s must match"}
-  - {from: releaseBuild, to: attest, kind: calls, status: added, phase: "3"}
+  - {from: releaseBuild, to: rebuild, kind: calls, status: added, phase: "3", label: "in parallel; reproduced compares the sha256s"}
+  - {from: draft, to: attest, kind: calls, status: added, phase: "3", label: "after smoke and reproduced"}
   - {from: promote, to: mkmanifest, kind: calls, status: added, phase: "4", label: "-promote"}
   - {from: promote, to: smoke, kind: calls, status: added, phase: "4"}
   - {from: releaseBuild, to: smoke, kind: calls, status: current, wire: [{file: .github/workflows/release.yml, text: "needs: build"}]}
-  - {from: smoke, to: draft, kind: calls, status: current, wire: [{file: tools/smoke-release.sh, text: "tools/smoke-release.sh DIST"}, {file: .github/workflows/release.yml, text: "needs: smoke"}]}
-  - {from: rebuild, to: draft, kind: calls, status: added, phase: "3"}
+  - {from: smoke, to: draft, kind: calls, status: current, wire: [{file: tools/smoke-release.sh, text: "tools/smoke-release.sh DIST"}, {file: .github/workflows/release.yml, text: "needs: [smoke, reproduced]"}]}
+  - {from: rebuild, to: draft, kind: calls, status: added, phase: "3", label: "reproduced: tools/compare-dist.sh"}
   - {from: draft, to: signRelease, kind: calls, status: current, wire: [{file: .github/workflows/release.yml, text: "make release"}, {file: tools/sign-release.sh, text: "--json isDraft"}]}
   - {from: mkmanifest, to: manifest, kind: uses, status: changed, phase: "1"}
   - {from: signRelease, to: manifest, kind: reads, status: current}

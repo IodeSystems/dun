@@ -16,8 +16,11 @@
 // release-tagged cmd/dun and cmd/dun-acp link, listed with GOWORK=off (the
 // release builds without a go.work). npm: the production dependencies of desk/ and their
 // transitive production dependencies, walked from pnpm-lock.yaml; dev
-// dependencies build the bundle and are not shipped. The output is sorted and
-// carries no dates, so the same inputs give the same bytes.
+// dependencies build the bundle and are not shipped, and so are not an
+// optional peer the root has only as a devDependency (vue's typescript) or a
+// platform-native package (<tool>-<os>-<arch>). The output is sorted and
+// carries no dates or host packages, so the same inputs give the same bytes
+// on every architecture (docs/notes/build-once-promote.md "Reproducible").
 package main
 
 import (
@@ -282,16 +285,29 @@ func goModule(path, version, dir string) (pkg, []string) {
 // lockSnapshot is one pnpm-lock.yaml snapshot's production edges.
 type lockSnapshot struct{ deps []string }
 
-// parseLock reads the two parts of pnpm-lock.yaml the walk needs: the root
-// importer's production dependencies, and every snapshot's dependencies and
-// optionalDependencies (peers are resolved into dependencies there). The file
-// is machine-written YAML of fixed shape, so this reads it by indentation.
-func parseLock(data string) (roots []string, snaps map[string]*lockSnapshot) {
-	snaps = map[string]*lockSnapshot{}
+// lockFile is what the walk reads of pnpm-lock.yaml.
+type lockFile struct {
+	// roots: the root importer's dependencies and optionalDependencies.
+	roots []string
+	// dev: the names the root importer has as devDependencies.
+	dev map[string]bool
+	// optPeers: per package name@version (packages section), the peers its
+	// peerDependenciesMeta marks optional.
+	optPeers map[string]map[string]bool
+	// snaps: every snapshot's dependencies and optionalDependencies (pnpm
+	// resolves peers into them).
+	snaps map[string]*lockSnapshot
+}
+
+// parseLock reads the parts of pnpm-lock.yaml the walk needs. The file is
+// machine-written YAML of fixed shape, so this reads it by indentation.
+func parseLock(data string) lockFile {
+	lf := lockFile{dev: map[string]bool{}, optPeers: map[string]map[string]bool{}, snaps: map[string]*lockSnapshot{}}
+	snaps := lf.snaps
 	unq := func(s string) string { return strings.Trim(strings.TrimSpace(s), `'"`) }
 	section, importer, group := "", "", ""
 	var cur *lockSnapshot
-	var depName string
+	var depName, pkgKey string
 	for _, line := range strings.Split(data, "\n") {
 		if strings.TrimSpace(line) == "" || strings.HasPrefix(line, "#") {
 			continue
@@ -309,7 +325,20 @@ func parseLock(data string) (roots []string, snaps map[string]*lockSnapshot) {
 		case section == "importers" && importer == "." && indent == 6 && (group == "dependencies" || group == "optionalDependencies"):
 			depName = unq(strings.TrimSuffix(t, ":"))
 		case section == "importers" && importer == "." && indent == 8 && (group == "dependencies" || group == "optionalDependencies") && strings.HasPrefix(t, "version:"):
-			roots = append(roots, depKey(depName, unq(strings.TrimPrefix(t, "version:"))))
+			lf.roots = append(lf.roots, depKey(depName, unq(strings.TrimPrefix(t, "version:"))))
+		case section == "importers" && importer == "." && indent == 6 && group == "devDependencies":
+			lf.dev[unq(strings.TrimSuffix(t, ":"))] = true
+		case section == "packages" && indent == 2:
+			pkgKey, group = unq(strings.TrimSuffix(t, ":")), ""
+		case section == "packages" && indent == 4:
+			group = strings.TrimSuffix(t, ":")
+		case section == "packages" && indent == 6 && group == "peerDependenciesMeta":
+			depName = unq(strings.TrimSuffix(t, ":"))
+		case section == "packages" && indent == 8 && group == "peerDependenciesMeta" && t == "optional: true":
+			if lf.optPeers[pkgKey] == nil {
+				lf.optPeers[pkgKey] = map[string]bool{}
+			}
+			lf.optPeers[pkgKey][depName] = true
 		case section == "snapshots" && indent == 2:
 			cur = &lockSnapshot{}
 			snaps[unq(strings.TrimSuffix(t, ":"))] = cur
@@ -323,7 +352,24 @@ func parseLock(data string) (roots []string, snaps map[string]*lockSnapshot) {
 			}
 		}
 	}
-	return roots, snaps
+	return lf
+}
+
+// devPeer: the edge from snapshot key to dep is an optional peer that the
+// root has only as a devDependency (vue's typescript, 2026-12-29). The app
+// does not ship it: only the build tools resolve it.
+func (lf lockFile) devPeer(key, dep string) bool {
+	name, version := keyName(key)
+	d, _ := keyName(dep)
+	if !lf.optPeers[name+"@"+version][d] || !lf.dev[d] {
+		return false
+	}
+	for _, r := range lf.roots {
+		if rn, _ := keyName(r); rn == d {
+			return false
+		}
+	}
+	return true
 }
 
 // depKey is the snapshot key of a dependency edge: name@version, or the
@@ -350,7 +396,8 @@ func npmPackages(dir string) ([]pkg, []string, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	roots, snaps := parseLock(string(lock))
+	lf := parseLock(string(lock))
+	roots, snaps := lf.roots, lf.snaps
 	if len(roots) == 0 || len(snaps) == 0 {
 		return nil, nil, fmt.Errorf("%s/pnpm-lock.yaml: no production dependencies read; the file's shape changed", dir)
 	}
@@ -381,20 +428,24 @@ func npmPackages(dir string) ([]pkg, []string, error) {
 		if _, skip := buildOnly[name]; skip || seen[id] {
 			return
 		}
+		// A native binary for one platform (esbuild's, typescript's,
+		// lightningcss's) is a build tool's, never in the bundle; listing
+		// the host's would make each architecture's notices, and so every
+		// archive, differ.
+		if isPlatformOptional(name) {
+			return
+		}
 		seen[id] = true
 		s := snaps[key]
 		if s != nil {
 			for _, d := range s.deps {
-				visit(d)
+				if !lf.devPeer(key, d) {
+					visit(d)
+				}
 			}
 		}
 		path := find(name, version)
 		if path == "" {
-			// pnpm does not install an optional package built for another
-			// platform; the app does not ship it from this host either.
-			if isPlatformOptional(name) {
-				return
-			}
 			problems = append(problems, "npm package not installed: "+id)
 			return
 		}
