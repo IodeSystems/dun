@@ -132,6 +132,9 @@ func (h *Harness) handOver(ctx context.Context, ref, words string) (string, erro
 	if h.isChild() {
 		return "", errors.New("discuss --say is the main agent's: you are in a chat of your own")
 	}
+	if h.noSpawn() {
+		return "", errors.New("discuss --say: " + h.spawnRefusal())
+	}
 	step, _ := h.stepOfRef(ctx, ref)
 	n := h.currentPlan().Get(step)
 	if n == nil || !waitsOnPerson(n) {

@@ -82,8 +82,10 @@ Example. Coordinator A wants a step of coordinator B's ask reworded.
 - An agent launched by an agent is a session owned by the launcher.
   dund's registry records the launcher (`SpawnedBy`): the one spawner
   record.
-- The owner grants the child's tools: a subset of its own.
-- The owner grants the child's sandbox: no looser than its own.
+- The owner grants the child's limits, as dund's grant (6b): its sandbox
+  no looser than its own, its MCP servers a subset of its own, the right
+  to spawn. A tool-name list is no limit: bash reaches dunctl, mcpx and
+  the file system.
 - The child's asks and proposals go to its owner first. The owner
   answers, refuses, sends back to revise, or forwards them up.
 - The owner can stop or steer the child, and change the child's nodes
@@ -389,14 +391,24 @@ rollback proven at each. Estimates are non-test lines.
   gateway's `logHeader.SpawnedBy`/`StartedBy` (a stream's starter, the
   desk's `upOf` fallback). Left for their steps: `agents.max` 4 (6c: the
   tests pin the default 2), `dun -p` starting dund (6g).
-- **6b the grant.** A typed Grant on dund's registry record: sandbox ref,
-  MCP server ids, data policy, outbox, may-spawn. Set as Clamp(the
-  spawner's grant, asked); dund enforces it for spawns, mcp_share and
-  SwitchSandbox. The child engine is configured only from what dund
-  sends, re-clamped at every start. One spawn request (PlanSpawnReq
-  extended). The 21 grant sites read it; the 34 has-a-spawner sites read
-  what dund says at start. Deletes the engine's spawnBox and the
-  InheritedFlags/OwnerArgs copying. ~+400-800, -300.
+- **6b the grant** (landed 2026-12-28; docs/security.md "Who enforces a
+  grant", decisions.md "dund owns grants"). A typed Grant on dund's
+  registry record (`internal/grant`): sandbox ref, docker, MCP server ids,
+  data policy, outbox, may-spawn. Set as Clamp(the spawner's grant,
+  asked): a looser field gets the spawner's, named in the answer. Clamped
+  again at every start (`grant.Within`). dund enforces it for spawns,
+  mcp_share and SwitchSandbox (and a restart's `--sandbox`): a widening
+  from inside a session is refused, the person's goes. The child engine
+  reads its limits from dund's flags only (`--mcp-servers`, `--no-spawn`
+  new). The record's args keep the confinement in the old flags for one
+  release (rollback). One spawn request: PlanSpawnReq gained the asked
+  grant, the model, and 6c's fields (unread). Person is dund's word: a
+  client outside any session sent `/plan spawn`. 15 of the 21 grant sites
+  read it; the 6 in-process ones wait (inc6-ischild.md "6b: which grant
+  sites moved"). The 34 has-a-spawner sites are unchanged: a spawned
+  owner already runs them with `isChild()` false. Deletes the engine's
+  spawnBox and plansvc's InheritedFlags, OwnerArgs, CopyFlag, FlagOf.
+  Estimated ~+400-800, -300; landed +797, -157 (below).
 - **6c a brief's child spawned.** `agent run --brief` starts a session
   with an opaque id. Its end is a settle report through PeerSend. One dund
   queue: a cap per owner plus a global cap. The budget is summed over the
@@ -437,20 +449,15 @@ not structure.
 
 ### Open items from the review
 
-- **dund trusts the engine's PlanSpawnReq.Person.** plansvc.Originator
-  makes SpawnedBy `you` when the engine says so; dund does not check
-  that the person typed it. A session can spawn an owner whose asks skip
-  it and reach the person. Fix in 6b: dund sets Person from the command's
-  source (a client's control command), never from the engine's request.
-- **The spawn's sandbox is a snapshot** (the review's "SpawnSandbox";
-  in code the engine's spawnBox and plansvc.OwnerArgs). The child's
-  sandbox is copied into its args once, at the spawn; a later narrowing
-  of the spawner does not reach it. Fix in 6b: re-clamp at every start.
+- **dund trusts the engine's PlanSpawnReq.Person.** Fixed in 6b: dund
+  counts the person's `/plan spawn` controls from clients outside any
+  session; the engine's Person takes one, else the spawner is the asking
+  session.
+- **The spawn's sandbox is a snapshot.** Fixed in 6b: the grant is
+  clamped again against the spawner's at every start.
 - **docs/sessions.md "One level, and limits" contradicts product.md.**
-  sessions.md: "A child does not start children"; product.md Model: "One
-  an agent launches is owned by its launcher", and "Sub-plans: a
-  sub-agent may break its own task into a DAG of its own". Fix with 6b:
-  sessions.md says may-spawn is a grant.
+  Fixed in 6b: sessions.md says may-spawn is a grant; "one level" is the
+  in-process sub-agent's only.
 - **The `workspace` instance is undocumented.** docs/mcp-and-tools.md lists
   shared, session and agent; the code has `workspace` (poly-lsp's). Fix
   in 6c with the tree value.
@@ -494,7 +501,7 @@ nothing deleted. LOC are non-test lines; after today, estimates.
 | 5 (landed) | 2 | 3 | 4 | +448, -289 Go, against origin/dev (harness msg.go +182: the verb, the words both ways, a sub-agent's delivery; dund peer.go +64 -79, mailbox.go +7 -37: one deliver; ctl.go -30, discuss.go -33: agent tell and tellParent). The estimate, ~+50 -100, left out the sub-agent's hop on its parent's engine (childhost, inputstream), the refusals naming what an address names, the TUI reading the new words, and the comments |
 | 6.0 (docs) | 2 | 3 | 4 | 0 |
 | 6a (landed) | 2 | 3 | 4 | +467, -254 non-test against the merge base (Go +356 -184, desk +111 -70). The estimate, ~+50 -200, left out the hierarchy lookup Carl added (plansvc query.go +66: chain and children, depth=all; dund sessionTree +37; desk chain.ts and UpLink +40), the rollback fields and the row loader (proto ~+45), and the comments; the deletes were smaller where a reader of Parent needed the in-process mark (`agent`) instead |
-| 6b | 2 | 3 (the grant is a field of the registry record) | 4 | ~+400-800, -300 |
+| 6b (landed) | 2 | 3 (the grant is a field of the registry record) | 4 | +797, -157 Go, against origin/dev (internal/grant +290: the type, Clamp, Within, the flags both ways; dund grants.go +218: grantOf up the spawner chain, the Person count, the share and widen refusals; planowners.go +63 -15; harness grant.go +51 and 14 sites; plansvc -54, planspawn.go -40). The estimate, ~+400-800 -300, counted the in-process grant sites as deleted here; they wait for 6c to 6g |
 | 6c | 2 | 3 | 4 (new children opaque ids; `S.n` read only) | ~+400-800, -150 |
 | 6d | 2 | 3 | 4 | ~+200-500, -400 |
 | 6e | 2 | 3 | 4 | ~+200-400, -250 |

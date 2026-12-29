@@ -201,7 +201,7 @@ var Verbs = []Verb{
 			{Name: "path", Type: "string", Desc: "the plan file (- or none: stdin)", Pos: true, Show: "<plan.md|->"},
 			{Name: "folder", Type: "string", Desc: "the folder it works in (default: this session's)", Show: "<dir>"},
 			{Name: "model", Type: "string", Desc: "its model (default: dun's default)", Show: "<model>"},
-			{Name: "sandbox", Type: "string", Desc: "its sandbox: this session's (the default) or a stricter one", Show: "<sandbox>"},
+			{Name: "sandbox", Type: "string", Desc: "its sandbox: this session's (the default) or a stricter one; dund gives a looser one this session's", Show: "<sandbox>"},
 			{Name: "budget", Type: "string", Desc: "its budget: a cost in USD as the gateway reports it (default: plans.budget, $2; 0: none), or any of turns <N> (its run's cap), time <2h>, cost <$2>", Show: `<$|"turns N time D cost $X">`},
 			{Name: "worktree", Type: "boolean", Desc: "it works in a git worktree of its own, so it need not wait for another owner in its folder", Show: ""},
 			{Name: "text", Type: "string", Desc: "the plan's text (the file's, or stdin)", StdinOnly: true},

@@ -185,6 +185,14 @@ the index protocol, and what a start adds to its argv: the start path
 Any mode may take any instance. With no dund (a test, a bare `dun
 --engine`), `shared` acts as `session`.
 
+**A session's servers are its grant's** (docs/security.md "Who enforces a
+grant"). A root may run every server. A spawned session runs the ids its
+spawner's grant named (`--mcp-servers`, set by dund at start; a built-in is
+a server id too): the engine starts no other, `dun mcp add|enable
+--session` of another is refused (`CodeNotAllowed`), and dund refuses its
+`mcp_share` of another with `mcp_share: server <id> is not in this
+session's grant (granted: …)`, before any upstream starts.
+
 In the TUI's `/mcp` table, `i` cycles the instances valid for the scope that
 switched the server on (D3 above); `m` toggles scripted and direct. Both
 write at the

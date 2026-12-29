@@ -56,6 +56,27 @@ title_for_user parameter, watchLines, settle, inChat) could become a
 NonInteractive-style config flag instead. Left as has-a-spawner: the
 spawner is the reason, and one field (SpawnedBy) carries it.
 
+## 6b: which grant sites moved (2026-12-28)
+
+15 of the 21 read the grant now; 6 wait for 6c to 6g.
+
+- **Moved: may-spawn, all 14.** Each reads `h.noSpawn()` (harness
+  grant.go): an in-process child, or a session dund started with
+  `--no-spawn`. The refusal names which (`spawnRefusal`, `noSpawnWords`).
+  dund refuses the plan spawn too (internal/dund grants.go). interpret.go
+  handOver and planspawn.go delegateSpawn keep their `isChild()` words for
+  an in-process child and add the grant's check beside it.
+- **Moved: MCP server ids, 1 of 2.** mcpxscope.go MCPScope refuses an add
+  or enable of a server not in `--mcp-servers`; the engine's resolve drops
+  servers not in it (nodir.go withoutDirServers); dund refuses the share.
+- **Waiting (6c to 6g): childOwn** (servers_share.go): an in-process
+  child's own instances. A spawned child's servers are its grant's already.
+- **Waiting: data policy, all 4** (editorfs.go twice, fileaccess.go twice):
+  an in-process child reaches its root's client FS and Ask. A spawned
+  session asks in its own session, at the grant's `--data`.
+- **Waiting: outbox, 1** (outbox.go outboxSection): an in-process child's
+  line. A spawned session starts at the grant's `--outbox`.
+
 ## MCP per child, measured
 
 The question: which server is the review's ~12 MB per spawned child with

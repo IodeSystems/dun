@@ -16,6 +16,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/iodesystems/dun/internal/grant"
 	"github.com/iodesystems/dun/internal/harness"
 	"github.com/iodesystems/dun/internal/plansvc"
 	"github.com/iodesystems/dun/proto"
@@ -122,6 +123,14 @@ type session struct {
 	// (SessionSummary.SpawnedBy; planowners.go): a session id, or
 	// proto.PlanOwnerOf. Kept in the registry.
 	spawnedBy string
+	// grant is a spawned session's grant as set at its spawn
+	// (grant.Clamp; grants.go), kept in the registry; nil for a root, whose
+	// grant is its own flags'. personSpawns counts the person's /plan spawn
+	// commands sent to its engine from a client outside any session
+	// (server.go): the engine's next plan_spawn with Person takes one. An
+	// engine's own word that the person asked is not taken. Both under actMu.
+	grant        *grant.Grant
+	personSpawns int
 	// A plan owner's run and spend (planslots.go; plansvc). planUntil is
 	// its /until line, to start its run again after a budget pause; spend
 	// its budget and what its engine reported (plansvc.Budget), kept in the
@@ -992,8 +1001,10 @@ func (s *session) start() error {
 	}
 	defer release()
 	// The config as it is before the spawn, read off the session's lock:
-	// the engine reads it after (cfgSeen).
+	// the engine reads it after (cfgSeen). So is the spawner's grant: it
+	// takes the spawner's locks (grants.go).
 	seen := s.svc.cfgWatch().seen(s.workspace)
+	spawner, clamp := s.svc.spawnerGrant(s)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.running {
@@ -1014,7 +1025,7 @@ func (s *session) start() error {
 	if st, err := os.Stat(s.workspace); err != nil || !st.IsDir() {
 		return fmt.Errorf("the workspace %s no longer exists: this session cannot start there", s.workspace)
 	}
-	eng, err := s.svc.spawner.Spawn(s.workspace, s.spawnArgs())
+	eng, err := s.svc.spawner.Spawn(s.workspace, s.spawnArgs(spawner, clamp))
 	if err != nil {
 		return err
 	}
@@ -1022,12 +1033,21 @@ func (s *session) start() error {
 	return nil
 }
 
-// spawnArgs is how an engine is started on this conversation. --persist
-// carries the setting to the engine, whose sub-agents follow it: a persisted
-// session's running and idle children are restarted with it. Called with mu
-// held.
-func (s *session) spawnArgs() []string {
-	args := append(slices.Clone(s.args), "--resume", s.id)
+// spawnArgs is how an engine is started on this conversation. A spawned
+// session's grant flags are its grant clamped again against its spawner's
+// grant now (clamp; grant.Within): a spawner narrowed since narrows it.
+// --persist carries the setting to the engine, whose sub-agents follow it:
+// a persisted session's running and idle children are restarted with it.
+// Called with mu held.
+func (s *session) spawnArgs(spawner grant.Grant, clamp bool) []string {
+	args := slices.Clone(s.args)
+	if own, spawned := s.ownGrant(args); spawned {
+		if clamp {
+			own = grant.Within(spawner, own)
+		}
+		args = append(grant.Without(args), grant.Flags(own)...)
+	}
+	args = append(args, "--resume", s.id)
 	if s.persist {
 		args = append(args, "--persist")
 	}

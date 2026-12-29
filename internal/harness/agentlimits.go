@@ -555,8 +555,8 @@ func (h *Harness) budgetCheck() error {
 // it runs on this goroutine when a slot is free, else later on another. At
 // agentsHeldMax children held it refuses: a queue past it would only grow.
 func (h *Harness) spawnGated(e *queuedSpawn) (string, bool, error) {
-	if h.parent != nil {
-		return "", false, errors.New(depthRefusal())
+	if h.noSpawn() {
+		return "", false, errors.New(h.spawnRefusal())
 	}
 	if err := h.budgetCheck(); err != nil {
 		return "", false, err

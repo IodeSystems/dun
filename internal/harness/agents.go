@@ -56,8 +56,8 @@ func (h *Harness) agentRun(id string) (string, error) {
 // step's skills: line); skills, sandbox, budget and wall still apply,
 // as on a step.
 func (h *Harness) agentRunBrief(briefText string, d stepDispatch) (string, error) {
-	if h.parent != nil {
-		return "", errors.New(depthRefusal())
+	if h.noSpawn() {
+		return "", errors.New(h.spawnRefusal())
 	}
 	if strings.TrimSpace(briefText) == "" {
 		return "", errors.New("--brief: a brief is needed (give it as --brief \"…\" or on stdin; --step N works a plan step)")

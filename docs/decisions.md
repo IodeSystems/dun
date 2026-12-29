@@ -14026,3 +14026,47 @@ subParent || upOf` and its agent/stream split, the gateway's log header).
   the note: the conductor moves to spawned children (6d), `dun -p` starts
   dund (6g), `agents.max` defaults to 4 and discussions do not count
   (6c).
+
+## dund owns grants (2026-12-28)
+
+Step 6b of docs/notes/coordinators-and-asks.md, from the architecture
+review of increment 6: the engine decided its own child's limits
+(`spawnBox`, a snapshot of the spawner's sandbox) and dund copied the
+spawner's flags into the child's (`InheritedFlags`, `OwnerArgs`), once, at
+the spawn. dund trusted the engine's word that the person typed a spawn.
+
+- **A typed grant on dund's registry record** (`internal/grant`, the
+  record's `grant`): the sandbox, docker, MCP server ids, data policy,
+  outbox, the spawn right. A root's is its own flags. A spawned session's
+  is `Clamp(the spawner's grant, asked)`: a looser field gets the
+  spawner's, named in the spawn's answer, not refused.
+- **Clamped again at every start** (`grant.Within`): narrowing a spawner
+  narrows its children at their next start. A widening the person made on
+  a child (`Person`) is not clamped back.
+- **The engine reads its limits from dund's flags only:** the grant's
+  flags, plus two new ones, `--mcp-servers` and `--no-spawn`. The record's
+  args keep the confinement in the old flags for one release, never the
+  new ones, so an older dund starts the child the same way (rollback).
+- **dund enforces:** a spawn from a session with no spawn right, an
+  `mcp_share` of an ungranted server, a sandbox widened from inside a
+  session (`SwitchSandbox`, a restart's `--sandbox`; inSession, as for an
+  answer to a proposal). The person's client may widen.
+- **Person is dund's word.** The engine's `plan_spawn` Person counts only
+  after a client outside any session sent that engine `/plan spawn`, one
+  spawn per command. Before, a session could spawn an owner whose asks
+  skipped it.
+- **Another model gets zero retention.** OwnerArgs copied `--data off` to
+  an owner on any model; "off" was the person's confirmation for the
+  spawner's model only (datapolicy.Default).
+- **One spawn request.** `PlanSpawnReq` gained the asked grant and the
+  model, and 6c's fields (provider, effort, brief, step, subject, skills,
+  rules), defined and not read yet. No second request type.
+- **A tool list is not a boundary:** bash reaches dunctl, mcpx and the
+  file system. Limits are the sandbox, the MCP server ids and the spawn
+  right; a tool-name list only shapes the prompt.
+- **Not moved:** an in-process sub-agent's data policy, server list and
+  outbox line (6 of the 21 grant sites; docs/notes/inc6-ischild.md "6b:
+  which grant sites moved"): that path goes in 6c to 6g.
+- Deleted: the engine's `spawnBox`, plansvc's `InheritedFlags`,
+  `OwnerArgs`, `CopyFlag`, `FlagOf`, dund's `copyFlag` and
+  `takesValueFlag`.

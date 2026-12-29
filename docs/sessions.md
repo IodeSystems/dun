@@ -123,7 +123,8 @@ person's setting (`outbox` in `$DUN_HOME/config.json`, true or false),
 then off (a new install). A session dun-acp starts is given the gateway's
 setting (`_meta.dun.outbox`, the desk's pick or the gateway's default),
 which the bridge passes as `--outbox`; dund accepts the flag
-(`allowedFlags`) and a spawned owner inherits it (`plansvc.InheritedFlags`).
+(`allowedFlags`), and a spawned owner gets it from its grant: on when the
+spawner's is on or it asked on, never off over an on (`internal/grant`).
 The meta keeps it (`outbox`), fixed for the session as the profile is
 (`harness.OutboxFor`); asking for another on a resume says it is not
 applied. The TUI passes `--outbox` only when the flag or the env var
@@ -1369,7 +1370,13 @@ instead. Off with `DUN_PLAN_HANDOFF=0`.
 (Carl, 2026-11-28; `internal/harness/agentlimits.go`, docs/decisions.md
 "One level of sub-agents; limits with defaults".)
 
-- **One level.** A child does not start children or add steps. Its
+- **May-spawn is a grant.** A session started by another (a plan owner,
+  a delegated step's) may start sessions unless its spawner's grant
+  withholds it: dund starts it with `--no-spawn` and refuses its
+  `plan_spawn` (docs/security.md "Who enforces a grant"); its engine
+  refuses `agent run`, discussions, artifact chats, loop fires, delegate
+  and plan spawn in words. An in-process sub-agent has none, below.
+- **One level.** An in-process child does not start children or add steps. Its
   `dunctl agent run` and every parent verb are refused, and its plan file
   edit may change only its own step's details:
   "sub-agents are one level: … Propose the split as plan steps in your result
@@ -1776,9 +1783,11 @@ dunctl plan spawn <plan.md|-> [--folder DIR] [--model M] [--sandbox S] [--budget
   the owner's part, the MCP server's instructions) in dunctl's words.
 - **The originator** is recorded in dund's registry (`spawned_by`,
   `SessionSummary.SpawnedBy`): the spawning session's id, or `you` when
-  the person typed `/plan spawn`. `dunctl plan spawn` is always the
-  session's, `/plan spawn` always the person's: a client's control
-  command is the person's, the model has only dunctl.
+  the person typed `/plan spawn`. dund decides it, not the engine: the
+  engine's `plan_spawn` says `person` for `/plan spawn`, and dund believes
+  it only when a client outside any session sent that engine the control
+  `plan spawn …` (one spawn per command; a client run from a session's
+  shell does not count). Else the originator is the asking session.
 - **It runs to completion.** `/until plan` keeps it starting turns until
   no step is ready or under way; the stall stop and the turn cap still
   apply. The owner closes its own steps (`[x]` in its plan file) when
@@ -1796,14 +1805,19 @@ dunctl plan spawn <plan.md|-> [--folder DIR] [--model M] [--sandbox S] [--budget
   5 of 5 steps closed` wakes an originator the idle reaper stopped, as
   `/schedule --to` would. No new channel. For the person nothing is sent:
   the owner's session shows the line, and the desk's Plans list shows it.
-- **Confinement.** The owner runs at the spawner's sandbox
-  (`internal/sandbox`) or a stricter `--sandbox` (`--profile`, its name
-  before 2026-12-17, is still read); a looser one is
-  refused, from the person's `/plan spawn` too (widening a session is the
-  gateway's confirmed change, not a spawn). dund copies the spawner's
-  `--docker`, `--docker-network` and `--data`, and its `--model` and
-  `--url` unless `--model` is given (`plansvc.OwnerArgs`). A sub-agent does
-  not spawn owners.
+- **Its grant.** dund sets the owner's grant at the spawn: the sandbox
+  asked (`--sandbox`), clamped to the spawner's grant (`grant.Clamp`;
+  docs/security.md "Who enforces a grant"). A looser sandbox gets the
+  spawner's, and the answer says so: `Its sandbox is balanced. Clamped to
+  the spawner's grant: sandbox open would widen balanced: balanced.` The
+  owner keeps the spawner's `--docker`, `--docker-network`, data policy
+  and outbox, MCP servers and spawn right, never looser. It runs the
+  spawner's `--model` and `--url` unless `--model` is given; another model
+  runs at zero retention (the person's "use it without ZDR" was for the
+  spawner's model). At each start dund clamps the grant again against the
+  spawner's then, so narrowing a spawner narrows its owners at their next
+  start. A sub-agent does not spawn owners; nor does a session whose
+  grant withholds the spawn right (`--no-spawn`).
 - **No cap on open plans.** An owner asleep is its files, not a process;
   what is capped is the owners running at once (the queue) and their
   spend (budgets). The old `agents.owners` (2 open owners per originator)

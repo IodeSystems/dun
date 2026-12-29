@@ -70,15 +70,18 @@ type PeerRequest struct {
 	// (ParseAddress; dunctl q).
 }
 
-// PlanSpawnReq is a plan owner to start: the plan's text (checked by the
-// engine that asks), the folder it works in, the engine flags it gets
-// (--model, --profile: the spawner's sandbox or a stricter one;
-// --worktree: it works in a git worktree of its own), its /until
-// conditions, and its spend budget in USD (nil: dund's plans.budget; 0:
-// none). dund writes the kickoff message. Person: the person typed it
-// (/plan spawn), so the originator is "you", not the asking session.
-// There is no cap on open plans: dund caps the owners RUNNING at once
-// (plans.running), and an owner asleep costs only its files.
+// PlanSpawnReq is a session to start: the one spawn request (6b; docs/
+// notes/coordinators-and-asks.md). The plan's text (checked by the engine
+// that asks), the folder it works in, the engine flags it gets that are no
+// grant's (--worktree, --deadline; a grant's flag here is dropped), its
+// /until conditions, its spend budget in USD (nil: dund's plans.budget; 0:
+// none), the model, and the grant asked: dund clamps it to the spawner's
+// (grant.Clamp). dund writes the kickoff message. Person: the engine says
+// the person typed it (/plan spawn); dund believes it only when a client
+// outside any session sent that command (internal/dund grants.go), else the
+// originator is the asking session. There is no cap on open plans: dund
+// caps the owners RUNNING at once (plans.running), and an owner asleep
+// costs only its files.
 type PlanSpawnReq struct {
 	Text   string   `json:"text"`
 	Folder string   `json:"folder"`
@@ -90,6 +93,33 @@ type PlanSpawnReq struct {
 	// delegated step; plansvc.DelegatedStep): its close is held to the
 	// root rule. The key stays "task" for the engines out there.
 	Root string `json:"task,omitempty"`
+	// Grant is what the spawn asks; dund clamps it.
+	Grant SpawnGrant `json:"grant,omitzero"`
+	// Model is the model asked ("" the spawner's, with its --url).
+	Model string `json:"model,omitempty"`
+	// For 6c (a brief's child): defined, not read yet. Provider is a saved
+	// provider's name; Effort an effort word; Brief the child's task; Step
+	// the spawner's step it works (`S#N`); Subject what a discussion is of;
+	// Skills and Rules the ones it loads.
+	Provider string   `json:"provider,omitempty"`
+	Effort   string   `json:"effort,omitempty"`
+	Brief    string   `json:"brief,omitempty"`
+	Step     string   `json:"step,omitempty"`
+	Subject  string   `json:"subject,omitempty"`
+	Skills   []string `json:"skills,omitempty"`
+	Rules    []string `json:"rules,omitempty"`
+}
+
+// SpawnGrant is the grant a spawn asks (internal/grant.Asked): a sandbox
+// ref ("" the spawner's), the MCP server ids (nil the spawner's), a data
+// policy and an outbox ("" the spawner's), and NoSpawn to withhold the
+// spawn right. Asking looser than the spawner's gets the spawner's.
+type SpawnGrant struct {
+	Sandbox string   `json:"sandbox,omitempty"`
+	MCP     []string `json:"mcp,omitempty"`
+	Data    string   `json:"data,omitempty"`
+	Outbox  string   `json:"outbox,omitempty"`
+	NoSpawn bool     `json:"no_spawn,omitempty"`
 }
 
 // PlanOwnerOf is how SessionSummary.SpawnedBy and the plan-owner control

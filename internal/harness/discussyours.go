@@ -45,8 +45,8 @@ func yoursOf(key string) string {
 // DiscussYours is the discussion of the person's item id: the sub-agent
 // that discusses it, started when start and there is none. One per item.
 func (h *Harness) DiscussYours(ctx context.Context, id string, start bool, say string) (DiscussResult, error) {
-	if h.parent != nil {
-		return DiscussResult{}, errors.New(depthRefusal())
+	if h.noSpawn() {
+		return DiscussResult{}, errors.New(h.spawnRefusal())
 	}
 	id = strings.TrimSpace(id)
 	if id == "" {

@@ -902,8 +902,8 @@ func (h *Harness) clientForUnder(provider, model string, p llm.DataPolicy) (chil
 func (h *Harness) spawnAgentFor(ctx context.Context, prompt, tier, provider, model, effort, mode, dir string) (*subAgent, error) {
 	// One level, on every path (agentlimits.go): not only because a child's
 	// tool set has no agent tool.
-	if h.parent != nil {
-		return nil, errors.New(depthRefusal())
+	if h.noSpawn() {
+		return nil, errors.New(h.spawnRefusal())
 	}
 	// The held bound too (agentlimits.go): the gate is the only way in
 	// today (agentStart), and a new path must not hold children without

@@ -48,8 +48,8 @@ func loopSkipped(why string) LoopFireResult {
 // command itself (BindPlanLoop): a loop bound to a step ends when the
 // step's done-when passes after its join, skipped runs and all.
 func (h *Harness) LoopFire(step, gate string) LoopFireResult {
-	if h.parent != nil {
-		return loopSkipped("a sub-agent cannot fire a plan loop")
+	if h.noSpawn() {
+		return loopSkipped("a sub-agent, or a session with no spawn right, cannot fire a plan loop")
 	}
 	if h.conductOn() {
 		// Conduct gives every ready step to a sub-agent itself (settlePlan →

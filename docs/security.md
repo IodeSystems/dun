@@ -22,6 +22,22 @@ elevation") and docs/decisions.md.
 - **Root runs.** A privileged run on a host (docs/dun-acp.md "A run") needs the system's approval with your passkey or code, then your device's signature over its grant. The desk shows the run's six-character request code beside it and sends it back with the approval; a missing or other code is refused, and the run waits.
 - **The person's word.** No model output can approve a proposal, accept an answer, or close one of your asks. Approval is the person's own click or answer, sent by their client.
 
+## Who enforces a grant
+
+A session's grant is what it may do (`internal/grant`; docs/notes/coordinators-and-asks.md 6b). dund records it on the session's registry record and enforces it. The engine only reads it.
+
+- **A root's grant is the person's:** its own engine flags (`--sandbox`, `--docker`, `--data`, `--outbox`), every MCP server, the spawn right.
+- **A spawned session's grant** is set by dund at the spawn: the grant asked, clamped field by field to the spawner's (`grant.Clamp`). A looser ask gets the spawner's value, and the spawn's answer names it. At each start dund clamps it again against the spawner's grant then: a spawner narrowed narrows its children at their next start.
+- **The fields:** the sandbox, `--docker` and `--docker-network`, the MCP server ids, the data policy (another model than the spawner's gets zero retention), the outbox, the spawn right.
+- **dund starts the engine on the grant's flags only:** `--sandbox` (always, `none` too), `--docker`, `--data`, `--outbox`, `--mcp-servers`, `--no-spawn`. The registry's args keep the same confinement in flags an older dund knows, for one release, so a rollback starts the session the same way.
+- **dund refuses:**
+  - a spawn from a session with no spawn right;
+  - `mcp_share` of a server its grant does not name;
+  - a sandbox widened from inside a session (`SwitchSandbox`, a restart's `--sandbox`): a client whose process, or an ancestor, runs for a session. The person's own client may widen. A widening past the spawner's grant is the person's (`Person`), and a start does not clamp it back.
+- **Who spawned a session is dund's word, not the engine's.** An engine's `plan_spawn` saying the person typed it counts only after a client outside any session sent that engine the person's `/plan spawn`, one spawn per command. Else the spawner is the asking session, and its owner's asks go to it first.
+- **A tool list is not a boundary.** bash reaches dunctl, mcpx and the file system. The limits are the sandbox, the MCP server ids and the spawn right. A tool-name list, where one is kept, only shapes the prompt.
+- **Not yet:** an in-process sub-agent's limits are still its parent engine's (the data policy's file asks and editor FS, its server list, its outbox line), until 6c to 6g make it a spawned session.
+
 ## What you trust
 
 | Where your desk comes from | You trust |

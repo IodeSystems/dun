@@ -591,11 +591,17 @@ func (c *conn) handle(cmd proto.Command) {
 			c.srv.uiChanged(c, cmd.Session, p.State)
 		}
 	case *proto.Restart:
-		go func() { c.ack(cmd, cmd.Session, svc.Restart(c.who, cmd.Session, p.Args)) }()
+		go func() {
+			err := svc.restartWidens(c.who, c.pid, cmd.Session, p.Args)
+			if err == nil {
+				err = svc.Restart(c.who, cmd.Session, p.Args)
+			}
+			c.ack(cmd, cmd.Session, err)
+		}()
 	case *proto.SwitchModel:
 		go func() { c.ack(cmd, cmd.Session, svc.SwitchModel(c.who, cmd.Session, p.URL, p.Model, p.Data)) }()
 	case *proto.SwitchSandbox:
-		go func() { c.ack(cmd, cmd.Session, svc.SwitchSandbox(c.who, cmd.Session, p.Sandbox)) }()
+		go func() { c.ack(cmd, cmd.Session, svc.SwitchSandbox(c.who, c.pid, cmd.Session, p.Sandbox)) }()
 	case *proto.MoveEngine:
 		go func() { c.ack(cmd, cmd.Session, svc.MoveEngine(c.who, cmd.Session, p.Force)) }()
 	case *proto.RestartEngine:
@@ -758,6 +764,7 @@ func (c *conn) handle(cmd proto.Command) {
 			if u, ok := cmd.Payload.(*proto.User); ok && automatic(u) {
 				err = ses.send(cmd) // a program's: a plan owner may queue it
 			} else {
+				ses.notePersonSpawn(c.pid, cmd) // a /plan spawn from outside any session is the person's (grants.go)
 				said := svc.personSaidOf(ses, cmd)
 				err = ses.sendPerson(stampAnswer(cmd, c.who))
 				svc.modelSaid(c.who, ses.id, said, err) // in the model now (model.go)

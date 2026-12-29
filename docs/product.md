@@ -238,8 +238,10 @@ person is, at any moment, of what is moving and what needs them.
   its place" all follow the same tree.
 - **One agent kind** (Carl 2026-12-28): every agent is a dund session.
   One an agent launches is owned by its launcher (dund's `SpawnedBy`).
-  The owner grants its tools (a subset of its own) and its sandbox (no
-  looser). The child's asks and proposals go to its owner first, which
+  The owner grants its limits (dund's grant): its sandbox (no looser),
+  its MCP servers (a subset of its own) and the right to spawn. A
+  tool-name list is no limit: bash reaches dunctl, mcpx and the files.
+  The child's asks and proposals go to its owner first, which
   answers, refuses, sends back or forwards; an irreversible act's
   approval is always forwarded to the person. The person can open and
   message any agent; its owner is told.

@@ -37,18 +37,21 @@ import (
 // message, which wakes an originator that is asleep). Each such word goes
 // once (planOwnerState.Reported, kept beside the session).
 //
-// The spawn is the spawner's: the owner runs at the spawner's isolation
-// profile or a stricter one, never a looser one (a model action can only
-// narrow; the person widens a session through the gateway's confirmation,
-// not here). Open plans have no cap: dund runs at most plans.running
+// The spawn's limits are dund's (internal/grant; docs/security.md "Who
+// enforces a grant"): the engine passes the sandbox and model asked, dund
+// clamps them to this session's grant and says what it set. Open plans have no cap: dund runs at most plans.running
 // owners at once and queues the rest (dund planslots.go), and pauses a plan
 // whose spend reaches its budget (--budget, else plans.budget).
 
 // PlanSpawnRequest is what the engine asks dund for (proto.PlanSpawnReq).
 type PlanSpawnRequest struct {
 	Text, Folder string
-	Args         []string
-	Until        string
+	// Args are the flags that are no grant's (--worktree, --deadline).
+	Args  []string
+	Until string
+	// Sandbox and Model are asked ("" the spawner's): dund clamps the
+	// sandbox to this session's grant.
+	Sandbox, Model string
 	// Budget is the plan's spend budget in USD: nil, dund's plans.budget;
 	// 0, none.
 	Budget *float64
@@ -96,8 +99,8 @@ func (h *Harness) PlanSpawn(ctx context.Context, o PlanSpawnOpts) (string, error
 
 // planSpawn is PlanSpawn, and the owner dund made.
 func (h *Harness) planSpawn(ctx context.Context, o PlanSpawnOpts) (string, PlanSpawned, error) {
-	if h.isChild() {
-		return "", PlanSpawned{}, errors.New("a sub-agent does not spawn plan owners: propose it in your result; your parent runs dunctl plan spawn")
+	if h.noSpawn() {
+		return "", PlanSpawned{}, errors.New(h.noSpawnWords("plan owners", "dunctl plan spawn"))
 	}
 	link, _ := h.cfg.Peers.(PlanOwnerLink)
 	if link == nil {
@@ -126,9 +129,10 @@ func (h *Harness) planSpawn(ctx context.Context, o PlanSpawnOpts) (string, PlanS
 	if len(g.Nodes) == 0 {
 		return "", PlanSpawned{}, errors.New("plan spawn: the plan has no steps (\"## <id> [ ] <title>\" starts one)\n" + planfile.Form)
 	}
-	box, err := spawnBox(h.cfg.Sandbox, o.Sandbox)
-	if err != nil {
-		return "", PlanSpawned{}, err
+	if o.Sandbox != "" {
+		if _, err := sandbox.Lookup(o.Sandbox); err != nil {
+			return "", PlanSpawned{}, fmt.Errorf("plan spawn: --sandbox: %w", err)
+		}
 	}
 	folder := strings.TrimSpace(o.Folder)
 	switch {
@@ -142,12 +146,6 @@ func (h *Harness) planSpawn(ctx context.Context, o PlanSpawnOpts) (string, PlanS
 		return "", PlanSpawned{}, fmt.Errorf("plan spawn: --folder %s is not a directory", folder)
 	}
 	var args []string
-	if m := strings.TrimSpace(o.Model); m != "" {
-		args = append(args, "--model", m)
-	}
-	if !sandbox.IsNone(box) {
-		args = append(args, "--sandbox", sandbox.Ref(box))
-	}
 	if o.Worktree {
 		args = append(args, "--worktree")
 	}
@@ -171,8 +169,8 @@ func (h *Harness) planSpawn(ctx context.Context, o PlanSpawnOpts) (string, PlanS
 			args = append(args, "--deadline", lim.Wall.String())
 		}
 	}
-	got, err := link.SpawnOwner(ctx, PlanSpawnRequest{Text: text, Folder: folder, Args: args,
-		Until: until, Budget: budget, Person: o.Person, Root: o.Root})
+	got, err := link.SpawnOwner(ctx, PlanSpawnRequest{Text: text, Folder: folder, Args: args, Sandbox: strings.TrimSpace(o.Sandbox),
+		Model: strings.TrimSpace(o.Model), Until: until, Budget: budget, Person: o.Person, Root: o.Root})
 	if err != nil {
 		return "", PlanSpawned{}, fmt.Errorf("plan spawn: %w", err)
 	}
@@ -187,9 +185,9 @@ func (h *Harness) planSpawn(ctx context.Context, o PlanSpawnOpts) (string, PlanS
 	if o.Root != "" {
 		return plansvc.CreatedText(got.Name, got.ID, folder, goal, who, got.Note), got, nil
 	}
-	out := fmt.Sprintf("Spawned session %s (%s) in %s to own the plan %q (%d steps), sandbox %s, running /until plan (up to %d turns). "+
+	out := fmt.Sprintf("Spawned session %s (%s) in %s to own the plan %q (%d steps), running /until plan (up to %d turns). "+
 		"It closes its own steps as their checks pass, and tells %s when the plan is done, when a step is blocked on someone, or when its run stops short.",
-		got.Name, got.ID, folder, goal, len(g.Nodes), sandbox.Name(box), turns, who)
+		got.Name, got.ID, folder, goal, len(g.Nodes), turns, who)
 	if got.Note != "" {
 		out += " " + got.Note
 	}
@@ -243,6 +241,8 @@ func (h *Harness) delegateSpawn(ctx context.Context, o plansvc.DelegateOpts) (st
 		switch {
 		case h.isChild():
 			return "", errors.New("delegate: the plan is your parent's; ask it to delegate the step")
+		case h.noSpawn():
+			return "", errors.New("delegate: " + h.noSpawnWords("plan owners", "the delegate: line"))
 		case n == nil:
 			return "", fmt.Errorf("delegate: no step %s in this plan", forStep)
 		case n.Status == taskgraph.Done || n.Status == taskgraph.Dropped:
@@ -264,25 +264,6 @@ func (h *Harness) delegateSpawn(ctx context.Context, o plansvc.DelegateOpts) (st
 		out += " " + need
 	}
 	return out, nil
-}
-
-// spawnBox is the owner's sandbox: the spawner's, or asked when
-// that is stricter. A looser one is refused: spawning is never a way to
-// widen what a session may do.
-func spawnBox(spawner sandbox.Stamp, asked string) (sandbox.Stamp, error) {
-	if strings.TrimSpace(asked) == "" {
-		return spawner, nil
-	}
-	s, err := sandbox.Lookup(asked)
-	if err != nil {
-		return spawner, fmt.Errorf("plan spawn: --sandbox: %w", err)
-	}
-	if sandbox.Loosens(spawner, s) {
-		return spawner, fmt.Errorf("plan spawn: sandbox %s refused: this session runs at %s, and a plan owner only narrows it (%s would widen %s). "+
-			"Leave --sandbox out to run it at %s; only the person widens a session's sandbox",
-			sandbox.Name(s), sandbox.Name(spawner), sandbox.Name(s), widensWords(sandbox.Widens(spawner, s)), sandbox.Name(spawner))
-	}
-	return s, nil
 }
 
 // ── the owner's side ────────────────────────────────────────────────────

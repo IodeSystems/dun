@@ -56,10 +56,11 @@ done when: ` + "`true`" + `
 `
 
 // dunctl plan spawn: the plan is checked here, the owner runs in this
-// session's folder at this session's sandbox (or a stricter one,
-// never a looser one), under /until plan; open plans have no cap. The
-// person's /plan spawn says so (Person).
-func TestPlanSpawn_ChecksAndNarrowsOnly(t *testing.T) {
+// session's folder under /until plan; the sandbox and model asked go to
+// dund, which clamps them to this session's grant (internal/dund
+// grants.go); open plans have no cap. The person's /plan spawn says so
+// (Person: dund decides whether to believe it).
+func TestPlanSpawn_ChecksAndAsksDund(t *testing.T) {
 	parallel(t)
 	balanced, err := sandbox.Lookup("balanced")
 	if err != nil {
@@ -72,8 +73,8 @@ func TestPlanSpawn_ChecksAndNarrowsOnly(t *testing.T) {
 	if _, msg := ctlCall(t, h, tok, "plan.spawn", map[string]any{"text": "# Plan: x\n\n## 1 [ ] no check\n"}); !strings.Contains(msg, "nothing spawned") {
 		t.Fatalf("a bad plan: %q", msg)
 	}
-	if _, msg := ctlCall(t, h, tok, "plan.spawn", map[string]any{"text": spawnPlan, "sandbox": "open"}); !strings.Contains(msg, "only narrows") {
-		t.Fatalf("a looser profile: %q", msg)
+	if _, msg := ctlCall(t, h, tok, "plan.spawn", map[string]any{"text": spawnPlan, "sandbox": "nosuch"}); !strings.Contains(msg, "--sandbox") {
+		t.Fatalf("a sandbox that is none: %q", msg)
 	}
 	if _, msg := ctlCall(t, h, tok, "plan.spawn", map[string]any{"text": spawnPlan, "folder": "nope"}); !strings.Contains(msg, "not a directory") {
 		t.Fatalf("a missing folder: %q", msg)
@@ -83,7 +84,7 @@ func TestPlanSpawn_ChecksAndNarrowsOnly(t *testing.T) {
 	}
 
 	out, msg := ctlCall(t, h, tok, "plan.spawn", map[string]any{"text": spawnPlan})
-	if msg != "" || !strings.Contains(out, "site:120000") || !strings.Contains(out, "balanced") {
+	if msg != "" || !strings.Contains(out, "site:120000") {
 		t.Fatalf("spawn: %q %q", out, msg)
 	}
 	sub := filepath.Join(ws, "site")
@@ -103,11 +104,11 @@ func TestPlanSpawn_ChecksAndNarrowsOnly(t *testing.T) {
 	}
 	first, second := spawns[0], spawns[1]
 	if first.Folder != ws || first.Person || first.Budget != nil || first.Until != "plan turns 20" ||
-		!slices.Equal(first.Args, []string{"--sandbox", sandbox.Ref(balanced)}) || first.Text != spawnPlan {
+		len(first.Args) != 0 || first.Sandbox != "" || first.Text != spawnPlan {
 		t.Fatalf("first: %+v", first)
 	}
-	if second.Folder != sub || !slices.Contains(second.Args, "m2") || !slices.ContainsFunc(second.Args, func(a string) bool { return strings.HasPrefix(a, "secure@") }) ||
-		second.Args[len(second.Args)-1] != "--worktree" || second.Budget == nil || *second.Budget != 3.5 {
+	if second.Folder != sub || second.Model != "m2" || second.Sandbox != "secure" ||
+		!slices.Equal(second.Args, []string{"--worktree"}) || second.Budget == nil || *second.Budget != 3.5 {
 		t.Fatalf("second: %+v", second)
 	}
 
@@ -124,6 +125,24 @@ func TestPlanSpawn_ChecksAndNarrowsOnly(t *testing.T) {
 	spawns, _ = link.got()
 	if last := spawns[len(spawns)-1]; !last.Person || last.Folder != sub || last.Budget == nil || *last.Budget != 0 {
 		t.Fatalf("the person's: %+v", last)
+	}
+}
+
+// A session dund started with --no-spawn (its grant withholds the spawn
+// right) refuses plan spawn and agent run in words; dund refuses too.
+func TestPlanSpawn_NoSpawnGrant(t *testing.T) {
+	parallel(t)
+	link := &ownerLink{}
+	h, _ := harness(t, func(c *Config) { c.Peers = link; c.NoSpawn = true })
+	tok := h.control.token
+	if _, msg := ctlCall(t, h, tok, "plan.spawn", map[string]any{"text": spawnPlan}); !strings.Contains(msg, "withheld the spawn right") {
+		t.Fatalf("plan spawn: %q", msg)
+	}
+	if _, err := h.agentRunBrief("do x", stepDispatch{}); err == nil || !strings.Contains(err.Error(), "withheld the spawn right") {
+		t.Fatalf("agent run: %v", err)
+	}
+	if spawns, _ := link.got(); len(spawns) != 0 {
+		t.Fatalf("reached dund: %+v", spawns)
 	}
 }
 

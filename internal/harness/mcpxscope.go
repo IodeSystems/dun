@@ -29,6 +29,11 @@ func (h *Harness) MCPScope(ctx context.Context, child bool, p protocol.ScopePara
 	if p.Server == "" {
 		return protocol.ScopeResult{}, bad("params: server is required")
 	}
+	if (p.Op == protocol.ScopeAdd || p.Op == protocol.ScopeEnable) && !h.serverGranted(p.Server) {
+		// The grant's server ids (grant.go): dund refuses its share too.
+		return protocol.ScopeResult{}, &protocol.Error{Code: protocol.CodeNotAllowed,
+			Message: p.Server + " is not in this session's grant: the session that spawned it chose its servers"}
+	}
 	switch p.Op {
 	case protocol.ScopeAdd:
 		var spec mcpserver.Spec

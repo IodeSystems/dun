@@ -30,6 +30,7 @@ import (
 	"github.com/iodesystems/dun/internal/dunconfig"
 	"github.com/iodesystems/dun/internal/dundcli"
 	"github.com/iodesystems/dun/internal/enginecmd"
+	"github.com/iodesystems/dun/internal/grant"
 	"github.com/iodesystems/dun/internal/harness"
 	"github.com/iodesystems/dun/internal/managedrun"
 	"github.com/iodesystems/dun/internal/mcpserver"
@@ -299,6 +300,10 @@ func main() {
 	noLsp := flag.Bool("no-lsp", false, "do not start the code server (poly-lsp-mcp) this run; same as --lsp=false")
 	noTools := flag.Bool("no-tools", false, "a plain chat: the model gets no tools at all, and no tool server starts")
 	noExec := flag.Bool("no-exec", false, "no exec tool this session: the model runs no command (nor dunctl, nor a sub-agent); the file tools stay")
+	// Set by dund from a spawned session's grant (internal/grant): its
+	// limits, read only from here.
+	noSpawn := flag.Bool("no-spawn", false, "set by dund: this session's grant withholds the spawn right: it starts no session (plan spawn, delegate) and no sub-agent")
+	mcpServers := flag.String("mcp-servers", "", "set by dund: the MCP server ids this session's grant names, comma-separated; it runs no other (unset: every server)")
 	sandboxFlag := flag.String("sandbox", "", "the session's sandbox, one of agentkit's: open, loose, balanced, secure, paranoid (name@revision pins one: secure@v0.51), or none; kept for the session, its sub-agents at it or stricter")
 	profileFlag := flag.String("profile", "", "the session's work-style profile: vanilla (the plain agent) or task-driver (tracked steps, sub-agents doing the churn); every profile has every tool (docs/sessions.md \"Profiles\"). Also DUN_PROFILE; else config.json's profile; else vanilla. Fixed for a session. "+
 		"A sandbox's name here is read as --sandbox (deprecated: its flag before 2026-12-17)")
@@ -975,6 +980,8 @@ func main() {
 		NoTools:           *noTools,
 		NoExec:            *noExec,
 		NonInteractive:    *nonInteractive && *prog,
+		NoSpawn:           *noSpawn,
+		MCPServers:        grant.Servers(*mcpServers, flagGiven("mcp-servers")),
 		Worker:            *workerFlag && *prog,
 		TurnLimit:         *turnLimit,
 		Deadline:          deadline,
@@ -1575,12 +1582,17 @@ func filesConfig(ws string, noDir bool) *mcpserver.FilesConfig {
 	return mcpserver.LoadFiles(ws)
 }
 
+// flagGiven reports whether flag name was given on the command line.
+func flagGiven(name string) bool {
+	set := false
+	flag.Visit(func(f *flag.Flag) { set = set || f.Name == name })
+	return set
+}
+
 // intFlagOff is an int flag for a Config field where 0 means "unset" and a
 // negative value is off: a flag given as 0 is off.
 func intFlagOff(name string, v int) int {
-	set := false
-	flag.Visit(func(f *flag.Flag) { set = set || f.Name == name })
-	if set && v == 0 {
+	if flagGiven(name) && v == 0 {
 		return -1
 	}
 	return v

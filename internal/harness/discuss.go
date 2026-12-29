@@ -61,8 +61,8 @@ type DiscussResult struct {
 // the person's first message: a discussion this call starts runs it as
 // its first, with no kickoff turn (Said); an existing one is not told it.
 func (h *Harness) Discuss(step, ask string, start bool, say string) (DiscussResult, error) {
-	if h.parent != nil {
-		return DiscussResult{}, errors.New(depthRefusal())
+	if h.noSpawn() {
+		return DiscussResult{}, errors.New(h.spawnRefusal())
 	}
 	step = strings.TrimSpace(step)
 	if sa := h.discussionOf(step); sa != nil {

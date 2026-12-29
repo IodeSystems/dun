@@ -47,8 +47,8 @@ type ArtifactChat struct {
 // parent to own the chat. file must be an existing regular file,
 // relative to the workspace or absolute.
 func (h *Harness) StartArtifactChat(file, message string) (ArtifactChat, error) {
-	if h.parent != nil {
-		return ArtifactChat{}, fmt.Errorf("artifact chat: a sub-agent cannot start an artifact chat: it is not a parent session")
+	if h.noSpawn() {
+		return ArtifactChat{}, fmt.Errorf("artifact chat: %s", h.noSpawnWords("artifact chats", "it"))
 	}
 	parent := h.SessionID()
 	if parent == "" {

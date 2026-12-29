@@ -16,7 +16,8 @@ import (
 // server's endpoint with the peer op mcp_share; dund counts the client
 // against the engine, whose exit releases it. A login's URL goes to the
 // sessions waiting on the start as mcp_login, and an upstream's
-// notifications to every attached engine as mcp_notify.
+// notifications to every attached engine as mcp_notify. A server the
+// session's grant does not name is refused (grants.go shareGranted).
 
 // shareTimeout bounds a share: one may wait on a person's login, which the
 // broker bounds at five minutes.
@@ -52,6 +53,9 @@ func (s *Service) mcpShare(ses *session, eng Engine, op string, req *proto.McpSh
 	if op == "mcp_release" {
 		gw.Release(req.Release)
 		return nil, nil
+	}
+	if err := s.shareGranted(ses, req.Request); err != nil {
+		return nil, err // a server the session's grant does not name (grants.go)
 	}
 	var sr harness.ShareRequest
 	if err := json.Unmarshal([]byte(req.Request), &sr); err != nil {

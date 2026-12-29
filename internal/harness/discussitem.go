@@ -67,8 +67,8 @@ func (i ItemInfo) Produced() bool { return i.Kind == "wrote" }
 // the sub-agent that discusses it, started when start and there is none,
 // briefed with info (ItemInfo as JSON; none: a referenced item).
 func (h *Harness) DiscussItem(key, info string, start bool, say string) (DiscussResult, error) {
-	if h.parent != nil {
-		return DiscussResult{}, errors.New(depthRefusal())
+	if h.noSpawn() {
+		return DiscussResult{}, errors.New(h.spawnRefusal())
 	}
 	key = strings.TrimSpace(key)
 	ref := strings.TrimSpace(itemOf(key))

@@ -31,6 +31,7 @@ import (
 
 	"github.com/iodesystems/dun/internal/bgwork"
 	"github.com/iodesystems/dun/internal/fsutil"
+	"github.com/iodesystems/dun/internal/grant"
 	"github.com/iodesystems/dun/internal/harness"
 	"github.com/iodesystems/dun/internal/sandbox"
 	"github.com/iodesystems/dun/proto"
@@ -187,7 +188,7 @@ func New(dir string, spawner Spawner) (*Service, error) {
 		if r.Origin != nil {
 			ses.origin = *r.Origin
 		}
-		ses.spawnedBy = r.SpawnedBy
+		ses.spawnedBy, ses.grant = r.SpawnedBy, r.Grant
 		ses.planUntil, ses.spend = r.PlanUntil, r.Budget
 		ses.ownWT = hasFlag(r.Args, "--worktree")
 		// A session nothing was ever asked in is not kept (USER 2026-10-22);
@@ -1087,7 +1088,11 @@ func (s *Service) SwitchModel(principal, id, url, model, data string) error {
 // SwitchSandbox restarts a session's engine at another sandbox
 // (its --sandbox: a ref, or none), keeping its other flags. An older
 // start's --profile <sandbox> stays: the engine's --sandbox wins over it.
-func (s *Service) SwitchSandbox(principal, id, ref string) error {
+//
+// pid is the asking client's (0 not known). From inside a session
+// (inSession) a widening is refused: only the person widens a sandbox
+// (grants.go). On a spawned session the switch changes its grant.
+func (s *Service) SwitchSandbox(principal string, pid int, id, ref string) error {
 	if _, err := sandbox.Lookup(ref); err != nil {
 		return err
 	}
@@ -1098,6 +1103,10 @@ func (s *Service) SwitchSandbox(principal, id, ref string) error {
 	if err != nil {
 		return err
 	}
+	if err := s.widenFromSession(pid, ses, ref); err != nil {
+		return err
+	}
+	s.setGrantSandbox(ses, ref, pid <= 0 || !inSession(pid))
 	ses.mu.Lock()
 	args := setFlag(ses.args, "--sandbox", ref)
 	ses.mu.Unlock()
@@ -1403,6 +1412,10 @@ type record struct {
 	Origin *proto.ClientState `json:"origin,omitempty"`
 	// SpawnedBy is who spawned the session to own a plan (session.spawnedBy).
 	SpawnedBy string `json:"spawned_by,omitempty"`
+	// Grant is a spawned session's grant (session.grant; grants.go). Its
+	// Args carry the same confinement as flags, so an older dund, which
+	// reads no Grant, starts it the same way.
+	Grant *grant.Grant `json:"grant,omitempty"`
 	// A plan owner's run and spend (session.planUntil, session.spend;
 	// planslots.go): the budget's fields are flat in the record.
 	PlanUntil string `json:"plan_until,omitempty"`
@@ -1459,7 +1472,7 @@ func (s *Service) saveRegistry() error {
 		r.Agents = slices.Clone(ses.cutAgents)
 		r.Queued, r.Held = queuedOut(ses.queued)
 		r.Fallback = ses.fallback
-		r.SpawnedBy = ses.spawnedBy
+		r.SpawnedBy, r.Grant = ses.spawnedBy, ses.grant
 		r.PlanUntil, r.Budget = ses.planUntil, ses.spend
 		if ses.origin.Kind != "" {
 			o := ses.origin

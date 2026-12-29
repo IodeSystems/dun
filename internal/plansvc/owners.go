@@ -23,12 +23,6 @@ import (
 // Person is the originator when the person spawned the owner.
 const Person = proto.PlanOwnerOf
 
-// InheritedFlags are the spawner's engine flags an owner keeps: where its
-// commands run (--docker, --docker-network), the data policy (--data) and
-// the outbox (--outbox: a spawned owner publishes through the same gate).
-// A spawn is never a way out of the spawner's confinement.
-var InheritedFlags = []string{"--docker", "--docker-network", "--data", "--outbox"}
-
 // CheckSpawn refuses a spawn request that cannot make an owner.
 func CheckSpawn(req *proto.PlanSpawnReq) error {
 	switch {
@@ -58,54 +52,6 @@ func SpawnBudget(req *proto.PlanSpawnReq, def float64) Budget {
 		return NewBudget(*req.Budget)
 	}
 	return NewBudget(def)
-}
-
-// OwnerArgs are the owner's engine flags: the ones asked, the spawner's
-// confinement (InheritedFlags), and the spawner's model and provider
-// unless a model is named. takesValue says whether a flag's value may be
-// its next argument.
-func OwnerArgs(spawner, asked []string, takesValue func(string) bool) []string {
-	args := slices.Clone(asked)
-	for _, name := range InheritedFlags {
-		args = append(args, CopyFlag(spawner, name, takesValue)...)
-	}
-	if FlagOf(args, "--model") == "" {
-		for _, name := range []string{"--model", "--url"} {
-			args = append(args, CopyFlag(spawner, name, takesValue)...)
-		}
-	}
-	return args
-}
-
-// CopyFlag is name's tokens in args (either spelling, its value with it),
-// the last one given.
-func CopyFlag(args []string, name string, takesValue func(string) bool) []string {
-	var out []string
-	for i := 0; i < len(args); i++ {
-		switch {
-		case args[i] == name && takesValue != nil && takesValue(name) && i+1 < len(args):
-			out = []string{name, args[i+1]}
-			i++
-		case args[i] == name || strings.HasPrefix(args[i], name+"="):
-			out = []string{args[i]}
-		}
-	}
-	return out
-}
-
-// FlagOf is flag name's value in args ("" none): --name v or --name=v.
-func FlagOf(args []string, name string) string {
-	v := ""
-	for i := 0; i < len(args); i++ {
-		switch {
-		case args[i] == name && i+1 < len(args):
-			v = args[i+1]
-			i++
-		case strings.HasPrefix(args[i], name+"="):
-			v = strings.TrimPrefix(args[i], name+"=")
-		}
-	}
-	return v
 }
 
 // Worktree: the owner's flags give it a git worktree of its own, so the

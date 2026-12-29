@@ -395,7 +395,7 @@ func fileHash(abs string) string {
 
 // conductOn: conduct is on for this (root) harness.
 func (h *Harness) conductOn() bool {
-	if h.parent != nil {
+	if h.noSpawn() {
 		return false
 	}
 	return h.cfg.Conduct || h.nudgeOn(nudgeConduct)
@@ -650,8 +650,8 @@ func (r *Harness) conductState() {
 // zero value: a first attempt, shared), or queues it over agents.max
 // (agentlimits.go): the answer says so, and the start is a notice.
 func (h *Harness) agentRunWith(id string, d stepDispatch) (string, error) {
-	if h.parent != nil {
-		return "", errors.New(depthRefusal())
+	if h.noSpawn() {
+		return "", errors.New(h.spawnRefusal())
 	}
 	pl := h.currentPlan()
 	s := pl.Get(id)

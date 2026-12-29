@@ -649,14 +649,6 @@ func TestAnswerWords_ProposalLink(t *testing.T) {
 // ── owners and tasks ───────────────────────────────────────────────────
 
 func TestOwners_SpawnPieces(t *testing.T) {
-	tv := func(n string) bool { return n == "--model" || n == "--docker" }
-	args := OwnerArgs([]string{"--docker", "img:1", "--data=zdr", "--model", "m1", "--url=u"}, []string{"--sandbox", "secure"}, tv)
-	if !slices.Equal(args, []string{"--sandbox", "secure", "--docker", "img:1", "--data=zdr", "--model", "m1", "--url=u"}) {
-		t.Fatalf("args %q", args)
-	}
-	if a := OwnerArgs([]string{"--model", "m1"}, []string{"--model", "m2"}, tv); !slices.Equal(a, []string{"--model", "m2"}) {
-		t.Fatalf("named model: %q", a)
-	}
 	if !Worktree([]string{"--worktree"}) || Worktree(nil) {
 		t.Fatal("worktree")
 	}

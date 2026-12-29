@@ -3,6 +3,7 @@ package harness
 import (
 	"os"
 	"path/filepath"
+	"slices"
 
 	"github.com/iodesystems/dun/internal/mcpserver"
 )
@@ -26,6 +27,9 @@ func NoDirWorkspace() (string, error) {
 func withoutDirServers(servers []mcpserver.Server, cfg Config) []mcpserver.Server {
 	if cfg.NoTools {
 		return nil // --no-tools: no server starts (see also noToolsSystem)
+	}
+	if cfg.MCPServers != nil { // the grant's servers only (grant.go); dund refuses the rest at mcp_share too
+		servers = slices.DeleteFunc(slices.Clone(servers), func(s mcpserver.Server) bool { return !serverIn(cfg.MCPServers, s.ID) })
 	}
 	return servers
 }

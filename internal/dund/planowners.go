@@ -5,9 +5,12 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
+	"github.com/iodesystems/dun/internal/datapolicy"
+	"github.com/iodesystems/dun/internal/grant"
 	"github.com/iodesystems/dun/internal/harness"
 	"github.com/iodesystems/dun/internal/plansvc"
 	"github.com/iodesystems/dun/proto"
@@ -23,30 +26,75 @@ import (
 // a message that wakes a session asleep, marked "[scheduled … from session
 // <owner>]". No new channel.
 
-// takesValueFlag says whether flag name's value may be its next argument.
-func takesValueFlag(name string) bool { return takesValue[name] }
-
-// copyFlag is name's tokens in args (plansvc.CopyFlag with dund's flags).
-func copyFlag(args []string, name string) []string {
-	return plansvc.CopyFlag(args, name, takesValueFlag)
-}
-
-// planSpawn starts a plan owner for session from.
+// planSpawn starts a plan owner for session from. Who spawned it is
+// dund's to say: the person only when a client outside any session sent
+// from's engine the person's /plan spawn (takePersonSpawn), never because
+// the engine says so. A session whose grant withholds the spawn right is
+// refused; the person's own spawn is not.
 func (s *Service) planSpawn(from *session, req *proto.PlanSpawnReq) (proto.PeerReply, error) {
 	if err := plansvc.CheckSpawn(req); err != nil {
 		return proto.PeerReply{}, err
 	}
-	return s.spawnOwner(from.owner, plansvc.Originator(req, from.id), from.args, req)
+	by := from.id
+	if req.Person && from.takePersonSpawn() {
+		by = plansvc.Person
+	}
+	g := s.grantOf(from)
+	if !g.MaySpawn && by != plansvc.Person {
+		return proto.PeerReply{}, errNoSpawn
+	}
+	from.mu.Lock()
+	spawnerArgs := slices.Clone(from.args)
+	from.mu.Unlock()
+	return s.spawnOwner(from.owner, by, g, spawnerArgs, req)
+}
+
+// ownerArgs are an owner's engine flags: the ones asked (the grant's taken
+// out: the grant sets them), the model asked (PlanSpawnReq.Model, else the
+// spawner's --model and --url), then the grant's flags as an older dund
+// reads them (grant.LegacyFlags).
+func ownerArgs(spawnerArgs []string, req *proto.PlanSpawnReq, g grant.Grant) []string {
+	args := grant.Without(req.Args)
+	if req.Model != "" {
+		args = setFlag(args, "--model", req.Model)
+	}
+	if flagOf(args, "--model") == "" {
+		for _, name := range []string{"--model", "--url"} {
+			if v := flagOf(spawnerArgs, name); v != "" {
+				args = append(args, name, v)
+			}
+		}
+	}
+	return append(args, grant.LegacyFlags(g)...)
+}
+
+// askedGrant is what req asks: its grant, the sandbox an engine before 6b
+// put in Args, and zero retention for a model other than the spawner's
+// (the person's "use it without ZDR" was for the spawner's model only).
+func askedGrant(spawnerArgs []string, req *proto.PlanSpawnReq) grant.Asked {
+	asked := req.Grant
+	if asked.Sandbox == "" {
+		asked.Sandbox = flagOf(req.Args, "--sandbox")
+	}
+	model := req.Model
+	if model == "" {
+		model = flagOf(req.Args, "--model")
+	}
+	if asked.Data == "" && model != "" && model != flagOf(spawnerArgs, "--model") {
+		asked.Data = datapolicy.ZDR
+	}
+	return asked
 }
 
 // spawnOwner registers an owner for principal, spawned by by (a session,
-// or the person), at the spawner's confinement (spawnerArgs). Quick, and
+// or the person), at Clamp(the spawner's grant, what req asks). Quick, and
 // no engine starts here: the session is registered on a transcript of its
 // own and its first commands are queued until the owner has a running
 // slot. Spawning 16 at once is 16 registrations; plans.running of them
 // start.
-func (s *Service) spawnOwner(principal, by string, spawnerArgs []string, req *proto.PlanSpawnReq) (proto.PeerReply, error) {
-	args := plansvc.OwnerArgs(spawnerArgs, req.Args, takesValueFlag)
+func (s *Service) spawnOwner(principal, by string, spawner grant.Grant, spawnerArgs []string, req *proto.PlanSpawnReq) (proto.PeerReply, error) {
+	g, clamped := grant.Clamp(spawner, askedGrant(spawnerArgs, req))
+	args := ownerArgs(spawnerArgs, req, g)
 	if err := checkArgs(args); err != nil {
 		return proto.PeerReply{}, err
 	}
@@ -74,7 +122,7 @@ func (s *Service) spawnOwner(principal, by string, spawnerArgs []string, req *pr
 	}
 	ses := &session{svc: s, id: id, workspace: ws, owner: principal, members: []string{principal},
 		args: args, log: s.newLog(id), ownWT: plansvc.Worktree(args)}
-	ses.spawnedBy, ses.planUntil, ses.spend = by, req.Until, budget
+	ses.spawnedBy, ses.grant, ses.planUntil, ses.spend = by, &g, req.Until, budget
 	ses.queued = plansvc.StartCommands(plansvc.OwnerControl{By: by, ByName: byName, Root: req.Root}, req.Text, req.Until)
 	s.sessions[id] = ses
 	s.mu.Unlock()
@@ -83,7 +131,7 @@ func (s *Service) spawnOwner(principal, by string, spawnerArgs []string, req *pr
 		return proto.PeerReply{}, fmt.Errorf("session %s is made, but its plan could not be kept for it: %w", id, err)
 	}
 	s.plans.Kick() // it starts now when a slot is free
-	note := strings.TrimSpace(s.planWaitNote(ses) + " " + plansvc.BudgetNote(budget.Limit))
+	note := strings.TrimSpace(s.planWaitNote(ses) + " " + plansvc.BudgetNote(budget.Limit) + " " + grantNote(g, clamped))
 	return proto.PeerReply{ID: id, Name: nameOr(s.sessionNames(principal)[id], id), Sent: note}, nil
 }
 

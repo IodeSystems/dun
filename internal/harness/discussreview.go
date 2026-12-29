@@ -39,8 +39,8 @@ func reviewOf(key string) string {
 // discusses it, started (with item, the gateway's account of the review)
 // when start and there is none. One per review.
 func (h *Harness) DiscussReview(id, item string, start bool, say string) (DiscussResult, error) {
-	if h.parent != nil {
-		return DiscussResult{}, errors.New(depthRefusal())
+	if h.noSpawn() {
+		return DiscussResult{}, errors.New(h.spawnRefusal())
 	}
 	id = strings.TrimSpace(id)
 	if reviewOf(id) == "" {

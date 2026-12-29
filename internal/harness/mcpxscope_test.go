@@ -84,6 +84,15 @@ func TestMCPScope(t *testing.T) {
 	if _, err := h.MCPScope(ctx, true, protocol.ScopeParams{Op: "add", Server: "s", Spec: spec}); code(err) != protocol.CodeNotAllowed {
 		t.Errorf("child: %v", err)
 	}
+	// A grant that names other servers (--mcp-servers): not added, not on.
+	h.cfg.MCPServers = []string{"docs"}
+	if _, err := h.MCPScope(ctx, false, protocol.ScopeParams{Op: "add", Server: "s", Spec: spec}); code(err) != protocol.CodeNotAllowed || h.mgr.ServerStarted("s") {
+		t.Errorf("not granted: %v", err)
+	}
+	if got := withoutDirServers([]mcpserver.Server{{ID: "docs"}, {ID: "s"}}, h.cfg); len(got) != 1 || got[0].ID != "docs" {
+		t.Errorf("the grant's servers: %+v", got)
+	}
+	h.cfg.MCPServers = nil
 	r, err := h.MCPScope(ctx, false, protocol.ScopeParams{Op: "add", Server: "s", Spec: spec})
 	if err != nil || !h.mgr.ServerStarted("s") {
 		t.Fatalf("add: %+v %v", r, err)

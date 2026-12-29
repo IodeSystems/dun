@@ -12,11 +12,14 @@ import (
 	"github.com/iodesystems/dun/proto"
 )
 
+// personSpawnCmd is the person's /plan spawn as a client sends it.
+var personSpawnCmd = proto.NewCommand("", &proto.ControlCmd{ID: "plan", Action: "spawn p.md"})
+
 const ownerPlan = "# Plan: ship it\n\n## 1 [ ] Build\ndone when: `true`\n"
 
 // plan_spawn: a new session registered on a transcript of its own, at the
-// spawner's confinement (its --docker and --data, its model unless one is
-// named), its engine started on it (--resume) with plan-owner,
+// spawner's grant (its --docker and --data, its model unless one is
+// named; the sandbox asked when it is no looser), its engine started on it (--resume) with plan-owner,
 // plan-import, until and the kickoff in that order, and recorded as
 // spawned by the session (or "you"). Open plans have no cap: a third, a
 // fourth spawn of one originator is taken.
@@ -51,7 +54,7 @@ func TestPlanSpawn_StartsAnOwner(t *testing.T) {
 			args = a
 		}
 	}
-	for _, want := range [][]string{{"--sandbox", "secure"}, {"--docker", "img:1"}, {"--data", "zdr"}, {"--model", "m1"}} {
+	for _, want := range [][]string{{"--sandbox", refOf(t, "secure")}, {"--docker", "img:1"}, {"--data", "zdr"}, {"--model", "m1"}} {
 		if i := slices.Index(args, want[0]); i < 0 || args[i+1] != want[1] {
 			t.Fatalf("args %q: want %q", args, want)
 		}
@@ -75,6 +78,7 @@ func TestPlanSpawn_StartsAnOwner(t *testing.T) {
 			t.Fatalf("another: %+v", r)
 		}
 	}
+	from.notePersonSpawn(0, personSpawnCmd) // the person typed /plan spawn (grants.go)
 	if r := spawn(true, t.TempDir()); r.Error != "" {
 		t.Fatalf("the person's: %+v", r)
 	} else if sum := summaryOf(t, svc, r.ID); sum.SpawnedBy != proto.PlanOwnerOf {
@@ -125,6 +129,7 @@ func TestPlanReport_IsAMessage(t *testing.T) {
 		t.Fatalf("delivered: %q", got)
 	}
 
+	from.notePersonSpawn(0, personSpawnCmd) // the person typed /plan spawn
 	mine := svc.peerOp(from, nil, proto.PeerRequest{Op: "plan_spawn", Spawn: &proto.PlanSpawnReq{Text: ownerPlan, Folder: t.TempDir(), Until: "plan", Person: true}})
 	ses, _ := svc.Get(alice, mine.ID)
 	if r := svc.peerOp(ses, nil, proto.PeerRequest{Op: "plan_report", Text: "[plan] done"}); r.Error != "" || r.ID != proto.PlanOwnerOf {

@@ -276,6 +276,13 @@ type Config struct {
 	// thinking titles, the Markdown note); cmd/dun gives it no Ask, so
 	// there is no ask_user. {OUTPUT} stays: the engine expands it.
 	NonInteractive bool
+	// NoSpawn and MCPServers are the session's grant as dund sends it at
+	// start (--no-spawn, --mcp-servers; internal/grant): it may not start
+	// sessions or sub-agents; it runs only these MCP servers (nil: every
+	// one; a built-in is a server id too). They are its limits, not its
+	// tool list: bash reaches dunctl, mcpx and the files (grant.go).
+	NoSpawn    bool
+	MCPServers []string
 	// FoldUserIntoToolResult renders a person's mid-turn message into the
 	// last tool result instead of as a user message after it, for a chat
 	// template that refuses a user message after tool results

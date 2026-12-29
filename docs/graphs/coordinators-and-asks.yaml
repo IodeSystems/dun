@@ -125,7 +125,12 @@ nodes:
     phase: "6b"
     group: "Increment 6"
     title: "The grant: a typed field of dund's registry record"
-    summary: "Sandbox ref, MCP server ids, data policy, outbox, may-spawn. Set at the spawn as Clamp(the spawner's grant, what was asked). dund enforces it for spawns, mcp_share and SwitchSandbox. The child engine is configured only from what dund sends, re-clamped at every start. 21 harness parent checks become grant reads (docs/notes/inc6-ischild.md)."
+    summary: "Landed (6b). Sandbox ref, docker, MCP server ids, data policy, outbox, may-spawn. Set at the spawn as Clamp(the spawner's grant, what was asked): a looser field gets the spawner's. dund enforces it for spawns, mcp_share and SwitchSandbox (a widening from inside a session is refused). The child engine is configured only from dund's flags (--mcp-servers, --no-spawn new), re-clamped at every start (grant.Within). Replaces, deleted: the engine's spawnBox and plansvc's InheritedFlags/OwnerArgs. 15 of 21 harness parent checks read it; the 6 in-process ones wait (docs/notes/inc6-ischild.md)."
+    source:
+      - {file: internal/grant/grant.go, symbol: Clamp}
+      - {file: internal/grant/grant.go, symbol: Within}
+      - {file: internal/dund/grants.go, symbol: grantOf}
+      - {file: internal/dund/session.go, symbol: spawnArgs}
     artifacts:
       - {type: doc, target: "docs/notes/inc6-ischild.md#the-fates", title: "The isChild() inventory: grant",
          relevance: "may-spawn 14, data policy 4, MCP 2, outbox 1", implies: "the engine stops deciding its own limits"}
@@ -137,27 +142,13 @@ nodes:
     phase: "6b"
     group: "Increment 6"
     title: "One spawn request: PlanSpawnReq, extended"
-    summary: "6b: every spawn (plan spawn, delegate, agent run, discussions) is one peer request; dund clamps it into the grant. Person is dund's to decide, not the engine's (open item)."
+    summary: "6b (landed): PlanSpawnReq carries the asked grant (SpawnGrant) and the model, plus 6c's fields, unread. dund clamps it into the grant. Person is dund's to decide: the engine's word counts only after a client outside any session sent /plan spawn. agent run and discussions join it in 6c and 6e."
     source:
       - {file: proto/peer.go, symbol: PlanSpawnReq}
       - {file: internal/dund/planowners.go, symbol: planSpawn}
     artifacts:
       - {type: doc, target: "docs/notes/coordinators-and-asks.md#increment-6-in-steps", title: "Increment 6, in steps: 6b",
          relevance: "four spawn paths today, each with its own copying", implies: "one request, clamped by dund"}
-  - id: spawnCopy
-    kind: service
-    status: removed
-    phase: "6b"
-    group: "Increment 6"
-    title: "The engine's spawn box and the flag copying"
-    summary: "Deleted in 6b: the engine's spawnBox (the spawner's sandbox stamp or a stricter one, decided in the engine) and InheritedFlags/OwnerArgs (dund copies the spawner's --docker, --data, --outbox, --model, --url into the child's args). The grant replaces both."
-    source:
-      - {file: internal/harness/planspawn.go, symbol: spawnBox}
-      - {file: internal/plansvc/owners.go, symbol: OwnerArgs}
-      - {file: internal/plansvc/owners.go, symbol: InheritedFlags}
-    artifacts:
-      - {type: doc, target: "docs/notes/coordinators-and-asks.md#increment-6-in-steps", title: "Increment 6, in steps: 6b",
-         relevance: "the engine decides its child's limits", implies: "dund, not the engine, sets the grant"}
   - id: childChecks
     kind: service
     status: changed
@@ -522,7 +513,6 @@ edges:
   - {from: childChecks, to: grant, kind: reads, status: added, phase: "6b"}
   - {from: spawnReq, to: planOwner, kind: calls, status: current}
   - {from: childChecks, to: subAgent, kind: uses, status: current}
-  - {from: spawnCopy, to: spawnReq, kind: uses, status: removed, phase: "6b"}
   - {from: briefSpawn, to: spawnReq, kind: calls, status: added, phase: "6c"}
   - {from: briefSpawn, to: opaqueIds, kind: uses, status: added, phase: "6c"}
   - {from: briefSpawn, to: dundQueue, kind: calls, status: added, phase: "6c"}
