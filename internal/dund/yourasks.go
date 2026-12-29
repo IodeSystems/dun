@@ -25,24 +25,28 @@ import (
 func (s *Service) yoursWho(ses *session, agent string) yourasks.Who {
 	w := yourasks.Who{Owner: ses.owner, Session: ses.id, Agent: agent, Workspace: ses.workspace, Name: s.sessionNames(ses.owner)[ses.id]}
 	seen := map[string]bool{ses.id: true}
-	at := ses
-	for at != nil {
-		up := ""
-		if p, _, ok := harness.ParseChildID(at.id); ok {
-			up = p
-		} else {
-			at.actMu.Lock()
-			up = at.spawnedBy
-			at.actMu.Unlock()
-		}
-		if up == "" || up == proto.PlanOwnerOf || seen[up] {
-			break
-		}
+	for up := s.parentOf(ses.id); up != "" && up != proto.PlanOwnerOf && !seen[up]; up = s.parentOf(up) {
 		seen[up] = true
 		w.Chain = append(w.Chain, up)
-		at = s.byID(up)
 	}
 	return w
+}
+
+// parentOf is the session that launched session id: a hosted
+// sub-agent's parent, a plan owner's spawner (proto.PlanOwnerOf: the
+// person), "" none or unknown. The one-dot rule's parent
+// (plansvc.MayChange).
+func (s *Service) parentOf(id string) string {
+	if p, _, ok := harness.ParseChildID(id); ok {
+		return p
+	}
+	ses := s.byID(id)
+	if ses == nil {
+		return ""
+	}
+	ses.actMu.Lock()
+	defer ses.actMu.Unlock()
+	return ses.spawnedBy
 }
 
 // yoursRecord is peer op "your_asks": the engine's adds and sets for its

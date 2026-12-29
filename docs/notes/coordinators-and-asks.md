@@ -282,11 +282,23 @@ deletes; one that only adds does not land.
    `planfile.ParseRef` and `planfile.Ref`, the plan-handle resolution
    (`plansvc.Find`, `Slug`: id, id tail, name, title slug), the
    `<owner>#<n>` sub-agent alias, and the desk's own `store.parseAddress`.
-3. **The one-dot change check** in plansvc's one edit path (ApplyText
-   included): the editor owns the node or is its owner's parent, else
-   refused with whom to message. Deletes: product.md's "propose to the
-   owner" rule (taken out with the Model on 2026-12-28) and any edit path
-   that skips the check.
+3. **The one-dot change check** (landed 2026-12-28; plan-format.md "Who
+   may change a plan"). `plansvc.MayChange(actor, plan, parent)`: the
+   person, the plan's owner (its id), or the owner's parent; else
+   refused, naming the step's address and its owner to message.
+   `Service.Update` is the gateway's one plan write, ApplyText included:
+   a refused save applies nothing and names each step it changed. The
+   actor is the existing `by` ("" the plan's own host, `you` the
+   person, else a session); no identity store. dund's parent withdrawal
+   checks through MayChange; `parentOf` is dund's one parent lookup. An
+   engine changes only its own plan (its file, its socket, dund's
+   controls), so it has no check. Deletes: product.md's "propose to the
+   owner" rule (taken out with the Model on 2026-12-28); the edit paths
+   that skipped a check: the gateway's living preamble edit
+   (`h.store.Update`), and plansvc's direct `Store.Update` in Import,
+   ApplyText (twice), the reopen record and the verbs' edit; dund's own
+   `spawnedBy == from` test in parentWithdraw and Your asks' own parent
+   walk.
 4. **Owner first.** A plan owner's `propose` and `ask` go to its parent.
    Deletes: the plan owner's direct `AskPerson` branch, and `By` from
    `.owner.json`: the registry's `SpawnedBy` is the only spawner record.
@@ -312,7 +324,7 @@ nothing deleted. LOC are non-test lines; after today, estimates.
 | today | 2 (in-process sub-agent; session) | 4 (session plan files; your-asks.json; gateway tasks/; `.owner.json` spawner) | 5 (session address; `<plan>#<step>`; step id; `ya`; `pag`) | — |
 | 1 (landed) | 2 | 4 | 5 | -5 (desk; +2 comment lines in proto) |
 | 2 (landed) | 2 | 4 | 4 (one address: session, step, ask) | +880, -207 (Go +654 -172, desk +226 -35; the estimate, ~+150 -100, left out `dunctl q`, ~+370 with its peer op, and the desk's parser mirror and links, ~+225) |
-| 3 | 2 | 4 | 4 | ~+100 |
+| 3 (landed) | 2 | 4 | 4 | +180, -28 (Go; with comments: onedot.go +86, the ApplyText refusal +30, the gateway parent +6; the estimate, ~+100, left out naming each refused step and the comments) |
 | 4 | 2 | 3 (`.owner.json` keeps no spawner) | 4 | ~+150, -50 |
 | 5 | 2 | 3 | 4 | ~+50, -100 |
 | 6 | 1 | 3 | 4 | ~+300, then -3.4k |

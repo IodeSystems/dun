@@ -1,6 +1,7 @@
 package dund
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"slices"
@@ -280,11 +281,15 @@ func (s *Service) parentWithdraw(from *session, r plansvc.Rec, reason string) er
 	if child == nil || len(r.Artifacts) == 0 {
 		return fmt.Errorf("withdraw: %s is no pending proposal of this session", r.ID)
 	}
-	child.actMu.Lock()
-	by := child.spawnedBy
-	child.actMu.Unlock()
-	if by != from.id || from.owner != child.owner {
-		return fmt.Errorf("withdraw: proposal %s is another session's, not one you started: only its proposer, the session that started it, or the person withdraws it", r.ID)
+	if from.owner != child.owner {
+		return fmt.Errorf("withdraw: proposal %s is another person's session's", r.ID)
+	}
+	if err := plansvc.MayChange(from.id, r.Session, s.parentOf); err != nil {
+		var e *plansvc.NotYoursError
+		if errors.As(err, &e) && r.Step != "" {
+			e.Steps = []string{r.Step}
+		}
+		return fmt.Errorf("withdraw: proposal %s: %w", r.ID, err)
 	}
 	return s.asks.WithdrawFor(r, "parent", reason, plansvc.AnswerTo{
 		Writer: planHost{s},

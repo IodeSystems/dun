@@ -53,6 +53,10 @@ type Service struct {
 	// Name is a plan as its agents know it, and Who a writer as a notice
 	// says it (Route). Nil: the id, the writer.
 	Name, Who func(id string) string
+	// Parent is the session that launched plan's owner ("" none, or
+	// Person): the one-dot rule's parent (MayChange). Nil: no plan's owner
+	// has a parent, so only the owner and the person change it.
+	Parent func(plan string) string
 
 	flights Flights
 }
@@ -73,6 +77,24 @@ func (s *Service) who(by string) string {
 		}
 	}
 	return by
+}
+
+// Update is the one write of plan id: fn on its data, by actor (Person, a
+// session's address, or "" the plan's own host), kept only when actor
+// may change it (MayChange: the one-dot rule). A refusal keeps nothing
+// and names the steps fn changed. Every change of a plan in this package
+// goes through it.
+func (s *Service) Update(ctx context.Context, actor, id string, fn func(*Data) error) error {
+	refused := MayChange(actor, id, s.Parent)
+	return s.Store.Update(ctx, id, func(d *Data) error {
+		before := d.Graph.Clone()
+		if err := fn(d); err != nil || refused == nil {
+			return err
+		}
+		e := *refused.(*NotYoursError)
+		e.Steps = ChangedSteps(&before, &d.Graph)
+		return &e
+	})
 }
 
 func (s *Service) changed(id string, before, after *taskgraph.Graph) {
@@ -115,7 +137,7 @@ func (p storePlan) editData(ctx context.Context, f func(*taskgraph.Graph) error,
 	}
 	var ev Event
 	var before, kept taskgraph.Graph
-	err := p.s.Store.Update(ctx, p.id, func(d *Data) error {
+	err := p.s.Update(ctx, p.by, p.id, func(d *Data) error {
 		cur := d.Graph.Clone()
 		next := cur.Clone()
 		if err := f(&next); err != nil {
@@ -159,11 +181,12 @@ func (s *Service) emit(ev Event) {
 }
 
 // Plan is plan id as a Plan, changed by by (who is not told their own
-// changes).
+// changes), the actor of its edits (Update: Person, a session's address,
+// or "" the plan's own host).
 func (s *Service) Plan(id, by string) Plan { return storePlan{s: s, id: id, by: by} }
 
-// Verbs are the verbs on plan id for by; verb names the change in its
-// events.
+// Verbs are the verbs on plan id for by (the actor, as Plan's); verb
+// names the change in its events.
 func (s *Service) Verbs(id, by, verb string) Verbs {
 	return Verbs{Plan: storePlan{s: s, id: id, by: by, verb: verb}, Host: serviceHost{s: s, id: id, by: by}}
 }
@@ -210,7 +233,7 @@ func (h serviceHost) Reopens(id string) int {
 }
 
 func (h serviceHost) ReopenSend(ctx context.Context, id, reason string, count int) (string, error) {
-	err := h.s.Store.Update(ctx, h.id, func(d *Data) error {
+	err := h.s.Update(ctx, h.by, h.id, func(d *Data) error {
 		if d.Reopens == nil {
 			d.Reopens = map[string][]string{}
 		}
@@ -304,7 +327,7 @@ func (s *Service) Import(ctx context.Context, id, by, text string, replace bool)
 	}
 	var ev Event
 	var cur taskgraph.Graph
-	err = s.Store.Update(ctx, id, func(d *Data) error {
+	err = s.Update(ctx, by, id, func(d *Data) error {
 		if err := CheckReplace(&d.Graph, replace); err != nil {
 			return err
 		}

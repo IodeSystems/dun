@@ -734,7 +734,7 @@ func TestRootRule_DelegatedPlan(t *testing.T) {
 		return ""
 	})}
 	ctx := context.Background()
-	if _, err := svc.Import(ctx, "t1", "owner", text, false); err != nil {
+	if _, err := svc.Import(ctx, "t1", "t1", text, false); err != nil {
 		t.Fatal(err)
 	}
 	d, _ := svc.Store.Load(ctx, "t1")
@@ -743,7 +743,7 @@ func TestRootRule_DelegatedPlan(t *testing.T) {
 		t.Fatalf("plan: %+v %+v", d.Graph, n)
 	}
 	close := func(plan, id string) error {
-		_, err := svc.Verbs(plan, "owner", "close").SetStatus(ctx, StatusArgs{ID: id, To: taskgraph.Done, Why: "replied"})
+		_, err := svc.Verbs(plan, plan, "close").SetStatus(ctx, StatusArgs{ID: id, To: taskgraph.Done, Why: "replied"})
 		return err
 	}
 	if err := close("t1", DelegatedStep); err == nil || !strings.Contains(err.Error(), "the person judges it") || !strings.Contains(err.Error(), "root") {
@@ -763,7 +763,7 @@ func TestRootRule_DelegatedPlan(t *testing.T) {
 		t.Fatalf("approved: %v", err)
 	}
 	// A plan nobody handed over has no root rule.
-	if _, err := svc.Import(ctx, "p1", "owner", text, false); err != nil {
+	if _, err := svc.Import(ctx, "p1", "p1", text, false); err != nil {
 		t.Fatal(err)
 	}
 	if err := close("p1", DelegatedStep); err != nil {
@@ -805,13 +805,13 @@ func TestRootRule_SpawnedPlanRoot(t *testing.T) {
 		return OwnedRoot("", &d.Graph)
 	})
 	ctx := context.Background()
-	if _, err := svc.Import(ctx, "s1", "owner", text, false); err != nil {
+	if _, err := svc.Import(ctx, "s1", "s1", text, false); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := svc.Verbs("s1", "owner", "close").SetStatus(ctx, StatusArgs{ID: "1", To: taskgraph.Done, Why: "built"}); err != nil {
+	if _, err := svc.Verbs("s1", "s1", "close").SetStatus(ctx, StatusArgs{ID: "1", To: taskgraph.Done, Why: "built"}); err != nil {
 		t.Fatalf("a deeper step closes on the owner's account: %v", err)
 	}
-	if _, err := svc.Verbs("s1", "owner", "close").SetStatus(ctx, StatusArgs{ID: "2", To: taskgraph.Done, Why: "shipped"}); err == nil || !strings.Contains(err.Error(), "the person judges it") {
+	if _, err := svc.Verbs("s1", "s1", "close").SetStatus(ctx, StatusArgs{ID: "2", To: taskgraph.Done, Why: "shipped"}); err == nil || !strings.Contains(err.Error(), "the person judges it") {
 		t.Fatalf("the root waits for the person: %v", err)
 	}
 }

@@ -84,7 +84,7 @@ func (h *taskHub) setLiveField(ctx context.Context, id, key, field, value, by st
 		})
 		return err == nil, err
 	}
-	err = h.store.Update(ctx, id, func(d *plansvc.Data) error {
+	err = h.service(id).Update(ctx, by, id, func(d *plansvc.Data) error {
 		p, err := planfile.SetLivingField(&d.Graph, d.Preamble, key, field, value)
 		d.Preamble = p
 		return err

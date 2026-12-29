@@ -11,7 +11,8 @@ import (
 // (docs/decisions.md "Correcting a proposal", decision 3): the owner's
 // step is dropped by the control and its model told, the proposal kept
 // withdrawn by "parent" and listed closed, not waiting. Any other session
-// is refused.
+// is refused, a sibling and a grandparent too (the one-dot rule,
+// plansvc.MayChange), with the owner named.
 func TestProposalWithdraw_ByParent(t *testing.T) {
 	sp := &fakeSpawner{}
 	svc, err := New(t.TempDir(), sp)
@@ -23,7 +24,12 @@ func TestProposalWithdraw_ByParent(t *testing.T) {
 	a1, _ := svc.Create(alice, ws, nil, "")
 	a2, _ := svc.Create(alice, ws, nil, "")
 	a3, _ := svc.Create(alice, ws, nil, "")
+	a4, _ := svc.Create(alice, ws, nil, "")
 	parent, _ := svc.Get(alice, a1)
+	grand, _ := svc.Get(alice, a4)
+	parent.actMu.Lock()
+	parent.spawnedBy = a4
+	parent.actMu.Unlock()
 	owner, _ := svc.Get(alice, a2)
 	other, _ := svc.Get(alice, a3)
 	owner.actMu.Lock()
@@ -36,8 +42,10 @@ func TestProposalWithdraw_ByParent(t *testing.T) {
 	req := func(from *session, reason string) proto.PeerReply {
 		return svc.peerOp(from, nil, proto.PeerRequest{Op: "proposal_withdraw", Proposal: &proto.ProposalQuery{ID: id, By: "parent", Withdraw: reason}})
 	}
-	if rep := req(other, "not wanted"); rep.Error == "" || !strings.Contains(rep.Error, "not one you started") {
-		t.Fatalf("another session withdrew it: %+v", rep)
+	for _, by := range []*session{other, grand} {
+		if rep := req(by, "not wanted"); !strings.Contains(rep.Error, a2+"#1 is "+a2+"'s, not "+by.id+"'s") || !strings.Contains(rep.Error, "Message "+a2) {
+			t.Fatalf("%s withdrew it: %+v", by.id, rep)
+		}
 	}
 	if rep := req(parent, "the team does not need it"); rep.Error != "" || rep.ID != id {
 		t.Fatalf("the parent's withdrawal: %+v", rep)

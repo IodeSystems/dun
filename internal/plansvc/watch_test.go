@@ -36,7 +36,7 @@ func watched(t *testing.T, s *Service) (*Watcher, string) {
 		t.Fatal(err)
 	}
 	t.Cleanup(w.Close)
-	if err := w.Watch("p", path, "agent"); err != nil {
+	if err := w.Watch("p", path, "p"); err != nil {
 		t.Fatal(err)
 	}
 	return w, path

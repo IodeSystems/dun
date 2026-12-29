@@ -13808,3 +13808,33 @@ in proto, mirrored by the desk, both tested on one vector file.
 - **`dunctl q` by scan.** Containment (an ask's steps, a session's
   steps, a delegated step's owner's steps) and needs, over `PlansOf` and
   the asks. No index, no other param.
+
+## The one-dot change check (Carl 2026-12-28)
+
+Increment 3 of docs/notes/coordinators-and-asks.md. Carl: "you cannot
+modify your neighbors, but your parent can modify their children --
+sibling modification goes through owner"; "we CAN read, and we CAN
+block ourselves on things".
+
+- **One check.** `plansvc.MayChange(actor, plan, parent)`: the person,
+  the plan's owner (the plan's id), or the owner's parent changes it.
+  Not a sibling, a grandparent or another coordinator. The refusal
+  names the step's address, its owner, and says to message it.
+- **One write.** `Service.Update` is every gateway plan write: the
+  verbs, ApplyText, Import, propose, revise, withdraw, a reopen's
+  record, the living preamble edit (it wrote the store directly). A
+  refused save applies nothing and names each step it changed.
+- **The actor is the existing `by`.** No identity store. "" is the
+  plan's own host for its owner (a control: an answer delivered, a
+  need's state, the spawner's first plan); `you` is the person; else a
+  session's address. A test that passed a label (`agent`) as `by` now
+  passes the plan's id.
+- **A need is the waiter's own change.** Needing another coordinator's
+  step asks no one. The needed plan's raise of a low step is that plan's
+  own rule (plan-raise to its engine), kept.
+- **dund's parent withdrawal** uses MayChange in place of its own
+  `spawnedBy == from` test; `parentOf` (hosted sub-agent's parent, else
+  `spawnedBy`) is the one parent lookup, Your asks' chain walks it too.
+- **An engine's edits are its own plan's.** Its file, its socket's
+  verbs, dund's controls; no edit there names another plan, so it needs
+  no check. A file save names no writer and applies as the owner's.

@@ -48,7 +48,7 @@ func call(t *testing.T, s *Service, plan, name string, args map[string]any) (str
 	str := func(k string) string { v, _ := args[k].(string); return v }
 	list := func(k string) []string { v, _ := args[k].([]string); return v }
 	ctx := context.Background()
-	v := s.Verbs(plan, "agent", strings.TrimPrefix(name, "plan_"))
+	v := s.Verbs(plan, plan, strings.TrimPrefix(name, "plan_"))
 	status := func(to taskgraph.Status, why string) (string, error) {
 		return v.SetStatus(ctx, StatusArgs{ID: str("id"), To: to, Why: str(why), BlockedBy: str("blocked_by"), ReadyWhen: str("ready_when")})
 	}
@@ -81,10 +81,10 @@ func call(t *testing.T, s *Service, plan, name string, args map[string]any) (str
 	case "plan_reopen":
 		return v.Reopen(ctx, str("id"), str("reason"))
 	case "plan_ask":
-		return s.Ask(ctx, plan, "agent", AskOpts{Step: str("id"), Question: str("question"), Options: list("options"), Recommend: str("recommend")})
+		return s.Ask(ctx, plan, plan, AskOpts{Step: str("id"), Question: str("question"), Options: list("options"), Recommend: str("recommend")})
 	case "plan_import":
 		r, _ := args["replace"].(bool)
-		return s.Import(ctx, plan, "agent", str("text"), r)
+		return s.Import(ctx, plan, plan, str("text"), r)
 	}
 	t.Fatalf("no verb %s", name)
 	return "", nil
@@ -189,12 +189,13 @@ func TestService_BlockAndNeeds(t *testing.T) {
 	}
 }
 
-// Events: a status change names the step; the owner of a [>] step hears
-// another's edit of it but not its own; the plan's session agent hears
-// everyone's but its own and the host's.
+// Events: a status change names the step; the worker of a [>] step
+// hears another's edit of it, and may not edit the plan itself (it is
+// not the plan's owner or its parent: plansvc.MayChange); the plan's
+// session agent hears everyone's but its own and the host's.
 func TestService_Events(t *testing.T) {
 	ev := &events{}
-	s := &Service{Store: &MapStore{}, Sink: ev}
+	s := &Service{Store: &MapStore{}, Sink: ev, Parent: func(string) string { return "boss" }}
 	mustCall(t, s, "p", "plan_add", map[string]any{"title": "a", "done_when": "x"})
 	mustCall(t, s, "p", "plan_start", map[string]any{"id": "1"})
 	all := ev.all()
@@ -202,7 +203,10 @@ func TestService_Events(t *testing.T) {
 		t.Fatalf("events: %+v", all)
 	}
 	_ = s.Plan("p", "").Edit(context.Background(), func(g *taskgraph.Graph) error { g.Get("1").Owner = "worker"; return nil })
-	_ = s.Plan("p", "worker").Edit(context.Background(), func(g *taskgraph.Graph) error { g.Get("1").Details = "mine"; return nil })
+	n := len(ev.all())
+	if err := s.Plan("p", "worker").Edit(context.Background(), func(g *taskgraph.Graph) error { g.Get("1").Details = "mine"; return nil }); err == nil || len(ev.all()) != n {
+		t.Fatalf("the worker changed the plan: %v", err)
+	}
 	to := func(ev Event, who string) []Notice {
 		var out []Notice
 		for _, n := range ev.Notices {
@@ -212,15 +216,11 @@ func TestService_Events(t *testing.T) {
 		}
 		return out
 	}
+	_ = s.Plan("p", "boss").Edit(context.Background(), func(g *taskgraph.Graph) error { g.Get("1").Details = "theirs"; return nil })
 	last := ev.all()[len(ev.all())-1]
-	if len(to(last, "worker")) != 0 {
-		t.Errorf("the owner heard its own edit: %+v", last)
-	}
 	if ns := to(last, ToSession); len(ns) != 1 || ns[0].Wake {
 		t.Errorf("the session agent, of a step another works: %+v", ns)
 	}
-	_ = s.Plan("p", "boss").Edit(context.Background(), func(g *taskgraph.Graph) error { g.Get("1").Details = "theirs"; return nil })
-	last = ev.all()[len(ev.all())-1]
 	if ns := to(last, "worker"); len(ns) != 1 || !ns[0].Wake || !strings.Contains(ns[0].Text(), "+ theirs") || !strings.HasPrefix(ns[0].Text(), "[dun] p step 1: changed while you work it by boss") {
 		t.Errorf("the owner's change: %+v", ns)
 	}

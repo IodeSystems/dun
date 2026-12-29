@@ -37,9 +37,14 @@ func (a Applied) All() []Problem { return append(append([]Problem{}, a.Problems.
 
 // ApplyText applies text, plan id's file as by wrote it (by is not told
 // its own changes; person: the person wrote it, and may write an answer).
+// by is the actor too (Update): a save by one who may not change plan id
+// applies nothing, and names each step it changed.
 func (s *Service) ApplyText(ctx context.Context, id, by, text string, person bool) Applied {
 	if ctx == nil {
 		ctx = context.Background()
+	}
+	if person {
+		by = Person
 	}
 	d, err := s.Store.Load(ctx, id)
 	if err != nil {
@@ -48,6 +53,9 @@ func (s *Service) ApplyText(ctx context.Context, id, by, text string, person boo
 	ck, probs := s.check(ctx, id, &d, text, person)
 	if len(probs) > 0 {
 		return Applied{Problems: probs}
+	}
+	if err := MayChange(by, id, s.Parent); err != nil { // before any check runs
+		return Applied{Problems: notYours(err.(*NotYoursError), &d.Graph, ck.Graph, text)}
 	}
 	// The checks of the steps it closes run before anything is kept, off
 	// the store's lock: a step is done only once its check passed.
@@ -70,7 +78,7 @@ func (s *Service) ApplyText(ctx context.Context, id, by, text string, person boo
 	var before, after taskgraph.Graph
 	var asks []askKeyed
 	var delegates []taskgraph.Node
-	err = s.Store.Update(ctx, id, func(cur *Data) error {
+	err = s.Update(ctx, by, id, func(cur *Data) error {
 		if !reflect.DeepEqual(cur.Graph, d.Graph) { // changed while the checks ran: check again on it
 			var p []Problem
 			if ck, p = s.check(ctx, id, cur, text, person); len(p) > 0 {
@@ -157,7 +165,7 @@ func (s *Service) ApplyText(ctx context.Context, id, by, text string, person boo
 			out.Errors = append(out.Errors, Problem{Step: a.Step, Msg: "step " + a.Step + ": the ask was not kept: " + err.Error()})
 			continue
 		}
-		_ = s.Store.Update(ctx, id, func(d *Data) error {
+		_ = s.Update(ctx, by, id, func(d *Data) error {
 			if d.Asked == nil {
 				d.Asked = map[string]string{}
 			}
@@ -169,6 +177,26 @@ func (s *Service) ApplyText(ctx context.Context, id, by, text string, person boo
 		if err := s.delegate(ctx, id, by, n); err != nil {
 			out.Errors = append(out.Errors, Problem{Step: n.ID, Msg: "step " + n.ID + ": no task was made: " + err.Error()})
 		}
+	}
+	return out
+}
+
+// notYours is refused e as a problem per step the text changes, at its
+// heading (none changed: one for the plan).
+func notYours(e *NotYoursError, stored, next *taskgraph.Graph, text string) []Problem {
+	heads := map[string]int{}
+	for _, sp := range planfile.Spans(text) {
+		heads[sp.ID] = sp.Start
+	}
+	steps := ChangedSteps(stored, next)
+	if len(steps) == 0 {
+		return []Problem{{Msg: e.Error()}}
+	}
+	out := make([]Problem, 0, len(steps))
+	for _, st := range steps {
+		one := *e
+		one.Steps = []string{st}
+		out = append(out, Problem{Line: heads[st], Step: st, Msg: one.Error()})
 	}
 	return out
 }

@@ -91,7 +91,7 @@ func TestXNeeds_ANeedRaisesALowStep(t *testing.T) {
 		t.Fatalf("raised: %v %v", c, w)
 	}
 	// Same plan: a new step needing a low one raises it as it is kept.
-	a := svc.ApplyText(ctx, "20261217-160000", "agent", summaryPlan+"\n## 3 [ ] Polish\npriority: low\ndone when: `true`\n\n## 4 [ ] Ship\nneeds: 3\ndone when: `true`\n", false)
+	a := svc.ApplyText(ctx, "20261217-160000", "20261217-160000", summaryPlan+"\n## 3 [ ] Polish\npriority: low\ndone when: `true`\n\n## 4 [ ] Ship\nneeds: 3\ndone when: `true`\n", false)
 	if len(a.Problems) > 0 || len(a.Errors) != 1 || !strings.Contains(a.Errors[0].Msg, "raised from low: step 3") {
 		t.Fatalf("%+v", a)
 	}

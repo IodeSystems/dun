@@ -560,6 +560,12 @@ func (h *taskHub) service(id string) *plansvc.Service {
 	s.Delegate = func(ctx context.Context, plan string, n taskgraph.Node) (string, string, error) {
 		return h.delegate(ctx, plan, n)
 	}
+	s.Parent = func(plan string) string { // the one-dot rule's parent (plansvc.MayChange)
+		if o := h.owner(plan); o != nil {
+			return o.By
+		}
+		return ""
+	}
 	s.Changed = func(plan string, _, _ *taskgraph.Graph) { // its watches and artifacts (living.go)
 		if h.lives != nil && !h.isClosed() {
 			h.bg.Go(func() { h.lives.Sync(plan) })

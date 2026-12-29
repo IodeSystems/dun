@@ -425,6 +425,34 @@ than the delegated step, `title` is the root's and `was` the title the row
 was tracked by; `watch` and `retargeted` are the root's watch, or with none
 there the first open step's that has one.
 
+## Who may change a plan (one dot)
+
+A plan's steps are its owner's: the session whose plan it is (its id is
+the owner's address). docs/product.md "One dot"; `plansvc.MayChange`.
+
+- The owner changes them, and so does the session that launched the
+  owner (its parent: dund's `SpawnedBy`, a gateway owner's `by`). Never a
+  sibling, a grandparent or another coordinator.
+- The person changes any plan.
+- A need is a change of the waiter's own step: any step anywhere may be
+  needed (`needs: <session>#<step>`), asking no one. The needed plan is
+  read, not changed. That plan raises its low-priority step by its own
+  rule (priority), not by the waiter's edit.
+- Reading is never checked.
+- A refused change keeps nothing. A plan file's save names each step it
+  changed, at its line: `kid#1 is kid's, not sib's: you change only your
+  own plan and your direct children's. Message kid with the change you
+  need; your own step may wait on it (needs: kid#1)`.
+- Every write of a gateway plan goes through `Service.Update`; dund's
+  parent withdrawal of a child's proposal through `MayChange`. An engine
+  changes only its own plan: its file, its socket's verbs, and the
+  controls dund sends it (the person's answers and edits, a need's
+  state, the spawner's first plan).
+- A save of a plan file names no writer: it applies as the owner's. An
+  in-process sub-agent's save changes only the step it works (Refused
+  edits, docs/sessions.md), until increment 6 of
+  docs/notes/coordinators-and-asks.md makes it a session of its own.
+
 ## The root rule
 
 A plan someone handed over (`plan spawn`, or a step's `delegate:`) closes

@@ -20,7 +20,7 @@ func TestVerbs_SetStatus_ClosesABlockedStepInOneAct(t *testing.T) {
 	mustCall(t, s, "p", "plan_block", map[string]any{"id": "1", "reason": "waiting on a key", "blocked_by": "ci", "ready_when": "ci passes"})
 	mustCall(t, s, "p", "plan_block", map[string]any{"id": "2", "reason": "waiting on a key", "blocked_by": "ci", "ready_when": "ci passes"})
 
-	v := s.Verbs("p", "agent", "plan_close")
+	v := s.Verbs("p", "p", "plan_close")
 	out, err := v.SetStatus(context.Background(), StatusArgs{ID: "1", To: taskgraph.Done, Why: "true passed"})
 	if err != nil {
 		t.Fatalf("close a blocked step in one act: %v", err)
