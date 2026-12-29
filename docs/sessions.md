@@ -2074,8 +2074,8 @@ the run through the path that did before, so each keeps what it did:
   restarted engine (a plan owner dund starts again with the same
   `--deadline`) does not count it from zero.
 - **cost** is the session's spend in USD as the gateway reports it, every
-  model's: its sub-agents and side calls too (reported and estimated USD
-  count together). A cost that crosses it stops the run, the budget the
+  model's: its side calls too (reported and estimated USD count together),
+  and the sessions it spawned through dund (A tree's, below). A cost that crosses it stops the run, the budget the
   reason, said once per budget (a new budget re-arms it); every turn checks
   it before its first request. A resumed session's meter is seeded from
   the ledger, so its spend so far counts. `/context config --budget`, the
@@ -2088,14 +2088,27 @@ a bare amount is the cost, as before (`$2`, `2.50`, `0` none), or `turns
 its turns the owner's run's cap (`plan turns N`, else 4 a step, 20 to
 200); its time the owner's `--deadline`.
 
-**A tree's.** A spawned session's cost budget counts its tree: dund sums
-the reported spend of the session and every session under it by
-SpawnedBy, from the sessions it has now (computed at each check, never
-stored; `subtreeSpent`). At a spend it checks its tree's budgets up the
-chain, the nearest first; the first one reached pauses that session (as
-the plan's budget below) and refuses a new spawn under it: `plan_spawn:
-the budget is spent by its tree …`. A brief's `--budget` is its child's
-cost budget, the same check.
+**A tree's.** Every session's cost budget counts its tree, a root's
+too: dund sums the reported spend of the session and every session under
+it by SpawnedBy, from the sessions it has now (computed at each check,
+never stored; `subtreeSpent`). At a spend it checks its tree's budgets up
+the chain, the nearest first; the first one reached pauses that session
+(as the plan's budget below) and refuses a new spawn under it:
+`plan_spawn: the budget is spent by its tree …`. A brief's `--budget` is
+its child's cost budget, the same check.
+
+- **One owner per check.** dund checks a tree's spend; the engine checks
+  only its own requests (its meter, above). Until 2026-12-29 a root's
+  `/budget cost` was the engine's alone: its children's spend never
+  reached it, and it kept spawning past it.
+- **A root's budget** is its engine's cost budget (`/budget cost`, else
+  the model's saved one), sent with each spend event
+  (`proto.Spend.cost_budget`; a change sends one at once). A new one
+  re-arms it: a root paused at its budget goes on when the new one is
+  above its tree's spend. Its Add $X sets the engine's `/budget cost` to
+  the new budget too.
+- **`/budget`** says the tree's spend against the cost: its own, plus
+  the sessions under it (dund's `tree_spend`), whose part it names.
 
 **A sub-agent's** comes from its spawn: `dunctl agent run N --budget "time
 20m cost $1"` (a bare amount is the cost). At its cost it is stopped; its

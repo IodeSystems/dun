@@ -241,14 +241,22 @@ func runProgrammatic(ctx context.Context, h *harness.Harness, em *emitter, in *i
 			return
 		}
 		// /budget: the session's one budget, turns, time and cost
-		// (harness/sessionbudget.go).
+		// (harness/sessionbudget.go). Detached: its answer asks dund for the
+		// tree's spend, whose reply comes in on this reader. A change sends
+		// the spend event at once: dund checks a root's tree against its cost
+		// (docs/sessions.md "A tree's").
 		if id == "budget" {
-			msg, err := h.BudgetCmd(action)
-			if err != nil {
-				msg = "budget: " + err.Error()
-			}
-			em.emit(&proto.ControlEvent{ID: id, Action: action, Message: msg})
-			em.emit(untilEvent(h)) // the run's cap may have moved
+			go func() {
+				msg, err := h.BudgetCmd(action)
+				if err != nil {
+					msg = "budget: " + err.Error()
+				}
+				em.emit(&proto.ControlEvent{ID: id, Action: action, Message: msg})
+				em.emit(untilEvent(h)) // the run's cap may have moved
+				if strings.TrimSpace(action) != "" {
+					em.emit(spendProto(h.Spend(), time.Now()))
+				}
+			}()
 			return
 		}
 		// /limits: sub-agent and job limits for this session (harness/agentlimits.go).

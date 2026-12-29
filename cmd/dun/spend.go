@@ -17,6 +17,7 @@ func spendProto(s spendmeter.Snapshot, now time.Time) *proto.Spend {
 		Prompt: s.Prompt, Cached: s.Cached, Completion: s.Completion, CacheReported: s.CacheReported,
 		LastTurnCalls: s.LastTurnCalls, LastTurnCosted: s.LastTurnCosted,
 		KeyUnsupported: s.BudgetUnsupported, KeyError: s.BudgetErr,
+		CostBudget: ptr(s.CostBudget), // always sent: 0 says none, absent an older engine
 	}
 	if s.CostedCalls > 0 {
 		p.Session = ptr(s.Session)

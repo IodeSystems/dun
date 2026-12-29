@@ -155,6 +155,59 @@ func TestBriefChild_BudgetTripsOnTheSubtree(t *testing.T) {
 	}
 }
 
+// A root's budget counts its tree too: its engine's /budget cost comes
+// with its spend event, and a child's spend trips it. Until 2026-12-29
+// dund kept no budget for a root, and it went on spawning past it. Its
+// /budget asks dund for the sessions under it (tree_spend). A new budget
+// above the tree's spend re-arms it.
+func TestBriefChild_RootBudgetTripsOnItsChildren(t *testing.T) {
+	briefCaps(t, 16, 4)
+	svc, sp, root := planSvc(t)
+	if err := svc.Send(alice, root.id, proto.NewCommand("", &proto.User{Content: "spend 0.01 budget 0.10"})); err != nil {
+		t.Fatal(err)
+	}
+	testwait.Until(t, "the root's budget taken", 0, func() bool {
+		root.actMu.Lock()
+		defer root.actMu.Unlock()
+		return root.spend.Limit == 0.10 && root.spend.Spent != nil
+	})
+	if b := svc.budgetAbove(root.id); b != nil {
+		t.Fatalf("tripped at $0.01 of $0.10: %s", b.id)
+	}
+	a := spawnBrief(t, svc, root, proto.PlanSpawnReq{Brief: "lead"})
+	testwait.Until(t, "a's brief", 0, func() bool { return briefStarted(sp, a.ID, "lead") })
+	if err := svc.Send(alice, a.ID, proto.NewCommand("", &proto.User{Content: "spend 0.25"})); err != nil {
+		t.Fatal(err)
+	}
+	testwait.Until(t, "the root paused at its tree's spend", 0, func() bool {
+		root.actMu.Lock()
+		defer root.actMu.Unlock()
+		return root.spend.Paused == plansvc.PausedBudget
+	})
+	if r := svc.peerOp(root, nil, proto.PeerRequest{Op: "tree_spend"}); r.Spent == nil || *r.Spent != 0.25 {
+		t.Fatalf("tree_spend %+v, want the child's $0.25", r)
+	}
+	r := svc.peerOp(root, nil, proto.PeerRequest{Op: "plan_spawn", Spawn: &proto.PlanSpawnReq{Brief: "more", Folder: root.workspace}})
+	if !strings.Contains(r.Error, "budget is spent by its tree") {
+		t.Fatalf("a spawn under the spent budget: %+v", r)
+	}
+	if !slices.ContainsFunc(svc.asks.All(), func(x plansvc.Rec) bool { return x.Session == root.id && x.Step == proto.BudgetStep }) {
+		t.Fatal("no budget ask to the person")
+	}
+	// The person raises /budget cost: the pause ends and its ask goes.
+	if err := svc.Send(alice, root.id, proto.NewCommand("", &proto.User{Content: "spend 0.01 budget 1"})); err != nil {
+		t.Fatal(err)
+	}
+	testwait.Until(t, "the root re-armed", 0, func() bool {
+		root.actMu.Lock()
+		defer root.actMu.Unlock()
+		return root.spend.Paused == "" && root.spend.Limit == 1
+	})
+	testwait.Until(t, "its ask dropped", 0, func() bool {
+		return !slices.ContainsFunc(svc.asks.All(), func(x plansvc.Rec) bool { return x.Session == root.id && x.Step == proto.BudgetStep })
+	})
+}
+
 // The cascade: forget takes the sessions under it by SpawnedBy, every
 // level, deepest first, and Descendants lists them for the person's
 // confirmation. An interrupt does not cascade: the parent's turn stops,

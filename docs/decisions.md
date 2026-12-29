@@ -14655,3 +14655,24 @@ footer recommends, left the idle children running.
 - **A selected child comes before its parent** in the cascade
   (`withChildren`): in a prune by age it came after, so a kept child did
   not keep its parent, and dund's forget of the parent would take it.
+
+## A root's budget counts its tree; dund checks it (2026-12-29)
+
+A trial's root at `/budget cost $0.10` read "cost $0.01 of $0.10" after its
+child spent $0.25, and kept spawning. dund summed a tree's spend (6c) only
+against a spawned session's budget; a root's was its engine's alone, and
+the engine sees its own requests only.
+
+- **One rule:** every session's cost budget is checked against its
+  SpawnedBy tree, the root's too.
+- **One owner per check:** dund checks the tree (`budgetCheckUp`,
+  `budgetAbove`); the engine's meter checks its own requests, as before.
+- **The root's budget reaches dund** on its spend event
+  (`proto.Spend.cost_budget`, sent at once on a `/budget` change). dund
+  takes it when the engine's value changes (`rootBudget`); a root paused
+  at its budget goes on when a new one is above its tree's spend
+  (`budgetRearm`). Its Add $X sets the engine's `/budget cost` to match.
+- **`/budget`** asks dund for the spend of the sessions under it (peer op
+  `tree_spend`), so it runs off the input reader.
+- **A paused root still gets its children's reports:** delivery gating is
+  the queue's, for spawned sessions only.

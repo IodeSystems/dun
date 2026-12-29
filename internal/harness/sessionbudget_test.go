@@ -121,3 +121,28 @@ func TestSessionBudget_CostRefusesATurn(t *testing.T) {
 		t.Fatalf("under the raised budget: %v", err)
 	}
 }
+
+// treeLink is dund's tree_spend: the sessions under this one spent under.
+type treeLink struct{ under float64 }
+
+func (treeLink) List(context.Context) ([]PeerSession, error) { return nil, nil }
+func (treeLink) Send(context.Context, int, string, string, bool) (PeerSent, error) {
+	return PeerSent{}, nil
+}
+func (l treeLink) TreeSpend(context.Context) (float64, bool, error) { return l.under, true, nil }
+
+// /budget says the cost against the tree's spend (docs/sessions.md "A
+// tree's"): until 2026-12-29 a root's read "cost $0.01 of $0.10" after its
+// child spent $0.25.
+func TestSessionBudget_CostCountsTheTree(t *testing.T) {
+	testHome(t)
+	t.Cleanup(func() { applyContextConfig(ContextConfig{}) })
+	h := &Harness{cfg: Config{SessionFile: t.TempDir() + "/s.jsonl", Spend: spendmeter.NewMeter(), Peers: treeLink{under: 0.25}}}
+	out, err := h.BudgetCmd("cost $0.10")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, "cost $0.25 of $0.10") || !strings.Contains(out, "the sessions it started $0.25 of it") {
+		t.Errorf("status %q", out)
+	}
+}

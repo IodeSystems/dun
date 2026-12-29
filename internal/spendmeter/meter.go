@@ -262,6 +262,10 @@ type Snapshot struct {
 	// (budget.go): what the model has spent in the budget's currency, the
 	// limit, and whether it is reached. Only models with a budget are listed.
 	ModelBudgets []ModelBudgetState
+
+	// CostBudget is the session's cost budget in USD (SetSessionBudget; 0
+	// none): what dund checks its tree's spend against (proto.Spend).
+	CostBudget float64
 }
 
 func (m *Meter) Snapshot() Snapshot {
@@ -275,7 +279,7 @@ func (m *Meter) Snapshot() Snapshot {
 		Prompt: m.prompt, Cached: m.cached, Completion: m.completion, CacheReported: m.cacheSeen,
 		LastTurn: m.last.amount, LastTurnCalls: m.last.calls, LastTurnCosted: m.last.costed, TurnEnded: m.last.ended,
 		Budget: m.budget, BudgetAt: m.budgetAt, BudgetUnsupported: m.unsupported, BudgetErr: m.budgetErr,
-		Limits: m.limits, LimitsAt: m.limitsAt,
+		Limits: m.limits, LimitsAt: m.limitsAt, CostBudget: m.sessionBudget,
 	}
 	now := m.now()
 	s.IntervalStart, s.IntervalLen, s.IntervalOfKey = BudgetInterval(m.budget, now)

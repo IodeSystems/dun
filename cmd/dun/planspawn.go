@@ -53,6 +53,19 @@ func (p *peerLink) SpawnOwner(ctx context.Context, req harness.PlanSpawnRequest)
 	return harness.PlanSpawned{ID: rep.ID, Name: rep.Name, Note: rep.Sent}, nil
 }
 
+// The production link reads its tree's spend (harness sessionbudget.go).
+var _ harness.TreeSpendLink = (*peerLink)(nil)
+
+// TreeSpend is the reported spend of the sessions under this one (dund's
+// tree_spend); an older dund answers an unknown op: none known.
+func (p *peerLink) TreeSpend(ctx context.Context) (float64, bool, error) {
+	rep, err := p.call(ctx, proto.PeerRequest{Op: "tree_spend"})
+	if err != nil || rep.Spent == nil {
+		return 0, false, err
+	}
+	return *rep.Spent, true, nil
+}
+
 // The production link has dund's subject ops (harness subject.go).
 var _ harness.SubjectLink = (*peerLink)(nil)
 

@@ -149,8 +149,11 @@ type session struct {
 	// (flushQueued), so a new one queues behind them; tripping: its budget
 	// tripped and its run is not yet turned off (budgetTrip), so it keeps
 	// its engine until it is.
-	planUntil          string
-	spend              plansvc.Budget
+	planUntil string
+	spend     plansvc.Budget
+	// engineBudget is a root's engine's cost budget as last reported
+	// (rootBudget); not kept: the next spend event says it again.
+	engineBudget       float64
 	act                plansvc.Activity
 	flushing, tripping bool
 	// report is a waking peer message's (a child's settle report) unread

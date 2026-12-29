@@ -213,6 +213,9 @@ type PeerReply struct {
 	// on (StepAsk.To); Asks the record for Op "ask_record".
 	Asked *StepAsk   `json:"asked,omitempty"`
 	Asks  *AskRecord `json:"asks,omitempty"`
+	// Spent is, for "tree_spend", the reported spend in USD of every
+	// session under the asking one by SpawnedBy; nil none reported.
+	Spent *float64 `json:"spent,omitempty"`
 }
 
 // McpShareReq asks dund's gateway for a shared server's endpoint: Request

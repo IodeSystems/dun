@@ -1,6 +1,7 @@
 package harness
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -283,10 +284,36 @@ func (h *Harness) setBudget(l budget.Limits, set budget.Set) error {
 	return nil
 }
 
-// budgetStatus is the budget in words, against what is used.
+// TreeSpendLink is dund's tree_spend: the reported spend in USD of every
+// session under this one by SpawnedBy (docs/sessions.md "A tree's"); ok
+// false when none reported.
+type TreeSpendLink interface {
+	TreeSpend(ctx context.Context) (spent float64, ok bool, err error)
+}
+
+// treeSpendWait bounds /budget's ask of dund: it answers from memory.
+const treeSpendWait = 5 * time.Second
+
+// budgetStatus is the budget in words, against what is used: the cost
+// against its tree's spend (dund checks it), the sessions it started
+// beside it when they spent. Off the input reader: it may ask dund.
 func (h *Harness) budgetStatus() string {
 	l := h.Budget()
-	out := "budget: " + l.Line(h.budgetUsed())
+	u := h.budgetUsed()
+	under := 0.0
+	if link, ok := h.cfg.Peers.(TreeSpendLink); ok && l.Cost > 0 {
+		ctx, cancel := context.WithTimeout(context.Background(), treeSpendWait)
+		v, known, err := link.TreeSpend(ctx)
+		cancel()
+		if err == nil && known && v > 0 {
+			under = v
+			u.Cost, u.CostKnown = u.Cost+v, true
+		}
+	}
+	out := "budget: " + l.Line(u)
+	if under > 0 {
+		out += " (the sessions it started " + budget.Money(under) + " of it)"
+	}
 	if l.Cost > 0 {
 		h.sbud.mu.Lock()
 		own := h.sbud.costSet

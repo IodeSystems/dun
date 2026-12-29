@@ -189,6 +189,12 @@ func (s *Service) peerOp(from *session, eng Engine, req proto.PeerRequest) proto
 		} else {
 			rep.Query = &r
 		}
+	case "tree_spend":
+		// The spend of the sessions under the asking one (briefchild.go):
+		// its /budget adds its own and says it against the cost.
+		if v, known := s.underSpent(from.id); known {
+			rep.Spent = &v
+		}
 	case "plan_report":
 		r, err := s.planReport(from, req.Text)
 		if err != nil {

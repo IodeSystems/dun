@@ -438,6 +438,11 @@ type Spend struct {
 	// ModelBudgets is each per-model spend budget set in /context config,
 	// with the spend against it. Absent when no budget is set.
 	ModelBudgets []ModelBudgetState `json:"model_budgets,omitempty"`
+
+	// CostBudget is the session's cost budget in USD (/budget cost, else
+	// the model's saved one; 0 none). dund checks a root's tree's spend
+	// against it (docs/sessions.md "A tree's"). nil: an older engine.
+	CostBudget *float64 `json:"cost_budget,omitempty"`
 }
 
 // ModelBudgetState is one model's per-model spend budget and its spend now

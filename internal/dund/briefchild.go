@@ -338,6 +338,19 @@ func (s *Service) subtreeSpent(id string) float64 {
 	return sum
 }
 
+// underSpent is the spend of every session under id, as their engines
+// last reported it; known false when none reported one (tree_spend).
+func (s *Service) underSpent(id string) (sum float64, known bool) {
+	for _, ses := range s.descendants(id) {
+		ses.actMu.Lock()
+		if ses.spend.Spent != nil {
+			sum, known = sum+*ses.spend.Spent, true
+		}
+		ses.actMu.Unlock()
+	}
+	return sum, known
+}
+
 // budgetAbove is the first session at or up id's chain whose budget its
 // subtree's spend has reached, or that is paused at it; nil none.
 func (s *Service) budgetAbove(id string) *session {

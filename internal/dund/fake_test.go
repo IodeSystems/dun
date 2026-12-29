@@ -266,8 +266,13 @@ func (e *fakeEngine) run(id string) {
 				slow = true
 				continue
 			}
-			if v, ok := strings.CutPrefix(p.Content, "spend "); ok { // a turn whose calls cost v USD in all ("none": no cost reported)
+			if v, ok := strings.CutPrefix(p.Content, "spend "); ok { // a turn whose calls cost v USD in all ("none": no cost reported); "<v> budget <b>": its cost budget b
 				sp := &proto.Spend{Calls: 3}
+				if cost, b, ok := strings.Cut(v, " budget "); ok {
+					var f float64
+					_, _ = fmt.Sscan(b, &f)
+					v, sp.CostBudget = cost, &f
+				}
 				if v != "none" {
 					var f float64
 					_, _ = fmt.Sscan(v, &f)

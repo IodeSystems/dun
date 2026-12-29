@@ -370,13 +370,14 @@ func (s *Service) planWaitNote(ses *session) string { return s.plans.WaitNote(se
 
 // ── the budget ─────────────────────────────────────────────────────────
 
-// noteSpend keeps an owner's spend from its engine's spend event, and
+// noteSpend keeps a session's spend from its engine's spend event, and
 // trips its budget at its own spend; then, off the reader, the budget of
 // it and each session up its chain at its tree's spend (budgetCheckUp).
-// Called by track, actMu held.
+// A root's budget is its engine's cost budget (rootBudget). Called by
+// track, actMu held.
 func (ses *session) noteSpend(p *proto.Spend) {
 	if ses.spawnedBy == "" {
-		return
+		ses.rootBudget(p)
 	}
 	if ses.spend.Note(p) {
 		ses.tripping = true
@@ -386,6 +387,49 @@ func (ses *session) noteSpend(p *proto.Spend) {
 		return
 	}
 	ses.svc.bg.Go(func() { ses.svc.budgetCheckUp(ses) })
+}
+
+// rootBudget takes a root's cost budget from its engine's spend event
+// (proto.Spend.CostBudget, its /budget cost): dund checks the root's tree's
+// spend against it as it does a spawned session's (docs/sessions.md "A
+// tree's"). Taken when the engine's value changes, so an Add $X dund made
+// stands until the engine's follows it (budgetAnswer). A new budget
+// re-arms a root paused at its budget (budgetRearm). An older engine sends
+// none: its root keeps the budget it had (none). actMu held.
+func (ses *session) rootBudget(p *proto.Spend) {
+	if p.CostBudget != nil && *p.CostBudget != ses.engineBudget {
+		v := max(*p.CostBudget, 0)
+		ses.engineBudget = v
+		ses.spend.Limit, ses.spend.Add = v, v
+		if ses.spend.Paused == plansvc.PausedBudget {
+			ses.svc.bg.Go(func() { ses.svc.budgetRearm(ses) })
+		}
+	}
+}
+
+// budgetRearm ends a root's budget pause when its budget is now above its
+// tree's spend (or none): its budget ask is dropped and its run goes on.
+func (s *Service) budgetRearm(ses *session) {
+	tree := s.subtreeSpent(ses.id)
+	ses.actMu.Lock()
+	b := ses.spend
+	resume := b.Paused == plansvc.PausedBudget && (b.Limit <= 0 || tree < b.Limit)
+	if resume {
+		ses.spend.Paused = ""
+	}
+	until := ses.planUntil
+	ses.actMu.Unlock()
+	if !resume {
+		return
+	}
+	s.asks.Drop(func(r plansvc.Rec) bool { return r.Session == ses.id && r.Step == proto.BudgetStep })
+	if until != "" {
+		_ = ses.sendIfRunning(proto.NewCommand("", &proto.ControlCmd{ID: "until", Action: until}))
+	}
+	if err := s.saveRegistry(); err != nil {
+		log.Printf("dund: registry: %v", err)
+	}
+	s.planPoke()
 }
 
 // budgetTrip pauses a plan at its budget: the run is turned off (the turn
@@ -449,6 +493,14 @@ func (s *Service) budgetAnswer(principal string, r plansvc.Rec, p proto.PlanAnsw
 	var cmds []any
 	if until != "" {
 		cmds = append(cmds, &proto.ControlCmd{ID: "until", Action: until})
+	}
+	ses.actMu.Lock()
+	root, limit := ses.spawnedBy == "", ses.spend.Limit
+	ses.actMu.Unlock()
+	if root && limit > 0 {
+		// A root's budget is its engine's /budget cost (rootBudget): it
+		// follows the Add.
+		cmds = append(cmds, &proto.ControlCmd{ID: "budget", Action: "cost $" + plansvc.Money(limit)})
 	}
 	cmds = append(cmds, &proto.User{Content: out.Message})
 	for _, c := range cmds {
