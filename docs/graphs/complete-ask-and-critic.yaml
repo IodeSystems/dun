@@ -7,8 +7,10 @@ summary: >-
   step's child's report is checked by done when's command and joined, and
   nothing else reads the change. The change (added): the person's first
   ask in a root session goes through one completeness side call, the
-  rephrase call's; one that lacks a part becomes the main agent's own ask
-  node, and the answer's wake runs on the chosen brief. agent run --brief
+  rephrase call's; one that lacks a part runs at once on the rewrite, with
+  a line to the person (reply to change it); only a blocking open question
+  becomes the main agent's own ask node, and the answer's wake runs on the
+  rewrite and the answer. agent run --brief
   gets the same call, its gaps returned to the parent. A step with review:
   critic holds its report for a critic, a spawned session that gets the
   diff and a checklist and never the report; findings send the child back
@@ -22,19 +24,19 @@ nodes:
     status: changed
     group: "A complete ask"
     title: "The engine's turn: a person's message"
-    summary: "Before the model runs, the turn asks CompleteAsk: held (no turn: an ask waits on the person) or the text to run on (their words, or the accepted brief in place of the answer's wake)."
+    summary: "Before the model runs, the turn asks CompleteAsk: held (no turn: a blocking question waits on the person), the text to run on (their words, the rewrite, or the rewrite and the answer in place of the wake), and a line the person sees."
     source:
       - {file: cmd/dun/engine.go, symbol: turn}
       - {file: cmd/dun/engine.go, text: "h.CompleteAsk(tctx, task)"}
     artifacts:
       - {type: doc, target: "docs/product.md#core-flows", title: "docs/product.md F22",
-         relevance: "before work starts, the ask is rewritten for completeness and the person accepts or edits it", implies: "no model turn before the answer; a complete ask passes with no prompt"}
+         relevance: "before work starts, the ask is rewritten for completeness; work starts on the rewrite", implies: "only a blocking question holds the turn; a complete ask passes with no prompt"}
   - id: completeAsk
     kind: service
     status: added
     group: "A complete ask"
     title: "CompleteAsk: the person's first ask, checked once"
-    summary: "A root session (dund's row has no spawner), interactive, with dund, no plan steps and no person message yet. COMPLETE runs the turn; MISSING writes ask-rewrite.md and asks. Its record is ask-rewrite.json (asked, accepted, started)."
+    summary: "A root session (dund's row has no spawner), interactive, with dund, no plan steps and no person message yet. COMPLETE runs the turn; MISSING writes ask-rewrite.md and runs on the rewrite, with the line Working from a completed brief; BLOCKING asks one question. The next reply changes the brief. Its record is ask-rewrite.json (asked, accepted, running, started)."
     source:
       - {file: internal/harness/completeask.go, symbol: CompleteAsk}
       - {file: internal/harness/completeask.go, symbol: completeAskOn}
@@ -59,7 +61,7 @@ nodes:
     status: current
     group: "A complete ask"
     title: "The main agent's own ask node"
-    summary: "A [!] step blocked by you, written into the plan and kept by dund (plan_ask). The rewrite is one: Start work on this brief?, accept, edit, use my words; why: the missing parts; see: ask-rewrite.md."
+    summary: "A [!] step blocked by you, written into the plan and kept by dund (plan_ask). A blocking open question is one: that question alone, its options and recommendation; see: ask-rewrite.md."
     source:
       - {file: internal/harness/askctl.go, symbol: askNode}
       - {file: internal/plansvc/asksteps.go, symbol: AskNodeStep}
@@ -71,7 +73,7 @@ nodes:
     status: changed
     group: "A complete ask"
     title: "PlanAnswered: the answer, recorded"
-    summary: "dund's plan-answer closes the call node; askRewriteAnswered picks the brief from the answer line (accept, edit with text, use my words, a reject)."
+    summary: "dund's plan-answer closes the call node; askRewriteAnswered adds the answer to the rewrite; a wake that lands first answers it from its own words."
     source:
       - {file: internal/harness/planask.go, symbol: PlanAnswered}
       - {file: internal/harness/completeask.go, symbol: askRewriteAnswered}

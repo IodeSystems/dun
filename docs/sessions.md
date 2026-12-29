@@ -1884,25 +1884,38 @@ neither form passes the words through. Off: nudge `complete-ask`
 
 - **The person's first ask** (cmd/dun `turn` calls `CompleteAsk` before
   the turn): a root session (dund's row has no spawner), interactive, not
-  a step's child, a discussion or an owner, with dund to keep the ask, no
-  plan steps and no person message yet, more than 2 words and no slash.
-  COMPLETE: the turn runs on their words. MISSING: no model turn. dun
-  writes the rewrite and their words to `<plan dir>/ask-rewrite.md`, sets
-  the plan's goal to the rewrite's Goal, and asks with the main agent's own
-  ask node (`askNode`): "Start work on this brief?", options `accept`,
-  `edit`, `use my words`, `why:` the missing parts, `see:` the file. The
-  desk shows it as any ask card.
-- **The answer** closes the node (a call node: `AnswerCommands`), and
-  `PlanAnswered` records the brief (`askRewriteAnswered`): accept, the
-  rewrite (with their note, if any); edit with text, or an answer in their
-  own words, that text; edit with none, the rewrite and "ask them what to
-  change"; use my words or a reject, their words. The wake's turn runs on
-  the brief in place of the wake's words. The record is `<plan
-  dir>/ask-rewrite.json` (asked, accepted, started), so a restarted engine
-  goes on; once started, no message is checked again.
-- **A message while it waits** drops the ask's step ("the person wrote
-  again instead of answering") and the turn runs on their first words and
-  the new message.
+  a step's child, a discussion or an owner, with dund, no plan steps and
+  no person message yet, more than 2 words and no slash. COMPLETE: the
+  turn runs on their words. MISSING: dun writes the rewrite and their
+  words to `<plan dir>/ask-rewrite.md` and sets the plan's goal to the
+  rewrite's Goal.
+- **Work starts at once on the rewrite** (product.md's Goal: "The person is
+  brought in only for judgment, with the context and a recommendation").
+  The turn runs on the rewrite, and the person sees one line, a
+  notification: "Working from a completed brief: <parts> filled in. Reply
+  to change it. (<the file>)". It is a decision made for them; no record of
+  those exists yet (F13), so the line and the file are its record.
+- **A reply changes the brief.** Their next message that starts a turn
+  (not a `[…]` notice) is appended to the file under "Changed by the
+  person", and the turn reads it as the brief's change. Later messages run
+  as typed. A message sent while the first turn runs reaches the agent
+  mid-turn (the turn gate), as any message does, and is not written to the
+  file.
+- **Only a blocking question holds.** The check marks at most one open
+  question `BLOCKING: <question> | <option> | <option> | recommend:
+  <option>`, where a wrong guess wastes the work. Then no model turn runs:
+  the main agent's own ask node (`askNode`) asks that one question, its
+  options and recommendation (fewer than 2 options: a question in their
+  words, the recommendation in `why:`), `see:` the file. The answer closes
+  the node (a call node: `AnswerCommands`); `PlanAnswered` records it
+  (`askRewriteAnswered`), and the wake's turn runs on the rewrite with
+  "The person's answer: …". dund's plan-answer runs off the input reader,
+  so the wake can come first: then its own words are the answer, and the
+  record that lands after is ignored. A message typed while the question
+  waits answers it, and its ask step is dropped.
+- **The record** is `<plan dir>/ask-rewrite.json` (asked, accepted,
+  running, started), so a restarted engine goes on; once started, no
+  message is checked again.
 - **A brief to a child** (`agent run --brief`): `briefGaps` runs the call
   before the spawn. MISSING refuses it: `agent run --brief: the brief is
   missing: done-when, files. …`, to the parent, never the person. The same
@@ -1912,8 +1925,9 @@ neither form passes the words through. Off: nudge `complete-ask`
 - **Cost:** one side call per first ask and per new brief; none per step,
   per later message, or per brief sent again. The added latency is the
   side model's one round-trip plus dun's own work: on a canned runner (no
-  network; load 25 on a 24-thread box) 11 ms for a COMPLETE ask, 92 ms for
-  a MISSING one (the plan edits, two files, the ask to dund)
+  network; load 16 on a 24-thread box) 10 ms for a COMPLETE ask, 35 ms for
+  a MISSING one (the goal edit, two files), 61 ms for a blocking one (and
+  the ask to dund)
   (docs/notes/complete-ask-and-critic.md "Latency").
 
 ## Spawned plan owners

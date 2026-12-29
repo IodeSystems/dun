@@ -268,7 +268,7 @@ var Nudges = []NudgeDef{
 			},
 			Desc: "sub-agents at once (more than 1 needs an isolation other than shared)"}}},
 	{Name: nudgeCompleteAsk, Where: "completeask.go", OffEnv: "DUN_COMPLETE_ASK",
-		Desc: "the person's first ask, when it lacks a part (goal, done when, …), is rewritten and asked of them first: accept, edit, use my words; " +
+		Desc: "the person's first ask, when it lacks a part (goal, done when, …), runs on its rewrite, with a line to them (reply to change it); only a blocking open question is asked of them first; " +
 			"a brief to a sub-agent that lacks one is refused with the parts (missing: done-when, files)",
 		Trigger: "a root session's first person message; dunctl agent run --brief"},
 	{Name: nudgeAgents, Where: "agentlimits.go", Limit: true,

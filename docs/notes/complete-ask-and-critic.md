@@ -12,27 +12,25 @@ source: Carl 2026-12-29, docs/product.md F21, F22. Graph: docs/graphs/complete-a
   (Goal, Flow, Constraints, Done when, Out of scope, Ruled out, Open questions). Flow is an
   F-number from the workspace's `docs/product.md` table, quoted into the call when it has one.
 - **The person's first ask.** A root session (dund's row has no SpawnedBy), interactive, with
-  dund (an ask needs it), its first person message, more than 2 words, no slash. COMPLETE: the
-  turn runs on their words, no prompt. MISSING: no model turn. dun writes the rewrite and their
-  words to `<plan dir>/ask-rewrite.md`, and asks with the main agent's own ask node
-  (`askNode`): "Start work on this brief?", options accept, edit, use my words; `why:` the
-  missing parts, `see:` the file. The ask card is the one the desk shows already: no new kind.
-- **The answer.** dund's `plan-answer` closes the node (a call node) and wakes the session with
-  `[dun] step N … answered by you`. PlanAnswered records the brief: accept → the rewrite; use my
-  words → their words; edit (or their own words) → the text they wrote; edit with no text → the
-  rewrite, and the model asks what to change. The next turn runs on the brief in place of the
-  wake's words. The state is `<plan dir>/ask-rewrite.json` (asked, accepted, started): a
-  restarted engine reads it.
-- **A message while the ask waits** drops the ask step; the turn runs on both messages.
+  dund, its first person message, more than 2 words, no slash. COMPLETE: their words.
+- **MISSING: work starts at once on the rewrite** (product.md Goal: "The person is brought in
+  only for judgment"). The rewrite and their words go to `<plan dir>/ask-rewrite.md`; the
+  person sees "Working from a completed brief: <parts> filled in. Reply to change it." with
+  the file. Their next message is the brief's change (appended to the file). No F13 record
+  exists, so the line and the file are the decision's record.
+- **BLOCKING: the only hold.** At most one open question a wrong guess would waste the work
+  on, `BLOCKING: <q> | <option> | … | recommend: <option>`: asked alone on the ask card (the
+  main agent's ask node). The answer's wake, or the plan-answer record, whichever lands
+  first, runs the turn on the rewrite and the answer. A typed message answers it too.
+  The record: `<plan dir>/ask-rewrite.json` (asked, accepted, running, started).
 - **A brief to a child.** `agent run --brief` runs the same call on the brief before the spawn.
   MISSING refuses the spawn with the parts ("missing: done-when, files"), to the parent, never
   the person. The same brief sent again spawns (the parent saw the gaps): a hash of the last
   refused brief. A step's brief is built from a validated step (title and done when are
   required by plan-format.md's validation): its check is the parse, no side call.
 - **Off:** nudge `complete-ask` (`DUN_COMPLETE_ASK=0`, config.json `nudges`).
-- **Latency** (2026-12-29, a canned runner, no network, load 25): `CompleteAsk` takes 11 ms for
-  COMPLETE (dund's row list, the transcript read, the record), 92 ms for MISSING (two plan edits,
-  ask-rewrite.md, the ask to dund), 20 runs each. Add the side model's one round-trip. The ux stub
+- **Latency** (2026-12-29, a canned runner, no network, load 16): `CompleteAsk` takes 10 ms for
+  COMPLETE, 35 ms for MISSING, 61 ms for BLOCKING (the ask to dund too), 20 runs each. Add the side model's one round-trip. The ux stub
   (tools/ux stub.go) answers the check COMPLETE, so a walk's first message runs as written.
 
 ## F21: a step's critic

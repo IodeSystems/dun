@@ -14703,3 +14703,21 @@ ask) are built (docs/notes/complete-ask-and-critic.md).
 - **The verdict is a dun field on the step** (`critic:`), so the desk's row
   reads it from the plan listing it already has; no new store.
 
+## A complete ask starts work on the rewrite (Carl's coordinator 2026-12-29)
+
+The first build held every incomplete first ask for an accept card: the
+person became the step every ask waited on. product.md's Goal: "The person
+is brought in only for judgment, with the context and a recommendation."
+This replaces the accept card of "A complete ask and a step's critic".
+
+- **Work starts at once on the rewrite.** It is a decision made for the
+  person: one line, "Working from a completed brief: <parts> filled in.
+  Reply to change it.", and the file with the rewrite beside their words.
+  No F13 record exists yet; when one does, the rewrite is one of its
+  entries.
+- **A reply changes the brief.** Their next message is recorded in the
+  file and read as the change.
+- **Only a BLOCKING open question holds,** one where a wrong guess wastes
+  the work: asked alone, with options and a recommendation, on the ask
+  card as built. At most one per ask.
+
