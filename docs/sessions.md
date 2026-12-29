@@ -1783,7 +1783,10 @@ a blocked one is the parent's to decide). A child's report is joined in
 stages (merge, conformance: done when's command and the files within
 `files:`, deviations), and the report reaches the parent with the join;
 the parent closes or reopens (a reopen ends the child and spawns a new one
-with the reason). A child that has not reported, and a join in flight,
+with the reason). A close runs done when's check as it does without
+conduct, unless the step's child's last report passed it (the check at
+the report, which the join reuses): the check runs once per close, and a
+close of a step no child reported on is checked. A child that has not reported, and a join in flight,
 count as a child working for a driver with no person (`ChildrenRunning`).
 The prompt has one more line, fixed for the session. The conductor reads
 only the plan and the reports: it watches no tool call.

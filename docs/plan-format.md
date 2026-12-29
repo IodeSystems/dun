@@ -347,9 +347,10 @@ written by anyone but the person, an ask whose material is wrong (its
 options, its document, its images), under conductor mode a start of a todo
 step by the main session, and the changes that are dun's or a
 sub-agent's to make (docs/sessions.md "Refused edits"). A close (`[x]`
-with `account:`) runs the step's done-when check when the save applies: a
-failing one leaves the step open, with the output as a note in its body,
-while the rest of the save applies.
+with `account:`) runs the step's done-when check when the save applies,
+under conductor mode too: a failing one leaves the step open, with the
+output as a note in its body, while the rest of the save applies. A step
+whose sub-agent's last report passed the check is not checked again.
 
 ## The contents block
 

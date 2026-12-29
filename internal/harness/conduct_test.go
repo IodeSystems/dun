@@ -512,3 +512,52 @@ func Test_ChildChecksBeforeDone(t *testing.T) {
 		t.Errorf("the join: %+v", j)
 	}
 }
+
+// Every close runs done when's check once, conduct or not: a close of a
+// step no child reported on runs it (a failing one keeps the step open);
+// a report whose check passed is not checked again at the close, and the
+// join takes the report's check (no second run).
+func Test_CloseRunsCheckOnce(t *testing.T) {
+	parallel(t)
+	for _, conduct := range []bool{true, false} {
+		h, ws, _ := stepHarness(t, func(c *Config) { c.Conduct = conduct; c.NoPlanAdvance = true })
+		runs := filepath.Join(ws, "runs.txt")
+		count := func() int {
+			b, _ := os.ReadFile(runs)
+			return strings.Count(string(b), "r")
+		}
+		plan := "# Plan: x\n\n## 1 [ ] a\nagent: sub\ndone when: `echo r >> runs.txt; test -f ok.txt`\n\n## 2 [ ] b\ndone when: `false`\n"
+		if _, err := h.PlanImport(plan, "", false); err != nil {
+			t.Fatal(err)
+		}
+		if !conduct {
+			if _, err := h.agentRunWith("1", stepDispatch{}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		kidAt(t, h, "1")
+		// No report yet: the close runs the check, which fails.
+		if _, msg := planDo(t, h, "plan.close", map[string]any{"id": "1", "account": "x"}); !strings.Contains(msg, "step 1 stays open") {
+			t.Errorf("conduct %v: close before a report: %q", conduct, msg)
+		}
+		if _, msg := planDo(t, h, "plan.close", map[string]any{"id": "2", "account": "x"}); !strings.Contains(msg, "step 2 stays open") {
+			t.Errorf("conduct %v: close of a step with no child: %q", conduct, msg)
+		}
+		if n := count(); n != 1 {
+			t.Errorf("conduct %v: %d runs before the report, want 1", conduct, n)
+		}
+		if err := os.WriteFile(filepath.Join(ws, "ok.txt"), nil, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		reportStep(t, h, "1", "done", &proto.StepRun{Rounds: 1})
+		if n := count(); n != 2 {
+			t.Errorf("conduct %v: %d runs after the report, want 2 (one at the report, the join takes it)", conduct, n)
+		}
+		if _, msg := planDo(t, h, "plan.close", map[string]any{"id": "1", "account": "x"}); msg != "" {
+			t.Errorf("conduct %v: close after a passing report: %q", conduct, msg)
+		}
+		if n := count(); n != 2 {
+			t.Errorf("conduct %v: %d runs after the close, want 2", conduct, n)
+		}
+	}
+}

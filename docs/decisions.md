@@ -14565,3 +14565,17 @@ the rules.
   mutations; nudges, downstream, setup, modelCheck, updates, usage*; the two
   subscriptions). Older documents: Model, Updates and its six mutations,
   AskTrust, ApproveTrust, DenyTrust.
+
+## A conducted close runs done when's check (2026-12-29)
+
+A trial closed two steps whose checks were `false` and `test -f nope.txt`
+under `--conduct`: both closed, unchecked. `closeRuns` skipped every close
+under conduct, on the reading that a join had run the check, true only
+for a step whose child reported.
+
+- **Every close runs the check once, conduct or not.** It is skipped only
+  when the step's child's last report passed it (`stepKid.passed`).
+  A close while the child works, or of a step no child took, is checked.
+- **The join reuses the report's check** (`checkBeforeDone`'s result,
+  `joinCtx.pre`): before, a conducted report in the shared tree ran the
+  command twice.

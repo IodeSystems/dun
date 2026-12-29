@@ -47,6 +47,9 @@ type stepKid struct {
 	running bool
 	// sentBack is how often its done-when check sent it back this run.
 	sentBack int
+	// passed: done when's check passed at its last report (checkBeforeDone,
+	// or the join's): a close of the step runs it no more (closeRuns).
+	passed bool
 	// told are the files its brief listed with their hash
 	// (step+notes+files): reading one still at that hash is a reread.
 	told map[string]string
@@ -355,12 +358,15 @@ func (r *Harness) stepDone(step string, k *stepKid, rep proto.StepReport) {
 		run = &proto.StepRun{}
 	}
 	reply := strings.TrimSpace(rep.Reply)
-	if extra, back := r.checkBeforeDone(step, k, run); back {
+	extra, back, pre := r.checkBeforeDone(step, k, run)
+	if back {
+		r.control.mu.Lock()
+		k.passed = false
+		r.control.mu.Unlock()
 		done()
 		return
-	} else if extra != "" {
-		reply += extra
 	}
+	reply += extra
 	ws := r.Workspace()
 	sr, _ := parseStructured(reply)
 	files := map[string]bool{}
@@ -430,6 +436,9 @@ func (r *Harness) stepDone(step string, k *stepKid, rep proto.StepReport) {
 		Who: StepWho{Model: snap.Model, Provider: snap.Provider, Tier: snap.Tier, Effort: snap.Effort}, Cost: cost,
 		FilesChanged: changed, Deviations: snap.Deviations})
 	body := r.stepReportBody(step, k, reply, path)
+	r.control.mu.Lock()
+	k.passed = pre != nil && pre.Problem == ""
+	r.control.mu.Unlock()
 	if !r.conductOn() {
 		if len(snap.Deviations) > 0 {
 			body += "\ndeviations: " + strings.Join(snap.Deviations, "; ")
@@ -438,8 +447,13 @@ func (r *Harness) stepDone(step string, k *stepKid, rep proto.StepReport) {
 		done()
 		return
 	}
-	jc := &joinCtx{r: r, step: step, node: node, run: &snap, report: reply, cross: cross}
+	jc := &joinCtx{r: r, step: step, node: node, run: &snap, report: reply, cross: cross, pre: pre}
 	r.join(jc)
+	if jc.check.Command != "" && jc.check.Exit != nil && *jc.check.Exit == 0 {
+		r.control.mu.Lock()
+		k.passed = true
+		r.control.mu.Unlock()
+	}
 	r.notifyEnded(body + jc.notice())
 	done()
 	r.settlePlan()
@@ -457,21 +471,22 @@ const doneRetries = 2
 // (Carl 2026-12-15, i_1m9y3zg98ayyyngwwbqx6k). Only in the shared tree (a
 // worktree's check is the join's, after the merge); not for a child that
 // asked this turn (its report is the question), nor a step with no
-// command in done when.
-func (r *Harness) checkBeforeDone(step string, k *stepKid, run *proto.StepRun) (extra string, back bool) {
+// command in done when. ran is the check that ran (nil none): the join
+// uses it, and runs no second one.
+func (r *Harness) checkBeforeDone(step string, k *stepKid, run *proto.StepRun) (extra string, back bool, ran *doneCheck) {
 	n := r.currentPlan().Get(step)
 	if run.Asked || n == nil || planfile.CheckCommand(n.DoneWhen) == "" {
-		return "", false
+		return "", false, nil
 	}
 	if iso := planfile.Isolation(n); iso != "" && iso != ConductShared {
-		return "", false
+		return "", false, nil
 	}
 	c := r.runDoneCheck(context.Background(), n, checkTimeoutDefault())
 	r.control.mu.Lock()
 	if c.Problem == "" {
 		k.sentBack = 0
 		r.control.mu.Unlock()
-		return "", false
+		return "", false, &c
 	}
 	tries := k.sentBack
 	if tries < doneRetries {
@@ -486,16 +501,16 @@ func (r *Harness) checkBeforeDone(step string, k *stepKid, run *proto.StepRun) (
 		out = "\n" + c.Output
 	}
 	if tries == doneRetries {
-		return fmt.Sprintf("\n\n[dun] Step %s's done-when check still fails after %d tries: %s.%s", step, doneRetries, c.Problem, out), false
+		return fmt.Sprintf("\n\n[dun] Step %s's done-when check still fails after %d tries: %s.%s", step, doneRetries, c.Problem, out), false, &c
 	}
 	if !r.msgChild(k, fmt.Sprintf("[dun] Before your report goes to your parent, dun ran step %s's done-when check: %s.%s\n\n"+
 		"The step is not done. Fix what the check says and finish again; if it cannot pass, say why in your report.", step, c.Problem, out)) {
 		r.control.mu.Lock()
 		k.running = false
 		r.control.mu.Unlock()
-		return fmt.Sprintf("\n\n[dun] Step %s's done-when check fails: %s.%s", step, c.Problem, out), false
+		return fmt.Sprintf("\n\n[dun] Step %s's done-when check fails: %s.%s", step, c.Problem, out), false, &c
 	}
-	return "", true
+	return "", true, &c
 }
 
 // saveStepReport writes a step's child's whole report to the plan dir's

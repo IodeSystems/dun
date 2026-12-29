@@ -836,10 +836,11 @@ type joinCtx struct {
 	run      *stepRun
 	report   string
 	check    stepCheck
-	problems []string // the run does not conform: why
-	noted    []string // the dependent steps a deviation was noted on
-	devs     []string // the deviations: the child's and the scope's
-	cross    crossHit // its writes into other running steps' files (crossWrite)
+	problems []string   // the run does not conform: why
+	noted    []string   // the dependent steps a deviation was noted on
+	devs     []string   // the deviations: the child's and the scope's
+	cross    crossHit   // its writes into other running steps' files (crossWrite)
+	pre      *doneCheck // done when's check run at the report (checkBeforeDone); nil none ran
 }
 
 // joinStage is one stage of a join, in order (joinStages).
@@ -916,7 +917,12 @@ func joinConform(jc *joinCtx) {
 		jc.problems = append(jc.problems, "the step is gone from the plan")
 		return
 	}
-	if c := jc.r.runDoneCheck(context.Background(), n, checkTimeoutDefault()); c.Command != "" {
+	c := jc.pre
+	if c == nil {
+		run := jc.r.runDoneCheck(context.Background(), n, checkTimeoutDefault())
+		c = &run
+	}
+	if c.Command != "" {
 		jc.check.Command, jc.check.Exit, jc.check.Output = c.Command, c.Exit, c.Output
 		if c.Problem != "" {
 			jc.problems = append(jc.problems, c.Problem)
@@ -960,10 +966,18 @@ func (h *Harness) runDoneCheck(ctx context.Context, n *taskgraph.Node, timeout t
 }
 
 // closeRuns reports whether closing n runs its done-when check here
-// (closeCheck): n is open, not a child's, and conduct is off. The
-// command may still be "" (done when names none).
+// (closeCheck): n is open, and no child's report on it passed the check
+// already (checkBeforeDone, the join: stepKid.passed). Conduct or not: a
+// close of a step no child reported on runs it. The command may still be
+// "" (done when names none).
 func (h *Harness) closeRuns(n *taskgraph.Node) bool {
-	return n != nil && n.Status != taskgraph.Done && !childOwned(n) && !h.stepHasChild(n.ID) && !h.conductOn()
+	if n == nil || n.Status == taskgraph.Done {
+		return false
+	}
+	h.control.mu.Lock()
+	defer h.control.mu.Unlock()
+	k := h.control.steps[n.ID]
+	return k == nil || k.running || !k.passed
 }
 
 // closeCheck is the check of a step the main session closes itself
@@ -971,8 +985,8 @@ func (h *Harness) closeRuns(n *taskgraph.Node) bool {
 // does, the result is recorded (the step's check, the plan_step join event),
 // and a failing check refuses the close, so the step stays open. Like
 // reopen's refusals it names why and the next move. A step with no command,
-// a child's, or one already done is let through; with conduct on the join
-// has run already.
+// one already done, or one whose child's report passed the check (at the
+// report, or the join) is let through: the check runs once.
 func (h *Harness) closeCheck(ctx context.Context, id string, timeout time.Duration) (ran bool, err error) {
 	n := h.currentPlan().Get(id)
 	if !h.closeRuns(n) {
