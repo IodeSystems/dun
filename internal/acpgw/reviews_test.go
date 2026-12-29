@@ -27,7 +27,9 @@ const (
 	fakeReviewOutsideEnv = "ACPGW_FAKE_REVIEW_OUTSIDE"
 	// fakeReviewDunEnv makes it a dun: "new" answers /file mode as a dun
 	// does now (the tree read only), "old" as one before 2026-12-18 did
-	// (the router's usage line). It keeps session/new's params in
+	// (the router's usage line); "late" as "new", each slash reply sent
+	// after its prompt's answer (dun's bridge under load: the reply came
+	// after slashWait). It keeps session/new's params in
 	// <kind>.new and the slash lines in <kind>.slash.
 	fakeReviewDunEnv = "ACPGW_FAKE_REVIEW_DUN"
 )
@@ -87,9 +89,14 @@ func fakeReviewer(kind string) {
 						reply = "usage: /file [add|remove <path>]"
 					}
 				}
-				send(map[string]any{"method": "session/update", "params": map[string]any{"sessionId": "r1",
-					"update": map[string]any{"sessionUpdate": "agent_message_chunk", "content": map[string]any{"type": "text", "text": reply}}}})
-				send(map[string]any{"id": m.ID, "result": map[string]any{"stopReason": "end_turn"}})
+				said := map[string]any{"method": "session/update", "params": map[string]any{"sessionId": "r1",
+					"update": map[string]any{"sessionUpdate": "agent_message_chunk", "content": map[string]any{"type": "text", "text": reply}}}}
+				answer := map[string]any{"id": m.ID, "result": map[string]any{"stopReason": "end_turn"}}
+				if os.Getenv(fakeReviewDunEnv) == "late" {
+					said, answer = answer, said
+				}
+				send(said)
+				send(answer)
 				continue
 			}
 			_ = os.WriteFile(filepath.Join(dir, kind+".prompt"), []byte(all.String()), 0o600)
@@ -456,11 +463,21 @@ func (r *reviewSetup) reviewAskOf(t *testing.T, kind string) askRow {
 // A dun reviewer is started with no exec (_meta.dun.exec false: dun's
 // --no-exec, so no command of its can write in the folder), no outbox and
 // the review's sandbox, and its tree is made read only and the transcript
-// opened before the review's prompt. A dun that does not answer that its
+// opened before the review's prompt, each line's own reply read, also one
+// that comes after its prompt's answer. A dun that does not answer that its
 // tree is read only (one before 2026-12-18) is not reviewed: no review
 // prompt goes, nothing is proposed, and the log says why.
 func TestReviewDunRunsNoExecAndReadOnly(t *testing.T) {
-	r := newReviewSetup(t, fakeReviewDunEnv, "new")
+	for _, how := range []string{"new", "late"} {
+		t.Run(how, func(t *testing.T) { reviewDunReadOnly(t, how) })
+	}
+	t.Run("old", reviewDunOld)
+}
+
+// reviewDunReadOnly is a review by a dun that answers /file mode as one
+// does now, how it says when (fakeReviewDunEnv).
+func reviewDunReadOnly(t *testing.T, how string) {
+	r := newReviewSetup(t, fakeReviewDunEnv, how)
 	sid := r.d.newSessionIn(r.cwd)
 	r.d.promptAll(sid, "hello")
 	r.closeAndReview(t, sid, map[string]string{reviewProject: "Task kind: x\n\n1. A make target\n   why"})
@@ -484,9 +501,12 @@ func TestReviewDunRunsNoExecAndReadOnly(t *testing.T) {
 		}
 	}
 	r.reviewAskOf(t, reviewProject)
+}
 
+// reviewDunOld: a dun before 2026-12-18 is not reviewed.
+func reviewDunOld(t *testing.T) {
 	old := newReviewSetup(t, fakeReviewDunEnv, "old")
-	sid = old.d.newSessionIn(old.cwd)
+	sid := old.d.newSessionIn(old.cwd)
 	old.d.promptAll(sid, "hello")
 	old.closeAndReview(t, sid, map[string]string{reviewProject: "Task kind: x\n\n1. A make target\n   why"})
 	for _, kind := range reviewKinds {

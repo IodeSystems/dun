@@ -77,6 +77,7 @@ type reviewEngine struct {
 	nextID  int
 	waiting map[string]chan msg
 	text    strings.Builder // the agent's message in the current turn
+	said    chan struct{}   // signalled when text grows (say)
 	denied  []string        // what it asked for and was refused
 	pid     int
 }
@@ -118,6 +119,7 @@ func (e *reviewEngine) call(ctx context.Context, method string, params any) (jso
 // process's id once it runs.
 func (e *reviewEngine) run(ctx context.Context, prompts [][]json.RawMessage, started func(pid int)) (string, error) {
 	e.waiting = map[string]chan msg{}
+	e.said = make(chan struct{}, 1)
 	a := e.agent
 	a.mu.Lock()
 	command, args := a.cfg.Command, append([]string(nil), a.cfg.Args...)
@@ -215,23 +217,10 @@ func (e *reviewEngine) run(ctx context.Context, prompts [][]json.RawMessage, sta
 		return "", errors.New("session/new: no session id")
 	}
 	if dun { // dun's own allow-list: the tree read only, the transcript readable
-		pre := []string{"/file mode . read"}
-		if e.transcript != "" {
-			pre = append(pre, "/file add "+e.transcript+" --no-index")
-		}
-		for i, t := range pre {
-			e.mu.Lock()
-			e.text.Reset()
-			e.mu.Unlock()
-			if _, err := e.call(ctx, "session/prompt", map[string]any{"sessionId": nr.SessionID, "prompt": []json.RawMessage{textBlock(t)}}); err != nil {
-				return "", fmt.Errorf("%s: %w", t, err)
-			}
-			e.mu.Lock()
-			said := e.text.String()
-			e.mu.Unlock()
-			if i == 0 && !strings.Contains(said, "is read only") {
-				return "", fmt.Errorf("%w: %s answered %q", errNotReadOnly, t, oneLine(said, 200))
-			}
+		if err := holdReadOnly(ctx, e.transcript, func(ctx context.Context, line string) (string, error) {
+			return e.say(ctx, nr.SessionID, line)
+		}); err != nil {
+			return "", err
 		}
 	}
 	for _, p := range prompts {
@@ -245,6 +234,56 @@ func (e *reviewEngine) run(ctx context.Context, prompts [][]json.RawMessage, sta
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	return strings.TrimSpace(e.text.String()), nil
+}
+
+// holdReadOnly sends a dun reviewer its own /file lines before the
+// review's prompt: its tree read only (/file mode . read, at session
+// scope), then the transcript readable (/file add <transcript>
+// --no-index). say sends one line and is that command's own reply. The
+// first reply must say "is read only", else errNotReadOnly: a dun older
+// than /file mode from a client is not reviewed.
+func holdReadOnly(ctx context.Context, transcript string, say func(context.Context, string) (string, error)) error {
+	pre := []string{"/file mode . read"}
+	if transcript != "" {
+		pre = append(pre, "/file add "+transcript+" --no-index")
+	}
+	for i, t := range pre {
+		said, err := say(ctx, t)
+		if err != nil {
+			return fmt.Errorf("%s: %w", t, err)
+		}
+		if i == 0 && !strings.Contains(said, "is read only") {
+			return fmt.Errorf("%w: %s answered %q", errNotReadOnly, t, oneLine(said, 200))
+		}
+	}
+	return nil
+}
+
+// say sends line, one of dun's commands, as a prompt of session sid and is
+// the command's reply: the text that came with the prompt's answer, else
+// the first text after it. The bridge answers a command's prompt by its
+// reply, or after slashWait with none yet (internal/acp turns.go); a reply
+// that comes later is still sent, after the answer, and is waited for here.
+func (e *reviewEngine) say(ctx context.Context, sid, line string) (string, error) {
+	e.mu.Lock()
+	e.text.Reset()
+	e.mu.Unlock()
+	if _, err := e.call(ctx, "session/prompt", map[string]any{"sessionId": sid, "prompt": []json.RawMessage{textBlock(line)}}); err != nil {
+		return "", err
+	}
+	for {
+		e.mu.Lock()
+		said := e.text.String()
+		e.mu.Unlock()
+		if said != "" {
+			return said, nil
+		}
+		select {
+		case <-e.said:
+		case <-ctx.Done():
+			return "", fmt.Errorf("no reply: %w", ctx.Err())
+		}
+	}
 }
 
 // isDunInit reports whether the agent is dun, by its config or its
@@ -289,6 +328,10 @@ func (e *reviewEngine) onMessage(m msg) {
 			e.mu.Lock()
 			e.text.WriteString(p.Update.Content.Text)
 			e.mu.Unlock()
+			select {
+			case e.said <- struct{}{}:
+			default:
+			}
 		}
 	}
 }

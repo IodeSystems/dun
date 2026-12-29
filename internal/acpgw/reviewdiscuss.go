@@ -227,18 +227,26 @@ func (a *Agent) startReviewHost(ctx context.Context, cwd, transcript, sandboxRef
 		ss.nudged = true
 	}
 	a.mu.Unlock()
-	pre := []string{"/file mode . read"}
-	if transcript != "" {
-		pre = append(pre, "/file add "+transcript+" --no-index")
-	}
-	for i, t := range pre {
+	n := 1 // session/new's id
+	say := func(ctx context.Context, line string) (string, error) {
 		var said strings.Builder
-		if _, err := a.waitCall(ctx, w, 2+i, "session/prompt", map[string]any{"sessionId": sid, "prompt": []json.RawMessage{textBlock(t)}}, sid, &said); err != nil {
-			return "", fmt.Errorf("%s: %w", t, err)
+		n++
+		if _, err := a.waitCall(ctx, w, n, "session/prompt", map[string]any{"sessionId": sid, "prompt": []json.RawMessage{textBlock(line)}}, sid, &said); err != nil {
+			return "", err
 		}
-		if i == 0 && !strings.Contains(said.String(), "is read only") {
-			return "", fmt.Errorf("%w: %s answered %q", errNotReadOnly, t, oneLine(said.String(), 200))
+		for said.Len() == 0 { // the reply after the prompt's answer (reviewEngine.say)
+			m, ok := w.next(ctx)
+			if !ok {
+				return "", fmt.Errorf("no reply from %s in time", a.Name)
+			}
+			if m.method() == "session/update" && m.sessionID() == sid {
+				said.WriteString(agentText(m))
+			}
 		}
+		return said.String(), nil
+	}
+	if err := holdReadOnly(ctx, transcript, say); err != nil {
+		return "", err
 	}
 	return sid, nil
 }

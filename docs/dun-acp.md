@@ -5243,14 +5243,20 @@ friction.ts: the harness review's report), `desk/src/debug/BugDialog.tsx`
   - **the tree read only**: before the review's prompt it is told by its
     own allow-list that its tree is read only (`/file mode . read`, at
     session scope) and that the transcript may be read (`/file add
-    <transcript> --no-index`). The gateway checks the first reply says
-    "is read only"; a dun that does not (one older than 2026-12-18, when
-    cmd/dun's slash router passed only /file add and remove, and
-    `--no-exec` came) is not reviewed: the log says "failed | this dun
-    cannot be held read only for a review; update dun", and nothing is
-    proposed. A slash prompt sent before the engine's command list has
-    reached the bridge waits for it (internal/acp awaitCommands, at most
-    10 s); before 2026-12-18 it went to the model as text;
+    <transcript> --no-index`). Each line's reply is that command's own:
+    the text with its prompt's answer, else the first text after it (the
+    bridge answers a command's prompt after slashWait, 3 s, and sends a
+    later reply after the answer; acpgw holdReadOnly). The gateway
+    checks the first reply says "is read only"; a dun that does not (one
+    older than 2026-12-18, when cmd/dun's slash router passed only /file
+    add and remove, and `--no-exec` came) is not reviewed: the log says
+    "failed | this dun cannot be held read only for a review; update
+    dun", and nothing is proposed. A slash prompt sent before the
+    engine's command list has reached the bridge waits for the list, or
+    the session's end, with no timer (internal/acp awaitCommands). Before
+    2026-12-18 it went to the model as text; until 2026-12-28 the wait
+    ended at 10 s, and under load the model answered "ok" in the
+    command's place;
   - the stricter of the secure sandbox and the host's minimum, and no
     outbox.
 

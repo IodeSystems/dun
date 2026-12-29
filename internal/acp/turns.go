@@ -88,19 +88,19 @@ var slashWait = 3 * time.Second
 // that had output (i_1m99h9epd9wgnp38dak8ey).
 var lateWait = 5 * time.Minute
 
-// commandsWait bounds how long a slash prompt sent before the engine's
-// command list waits for it (awaitCommands).
-var commandsWait = 10 * time.Second
-
 // commandsWaiting, when set (a test), is called as a slash prompt starts
 // waiting for the command list.
 var commandsWaiting func()
 
 // awaitCommands holds a slash prompt until the engine's command list has
-// come, within commandsWait: sent before it, the line is not known for a
-// command and goes to the model as text (the gateway's session review
-// prompts as soon as session/new answers). One of dund's own commands
-// does not wait: dund's list is known.
+// come, or the session ends: sent before it, the line is not known for a
+// command and would go to the model as text (the gateway's session review
+// prompts as soon as session/new answers). The engine sends its list as
+// it starts, after Ready, and a snapshot carries it, so the list comes
+// whenever the engine runs. No timer: until 2026-12-28 the wait ended at
+// 10 s, and under load (an engine slow to start) the review's /file mode
+// went to the model, which answered "ok" (i_1mazjf5xm6es45q50zehrz). One
+// of dund's own commands does not wait: dund's list is known.
 func (s *session) awaitCommands(text string) {
 	if !strings.HasPrefix(text, "/") || s.cmdsIn == nil {
 		return
@@ -122,7 +122,6 @@ func (s *session) awaitCommands(text string) {
 	}
 	select {
 	case <-s.cmdsIn:
-	case <-time.After(commandsWait):
 	case <-s.ctx.Done():
 	}
 }

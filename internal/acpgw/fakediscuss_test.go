@@ -9,9 +9,10 @@ import (
 
 // fakeDiscussEnv makes the fake agent a dun that discusses (_dun/discuss,
 // reviewdiscuss.go): the folder it writes what it got to. It advertises
-// dun/discuss, answers /file mode and /file add as dun does, keeps each
-// session/new's params (new-<sid>.json) and each _dun/discuss's
-// (discuss.log, a line each), and holds one discussion per review: a
+// dun/discuss, answers /file mode and /file add as dun does (each reply
+// after its prompt's answer), keeps each session/new's params
+// (new-<sid>.json) and each _dun/discuss's (discuss.log, a line each),
+// and holds one discussion per review: a
 // start makes sub-agent 1 of it, a lookup finds it, an end drops it.
 const fakeDiscussEnv = "ACPGW_FAKE_DISCUSS"
 
@@ -55,8 +56,10 @@ func (f *fakeDiscussion) prompt(id json.RawMessage, sid, text string) bool {
 	if strings.HasPrefix(text, "/file mode") {
 		reply = "files: the workspace . is read only (decided at session scope)"
 	}
-	f.update(sid, reply)
+	// The reply after the prompt's answer, as dun's bridge sends one that
+	// came after slashWait: the gateway reads it all the same.
 	f.send(map[string]any{"id": id, "result": map[string]any{"stopReason": "end_turn"}})
+	f.update(sid, reply)
 	return true
 }
 
