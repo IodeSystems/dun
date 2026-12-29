@@ -142,7 +142,7 @@ nodes:
     phase: "6b"
     group: "Increment 6"
     title: "One spawn request: PlanSpawnReq, extended"
-    summary: "6b (landed): PlanSpawnReq carries the asked grant (SpawnGrant) and the model, plus 6c's fields, unread. dund clamps it into the grant. Person is dund's to decide: the engine's word counts only after a client outside any session sent /plan spawn. agent run and discussions join it in 6c and 6e."
+    summary: "6b (landed): PlanSpawnReq carries the asked grant (SpawnGrant) and the model, plus 6c's fields, unread. dund clamps it into the grant. Person is dund's to decide: a spawn is the person's only with the one-time ticket dund put on the person's /plan spawn to that engine. agent run and discussions join it in 6c and 6e."
     source:
       - {file: proto/peer.go, symbol: PlanSpawnReq}
       - {file: internal/dund/planowners.go, symbol: planSpawn}

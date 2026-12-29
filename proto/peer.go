@@ -76,10 +76,13 @@ type PeerRequest struct {
 // grant's (--worktree, --deadline; a grant's flag here is dropped), its
 // /until conditions, its spend budget in USD (nil: dund's plans.budget; 0:
 // none), the model, and the grant asked: dund clamps it to the spawner's
-// (grant.Clamp). dund writes the kickoff message. Person: the engine says
-// the person typed it (/plan spawn); dund believes it only when a client
-// outside any session sent that command (internal/dund grants.go), else the
-// originator is the asking session. There is no cap on open plans: dund
+// (grant.Clamp). dund writes the kickoff message. Ticket: the one-time
+// ticket dund put on the person's /plan spawn (ControlCmd.Ticket), which
+// the engine copies onto that command's spawn; dund takes the spawn as the
+// person's only with a ticket it gave this session's engine and that is
+// not used (internal/dund grants.go), else the originator is the asking
+// session. An engine before the ticket sent "person": true, read by
+// nothing now. There is no cap on open plans: dund
 // caps the owners RUNNING at once (plans.running), and an owner asleep
 // costs only its files.
 type PlanSpawnReq struct {
@@ -88,7 +91,7 @@ type PlanSpawnReq struct {
 	Args   []string `json:"args,omitempty"`
 	Until  string   `json:"until"`
 	Budget *float64 `json:"budget,omitempty"`
-	Person bool     `json:"person,omitempty"`
+	Ticket string   `json:"ticket,omitempty"`
 	// Root is the owner's plan's root when it was handed one step (a
 	// delegated step; plansvc.DelegatedStep): its close is held to the
 	// root rule. The key stays "task" for the engines out there.

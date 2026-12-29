@@ -55,7 +55,9 @@ type PlanSpawnRequest struct {
 	// Budget is the plan's spend budget in USD: nil, dund's plans.budget;
 	// 0, none.
 	Budget *float64
-	Person bool
+	// Ticket is dund's on the person's /plan spawn (proto.ControlCmd.Ticket):
+	// the spawn is the person's when dund gave it.
+	Ticket string
 	// Root is its plan's root when it was handed one step (a delegated
 	// step: plansvc.DelegatedStep; "" a plan spawned whole).
 	Root string
@@ -82,10 +84,10 @@ type PlanOwnerLink interface {
 // as written ("$2", "2.50", "0" none; "" dund's default); Worktree: it
 // works in a git worktree of its own (--worktree), so another owner in
 // its folder does not wait for it. Person: the person typed it (/plan
-// spawn).
+// spawn); Ticket dund's on that command, sent on with the spawn.
 type PlanSpawnOpts struct {
-	Text, Path, Folder, Model, Sandbox, Budget string
-	Worktree, Person                           bool
+	Text, Path, Folder, Model, Sandbox, Budget, Ticket string
+	Worktree, Person                                   bool
 	// Root: the plan is a delegated step's (delegateSpawn), its root this
 	// step.
 	Root string
@@ -170,7 +172,7 @@ func (h *Harness) planSpawn(ctx context.Context, o PlanSpawnOpts) (string, PlanS
 		}
 	}
 	got, err := link.SpawnOwner(ctx, PlanSpawnRequest{Text: text, Folder: folder, Args: args, Sandbox: strings.TrimSpace(o.Sandbox),
-		Model: strings.TrimSpace(o.Model), Until: until, Budget: budget, Person: o.Person, Root: o.Root})
+		Model: strings.TrimSpace(o.Model), Until: until, Budget: budget, Ticket: o.Ticket, Root: o.Root})
 	if err != nil {
 		return "", PlanSpawned{}, fmt.Errorf("plan spawn: %w", err)
 	}
@@ -646,9 +648,10 @@ func PlanCountsOf(sessionFile string) (PlanCounts, bool) {
 
 // PlanSpawnCmd is the person's `/plan spawn <plan.md> [--folder DIR]
 // [--model M] [--sandbox S]`: the originator is the person ("you").
+// ticket is dund's on the command (proto.ControlCmd.Ticket).
 // --profile is --sandbox's name before 2026-12-17 (deprecated).
-func (h *Harness) PlanSpawnCmd(ctx context.Context, args string) (string, error) {
-	o := PlanSpawnOpts{Person: true}
+func (h *Harness) PlanSpawnCmd(ctx context.Context, args, ticket string) (string, error) {
+	o := PlanSpawnOpts{Person: true, Ticket: ticket}
 	f := strings.Fields(args)
 	for i := 0; i < len(f); i++ {
 		name, val, eq := strings.Cut(f[i], "=")

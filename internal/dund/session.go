@@ -125,12 +125,12 @@ type session struct {
 	spawnedBy string
 	// grant is a spawned session's grant as set at its spawn
 	// (grant.Clamp; grants.go), kept in the registry; nil for a root, whose
-	// grant is its own flags'. personSpawns counts the person's /plan spawn
-	// commands sent to its engine from a client outside any session
-	// (server.go): the engine's next plan_spawn with Person takes one. An
-	// engine's own word that the person asked is not taken. Both under actMu.
-	grant        *grant.Grant
-	personSpawns int
+	// grant is its own flags'. personTickets are the one-time tickets dund
+	// put on the person's /plan spawn commands to its engine, from a client
+	// outside any session (server.go, grants.go): a plan_spawn carrying one
+	// is the person's, and uses it. Both under actMu.
+	grant         *grant.Grant
+	personTickets []string
 	// A plan owner's run and spend (planslots.go; plansvc). planUntil is
 	// its /until line, to start its run again after a budget pause; spend
 	// its budget and what its engine reported (plansvc.Budget), kept in the

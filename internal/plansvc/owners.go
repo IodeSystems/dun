@@ -38,14 +38,6 @@ func CheckSpawn(req *proto.PlanSpawnReq) error {
 	return nil
 }
 
-// Originator is who spawned the owner: the asking session, or the person.
-func Originator(req *proto.PlanSpawnReq, from string) string {
-	if req.Person {
-		return Person
-	}
-	return from
-}
-
 // SpawnBudget is the owner's budget: the request's, else the default.
 func SpawnBudget(req *proto.PlanSpawnReq, def float64) Budget {
 	if req.Budget != nil {

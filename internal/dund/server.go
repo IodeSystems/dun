@@ -764,7 +764,7 @@ func (c *conn) handle(cmd proto.Command) {
 			if u, ok := cmd.Payload.(*proto.User); ok && automatic(u) {
 				err = ses.send(cmd) // a program's: a plan owner may queue it
 			} else {
-				ses.notePersonSpawn(c.pid, cmd) // a /plan spawn from outside any session is the person's (grants.go)
+				cmd = ses.personTicket(c.pid, cmd) // a /plan spawn from outside any session is the person's (grants.go)
 				said := svc.personSaidOf(ses, cmd)
 				err = ses.sendPerson(stampAnswer(cmd, c.who))
 				svc.modelSaid(c.who, ses.id, said, err) // in the model now (model.go)

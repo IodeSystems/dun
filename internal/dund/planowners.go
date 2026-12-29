@@ -27,16 +27,16 @@ import (
 // <owner>]". No new channel.
 
 // planSpawn starts a plan owner for session from. Who spawned it is
-// dund's to say: the person only when a client outside any session sent
-// from's engine the person's /plan spawn (takePersonSpawn), never because
-// the engine says so. A session whose grant withholds the spawn right is
+// dund's to say: the person only when the request carries the ticket dund
+// put on the person's /plan spawn to from's engine (takePersonTicket),
+// never because the engine says so. A session whose grant withholds the spawn right is
 // refused; the person's own spawn is not.
 func (s *Service) planSpawn(from *session, req *proto.PlanSpawnReq) (proto.PeerReply, error) {
 	if err := plansvc.CheckSpawn(req); err != nil {
 		return proto.PeerReply{}, err
 	}
 	by := from.id
-	if req.Person && from.takePersonSpawn() {
+	if from.takePersonTicket(req.Ticket) {
 		by = plansvc.Person
 	}
 	g := s.grantOf(from)

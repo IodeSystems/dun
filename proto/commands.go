@@ -61,6 +61,10 @@ type ServerCmd struct {
 type ControlCmd struct {
 	ID     string `json:"id"`
 	Action string `json:"action"`
+	// Ticket is dund's one-time ticket on the person's /plan spawn (dund
+	// grants.go personTicket): the engine puts it on the plan_spawn that
+	// command makes (PlanSpawnReq.Ticket). No client sets it.
+	Ticket string `json:"ticket,omitempty"`
 }
 
 // AgentCmd views or steers a sub-agent. ID is its number, as a string.

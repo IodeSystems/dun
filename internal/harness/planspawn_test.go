@@ -103,7 +103,7 @@ func TestPlanSpawn_ChecksAndAsksDund(t *testing.T) {
 		t.Fatalf("spawns: %+v", spawns)
 	}
 	first, second := spawns[0], spawns[1]
-	if first.Folder != ws || first.Person || first.Budget != nil || first.Until != "plan turns 20" ||
+	if first.Folder != ws || first.Ticket != "" || first.Budget != nil || first.Until != "plan turns 20" ||
 		len(first.Args) != 0 || first.Sandbox != "" || first.Text != spawnPlan {
 		t.Fatalf("first: %+v", first)
 	}
@@ -116,14 +116,14 @@ func TestPlanSpawn_ChecksAndAsksDund(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(ws, "p.md"), []byte(spawnPlan), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if out, err := h.PlanSpawnCmd(context.Background(), " p.md --folder=site --budget 0"); err != nil || !strings.Contains(out, "tells you") {
+	if out, err := h.PlanSpawnCmd(context.Background(), " p.md --folder=site --budget 0", "t1"); err != nil || !strings.Contains(out, "tells you") {
 		t.Fatalf("/plan spawn: %q %v", out, err)
 	}
-	if _, err := h.PlanSpawnCmd(context.Background(), "--folder site"); err == nil || !strings.Contains(err.Error(), "usage") {
+	if _, err := h.PlanSpawnCmd(context.Background(), "--folder site", "t2"); err == nil || !strings.Contains(err.Error(), "usage") {
 		t.Fatalf("no plan: %v", err)
 	}
 	spawns, _ = link.got()
-	if last := spawns[len(spawns)-1]; !last.Person || last.Folder != sub || last.Budget == nil || *last.Budget != 0 {
+	if last := spawns[len(spawns)-1]; last.Ticket != "t1" || last.Folder != sub || last.Budget == nil || *last.Budget != 0 {
 		t.Fatalf("the person's: %+v", last)
 	}
 }
@@ -305,7 +305,7 @@ func TestDelegatedOwner_SpawnPromptAndRootRule(t *testing.T) {
 		t.Fatalf("spawns: %+v", spawns)
 	}
 	first := spawns[0]
-	if first.Root != plansvc.DelegatedStep || first.Person || first.Budget == nil || *first.Budget != 1 || first.Until != "plan turns 20" ||
+	if first.Root != plansvc.DelegatedStep || first.Ticket != "" || first.Budget == nil || *first.Budget != 1 || first.Until != "plan turns 20" ||
 		!strings.Contains(first.Text, "# Plan: Answer the vendor") || !strings.Contains(first.Text, "done when: it is sent") || !strings.Contains(first.Text, "mail.txt") {
 		t.Fatalf("first: %+v", first)
 	}

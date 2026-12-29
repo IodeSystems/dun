@@ -15,6 +15,9 @@ import (
 // personSpawnCmd is the person's /plan spawn as a client sends it.
 var personSpawnCmd = proto.NewCommand("", &proto.ControlCmd{ID: "plan", Action: "spawn p.md"})
 
+// ticketOf is the person ticket dund put on a forwarded /plan spawn.
+func ticketOf(c proto.Command) string { return c.Payload.(*proto.ControlCmd).Ticket }
+
 const ownerPlan = "# Plan: ship it\n\n## 1 [ ] Build\ndone when: `true`\n"
 
 // plan_spawn: a new session registered on a transcript of its own, at the
@@ -36,11 +39,11 @@ func TestPlanSpawn_StartsAnOwner(t *testing.T) {
 		t.Fatal(err)
 	}
 	from, _ := svc.Get(alice, a1)
-	spawn := func(person bool, folder string) proto.PeerReply {
+	spawn := func(ticket, folder string) proto.PeerReply {
 		return svc.peerOp(from, nil, proto.PeerRequest{Op: "plan_spawn", Spawn: &proto.PlanSpawnReq{
-			Text: ownerPlan, Folder: folder, Args: []string{"--sandbox", "secure"}, Until: "plan turns 20", Person: person}})
+			Text: ownerPlan, Folder: folder, Args: []string{"--sandbox", "secure"}, Until: "plan turns 20", Ticket: ticket}})
 	}
-	rep := spawn(false, folder)
+	rep := spawn("", folder)
 	if rep.Error != "" || rep.ID == "" || rep.Name == "" {
 		t.Fatalf("spawn: %+v", rep)
 	}
@@ -74,12 +77,11 @@ func TestPlanSpawn_StartsAnOwner(t *testing.T) {
 	}
 	// No cap on open plans: more of the same originator are taken.
 	for range 3 {
-		if r := spawn(false, t.TempDir()); r.Error != "" {
+		if r := spawn("", t.TempDir()); r.Error != "" {
 			t.Fatalf("another: %+v", r)
 		}
 	}
-	from.notePersonSpawn(0, personSpawnCmd) // the person typed /plan spawn (grants.go)
-	if r := spawn(true, t.TempDir()); r.Error != "" {
+	if r := spawn(ticketOf(from.personTicket(0, personSpawnCmd)), t.TempDir()); r.Error != "" { // the person typed /plan spawn (grants.go)
 		t.Fatalf("the person's: %+v", r)
 	} else if sum := summaryOf(t, svc, r.ID); sum.SpawnedBy != proto.PlanOwnerOf {
 		t.Fatalf("the person's summary: %+v", sum)
@@ -129,8 +131,8 @@ func TestPlanReport_IsAMessage(t *testing.T) {
 		t.Fatalf("delivered: %q", got)
 	}
 
-	from.notePersonSpawn(0, personSpawnCmd) // the person typed /plan spawn
-	mine := svc.peerOp(from, nil, proto.PeerRequest{Op: "plan_spawn", Spawn: &proto.PlanSpawnReq{Text: ownerPlan, Folder: t.TempDir(), Until: "plan", Person: true}})
+	tk := ticketOf(from.personTicket(0, personSpawnCmd)) // the person typed /plan spawn
+	mine := svc.peerOp(from, nil, proto.PeerRequest{Op: "plan_spawn", Spawn: &proto.PlanSpawnReq{Text: ownerPlan, Folder: t.TempDir(), Until: "plan", Ticket: tk}})
 	ses, _ := svc.Get(alice, mine.ID)
 	if r := svc.peerOp(ses, nil, proto.PeerRequest{Op: "plan_report", Text: "[plan] done"}); r.Error != "" || r.ID != proto.PlanOwnerOf {
 		t.Fatalf("the person's: %+v", r)

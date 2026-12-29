@@ -34,7 +34,7 @@ A session's grant is what it may do (`internal/grant`; docs/notes/coordinators-a
   - a spawn from a session with no spawn right;
   - `mcp_share` of a server its grant does not name;
   - a sandbox widened from inside a session (`SwitchSandbox`, a restart's `--sandbox`): a client whose process, or an ancestor, runs for a session. The person's own client may widen. A widening past the spawner's grant is the person's (`Person`), and a start does not clamp it back.
-- **Who spawned a session is dund's word, not the engine's.** An engine's `plan_spawn` saying the person typed it counts only after a client outside any session sent that engine the person's `/plan spawn`, one spawn per command. Else the spawner is the asking session, and its owner's asks go to it first.
+- **Who spawned a session is dund's word, not the engine's.** When a client outside any session sends an engine the person's `/plan spawn`, dund puts a one-time ticket on the command (`ControlCmd.Ticket`); the engine copies it onto that command's `plan_spawn`. dund takes a spawn as the person's only with a ticket it gave that engine and that is unused. Else the spawner is the asking session, and its owner's asks go to it first. A session's own spawn sent while the person's is in flight has no ticket and is the session's. The model never sees a ticket.
 - **A tool list is not a boundary.** bash reaches dunctl, mcpx and the file system. The limits are the sandbox, the MCP server ids and the spawn right. A tool-name list, where one is kept, only shapes the prompt.
 - **Not yet:** an in-process sub-agent's limits are still its parent engine's (the data policy's file asks and editor FS, its server list, its outbox line), until 6c to 6g make it a spawned session.
 

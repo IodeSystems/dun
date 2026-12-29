@@ -171,36 +171,56 @@ func TestGrant_SwitchSandboxWideningIsThePersons(t *testing.T) {
 	}
 }
 
-// An engine that says the person spawned (Person) gets its own session as
-// the spawner, unless the person's own client sent that engine /plan
-// spawn: then one spawn is the person's. A /plan spawn sent from inside a
-// session's shell counts for nothing.
-func TestGrant_EnginePersonIsNotThePerson(t *testing.T) {
+// A spawn is the person's only with the one-time ticket dund put on the
+// person's /plan spawn to that engine (personTicket). No ticket, a made-up
+// one, one from a client inside a session (none is given), or one used
+// already: the session's own. A session's spawn sent while the person's
+// was in flight does not take the person's ticket.
+func TestGrant_PersonTicketIsBound(t *testing.T) {
 	fakeProc(t)
 	svc, _, root, _ := grantSvc(t, proto.SpawnGrant{})
 	from, _ := svc.Get(alice, root)
-	spawn := func() string {
+	spawn := func(ticket string) string {
 		r := svc.peerOp(from, nil, proto.PeerRequest{Op: "plan_spawn", Spawn: &proto.PlanSpawnReq{
-			Text: ownerPlan, Folder: t.TempDir(), Until: "plan", Person: true}})
+			Text: ownerPlan, Folder: t.TempDir(), Until: "plan", Ticket: ticket}})
 		if r.Error != "" {
 			t.Fatal(r.Error)
 		}
 		return summaryOf(t, svc, r.ID).SpawnedBy
 	}
-	if by := spawn(); by != root {
-		t.Fatalf("the engine's word: spawned by %q, want %q", by, root)
+	if by := spawn(""); by != root {
+		t.Fatalf("no ticket: spawned by %q, want %q", by, root)
 	}
-	cmd := personSpawnCmd
-	from.notePersonSpawn(200, cmd) // a client in the session's shell
-	if by := spawn(); by != root {
-		t.Fatalf("from inside a session: spawned by %q", by)
+	if by := spawn("made-up"); by != root {
+		t.Fatalf("a made-up ticket: spawned by %q", by)
 	}
-	from.notePersonSpawn(300, cmd) // the person's TUI
-	if by := spawn(); by != proto.PlanOwnerOf {
+	if tk := ticketOf(from.personTicket(200, personSpawnCmd)); tk != "" { // a client in the session's shell
+		t.Fatalf("from inside a session: ticket %q", tk)
+	}
+	tk := ticketOf(from.personTicket(300, personSpawnCmd)) // the person's TUI
+	if tk == "" {
+		t.Fatal("the person's /plan spawn got no ticket")
+	}
+	// The session's own spawn while the person's is in flight.
+	if by := spawn(""); by != root {
+		t.Fatalf("the concurrent session spawn: spawned by %q", by)
+	}
+	if by := spawn(tk); by != proto.PlanOwnerOf {
 		t.Fatalf("the person's: spawned by %q", by)
 	}
-	if by := spawn(); by != root {
-		t.Fatalf("one command, one spawn: spawned by %q", by)
+	if by := spawn(tk); by != root {
+		t.Fatalf("one ticket, one spawn: spawned by %q", by)
+	}
+	// A ticket is this engine's: another session's engine cannot use it.
+	other, err := svc.Create(alice, t.TempDir(), nil, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	oses, _ := svc.Get(alice, other)
+	tk2 := ticketOf(from.personTicket(300, personSpawnCmd))
+	r := svc.peerOp(oses, nil, proto.PeerRequest{Op: "plan_spawn", Spawn: &proto.PlanSpawnReq{Text: ownerPlan, Folder: t.TempDir(), Until: "plan", Ticket: tk2}})
+	if r.Error != "" || summaryOf(t, svc, r.ID).SpawnedBy != other {
+		t.Fatalf("another engine's use: %+v", r)
 	}
 }
 

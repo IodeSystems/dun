@@ -28,7 +28,7 @@ var spawnTimeout = 2 * time.Minute
 // SpawnOwner asks dund for a session that owns req's plan.
 func (p *peerLink) SpawnOwner(ctx context.Context, req harness.PlanSpawnRequest) (harness.PlanSpawned, error) {
 	rep, err := p.callFor(ctx, proto.PeerRequest{Op: "plan_spawn", Spawn: &proto.PlanSpawnReq{
-		Text: req.Text, Folder: req.Folder, Args: req.Args, Until: req.Until, Budget: req.Budget, Person: req.Person, Root: req.Root,
+		Text: req.Text, Folder: req.Folder, Args: req.Args, Until: req.Until, Budget: req.Budget, Ticket: req.Ticket, Root: req.Root,
 		Model: req.Model, Grant: proto.SpawnGrant{Sandbox: req.Sandbox}}}, spawnTimeout)
 	if err != nil {
 		return harness.PlanSpawned{}, err

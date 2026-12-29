@@ -61,10 +61,10 @@ type inputStream struct {
 	// writes its first line immediately would otherwise have it dropped.
 	srvPending [][2]string
 	// ctrl handles a `control` event (/docker, /worktree) inline.
-	ctrl func(id, action string)
+	ctrl func(id, action, ticket string)
 	// ctrlPending holds control commands that arrived before the handler was
 	// installed.
-	ctrlPending [][2]string
+	ctrlPending [][3]string
 	// resetCb handles a `reset` event (clear the session store).
 	resetCb func()
 	// resetPending records a reset that arrived before resetCb was installed.
@@ -269,14 +269,14 @@ func (s *inputStream) setServerCmd(f func(alias, action string)) {
 
 // setCtrlCmd installs the control-command handler (see inputStream.ctrl) and
 // replays anything that arrived before it existed.
-func (s *inputStream) setCtrlCmd(f func(id, action string)) {
+func (s *inputStream) setCtrlCmd(f func(id, action, ticket string)) {
 	s.mu.Lock()
 	s.ctrl = f
 	queued := s.ctrlPending
 	s.ctrlPending = nil
 	s.mu.Unlock()
 	for _, c := range queued {
-		f(c[0], c[1])
+		f(c[0], c[1], c[2])
 	}
 }
 
@@ -364,15 +364,16 @@ func (s *inputStream) serverCmd(alias, action string) {
 }
 
 // ctrlCmd runs the installed control handler, queueing until one exists.
-func (s *inputStream) ctrlCmd(id, action string) {
+// ticket is dund's on the person's /plan spawn (proto.ControlCmd.Ticket).
+func (s *inputStream) ctrlCmd(id, action, ticket string) {
 	s.mu.Lock()
 	f := s.ctrl
 	if f == nil {
-		s.ctrlPending = append(s.ctrlPending, [2]string{id, action})
+		s.ctrlPending = append(s.ctrlPending, [3]string{id, action, ticket})
 	}
 	s.mu.Unlock()
 	if f != nil {
-		f(id, action)
+		f(id, action, ticket)
 	}
 }
 
@@ -522,6 +523,7 @@ func newInputStreamFrom(r io.Reader) *inputStream {
 				Skip    bool   `json:"skip"`   // answer: the person skipped
 				ID      string `json:"id"`     // server/control: which target
 				Action  string `json:"action"` // server/control: action to take
+				Ticket  string `json:"ticket"` // control plan spawn: dund's person ticket
 				Reason  string `json:"reason"` // interrupt: what stopped the turn ("" = the user)
 				// user: attached images (images.go)
 				Images []proto.Image `json:"images"`
@@ -557,7 +559,7 @@ func newInputStreamFrom(r io.Reader) *inputStream {
 				s.serverCmd(ev.ID, ev.Action)
 			case "control":
 				// Handled inline (see inputStream.ctrl): docker/worktree toggles.
-				s.ctrlCmd(ev.ID, ev.Action)
+				s.ctrlCmd(ev.ID, ev.Action, ev.Ticket)
 			case "agent":
 				// The human looking at, or steering, a sub-agent. Inline for the
 				// same reason as the others: a turn may be running, and this

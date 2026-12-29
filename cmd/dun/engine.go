@@ -116,8 +116,8 @@ func runProgrammatic(ctx context.Context, h *harness.Harness, em *emitter, in *i
 	}
 	// Each command's time to its answer, in the rounds ledger (cmdtime.go).
 	clock := &cmdClock{note: func(cmd string, d time.Duration) { h.NoteCmdTime(cmd, "engine", d) }}
-	var ctrlCmd func(id, action string)
-	ctrlCmd = func(id, action string) {
+	var ctrlCmd func(id, action, ticket string)
+	ctrlCmd = func(id, action, ticket string) {
 		// A slash line from a client that is not the TUI (web, phone): routed
 		// here, by the same handlers the TUI's commands reach. See commands.go.
 		if id == "slash" {
@@ -127,7 +127,7 @@ func runProgrammatic(ctx context.Context, h *harness.Harness, em *emitter, in *i
 			recordSlash(h, action)
 			routeSlash(action, slashRoutes{
 				server:  func(alias, act string) { clock.also("srv:"+alias, at); srvCmd(alias, act) },
-				control: func(cid, act string) { clock.also(cid, at); ctrlCmd(cid, act) },
+				control: func(cid, act string) { clock.also(cid, at); ctrlCmd(cid, act, "") },
 				reset:   resetCmd, exts: exts,
 				// A /login line that may hold a key is not repeated
 				// (login.go slashShown): the event goes to every client
@@ -605,7 +605,7 @@ func runProgrammatic(ctx context.Context, h *harness.Harness, em *emitter, in *i
 			// detached: dund's reply comes in on this reader goroutine.
 			if rest, ok := strings.CutPrefix(strings.TrimSpace(action), "spawn"); ok && (rest == "" || rest[0] == ' ') {
 				go func() {
-					msg, err := h.PlanSpawnCmd(ctx, rest)
+					msg, err := h.PlanSpawnCmd(ctx, rest, ticket)
 					if err != nil {
 						msg = "plan: " + err.Error()
 					}
@@ -911,11 +911,11 @@ func runProgrammatic(ctx context.Context, h *harness.Harness, em *emitter, in *i
 			em.emit(ev)
 		}
 	}
-	in.setCtrlCmd(func(id, action string) {
+	in.setCtrlCmd(func(id, action, ticket string) {
 		if id != "slash" && id != "editor" { // a slash line starts its own clock (above); editor is no command
 			clock.start(ctrlCmdName(id, action), time.Now(), id)
 		}
-		ctrlCmd(id, action)
+		ctrlCmd(id, action, ticket)
 	})
 	in.setResetCb(func() { resetCmd(clearChoice{}) }) // a bare reset command: as bare /clear
 	// Agent scope: the human reading a child's conversation, or steering it.

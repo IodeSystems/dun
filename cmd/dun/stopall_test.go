@@ -44,7 +44,7 @@ func TestStopAllControl_ChildFrame(t *testing.T) {
 	frames := make(chan childFrame, 1)
 	in.setChildFn(func(f childFrame) { frames <- f })
 	ctl := make(chan string, 1)
-	in.setCtrlCmd(func(id, _ string) { ctl <- id })
+	in.setCtrlCmd(func(id, _, _ string) { ctl <- id })
 	c := proto.NewCommand("", &proto.ControlCmd{ID: "stop-all"})
 	c.Session = "s.3"
 	b, _ := json.Marshal(c)

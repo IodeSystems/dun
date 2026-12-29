@@ -14124,3 +14124,25 @@ next push. The times: test-times.md "Three tiers".
   ci.yml's run by hand, start once a final release carries them to main. The runner's guard admits pushes only: it must
   admit IodeSystems/dun's schedule and workflow_dispatch runs. Both are
   the owner's to change.
+
+## The person's spawn carries a ticket (2026-12-28)
+
+6b counted the person's `/plan spawn` commands per session; any
+`plan_spawn` with Person took one. A session's own spawn, sent while the
+person's was in flight, could take the person's count, and its owner's
+asks would skip the session.
+
+- **A one-time ticket.** When dund forwards a client's `/plan spawn` from
+  outside any session, it puts a random ticket on the command
+  (`ControlCmd.Ticket`) and records it on the session. The engine copies it
+  onto that command's `plan_spawn` (`PlanSpawnReq.Ticket`). dund takes the
+  spawn as the person's only with a ticket it gave that session's engine
+  and that is unused; using it deletes it.
+- **The model never sees it.** Only the engine's `/plan spawn` handler
+  reads it; no tool or prompt carries it.
+- **Bounded.** 16 unused tickets per session; the oldest goes first.
+- **Rollback.** An engine before this sends `person: true` and no ticket:
+  dund takes its spawn as the session's. `PlanSpawnReq.Person` is deleted;
+  the key is read by nothing.
+- Deleted: `PlanSpawnReq.Person`, dund's `personSpawns` count,
+  `notePersonSpawn`, `takePersonSpawn`, plansvc's unused `Originator`.

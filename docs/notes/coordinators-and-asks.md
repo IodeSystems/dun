@@ -452,7 +452,9 @@ not structure.
 - **dund trusts the engine's PlanSpawnReq.Person.** Fixed in 6b: dund
   counts the person's `/plan spawn` controls from clients outside any
   session; the engine's Person takes one, else the spawner is the asking
-  session.
+  session. Bound in 6c: a concurrent session spawn could take the count.
+  dund puts a one-time ticket on the person's command; only the spawn
+  carrying it is the person's (docs/security.md).
 - **The spawn's sandbox is a snapshot.** Fixed in 6b: the grant is
   clamped again against the spawner's at every start.
 - **docs/sessions.md "One level, and limits" contradicts product.md.**

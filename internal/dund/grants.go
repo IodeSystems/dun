@@ -1,6 +1,7 @@
 package dund
 
 import (
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -90,7 +91,7 @@ func (s *Service) spawnerGrantAt(ses *session, depth int) (grant.Grant, bool) {
 }
 
 // isPersonSpawn reports whether c is the person's /plan spawn (the control
-// plan, "spawn …"), which the engine sends on as a plan_spawn with Person.
+// plan, "spawn …"), which the engine sends on as a plan_spawn with Ticket.
 func isPersonSpawn(c proto.Command) bool {
 	ctl, ok := c.Payload.(*proto.ControlCmd)
 	if !ok || ctl.ID != "plan" {
@@ -100,28 +101,48 @@ func isPersonSpawn(c proto.Command) bool {
 	return ok && (rest == "" || rest[0] == ' ')
 }
 
-// notePersonSpawn records a client's /plan spawn to ses's engine, from
-// pid (0 not known): from outside any session it is the person's, and one
-// plan_spawn with Person may be the person's. From inside one (a session's
-// shell running a client) it is not.
-func (ses *session) notePersonSpawn(pid int, c proto.Command) {
+// maxPersonTickets bounds the tickets a session's engine has not used (an
+// engine that never sends its spawn on): the oldest goes first.
+const maxPersonTickets = 16
+
+// personTicket binds a client's /plan spawn to ses's engine, from pid (0
+// not known), to the spawn it causes: from outside any session it is the
+// person's, and c goes on with a one-time ticket (ControlCmd.Ticket) that
+// the engine puts on that command's plan_spawn. From inside a session (a
+// session's shell running a client) c goes on as is. Only the engine's
+// /plan spawn handler reads the ticket; the model never sees it.
+func (ses *session) personTicket(pid int, c proto.Command) proto.Command {
 	if !isPersonSpawn(c) || pid > 0 && inSession(pid) {
-		return
+		return c
 	}
+	t := rand.Text()
 	ses.actMu.Lock()
-	ses.personSpawns++
+	ses.personTickets = append(ses.personTickets, t)
+	if n := len(ses.personTickets); n > maxPersonTickets {
+		ses.personTickets = slices.Clone(ses.personTickets[n-maxPersonTickets:])
+	}
 	ses.actMu.Unlock()
+	ctl := *c.Payload.(*proto.ControlCmd)
+	ctl.Ticket = t
+	c.Payload = &ctl
+	return c
 }
 
-// takePersonSpawn takes one of the person's /plan spawn commands; false
-// when none waits: the engine's Person is not the person's.
-func (ses *session) takePersonSpawn() bool {
-	ses.actMu.Lock()
-	defer ses.actMu.Unlock()
-	if ses.personSpawns == 0 {
+// takePersonTicket uses ticket t: true when ses's engine was sent it with
+// the person's /plan spawn and it is not used yet. Any other spawn (a
+// session's own, sent while the person's was in flight) has none, and is
+// the session's.
+func (ses *session) takePersonTicket(t string) bool {
+	if t == "" {
 		return false
 	}
-	ses.personSpawns--
+	ses.actMu.Lock()
+	defer ses.actMu.Unlock()
+	i := slices.Index(ses.personTickets, t)
+	if i < 0 {
+		return false
+	}
+	ses.personTickets = slices.Delete(ses.personTickets, i, i+1)
 	return true
 }
 
