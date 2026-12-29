@@ -6537,7 +6537,7 @@ host:
 
 - **Engines.** The owner is a session of the caller's agent (or the one
   `agent` names; dun is refused: a dun owner is dund's) in the caller's
-  folder (or `folder`). It starts on a running slot (`plans.running`, 3
+  folder (or `folder`). It starts on a running slot (`plans.running`, 4
   by default; `DUN_PLANS_RUNNING` or dun's `plans` nudge), as the gateway's
   own client starts any session (`startPrompted`), with its kickoff as its
   first prompt. To give the slot back its process is stopped: the session

@@ -2017,7 +2017,7 @@ that plans can depend on external plan nodes." `internal/planfile/xneeds.go`,
 (Carl 2026-12-16: "collect my obligations on slack, and end up with 16
 tasks that need resolving". `plansvc.Queue`, dund's `planslots.go`.)
 
-- **A slot is a running engine.** `plans.running` (3, docs/nudges.md)
+- **A slot is a running engine.** `plans.running` (4, docs/nudges.md)
   owners run at once, over every originator. A delivery to an owner with
   no running engine (its first commands, an answered ask, a scheduled or a
   peer's message) is kept in the session's queued commands, in the

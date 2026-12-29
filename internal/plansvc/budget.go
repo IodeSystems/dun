@@ -28,7 +28,7 @@ const (
 	// (Carl 2026-12-16: "collect my obligations on slack, and end up with
 	// 16 tasks that need resolving"): an owner asleep is files, not a
 	// process. What bounds them is a model's throughput and spend.
-	DefaultRunning = 3
+	DefaultRunning = 4
 	// DefaultBudgetCents: a spawned plan's budget when none is given, $2.
 	DefaultBudgetCents = 200
 )
