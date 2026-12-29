@@ -1,0 +1,258 @@
+package main
+
+import (
+	"encoding/json"
+	"flag"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"sync"
+	"syscall"
+	"testing"
+
+	"github.com/iodesystems/std/testwait"
+)
+
+// updateGolden rewrites testdata/headless/*.golden from this run.
+var updateGolden = flag.Bool("update-headless", false, "rewrite testdata/headless/*.golden")
+
+// `dun -p`'s scripting contract, recorded (docs/notes/coordinators-and-asks.md
+// "dun -p and dund: A'", increment 1): the answer on stdout, the work and
+// the diff on stderr, the exit code. Each case runs this tree's dun on a
+// fake model and compares stdout, stderr and the exit code with its golden
+// file, after the run's own paths, ids and branch names are replaced by
+// names. Recorded on the callback printer, before increment 1; the
+// event printer passes them unchanged.
+func TestHeadlessGolden(t *testing.T) {
+	if testing.Short() {
+		t.Skip("runs dun on a fake model, one process a case")
+	}
+	t.Parallel()
+	cases := []struct {
+		name  string
+		args  []string
+		stdin string
+		git   bool
+		// signal: send SIGINT once the model is asked, and hold its reply.
+		signal bool
+	}{
+		{name: "plain", args: []string{"-p", "plain: say the answer"}},
+		{name: "stdin-task", args: []string{"-p"}, stdin: "plain: from stdin\n"},
+		{name: "tool-diff", args: []string{"--worktree", "-p", "edit: write hello.txt"}, git: true},
+		{name: "ask", args: []string{"-p", "ask: pick a color"}, stdin: "2\n"},
+		{name: "usage", args: []string{"-p", "--engine", "two modes"}},
+		{name: "usage-empty-stdin", args: []string{"-p"}},
+		{name: "fatal", args: []string{"-p", "fail: the endpoint refuses"}},
+		{name: "interrupted", args: []string{"-p", "hang: until interrupted"}, signal: true},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel() // its own process, home and workspace
+			llm := newGoldenLLM(t)
+			home, ws := t.TempDir(), t.TempDir()
+			if c.git {
+				gitInit(t, ws)
+			}
+			cmd := exec.Command(testDun(t), append([]string{"--workspace", ws, "--no-suggest"}, c.args...)...)
+			cmd.Dir = ws
+			cmd.Env = append(noGitEnv(), "DUN_HOME="+home, "HOME="+home, "DUN_REGISTRY=off", "DUN_NO_AUTOBUILD=1",
+				"DUN_NO_SELFUPDATE=1", "DUN_MEMORY=0", "DUN_CODE_SEARCH=0", "DUN_USER_RULES=0", "DUN_NO_BROWSER=1",
+				"XDG_RUNTIME_DIR="+home, "RAGLIT_ROOT="+home+"/rag",
+				"DUN_URL="+llm.srv.URL+"/v1", "DUN_MODEL=m", "DUN_LLM_KEY=k", "DUN_CHILD=", "DUN_DUND=")
+			cmd.Stdin = strings.NewReader(c.stdin)
+			var out, errb syncBuf
+			cmd.Stdout, cmd.Stderr = &out, &errb
+			if err := cmd.Start(); err != nil {
+				t.Fatal(err)
+			}
+			if c.signal {
+				testwait.Recv(t, "the model asked", 0, llm.hung)
+				// Its first token printed: the ctrl-C lands in the stream.
+				testwait.Until(t, "the first token printed", 0, func() bool { return strings.Contains(errb.String(), "Starting") })
+				_ = cmd.Process.Signal(syscall.SIGINT) // this test's own process, by its handle
+			}
+			_ = cmd.Wait()
+			got := fmt.Sprintf("exit: %d\n--- stdout ---\n%s--- stderr ---\n%s", cmd.ProcessState.ExitCode(),
+				out.String(), goldenNorm(errb.String(), ws, home))
+			path := filepath.Join("testdata", "headless", c.name+".golden")
+			if *updateGolden {
+				if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(path, []byte(got), 0o644); err != nil {
+					t.Fatal(err)
+				}
+				return
+			}
+			want, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatalf("%v (go test -run TestHeadlessGolden -update-headless writes it)", err)
+			}
+			if got != string(want) {
+				t.Errorf("%s differs from its golden file\n--- got ---\n%s\n--- want ---\n%s", c.name, got, want)
+			}
+		})
+	}
+}
+
+// syncBuf is a strings.Builder two copiers may write.
+type syncBuf struct {
+	mu sync.Mutex
+	b  strings.Builder
+}
+
+func (s *syncBuf) Write(p []byte) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.b.Write(p)
+}
+
+func (s *syncBuf) String() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.b.String()
+}
+
+var (
+	// The log package's debug lines: their order against the stream is the
+	// scheduler's, and their text is no contract.
+	goldenLog     = regexp.MustCompile(`[0-9]{4}/[0-9]{2}/[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2} [^\n]*\n`)
+	goldenSession = regexp.MustCompile(`\b[0-9]{8}-[0-9]{6}(-[0-9a-f]+)?\b|\b[0-9a-z]{20,}\b`)
+	goldenTree    = regexp.MustCompile(`projects/[^/\s]+/worktrees/dun-worktree-[0-9]+`)
+	goldenBranch  = regexp.MustCompile(`\bdun/[0-9A-Za-z._-]+`)
+	goldenIndex   = regexp.MustCompile(`index [0-9a-f]+\.\.[0-9a-f]+`)
+)
+
+// goldenNorm is stderr with the run's own names in place of its paths,
+// session ids and branch names.
+func goldenNorm(s, ws, home string) string {
+	for _, p := range []string{ws, home} {
+		if r, err := filepath.EvalSymlinks(p); err == nil && r != p {
+			s = strings.ReplaceAll(s, r, "$"+map[string]string{ws: "WS", home: "HOME"}[p])
+		}
+	}
+	s = goldenLog.ReplaceAllString(s, "")
+	s = strings.ReplaceAll(s, ws, "$WS")
+	s = strings.ReplaceAll(s, home, "$HOME")
+	s = goldenTree.ReplaceAllString(s, "$$TREE")
+	s = goldenBranch.ReplaceAllString(s, "dun/$$BRANCH")
+	s = goldenIndex.ReplaceAllString(s, "index $$A..$$B")
+	// agentkit names a ctrl-C in the stream with or without "stream cut":
+	// the same interrupt, by which goroutine saw it first.
+	s = strings.ReplaceAll(s, "stream cut: interrupt signal received", "interrupt signal received")
+	return goldenSession.ReplaceAllString(s, "$$ID")
+}
+
+// gitInit makes ws a repository with one commit.
+func gitInit(t *testing.T, ws string) {
+	t.Helper()
+	for _, args := range [][]string{
+		{"init", "-q", "-b", "main"},
+		{"-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "init"},
+	} {
+		c := exec.Command("git", args...)
+		c.Dir, c.Env = ws, noGitEnv()
+		if out, err := c.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+}
+
+// goldenLLM answers by the task's first word: plain replies; edit writes
+// hello.txt by bash, then replies; ask asks by dunctl ask, then replies
+// with the answer; fail refuses with a 400; hang holds the reply until the
+// request ends.
+type goldenLLM struct {
+	srv  *httptest.Server
+	hung chan struct{}
+}
+
+func newGoldenLLM(t *testing.T) *goldenLLM {
+	l := &goldenLLM{hung: make(chan struct{}, 1)}
+	l.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !strings.HasSuffix(r.URL.Path, "/chat/completions") {
+			http.NotFound(w, r)
+			return
+		}
+		body, _ := io.ReadAll(r.Body)
+		var req struct {
+			Messages []struct {
+				Role       string          `json:"role"`
+				Content    json.RawMessage `json:"content"`
+				ToolCallID string          `json:"tool_call_id"`
+			} `json:"messages"`
+		}
+		_ = json.Unmarshal(body, &req)
+		task, result := "", ""
+		for _, m := range req.Messages {
+			var c string
+			if json.Unmarshal(m.Content, &c) != nil {
+				c = string(m.Content)
+			}
+			if m.Role == "user" && task == "" {
+				for _, k := range []string{"plain:", "edit:", "ask:", "fail:", "hang:"} {
+					if strings.Contains(c, k) {
+						task = k
+					}
+				}
+			}
+			if m.Role == "tool" {
+				result = c
+			}
+		}
+		if task == "" { // a side call (a title, a summary): a plain reply
+			task = "plain:"
+		}
+		if task == "fail:" {
+			http.Error(w, `{"error":{"message":"bad request: the golden model refuses"}}`, http.StatusBadRequest)
+			return
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		send := func(v any) {
+			b, _ := json.Marshal(v)
+			fmt.Fprintf(w, "data: %s\n\n", b)
+			w.(http.Flusher).Flush()
+		}
+		usage := map[string]any{"prompt_tokens": 100, "completion_tokens": 7, "total_tokens": 107}
+		reply := func(text string) {
+			send(map[string]any{"choices": []any{map[string]any{"delta": map[string]any{"content": text}}}})
+			send(map[string]any{"choices": []any{map[string]any{"delta": map[string]any{}, "finish_reason": "stop"}}, "usage": usage})
+			fmt.Fprint(w, "data: [DONE]\n\n")
+		}
+		call := func(command string) {
+			args, _ := json.Marshal(map[string]any{"command": command})
+			send(map[string]any{"choices": []any{map[string]any{"delta": map[string]any{"tool_calls": []any{map[string]any{
+				"index": 0, "id": "call_1", "type": "function",
+				"function": map[string]any{"name": "bash", "arguments": string(args)}}}}}}})
+			send(map[string]any{"choices": []any{map[string]any{"delta": map[string]any{}, "finish_reason": "tool_calls"}}, "usage": usage})
+			fmt.Fprint(w, "data: [DONE]\n\n")
+		}
+		switch {
+		case task == "hang:":
+			send(map[string]any{"choices": []any{map[string]any{"delta": map[string]any{"content": "Starting"}}}})
+			select {
+			case l.hung <- struct{}{}:
+			default:
+			}
+			<-r.Context().Done()
+		case task == "edit:" && result == "":
+			call(`printf 'hello\n' > hello.txt`)
+		case task == "edit:":
+			reply("Wrote hello.txt.\n" + answerDelim + "\nhello.txt written")
+		case task == "ask:" && result == "":
+			call(askCmd) // askreload_test.go's: a full briefing
+		case task == "ask:":
+			reply("Read the answer.\n" + answerDelim + "\nYou picked: " + strings.TrimSpace(result))
+		default:
+			reply("Thinking it over.\n" + answerDelim + "\nThe answer is 42.")
+		}
+	}))
+	t.Cleanup(l.srv.Close)
+	return l
+}

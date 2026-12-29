@@ -1,0 +1,4 @@
+exit: 2
+--- stdout ---
+--- stderr ---
+dun: -p read no task from stdin: dun -p "fix the flaky test"

@@ -1,0 +1,23 @@
+exit: 0
+--- stdout ---
+You picked: blue
+--- stderr ---
+dun: spawning tool servers for $WS …
+dun: session $ID
+dun: 4 tools ready: bash, read, signal_state, write
+dun: raglit off (--rag to start it this run)
+dun: structure off (--structure to start it this run)
+
+task: ask: pick a color
+
+
+❓ Which color?
+   1) red  (recommended)
+   2) blue
+answer: 
+  ⚙ exec(command=dunctl ask "Which color?" --option red -…) → blue
+Read the answer.
+# RESPONSE BELOW
+You picked: blue
+
+--- done (214 tokens) ---

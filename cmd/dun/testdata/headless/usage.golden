@@ -1,0 +1,4 @@
+exit: 2
+--- stdout ---
+--- stderr ---
+dun: -p (one task headless) and --engine (the JSON protocol) are two modes: give one
