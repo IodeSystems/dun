@@ -1638,6 +1638,14 @@ binaries' archives against the draft before signing, and
 `make release` downloads both. One signature, Carl's through websign,
 covers every archive.
 
+**Two names** (docs/notes/build-once-promote.md). The top `version` is the
+release; an artifact's `version` is the tag its binary was built as, and
+its `commit` (since 2026-12-29) the commit. Every install writes
+`<binary>.release.json` beside the binary (release, build, commit, the
+archive's sha256); `.prev` keeps its own, and a rollback swaps both.
+`--version` prints the build tag first and the release name after it when
+they differ: `dun v0.27.0-rc.2 (release v0.27.0, built from g1a2b3c4)`.
+
 **`dun-acp update`** (a release build only; a development build refuses
 and says so) is dun's own update (`internal/update`), for the entry
 `dun-acp`:

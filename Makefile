@@ -265,7 +265,7 @@ dist: desk ## release builds (dun, dun-acp) + unsigned dun-manifest.json → dis
 	rm -rf $(RELEASE_DIR) && mkdir -p $(RELEASE_DIR)
 	GOWORK=off go run ./tools/notices -o $(RELEASE_DIR)/THIRD_PARTY_NOTICES.md
 	$(call archives,$(RELEASE_DIR),$(RELEASE_TARGETS),$(RELEASE_LDFLAGS))
-	go run ./tools/mkmanifest -version $(RELEASE_VERSION) -dist $(RELEASE_DIR) -url $(RELEASE_URL) \
+	go run ./tools/mkmanifest -version $(RELEASE_VERSION) -commit "$(RELEASE_COMMIT)" -dist $(RELEASE_DIR) -url $(RELEASE_URL) \
 		-summary "$(RELEASE_SUMMARY)" -o $(RELEASE_DIR)/dun-manifest.json
 	@ls -l $(RELEASE_DIR)
 

@@ -270,6 +270,7 @@ func (u *Updater) RunNow(ctx context.Context) (res Result, err error) {
 	if _, err := u.Fetch.Install(ctx, file, name, u.Exe); err != nil {
 		return res, err
 	}
+	recordInstall(u.Exe, m, a, file, now())
 	st.Staged = a.Version
 	res.Staged, res.To, res.Summary = true, a.Version, m.Summary
 	return res, nil
@@ -323,6 +324,11 @@ func KeepPrevious(exe string) (string, error) {
 		_ = os.Remove(tmp)
 		return "", fmt.Errorf("keep the previous build: %w", err)
 	}
+	// Its install record goes with it (installed.go): the install writes
+	// exe's anew, by a rename, so this link keeps the old one.
+	if err := linkInstalled(exe, prev); err != nil {
+		return "", fmt.Errorf("keep the previous build's record: %w", err)
+	}
 	return prev, nil
 }
 
@@ -344,7 +350,8 @@ func linkOrCopy(src, dst string) error {
 
 // Rollback swaps exe and the build an update replaced (exe+PrevSuffix): the
 // previous build runs at the next start, and the one rolled back from is
-// kept as the new .prev, so a second Rollback undoes the first.
+// kept as the new .prev, so a second Rollback undoes the first. Their
+// install records swap with them.
 func Rollback(exe string) error {
 	prev := exe + PrevSuffix
 	if _, err := os.Stat(prev); err != nil {
@@ -354,11 +361,22 @@ func Rollback(exe string) error {
 	if err := linkOrCopy(exe, tmp); err != nil {
 		return err
 	}
-	if err := os.Rename(prev, exe); err != nil {
+	if err := linkInstalled(exe, tmp); err != nil {
 		_ = os.Remove(tmp)
 		return err
 	}
-	return os.Rename(tmp, prev)
+	if err := os.Rename(prev, exe); err != nil {
+		_ = os.Remove(tmp)
+		_ = os.Remove(InstalledFile(tmp))
+		return err
+	}
+	if err := os.Rename(tmp, prev); err != nil {
+		return err
+	}
+	if err := MoveInstalled(prev, exe); err != nil { // prev's record is still the old prev's
+		return err
+	}
+	return MoveInstalled(tmp, prev)
 }
 
 // verified fetches the newest manifest of the channel followed and checks
@@ -455,6 +473,7 @@ func (u *Updater) Switch(ctx context.Context) (Result, error) {
 	if _, err := u.Fetch.Install(ctx, file, "dun", u.Exe); err != nil {
 		return res, err
 	}
+	recordInstall(u.Exe, m, a, file, u.now())
 	st.Staged = a.Version
 	_ = saveState(sf, st)
 	res.Staged, res.To, res.Summary = true, a.Version, m.Summary
@@ -510,8 +529,16 @@ func (u *Updater) InstallNew(ctx context.Context, dst func(version string) strin
 	if _, err := u.Fetch.Install(ctx, file, name, path); err != nil {
 		return res, err
 	}
+	recordInstall(path, m, a, file, u.now())
 	res.Staged, res.To, res.Summary = true, a.Version, m.Summary
 	return res, nil
+}
+
+func (u *Updater) now() time.Time {
+	if u.Now != nil {
+		return u.Now()
+	}
+	return time.Now()
 }
 
 // SafeVersion: v is a release version made only of what a file name may

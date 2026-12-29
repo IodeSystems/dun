@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime/debug"
+	"strings"
 
 	"github.com/iodesystems/dun/internal/update"
 	"github.com/iodesystems/dun/release"
@@ -25,20 +26,44 @@ var Channel = ""
 // build's git describe both carry it.
 var Commit = ""
 
-// Detail is what a build's version does not say: " (built from g<sha>)"
-// when a commit was stamped, "" when there is none. dun --version and
-// dun-acp's versionLine end their first line with it, so a release says
-// where it came from without changing the version itself (which release
-// clients compare and stamp into update.json).
-func Detail() string {
-	if Commit == "" {
+// Release is this binary's release name (docs/notes/build-once-promote.md):
+// the signed manifest's version it was installed from, by its install
+// record beside it (update.ReleaseOf), when that record names this build.
+// "" when none does: the release name is then Version. Version is the
+// build identity, the tag this binary was built as.
+func Release() string {
+	exe, err := SelfExe()
+	if err != nil {
 		return ""
 	}
-	c := Commit
-	if len(c) > 7 {
-		c = c[:7]
+	return update.ReleaseOf(exe, Version, Commit)
+}
+
+// Detail is what a build's version does not say: " (release v0.27.0,
+// built from g<sha>)": the release name when it is not the version (a
+// final that ships an rc's bytes), and the commit when one was stamped; ""
+// when there is neither. dun --version and dun-acp's versionLine end their
+// first line with it, so a release says where it came from without
+// changing the version itself, the first word (which DunVersion, the
+// smoke and older gateways read, and release clients compare and stamp
+// into update.json).
+func Detail() string { return detail(Release(), Version, Commit) }
+
+func detail(release, version, commit string) string {
+	var parts []string
+	if release != "" && release != version {
+		parts = append(parts, "release "+release)
 	}
-	return " (built from g" + c + ")"
+	if commit != "" {
+		if len(commit) > 7 {
+			commit = commit[:7]
+		}
+		parts = append(parts, "built from g"+commit)
+	}
+	if len(parts) == 0 {
+		return ""
+	}
+	return " (" + strings.Join(parts, ", ") + ")"
 }
 
 // IsRelease: stamped release AND built with the tag that carries the

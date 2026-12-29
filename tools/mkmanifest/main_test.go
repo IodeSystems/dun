@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -98,5 +99,32 @@ func TestManifestRefuses(t *testing.T) {
 	body, _ := os.ReadFile(out)
 	if m, err := update.ParseManifest(body); err != nil || m.Channel != "" || m.Commit != "" {
 		t.Fatalf("release manifest: %+v %v", m, err)
+	}
+}
+
+// make dist passes -commit: each of dun's and dun-acp's artifacts names it
+// beside its build tag (docs/notes/build-once-promote.md); the top stays a
+// release's (no channel, no commit), and the tools' entries are as pinned.
+func TestReleaseManifest_Commit(t *testing.T) {
+	d := dist(t)
+	out := filepath.Join(d, "dun-manifest.json")
+	if err := run(opts{version: "v0.27.0-rc.2", dist: d, deps: "../../release/deps.json", base: "https://example.com/v0.27.0-rc.2",
+		keyNext: "/nonexistent", commit: "1a2b3c4d5e6f7a8b", out: out}); err != nil {
+		t.Fatal(err)
+	}
+	body, _ := os.ReadFile(out)
+	m, err := update.ParseManifest(body)
+	if err != nil || m.Channel != "" || m.Commit != "" || m.Version != "v0.27.0-rc.2" {
+		t.Fatalf("manifest: %+v %v", m, err)
+	}
+	for _, p := range Products {
+		if a := m.Artifacts[p]; a.Version != "v0.27.0-rc.2" || a.Commit != "1a2b3c4d5e6f7a8b" {
+			t.Fatalf("%s: %+v", p, a)
+		}
+	}
+	for name, a := range m.Artifacts {
+		if !slices.Contains(Products, name) && a.Commit != "" {
+			t.Fatalf("the tool %s names a commit: %+v", name, a)
+		}
 	}
 }

@@ -114,6 +114,7 @@ func (m *Managed) ReplaceRelease(ctx context.Context, found, current string, pro
 	tmp := filepath.Join(filepath.Dir(target), "."+filepath.Base(target)+".dun-acp-new")
 	_ = os.Remove(tmp)
 	defer os.Remove(tmp) // gone after the rename; a failure's leftover otherwise
+	defer os.Remove(update.InstalledFile(tmp))
 	f := *m.Fetch
 	f.Progress = progress
 	u := &update.Updater{ManifestURL: m.ManifestURL, Keys: m.Keys, Current: current, Home: m.Home,
@@ -136,6 +137,11 @@ func (m *Managed) ReplaceRelease(ctx context.Context, found, current string, pro
 	}
 	if err := os.Rename(tmp, target); err != nil {
 		return res, fmt.Errorf("put %s in place: %w", target, err)
+	}
+	// The install record InstallNew wrote beside tmp names the release
+	// (update.Installed); it follows the binary.
+	if err := update.MoveInstalled(tmp, target); err != nil {
+		return res, fmt.Errorf("put %s's install record in place: %w", target, err)
 	}
 	if d, err := os.Open(filepath.Dir(target)); err == nil { // the rename survives a crash
 		_ = d.Sync()

@@ -15,6 +15,11 @@
 // update.ParseUnstable this tool runs on its output. (The beta channel's
 // manifest is a release's, an rc's: no -channel.)
 //
+// -commit is the commit built: each of dun's and dun-acp's artifacts names
+// it ("commit", beside its "version", the tag the binary was built as:
+// docs/notes/build-once-promote.md), and an unstable manifest names it at
+// its top too.
+//
 // The URL comes from the Makefile, not from here: no Go source outside a
 // release-tagged file names a download location (owner, item 47).
 package main
@@ -98,7 +103,7 @@ func run(o opts) error {
 		m.Artifacts = map[string]update.Artifact{}
 	}
 	for _, prod := range Products {
-		art := update.Artifact{Version: version, Files: map[string]update.File{}}
+		art := update.Artifact{Version: version, Commit: o.commit, Files: map[string]update.File{}}
 		archives, _ := filepath.Glob(filepath.Join(dist, prod+"_*_*.tar.gz"))
 		if len(archives) == 0 {
 			return fmt.Errorf("no %s_<os>_<arch>.tar.gz in %s", prod, dist)

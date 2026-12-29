@@ -14851,3 +14851,42 @@ bug: AskFullView had no key, so the last ask's "said" closed the next one
   puts them in its composer as a "> " quote. It replaces the phone's
   tap-a-passage into the asking session's chat, which went with that
   chat; the passage anchor (file, revision, lines) is not sent.
+
+## Build once, promote (Carl 2026-12-29)
+
+Carl: the release process "best in class, highest success". A final tag
+rebuilt the rc's commit with the final's version stamped, so the final's
+bytes were never tested as an rc. The design is docs/notes/build-once-promote.md;
+the graph docs/graphs/build-once-promote.yaml. It refines "Branches: dev, vN.x
+release branches, RC tags" ("release.yml builds it again with the final
+version stamped"), which stays true until increment 4.
+
+- **Two names.** The binary keeps its build identity (the tag it was built
+  as, the commit). The release name is the signed manifest's version it was
+  installed from, kept beside the binary in `<binary>.release.json`.
+  config.json stays settings; the record is state, beside the file it names.
+- **The manifest already had both fields.** The top `version` is the
+  release; `artifacts.<name>.version` the build tag. A promoted final keeps
+  the rc's tag there. Older updaters compare that field with their own
+  stamp, so they install the rc's bytes once and stop: no new schema, no
+  reinstall loop. `artifacts.<name>.commit` is added, omitted before.
+- **`--version`'s first word stays the build tag.** DunVersion, the smoke,
+  and older gateways read it; dev builds print and sort as before. The
+  release name follows in the parentheses.
+- **No stamped build id.** Go's build ID is in every binary and
+  content-derived; with reproducible builds (tag, commit) names one set of
+  bytes. A run id stamped in would break reproducibility.
+- **Skew checks keep the build tag.** "Same binary?" and "has this code?"
+  are build questions. The release name is for channels, floors, the
+  registry's version filter and what a person reads.
+- **Archives are copied into the final's release folder,** same bytes, so
+  a final's page has its files and checkrelease keeps one URL base. The
+  rc's release is not touched.
+- **Provenance is extra.** minisign/websign stays the updater's trust root;
+  SLSA attestations are for people and audits.
+- **Increments 3 and 4 change release.yml** and get a review before they
+  run on a real tag. Increment 2 ships in a final built the old way first,
+  so the field reads release names before any promotion.
+- **Known gap.** A final unpacked by hand has no record: it follows beta
+  (its tag is an rc) until its first check relabels it, or `--channel
+  release`.

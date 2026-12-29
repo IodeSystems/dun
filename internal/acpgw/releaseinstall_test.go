@@ -197,6 +197,10 @@ func TestReleaseInstallOverAnOldDun(t *testing.T) {
 	if left, _ := filepath.Glob(filepath.Join(bin, ".dun*")); len(left) != 0 {
 		t.Fatalf("left beside it: %v", left)
 	}
+	// Its install record followed it into place (docs/notes/build-once-promote.md).
+	if rec, ok := update.ReadInstalled(dun); !ok || rec.Release != "v0.20.3" || rec.Build != "v0.20.3" {
+		t.Fatalf("install record: %+v %v", rec, ok)
+	}
 	mu.Lock()
 	if len(asked) != 1 || asked[0] != dun+" v0.20.3" {
 		t.Fatalf("dund asked: %v", asked)

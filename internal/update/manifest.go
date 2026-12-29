@@ -29,6 +29,15 @@ import (
 // line). A client that verifies such a manifest trusts the next key from
 // then on (State.Keys), so a later manifest signed by it verifies.
 //
+// Two names (docs/notes/build-once-promote.md): the top "version" is the
+// release's name; an artifact's "version" is the tag its binary was built
+// as, what that binary stamps and prints first in --version, and "commit"
+// (since 2026-12-29; omitted before) the commit built. They are equal in a
+// release built at its own tag. A final that ships an rc's bytes names
+// artifacts built as the rc: an older client compares the artifact's
+// version with its own stamp, so it installs those bytes once and never
+// again.
+//
 // A new binary is a new key in "artifacts", never a new schema: every client
 // since v0.1.1 parses every entry the same way (a release version, files with
 // an http(s) URL, a sha256 and a size) and looks up only the names it knows,
@@ -58,7 +67,8 @@ type Manifest struct {
 }
 
 type Artifact struct {
-	Version string          `json:"version"`
+	Version string          `json:"version"`          // the tag the binary was built as (its build identity)
+	Commit  string          `json:"commit,omitempty"` // the commit built; "" in a manifest from before 2026-12-29, and a tool's
 	Files   map[string]File `json:"files"`
 }
 

@@ -1,0 +1,243 @@
+name: build-once-promote
+kind: structure
+title: "Build once, promote: a final ships its rc's bytes"
+summary: >-
+  Today (current): make tag tags a final on an rc's commit, and release.yml
+  builds that commit again with the final's version stamped, so the
+  final's bytes were never an rc's. The binary's stamp is its only name;
+  updaters compare an artifact's version with it, and a build tag picks
+  the channel. The change: two names. The build identity (tag built as,
+  commit) stays in the binary; the release name comes from the signed
+  manifest, kept beside the binary in an install record (phase 1).
+  Readers that ask "which release" move to the name; the skew checks keep
+  the build (phase 2). A second, independent rc build must match byte for
+  byte, and each archive gets SLSA provenance (phase 3). A final tag
+  promotes: the rc's archives, verified against its signed manifest, get a
+  new manifest naming the final, the smoke on 4 runners, a draft, Carl's
+  signature (phase 4).
+
+nodes:
+  # ---- the release pipeline
+  - id: tagRelease
+    kind: service
+    status: current
+    group: "Release pipeline"
+    title: "make tag (tools/tag-release.sh)"
+    summary: "Tags vX.Y.Z-rc.N, or vX.Y.Z on a commit an rc carries, once ci.yml passed there; starts release.yml."
+    source:
+      - {file: tools/tag-release.sh, text: "carries no rc of $final"}
+      - {file: tools/tag-release.sh, text: "gh workflow run release.yml"}
+    artifacts:
+      - {type: decision, target: "docs/decisions.md#branches-dev-vnx-release-branches-rc-tags-carl-2026-12-17", title: "Branches: dev, vN.x release branches, RC tags",
+         relevance: "a final goes only on an rc's commit", implies: "promotion has one rc to take the bytes from: the newest rc on that commit"}
+  - id: releaseBuild
+    kind: service
+    status: changed
+    phase: "3"
+    group: "Release pipeline"
+    title: "release.yml build: make dist"
+    summary: "An rc: builds the archives and the unsigned manifest (now with artifacts' commit, phase 1). Phase 3: tar and gzip stamp no time or owner, SOURCE_DATE_EPOCH is the commit's time; provenance attested per archive. Phase 4: a final does not build here."
+    source:
+      - {file: .github/workflows/release.yml, text: "make dist RELEASE_VERSION"}
+      - {file: Makefile, text: "define archives"}
+    artifacts:
+      - {type: doc, target: "docs/notes/build-once-promote.md#reproducible-increment-3", title: "Reproducible (increment 3)",
+         relevance: "what changes for byte-identical archives", implies: "tar's mtimes and owners are today's cause; the desk's toolchain is pinned exact"}
+  - id: mkmanifest
+    kind: service
+    status: changed
+    phase: "1"
+    group: "Release pipeline"
+    title: "tools/mkmanifest"
+    summary: "Writes dun-manifest.json from the archives: each of dun's and dun-acp's artifacts now names its commit (-commit) beside its build tag. Phase 4 adds -promote: the rc's artifacts under the final's name."
+    source:
+      - {file: tools/mkmanifest/main.go, symbol: run}
+    artifacts:
+      - {type: doc, target: "docs/notes/build-once-promote.md#two-names", title: "Two names",
+         relevance: "writes the artifacts commit", implies: "the field older clients ignore"}
+  - id: rebuild
+    kind: service
+    status: added
+    phase: "3"
+    group: "Release pipeline"
+    title: "release.yml rebuild: the second build"
+    summary: "On another runner (ubuntu-24.04-arm), no caches: make dist again, every archive's sha256 compared with the build job's. A mismatch fails the rc; the draft needs it."
+    artifacts:
+      - {type: doc, target: "docs/notes/build-once-promote.md#reproducible-increment-3", title: "Reproducible (increment 3)",
+         relevance: "the second build is the check that the bytes are reproducible", implies: "a mismatch fails the rc before a draft exists"}
+  - id: attest
+    kind: service
+    status: added
+    phase: "3"
+    group: "Release pipeline"
+    title: "actions/attest-build-provenance"
+    summary: "SLSA provenance per archive and manifest of an rc's build, pinned by sha. By digest, so the final's copies are covered. gh attestation verify checks it; the updater does not."
+    artifacts:
+      - {type: doc, target: "docs/notes/build-once-promote.md#provenance-increment-3", title: "Provenance (increment 3)",
+         relevance: "how provenance is made and checked", implies: "extra to the minisign signature, never required by an update"}
+  - id: promote
+    kind: service
+    status: added
+    phase: "4"
+    group: "Release pipeline"
+    title: "release.yml promote: a final from its rc"
+    summary: "Downloads the rc release's archives, manifest and signature; verifies the signature with the tag's key and each archive's sha256 and size; writes the final's manifest (mkmanifest -promote). The rc release is not touched. An rc with no artifacts' commit is built as today."
+    artifacts:
+      - {type: doc, target: "docs/notes/build-once-promote.md#promotion-increment-4", title: "Promotion (increment 4)",
+         relevance: "the job that makes a final from its rc", implies: "the final ships the bytes the rc shipped and the smoke started"}
+  - id: smoke
+    kind: service
+    status: changed
+    phase: "4"
+    group: "Release pipeline"
+    title: "release.yml smoke (tools/smoke-release.sh)"
+    summary: "Starts each platform's archives on its own runner. For a promoted final it is given the build tag (--version's first word), and starts the bytes the draft uploads."
+    source:
+      - {file: tools/smoke-release.sh, text: "want dun \"$out\""}
+    artifacts:
+      - {type: doc, target: "docs/notes/build-once-promote.md#promotion-increment-4", title: "Promotion (increment 4)",
+         relevance: "a promoted final starts the rc build tag", implies: "the smoke is given the build tag, not the release name"}
+  - id: draft
+    kind: service
+    status: current
+    group: "Release pipeline"
+    title: "release.yml draft"
+    summary: "Uploads what the smoke started as a draft release; an rc as a prerelease."
+    source:
+      - {file: .github/workflows/release.yml, text: "gh release create \"$VERSION\" --draft"}
+    artifacts:
+      - {type: doc, target: "docs/notes/build-once-promote.md#promotion-increment-4", title: "Promotion (increment 4)",
+         relevance: "the draft uploads what the smoke started", implies: "a final draft carries the rc archives, copied"}
+  - id: signRelease
+    kind: service
+    status: changed
+    phase: "4"
+    group: "Release pipeline"
+    title: "make release (tools/sign-release.sh, checkrelease)"
+    summary: "Checks the draft against the tag, has the manifest signed (websign: Carl approves), publishes. Phase 4: checkrelease accepts a final's artifacts built as an rc of it on the same commit."
+    source:
+      - {file: tools/sign-release.sh, text: "tools/opsign.sh \"$work/assets/dun-manifest.json\""}
+      - {file: tools/checkrelease/main.go, text: "the manifest's %s entry is %q, not %s"}
+    artifacts:
+      - {type: doc, target: "docs/notes/build-once-promote.md#promotion-increment-4", title: "Promotion (increment 4)",
+         relevance: "Carl signs a manifest naming the final", implies: "checkrelease learns that a final may name an rc build of it"}
+
+  # ---- the two names
+  - id: manifest
+    kind: store
+    status: changed
+    phase: "1"
+    group: "Two names"
+    title: "dun-manifest.json"
+    summary: "Top version: the release name. artifacts.<name>.version: the tag that binary was built as; .commit: its commit (new, omitted before). Equal versions until a promotion."
+    source:
+      - {file: internal/update/manifest.go, symbol: Artifact}
+      - {file: internal/update/manifest.go, symbol: Manifest}
+    artifacts:
+      - {type: doc, target: "docs/notes/build-once-promote.md#two-names", title: "Two names",
+         relevance: "what each version field means", implies: "older clients compare the artifact's version with their stamp, so a promoted final installs once and never loops"}
+  - id: installRecord
+    kind: store
+    status: added
+    phase: "1"
+    group: "Two names"
+    title: "<binary>.release.json: the install record"
+    summary: "Release, build, commit, sha256, written by every install beside the binary; .prev keeps its own and Rollback swaps both. Applies only while the binary is that build."
+    source:
+      - {file: internal/update/installed.go, symbol: Installed}
+      - {file: internal/update/installed.go, symbol: ReleaseOf}
+    artifacts:
+      - {type: doc, target: "docs/notes/build-once-promote.md#two-names", title: "Two names",
+         relevance: "the record is where the release name lives", implies: "it applies only while the binary is the build it names"}
+  - id: buildinfo
+    kind: service
+    status: changed
+    phase: "1"
+    group: "Two names"
+    title: "internal/buildinfo: Version, Commit, Release"
+    summary: "Version and Commit: the build identity, stamped. Release: the record's name for this build. Detail adds \"release v0.27.0\" to --version after the build tag."
+    source:
+      - {file: internal/buildinfo/buildinfo.go, symbol: Release}
+      - {file: internal/buildinfo/buildinfo.go, symbol: Detail}
+    artifacts:
+      - {type: doc, target: "docs/notes/build-once-promote.md#who-reads-which", title: "Who reads which",
+         relevance: "the binary reports both names", implies: "the build tag stays the first word of --version"}
+
+  # ---- the readers
+  - id: updater
+    kind: service
+    status: changed
+    phase: "2"
+    group: "Readers"
+    title: "update.Updater: RunNow, Available, Accepts, InstallNew, Switch"
+    summary: "Phase 1: every install writes the record. Phase 2: newer, older, the channel's kind and the floor by release names; same build relabels the record and downloads nothing."
+    source:
+      - {file: internal/update/updater.go, symbol: RunNow}
+      - {file: internal/update/accepts.go, symbol: Accepts}
+    artifacts:
+      - {type: doc, target: "docs/notes/build-once-promote.md#older-clients", title: "Older clients",
+         relevance: "updaters decide by release names and fetch by build", implies: "an older updater installs a promoted final once; no loop"}
+  - id: channelDefault
+    kind: service
+    status: changed
+    phase: "2"
+    group: "Readers"
+    title: "The channel a build follows (ChannelOf, BuildChannel)"
+    summary: "With no channel in update.json, a build's own: by its release name, not its build tag, so a final built as an rc follows release."
+    source:
+      - {file: internal/update/channels.go, symbol: ChannelOf}
+      - {file: internal/update/channels.go, symbol: BuildChannel}
+      - {file: internal/update/channels.go, symbol: Publishes}
+    artifacts:
+      - {type: doc, target: "docs/notes/build-once-promote.md#who-reads-which", title: "Who reads which",
+         relevance: "the channel default reads the release name", implies: "a final built as an rc follows release, not beta"}
+  - id: displays
+    kind: component
+    status: changed
+    phase: "2"
+    group: "Readers"
+    title: "Displays: /version, doctor, dun-acp version, the registry filter"
+    summary: "Show the release name beside the build; /version's latest compares release names; the registry's dun-version filter reads the name."
+    source:
+      - {file: internal/tui/version.go, symbol: latestLine}
+      - {file: cmd/dun-acp/version.go, symbol: versionLine}
+      - {file: cmd/dun/registry.go, text: "mcpserver.UseRegistry(ix, buildinfo.Version)"}
+    artifacts:
+      - {type: doc, target: "docs/notes/build-once-promote.md#who-reads-which", title: "Who reads which",
+         relevance: "what a person reads shows the release name", implies: "the build stays beside it"}
+  - id: skew
+    kind: service
+    status: current
+    group: "Readers"
+    title: "Skew checks: dund vs TUI and engine, gateway clientInfo, DunVersion, versions/<build>"
+    summary: "Ask whether two processes are the same binary or a file has a code: the build tag answers exactly, and it does not change."
+    source:
+      - {file: internal/tui/buildskew.go, symbol: compareBuilds}
+      - {file: internal/acpgw/updates.go, symbol: DunVersion}
+      - {file: internal/acpgw/managed.go, symbol: DunPath}
+    artifacts:
+      - {type: doc, target: "docs/notes/build-once-promote.md#who-reads-which", title: "Who reads which",
+         relevance: "the skew checks keep the build identity", implies: "no change: same binary is a build question"}
+
+edges:
+  - {from: tagRelease, to: releaseBuild, kind: calls, status: changed, phase: "4", label: "an rc builds; a final promotes",
+     wire: [{file: tools/tag-release.sh, text: "gh workflow run release.yml"}, {file: .github/workflows/release.yml, text: "workflow_dispatch:"}]}
+  - {from: tagRelease, to: promote, kind: calls, status: added, phase: "4"}
+  - {from: releaseBuild, to: mkmanifest, kind: calls, status: current, wire: [{file: Makefile, text: "go run ./tools/mkmanifest -version $(RELEASE_VERSION)"}]}
+  - {from: releaseBuild, to: rebuild, kind: calls, status: added, phase: "3", label: "sha256s must match"}
+  - {from: releaseBuild, to: attest, kind: calls, status: added, phase: "3"}
+  - {from: promote, to: mkmanifest, kind: calls, status: added, phase: "4", label: "-promote"}
+  - {from: promote, to: smoke, kind: calls, status: added, phase: "4"}
+  - {from: releaseBuild, to: smoke, kind: calls, status: current, wire: [{file: .github/workflows/release.yml, text: "needs: build"}]}
+  - {from: smoke, to: draft, kind: calls, status: current, wire: [{file: tools/smoke-release.sh, text: "tools/smoke-release.sh DIST"}, {file: .github/workflows/release.yml, text: "needs: smoke"}]}
+  - {from: rebuild, to: draft, kind: calls, status: added, phase: "3"}
+  - {from: draft, to: signRelease, kind: calls, status: current, wire: [{file: .github/workflows/release.yml, text: "make release"}, {file: tools/sign-release.sh, text: "--json isDraft"}]}
+  - {from: mkmanifest, to: manifest, kind: uses, status: changed, phase: "1"}
+  - {from: signRelease, to: manifest, kind: reads, status: current}
+  - {from: updater, to: manifest, kind: reads, status: changed, phase: "2"}
+  - {from: updater, to: installRecord, kind: uses, status: added, phase: "1"}
+  - {from: buildinfo, to: installRecord, kind: reads, status: added, phase: "1"}
+  - {from: updater, to: channelDefault, kind: calls, status: current}
+  - {from: channelDefault, to: buildinfo, kind: reads, status: added, phase: "2", label: "the release name"}
+  - {from: displays, to: buildinfo, kind: reads, status: changed, phase: "2"}
+  - {from: skew, to: buildinfo, kind: reads, status: current, label: "the build tag", wire: [{file: internal/tui/buildskew.go, text: "buildinfo.Version"}]}
