@@ -29,7 +29,7 @@ var newUpdater = func() *update.Updater {
 	if err != nil {
 		return nil
 	}
-	return &update.Updater{ManifestURL: release.ManifestURL, Keys: keys, Current: buildinfo.Version, Exe: exe,
+	return &update.Updater{ManifestURL: release.ManifestURL, Keys: keys, Current: buildinfo.Version, Commit: buildinfo.Commit, Exe: exe,
 		Home: dunconfig.DunHome(), Platform: update.Platform(runtime.GOOS, runtime.GOARCH), Fetch: &update.Fetcher{}}
 }
 

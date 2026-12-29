@@ -52,7 +52,7 @@ func useRegistry() {
 		return
 	}
 	if ix, err := s.Load(); err == nil {
-		mcpserver.UseRegistry(ix, buildinfo.Version)
+		mcpserver.UseRegistry(ix, buildinfo.ReleaseName(dunconfig.DunHome())) // the release name: an entry names the dun release it needs
 	}
 }
 

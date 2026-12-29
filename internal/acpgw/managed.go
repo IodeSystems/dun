@@ -62,7 +62,8 @@ type Managed struct {
 	Home string
 	// The channels (docs/relay.md "Channels"): the managed dun follows the
 	// gateway's channel, update.json's in Home, else the gateway build's
-	// own (update.BuildChannel of Version, the gateway's version). Channel,
+	// own (update.BuildChannel of Version, the gateway's release name:
+	// docs/notes/build-once-promote.md). Channel,
 	// when set, overrides both. RCURL and UnstableURL are the compiled-in
 	// beta and unstable manifests.
 	RCURL       string

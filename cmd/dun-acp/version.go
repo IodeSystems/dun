@@ -18,6 +18,14 @@ func init() {
 	buildinfo.Version, buildinfo.Channel, buildinfo.Commit = version, channel, commit
 }
 
+// releaseName is this binary's release name (docs/notes/build-once-promote.md):
+// its install record's, else what home's update.json says an older updater
+// installed, else version.
+func releaseName(home string) string {
+	exe, _ := buildinfo.SelfExe()
+	return update.ReleaseName(exe, home, version, commit)
+}
+
 // released: this binary is a signed release's build. A release build is
 // stamped by make dist, built with -tags release (the desk and the key in
 // it), and carries a release version; anything else is a development build,

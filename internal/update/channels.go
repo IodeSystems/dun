@@ -325,7 +325,11 @@ func (u *Updater) rc() bool       { return u.channel() == ChannelBeta }
 
 // leaving: the build installed is not one the channel followed publishes,
 // so the channel's newest is installed whatever its version (Publishes).
-func (u *Updater) leaving() bool { return !Publishes(u.channel(), u.Current) }
+// Its kind is its release name's (names.go): a final that ships an rc's
+// bytes is a final.
+func (u *Updater) leaving() bool { return u.leavingAs(u.ReleaseName()) }
+
+func (u *Updater) leavingAs(release string) bool { return !Publishes(u.channel(), release) }
 
 func (u *Updater) channel() string {
 	if ValidChannel(u.Channel) {

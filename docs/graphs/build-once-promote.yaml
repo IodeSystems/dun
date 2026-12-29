@@ -154,10 +154,10 @@ nodes:
     status: changed
     phase: "1"
     group: "Two names"
-    title: "internal/buildinfo: Version, Commit, Release"
-    summary: "Version and Commit: the build identity, stamped. Release: the record's name for this build. Detail adds \"release v0.27.0\" to --version after the build tag."
+    title: "internal/buildinfo: Version, Commit, ReleaseName"
+    summary: "Version and Commit: the build identity, stamped. ReleaseName: the record's name for this build (else update.json's, else Version). Detail adds \"release v0.27.0\" to --version after the build tag."
     source:
-      - {file: internal/buildinfo/buildinfo.go, symbol: Release}
+      - {file: internal/buildinfo/buildinfo.go, symbol: ReleaseName}
       - {file: internal/buildinfo/buildinfo.go, symbol: Detail}
     artifacts:
       - {type: doc, target: "docs/notes/build-once-promote.md#who-reads-which", title: "Who reads which",
@@ -170,10 +170,11 @@ nodes:
     phase: "2"
     group: "Readers"
     title: "update.Updater: RunNow, Available, Accepts, InstallNew, Switch"
-    summary: "Phase 1: every install writes the record. Phase 2: newer, older, the channel's kind and the floor by release names; same build relabels the record and downloads nothing."
+    summary: "Phase 1: every install writes the record. Phase 2: newer, older, the channel's kind and the floor by release names; same build relabels the record and downloads nothing; an artifact that is neither the release nor an rc of it is refused."
     source:
       - {file: internal/update/updater.go, symbol: RunNow}
       - {file: internal/update/accepts.go, symbol: Accepts}
+      - {file: internal/update/names.go, symbol: judge}
     artifacts:
       - {type: doc, target: "docs/notes/build-once-promote.md#older-clients", title: "Older clients",
          relevance: "updaters decide by release names and fetch by build", implies: "an older updater installs a promoted final once; no loop"}
@@ -201,7 +202,7 @@ nodes:
     source:
       - {file: internal/tui/version.go, symbol: latestLine}
       - {file: cmd/dun-acp/version.go, symbol: versionLine}
-      - {file: cmd/dun/registry.go, text: "mcpserver.UseRegistry(ix, buildinfo.Version)"}
+      - {file: cmd/dun/registry.go, text: "mcpserver.UseRegistry(ix, buildinfo.ReleaseName(dunconfig.DunHome()))"}
     artifacts:
       - {type: doc, target: "docs/notes/build-once-promote.md#who-reads-which", title: "Who reads which",
          relevance: "what a person reads shows the release name", implies: "the build stays beside it"}

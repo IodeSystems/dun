@@ -26,17 +26,19 @@ var Channel = ""
 // build's git describe both carry it.
 var Commit = ""
 
-// Release is this binary's release name (docs/notes/build-once-promote.md):
+// ReleaseName is this binary's release name (docs/notes/build-once-promote.md):
 // the signed manifest's version it was installed from, by its install
-// record beside it (update.ReleaseOf), when that record names this build.
-// "" when none does: the release name is then Version. Version is the
-// build identity, the tag this binary was built as.
-func Release() string {
+// record beside it, else (home's update.json, "" for none) what an updater
+// from before the record installed, else Version. Version is the build
+// identity, the tag this binary was built as; Version and Commit are what
+// skew checks compare, ReleaseName what channels, the registry and a
+// person read.
+func ReleaseName(home string) string {
 	exe, err := SelfExe()
 	if err != nil {
-		return ""
+		exe = ""
 	}
-	return update.ReleaseOf(exe, Version, Commit)
+	return update.ReleaseName(exe, home, Version, Commit)
 }
 
 // Detail is what a build's version does not say: " (release v0.27.0,
@@ -47,7 +49,7 @@ func Release() string {
 // changing the version itself, the first word (which DunVersion, the
 // smoke and older gateways read, and release clients compare and stamp
 // into update.json).
-func Detail() string { return detail(Release(), Version, Commit) }
+func Detail() string { return detail(ReleaseName(""), Version, Commit) }
 
 func detail(release, version, commit string) string {
 	var parts []string

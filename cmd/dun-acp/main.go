@@ -350,7 +350,7 @@ func startGateway(ctx context.Context, dir string, o gatewayOpts) (*http.Server,
 	s.Home = dir
 	s.LogDays = o.logDays
 	s.UseDund()
-	s.Version, s.Release = version, released()
+	s.Version, s.Release, s.ReleaseName = version, released(), releaseName(dir)
 	s.SetReporter(o.sink)
 	acpgw.ClientVersion = version
 	s.PruneLogs()

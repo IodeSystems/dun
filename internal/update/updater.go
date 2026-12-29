@@ -172,6 +172,10 @@ type Updater struct {
 	Channel     string
 	UnstableURL string
 	RCURL       string
+	// Commit is this build's commit (main.commit; "" when not stamped):
+	// with Current, its build identity. Its release name is read, not
+	// given (ReleaseName, names.go).
+	Commit string
 }
 
 // PrevSuffix names the binary an update replaced, beside it.
@@ -184,10 +188,13 @@ func (u *Updater) artifact() string {
 	return u.Artifact
 }
 
-// Result is what a check did. Staged: a new build is at Exe.
+// Result is what a check did. Staged: a new build is at Exe. Named: the
+// build in place is now named that release (an rc's bytes promoted to its
+// final), and nothing was downloaded.
 type Result struct {
 	Checked bool
 	Staged  bool
+	Named   string
 	From    string
 	To      string
 	Summary string
@@ -219,7 +226,11 @@ func (u *Updater) RunNow(ctx context.Context) (res Result, err error) {
 	}
 	sf := StateFile(u.Home)
 	st := loadState(sf)
-	cur, err := ParseVersion(u.Current)
+	if _, err := ParseVersion(u.Current); err != nil {
+		return Result{}, fmt.Errorf("this build: %w", err)
+	}
+	rel := u.ReleaseName()
+	cur, err := ParseVersion(rel)
 	if err != nil {
 		return Result{}, fmt.Errorf("this build: %w", err)
 	}
@@ -252,15 +263,19 @@ func (u *Updater) RunNow(ctx context.Context) (res Result, err error) {
 	if !ok {
 		return res, nil // no build for this platform in this release
 	}
-	av, err := ParseVersion(a.Version)
-	if err != nil {
+	if _, err := ParseVersion(a.Version); err != nil {
 		return res, &VerifyError{name + "'s version: " + err.Error()}
 	}
-	switch c := av.Compare(cur); {
-	case c == 0:
+	switch o, err := u.judge(m, a, u.Exe); {
+	case err != nil:
+		return res, err
+	case o == offerNothing:
 		return res, nil
-	case c < 0 && !u.leaving():
-		return res, &VerifyError{fmt.Sprintf("the manifest offers %s %s, older than this %s: a downgrade is refused", name, a.Version, u.Current)}
+	case o == offerRelabel:
+		if res.Named = u.relabel(u.Exe, m, a, file); res.Named != "" {
+			res.Summary = m.Summary
+		}
+		return res, nil
 	}
 	if u.KeepPrevious {
 		if res.Previous, err = KeepPrevious(u.Exe); err != nil {
@@ -297,18 +312,15 @@ func (u *Updater) Available(ctx context.Context) (string, bool, error) {
 	if !ok {
 		return "", false, fmt.Errorf("release %s has no %s for %s", m.Version, u.artifact(), u.Platform)
 	}
-	av, err := ParseVersion(a.Version)
-	if err != nil {
+	if _, err := ParseVersion(a.Version); err != nil {
 		return "", false, &VerifyError{u.artifact() + "'s version: " + err.Error()}
 	}
-	cur, err := ParseVersion(u.Current)
-	if err != nil {
-		return a.Version, false, nil // a development build is never behind
+	if _, err := ParseVersion(u.Current); err != nil {
+		return m.Version, false, nil // a development build is never behind
 	}
-	if u.leaving() {
-		return a.Version, av.Compare(cur) != 0, nil
-	}
-	return a.Version, av.Compare(cur) > 0, nil
+	// A downgrade is not newer; a relabel downloads nothing: not newer bytes.
+	o, _ := u.judge(m, a, u.Exe)
+	return m.Version, o == offerInstall, nil
 }
 
 // KeepPrevious puts a second name on exe's file, exe+PrevSuffix (replacing
@@ -434,7 +446,7 @@ func (u *Updater) verifiedSigned(ctx context.Context, st *State, sf string, floo
 		return nil, &VerifyError{fmt.Sprintf("the manifest was published %s, before one seen %s (a replay?)", m.Published, *seenP)}
 	}
 	if floor != nil && mv.Compare(*floor) < 0 {
-		return nil, &VerifyError{fmt.Sprintf("the manifest is %s, older than this build %s (a replay?)", m.Version, u.Current)}
+		return nil, &VerifyError{fmt.Sprintf("the manifest is %s, older than this build %s (a replay?)", m.Version, u.ReleaseName())}
 	}
 	*seenV, *seenP = m.Version, m.Published
 	if next != nil && !slices.Contains(st.Keys, next.Line()) {
@@ -467,6 +479,9 @@ func (u *Updater) Switch(ctx context.Context) (Result, error) {
 	if _, err := ParseVersion(a.Version); err != nil {
 		return res, &VerifyError{"dun's version: " + err.Error()}
 	}
+	if err := ofRelease(m, a, "dun"); err != nil {
+		return res, err
+	}
 	if err := os.MkdirAll(filepath.Dir(u.Exe), 0o755); err != nil {
 		return res, err
 	}
@@ -493,13 +508,10 @@ func (u *Updater) InstallNew(ctx context.Context, dst func(version string) strin
 	sf := StateFile(u.Home)
 	st := loadState(sf)
 	res := Result{Checked: true, From: u.Current}
-	var cur *Version
 	if u.Current != "" {
-		v, err := ParseVersion(u.Current)
-		if err != nil {
+		if _, err := ParseVersion(u.Current); err != nil {
 			return res, fmt.Errorf("the installed %s: %w", u.artifact(), err)
 		}
-		cur = &v
 	}
 	m, err := u.verified(ctx, &st, sf, nil)
 	if err != nil {
@@ -510,16 +522,25 @@ func (u *Updater) InstallNew(ctx context.Context, dst func(version string) strin
 	if !ok {
 		return res, fmt.Errorf("release %s has no %s for %s", m.Version, name, u.Platform)
 	}
-	av, err := ParseVersion(a.Version)
-	if err != nil || !SafeVersion(a.Version) {
+	if _, err := ParseVersion(a.Version); err != nil || !SafeVersion(a.Version) {
 		return res, &VerifyError{fmt.Sprintf("%s's version %q is not a release version", name, a.Version)}
 	}
-	if cur != nil {
-		switch c := av.Compare(*cur); {
-		case c == 0:
+	if err := ofRelease(m, a, name); err != nil {
+		return res, err
+	}
+	if u.Current != "" {
+		// The installed build's folder is its build tag; its record is there.
+		bin := dst(u.Current)
+		switch o, err := u.judge(m, a, bin); {
+		case err != nil:
+			return res, err
+		case o == offerNothing:
 			return res, nil
-		case c < 0 && !u.leaving():
-			return res, &VerifyError{fmt.Sprintf("the manifest offers %s %s, older than the installed %s: a downgrade is refused", name, a.Version, u.Current)}
+		case o == offerRelabel:
+			if res.Named = u.relabel(bin, m, a, file); res.Named != "" {
+				res.Summary = m.Summary
+			}
+			return res, nil
 		}
 	}
 	path := dst(a.Version)

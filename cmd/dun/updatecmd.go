@@ -57,7 +57,8 @@ Exit: 0 done (or nothing newer), 1 failed or refused, 2 usage, 3 not a release b
 type updateResult struct {
 	Origin    string `json:"origin"`            // release, go install, checkout, go build
 	Channel   string `json:"channel,omitempty"` // the channel followed: release, beta or unstable
-	Current   string `json:"current"`
+	Current   string `json:"current"`           // this build (its build tag, what dun --version prints first)
+	Release   string `json:"release,omitempty"` // its release name, when that is not Current (docs/notes/build-once-promote.md)
 	Latest    string `json:"latest,omitempty"`
 	Available bool   `json:"available"`
 	Updated   bool   `json:"updated"`
@@ -67,6 +68,7 @@ type updateResult struct {
 	How       string `json:"how,omitempty"`  // how a build that is not a release updates
 	Note      string `json:"note,omitempty"`
 	Error     string `json:"error,omitempty"`
+	Named     string `json:"named,omitempty"` // this build was renamed that release, nothing downloaded
 }
 
 // The world dun update acts on; tests replace it.
@@ -127,6 +129,8 @@ func updateCmd(args []string, stdout, stderr io.Writer) int {
 		switch {
 		case res.Error != "":
 			fmt.Fprintf(w, "dun update: %s\n", res.Error)
+		case res.Named != "":
+			fmt.Fprintf(w, "dun %s is release %s (the same build; nothing downloaded)\n", res.Current, res.Named)
 		case res.How != "":
 			fmt.Fprintf(w, "dun %s is %s: it does not update from releases; %s\n", res.Current, o.String(), res.How)
 		case res.Updated:
@@ -170,7 +174,13 @@ func updateCmd(args []string, stdout, stderr io.Writer) int {
 	if u.UnstableURL == "" {
 		u.UnstableURL = updUnstURL
 	}
-	u.Channel = update.ChannelOf(u.Home, updVersion())
+	// The channel by the release name: a final built as an rc follows
+	// release (update.ReleaseName).
+	rel := update.ReleaseName(exe, u.Home, updVersion(), buildinfo.Commit)
+	if rel != updVersion() {
+		res.Release = rel
+	}
+	u.Channel = update.ChannelOf(u.Home, rel)
 	if channel != "" {
 		if err := u.CheckChannel(ctx, channel); err != nil {
 			res.Channel, res.Error = u.Channel, "channel "+channel+" refused: "+err.Error()
@@ -207,7 +217,10 @@ func updateCmd(args []string, stdout, stderr io.Writer) int {
 			res.Note += "; dund moves to it at its next quiet moment"
 		}
 	} else {
-		res.Latest = res.Current
+		res.Latest, res.Named = res.Current, r.Named
+		if r.Named != "" {
+			res.Release = r.Named
+		}
 	}
 	return out(0)
 }

@@ -203,3 +203,46 @@ func TestUpdateCmd_Channel(t *testing.T) {
 		t.Fatalf("exe: %q", b)
 	}
 }
+
+// dun update on a final that ships this rc's bytes (docs/notes/build-once-promote.md):
+// the channel by the release name, and the same build renamed, nothing
+// downloaded.
+func TestUpdateCmd_Promoted(t *testing.T) {
+	srv := updatetest.NewServer()
+	defer srv.Close()
+	key := updatetest.NewKey()
+	exe := filepath.Join(t.TempDir(), "dun")
+	_ = os.WriteFile(exe, []byte("rc.2 dun"), 0o755)
+	home := t.TempDir()
+	nu := func(target string) (*update.Updater, error) {
+		return &update.Updater{ManifestURL: srv.ManifestURL(), Keys: []update.PublicKey{key.Pub}, Current: buildinfo.Version, Exe: target,
+			Home: home, Platform: "linux_amd64", Fetch: &update.Fetcher{AllowHTTP: true}, RCURL: srv.URL + updatetest.RCPath}, nil
+	}
+	var dund []string
+	withUpdateWorld(t, true, update.Origin{Kind: update.Release}, exe, nu, &dund)
+	buildinfo.Version = "v0.27.0-rc.2"
+	rel := updatetest.Release{Version: "v0.27.0", Binaries: map[string][]byte{"dun": []byte("rc.2 dun")}, Versions: map[string]string{"dun": "v0.27.0-rc.2"}}
+	rel.Publish(srv, key)
+	rel.PublishRC(srv, key)
+
+	// No record, no channel: an rc's build follows beta, whose newest is
+	// the final; renamed, nothing downloaded.
+	code, r, out := runUpdate("--json")
+	if code != 0 || r.Updated || r.Channel != update.ChannelBeta || r.Named != "v0.27.0" || r.Release != "v0.27.0" {
+		t.Fatalf("renamed: %d %s", code, out)
+	}
+	if srv.Hits("/v0.27.0/dun_linux_amd64.tar.gz") != 0 {
+		t.Fatal("a rename downloaded the archive")
+	}
+	// Named: the channel is the release's now.
+	code, r, out = runUpdate("--json")
+	if code != 0 || r.Updated || r.Channel != update.ChannelRelease || r.Named != "" || r.Release != "v0.27.0" || r.Current != "v0.27.0-rc.2" {
+		t.Fatalf("again: %d %s", code, out)
+	}
+	if b, _ := os.ReadFile(exe); string(b) != "rc.2 dun" {
+		t.Fatalf("exe: %q", b)
+	}
+	if len(dund) != 0 {
+		t.Fatalf("dund asked: %v", dund)
+	}
+}

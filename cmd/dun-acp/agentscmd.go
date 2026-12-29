@@ -35,7 +35,7 @@ func managedDun(dir string) *acpgw.Managed {
 	}
 	m.Fetch = &update.Fetcher{AllowHTTP: allowHTTP}
 	m.RCURL, m.UnstableURL = channelSources()
-	m.Version = version
+	m.Version = releaseName(dir)
 	return m
 }
 
@@ -214,7 +214,7 @@ func updateManaged(ctx context.Context, dir, ch string, check bool) {
 		return
 	}
 	if check {
-		u := &update.Updater{ManifestURL: m.ManifestURL, Keys: m.Keys, Current: cur, Home: dir, Platform: m.Platform, Fetch: m.Fetch, Artifact: "dun",
+		u := &update.Updater{ManifestURL: m.ManifestURL, Keys: m.Keys, Current: cur, Exe: m.DunPath(cur), Home: dir, Platform: m.Platform, Fetch: m.Fetch, Artifact: "dun",
 			Channel: ch, RCURL: m.RCURL, UnstableURL: m.UnstableURL}
 		v, newer, err := u.Available(ctx)
 		switch {

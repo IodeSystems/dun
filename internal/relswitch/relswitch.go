@@ -45,7 +45,7 @@ func NewSwitcher(target string) (*update.Updater, error) {
 	if err != nil {
 		return nil, errors.New("this build carries no release key")
 	}
-	return &update.Updater{ManifestURL: manifestURL, Keys: keys, Current: buildinfo.Version, Exe: target,
+	return &update.Updater{ManifestURL: manifestURL, Keys: keys, Current: buildinfo.Version, Commit: buildinfo.Commit, Exe: target,
 		Home: dunconfig.DunHome(), Platform: update.Platform(runtime.GOOS, runtime.GOARCH), Fetch: &update.Fetcher{AllowHTTP: allowHTTP}}, nil
 }
 

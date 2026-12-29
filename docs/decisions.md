@@ -14887,6 +14887,6 @@ version stamped"), which stays true until increment 4.
 - **Increments 3 and 4 change release.yml** and get a review before they
   run on a real tag. Increment 2 ships in a final built the old way first,
   so the field reads release names before any promotion.
-- **Known gap.** A final unpacked by hand has no record: it follows beta
-  (its tag is an rc) until its first check relabels it, or `--channel
-  release`.
+- **Known gap.** A final with no record (unpacked by hand, or by
+  install.sh, which does not write one yet) follows beta (its tag is an
+  rc) until its first check relabels it, or `--channel release`.

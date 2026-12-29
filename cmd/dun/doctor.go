@@ -181,7 +181,7 @@ func check(fix bool) *doctor {
 
 // report prints the findings; 1 when one failed.
 func (d *doctor) report() int {
-	fmt.Printf("dun doctor — dun %s, %s/%s, home %s\n\n", buildinfo.Version, runtime.GOOS, runtime.GOARCH, dunconfig.DunHome())
+	fmt.Printf("dun doctor — dun %s%s, %s/%s, home %s\n\n", buildinfo.Version, buildinfo.Detail(), runtime.GOOS, runtime.GOARCH, dunconfig.DunHome())
 	failed := false
 	for _, f := range d.found {
 		mark := map[string]string{"ok": tui.StTool.Render("ok  "), "warn": tui.StDim.Render("warn"), "fail": tui.StErr.Render("FAIL")}[f.level]

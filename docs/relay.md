@@ -2118,8 +2118,10 @@ now, and beta is the rcs.
 
 The client is `internal/update/channels.go`. The channel followed is
 `update.json`'s `"channel"` when set, else the build's own
-(`update.BuildChannel`): a dev build (`-dev.N`, `-rc.N.dev.M`) follows
-unstable, an rc build (`-rc.N` alone) beta, anything else release. `dun-acp update --channel
+(`update.BuildChannel`) by its release name (docs/notes/build-once-promote.md):
+a dev build (`-dev.N`, `-rc.N.dev.M`) follows unstable, an rc build
+(`-rc.N` alone) beta, anything else release; a final that ships an rc's
+bytes is a final. `dun-acp update --channel
 release|beta|unstable` and `dun update --channel …` record it and update
 now; the timer's plain `dun-acp update` and `--watch` follow it from then
 on (`--watch` reads it again each round). With `--check` they only look.
@@ -2127,7 +2129,10 @@ A switch is refused, and nothing recorded, when the channel's newest has
 no build for this platform ("no unstable build for linux/arm64") or
 does not verify.
 
-**No downgrade within a channel.** A build the channel does not publish
+**No downgrade within a channel.** Versions here are release names; a
+manifest whose artifact is this very build renames it (the install
+record) and downloads nothing, and an artifact that is neither the
+release nor an rc of it is refused. A build the channel does not publish
 is replaced by the channel's newest whatever its version
 (`update.Publishes`): an rc or a dev build on release installs the newest
 final, a dev build on beta the newest rc or final, an rc or a release on

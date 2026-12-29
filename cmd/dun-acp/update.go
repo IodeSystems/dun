@@ -168,7 +168,7 @@ func updateCmd(dir string, args []string) error {
 		}
 	}
 	if *channelFlag != "" && !*check {
-		was := update.ChannelOf(dir, version)
+		was := update.ChannelOf(dir, update.ReleaseName(exe, dir, version, commit))
 		if err := update.SetChannel(dir, *channelFlag); err != nil {
 			return err
 		}
@@ -176,7 +176,9 @@ func updateCmd(dir string, args []string) error {
 			note(dir, "following channel %s from now on (was %s)%s", *channelFlag, was, channelWords(*channelFlag))
 		}
 	}
-	ch := update.ChannelOf(dir, version)
+	// The channel by the release name (docs/notes/build-once-promote.md): a
+	// final built as an rc follows release.
+	ch := update.ChannelOf(dir, update.ReleaseName(exe, dir, version, commit))
 	if *channelFlag != "" {
 		ch = *channelFlag
 	}
@@ -224,6 +226,8 @@ func updateCmd(dir string, args []string) error {
 			return err
 		case err != nil:
 			note(dir, "update refused or failed: %v (again in %s)", err, w.every)
+		case res.Named != "":
+			note(dir, "dun-acp %s at %s is release %s: the same build, nothing downloaded", u.Current, exe, res.Named)
 		case res.Staged:
 			note(dir, "installed dun-acp %s over %s at %s (%s); the previous build is at %s", res.To, res.From, exe, installedHow(u.Channel), res.Previous)
 			// A gateway that lives in this home is checked after its
@@ -239,7 +243,7 @@ func updateCmd(dir string, args []string) error {
 				}
 				note(dir, "restart: %v", err)
 			}
-			u.Current = res.To
+			u.Current, u.Commit = res.To, "" // the new build's commit is in its record
 			switch m := rs.resolve(*mode, *unit); {
 			case canCheck != nil:
 				note(dir, "%v (the gateway's own start checks the new build)", canCheck)
@@ -261,7 +265,7 @@ func updateCmd(dir string, args []string) error {
 		case <-time.After(w.every):
 		}
 		// The channel again: dun-acp update --channel may have changed it.
-		ch = update.ChannelOf(dir, version)
+		ch = update.ChannelOf(dir, u.ReleaseName())
 		u.Channel = ch
 		updateManaged(ctx, dir, ch, false)
 		autoUpdates(ctx, dir)
@@ -328,6 +332,7 @@ func newAcpUpdater(dir, exe, ch string) (*update.Updater, error) {
 		ManifestURL:  manifestURL,
 		Keys:         keys,
 		Current:      version,
+		Commit:       commit,
 		Exe:          exe,
 		Home:         dir,
 		Platform:     update.Platform(runtime.GOOS, runtime.GOARCH),
@@ -465,7 +470,7 @@ func (r *restarter) after(dir, mode, unit string) error {
 // installs and records nothing; refused, it exits 1 (main prints why).
 func checkAcceptsCmd(dir, next, manifestFile, ch string) error {
 	if ch == "" {
-		ch = update.ReadChannel(dir, version)
+		ch = update.ReadChannel(dir, update.ReleaseName("", dir, version, commit))
 	}
 	u, err := newAcpUpdater(dir, "", ch)
 	if err != nil {

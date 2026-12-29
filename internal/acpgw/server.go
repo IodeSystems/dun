@@ -59,11 +59,15 @@ type Server struct {
 	// before PruneLogs removes it; 0 keeps it. NewServer sets
 	// DefaultLogDays.
 	LogDays int
-	// Version is this dun-acp's version, and Release whether it is a signed
-	// release's build (else a development build). /agents reports both, and
-	// the desk shows them (docs/relay.md "Updating").
-	Version string
-	Release bool
+	// Version is this dun-acp's version, its build identity (the tag it
+	// was built as), and Release whether it is a signed release's build
+	// (else a development build). /agents reports both, and the desk shows
+	// them (docs/relay.md "Updating"). ReleaseName is the release it was
+	// installed as (docs/notes/build-once-promote.md; "" is Version): the
+	// channel it follows by default is that name's.
+	Version     string
+	Release     bool
+	ReleaseName string
 
 	oidc *signIn // signin.go; nil: sign-in is off
 

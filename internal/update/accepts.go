@@ -23,12 +23,19 @@ func (u *Updater) Accepts(version string, body []byte, sig string) error {
 	if _, err := ParseVersion(version); err != nil {
 		return fmt.Errorf("the version %q: %w", version, err)
 	}
-	cur, err := ParseVersion(u.Current)
-	if err != nil {
+	if _, err := ParseVersion(u.Current); err != nil {
 		return fmt.Errorf("this build %q is a development build: it takes no update", u.Current)
 	}
+	rel := u.ReleaseName()
+	cur, err := ParseVersion(rel)
+	if err != nil {
+		return fmt.Errorf("this build's release %q: %w", rel, err)
+	}
 	ch := u.channel()
-	offered := version
+	// The offer by its two names (names.go): the release name decides the
+	// channel's kind and the order; the build, whether it is this one.
+	offered, build := version, version
+	var art *Artifact
 	if body != nil {
 		m, err := u.parseOffered(body, sig)
 		if err != nil {
@@ -44,17 +51,26 @@ func (u *Updater) Accepts(version string, body []byte, sig string) error {
 		if _, err := ParseVersion(a.Version); err != nil {
 			return &VerifyError{u.artifact() + "'s version: " + err.Error()}
 		}
-		offered = a.Version
+		if err := ofRelease(m, a, u.artifact()); err != nil {
+			return err
+		}
+		build, art = a.Version, &a
 	}
 	if !Publishes(ch, offered) {
 		return fmt.Errorf("%s is not a build the %s channel publishes", offered, ch)
 	}
+	same := build == u.Current
+	if art != nil {
+		same = u.sameBuild(*art)
+	}
 	av, _ := ParseVersion(offered)
 	switch c := av.Compare(cur); {
-	case c == 0:
+	case same && c > 0:
+		return nil // this build, renamed (an rc's bytes promoted): taken, nothing downloaded
+	case same || c == 0:
 		return fmt.Errorf("%s is this build: nothing to take", offered)
-	case c < 0 && !u.leaving():
-		return fmt.Errorf("%s is older than this %s: a downgrade is refused", offered, u.Current)
+	case c < 0 && !u.leavingAs(rel):
+		return fmt.Errorf("%s is older than this %s: a downgrade is refused", offered, rel)
 	}
 	return nil
 }

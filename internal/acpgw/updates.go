@@ -325,9 +325,12 @@ func installChannel(r Detected, m *Managed, dunHome string) string {
 	if r.Source == SourceManaged && m != nil {
 		return m.channel()
 	}
-	ch := update.BuildChannel(r.Version)
+	// By the release name: the record beside the install, else update.json
+	// (docs/notes/build-once-promote.md).
+	name := update.ReleaseName(r.Path, dunHome, r.Version, "")
+	ch := update.BuildChannel(name)
 	if dunHome != "" {
-		ch = update.ReadChannel(dunHome, r.Version)
+		ch = update.ReadChannel(dunHome, name)
 	}
 	if ch == update.ChannelBeta && !threeChannels(r.Version) {
 		ch = update.ChannelRelease
@@ -707,10 +710,14 @@ func (s *Server) selfStatus(g *gwUpdates, latestOn func(channel string) string) 
 // selfChannel is the channel dun-acp follows: its update.json's, else its
 // build's own.
 func (s *Server) selfChannel() string {
-	if s.Home == "" {
-		return update.BuildChannel(s.Version)
+	name := s.ReleaseName
+	if name == "" {
+		name = s.Version
 	}
-	return update.ChannelOf(s.Home, s.Version)
+	if s.Home == "" {
+		return update.BuildChannel(name)
+	}
+	return update.ChannelOf(s.Home, name)
 }
 
 // lastLogLine is update.log's last line and its time.

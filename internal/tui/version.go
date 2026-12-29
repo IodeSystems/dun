@@ -58,7 +58,7 @@ func versionLines(now time.Time) []string {
 	plat := runtime.GOOS + "/" + runtime.GOARCH
 	var out []string
 	if buildinfo.IsRelease() {
-		out = append(out, fmt.Sprintf("dun %s · release build · %s", buildinfo.Version, plat))
+		out = append(out, fmt.Sprintf("dun %s · release build · %s", buildinfo.Version+buildinfo.Detail(), plat))
 	} else {
 		cur := "dev"
 		if rev := buildRev(); rev != "" {
@@ -119,7 +119,8 @@ func latestLine() string {
 	if err != nil {
 		return "latest: could not look it up — " + textfmt.PlainLine(err.Error())
 	}
-	cur, cerr := update.ParseVersion(buildinfo.Version)
+	// By the release name: a final that ships this rc's bytes is this build.
+	cur, cerr := update.ParseVersion(buildinfo.ReleaseName(dunconfig.DunHome()))
 	lat, lerr := update.ParseVersion(man.Version)
 	switch {
 	case cerr == nil && lerr == nil && lat.Compare(cur) <= 0:
