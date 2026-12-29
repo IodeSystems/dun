@@ -101,3 +101,8 @@
 .phone .yaEdit > .yaMeta { flex: 1; }
 .phone .yaActs button { min-height: 44px; }
 .phone .yaDisc .yaBody { padding: var(--sp-2) var(--sp-1) var(--sp-1); }
+
+/* the asks put to the person that closed, per root (YourAsksView AnsweredFold) */
+.yaAnswered { padding: 0 0 var(--sp-2); }
+.yaFold { margin: var(--sp-1) var(--sp-4); color: var(--faint); font-size: var(--fs-sm); }
+.phone .yaFold { margin: var(--sp-1) var(--sp-3); min-height: 44px; }

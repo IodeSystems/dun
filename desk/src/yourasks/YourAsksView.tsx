@@ -15,8 +15,11 @@
 // open, it says so, and the way to what is done.
 
 import { useState } from "react";
+import { folderName } from "../hosts";
 import * as store from "../store";
-import { usePlans } from "../plans/plans";
+import { answeredByRoot, usePlans, type PlanAsk } from "../plans/plans";
+import { whenText } from "../plans/AskFullView";
+import { loggedNow } from "../recent";
 import { queueOf } from "../plans/waitqueue";
 import { actOn, bySession, clock, dotOf, endOf, headCount, inChat, inView, journalDays, keyOf, listed, marks, matches, metaOf, sessionLabel, useYours, type YourAsk, type YView } from "./yourasks";
 import "./yourasks.css";
@@ -48,6 +51,10 @@ export function YourAsksView({ view, of, kept }: { view: YView; of?: string; kep
   const doneN = scoped.filter((it) => it.archived).length;
   const chatName = of ? sessionLabel(scoped[0] ?? { name: "", workspace: "", open: { agent: "", sessionId: of.split("/").slice(2).join("/"), cwd: "" } }) : "";
   const answered = scoped.filter((it) => !it.archived && it.state === "answered");
+  // The asks put to the person that closed, by root session (docs/asks.md "Closed asks"); a root archived is left out.
+  const archivedRoot = (host: string, root: string) => !!loggedNow()[host]?.find((r) => r.sessionId === root)?.archived;
+  const closedAll = answeredByRoot(plans.closed, [...plans.plans, ...plans.finished], archivedRoot);
+  const closedHere = of ? new Map([...closedAll].filter(([k]) => k === of.split("/")[0] + "\n" + of.split("/").slice(2).join("/"))) : closedAll;
   const archiveAnswered = (items: YourAsk[], of?: string) => {
     for (const host of new Set(items.map((i) => i.host))) void actOn(host, { op: "archive_answered", of }).catch(() => {});
   };
@@ -97,7 +104,7 @@ export function YourAsksView({ view, of, kept }: { view: YView; of?: string; kep
         <Journal items={list.journal} at={list.at} q={q} now={now} onOpen={openOne} />
       ) : (
         <>
-          <OpenList items={list.open} all={all} q={q} now={now} onArchive={archiveAnswered} onOpen={openOne} />
+          <OpenList items={list.open} all={all} q={q} now={now} onArchive={archiveAnswered} onOpen={openOne} closed={closedHere} />
           {view === "all" && <Journal items={list.journal} at={list.at} q={q} now={now} onOpen={openOne} />}
         </>
       )}
@@ -117,10 +124,12 @@ export function YourAsksView({ view, of, kept }: { view: YView; of?: string; kep
   );
 }
 
-function OpenList({ items, all, q, now, onArchive, onOpen }: { items: YourAsk[]; all: YourAsk[]; q: string; now: number; onArchive: (items: YourAsk[], of?: string) => void; onOpen: (it: YourAsk) => void }) {
+function OpenList({ items, all, q, now, onArchive, onOpen, closed }: { items: YourAsk[]; all: YourAsk[]; q: string; now: number; onArchive: (items: YourAsk[], of?: string) => void; onOpen: (it: YourAsk) => void; /** The closed asks put to the person, by group key. */ closed: Map<string, PlanAsk[]> }) {
+  const groups = bySession(items);
+  const alone = [...closed].filter(([k]) => !groups.some((g) => g.key === k));
   return (
     <>
-      {bySession(items).map((g) => {
+      {groups.map((g) => {
         const answered = g.items.filter((it) => !it.archived && it.state === "answered");
         return (
           <section key={g.key} className="yaGroup" aria-label={g.label}>
@@ -150,11 +159,57 @@ function OpenList({ items, all, q, now, onArchive, onOpen }: { items: YourAsk[];
                 </li>
               ))}
             </ul>
+            {closed.get(g.key) && <AnsweredFold asks={closed.get(g.key)!} />}
           </section>
         );
       })}
+      {alone.map(([k, l]) => (
+        <section key={k} className="yaGroup" aria-label={rootLabel(l[0])}>
+          <h3 className="yaSess">{rootLabel(l[0])}</h3>
+          <AnsweredFold asks={l} />
+        </section>
+      ))}
     </>
   );
+}
+
+/** A root's label for its closed asks alone: the asking session's folder and name. */
+const rootLabel = (a: PlanAsk) => [folderName(a.cwd), a.goal].filter(Boolean).join(" · ") || a.sessionId;
+
+/** What closed of what the root's tree asked the person: folded to one line, "Answered N"; open, a row each, newest first, opening the ask's record. */
+function AnsweredFold({ asks }: { asks: PlanAsk[] }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="yaAnswered">
+      <button type="button" className="yaLink yaFold" aria-expanded={open} onClick={() => setOpen(!open)}>
+        Answered {asks.length}
+      </button>
+      {open && (
+        <ul className="yaRows" aria-label="Answered">
+          {asks.map((a) => (
+            <li key={a.host + "\n" + a.id}>
+              <button type="button" className="yaRow was" onClick={() => store.openAskFull(a.host, a.id)}>
+                <span className="yaDot" aria-hidden />
+                <span>
+                  <span className="yaWords">{a.question || a.use}</span>
+                  <span className="yaMeta">{[a.step && "step " + a.step, whenText(a.answer?.at || a.edits?.at(-1)?.at || a.at || "")].filter(Boolean).join(" · ")}</span>
+                </span>
+                <span className="yaRes">{closedWords(a)}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+/** A closed ask's row's right side: the answer's words, else how it closed. */
+function closedWords(a: PlanAsk): string {
+  if (a.status === "answered") return (a.answer?.words ?? "answered").replace(/^step [^:]+: /, "");
+  if (a.status === "withdrawn") return "withdrawn";
+  if (a.status === "decided") return "decided for you" + (a.account ? ": " + a.account : "");
+  return "closed with no answer";
 }
 
 function Journal({ items, at, q, now, onOpen }: { items: YourAsk[]; at: (it: YourAsk) => string | undefined; q: string; now: number; onOpen: (it: YourAsk) => void }) {

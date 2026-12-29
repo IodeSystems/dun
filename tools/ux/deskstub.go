@@ -139,7 +139,8 @@ func deskReply(req chatRequest) (reply, call, args string, ok bool) {
 		return deskReady, "", "", true
 	case role == "user" && strings.Contains(low, "the discussion is over"):
 		return deskReport, "", "", true
-	case role == "user" && strings.Contains(low, "discussion of your step") && strings.Contains(low, "ended"):
+	case role == "user" && strings.Contains(low, " finished: ") && strings.Contains(low, strings.ToLower(deskReport)):
+		// The discussion's report, as dund delivers it to its parent: "<child> finished: <report>" (dund briefchild.go settleText).
 		return deskNoted, "", "", true
 	case role == "user" && (strings.Contains(low, "[plan ask]") || strings.HasPrefix(low, "[dun] step") && strings.Contains(low, " by you")):
 		// dund's notice of the resolution: "[dun] step 1 (…) answered by

@@ -14805,3 +14805,49 @@ TUI's dumps and a long home's dund and mcp sockets were the same class.
   TUI's dumps have no reader in another process: no old path.
 - **Not changed:** dunhome's test home (`<temp>/dun-test-home-<pid>`, a
   test binary's only); MkdirTemp dirs (exclusive and random already).
+
+## Closed asks are kept and discussed; an ask in full is one column (Carl 2026-12-29)
+
+Carl, at step 18: "no way to approve, and the UI is pretty bad with the
+discuss on a sidebar"; "'This ask is answered or cancelled.' is also
+stupid, we should be able to see past asks and their answers"; "we
+should still be able to discuss with it in case there was a problem or a
+mitigation/change"; "each node gets its own agent". The missing bar was a
+bug: AskFullView had no key, so the last ask's "said" closed the next one
+(fixed alone first). Decided (docs/asks.md "Closed asks"):
+
+- **One record, the ask store.** An answered ask goes to plan-asks.json
+  `closed` with `status: answered` and `answer` (by, at, words, choice,
+  note, rejected), beside withdrawn, dropped and decided ones. Any ask on
+  a step is kept, not only proposals. No second store; `decided` stays
+  the proposals' status record.
+- **What happened after is read, not stored.** The listing adds
+  `outcome` from the step now: status and account.
+- **Kept until the session is deleted**, no cut by age, at most 2000 a
+  host. The desk hides those of an archived root; dund does not know
+  archives, and unarchiving lists them again.
+- **The existing route.** GET /plans `closed` carries them; an older host
+  sends none with an answer, and the desk says nothing about it.
+- **Discuss is the node's own child, open or closed.** The full view's
+  attach-the-asking-session path is gone: one way for asks and reviews
+  (Discussion.tsx). A closed ask's key is `closed:<step>`, one per node;
+  its brief has the answer and the outcome; it changes nothing of the
+  plan: revise, withdraw, interpret and propose are refused, naming
+  `dunctl msg <parent>`, and the parent edits the step or proposes again
+  (one dot).
+- **One column on both sizes.** Head and question over the page's
+  scroll, document, folded context (none when it adds nothing to the
+  head), the discussion below the document, the bar at the bottom. A
+  closed ask has no bar: its record is the first section under the
+  question, Discuss on its right. ArtifactView and its tabs and composer
+  went.
+- **The discussion grows from its content**, on the page's background:
+  no fixed height, no fill. The head stays over the scroll rather than
+  scrolling the new message into view: on a 900px window a reply would
+  push the question out otherwise; the page follows the discussion's end
+  unless the person scrolled up.
+- **Quote by selection, phone and desktop.** Words selected in the
+  document show "Quote “…”" over the bar; it opens the discussion and
+  puts them in its composer as a "> " quote. It replaces the phone's
+  tap-a-passage into the asking session's chat, which went with that
+  chat; the passage anchor (file, revision, lines) is not sent.

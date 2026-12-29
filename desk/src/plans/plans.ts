@@ -244,8 +244,12 @@ export interface PlanAsk extends PlanSession {
   version?: number;
   /** Its revisions, in order (plansvc revise.go). */
   edits?: ProposalEdit[];
-  /** A closed ask (the listing's closed): a proposal taken back, or a question its agent closed, decided for the person; shown on its step, never waiting on the person. */
-  status?: "withdrawn" | "dropped" | "decided";
+  /** A closed ask (the listing's closed; docs/asks.md "Closed asks"): answered, a proposal taken back, an ask whose step was dropped, or a question its agent closed, decided for the person; shown on its step and in Your asks' Answered, never waiting on the person. */
+  status?: "answered" | "withdrawn" | "dropped" | "decided";
+  /** An answered ask's answer as its host recorded it. */
+  answer?: AskAnswer;
+  /** A closed ask's step now: what happened after. */
+  outcome?: { status: string; account?: string };
   /** A decided question's decision: the account its agent closed the step with. */
   account?: string;
   /** A clarify ask's whose call it is ("you", "requester", a name) and why, in one line. */
@@ -361,6 +365,18 @@ export interface ArtifactView {
   text?: string;
   /** A text's MIME type (proto.Artifact mime): how it shows (artifact/kind.ts). None from an engine before it. */
   mime?: string;
+}
+
+/** A closed ask's answer (proto.AskAnswer): who ("" the person, else the session it waited on), when, the words its owner was told, what was picked or written. */
+export interface AskAnswer {
+  by: string;
+  at: string;
+  words: string;
+  choice?: string;
+  pick?: number;
+  note?: string;
+  ask?: string;
+  rejected: boolean;
 }
 
 /** An answer as POST /plans/answer takes it. */
@@ -606,7 +622,12 @@ export function toAsk(host: string, r: any): PlanAsk | undefined {
   if (typeof r.version === "number" && r.version > 0) a.version = r.version;
   const edits = (Array.isArray(r.edits) ? r.edits : []).map(toEdit).filter((e: ProposalEdit | undefined): e is ProposalEdit => !!e);
   if (edits.length > 0) a.edits = edits;
-  if (r.status === "withdrawn" || r.status === "dropped" || r.status === "decided") a.status = r.status;
+  if (r.status === "answered" || r.status === "withdrawn" || r.status === "dropped" || r.status === "decided") a.status = r.status;
+  if (r.answer && typeof r.answer === "object" && str(r.answer.words)) {
+    const x = r.answer;
+    a.answer = { by: str(x.by) ?? "", at: str(x.at) ?? "", words: x.words, choice: str(x.choice), note: str(x.note), ask: str(x.ask), rejected: x.rejected === true, ...(typeof x.pick === "number" ? { pick: x.pick } : {}) };
+  }
+  if (r.outcome && typeof r.outcome === "object" && str(r.outcome.status)) a.outcome = { status: r.outcome.status, account: str(r.outcome.account) };
   if (str(r.account)) a.account = r.account;
   const arts = (Array.isArray(r.artifacts) ? r.artifacts : []).filter((x: any) => x && (str(x.link) || typeof x.text === "string"));
   if (arts.length > 0) {
@@ -1171,11 +1192,12 @@ setPlanTitle((host, session) => {
 });
 
 /** For tests: host's plans and asks, as a /plans answer would set them. */
-export function setPlansForTest(host: string, j: { plans?: unknown[]; asks?: unknown[]; askSteps?: unknown[]; finished?: unknown[] }) {
+export function setPlansForTest(host: string, j: { plans?: unknown[]; asks?: unknown[]; askSteps?: unknown[]; finished?: unknown[]; closed?: unknown[] }) {
   plans = { ...plans, [host]: (j.plans ?? []).map((x) => toPlan(host, x)).filter((x): x is Plan => !!x) };
   finished = { ...finished, [host]: (j.finished ?? []).map((x) => toPlan(host, x)).filter((x): x is Plan => !!x).map((x) => ({ ...x, finished: true })) };
   asks = { ...asks, [host]: (j.asks ?? []).map((x) => toAsk(host, x)).filter((x): x is PlanAsk => !!x) };
   askSteps = { ...askSteps, [host]: (j.askSteps ?? []).map((x) => toAskStep(host, x)).filter((x): x is AskStepItem => !!x) };
+  closed = { ...closed, [host]: (j.closed ?? []).map((x) => toAsk(host, x)).filter((x): x is PlanAsk => !!x && !!x.status) };
   fetched = { ...fetched, [host]: Date.now() };
   emit();
 }
@@ -1192,4 +1214,40 @@ export function resetPlansForTest() {
   reading = {};
   again = {};
   emit();
+}
+
+/** The root session of an ask's session: up its plans' spawners ("you" and "" end it) and a sub-agent's "<parent>.<n>", to the top (docs/product.md: asks are tied to root sessions). */
+export function rootOfAsk(a: Pick<PlanAsk, "host" | "session" | "spawnedBy">, plans: Pick<Plan, "host" | "session" | "spawnedBy">[]): string {
+  let id = a.session;
+  const seen = new Set<string>();
+  for (;;) {
+    if (seen.has(id)) return id;
+    seen.add(id);
+    const sub = /^([^.#]+)\.([1-9]\d*)$/.exec(id);
+    if (sub) {
+      id = sub[1];
+      continue;
+    }
+    const by = plans.find((p) => p.host === a.host && p.session === id)?.spawnedBy ?? (id === a.session ? a.spawnedBy : "");
+    if (!by || by === "you" || by === id) return id;
+    id = by;
+  }
+}
+
+/** When a closed ask closed, as near as its record says: its answer's time, its last edit's, else when it was asked. */
+export function closedAt(a: PlanAsk): string {
+  return a.answer?.at || a.edits?.at(-1)?.at || a.at || "";
+}
+
+/** The closed asks by root session (host and root, as Your asks keys its groups), newest first in each; a root archived (hidden) is left out. */
+export function answeredByRoot(closed: PlanAsk[], plans: Pick<Plan, "host" | "session" | "spawnedBy">[], hidden: (host: string, root: string) => boolean = () => false): Map<string, PlanAsk[]> {
+  const out = new Map<string, PlanAsk[]>();
+  for (const a of closed) {
+    const root = rootOfAsk(a, plans);
+    if (hidden(a.host, root)) continue;
+    const k = a.host + "\n" + root;
+    out.set(k, [...(out.get(k) ?? []), a]);
+  }
+  for (const l of out.values()) l.sort((x, y) => closedAt(y).localeCompare(closedAt(x)));
+  return out;
 }

@@ -43,6 +43,9 @@ func (h *Harness) correctable(step string) (string, string, error) {
 	if step == "" {
 		return "", "", errors.New("name the proposal's step (dunctl plan show lists it)")
 	}
+	if spawner, k := h.subjectParts(); closedOf(k) != "" { // a closed ask's: it tells its parent (docs/asks.md "Closed asks")
+		return "", "", errClosedDiscussion(closedOf(k), sessionAddress(spawner))
+	}
 	if h.discussKey() != "" {
 		return "", "", errors.New("a discussion of this item cannot revise or withdraw a proposal: say what should change; your parent does it")
 	}

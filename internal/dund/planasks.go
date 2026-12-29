@@ -197,7 +197,10 @@ func (s *Service) planList(principal string, read func(*session) planRead) proto
 	}
 	l := plansvc.Listing(src)
 	for _, r := range s.asks.Closed() {
-		if r.Owner == principal && plans[r.Session] != nil {
+		if p := plans[r.Session]; r.Owner == principal && p != nil {
+			if p.ok {
+				r.Outcome = plansvc.Outcome(r.StepAsk, &p.g) // what happened after: its step now
+			}
 			l.Closed = append(l.Closed, r.StepAsk)
 		}
 	}

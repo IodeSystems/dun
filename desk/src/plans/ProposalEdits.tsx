@@ -33,8 +33,9 @@ export function editHead(e: ProposalEdit, now?: Date): string {
 
 const WHO: Record<string, string> = { agent: "its agent", discussion: "its discussion", parent: "the parent agent", person: "you" };
 
-/** A closed ask in one line: "Withdrawn by you: the team does not need it", "Dropped with its step", "Decided: cards on wide screens" (a question its agent closed, decided for the person). */
-export function closedLine(a: { status?: string; edits?: ProposalEdit[]; account?: string }): string {
+/** A closed ask in one line: "Answered: you approved proposal pa80 (…)", "Withdrawn by you: the team does not need it", "Dropped with its step", "Decided: cards on wide screens" (a question its agent closed, decided for the person). */
+export function closedLine(a: { status?: string; edits?: ProposalEdit[]; account?: string; answer?: { words: string } }): string {
+  if (a.status === "answered") return "Answered: " + (a.answer?.words ?? "").replace(/^step [^:]+: /, ""); // docs/asks.md "Closed asks"
   if (a.status === "decided") return `Decided: ${a.account || "closed with no account"}`;
   const w = [...(a.edits ?? [])].reverse().find((e) => e.kind === "withdrawn");
   if (a.status === "withdrawn" || w) return `Withdrawn by ${WHO[w?.by ?? ""] ?? (w?.by || "its agent")}${w?.reason ? ": " + w.reason : ""}`;

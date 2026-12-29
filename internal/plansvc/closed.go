@@ -14,18 +14,47 @@ import (
 	"github.com/iodesystems/dun/proto"
 )
 
-// Closed proposals (docs/decisions.md "Correcting a proposal: revise,
-// withdraw, versions", decision 3: kept, not erased). A proposal withdrawn,
-// or whose step was dropped while it waited, leaves the open asks but is
-// kept as it was, with its edits and its Status, so a surface still shows
-// it on its step ("Withdrawn by you: …") with its discussion. Nothing of it
-// waits on the person: a listing gives it apart (proto.PlanListing.Closed).
+// Closed asks (docs/asks.md "Closed asks: kept, shown, discussed";
+// docs/decisions.md "Correcting a proposal: revise, withdraw, versions",
+// decision 3: kept, not erased). An ask answered (Answered: its Answer), a
+// proposal withdrawn, an ask whose step was dropped while it waited, or a
+// question decided for the person leaves the open asks but is kept as it
+// was shown, with its edits and its Status, so a surface still shows it
+// on its step with its answer and its discussion. Nothing of it waits on
+// the person: a listing gives it apart (proto.PlanListing.Closed). Kept
+// until its session is deleted (DropSession), at most closedMax.
 
-// closeLocked keeps r closed with status, unless it is no proposal. A
-// proposal closed before under the same id is replaced. Called with a.mu
+// closedMax is how many closed asks a host keeps; the oldest go first.
+const closedMax = 2000
+
+// answeredLocked keeps r closed as answered by ans. Called with a.mu
 // held; the caller saves.
+func (a *Asks) answeredLocked(r Rec, ans proto.AskAnswer) {
+	if r.Step == "" || r.Budget {
+		return
+	}
+	r.Status, r.Answer = proto.AskAnswered, &ans
+	a.closed = slices.DeleteFunc(a.closed, func(x Rec) bool { return x.ID == r.ID })
+	a.closed = append(a.closed, r)
+}
+
+// Outcome is closed ask r's step in g now (nil: no plan, or no such step).
+func Outcome(r proto.StepAsk, g *taskgraph.Graph) *proto.AskOutcome {
+	if g == nil || r.Step == "" {
+		return nil
+	}
+	n := g.Get(r.Step)
+	if n == nil {
+		return nil
+	}
+	return &proto.AskOutcome{Status: string(n.Status), Account: strings.TrimSpace(n.Account)}
+}
+
+// closeLocked keeps r closed with status, unless it is on no step or is
+// a budget ask (its plan's, not a step's). An ask closed before under the
+// same id is replaced. Called with a.mu held; the caller saves.
 func (a *Asks) closeLocked(r Rec, status string) {
-	if len(r.Artifacts) == 0 || r.Step == "" {
+	if r.Step == "" || r.Budget {
 		return
 	}
 	r.Status = status
@@ -76,9 +105,12 @@ func (a *Asks) Prune(view func(Rec) PlanView) bool {
 		if StillOpen(r, v) {
 			return false
 		}
-		if acc, ok := DecidedFor(r, v); ok {
+		switch acc, ok := DecidedFor(r, v); {
+		case ok:
 			a.decidedLocked(r, acc)
-		} else {
+		case answerIn(r, v) != "": // answered on another path (the step's body has it): kept answered, with those words
+			a.answeredLocked(r, proto.AskAnswer{At: time.Now().UTC().Format(time.RFC3339), Words: answerIn(r, v)})
+		default:
 			a.closeLocked(r, proto.ProposalDropped)
 		}
 		return true
@@ -88,6 +120,23 @@ func (a *Asks) Prune(view func(Rec) PlanView) bool {
 	}
 	a.saveLocked()
 	return true
+}
+
+// answerIn is the answer paragraph on ask r's step in v's plan, "" none.
+func answerIn(r Rec, v PlanView) string {
+	if r.Step == "" || v.Graph == nil {
+		return ""
+	}
+	n := v.Graph.Get(r.Step)
+	if n == nil {
+		return ""
+	}
+	for _, p := range strings.Split(n.Details, "\n\n") {
+		if strings.HasPrefix(p, planfile.AnswerPrefix) && !strings.Contains(p, "): skipped") {
+			return strings.TrimSpace(p)
+		}
+	}
+	return ""
 }
 
 // decidedLocked keeps question r closed as decided for the person, with
@@ -101,21 +150,12 @@ func (a *Asks) decidedLocked(r Rec, account string) {
 	a.closed = append(a.closed, r)
 }
 
-// Closed is every closed ask (a proposal taken back, a question decided
-// for the person), oldest first.
+// Closed is every closed ask (answered, a proposal taken back, a step
+// dropped, a question decided for the person), oldest first.
 func (a *Asks) Closed() []Rec {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	return slices.Clone(a.closed)
-}
-
-// closedAt is when r was closed, as near as is kept: its last edit's
-// time, else its own.
-func closedAt(r Rec) string {
-	if n := len(r.Edits); n > 0 && r.Edits[n-1].At != "" {
-		return r.Edits[n-1].At
-	}
-	return r.At
 }
 
 // StepOf is the step of session's proposal ref, when ref is a proposal's

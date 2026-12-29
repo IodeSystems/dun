@@ -18,7 +18,7 @@ import { useLiving, watchOf } from "./living";
 import { PlanArtifacts, StepWatch } from "./Living";
 import { useModels } from "../model/store";
 import { planInModel } from "../model/asks";
-import { askMissing, asksOf, MARK_GLYPH, markOf, planName, runText, spendText, stateOf, usePlans, stepWorker, xLabel, xWaiting, type Plan, type PlanAsk, type PlanSession } from "./plans";
+import { askMissing, asksOf, plansNow, MARK_GLYPH, markOf, planName, runText, spendText, stateOf, usePlans, stepWorker, xLabel, xWaiting, type Plan, type PlanAsk, type PlanSession } from "./plans";
 import "./plans.css";
 import { YourAsksView } from "../yourasks/YourAsksView";
 import { AskItemView } from "../yourasks/AskItemView";
@@ -176,6 +176,9 @@ export function stepOpens(
   const ask = s.id ? asks.find((a) => a.host === p.host && a.session === p.session && a.step === s.id && !a.status) : undefined;
   if (ask) return { open: () => store.openAskFull(p.host, ask.id), tip: "waits on you: open it to answer" };
   const w = stepWorker(p, s, subs);
+  // A step whose ask closed, worked by no one else: that ask, its answer and what happened after (docs/asks.md "Closed asks").
+  const was = s.id && s.status !== "doing" ? plansNow().closed.findLast((a) => a.host === p.host && a.session === p.session && a.step === s.id) : undefined;
+  if (was && w === p.session) return { open: () => store.openAskFull(p.host, was.id), tip: "you were asked: open it to see the answer" };
   const how = () => (store.get().phone ? "tab" : "new");
   const ran = s.status === "doing" || s.status === "done" || s.status === "dropped";
   if (w !== p.session && ran) {

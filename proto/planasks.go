@@ -115,7 +115,30 @@ const (
 	// account the decision, kept in the decision log and reversible by
 	// replying in its chat (docs/product.md "What waits on the person").
 	AskDecided = "decided"
+	// AskAnswered: an ask the person (or the session it waited on)
+	// answered, kept closed with its Answer (docs/asks.md "Closed asks").
+	AskAnswered = "answered"
 )
+
+// AskAnswer is a closed ask's answer, as its host recorded it: who, when,
+// the words its owner was told, and what was picked or written.
+type AskAnswer struct {
+	By       string `json:"by,omitempty"` // "" the person; else the session it waited on, by name
+	At       string `json:"at"`           // RFC3339, UTC
+	Words    string `json:"words"`        // "step 18: you approved proposal pa80 (…)"
+	Choice   string `json:"choice,omitempty"`
+	Pick     *int   `json:"pick,omitempty"`
+	Note     string `json:"note,omitempty"`
+	Ask      string `json:"ask,omitempty"` // a clarify's route: whom the person wanted asked
+	Rejected bool   `json:"rejected,omitempty"`
+}
+
+// AskOutcome is what happened after a closed ask: its step as the plan has
+// it now, its status and the account its owner closed it with.
+type AskOutcome struct {
+	Status  string `json:"status"`
+	Account string `json:"account,omitempty"`
+}
 
 // ProposalEdit is one change to a pending proposal, as the desk shows it
 // in the item's chat (a row: "revised v1 → v2: title old → new") and as
@@ -352,6 +375,10 @@ type StepAsk struct {
 	// Account is an AskDecided ask's decision: the account its asker
 	// closed the step with, the call made for the person.
 	Account string `json:"account,omitempty"`
+	// Answer is an AskAnswered ask's answer; Outcome its step now, added
+	// by a listing (never stored).
+	Answer  *AskAnswer  `json:"answer,omitempty"`
+	Outcome *AskOutcome `json:"outcome,omitempty"`
 	// Interpreted is what the proposal's own chat took the person's words
 	// about it to mean, each citing their message (Interpretation).
 	Interpreted []Interpretation `json:"interpreted,omitempty"`
@@ -395,10 +422,11 @@ type PlanList struct{}
 type PlanListing struct {
 	Plans []OpenPlan `json:"plans"`
 	Asks  []StepAsk  `json:"asks"`
-	// Closed are proposals taken back, each with its Status (withdrawn, or
-	// dropped with its step): kept apart from Asks, since nothing of them
-	// waits on the person, so a surface can show one on its step with its
-	// edits and discussion (docs/decisions.md "Correcting a proposal").
+	// Closed are the asks that closed, each with its Status (answered,
+	// withdrawn, dropped with its step, decided) and its Outcome: kept
+	// apart from Asks, since nothing of them waits on the person, so a
+	// surface can show one on its step with its answer, edits and
+	// discussion (docs/asks.md "Closed asks").
 	Closed []StepAsk `json:"closed,omitempty"`
 	// Finished are the plans every step of which is closed (done or
 	// dropped), newest first, the most recent MaxFinishedPlans: kept apart

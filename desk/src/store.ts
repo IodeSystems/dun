@@ -2090,7 +2090,7 @@ export function openPlans(view: PlansView, how: wm.How = "new", back = false) {
   set((st) => ({ wins: { ...st.wins, [PLANS_WIN]: w }, layout: placed(st, PLANS_WIN, how) }));
 }
 
-/** One ask full screen (plans/AskFullView.tsx): its document beside the discussion with its fork; the Plans window, zoomed. */
+/** One ask full screen (plans/AskFullView.tsx): one column, its document, then its own discussion once asked for, the answer at the bottom; the Plans window, zoomed. */
 export function openAskFull(host: string, ask: string) {
   openPlans({ host, ask }, "new");
   if (!state.phone) layout((l) => wm.lendZoom(l, PLANS_WIN)); // the phone's window is the whole screen already
@@ -2102,7 +2102,7 @@ export function openAskFull(host: string, ask: string) {
  * beside the window it was opened from, its discussion left where it was;
  * its tile's pop-out takes it to its own browser window. n is the
  * proposal's artifact, -1 the ask's document. The phone has no room
- * beside: the ask in full, whose Artifact and Chat tabs switch between them.
+ * beside: the ask in full, one column.
  */
 export function openArtifact(host: string, ask: string, n: number, name: string) {
   if (state.phone) return openAskFull(host, ask);

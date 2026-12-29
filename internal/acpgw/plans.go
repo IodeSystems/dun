@@ -170,6 +170,10 @@ type askRow struct {
 	// asker: Account is the decision).
 	Status  string `json:"status,omitempty"`
 	Account string `json:"account,omitempty"`
+	// Answer and Outcome are a closed ask's: its answer as recorded, and
+	// its step now (docs/asks.md "Closed asks").
+	Answer  *proto.AskAnswer  `json:"answer,omitempty"`
+	Outcome *proto.AskOutcome `json:"outcome,omitempty"`
 	// Live is a live ask's request (liveasks.go): an agent's
 	// session/request_permission or elicitation/create, held open now.
 	Live *liveRow `json:"live,omitempty"`
@@ -357,7 +361,7 @@ func (s *Server) servePlans(w http.ResponseWriter, r *http.Request) {
 		row := askRow{ID: a.ID, Session: a.Session, Step: a.Step, StepTitle: a.StepTitle, Goal: a.Goal, Kind: a.Kind,
 			Question: a.Question, Recommend: a.Recommend, Doc: a.Doc, DocText: a.DocText, DocFormat: a.DocFormat, Picks: a.Picks, At: a.At,
 			Why: a.Why, Budget: a.Budget, Decides: a.Decides, DecidesWhy: a.DecidesWhy, InReplyTo: a.InReplyTo,
-			Brief: a.Brief, Owner: ownerRowOf(a.Owner), Version: a.Version, Edits: a.Edits, Status: a.Status, Account: a.Account,
+			Brief: a.Brief, Owner: ownerRowOf(a.Owner), Version: a.Version, Edits: a.Edits, Status: a.Status, Account: a.Account, Answer: a.Answer, Outcome: a.Outcome,
 			To: a.To, ToName: a.ToName, ToWhy: a.ToWhy}
 		for _, o := range a.Options {
 			row.Options = append(row.Options, askOptionRow{Label: o.Label, Detail: o.Detail})

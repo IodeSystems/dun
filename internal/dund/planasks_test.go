@@ -100,11 +100,17 @@ func TestPlanAsk_KeptListedAnswered(t *testing.T) {
 	if _, err := svc.PlanAnswer(alice, proto.PlanAnswer{ID: id, Choice: "B"}); !errors.Is(err, errNoAsk) {
 		t.Fatalf("answered twice: %v", err)
 	}
+	// Kept closed, answered, with what happened after: its step now (docs/asks.md "Closed asks").
+	if l := svc.PlanList(alice); len(l.Closed) != 1 || l.Closed[0].ID != id || l.Closed[0].Status != proto.AskAnswered || l.Closed[0].Answer == nil ||
+		l.Closed[0].Answer.Words != got.Sent || l.Closed[0].Answer.Choice != "B" || l.Closed[0].Outcome == nil || l.Closed[0].Outcome.Status != "blocked" {
+		t.Fatalf("the answered ask: %+v", l.Closed)
+	}
 
-	// The step moves on without an answer: the ask is gone.
+	// The step moves on without an answer: the ask is gone, kept closed with no answer.
 	id2 := askOn(t, svc, from, answerAsk)
 	writePlan(t, ws, a1, "doing")
-	if l := svc.PlanList(alice); len(l.Asks) != 0 || l.Plans[0].Asks != 0 {
+	if l := svc.PlanList(alice); len(l.Asks) != 0 || l.Plans[0].Asks != 0 || len(l.Closed) != 2 || l.Closed[1].ID != id2 || l.Closed[1].Status != proto.ProposalDropped ||
+		l.Closed[1].Outcome == nil || l.Closed[1].Outcome.Status != "doing" {
 		t.Fatalf("after the step moved on: %+v", l)
 	}
 	if _, err := svc.PlanAnswer(alice, proto.PlanAnswer{ID: id2, Choice: "A"}); !errors.Is(err, errNoAsk) {

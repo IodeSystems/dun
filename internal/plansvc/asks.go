@@ -151,7 +151,9 @@ func OpenAsks(st State, dir string) *Asks {
 func (a *Asks) saveLocked() {
 	cut := time.Now().Add(-decidedKeep).UTC().Format(time.RFC3339)
 	a.decided = slices.DeleteFunc(a.decided, func(d ProposalDecision) bool { return d.At < cut })
-	a.closed = slices.DeleteFunc(a.closed, func(r Rec) bool { return closedAt(r) < cut })
+	if n := len(a.closed) - closedMax; n > 0 { // closed asks go with their session (DropSession); past the cap, the oldest
+		a.closed = slices.Delete(a.closed, 0, n)
+	}
 	b, err := json.MarshalIndent(askFile{Next: a.next, Asks: a.asks, Decided: a.decided, Closed: a.closed}, "", "  ")
 	if err == nil {
 		err = a.st.WriteState(AsksState, b)
@@ -734,6 +736,11 @@ func (a *Asks) answer(principal string, r Rec, p proto.PlanAnswer, to AnswerTo, 
 	if strings.TrimSpace(r.Step) != "" {
 		sent = "step " + r.Step + ": " + what
 	}
+	a.mu.Lock()
+	a.answeredLocked(r, proto.AskAnswer{By: to.By, At: time.Now().UTC().Format(time.RFC3339), Words: sent,
+		Choice: strings.TrimSpace(p.Choice), Pick: p.Pick, Note: strings.TrimSpace(p.Note), Ask: strings.TrimSpace(p.Ask), Rejected: Rejected(p)})
+	a.saveLocked()
+	a.mu.Unlock()
 	return proto.PlanAnswered{Sent: sent}, nil
 }
 

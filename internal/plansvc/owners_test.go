@@ -426,10 +426,11 @@ func TestAsks_PruneKeepsAQuestionItsAgentClosedAsDecided(t *testing.T) {
 	if r := byID[q.ID]; r.Status != proto.AskDecided || r.Account != "cards on wide screens, a list on narrow ones" || r.Question != "cards or a list?" {
 		t.Fatalf("the question its agent closed is decided for the person, with the account: %+v", r)
 	}
-	for _, id := range []string{answered.ID, dropped.ID} {
-		if r, ok := byID[id]; ok {
-			t.Fatalf("not decided for the person: %+v", r)
-		}
+	if r := byID[answered.ID]; r.Status != proto.AskAnswered || r.Answer == nil || !strings.Contains(r.Answer.Words, "you answered: 8080") {
+		t.Fatalf("the question the person answered is kept answered, with the step's words: %+v", r)
+	}
+	if r := byID[dropped.ID]; r.Status != proto.ProposalDropped {
+		t.Fatalf("the question whose step was dropped is kept dropped: %+v", r)
 	}
 	if r := byID[prop.ID]; r.Status == proto.AskDecided {
 		t.Fatalf("a proposal's approval is the person's alone, never decided by its agent: %+v", r)
@@ -495,6 +496,43 @@ func TestAsks_Answer(t *testing.T) {
 	// A second answer, from another surface, finds it gone.
 	if _, err := a.Answer("alice", r, proto.PlanAnswer{ID: k.ID, Approve: &yes}, AnswerTo{Writer: fail}); !errors.Is(err, ErrNoAsk) {
 		t.Fatalf("answered twice: %v", err)
+	}
+}
+
+// An answered ask is kept closed with its answer (docs/asks.md "Closed
+// asks"): as it was shown, who answered, the words, the pick; across a
+// restart, with no cut by age; its outcome is its step now; it goes with
+// its session.
+func TestAsks_AnsweredKeptClosed(t *testing.T) {
+	dir := t.TempDir()
+	a := OpenAsks(DirState(dir), dir)
+	k := a.Put("alice", proto.StepAsk{Session: "s1", Step: "18", Kind: proto.AskChoose, Question: "push the branch?",
+		Options: []proto.StepAskOption{{Label: "push"}, {Label: "wait"}}, At: "2026-01-01T00:00:00Z"})
+	r, _ := a.Get("alice", k.ID)
+	ok := writerFunc(func(string, ...proto.Command) error { return nil })
+	got, err := a.Answer("alice", r, proto.PlanAnswer{ID: k.ID, Choice: "push", Note: "after CI"}, AnswerTo{Writer: ok})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cl := OpenAsks(DirState(dir), dir).Closed()
+	if len(cl) != 1 {
+		t.Fatalf("closed: %+v", cl)
+	}
+	c := cl[0]
+	if c.ID != k.ID || c.Status != proto.AskAnswered || c.Question != "push the branch?" || len(c.Options) != 2 || c.Answer == nil ||
+		c.Answer.Words != got.Sent || c.Answer.Choice != "push" || c.Answer.Note != "after CI" || c.Answer.By != "" || c.Answer.At == "" || c.Answer.Rejected {
+		t.Fatalf("the record: %+v %+v", c, c.Answer)
+	}
+	g := taskgraph.Graph{Nodes: []*taskgraph.Node{{ID: "18", Status: taskgraph.Dropped, Account: "push failed: rejected, non-fast-forward"}}}
+	if o := Outcome(c.StepAsk, &g); o == nil || o.Status != "dropped" || o.Account != "push failed: rejected, non-fast-forward" {
+		t.Fatalf("outcome: %+v", o)
+	}
+	if o := Outcome(c.StepAsk, nil); o != nil {
+		t.Fatalf("no plan, no outcome: %+v", o)
+	}
+	a.DropSession("s1")
+	if cl := a.Closed(); len(cl) != 0 {
+		t.Fatalf("a deleted session's closed asks go with it: %+v", cl)
 	}
 }
 

@@ -2461,33 +2461,28 @@ across hosts as it does sessions.
   clarify ask shows its readings (each with what it would do), the
   recommendation, whose call it is and why, and the routes: a reading or
   "Other…", "Ask <the requester>", "Ask someone else…".
-- **An ask in full** (`desk/src/plans/AskFullView.tsx`): the document on
-  one side, the chat of the session that asked on the other, the step's
-  context under the document (goal, step, done when, the owner's why,
-  the body, what it needs and what waits on it, its files and report),
-  the answer bar at the bottom, the primary action on the right. The view
-  re-reads `/plans` while open.
-  After the answer the bar says the ask is closed; the chat stays.
-  Opening it loads nothing: the session's chat is loaded at Discuss (or
-  on the phone, Chat or the first message). The chat is part of the view
-  (SessionTile's discussion mode: no plan line, no composer's bar, no
-  card of the ask again).
-- **On a phone** (Carl 2026-12-17, his mockup's D): two tabs, Artifact
-  (the landing view) and Chat. Artifact is the question, the document,
-  the context as one closed "Context" line, and pinned at its foot the
-  one row of actions and the composer, the one both tabs share (a draft
-  survives the switch; each tab keeps its scroll). Chat is the asking
-  session's. A tap on a passage quotes it into the composer; Send goes to
-  Chat with the passage quoted
-  and its anchor in the message's `_meta "dun/anchor"` (`{file, rev,
-  lines: [from, to]}`), and the keyboard goes. The quoted passage keeps a
-  quiet marker, outdated once a later revision changed those lines. No
-  sheet or dialog opens over an ask.
+- **An ask in full** (`desk/src/plans/AskFullView.tsx`; Carl 2026-12-29,
+  docs/ux-desk.md "An ask in full"): one column, the same on a phone and
+  a desktop. The ask's head and question, over the page's scroll (in view as
+  it scrolls); the document or proposal; the meeting's items for an
+  intake list (F19); the step's context folded to one line that names
+  what it holds ("› Context: why · main.go"), shown only when it says
+  more than the head; the node's own discussion
+  once the person presses Discuss, grown from its content, the page
+  following its end unless the person scrolled up; the answer bar at the
+  bottom, Reject left, the primary action right, Discuss a plain action
+  in it. Words selected in the document show "Quote “…”" over the bar:
+  it opens the discussion with the words quoted in its composer. The view re-reads `/plans` while
+  open. Discuss opens the step's discussion child (Discussion.tsx,
+  docs/asks.md "Closed asks"), never the asking session's chat. A closed
+  ask has no bar: its record is the first section under the question
+  (who, when, the words, what happened after), Discuss on its right; an ask with no record says "No
+  record of this ask". No tabs, no composer of its own, no sheet or
+  dialog over an ask.
 - **Parts**, so the view can serve another artifact later:
   `artifact/DocumentPane` (a document: markdown, text or an image set,
   with revisions, the revised mark and the diff), `artifact/ChatPane` (a
-  session's chat by key), `artifact/ArtifactView` (the layout), and
-  `plans/AskAnswerBar` on top; `plans/AskCard` is the card every list
+  session's chat by key), and `plans/AskAnswerBar` on top; `plans/AskCard` is the card every list
   and chat shows.
 
 ### Watches and artifacts in the desk
@@ -2581,8 +2576,8 @@ across hosts as it does sessions.
   60dvh. `.md` is rendered (raw HTML stays text), `.svg` is an `<img>` of
   a data: URL. Each has Source (the text as it is) and back: Page, or
   Image. Any other type is the text as it is. Changed and the
-  version before stay the source's. On a phone there is no room beside: the ask in full, whose
-  Artifact and Chat tabs switch between the two. A proposal is an ask like any other (the one card, the
+  version before stay the source's. On a phone there is no room beside: the ask in full, one
+  column. A proposal is an ask like any other (the one card, the
   one route, `POST /plans/answer`); its row has `artifacts` (`label`,
   `name`, `link`, `version`, `text`) and `use`.
 - **Only the person approves.** An answer comes through `/plans/answer`

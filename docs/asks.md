@@ -922,8 +922,8 @@ such item was discussed in the one main chat.
   over the chat, "Waiting on you: <item> · Answer", scrolls back to it
   (the ask page's pattern, Discussion.tsx `useAway`). The same for an
   item whose chat is the owner's, and before any chat is loaded.
-  AskFullView keeps its document beside the chat: its item is the
-  document, not a block over the chat.
+  AskFullView is one column (2026-12-29, "Closed asks" below): its
+  document, then its node's own discussion under it.
 - **The pane shows its chat**, not the main chat. A discussion's turn
   ends without a report (dund `noteSettle`). Its parent hears only what
   the discussion sends it: a revision, a reading of the person's words
@@ -1005,6 +1005,73 @@ such item was discussed in the one main chat.
   live ask (its question holds its session's turn, and a message there
   answers it) and a stale item keep their paths; an agent that does not
   offer `dun/discuss` (not dun's) shows its own chat, as before.
+
+## Closed asks: kept, shown, discussed (Carl 2026-12-29)
+
+Carl, at step 18 of a plan: "'This ask is answered or cancelled.' is also
+stupid, we should be able to see past asks and their answers"; "we should
+still be able to discuss with it in case there was a problem or a
+mitigation/change"; "each node gets its own agent".
+
+- **One record.** An ask that closes stays in the ask store
+  (plan-asks.json `closed`, beside the open ones; plansvc closed.go), as
+  it was shown: its question, its document's text or its proposal's
+  artifacts at the version answered, its briefing. Its `status` says how
+  it closed:
+  - `answered`: the person (or the session it waited on) answered it.
+    `answer` is the record: `by` ("" the person, else the session's
+    name), `at`, `words` (the line its owner was told: "step 18: you
+    approved proposal pa80 (…)"), `choice`, `note`, `rejected`.
+  - `withdrawn` (its edits say by whom and why), `dropped` (its step
+    went with no withdrawal), `decided` (its asker closed the step;
+    `account` is the decision).
+- **What happened after.** dund's listing adds `outcome` to each closed
+  ask from its step as the plan has it now: `status` (todo, doing, done,
+  dropped, blocked) and `account`, the line its owner closed the step
+  with. A proposal that ran and failed shows its dropped step's account.
+- **Kept until its session is deleted.** Closed asks are not cut by age.
+  dund drops a session's closed asks with the session (DropSession). The
+  desk lists them while their root session is not archived; unarchiving
+  lists them again. At most `closedMax` (2000) are kept per host, the
+  oldest going first.
+- **Listed apart.** GET /plans gives them as `closed`, never as waiting.
+  An older host gives none with an answer: the desk shows no history for
+  it and says nothing about that.
+- **In the desk.** Your asks has a folded "Answered" section per root
+  session: the asks put to the person in that session's tree that
+  closed, newest first, one line each (step, question, the answer's
+  words, when). A row opens the ask's full view, which shows its record
+  directly under the question, the page's first section: who answered,
+  when, the words, and the outcome; Discuss, its one action, on the
+  right. A closed ask has no bar. An ask with no record says "No record of this ask". An intake
+  list's ask (F19) shows its meeting's items under the document, each
+  with its kind and state, an investigation's report beside it. A plan
+  step whose ask closed opens that record.
+- **Discuss, open or closed: the node's own discussion.** Discuss on any
+  ask opens its step's discussion child (6e, "One discussion per item"
+  above; Discussion.tsx), below the document in the same column. It
+  grows from its content on the page's background; the page scrolls, and
+  the head and question stay over it. Words selected in the document
+  give a "Quote “…”" action: it opens the discussion and puts the words
+  in its composer as a "> " quote. The root's chat is not shown or
+  written to. One way for asks and reviews:
+  the full view's old path, the asking session's chat, is gone. The
+  asking session is loaded to make the request (`_dun/discuss` through
+  it); an archived one is reopened by that load (opening an archived
+  session unarchives it, docs/dun-acp.md). An ask step's owner is a child
+  already: its chat is the discussion, as in the queue.
+  - An open ask's discussion is keyed by its step, as before.
+  - A closed ask's is keyed `closed:<step>`: one per node, found again
+    by that key. Its brief is the step's section as the plan has it now
+    (its answer paragraph in the body), the ask's id, how it closed, the
+    step's status and account. Its first reply starts from the answer
+    and the outcome.
+  - It changes nothing: `dunctl revise`, `withdraw`, `interpret` and
+    `propose` are refused, naming `dunctl msg <parent>`. A problem, a
+    mitigation or a change it reaches goes to its parent by message; the
+    parent edits the step or proposes again (one dot, docs/product.md).
+  - It counts against `agents.discussions` (4), as every discussion,
+    and is spawned by the one spawn request (dund subject.go).
 
 ## A review is a proposal (Carl 2026-12-19)
 

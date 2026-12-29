@@ -17,6 +17,7 @@ import { useEffect, useRef, useState } from "react";
 import { ChatPane } from "../artifact/ChatPane";
 import { SessionTile } from "../tiles/SessionTile";
 import { sessionKey } from "../hosts";
+import * as drafts from "../drafts";
 import * as store from "../store";
 import { discussReview, type PlanSession } from "./plans";
 import { merged } from "../queue";
@@ -114,6 +115,25 @@ export function useItemChat(host: string, s: PlanSession, parent: string, of: st
   return { n, child, owner, err, busy, start, ofKey, pkey, waiting };
 }
 
+/** A passage the person selected in the item's document, quoted into the composer of chat key: "> " lines, a blank line, then what was written there; the caret after it. */
+export function quoteInto(key: string, text: string, root?: HTMLElement | null) {
+  const q = text.trim().split("\n").map((l) => "> " + l).join("\n") + "\n\n";
+  const was = drafts.draftText(key);
+  drafts.setDraft(key, was.trim() ? was.replace(/\s*$/, "\n\n") + q : q);
+  const input = root?.querySelector<HTMLTextAreaElement>("form.composer textarea");
+  input?.focus({ preventScroll: true });
+}
+
+/** Quotes quote into chat key's composer once per n (a new Quote). */
+export function useQuote(key: string | undefined, quote: { text: string; n: number } | undefined, root: React.RefObject<HTMLElement | null>) {
+  const done = useRef(0);
+  useEffect(() => {
+    if (!key || !quote || quote.n === done.current) return;
+    done.current = quote.n;
+    quoteInto(key, quote.text, root.current);
+  }, [key, quote?.n]);
+}
+
 export function ItemDiscussion({
   host,
   s,
@@ -124,6 +144,7 @@ export function ItemDiscussion({
   title,
   about,
   head,
+  quote,
 }: {
   host: string;
   s: PlanSession;
@@ -138,9 +159,14 @@ export function ItemDiscussion({
   about?: string;
   /** The item itself as the first entry of its conversation, in the chat's one scroll (an ask's page, yourasks/AskItemView.tsx); its title line under it. Without one, the title is a line over the chat. */
   head?: React.ReactNode;
+  /** A passage the person selected in the item's document, for its composer; n counts the Quotes. */
+  quote?: { text: string; n: number };
 }) {
   const subject = about ?? given ?? "this item";
   const { n, child, owner, err, busy, start, pkey, waiting } = useItemChat(host, s, parent, of, onAgent);
+  const root = useRef<HTMLDivElement>(null);
+  // The composer shown: the chat's once it exists and has what was queued, before it the pending one's.
+  useQuote(n === null ? (about === undefined ? parent : undefined) : child && !waiting ? child : n === undefined ? undefined : pkey, quote, root);
   // A resource tab's words go to its own chat or nowhere: never the owner's.
   const noChat = <p className="chatWait muted resNoChat">This chat's agent cannot hold a chat about {about}. Ask about it in the main chat.</p>;
   if (n === null && about !== undefined)
@@ -152,7 +178,12 @@ export function ItemDiscussion({
     ) : (
       noChat
     );
-  if (n === null) return <ChatPane skey={parent} waiting="Opening the owner's chat…" />;
+  if (n === null)
+    return (
+      <div className="discRoot" ref={root}>
+        <ChatPane skey={parent} waiting="Opening the owner's chat…" />
+      </div>
+    );
   const headed = (line: React.ReactNode) =>
     head && (
       <>
@@ -170,10 +201,10 @@ export function ItemDiscussion({
       </p>
     );
     return (
-      <>
+      <div className="discRoot" ref={root}>
         {!head && line}
         <ChatPane skey={child} waiting="Opening the discussion…" about={about} head={headed(line)} />
-      </>
+      </div>
     );
   }
   // One composer, the chat's own (SessionTile), before the chat exists
@@ -182,7 +213,7 @@ export function ItemDiscussion({
   // the chat with the words (start(first)), shown queued at once,
   // delivered once.
   return (
-    <>
+    <div className="discRoot" ref={root}>
       {!head && <p className="plQDisc">{title ?? "Your questions about it"}</p>}
       {err && (
         <p className="plSaid discErr" role="status">
@@ -197,7 +228,7 @@ export function ItemDiscussion({
       <div className="chatPane" aria-label="Discussion">
         <SessionTile skey={pkey} discussion about={subject} head={headed(<p className="plQDisc">{title ?? "Your questions about it"}</p>)} pending={{ host, agent: owner.agent, cwd: owner.cwd, onSend: (v) => void start(v) }} />
       </div>
-    </>
+    </div>
   );
 }
 

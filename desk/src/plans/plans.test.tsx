@@ -25,7 +25,6 @@ import { badgeCount } from "../notify";
 import { stepsOnYou } from "../nav/waitsteps";
 import { AskCard } from "./AskCard";
 import { ArtifactWin } from "../artifact/ArtifactWin";
-import { quoteBlock } from "./AskFullView";
 import { lineDiff, setDiff } from "../artifact/diff";
 import { changedLines, resetSeenForTest } from "./ProposalDoc";
 import { answerBody, asksFrom, kindOf, filePath, markOf, plansNow, progressText, resetPlansForTest, runText, setPlansForTest, sortPlans, spendText, stateOf, toAsk, toPlan, usePlans, type PlanStep } from "./plans";
@@ -34,7 +33,7 @@ import { answerBody, asksFrom, kindOf, filePath, markOf, plansNow, progressText,
 
 let posts: { url: string; body: any }[] = [];
 let answer: { status: number; body: string } = { status: 200, body: '{"sent":"step 5: you chose B"}' };
-let listed: { plans: unknown[]; asks: unknown[] } | null = null; // GET /plans: null answers 404
+let listed: { plans: unknown[]; asks: unknown[]; closed?: unknown[] } | null = null; // GET /plans: null answers 404
 let gets = 0;
 globalThis.fetch = (async (url: string, init?: RequestInit) => {
   if (String(url).endsWith("/api/graphql")) return new Response("404", { status: 404 }); // an older host: the old routes (gql/client.ts)
@@ -643,45 +642,71 @@ describe("an ask full screen", () => {
     act(() => root.render(<PlansWin view={(w as any).view} />));
   };
 
-  it("shows no chat on opening: Discuss shows the asking session's; there is no fork", async () => {
+  it("is one column: the head, the document, the context folded, the bar at the bottom; no chat until Discuss (Carl 2026-12-29)", async () => {
     open(mail(), { held: true });
     await flush();
-    expect(host.querySelector(".artChat .composer")).toBeNull();
-    act(() => host.querySelector<HTMLButtonElement>(".chatStart")!.click());
-    expect(host.querySelector(".artChat .composer")).toBeTruthy();
-    await flush();
-    expect(posts.some((p) => p.url.endsWith("/plans/fork"))).toBe(false);
-  });
-
-  it("puts the document beside the asking session's chat, the step's context under it, the answer at the bottom", async () => {
-    open(mail(), { held: true });
-    await flush();
-    act(() => host.querySelector<HTMLButtonElement>(".chatStart")!.click());
-    expect(host.querySelector(".artDoc .docText")!.textContent).toBe("Hi,\nthe beta is open.");
-    expect(host.querySelector(".artChat .composer")).toBeTruthy(); // the desk's own session rendering
-    const ctx = host.querySelector(".plCtx")!;
+    const top = host.querySelector(".askFull > .askFullTop")!; // over the page's scroll: in view as it scrolls
+    expect(top.nextElementSibling!.className).toBe("askFullBody");
+    expect(top.querySelector(".plAskHead")!.textContent).toBe("Launch the beta site · step 8 · approve");
+    expect(top.querySelector(".plBigQ")!.textContent).toBe("Q approve");
+    const body = host.querySelector(".askFull .askFullBody")!;
+    expect(body.querySelector(".docText")!.textContent).toBe("Hi,\nthe beta is open.");
+    expect(host.querySelector(".chatPane, .composer, .artView, .artTabs")).toBeNull(); // no side bar, no tabs, no chat yet
+    expect(host.querySelector(".askFull > .plFullBar")).toBe(host.querySelector(".askFull")!.lastElementChild); // the bar at the bottom
+    expect([...host.querySelectorAll(".plFullBar .plActs button")].map((b) => b.textContent)).toEqual(["Reject", "Discuss", "Approve"]); // primary on the right
+    const line = host.querySelector<HTMLButtonElement>(".askFullCtx .artCtxLine")!;
+    expect(line.textContent).toBe("› Context: why · done when · the step's notes · needs 1 · 1 waiting on it · 3 files"); // the fold names what is in it
+    expect(line.getAttribute("aria-expanded")).toBe("false");
+    act(() => line.click());
+    const ctx = host.querySelector(".askFullCtx .plCtx")!;
     expect(ctx.querySelector(".plCtxStep")!.textContent).toBe("Step 8: Announcement email");
     expect(ctx.textContent).toContain("Done when: the mail is sent");
-    expect(ctx.querySelector(".plCtxWhy strong")!.textContent).toBe("two lines");
     expect([...ctx.querySelectorAll(".plCtxList li")].map((li) => li.textContent)).toEqual(["✓ 7 TLS and smoke test done", "○ 9 Open sign-ups needs 8"]);
     expect([...ctx.querySelectorAll(".plCtxFiles .plLink")].map((b) => b.getAttribute("title"))).toEqual(["/w/site/mail.txt", "/home/x/.dun/r8.md"]);
-    expect([...host.querySelectorAll(".artBar .plActs button")].map((b) => b.textContent)).toEqual(["Reject", "Discuss", "Approve"]);
-    // The chat is part of the view: no plan line, no composer's bar, no card of the ask again, no window in a window.
-    expect(host.querySelector(".artChat .cBarBare")).toBeTruthy();
-    expect(host.querySelector(".artChat .plOrigin, .artChat .plAsk")).toBeNull();
     expect(host.querySelector("dialog[open], [role=dialog]")).toBeNull();
   });
 
-  it("closes once answered, here or anywhere: the chat stays", async () => {
+  it("closes once answered, here or anywhere: what was sent, then the host's record; Discuss stays", async () => {
     open(mail(), { held: true });
-    act(() => host.querySelector<HTMLButtonElement>(".chatStart")!.click());
     answer = { status: 200, body: '{"sent":"step 8: you approved mail.txt"}' };
-    const approve = [...host.querySelectorAll<HTMLButtonElement>(".artBar button")].find((b) => b.textContent === "Approve")!;
+    const approve = [...host.querySelectorAll<HTMLButtonElement>(".plFullBar button")].find((b) => b.textContent === "Approve")!;
     await act(async () => approve.click());
     await flush();
     expect(posts.at(-1)!.body).toEqual({ id: "pa_approve", approve: true });
-    expect(host.querySelector(".artBar .plSaid")!.textContent).toBe("This ask is closed: step 8: you approved mail.txt. Its session's chat stays open.");
-    expect(host.querySelector(".artChat .composer")).toBeTruthy();
+    expect([...host.querySelectorAll(".plRecord p")].map((p) => p.textContent)).toEqual(["Sent", "step 8: you approved mail.txt"]);
+    const rec = { ...mail(), status: "answered", answer: { by: "", at: "2026-12-29T14:02:00Z", words: "step 8: you approved mail.txt" }, outcome: { status: "done", account: "sent to 212 people" } };
+    listed = { plans: [plan8], asks: [], closed: [rec] } as any;
+    act(() => setPlansForTest("hz", listed as any));
+    expect([...host.querySelectorAll(".plRecord p")].map((p) => p.textContent)).toEqual(["Answered by you · Tue 29 Dec, 14:02", "step 8: you approved mail.txt", "Then: the step is done: sent to 212 people"]);
+    expect([...host.querySelectorAll(".plRecord button")].map((b) => b.textContent)).toEqual(["Discuss"]);
+    expect(host.querySelector(".askFullBody")!.firstElementChild!.className).toBe("plRecord"); // directly under the question: the page's first section
+    expect(host.querySelector(".plRecord .plActs")!.lastElementChild!.textContent).toBe("Discuss"); // its one action, on the right
+    expect(host.querySelector(".plFullBar")).toBeNull(); // a closed ask has no bar
+  });
+
+  it("a step with nothing to add to the head shows no Context fold", async () => {
+    const bare = { ...plan8, steps: [{ ...plan8.steps[1], doneWhen: "", body: "", needs: [], files: [], result: "" }] }; // its goal and step are in the head
+    listed = { plans: [bare], asks: [mail({ why: "" })] } as any;
+    setPlansForTest("hz", listed as any);
+    act(() => root.render(<PlansWin view={{ host: "hz", ask: "pa_approve" }} />));
+    expect(host.querySelector(".plBigQ")!.textContent).toBe("Q approve");
+    expect(host.querySelector(".askFullCtx")).toBeNull();
+  });
+
+  it("a closed ask opened later shows its record; none at all says so", async () => {
+    const rec = mail({ id: "pa_old", status: "answered", answer: { by: "coordinator", at: "2026-12-29T09:30:00Z", words: "step 8: coordinator rejected mail.txt: too long", rejected: true }, outcome: { status: "dropped", account: "the owner wrote a shorter one" } });
+    listed = { plans: [plan8], asks: [], closed: [rec] } as any;
+    setPlansForTest("hz", listed as any);
+    act(() => root.render(<PlansWin view={{ host: "hz", ask: "pa_old" }} />));
+    expect(host.querySelector(".docText")!.textContent).toBe("Hi,\nthe beta is open."); // the document as it was shown
+    expect([...host.querySelectorAll(".plRecord p")].map((p) => p.textContent)).toEqual([
+      "Rejected by coordinator · Tue 29 Dec, 09:30",
+      "step 8: coordinator rejected mail.txt: too long",
+      "Then: the step is dropped: the owner wrote a shorter one",
+    ]);
+    expect(host.querySelector(".plFullBar .primary")).toBeNull(); // nothing to answer
+    act(() => root.render(<PlansWin view={{ host: "hz", ask: "pa_none" }} />));
+    expect(host.textContent).toBe("No record of this ask.");
   });
 
   it("answering one ask, then opening another: the other's bar shows, not the first's answer (Carl 2026-12-29)", async () => {
@@ -690,10 +715,10 @@ describe("an ask full screen", () => {
     setPlansForTest("hz", listed);
     act(() => root.render(<PlansWin view={{ host: "hz", ask: "pa_approve" }} />));
     answer = { status: 200, body: '{"sent":"step 8: you approved mail.txt"}' };
-    const approve = () => [...host.querySelectorAll<HTMLButtonElement>(".artBar button")].find((b) => b.textContent === "Approve");
+    const approve = () => [...host.querySelectorAll<HTMLButtonElement>(".plFullBar button")].find((b) => b.textContent === "Approve");
     await act(async () => approve()!.click());
     await flush();
-    expect(host.querySelector(".artBar .plSaid")!.textContent).toContain("step 8: you approved mail.txt");
+    expect(host.querySelector(".plRecord")!.textContent).toContain("step 8: you approved mail.txt");
     act(() => root.render(<PlansWin view={{ host: "hz", ask: "pa_push" }} />));
     expect(host.textContent).not.toContain("step 8: you approved mail.txt");
     expect(approve()).toBeDefined();
@@ -708,6 +733,8 @@ describe("an ask full screen", () => {
     act(() => root.render(<PlansWin view={{ host: "hz", ask: "pa_up" }} />));
     expect(host.textContent).not.toMatch(/This ask is closed|answered or cancelled/);
     expect(host.textContent).toContain("Q approve");
+    expect(host.querySelector(".plFullBar .plWaitOn")!.textContent).toBe("Waiting on coordinator"); // only the session it waits on answers it
+    expect(host.querySelector(".plFullBar .primary")).toBeNull();
   });
 });
 
@@ -898,7 +925,6 @@ describe("on a phone", () => {
     act(() => store.openAskFull("hz", (a as any).id));
     act(() => root.render(<PlansWin view={(store.get().wins[store.PLANS_WIN] as any).view} />));
   };
-  const tab = (t: string) => [...host.querySelectorAll<HTMLButtonElement>(".artTab")].find((b) => b.textContent === t)!;
 
   it("an ask opened in full from the queue replaces it in place; Back returns to the queue", async () => {
     setPlansForTest("hz", { plans: [planRow], asks: [mail(), askRow("text", { id: "pa_t" })] });
@@ -911,62 +937,13 @@ describe("on a phone", () => {
     expect(store.get().wins[store.PLANS_WIN]).toMatchObject({ view: { queue: "" } });
   });
 
-  it("opens on Artifact: the question large, the context one closed line, the actions and the composer pinned", async () => {
+  it("is the desktop's one column: no tabs, the bar at the bottom, no composer until Discuss", async () => {
     full(mail());
     await flush();
-    expect([...host.querySelectorAll(".artTab")].map((t) => [t.textContent, t.getAttribute("aria-selected")])).toEqual([
-      ["Artifact", "true"],
-      ["Chat", "false"],
-    ]);
-    expect(host.querySelector(".artDoc .plBigQ")!.textContent).toBe("Q approve");
-    expect(host.querySelector(".artCtxLine")!.getAttribute("aria-expanded")).toBe("false");
-    expect(host.querySelector(".artContext")).toBeNull();
-    expect([...host.querySelectorAll(".artFoot .plActs button")].map((b) => b.textContent)).toEqual(["Reject", "Discuss", "Approve"]);
-    expect(host.querySelectorAll("textarea")).toHaveLength(1); // the one composer
-    act(() => host.querySelector<HTMLButtonElement>(".artCtxLine")!.click());
-    expect(host.querySelector(".artContext .plCtxStep")).toBeTruthy();
-  });
-
-  it("Chat is the asking session's; Discussing says where to answer; the actions stay on Artifact", async () => {
-    full(mail());
-    act(() => tab("Chat").click());
-    await flush();
-    expect(posts.some((p) => p.url.endsWith("/plans/fork"))).toBe(false);
-    expect(host.querySelector(".artChat:not(.off) .artChatNote")!.textContent).toBe("Discussing. Answer on Artifact.");
-    expect(host.querySelector(".artFoot .plActs")).toBeNull();
-    expect(host.querySelectorAll("textarea")).toHaveLength(1);
-  });
-
-  it("a tap on a passage quotes it; Send goes to Chat with the quote and its anchor, and the draft and quote clear", async () => {
-    const f = applyNotes(newSession("d1", "dun", "/w/site", "hz"), [], 0); // the session that asked
-    store.set((st) => ({ sessions: { ...st.sessions, [f.key]: { ...f, connected: true } } }));
-    full(mail());
-    const passages = [...host.querySelectorAll<HTMLElement>(".docPassage")];
-    expect(passages.map((p) => p.textContent)).toEqual(["Hi,\nthe beta is open.", "See you there."]);
-    act(() => passages[1].click());
-    expect(host.querySelector(".artQuoteText")!.textContent).toBe("› “See you there.”");
-    const ta = host.querySelector<HTMLTextAreaElement>(".artCompose textarea")!;
-    act(() => {
-      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(ta, "warmer?");
-      ta.dispatchEvent(new Event("input", { bubbles: true }));
-    });
-    const sent: any[] = [];
-    await act(async () => host.querySelector<HTMLFormElement>(".artCompose")!.requestSubmit());
-    await flush();
-    expect(tab("Chat").getAttribute("aria-selected")).toBe("true");
-    const items = store.get().sessions[f.key].items.filter((i) => i.kind === "user");
-    sent.push(...items);
-    expect(sent.map((i: any) => i.text)).toEqual(["> See you there.\n\nwarmer?"]);
-    expect(ta.value).toBe("");
-    act(() => tab("Artifact").click());
-    expect(host.querySelector(".docPassage.quoted")!.textContent).toBe("See you there.");
-    expect(host.querySelector(".artQuote")).toBeNull();
-    // The anchor, in the message's _meta: the file, the revision, the lines.
-    expect(quoteBlock("warmer?", { file: "/w/site/mail.txt", rev: 1, from: 4, to: 4, quote: "See you there." })).toEqual({
-      type: "text",
-      text: "> See you there.\n\nwarmer?",
-      _meta: { "dun/anchor": { file: "/w/site/mail.txt", rev: 1, lines: [4, 4] } },
-    });
+    expect(host.querySelector(".artTabs, .artTab, .artView")).toBeNull();
+    expect(host.querySelector(".askFullTop .plBigQ")!.textContent).toBe("Q approve");
+    expect([...host.querySelectorAll(".plFullBar .plActs button")].map((b) => b.textContent)).toEqual(["Reject", "Discuss", "Approve"]);
+    expect(host.querySelectorAll("textarea")).toHaveLength(0);
   });
 
   it("the thread shows no cards of its plans' asks: a line each, no link above it; the bar's About link opens the phone's queue filtered to it", () => {

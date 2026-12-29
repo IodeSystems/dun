@@ -61,7 +61,7 @@ func (h *Harness) discussKey() string {
 // stepDiscussion: key is a plan step's discussion's (not a your ask's, an
 // item's, a review's).
 func stepDiscussion(key string) bool {
-	return key != "" && yoursOf(key) == "" && itemOf(key) == "" && reviewOf(key) == "" && proto.IsDiscussion(key)
+	return key != "" && yoursOf(key) == "" && itemOf(key) == "" && reviewOf(key) == "" && closedOf(key) == "" && proto.IsDiscussion(key)
 }
 
 // subjectLink is h's link to dund's subject ops, or why there is none.
@@ -76,6 +76,9 @@ func (h *Harness) subjectLink() (SubjectLink, error) {
 // editSubject is a discussion's change to its item: sent to its spawner's
 // engine, which answers.
 func (h *Harness) editSubject(ctx context.Context, kind string, params any) (string, error) {
+	if spawner, k := h.subjectParts(); closedOf(k) != "" { // a closed ask's discussion changes nothing: it tells its parent
+		return "", errClosedDiscussion(closedOf(k), sessionAddress(spawner))
+	}
 	link, err := h.subjectLink()
 	if err != nil {
 		return "", err
@@ -148,6 +151,9 @@ func (h *Harness) SubjectEdit(ctx context.Context, r proto.SubjectReq) (string, 
 	key := strings.TrimSpace(r.Key)
 	if r.Kind == "changed" {
 		return "", h.itemChanged(key, who, p)
+	}
+	if c := closedOf(key); c != "" { // a closed ask's discussion changes nothing (docs/asks.md "Closed asks")
+		return "", errClosedDiscussion(c, sessionAddress(h.SessionID()))
 	}
 	if !stepDiscussion(key) {
 		return "", fmt.Errorf("you discuss %s: it has no step of your parent's to change", key)

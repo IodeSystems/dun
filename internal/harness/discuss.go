@@ -60,15 +60,90 @@ func (h *Harness) Discuss(step, ask string, start bool, say string) (DiscussResu
 		return DiscussResult{}, errors.New(h.spawnRefusal())
 	}
 	step = strings.TrimSpace(step)
-	if r, err := h.discussionOf(step); err != nil || r.Session != "" || !start {
-		return r, err
-	}
 	g := h.currentPlan()
 	n := g.Get(step)
-	if n == nil || !discussable(n) {
-		return DiscussResult{}, fmt.Errorf("step %s holds no proposal or ask waiting on the person, and nothing it made or linked", step)
+	key := step
+	if n != nil && closedAsk(n) { // a closed ask's own discussion (docs/asks.md "Closed asks")
+		key = closedKeyPrefix + step
+	}
+	if r, err := h.discussionOf(key); err != nil || r.Session != "" || !start {
+		return r, err
+	}
+	if n == nil || !discussable(n) && !closedAsk(n) {
+		return DiscussResult{}, fmt.Errorf("step %s holds no proposal or ask waiting on the person, no closed one, and nothing it made or linked", step)
+	}
+	if key != step {
+		return h.startDiscussion(key, closedBrief(g, n, ask, sessionAddress(h.SessionID())), say)
 	}
 	return h.startDiscussion(step, discussBrief(g, n, ask, sessionAddress(h.SessionID())), say)
+}
+
+// closedKeyPrefix starts a closed ask's discussion key ("closed:<step>"):
+// one per node, apart from the discussion it had while open, which its
+// answer ended.
+const closedKeyPrefix = "closed:"
+
+// closedOf is the step of a closed ask's discussion key, "" for any other.
+func closedOf(key string) string {
+	step, ok := strings.CutPrefix(key, closedKeyPrefix)
+	if !ok {
+		return ""
+	}
+	return step
+}
+
+// closedAsk: n was an ask of the person's that closed: a question
+// answered (its answer paragraph in the body), or a proposal no longer
+// waiting (approved and worked or done, rejected, withdrawn, dropped).
+func closedAsk(n *taskgraph.Node) bool {
+	if waitsOnPerson(n) {
+		return false
+	}
+	return plansvc.Answered(n) || planfile.IsProposal(n)
+}
+
+// errClosedDiscussion is a closed ask's discussion's refusal of a change
+// to the plan: it tells its parent instead.
+func errClosedDiscussion(step, spawner string) error {
+	return fmt.Errorf("you discuss step %s, which is closed: you change nothing of the plan. Send the problem, mitigation or change to your parent: "+
+		"dunctl msg %s \"step %s: <what, and why>\"; it edits the step or proposes again, and the person answers that", step, spawner, step)
+}
+
+// closedBrief is a closed ask's discussion's brief: the item as the plan
+// has it now (its answer paragraph in its body), how it closed and what
+// happened after, and what to do: answer, research, and take any change
+// to its parent by message.
+func closedBrief(g *taskgraph.Graph, n *taskgraph.Node, ask, parent string) string {
+	kind := "question"
+	if planfile.IsProposal(n) {
+		kind = "proposal"
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "Discuss one closed item with the person: your parent's %s, step %s of its plan", kind, n.ID)
+	if ask != "" {
+		fmt.Fprintf(&b, " (id %s)", ask)
+	}
+	b.WriteString(". It is closed: the person answered it, or it was taken back. Its answer is in the step's body below (\"Answer from …\").")
+	fmt.Fprintf(&b, "\n\nWhat happened after: the step is %s", n.Status)
+	if acc := strings.TrimSpace(n.Account); acc != "" {
+		b.WriteString("; its account: " + acc)
+	}
+	b.WriteString(".")
+	if goal := strings.TrimSpace(g.Goal); goal != "" && goal != plansvc.ProposalsGoal && goal != plansvc.AsksGoal {
+		b.WriteString(" Your parent's goal: " + goal + ".")
+	}
+	b.WriteString("\n\nThe item, as your parent's plan has it now:\n\n" + planfile.Section(g, n.ID))
+	b.WriteString("\nWhat you do:\n" +
+		"- The person opened it to look back: a problem with it, a mitigation, a change. Answer their questions about this item alone. " +
+		"Research first: read the files and links it names and the step's report, run read-only commands.\n" +
+		"- You change nothing of the plan: dunctl revise, withdraw, interpret and propose are refused. " +
+		"A problem, a mitigation or a change the person wants goes to your parent: dunctl msg " + parent + " \"step " + n.ID + ": <what, and why>\". " +
+		"Your parent edits the step or proposes again, and the person answers that. Tell the person so; never say it is done before your parent does.\n")
+	b.WriteString(askParentLine)
+	b.WriteString("- Your replies go to the person, not to your parent. Anything beyond this item, the person takes to your parent.\n\n" +
+		"Your first message is the person's, or dun's line that they opened this chat. Answer the person's; to dun's line, start with the answer they gave " +
+		"and what happened after, in two or three lines; then wait for the person.")
+	return b.String()
 }
 
 // discussionOf is the open discussion keyed key, as dund's subject map
@@ -286,6 +361,9 @@ func answeredWords(c proto.PlanAnswerCtl) string {
 // revise: it edits that in place (revise.go, Carl 2026-12-22).
 func (h *Harness) reviseToParent(ctx context.Context, o plansvc.ProposeOpts) (string, error) {
 	spawner, step := h.subjectParts()
+	if c := closedOf(step); c != "" {
+		return "", errClosedDiscussion(c, sessionAddress(spawner))
+	}
 	if id := yoursOf(step); id != "" {
 		return "", errYoursDiscussion(id)
 	}

@@ -1397,7 +1397,8 @@ func (h *taskHub) listing() proto.PlanListing {
 	h.prune()
 	l := plansvc.Listing(gwListing{h})
 	for _, r := range h.asks.Closed() {
-		if h.view(r.Session).Known {
+		if v := h.view(r.Session); v.Known {
+			r.Outcome = plansvc.Outcome(r.StepAsk, v.Graph) // what happened after: its step now
 			l.Closed = append(l.Closed, r.StepAsk)
 		}
 	}

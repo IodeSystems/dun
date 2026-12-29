@@ -158,3 +158,53 @@ func TestSubject_DiscussionReviseGoesToItsSpawner(t *testing.T) {
 		t.Fatalf("edits: %q", link.edits)
 	}
 }
+
+// A closed ask has its own discussion (docs/asks.md "Closed asks"):
+// Discuss on an answered proposal spawns one child keyed closed:<step>,
+// briefed with the answer and what happened after; a second Discuss finds
+// it. It changes nothing: a revise is refused, naming dunctl msg to its
+// parent, and nothing goes to the spawner's step.
+func TestSubject_ClosedAskDiscussion(t *testing.T) {
+	parallel(t)
+	h, _, link := subjHarness(t)
+	p := proposeOne(t, h, "push the branch to update PR 7")
+	if _, err := h.PlanAnswered(proto.PlanAnswerCtl{Step: "1", Line: "you approved proposal " + p.ID + " (push the branch to update PR 7)", Closes: "done"}); err != nil {
+		t.Fatal(err)
+	}
+	if r, err := h.Discuss("1", p.ID, false, ""); err != nil || r.Session != "" {
+		t.Fatalf("a lookup with none: %+v %v", r, err)
+	}
+	r, err := h.Discuss("1", p.ID, true, "the push failed, what now?")
+	if err != nil || r.Session == "" || !r.Started {
+		t.Fatalf("discuss: %+v %v", r, err)
+	}
+	spawns, _ := link.got()
+	b := spawns[len(spawns)-1].Brief
+	if s := spawns[len(spawns)-1]; s.Subject != "closed:1" || s.Say != "the push failed, what now?" {
+		t.Fatalf("spawn: %+v", s)
+	}
+	for _, w := range []string{"Discuss one closed item", "(id " + p.ID + ")", "What happened after: the step is done", "you approved proposal " + p.ID,
+		"dunctl msg " + sessionAddress(h.SessionID()) + ` "step 1: <what, and why>"`, "start with the answer they gave and what happened after"} {
+		if !strings.Contains(b, w) {
+			t.Fatalf("no %q in the brief:\n%s", w, b)
+		}
+	}
+	again, err := h.Discuss("1", p.ID, true, "")
+	if err != nil || again.Session != r.Session || again.Started {
+		t.Fatalf("a second Discuss finds the first: %+v %v", again, err)
+	}
+	if n, _ := link.got(); len(n) != len(spawns) {
+		t.Fatalf("a second spawn: %+v", n)
+	}
+
+	kid, _, kl := subjHarness(t, func(c *Config) { c.Subject = "s0#closed:1" })
+	_, msg := ctlCall(t, kid, kid.control.token, "revise", map[string]any{"id": "1", "use": "push with --force", "why": "asked"})
+	if !strings.Contains(msg, `dunctl msg s0 "step 1: <what, and why>"`) {
+		t.Fatalf("a closed discussion's revise: %q", msg)
+	}
+	kl.mu.Lock()
+	defer kl.mu.Unlock()
+	if len(kl.edits) != 0 {
+		t.Fatalf("a closed discussion changed its parent's step: %q", kl.edits)
+	}
+}

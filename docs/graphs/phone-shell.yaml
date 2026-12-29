@@ -249,12 +249,11 @@ nodes:
     phase: f
     group: Windows
     title: "ArtifactView and AskFullView (an ask's artifact and its chat)"
-    summary: "Today: an ask's full view with its own phone tabs and its own composer (artCompose). Proposed: folds into ResourceWin, its composer the chat's; artCompose goes."
+    summary: "Was: an ask's full view with its own phone tabs and its own composer (artCompose). Since 2026-12-29: ArtifactView and artCompose are gone; AskFullView is one column on a phone and a desktop, its discussion the node's own chat below the document (docs/ux-desk.md \"An ask in full\"). Proposed: folds into ResourceWin."
     source:
-      - {file: desk/src/artifact/ArtifactView.tsx, symbol: ArtifactView}
       - {file: desk/src/plans/AskFullView.tsx, symbol: AskFullView}
     artifacts:
-      - {type: "code", target: "desk/src/plans/AskFullView.tsx#AskFullView", title: "AskFullView.tsx: AskFullView", relevance: "A second composer of its own beside the chat's.", implies: "One composer per chat: it goes when the window migrates."}
+      - {type: "code", target: "desk/src/plans/AskFullView.tsx#AskFullView", title: "AskFullView.tsx: AskFullView", relevance: "One column; no composer of its own: the discussion's is the chat's (Discussion.tsx).", implies: "Folding it into ResourceWin moves no composer."}
   - id: PreviewTile
     kind: component
     status: current

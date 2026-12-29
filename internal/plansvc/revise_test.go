@@ -143,8 +143,8 @@ func TestDrop_ProposalKeptDropped(t *testing.T) {
 	got := asks.Put("p", proto.StepAsk{Session: "s", Step: "2", Question: "q", Artifacts: []proto.Artifact{{Name: "post", Text: "x"}}})
 	asks.Put("p", proto.StepAsk{Session: "s", Step: "3", Question: "which?"}) // no proposal
 	asks.Drop(func(Rec) bool { return true })
-	if cl := asks.Closed(); len(cl) != 1 || cl[0].ID != got.ID || cl[0].Status != proto.ProposalDropped {
-		t.Fatalf("closed: %+v", cl)
+	if cl := asks.Closed(); len(cl) != 2 || cl[0].ID != got.ID || cl[0].Status != proto.ProposalDropped || cl[1].Status != proto.ProposalDropped {
+		t.Fatalf("closed, a question too (docs/asks.md \"Closed asks\"): %+v", cl)
 	}
 	asks.DropSession("s")
 	if cl := asks.Closed(); len(cl) != 0 {

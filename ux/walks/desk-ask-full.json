@@ -1,0 +1,254 @@
+{
+  "name": "desk-ask-full",
+  "kind": "desk",
+  "scenario": "desk-asks",
+  "role": "the owner of a small project, at the desk in your browser; you have used it before",
+  "goal": "When the assistant asks me something, I want to read it whole, talk it over, answer it, and later see what I answered.",
+  "sizes": [
+    "390x844",
+    "1440x900"
+  ],
+  "about": "An ask's full view (AskFullView, docs/asks.md \"Closed asks\"): the stub's question opened from its step in the plan (Needs you's tracked row, then the step), Discuss, the answer, then the closed ask opened again from Your asks' Answered.",
+  "steps": [
+    {
+      "id": "the-desk",
+      "promise": "The desk opens and shows me where to start work on my project.",
+      "actions": [
+        {
+          "open": "/",
+          "say": "opened the desk in the browser, as I do every day"
+        },
+        {
+          "wait_for": "Nothing open"
+        },
+        {
+          "click": {
+            "name": "Skip",
+            "role": "button"
+          },
+          "optional": true,
+          "say": "closed the tips that opened over the side bar (Skip)"
+        }
+      ]
+    },
+    {
+      "id": "choosing-the-folder",
+      "promise": "I can start a session in my project's folder.",
+      "actions": [
+        {
+          "click": {
+            "name": "New session",
+            "role": "button"
+          }
+        },
+        {
+          "wait_for": {
+            "role": "button",
+            "name": "Start session here"
+          }
+        },
+        {
+          "click": "greet",
+          "say": "picked my project's folder, greet"
+        }
+      ]
+    },
+    {
+      "id": "a-session-in-greet",
+      "promise": "The session starts in my project and waits for what I want.",
+      "actions": [
+        {
+          "click": {
+            "name": "Start session here",
+            "role": "button"
+          }
+        },
+        {
+          "wait_for": {
+            "role": "textbox",
+            "name": "Message"
+          },
+          "timeout_ms": 30000
+        }
+      ]
+    },
+    {
+      "id": "the-assistant-asks-me",
+      "promise": "When I ask for work and the assistant needs a decision, it tells me so and goes on with what it can.",
+      "actions": [
+        {
+          "click": {
+            "role": "textbox",
+            "name": "Message"
+          }
+        },
+        {
+          "type": "Get greet ready for Friday's release"
+        },
+        {
+          "key": "Enter",
+          "if": "desktop",
+          "say": "pressed Enter to send it"
+        },
+        {
+          "click": {
+            "role": "button",
+            "name": "Send"
+          },
+          "if": "phone",
+          "say": "tapped Send"
+        },
+        {
+          "wait_for": "it is waiting for you",
+          "timeout_ms": 60000
+        }
+      ]
+    },
+    {
+      "id": "the-ask-in-full",
+      "promise": "Opened in full, the question is one column: what it asks, then the answer, with Discuss in the answer's row.",
+      "actions": [
+        {
+          "click": {
+            "name": "Menu",
+            "role": "button"
+          },
+          "if": "phone",
+          "say": "opened the menu"
+        },
+        {
+          "click": {
+            "role": "button",
+            "name": "Which greeting should Friday's release print?",
+            "in": "Needs you"
+          },
+          "say": "opened the question's place in the plan, under Needs you"
+        },
+        {
+          "click": {
+            "role": "link",
+            "name": "Which greeting"
+          },
+          "say": "opened the question's step in the plan"
+        },
+        {
+          "wait_for": "Discuss",
+          "timeout_ms": 30000
+        }
+      ]
+    },
+    {
+      "id": "discussing-it",
+      "promise": "Discuss opens a chat about this question alone, under it, not the main chat.",
+      "actions": [
+        {
+          "click": {
+            "role": "button",
+            "name": "Discuss",
+            "exact": true
+          },
+          "say": "pressed Discuss"
+        },
+        {
+          "click": {
+            "role": "textbox",
+            "name": "Ask about this ask"
+          }
+        },
+        {
+          "type": "What will the team see each way?"
+        },
+        {
+          "key": "Enter",
+          "if": "desktop",
+          "say": "pressed Enter to send it"
+        },
+        {
+          "click": {
+            "role": "button",
+            "name": "Send (hold to attach files)"
+          },
+          "if": "phone",
+          "say": "tapped the chat's send arrow"
+        },
+        {
+          "wait_for": "Nothing in greet changes until you answer",
+          "timeout_ms": 60000
+        }
+      ]
+    },
+    {
+      "id": "answering",
+      "promise": "I answer at the bottom; the primary action is on the right.",
+      "actions": [
+        {
+          "click": {
+            "role": "button",
+            "name": "Keep it as it is"
+          }
+        },
+        {
+          "click": {
+            "role": "button",
+            "name": "Send",
+            "exact": true
+          }
+        },
+        {
+          "wait_for": "step 1: you chose \"Keep it as it is\"",
+          "timeout_ms": 30000,
+          "say": "the question says what I sent"
+        }
+      ]
+    },
+    {
+      "id": "answered-in-your-asks",
+      "promise": "Your asks lists what I answered, under Answered, by the session it came from.",
+      "actions": [
+        {
+          "click": {
+            "name": "Menu",
+            "role": "button"
+          },
+          "if": "phone",
+          "say": "opened the menu"
+        },
+        {
+          "click": {
+            "role": "button",
+            "name": "Your asks"
+          },
+          "say": "opened Your asks"
+        },
+        {
+          "click": {
+            "role": "button",
+            "name": "Answered 1"
+          },
+          "say": "unfolded Answered"
+        },
+        {
+          "wait_for": "Which greeting should Friday's release print?",
+          "timeout_ms": 30000
+        }
+      ]
+    },
+    {
+      "id": "the-answered-ask",
+      "promise": "Opened, the answered question shows what I answered and when, and what happened after, right under the question.",
+      "actions": [
+        {
+          "click": {
+            "role": "button",
+            "name": "Which greeting should Friday's release print?"
+          },
+          "say": "opened the answered question"
+        },
+        {
+          "wait_for": "Answered by you",
+          "timeout_ms": 30000
+        }
+      ]
+    }
+  ]
+}

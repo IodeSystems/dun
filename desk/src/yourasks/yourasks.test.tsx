@@ -17,7 +17,7 @@ import { SideNav } from "../nav/SideNav";
 import { YourAsksLink } from "../plans/ChatAsks";
 import { askRows } from "../Switcher";
 import { resetFolds } from "../nav/fold";
-import { resetPlansForTest } from "../plans/plans";
+import { resetPlansForTest, setPlansForTest } from "../plans/plans";
 import { applyNotes, newSession } from "../session";
 
 import { bySession, dotOf, inChat, inView, journalDays, marks, matches, metaOf, openCount, resetYoursForTest, setYoursForTest, toYourAsk, yoursNow } from "./yourasks";
@@ -171,6 +171,36 @@ describe("the list", () => {
     await flush();
     expect(posts.map((p) => p.body)).toEqual([{ op: "archive_answered" }]);
   });
+  it("each root session's Answered: the asks put to you that closed in its tree, folded, newest first; a row opens the ask's record (docs/asks.md \"Closed asks\")", () => {
+    const closedAsk = (id: string, session: string, at: string, more: object = {}) => ({
+      id, session, agent: "dun", sessionId: session, cwd: "/w/api", step: id.slice(2), goal: "Write the parser", kind: "choose", question: "Q " + id, spawnedBy: "",
+      status: "answered", answer: { by: "", at, words: `step ${id.slice(2)}: you chose "A"` }, ...more,
+    });
+    setPlansForTest("hz", {
+      plans: [{ session: "d1", agent: "dun", sessionId: "d1", cwd: "/w/api", goal: "Write the parser", closed: 0, total: 1, spawnedBy: "", steps: [] },
+        { session: "d4", agent: "dun", sessionId: "d4", cwd: "/w/api", goal: "lexer", closed: 0, total: 1, spawnedBy: "d1", steps: [] }],
+      asks: [],
+      closed: [
+        closedAsk("pa18", "d1", "2026-12-18T14:00:00Z"),
+        closedAsk("pa19", "d4", "2026-12-18T15:00:00Z", { status: "withdrawn", answer: undefined, edits: [{ kind: "withdrawn", version: 1, by: "agent", at: "2026-12-18T15:00:00Z", reason: "not needed" }] }), // a session d1 spawned
+        closedAsk("pa20", "d1.2", "2026-12-18T14:30:00Z"), // its sub-agent's
+        closedAsk("pa30", "d9", "2026-12-18T13:00:00Z", { cwd: "/w/homelab", goal: "Relay" }), // a root with nothing open in Your asks
+      ],
+    });
+    act(() => root.render(<PlansWin view={{ yours: "open" }} />));
+    const api = host.querySelector('[aria-label="api · Write the parser"]')!;
+    const fold = [...api.querySelectorAll<HTMLButtonElement>(".yaFold")];
+    expect(fold.map((b) => [b.textContent, b.getAttribute("aria-expanded")])).toEqual([["Answered 3", "false"]]);
+    expect(api.querySelector('[aria-label="Answered"]')).toBeNull(); // folded
+    act(() => fold[0].click());
+    const rows = [...api.querySelectorAll('[aria-label="Answered"] .yaRow')];
+    expect(rows.map((r) => r.querySelector(".yaWords")!.textContent)).toEqual(["Q pa19", "Q pa20", "Q pa18"]); // newest first
+    expect(rows.map((r) => r.querySelector(".yaRes")!.textContent)).toEqual(["withdrawn", 'you chose "A"', 'you chose "A"']);
+    expect(rows[2].querySelector(".yaMeta")!.textContent).toBe("step 18 · Fri 18 Dec, 14:00");
+    expect(host.querySelector('[aria-label="homelab · Relay"] .yaFold')!.textContent).toBe("Answered 1");
+    act(() => (rows[2] as HTMLButtonElement).click());
+    expect((store.get().wins[store.PLANS_WIN] as any).view).toEqual({ host: "hz", ask: "pa18" });
+  });
   it("a group's Archive answered names its root session, though its first item was heard in a child", async () => {
     setYoursForTest("hz", [answered("ya5", { session: "d1.2", chain: ["d1"], created: "2026-12-18T15:01:00Z", open: { agent: "dun", sessionId: "d1.2", cwd: "/w/api" } }), answered("ya1")]);
     act(() => root.render(<PlansWin view={{ yours: "open" }} />));
@@ -255,6 +285,19 @@ describe("one item", () => {
     expect(metaOf(toYourAsk("hz", inv)!, NOW, [toYourAsk("hz", meeting)!])).toContain("from the meeting above");
     act(() => root.render(<PlansWin view={{ host: "hz", yourAsk: "ya10" }} />));
     expect(button("refunds.md")).toBeDefined();
+  });
+  it("an intake list's ask, closed: the meeting's items with their states, an investigation's report (F19)", () => {
+    const meeting = row("ya9", { kind: "meeting", words: "Weekly sync with ACME", state: "working", steps: ["2"], items: ["ask:ya3", "ask:ya10"] });
+    const inv = row("ya10", { kind: "investigation", words: "Why refunds doubled in December", state: "done", from: "ya9", report: "/w/billing/refunds.md" });
+    setYoursForTest("hz", [meeting, inv, desk]);
+    const list = { id: "pa5", session: "d1", agent: "dun", sessionId: "d1", cwd: "/w/api", step: "2", goal: "intake", kind: "approve", question: "Approve the list?", doc: "/w/api/intake-1.md", docText: "- new: refunds", docFormat: "text", spawnedBy: "",
+      status: "answered", answer: { by: "", at: "2026-12-18T15:00:00Z", words: "step 2: you approved intake-1.md" }, outcome: { status: "done", account: "2 started" } };
+    setPlansForTest("hz", { plans: [], asks: [], closed: [list] });
+    act(() => root.render(<PlansWin view={{ host: "hz", ask: "pa5" }} />));
+    const m = host.querySelector('[aria-label="The meeting\'s items"]')!;
+    expect(m.querySelector(".plCtxLabel")!.textContent).toBe('From the meeting "Weekly sync with ACME": 2 items');
+    expect([...m.querySelectorAll(".plRecLine")].map((p) => p.textContent)).toEqual(['"the composer plan button has a bad sheet" · request · working', '"Why refunds doubled in December" · investigation · done · report (refunds.md)']);
+    expect(host.querySelector(".plRecord")!.textContent).toContain("Then: the step is done: 2 started");
   });
   it("an archived item reopens", async () => {
     act(() => root.render(<PlansWin view={{ host: "hz", yourAsk: "ya6" }} />));

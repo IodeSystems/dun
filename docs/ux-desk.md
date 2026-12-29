@@ -123,6 +123,34 @@ question opened; one question asked about it (Discuss, a sub-agent of its
 own); the answer picked and sent; the queue empty; main's chat with the
 answer and what it did next.
 
+### desk-ask-full (Carl 2026-12-29)
+
+An ask in full, the view Carl found with no way to approve and the
+discussion on a side bar. Same scenario as desk-asks. The walk: a session
+in `greet`; the request; the question opened from its step (Needs you's
+tracked row, then the step's row in the plan); Discuss; the answer picked
+and sent; Your asks' Answered unfolded; the closed ask opened again
+from it.
+
+What it shows (docs/asks.md "Closed asks"; docs/dun-acp.md "An ask in
+full"):
+
+- One column at both sizes: the head and the question over the page's
+  scroll, the document or proposal, the context folded to one line (none
+  when it adds nothing), the answer bar at the bottom with Reject left
+  and the primary action right.
+- Discuss opens the node's own discussion below the document, grown from
+  its content, its own composer ("Ask about this ask…"); the question
+  stays in view; the root's chat is not on screen and gets nothing.
+- Your asks: "Answered 1", unfolded.
+- The closed ask: no bar; its record under the question (who, when, the
+  words, what happened after), Discuss on its right.
+
+Before the change (2026-12-29, the commit before it) Discuss showed the
+asking session's chat on the right and the person's question went to
+that chat; the closed ask read "This ask is closed: … Its session's chat
+stays open."
+
 ### The phone review walks (Carl 2026-12-27)
 
 Four flows of the desk as Carl uses it, phone only (390×844), for a

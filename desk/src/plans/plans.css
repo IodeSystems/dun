@@ -61,9 +61,33 @@
 /* the side bar */
 .navM .navAsks, .navAsksN { color: var(--wait); }
 
-/* an ask full screen (AskFullView.tsx) */
+/* an ask full screen (AskFullView.tsx): one column, phone and desktop
+   alike; the body scrolls, the bar stays at the bottom; the discussion a
+   quiet section under the document */
+.plansWin.askFull { --askPad: var(--sp-5); height: 100%; box-sizing: border-box; display: flex; flex-direction: column; padding: 0; max-width: none; overflow: hidden; background: var(--panel); }
+.askFullBody { flex: 1 1 auto; min-height: 0; overflow: auto; overflow-x: hidden; padding: 0 var(--askPad) var(--sp-4); display: flex; flex-direction: column; gap: var(--sp-3); }
+.askFullBody > * { max-width: var(--measure); flex-shrink: 0; }
+/* the head and the question, over the page's scroll: in view as it scrolls */
+.askFullTop { flex: 0 0 auto; padding: var(--sp-4) var(--askPad) var(--sp-2); display: flex; flex-direction: column; gap: var(--sp-2); }
+.askFullTop > * { max-width: var(--measure); }
+.askFullCtx .artCtxLine { text-align: left; }
+.askFullCtx .plCtx { margin-top: var(--sp-1); font-size: var(--fs-sm); color: var(--muted); }
+/* the discussion grows from its content, on the page's background; the page scrolls, not its log */
+.askFullTalk { display: flex; flex-direction: column; }
+.askFullTalk .chatPane, .askFullTalk .pane.session { flex: 0 0 auto; overflow: visible; }
+.askFullTalk .log { flex: 0 0 auto; overflow: visible; padding: var(--sp-2) 0; }
+.plFullBar { flex: 0 1 auto; max-height: 50%; min-height: 0; display: flex; flex-direction: column; max-width: none; padding: var(--sp-2) var(--askPad) calc(var(--sp-3) + env(safe-area-inset-bottom, 0px)); }
+/* long options scroll inside the bar; its row of actions stays in view under them */
+.plFullBar > .plBar { min-height: 0; display: flex; flex-direction: column; }
+.plFullBar .plOpts { min-height: 0; overflow-y: auto; flex: 0 1 auto; }
+.plFullBar .plActs { flex: 0 0 auto; padding-top: var(--sp-1); }
+.askQuoteLine { margin: 0 0 var(--sp-1); display: flex; justify-content: flex-end; }
+.phone .askFull { --askPad: var(--sp-3); } /* a phone's narrower side margins */
+.plRecord { padding: 0; }
+.plRecord p { margin: 0 0 var(--sp-1); max-width: var(--measure); }
+.plRecHead { color: var(--text-2); font-size: var(--fs-sm); }
+.plRecLine { color: var(--text); overflow-wrap: anywhere; }
 .plBigQ { margin: 0; font-size: var(--fs-xl); line-height: var(--lh-ui); max-width: var(--measure); }
-.plFullBar { max-width: none; }
 .plFullBar .plQ { margin: 0 0 var(--sp-1); font-size: var(--fs-md); }
 button.plAskHead { border: 0; padding: 0; background: transparent; text-align: left; cursor: pointer; }
 button.plAskHead:hover { background: transparent; color: var(--text); }
