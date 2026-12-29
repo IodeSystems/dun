@@ -107,15 +107,20 @@ func TestSiteInstallScript(t *testing.T) {
 	acp := targz(t, "dun-acp", "#!/bin/sh\necho not this one\n")
 	files["dun_"+plat+".tar.gz"] = dun
 	sum := func(b []byte) string { h := sha256.Sum256(b); return hex.EncodeToString(h[:]) }
-	m := update.Manifest{Schema: update.Schema, Version: "v0.20.0", Published: time.Now().UTC().Format(time.RFC3339),
-		Artifacts: map[string]update.Artifact{
-			"dun": {Version: "v0.20.0", Files: map[string]update.File{plat: {URL: srv.URL + "/dun_" + plat + ".tar.gz", SHA256: sum(dun), Size: int64(len(dun))}}},
-			// dun-acp's entry has the same platform after dun's: the script
-			// must take dun's.
-			"dun-acp": {Version: "v0.20.0", Files: map[string]update.File{plat: {URL: srv.URL + "/dun-acp_" + plat + ".tar.gz", SHA256: sum(acp), Size: int64(len(acp))}}},
-		}}
-	body, _ := json.MarshalIndent(m, "", "  ") // as tools/mkmanifest writes it
-	good := append(body, '\n')
+	// A promoted final: the release v0.20.0 ships the bytes built as
+	// v0.20.0-rc.2. dun-acp's entry has the same platform, a commit and a
+	// version of its own after dun's: the script must take dun's.
+	const build, commit = "v0.20.0-rc.2", "1a2b3c4d5e6f"
+	manifest := func(commit string) []byte {
+		m := update.Manifest{Schema: update.Schema, Version: "v0.20.0", Published: time.Now().UTC().Format(time.RFC3339),
+			Artifacts: map[string]update.Artifact{
+				"dun":     {Version: build, Commit: commit, Files: map[string]update.File{plat: {URL: srv.URL + "/dun_" + plat + ".tar.gz", SHA256: sum(dun), Size: int64(len(dun))}}},
+				"dun-acp": {Version: "v0.20.0-rc.1", Commit: "ffffffffffff", Files: map[string]update.File{plat: {URL: srv.URL + "/dun-acp_" + plat + ".tar.gz", SHA256: sum(acp), Size: int64(len(acp))}}},
+			}}
+		body, _ := json.MarshalIndent(m, "", "  ") // as tools/mkmanifest writes it
+		return append(body, '\n')
+	}
+	good := manifest(commit)
 	files["dun-manifest.json"] = good
 	sign := func(trusted string) {
 		files["dun-manifest.json.minisig"] = []byte(update.Sign(priv, pub.ID, files["dun-manifest.json"], trusted))
@@ -126,9 +131,14 @@ func TestSiteInstallScript(t *testing.T) {
 		files["dun-manifest.json"], files["dun-manifest.json.minisig"], files["dun_"+plat+".tar.gz"] = good, goodSig, dun
 	}
 
+	var runIn func(t *testing.T, home string, script []byte, path string) (string, bool, string, error)
 	run := func(t *testing.T, script []byte, path string) (string, bool, error) {
 		t.Helper()
-		home := t.TempDir()
+		out, installed, _, err := runIn(t, t.TempDir(), script, path)
+		return out, installed, err
+	}
+	runIn = func(t *testing.T, home string, script []byte, path string) (string, bool, string, error) {
+		t.Helper()
 		sh := filepath.Join(t.TempDir(), "install.sh")
 		if err := os.WriteFile(sh, script, 0o755); err != nil {
 			t.Fatal(err)
@@ -136,8 +146,14 @@ func TestSiteInstallScript(t *testing.T) {
 		cmd := exec.Command("sh", sh)
 		cmd.Env = []string{"HOME=" + home, "PATH=" + path, "DUN_INSTALL_DIR=" + filepath.Join(home, "bin"), "DUN_RELEASE_URL=" + srv.URL}
 		out, err := cmd.CombinedOutput()
-		_, statErr := os.Stat(filepath.Join(home, "bin", "dun"))
-		return string(out), statErr == nil, err
+		bin := filepath.Join(home, "bin", "dun")
+		_, statErr := os.Stat(bin)
+		if err != nil {
+			if _, ok := update.ReadInstalled(bin); ok {
+				t.Errorf("a refused install wrote %s", update.InstalledFile(bin))
+			}
+		}
+		return string(out), statErr == nil, bin, err
 	}
 
 	verifiers := map[string]string{"openssl": pathWithout(t, "minisign")}
@@ -153,6 +169,54 @@ func TestSiteInstallScript(t *testing.T) {
 			if err != nil || !installed || !strings.Contains(out, "signature verified ("+name+")") || !strings.Contains(out, "matches the signed manifest") {
 				t.Fatalf("install: %v, installed %v\n%s", err, installed, out)
 			}
+			t.Run("install record", func(t *testing.T) {
+				// The record is update.WriteInstalled's, byte for byte, and
+				// names the release while dun is the rc's build. An install
+				// before it (an older install.sh: a binary, no record) and an
+				// older manifest (no commit) both work.
+				defer restore()
+				for _, c := range []string{commit, ""} {
+					files["dun-manifest.json"] = manifest(c)
+					sign("dun v0.20.0 manifest")
+					home := t.TempDir()
+					if err := os.MkdirAll(filepath.Join(home, "bin"), 0o755); err != nil {
+						t.Fatal(err)
+					}
+					if err := os.WriteFile(filepath.Join(home, "bin", "dun"), []byte("#!/bin/sh\necho dun v0.19.0\n"), 0o755); err != nil {
+						t.Fatal(err)
+					}
+					out, installed, bin, err := runIn(t, home, script, path)
+					if err != nil || !installed {
+						t.Fatalf("install: %v, installed %v\n%s", err, installed, out)
+					}
+					r, ok := update.ReadInstalled(bin)
+					want := update.Installed{Release: "v0.20.0", Build: build, Commit: c, SHA256: sum(dun), At: r.At}
+					if !ok || r != want || r.At.IsZero() || time.Since(r.At) > time.Hour || r.At.Location() != time.UTC {
+						t.Fatalf("record %+v (ok %v), want %+v\n%s", r, ok, want, out)
+					}
+					if got := update.ReleaseOf(bin, build, c); got != "v0.20.0" {
+						t.Fatalf("ReleaseOf = %q, want v0.20.0", got)
+					}
+					got, err := os.ReadFile(update.InstalledFile(bin))
+					if err != nil {
+						t.Fatal(err)
+					}
+					ref := filepath.Join(t.TempDir(), "dun")
+					if err := update.WriteInstalled(ref, want); err != nil {
+						t.Fatal(err)
+					}
+					wantB, _ := os.ReadFile(update.InstalledFile(ref))
+					if !bytes.Equal(got, wantB) {
+						t.Fatalf("install.sh's record differs from update.WriteInstalled's:\n--- install.sh\n%s--- Go\n%s", got, wantB)
+					}
+					if fi, err := os.Stat(update.InstalledFile(bin)); err != nil || fi.Mode().Perm() != 0o644 {
+						t.Fatalf("record mode: %v %v", fi, err)
+					}
+					if left, _ := filepath.Glob(filepath.Join(home, "bin", "*.tmp")); len(left) > 0 {
+						t.Fatalf("temp files left: %v", left)
+					}
+				}
+			})
 			refuse := func(t *testing.T, script []byte, want string) {
 				t.Helper()
 				defer restore()

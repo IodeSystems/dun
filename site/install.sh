@@ -5,7 +5,10 @@
 # minisign signature, checks the signature with dun's release key (below:
 # release/minisign.pub, pinned here), then downloads dun for this OS and CPU
 # and checks its sha256 and size against the signed manifest. Only then does
-# it put dun in ~/.local/bin (DUN_INSTALL_DIR overrides). Runs nothing else.
+# it put dun in ~/.local/bin (DUN_INSTALL_DIR overrides), and beside it
+# dun.release.json, the install record dun's own update writes
+# (update.Installed: the release, the build and commit the manifest names
+# for it, the archive's sha256). Runs nothing else.
 #
 # The signature is checked by minisign when it is on PATH, else by openssl
 # (Ed25519 and BLAKE2b-512: OpenSSL 1.1.1 or later), exactly as the relay's
@@ -161,6 +164,18 @@ entry=$(awk -v plat="\"$plat\"" '
 want=${entry% *}
 size=${entry#* }
 [ -n "$entry" ] && [ -n "$want" ] && [ -n "$size" ] || fail "release $version lists no dun for $plat"
+# The dun entry's own "version" (the tag its binary was built as: an rc's,
+# when a final ships the rc's bytes) and "commit" (absent before
+# 2026-12-29): the lines one indent inside the entry.
+dunfield() {
+  awk -v key="\"$1\"" '
+    !inart && /^ *"dun": *\{/ { inart = 1; match($0, /^ */); ind = RLENGTH; next }
+    inart { match($0, /^ */); if (RLENGTH <= ind) exit }
+    inart && RLENGTH == ind + 2 && index($0, key ":") { v = $0; sub(/^ *"[^"]*": *"/, "", v); sub(/".*/, "", v); print v; exit }
+  ' "$tmp/manifest.json"
+}
+build=$(dunfield version)
+commit=$(dunfield commit)
 
 echo "dun $version for $plat"
 get "$release/dun_$plat.tar.gz" "$tmp/dun.tar.gz" || fail "could not download dun_$plat.tar.gz"
@@ -172,8 +187,29 @@ echo "dun_$plat.tar.gz: sha256 $got matches the signed manifest"
 
 tar -xzf "$tmp/dun.tar.gz" -C "$tmp" dun
 mkdir -p "$dir"
-install -m 755 "$tmp/dun" "$dir/dun"
+install -m 755 "$tmp/dun" "$dir/dun.new"
+mv -f "$dir/dun.new" "$dir/dun"
 echo "installed $dir/dun"
+
+# The install record, once dun is in place: the JSON update.WriteInstalled
+# writes (internal/relay's TestSiteInstallScript compares the bytes), to a
+# temp file, then renamed over the old one. Without it dun's release name
+# is its build tag until its first update check relabels it. Values that
+# are not a plain tag, commit or hash are not written into JSON: no record,
+# and an older one (another install's) is removed.
+record=$dir/dun.release.json
+plain() { case $1 in "" | *[!A-Za-z0-9._+-]*) return 1 ;; esac; }
+if plain "$version" && plain "$build" && { [ -z "$commit" ] || plain "$commit"; } && plain "$got" &&
+  {
+    printf '{\n  "release": "%s",\n  "build": "%s",\n' "$version" "$build"
+    [ -z "$commit" ] || printf '  "commit": "%s",\n' "$commit"
+    printf '  "sha256": "%s",\n  "at": "%s"\n}\n' "$got" "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  } > "$record.tmp" && chmod 644 "$record.tmp" && mv -f "$record.tmp" "$record"; then
+  echo "recorded $record: release $version, built as $build"
+else
+  rm -f "$record.tmp" "$record"
+  echo "note: no install record; dun names itself by its build until its first update check"
+fi
 
 case ":$PATH:" in
   *":$dir:"*) ;;

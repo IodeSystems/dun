@@ -1738,10 +1738,15 @@ dun's own installer, `site/install.sh` (dun.iodesystems.com/install.sh,
 which installs `dun`), makes the same check with the same shell functions
 (minisign, else openssl) before the dun archive's size and sha256; its key
 is release/minisign.pub's, pinned in the script, as the site is static.
+With dun in place it writes `dun.release.json` beside it, the install
+record dun's update writes (docs/notes/build-once-promote.md): the
+manifest's `version`, the dun artifact's `version` and `commit`, the
+archive's sha256. A temp file, then a rename.
 `internal/relay`'s TestSiteInstallScript* tests keep the pinned key equal
 to release/minisign.pub and the two scripts' checks identical, and run the
 site script's refusals (another key, tampered, unsigned, another product's
-comment, a swapped archive). Before 2026-12-18 it checked only the sha256
+comment, a swapped archive) and compare its record's bytes with
+`update.WriteInstalled`'s. Before 2026-12-18 it checked only the sha256
 from an unsigned manifest (salvaged from aw4-clone-unlanded f11d6df4).
 
 **The desk shows its release.** `/agents` and `/hosts` carry each host's
