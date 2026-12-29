@@ -14,38 +14,45 @@ summary: >-
   session; plans stay one file per session. The rule: read, block yourself
   and message anywhere; change yourself and your direct children; else
   through the common owner (the person, across coordinators). Increments
-  1 to 7, each naming what it deletes. No new store.
+  1 to 7, each naming what it deletes. No new store. Increment 6 (one agent
+  kind) in steps 6a to 6g (docs/notes/coordinators-and-asks.md "Increment
+  6, in steps"): one parent field, a typed grant dund enforces, spawned
+  briefs with a settle report, a dund queue, a subtree budget and a cascade
+  rule, delegation onto spawns, a subject map for discussions, rows plus
+  attach for views, then the in-process path deleted.
 
 nodes:
   # ---- agents
   - id: subAgent
     kind: service
     status: removed
-    phase: "6"
+    phase: "6g"
     group: "Agents"
     title: "Sub-agent: a harness in its parent's engine"
     summary: >-
       Started by spawnAgentFor from a step or a brief; under dund hosted as
-      session S.n (childConfig). No engine of its own; it cannot launch
-      sub-agents. Phase 6: every sub-agent is a spawned session; this path
-      (internal/harness subagent*, ~3.4k LOC) is deleted in the increment
-      after.
+      session S.n (childConfig, hosted.go, cmd/dun/childhost.go). No engine
+      of its own; it cannot launch sub-agents. 6c to 6e move every spawn
+      path to a spawned session; 6g deletes this path (subagent*,
+      childhost.go, hosted.go but a legacy read, cutAgents, Config.Parent).
     source:
       - {file: internal/harness/subagent.go, symbol: spawnAgentFor}
       - {file: internal/harness/subagent.go, symbol: childConfig}
       - {file: internal/harness/childid.go, symbol: ChildSessionID}
+      - {file: internal/dund/hosted.go, text: "c.CID, c.Session = \"\", child.id"}
+      - {file: cmd/dun/childhost.go, text: "h.AgentPeerMessage(n, m.From, m.FromName, m.Text)"}
     artifacts:
       - {type: doc, target: "docs/sessions.md#sub-agents-are-sessions", title: "docs/sessions.md: Sub-agents are sessions",
          relevance: "a sub-agent is a session in name: id, log, row, its own approvals", implies: "one agent kind is mostly there; what differs is the engine"}
       - {type: doc, target: "docs/notes/coordinators-and-asks.md#the-model", title: "The model: Agent",
-         relevance: "Carl: a subagent behaves JUST LIKE a session, owned by its launcher", implies: "~30 MB RSS per child, accepted"}
+         relevance: "Carl: a subagent behaves JUST LIKE a session, owned by its launcher", implies: "per child: its engine 20.2 MB private (27.6 MB PSS), structure 12.2 MB, accepted"}
   - id: planOwner
     kind: service
     status: changed
-    phase: "6"
+    phase: "6b"
     group: "Agents"
     title: "Spawned session (today: plan owner, delegate: spawn)"
-    summary: "dund starts it and records its spawner (SpawnedBy). Its asks and proposals are records in the one ask store addressed to its spawner first (StepAsk.To; increment 4; the person when the person spawned it). Phase 6: the one agent kind, with grants (tools a subset, sandbox no looser)."
+    summary: "dund starts it and records its spawner (SpawnedBy). Its asks and proposals are records in the one ask store addressed to its spawner first (StepAsk.To; increment 4; the person when the person spawned it). 6b: the one agent kind, configured only from dund's grant (tools a subset, sandbox no looser), re-clamped at every start; 6c: a brief's child is one too."
     source:
       - {file: internal/dund/planowners.go, symbol: spawnOwner}
       - {file: internal/dund/service.go, text: "SpawnedBy string"}
@@ -80,6 +87,255 @@ nodes:
     artifacts:
       - {type: doc, target: "docs/notes/coordinators-and-asks.md#increments", title: "Increments: 5",
          relevance: "message is open", implies: "a message changes nothing by itself"}
+
+  # ---- increment 6, in steps (6a to 6g)
+  - id: spawnedBy
+    kind: store
+    status: changed
+    phase: "6a"
+    group: "Increment 6"
+    title: "One parent field: the registry's SpawnedBy"
+    summary: "6a: SpawnedBy is the only parent link, for every child. parentOf reads it and nothing else."
+    source:
+      - {file: internal/dund/yourasks.go, symbol: parentOf}
+      - {file: proto/model.go, text: 'SpawnedBy  string      `json:"spawned_by,omitempty"`'}
+    artifacts:
+      - {type: doc, target: "docs/notes/coordinators-and-asks.md#increment-6-in-steps", title: "Increment 6, in steps: 6a",
+         relevance: "two parent fields name one fact", implies: "one way per concept: SpawnedBy only"}
+  - id: parentShape
+    kind: service
+    status: removed
+    phase: "6a"
+    group: "Increment 6"
+    title: "The parent read from the id's shape (S.n), and SessionSummary.Parent"
+    summary: "Deleted in 6a: SessionSummary.Parent, the desk's subParent, the agent/stream split, and parentOf's ParseChildID branch. A legacy S.n id still names its parent through the one loader (legacyIds)."
+    source:
+      - {file: proto/model.go, text: 'Parent     string      `json:"parent,omitempty"`'}
+      - {file: desk/src/nav/tree.ts, symbol: subParent}
+      - {file: internal/dund/yourasks.go, text: "harness.ParseChildID(id)"}
+    artifacts:
+      - {type: doc, target: "docs/notes/coordinators-and-asks.md#increment-6-in-steps", title: "Increment 6, in steps: 6a",
+         relevance: "a parent read from an id's shape breaks on opaque ids", implies: "delete before any opaque id is minted"}
+  - id: grant
+    kind: store
+    status: added
+    phase: "6b"
+    group: "Increment 6"
+    title: "The grant: a typed field of dund's registry record"
+    summary: "Sandbox ref, MCP server ids, data policy, outbox, may-spawn. Set at the spawn as Clamp(the spawner's grant, what was asked). dund enforces it for spawns, mcp_share and SwitchSandbox. The child engine is configured only from what dund sends, re-clamped at every start. 21 harness parent checks become grant reads (docs/notes/inc6-ischild.md)."
+    artifacts:
+      - {type: doc, target: "docs/notes/inc6-ischild.md#the-fates", title: "The isChild() inventory: grant",
+         relevance: "may-spawn 14, data policy 4, MCP 2, outbox 1", implies: "the engine stops deciding its own limits"}
+      - {type: doc, target: "docs/notes/coordinators-and-asks.md#open-items-from-the-review", title: "Open items: SpawnSandbox is a snapshot",
+         relevance: "today the child's sandbox is copied once at the spawn", implies: "re-clamp at every start"}
+  - id: spawnReq
+    kind: endpoint
+    status: changed
+    phase: "6b"
+    group: "Increment 6"
+    title: "One spawn request: PlanSpawnReq, extended"
+    summary: "6b: every spawn (plan spawn, delegate, agent run, discussions) is one peer request; dund clamps it into the grant. Person is dund's to decide, not the engine's (open item)."
+    source:
+      - {file: proto/peer.go, symbol: PlanSpawnReq}
+      - {file: internal/dund/planowners.go, symbol: planSpawn}
+    artifacts:
+      - {type: doc, target: "docs/notes/coordinators-and-asks.md#increment-6-in-steps", title: "Increment 6, in steps: 6b",
+         relevance: "four spawn paths today, each with its own copying", implies: "one request, clamped by dund"}
+  - id: spawnCopy
+    kind: service
+    status: removed
+    phase: "6b"
+    group: "Increment 6"
+    title: "The engine's spawn box and the flag copying"
+    summary: "Deleted in 6b: the engine's spawnBox (the spawner's sandbox stamp or a stricter one, decided in the engine) and InheritedFlags/OwnerArgs (dund copies the spawner's --docker, --data, --outbox, --model, --url into the child's args). The grant replaces both."
+    source:
+      - {file: internal/harness/planspawn.go, symbol: spawnBox}
+      - {file: internal/plansvc/owners.go, symbol: OwnerArgs}
+      - {file: internal/plansvc/owners.go, symbol: InheritedFlags}
+    artifacts:
+      - {type: doc, target: "docs/notes/coordinators-and-asks.md#increment-6-in-steps", title: "Increment 6, in steps: 6b",
+         relevance: "the engine decides its child's limits", implies: "dund, not the engine, sets the grant"}
+  - id: childChecks
+    kind: service
+    status: changed
+    phase: "6b"
+    group: "Increment 6"
+    title: "The harness's sub-agent checks: isChild() and h.parent"
+    summary: "142 sites (79 isChild()). 21 become grant reads (6b), 34 read what dund says at start: a spawner, a subject (6b, 6e), 87 are deleted with the in-process path (6c to 6g)."
+    source:
+      - {file: internal/harness/subagent.go, symbol: isChild}
+    artifacts:
+      - {type: doc, target: "docs/notes/inc6-ischild.md#counts", title: "The isChild() inventory",
+         relevance: "every site, its fate", implies: "the engine knows only: a grant, a spawner, a subject"}
+  - id: briefSpawn
+    kind: endpoint
+    status: added
+    phase: "6c"
+    group: "Increment 6"
+    title: "dunctl agent run --brief: a spawned session"
+    summary: "6c: a brief's child is a session dund starts, with an opaque id, its grant and SpawnedBy. Its report goes back as a settle report."
+    artifacts:
+      - {type: doc, target: "docs/notes/coordinators-and-asks.md#increment-6-in-steps", title: "Increment 6, in steps: 6c",
+         relevance: "the first child kind to move off the in-process path", implies: "its report and queue must work before --step moves"}
+  - id: opaqueIds
+    kind: service
+    status: added
+    phase: "6c"
+    group: "Increment 6"
+    title: "Opaque ids for new children"
+    summary: "New children get opaque ids as plan owners do; SpawnedBy is the only parent link. No S.n is minted after 6c."
+    artifacts:
+      - {type: doc, target: "docs/notes/coordinators-and-asks.md#increment-6-in-steps", title: "Increment 6, in steps: 6c",
+         relevance: "S.n ties a child to its parent's id", implies: "SpawnedBy is the only parent link"}
+  - id: settleReport
+    kind: service
+    status: added
+    phase: "6c"
+    group: "Increment 6"
+    title: "The settle report: a child's end, through PeerSend"
+    summary: "A child that settles sends its report to SpawnedBy through PeerSend. An engine's exit is no event: a settle is."
+    artifacts:
+      - {type: doc, target: "docs/notes/coordinators-and-asks.md#increment-6-in-steps", title: "Increment 6, in steps: 6c",
+         relevance: "an in-process child reports through its parent's harness", implies: "a spawned child reports as a message"}
+  - id: dundQueue
+    kind: service
+    status: changed
+    phase: "6c"
+    group: "Increment 6"
+    title: "One dund queue: a cap per owner plus a global cap"
+    summary: "Today plans.running caps plan owners only, and the engine queues its in-process children (agents.max). 6c: one queue in dund for every spawned child."
+    source:
+      - {file: internal/dund/planslots.go, symbol: planGate}
+    artifacts:
+      - {type: doc, target: "docs/notes/coordinators-and-asks.md#increment-6-in-steps", title: "Increment 6, in steps: 6c",
+         relevance: "two queues today: dund's plans.running and the engine's agents.max", implies: "one queue, one cap rule"}
+  - id: engineQueue
+    kind: service
+    status: removed
+    phase: "6c"
+    group: "Increment 6"
+    title: "The engine's spawn queue (agents.max, spawnQ)"
+    summary: "Deleted in 6c: the in-process queue and its drain. dund's queue replaces it."
+    source:
+      - {file: internal/harness/agentlimits.go, symbol: spawnDrain}
+    artifacts:
+      - {type: doc, target: "docs/notes/coordinators-and-asks.md#increment-6-in-steps", title: "Increment 6, in steps: 6c",
+         relevance: "a second queue for the same concept", implies: "deleted when dund queues every child"}
+  - id: subtreeBudget
+    kind: service
+    status: added
+    phase: "6c"
+    group: "Increment 6"
+    title: "The budget summed over the SpawnedBy subtree"
+    summary: "dund sums a session's spend and every descendant's; a spawn or a queued start past the budget is refused."
+    artifacts:
+      - {type: doc, target: "docs/notes/coordinators-and-asks.md#increment-6-in-steps", title: "Increment 6, in steps: 6c",
+         relevance: "an in-process child's spend is its parent engine's meter", implies: "a spawned child's spend counts up its SpawnedBy chain"}
+  - id: cascadeRule
+    kind: service
+    status: added
+    phase: "6c"
+    group: "Increment 6"
+    title: "The cascade rule"
+    summary: "Interrupt does not cascade. Archive, forget and delete do; the confirmation lists the children. A parent dropping the step stops its child. Replaces cutAgents."
+    artifacts:
+      - {type: doc, target: "docs/notes/coordinators-and-asks.md#increment-6-in-steps", title: "Increment 6, in steps: 6c",
+         relevance: "an in-process child ends with its engine", implies: "a spawned child's end is a rule, not an exit"}
+  - id: cutAgents
+    kind: store
+    status: removed
+    phase: "6c"
+    group: "Increment 6"
+    title: "cutAgents: in-process children a stop cut"
+    summary: "Deleted in 6c: dund restarts each child as its own session; the cascade rule decides."
+    source:
+      - {file: internal/dund/session.go, text: "cutAgents []int"}
+    artifacts:
+      - {type: doc, target: "docs/notes/coordinators-and-asks.md#increment-6-in-steps", title: "Increment 6, in steps: 6c",
+         relevance: "dund lists the in-process children a stop cut, to restart them", implies: "no in-process children, no list"}
+  - id: mcpTree
+    kind: service
+    status: changed
+    phase: "6c"
+    group: "Increment 6"
+    title: "MCP instances: shared, tree, agent"
+    summary: "A stored session instance reads as tree: one connection per SpawnedBy tree. Measured: tree saves a child the poly-lsp proxy (~16 MB private), not structure (docs/notes/inc6-ischild.md). workspace exists in code (InstanceWorkspace) and not in the docs. The structure built-in stays per session."
+    source:
+      - {file: internal/dund/mcpgw.go, symbol: mcpShare}
+      - {file: internal/mcpserver/config.go, text: 'InstanceWorkspace = "workspace"'}
+    artifacts:
+      - {type: doc, target: "docs/notes/inc6-ischild.md#mcp-per-child-measured", title: "MCP per child, measured",
+         relevance: "which server a spawned child pays for", implies: "key by tree only what costs"}
+  - id: delegation
+    kind: service
+    status: changed
+    phase: "6d"
+    group: "Increment 6"
+    title: "--step, plan go and the conductor onto delegation"
+    summary: "6d: a step's child is a spawned session whose root is a reference to S#N, not a copy. The conductor emits events or is frozen (Carl's)."
+    source:
+      - {file: internal/harness/conduct.go, symbol: agentRunWith}
+      - {file: internal/harness/go.go, symbol: goNotice}
+    artifacts:
+      - {type: doc, target: "docs/notes/coordinators-and-asks.md#increment-6-in-steps", title: "Increment 6, in steps: 6d",
+         relevance: "a step's child today copies the step into its brief", implies: "its root is a reference to S#N"}
+  - id: subjectMap
+    kind: store
+    status: added
+    phase: "6e"
+    group: "Increment 6"
+    title: "dund's subject map: find-or-spawn, single-flight"
+    summary: "Discussions and artifact chats: one child per (owner, key), found or spawned once. dund tells the child its subject at start."
+    artifacts:
+      - {type: doc, target: "docs/notes/coordinators-and-asks.md#increment-6-in-steps", title: "Increment 6, in steps: 6e",
+         relevance: "discussions are keyed in the engine today", implies: "one child per (owner, key), single-flight in dund"}
+  - id: discussions
+    kind: service
+    status: changed
+    phase: "6e"
+    group: "Increment 6"
+    title: "Discussions and artifact chats"
+    summary: "Today in-process children keyed in the engine (a step, yours:<ya>, item:<ref>, review:<hex>, an artifact). 6e: spawned through the subject map."
+    source:
+      - {file: internal/harness/discuss.go, symbol: Discuss}
+      - {file: internal/harness/artifactchat.go, symbol: StartArtifactChat}
+    artifacts:
+      - {type: doc, target: "docs/notes/coordinators-and-asks.md#increment-6-in-steps", title: "Increment 6, in steps: 6e",
+         relevance: "every discussion is an in-process child today", implies: "found or spawned through the subject map"}
+  - id: views
+    kind: component
+    status: added
+    phase: "6f"
+    group: "Increment 6"
+    title: "Views: a child is a row plus attach"
+    summary: "TUI, desk and ACP list a child as any session's row (SpawnedBy names its parent) and attach to it as to any session."
+    artifacts:
+      - {type: doc, target: "docs/notes/coordinators-and-asks.md#increment-6-in-steps", title: "Increment 6, in steps: 6f",
+         relevance: "a child has its own views today", implies: "a child is a session row; attach as to any session"}
+  - id: childViews
+    kind: component
+    status: removed
+    phase: "6f"
+    group: "Increment 6"
+    title: "The child views: agents-event list, _dun/agent, ChildTile, AgentWatch"
+    summary: "Deleted in 6f: the agents event's child list, the _dun/agent methods, internal/acp childview.go, the desk's ChildTile, the engine's AgentWatch."
+    source:
+      - {file: internal/acp/childview.go, text: 'noteAgent        = "_dun/agent"'}
+      - {file: desk/src/agents/ChildTile.tsx, symbol: ChildTile}
+      - {file: internal/harness/subagent.go, symbol: AgentWatch}
+    artifacts:
+      - {type: doc, target: "docs/notes/coordinators-and-asks.md#increment-6-in-steps", title: "Increment 6, in steps: 6f",
+         relevance: "~0.5k lines of views for one kind of child", implies: "deleted when a child is a row"}
+  - id: legacyIds
+    kind: service
+    status: added
+    phase: "6g"
+    group: "Increment 6"
+    title: "The legacy S.n loader"
+    summary: "One loader reads an old S.n child (its transcript S.sub<n>.jsonl). No registry record is written for it, so a rollback to an older dund still works."
+    artifacts:
+      - {type: doc, target: "docs/notes/coordinators-and-asks.md#increment-6-in-steps", title: "Increment 6, in steps: 6g",
+         relevance: "old S.n children are on disk", implies: "read only; rollback stays possible"}
 
   # ---- plans and asks
   - id: sessionPlan
@@ -256,3 +512,27 @@ edges:
       - {file: cmd/dun/childhost.go, text: "h.AgentPeerMessage(n, m.From, m.FromName, m.Text)"}
   - {from: peerSend, to: address, kind: uses, status: added, phase: "5"}
   - {from: gwPlans, to: sessionPlan, kind: uses, status: added, phase: "7"}
+  - {from: parentShape, to: spawnedBy, kind: reads, status: removed, phase: "6a"}
+  - {from: spawnReq, to: grant, kind: calls, status: added, phase: "6b"}
+  - {from: grant, to: spawnedBy, kind: reads, status: added, phase: "6b"}
+  - {from: planOwner, to: grant, kind: reads, status: added, phase: "6b"}
+  - {from: childChecks, to: grant, kind: reads, status: added, phase: "6b"}
+  - {from: spawnReq, to: planOwner, kind: calls, status: current}
+  - {from: childChecks, to: subAgent, kind: uses, status: current}
+  - {from: spawnCopy, to: spawnReq, kind: uses, status: removed, phase: "6b"}
+  - {from: briefSpawn, to: spawnReq, kind: calls, status: added, phase: "6c"}
+  - {from: briefSpawn, to: opaqueIds, kind: uses, status: added, phase: "6c"}
+  - {from: briefSpawn, to: dundQueue, kind: calls, status: added, phase: "6c"}
+  - {from: settleReport, to: peerSend, kind: calls, status: added, phase: "6c"}
+  - {from: subtreeBudget, to: spawnedBy, kind: reads, status: added, phase: "6c"}
+  - {from: dundQueue, to: subtreeBudget, kind: reads, status: added, phase: "6c"}
+  - {from: cascadeRule, to: spawnedBy, kind: reads, status: added, phase: "6c"}
+  - {from: mcpTree, to: spawnedBy, kind: reads, status: added, phase: "6c"}
+  - {from: mcpTree, to: grant, kind: reads, status: added, phase: "6c"}
+  - {from: delegation, to: spawnReq, kind: calls, status: added, phase: "6d"}
+  - {from: delegation, to: subAgent, kind: calls, status: removed, phase: "6d"}
+  - {from: discussions, to: subjectMap, kind: calls, status: added, phase: "6e"}
+  - {from: subjectMap, to: spawnReq, kind: calls, status: added, phase: "6e"}
+  - {from: views, to: spawnedBy, kind: reads, status: added, phase: "6f"}
+  - {from: childViews, to: subAgent, kind: reads, status: removed, phase: "6f"}
+  - {from: legacyIds, to: subAgent, kind: reads, status: added, phase: "6g"}

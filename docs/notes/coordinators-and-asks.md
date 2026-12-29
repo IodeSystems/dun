@@ -90,8 +90,10 @@ Example. Coordinator A wants a step of coordinator B's ask reworded.
   (one dot).
 - The person outranks any owner: they can open and message any agent.
   Its owner is told.
-- A spawned session costs one engine, about 30 MB RSS. Accepted for one
-  kind.
+- A spawned session costs one engine, 27.6 MB PSS (20.2 MB private),
+  plus a `structure` server, 17.3 MB PSS (12.2 MB private), and a
+  poly-lsp proxy when it is on (docs/notes/inc6-ischild.md "MCP per
+  child, measured"). Accepted for one kind.
 
 **Coordinator.** A root session: one no agent launched. Several may run
 at once.
@@ -258,8 +260,10 @@ stay text) and opens them in the Plans window.
   gateway (`mcpShare`, internal/dund/mcpgw.go; docs/mcp-and-tools.md
   "One connection per server"). A sub-agent as a session costs no extra
   MCP connections.
-- **One engine is about 30-34 MB RSS** (ps on this box, 2026-12-28: an
-  idle engine 29,956 KiB).
+- **One engine is 27.6 MB PSS, 20.2 MB private** (a spawned child's after
+  one turn, smaps_rollup, 2026-12-28; docs/notes/inc6-ischild.md "MCP per
+  child, measured"). The "~30 MB RSS" written here before was ps's RSS of
+  an idle engine (29,956 KiB); RSS counts the shared binary pages in full.
 
 ## Increments
 
@@ -337,12 +341,116 @@ deletes; one that only adds does not land.
    `tellParent`, the engine's `peerNotice`, `plansvc.Report`, PeerSend's
    and MsgSend's own live-session lookups and their "not loaded" refusal.
 6. **One agent kind.** Every sub-agent is a spawned session with grants
-   (tools a subset, sandbox no looser). Deletes, in the next increment:
-   the in-process sub-agent path (internal/harness subagent*, ~3.4k
-   LOC).
+   (tools a subset, sandbox no looser). An up-front architecture review
+   (2026-12-28) split it into steps 6.0 to 6g ("Increment 6, in steps",
+   below). Deletes, by 6g: the in-process sub-agent path.
 7. **The gateway's plan host under dund's plansvc.** Deletes: acpgw
    tasks.go and plans.go, `pag` ids, the gateway's tasks/ store (~2.1k
    LOC).
+
+## Increment 6, in steps
+
+The review: the coupled surface is about 5.7k non-test lines. Expected
++1.5-3k, then -4-5k. Each step is a working system; upgrade, handoff and
+rollback proven at each. Estimates are non-test lines.
+
+- **6.0 the plan** (this note, 2026-12-28). The graph's 6a-6g nodes, the
+  parent-check inventory (docs/notes/inc6-ischild.md: 142 sites, 21 grant,
+  34 has-a-spawner, 87 delete), the per-child MCP measurement. Docs only.
+- **6a one parent field.** SpawnedBy only. Deletes SessionSummary.Parent,
+  the desk's subParent, the agent/stream split, and parentOf's id-shape
+  branch (a legacy `S.n` goes through 6g's loader). ~+50, -200.
+- **6b the grant.** A typed Grant on dund's registry record: sandbox ref,
+  MCP server ids, data policy, outbox, may-spawn. Set as Clamp(the
+  spawner's grant, asked); dund enforces it for spawns, mcp_share and
+  SwitchSandbox. The child engine is configured only from what dund
+  sends, re-clamped at every start. One spawn request (PlanSpawnReq
+  extended). The 21 grant sites read it; the 34 has-a-spawner sites read
+  what dund says at start. Deletes the engine's spawnBox and the
+  InheritedFlags/OwnerArgs copying. ~+400-800, -300.
+- **6c a brief's child spawned.** `agent run --brief` starts a session
+  with an opaque id. Its end is a settle report through PeerSend. One dund
+  queue: a cap per owner plus a global cap. The budget is summed over the
+  SpawnedBy subtree. The cascade rule: interrupt does not cascade;
+  archive, forget and delete do, the confirmation listing the children; a
+  parent dropping the step stops its child; an engine's exit is no event.
+  MCP keyed by tree for workspace-keyed servers, as measured (inc6-ischild.md
+  "MCP per child, measured"). Deletes cutAgents and the engine's spawn queue.
+  ~+400-800, -150.
+- **6d delegation.** `--step`, plan go and the conductor onto spawned
+  sessions; the child's root is a reference to `S#N`, not a copy. The
+  conductor emits events or is frozen (Carl's). ~+200-500, -400.
+- **6e discussions and artifact chats.** dund's subject map: find-or-spawn,
+  single-flight per (owner, key); dund tells the child its subject.
+  ~+200-400, -250.
+- **6f views.** A child is a row plus attach in the TUI, desk and ACP.
+  Deletes the agents event's child list, `_dun/agent`, internal/acp
+  childview.go, the desk's ChildTile, AgentWatch. ~+150-300, -900.
+- **6g delete the in-process path.** subagent*, cmd/dun/childhost.go,
+  internal/dund/hosted.go except a legacy read, cutAgents' last readers,
+  Config.Parent, and the 87 delete sites. ~+50 (the loader), -2.3k.
+
+**Ids.** New children get opaque ids, as plan owners do; SpawnedBy is the
+only parent link. A legacy `S.n` is read by one loader. No registry record
+is written for one, so a rollback to an older dund still works.
+
+**MCP.** Instance values: shared, tree, agent. A stored `session` reads as
+`tree`. `workspace` exists in code (`mcpserver.InstanceWorkspace`, poly-lsp's
+fixed instance) and not in docs/mcp-and-tools.md's switch. The `structure`
+built-in stays per session: it checks that session's plan file.
+
+**Memory.** No FreeOSMemory, no GOGC change. Measured per spawned child
+(inc6-ischild.md "MCP per child, measured"): the engine 20.2 MB private,
+27.6 MB PSS; `structure` 12.2 MB private, 17.3 MB PSS (the review's ~12 MB
+per `session` server); the poly-lsp proxy 15.9 MB private, 26.5 MB PSS when
+on. An in-process child costs 2.6 MB PSS. Keying by tree saves the proxy,
+not structure.
+
+### Open items from the review
+
+- **dund trusts the engine's PlanSpawnReq.Person.** plansvc.Originator
+  makes SpawnedBy `you` when the engine says so; dund does not check
+  that the person typed it. A session can spawn an owner whose asks skip
+  it and reach the person. Fix in 6b: dund sets Person from the command's
+  source (a client's control command), never from the engine's request.
+- **The spawn's sandbox is a snapshot** (the review's "SpawnSandbox";
+  in code the engine's spawnBox and plansvc.OwnerArgs). The child's
+  sandbox is copied into its args once, at the spawn; a later narrowing
+  of the spawner does not reach it. Fix in 6b: re-clamp at every start.
+- **docs/sessions.md "One level, and limits" contradicts product.md.**
+  sessions.md: "A child does not start children"; product.md Model: "One
+  an agent launches is owned by its launcher", and "Sub-plans: a
+  sub-agent may break its own task into a DAG of its own". Fix with 6b:
+  sessions.md says may-spawn is a grant.
+- **The `workspace` instance is undocumented.** docs/mcp-and-tools.md lists
+  shared, session and agent; the code has `workspace` (poly-lsp's). Fix
+  in 6c with the tree value.
+- **proto.ChildSession duplicates harness.ChildSessionID.** Two functions
+  build `<parent>.<n>`. Fix in 6a: one, then 6g's loader only.
+
+### Carl's decisions
+
+1. **The conductor: events or freeze?** Recommend: freeze. It is off by
+   default and runs one sub-agent at a time (product.md "What exists");
+   plan go starts every eligible step. Moving it onto events is a second
+   scheduler beside dund's queue. Pro: 6d gets smaller, one scheduler.
+   Con: a conductor user has the old behaviour only until 6g, then
+   loses it. Confidence: medium.
+2. **The standalone engine.** Recommend: `dun -p` starts dund (as the TUI
+   does); with no dund, spawning is refused, naming why. Pro: one path,
+   no in-process fallback to maintain. Con: a bare `dun --engine` (tests, a
+   script) cannot delegate. Risk: a test that spawned without dund needs
+   a dund. Confidence: high.
+3. **Do discussions count against agents.max?** Recommend: a separate cap
+   (a new knob, `agents.discussions`, default 2). A discussion is the person's, opened
+   from an item; queued behind workers it would not open. Today a
+   discussion is never queued, refused with no slot. Pro: the person's
+   chats open at once. Con: one more knob. Confidence: medium.
+4. **Opaque ids for new children.** Recommend: yes, as plan owners'. Pro:
+   one id scheme for sessions; SpawnedBy is the one parent link; rollback
+   safe (no registry record for a legacy `S.n`). Con: `3.5@hz` no longer
+   reads as "session 3's fifth child"; the row shows its parent. Risk: an
+   old link to `S.n` resolves only through the loader. Confidence: high.
 
 ## Ledger
 
@@ -358,11 +466,18 @@ nothing deleted. LOC are non-test lines; after today, estimates.
 | 3 (landed) | 2 | 4 | 4 | +180, -28 (Go; with comments: onedot.go +86, the ApplyText refusal +30, the gateway parent +6; the estimate, ~+100, left out naming each refused step and the comments) |
 | 4 (landed) | 2 | 3 (`.owner.json` keeps no spawner; asks to a session are `plansvc.Asks` records, no new store) | 4 (`ask:pa7` names them) | +1093, -160 Go and +48, -11 desk, against origin/dev (dund askup.go +219: address, notice, answer, forward, pass-over; harness parentfirst.go +147: the sub-agent's path, `dunctl answer`, the close's record read; plansvc parentfirst.go +126: the notice words). The estimate, ~+150 -50, left out a session's answer path, the pass-over events, the close's record read, the sub-agent's propose and the comments |
 | 5 (landed) | 2 | 3 | 4 | +448, -289 Go, against origin/dev (harness msg.go +182: the verb, the words both ways, a sub-agent's delivery; dund peer.go +64 -79, mailbox.go +7 -37: one deliver; ctl.go -30, discuss.go -33: agent tell and tellParent). The estimate, ~+50 -100, left out the sub-agent's hop on its parent's engine (childhost, inputstream), the refusals naming what an address names, the TUI reading the new words, and the comments |
-| 6 | 1 | 3 | 4 | ~+300, then -3.4k |
+| 6.0 (docs) | 2 | 3 | 4 | 0 |
+| 6a | 2 | 3 | 4 | ~+50, -200 |
+| 6b | 2 | 3 (the grant is a field of the registry record) | 4 | ~+400-800, -300 |
+| 6c | 2 | 3 | 4 (new children opaque ids; `S.n` read only) | ~+400-800, -150 |
+| 6d | 2 | 3 | 4 | ~+200-500, -400 |
+| 6e | 2 | 3 | 4 | ~+200-400, -250 |
+| 6f | 2 | 3 | 4 | ~+150-300, -900 |
+| 6g | 1 | 3 | 4 | ~+50, -2.3k |
 | 7 | 1 | 2 | 3 (no `pag`) | ~+300, -2.1k |
 
-Net, estimated: about -4.5k LOC, one agent kind, two stores, one
-address grammar.
+Net, estimated: increment 6 about +1.5-3k, -4.5k; with 7, about -4k LOC
+from here: one agent kind, two stores, one address grammar.
 
 ## Open questions for Carl
 
