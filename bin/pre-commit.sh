@@ -38,7 +38,7 @@ if [ -z "${BASE:-}" ]; then
 else
 	base=$BASE
 fi
-mb=$(git merge-base HEAD "$base")
+mb=$(git merge-base HEAD "$base") || { echo "pre-commit: no merge base of HEAD and $base (a shallow clone? fetch the history)" >&2; exit 1; }
 budget=${SMOKE_BUDGET:-120}
 load_start=$(cut -d' ' -f1-3 /proc/loadavg 2>/dev/null || echo "?")
 t0=$(date +%s)

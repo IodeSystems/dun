@@ -60,8 +60,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # The smoke measures the change against the push's previous
-          # commit: it needs the history.
-          fetch-depth: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/dev') && 0 || 1 }}
+          # commit: it needs the history. Not `cond && 0 || 1`: 0 is falsy
+          # in an expression, so that is always 1.
+          fetch-depth: ${{ !(github.event_name == 'push' && github.ref == 'refs/heads/dev') && 1 || 0 }}
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
