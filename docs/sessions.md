@@ -2046,9 +2046,11 @@ tasks that need resolving". `plansvc.Queue`, dund's `planslots.go`.)
   to do by itself when no turn, question, job or sub-agent is under way,
   no message written to it is unread, nothing waits to reach it, and no
   `/until` run is under way (it is blocked, done, or its run stopped).
-- **The yield rule.** An idle owner gives its slot back at once when
-  another waits (dund stops its engine; the next delivery starts it
-  again); with nobody waiting it runs on until the idle reaper, as any
+- **The yield rule.** An idle owner gives its slot back 3 s after its
+  turn ends when another waits (`plansvc.DefaultYieldIdle`; dund stops its
+  engine; the next delivery starts it again). The 3 s is the gap between a
+  turn's end and the next one its `/until` run or a pending message
+  starts: an owner mid-run is not stopped between two of its turns; with nobody waiting it runs on until the idle reaper, as any
   session. A paused owner always gives it back once idle.
 - A restart finds the owners that were waiting (work queued, or a run
   owed its next turn) and queues them again, oldest session first.
