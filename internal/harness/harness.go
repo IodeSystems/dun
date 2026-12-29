@@ -463,12 +463,10 @@ type Config struct {
 	// rules block: DUN_WORKSPACE_RULES=0, and a sub-agent's default
 	// (profiles.go).
 	NoWorkspaceRules bool
-	// Step is a sub-agent's plan step: its brief, its effort and its
-	// reports name it. "" for a root.
-	Step string
-	// SpawnEffort is the level the call that started the child asked for
-	// (dunctl agent run --effort): it stands in for the step's effort.
-	SpawnEffort string
+	// StepOf is the spawner's step this session works, `S#N` (6d; dund's
+	// --step-of for a step's child): it counts its run (stepTrack) and its
+	// turn's end carries it (StepRun). "" for any other session.
+	StepOf string
 	// SkillExtract is when the session drafts skills (skillextract.go):
 	// "" or off, churn, task. The skills section of dun.json, else
 	// DUN_SKILL_EXTRACT; cmd/dun resolves it.
@@ -620,6 +618,7 @@ type Harness struct {
 	parent     *Harness      // nil for a root
 	agentID    int           // this harness's id within its parent; 0 for a root
 	self       *subAgent     // this harness's own record IN its parent; nil for a root
+	stepTrack  *track        // a step's child's own run (Config.StepOf; stepchild.go); nil else
 	turnRounds turnRounds    // this turn's tool-call rounds, for the turn limit
 	deadline   deadlineState // the wall-time deadline's warnings said (deadline.go)
 	box        boxState      // the plan steps' time boxes: timers and check-ins said (box.go)
@@ -1134,6 +1133,9 @@ func Start(ctx context.Context, cfg Config) (*Harness, error) {
 		sideCalls: &sideCallStats{}, surfacing: &surfacingStats{}, cache: &cacheStats{},
 		procs: &procstat.Sampler{}}
 	store.onToolResult = h.deliverLifted
+	if cfg.StepOf != "" && cfg.Parent == nil {
+		h.stepTrack = &track{} // a step's child counts its own run (stepchild.go)
+	}
 	h.control.listChanged.delay = cfg.Waits.ListChanged
 	// Every request's trace id (trace.go): a child's are its parent's ids.
 	if cfg.Parent != nil {

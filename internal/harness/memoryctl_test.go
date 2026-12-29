@@ -183,7 +183,6 @@ func TestMemory_RememberForksOnBash(t *testing.T) {
 // standing list.
 func TestMemory_ChildAddsWithProvenance(t *testing.T) {
 	h, _, _ := memHarness(t)
-	h.cfg.Step = "3"
 	child := ctl.NewToken()
 	h.control.srv.Allow(child, ctl.Caller{Session: "kid1", Role: ctl.RoleChild, Ref: h})
 	out, msg := ctlCall(t, h, child, "memory.add", map[string]any{"content": "The linter runs in make check.",
@@ -197,7 +196,7 @@ func TestMemory_ChildAddsWithProvenance(t *testing.T) {
 	if out, _ = ctlCall(t, h, child, "memory.search", map[string]any{"query": "lint"}); !strings.Contains(out, "memory:lint-cmd") {
 		t.Errorf("child search: %q", out)
 	}
-	if got := callTool(t, h, "read", map[string]any{"path": "memory:lint-cmd"}); !strings.Contains(got, "by: child kid1 step 3") || !strings.Contains(got, "from-child") {
+	if got := callTool(t, h, "read", map[string]any{"path": "memory:lint-cmd"}); !strings.Contains(got, "by: child kid1") || !strings.Contains(got, "from-child") {
 		t.Errorf("provenance: %q", got)
 	}
 	// the root's note has none

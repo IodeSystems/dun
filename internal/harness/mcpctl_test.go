@@ -496,14 +496,7 @@ func TestMCP_Scope(t *testing.T) {
 	if e := mcpxCtl(t, h, person, protocol.MethodScope, protocol.ScopeParams{Op: "bogus", Server: "fake"}, nil); e == nil || e.Code != protocol.CodeBadRequest {
 		t.Errorf("bad op: %+v", e)
 	}
-	planDo(t, h, "plan.add", map[string]any{"title": "child work", "effort": "low", "agent": "sub", "done_when": "ok"})
-	if _, msg := ctlCall(t, h, tok, "agent.run", map[string]any{"step": "1"}); msg != "" {
-		t.Fatal(msg)
-	}
-	sa := h.agentByID(1)
-	sa.mu.Lock()
-	child := sa.h
-	sa.mu.Unlock()
+	child := spawnChild(t, h) // an in-process child (a discussion's, an artifact chat's)
 	if e := mcpxCtl(t, h, child.control.token, protocol.MethodScope, protocol.ScopeParams{Op: protocol.ScopeEnable, Server: "fake"}, nil); e == nil || e.Code != protocol.CodeNotAllowed {
 		t.Errorf("child: %+v", e)
 	}
@@ -561,14 +554,7 @@ func TestMCP_PersonTokenNotInDocker(t *testing.T) {
 func TestMCP_ChildToken(t *testing.T) {
 	parallel(t)
 	h, _ := mcpxHarness(t)
-	planDo(t, h, "plan.add", map[string]any{"title": "child work", "effort": "low", "agent": "sub", "done_when": "ok"})
-	if _, msg := ctlCall(t, h, h.control.token, "agent.run", map[string]any{"step": "1"}); msg != "" {
-		t.Fatal(msg)
-	}
-	sa := h.agentByID(1)
-	sa.mu.Lock()
-	child := sa.h
-	sa.mu.Unlock()
+	child := spawnChild(t, h) // an in-process child (a discussion's, an artifact chat's)
 	var cr protocol.CallResult
 	if e := mcpxCtl(t, h, child.control.token, protocol.MethodCall, protocol.CallParams{Server: "fake", Tool: "echo", Args: json.RawMessage(`{"x":2}`)}, &cr); e != nil || cr.Content[0].Text != "x=2 s=<nil>" {
 		t.Errorf("child call: %+v %+v", cr, e)

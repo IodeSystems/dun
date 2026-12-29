@@ -166,6 +166,32 @@ type FileEdit struct {
 type Done struct {
 	Reason string `json:"reason,omitempty"`
 	Detail string `json:"detail,omitempty"`
+	// Step is a step's child's run so far (6d; the engine dund started
+	// with --step-of): dund puts it on the child's settle report to its
+	// spawner (StepReport), whose join reads it. Nil for any other session.
+	Step *StepRun `json:"step,omitempty"`
+}
+
+// StepRun is a step's child's run, counted by its own engine over its
+// life: the tokens (In processed, Cached from the provider's cache, Out
+// generated) and rounds of its turns, its file reads and rereads (a file
+// read again), the files it read and wrote by the file tools, and the cost
+// its responses reported (nil: none did, unknown, not $0), in Currency
+// ("mixed" with a nil Cost), by CostRounds of its responses. Asked: its
+// last turn asked its spawner something (its report is the question).
+type StepRun struct {
+	TokensIn     int      `json:"tokens_in,omitempty"`
+	TokensCached int      `json:"tokens_cached,omitempty"`
+	TokensOut    int      `json:"tokens_out,omitempty"`
+	Rounds       int      `json:"rounds,omitempty"`
+	Reads        int      `json:"reads,omitempty"`
+	Rereads      int      `json:"rereads,omitempty"`
+	Read         []string `json:"read,omitempty"`
+	Written      []string `json:"written,omitempty"`
+	Cost         *float64 `json:"cost,omitempty"`
+	Currency     string   `json:"currency,omitempty"`
+	CostRounds   int      `json:"cost_rounds,omitempty"`
+	Asked        bool     `json:"asked,omitempty"`
 }
 
 // Request is one turn round's speed and size (dun/reqstats.go), for a status
@@ -1690,10 +1716,12 @@ type PlanAdvance struct {
 // reopen (sent back to a sub-agent), block (reopened too often), finish
 // (every step closed). The rest are set where they apply.
 type PlanStep struct {
-	Kind    string `json:"kind"`
-	Step    string `json:"step,omitempty"`
-	Child   int    `json:"child,omitempty"`
-	Attempt int    `json:"attempt,omitempty"`
+	Kind string `json:"kind"`
+	Step string `json:"step,omitempty"`
+	// ChildSession is the child's session id (6d: a step's child is a
+	// spawned session). Not "session": that is the envelope's key.
+	ChildSession string `json:"child_session,omitempty"`
+	Attempt      int    `json:"attempt,omitempty"`
 	// Context is the sub-agent's context mode (DUN_SUB_CONTEXT), Isolation
 	// its isolation (shared, worktree, copy).
 	Context   string `json:"context,omitempty"`

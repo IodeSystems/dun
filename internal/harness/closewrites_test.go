@@ -10,45 +10,34 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/iodesystems/agentkit/taskgraph"
 	"github.com/iodesystems/std/testwait"
 )
 
-// Nothing of a session's is written after Close returns. A queued sub-agent's
-// start under way at Close is given up (spawnQueueClose), and its start, its
-// dismissal and its onFail (the step put back, a plan write) end before
-// Close returns. Before 2026-12-28 they ran on goroutines nobody waited for:
-// onFail wrote the plan's .tmp file into a TempDir being removed
-// (TestLimits_SessionSetAndDefault on CI at a load of 100-200).
-func TestClose_WaitsForAQueuedStart(t *testing.T) {
+// Nothing of a session's is written after Close returns. An in-process
+// start under way at Close is given up (spawnQueueClose), and it ends
+// before Close returns. Before 2026-12-28 starts ran on goroutines nobody
+// waited for, and wrote into a TempDir being removed (CI at a load of
+// 100-200).
+func TestClose_WaitsForAStart(t *testing.T) {
 	parallel(t)
-	g := newGate()
-	h, _ := harness(t, func(c *Config) { c.Client = g; c.NoPlanAdvance = true })
-	pinAgentsMax(t, h, 2) // the queue at 2 (the default is 4)
-	addSteps(t, h, "a", "b", "c")
-	for _, id := range []string{"1", "2", "3"} {
-		ctlCall(t, h, h.control.token, "agent.run", map[string]any{"step": id})
-	}
-	if !h.spawnQueuedFor("3") {
-		t.Fatal("step 3 not queued")
-	}
+	h, _ := harness(t, func(c *Config) { c.Client = newGate(); c.NoPlanAdvance = true })
 	entered, release := make(chan struct{}, 1), make(chan struct{})
 	var returned atomic.Bool
 	h.spawnQ.mu.Lock()
 	h.spawnQ.testHook = func(ctx context.Context) {
-		if stepOfStart(ctx) != "3" {
-			return
-		}
 		entered <- struct{}{}
 		<-ctx.Done() // Close gives it up
 		<-release
 		returned.Store(true)
 	}
 	h.spawnQ.mu.Unlock()
-	if _, err := h.LimitsCmd("agents 3"); err != nil {
-		t.Fatal(err)
-	}
-	testwait.Recv(t, "step 3's start", 0, entered)
+	go func() {
+		_, _ = h.spawnGated(&queuedSpawn{what: "artifact chat", start: func(ctx context.Context, _ bool) (string, error) {
+			_, err := h.spawnAgentFor(ctx, "x", "", "", "", "", "", "")
+			return "", err
+		}})
+	}()
+	testwait.Recv(t, "the start", 0, entered)
 	closed := make(chan bool, 1)
 	go func() {
 		h.Close()
@@ -59,9 +48,6 @@ func TestClose_WaitsForAQueuedStart(t *testing.T) {
 	close(release)
 	if !testwait.Recv(t, "Close", 0, closed) {
 		t.Fatal("Close returned before the start it gave up ended")
-	}
-	if s := stepStatus(h, "3"); s != taskgraph.Todo {
-		t.Errorf("step 3 is %s after Close; its onFail puts it back to todo", s)
 	}
 }
 

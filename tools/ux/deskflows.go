@@ -421,7 +421,7 @@ func deskFlows(req chatRequest) (reply, call, args string, ok bool) {
 			return say(subStarted)
 		// The report arrives: close step 1 with its account, as dun's
 		// "then check it and close the step" says, and then tell the person.
-		case role == "user" && strings.Contains(low, "child 1 done"):
+		case role == "user" && stepReported(low, "1"):
 			return writeCall(req, map[string]any{"path": "$DUN_PLAN", "section": "1", "content": "## 1 [x] Check the README and go.mod\nagent: sub\ndone when: the sub-agent reports what is out of date\naccount: " + subReport})
 		case role == "tool" && strings.Contains(low, "wrote the plan"), strings.Contains(low, "nothing to fix"):
 			return say(subDone)
@@ -472,4 +472,12 @@ func chosenVersion(low string) string {
 		return "v2.0.0"
 	}
 	return "v1.1.0"
+}
+
+// stepReported says low (a lowered message) is the notice of step's
+// child's report: "step N: child <name> (<id>) done after <d>: …" (a
+// step's child is a session of its own since 6d: its name is dund's).
+func stepReported(low, step string) bool {
+	i := strings.Index(low, "step "+step+": child ")
+	return i >= 0 && strings.Contains(low[i:], " done after ")
 }

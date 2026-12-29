@@ -225,8 +225,12 @@ func (h *Harness) settleOpen() string {
 			default:
 				continue
 			}
-			if k, _, ok := planChildNum(n.Owner); ok {
-				if h.settleChildWorks(k, n.ID) {
+			if _, ok := ownerChild(n.Owner); ok {
+				if k := h.kidOn(n.ID); k != nil && k.running {
+					continue // a step's child works it (stepchild.go)
+				}
+			} else if k, _, ok := planChildNum(n.Owner); ok {
+				if h.settleChildWorks(k) {
 					continue
 				}
 			} else {
@@ -260,14 +264,14 @@ func (h *Harness) settleOpen() string {
 	return strings.Join(parts, "; ")
 }
 
-// settleChildWorks: child k runs, or a spawn for step id waits for a slot.
-func (h *Harness) settleChildWorks(k int, id string) bool {
+// settleChildWorks: in-process child k runs.
+func (h *Harness) settleChildWorks(k int) bool {
 	if sa := h.agentByID(k); sa != nil {
 		if st, _, _, _ := sa.snapshot(); st == agentRunning {
 			return true
 		}
 	}
-	return h.spawnQueuedFor(id)
+	return false
 }
 
 // settleStartLocked (re)starts the timer. s.mu is held.

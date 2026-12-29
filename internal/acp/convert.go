@@ -111,6 +111,8 @@ func planEntries(p *proto.Plan, agents map[int]proto.AgentInfo, now time.Time) [
 			e.Status = sdk.PlanEntryStatusInProgress
 			if n, ok := childOwner(r.Owner); ok {
 				e.Content += " (child " + strconv.Itoa(n) + ": " + childEntryState(agents, n, now) + ")"
+			} else if strings.HasPrefix(r.Owner, "child ") {
+				e.Content += " (a child session works it)" // a step's spawned child (6d)
 			}
 		case "done":
 			e.Status = sdk.PlanEntryStatusCompleted
@@ -151,6 +153,9 @@ func waitingOn(r proto.PlanNode) string {
 	}
 	if n, ok := childOwner(r.Owner); ok {
 		return "child " + strconv.Itoa(n)
+	}
+	if strings.HasPrefix(r.Owner, "child ") {
+		return r.Owner // a step's spawned child: "child <session id>" (6d)
 	}
 	if r.Owner == "parent" {
 		return ""
@@ -250,6 +255,8 @@ func openNote(p *proto.Plan) string {
 		case "doing", "blocked":
 			if n, ok := childOwner(r.Owner); ok {
 				st += ", child " + strconv.Itoa(n)
+			} else if strings.HasPrefix(r.Owner, "child ") {
+				st += ", " + r.Owner
 			}
 			if r.Status == "blocked" && r.Why != "" {
 				st += ": " + r.Why

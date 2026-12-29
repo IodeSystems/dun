@@ -85,7 +85,7 @@ func eqs(a []string, b ...string) bool { return strings.Join(a, ",") == strings.
 // step; a step-up resets on the step change.
 func Test_PlanAdvance(t *testing.T) {
 	rec := &advanceRec{}
-	h, _ := harness(t, rec.opt)
+	h, _ := harness(t, rec.opt, func(c *Config) { c.Peers = &stepLink{} })
 	tok := h.control.token
 	call := func(method string, p map[string]any) string {
 		t.Helper()
@@ -138,7 +138,7 @@ func Test_PlanAdvance(t *testing.T) {
 	if !eqs(eff, "restore:") || len(adv) != 0 {
 		t.Errorf("close 2: %v %v", eff, adv)
 	}
-	if note := h.liftQueued(""); !strings.Contains(note, "[plan] waiting on step 1 (child 1); nothing else is ready.") {
+	if note := h.liftQueued(""); !strings.Contains(note, "[plan] waiting on step 1 (child site:kid1); nothing else is ready.") {
 		t.Errorf("waiting: %q", note)
 	}
 	if w := h.requestEffort(h.base()); w != "" {

@@ -36,14 +36,12 @@ type ArtifactChat struct {
 	Agent   int    // the child number under the parent
 	File    string // the linked file, resolved against the workspace
 	Message string // the first message; "" when the caller gave none
-	Queued  bool   // no sub-agent slot was free: the spawn waits for one, and Session/Agent are not assigned yet
 }
 
 // StartArtifactChat chats with file as an artifact under h: a sub-agent
 // owned by h's session, whose brief binds it to the file and carries
-// message as its first message. When no sub-agent slot is free the
-// spawn is queued (Queued, no Session/Agent yet) and starts when one
-// frees. h must be a parent session: a
+// message as its first message. When no sub-agent slot is free it is
+// refused (6d: the engine queues nothing). h must be a parent session: a
 // sub-agent cannot spawn, and a session with no id (in memory) has no
 // parent to own the chat. file must be an existing regular file,
 // relative to the workspace or absolute.
@@ -85,15 +83,8 @@ func (h *Harness) StartArtifactChat(file, message string) (ArtifactChat, error) 
 			before = sa.num
 		}
 	}
-	out, err := h.artifactRunBrief(brief)
-	if err != nil {
+	if _, err := h.artifactRunBrief(brief); err != nil {
 		return ArtifactChat{}, err
-	}
-	// At agents.max the spawn is queued, not started: artifactRunBrief
-	// reports that in its return string with a nil error and no child
-	// on record yet. Surface the queue instead of claiming a start.
-	if strings.HasPrefix(out, "queued:") {
-		return ArtifactChat{Parent: parent, File: resolved, Message: message, Queued: true}, nil
 	}
 	for _, sa := range h.agentList() {
 		if sa.num > before {

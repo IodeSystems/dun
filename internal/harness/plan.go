@@ -310,12 +310,8 @@ func (h *Harness) childPlan() PlanSnapshot {
 	r.planMu.Unlock()
 	for _, tr := range g.Tree() {
 		n := tr.Node
-		if n.ID != h.cfg.Step {
-			if k, ok := planAgentNum(n.Owner); !ok || k != h.cfg.AgentID {
-				if n.Owner != childOwner(h.cfg.AgentID) {
-					continue
-				}
-			}
+		if k, ok := planAgentNum(n.Owner); !ok || k != h.cfg.AgentID {
+			continue
 		}
 		if n.Status == taskgraph.Done {
 			s.Done++
@@ -527,6 +523,16 @@ func (h *Harness) planTellOwner(id, text string) (string, error) {
 	}
 	msg := fmt.Sprintf("[control/plan] The user, about plan step %s (%q): %s\n"+
 		"Change the plan to match (write $DUN_PLAN, or dunctl plan), then carry on.", id, n.Title, text)
+	if kid, ok := ownerChild(n.Owner); ok {
+		// A step's spawned child (6d): by the one message verb while it
+		// works; one that reported, or is gone, leaves it to the main agent.
+		if k := h.kidOn(id); k != nil && k.id == kid && h.msgChild(k, fmt.Sprintf("[control/plan] The user, about step %s (%q), which you work: %s\n"+
+			"Work to it. What it changes in the step goes in your report; ask with dunctl ask \"<question>\".", id, n.Title, text)) {
+			return fmt.Sprintf("told child %s about step %s", k.name, id), nil
+		}
+		h.Notify(msg)
+		return fmt.Sprintf("told the main agent about node %s (its child is not reachable)", id), nil
+	}
 	k, stepChild, isAgent := planChildNum(n.Owner)
 	cmsg := msg // the child's
 	if stepChild {

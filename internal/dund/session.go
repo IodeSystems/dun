@@ -310,8 +310,13 @@ func (s *session) track(ev proto.Event) {
 		s.noteSpend(p)
 	case *proto.Plan:
 		// The plan changed: a need on one of its steps may be met now,
-		// or lost (planneeds.go).
+		// or lost (planneeds.go); a step's child whose step left it stops
+		// (briefchild.go).
 		s.svc.planXSync(s.owner)
+		if rows := slices.Clone(p.Rows); len(rows) > 0 { // an empty event says nothing of the steps
+
+			s.svc.bg.Go(func() { s.svc.stepChildSync(s.id, rows) })
+		}
 		s.svc.bg.Go(func() { s.svc.live.Sync(s.id) }) // its watches and artifacts (live.go)
 	case *proto.ControlEvent:
 		if p.ID == "plan-field" { // an inline command the person edited, made (live.go)

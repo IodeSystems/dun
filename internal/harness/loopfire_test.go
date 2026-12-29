@@ -10,12 +10,13 @@ import (
 	"github.com/iodesystems/dun/internal/modelperm"
 )
 
-// loopFireHarness is a harness with a counting client (the gate) and no
-// plan auto-advance, so added steps stay todo until a firing starts them.
+// loopFireHarness is a harness with a counting client (the gate), dund's
+// spawn (stepLink) and no plan auto-advance, so added steps stay todo
+// until a firing starts them.
 func loopFireHarness(t *testing.T) (*Harness, *gateRunner) {
 	t.Helper()
 	g := newGate()
-	h, _ := harness(t, func(c *Config) { c.Client = g; c.NoPlanAdvance = true })
+	h, _ := harness(t, func(c *Config) { c.Client = g; c.NoPlanAdvance = true; c.Peers = &stepLink{} })
 	pinAgentsMax(t, h, 2) // the firings below count to 2 (the default is 4)
 	return h, g
 }
@@ -105,7 +106,7 @@ func TestPlanLoopFire(t *testing.T) {
 	}
 
 	// --- conduct on: conduct gives every ready step to a sub-agent itself ---
-	h3, _ := harness(t, func(c *Config) { c.Client = newGate(); c.Conduct = true })
+	h3, _, _ := stepHarness(t, func(c *Config) { c.Conduct = true })
 	addSubStep(t, h3, "one", "a/")
 	if res := h3.LoopFire("", ""); !res.Skipped || !strings.Contains(res.Why, "conduct") {
 		t.Errorf("conduct on: %+v", res)
@@ -127,13 +128,13 @@ func TestPlanLoopRunningStepSkips(t *testing.T) {
 	if out, msg := ctlCall(t, h, h.control.token, "agent.run", map[string]any{"step": "1"}); msg != "" || !strings.Contains(out, "Started child") {
 		t.Fatalf("agent.run: %q %q", out, msg)
 	}
-	before := len(h.agentList())
+	before := h.kidsRunning()
 
 	res := h.LoopFire("1", "")
 	if !res.Skipped || !strings.Contains(res.Why, "already has a sub-agent") {
 		t.Fatalf("a running step's firing: %+v", res)
 	}
-	if n := len(h.agentList()); n != before {
+	if n := h.kidsRunning(); n != before {
 		t.Errorf("a second agent started on the step: %d children, want %d", n, before)
 	}
 	if s := h.currentPlan().Get("1"); s.Status != taskgraph.Doing || !h.stepHasChild("1") {
@@ -164,13 +165,7 @@ func TestPlanLoopGateOutputInBrief(t *testing.T) {
 	if res.Skipped || len(res.Started) != 1 || res.Started[0] != "1" {
 		t.Fatalf("plan <step> with a gate: %+v", res)
 	}
-	sa := h.agentByID(1)
-	if sa == nil {
-		t.Fatal("no child on step 1")
-	}
-	sa.mu.Lock()
-	brief := sa.prompt
-	sa.mu.Unlock()
+	brief := spawnedBrief(t, h, 1)
 	for _, want := range []string{"Gate output", "$ make check", "ok"} {
 		if !strings.Contains(brief, want) {
 			t.Errorf("the brief lacks %q:\n%s", want, brief)
@@ -184,13 +179,7 @@ func TestPlanLoopGateOutputInBrief(t *testing.T) {
 	if res := h.LoopFire("2", "all green"); res.Skipped {
 		t.Fatalf("plan <step> with a bare gate: %+v", res)
 	}
-	sa2 := h.agentByID(2)
-	if sa2 == nil {
-		t.Fatal("no child on step 2")
-	}
-	sa2.mu.Lock()
-	brief2 := sa2.prompt
-	sa2.mu.Unlock()
+	brief2 := spawnedBrief(t, h, 2)
 	if !strings.Contains(brief2, "Gate output:\nall green") {
 		t.Errorf("a bare gate output lacks its heading:\n%s", brief2)
 	}
@@ -203,13 +192,7 @@ func TestPlanLoopGateOutputInBrief(t *testing.T) {
 	if out, msg := ctlCall(t, h2, h2.control.token, "agent.run", map[string]any{"step": "1"}); msg != "" || !strings.Contains(out, "Started child") {
 		t.Fatalf("agent.run: %q %q", out, msg)
 	}
-	sa3 := h2.agentByID(1)
-	if sa3 == nil {
-		t.Fatal("no child on the ad-hoc step")
-	}
-	sa3.mu.Lock()
-	brief3 := sa3.prompt
-	sa3.mu.Unlock()
+	brief3 := spawnedBrief(t, h2, 1)
 	if strings.Contains(brief3, "Gate output") {
 		t.Errorf("a person's dispatch carries a gate:\n%s", brief3)
 	}
@@ -229,7 +212,7 @@ func TestPlanLoopEndsWhenStepDone(t *testing.T) {
 	rec := &stepRec{}
 	var mu sync.Mutex
 	var ended []string
-	h, _ := harness(t, rec.opt, func(c *Config) { c.Conduct = true })
+	h, _, _ := stepHarness(t, rec.opt, func(c *Config) { c.Conduct = true })
 	h.SetLoopEnd(func(loop int, step string) {
 		mu.Lock()
 		ended = append(ended, fmt.Sprintf("%d:%s", loop, step))
@@ -239,6 +222,7 @@ func TestPlanLoopEndsWhenStepDone(t *testing.T) {
 	if _, err := h.PlanImport("# Plan: x\n\n## 1 [ ] a\neffort: low · agent: sub\ndone when: `true`\n", "", false); err != nil {
 		t.Fatal(err)
 	}
+	reportStep(t, h, "1", "done", nil)
 	waitUntil(t, "the loop to end at step 1's join", func() bool {
 		mu.Lock()
 		defer mu.Unlock()
@@ -267,7 +251,7 @@ func TestPlanLoopEndsWhenStepDone(t *testing.T) {
 	rec2 := &stepRec{}
 	var mu2 sync.Mutex
 	var ended2 []string
-	h2, _ := harness(t, rec2.opt, func(c *Config) { c.Conduct = true })
+	h2, _, _ := stepHarness(t, rec2.opt, func(c *Config) { c.Conduct = true })
 	h2.SetLoopEnd(func(loop int, step string) {
 		mu2.Lock()
 		ended2 = append(ended2, fmt.Sprintf("%d:%s", loop, step))
@@ -276,6 +260,9 @@ func TestPlanLoopEndsWhenStepDone(t *testing.T) {
 	h2.BindPlanLoop(8, "1")
 	if _, err := h2.PlanImport("# Plan: x\n\n## 1 [ ] a\neffort: low · agent: sub\ndone when: `test -f nope.txt`\n", "", false); err != nil {
 		t.Fatal(err)
+	}
+	for i := 0; i <= doneRetries; i++ { // the check sends it back twice, then the report goes
+		reportStep(t, h2, "1", "done", nil)
 	}
 	waitUntil(t, "the join of step 1", func() bool { _, ok := rec2.last(stepJoined); return ok })
 	if j, _ := rec2.last(stepJoined); j.OK != nil && *j.OK {
@@ -299,6 +286,7 @@ func TestPlanLoopFire_MoveRefusedNotAsked(t *testing.T) {
 	a := &gateAsker{answer: modelperm.AllowOnce} // a yes, were it asked
 	h := gateParent(t, &built, a)
 	h.cfg.Tiers = []Tier{{Name: TierHigh, Provider: "local", Model: "big"}}
+	h.cfg.Peers = &stepLink{}
 	if _, msg := planDo(t, h, "plan.add", map[string]any{
 		"title": "costly", "effort": "3", "agent": "sub", "files": []string{"a/"}, "done_when": "`true`",
 	}); msg != "" {
@@ -314,4 +302,14 @@ func TestPlanLoopFire_MoveRefusedNotAsked(t *testing.T) {
 	if h.stepHasChild("1") {
 		t.Error("a child started")
 	}
+}
+
+// spawnedBrief is the brief of h's n-th spawn request to dund (1-based).
+func spawnedBrief(t *testing.T, h *Harness, n int) string {
+	t.Helper()
+	sp := h.cfg.Peers.(*stepLink).got()
+	if len(sp) < n {
+		t.Fatalf("%d spawns, want %d", len(sp), n)
+	}
+	return sp[n-1].Brief
 }

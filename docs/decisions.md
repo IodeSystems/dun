@@ -14185,3 +14185,47 @@ its own timers and counted its spend on its own meter.
   (`artifactRunBrief`) until 6e.
 - Deleted: the brief's in-process start, `spawnStartTimeout` and the start
   timer, `queuePoll` and the queue's poller, `Waits.QueuePoll`.
+
+## A step's child is a spawned session (2026-12-28)
+
+Increment 6d (docs/notes/coordinators-and-asks.md): the conductor moves
+to spawned children; it is not frozen. `agent run --step`,
+plan go, a loop's firing and the conductor started an in-process child:
+the parent's engine queued it, watched its tool calls for the stats and
+the cross-writes, and dismissed it at the step's close.
+
+- **One spawn request.** The step's brief goes in `plan_spawn` with `step:
+  <session>#N`. dund checks the step is the spawner's own and starts the
+  child in its queue (agents.max per spawner) with `--step-of`. The owner
+  line is `child <id>`, an opaque id.
+- **The report carries the run.** The child's engine counts its own run
+  (tokens, rounds, reads, rereads, files read and written, cost) and puts
+  it on its turn's end (`proto.Done.Step`). dund's settle report to the
+  spawner carries it (`proto.StepReport` on the peer message), beside the
+  text an older engine reads.
+- **The parent joins the report.** It runs done when's command first (a
+  shared tree): a failure sends the child back by message, at most twice.
+  Then it records the run, saves the report, and under conduct runs the
+  staged join, as before.
+- **Cross-writes at the report.** A report's write into another running
+  step's `files:` is a deviation for both, and that step's child gets
+  `re-read <file>: step <N> wrote it` by the one message verb. Seen at the
+  report, not mid-run.
+- **The plan ends the child.** dund reads the spawner's plan event: a
+  step done, dropped or gone, or an owner line that named the child and
+  names it no more (agent stop, a reopen), stops it. Its end is no report.
+- **The engine queues nothing.** Its waiting queue is gone. Past
+  agents.max an in-process start (an artifact chat's, a discussion's) is
+  refused.
+- **Lost:** the live mid-run figures (a running child's reread count, its
+  cost and rounds in `agent ls` and the result file); the idle-open
+  monitor (`agents.idle_open`: the report is the wake); a step's child's
+  quiet reminder at the parent; `--step` without dund (refused until 6g).
+- Deleted: agentStart, childDone, the step's in-process start and its
+  subAgent fields (step, budget, sentBack, the idle-open monitor), the
+  engine's spawn queue (spawnDrain, startQueued, spawnQueuedFor,
+  unqueueStep, queuedSpawns, startingFor, cancelSpawnStart), the live
+  measures in PlanResult, Config.Step and SpawnEffort, Waits.IdleOpen,
+  ArtifactChat.Queued.
+- Left in-process: artifact chats (artifactRunBrief, artifactStartBrief)
+  and discussions (discuss*.go), until 6e.

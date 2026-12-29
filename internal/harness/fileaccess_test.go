@@ -298,7 +298,7 @@ func TestFileAccess_SubAgentAsksThroughRoot(t *testing.T) {
 	mid, _, _ := accessHarness(t, nil)
 	child, _, outside := accessHarness(t, nil)
 	mid.cfg.AgentID = 2
-	child.cfg.AgentID, child.cfg.Step = 1, "3"
+	child.cfg.AgentID = 1
 	setParent(mid, root)
 	setParent(child, mid)
 	defer setParent(child, nil)
@@ -306,10 +306,10 @@ func TestFileAccess_SubAgentAsksThroughRoot(t *testing.T) {
 	if out := editAlpha(t, child, outside); strings.Contains(out, "ERROR") {
 		t.Fatalf("sub-agent edit: %s", out)
 	}
-	if len(a.asks) != 1 || !strings.HasPrefix(a.asks[0], "Sub-agent 2.1 (step 3): ") || !strings.Contains(a.asks[0], outside) {
+	if len(a.asks) != 1 || !strings.HasPrefix(a.asks[0], "Sub-agent 2.1: ") || !strings.Contains(a.asks[0], outside) {
 		t.Fatalf("asks %q", a.asks)
 	}
-	if len(a.expands) != 1 || !strings.HasPrefix(a.expands[0], "Sub-agent 2.1 (step 3): Expand access?") {
+	if len(a.expands) != 1 || !strings.HasPrefix(a.expands[0], "Sub-agent 2.1: Expand access?") {
 		t.Fatalf("expands %q", a.expands)
 	}
 	if b, _ := os.ReadFile(outside); !strings.Contains(string(b), "gamma") {

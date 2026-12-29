@@ -228,6 +228,19 @@ func (e *fakeEngine) run(id string) {
 				e.emit(enc, &proto.Workspace{Path: f[1], Branch: f[2]})
 				continue
 			}
+			if js, ok := strings.CutPrefix(p.Content, "plan "); ok { // its plan changed: the rows, as JSON (proto.Plan)
+				var rows []proto.PlanNode
+				_ = json.Unmarshal([]byte(js), &rows)
+				e.emit(enc, &proto.Plan{Total: len(rows), Rows: rows})
+				continue
+			}
+			if p.Content == "steprun" { // a step's child's turn: its end carries its run (proto.Done.Step)
+				e.emit(enc, &proto.UserEcho{Content: p.Content})
+				e.emit(enc, &proto.Turn{Kind: "user"})
+				e.emit(enc, &proto.Message{Role: "assistant", Content: "re: steprun"})
+				e.emit(enc, &proto.Done{Step: &proto.StepRun{Rounds: 7, TokensIn: 900, Written: []string{"a.txt"}}})
+				continue
+			}
 			if js, ok := strings.CutPrefix(p.Content, "peer-request "); ok { // ask dund, as dun_list/dun_msg do
 				var req proto.PeerRequest
 				_ = json.Unmarshal([]byte(js), &req)
@@ -383,6 +396,10 @@ func (e *fakeEngine) run(id string) {
 			}
 		case *proto.PeerMsg:
 			e.sp.record(fmt.Sprintf("peer %s: from %s (%s) wake=%v: %s", id, p.FromName, p.From, p.Wake, p.Text))
+			if p.Step != nil { // a step's child's report (proto.StepReport)
+				js, _ := json.Marshal(p.Step)
+				e.sp.record("stepreport " + id + ": " + string(js))
+			}
 			if p.Human {
 				e.sp.record("human peer " + id + ": " + p.Text)
 			}

@@ -25,14 +25,13 @@ import (
 //     spawn here (spawnAgentFor, agentRunWith) and on the socket
 //     (parentOnly), not only by the child's tool set: "more than one level
 //     is the description of work, not parallel execution".
-//   - agents.max (default 4; Carl 2026-12-28): sub-agents running at once,
-//     for every spawn path (dunctl agent run, the conductor); dund caps a
-//     session's spawned children by it (dund briefchild.go), discussions
-//     not counted. A
-//     spawn over it is queued, not refused: the call returns at once and
-//     the start is a notice when a running child ends. A live child is a
-//     running one or one starting; an idle (finished) one is not. A tell
-//     that gives an idle child more work is not a spawn and is not held.
+//   - agents.max (default 4; Carl 2026-12-28): sub-agents running at once.
+//     dund caps a session's spawned children by it (a step's, a brief's:
+//     dund briefchild.go; past it they wait in dund's queue), discussions
+//     not counted. Here it bounds the in-process children left (an artifact
+//     chat's, a discussion's): one past it is refused, not queued (6d). A
+//     live child is a running one or one starting; an idle (finished) one
+//     is not. A tell that gives an idle child more work is not a spawn.
 //   - Held children (agents.max again): a session holds at most
 //     2 × agents.max children: running, starting, idle (finished, holding
 //     its harness for the parent's review) and queued. A spawn at it is
@@ -117,31 +116,22 @@ func (h *Harness) jobsMax() int      { return max(h.nudgeKnob(nudgeJobs, "max"),
 // running, and as many again idle or queued.
 func (h *Harness) agentsHeldMax() int { return 2 * h.agentsMax() }
 
-// queuedSpawn is a spawn waiting for a slot.
+// queuedSpawn is an in-process spawn to start in a free slot.
 type queuedSpawn struct {
-	what string // "sub-agent on step 3": how the notices name it
-	step string // the plan step it is for, "" none
-	// start is the whole spawn, its checks included; later: it runs from
-	// the queue, after the call that asked for it returned. ctx is the
-	// start's (runStart): cancelled at its deadline or by agent stop, so
-	// what it waits on (the person's approval of its model) gives up.
+	what string // "artifact chat": how the notices name it
+	// start is the whole spawn, its checks included. ctx is the start's
+	// (runStart): cancelled by the session's end, so what it waits on (the
+	// person's approval of its model) gives up.
 	start func(ctx context.Context, later bool) (string, error)
-	// onQueue runs once the spawn is to wait, before it is in the queue
-	// (a plan step goes [>], out of the ready lists).
-	onQueue func()
-	// onFail runs once when its start fails, however (an error, its
-	// deadline, a panic, agent stop): a step set [>] for it goes back.
-	onFail func()
-	at     time.Time
 }
 
-// spawnQueue is the root's: spawns starting (counted as live until the
-// child is on record) and those waiting, first in first out.
+// spawnQueue is the root's in-process spawns starting (counted as live
+// until the child is on record). Nothing waits in it (6d: a step's child
+// waits in dund's queue).
 type spawnQueue struct {
 	mu       sync.Mutex
 	starting int           // len(inflight): the counts read it
 	inflight []*spawnStart // the starts under way, oldest first
-	waiting  []*queuedSpawn
 	closed   bool
 	// Tests only: a hook each start runs where its child's session is
 	// about to start (a start that blocks, or panics, is made with it).
@@ -159,8 +149,8 @@ func (h *Harness) startHook(ctx context.Context) {
 }
 
 // spawnStart is one start under way: it holds a slot (spawnQ.starting)
-// until it ends, its deadline passes or it is stopped, whichever is first
-// (finishStart, once).
+// until it ends or the session ends, whichever is first (finishStart,
+// once).
 type spawnStart struct {
 	e      *queuedSpawn
 	at     time.Time
@@ -224,13 +214,8 @@ func (st *spawnStart) phaseNow() string {
 	return st.phase
 }
 
-// label is how agent ls names it: its step, or what it is.
-func (st *spawnStart) label() string {
-	if st.e.step != "" {
-		return "step " + st.e.step
-	}
-	return st.e.what
-}
+// label is how agent ls names it: what it is.
+func (st *spawnStart) label() string { return st.e.what }
 
 // startFailure is a start given up: its deadline, a panic, a stop. Said to
 // the parent as a notice, as well as to the call that asked for it.
@@ -241,7 +226,7 @@ func (f *startFailure) Error() string { return f.why }
 // beginStartLocked takes a slot for e's start. Caller holds spawnQ.mu.
 func (h *Harness) beginStartLocked(e *queuedSpawn) *spawnStart {
 	st := &spawnStart{e: e, at: time.Now(), phase: "checking it can start"}
-	st.clk = startClock(e, st.at, st.phase, time.Now)
+	st.clk = startClock(st.at, st.phase, time.Now)
 	ctx, cancel := context.WithCancelCause(context.Background())
 	st.ctx, st.cancel = context.WithValue(ctx, spawnStartKey{}, st), cancel
 	h.spawnQ.starting++
@@ -249,8 +234,8 @@ func (h *Harness) beginStartLocked(e *queuedSpawn) *spawnStart {
 	return st
 }
 
-// runStart runs st's start: its answer, or on a stop (agent stop:
-// cancelSpawnStart; the session's end) the reason it was given up. No
+// runStart runs st's start: its answer, or on a stop (the session's end)
+// the reason it was given up. No
 // timer bounds it (6c: waits end on events): a start that hangs is listed
 // with its phase (agent ls) and stopped there. Either way the slot is
 // freed here, and a panic in the start is its failure, not the
@@ -289,17 +274,10 @@ func (h *Harness) runStart(st *spawnStart, later bool) (string, error) {
 	return r.out, r.err
 }
 
-// startClock times a start begun at at: from its queueing when it waited
-// (the wait its first phase), then its phases from first on.
-func startClock(e *queuedSpawn, at time.Time, first string, now func() time.Time) *PhaseClock {
+// startClock times a start begun at at: its phases from first on.
+func startClock(at time.Time, first string, now func() time.Time) *PhaseClock {
 	clk := NewPhaseClock(at)
-	if !e.at.IsZero() {
-		clk = NewPhaseClock(e.at)
-	}
 	clk.SetNow(now)
-	if !e.at.IsZero() {
-		clk.Mark("queued behind agents.max")
-	}
 	clk.Begin(first)
 	return clk
 }
@@ -352,44 +330,11 @@ func (h *Harness) finishStart(st *spawnStart, err error) bool {
 				sa.quit()
 			})
 		}
-		if st.e.onFail != nil {
-			h.offSpawn(func() {
-				defer RecoverSide("spawn_failed")
-				st.e.onFail()
-			})
-		}
 	} else {
 		st.cancel(nil)
 	}
 	h.agentsChanged()
-	h.spawnDrain()
 	return true
-}
-
-// startingFor is step's start under way, nil none.
-func (h *Harness) startingFor(step string) *spawnStart {
-	if step == "" {
-		return nil
-	}
-	q := &h.spawnQ
-	q.mu.Lock()
-	defer q.mu.Unlock()
-	for _, st := range q.inflight {
-		if st.e.step == step {
-			return st
-		}
-	}
-	return nil
-}
-
-// cancelSpawnStart stops step's start under way and frees its slot; false
-// when none is under way.
-func (h *Harness) cancelSpawnStart(step, why string) bool {
-	st := h.startingFor(step)
-	if st == nil {
-		return false
-	}
-	return h.finishStart(st, &startFailure{why})
 }
 
 // startingSpawns is a line per start under way, for the listings.
@@ -400,19 +345,10 @@ func (h *Harness) startingSpawns() []string {
 	q.mu.Unlock()
 	var out []string
 	for _, st := range list {
-		out = append(out, fmt.Sprintf("%s: starting since %s (%s; %s) · dunctl agent stop %s cancels it",
-			st.label(), st.at.Format("15:04:05"), roundDur(time.Since(st.at)), st.phaseNow(), stopArg(st.e.step)))
+		out = append(out, fmt.Sprintf("%s: starting since %s (%s; %s) · it ends with the session",
+			st.label(), st.at.Format("15:04:05"), roundDur(time.Since(st.at)), st.phaseNow()))
 	}
 	return out
-}
-
-// stopArg is how agent stop names a start: its step; an artifact chat's
-// has none (it ends with the session).
-func stopArg(step string) string {
-	if step == "" {
-		return "(an artifact chat's start: it ends with the session)"
-	}
-	return step
 }
 
 // runningAgents is how many of h's children are running.
@@ -440,13 +376,13 @@ func (h *Harness) residentAgents() (running, idle int) {
 	return running, idle
 }
 
-// heldLocked is the children h holds and will: resident, starting and
-// queued. Caller holds spawnQ.mu. A start is counted twice for the moment
+// heldLocked is the children h holds and will: resident and starting.
+// Caller holds spawnQ.mu. A start is counted twice for the moment
 // between its child's record and its reservation's end: a spawn then is
 // judged one too full, never one too empty.
 func (h *Harness) heldLocked() (running, idle, held int) {
 	running, idle = h.residentAgents()
-	return running, idle, running + idle + h.spawnQ.starting + len(h.spawnQ.waiting)
+	return running, idle, running + idle + h.spawnQ.starting
 }
 
 // heldRefusal is a spawn's answer at agentsHeldMax: what is held, the
@@ -460,7 +396,7 @@ func (h *Harness) heldRefusal(running, idle, held int) error {
 }
 
 // residentCheck refuses a child's start when h already has agentsHeldMax
-// resident children. spawnGated counts what is starting and queued too;
+// resident children. spawnGated counts what is starting too;
 // this is the same bound at spawnAgentFor, so a path that skips the gate
 // cannot pass it (a gated start is its own starting, not yet resident).
 func (h *Harness) residentCheck() error {
@@ -478,23 +414,34 @@ func (h *Harness) agentsLive() int {
 	return h.runningAgents() + h.spawnQ.starting
 }
 
-// agentSlotFree: a spawn now would start, not queue.
+// agentSlotFree: an in-process spawn now would start, not be refused.
 func (h *Harness) agentSlotFree() bool {
 	h.spawnQ.mu.Lock()
 	defer h.spawnQ.mu.Unlock()
-	if len(h.spawnQ.waiting) > 0 || h.runningAgents()+h.spawnQ.starting >= h.agentsMax() {
+	if h.runningAgents()+h.spawnQ.starting >= h.agentsMax() {
 		return false
 	}
 	_, _, held := h.heldLocked()
 	return held < h.agentsHeldMax()
 }
 
-// childTokens is what h's children have spent, every run.
+// childTokens is what h's children have spent, every run: the in-process
+// ones' counts, and the steps' children's as their reports said.
 func (h *Harness) childTokens() int {
 	n := 0
 	for _, sa := range h.agentList() {
 		n += sa.spent()
 	}
+	r := h.root()
+	r.control.mu.Lock()
+	for _, st := range r.control.stats {
+		for _, run := range st.runs {
+			if run.Session != "" {
+				n += run.Tokens.In + run.Tokens.Out
+			}
+		}
+	}
+	r.control.mu.Unlock()
 	return n
 }
 
@@ -511,78 +458,40 @@ func (h *Harness) budgetCheck() error {
 	return nil
 }
 
-// spawnGated starts a child with start when a slot is free; otherwise it
-// queues it and says so. start is the whole spawn (its checks included);
-// it runs on this goroutine when a slot is free, else later on another. At
-// agentsHeldMax children held it refuses: a queue past it would only grow.
-func (h *Harness) spawnGated(e *queuedSpawn) (string, bool, error) {
+// spawnGated starts an in-process child with start when a slot is free;
+// otherwise it refuses (6d: nothing waits here; a step's child waits in
+// dund's queue). start is the whole spawn (its checks included). At
+// agentsHeldMax children held it refuses too.
+func (h *Harness) spawnGated(e *queuedSpawn) (string, error) {
 	if h.noSpawn() {
-		return "", false, errors.New(h.spawnRefusal())
+		return "", errors.New(h.spawnRefusal())
 	}
 	if err := h.budgetCheck(); err != nil {
-		return "", false, err
+		return "", err
 	}
 	q := &h.spawnQ
 	q.mu.Lock()
 	if q.closed {
 		q.mu.Unlock()
-		return "", false, &startFailure{"the session is ending"}
+		return "", &startFailure{"the session is ending"}
 	}
 	running, idle, held := h.heldLocked()
 	if held >= h.agentsHeldMax() {
 		q.mu.Unlock()
-		return "", false, h.heldRefusal(running, idle, held)
+		return "", h.heldRefusal(running, idle, held)
 	}
-	live, lim := running+q.starting, h.agentsMax()
-	if len(q.waiting) == 0 && live < lim {
-		st := h.beginStartLocked(e)
+	if live, lim := running+q.starting, h.agentsMax(); live >= lim {
 		q.mu.Unlock()
-		h.agentsChanged()
-		out, err := h.runStart(st, false)
-		if f := (*startFailure)(nil); errors.As(err, &f) {
-			h.notifyAndWake(fmt.Sprintf("[agents] the %s did not start: %v", e.what, err))
-		}
-		return out, false, err
+		return "", fmt.Errorf("agents.max: %d sub-agents running (limit %d): the %s does not start; start it again when one finishes", live, lim, e.what)
 	}
-	q.mu.Unlock()
-	if e.onQueue != nil {
-		e.onQueue()
-	}
-	e.at = time.Now()
-	q.mu.Lock()
-	q.waiting = append(q.waiting, e)
-	pos := len(q.waiting)
+	st := h.beginStartLocked(e)
 	q.mu.Unlock()
 	h.agentsChanged()
-	h.spawnDrain() // a slot freed meanwhile
-	return fmt.Sprintf("queued: %d running (limit %d); it starts when one finishes (%s, %s in the queue). "+
-		"Its start arrives as a notice. Meanwhile do other work, or end your turn.", live, lim, e.what, ordinal(pos)), true, nil
-}
-
-// spawnDrain starts what the queue can, in order. After every child's
-// settle (a slot may be free), a start's end, a spawn, and a /limits
-// change: agents.max raised in config.json is read at the next of these
-// (no poll; 6c: waits end on events).
-func (h *Harness) spawnDrain() {
-	if h == nil || h.parent != nil {
-		return
+	out, err := h.runStart(st, false)
+	if f := (*startFailure)(nil); errors.As(err, &f) {
+		h.notifyAndWake(fmt.Sprintf("[agents] the %s did not start: %v", e.what, err))
 	}
-	q := &h.spawnQ
-	for {
-		q.mu.Lock()
-		if q.closed || len(q.waiting) == 0 || h.runningAgents()+q.starting >= h.agentsMax() {
-			q.mu.Unlock()
-			return
-		}
-		e := q.waiting[0]
-		q.waiting = q.waiting[1:]
-		st := h.beginStartLocked(e)
-		q.mu.Unlock()
-		// In h.spawnWork: Close waits for it (runStart).
-		if !h.spawnWork.Go(func() { h.startQueued(st) }) {
-			h.finishStart(st, &startFailure{"the session is ending"})
-		}
-	}
+	return out, err
 }
 
 // offSpawn runs f in h.spawnWork; once Close has begun, on the caller's:
@@ -593,77 +502,16 @@ func (h *Harness) offSpawn(f func()) {
 	}
 }
 
-// startQueued is a queued spawn's start, said to the parent either way.
-func (h *Harness) startQueued(st *spawnStart) {
-	defer RecoverSide("spawn_queued")
-	e := st.e
-	var out string
-	err := h.budgetCheck()
-	if err == nil {
-		out, err = h.runStart(st, true)
-	} else {
-		h.finishStart(st, err)
-	}
-	if err != nil {
-		h.notifyAndWake(fmt.Sprintf("[agents] the queued %s did not start: %v", e.what, err))
-		return
-	}
-	h.notifyAndWake(fmt.Sprintf("[agents] the queued %s started (it waited %s): %s", e.what, roundDur(time.Since(e.at)), out))
-}
-
-// spawnQueuedFor: a queued spawn is for plan step step.
-func (h *Harness) spawnQueuedFor(step string) bool {
-	q := &h.spawnQ
-	q.mu.Lock()
-	defer q.mu.Unlock()
-	for _, e := range q.waiting {
-		if step != "" && e.step == step {
-			return true
-		}
-	}
-	return false
-}
-
-// unqueueStep drops plan step step's queued spawn; false when none.
-// A step-less (brief) spawn has no step to name, so "" matches none.
-func (h *Harness) unqueueStep(step string) bool {
-	if step == "" {
-		return false
-	}
-	q := &h.spawnQ
-	q.mu.Lock()
-	defer q.mu.Unlock()
-	for i, e := range q.waiting {
-		if e.step == step {
-			q.waiting = append(q.waiting[:i], q.waiting[i+1:]...)
-			return true
-		}
-	}
-	return false
-}
-
 // spawnQueueClose drops the queue: the session is ending.
 // Starts under way are given up.
 func (h *Harness) spawnQueueClose() {
 	h.spawnQ.mu.Lock()
-	h.spawnQ.closed, h.spawnQ.waiting = true, nil
+	h.spawnQ.closed = true
 	list := slices.Clone(h.spawnQ.inflight)
 	h.spawnQ.mu.Unlock()
 	for _, st := range list {
 		h.finishStart(st, &startFailure{"the session is ending"})
 	}
-}
-
-// queuedSpawns is a line per queued spawn, for the listings.
-func (h *Harness) queuedSpawns() []string {
-	q := &h.spawnQ
-	q.mu.Lock()
-	defer q.mu.Unlock()
-	var out []string
-	for i, e := range q.waiting {
-		out = append(out, fmt.Sprintf("%s · queued (%s) · %s", e.what, ordinal(i+1), roundDur(time.Since(e.at))))
-	}
-	return out
 }
 
 // The /limits keys: what a person types, and the registry entry and knob.
@@ -701,7 +549,6 @@ func (h *Harness) LimitsCmd(action string) (string, error) {
 	k := limitKeys[i]
 	if f[1] == "default" || f[1] == "reset" {
 		r.limits.unset(k.key)
-		r.spawnDrain()
 		return k.word + ": back to " + r.limitLine(k.key) + "\n" + r.limitsShow(), nil
 	}
 	n, err := strconv.Atoi(f[1])
@@ -712,7 +559,6 @@ func (h *Harness) LimitsCmd(action string) (string, error) {
 		return "", fmt.Errorf("%s: at least 1", k.word)
 	}
 	r.limits.set(k.key, n)
-	r.spawnDrain() // a higher agents.max starts what waits
 	return k.word + " " + strconv.Itoa(n) + " for this session (/limits " + k.word + " default reverts)\n" + r.limitsShow(), nil
 }
 
@@ -738,9 +584,8 @@ func (h *Harness) limitsShow() string {
 	fmt.Fprintf(&b, "  %-7s %-16s %s\n", "deadline", h.deadlineLine(), "wall-time budget for the session (--deadline)")
 	fmt.Fprintf(&b, "  conduct %-16s conductor sub-agents at once: conduct.max %s, clamped to agents (conduct %s)\n",
 		strconv.Itoa(h.conductMax()), h.limitLine(nudgeConduct+".max"), onOff(h.conductOn()))
-	running, queued := h.agentsLive(), len(h.queuedSpawns())
-	fmt.Fprintf(&b, "now: %d sub-agent(s) running of %d, %d queued; %d background job(s) of %d", running, h.agentsMax(), queued,
-		h.BackgroundRunning(), h.jobsMax())
+	fmt.Fprintf(&b, "now: %d sub-agent(s) running of %d (steps' children %d); %d background job(s) of %d", h.agentsLive()+h.kidsRunning(), h.agentsMax(),
+		h.kidsRunning(), h.BackgroundRunning(), h.jobsMax())
 	if bud := h.agentsBudget(); bud > 0 {
 		fmt.Fprintf(&b, "; sub-agent tokens %s of %s", tokenCount(h.childTokens()), tokenCount(bud))
 	}

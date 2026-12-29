@@ -154,9 +154,6 @@ func (h *Harness) memoryHandlers(srv *ctl.Server) {
 				return "", errors.New("not allowed: a sub-agent cannot add constraints; constraints come from the user — tell your parent in your report")
 			}
 			by = "child " + c.Session
-			if h.cfg.Step != "" {
-				by += " step " + h.cfg.Step
-			}
 			p.Tags = append(p.Tags, childNoteTag)
 		} else if h.personAskedRemember() {
 			// The person asked for it: they say where (where.go). A note

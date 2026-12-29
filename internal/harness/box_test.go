@@ -136,27 +136,25 @@ func TestBox_CheckInOnceThenMoreTime(t *testing.T) {
 	}
 }
 
-// A sub-agent's step: the running child is told to check in with its
-// parent (its dunctl ask), once; the parent's own queue gets nothing.
+// A step's child past its box is told to check in, by the one message verb
+// (it is a session of its own: 6d), once; the parent's own queue gets
+// nothing.
 func TestBox_ChildIsToldToCheckIn(t *testing.T) {
 	parallel(t)
 	h, now := boxHarness(t)
+	link := &stepLink{}
+	h.cfg.Peers = link
 	start := *now
 	if err := h.planWrite(boxPlan); err != nil {
 		t.Fatal(err)
 	}
-	child := newNoteHarness(t)
-	sa := &subAgent{num: 3, step: "1", parent: h, h: child, state: agentRunning}
-	h.agMu.Lock()
-	h.agents = map[int]*subAgent{3: sa}
-	h.agMu.Unlock()
 	h.control.mu.Lock()
-	h.control.steps = map[string]int{"1": 3}
+	h.control.steps = map[string]*stepKid{"1": {id: "kid1", name: "site:kid1", running: true}}
 	h.control.mu.Unlock()
 	*now = start.Add(25 * time.Minute)
 	h.noteTurnRound()
-	child.noteTurnRound() // a child's round looks at the root's plan too
-	got := boxNotes(child)
+	h.noteTurnRound()
+	got := link.sentTo("kid1")
 	if len(got) != 1 || !strings.Contains(got[0], "Your step 1 has run 25m, past its 20m box") || !strings.Contains(got[0], "dunctl ask") {
 		t.Fatalf("the child: %v", got)
 	}

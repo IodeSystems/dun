@@ -46,6 +46,9 @@ func (s *Service) planSpawn(from *session, req *proto.PlanSpawnReq) (proto.PeerR
 	if b := s.budgetAbove(from.id); b != nil && by != plansvc.Person {
 		return proto.PeerReply{}, errBudgetSpent(b)
 	}
+	if err := stepOfSpawner(from.id, req); err != nil {
+		return proto.PeerReply{}, err
+	}
 	from.mu.Lock()
 	spawnerArgs := slices.Clone(from.args)
 	from.mu.Unlock()
@@ -140,7 +143,8 @@ func (s *Service) spawnOwner(principal, by string, spawner grant.Grant, spawnerA
 		// A brief's child (briefchild.go): its brief is its first message,
 		// its settings flags at each start.
 		ses.planUntil = ""
-		ses.child = &childRec{Effort: strings.TrimSpace(req.Effort), Skills: slices.Clone(req.Skills), Rules: strings.TrimSpace(req.Rules)}
+		ses.child = &childRec{Effort: strings.TrimSpace(req.Effort), Skills: slices.Clone(req.Skills), Rules: strings.TrimSpace(req.Rules),
+			Step: strings.TrimSpace(req.Step)}
 		ses.queued = []proto.Command{proto.NewCommand("", &proto.User{Content: brief})}
 	} else {
 		ses.queued = plansvc.StartCommands(plansvc.OwnerControl{By: by, ByName: byName, Root: req.Root}, req.Text, req.Until)

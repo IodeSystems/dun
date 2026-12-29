@@ -13,6 +13,7 @@ import (
 	"github.com/iodesystems/dun/internal/ctl"
 	"github.com/iodesystems/dun/internal/planfile"
 	"github.com/iodesystems/dun/internal/plansvc"
+	"github.com/iodesystems/dun/proto"
 	"github.com/iodesystems/std/testwait"
 )
 
@@ -228,34 +229,20 @@ func Test_SocketSecurity(t *testing.T) {
 	if _, msg := ctlCall(t, h, h.control.token, "ask", map[string]any{"question": "q"}); !strings.Contains(msg, "non-interactive") {
 		t.Errorf("ask from a non-interactive root: %q", msg)
 	}
-	planDo(t, h, "plan.add", map[string]any{"title": "child work", "effort": "low", "agent": "sub", "done_when": "it says ok", "report": "the word it said"})
-	out, msg := ctlCall(t, h, h.control.token, "agent.run", map[string]any{"step": "1"})
-	if msg != "" || !strings.Contains(out, "Started child 1 on step 1") {
-		t.Fatalf("agent run: %q %q", out, msg)
+	// An in-process child (a discussion's, an artifact chat's): its own
+	// token on the parent's socket, the child tools and prompt.
+	sa, err := h.spawnAgentFor(context.Background(), "child work", "", "", "", "", "", "")
+	if err != nil {
+		t.Fatal(err)
 	}
-	// The store (<session>.plan.json) has the owner, and the file shows it.
-	if b, _ := os.ReadFile(h.planPath()); h.currentPlan().Get("1").Owner != "child 1" || !strings.Contains(string(b), "owner: child 1") {
-		t.Errorf("owner line:\n%s", b)
-	}
-	if b, _ := os.ReadFile(PlanFile(h.cfg.SessionFile)); !strings.Contains(string(b), `"owner": "child 1"`) {
-		t.Errorf("plan.json:\n%s", b)
-	}
-	sa := h.agentByID(1)
 	sa.mu.Lock()
 	child := sa.h
-	brief := sa.prompt
 	sa.mu.Unlock()
-	if !strings.Contains(brief, "## 1 [>] child work") || !strings.Contains(brief, "\nReport back: the word it said") {
-		t.Errorf("brief:\n%s", brief)
-	}
 	if child == nil || child.control.token == "" || child.control.token == h.control.token || child.control.sock != h.control.sock {
 		t.Fatalf("child token/sock: %+v", child)
 	}
 	if got := strings.Join(child.ToolNames(), ","); got != "bash,read,signal_state,write" || !strings.HasPrefix(child.Session.System, systemChild) {
 		t.Errorf("child tools %s, prompt %q", got, child.Session.System)
-	}
-	if !child.cfg.NoWorkspaceRules || !child.cfg.NoUserRules || child.cfg.Step != "1" {
-		t.Errorf("child rules/step: %v %v %q", child.cfg.NoWorkspaceRules, child.cfg.NoUserRules, child.cfg.Step)
 	}
 	for _, m := range []string{"plan.show", "plan.go", "agent.run", "agent.stop"} {
 		if _, msg := ctlCall(t, h, child.control.token, m, map[string]any{"id": "1", "step": "1", "title": "x", "done_when": "y", "account": "z", "message": "m"}); !strings.Contains(msg, "not allowed") {
@@ -265,13 +252,38 @@ func Test_SocketSecurity(t *testing.T) {
 	if out, msg := ctlCall(t, h, child.control.token, "ask", map[string]any{"question": "which db?"}); msg != "" || !strings.Contains(out, "End your turn") {
 		t.Errorf("child ask: %q %q", out, msg)
 	}
-	// The child's report arrives as a notice; the step is not closed by it.
-	var queued string
-	testwait.Eventually(t, func() bool {
-		queued = queuedText(h)
-		return strings.Contains(queued, "step 1: child 1 done")
-	})
-	if !strings.Contains(queued, "step 1: child 1 asks: which db?") || !strings.Contains(queued, "step 1: child 1 done after") ||
+	out, _ = ctlCall(t, h, h.control.token, "agent.stop", map[string]any{"child": "1"})
+	if !strings.Contains(out, "Dismissed agent #1") {
+		t.Errorf("stop: %q", out)
+	}
+	if _, msg := ctlCall(t, h, child.control.token, "ask", map[string]any{"question": "q"}); !strings.Contains(msg, "not allowed") {
+		t.Errorf("a stopped child's token still works: %q", msg)
+	}
+}
+
+// A step's child (6d): a session dund starts; the owner line names it; its
+// report arrives as a notice and is saved; the step is not closed by it.
+func Test_StepChildReport(t *testing.T) {
+	parallel(t)
+	h, _, link := stepHarness(t, func(c *Config) { c.NoPlanAdvance = true })
+	planDo(t, h, "plan.add", map[string]any{"title": "child work", "effort": "low", "agent": "sub", "done_when": "it says ok", "report": "the word it said"})
+	out, msg := ctlCall(t, h, h.control.token, "agent.run", map[string]any{"step": "1"})
+	if msg != "" || !strings.Contains(out, "Started child site:kid1 (kid1) on step 1") {
+		t.Fatalf("agent run: %q %q", out, msg)
+	}
+	// The store (<session>.plan.json) has the owner, and the file shows it.
+	if b, _ := os.ReadFile(h.planPath()); h.currentPlan().Get("1").Owner != "child kid1" || !strings.Contains(string(b), "owner: child kid1") {
+		t.Errorf("owner line:\n%s", b)
+	}
+	if b, _ := os.ReadFile(PlanFile(h.cfg.SessionFile)); !strings.Contains(string(b), `"owner": "child kid1"`) {
+		t.Errorf("plan.json:\n%s", b)
+	}
+	if sp := link.got(); len(sp) != 1 || !strings.Contains(sp[0].Brief, "## 1 [>] child work") || !strings.Contains(sp[0].Brief, "\nReport back: the word it said") {
+		t.Errorf("brief: %+v", sp)
+	}
+	reportStep(t, h, "1", "ok", &proto.StepRun{Rounds: 1})
+	queued := queuedText(h)
+	if !strings.Contains(queued, "step 1: child site:kid1 (kid1) done after") ||
 		!strings.Contains(queued, "done when: it says ok") || !strings.Contains(queued, "[x] with account: on step 1 in $DUN_PLAN") {
 		t.Errorf("notices:\n%s", queued)
 	}
@@ -290,15 +302,11 @@ func Test_SocketSecurity(t *testing.T) {
 	if b, _ := os.ReadFile(h.planPath()); !strings.Contains(string(b), "result: "+rel) || !strings.Contains(string(b), "report: the word it said") {
 		t.Errorf("plan file:\n%s", b)
 	}
-	if _, msg := ctlCall(t, h, h.control.token, "agent.run", map[string]any{"step": "1"}); !strings.Contains(msg, "already has child 1") {
+	if _, msg := ctlCall(t, h, h.control.token, "agent.run", map[string]any{"step": "1"}); !strings.Contains(msg, "already has child site:kid1") {
 		t.Errorf("second child on a step: %q", msg)
 	}
-	out, _ = ctlCall(t, h, h.control.token, "agent.stop", map[string]any{"step": "1"})
-	if !strings.Contains(out, "Dismissed agent #1") {
+	if out, _ = ctlCall(t, h, h.control.token, "agent.stop", map[string]any{"step": "1"}); !strings.Contains(out, "dund ends it") {
 		t.Errorf("stop: %q", out)
-	}
-	if _, msg := ctlCall(t, h, child.control.token, "ask", map[string]any{"question": "q"}); !strings.Contains(msg, "not allowed") {
-		t.Errorf("a stopped child's token still works: %q", msg)
 	}
 }
 

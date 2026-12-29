@@ -15,7 +15,7 @@ import (
 // re-points it.
 func Test_PlanGuards(t *testing.T) {
 	parallel(t)
-	h, _ := harness(t, func(c *Config) { c.NoPlanAdvance = true })
+	h, _ := harness(t, func(c *Config) { c.NoPlanAdvance = true; c.Peers = &stepLink{} })
 	tok := h.control.token
 	call := func(method string, p map[string]any) (string, string) {
 		t.Helper()

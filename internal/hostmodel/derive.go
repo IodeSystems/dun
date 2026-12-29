@@ -758,7 +758,10 @@ func Derive(inputs map[string]proto.ModelInput, o Options) []proto.Record {
 			}
 			owner := proto.AgentPrincipal(id)
 			if c, ok := strings.CutPrefix(s.Owner, "child "); ok {
-				t.Worker = id + "." + c
+				t.Worker = id + "." + c // a legacy in-process child: <plan>.<n>
+				if _, err := strconv.Atoi(c); err != nil {
+					t.Worker = c // a step's spawned child (6d): its own session id
+				}
 			}
 			for _, tr := range p.Tracked {
 				if tr.Step == s.ID && tr.Worker != "" && tr.Worker != id {

@@ -40,8 +40,8 @@ func TestFixtureFlows_Perf(t *testing.T) {
 		ms = append(ms, then...)
 	}
 	step("bash", "plan import", msg("tool", "Imported 2 step(s) from the plan as this session's plan ($DUN_PLAN)."))
-	step("bash", "agent run --step 1", msg("tool", "Started child 1 on step 1 at effort default."))
-	step("", "sub-agent is gathering", msg("user", "[notification] step 1: child 1 done after 1s: Friday had four commits"))
+	step("bash", "agent run --step 1", msg("tool", "Started child dun:101500 (20261228-101500) on step 1: a session of its own."))
+	step("", "sub-agent is gathering", msg("user", "[notification] step 1: child dun:101500 (20261228-101500) done after 1s: Friday had four commits"))
 	step("write", "$DUN_PLAN", msg("tool", "Wrote the plan /home/sam/.dun/acp/dun-1/plan.md.\nStep 1 is [x] done."))
 	step("write", perfDoc, msg("tool", "wrote friday-summary.md (21 lines, new)\n\n[session] [plan] step 2 is now yours: Write the summary"),
 		msg("user", "[dun-acp] Not from the person: name this session for the task at hand: call dun_rename with a title"))

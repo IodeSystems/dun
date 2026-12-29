@@ -57,9 +57,6 @@ func TestArtifactChatSpawnsSubagentOwnedByParent(t *testing.T) {
 	if sa == nil {
 		t.Fatal("no child 1")
 	}
-	if sa.step != "" {
-		t.Errorf("child step %q, want none", sa.step)
-	}
 	if !strings.Contains(sa.prompt, doc) {
 		t.Errorf("child prompt does not bind the file:\n%s", sa.prompt)
 	}
@@ -107,14 +104,13 @@ func TestArtifactChatSpawnsSubagentOwnedByParent(t *testing.T) {
 	}
 }
 
-// At agents.max (2) a third artifact chat is queued, not started: it
-// reports Queued with no Session/Agent and no child on record, instead
-// of the misleading "started but no child was recorded".
-func TestArtifactChatQueuedAtAgentsLimit(t *testing.T) {
+// At agents.max (2) a third artifact chat is refused, not queued (6d: the
+// engine queues nothing): the error says so, and no child is on record.
+func TestArtifactChatRefusedAtAgentsLimit(t *testing.T) {
 	parallel(t)
 	g := newGate()
 	h, ws := harness(t, func(c *Config) { c.Client = g; c.NoPlanAdvance = true })
-	pinAgentsMax(t, h, 2) // the queue at 2 (the default is 4)
+	pinAgentsMax(t, h, 2)
 	doc := filepath.Join(ws, "linked.md")
 	if err := os.WriteFile(doc, []byte("# Linked\n"), 0o644); err != nil {
 		t.Fatal(err)
@@ -127,20 +123,10 @@ func TestArtifactChatQueuedAtAgentsLimit(t *testing.T) {
 	if n := len(h.agentList()); n != 2 {
 		t.Fatalf("%d children, want 2 running at the limit", n)
 	}
-	chat, err := h.StartArtifactChat("linked.md", "third")
-	if err != nil {
-		t.Fatalf("queued artifact chat: %v", err)
-	}
-	if !chat.Queued {
-		t.Errorf("Queued false, want true: %+v", chat)
-	}
-	if chat.Session != "" || chat.Agent != 0 {
-		t.Errorf("queued chat Session %q Agent %d, want unassigned", chat.Session, chat.Agent)
-	}
-	if chat.Parent != h.SessionID() || chat.File != doc || chat.Message != "third" {
-		t.Errorf("queued chat %+v, want parent/file/message kept", chat)
+	if _, err := h.StartArtifactChat("linked.md", "third"); err == nil || !strings.Contains(err.Error(), "agents.max: 2 sub-agents running (limit 2)") {
+		t.Fatalf("a third artifact chat: %v", err)
 	}
 	if n := len(h.agentList()); n != 2 {
-		t.Errorf("%d children after queue, want still 2", n)
+		t.Errorf("%d children after the refusal, want still 2", n)
 	}
 }

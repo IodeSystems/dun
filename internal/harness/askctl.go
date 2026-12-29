@@ -152,6 +152,11 @@ func (h *Harness) askUser(ctx context.Context, p askParams) (string, error) {
 	if msg := plansvc.CheckBrief(p.Options, p.Multi, p.brief()); msg != "" {
 		return "", errors.New(askWording.Replace(msg))
 	}
+	if t := h.stepTrack; t != nil { // a step's child: its report is the question (stepchild.go)
+		t.mu.Lock()
+		t.asked = true
+		t.mu.Unlock()
+	}
 	if link := h.askNodeLink(); link != nil {
 		return h.askNode(ctx, link, q, p)
 	}

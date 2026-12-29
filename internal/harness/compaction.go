@@ -201,6 +201,9 @@ func (h *Harness) noteUsage(u agent.TokenUsage) {
 		h.cfg.OnRound(u)
 	}
 	h.noteStepRound(u) // the root's own step's tokens (conduct.go)
+	if h.stepTrack != nil {
+		h.stepTrack.noteUsage(u) // a step's child's own run (stepchild.go)
+	}
 	if h.self == nil {
 		return
 	}

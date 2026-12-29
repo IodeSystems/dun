@@ -37,21 +37,15 @@ func TestSession_ShowParentSessions(t *testing.T) {
 		t.Errorf("sessions: %q %q", out, msg)
 	}
 
-	// A sub-agent: its step and its parent.
-	planDo(t, h, "plan.add", map[string]any{"title": "Write the lexer", "agent": "sub", "done_when": "x"})
-	if _, msg = ctlCall(t, h, tok, "agent.run", map[string]any{"step": "1"}); msg != "" {
-		t.Fatal(msg)
-	}
-	sa := h.agentByID(1)
-	sa.mu.Lock()
-	child := sa.h
-	sa.mu.Unlock()
+	// An in-process sub-agent (a discussion's, an artifact chat's): its
+	// parent; it works no step (a step's child is a session of its own).
+	child := spawnChild(t, h)
 	out, _ = ctlCall(t, h, child.control.token, "session.show", nil)
-	if !strings.Contains(out, "sub-agent 1 of "+h.SessionID()) || !strings.Contains(out, "works step 1 [>] Write the lexer") || strings.Contains(out, "sub-agents:") {
+	if !strings.Contains(out, "sub-agent 1 of "+h.SessionID()) || strings.Contains(out, "works step") || strings.Contains(out, "sub-agents:") {
 		t.Errorf("child show: %q", out)
 	}
 	out, _ = ctlCall(t, h, child.control.token, "session.parent", nil)
-	for _, want := range []string{"parent " + h.SessionID() + " · root · name dun:101500 · busy", "task: Fix the parser", "you: sub-agent 1, working step 1 [>] Write the lexer"} {
+	for _, want := range []string{"parent " + h.SessionID() + " · root · name dun:101500 · busy", "task: Fix the parser", "you: sub-agent 1, on no plan step"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("child parent: no %q in %q", want, out)
 		}

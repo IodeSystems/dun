@@ -30,14 +30,16 @@ func (p *peerLink) SpawnOwner(ctx context.Context, req harness.PlanSpawnRequest)
 	rep, err := p.callFor(ctx, proto.PeerRequest{Op: "plan_spawn", Spawn: &proto.PlanSpawnReq{
 		Text: req.Text, Folder: req.Folder, Args: req.Args, Until: req.Until, Budget: req.Budget, Ticket: req.Ticket, Root: req.Root,
 		Model: req.Model, Grant: proto.SpawnGrant{Sandbox: req.Sandbox},
-		Brief: req.Brief, Provider: req.Provider, Effort: req.Effort, Skills: req.Skills, Rules: req.Rules}}, spawnTimeout)
+		Brief: req.Brief, Provider: req.Provider, Effort: req.Effort, Skills: req.Skills, Rules: req.Rules, Step: req.Step}}, spawnTimeout)
 	if err != nil {
 		return harness.PlanSpawned{}, err
 	}
 	if rep.ID == "" {
 		return harness.PlanSpawned{}, errors.New("dund answered without a session (an older dund? restart it: /upgrade)")
 	}
-	if req.Brief != "" {
+	if req.Step != "" {
+		p.em.emit(&proto.Notification{Kind: "agents", Text: "agents: started " + rep.Name + " on step " + req.Step})
+	} else if req.Brief != "" {
 		p.em.emit(&proto.Notification{Kind: "agents", Text: "agents: started " + rep.Name + " on a brief"})
 	} else {
 		p.em.emit(&proto.Notification{Kind: "plan", Text: "plan: spawned " + rep.Name + " to own a plan"})

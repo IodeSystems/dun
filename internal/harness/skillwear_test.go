@@ -100,38 +100,33 @@ func TestSkillWear_SurvivesRebuild(t *testing.T) {
 	}
 }
 
-// dunctl agent run --skill starts the sub-agent wearing it; an unknown
-// skill is refused before any child starts.
+// dunctl agent run --skill asks dund for the child wearing it (the spawn's
+// skills; dund passes --skill); an unknown skill is refused before any
+// child starts.
 func TestSkillWear_AgentRunSkill(t *testing.T) {
 	skillHome(t, map[string]string{"tdd": "---\nname: tdd\ndescription: test first\n---\nRED GREEN"})
 	var notes []string
-	h, _ := harness(t, func(c *Config) { c.OnSkillNote = func(m string) { notes = append(notes, m) } })
+	link := &stepLink{}
+	h, _ := harness(t, func(c *Config) { c.Peers = link; c.OnSkillNote = func(m string) { notes = append(notes, m) } })
 	tok := h.control.token
 	planDo(t, h, "plan.add", map[string]any{"title": "child work", "effort": "low", "agent": "sub", "done_when": "ok"})
 	if _, msg := ctlCall(t, h, tok, "agent.run", map[string]any{"step": "1", "skill": []string{"nope"}}); !strings.Contains(msg, `--skill nope: no skill "nope"`) {
 		t.Fatalf("unknown skill: %q", msg)
 	}
-	if h.agentByID(1) != nil {
+	if len(link.got()) != 0 {
 		t.Fatal("a child started for a refused run")
 	}
 	out, msg := ctlCall(t, h, tok, "agent.run", map[string]any{"step": "1", "skill": []string{"tdd"}})
 	if msg != "" || !strings.Contains(out, "wearing the skill tdd") {
 		t.Fatalf("agent run: %q %q", out, msg)
 	}
-	sa := h.agentByID(1)
-	sa.mu.Lock()
-	child := sa.h
-	sa.mu.Unlock()
-	if got := child.WornSkills(); len(got) != 1 || got[0] != "tdd" {
-		t.Errorf("child wears %v", got)
-	}
-	if !strings.Contains(child.Session.System, "RED GREEN") {
-		t.Errorf("child's system prompt:\n%s", child.Session.System)
+	if sp := link.got(); len(sp) != 1 || strings.Join(sp[0].Skills, ",") != "tdd" {
+		t.Errorf("the spawn: %+v", sp)
 	}
 	if len(h.WornSkills()) != 0 {
 		t.Errorf("the parent wears %v", h.WornSkills())
 	}
-	if len(notes) != 1 || !strings.Contains(notes[0], "agent #1 on step 1 wears the skill tdd") {
+	if len(notes) != 1 || !strings.Contains(notes[0], "child site:kid1 on step 1 wears the skill tdd") {
 		t.Errorf("notes: %q", notes)
 	}
 }
@@ -187,7 +182,8 @@ func TestSkillWear_PlanStepSkills(t *testing.T) {
 		"tdd":    "---\nname: tdd\ndescription: test first\n---\nRED GREEN",
 		"hidden": "---\nname: hidden\ndescription: switched off\n---\ny",
 	})
-	h, _ := harness(t)
+	link := &stepLink{}
+	h, _ := harness(t, func(c *Config) { c.Peers = link })
 	tok := h.control.token
 	off := false
 	if _, err := h.SetSwitch("skills", "hidden", "session", &off); err != nil {
@@ -210,12 +206,8 @@ func TestSkillWear_PlanStepSkills(t *testing.T) {
 	if msg != "" || !strings.Contains(out, "wearing the skill tdd") {
 		t.Fatalf("go: %q %q", out, msg)
 	}
-	sa := h.agentByID(1)
-	sa.mu.Lock()
-	child := sa.h
-	sa.mu.Unlock()
-	if got := child.WornSkills(); len(got) != 1 || got[0] != "tdd" || !strings.Contains(child.Session.System, "RED GREEN") {
-		t.Errorf("child wears %v", got)
+	if sp := link.got(); len(sp) != 1 || strings.Join(sp[0].Skills, ",") != "tdd" {
+		t.Errorf("the spawn: %+v", sp)
 	}
 }
 

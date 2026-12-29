@@ -3,8 +3,6 @@ package harness
 import (
 	"sync"
 	"testing"
-
-	"github.com/iodesystems/std/testwait"
 )
 
 // tierHarness is a session whose ClientFor records what a child
@@ -14,6 +12,7 @@ func tierHarness(t *testing.T, tiers []Tier) (*Harness, *[]askedFor, *sync.Mutex
 	var asked []askedFor
 	mu := &sync.Mutex{}
 	h, _ := harness(t, func(c *Config) {
+		c.Peers = &stepLink{} // a step's child is dund's spawn (6d)
 		c.Tiers = tiers
 		c.Providers = []string{"local"}
 		c.ClientFor = func(provider, model string) (ChildClient, error) {
@@ -40,26 +39,15 @@ func runStep(t *testing.T, h *Harness, effort string, extra map[string]any) {
 	}
 }
 
-func askedOnce(t *testing.T, asked *[]askedFor, mu *sync.Mutex) []askedFor {
-	t.Helper()
-	testwait.Eventually(t, func() bool {
-		mu.Lock()
-		defer mu.Unlock()
-		return len(*asked) > 0
-	})
-	mu.Lock()
-	defer mu.Unlock()
-	return append([]askedFor(nil), *asked...)
-}
-
-// A low step runs on low's model; a high one on high's; 3.2 on high's too.
+// A low step runs on low's model; a high one on high's; 3.2 on high's too:
+// the spawn asks dund for it.
 func TestTier_StepEffortPicksTheTier(t *testing.T) {
 	parallel(t)
 	for effort, want := range map[string]askedFor{"low": {"local", "small"}, "1": {"local", "small"}, "high": {"", "big-think"}, "3.2": {"", "big-think"}} {
-		h, asked, mu := tierHarness(t, tierSet())
+		h, _, _ := tierHarness(t, tierSet())
 		runStep(t, h, effort, nil)
-		if got := askedOnce(t, asked, mu); len(got) != 1 || got[0] != want {
-			t.Errorf("%s step: ClientFor asked %v, want %v", effort, got, want)
+		if sp := h.cfg.Peers.(*stepLink).got(); len(sp) != 1 || (askedFor{sp[0].Provider, sp[0].Model}) != want {
+			t.Errorf("%s step: the spawn %+v, want %v", effort, sp, want)
 		}
 	}
 }
@@ -67,18 +55,10 @@ func TestTier_StepEffortPicksTheTier(t *testing.T) {
 // No tiers: the child default, as before (no model named).
 func TestTier_NoTiersUnchanged(t *testing.T) {
 	parallel(t)
-	h, asked, mu := tierHarness(t, nil)
+	h, _, _ := tierHarness(t, nil)
 	runStep(t, h, "high", nil)
-	// The child's report saved: whatever it asked for is asked by then (it
-	// may ask nothing: askedOnce would wait out its limit for it).
-	testwait.Until(t, "the child's report saved", 0, func() bool { return h.currentPlan().Get("1").Result != "" })
-	mu.Lock()
-	got := append([]askedFor(nil), *asked...)
-	mu.Unlock()
-	for _, a := range got {
-		if a.model != "" {
-			t.Errorf("no tiers: a model %v was asked for", a)
-		}
+	if sp := h.cfg.Peers.(*stepLink).got(); len(sp) != 1 || sp[0].Model != "" || sp[0].Provider != "" {
+		t.Errorf("no tiers: the spawn %+v", sp)
 	}
 }
 

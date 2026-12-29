@@ -8,7 +8,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/iodesystems/agentkit/taskgraph"
 	"github.com/iodesystems/dun/internal/planfile"
@@ -16,30 +15,18 @@ import (
 )
 
 // Sub-agents (docs/sessions.md "Sub-agents"): `dunctl agent run --step N`
-// starts a child whose brief is step N's section. It works with bash, read
-// and write, a short system prompt, the workspace's rules off unless the
-// step says rules: workspace, at the step's effort. Its final message comes
-// to the parent as a notice; the PARENT checks it and closes the step: dun
-// never closes a step from a report.
+// starts a child whose brief is step N's section, a session dund starts
+// (6d; stepchild.go). It works with bash, read and write, the short child
+// prompt, the workspace's rules off unless the step says rules:
+// workspace, at the step's effort. Its final message comes to the parent
+// as a notice; the PARENT checks it and closes the step: dun never closes
+// a step from a report.
 
-// stepSpawn rides the stepSpawn's ctx to childConfig: the step, and whether the
-// child reads the workspace's rules.
+// stepSpawn rides an in-process child's spawn ctx to childConfig:
+// whether it reads the workspace's rules. The in-process children left
+// are an artifact chat's (artifactStartBrief) and a discussion's (6e).
 type stepSpawn struct {
-	step   string
-	rules  bool
-	effort string   // the call's own level (dunctl agent run --effort): "" none
-	skills []string // the skills it starts wearing (dunctl agent run --skill)
-	// sandbox is the sandbox the call narrows it to (dunctl agent run
-	// --sandbox): "" the session's (sandbox.go).
-	sandbox string
-	// budget is its spend budget (dunctl agent run --budget); 0 none.
-	budget float64
-	// wall is its time budget (--budget time 20m); 0 none.
-	wall time.Duration
-	// noted closes once the parent has recorded and announced the dispatch
-	// (agentRunWith); the child's done waits for it, so a fast child never
-	// reports before its run is on record. Nil: no wait.
-	noted chan struct{}
+	rules bool
 }
 
 type spawnKey struct{}
@@ -151,11 +138,11 @@ func (h *Harness) artifactRunBrief(briefText string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	e := &queuedSpawn{what: "artifact chat", step: "",
+	e := &queuedSpawn{what: "artifact chat",
 		start: func(ctx context.Context, _ bool) (string, error) {
 			return h.artifactStartBrief(ctx, strings.TrimSpace(briefText), mode)
 		}}
-	out, _, err := h.spawnGated(e)
+	out, err := h.spawnGated(e)
 	return out, err
 }
 
@@ -163,9 +150,7 @@ func (h *Harness) artifactRunBrief(briefText string) (string, error) {
 // caller's). No plan edit, owner line, step registry or step note.
 func (h *Harness) artifactStartBrief(ctx context.Context, briefText, mode string) (string, error) {
 	tier, prov, model, spawnEff := h.spawnChoice("", stepDispatch{})
-	noted := make(chan struct{})
-	defer close(noted) // the child's done may proceed once this returns
-	ctx = context.WithValue(ctx, spawnKey{}, stepSpawn{rules: false, effort: spawnEff, noted: noted})
+	ctx = context.WithValue(ctx, spawnKey{}, stepSpawn{rules: false})
 	sa, err := h.spawnAgentFor(ctx, briefText, tier, prov, model, spawnEff, mode, "")
 	if err != nil {
 		return "", err
@@ -173,50 +158,27 @@ func (h *Harness) artifactStartBrief(ctx context.Context, briefText, mode string
 	return fmt.Sprintf("Started child %d on a brief. Its report arrives as a notice; check it when it comes.", sa.num), nil
 }
 
-// agentTarget resolves a tell/stop's address: a step (--step) or a
-// child number (--child, for a brief's child, which has no step).
-// Not a "#N" form: '#' in an address is a step (proto.ParseAddress).
-func (h *Harness) agentTarget(step, child string) (*subAgent, error) {
-	if step != "" && child != "" {
-		return nil, fmt.Errorf("give --step %s or --child %s, not both", step, child)
+// agentTarget resolves a stop's in-process child: --child N (an artifact
+// chat's). A step's child is a session (stepStop).
+func (h *Harness) agentTarget(child string) (*subAgent, error) {
+	n, err := strconv.Atoi(strings.TrimSpace(child))
+	if err != nil {
+		return nil, fmt.Errorf("--child %s: want a child number (dunctl agent ls lists them)", child)
 	}
-	if child != "" {
-		n, err := strconv.Atoi(strings.TrimSpace(child))
-		if err != nil {
-			return nil, fmt.Errorf("--child %s: want a child number (dunctl agent ls lists them)", child)
-		}
-		sa := h.agentByID(n)
-		if sa == nil || sa.isDismissed() {
-			return nil, fmt.Errorf("no child %d (dunctl agent ls lists them)", n)
-		}
-		return sa, nil
-	}
-	if step == "" {
-		return nil, errors.New("give --step N or --child N (dunctl agent ls lists children)")
-	}
-	return h.agentOn(step)
-}
-
-// agentOn is the child working step id.
-func (h *Harness) agentOn(id string) (*subAgent, error) {
-	h.control.mu.Lock()
-	num, ok := h.control.steps[id]
-	h.control.mu.Unlock()
-	if !ok {
-		return nil, fmt.Errorf("no child on step %s (dunctl agent run --step %s starts one)", id, id)
-	}
-	sa := h.agentByID(num)
+	sa := h.agentByID(n)
 	if sa == nil || sa.isDismissed() {
-		return nil, fmt.Errorf("the child on step %s (%d) is gone", id, num)
+		return nil, fmt.Errorf("no child %d (dunctl agent ls lists them)", n)
 	}
 	return sa, nil
 }
 
 // ChildrenRunning is how many sub-agents are working: a driver with
-// no person waits for their reports (cmd/dun engine.go drainStep).
+// no person waits for their reports (cmd/dun engine.go drainStep). A
+// step's child counts until its report arrives (stepchild.go).
 func (h *Harness) ChildrenRunning() int {
+	n := h.kidsRunning()
 	h.control.mu.Lock()
-	n := h.control.joining // a join in flight ends in a notice (conduct.go)
+	n += h.control.joining // a report's notice still to come (stepchild.go)
 	h.control.mu.Unlock()
 	for _, sa := range h.agentList() {
 		if st, _, _, _ := sa.snapshot(); st == agentRunning {
@@ -226,65 +188,12 @@ func (h *Harness) ChildrenRunning() int {
 	return n
 }
 
-// stepEnded forgets the step's child (not the child itself), and the
-// step's owner line.
-func (h *Harness) stepEnded(id string) {
-	h.control.mu.Lock()
-	num, ok := h.control.steps[id]
-	delete(h.control.steps, id)
-	h.control.mu.Unlock()
-	if ok {
-		_ = h.planEdit(func(p *taskgraph.Graph) error {
-			if n := p.Get(id); n != nil && n.Owner == childOwner(num) {
-				n.Owner = ""
-			}
-			return nil
-		})
-	}
-}
+// stepHasChild: a child is recorded on step id (stepchild.go): from its
+// dispatch until the step is closed, dropped, sent back or its child
+// stopped. A child queued in dund counts.
+func (h *Harness) stepHasChild(id string) bool { return h.kidOn(id) != nil }
 
-// stepRelease is a step closed or dropped: its child is forgotten and
-// dismissed, and a spawn queued for it dropped. Once the step is closed no
-// dunctl verb names the child, so kept it would hold a harness and a held
-// slot (agentlimits.go) that nothing could free. Its transcript stays, and
-// a worktree with work in it (isolation.release). The answer's tail says
-// so; "" when the step had no child.
-func (h *Harness) stepRelease(id string) string {
-	h.control.mu.Lock()
-	num, ok := h.control.steps[id]
-	h.control.mu.Unlock()
-	unqueued := h.unqueueStep(id)
-	h.stepEnded(id)
-	if unqueued {
-		return " Its queued sub-agent will not start."
-	}
-	if !ok {
-		return ""
-	}
-	sa := h.agentByID(num)
-	if sa == nil || sa.isDismissed() {
-		return ""
-	}
-	return " " + sa.quit()
-}
-
-// childOwner is a step's owner line for child num.
-func childOwner(num int) string { return "child " + strconv.Itoa(num) }
-
-// stepHasChild: a live child works step id, or one is queued for it
-// (agentlimits.go).
-func (h *Harness) stepHasChild(id string) bool {
-	h.control.mu.Lock()
-	num, ok := h.control.steps[id]
-	h.control.mu.Unlock()
-	if !ok {
-		return h.spawnQueuedFor(id) || h.startingFor(id) != nil
-	}
-	sa := h.agentByID(num)
-	return sa != nil && !sa.isDismissed() || h.startingFor(id) != nil
-}
-
-// overlapping is the busy steps (a live or queued child; not id) whose
+// overlapping is the busy steps (a child recorded on it; not id) whose
 // files: overlap step id's (scopesOverlap), in plan order. In a shared tree
 // the conductor runs such steps one after the other (Carl 2026-11-28: "as
 // soon as the stubs exist, both can be worked on").
@@ -343,34 +252,6 @@ func scopeEntriesOverlap(x, y string) bool {
 		return true
 	}
 	return strings.HasPrefix(x, y+"/") || strings.HasPrefix(y, x+"/")
-}
-
-// crossWrite: a child changed f outside its step's files, and f is in
-// another busy step's files: a deviation for both. The join's notice says
-// it (jc.problems), and the other step's child is told now.
-func (r *Harness) crossWrite(jc *joinCtx, f string) {
-	pl := r.currentPlan()
-	for _, o := range pl.Nodes {
-		if o.ID == jc.step || !r.stepHasChild(o.ID) {
-			continue
-		}
-		scope := planfile.Files(o)
-		if len(scope) == 0 || !inScope(f, scope) {
-			continue
-		}
-		jc.problems = append(jc.problems, fmt.Sprintf("changed %s, which is in step %s's files (worked at the same time)", f, o.ID))
-		jc.devs = append(jc.devs, fmt.Sprintf("changed %s, in step %s's files", f, o.ID))
-		r.control.mu.Lock()
-		st, dev := r.stat(o.ID), "step "+jc.step+"'s child changed "+f+", in this step's files"
-		if !slices.Contains(st.crossed, dev) {
-			st.crossed = append(st.crossed, dev)
-		}
-		r.control.mu.Unlock()
-		if sa, err := r.agentOn(o.ID); err == nil {
-			sa.tell(fmt.Sprintf("[conduct] step %s's sub-agent changed %s, which is in your step's files. Read it again before you change it, "+
-				"and name it in your report's deviations.", jc.step, f))
-		}
-	}
 }
 
 // rulesNotice is what a sub-agent is told, after its brief, about the
@@ -471,27 +352,6 @@ func (s *subAgent) replyText() string {
 	return s.reply
 }
 
-// saveReport writes the child's whole report to
-// the plan dir's <step>.report.md and sets the step's result: to it (an
-// absolute path); "" when there is nothing to save.
-func (s *subAgent) saveReport(step, report string) string {
-	if report == "" {
-		return ""
-	}
-	root := s.parent.root()
-	abs := root.reportPath(step)
-	if writePlanFile(abs, report+"\n") != nil {
-		return ""
-	}
-	_ = root.planEdit(func(p *taskgraph.Graph) error {
-		if n := p.Get(step); n != nil {
-			n.Result = abs
-		}
-		return nil
-	})
-	return abs
-}
-
 // shortReport is the report's first lines, capped.
 func shortReport(r string) string {
 	lines := strings.Split(r, "\n")
@@ -509,60 +369,9 @@ func shortReport(r string) string {
 	return out
 }
 
-// stepReport is what the parent reads when a sub-agent goes idle.
-func (s *subAgent) stepReport(step string) string {
-	return s.reportBody(step) + s.reportTail(step)
-}
-
-// reportTail is how to close the step after a report (conduct says it
-// after the join instead).
-func (s *subAgent) reportTail(step string) string {
-	return "\nCheck it against done when, then close the step: [x] with account: on step " + step + " in $DUN_PLAN " +
-		"(or dunctl msg " + s.address() + " \"…\" for more; dunctl agent stop " + step + " ends the child)."
-}
-
-// reportBody is the report's notice: its short form, the saved
-// report's path and the step's done when.
-func (s *subAgent) reportBody(step string) string {
-	state, _, final, since := s.snapshot()
-	var b strings.Builder
-	what := "done"
-	if state != agentIdle {
-		what = string(state)
-	}
-	if strings.HasPrefix(final, "FAILED") {
-		what = "failed"
-	}
-	fmt.Fprintf(&b, "step %s: child %d %s after %s: ", step, s.num, what, roundDur(since))
-	s.mu.Lock()
-	report := s.reply
-	s.mu.Unlock()
-	if report == "" || strings.HasPrefix(final, "FAILED") {
-		report = final
-	}
-	switch path := s.saveReport(step, report); {
-	case report == "":
-		b.WriteString("(no report: it ended without a final message; dunctl msg " + s.address() + " \"…\" asks it)")
-	case path != "":
-		b.WriteString(shortReport(report) + "\nThe whole report: " + path + " (the step's result).")
-	default:
-		b.WriteString(shortReport(report))
-	}
-	if pl := s.parent.currentPlan(); pl != nil {
-		if st := pl.Get(step); st != nil && st.DoneWhen != "" {
-			b.WriteString("\ndone when: " + st.DoneWhen)
-		}
-	}
-	b.WriteString(s.jobsLeftNote(fmt.Sprintf("dunctl msg %s \"…\" can have it kill them; dunctl agent stop %s kills them.", s.address(), step)))
-	return b.String()
-}
-
-// stepChildConfig applies a step spawn to a child's Config: its step, and
-// the rules off unless the step says rules: workspace.
+// stepChildConfig applies an in-process spawn to a child's Config: the
+// rules off unless it reads the workspace's.
 func stepChildConfig(cfg *Config, ls stepSpawn) {
-	cfg.Step = ls.step
-	cfg.SpawnEffort = ls.effort
-	cfg.WearSkills = ls.skills
 	cfg.NoUserRules = true
 	cfg.NoWorkspaceRules = !ls.rules
 }

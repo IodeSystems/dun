@@ -108,9 +108,9 @@ func (h *Harness) startDiscussion(key, what, says, brief, say string) (DiscussRe
 		}
 		return fmt.Sprintf("agent #%d %s", sa.num, says), nil
 	}}
-	if _, queued, err := h.spawnGated(e); err != nil {
+	if _, err := h.spawnGated(e); err != nil {
 		return DiscussResult{}, err
-	} else if queued || sa == nil {
+	} else if sa == nil {
 		return DiscussResult{}, errors.New("no slot for it now: Discuss again when a sub-agent finishes")
 	}
 	return DiscussResult{Agent: sa.num, Started: true, Said: say != ""}, nil

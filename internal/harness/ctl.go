@@ -60,8 +60,9 @@ type controlState struct {
 	// once control.mu is let go (planfile.go runMoves; root).
 	moves    []plansvc.Move
 	moveNote string
-	// steps maps a step id to the child working it (root).
-	steps map[string]int
+	// steps maps a step id to the spawned child working it (root;
+	// stepchild.go).
+	steps map[string]*stepKid
 	// tells are changes of a step a child works, for that child, sent once
 	// control.mu is let go (plantell.go; root).
 	tells []tell
@@ -415,29 +416,19 @@ func (h *Harness) handlers(srv *ctl.Server) {
 		return h.setAgentMax(p.N) // go.go
 	}))
 	srv.Handle("agent.stop", plan(func(h *Harness, p planParams) (string, error) {
-		if p.Child == "" && h.unqueueStep(p.Step) {
-			h.settlePlan()
-			return "Step " + p.Step + "'s queued sub-agent will not start. Step " + p.Step + " stays as it is.", nil
+		switch {
+		case p.Step != "" && p.Child != "":
+			return "", fmt.Errorf("give --step %s or --child %s, not both", p.Step, p.Child)
+		case p.Step != "":
+			return h.stepStop(p.Step) // a step's child is a session: dund stops it (stepchild.go)
+		case p.Child == "":
+			return "", errors.New("give --step N or --child N (dunctl agent ls lists children)")
 		}
-		// A start under way (agentlimits.go): given up, its slot freed, and
-		// the step put back as it was.
-		if p.Child == "" && h.cancelSpawnStart(p.Step, "stopped while it started (dunctl agent stop "+p.Step+")") {
-			return "Step " + p.Step + "'s sub-agent was starting: its start is stopped and its slot freed; the step is put back as it was.", nil
-		}
-		sa, err := h.agentTarget(p.Step, p.Child)
+		sa, err := h.agentTarget(p.Child)
 		if err != nil {
 			return "", err
 		}
-		step := sa.step
-		if step != "" {
-			h.stepEnded(step)
-		}
-		out := sa.quit()
-		if step != "" {
-			out += " Step " + step + " stays as it is."
-			h.settlePlan()
-		}
-		return out, nil
+		return sa.quit(), nil
 	}))
 	h.askHandler(srv)        // dunctl ask (askctl.go)
 	h.answerHandler(srv)     // dunctl answer (parentfirst.go)

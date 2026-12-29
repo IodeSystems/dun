@@ -189,7 +189,7 @@ func TestDeskFlows(t *testing.T) {
 		t.Fatalf("run: %s", args)
 	}
 	// The child's report closes step 1, then the person is told.
-	report := msg("user", "[notification] step 1: child 1 done after 21s: "+subReport)
+	report := msg("user", "[notification] step 1: child dun:101500 (20261228-101500) done after 21s: "+subReport)
 	if _, call, args := step(s, imp, report); call != "write" || !strings.Contains(args, `"section":"1"`) || !strings.Contains(args, "[x]") {
 		t.Fatalf("close step 1: %s %s", call, args)
 	}

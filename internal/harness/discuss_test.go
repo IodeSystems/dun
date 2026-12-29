@@ -84,9 +84,6 @@ func TestDiscuss_OnePerItem(t *testing.T) {
 			t.Errorf("the brief has no %q:\n%s", want, sa.prompt)
 		}
 	}
-	if sa.step != "" {
-		t.Fatalf("a discussion works no step of its parent's: %q", sa.step)
-	}
 	testwait.Until(t, "both discussions' first runs", 0, func() bool { return idleNow(sa) && idleNow(h.agentByID(r2.Agent)) })
 	if n := notices(h); len(n) != 0 {
 		t.Fatalf("the parent heard from a discussion: %q", n)

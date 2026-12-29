@@ -157,47 +157,6 @@ func (s *subAgent) hostedID() string {
 	return proto.ChildSession(p, s.num)
 }
 
-// budgetCheck stops the child at its spawn's budget (dunctl agent run
-// --budget): its reported cost in one currency at or past it. Off the
-// child's turn: the stop closes its harness, whose round is the caller.
-// Once: a stop under way is not asked again.
-func (s *subAgent) budgetCheck() {
-	if s.budget <= 0 {
-		return
-	}
-	s.track.mu.Lock()
-	c := s.track.stepCost()
-	s.track.mu.Unlock()
-	if c.Amount == nil || *c.Amount < s.budget {
-		return
-	}
-	s.mu.Lock()
-	if s.stopWhy != "" || s.state != agentRunning {
-		s.mu.Unlock()
-		return
-	}
-	s.stopWhy = StopBudget
-	s.mu.Unlock()
-	spent := *c.Amount
-	// In the parent's bg: its Close waits for the stop's writes (the
-	// child's state, its transcript, the parent's notice). Refused, the
-	// parent is closing, and its closeAgents stops the child.
-	s.parent.bg.Go(func() {
-		defer RecoverSide("agent_budget")
-		step := s.step
-		if step != "" {
-			s.parent.stepEnded(step)
-		}
-		out := s.quit()
-		what := fmt.Sprintf("agent #%d", s.num)
-		if step != "" {
-			what = fmt.Sprintf("step %s: child %d", step, s.num)
-		}
-		s.parent.notifyAndWake(fmt.Sprintf("%s stopped at its budget: %.4g %s spent of %.4g. %s",
-			what, spent, c.Currency, s.budget, out))
-	})
-}
-
 // AgentMessage is a message to child n's own session (a hosted child: the
 // person in its chat, or a peer): it is resumed first when it is stopped
 // or parked, since a word to a session is what starts it, then told as

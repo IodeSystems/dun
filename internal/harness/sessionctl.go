@@ -91,16 +91,13 @@ func (h *Harness) stepLine(step string) string {
 func (h *Harness) sessionShow(ctx context.Context) string {
 	var lines []string
 	if sa := h.selfAgent(); sa != nil {
-		sa.mu.Lock()
-		step := sa.step
-		sa.mu.Unlock()
 		line := fmt.Sprintf("session %s · sub-agent %d of %s", h.SessionID(), sa.num, h.parent.SessionID())
-		if s := h.stepLine(step); s != "" {
-			line += " · works " + s
-		}
 		lines = append(lines, line+" (dunctl session parent)")
 	} else {
 		line := "session " + h.SessionID() + " · root"
+		if h.cfg.StepOf != "" {
+			line = "session " + h.SessionID() + " · works step " + h.cfg.StepOf
+		}
 		row, ok := h.rootRow(ctx)
 		if ok {
 			line += " · name " + row.Name
@@ -166,14 +163,7 @@ func (h *Harness) sessionParent(ctx context.Context) (string, error) {
 		lines = append(lines, line)
 	}
 	lines = append(lines, "workspace "+p.cfg.Workspace)
-	sa.mu.Lock()
-	step := sa.step
-	sa.mu.Unlock()
-	if s := h.stepLine(step); s != "" {
-		lines = append(lines, fmt.Sprintf("you: sub-agent %d, working %s", sa.num, s))
-	} else {
-		lines = append(lines, fmt.Sprintf("you: sub-agent %d, on no plan step", sa.num))
-	}
+	lines = append(lines, fmt.Sprintf("you: sub-agent %d, on no plan step", sa.num))
 	return strings.Join(lines, "\n"), nil
 }
 

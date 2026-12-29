@@ -21,7 +21,7 @@ func TestAgentJobs_ChildJobsReachTheParent(t *testing.T) {
 		mu.Unlock()
 	}
 	child := testHarness(t)
-	sa := &subAgent{num: 3, step: "2.1", parent: parent, h: child}
+	sa := &subAgent{num: 3, parent: parent, h: child}
 	parent.agMu.Lock()
 	parent.agents = map[int]*subAgent{3: sa}
 	parent.agMu.Unlock()
@@ -33,8 +33,8 @@ func TestAgentJobs_ChildJobsReachTheParent(t *testing.T) {
 		defer mu.Unlock()
 		return last
 	}
-	if js := got(); len(js) != 1 || js[0].State != "running" || js[0].Agent != 3 || js[0].Step != "2.1" {
-		t.Fatalf("the start: want one running job of child 3 on step 2.1, got %+v", js)
+	if js := got(); len(js) != 1 || js[0].State != "running" || js[0].Agent != 3 {
+		t.Fatalf("the start: want one running job of child 3, got %+v", js)
 	}
 	waitFor(t, 10*time.Second, func() bool {
 		js := got()
@@ -95,7 +95,7 @@ func TestChildHost_JobsOnChildSessionAndParentAgentJobs(t *testing.T) {
 		childJobs = js
 		mu.Unlock()
 	}
-	sa := &subAgent{num: 3, step: "2.1", parent: parent, h: child}
+	sa := &subAgent{num: 3, parent: parent, h: child}
 	parent.agMu.Lock()
 	parent.agents = map[int]*subAgent{3: sa}
 	parent.agMu.Unlock()
@@ -112,7 +112,7 @@ func TestChildHost_JobsOnChildSessionAndParentAgentJobs(t *testing.T) {
 	}
 	if cj, aj, own := got(); len(cj) != 1 || cj[0].State != "running" || cj[0].Agent != 0 || cj[0].Step != "" || cj[0].Command != "echo child-bg; exit 1" {
 		t.Fatalf("the child's session on start: %+v", cj)
-	} else if len(aj) != 1 || aj[0].State != "running" || aj[0].Agent != 3 || aj[0].Step != "2.1" {
+	} else if len(aj) != 1 || aj[0].State != "running" || aj[0].Agent != 3 {
 		t.Fatalf("the parent's AgentJobs on start: %+v", aj)
 	} else if own != nil || len(parent.Jobs()) != 0 {
 		t.Fatalf("a child's job reached the parent's own Jobs: own=%v jobs=%v", own, parent.Jobs())
@@ -123,7 +123,7 @@ func TestChildHost_JobsOnChildSessionAndParentAgentJobs(t *testing.T) {
 	})
 	if cj, aj, _ := got(); len(cj) != 1 || cj[0].State != "failed" || cj[0].Code != 1 || cj[0].Agent != 0 || cj[0].Step != "" {
 		t.Errorf("the child's session on end: %+v", cj)
-	} else if len(aj) != 1 || aj[0].State != "failed" || aj[0].Code != 1 || aj[0].Agent != 3 || aj[0].Step != "2.1" {
+	} else if len(aj) != 1 || aj[0].State != "failed" || aj[0].Code != 1 || aj[0].Agent != 3 {
 		t.Errorf("the parent's AgentJobs on end: %+v", aj)
 	}
 }

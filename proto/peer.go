@@ -105,8 +105,9 @@ type PlanSpawnReq struct {
 	// is a saved provider's name (dund sets its --url); Effort the call's
 	// effort on the scale; Skills the skills it starts wearing; Rules
 	// "workspace" loads its folder's rules files, "" leaves them out (the
-	// brief names them). Step (the spawner's step it works, `S#N`) is 6d's
-	// and Subject (what a discussion is of) 6e's: defined, not read yet.
+	// brief names them). Step (6d) is the spawner's step it works, `S#N`:
+	// a step's child. Subject (what a discussion is of) is 6e's: defined,
+	// not read yet.
 	Provider string   `json:"provider,omitempty"`
 	Effort   string   `json:"effort,omitempty"`
 	Brief    string   `json:"brief,omitempty"`
@@ -268,6 +269,20 @@ type PeerMsg struct {
 	// Human: a person sent it (`dun msg` from a shell), not another
 	// session's agent. Its wake is not held by an upgrade (UpgradeHold).
 	Human bool `json:"human,omitempty"`
+	// Step is a step's child's settle report (6d; dund briefchild.go): the
+	// receiver's step it works, its last reply and its run. The receiver
+	// joins it instead of reading Text (which says the same in words, for
+	// an older engine).
+	Step *StepReport `json:"step_report,omitempty"`
+}
+
+// StepReport is a step's child's turn end, as dund sends it to the
+// spawner: Step is the spawner's step id, Reply the child's last reply
+// (its report), Run what its engine counted (nil: an engine before 6d).
+type StepReport struct {
+	Step  string   `json:"step"`
+	Reply string   `json:"reply"`
+	Run   *StepRun `json:"run,omitempty"`
 }
 
 // ServersChanged tells an engine that another session of its owner wrote the

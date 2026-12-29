@@ -12,6 +12,7 @@ import (
 
 	"github.com/iodesystems/agentkit/taskgraph"
 	"github.com/iodesystems/dun/internal/planfile"
+	"github.com/iodesystems/dun/proto"
 	"github.com/iodesystems/std/testwait"
 )
 
@@ -116,13 +117,13 @@ func Test_PlanImportGuards(t *testing.T) {
 	}
 }
 
-// Conduct: an import dispatches step 1 only (2 needs it); the child's run is
-// joined (check, files, scope); the parent closes 1 and 2 is dispatched;
-// every step closed writes the result.
+// Conduct: an import dispatches step 1 only (2 needs it); the child's
+// report is joined (check, files, scope); the parent closes 1 and 2 is
+// dispatched; every step closed writes the result.
 func Test_ConductDispatchJoin(t *testing.T) {
 	parallel(t)
 	rec := &stepRec{}
-	h, ws := harness(t, rec.opt, func(c *Config) { c.Conduct = true; c.SubContext = SubContextFiles })
+	h, ws, link := stepHarness(t, rec.opt, func(c *Config) { c.Conduct = true; c.SubContext = SubContextFiles })
 	if !strings.Contains(h.Session.System, "Conductor mode") {
 		t.Error("the prompt has no conductor line")
 	}
@@ -133,7 +134,19 @@ func Test_ConductDispatchJoin(t *testing.T) {
 	if _, err := h.PlanImport(seedPlan, src, false); err != nil {
 		t.Fatal(err)
 	}
-	waitUntil(t, "the join of step 1", func() bool { _, ok := rec.last(stepJoined); return ok })
+	kidAt(t, h, "1")
+	if h.kidOn("2") != nil {
+		t.Fatal("step 2 dispatched before step 1, which it needs")
+	}
+	sp := link.got()
+	if len(sp) != 1 || !strings.Contains(sp[0].Brief, "The plan's notes (your parent's research):\nResearch: the flag") || !strings.Contains(sp[0].Brief, `"files_changed"`) {
+		t.Errorf("brief: %+v", sp)
+	}
+	// The main session may not start a todo step under conduct.
+	if _, msg := planDo(t, h, "plan.start", map[string]any{"id": "2"}); !strings.Contains(msg, "conductor mode") {
+		t.Errorf("start under conduct: %q", msg)
+	}
+	reportStep(t, h, "1", "wrote it\n```json\n{\"files_changed\": [\"flag.txt\"]}\n```", &proto.StepRun{Rounds: 3, Written: []string{"flag.txt"}})
 	if k := rec.kinds(); !eqs(k, "dispatch:1", "done:1", "join:1") {
 		t.Fatalf("events: %v", k)
 	}
@@ -142,21 +155,9 @@ func Test_ConductDispatchJoin(t *testing.T) {
 		t.Errorf("join: %+v", j)
 	}
 	d, _ := rec.last(stepDispatched)
-	if d.Context != SubContextFiles || d.Isolation != ConductShared || d.Attempt != 1 {
+	if d.Context != SubContextFiles || d.Isolation != ConductShared || d.Attempt != 1 || d.Session != "kid1" {
 		t.Errorf("dispatch: %+v", d)
 	}
-	sa := h.agentByID(1)
-	sa.mu.Lock()
-	brief := sa.prompt
-	sa.mu.Unlock()
-	if !strings.Contains(brief, "The plan's notes (your parent's research):\nResearch: the flag") || !strings.Contains(brief, `"files_changed"`) {
-		t.Errorf("brief:\n%s", brief)
-	}
-	// The main session may not start a todo step under conduct.
-	if _, msg := planDo(t, h, "plan.start", map[string]any{"id": "2"}); !strings.Contains(msg, "conductor mode") {
-		t.Errorf("start under conduct: %q", msg)
-	}
-	waitUntil(t, "the join's notice", func() bool { return h.ChildrenRunning() == 0 })
 	note := h.liftQueued("")
 	if !strings.Contains(note, "[conduct] dun's join of step 1") || !strings.Contains(note, "It conforms") {
 		t.Errorf("notice: %q", note)
@@ -164,8 +165,10 @@ func Test_ConductDispatchJoin(t *testing.T) {
 	if _, msg := planDo(t, h, "plan.close", map[string]any{"id": "1", "account": "checked"}); msg != "" {
 		t.Fatal(msg)
 	}
-	waitUntil(t, "step 2's join", func() bool { j, _ := rec.last(stepJoined); return j.Step == "2" })
-	waitUntil(t, "joins", func() bool { return h.ChildrenRunning() == 0 })
+	reportStep(t, h, "2", "documented", &proto.StepRun{Rounds: 1})
+	if j, _ := rec.last(stepJoined); j.Step != "2" {
+		t.Fatalf("no join of step 2: %v", rec.kinds())
+	}
 	if _, msg := planDo(t, h, "plan.close", map[string]any{"id": "2", "account": "checked"}); msg != "" {
 		t.Fatal(msg)
 	}
@@ -181,34 +184,43 @@ func Test_ConductDispatchJoin(t *testing.T) {
 		t.Fatal(err)
 	}
 	if res.Reason != "finish" || !res.Conduct || res.Totals.Done != 2 || len(res.Steps) != 2 || res.Steps[0].By != "sub-agent" ||
-		res.Steps[0].Check == nil || !res.Steps[0].Check.OK || res.Steps[0].Rounds == 0 || len(res.Steps[0].Runs) != 1 ||
+		res.Steps[0].Check == nil || !res.Steps[0].Check.OK || res.Steps[0].Rounds != 3 || len(res.Steps[0].Runs) != 1 ||
 		res.Steps[0].Report == "" || res.SubContext != SubContextFiles || res.Plan != src {
 		t.Errorf("result:\n%s", b)
 	}
 }
 
-// A join that does not conform says why; reopen sends the step back with
-// the reason and the report, twice; the third is a block.
+// A join that does not conform says why; reopen sends the step to a new
+// child with the reason and the report, twice; the third is a block.
 func Test_ConductReopenLimit(t *testing.T) {
 	parallel(t)
 	rec := &stepRec{}
-	h, _ := harness(t, rec.opt, func(c *Config) { c.Conduct = true })
+	h, _, link := stepHarness(t, rec.opt, func(c *Config) { c.Conduct = true })
 	plan := "# Plan: x\n\n## 1 [ ] a\nagent: sub\nfiles: src/\ndone when: `test -f nope.txt`\n"
 	if _, err := h.PlanImport(plan, "", false); err != nil {
 		t.Fatal(err)
 	}
-	joined := func(n int) func() bool {
-		return func() bool {
-			c := 0
-			for _, k := range rec.kinds() {
-				if k == "join:1" {
-					c++
-				}
+	joins := func() int {
+		c := 0
+		for _, k := range rec.kinds() {
+			if k == "join:1" {
+				c++
 			}
-			return c == n && h.ChildrenRunning() == 0
+		}
+		return c
+	}
+	// Each attempt: the check sends its child back doneRetries times, then
+	// the report goes and is joined.
+	attempt := func() {
+		t.Helper()
+		for i := 0; i <= doneRetries; i++ {
+			reportStep(t, h, "1", "ok", &proto.StepRun{Rounds: 1})
 		}
 	}
-	waitUntil(t, "join 1", joined(1))
+	attempt()
+	if n := joins(); n != 1 {
+		t.Fatalf("joins %d, want 1", n)
+	}
 	if note := h.liftQueued(""); !strings.Contains(note, "It does not conform") || !strings.Contains(note, "[ ] with reason: on step 1 in $DUN_PLAN") {
 		t.Errorf("notice: %q", note)
 	}
@@ -217,18 +229,19 @@ func Test_ConductReopenLimit(t *testing.T) {
 		if msg != "" || !strings.Contains(out, "sent back") {
 			t.Fatalf("reopen %d: %q %q", i, out, msg)
 		}
-		waitUntil(t, "the reopened run's join", joined(i+1))
+		attempt()
+		if n := joins(); n != i+1 {
+			t.Fatalf("joins %d, want %d", n, i+1)
+		}
 	}
 	r, _ := rec.last(stepReopened)
 	if r.Reason != "nope.txt is missing" || r.Attempt != 3 {
 		t.Errorf("reopen event: %+v", r)
 	}
-	sa := h.agentByID(3)
-	sa.mu.Lock()
-	brief := sa.prompt
-	sa.mu.Unlock()
-	if !strings.Contains(brief, "This step was sent back (attempt 3): nope.txt is missing") || !strings.Contains(brief, "The previous attempt's report:\nok") {
-		t.Errorf("reopen brief:\n%s", brief)
+	sp := link.got()
+	if len(sp) != 3 || !strings.Contains(sp[2].Brief, "This step was sent back (attempt 3): nope.txt is missing") ||
+		!strings.Contains(sp[2].Brief, "The previous attempt's report:\nok") {
+		t.Errorf("reopen brief: %+v", sp)
 	}
 	out, msg := planDo(t, h, "plan.reopen", map[string]any{"id": "1", "reason": "still missing"})
 	if msg != "" || !strings.Contains(out, "blocked") {
@@ -255,7 +268,7 @@ func Test_ConductReopenLimit(t *testing.T) {
 func Test_StepRecordedWithoutConduct(t *testing.T) {
 	parallel(t)
 	rec := &stepRec{}
-	h, _ := harness(t, rec.opt, func(c *Config) { c.NoPlanAdvance = true })
+	h, _, _ := stepHarness(t, rec.opt, func(c *Config) { c.NoPlanAdvance = true })
 	if _, err := h.PlanImport("# Plan: x\n\n## 1 [ ] a\nagent: sub\ndone when: y\n", "", false); err != nil {
 		t.Fatal(err)
 	}
@@ -265,18 +278,12 @@ func Test_StepRecordedWithoutConduct(t *testing.T) {
 	if _, msg := ctlCall(t, h, h.control.token, "agent.run", map[string]any{"step": "1"}); msg != "" {
 		t.Fatal(msg)
 	}
-	waitUntil(t, "the child's run", func() bool { _, ok := rec.last(stepDone); return ok && h.ChildrenRunning() == 0 })
+	reportStep(t, h, "1", "ok", &proto.StepRun{Rounds: 1})
 	if k := rec.kinds(); !eqs(k, "dispatch:1", "done:1") {
 		t.Errorf("events: %v", k)
 	}
-	// The child's report is queued after its run ends: the import's
-	// notice can come first, and the report after it.
-	var note string
-	waitUntil(t, "the child's report queued", func() bool {
-		note += h.liftQueued("")
-		return strings.Contains(note, "Check it against done when")
-	})
-	if strings.Contains(note, "[conduct]") {
+	note := h.liftQueued("")
+	if !strings.Contains(note, "Check it against done when") || strings.Contains(note, "[conduct]") {
 		t.Errorf("notice: %q", note)
 	}
 	path, err := h.WriteResult("command", "")
@@ -325,7 +332,7 @@ func Test_BriefContextModes(t *testing.T) {
 		t.Fatal(err)
 	}
 	h.control.mu.Lock()
-	h.stat("1").runs = []*stepRun{{Child: 1, FilesChanged: []string{"flag.txt"}}}
+	h.stat("1").runs = []*stepRun{{Session: "kid1", FilesChanged: []string{"flag.txt"}}}
 	h.control.mu.Unlock()
 	pl := h.currentPlan()
 	step, _ := h.briefFor(pl, "2", SubContextStep, stepDispatch{})
@@ -392,7 +399,7 @@ func Test_MainCloseRunsCheck(t *testing.T) {
 		t.Fatalf("step 1 closed despite a failing check")
 	}
 	j, ok := rec.last(stepJoined)
-	if !ok || j.Step != "1" || j.OK == nil || *j.OK || j.Exit == nil || *j.Exit == 0 || j.Child != 0 {
+	if !ok || j.Step != "1" || j.OK == nil || *j.OK || j.Exit == nil || *j.Exit == 0 || j.Session != "" {
 		t.Errorf("failing join event: %+v", j)
 	}
 	if err := os.WriteFile(filepath.Join(h.Workspace(), "here.txt"), []byte("x"), 0o644); err != nil {
@@ -458,56 +465,50 @@ func Test_ResultClosedFromTodoIsMain(t *testing.T) {
 	}
 }
 
-// A step child runs its done-when check before its report goes, and is
-// sent back to the step on a failure, at most doneRetries times; then the
-// report goes with the failure in it (i_1m9y3zg98ayyyngwwbqx6k: a child
-// reported done while its check failed).
+// A step child's report is checked against done when's command before it
+// goes to the model; on a failure the child is sent back by message, at
+// most doneRetries times; then the report goes with the failure in it
+// (i_1m9y3zg98ayyyngwwbqx6k: a child reported done while its check
+// failed).
 func Test_ChildChecksBeforeDone(t *testing.T) {
 	parallel(t)
 	rec := &stepRec{}
-	h, ws := harness(t, rec.opt, func(c *Config) { c.Conduct = true })
-	joined := func() bool { _, ok := rec.last(stepJoined); return ok && h.ChildrenRunning() == 0 }
+	h, _, link := stepHarness(t, rec.opt, func(c *Config) { c.Conduct = true })
 
 	// Never passes: two retries, then the report says so.
 	if _, err := h.PlanImport("# Plan: x\n\n## 1 [ ] a\nagent: sub\ndone when: `test -f nope.txt`\n", "", false); err != nil {
 		t.Fatal(err)
 	}
-	waitUntil(t, "step 1's join", joined)
-	sa := h.agentByID(1)
-	report := sa.replyText()
-	if !strings.Contains(report, "[dun] Step 1's done-when check still fails after 2 tries: done when's check `test -f nope.txt` exited 1") {
-		t.Fatalf("the report: %q", report)
+	for i := 0; i <= doneRetries; i++ {
+		reportStep(t, h, "1", "done", &proto.StepRun{Rounds: 1})
 	}
-	if n := sentBack(sa); n != doneRetries {
+	if n := len(link.sentTo("kid1")); n != doneRetries {
 		t.Errorf("sent back %d times, want %d", n, doneRetries)
 	}
+	if _, ok := rec.last(stepJoined); !ok {
+		t.Fatal("no join after the last report")
+	}
+	if note := h.liftQueued(""); !strings.Contains(note, "[dun] Step 1's done-when check still fails after 2 tries: done when's check `test -f nope.txt` exited 1") {
+		t.Fatalf("the notice: %q", note)
+	}
 
-	// Passes the second time (it makes its marker the first): sent back
-	// once, and the report is the child's own.
-	h2, ws2 := harness(t, func(c *Config) { c.Conduct = true })
-	_ = ws
+	// Passes the second time (the check makes its marker the first): sent
+	// back once, and the report is the child's own.
 	rec2 := &stepRec{}
-	h2.cfg.OnPlanStep = func(n PlanStepNote) { rec2.mu.Lock(); rec2.evs = append(rec2.evs, n); rec2.mu.Unlock() }
+	h2, ws2, link2 := stepHarness(t, rec2.opt, func(c *Config) { c.Conduct = true })
 	cmd := "test -f " + filepath.Join(ws2, "m") + " || { touch " + filepath.Join(ws2, "m") + "; false; }"
 	if _, err := h2.PlanImport("# Plan: x\n\n## 1 [ ] a\nagent: sub\ndone when: `"+cmd+"`\n", "", false); err != nil {
 		t.Fatal(err)
 	}
-	waitUntil(t, "the second plan's join", func() bool { _, ok := rec2.last(stepJoined); return ok && h2.ChildrenRunning() == 0 })
-	sb := h2.agentByID(1)
-	if r := sb.replyText(); strings.Contains(r, "[dun]") {
-		t.Errorf("a check that passed on the retry left a note: %q", r)
-	}
-	if n := sentBack(sb); n != 1 {
+	reportStep(t, h2, "1", "done", &proto.StepRun{Rounds: 1})
+	reportStep(t, h2, "1", "done", &proto.StepRun{Rounds: 1})
+	if n := len(link2.sentTo("kid1")); n != 1 {
 		t.Errorf("sent back %d times, want 1", n)
+	}
+	if note := h2.liftQueued(""); strings.Contains(note, "[dun] Step") {
+		t.Errorf("a check that passed on the retry left a note: %q", note)
 	}
 	if j, _ := rec2.last(stepJoined); j.OK == nil || !*j.OK {
 		t.Errorf("the join: %+v", j)
 	}
-}
-
-// sentBack is how many times a child's own check sent it back, this run.
-func sentBack(sa *subAgent) int {
-	sa.mu.Lock()
-	defer sa.mu.Unlock()
-	return sa.sentBack
 }

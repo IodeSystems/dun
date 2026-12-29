@@ -79,15 +79,10 @@ func (r *Harness) goEligible(pl *taskgraph.Graph, todoOnly bool) []*taskgraph.No
 // no information on what is safe in parallel: one child at a time.
 func (r *Harness) goPlan() (picks []goPick, left []goLeft, notes []string) {
 	pl := r.currentPlan()
-	slots := 0
-	r.spawnQ.mu.Lock()
-	if len(r.spawnQ.waiting) == 0 {
-		slots = r.agentsMax() - r.runningAgents() - r.spawnQ.starting
-	}
-	r.spawnQ.mu.Unlock()
+	slots := r.agentsMax() - r.kidsRunning() // steps' children not reported (stepchild.go)
 	noInfo := !planHasOrdering(pl)
 	if noInfo {
-		slots = min(slots, max(0, 1-r.runningAgents()))
+		slots = min(slots, max(0, 1-r.kidsRunning()))
 	}
 	var picked []*taskgraph.Node
 	held := false
@@ -209,7 +204,7 @@ func (r *Harness) planGo(dry bool) (string, error) {
 	} else {
 		var started []string
 		for i, p := range picks {
-			if !r.agentSlotFree() {
+			if !r.stepSlotFree() {
 				for _, q := range picks[i:] {
 					left = append(left, goLeft{q.id, fmt.Sprintf("agents.max %d reached", r.agentsMax())})
 				}
@@ -296,6 +291,5 @@ func (h *Harness) setAgentMax(arg string) (string, error) {
 		return "", fmt.Errorf("set-agent-max %q: want a whole number, at least 1", arg)
 	}
 	r.limits.set(nudgeAgents+".max", n)
-	r.spawnDrain() // a higher agents.max starts what waits
 	return "agents.max " + r.limitLine(nudgeAgents+".max") + " for this session", nil
 }

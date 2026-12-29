@@ -270,6 +270,8 @@ type message struct {
 	src            *session
 	to, text       string
 	wake, human    bool
+	// step is a step's child's settle report (briefchild.go), nil else.
+	step *proto.StepReport
 }
 
 // deliver resolves m's target as a scheduled message's (resolveSession)
@@ -308,7 +310,7 @@ func (s *Service) deliver(principal string, m message) (PeerDelivery, error) {
 		// and is woken for it after the restart.
 		d.Started, d.Queued = false, true
 	}
-	msg := proto.PeerMsg{From: m.from, FromName: m.fromName, Text: m.text, Wake: wake, Human: m.human}
+	msg := proto.PeerMsg{From: m.from, FromName: m.fromName, Text: m.text, Wake: wake, Human: m.human, Step: m.step}
 	if err := ses.send(proto.NewCommand("", &msg)); err != nil {
 		return PeerDelivery{}, fmt.Errorf("%s: %w", name, err)
 	}

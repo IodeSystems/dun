@@ -144,9 +144,13 @@ func Tracked(g *taskgraph.Graph, o TrackOpts) []proto.TrackedStep {
 		t := proto.TrackedStep{Step: n.ID, Title: planfile.TrackTitle(n), Status: StepStatus(n.Status),
 			Move: StepMove(n, o.Asks[n.ID], sched), Worker: worker, Parent: parent(n.ID)}
 		if worker == o.Plan && o.Plan != "" {
-			// A sub-agent works it: its own session, <plan>.<n>.
+			// A child works it: a step's spawned child is its session id
+			// ("child <id>", 6d); a legacy in-process one <plan>.<n>.
 			if c := childOwner(n.Owner); c != "" {
-				if k, err := strconv.Atoi(strings.TrimPrefix(c, "child ")); err == nil && k > 0 {
+				id := strings.TrimPrefix(c, "child ")
+				if k, err := strconv.Atoi(id); err != nil {
+					t.Worker = id
+				} else if k > 0 {
 					t.Worker = proto.ChildSession(o.Plan, k)
 				}
 			}

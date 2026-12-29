@@ -86,15 +86,35 @@ func (s *subAgent) asked() {
 	s.mu.Unlock()
 }
 
-// agentLs is one line per sub-agent.
+// agentLs is one line per sub-agent: each step's child (a session: its
+// state is what its reports said; stepchild.go), then the in-process
+// children left (an artifact chat's, a discussion's).
 func (h *Harness) agentLs() string {
 	var lines []string
+	r := h.root()
+	for _, n := range r.currentPlan().Nodes {
+		k := r.kidOn(n.ID)
+		if k == nil {
+			continue
+		}
+		r.control.mu.Lock()
+		st := "running"
+		if !k.running {
+			st = "reported"
+		}
+		summary := "(no report yet)"
+		if s := r.control.stats[n.ID]; s != nil && len(s.runs) > 0 && s.runs[len(s.runs)-1].Summary != "" && !k.running {
+			summary = s.runs[len(s.runs)-1].Summary
+		}
+		r.control.mu.Unlock()
+		lines = append(lines, fmt.Sprintf("step %s · child %s (%s) · %s · %s · %s · dunctl msg %s reaches it",
+			n.ID, k.name, k.id, st, roundDur(time.Since(k.at)), oneLine(summary, 100), k.id))
+	}
 	for _, sa := range h.agentList() {
-		state, _, final, since := sa.snapshot()
+		state, _, _, since := sa.snapshot()
 		sa.mu.Lock()
 		asked := !sa.askedAt.IsZero() && !sa.askedAt.Before(sa.started)
-		report := sa.reply
-		step, prompt := sa.step, sa.prompt
+		prompt := sa.prompt
 		sa.mu.Unlock()
 		st := "stopped"
 		switch state {
@@ -116,38 +136,22 @@ func (h *Harness) agentLs() string {
 		if eff == "" {
 			eff = "default"
 		}
-		if report == "" {
-			report = final
-		}
-		first, _, _ := strings.Cut(strings.TrimSpace(report), "\n")
-		if first == "" {
-			first = "(no report yet)"
-		}
-		// A brief child has no step to name it: its brief's first line
-		// does, and its child number is how --child N reaches it.
-		label := "step " + step
-		if step == "" {
-			label = "brief"
-			if brief, _, _ := strings.Cut(strings.TrimSpace(prompt), "\n"); brief != "" {
-				first = brief
-			} else {
-				first = "(no brief)"
-			}
+		// An in-process child has no step to name it: its brief's first
+		// line does, and its child number is how --child N reaches it.
+		first := "(no brief)"
+		if brief, _, _ := strings.Cut(strings.TrimSpace(prompt), "\n"); brief != "" {
+			first = brief
 		}
 		sa.track.mu.Lock()
 		cost := sa.track.stepCost()
 		rounds := sa.track.rounds
 		sa.track.mu.Unlock()
-		lines = append(lines, fmt.Sprintf("%s · child %d · %s · effort %s · %s · %s · %s · %s",
-			label, sa.num, st, eff, sa.who().label(), costLabel(cost, rounds), roundDur(since), oneLine(first, 100)))
+		lines = append(lines, fmt.Sprintf("brief · child %d · %s · effort %s · %s · %s · %s · %s",
+			sa.num, st, eff, sa.who().label(), costLabel(cost, rounds), roundDur(since), oneLine(first, 100)))
 	}
-	queued := append(h.startingSpawns(), h.queuedSpawns()...)
-	lines = append(lines, queued...)
+	lines = append(lines, h.startingSpawns()...)
 	if len(lines) == 0 {
 		return "No sub-agents. dunctl agent run --step N or --brief \"…\" starts one."
-	}
-	if len(queued) > 0 {
-		lines = append(lines, fmt.Sprintf("running %d of %d at once (agents.max)", h.agentsLive(), h.agentsMax()))
 	}
 	return strings.Join(lines, "\n")
 }

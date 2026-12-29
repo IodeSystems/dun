@@ -138,7 +138,6 @@ func (h *Harness) senderWho(ctx context.Context, fromID, fromName string) (who, 
 	if sa.hb != nil {
 		sa.hb.Spoke()
 	}
-	ch := sa.harness()
 	switch key, _ := sa.discussState(); {
 	case yoursOf(key) != "":
 		id := yoursOf(key)
@@ -148,8 +147,6 @@ func (h *Harness) senderWho(ctx context.Context, fromID, fromName string) (who, 
 			key = "your step " + key
 		}
 		return fmt.Sprintf("Agent #%d (%s), the discussion of %s,", n, fromID, key), ""
-	case ch != nil && ch.cfg.Step != "":
-		return fmt.Sprintf("Step %s: child %d (%s)", ch.cfg.Step, n, fromID), ""
 	}
 	return fmt.Sprintf("Child %d (%s)", n, fromID), ""
 }

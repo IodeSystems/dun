@@ -337,10 +337,8 @@ func TestChildHost_ChildSpendMixedKeepsNoSingleSession(t *testing.T) {
 }
 
 // planChildRunner drives one parent turn that writes two sub steps to
-// $DUN_PLAN and spawns a child on step 1 via dunctl; every later call
-// (the parent's close and the child's turn) answers text. Calls are
-// sequential in the parent turn, and the child starts only after the
-// spawn returns, so the first two calls are the parent's.
+// $DUN_PLAN; every later call (the parent's close, the artifact chat
+// child's turn) answers text.
 type planChildRunner struct {
 	mu sync.Mutex
 	n  int
@@ -360,8 +358,6 @@ func (r *planChildRunner) ChatStream(context.Context, []llm.Message, []llm.ToolD
 	switch n {
 	case 1:
 		call("bash", `{"command":"printf '\\n## 1 [ ] first step\\nagent: sub\\ndone when: x\\n## 2 [ ] second step\\nagent: sub\\ndone when: y\\n' >> \"$DUN_PLAN\""}`)
-	case 2:
-		call("bash", `{"command":"dunctl agent run --step 1"}`)
 	default:
 		out <- llm.StreamChunk{Content: "done"}
 	}
@@ -370,10 +366,11 @@ func (r *planChildRunner) ChatStream(context.Context, []llm.Message, []llm.ToolD
 	return out, nil
 }
 
-// Composition: a /plan view on a hosted child's session goes through the
-// input stream's child frame into childHost.command and comes back as a
-// Plan event tagged with the child's id, carrying only the child's
-// scoped plan; a non-view /plan action on the same session is declined
+// Composition: a /plan view on a hosted child's session (an artifact
+// chat's in-process child; a step's child is a session of its own since
+// 6d) goes through the input stream's child frame into childHost.command
+// and comes back as a Plan event tagged with the child's id, carrying
+// only the child's scoped plan: none of the parent's steps; a non-view /plan action on the same session is declined
 // on the child's session, never run against the parent's plan.
 func TestChildHost_PlanViewThroughCommandIsChildScoped(t *testing.T) {
 	evR, evW := io.Pipe()
@@ -438,13 +435,21 @@ func TestChildHost_PlanViewThroughCommandIsChildScoped(t *testing.T) {
 
 	askDone := make(chan error, 1)
 	go func() { _, err := h.Ask(context.Background(), "plan it"); askDone <- err }()
-	// The spawn registers the child before dunctl's call returns, and
-	// the parent's turn ends after it: the turn's end is the child's.
 	if err := testwait.Recv(t, "the parent's turn", 0, askDone); err != nil {
 		t.Fatalf("parent turn: %v", err)
 	}
+	if err := os.WriteFile(filepath.Join(ws, "doc.md"), []byte("# Doc\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	chat, err := h.StartArtifactChat("doc.md", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if chat.Agent != 1 {
+		t.Fatalf("the chat's child %d, want 1", chat.Agent)
+	}
 	if _, ok := h.ChildPlan(1); !ok {
-		t.Fatalf("the child never spawned: agents=%+v plan=%+v tools=%v", h.Agents(), h.Plan(), h.ToolNames())
+		t.Fatalf("the child never spawned: agents=%+v plan=%+v", h.Agents(), h.Plan())
 	}
 	if got := h.Plan(); len(got.Rows) != 2 {
 		t.Fatalf("parent plan rows = %+v, want both steps", got.Rows)
@@ -461,8 +466,8 @@ func TestChildHost_PlanViewThroughCommandIsChildScoped(t *testing.T) {
 	if ev.Session != "s.1" {
 		t.Errorf("plan event session %q, want s.1", ev.Session)
 	}
-	if p, _ := ev.Payload.(*proto.Plan); p == nil || len(p.Rows) != 1 || p.Rows[0].ID != "1" || p.Total != 1 {
-		t.Errorf("child plan event = %+v, want only step 1", ev.Payload)
+	if p, _ := ev.Payload.(*proto.Plan); p == nil || len(p.Rows) != 0 || p.Total != 0 {
+		t.Errorf("child plan event = %+v, want none of the parent's steps", ev.Payload)
 	}
 
 	send(`{"type":"control","id":"plan","action":"approve","session":"s.1"}`)

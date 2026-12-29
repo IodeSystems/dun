@@ -93,19 +93,18 @@ func Test_FileEditStatusByVerbs(t *testing.T) {
 	}
 }
 
-// childOn starts a child on step 1 and returns it, once its run has ended
-// and dun has saved its report (the step's result line): a test's text read
-// before that would be stale, and refused as an edit of the result.
-func childOn(t *testing.T, h *Harness) *Harness {
+// childOn starts a step's child on step 1 (a session dund starts: the fake
+// link) and returns once its report is saved (the step's result line): a
+// test's text read before that would be stale, and refused as an edit of
+// the result.
+func childOn(t *testing.T, h *Harness) {
 	t.Helper()
+	h.cfg.Peers = &stepLink{}
 	if out, msg := ctlCall(t, h, h.control.token, "agent.run", map[string]any{"step": "1"}); msg != "" {
 		t.Fatalf("agent run: %q %q", out, msg)
 	}
+	reportStep(t, h, "1", "done", nil)
 	testwait.Until(t, "the child's report saved", 0, func() bool { return h.currentPlan().Get("1").Result != "" })
-	sa := h.agentByID(1)
-	sa.mu.Lock()
-	defer sa.mu.Unlock()
-	return sa.h
 }
 
 // S2: a [>] step a child owns: status and owner are dun's, but for a
@@ -115,83 +114,37 @@ func Test_ChildOwnedStepFileEditRefused(t *testing.T) {
 	h := guardPlan(t)
 	childOn(t, h)
 	path := h.planPath()
-	if h.currentPlan().Get("1").Owner != "child 1" {
+	if h.currentPlan().Get("1").Owner != "child kid1" {
 		t.Fatal("no owner")
 	}
 	for name, edit := range map[string][2]string{
-		"owner":  {"owner: child 1", "owner: parent"},
+		"owner":  {"owner: child kid1", "owner: parent"},
 		"status": {"## 1 [>] one", "## 1 [!] one\nreason: x"},
 		"todo":   {"## 1 [>] one", "## 1 [ ] one"},
 	} {
 		out := fileCall(t, h, "write", map[string]any{"path": path, "old": edit[0], "new": edit[1]})
-		if !strings.Contains(out, "child 1 works it") {
+		if !strings.Contains(out, "child kid1 works it") {
 			t.Errorf("%s: %s", name, out)
 		}
 	}
 	// the same by bash: put back.
 	cur, _ := os.ReadFile(path)
-	if err := os.WriteFile(path, []byte(strings.Replace(string(cur), "owner: child 1", "owner: parent", 1)), 0o644); err != nil {
+	if err := os.WriteFile(path, []byte(strings.Replace(string(cur), "owner: child kid1", "owner: parent", 1)), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	out := h.planCheck()
-	if !strings.Contains(out, "child 1 works it") {
+	if !strings.Contains(out, "child kid1 works it") {
 		t.Errorf("bash owner: %s", out)
 	}
-	if n := h.currentPlan().Get("1"); n.Owner != "child 1" || n.Status != taskgraph.Doing {
+	if n := h.currentPlan().Get("1"); n.Owner != "child kid1" || n.Status != taskgraph.Doing {
 		t.Errorf("step 1: %+v", n)
 	}
 	// a forged owner on another step.
 	b, _ := os.ReadFile(path)
 	head, tail, _ := strings.Cut(string(b), two(h))
-	forged := head + two(h) + "\nowner: child 1" + strings.Replace(tail, "owner: parent\n", "", 1)
+	forged := head + two(h) + "\nowner: child kid1" + strings.Replace(tail, "owner: parent\n", "", 1)
 	if out := fileCall(t, h, "write", map[string]any{"path": path, "content": forged}); !strings.Contains(out, "dun's to set") {
 		t.Errorf("forged owner: %s", out)
-	}
-}
-
-// S4: a child's write of the plan file changes its own step's details only.
-func Test_ChildPlanWriteOwnStepOnly(t *testing.T) {
-	parallel(t)
-	h := guardPlan(t)
-	child := childOn(t, h)
-	path := h.planPath()
-	// reads are fine
-	if out := fileCall(t, child, "read", map[string]any{"path": path}); strings.HasPrefix(out, "ERROR") {
-		t.Errorf("child read: %s", out)
-	}
-	// own details: ok
-	cur, _ := os.ReadFile(path)
-	head, tail, _ := strings.Cut(string(cur), two(h))
-	if out := fileCall(t, child, "write", map[string]any{"path": path, "content": head + "note from the child\n\n" + two(h) + tail}); strings.HasPrefix(out, "ERROR") {
-		t.Fatalf("own details: %s", out)
-	}
-	if d := h.currentPlan().Get("1").Details; !strings.Contains(d, "note from the child") {
-		t.Errorf("details: %q", d)
-	}
-	for name, edit := range map[string][2]string{
-		"sibling": {two(h), two(h) + " b"},
-		"title":   {"## 1 [>] one", "## 1 [>] one b"},
-		"status":  {"## 1 [>] one", "## 1 [x] one\naccount: x"},
-		"add":     {two(h), "## 3 [ ] three\ndone when: y\n\n" + two(h)},
-	} {
-		out := fileCall(t, child, "write", map[string]any{"path": path, "old": edit[0], "new": edit[1]})
-		if !strings.HasPrefix(out, "ERROR") {
-			t.Errorf("%s accepted: %s", name, out)
-		}
-	}
-	if h.currentPlan().Get("2").Title != "two" || h.currentPlan().Get("1").Title != "one" {
-		t.Error("a refused child write changed the plan")
-	}
-	// bash edit by the child is put back too.
-	out := bash(t, child, "sed -i 's/^## 2 \\[.\\] two/## 2 [ ] hacked/' "+path, "put back")
-	if !strings.Contains(out, "put back") || h.currentPlan().Get("2").Title != "two" {
-		t.Errorf("child bash: %s", out)
-	}
-	if out := bash(t, child, "printf 'more\\n' >> /dev/null; sed -i 's/^note from the child/note b/' "+path, ""); strings.Contains(out, "put back") {
-		t.Errorf("child bash own details: %s", out)
-	}
-	if d := h.currentPlan().Get("1").Details; !strings.Contains(d, "note b") {
-		t.Errorf("details after bash: %q", d)
 	}
 }
 
@@ -217,7 +170,7 @@ func Test_PendingFileEditAttributed(t *testing.T) {
 	if ti := h.currentPlan().Get("2").Title; ti != "two b" {
 		t.Errorf("root edit lost: %q", ti)
 	}
-	child := childOn(t, h)
+	child := spawnChild(t, h) // an in-process child (a discussion's): its bash edits are its own
 	for name, check := range map[string]func() string{
 		"dun's save":   func() string { _ = h.planEdit(func(*taskgraph.Graph) error { return nil }); return "" },
 		"root's check": h.planCheck,

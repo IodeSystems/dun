@@ -1,0 +1,309 @@
+package harness
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/iodesystems/agentkit/taskgraph"
+	"github.com/iodesystems/dun/proto"
+)
+
+// stepLink is dund as a step's spawner sees it: each spawn gets its own
+// session id (kid1, kid2, …), and each send is recorded.
+type stepLink struct {
+	mu     sync.Mutex
+	spawns []PlanSpawnRequest
+	sent   []string // to|text
+}
+
+func (l *stepLink) List(context.Context) ([]PeerSession, error) { return nil, nil }
+
+func (l *stepLink) Send(_ context.Context, _ int, to, text string, wake bool) (PeerSent, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.sent = append(l.sent, to+"|"+text)
+	return PeerSent{ID: to, Name: to, Started: wake}, nil
+}
+
+func (l *stepLink) SpawnOwner(_ context.Context, req PlanSpawnRequest) (PlanSpawned, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.spawns = append(l.spawns, req)
+	id := fmt.Sprintf("kid%d", len(l.spawns))
+	return PlanSpawned{ID: id, Name: "site:" + id}, nil
+}
+
+func (l *stepLink) ReportOwner(context.Context, string) (string, error) { return "you", nil }
+
+func (l *stepLink) got() []PlanSpawnRequest {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return slices.Clone(l.spawns)
+}
+
+// sentTo is what was sent to session to, in order.
+func (l *stepLink) sentTo(to string) []string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	var out []string
+	for _, s := range l.sent {
+		if t, text, _ := strings.Cut(s, "|"); t == to {
+			out = append(out, text)
+		}
+	}
+	return out
+}
+
+// stepHarness is a harness whose step children dund spawns (link).
+func stepHarness(t *testing.T, opts ...func(*Config)) (*Harness, string, *stepLink) {
+	t.Helper()
+	link := &stepLink{}
+	h, ws := harness(t, append([]func(*Config){func(c *Config) { c.Peers = link; c.Client = newGate() }}, opts...)...)
+	return h, ws, link
+}
+
+// kidAt waits for step's child and returns it.
+func kidAt(t *testing.T, h *Harness, step string) *stepKid {
+	t.Helper()
+	var k *stepKid
+	waitUntil(t, "a child on step "+step, func() bool { k = h.kidOn(step); return k != nil })
+	return k
+}
+
+// reportStep is dund's settle report of step's child: its reply and run,
+// sent to the spawner as dund does (proto.PeerMsg.Step). It returns once
+// the report's notice is made (control.joining back to 0).
+func reportStep(t *testing.T, h *Harness, step, reply string, run *proto.StepRun) *stepKid {
+	t.Helper()
+	k := kidAt(t, h, step)
+	h.StepReported(k.id, k.name, proto.StepReport{Step: step, Reply: reply, Run: run})
+	waitUntil(t, "step "+step+"'s report joined", func() bool {
+		h.control.mu.Lock()
+		defer h.control.mu.Unlock()
+		return h.control.joining == 0
+	})
+	return k
+}
+
+// 6d test 1: under conduct (conduct.max 2), two steps with disjoint
+// files: get children at once; a third whose files: overlap a running
+// one's waits, and starts when that one's step is closed. Each child is
+// one spawn request to dund, with its step `<session>#N`.
+func TestStepChild_ConductRunsDisjointAtOnceOverlapInOrder(t *testing.T) {
+	parallel(t)
+	h, ws, link := stepHarness(t, func(c *Config) { c.Conduct = true; c.ConductMax = 2 })
+	for _, f := range []string{"a.txt", "b.txt"} {
+		if err := os.WriteFile(filepath.Join(ws, f), []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	plan := "# Plan: x\n\n## 1 [ ] a\nagent: sub\nfiles: a.txt\ndone when: `test -f a.txt`\n\n" +
+		"## 2 [ ] b\nagent: sub\nfiles: b.txt\ndone when: `test -f b.txt`\n\n" +
+		"## 3 [ ] a again\nagent: sub\nfiles: a.txt\ndone when: `true`\n"
+	if _, err := h.PlanImport(plan, "", false); err != nil {
+		t.Fatal(err)
+	}
+	k1, k2 := kidAt(t, h, "1"), kidAt(t, h, "2")
+	if k1.id == k2.id {
+		t.Fatalf("one child on two steps: %s", k1.id)
+	}
+	spawns := link.got()
+	if len(spawns) != 2 || spawns[0].Step != h.SessionID()+"#1" || spawns[1].Step != h.SessionID()+"#2" || spawns[0].Brief == "" {
+		t.Fatalf("spawns: %+v", spawns)
+	}
+	if n := h.currentPlan().Get("1"); n.Owner != "child kid1" || n.Status != taskgraph.Doing {
+		t.Errorf("step 1: owner %q status %v", n.Owner, n.Status)
+	}
+	if k := h.kidOn("3"); k != nil {
+		t.Fatalf("step 3 started beside step 1, whose files: it shares: %+v", k)
+	}
+	if n := len(h.agentList()); n != 0 {
+		t.Errorf("%d in-process children, want none", n)
+	}
+	reportStep(t, h, "1", "did a", &proto.StepRun{Rounds: 1})
+	if k := h.kidOn("3"); k != nil {
+		t.Fatal("step 3 started before step 1 closed")
+	}
+	if _, msg := planDo(t, h, "plan.close", map[string]any{"id": "1", "account": "checked"}); msg != "" {
+		t.Fatal(msg)
+	}
+	k3 := kidAt(t, h, "3")
+	if k3.id != "kid3" {
+		t.Errorf("step 3's child: %+v", k3)
+	}
+}
+
+// 6d test 2: the join runs on the report: a pass says it conforms; a
+// failed done when says it does not, and a reopen sends the step to a new
+// child with the reason in its brief.
+func TestStepChild_JoinPassAndReopen(t *testing.T) {
+	parallel(t)
+	rec := &stepRec{}
+	h, ws, link := stepHarness(t, rec.opt, func(c *Config) { c.Conduct = true })
+	plan := "# Plan: x\n\n## 1 [ ] a\nagent: sub\nfiles: a.txt\ndone when: `test -f a.txt`\n"
+	if _, err := h.PlanImport(plan, "", false); err != nil {
+		t.Fatal(err)
+	}
+	// Failed: a.txt is missing (an isolated step's check is the join's;
+	// here, in the shared tree, it first sends the child back).
+	for i := 0; i <= doneRetries; i++ {
+		reportStep(t, h, "1", "done", &proto.StepRun{Rounds: 1})
+	}
+	if back := link.sentTo("kid1"); len(back) != doneRetries || !strings.Contains(back[0], "done-when check") {
+		t.Fatalf("sent back: %q", back)
+	}
+	waitUntil(t, "join 1", func() bool { _, ok := rec.last(stepJoined); return ok })
+	if note := h.liftQueued(""); !strings.Contains(note, "It does not conform") {
+		t.Errorf("notice: %q", note)
+	}
+	out, msg := planDo(t, h, "plan.reopen", map[string]any{"id": "1", "reason": "a.txt is missing"})
+	if msg != "" || !strings.Contains(out, "sent back") {
+		t.Fatalf("reopen: %q %q", out, msg)
+	}
+	k := kidAt(t, h, "1")
+	if k.id != "kid2" {
+		t.Fatalf("the reopened step's child: %+v", k)
+	}
+	if sp := link.got(); len(sp) != 2 || !strings.Contains(sp[1].Brief, "This step was sent back (attempt 2): a.txt is missing") {
+		t.Fatalf("reopen spawn: %+v", sp)
+	}
+	// Passed: a.txt is there.
+	if err := os.WriteFile(filepath.Join(ws, "a.txt"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	reportStep(t, h, "1", `{"status":"done","files_changed":["a.txt"]}`, &proto.StepRun{Rounds: 2, Written: []string{filepath.Join(ws, "a.txt")}})
+	j, _ := rec.last(stepJoined)
+	if j.OK == nil || !*j.OK || j.Attempt != 2 {
+		t.Errorf("join: %+v", j)
+	}
+	if note := h.liftQueued(""); !strings.Contains(note, "It conforms") {
+		t.Errorf("notice: %q", note)
+	}
+	if _, msg := planDo(t, h, "plan.close", map[string]any{"id": "1", "account": "checked"}); msg != "" {
+		t.Fatal(msg)
+	}
+	if h.currentPlan().Get("1").Status != taskgraph.Done {
+		t.Errorf("step 1: %+v", h.currentPlan().Get("1"))
+	}
+}
+
+// 6d test 3: a report's write into another running step's files: is a
+// deviation of both; that step's child is told to re-read the file, by
+// the one message verb.
+func TestStepChild_CrossWriteTellsTheOther(t *testing.T) {
+	parallel(t)
+	rec := &stepRec{}
+	h, _, link := stepHarness(t, rec.opt, func(c *Config) { c.NoPlanAdvance = true })
+	plan := "# Plan: x\n\n## 1 [ ] a\nagent: sub\nfiles: a.txt\ndone when: `true`\n\n## 2 [ ] b\nagent: sub\nfiles: b.txt\ndone when: `true`\n"
+	if _, err := h.PlanImport(plan, "", false); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"1", "2"} {
+		if _, msg := ctlCall(t, h, h.control.token, "agent.run", map[string]any{"step": id}); msg != "" {
+			t.Fatal(msg)
+		}
+	}
+	reportStep(t, h, "1", "did a", &proto.StepRun{Rounds: 1, Written: []string{"a.txt", "b.txt"}})
+	told := link.sentTo("kid2")
+	if len(told) != 1 || !strings.Contains(told[0], "re-read b.txt: step 1 wrote it") {
+		t.Fatalf("step 2's child was told %q", told)
+	}
+	d1, _ := rec.last(stepDone)
+	if d1.Step != "1" || !strings.Contains(strings.Join(d1.Deviations, ";"), "changed b.txt, in step 2's files") {
+		t.Errorf("step 1's deviations: %+v", d1.Deviations)
+	}
+	if note := h.liftQueued(""); !strings.Contains(note, "deviations: changed b.txt") {
+		t.Errorf("notice: %q", note)
+	}
+	reportStep(t, h, "2", "did b", &proto.StepRun{Rounds: 1, Written: []string{"b.txt"}})
+	d2, _ := rec.last(stepDone)
+	if d2.Step != "2" || !strings.Contains(strings.Join(d2.Deviations, ";"), "step 1's child changed b.txt") {
+		t.Errorf("step 2's deviations: %+v", d2.Deviations)
+	}
+}
+
+// 6d test 5: a step's stats are the report's: tokens, rounds, reads,
+// rereads, files changed, cost.
+func TestStepChild_StatsFromTheReport(t *testing.T) {
+	parallel(t)
+	rec := &stepRec{}
+	h, _, _ := stepHarness(t, rec.opt, func(c *Config) { c.NoPlanAdvance = true })
+	if _, err := h.PlanImport("# Plan: x\n\n## 1 [ ] a\nagent: sub\nfiles: a.txt\ndone when: `true`\n", "", false); err != nil {
+		t.Fatal(err)
+	}
+	if _, msg := ctlCall(t, h, h.control.token, "agent.run", map[string]any{"step": "1"}); msg != "" {
+		t.Fatal(msg)
+	}
+	cost := 0.25
+	reportStep(t, h, "1", "done", &proto.StepRun{TokensIn: 900, TokensCached: 300, TokensOut: 120, Rounds: 4, Reads: 3, Rereads: 1,
+		Written: []string{"a.txt"}, Cost: &cost, Currency: "USD", CostRounds: 4})
+	d, ok := rec.last(stepDone)
+	if !ok || d.Session != "kid1" || d.Tokens.In != 900 || d.Tokens.Cached != 300 || d.Tokens.Out != 120 || d.Rounds != 4 ||
+		d.Reads != 3 || d.Rereads != 1 || strings.Join(d.FilesChanged, ",") != "a.txt" || d.Cost.Amount == nil || *d.Cost.Amount != 0.25 {
+		t.Fatalf("done: %+v", d)
+	}
+	res := h.PlanResult("command")
+	if s := res.Steps[0]; s.Rounds != 4 || len(s.Runs) != 1 || s.Runs[0].Session != "kid1" || s.Runs[0].Reads != 3 {
+		t.Errorf("result: %+v", s)
+	}
+	if h.ChildrenRunning() != 0 {
+		t.Errorf("%d children running after the report", h.ChildrenRunning())
+	}
+}
+
+// Stop: agent stop clears the owner line (dund then stops the child) and
+// the step stays [>]; a late report from it is a plain message.
+func TestStepChild_StopClearsTheOwnerLine(t *testing.T) {
+	parallel(t)
+	h, _, _ := stepHarness(t, func(c *Config) { c.NoPlanAdvance = true })
+	if _, err := h.PlanImport("# Plan: x\n\n## 1 [ ] a\nagent: sub\ndone when: `true`\n", "", false); err != nil {
+		t.Fatal(err)
+	}
+	if _, msg := ctlCall(t, h, h.control.token, "agent.run", map[string]any{"step": "1"}); msg != "" {
+		t.Fatal(msg)
+	}
+	k := kidAt(t, h, "1")
+	out, msg := ctlCall(t, h, h.control.token, "agent.stop", map[string]any{"step": "1"})
+	if msg != "" || !strings.Contains(out, "dund ends it") {
+		t.Fatalf("stop: %q %q", out, msg)
+	}
+	if n := h.currentPlan().Get("1"); n.Owner != "" || n.Status != taskgraph.Doing {
+		t.Errorf("step 1 after stop: owner %q status %v", n.Owner, n.Status)
+	}
+	h.StepReported(k.id, k.name, proto.StepReport{Step: "1", Reply: "late"})
+	if h.kidOn("1") != nil || h.ChildrenRunning() != 0 {
+		t.Error("a stopped child's report was joined")
+	}
+}
+
+// Without dund there is no step child: refused in words.
+func TestStepChild_NeedsDund(t *testing.T) {
+	parallel(t)
+	h, _ := harness(t, func(c *Config) { c.NoPlanAdvance = true; c.Client = newGate() })
+	if _, err := h.PlanImport("# Plan: x\n\n## 1 [ ] a\nagent: sub\ndone when: `true`\n", "", false); err != nil {
+		t.Fatal(err)
+	}
+	if _, msg := ctlCall(t, h, h.control.token, "agent.run", map[string]any{"step": "1"}); !strings.Contains(msg, "needs dund") {
+		t.Errorf("without dund: %q", msg)
+	}
+	if n := h.currentPlan().Get("1"); n.Status != taskgraph.Todo {
+		t.Errorf("a refused start left step 1 %v", n.Status)
+	}
+}
+
+// inKid starts an in-process child on prompt (the kind an artifact chat
+// and a discussion still start, 6e) on h's own client.
+func inKid(t *testing.T, h *Harness, prompt string) *subAgent {
+	t.Helper()
+	sa, err := h.spawnAgentFor(context.Background(), prompt, "", "", "", "", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return sa
+}

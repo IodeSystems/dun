@@ -84,7 +84,8 @@ step+notes context modes.>
 
 `owner` and `result` are dun's (who works it; the report's path): leave them
 out. `owner: parent` is a step dun gave the main agent (auto-advance), and
-`owner: child N` one sub-agent N works. Neither says who a blocked step
+`owner: child <id>` one step's child works, a session dund spawned
+(`<id>` opaque; a legacy `child N` reads as before). Neither says who a blocked step
 waits on: `blocked by` does, and a blocked step with none waits on the
 person unless dun gave it to the parent or a child owns it (Carl
 2026-12-15: a parent's blocked step whose reason named someone else read
@@ -621,7 +622,7 @@ else `<session>.plan/plan.result.json` in `$DUN_HOME`.
     "since_prev": {"in": 800, "cached": 9000, "out": 400}, "since_prev_rounds": 3,
     "reopens": 1, "reopen_reasons": ["…"],
     "files_changed": ["cmd/x.go"], "deviations": ["…"],
-    "runs": [{"child": 1, "attempt": 1, "context": "step+notes", "isolation": "shared",
+    "runs": [{"session": "<child id>", "attempt": 1, "context": "step+notes", "isolation": "shared",
               "tokens": {…}, "rounds": 4, "reads": 6, "rereads": 1,
               "model": "m", "provider": "gw", "tier": "low", "effort": "low",
               "cost": 0.0123, "cost_currency": "USD", "cost_rounds": 4,
@@ -639,7 +640,8 @@ else `<session>.plan/plan.result.json` in `$DUN_HOME`.
 
 - tokens: `in` the prompt tokens the provider processed (not cached),
   `cached` those served from its cache, `out` those generated; a run's are
-  its sub-agent's whole life. A step's include the main session's while the
+  its child session's whole life, as its last report said (6d: a running
+  child's figures are its last report's, not live). A step's include the main session's while the
   step was its own. `main_tokens` is the main session's whole run.
 - A run's `model`, `provider`, `tier` and `effort` are what its child ran on
   (a model or provider the spawn did not name is the session's). `cost` is
@@ -664,7 +666,8 @@ else `<session>.plan/plan.result.json` in `$DUN_HOME`.
   done when names no command. A run's `check_exit` and `check_ok` are its
   join's (absent: no command, or no join).
 - `reads` and `rereads` (a run's): read calls, and those of a path it had
-  read already or that its brief listed at the hash it still has.
+  read already or that its brief listed at the hash it still has (that
+  hash read at its report).
 - The records live in the process: a resumed session's result has the plan
   but not the runs from before.
 
@@ -674,8 +677,8 @@ Engine mode (`--engine`) emits `plan_step` beside `plan_advance`:
 
 | kind | when | fields |
 |---|---|---|
-| `dispatch` | a sub-agent starts on a step | step, child, attempt, context, isolation, model, provider, tier, effort |
-| `done` | its run ends | the above, tokens_in/cached/out, rounds, reads, rereads, cost, cost_currency, cost_rounds, files_changed, deviations |
+| `dispatch` | a step's child is spawned | step, child_session (the child's id; `child`, a number, before 6d), attempt, context, isolation, model, provider, tier, effort |
+| `done` | its report arrives | the above, tokens_in/cached/out, rounds, reads, rereads, cost, cost_currency, cost_rounds, files_changed, deviations |
 | `join` | dun's join of the run (conduct) | command, exit, output, ok, problems, files_changed, deviations |
 | `reopen` | a step sent back (its new dispatch) | reason, attempt |
 | `block` | a reopen past the limit | reason |

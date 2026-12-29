@@ -934,6 +934,7 @@ func runProgrammatic(ctx context.Context, h *harness.Harness, em *emitter, in *i
 	}
 	in.setPeerFn(peerIn(h, em))
 	em.mu.Lock()
+	em.stepRun = h.StepRun   // a step's child's run on its turn's end (proto.Done.Step)
 	keep := recordReplies(h) // the person's commands, kept in the session
 	em.onReply = func(p any) { keep(p); clock.answered(p) }
 	em.mu.Unlock()

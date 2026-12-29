@@ -222,10 +222,19 @@ type emitter struct {
 	fs *editorFS
 	// ctx counts what shaped the context, for the bare /context (contextview.go).
 	ctx ctxTally
+	// stepRun is a step's child's run (harness StepRun), put on each Done:
+	// dund's settle report carries it to the spawner. Nil: none.
+	stepRun func() *proto.StepRun
 }
 
 func (e *emitter) emit(payload any) {
 	e.mu.Lock()
+	if d, ok := payload.(*proto.Done); ok && e.stepRun != nil && d.Step == nil {
+		run := e.stepRun
+		e.mu.Unlock()
+		d.Step = run()
+		e.mu.Lock()
+	}
 	now := time.Now()
 	if e.enc == nil {
 		w := e.w

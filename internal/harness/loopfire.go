@@ -20,7 +20,7 @@ import (
 // conduct already dispatches — is skipped, and LoopFireResult says why;
 // cmd/dun answers the LoopFireDone event, and dund counts the skipped run
 // as a gated one. The conduct dispatch itself (conductTick → conductNext)
-// stays behind --conduct; this reuses its pieces (agentRunWith, agentStart,
+// stays behind --conduct; this reuses its pieces (agentRunWith, stepStart,
 // goPlan), not its trigger.
 
 // LoopFireResult is one LoopFire command's answer: the steps whose
@@ -161,7 +161,7 @@ func (h *Harness) loopFireStep(id, gate string) LoopFireResult {
 			return loopSkipped(fmt.Sprintf("step %s is not ready: its needs are not done", id))
 		}
 	}
-	if !h.agentSlotFree() {
+	if !h.stepSlotFree() {
 		return loopSkipped(fmt.Sprintf("agents.max %d reached: no slot for step %s", h.agentsMax(), id))
 	}
 	if _, err := h.agentRunWith(id, stepDispatch{gate: gate, unattended: true}); err != nil {
@@ -187,7 +187,7 @@ func (h *Harness) loopFireGo(gate string) LoopFireResult {
 	var started []string
 	var why string
 	for _, p := range picks {
-		if !h.agentSlotFree() {
+		if !h.stepSlotFree() {
 			why = fmt.Sprintf("agents.max %d reached", h.agentsMax())
 			break
 		}

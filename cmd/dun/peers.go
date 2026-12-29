@@ -255,6 +255,10 @@ func peerIn(h *harness.Harness, em *emitter) func(typ string, line []byte) {
 			if m.Human && m.Wake && wakeHold.Load() {
 				wakePass.Store(true) // a person's message starts now, held or not
 			}
+			if m.Step != nil {
+				h.StepReported(m.From, m.FromName, *m.Step) // a step's child's report: joined (harness stepchild.go)
+				return
+			}
 			h.PeerMessageAs(m.From, m.FromName, m.Text, m.Wake, m.Human)
 		case "service_notice":
 			// dund about the service itself: an upgrade to wrap up for, or done.

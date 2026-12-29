@@ -65,7 +65,7 @@ func Test_GoEligible(t *testing.T) {
 func Test_PlanGo(t *testing.T) {
 	parallel(t)
 	g := newGate()
-	h, _ := harness(t, func(c *Config) { c.Client = g })
+	h, _ := harness(t, func(c *Config) { c.Client = g; c.Peers = &stepLink{} })
 	if _, err := h.PlanImport(goPlan, "", false); err != nil {
 		t.Fatal(err)
 	}
@@ -89,16 +89,16 @@ func Test_PlanGo(t *testing.T) {
 			t.Errorf("dry: no %q in\n%s", want, dry)
 		}
 	}
-	if len(h.agentList()) != 0 || h.currentPlan().Get("4").Status != taskgraph.Todo {
+	if h.kidsRunning() != 0 || h.currentPlan().Get("4").Status != taskgraph.Todo {
 		t.Fatalf("dry started something:\n%s", dry)
 	}
 	out := call(map[string]any{})
-	if !strings.Contains(out, "Started child 1 on step 1") || !strings.Contains(out, "on step 4") || !strings.Contains(out, "on step 5") ||
+	if !strings.Contains(out, "Started child site:kid1 (kid1) on step 1") || !strings.Contains(out, "on step 4") || !strings.Contains(out, "on step 5") ||
 		!strings.Contains(out, "Note: steps 4 and 5 both touch d/ and d/x.go") {
 		t.Errorf("go:\n%s", out)
 	}
 	pl := h.currentPlan()
-	if !childOwned(pl.Get("1")) || !childOwned(pl.Get("4")) || !childOwned(pl.Get("5")) || len(h.agentList()) != 3 {
+	if !childOwned(pl.Get("1")) || !childOwned(pl.Get("4")) || !childOwned(pl.Get("5")) || h.kidsRunning() != 3 {
 		t.Errorf("after go: 1 %q, 4 %q, 5 %q", pl.Get("1").Owner, pl.Get("4").Owner, pl.Get("5").Owner)
 	}
 	// Step 3 needs 1 (not done): DAG order keeps it out.
@@ -141,7 +141,7 @@ func Test_SetAgentMax(t *testing.T) {
 func Test_PlanGoNoInfo(t *testing.T) {
 	parallel(t)
 	g := newGate()
-	h, _ := harness(t, func(c *Config) { c.Client = g; c.NoPlanAdvance = true })
+	h, _ := harness(t, func(c *Config) { c.Client = g; c.NoPlanAdvance = true; c.Peers = &stepLink{} })
 	plan := "# Plan: x\n\n"
 	for _, n := range []string{"1", "2", "3"} {
 		plan += "## " + n + " [ ] s" + n + "\neffort: low · agent: sub\ndone when: `true`\n\n"
@@ -156,13 +156,13 @@ func Test_PlanGoNoInfo(t *testing.T) {
 	if msg != "" {
 		t.Fatal(msg)
 	}
-	if !strings.Contains(out, "on step 1") || len(h.agentList()) != 1 ||
+	if !strings.Contains(out, "on step 1") || h.kidsRunning() != 1 ||
 		!strings.Contains(out, "started 1 sub-agent: the plan has no needs:/files: to order or separate steps; raise with `dunctl plan set-agent-max <n>`") ||
 		!strings.Contains(out, "step 2: no needs:/files:") {
 		t.Errorf("no info:\n%s", out)
 	}
 	out, _ = ctlCall(t, h, h.control.token, "plan.go", map[string]any{})
-	if len(h.agentList()) != 1 {
+	if h.kidsRunning() != 1 {
 		t.Errorf("second go started more:\n%s", out)
 	}
 	g.open(64)
@@ -172,7 +172,7 @@ func Test_PlanGoNoInfo(t *testing.T) {
 func Test_PlanGoCap(t *testing.T) {
 	t.Setenv("DUN_AGENTS_MAX", "1")
 	g := newGate()
-	h, _ := harness(t, func(c *Config) { c.Client = g; c.NoPlanAdvance = true })
+	h, _ := harness(t, func(c *Config) { c.Client = g; c.NoPlanAdvance = true; c.Peers = &stepLink{} })
 	if _, err := h.PlanImport(goPlan, "", false); err != nil {
 		t.Fatal(err)
 	}
@@ -180,7 +180,7 @@ func Test_PlanGoCap(t *testing.T) {
 	if msg != "" {
 		t.Fatal(msg)
 	}
-	if !strings.Contains(out, "on step 1") || !strings.Contains(out, "step 4: agents.max 1 reached") || len(h.agentList()) != 1 {
+	if !strings.Contains(out, "on step 1") || !strings.Contains(out, "step 4: agents.max 1 reached") || h.kidsRunning() != 1 {
 		t.Errorf("go at max 1:\n%s", out)
 	}
 	g.open(64)

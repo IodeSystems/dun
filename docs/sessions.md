@@ -1201,17 +1201,28 @@ step's `result:` file; `agent({id})` in legacy).
 
 ## Sub-agents
 
-`dunctl agent run --step N` starts a child whose first message is step N's
-section (title, fields, body) and what to report. It marks a todo step
-`[>]` (its needs must be done). The child has bash, read and write, the short
-child prompt, the user's and the workspace's rules off unless the step says
-`rules: workspace`, and the step's effort. With its rules off, a child whose
-workspace has rules files (AGENTS.md, CLAUDE.md at its root; in a worktree,
-the worktree's) is told so after its brief, with their paths, and to read
-them unless its brief says otherwise (`rulesNotice`, Carl 2026-12-10). One child per step;
-`stop N` addresses it by step, a message by its address
-(`dunctl msg <session>.K`), and the step shows `owner: child K` while it
-works (cleared by stop, close or drop).
+`dunctl agent run --step N` starts a spawned session on step N (increment
+6d; docs/notes/coordinators-and-asks.md; harness stepchild.go). Its brief
+is step N's section (title, fields, body) and what to report. It marks a
+todo step `[>]` (its needs must be done). The engine sends dund the one
+spawn request, as a brief's (below), with `step: <session>#N`; dund starts
+the child in its queue (The queue) with `--step-of <session>#N`. The
+child has the user's and the workspace's rules off unless the step says
+`rules: workspace`, and the step's effort (its tier: Which model a step's
+child runs on). With its rules off, a child whose workspace has rules
+files (AGENTS.md, CLAUDE.md at its root; in a worktree, the worktree's) is
+told so after its brief, with their paths, and to read them unless its
+brief says otherwise (`rulesNotice`, Carl 2026-12-10). A step with
+`isolation: worktree` asks dund for `--worktree`. One child per step. The
+step shows `owner: child <id>` (its session id) while it works; `stop N`
+clears it, and close, drop and reopen end it. dund stops the child when its
+step is closed, dropped or gone, or its owner line names it no more, read
+from the spawner's plan event (dund briefchild.go `stepChildSync`). Without
+dund `--step` is refused in words, as `--brief` is (`dun -p` starting dund
+is 6g). Reached by `dunctl msg <id>`. Its report is its settle report
+(below) with its run: tokens, rounds, reads, rereads, the files it read and
+wrote, cost (`proto.StepReport`); the parent checks, records and joins it
+(Plan hand-off and conductor).
 
 `dunctl agent run --brief "…"` (or a brief on stdin) starts a spawned
 session (increment 6c; docs/notes/coordinators-and-asks.md): dund starts
@@ -1230,26 +1241,34 @@ words. Its report: when its turn ends, dund sends its spawner its last
 reply as a message, by the one message verb (PeerSend): `<child> finished:
 <its last reply>`, which wakes the spawner. An interrupted turn sends
 none. It is reached by `dunctl msg <id>`, listed by `dunctl q <session>?depth=1`
-and in the session rows; it is no in-process child, so `agent ls` and
-`agent stop --child` do not show it. An artifact chat's child stays
-in-process until 6e. `dunctl agent ls` (parent
-only): `step 1 · child 1 · running · effort low · low: m (gw) · $0.0123 ·
-42s · <its report's first line>` (the cost is `~$` for an estimate the gateway
-computed, `partial` when only some rounds reported one, `cost unknown` when
-none did); the state is running, `waiting-job (12m)` (its turn ended and its
-background jobs run: it is still working), waiting-on-ask (idle after a
-`dunctl ask` in its current run), done (idle) or stopped.
+and in the session rows; it is no in-process child, so `agent stop
+--child` does not reach it. In-process children are left only for an
+artifact chat and a discussion (6e). `dunctl agent ls` (parent only): a
+line per step's child, `step 1 · child site:120000 (20261228-120000) ·
+running · 42s · (no report yet) · dunctl msg … reaches it` (`reported`
+after its report, with its first line); then a line per in-process child,
+`brief · child 1 · running · effort low · low: m (gw) · $0.0123 · 42s ·
+<its brief's first line>` (the cost is `~$` for an estimate the gateway
+computed, `partial` when only some rounds reported one, `cost unknown`
+when none did; the state is running, `waiting-job (12m)`, waiting-on-ask,
+done or stopped). A step's child's cost and rounds are not live: they
+arrive with its report.
 
 **Report back** (Carl, 2026-11-27): the brief ends with `Report back: <the
 step's report>`, or by default "what you changed (files), how you checked
 done when (the command and its result), what is left or uncertain". The
-child's whole final message is its report: dun saves it to
+child's last reply at its turn's end is its report: dun saves it to
 `<session>.plan/<N>.report.md`, sets the step's `result:` to that (absolute) path,
-and the parent gets `step N: child K done after …: <the first 6 lines, at most
-600 characters>`, `The whole report: <path>`, the step's done when and how to
-close it. The parent checks and closes the step; dun never closes a step
-from a report. `dunctl ask` from the child is `step N: child K asks: …` at the
-parent, and the child ends its turn; `dunctl msg <session>.K` is the answer.
+and the parent gets `step N: child <name> (<id>) done after …: <the first 6
+lines, at most 600 characters>`, `The whole report: <path>`, the step's done
+when and how to close it. The parent checks and closes the step; dun never
+closes a step from a report. Before a report goes to the model, dun runs
+the step's done-when command (a shared tree only; a worktree's check is
+the join's): on a failure it sends the child back by message with the
+output, at most twice; then the report goes with the failure in it. A
+child that asked this turn (`dunctl ask`) is not checked: its report is the
+question. A report from a child its step no longer names is a plain
+message.
 
 ### Sub-agents are sessions
 
@@ -1294,10 +1313,9 @@ sub-agent 5 (the old `<owner>#<n>` alias is no longer read).
   sub-agents … Write a sub-plan instead: break your step into steps in its
   details … and work them yourself." Its sub-plan is its own step's
   details, the part of the plan it may edit (Refused edits).
-- **Budget.** `dunctl agent run --budget $X` stops a child when its
-  reported cost reaches X (stop reason `budget`; the parent is told). Its
-  spend is the parent's engine's too, one meter, so it counts toward the
-  parent's plan budget in dund.
+- **Budget.** `dunctl agent run --budget $X` is a spawned child's budget
+  in dund (The queue, Budgets): its subtree's spend against X. An
+  in-process child's spend is its parent's engine's, one meter.
 - **Isolation** is its parent's or stricter, as before (boxprofile.go,
   subisolation.go): its worktree, if any, is made from its parent's tree.
 - **Its life follows its session** (Carl 2026-12-17). The sidecar keeps
@@ -1313,10 +1331,10 @@ sub-agent 5 (the old `<owner>#<n>` alias is no longer read).
 - **Without dund** a sub-agent is a child with no session of its own, as
   before: `dun` runs without dund (`plan spawn needs dund`), and there is
   no one to keep a second session's log.
-- **The concurrency bound** is unchanged: `agents.max` children running
-  at once, `2 × agents.max` held, in the parent (One level, and limits).
-  A sub-agent is no plan owner, so dund's `plans.running` queue does not
-  hold it.
+- **The concurrency bound**: an in-process child is bounded in the
+  parent, `agents.max` running at once, `2 × agents.max` held (One level,
+  and limits). A step's or a brief's child is a spawned session, bounded
+  in dund's queue.
 
 ### Children that stop working
 
@@ -1336,20 +1354,15 @@ end while children work; these keep that honest.
 - **A stopped child takes its jobs with it.** `dunctl agent stop N` (and
   `agent({dismiss})`) kills the child's running jobs and the answer lists
   them.
-- **Idle with its step open.** A child that settles idle while its step is
-  still `[>]` and `owner: child K`: after `agents.idle_open` (120s; 0 off)
-  it is told once, `[plan] Your step N is still open … finish it, or end your
-  turn saying what blocks it` (a child cannot close its step; the parent
-  does). Idle again with the step still open, after the same wait the parent
-  is woken once: `[agents] step N: child K is idle, and the step is still
-  open ([>], owner child K). Close it …, give the child more …, take it
-  over, or end the child (dunctl agent stop N).` A child waiting on its
-  question goes straight to the parent's line. Once each per idle episode: a
-  tell from the parent starts a new one. A close, drop or stop, or a join in
-  flight (it is waited for), ends or defers it.
-- **The plan says it.** In ACP a doing step a child owns reads `build
-  (child 2: working)`, `(child 2: waiting on job, 12m)` or `(child 2:
-  idle)`; an agents event sends the plan again when a child's state changes.
+- **A step's child reports at each turn's end** (6d): its report wakes
+  the parent, which closes the step, sends it more, or stops it. There is
+  no idle-with-its-step-open monitor (`agents.idle_open` is gone): the
+  report is the wake. Its quiet reminder is no longer the parent's (it
+  is a session of its own).
+- **The plan says it.** In ACP a doing step an in-process child owns reads
+  `build (child 2: working)`, `(child 2: waiting on job, 12m)` or `(child 2:
+  idle)`; an agents event sends the plan again when a child's state
+  changes. A step's spawned child reads `(a child session works it)`.
 
 ### Plan go
 
@@ -1406,33 +1419,27 @@ instead. Off with `DUN_PLAN_HANDOFF=0`.
   spawn (`spawnAgentFor`, the legacy agent call), not only by the child's
   tool set. A child edits only the details of its own step (Refused edits).
 - **agents.max** (default 4, Carl 2026-12-28; `DUN_AGENTS_MAX`, config
-  `nudges.agents.max`, `/limits agents N`): children running at once, for
-  `dunctl agent run --step`, the legacy agent tool and the conductor in the
-  engine, and for a session's spawned sessions in dund's queue (The queue).
-  Discussions do not count against it. A live child is one running or
-  starting; an idle (finished) one is not. A run over the limit is queued,
-  not refused: the answer is `Step N is queued: 2 running (limit 2); it
-  starts when one finishes (…, 1st in the queue)`, the step goes `[>]` (out
-  of the ready lists), `agent ls` lists it (`· queued (1st) ·`), `agent stop
-  N` takes it out, and the start is a notice, `[agents] the queued sub-agent
-  on step N started (it waited 40s): …`. First in, first out. Each start
-  that ends, started or not, is one engine log line with its phases:
-  `dun: sub-agent start, discussion of your ask ya3: 1.20s (queued behind
-  agents.max 0.50, choosing its model 0.01, starting its session (child
-  4) 0.69)` (harness agentlimits.go `startLine`). A discussion is never
-  queued: with no slot free it is refused ("Discuss again when one
-  finishes"). A tell that
-  gives an idle child more work is not a spawn and is not held.
+  `nudges.agents.max`, `/limits agents N`): a session's spawned children
+  running at once (a step's, a brief's), in dund's queue (The queue): one
+  past it waits there, its row `queued`. The engine queues nothing (6d):
+  plan go, a loop's firing and the conductor start no step child past it
+  (a step's child counts until its report), and an in-process child (an
+  artifact chat's, a discussion's) past it is refused ("start it again
+  when one finishes"; "Discuss again when one finishes"). Discussions do
+  not count against dund's cap. Each in-process start that ends, started
+  or not, is one engine log line with its phases: `dun: sub-agent start,
+  discussion of your ask ya3: 0.70s (choosing its model 0.01, starting its
+  session (child 4) 0.69)` (harness agentlimits.go `startLine`). A tell
+  that gives an idle child more work is not a spawn and is not held.
 - **Held children** (2 × agents.max): a session holds at most twice
-  agents.max children, running, starting, idle and queued. A run at it is
-  refused, not queued: `agents.max: this session holds 4 sub-agents (2
-  running, 2 idle, 0 queued or starting), the most it holds (2 × agents.max
-  2); …` with the ways out. Closing or dropping a step dismisses its child
-  (the answer ends `Dismissed agent #K. Its transcript is at …`) and takes
-  a queued run for it out of the queue; `dunctl agent stop N` ends one.
+  agents.max in-process children, running, starting and idle. A start at
+  it is refused: `agents.max: this session holds 4 sub-agents (2 running,
+  2 idle, 0 queued or starting), the most it holds (2 × agents.max 2); …`
+  with the ways out.
 - **agents.budget** (default 0: none; `DUN_AGENTS_BUDGET`, `/limits budget
-  N`): sub-agent tokens a session spends (every child's total); at it a
-  spawn, or a queued start, is refused with the count. Running children go on.
+  N`): sub-agent tokens a session spends (the in-process children's
+  totals and the steps' children's reports); at it a spawn is refused with
+  the count. Running children go on.
 - `/limits` shows each limit in force and its source (default, file, env,
   session); `/limits <agents|jobs|notice|budget> N` sets one for this
   session, `… default` reverts. `dun nudges set agents.max 4` / `dun nudges
@@ -1451,7 +1458,7 @@ person's (a message that starts with a bracketed tag).
 
 | Event | Who is told | How |
 |---|---|---|
-| A step a child (sub-agent) works `[>]` changes, by anyone else; a need of it is reopened | the child | its inbox, while it runs (an idle child has reported); wakes: its contract changed |
+| A step a child works `[>]` changes, by anyone else; a need of it is reopened | the child | a step's spawned child: by the one message verb, until it reports; an in-process child: its inbox, while it runs; wakes: its contract changed |
 | A step of the plan changes, by anyone but the session's own agent and dun (the person, a peer, a child's edit of its own step) | the plan's session agent | one notice a save; wakes for an open step it works, waits for its next turn for one a child works or one done or dropped |
 | A delegated step's title, done when or body changes (`delegate: <owner>`) | the step's owner | the diff on its step 1, its contract; wakes |
 | A plan owner reports, or its budget stops it | the originator | `plansvc.Report`; wakes |
@@ -1474,8 +1481,8 @@ told its own edit of its details, nor the `result:` line dun sets as its run
 ends; the session's agent is not told its own save.
 
 `/plan tell <step> <text>` (the person) reaches the child that works a plan
-step (`owner: child K`), as it does an `agent:N` node's owner; with no child
-it goes to the main session.
+step (`owner: child <id>`), as it does an `agent:N` node's owner; with no
+child it goes to the main session.
 
 
 ### Which model a step's child runs on
@@ -1731,20 +1738,35 @@ rereads, report, files changed, deviations; a `plan_step` event says each dispat
 and block. The child's brief follows `DUN_SUB_CONTEXT` and asks for a
 closing JSON block (`files_changed`, `deviations`).
 
+A step's child is a spawned session (6d; the conductor moves with it,
+not frozen). Its engine counts its own run (`--step-of`)
+and its turn's end carries it (`proto.Done.Step`); dund sends it to the
+parent with the child's last reply (`proto.StepReport`). The stats are the
+report's: tokens, rounds, reads and rereads, files changed (the files it
+wrote, and its JSON block's), cost. A brief's told file read while still
+at its hash is a reread, counted at the report. Lost against the
+in-process child: the live mid-run figures (a running child's reread
+count, cost and rounds in `agent ls` and the result file); they arrive
+with its report.
+
 Conductor (`--conduct`, `DUN_CONDUCT=1`; the `conduct` entry of the nudge
 registry, its knob `max` = `DUN_CONDUCT_MAX`): auto-advance gives no step to
-the parent; every ready step goes to a sub-agent (the `agent run --step`
+the parent; every ready step goes to a spawned child (the `agent run --step`
 path), and a `[>]` written on a todo step is refused (`EditOpts.NoStart`;
-a blocked one is the parent's to decide). A run's end is joined in stages (merge,
-conformance, deviations), and the report reaches the parent with the join;
-the parent closes or reopens. A join in flight counts as a child working
-for a driver with no person (`ChildrenRunning`). The prompt has one more
-line, fixed for the session.
+a blocked one is the parent's to decide). A child's report is joined in
+stages (merge, conformance: done when's command and the files within
+`files:`, deviations), and the report reaches the parent with the join;
+the parent closes or reopens (a reopen ends the child and spawns a new one
+with the reason). A child that has not reported, and a join in flight,
+count as a child working for a driver with no person (`ChildrenRunning`).
+The prompt has one more line, fixed for the session. The conductor reads
+only the plan and the reports: it watches no tool call.
 
 How many at once: `conduct.max` (`DUN_CONDUCT_MAX`, `--conduct` with a
 count; default 1), clamped to `agents.max` (so `conduct.max` 5 with
-`agents.max` 4 runs 4). The conductor dispatches only into a free slot: it
-never queues, and children started by hand count against the same limit.
+`agents.max` 4 runs 4). The conductor dispatches only while fewer step
+children than that have not reported, and children started by hand count
+against the same limit; dund's queue bounds them again.
 
 Parallel steps in one shared tree (Carl, 2026-11-28: "a project with two
 modules, API and client: as soon as the stubs exist, both can be worked
@@ -1755,15 +1777,18 @@ their `files:` do not overlap, and runs overlapping ones one after the other
 conflict. Two entries overlap when one is the other or a directory above it
 (`api/` and `api/x.go`); a glob is compared by its part before the first
 wildcard, and a bare `*.go` overlaps everything. A step with no `files:`
-writes anywhere, so it runs alone. A busy step is one with a live or queued
-child until it is closed, dropped or stopped (a joined step waiting for the
-main session's close still holds its files). At the join, a write outside
-the step's `files:` is a problem as before (conformance); one that lands in
-another busy step's `files:` is a deviation for both: the join's notice
-names the other step, the other step's run records it in its deviations,
-and its child is told at once to read the file again. `dunctl agent run
---step N` by hand is warned, not refused, when its files overlap a busy
-step's ("Note: its files overlap step 1's, worked now in the same tree").
+writes anywhere, so it runs alone. A busy step is one with a child until
+it is closed, dropped or stopped (a joined step waiting for the main
+session's close still holds its files). The order comes from the plan, not
+from watching the children. At a report, a write outside the step's
+`files:` is a problem as before (conformance); one that lands in another
+busy step's `files:` is a deviation for both: the report's notice names
+the other step, the other step's run records it in its deviations, and
+its child is sent, by the one message verb, `[conduct] re-read <file>:
+step <N> wrote it, and it is in your step's files. …`. The write is seen
+at the report, not as it happens. `dunctl agent run --step N` by hand is
+warned, not refused, when its files overlap a busy step's ("Note: its
+files overlap step 1's, worked now in the same tree").
 
 Phase 2 (not built): `worktree` and `copy` isolation per dispatch (the
 hook: `stepDispatch.iso`, `conductSpawnMode`, `joinMerge`), so overlapping
@@ -1956,15 +1981,18 @@ tasks that need resolving". `plansvc.Queue`, dund's `planslots.go`.)
   person's own word to an owner (a client's message) is never queued, nor
   is a session that is not an owner.
 - **agents.max per spawner** (default 4; Sub-agents, One level, and
-  limits): a session's spawned sessions running at once. One over it waits:
+  limits): a session's spawned sessions running at once (a step's
+  children, a brief's). One over it waits:
   `It is queued: its spawner has 4 children running (agents.max 4); it
   starts when one finishes.` A spawn by the person counts against
   `plans.running` only. dund reads agents.max from config.json at each
   spawn and each slot freed.
 - **The folder lock.** One working owner per folder: an owner whose folder
   has another owner running waits, unless one of the two works in a git
-  worktree of its own (`--worktree`). A brief's child is exempt both ways:
-  it works in its spawner's folder by design, and the spawner directs it.
+  worktree of its own (`--worktree`). A brief's child (a step's too) is
+  exempt both ways: it works in its spawner's folder by design, and the
+  spawner directs it; a step's child that dund stopped (its step left it)
+  leaves the queue.
 - **Events only.** A waiting session starts on an event: a slot given
   back (an engine stopped or exited, an owner idle under the yield rule), a
   spawn, a session forgotten. No timer starts anyone. A waiting session's

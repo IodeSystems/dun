@@ -22,7 +22,7 @@ func (w who) own() string {
 // writer is who h's file edits are: a child's are its own step's only.
 func (h *Harness) writer() who {
 	if h.parent != nil {
-		return who{child: true, step: h.cfg.Step}
+		return who{child: true} // an in-process child (a discussion's, an artifact chat's) works no step
 	}
 	return who{}
 }

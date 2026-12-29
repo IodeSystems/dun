@@ -30,8 +30,8 @@ nodes:
     group: "Agents"
     title: "Sub-agent: a harness in its parent's engine"
     summary: >-
-      Started by spawnAgentFor from a step or a brief; under dund hosted as
-      session S.n (childConfig, hosted.go, cmd/dun/childhost.go). No engine
+      Started by spawnAgentFor for an artifact chat or a discussion (a step's
+      and a brief's moved: 6c, 6d); under dund hosted as session S.n (childConfig, hosted.go, cmd/dun/childhost.go). No engine
       of its own; it cannot launch sub-agents. 6c to 6e move every spawn
       path to a spawned session; 6g deletes this path (subagent*,
       childhost.go, hosted.go but a legacy read, cutAgents, Config.Parent).
@@ -180,7 +180,7 @@ nodes:
     phase: "6c"
     group: "Increment 6"
     title: "Opaque ids for new children"
-    summary: "6c (landed): a brief's child gets an opaque id as a plan owner does (newOwnerFile); SpawnedBy is the only parent link. In-process children (a step's, a discussion's, an artifact chat's) still mint S.n until 6d and 6e; a legacy S.n row is read by proto.LoadChildRow."
+    summary: "6c (landed): a brief's child gets an opaque id as a plan owner does (newOwnerFile); SpawnedBy is the only parent link. A step's child too (6d). In-process children (a discussion's, an artifact chat's) still mint S.n until 6e; a legacy S.n row is read by proto.LoadChildRow."
     source:
       - {file: internal/dund/planowners.go, symbol: spawnOwner}
     artifacts:
@@ -204,7 +204,7 @@ nodes:
     phase: "6c"
     group: "Increment 6"
     title: "One dund queue: a cap per owner plus a global cap"
-    summary: "6c (landed): one queue in dund for every spawned session: plans.running (3) over all, agents.max (4) per spawner; discussions do not count. A brief's child is exempt from the folder lock. Starts on events only; a waiting session's row says queued. The engine's queue stays for in-process children until 6d."
+    summary: "6c (landed): one queue in dund for every spawned session: plans.running (3) over all, agents.max (4) per spawner; discussions do not count. A brief's child is exempt from the folder lock. Starts on events only; a waiting session's row says queued. 6d (landed): a step's child waits here too; the engine queues nothing."
     source:
       - {file: internal/dund/planslots.go, symbol: planGate}
     artifacts:
@@ -216,9 +216,9 @@ nodes:
     phase: "6d"
     group: "Increment 6"
     title: "The engine's spawn queue (agents.max, spawnQ)"
-    summary: "6c (landed) deleted its timers (spawnStartTimeout, queuePoll): it starts on events. It queues in-process children only (a step's, an artifact chat's) and goes in 6d when --step moves to dund's queue."
+    summary: "6c (landed) deleted its timers (spawnStartTimeout, queuePoll). 6d (landed) deleted its waiting queue (spawnDrain, startQueued, unqueueStep, cancelSpawnStart, agent ls's queued lines): spawnQ counts only the in-process starts under way (an artifact chat's, a discussion's), and past agents.max one is refused. A step's child waits in dund's queue."
     source:
-      - {file: internal/harness/agentlimits.go, symbol: spawnDrain}
+      - {file: internal/harness/agentlimits.go, symbol: spawnGated}
     artifacts:
       - {type: doc, target: "docs/notes/coordinators-and-asks.md#increment-6-in-steps", title: "Increment 6, in steps: 6c",
          relevance: "a second queue for the same concept", implies: "deleted when dund queues every child"}
@@ -240,7 +240,7 @@ nodes:
     phase: "6c"
     group: "Increment 6"
     title: "The cascade rule"
-    summary: "6c (landed): interrupt does not cascade. Archive (dun sessions, the desk's Close…), prune and dund's forget do, children first; the y/N and Close… list the children; a kept child keeps its parent. A step's child is dismissed when its step closes or drops (in-process until 6d). Replaces cutAgents for spawned children."
+    summary: "6c (landed): interrupt does not cascade. Archive (dun sessions, the desk's Close…), prune and dund's forget do, children first; the y/N and Close… list the children; a kept child keeps its parent. A step's child is stopped when its step leaves it (6d: stepChildStop). Replaces cutAgents for spawned children."
     source:
       - {file: internal/dund/service.go, symbol: Forget}
       - {file: internal/acpgw/archive.go, symbol: treeUnder}
@@ -279,13 +279,27 @@ nodes:
     phase: "6d"
     group: "Increment 6"
     title: "--step, plan go and the conductor onto delegation"
-    summary: "6d: a step's child is a spawned session whose root is a reference to S#N, not a copy. The conductor emits events or is frozen (Carl's)."
+    summary: "6d (landed): a step's child is a spawned session. agent run --step, plan go, a loop's firing and the conductor send the one spawn request with step S#N; dund starts it in its queue with --step-of S#N; the owner line is child <id>. Its brief is the step's section. Its engine counts its run (stepTrack); its settle report carries it (proto.StepReport). The parent checks done when (sending it back by message, twice), records the stats, crosses its writes with the other running steps' files: (re-read message to the other child, a deviation for both), and joins under conduct. The conductor reads the plan and the reports, no tool calls (moved, not frozen)."
     source:
+      - {file: internal/harness/stepchild.go, symbol: stepStart}
+      - {file: internal/harness/stepchild.go, symbol: StepReported}
+      - {file: internal/harness/stepchild.go, symbol: crossWrite}
       - {file: internal/harness/conduct.go, symbol: agentRunWith}
-      - {file: internal/harness/go.go, symbol: goNotice}
     artifacts:
       - {type: doc, target: "docs/notes/coordinators-and-asks.md#increment-6-in-steps", title: "Increment 6, in steps: 6d",
-         relevance: "a step's child today copies the step into its brief", implies: "its root is a reference to S#N"}
+         relevance: "a step's child was an in-process sub-agent the conductor watched", implies: "its stats come from its report; the live mid-run reread count is lost"}
+  - id: stepChildStop
+    kind: service
+    status: added
+    phase: "6d"
+    group: "Increment 6"
+    title: "dund stops a step's child when its step leaves it"
+    summary: "6d (landed): from the spawner's plan event (proto.Plan, the one write path's output), dund stops a step's child whose step is done, dropped or gone, or whose owner line, once naming it, names it no more (agent stop, a reopen). Its queued commands go; its row and transcript stay; its end is no report."
+    source:
+      - {file: internal/dund/briefchild.go, symbol: stepChildSync}
+    artifacts:
+      - {type: doc, target: "docs/notes/coordinators-and-asks.md#increment-6-in-steps", title: "Increment 6, in steps: 6d",
+         relevance: "an in-process step child was dismissed by its parent's close", implies: "the plan, not the parent's engine, ends a spawned step child"}
   - id: subjectMap
     kind: store
     status: added
@@ -536,7 +550,9 @@ edges:
   - {from: mcpTree, to: spawnedBy, kind: reads, status: added, phase: "6c"}
   - {from: mcpTree, to: grant, kind: reads, status: added, phase: "6c"}
   - {from: delegation, to: spawnReq, kind: calls, status: added, phase: "6d"}
-  - {from: delegation, to: subAgent, kind: calls, status: removed, phase: "6d"}
+  - {from: delegation, to: settleReport, kind: reads, status: added, phase: "6d"}
+  - {from: delegation, to: peerSend, kind: calls, status: added, phase: "6d"}
+  - {from: stepChildStop, to: dundQueue, kind: calls, status: added, phase: "6d"}
   - {from: discussions, to: subjectMap, kind: calls, status: added, phase: "6e"}
   - {from: subjectMap, to: spawnReq, kind: calls, status: added, phase: "6e"}
   - {from: views, to: spawnedBy, kind: reads, status: added, phase: "6f"}

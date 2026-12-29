@@ -173,7 +173,7 @@ func TestPropose_ChildToParent(t *testing.T) {
 	var queued string
 	testwait.Until(t, "the parent's notice", 0, func() bool {
 		queued = queuedText(h)
-		return strings.Contains(queued, "step 1: child 1 proposes: post to #general")
+		return strings.Contains(queued, "child 1 proposes: post to #general")
 	})
 	if !strings.Contains(queued, "You cannot approve it: only the person approves") || !strings.Contains(queued, "dunctl msg "+h.SessionID()+".1") ||
 		!strings.Contains(queued, `--artifacts '[{"text":"hi"}]'`) {

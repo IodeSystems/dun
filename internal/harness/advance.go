@@ -3,7 +3,6 @@ package harness
 import (
 	"context"
 	"fmt"
-	"strconv"
 	"strings"
 
 	"github.com/iodesystems/agentkit/taskgraph"
@@ -265,11 +264,8 @@ func (r *Harness) waiting(pl *taskgraph.Graph, stuck string) bool {
 		if s.Status != taskgraph.Doing {
 			continue
 		}
-		r.control.mu.Lock()
-		num, ok := r.control.steps[s.ID]
-		r.control.mu.Unlock()
-		if ok && r.stepHasChild(s.ID) {
-			busy = append(busy, [2]string{s.ID, strconv.Itoa(num)})
+		if k := r.kidOn(s.ID); k != nil {
+			busy = append(busy, [2]string{s.ID, k.name})
 		}
 	}
 	var text string
@@ -298,10 +294,8 @@ func (r *Harness) stuckText(pl *taskgraph.Graph) string {
 	var lines []string
 	for _, s := range planfile.StuckSteps(pl) {
 		who := ""
-		if s.Doing && r.stepHasChild(s.ID) {
-			r.control.mu.Lock()
-			who = fmt.Sprintf("child %d", r.control.steps[s.ID])
-			r.control.mu.Unlock()
+		if k := r.kidOn(s.ID); s.Doing && k != nil {
+			who = "child " + k.name
 		}
 		lines = append(lines, s.Line(who))
 	}

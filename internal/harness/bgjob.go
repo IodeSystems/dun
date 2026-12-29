@@ -1129,7 +1129,9 @@ type JobInfo struct {
 	// (internal/procstat); 0 unknown.
 	PGID int `json:"pgid,omitempty"`
 	// Agent is the child whose job it is, in AgentJobs; 0 in Jobs (the
-	// session's own). Step is the plan step that child works, "" none.
+	// session's own). Step is the plan step that child works: "" since 6d
+	// (an in-process child works no step), kept on the wire for older
+	// readers until 6g.
 	Agent int    `json:"agent,omitempty"`
 	Step  string `json:"step,omitempty"`
 }

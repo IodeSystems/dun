@@ -96,8 +96,8 @@ func TestMsg_Refusals(t *testing.T) {
 }
 
 // agent tell's old cases, through the one route: the parent to its
-// in-process child (a step's; a brief's is a session of its own since
-// 6c), the child to its parent; each send is the
+// in-process child (a discussion's, an artifact chat's; a step's and a
+// brief's are sessions of their own since 6c, 6d), the child to its parent; each send is the
 // link's, and the receiver's notice names the sender and the reply.
 func TestMsg_ParentAndChildThroughTheOneRoute(t *testing.T) {
 	parallel(t)
@@ -105,14 +105,7 @@ func TestMsg_ParentAndChildThroughTheOneRoute(t *testing.T) {
 	h, _ := harness(t, withLoop(l))
 	bindLoop(l, h)
 	run := h.cfg.Client.(*scriptRunner)
-	addSteps(t, h, "Fix the flaky parse test.")
-	if out, msg := ctlCall(t, h, h.control.token, "agent.run", map[string]any{"step": "1"}); msg != "" {
-		t.Fatalf("run: %q %q", out, msg)
-	}
-	sa := h.agentByID(1)
-	if sa == nil {
-		t.Fatal("no child 1")
-	}
+	sa := inKid(t, h, "Fix the flaky parse test.")
 	waitIdle(t, sa)
 	child := sa.address()
 	if child != h.SessionID()+".1" {
@@ -142,7 +135,7 @@ func TestMsg_ParentAndChildThroughTheOneRoute(t *testing.T) {
 	}
 	var q queued
 	wait(t, "the parent is told", func() bool { var ok bool; q, ok = inboxNotice(h); return ok })
-	for _, want := range []string{"[dun] Step 1: child 1 (" + child + ") says:\nthe build is red on main", `Reply: dunctl msg ` + child + ` "…"`} {
+	for _, want := range []string{"[dun] Child 1 (" + child + ") says:\nthe build is red on main", `Reply: dunctl msg ` + child + ` "…"`} {
 		if !strings.Contains(q.text, want) {
 			t.Errorf("the parent's notice lacks %q:\n%s", want, q.text)
 		}
@@ -164,11 +157,7 @@ func TestMsg_AnotherAgentToAChildTellsItsParent(t *testing.T) {
 	parallel(t)
 	h, _ := harness(t)
 	run := h.cfg.Client.(*scriptRunner)
-	addSteps(t, h, "Watch the deploy.")
-	if _, msg := ctlCall(t, h, h.control.token, "agent.run", map[string]any{"step": "1"}); msg != "" {
-		t.Fatal(msg)
-	}
-	waitIdle(t, h.agentByID(1))
+	waitIdle(t, inKid(t, h, "Watch the deploy."))
 	if out := h.AgentPeerMessage(1, "20261228-101010", "work:101010", "is the deploy done?"); !strings.HasPrefix(out, "Told agent #1") && !strings.HasPrefix(out, "Queued for agent #1") {
 		t.Fatalf("told: %q", out)
 	}

@@ -3,7 +3,6 @@ package harness
 import (
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	"github.com/iodesystems/dun/internal/dunconfig"
@@ -55,44 +54,17 @@ func TestNudgeAt_ReadsConfigLive(t *testing.T) {
 	}
 }
 
-// agents.max raised in the file is read at the queue's next event (a
-// spawn), not on a timer: the queued spawn starts then, and the new one
-// queues behind; lowered, the running sub-agents go on and a new spawn
-// queues.
+// agents.max follows config.json as it changes: raised, a go starts more;
+// lowered, fewer.
 func TestAgentsMax_FileChangeAppliesLive(t *testing.T) {
 	parallel(t)
 	live, write := liveConfig(t, `{"nudges":{"agents":{"max":2}}}`)
-	g := newGate()
-	h, _ := harness(t, func(c *Config) {
-		c.Client, c.NoPlanAdvance, c.Live = g, true, live
-	})
-	addSteps(t, h, "a", "b", "c", "d")
-	for _, id := range []string{"1", "2", "3"} {
-		ctlCall(t, h, h.control.token, "agent.run", map[string]any{"step": id})
-	}
-	if !h.spawnQueuedFor("3") {
-		t.Fatal("step 3 not queued at agents.max 2")
+	h, _ := harness(t, func(c *Config) { c.Client, c.NoPlanAdvance, c.Live = newGate(), true, live })
+	if n := h.agentsMax(); n != 2 {
+		t.Fatalf("agents.max %d, want 2", n)
 	}
 	write(`{"nudges":{"agents":{"max":3}}}`)
-	// The next event: a spawn. Step 3 starts from the queue; step 4 queues.
-	if out, msg := ctlCall(t, h, h.control.token, "agent.run", map[string]any{"step": "4"}); msg != "" || !strings.Contains(out, "queued:") {
-		t.Fatalf("fourth after the raise: %q %q", out, msg)
-	}
-	waitUntil(t, "the queued start after the raise", func() bool {
-		return strings.Contains(queuedText(h), "[agents] the queued sub-agent on step 3 started")
-	})
-	if n := len(h.agentList()); n != 3 {
-		t.Fatalf("%d children, want 3", n)
-	}
-	write(`{"nudges":{"agents":{"max":2}}}`) // lowered under the 3 running
-	if !h.spawnQueuedFor("4") {
-		t.Fatal("step 4 started at the lowered limit")
-	}
-	if got := h.runningAgents(); got != 3 {
-		t.Fatalf("%d running after the lower, want the 3 to go on", got)
-	}
-	g.open(3) // the three finish; one slot frees under 2: step 4 starts
-	waitUntil(t, "the queued start after the running finish", func() bool {
-		return strings.Contains(queuedText(h), "[agents] the queued sub-agent on step 4 started")
-	})
+	waitUntil(t, "the raise", func() bool { return h.agentsMax() == 3 })
+	write(`{"nudges":{"agents":{"max":1}}}`)
+	waitUntil(t, "the lower", func() bool { return h.agentsMax() == 1 })
 }

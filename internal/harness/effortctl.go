@@ -32,12 +32,6 @@ const stepUpAfter = 2
 // step that no child works).
 func (h *Harness) step() (id, effort string) {
 	pl := h.currentPlan()
-	if h.cfg.Step != "" {
-		// A child: the effort its spawn named (the call's, or the step's
-		// decimal), not the step's word, which picked its tier and leaves
-		// the tier's default effort (tier.go).
-		return h.cfg.Step, h.cfg.SpawnEffort
-	}
 	if s := h.ownStep(pl); s != nil {
 		return s.ID, s.Effort
 	}

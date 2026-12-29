@@ -28,9 +28,6 @@ func (h *Harness) childTarget() (who, answer string, ok bool) {
 	if !h.isChild() || h.self == nil {
 		return "", "", false
 	}
-	if h.cfg.Step != "" {
-		return fmt.Sprintf("step %s: child %d", h.cfg.Step, h.self.num), "dunctl msg " + h.self.address(), true
-	}
 	who = fmt.Sprintf("child %d", h.self.num)
 	if key, _ := h.self.discussState(); key != "" {
 		who = "the discussion of " + key + ", child " + fmt.Sprint(h.self.num)

@@ -17,8 +17,6 @@ type Waits struct {
 	// StillEvery is how often a start in flight says it is still at it
 	// (stillEvery).
 	StillEvery time.Duration
-	// IdleOpen replaces agents.idle_open (idleOpenAfter).
-	IdleOpen time.Duration
 	// ChildJobPoll is how often a child waiting on its jobs looks at them
 	// (childJobPoll).
 	ChildJobPoll time.Duration

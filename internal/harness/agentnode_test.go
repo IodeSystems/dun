@@ -1,8 +1,7 @@
 package harness
 
 import (
-	"os"
-	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -37,13 +36,12 @@ func TestAgentNode_NoAgentFieldMainDispatchUnchanged(t *testing.T) {
 	}
 }
 
-// An agent: sub step: the child's first message is the step's brief — the
-// step's title, details and done_when per DUN_SUB_CONTEXT. There is no
-// prompt argument: an unknown one in the call is ignored, not briefed.
+// An agent: sub step: the child's brief is the step's — its title,
+// details and done_when per DUN_SUB_CONTEXT — sent to dund in the spawn.
+// There is no prompt argument: an unknown one in the call is ignored.
 func TestAgentNode_SubStepSpawnsWithStepBrief(t *testing.T) {
 	parallel(t)
-	h, _ := harness(t)
-	run := h.cfg.Client.(*scriptRunner)
+	h, _, link := stepHarness(t)
 	if _, msg := planDo(t, h, "plan.add", map[string]any{
 		"title": "Write the parser", "done_when": "parser tests pass",
 		"body": "Parse the tokens into an AST.", "agent": "sub",
@@ -55,38 +53,25 @@ func TestAgentNode_SubStepSpawnsWithStepBrief(t *testing.T) {
 	}); msg != "" {
 		t.Fatal(msg)
 	}
-	sa := h.agentByID(1)
-	if sa == nil {
-		t.Fatal("no child on the sub step")
+	sp := link.got()
+	if len(sp) != 1 || sp[0].Step != h.SessionID()+"#1" {
+		t.Fatalf("spawns: %+v", sp)
 	}
-	if sa.step != "1" {
-		t.Errorf("the child's step: %q, want 1", sa.step)
-	}
-	waitIdle(t, sa)
 	for _, want := range []string{"Work step 1 of your parent's plan", "Write the parser", "parser tests pass", "Parse the tokens into an AST."} {
-		if !strings.Contains(sa.prompt, want) {
-			t.Errorf("the brief lacks %q:\n%s", want, sa.prompt)
+		if !strings.Contains(sp[0].Brief, want) {
+			t.Errorf("the brief lacks %q:\n%s", want, sp[0].Brief)
 		}
 	}
-	if strings.Contains(sa.prompt, "IGNORE THE STEP") {
-		t.Errorf("the brief took the prompt argument:\n%s", sa.prompt)
-	}
-	// The brief is the child's first message, not only its record.
-	if got := llmText(run.lastSent()); !strings.Contains(got, "Work step 1 of your parent's plan") {
-		t.Errorf("the child's first message is not the step's brief:\n%s", got)
+	if strings.Contains(sp[0].Brief, "IGNORE THE STEP") {
+		t.Errorf("the brief took the prompt argument:\n%s", sp[0].Brief)
 	}
 }
 
-// A step with effort: high: the child runs on the high tier at the high
-// effort level — what its requests carry, and what the spawn says.
+// A step with effort: high: the spawn asks dund for the high tier's model
+// at the high effort level, and the answer says so.
 func TestAgentNode_EffortFieldSetsChildLevel(t *testing.T) {
 	parallel(t)
-	h, _ := harness(t, func(c *Config) {
-		c.Tiers = tierSet()
-		c.ClientFor = func(provider, model string) (ChildClient, error) {
-			return ChildClient{Runner: &scriptRunner{rounds: []roundFn{textRound("done")}}, Endpoint: Endpoint{URL: "http://x.test/v1", Model: model}}, nil
-		}
-	})
+	h, _, link := stepHarness(t, func(c *Config) { c.Tiers = tierSet() })
 	if _, msg := planDo(t, h, "plan.add",
 		map[string]any{"title": "design the wire format", "effort": "high", "agent": "sub", "done_when": "ok"}); msg != "" {
 		t.Fatal(msg)
@@ -98,35 +83,16 @@ func TestAgentNode_EffortFieldSetsChildLevel(t *testing.T) {
 	if !strings.Contains(out, "at effort "+EffortHigh) {
 		t.Errorf("the spawn did not say the child runs at effort %s: %q", EffortHigh, out)
 	}
-	sa := h.agentByID(1)
-	if sa == nil {
-		t.Fatal("no child on the sub step")
-	}
-	waitIdle(t, sa)
-	if sa.tier != TierHigh {
-		t.Errorf("the child's tier: %q, want %q", sa.tier, TierHigh)
-	}
-	if sa.model != "big-think" {
-		t.Errorf("the child's model: %q, want big-think (the high tier's)", sa.model)
-	}
-	if sa.effective != EffortHigh {
-		t.Errorf("the child's effective effort: %q (why %q), want %q", sa.effective, sa.effortWhy, EffortHigh)
+	if sp := link.got(); len(sp) != 1 || sp[0].Model != "big-think" || sp[0].Effort != EffortHigh {
+		t.Errorf("the spawn: %+v", sp)
 	}
 }
 
-// A step with isolation: worktree: the child works in its own git worktree
-// of the workspace repository, told so, for the step's duration; the main
-// tree is untouched.
+// A step with isolation: worktree: dund starts the child in its own git
+// worktree (--worktree).
 func TestAgentNode_IsolationWorktreeFromStepField(t *testing.T) {
 	parallel(t)
-	h, ws := harness(t)
-	run := h.cfg.Client.(*scriptRunner)
-	gitT(t, ws, "init", "-q", "-b", "main")
-	if err := os.WriteFile(filepath.Join(ws, "a.txt"), []byte("a\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	gitT(t, ws, "add", ".")
-	gitT(t, ws, "commit", "-qm", "base")
+	h, _, link := stepHarness(t)
 	if _, msg := planDo(t, h, "plan.add",
 		map[string]any{"title": "edit a.txt", "isolation": "worktree", "agent": "sub", "done_when": "ok"}); msg != "" {
 		t.Fatal(msg)
@@ -134,86 +100,38 @@ func TestAgentNode_IsolationWorktreeFromStepField(t *testing.T) {
 	if _, msg := ctlCall(t, h, h.control.token, "agent.run", map[string]any{"step": "1"}); msg != "" {
 		t.Fatal(msg)
 	}
-	sa := h.agentByID(1)
-	if sa == nil {
-		t.Fatal("no child on the sub step")
-	}
-	waitIdle(t, sa)
-	if sa.iso.Path == "" || sa.iso.Path == ws || sa.h.cfg.Workspace != sa.iso.Path {
-		t.Fatalf("the child did not get its own worktree: iso %+v, child workspace %q", sa.iso, sa.h.cfg.Workspace)
-	}
-	if hs, ok := sa.h.cfg.Exec.(*HostShell); !ok || hs.Dir != sa.iso.Path {
-		t.Errorf("the child's shell does not run in its worktree: %#v", sa.h.cfg.Exec)
-	}
-	if got := llmText(run.lastSent()); !strings.Contains(got, "[isolation] You work in your own git worktree") {
-		t.Errorf("the child was not told it is in a worktree:\n%s", got)
-	}
-	if b, _ := os.ReadFile(filepath.Join(ws, "a.txt")); string(b) != "a\n" {
-		t.Errorf("the main tree changed under the child: %q", b)
+	if sp := link.got(); len(sp) != 1 || !slices.Contains(sp[0].Args, "--worktree") {
+		t.Errorf("the spawn: %+v", sp)
 	}
 }
 
-// TestAgentNode_AdHocFallbackStillAvailable: ad-hoc work — a step that was
-// not in the plan when the session began — is still started by dunctl agent
-// run, the fallback path, and telling, resuming and dismissing its child
-// work on the same step: no new step appears between them. An id nothing
-// is on gets the refusals it always did.
+// Ad-hoc work — a step that was not in the plan when the session began —
+// is started by dunctl agent run; stopping and running it again works on
+// the same step: no new step appears. An id nothing is on gets the
+// refusals it always did.
 func TestAgentNode_AdHocFallbackStillAvailable(t *testing.T) {
 	parallel(t)
-	link := &fakePeers{}
-	h, _ := harness(t, func(c *Config) { c.Peers = link })
-	link.loop = h
-	run := h.cfg.Client.(*scriptRunner)
-
-	// Ad-hoc work: a step added outside the plan the session started with.
+	h, _, link := stepHarness(t)
 	if _, msg := planDo(t, h, "plan.add",
 		map[string]any{"title": "fix the flaky test", "agent": "sub", "done_when": "green"}); msg != "" {
 		t.Fatal(msg)
 	}
-	// The fallback path: dunctl agent run is still how it is started.
 	if _, msg := ctlCall(t, h, h.control.token, "agent.run", map[string]any{"step": "1"}); msg != "" {
-		t.Fatalf("dunctl agent run is no longer available: %s", msg)
+		t.Fatalf("dunctl agent run: %s", msg)
 	}
-	sa := h.agentByID(1)
-	if sa == nil {
-		t.Fatal("no child spawned on the ad-hoc step")
-	}
-	waitIdle(t, sa)
-
-	// Told on the step it already works: the message reaches the child, and
-	// no new step appears.
-	out, msg := ctlCall(t, h, h.control.token, "msg",
-		map[string]any{"to": sa.address(), "message": "start with the retry logic"})
-	if msg != "" || !strings.Contains(out, "Sent to "+sa.address()) {
-		t.Fatalf("tell: out %q, err %q", out, msg)
-	}
-	wait(t, "the tell reaches the child", func() bool {
-		return strings.Contains(llmText(run.lastSent()), "start with the retry logic")
-	})
-
-	// Dismissed on the same step: the child goes, the step stays.
-	out, msg = ctlCall(t, h, h.control.token, "agent.stop", map[string]any{"step": "1"})
-	if msg != "" || !strings.Contains(out, "Dismissed agent #1") || !strings.Contains(out, "Step 1 stays as it is.") {
+	out, msg := ctlCall(t, h, h.control.token, "agent.stop", map[string]any{"step": "1"})
+	if msg != "" || !strings.Contains(out, "Step 1 stays as it is.") {
 		t.Fatalf("stop: out %q, err %q", out, msg)
 	}
-
-	// Resumed: the same step starts the child again — still no new step.
 	if _, msg := ctlCall(t, h, h.control.token, "agent.run", map[string]any{"step": "1"}); msg != "" {
-		t.Fatalf("the step cannot be run again after a dismissal: %s", msg)
+		t.Fatalf("the step cannot be run again after a stop: %s", msg)
 	}
-	sa2 := h.agentByID(2)
-	if sa2 == nil || sa2.step != "1" {
-		t.Fatalf("no new child on step 1 after the dismissal: %+v", sa2)
+	if k := h.kidOn("1"); k == nil || k.id != "kid2" || len(link.got()) != 2 {
+		t.Fatalf("no new child on step 1 after the stop: %+v", k)
 	}
 	if n := len(h.currentPlan().Nodes); n != 1 {
 		t.Errorf("the operations added steps: the plan now has %d nodes", n)
 	}
-	waitIdle(t, sa2)
-	if _, msg := ctlCall(t, h, h.control.token, "agent.stop", map[string]any{"step": "1"}); msg != "" {
-		t.Fatalf("the resumed child cannot be dismissed: %s", msg)
-	}
-
-	// An id nothing is on: the refusals are the ones from before.
 	if _, msg := ctlCall(t, h, h.control.token, "agent.run", map[string]any{"step": "99"}); !strings.Contains(msg, "no step 99: dunctl plan show lists them") {
 		t.Errorf("agent.run on an unknown id: %q", msg)
 	}

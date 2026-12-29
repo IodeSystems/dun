@@ -6,7 +6,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/iodesystems/agentkit/taskgraph"
 	"github.com/iodesystems/dun/internal/heartbeat"
 	"github.com/iodesystems/dun/internal/textfmt"
 	"github.com/iodesystems/dun/proto"
@@ -24,15 +23,9 @@ import (
 //     It settles idle only when every job it runs looks hung (the
 //     heartbeat's /proc verdict) or is blocked on stdin, and its report
 //     names those jobs.
-//   - A sub-agent idle with its step still [>] and its own: after
-//     agents.idle_open seconds (default 120) it is nudged once; idle again
-//     with the step still open, the parent is woken once.
 //   - A stopped child's jobs are killed, and the stop's answer names them.
 
-const (
-	defaultHeartbeatMin = 5
-	defaultIdleOpenSecs = 120
-)
+const defaultHeartbeatMin = 5
 
 // jobHeartbeat is a new job's reminder interval (jobs.heartbeat).
 func (h *Harness) jobHeartbeat() time.Duration {
@@ -42,15 +35,6 @@ func (h *Harness) jobHeartbeat() time.Duration {
 // agentHeartbeat is a child's reminder interval (agents.heartbeat).
 func (h *Harness) agentHeartbeat() time.Duration {
 	return time.Duration(h.nudgeKnob(nudgeAgents, "heartbeat")) * time.Minute
-}
-
-// idleOpenAfter is how long a sub-agent is idle with its step open before
-// the monitor acts (agents.idle_open); 0 is off.
-func (h *Harness) idleOpenAfter() time.Duration {
-	if d := h.cfg.Waits.IdleOpen; d > 0 {
-		return d
-	}
-	return time.Duration(h.nudgeKnob(nudgeAgents, "idle_open")) * time.Second
 }
 
 // childJobPoll is how often a child waiting on its jobs looks at them again
@@ -209,109 +193,6 @@ func (h *Harness) killJobsOnQuit() string {
 		return ""
 	}
 	return " Its background jobs were killed with it:\n" + h.KillAllJobs("parent")
-}
-
-// The idle-open-step monitor. phase counts what it did in this idle
-// episode: 0 nothing, 1 nudged the child, 2 woke the parent (and stops).
-// An episode ends when the child is told something by anyone else.
-
-// idleOpenArm starts the monitor's clock for a sub-agent that just
-// settled idle. It does nothing once the parent was woken this episode.
-func (s *subAgent) idleOpenArm() {
-	if s.step == "" || s.parent == nil {
-		return
-	}
-	d := s.parent.root().idleOpenAfter()
-	if d <= 0 {
-		return
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.idlePhase >= 2 || s.closed {
-		return
-	}
-	if s.idleTimer != nil {
-		s.idleTimer.Stop()
-	}
-	s.idleTimer = time.AfterFunc(d, s.idleOpenFire)
-}
-
-// idleOpenStop stops the monitor's clock (a run started, the child went).
-func (s *subAgent) idleOpenStopLocked() {
-	if s.idleTimer != nil {
-		s.idleTimer.Stop()
-		s.idleTimer = nil
-	}
-}
-
-// idleOpenReset ends an idle episode: a tell from anyone but the monitor.
-func (s *subAgent) idleOpenResetLocked() {
-	if s.idleNudging {
-		s.idleNudging = false
-		return
-	}
-	s.idlePhase = 0
-}
-
-// stepOpen reports whether the child's step is still [>] with it as owner.
-func (s *subAgent) stepOpen() bool {
-	r := s.parent.root()
-	r.control.mu.Lock()
-	num, ok := r.control.steps[s.step]
-	r.control.mu.Unlock()
-	if !ok || num != s.num {
-		return false
-	}
-	pl := r.currentPlan()
-	if pl == nil {
-		return false
-	}
-	n := pl.Get(s.step)
-	return n != nil && n.Status == taskgraph.Doing && n.Owner == childOwner(s.num)
-}
-
-// idleOpenFire is the clock's end: the child is nudged, or the parent woken.
-func (s *subAgent) idleOpenFire() {
-	defer RecoverSide("idle_open")
-	state, _, _, _ := s.snapshot()
-	if state != agentIdle || !s.stepOpen() {
-		return
-	}
-	r := s.parent.root()
-	r.control.mu.Lock()
-	joining := r.control.joining
-	r.control.mu.Unlock()
-	if joining > 0 { // a join's notice is still to come: look again later
-		s.idleOpenArm()
-		return
-	}
-	s.mu.Lock()
-	asked := !s.askedAt.IsZero() && !s.askedAt.Before(s.started)
-	phase := s.idlePhase
-	if phase == 0 && asked {
-		phase = 1 // it waits on the parent's answer: nothing to nudge it about
-	}
-	s.idlePhase = phase + 1
-	s.idleTimer = nil
-	if phase == 0 {
-		s.idleNudging = true
-	}
-	s.mu.Unlock()
-	step := s.step
-	if phase == 0 {
-		s.tell(fmt.Sprintf("[plan] Your step %s is still open ([>], owner child %d) and you are idle. "+
-			"If it is finished, end your turn with your report; if it is not, finish it, "+
-			"or end your turn saying what blocks it.", step, s.num))
-		return
-	}
-	what := "is idle"
-	if asked {
-		what = "is waiting on your answer to its question"
-	}
-	s.parent.notifyAndWake(fmt.Sprintf("[agents] step %s: child %d %s, and the step is still open ([>], owner child %d). "+
-		"Close it if the report covers it ([x] with account: on step %s in $DUN_PLAN), "+
-		"give the child more (dunctl msg %s \"…\"), take it over, or end the child (dunctl agent stop %s).",
-		step, s.num, what, s.num, step, s.address(), step))
 }
 
 // agentStateWaitingJob is AgentInfo.State for a running child with no turn

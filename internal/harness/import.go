@@ -246,33 +246,8 @@ func (c *costSum) value() (*float64, string) {
 func (h *Harness) PlanResult(reason string) PlanResult {
 	r := h.root()
 	pl := r.currentPlan()
-	// A child still alive: its latest measures.
-	r.control.mu.Lock()
-	type live struct {
-		run *stepRun
-		num int
-	}
-	var lives []live
-	for _, s := range r.control.stats {
-		for _, run := range s.runs {
-			lives = append(lives, live{run, run.Child})
-		}
-	}
-	r.control.mu.Unlock()
-	for _, l := range lives {
-		if sa := r.agentByID(l.num); sa != nil {
-			sa.track.mu.Lock()
-			u, rounds, reads, rereads := sa.track.usage, sa.track.rounds, sa.track.reads, sa.track.rereads
-			cost := sa.track.stepCost()
-			sa.track.mu.Unlock()
-			r.control.mu.Lock()
-			if rounds >= l.run.Rounds {
-				l.run.Tokens, l.run.Rounds, l.run.Reads, l.run.Rereads = tokensOf(u), rounds, reads, rereads
-				l.run.setCost(cost)
-			}
-			r.control.mu.Unlock()
-		}
-	}
+	// A child still running has its measures as of its last report (6d:
+	// they arrive with its report; stepchild.go).
 	r.control.mu.Lock()
 	defer r.control.mu.Unlock()
 	out := PlanResult{Version: 1, Reason: reason, WrittenAt: time.Now().UTC(), Session: r.SessionID(), Plan: r.control.importPath,

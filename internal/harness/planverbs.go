@@ -144,15 +144,9 @@ func (e *engineHost) ReopenBlocked(id string) error {
 	return fmt.Errorf("step %s is blocked: dunctl agent run --step %s gives it to a sub-agent again", id, id)
 }
 
-// ReopenStop stops the step's child, if one works it.
-func (e *engineHost) ReopenStop(id string) {
-	if e.h.stepHasChild(id) {
-		if sa, err := e.h.agentOn(id); err == nil {
-			sa.quit()
-		}
-		e.h.stepEnded(id)
-	}
-}
+// ReopenStop stops the step's child, if one works it: its owner line goes,
+// and dund stops it (stepchild.go).
+func (e *engineHost) ReopenStop(id string) { e.h.stepEnded(id) }
 
 func (e *engineHost) ReopenCapped(id, why string) string {
 	e.h.stepNote(PlanStepNote{Kind: stepBlocked, Step: id, Reason: why})

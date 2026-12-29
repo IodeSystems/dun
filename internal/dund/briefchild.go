@@ -1,6 +1,7 @@
 package dund
 
 import (
+	"errors"
 	"fmt"
 	"log"
 	"os"
@@ -31,6 +32,12 @@ import (
 //   - The queue does not hold it by the folder lock (OwnerNow.Beside): it
 //     works beside its spawner, as an in-process child did. agents.max
 //     caps one spawner's children running at once.
+//
+// A step's child (6d; docs/sessions.md "Plan hand-off and conductor") is a
+// brief's child with Step set: the spawner's step it works, `S#N`. Its
+// engine counts its run (--step-of; proto.StepRun on its Done), its
+// settle report carries the run (proto.StepReport), and it is stopped when
+// its step leaves it, read from its spawner's plan event (stepChildSync).
 
 // childRec is a brief's child's start settings, kept in the registry
 // (record.Child): flags at each start (flags). Nil: not a brief's child.
@@ -42,6 +49,13 @@ type childRec struct {
 	// Rules: "workspace" loads its folder's rules files; "" leaves them
 	// out (its brief names them).
 	Rules string `json:"rules,omitempty"`
+	// Step is the spawner's step it works, `S#N` (6d): "" a brief's child.
+	// Owned: its spawner's plan has named it the step's owner ("child
+	// <id>"); from then on an owner line that does not name it stops it.
+	// Ended: dund stopped it because its step left it (stepChildSync).
+	Step  string `json:"step,omitempty"`
+	Owned bool   `json:"owned,omitempty"`
+	Ended bool   `json:"ended,omitempty"`
 }
 
 // flags are c's engine flags.
@@ -59,7 +73,29 @@ func (c *childRec) flags() []string {
 	if c.Rules != "workspace" {
 		out = append(out, "--workspace-rules=off")
 	}
+	if c.Step != "" {
+		out = append(out, "--step-of", c.Step)
+	}
 	return out
+}
+
+// stepOfSpawner checks a step's child's spawn: Step names a step of the
+// spawner's own plan (one dot: a session gives only its own steps), and
+// the child has a brief.
+func stepOfSpawner(spawner string, req *proto.PlanSpawnReq) error {
+	if strings.TrimSpace(req.Step) == "" {
+		return nil
+	}
+	a, err := proto.ParseAddress(req.Step)
+	switch {
+	case err != nil:
+		return fmt.Errorf("plan_spawn: step %q: %w", req.Step, err)
+	case a.Step == "" || a.PlanID() != spawner:
+		return fmt.Errorf("plan_spawn: step %q: a step's child works a step of its spawner's plan (%s#<step>)", req.Step, spawner)
+	case strings.TrimSpace(req.Brief) == "":
+		return errors.New("plan_spawn: a step's child needs its brief")
+	}
+	return nil
 }
 
 // briefChild: ses is a brief's child. Takes actMu.
@@ -97,24 +133,92 @@ func (ses *session) noteReply(m *proto.Message) {
 // spawner, off the event reader. An interrupted turn is no report: the
 // person (or its spawner) stopped it, and says what next. actMu held.
 func (ses *session) noteSettle(d *proto.Done) {
-	if ses.child == nil || ses.spawnedBy == "" || ses.spawnedBy == plansvc.Person || d.Reason == "interrupted" {
+	if ses.child == nil || ses.child.Ended || ses.spawnedBy == "" || ses.spawnedBy == plansvc.Person || d.Reason == "interrupted" {
 		return
 	}
 	reply, to := ses.lastReply, ses.spawnedBy
 	ses.lastReply = ""
-	ses.svc.bg.Go(func() { ses.svc.settleReport(ses, to, reply) })
+	var rep *proto.StepReport
+	if a, err := proto.ParseAddress(ses.child.Step); err == nil && a.Step != "" {
+		rep = &proto.StepReport{Step: a.Step, Reply: strings.TrimSpace(reply), Run: d.Step}
+	}
+	ses.svc.bg.Go(func() { ses.svc.settleReport(ses, to, reply, rep) })
 }
 
 // settleReport sends a brief's child's last reply to its spawner by the
-// one message verb, waking it.
-func (s *Service) settleReport(ses *session, to, reply string) {
+// one message verb, waking it; a step's child's carries its run (rep).
+func (s *Service) settleReport(ses *session, to, reply string, rep *proto.StepReport) {
 	name := nameOr(s.sessionNames(ses.owner)[ses.id], ses.id)
 	if strings.TrimSpace(reply) == "" {
 		reply = "(no reply)"
 	}
-	if _, err := s.PeerSend(ses.owner, ses.id, to, settleText(name, reply), true); err != nil {
+	m := message{from: ses.id, fromName: name, src: ses, to: to, text: settleText(name, reply), wake: true, step: rep}
+	if _, err := s.deliver(ses.owner, m); err != nil {
 		log.Printf("dund: %s's report to %s: %v", ses.id, to, err)
 	}
+}
+
+// stepChildSync stops each step's child of spawner whose step has left
+// it, read from the spawner's plan event (rows): the step is done,
+// dropped or gone, or its owner line, which named the child, names it no
+// more (the spawner stopped it, sent the step back, or gave it to
+// another). Off the event reader. A stopped child keeps its transcript and
+// row; its queued commands are dropped, so no slot starts it again.
+func (s *Service) stepChildSync(spawner string, rows []proto.PlanNode) {
+	byID := make(map[string]proto.PlanNode, len(rows))
+	for _, r := range rows {
+		byID[r.ID] = r
+	}
+	changed := false
+	for _, c := range s.children(spawner) {
+		c.actMu.Lock()
+		rec := c.child
+		var step string
+		if rec != nil && !rec.Ended {
+			if a, err := proto.ParseAddress(rec.Step); err == nil && a.PlanID() == spawner {
+				step = a.Step
+			}
+		}
+		why := ""
+		if step != "" {
+			r, ok := byID[step]
+			mine := r.Owner == "child "+c.id
+			switch {
+			case !ok:
+				why = "its step " + step + " is gone from the plan"
+			case r.Status == "done" || r.Status == "dropped":
+				why = "its step " + step + " is " + r.Status
+			case mine && !rec.Owned:
+				rec.Owned, changed = true, true
+			case !mine && rec.Owned:
+				why = "its step " + step + " is no longer its (owner: " + nameOr(r.Owner, "none") + ")"
+			}
+			if why != "" {
+				rec.Ended, changed = true, true
+			}
+		}
+		c.actMu.Unlock()
+		if why == "" {
+			continue
+		}
+		s.stopStepChild(c, why)
+	}
+	if changed {
+		if err := s.saveRegistry(); err != nil {
+			log.Printf("dund: registry: %v", err)
+		}
+	}
+}
+
+// stopStepChild stops c, a step's child whose step left it: its queued
+// commands go, it leaves the queue, and a running engine is stopped.
+func (s *Service) stopStepChild(c *session, why string) {
+	c.actMu.Lock()
+	c.queued = nil
+	c.actMu.Unlock()
+	s.plans.Forget(c.id)
+	c.log.Append(proto.NewEvent(&proto.EngineState{State: "stopping", Reason: "stopped by dund: " + why}))
+	c.stop()
 }
 
 // settleText is a child's report as its spawner reads it.

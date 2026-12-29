@@ -18,11 +18,13 @@ import (
 // (saveAs) puts them in control.tells; they are sent once the root's
 // control.mu is let go (sendTells).
 
-// tell is a notice for the child num, the main session (num 0), or a
-// delegated step's owner session (owner).
+// tell is a notice for the in-process child num, the main session (num
+// 0), a delegated step's owner session (owner), or a step's spawned child
+// (kid, its session id: by the one message verb, while it runs).
 type tell struct {
 	num   int
 	owner string
+	kid   string
 	n     plansvc.Notice
 }
 
@@ -58,7 +60,11 @@ func (r *Harness) queueTells(stored, g *taskgraph.Graph, skip string) {
 			n.Body = append(n.Body, "This is the contract of the step handed to you: work to it (your step "+plansvc.DelegatedStep+", your plan's root).")
 			r.control.tells = append(r.control.tells, tell{owner: strings.TrimPrefix(n.To, plansvc.ToOwner), n: n})
 		default:
-			if num, ok := ownerNum(n.To); ok {
+			if id, ok := ownerChild(n.To); ok {
+				if k := r.control.steps[n.Step]; k != nil && k.id == id && k.running {
+					r.control.tells = append(r.control.tells, tell{kid: id, n: n})
+				}
+			} else if num, ok := ownerNum(n.To); ok {
 				r.control.tells = append(r.control.tells, tell{num: num, n: n})
 			}
 		}
@@ -86,13 +92,14 @@ func (r *Harness) sendTells() {
 	r.control.mu.Unlock()
 	for _, t := range ts {
 		switch {
-		case t.owner != "":
+		case t.owner != "" || t.kid != "":
+			to := t.owner + t.kid
 			if r.cfg.Peers == nil {
 				continue
 			}
 			ctx, cancel := context.WithTimeout(context.Background(), refsTimeout)
-			if _, err := r.cfg.Peers.Send(ctx, 0, t.owner, t.n.Text(), t.n.Wake); err != nil {
-				r.AsideWith("[plan] the owner "+t.owner+" was not told of its step's change: "+err.Error(), AsideOpts{Key: "plan-owner-tell", Tag: "plan"})
+			if _, err := r.cfg.Peers.Send(ctx, 0, to, t.n.Text(), t.n.Wake); err != nil {
+				r.AsideWith("[plan] "+to+" was not told of its step's change: "+err.Error(), AsideOpts{Key: "plan-owner-tell", Tag: "plan"})
 			}
 			cancel()
 		case t.num == 0:

@@ -2,9 +2,9 @@ package harness
 
 import (
 	"context"
-	"strings"
 	"testing"
 
+	"github.com/iodesystems/agentkit/agent"
 	"github.com/iodesystems/agentkit/llm"
 )
 
@@ -20,24 +20,35 @@ func (r costRunner) ChatStream(_ context.Context, _ []llm.Message, _ []llm.ToolD
 }
 
 // A step's run records what it ran on and the cost the gateway reported:
-// in the result, the result's per-model totals and `dunctl agent ls`. A
-// gateway that reports none leaves the cost unknown, not $0.
+// the child's engine counts it (stepTrack, StepRun), its report carries it,
+// and the parent's result and per-model totals read it. A gateway that
+// reports none leaves the cost unknown, not $0.
 func Test_StepRunCost(t *testing.T) {
 	parallel(t)
 	for _, tc := range []struct {
 		name  string
 		cost  llm.Cost
-		line  string
 		known bool
 		want  float64
 	}{
-		{"reported", llm.Cost{Amount: 0.0123, Currency: llm.CurrencyUSD, Reported: true}, "$0.0123", true, 0.0123},
-		{"estimate", llm.Cost{Amount: 0.5, Currency: llm.CurrencyUSDEstimate, Reported: true}, "~$0.5000", true, 0.5},
-		{"unreported", llm.Cost{}, "cost unknown", false, 0},
+		{"reported", llm.Cost{Amount: 0.0123, Currency: llm.CurrencyUSD, Reported: true}, true, 0.0123},
+		{"estimate", llm.Cost{Amount: 0.5, Currency: llm.CurrencyUSDEstimate, Reported: true}, true, 0.5},
+		{"unreported", llm.Cost{}, false, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			h, _ := harness(t, func(c *Config) {
-				c.Client = costRunner{tc.cost}
+			// The child: --step-of makes its stepTrack; one round's usage and cost.
+			kid, _ := harness(t, func(c *Config) { c.StepOf = "20261228-100000#1"; c.NoPlanAdvance = true })
+			if kid.stepTrack == nil {
+				t.Fatal("--step-of made no stepTrack")
+			}
+			kid.stepTrack.noteUsage(agent.TokenUsage{Processed: 10, Generated: 2})
+			kid.stepTrack.noteCost(llm.Usage{PromptTokens: 10, CompletionTokens: 2, Cost: tc.cost})
+			run := kid.StepRun()
+			if run.Rounds != 1 || run.TokensIn != 10 || run.TokensOut != 2 || tc.known != (run.Cost != nil) {
+				t.Fatalf("the child's run: %+v", run)
+			}
+			// The parent: the report's run is the step's.
+			h, _, _ := stepHarness(t, func(c *Config) {
 				c.Endpoint.Model, c.Provider = "big-model", "gw"
 				c.NoPlanAdvance = true
 			})
@@ -47,27 +58,20 @@ func Test_StepRunCost(t *testing.T) {
 			if _, msg := ctlCall(t, h, h.control.token, "agent.run", map[string]any{"step": "1"}); msg != "" {
 				t.Fatal(msg)
 			}
-			waitUntil(t, "the child's run", func() bool {
-				res := h.PlanResult("command")
-				return len(res.Steps) == 1 && len(res.Steps[0].Runs) == 1 && res.Steps[0].Runs[0].Rounds > 0 && h.ChildrenRunning() == 0
-			})
+			reportStep(t, h, "1", "ok", run)
 			res := h.PlanResult("command")
-			run := res.Steps[0].Runs[0]
-			if run.Model != "big-model" || run.Provider != "gw" {
-				t.Errorf("run on: %q %q", run.Model, run.Provider)
+			r := res.Steps[0].Runs[0]
+			if r.Model != "big-model" || r.Provider != "gw" {
+				t.Errorf("run on: %q %q", r.Model, r.Provider)
 			}
-			if tc.known != (run.Cost != nil) || (tc.known && (*run.Cost != tc.want || run.CostCurrency != tc.cost.Currency)) {
-				t.Errorf("run cost: %v %q", run.Cost, run.CostCurrency)
+			if tc.known != (r.Cost != nil) || (tc.known && (*r.Cost != tc.want || r.CostCurrency != tc.cost.Currency)) {
+				t.Errorf("run cost: %v %q", r.Cost, r.CostCurrency)
 			}
 			if tc.known != (res.Totals.Cost != nil) || (!tc.known && res.Totals.CostUnknown != 1) {
 				t.Errorf("totals: %+v", res.Totals)
 			}
 			if bm := res.Totals.ByModel; len(bm) != 1 || bm[0].Model != "gw/big-model" || bm[0].Runs != 1 || bm[0].Tokens.In == 0 {
 				t.Errorf("by model: %+v", bm)
-			}
-			out, _ := ctlCall(t, h, h.control.token, "agent.ls", nil)
-			if !strings.Contains(out, " · big-model (gw) · "+tc.line+" · ") {
-				t.Errorf("agent ls: %q", out)
 			}
 		})
 	}

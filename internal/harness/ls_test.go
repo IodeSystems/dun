@@ -1,6 +1,7 @@
 package harness
 
 import (
+	"context"
 	"strings"
 	"testing"
 
@@ -69,14 +70,7 @@ func Test_BashLsMonitor(t *testing.T) {
 		}
 	}
 	// A child's token: its own jobs (none), not its parent's.
-	planDo(t, h, "plan.add", map[string]any{"title": "c", "agent": "sub", "done_when": "x"})
-	if _, msg := ctlCall(t, h, h.control.token, "agent.run", map[string]any{"step": "1"}); msg != "" {
-		t.Fatal(msg)
-	}
-	sa := h.agentByID(1)
-	sa.mu.Lock()
-	child := sa.h
-	sa.mu.Unlock()
+	child := spawnChild(t, h)
 	if out, _ := ctlCall(t, h, child.control.token, "bash.ls", nil); !strings.HasPrefix(out, "No background jobs") {
 		t.Errorf("child ls: %q", out)
 	}
@@ -125,21 +119,35 @@ func Test_BashKill(t *testing.T) {
 	}
 }
 
-// dunctl agent ls: parent only; a child that asked is waiting-on-ask until
-// told, then done.
+// dunctl agent ls: parent only. A step's child is a line from the step's
+// record (running until its report); an in-process child that asked is
+// waiting-on-ask until told, then done.
 func Test_AgentLs(t *testing.T) {
 	parallel(t)
+	sh, _, _ := stepHarness(t, func(c *Config) { c.NoPlanAdvance = true })
+	planDo(t, sh, "plan.add", map[string]any{"title": "c", "effort": "low", "agent": "sub", "done_when": "x"})
+	if _, msg := ctlCall(t, sh, sh.control.token, "agent.run", map[string]any{"step": "1"}); msg != "" {
+		t.Fatal(msg)
+	}
+	if out, _ := ctlCall(t, sh, sh.control.token, "agent.ls", nil); !strings.HasPrefix(out, "step 1 · child site:kid1 (kid1) · running · ") ||
+		!strings.Contains(out, "(no report yet)") {
+		t.Errorf("a step's child: %q", out)
+	}
+	reportStep(t, sh, "1", "it is done", nil)
+	if out, _ := ctlCall(t, sh, sh.control.token, "agent.ls", nil); !strings.Contains(out, " · reported · ") || !strings.Contains(out, "it is done") {
+		t.Errorf("a step's child that reported: %q", out)
+	}
+
 	link := &fakePeers{}
 	h, _ := harness(t, func(c *Config) { c.Peers = link })
 	link.loop = h
 	if out, _ := ctlCall(t, h, h.control.token, "agent.ls", nil); !strings.HasPrefix(out, "No sub-agents.") {
 		t.Errorf("empty: %q", out)
 	}
-	planDo(t, h, "plan.add", map[string]any{"title": "c", "effort": "low", "agent": "sub", "done_when": "x"})
-	if _, msg := ctlCall(t, h, h.control.token, "agent.run", map[string]any{"step": "1"}); msg != "" {
-		t.Fatal(msg)
+	sa, err := h.spawnAgentFor(context.Background(), "look it up", "", "", "", "", "", "")
+	if err != nil {
+		t.Fatal(err)
 	}
-	sa := h.agentByID(1)
 	sa.mu.Lock()
 	child := sa.h
 	sa.mu.Unlock()
@@ -150,7 +158,7 @@ func Test_AgentLs(t *testing.T) {
 	idle := func() bool { st, _, _, _ := sa.snapshot(); return st == agentIdle }
 	wait(t, "child idle", idle)
 	out, _ := ctlCall(t, h, h.control.token, "agent.ls", nil)
-	if !strings.HasPrefix(out, "step 1 · child 1 · waiting-on-ask · effort high · ") || !strings.HasSuffix(out, " · ok") {
+	if !strings.HasPrefix(out, "brief · child 1 · waiting-on-ask · effort ") || !strings.HasSuffix(out, " · look it up") {
 		t.Errorf("asked: %q", out)
 	}
 	ctlCall(t, h, h.control.token, "msg", map[string]any{"to": sa.address(), "message": "the first"})
@@ -158,7 +166,7 @@ func Test_AgentLs(t *testing.T) {
 		out, _ = ctlCall(t, h, h.control.token, "agent.ls", nil)
 		return strings.Contains(out, " · done · ")
 	})
-	ctlCall(t, h, h.control.token, "agent.stop", map[string]any{"step": "1"})
+	ctlCall(t, h, h.control.token, "agent.stop", map[string]any{"child": "1"})
 	if out, _ = ctlCall(t, h, h.control.token, "agent.ls", nil); !strings.Contains(out, "child 1 · stopped · ") {
 		t.Errorf("stopped: %q", out)
 	}

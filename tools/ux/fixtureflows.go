@@ -172,7 +172,7 @@ func fixtureFlows(req chatRequest) (reply, call, args string, ok bool) {
 			return bashCall(req, "dunctl agent run --step 1", 0)
 		case role == "tool" && strings.Contains(low, "started child"):
 			return say(perfGather)
-		case role == "user" && strings.Contains(low, "child 1 done"):
+		case role == "user" && stepReported(low, "1"):
 			return writeCall(req, map[string]any{"path": "$DUN_PLAN", "section": "1", "content": "## 1 [x] " + perfStep1 +
 				"\nagent: sub\ndone when: the sub-agent reports Friday's commits\naccount: " + perfReport})
 		case role == "tool" && strings.Contains(low, "wrote the plan") && writes == 1:

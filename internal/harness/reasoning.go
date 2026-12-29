@@ -63,7 +63,9 @@ func (h *Harness) teeTurn(r agent.LLMRunner, on func(string)) agent.LLMRunner {
 		usage: func(u llm.Usage) {
 			if h.self != nil {
 				h.self.track.noteCost(u)
-				h.self.budgetCheck()
+			}
+			if h.stepTrack != nil {
+				h.stepTrack.noteCost(u) // a step's child's own run (stepchild.go)
 			}
 		}}
 }

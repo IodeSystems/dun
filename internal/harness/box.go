@@ -152,33 +152,23 @@ func (h *Harness) noteBoxes() {
 	}
 }
 
-// stepChild is the sub-agent on step id, nil none.
-func (r *Harness) stepChild(id string) *subAgent {
-	r.control.mu.Lock()
-	num, ok := r.control.steps[id]
-	r.control.mu.Unlock()
-	if !ok {
-		return nil
-	}
-	return r.agentByID(num)
-}
-
 // boxCheckin tells step n's owner its box has passed: ran is its time so
 // far, box its box (from its start).
 func (r *Harness) boxCheckin(n *taskgraph.Node, ran, box time.Duration) {
 	id := n.ID
-	sa := r.stepChild(id)
+	k := r.kidOn(id)
 	why := ""
-	if sa != nil {
-		state, _, _, _ := sa.snapshot()
-		if ch := sa.harness(); state == agentRunning && ch != nil {
-			ch.AsideWith(fmt.Sprintf("[box] Your step %s has run %s, past its %s box. Check in with your parent now: "+
-				"`dunctl ask \"check-in, step %s: done: …; left: …; it needs about … more\"`, then end your turn. "+
-				"Your parent answers with more time, a narrower step, or a stop.", id, fmtDeadline(ran), fmtDeadline(box), id),
-				AsideOpts{Key: "box", Tag: "box"})
+	if k != nil {
+		// A step's child is a session: told by the one message verb.
+		r.control.mu.Lock()
+		running := k.running
+		r.control.mu.Unlock()
+		if running && r.msgChild(k, fmt.Sprintf("[box] Your step %s has run %s, past its %s box. Check in with your parent now: "+
+			"`dunctl ask \"check-in, step %s: done: …; left: …; it needs about … more\"`, then end your turn. "+
+			"Your parent answers with more time, a narrower step, or a stop.", id, fmtDeadline(ran), fmtDeadline(box), id)) {
 			return
 		}
-		why = fmt.Sprintf(" Its child %d is not running.", sa.num)
+		why = fmt.Sprintf(" Its child %s has reported.", k.name)
 	}
 	what := fmt.Sprintf("Step %s (%s)", id, oneLine(n.Title, 80))
 	if w := planfile.Meta(n, planfile.MetaWatch); w != "" && n.Status == taskgraph.Blocked {

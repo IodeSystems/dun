@@ -431,9 +431,34 @@ rollback proven at each. Estimates are non-test lines.
   spawn queue and cutAgents stay for the in-process children left (6d,
   6g); "a parent dropping the step stops its child" is a step's (6d).
   Estimated ~+400-800, -150; landed +871, -254 (below).
-- **6d delegation.** `--step`, plan go and the conductor onto spawned
-  sessions; the child's root is a reference to `S#N`, not a copy. The
-  conductor emits events or is frozen (Carl's). ~+200-500, -400.
+- **6d a step's child spawned** (landed 2026-12-28; docs/sessions.md
+  "Sub-agents", "Plan hand-off and conductor", "One level, and limits";
+  decisions.md "A step's child is a spawned session"). `agent run
+  --step`, plan go, a loop's firing and the conductor send the one spawn
+  request with `step: S#N`; dund checks the step is the spawner's, starts
+  the child in its queue with `--step-of S#N`; the owner line is `child
+  <id>`. The brief is still the step's section; `S#N` is the reference
+  dund and the child's engine read. The child's engine counts its run
+  (stepTrack) and puts it on its turn's end (`Done.Step`); dund's settle
+  report carries it (`PeerMsg.Step`, `proto.StepReport`). The parent
+  checks done when first (a failure sends the child back by message, at
+  most twice), records the stats from the report, crosses its writes with
+  the other running steps' `files:` (the other child gets `re-read <file>:
+  step <N> wrote it` by the one message verb; a deviation for both), and
+  joins under conduct. dund stops a step's child when its step leaves it,
+  read from the spawner's plan event (`stepChildSync`). The conductor
+  reads the plan and the reports; it watches no tool call (moved, not
+  frozen). Lost: the live mid-run figures (a running child's reread
+  count, cost and rounds), the idle-open monitor (`agents.idle_open`),
+  the step child's quiet reminder at its parent, `--step` without dund
+  (6g). Deleted: agentStart, childDone, the step's in-process start, the
+  engine's waiting queue (spawnDrain, startQueued, spawnQueuedFor,
+  unqueueStep, queuedSpawns, startingFor, cancelSpawnStart), the idle-open
+  monitor, the child's own pre-report check, PlanResult's live measures,
+  subAgent's step, budget and sentBack, Config.Step and SpawnEffort,
+  Waits.IdleOpen, ArtifactChat.Queued. Left in-process: artifact chats and
+  discussions (6e); spawnQ now counts only their starts, and refuses one
+  past agents.max. Estimated ~+200-500, -400; landed (below).
 - **6e discussions and artifact chats.** dund's subject map: find-or-spawn,
   single-flight per (owner, key); dund tells the child its subject.
   ~+200-400, -250.
@@ -520,7 +545,7 @@ nothing deleted. LOC are non-test lines; after today, estimates.
 | 6a (landed) | 2 | 3 | 4 | +467, -254 non-test against the merge base (Go +356 -184, desk +111 -70). The estimate, ~+50 -200, left out the hierarchy lookup Carl added (plansvc query.go +66: chain and children, depth=all; dund sessionTree +37; desk chain.ts and UpLink +40), the rollback fields and the row loader (proto ~+45), and the comments; the deletes were smaller where a reader of Parent needed the in-process mark (`agent`) instead |
 | 6b (landed) | 2 | 3 (the grant is a field of the registry record) | 4 | +797, -157 Go, against origin/dev (internal/grant +290: the type, Clamp, Within, the flags both ways; dund grants.go +218: grantOf up the spawner chain, the Person count, the share and widen refusals; planowners.go +63 -15; harness grant.go +51 and 14 sites; plansvc -54, planspawn.go -40). The estimate, ~+400-800 -300, counted the in-process grant sites as deleted here; they wait for 6c to 6g |
 | 6c (landed) | 2 | 3 | 4 (a brief's child an opaque id; in-process children still `S.n` until 6d, 6e) | +871, -254 non-test against 6b's ticket commit (Go +831 -250, desk +40 -4; dund briefchild.go +237: the start settings, the settle report, the tree walks, the subtree budget; plansvc queue.go +96 -23: the per-spawner cap and its words; harness agentlimits.go +31 -114: the timers and the poller out; agents.go +93 -31: the spawn request; cmd/dun sessionsact.go +60 and acpgw archive.go +47: the cascade). The estimate, ~+400-800 -150, left out the cascade in the CLI and the gateway, and the deletes were smaller: the engine's queue stays for `--step` until 6d |
-| 6d | 2 | 3 | 4 | ~+200-500, -400 |
+| 6d (landed) | 2 | 3 | 4 (a step's child an opaque id; in-process children still `S.n` until 6e) | +1139, -1266 Go non-test against 6c's commit (harness stepchild.go +618: the start, the stop, the report's join, the cross-write; dund briefchild.go +109 -5: `--step-of`, the step report, the stop on a plan event; proto +49 -6; harness conduct.go -281, agents.go -224, agentlimits.go -218, subagent.go -149, childmon.go -120: the in-process step start, the engine's queue, the idle-open monitor). The estimate, ~+200-500 -400, left out the stats the report carries and the parent's check before the join, which moved from the child; the deletes were larger: the queue and the in-process step start went whole |
 | 6e | 2 | 3 | 4 | ~+200-400, -250 |
 | 6f | 2 | 3 | 4 | ~+150-300, -900 |
 | 6g | 1 | 3 | 4 | ~+50, -2.3k |

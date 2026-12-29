@@ -307,6 +307,7 @@ func main() {
 	// settings, this session's only, never saved.
 	effortFlag := flag.String("effort", "", "set by dund for a brief's child: this session's effort on the scale (as /effort takes it), not saved; unset: the saved /effort")
 	skillFlag := flag.String("skill", "", "set by dund for a brief's child: the skills it starts wearing, comma-separated")
+	stepOf := flag.String("step-of", "", "set by dund for a step's child: its spawner's step, <session>#<step>; it counts its own run and its turn's end carries it")
 	workspaceRules := flag.String("workspace-rules", "", "set by dund for a brief's child: off leaves the workspace's rules files out of the prompt (its brief names them); unset: DUN_WORKSPACE_RULES, else on")
 	mcpServers := flag.String("mcp-servers", "", "set by dund: the MCP server ids this session's grant names, comma-separated; it runs no other (unset: every server)")
 	sandboxFlag := flag.String("sandbox", "", "the session's sandbox, one of agentkit's: open, loose, balanced, secure, paranoid (name@revision pins one: secure@v0.51), or none; kept for the session, its sub-agents at it or stricter")
@@ -1064,6 +1065,7 @@ func main() {
 	cfg.NoUserRules = os.Getenv("DUN_USER_RULES") == "0"
 	// The workspace's rules files likewise: DUN_WORKSPACE_RULES=0, not.
 	cfg.NoWorkspaceRules = os.Getenv("DUN_WORKSPACE_RULES") == "0" || strings.EqualFold(*workspaceRules, "off")
+	cfg.StepOf = strings.TrimSpace(*stepOf) // a step's child (harness stepchild.go)
 	// dun's plan auto-advance: on, DUN_PLAN_ADVANCE=0 off (docs/sessions.md).
 	cfg.NoPlanAdvance = harness.PlanAdvanceOff(os.Getenv("DUN_PLAN_ADVANCE"))
 	// Skill extraction (dun/skillextract.go): the skills section of

@@ -64,9 +64,10 @@ type PlanSpawnRequest struct {
 	// A brief's child (agentRunBrief): Brief its task, in place of Text;
 	// Provider a saved provider's name; Effort the call's on the scale;
 	// Skills the ones it wears; Rules "workspace" loads its folder's
-	// rules, "" leaves them out.
-	Brief, Provider, Effort, Rules string
-	Skills                         []string
+	// rules, "" leaves them out. Step (a step's child, 6d: stepchild.go)
+	// is this session's step it works, `<session>#<step>`.
+	Brief, Provider, Effort, Rules, Step string
+	Skills                               []string
 }
 
 // PlanSpawned is the owner dund started; Note is dund's word on its run

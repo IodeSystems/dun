@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/iodesystems/dun/internal/planfile"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -87,9 +86,7 @@ type subAgent struct {
 	iso                  isolation // where it works, when not in its parent's tree (subisolation.go)
 	conv                 string    // the conversation that spawned it; its report goes there, not to a successor (clearwork.go)
 	callID               string    // the parent's agent call that spawned it, "" for one from before (agentRecord); under mu
-	// step is the plan step it works (agents.go), "" for none;
-	// reply its last run's whole final message (the step's report). Under mu.
-	step string
+	// reply is its last run's whole final message (its report). Under mu.
 	// discuss is the step whose item it discusses with the person
 	// (discuss.go), "" none; discussEnd: the person answered it, and its
 	// next settle reports to the parent and dismisses it. Under mu.
@@ -115,9 +112,7 @@ type subAgent struct {
 	// discussOver: its end (the report and the dismissal) was taken, once:
 	// a run that settles after it reports nothing more (discussEnding).
 	discussOver bool
-	// noted: the dispatch is on record (stepSpawn.noted); nil, no wait.
-	noted chan struct{}
-	reply string
+	reply       string
 	// askedAt is when it last ran dunctl ask (ls.go: waiting-on-ask
 	// while that is in its current run). Under mu.
 	askedAt time.Time
@@ -178,9 +173,6 @@ type subAgent struct {
 	// for the quiet reminder (heartbeat); lastToolAt when it was made.
 	lastTool   string
 	lastToolAt time.Time
-	// sentBack counts the times its own failing done-when check sent it
-	// back to its step (checkBeforeDone), this run.
-	sentBack int
 	// closed: the parent is shutting down. A run cut by that is not the
 	// child's state, so nothing more is saved (saveState).
 	closed bool
@@ -197,22 +189,12 @@ type subAgent struct {
 	// parent's end cut, so dund's continue for the same cut is not a second
 	// one (AgentContinue). Under mu.
 	continued bool
-	// budget is its spend budget from its spawn (dunctl agent run --budget),
-	// in the currency its responses report; 0 none. At it the run is
-	// stopped, StopBudget (budgetCheck).
-	budget float64
 
 	// jobWait is when the run began waiting on its background jobs with no
 	// turn running (waiting-job); zero when it is not. jobsLeft is the hung
 	// jobs the last run settled with, for its report (childmon.go).
 	jobWait  time.Time
 	jobsLeft string
-	// The idle-open-step monitor (childmon.go): what it did this idle
-	// episode (0 nothing, 1 nudged, 2 woke the parent), its clock, and
-	// whether the next tell is its own nudge.
-	idlePhase   int
-	idleTimer   *time.Timer
-	idleNudging bool
 
 	// tellWaits, when set (tests only), is called as a tell begins to wait
 	// for the run's settle (tellInput): the moment a test settles it.
@@ -274,23 +256,10 @@ func (s *subAgent) heartbeat() {
 			if status != "" {
 				line += "\nlast status: " + status
 			}
-			if a := s.lastAction(); a != "" && s.step == "" {
+			if a := s.lastAction(); a != "" {
 				line += "\nlast action: " + a
 			}
 			switch {
-			case s.step != "":
-				// the dun CLI, by step (agents.go). Its last action and status
-				// say what quiet means here: a long test, or nothing.
-				line = fmt.Sprintf("step %s: child %d %s, quiet for %s.", s.step, s.num, what, roundDur(quiet))
-				if a := s.lastAction(); a != "" {
-					line += " Its last action: " + a + "."
-				} else {
-					line += " It has made no tool call yet."
-				}
-				if status != "" {
-					line += " Its last status: " + oneLine(status, 160) + "."
-				}
-				line += fmt.Sprintf(" dunctl msg %s \"what are you doing?\" asks it; dunctl agent stop %s ends it.", s.address(), s.step)
 			case state == agentIdle:
 				line += fmt.Sprintf("\nIt is holding its context open. Give it work with "+
 					"dunctl msg %s \"…\" or end it with dunctl agent stop --child %d.", s.address(), s.num)
@@ -348,7 +317,6 @@ func (s *subAgent) startRunLocked() {
 	}
 	s.state = agentRunning
 	s.stopWhy = ""
-	s.idleOpenStopLocked()
 	s.started, s.ended = time.Now(), time.Time{}
 	s.lastActivity = time.Now()
 	s.done = make(chan struct{})
@@ -420,13 +388,6 @@ func (s *subAgent) settleReporting(state agentState) {
 			}
 			return
 		}
-		if s.step != "" {
-			s.childDone(s.step) // recorded, joined under conduct, then the report (conduct.go)
-			if state == agentIdle {
-				s.idleOpenArm() // its step still open later: nudge, then the parent (childmon.go)
-			}
-			return
-		}
 		s.parent.notifyChildEnded(s.num, s.report())
 	})
 }
@@ -474,7 +435,6 @@ func (s *subAgent) settleThen(state agentState, before func()) {
 	}
 	s.mu.Unlock()
 	s.parent.agentsChanged()
-	s.parent.spawnDrain() // a slot may be free (agentlimits.go)
 }
 
 func (s *subAgent) waitCh() <-chan struct{} {
@@ -720,13 +680,6 @@ func childConfig(parent *Harness, num int, cc childRun, iso isolation) Config {
 	cfg.Parent = parent
 	cfg.AgentID = num
 	cfg.Deadline, cfg.DeadlineStart = deadlineForChild(parent) // deadline.go
-	// Its spawn's time budget, when sooner (dunctl agent run --budget time).
-	if cc.step != nil && cc.step.wall > 0 {
-		now := parent.deadlineNow()
-		if at := now.Add(cc.step.wall); cfg.Deadline.IsZero() || at.Before(cfg.Deadline) {
-			cfg.Deadline, cfg.DeadlineStart = at, now
-		}
-	}
 	cfg.Client = cc.client
 	cfg.ChildModel = cc.model
 	cfg.Effort = cc.effort
@@ -800,7 +753,7 @@ type childRun struct {
 	// fellBack is why the model asked for is not the one this runs on
 	// (clientFor fell back to the parent's client); "" when it is.
 	fellBack string
-	// step is a step spawn's step and rules (agents.go); nil otherwise.
+	// step is an in-process spawn's rules (agents.go); nil otherwise.
 	step *stepSpawn
 	// data is the data policy the client carries (datapolicy.go).
 	data llm.DataPolicy
@@ -809,14 +762,6 @@ type childRun struct {
 	own bool
 	// box is its sandbox: the parent's or stricter (sandbox.go).
 	box sandbox.Stamp
-}
-
-// stepOf is the plan step a run works, "" for none.
-func stepOf(r childRun) string {
-	if r.step == nil {
-		return ""
-	}
-	return r.step.step
 }
 
 // name is the model a child runs on, in words.
@@ -896,8 +841,9 @@ func (h *Harness) clientForUnder(provider, model string, p llm.DataPolicy) (chil
 }
 
 // spawnAgentFor starts a child and registers it. The child is RUNNING when
-// this returns; the caller decides whether to wait for it. The only way here
-// is agentStart, under spawnGated (agentlimits.go).
+// this returns; the caller decides whether to wait for it. The ways here are
+// an artifact chat's and a discussion's starts, under spawnGated
+// (agentlimits.go); a step's child is dund's spawn (stepStart).
 // dir is where it works ("" is h's workspace; subisolation.go).
 func (h *Harness) spawnAgentFor(ctx context.Context, prompt, tier, provider, model, effort, mode, dir string) (*subAgent, error) {
 	// One level, on every path (agentlimits.go): not only because a child's
@@ -905,9 +851,8 @@ func (h *Harness) spawnAgentFor(ctx context.Context, prompt, tier, provider, mod
 	if h.noSpawn() {
 		return nil, errors.New(h.spawnRefusal())
 	}
-	// The held bound too (agentlimits.go): the gate is the only way in
-	// today (agentStart), and a new path must not hold children without
-	// bound.
+	// The held bound too (agentlimits.go): a new path must not hold
+	// children without bound.
 	if err := h.residentCheck(); err != nil {
 		return nil, err
 	}
@@ -1009,9 +954,6 @@ func (h *Harness) spawnAgentFor(ctx context.Context, prompt, tier, provider, mod
 	// the person (modelgate.go); the session's own client is no move.
 	if !run.own {
 		what := "a sub-agent"
-		if ls, ok := ctx.Value(spawnKey{}).(stepSpawn); ok && ls.step != "" {
-			what += " for step " + ls.step
-		}
 		spawnPhase(ctx, "waiting for the person to approve its model ("+run.name()+")")
 		if err := h.approveMove(ctx, moveReq{who: "The main agent", what: what, why: note,
 			provider: run.provider, model: run.model, noZDR: noZDR}); err != nil {
@@ -1053,13 +995,8 @@ func (h *Harness) spawnAgentFor(ctx context.Context, prompt, tier, provider, mod
 	if ls, ok := ctx.Value(spawnKey{}).(stepSpawn); ok {
 		run.step = &ls
 	}
-	// Its sandbox: the session's, or a stricter one the call
-	// names (sandbox.go); a looser one is refused here.
-	asked := ""
-	if run.step != nil {
-		asked = run.step.sandbox
-	}
-	box, err := childBox(h.cfg.Sandbox, asked)
+	// Its sandbox: the session's (sandbox.go).
+	box, err := childBox(h.cfg.Sandbox, "")
 	if err != nil {
 		return nil, err
 	}
@@ -1077,16 +1014,8 @@ func (h *Harness) spawnAgentFor(ctx context.Context, prompt, tier, provider, mod
 	}
 	h.agMu.Unlock()
 
-	var noted chan struct{}
-	if run.step != nil {
-		noted = run.step.noted
-	}
-	budget := 0.0
-	if run.step != nil {
-		budget = run.step.budget
-	}
 	discuss, _ := ctx.Value(discussKey{}).(string)
-	sa := &subAgent{budget: budget, step: stepOf(run), discuss: discuss, briefSys: discuss != "", noted: noted, num: num, prompt: prompt, tier: tier, note: note, model: run.model, provider: run.provider, effort: run.effort, data: run.data, effective: eff.Effective, effortWhy: eff.Reason, parent: h, conv: h.ConversationID(), hb: heartbeat.New(h.agentHeartbeat()), iso: iso}
+	sa := &subAgent{discuss: discuss, briefSys: discuss != "", num: num, prompt: prompt, tier: tier, note: note, model: run.model, provider: run.provider, effort: run.effort, data: run.data, effective: eff.Effective, effortWhy: eff.Reason, parent: h, conv: h.ConversationID(), hb: heartbeat.New(h.agentHeartbeat()), iso: iso}
 
 	// Start on a background context: a child outlives the TURN that spawned it
 	// (that is the whole point of an async spawn), so tying it to the caller's
@@ -1184,70 +1113,11 @@ func (s *subAgent) run(ctx context.Context, prompt string) {
 		// answered. Silence is distinguished from failure; an unreported answer
 		// is not.
 		s.setReply(res.Reply)
-		s.checkBeforeDone(ctx, h)
 		if reply := strings.TrimSpace(s.replyText()); reply != "" && s.finalIsEmpty() {
 			s.setFinal(oneLine(reply, 2000))
 		}
 	}
 	s.settleReporting(agentIdle)
-}
-
-// doneRetries is how many times a step child is sent back to its step by
-// its own failing done-when check before its report goes anyway.
-const doneRetries = 2
-
-// checkBeforeDone runs a step child's done-when check before its report
-// goes to the parent, and on a failure sends the child back to the step
-// with the check's output, up to doneRetries times; the report then goes
-// with the failure in it. A child reported done while its check failed
-// (a package that did not exist), and another ended mid-write
-// (Carl 2026-12-15, i_1m9y3zg98ayyyngwwbqx6k). Only in the parent's tree:
-// a worktree's or docker's check is the join's, after the merge. Not for a
-// child that asked something this run (its report is the question), nor a
-// step with no command in done when.
-func (s *subAgent) checkBeforeDone(ctx context.Context, h *Harness) {
-	if s.step == "" || (s.iso.Mode != "" && s.iso.Mode != IsoNone) {
-		return
-	}
-	r := s.parent.root()
-	timeout := checkTimeoutDefault()
-	s.mu.Lock()
-	s.sentBack = 0
-	s.mu.Unlock()
-	for try := 0; ; try++ {
-		s.mu.Lock()
-		asked := !s.askedAt.IsZero() && !s.askedAt.Before(s.started)
-		s.mu.Unlock()
-		n := r.currentPlan().Get(s.step)
-		if asked || ctx.Err() != nil || n == nil || planfile.CheckCommand(n.DoneWhen) == "" {
-			return
-		}
-		c := r.runDoneCheck(ctx, n, timeout)
-		if c.Problem == "" || ctx.Err() != nil {
-			return
-		}
-		out := ""
-		if c.Output != "" {
-			out = "\n" + c.Output
-		}
-		if try == doneRetries {
-			s.setReply(strings.TrimSpace(s.replyText()) + fmt.Sprintf("\n\n[dun] Step %s's done-when check still fails after %d tries: %s.%s", s.step, doneRetries, c.Problem, out))
-			return
-		}
-		prompt := fmt.Sprintf("[dun] Before your report goes to your parent, dun ran step %s's done-when check: %s.%s\n\n"+
-			"The step is not done. Fix what the check says and finish again; if it cannot pass, say why in your report.", s.step, c.Problem, out)
-		s.mu.Lock()
-		s.sentBack++
-		s.mu.Unlock()
-		res, err := s.work(ctx, h, UserInput{Text: prompt})
-		if err != nil {
-			if ctx.Err() == nil {
-				s.setFinal("FAILED: " + err.Error())
-			}
-			return
-		}
-		s.setReply(res.Reply)
-	}
 }
 
 // autoContinues bounds the turns one run takes for news nobody typed (a
@@ -1473,7 +1343,6 @@ func (s *subAgent) tell(msg string) string { return s.tellInput(UserInput{Text: 
 func (s *subAgent) tellInput(in UserInput) string {
 	s.mu.Lock()
 	h := s.h
-	s.idleOpenResetLocked() // a tell from anyone but the monitor ends its idle episode (childmon.go)
 	s.mu.Unlock()
 	if h != nil {
 		var onQueue func()
@@ -1563,7 +1432,6 @@ func (s *subAgent) quit() string {
 		s.restore = h.cfg.SessionFile
 	}
 	s.h = nil
-	s.idleOpenStopLocked()
 	if s.stopWhy != StopBudget {
 		s.stopWhy = StopStopped // the person's or the parent's decision; budgetCheck sets its own first
 	}
@@ -1900,7 +1768,6 @@ func (h *Harness) closeAgents() {
 	for _, sa := range agents {
 		sa.mu.Lock()
 		sa.closed = true
-		sa.idleOpenStopLocked()
 		sa.mu.Unlock()
 		sa.stop()
 		// The run goroutine writes the child's transcript and sidecars until
@@ -2125,9 +1992,6 @@ func (h *Harness) AgentHistory(id int) ([]HistoryItem, bool) {
 // child session carries its jobs as its own, and the parent view is
 // preserved alongside.
 func (s *subAgent) hook(child *Harness) {
-	s.mu.Lock()
-	step := s.step
-	s.mu.Unlock()
 	own := child.cfg.OnJobs
 	child.cfg.OnJobs = func(js []JobInfo) {
 		if own != nil {
@@ -2135,7 +1999,7 @@ func (s *subAgent) hook(child *Harness) {
 		}
 		mine := make([]JobInfo, len(js))
 		for i, j := range js {
-			j.Agent, j.Step = s.num, step
+			j.Agent = s.num
 			mine[i] = j
 		}
 		s.jobsMu.Lock()

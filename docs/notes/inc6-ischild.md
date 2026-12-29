@@ -83,8 +83,9 @@ A brief's child is a spawned session now: none of the 6 runs for it. It
 starts with dund's grant flags (`--mcp-servers`, `--data`, `--outbox`,
 `--no-spawn`; 6b), resolves its own servers (childOwn's job), asks in its
 own session (the data policy's 4) and reads its outbox line from
-`--outbox`. The 6 sites stay for the in-process children left: a step's
-(6d), a discussion's and an artifact chat's (6e); 6g deletes them.
+`--outbox`. The 6 sites stay for the in-process children left: a
+discussion's and an artifact chat's (6e); 6g deletes them. A step's child
+is a spawned session since 6d: none of the 6 runs for it either.
 
 ## MCP per child, measured
 

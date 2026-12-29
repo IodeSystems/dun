@@ -234,9 +234,9 @@ func TestHostedChildTurn_ReportsItsOwnSpendDelta(t *testing.T) {
 	}
 }
 
-// A hosted sub-agent's plan is its own: a step child sees only its
-// spawning step (and nodes it owns), a brief child sees none, and the
-// parent's plan still shows every step.
+// A hosted sub-agent's plan is its own: an in-process child (a
+// discussion's, an artifact chat's: no step) sees only the nodes it owns
+// (agent:N), never the parent's; the parent's plan still shows every step.
 func TestChildHost_PlanIsChildStepNotParentPlan(t *testing.T) {
 	testHome(t)
 	ws := t.TempDir()
@@ -246,48 +246,21 @@ func TestChildHost_PlanIsChildStepNotParentPlan(t *testing.T) {
 	defer h.Close()
 	planCall(t, h, "plan_add", `{"title":"first step","done_when":"x"}`)
 	planCall(t, h, "plan_add", `{"title":"second step","done_when":"y"}`)
-
-	ctx := context.WithValue(context.Background(), spawnKey{}, stepSpawn{step: "1"})
-	sa, err := h.spawnAgentFor(ctx, "do the first step", "", "", "a", "", "", "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	waitIdle(t, sa)
-	if got := h.Plan(); len(got.Rows) != 2 {
-		t.Fatalf("parent plan rows = %+v, want both steps", got.Rows)
-	}
-	child, ok := h.ChildPlan(sa.num)
-	if !ok {
-		t.Fatal("no live child plan")
-	}
-	if len(child.Rows) != 1 || child.Rows[0].ID != "1" || child.Total != 1 {
-		t.Errorf("step child's plan = %+v, want only step 1", child)
-	}
 	brief := spawnKidOn(t, h, "a brief task", "a")
 	waitIdle(t, brief)
 	if got, ok := h.ChildPlan(brief.num); !ok || len(got.Rows) != 0 || got.Total != 0 {
 		t.Errorf("brief child's plan = %+v (ok %v), want empty, never the parent's", got, ok)
 	}
-	// The owned-node half: a node owned by child 1 (agent:1) belongs in
-	// child 1's plan beside its spawning step, and a node owned by the
-	// sibling (child 2) belongs in the sibling's — neither leaks to the
-	// other, and the child: form joins the same way agent: does.
-	planCall(t, h, "plan_add", `{"title":"owned by first","done_when":"z"}`)
-	planCall(t, h, "plan_add", `{"title":"owned by sibling","done_when":"w"}`)
+	planCall(t, h, "plan_add", `{"title":"owned by it","done_when":"z"}`)
 	_ = h.planNow().store.Update(context.Background(), func(g *taskgraph.Graph) error {
-		g.Get("3").Owner = planOwner(sa.num)     // "agent:1"
-		g.Get("4").Owner = childOwner(brief.num) // "child 2"
+		g.Get("3").Owner = planOwner(brief.num) // "agent:1"
 		return nil
 	})
-	got, ok := h.ChildPlan(sa.num)
-	if !ok || len(got.Rows) != 2 || got.Total != 2 || got.Rows[0].ID != "1" || got.Rows[1].ID != "3" {
-		t.Errorf("step child's plan with owned node = %+v (ok %v), want steps 1 and 3 only", got, ok)
+	if got, ok := h.ChildPlan(brief.num); !ok || len(got.Rows) != 1 || got.Total != 1 || got.Rows[0].ID != "3" {
+		t.Errorf("brief child's plan with owned node = %+v (ok %v), want step 3 only", got, ok)
 	}
-	if got, ok := h.ChildPlan(brief.num); !ok || len(got.Rows) != 1 || got.Total != 1 || got.Rows[0].ID != "4" {
-		t.Errorf("brief child's plan with owned node = %+v (ok %v), want step 4 only", got, ok)
-	}
-	if got := h.Plan(); len(got.Rows) != 4 {
-		t.Errorf("parent plan rows = %+v, want all four steps", got.Rows)
+	if got := h.Plan(); len(got.Rows) != 3 {
+		t.Errorf("parent plan rows = %+v, want all three steps", got.Rows)
 	}
 }
 
@@ -464,33 +437,5 @@ func TestChildHost_QueuedTellEchoesLiveDuringTurn(t *testing.T) {
 	}
 	if !found {
 		t.Error("the tell is not in the child's history")
-	}
-}
-
-// Its spawn's budget stops it, budget-stopped: parked like a stop.
-func TestChildHost_BudgetStops(t *testing.T) {
-	testHome(t)
-	ws := t.TempDir()
-	sf := testSessionFile(t, t.TempDir())
-	costly := func(ctx context.Context, _ []llm.Message, out chan<- llm.StreamChunk) {
-		out <- llm.StreamChunk{Content: "spent"}
-		out <- llm.StreamChunk{Done: true, Usage: &llm.Usage{Cost: llm.Cost{Reported: true, Amount: 0.5, Currency: "USD"}}}
-	}
-	runners := map[string]*scriptRunner{"a": {rounds: []roundFn{costly, cancellableBlock}}}
-	h := startHosted(t, ws, sf, runners, &fakeHost{})
-	defer h.Close()
-	ctx := context.WithValue(context.Background(), spawnKey{}, stepSpawn{budget: 0.25})
-	sa, err := h.spawnAgentFor(ctx, "spend it", "", "", "a", "", "", "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	testwait.Until(t, "the budget to stop it", 0, func() bool {
-		st, _, _, _ := sa.snapshot()
-		return st == agentDismissed
-	})
-	// The sidecar is written after the state turns (settleThen): wait for
-	// it, not the moment the state is seen.
-	if !testwait.Eventually(t, func() bool { return loadAgentState(sa.transcript()).Stop == StopBudget }) {
-		t.Errorf("stop %q, want %q", loadAgentState(sa.transcript()).Stop, StopBudget)
 	}
 }

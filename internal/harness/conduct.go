@@ -11,7 +11,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -30,9 +29,10 @@ import (
 //
 // Every step a child works is recorded (stepStat): each run's tokens,
 // rounds, reads and rereads, its report, the files it changed and the
-// deviations it reported; the parent's own steps get the parent's tokens
-// while they are its. The result file (import.go) and the plan_step
-// events are made from it.
+// deviations it reported, from the child's report (6d: a step's child is a
+// spawned session that counts its own run; stepchild.go); the parent's own
+// steps get the parent's tokens while they are its. The result file
+// (import.go) and the plan_step events are made from it.
 //
 // With conduct on (--conduct, DUN_CONDUCT=1), dun gives every ready step to
 // a sub-agent, at most ConductMax at once, and the main session does not
@@ -50,7 +50,8 @@ import (
 // two others (merge the child's tree back, a conflict sent back as a
 // reopen); until then they are refused at start (ConductSettings). In a
 // shared tree more than one child runs at once only on steps whose files:
-// (write sets) do not overlap (overlapping, agentlimits.go).
+// (write sets) do not overlap (overlapping, agents.go): the dispatcher
+// orders them from the plan, and dund's queue starts what it sends.
 
 // The context modes of a step's sub-agent (DUN_SUB_CONTEXT).
 const (
@@ -147,7 +148,8 @@ type StepWho struct {
 // PlanStepNote is a step's sub-agent work moving (proto.PlanStep).
 type PlanStepNote struct {
 	Kind, Step               string
-	Child, Attempt           int
+	Session                  string // the child's session id
+	Attempt                  int
 	Context, Isolation       string
 	Who                      StepWho
 	Cost                     StepCost
@@ -163,9 +165,9 @@ type PlanStepNote struct {
 	Reason                   string
 }
 
-// stepRun is one child's run on a step.
+// stepRun is one child's run on a step: Session is the child's session id.
 type stepRun struct {
-	Child     int        `json:"child"`
+	Session   string     `json:"session"`
 	Attempt   int        `json:"attempt"`
 	Context   string     `json:"context"`
 	Isolation string     `json:"isolation"`
@@ -224,7 +226,8 @@ type stepStat struct {
 	// pending is a reopen waiting for its dispatch.
 	pending *stepDispatch
 	// crossed are other steps' children's writes into this step's files
-	// while its child ran (crossWrite): its run's deviations at its end.
+	// while its child ran (crossWrite, stepchild.go): its run's deviations
+	// at its end.
 	crossed []string
 }
 
@@ -252,18 +255,18 @@ type stepDispatch struct {
 	// sandbox narrows its sandbox (dunctl agent run --sandbox;
 	// sandbox.go): "" the session's.
 	sandbox string
-	// budget is the child's spend budget (dunctl agent run --budget): its
-	// reported cost stops it there (subAgent.budgetCheck); 0 none. Its
-	// spend is its parent's too, so it counts toward the parent's plan
-	// budget in dund (one meter for the engine).
+	// budget is the child's cost budget (dunctl agent run --budget): dund
+	// stops it there; 0 none of its own. Its spend counts against its
+	// spawner's tree's budgets in dund.
 	budget float64
 	// wall is its time budget from the spawn (--budget time 20m): its
-	// deadline is the sooner of this and its parent's less the margin.
+	// --deadline.
 	wall time.Duration
 }
 
-// track is a sub-agent's reads and writes, for its run's measures and
-// its report's files.
+// track is a run's measures and its file reads and writes: an in-process
+// child's (cost, rounds: agent ls, its budget), and a step's spawned
+// child's own (Harness.stepTrack: its report's run).
 type track struct {
 	mu     sync.Mutex
 	usage  agent.TokenUsage
@@ -279,6 +282,9 @@ type track struct {
 	// reading one still at that hash is a reread.
 	told    map[string]string
 	written []string
+	// asked: the turn asked its spawner something (dunctl ask); read once
+	// by StepRun.
+	asked bool
 }
 
 func (t *track) noteUsage(u agent.TokenUsage) {
@@ -482,12 +488,12 @@ func (h *Harness) markStepClosed(id string) {
 	h.control.closeMark, h.control.closeRounds = now, h.control.rootRounds
 }
 
-// withTrack counts a child's reads and writes (track), and notes
-// every session's in the root's touched set (ragboost.go).
+// withTrack counts a step's child's own reads and writes (its stepTrack),
+// and notes every session's in the root's touched set (ragboost.go).
 func withTrack(inner agent.ToolDispatcher, h *Harness) agent.ToolDispatcher {
 	return func(ctx context.Context, tc llm.ToolCall) (llm.ToolResult, error) {
 		out, err := inner(ctx, tc)
-		sa := h.self
+		t := h.stepTrack
 		if err != nil || byHand(ctx) || strings.HasPrefix(out.Text, "ERROR") {
 			return out, err
 		}
@@ -507,36 +513,25 @@ func withTrack(inner agent.ToolDispatcher, h *Harness) agent.ToolDispatcher {
 		}
 		abs = filepath.Clean(abs)
 		h.noteTouch(abs, name == toolWrite) // the session set, for search (ragboost.go)
-		if sa == nil {
+		if t == nil {
 			return out, err
 		}
 		if name == toolWrite {
-			sa.track.noteWrite(abs)
+			t.noteWrite(abs)
 		} else {
-			sa.track.noteRead(abs)
+			t.noteRead(abs)
 		}
 		return out, err
 	}
 }
 
-// busy is how many children work steps now, and joins in flight.
-// Caller does not hold control.mu.
+// busy is how many step children have not reported, and joins in
+// flight. Caller does not hold control.mu.
 func (r *Harness) busy() int {
+	n := r.kidsRunning()
 	r.control.mu.Lock()
-	nums := make(map[string]int, len(r.control.steps))
-	for k, v := range r.control.steps {
-		nums[k] = v
-	}
-	n := r.control.joining
-	r.control.mu.Unlock()
-	for _, num := range nums {
-		if sa := r.agentByID(num); sa != nil {
-			if st, _, _, _ := sa.snapshot(); st == agentRunning {
-				n++
-			}
-		}
-	}
-	return n
+	defer r.control.mu.Unlock()
+	return n + r.control.joining
 }
 
 // conductTick dispatches what conduct can: reopened steps first, then
@@ -559,7 +554,7 @@ func (r *Harness) conductTick() {
 			r.conductTick()
 		}
 	}()
-	for r.busy() < r.conductMax() && r.agentSlotFree() {
+	for r.busy() < r.conductMax() {
 		id, d := r.conductNext()
 		if id == "" {
 			break
@@ -647,8 +642,8 @@ func (r *Harness) conductState() {
 }
 
 // agentRunWith starts a child on step id as d says (agentRun is d's
-// zero value: a first attempt, shared), or queues it over agents.max
-// (agentlimits.go): the answer says so, and the start is a notice.
+// zero value: a first attempt, shared): a session dund starts
+// (stepStart, stepchild.go); past agents.max dund's queue holds it.
 func (h *Harness) agentRunWith(id string, d stepDispatch) (string, error) {
 	if h.noSpawn() {
 		return "", errors.New(h.spawnRefusal())
@@ -671,8 +666,8 @@ func (h *Harness) agentRunWith(id string, d stepDispatch) (string, error) {
 	if err := checkCall(d); err != nil {
 		return "", err
 	}
-	// The skills it is to wear, known before it starts or queues: the
-	// step's skills field (planfile.MetaSkills), then the call's --skill.
+	// The skills it is to wear: the step's skills field
+	// (planfile.MetaSkills), then the call's --skill.
 	var skills []string
 	for _, n := range planfile.Skills(s) {
 		if slices.Contains(skills, n) {
@@ -693,13 +688,6 @@ func (h *Harness) agentRunWith(id string, d stepDispatch) (string, error) {
 		skills = append(skills, n)
 	}
 	d.skills = skills
-	if h.spawnQueuedFor(id) {
-		return "", fmt.Errorf("step %s is queued already: it starts when a running sub-agent finishes (dunctl agent ls; dunctl agent stop %s takes it out)", id, id)
-	}
-	if st := h.startingFor(id); st != nil {
-		return "", fmt.Errorf("step %s's sub-agent is starting already (since %s; %s): dunctl agent ls shows it, dunctl agent stop %s cancels it",
-			id, st.at.Format("15:04:05"), st.phaseNow(), id)
-	}
 	// Shared tree: a step whose files overlap a busy step's may overwrite
 	// its work. The conductor never dispatches such a pair (conductNext);
 	// a manual run is warned, not refused.
@@ -707,29 +695,12 @@ func (h *Harness) agentRunWith(id string, d stepDispatch) (string, error) {
 	if over := h.overlapping(pl, id); len(over) > 0 && orStr(d.iso, h.conductIso()) == ConductShared {
 		warn = fmt.Sprintf(" Note: its files overlap step %s's, worked now in the same tree; the two may overwrite each other's changes.", strings.Join(over, ", "))
 	}
-	prior, priorWhy := s.Status, s.Why
-	e := &queuedSpawn{what: "sub-agent on step " + id, step: id,
-		start: func(ctx context.Context, later bool) (string, error) {
-			out, err := h.agentStart(ctx, id, d)
-			if err == nil && later {
-				h.settlePlan() // started from the queue: the plan moves as agent.run's does
-			}
-			return out, err
-		},
-		// Out of every ready list while it waits (stepHasChild counts it).
-		onQueue: func() {
-			if s.Status != taskgraph.Doing {
-				_ = h.planEdit(func(p *taskgraph.Graph) error { return planfile.SetStatus(p, id, taskgraph.Doing, "") })
-			}
-		},
-		// A start that failed leaves no [>] behind it: the step is as it was.
-		onFail: func() { h.stepUnstart(id, prior, priorWhy) }}
-	out, queued, err := h.spawnGated(e)
-	if err != nil {
+	if err := h.budgetCheck(); err != nil {
 		return "", err
 	}
-	if queued {
-		return "Step " + id + " is " + out + warn, nil
+	out, err := h.stepStart(id, d)
+	if err != nil {
+		return "", err
 	}
 	return out + warn, nil
 }
@@ -752,110 +723,6 @@ func (h *Harness) stepUnstart(id string, prior taskgraph.Status, why string) {
 		return planfile.SetStatus(p, id, taskgraph.Blocked, why)
 	})
 	h.settlePlan()
-}
-
-// agentStart starts the child on step id (the slot is the caller's),
-// under ctx: the start's (runStart).
-func (h *Harness) agentStart(ctx context.Context, id string, d stepDispatch) (string, error) {
-	pl := h.currentPlan()
-	s := pl.Get(id)
-	if s == nil {
-		return "", fmt.Errorf("no step %s: dunctl plan show lists them", id)
-	}
-	switch s.Status {
-	case taskgraph.Done, taskgraph.Dropped:
-		return "", fmt.Errorf("step %s is [%s]: nothing to work", id, planfile.Box(s.Status))
-	}
-	// The step's own isolation: names it, the session's conduct isolation
-	// applies; the call's d.iso was never a way to set one (F17).
-	if d.iso = planfile.Isolation(s); d.iso == "" {
-		d.iso = h.conductIso()
-	}
-	mode, err := conductSpawnMode(d.iso)
-	if err != nil {
-		return "", err
-	}
-	h.control.mu.Lock()
-	if num, ok := h.control.steps[id]; ok {
-		if sa := h.agentByID(num); sa != nil && !sa.isDismissed() {
-			h.control.mu.Unlock()
-			return "", fmt.Errorf("step %s already has child %d; dunctl msg %s \"…\" or dunctl agent stop %s", id, num, sa.address(), id)
-		}
-	}
-	h.control.mu.Unlock()
-	if s.Status != taskgraph.Doing {
-		spawnPhase(ctx, "marking step "+id+" [>]")
-		if err := h.planEdit(func(p *taskgraph.Graph) error { return planfile.SetStatus(p, id, taskgraph.Doing, "") }); err != nil {
-			return "", err
-		}
-		pl = h.currentPlan() // the brief shows it [>]
-	}
-	spawnPhase(ctx, "writing its brief")
-	h.control.mu.Lock()
-	st := h.stat(id)
-	d.attempt = len(st.runs) + 1
-	st.pending = nil
-	h.control.mu.Unlock()
-	mode2 := h.subContext()
-	brief, told := h.briefFor(pl, id, mode2, d)
-	tier, prov, model, spawnEff := h.spawnChoice(s.Effort, d)
-	// The child's rounds take spawnEff (the call's, else the step's
-	// decimal) on its own model; "" leaves its tier's default.
-	noted := make(chan struct{})
-	// However the rest goes, the child's done may proceed once this returns.
-	defer close(noted)
-	ctx = context.WithValue(ctx, spawnKey{}, stepSpawn{step: id, rules: planfile.Rules(s) == "workspace", effort: spawnEff, skills: d.skills, sandbox: d.sandbox, budget: d.budget, wall: d.wall, noted: noted})
-	if d.unattended {
-		ctx = context.WithValue(ctx, unattendedKey{}, true)
-	}
-	sa, err := h.spawnAgentFor(ctx, brief, tier, prov, model, spawnEff, mode, "")
-	if err != nil {
-		return "", err
-	}
-	if err := startGivenUp(ctx); err != nil {
-		return "", err // its child is dismissed (finishStart)
-	}
-	spawnPhase(ctx, "recording child "+strconv.Itoa(sa.num)+" on step "+id)
-	sa.track.mu.Lock()
-	sa.track.told = told
-	sa.track.mu.Unlock()
-	// The step shows who works it: "owner: child N" (agentkit v0.44.1).
-	_ = h.planEdit(func(p *taskgraph.Graph) error {
-		if n := p.Get(id); n != nil {
-			n.Owner = childOwner(sa.num)
-		}
-		return nil
-	})
-	h.control.mu.Lock()
-	if h.control.steps == nil {
-		h.control.steps = map[string]int{}
-	}
-	h.control.steps[id] = sa.num
-	who := sa.who()
-	nr := &stepRun{Child: sa.num, Attempt: d.attempt, Context: mode2, Isolation: d.iso, Started: time.Now().UTC()}
-	nr.setWho(who)
-	st.runs = append(st.runs, nr)
-	h.control.mu.Unlock()
-	kind := stepDispatched
-	if d.reason != "" {
-		kind = stepReopened
-	}
-	h.stepNote(PlanStepNote{Kind: kind, Step: id, Child: sa.num, Attempt: d.attempt, Context: mode2, Isolation: d.iso, Who: who, Reason: d.reason})
-	eff := ""
-	if sa.effective != "" {
-		eff = " at effort " + sa.effective
-	}
-	if len(d.skills) > 0 {
-		eff += ", wearing the skill " + strings.Join(d.skills, ", ")
-		if h.cfg.OnSkillNote != nil {
-			h.cfg.OnSkillNote(fmt.Sprintf("agent #%d on step %s wears the skill %s", sa.num, id, strings.Join(d.skills, ", ")))
-		}
-	}
-	if h.conductOn() {
-		return fmt.Sprintf("Started child %d on step %s%s (attempt %d). Its report and dun's check of it arrive as a notice.", sa.num, id, eff, d.attempt), nil
-	}
-	return fmt.Sprintf("Started child %d on step %s%s. Its report arrives as a notice; then check it and close the step "+
-		"([x] with account: on step %s in $DUN_PLAN). Meanwhile do other work, or end your turn: its report wakes you.", sa.num, id, eff, id), nil
 }
 
 // conductSpawnMode is the agent spawn's isolation for a dispatch's.
@@ -994,107 +861,6 @@ func parseStructured(report string) (structured, bool) {
 	return out, found
 }
 
-// childDone records a child's run on step (its report, measures, files
-// and deviations) and tells the parent: the report as before, or with conduct
-// on, the report after its join.
-func (s *subAgent) childDone(step string) {
-	// A fast child can end before its parent has put the run on record and
-	// announced the dispatch: wait for that, so the run is found (not made up
-	// as a resume's) and "done" follows "dispatch". Bounded: never hang.
-	if s.noted != nil {
-		select {
-		case <-s.noted:
-		case <-time.After(10 * time.Second):
-		}
-	}
-	r := s.parent.root()
-	body := s.reportBody(step)
-	s.mu.Lock()
-	report := s.reply
-	s.mu.Unlock()
-	ws := r.Workspace()
-	sr, _ := parseStructured(report)
-	files := map[string]bool{}
-	var changed []string
-	add := func(p string) {
-		if p = strings.TrimSpace(p); p == "" {
-			return
-		}
-		if filepath.IsAbs(p) {
-			if rel, err := filepath.Rel(ws, p); err == nil && !strings.HasPrefix(rel, "..") {
-				p = rel
-			}
-		}
-		p = filepath.ToSlash(filepath.Clean(p))
-		if !files[p] {
-			files[p] = true
-			changed = append(changed, p)
-		}
-	}
-	s.track.mu.Lock()
-	for _, w := range s.track.written {
-		add(w)
-	}
-	u, rounds, reads, rereads := s.track.usage, s.track.rounds, s.track.reads, s.track.rereads
-	cost := s.track.stepCost()
-	s.track.mu.Unlock()
-	for _, f := range sr.FilesChanged {
-		add(f)
-	}
-	var run *stepRun
-	var node *taskgraph.Node
-	if pl := r.currentPlan(); pl != nil {
-		node = pl.Get(step)
-	}
-	r.control.mu.Lock()
-	st := r.stat(step)
-	for _, x := range st.runs {
-		if x.Child == s.num {
-			run = x
-		}
-	}
-	if run == nil { // a child from before this process (a resume)
-		run = &stepRun{Child: s.num, Attempt: len(st.runs) + 1, Started: s.started}
-		st.runs = append(st.runs, run)
-	}
-	run.Tokens, run.Rounds, run.Reads, run.Rereads = tokensOf(u), rounds, reads, rereads
-	run.setCost(cost)
-	if run.Model == "" {
-		run.setWho(s.who())
-	}
-	run.FilesChanged, run.Deviations = changed, append(sr.Deviations, st.crossed...)
-	st.crossed = nil
-	run.Ended = time.Now().UTC()
-	run.reportText = report
-	if node != nil {
-		run.Report = node.Result
-	}
-	run.Summary = headLine(report, 200)
-	snap := *run
-	r.control.mu.Unlock()
-	r.stepNote(PlanStepNote{Kind: stepDone, Step: step, Child: s.num, Attempt: snap.Attempt, Context: snap.Context,
-		Isolation: snap.Isolation, Tokens: snap.Tokens, Rounds: rounds, Reads: reads, Rereads: rereads,
-		Who: StepWho{Model: snap.Model, Provider: snap.Provider, Tier: snap.Tier, Effort: snap.Effort}, Cost: cost,
-		FilesChanged: changed, Deviations: snap.Deviations})
-	if !r.conductOn() {
-		s.parent.notifyChildEnded(s.num, body+s.reportTail(step))
-		return
-	}
-	r.control.mu.Lock()
-	r.control.joining++
-	r.control.mu.Unlock()
-	go func() {
-		defer RecoverSide("plan_join")
-		jc := &joinCtx{r: r, step: step, node: node, run: &snap, report: report}
-		r.join(jc)
-		s.parent.notifyChildEnded(s.num, body+jc.notice())
-		r.control.mu.Lock()
-		r.control.joining--
-		r.control.mu.Unlock()
-		r.settlePlan()
-	}()
-}
-
 // joinCtx is one join: the step, the run, and what the stages found.
 type joinCtx struct {
 	r        *Harness
@@ -1106,6 +872,7 @@ type joinCtx struct {
 	problems []string // the run does not conform: why
 	noted    []string // the dependent steps a deviation was noted on
 	devs     []string // the deviations: the child's and the scope's
+	cross    crossHit // its writes into other running steps' files (crossWrite)
 }
 
 // joinStage is one stage of a join, in order (joinStages).
@@ -1140,12 +907,12 @@ func (r *Harness) join(jc *joinCtx) {
 	ok := jc.check.OK
 	r.control.mu.Lock()
 	for _, x := range r.stat(jc.step).runs {
-		if x.Child == jc.run.Child && x.Attempt == jc.run.Attempt {
+		if x.Session == jc.run.Session && x.Attempt == jc.run.Attempt {
 			x.CheckExit, x.CheckOK = jc.check.Exit, &ok
 		}
 	}
 	r.control.mu.Unlock()
-	r.stepNote(PlanStepNote{Kind: stepJoined, Step: jc.step, Child: jc.run.Child, Attempt: jc.run.Attempt,
+	r.stepNote(PlanStepNote{Kind: stepJoined, Step: jc.step, Session: jc.run.Session, Attempt: jc.run.Attempt,
 		Context: jc.run.Context, Isolation: jc.run.Isolation, Command: jc.check.Command, Exit: jc.check.Exit,
 		Output: jc.check.Output, OK: &ok, Problems: jc.problems, FilesChanged: jc.run.FilesChanged, Deviations: jc.devs})
 	// A loop bound to the step ends when its done-when passed at this join:
@@ -1193,10 +960,12 @@ func joinConform(jc *joinCtx) {
 			if !inScope(f, scope) {
 				jc.problems = append(jc.problems, fmt.Sprintf("changed %s, outside the step's files: %s", f, strings.Join(scope, ", ")))
 				jc.devs = append(jc.devs, "changed "+f+" outside files: "+strings.Join(scope, ", "))
-				jc.r.crossWrite(jc, f)
 			}
 		}
 	}
+	// Its writes into another running step's files: (crossWrite, at the
+	// report): that child was told; the deviation is on its run already.
+	jc.problems = append(jc.problems, jc.cross.problems...)
 	ws := jc.r.Workspace()
 	for _, p := range planfile.Provides(n) {
 		if !looksLikePath(p) {
@@ -1305,8 +1074,8 @@ func joinDeviations(jc *joinCtx) {
 	if len(jc.devs) == 0 {
 		return
 	}
-	note := fmt.Sprintf(planfile.NotePrefix+"%s (child %d): its work differs from its contract:\n- %s",
-		jc.step, jc.run.Child, strings.Join(jc.devs, "\n- "))
+	note := fmt.Sprintf(planfile.NotePrefix+"%s (child %s): its work differs from its contract:\n- %s",
+		jc.step, jc.run.Session, strings.Join(jc.devs, "\n- "))
 	_ = jc.r.planEdit(func(p *taskgraph.Graph) error {
 		for _, n := range p.Nodes {
 			if !slices.Contains(n.Needs, jc.step) || (n.Status != taskgraph.Todo && n.Status != taskgraph.Doing) {
