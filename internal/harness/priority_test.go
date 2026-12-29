@@ -52,7 +52,7 @@ func TestPriority_LowWaitsUntilANeedRaisesIt(t *testing.T) {
 	if l := h.idleOpenNodes(); strings.Contains(l, "date stamp") {
 		t.Fatalf("turn-end list: %s", l)
 	}
-	h.liftQueued("")
+	h.liftQueued("", "")
 	if _, msg := planDo(t, h, "plan.needs", map[string]any{"id": "1", "set": []string{"2"}}); msg != "" {
 		t.Fatal(msg)
 	}
@@ -64,7 +64,7 @@ func TestPriority_LowWaitsUntilANeedRaisesIt(t *testing.T) {
 	}
 	var said string
 	testwait.Until(t, "the raise said", 0, func() bool {
-		said += h.liftQueued("")
+		said += h.liftQueued("", "")
 		return strings.Contains(said, `raised from low: step 2 ("Fix the date stamp") is normal priority now, since step 1 needs it`)
 	})
 	// Another plan's need: the control.

@@ -278,7 +278,7 @@ func (l *engineLink) serve(c net.Conn) {
 	l.mu.Lock()
 	hello := proto.LinkHello{Type: proto.LinkHelloType, Link: proto.LinkVersion, Proto: proto.Version,
 		Version: buildinfo.Version, Pid: l.pid, Session: l.session, Seq: l.seq, Acked: l.acked, First: l.first(),
-		Caps: []string{proto.CapPrivateTmp}}
+		Caps: engineCaps}
 	shared, onAttach := l.shared, l.onAttach
 	l.mu.Unlock()
 	if shared != nil {
@@ -353,6 +353,7 @@ func (l *engineLink) serve(c net.Conn) {
 	l.sent = upto
 	l.cond.Broadcast()
 	l.mu.Unlock()
+	enginePull.resume(res.Pull) // after the replay: its Next follows what dund has read
 	if onAttach != nil {
 		go onAttach()
 	}

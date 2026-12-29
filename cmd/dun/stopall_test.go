@@ -43,7 +43,7 @@ func TestStopAllControl_OldChildFrameDropped(t *testing.T) {
 	inR, inW := io.Pipe()
 	in := newInputStreamFrom(inR)
 	ctl := make(chan string, 2)
-	in.setCtrlCmd(func(id, _, _ string) { ctl <- id })
+	in.setCtrlCmd(func(id, _, _, _ string) { ctl <- id })
 	old := proto.NewCommand("", &proto.ControlCmd{ID: "stop-all-old"})
 	old.Session = "s.3"
 	mine := proto.NewCommand("", &proto.ControlCmd{ID: "stop-all"})

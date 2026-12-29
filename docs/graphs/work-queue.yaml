@@ -1,0 +1,196 @@
+name: work-queue
+kind: structure
+title: "The work queue: a worker pulls its next item (Carl 2026-12-29)"
+summary: >-
+  Today (current, dev): a slot is a running engine; dund pushes an owner's
+  queued commands when the queue starts it, and an idle owner yields its
+  slot (the yield rule). worker-queue (base/work-queue.yaml) tried push
+  with read-acks and found every bug between dund's copy of the turn and
+  the engine's. The change (added): an engine that negotiated pull asks
+  dund for work at its one select point (Next); dund answers with one item
+  and a slot, a grant for its own wake, or later. The next Next ends the
+  slot and names the last item the engine committed: the conversation is
+  the ledger. The person's message goes straight in and takes a slot past
+  the cap. An engine without pull, and an older one, stay on today's push
+  path. docs/notes/work-queue-pull.md.
+nodes:
+  # ---- the engine
+  - id: loop
+    kind: service
+    status: changed
+    group: "The engine"
+    title: "The turn loop: own wakes run only while it holds a slot"
+    summary: "With pull on, a job's end, an /until turn, a question asked again and news left pending run only between an answer and the next Next; else the loop asks for a grant (Next own_wake)."
+    artifacts:
+      - {type: code, target: "cmd/dun/pull.go#mayRun", title: "mayRun: an own wake runs only in a slot",
+         relevance: "the loop's own wakes are where push lost the slot", implies: "a job's end asks for a grant; it never runs past the cap"}
+    source:
+      - {file: cmd/dun/engine.go, symbol: runProgrammatic}
+  - id: askNext
+    kind: service
+    status: added
+    group: "The engine"
+    title: "askNext: the one call site of Next"
+    summary: "At the loop's select point with nothing to run and no item in flight: Next{own_wake, last}. On dund's next-due hint mid-turn: Next{mid, last}. Sent again on a resume that turns pull on."
+    artifacts:
+      - {type: code, target: "cmd/dun/pull.go#ask", title: "ask: the one Next call site",
+         relevance: "one call site keeps the engine's state in one place", implies: "no second sender of Next; a sweep for one is a bug"}
+  - id: reader
+    kind: service
+    status: changed
+    group: "The engine"
+    title: "The input reader: an answer, a grant, a duplicate"
+    summary: "An item whose id the ledger has, or one in flight, is dropped. An answer or the person's message starts the engine's slot; the grant is a control."
+    artifacts:
+      - {type: code, target: "cmd/dun/pull.go#take", title: "take: an item read, dropped if the ledger has it",
+         relevance: "the reader is the dedup point", implies: "an item handed twice runs once"}
+    source:
+      - {file: cmd/dun/inputstream.go, symbol: newInputStreamFrom}
+  - id: ledger
+    kind: store
+    status: added
+    group: "The harness"
+    title: "The ledger: item ids in the session's record"
+    summary: "The id rides the line of the entry its content became (dunItems), or a mark line when it became none (a step's report sent back, a critic's verdict). Read at open: the set for duplicates and the last id for Next."
+    artifacts:
+      - {type: code, target: "internal/harness/items.go#withItems", title: "withItems: the ids ride the entry's record line",
+         relevance: "one write for the entry and its id", implies: "no separate ledger file to fall out of step"}
+  - id: queue
+    kind: service
+    status: changed
+    group: "The harness"
+    title: "The harness's buffer: an item's id with its text"
+    summary: "A peer's message, a notice or a person's queued line carries its item id into the entry it becomes: lifted into a tool result (by call id), or flushed as a message."
+    artifacts:
+      - {type: code, target: "internal/harness/queue.go#liftQueued", title: "liftQueued: a mid-turn item rides its call",
+         relevance: "a mid-turn item commits with the tool result it joined", implies: "a crash mid-turn hands it again (at least once)"}
+    source:
+      - {file: internal/harness/queue.go, symbol: liftQueued}
+      - {file: internal/harness/queue.go, symbol: flushQueued}
+  - id: stepReport
+    kind: service
+    status: changed
+    group: "The harness"
+    title: "StepReported: committed when stepDone is over"
+    summary: "The report's item is in flight until the join, the send-back or the critic is done."
+    artifacts:
+      - {type: code, target: "internal/harness/stepchild.go#StepReported", title: "StepReported: a report with no turn commits by a mark",
+         relevance: "a report sent back makes no entry", implies: "a mark line commits it; the slot frees at the next Next"}
+    source:
+      - {file: internal/harness/stepchild.go, symbol: StepReported}
+  # ---- dund
+  - id: planGate
+    kind: service
+    status: changed
+    group: "dund"
+    title: "planGate: a pull session's items wait in its queue"
+    summary: "An item for a pull session is queued (registry) with an id; a pending Next is answered (an owner once admitted); a turn running gets next-due."
+    artifacts:
+      - {type: code, target: "internal/dund/pull.go#pullGate", title: "pullGate: queued with a work id, then offered",
+         relevance: "the write no longer pops the item", implies: "dund drops it only when a Next names it"}
+    source:
+      - {file: internal/dund/planslots.go, symbol: planGate}
+  - id: nextIn
+    kind: service
+    status: added
+    group: "dund"
+    title: "nextIn: the engine's Next"
+    summary: "Pops the head when last names it; ends the slot (not mid); notes the Next; an item or own_wake waits for a slot (Wait) or, outside the queue, is answered now."
+    artifacts:
+      - {type: code, target: "internal/dund/pull.go#answerNext", title: "answerNext: an item, the grant, or later",
+         relevance: "dund's one answer point", implies: "paused or not held: no answer"}
+  - id: startOwner
+    kind: service
+    status: changed
+    group: "dund"
+    title: "StartOwner: answer the pending Next"
+    summary: "A pull owner admitted with its Next pending gets its head item or the grant; with none pending the slot ends at its next Next; with no engine, the engine starts and the slot goes back until its first Next."
+    artifacts:
+      - {type: code, target: "internal/dund/planslots.go#StartOwner", title: "StartOwner answers a pending Next",
+         relevance: "the queue's choice reaches the engine here", implies: "a choice with no Next waits for the next one"}
+    source:
+      - {file: internal/dund/planslots.go, symbol: StartOwner}
+  - id: slots
+    kind: service
+    status: changed
+    group: "dund"
+    title: "plansvc.Queue: held is the slot state"
+    summary: "Admission as today (plans.running, agents.max, the folder lock) plus a job running in the folder (Occupied); a pull owner is never yielded; Take for the person's turn; Holds; Sync for a spawn's note."
+    artifacts:
+      - {type: code, target: "internal/plansvc/queue.go#Take", title: "Take: the person's turn holds a slot past the cap",
+         relevance: "the held mark is the only slot state", implies: "no slot copy in dund"}
+    source:
+      - {file: internal/plansvc/queue.go, symbol: decide}
+      - {file: internal/plansvc/queue.go, symbol: Held}
+  - id: person
+    kind: service
+    status: changed
+    group: "dund"
+    title: "The person's message: straight in, Take"
+    summary: "Answers a pending Next; takes a slot past the cap."
+    artifacts:
+      - {type: code, target: "internal/dund/pull.go#pullPerson", title: "pullPerson: the person's message voids the Next",
+         relevance: "the person never waits for a slot", implies: "an item is handed only within a held slot"}
+    source:
+      - {file: internal/dund/session.go, symbol: send}
+  - id: settle
+    kind: service
+    status: changed
+    group: "dund"
+    title: "settleIdle: in Next with nothing to give"
+    summary: "A pull session is settled when its engine is in Next (not own_wake), nothing is queued for it and no turn runs."
+    artifacts:
+      - {type: code, target: "internal/dund/pull.go#pullSettled", title: "pullSettled: in Next with nothing for it",
+         relevance: "tree_settled reads the engine's own wait", implies: "no timer, no rebuilt turn"}
+    source:
+      - {file: internal/dund/clientrun.go, symbol: settleIdle}
+  - id: registry
+    kind: store
+    status: changed
+    group: "dund"
+    title: "The registry's queued commands keep their ids"
+    summary: "queuedOut keeps a command with a work item as Held."
+    artifacts:
+      - {type: code, target: "internal/dund/service.go#saveRegistry", title: "saveRegistry: queued items with ids survive a restart",
+         relevance: "a restart finds the items not committed", implies: "the next engine's first Next drops one already committed"}
+    source:
+      - {file: internal/dund/upgrade.go, symbol: queuedOut}
+  - id: push
+    kind: service
+    status: current
+    group: "dund"
+    title: "The push path: an engine without pull"
+    summary: "flushQueued at the start, the yield rule, StopOwner: unchanged for an older engine and one with pull off."
+    artifacts:
+      - {type: doc, target: "docs/notes/work-queue-pull.md#compatibility", title: "Compatibility",
+         relevance: "an engine without the cap is pushed as on dev", implies: "dev's push path stays unchanged"}
+    source:
+      - {file: internal/dund/planslots.go, symbol: flushQueued}
+      - {file: internal/dund/planslots.go, symbol: StopOwner}
+  - id: adopt
+    kind: service
+    status: changed
+    group: "dund"
+    title: "Adopt and the link: pull per attach"
+    summary: "The hello lists the pull cap; dund's resume says pull; an older dund says nothing, and the engine runs its own wakes."
+    artifacts:
+      - {type: code, target: "internal/dund/enginelink.go#Accept", title: "Accept: pull negotiated per attach",
+         relevance: "an adopted or linked engine says its caps", implies: "a mixed fleet runs; each attach decides"}
+    source:
+      - {file: internal/dund/adopt.go, symbol: adopt}
+edges:
+  - {from: loop, to: askNext, kind: calls, status: added}
+  - {from: askNext, to: nextIn, kind: calls, status: added}
+  - {from: nextIn, to: slots, kind: calls, status: added}
+  - {from: slots, to: startOwner, kind: calls, status: added}
+  - {from: startOwner, to: reader, kind: calls, status: added}
+  - {from: planGate, to: nextIn, kind: uses, status: added}
+  - {from: reader, to: queue, kind: calls, status: added}
+  - {from: reader, to: stepReport, kind: calls, status: added}
+  - {from: queue, to: ledger, kind: uses, status: added}
+  - {from: stepReport, to: ledger, kind: uses, status: added}
+  - {from: reader, to: ledger, kind: reads, status: added}
+  - {from: person, to: slots, kind: calls, status: added}
+  - {from: settle, to: nextIn, kind: reads, status: added}
+  - {from: planGate, to: registry, kind: uses, status: added}
+  - {from: adopt, to: askNext, kind: calls, status: added}

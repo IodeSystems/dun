@@ -226,7 +226,7 @@ func withNearLoop(inner agent.ToolDispatcher, h *Harness) agent.ToolDispatcher {
 		name, args := tc.Function.Name, tc.Function.Arguments
 		if h.near.copies(name, args, sim, 3*calls) {
 			h.fired(nudgeNearLoop)
-			return llm.TextResult(h.liftQueued(nearLoopRefusal(calls))), nil
+			return llm.TextResult(h.liftQueued(tc.ID, nearLoopRefusal(calls))), nil
 		}
 		out, err := inner(ctx, tc)
 		if err != nil {

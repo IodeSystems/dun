@@ -49,8 +49,13 @@ var (
 
 // Service is the session registry.
 type Service struct {
-	dir     string // registry and UI state live here
-	spawner Spawner
+	// registryWriter replaces the registry's write (a test's; nil: the
+	// atomic write).
+	registryWriter atomic.Pointer[func(path string, b []byte) error]
+	// pullAsked: a pullAnswerAll pass is asked for and not begun (pull.go).
+	pullAsked atomic.Bool
+	dir       string // registry and UI state live here
+	spawner   Spawner
 
 	// bg is the work run off its caller's goroutine that writes (the
 	// registry, a session's log, a plan's state): Close waits for it.
@@ -1557,6 +1562,9 @@ func (s *Service) saveRegistry() error {
 	b, err := json.MarshalIndent(recs, "", "  ")
 	if err != nil {
 		return err
+	}
+	if w := s.registryWriter.Load(); w != nil { // a test's
+		return (*w)(s.registryPath(), b)
 	}
 	return writeFileAtomic(s.registryPath(), b)
 }

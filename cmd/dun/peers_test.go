@@ -45,7 +45,7 @@ func TestInputStreamRoutesPeerFrames(t *testing.T) {
 	}
 	var mu sync.Mutex
 	var got []string
-	s.setPeerFn(func(typ string, line []byte) {
+	s.setPeerFn(func(typ string, line []byte, _ string) {
 		mu.Lock()
 		got = append(got, typ)
 		mu.Unlock()

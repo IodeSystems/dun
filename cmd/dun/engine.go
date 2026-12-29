@@ -60,7 +60,8 @@ func runProgrammatic(ctx context.Context, h *harness.Harness, em *emitter, in *i
 	}
 	startup := startupDone(cc.sessionFile, em.emit, startLog) // the ledger: log, session file, clients (timings.go)
 	em.emit(&proto.Ready{Version: buildinfo.Version, Tools: h.ToolNames(), Servers: enginecmd.ServersProto(h.Servers()),
-		Hint: withToolWarnings(enginecmd.ServerHint(h.Servers())), Startup: startup, Caps: []string{proto.CapPrivateTmp}})
+		Hint: withToolWarnings(enginecmd.ServerHint(h.Servers())), Startup: startup, Caps: engineCaps})
+	enginePull.start(h, em.emit)
 	em.emit(catalogEvent(h))
 	em.emit(settingsEvent())
 	em.emit(commandsEvent(h))
@@ -126,9 +127,16 @@ func runProgrammatic(ctx context.Context, h *harness.Harness, em *emitter, in *i
 	}
 	// Each command's time to its answer, in the rounds ledger (cmdtime.go).
 	clock := &cmdClock{note: func(cmd string, d time.Duration) { h.NoteCmdTime(cmd, "engine", d) }}
-	var ctrlCmd func(id, action, ticket string)
+	var ctrlCmd func(id, action, ticket, item string)
 	var planCtlMu sync.Mutex // dund's plan controls, off the reader one at a time
-	ctrlCmd = func(id, action, ticket string) {
+	ctrlCmd = func(id, action, ticket, item string) {
+		// dund's work item (pull.go): committed when its control is done.
+		detached := false
+		defer func() {
+			if !detached {
+				h.CommitItems(item)
+			}
+		}()
 		// A slash line from a client that is not the TUI (web, phone): routed
 		// here, by the same handlers the TUI's commands reach. See commands.go.
 		if id == "slash" {
@@ -138,7 +146,7 @@ func runProgrammatic(ctx context.Context, h *harness.Harness, em *emitter, in *i
 			recordSlash(h, action)
 			routeSlash(action, slashRoutes{
 				server:  func(alias, act string) { clock.also("srv:"+alias, at); srvCmd(alias, act) },
-				control: func(cid, act string) { clock.also(cid, at); ctrlCmd(cid, act, "") },
+				control: func(cid, act string) { clock.also(cid, at); ctrlCmd(cid, act, "", "") },
 				reset:   resetCmd, exts: exts,
 				// A /login line that may hold a key is not repeated
 				// (login.go slashShown): the event goes to every client
@@ -936,7 +944,9 @@ func runProgrammatic(ctx context.Context, h *harness.Harness, em *emitter, in *i
 		// session that cannot be quit until someone answers — and the ask itself
 		// unblocks on ctx, so nothing is left hanging.
 		if ctrlCmdOffReader(id, action) {
+			detached = true
 			go func() {
+				defer h.CommitItems(item)
 				defer harness.RecoverSide("control " + id)
 				if strings.HasPrefix(id, "plan-") {
 					planCtlMu.Lock()
@@ -957,11 +967,11 @@ func runProgrammatic(ctx context.Context, h *harness.Harness, em *emitter, in *i
 			em.emit(ev)
 		}
 	}
-	in.setCtrlCmd(func(id, action, ticket string) {
+	in.setCtrlCmd(func(id, action, ticket, item string) {
 		if id != "slash" && id != "editor" { // a slash line starts its own clock (above); editor is no command
 			clock.start(ctrlCmdName(id, action), time.Now(), id)
 		}
-		ctrlCmd(id, action, ticket)
+		ctrlCmd(id, action, ticket, item)
 	})
 	in.setResetCb(func() { resetCmd(clearChoice{}) }) // a bare reset command: as bare /clear
 	// Agent scope: the human reading a child's conversation, or steering it.
@@ -1025,7 +1035,7 @@ func runProgrammatic(ctx context.Context, h *harness.Harness, em *emitter, in *i
 	// (harness/turngate.go) is the one a sub-agent's tell goes through too.
 	in.setMidTurn(func(msg userMsg) bool {
 		mid := harness.NewMessageID()
-		um := harness.UserInput{ID: mid, Text: msg.content, Images: dunImages(msg.images)}
+		um := harness.UserInput{ID: mid, Text: msg.content, Images: dunImages(msg.images), Item: msg.item}
 		// Echo BEFORE Say: Say can release an exec wait, and the delivered
 		// event that follows its result names this id.
 		switch h.Gate().Offer(h, um, func() { em.emit(&proto.UserEcho{ID: mid, Content: msg.content, Queued: true}) }) {
@@ -1065,6 +1075,7 @@ func runProgrammatic(ctx context.Context, h *harness.Harness, em *emitter, in *i
 	// background completion), which is exactly when a retry is worth making.
 	autoContinue := true
 	for {
+		enginePull.at(false) // looking at its work (pull.go)
 		// A /clear that waited for the turn just over: before anything runs.
 		if clk, waited, c := clr.take(); clk != nil {
 			clk.Mark("stopping " + waited)
@@ -1073,7 +1084,9 @@ func runProgrammatic(ctx context.Context, h *harness.Harness, em *emitter, in *i
 		// A question the last engine left open: asked again, and the turn
 		// goes on with its answer (harness replay.go). Before /until: a
 		// paused run waits on it.
-		if ran, ok := replayStep(ctx, h, em); ran {
+		if h.PendingReplay() != nil && !enginePull.mayRun() {
+			// pull: asked again once dund grants a slot
+		} else if ran, ok := replayStep(ctx, h, em); ran {
 			autoContinue = ok
 			continue
 		}
@@ -1093,7 +1106,9 @@ func runProgrammatic(ctx context.Context, h *harness.Harness, em *emitter, in *i
 		// sent to nudge a dead session back to life. Not in a headless run
 		// whose last turn failed (emitter.halted).
 		if autoContinue && h.Pending() > 0 && !em.halted() {
-			if !mayWake() { // dund is upgrading: kept for after the restart
+			if !enginePull.mayRun() {
+				// pull: it runs once dund grants a slot (pull.go)
+			} else if !mayWake() { // dund is upgrading: kept for after the restart
 				holdWakes(h, em)
 			} else {
 				autoContinue = continueTurn(ctx, h, em)
@@ -1103,6 +1118,11 @@ func runProgrammatic(ctx context.Context, h *harness.Harness, em *emitter, in *i
 		// Nothing to run: a stopped /until run that has settled with its plan
 		// done drops its conditions (until.go).
 		untilSettledStep(ctx, h, em)
+		// pull: a work item that starts no turn is committed now, and
+		// the engine asks for its next work (pull.go).
+		if enginePull.inFlight() {
+			h.QuietItems()
+		}
 		if users == nil { // input is done; finish the background work, then leave
 			if more, why := drainStep(ctx, h, em); !more {
 				ex := &proto.Exit{Reason: why}
@@ -1118,7 +1138,10 @@ func runProgrammatic(ctx context.Context, h *harness.Harness, em *emitter, in *i
 			}
 			continue
 		}
+		enginePull.at(true)
 		select {
+		case <-enginePull.poke:
+			// the slot or the work changed: looked at from the top
 		case <-h.Gate().Held():
 			// taken at the top of the loop
 		case msg, ok := <-users:
@@ -1132,17 +1155,22 @@ func runProgrammatic(ctx context.Context, h *harness.Harness, em *emitter, in *i
 				users = nil
 				continue
 			}
-			turn(ctx, h, em, msg.content, msg.images)
+			enginePull.at(false)
+			turn(harness.WithItem(ctx, msg.item), h, em, msg.content, msg.images)
 			autoContinue = true
 		case <-h.Wake():
 			// A background job finished; run a turn to process its notification.
 			if em.halted() { // kept for the script's next message, if any
 				continue
 			}
+			if !enginePull.mayRun() {
+				continue // it runs once dund grants a slot (the top of the loop)
+			}
 			if !mayWake() {
 				holdWakes(h, em)
 				continue
 			}
+			enginePull.at(false)
 			autoContinue = continueTurn(ctx, h, em)
 		case <-wakeHoldChanged:
 			// Held: what is pending now is kept (the top of the loop). The
@@ -1443,6 +1471,7 @@ func turn(ctx context.Context, h *harness.Harness, em *emitter, task string, img
 		em.emit(&proto.Notification{Kind: "brief", Text: c.Note})
 	}
 	if c.Held {
+		h.CommitItems(harness.ItemOf(ctx)) // held for an answer: the message is the ask's now
 		h.Gate().End()
 		em.emit(&proto.Done{})
 		return true

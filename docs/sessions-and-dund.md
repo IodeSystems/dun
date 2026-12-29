@@ -143,7 +143,9 @@ client uses it yet.
   meanwhile. It is sent once each time the check turns true after work was
   written to the session's engine (a message, a waking report). A session
   paused at its budget or by Stop all waits on the person: what it has
-  queued does not hold the tree.
+  queued does not hold the tree. A pull engine (docs/sessions.md "The
+  queue") has nothing left when it waits in a Next with nothing queued for
+  it and no job or sub-agent running.
 - **An unread report holds no slot.** Carl 2026-12-29: "The slots are the
   queue processor, not resource locks." The queue's idle rule is as before
   increment 2: a user message unread counts, a waking peer message does

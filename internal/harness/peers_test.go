@@ -43,7 +43,7 @@ func TestPeerMessage_BusyLiftsAndFreesAWait(t *testing.T) {
 	case <-testwait.After(t):
 		t.Fatal("a peer message must free a wait")
 	}
-	out := h.liftQueued("tool output")
+	out := h.liftQueued("", "tool output")
 	for _, want := range []string{"tool output", "[dun] raglit:230000 (20261021-230000) says:\nis the index rebuilt?",
 		"not your user", `dunctl msg 20261021-230000 "…"`} {
 		if !strings.Contains(out, want) {

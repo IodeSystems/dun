@@ -17,6 +17,9 @@ package harness
 //	{"dunRecord":"gap","entry":ID,"file":F} a fold this record did not see (seed, reconcile): the
 //	                                        entries before marker ID are gone; F is the fold's text
 //	                                        (<id>.folds/fold-<ID>.md, relative to the session dir), "" if none
+//	{"dunRecord":"item","item":ID}          dund's work item ID is committed and became no entry (items.go)
+//
+// An entry line may end with "dunItems":[IDs]: the work items it is (items.go).
 //
 // Each line after a segment head has a seq, one more than the line before.
 // Segments: the live one is <id>.record.jsonl; past recordSegBytes it is
@@ -64,6 +67,7 @@ const (
 	markDrop    = "drop"
 	markCleared = "cleared"
 	markGap     = "gap"
+	markItem    = "item"
 )
 
 // recordMark is a line of the record that is not an entry. Its keys are
@@ -73,6 +77,7 @@ type recordMark struct {
 	Seq   uint64 `json:"seq,omitempty"`
 	Entry string `json:"entry,omitempty"`
 	File  string `json:"file,omitempty"`
+	Item  string `json:"item,omitempty"`
 }
 
 // sessionRecord is the engine's writer of one session's record.
@@ -272,16 +277,18 @@ func (r *sessionRecord) rotate() {
 // transcript's append. Every path that adds to entries calls it: Append,
 // publish, appendSilent, recap, Compact (its marker), reRoot (its marker).
 // nil for a store with no file. Caller holds mu.
-func (s *sessionStore) enterLocked(e agent.Entry) []byte {
+func (s *sessionStore) enterLocked(e agent.Entry, items ...string) []byte {
 	if s.path == "" {
+		s.noteItemsLocked(items)
 		return nil
 	}
 	var b bytes.Buffer
 	s.encodeLocked(json.NewEncoder(&b), e)
 	line := b.Bytes()
 	if s.rec != nil {
-		s.rec.write(bytes.TrimSuffix(line, []byte("\n")))
+		s.rec.write(withItems(bytes.TrimSuffix(line, []byte("\n")), items))
 	}
+	s.noteItemsLocked(items)
 	return line
 }
 
@@ -360,9 +367,12 @@ func (s *sessionStore) openRecord() {
 				have.cleared[m.File] = true
 			case markGap:
 				have.gaps[m.Entry] = true
+			case markItem:
+				s.noteItemsLocked([]string{m.Item})
 			}
 			return
 		}
+		s.noteItemsLocked(itemsOf(line))
 		var e struct { // no Content: only the key is read
 			ID        string
 			Kind      agent.EntryKind
@@ -377,6 +387,7 @@ func (s *sessionStore) openRecord() {
 		}
 	})
 	s.rec = r
+	s.itemsOut = nil // what the ledger had: not news
 	s.catchUp(have)
 }
 

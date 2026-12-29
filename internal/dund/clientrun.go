@@ -437,7 +437,13 @@ func (s *Service) treeIdle(root *session) bool {
 func (x *session) settleIdle() bool {
 	x.actMu.Lock()
 	defer x.actMu.Unlock()
-	if x.reporting > 0 || x.report.UserPending {
+	if x.reporting > 0 {
+		return false
+	}
+	if x.pull {
+		return x.pullSettled() // in Next with nothing to give it (pull.go)
+	}
+	if x.report.UserPending {
 		return false
 	}
 	paused := x.spend.Paused != ""

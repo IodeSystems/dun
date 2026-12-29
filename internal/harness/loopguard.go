@@ -250,7 +250,7 @@ func withLoopGuard(inner agent.ToolDispatcher, h *Harness) agent.ToolDispatcher 
 		// mid-turn is waiting. Stranding that behind a loop the user is probably
 		// typing ABOUT is the worst possible moment to drop it.
 		h.fired(nudgeLoopGuard)
-		return llm.TextResult(h.liftQueued(loopRefusal(name, h.loop.previous()))), nil
+		return llm.TextResult(h.liftQueued(tc.ID, loopRefusal(name, h.loop.previous()))), nil
 	}
 }
 

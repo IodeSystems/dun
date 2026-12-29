@@ -15029,3 +15029,25 @@ numbers: test-times.md "The smoke's time".
   already the full suite's ("Three test tiers").
 - **The guard**: test-changed ends with the 5 slowest packages and tests
   and the load; testbudget drops a cached package's replayed times.
+
+## The work queue pulls (2026-12-29)
+
+- **The engine asks, dund answers.** `proto.Next` from one call site in
+  the engine's loop; dund answers with one item, a grant, or later. The
+  slot is the queue's held mark only.
+- **Why not push.** worker-queue (be43d274) pushed items and rebuilt the
+  engine's turn from acks and events; two processes kept one lifecycle,
+  and each review round found a new hang between them. Pull keeps it in
+  the engine.
+- **The ledger is the conversation.** An item's id rides the record line
+  of the entry it became, in the same write. dund drops the item when a
+  Next names it. At least once across a crash, once after a commit.
+- **Push stays for an older engine.** Negotiated per attach
+  (`proto.CapPull`, `LinkResume.Pull`); dev's push path is unchanged.
+- Note: docs/notes/work-queue-pull.md. Graph: docs/graphs/work-queue.yaml.
+- **A quiet item commits when the engine queues it.** It runs no turn, so
+  its slot ends at the next Next; it waits in the harness queue for a
+  turn, in memory, as a pushed quiet message does.
+- **A parent's word to its own child always may wake it**, as a child's to
+  its parent does (within 20 an hour): a step sent back by its done-when
+  check must not wait for the child's next turn (trial s2d).

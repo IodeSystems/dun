@@ -58,6 +58,12 @@ type OwnerNow struct {
 	Idle    bool // Activity.Idle: nothing left to do by itself
 	IdleFor time.Duration
 	Paused  bool // at its budget, or stopped (Budget.Paused)
+	// Pull: its engine pulls its work (Next): its slot goes back at its
+	// next Next, never by the yield rule.
+	Pull bool
+	// Occupied: a job or an agent of its runs: the folder lock holds it
+	// with no slot (a turn waiting on another session does not).
+	Occupied bool
 }
 
 // Queue is the running slots and the owners waiting for one.
@@ -87,14 +93,20 @@ type Queue struct {
 	why      map[string]string    // a waiting owner's reason, as the last kick found it
 	yielding map[string]bool      // held owners being stopped to give their slot back
 	poke     chan struct{}
-	kick     sync.Mutex   // one Kick at a time
-	starts   bgwork.Group // the starts and stops a Kick began (Stop waits)
+	// passes counts Loop's kicks begun and done, for Sync; passed
+	// broadcasts each end.
+	begun, done int64
+	passed      *sync.Cond
+	looping     bool
+	kick        sync.Mutex   // one Kick at a time (Loop's and a test's)
+	starts      bgwork.Group // the starts and stops a Kick began (Stop waits)
 }
 
 func (q *Queue) init() {
 	if q.held == nil {
 		q.held, q.wait, q.yielding, q.why = map[string]bool{}, map[string]time.Time{}, map[string]bool{}, map[string]string{}
 		q.poke = make(chan struct{}, 1)
+		q.passed = sync.NewCond(&q.mu)
 	}
 }
 
@@ -110,20 +122,67 @@ func (q *Queue) Poke() {
 	}
 }
 
-// Loop kicks on each Poke until done.
+// Loop kicks on each Poke until done; it is the host's one caller of Kick.
 func (q *Queue) Loop(done <-chan struct{}) {
 	q.mu.Lock()
 	q.init()
 	p := q.poke
+	q.looping = true
 	q.mu.Unlock()
+	defer func() {
+		q.mu.Lock()
+		q.looping = false
+		q.passed.Broadcast()
+		q.mu.Unlock()
+	}()
 	for {
 		select {
 		case <-done:
 			return
 		case <-p:
 		}
+		q.mu.Lock()
+		q.begun++
+		q.mu.Unlock()
 		q.Kick()
+		q.mu.Lock()
+		q.done++
+		q.passed.Broadcast()
+		q.mu.Unlock()
 	}
+}
+
+// Sync pokes Loop and waits for a kick that began after the poke to end
+// (a spawn's note reads its reason). No Loop: it returns at once.
+func (q *Queue) Sync() {
+	q.mu.Lock()
+	q.init()
+	want := q.begun + 1
+	q.mu.Unlock()
+	q.Poke()
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	for q.looping && q.done < want {
+		q.passed.Wait()
+	}
+}
+
+// Holds: owner id has a slot.
+func (q *Queue) Holds(id string) bool {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	return q.held[id]
+}
+
+// Take gives owner id a slot past plans.running: the person's own word
+// to it runs now (a pull owner; its next Next gives it back).
+func (q *Queue) Take(id string) {
+	q.mu.Lock()
+	q.init()
+	q.held[id] = true
+	delete(q.wait, id)
+	delete(q.why, id)
+	q.mu.Unlock()
 }
 
 // Stop starts and stops no owner from here, and waits for the starts and
@@ -315,8 +374,8 @@ func (q *Queue) decide(owners map[string]*OwnerNow) Decision {
 		if o.Worktree || o.Beside {
 			return false
 		}
-		for id := range q.held {
-			if h := owners[id]; h != nil && h != o && !h.Worktree && !h.Beside && filepath.Clean(h.Folder) == filepath.Clean(o.Folder) {
+		for _, h := range owners {
+			if h != o && (q.held[h.ID] || h.Occupied) && !h.Worktree && !h.Beside && filepath.Clean(h.Folder) == filepath.Clean(o.Folder) {
 				return true
 			}
 		}
@@ -364,7 +423,7 @@ func (q *Queue) decide(owners map[string]*OwnerNow) Decision {
 	idle := q.yieldIdle()
 	for id := range q.held {
 		o := owners[id]
-		if o == nil || !o.Loaded || !o.Idle || (!blocked && !spawnerBlocked[o.Spawner] && !o.Paused) || q.yielding[id] {
+		if o == nil || o.Pull || !o.Loaded || !o.Idle || (!blocked && !spawnerBlocked[o.Spawner] && !o.Paused) || q.yielding[id] {
 			continue
 		}
 		if o.IdleFor < idle {

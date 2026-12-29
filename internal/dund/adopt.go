@@ -83,6 +83,7 @@ func (s *session) adopt(eng Engine, h proto.LinkHello, build string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.eng, s.engDone = eng, make(chan struct{})
+	s.setPull(eng)
 	s.running, s.stopping, s.gaveUp, s.shown, s.personStopped = true, false, false, true, false
 	s.svc.planHeld(s, true)
 	s.setEngBuild(eng)
@@ -305,7 +306,10 @@ func (s *Service) adoptAll(ad Adopter) map[string]bool {
 			why = "its session has another engine"
 		}
 		if why == "" {
-			eng, err := a.Accept()
+			ses.mu.Lock()
+			pull := ses.wantsPull()
+			ses.mu.Unlock()
+			eng, err := a.Accept(pull)
 			if err == nil {
 				ses.adopt(eng, a.Hello, ad.EngineBuild())
 				adopted[ses.id], skip[ses.id] = true, true

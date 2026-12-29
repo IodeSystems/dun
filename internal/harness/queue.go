@@ -65,6 +65,9 @@ type queued struct {
 	// afterCall: it frees no wait (userWaiting): the tool call in flight
 	// ends on its own, and it follows that call's result (UserInput.AfterCall).
 	afterCall bool
+	// items are dund's work items it is (items.go): the entry it becomes
+	// carries them.
+	items []string
 }
 
 // queuedPolicy is everything the drains need to know about a kind.
@@ -157,16 +160,16 @@ func (h *Harness) Say(text string) { h.SayAs(NewMessageID(), text) }
 
 // SayAs is Say for a message whose id the caller gave out already (the user
 // event's): delivered and withdrawn name it.
-func (h *Harness) SayAs(id, text string) { h.sayAs(id, text, false) }
+func (h *Harness) SayAs(id, text string) { h.sayAs(id, text, false, "") }
 
 // sayAs is SayAs; afterCall frees no wait (UserInput.AfterCall).
-func (h *Harness) sayAs(id, text string, afterCall bool) {
+func (h *Harness) sayAs(id, text string, afterCall bool, item string) {
 	if PersonText(text) {
 		h.settleCancel() // the user answered: no settle (settle.go)
 		h.personMsgs.Add(1)
 	}
 	h.noteMu.Lock()
-	h.queue = append(h.queue, queued{kind: queuedUser, text: text, id: id, afterCall: afterCall})
+	h.queue = append(h.queue, queued{kind: queuedUser, text: text, id: id, afterCall: afterCall, items: itemList(item)})
 	if h.userWaitCh != nil && !afterCall {
 		close(h.userWaitCh)
 		h.userWaitCh = nil
@@ -260,7 +263,7 @@ func (h *Harness) mergeForcedToolCalls(tcs []llm.ToolCall) []llm.ToolCall {
 // liftQueued drains the buffer into a tool result, so news that arrived mid-turn
 // is reported inside the result the model is already reading. Returns result
 // unchanged when nothing is buffered.
-func (h *Harness) liftQueued(result string) string {
+func (h *Harness) liftQueued(call, result string) string {
 	// Not into a turn the user interrupted: the buffer is what starts the next
 	// turn (see interruptState.interrupting).
 	if h.interrupting.Load() {
@@ -273,6 +276,13 @@ func (h *Harness) liftQueued(result string) string {
 		return result
 	}
 	// Track notifications that were smuggled into this tool result.
+	var carried []string // the result's entry is them (items.go)
+	for _, q := range items {
+		if q.kind != queuedUser {
+			carried = append(carried, q.items...)
+		}
+	}
+	h.store.carryOnCall(call, carried)
 	h.noteMu.Lock()
 	h.stashLiftedLocked(items) // recorded after the result (deliverLifted)
 	for _, q := range items {
@@ -342,7 +352,7 @@ func (h *Harness) flushQueued() int {
 		h.store.publish(agent.Entry{
 			ID: id, Kind: q.policy().entryKind,
 			Tag: q.tag, Content: q.text, CreatedAt: time.Now().UnixNano(),
-		})
+		}, q.items...)
 	}
 	// The person's messages are the turn's input now: read by the model.
 	h.delivered(Delivery{IDs: ids})
@@ -374,7 +384,7 @@ func (h *Harness) flushSilent() int {
 		h.store.appendSilent(agent.Entry{
 			ID: uuid.New().String(), Kind: q.policy().entryKind,
 			Tag: q.tag, Content: content, CreatedAt: time.Now().UnixNano(),
-		})
+		}, q.items...)
 	}
 	return len(items)
 }
@@ -405,7 +415,7 @@ func (h *Harness) Unqueue() []QueuedMsg {
 	var out []QueuedMsg
 	kept := h.queue[:0]
 	for _, q := range h.queue {
-		if q.kind == queuedUser {
+		if q.kind == queuedUser && len(q.items) == 0 { // dund's item is not the person's to take back
 			out = append(out, QueuedMsg{ID: q.id, Text: q.text})
 			continue
 		}
@@ -516,7 +526,7 @@ func withLiftedQueue(inner agent.ToolDispatcher, h *Harness) agent.ToolDispatche
 		if err != nil || byHand(ctx) { // a notice is the model's (byhand.go)
 			return out, err
 		}
-		out.Text = h.liftQueued(out.Text)
+		out.Text = h.liftQueued(tc.ID, out.Text)
 		return out, nil
 	}
 }

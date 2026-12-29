@@ -486,3 +486,21 @@ func TestPeerSendToTheParentWakesIt(t *testing.T) {
 		t.Fatalf("the owner's reply did not wake its parent: %+v %v", d, err)
 	}
 }
+
+// A parent's word to its own child always may wake it: the child's report
+// woke the parent, and the parent sends the child back to its step.
+func TestPeerSendToTheChildWakesIt(t *testing.T) {
+	svc, _, _ := newSvc(t)
+	parent, _ := svc.Create(alice, t.TempDir(), nil, "")
+	child, _ := svc.Create(alice, t.TempDir(), nil, "")
+	ses, _ := svc.Get(alice, child)
+	ses.actMu.Lock()
+	ses.spawnedBy = parent
+	ses.actMu.Unlock()
+	if d, err := svc.PeerSend(alice, child, parent, "step done", true); err != nil || !d.Started {
+		t.Fatalf("child to parent: %+v %v", d, err)
+	}
+	if d, err := svc.PeerSend(alice, parent, child, "the check fails: again", true); err != nil || !d.Started || d.Unwoken != "" {
+		t.Fatalf("the parent's send-back did not wake its child: %+v %v", d, err)
+	}
+}

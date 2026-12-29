@@ -1,5 +1,7 @@
 package proto
 
+import "slices"
+
 // The engine link (docs/engine-adoption.md): dund reaches an engine it
 // started with --listen over the engine's own unix socket instead of its
 // stdio, so the engine outlives dund's restart and the next dund dials it
@@ -37,6 +39,16 @@ type LinkHello struct {
 // (internal/dund gatejobs.go). Remove after v0.27.x, with that fallback.
 const CapPrivateTmp = "private-tmp"
 
+// CapPull is the capability of an engine that pulls its work (Next;
+// docs/sessions.md "The queue"): its own turns wait for dund's grant, and
+// it dedups dund's work items against its record. dund turns it on per
+// attach (--pull, LinkResume.Pull); without it the engine is on the push
+// path, as an older one.
+const CapPull = "pull"
+
+// HasCap: caps lists c.
+func HasCap(caps []string, c string) bool { return slices.Contains(caps, c) }
+
 // LinkResume is dund's first line: send the events after After; with State,
 // the latest state events at or before After first (an adoption).
 type LinkResume struct {
@@ -46,6 +58,10 @@ type LinkResume struct {
 	// Token is EngineInfo.Token: without it the engine closes the
 	// connection, and the link stays free.
 	Token string `json:"token"`
+	// Pull turns the engine's pull on for this connection (CapPull): it
+	// sends its pending Next again. An older dund never sets it: the
+	// engine runs its own wakes.
+	Pull bool `json:"pull,omitempty"`
 }
 
 // LinkAck says dund took every event to Seq: the engine drops them.

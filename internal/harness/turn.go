@@ -433,7 +433,7 @@ func (h *Harness) healOrphans(ctx context.Context, result func(name string) stri
 			continue
 		}
 		if i == len(orphans)-1 {
-			content = h.liftQueued(content)
+			content = h.liftQueued(o.ToolCallID, content)
 		}
 		e.Content = content
 		h.store.publish(e)

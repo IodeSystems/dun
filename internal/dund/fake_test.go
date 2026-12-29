@@ -32,6 +32,18 @@ type fakeSpawner struct {
 	// oldTmp: its engines' ready lists no proto.CapPrivateTmp, as an
 	// engine before v0.27 (gatejobs.go).
 	oldTmp atomic.Bool
+	// pull: its engines pull when started to (pullArg), as cmd/dun's do;
+	// off, they are older ones, on the push path. busy counts the ones
+	// working now (from an answer to their next Next), mostBusy the most.
+	pull atomic.Bool
+	// crashAfterCommit: a pulling engine exits right after it commits an
+	// item, before its next Next.
+	crashAfterCommit atomic.Bool
+	// onItem, when set, sees each work item an engine is handed, with its
+	// session id, before the engine reads it.
+	onItem         atomic.Value // func(id string)
+	busy, mostBusy atomic.Int32
+	ledger         map[string][]string // session id: the work items its engines committed, in order (mu)
 	// untilRuns: an until control starts (or, off, ends) a run its engine
 	// says is under way (proto.Until), as a plan owner's does.
 	untilRuns atomic.Bool
@@ -136,7 +148,8 @@ func (f *fakeSpawner) Spawn(workspace string, args []string) (Engine, error) {
 	f.ran[id] = true
 	gate, written := f.gate, f.written
 	f.mu.Unlock()
-	e := &fakeEngine{done: make(chan struct{}), sp: f, resumed: resumed, ready: ready, counted: resumed, gate: gate, oldTmp: f.oldTmp.Load()}
+	e := &fakeEngine{done: make(chan struct{}), sp: f, resumed: resumed, ready: ready, counted: resumed, gate: gate, oldTmp: f.oldTmp.Load(),
+		pull: slices.Contains(args, pullArg) && f.pull.Load()}
 	if f.pidBase > 0 {
 		e.pid = f.pidBase + int(n)
 	}
@@ -154,6 +167,40 @@ func (f *fakeSpawner) Spawn(workspace string, args []string) (Engine, error) {
 	e.stdoutR, e.stdoutW = io.Pipe()
 	go e.run(id)
 	return e, nil
+}
+
+// commit adds item to session id's ledger.
+func (f *fakeSpawner) commit(id, item string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.ledger == nil {
+		f.ledger = map[string][]string{}
+	}
+	f.ledger[id] = append(f.ledger[id], item)
+}
+
+// hasItem: session id's ledger has item.
+func (f *fakeSpawner) hasItem(id, item string) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Contains(f.ledger[id], item)
+}
+
+// lastItem is session id's newest committed item.
+func (f *fakeSpawner) lastItem(id string) string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if l := f.ledger[id]; len(l) > 0 {
+		return l[len(l)-1]
+	}
+	return ""
+}
+
+// items is session id's ledger.
+func (f *fakeSpawner) items(id string) []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.ledger[id])
 }
 
 // hasRun reports whether an engine of session id has run before.
@@ -199,9 +246,151 @@ type fakeEngine struct {
 	gate    chan struct{}
 	pid     int        // its process id (pider); 0 none
 	emitMu  sync.Mutex // a held peer turn emits off the input loop
+	// pull: it pulls its work, as cmd/dun pull.go does (pullIn,
+	// pullAfter): a Next when idle, an item committed into its
+	// spawner's ledger for the session (the record), Last the newest.
+	pull    bool
+	pmu     sync.Mutex
+	seq     int64
+	read    int64
+	asked   bool
+	own     bool        // a turn of its own waits for the grant
+	flight  string      // an item taken, not committed
+	working atomic.Bool // counted in sp.busy
+}
+
+// work notes it working (an answer read) or not (its Next sent).
+func (e *fakeEngine) work(on bool) {
+	if e.working.Swap(on) == on {
+		return
+	}
+	if !on {
+		e.sp.busy.Add(-1)
+		return
+	}
+	n := e.sp.busy.Add(1)
+	for m := e.sp.mostBusy.Load(); n > m && !e.sp.mostBusy.CompareAndSwap(m, n); m = e.sp.mostBusy.Load() {
+	}
+}
+
+// next sends a Next (mid: for the running turn); none while an item is
+// in flight. pmu held.
+func (e *fakeEngine) next(enc *json.Encoder, id string, mid bool) {
+	if e.flight != "" {
+		return
+	}
+	e.seq++
+	if !mid {
+		e.asked = true
+		e.work(false)
+	}
+	e.emit(enc, &proto.Next{Seq: e.seq, Prev: e.read, Last: e.sp.lastItem(id), Mid: mid, OwnWake: e.own && !mid})
+}
+
+// answered: dund's answer read (pmu held).
+func (e *fakeEngine) answered() { e.read, e.asked = e.seq, false }
+
+// pullIn reads c's pull side before it is handled: handled true for
+// dund's Next answer that is no item, or an item its ledger has.
+func (e *fakeEngine) pullIn(enc *json.Encoder, id string, c proto.Command, slow bool) bool {
+	if !e.pull {
+		return false
+	}
+	e.pmu.Lock()
+	defer e.pmu.Unlock()
+	if ctl, ok := c.Payload.(*proto.ControlCmd); ok && ctl.ID == proto.NextCtl {
+		switch ctl.Action {
+		case proto.NextDue:
+			if slow && !e.asked {
+				e.next(enc, id, true)
+			}
+		case proto.NextGrant:
+			e.answered()
+			e.own = false
+			e.work(true)
+			e.sp.record("own turn " + id)
+			e.emit(enc, &proto.Turn{Kind: "continue"})
+			e.emit(enc, &proto.Message{Role: "assistant", Content: "own turn"})
+			e.emit(enc, &proto.Done{})
+			e.next(enc, id, false)
+		case proto.NextNone:
+			e.answered()
+		}
+		return true
+	}
+	switch c.Payload.(type) {
+	case *proto.User, *proto.Answer:
+		if c.WorkItem == "" { // the person's: a slot past the cap
+			e.answered()
+			e.own = false
+			e.work(true)
+		}
+	}
+	if c.WorkItem != "" {
+		if f, ok := e.sp.onItem.Load().(func(string)); ok {
+			f(id)
+		}
+		e.answered()
+		e.own = false
+		e.work(true)
+		if e.sp.hasItem(id, c.WorkItem) {
+			e.sp.record("duplicate " + id + ": " + c.WorkItem)
+			if !slow {
+				e.next(enc, id, false)
+			}
+			return true
+		}
+		e.flight = c.WorkItem
+	}
+	return false
+}
+
+// pullAfter is c handled: its item committed (unless later: a held peer
+// turn commits it, commitLater), and a Next when idle or asking.
+// crash true: it exits now (crashAfterCommit).
+func (e *fakeEngine) pullAfter(enc *json.Encoder, id string, c proto.Command, busy, asking, later, own bool) (crash bool) {
+	if !e.pull {
+		return false
+	}
+	e.pmu.Lock()
+	defer e.pmu.Unlock()
+	if c.WorkItem != "" && !later {
+		e.sp.commit(id, c.WorkItem)
+		e.flight = ""
+		if e.sp.crashAfterCommit.Load() {
+			return true
+		}
+	}
+	if own && !e.working.Load() {
+		e.own = true
+		e.asked = false // the grant's Next replaces an idle one
+	}
+	if own && e.working.Load() { // in its slot: its own turn runs now
+		e.emit(enc, &proto.Turn{Kind: "continue"})
+		e.emit(enc, &proto.Message{Role: "assistant", Content: "own turn"})
+		e.emit(enc, &proto.Done{})
+	}
+	if (!busy || asking) && !e.asked {
+		e.next(enc, id, false)
+	}
+	return false
+}
+
+// commitLater commits a held peer turn's item, and asks for more.
+func (e *fakeEngine) commitLater(enc *json.Encoder, id, item string) {
+	e.pmu.Lock()
+	defer e.pmu.Unlock()
+	e.sp.commit(id, item)
+	e.flight = ""
+	if !e.asked {
+		e.next(enc, id, false)
+	}
 }
 
 func (e *fakeEngine) PID() int { return e.pid }
+
+// Pull: it pulls (dund's enginePulls).
+func (e *fakeEngine) Pull() bool { return e.pull }
 
 func (e *fakeEngine) emit(enc *json.Encoder, p any) {
 	ev := proto.NewEvent(p)
@@ -222,6 +411,9 @@ func (e *fakeEngine) run(id string) {
 	if !e.oldTmp {
 		caps = []string{proto.CapPrivateTmp}
 	}
+	if e.pull {
+		caps = append(caps, proto.CapPull)
+	}
 	e.emit(enc, &proto.Ready{Tools: []string{"exec"}, Version: e.ready, Caps: caps})
 	if e.gate != nil {
 		<-e.gate
@@ -237,42 +429,51 @@ func (e *fakeEngine) run(id string) {
 		e.emit(enc, &proto.Ask{AskID: a, Question: "Which one?", Options: []string{"a", "b"}, NoCustom: true})
 		slow, asking, replayAsk = true, true, a
 	}
+	if e.pull && !slow {
+		e.pmu.Lock()
+		e.next(enc, id, false)
+		e.pmu.Unlock()
+	}
 	for sc.Scan() {
 		var c proto.Command
 		if json.Unmarshal(sc.Bytes(), &c) != nil {
 			continue
 		}
+		if e.pullIn(enc, id, c, slow) {
+			continue
+		}
+		later, own := false, false
 		switch p := c.Payload.(type) {
 		case *proto.User:
 			e.sp.record("user " + id + ": " + p.Content)
 			if f := strings.Fields(p.Content); len(f) == 3 && f[0] == "moved" { // into a worktree: path, branch
 				e.emit(enc, &proto.Workspace{Path: f[1], Branch: f[2]})
-				continue
+				goto handled
 			}
 			if js, ok := strings.CutPrefix(p.Content, "plan "); ok { // its plan changed: the rows, as JSON (proto.Plan)
 				var rows []proto.PlanNode
 				_ = json.Unmarshal([]byte(js), &rows)
 				e.emit(enc, &proto.Plan{Total: len(rows), Rows: rows})
-				continue
+				goto handled
 			}
 			if p.Content == "steprun" { // a step's child's turn: its end carries its run (proto.Done.Step)
 				e.emit(enc, &proto.UserEcho{Content: p.Content})
 				e.emit(enc, &proto.Turn{Kind: "user"})
 				e.emit(enc, &proto.Message{Role: "assistant", Content: "re: steprun"})
 				e.emit(enc, &proto.Done{Step: &proto.StepRun{Rounds: 7, TokensIn: 900, Written: []string{"a.txt"}}})
-				continue
+				goto handled
 			}
 			if js, ok := strings.CutPrefix(p.Content, "peer-request "); ok { // ask dund, as dun_list/dun_msg do
 				var req proto.PeerRequest
 				_ = json.Unmarshal([]byte(js), &req)
 				e.emit(enc, &req)
-				continue
+				goto handled
 			}
 			if strings.HasPrefix(p.Content, resumePrefix) && e.sp.slowAuto.Load() {
 				e.emit(enc, &proto.UserEcho{Content: p.Content})
 				e.emit(enc, &proto.Turn{Kind: "user"})
 				slow = true
-				continue
+				goto handled
 			}
 			if v, ok := strings.CutPrefix(p.Content, "spend "); ok { // a turn whose calls cost v USD in all ("none": no cost reported); "<v> budget <b>": its cost budget b
 				sp := &proto.Spend{Calls: 3}
@@ -290,7 +491,7 @@ func (e *fakeEngine) run(id string) {
 				e.emit(enc, &proto.Turn{Kind: "user"})
 				e.emit(enc, sp)
 				e.emit(enc, &proto.Done{})
-				continue
+				goto handled
 			}
 			switch p.Content {
 			case "untildone": // a turn after which its /until run stops (plan blocked or done)
@@ -298,25 +499,25 @@ func (e *fakeEngine) run(id string) {
 				e.emit(enc, &proto.Turn{Kind: "user"})
 				e.emit(enc, &proto.Until{Running: false})
 				e.emit(enc, &proto.Done{})
-				continue
+				goto handled
 			case "crash":
 				return
 			case "slow": // a turn that runs until "finish" or an interrupt
 				e.emit(enc, &proto.UserEcho{Content: p.Content})
 				e.emit(enc, &proto.Turn{Kind: "user"})
 				slow = true
-				continue
+				goto handled
 			case "slowtool": // slow, with a tool call in flight
 				e.emit(enc, &proto.UserEcho{ID: "u-" + id, Content: p.Content})
 				e.emit(enc, &proto.Turn{Kind: "user"})
 				e.emit(enc, &proto.ToolCall{CallID: "c1", Tool: "exec", Args: map[string]any{"cmd": "make deploy"}})
 				slow = true
-				continue
+				goto handled
 			case "editorfs": // an fs read and write through the editor (file text in the events)
 				e.emit(enc, &proto.EditorFs{ID: "fs1", Op: "read", Path: "/w/a.go"})
 				e.emit(enc, &proto.EditorFs{ID: "fs2", Op: "write", Path: "/w/a.go", Content: fsMarker})
 				e.emit(enc, &proto.Done{})
-				continue
+				goto handled
 			case "toolpair": // one user message, one tool call and its result, one reply
 				e.emit(enc, &proto.UserEcho{ID: "u-" + id, Content: p.Content})
 				e.emit(enc, &proto.Turn{Kind: "user"})
@@ -324,13 +525,13 @@ func (e *fakeEngine) run(id string) {
 				e.emit(enc, &proto.ToolResult{CallID: "ct", Tool: "exec", Result: "ok", ElapsedMS: 42})
 				e.emit(enc, &proto.Message{Role: "assistant", Content: "done: " + p.Content, ID: "m-" + id})
 				e.emit(enc, &proto.Done{})
-				continue
+				goto handled
 			case "deliveredmsg": // a turn running, a message queued, then lifted into a tool result
 				e.echoID = "u-" + id
 				e.emit(enc, &proto.UserEcho{ID: e.echoID, Content: p.Content, Queued: true})
 				e.emit(enc, &proto.Turn{Kind: "user"})
 				slow = true
-				continue
+				goto handled
 			case "lift": // the turn reads the queued message: its tool result carries it
 				if slow {
 					e.emit(enc, &proto.ToolCall{CallID: "cl", Tool: "exec", Args: map[string]any{"cmd": "make"}})
@@ -339,32 +540,32 @@ func (e *fakeEngine) run(id string) {
 					slow = false
 					e.emit(enc, &proto.Done{})
 				}
-				continue
+				goto handled
 			case "agent": // a sub-agent, running until "endagent"
 				e.emit(enc, &proto.Agents{Agents: []proto.AgentInfo{{ID: 2, State: "running", Prompt: "fix the build"}}})
-				continue
+				goto handled
 			case "childev": // an older engine's event for its in-process child 2
 				ev := proto.NewEvent(&proto.Message{Role: "assistant", Content: "child re: old"})
 				ev.TS, ev.Session = time.Now(), id+".2"
 				_ = enc.Encode(ev)
-				continue
+				goto handled
 			case "endagent":
 				e.emit(enc, &proto.Agents{Agents: []proto.AgentInfo{{ID: 2, State: "idle", Prompt: "fix the build"}}})
-				continue
+				goto handled
 			case "news": // a wake the engine held (proto.UpgradeHold)
 				e.emit(enc, &proto.WakeHeld{Count: 1})
-				continue
+				goto handled
 			case "finish":
 				if slow {
 					slow = false
 					e.emit(enc, &proto.Done{})
 				}
-				continue
+				goto handled
 			case "hang": // a turn whose engine no longer heeds the stop command
 				e.emit(enc, &proto.UserEcho{Content: p.Content})
 				e.emit(enc, &proto.Turn{Kind: "user"})
 				slow, hang = true, true
-				continue
+				goto handled
 			case "replayask": // ask_user in a replayable call: a stop suspends it (harness replay.go)
 				e.emit(enc, &proto.UserEcho{Content: p.Content})
 				e.emit(enc, &proto.Turn{Kind: "user"})
@@ -372,21 +573,21 @@ func (e *fakeEngine) run(id string) {
 				e.sp.setPending(id, replayAsk)
 				e.emit(enc, &proto.Ask{AskID: replayAsk, Question: "Which one?", Options: []string{"a", "b"}, NoCustom: true})
 				slow, asking = true, true
-				continue
+				goto handled
 			case "ask": // a turn that asks the user (ask_user) and waits for the answer
 				e.emit(enc, &proto.UserEcho{Content: p.Content})
 				e.emit(enc, &proto.Turn{Kind: "user"})
 				e.emit(enc, &proto.Ask{Question: "Which one?", Options: []string{"a", "b"}, NoCustom: true})
 				slow, asking = true, true
-				continue
+				goto handled
 			case "job": // a background job, running until "endjob"
 				jobOn = true
 				e.emit(enc, &proto.Jobs{Jobs: []proto.JobInfo{{ID: 3, Command: "go test ./...", State: "running"}}})
-				continue
+				goto handled
 			case "endjob":
 				jobOn = false
 				e.emit(enc, &proto.Jobs{Jobs: []proto.JobInfo{{ID: 3, Command: "go test ./...", State: "done"}}})
-				continue
+				goto handled
 			}
 			e.emit(enc, &proto.UserEcho{Content: p.Content})
 			e.emit(enc, &proto.Turn{Kind: "user"})
@@ -440,11 +641,12 @@ func (e *fakeEngine) run(id string) {
 				}
 				if g == nil {
 					turn()
-					continue
+					goto handled
 				}
 				// Held off the input loop: the engine still reads its
 				// input (a stop), as a real one's pipe takes it.
-				text := p.Text
+				text, item := p.Text, c.WorkItem
+				later = e.pull && item != "" // committed when its turn runs
 				go func() {
 					select {
 					case <-g:
@@ -456,11 +658,15 @@ func (e *fakeEngine) run(id string) {
 					default:
 						e.sp.record("peerturn " + id + ": " + text)
 						turn()
+						if later {
+							e.commitLater(enc, id, item)
+						}
 					}
 				}()
 			}
 		case *proto.ControlCmd:
 			e.sp.record("control " + id + ": " + p.ID + " " + p.Action)
+			own = p.ID == "jobend"        // a job of its own ended: a turn of its own is due
 			if p.ID == "finish" && slow { // a slow turn's end with no message of the person's (Activity sees none written)
 				slow = false
 				e.emit(enc, &proto.Message{Role: "assistant", Content: "finished"})
@@ -518,9 +724,13 @@ func (e *fakeEngine) run(id string) {
 		case *proto.Stop:
 			e.sp.record("stop " + id)
 			if hang {
-				continue
+				goto handled
 			}
 			e.emit(enc, &proto.Exit{Reason: "stopped"})
+			return
+		}
+	handled:
+		if e.pullAfter(enc, id, c, slow, asking, later, own) {
 			return
 		}
 	}
@@ -528,6 +738,9 @@ func (e *fakeEngine) run(id string) {
 
 func (e *fakeEngine) end() {
 	e.once.Do(func() {
+		if e.working.Swap(false) {
+			e.sp.busy.Add(-1)
+		}
 		if e.counted {
 			e.sp.live.Add(-1)
 		}

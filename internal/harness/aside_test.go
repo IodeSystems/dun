@@ -103,7 +103,7 @@ func TestAside_DoesNotSwallowRealNews(t *testing.T) {
 		t.Errorf("notification did not reach the inbox: %d", h.store.pending())
 	}
 	// The aside is still waiting for a free ride.
-	if got := h.liftQueued("tool output"); !strings.Contains(got, "[session]") {
+	if got := h.liftQueued("", "tool output"); !strings.Contains(got, "[session]") {
 		t.Errorf("aside was lost by the flush: %q", got)
 	}
 }

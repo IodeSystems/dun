@@ -46,7 +46,7 @@ func reportForReview(t *testing.T, h *Harness, ws string, link *stepLink, critic
 // criticSays is critic id's settle message, as dund sends it.
 func criticSays(t *testing.T, h *Harness, id, reply string) {
 	t.Helper()
-	h.PeerMessageAs(id, "site:"+id, "site:"+id+" finished: "+reply, true, false)
+	h.PeerMessageAs(id, "site:"+id, "site:"+id+" finished: "+reply, true, false, "")
 	waitUntil(t, "the verdict acted on", func() bool {
 		h.control.mu.Lock()
 		defer h.control.mu.Unlock()
@@ -78,7 +78,7 @@ func TestCritic_SpawnedAfterTheReportWithoutTheAuthorsReport(t *testing.T) {
 	if n := h.kidsRunning(); n != 1 {
 		t.Errorf("running children: %d, want the critic", n)
 	}
-	if note := h.liftQueued(""); strings.Contains(note, "AUTHOR-ACCOUNT") {
+	if note := h.liftQueued("", ""); strings.Contains(note, "AUTHOR-ACCOUNT") {
 		t.Errorf("the report reached the parent before the verdict: %q", note)
 	}
 	if got := criticLine(h); got != "reviewing (round 1)" {
@@ -93,7 +93,7 @@ func TestCritic_PassClosesTheReview(t *testing.T) {
 	h, ws, link := criticHarness(t, true)
 	reportForReview(t, h, ws, link, 1)
 	criticSays(t, h, "kid2", "Read a.txt; it matches done when.\nVERDICT: pass")
-	note := h.liftQueued("")
+	note := h.liftQueued("", "")
 	if !strings.Contains(note, "AUTHOR-ACCOUNT") || !strings.Contains(note, "critic: pass (round 1") || !strings.Contains(note, "It conforms") {
 		t.Fatalf("the parent's notice: %q", note)
 	}
@@ -125,7 +125,7 @@ func TestCritic_FindingsReopenWithTheFindings(t *testing.T) {
 	if got := criticLine(h); got != "1 finding, sent back (round 1)" {
 		t.Errorf("critic: %q", got)
 	}
-	if note := h.liftQueued(""); strings.Contains(note, "AUTHOR-ACCOUNT") {
+	if note := h.liftQueued("", ""); strings.Contains(note, "AUTHOR-ACCOUNT") {
 		t.Errorf("the parent heard the report: %q", note)
 	}
 	req := reportForReview(t, h, ws, link, 2)
@@ -150,7 +150,7 @@ func TestCritic_AThirdRoundAsksTheParent(t *testing.T) {
 	if back := link.sentTo("kid1"); len(back) != criticReopens {
 		t.Fatalf("sent back %d times, want %d: %q", len(back), criticReopens, back)
 	}
-	note := h.liftQueued("")
+	note := h.liftQueued("", "")
 	if !strings.Contains(note, "AUTHOR-ACCOUNT") || !strings.Contains(note, "critic: findings in 3 rounds") || !strings.Contains(note, "a.txt:1 | x | y") ||
 		!strings.Contains(note, "Decide: close the step") {
 		t.Fatalf("the parent's notice: %q", note)
@@ -169,7 +169,7 @@ func TestCritic_NoVerdictGoesToTheParent(t *testing.T) {
 	h, ws, link := criticHarness(t, false)
 	reportForReview(t, h, ws, link, 1)
 	criticSays(t, h, "kid2", "I could not read the tree.")
-	if note := h.liftQueued(""); !strings.Contains(note, "gave no verdict") || !strings.Contains(note, "I could not read the tree.") {
+	if note := h.liftQueued("", ""); !strings.Contains(note, "gave no verdict") || !strings.Contains(note, "I could not read the tree.") {
 		t.Fatalf("the parent's notice: %q", note)
 	}
 }

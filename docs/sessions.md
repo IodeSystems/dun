@@ -2176,6 +2176,24 @@ tasks that need resolving". `plansvc.Queue`, dund's `planslots.go`.)
   start oldest first, and each one's queued commands go in order. The
   person's own word to an owner (a client's message) is never queued, nor
   is a session that is not an owner.
+- **On pull, a slot is a turn** (`--pull`, `proto.CapPull`; dund starts a
+  spawned session's engine with it; docs/notes/work-queue-pull.md). The
+  engine asks for work (`proto.Next`); dund answers with one queued item,
+  the grant for a turn of the engine's own (`own_wake`: a job's end), or
+  not yet. The queue's held mark is the slot: decide or the person's
+  message (Take) sets it, the engine's next Next ends it. An idle engine
+  in Next holds no slot and is not stopped for one; the yield rule is for
+  push engines only. A Next names the last item the engine committed
+  (`last`): dund drops that item then, not at the write, so a crash before
+  the commit hands it again, and one after hands it never. An engine
+  without the cap is pushed, as before. A session paused (its budget,
+  Stop all), a discussion too, gets no answer until the person starts it
+  again.
+- **The folder lock counts work, not waits.** An owner holds its folder
+  while it has a slot or a job or sub-agent of its own running; a turn
+  ended waiting on another session holds none.
+- **A discussion opens no discussion.** Discussions are outside the queue;
+  one under another would have no bound.
 - **agents.max per spawner** (default 4; Sub-agents, One level, and
   limits): a session's spawned sessions running at once (a step's
   children, a brief's). One over it waits:

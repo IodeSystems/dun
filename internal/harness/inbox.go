@@ -49,19 +49,27 @@ import (
 const noticeKey = "dun-notice"
 
 // Tell puts n in the session's inbox: n.Wake wakes an idle session for it.
-func (h *Harness) Tell(n plansvc.Notice) { h.tell(n.Text(), n.Wake, false) }
+func (h *Harness) Tell(n plansvc.Notice) { h.tell(n.Text(), n.Wake, false, "") }
 
 // tell is Tell for a notice already written out (dund's ServiceNotice text
 // is one, or a digest of several); the envelope's mark is added when it has
 // none. person: a person sent it (`dun msg` from a shell), so the turn it
 // starts is theirs (autoturn.go).
-func (h *Harness) tell(text string, wake, person bool) {
+func (h *Harness) tell(text string, wake, person bool, item string) {
 	text = strings.TrimSpace(text)
 	if text == "" {
+		h.CommitItems(item)
 		return
 	}
 	if !plansvc.IsNotice(text) {
 		text = plansvc.NoticeMark + text
+	}
+	if !wake && item != "" {
+		// A quiet one runs no turn: its slot's work is done once it is
+		// queued here, as a pushed one is (kept in memory until a turn
+		// reads it). Committed now, the slot goes back at the next Next.
+		defer h.CommitItems(item)
+		item = ""
 	}
 	h.noteMu.Lock()
 	merged := false
@@ -77,6 +85,7 @@ func (h *Harness) tell(text string, wake, person bool) {
 			q.kind = queuedNotice
 		}
 		q.person = q.person || person
+		q.items = append(q.items, itemList(item)...)
 		merged = true
 		break
 	}
@@ -85,7 +94,7 @@ func (h *Harness) tell(text string, wake, person bool) {
 		if wake {
 			kind = queuedNotice
 		}
-		h.queue = append(h.queue, queued{kind: kind, text: text, key: noticeKey, person: person})
+		h.queue = append(h.queue, queued{kind: kind, text: text, key: noticeKey, person: person, items: itemList(item)})
 	}
 	if h.userWaitCh != nil {
 		close(h.userWaitCh)
@@ -109,20 +118,21 @@ func (h *Harness) tell(text string, wake, person bool) {
 // channel alone, and a lifted message travels in a tool result, after the
 // question's own.
 func (h *Harness) PeerMessage(fromID, fromName, text string, wake bool) {
-	h.PeerMessageAs(fromID, fromName, text, wake, false)
+	h.PeerMessageAs(fromID, fromName, text, wake, false, "")
 }
 
 // PeerMessageAs is PeerMessage with whether a person sent it (`dun msg`
 // from a shell: proto.PeerMsg.Human). A person's wakes the session as the
 // person's own message does: its turn is not an automatic one
 // (autoturn.go).
-func (h *Harness) PeerMessageAs(fromID, fromName, text string, wake, human bool) {
+func (h *Harness) PeerMessageAs(fromID, fromName, text string, wake, human bool, item string) {
 	if h.criticReported(fromID, text) { // a step's critic's verdict (critic.go)
+		h.CommitItems(item)
 		return
 	}
 	tell := func() {
 		who, then := h.senderWho(context.Background(), fromID, fromName)
-		h.tell(msgNotice(who, fromID, text, then).Text(), wake, human && wake)
+		h.tell(msgNotice(who, fromID, text, then).Text(), wake, human && wake, item)
 	}
 	if p, _, ok := proto.ParseChildSession(fromID); ok && p == h.SessionID() {
 		// Its own sub-agent's: naming it may ask dund (a discussion's ask's
@@ -137,10 +147,13 @@ func (h *Harness) PeerMessageAs(fromID, fromName, text string, wake, human bool)
 // ServiceNotice is dund telling the session: about the service itself (an
 // upgrade to wrap up for, or one done; dund upgrade.go), or a plan's
 // notices (dund's plans, as one digest). It wakes an idle session.
-func (h *Harness) ServiceNotice(text string) { h.tell(text, true, false) }
+func (h *Harness) ServiceNotice(text string) { h.Notice(text, true, "") }
+
+// Notice is dund's notice, waking or not, as work item item ("" none).
+func (h *Harness) Notice(text string, wake bool, item string) { h.tell(text, wake, false, item) }
 
 // ServiceNoticeQuiet is ServiceNotice that wakes no idle session: while an
 // upgrade is pending an idle session must not start a turn, and a plan's
 // informational notices wait for the next turn. A running turn still reads
 // it at its next boundary.
-func (h *Harness) ServiceNoticeQuiet(text string) { h.tell(text, false, false) }
+func (h *Harness) ServiceNoticeQuiet(text string) { h.Notice(text, false, "") }

@@ -63,12 +63,12 @@ func Test_PlanGuards(t *testing.T) {
 	}
 
 	// GAP b: drop 1, and 2 can never be ready; the notice says so.
-	h.liftQueued("")
+	h.liftQueued("", "")
 	if _, msg := call("plan.drop", map[string]any{"id": "1", "reason": "not needed"}); msg != "" {
 		t.Fatal(msg)
 	}
 	want := "[plan] step 2 waits on dropped step 1: change step 2's needs: or drop it."
-	if note := h.liftQueued(""); !strings.Contains(note, want) {
+	if note := h.liftQueued("", ""); !strings.Contains(note, want) {
 		t.Errorf("stuck notice: %q", note)
 	}
 	if _, msg := call("plan.needs", map[string]any{"id": "2", "set": []string{"2"}}); !strings.Contains(msg, "cannot need itself") {
@@ -94,12 +94,12 @@ func Test_NothingReadyNamesStuck(t *testing.T) {
 			t.Fatal(msg)
 		}
 	}
-	h.liftQueued("")
+	h.liftQueued("", "")
 	// 1 is the parent's (auto-advance); it blocks it, and nothing is ready.
 	if _, msg := planDo(t, h, "plan.block", map[string]any{"id": "1", "reason": "waits on a key"}); msg != "" {
 		t.Fatal(msg)
 	}
-	note := h.liftQueued("")
+	note := h.liftQueued("", "")
 	if !strings.Contains(note, "[plan] nothing is ready.\n[plan] step 2 waits on blocked step 1") {
 		t.Errorf("nothing ready: %q", note)
 	}
@@ -125,7 +125,7 @@ func Test_ReopenedNeedNotice(t *testing.T) {
 	if _, msg := planDo(t, h, "plan.start", map[string]any{"id": "2"}); msg != "" {
 		t.Fatal(msg)
 	}
-	h.liftQueued("")
+	h.liftQueued("", "")
 	// Reopen 1 under step 2: a file edit's reopen is the verb's, which needs
 	// a sub-agent's report to send back; the store is changed directly.
 	rel := h.planPath()
@@ -142,7 +142,7 @@ func Test_ReopenedNeedNotice(t *testing.T) {
 	if s := h.currentPlan().Get("1"); s.Status != taskgraph.Todo {
 		t.Fatalf("step 1: %s", s.Status)
 	}
-	if note := h.liftQueued(""); !strings.Contains(note, "[plan] step 2 is [>], but its need 1 was reopened (todo)") {
+	if note := h.liftQueued("", ""); !strings.Contains(note, "[plan] step 2 is [>], but its need 1 was reopened (todo)") {
 		t.Errorf("reopen notice: %q", note)
 	}
 }

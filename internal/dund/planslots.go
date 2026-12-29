@@ -34,6 +34,9 @@ import (
 //   - A slot is a running engine: attach and adopt take it, the engine's
 //     exit gives it back (planHeld). An owner that yields is stopped
 //     (StopOwner); its files stay, and the next delivery starts it again.
+//     That is the push path, for an engine that does not pull. An engine
+//     that pulls (pull.go) asks for each item: its slot is the queue's
+//     held mark from an answer to its next Next.
 //   - The knobs are dund's config file's nudges and its env, read at each
 //     use (planKnobs).
 //
@@ -98,7 +101,10 @@ func (d dundState) WriteState(name string, b []byte) error {
 func (ses *session) inQueue() bool { return ses.spawnedBy != "" && !ses.child.discussion() }
 
 // planPoke asks the queue to look at the slots again.
-func (s *Service) planPoke() { s.plans.Poke() }
+func (s *Service) planPoke() {
+	s.plans.Poke()
+	s.pullAnswerSoon() // outside the queue too: a pause lifted
+}
 
 // planLoad marks the owners a restart found waiting: work queued, or a
 // /until run under way (owed its next turn), oldest session first.
@@ -110,7 +116,7 @@ func (s *Service) planLoad() {
 		discussion := ses.child.discussion() && !ses.child.Ended
 		ses.actMu.Unlock()
 		if discussion && n > 0 {
-			s.bg.Go(ses.flushQueued) // a discussion's first message, not sent before the restart
+			s.bg.Go(func() { s.discussionStart(ses) }) // a discussion's first message, not sent before the restart
 		}
 		if owner && !paused && (n > 0 || harness.UntilOwedOf(harness.SessionFile(ses.workspace, ses.id))) {
 			ids = append(ids, ses.id)
@@ -125,14 +131,26 @@ func (s *Service) planLoad() {
 // run still owed, waits again; "this once" past its budget ends with it.
 func (s *Service) planHeld(ses *session, on bool) {
 	ses.actMu.Lock()
-	owner, paused := ses.inQueue(), ses.spend.Paused != ""
+	owner, paused, pull := ses.inQueue(), ses.spend.Paused != "", ses.pull
 	again := len(ses.queued) > 0 && !paused
+	if !on {
+		ses.pull, ses.next = false, nil // its engine is gone: so is its Next
+	}
 	if !on && owner {
 		ses.spend.Released()
 	}
 	ses.actMu.Unlock()
 	if !owner {
+		if on && !pull && again {
+			s.bg.Go(ses.flushQueued) // an older engine: what waited for its pull is pushed
+		}
+		if pull && !on && again {
+			s.bg.Go(func() { s.pullOffer(ses) }) // outside the queue: what waits starts it again
+		}
 		return
+	}
+	if on && pull {
+		return // its first Next asks for work; the queue's held mark is the slot
 	}
 	if on && again {
 		// Started some other way (the person opened it): what waited goes.
@@ -154,6 +172,10 @@ func (s *Service) planGate(ses *session, c proto.Command) (queued bool, err erro
 	default:
 		return false, nil
 	}
+	if ses.pulls() {
+		return true, s.pullGate(ses, c)
+	}
+	c.WorkItem = newWorkItem() // its own on the push path: the failed save below drops this one
 	ses.actMu.Lock()
 	if !ses.inQueue() {
 		ses.actMu.Unlock()
@@ -174,9 +196,7 @@ func (s *Service) planGate(ses *session, c proto.Command) (queued bool, err erro
 	}
 	if err := s.saveRegistry(); err != nil {
 		ses.actMu.Lock()
-		if i := len(ses.queued) - 1; i >= 0 {
-			ses.queued = ses.queued[:i]
-		}
+		ses.queued = slices.DeleteFunc(ses.queued, func(q proto.Command) bool { return q.WorkItem == c.WorkItem })
 		ses.actMu.Unlock()
 		return true, fmt.Errorf("the plan owner waits for a running slot, and the message could not be kept for it: %w", err)
 	}
@@ -247,6 +267,7 @@ func (ses *session) ownerNow() (plansvc.OwnerNow, bool) {
 	}
 	o.Spawner, o.Beside = ses.spawnedBy, ses.child != nil
 	o.Paused = ses.spend.Paused != ""
+	o.Pull, o.Occupied = ses.pull && o.Loaded, len(ses.jobs) > 0 || len(ses.agents) > 0
 	o.Idle = ses.act.Idle(plansvc.IdleInputs{Occupied: ses.occupied(), Flushing: ses.flushing, Tripping: ses.tripping,
 		Queued: len(ses.queued), Paused: o.Paused})
 	o.IdleFor = time.Since(ses.lastActive)
@@ -274,6 +295,10 @@ func (h planHost) StartOwner(id string) error {
 		}
 		return nil
 	}
+	if ses.loaded() && ses.pulls() {
+		h.s.answerNext(ses, false) // its pending Next, if any; else its next one ends the slot
+		return nil
+	}
 	if err := ses.start(paused); errors.Is(err, errOwnerPaused) {
 		return err
 	} else if err != nil {
@@ -281,6 +306,10 @@ func (h planHost) StartOwner(id string) error {
 		log.Printf("dund: plan owner %s did not start: %v", ses.id, err)
 		ses.log.Append(proto.NewEvent(&proto.EngineState{State: "gave_up", Reason: err.Error()}))
 		return err
+	}
+	if ses.pulls() {
+		h.s.answerNext(ses, false) // its first Next may have come already
+		return nil
 	}
 	ses.flushQueued()
 	return nil
@@ -434,8 +463,9 @@ func (s *Service) budgetRearm(ses *session) {
 }
 
 // budgetTrip pauses a plan at its budget: the run is turned off (the turn
-// in flight ends as usual), the engine gives its slot back once idle
-// (the queue's yield rule), and the person is asked.
+// in flight ends as usual), the engine gives its slot back once idle (a
+// pull engine at its next Next, which goes unanswered while paused; an
+// older one by the queue's yield rule), and the person is asked.
 func (s *Service) budgetTrip(ses *session) {
 	if err := ses.sendIfRunning(proto.NewCommand("", &proto.ControlCmd{ID: "until", Action: "off"})); err != nil {
 		// Gone already: its run ends on disk, so no start goes on with it.

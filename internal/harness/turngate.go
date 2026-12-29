@@ -37,6 +37,8 @@ type UserInput struct {
 	// (discuss.go endDiscussions): the call that answered the item runs to
 	// its end before the report.
 	AfterCall bool
+	// Item is dund's work item it is (items.go): its entry carries it.
+	Item string
 }
 
 // Offered is what the gate did with a message.
@@ -140,7 +142,7 @@ func (g *TurnGate) Offer(h *Harness, msg UserInput, onQueue func()) Offered {
 	if id == "" {
 		id = NewMessageID()
 	}
-	h.sayAs(id, msg.Text, msg.AfterCall)
+	h.sayAs(id, msg.Text, msg.AfterCall, msg.Item)
 	return OfferQueued
 }
 

@@ -120,6 +120,12 @@ func (s *Service) subjectSpawn(from *session, req *proto.PlanSpawnReq, spawn fun
 		return proto.PeerReply{}, nil
 	}
 	if proto.IsDiscussion(key) {
+		from.actMu.Lock()
+		inDiscussion := from.child.discussion()
+		from.actMu.Unlock()
+		if inDiscussion { // outside the queue: discussions under discussions would have no bound
+			return proto.PeerReply{}, errors.New("plan_spawn: a discussion opens no discussion of its own: ask your spawner, or spawn a child")
+		}
 		if strings.TrimSpace(req.Say) == "" {
 			return proto.PeerReply{}, errors.New("plan_spawn: a discussion needs its first message (say)")
 		}

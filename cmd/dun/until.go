@@ -34,7 +34,7 @@ func untilStep(ctx context.Context, h *harness.Harness, em *emitter) (ran, ok bo
 		h.PlanOwnerStopped(st.Stopped) // a spawned owner tells its originator (harness/planspawn.go)
 		return false, true
 	}
-	if !st.Continue || !mayWake() {
+	if !st.Continue || !enginePull.mayRun() || !mayWake() {
 		return false, true
 	}
 	h.UntilContinue(ctx)

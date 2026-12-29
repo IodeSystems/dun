@@ -218,6 +218,12 @@ type session struct {
 	// a running slot (planslots.go), sent in order when it starts. Kept in
 	// the registry (record.Queued, record.Held).
 	queued []proto.Command
+	// pull: its engine pulls its work (pull.go): set at its start. next
+	// is its Next not yet answered; nextDone the Seq of the last one
+	// answered or made void (a Next before it is stale). Under actMu.
+	pull     bool
+	next     *proto.Next
+	nextDone int64
 	// heldWake: the engine, held (proto.UpgradeHold), kept news that would
 	// have started a turn (proto.WakeHeld); the session is woken for it
 	// after the restart.
@@ -884,6 +890,10 @@ func (s *session) readEvents(eng Engine, done chan struct{}, sc *bufio.Scanner, 
 				s.svc.treeStopDone(*ce)
 				continue
 			}
+			if n, ok := ev.Payload.(*proto.Next); ok { // dund's, not the clients' (pull.go)
+				s.nextIn(*n)
+				continue
+			}
 			if _, ok := ev.Payload.(*proto.WakeHeld); ok { // dund's, not the clients'
 				s.track(ev)
 				s.svc.heldAfterStop(s)
@@ -1111,6 +1121,9 @@ func (s *session) spawnArgs(spawner grant.Grant, clamp bool) []string {
 	args = append(args, s.child.flags(s.spawnedBy)...) // a brief's child's start settings (briefchild.go)
 	s.actMu.Unlock()
 	args = append(args, "--resume", s.id)
+	if s.wantsPull() {
+		args = append(args, pullArg)
+	}
 	if s.persist {
 		args = append(args, "--persist")
 	}
@@ -1124,6 +1137,7 @@ func (s *session) attach(eng Engine, sc *bufio.Scanner, seen *cfgSeen) {
 	s.actMu.Lock()
 	s.cfgSeen = seen
 	s.actMu.Unlock()
+	s.setPull(eng)
 	s.running, s.stopping, s.gaveUp, s.personStopped = true, false, false, false
 	s.svc.planHeld(s, true) // a plan owner's engine holds a running slot
 	s.setEngBuild(eng)
@@ -1299,6 +1313,11 @@ func (s *session) write(c proto.Command) error {
 		return errDeleted
 	}
 	c.CID, c.Session = "", "" // the engine's own frames carry neither
+	s.actMu.Lock()
+	if !s.pull {
+		c.WorkItem = "" // a push engine reads commands, not items
+	}
+	s.actMu.Unlock()
 	b, err := json.Marshal(c)
 	if err != nil {
 		return err
@@ -1323,6 +1342,7 @@ func (s *session) write(c proto.Command) error {
 			armed = s.settleArmed.Swap(true) // a tree_settled is owed after this work (clientrun.go)
 		}
 	}
+	s.pullPerson(c)
 	if _, err := s.eng.Stdin().Write(append(b, '\n')); err != nil {
 		if pending {
 			s.actMu.Lock()

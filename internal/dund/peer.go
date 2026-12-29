@@ -433,8 +433,11 @@ func (s *Service) peerWake(from, to *session, now time.Time) string {
 	// A word to the sender's own parent (its spawner, a sub-agent's
 	// session) may always wake it, within the hourly cap: the parent is in
 	// charge of the child, and a report must not wait for the parent's
-	// next turn because the parent's message woke the child.
-	toParent := s.parentOf(from.id) == to.id
+	// next turn because the parent's message woke the child. A word to the
+	// sender's own child may too (a step sent back by its done-when check,
+	// the parent's answer to a report): the child's turn is the work
+	// (trial s2d).
+	toParent := s.parentOf(from.id) == to.id || s.parentOf(to.id) == from.id
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.peerWoke == nil {

@@ -204,25 +204,25 @@ func Test_GoNotice(t *testing.T) {
 		}
 	}
 	add("a", "low") // the parent's: the advance notice names it, not this one
-	if note := h.liftQueued(""); strings.Contains(note, "can go to sub-agents") {
+	if note := h.liftQueued("", ""); strings.Contains(note, "can go to sub-agents") {
 		t.Errorf("first add: %q", note)
 	}
 	add("b", "low")
-	if note := h.liftQueued(""); !strings.Contains(note, "[plan] step 2 can go to sub-agents; none runs them until `dunctl plan go`") {
+	if note := h.liftQueued("", ""); !strings.Contains(note, "[plan] step 2 can go to sub-agents; none runs them until `dunctl plan go`") {
 		t.Errorf("second add: %q", note)
 	}
 	add("c", "") // no effort: not eligible, the set is the same
-	if note := h.liftQueued(""); strings.Contains(note, "can go") {
+	if note := h.liftQueued("", ""); strings.Contains(note, "can go") {
 		t.Errorf("same set: %q", note)
 	}
 	add("d", "medium")
-	if note := h.liftQueued(""); !strings.Contains(note, "[plan] steps 2, 4 can go to sub-agents") {
+	if note := h.liftQueued("", ""); !strings.Contains(note, "[plan] steps 2, 4 can go to sub-agents") {
 		t.Errorf("new step: %q", note)
 	}
 	if _, msg := planDo(t, h, "plan.drop", map[string]any{"id": "4", "reason": "not needed"}); msg != "" {
 		t.Fatal(msg)
 	}
-	if note := h.liftQueued(""); strings.Contains(note, "can go") {
+	if note := h.liftQueued("", ""); strings.Contains(note, "can go") {
 		t.Errorf("shrunk set: %q", note)
 	}
 	if got := goNoticeText([]string{"3", "5"}); got != "[plan] steps 3, 5 can go to sub-agents; none runs them until `dunctl plan go` (--dry: the list)." {
@@ -235,7 +235,7 @@ func Test_GoNoticeConductOff(t *testing.T) {
 	g := newGate()
 	h, _ := harness(t, func(c *Config) { c.Client = g; c.Conduct = true; c.ConductMax = 1 })
 	addSteps(t, h, "a", "b")
-	if note := h.liftQueued(""); strings.Contains(note, "can go to sub-agents") {
+	if note := h.liftQueued("", ""); strings.Contains(note, "can go to sub-agents") {
 		t.Errorf("conduct: %q", note)
 	}
 	if out, _ := ctlCall(t, h, h.control.token, "plan.go", map[string]any{}); !strings.Contains(out, "Conduct is on") {

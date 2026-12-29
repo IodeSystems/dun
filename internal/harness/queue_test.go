@@ -116,7 +116,7 @@ func TestQueueBatchesWithoutLimit(t *testing.T) {
 	if h.Queued() != 3 {
 		t.Fatalf("Queued() = %d; want 3 buffered", h.Queued())
 	}
-	out := h.liftQueued("tool output")
+	out := h.liftQueued("", "tool output")
 	// The person's messages follow the result, in order (midreply.go).
 	if want := "tool output\n\n[background] background job #1 finished"; out != want {
 		t.Errorf("lifted result:\n%s\nwant:\n%s", out, want)
@@ -127,7 +127,7 @@ func TestQueueBatchesWithoutLimit(t *testing.T) {
 	// And the next round starts empty, so a third message rides the following
 	// result rather than being repeated.
 	h.Say("three")
-	if out2 := h.liftQueued("second tool output"); strings.Contains(out2, "one") {
+	if out2 := h.liftQueued("", "second tool output"); strings.Contains(out2, "one") {
 		t.Errorf("a delivered message was repeated: %q", out2)
 	}
 }

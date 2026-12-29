@@ -60,7 +60,7 @@ const midTurnKey = "mid-turn-reply"
 func (h *Harness) deliverMidTurn(q queued) {
 	h.store.publish(agent.Entry{
 		ID: q.id, Kind: agent.KindUser, Tag: midTurnTag, Content: q.text, CreatedAt: time.Now().UnixNano(),
-	})
+	}, q.items...)
 	if PersonText(q.text) {
 		h.mid.mu.Lock()
 		h.mid.waiting, h.mid.nudged = true, false

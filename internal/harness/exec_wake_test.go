@@ -91,7 +91,7 @@ func TestSay_NoWaiterChangesNothing(t *testing.T) {
 		t.Fatal("Say must not leave a wait channel behind")
 	}
 	// Once delivered, a new wait is not released by the old message.
-	_ = h.liftQueued("result")
+	_ = h.liftQueued("", "result")
 	select {
 	case <-h.userWaiting():
 		t.Fatal("a delivered message must not release the next wait")

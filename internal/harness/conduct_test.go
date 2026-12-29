@@ -158,7 +158,7 @@ func Test_ConductDispatchJoin(t *testing.T) {
 	if d.Context != SubContextFiles || d.Isolation != ConductShared || d.Attempt != 1 || d.Session != "kid1" {
 		t.Errorf("dispatch: %+v", d)
 	}
-	note := h.liftQueued("")
+	note := h.liftQueued("", "")
 	if !strings.Contains(note, "[conduct] dun's join of step 1") || !strings.Contains(note, "It conforms") {
 		t.Errorf("notice: %q", note)
 	}
@@ -221,7 +221,7 @@ func Test_ConductReopenLimit(t *testing.T) {
 	if n := joins(); n != 1 {
 		t.Fatalf("joins %d, want 1", n)
 	}
-	if note := h.liftQueued(""); !strings.Contains(note, "It does not conform") || !strings.Contains(note, "[ ] with reason: on step 1 in $DUN_PLAN") {
+	if note := h.liftQueued("", ""); !strings.Contains(note, "It does not conform") || !strings.Contains(note, "[ ] with reason: on step 1 in $DUN_PLAN") {
 		t.Errorf("notice: %q", note)
 	}
 	for i := 1; i <= maxReopens; i++ {
@@ -282,7 +282,7 @@ func Test_StepRecordedWithoutConduct(t *testing.T) {
 	if k := rec.kinds(); !eqs(k, "dispatch:1", "done:1") {
 		t.Errorf("events: %v", k)
 	}
-	note := h.liftQueued("")
+	note := h.liftQueued("", "")
 	if !strings.Contains(note, "Check it against done when") || strings.Contains(note, "[conduct]") {
 		t.Errorf("notice: %q", note)
 	}
@@ -488,7 +488,7 @@ func Test_ChildChecksBeforeDone(t *testing.T) {
 	if _, ok := rec.last(stepJoined); !ok {
 		t.Fatal("no join after the last report")
 	}
-	if note := h.liftQueued(""); !strings.Contains(note, "[dun] Step 1's done-when check still fails after 2 tries: done when's check `test -f nope.txt` exited 1") {
+	if note := h.liftQueued("", ""); !strings.Contains(note, "[dun] Step 1's done-when check still fails after 2 tries: done when's check `test -f nope.txt` exited 1") {
 		t.Fatalf("the notice: %q", note)
 	}
 
@@ -505,7 +505,7 @@ func Test_ChildChecksBeforeDone(t *testing.T) {
 	if n := len(link2.sentTo("kid1")); n != 1 {
 		t.Errorf("sent back %d times, want 1", n)
 	}
-	if note := h2.liftQueued(""); strings.Contains(note, "[dun] Step") {
+	if note := h2.liftQueued("", ""); strings.Contains(note, "[dun] Step") {
 		t.Errorf("a check that passed on the retry left a note: %q", note)
 	}
 	if j, _ := rec2.last(stepJoined); j.OK == nil || !*j.OK {

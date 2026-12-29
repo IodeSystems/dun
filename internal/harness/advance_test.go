@@ -110,7 +110,7 @@ func Test_PlanAdvance(t *testing.T) {
 	if s := h.currentPlan().Get("1"); s.Status != taskgraph.Doing || s.Owner != "parent" {
 		t.Errorf("step 1: %+v", s)
 	}
-	if note := h.liftQueued(""); !strings.Contains(note, "[plan] step 1 is now yours: flag · effort: low-low") ||
+	if note := h.liftQueued("", ""); !strings.Contains(note, "[plan] step 1 is now yours: flag · effort: low-low") ||
 		!strings.Contains(note, "Hand it off: dunctl agent run --step 1") {
 		t.Errorf("notice: %q", note)
 	}
@@ -132,13 +132,13 @@ func Test_PlanAdvance(t *testing.T) {
 		t.Errorf("step 2's effort: %q", w)
 	}
 	// Close 2: restore; 3 needs the child's 1: waiting.
-	h.liftQueued("")
+	h.liftQueued("", "")
 	call("plan.close", map[string]any{"id": "2", "account": "written"})
 	eff, adv = rec.take()
 	if !eqs(eff, "restore:") || len(adv) != 0 {
 		t.Errorf("close 2: %v %v", eff, adv)
 	}
-	if note := h.liftQueued(""); !strings.Contains(note, "[plan] waiting on step 1 (child site:kid1); nothing else is ready.") {
+	if note := h.liftQueued("", ""); !strings.Contains(note, "[plan] waiting on step 1 (child site:kid1); nothing else is ready.") {
 		t.Errorf("waiting: %q", note)
 	}
 	if w := h.requestEffort(h.base()); w != "" {

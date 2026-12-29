@@ -66,7 +66,7 @@ func TestAside_DeliveredNeverEscalates(t *testing.T) {
 	// TestAside_EscalatesAndWakes. The wait below outlasts the escalation
 	// time, so a wake from it would be seen.
 	h.AsideWith("exec #1 quiet for 5m", AsideOpts{EscalateAfter: 300 * time.Millisecond})
-	if got := h.liftQueued("result"); !strings.Contains(got, "quiet for 5m") {
+	if got := h.liftQueued("", "result"); !strings.Contains(got, "quiet for 5m") {
 		t.Fatalf("not lifted: %q", got)
 	}
 	select {
@@ -100,7 +100,7 @@ func TestAside_TurnScoped(t *testing.T) {
 	h.AsideWith("this turn only", AsideOpts{TurnScoped: true})
 	h.Aside("keep")
 	h.dropTurnScoped()
-	got := h.liftQueued("r")
+	got := h.liftQueued("", "r")
 	if strings.Contains(got, "this turn only") || !strings.Contains(got, "keep") {
 		t.Errorf("lifted %q", got)
 	}
@@ -151,7 +151,7 @@ func TestHeartbeat_EscalationCappedAtThree(t *testing.T) {
 			t.Fatalf("escalation %d did not wake", i)
 		}
 		waitFor(t, 2*time.Second, func() bool { return n.Load() == int32(i) })
-		h.liftQueued("r") // a turn carried it
+		h.liftQueued("", "r") // a turn carried it
 	}
 	o := h.heartbeatOpts("job:1:quiet", &n, true)
 	if o.EscalateAfter != 0 {
@@ -178,7 +178,7 @@ func TestHeartbeat_DeliveredDoesNotCount(t *testing.T) {
 	h.cfg.AsideEscalate = time.Hour
 	var n atomic.Int32
 	h.AsideWith("exec #1 quiet", h.heartbeatOpts("job:1:quiet", &n, true))
-	h.liftQueued("r")
+	h.liftQueued("", "r")
 	h.escalateDue()
 	if n.Load() != 0 {
 		t.Errorf("a delivered heartbeat counted as an escalation: %d", n.Load())

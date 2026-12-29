@@ -82,7 +82,7 @@ func kidAt(t *testing.T, h *Harness, step string) *stepKid {
 func reportStep(t *testing.T, h *Harness, step, reply string, run *proto.StepRun) *stepKid {
 	t.Helper()
 	k := kidAt(t, h, step)
-	h.StepReported(k.id, k.name, proto.StepReport{Step: step, Reply: reply, Run: run})
+	h.StepReported(k.id, k.name, proto.StepReport{Step: step, Reply: reply, Run: run}, "")
 	waitUntil(t, "step "+step+"'s report joined", func() bool {
 		h.control.mu.Lock()
 		defer h.control.mu.Unlock()
@@ -156,7 +156,7 @@ func TestStepChild_JoinPassAndReopen(t *testing.T) {
 		t.Fatalf("sent back: %q", back)
 	}
 	waitUntil(t, "join 1", func() bool { _, ok := rec.last(stepJoined); return ok })
-	if note := h.liftQueued(""); !strings.Contains(note, "It does not conform") {
+	if note := h.liftQueued("", ""); !strings.Contains(note, "It does not conform") {
 		t.Errorf("notice: %q", note)
 	}
 	out, msg := planDo(t, h, "plan.reopen", map[string]any{"id": "1", "reason": "a.txt is missing"})
@@ -179,7 +179,7 @@ func TestStepChild_JoinPassAndReopen(t *testing.T) {
 	if j.OK == nil || !*j.OK || j.Attempt != 2 {
 		t.Errorf("join: %+v", j)
 	}
-	if note := h.liftQueued(""); !strings.Contains(note, "It conforms") {
+	if note := h.liftQueued("", ""); !strings.Contains(note, "It conforms") {
 		t.Errorf("notice: %q", note)
 	}
 	if _, msg := planDo(t, h, "plan.close", map[string]any{"id": "1", "account": "checked"}); msg != "" {
@@ -215,7 +215,7 @@ func TestStepChild_CrossWriteTellsTheOther(t *testing.T) {
 	if d1.Step != "1" || !strings.Contains(strings.Join(d1.Deviations, ";"), "changed b.txt, in step 2's files") {
 		t.Errorf("step 1's deviations: %+v", d1.Deviations)
 	}
-	if note := h.liftQueued(""); !strings.Contains(note, "deviations: changed b.txt") {
+	if note := h.liftQueued("", ""); !strings.Contains(note, "deviations: changed b.txt") {
 		t.Errorf("notice: %q", note)
 	}
 	reportStep(t, h, "2", "did b", &proto.StepRun{Rounds: 1, Written: []string{"b.txt"}})
@@ -273,7 +273,7 @@ func TestStepChild_StopClearsTheOwnerLine(t *testing.T) {
 	if n := h.currentPlan().Get("1"); n.Owner != "" || n.Status != taskgraph.Doing {
 		t.Errorf("step 1 after stop: owner %q status %v", n.Owner, n.Status)
 	}
-	h.StepReported(k.id, k.name, proto.StepReport{Step: "1", Reply: "late"})
+	h.StepReported(k.id, k.name, proto.StepReport{Step: "1", Reply: "late"}, "")
 	if h.kidOn("1") != nil || h.ChildrenRunning() != 0 {
 		t.Error("a stopped child's report was joined")
 	}

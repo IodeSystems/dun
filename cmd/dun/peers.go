@@ -245,8 +245,8 @@ func (p *peerLink) Send(ctx context.Context, agent int, to, text string, wake bo
 // another session's message, dund's notices, a shared server's
 // notification. dund's reply to this engine's request is not one of them:
 // it goes to peerLink.replyLine from the link's creation (inputStream.replyFn).
-func peerIn(h *harness.Harness, em *emitter) func(typ string, line []byte) {
-	return func(typ string, line []byte) {
+func peerIn(h *harness.Harness, em *emitter) func(typ string, line []byte, item string) {
+	return func(typ string, line []byte, item string) { // item: dund's work item (pull.go)
 		switch typ {
 		case "peer":
 			var m proto.PeerMsg
@@ -260,10 +260,10 @@ func peerIn(h *harness.Harness, em *emitter) func(typ string, line []byte) {
 				wakePass.Store(true) // a person's message starts now, held or not
 			}
 			if m.Step != nil {
-				h.StepReported(m.From, m.FromName, *m.Step) // a step's child's report: joined (harness stepchild.go)
+				h.StepReported(m.From, m.FromName, *m.Step, item) // a step's child's report: joined (harness stepchild.go)
 				return
 			}
-			h.PeerMessageAs(m.From, m.FromName, m.Text, m.Wake, m.Human)
+			h.PeerMessageAs(m.From, m.FromName, m.Text, m.Wake, m.Human, item)
 		case "service_notice":
 			// dund about the service itself: an upgrade to wrap up for, or done.
 			var n proto.ServiceNotice
@@ -272,11 +272,9 @@ func peerIn(h *harness.Harness, em *emitter) func(typ string, line []byte) {
 				if !n.Quiet && wakeHold.Load() {
 					wakePass.Store(true) // dund's one wake while held
 				}
-				if n.Quiet {
-					h.ServiceNoticeQuiet(n.Text)
-				} else {
-					h.ServiceNotice(n.Text)
-				}
+				h.Notice(n.Text, !n.Quiet, item)
+			} else {
+				h.CommitItems(item)
 			}
 		case "upgrade_hold":
 			var u proto.UpgradeHold

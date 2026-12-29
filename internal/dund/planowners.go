@@ -186,9 +186,9 @@ func (s *Service) spawnOwner(principal, by string, spawner grant.Grant, spawnerA
 		return proto.PeerReply{}, fmt.Errorf("session %s is made, but its plan could not be kept for it: %w", id, err)
 	}
 	if discussion {
-		s.bg.Go(ses.flushQueued) // in no queue: it starts now (subject.go)
+		s.bg.Go(func() { s.discussionStart(ses) }) // in no queue: it starts now (subject.go)
 	} else {
-		s.plans.Kick() // it starts now when a slot is free
+		s.plans.Sync() // it starts now when a slot is free; its note reads the kick's reason
 	}
 	note := strings.TrimSpace(s.planWaitNote(ses) + " " + plansvc.BudgetNote(budget.Limit) + " " + grantNote(g, clamped))
 	return proto.PeerReply{ID: id, Name: nameOr(s.sessionNames(principal)[id], id), Sent: note}, nil

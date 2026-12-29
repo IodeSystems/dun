@@ -1,0 +1,25 @@
+sequenceDiagram
+  autonumber
+  participant E as engine (cmd/dun loop, harness)
+  participant D as dund (nextIn, planGate, StartOwner)
+  participant Q as plansvc.Queue (held, wait)
+  Note over E,Q: A spawned owner with pull on, plans.running 1
+  E->>D: Next{last: ""} (idle, nothing in flight)
+  D->>D: a child's report queued for it (planGate, registry, id r1)
+  D->>Q: Wait
+  Q->>D: decide: held; StartOwner
+  D->>E: the report, work_item r1 (the answer: its slot)
+  E->>E: the report into the conversation, r1 on its line (ledger)
+  E->>E: the turn runs; a job's end news rides it (it holds the slot)
+  E->>D: Next{last: r1}
+  D->>D: pops r1; the slot ends (Held off)
+  Note over E,D: A crash after the commit, before that Next
+  E-->>D: (engine gone) planHeld: the slot ends; r1 still first
+  E->>D: the next engine's first Next{last: r1} (from its record)
+  D->>D: pops r1: never handed twice
+  Note over E,D: Its own wake with no slot
+  E->>D: Next{own_wake, last}
+  D->>Q: Wait; admitted
+  D->>E: grant
+  E->>E: the turn of its own
+  E->>D: Next{last}

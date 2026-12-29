@@ -88,6 +88,14 @@ type sessionStore struct {
 	// rec writes the session's record (record.go); nil in a store no
 	// engine opened it for (openRecord): a reader of the transcript.
 	rec *sessionRecord
+	// The work items' ledger (items.go): ids committed, the newest, the
+	// ones not yet told to onItems, and the ones a tool result will carry
+	// (by call id).
+	ledger    map[string]bool
+	lastItem  string
+	itemsOut  []string
+	onItems   func([]string)
+	callItems map[string][]string
 }
 
 // openSessionStore opens (loading any existing) session file at path; path ""
@@ -361,12 +369,13 @@ func (s *sessionStore) Append(_ context.Context, _ string, e agent.Entry) error 
 	if e.Kind == agent.KindToolCall {
 		s.toolCalls++
 	}
-	s.appendLocked(s.enterLocked(e))
+	s.appendLocked(s.enterLocked(e, s.itemsForCallLocked(e)...))
 	cb := s.onNotify
 	mn := s.onMetaNote
 	s.seq++
 	seq, onEntry, onResult, onRecord := s.seq, s.onEntry, s.onToolResult, s.onRecord
 	s.mu.Unlock()
+	s.itemsDone()
 	if onEntry != nil {
 		onEntry(e, seq)
 	}
@@ -719,14 +728,15 @@ func clearedPath(path string, at time.Time) string {
 
 // publish appends an entry AND marks it a pending inbox arrival (a user message
 // injected into the conversation).
-func (s *sessionStore) publish(e agent.Entry) {
+func (s *sessionStore) publish(e agent.Entry, items ...string) {
 	s.mu.Lock()
 	s.entries = append(s.entries, e)
 	s.unclaimed++
-	s.appendLocked(s.enterLocked(e))
+	s.appendLocked(s.enterLocked(e, append(items, s.itemsForCallLocked(e)...)...))
 	s.seq++
 	seq, onEntry, onResult := s.seq, s.onEntry, s.onToolResult
 	s.mu.Unlock()
+	s.itemsDone()
 	if onEntry != nil {
 		onEntry(e, seq)
 	}
@@ -740,13 +750,14 @@ func (s *sessionStore) publish(e agent.Entry) {
 // presence is not a reason to run one, and the UI already said its piece when
 // the thing happened. This is what keeps a tool-set aside from costing a whole
 // turn (see Harness.Aside).
-func (s *sessionStore) appendSilent(e agent.Entry) {
+func (s *sessionStore) appendSilent(e agent.Entry, items ...string) {
 	s.mu.Lock()
 	s.entries = append(s.entries, e)
-	s.appendLocked(s.enterLocked(e))
+	s.appendLocked(s.enterLocked(e, append(items, s.itemsForCallLocked(e)...)...))
 	s.seq++
 	seq, onEntry := s.seq, s.onEntry
 	s.mu.Unlock()
+	s.itemsDone()
 	if onEntry != nil {
 		onEntry(e, seq)
 	}

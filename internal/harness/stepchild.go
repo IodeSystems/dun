@@ -337,8 +337,10 @@ func (h *Harness) msgChild(k *stepKid, words string) bool {
 // StepReported is a step's child's settle report, as dund sent it
 // (proto.PeerMsg.Step). A report from a child the step no longer names
 // (it was stopped, or the step sent back) reaches the model as a plain
-// message. Off the caller's goroutine: the check runs a command.
-func (h *Harness) StepReported(from, fromName string, rep proto.StepReport) {
+// message. Off the caller's goroutine: the check runs a command. item is
+// dund's work item it is (items.go): committed by a mark when the join,
+// the send-back or the critic's start is done, or with the message.
+func (h *Harness) StepReported(from, fromName string, rep proto.StepReport, item string) {
 	r := h
 	r.control.mu.Lock()
 	k := r.control.steps[rep.Step]
@@ -352,16 +354,18 @@ func (h *Harness) StepReported(from, fromName string, rep proto.StepReport) {
 	}
 	r.control.mu.Unlock()
 	if k == nil {
-		r.PeerMessageAs(from, fromName, nameOr(fromName, from)+" finished (step "+rep.Step+" is no longer its): "+rep.Reply, true, false)
+		r.PeerMessageAs(from, fromName, nameOr(fromName, from)+" finished (step "+rep.Step+" is no longer its): "+rep.Reply, true, false, item)
 		return
 	}
 	if !r.bg.Go(func() {
 		defer RecoverSide("step_report")
+		defer r.CommitItems(item)
 		r.stepDone(rep.Step, k, rep)
 	}) {
 		r.control.mu.Lock()
 		r.control.joining--
 		r.control.mu.Unlock()
+		r.CommitItems(item)
 	}
 }
 

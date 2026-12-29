@@ -1377,7 +1377,7 @@ func (h *Harness) AskAs(ctx context.Context, id, task string) (agent.TurnResult,
 	h.turnPhase("the message into the session")
 	h.store.publish(agent.Entry{
 		ID: id, Kind: agent.KindUser, Content: task, CreatedAt: time.Now().UnixNano(),
-	})
+	}, itemFrom(ctx)...)
 	h.turnPhase("turn start")
 	res, err := h.turnThenTriggers(ctx)
 	h.settleEnd(person, st, err)

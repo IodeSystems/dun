@@ -95,13 +95,18 @@ type Command struct {
 	CID     string `json:"cid,omitempty"`
 	Session string `json:"session,omitempty"`
 	Type    string `json:"type"`
-	Payload any    `json:"-"`
+	// WorkItem is dund's id for a work item (docs/sessions.md "The
+	// queue"): a pull engine commits it into its record with what it
+	// became, drops an id its record has, and names the last one in its
+	// next Next.
+	WorkItem string `json:"work_item,omitempty"`
+	Payload  any    `json:"-"`
 }
 
 // The envelopes' JSON names; no payload may use them.
 var (
 	eventKeys   = map[string]bool{"v": true, "session": true, "seq": true, "epoch": true, "ts": true, "type": true, "re": true, "replayed": true}
-	commandKeys = map[string]bool{"v": true, "cid": true, "session": true, "type": true}
+	commandKeys = map[string]bool{"v": true, "cid": true, "session": true, "type": true, "work_item": true}
 )
 
 type eventHeader Event

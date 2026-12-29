@@ -61,10 +61,10 @@ type inputStream struct {
 	// writes its first line immediately would otherwise have it dropped.
 	srvPending [][2]string
 	// ctrl handles a `control` event (/docker, /worktree) inline.
-	ctrl func(id, action, ticket string)
+	ctrl func(id, action, ticket, item string)
 	// ctrlPending holds control commands that arrived before the handler was
 	// installed.
-	ctrlPending [][3]string
+	ctrlPending [][4]string
 	// resetCb handles a `reset` event (clear the session store).
 	resetCb func()
 	// resetPending records a reset that arrived before resetCb was installed.
@@ -85,7 +85,7 @@ type inputStream struct {
 	loopPending []proto.LoopFire
 	// peerFn handles dund's peer frames (peers.go): another session's
 	// message, dund's notices. Queued until installed, like the others.
-	peerFn      func(typ string, line []byte)
+	peerFn      func(typ string, line []byte, item string)
 	peerPending []peerFrame
 	// replyFn takes a peer_reply (peerLink.replyLine): a reply to this
 	// engine's own request (dun_list, dun_msg, mcp_share, oauth). Inline: a
@@ -148,11 +148,12 @@ func (s *inputStream) replyAsk(msg userMsg) bool {
 type peerFrame struct {
 	typ  string
 	line []byte
+	item string
 }
 
 // peerCmd runs the installed peer handler, queueing until one exists. A
 // peer_reply goes to replyFn.
-func (s *inputStream) peerCmd(typ string, line []byte) {
+func (s *inputStream) peerCmd(typ string, line []byte, item string) {
 	if typ == "peer_reply" {
 		s.peerReply(line)
 		return
@@ -160,23 +161,23 @@ func (s *inputStream) peerCmd(typ string, line []byte) {
 	s.mu.Lock()
 	fn := s.peerFn
 	if fn == nil {
-		s.peerPending = append(s.peerPending, peerFrame{typ, line})
+		s.peerPending = append(s.peerPending, peerFrame{typ, line, item})
 	}
 	s.mu.Unlock()
 	if fn != nil {
-		fn(typ, line)
+		fn(typ, line, item)
 	}
 }
 
 // setPeerFn installs the handler and drains whatever arrived first.
-func (s *inputStream) setPeerFn(fn func(typ string, line []byte)) {
+func (s *inputStream) setPeerFn(fn func(typ string, line []byte, item string)) {
 	s.mu.Lock()
 	s.peerFn = fn
 	pending := s.peerPending
 	s.peerPending = nil
 	s.mu.Unlock()
 	for _, p := range pending {
-		fn(p.typ, p.line)
+		fn(p.typ, p.line, p.item)
 	}
 }
 
@@ -227,14 +228,14 @@ func (s *inputStream) setServerCmd(f func(alias, action string)) {
 
 // setCtrlCmd installs the control-command handler (see inputStream.ctrl) and
 // replays anything that arrived before it existed.
-func (s *inputStream) setCtrlCmd(f func(id, action, ticket string)) {
+func (s *inputStream) setCtrlCmd(f func(id, action, ticket, item string)) {
 	s.mu.Lock()
 	s.ctrl = f
 	queued := s.ctrlPending
 	s.ctrlPending = nil
 	s.mu.Unlock()
 	for _, c := range queued {
-		f(c[0], c[1], c[2])
+		f(c[0], c[1], c[2], c[3])
 	}
 }
 
@@ -323,15 +324,15 @@ func (s *inputStream) serverCmd(alias, action string) {
 
 // ctrlCmd runs the installed control handler, queueing until one exists.
 // ticket is dund's on the person's /plan spawn (proto.ControlCmd.Ticket).
-func (s *inputStream) ctrlCmd(id, action, ticket string) {
+func (s *inputStream) ctrlCmd(id, action, ticket, item string) {
 	s.mu.Lock()
 	f := s.ctrl
 	if f == nil {
-		s.ctrlPending = append(s.ctrlPending, [3]string{id, action, ticket})
+		s.ctrlPending = append(s.ctrlPending, [4]string{id, action, ticket, item})
 	}
 	s.mu.Unlock()
 	if f != nil {
-		f(id, action, ticket)
+		f(id, action, ticket, item)
 	}
 }
 
@@ -347,6 +348,8 @@ func (s *inputStream) midTurn(msg userMsg) bool {
 type userMsg struct {
 	content string
 	images  []proto.Image
+	// item is dund's work item it is (pull.go); "" the person's.
+	item string
 }
 
 // stopped reports whether users closed because of an explicit stop/quit event
@@ -397,7 +400,7 @@ func (s *inputStream) user(msg userMsg) {
 	behind := len(s.uq) > 0
 	s.mu.Unlock()
 	if !behind {
-		if s.replyAsk(msg) {
+		if msg.item == "" && s.replyAsk(msg) {
 			return // the answer to the question the turn waits on
 		}
 		if s.midTurn(msg) {
@@ -489,6 +492,8 @@ func newInputStreamFrom(r io.Reader) *inputStream {
 				// Session is set only on an older dund's command for a hosted
 				// sub-agent's session: <this session>.<n>.
 				Session string `json:"session"`
+				// WorkItem: dund's work item (pull.go).
+				WorkItem string `json:"work_item"`
 			}
 			if json.Unmarshal([]byte(line), &ev) != nil {
 				continue
@@ -498,6 +503,23 @@ func newInputStreamFrom(r io.Reader) *inputStream {
 				// (<this session>.<n>): no child runs in this engine (6e).
 				continue
 			}
+			// Pull (pull.go): dund's answer to a Next, read here first. A
+			// work item the ledger has is dropped; the person's message
+			// or answer takes a slot.
+			if ev.Type == "control" && ev.ID == proto.NextCtl {
+				enginePull.control(ev.Action)
+				continue
+			}
+			if !enginePull.on.Load() {
+				ev.WorkItem = "" // push: an item is a command
+			}
+			if ev.WorkItem != "" {
+				if !enginePull.take(ev.WorkItem) {
+					continue
+				}
+			} else if ev.Type == "user" || ev.Type == "answer" {
+				enginePull.person()
+			}
 			switch ev.Type {
 			case "server":
 				// Handled inline (see inputStream.srv): a turn may be running,
@@ -505,7 +527,7 @@ func newInputStreamFrom(r io.Reader) *inputStream {
 				s.serverCmd(ev.ID, ev.Action)
 			case "control":
 				// Handled inline (see inputStream.ctrl): docker/worktree toggles.
-				s.ctrlCmd(ev.ID, ev.Action, ev.Ticket)
+				s.ctrlCmd(ev.ID, ev.Action, ev.Ticket, ev.WorkItem)
 			case "agent":
 				// The human looking at, or steering, a sub-agent. Inline for the
 				// same reason as the others: a turn may be running, and this
@@ -520,13 +542,13 @@ func newInputStreamFrom(r io.Reader) *inputStream {
 					s.loopFireCmd(lf)
 				}
 			case "user":
-				s.user(userMsg{content: ev.Content, images: ev.Images}) // never blocks (inputStream.uq)
+				s.user(userMsg{content: ev.Content, images: ev.Images, item: ev.WorkItem}) // never blocks (inputStream.uq)
 			case "answer":
 				s.answer(proto.Answer{Value: ev.Value, AskID: ev.AskID, By: ev.By, Skip: ev.Skip})
 			case "peer", "peer_reply", "servers", "service_notice", "upgrade_hold", "mcp_notify":
 				// Never an answer: a peer message cannot close an open
 				// ask_user, whatever it says.
-				s.peerCmd(ev.Type, []byte(line))
+				s.peerCmd(ev.Type, []byte(line), ev.WorkItem)
 			case "interrupt":
 				// Inline: the turn it stops is what blocks the loop.
 				s.mu.Lock()

@@ -376,6 +376,10 @@ func (s *Service) failUpgrade(err error) {
 		ses.noticed, ses.resume, ses.heldWake = false, "", false
 		queued := ses.queued
 		ses.queued = nil
+		pull := ses.pull
+		if pull {
+			ses.queued, queued = queued, nil // its queue goes by Next (pull.go)
+		}
 		ses.actMu.Unlock()
 		if was {
 			_ = ses.sendLoaded(proto.NewCommand("", &proto.ServiceNotice{Quiet: true, Text: "The dun upgrade you were told about did not happen (" +
@@ -431,7 +435,7 @@ func (s *session) deliverQueued(queued []proto.Command) []proto.Command {
 func queuedOut(cs []proto.Command) (msgs []string, held []proto.Command) {
 	for _, c := range cs {
 		u, ok := c.Payload.(*proto.User)
-		if !ok || !u.Auto || len(u.Images) > 0 {
+		if !ok || !u.Auto || len(u.Images) > 0 || c.WorkItem != "" { // a work item keeps its id
 			return nil, slices.Clone(cs)
 		}
 		msgs = append(msgs, u.Content)
@@ -465,8 +469,8 @@ const queuedText = "dund is upgrading; the message is kept and runs after the re
 // message that could not be kept, and was not.
 func (s *Service) queueIfUpgrading(ses *session, c proto.Command) (bool, error) {
 	u, ok := c.Payload.(*proto.User)
-	if !ok || s.UpgradeStatus() == nil || !automatic(u) || ses.adoptable() {
-		return false, nil
+	if !ok || s.UpgradeStatus() == nil || !automatic(u) || ses.adoptable() || ses.pulls() {
+		return false, nil // a pull session's queue is kept as it is (pull.go)
 	}
 	ses.actMu.Lock()
 	ses.queued = append(ses.queued, proto.NewCommand("", &proto.User{Content: u.Content, Auto: true}))
@@ -960,6 +964,10 @@ func (s *Service) resumeFlagged() {
 			ses.resume, ses.resumeQuiet, ses.continued = "", false, !quiet
 			ses.actMu.Unlock()
 			sent++
+		}
+		if len(queued) > 0 && ses.pulls() {
+			s.pullOffer(ses) // its queue goes by Next (pull.go)
+			continue
 		}
 		if len(queued) > 0 || quiet {
 			// What could not be sent stays for the next start.

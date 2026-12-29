@@ -1,0 +1,44 @@
+# The queue as built on worker-queue at be43d274 (not on dev): push with
+# acks. Its sources are that commit's; this base is drawn, not checked.
+#   git show be43d274:<file>
+name: work-queue
+kind: structure
+title: "The work queue, push with read-acks (worker-queue be43d274)"
+summary: >-
+  dund pushes each item to the engine with a slot (StartOwner, deliver),
+  then rebuilds the engine's turn state from its events: item_read at the
+  commit, item_read Idle at the loop's idle, the turn's start and end. The
+  engine keeps its own copy of the same lifecycle (open, held, staged,
+  gen, sinceIdle, workerTurn, workerAsked) and a second ledger
+  (<id>.items.jsonl). Rounds 1 to 3 found every bug between the two.
+nodes:
+  - {id: startOwner, kind: service, status: current, group: dund, title: "StartOwner: slot, then push",
+     summary: "Sets ses.slot, delivers the head item, gives the slot back if nothing is unread and no turn runs.",
+     source: [{file: internal/dund/planslots.go, symbol: StartOwner}]}
+  - {id: deliver, kind: service, status: current, group: dund, title: "deliver: the head item, kept until read",
+     summary: "Writes the head; keeps it first while unread; ses.unread notes it.",
+     source: [{file: internal/dund/planslots.go, symbol: deliver}]}
+  - {id: itemsRead, kind: service, status: current, group: dund, title: "itemsRead: reads and Idle",
+     summary: "Pops read items; frees the slot on Idle with nothing unread and no turn; readSince for the tree.",
+     source: [{file: internal/dund/planslots.go, symbol: itemsRead}]}
+  - {id: planTurn, kind: service, status: current, group: dund, title: "planTurn: Take at a turn's start, give at its end",
+     summary: "Turn events rebuild the slot: Take when no slot; give when no unread.",
+     source: [{file: internal/dund/planslots.go, symbol: planTurn}]}
+  - {id: askWorker, kind: service, status: current, group: dund, title: "askWorker: wake_held Worker becomes a worker item",
+     summary: "One worker item per request, askMu.",
+     source: [{file: internal/dund/planslots.go, symbol: askWorker}]}
+  - {id: settle, kind: service, status: current, group: dund, title: "settleIdle: unread, readSince, the old report rule",
+     summary: "Three rules for one question.",
+     source: [{file: internal/dund/clientrun.go, symbol: settleIdle}]}
+  - {id: workItems, kind: store, status: current, group: engine, title: "dundItems: open, held, staged, gen, sinceIdle",
+     summary: "The engine's copy of the lifecycle; read ids in <id>.items.jsonl, written after the conversation entry.",
+     source: [{file: cmd/dun/workitems.go, symbol: workItems}]}
+  - {id: hold, kind: service, status: current, group: engine, title: "The worker hold: mayWake, workerTurn, workerAsked",
+     summary: "The engine's own wakes wait for a worker grant.",
+     source: [{file: cmd/dun/engine.go, symbol: mayWake}]}
+edges:
+  - {from: startOwner, to: deliver, kind: calls, status: current}
+  - {from: workItems, to: itemsRead, kind: calls, status: current, wire: [{file: cmd/dun/workitems.go, text: "proto.ItemRead"}]}
+  - {from: hold, to: askWorker, kind: calls, status: current, wire: [{file: cmd/dun/engine.go, text: "WakeHeld{Count: n, Worker: true}"}]}
+  - {from: itemsRead, to: settle, kind: uses, status: current}
+  - {from: planTurn, to: settle, kind: uses, status: current}

@@ -48,6 +48,7 @@ func init() {
 	event[JobUsage]("job_usage")
 	event[WebState]("web")
 	event[WakeHeld]("wake_held")
+	event[Next]("next")
 	event[MoveRequest]("move_request")
 	event[PrunedEngines]("pruned_engines")
 	event[StopAllResult]("stop_all")
@@ -80,6 +81,36 @@ type UpgradeHold struct {
 type WakeHeld struct {
 	Count int `json:"count"`
 }
+
+// Next is a pull engine asking dund for work (docs/sessions.md "The
+// queue"). dund answers with one work item, or the grant (ControlCmd
+// "next" "grant") for OwnWake, when the queue gives the session a slot;
+// a Mid one at once, with the head item or "none". A Next that is not Mid
+// ends the slot the last answer gave, unless dund answers it at once.
+type Next struct {
+	// Seq numbers the engine's Nexts; Prev is the Seq of the last one
+	// whose answer it had read. dund ignores a Next whose Prev is before
+	// one it answered: the engine sent it before reading that answer.
+	Seq  int64 `json:"n"`
+	Prev int64 `json:"prev,omitempty"`
+	// Last is the last work item the engine committed: dund drops its
+	// head item when it is this.
+	Last string `json:"last,omitempty"`
+	// OwnWake: the engine has a turn of its own to run (a job's end, an
+	// /until turn, a question asked again, news left pending).
+	OwnWake bool `json:"own_wake,omitempty"`
+	// Mid: a turn runs and asks for the next item dund said is due; it
+	// keeps the turn's slot.
+	Mid bool `json:"mid,omitempty"`
+}
+
+// The answers to a Next that are no item (ControlCmd ID NextCtl).
+const (
+	NextCtl   = "next"
+	NextGrant = "grant" // a slot for the engine's own wake
+	NextNone  = "none"  // a Mid Next: nothing is queued
+	NextDue   = "due"   // dund has an item for the running turn: send a Mid Next
+)
 
 // MoveRequest is an engine asking dund to restart it on the same flags and
 // conversation, so it starts on the model its settings now name: /effort

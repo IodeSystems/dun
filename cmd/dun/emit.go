@@ -248,6 +248,9 @@ func (e *emitter) emit(payload any) {
 	switch p := payload.(type) {
 	case *proto.Turn:
 		e.end = ""
+		enginePull.turnRuns(true)
+	case *proto.Done:
+		enginePull.turnRuns(false)
 	case *proto.Error:
 		if p.End != "" {
 			e.end = p.End

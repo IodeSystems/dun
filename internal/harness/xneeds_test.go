@@ -99,7 +99,7 @@ func TestXNeeds_EngineWaitsAndWakes(t *testing.T) {
 		t.Fatalf("ready: %v", r)
 	}
 	// A need on a plan dund does not know is taken out once it says so.
-	h.liftQueued("")
+	h.liftQueued("", "")
 	if _, msg := planDo(t, h, "plan.needs", map[string]any{"id": "2", "on": []string{"nope#1"}}); msg != "" {
 		t.Fatal(msg)
 	}
@@ -109,7 +109,7 @@ func TestXNeeds_EngineWaitsAndWakes(t *testing.T) {
 	}
 	var said string // the aside may follow the need's removal
 	testwait.Until(t, "the unknown plan said", 0, func() bool {
-		said += h.liftQueued("")
+		said += h.liftQueued("", "")
 		return strings.Contains(said, `no plan "nope"`)
 	})
 	if _, msg := planDo(t, h, "plan.start", map[string]any{"id": "2"}); !strings.Contains(msg, "step 2 cannot start: needs 20261217-150405#2") {
