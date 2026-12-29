@@ -582,6 +582,26 @@ gets notified of the correction or confirmation (if any)".
   before and after, were taken with the desk's own components in the
   phone's shell.
 
+### A meeting, and an investigation (Carl 2026-12-29, F19)
+
+Intake (docs/notes/intake.md; docs/sessions.md "Intake") adds two kinds
+of item, both written by dun, never by the agent's `asks add`:
+
+- **meeting**: the parent record of an intake list. Its words are the
+  `intake` line; its step is the list's; its done when is fixed, "each
+  of its items is accepted or dropped". `items` is the address of each
+  ask the list started or sent to its owner (`ask:ya7`). The asks it
+  started are `from` it, so the list shows them under it ("from the
+  meeting above"); the item shows each of its items.
+- **investigation**: done when its report is in front of the person,
+  fixed. `dunctl asks set <id> --state done --report <file>`: dun checks
+  the file exists and is not empty, and the item keeps it (`report`, and
+  its evidence, "the report: <path>"). Set done with no report is
+  refused. The item shows the report, and opens it.
+- **Every session's open items:** `dunctl asks ls --all` (op your_asks,
+  `all`), each with its session and folder. Reading is open; `asks set`
+  still changes only this session's tree's items.
+
 ### Not done until a step is (Carl 2026-12-28)
 
 Carl: "I was verifying the ask, and realized it needed to have more

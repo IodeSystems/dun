@@ -365,7 +365,7 @@ func (c DunConfig) pickOf(s string) Pick {
 // their noteSideCall kind. vision is not one of them: it has its facet.
 var SideCallKinds = []string{
 	"suggest", "fold", "remember", "rescue", "plan_summary", "journal",
-	"commit", "rephrase", "rules", "learn", "repaint", "until", "review", "transcripts", "complete",
+	"commit", "rephrase", "rules", "learn", "repaint", "until", "review", "transcripts", "complete", "intake",
 }
 
 // WindowSideCalls are the side calls whose input is sized from the
@@ -389,7 +389,8 @@ var WindowSideCalls = []string{"suggest", "fold", "remember", "rescue"}
 // transcripts (`dun transcripts check`, the principle checker: compact
 // windows of finished sessions, a short verdict each) on low; complete
 // (the completeness check of an ask or a brief, harness completeask.go),
-// which judges and rewrites the person's ask, on medium.
+// which judges and rewrites the person's ask, on medium; intake (a
+// meeting's notes split into obligations, harness intake.go) on medium.
 // A tier with no model is the session's model, as before tiers; a
 // tier call that fails is asked once more on the session's model.
 var DefaultSideCalls = map[string]string{
@@ -408,6 +409,7 @@ var DefaultSideCalls = map[string]string{
 	"review":       TierSession,
 	"transcripts":  TierLow,
 	"complete":     TierMedium,
+	"intake":       TierMedium,
 }
 
 // IsSideCall says whether kind is a side call.

@@ -14,7 +14,9 @@ import { gwFetch } from "../net";
 import type { State } from "../store";
 import { followModel, onModelChange } from "../model/store";
 
-export type YKind = "question" | "request";
+/** An item's kind: an investigation closes on its report; a meeting is the parent of what its intake list started (docs/notes/intake.md). */
+export type YKind = "question" | "request" | "investigation" | "meeting";
+const KINDS: readonly YKind[] = ["question", "request", "investigation", "meeting"];
 export type YState = "heard" | "working" | "answered" | "done" | "accepted" | "dropped";
 
 export interface YQuote {
@@ -62,6 +64,10 @@ export interface YourAsk {
   from: string;
   merged: string[];
   into: string;
+  /** A meeting's: the address of each ask its list started or sent to an owner (ask:ya7). */
+  items: string[];
+  /** An investigation's report, the file's path. */
+  report: string;
   history: YChange[];
   created: string;
   archived?: string;
@@ -82,7 +88,7 @@ const quote = (q: any): YQuote => ({ id: str(q?.id) || undefined, at: str(q?.at)
 /** One item as the gateway sends it, or undefined when it is not one. */
 export function toYourAsk(host: string, r: any): YourAsk | undefined {
   if (!r || typeof r !== "object" || !str(r.id) || !str(r.words)) return undefined;
-  const kind: YKind = r.kind === "request" ? "request" : "question";
+  const kind: YKind = KINDS.includes(r.kind) ? (r.kind as YKind) : "question";
   const state = STATES.includes(r.state) ? (r.state as YState) : "heard";
   return {
     host,
@@ -108,6 +114,8 @@ export function toYourAsk(host: string, r: any): YourAsk | undefined {
     from: str(r.from),
     merged: strs(r.merged),
     into: str(r.into),
+    items: strs(r.items),
+    report: str(r.report),
     history: Array.isArray(r.history) ? r.history.map((h: any) => ({ at: str(h?.at), state: str(h?.state), by: str(h?.by), what: str(h?.what) || undefined })) : [],
     created: str(r.created),
     archived: str(r.archived) || undefined,
@@ -190,7 +198,7 @@ export function metaOf(it: YourAsk, now: number, items: YourAsk[] = []): string 
     const f = items.find((x) => x.host === it.host && x.id === it.from);
     parts.push(f && f.session === it.session ? `from the ${f.kind} above` : f ? `from "${f.words}"` : "from " + it.from);
   }
-  if (it.kind === "request" && !met(it) && it.doneWhen) parts.push("done when: " + it.doneWhen);
+  if (it.kind !== "question" && !met(it) && it.doneWhen) parts.push("done when: " + it.doneWhen);
   return parts.join(" · ");
 }
 

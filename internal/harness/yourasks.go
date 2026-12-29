@@ -103,6 +103,8 @@ type asksParams struct {
 	Agents     []string `json:"agents"`
 	Words      string   `json:"words"`
 	Why        string   `json:"why"`
+	All        bool     `json:"all"`
+	Report     string   `json:"report"`
 }
 
 func at(l []string, i int) string {
@@ -146,8 +148,14 @@ func askLine(it proto.YourAsk) string {
 	if it.From != "" {
 		b += " (from " + it.From + ")"
 	}
-	if it.Kind == proto.YoursRequest && it.DoneWhen != "" {
+	if it.Kind != proto.YoursQuestion && it.DoneWhen != "" {
 		b += " · done when: " + it.DoneWhen
+	}
+	if len(it.Items) > 0 {
+		b += " · items: " + strings.Join(it.Items, ", ")
+	}
+	if it.Report != "" {
+		b += " · report: " + it.Report
 	}
 	if it.Progress != "" {
 		b += " · so far: " + it.Progress
@@ -277,6 +285,13 @@ func (h *Harness) yourAsksHandlers(srv *ctl.Server) {
 		}
 		set := proto.YourAskSet{ID: strings.TrimSpace(p.ID), State: strings.TrimSpace(p.State), Resolution: strings.TrimSpace(p.Resolution),
 			Sources: p.Sources, Steps: p.Steps, Agents: p.Agents, Progress: strings.TrimSpace(p.Progress), Evidence: p.Evidence, DoneWhen: strings.TrimSpace(p.DoneWhen)}
+		if strings.TrimSpace(p.Report) != "" {
+			rep, err := h.reportFile(p.Report)
+			if err != nil {
+				return "", err
+			}
+			set.Report = rep
+		}
 		if strings.EqualFold(set.State, proto.YoursDone) {
 			if err := h.doneEvidence(ctx, link, &set); err != nil {
 				return "", err
@@ -308,16 +323,23 @@ func (h *Harness) yourAsksHandlers(srv *ctl.Server) {
 		}
 		return text(out), nil
 	})
-	srv.Handle("asks.ls", do(func(ctx context.Context, h *Harness, link YourAsksLink, _ asksParams) (string, error) {
-		got, err := link.RecordAsks(ctx, proto.YoursRecord{List: true})
+	srv.Handle("asks.ls", do(func(ctx context.Context, h *Harness, link YourAsksLink, p asksParams) (string, error) {
+		got, err := link.RecordAsks(ctx, proto.YoursRecord{List: true, All: p.All})
 		if err != nil {
 			return "", err
 		}
 		if len(got) == 0 {
+			if p.All {
+				return "No open items of the person's.", nil
+			}
 			return "No open items of the person's in this session.", nil
 		}
 		lines := make([]string, 0, len(got))
 		for _, it := range got {
+			if p.All {
+				lines = append(lines, askLine(it)+" · session "+rootOf(it)+" ("+it.Name+", "+it.Workspace+")")
+				continue
+			}
 			lines = append(lines, askLine(it))
 		}
 		return strings.Join(lines, "\n"), nil

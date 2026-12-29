@@ -37,6 +37,8 @@
 import { useState } from "react";
 import { sessionKey } from "../hosts";
 import * as store from "../store";
+import { baseName } from "../artifact/diff";
+import { openFile } from "../editor/open";
 import { openAsker } from "../plans/AskCard";
 import { ItemDiscussion, toItem, useAway } from "../plans/Discussion";
 import { actOn, ago, clock, keyOf, met, saidIn, sessionLabel, stateAt, useYours, workOn, type YourAsk } from "./yourasks";
@@ -220,6 +222,30 @@ export function AskItemView({ host, id, back }: { host: string; id: string; back
       )}
       {it.sources.length > 0 && <p className="yaMeta">sources: {it.sources.join(" · ")}</p>}
       {it.evidence.length > 0 && <p className="yaMeta">evidence: {it.evidence.join(" · ")}</p>}
+      {it.report && (
+        <p className="yaRel">
+          report:{" "}
+          <button type="button" className="yaLink" onClick={() => openFile(host, it.report, { how: "tab" })}>
+            {baseName(it.report)}
+          </button>
+        </p>
+      )}
+      {it.items.map((addr) => {
+        const x = all.find((y) => y.host === host && "ask:" + y.id === addr);
+        return (
+          <p key={addr} className="yaRel">
+            item:{" "}
+            {x ? (
+              <button type="button" className="yaLink" onClick={() => open(x)}>
+                "{x.words}"
+              </button>
+            ) : (
+              addr
+            )}
+            {x && <> · {x.kind} · {x.state}</>}
+          </p>
+        );
+      })}
       {from && (
         <p className="yaRel">
           came from:{" "}

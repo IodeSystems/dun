@@ -1,0 +1,358 @@
+package harness
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/iodesystems/agentkit/llm"
+	"github.com/iodesystems/agentkit/taskgraph"
+	"github.com/iodesystems/std/testwait"
+
+	"github.com/iodesystems/dun/internal/yourasks"
+	"github.com/iodesystems/dun/proto"
+)
+
+// The intake tests (docs/product.md F19, docs/notes/intake.md): a root
+// session under a fake dund whose Your asks is the real store, a list call
+// scripted by its prompt, and spawns and messages recorded.
+
+type memState map[string][]byte
+
+func (m memState) ReadState(name string) ([]byte, error) { return m[name], nil }
+func (m memState) WriteState(name string, b []byte) error {
+	m[name] = append([]byte(nil), b...)
+	return nil
+}
+
+// intakeLink is dund for intake: asks (askLink), Your asks (the real
+// store, recording as the session), spawns and messages.
+type intakeLink struct {
+	askLink
+	store   *yourasks.Store
+	who     yourasks.Who
+	smu     sync.Mutex
+	spawned []PlanSpawnRequest
+}
+
+func (l *intakeLink) RecordAsks(_ context.Context, r proto.YoursRecord) ([]proto.YourAsk, error) {
+	if r.List && r.All {
+		return l.store.OpenAll(l.who.Owner), nil
+	}
+	if r.List {
+		return l.store.OpenOf(l.who), nil
+	}
+	return l.store.Record(l.who, r.Adds, r.Sets)
+}
+
+func (l *intakeLink) SpawnOwner(_ context.Context, req PlanSpawnRequest) (PlanSpawned, error) {
+	l.smu.Lock()
+	defer l.smu.Unlock()
+	l.spawned = append(l.spawned, req)
+	id := "kid" + string(rune('0'+len(l.spawned)))
+	return PlanSpawned{ID: id, Name: id}, nil
+}
+
+func (l *intakeLink) ReportOwner(context.Context, string) (string, error) { return "you", nil }
+
+func (l *intakeLink) spawns() []PlanSpawnRequest {
+	l.smu.Lock()
+	defer l.smu.Unlock()
+	return append([]PlanSpawnRequest(nil), l.spawned...)
+}
+
+// intakeRunner answers the list call with list and each brief's F22 check
+// with brief.
+type intakeRunner struct {
+	mu          sync.Mutex
+	list, brief string
+	briefs      []string
+}
+
+func (r *intakeRunner) ChatStream(_ context.Context, msgs []llm.Message, _ []llm.ToolDef, _ *llm.ChatOpts) (<-chan llm.StreamChunk, error) {
+	in := msgs[len(msgs)-1].Content
+	out := "COMPLETE"
+	switch {
+	case strings.HasPrefix(in, intakeInstruction):
+		out = r.list
+	case strings.HasPrefix(in, completeInstruction):
+		r.mu.Lock()
+		r.briefs = append(r.briefs, in)
+		r.mu.Unlock()
+		out = r.brief
+	}
+	ch := make(chan llm.StreamChunk, 2)
+	ch <- llm.StreamChunk{Content: out}
+	ch <- llm.StreamChunk{Done: true}
+	close(ch)
+	return ch, nil
+}
+
+// The seven obligations: two on existing asks (ya1, another coordinator's;
+// ya2, this one's), five in two new folders.
+const intakeReply = `extend ask:ya1 | Add a totals row to the CSV export | done when: the CSV ends with a totals row
+refine ya2 | The landing page names the beta, not the alpha | done when: the page says beta
+extend ask:ya2 | A sign-up link on the landing page | done when: the link opens the sign-up form
+new /w/site | A pricing page | done when: /pricing shows the three plans
+new /w/site | A status page | done when: /status shows each service's state
+new ~/billing | Invoices in EUR | done when: an invoice for a EUR account is in EUR
+investigate /w/billing | Why refunds doubled in December | done when: a chart`
+
+const intakeNotes = "intake: Weekly sync with ACME\n" +
+	"- ACME wants totals in the CSV\n- the landing page should say beta, and link sign-up\n" +
+	"- we need pricing and status pages\n- invoices in EUR\n- why did refunds double in December?"
+
+// intakeHarness is an interactive root session with ya1 (heard in another
+// root session, coordA) and ya2 (heard in this one) open.
+func intakeHarness(t *testing.T, brief string) (*Harness, *intakeLink, *intakeRunner, func() []string) {
+	t.Helper()
+	link := &intakeLink{askLink: askLink{fakePeers: fakePeers{}}, store: yourasks.Open(memState{})}
+	r := &intakeRunner{list: intakeReply, brief: brief}
+	var mu sync.Mutex
+	told := &[]string{}
+	h, _ := harness(t, func(c *Config) {
+		c.Peers = link
+		c.Client = r
+		c.NonInteractive = false
+		c.NoPlanAdvance = true
+		c.OnNotify = func(s string) { mu.Lock(); *told = append(*told, s); mu.Unlock() }
+	})
+	self := h.SessionID()
+	link.list = []PeerSession{{ID: self, You: true, Workspace: h.Workspace()}, {ID: "coordA", Workspace: "/w/api"}}
+	link.who = yourasks.Who{Owner: "p", Session: self, Workspace: h.Workspace()}
+	q := proto.YourQuote{Text: "x"}
+	if _, err := link.store.Record(yourasks.Who{Owner: "p", Session: "coordA", Workspace: "/w/api"},
+		[]proto.YourAskAdd{{Kind: proto.YoursRequest, Words: "export the report as CSV", Message: q, DoneWhen: "the report downloads as CSV"}}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := link.store.Record(link.who,
+		[]proto.YourAskAdd{{Kind: proto.YoursRequest, Words: "a landing page for the alpha", Message: q, DoneWhen: "the page is live"}}, nil); err != nil {
+		t.Fatal(err)
+	}
+	return h, link, r, func() []string { mu.Lock(); defer mu.Unlock(); return append([]string(nil), *told...) }
+}
+
+// The list: seven lines, their kinds and targets as the call gave them,
+// each owner dun's; one ask on a step; the meeting record.
+func TestIntake_NotesBecomeOneListOfSeven(t *testing.T) {
+	parallel(t)
+	h, link, _, _ := intakeHarness(t, "COMPLETE")
+	c := h.CompleteAsk(context.Background(), intakeNotes)
+	if !c.Held || !strings.HasPrefix(c.Note, "Intake: 7 obligations from Weekly sync with ACME") {
+		t.Fatalf("the turn: %+v", c)
+	}
+	asks := link.got()
+	if len(asks) != 1 || asks[0].Kind != proto.AskApprove {
+		t.Fatalf("one approve ask: %+v", asks)
+	}
+	home, _ := os.UserHomeDir()
+	self := h.SessionID()
+	want := []struct{ kind, target, owner string }{
+		{"extend", "ask:ya1", "coordA"}, {"refine", "ask:ya2", self}, {"extend", "ask:ya2", self},
+		{"new", "/w/site", self}, {"new", "/w/site", self}, {"new", filepath.Join(home, "billing"), self}, {"investigate", "/w/billing", self},
+	}
+	lines := resolveIntake(parseIntakeFile(asks[0].DocText), link.store.OpenAll("p"), self)
+	if len(lines) != len(want) {
+		t.Fatalf("%d lines:\n%s", len(lines), asks[0].DocText)
+	}
+	for i, w := range want {
+		if l := lines[i]; l.Kind != w.kind || l.Target != w.target || l.Owner != w.owner || l.Fix != "" {
+			t.Errorf("line %d: %+v, want %+v", i+1, l, w)
+		}
+	}
+	if lines[6].DoneWhen != proto.ReportDoneWhen {
+		t.Errorf("the investigation's done when: %q", lines[6].DoneWhen)
+	}
+	n := h.currentPlan().Get(asks[0].Step)
+	if n == nil || n.Status != taskgraph.Blocked {
+		t.Fatalf("the list's step: %+v", n)
+	}
+	var meeting *proto.YourAsk
+	for _, it := range link.store.OpenAll("p") {
+		if it.Kind == proto.YoursMeeting {
+			meeting = &it
+		}
+	}
+	if meeting == nil || meeting.Words != "Weekly sync with ACME" || len(meeting.Steps) != 1 || meeting.Steps[0] != asks[0].Step {
+		t.Fatalf("the meeting: %+v", meeting)
+	}
+}
+
+// intakeEditFile moves line 6 from ~/billing to /w/site and line 1 from
+// ya1 to ya2, as the person does in the desk, and sends dun's notice.
+func intakeEditFile(t *testing.T, h *Harness, step string) string {
+	t.Helper()
+	file := h.readIntake().Lists[0].File
+	b, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	home, _ := os.UserHomeDir()
+	s := strings.Replace(string(b), "new "+filepath.Join(home, "billing")+" |", "new /w/site |", 1)
+	s = strings.Replace(s, "1. extend ask:ya1 |", "1. extend ask:ya2 |", 1)
+	if err := os.WriteFile(file, []byte(s), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	c := h.CompleteAsk(context.Background(), "[dun] Proposals step "+step+": artifact "+filepath.Base(file)+" edited by you\n(- before, + now)")
+	if !c.Held {
+		t.Fatalf("the edit's notice ran a turn: %+v", c)
+	}
+	return file
+}
+
+// A line moved to another target is kept: the file keeps it, its owner
+// follows the target, and the list is asked again as it is.
+func TestIntake_AMovedLineIsKept(t *testing.T) {
+	parallel(t)
+	h, link, _, _ := intakeHarness(t, "COMPLETE")
+	h.CompleteAsk(context.Background(), intakeNotes)
+	step := link.got()[0].Step
+	file := intakeEditFile(t, h, step)
+	asks := link.got()
+	if len(asks) != 2 || asks[1].Step != step {
+		t.Fatalf("asked again on the same step: %+v", asks)
+	}
+	self := h.SessionID()
+	b, _ := os.ReadFile(file)
+	for _, s := range []string{asks[1].DocText, string(b)} {
+		if !strings.Contains(s, "6. new /w/site | Invoices in EUR") || !strings.Contains(s, "1. extend ask:ya2 | Add a totals row to the CSV export | done when: the CSV ends with a totals row | owner: this session ("+self+")") {
+			t.Fatalf("the move:\n%s", s)
+		}
+	}
+}
+
+// Approval starts the version approved: the new and investigate lines
+// spawn in their folders with briefs the F22 check completed; the
+// extend and refine lines go to their asks' owners; the meeting groups
+// them; the approval's wake runs no turn.
+func TestIntake_ApprovalStartsTheList(t *testing.T) {
+	parallel(t)
+	h, link, r, told := intakeHarness(t, missingReply)
+	h.CompleteAsk(context.Background(), intakeNotes)
+	step := link.got()[0].Step
+	file := h.readIntake().Lists[0].File
+	// dund's copy of the version shown (plansvc AnswerCopy), then its control.
+	cp := filepath.Join(h.planDir(), "answers", "pa1-r0-"+filepath.Base(file))
+	b, _ := os.ReadFile(file)
+	if err := writePlanFile(cp, string(b)); err != nil {
+		t.Fatal(err)
+	}
+	line := `(asked "Start these 7 obligations from Weekly sync with ACME?"): you approved ` + filepath.Base(file) + ` (the version answered: ` + cp + `).`
+	if _, err := h.PlanAnswered(proto.PlanAnswerCtl{Step: step, Line: line}); err != nil {
+		t.Fatal(err)
+	}
+	testwait.Until(t, "the list started", 0, func() bool { return h.readIntake().Lists[0].State == intakeStarted })
+	wake := `[dun] step ` + step + ` ("Start these 7 obligations from Weekly sync with ACME?") approved by you` + "\nyou approved it."
+	if c := h.CompleteAsk(context.Background(), wake); !c.Held {
+		t.Fatalf("the approval's wake ran a turn: %+v", c)
+	}
+	home, _ := os.UserHomeDir()
+	sp := link.spawns()
+	var folders []string
+	for _, s := range sp {
+		folders = append(folders, s.Folder)
+	}
+	if strings.Join(folders, ",") != "/w/site,/w/site,"+filepath.Join(home, "billing")+",/w/billing" {
+		t.Fatalf("spawned in %v", folders)
+	}
+	if !strings.Contains(sp[0].Brief, "Done when: `go test ./tally/...`") || !strings.Contains(sp[0].Brief, "dunctl asks set ya") {
+		t.Errorf("the brief, completed, with dun's tail:\n%s", sp[0].Brief)
+	}
+	if !strings.Contains(sp[3].Brief, "--report <file>") {
+		t.Errorf("the investigation's brief:\n%s", sp[3].Brief)
+	}
+	r.mu.Lock()
+	nb := len(r.briefs)
+	r.mu.Unlock()
+	if nb != 4 {
+		t.Errorf("%d briefs checked", nb)
+	}
+	if len(link.sent) != 1 || !strings.HasPrefix(link.sent[0], "coordA|") || !strings.Contains(link.sent[0], "extend ask:ya1: Add a totals row") {
+		t.Fatalf("to ya1's owner: %v", link.sent)
+	}
+	all := link.store.List("p")
+	var meeting proto.YourAsk
+	var ya2 proto.YourAsk
+	var made []proto.YourAsk
+	for _, it := range all {
+		switch {
+		case it.Kind == proto.YoursMeeting:
+			meeting = it
+		case it.ID == "ya2":
+			ya2 = it
+		case it.From != "":
+			made = append(made, it)
+		}
+	}
+	if len(made) != 4 || made[3].Kind != proto.YoursInvestigation || made[0].From != meeting.ID || len(made[0].Agents) != 1 {
+		t.Fatalf("the new asks: %+v", made)
+	}
+	if got := strings.Join(meeting.Items, ","); got != "ask:ya1,ask:ya2,ask:"+made[0].ID+",ask:"+made[1].ID+",ask:"+made[2].ID+",ask:"+made[3].ID {
+		t.Fatalf("the meeting's items: %s", got)
+	}
+	if len(ya2.More) != 2 {
+		t.Errorf("this session's own ask refined twice: %+v", ya2.More)
+	}
+	if n := h.currentPlan().Get(step); n == nil || n.Status != taskgraph.Done {
+		t.Errorf("the list's step: %+v", n)
+	}
+	if said := told(); len(said) == 0 || !strings.Contains(said[len(said)-1], "sent to their owners 1 ask:ya1, 2 ask:ya2, 3 ask:ya2") {
+		t.Errorf("the person's line: %v", said)
+	}
+}
+
+// A file changed after the version approved starts nothing: the list is
+// asked again as it is.
+func TestIntake_AChangedFileIsAskedAgain(t *testing.T) {
+	parallel(t)
+	h, link, _, _ := intakeHarness(t, "COMPLETE")
+	h.CompleteAsk(context.Background(), intakeNotes)
+	step := link.got()[0].Step
+	file := h.readIntake().Lists[0].File
+	cp := filepath.Join(h.planDir(), "answers", "pa1-r0-"+filepath.Base(file))
+	b, _ := os.ReadFile(file)
+	_ = writePlanFile(cp, string(b))
+	_ = os.WriteFile(file, []byte(strings.Replace(string(b), "7. ", "7. x", 1)), 0o644)
+	if _, err := h.PlanAnswered(proto.PlanAnswerCtl{Step: step, Line: `(asked "…"): you approved x.md (the version answered: ` + cp + `).`}); err != nil {
+		t.Fatal(err)
+	}
+	testwait.Until(t, "asked again", 0, func() bool { return len(link.got()) == 2 })
+	if st := h.readIntake().Lists[0].State; st != intakeAsked || len(link.spawns()) != 0 {
+		t.Fatalf("state %s, %d spawns", st, len(link.spawns()))
+	}
+}
+
+// An investigation closes on its report: a file that exists and is not
+// empty, put on the item.
+func TestIntake_AnInvestigationClosesOnItsReport(t *testing.T) {
+	parallel(t)
+	h, link, _, _ := intakeHarness(t, "COMPLETE")
+	got, err := link.store.Record(link.who, []proto.YourAskAdd{{Kind: proto.YoursInvestigation, Words: "why refunds doubled", Message: proto.YourQuote{Text: "x"}}}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := got[0].ID
+	if _, err := link.store.Record(link.who, nil, []proto.YourAskSet{{ID: id, State: proto.YoursDone, Resolution: "a batch job ran twice"}}); err == nil {
+		t.Fatal("done with no report")
+	}
+	if _, err := h.reportFile("report.md"); err == nil {
+		t.Fatal("a report that is not there")
+	}
+	if err := os.WriteFile(filepath.Join(h.Workspace(), "report.md"), []byte("# Refunds\n\nThe batch job ran twice.\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	rep, err := h.reportFile("report.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	done, err := link.store.Record(link.who, nil, []proto.YourAskSet{{ID: id, State: proto.YoursDone, Resolution: "a batch job ran twice", Report: rep}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if it := done[0]; it.State != proto.YoursDone || it.Report != rep || it.DoneWhen != proto.ReportDoneWhen || len(it.Evidence) != 1 {
+		t.Fatalf("the investigation: %+v", it)
+	}
+}

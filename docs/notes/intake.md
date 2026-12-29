@@ -1,0 +1,53 @@
+# Intake (F19)
+
+source: Carl 2026-12-29 ("go to a meeting and throw 7 new obligations across existing and new
+projects"), docs/product.md F19. Graph: docs/graphs/intake.yaml. Code: internal/harness/intake.go.
+
+- **The person says so.** A message to a root session whose first word is `intake` (`Intake:
+  weekly sync with ACME`, then the notes) is intake. No model call decides it: a guess that
+  splits one ask into seven is the costlier miss. The F22 check does not run on it.
+- **One side call, kind `intake`** (`rewriteOnce`, the side runner, tier medium). It gets the
+  notes, the person's open asks across every session (`dunctl asks ls --all`, Your asks not
+  archived: reading is open) and the folders of the person's sessions. Its reply is one line
+  per obligation, `<kind> <target> | <title> | done when: <check>`, or `NONE`.
+- **Kinds:** `extend <ask>`, `refine <ask>`, `new <folder>`, `investigate <folder>`. An
+  investigation's done when is fixed: "the report is in front of the person".
+- **The owner is dun's:** an ask's owner is its root session (its chain's last, else its
+  session); a new or investigate line's is this coordinator, which spawns it. A line that
+  cannot start (no such open ask, a relative folder, no done when) says `fix: <why>`.
+- **The list is one item:** `<session dir>/intake-<n>.md`, numbered lines, then the notes. A
+  step of the coordinator's plan, `[!]` blocked by you, an approve ask with `doc:` the file
+  (docs/sessions.md "Asks on plan steps"), and the step's raw artifact (`artifact:`), which the
+  desk edits in place.
+- **One pass:** the person edits the file: a line's words, its target (a move) or deletes it (a
+  drop). dund's Live tells the owner of the edit; dun reads the file again, sets each owner,
+  writes it back and asks again on the same step, so the card shows it. A notice of an edit
+  after the answer asks nothing.
+- **The approval is dund's control, never a message.** An approve ask's answer from a process
+  inside a session is refused, as a proposal's is (dund `PlanAnswerFrom`). The control's line
+  names dund's copy of the version shown (`answers/<ask>-r0-<file>`). dun runs that copy. A
+  file that differs from it (an edit not yet asked again) starts nothing: the list is asked
+  again. The approval's wake and the edit's notice run no model turn.
+- **On approval**, off the control, one line at a time, each line's state written before and
+  after its act (`<plan dir>/intake.json`, the one record of it):
+  - `new`, `investigate`: a Your asks record (request or investigation, `from` the meeting);
+    the brief (title, done when, folder, the notes) through the F22 check: MISSING runs the
+    rewrite, BLOCKING takes the recommendation as an assumption, nothing holds or is refused
+    (the approval was the person's judgment); a child spawns in the folder (the one spawn
+    request); its agent goes on the record.
+  - `extend`, `refine` on another root's ask: `dunctl msg` to that root with the delta (one
+    dot: no edit of its plan). On this coordinator's own ask: recorded as a refinement of it
+    (`refines`) and this session is woken with the delta.
+- **The meeting** is one Your asks record, kind `meeting`, made with the list: its words the
+  `intake` line, its step the list's, its `items` the address of each line's ask once started.
+  Its new asks are `from` it, so the desk shows them under it.
+- **Restart:** an approved list goes on at the session's next turn. A line found `starting`
+  is not done again: it is marked `unknown`, for the person to check.
+- **Investigate closes on a report:** `dunctl asks set <id> --state done --report <file>`. dun
+  checks the file exists and is not empty; the store puts it on the item (`report`, and its
+  evidence), which Your asks shows and opens. An investigation set done with no report is
+  refused.
+
+Gaps: the card follows an edit only by dund's notice of it (a lost notice: the approval asks
+again); a spoken note is the client's dictation; the meeting's own done is the person's accept;
+a list resumes only when the session runs a turn.

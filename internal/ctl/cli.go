@@ -492,6 +492,7 @@ var Verbs = []Verb{
 			{Name: "progress", Type: "string", Desc: "what of its done when is met so far, while it is not (\"merged, not yet deployed\")", Show: `"<so far>"`},
 			{Name: "evidence", Type: "array", Flag: "evidence", Repeat: true, Desc: "what shows its done when met: a commit on dev, a CI run, a deploy check; once per piece", Show: "<sha|url|check>"},
 			{Name: "done_when", Type: "string", Desc: "a sharper done when, from the person's words (not one they set themselves)", Show: `"<condition>"`},
+			{Name: "report", Type: "string", Desc: "an investigation's report, a file: required to set one done; dun puts it on the item, in front of the person", Show: "<file>"},
 		},
 		Example: `dunctl asks set ya3 --state answered --resolution "the config watcher restarted the engine a second time" --source internal/dund/configwatch.go`},
 	{Group: "asks", Name: "suggest", Method: "asks.suggest", Help: "In a discussion of one of the person's asks: suggest a change to it, its --words, its condensed answer (--resolution) or its --done-when, with --why. " +
@@ -504,7 +505,9 @@ var Verbs = []Verb{
 			{Name: "why", Type: "string", Desc: "why, in a line: what the person said, what you found", Show: `"<why>"`},
 		},
 		Example: `dunctl asks suggest ya3 --done-when "merged to dev and deployed on hz" --why "they said hz, not prod"`},
-	{Group: "asks", Name: "ls", Default: true, Method: "asks.ls", Help: "List the person's open items of this session: id, kind, state, their words, the resolution. Also: dunctl asks."},
+	{Group: "asks", Name: "ls", Default: true, Method: "asks.ls", Help: "List the person's open items of this session: id, kind, state, their words, the resolution. Also: dunctl asks. " +
+		"--all: every session's open items, each with its session and folder (reading is open; you change only your own).",
+		Params: Schema{{Name: "all", Type: "boolean", Desc: "every session's open items, not this session's alone", Show: ""}}},
 	{Name: "mode", Method: "mode", Help: "Say which mode you are in: research, thesis (shaping the plan), grilling (testing it) or execute. " +
 		"Switch when what you are doing changes; the person sees it and can switch it too. A hint: it hides nothing and changes nothing you may do. " +
 		"Bare, the mode now and the others. Only a task-driver session has modes.",

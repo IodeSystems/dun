@@ -1,0 +1,194 @@
+name: intake
+kind: structure
+title: "Intake (F19): a meeting's notes become one list of obligations"
+summary: >-
+  Today (current): a person's message is one ask; F22's check runs on a
+  root session's first; an approve ask's answer is refused from inside a
+  session only when it is a proposal; Your asks holds questions and
+  requests, each session's own. The change (added): a root session's
+  message whose first word is intake gets one side call that lists its
+  obligations (extend or refine an open ask of any session, new or
+  investigate in a folder), each owner set by dun; the list is one
+  approve ask on a step, its doc the step's raw artifact, edited in place
+  and asked again; dund's plan-answer control, never a message, starts
+  the copy of the version shown, one line at a time, each line's state
+  recorded: new and investigate lines spawn children with briefs the F22
+  check completes without a hold, extend and refine go to the ask's owner;
+  a meeting record in Your asks has each item's address; an investigation
+  is done only with its report.
+
+nodes:
+  # ---- the engine
+  - id: turn
+    kind: service
+    status: changed
+    group: "The engine"
+    title: "CompleteAsk: the hook before a turn"
+    summary: "Intake looks first: an intake message lists its obligations and holds the turn; dun's notice of an edit of a list asks again; the approval's wake is held. Else F22 as before."
+    source:
+      - {file: internal/harness/completeask.go, symbol: CompleteAsk}
+      - {file: internal/harness/completeask.go, text: "h.intakeTurn(ctx, text)"}
+    artifacts:
+      - {type: doc, target: "docs/product.md#core-flows", title: "docs/product.md F19",
+         relevance: "the person gives notes; the coordinator answers with one list", implies: "the person says so: the first word is intake"}
+  - id: intakeList
+    kind: service
+    status: added
+    group: "The engine"
+    title: "intakeList: the list call, the file, the meeting, the ask"
+    summary: "One side call (kind intake, rewriteOnce) with the notes, every session's open asks and the folders; lines parsed, owners set (resolveIntake); intake-<n>.md written; a meeting record; a [!] step whose approve ask's doc is the file, the step's raw artifact."
+    source:
+      - {file: internal/harness/intake.go, symbol: intakeList}
+      - {file: internal/harness/intake.go, symbol: intakeInstruction}
+      - {file: internal/harness/intake.go, symbol: resolveIntake}
+      - {file: internal/harness/intake.go, symbol: intakeBlock}
+    artifacts:
+      - {type: doc, target: "docs/notes/intake.md", title: "Intake (F19)",
+         relevance: "the design", implies: "one list, the existing ask shape, no new UI kind"}
+  - id: intakeEdited
+    kind: service
+    status: added
+    group: "The engine"
+    title: "intakeEdited: the person's edit, asked again"
+    summary: "dund's notice of the raw artifact's edit: the file read, owners set again, written back, asked again on the same step (dund keeps one ask per step). Nothing after the answer."
+    source:
+      - {file: internal/harness/intake.go, symbol: intakeEdited}
+      - {file: internal/harness/intake.go, symbol: intakeNotices}
+    artifacts:
+      - {type: doc, target: "docs/plan-format.md#watches-and-artifacts", title: "Raw artifacts",
+         relevance: "the person edits a raw artifact in the desk; the owner is told", implies: "the in-place fix needs no new desk surface"}
+  - id: intakeAnswered
+    kind: service
+    status: added
+    group: "The engine"
+    title: "intakeAnswered: the control's approval"
+    summary: "PlanAnswered on a list's step: approved with dund's copy of the version shown (the version answered: …), or rejected (the step dropped). The lines start off the control."
+    source:
+      - {file: internal/harness/intake.go, symbol: intakeAnswered}
+      - {file: internal/harness/planask.go, text: "h.intakeAnswered(c)"}
+    artifacts:
+      - {type: decision, target: "docs/decisions.md#intake-the-person-says-so-the-approval-runs-what-they-saw-carl-2026-12-29", title: "Intake: the approval runs what they saw",
+         relevance: "only the control starts work", implies: "a message that looks like an approval starts nothing"}
+  - id: intakeStart
+    kind: service
+    status: added
+    group: "The engine"
+    title: "intakeStart: one line at a time"
+    summary: "The copy approved, compared with the file (changed: asked again). Each line's state in intake.json before and after its act; a line found starting after a restart is marked unknown. The meeting's items; the step done; one line to the person."
+    source:
+      - {file: internal/harness/intake.go, symbol: intakeStart}
+      - {file: internal/harness/intake.go, symbol: intakeAct}
+      - {file: internal/harness/intake.go, symbol: intakeResume}
+    artifacts:
+      - {type: doc, target: "docs/sessions.md#intake", title: "docs/sessions.md: Intake",
+         relevance: "what each kind does on approval", implies: "one dot: another root gets a message, this one a refinement"}
+  - id: completeBrief
+    kind: service
+    status: added
+    group: "The engine"
+    title: "completeBrief: F22 on an approved brief, no hold"
+    summary: "checkComplete, the one completeness call: MISSING runs the rewrite; BLOCKING takes the recommendation as an assumption; never refuses."
+    source:
+      - {file: internal/harness/intake.go, symbol: completeBrief}
+      - {file: internal/harness/completeask.go, symbol: checkComplete}
+    artifacts:
+      - {type: doc, target: "docs/sessions.md#a-complete-ask", title: "docs/sessions.md: A complete ask",
+         relevance: "the same check", implies: "the approval was the person's judgment: nothing waits on them"}
+  - id: msg
+    kind: service
+    status: current
+    group: "The engine"
+    title: "sendMsg: the one message verb"
+    summary: "An extend or refine on another root's ask goes to that root with the delta."
+    source:
+      - {file: internal/harness/msg.go, symbol: sendMsg}
+    artifacts:
+      - {type: doc, target: "docs/notes/coordinators-and-asks.md#the-governing-rule-one-dot", title: "One dot",
+         relevance: "message anywhere; change your own", implies: "no edit of another root's plan"}
+  - id: report
+    kind: service
+    status: added
+    group: "The engine"
+    title: "asks set --report: an investigation's report"
+    summary: "The file must exist and not be empty; its path goes on the item."
+    source:
+      - {file: internal/harness/intake.go, symbol: reportFile}
+      - {file: internal/ctl/cli.go, text: "{Name: \"report\", Type: \"string\""}
+    artifacts:
+      - {type: doc, target: "docs/asks.md#a-meeting-and-an-investigation-carl-2026-12-29-f19", title: "A meeting, and an investigation",
+         relevance: "the report is in front of the person", implies: "done needs the report"}
+  # ---- dund
+  - id: answerFrom
+    kind: service
+    status: changed
+    group: "dund"
+    title: "PlanAnswerFrom: approvals are the person's"
+    summary: "An answer to a proposal or an approve ask from a process inside a session is refused."
+    source:
+      - {file: internal/dund/planasks.go, symbol: PlanAnswerFrom}
+    artifacts:
+      - {type: doc, target: "docs/sessions.md#asks-on-plan-steps", title: "docs/sessions.md: Asks on plan steps",
+         relevance: "who may answer", implies: "the list's approval cannot be forged by an engine"}
+  - id: askRoots
+    kind: service
+    status: changed
+    group: "dund"
+    title: "askRoots: where an ask's files may be"
+    summary: "The folder, the plan dir, and now the session directory, where the list's file is."
+    source:
+      - {file: internal/dund/planasks.go, symbol: askRoots}
+      - {file: internal/harness/planask.go, symbol: planAskRoots}
+    artifacts:
+      - {type: doc, target: "docs/sessions.md#asks-on-plan-steps", title: "docs/sessions.md: Asks on plan steps",
+         relevance: "an ask's doc is checked against the roots", implies: "the raw artifact can be the doc"}
+  - id: yours
+    kind: store
+    status: changed
+    group: "dund"
+    title: "Your asks: meeting, investigation, every session's"
+    summary: "Kinds meeting (items, fixed done when) and investigation (report, fixed done when); OpenAll, read by asks ls --all."
+    source:
+      - {file: internal/yourasks/yourasks.go, symbol: OpenAll}
+      - {file: internal/dund/yourasks.go, text: "s.yours.OpenAll(from.owner)"}
+      - {file: proto/yourasks.go, text: "YoursMeeting = \"meeting\""}
+    artifacts:
+      - {type: doc, target: "docs/asks.md#your-questions-and-requests-the-other-direction-carl-2026-12-18", title: "Your asks",
+         relevance: "the flat list of asks", implies: "a meeting groups its items by from and by address"}
+  - id: spawn
+    kind: service
+    status: current
+    group: "dund"
+    title: "The one spawn request"
+    summary: "A new or investigate line's child: Brief and Folder, SpawnedBy this coordinator."
+    source:
+      - {file: internal/harness/planspawn.go, symbol: PlanSpawnRequest}
+    artifacts:
+      - {type: doc, target: "docs/sessions.md#sub-agents-are-sessions", title: "Sub-agents are sessions",
+         relevance: "a child is a session", implies: "no new op"}
+  # ---- desk
+  - id: deskItem
+    kind: component
+    status: changed
+    group: "Desk"
+    title: "Your asks: one item"
+    summary: "A meeting lists its items (item: words · kind · state); an investigation's report opens as a tab."
+    source:
+      - {file: desk/src/yourasks/AskItemView.tsx, text: "it.items.map((addr) => {"}
+      - {file: desk/src/yourasks/yourasks.ts, symbol: YKind}
+    artifacts:
+      - {type: doc, target: "docs/product.md#tenets", title: "Less is more on screen",
+         relevance: "plain lines, no chips", implies: "items are text lines with links"}
+
+edges:
+  - {from: turn, to: intakeList, kind: calls, status: added}
+  - {from: turn, to: intakeEdited, kind: calls, status: added}
+  - {from: intakeList, to: yours, kind: uses, status: added}
+  - {from: intakeList, to: askRoots, kind: uses, status: added}
+  - {from: answerFrom, to: intakeAnswered, kind: calls, status: added}
+  - {from: intakeAnswered, to: intakeStart, kind: calls, status: added}
+  - {from: intakeStart, to: completeBrief, kind: calls, status: added}
+  - {from: intakeStart, to: spawn, kind: calls, status: added}
+  - {from: intakeStart, to: msg, kind: calls, status: added}
+  - {from: intakeStart, to: yours, kind: uses, status: added}
+  - {from: report, to: yours, kind: uses, status: added}
+  - {from: deskItem, to: yours, kind: reads, status: added}

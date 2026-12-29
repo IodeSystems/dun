@@ -233,4 +233,15 @@ func TestPlanAnswer_OnlyThePerson(t *testing.T) {
 	if st := status(other); st != proto.ProposalUnknown {
 		t.Fatalf("another session is told: %s", st)
 	}
+	// An approve ask with a doc (an intake list, docs/notes/intake.md) is an
+	// approval too: refused from inside a session.
+	doc := filepath.Join(ws, "list.md")
+	if err := os.WriteFile(doc, []byte("1. new /w/site | a page | done when: it renders\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	writePlan(t, ws, a1, "blocked")
+	lid := askOn(t, svc, from, proto.StepAsk{Step: "1", Kind: proto.AskApprove, Question: "Start these?", Doc: doc})
+	if _, err := svc.PlanAnswerFrom(alice, 100, proto.PlanAnswer{ID: lid, Approve: &yes}); !errors.Is(err, errInSession) {
+		t.Fatalf("an approve ask answered from inside a session: %v", err)
+	}
 }

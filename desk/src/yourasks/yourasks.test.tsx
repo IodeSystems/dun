@@ -245,6 +245,17 @@ describe("one item", () => {
     await flush();
     expect(posts.map((p) => p.body)).toEqual([{ op: "drop", item: "ya2", note: "" }]);
   });
+  it("a meeting lists its items; an investigation's report opens (docs/notes/intake.md)", async () => {
+    const meeting = row("ya9", { kind: "meeting", words: "Weekly sync with ACME", state: "working", done_when: "each of its items is accepted or dropped", items: ["ask:ya3", "ask:ya10"] });
+    const inv = row("ya10", { kind: "investigation", words: "Why refunds doubled in December", state: "done", from: "ya9", done_when: "the report is in front of the person", report: "/w/billing/refunds.md", resolution: "a batch job ran twice", evidence: ["the report: /w/billing/refunds.md"] });
+    setYoursForTest("hz", [meeting, inv, desk]);
+    act(() => root.render(<PlansWin view={{ host: "hz", yourAsk: "ya9" }} />));
+    expect(host.textContent).toContain('item: "the composer plan button has a bad sheet" · request · working');
+    expect(host.textContent).toContain('item: "Why refunds doubled in December" · investigation · done');
+    expect(metaOf(toYourAsk("hz", inv)!, NOW, [toYourAsk("hz", meeting)!])).toContain("from the meeting above");
+    act(() => root.render(<PlansWin view={{ host: "hz", yourAsk: "ya10" }} />));
+    expect(button("refunds.md")).toBeDefined();
+  });
   it("an archived item reopens", async () => {
     act(() => root.render(<PlansWin view={{ host: "hz", yourAsk: "ya6" }} />));
     expect(button("Accept")).toBeUndefined();

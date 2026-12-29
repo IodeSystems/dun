@@ -120,11 +120,11 @@ func agentState(kind, st string) (string, error) {
 		return st, nil
 	case proto.YoursAnswered:
 		if kind != proto.YoursQuestion {
-			return "", errors.New("a request is done, not answered: --state done")
+			return "", fmt.Errorf("a %s is done, not answered: --state done", kind)
 		}
 		return st, nil
 	case proto.YoursDone:
-		if kind != proto.YoursRequest {
+		if kind == proto.YoursQuestion {
 			return "", errors.New("a question is answered, not done: --state answered")
 		}
 		return st, nil
@@ -270,7 +270,7 @@ func (s *Store) record(w Who, r recording) ([]proto.YourAsk, error) {
 			continue
 		}
 		kind := strings.ToLower(strings.TrimSpace(a.Kind))
-		if kind != proto.YoursQuestion && kind != proto.YoursRequest {
+		if !slices.Contains([]string{proto.YoursQuestion, proto.YoursRequest, proto.YoursInvestigation, proto.YoursMeeting}, kind) {
 			return nil, fmt.Errorf("ask %d: its kind, question or request", n)
 		}
 		from := strings.TrimSpace(a.From)
@@ -286,8 +286,15 @@ func (s *Store) record(w Who, r recording) ([]proto.YourAsk, error) {
 			}
 		}
 		dw := strings.TrimSpace(a.DoneWhen)
-		if kind == proto.YoursQuestion && dw == "" {
-			dw = proto.QuestionDoneWhen
+		switch kind { // fixed done whens (docs/notes/intake.md)
+		case proto.YoursQuestion:
+			if dw == "" {
+				dw = proto.QuestionDoneWhen
+			}
+		case proto.YoursInvestigation:
+			dw = proto.ReportDoneWhen
+		case proto.YoursMeeting:
+			dw = proto.MeetingDoneWhen
 		}
 		if dw == "" {
 			return nil, fmt.Errorf("ask %d: a request's done when: what makes it done, checkable (\"merged to dev and deployed on prod\"), from the person's words or the project's asks.done_when", n)
@@ -330,7 +337,20 @@ func (s *Store) record(w Who, r recording) ([]proto.YourAsk, error) {
 			it.DoneWhen, it.DoneWhenBy = dw, proto.YoursByAgent
 			what = append(what, "done when: "+dw)
 		}
+		if rep := strings.TrimSpace(c.Report); rep != "" && rep != it.Report {
+			if it.Kind != proto.YoursInvestigation {
+				return nil, fmt.Errorf("item %s: a report is an investigation's; this is a %s", it.ID, it.Kind)
+			}
+			it.Report = rep
+			what = append(what, "report: "+rep)
+		}
+		if st == proto.YoursDone && it.Kind == proto.YoursInvestigation && it.Report == "" {
+			return nil, fmt.Errorf("item %s: an investigation is done when its report is in front of the person: --report <file>", it.ID)
+		}
 		evidence := union(it.Evidence, c.Evidence)
+		if st == proto.YoursDone && it.Kind == proto.YoursInvestigation && len(evidence) == 0 {
+			evidence = []string{"the report: " + it.Report}
+		}
 		if st == proto.YoursDone && len(evidence) == 0 {
 			return nil, fmt.Errorf("item %s: done is its done when met (%s): give the --evidence that shows it (the commit on dev, the CI run, the deploy check); until it is met, keep it working with --progress \"<what is met so far>\"", it.ID, it.DoneWhen)
 		}
@@ -348,6 +368,13 @@ func (s *Store) record(w Who, r recording) ([]proto.YourAsk, error) {
 		if res != "" && res != it.Resolution {
 			it.Resolution = res
 			what = append(what, "resolution: "+res)
+		}
+		if len(c.Items) > 0 && it.Kind != proto.YoursMeeting {
+			return nil, fmt.Errorf("item %s: items are a meeting's; this is a %s", it.ID, it.Kind)
+		}
+		if items := union(it.Items, c.Items); len(items) != len(it.Items) {
+			it.Items = items
+			what = append(what, "items: "+strings.Join(c.Items, ", "))
 		}
 		it.Sources, it.Steps, it.Agents = union(it.Sources, c.Sources), union(it.Steps, c.Steps), union(it.Agents, c.Agents)
 		if st != it.State || len(what) > 0 {
@@ -411,6 +438,21 @@ func (s *Store) OpenOf(w Who) []proto.YourAsk {
 	var out []proto.YourAsk
 	for i := range s.items {
 		if it := &s.items[i]; it.Archived == nil && related(it, w) {
+			out = append(out, clone(*it))
+		}
+	}
+	return out
+}
+
+// OpenAll is owner's open items, every session's, oldest first: what
+// intake searches for its targets (docs/notes/intake.md). Reading is open
+// (one dot); changing stays related's.
+func (s *Store) OpenAll(owner string) []proto.YourAsk {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var out []proto.YourAsk
+	for i := range s.items {
+		if it := &s.items[i]; it.Archived == nil && it.Owner == owner {
 			out = append(out, clone(*it))
 		}
 	}

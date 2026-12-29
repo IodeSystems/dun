@@ -107,6 +107,10 @@ type controlState struct {
 	// rewriteMu makes the ask-rewrite record's read and write one step
 	// (completeask.go): the turn and the plan-answer control race.
 	rewriteMu sync.Mutex
+	// intakeMu makes the intake record's read and write one step
+	// (intake.go); intakeRunning are the lists being carried out now.
+	intakeMu      sync.Mutex
+	intakeRunning map[int]bool
 	// critics are the critics reviewing a step's change, by the critic's
 	// session id (critic.go).
 	critics   map[string]*criticRun

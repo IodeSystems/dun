@@ -14721,3 +14721,31 @@ This replaces the accept card of "A complete ask and a step's critic".
   the work: asked alone, with options and a recommendation, on the ask
   card as built. At most one per ask.
 
+## Intake: the person says so; the approval runs what they saw (Carl 2026-12-29)
+
+F19: meeting notes become one list of obligations, fixed in one pass and
+approved. Decided (docs/notes/intake.md; an architecture review before the
+build found the approval forgeable and the file racing the card):
+
+- **The person says so:** the message's first word is `intake`. A model's
+  guess that splits one ask into seven costs more than the word.
+- **One list, the existing ask shape:** an approve ask on a step, its doc
+  the file, the file the step's raw artifact. No new UI kind; the desk's
+  raw edit is the in-place fix, and an edit is asked again.
+- **The approval runs dund's copy of the version shown**, never the live
+  file: a file changed since is asked again and nothing starts. An
+  approve ask's answer from inside a session is refused, as a
+  proposal's: approvals are the person's.
+- **Only the control starts work.** The wake runs no turn; a message
+  that looks like an approval starts nothing.
+- **One record of each line's state** (`intake.json`), written before and
+  after its act; a line found mid-act after a restart is the person's to
+  check, not done twice.
+- **One dot:** another coordinator's ask gets a message with the delta;
+  this coordinator's own ask gets a refinement. No other root's plan is
+  edited.
+- **The F22 check completes each new brief and never holds it:** the
+  approval was the person's judgment.
+- **Two kinds of item:** `meeting` (its items' addresses) and
+  `investigation` (done only with a report on it).
+

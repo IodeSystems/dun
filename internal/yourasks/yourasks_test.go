@@ -367,3 +367,37 @@ func TestDoneWhen(t *testing.T) {
 		t.Fatal("the agent accepted")
 	}
 }
+
+// Intake's kinds (docs/notes/intake.md): a meeting's items and done when,
+// an investigation's report and done when, and every session's open items.
+func TestIntakeKinds(t *testing.T) {
+	s := Open(memState{})
+	clock(s)
+	w := main1()
+	got := mustRecord(t, s, w, []proto.YourAskAdd{
+		{Kind: proto.YoursMeeting, Words: "weekly sync", Message: msg},
+		{Kind: proto.YoursInvestigation, Words: "why refunds doubled", Message: msg, From: "#1", DoneWhen: "a chart"},
+	}, nil)
+	m, inv := got[0], got[1]
+	if m.DoneWhen != proto.MeetingDoneWhen || inv.DoneWhen != proto.ReportDoneWhen || inv.From != m.ID {
+		t.Fatalf("done whens and link: %+v %+v", m, inv)
+	}
+	if _, err := s.Record(w, nil, []proto.YourAskSet{{ID: inv.ID, Items: []string{"ask:ya9"}}}); err == nil {
+		t.Error("items on an investigation")
+	}
+	if _, err := s.Record(w, nil, []proto.YourAskSet{{ID: m.ID, Report: "/r.md"}}); err == nil {
+		t.Error("a report on a meeting")
+	}
+	if _, err := s.Record(w, nil, []proto.YourAskSet{{ID: inv.ID, State: proto.YoursDone, Resolution: "twice", Evidence: []string{"x"}}}); err == nil {
+		t.Error("an investigation done with no report")
+	}
+	m = mustRecord(t, s, w, nil, []proto.YourAskSet{{ID: m.ID, State: proto.YoursWorking, Items: []string{"ask:ya7", "ask:" + inv.ID}}})[0]
+	if strings.Join(m.Items, ",") != "ask:ya7,ask:"+inv.ID {
+		t.Fatalf("items: %v", m.Items)
+	}
+	other := Who{Owner: "carl", Session: "s2"}
+	mustRecord(t, s, other, []proto.YourAskAdd{{Kind: proto.YoursQuestion, Words: "why?", Message: msg}}, nil)
+	if n := len(s.OpenAll("carl")); n != 3 || len(s.OpenOf(w)) != 2 {
+		t.Fatalf("every session's open items: %d", n)
+	}
+}

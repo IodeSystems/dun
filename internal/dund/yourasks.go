@@ -54,6 +54,9 @@ func (s *Service) yoursRecord(from *session, r *proto.YoursRecord) ([]proto.Your
 		return nil, errors.New("your_asks: no record")
 	}
 	w := s.yoursWho(from, r.Agent)
+	if r.List && r.All { // every session's: reading is open (one dot)
+		return s.yoursShown(from.owner, s.yours.OpenAll(from.owner)), nil
+	}
 	if r.List {
 		return s.yoursShown(from.owner, s.yours.OpenOf(w)), nil
 	}

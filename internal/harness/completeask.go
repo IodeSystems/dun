@@ -251,6 +251,11 @@ type Completed struct {
 // CompleteAsk is the engine's hook before a person's message runs (cmd/dun
 // turn). Best-effort: any failure runs the turn on text.
 func (h *Harness) CompleteAsk(ctx context.Context, text string) Completed {
+	// Intake first (intake.go, F19): a meeting's notes are a list, not one
+	// ask, and the list's notices run no turn.
+	if c, ok := h.intakeTurn(ctx, text); ok {
+		return c
+	}
 	// The record's read and write are one step against askRewriteAnswered:
 	// dund's plan-answer runs off the input reader, so its wake can reach
 	// the turn before the control's record does, or after.

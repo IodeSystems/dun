@@ -18,7 +18,7 @@ import (
 // terminal, neither inside a session.
 
 // errInSession is an answer to a proposal from inside a session.
-var errInSession = errors.New("a proposal is answered by the person (the desk, an ACP client, the TUI), not from inside a session")
+var errInSession = errors.New("an approval is the person's (the desk, an ACP client, the TUI), not from inside a session")
 
 // sessionEnvKeys mark a process run for a session.
 var sessionEnvKeys = [][]byte{[]byte("DUN_SESSION_TOKEN="), []byte("DUN_CTL=")}

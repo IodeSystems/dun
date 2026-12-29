@@ -48,7 +48,9 @@ type PlanAskLink interface {
 
 // planAskRoots are where an ask's files may be: the session's folder and
 // its plan dir. The gateway serves the images from these only.
-func (h *Harness) planAskRoots() []string { return plansvc.AskRoots(h.cfg.Workspace, h.planDir()) }
+func (h *Harness) planAskRoots() []string {
+	return plansvc.AskRoots(h.cfg.Workspace, h.planDir(), h.sessionDir())
+}
 
 // PlanAnswered is dund's control plan-answer: the person answered the
 // ask on c.Step. The answer goes into the step's body as dun's paragraph
@@ -71,6 +73,7 @@ func (h *Harness) PlanAnswered(c proto.PlanAnswerCtl) (string, error) {
 	}
 	h.settlePlan()
 	h.askRewriteAnswered(id, line)         // the rewrite of the person's ask: the brief work starts on (completeask.go)
+	h.intakeAnswered(c)                    // a meeting's list: approved, its lines start (intake.go)
 	h.endDiscussions(id, answeredWords(c)) // its discussion reports and ends (discuss.go)
 	if unblocked {
 		return "plan-answer: step " + id + " answered and unblocked", nil

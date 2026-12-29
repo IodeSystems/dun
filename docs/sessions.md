@@ -1930,6 +1930,51 @@ neither form passes the words through. Off: nudge `complete-ask`
   the ask to dund)
   (docs/notes/complete-ask-and-critic.md "Latency").
 
+## Intake
+
+(Carl 2026-12-29, docs/product.md F19; `internal/harness/intake.go`;
+docs/notes/intake.md.) A message to a root session (the gate of "A complete
+ask", but any message, not only the first) whose first word is `intake` is
+a meeting's notes. The rest of its first line names the meeting.
+
+- **The list call**, kind `intake` (`side_calls.intake`, tier medium):
+  `rewriteOnce` with `intakeInstruction`, the person's open asks
+  (`dunctl asks ls --all`), the folders of their sessions, and the notes.
+  One line an obligation: `<kind> <target> | <title> | done when: <check>`;
+  kinds `extend`, `refine` (an open ask's id), `new`, `investigate` (a
+  folder). dun sets each owner (an ask's root session; this session for
+  a folder) and marks a line that cannot start `fix: <why>`. No model turn
+  runs; the person sees "Intake: N obligations from <meeting>, listed for
+  you to fix and approve (<file>)". A failed call runs the turn on the
+  notes as typed.
+- **The list** is `<session dir>/intake-<n>.md` and a step, `Intake:
+  <meeting>`, `[!]` blocked by you: an approve ask (`doc:` the file) and
+  the step's raw artifact (`artifact:`). dund's ask roots include the
+  session directory. A Your asks `meeting` record is made with it.
+- **An edit** of the file in the desk (Live's raw edit) reaches the engine
+  as dund's notice "artifact intake-<n>.md edited by you": dun reads the
+  file, sets each owner again, writes it back and asks again on the step.
+  No model turn.
+- **The approval** is the plan-answer control, never the wake (the wake
+  runs no turn). An approve ask's answer from inside a session is refused,
+  as a proposal's is. dun runs dund's copy of the version shown (the
+  control's "the version answered: …"); a file that differs from it is
+  asked again and nothing starts. The lines run off the control, one at a
+  time, each line's state in `<plan dir>/intake.json` before and after
+  its act: new and investigate lines become Your asks records `from` the
+  meeting and children spawned in their folders (`PlanSpawnRequest` with
+  `Brief` and `Folder`), the brief through the F22 check with no hold or
+  refusal (MISSING: the rewrite; BLOCKING: the recommendation, written as
+  an assumption); extend and refine go to the ask's root by `dunctl msg`,
+  or, on this session's own ask, are recorded as its refinement and wake
+  it. The meeting gets each address; the step is done; the person sees
+  one line: started, sent, not started and why.
+- **Reject** drops the step; nothing starts.
+- **Restart:** an approved list goes on at the session's next turn; a line
+  found `starting` is marked `unknown` for the person, not done again.
+- **Cost:** one side call per list, one F22 call per new or investigate
+  line.
+
 ## Spawned plan owners
 
 (Carl 2026-12-16, aw4 i_1ma0rwrba00jpkcfb2j31h: many plans, each owned by
@@ -2263,7 +2308,8 @@ blocked by: you · ask: Landing hero: pick one · picks: hero-a.png, hero-b.png 
   in a stored ask, which loads and answers as it did. `why:` is what the
   model weighed and what it recommends, shown with the ask so the person
   can judge it without the chat. The files must be under the session's
-  workspace or its plan dir; dund checks again against what it knows of
+  workspace, its plan dir or its session directory (an intake list's
+  file); dund checks again against what it knows of
   the session.
 - **The save** is checked first: an ask whose material is wrong (one
   option, a recommend: that names none, a picks: of one image or a
@@ -2299,7 +2345,8 @@ blocked by: you · ask: Landing hero: pick one · picks: hero-a.png, hero-b.png 
   answer (`plan-asks.json` `decided`, 30 days) and answers the peer op
   `proposal_status` for the session that proposed it only; the approval
   binds the artifacts as proposed (a link's version, a text's hash). dund
-  refuses an answer to a proposal from a client whose process, or an
+  refuses an answer to a proposal or an approve ask (an approval is the
+  person's: an intake list's, docs/notes/intake.md) from a client whose process, or an
   ancestor of it, has `DUN_SESSION_TOKEN` or `DUN_CTL` in its environment
   (SO_PEERCRED's pid, then `/proc`; on another OS it cannot tell). No
   engine answers an ask: there is no peer op for it.

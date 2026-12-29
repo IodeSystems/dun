@@ -166,7 +166,8 @@ legacy, written as a decimal on save; `sessions.md`):
   is filed under the role `model`, as a child's is. `learn` (skill
   extraction, `sessions.md` "Skill extraction") defaults to low; `complete`
   (the completeness check of an ask or a brief, `sessions.md` "A complete
-  ask") to medium. Each side
+  ask") to medium, and `intake` (a meeting's notes listed as obligations,
+  `sessions.md` "Intake") to medium. Each side
   call's row in the usage event carries the cost the endpoint reported
   (`cost`, `cur`, `cost_calls`).
 - `/model` shows each tier as config.json has it (the rows) and the tiers

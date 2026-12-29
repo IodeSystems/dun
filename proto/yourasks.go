@@ -21,6 +21,12 @@ func init() {
 const (
 	YoursQuestion = "question" // closed by the agent's answer
 	YoursRequest  = "request"  // closed when the work is done
+	// An investigation (F19 intake) closes on its report, put on the item
+	// (Report): ReportDoneWhen.
+	YoursInvestigation = "investigation"
+	// A meeting (F19 intake) is the parent record of what one intake list
+	// started: Items, their addresses. MeetingDoneWhen.
+	YoursMeeting = "meeting"
 )
 
 // The states of an item. heard, working, answered and done are the
@@ -42,6 +48,13 @@ const (
 
 // QuestionDoneWhen is a question's done when.
 const QuestionDoneWhen = "answered"
+
+// ReportDoneWhen is an investigation's done when; MeetingDoneWhen a
+// meeting's (docs/notes/intake.md).
+const (
+	ReportDoneWhen  = "the report is in front of the person"
+	MeetingDoneWhen = "each of its items is accepted or dropped"
+)
 
 // YourQuote is a message of the person's an item came from: its id, when,
 // and its whole text.
@@ -86,21 +99,27 @@ type YourAsk struct {
 	// edit stands against the agent's). Progress is what is met so far,
 	// while it is not ("merged, not yet deployed"); Evidence what shows it
 	// met (the commit on dev, the CI run, the deploy check), set with done.
-	DoneWhen   string          `json:"done_when,omitempty"`
-	DoneWhenBy string          `json:"done_when_by,omitempty"`
-	Progress   string          `json:"progress,omitempty"`
-	Evidence   []string        `json:"evidence,omitempty"`
-	State      string          `json:"state"`
-	Resolution string          `json:"resolution,omitempty"`
-	Sources    []string        `json:"sources,omitempty"` // commits, links, files
-	Steps      []string        `json:"steps,omitempty"`   // plan steps on it: its edges into Session's plan
-	Agents     []string        `json:"agents,omitempty"`  // sub-agents on it
-	From       string          `json:"from,omitempty"`    // the item it came from
-	Merged     []string        `json:"merged,omitempty"`  // items merged into it
-	Into       string          `json:"into,omitempty"`    // the item it was merged into (it is archived)
-	History    []YourAskChange `json:"history"`
-	Created    time.Time       `json:"created"`
-	Archived   *time.Time      `json:"archived,omitempty"`
+	DoneWhen   string   `json:"done_when,omitempty"`
+	DoneWhenBy string   `json:"done_when_by,omitempty"`
+	Progress   string   `json:"progress,omitempty"`
+	Evidence   []string `json:"evidence,omitempty"`
+	State      string   `json:"state"`
+	Resolution string   `json:"resolution,omitempty"`
+	Sources    []string `json:"sources,omitempty"` // commits, links, files
+	Steps      []string `json:"steps,omitempty"`   // plan steps on it: its edges into Session's plan
+	Agents     []string `json:"agents,omitempty"`  // sub-agents on it
+	From       string   `json:"from,omitempty"`    // the item it came from
+	Merged     []string `json:"merged,omitempty"`  // items merged into it
+	Into       string   `json:"into,omitempty"`    // the item it was merged into (it is archived)
+	// Items are a meeting's: the address of each ask its intake list
+	// started or sent to an owner (ask:ya7).
+	Items []string `json:"items,omitempty"`
+	// Report is an investigation's report, the file's path: set with done,
+	// and shown with the item.
+	Report   string          `json:"report,omitempty"`
+	History  []YourAskChange `json:"history"`
+	Created  time.Time       `json:"created"`
+	Archived *time.Time      `json:"archived,omitempty"`
 	// Suggestion is the change its discussion proposes (docs/asks.md "Discuss
 	// on an item"), until the person applies or dismisses it: nothing of it
 	// is the item's before their click.
@@ -156,6 +175,10 @@ type YourAskSet struct {
 	Progress   string   `json:"progress,omitempty"`
 	Evidence   []string `json:"evidence,omitempty"`
 	DoneWhen   string   `json:"done_when,omitempty"`
+	// Items add to a meeting's; Report is an investigation's report, its
+	// path (required to set one done).
+	Items  []string `json:"items,omitempty"`
+	Report string   `json:"report,omitempty"`
 }
 
 // YoursRecord is the operation of peer op "your_asks": an engine's adds
@@ -166,6 +189,9 @@ type YoursRecord struct {
 	Adds  []YourAskAdd `json:"adds,omitempty"`
 	Sets  []YourAskSet `json:"sets,omitempty"`
 	List  bool         `json:"list,omitempty"`
+	// All, with List: every open item of the principal, every session's
+	// (intake's search for its targets), not this session's alone.
+	All bool `json:"all,omitempty"`
 	// Suggest is a discussion's suggestion for its item (Agent: the
 	// discussion's sub-agent): kept on the item for the person to apply.
 	Suggest *YourAskSuggestion `json:"suggest,omitempty"`
