@@ -501,7 +501,7 @@ func underServiceManager() bool {
 // serviceManaged is underServiceManager's rule. INVOCATION_ID and
 // XPC_SERVICE_NAME are inherited, so by themselves they also name a dund
 // that a service's process started: the gateway's `dun acp`, whose dund
-// runs in a scope of its own (tui dundServeArgv) and is no unit's. Taken
+// runs in a scope of its own (dundServeArgv, start.go) and is no unit's. Taken
 // for a service, that dund refused to re-exec and its upgrade became a
 // handover no manager would restart (2026-12-23, Carl's beta desk). So
 // under systemd this process must be the unit's own: SYSTEMD_EXEC_PID

@@ -11,7 +11,7 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// Start reaches dund, starting it when nothing listens (tui.DialDund, set
+// Start reaches dund, starting it when nothing listens (Dial through tui.DialDund, set
 // by cmd/dun: the client's start, the installed service's when there is
 // one). nil in a binary without it.
 var Start func() (net.Conn, error)

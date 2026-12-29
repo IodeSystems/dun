@@ -10,7 +10,7 @@ import (
 )
 
 // wakeTimeout bounds `dun dund wake`: it waits for the dund it starts to
-// listen (tui's dundStartWait, 10 s, and a stopping one's 30 s).
+// listen (dundcli's dundStartWait, 10 s, and a stopping one's 30 s).
 const wakeTimeout = 90 * time.Second
 
 // WakeDund runs `dun dund wake` with the host's dun (the agent a dund

@@ -553,7 +553,7 @@ spawner's engine by PeerSend over the engine's link. A process outside
 dund has no link. Two shapes:
 
 - **A. `dun -p` is a dund client**, as the TUI and `dun mcp`'s dun_start
-  are. Start dund with the one starter (tui dialDund: the TUI's, and
+  are. Start dund with the one starter (dundcli.Dial: the TUI's, and
   `dund wake --start`'s, which dun-acp runs); create the session with the
   engine flags; send the task; follow its events; print the reply on
   stdout and the work on stderr; end when the session is idle and no

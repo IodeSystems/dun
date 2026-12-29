@@ -429,7 +429,7 @@ var (
 // ScopePrefix is the systemd-run prefix that starts a command in a
 // transient scope of its own ("systemd-run --user --scope … --"), nil when
 // none works here. Probed once per process. The ACP bridge starts dund
-// with it from inside a service (tui.startDund), so a restart of that
+// with it from inside a service (dundcli.Dial), so a restart of that
 // service does not end dund.
 func ScopePrefix() []string { return scopeArgs() }
 

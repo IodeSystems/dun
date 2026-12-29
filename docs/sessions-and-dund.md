@@ -436,6 +436,29 @@ agent, so it is told the id and stays on its session.
 multi-select), else the call fails back to the model (USER). The TUI marks and
 preselects it; the web stars it.
 
+## Starting dund
+
+One starter: `dundcli.Dial` (`internal/dundcli/start.go`). The TUI calls
+it; dun msg, dun watch, dun acp and dun mcp call it through
+`tui.DialDund`; `dund wake --start` calls it through `dundcli.Start`.
+dun-acp starts the host's dund by running that dun's `dund wake --start`:
+the binary it starts is the host's dun, not dun-acp's.
+
+- A dial that connects is used. Else the starter takes
+  `<home>/dund.start.lock` (flock, blocking) and dials again: two callers
+  at once start dund once.
+- A dund alive (its pidfile locked) but not answering is waited for: a
+  blocking shared flock on `dund.pid` returns at its exit, and is let go at
+  once so the next dund's claim is not refused. A socket that answers
+  meanwhile (a re-exec keeps the lock) is used, and nothing is started.
+  Bound: 30 s.
+- The start is the installed service when it serves this home, else
+  `dun dund serve` through `sh … &`.
+- Ready is the socket answering: fsnotify on the socket's directory and
+  the home, set up before the start; a dial at each event naming the
+  socket. The pidfile's removal (dund's exit on an error) ends the wait
+  with "dund exited before it answered". Bound: 10 s. No poll.
+
 ## When dund stops answering (2026-12-11)
 
 On Carl's Mac a dund up two days stopped answering its socket while
@@ -468,7 +491,7 @@ closed", and nothing in the log said why. What now holds:
   pid no longer counts as running; an unlocked pidfile counts only when it
   names a live, non-zombie `dund serve` (an older build takes no lock). The
   lock is handed across an in-place re-exec. A second start that is
-  refused says whether the running one answers. The TUI starts dund
+  refused says whether the running one answers. The starter starts dund
   through `sh … &`, so dund is never its child (a re-exec'd TUI never
   reaped it).
 - **Clients say it in 15 s** (`dundcli.HelloWait`): an unanswered hello is

@@ -7,18 +7,13 @@ import (
 	"fmt"
 	"net"
 	"os"
-	"os/exec"
-	"path/filepath"
-	"slices"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/iodesystems/dun/internal/dunconfig"
-	"github.com/iodesystems/dun/internal/dund"
 	"github.com/iodesystems/dun/internal/dundcli"
 	"github.com/iodesystems/dun/internal/harness"
 	"github.com/iodesystems/dun/internal/textfmt"
@@ -30,181 +25,12 @@ import (
 // is running — and reads the session's events from there, so the session
 // outlives the TUI and any number of clients can follow it.
 
-const (
-	dundStartWait = 10 * time.Second
-	// dundStopWait is how long a dund that still holds its pidfile but no
-	// longer answers (it is stopping its engines) is given to exit.
-	dundStopWait = 30 * time.Second
-	ackWait      = 4 * time.Minute // a create waits for a new engine to name its session
-)
+const ackWait = 4 * time.Minute // a create waits for a new engine to name its session
 
-// dialDund connects to the service, starting it when nothing listens. key is
-// the provider key (o.Key) to hand the service it starts, via DUN_LLM_KEY; it
-// is off the engine's argv, so it must reach the engine through the service's
-// environment, which the engine inherits.
-func dialDund(key string) (net.Conn, error) {
-	sock := dundcli.Socket(dunconfig.DunHome())
-	if c, err := net.Dial("unix", sock); err == nil {
-		return c, nil
-	}
-	if err := waitDundStopped(); err != nil {
-		return nil, err
-	}
-	if err := startDund(key); err != nil {
-		return nil, err
-	}
-	deadline := time.Now().Add(dundStartWait)
-	for {
-		c, err := net.Dial("unix", sock)
-		if err == nil {
-			return c, nil
-		}
-		if time.Now().After(deadline) {
-			return nil, fmt.Errorf("dund did not come up at %s (see %s): %w", sock, dunconfig.DundLog(), err)
-		}
-		time.Sleep(50 * time.Millisecond)
-	}
-}
-
-// waitDundStopped waits for a dund that is alive but not answering — one
-// stopping its engines — to exit, so the one started next is not refused as
-// "already running".
-func waitDundStopped() error {
-	pid, alive := dundcli.Running(dunconfig.DunHome())
-	if !alive {
-		return nil
-	}
-	// Nothing printed: this runs behind the TUI's first frame (runTUI),
-	// whose status line says it is starting the session.
-	deadline := time.Now().Add(dundStopWait)
-	for time.Now().Before(deadline) {
-		if _, alive := dundcli.Running(dunconfig.DunHome()); !alive {
-			return nil
-		}
-		if c, err := net.Dial("unix", dundcli.Socket(dunconfig.DunHome())); err == nil {
-			c.Close() // it came back (a re-exec): use it
-			return nil
-		}
-		time.Sleep(100 * time.Millisecond)
-	}
-	return fmt.Errorf("dund (pid %d) holds %s but has not answered for %s — it is stuck stopping: kill -9 %d, then start dun again (see %s)",
-		pid, filepath.Join(dunconfig.DunHome(), "dund.pid"), dundStopWait, pid, dunconfig.DundLog())
-}
-
-// startDund starts the service: the installed one (a systemd unit, or a
-// launchd agent on macOS) when there is one for this DUN_HOME, so its flags
-// apply; else `dun dund serve` from this binary, in its own session so it
-// outlives the TUI, output to dund.log. Either way the web listener is what
-// <home>/dund/web.json says (`dun dund enable web`).
-func startDund(key string) error {
-	if dundcli.ServiceServes(dundcli.ServiceUnit, dunconfig.DunHome()) {
-		return dundcli.StartService(dundcli.ServiceUnit)
-	}
-	exe, err := os.Executable()
-	if err != nil {
-		return err
-	}
-	if err := os.MkdirAll(dunconfig.DunHome(), 0o700); err != nil {
-		return err
-	}
-	logf, err := os.OpenFile(dunconfig.DundLog(), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
-	if err != nil {
-		return err
-	}
-	defer logf.Close()
-	// Through sh, in the background: dund is sh's child, and sh exits at
-	// once, so dund is not this process's. As this process's child a dund
-	// that died stayed a zombie until this process reaped it, and a TUI
-	// that re-exec'd itself (/reload, a new build) never did: its pid
-	// stayed "alive" and every later start refused (Carl's Mac,
-	// 2026-12-11; the pidfile's lock, dundcli/pidlock.go, is the other
-	// half).
-	argv := append([]string{"/bin/sh", "-c", `"$@" </dev/null & exit 0`, "sh"}, dundServeArgv(exe)...)
-	cmd := exec.Command(argv[0], argv[1:]...)
-	cmd.Stdout, cmd.Stderr = logf, logf
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
-	cmd.Env = dundServeEnv(key)
-	if err := cmd.Run(); err != nil {
-		return fmt.Errorf("start dund: %w", err)
-	}
-	return nil
-}
-
-// dundServeArgv is the command a self-started dund runs: `dun dund serve`,
-// in a transient systemd scope of its own when this process is in a
-// service's cgroup (the gateway's `dun acp`, Carl 2026-12-18). Without
-// the scope dund is in that cgroup, and the service's restart (dun-acp's
-// update: KillMode=control-group) stopped dund with it: every turn cut,
-// and nothing started dund again until the next session was opened. A
-// new session (Setsid) leaves a process group, never a cgroup. Elsewhere
-// (a terminal, a test run in its own capped scope) it starts plainly, as
-// before. On a Mac launchd ends a job's process group, not its session's
-// strays: Setsid already keeps dund out of it.
-func dundServeArgv(exe string) []string {
-	argv := []string{exe, "dund", "serve", "--dun", exe}
-	if !inServiceCgroup() {
-		return argv
-	}
-	if pre := dundScopePrefix(); pre != nil {
-		return append(slices.Clone(pre), argv...)
-	}
-	return argv
-}
-
-// dundScopePrefix and inServiceCgroup are variables for the tests.
-var (
-	dundScopePrefix = dund.ScopePrefix
-	inServiceCgroup = func() bool { return serviceCgroup(readSelfCgroup()) }
-)
-
-func readSelfCgroup() string {
-	b, _ := os.ReadFile("/proc/self/cgroup")
-	return string(b)
-}
-
-// serviceCgroup reports whether /proc/self/cgroup's text puts this process
-// in a systemd service's cgroup: a unit whose stop or restart ends
-// everything in it (dundcli.ServiceCgroupUnit). INVOCATION_ID is not the
-// test: a terminal's tmux can carry it from the session that started it.
-func serviceCgroup(text string) bool { return dundcli.ServiceCgroupUnit(text) != "" }
-
-// dundServeEnv is the environment a self-started dund runs in: this process's,
-// with the provider key as DUN_LLM_KEY when it is not already carried: a key
-// in the environment wins over one passed on the CLI, and a present-but-empty
-// value is not a key, so the passed one fills it. The engine dund spawns
-// inherits it, which is how the key reaches the engine off its argv.
-func dundServeEnv(key string) []string {
-	if key != "" && getenv("DUN_LLM_KEY", os.Environ()) == "" {
-		// Replace an existing empty entry rather than appending a second
-		// DUN_LLM_KEY that would read as the empty one; when the env has
-		// none at all, append it.
-		env := make([]string, 0, len(os.Environ())+1)
-		set := false
-		for _, kv := range os.Environ() {
-			if k, _, ok := strings.Cut(kv, "="); ok && k == "DUN_LLM_KEY" {
-				env = append(env, "DUN_LLM_KEY="+key)
-				set = true
-				continue
-			}
-			env = append(env, kv)
-		}
-		if !set {
-			env = append(env, "DUN_LLM_KEY="+key)
-		}
-		return append(env, "DUN_CHILD=1")
-	}
-	return append(os.Environ(), "DUN_CHILD=1")
-}
-
-// getenv reads name from env ("K=V" pairs), the empty string when absent.
-func getenv(name string, env []string) string {
-	for _, kv := range env {
-		if k, v, ok := strings.Cut(kv, "="); ok && k == name {
-			return v
-		}
-	}
-	return ""
-}
+// dialDund connects to the service, starting it when nothing listens
+// (dundcli.Dial, the one starter). key is the provider key (o.Key) to hand
+// the service it starts.
+func dialDund(key string) (net.Conn, error) { return dundcli.Dial(key) }
 
 // engineArgs are the engine flags a session is created with: procArgs less
 // what the service sets itself (workspace, resume, continue). The key was

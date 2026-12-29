@@ -318,7 +318,7 @@ func registryRecord(home, id string) (struct {
 
 // The cgroup half, through a real systemd user manager: a "gateway" that
 // is a transient service whose process starts dund as `dun acp` does (it
-// dials dund, none listens: tui.startDund), then a restart of that service
+// dials dund, none listens: dundcli.Dial), then a restart of that service
 // as `dun-acp update --restart systemd` does it (KillMode=control-group,
 // the default). dund is in a scope of its own, not the service's cgroup,
 // and the restart leaves it running: its turns run on. Opt-in
