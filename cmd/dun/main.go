@@ -310,6 +310,8 @@ func main() {
 	// settings, this session's only, never saved.
 	effortFlag := flag.String("effort", "", "set by dund for a brief's child: this session's effort on the scale (as /effort takes it), not saved; unset: the saved /effort")
 	skillFlag := flag.String("skill", "", "set by dund for a brief's child: the skills it starts wearing, comma-separated")
+	subjectFlag := flag.String("subject", "", "set by dund for a discussion or an artifact chat: <spawner>#<key>, what it is of as its spawner keys it")
+	briefFile := flag.String("brief-file", "", "set by dund for a discussion: the file its brief is in, its system prompt's")
 	stepOf := flag.String("step-of", "", "set by dund for a step's child: its spawner's step, <session>#<step>; it counts its own run and its turn's end carries it")
 	workspaceRules := flag.String("workspace-rules", "", "set by dund for a brief's child: off leaves the workspace's rules files out of the prompt (its brief names them); unset: DUN_WORKSPACE_RULES, else on")
 	mcpServers := flag.String("mcp-servers", "", "set by dund: the MCP server ids this session's grant names, comma-separated; it runs no other (unset: every server)")
@@ -1068,7 +1070,16 @@ func main() {
 	cfg.NoUserRules = os.Getenv("DUN_USER_RULES") == "0"
 	// The workspace's rules files likewise: DUN_WORKSPACE_RULES=0, not.
 	cfg.NoWorkspaceRules = os.Getenv("DUN_WORKSPACE_RULES") == "0" || strings.EqualFold(*workspaceRules, "off")
-	cfg.StepOf = strings.TrimSpace(*stepOf) // a step's child (harness stepchild.go)
+	cfg.StepOf = strings.TrimSpace(*stepOf)       // a step's child (harness stepchild.go)
+	cfg.Subject = strings.TrimSpace(*subjectFlag) // a discussion's or an artifact chat's (harness subject.go)
+	if f := strings.TrimSpace(*briefFile); f != "" {
+		b, err := os.ReadFile(f)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "dun: --brief-file: %v\n", err)
+			os.Exit(2)
+		}
+		cfg.Brief = string(b)
+	}
 	// dun's plan auto-advance: on, DUN_PLAN_ADVANCE=0 off (docs/sessions.md).
 	cfg.NoPlanAdvance = harness.PlanAdvanceOff(os.Getenv("DUN_PLAN_ADVANCE"))
 	// Skill extraction (dun/skillextract.go): the skills section of

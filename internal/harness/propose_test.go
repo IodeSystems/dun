@@ -12,7 +12,6 @@ import (
 	"github.com/iodesystems/dun/internal/planfile"
 	"github.com/iodesystems/dun/internal/plansvc"
 	"github.com/iodesystems/dun/proto"
-	"github.com/iodesystems/std/testwait"
 )
 
 // proposeLink is dund's side of propose for a test: a real ask store,
@@ -150,34 +149,6 @@ func TestPropose_AChangeToAPendingOneIsARevision(t *testing.T) {
 	}
 	if !strings.Contains(flowAsk, "a change to a pending proposal is `dunctl revise <id>`") {
 		t.Fatalf("the conductor's propose line: %s", flowAsk)
-	}
-}
-
-// A sub-agent's proposal goes to its parent, not to the person (owner
-// first): the parent's notice names the child, the artifacts, and that
-// only the person approves; the parent forwards it with its own propose.
-func TestPropose_ChildToParent(t *testing.T) {
-	parallel(t)
-	h, link := proposeHarness(t)
-	child := spawnChild(t, h)
-	got, msg := proposeCall(t, child, child.control.token, map[string]any{"text": "hi", "use": "post to #general", "why": "w", "tldr": "a hello", "risks": "none"})
-	if msg != "" || !strings.Contains(got, "Sent to your parent, not to the person") || !strings.Contains(got, "only the person approves") {
-		t.Fatalf("%q %q", got, msg)
-	}
-	if !strings.Contains(child.system(), "it goes to your parent, which forwards it to the person") {
-		t.Fatalf("the child's prompt: %s", child.system())
-	}
-	if len(link.asks.All()) != 0 {
-		t.Fatal("an ask was kept for the person")
-	}
-	var queued string
-	testwait.Until(t, "the parent's notice", 0, func() bool {
-		queued = queuedText(h)
-		return strings.Contains(queued, "child 1 proposes: post to #general")
-	})
-	if !strings.Contains(queued, "You cannot approve it: only the person approves") || !strings.Contains(queued, "dunctl msg "+h.SessionID()+".1") ||
-		!strings.Contains(queued, `--artifacts '[{"text":"hi"}]'`) {
-		t.Fatalf("notice:\n%s", queued)
 	}
 }
 

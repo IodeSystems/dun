@@ -43,12 +43,9 @@ func (h *Harness) editorFSMode() (mode, from string) {
 }
 
 // editorFSOn says whether read and write go through the editor now, and
-// the editor's workspace.
-// A sub-agent's are its root session's.
+// the editor's workspace. A spawned child has its own client's, or none
+// (6e: no child runs in its parent's engine).
 func (h *Harness) editorFSOn() (read, write bool, cwd string) {
-	for h.parent != nil {
-		h = h.parent
-	}
 	if h.cfg.EditorFS == nil {
 		return false, false, ""
 	}
@@ -236,10 +233,7 @@ func numberedText(display, text string, offset, limit int) string {
 	return out
 }
 
-// editorFSCall is the root session's EditorFS.
+// editorFSCall is the session's EditorFS.
 func (h *Harness) editorFSCall(ctx context.Context, op, path, content string) (string, error) {
-	for h.parent != nil {
-		h = h.parent
-	}
 	return h.cfg.EditorFS(ctx, op, path, content)
 }

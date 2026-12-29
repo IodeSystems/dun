@@ -44,8 +44,9 @@ func TestArtifactSlashDispatchesToArtifactCmd(t *testing.T) {
 	if strings.Contains(reply, "unknown control target") {
 		t.Fatalf("dispatch missing: %q", reply)
 	}
-	if !strings.Contains(reply, "Started artifact chat "+h.SessionID()+".1 on ") ||
-		!strings.Contains(reply, "(owned by "+h.SessionID()+")") {
-		t.Errorf("reply %q, want started artifact chat %s.1 owned by %s", reply, h.SessionID(), h.SessionID())
+	// An artifact chat is a session dund spawns (6e): with no dund, the
+	// one spawn request is not there, and the answer says so.
+	if !strings.Contains(reply, "an artifact chat is a session dund starts") {
+		t.Errorf("reply %q, want the refusal with no dund", reply)
 	}
 }

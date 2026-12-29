@@ -38,7 +38,7 @@ func tierOfEffort(effort string) string {
 // spawnChoice is the tier, provider, model and effort a step's child is
 // spawned with: d's call choices over the step's effort. effort is the
 // call's, else the step's when it names a decimal, else "" (the tier's
-// default); spawnAgentFor maps it onto the model the child gets.
+// default); dund starts the child on the model it maps to.
 func (h *Harness) spawnChoice(stepEffort string, d stepDispatch) (tier, provider, model, effort string) {
 	tier = canonTier(d.tier)
 	effort = strings.ToLower(strings.TrimSpace(d.effort))

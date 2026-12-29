@@ -9,13 +9,13 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 
 	"github.com/iodesystems/agentkit/agent"
 	"github.com/iodesystems/agentkit/llm"
 	"github.com/iodesystems/agentkit/taskgraph"
 
 	"github.com/iodesystems/dun/internal/planfile"
-	"github.com/iodesystems/dun/internal/plansvc"
 )
 
 // Discussing a file or a link an agent's message named (Carl 2026-12-21:
@@ -76,11 +76,8 @@ func (h *Harness) DiscussItem(key, info string, start bool, say string) (Discuss
 		return DiscussResult{}, fmt.Errorf("discuss: %q names no file or link", key)
 	}
 	key = itemKeyPrefix + ref
-	if sa := h.discussionOf(key); sa != nil {
-		return DiscussResult{Agent: sa.num}, nil
-	}
-	if !start {
-		return DiscussResult{}, nil
+	if r, err := h.discussionOf(key); err != nil || r.Session != "" || !start {
+		return r, err
 	}
 	var it ItemInfo
 	if strings.TrimSpace(info) != "" {
@@ -93,17 +90,11 @@ func (h *Harness) DiscussItem(key, info string, start bool, say string) (Discuss
 	if it.Step != "" && g != nil {
 		n = g.Get(it.Step)
 	}
-	r, err := h.startDiscussion(key, "discussion of "+ref, "discusses "+ref, itemBrief(g, n, ref, it), say)
-	if err != nil {
-		return r, err
+	r, err := h.startDiscussion(key, itemBrief(g, n, ref, it), say)
+	if err == nil && r.Started {
+		h.subjects.set(key, it) // for its changed file's notice (subject.go itemChanged)
 	}
-	if sa := h.discussionOf(key); sa != nil {
-		sum := fileSum(h.itemPath(ref))
-		sa.mu.Lock()
-		sa.itemStep, sa.itemProduced, sa.itemSum = it.Step, it.Produced(), sum
-		sa.mu.Unlock()
-	}
-	return r, nil
+	return r, err
 }
 
 // itemPath is ref as a file on this host ("" a link): a relative one
@@ -130,50 +121,55 @@ func fileSum(path string) string {
 	return fmt.Sprintf("%x", sha256.Sum256(b))
 }
 
-// noteItemChange tells the item's owner (s's parent) when a run of its
-// discussion left the item changed (Carl 2026-12-21: "parents get
-// notified when their assets are modified"): what changed, by whom and
-// why, as one resolution. It wakes the owner when the item is under a
-// step still open (its next step may depend on it); otherwise it goes in
-// quietly. The first look only takes the sum.
-func (s *subAgent) noteItemChange(key string) {
-	ref := itemOf(key)
-	p := s.parent
-	sum := fileSum(p.itemPath(ref))
-	s.mu.Lock()
-	was, step, produced := s.itemSum, s.itemStep, s.itemProduced
-	s.itemSum = sum
-	s.mu.Unlock()
-	if was == "" || sum == "" || sum == was {
+// itemWatch is an item discussion's look at its file (Config.Subject
+// "item:<ref>"): sum, the content at its start or its last turn's end
+// (itemTurnEnd); read, at its last read or write (withItemGuard).
+type itemWatch struct {
+	mu        sync.Mutex
+	sum, read string
+	looked    bool
+}
+
+// itemFile is the file h discusses, "" none (no item's discussion, or a
+// link).
+func (h *Harness) itemFile() string {
+	if ref := itemOf(h.discussKey()); ref != "" {
+		return h.itemPath(ref)
+	}
+	return ""
+}
+
+// itemTurnEnd tells the spawner when a turn of this discussion left its
+// file changed (Carl 2026-12-21: "parents get notified when their assets
+// are modified"), by a subject edit its engine makes a notice of
+// (itemChanged). The first look, at its start, only takes the sum.
+func (h *Harness) itemTurnEnd(ctx context.Context, reply string) {
+	path := h.itemFile()
+	if path == "" {
 		return
 	}
-	_, _, final, _ := s.snapshot()
-	why := strings.Join(strings.Fields(final), " ")
-	if r := []rune(why); len(r) > 300 {
-		why = string(r[:299]) + "…"
-	}
-	what := []string{fmt.Sprintf("Changed by agent #%d, its discussion with the person, at their request.", s.num)}
-	if why != "" {
-		what = append(what, "It says: "+why)
-	}
-	if !produced {
-		what = append(what, "You did not write it: check that the change is wanted.")
-	}
-	open := false
-	if step != "" {
-		if g := p.currentPlan(); g != nil {
-			if n := g.Get(step); n != nil && n.Status != taskgraph.Done && n.Status != taskgraph.Dropped {
-				open = true
-			}
-		}
-	}
-	r := plansvc.Resolution{Item: ref, Event: "revised", What: what, Wake: open}
-	if open {
-		r.Next = []string{"Step " + step + " is open: take the new version into account."}
-		p.notifyAndWake(r.Notice().Text())
+	sum := fileSum(path)
+	h.item.mu.Lock()
+	was, looked := h.item.sum, h.item.looked
+	h.item.sum, h.item.looked = sum, true
+	h.item.mu.Unlock()
+	if !looked || was == "" || sum == "" || sum == was {
 		return
 	}
-	p.notifyQuietly(r.Notice().Text())
+	if _, err := h.editSubject(ctx, "changed", editParams{Said: reply}); err != nil {
+		h.notifyQuietly("Your parent was not told the file changed: " + err.Error())
+	}
+}
+
+// itemLook takes the item's sum at the discussion's start (itemTurnEnd's
+// first look).
+func (h *Harness) itemLook() {
+	if path := h.itemFile(); path != "" {
+		sum := fileSum(path)
+		h.item.mu.Lock()
+		h.item.sum, h.item.looked = sum, true
+		h.item.mu.Unlock()
+	}
 }
 
 // itemBrief is an item's discussion's first message.
@@ -243,17 +239,12 @@ func stepHasItems(n *taskgraph.Node) bool {
 // says to change the file with write, never a shell command.
 func withItemGuard(inner agent.ToolDispatcher, h *Harness) agent.ToolDispatcher {
 	return func(ctx context.Context, tc llm.ToolCall) (llm.ToolResult, error) {
-		sa := h.self
 		name := tc.Function.Name
-		if sa == nil || h.parent == nil || (name != toolWrite && name != "file_read" && name != toolRead) {
-			return inner(ctx, tc)
-		}
-		key, _ := sa.discussState()
-		ref := itemOf(key)
-		if ref == "" {
+		ref := itemOf(h.discussKey())
+		if ref == "" || (name != toolWrite && name != "file_read" && name != toolRead) {
 			return inner(ctx, tc) // not an item's discussion
 		}
-		path := h.parent.itemPath(ref)
+		path := h.itemPath(ref)
 		var a struct {
 			Path string `json:"path"`
 		}
@@ -268,9 +259,9 @@ func withItemGuard(inner agent.ToolDispatcher, h *Harness) agent.ToolDispatcher 
 			return inner(ctx, tc)
 		}
 		if name == toolWrite {
-			sa.mu.Lock()
-			read := sa.itemRead
-			sa.mu.Unlock()
+			h.item.mu.Lock()
+			read := h.item.read
+			h.item.mu.Unlock()
 			if now := fileSum(path); now != "" && now != read {
 				what := "it changed since you last read it: your parent or the person wrote it meanwhile"
 				if read == "" {
@@ -282,9 +273,9 @@ func withItemGuard(inner agent.ToolDispatcher, h *Harness) agent.ToolDispatcher 
 		out, err := inner(ctx, tc)
 		if err == nil && !strings.HasPrefix(out.Text, "ERROR") {
 			sum := fileSum(path)
-			sa.mu.Lock()
-			sa.itemRead = sum
-			sa.mu.Unlock()
+			h.item.mu.Lock()
+			h.item.read = sum
+			h.item.mu.Unlock()
 		}
 		return out, err
 	}

@@ -32,6 +32,15 @@ import (
 // never because the engine says so. A session whose grant withholds the spawn right is
 // refused; the person's own spawn is not.
 func (s *Service) planSpawn(from *session, req *proto.PlanSpawnReq) (proto.PeerReply, error) {
+	if req != nil && strings.TrimSpace(req.Subject) != "" {
+		// A discussion or an artifact chat: found, or spawned once (subject.go).
+		return s.subjectSpawn(from, req, func() (proto.PeerReply, error) { return s.planSpawnNew(from, req) })
+	}
+	return s.planSpawnNew(from, req)
+}
+
+// planSpawnNew is planSpawn's new session.
+func (s *Service) planSpawnNew(from *session, req *proto.PlanSpawnReq) (proto.PeerReply, error) {
 	if err := plansvc.CheckSpawn(req); err != nil {
 		return proto.PeerReply{}, err
 	}
@@ -139,23 +148,41 @@ func (s *Service) spawnOwner(principal, by string, spawner grant.Grant, spawnerA
 	ses := &session{svc: s, id: id, workspace: ws, owner: principal, members: []string{principal},
 		args: args, log: s.newLog(id), ownWT: plansvc.Worktree(args)}
 	ses.spawnedBy, ses.grant, ses.planUntil, ses.spend = by, &g, req.Until, budget
+	discussion := false
 	if brief := strings.TrimSpace(req.Brief); brief != "" {
 		// A brief's child (briefchild.go): its brief is its first message,
-		// its settings flags at each start.
+		// its settings flags at each start. A discussion's brief is its
+		// system prompt, kept in a file beside its transcript, and Say its
+		// first message (subject.go).
 		ses.planUntil = ""
 		ses.child = &childRec{Effort: strings.TrimSpace(req.Effort), Skills: slices.Clone(req.Skills), Rules: strings.TrimSpace(req.Rules),
-			Step: strings.TrimSpace(req.Step)}
-		ses.queued = []proto.Command{proto.NewCommand("", &proto.User{Content: brief})}
+			Step: strings.TrimSpace(req.Step), Subject: strings.TrimSpace(req.Subject)}
+		first := brief
+		if discussion = ses.child.discussion(); discussion {
+			f := briefFile(ws, id)
+			if err := writeFileAtomic(f, []byte(brief)); err != nil {
+				s.mu.Unlock()
+				return proto.PeerReply{}, fmt.Errorf("plan_spawn: the discussion's brief: %w", err)
+			}
+			ses.child.BriefFile, first = f, strings.TrimSpace(req.Say)
+		}
+		ses.queued = []proto.Command{proto.NewCommand("", &proto.User{Content: first})}
 	} else {
 		ses.queued = plansvc.StartCommands(plansvc.OwnerControl{By: by, ByName: byName, Root: req.Root}, req.Text, req.Until)
 	}
 	s.sessions[id] = ses
 	s.mu.Unlock()
-	s.plans.Wait(id)
+	if !discussion {
+		s.plans.Wait(id)
+	}
 	if err := s.saveRegistry(); err != nil {
 		return proto.PeerReply{}, fmt.Errorf("session %s is made, but its plan could not be kept for it: %w", id, err)
 	}
-	s.plans.Kick() // it starts now when a slot is free
+	if discussion {
+		s.bg.Go(ses.flushQueued) // in no queue: it starts now (subject.go)
+	} else {
+		s.plans.Kick() // it starts now when a slot is free
+	}
 	note := strings.TrimSpace(s.planWaitNote(ses) + " " + plansvc.BudgetNote(budget.Limit) + " " + grantNote(g, clamped))
 	return proto.PeerReply{ID: id, Name: nameOr(s.sessionNames(principal)[id], id), Sent: note}, nil
 }

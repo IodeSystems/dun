@@ -430,7 +430,7 @@ nodes:
     summary: "An item answered, confirmed, corrected or revised, as one notice to its owner. A discussion that changed a file it discusses tells the owner with it (Event revised)."
     source:
       - {file: internal/plansvc/notice.go, symbol: Resolution}
-      - {file: internal/harness/discussitem.go, text: 'plansvc.Resolution{Item: ref, Event: "revised", What: what, Wake: open}'}
+      - {file: internal/harness/subject.go, text: 'plansvc.Resolution{Item: ref, Event: "revised", What: what, Wake: open}'}
     artifacts:
       - {type: code, target: internal/plansvc/notice.go#Resolution, title: "internal/plansvc/notice.go#Resolution", relevance: "the code that carries it today", implies: "the graph's claim is checked against it: a change here must keep the edges drawn"}
   - id: notifyWake
@@ -549,7 +549,7 @@ edges:
   - {from: propose, to: askStore, kind: calls, status: current, wire: [{file: internal/plansvc/propose.go, symbol: Propose}, {file: internal/dund/planasks.go, text: 's.asks.PutAsk(from.owner, a)'}]}
   - {from: askStore, to: editEntry, kind: calls, status: current, wire: [{file: internal/plansvc/revise.go, text: "e := proto.ProposalEdit{ID: ask.ID"}, {file: proto/planasks.go, symbol: ProposalEdit}]}
   - {from: reviseToParent, to: reviseVerb, kind: uses, status: current, wire: [{file: internal/harness/discuss.go, text: "revise it in place, dunctl revise %s"}, {file: internal/ctl/cli.go, text: '{Name: "revise", Method: "revise"'}, {file: internal/harness/revise.go, text: 'srv.Handle("revise"'}]}
-  - {from: discussBrief, to: reviseToParent, kind: uses, status: current, wire: [{file: internal/harness/discuss.go, symbol: discussBrief}, {file: internal/harness/propose.go, text: 'ch.reviseToParent(plansvc.ProposeOpts{'}]}
+  - {from: discussBrief, to: reviseToParent, kind: uses, status: current, wire: [{file: internal/harness/discuss.go, symbol: discussBrief}, {file: internal/harness/propose.go, text: 'ch.reviseToParent(ctx, plansvc.ProposeOpts{'}]}
   - {from: discussBrief, to: reviseVerb, kind: uses, status: current, wire: [{file: internal/harness/discuss.go, text: "then run dunctl revise "}, {file: internal/ctl/cli.go, text: '{Name: "revise", Method: "revise"'}, {file: internal/harness/revise.go, text: 'srv.Handle("revise"'}]}
   - {from: discussBrief, to: withdrawVerb, kind: uses, status: current, wire: [{file: internal/harness/discuss.go, text: "withdraw it: dunctl withdraw "}, {file: internal/ctl/cli.go, text: '{Name: "withdraw", Method: "withdraw"'}, {file: internal/harness/revise.go, text: 'srv.Handle("withdraw"'}]}
   - {from: discussBrief, to: planEditVerb, kind: uses, status: added, phase: a}

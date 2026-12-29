@@ -273,6 +273,8 @@ var Nudges = []NudgeDef{
 		Knobs: []NudgeKnob{
 			{Name: "max", Unit: "agents", Default: defaultAgentsMax, Env: "DUN_AGENTS_MAX",
 				Desc: "sub-agents running at once (0 is read as 1); conduct.max is clamped to it"},
+			{Name: "discussions", Unit: "chats", Default: defaultDiscussionsMax, Env: "DUN_AGENTS_DISCUSSIONS",
+				Desc: "discussions one session has open at once, past which dund refuses the next (0 is read as 1); not counted against max"},
 			{Name: "notice_chars", Unit: "chars", Default: defaultNoticeChars, Env: "DUN_AGENTS_NOTICE_CHARS",
 				Desc: "sub-agent report notices a parent turn reads, in chars; the rest fold into one line (0: no fold)"},
 			{Name: "budget", Unit: "tokens", Default: 0, Env: "DUN_AGENTS_BUDGET",

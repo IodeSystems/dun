@@ -293,6 +293,7 @@ func (h *Harness) Replay(ctx context.Context) (res agent.TurnResult, ok bool, er
 	res, err = h.finishInterrupt(ctx, res, err)
 	h.untilTurnEnd(res, err)
 	h.skillAfterTurn(ctx, err)
+	h.itemTurnEnd(ctx, res.Reply) // an item discussion's changed file (discussitem.go)
 	h.ledgerEnd(ctx, err)
 	h.netWaitAfter(err)
 	return res, true, err

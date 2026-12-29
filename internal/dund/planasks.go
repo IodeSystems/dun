@@ -339,7 +339,7 @@ func (s *Service) parentWithdraw(from *session, r plansvc.Rec, reason string) er
 // approval is never made without a real message of theirs. Approved or answered, it is
 // their answer to it, through the one answer path. What was sent or kept.
 func (s *Service) interpret(from *session, id string, in proto.Interpretation) (string, error) {
-	if !s.heard.Said(from.id, in.Words) {
+	if !s.heard.Said(from.id, in.Words) && !s.heardInDiscussion(from.id, id, in.Words) {
 		return "", fmt.Errorf("interpret: %q is not among what the person said in this session's chats (as dund heard it, since it started): "+
 			"quote their own words, or ask them in the item's chat", in.Words)
 	}

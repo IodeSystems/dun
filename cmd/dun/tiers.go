@@ -73,7 +73,7 @@ type effortLayers struct {
 // --child-effort, else facets.child), off read as none. main's is on the
 // scale (a legacy word was migrated by the config load). A value that is
 // no effort is said on w: main's is ignored, as before; the child's is
-// kept, so a spawn that would take it refuses it (harness spawnAgentFor)
+// kept, so a spawn that would take it refuses it
 // rather than quietly running on the saved level.
 func resolveEfforts(main, child dunconfig.Resolved, childFlag string, w io.Writer) effortLayers {
 	var e effortLayers

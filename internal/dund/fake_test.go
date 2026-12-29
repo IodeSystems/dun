@@ -408,6 +408,12 @@ func (e *fakeEngine) run(id string) {
 			if p.ID == "until" && e.sp.untilRuns.Load() { // a run under way, as /until plan starts one
 				e.emit(enc, &proto.Until{Running: p.Action != "off"})
 			}
+			if p.ID == "subject-edit" { // a discussion's change, made on this plan (cmd/dun subjectEditCmd)
+				var r proto.SubjectReq
+				_ = json.Unmarshal([]byte(p.Action), &r)
+				ans, _ := json.Marshal(map[string]string{"text": r.Kind + " by " + r.ChildName + " on " + r.Key})
+				e.emit(enc, &proto.ControlEvent{ID: "subject-edit", Action: r.RID, Message: string(ans)})
+			}
 		case *proto.UpgradeHold:
 			e.sp.record(fmt.Sprintf("hold %s: %v gen %d", id, p.On, p.Gen))
 		case *proto.ServersChanged:

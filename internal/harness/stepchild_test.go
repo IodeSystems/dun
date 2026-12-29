@@ -296,14 +296,3 @@ func TestStepChild_NeedsDund(t *testing.T) {
 		t.Errorf("a refused start left step 1 %v", n.Status)
 	}
 }
-
-// inKid starts an in-process child on prompt (the kind an artifact chat
-// and a discussion still start, 6e) on h's own client.
-func inKid(t *testing.T, h *Harness, prompt string) *subAgent {
-	t.Helper()
-	sa, err := h.spawnAgentFor(context.Background(), prompt, "", "", "", "", "", "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	return sa
-}

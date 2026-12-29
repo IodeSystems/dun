@@ -20,34 +20,29 @@ import (
 // have a STACK of proposals from a main agent, and want to have micro
 // discussions with each proposal individually"; docs/asks.md "One
 // discussion per item"). A proposal (propose.go) or a kept ask of the
-// root session's own plan has the root as its owner, so every such item
-// was discussed in the one main chat. Discuss starts a sub-agent of this
-// session for one item, keyed by its step: it is briefed with the item,
-// answers the person's questions about it, researches, and revises it on
-// request; its replies are the person's, not its parent's. Its parent
-// hears the outcome: a revision, a reading of the person's words, a note
-// the discussion sends it (dunctl msg <parent>), and its report
-// once the person answered the item (PlanAnswered ends it). A question's
-// discussion records the person's answer, revises the question in place
-// and tells its parent, as a proposal's does (Carl 2026-12-28).
+// session's own plan has the session as its owner, so every such item was
+// discussed in the one main chat. Discuss starts a session for one item
+// (6e: a spawned session, dund's subject map keyed by its step; subject.go):
+// briefed with the item, it answers the person's questions about it,
+// researches, and revises it on request; its replies are the person's, not
+// its spawner's. Its spawner hears the outcome: a revision, a reading of
+// the person's words, a note the discussion sends it (dunctl msg <parent>),
+// and its report once the person answered the item (PlanAnswered ends it).
+// A question's discussion records the person's answer, revises the
+// question in place and tells its spawner, as a proposal's does (Carl
+// 2026-12-28).
 //
 // It never approves: the approval stays the person's act through the
 // host (propose.go). A discussion's `dunctl propose` is not a proposal:
-// it is the revision, sent to the parent (reviseToParent), which proposes
+// it is the revision, sent to the spawner (reviseToParent), which proposes
 // it as a new item if it agrees.
-
-// discussKey carries a discussion's step into spawnAgentFor, so the child
-// is one from its first instant (its first run's settle must not report).
-type discussKey struct{}
-
-// discussSayKey carries a discussion's first message, the person's, into
-// spawnAgentFor: its first run takes it in place of discussKickoff.
-type discussSayKey struct{}
 
 // DiscussResult is Discuss's answer (the control discuss's message).
 type DiscussResult struct {
-	// Agent is the discussion's sub-agent, 0 none (a lookup that found none).
-	Agent int `json:"agent,omitempty"`
+	// Session is the discussion's session id, "" none (a lookup that
+	// found none); Name its name.
+	Session string `json:"session,omitempty"`
+	Name    string `json:"name,omitempty"`
 	// Started: this call started it.
 	Started bool `json:"started,omitempty"`
 	// Said: this call started it with say as its first message (no
@@ -55,9 +50,9 @@ type DiscussResult struct {
 	Said bool `json:"said,omitempty"`
 }
 
-// Discuss is the discussion of step's item: the sub-agent that discusses
+// Discuss is the discussion of step's item: the session that discusses
 // it, started when start and there is none. One per item: a second call
-// for the same step answers with the same child, a reopen too. say is
+// for the same step answers with the same session, a reopen too. say is
 // the person's first message: a discussion this call starts runs it as
 // its first, with no kickoff turn (Said); an existing one is not told it.
 func (h *Harness) Discuss(step, ask string, start bool, say string) (DiscussResult, error) {
@@ -65,55 +60,65 @@ func (h *Harness) Discuss(step, ask string, start bool, say string) (DiscussResu
 		return DiscussResult{}, errors.New(h.spawnRefusal())
 	}
 	step = strings.TrimSpace(step)
-	if sa := h.discussionOf(step); sa != nil {
-		return DiscussResult{Agent: sa.num}, nil
-	}
-	if !start {
-		return DiscussResult{}, nil
+	if r, err := h.discussionOf(step); err != nil || r.Session != "" || !start {
+		return r, err
 	}
 	g := h.currentPlan()
 	n := g.Get(step)
 	if n == nil || !discussable(n) {
 		return DiscussResult{}, fmt.Errorf("step %s holds no proposal or ask waiting on the person, and nothing it made or linked", step)
 	}
-	return h.startDiscussion(step, "discussion of step "+step, "discusses step "+step, discussBrief(g, n, ask, sessionAddress(h.SessionID())), say)
+	return h.startDiscussion(step, discussBrief(g, n, ask, sessionAddress(h.SessionID())), say)
+}
+
+// discussionOf is the open discussion keyed key, as dund's subject map
+// has it: Session "" none.
+func (h *Harness) discussionOf(key string) (DiscussResult, error) {
+	if key == "" {
+		return DiscussResult{}, nil
+	}
+	link, _ := h.cfg.Peers.(PlanOwnerLink)
+	if link == nil {
+		return DiscussResult{}, nil // no dund: no discussions
+	}
+	got, err := link.SpawnOwner(context.Background(), PlanSpawnRequest{Subject: key, Find: true, Folder: h.Workspace()})
+	if err != nil {
+		return DiscussResult{}, err
+	}
+	return DiscussResult{Session: got.ID, Name: got.Name}, nil
 }
 
 // startDiscussion starts the discussion keyed key (a step, "yours:<id>",
-// "review:<hex>"), briefed with brief: one sub-agent of this session,
-// whose key is its record's from its first instant. The brief goes in
-// its system prompt (Config.Brief), not its conversation (Carl
-// 2026-12-27: "chatting has a large message that should be loaded as a
-// part of its system prompt"); its first message is discussKickoff, and
-// the desk shows the brief folded at the top of its chat (History's
-// "brief" item, ChildHost.Brief live). With say (the person's first
-// message), that is its first message instead: no kickoff turn before
-// the person's words reach the model (Carl 2026-12-28, for veto).
-func (h *Harness) startDiscussion(key, what, says, brief, say string) (DiscussResult, error) {
+// "item:<ref>", "review:<hex>"), briefed with brief: a session dund
+// spawns with this one as its SpawnedBy and key as its subject (6e;
+// subject.go), or the open one dund has for key. The brief goes in its
+// system prompt (Carl 2026-12-27: "chatting has a large message that
+// should be loaded as a part of its system prompt"); its first message is
+// discussKickoff, and the desk shows the brief folded at the top of its
+// chat (History's "brief" item). With say (the person's first message),
+// that is its first message instead: no kickoff turn before the person's
+// words reach the model (Carl 2026-12-28, for veto). It runs at this
+// session's model and grant (clamped by dund), its workspace's rules on,
+// and with no exec when this session has none (a review's host).
+func (h *Harness) startDiscussion(key, brief, say string) (DiscussResult, error) {
+	link, _ := h.cfg.Peers.(PlanOwnerLink)
+	if link == nil {
+		return DiscussResult{}, errors.New("discuss needs dund: a discussion is a session dund starts, and this session runs without it")
+	}
 	say = strings.TrimSpace(say)
-	if !h.agentSlotFree() {
-		running, _ := h.residentAgents()
-		return DiscussResult{}, fmt.Errorf("this session runs %d sub-agents (agents.max %d) or holds its most: Discuss again when one finishes", running, h.agentsMax())
+	first := say
+	if first == "" {
+		first = discussKickoff
 	}
-	var sa *subAgent
-	e := &queuedSpawn{what: what, start: func(ctx context.Context, _ bool) (string, error) {
-		ctx = context.WithValue(ctx, discussKey{}, key)
-		if say != "" {
-			ctx = context.WithValue(ctx, discussSayKey{}, say)
-		}
-		c, err := h.spawnAgentFor(ctx, brief, "", "", "", "", "", "")
-		sa = c
-		if err != nil {
-			return "", err
-		}
-		return fmt.Sprintf("agent #%d %s", sa.num, says), nil
-	}}
-	if _, err := h.spawnGated(e); err != nil {
-		return DiscussResult{}, err
-	} else if sa == nil {
-		return DiscussResult{}, errors.New("no slot for it now: Discuss again when a sub-agent finishes")
+	req := PlanSpawnRequest{Brief: brief, Subject: key, Say: first, Folder: h.Workspace(), Rules: "workspace"}
+	if h.cfg.NoExec {
+		req.Args = append(req.Args, "--no-exec")
 	}
-	return DiscussResult{Agent: sa.num, Started: true, Said: say != ""}, nil
+	got, err := link.SpawnOwner(context.Background(), req)
+	if err != nil {
+		return DiscussResult{}, fmt.Errorf("discuss: %w", err)
+	}
+	return DiscussResult{Session: got.ID, Name: got.Name, Started: !got.Found, Said: !got.Found && say != ""}, nil
 }
 
 // discussKickoff is the first message of a discussion started without
@@ -143,50 +148,18 @@ func (h *Harness) briefSection() string {
 	return "\n\n# Your brief\n\n" + b
 }
 
-// dismissDiscussion dismisses an ended discussion off the caller's
-// goroutine, once after (nil: at once), then closes its gone channel.
-// It runs in the parent's bg, so the parent's Close waits for quit's
-// writes (the child's Close, its agent.json, the plan's release). Before
-// 2026-12-28 it ran on a goroutine nobody waited for: closeAgents found
-// sa.h already taken by quit and returned, and quit wrote the child's
-// agent.json and the plan's .plan.json into a TempDir being removed
-// (TestDiscussEnd_WaitsForTheCallInFlight on CI, run 52309910500).
-// Refused, the parent is closing: its closeAgents stops the child.
-func (s *subAgent) dismissDiscussion(after <-chan struct{}) {
-	gone := s.goneCh()
-	if !s.parent.bg.Go(func() {
-		if after != nil {
-			<-after
-		}
-		s.quit()
-		close(gone)
-	}) {
-		close(gone)
-	}
-}
-
-// closeDiscussion dismisses the discussion keyed key without a report:
-// its owner was told by its host (a your ask), or there is none (a
-// review).
+// closeDiscussion ends the discussion keyed key without a report: its
+// owner was told by its host (a review), or there is none.
 func (h *Harness) closeDiscussion(key string) string {
-	sa := h.discussionOf(key)
-	if sa == nil {
-		return "closed: no discussion of " + key
+	link, err := h.subjectLink()
+	if err == nil {
+		err = link.EndSubject(context.Background(), key, "")
 	}
-	sa.mu.Lock()
-	sa.discussEnd = true
-	sa.mu.Unlock()
-	sa.saveState()
-	if sa.discussEnding() {
-		sa.dismissDiscussion(nil)
+	if err != nil {
+		return "closed: the discussion of " + key + ": " + err.Error()
 	}
-	return fmt.Sprintf("closed: agent #%d's discussion of %s ended", sa.num, key)
+	return "closed: the discussion of " + key + " ended"
 }
-
-// reportsToParent: a discussion keyed key reports to its parent when it
-// ends: a plan step's. A your ask's and a review's report to nobody (dund
-// told the session; a review has no owner).
-func reportsToParent(key string) bool { return yoursOf(key) == "" && reviewOf(key) == "" }
 
 // discussable: n waits on the person's answer (a proposal, or a kept
 // ask: blocked by you with ask:), or it has items the person may talk
@@ -202,22 +175,6 @@ func waitsOnPerson(n *taskgraph.Node) bool {
 		return false
 	}
 	return planfile.IsProposal(n) || planfile.Ask(n) != "" && planfile.OnPerson(planfile.BlockedBy(n))
-}
-
-// discussionOf is the open discussion of step, nil none.
-func (h *Harness) discussionOf(step string) *subAgent {
-	if step == "" {
-		return nil
-	}
-	for _, sa := range h.agentList() {
-		sa.mu.Lock()
-		mine := sa.discuss == step && !sa.discussEnd && sa.state != agentDismissed
-		sa.mu.Unlock()
-		if mine {
-			return sa
-		}
-	}
-	return nil
 }
 
 // discussBrief is a discussion's first message: the item as its parent's
@@ -284,50 +241,23 @@ func discussBrief(g *taskgraph.Graph, n *taskgraph.Node, ask, parent string) str
 	return b.String()
 }
 
-// discussState is s's discussion: its step ("" it is none) and whether
-// it is ending (the person answered its item).
-func (s *subAgent) discussState() (step string, end bool) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.discuss, s.discussEnd
-}
-
 // endDiscussions ends the discussion of step: the person answered its
-// item (what: the answer, as dund recorded it in the step). The child is
-// told after its tool call in flight, and its reply is its report to the
-// parent (settleReporting); then it is dismissed. A stopped one (its engine restarted since) reports in
-// dun's words.
+// item (what: the answer, as dund recorded it in the step). dund tells it
+// by the one message verb, and its reply is its report to this session,
+// a message from it (dund subject.go); then it ends. Off the caller's
+// goroutine: the answer's handling does not wait on dund.
 func (h *Harness) endDiscussions(step, what string) {
-	sa := h.discussionOf(step)
-	if sa == nil {
+	link, err := h.subjectLink()
+	if err != nil {
 		return
 	}
-	sa.mu.Lock()
-	sa.discussEnd = true
-	stopped := sa.h == nil
-	sa.mu.Unlock()
-	sa.saveState()
-	if stopped {
-		if !sa.discussEnding() {
-			return
+	text := "[dun] The person " + what + " The discussion is over. Reply now with your report to your parent, in a few lines: " +
+		"what the person asked and what you answered, what you revised (and where), and their decision. Nothing else."
+	h.bg.Go(func() {
+		if err := link.EndSubject(context.Background(), step, text); err != nil {
+			h.notifyQuietly(fmt.Sprintf("The discussion of your step %s did not end: %v", step, err))
 		}
-		h.notifyChildEnded(sa.num, fmt.Sprintf("agent #%d's discussion of your step %s ended: the person %s It was stopped and reports nothing more.", sa.num, step, what))
-		sa.dismissDiscussion(nil)
-		return
-	}
-	// After the call in flight: the interpret whose answer ended the item
-	// runs to its end, and the report covers it (UserInput.AfterCall).
-	sa.tellInput(UserInput{AfterCall: true, Text: "[dun] The person " + what + " The discussion is over. Reply now with your report to your parent, in a few lines: " +
-		"what the person asked and what you answered, what you revised (and where), and their decision. Nothing else."})
-}
-
-// discussReport is an ended discussion's report to its parent.
-func (s *subAgent) discussReport(step string) string {
-	_, _, final, _ := s.snapshot()
-	if strings.TrimSpace(final) == "" {
-		final = "(none: it ended without a reply)"
-	}
-	return fmt.Sprintf("agent #%d's discussion of your step %s with the person ended; it is dismissed.\nreport: %s", s.num, step, final)
+	})
 }
 
 // answeredWords is a plan-answer as the end of a discussion says it: an
@@ -350,26 +280,22 @@ func answeredWords(c proto.PlanAnswerCtl) string {
 
 // reviseToParent is a discussion's `dunctl propose`. An item
 // discussion's change beyond its file (another file, an act that cannot
-// be undone) is staged with its parent; one to its own file is refused,
-// naming write: it changes that itself (discussitem.go, Carl
+// be undone) is staged with its spawner, by a message; one to its own file
+// is refused, naming write: it changes that itself (discussitem.go, Carl
 // 2026-12-27). A step discussion's own item is refused, naming dunctl
 // revise: it edits that in place (revise.go, Carl 2026-12-22).
-func (h *Harness) reviseToParent(o plansvc.ProposeOpts) (string, error) {
-	sa := h.self
-	if sa == nil || h.parent == nil {
-		return "", errors.New("propose: this discussion has no parent to revise with")
-	}
-	step, _ := sa.discussState()
+func (h *Harness) reviseToParent(ctx context.Context, o plansvc.ProposeOpts) (string, error) {
+	spawner, step := h.subjectParts()
 	if id := yoursOf(step); id != "" {
 		return "", errYoursDiscussion(id)
 	}
 	if ref := itemOf(step); ref != "" {
 		// Its own file it changes itself; anything beyond it is staged,
 		// never done (discussitem.go).
-		if own := h.parent.itemPath(ref); own != "" {
+		if own := h.itemPath(ref); own != "" {
 			for _, a := range o.Artifacts {
 				for _, n := range []string{a.Name, a.Link} {
-					if n != "" && !strings.Contains(n, "://") && filepath.Clean(h.parent.itemPath(n)) == filepath.Clean(own) {
+					if n != "" && !strings.Contains(n, "://") && filepath.Clean(h.itemPath(n)) == filepath.Clean(own) {
 						return "", fmt.Errorf("%s is the file this chat is about: change it yourself with write (the person's request here is their approval for it); propose only what is beyond it", ref)
 					}
 				}
@@ -381,7 +307,9 @@ func (h *Harness) reviseToParent(o plansvc.ProposeOpts) (string, error) {
 		as, _ := json.Marshal(o.Artifacts)
 		cmd := fmt.Sprintf("dunctl propose --artifacts %s --use %s --why %s --tldr %s --risks %s",
 			shellQuote(string(as)), shellQuote(o.Use), shellQuote(o.Why), shellQuote(o.TLDR), shellQuote(o.Risks))
-		h.parent.notifyAndWake(fmt.Sprintf("agent #%d, discussing %s with the person: they want a change beyond that file. If you agree, propose it to them: %s", sa.num, ref, cmd))
+		if _, err := h.cfg.Peers.Send(ctx, 0, spawner, fmt.Sprintf("Discussing %s with the person: they want a change beyond that file. If you agree, propose it to them: %s", ref, cmd), true); err != nil {
+			return "", fmt.Errorf("propose: %w", err)
+		}
 		return "Sent to your parent: it proposes the change to the person. Tell them so; nothing is done until they approve it.", nil
 	}
 	if id := reviewOf(step); id != "" {
@@ -392,28 +320,4 @@ func (h *Harness) reviseToParent(o plansvc.ProposeOpts) (string, error) {
 	// identical cards (Carl 2026-12-22).
 	return "", fmt.Errorf("you discuss step %s: revise it in place, dunctl revise %s with the revised artifacts, use, why, tldr and risks "+
 		"(or withdraw it: dunctl withdraw %s --reason \"…\"); dunctl propose would make a second item beside it", step, step, step)
-}
-
-// discussEnding takes an ended discussion's end (its report and its
-// dismissal) for the caller: true once, false after. A run that settles
-// after the end-tell's reply, or a second answer, ends nothing again
-// (closing its gone channel twice panicked).
-func (s *subAgent) discussEnding() bool {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.discussOver {
-		return false
-	}
-	s.discussOver = true
-	return true
-}
-
-// goneCh is closed once an ended discussion is dismissed.
-func (s *subAgent) goneCh() chan struct{} {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.discussGone == nil {
-		s.discussGone = make(chan struct{})
-	}
-	return s.discussGone
 }

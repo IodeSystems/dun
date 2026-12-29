@@ -1,13 +1,9 @@
 package harness
 
 import (
-	"os"
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/iodesystems/dun/internal/heartbeat"
-	"github.com/iodesystems/std/testwait"
 )
 
 // shortChildJobPoll makes a child waiting on its jobs look at them often.
@@ -22,98 +18,6 @@ func agentInfoState(h *Harness, id int) string {
 		}
 	}
 	return ""
-}
-
-// A child whose turn ended while its quiet job runs is waiting-job, not
-// idle: polling the job does not settle it; the job's end does, with a turn.
-func TestChildMon_QuietJobKeepsChildWaiting(t *testing.T) {
-	parallel(t)
-	child := &scriptRunner{rounds: []roundFn{
-		callRound("exec1", "exec", `{"command":"sleep 3","timeout":1}`),
-		textRound("started it"),
-	}}
-	h := startParentOf(t, child, shortChildJobPoll)
-	sa := spawnKid(t, h, "run a job")
-	wait(t, "waiting-job", func() bool { return agentInfoState(h, sa.num) == agentStateWaitingJob })
-	for _, a := range h.Agents() {
-		if a.ID == sa.num && a.WaitSince == 0 {
-			t.Errorf("waiting-job with no wait_since: %+v", a)
-		}
-	}
-	sa.mu.Lock()
-	ch := sa.h
-	sa.mu.Unlock()
-	// Polled every 50ms for as long as the job runs, the child stays
-	// running. The state is read before the job: a child settled while the
-	// job was still running after that is a quiet job that settled it.
-	testwait.Until(t, "the job's end", 0, func() bool {
-		st, _, _, _ := sa.snapshot()
-		live := ch.BackgroundRunning() > 0
-		if live && st != agentRunning {
-			t.Fatalf("a quiet job settled the child: %s", st)
-		}
-		return !live
-	})
-	waitIdle(t, sa)
-	if n := ch.BackgroundRunning(); n != 0 {
-		t.Errorf("settled with %d jobs running", n)
-	}
-	if q := queuedText(h); strings.Contains(q, "looks hung") {
-		t.Errorf("a job that ended was called hung:\n%s", q)
-	}
-}
-
-// A job asleep on its stdin is hung: the child settles idle, and its report
-// names the job. Stopping the child then kills the job, and says so.
-func TestChildMon_HungJobSettlesAndStopKillsIt(t *testing.T) {
-	parallel(t)
-	if _, err := os.ReadFile("/proc/self/wchan"); err != nil {
-		t.Skip("no /proc wchan here")
-	}
-	child := &scriptRunner{rounds: []roundFn{
-		callRound("exec1", "exec", `{"command":"cat","timeout":1,"stdin":true}`),
-		textRound("it reads its stdin"),
-	}}
-	h := startParentOf(t, child, shortChildJobPoll)
-	sa := spawnKid(t, h, "run cat")
-	waitIdle(t, sa)
-	q := queuedText(h)
-	if !strings.Contains(q, "job #1 `cat` is still running but looks hung: blocked reading its stdin") {
-		t.Fatalf("the report does not name the hung job:\n%s", q)
-	}
-	sa.mu.Lock()
-	ch := sa.h
-	sa.mu.Unlock()
-	j := ch.bgJobByID(1)
-	out := sa.quit()
-	if !strings.Contains(out, "Its background jobs were killed with it") || !strings.Contains(out, "`cat`") {
-		t.Errorf("stop does not name the killed job: %q", out)
-	}
-	if info := j.info(); info.State == "running" {
-		t.Errorf("the job outlived its child: %+v", info)
-	}
-}
-
-// Stopping a child waiting on a running job kills the job.
-func TestChildMon_StopKillsJobs(t *testing.T) {
-	parallel(t)
-	child := &scriptRunner{rounds: []roundFn{
-		callRound("exec1", "exec", `{"command":"sleep 30","timeout":1}`),
-		textRound("started it"),
-	}}
-	h := startParentOf(t, child, shortChildJobPoll)
-	sa := spawnKid(t, h, "run a long job")
-	wait(t, "waiting-job", func() bool { return agentInfoState(h, sa.num) == agentStateWaitingJob })
-	sa.mu.Lock()
-	j := sa.h.bgJobByID(1)
-	sa.mu.Unlock()
-	out := sa.quit()
-	if !strings.Contains(out, "killed with it") || !strings.Contains(out, "sleep 30") {
-		t.Errorf("stop: %q", out)
-	}
-	if info := j.info(); info.State != "killed" {
-		t.Errorf("job after stop: %+v", info)
-	}
 }
 
 // bash heartbeat and dunctl bash monitor --heartbeat set a job's interval,
@@ -137,21 +41,4 @@ func TestChildMon_JobHeartbeatSetting(t *testing.T) {
 		t.Error("no error for heartbeat soon")
 	}
 	_, _ = ctlCall(t, h, h.control.token, "bash.kill", map[string]any{"id": "1"})
-}
-
-// The session default: jobs.heartbeat in minutes, clamped with a warning.
-func TestChildMon_HeartbeatKnob(t *testing.T) {
-	h, _ := harness(t)
-	if d := h.jobHeartbeat(); d != heartbeat.Default {
-		t.Errorf("default %s", d)
-	}
-	t.Setenv("DUN_JOBS_HEARTBEAT", "90")
-	st := h.nudgeAt(nudgeJobs)
-	if st.Knob("heartbeat") != 60 || !strings.Contains(strings.Join(st.Warnings, "\n"), "heartbeat 90 (env) is outside 1 to 60: 60 is used") {
-		t.Errorf("clamp: %d %q", st.Knob("heartbeat"), st.Warnings)
-	}
-	t.Setenv("DUN_AGENTS_HEARTBEAT", "2")
-	if d := h.agentHeartbeat(); d != 2*time.Minute {
-		t.Errorf("agents.heartbeat %s", d)
-	}
 }

@@ -7,7 +7,6 @@ import (
 	"os"
 	"slices"
 	"sort"
-	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -546,7 +545,6 @@ func (s *Service) prepareStop(why string, adopt bool) error {
 		note        string
 		quiet, held bool
 		restored    *proto.Ask
-		agents      []int
 	}
 	var fellBack []*session
 	was := map[*session]before{}
@@ -569,7 +567,7 @@ func (s *Service) prepareStop(why string, adopt bool) error {
 		held := ses.heldWake
 		if working || held {
 			was[ses] = before{note: ses.resume, quiet: ses.resumeQuiet, restored: ses.restored,
-				agents: ses.cutAgents, held: held}
+				held: held}
 		}
 		ses.actMu.Unlock()
 		if working {
@@ -591,7 +589,7 @@ func (s *Service) prepareStop(why string, adopt bool) error {
 		if err := s.saveRegistry(); err != nil {
 			for ses, b := range was {
 				ses.actMu.Lock()
-				ses.resume, ses.resumeQuiet, ses.restored, ses.cutAgents, ses.heldWake = b.note, b.quiet, b.restored, b.agents, b.held
+				ses.resume, ses.resumeQuiet, ses.restored, ses.heldWake = b.note, b.quiet, b.restored, b.held
 				ses.actMu.Unlock()
 			}
 			for _, ses := range fellBack {
@@ -641,10 +639,6 @@ func (s *session) recordStop(why string) {
 		calls = append(calls, c)
 	}
 	sort.Strings(calls)
-	s.cutAgents = nil
-	for _, a := range agents {
-		s.cutAgents = append(s.cutAgents, a.ID)
-	}
 	held := s.heldWake
 	s.heldWake = false
 	if s.ask != nil && s.asking {
@@ -893,16 +887,11 @@ func resumeMessage(why string, turn bool, jobs []proto.JobInfo, agents []proto.A
 		for i, a := range agents {
 			list[i] = fmt.Sprintf("#%d (%s)", a.ID, clipLine(a.Prompt, 80))
 		}
-		b.WriteString(" The restart cut these sub-agents mid-run: " + strings.Join(list, ", ") + "; dun resumes each with its task, and you hear from it as usual.")
+		b.WriteString(" The restart cut these sub-agents mid-run: " + strings.Join(list, ", ") + "; start again the ones you still need (6e: dund resumes no sub-agent in an engine).")
 	}
 	b.WriteString(" Resume the task.")
 	return b.String()
 }
-
-// agentContinue is what a sub-agent the restart cut mid-run is told after
-// it, to go on with its task.
-const agentContinue = resumePrefix + "dund restarted while you were working, and your run was cut off at the point above. " +
-	"Continue your task from there; check what a cut tool call did before you run it again."
 
 // notContinued ends a resume message that goes as a quiet note: the turn
 // it is about was itself dund's automatic continue.
@@ -928,9 +917,8 @@ var crashedMidTurn = func(workspace, id string) bool {
 }
 
 // resumeFlagged wakes every session the last stop flagged: its engine
-// starts and gets the resume message as a user message, and each sub-agent
-// the stop cut is told to continue its task (proto.AgentCmd "continue";
-// the parent hears of it in the message and from its engine). Then the
+// starts and gets the resume message as a user message (6e: no sub-agent
+// runs in an engine, so none is told to continue). Then the
 // automatic messages held while the upgrade was pending are sent, in
 // order. Each flag is cleared once sent, so it is sent once. A session
 // with a restored question is not woken: the question is shown again, and
@@ -940,7 +928,7 @@ func (s *Service) resumeFlagged() {
 	sent := 0
 	for _, ses := range s.all() {
 		ses.actMu.Lock()
-		msg, quiet, agents, queued := ses.resume, ses.resumeQuiet, ses.cutAgents, ses.queued
+		msg, quiet, queued := ses.resume, ses.resumeQuiet, ses.queued
 		ses.actMu.Unlock()
 		if ses.restoredAsk() != nil {
 			ses.showRestored()
@@ -959,7 +947,6 @@ func (s *Service) resumeFlagged() {
 		if msg != "" {
 			var err error
 			if quiet {
-				agents = nil
 				err = ses.send(proto.NewCommand("", &proto.ServiceNotice{Quiet: true,
 					Text: strings.TrimPrefix(msg, resumePrefix) + notContinued}))
 			} else {
@@ -974,18 +961,9 @@ func (s *Service) resumeFlagged() {
 			ses.actMu.Unlock()
 			sent++
 		}
-		var agentsLeft []int
-		for _, n := range agents {
-			c := proto.NewCommand("", &proto.AgentCmd{ID: strconv.Itoa(n), Action: "continue", Content: agentContinue})
-			if err := ses.send(c); err != nil {
-				log.Printf("dund: could not resume sub-agent #%d of %s: %v", n, ses.id, err)
-				agentsLeft = append(agentsLeft, n)
-			}
-		}
-		if len(agents) > 0 || len(queued) > 0 || quiet {
+		if len(queued) > 0 || quiet {
 			// What could not be sent stays for the next start.
 			ses.actMu.Lock()
-			ses.cutAgents = agentsLeft
 			ses.queued = ses.queued[min(len(queued), len(ses.queued)):]
 			ses.actMu.Unlock()
 			ses.keepQueued(ses.deliverQueued(queued))

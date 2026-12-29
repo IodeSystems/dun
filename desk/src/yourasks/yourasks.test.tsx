@@ -452,7 +452,7 @@ describe("an ask's discussion", () => {
     await say("it was the watcher, not the restart");
     await flush();
     expect(discusses().at(-1)).toEqual({ sessionId: "d1", yours: "ya1", start: true, say: "it was the watcher, not the restart" });
-    expect(host.querySelector(".plQDisc")!.getAttribute("title")).toContain("sub-agent 2 ");
+    expect(host.querySelector(".plQDisc")!.getAttribute("title")).toContain("a chat of the session that asked");
     const sub = store.get().sessions["hz/dun/d1.2"];
     expect([...sub.queued.map((q: any) => q.text), ...sub.items.filter((i: any) => i.kind === "user").map((i: any) => i.text)]).toContain("it was the watcher, not the restart");
     expect(store.get().sessions["hz/dun/d1"].queued).toEqual([]); // nothing to the owner's chat
@@ -462,13 +462,13 @@ describe("an ask's discussion", () => {
   it("is one per ask, found again when the ask is opened again; another ask has its own", async () => {
     has = { ya1: 2 };
     await item("ya1");
-    expect(host.querySelector(".plQDisc")!.getAttribute("title")).toContain("sub-agent 2 ");
+    expect(host.querySelector(".plQDisc")!.getAttribute("title")).toContain("a chat of the session that asked");
     act(() => root.unmount());
     root = createRoot(host);
     reqs = [];
     await item("ya1");
     expect(discusses()).toEqual([{ sessionId: "d1", yours: "ya1", start: false }]);
-    expect(host.querySelector(".plQDisc")!.getAttribute("title")).toContain("sub-agent 2 ");
+    expect(host.querySelector(".plQDisc")!.getAttribute("title")).toContain("a chat of the session that asked");
     await item("ya2");
     expect(discusses().at(-1)).toEqual({ sessionId: "d1", yours: "ya2", start: false });
     expect(host.querySelector(".yaDisc .composer textarea")).not.toBeNull(); // looked up: none for this ask

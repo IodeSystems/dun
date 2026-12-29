@@ -2,6 +2,7 @@ package dund
 
 import (
 	"errors"
+	"log"
 	"strconv"
 	"strings"
 
@@ -57,6 +58,11 @@ func (s *Service) yoursRecord(from *session, r *proto.YoursRecord) ([]proto.Your
 		return s.yoursShown(from.owner, s.yours.OpenOf(w)), nil
 	}
 	if r.Suggest != nil {
+		// A discussion's suggestion is for its spawner's ask (subject.go).
+		as, agent := s.discussionAsSpawner(from)
+		if agent != "" {
+			w, r.Agent = s.yoursWho(as, agent), agent
+		}
 		g := *r.Suggest
 		g.Agent = r.Agent
 		got, err := s.yours.Suggest(w, g)
@@ -162,19 +168,20 @@ func (s *Service) YourAsks(principal string, q proto.YourAsks) (proto.YourAsksDo
 	return proto.YourAsksDone{Items: s.yoursShown(principal, got)}, nil
 }
 
-// yoursClosed ends the discussions of the items the person archived: their
-// sessions' engines dismiss them (harness YoursClosed); a session not
-// running has none running either.
+// yoursClosed ends the discussions of the items the person archived, with
+// no report: the session was told (subject.go).
 func (s *Service) yoursClosed(principal string, got []proto.YourAsk) {
 	for _, it := range got {
 		if it.Archived == nil {
 			continue
 		}
 		ses, err := s.Get(principal, it.Session)
-		if err != nil || !ses.loaded() {
+		if err != nil {
 			continue
 		}
-		_ = ses.send(proto.NewCommand("", &proto.ControlCmd{ID: "yours-closed", Action: it.ID}))
+		if err := s.endSubject(ses, &proto.SubjectReq{Key: "yours:" + it.ID}); err != nil {
+			log.Printf("dund: your ask %s's discussion: %v", it.ID, err)
+		}
 	}
 }
 

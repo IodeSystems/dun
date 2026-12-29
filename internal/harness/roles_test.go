@@ -221,42 +221,6 @@ func TestSideRunner_EffortClampedToTheTier(t *testing.T) {
 	}
 }
 
-// A child on a tier is clamped to the tier's model, and a tier whose model
-// takes no tool calls is the child default, with the note.
-func TestSubAgent_TierRoleModel(t *testing.T) {
-	var asked []askedFor
-	h := startParentOn(t, &scriptRunner{rounds: []roundFn{textRound("done"), textRound("done")}}, &asked)
-	only := capsRunner{scriptRunner: &scriptRunner{rounds: []roundFn{textRound("done")}}, client: thinkingOnlyClient("small")}
-	h.cfg.ClientFor = func(provider, model string) (ChildClient, error) { return ChildClient{Runner: only}, nil }
-	h.cfg.Tiers = []Tier{{Name: TierLow, Provider: "local", Model: "small"}}
-	sa, err := h.spawnAgentFor(context.Background(), "x", TierLow, "", "", "", "", "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	waitIdle(t, sa)
-	if sa.effective != EffortMinimal || sa.effort != EffortMinimal || !strings.HasPrefix(sa.effortWhy, "minimal (none not supported") {
-		t.Errorf("fast's lowest on a thinking-only model: %q %q %q", sa.effective, sa.effort, sa.effortWhy)
-	}
-	if got := h.Agents()[0]; got.Effort != EffortMinimal {
-		t.Errorf("agents event effort %q", got.Effort)
-	}
-	// No tool support: the child default (here the session's model).
-	c := llm.NewClient("http://notools.test/v1", "", "small")
-	c.SetCapabilities(llm.Capabilities{Endpoint: "http://notools.test/v1", Model: "small", Facts: map[string]llm.Fact{
-		CapToolsSupported: {Value: "false", Source: llm.SourceHost}}})
-	h.cfg.ClientFor = func(provider, model string) (ChildClient, error) {
-		return ChildClient{Runner: capsRunner{scriptRunner: &scriptRunner{}, client: c}}, nil
-	}
-	sa, err = h.spawnAgentFor(context.Background(), "x", TierLow, "", "", "", "", "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	waitIdle(t, sa)
-	if sa.note != "tier low unavailable: small takes no tool calls (tools.supported=false); ran on the session's model" || sa.tierName() != "" {
-		t.Errorf("no-tools tier: note %q tier %q", sa.note, sa.tierName())
-	}
-}
-
 // With no config, every role sends what it sent before roles: main nothing,
 // fold and rescue none, the other side calls their options untouched, a
 // child the saved level it loads itself.
@@ -304,36 +268,6 @@ func TestRoles_NoConfigSendsAsBefore(t *testing.T) {
 		if o.Effort != w || o.ReasoningBudgetTokens != nil {
 			t.Errorf("%s sends %+v", k, o)
 		}
-	}
-}
-
-// lowest is a level wherever one is taken; a typo from the child default
-// is refused at spawn, not dropped; a resumed child's off is none.
-func TestEffort_LowestTypoAndResume(t *testing.T) {
-	parallel(t)
-	if l, ok := NormalizeEffort(" Lowest "); !ok || l != EffortLowest {
-		t.Errorf("lowest: %q %v", l, ok)
-	}
-	if _, ok := NormalizeEffort("hgih"); ok {
-		t.Error("a typo was taken")
-	}
-	if loadedEffort("off") != EffortOff || loadedEffort("hgih") != "" || loadedEffort("") != "" {
-		t.Errorf("loaded: %q %q", loadedEffort("off"), loadedEffort("hgih"))
-	}
-	var asked []askedFor
-	h := startParentOn(t, &scriptRunner{rounds: []roundFn{textRound("done")}}, &asked)
-	h.cfg.ChildEffort, h.cfg.ChildEffortSource = "hgih", "--child-effort"
-	if _, err := h.spawnAgentFor(context.Background(), "x", "", "", "", "", "", ""); err == nil || !strings.Contains(err.Error(), `effort "hgih" (--child-effort)`) {
-		t.Errorf("typo spawn: %v", err)
-	}
-	h.cfg.ChildEffort = "lowest"
-	sa, err := h.spawnAgentFor(context.Background(), "x", "", "", "", "", "", "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	waitIdle(t, sa)
-	if sa.effort != EffortOff {
-		t.Errorf("lowest on a fake child: %q", sa.effort)
 	}
 }
 

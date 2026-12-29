@@ -256,10 +256,10 @@ type Config struct {
 	// expects (dun -p "task": an answer after a delimiter, answer.go).
 	SystemNote string
 	// Brief is a discussion's brief (discuss.go startDiscussion): what it
-	// discusses and its rules, in its system prompt after the child's core
-	// section, not in its conversation (Carl 2026-12-27). Fixed from its
-	// spawn (its record's Prompt), so the prompt's prefix stays
-	// cache-stable; its first message is discussKickoff.
+	// discusses and its rules, in its system prompt, not in its
+	// conversation (Carl 2026-12-27). Fixed from its spawn (dund's
+	// --brief-file), so the prompt's prefix stays cache-stable; its first
+	// message is the person's, or discussKickoff.
 	Brief string
 	// NoDir is a session attached to no directory (dun --no-dir, nodir.go):
 	// no file tools, no rules, and no server that needs a project directory.
@@ -390,9 +390,7 @@ type Config struct {
 	// OnAgentEntry fires for each entry a WATCHED sub-agent's transcript gets
 	// (Harness.AgentWatch): a person is reading that child's conversation.
 	OnAgentEntry func(id int, items []HistoryItem)
-	// Persist: the session persists (dund's /persist). Its sub-agents carry
-	// the setting: a resume restarts the ones that were running or idle,
-	// idle, instead of leaving them stopped (subagent.go, restoreAgents).
+	// Persist: the session persists (dund's /persist).
 	Persist bool
 	// OnJobs fires when a background job starts, finishes, or is re-tuned. Same
 	// argument as OnAgents: jobs is model-facing, so without this a job
@@ -461,6 +459,10 @@ type Config struct {
 	// --step-of for a step's child): it counts its run (stepTrack) and its
 	// turn's end carries it (StepRun). "" for any other session.
 	StepOf string
+	// Subject is what a discussion or an artifact chat is of, `S#<key>`
+	// (6e; dund's --subject; subject.go): S its spawner, key as S keyed it.
+	// "" for any other session.
+	Subject string
 	// SkillExtract is when the session drafts skills (skillextract.go):
 	// "" or off, churn, task. The skills section of dun.json, else
 	// DUN_SKILL_EXTRACT; cmd/dun resolves it.
@@ -584,9 +586,7 @@ type Harness struct {
 	// that from a child would stop the servers out from under the parent.
 	agMu  sync.Mutex
 	agSeq int
-	// spawnQ holds the spawns over agents.max, limits /limits's values
-	// (agentlimits.go; the root's).
-	spawnQ spawnQueue
+	// limits are /limits's values (agentlimits.go; the root's).
 	limits sessionLimits
 	// triggerWg waits for the turn-end memory-trigger goroutines (turnThenTriggers).
 	triggerWg sync.WaitGroup
@@ -597,11 +597,6 @@ type Harness struct {
 	// word to the originator, its needs resolved): Close waits for it, with
 	// no bound, so a slow word is not lost.
 	bg bgwork.Group
-	// spawnWork is the sub-agents' starts, and a given-up start's dismissal
-	// and onFail (agentlimits.go): they write the plan and the child's
-	// files. Close waits for it at most agentCloseGrace: a start that
-	// ignores its ctx must not hang Close.
-	spawnWork bgwork.Group
 
 	// rounds is what each model round cost, the open turn's totals and the
 	// endpoint's prefill speed (roundstats.go). The root session's only.
@@ -613,6 +608,8 @@ type Harness struct {
 	agentID    int           // this harness's id within its parent; 0 for a root
 	self       *subAgent     // this harness's own record IN its parent; nil for a root
 	stepTrack  *track        // a step's child's own run (Config.StepOf; stepchild.go); nil else
+	item       itemWatch     // an item discussion's look at its file (discussitem.go)
+	subjects   subjectNotes  // this session's item discussions' accounts (subject.go)
 	turnRounds turnRounds    // this turn's tool-call rounds, for the turn limit
 	deadline   deadlineState // the wall-time deadline's warnings said (deadline.go)
 	box        boxState      // the plan steps' time boxes: timers and check-ins said (box.go)
@@ -808,7 +805,7 @@ type Harness struct {
 	// shared is each server reached through dund's gateway: its grant
 	// (servers_share.go). Guarded by srvMu.
 	shared map[string]ShareGrant
-	// ownMgr is a child's own instances (servers_share.go childOwn): an
+	// ownMgr is a child's own instances (none since 6e): an
 	// agent instance, and for a child isolated in a tree of its own each
 	// server keyed on {{workspace}}. own names them; every other server is
 	// its parent's, in mgr. Set in Start, before any turn.
@@ -1083,18 +1080,11 @@ func Start(ctx context.Context, cfg Config) (*Harness, error) {
 	}
 	// A CHILD shares its parent's manager. Same worktree root means the same
 	// servers answer the same questions, so spawning a second set would pay for
-	// a second raglit ingest to get identical answers. It also must not start or stop them: that is the parent's.
-	//
-	// The exception is the child's own instances (childOwn): a server with
-	// instance agent, and, for a child isolated in a tree of its own, each
-	// server keyed on {{workspace}}. They run in a manager of the child's,
-	// under the same ids, so the tool names the model sees do not change.
+	// a second raglit ingest to get identical answers. It also must not
+	// start or stop them: that is the parent's.
 	cfg.StartClock.Begin("session")
 	mgr, ownsMgr := cfg.Parent.managerFor()
-	var own map[string]bool
-	if cfg.Parent != nil {
-		servers, own = childOwn(cfg.Parent, cfg, servers)
-	}
+	var own map[string]bool // no child of this engine runs its own (6e: a child is a session)
 	store, err := openSessionStore(cfg.SessionFile)
 	if err != nil {
 		if ownsMgr {
@@ -1117,6 +1107,7 @@ func Start(ctx context.Context, cfg Config) (*Harness, error) {
 	if cfg.StepOf != "" && cfg.Parent == nil {
 		h.stepTrack = &track{} // a step's child counts its own run (stepchild.go)
 	}
+	h.itemLook() // an item discussion's file, as it starts (discussitem.go)
 	h.control.listChanged.delay = cfg.Waits.ListChanged
 	// Every request's trace id (trace.go): a child's are its parent's ids.
 	if cfg.Parent != nil {
@@ -1401,19 +1392,14 @@ func Start(ctx context.Context, cfg Config) (*Harness, error) {
 			x.startSync()
 		}
 	}
-	// Children of a resumed session are gone as processes but their transcripts
-	// are not. Register them (restarted, in a session that persists; else
-	// stopped) and SAY so — a model that spawned an agent last session must
-	// not assume it is still working.
+	// A plan node an in-process child of an engine before 6e owned is
+	// released at start: no child of this engine runs (6e), so its owner is
+	// gone.
 	cfg.StartClock.Begin("sub-agents")
 	if !ownsMgr {
 		return h, nil // a child does not have children: depth stays at 1
 	}
-	// Once, at start: which children came back, and how.
-	if note := h.restoredAgentsNote(h.restoreAgents()); note != "" {
-		h.Aside(note)
-		h.agentsChanged()
-	}
+	h.planReleaseOrphans()
 	// What dun is in this session, for dun session <id> info (harnessinfo.go).
 	// Not on a goroutine: a write landing after the caller closed the session
 	// (a test's temp dir removed) fails its cleanup.
@@ -1480,6 +1466,7 @@ func (h *Harness) AskAs(ctx context.Context, id, task string) (agent.TurnResult,
 	res, err = h.finishInterrupt(ctx, res, err)
 	h.untilTurnEnd(res, err)
 	h.skillAfterTurn(ctx, err)
+	h.itemTurnEnd(ctx, res.Reply) // an item discussion's changed file (discussitem.go)
 	h.ledgerEnd(ctx, err)
 	h.netWaitAfter(err)
 	return res, err
@@ -1547,20 +1534,13 @@ func (h *Harness) Close() {
 	h.infoMu.Unlock()
 	h.settleClose()
 	h.netWaitClose()
-	h.end()             // the plan's result file (import.go)
-	h.spawnQueueClose() // nothing queued starts now (agentlimits.go)
-	h.box.close()       // no box's check-in from here on (box.go)
+	h.end()       // the plan's result file (import.go)
+	h.box.close() // no box's check-in from here on (box.go)
 	h.closeAgents()
 	h.close() // the control socket (ctl.go)
-	// The sub-agents' starts (spawnQueueClose gave them up) end here,
-	// bounded as closeAgents is: a start that ignores its ctx (one did, for
-	// days: agentlimits.go) must not hang Close. Then what a plan change
-	// began off its caller's, unbounded, and the rounds still waiting for
-	// their trace id are written: nothing of this session's is written
-	// after Close.
-	if !h.spawnWork.CloseWithin(agentCloseGrace) {
-		logGoroutines(fmt.Sprintf("Close: a sub-agent's start still runs after %s", agentCloseGrace))
-	}
+	// What a plan change began off its caller's, unbounded, and the rounds
+	// still waiting for their trace id are written: nothing of this
+	// session's is written after Close.
 	h.bg.Close()
 	if !h.isChild() && h.trace != nil {
 		h.trace.hub.close()
@@ -1573,7 +1553,7 @@ func (h *Harness) Close() {
 	// Starts still in flight are cancelled and waited for before the managers
 	// close: a server not yet in a manager would outlive the harness.
 	h.startsClose()
-	// The shell this harness owns. A child's is its own (see childConfig), so
+	// The shell this harness owns. A child's is its own, so
 	// closing it here does not touch the parent's.
 	if hs, ok := h.cfg.Exec.(*HostShell); ok {
 		hs.Close()

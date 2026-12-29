@@ -459,9 +459,33 @@ rollback proven at each. Estimates are non-test lines.
   Waits.IdleOpen, ArtifactChat.Queued. Left in-process: artifact chats and
   discussions (6e); spawnQ now counts only their starts, and refuses one
   past agents.max. Estimated ~+200-500, -400; landed (below).
-- **6e discussions and artifact chats.** dund's subject map: find-or-spawn,
-  single-flight per (owner, key); dund tells the child its subject.
-  ~+200-400, -250.
+- **6e discussions and artifact chats spawned** (landed 2026-12-29;
+  docs/sessions.md "Discussions and artifact chats"; decisions.md
+  "Discussions and artifact chats are spawned sessions"). dund's subject
+  map (dund subject.go): one open child per (spawner, key), found or
+  spawned under one lock; `find` looks up only; `--subject
+  <spawner>#<key>` at each start. The one spawn request carries `subject`,
+  `say` and `find`. A discussion's brief is its system prompt
+  (`--brief-file`), the person's say its first message. Turn order: the
+  discussion's session owns its transcript, and its turns are the
+  person's and its own; the spawner's engine owns the item and makes
+  each change to it (peer op `subject_edit`, control `subject-edit`).
+  Its end: `subject_end` with the end message; the reply is its one
+  report, then dund stops its engine. Caps: a discussion is in no queue
+  and counts against `agents.discussions` (4), not agents.max; a fifth is
+  refused. An artifact chat is a brief's child with a subject, in the
+  queue, refused at agents.max (6d's choice). Deleted: artifactRunBrief,
+  artifactStartBrief, spawnAgentFor and childConfig, restoreAgents,
+  resumeAgent, restoredAgentsNote, the engine's spawn queue (spawnQ,
+  spawnGated, the start's slot, phases and log line, held children),
+  stepSpawn, the in-process isolation builder (newIsolation,
+  dirWorktree), subAgent's discussion fields, YoursClosed and the
+  `yours-closed` control's handling, dund's cutAgents (record, upgrade
+  continue, wake), and the 6 waiting grant sites (inc6-ischild.md "6e").
+  No child runs in its parent's engine: nothing makes a subAgent. Its
+  type and readers (agent ls, the views, childhost.go, hosted.go) stay,
+  dead with h.agents empty, for 6f and 6g. Estimated ~+200-400, -250;
+  landed (below).
 - **6f views.** A child is a row plus attach in the TUI, desk and ACP.
   Deletes the agents event's child list, `_dun/agent`, internal/acp
   childview.go, the desk's ChildTile, AgentWatch. ~+150-300, -900.
@@ -546,7 +570,7 @@ nothing deleted. LOC are non-test lines; after today, estimates.
 | 6b (landed) | 2 | 3 (the grant is a field of the registry record) | 4 | +797, -157 Go, against origin/dev (internal/grant +290: the type, Clamp, Within, the flags both ways; dund grants.go +218: grantOf up the spawner chain, the Person count, the share and widen refusals; planowners.go +63 -15; harness grant.go +51 and 14 sites; plansvc -54, planspawn.go -40). The estimate, ~+400-800 -300, counted the in-process grant sites as deleted here; they wait for 6c to 6g |
 | 6c (landed) | 2 | 3 | 4 (a brief's child an opaque id; in-process children still `S.n` until 6d, 6e) | +871, -254 non-test against 6b's ticket commit (Go +831 -250, desk +40 -4; dund briefchild.go +237: the start settings, the settle report, the tree walks, the subtree budget; plansvc queue.go +96 -23: the per-spawner cap and its words; harness agentlimits.go +31 -114: the timers and the poller out; agents.go +93 -31: the spawn request; cmd/dun sessionsact.go +60 and acpgw archive.go +47: the cascade). The estimate, ~+400-800 -150, left out the cascade in the CLI and the gateway, and the deletes were smaller: the engine's queue stays for `--step` until 6d |
 | 6d (landed) | 2 | 3 | 4 (a step's child an opaque id; in-process children still `S.n` until 6e) | +1139, -1266 Go non-test against 6c's commit (harness stepchild.go +618: the start, the stop, the report's join, the cross-write; dund briefchild.go +109 -5: `--step-of`, the step report, the stop on a plan event; proto +49 -6; harness conduct.go -281, agents.go -224, agentlimits.go -218, subagent.go -149, childmon.go -120: the in-process step start, the engine's queue, the idle-open monitor). The estimate, ~+200-500 -400, left out the stats the report carries and the parent's check before the join, which moved from the child; the deletes were larger: the queue and the in-process step start went whole |
-| 6e | 2 | 3 | 4 | ~+200-400, -250 |
+| 6e (landed) | 2 (nothing starts an in-process one) | 3 | 4 (no code path mints `S.n`; a legacy row is read by the one loader) | +1183, -2310 Go non-test against 21fe5bfd (dund subject.go +289: the subject map, the edit round trip, the end; harness subject.go +216: the spawner's side; harness subagent.go +8 -885, agentlimits.go +8 -365, subisolation.go +1 -247, discuss.go +94 -190: the in-process start, the engine's queue, the isolation builder); desk +28 -22 (the discussion's session id). The estimate, ~+200-400 -250, left out the item's edits, which moved from the discussion's engine to its spawner's through dund, and the deletes were larger: the in-process start went whole, with what only it used |
 | 6f | 2 | 3 | 4 | ~+150-300, -900 |
 | 6g | 1 | 3 | 4 | ~+50, -2.3k |
 | 7 | 1 | 2 | 3 (no `pag`) | ~+300, -2.1k |

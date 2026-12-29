@@ -182,65 +182,6 @@ func TestPlanSpawn_NeedsDund(t *testing.T) {
 	}
 }
 
-// An owner tells its originator, once each: a step blocked on someone (not
-// one waiting on another step), then the plan done. A session that was not
-// spawned says nothing.
-func TestPlanOwner_ReportsBlockedAndDone(t *testing.T) {
-	parallel(t)
-	link := &ownerLink{}
-	h, _ := harness(t, func(c *Config) { c.Peers = link; c.NoPlanAdvance = true })
-	if _, err := h.PlanImport(spawnPlan, "", false); err != nil {
-		t.Fatal(err)
-	}
-	if _, msg := planDo(t, h, "plan.block", map[string]any{"id": "1", "reason": "waits on 2's stub", "blocked_by": "step 2"}); msg != "" {
-		t.Fatal(msg)
-	}
-	if _, reports := link.got(); len(reports) != 0 {
-		t.Fatalf("not an owner, yet: %q", reports)
-	}
-
-	if err := h.SetPlanOwner(""); err != nil {
-		t.Fatal(err)
-	}
-	if !h.planOwned() {
-		t.Fatal("not an owner")
-	}
-	if _, msg := planDo(t, h, "plan.start", map[string]any{"id": "1"}); msg != "" {
-		t.Fatal(msg)
-	}
-	if _, msg := planDo(t, h, "plan.block", map[string]any{"id": "1", "reason": "needs the DNS key", "blocked_by": "you", "ready_when": "the key is in .env", "ask": "The DNS key?"}); msg != "" {
-		t.Fatal(msg)
-	}
-	testwait.Until(t, "the blocked word", 0, func() bool { _, r := link.got(); return len(r) == 1 })
-	_, reports := link.got()
-	if !strings.Contains(reports[0], "step 1 is blocked on the person: Build it — needs the DNS key (ready when: the key is in .env)") ||
-		!strings.Contains(reports[0], "ship the site · 0 of 2 steps closed") {
-		t.Fatalf("blocked: %q", reports[0])
-	}
-	// Another change with the step still blocked: not said again.
-	if _, msg := planDo(t, h, "plan.drop", map[string]any{"id": "2", "reason": "published by hand"}); msg != "" {
-		t.Fatal(msg)
-	}
-	if _, msg := planDo(t, h, "plan.start", map[string]any{"id": "1"}); msg != "" {
-		t.Fatal(msg)
-	}
-	if _, msg := planDo(t, h, "plan.close", map[string]any{"id": "1", "account": "built"}); msg != "" {
-		t.Fatal(msg)
-	}
-	testwait.Until(t, "the done word", 0, func() bool { _, r := link.got(); return len(r) == 2 })
-	_, reports = link.got()
-	if reports[1] != "[plan] done: ship the site · 2 of 2 steps closed" {
-		t.Fatalf("done: %q", reports[1])
-	}
-	// Kept beside the session: a resumed engine does not say it again.
-	b, err := os.ReadFile(planOwnerFile(h.cfg.SessionFile))
-	if err != nil || !strings.Contains(string(b), `"done:`) {
-		t.Fatalf("sidecar: %s %v", b, err)
-	}
-	h.PlanOwnerStopped("plan drained (until step 3 of 20)")
-	testwait.Never(t, "a stop word after done", 200*time.Millisecond, func() bool { _, r := link.got(); return len(r) > 2 })
-}
-
 // A run that stops short (a stall, the turn cap) is said; an interrupt,
 // the person's own, is not.
 func TestPlanOwner_StoppedShort(t *testing.T) {
@@ -439,4 +380,59 @@ func TestSpawnedOwner_RootRuleAtTheGoalStepOnly(t *testing.T) {
 			t.Fatalf("not an owner, step %s: %q", id, msg)
 		}
 	}
+}
+func TestPlanOwner_ReportsBlockedAndDone(t *testing.T) {
+	parallel(t)
+	link := &ownerLink{}
+	h, _ := harness(t, func(c *Config) { c.Peers = link; c.NoPlanAdvance = true })
+	if _, err := h.PlanImport(spawnPlan, "", false); err != nil {
+		t.Fatal(err)
+	}
+	if _, msg := planDo(t, h, "plan.block", map[string]any{"id": "1", "reason": "waits on 2's stub", "blocked_by": "step 2"}); msg != "" {
+		t.Fatal(msg)
+	}
+	if _, reports := link.got(); len(reports) != 0 {
+		t.Fatalf("not an owner, yet: %q", reports)
+	}
+
+	if err := h.SetPlanOwner(""); err != nil {
+		t.Fatal(err)
+	}
+	if h.ownerSection() == "" {
+		t.Fatal("not an owner")
+	}
+	if _, msg := planDo(t, h, "plan.start", map[string]any{"id": "1"}); msg != "" {
+		t.Fatal(msg)
+	}
+	if _, msg := planDo(t, h, "plan.block", map[string]any{"id": "1", "reason": "needs the DNS key", "blocked_by": "you", "ready_when": "the key is in .env", "ask": "The DNS key?"}); msg != "" {
+		t.Fatal(msg)
+	}
+	testwait.Until(t, "the blocked word", 0, func() bool { _, r := link.got(); return len(r) == 1 })
+	_, reports := link.got()
+	if !strings.Contains(reports[0], "step 1 is blocked on the person: Build it — needs the DNS key (ready when: the key is in .env)") ||
+		!strings.Contains(reports[0], "ship the site · 0 of 2 steps closed") {
+		t.Fatalf("blocked: %q", reports[0])
+	}
+	// Another change with the step still blocked: not said again.
+	if _, msg := planDo(t, h, "plan.drop", map[string]any{"id": "2", "reason": "published by hand"}); msg != "" {
+		t.Fatal(msg)
+	}
+	if _, msg := planDo(t, h, "plan.start", map[string]any{"id": "1"}); msg != "" {
+		t.Fatal(msg)
+	}
+	if _, msg := planDo(t, h, "plan.close", map[string]any{"id": "1", "account": "built"}); msg != "" {
+		t.Fatal(msg)
+	}
+	testwait.Until(t, "the done word", 0, func() bool { _, r := link.got(); return len(r) == 2 })
+	_, reports = link.got()
+	if reports[1] != "[plan] done: ship the site · 2 of 2 steps closed" {
+		t.Fatalf("done: %q", reports[1])
+	}
+	// Kept beside the session: a resumed engine does not say it again.
+	b, err := os.ReadFile(planOwnerFile(h.cfg.SessionFile))
+	if err != nil || !strings.Contains(string(b), `"done:`) {
+		t.Fatalf("sidecar: %s %v", b, err)
+	}
+	h.PlanOwnerStopped("plan drained (until step 3 of 20)")
+	testwait.Never(t, "a stop word after done", 200*time.Millisecond, func() bool { _, r := link.got(); return len(r) > 2 })
 }

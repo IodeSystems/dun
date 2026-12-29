@@ -328,7 +328,7 @@ export type DiscussReviewMutationVariables = Exact<{
 }>;
 
 
-export type DiscussReviewMutation = { dun: { v1: { discussReview: { n: string, agent: string | null, parent: string | null, name: string | null, cwd: string | null } | null } } };
+export type DiscussReviewMutation = { dun: { v1: { discussReview: { n: string, sessionId: string | null, agent: string | null, parent: string | null, name: string | null, cwd: string | null } | null } } };
 
 export type ProjectsAnswerFieldsFragment = { allowOutsideHome: boolean, home: string, host: string, projects: unknown, stored: boolean };
 
@@ -1687,6 +1687,7 @@ export const DiscussReviewDocument = new TypedDocumentString(`
     v1 {
       discussReview(body: $body) {
         n
+        sessionId
         agent
         parent
         name

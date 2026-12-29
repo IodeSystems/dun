@@ -2,14 +2,15 @@ package dund
 
 import (
 	"fmt"
-	"github.com/iodesystems/dun/internal/plansvc"
-	"github.com/iodesystems/dun/internal/yourasks"
 	"log"
 	"os"
 	"path/filepath"
 	"slices"
 	"sort"
 	"time"
+
+	"github.com/iodesystems/dun/internal/plansvc"
+	"github.com/iodesystems/dun/internal/yourasks"
 
 	"github.com/iodesystems/dun/internal/dunconfig"
 	"github.com/iodesystems/dun/internal/harness"
@@ -89,12 +90,10 @@ func (d dundState) WriteState(name string, b []byte) error {
 	return writeFileAtomic(filepath.Join(d.dir, name), b)
 }
 
-// planOwner: the session was spawned to own a plan.
-func (ses *session) planOwner() bool {
-	ses.actMu.Lock()
-	defer ses.actMu.Unlock()
-	return ses.spawnedBy != ""
-}
+// inQueue: the session is a spawned one the queue runs (plans.running,
+// agents.max): every spawned session but a discussion, which the person
+// waits on (subject.go). actMu held.
+func (ses *session) inQueue() bool { return ses.spawnedBy != "" && !ses.child.discussion() }
 
 // planPoke asks the queue to look at the slots again.
 func (s *Service) planPoke() { s.plans.Poke() }
@@ -105,8 +104,12 @@ func (s *Service) planLoad() {
 	var ids []string
 	for _, ses := range s.all() {
 		ses.actMu.Lock()
-		owner, paused, n := ses.spawnedBy != "", ses.spend.Paused != "", len(ses.queued)
+		owner, paused, n := ses.inQueue(), ses.spend.Paused != "", len(ses.queued)
+		discussion := ses.child.discussion() && !ses.child.Ended
 		ses.actMu.Unlock()
+		if discussion && n > 0 {
+			s.bg.Go(ses.flushQueued) // a discussion's first message, not sent before the restart
+		}
 		if owner && !paused && (n > 0 || harness.UntilOwedOf(harness.SessionFile(ses.workspace, ses.id))) {
 			ids = append(ids, ses.id)
 		}
@@ -120,7 +123,7 @@ func (s *Service) planLoad() {
 // run still owed, waits again; "this once" past its budget ends with it.
 func (s *Service) planHeld(ses *session, on bool) {
 	ses.actMu.Lock()
-	owner, paused := ses.spawnedBy != "", ses.spend.Paused != ""
+	owner, paused := ses.inQueue(), ses.spend.Paused != ""
 	again := len(ses.queued) > 0 && !paused
 	if !on && owner {
 		ses.spend.Released()
@@ -150,7 +153,7 @@ func (s *Service) planGate(ses *session, c proto.Command) (queued bool, err erro
 		return false, nil
 	}
 	ses.actMu.Lock()
-	if ses.spawnedBy == "" {
+	if !ses.inQueue() {
 		ses.actMu.Unlock()
 		return false, nil
 	}
@@ -237,7 +240,7 @@ func (ses *session) ownerNow() (plansvc.OwnerNow, bool) {
 	o := plansvc.OwnerNow{ID: ses.id, Folder: filepath.Clean(ses.workspace), Worktree: ses.ownWT, Loaded: ses.loaded()}
 	ses.actMu.Lock()
 	defer ses.actMu.Unlock()
-	if ses.spawnedBy == "" {
+	if !ses.inQueue() {
 		return o, false
 	}
 	o.Spawner, o.Beside = ses.spawnedBy, ses.child != nil

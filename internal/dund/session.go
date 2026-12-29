@@ -215,9 +215,6 @@ type session struct {
 	// calls are the tool calls in flight, by call id, for the resume
 	// message of a stop that cuts the turn.
 	calls map[string]string
-	// cutAgents are the sub-agents a stop cut mid-run: each is told to go
-	// on with its task after the restart (registry).
-	cutAgents []int
 	// continued: the last start woke this session to go on with work a
 	// stop cut, and its turn has not ended since. A stop that cuts that
 	// turn again records resumeQuiet: the next start leaves a quiet note
@@ -407,7 +404,7 @@ func (s *session) track(ev proto.Event) {
 			s.act.Reset()
 		}
 	}
-	if s.spawnedBy != "" {
+	if s.inQueue() {
 		switch ev.Payload.(type) {
 		case *proto.TurnState, *proto.Turn, *proto.Done, *proto.Error, *proto.Until, *proto.Jobs, *proto.Agents, *proto.EngineState:
 			s.svc.planPoke() // it may give its slot back (planslots.go)
@@ -857,6 +854,10 @@ func (s *session) readEvents(eng Engine, done chan struct{}, sc *bufio.Scanner, 
 				}
 				continue
 			}
+			if ce, ok := ev.Payload.(*proto.ControlEvent); ok && ce.ID == subjectEditCtl { // dund's, not the clients' (subject.go)
+				s.svc.subjectEditDone(*ce)
+				continue
+			}
 			if _, ok := ev.Payload.(*proto.WakeHeld); ok { // dund's, not the clients'
 				s.track(ev)
 				s.svc.heldAfterStop(s)
@@ -1066,7 +1067,7 @@ func (s *session) spawnArgs(spawner grant.Grant, clamp bool) []string {
 		args = append(grant.Without(args), grant.Flags(own)...)
 	}
 	s.actMu.Lock()
-	args = append(args, s.child.flags()...) // a brief's child's start settings (briefchild.go)
+	args = append(args, s.child.flags(s.spawnedBy)...) // a brief's child's start settings (briefchild.go)
 	s.actMu.Unlock()
 	args = append(args, "--resume", s.id)
 	if s.persist {

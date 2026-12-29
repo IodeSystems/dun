@@ -138,16 +138,6 @@ func (h *Harness) senderWho(ctx context.Context, fromID, fromName string) (who, 
 	if sa.hb != nil {
 		sa.hb.Spoke()
 	}
-	switch key, _ := sa.discussState(); {
-	case yoursOf(key) != "":
-		id := yoursOf(key)
-		return fmt.Sprintf("Agent #%d (%s), the discussion of your ask %s%s,", n, fromID, id, h.yoursWords(ctx, id)), yoursNoteThen(id)
-	case key != "":
-		if h.currentPlan().Get(key) != nil {
-			key = "your step " + key
-		}
-		return fmt.Sprintf("Agent #%d (%s), the discussion of %s,", n, fromID, key), ""
-	}
 	return fmt.Sprintf("Child %d (%s)", n, fromID), ""
 }
 
@@ -162,9 +152,7 @@ func (h *Harness) AgentPeerMessage(n int, fromID, fromName, text string) string 
 		return fmt.Sprintf("no agent #%d", n)
 	}
 	if sa.harness() == nil {
-		if out := h.resumeAgent(sa); sa.harness() == nil {
-			return out
-		}
+		return fmt.Sprintf("agent #%d is stopped, and a child runs in its parent's engine no more (6e)", n)
 	}
 	who := fromName
 	if fromID != "" && fromID != fromName {

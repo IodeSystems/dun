@@ -3,8 +3,6 @@ package harness
 import (
 	"context"
 	"debug/elf"
-	"github.com/iodesystems/dun/internal/ctl"
-	"github.com/iodesystems/dun/internal/planfile"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -12,6 +10,9 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/iodesystems/dun/internal/ctl"
+	"github.com/iodesystems/dun/internal/planfile"
 )
 
 // The dun CLI through bash, end to end: `dunctl plan …` over the control

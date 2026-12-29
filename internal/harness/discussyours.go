@@ -24,7 +24,7 @@ import (
 // set it (those are the person's, or the main agent's). It reports to
 // nobody: the person's confirmation or correction is told to the session
 // by dund, once (internal/dund yourasks.go), and the item's archiving
-// dismisses it (YoursClosed).
+// ends it (dund yoursClosed).
 
 // yoursKeyPrefix marks a discussion's key as one of the person's asks
 // (a plan step's id never starts so).
@@ -53,11 +53,8 @@ func (h *Harness) DiscussYours(ctx context.Context, id string, start bool, say s
 		return DiscussResult{}, errors.New("discuss: the item")
 	}
 	key := yoursKey(id)
-	if sa := h.discussionOf(key); sa != nil {
-		return DiscussResult{Agent: sa.num}, nil
-	}
-	if !start {
-		return DiscussResult{}, nil
+	if r, err := h.discussionOf(key); err != nil || r.Session != "" || !start {
+		return r, err
 	}
 	link, err := h.yourAsksLink()
 	if err != nil {
@@ -76,7 +73,7 @@ func (h *Harness) DiscussYours(ctx context.Context, id string, start bool, say s
 	if it == nil {
 		return DiscussResult{}, fmt.Errorf("your ask %s is not open in this session: reopen it to discuss it", id)
 	}
-	return h.startDiscussion(key, "discussion of your ask "+id, "discusses the person's ask "+id, yoursBrief(*it, sessionAddress(h.SessionID())), say)
+	return h.startDiscussion(key, yoursBrief(*it, sessionAddress(h.SessionID())), say)
 }
 
 // yoursBrief is the discussion's first message: the item, its condensed
@@ -123,44 +120,11 @@ func yoursBrief(it proto.YourAsk, parent string) string {
 	return b.String()
 }
 
-// yoursWords is ` ("<the person's words>")` of item id, as dund has it,
-// "" when it is not found.
-func (h *Harness) yoursWords(ctx context.Context, id string) string {
-	link, err := h.yourAsksLink()
-	if err != nil {
-		return ""
-	}
-	open, err := link.RecordAsks(ctx, proto.YoursRecord{List: true})
-	if err != nil {
-		return ""
-	}
-	for _, it := range open {
-		if it.ID == id {
-			return " (" + strconv.Quote(it.Words) + ")"
-		}
-	}
-	return ""
-}
-
-// yoursNoteThen is the parent's line under a note from item id's
-// discussion: what to do when the person says it needs more work.
-func yoursNoteThen(id string) string {
-	return "If it says " + id + " is not done until more work is: set it working (dunctl asks set " + id + " --state working --progress \"<what is left>\"), " +
-		"add the step to your plan (with watch: and every: when the person named a watch), and set " + id + " done when that step is.\n"
-}
-
 func noneYet(s string) string {
 	if strings.TrimSpace(s) == "" {
 		return "none yet"
 	}
 	return s
-}
-
-// YoursClosed is dund's control yours-closed: the person archived item id
-// (accepted, dropped or merged it). Its discussion is dismissed without a
-// report: dund told the session already.
-func (h *Harness) YoursClosed(id string) string {
-	return "yours-" + h.root().closeDiscussion(yoursKey(id))
 }
 
 // errYoursDiscussion: a your-ask discussion's call that is not its suggestion.
@@ -171,11 +135,10 @@ func errYoursDiscussion(id string) error {
 // yoursSuggest is a your-ask discussion's dunctl asks suggest: kept on its
 // item for the person, nothing of it applied.
 func (h *Harness) yoursSuggest(ctx context.Context, p asksParams) (string, error) {
-	sa := h.self
-	if sa == nil || h.parent == nil {
+	key := h.discussKey()
+	if key == "" {
 		return "", errors.New("dunctl asks suggest is a discussion's: the item's discussion suggests, the person applies")
 	}
-	key, _ := sa.discussState()
 	mine := yoursOf(key)
 	if mine == "" {
 		return "", errChildAsks
@@ -188,7 +151,7 @@ func (h *Harness) yoursSuggest(ctx context.Context, p asksParams) (string, error
 		return "", err
 	}
 	g := proto.YourAskSuggestion{ID: mine, Words: strings.TrimSpace(p.Words), Resolution: strings.TrimSpace(p.Resolution), DoneWhen: strings.TrimSpace(p.DoneWhen), Why: strings.TrimSpace(p.Why)}
-	if _, err := link.RecordAsks(ctx, proto.YoursRecord{Agent: strconv.Itoa(sa.num), Suggest: &g}); err != nil {
+	if _, err := link.RecordAsks(ctx, proto.YoursRecord{Suggest: &g}); err != nil { // dund names this session as its agent (subject.go)
 		return "", err
 	}
 	return "Suggested on " + mine + ": the person sees it on the item and applies it or not. Tell them what you suggested and why.", nil

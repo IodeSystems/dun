@@ -30,14 +30,20 @@ func (p *peerLink) SpawnOwner(ctx context.Context, req harness.PlanSpawnRequest)
 	rep, err := p.callFor(ctx, proto.PeerRequest{Op: "plan_spawn", Spawn: &proto.PlanSpawnReq{
 		Text: req.Text, Folder: req.Folder, Args: req.Args, Until: req.Until, Budget: req.Budget, Ticket: req.Ticket, Root: req.Root,
 		Model: req.Model, Grant: proto.SpawnGrant{Sandbox: req.Sandbox},
-		Brief: req.Brief, Provider: req.Provider, Effort: req.Effort, Skills: req.Skills, Rules: req.Rules, Step: req.Step}}, spawnTimeout)
+		Brief: req.Brief, Provider: req.Provider, Effort: req.Effort, Skills: req.Skills, Rules: req.Rules, Step: req.Step,
+		Subject: req.Subject, Say: req.Say, Find: req.Find}}, spawnTimeout)
 	if err != nil {
 		return harness.PlanSpawned{}, err
+	}
+	if req.Subject != "" && (req.Find || !rep.Started) {
+		return harness.PlanSpawned{ID: rep.ID, Name: rep.Name, Note: rep.Sent, Found: rep.ID != ""}, nil
 	}
 	if rep.ID == "" {
 		return harness.PlanSpawned{}, errors.New("dund answered without a session (an older dund? restart it: /upgrade)")
 	}
-	if req.Step != "" {
+	if req.Subject != "" {
+		p.em.emit(&proto.Notification{Kind: "agents", Text: "agents: started " + rep.Name + " on " + req.Subject})
+	} else if req.Step != "" {
 		p.em.emit(&proto.Notification{Kind: "agents", Text: "agents: started " + rep.Name + " on step " + req.Step})
 	} else if req.Brief != "" {
 		p.em.emit(&proto.Notification{Kind: "agents", Text: "agents: started " + rep.Name + " on a brief"})
@@ -45,6 +51,25 @@ func (p *peerLink) SpawnOwner(ctx context.Context, req harness.PlanSpawnRequest)
 		p.em.emit(&proto.Notification{Kind: "plan", Text: "plan: spawned " + rep.Name + " to own a plan"})
 	}
 	return harness.PlanSpawned{ID: rep.ID, Name: rep.Name, Note: rep.Sent}, nil
+}
+
+// The production link has dund's subject ops (harness subject.go).
+var _ harness.SubjectLink = (*peerLink)(nil)
+
+// EndSubject ends this session's child keyed key (dund subject.go).
+func (p *peerLink) EndSubject(ctx context.Context, key, text string) error {
+	_, err := p.callFor(ctx, proto.PeerRequest{Op: "subject_end", Subject: &proto.SubjectReq{Key: key, Text: text}}, spawnTimeout) // a delivery: dund may start the child
+	return err
+}
+
+// EditSubject is a discussion's change to its item, made by its spawner's
+// engine; the answer is that engine's. It waits as long as dund does.
+func (p *peerLink) EditSubject(ctx context.Context, kind string, params json.RawMessage) (string, error) {
+	rep, err := p.callFor(ctx, proto.PeerRequest{Op: "subject_edit", Subject: &proto.SubjectReq{Kind: kind, Params: params}}, spawnTimeout+30*time.Second)
+	if err != nil {
+		return "", err
+	}
+	return rep.Sent, nil
 }
 
 // ReportOwner sends text to the session that spawned this one, through

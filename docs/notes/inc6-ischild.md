@@ -87,6 +87,24 @@ own session (the data policy's 4) and reads its outbox line from
 discussion's and an artifact chat's (6e); 6g deletes them. A step's child
 is a spawned session since 6d: none of the 6 runs for it either.
 
+## 6e: the 6 waiting sites, deleted (2026-12-29)
+
+No child runs in its parent's engine since 6e: a discussion and an
+artifact chat are spawned sessions. The 6 sites went:
+
+- childOwn (servers_share.go): a spawned session resolves its own
+  servers.
+- editorfs.go editorFSOn and editorFSCall: the session's own editor, no
+  walk to a root.
+- fileaccess.go fileAsk (2): a session asks in its own chat, at its
+  grant's `--data`.
+- outbox.go outboxSection: the child's line, and plansvc.OutboxChildLine.
+  A spawned session reads `--outbox` and gets the session's rule.
+
+A review's discussion keeps its host's read-only workspace by reading
+its spawner's session-scope paths after its own (fileadd.go
+sessionChain), not by an in-process parent.
+
 ## MCP per child, measured
 
 The question: which server is the review's ~12 MB per spawned child with

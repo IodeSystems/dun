@@ -25,7 +25,7 @@ import (
 // mcpx on the session socket (docs/mcpx-protocol.md, "Session
 // socket"): mcp.servers, mcp.tools, mcp.bindings and mcp.call, answered
 // from the caller's own harness: its servers (a child's are its parent's,
-// but for its own instances, childOwn), its switches (a server switched
+// but for its own instances), its switches (a server switched
 // off, a tool switched off: listed as off, refused as tool_off), the
 // running manager's connections. A reply never carries a header, an env
 // value, an argument, a URL's query or a token (mcpserver.Redact).
@@ -120,7 +120,7 @@ func (h *Harness) mcpxServe() *serve.Server {
 }
 
 // mcpxBackend is a caller's harness as serve's Backend: its servers (a
-// child's are its parent's, but for its own instances, childOwn), its
+// child's are its parent's, but for its own instances), its
 // switches, the running managers' connections. The workspace param is
 // ignored: a session's servers are its own.
 type mcpxBackend struct{ h *Harness }

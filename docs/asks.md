@@ -859,15 +859,16 @@ such item was discussed in the one main chat.
   once (below, "The first message shows at once"). The old bordered box
   with a Discuss link beside it is gone (Carl 2026-12-28: "Why am I
   seeing this shit instead of a composer box?"). The desk asks the session's engine
-  (`_dun/discuss`, docs/acp.md; harness `discuss.go`): the engine starts a
-  sub-agent of the session (its model, limits and tree, as any sub-agent),
-  so it is that session's sub-agent everywhere: its row in the side bar's
-  tree, Background while it works, its own window (`<session>.<n>`).
-- **One per item, found again.** It is keyed by the item's step, kept in
-  the sub-agent's record (`agent.json` `discuss`), so a second Discuss,
-  the item opened again, a reload of the desk or a restart of the engine
-  finds the same one. A stack of N proposals has up to N discussions,
-  each only its item's.
+  (`_dun/discuss`, docs/acp.md; harness `discuss.go`): the engine asks
+  dund to spawn a session for it (6e; docs/sessions.md "Discussions and
+  artifact chats"), SpawnedBy the session, at its model and grant: its row
+  in the side bar's tree, Background while it works, its own window (its
+  own session id; an older engine's `<session>.<n>`).
+- **One per item, found again.** It is keyed by the item's step in dund's
+  subject map, so a second Discuss, the item opened again, a reload of
+  the desk or a restart of the engine finds the same one. A stack of N
+  proposals has up to N discussions, each only its item's; a session has
+  at most `agents.discussions` (4) open.
 - **Its brief is the item.** The step's section as the plan has it (the
   artifacts with their links and versions or texts, use, why, tl;dr,
   risks), the proposal's id, the plan's goal; and what to do: answer the
@@ -879,10 +880,9 @@ such item was discussed in the one main chat.
   a large message that should be loaded as a part of its system prompt
   (and we should be able to see it, but collapsed)"). Every discussion
   (a step's, an item's, an ask's, a review's) gets its brief as the
-  system prompt's "# Your brief" section, after the sub-agent's own
-  part, fixed from its spawn: the prefix stays the same on every request
-  of the session, a resume included (`agent.json` `system_brief`, the
-  brief its `prompt`). Its first message is the person's (`say`), or, started
+  system prompt's "# Your brief" section, fixed from its spawn: the
+  prefix stays the same on every request of the session, a resume
+  included (`--brief-file`, beside its transcript). Its first message is the person's (`say`), or, started
   without words, dun's line "[dun] The person opened this chat.", which
   the desk draws as a quiet line. The desk gets
   the brief once, as the session's first update: a `user_message_chunk`
@@ -904,11 +904,11 @@ such item was discussed in the one main chat.
   item whose chat is the owner's, and before any chat is loaded.
   AskFullView keeps its document beside the chat: its item is the
   document, not a block over the chat.
-- **The pane shows its chat**, "Discussing with sub-agent N" above it,
-  not the main chat. A discussion's run ends without a report
-  (`settleReporting`). Its parent hears only what the discussion sends
-  it: a revision, a reading of the person's words, a note (`dunctl agent
-  tell --parent`), and its report at the end.
+- **The pane shows its chat**, not the main chat. A discussion's turn
+  ends without a report (dund `noteSettle`). Its parent hears only what
+  the discussion sends it: a revision, a reading of the person's words
+  (each made by the parent's engine, through dund's `subject_edit`), a
+  note (`dunctl msg <parent>`), and its report at the end.
 - **Revising** (Carl 2026-12-22; docs/decisions.md "Correcting a
   proposal: revise, withdraw, versions"). The discussion edits its own
   item: `dunctl revise <step or pa id>` rewrites it in place, same id,

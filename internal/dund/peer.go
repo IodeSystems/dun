@@ -104,7 +104,7 @@ func (s *Service) peerOp(from *session, eng Engine, req proto.PeerRequest) proto
 		if err != nil {
 			rep.Error = err.Error()
 		}
-		rep.ID, rep.Name, rep.Sent = r.ID, r.Name, r.Sent
+		rep.ID, rep.Name, rep.Sent, rep.Started = r.ID, r.Name, r.Sent, r.Started
 	case "plan_ask":
 		r, err := s.planAsk(from, req.Ask)
 		if err != nil {
@@ -160,6 +160,16 @@ func (s *Service) peerOp(from *session, eng Engine, req proto.PeerRequest) proto
 			rep.Error = err.Error()
 		}
 		rep.ID, rep.Name = req.Proposal.ID, sent
+	case "subject_end":
+		if err := s.endSubject(from, req.Subject); err != nil {
+			rep.Error = err.Error()
+		}
+	case "subject_edit":
+		got, err := s.subjectEdit(from, req.Subject)
+		if err != nil {
+			rep.Error = err.Error()
+		}
+		rep.Sent = got
 	case "your_asks":
 		r, err := s.yoursRecord(from, req.Yours)
 		if err != nil {

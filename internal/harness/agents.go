@@ -22,21 +22,6 @@ import (
 // as a notice; the PARENT checks it and closes the step: dun never closes
 // a step from a report.
 
-// stepSpawn rides an in-process child's spawn ctx to childConfig:
-// whether it reads the workspace's rules. The in-process children left
-// are an artifact chat's (artifactStartBrief) and a discussion's (6e).
-type stepSpawn struct {
-	rules bool
-}
-
-type spawnKey struct{}
-
-// agentRun starts a child on step id: a first attempt, in the
-// conduct isolation (agentRunWith, conduct.go).
-func (h *Harness) agentRun(id string) (string, error) {
-	return h.agentRunWith(id, stepDispatch{})
-}
-
 // agentRunBrief starts a child on a brief, with no plan step, as a
 // session of its own (6c; docs/sessions.md "Sub-agents are sessions"):
 // dund registers it by the one spawn request (PlanSpawnReq.Brief), with
@@ -124,38 +109,6 @@ func (h *Harness) briefModel(ctx context.Context, d stepDispatch) (provider, mod
 		return "", "", err
 	}
 	return role.Provider, role.Model, nil
-}
-
-// artifactRunBrief starts an artifact chat's child in this engine, on the
-// in-process path, until artifact chats move to spawned sessions (6e).
-// The brief is its whole first message; its report arrives as a notice.
-func (h *Harness) artifactRunBrief(briefText string) (string, error) {
-	if h.noSpawn() {
-		return "", errors.New(h.spawnRefusal())
-	}
-	iso := h.conductIso()
-	mode, err := conductSpawnMode(iso)
-	if err != nil {
-		return "", err
-	}
-	e := &queuedSpawn{what: "artifact chat",
-		start: func(ctx context.Context, _ bool) (string, error) {
-			return h.artifactStartBrief(ctx, strings.TrimSpace(briefText), mode)
-		}}
-	out, err := h.spawnGated(e)
-	return out, err
-}
-
-// artifactStartBrief starts the artifact chat's child (the slot is the
-// caller's). No plan edit, owner line, step registry or step note.
-func (h *Harness) artifactStartBrief(ctx context.Context, briefText, mode string) (string, error) {
-	tier, prov, model, spawnEff := h.spawnChoice("", stepDispatch{})
-	ctx = context.WithValue(ctx, spawnKey{}, stepSpawn{rules: false})
-	sa, err := h.spawnAgentFor(ctx, briefText, tier, prov, model, spawnEff, mode, "")
-	if err != nil {
-		return "", err
-	}
-	return fmt.Sprintf("Started child %d on a brief. Its report arrives as a notice; check it when it comes.", sa.num), nil
 }
 
 // agentTarget resolves a stop's in-process child: --child N (an artifact
@@ -254,19 +207,6 @@ func scopeEntriesOverlap(x, y string) bool {
 	return strings.HasPrefix(x, y+"/") || strings.HasPrefix(y, x+"/")
 }
 
-// rulesNotice is what a sub-agent is told, after its brief, about the
-// rules files in its workspace (Carl 2026-12-10): a step's child has them
-// off unless the step says rules: workspace, and did not know they were
-// there. It names them and says to read them unless the brief says
-// otherwise; "" when its rules are on (they are in its prompt) or its
-// workspace has none. In a worktree they are the worktree's copies.
-func rulesNotice(child *Harness) string {
-	if !child.cfg.NoWorkspaceRules {
-		return ""
-	}
-	return rulesNoticeIn(child.Workspace())
-}
-
 // rulesNoticeIn is rulesNotice for a child working in ws with its rules
 // off: a brief's child, whose rules dund leaves out (--workspace-rules=off).
 func rulesNoticeIn(ws string) string {
@@ -345,13 +285,6 @@ func (s *subAgent) setReply(r string) {
 	s.mu.Unlock()
 }
 
-// replyText is the run's final message as kept (setReply).
-func (s *subAgent) replyText() string {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.reply
-}
-
 // shortReport is the report's first lines, capped.
 func shortReport(r string) string {
 	lines := strings.Split(r, "\n")
@@ -367,11 +300,4 @@ func shortReport(r string) string {
 		out += " …"
 	}
 	return out
-}
-
-// stepChildConfig applies an in-process spawn to a child's Config: the
-// rules off unless it reads the workspace's.
-func stepChildConfig(cfg *Config, ls stepSpawn) {
-	cfg.NoUserRules = true
-	cfg.NoWorkspaceRules = !ls.rules
 }

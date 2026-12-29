@@ -24,7 +24,6 @@ type fallbackRec struct {
 	Resume string     `json:"resume,omitempty"`
 	Ask    *proto.Ask `json:"ask,omitempty"`
 	Quiet  bool       `json:"quiet,omitempty"`
-	Agents []int      `json:"agents,omitempty"`
 }
 
 // adoptable: the engine is on the link, so an upgrade's restart leaves it
@@ -50,12 +49,12 @@ func (s *session) waitsUpgrade() []proto.UpgradeWait {
 // only if the next dund cannot adopt it.
 func (s *session) recordFallback(why string) {
 	s.actMu.Lock()
-	resume, restored, evs, quiet, agents, held := s.resume, s.restored, s.restoredEvs, s.resumeQuiet, s.cutAgents, s.heldWake
+	resume, restored, evs, quiet, held := s.resume, s.restored, s.restoredEvs, s.resumeQuiet, s.heldWake
 	s.actMu.Unlock()
 	s.recordStop(why + "; the new dund could not take back this session's running engine, so it was stopped")
 	s.actMu.Lock()
-	s.fallback = &fallbackRec{Resume: s.resume, Ask: s.restored, Quiet: s.resumeQuiet, Agents: s.cutAgents}
-	s.resume, s.restored, s.restoredEvs, s.resumeQuiet, s.cutAgents, s.heldWake = resume, restored, evs, quiet, agents, held
+	s.fallback = &fallbackRec{Resume: s.resume, Ask: s.restored, Quiet: s.resumeQuiet}
+	s.resume, s.restored, s.restoredEvs, s.resumeQuiet, s.heldWake = resume, restored, evs, quiet, held
 	s.actMu.Unlock()
 }
 
@@ -325,10 +324,10 @@ func (s *Service) adoptAll(ad Adopter) map[string]bool {
 			switch {
 			case adopted[ses.id] || blocked[ses.id] != "":
 				if fromFallback {
-					ses.resume, ses.restored, ses.resumeQuiet, ses.cutAgents = "", nil, false, nil
+					ses.resume, ses.restored, ses.resumeQuiet = "", nil, false
 				}
 			case ses.resume == "" && ses.restored == nil:
-				ses.resume, ses.restored, ses.resumeQuiet, ses.cutAgents = fb.Resume, fb.Ask, fb.Quiet, fb.Agents
+				ses.resume, ses.restored, ses.resumeQuiet = fb.Resume, fb.Ask, fb.Quiet
 			}
 			if blocked[ses.id] == "" {
 				ses.fallback = nil

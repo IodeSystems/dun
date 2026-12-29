@@ -13,44 +13,6 @@ import (
 	"github.com/iodesystems/std/testwait"
 )
 
-// Nothing of a session's is written after Close returns. An in-process
-// start under way at Close is given up (spawnQueueClose), and it ends
-// before Close returns. Before 2026-12-28 starts ran on goroutines nobody
-// waited for, and wrote into a TempDir being removed (CI at a load of
-// 100-200).
-func TestClose_WaitsForAStart(t *testing.T) {
-	parallel(t)
-	h, _ := harness(t, func(c *Config) { c.Client = newGate(); c.NoPlanAdvance = true })
-	entered, release := make(chan struct{}, 1), make(chan struct{})
-	var returned atomic.Bool
-	h.spawnQ.mu.Lock()
-	h.spawnQ.testHook = func(ctx context.Context) {
-		entered <- struct{}{}
-		<-ctx.Done() // Close gives it up
-		<-release
-		returned.Store(true)
-	}
-	h.spawnQ.mu.Unlock()
-	go func() {
-		_, _ = h.spawnGated(&queuedSpawn{what: "artifact chat", start: func(ctx context.Context, _ bool) (string, error) {
-			_, err := h.spawnAgentFor(ctx, "x", "", "", "", "", "", "")
-			return "", err
-		}})
-	}()
-	testwait.Recv(t, "the start", 0, entered)
-	closed := make(chan bool, 1)
-	go func() {
-		h.Close()
-		closed <- returned.Load()
-	}()
-	// Close has given the start up and waits for its background work.
-	testwait.Until(t, "Close at the starts", 0, h.spawnWork.Closed)
-	close(release)
-	if !testwait.Recv(t, "Close", 0, closed) {
-		t.Fatal("Close returned before the start it gave up ended")
-	}
-}
-
 // heldWindow answers the window when the test lets it.
 type heldWindow struct {
 	*scriptRunner

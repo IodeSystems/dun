@@ -170,20 +170,6 @@ func TestYourAsks_ModelCannotAccept(t *testing.T) {
 	}
 }
 
-// A sub-agent does not record the person's asks, and its prompt does not
-// say to.
-func TestYourAsks_ChildRefused(t *testing.T) {
-	parallel(t)
-	h, _ := asksHarness(t)
-	child := spawnChild(t, h)
-	if _, msg := ctlCall(t, child, child.control.token, "asks.add", map[string]any{"asks": []string{"x"}, "kinds": []string{"question"}}); !strings.Contains(msg, "a sub-agent does not record") {
-		t.Fatalf("%q", msg)
-	}
-	if strings.Contains(child.system(), "dunctl asks") {
-		t.Fatalf("the child's prompt: %s", child.system())
-	}
-}
-
 // A request is met when its steps are: done is refused while a step on it
 // is open, and its steps done are its evidence.
 func TestYourAsks_DoneNeedsItsSteps(t *testing.T) {

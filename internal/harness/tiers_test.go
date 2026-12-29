@@ -20,29 +20,6 @@ func tierSet() []Tier {
 	}
 }
 
-// A spawn on a tier runs on its model and is shown with it: the report, the
-// agents pane and the record a resume reads.
-func TestSubAgent_OnATier(t *testing.T) {
-	parallel(t)
-	var asked []askedFor
-	h := startParentOn(t, &scriptRunner{rounds: []roundFn{textRound("done")}}, &asked)
-	h.cfg.Tiers = tierSet()
-	sa, err := h.spawnAgentFor(context.Background(), "say done", TierLow, "", "", "", "", "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	waitIdle(t, sa)
-	if len(asked) != 1 || asked[0] != (askedFor{"local", "small"}) {
-		t.Errorf("ClientFor was asked %v", asked)
-	}
-	if got := h.Agents()[0]; got.Tier != TierLow || got.Model != "low: small (local), effort low" {
-		t.Errorf("agents pane: %+v", got)
-	}
-	if rec := loadAgentState(sa.h.cfg.SessionFile); rec.Tier != TierLow || rec.Model != "small" {
-		t.Errorf("record %+v", rec)
-	}
-}
-
 type namedRunner struct {
 	agent.LLMRunner
 	name string
@@ -160,28 +137,5 @@ func TestSideRunner_RetriesOnTheSession(t *testing.T) {
 	h.cfg.Tiers = []Tier{{Name: TierLow, Provider: "gone", Model: "small", Off: "no saved provider gone"}}
 	if got := h.sideRunnerRaw("journal", session); got != agent.LLMRunner(session) {
 		t.Errorf("an off tier got %T", got)
-	}
-}
-
-// The fallback clientFor always had, a model on this session's provider
-// with no client, is said too.
-func TestSubAgent_SilentFallbackIsSaid(t *testing.T) {
-	parallel(t)
-	var asked []askedFor
-	h := startParentOn(t, &scriptRunner{}, &asked)
-	h.cfg.ClientFor = func(string, string) (ChildClient, error) { return ChildClient{}, errors.New("no such model") }
-	for _, c := range []struct{ tier, model, want string }{
-		{"", "missing", "missing unavailable: no such model; ran on this session's model"},
-		{TierLow, "", "tier low unavailable: no such model; ran on this session's model"},
-	} {
-		h.cfg.Tiers = []Tier{{Name: TierLow, Model: "missing"}}
-		sa, err := h.spawnAgentFor(context.Background(), "x", c.tier, "", c.model, "", "", "")
-		if err != nil {
-			t.Fatal(err)
-		}
-		waitIdle(t, sa)
-		if sa.note != c.want || sa.tierName() != "" {
-			t.Errorf("%+v: note %q, tier %q", c, sa.note, sa.tierName())
-		}
 	}
 }

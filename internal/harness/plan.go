@@ -640,7 +640,8 @@ func (h *Harness) planShouldRelease(k int) bool {
 
 // planReleaseOrphans gives back the unfinished nodes of children this session
 // no longer has, or has dismissed (a resume after a crash that kept no record
-// of one). Called from restoreAgents; it does not release stopped agents.
+// of one). Called at Start (6e: no child runs in this engine); it does not
+// release stopped agents.
 // ReleaseOnView uses the extended condition for the TUI path.
 func (h *Harness) planReleaseOrphans() {
 	g, _ := h.planNow().store.View(context.Background())

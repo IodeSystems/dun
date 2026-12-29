@@ -20,17 +20,20 @@ package acpgw
 //     the tree is read only is not used). It is never prompted: no model
 //     runs for it. Its id is kept on the review (host), so the discussion
 //     is found again after a reload, an engine's restart or the gateway's.
-//   - The discussion is its sub-agent, "<host>.<n>", the desk's
-//     ItemDiscussion as for every item. It inherits the host's bounds
-//     (harness childConfig): it reads, says, and changes nothing.
-//   - The person's answer on the card (/plans/answer) ends it: dismissed,
+//   - The discussion is a session dund spawns, SpawnedBy the host (6e;
+//     an older host's sub-agent "<host>.<n>"), the desk's ItemDiscussion
+//     as for every item. It keeps the host's bounds (--no-exec, the
+//     sandbox by its grant, the host's read-only workspace by its
+//     session-scope paths): it reads, says, and changes nothing.
+//   - The person's answer on the card (/plans/answer) ends it: closed,
 //     with no report (there is no owner: the outcome is on the review).
 //
 //	POST /reviews/discuss {id, start?}
 //	  → {n, started?, agent, parent, sessionId, cwd, name}
 //
-// n is the sub-agent (0: none yet), parent the host, sessionId the
-// discussion's own session ("<parent>.<n>", "" none). start absent is
+// n is a dun before 6e's sub-agent (0: none, or a spawned session),
+// parent the host, sessionId the discussion's own session ("" none: since
+// 6e a session dund spawned, SpawnedBy the host; before, "<parent>.<n>"). start absent is
 // true: a desk from before 2026-12-19 sent {id} on Discuss alone, and
 // opens sessionId as a chat.
 
@@ -124,8 +127,9 @@ func (s *Server) discussReview(ctx context.Context, id string, start bool) (revi
 		params["item"] = reviewItemText(p)
 	}
 	var r struct {
-		Agent   int  `json:"agent"`
-		Started bool `json:"started"`
+		Agent   int    `json:"agent"`   // a dun before 6e: its sub-agent, session <host>.<n>
+		Session string `json:"session"` // 6e: the discussion's own session
+		Started bool   `json:"started"`
 	}
 	res, err := a.callAs(ctx, p.Host, p.Cwd, methodDunDiscuss, params)
 	if err != nil {
@@ -134,7 +138,10 @@ func (s *Server) discussReview(ctx context.Context, id string, start bool) (revi
 	_ = json.Unmarshal(res, &r)
 	out := reviewDiscussion{N: r.Agent, Started: r.Started, Agent: a.Name, Parent: p.Host, Cwd: p.Cwd,
 		Name: titleOfArg("Discuss: " + strings.ToLower(reviewKindName(p.Kind)) + " of " + p.Title)}
-	if r.Agent > 0 {
+	switch {
+	case r.Session != "":
+		out.SessionID = r.Session
+	case r.Agent > 0:
 		out.SessionID = fmt.Sprintf("%s.%d", p.Host, r.Agent)
 	}
 	return out, nil

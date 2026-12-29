@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strings"
 	"testing"
 
 	"github.com/iodesystems/agentkit/agent"
@@ -56,77 +55,6 @@ func startZDRParent(t *testing.T, kid *scriptRunner, asked *[]askedUnder, honour
 	}
 	t.Cleanup(h.Close)
 	return h
-}
-
-func TestZDR_SubAgentBuiltUnderThePolicy(t *testing.T) {
-	parallel(t)
-	var asked []askedUnder
-	h := startZDRParent(t, &scriptRunner{rounds: []roundFn{textRound("done")}}, &asked, true)
-	sa, err := h.spawnAgent(context.Background(), "say done", "local", "m", "", "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	waitIdle(t, sa)
-	if len(asked) != 1 || asked[0] != (askedUnder{"local", "m", llm.DataPolicyZDR}) {
-		t.Errorf("clients built: %v", asked)
-	}
-	if got := sa.h.DataPolicy(); got != llm.DataPolicyZDR {
-		t.Errorf("the child's policy is %q", got)
-	}
-	if rec := loadAgentState(sa.h.cfg.SessionFile); rec.Data != "zdr" {
-		t.Errorf("record keeps data %q", rec.Data)
-	}
-}
-
-func TestZDR_SubAgentOnNoZDRProviderRefused(t *testing.T) {
-	parallel(t)
-	var asked []askedUnder
-	h := startZDRParent(t, &scriptRunner{}, &asked, true)
-	_, err := h.spawnAgent(context.Background(), "x", "free", "f", "", "")
-	if err == nil || err.Error() != "no ZDR route for f" {
-		t.Fatalf("spawn on free: %v", err)
-	}
-	if len(asked) != 0 {
-		t.Errorf("a client was built: %v", asked)
-	}
-}
-
-// A tier that cannot honour the policy falls to the child default under
-// the same policy, refused in turn when it cannot either: never the
-// looser client.
-func TestZDR_TierFallbackNeverLoosens(t *testing.T) {
-	parallel(t)
-	var asked []askedUnder
-	h := startZDRParent(t, &scriptRunner{}, &asked, false)
-	h.cfg.Tiers = []Tier{{Name: TierLow, Provider: "free", Model: "f"}}
-	h.cfg.ChildModel = "other"
-	_, err := h.spawnAgentFor(context.Background(), "x", TierLow, "", "", "", "", "")
-	if err == nil {
-		t.Fatal("spawned on a model that cannot honour ZDR")
-	}
-	for _, want := range []string{"tier low unavailable: no ZDR route for f", "the child default: no ZDR route for other"} {
-		if !strings.Contains(err.Error(), want) {
-			t.Errorf("%q does not say %q", err, want)
-		}
-	}
-	if len(asked) != 0 {
-		t.Errorf("a client was built: %v", asked)
-	}
-}
-
-// A child on the session's own model shares its client: the person's
-// pick, whatever they confirmed it under.
-func TestZDR_ChildOnTheSessionsModelSharesItsClient(t *testing.T) {
-	parallel(t)
-	var asked []askedUnder
-	h := startZDRParent(t, &scriptRunner{}, &asked, false)
-	run, err := h.clientFor("", "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if run.client != h.cfg.Client || len(asked) != 0 {
-		t.Errorf("not the session's client: %+v, built %v", run, asked)
-	}
 }
 
 // A side call's tier that cannot honour the policy is the session's model:

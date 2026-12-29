@@ -29,9 +29,6 @@ func (h *Harness) childTarget() (who, answer string, ok bool) {
 		return "", "", false
 	}
 	who = fmt.Sprintf("child %d", h.self.num)
-	if key, _ := h.self.discussState(); key != "" {
-		who = "the discussion of " + key + ", child " + fmt.Sprint(h.self.num)
-	}
 	return who, "dunctl msg " + h.self.address(), true
 }
 

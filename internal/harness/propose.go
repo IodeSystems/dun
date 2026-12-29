@@ -162,14 +162,12 @@ func (h *Harness) proposeHandler(srv *ctl.Server) {
 			b, _ := json.Marshal(map[string]any{"id": st.ID, "status": st.Status, "uncovered": st.Uncovered})
 			return text(string(b) + "\n" + plansvc.StatusText(st)), nil
 		}
-		if ch.isChild() && ch.self != nil {
-			if step, _ := ch.self.discussState(); step != "" { // a discussion's revision goes to its parent (discuss.go)
-				out, err := ch.reviseToParent(plansvc.ProposeOpts{Artifacts: as, Use: p.Use, Why: p.Why, TLDR: p.TLDR, Risks: p.Risks})
-				if err != nil {
-					return nil, err
-				}
-				return text(out), nil
+		if ch.discussKey() != "" { // a discussion's revision goes to its spawner (discuss.go)
+			out, err := ch.reviseToParent(ctx, plansvc.ProposeOpts{Artifacts: as, Use: p.Use, Why: p.Why, TLDR: p.TLDR, Risks: p.Risks})
+			if err != nil {
+				return nil, err
 			}
+			return text(out), nil
 		}
 		o := plansvc.ProposeOpts{Artifacts: as, Use: p.Use, Why: p.Why, TLDR: p.TLDR, Risks: p.Risks}
 		if out, ok, err := ch.proposeLauncher(o); ok {

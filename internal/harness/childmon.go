@@ -32,11 +32,6 @@ func (h *Harness) jobHeartbeat() time.Duration {
 	return time.Duration(h.nudgeKnob(nudgeJobs, "heartbeat")) * time.Minute
 }
 
-// agentHeartbeat is a child's reminder interval (agents.heartbeat).
-func (h *Harness) agentHeartbeat() time.Duration {
-	return time.Duration(h.nudgeKnob(nudgeAgents, "heartbeat")) * time.Minute
-}
-
 // childJobPoll is how often a child waiting on its jobs looks at them again
 // when nothing woke it. Config.Waits.ChildJobPoll shortens it in a test.
 var childJobPoll = 30 * time.Second

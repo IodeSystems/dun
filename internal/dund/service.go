@@ -15,10 +15,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/iodesystems/dun/internal/datapolicy"
-	"github.com/iodesystems/dun/internal/plansvc"
-	"github.com/iodesystems/dun/internal/procstat"
-	"github.com/iodesystems/dun/internal/yourasks"
 	"log"
 	"os"
 	"path/filepath"
@@ -28,6 +24,11 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/iodesystems/dun/internal/datapolicy"
+	"github.com/iodesystems/dun/internal/plansvc"
+	"github.com/iodesystems/dun/internal/procstat"
+	"github.com/iodesystems/dun/internal/yourasks"
 
 	"github.com/iodesystems/dun/internal/bgwork"
 	"github.com/iodesystems/dun/internal/fsutil"
@@ -135,6 +136,9 @@ type Service struct {
 	cfgw *configWatch
 	// models are the principals' models of the host (model.go).
 	models modelHub
+	// subj is the subject map's single flight and its subject-edit
+	// answers (subject.go).
+	subj subjects
 }
 
 // New opens the registry in dir, loading the sessions it lists. Their engines
@@ -183,7 +187,7 @@ func New(dir string, spawner Spawner) (*Service, error) {
 	for _, r := range recs {
 		ses := &session{svc: s, id: r.ID, workspace: r.Workspace, owner: r.Owner,
 			members: r.Members, args: r.Args, persist: r.Persist, resume: r.Resume, restored: r.Ask,
-			resumeQuiet: r.ResumeQuiet, continued: r.Continued, cutAgents: r.Agents, queued: queuedIn(r.Queued, r.Held),
+			resumeQuiet: r.ResumeQuiet, continued: r.Continued, queued: queuedIn(r.Queued, r.Held),
 			fallback: r.Fallback, log: s.newLog(r.ID), shown: true}
 		if r.Origin != nil {
 			ses.origin = *r.Origin
@@ -1422,9 +1426,6 @@ type record struct {
 	// Continued: the last start woke the session to go on with cut work,
 	// and that turn has not ended yet.
 	Continued bool `json:"continued,omitempty"`
-	// Agents are the sub-agents the stop cut mid-run: each is told to go on
-	// with its task on the next start.
-	Agents []int `json:"agents,omitempty"`
 	// Queued are automatic messages held while an upgrade was pending: sent
 	// on the next start (USER 2026-11-17). Held is the same queue when it
 	// holds more than such messages (a plan owner's controls, its kickoff:
@@ -1501,7 +1502,6 @@ func (s *Service) saveRegistry() error {
 			Members: ses.members, Args: ses.args, Persist: ses.persist}
 		ses.actMu.Lock()
 		r.Resume, r.Ask, r.ResumeQuiet, r.Continued = ses.resume, ses.restored, ses.resumeQuiet, ses.continued
-		r.Agents = slices.Clone(ses.cutAgents)
 		r.Queued, r.Held = queuedOut(ses.queued)
 		r.Fallback = ses.fallback
 		r.SpawnedBy, r.Grant, r.Child = ses.spawnedBy, ses.grant, ses.child
@@ -1513,7 +1513,7 @@ func (s *Service) saveRegistry() error {
 		if fb := ses.fallback; fb != nil && r.Resume == "" && r.Ask == nil {
 			// Also where an older dund reads it (a downgrade): it resumes
 			// the session as before. This dund drops it when it adopts.
-			r.Resume, r.Ask, r.ResumeQuiet, r.Agents = fb.Resume, fb.Ask, fb.Quiet, slices.Clone(fb.Agents)
+			r.Resume, r.Ask, r.ResumeQuiet = fb.Resume, fb.Ask, fb.Quiet
 		}
 		ses.actMu.Unlock()
 		recs = append(recs, r)

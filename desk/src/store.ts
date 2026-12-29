@@ -2485,13 +2485,14 @@ export type DiscussOf = { step: string; ask: string } | { yours: string } | { re
  * The sub-agent that discusses an item of session key (Carl 2026-12-18:
  * one discussion per proposal; 2026-12-19: one per ask of yours too;
  * docs/asks.md "One discussion per item"): the one there is, or with start
- * a new one. Its number (0: none yet) and said, null when the session's
+ * a new one. Its session id ("" none yet: a spawned session since 6e, an
+ * older engine's sub-agent "<session>.<n>") and said, null when the session's
  * agent has no discussions, or why not; started: this call started it. say is the person's first message:
  * a discussion this call starts takes it as its first, with no kickoff
  * turn, and said is true (2026-12-28); an engine older than say, or a
  * discussion there already, answers no said, and the caller sends it.
  */
-export async function discuss(key: string, of: DiscussOf, start: boolean, say?: string): Promise<{ n: number; started: boolean; said: boolean } | null | string> {
+export async function discuss(key: string, of: DiscussOf, start: boolean, say?: string): Promise<{ id: string; started: boolean; said: boolean } | null | string> {
   if ("review" in of) return null; // not a session's: plans.discussReview
   const s0 = state.sessions[key];
   if (!s0) return null;
@@ -2507,7 +2508,8 @@ export async function discuss(key: string, of: DiscussOf, start: boolean, say?: 
   try {
     const what = "item" in of ? { step: "item:" + of.item, item: JSON.stringify({ kind: of.made === "wrote" ? "wrote" : "refers", step: of.underStep }) } : of;
     const r: any = await c.request(method, { sessionId: s.id, ...what, start, ...(say?.trim() ? { say } : {}) });
-    return { n: typeof r?.agent === "number" ? r.agent : 0, started: r?.started === true, said: r?.said === true };
+    const id = typeof r?.session === "string" && r.session ? r.session : typeof r?.agent === "number" && r.agent > 0 ? `${s.id}.${r.agent}` : "";
+    return { id, started: r?.started === true, said: r?.said === true };
   } catch (e) {
     return (e as Error).message || "The discussion did not start.";
   }

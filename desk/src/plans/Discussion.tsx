@@ -8,8 +8,9 @@
 // until the person writes to it in the chat's own composer, and then the
 // words go to it as its first message, shown queued at once (useItemChat).
 // Found again when the item is opened again.
-// Its chat shows "Discussing with sub-agent N" above it; the parent's
-// chat is loaded (the request goes through it) but not shown. An agent
+// The discussion is a session of its own (6e: dund spawns it, SpawnedBy
+// the owner); the owner's chat is loaded (the request goes through it) but
+// not shown. An agent
 // with no discussions shows its own chat, as before.
 
 import { useEffect, useRef, useState } from "react";
@@ -21,24 +22,24 @@ import { discussReview, type PlanSession } from "./plans";
 import { merged } from "../queue";
 import "../artifact/artifact.css";
 
-/** The discussion's own session: the owner's sub-agent n ("<session>.<n>"), held. */
-export function discussionKey(host: string, s: PlanSession, n: number): string {
-  const key = sessionKey(host, s.agent, `${s.sessionId}.${n}`);
-  if (!store.get().sessions[key]) store.attachSession(host, s.agent, `${s.sessionId}.${n}`, s.cwd);
+/** The discussion's own session id (a spawned session; an older engine's "<session>.<n>"), held. */
+export function discussionKey(host: string, s: PlanSession, id: string): string {
+  const key = sessionKey(host, s.agent, id);
+  if (!store.get().sessions[key]) store.attachSession(host, s.agent, id, s.cwd);
   return key;
 }
 
-/** Item of's discussion on its owner s (the session parent): its sub-agent n and the owner (a review's is the host's session for it), null when the owner has no discussions, or why not. */
-async function lookUp(host: string, s: PlanSession, parent: string, of: store.DiscussOf, start: boolean, say?: string): Promise<{ n: number; s: PlanSession; started?: boolean; said?: boolean } | null | string> {
+/** Item of's discussion on its owner s (the session parent): its session id ("" none yet) and the owner (a review's is the host's session for it), null when the owner has no discussions, or why not. */
+async function lookUp(host: string, s: PlanSession, parent: string, of: store.DiscussOf, start: boolean, say?: string): Promise<{ id: string; s: PlanSession; started?: boolean; said?: boolean } | null | string> {
   if ("review" in of) return discussReview(host, of.review, start); // the gateway's: no say, its kickoff line
   const r = await store.discuss(parent, of, start, say);
-  return r && typeof r === "object" ? { n: r.n, s, started: r.started, said: r.said } : r;
+  return r && typeof r === "object" ? { id: r.id, s, started: r.started, said: r.said } : r;
 }
 
 /**
  * Item of's chat on its owner s (the session parent), found or started:
  * n is undefined while looking, null when the owner has no item chats, else
- * its sub-agent; child is that chat's session key, held. start(first)
+ * its session id ("" none yet); child is that chat's session key, held. start(first)
  * queues first under the chat's pending key (pkey) at once, shown in its
  * log as queued, kept on this device, then makes the chat with the queued
  * words as its first message (say: no kickoff turn); said, they are marked
@@ -50,7 +51,7 @@ async function lookUp(host: string, s: PlanSession, parent: string, of: store.Di
  * it whole.
  */
 export function useItemChat(host: string, s: PlanSession, parent: string, of: store.DiscussOf, onAgent?: (key: string | undefined) => void) {
-  const [n, setN] = useState<number | null | undefined>(undefined); // undefined: looking; null: not offered
+  const [n, setN] = useState<string | null | undefined>(undefined); // undefined: looking; null: not offered; "": none yet
   const [owner, setOwner] = useState(s);
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
@@ -62,9 +63,9 @@ export function useItemChat(host: string, s: PlanSession, parent: string, of: st
   // before it was (attached in the same render), the answer was "no
   // discussions" and the owner's chat showed in its place.
   const held = store.useStore((st) => !parent || !!st.sessions[parent]);
-  const take = (r: { n: number; s: PlanSession } | null) => {
+  const take = (r: { id: string; s: PlanSession } | null) => {
     if (r) setOwner(r.s);
-    setN(r ? r.n : null);
+    setN(r ? r.id : null);
   };
   const starting = useRef(false);
   const start = async (first?: string) => {
@@ -81,7 +82,7 @@ export function useItemChat(host: string, s: PlanSession, parent: string, of: st
     starting.current = false;
     setBusy(false);
     if (typeof r === "string") return setErr(r);
-    if (!r?.n) return setErr("The discussion did not start.");
+    if (!r?.id) return setErr("The discussion did not start.");
     if (r.said) store.sayPending(pkey, qs.map((q) => q.id), true);
     // A chat made anew has none of what an earlier start said: it goes through its queue.
     else if (r.started) store.sayPending(pkey, qs.filter((q) => q.state === "steered").map((q) => q.id), false);
@@ -97,7 +98,7 @@ export function useItemChat(host: string, s: PlanSession, parent: string, of: st
       else {
         take(r);
         // Sent before a reload, with no chat made yet: make it now.
-        if (r && !r.n && store.pendingQueue(pkey).length) void start();
+        if (r && !r.id && store.pendingQueue(pkey).length) void start();
       }
     });
     return () => void (live = false);
@@ -164,7 +165,7 @@ export function ItemDiscussion({
   if (child && !waiting) {
     // Plain words over the discussion: who it is is in its tip ("sub-agent" was a word Sam did not have, the first desk round).
     const line = (
-      <p className="plQDisc" title={`Answered by sub-agent ${n} of the session that asked, for this item alone. Nothing changes until you answer.`}>
+      <p className="plQDisc" title="Answered by a chat of the session that asked, for this item alone. Nothing changes until you answer.">
         {title ?? "Your questions about it"}
       </p>
     );

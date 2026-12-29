@@ -3,13 +3,14 @@ package harness
 import (
 	"context"
 	"fmt"
-	"github.com/iodesystems/dun/proto"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/iodesystems/dun/proto"
 
 	"github.com/iodesystems/agentkit/llm"
 )
@@ -216,35 +217,5 @@ func TestAgentRun_OverlapWarns(t *testing.T) {
 	out, msg := ctlCall(t, h, h.control.token, "agent.run", map[string]any{"step": "2"})
 	if msg != "" || !strings.Contains(out, "Started child") || !strings.Contains(out, "overlap step 1's") {
 		t.Errorf("overlap: %q %q", out, msg)
-	}
-}
-
-// A sub-agent start's engine log line names it and times each phase (Carl 2026-12-28: a discussion's start was
-// slow and no log said where the time went).
-func TestStartLine_Phases(t *testing.T) {
-	parallel(t)
-	t0 := time.Date(2026, 12, 28, 10, 0, 0, 0, time.UTC)
-	now := t0
-	clock := func() time.Time { return now }
-	e := &queuedSpawn{what: "discussion of your ask ya1"}
-	st := &spawnStart{e: e, at: now}
-	st.clk = startClock(now, "checking it can start", clock)
-	now = now.Add(100 * time.Millisecond)
-	st.clk.Begin("starting its session (child 1)")
-	now = now.Add(1200 * time.Millisecond)
-	st.clk.End()
-	got := startLine(st, nil)
-	want := "dun: sub-agent start, discussion of your ask ya1: 1.30s (checking it can start 0.10, starting its session (child 1) 1.20)"
-	if got != want {
-		t.Fatalf("the line:\n got %s\nwant %s", got, want)
-	}
-	e2 := &queuedSpawn{what: "artifact chat"}
-	st2 := &spawnStart{e: e2, at: t0}
-	now = t0
-	st2.clk = startClock(t0, "choosing its model", clock)
-	now = t0.Add(2 * time.Second)
-	st2.clk.End()
-	if got := startLine(st2, &startFailure{"the session is ending"}); !strings.Contains(got, "artifact chat: 2.00s (choosing its model 2.00) (failed: the session is ending)") {
-		t.Fatalf("failed: %s", got)
 	}
 }

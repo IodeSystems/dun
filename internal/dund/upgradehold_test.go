@@ -276,9 +276,10 @@ func TestUpgradeContinuesACutTurnOnce(t *testing.T) {
 	}
 }
 
-// A sub-agent the restart cut mid-run is told to continue its task after
-// the restart, and the parent's message says so.
-func TestUpgradeResumesACutSubAgent(t *testing.T) {
+// A sub-agent the restart cut mid-run (an older engine's in-process one) is
+// named in its parent's message, and dund sends it nothing: 6e deleted the
+// resume of in-process children.
+func TestUpgradeNamesACutSubAgent(t *testing.T) {
 	fastUpgrade(t)
 	svc, _, dir := newSvc(t)
 	id := working(t, svc, false)
@@ -290,19 +291,14 @@ func TestUpgradeResumesACutSubAgent(t *testing.T) {
 	sp2 := &fakeSpawner{}
 	restartInto(t, svc, dir, sp2)
 	msg := waitRecord(t, sp2, "user "+id+": [automatic]")
-	if !strings.Contains(msg, "#2 (fix the build)") || !strings.Contains(msg, "resumes each with its task") {
+	if !strings.Contains(msg, "#2 (fix the build)") || !strings.Contains(msg, "start again the ones you still need") {
 		t.Fatalf("parent told: %q", msg)
 	}
-	waitRecord(t, sp2, "agent "+id+": continue 2")
-	waitFor(t, func() bool {
-		recs, _ := (&Service{dir: dir}).loadRegistry()
-		for _, r := range recs {
-			if r.ID == id && len(r.Agents) > 0 {
-				return false
-			}
+	for _, r := range sp2.received() {
+		if strings.HasPrefix(r, "agent "+id+": continue") {
+			t.Fatalf("dund resumed an in-process child: %q", r)
 		}
-		return true
-	})
+	}
 }
 
 // News an engine held while the upgrade was pending (a finished job, a

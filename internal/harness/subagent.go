@@ -1,10 +1,8 @@
 package harness
 
 import (
-	"bufio"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -17,8 +15,6 @@ import (
 	"time"
 
 	"github.com/iodesystems/dun/internal/bgwork"
-	"github.com/iodesystems/dun/internal/datapolicy"
-	"github.com/iodesystems/dun/internal/dunconfig"
 
 	"github.com/iodesystems/agentkit/agent"
 	"github.com/iodesystems/agentkit/llm"
@@ -26,8 +22,6 @@ import (
 	"github.com/iodesystems/dun/internal/heartbeat"
 	"github.com/iodesystems/dun/internal/sandbox"
 	"github.com/iodesystems/dun/internal/textfmt"
-
-	"github.com/iodesystems/dun/proto"
 )
 
 // Sub-agents — spending someone else's context.
@@ -87,32 +81,7 @@ type subAgent struct {
 	conv                 string    // the conversation that spawned it; its report goes there, not to a successor (clearwork.go)
 	callID               string    // the parent's agent call that spawned it, "" for one from before (agentRecord); under mu
 	// reply is its last run's whole final message (its report). Under mu.
-	// discuss is the step whose item it discusses with the person
-	// (discuss.go), "" none; discussEnd: the person answered it, and its
-	// next settle reports to the parent and dismisses it. Under mu.
-	discuss    string
-	discussEnd bool
-	// briefSys: prompt is in its system prompt (Config.Brief, a
-	// discussion's brief since 2026-12-27), not its first message. Set at
-	// spawn, kept in its record (agentRecord.SystemBrief).
-	briefSys bool
-	// discussGone is closed once an ended discussion is dismissed (its
-	// report sent, quit returned).
-	discussGone chan struct{}
-	// An item's discussion (discussitem.go): the step the item is under
-	// ("" none), whether the ask wrote it, and the file's sum when last
-	// seen ("" not yet), so its owner hears of a new version.
-	itemStep     string
-	itemProduced bool
-	itemSum      string
-	// itemRead is the file's sum as this discussion last read or wrote it
-	// ("" not yet): a write over another version is refused
-	// (withItemGuard). Under mu.
-	itemRead string
-	// discussOver: its end (the report and the dismissal) was taken, once:
-	// a run that settles after it reports nothing more (discussEnding).
-	discussOver bool
-	reply       string
+	reply string
 	// askedAt is when it last ran dunctl ask (ls.go: waiting-on-ask
 	// while that is in its current run). Under mu.
 	askedAt time.Time
@@ -182,13 +151,8 @@ type subAgent struct {
 	// cut turn's last entries are written.
 	runs bgwork.Group
 	// stopWhy is how its last run ended (StopDone, StopStopped, …; childid.go),
-	// "" while it runs: kept in its sidecar, what its parent's restart reads
-	// (restoreAgents). Under mu.
+	// "" while it runs: kept in its sidecar. Under mu.
 	stopWhy string
-	// continued: restoreAgents already told it to go on with a run its
-	// parent's end cut, so dund's continue for the same cut is not a second
-	// one (AgentContinue). Under mu.
-	continued bool
 
 	// jobWait is when the run began waiting on its background jobs with no
 	// turn running (waiting-job); zero when it is not. jobsLeft is the hung
@@ -223,77 +187,6 @@ func (s *subAgent) notify(text string) {
 	s.parent.notifyAndWake(text)
 }
 
-// heartbeat reminds the parent that a child is still there.
-//
-// Not only a RUNNING one. An idle child is resident until dismissed (closing
-// or dropping its step dismisses it). A session holds at most 2 × agents.max
-// children (agentlimits.go), so a forgotten one costs its harness and a slot
-// until it is ended — and "idle for 40 minutes" is precisely the shape of a
-// leak.
-func (s *subAgent) heartbeat() {
-	if s.hb == nil {
-		return
-	}
-	s.hb.Run(
-		func() bool {
-			state, _, _, _ := s.snapshot()
-			s.mu.Lock()
-			closed := s.closed // its parent closed (closeAgents): nobody to remind
-			s.mu.Unlock()
-			return state == agentDismissed || closed
-		},
-		func(quiet time.Duration) {
-			state, status, _, _ := s.snapshot()
-			what := "is still running"
-			switch {
-			case state == agentIdle:
-				what = "has been idle"
-			case state == agentStopped:
-				return // a stopped child is not doing anything and said so once
-			}
-			line := fmt.Sprintf("agent #%d %s, quiet for %s — task: %s",
-				s.num, what, roundDur(quiet), oneLine(s.prompt, 120))
-			if status != "" {
-				line += "\nlast status: " + status
-			}
-			if a := s.lastAction(); a != "" {
-				line += "\nlast action: " + a
-			}
-			switch {
-			case state == agentIdle:
-				line += fmt.Sprintf("\nIt is holding its context open. Give it work with "+
-					"dunctl msg %s \"…\" or end it with dunctl agent stop --child %d.", s.address(), s.num)
-			default:
-				// Check if the child is possibly wedged: it is agentRunning but
-				// has not shown any internal activity (tool call, chat round) for
-				// longer than the heartbeat interval. A child blocked in Go
-				// (compaction that never returns, a channel read with no writer)
-				// will stop updating lastActivity while remaining agentRunning.
-				s.mu.Lock()
-				inactive := time.Since(s.lastActivity)
-				s.mu.Unlock()
-				if inactive > quiet {
-					line += fmt.Sprintf("\nIt has not made progress for %s and may be wedged. "+
-						"dunctl msg %s \"what are you doing?\" asks it; dunctl agent stop --child %d ends it.",
-						roundDur(inactive), s.address(), s.num)
-				} else {
-					line += "\nNothing is necessarily wrong; this is so a wedged agent does not " +
-						"look like a working one."
-				}
-			}
-			// Not s.notify: the reminder must not reset the silence it is
-			// reporting on. It is an aside, and buys a turn only by escalating:
-			// a RUNNING child's, undelivered after asideEscalate, wakes the
-			// parent, at most maxHeartbeatEscalations times for this child.
-			// An idle child's never does: it is waiting for the parent, not
-			// wedged, and a child that asked something is idle, its question
-			// the report that already woke the parent (USER 2026-11-18).
-			s.parent.notifyQuietlyWith(line, s.parent.heartbeatOpts(fmt.Sprintf("agent:%d:quiet", s.num),
-				&s.escalations, state == agentRunning))
-		},
-	)
-}
-
 func (s *subAgent) stop() {
 	s.mu.Lock()
 	c := s.cancel
@@ -322,37 +215,6 @@ func (s *subAgent) startRunLocked() {
 	s.done = make(chan struct{})
 }
 
-// noteTool records a tool call: a sign of life, and what it was, for the
-// quiet reminder (Carl 2026-12-15, i_1m9y3znfjasz3m2se7fcck: a quiet
-// child's reminder said only that it was quiet).
-func (s *subAgent) noteTool(tool string, args map[string]any) {
-	s.mu.Lock()
-	s.lastActivity = time.Now()
-	s.lastTool, s.lastToolAt = toolWords(tool, args), s.lastActivity
-	s.mu.Unlock()
-}
-
-// toolWords is a tool call in a few words: its name and the argument that
-// says what it does (a command, a path, a query), cut to one line.
-func toolWords(tool string, args map[string]any) string {
-	for _, k := range []string{"command", "cmd", "path", "file", "pattern", "query", "url", "id"} {
-		if v, ok := args[k].(string); ok && strings.TrimSpace(v) != "" {
-			return tool + ": " + oneLine(v, 100)
-		}
-	}
-	return tool
-}
-
-// lastAction is the child's last tool call and how long ago, "" for none.
-func (s *subAgent) lastAction() string {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.lastTool == "" {
-		return ""
-	}
-	return fmt.Sprintf("%s, %s ago", s.lastTool, roundDur(time.Since(s.lastToolAt)))
-}
-
 // noteActivity records that the child showed a sign of life inside its harness.
 // Called from OnToolCall and noteUsage callbacks so the heartbeat can distinguish
 // "working" from "wedged" — a child blocked in Go stops updating this.
@@ -373,20 +235,6 @@ func (s *subAgent) settleReporting(state agentState) {
 	s.settleThen(state, func() {
 		if s.hb != nil {
 			s.hb.Spoke()
-		}
-		// A discussion (discuss.go) talks with the person: its parent hears
-		// only its report once the person answered the item, then it ends.
-		if step, end := s.discussState(); step != "" {
-			if !end && itemOf(step) != "" {
-				s.noteItemChange(step) // its owner hears of a new version (discussitem.go)
-			}
-			if end && s.discussEnding() {
-				if reportsToParent(step) { // a your ask's and a review's report to nobody (discussyours.go, discussreview.go)
-					s.parent.notifyChildEnded(s.num, s.discussReport(step))
-				}
-				s.dismissDiscussion(s.waitCh()) // after this run's done is closed below
-			}
-			return
 		}
 		s.parent.notifyChildEnded(s.num, s.report())
 	})
@@ -616,16 +464,6 @@ func (s *subAgent) transcript() string {
 	return s.restore
 }
 
-// childSessionFile puts a child's transcript beside its parent's, so the path
-// in the report is real and the child is inspectable after the fact. An
-// in-memory parent gets in-memory children rather than a surprise file.
-func childSessionFile(parent string, num int) string {
-	if parent == "" {
-		return ""
-	}
-	return fmt.Sprintf("%s.sub%d.jsonl", strings.TrimSuffix(parent, ".jsonl"), num)
-}
-
 // where is what the child runs on: its model, its provider when that is not
 // the session's, and its effort when it was given one; led by its tier when
 // a tier picked the model ("low: m (gw)").
@@ -661,89 +499,6 @@ type ChildClient struct {
 	Endpoint Endpoint
 }
 
-// childConfig derives a child's Config from its parent's.
-//
-// Everything cheap is inherited and everything expensive is dropped: the
-// parent's worktree (so no new tree and no new servers), its exec backend, its
-// tool servers. ask_user is NOT inherited — interrupting the human is the root's.
-func childConfig(parent *Harness, num int, cc childRun, iso isolation) Config {
-	cfg := parent.cfg
-	// The exception to inheriting the exec backend: a child gets its OWN shell
-	// on the same directory. The persistent shell is shared by POINTER, so
-	// without this a child's `export` would be visible to its parent and to
-	// every sibling — and every agent's commands would queue behind each other
-	// in one shell. Per-agent environment is the whole reason the shell
-	// persists at all.
-	if hs, ok := cfg.Exec.(*HostShell); ok {
-		cfg.Exec = &HostShell{Dir: hs.Dir}
-	}
-	cfg.Parent = parent
-	cfg.AgentID = num
-	cfg.Deadline, cfg.DeadlineStart = deadlineForChild(parent) // deadline.go
-	cfg.Client = cc.client
-	cfg.ChildModel = cc.model
-	cfg.Effort = cc.effort
-	// The child's data policy: its client's, never looser than its
-	// parent's (datapolicy.go).
-	cfg.DataPolicy = datapolicy.Stricter(parent.cfg.DataPolicy, cc.data)
-	// Its sandbox: never looser than its parent's (sandbox.go).
-	cfg.Sandbox = sandbox.Stricter(parent.cfg.Sandbox, cc.box)
-	if cc.provider != "" {
-		// A child on another provider: its grandchildren default to it too,
-		// and it reports its own endpoint and provider.
-		cfg.ChildProvider, cfg.Provider = cc.provider, cc.provider
-	}
-	if cc.endpoint != (Endpoint{}) {
-		cfg.Endpoint = cc.endpoint
-	}
-	cfg.SessionFile = childSessionFile(parent.cfg.SessionFile, num)
-	cfg.Servers = parent.specs // shared manager; nothing is spawned from these
-	cfg.Ask = nil
-	cfg.Peers = nil // other sessions talk to the root, not to its children
-	cfg.Loops = nil // and a loop fires into the root
-	// A child's tokens, retries and compactions are its own business. Forwarding
-	// them to the parent's UI would interleave N children's streams into one
-	// conversation, which is the context re-merge the split exists to prevent.
-	cfg.OnToken = nil
-	cfg.OnReasoning = nil
-	cfg.OnRequest = nil
-	cfg.OnRound = nil
-	cfg.OnToolCall = nil
-	cfg.OnToolStart = nil
-	cfg.OnToolEnd = nil
-	cfg.OnNotify = nil
-	cfg.OnMetaNote = nil
-	cfg.OnDelivered = nil
-	cfg.OnDocs = nil
-	cfg.OnCompaction = nil
-	cfg.OnCompacting = nil
-	cfg.OnAgents = nil
-	cfg.OnAgentEntry = nil
-	cfg.OnJobs = nil // Wire gives its own session's; hook chains the parent's
-	// Its plan is its own (childPlan), emitted on its own session when
-	// asked; the parent's OnPlan would send the parent's plan, parent-tagged.
-	cfg.OnPlan, cfg.OnPlanNote, cfg.OnPlanStep, cfg.OnPlanAdvance = nil, nil, nil, nil
-	cfg.OnAgentJobs = nil
-	// The parent's worn skills are its own; a child wears what its run
-	// names (dunctl agent run --skill), and its parent says so.
-	cfg.WearSkills, cfg.OnSkillNote = nil, nil
-	// A hosted child is a session (childid.go): its own callbacks, by its
-	// id <parent>.<n>, carry its turns to its clients. One level: it hosts
-	// nothing.
-	host := cfg.Host
-	cfg.Host = nil
-	if host != nil {
-		if pid := parent.SessionID(); pid != "" {
-			host.Wire(proto.ChildSession(pid, num), &cfg)
-		}
-	}
-	if cc.step != nil {
-		stepChildConfig(&cfg, *cc.step)
-	}
-	iso.apply(&cfg) // after the shell: an isolated child's exec is on its own tree
-	return cfg
-}
-
 // childRun is what a child runs on, as clientFor resolved it.
 type childRun struct {
 	client          agent.LLMRunner
@@ -753,8 +508,6 @@ type childRun struct {
 	// fellBack is why the model asked for is not the one this runs on
 	// (clientFor fell back to the parent's client); "" when it is.
 	fellBack string
-	// step is an in-process spawn's rules (agents.go); nil otherwise.
-	step *stepSpawn
 	// data is the data policy the client carries (datapolicy.go).
 	data llm.DataPolicy
 	// own: client is the session's own (the parent's), so the child runs
@@ -762,362 +515,6 @@ type childRun struct {
 	own bool
 	// box is its sandbox: the parent's or stricter (sandbox.go).
 	box sandbox.Stamp
-}
-
-// name is the model a child runs on, in words.
-func (r childRun) name() string {
-	if r.model == "" {
-		return "the session's model"
-	}
-	return r.model
-}
-
-// clientFor resolves the runner for a named model, falling back to the parent's
-// own. The names are returned too, so the report can say what it actually ran
-// on rather than what was asked for. A model on another provider has no
-// fallback: an error is the spawn's.
-func (h *Harness) clientFor(provider, model string) (childRun, error) {
-	return h.clientForUnder(provider, model, h.cfg.DataPolicy)
-}
-
-// clientForUnder is clientFor under data policy p (datapolicy.go). Under
-// a policy stricter than h's the parent's client is no fallback: it would
-// loosen the child's policy. A provider that cannot honour p is refused.
-func (h *Harness) clientForUnder(provider, model string, p llm.DataPolicy) (childRun, error) {
-	parent := childRun{client: h.cfg.Client, model: h.cfg.ChildModel, data: h.cfg.DataPolicy, own: true}
-	stricter := p != h.cfg.DataPolicy
-	if provider == "" {
-		// The session's own client: the person's pick, under the policy
-		// they confirmed it with.
-		if model == "" && !stricter {
-			return parent, nil
-		}
-		if !h.honours("", orStr(model, orStr(h.cfg.ChildModel, h.cfg.Endpoint.Model)), p) {
-			return childRun{}, &datapolicy.Error{Policy: p, Model: orStr(model, orStr(h.cfg.ChildModel, h.cfg.Endpoint.Model))}
-		}
-		if model == "" {
-			model = orStr(h.cfg.ChildModel, h.cfg.Endpoint.Model)
-		}
-		if !h.canBuildClients() {
-			if stricter {
-				return childRun{}, &datapolicy.Error{Policy: p, Model: model}
-			}
-			parent.fellBack = "this session builds no client for another model"
-			return parent, nil
-		}
-		c, err := h.buildClientUnder("", model, p)
-		if stricter || datapolicy.IsRefusal(err) {
-			if err != nil {
-				return childRun{}, err
-			}
-			if c.Runner == nil {
-				return childRun{}, fmt.Errorf("no client for %s", model)
-			}
-			return childRun{client: c.Runner, model: model, endpoint: c.Endpoint, data: p}, nil
-		}
-		if err != nil || c.Runner == nil {
-			parent.fellBack = "no client for " + model
-			if err != nil {
-				parent.fellBack = err.Error()
-			}
-			return parent, nil
-		}
-		return childRun{client: c.Runner, model: model, endpoint: c.Endpoint, data: p}, nil
-	}
-	if model == "" {
-		return childRun{}, fmt.Errorf("provider %q needs a model: name one of its models", provider)
-	}
-	if !h.canBuildClients() {
-		return childRun{}, fmt.Errorf("this session cannot run a child on another provider")
-	}
-	c, err := h.buildClientUnder(provider, model, p)
-	if err != nil {
-		return childRun{}, err
-	}
-	if c.Runner == nil {
-		return childRun{}, fmt.Errorf("provider %q: no client for %s", provider, model)
-	}
-	return childRun{client: c.Runner, provider: provider, model: model, endpoint: c.Endpoint, data: p}, nil
-}
-
-// spawnAgentFor starts a child and registers it. The child is RUNNING when
-// this returns; the caller decides whether to wait for it. The ways here are
-// an artifact chat's and a discussion's starts, under spawnGated
-// (agentlimits.go); a step's child is dund's spawn (stepStart).
-// dir is where it works ("" is h's workspace; subisolation.go).
-func (h *Harness) spawnAgentFor(ctx context.Context, prompt, tier, provider, model, effort, mode, dir string) (*subAgent, error) {
-	// One level, on every path (agentlimits.go): not only because a child's
-	// tool set has no agent tool.
-	if h.noSpawn() {
-		return nil, errors.New(h.spawnRefusal())
-	}
-	// The held bound too (agentlimits.go): a new path must not hold
-	// children without bound.
-	if err := h.residentCheck(); err != nil {
-		return nil, err
-	}
-	// The role (roles.go): child:<tier>, its model and effort by one
-	// precedence; a model given overrides the tier, a tier with no model is
-	// the child default.
-	tier = canonTier(tier)
-	if tier != "" && !isTierName(tier) {
-		return nil, fmt.Errorf("tier %q: want %s", tier, strings.Join(TierNames, ", "))
-	}
-	// The effort is the scale (effortscale.go): its integer names the tier
-	// when the call names none, its decimal the level on the model the
-	// child gets, set below; a bare integer leaves the tier's default.
-	scaleFrac := -1
-	if effort != "" {
-		if err := checkScale(effort); err != nil {
-			return nil, err
-		}
-		t, frac, _ := parseScale(effort)
-		if tier == "" {
-			tier = t
-		}
-		scaleFrac, effort = frac, ""
-	}
-	spawnPhase(ctx, "choosing its model")
-	rr := h.resolver(ctx)
-	rr.ModelOf = nil // clamped below, to the model the child gets
-	arg := RoleArg{Provider: provider, Model: model, Effort: effort}
-	role := rr.Resolve(ChildRole(tier), arg)
-	tierName := strings.TrimPrefix(role.Role, "child:")
-	// A level from the layers below the call (--child-effort, facets.child,
-	// a tier) that is no level is refused, not dropped: cmd/dun warned at
-	// start, and a typo must not quietly mean the saved level.
-	checkEffort := func(c RoleChoice) error {
-		if w := c.Effort.Wanted; w != "" {
-			if _, dec := dunconfig.TierEffortFrac(w); dec {
-				return nil // a tier's decimal, on its model below
-			}
-			if _, ok := NormalizeEffort(w); !ok {
-				return fmt.Errorf("effort %q (%s): want %s", w, c.EffortSource, EffortChoices)
-			}
-		}
-		return nil
-	}
-	if err := checkEffort(role); err != nil {
-		return nil, err
-	}
-	// A tier that cannot be served (its provider not logged in, no client
-	// for its model, a model the role model knows takes no tool calls) is the
-	// child default for this spawn, said in the result (note): one bad tier
-	// must not stop every spawn.
-	note := role.Note
-	// Zero retention (datapolicy.go), for the tier and for the child
-	// default alike: neither loosens it.
-	policy := h.cfg.DataPolicy
-	var run childRun
-	var err error
-	// noZDR: the model's provider cannot honour zero retention and its
-	// client was built without it, which the person must approve below
-	// (modelgate.go). Only when they can be asked, or did for the session:
-	// else the refusal stands, and a tier falls to the child default as
-	// before.
-	noZDR := false
-	build := func(provider, model string) (childRun, error) {
-		noZDR = false
-		r, err := h.clientForUnder(provider, model, policy)
-		var dp *datapolicy.Error
-		if errors.As(err, &dp) && h.moveAllowedOrAskable("zdr", provider, orStr(model, orStr(h.cfg.ChildModel, h.cfg.Endpoint.Model))) {
-			if r2, err2 := h.clientForUnder(provider, model, llm.DataPolicyUnset); err2 == nil {
-				noZDR = true
-				return r2, nil
-			}
-		}
-		return r, err
-	}
-	if note == "" {
-		run, err = build(role.Provider, role.Model)
-		switch {
-		case err != nil && role.Tier == "":
-			return nil, err
-		case err != nil:
-			note = "tier " + role.Tier + " unavailable: " + err.Error()
-		case role.Tier != "" && run.fellBack == "":
-			if p := h.runRoleModel(run); p.NoTools() {
-				note = "tier " + role.Tier + " unavailable: " + run.name() + " takes no tool calls (" + CapToolsSupported + "=false)"
-			}
-		}
-	}
-	if note != "" {
-		role = rr.ChildDefault(tierName, RoleArg{Effort: effort})
-		if err := checkEffort(role); err != nil {
-			return nil, err
-		}
-		if run, err = build(role.Provider, role.Model); err != nil {
-			return nil, fmt.Errorf("%s; the child default: %w", note, err)
-		}
-	}
-	// A move to a costlier model, or one without zero retention, waits on
-	// the person (modelgate.go); the session's own client is no move.
-	if !run.own {
-		what := "a sub-agent"
-		spawnPhase(ctx, "waiting for the person to approve its model ("+run.name()+")")
-		if err := h.approveMove(ctx, moveReq{who: "The main agent", what: what, why: note,
-			provider: run.provider, model: run.model, noZDR: noZDR}); err != nil {
-			return nil, err
-		}
-	}
-	tier = role.Tier
-	if run.fellBack != "" {
-		what := role.Model
-		if tier != "" {
-			what = "tier " + tier
-		}
-		if note != "" {
-			note += "; then "
-		}
-		note += what + " unavailable: " + run.fellBack
-		tier = ""
-	}
-	switch {
-	case run.fellBack != "":
-		note += "; ran on this session's model" // the parent's own client
-	case note != "":
-		note += "; ran on " + run.name()
-	}
-	// The effort, clamped to the model the child runs on (a tier's own, not
-	// the session's). Unset: the child loads the saved /effort level, as
-	// before roles; shown clamped to its model.
-	prof := h.runRoleModel(run)
-	if scaleFrac >= 0 {
-		role.Effort.Wanted, role.EffortSource = scaleLevel(prof, scaleFrac), srcCall
-	}
-	role.Effort.Wanted = tierLevel(prof, role.Effort.Wanted)
-	eff := efforts.Clamp(prof, role.Effort.Wanted)
-	if role.Effort.Wanted == "" {
-		eff = efforts.Clamp(prof, rr.mainLevel(prof, LoadEffort()))
-	} else {
-		run.effort = eff.Effective
-	}
-	if ls, ok := ctx.Value(spawnKey{}).(stepSpawn); ok {
-		run.step = &ls
-	}
-	// Its sandbox: the session's (sandbox.go).
-	box, err := childBox(h.cfg.Sandbox, "")
-	if err != nil {
-		return nil, err
-	}
-	run.box = box
-	spawnPhase(ctx, "making its tree")
-	iso, err := h.newIsolation(mode, dir)
-	if err != nil {
-		return nil, err
-	}
-	h.agMu.Lock()
-	h.agSeq++
-	num := h.agSeq
-	if h.agents == nil {
-		h.agents = map[int]*subAgent{}
-	}
-	h.agMu.Unlock()
-
-	discuss, _ := ctx.Value(discussKey{}).(string)
-	sa := &subAgent{discuss: discuss, briefSys: discuss != "", num: num, prompt: prompt, tier: tier, note: note, model: run.model, provider: run.provider, effort: run.effort, data: run.data, effective: eff.Effective, effortWhy: eff.Reason, parent: h, conv: h.ConversationID(), hb: heartbeat.New(h.agentHeartbeat()), iso: iso}
-
-	// Start on a background context: a child outlives the TURN that spawned it
-	// (that is the whole point of an async spawn), so tying it to the caller's
-	// context would kill it the moment the parent's turn ended.
-	runCtx, cancel := context.WithCancel(context.Background())
-	spawnPhase(ctx, fmt.Sprintf("starting its session (child %d)", num))
-	h.startHook(ctx)
-	if err := startGivenUp(ctx); err != nil {
-		cancel()
-		iso.release()
-		return nil, err
-	}
-	ccfg := childConfig(h, num, run, iso)
-	if sa.briefSys {
-		ccfg.Brief = prompt
-	}
-	child, err := Start(runCtx, ccfg)
-	if err != nil {
-		cancel()
-		iso.release()
-		return nil, err
-	}
-	saveIsolation(ccfg.SessionFile, iso)
-	// self is how the child's own callbacks reach its record here — noteUsage
-	// reads it after every chat round. Written before any turn can run.
-	child.self = sa
-
-	// OnToolCall is the liveness probe: every tool call proves the child is
-	// not wedged. It does NOT forward to the parent's UI — it only updates
-	// sa.lastActivity, which the heartbeat checks.
-	child.cfg.OnToolCall = func(tool string, args map[string]any, _ string) {
-		sa.noteTool(tool, args)
-	}
-
-	sa.mu.Lock()
-	sa.h = child
-	sa.cancel = cancel
-	sa.startRunLocked()
-	sa.mu.Unlock()
-
-	h.agMu.Lock()
-	h.agents[num] = sa
-	h.agMu.Unlock()
-	sa.hook(child)
-	sa.saveState()
-	h.agentsChanged()
-
-	h.ledgerAgent(num, headLine(prompt, 80), "started", "") // the turn ledger (ledger.go)
-	first := prompt
-	if sa.briefSys {
-		// A discussion's brief is its system prompt's; its session shows
-		// it folded, before its first message (discuss.go).
-		first = discussKickoff
-		if say, _ := ctx.Value(discussSayKey{}).(string); say != "" {
-			first = say // the person's first message: no kickoff turn (discuss.go)
-		}
-		if id := sa.hostedID(); id != "" {
-			h.cfg.Host.Brief(id, prompt)
-		}
-	}
-	sa.runs.Go(func() { sa.run(runCtx, first+iso.brief()+rulesNotice(child)) })
-	go sa.heartbeat()
-	// Its start may have been given up meanwhile (its deadline, agent
-	// stop): nobody waits for it then, and it is dismissed.
-	if !startAdopt(ctx, sa) {
-		sa.quit()
-		return nil, startGivenUp(ctx)
-	}
-	return sa, nil
-}
-
-// run works one task and settles. A child going idle is NEWS — it is the answer
-// the parent is waiting for — so it goes onto the lift path and drives a turn.
-func (s *subAgent) run(ctx context.Context, prompt string) {
-	s.mu.Lock()
-	h := s.h
-	s.mu.Unlock()
-	// A child whose harness failed to start would otherwise panic the whole
-	// process from its own goroutine. Fail this one agent instead.
-	if h == nil {
-		s.setFinal("agent #" + strconv.Itoa(s.num) + " has no harness — it did not start")
-		s.settle(agentIdle)
-		return
-	}
-
-	res, err := s.work(ctx, h, UserInput{Text: prompt})
-	switch {
-	case ctx.Err() != nil:
-		s.settle(agentDismissed)
-		return
-	case err != nil:
-		s.setFinal("FAILED: " + err.Error())
-	default:
-		// A child that answered in prose, without a plan_close account, still
-		// answered. Silence is distinguished from failure; an unreported answer
-		// is not.
-		s.setReply(res.Reply)
-		if reply := strings.TrimSpace(s.replyText()); reply != "" && s.finalIsEmpty() {
-			s.setFinal(oneLine(reply, 2000))
-		}
-	}
-	s.settleReporting(agentIdle)
 }
 
 // autoContinues bounds the turns one run takes for news nobody typed (a
@@ -1459,86 +856,6 @@ func oneLine(s string, max int) string {
 	return textfmt.ClipRune(textfmt.OneLine(s), max)
 }
 
-// restoreAgents registers the children of a RESUMED session. Their processes
-// are gone; their transcripts are not. A dismissed child stays dismissed. In
-// a session that persists (Config.Persist) the ones that were running or idle
-// are restarted from their transcripts and isolation, idle; otherwise, and
-// for one that was already stopped, they come back stopped. It returns the
-// restarted ones, and which of those were cut off mid-task.
-func (h *Harness) restoreAgents() (resumed []*subAgent, cut map[int]bool) {
-	base := h.cfg.SessionFile
-	if base == "" {
-		return nil, nil
-	}
-	matches, _ := filepath.Glob(strings.TrimSuffix(base, ".jsonl") + ".sub*.jsonl")
-	sort.Strings(matches)
-	cut = map[int]bool{}
-	var wake, carry []*subAgent
-	live := false
-	h.agMu.Lock()
-	if h.agents == nil {
-		h.agents = map[int]*subAgent{}
-	}
-	for _, path := range matches {
-		num, ok := subNumFromPath(base, path)
-		if !ok || h.agents[num] != nil {
-			continue
-		}
-		rec := loadAgentState(path)
-		sa := &subAgent{
-			num: num, parent: h, state: agentStopped, restore: path,
-			prompt: rec.Prompt, iso: loadIsolation(path), tier: rec.Tier, model: rec.Model, provider: rec.Provider, effort: loadedEffort(rec.Effort), data: llm.DataPolicy(rec.Data),
-			callID: rec.CallID, cleared: rec.Cleared, stopWhy: rec.Stop, discuss: rec.Discuss, discussEnd: rec.DiscussEnd, briefSys: rec.SystemBrief,
-		}
-		if sa.prompt == "" {
-			sa.prompt = firstUserEntry(path)
-		}
-		switch agentState(rec.State) {
-		case agentDismissed:
-			sa.state = agentDismissed
-		case agentRunning, agentIdle:
-			switch {
-			case h.cfg.Host != nil && agentState(rec.State) == agentRunning && rec.Stop == "":
-				// A hosted sub-agent's life follows its session (Carl
-				// 2026-12-17): one its parent's end cut (a restart, a
-				// crash, a resume) restarts with it, and goes on with its
-				// task. Done, failed, stopped and budget-stopped stay.
-				wake = append(wake, sa)
-				cut[num] = true
-				carry = append(carry, sa)
-			case h.cfg.Persist:
-				wake = append(wake, sa)
-				cut[num] = agentState(rec.State) == agentRunning
-			}
-		}
-		h.agents[num] = sa
-		live = live || sa.state != agentDismissed
-		if num > h.agSeq {
-			h.agSeq = num
-		}
-	}
-	h.agMu.Unlock()
-	for _, sa := range wake {
-		h.resumeAgent(sa)
-		if sa.harness() != nil {
-			resumed = append(resumed, sa)
-		}
-	}
-	for _, sa := range carry {
-		if sa.harness() == nil {
-			continue
-		}
-		sa.mu.Lock()
-		sa.continued = true
-		sa.mu.Unlock()
-		sa.tell(childCarryOn)
-	}
-	if !h.isChild() {
-		h.planReleaseOrphans()
-	}
-	return resumed, cut
-}
-
 // agentRecord is what a child's sidecar (<sub>.agent.json) keeps of it for a
 // resume: its state when last settled, its model and its task.
 type agentRecord struct {
@@ -1557,15 +874,11 @@ type agentRecord struct {
 	Cleared bool `json:"cleared,omitempty"`
 	// Stop is how its last run ended (childid.go: done, failed, stopped,
 	// budget); "" a run its parent's end cut, or a record from before stop
-	// reasons. A restart of its parent restarts the cut ones (restoreAgents).
+	// reasons.
 	Stop string `json:"stop,omitempty"`
-	// Discuss is the step whose item it discusses (discuss.go), and
-	// DiscussEnd that the person answered it: a restart keeps one
-	// discussion per item.
-	Discuss    string `json:"discuss,omitempty"`
-	DiscussEnd bool   `json:"discuss_end,omitempty"`
 	// SystemBrief: Prompt is its system prompt's brief (Config.Brief),
-	// not its first message: a discussion spawned since 2026-12-27.
+	// not its first message: an in-process discussion spawned from
+	// 2026-12-27 to 6e. Read for its history (turn.go).
 	SystemBrief bool `json:"system_brief,omitempty"`
 }
 
@@ -1581,8 +894,7 @@ func agentFile(sessionFile string) string {
 // a child that was running then must resume as one that was.
 func (s *subAgent) saveState() {
 	s.mu.Lock()
-	rec, closed := agentRecord{State: string(s.state), Model: s.model, Provider: s.provider, Tier: s.tier, Effort: s.effort, Data: string(s.data), Prompt: s.prompt, CallID: s.callID, Cleared: s.cleared, Stop: s.stopWhy,
-		Discuss: s.discuss, DiscussEnd: s.discussEnd, SystemBrief: s.briefSys}, s.closed
+	rec, closed := agentRecord{State: string(s.state), Model: s.model, Provider: s.provider, Tier: s.tier, Effort: s.effort, Data: string(s.data), Prompt: s.prompt, CallID: s.callID, Cleared: s.cleared, Stop: s.stopWhy}, s.closed
 	path := s.restore
 	if s.h != nil {
 		path = s.h.cfg.SessionFile
@@ -1616,11 +928,6 @@ func agentSpawns(sessionFile string) map[string]int {
 	}
 	return out
 }
-
-// childCarryOn is what a hosted sub-agent is told when its parent's
-// restart restarts it (restoreAgents): its run was cut, not finished.
-const childCarryOn = "[dun] Your session was restarted while you were working, and your run was cut off at the point above. " +
-	"Continue your task from there; check what a cut tool call did before you run it again."
 
 // noticeAgentRe is the head every notice from or about a child starts with,
 // as this file and plan.go write them: its message ("agent #N: …"), its
@@ -1669,84 +976,6 @@ func subNumFromPath(base, path string) (int, bool) {
 		return 0, false
 	}
 	return n, true
-}
-
-// firstUserEntry is the prompt a child was spawned with — the first user
-// message in its transcript.
-func firstUserEntry(path string) string {
-	f, err := os.Open(path)
-	if err != nil {
-		return ""
-	}
-	defer f.Close()
-	sc := bufio.NewScanner(f)
-	sc.Buffer(make([]byte, 0, 64*1024), 8*1024*1024)
-	for sc.Scan() {
-		var e struct {
-			Kind    string `json:"kind"`
-			Content string `json:"content"`
-		}
-		if json.Unmarshal(sc.Bytes(), &e) != nil {
-			continue
-		}
-		if e.Kind == string(agent.KindUser) {
-			return oneLine(e.Content, 200)
-		}
-	}
-	return ""
-}
-
-// resumeAgent restarts a stopped child from its transcript.
-func (h *Harness) resumeAgent(sa *subAgent) string {
-	sa.mu.Lock()
-	if sa.h != nil {
-		sa.mu.Unlock()
-		return fmt.Sprintf("agent #%d is already running.", sa.num)
-	}
-	provider, model, effort, data := sa.provider, sa.model, sa.effort, sa.data
-	brief := ""
-	if sa.briefSys {
-		brief = sa.prompt
-	}
-	sa.mu.Unlock()
-
-	run, err := h.clientForUnder(provider, model, datapolicy.Stricter(h.cfg.DataPolicy, data))
-	if err != nil {
-		return fmt.Sprintf("agent #%d could not be resumed: %v", sa.num, err)
-	}
-	run.effort = effort
-	ctx, cancel := context.WithCancel(context.Background())
-	ccfg := childConfig(h, sa.num, run, sa.iso)
-	ccfg.Brief = brief // the same system prompt as at its spawn
-	child, err := Start(ctx, ccfg)
-	if err != nil {
-		cancel()
-		return fmt.Sprintf("agent #%d could not be resumed: %v", sa.num, err)
-	}
-	child.self = sa
-	child.cfg.OnToolCall = func(tool string, args map[string]any, _ string) {
-		sa.noteTool(tool, args)
-	}
-
-	sa.mu.Lock()
-	note := ""
-	if run.fellBack != "" {
-		sa.tier = "" // clientFor fell back to the parent's client
-		note = model + " unavailable: " + run.fellBack + "; it runs on this session's model. "
-	}
-	sa.h, sa.cancel, sa.model, sa.provider = child, cancel, run.model, run.provider
-	// IDLE, not running, and with a ZEROED clock: a restored child has not been
-	// asked anything yet, and leaving `started` set made it show a growing age
-	// in the field that means "how long its last run took".
-	sa.state = agentIdle
-	sa.cleared = false
-	sa.started, sa.ended = time.Time{}, time.Time{}
-	sa.mu.Unlock()
-	sa.hook(child)
-	sa.saveState()
-	h.agentsChanged()
-	return note + fmt.Sprintf("agent #%d is back, idle, with its transcript loaded. "+
-		"Give it work with agent({id:%d, tell:\"…\"}).", sa.num, sa.num)
 }
 
 // closeAgents stops every child. Called before the parent's servers go, because
@@ -1810,36 +1039,6 @@ func (h *Harness) agentByID(id int) *subAgent {
 
 // isChild is what rebuildTools switches the tool set on.
 func (h *Harness) isChild() bool { return h != nil && h.parent != nil }
-
-// restoredAgentsNote tells a resumed session which children it used to have:
-// the ones restarted with it, and the ones that are stopped. Dismissed ones
-// are not mentioned.
-func (h *Harness) restoredAgentsNote(resumed []*subAgent, cut map[int]bool) string {
-	var parts []string
-	if len(resumed) > 0 {
-		names := make([]string, 0, len(resumed))
-		for _, sa := range resumed {
-			n := fmt.Sprintf("#%d (%s)", sa.num, oneLine(sa.prompt, 80))
-			if cut[sa.num] {
-				n += " — it was working when the session stopped and its run was cut off"
-			}
-			names = append(names, n)
-		}
-		parts = append(parts, "Sub-agents resumed with this session (it persists), idle, with their transcripts: "+
-			strings.Join(names, ", ")+". Give one work, or tell it to carry on, with agent({id:N, tell:\"…\"}).")
-	}
-	var stopped []string
-	for _, sa := range h.agentList() {
-		if state, _, _, _ := sa.snapshot(); state == agentStopped {
-			stopped = append(stopped, fmt.Sprintf("#%d (%s)", sa.num, oneLine(sa.prompt, 80)))
-		}
-	}
-	if len(stopped) > 0 {
-		parts = append(parts, "Sub-agents from the resumed session are STOPPED — their transcripts survived, their processes did not: "+
-			strings.Join(stopped, ", ")+". Restart one with agent({id:N, resume:true}) if you still need it.")
-	}
-	return strings.Join(parts, "\n")
-}
 
 // ── the tools ───────────────────────────────────────────────────────
 
@@ -1956,7 +1155,7 @@ func (h *Harness) childNames() *clientNames {
 // neutral shape the resuming client already knows how to render, so the TUI
 // gets a child's scrollback without a second protocol.
 //
-// PULL, not push. A child's callbacks are deliberately nil (childConfig), and
+// PULL, not push. A child's callbacks are deliberately nil, and
 // un-nil'ing them would mean tagging and forwarding N streams nobody is looking
 // at. Reading on demand also works unchanged for a STOPPED child, whose process
 // is gone but whose transcript is not — which push could not do at all.
@@ -1982,55 +1181,13 @@ func (h *Harness) AgentHistory(id int) ([]HistoryItem, bool) {
 	return (&Harness{store: st}).History(), true
 }
 
-// hook forwards the child's new transcript entries to whoever watches it.
-// A new harness's store counts from zero, so the watch starts over with it.
-//
-// It also hooks the child's job list to the parent's OnAgentJobs: each
-// change of it is kept here, marked with the child and its step, and the
-// parent pushes every child's jobs. The child's own OnJobs (its hosted
-// session's, set by Wire) is chained first, with the list unmarked: the
-// child session carries its jobs as its own, and the parent view is
-// preserved alongside.
-func (s *subAgent) hook(child *Harness) {
-	own := child.cfg.OnJobs
-	child.cfg.OnJobs = func(js []JobInfo) {
-		if own != nil {
-			own(js)
-		}
-		mine := make([]JobInfo, len(js))
-		for i, j := range js {
-			j.Agent = s.num
-			mine[i] = j
-		}
-		s.jobsMu.Lock()
-		s.jobs = mine
-		s.jobsMu.Unlock()
-		s.parent.agentJobsChanged()
-	}
-	s.watchMu.Lock()
-	s.watchFrom = 0
-	s.watchNames = s.parent.childNames()
-	s.watchMu.Unlock()
-	child.store.setOnEntry(func(e agent.Entry, seq uint64) {
-		s.watchMu.Lock()
-		defer s.watchMu.Unlock()
-		if s.watchers == 0 || seq <= s.watchFrom {
-			return
-		}
-		cb := s.parent.cfg.OnAgentEntry
-		if items := historyItems([]agent.Entry{e}, s.watchNames); cb != nil && len(items) > 0 {
-			cb(s.num, items)
-		}
-	})
-}
-
 // AgentWatch is a person opening a child's conversation: send gets its
 // history now, and OnAgentEntry gets each entry after it until AgentUnwatch.
 // One call each way per viewer; the watch is a count, so two viewers do not
 // end each other's. A stopped child's history is its transcript; it has no
 // entries to follow until it is resumed.
 //
-// PUSH only while watched: a child's callbacks stay nil (childConfig), so N
+// PUSH only while watched: a child's callbacks stay nil, so N
 // children nobody looks at cost nothing.
 func (h *Harness) AgentWatch(id int, send func([]HistoryItem)) bool {
 	sa := h.agentByID(id)
@@ -2097,40 +1254,6 @@ func (h *Harness) AgentImagesRefused(id int) string {
 		}
 	}
 	return ""
-}
-
-// AgentContinue is dund's resume of a child that a restart cut mid-run
-// (USER 2026-11-17): restarted from its transcript if it came back stopped,
-// then told text, so it carries on with its task rather than wait idle.
-// The parent is told, in an aside, that the child was resumed.
-func (h *Harness) AgentContinue(id int, text string) string {
-	sa := h.agentByID(id)
-	if sa == nil {
-		return fmt.Sprintf("no agent #%d", id)
-	}
-	if state, _, _, _ := sa.snapshot(); state == agentDismissed {
-		return fmt.Sprintf("agent #%d was dismissed", id)
-	}
-	sa.mu.Lock()
-	again := sa.continued
-	sa.continued = false
-	sa.mu.Unlock()
-	if again {
-		// Its parent's start already restarted it with its task
-		// (restoreAgents): one continue per cut.
-		return fmt.Sprintf("agent #%d was restarted with its session and goes on with its task.", id)
-	}
-	if sa.harness() == nil {
-		if out := h.resumeAgent(sa); sa.harness() == nil {
-			return out
-		}
-	}
-	out := sa.tell(text)
-	if strings.HasPrefix(out, "Told agent") {
-		h.Aside(fmt.Sprintf("Agent #%d (%s) was working when dund restarted; dund resumed it with its task. "+
-			"Its next report comes as usual.", id, oneLine(sa.prompt, 80)))
-	}
-	return out
 }
 
 // AgentPrompt is what a child was asked to do, for the UI's task line.

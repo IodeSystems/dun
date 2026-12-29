@@ -53,5 +53,5 @@ func RecordedWork(dir string) (sessions, engines int, err error) {
 
 // waits: the record holds something only a start delivers.
 func (r record) waits() bool {
-	return r.Resume != "" || r.Ask != nil || len(r.Agents) > 0 || len(r.Queued) > 0 || len(r.Held) > 0 || r.Fallback != nil
+	return r.Resume != "" || r.Ask != nil || len(r.Queued) > 0 || len(r.Held) > 0 || r.Fallback != nil
 }

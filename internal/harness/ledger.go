@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/iodesystems/dun/internal/fsutil"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -14,6 +13,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/iodesystems/dun/internal/fsutil"
 
 	"github.com/iodesystems/agentkit/agent"
 	"github.com/iodesystems/agentkit/llm"
@@ -32,7 +33,7 @@ import (
 //     move names both paths. Files a command changed are not seen.
 //   - commands: exec's first line, exit, duration; one that outran its grace
 //     is "job #N", and the job's end is recorded when it comes (bgjob.go).
-//   - sub-agents started (spawnAgentFor) and finished (settleThen).
+//   - sub-agents finished (settleThen).
 //   - tool errors: a failed call other than an exec that ran.
 //
 // Commits come from HEAD: each workspace's HEAD (the root's and each

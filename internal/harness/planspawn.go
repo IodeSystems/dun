@@ -68,12 +68,21 @@ type PlanSpawnRequest struct {
 	// is this session's step it works, `<session>#<step>`.
 	Brief, Provider, Effort, Rules, Step string
 	Skills                               []string
+	// Subject (6e; subject.go) is what a discussion or an artifact chat is
+	// of, as this session keys it: dund answers with the open child keyed
+	// so, or spawns one. Say is a discussion's first message (its Brief is
+	// its system prompt's). Find: look it up, start none (ID "" none).
+	Subject, Say string
+	Find         bool
 }
 
 // PlanSpawned is the owner dund started; Note is dund's word on its run
 // ("It is queued: 3 spawned sessions are running (plans.running 3)…"; the budget).
 type PlanSpawned struct {
 	ID, Name, Note string
+	// Found: a spawn with a Subject found the open child keyed so; this
+	// call started nothing.
+	Found bool
 }
 
 // PlanOwnerLink is a PeerLink that starts plan owners and carries an
@@ -219,6 +228,14 @@ func PlanKnobs(file map[string]dunconfig.NudgeSetting, getenv func(string) strin
 func AgentsMax(file map[string]dunconfig.NudgeSetting, getenv func(string) string) int {
 	d, _ := nudgeDef(nudgeAgents)
 	return max(ResolveNudge(d, NudgeInput{File: file, Getenv: getenv}).Knob("max"), 1)
+}
+
+// DiscussionsMax is agents.discussions as dund reads it (dund subject.go):
+// the discussions one session has open at once (at least 1), counted apart
+// from agents.max.
+func DiscussionsMax(file map[string]dunconfig.NudgeSetting, getenv func(string) string) int {
+	d, _ := nudgeDef(nudgeAgents)
+	return max(ResolveNudge(d, NudgeInput{File: file, Getenv: getenv}).Knob("discussions"), 1)
 }
 
 // dunOwnerAgent is the agent a dun plan owner runs: dun's own. dun acp
@@ -416,14 +433,6 @@ func (h *Harness) ownerRoot(g *taskgraph.Graph) string {
 		return ""
 	}
 	return plansvc.OwnedRoot(st.Root, g)
-}
-
-// planOwned reports whether this session was spawned to own its plan.
-func (h *Harness) planOwned() bool {
-	r := h.root()
-	r.owner.mu.Lock()
-	defer r.owner.mu.Unlock()
-	return r.ownerLocked() != nil
 }
 
 // ownerWord is one thing to tell the originator, once by key.

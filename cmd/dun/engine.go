@@ -194,6 +194,13 @@ func runProgrammatic(ctx context.Context, h *harness.Harness, em *emitter, in *i
 			go func() { em.emit(discussCmd(h, action)) }()
 			return
 		}
+		// A discussion's change to its item, from dund (harness subject.go):
+		// made on this session's plan. Detached: it may ask dund. The
+		// answer's action is dund's rid, its message {"text"} or {"error"}.
+		if id == "subject-edit" {
+			go func() { em.emit(subjectEditCmd(ctx, h, action)) }()
+			return
+		}
 		// The session's name (harness name.go; the ACP bridge's
 		// _dun/session/name): a side call, not a turn. Detached: it waits
 		// for the model. The answer's message is {"title"} or {"error"}.
@@ -964,8 +971,8 @@ func runProgrammatic(ctx context.Context, h *harness.Harness, em *emitter, in *i
 				}
 			}
 			em.emit(&proto.AgentTold{Agent: n, Message: h.AgentTellImages(n, content, dunImages(a.Images))})
-		case "continue": // dund, after a restart that cut the child's run
-			em.emit(&proto.AgentTold{Agent: n, Message: h.AgentContinue(n, content)})
+		case "continue": // an older dund, after a restart that cut an in-process child's run
+			em.emit(&proto.AgentTold{Agent: n, Message: fmt.Sprintf("no agent #%d: no child runs in this engine (6e)", n)})
 		}
 	})
 	// A plan firing (dund's LoopFire): bind the loop to its step (a loop
@@ -1687,6 +1694,21 @@ func discussCmd(h *harness.Harness, action string) *proto.ControlEvent {
 	b, _ := json.Marshal(out)
 	ev.Message = string(b)
 	return ev
+}
+
+// subjectEditCmd answers the control subject-edit (proto.SubjectReq).
+func subjectEditCmd(ctx context.Context, h *harness.Harness, action string) *proto.ControlEvent {
+	var r proto.SubjectReq
+	out := map[string]string{}
+	if err := json.Unmarshal([]byte(action), &r); err != nil {
+		out["error"] = "subject-edit: " + err.Error()
+	} else if text, err := h.SubjectEdit(ctx, r); err != nil {
+		out["error"] = err.Error()
+	} else {
+		out["text"] = text
+	}
+	b, _ := json.Marshal(out)
+	return &proto.ControlEvent{ID: "subject-edit", Action: r.RID, Message: string(b)}
 }
 
 // toolEndCmd ends the call the tool-end action names ({"call", "reason"}):

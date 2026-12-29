@@ -230,11 +230,9 @@ func (h *Harness) yourAsksHandlers(srv *ctl.Server) {
 			if ch == nil {
 				return nil, errors.New("no session for this token")
 			}
-			if ch.isChild() {
-				if ch.self != nil {
-					if key, _ := ch.self.discussState(); yoursOf(key) != "" {
-						return nil, errYoursDiscussion(yoursOf(key))
-					}
+			if key := ch.discussKey(); key != "" || ch.isChild() {
+				if yoursOf(key) != "" {
+					return nil, errYoursDiscussion(yoursOf(key))
 				}
 				return nil, errChildAsks
 			}

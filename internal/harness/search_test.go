@@ -2,11 +2,12 @@ package harness
 
 import (
 	"context"
-	"github.com/iodesystems/agentkit/llm"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/iodesystems/agentkit/llm"
 
 	"github.com/iodesystems/dun/internal/ctl"
 	"github.com/iodesystems/dun/proto"

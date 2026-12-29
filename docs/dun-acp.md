@@ -2421,9 +2421,8 @@ across hosts as it does sessions.
   new tab) and files (the desk's editor); then the answer (the one
   AskCard, a proposal's Approve primary on the right); then the owner's
   chat, loaded, with its composer, to talk it through. A proposal or kept
-  ask the asking session owns itself is discussed by a sub-agent of that
-  session instead, one per item ("Discussing with sub-agent N"; with none
-  yet, a box and Discuss start it; docs/asks.md "One discussion per
+  ask the asking session owns itself is discussed by a session that one
+  spawned instead, one per item (6e; with none yet, a box and Discuss start it; docs/asks.md "One discussion per
   item"). "Later" moves it
   to the end for the page's life, "Next" goes on, "N of M" between them;
   when the item resolves the next takes its place, and with none left it
@@ -5406,7 +5405,7 @@ friction.ts: the harness review's report), `desk/src/debug/BugDialog.tsx`
 - **Discuss is the items' one discussion** (Carl 2026-12-19: "Since a
   review is basically a proposal"; docs/asks.md "A review is a
   proposal"; `reviewdiscuss.go`, harness `discussreview.go`). A lazy
-  sub-agent, one per review, rendered by the desk's `ItemDiscussion`
+  spawned session (6e; the answer's `sessionId`), one per review, rendered by the desk's `ItemDiscussion`
   below the review in Waiting on you and in the ask in full. Its parent
   is the review's **host**: a session the gateway starts on the person's
   first message (or Discuss) in the reviewed folder, of the reviewed

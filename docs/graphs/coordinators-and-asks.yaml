@@ -30,14 +30,14 @@ nodes:
     group: "Agents"
     title: "Sub-agent: a harness in its parent's engine"
     summary: >-
-      Started by spawnAgentFor for an artifact chat or a discussion (a step's
-      and a brief's moved: 6c, 6d); under dund hosted as session S.n (childConfig, hosted.go, cmd/dun/childhost.go). No engine
-      of its own; it cannot launch sub-agents. 6c to 6e move every spawn
-      path to a spawned session; 6g deletes this path (subagent*,
-      childhost.go, hosted.go but a legacy read, cutAgents, Config.Parent).
+      Nothing starts one since 6e: a brief's child (6c), a step's (6d), a
+      discussion and an artifact chat (6e) are spawned sessions. Deleted in
+      6e: spawnAgentFor, childConfig, restoreAgents, resumeAgent, the
+      engine's spawn queue, cutAgents. Its type and readers (agent ls, the
+      views, childhost.go, hosted.go) are dead code with h.agents empty;
+      6g deletes them but a legacy read, and Config.Parent.
     source:
-      - {file: internal/harness/subagent.go, symbol: spawnAgentFor}
-      - {file: internal/harness/subagent.go, symbol: childConfig}
+      - {file: internal/harness/subagent.go, symbol: subAgent}
       - {file: proto/address.go, symbol: ChildSession}
       - {file: internal/dund/hosted.go, text: "c.CID, c.Session = \"\", child.id"}
       - {file: cmd/dun/childhost.go, text: "h.AgentPeerMessage(n, m.From, m.FromName, m.Text)"}
@@ -216,9 +216,9 @@ nodes:
     phase: "6d"
     group: "Increment 6"
     title: "The engine's spawn queue (agents.max, spawnQ)"
-    summary: "6c (landed) deleted its timers (spawnStartTimeout, queuePoll). 6d (landed) deleted its waiting queue (spawnDrain, startQueued, unqueueStep, cancelSpawnStart, agent ls's queued lines): spawnQ counts only the in-process starts under way (an artifact chat's, a discussion's), and past agents.max one is refused. A step's child waits in dund's queue."
+    summary: "6c (landed) deleted its timers (spawnStartTimeout, queuePoll). 6d (landed) deleted its waiting queue (spawnDrain, startQueued, unqueueStep, cancelSpawnStart, agent ls's queued lines). 6e (landed) deleted the rest: spawnQ, spawnGated, the start's slot and phases. agents.max is read by dund alone; the engine's agentsMax is /limits' line."
     source:
-      - {file: internal/harness/agentlimits.go, symbol: spawnGated}
+      - {file: internal/harness/agentlimits.go, symbol: agentsMax}
     artifacts:
       - {type: doc, target: "docs/notes/coordinators-and-asks.md#increment-6-in-steps", title: "Increment 6, in steps: 6c",
          relevance: "a second queue for the same concept", implies: "deleted when dund queues every child"}
@@ -251,12 +251,12 @@ nodes:
   - id: cutAgents
     kind: store
     status: removed
-    phase: "6g"
+    phase: "6e"
     group: "Increment 6"
     title: "cutAgents: in-process children a stop cut"
-    summary: "A brief's child is no longer on it (6c): dund continues it as its own session. The in-process children left keep it until 6g."
+    summary: "A brief's child is no longer on it (6c): dund continues it as its own session. 6e (landed): deleted; no child runs in an engine, and an older record's list is read and dropped. The resume message names the sub-agents an older engine lost."
     source:
-      - {file: internal/dund/session.go, text: "cutAgents []int"}
+      - {file: internal/dund/upgrade.go, text: "dund resumes no sub-agent in an engine"}
     artifacts:
       - {type: doc, target: "docs/notes/coordinators-and-asks.md#increment-6-in-steps", title: "Increment 6, in steps: 6c",
          relevance: "dund lists the in-process children a stop cut, to restart them", implies: "no in-process children, no list"}
@@ -306,7 +306,10 @@ nodes:
     phase: "6e"
     group: "Increment 6"
     title: "dund's subject map: find-or-spawn, single-flight"
-    summary: "Discussions and artifact chats: one child per (owner, key), found or spawned once. dund tells the child its subject at start."
+    summary: "6e (landed): discussions and artifact chats: one open child per (spawner, key), found or spawned once under one lock; Find looks up only. dund starts the child with --subject <spawner>#<key>. A discussion is in no queue and counts against agents.discussions (4): a fifth is refused. An artifact chat is in the queue, refused at agents.max. subject_end ends one (with a message: its reply is the one report); subject_edit sends a discussion's change to its spawner's engine and returns the answer."
+    source:
+      - {file: internal/dund/subject.go, symbol: subjectSpawn}
+      - {file: internal/dund/subject.go, symbol: subjectEdit}
     artifacts:
       - {type: doc, target: "docs/notes/coordinators-and-asks.md#increment-6-in-steps", title: "Increment 6, in steps: 6e",
          relevance: "discussions are keyed in the engine today", implies: "one child per (owner, key), single-flight in dund"}
@@ -316,10 +319,11 @@ nodes:
     phase: "6e"
     group: "Increment 6"
     title: "Discussions and artifact chats"
-    summary: "Today in-process children keyed in the engine (a step, yours:<ya>, item:<ref>, review:<hex>, an artifact). 6e: spawned through the subject map."
+    summary: "6e (landed): spawned sessions through the subject map, keyed by a step, yours:<ya>, item:<ref>, review:<hex> or artifact:<path>. The discussion's session owns its transcript; its turns are the person's and its own. The spawner's engine owns the item and makes every change to it (SubjectEdit). Its brief is its system prompt (--brief-file), the person's say its first message."
     source:
       - {file: internal/harness/discuss.go, symbol: Discuss}
       - {file: internal/harness/artifactchat.go, symbol: StartArtifactChat}
+      - {file: internal/harness/subject.go, symbol: SubjectEdit}
     artifacts:
       - {type: doc, target: "docs/notes/coordinators-and-asks.md#increment-6-in-steps", title: "Increment 6, in steps: 6e",
          relevance: "every discussion is an in-process child today", implies: "found or spawned through the subject map"}

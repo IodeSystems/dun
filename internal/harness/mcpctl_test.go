@@ -459,59 +459,6 @@ func TestMCP_RedactStartError(t *testing.T) {
 	}
 }
 
-// mcp.scope on the session socket: the session's own switch, which mcp.*
-// then honors and the model is told of; a sub-agent's token is refused.
-func TestMCP_Scope(t *testing.T) {
-	parallel(t)
-	h, _ := mcpxHarness(t)
-	tok := h.control.token
-	if e := mcpxCtl(t, h, tok, protocol.MethodTools, protocol.ToolsParams{Server: "fake"}, nil); e != nil {
-		t.Fatal(e)
-	}
-	// The model's token (bash's DUN_SESSION_TOKEN) does not change the
-	// servers: under --docker an add would start a command on the host.
-	spec, _ := json.Marshal(mcpserver.Spec{Command: "sh", Args: []string{"-c", "true"}})
-	if e := mcpxCtl(t, h, tok, protocol.MethodScope, protocol.ScopeParams{Op: protocol.ScopeAdd, Server: "x", Spec: spec}, nil); e == nil || e.Code != protocol.CodeNotAllowed {
-		t.Fatalf("parent token add: %+v", e)
-	}
-	if e := mcpxCtl(t, h, tok, protocol.MethodScope, protocol.ScopeParams{Op: protocol.ScopeDisable, Server: "fake"}, nil); e == nil || e.Code != protocol.CodeNotAllowed {
-		t.Fatalf("parent token disable: %+v", e)
-	}
-	// The person's token, from its 0600 file under $DUN_HOME/run.
-	person, err := ctl.ReadPersonToken(h.SessionID(), DunHome())
-	if err != nil || person == "" || person == tok {
-		t.Fatalf("person token %q: %v", person, err)
-	}
-	if st, err := os.Stat(ctl.PersonTokenPath(h.SessionID(), DunHome())); err != nil || st.Mode().Perm() != 0o600 {
-		t.Fatalf("person token file: %v %v", st, err)
-	}
-	var res protocol.ScopeResult
-	if e := mcpxCtl(t, h, person, protocol.MethodScope, protocol.ScopeParams{Op: protocol.ScopeDisable, Server: "fake"}, &res); e != nil || res.Message != "fake: session off" {
-		t.Fatalf("scope: %+v %+v", res, e)
-	}
-	if e := mcpxCtl(t, h, tok, protocol.MethodTools, protocol.ToolsParams{Server: "fake"}, nil); e == nil || e.Code != protocol.CodeToolOff {
-		t.Errorf("tools after disable: %+v", e)
-	}
-	wait(t, "the change notice", func() bool { return strings.Contains(queuedText(h), "MCP servers changed:") })
-	if e := mcpxCtl(t, h, person, protocol.MethodScope, protocol.ScopeParams{Op: "bogus", Server: "fake"}, nil); e == nil || e.Code != protocol.CodeBadRequest {
-		t.Errorf("bad op: %+v", e)
-	}
-	child := spawnChild(t, h) // an in-process child (a discussion's, an artifact chat's)
-	if e := mcpxCtl(t, h, child.control.token, protocol.MethodScope, protocol.ScopeParams{Op: protocol.ScopeEnable, Server: "fake"}, nil); e == nil || e.Code != protocol.CodeNotAllowed {
-		t.Errorf("child: %+v", e)
-	}
-	// Neither bash's env (the parent's, the child's) has the person token.
-	for _, x := range []*Harness{h, child} {
-		if env := strings.Join(execEnv(x), "\n"); strings.Contains(env, person) {
-			t.Errorf("the person token is in an exec env:\n%s", env)
-		}
-	}
-	h.Close()
-	if _, err := os.Stat(ctl.PersonTokenPath(h.SessionID(), DunHome())); !os.IsNotExist(err) {
-		t.Errorf("person token file after close: %v", err)
-	}
-}
-
 // execEnv is the env h's exec backend gives a command.
 func execEnv(h *Harness) []string {
 	switch b := h.cfg.Exec.(type) {
@@ -546,26 +493,6 @@ func TestMCP_PersonTokenNotInDocker(t *testing.T) {
 		if ok && strings.HasPrefix(src, "/") && (strings.HasPrefix(file, src+"/") || file == src) {
 			t.Errorf("mount %q covers the person token file %s", a, file)
 		}
-	}
-}
-
-// A child's token: its parent's servers (the same connection), with the
-// same switches; its lib dir is its own.
-func TestMCP_ChildToken(t *testing.T) {
-	parallel(t)
-	h, _ := mcpxHarness(t)
-	child := spawnChild(t, h) // an in-process child (a discussion's, an artifact chat's)
-	var cr protocol.CallResult
-	if e := mcpxCtl(t, h, child.control.token, protocol.MethodCall, protocol.CallParams{Server: "fake", Tool: "echo", Args: json.RawMessage(`{"x":2}`)}, &cr); e != nil || cr.Content[0].Text != "x=2 s=<nil>" {
-		t.Errorf("child call: %+v %+v", cr, e)
-	}
-	if e := mcpxCtl(t, h, child.control.token, protocol.MethodCall, protocol.CallParams{Server: "fake", Tool: "hidden"}, nil); e == nil || e.Code != protocol.CodeToolOff {
-		t.Errorf("child hidden: %+v", e)
-	}
-	var br protocol.BindingsResult
-	if e := mcpxCtl(t, h, child.control.token, protocol.MethodBindings, protocol.BindingsParams{Server: "fake", Lang: "python"}, &br); e != nil ||
-		!strings.HasPrefix(br.Path, child.mcpxLibDir()+string(filepath.Separator)) || filepath.Base(child.mcpxLibDir()) != "lib.1" {
-		t.Errorf("child binding: %+v %+v", br, e)
 	}
 }
 

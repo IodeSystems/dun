@@ -49,7 +49,7 @@ type Server struct {
 	Mode string
 	// PerWorkspace: its args or env name {{workspace}}, so a child isolated
 	// in a tree of its own gets an instance of its own for that tree
-	// (harness/servers_share.go childOwn).
+	// (a spawned session resolves its own servers).
 	PerWorkspace bool
 	// Scopes is where Autostart, Via and Instance came from (scope.go).
 	Scopes Scopes

@@ -176,10 +176,6 @@ func TestOwnerFirst_PlanFileAskWaitsOnTheRecord(t *testing.T) {
 		t.Fatalf("answered, still open: %q", note)
 	}
 }
-
-// A sidecar written before the registry was the one spawner record has
-// "by" and "by_name": it still makes the session an owner, and its next
-// write leaves them out.
 func TestOwnerFirst_OldSidecarLoads(t *testing.T) {
 	parallel(t)
 	h, _ := ownerAskHarness(t, "20261216-110000")
@@ -190,7 +186,7 @@ func TestOwnerFirst_OldSidecarLoads(t *testing.T) {
 	h.owner.mu.Lock()
 	h.owner.loaded = false // read again, as a resumed engine reads it
 	h.owner.mu.Unlock()
-	if !h.planOwned() || !strings.Contains(h.ownerSection(), "# You own the step handed to you, step 1") {
+	if !strings.Contains(h.ownerSection(), "# You own the step handed to you, step 1") {
 		t.Fatalf("not an owner: %q", h.ownerSection())
 	}
 	if err := h.SetPlanOwner("1"); err != nil {

@@ -35,25 +35,18 @@ type WithdrawLink interface {
 }
 
 // correctable is the step h may revise or withdraw, and who it is as an
-// editor: the main agent any proposal of its plan, a discussion only the
-// item it discusses, no other sub-agent.
+// editor: a session any proposal of its plan. A discussion of a step sends
+// its change to its spawner (SubjectEdit) before this; any other
+// discussion has no step to change.
 func (h *Harness) correctable(step string) (string, string, error) {
 	step = strings.TrimSpace(step)
 	if step == "" {
 		return "", "", errors.New("name the proposal's step (dunctl plan show lists it)")
 	}
-	if !h.isChild() {
-		return step, "agent", nil
+	if h.discussKey() != "" {
+		return "", "", errors.New("a discussion of this item cannot revise or withdraw a proposal: say what should change; your parent does it")
 	}
-	if h.self != nil {
-		if d, _ := h.self.discussState(); d != "" && yoursOf(d) == "" && itemOf(d) == "" && reviewOf(d) == "" {
-			if step != d {
-				return "", "", fmt.Errorf("you discuss step %s: it is the one item you may revise or withdraw, not step %s", d, step)
-			}
-			return step, "discussion", nil
-		}
-	}
-	return "", "", errors.New("a sub-agent cannot revise or withdraw a proposal: say what should change in your report; your parent does it")
+	return step, "agent", nil
 }
 
 // stepOfRef is the step of the root's plan that ref names: ref itself
@@ -211,68 +204,79 @@ func (h *Harness) withdrawChildProposal(ctx context.Context, id, reason string) 
 	return got, nil
 }
 
-// reviseHandlers are `dunctl revise` and `dunctl withdraw`.
+// reviseStep revises step, a pending question (p's question and
+// options) or proposal (p's artifacts, use, why, tldr, risks), with by the
+// editor: the answer's text, the delta, and whether it was a question.
+func (h *Harness) reviseStep(ctx context.Context, step, by string, p editParams) (out, delta string, question bool, err error) {
+	if n := h.currentPlan().Get(step); n != nil && plansvc.PendingQuestion(n) {
+		d, err := h.reviseQuestion(ctx, step, by, plansvc.QuestionOpts{Question: p.Question, Options: p.Options, Recommend: p.Recommend})
+		if err != nil {
+			return "", "", true, err
+		}
+		return fmt.Sprintf("Step %s's question revised in place: %s. The person sees the edit on the item.", step, d), d, true, nil
+	}
+	if p.Question != "" || len(p.Options) > 0 {
+		return "", "", false, fmt.Errorf("step %s is no question waiting on the person: --question and --option revise a question; a proposal takes its artifacts, --use, --why, --tldr and --risks", step)
+	}
+	as, err := p.artifacts()
+	if err != nil {
+		return "", "", false, err
+	}
+	d, err := h.reviseProposal(ctx, step, by, plansvc.ProposeOpts{Artifacts: as, Use: p.Use, Why: p.Why, TLDR: p.TLDR, Risks: p.Risks})
+	if err != nil {
+		return "", "", false, err
+	}
+	return fmt.Sprintf("Step %s revised in place: %s. The person sees the edit on the item; an approval of the version before is refused.", step, d), d, false, nil
+}
+
+// reviseHandlers are `dunctl revise` and `dunctl withdraw`. A step's
+// discussion sends its call to its spawner's engine (SubjectEdit).
 func (h *Harness) reviseHandlers(srv *ctl.Server) {
 	srv.Handle("revise", func(ctx context.Context, c ctl.Caller, raw json.RawMessage) (any, error) {
 		ch, _ := c.Ref.(*Harness)
 		if ch == nil {
 			return nil, errors.New("no session for this token")
 		}
-		var p struct {
-			ID string `json:"id"`
-			proposeParams
-			Question  string   `json:"question"`
-			Options   []string `json:"options"`
-			Recommend string   `json:"recommend"`
-		}
+		var p editParams
 		if err := json.Unmarshal(raw, &p); err != nil {
 			return nil, err
+		}
+		if stepDiscussion(ch.discussKey()) {
+			out, err := ch.editSubject(ctx, "revise", p)
+			if err != nil {
+				return nil, err
+			}
+			return text(out), nil
 		}
 		ref, _ := ch.stepOfRef(ctx, p.ID)
 		step, by, err := ch.correctable(ref)
 		if err != nil {
 			return nil, err
 		}
-		if n := ch.root().currentPlan().Get(step); n != nil && plansvc.PendingQuestion(n) {
-			d, err := ch.reviseQuestion(ctx, step, by, plansvc.QuestionOpts{Question: p.Question, Options: p.Options, Recommend: p.Recommend})
-			if err != nil {
-				return nil, err
-			}
-			if by == "discussion" && ch.parent != nil {
-				ch.parent.notifyAndWake(fmt.Sprintf("agent #%d revised your question, step %s, with the person (the same item, its next version): %s", ch.self.num, step, d))
-			}
-			return text(fmt.Sprintf("Step %s's question revised in place: %s. The person sees the edit on the item.", step, d)), nil
-		}
-		if p.Question != "" || len(p.Options) > 0 {
-			return nil, fmt.Errorf("step %s is no question waiting on the person: --question and --option revise a question; a proposal takes its artifacts, --use, --why, --tldr and --risks", step)
-		}
-		as, err := p.artifacts()
+		out, _, _, err := ch.reviseStep(ctx, step, by, p)
 		if err != nil {
 			return nil, err
 		}
-		d, err := ch.reviseProposal(ctx, step, by, plansvc.ProposeOpts{Artifacts: as, Use: p.Use, Why: p.Why, TLDR: p.TLDR, Risks: p.Risks})
-		if err != nil {
-			return nil, err
-		}
-		if by == "discussion" && ch.parent != nil {
-			ch.parent.notifyAndWake(fmt.Sprintf("agent #%d revised your proposal, step %s, with the person (the same item, its next version): %s", ch.self.num, step, d))
-		}
-		return text(fmt.Sprintf("Step %s revised in place: %s. The person sees the edit on the item; an approval of the version before is refused.", step, d)), nil
+		return text(out), nil
 	})
 	srv.Handle("withdraw", func(ctx context.Context, c ctl.Caller, raw json.RawMessage) (any, error) {
 		ch, _ := c.Ref.(*Harness)
 		if ch == nil {
 			return nil, errors.New("no session for this token")
 		}
-		var p struct {
-			ID     string `json:"id"`
-			Reason string `json:"reason"`
-		}
+		var p editParams
 		if err := json.Unmarshal(raw, &p); err != nil {
 			return nil, err
 		}
+		if stepDiscussion(ch.discussKey()) {
+			out, err := ch.editSubject(ctx, "withdraw", p)
+			if err != nil {
+				return nil, err
+			}
+			return text(out), nil
+		}
 		ref, mine := ch.stepOfRef(ctx, p.ID)
-		if !mine && ref != "" && !ch.isChild() {
+		if !mine && ref != "" && ch.discussKey() == "" {
 			// No step of this plan, no proposal of this session: one of a
 			// session it started, its parent's to withdraw (decision 3).
 			if id, err := ch.withdrawChildProposal(ctx, ref, p.Reason); err == nil {
@@ -287,9 +291,6 @@ func (h *Harness) reviseHandlers(srv *ctl.Server) {
 		}
 		if err := ch.withdrawProposal(ctx, step, by, p.Reason); err != nil {
 			return nil, err
-		}
-		if by == "discussion" && ch.parent != nil {
-			ch.parent.notifyAndWake(fmt.Sprintf("agent #%d withdrew your proposal, step %s, with the person: %s", ch.self.num, step, strings.TrimSpace(p.Reason)))
 		}
 		return text(fmt.Sprintf("Step %s withdrawn: kept as withdrawn with its discussion; the person is told why.", step)), nil
 	})

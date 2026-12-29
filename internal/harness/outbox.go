@@ -22,16 +22,11 @@ import (
 func (h *Harness) outboxOn() bool { return h.root().cfg.Outbox }
 
 // outboxSection is the system prompt's outbox part: "" while it is off;
-// a sub-agent's one line (its proposal goes to its parent, and it
-// publishes nothing itself);
 // else the rule, proposing with dunctl propose, with an owner's line for
 // an owner.
 func (h *Harness) outboxSection() string {
 	if !h.outboxOn() {
 		return ""
-	}
-	if h.isChild() {
-		return plansvc.OutboxChildLine
 	}
 	return "\n\n" + plansvc.OutboxSection(h.ownerSection() != "", "`dunctl propose`", "`dunctl propose --status <id>`")
 }

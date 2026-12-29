@@ -40,12 +40,3 @@ func startParentOf(t *testing.T, child *scriptRunner, opts ...func(*Config)) *Ha
 	t.Cleanup(h.Close)
 	return h
 }
-
-func spawnKid(t *testing.T, h *Harness, prompt string) *subAgent {
-	t.Helper()
-	sa, err := h.spawnAgent(context.Background(), prompt, "", "kid", "", "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	return sa
-}

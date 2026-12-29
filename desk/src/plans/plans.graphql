@@ -26,6 +26,7 @@ mutation DiscussReview($body: dun_DiscussReviewRequestInput!) {
     v1 {
       discussReview(body: $body) {
         n
+        sessionId
         agent
         parent
         name

@@ -12,13 +12,14 @@ import (
 // discussion (discuss.go) and one of the person's asks (discussyours.go),
 // keyed by the review's id ("review:<hex>", which no step id and no
 // "yours:" key is): one sub-agent, started when the person first writes
-// to it, found again after. The reviewed session is closed, so its parent
+// to it, found again after. The reviewed session is closed, so its spawner
 // is a session the gateway holds for the review's discussions: started in
 // the reviewed folder with no exec and its tree read only (the review
 // engine's bounds; internal/acpgw reviewdiscuss.go), never prompted
-// itself. The child inherits those bounds (childConfig: the parent's
-// NoExec and sandbox; the session scope's read-only workspace resolves up
-// the chain). The gateway writes the item's part of the brief (the
+// itself. The discussion, a spawned session (6e), keeps those bounds:
+// --no-exec from its spawner (startDiscussion), the sandbox by its grant,
+// and its spawner's session-scope read-only workspace (fileadd.go
+// sessionChain). The gateway writes the item's part of the brief (the
 // items, the summary, the transcript); the rules are here, beside the
 // other discussions'. It approves nothing and reports to nobody: the
 // person's act is on the review's card, and the gateway ends it
@@ -46,16 +47,13 @@ func (h *Harness) DiscussReview(id, item string, start bool, say string) (Discus
 	if reviewOf(id) == "" {
 		return DiscussResult{}, fmt.Errorf("discuss: %q is not a review's id", id)
 	}
-	if sa := h.discussionOf(id); sa != nil {
-		return DiscussResult{Agent: sa.num}, nil
-	}
-	if !start {
-		return DiscussResult{}, nil
+	if r, err := h.discussionOf(id); err != nil || r.Session != "" || !start {
+		return r, err
 	}
 	if strings.TrimSpace(item) == "" {
 		return DiscussResult{}, errors.New("discuss: the review's items are required to start its discussion")
 	}
-	return h.startDiscussion(id, "discussion of "+id, fmt.Sprintf("discusses %s", id), reviewBrief(item), say)
+	return h.startDiscussion(id, reviewBrief(item), say)
 }
 
 // reviewBrief is a review's discussion's first message: the gateway's
@@ -79,5 +77,5 @@ func reviewBrief(item string) string {
 // gateway says so). It is dismissed without a report: there is no owner
 // to tell, and the outcome is on the review.
 func (h *Harness) ReviewClosed(id string) string {
-	return h.root().closeDiscussion(strings.TrimSpace(id))
+	return h.closeDiscussion(strings.TrimSpace(id))
 }

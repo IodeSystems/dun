@@ -2,13 +2,14 @@ package dund
 
 import (
 	"fmt"
-	"github.com/iodesystems/dun/internal/datapolicy"
 	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/iodesystems/dun/internal/datapolicy"
 
 	"github.com/iodesystems/dun/internal/harness"
 	"github.com/iodesystems/dun/internal/managedrun"

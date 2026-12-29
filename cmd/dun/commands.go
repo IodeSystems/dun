@@ -111,9 +111,9 @@ func jobsCmd(h *harness.Harness, action string) string {
 
 // artifactCmd carries out /artifact for every client: "chat <file>
 // [message...]" starts an artifact chat with file as an artifact — a
-// sub-agent owned by this session, bound to the file (harness
-// StartArtifactChat). The answer names the child session id,
-// <parent>.<n>, so the chat is seen as owned through the parent.
+// session dund spawns, SpawnedBy this one, bound to the file (harness
+// StartArtifactChat), or the one open for the file. The answer names its
+// session id and its spawner.
 func artifactCmd(h *harness.Harness, action string) string {
 	file, message, err := parseArtifactChat(action)
 	if err != nil {
@@ -123,10 +123,14 @@ func artifactCmd(h *harness.Harness, action string) string {
 	if err != nil {
 		return err.Error()
 	}
-	if chat.Message == "" {
-		return "Started artifact chat " + chat.Session + " on " + chat.File + " (owned by " + chat.Parent + ")."
+	verb := "Started"
+	if chat.Found {
+		verb = "Told"
 	}
-	return "Started artifact chat " + chat.Session + " on " + chat.File + " (owned by " + chat.Parent + "): " + chat.Message
+	if chat.Message == "" {
+		return verb + " artifact chat " + chat.Session + " on " + chat.File + " (owned by " + chat.Parent + ")."
+	}
+	return verb + " artifact chat " + chat.Session + " on " + chat.File + " (owned by " + chat.Parent + "): " + chat.Message
 }
 
 // parseArtifactChat splits an /artifact action: "chat <file> [message...]".

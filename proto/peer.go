@@ -1,6 +1,9 @@
 package proto
 
-import "encoding/json"
+import (
+	"encoding/json"
+	"strings"
+)
 
 // dun↔dun messaging (dunctl sessions, dunctl msg): one session's agent, or
 // one of its sub-agents, messages any of the same owner's agents on the
@@ -66,6 +69,8 @@ type PeerRequest struct {
 	// Yours is the operation for Op "your_asks": the asking session's
 	// record of the person's asks (yourasks.go).
 	Yours *YoursRecord `json:"yours,omitempty"`
+	// Subject is the operation for Op "subject_end" and "subject_edit".
+	Subject *SubjectReq `json:"subject,omitempty"`
 	// Op "query" carries Text alone: an address with its query
 	// (ParseAddress; dunctl q).
 }
@@ -106,15 +111,51 @@ type PlanSpawnReq struct {
 	// effort on the scale; Skills the skills it starts wearing; Rules
 	// "workspace" loads its folder's rules files, "" leaves them out (the
 	// brief names them). Step (6d) is the spawner's step it works, `S#N`:
-	// a step's child. Subject (what a discussion is of) is 6e's: defined,
-	// not read yet.
+	// a step's child. Subject (6e) is what a discussion or an artifact
+	// chat is of, as its spawner keys it (a step id, "yours:<id>",
+	// "item:<ref>", "review:<hex>", "artifact:<path>"): dund keeps one
+	// open child per (spawner, Subject) and answers a second spawn with it
+	// (SubjectMap). A discussion's Brief is its system prompt, Say its
+	// first message ("" dun's kickoff line). Find: look the child up, start
+	// none (PeerReply.ID "" none).
 	Provider string   `json:"provider,omitempty"`
 	Effort   string   `json:"effort,omitempty"`
 	Brief    string   `json:"brief,omitempty"`
 	Step     string   `json:"step,omitempty"`
 	Subject  string   `json:"subject,omitempty"`
+	Say      string   `json:"say,omitempty"`
+	Find     bool     `json:"find,omitempty"`
 	Skills   []string `json:"skills,omitempty"`
 	Rules    string   `json:"rules,omitempty"`
+}
+
+// Subject keys (PlanSpawnReq.Subject): ArtifactSubject prefixes an
+// artifact chat's; every other key is a discussion's.
+const ArtifactSubject = "artifact:"
+
+// IsDiscussion: subject is a discussion's key (not an artifact chat's,
+// not empty).
+func IsDiscussion(subject string) bool {
+	return subject != "" && !strings.HasPrefix(subject, ArtifactSubject)
+}
+
+// SubjectReq is the operation for Op "subject_end" and "subject_edit"
+// (6e; docs/sessions.md "Discussions"). subject_end: the spawner ends its
+// discussion of Key; Text is the end's message to it, whose reply is its
+// report ("" closed with no report). subject_edit: a discussion's change
+// to its item (Kind "revise", "withdraw", "interpret", "changed"; Params
+// as its dunctl call sent them), which dund sends to the spawner's engine
+// as the control subject-edit, with Child and ChildName the discussion's
+// and RID pairing the engine's answer (a ControlEvent subject-edit whose
+// Action is RID and Message {"text"} or {"error"}).
+type SubjectReq struct {
+	Key       string          `json:"key"`
+	Text      string          `json:"text,omitempty"`
+	Kind      string          `json:"kind,omitempty"`
+	Params    json.RawMessage `json:"params,omitempty"`
+	Child     string          `json:"child,omitempty"`
+	ChildName string          `json:"child_name,omitempty"`
+	RID       string          `json:"rid,omitempty"`
 }
 
 // SpawnGrant is the grant a spawn asks (internal/grant.Asked): a sandbox
@@ -136,7 +177,9 @@ const PlanOwnerOf = "you"
 // PeerReply answers a PeerRequest. Error is set when it failed. For "list",
 // Sessions; for "msg", ID and Name are the target's, and Busy and Started
 // are what dund saw at delivery: the target was in a turn (it reads the
-// message in it), or idle and woken (a turn starts there).
+// message in it), or idle and woken (a turn starts there). For a
+// "plan_spawn" with a Subject, Started: this call spawned it (false: the
+// open child was found).
 type PeerReply struct {
 	RID      string        `json:"rid"`
 	Error    string        `json:"error,omitempty"`

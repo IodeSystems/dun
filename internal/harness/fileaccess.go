@@ -10,7 +10,6 @@ import (
 	"strings"
 
 	filetools "github.com/iodesystems/agentkit/files"
-	"github.com/iodesystems/agentkit/llm"
 	"github.com/iodesystems/dun/internal/fileperm"
 	"github.com/iodesystems/dun/internal/mcpserver"
 )
@@ -148,29 +147,10 @@ func (h *Harness) coveringEntry(abs string) *AddedPath {
 }
 
 // fileAsk is who asks the person about this session's file call: its own
-// Ask, or for a sub-agent its root session's (Carl 2026-12-09), each
-// question led by which sub-agent asks ("Sub-agent 2 (step 3): …"). nil
-// when the root has none (--non-interactive): the refusal is as before.
-func (h *Harness) fileAsk() AskFunc {
-	if !h.isChild() {
-		return h.askFunc()
-	}
-	root := h
-	for root.parent != nil {
-		root = root.parent
-	}
-	ask := root.askFunc()
-	if ask == nil {
-		return nil
-	}
-	who := "Sub-agent " + h.agentPath()
-	return func(ctx context.Context, q string, opts []string, multi, noCustom bool, rec []string) (string, error) {
-		// Not the root's call: its replay (pendingWrapAsk) would keep the
-		// question as one of its own calls to ask again after a restart.
-		ctx = context.WithValue(ctx, callKey{}, (*llm.ToolCall)(nil))
-		return ask(ctx, who+": "+q, opts, multi, noCustom, rec)
-	}
-}
+// Ask. A spawned child asks in its own session, at its grant's data policy
+// (6e: no child runs in its parent's engine). nil when there is none
+// (--non-interactive): the refusal is as before.
+func (h *Harness) fileAsk() AskFunc { return h.askFunc() }
 
 // grantUp applies a grant the person gave to this session and, for a
 // sub-agent, each one above it to the root: the root asked, so the grant is

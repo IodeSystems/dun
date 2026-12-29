@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/iodesystems/dun/proto"
+	"github.com/iodesystems/std/testwait"
 )
 
 func yoursOn(t *testing.T, svc *Service, from *session, r proto.YoursRecord) []proto.YourAsk {
@@ -200,8 +201,13 @@ func TestYourAsks_ToldOnConfirmAndCorrection(t *testing.T) {
 			t.Fatalf("the correction's notice has no %q: %q", want, n)
 		}
 	}
-	// Accepted: told once, quietly, and its discussion is ended; their
-	// words told before are not told again.
+	// Accepted: told once, quietly, and its discussion is ended (6e: by
+	// dund, a spawned session closed with no report); their words told
+	// before are not told again.
+	disc := subjectSpawnReq(svc, from, proto.PlanSpawnReq{Brief: "d", Subject: "yours:" + q, Say: "why?"})
+	if disc.Error != "" {
+		t.Fatal(disc.Error)
+	}
 	if _, err := svc.YourAsks(alice, proto.YourAsks{Op: proto.YoursAccept, Item: q, Said: []string{"it was the watcher, not the restart", "that's it"}}); err != nil {
 		t.Fatal(err)
 	}
@@ -209,7 +215,9 @@ func TestYourAsks_ToldOnConfirmAndCorrection(t *testing.T) {
 	if !strings.Contains(c, q+` "why is CI red on dev?" confirmed by you`) || !strings.Contains(c, "the config watcher fired twice") || !strings.Contains(c, `"that's it"`) || strings.Contains(c, "not the restart") {
 		t.Fatalf("the confirmation's notice: %q", c)
 	}
-	waitRecord(t, sp, "control "+a1+": yours-closed "+q)
+	if !recOf(t, svc, disc.ID).Ended {
+		t.Fatal("the accepted ask's discussion is open")
+	}
 	if l := noticesOf(sp, a1, q); len(l) != 2 {
 		t.Fatalf("told %d times, not once per act: %q", len(l), l)
 	}
@@ -221,7 +229,7 @@ func TestYourAsks_ToldOnConfirmAndCorrection(t *testing.T) {
 	if _, err := svc.YourAsks(alice, proto.YourAsks{Op: proto.YoursAccept, Item: rc}); err != nil {
 		t.Fatal(err)
 	}
-	waitRecord(t, sp, "control "+a1+": yours-closed "+rc)
+	testwait.Until(t, "the rc item's notice", 0, func() bool { return len(noticesOf(sp, a1, rc)) > 0 })
 	if l := noticesOf(sp, a1, rc); len(l) != 1 || !strings.Contains(l[0], "confirmed") {
 		t.Fatalf("the rc item's notices: %q", l)
 	}

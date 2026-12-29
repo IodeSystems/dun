@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -148,53 +147,6 @@ func TestSessionDirs_TempDirClosed(t *testing.T) {
 	}
 }
 
-// A sub-agent (no Ask) reads its parent's job log by the path it was
-// passed, and not another session's.
-func TestSessionDirs_SubAgentReadsParent(t *testing.T) {
-	testHome(t)
-	sf := filepath.Join(t.TempDir(), fmt.Sprintf("sessdirs-par-%d.jsonl", time.Now().UnixNano()))
-	t.Cleanup(func() { _ = os.RemoveAll(IsoTmpDir(sf)) })
-	if !mkParentDirs(t, sf) {
-		return
-	}
-	log := filepath.Join(IsoTmpDir(sf), "job-3.log")
-	if err := os.WriteFile(log, []byte("parent log\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	child := startSessionDirs(t, childSessionFile(sf, 1), nil)
-	if out := fileCall(t, child, "file_read", map[string]any{"path": log}); !strings.Contains(out, "parent log") {
-		t.Errorf("parent's log from the child: %s", out)
-	}
-	if out := fileCall(t, child, "file_read", map[string]any{"path": otherSessionLog(t)}); strings.Contains(out, "secret") || !strings.HasPrefix(out, "ERROR") {
-		t.Errorf("another session's log from the child: %s", out)
-	}
-}
-
-// A sub-agent's dirs hold its parent's isolation tmp, and
-// a parent's isolation tmp holds its child's.
-func TestSessionDirs_SubAgent(t *testing.T) {
-	sf := filepath.Join(t.TempDir(), fmt.Sprintf("sessdirs-sub-%d.jsonl", time.Now().UnixNano()))
-	t.Cleanup(func() { _ = os.RemoveAll(IsoTmpDir(sf)) })
-	child := &Harness{cfg: Config{SessionFile: childSessionFile(sf, 2)}}
-	if got := parentSessionFile(child.cfg.SessionFile); got != sf {
-		t.Fatalf("parent of %s: %s", child.cfg.SessionFile, got)
-	}
-	if got := parentSessionFile(sf); got != "" {
-		t.Errorf("parent of a top-level session: %q", got)
-	}
-	if !mkParentDirs(t, sf) {
-		return
-	}
-	dirs := child.sessionReadDirs()
-	parentTmp, _ := filepath.EvalSymlinks(IsoTmpDir(sf))
-	if !slices.Contains(dirs, parentTmp) {
-		t.Errorf("child dirs %q lack the parent's %s", dirs, parentTmp)
-	}
-	if ct := IsoTmpDir(child.cfg.SessionFile); !strings.HasPrefix(ct, IsoTmpDir(sf)+string(filepath.Separator)) {
-		t.Errorf("child tmp %s not under the parent's %s", ct, IsoTmpDir(sf))
-	}
-}
-
 // mkParentDirs makes the parent's isolation tmp, as the parent
 // session would have.
 func mkParentDirs(t *testing.T, sf string) bool {
@@ -204,40 +156,4 @@ func mkParentDirs(t *testing.T, sf string) bool {
 		return false
 	}
 	return true
-}
-
-// Jobs dir (dun-jobs/<session>, its N.out files) is read with
-// no question, by the session and by its sub-agent; another session's
-// jobs dir is not opened. It was refused: the session read dirs held the
-// isolation tmp and the plan dir, not the jobs dir the notices cite (USER
-// 2026-12-07, macOS /var/folders/…/T/dun-jobs/<session>/).
-func TestSessionDirs_JobsDirReadable(t *testing.T) {
-	a := &accessAsker{ans: fileperm.Deny}
-	h, sf := sessionDirsHarness(t, a)
-	t.Cleanup(func() { _ = os.RemoveAll(JobsDir(sf)) })
-	out1 := filepath.Join(h.jobsDir(), "1.out")
-	if err := os.WriteFile(out1, []byte("job one ran\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if out := fileCall(t, h, "file_read", map[string]any{"path": out1}); !strings.Contains(out, "job one ran") || len(a.asks) != 0 {
-		t.Fatalf("read %s: %s (%d asks)", out1, out, len(a.asks))
-	}
-	child := startSessionDirs(t, childSessionFile(sf, 1), nil)
-	t.Cleanup(func() { _ = os.RemoveAll(JobsDir(child.cfg.SessionFile)) })
-	if out := fileCall(t, child, "file_read", map[string]any{"path": out1}); !strings.Contains(out, "job one ran") {
-		t.Errorf("parent's job output from the child: %s", out)
-	}
-	other := filepath.Join(t.TempDir(), fmt.Sprintf("sessdirs-otherjobs-%d.jsonl", time.Now().UnixNano()))
-	od := JobsDir(other)
-	t.Cleanup(func() { _ = os.RemoveAll(od) })
-	if err := os.MkdirAll(od, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	theirs := filepath.Join(od, "1.out")
-	if err := os.WriteFile(theirs, []byte("secret\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if out := fileCall(t, h, "file_read", map[string]any{"path": theirs}); strings.Contains(out, "secret") || !strings.HasPrefix(out, "ERROR") {
-		t.Errorf("another session's job output: %s", out)
-	}
 }

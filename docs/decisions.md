@@ -14278,3 +14278,40 @@ daemon per user, an index and child LSPs per root.
   `index_budget`, `index_anyway`, `lsp_roots` are ignored.
 - `--lsp` and `--no-lsp` are accepted and ignored, with one line on
   stderr. `/lsp` and `/poly-lsp` say it was removed.
+
+## Discussions and artifact chats are spawned sessions (2026-12-29)
+
+Increment 6e (docs/notes/coordinators-and-asks.md). A discussion and an
+artifact chat were the last in-process children: started in the
+spawner's engine, keyed there, minting `S.n`.
+
+- **One subject map, in dund.** One open child per (spawner, key): a
+  step id, `yours:<ya>`, `item:<ref>`, `review:<hex>`,
+  `artifact:<path>`. Found or spawned under one lock. The spawn request
+  carries `subject`, `say`, `find`; dund starts the child with
+  `--subject <spawner>#<key>`.
+- **Turn order.** The discussion's session owns its transcript; its
+  turns are the person's and its own. The spawner's engine owns the
+  item: a revise, withdraw, interpret or changed file goes through dund
+  (`subject_edit`) to the spawner's engine, which changes its plan and
+  answers.
+- **Its end is one report.** `subject_end` with the end message; the
+  reply to it reaches the spawner as `<chat> finished: <reply>`; dund
+  stops its engine. Its other turns report nothing.
+- **Caps.** A discussion is in no queue (the person waits on it) and
+  counts against `agents.discussions` (4), not agents.max or
+  plans.running; a fifth is refused, not queued. An artifact chat is in
+  the queue, against agents.max, and refused at it (6d's choice).
+- **Prompt.** A discussion runs the session prompt with its brief as the
+  system prompt (`--brief-file`), its workspace's rules on, at its
+  spawner's model, `--no-exec` when its spawner has none.
+- **Lost:** an open in-process discussion of an older engine is not
+  restored after the upgrade (its transcript stays); dund resumes no cut
+  in-process sub-agent; the yours discussion's sender guidance in `dunctl
+  msg`; an item changed after the spawner's engine restarted is told
+  without its account (the spawner keeps it in memory).
+- Deleted: the in-process start (spawnAgentFor, childConfig,
+  artifactRunBrief, artifactStartBrief), restoreAgents, resumeAgent, the
+  engine's spawn queue (spawnQ, spawnGated), cutAgents, the isolation
+  builder, the 6 waiting grant sites. Nothing makes a subAgent; its type
+  and readers go in 6f and 6g.

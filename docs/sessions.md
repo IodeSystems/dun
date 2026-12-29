@@ -1242,17 +1242,63 @@ reply as a message, by the one message verb (PeerSend): `<child> finished:
 <its last reply>`, which wakes the spawner. An interrupted turn sends
 none. It is reached by `dunctl msg <id>`, listed by `dunctl q <session>?depth=1`
 and in the session rows; it is no in-process child, so `agent stop
---child` does not reach it. In-process children are left only for an
-artifact chat and a discussion (6e). `dunctl agent ls` (parent only): a
-line per step's child, `step 1 · child site:120000 (20261228-120000) ·
-running · 42s · (no report yet) · dunctl msg … reaches it` (`reported`
-after its report, with its first line); then a line per in-process child,
-`brief · child 1 · running · effort low · low: m (gw) · $0.0123 · 42s ·
-<its brief's first line>` (the cost is `~$` for an estimate the gateway
-computed, `partial` when only some rounds reported one, `cost unknown`
-when none did; the state is running, `waiting-job (12m)`, waiting-on-ask,
-done or stopped). A step's child's cost and rounds are not live: they
-arrive with its report.
+--child` does not reach it. No child runs in its parent's engine since
+6e: an artifact chat and a discussion are spawned sessions too
+(Discussions and artifact chats, below). `dunctl agent ls` (parent
+only): a line per step's child, `step 1 · child site:120000
+(20261228-120000) · running · 42s · (no report yet) · dunctl msg …
+reaches it` (`reported` after its report, with its first line). A step's
+child's cost and rounds are not live: they arrive with its report.
+
+### Discussions and artifact chats
+
+(6e, 2026-12-29; dund `internal/dund/subject.go`, harness
+`internal/harness/subject.go`; docs/decisions.md "Discussions and
+artifact chats are spawned sessions".) Each is a session dund spawns:
+an opaque id, SpawnedBy its spawner, its grant clamped (6b). The spawner
+keys it by what it is of, its subject: a step id, `yours:<ya>`,
+`item:<ref>`, `review:<hex>` (a discussion), or `artifact:<path>` (an
+artifact chat).
+
+- **One per key.** dund keeps one open child per (spawner, subject). A
+  spawn with an open child's subject answers with that child (Started
+  false); dund finds and spawns under one lock. `find` looks up only.
+- **Its subject at start.** dund starts it with `--subject
+  <spawner>#<key>`; the engine reads its key from it, not from a parent.
+- **A discussion's brief** is its system prompt (`--brief-file`, a file
+  beside its transcript). The person's first words (`say`) are its first
+  message; with none (`dunctl discuss`, a review), dun's line `[dun] The
+  person opened this chat.` It runs at its spawner's model and grant, its
+  workspace's rules on, with `--no-exec` when its spawner has none (a
+  review's host). It reads its spawner's session-scope paths after its
+  own (a review keeps its host's read-only workspace).
+- **Who owns what.** The discussion's session owns its transcript. Its
+  turns are the person's and its own, in its chat; nobody else takes one.
+  The spawner's engine owns the item (its plan step, proposal or ask):
+  the discussion's revise, withdraw, interpret and a changed item file
+  go to dund (peer op `subject_edit`), which sends the spawner's engine
+  the control `subject-edit` and returns its answer (2 min at most). The
+  spawner's engine makes the change on its plan and tells its own model
+  (`<chat> revised your proposal, step 3, …`).
+- **Its end.** The person's answer to the item ends it: the spawner sends
+  `subject_end` with the end message, by the one message verb; the reply
+  to it is its one report to the spawner (`<chat> finished: <reply>`);
+  then dund stops its engine. Its other turns report nothing. A your ask
+  archived or a review decided ends it with no message and no report.
+  Its row and transcript stay; the key's next spawn starts a new one.
+- **Its cap.** A discussion is in no queue: the person waits on it. It
+  counts against `agents.discussions` (default 4, `DUN_AGENTS_DISCUSSIONS`,
+  `nudges.agents.discussions`), not agents.max or plans.running. A fifth
+  open one is refused: `this session has 4 discussions open
+  (agents.discussions 4): one ends when the person answers or closes its
+  item`.
+- **An artifact chat** is a brief's child with a subject: its brief binds
+  it to the file and carries the message. It is in the queue, against
+  agents.max; at agents.max it is refused (it would not start now). Its
+  turn's end reports to its spawner, as a brief's child's does. A second
+  chat with the file is the first, told the message.
+- **The cascade.** Archive and forget take discussions and artifact
+  chats with their spawner, by SpawnedBy (The cascade rule, 6c).
 
 **Report back** (Carl, 2026-11-27): the brief ends with `Report back: <the
 step's report>`, or by default "what you changed (files), how you checked
@@ -1409,8 +1455,8 @@ instead. Off with `DUN_PLAN_HANDOFF=0`.
   withholds it: dund starts it with `--no-spawn` and refuses its
   `plan_spawn` (docs/security.md "Who enforces a grant"); its engine
   refuses `agent run`, discussions, artifact chats, loop fires, delegate
-  and plan spawn in words. An in-process sub-agent has none, below.
-- **One level.** An in-process child does not start children or add steps. Its
+  and plan spawn in words.
+- **One level.** An in-process child (an engine before 6e) did not start children or add steps. Its
   `dunctl agent run` and every parent verb are refused, and its plan file
   edit may change only its own step's details:
   "sub-agents are one level: … Propose the split as plan steps in your result
@@ -1423,19 +1469,11 @@ instead. Off with `DUN_PLAN_HANDOFF=0`.
   running at once (a step's, a brief's), in dund's queue (The queue): one
   past it waits there, its row `queued`. The engine queues nothing (6d):
   plan go, a loop's firing and the conductor start no step child past it
-  (a step's child counts until its report), and an in-process child (an
-  artifact chat's, a discussion's) past it is refused ("start it again
-  when one finishes"; "Discuss again when one finishes"). Discussions do
-  not count against dund's cap. Each in-process start that ends, started
-  or not, is one engine log line with its phases: `dun: sub-agent start,
-  discussion of your ask ya3: 0.70s (choosing its model 0.01, starting its
-  session (child 4) 0.69)` (harness agentlimits.go `startLine`). A tell
-  that gives an idle child more work is not a spawn and is not held.
-- **Held children** (2 × agents.max): a session holds at most twice
-  agents.max in-process children, running, starting and idle. A start at
-  it is refused: `agents.max: this session holds 4 sub-agents (2 running,
-  2 idle, 0 queued or starting), the most it holds (2 × agents.max 2); …`
-  with the ways out.
+  (a step's child counts until its report), and an artifact chat past it
+  is refused ("open the chat again when one finishes"). Discussions do
+  not count against it: they have agents.discussions (Discussions and
+  artifact chats). A tell that gives an idle child more work is not a
+  spawn.
 - **agents.budget** (default 0: none; `DUN_AGENTS_BUDGET`, `/limits budget
   N`): sub-agent tokens a session spends (the in-process children's
   totals and the steps' children's reports); at it a spawn is refused with

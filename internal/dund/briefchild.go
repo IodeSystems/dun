@@ -56,14 +56,32 @@ type childRec struct {
 	Step  string `json:"step,omitempty"`
 	Owned bool   `json:"owned,omitempty"`
 	Ended bool   `json:"ended,omitempty"`
+	// Subject (6e; subject.go) is what a discussion or an artifact chat is
+	// of, as its spawner keys it (proto.PlanSpawnReq.Subject): "" neither.
+	// The engine gets it as --subject <spawner>#<key>. BriefFile is a
+	// discussion's brief, its system prompt (--brief-file). Ending: its
+	// spawner ended it with a report owed: its next turn's end is the
+	// report, then it is Ended.
+	Subject   string `json:"subject,omitempty"`
+	BriefFile string `json:"brief_file,omitempty"`
+	Ending    bool   `json:"ending,omitempty"`
 }
 
-// flags are c's engine flags.
-func (c *childRec) flags() []string {
+// discussion: c is a discussion's (its Subject a discussion key).
+func (c *childRec) discussion() bool { return c != nil && proto.IsDiscussion(c.Subject) }
+
+// flags are c's engine flags; spawner is its SpawnedBy.
+func (c *childRec) flags(spawner string) []string {
 	if c == nil {
 		return nil
 	}
 	var out []string
+	if c.Subject != "" {
+		out = append(out, "--subject", spawner+"#"+c.Subject)
+	}
+	if c.BriefFile != "" {
+		out = append(out, "--brief-file", c.BriefFile)
+	}
 	if c.Effort != "" {
 		out = append(out, "--effort", c.Effort)
 	}
@@ -138,6 +156,19 @@ func (ses *session) noteSettle(d *proto.Done) {
 	}
 	reply, to := ses.lastReply, ses.spawnedBy
 	ses.lastReply = ""
+	if ses.child.discussion() {
+		// A discussion's turns are the person's: only the turn after its
+		// end reports (subject.go endSubject).
+		if !ses.child.Ending {
+			return
+		}
+		ses.child.Ending, ses.child.Ended = false, true
+		ses.svc.bg.Go(func() {
+			ses.svc.settleReport(ses, to, reply, nil)
+			ses.svc.subjectEnded(ses, "its discussion ended")
+		})
+		return
+	}
 	var rep *proto.StepReport
 	if a, err := proto.ParseAddress(ses.child.Step); err == nil && a.Step != "" {
 		rep = &proto.StepReport{Step: a.Step, Reply: strings.TrimSpace(reply), Run: d.Step}

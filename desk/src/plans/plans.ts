@@ -1110,8 +1110,8 @@ export const isStale = (e: unknown) => e instanceof AnswerError && /changed sinc
  * review's discussions, found (start false: nothing starts) or started
  * (POST /reviews/discuss); why not, as a string.
  */
-export async function discussReview(host: string, id: string, start: boolean): Promise<{ n: number; s: PlanSession } | string> {
-  type Found = { n?: number | string | null; agent?: string | null; parent?: string | null; name?: string | null; cwd?: string | null };
+export async function discussReview(host: string, id: string, start: boolean): Promise<{ id: string; s: PlanSession } | string> {
+  type Found = { n?: number | string | null; sessionId?: string | null; agent?: string | null; parent?: string | null; name?: string | null; cwd?: string | null };
   const j = await orOld<Found | string>(
     host,
     () => gql(host, DiscussReviewDocument, { body: { id, start } }).then((d) => d.dun.v1.discussReview ?? {}),
@@ -1127,8 +1127,11 @@ export async function discussReview(host: string, id: string, start: boolean): P
     },
   ).catch((e) => (e as Error).message || "The discussion did not start.");
   if (typeof j === "string") return j;
+  // The discussion's session: the gateway's sessionId (6e: a spawned one),
+  // else an older gateway's sub-agent n of the host, "<host>.<n>".
   const n = long(j?.n) ?? 0;
-  return { n: Number.isNaN(n) ? 0 : n, s: { agent: j.agent ?? "", sessionId: j.parent ?? "", name: j.name ?? undefined, cwd: j.cwd ?? "" } };
+  const sid = j?.sessionId || (n && !Number.isNaN(n) ? `${j.parent ?? ""}.${n}` : "");
+  return { id: sid, s: { agent: j.agent ?? "", sessionId: j.parent ?? "", name: j.name ?? undefined, cwd: j.cwd ?? "" } };
 }
 
 /** The plan an ask is on, and its step. */

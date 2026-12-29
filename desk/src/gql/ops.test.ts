@@ -151,7 +151,7 @@ describe("the write routes' ops", () => {
     await renameSession(H, A, "s1", "Login fix");
     expect(await cleanUpEmpty(H)).toBe(2);
     expect(await withdrawAsk(H, "pa1", "done by hand")).toBe("you withdrew it");
-    expect(await discussReview(H, "review:1", true)).toEqual({ n: 1, s: { agent: A, sessionId: "p1", name: undefined, cwd: "/w" } });
+    expect(await discussReview(H, "review:1", true)).toEqual({ id: "p1.1", s: { agent: A, sessionId: "p1", name: undefined, cwd: "/w" } }); // an older gateway: no sessionId, its sub-agent n
     expect(calls.filter((c) => c.method === "POST" && !c.url.endsWith("/api/graphql"))).toEqual([]);
     expect(posts().map((c) => c.body.variables)).toEqual([{ body: { agent: A, sessionId: "s1", title: "Login fix" } }, {}, { body: { id: "pa1", reason: "done by hand" } }, { body: { id: "review:1", start: true } }]);
 
@@ -162,7 +162,7 @@ describe("the write routes' ops", () => {
     await renameSession(H, A, "s1", "Login fix");
     expect(await cleanUpEmpty(H)).toBe(1);
     expect(await withdrawAsk(H, "pa2", "again")).toBe("you withdrew it");
-    expect(await discussReview(H, "review:1", false)).toEqual({ n: 0, s: { agent: A, sessionId: "", name: undefined, cwd: "/w" } });
+    expect(await discussReview(H, "review:1", false)).toEqual({ id: "", s: { agent: A, sessionId: "", name: undefined, cwd: "/w" } });
     expect(calls.filter((c) => c.method === "POST").map((c) => c.url)).toEqual([
       `/h/${H}/api/graphql`,
       `/h/${H}/sessions/rename`,

@@ -185,29 +185,6 @@ func TestHostShell_KeepsOutputWhenTheCommandExitsTheShell(t *testing.T) {
 	}
 }
 
-// The persistent shell is per-AGENT. Everything else in a child's config is
-// inherited, and the shell is a POINTER — so without an explicit copy a child's
-// `export` would land in its parent's environment and its siblings', and every
-// agent's commands would queue behind each other in one shell.
-func TestChildConfig_ChildGetsItsOwnShell(t *testing.T) {
-	parallel(t)
-	dir := t.TempDir()
-	own := &HostShell{Dir: dir}
-	parent := &Harness{cfg: Config{Exec: own}}
-
-	cfg := childConfig(parent, 1, childRun{}, isolation{})
-	child, ok := cfg.Exec.(*HostShell)
-	if !ok {
-		t.Fatalf("the child lost the shell backend: %T", cfg.Exec)
-	}
-	if child == own {
-		t.Fatal("the child shares the parent's shell")
-	}
-	if child.Dir != dir {
-		t.Errorf("the child's shell must work in the same directory: %q, want %q", child.Dir, dir)
-	}
-}
-
 // A model-set timeout past the cap waits only the cap, then hands over like
 // any slow command, and the handoff says the timeout was capped.
 func TestExec_TimeoutIsCapped(t *testing.T) {

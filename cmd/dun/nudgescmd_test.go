@@ -119,7 +119,7 @@ func TestNudgesCmd_SetReset(t *testing.T) {
 		t.Errorf("set: %s", out)
 	}
 	out := runNudges(t, nil)
-	if got := row(t, out, "agents"); !strings.HasPrefix(got, "agents | limit | max=4 agents (file), notice_chars=4000 chars, budget=0 tokens") {
+	if got := row(t, out, "agents"); !strings.HasPrefix(got, "agents | limit | max=4 agents (file), discussions=4 chats, notice_chars=4000 chars, budget=0 tokens") {
 		t.Errorf("agents row: %s", got)
 	}
 	if got := row(t, out, "recap-large"); !strings.Contains(got, "chars=30000 chars (file)") {

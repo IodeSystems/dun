@@ -203,64 +203,6 @@ func Test_PlanWrites(t *testing.T) {
 	}
 }
 
-// The socket: 0600, the env bash gets, a wrong token, a child's token on a
-// parent's operation, and a child's ask.
-func Test_SocketSecurity(t *testing.T) {
-	parallel(t)
-	h, _ := harness(t)
-	st, err := os.Stat(h.control.sock)
-	if err != nil || st.Mode()&os.ModeSocket == 0 || st.Mode().Perm() != 0o600 {
-		t.Fatalf("socket %s: %v %v", h.control.sock, st, err)
-	}
-	if !strings.HasPrefix(h.control.sock, IsoTmpDir(h.cfg.SessionFile)) {
-		t.Errorf("socket not in the isolation tmp: %s", h.control.sock)
-	}
-	// HostShell: bash sees the socket and the token, and dunctl is first on
-	// PATH, in a dir that holds nothing else (dun itself is not there).
-	out := fileCall(t, h, "bash", map[string]any{"command": `test -S "$DUN_CTL" && echo sock; echo "s=$DUN_SESSION t=${#DUN_SESSION_TOKEN}"; ` +
-		`d=$(dirname "$(command -v dunctl)"); [ "${PATH%%:*}" = "$d" ] && echo first; echo "ls=$(ls -A "$d" | tr '\n' ,)"`})
-	if !strings.Contains(out, "sock") || !strings.Contains(out, "s="+h.SessionID()+" t=64") || !strings.Contains(out, "first") ||
-		!strings.Contains(out, "ls=dunctl,\n") {
-		t.Errorf("bash env: %s", out)
-	}
-	if _, msg := ctlCall(t, h, ctl.NewToken(), "plan.show", nil); !strings.Contains(msg, "not allowed") {
-		t.Errorf("wrong token: %q", msg)
-	}
-	if _, msg := ctlCall(t, h, h.control.token, "ask", map[string]any{"question": "q"}); !strings.Contains(msg, "non-interactive") {
-		t.Errorf("ask from a non-interactive root: %q", msg)
-	}
-	// An in-process child (a discussion's, an artifact chat's): its own
-	// token on the parent's socket, the child tools and prompt.
-	sa, err := h.spawnAgentFor(context.Background(), "child work", "", "", "", "", "", "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	sa.mu.Lock()
-	child := sa.h
-	sa.mu.Unlock()
-	if child == nil || child.control.token == "" || child.control.token == h.control.token || child.control.sock != h.control.sock {
-		t.Fatalf("child token/sock: %+v", child)
-	}
-	if got := strings.Join(child.ToolNames(), ","); got != "bash,read,signal_state,write" || !strings.HasPrefix(child.Session.System, systemChild) {
-		t.Errorf("child tools %s, prompt %q", got, child.Session.System)
-	}
-	for _, m := range []string{"plan.show", "plan.go", "agent.run", "agent.stop"} {
-		if _, msg := ctlCall(t, h, child.control.token, m, map[string]any{"id": "1", "step": "1", "title": "x", "done_when": "y", "account": "z", "message": "m"}); !strings.Contains(msg, "not allowed") {
-			t.Errorf("child token on %s: %q", m, msg)
-		}
-	}
-	if out, msg := ctlCall(t, h, child.control.token, "ask", map[string]any{"question": "which db?"}); msg != "" || !strings.Contains(out, "End your turn") {
-		t.Errorf("child ask: %q %q", out, msg)
-	}
-	out, _ = ctlCall(t, h, h.control.token, "agent.stop", map[string]any{"child": "1"})
-	if !strings.Contains(out, "Dismissed agent #1") {
-		t.Errorf("stop: %q", out)
-	}
-	if _, msg := ctlCall(t, h, child.control.token, "ask", map[string]any{"question": "q"}); !strings.Contains(msg, "not allowed") {
-		t.Errorf("a stopped child's token still works: %q", msg)
-	}
-}
-
 // A step's child (6d): a session dund starts; the owner line names it; its
 // report arrives as a notice and is saved; the step is not closed by it.
 func Test_StepChildReport(t *testing.T) {

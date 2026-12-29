@@ -95,16 +95,23 @@ func (h *Harness) loadPaths(scope string) map[string]PathEntry { return h.loadPa
 // first: a sub-agent's session scope resolves through the parent chain, so
 // the root's session-scope grants reach it (USER 2026-12-10: the root asked,
 // the root's grants are the sub-agent's too — as grantUp already writes).
+// A discussion or an artifact chat (6e: a spawned session, Config.Subject)
+// reads its spawner's next: a review's discussion keeps its host's
+// read-only workspace.
 func (h *Harness) sessionChain() []string {
 	var out []string
 	seen := map[string]bool{}
-	for x := h; x != nil; x = x.parent {
-		p := x.pathsFile(mcpserver.ScopeSession)
-		if p == "" || seen[p] {
-			continue
+	add := func(p string) {
+		if p != "" && !seen[p] {
+			seen[p] = true
+			out = append(out, p)
 		}
-		seen[p] = true
-		out = append(out, p)
+	}
+	for x := h; x != nil; x = x.parent {
+		add(x.pathsFile(mcpserver.ScopeSession))
+	}
+	if spawner, _ := h.subjectParts(); spawner != "" && h.cfg.SessionFile != "" {
+		add(strings.TrimSuffix(filepath.Join(filepath.Dir(h.cfg.SessionFile), spawner+".jsonl"), ".jsonl") + "." + pathsKind + ".json")
 	}
 	return out
 }

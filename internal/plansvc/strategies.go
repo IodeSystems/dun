@@ -58,13 +58,6 @@ func OutboxSection(owner bool, propose, status string) string {
 	return s
 }
 
-// OutboxChildLine is a sub-agent's: its proposal goes to its parent
-// first (owner first, parentfirst.go), and it publishes nothing as the
-// person itself.
-const OutboxChildLine = "\n\nThe outbox is on: what publishes as the person (a message, a mail, a comment, a PR, a page) goes out only as an approved proposal. " +
-	"Propose it with `dunctl propose`: it goes to your parent, which forwards it to the person; only the person approves. " +
-	"Publish nothing as the person yourself."
-
 // SessionInstructions are Instructions for one session, naming its plan
 // file (path) and, beside it, overview.md.
 func SessionInstructions(path, overview string) string {

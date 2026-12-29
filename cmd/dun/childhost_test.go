@@ -7,18 +7,11 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"os"
-	"path/filepath"
-	"strconv"
-	"strings"
-	"sync"
 	"testing"
 
 	"github.com/iodesystems/agentkit/agent"
-	"github.com/iodesystems/agentkit/llm"
 
 	"github.com/iodesystems/dun/internal/harness"
-	"github.com/iodesystems/dun/internal/mcpserver"
 	"github.com/iodesystems/dun/proto"
 	"github.com/iodesystems/std/testwait"
 )
@@ -333,152 +326,5 @@ func TestChildHost_ChildSpendMixedKeepsNoSingleSession(t *testing.T) {
 		harness.ChildSpend{Currency: "mixed", Mixed: true, Costed: 1})
 	if sp := lastSpend(collect()); sp.Currency != "mixed" || !sp.Mixed || sp.Session != nil || sp.CostedCalls != 2 {
 		t.Fatalf("legacy mixed spend = %+v, want mixed with no session, costed 2", sp)
-	}
-}
-
-// planChildRunner drives one parent turn that writes two sub steps to
-// $DUN_PLAN; every later call (the parent's close, the artifact chat
-// child's turn) answers text.
-type planChildRunner struct {
-	mu sync.Mutex
-	n  int
-}
-
-func (r *planChildRunner) ChatStream(context.Context, []llm.Message, []llm.ToolDef, *llm.ChatOpts) (<-chan llm.StreamChunk, error) {
-	r.mu.Lock()
-	r.n++
-	n := r.n
-	r.mu.Unlock()
-	out := make(chan llm.StreamChunk, 2)
-	call := func(name, args string) {
-		tc := &llm.ToolCall{ID: "c" + strconv.Itoa(n), Type: "function"}
-		tc.Function.Name, tc.Function.Arguments = name, args
-		out <- llm.StreamChunk{ToolCall: tc}
-	}
-	switch n {
-	case 1:
-		call("bash", `{"command":"printf '\\n## 1 [ ] first step\\nagent: sub\\ndone when: x\\n## 2 [ ] second step\\nagent: sub\\ndone when: y\\n' >> \"$DUN_PLAN\""}`)
-	default:
-		out <- llm.StreamChunk{Content: "done"}
-	}
-	out <- llm.StreamChunk{Done: true, Usage: &llm.Usage{}}
-	close(out)
-	return out, nil
-}
-
-// Composition: a /plan view on a hosted child's session (an artifact
-// chat's in-process child; a step's child is a session of its own since
-// 6d) goes through the input stream's child frame into childHost.command
-// and comes back as a Plan event tagged with the child's id, carrying
-// only the child's scoped plan: none of the parent's steps; a non-view /plan action on the same session is declined
-// on the child's session, never run against the parent's plan.
-func TestChildHost_PlanViewThroughCommandIsChildScoped(t *testing.T) {
-	evR, evW := io.Pipe()
-	em := &emitter{w: evW, session: "s"}
-	em.turn = newTurnTracker(em, func() *harness.Harness { return nil })
-	inR, inW := io.Pipe()
-	in := newInputStreamFrom(inR)
-	host := newChildHost(em, in, false)
-
-	events := make(chan proto.Event, 64)
-	go func() {
-		sc := bufio.NewScanner(evR)
-		sc.Buffer(nil, 1<<20)
-		for sc.Scan() {
-			var ev proto.Event
-			if json.Unmarshal(sc.Bytes(), &ev) == nil {
-				events <- ev
-			}
-		}
-	}()
-	next := func(typ string) proto.Event {
-		t.Helper()
-		deadline := testwait.After(t)
-		for {
-			select {
-			case ev := <-events:
-				if ev.Type == typ {
-					return ev
-				}
-			case <-deadline:
-				t.Fatalf("no %s event", typ)
-			}
-		}
-	}
-
-	// dunctl on PATH as this test binary (TestMain's argv0 guard), so
-	// the parent's bash spawn reaches the harness's control socket.
-	self, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
-	binDir := t.TempDir()
-	if err := os.Symlink(self, filepath.Join(binDir, "dunctl")); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("PATH", binDir+":"+os.Getenv("PATH"))
-
-	ws := t.TempDir()
-	h, err := harness.Start(context.Background(), harness.Config{
-		Workspace: ws, Servers: []mcpserver.Server{}, Client: &planChildRunner{},
-		Exec:        &harness.HostShell{Dir: ws},
-		SessionFile: filepath.Join(t.TempDir(), "s.jsonl"), Host: host,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer h.Close()
-	// As main.go: every frame for a child id reaches childHost.command.
-	in.setChildFn(func(f childFrame) {
-		host.command(h, f.id, f.n, f.typ, f.msg, f.ans, f.ctl, f.action)
-	})
-
-	askDone := make(chan error, 1)
-	go func() { _, err := h.Ask(context.Background(), "plan it"); askDone <- err }()
-	if err := testwait.Recv(t, "the parent's turn", 0, askDone); err != nil {
-		t.Fatalf("parent turn: %v", err)
-	}
-	if err := os.WriteFile(filepath.Join(ws, "doc.md"), []byte("# Doc\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	chat, err := h.StartArtifactChat("doc.md", "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if chat.Agent != 1 {
-		t.Fatalf("the chat's child %d, want 1", chat.Agent)
-	}
-	if _, ok := h.ChildPlan(1); !ok {
-		t.Fatalf("the child never spawned: agents=%+v plan=%+v", h.Agents(), h.Plan())
-	}
-	if got := h.Plan(); len(got.Rows) != 2 {
-		t.Fatalf("parent plan rows = %+v, want both steps", got.Rows)
-	}
-
-	send := func(line string) {
-		t.Helper()
-		if _, err := inW.Write([]byte(line + "\n")); err != nil {
-			t.Fatal(err)
-		}
-	}
-	send(`{"type":"control","id":"plan","action":"view","session":"s.1"}`)
-	ev := next(proto.TypeOf(&proto.Plan{}))
-	if ev.Session != "s.1" {
-		t.Errorf("plan event session %q, want s.1", ev.Session)
-	}
-	if p, _ := ev.Payload.(*proto.Plan); p == nil || len(p.Rows) != 0 || p.Total != 0 {
-		t.Errorf("child plan event = %+v, want none of the parent's steps", ev.Payload)
-	}
-
-	send(`{"type":"control","id":"plan","action":"approve","session":"s.1"}`)
-	ev = next(proto.TypeOf(&proto.Error{}))
-	if ev.Session != "s.1" {
-		t.Errorf("decline session %q, want s.1", ev.Session)
-	}
-	if e, _ := ev.Payload.(*proto.Error); e == nil || !strings.Contains(e.Error, "/plan approve is its parent") {
-		t.Errorf("decline = %+v, want the parent-session refusal", ev.Payload)
-	}
-	if got := h.Plan(); len(got.Rows) != 2 || got.Approved {
-		t.Errorf("parent plan after a child's /plan approve = %+v, want unchanged", got)
 	}
 }

@@ -183,23 +183,6 @@ func planIDs(h *Harness) map[string]string {
 	return ids
 }
 
-// A node owned by a child the session has no record of (a crash between the
-// give and the child's first save) goes back to the main agent on resume.
-func TestPlan_OrphanedNodesAreReleased(t *testing.T) {
-	parallel(t)
-	h := startParentOf(t, &scriptRunner{})
-	planCall(t, h, "plan_add", `{"title":"a","done_when":"x"}`)
-	id := planIDs(h)["a"]
-	_ = h.planNow().store.Update(context.Background(), func(g *taskgraph.Graph) error {
-		g.Get(id).Owner = planOwner(7)
-		return nil
-	})
-	h.restoreAgents()
-	if g, _ := h.planNow().store.View(context.Background()); g.Get(id).Owner != "" {
-		t.Errorf("an orphan's node: owner %q", g.Get(id).Owner)
-	}
-}
-
 // A sidecar written with agentkit's old node (goal, notes, files) reads as
 // details = goal + blank line + notes; files are dropped.
 func TestPlan_OldSidecarRowsBecomeDetails(t *testing.T) {
@@ -459,7 +442,7 @@ func TestPlanRelease_StoppedAgentOnView(t *testing.T) {
 		return nil
 	})
 	// A stopped child: its process is gone, the transcript survived.
-	h.agents[1] = &subAgent{num: 1, parent: h, state: agentStopped}
+	h.agents = map[int]*subAgent{1: {num: 1, parent: h, state: agentStopped}}
 
 	h.ReleaseOnView()
 	snap := h.Plan()
@@ -566,5 +549,19 @@ func TestPlanRelease_CrashSafeAssign(t *testing.T) {
 	}
 	if !row.Ready {
 		t.Errorf("released node should be ready; ready=%v", row.Ready)
+	}
+}
+func TestPlan_OrphanedNodesAreReleased(t *testing.T) {
+	parallel(t)
+	h := startParentOf(t, &scriptRunner{})
+	planCall(t, h, "plan_add", `{"title":"a","done_when":"x"}`)
+	id := planIDs(h)["a"]
+	_ = h.planNow().store.Update(context.Background(), func(g *taskgraph.Graph) error {
+		g.Get(id).Owner = planOwner(7)
+		return nil
+	})
+	h.planReleaseOrphans() // as Start does
+	if g, _ := h.planNow().store.View(context.Background()); g.Get(id).Owner != "" {
+		t.Errorf("an orphan's node: owner %q", g.Get(id).Owner)
 	}
 }

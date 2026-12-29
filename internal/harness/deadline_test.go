@@ -122,23 +122,6 @@ func TestDeadline_SystemLineOnlyWhenSet(t *testing.T) {
 	}
 }
 
-func TestDeadline_ChildInherits(t *testing.T) {
-	parallel(t)
-	h, now := deadlineHarness(t, 100*time.Minute)
-	*now = now.Add(40 * time.Minute) // 60m left
-	cfg := childConfig(h, 1, childRun{}, isolation{})
-	if got := cfg.Deadline.Sub(*now); got != 54*time.Minute {
-		t.Errorf("child has %v, want 54m", got)
-	}
-	if !cfg.DeadlineStart.Equal(*now) {
-		t.Errorf("child start %v", cfg.DeadlineStart)
-	}
-	h.cfg.Deadline = time.Time{}
-	if c := childConfig(h, 1, childRun{}, isolation{}); !c.Deadline.IsZero() {
-		t.Errorf("no parent deadline, child has %v", c.Deadline)
-	}
-}
-
 func TestParseDeadline(t *testing.T) {
 	parallel(t)
 	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
@@ -221,9 +204,6 @@ func TestDeadline_UnsetIsSilent(t *testing.T) {
 		t.Fatalf("%q", r.Text)
 	}
 }
-
-// /limits deadline sets, shows, clears and reverts the session's budget; a
-// child gets the override's remaining time.
 func TestDeadline_LimitsCmd(t *testing.T) {
 	parallel(t)
 	h := newNoteHarness(t)
@@ -237,9 +217,6 @@ func TestDeadline_LimitsCmd(t *testing.T) {
 		t.Fatal("not on")
 	}
 	now = now.Add(40 * time.Minute)
-	if cfg := childConfig(h, 1, childRun{}, isolation{}); cfg.Deadline.Sub(now) != 54*time.Minute {
-		t.Errorf("child %v", cfg.Deadline.Sub(now))
-	}
 	if s, _ := h.LimitsCmd(""); !strings.Contains(s, "deadline") {
 		t.Errorf("/limits: %s", s)
 	}

@@ -167,9 +167,7 @@ func (h *Harness) AgentMessage(n int, text string, imgs []ImageInput) string {
 		return fmt.Sprintf("no agent #%d", n)
 	}
 	if sa.harness() == nil {
-		if out := h.resumeAgent(sa); sa.harness() == nil {
-			return out
-		}
+		return fmt.Sprintf("agent #%d is stopped, and a child runs in its parent's engine no more (6e)", n)
 	}
 	return h.AgentTellImages(n, text, imgs)
 }

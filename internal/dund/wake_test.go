@@ -27,7 +27,6 @@ func TestRecordedWork(t *testing.T) {
 		{ID: "cut", Resume: "[automatic] go on"},
 		{ID: "quiet", Resume: "[automatic] go on", ResumeQuiet: true},
 		{ID: "asked", Ask: &proto.Ask{}},
-		{ID: "agents", Agents: []int{2}},
 		{ID: "queued", Queued: []string{"m"}},
 		{ID: "adoptable", Fallback: &fallbackRec{Resume: "r"}},
 		{ID: "crashed", Workspace: "/w"},
@@ -45,8 +44,8 @@ func TestRecordedWork(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if s, e, err := RecordedWork(dir); err != nil || s != 7 || e != 1 {
-		t.Fatalf("got %d sessions %d engines (%v), want 7 and 1", s, e, err)
+	if s, e, err := RecordedWork(dir); err != nil || s != 6 || e != 1 {
+		t.Fatalf("got %d sessions %d engines (%v), want 6 and 1", s, e, err)
 	}
 	if err := os.WriteFile(filepath.Join(dir, "sessions.json"), []byte("{"), 0o600); err != nil {
 		t.Fatal(err)

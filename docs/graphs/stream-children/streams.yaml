@@ -262,7 +262,7 @@ nodes:
       sub-agent cannot start sub-agents or own a plan.
     source:
       - {file: internal/harness/conduct.go, symbol: agentRunWith}
-      - {file: internal/harness/subagent.go, symbol: spawnAgentFor}
+      - {file: internal/harness/subagent.go, symbol: subAgent}
     artifacts:
       - {type: decision, target: "docs/decisions.md#a-sub-agent-is-a-hosted-session-carl-2026-12-17", title: "A sub-agent is a hosted session (Carl 2026-12-17)", relevance: "A sub-agent stays a harness in its parent's engine, on its parent's MCP servers and tree; one level only.", implies: "A stream in another directory, under that directory's rules and with a plan of its own, is not a hosted sub-agent: it needs its own engine."}
   - id: subIsolation
@@ -273,13 +273,12 @@ nodes:
     summary: >-
       Where a hosted child works. dir (USER 2026-11-17: "a parent in a
       non-git overseer directory starts a child meant for a repo below or
-      elsewhere") is built: any directory, or a worktree of the repo that
+      elsewhere") is built (6e deleted the builder, newIsolation and dirWorktree, with the in-process start): any directory, or a worktree of the repo that
       holds it, the child in the same subdirectory. No caller passes one.
     source:
-      - {file: internal/harness/subisolation.go, symbol: newIsolation}
-      - {file: internal/harness/subisolation.go, symbol: dirWorktree}
+      - {file: internal/harness/subisolation.go, symbol: isolation}
     artifacts:
-      - {type: code, target: "internal/harness/subisolation.go#newIsolation", title: "internal/harness/subisolation.go#newIsolation", relevance: "A hosted child can already work in another directory, or a worktree of another repo.", implies: "Kept as the hosted child's option; a stream with its own rules and plan is a plan owner instead (the note's question Q1)."}
+      - {type: code, target: "internal/harness/subisolation.go#isolation", title: "internal/harness/subisolation.go#isolation", relevance: "A hosted child can already work in another directory, or a worktree of another repo.", implies: "Kept as the hosted child's option; a stream with its own rules and plan is a plan owner instead (the note's question Q1)."}
   - id: planSpawnEngine
     kind: service
     status: current

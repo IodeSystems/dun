@@ -32,7 +32,7 @@ func (h *Harness) shareable(s mcpserver.Server) bool {
 // engine's own (structure, an editor's servers). An in-process child's
 // servers are its parent's.
 //
-// A child starts only its own instances (childOwn): an agent one is its own
+// A child starts only its own instances: an agent one is its own
 // key in dund, a shared one re-resolved for its own tree another key. A
 // session's own agent instance is the engine's.
 func (h *Harness) sharedInstance(s mcpserver.Server) bool {
@@ -177,51 +177,6 @@ func (h *Harness) mgrFor(id string) *mcpmgr.Manager {
 		return h.ownMgr
 	}
 	return h.mgr
-}
-
-// childOwn is which of a child's servers are its own instances, as the
-// child runs them: each standalone, non-built-in server with instance agent,
-// and, for a child isolated in a tree of its own, each server keyed on
-// {{workspace}}, re-resolved against that tree. Every
-// other server stays its parent's. specs is the parent's list; the result
-// is the child's, with its own ones replaced.
-func childOwn(parent *Harness, cfg Config, specs []mcpserver.Server) ([]mcpserver.Server, map[string]bool) {
-	isolated := cfg.Workspace != parent.cfg.Workspace
-	var mine map[string]mcpserver.Server
-	if isolated {
-		root := parent
-		for root.parent != nil {
-			root = root.parent
-		}
-		base := root.cfg.Servers
-		if base == nil {
-			base = mcpserver.DefaultServers(cfg.Workspace, cfg.RaglitHome)
-		}
-		sess := root.sessionLayer() // with the editor's servers (editormap.go)
-		re, err := mcpserver.Resolve(cfg.ConfigDir, cfg.Workspace, cfg.RaglitHome, mcpserver.ExtServers(base, root.exts), sess, cfg.AutostartOverride)
-		if err != nil {
-			log.Printf("dun: a child's servers for its own tree: %v; it uses its parent's", err)
-		}
-		mine = map[string]mcpserver.Server{}
-		for _, s := range re {
-			mine[s.ID] = s
-		}
-	}
-	out := slices.Clone(specs)
-	own := map[string]bool{}
-	for i, s := range out {
-		if !s.Autostart {
-			continue
-		}
-		if r, ok := mine[s.ID]; ok && s.PerWorkspace {
-			out[i], own[s.ID] = r, true
-			continue
-		}
-		if s.Instance == mcpserver.InstanceAgent && !mcpserver.IsBuiltin(s.ID) {
-			own[s.ID] = true
-		}
-	}
-	return out, own
 }
 
 // regainShared answers a call that failed because the gateway has no such

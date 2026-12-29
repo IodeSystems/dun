@@ -1,12 +1,9 @@
 package harness
 
 import (
-	"context"
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"github.com/iodesystems/dun/internal/mcpserver"
 )
 
 // userHome points userHomeDir at a new temp dir for the test and returns it.
@@ -183,38 +180,5 @@ func TestUserRules_Off(t *testing.T) {
 	}
 	if s := strings.Join(rulesSearch(ws, false), "\n"); !strings.Contains(s, "user rules: off") {
 		t.Errorf("off, search:\n%s", s)
-	}
-}
-
-// A child gets its parent's rules, the user's with them, and the off switch
-// with its Config.
-func TestUserRules_Children(t *testing.T) {
-	testHome(t)
-	home := userHome(t)
-	ws := t.TempDir()
-	writeRule(t, filepath.Join(home, "CLAUDE.md"), "u-claude")
-	writeRule(t, filepath.Join(ws, "AGENTS.md"), "p-agents")
-	for _, off := range []bool{false, true} {
-		parent, err := Start(context.Background(), Config{Workspace: ws, Servers: []mcpserver.Server{}, NoUserRules: off})
-		if err != nil {
-			t.Fatal(err)
-		}
-		ccfg := childConfig(parent, 1, childRun{}, isolation{})
-		ccfg.SessionFile = ""
-		child, err := Start(context.Background(), ccfg)
-		if err != nil {
-			parent.Close()
-			t.Fatal(err)
-		}
-		if !child.isChild() {
-			t.Fatal("not a child")
-		}
-		for name, sys := range map[string]string{"parent": parent.Session.System, "child": child.Session.System} {
-			if strings.Contains(sys, "u-claude") == off || !strings.Contains(sys, "p-agents") {
-				t.Errorf("off=%v, %s's system prompt: user rules %v", off, name, strings.Contains(sys, "u-claude"))
-			}
-		}
-		child.Close()
-		parent.Close()
 	}
 }

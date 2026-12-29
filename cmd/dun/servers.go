@@ -625,7 +625,9 @@ func runControlCmd(ctx context.Context, h *harness.Harness, id, action string) s
 	case "plan-owner":
 		return planOwnerCmd(h, action)
 	case "yours-closed":
-		return h.YoursClosed(action) // the person archived one of their asks: its discussion ends (harness/discussyours.go)
+		// An older dund's word: the person archived one of their asks. A
+		// discussion is a session dund ends itself since 6e (dund subject.go).
+		return "yours-closed: dund ends its discussion"
 	case "plan-answer":
 		return h.PlanAnswerCmd(action) // the person answered an ask on a step (harness/planask.go)
 	case "plan-block":

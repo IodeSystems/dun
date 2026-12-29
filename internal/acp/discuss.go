@@ -105,7 +105,8 @@ func (a *Agent) discuss(ctx context.Context, params json.RawMessage) (any, error
 	select {
 	case ev := <-ans:
 		var out struct {
-			Agent   int    `json:"agent,omitempty"`
+			Agent   int    `json:"agent,omitempty"`   // an engine before 6e: its sub-agent n, session <id>.<n>
+			Session string `json:"session,omitempty"` // 6e: the discussion's own session
 			Started bool   `json:"started,omitempty"`
 			Said    bool   `json:"said,omitempty"`
 			Error   string `json:"error,omitempty"`
@@ -117,6 +118,9 @@ func (a *Agent) discuss(ctx context.Context, params json.RawMessage) (any, error
 			return nil, errors.New(out.Error)
 		}
 		ans := map[string]any{"agent": out.Agent, "started": out.Started}
+		if out.Session != "" {
+			ans["session"] = out.Session
+		}
 		if out.Said {
 			ans["said"] = true
 		}

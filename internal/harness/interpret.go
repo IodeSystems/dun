@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"slices"
 	"strings"
 
 	"github.com/iodesystems/agentkit/taskgraph"
@@ -41,37 +40,33 @@ type InterpretLink interface {
 }
 
 // interpretMsgs is how many of the person's latest messages a quote is
-// looked for in: the discussion's own, then its parent's chat.
+// looked for in: the discussion's own chat, then its spawner's.
 const interpretMsgs = 20
 
-// personMessageOf is the person's message that holds words: in h's own
-// chat, else its root's (the main chat, whose agent handed it over).
-func (h *Harness) personMessageOf(words string) (proto.YourQuote, error) {
-	own := h.personMessages(interpretMsgs)
-	if h.self != nil { // a sub-agent's brief is its first message, not the person's
-		own = slices.DeleteFunc(own, func(m proto.YourQuote) bool { return m.Text == h.self.prompt })
-	}
-	m, err := quotedIn(words, own)
-	if err == nil || h.root() == h {
-		return m, err
-	}
-	return quotedIn(words, h.root().personMessages(interpretMsgs))
-}
-
 // interpret is a discussion's `dunctl interpret`: its reading of the
-// person's words about the proposal it discusses, kept by dund. Withdrawn
-// withdraws it too (the reason the note, else their words); revised and
-// retargeted are kept beside the revision (dunctl revise) or new target
-// (dunctl retarget) the discussion made.
+// person's words about the proposal or question it discusses. The words
+// are looked for in its own chat; its spawner's engine checks the item,
+// looks in its own chat for words handed over from there, has dund keep
+// the reading and is told (interpretFor).
 func (h *Harness) interpret(ctx context.Context, as, words, note string) (string, error) {
-	step := ""
-	if h.self != nil {
-		step, _ = h.self.discussState()
-	}
-	if !h.isChild() || step == "" || yoursOf(step) != "" || itemOf(step) != "" || reviewOf(step) != "" {
+	if !stepDiscussion(h.discussKey()) {
 		return "", errors.New("interpret is a proposal's or a question's own chat's: the main agent hands the person's words about one to it, dunctl discuss <step> --say \"<their words>\"")
 	}
-	n := h.root().currentPlan().Get(step)
+	p := editParams{As: as, Words: words, Note: note}
+	if m, err := quotedIn(words, h.personMessages(interpretMsgs)); err == nil {
+		p.Message = m.ID
+	}
+	return h.editSubject(ctx, "interpret", p)
+}
+
+// interpretFor is a discussion's reading (who: the discussion) of the
+// person's words about step, on this session's plan: kept by dund.
+// Withdrawn withdraws it too (the reason the note, else their words);
+// revised and retargeted are kept beside the revision (dunctl revise) or
+// new target (dunctl retarget) the discussion made.
+func (h *Harness) interpretFor(ctx context.Context, step, who string, p editParams) (string, error) {
+	as := strings.TrimSpace(p.As)
+	n := h.currentPlan().Get(step)
 	what := "proposal"
 	switch {
 	case n != nil && plansvc.PendingQuestion(n):
@@ -84,30 +79,34 @@ func (h *Harness) interpret(ctx context.Context, as, words, note string) (string
 	case as == proto.InterpretAnswered:
 		return "", fmt.Errorf("you discuss step %s, a proposal: --as approved, revised, retargeted or withdrawn", step)
 	}
-	m, err := h.personMessageOf(words)
-	if err != nil {
-		return "", fmt.Errorf("interpret: %w", err)
+	msg := strings.TrimSpace(p.Message)
+	if msg == "" { // handed over from this chat (handOver)
+		m, err := quotedIn(p.Words, h.personMessages(interpretMsgs))
+		if err != nil {
+			return "", fmt.Errorf("interpret: %w", err)
+		}
+		msg = m.ID
 	}
-	link, _ := h.root().cfg.Peers.(InterpretLink)
+	link, _ := h.cfg.Peers.(InterpretLink)
 	if link == nil {
 		return "", errors.New("interpret reaches nobody: this session runs without dund, so nothing keeps the proposal for the person")
 	}
 	if as == proto.InterpretWithdrawn && n.Status != taskgraph.Dropped { // withdrawn already: its words are kept beside it
-		reason := strings.TrimSpace(note)
+		reason := strings.TrimSpace(p.Note)
 		if reason == "" {
-			reason = "the person: " + strings.TrimSpace(words)
+			reason = "the person: " + strings.TrimSpace(p.Words)
 		}
 		if err := h.withdrawProposal(ctx, step, "discussion", reason); err != nil {
 			return "", err
 		}
 	}
-	in := proto.Interpretation{As: as, Message: m.ID, Words: strings.TrimSpace(words), Note: strings.TrimSpace(note), By: fmt.Sprintf("agent #%d", h.self.num)}
+	in := proto.Interpretation{As: as, Message: msg, Words: strings.TrimSpace(p.Words), Note: strings.TrimSpace(p.Note), By: who}
 	got, err := link.InterpretProposal(ctx, step, in)
 	if err != nil {
 		return "", fmt.Errorf("interpret: %w", err)
 	}
-	h.parent.notifyAndWake(fmt.Sprintf("agent #%d, the chat of your %s step %s: the person's %q (message %s) read as %s; the record says so and cites it. Do not act on it yourself: %s",
-		h.self.num, what, step, in.Words, in.Message, as, interpretNext(as)))
+	h.notifyAndWake(fmt.Sprintf("%s, the chat of your %s step %s: the person's %q (message %s) read as %s; the record says so and cites it. Do not act on it yourself: %s",
+		who, what, step, in.Words, in.Message, as, interpretNext(as)))
 	return got, nil
 }
 
@@ -129,7 +128,7 @@ func interpretNext(as string) string {
 // the main chat, handed to the item's own chat (started if there is
 // none), which reads them. The main agent does not act on the item itself.
 func (h *Harness) handOver(ctx context.Context, ref, words string) (string, error) {
-	if h.isChild() {
+	if h.discussKey() != "" {
 		return "", errors.New("discuss --say is the main agent's: you are in a chat of your own")
 	}
 	if h.noSpawn() {
@@ -159,18 +158,19 @@ func (h *Harness) handOver(ctx context.Context, ref, words string) (string, erro
 	if err != nil {
 		return "", err
 	}
-	sa := h.discussionOf(step)
-	if sa == nil {
+	if r.Session == "" {
 		return "", fmt.Errorf("no discussion of step %s to hand it to", step)
 	}
 	if !r.Said {
-		sa.tell(msg)
+		if _, err := h.cfg.Peers.Send(ctx, 0, r.Session, msg, true); err != nil {
+			return "", fmt.Errorf("discuss --say: %w", err)
+		}
 	}
 	how := "its chat"
 	if r.Started {
 		how = "its chat, started for it"
 	}
-	return fmt.Sprintf("Handed to agent #%d, %s: it reads what the person meant and records it; you are told. Do not act on step %s yourself.", sa.num, how, step), nil
+	return fmt.Sprintf("Handed to %s, %s: it reads what the person meant and records it; you are told. Do not act on step %s yourself.", nameOr(r.Name, r.Session), how, step), nil
 }
 
 // interpretHandlers are `dunctl interpret` and `dunctl discuss`.
