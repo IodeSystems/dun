@@ -506,6 +506,10 @@ func newInputStreamFrom(r io.Reader) *inputStream {
 			// Pull (pull.go): dund's answer to a Next, read here first. A
 			// work item the ledger has is dropped; the person's message
 			// or answer takes a slot.
+			if ev.Type == "link_attach" { // the engine link's (linkAttachLine)
+				enginePull.resume(false)
+				continue
+			}
 			if ev.Type == "control" && ev.ID == proto.NextCtl {
 				enginePull.control(ev.Action)
 				continue

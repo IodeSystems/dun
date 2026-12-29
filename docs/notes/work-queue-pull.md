@@ -21,7 +21,10 @@ its base (push as built), docs/graphs/seq/work-queue-pull.mmd.
   result, the order a provider refuses. When the wait ends the turn asks
   for its slot (`own_wake`, items in flight allowed); dund hands its head
   item, which the engine has in flight: that is the slot, not a second
-  run. The person's answer takes a slot past the cap (Take).
+  run. The person's answer takes a slot past the cap (Take); a Wait read
+  after the answer to its question was written keeps that slot. A
+  question that ends with no answer (its timeout, End) ends its own
+  ctx, not the turn's: the turn waits for its slot on the turn's.
 - **The answer**: one item (`work_item`) with a slot; the grant (control
   `grant`) for `own_wake`; or later, when the queue admits the owner. A
   session outside the queue (a root, a discussion) is answered at once.
@@ -58,7 +61,11 @@ its base (push as built), docs/graphs/seq/work-queue-pull.mmd.
 
 Per attach: the hello (link) or Ready (stdio) lists `pull`; dund says
 `next on` (a link attach turns pull off until it does), and the engine
-resends its pending Next. Never a flag: an older engine refuses an
+resends its pending Next. The link turns pull off in the order of the
+commands (a `link_attach` line into the engine's input, after the last
+connection's lines), so a `next on` of a gone dund read late does not
+leave it on. A `next on` that does not go gives back the slot planHeld
+took. Never a flag: an older engine refuses an
 unknown flag and exits, and dund can start a dun of another build: its
 engine binary is a flag's, the dun beside it or the one on PATH, probed
 for its version (dundcli engineSpawner, ProbeVersion); a client's engine

@@ -83,9 +83,12 @@ func (s *session) adopt(eng Engine, h proto.LinkHello, build string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.eng, s.engDone = eng, make(chan struct{})
-	s.setPull(eng)
+	nextOn := s.setPull(eng)
 	s.running, s.stopping, s.gaveUp, s.shown, s.personStopped = true, false, false, true, false
 	s.svc.planHeld(s, true)
+	if nextOn {
+		s.pullOn()
+	}
 	s.setEngBuild(eng)
 	// This log starts mid-conversation: the engine sent its history to the
 	// dund before. A client from the start gets a snapshot (subscribe).

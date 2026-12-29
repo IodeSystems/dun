@@ -257,11 +257,15 @@ type fakeEngine struct {
 	seq           int64
 	read          int64
 	asked         bool
-	own           bool        // a turn of its own waits for the grant
-	flight        string      // an item taken, not committed
-	inTurn        bool        // a turn ran when the command came (pullIn)
-	turnItems     []string    // taken mid-turn: committed at its end
-	working       atomic.Bool // counted in sp.busy
+	own           bool     // a turn of its own waits for the grant
+	flight        string   // an item taken, not committed
+	inTurn        bool     // a turn ran when the command came (pullIn)
+	turnItems     []string // taken mid-turn: committed at its end
+	// lateAsk ("lateask"): its question's Wait Next goes after the
+	// person's answer is written (the answer raced it), and the turn goes
+	// on, asking for its slot (own_wake), as cmd/dun's after a wait.
+	lateAsk bool
+	working atomic.Bool // counted in sp.busy
 }
 
 // work notes it working (an answer read) or not (its Next sent).
@@ -405,7 +409,7 @@ func (e *fakeEngine) pullAfter(enc *json.Encoder, id string, c proto.Command, bu
 		e.emit(enc, &proto.Done{})
 	}
 	switch {
-	case asking && (!e.asked || c.WorkItem != ""):
+	case asking && !e.lateAsk && (!e.asked || c.WorkItem != ""):
 		e.next(enc, id, false, true)
 	case !busy && !e.asked:
 		e.next(enc, id, false)
@@ -603,6 +607,15 @@ func (e *fakeEngine) run(id string) {
 				e.emit(enc, &proto.Ask{AskID: replayAsk, Question: "Which one?", Options: []string{"a", "b"}, NoCustom: true})
 				slow, asking = true, true
 				goto handled
+			case "lateask":
+				e.emit(enc, &proto.UserEcho{Content: p.Content})
+				e.emit(enc, &proto.Turn{Kind: "user"})
+				e.emit(enc, &proto.Ask{Question: "Which one?", Options: []string{"a", "b"}, NoCustom: true})
+				e.pmu.Lock()
+				e.lateAsk = true
+				e.pmu.Unlock()
+				slow, asking = true, true
+				goto handled
 			case "ask": // a turn that asks the user (ask_user) and waits for the answer
 				e.emit(enc, &proto.UserEcho{Content: p.Content})
 				e.emit(enc, &proto.Turn{Kind: "user"})
@@ -624,6 +637,23 @@ func (e *fakeEngine) run(id string) {
 			e.emit(enc, &proto.Done{})
 		case *proto.Answer:
 			e.sp.record("answer " + id + ": " + p.Value)
+			e.pmu.Lock()
+			late := e.lateAsk && asking
+			if late {
+				// The Wait, behind the answer; then the wait is over, and
+				// the turn asks for its slot: a Next last, as dund may
+				// write its answer at once.
+				e.lateAsk = false
+				e.next(enc, id, false, true)
+				e.emit(enc, &proto.Answered{Value: p.Value})
+				e.asked, e.own = false, true
+				e.next(enc, id, false)
+			}
+			e.pmu.Unlock()
+			if late {
+				asking = false
+				goto handled
+			}
 			if asking {
 				asking, slow = false, false
 				if replayAsk != "" {

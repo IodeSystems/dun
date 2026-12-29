@@ -2,6 +2,7 @@ package dund
 
 import (
 	"errors"
+	"io"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -734,3 +735,51 @@ func TestPull_AnAdoptedWorkingOwnerHoldsItsSlot(t *testing.T) {
 	finish(t, svc2, a)
 	testwait.Until(t, "B's turn", 0, func() bool { return briefStarted(sp2.fakeSpawner, b, "two") })
 }
+
+// The person's answer takes a slot past the cap (Take); its question's
+// Wait Next, read after the answer was written, does not give that slot
+// back: the turn goes on with it (its own_wake is granted at once), and
+// B, which waits, does not start beside it.
+func TestPull_ThePersonsAnswerKeepsItsSlotPastALateWait(t *testing.T) {
+	svc, sp, root := pullSvc(t, 1, 0)
+	a := spawnBrief(t, svc, root, proto.PlanSpawnReq{Brief: "lateask"}).ID
+	testwait.Until(t, "A asks", 0, func() bool { return briefStarted(sp, a, "lateask") })
+	b := spawnBrief(t, svc, root, proto.PlanSpawnReq{Brief: "two"}).ID
+	if !svc.plans.Queued(b) {
+		t.Fatalf("B does not wait: %s", svc.plans)
+	}
+	as, _ := svc.Get(alice, a)
+	if err := as.sendPerson(proto.NewCommand("", &proto.Answer{Value: "a"})); err != nil {
+		t.Fatal(err)
+	}
+	waitRecord(t, sp, "own turn "+a)
+	if briefStarted(sp, b, "two") {
+		t.Fatal("B started while A's turn went on with the person's slot")
+	}
+}
+
+// A NextOn that does not go (the engine's input broke) leaves no slot
+// held for the owner: it is not pulling, and nothing would end it.
+func TestPull_AFailedNextOnLeavesNoSlot(t *testing.T) {
+	svc, sp, root := pullSvc(t, 1, 0)
+	a := idle(t, svc, sp, root, "one")[0]
+	svc.plans.Held(a.id, true, false)
+	a.mu.Lock()
+	eng := a.eng
+	a.eng = brokenEngine{eng}
+	a.pullOn()
+	a.eng = eng
+	a.mu.Unlock()
+	if svc.plans.Holds(a.id) {
+		t.Fatalf("a failed NextOn left the slot held: %s", svc.plans)
+	}
+}
+
+// brokenEngine is an engine whose input refuses every write.
+type brokenEngine struct{ Engine }
+
+func (brokenEngine) Stdin() io.Writer { return brokenWriter{} }
+
+type brokenWriter struct{}
+
+func (brokenWriter) Write([]byte) (int, error) { return 0, io.ErrClosedPipe }

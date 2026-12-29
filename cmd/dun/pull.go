@@ -131,7 +131,12 @@ func (p *puller) turnRuns(on bool) {
 // turn's, written when it goes on (a tool result carries them). Writing
 // them now would put a message between the question's call and its
 // result, the order a provider refuses (harness.AskAs).
+//
+// ctx is the question's: the wait for the slot is on its turn's (a
+// question that times out or is withdrawn ends its own ctx, and the turn
+// goes on, in a slot).
 func (p *puller) waitsOnQuestion(ctx context.Context) (done func()) {
+	tctx := turnCtxOf(ctx)
 	p.mu.Lock()
 	p.asking = true
 	p.mu.Unlock()
@@ -140,7 +145,7 @@ func (p *puller) waitsOnQuestion(ctx context.Context) (done func()) {
 		p.mu.Lock()
 		p.asking, p.back = false, true
 		p.mu.Unlock()
-		p.waitSlot(ctx)
+		p.waitSlot(tctx)
 		p.mu.Lock()
 		p.back = false
 		p.mu.Unlock()
@@ -318,4 +323,26 @@ func (p *puller) control(action string) {
 	case proto.NextOn: // an engine on stdio: dund read CapPull in its Ready
 		p.resume(true)
 	}
+}
+
+// linkAttachLine is what the engine link writes into the engine's input
+// at a dund's attach, after every line of the connection before: read
+// there, it turns pull off (resume(false)) in the order of the commands,
+// so a NextOn from a gone dund read late does not leave pull on.
+const linkAttachLine = `{"type":"link_attach"}`
+
+type turnCtxKey struct{}
+
+// withTurnCtx marks ctx as a turn's (beginTurn): what a question's own
+// ctx, derived from it, ends (its timeout, End) is not the turn.
+func withTurnCtx(ctx context.Context) context.Context {
+	return context.WithValue(ctx, turnCtxKey{}, ctx)
+}
+
+// turnCtxOf is the turn's ctx ctx derives from; ctx outside a turn.
+func turnCtxOf(ctx context.Context) context.Context {
+	if t, ok := ctx.Value(turnCtxKey{}).(context.Context); ok {
+		return t
+	}
+	return ctx
 }

@@ -79,6 +79,14 @@ type engineLink struct {
 	// connection's commands go into inW, and nothing closes it but stop.
 	in  *io.PipeReader
 	inW *io.PipeWriter
+	// inbox orders the connections' lines into inW (feed): an attach's
+	// linkAttachLine goes after every line of the connection before, and
+	// waits in it, not in serve, while nothing reads (a serve blocked
+	// there would read no ack). inDone: feed ended (the input closed).
+	inbox        chan []byte
+	inDone       chan struct{}
+	attachQueued bool          // the last queued line is an attach's (mu)
+	stopFeed     chan struct{} // closed by Close
 
 	mu      sync.Mutex
 	cond    *sync.Cond
@@ -120,8 +128,9 @@ func listenLink(dir string, dundUp func() bool) (*engineLink, error) {
 	l := &engineLink{dir: dir, sock: sock, infoPath: filepath.Join(dir, strconv.Itoa(pid)+".json"), pid: pid,
 		started: time.Now(), in: pr, inW: pw, state: map[string]linkFrame{}, alone: time.Now(),
 		capBytes: linkRingCap, orphanWait: linkOrphanWait, foreignWait: linkForeignWait,
-		token: hex.EncodeToString(tok), dundUp: dundUp}
+		token: hex.EncodeToString(tok), dundUp: dundUp, inbox: make(chan []byte, 1), inDone: make(chan struct{}), stopFeed: make(chan struct{})}
 	l.cond = sync.NewCond(&l.mu)
+	go l.feed()
 	// The entry first: a dund that sees the socket finds the token.
 	if err := l.writeInfo(); err != nil {
 		return nil, err
@@ -353,11 +362,15 @@ func (l *engineLink) serve(c net.Conn) {
 	l.sent = upto
 	l.cond.Broadcast()
 	l.mu.Unlock()
-	enginePull.resume(false) // a dund's attach: push until it says pull (NextOn), after the replay
 	if onAttach != nil {
 		go onAttach()
 	}
 	go l.writeLive(c)
+	// A dund's attach: push until it says pull (NextOn), in the order of
+	// the commands, after the last connection's (linkAttachLine).
+	if !l.input(nil) {
+		return
+	}
 	for sc.Scan() {
 		line := sc.Bytes()
 		if bytes.HasPrefix(line, []byte(`{"type":"link_ack"`)) {
@@ -367,7 +380,44 @@ func (l *engineLink) serve(c net.Conn) {
 			}
 			continue
 		}
-		if _, err := l.inW.Write(append(slices.Clone(line), '\n')); err != nil {
+		if !l.input(append(slices.Clone(line), '\n')) {
+			return
+		}
+	}
+}
+
+// input queues a connection's line for the engine's input, in order;
+// nil is an attach's linkAttachLine (one for attaches with no line
+// between). false: the input is closed.
+func (l *engineLink) input(b []byte) bool {
+	l.mu.Lock()
+	if b == nil && l.attachQueued {
+		l.mu.Unlock()
+		return true
+	}
+	l.attachQueued = b == nil
+	l.mu.Unlock()
+	if b == nil {
+		b = []byte(linkAttachLine + "\n")
+	}
+	select {
+	case l.inbox <- b:
+		return true
+	case <-l.inDone:
+		return false
+	}
+}
+
+// feed writes the queued lines into the engine's input until it closes.
+func (l *engineLink) feed() {
+	defer close(l.inDone)
+	for {
+		select {
+		case b := <-l.inbox:
+			if _, err := l.inW.Write(b); err != nil {
+				return
+			}
+		case <-l.stopFeed:
 			return
 		}
 	}
@@ -517,6 +567,7 @@ func (l *engineLink) Close() {
 		l.partial = nil
 	}
 	l.closing = true
+	close(l.stopFeed)
 	l.cond.Broadcast()
 	deadline := time.Now().Add(linkFlush)
 	for l.conn != nil && l.sent < l.seq && time.Now().Before(deadline) {

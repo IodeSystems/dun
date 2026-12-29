@@ -227,6 +227,9 @@ type session struct {
 	// pullReadyOwed: an engine on stdio taken to pull until its Ready
 	// says whether it can (pullReady). Under actMu.
 	pullReadyOwed bool
+	// personAnswer: the ask id of the person's answer written to a pull
+	// engine since its last Next that is no Wait (pull.go answerNext).
+	personAnswer *string
 	// heldWake: the engine, held (proto.UpgradeHold), kept news that would
 	// have started a turn (proto.WakeHeld); the session is woken for it
 	// after the restart.
@@ -1140,9 +1143,12 @@ func (s *session) attach(eng Engine, sc *bufio.Scanner, seen *cfgSeen) {
 	s.actMu.Lock()
 	s.cfgSeen = seen
 	s.actMu.Unlock()
-	s.setPull(eng)
+	nextOn := s.setPull(eng)
 	s.running, s.stopping, s.gaveUp, s.personStopped = true, false, false, false
 	s.svc.planHeld(s, true) // a plan owner's engine holds a running slot
+	if nextOn {
+		s.pullOn()
+	}
 	s.setEngBuild(eng)
 	s.log.Append(proto.NewEvent(&proto.EngineState{State: "started"}))
 	s.svc.bg.Go(s.configStarted) // it reads the config as it is now (configwatch.go)

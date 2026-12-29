@@ -297,7 +297,9 @@ func TestLinkCommandsReachTheInput(t *testing.T) {
 		t.Fatal(err)
 	}
 	sc := bufio.NewScanner(l.in)
-	if !sc.Scan() || sc.Text() != `{"type":"user","content":"hi"}` {
+	for sc.Scan() && sc.Text() == linkAttachLine {
+	}
+	if sc.Text() != `{"type":"user","content":"hi"}` {
 		t.Fatalf("input = %q", sc.Text())
 	}
 }
@@ -524,5 +526,42 @@ func TestLinkGapStillSendsDroppedState(t *testing.T) {
 	got := d.stateReplay()
 	if len(got) < 3 || got[0] != "gap" || got[1] != "0 turn_state:working" {
 		t.Fatalf("replay = %q", got[:min(len(got), 3)])
+	}
+}
+
+// A dund's attach turns pull off in the order of the commands: after
+// every line the connection before it sent (a NextOn from a dund that
+// has gone, read late), before any of the new one's. A stale NextOn so
+// leaves the engine on push with a dund that may never answer a Next.
+func TestLinkAttachTurnsPullOffAfterTheOldConnsLines(t *testing.T) {
+	l := testLink(t)
+	lines := make(chan string, 8)
+	go func() {
+		sc := bufio.NewScanner(l.in)
+		for sc.Scan() {
+			lines <- sc.Text()
+		}
+	}()
+	d, _ := dialLink(t, l)
+	d.send(proto.LinkResume{Token: l.token, Type: proto.LinkResumeType})
+	d.replay()
+	on := proto.NewCommand("", &proto.ControlCmd{ID: proto.NextCtl, Action: proto.NextOn})
+	d.send(on)
+	d.c.Close()
+	waitDetached(t, l)
+	d2, _ := dialLink(t, l)
+	d2.send(proto.LinkResume{Token: l.token, Type: proto.LinkResumeType})
+	d2.replay()
+	var got []string
+	for len(got) < 3 {
+		select {
+		case ln := <-lines:
+			got = append(got, ln)
+		case <-testwait.After(t):
+			t.Fatalf("the engine's input: %q; want the two attaches and the NextOn between them", got)
+		}
+	}
+	if got[0] != linkAttachLine || !strings.Contains(got[1], `"on"`) || got[2] != linkAttachLine {
+		t.Fatalf("the engine's input: %q; want attach, NextOn, attach", got)
 	}
 }

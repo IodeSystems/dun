@@ -138,6 +138,12 @@ func (s *Service) answerNext(ses *session) {
 	// paused: it waits on the person, not a slot; a Wait: on a question.
 	want := (len(ses.queued) > 0 || n.OwnWake) && !paused && !n.Wait
 	held := inQ && holds
+	// The person's answer to the question this Wait is of, written before
+	// it was read: the answer's slot (Take) stays, the turn goes on in it.
+	answered := n.Wait && ses.personAnswer != nil && ses.ask != nil && *ses.personAnswer == ses.ask.AskID
+	if !n.Wait {
+		ses.personAnswer = nil
+	}
 	var c *proto.Command
 	switch {
 	case n.Mid:
@@ -157,23 +163,23 @@ func (s *Service) answerNext(ses *session) {
 		ses.next, ses.nextDone = nil, n.Seq
 	}
 	ses.actMu.Unlock()
+	defer ses.mu.Unlock()
 	if c != nil {
 		if err := ses.write(*c); err != nil {
 			log.Printf("dund: session %s: the answer to its next did not go: %v", ses.id, err)
 		}
 	}
-	ses.mu.Unlock()
-	if c != nil || n.Mid || !inQ {
-		return
-	}
-	if held {
+	// The queue's word under mu: the person's message or answer (pullPerson,
+	// under mu) takes a slot that this must not clear after. Held and Wait
+	// do not block.
+	switch {
+	case c != nil || n.Mid || !inQ || answered:
+	case held:
 		// Its slot goes back; with work owed it waits again. Not only for
 		// a Next just come: the queue's choice that this answers nothing
 		// (it was paused meanwhile) leaves no slot held.
 		s.plans.Held(ses.id, false, want)
-		return
-	}
-	if want && !held {
+	case want:
 		s.plans.Wait(ses.id)
 		s.plans.Poke() // the queue answers it (StartOwner), not pullAnswerSoon: that would loop
 	}
@@ -217,6 +223,10 @@ func (ses *session) pullPerson(c proto.Command) {
 	}
 	if ses.next != nil {
 		ses.nextDone, ses.next = ses.next.Seq, nil
+	}
+	if a, ok := c.Payload.(*proto.Answer); ok {
+		id := a.AskID
+		ses.personAnswer = &id
 	}
 	inQ := ses.inQueue()
 	ses.actMu.Unlock()
@@ -279,23 +289,31 @@ func (ses *session) pullSettled() bool {
 // says CapPull in its hello, and dund turns it on now (NextOn); one on
 // stdio says it in its Ready, read later (pullReady), and is taken to
 // pull until then, so nothing is pushed to it meanwhile.
-func (s *session) setPull(eng Engine) {
+//
+// nextOn: a linked engine is owed its NextOn now; the caller sends it
+// (pullOn) after planHeld, so a failed one gives back the slot it took.
+func (s *session) setPull(eng Engine) (nextOn bool) {
 	want := s.wantsPull()
 	le, linked := eng.(*linkEngine)
 	on := want && (!linked || proto.HasCap(le.hello.Caps, proto.CapPull))
 	s.actMu.Lock()
-	s.pull, s.next, s.nextDone = on, nil, 0
+	s.pull, s.next, s.nextDone, s.personAnswer = on, nil, 0, nil
 	s.pullReadyOwed = on && !linked
 	s.actMu.Unlock()
-	if on && linked {
-		s.pullOn()
-	}
+	return on && linked
 }
 
-// pullOn tells the engine to pull (mu held).
+// pullOn tells the engine to pull (mu held). One that does not go leaves
+// no slot held: the engine is not pulling, and no Next would end it.
 func (s *session) pullOn() {
 	if err := s.write(proto.NewCommand("", &proto.ControlCmd{ID: proto.NextCtl, Action: proto.NextOn})); err != nil {
 		log.Printf("dund: session %s: pull on: %v", s.id, err)
+		s.actMu.Lock()
+		inQ := s.inQueue()
+		s.actMu.Unlock()
+		if inQ {
+			s.svc.plans.Held(s.id, false, false)
+		}
 	}
 }
 

@@ -326,3 +326,51 @@ func TestPull_AnItemWhoseTurnWritesNothingIsCommitted(t *testing.T) {
 	g.item("w5", &proto.User{Content: "see this", Images: []proto.Image{{Path: filepath.Join(home, "none.png"), Label: "a"}}})
 	g.next("the Next naming w5", func(n map[string]any) bool { return n["last"] == "w5" })
 }
+
+// A question that ends with no answer (its own timeout, or End) ends the
+// ask's ctx, not the turn's: the turn goes on, so it waits for its slot
+// on the turn's ctx and runs only once it holds one.
+func TestPuller_AQuestionEndedUnansweredWaitsForItsSlot(t *testing.T) {
+	p, ch := pullerRig(t)
+	p.at(true)
+	nextOf(t, ch, "the idle one")
+	p.at(false)
+	p.answered("", true) // the turn's slot
+	p.turnRuns(true)
+	tctx := withTurnCtx(context.Background())
+	actx, cancel := context.WithCancel(tctx)
+	done := p.waitsOnQuestion(actx)
+	nextOf(t, ch, "the wait's")
+	cancel() // the question's timeout
+	back := make(chan struct{})
+	go func() { done(); close(back) }()
+	if n := nextOf(t, ch, "for its slot"); !n.OwnWake {
+		t.Fatalf("after the question ended: %+v", n)
+	}
+	select {
+	case <-back:
+		t.Fatal("the turn went on with no slot")
+	default:
+	}
+	p.control(proto.NextGrant)
+	select {
+	case <-back:
+	case <-testwait.After(t):
+		t.Fatal("the grant did not end the wait")
+	}
+	p.mu.Lock()
+	slot := p.slot
+	p.mu.Unlock()
+	if !slot {
+		t.Fatal("the turn goes on with no slot")
+	}
+}
+
+// The link's attach line turns pull off where the engine reads it.
+func TestPull_TheLinkAttachLineTurnsPullOff(t *testing.T) {
+	enginePull.on.Store(true)
+	t.Cleanup(func() { enginePull.on.Store(false) })
+	in := newInputStreamFrom(strings.NewReader(linkAttachLine + "\n"))
+	testwait.Until(t, "pull off", 0, func() bool { return !enginePull.on.Load() })
+	_ = in
+}
