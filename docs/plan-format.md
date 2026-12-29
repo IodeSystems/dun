@@ -80,6 +80,8 @@ step+notes context modes.>
 | `kind` | no, with `ask` | `clarify`: the ask is an ambiguity in what was asked (below, "Clarify"). With `readings`, `recommend` and `decides` |
 | `skills` | no | comma list of skill names (`dunctl skill ls`): a sub-agent on the step starts wearing them, their text in its instructions for the run (`dunctl plan go`, conduct, `dunctl agent run --step N`, as `--skill`); one that is unknown, off or the user's own is warned of, and a dispatch of the step is refused. Ignored when the main agent works it |
 | `watch` | no | a command whose output changes when what it watches does; with `every` (an interval, `10m` by default, at least `10s`) and `on change` (what to do then: the owner is woken with it and the new output). Below, "Watches and artifacts" |
+| `review` | no | `critic`, the one value: once the step's child reports and done when's check passed, a critic reads the change before the report reaches the parent (below, "Review by a critic") |
+| `critic` | dun's | the latest critic verdict line (`pass (round 1)`, `2 findings, sent back (round 1)`), which the desk's step row shows. A model's edit of it is not refused; dun writes it again at the next verdict |
 | `artifact` | no | a file in the session directory the step keeps: with `render` (a command whose output is the file) and `on` (`plan change`, `every <interval>`, `watch`, a comma list; `plan change` by default) it is scripted, else raw. Below |
 
 `owner` and `result` are dun's (who works it; the report's path): leave them
@@ -580,6 +582,32 @@ Settings:
 
 `DUN_SUB_CONTEXT` applies to every step sub-agent (`dunctl agent run --step
 N` too), conduct or not. `dun nudges` lists `conduct` and its `max`.
+
+## Review by a critic
+
+(Carl 2026-12-29, docs/product.md F21; docs/notes/complete-ask-and-critic.md.)
+`review: critic` on a step that a child works. At the child's report, once
+done when's check passed (or the step has none) and the child asked nothing,
+dun holds the report and spawns a critic: a session of its own by the one
+spawn request, SpawnedBy this session, counted against `agents.max` like
+any child. Under conduct and without.
+
+- **The critic gets** the step's title, done when, `files:`, the files the
+  run changed and their diff (git's against HEAD; an untracked file whole;
+  48 KiB at most), and a checklist: correctness against done when; can it
+  hang or deadlock; can work escape a stop, a cap or a grant; data lost or
+  duplicated; what the person sees changed; the tests that prove it. Never
+  the child's report or account.
+- **It answers** `VERDICT: pass`, or `VERDICT: findings` and one line per
+  finding: `- <location> | <failing sequence> | <fix>`.
+- **pass:** the report goes on (the join under conduct) with `critic: pass
+  (round N)` in its notice.
+- **findings:** the step's child gets them as its next brief and works
+  again; its next report is checked and reviewed again. After 2 reopens,
+  the third findings go to the parent with the report and the findings,
+  to close, send back or drop.
+- **No verdict**, or no critic started (no dund, the spawn right withheld,
+  a refused spawn): the report goes to the parent with why.
 
 ## Sub-agent report
 

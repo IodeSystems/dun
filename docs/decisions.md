@@ -14676,3 +14676,30 @@ the engine sees its own requests only.
   `tree_spend`), so it runs off the input reader.
 - **A paused root still gets its children's reports:** delivery gating is
   the queue's, for spawned sessions only.
+
+## A complete ask and a step's critic (Carl 2026-12-29)
+
+Carl named five workflows; F21 (a step gets a critic) and F22 (a complete
+ask) are built (docs/notes/complete-ask-and-critic.md).
+
+- **The completeness check is the rephrase call, not a second one.**
+  `rewriteOnce` is the one rewrite side call; /rephrase and the check pass
+  their own instruction. Kind `complete`, on the session's side runner.
+- **The person sees an ask, not a new UI kind.** The main agent's own ask
+  node ("Start work on this brief?", accept, edit, use my words) with the
+  rewrite and their words in `ask-rewrite.md`. No model turn runs until
+  they answer; a message while it waits drops the ask and starts work.
+- **Only a root's first ask is checked.** A spawned session, a step's
+  child, a discussion, an owner, a later message: never. One call per ask.
+- **A child's brief gaps go to the parent, once.** `agent run --brief` is
+  refused with the parts; the same brief again spawns, so a parent that
+  judged the gap irrelevant is not looped. A step's brief gets no call: it
+  is built from a validated step.
+- **The critic is a spawned session, not a side call.** It reads the tree
+  and runs commands, and it counts against agents.max like any child.
+- **The critic never gets the author's report.** Only the step, its done
+  when, the files changed, their diff and the checklist.
+- **Two reopens, then the parent.** Matches conduct's reopen limit.
+- **The verdict is a dun field on the step** (`critic:`), so the desk's row
+  reads it from the plan listing it already has; no new store.
+

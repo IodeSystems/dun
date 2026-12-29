@@ -12,7 +12,11 @@ import (
 func TestAgentRun_BriefIsASpawnRequest(t *testing.T) {
 	parallel(t)
 	link := &ownerLink{}
-	h, _ := harness(t, func(c *Config) { c.Client = newGate(); c.NoPlanAdvance = true; c.Peers = link })
+	h, _ := harness(t, func(c *Config) {
+		c.Client = &cannedRephraseRunner{reply: "COMPLETE"}
+		c.NoPlanAdvance = true
+		c.Peers = link
+	})
 
 	// Neither --step nor --brief, and both, are refused.
 	if _, msg := ctlCall(t, h, h.control.token, "agent.run", map[string]any{}); !strings.Contains(msg, "give --step") {

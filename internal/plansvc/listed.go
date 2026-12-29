@@ -127,6 +127,7 @@ func Listing(src ListingSource) proto.PlanListing {
 			if planfile.IsLow(n) {
 				st.Priority = planfile.PriorityLow
 			}
+			st.Critic = planfile.Critic(n) // a step for review's verdict (planfile review.go)
 			st.From, st.Why, st.See = planfile.Meta(n, planfile.MetaFrom), planfile.Meta(n, planfile.MetaWhy), planfile.Meta(n, planfile.MetaSee)
 			if planfile.OpenLow(n) {
 				low = append(low, proto.LowStep{Session: p.Session, Name: p.Name, Workspace: p.Workspace, Step: st})

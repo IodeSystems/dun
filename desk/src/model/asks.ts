@@ -49,6 +49,7 @@ const camelStep = (s: any) => ({
   xneeds: (s.xneeds ?? []).map((x: any) => ({ plan: x.plan, step: x.step, title: x.title, stepTitle: x.step_title, state: x.state })),
   started: s.started,
   boxAt: s.box_at,
+  critic: s.critic,
 });
 
 /** How the desk opens chat id: its agent and its session id on the gateway. */

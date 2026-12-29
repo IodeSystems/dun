@@ -40,7 +40,7 @@ effort: low|medium|high, or 1.0-3.9 (1.5, 2.5, 3.5) · time: 20m (your estimate:
 done when: <a command in backticks that fails until the step is done: ` + "`go test ./x`" + ` passes; test behaviour, not that a file exists>
 account: <for done> / reason: <for block or drop> · for [!]: blocked by: you|<a person>|step N|child N (only "you" is waiting on you) · ready when: <what unblocks it>
 
-priority: low (a side find or a "later": counted apart, not started on its own; with from: <the person's words>, why:, files:) · agent: main|sub (default main: the step is yours to work; sub hands it to a sub-agent) · isolation: shared|worktree (default shared) · skills: <name>, <name> (its sub-agent wears them; dunctl skill ls)
+priority: low (a side find or a "later": counted apart, not started on its own; with from: <the person's words>, why:, files:) · agent: main|sub (default main: the step is yours to work; sub hands it to a sub-agent) · isolation: shared|worktree (default shared) · skills: <name>, <name> (its sub-agent wears them; dunctl skill ls) · review: critic (a critic reads its change before it closes; critic: is dun's verdict)
 <free body: context, links, notes>
 agent: sub is the signal a step can go to a sub-agent: dunctl plan go gives the ready ones to agents, up to agents.max
 (dunctl plan set-agent-max <n>), as many at once as needs: and files: allow; dunctl agent run --step N starts one.
@@ -422,8 +422,11 @@ func strip(text string) (out string, lines []int, extra map[string]map[string]st
 							probs = append(probs, taskgraph.Problem{Line: no, ID: id, Msg: fmt.Sprintf(`rules %q: the only value is "rules: workspace"`, v)})
 						}
 					}
-					if k == MetaAgent || k == MetaIsolation {
+					if k == MetaAgent || k == MetaIsolation || k == MetaReview {
 						v = strings.ToLower(v)
+					}
+					if k == MetaReview && v != ReviewCritic {
+						probs = append(probs, taskgraph.Problem{Line: no, ID: id, Msg: fmt.Sprintf(`review %q: the only value is "review: critic" (a critic reads the step's change before it closes)`, v)})
 					}
 					if k == MetaAgent {
 						agentAt[id] = no // checked once the step's delegate is known

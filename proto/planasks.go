@@ -558,6 +558,10 @@ type OpenPlanStep struct {
 	// running. Its time against its box is now against these.
 	Started string `json:"started,omitempty"`
 	BoxAt   string `json:"box_at,omitempty"`
+	// Critic is a step for review's latest critic verdict line (planfile
+	// review.go: "pass (round 1)", "2 findings, sent back (round 1)"),
+	// "" none.
+	Critic string `json:"critic,omitempty"`
 	// Priority is its priority: "low", or "" normal (planfile priority.go);
 	// From, Why and See its context: the person's message it came from,
 	// why it matters, what it is about.

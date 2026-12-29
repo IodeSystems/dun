@@ -282,6 +282,9 @@ func cannedReply(req chatRequest) (string, string) {
 		if n, ok := sessionName(last); ok {
 			return n, ""
 		}
+		if completeCheck(last) {
+			return "COMPLETE", ""
+		}
 		return "A short answer.", ""
 	}
 	// The notes server's one note (runMCP): read with its tool, then
@@ -365,6 +368,13 @@ func runMCP(in io.Reader, out io.Writer) {
 				"error": map[string]any{"code": -32601, "message": "method not found: " + m.Method}})
 		}
 	}
+}
+
+// completeCheck: q is dun's completeness check of an ask (harness
+// completeask.go). The stub calls every ask complete, so a walk's first
+// message runs as written.
+func completeCheck(q string) bool {
+	return strings.HasPrefix(q, "Check the request below for completeness")
 }
 
 // sessionName answers dun's naming side call (harness name.go): what the

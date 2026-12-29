@@ -1,0 +1,202 @@
+name: complete-ask-and-critic
+kind: structure
+title: "A complete ask (F22) and a step's critic (F21)"
+summary: >-
+  Today (current): a person's message runs a turn as typed (/rephrase, off
+  by default, rewrites it unseen); a brief to a child spawns as written; a
+  step's child's report is checked by done when's command and joined, and
+  nothing else reads the change. The change (added): the person's first
+  ask in a root session goes through one completeness side call, the
+  rephrase call's; one that lacks a part becomes the main agent's own ask
+  node, and the answer's wake runs on the chosen brief. agent run --brief
+  gets the same call, its gaps returned to the parent. A step with review:
+  critic holds its report for a critic, a spawned session that gets the
+  diff and a checklist and never the report; findings send the child back
+  twice at most, then go to the parent; the verdict is a dun field the
+  desk's step row shows.
+
+nodes:
+  # ---- the ask
+  - id: turn
+    kind: service
+    status: changed
+    group: "A complete ask"
+    title: "The engine's turn: a person's message"
+    summary: "Before the model runs, the turn asks CompleteAsk: held (no turn: an ask waits on the person) or the text to run on (their words, or the accepted brief in place of the answer's wake)."
+    source:
+      - {file: cmd/dun/engine.go, symbol: turn}
+      - {file: cmd/dun/engine.go, text: "h.CompleteAsk(tctx, task)"}
+    artifacts:
+      - {type: doc, target: "docs/product.md#core-flows", title: "docs/product.md F22",
+         relevance: "before work starts, the ask is rewritten for completeness and the person accepts or edits it", implies: "no model turn before the answer; a complete ask passes with no prompt"}
+  - id: completeAsk
+    kind: service
+    status: added
+    group: "A complete ask"
+    title: "CompleteAsk: the person's first ask, checked once"
+    summary: "A root session (dund's row has no spawner), interactive, with dund, no plan steps and no person message yet. COMPLETE runs the turn; MISSING writes ask-rewrite.md and asks. Its record is ask-rewrite.json (asked, accepted, started)."
+    source:
+      - {file: internal/harness/completeask.go, symbol: CompleteAsk}
+      - {file: internal/harness/completeask.go, symbol: completeAskOn}
+      - {file: internal/harness/completeask.go, symbol: askRewrite}
+    artifacts:
+      - {type: doc, target: "docs/notes/complete-ask-and-critic.md#f22-the-completeness-check", title: "The completeness check",
+         relevance: "the design: gate, reply form, the ask, the answer", implies: "one call per ask; any failure passes the words through"}
+  - id: rewriteOnce
+    kind: service
+    status: changed
+    group: "A complete ask"
+    title: "rewriteOnce: the one rewrite side call"
+    summary: "Was Rephrase's body. One message, no tools, no history, on sideRunner (tiers' side, else the session's model), measured by kind: rephrase, complete."
+    source:
+      - {file: internal/harness/rephrase.go, symbol: rewriteOnce}
+      - {file: internal/harness/completeask.go, symbol: completeInstruction}
+    artifacts:
+      - {type: decision, target: "docs/decisions.md#a-complete-ask-and-a-steps-critic-carl-2026-12-29", title: "A complete ask and a step's critic",
+         relevance: "the check reuses the rephrase call", implies: "one way per concept: no second rewrite call"}
+  - id: askNode
+    kind: service
+    status: current
+    group: "A complete ask"
+    title: "The main agent's own ask node"
+    summary: "A [!] step blocked by you, written into the plan and kept by dund (plan_ask). The rewrite is one: Start work on this brief?, accept, edit, use my words; why: the missing parts; see: ask-rewrite.md."
+    source:
+      - {file: internal/harness/askctl.go, symbol: askNode}
+      - {file: internal/plansvc/asksteps.go, symbol: AskNodeStep}
+    artifacts:
+      - {type: doc, target: "docs/asks.md", title: "docs/asks.md: The main chat never blocks itself",
+         relevance: "the node the desk already shows as an ask card", implies: "no new UI kind"}
+  - id: planAnswered
+    kind: service
+    status: changed
+    group: "A complete ask"
+    title: "PlanAnswered: the answer, recorded"
+    summary: "dund's plan-answer closes the call node; askRewriteAnswered picks the brief from the answer line (accept, edit with text, use my words, a reject)."
+    source:
+      - {file: internal/harness/planask.go, symbol: PlanAnswered}
+      - {file: internal/harness/completeask.go, symbol: askRewriteAnswered}
+    artifacts:
+      - {type: doc, target: "docs/sessions.md#asks-on-plan-steps", title: "docs/sessions.md: Asks on plan steps",
+         relevance: "the control then the wake, through session.send", implies: "the wake's turn runs on the brief"}
+  - id: briefGaps
+    kind: service
+    status: added
+    group: "A complete ask"
+    title: "agent run --brief: the same check before the spawn"
+    summary: "MISSING refuses the spawn with the parts, to the parent. The same brief sent again spawns (the hash of the last refused one). A step's brief gets no call: its validation requires title and done when."
+    source:
+      - {file: internal/harness/completeask.go, symbol: briefGaps}
+      - {file: internal/harness/agents.go, symbol: agentRunBrief}
+    artifacts:
+      - {type: doc, target: "docs/sessions.md#a-complete-ask", title: "docs/sessions.md: A complete ask",
+         relevance: "gaps go back to the parent as a short list", implies: "never the person; never a loop"}
+  - id: dund
+    kind: service
+    status: current
+    group: "dund"
+    title: "dund: plan asks, the one spawn request, settle reports"
+    summary: "Keeps the ask, answers it with plan-answer and a wake; spawns a session by PlanSpawnReq (SpawnedBy the spawner, agents.max per spawner); sends a child's last reply back as '<child> finished: …'."
+    source:
+      - {file: internal/dund/briefchild.go, symbol: settleText}
+      - {file: internal/plansvc/asks.go, symbol: AnswerCommands}
+    artifacts:
+      - {type: doc, target: "docs/sessions.md#sub-agents-are-sessions", title: "docs/sessions.md: Sub-agents are sessions",
+         relevance: "a critic is a session as a brief's child is", implies: "no new op: dund is unchanged"}
+  # ---- the critic
+  - id: stepDone
+    kind: service
+    status: changed
+    group: "A step's critic"
+    title: "stepDone, then stepJoin"
+    summary: "A step's child's report: done when's check (checkBeforeDone), then for a step with review: critic the critic holds it; stepJoin is the rest (stats, the saved report, crossWrite, the join, the notice) with the verdict line."
+    source:
+      - {file: internal/harness/stepchild.go, symbol: stepDone}
+      - {file: internal/harness/stepchild.go, symbol: stepJoin}
+    artifacts:
+      - {type: doc, target: "docs/sessions.md#plan-hand-off-and-conductor", title: "docs/sessions.md: Plan hand-off and conductor",
+         relevance: "the join's stages", implies: "the critic is one stage before the join, conduct or not"}
+  - id: criticStart
+    kind: service
+    status: added
+    group: "A step's critic"
+    title: "criticStart: the critic's spawn and brief"
+    summary: "The step's title, done when, files, the changed files' diff (48 KiB) and the checklist; never the report. A spawned session with no Step, counted in kidsRunning."
+    source:
+      - {file: internal/harness/critic.go, symbol: criticStart}
+      - {file: internal/harness/critic.go, symbol: criticBrief}
+      - {file: internal/harness/critic.go, symbol: criticChecklist}
+    artifacts:
+      - {type: doc, target: "docs/plan-format.md#review-by-a-critic", title: "docs/plan-format.md: Review by a critic",
+         relevance: "the field and what the critic gets", implies: "the critic judges the change, not the author's conclusion"}
+  - id: criticVerdict
+    kind: service
+    status: added
+    group: "A step's critic"
+    title: "criticReported, criticDone: the verdict"
+    summary: "Taken in PeerMessageAs. pass: stepJoin with the line. findings: the child is sent them (rounds 1, 2); round 3 goes to the parent. No verdict: to the parent with the critic's words."
+    source:
+      - {file: internal/harness/critic.go, symbol: criticReported}
+      - {file: internal/harness/critic.go, symbol: criticDone}
+      - {file: internal/harness/inbox.go, text: "h.criticReported(fromID, text)"}
+    artifacts:
+      - {type: doc, target: "docs/sessions.md#a-steps-critic", title: "docs/sessions.md: A step's critic",
+         relevance: "two reopens, then the parent", implies: "matches conduct's reopen limit"}
+  - id: criticField
+    kind: store
+    status: added
+    group: "A step's critic"
+    title: "review: and critic: on the step"
+    summary: "review: critic is the planner's; critic: is dun's verdict line, carried by the plan listing (OpenPlanStep.Critic)."
+    source:
+      - {file: internal/planfile/review.go, symbol: Reviewed}
+      - {file: internal/plansvc/listed.go, text: "st.Critic = planfile.Critic(n)"}
+    artifacts:
+      - {type: decision, target: "docs/decisions.md#a-complete-ask-and-a-steps-critic-carl-2026-12-29", title: "A complete ask and a step's critic",
+         relevance: "the verdict is a field of the plan", implies: "no new store; the desk reads it from the listing it has"}
+  - id: deskRow
+    kind: component
+    status: changed
+    group: "Desk"
+    title: "The step's row in a session's tree"
+    summary: "A line under the title, as a retarget's note: critic: pass (round 1)."
+    source:
+      - {file: desk/src/nav/TreeRows.tsx, text: "{it.critic && <div className=\"navTreeNote\">{it.critic}</div>}"}
+      - {file: desk/src/nav/asktree.ts, text: "it.critic = \"critic: \" + st.critic"}
+    artifacts:
+      - {type: doc, target: "docs/product.md#tenets", title: "Less is more on screen",
+         relevance: "one plain line, no chip", implies: "the verdict is text under the title"}
+
+edges:
+  - {from: turn, to: completeAsk, kind: calls, status: added}
+  - {from: completeAsk, to: rewriteOnce, kind: calls, status: added}
+  - {from: completeAsk, to: askNode, kind: calls, status: added}
+  - from: askNode
+    to: dund
+    kind: calls
+    status: current
+    wire:
+      - {file: cmd/dun/planask.go, text: "Op: \"plan_ask\""}
+  - from: dund
+    to: planAnswered
+    kind: calls
+    status: current
+    wire:
+      - {file: internal/plansvc/asks.go, text: "ID: \"plan-answer\""}
+  - {from: planAnswered, to: completeAsk, kind: calls, status: added}
+  - {from: briefGaps, to: rewriteOnce, kind: calls, status: added}
+  - {from: stepDone, to: criticStart, kind: calls, status: added}
+  - from: criticStart
+    to: dund
+    kind: calls
+    status: added
+    wire:
+      - {file: internal/harness/critic.go, text: "link.SpawnOwner(context.Background(), PlanSpawnRequest{"}
+  - from: dund
+    to: criticVerdict
+    kind: calls
+    status: added
+    wire:
+      - {file: internal/dund/briefchild.go, text: "text: settleText(name, reply)"}
+  - {from: criticVerdict, to: stepDone, kind: calls, status: added}
+  - {from: criticVerdict, to: criticField, kind: uses, status: added}
+  - {from: deskRow, to: criticField, kind: reads, status: added}

@@ -101,7 +101,16 @@ type controlState struct {
 	closeRounds int
 	joining     int
 	finished    bool
-	tickAgain   bool
+	// briefRefused is the hash of the last brief the completeness check
+	// refused (completeask.go briefGaps): the same brief again spawns.
+	briefRefused string
+	// rewriteMu makes the ask-rewrite record's read and write one step
+	// (completeask.go): the turn and the plan-answer control race.
+	rewriteMu sync.Mutex
+	// critics are the critics reviewing a step's change, by the critic's
+	// session id (critic.go).
+	critics   map[string]*criticRun
+	tickAgain bool
 	// planLoops are the plan loops bound to a step, and loopEnd how a
 	// bound loop ends (loopfire.go): a loop's plan action binds its step
 	// (BindPlanLoop, from dund's LoopFire), and the join's conformance

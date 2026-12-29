@@ -38,6 +38,8 @@ export interface TreeItem {
   folder?: string;
   /** An ask's tree: a running step's clock (box.ts), its time against its box at its right. */
   box?: { started?: string; boxAt?: string };
+  /** An ask's tree: a step for review's critic verdict, a line under its title ("critic: pass (round 1)"). */
+  critic?: string;
   /** An ask's tree: more words for its tip and label: how a closed step ended, why, what it wrote. */
   about?: string[];
   /** When it last changed (ms), as far as the desk knows: a chat's record's update, a step's runner's, else its start. Orders a fold's items (splitTree). */

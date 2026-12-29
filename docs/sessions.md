@@ -1842,6 +1842,80 @@ Phase 2 (not built): `worktree` and `copy` isolation per dispatch (the
 hook: `stepDispatch.iso`, `conductSpawnMode`, `joinMerge`), so overlapping
 steps can run at once too; a merge conflict handed back as a reopen.
 
+### A step's critic
+
+(Carl 2026-12-29, docs/product.md F21; `internal/harness/critic.go`; the
+field: docs/plan-format.md "Review by a critic".) A step with `review:
+critic` adds one stage before the join: at its child's report, after
+`checkBeforeDone` passed, `criticStart` holds the report and spawns a
+critic (`PlanSpawnRequest` with no Step). The critic is in `kidsRunning`
+until it answers, so it takes a slot of `agents.max` and keeps
+`ChildrenRunning` up. Its settle message (`<critic> finished: …`) is taken
+in `PeerMessageAs` by `criticReported`; the model does not read it as a
+message. Its verdict, `criticDone`:
+
+- pass, or no verdict: `stepJoin`, the report's rest (stats, the saved
+  report, `crossWrite`, the join under conduct, the notice), with the
+  verdict line;
+- findings, rounds 1 and 2: the child is sent them by the one message
+  verb (`criticBack`) and marked working; its next report goes through
+  the check and a new critic;
+- findings, round 3: `stepJoin` with the findings and "Decide: close the
+  step, send it back, or drop it".
+
+Each verdict is written on the step as `critic:` (dun's), which the
+listing carries (`OpenPlanStep.Critic`) and the desk's step row shows
+under the title. A verdict that comes after the step moved on (closed,
+dropped, a new child) is dropped, with an aside. A critic that never
+answers holds its slot, as a child that never reports does.
+
+## A complete ask
+
+(Carl 2026-12-29, docs/product.md F22; `internal/harness/completeask.go`;
+docs/notes/complete-ask-and-critic.md.) One side call, kind `complete`,
+on the session's side runner (`sideRunner`: `side_calls.complete`'s tier,
+medium by default, else the session's model): `rewriteOnce`, the one rewrite call /rephrase uses too,
+with `completeInstruction` and the workspace's flows (`docs/product.md`'s
+`| F2 | … |` rows, when it has them). Its reply is `COMPLETE`, or
+`MISSING: <parts>` and the rewrite under Goal, Flow, Constraints, Done
+when, Out of scope, Ruled out, Open questions. A failed call or a reply in
+neither form passes the words through. Off: nudge `complete-ask`
+(`DUN_COMPLETE_ASK=0`).
+
+- **The person's first ask** (cmd/dun `turn` calls `CompleteAsk` before
+  the turn): a root session (dund's row has no spawner), interactive, not
+  a step's child, a discussion or an owner, with dund to keep the ask, no
+  plan steps and no person message yet, more than 2 words and no slash.
+  COMPLETE: the turn runs on their words. MISSING: no model turn. dun
+  writes the rewrite and their words to `<plan dir>/ask-rewrite.md`, sets
+  the plan's goal to the rewrite's Goal, and asks with the main agent's own
+  ask node (`askNode`): "Start work on this brief?", options `accept`,
+  `edit`, `use my words`, `why:` the missing parts, `see:` the file. The
+  desk shows it as any ask card.
+- **The answer** closes the node (a call node: `AnswerCommands`), and
+  `PlanAnswered` records the brief (`askRewriteAnswered`): accept, the
+  rewrite (with their note, if any); edit with text, or an answer in their
+  own words, that text; edit with none, the rewrite and "ask them what to
+  change"; use my words or a reject, their words. The wake's turn runs on
+  the brief in place of the wake's words. The record is `<plan
+  dir>/ask-rewrite.json` (asked, accepted, started), so a restarted engine
+  goes on; once started, no message is checked again.
+- **A message while it waits** drops the ask's step ("the person wrote
+  again instead of answering") and the turn runs on their first words and
+  the new message.
+- **A brief to a child** (`agent run --brief`): `briefGaps` runs the call
+  before the spawn. MISSING refuses it: `agent run --brief: the brief is
+  missing: done-when, files. …`, to the parent, never the person. The same
+  brief sent again spawns (the hash of the last refused brief). A step's
+  child gets no call: its brief is built from a validated step, whose title
+  and done when are required.
+- **Cost:** one side call per first ask and per new brief; none per step,
+  per later message, or per brief sent again. The added latency is the
+  side model's one round-trip plus dun's own work: on a canned runner (no
+  network; load 25 on a 24-thread box) 11 ms for a COMPLETE ask, 92 ms for
+  a MISSING one (the plan edits, two files, the ask to dund)
+  (docs/notes/complete-ask-and-critic.md "Latency").
+
 ## Spawned plan owners
 
 (Carl 2026-12-16, aw4 i_1ma0rwrba00jpkcfb2j31h: many plans, each owned by

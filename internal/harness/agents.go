@@ -60,6 +60,11 @@ func (h *Harness) agentRunBrief(briefText string, d stepDispatch) (string, error
 	if err != nil {
 		return "", err
 	}
+	// The same completeness check as the person's ask (completeask.go), by
+	// this engine before the spawn: its gaps go back to the parent.
+	if gaps := h.briefGaps(ctx, briefText); len(gaps) > 0 {
+		return "", fmt.Errorf("agent run --brief: the brief is missing: %s. Add them and run it again; the same brief sent again starts the child as it is", strings.Join(gaps, ", "))
+	}
 	req := PlanSpawnRequest{Brief: strings.TrimSpace(briefText) + rulesNoticeIn(h.Workspace()), Folder: h.Workspace(),
 		Sandbox: d.sandbox, Model: model, Provider: provider, Effort: strings.TrimSpace(d.effort), Skills: skills}
 	// Its cost budget is --budget's, else none of its own (not plans.budget,

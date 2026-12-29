@@ -122,6 +122,7 @@ const (
 	nudgeProbe        = "probe-handoff"
 	nudgeJustDoIt     = "just-do-it"
 	nudgeTrack        = "offer-track"
+	nudgeCompleteAsk  = "complete-ask"
 )
 
 // envCount is ParseEnv for a whole number ≥ 0.
@@ -266,6 +267,10 @@ var Nudges = []NudgeDef{
 				return 0, ""
 			},
 			Desc: "sub-agents at once (more than 1 needs an isolation other than shared)"}}},
+	{Name: nudgeCompleteAsk, Where: "completeask.go", OffEnv: "DUN_COMPLETE_ASK",
+		Desc: "the person's first ask, when it lacks a part (goal, done when, …), is rewritten and asked of them first: accept, edit, use my words; " +
+			"a brief to a sub-agent that lacks one is refused with the parts (missing: done-when, files)",
+		Trigger: "a root session's first person message; dunctl agent run --brief"},
 	{Name: nudgeAgents, Where: "agentlimits.go", Limit: true,
 		Desc:    "agents.max: N running (limit M): a step's child waits in dund's queue, an artifact chat is refused; at budget a spawn is refused",
 		Trigger: "a sub-agent spawn (dunctl agent run, the conductor)",

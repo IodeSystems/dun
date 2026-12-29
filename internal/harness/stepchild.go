@@ -53,7 +53,9 @@ type stepKid struct {
 	// told are the files its brief listed with their hash
 	// (step+notes+files): reading one still at that hash is a reread.
 	told map[string]string
-	at   time.Time
+	// reviews is how many critics this child's reports have had (critic.go).
+	reviews int
+	at      time.Time
 }
 
 // ownerChild is the spawned child an owner line names ("child <id>", an
@@ -81,12 +83,13 @@ func (h *Harness) kidOn(id string) *stepKid {
 	return r.control.steps[id]
 }
 
-// kidsRunning is how many step children have not reported.
+// kidsRunning is how many step children have not reported, and critics
+// that have not answered.
 func (h *Harness) kidsRunning() int {
 	r := h
 	r.control.mu.Lock()
 	defer r.control.mu.Unlock()
-	n := 0
+	n := len(r.control.critics) // a critic is a child too (critic.go)
 	for _, k := range r.control.steps {
 		if k.running {
 			n++
@@ -362,9 +365,9 @@ func (h *Harness) StepReported(from, fromName string, rep proto.StepReport) {
 	}
 }
 
-// stepDone is a step's child's report: checked, recorded, saved, crossed
-// with the other running steps, joined under conduct, then told to the
-// model. control.joining was raised for it.
+// stepDone is a step's child's report: checked, reviewed by a critic for
+// a step with review: critic (critic.go), then stepJoin. control.joining
+// was raised for it.
 func (r *Harness) stepDone(step string, k *stepKid, rep proto.StepReport) {
 	done := func() {
 		r.control.mu.Lock()
@@ -410,6 +413,30 @@ func (r *Harness) stepDone(step string, k *stepKid, rep proto.StepReport) {
 	for _, f := range sr.FilesChanged {
 		add(f)
 	}
+	// A step for review: a critic reads the change before the join
+	// (critic.go); its verdict resumes the report.
+	verdict := ""
+	if extra == "" && !run.Asked {
+		var held bool
+		if held, verdict = r.criticStart(step, k, rep, reply, changed, pre); held {
+			done()
+			return
+		}
+	}
+	r.stepJoin(step, k, rep, reply, changed, pre, verdict)
+	done()
+}
+
+// stepJoin is the rest of a step's report once checked (and reviewed):
+// recorded, saved, crossed with the other running steps, joined under
+// conduct, then told to the model. verdict is the critic's line ("" no
+// critic). The caller holds control.joining raised for it.
+func (r *Harness) stepJoin(step string, k *stepKid, rep proto.StepReport, reply string, changed []string, pre *doneCheck, verdict string) {
+	run := rep.Run
+	if run == nil {
+		run = &proto.StepRun{}
+	}
+	sr, _ := parseStructured(reply)
 	// A file its brief listed, read while still at that hash, needed no
 	// reread (step+notes+files): counted against the hash now.
 	rereads := run.Rereads
@@ -454,6 +481,9 @@ func (r *Harness) stepDone(step string, k *stepKid, rep proto.StepReport) {
 		Who: StepWho{Model: snap.Model, Provider: snap.Provider, Tier: snap.Tier, Effort: snap.Effort}, Cost: cost,
 		FilesChanged: changed, Deviations: snap.Deviations})
 	body := r.stepReportBody(step, k, reply, path)
+	if verdict != "" {
+		body += "\n" + verdict
+	}
 	r.control.mu.Lock()
 	k.passed = pre != nil && pre.Problem == ""
 	r.control.mu.Unlock()
@@ -462,7 +492,6 @@ func (r *Harness) stepDone(step string, k *stepKid, rep proto.StepReport) {
 			body += "\ndeviations: " + strings.Join(snap.Deviations, "; ")
 		}
 		r.notifyEnded(body + stepReportTail(step, k))
-		done()
 		return
 	}
 	jc := &joinCtx{r: r, step: step, node: node, run: &snap, report: reply, cross: cross, pre: pre}
@@ -473,7 +502,6 @@ func (r *Harness) stepDone(step string, k *stepKid, rep proto.StepReport) {
 		r.control.mu.Unlock()
 	}
 	r.notifyEnded(body + jc.notice())
-	done()
 	r.settlePlan()
 }
 

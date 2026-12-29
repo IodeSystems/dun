@@ -256,6 +256,9 @@ func playCall(req chatRequest) (reply, call, args string) {
 		if n, ok := sessionName(lastUser(req)); ok { // dun's naming side call (stub.go)
 			return n, "", ""
 		}
+		if completeCheck(lastUser(req)) { // dun's completeness check (stub.go)
+			return "COMPLETE", "", ""
+		}
 		return "A short answer.", "", ""
 	}
 	req = dropMCPNotice(req)

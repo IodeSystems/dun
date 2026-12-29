@@ -46,7 +46,7 @@ function recs(state = "working"): Rec[] {
       "/w/api",
       [
         { id: "1", title: "Read the sign-in code", status: "done", owner: "child 1", files: ["notes.md"] },
-        { id: "2", title: "Fix the password check", status: "doing", started: "2026-12-21T11:48:00Z", box_at: "2026-12-21T12:08:00Z" },
+        { id: "2", title: "Fix the password check", status: "doing", started: "2026-12-21T11:48:00Z", box_at: "2026-12-21T12:08:00Z", critic: "1 finding, sent back (round 1)" },
         { id: "3", title: "Update the sign-in docs", status: "doing" },
         { id: "4", title: "Post to the team", status: "dropped", reason: "not needed" },
       ],
@@ -94,6 +94,12 @@ describe("askTree", () => {
     expect(t[0].about).toEqual(["wrote notes.md"]);
     expect(t[3].about).toEqual(["Withdrawn by its discussion: drop this", "not needed"]);
     expect(t[1].box).toEqual({ started: "2026-12-21T11:48:00Z", boxAt: "2026-12-21T12:08:00Z" });
+  });
+
+  it("carries a step for review's critic verdict as its line (docs/product.md F21)", () => {
+    const t = askTree(s1, byChat);
+    expect(t[1].critic).toBe("critic: 1 finding, sent back (round 1)");
+    expect(t[0].critic).toBeUndefined();
   });
 
   it("hangs a sub-agent named for a step (by its title) under that step, not again after the steps", () => {

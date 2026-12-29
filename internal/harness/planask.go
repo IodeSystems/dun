@@ -70,6 +70,7 @@ func (h *Harness) PlanAnswered(c proto.PlanAnswerCtl) (string, error) {
 		return "", fmt.Errorf("plan-answer: %w", err)
 	}
 	h.settlePlan()
+	h.askRewriteAnswered(id, line)         // the rewrite of the person's ask: the brief work starts on (completeask.go)
 	h.endDiscussions(id, answeredWords(c)) // its discussion reports and ends (discuss.go)
 	if unblocked {
 		return "plan-answer: step " + id + " answered and unblocked", nil

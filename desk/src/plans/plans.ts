@@ -78,6 +78,8 @@ export interface PlanStep {
   /** A running step's clock, the host's (docs/product.md "Every task is time-boxed"): when it started and when its time box ends, RFC3339. */
   started?: string;
   boxAt?: string;
+  /** A step for review's latest critic verdict (docs/plan-format.md "review"): "pass (round 1)", "2 findings, sent back (round 1)". */
+  critic?: string;
 }
 
 /** A step's need on another plan's step: that plan's session (a plan row's session on the same host), its step, their titles, and "waiting", "met" or "lost". */
@@ -460,7 +462,7 @@ function toSession(r: any): PlanSession | undefined {
 function toStep(r: any): PlanStep | undefined {
   if (!r || typeof r !== "object" || !str(r.id)) return undefined;
   const s: PlanStep = { id: r.id, title: str(r.title) ?? "", status: STATUSES.includes(r.status) ? r.status : "todo", needs: strs(r.needs), files: strs(r.files) };
-  for (const k of ["blockedBy", "readyWhen", "reason", "owner", "doneWhen", "body", "result", "started", "boxAt"] as const) if (str(r[k])) s[k] = r[k];
+  for (const k of ["blockedBy", "readyWhen", "reason", "owner", "doneWhen", "body", "result", "started", "boxAt", "critic"] as const) if (str(r[k])) s[k] = r[k];
   if (KINDS.includes(r.ask)) s.ask = r.ask;
   const xs = (Array.isArray(r.xneeds) ? r.xneeds : [])
     .filter((x: any) => x && str(x.plan) && str(x.step))

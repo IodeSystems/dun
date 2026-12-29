@@ -1434,6 +1434,15 @@ func turn(ctx context.Context, h *harness.Harness, em *emitter, task string, img
 		}
 		return endTurn(ctx, tctx, h, em, res, err)
 	}
+	// A complete ask (harness completeask.go, docs/product.md F22): the
+	// person's first ask that lacks a part is rewritten and asked of them
+	// first, and no model turn runs; their answer's wake runs on the brief.
+	var held bool
+	if task, held = h.CompleteAsk(tctx, task); held {
+		h.Gate().End()
+		em.emit(&proto.Done{})
+		return true
+	}
 	if enginecmd.RephraseOn {
 		// Rephrase BEFORE Ask: the store publishes the message it is passed, so
 		// the rephrased text is what the session records and the model acts on.

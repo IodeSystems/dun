@@ -85,6 +85,7 @@ export function askTree(a: Ask, asks: ReadonlyMap<string, Ask> = new Map()): Tre
       if (s.mark === "you") it.move = "you";
       else if (s.mark === "other") it.move = "someone";
       if (st.status === "doing" && st.boxAt) it.box = { started: st.started, boxAt: st.boxAt };
+      if (st.critic) it.critic = "critic: " + st.critic;
       const about = aboutStep(s);
       if (about.length) it.about = about;
       // Who runs it: its runner, else the sub-agent named for it (stepsOf finds one by its title).

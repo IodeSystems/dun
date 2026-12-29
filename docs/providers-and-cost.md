@@ -153,7 +153,7 @@ legacy, written as a decimal on save; `sessions.md`):
 - Flags `--tier-low`/`--tier-medium`/`--tier-high` (`[provider/]model`) and
   `--default-tier`; env `DUN_TIER_LOW`… and `DUN_DEFAULT_TIER`.
 - `side_calls` maps a side call (suggest, fold, remember, rescue,
-  plan_summary, journal, commit, rephrase, rules, learn, repaint, until,
+  plan_summary, journal, commit, rephrase, rules, learn, repaint, until, complete,
   review, transcripts) to a tier or `session`. The defaults keep the calls sized from the
   session's window (suggest, remember) and `/session-review`'s (review) on
   the session's model; fold and
@@ -164,7 +164,9 @@ legacy, written as a decimal on save; `sessions.md`):
   on the session's model, logged. A tier call refused before it replies is
   asked once more on the session's model. Spend from a side call on a tier
   is filed under the role `model`, as a child's is. `learn` (skill
-  extraction, `sessions.md` "Skill extraction") defaults to low. Each side
+  extraction, `sessions.md` "Skill extraction") defaults to low; `complete`
+  (the completeness check of an ask or a brief, `sessions.md` "A complete
+  ask") to medium. Each side
   call's row in the usage event carries the cost the endpoint reported
   (`cost`, `cur`, `cost_calls`).
 - `/model` shows each tier as config.json has it (the rows) and the tiers
@@ -207,7 +209,7 @@ Code: `internal/harness/spend.go`, `ledger.go`. Source: agentkit reads what a ga
 
 - `SpendMeter.Note` is attached to the main client **and every client the
   per-model cache builds**, so the session total covers turn rounds, side calls
-  that borrow the session's runner (suggest, rephrase, commit, rescue, memory
+  that borrow the session's runner (suggest, rephrase, complete, commit, rescue, memory
   fork) and sub-agents, on whatever model. A runner that is not an
   `*llm.Client` is not seen. "Last turn" means since the previous turn ended.
 - **"Not reported" is never $0.** A provider that says nothing about money must

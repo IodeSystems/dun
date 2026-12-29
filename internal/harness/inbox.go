@@ -117,6 +117,9 @@ func (h *Harness) PeerMessage(fromID, fromName, text string, wake bool) {
 // person's own message does: its turn is not an automatic one
 // (autoturn.go).
 func (h *Harness) PeerMessageAs(fromID, fromName, text string, wake, human bool) {
+	if h.criticReported(fromID, text) { // a step's critic's verdict (critic.go)
+		return
+	}
 	tell := func() {
 		who, then := h.senderWho(context.Background(), fromID, fromName)
 		h.tell(msgNotice(who, fromID, text, then).Text(), wake, human && wake)

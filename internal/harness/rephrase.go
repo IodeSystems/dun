@@ -91,11 +91,25 @@ func (h *Harness) Rephrase(ctx context.Context, task string) (string, error) {
 		return task, nil
 	}
 
-	start := time.Now()
-	ch, err := h.sideRunner("rephrase", untee(h.Session.Runner)).ChatStream(ctx,
-		[]llm.Message{{Role: "user", Content: func() string { p, _ := RephrasePrompt(); return p }() + task}}, nil, nil)
-	if err != nil {
+	p, _ := RephrasePrompt()
+	out, ok := h.rewriteOnce(ctx, "rephrase", p+task)
+	if !ok || out == "" || out == trimmed {
 		return task, nil
+	}
+	return out, nil
+}
+
+// rewriteOnce is the one rewrite side call (rephrase, and the
+// completeness check, completeask.go): prompt as the one user message, no
+// tools, no history, on the session's side runner (tiers' side, else the
+// session's model), measured as kind. ok false on any failure: the caller
+// goes on with the words it had.
+func (h *Harness) rewriteOnce(ctx context.Context, kind, prompt string) (string, bool) {
+	start := time.Now()
+	ch, err := h.sideRunner(kind, untee(h.Session.Runner)).ChatStream(ctx,
+		[]llm.Message{{Role: "user", Content: prompt}}, nil, nil)
+	if err != nil {
+		return "", false
 	}
 	var b strings.Builder
 	var usage *llm.Usage
@@ -104,18 +118,14 @@ func (h *Harness) Rephrase(ctx context.Context, task string) (string, error) {
 	// the call as costing nothing.
 	for c := range ch {
 		if c.Error != "" {
-			h.noteSideCall("rephrase", start, nil)
-			return task, nil
+			h.noteSideCall(kind, start, nil)
+			return "", false
 		}
 		b.WriteString(c.Content)
 		if c.Usage != nil {
 			usage = c.Usage
 		}
 	}
-	h.noteSideCall("rephrase", start, usage)
-	out := strings.TrimSpace(b.String())
-	if out == "" || strings.TrimSpace(out) == trimmed {
-		return task, nil
-	}
-	return out, nil
+	h.noteSideCall(kind, start, usage)
+	return strings.TrimSpace(b.String()), true
 }
