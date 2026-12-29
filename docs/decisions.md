@@ -14914,3 +14914,27 @@ name as v0.26.0, and nothing was installed, for good.
 - **For increment 4:** the replay floor reads the build tag when the
   artifact is this build, and promotion republishes beta-channel in the
   same step (docs/notes/build-once-promote.md "Promotion").
+
+## Watch and deadline: step fields, dund's own ask, a control for the switch (Carl 2026-12-29)
+
+F23: "watches that check, status on things, and escalate or alternate on
+deadlines". docs/notes/watch-and-deadline.md.
+
+- **Step fields, not a record kind.** `deadline:`, `warn:`, `on
+  deadline:`, `fallback:` beside `watch:`. The step is the ask's edge into
+  the plan, the plan file the store, `.runs/<key>/state.json` the clock.
+  A record kind would bring a store, owner rules and a desk view of its
+  own.
+- **One engine.** A deadline is an entry of Live's trigger engine with no
+  gate. No new timer, no new loop.
+- **The status line is dun's.** Written at each run, no model turn;
+  listed on the ask, not kept on it.
+- **Escalate is dund's own ask,** like the budget ask: the existing card,
+  the one ask store, its answer applied by dund (switch, more time) or
+  told to the owner (drop, go back). Not owner first: the deadline is the
+  person's line.
+- **Alternate is a plan edit by the engine** (control `plan-deadline`),
+  never queue code: the queue reads the switch as any edit.
+- **Known gaps.** The gateway's Live has neither hook (the owner is woken
+  to do it); an ask with no step has no deadline; a watch is not fed by
+  events.

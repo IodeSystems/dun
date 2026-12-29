@@ -20,7 +20,7 @@ import { resetFolds } from "../nav/fold";
 import { resetPlansForTest, setPlansForTest } from "../plans/plans";
 import { applyNotes, newSession } from "../session";
 
-import { bySession, dotOf, inChat, inView, journalDays, marks, matches, metaOf, openCount, resetYoursForTest, setYoursForTest, toYourAsk, yoursNow } from "./yourasks";
+import { bySession, dotOf, inChat, inView, journalDays, leftOf, marks, matches, metaOf, openCount, resetYoursForTest, setYoursForTest, toYourAsk, yoursNow } from "./yourasks";
 
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -71,6 +71,17 @@ describe("the list's model", () => {
     expect(metaOf(all[1], NOW, all)).toBe("request · working · 2 steps, sub-agent 3 · merged, not yet deployed · from the question above · done when: merged to dev and deployed on prod");
     expect(metaOf(all[3], NOW, all)).toBe("request · waiting on you · step 3 asks: which format · done when: merged to dev");
     expect(metaOf(toYourAsk("hz", row("x", { kind: "request", state: "done", done_when: "merged" }))!, NOW, all)).toBe("request · done · check it");
+  });
+  it("shows its step's watch status line and the time left to its deadline, while it is open (F23)", () => {
+    const watched = toYourAsk("hz", row("w", { kind: "request", state: "working", steps: ["3"], watch: "running: build 41", deadline: "2026-12-18T17:16:00Z", done_when: "green" }))!;
+    expect(metaOf(watched, NOW)).toBe("request · working · step 3 · running: build 41 · 2h 10m left · done when: green");
+    const passed = toYourAsk("hz", row("p", { kind: "request", state: "working", steps: ["3"], deadline: "2026-12-18T15:00:00Z", deadline_did: "escalated", done_when: "green" }))!;
+    expect(metaOf(passed, NOW)).toBe("request · working · step 3 · deadline passed · escalated · done when: green");
+    const done = toYourAsk("hz", row("d", { kind: "request", state: "done", watch: "green", deadline: "2026-12-18T17:16:00Z", done_when: "green" }))!;
+    expect(metaOf(done, NOW)).toBe("request · done · check it");
+    expect(leftOf("2026-12-18T15:26:00Z", "", NOW)).toBe("due in 20m");
+    expect(leftOf("2026-12-21T15:06:00Z", "", NOW)).toBe("3 days left");
+    expect(leftOf("", "", NOW)).toBe("");
   });
   it("groups by session, the latest session first, each session's items in the order asked", () => {
     const g = bySession(inView(items(), "open"));

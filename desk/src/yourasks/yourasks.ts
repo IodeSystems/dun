@@ -72,6 +72,11 @@ export interface YourAsk {
   created: string;
   archived?: string;
   waiting: string;
+  /** Its first step's watch status line, as dun last wrote it ("" none). */
+  watch: string;
+  /** Its steps' earliest open deadline (an ISO time, "" none), and what ran at it ("" not yet). */
+  deadline: string;
+  deadlineDid: string;
   /** Its discussion's suggested change, until the person applies or dismisses it (each "" unchanged). */
   suggestion?: YSuggestion;
   /** Why its session was not told of the person's last confirmation or correction (gone), "" it was. */
@@ -120,6 +125,9 @@ export function toYourAsk(host: string, r: any): YourAsk | undefined {
     created: str(r.created),
     archived: str(r.archived) || undefined,
     waiting: str(r.waiting),
+    watch: str(r.watch),
+    deadline: str(r.deadline),
+    deadlineDid: str(r.deadline_did),
     suggestion: r.suggestion && typeof r.suggestion === "object" ? { words: str(r.suggestion.words), resolution: str(r.suggestion.resolution), doneWhen: str(r.suggestion.done_when), why: str(r.suggestion.why), agent: str(r.suggestion.agent) } : undefined,
     untold: str(r.untold),
     open: { agent: str(r.open?.agent), sessionId: str(r.open?.sessionId) || str(r.session), cwd: str(r.open?.cwd) || str(r.workspace) },
@@ -181,7 +189,19 @@ export function workOn(it: Pick<YourAsk, "steps" | "agents">): string {
 /** Whether its done when is met, as the agent showed it: a question answered, a request done (with its evidence). */
 export const met = (it: Pick<YourAsk, "state">) => it.state === "answered" || it.state === "done" || it.state === "accepted";
 
-/** The row's meta line: kind · state, what is on it, and the done when while it is not met. */
+/** The time left to a deadline: "2h left", "due in 20m", "deadline passed · escalated"; "" none. */
+export function leftOf(deadline: string, did: string, now: number): string {
+  const ms = Date.parse(deadline) - now;
+  if (!deadline || !Number.isFinite(ms)) return "";
+  if (ms <= 0) return did ? "deadline passed · " + did : "deadline passed";
+  const m = Math.ceil(ms / 60000);
+  if (m < 60) return `due in ${m}m`;
+  const h = Math.floor(m / 60);
+  if (h < 48) return m % 60 && h < 10 ? `${h}h ${m % 60}m left` : `${h}h left`;
+  return `${Math.round(h / 24)} days left`;
+}
+
+/** The row's meta line: kind · state, what is on it, its watch's status and the time left, and the done when while it is not met. */
 export function metaOf(it: YourAsk, now: number, items: YourAsk[] = []): string {
   if (it.archived) return `${it.kind} · ${endOf(it).word} ${ago(it.archived, now)}`; // a row acted on, kept in the Open list
   const parts: string[] = [it.kind];
@@ -193,6 +213,11 @@ export function metaOf(it: YourAsk, now: number, items: YourAsk[] = []): string 
     const w = workOn(it);
     if (w) parts.push(w);
     if (it.progress) parts.push(it.progress);
+  }
+  if (!met(it)) {
+    if (it.watch) parts.push(it.watch);
+    const left = leftOf(it.deadline, it.deadlineDid, now);
+    if (left) parts.push(left);
   }
   if (it.from) {
     const f = items.find((x) => x.host === it.host && x.id === it.from);

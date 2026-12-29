@@ -79,7 +79,8 @@ step+notes context modes.>
 | `propose` | dun's | the step is a proposal (below, "Proposals"): its artifacts, `link <url> <version>` or `text [name]` items apart by `;`, each text a fenced block of the body in order. With `use` and `why`. Written by `dunctl propose` only: a file edit that makes, changes, closes or answers a proposal's step is refused |
 | `kind` | no, with `ask` | `clarify`: the ask is an ambiguity in what was asked (below, "Clarify"). With `readings`, `recommend` and `decides` |
 | `skills` | no | comma list of skill names (`dunctl skill ls`): a sub-agent on the step starts wearing them, their text in its instructions for the run (`dunctl plan go`, conduct, `dunctl agent run --step N`, as `--skill`); one that is unknown, off or the user's own is warned of, and a dispatch of the step is refused. Ignored when the main agent works it |
-| `watch` | no | a command whose output changes when what it watches does; with `every` (an interval, `10m` by default, at least `10s`) and `on change` (what to do then: the owner is woken with it and the new output). Below, "Watches and artifacts" |
+| `watch` | no | a command whose output changes when what it watches does; with `every` (an interval, `10m` by default, at least `10s`) and `on change` (what to do then: the owner is woken with it and the new output). Its first output line is the step's status line. Below, "Watches and artifacts" |
+| `deadline` | no | when the step must be done: a time (`2026-12-30 17:00`, local; RFC3339 reads too) or a duration from when dun first saw the field (`4h`). With `warn` (a duration before it: the owner is woken), `on deadline` (`tell`, the default; `escalate`; `alternate`; a comma list) and `fallback` (the step `alternate` opens, `[!]` or `[-]` until then). Also written `on_deadline`. Below, "Deadlines" |
 | `review` | no | `critic`, the one value: once the step's child reports and done when's check passed, a critic reads the change before the report reaches the parent (below, "Review by a critic") |
 | `critic` | dun's | the latest critic verdict line (`pass (round 1)`, `2 findings, sent back (round 1)`), which the desk's step row shows. A model's edit of it is not refused; dun writes it again at the next verdict |
 | `artifact` | no | a file in the session directory the step keeps: with `render` (a command whose output is the file) and `on` (`plan change`, `every <interval>`, `watch`, a comma list; `plan change` by default) it is scripted, else raw. Below |
@@ -141,6 +142,35 @@ artifact: build.md · render: ./scripts/build-status.sh · on: watch, every 1h
   order of the lines.
 - **dun's own**: `plan.mmd`, the plan as a mermaid flowchart, is kept in
   every session directory with no field (below).
+
+## Deadlines
+
+A deadline is a step's, beside its watch (docs/notes/watch-and-deadline.md;
+`internal/planfile/deadline.go`; the host's part is plansvc's
+`deadline.go`).
+
+```
+## 3 [>] Wait for the release build
+watch: gh run list --workflow release --limit 1 · every: 5m
+deadline: 2026-12-30 17:00 · warn: 30m
+on deadline: escalate, alternate · fallback: 4
+
+## 4 [!] Build it by hand
+blocked by: step 3 · reason: the fallback if step 3 misses its deadline
+```
+
+- `warn:` wakes the owner once, with the status and the time left.
+- At the deadline, unasked: `tell` wakes the owner with the status;
+  `escalate` is dund's ask for the person on the step (the status, the
+  choices, a recommendation: switch to a named fallback, else give it 1h
+  more); `alternate` drops the step (its reason says why), opens the
+  fallback `[ ]` and moves what needed the step onto it. Both: the switch,
+  then the ask, which says so.
+- A step done or dropped first has no deadline: nothing runs. A changed
+  deadline is a new one.
+- Refused: a deadline on the plan's own line; `alternate` with no
+  `fallback`; a fallback that is this step, is not in the plan, is done, or
+  is `[ ]`/`[>]` while this step is open (it would start on its own).
 
 **A watch follows the outcome** (docs/decisions.md "A watch follows the
 outcome"). The step names what is wanted; its `watch:` is only the current

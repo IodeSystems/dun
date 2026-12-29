@@ -350,7 +350,8 @@ type PlanView struct {
 }
 
 // StillOpen is whether ask r still waits, its session's plan as v: its
-// session known; a budget ask while its plan is paused for it; one that
+// session known; a budget ask while its plan is paused for it; a
+// deadline's while its step is open; one that
 // waits on a session (To) while its step is open; any other while its
 // step is blocked.
 func StillOpen(r Rec, v PlanView) bool {
@@ -367,6 +368,11 @@ func StillOpen(r Rec, v PlanView) bool {
 		return false
 	}
 	n := v.Graph.Get(r.Step)
+	if r.Deadline {
+		// dund's ask at a step's deadline: it lives while the step is
+		// open; a step met (or switched) since closes it.
+		return n != nil && n.Status != taskgraph.Done && n.Status != taskgraph.Dropped
+	}
 	if n != nil && planfile.DecidedDoneWhen(n.DoneWhen) && n.Status != taskgraph.Done && n.Status != taskgraph.Dropped && !Answered(n) {
 		// An ask-root's ask (DelegatedPlan makes its root `## 1 [ ]`):
 		// the root is not blocked while the owner waits, but the ask

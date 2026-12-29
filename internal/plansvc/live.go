@@ -80,6 +80,12 @@ type LiveHost struct {
 	// Now is the clock a watch's retarget is stamped by (retarget.go;
 	// nil: time.Now).
 	Now func() time.Time
+	// Escalate keeps a deadline's ask for the person (DeadlineAsk; the
+	// existing ask card). Nil: the owner is woken to ask (deadline.go).
+	Escalate func(id string, a proto.StepAsk) error
+	// Alternate switches plan id's step to its fallback (SwitchToFallback,
+	// made by the plan's writer). Nil: the owner is woken to switch.
+	Alternate func(id, step, fallback string) error
 	// Timeout bounds a run (0: DefaultLiveTimeout); Output caps the output
 	// kept (0: DefaultLiveOutput); Keep is how many runs are kept (0:
 	// DefaultLiveKeep).
@@ -139,6 +145,16 @@ type liveState struct {
 	Checked time.Time `json:"checked,omitzero"`
 	Changed time.Time `json:"changed,omitzero"`
 	Seq     int       `json:"seq,omitempty"`
+	// A watch's latest result as one line (statusLine), and when.
+	Status   string    `json:"status,omitempty"`
+	StatusAt time.Time `json:"status_at,omitzero"`
+	// A deadline's: Since is when dun first saw it (a relative one counts
+	// from it); WarnedFor and FiredFor the deadlines it warned and fired
+	// for (a changed deadline is a new one); Did what ran at it.
+	Since     time.Time `json:"since,omitzero"`
+	WarnedFor time.Time `json:"warned_for,omitzero"`
+	FiredFor  time.Time `json:"fired_for,omitzero"`
+	Did       string    `json:"did,omitempty"`
 }
 
 // LiveRun is one entry of an item's history: a run, or an edit of its
@@ -287,6 +303,9 @@ func interval(sp planfile.Living) time.Duration {
 // trig is the engine's entry for an item of sp with state st: its command
 // is its gate, its interval its clock, and events fire it besides.
 func trig(sp planfile.Living, st liveState) trigger.Entry {
+	if sp.Kind == planfile.KindDeadline {
+		return trigger.Entry{Events: true, At: nextDue(sp, st)}
+	}
 	e := trigger.Entry{Gate: sp.Command, Every: interval(sp), Events: true, Fails: st.Fails, Paused: st.Paused, Fired: st.Ran}
 	if e.Every > 0 {
 		e.At = time.Now()
@@ -339,6 +358,10 @@ func (l *Live) sync(id, why string) {
 			it = &litem{plan: id, spec: sp}
 			it.st = readState(dir, sp.Key)
 			items[sp.Key] = it
+			if sp.Kind == planfile.KindDeadline && it.st.Since.IsZero() {
+				it.st.Since = time.Now().UTC() // a relative deadline counts from here
+				writeState(dir, sp.Key, it.st)
+			}
 		}
 		if sp.Kind == planfile.KindWatch && sp.Step != "" {
 			// A step's watch retargeted: its command before is the last
@@ -359,6 +382,14 @@ func (l *Live) sync(id, why string) {
 		it.spec = sp
 		if sp.Raw() {
 			continue // nothing runs; an edit of the file is seen (seeRaw)
+		}
+		if sp.Kind == planfile.KindDeadline {
+			if fresh {
+				puts = append(puts, liveEntry{Entry: trig(sp, it.st), Plan: id, Key: sp.Key})
+			} else if changed {
+				moves = append(moves, sp)
+			}
+			continue // no command: its instant fires it (deadline.go)
 		}
 		ran, cmd := it.st.Ran, it.st.Command
 		running := !fresh && l.eng.InFlight(ekey(id, sp.Key))
@@ -403,6 +434,10 @@ func (l *Live) sync(id, why string) {
 		l.eng.Put(ekey(id, e.Key), e)
 	}
 	for _, sp := range moves {
+		if sp.Kind == planfile.KindDeadline {
+			l.rearm(id, sp.Key)
+			continue
+		}
 		every := interval(sp)
 		l.eng.Update(ekey(id, sp.Key), func(e *liveEntry) (bool, error) {
 			if e.Every != every {
@@ -572,6 +607,9 @@ func (l *Live) gate(f trigger.Firing[string, liveEntry], timeout time.Duration) 
 		l.mu.Lock()
 		it.st.Ran = start.UTC()
 		it.st.Fails = f.E.Fails + 1
+		if it.spec.Kind == planfile.KindWatch {
+			it.st.Status, it.st.StatusAt = "check failed: "+r.Error, start.UTC()
+		}
 		it.st.Seq++
 		r.N = it.st.Seq
 		it.last = r
@@ -593,6 +631,9 @@ func (l *Live) act(f trigger.Firing[string, liveEntry]) trigger.Outcome {
 	l.mu.Lock()
 	sp, st := it.spec, it.st
 	l.mu.Unlock()
+	if sp.Kind == planfile.KindDeadline {
+		return l.actDeadline(it)
+	}
 	dir := l.dir(it.plan)
 	var r LiveRun
 	var out []byte
@@ -658,6 +699,9 @@ func (l *Live) act(f trigger.Firing[string, liveEntry]) trigger.Outcome {
 		it.st.Fails = 0
 		it.st.Checked = start.UTC()
 		it.st.Hash, it.st.Command = r.Hash, ran
+		if sp.Kind == planfile.KindWatch {
+			it.st.Status, it.st.StatusAt = statusLine(string(out)), start.UTC() // no model turn: dun's line
+		}
 		if r.Changed {
 			it.st.Changed = start.UTC()
 		}
@@ -869,6 +913,9 @@ func (l *Live) List(id string) []LiveItem {
 	dir := l.dir(id)
 	var out []LiveItem
 	for _, sp := range planfile.Livings(g, pre) {
+		if sp.Kind == planfile.KindDeadline {
+			continue // shown on its step and its ask (StepStatus), not as an item
+		}
 		it := l.item(id, sp.Key)
 		if it == nil {
 			continue

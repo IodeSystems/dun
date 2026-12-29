@@ -3,6 +3,7 @@ package dund
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"strings"
 
 	"github.com/iodesystems/agentkit/taskgraph"
@@ -21,6 +22,9 @@ import (
 // a watch's change wakes the session as a service notice (planHost.Tell);
 // the person's edit of an inline command goes to the engine as the control
 // plan-field. The desk reaches them through the gateway (proto.PlanLive).
+// A step's deadline (docs/notes/watch-and-deadline.md) escalates as
+// dund's own ask (deadlineEscalate) and switches to its fallback by the
+// control plan-deadline.
 
 // newLive is dund's host of its sessions' watches and artifacts.
 func (s *Service) newLive() *plansvc.Live {
@@ -69,7 +73,52 @@ func (s *Service) newLive() *plansvc.Live {
 			}
 			return false, ses.send(proto.NewCommand("", &proto.ControlCmd{ID: "plan-field", Action: string(b)}))
 		},
+		Escalate: s.deadlineEscalate,
+		Alternate: func(id, step, fallback string) error {
+			b, err := json.Marshal(proto.PlanDeadlineCtl{Step: step, Fallback: fallback})
+			if err != nil {
+				return err
+			}
+			return planHost{s}.WriteCommands(id, proto.NewCommand("", &proto.ControlCmd{ID: "plan-deadline", Action: string(b)}))
+		},
 	})
+}
+
+// deadlineEscalate keeps a step's deadline ask for the person, dund's own
+// (proto.StepAsk.Deadline), in the one ask store: the existing ask card.
+// A step with an open ask already keeps it: the person has that one in
+// front of them, and the owner is told instead (plansvc deadline.go).
+func (s *Service) deadlineEscalate(id string, a proto.StepAsk) error {
+	ses := s.byID(id)
+	if ses == nil {
+		return ErrNoSession
+	}
+	for _, r := range s.asks.All() {
+		if r.Session == id && r.Step == a.Step {
+			return fmt.Errorf("step %s has an open ask already (ask:%s)", a.Step, r.ID)
+		}
+	}
+	s.asks.AskPerson(ses.owner, a)
+	s.modelNow(ses.owner) // the ask, in the model as it is kept (model.go)
+	return nil
+}
+
+// deadlineAnswer is the person's answer to a deadline ask: plansvc's to
+// apply (the switch, more time, or the owner told to do it).
+func (s *Service) deadlineAnswer(principal string, r plansvc.Rec, p proto.PlanAnswer) (proto.PlanAnswered, error) {
+	if _, err := s.Get(principal, r.Session); err != nil {
+		return proto.PlanAnswered{}, plansvc.ErrNoAsk
+	}
+	if _, ok := s.asks.Take(principal, r.ID); !ok {
+		return proto.PlanAnswered{}, plansvc.ErrNoAsk
+	}
+	sent, err := s.live.DeadlineAnswer(context.Background(), r.Session, r.StepAsk, p.Choice)
+	if err != nil {
+		s.asks.Restore(r)
+		return proto.PlanAnswered{}, err
+	}
+	s.modelNow(principal)
+	return proto.PlanAnswered{Sent: sent}, nil
 }
 
 // liveLoadAll loads every session's items (dund's start).

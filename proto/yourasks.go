@@ -133,6 +133,13 @@ type YourAsk struct {
 	// Waiting is, as listed, the question of an open ask on one of its
 	// steps (blocked by you): not kept.
 	Waiting string `json:"waiting,omitempty"`
+	// Watch is, as listed, the status line of the watch on its first step
+	// that has one; Deadline the earliest open deadline of its steps
+	// (RFC3339), and DeadlineDid what ran at it ("" not yet): not kept
+	// (plansvc.Live.StepWatch).
+	Watch       string `json:"watch,omitempty"`
+	Deadline    string `json:"deadline,omitempty"`
+	DeadlineDid string `json:"deadline_did,omitempty"`
 }
 
 // YourAskSuggestion is a discussion's proposed refinement or correction

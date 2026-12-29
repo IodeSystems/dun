@@ -5,6 +5,7 @@ import (
 	"log"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/iodesystems/dun/internal/plansvc"
 	"github.com/iodesystems/dun/internal/yourasks"
@@ -77,7 +78,8 @@ func (s *Service) yoursRecord(from *session, r *proto.YoursRecord) ([]proto.Your
 
 // yoursShown is items as listed: each session's name as it is now, and
 // an item waiting on an open ask on one of its steps says so, and whom
-// the ask waits on when it is a session (owner first).
+// the ask waits on when it is a session (owner first); its steps' watch
+// and deadline (yoursWatch).
 func (s *Service) yoursShown(principal string, items []proto.YourAsk) []proto.YourAsk {
 	names := s.sessionNames(principal)
 	type key struct{ session, step string }
@@ -109,6 +111,7 @@ func (s *Service) yoursShown(principal string, items []proto.YourAsk) []proto.Yo
 				break
 			}
 		}
+		s.yoursWatch(it)
 	}
 	return items
 }
@@ -280,4 +283,26 @@ func resolutionOr(s string) string {
 		return "none"
 	}
 	return s
+}
+
+// yoursWatch sets it's Watch (the status line of its first step with a
+// watch) and Deadline (its steps' earliest open one), with what ran at
+// it, from Live (docs/notes/watch-and-deadline.md): not kept on the item.
+func (s *Service) yoursWatch(it *proto.YourAsk) {
+	if s.live == nil {
+		return
+	}
+	var due time.Time
+	for _, st := range it.Steps {
+		w := s.live.StepWatch(it.Session, st)
+		if it.Watch == "" {
+			it.Watch = w.Watch
+		}
+		if !w.Due.IsZero() && (due.IsZero() || w.Due.Before(due)) {
+			due, it.DeadlineDid = w.Due, w.Did
+		}
+	}
+	if !due.IsZero() {
+		it.Deadline = due.UTC().Format(time.RFC3339)
+	}
 }

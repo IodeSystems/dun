@@ -352,6 +352,12 @@ type StepAsk struct {
 	// is dund's to act on (add to the budget, stop the plan, or go on once).
 	Budget bool `json:"budget,omitempty"`
 
+	// Deadline: dund's own ask, not the owner's: the step's deadline
+	// passed with on deadline: escalate (plansvc.DeadlineAsk). It is open
+	// while the step is; its answer is told to the step's owner, which
+	// carries it out.
+	Deadline bool `json:"deadline,omitempty"`
+
 	// Node: the main agent's own ask or proposal call made this step
 	// (docs/asks.md "The main chat never blocks itself"): the person's
 	// answer resolves it, closing the step, and the agent is told.

@@ -610,7 +610,7 @@ func stateOf(h *harness.Harness, id string) (harness.ServerState, bool) {
 // production.
 func ctrlCmdOffReader(id, action string) bool {
 	switch id {
-	case "artifact", "plan-import", "plan-answer", "plan-block", "plan-xneed", "plan-raise", "plan-field":
+	case "artifact", "plan-import", "plan-answer", "plan-block", "plan-xneed", "plan-raise", "plan-field", "plan-deadline":
 		return true
 	}
 	return id == "worktree" && action == "commit" || isolateBuilds(id, action)
@@ -647,6 +647,8 @@ func runControlCmd(ctx context.Context, h *harness.Harness, id, action string) s
 		return h.PlanRaiseCmd(action) // another plan's step needs a low-priority step of this plan (harness/xneeds.go)
 	case "plan-field":
 		return h.PlanFieldCmd(action) // the person edited an inline watch or render command (harness/livefield.go)
+	case "plan-deadline":
+		return h.PlanDeadlineCmd(action) // a step's deadline switched it to its fallback (harness/livefield.go)
 	case "artifact":
 		return artifactCmd(h, action) // /artifact chat <file> [message...] (commands.go)
 	default:

@@ -26,6 +26,7 @@ gate. A living artifact is a watch whose output is a file."
   | dund | `/schedule`, `/loop`, `dunctl loop set` | `--gate` (where it runs follows who set it) | a user message, or a plan firing (`LoopFire`) | schedule.json |
   | gateway | `dun_loop` | `gate` (the person allows it) | a turn (`promptAs`) | loops.json |
   | dund, gateway | a plan's watches, scripted artifacts, plan.mmd (`plansvc.Live`) | the watch's or render's command | tell the step's worker / write the file | `.runs/<key>/` |
+  | dund, gateway | a step's deadline (`plansvc.Live`, deadline.go) | none: an instant, the warning then the deadline | tell the owner, escalate (dund's ask), alternate (the fallback opened) | `.runs/deadline-<step>/` |
 
 - **The engine keeps** (`trigger.Engine`): one goroutine, one timer on
   the earliest entry, never past a minute (below); one run of an entry at
@@ -49,6 +50,12 @@ gate. A living artifact is a watch whose output is a file."
   An instance is one entry type, so the engine is typed (generic) and a
   host's tests drive its own clock; the two in a host share nothing to
   coordinate.
+- **A deadline costs nothing before it is due**: one instant on the
+  engine's timer, no process. A watch's tick is one `bash -c` (60 s at
+  most) and two small files; a model turn runs only on a changed output,
+  a warning, a `tell`, and the person's answer to an escalation
+  (docs/notes/watch-and-deadline.md). A deadline's clock is the engine's
+  (`time.Now`), so the instant and the check agree.
 - **Where a stop condition plugs in**: `Engine.Ended`, asked after each
   run that went, may end the entry; the gateway's `count` is one.
   `/until` (`internal/harness/until.go`) stays the engine-side turn

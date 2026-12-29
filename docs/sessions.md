@@ -2413,7 +2413,20 @@ writes its file.
   first run is the baseline and tells no one; a changed command is a new
   baseline. A watch on a step is the step's worker's (the plan's session
   agent, or the delegated step's owner while the step is open); a plan's
-  own watch is the session agent's.
+  own watch is the session agent's. Each run writes the watch's status
+  line to its state.json: the output's first non-empty line (120 runes at
+  most), or `check failed: <why>`. No model turn writes it; Your asks
+  shows it on the ask whose step it is (`Live.StepWatch`).
+- **A deadline** (`deadline:`, `warn:`, `on deadline:`, `fallback:`;
+  docs/plan-format.md "Deadlines") is an entry of the same engine with no
+  command: its instant is the warning, then the deadline. What ran is kept
+  under `.runs/deadline-<step>/`, with the deadline it fired for, so a
+  restart does not run it again. `escalate` is dund's own ask
+  (`StepAsk.Deadline`, as a budget ask is): open while its step is, its
+  answer dund's to apply (the switch, or the deadline moved by
+  `plan-field`) and told to the owner. `alternate` is the control
+  `plan-deadline` to the engine (`plansvc.SwitchToFallback`). On the
+  gateway neither hook is set: the owner is woken to do it.
 - **An artifact** (`artifact: <file>`) is a file in the session
   directory. **Scripted** with `render: <command>`: the host reruns the
   command on its triggers (`on: plan change`, `every 10m`, `watch`, joined

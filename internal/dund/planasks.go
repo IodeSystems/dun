@@ -251,7 +251,7 @@ func (s *Service) PlanAnswerFrom(principal string, pid int, p proto.PlanAnswer) 
 // PlanAnswer delivers the person's answer to their ask p.ID (plansvc's
 // Asks.Answer): the control that records it and unblocks the step, then
 // the message that tells the model, through send. A budget ask's answer is
-// dund's to act on (budgetAnswer).
+// dund's to act on (budgetAnswer), as is a deadline ask's (deadlineAnswer).
 func (s *Service) PlanAnswer(principal string, p proto.PlanAnswer) (proto.PlanAnswered, error) {
 	s.PlanList(principal) // the step must still wait on it: PlanList drops what does not
 	r, ok := s.asks.Get(principal, p.ID)
@@ -260,6 +260,9 @@ func (s *Service) PlanAnswer(principal string, p proto.PlanAnswer) (proto.PlanAn
 	}
 	if r.Budget {
 		return s.budgetAnswer(principal, r, p)
+	}
+	if r.Deadline {
+		return s.deadlineAnswer(principal, r, p) // live.go
 	}
 	if r.To != "" {
 		return proto.PlanAnswered{}, fmt.Errorf("ask:%s waits on %s, not on you: it answers it, or forwards it to you", r.ID, nameOr(s.sessionNames(principal)[r.To], r.To))

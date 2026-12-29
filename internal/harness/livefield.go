@@ -9,6 +9,7 @@ import (
 
 	"github.com/iodesystems/agentkit/taskgraph"
 	"github.com/iodesystems/dun/internal/planfile"
+	"github.com/iodesystems/dun/internal/plansvc"
 	"github.com/iodesystems/dun/proto"
 )
 
@@ -63,4 +64,27 @@ func PreambleOf(sessionFile string) string {
 		return ""
 	}
 	return strings.TrimSpace(string(b))
+}
+
+// PlanDeadlineCmd is the control plan-deadline's action
+// (proto.PlanDeadlineCtl as JSON): a step's deadline passed with on
+// deadline: alternate, or the person chose its fallback (docs/notes/
+// watch-and-deadline.md). The step drops, its fallback opens, and the
+// steps that needed it need the fallback (plansvc.SwitchToFallback); the
+// plan event that follows runs the queue as any edit does.
+func (h *Harness) PlanDeadlineCmd(action string) string {
+	var c proto.PlanDeadlineCtl
+	if err := json.Unmarshal([]byte(action), &c); err != nil {
+		return "plan-deadline: the action is not JSON: " + err.Error()
+	}
+	step, fb := strings.TrimSpace(c.Step), strings.TrimSpace(c.Fallback)
+	if step == "" || fb == "" {
+		return "plan-deadline: a step and its fallback"
+	}
+	r := h
+	if err := r.planEdit(plansvc.SwitchToFallback(step, fb)); err != nil {
+		return "plan-deadline: " + err.Error()
+	}
+	r.settlePlan()
+	return "plan-deadline: step " + step + " dropped at its deadline; step " + fb + " opened"
 }

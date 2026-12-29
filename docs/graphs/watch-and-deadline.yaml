@@ -1,0 +1,171 @@
+name: watch-and-deadline
+kind: structure
+title: "Watch and deadline (F23): status on the ask, and a plan at the deadline"
+summary: >-
+  Today (current): a step's watch runs on Live's trigger engine, and a
+  changed output wakes the step's owner; nothing is shown where the person
+  looks, and nothing happens at a time. The change (added): each watch run
+  writes a status line, no model turn; a step's deadline is an entry of the
+  same engine with no gate (the warning, then the deadline); at it what on
+  deadline names runs, unasked: tell (the owner woken), escalate (dund's own
+  ask on the step, the existing card) and alternate (the control
+  plan-deadline: the step drops, its fallback opens). Your asks lists, per
+  item, its steps' status line and earliest deadline, computed as waiting
+  is; the desk's row shows them in its meta line. A step closed first
+  cancels it.
+
+nodes:
+  # ---- the plan file
+  - id: fields
+    kind: service
+    status: added
+    group: "The plan file"
+    title: "deadline, warn, on deadline, fallback"
+    summary: "Step fields beside watch: a time or a duration; tell, escalate, alternate; a fallback that waits. A Living of KindDeadline, left out once the step closes."
+    source:
+      - {file: internal/planfile/deadline.go, symbol: ParseDeadline}
+      - {file: internal/planfile/deadline.go, symbol: checkFallback}
+      - {file: internal/planfile/living.go, symbol: Livings}
+      - {file: internal/planfile/living.go, text: "MetaDeadline   = \"deadline\""}
+    artifacts:
+      - {type: doc, target: "docs/plan-format.md#deadlines", title: "docs/plan-format.md: Deadlines",
+         relevance: "the syntax and what is refused", implies: "no record kind: the step is the ask's edge"}
+  # ---- plansvc
+  - id: live
+    kind: service
+    status: changed
+    group: "plansvc"
+    title: "Live: watches and artifacts, run"
+    summary: "Each watch run writes its status line to state.json; a deadline item is put on the engine with its instant, moved when its fields change, and left out of the desk's item list."
+    source:
+      - {file: internal/plansvc/live.go, symbol: Live}
+      - {file: internal/plansvc/live.go, text: "it.st.Status, it.st.StatusAt = statusLine(string(out)), start.UTC()"}
+    artifacts:
+      - {type: doc, target: "docs/sessions.md#watches-and-artifacts", title: "docs/sessions.md: Watches and artifacts",
+         relevance: "the watch and the runs kept", implies: "the status line is dun's, never the model's"}
+  - id: engine
+    kind: service
+    status: current
+    group: "plansvc"
+    title: "trigger.Engine: the one clock"
+    summary: "An entry with no gate and an instant goes at that instant; Events keeps it after."
+    source:
+      - {file: internal/trigger/engine.go, symbol: Engine}
+    artifacts:
+      - {type: doc, target: "docs/scheduling.md#one-engine", title: "docs/scheduling.md: One engine",
+         relevance: "one engine for loops, watches, artifacts", implies: "a deadline is an entry, no new timer"}
+  - id: deadline
+    kind: service
+    status: added
+    group: "plansvc"
+    title: "actDeadline: the warning, then the deadline"
+    summary: "Once per deadline: warn wakes the owner; at the deadline tell, escalate (DeadlineAsk to the host) and alternate (the host's switch); what ran kept under .runs/deadline-<step>/. StepWatch for the rows."
+    source:
+      - {file: internal/plansvc/deadline.go, symbol: actDeadline}
+      - {file: internal/plansvc/deadline.go, symbol: DeadlineAsk}
+      - {file: internal/plansvc/deadline.go, symbol: StepWatch}
+      - {file: internal/plansvc/deadline.go, symbol: DeadlineAnswer}
+    artifacts:
+      - {type: doc, target: "docs/notes/watch-and-deadline.md", title: "Watch and deadline (F23)",
+         relevance: "the design", implies: "a model turn only on a change, a warning, a tell, or an answer"}
+  - id: switch
+    kind: service
+    status: added
+    group: "plansvc"
+    title: "SwitchToFallback: the alternate's edit"
+    summary: "The step drops with its reason, the fallback opens [ ], and what needed the step needs the fallback."
+    source:
+      - {file: internal/plansvc/deadline.go, symbol: SwitchToFallback}
+    artifacts:
+      - {type: decision, target: "docs/decisions.md#watch-and-deadline-step-fields-dunds-own-ask-a-control-for-the-switch-carl-2026-12-29", title: "Watch and deadline: the switch is a plan edit",
+         relevance: "no queue code", implies: "the queue reads the switch as any edit"}
+  - id: askStore
+    kind: store
+    status: changed
+    group: "plansvc"
+    title: "Asks: the one ask store"
+    summary: "A deadline ask (StepAsk.Deadline) is open while its step is."
+    source:
+      - {file: internal/plansvc/asks.go, symbol: StillOpen}
+      - {file: internal/plansvc/asks.go, symbol: AskPerson}
+      - {file: proto/planasks.go, text: "Deadline bool `json:\"deadline,omitempty\"`"}
+    artifacts:
+      - {type: doc, target: "docs/asks.md#a-watchs-status-and-a-deadline-on-the-row-carl-2026-12-29-f23", title: "docs/asks.md: a deadline on the row",
+         relevance: "an escalation is an ask on the step", implies: "the existing ask card, one ask per step"}
+  # ---- dund
+  - id: dundLive
+    kind: service
+    status: changed
+    group: "dund"
+    title: "newLive: dund's host"
+    summary: "Escalate keeps dund's ask for the person (one per step); Alternate sends the control plan-deadline; deadlineAnswer applies the person's choice."
+    source:
+      - {file: internal/dund/live.go, symbol: newLive}
+      - {file: internal/dund/live.go, symbol: deadlineEscalate}
+      - {file: internal/dund/live.go, symbol: deadlineAnswer}
+    artifacts:
+      - {type: doc, target: "docs/sessions.md#watches-and-artifacts", title: "docs/sessions.md: A deadline",
+         relevance: "dund's half", implies: "the gateway has no hook: the owner is woken to do it"}
+  - id: planAnswer
+    kind: service
+    status: changed
+    group: "dund"
+    title: "PlanAnswer: a deadline ask is dund's"
+    summary: "As a budget ask: the answer goes to deadlineAnswer, not to the step."
+    source:
+      - {file: internal/dund/planasks.go, symbol: PlanAnswer}
+    artifacts:
+      - {type: doc, target: "docs/asks.md#a-watchs-status-and-a-deadline-on-the-row-carl-2026-12-29-f23", title: "docs/asks.md",
+         relevance: "who applies the answer", implies: "a switch or more time by dund; a drop by the owner"}
+  - id: yours
+    kind: service
+    status: changed
+    group: "dund"
+    title: "yoursShown: the steps' watch and deadline"
+    summary: "Watch, Deadline, DeadlineDid per item from Live, at list time; not kept."
+    source:
+      - {file: internal/dund/yourasks.go, symbol: yoursWatch}
+      - {file: proto/yourasks.go, text: "DeadlineDid string `json:\"deadline_did,omitempty\"`"}
+    artifacts:
+      - {type: doc, target: "docs/asks.md#your-questions-and-requests-the-other-direction-carl-2026-12-18", title: "Your asks",
+         relevance: "the flat list of asks", implies: "no field on the item, no other store"}
+  # ---- the engine
+  - id: harnessCtl
+    kind: service
+    status: added
+    group: "The engine"
+    title: "PlanDeadlineCmd: the control plan-deadline"
+    summary: "The engine makes the switch in its plan and settles it: the plan event runs the queue."
+    source:
+      - {file: internal/harness/livefield.go, symbol: PlanDeadlineCmd}
+      - {file: cmd/dun/servers.go, text: "h.PlanDeadlineCmd(action)"}
+    artifacts:
+      - {type: doc, target: "docs/sessions.md#watches-and-artifacts", title: "docs/sessions.md",
+         relevance: "the plan is the engine's to write", implies: "dund asks it to, by a control"}
+  # ---- desk
+  - id: deskRow
+    kind: component
+    status: changed
+    group: "Desk"
+    title: "Your asks: the row's meta line"
+    summary: "The status line and the time left (2h left, due in 20m, deadline passed · escalated), while open. No chip."
+    source:
+      - {file: desk/src/yourasks/yourasks.ts, symbol: leftOf}
+      - {file: desk/src/yourasks/yourasks.ts, symbol: metaOf}
+    artifacts:
+      - {type: doc, target: "docs/product.md#tenets", title: "Less is more on screen",
+         relevance: "itemized signal, low visual load", implies: "parts of the one meta line"}
+
+edges:
+  - {from: live, to: engine, kind: uses, status: current}
+  - {from: live, to: fields, kind: uses, status: changed}
+  - {from: deadline, to: fields, kind: uses, status: added}
+  - {from: deadline, to: engine, kind: uses, status: added}
+  - {from: dundLive, to: live, kind: calls, status: changed}
+  - {from: dundLive, to: askStore, kind: calls, status: added}
+  - {from: dundLive, to: deadline, kind: calls, status: added}
+  - {from: dundLive, to: harnessCtl, kind: calls, status: added, wire: [{file: internal/dund/live.go, text: 'ControlCmd{ID: "plan-deadline"'}, {file: cmd/dun/servers.go, text: 'case "plan-deadline":'}]}
+  - {from: harnessCtl, to: switch, kind: calls, status: added}
+  - {from: planAnswer, to: dundLive, kind: calls, status: added}
+  - {from: yours, to: deadline, kind: calls, status: added}
+  - {from: deskRow, to: yours, kind: reads, status: added, wire: [{file: desk/src/yourasks/yourasks.ts, text: "deadlineDid: str(r.deadline_did)"}, {file: internal/acpgw/yourasks.go, text: "proto.YourAsk"}, {file: proto/yourasks.go, text: "DeadlineDid string"}]}

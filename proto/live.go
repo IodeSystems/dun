@@ -57,3 +57,13 @@ type PlanFieldCtl struct {
 	Field string `json:"field"`
 	Value string `json:"value"`
 }
+
+// PlanDeadlineCtl is the control "plan-deadline" dund sends a dun
+// session's engine when a step's deadline passes with on deadline:
+// alternate, or the person chose its fallback (plansvc.SwitchToFallback):
+// the step drops, its fallback opens, and the steps that needed the step
+// need the fallback.
+type PlanDeadlineCtl struct {
+	Step     string `json:"step"`
+	Fallback string `json:"fallback"`
+}

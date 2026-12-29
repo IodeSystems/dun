@@ -44,11 +44,16 @@ const (
 	MetaArtifact = "artifact"
 	MetaRender   = "render"
 	MetaOn       = "on"
+	// A step's deadline (deadline.go; docs/notes/watch-and-deadline.md).
+	MetaDeadline   = "deadline"
+	MetaWarn       = "warn"
+	MetaOnDeadline = "on deadline"
+	MetaFallback   = "fallback"
 )
 
-// LivingFields are the watch and artifact fields, in the order the file
-// writes them.
-var LivingFields = []string{MetaWatch, MetaEvery, MetaOnChange, MetaArtifact, MetaRender, MetaOn}
+// LivingFields are the watch, deadline and artifact fields, in the order
+// the file writes them.
+var LivingFields = []string{MetaWatch, MetaEvery, MetaOnChange, MetaDeadline, MetaWarn, MetaOnDeadline, MetaFallback, MetaArtifact, MetaRender, MetaOn}
 
 func init() { dunFields = append(dunFields, LivingFields...) }
 
@@ -56,6 +61,9 @@ func init() { dunFields = append(dunFields, LivingFields...) }
 const (
 	KindWatch    = "watch"
 	KindArtifact = "artifact"
+	// KindDeadline is a step's deadline: no command, an instant on the
+	// host's engine (deadline.go).
+	KindDeadline = "deadline"
 )
 
 // DefaultEvery is a watch's interval when it names none; MinEvery the
@@ -118,6 +126,8 @@ type Living struct {
 	On Trigger
 	// Derived: dun's own (DerivedMermaid), rendered from the plan.
 	Derived bool
+	// Due is a deadline's (KindDeadline).
+	Due Due
 }
 
 // Scripted: an artifact whose content a command (or dun) makes; the file
@@ -132,6 +142,9 @@ func (l Living) Fields() []string {
 	var out []string
 	if l.Derived {
 		return nil
+	}
+	if l.Kind == KindDeadline {
+		return l.Due.fields()
 	}
 	if l.Kind == KindWatch {
 		out = append(out, MetaWatch+": "+l.Command, MetaEvery+": "+ShortDuration(l.Every))
@@ -254,8 +267,11 @@ func livingKey(part string) (k, v string, ok bool) {
 		return "", "", false
 	}
 	k = strings.ReplaceAll(strings.ToLower(strings.TrimSpace(k)), "_", " ")
-	if k == "onchange" || k == "on-change" {
+	switch k {
+	case "onchange", "on-change":
 		k = MetaOnChange
+	case "ondeadline", "on-deadline":
+		k = MetaOnDeadline
 	}
 	return k, v, slices.Contains(LivingFields, k)
 }
@@ -281,9 +297,11 @@ func preambleItem(l string, no int) (*rawItem, bool) {
 }
 
 // rawItems is text's living items: each step's fields (one item a step,
-// its watch and its artifact together) and the preamble's lines.
-func rawItems(text string) []*rawItem {
+// its watch, deadline and artifact together) and the preamble's lines;
+// and every step's box, by id (a fallback is checked against it).
+func rawItems(text string) ([]*rawItem, map[string]string) {
 	var out []*rawItem
+	boxes := map[string]string{}
 	steps := map[string]*rawItem{}
 	section, fields, fenced, comment := false, false, false, false
 	id := ""
@@ -304,7 +322,11 @@ func rawItems(text string) []*rawItem {
 		}
 		if !fenced && stepHead.MatchString(l) {
 			section, fields = true, true
-			id, _, _ = strings.Cut(strings.TrimSpace(l[3:]), " ")
+			var rest string
+			id, rest, _ = strings.Cut(strings.TrimSpace(l[3:]), " ")
+			if len(rest) >= 3 && rest[0] == '[' {
+				boxes[id] = rest[1:2]
+			}
 			continue
 		}
 		if fenced {
@@ -336,7 +358,7 @@ func rawItems(text string) []*rawItem {
 			it.set(k, v, no)
 		}
 	}
-	return out
+	return out, boxes
 }
 
 // build is the items it holds (a step's watch and artifact are two), and
@@ -377,6 +399,19 @@ func (it *rawItem) build(nth func(kind string) int) ([]Living, []taskgraph.Probl
 		for _, k := range []string{MetaEvery, MetaOnChange} {
 			if _, ok := f[k]; ok {
 				bad(k, k+": is a watch's: add watch: <command> (an artifact's schedule is on: every 10m)")
+			}
+		}
+	}
+	if _, ok := f[MetaDeadline]; ok {
+		d, ps := it.deadline()
+		for _, p := range ps {
+			bad(MetaDeadline, p)
+		}
+		out = append(out, d)
+	} else {
+		for _, k := range []string{MetaWarn, MetaOnDeadline, MetaFallback} {
+			if _, ok := f[k]; ok {
+				bad(k, k+": is a deadline's: add deadline: <when> (2026-12-30 17:00, or 4h)")
 			}
 		}
 	}
@@ -423,7 +458,7 @@ func livingOf(text string) ([]Living, []taskgraph.Problem) {
 	counts := map[string]int{}
 	nth := func(kind string) int { counts[kind]++; return counts[kind] }
 	files := map[string]bool{}
-	items := rawItems(text)
+	items, boxes := rawItems(text)
 	watched := map[string]bool{} // the scopes with a watch: a step's id, "" the plan's
 	for _, it := range items {
 		if _, ok := it.fields[MetaWatch]; ok {
@@ -434,6 +469,11 @@ func livingOf(text string) ([]Living, []taskgraph.Problem) {
 		ls, ps := it.build(nth)
 		probs = append(probs, ps...)
 		for _, l := range ls {
+			if l.Kind == KindDeadline {
+				if p := checkFallback(l, boxes); p != "" {
+					probs = append(probs, taskgraph.Problem{Line: it.line(MetaFallback), ID: it.step, Msg: p})
+				}
+			}
 			if l.Kind == KindArtifact && l.On.Watch && !watched[l.Step] {
 				where := "the plan's own watch: line"
 				if l.Step != "" {
@@ -480,11 +520,11 @@ func Livings(g *taskgraph.Graph, preamble string) []Living {
 	}
 	var out []Living
 	for _, l := range ls {
-		if l.Kind == KindWatch && l.Command == "" || l.Kind == KindArtifact && CheckArtifactFile(l.File) != "" {
+		if l.Kind == KindWatch && l.Command == "" || l.Kind == KindArtifact && CheckArtifactFile(l.File) != "" || l.Kind == KindDeadline && (l.Step == "" || l.Due.At.IsZero() && l.Due.In <= 0 || l.Due.Do.Alternate && l.Due.Fallback == "") {
 			continue
 		}
-		if l.Kind == KindWatch && l.Step != "" && closed[l.Step] {
-			continue
+		if (l.Kind == KindWatch || l.Kind == KindDeadline) && l.Step != "" && closed[l.Step] {
+			continue // a deadline met early (the step closed) does nothing
 		}
 		out = append(out, l)
 	}
@@ -511,9 +551,7 @@ func LivingText(g *taskgraph.Graph, preamble string) string {
 				fs = append(fs, k+": "+v)
 			}
 		}
-		if len(fs) == 0 {
-			continue
-		}
+		// Every step's heading, fields or not: a fallback names one.
 		fmt.Fprintf(&b, "\n## %s [%s] x\n%s\n", n.ID, Box(n.Status), strings.Join(fs, "\n"))
 	}
 	return b.String()
@@ -521,8 +559,11 @@ func LivingText(g *taskgraph.Graph, preamble string) string {
 
 // livingFieldOK: field is one an item of kind may be edited in.
 func livingFieldOK(kind, field string) bool {
-	if kind == KindWatch {
+	switch kind {
+	case KindWatch:
 		return field == MetaWatch || field == MetaEvery || field == MetaOnChange
+	case KindDeadline:
+		return field == MetaDeadline || field == MetaWarn || field == MetaOnDeadline || field == MetaFallback
 	}
 	return field == MetaRender || field == MetaOn
 }

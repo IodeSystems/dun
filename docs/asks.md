@@ -644,6 +644,26 @@ state. The parent has the commands it always had.
   done` is refused while the step is open; done when it is.
 - The discussion's own `asks set` stays refused (suggest only).
 
+### A watch's status and a deadline on the row (Carl 2026-12-29, F23)
+
+docs/notes/watch-and-deadline.md. An ask's watch and deadline are its
+steps' (`--step N`): no field on the item, no other store.
+
+- **The row's meta line** gains, while the item is open, its first linked
+  step's watch status line (dun writes it at each run, no model turn) and
+  the time left to its steps' earliest open deadline: `2h left`, `due in
+  20m`, `deadline passed · escalated`. Listed, not kept (`watch`,
+  `deadline`, `deadline_did`, as `waiting` is).
+- **An escalation is an ask on the step**, dund's (`deadline` on the
+  StepAsk): Waiting on you lists it, the ask card shows it, the row reads
+  `waiting on you · step N asks: …`. Its choices: switch to the named
+  fallback (recommended when there is one), give it 1h more, drop the
+  step; after a switch, keep it (recommended) or go back. dund applies a
+  switch or more time; a drop or a going back is told to the owner, which
+  makes it. A step closed meanwhile closes the ask.
+- **One ask per step.** A step with an open ask already keeps it; the
+  owner is told the deadline passed instead.
+
 ## As built (2026-12-17)
 
 Where the build differs from the design above, and why.
