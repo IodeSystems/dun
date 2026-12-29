@@ -599,11 +599,20 @@ func stateOf(h *harness.Harness, id string) (harness.ServerState, bool) {
 	return harness.ServerState{}, false
 }
 
-// ctrlCmdAsks reports whether a control command may put a question to the human
-// before it finishes. Those must not run on the reader goroutine — see the
-// caller in engine.go. Kept beside the commands themselves so adding an asking
-// one is a change in this file, not a hang found in production.
-func ctrlCmdAsks(id, action string) bool {
+// ctrlCmdOffReader reports whether a control command must run off the
+// input reader, which alone reads `answer` events and dund's replies
+// (onreader.go): one that may ask the person (worktree commit, a docker
+// build), and one that may call dund. artifact chat asks dund for the
+// session (plan_spawn); dund's plan controls edit the plan, and an edit
+// may tell a step's owner (Send), start a step's child (conductor) or ask
+// dund (plan-block's ask record, plan-import's asks). Kept beside the
+// commands, so adding one is a change in this file, not a hang found in
+// production.
+func ctrlCmdOffReader(id, action string) bool {
+	switch id {
+	case "artifact", "plan-import", "plan-answer", "plan-block", "plan-xneed", "plan-raise", "plan-field":
+		return true
+	}
 	return id == "worktree" && action == "commit" || isolateBuilds(id, action)
 }
 

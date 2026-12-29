@@ -465,6 +465,7 @@ func newInputStreamFrom(r io.Reader) *inputStream {
 		ukick: make(chan struct{}, 1)}
 	go s.pumpUsers()
 	go func() {
+		defer markReader()()
 		sc := bufio.NewScanner(r)
 		sc.Buffer(make([]byte, 0, 64*1024), 8*1024*1024)
 		for sc.Scan() {

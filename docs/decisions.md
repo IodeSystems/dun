@@ -14614,3 +14614,24 @@ tool's calls only.
   see. The stamps run in the child's workspace, a worktree's too.
 - **Not seen:** a background job's writes after its handoff; a bash write
   outside every step's `files:` (a conformance problem dun cannot see).
+
+## A control that calls dund runs off the input reader (2026-12-29)
+
+The person's `/artifact chat` sent `plan_spawn` from the engine's input
+reader, the only reader of dund's replies. The call waited for a reply only
+that reader could read: the engine took no input for 2 minutes
+(spawnTimeout), and the chat's report behind it was lost. `/plan spawn` ran
+detached and did not wedge.
+
+- **Rule:** a control command that may call dund runs off the reader, as
+  one that asks the person does. `ctrlCmdOffReader` (cmd/dun/servers.go)
+  replaces `ctrlCmdAsks` and names them.
+- **The ones found:** `artifact` (plan_spawn); `/plan tell` (msg to the
+  step's child); `/file` (a server restart's mcp_share); dund's
+  `plan-import`, `plan-answer`, `plan-block`, `plan-xneed`, `plan-raise`,
+  `plan-field` (a plan edit tells a step's owner, the conductor starts a
+  child, plan-block reads the ask record, plan-import hands dund its asks).
+  The plan controls run one at a time (planCtlMu): each edits the one plan.
+- **Guard:** `peerLink.callFor` refuses a call made on the reader at once
+  (cmd/dun/onreader.go, by goroutine id), and says so on stderr. A command
+  missed here fails in its reply; it no longer wedges the engine.

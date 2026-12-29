@@ -127,6 +127,7 @@ func runProgrammatic(ctx context.Context, h *harness.Harness, em *emitter, in *i
 	// Each command's time to its answer, in the rounds ledger (cmdtime.go).
 	clock := &cmdClock{note: func(cmd string, d time.Duration) { h.NoteCmdTime(cmd, "engine", d) }}
 	var ctrlCmd func(id, action, ticket string)
+	var planCtlMu sync.Mutex // dund's plan controls, off the reader one at a time
 	ctrlCmd = func(id, action, ticket string) {
 		// A slash line from a client that is not the TUI (web, phone): routed
 		// here, by the same handlers the TUI's commands reach. See commands.go.
@@ -647,24 +648,37 @@ func runProgrammatic(ctx context.Context, h *harness.Harness, em *emitter, in *i
 				}()
 				return
 			}
-			msg, err := h.PlanCmd(ctx, action)
-			if err != nil {
-				msg = "plan: " + err.Error()
+			run := func() {
+				msg, err := h.PlanCmd(ctx, action)
+				if err != nil {
+					msg = "plan: " + err.Error()
+				}
+				em.emit(&proto.ControlEvent{ID: id, Action: action, Message: msg})
+				em.emit(planEvent(h, ""))
 			}
-			em.emit(&proto.ControlEvent{ID: id, Action: action, Message: msg})
-			em.emit(planEvent(h, ""))
+			// tell: dund delivers it to a step's child (harness
+			// planTellOwner), detached as spawn is.
+			if verb, _, _ := strings.Cut(strings.TrimSpace(action), " "); strings.EqualFold(verb, "tell") {
+				go run()
+				return
+			}
+			run()
 			return
 		}
 		// /file: paths outside the workspace the file tools may use, at a
 		// scope, each read or write and indexed or not (dun/fileadd.go).
+		// Detached: a change restarts the servers, and a shared one's start
+		// asks dund (mcp_share), whose reply comes in on this reader.
 		if id == "files" {
-			msg, err := fileCmd(h, action)
-			if err != nil {
-				msg = "file: " + err.Error()
-			} else if strings.TrimSpace(action) != "" {
-				h.Aside(h.FilesAside()) // the model must know read from write
-			}
-			em.emit(&proto.ControlEvent{ID: id, Action: action, Message: msg})
+			go func() {
+				msg, err := fileCmd(h, action)
+				if err != nil {
+					msg = "file: " + err.Error()
+				} else if strings.TrimSpace(action) != "" {
+					h.Aside(h.FilesAside()) // the model must know read from write
+				}
+				em.emit(&proto.ControlEvent{ID: id, Action: action, Message: msg})
+			}()
 			return
 		}
 		// A client's throttled sign that the person is here (the TUI, the
@@ -900,19 +914,26 @@ func runProgrammatic(ctx context.Context, h *harness.Harness, em *emitter, in *i
 			}()
 			return
 		}
-		// A control command that ASKS cannot run here. This callback is on the
-		// reader goroutine, which is the only reader of `answer` events — block
-		// it on a question and the answer can never arrive, so the session hangs
-		// with its own prompt on screen. Detach it: the command runs to
-		// completion on its own goroutine and emits when it is done, which is
-		// also what lets the human keep typing while deciding.
+		// A control command that ASKS, or calls dund, cannot run here. This
+		// callback is on the reader goroutine, which is the only reader of
+		// `answer` events and of dund's replies — block it on either and the
+		// reply can never arrive, so the session hangs. Detach it: the command
+		// runs to completion on its own goroutine and emits when it is done,
+		// which is also what lets the human keep typing while deciding.
+		// dund's plan controls run one at a time (planCtlMu), in about the
+		// order sent: each edits the one plan.
 		//
 		// The trade is that a `quit` arriving while the question is open can
 		// outrun the reply. That is the right way round — the alternative is a
 		// session that cannot be quit until someone answers — and the ask itself
 		// unblocks on ctx, so nothing is left hanging.
-		if ctrlCmdAsks(id, action) {
+		if ctrlCmdOffReader(id, action) {
 			go func() {
+				defer harness.RecoverSide("control " + id)
+				if strings.HasPrefix(id, "plan-") {
+					planCtlMu.Lock()
+					defer planCtlMu.Unlock()
+				}
 				if isolateBuilds(id, action) {
 					em.emit(&proto.ControlEvent{ID: id, Action: action, Message: "isolate: setting the docker image (a Dockerfile is built; this can take a while) ..."})
 				}

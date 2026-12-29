@@ -163,6 +163,10 @@ func (p *peerLink) loopStepDone(loop int, step string) {
 }
 
 func (p *peerLink) callFor(ctx context.Context, req proto.PeerRequest, timeout time.Duration) (proto.PeerReply, error) {
+	if onReader() { // its reply would wait behind this call (onreader.go)
+		fmt.Fprintf(os.Stderr, "dun: %s asked of dund on the input reader: refused (a bug: the command must run off the reader)\n", req.Op)
+		return proto.PeerReply{}, fmt.Errorf("%s: asked of dund on the engine's input reader, which reads dund's reply: refused, not waited on (a dun bug; report it)", req.Op)
+	}
 	ch := make(chan proto.PeerReply, 1)
 	p.mu.Lock()
 	p.seq++
