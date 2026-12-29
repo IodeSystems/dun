@@ -82,6 +82,22 @@ func TestSiteInstallScriptVerifiesAsTheRelayScriptDoes(t *testing.T) {
 	}
 }
 
+// The two scripts write the install record with one shell text.
+func TestSiteInstallScriptRecordsAsTheRelayScriptDoes(t *testing.T) {
+	part := func(s []byte) string {
+		i := bytes.Index(s, []byte("# artfield FILE ENTRY KEY"))
+		j := bytes.Index(s, []byte("\nwrite_record() {"))
+		if i < 0 || j < i {
+			t.Fatal("no artfield … write_record in a script")
+		}
+		k := bytes.Index(s[j+1:], []byte("\n}\n"))
+		return string(s[i : j+1+k+3])
+	}
+	if a, b := part(installScript), part(siteScript(t)); a != b {
+		t.Fatalf("site/install.sh's record differs from internal/relay/install.sh's:\n--- relay\n%s\n--- site\n%s", a, b)
+	}
+}
+
 func TestSiteInstallScript(t *testing.T) {
 	if testing.Short() {
 		t.Skip("runs the install script end to end (about 3 s): not in -short")
@@ -189,31 +205,9 @@ func TestSiteInstallScript(t *testing.T) {
 					if err != nil || !installed {
 						t.Fatalf("install: %v, installed %v\n%s", err, installed, out)
 					}
-					r, ok := update.ReadInstalled(bin)
-					want := update.Installed{Release: "v0.20.0", Build: build, Commit: c, SHA256: sum(dun), At: r.At}
-					if !ok || r != want || r.At.IsZero() || time.Since(r.At) > time.Hour || r.At.Location() != time.UTC {
-						t.Fatalf("record %+v (ok %v), want %+v\n%s", r, ok, want, out)
-					}
+					checkRecord(t, update.InstalledFile(bin), update.Installed{Release: "v0.20.0", Build: build, Commit: c, SHA256: sum(dun)})
 					if got := update.ReleaseOf(bin, build, c); got != "v0.20.0" {
 						t.Fatalf("ReleaseOf = %q, want v0.20.0", got)
-					}
-					got, err := os.ReadFile(update.InstalledFile(bin))
-					if err != nil {
-						t.Fatal(err)
-					}
-					ref := filepath.Join(t.TempDir(), "dun")
-					if err := update.WriteInstalled(ref, want); err != nil {
-						t.Fatal(err)
-					}
-					wantB, _ := os.ReadFile(update.InstalledFile(ref))
-					if !bytes.Equal(got, wantB) {
-						t.Fatalf("install.sh's record differs from update.WriteInstalled's:\n--- install.sh\n%s--- Go\n%s", got, wantB)
-					}
-					if fi, err := os.Stat(update.InstalledFile(bin)); err != nil || fi.Mode().Perm() != 0o644 {
-						t.Fatalf("record mode: %v %v", fi, err)
-					}
-					if left, _ := filepath.Glob(filepath.Join(home, "bin", "*.tmp")); len(left) > 0 {
-						t.Fatalf("temp files left: %v", left)
 					}
 				}
 			})

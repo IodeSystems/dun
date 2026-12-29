@@ -8,7 +8,11 @@
 # signature, checks the signature with dun's release key (below: the key the
 # serving dun-acp pins), then downloads dun-acp for this OS and CPU and checks
 # its sha256 and size against the signed manifest. Only then does anything
-# run: it installs to ~/.local/bin (DUN_INSTALL_DIR overrides), pairs with
+# run: it installs to ~/.local/bin (DUN_INSTALL_DIR overrides), with
+# dun-acp.release.json beside it (the install record dun-acp's own update
+# writes: the release, the build and commit the manifest names, the
+# archive's sha256; with --user, dun-acp's first update check writes it),
+# pairs with
 # the waiting app (dun-acp pair), and starts it as a user service (systemd
 # --user with linger, or launchd on a Mac) that dials the relay, with a timer
 # that installs each new signed release (dun-acp update). No root, no open
@@ -184,6 +188,39 @@ openssl_ok() {
   verify_openssl RWQf6LRCGA9i53mlYecO4IzT51TGPpvWucNSCh1CBM0QTaLn73Y7GFO3 "$tmp/vec" "$tmp/vec.minisig" >/dev/null
 }
 
+# artfield FILE ENTRY KEY: the manifest FILE's artifacts.ENTRY.KEY, a
+# string (tools/mkmanifest, Go's indented JSON): the line one indent inside
+# the entry. "version" is the tag its binary was built as (an rc's, when a
+# final ships the rc's bytes); "commit" is absent before 2026-12-29.
+artfield() {
+  awk -v entry="\"$2\"" -v key="\"$3\"" '
+    !inart && index($0, entry ":") && /^ *"[^"]*": *\{/ { inart = 1; match($0, /^ */); ind = RLENGTH; next }
+    inart { match($0, /^ */); if (RLENGTH <= ind) exit }
+    inart && RLENGTH == ind + 2 && index($0, key ":") { v = $0; sub(/^ *"[^"]*": *"/, "", v); sub(/".*/, "", v); print v; exit }
+  ' "$1"
+}
+
+# write_record BIN RELEASE BUILD COMMIT SHA256: BIN's install record,
+# BIN.release.json, the JSON update.WriteInstalled writes (internal/relay's
+# tests compare the bytes): to a temp file, then renamed over the old one.
+# A value that is not a plain tag, commit or hash is not written into
+# JSON: no record, the old one removed, and it returns 1.
+write_record() {
+  plain() { case $1 in "" | *[!A-Za-z0-9._+-]*) return 1 ;; esac; }
+  if plain "$2" && plain "$3" && { [ -z "$4" ] || plain "$4"; } && plain "$5" &&
+    {
+      printf '{\n  "release": "%s",\n  "build": "%s",\n' "$2" "$3"
+      [ -z "$4" ] || printf '  "commit": "%s",\n' "$4"
+      printf '  "sha256": "%s",\n  "at": "%s"\n}\n' "$5" "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+    } > "$1.release.json.tmp" && chmod 644 "$1.release.json.tmp" && mv -f "$1.release.json.tmp" "$1.release.json"; then
+    return 0
+  fi
+  rm -f "$1.release.json.tmp" "$1.release.json"
+  return 1
+}
+
+# mver: the verified release, "" for --binary (no record).
+mver=
 if [ -n "$binary" ]; then
   [ -x "$binary" ] || fail "--binary $binary is not an executable file"
   echo "installing the local build $binary (not verified: --binary is for testing)"
@@ -258,6 +295,8 @@ else
   got=$(sum "$tmp/dun-acp.tar.gz")
   [ "$got" = "$want" ] || fail "sha256 mismatch for dun-acp_$plat.tar.gz: got $got, the signed manifest says $want: nothing was installed"
   echo "dun-acp_$plat.tar.gz: sha256 $got matches the signed manifest"
+  build=$(artfield "$tmp/manifest.json" dun-acp version)
+  commit=$(artfield "$tmp/manifest.json" dun-acp commit)
   if [ -n "$user" ]; then
     tar -xzf "$tmp/dun-acp.tar.gz" -C "$tmp" dun-acp trust || fail "release $mver has no trust in dun-acp_$plat.tar.gz: install without --user, or a newer release"
   else
@@ -280,6 +319,9 @@ if [ -n "$user" ]; then
     fail "--user needs root once (sudo, doas or pkexec), and none is here: run this as root, or leave --user out"
   fi
   chmod 755 "$tmp/dun-acp" "$tmp/trust"
+  # No install record is handed over: root reads no file the person or
+  # the user can write. dun-acp's first update check, as the user, writes
+  # it (a relabel: nothing downloaded).
   "$tmp/dun-acp" trust scripts "$tmp/scripts"
   set -- --person "$(id -un)" --user "$user" --trust "$tmp/trust" --dun-acp "$tmp/dun-acp" --scripts "$tmp/scripts"
   if [ -n "$movehome" ]; then
@@ -302,6 +344,16 @@ mkdir -p "$dir"
 install -m 755 "$tmp/dun-acp" "$dir/dun-acp.new"
 mv -f "$dir/dun-acp.new" "$dir/dun-acp"
 echo "installed $dir/dun-acp ($("$dir/dun-acp" version 2>/dev/null || echo "an older build"))"
+# The install record, once dun-acp is in place: without it dun-acp's
+# release name is its build tag until its first update check relabels it.
+# A --binary build has none, and an older one names another build.
+if [ -z "$mver" ]; then
+  rm -f "$dir/dun-acp.release.json"
+elif write_record "$dir/dun-acp" "$mver" "$build" "$commit" "$got"; then
+  echo "recorded $dir/dun-acp.release.json: release $mver, built as $build"
+else
+  echo "note: no install record; dun-acp names itself by its build until its first update check"
+fi
 
 echo "pairing with code $code through $relay; confirm it in the app"
 if [ -n "$name" ]; then

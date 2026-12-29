@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 )
 
@@ -69,6 +70,64 @@ func TestNames_RunNowRelabels(t *testing.T) {
 	u.Commit = "other"
 	if o, err := u.judge(&Manifest{Version: "v0.27.0"}, Artifact{Version: "v0.27.0-rc.2", Commit: "c272"}, u.Exe); err != nil || o != offerInstall {
 		t.Fatalf("another commit: %v %v", o, err)
+	}
+}
+
+// A --user install (install.sh --user, trust-setup.sh) has no record:
+// root places the binary and reads no file the user could write. dun-acp's
+// first check, run as the user, writes it: the user's bin folder (0755,
+// the user's), a final built at its own tag or a promoted rc's bytes,
+// nothing downloaded, the binary untouched, the record the running user's.
+func TestNames_SeparateUserFirstCheckRecords(t *testing.T) {
+	for _, c := range []struct{ name, build, commit string }{
+		{"final", "v0.27.0", ""},
+		{"promoted", "v0.27.0-rc.2", "c272"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			srv, key, u := acpSetup(t)
+			home := t.TempDir() // /var/lib/dun
+			bin := filepath.Join(home, ".local", "bin")
+			if err := os.MkdirAll(bin, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			u.Exe, u.Home = filepath.Join(bin, "dun-acp"), filepath.Join(home, ".config", "dun-acp")
+			if err := os.WriteFile(u.Exe, []byte("dun-acp "+c.build), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			u.Current, u.Commit = c.build, c.commit
+			var mut func(*Manifest)
+			if c.build != "v0.27.0" {
+				mut = promoted(c.build, c.commit)
+			}
+			acpRelease(t, srv, key, "v0.27.0", mut)
+			if _, ok := ReadInstalled(u.Exe); ok {
+				t.Fatal("a record before the check")
+			}
+			res, err := u.RunNow(context.Background())
+			if err != nil || res.Staged {
+				t.Fatalf("%+v %v", res, err)
+			}
+			if srv.hits[dunACPArchive] != 0 {
+				t.Fatal("the first check downloaded the archive")
+			}
+			if b, _ := os.ReadFile(u.Exe); string(b) != "dun-acp "+c.build {
+				t.Fatalf("the first check touched the binary: %q", b)
+			}
+			r, ok := ReadInstalled(u.Exe)
+			if !ok || r.Release != "v0.27.0" || r.Build != c.build || r.Commit != c.commit {
+				t.Fatalf("record: %+v %v", r, ok)
+			}
+			if got := u.ReleaseName(); got != "v0.27.0" {
+				t.Fatalf("release name: %q", got)
+			}
+			fi, err := os.Stat(InstalledFile(u.Exe))
+			if err != nil || fi.Mode().Perm() != 0o644 {
+				t.Fatalf("record mode: %v %v", fi, err)
+			}
+			if st, ok := fi.Sys().(*syscall.Stat_t); !ok || int(st.Uid) != os.Getuid() {
+				t.Fatalf("the record is not the running user's: %+v", fi.Sys())
+			}
+		})
 	}
 }
 

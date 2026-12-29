@@ -8073,7 +8073,12 @@ asks for. `trust-setup.sh` (`internal/hosttrust/scripts/`):
 3. creates the user (`user-create.sh`: `useradd --system`, no shell; on a
    Mac, `dscl` with a uid in 400–499);
 4. installs dun-acp in `$home/.local/bin`, and the queue
-   `/var/lib/dun-acp-trust/queue` (`root:dun 1730`);
+   `/var/lib/dun-acp-trust/queue` (`root:dun 1730`). No install record
+   (`dun-acp.release.json`): root never reads a file the person or the
+   user can write, as a check then a copy in shell is a race a symbolic
+   or hard link wins (to /etc/shadow, copied 0644 into the user's home).
+   dun-acp's first update check, as the user, writes the record by a
+   relabel, nothing downloaded (docs/notes/build-once-promote.md);
 5. pairs as the user (`runuser -u dun -- dun-acp pair …`);
 6. links trust. As the user, `dun-acp trust link` writes the gateway's
    `trust.json` and its link key, and prints the exec config

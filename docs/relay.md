@@ -1725,8 +1725,13 @@ serving it fills them in from the keys its own binary pins
 
 It then requires the trusted comment to be `dun <version> manifest` for
 the manifest's version, checks the archive's size and sha256 against the
-signed manifest, and only then extracts, installs, runs `dun-acp pair`,
-and `dun-acp service install --update-timer`. The downloaded dun-acp is
+signed manifest, and only then extracts, installs, writes
+`dun-acp.release.json` beside it (the install record: the manifest's
+`version`, the dun-acp artifact's `version` and `commit`, the archive's
+sha256; a temp file, then a rename; none for `--binary`), runs `dun-acp
+pair`, and `dun-acp service install --update-timer`. With `--user` it
+writes none: dun-acp's first update check, as the user, does (docs/dun-acp.md
+"Trust: the one elevation"). The downloaded dun-acp is
 never asked to verify itself (a binary that is not yet verified proves
 nothing), and a sha256 from an unsigned manifest proves only that the
 manifest and the archive came from the same place. What a person running
@@ -1738,10 +1743,8 @@ dun's own installer, `site/install.sh` (dun.iodesystems.com/install.sh,
 which installs `dun`), makes the same check with the same shell functions
 (minisign, else openssl) before the dun archive's size and sha256; its key
 is release/minisign.pub's, pinned in the script, as the site is static.
-With dun in place it writes `dun.release.json` beside it, the install
-record dun's update writes (docs/notes/build-once-promote.md): the
-manifest's `version`, the dun artifact's `version` and `commit`, the
-archive's sha256. A temp file, then a rename.
+With dun in place it writes `dun.release.json` beside it, the same way
+(the two scripts' `write_record` is one text, kept so by a test).
 `internal/relay`'s TestSiteInstallScript* tests keep the pinned key equal
 to release/minisign.pub and the two scripts' checks identical, and run the
 site script's refusals (another key, tampered, unsigned, another product's

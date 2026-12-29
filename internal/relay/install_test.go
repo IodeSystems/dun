@@ -30,6 +30,7 @@ import (
 type fakeRelease struct {
 	srv   *httptest.Server
 	files map[string][]byte
+	sha   string // the dun-acp archive's sha256
 	pub   update.PublicKey
 	priv  ed25519.PrivateKey
 }
@@ -45,17 +46,56 @@ func newKeyPair(t *testing.T) (update.PublicKey, ed25519.PrivateKey) {
 	return k, priv
 }
 
-func targz(t *testing.T, name, body string) []byte {
+// targz is an archive of name, body pairs.
+func targz(t *testing.T, nameBody ...string) []byte {
 	var buf bytes.Buffer
 	gz := gzip.NewWriter(&buf)
 	tw := tar.NewWriter(gz)
-	if err := tw.WriteHeader(&tar.Header{Name: name, Mode: 0o755, Size: int64(len(body)), Typeflag: tar.TypeReg}); err != nil {
-		t.Fatal(err)
+	for i := 0; i+1 < len(nameBody); i += 2 {
+		name, body := nameBody[i], nameBody[i+1]
+		if err := tw.WriteHeader(&tar.Header{Name: name, Mode: 0o755, Size: int64(len(body)), Typeflag: tar.TypeReg}); err != nil {
+			t.Fatal(err)
+		}
+		_, _ = tw.Write([]byte(body))
 	}
-	_, _ = tw.Write([]byte(body))
 	tw.Close()
 	gz.Close()
 	return buf.Bytes()
+}
+
+func sum256(b []byte) string { h := sha256.Sum256(b); return hex.EncodeToString(h[:]) }
+
+// The build and commit the fake release names for dun-acp.
+const fakeBuild, fakeCommit = "v0.20.0-rc.2", "1a2b3c4d5e6f"
+
+// checkRecord: path is the install record update.WriteInstalled writes for
+// want (its time aside, which must be recent and UTC), byte for byte, and
+// mode 0644: the scripts' JSON and Go's are one format.
+func checkRecord(t *testing.T, path string, want update.Installed) {
+	t.Helper()
+	got, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("no install record: %v", err)
+	}
+	var r update.Installed
+	if err := json.Unmarshal(got, &r); err != nil || r.At.IsZero() || time.Since(r.At) > time.Hour || r.At.Location() != time.UTC {
+		t.Fatalf("record %q: %v", got, err)
+	}
+	want.At = r.At
+	ref := filepath.Join(t.TempDir(), "bin")
+	if err := update.WriteInstalled(ref, want); err != nil {
+		t.Fatal(err)
+	}
+	wantB, _ := os.ReadFile(update.InstalledFile(ref))
+	if !bytes.Equal(got, wantB) {
+		t.Fatalf("the script's record differs from update.WriteInstalled's:\n--- script\n%s--- Go\n%s", got, wantB)
+	}
+	if fi, err := os.Stat(path); err != nil || fi.Mode().Perm() != 0o644 {
+		t.Fatalf("record mode: %v %v", fi, err)
+	}
+	if left, _ := filepath.Glob(path + ".tmp"); len(left) > 0 {
+		t.Fatalf("temp file left: %v", left)
+	}
 }
 
 const fakeACP = `#!/bin/sh
@@ -77,16 +117,18 @@ func newFakeRelease(t *testing.T, mut func(m *update.Manifest)) *fakeRelease {
 	}))
 	t.Cleanup(fr.srv.Close)
 	plat := runtime.GOOS + "_" + runtime.GOARCH
-	tb := targz(t, "dun-acp", fakeACP)
+	tb := targz(t, "dun-acp", fakeACP, "trust", "#!/bin/sh\n")
 	other := targz(t, "dun", "not this one")
 	fr.files["dun-acp_"+plat+".tar.gz"] = tb
-	sum := func(b []byte) string { h := sha256.Sum256(b); return hex.EncodeToString(h[:]) }
+	fr.sha = sum256(tb)
+	sum := sum256
+	// A promoted final: v0.20.0 ships dun-acp built as v0.20.0-rc.2.
 	m := update.Manifest{Schema: update.Schema, Version: "v0.20.0", Published: time.Now().UTC().Format(time.RFC3339),
 		Artifacts: map[string]update.Artifact{
-			// dun's entry sorts first and has the same platform: the script
-			// must take dun-acp's.
-			"dun":     {Version: "v0.20.0", Files: map[string]update.File{plat: {URL: fr.srv.URL + "/dun_" + plat + ".tar.gz", SHA256: sum(other), Size: int64(len(other))}}},
-			"dun-acp": {Version: "v0.20.0", Files: map[string]update.File{plat: {URL: fr.srv.URL + "/dun-acp_" + plat + ".tar.gz", SHA256: sum(tb), Size: int64(len(tb))}}},
+			// dun's entry sorts first and has the same platform, its own
+			// version and commit: the script must take dun-acp's.
+			"dun":     {Version: "v0.20.0", Commit: "ffffffffffff", Files: map[string]update.File{plat: {URL: fr.srv.URL + "/dun_" + plat + ".tar.gz", SHA256: sum(other), Size: int64(len(other))}}},
+			"dun-acp": {Version: fakeBuild, Commit: fakeCommit, Files: map[string]update.File{plat: {URL: fr.srv.URL + "/dun-acp_" + plat + ".tar.gz", SHA256: sum(tb), Size: int64(len(tb))}}},
 			"raglit":  {Version: "v1.0.0", Files: map[string]update.File{plat: {URL: fr.srv.URL + "/raglit.tar.gz", SHA256: sum(other), Size: int64(len(other))}}},
 		}}
 	if mut != nil {
@@ -184,10 +226,17 @@ func TestInstallScript(t *testing.T) {
 			if !strings.Contains(r.log, "pair 7-guitar-orbit-velvet --relay http://127.0.0.1:1") {
 				t.Fatalf("not paired: %q\n%s", r.log, r.out)
 			}
+			checkRecord(t, update.InstalledFile(r.bin), update.Installed{Release: "v0.20.0", Build: fakeBuild, Commit: fakeCommit, SHA256: fr.sha})
+			if got := update.ReleaseOf(r.bin, fakeBuild, fakeCommit); got != "v0.20.0" {
+				t.Fatalf("ReleaseOf = %q, want v0.20.0", got)
+			}
 
 			refuse := func(t *testing.T, script []byte, want string) {
 				t.Helper()
 				r := runInstall(t, script, path, "--release-url", fr.srv.URL)
+				if _, err := os.Lstat(update.InstalledFile(r.bin)); err == nil {
+					t.Errorf("a refused install wrote a record")
+				}
 				if r.err == nil || r.exists || r.log != "" || !strings.Contains(r.out, want) {
 					t.Fatalf("want a refusal %q; err %v, installed %v, ran %q:\n%s", want, r.err, r.exists, r.log, r.out)
 				}
@@ -257,6 +306,10 @@ func TestInstallScript(t *testing.T) {
 		r := runInstall(t, InstallScript(nil), os.Getenv("PATH"), "--binary", bin)
 		if r.err != nil || !r.exists || !strings.Contains(r.log, "pair 7-guitar-orbit-velvet") {
 			t.Fatalf("--binary: %v\n%s", r.err, r.out)
+		}
+		// A local build has no record (nothing names its release).
+		if _, err := os.Lstat(update.InstalledFile(r.bin)); err == nil {
+			t.Fatal("--binary wrote a record")
 		}
 	})
 }
@@ -394,6 +447,60 @@ func TestInstallScriptAsASeparateUser(t *testing.T) {
 		if !strings.Contains(got, w) {
 			t.Fatalf("sudo %q has no %q", got, w)
 		}
+	}
+	if r.exists {
+		t.Fatal("dun-acp was installed as the person too")
+	}
+}
+
+// --user from a verified release hands root no install record: root reads
+// no file the person or the user can write (a check then a copy in shell
+// is a race a symbolic or hard link wins). dun-acp's first update check,
+// as the user, writes it (update's TestNames_SeparateUserFirstCheckRecords).
+func TestInstallScriptAsASeparateUserHandsOverNoRecord(t *testing.T) {
+	if testing.Short() {
+		t.Skip("runs the install script end to end: not in -short")
+	}
+	for _, tool := range []string{"sh", "openssl", "tar", "awk", "od", "dd"} {
+		if _, err := exec.LookPath(tool); err != nil {
+			t.Skipf("no %s", tool)
+		}
+	}
+	fr := newFakeRelease(t, nil)
+	bin := t.TempDir()
+	seen := filepath.Join(t.TempDir(), "seen")
+	// sudo sh trust-setup.sh … --dun-acp BIN …: note what is beside BIN.
+	shim := "#!/bin/sh\nwhile [ $# -gt 0 ]; do [ \"$1\" = --dun-acp ] && ls -a \"$(dirname \"$2\")\" > \"" + seen + "\"; shift; done\n"
+	if err := os.WriteFile(filepath.Join(bin, "sudo"), []byte(shim), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	// The release's dun-acp writes trust's scripts as the fake one does.
+	plat := runtime.GOOS + "_" + runtime.GOARCH
+	a := targz(t, "dun-acp", `#!/bin/sh
+case "$1 $2" in "trust scripts") mkdir -p "$3" && : > "$3/trust-setup.sh" ;; esac
+`, "trust", "#!/bin/sh\n")
+	fr.files["dun-acp_"+plat+".tar.gz"] = a
+	var m update.Manifest
+	if err := json.Unmarshal(fr.files["dun-manifest.json"], &m); err != nil {
+		t.Fatal(err)
+	}
+	art := m.Artifacts["dun-acp"]
+	art.Files[plat] = update.File{URL: art.Files[plat].URL, SHA256: sum256(a), Size: int64(len(a))}
+	m.Artifacts["dun-acp"] = art
+	body, _ := json.MarshalIndent(m, "", "  ")
+	fr.files["dun-manifest.json"] = append(body, '\n')
+	fr.sign("dun v0.20.0 manifest")
+
+	r := runInstall(t, InstallScript([]string{fr.pub.Line()}), bin+":"+pathWithout(t, "minisign"), "--release-url", fr.srv.URL, "--user", "dun")
+	if r.err != nil {
+		t.Fatalf("%v\n%s", r.err, r.out)
+	}
+	b, err := os.ReadFile(seen)
+	if err != nil {
+		t.Fatalf("trust-setup.sh not run: %v\n%s", err, r.out)
+	}
+	if !strings.Contains(string(b), "dun-acp\n") || strings.Contains(string(b), "release.json") {
+		t.Fatalf("beside the handed-over build:\n%s", b)
 	}
 	if r.exists {
 		t.Fatal("dun-acp was installed as the person too")
